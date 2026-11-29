@@ -94,6 +94,15 @@ function Palette() {
             vimBindings={false}
             loop
             onKeyDown={(e) => {
+              // Ctrl+N and Ctrl+P move through the list as in every other picker. cmdk's own
+              // vimBindings would also take Ctrl+K, which opens and closes this palette off a Mac.
+              if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && (e.key === "n" || e.key === "p")) {
+                e.preventDefault();
+                e.target.dispatchEvent(
+                  new KeyboardEvent("keydown", { key: e.key === "n" ? "ArrowDown" : "ArrowUp", bubbles: true }),
+                );
+                return;
+              }
               if (!onRoot && e.key === "Backspace" && query === "") {
                 e.preventDefault();
                 toPage("root");

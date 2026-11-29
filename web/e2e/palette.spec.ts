@@ -45,3 +45,22 @@ test("the open task moved to another project from the palette stays open under i
   await expect(page).toHaveURL(new RegExp(`/e2e/task/${other}-1$`));
   await expect(page.getByRole("heading", { level: 1, name: project.name })).toBeVisible();
 });
+
+test("Ctrl+N and Ctrl+P move through the palette's list, as the arrows do, and the palette stays open", async ({
+  page,
+}) => {
+  await page.goto("/e2e/my-work");
+  await expect(page.getByRole("heading", { level: 1, name: "My work" })).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+k");
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  const options = palette.getByRole("option");
+  await expect(options.first()).toHaveAttribute("aria-selected", "true");
+
+  await page.keyboard.press("Control+n");
+  await expect(options.nth(1)).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Control+n");
+  await expect(options.nth(2)).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Control+p");
+  await expect(options.nth(1)).toHaveAttribute("aria-selected", "true");
+  await expect(palette).toBeVisible();
+});
