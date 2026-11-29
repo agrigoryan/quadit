@@ -49,3 +49,40 @@ test("in a browser, a card says whether its agent is connected, connects one thr
   await page.getByRole("button", { name: "Add an agent" }).click();
   await expect(page.getByRole("dialog", { name: "New agent" })).toBeVisible();
 });
+
+test("a card keeps its runs inside it however long their titles, and says what its agent last did in words", async ({
+  page,
+  project,
+  quadit: owner,
+}) => {
+  const handle = `long-${randomUUID().slice(0, 6)}`;
+  await owner.cli("do", "agent.create", JSON.stringify({ name: `Long ${handle}`, handle }));
+  const made = await page.request.post(`/api/v1/w/${WORKSPACE.slug}/tokens`, {
+    data: { user: `@${handle}` },
+    headers: fromOwnPage(currentRun().url),
+  });
+  const { token } = (await made.json()) as { token: string };
+  const title =
+    `Check the new level graphics (castle) and add your comments, suggestions and anything else that looks off to you ${"once more ".repeat(12)}`.trim();
+  const key = await project.newTask("Castle graphics", `assignee=@${handle}`);
+  await quadit(currentRun(), token, ["do", "session.start", JSON.stringify({ task: key, title })]);
+  await quadit(currentRun(), token, ["do", "comment.create", JSON.stringify({ task: key, body: "Looked." })]);
+
+  await page.goto(`/${WORKSPACE.slug}/agents`);
+  const card = page.getByRole("article", { name: `Long ${handle}` });
+  const run = card.getByRole("listitem").filter({ has: page.getByRole("button", { name: `Show what ${title} did` }) });
+  await expect(run).toBeVisible();
+  const cardBox = await card.boundingBox();
+  const runBox = await run.boundingBox();
+  expect(runBox && cardBox && runBox.x + runBox.width).toBeLessThanOrEqual((cardBox?.x ?? 0) + (cardBox?.width ?? 0));
+  // Every part of the line, the task's key and the time among them, stays inside the card.
+  for (const part of await run.locator("*").all()) {
+    const box = await part.boundingBox();
+    if (box) expect(box.x + box.width).toBeLessThanOrEqual((cardBox?.x ?? 0) + (cardBox?.width ?? 0));
+  }
+  // The title cut short is there whole on hover.
+  await expect(run.getByRole("button", { name: `Show what ${title} did` })).toHaveAttribute("title", title);
+
+  await expect(card.getByText(`commented on ${key}`)).toBeVisible();
+  await expect(card.getByText("comment.create")).toHaveCount(0);
+});
