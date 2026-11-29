@@ -52,9 +52,10 @@ function Line({
 }) {
   const color = { ok: "text-ok", work: "text-accent-text", wait: "text-wait", quiet: "text-ink-3" }[tone];
   return (
-    // What ends the line (a button, a link) goes under it when the card is too narrow for both.
+    // What ends the line (a button) goes under it when the card is too narrow for both, and always on a phone, so
+    // every card's button sits in the same place there.
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-      <p className="flex min-w-0 flex-1 basis-64 items-start gap-2">
+      <p className="flex min-w-0 flex-1 basis-64 items-start gap-2 max-sm:basis-full">
         <span className={cx("mt-1.5 size-2 shrink-0 rounded-full bg-current", color)} aria-hidden />
         <span className="min-w-0 flex-1 text-sm">{children}</span>
       </p>
@@ -215,14 +216,14 @@ function RunnerLine({
       tone={status.tone}
       after={
         !busy && (
-          <button
-            type="button"
+          <Button
+            size="sm"
+            className="shrink-0 self-center"
             onClick={() => openConnect(member.user_id, "run", local?.program)}
             aria-label={t("agents.card.stopRunningLabel", { project })}
-            className="shrink-0 text-sm text-ink-3 underline underline-offset-2 hover:text-ink"
           >
             {t("agents.card.stopRunning")}
-          </button>
+          </Button>
         )
       }
     >
