@@ -165,7 +165,7 @@ export function AgentsPage() {
         )}
         <AddAgent />
       </PageBar>
-      <div className="min-h-0 flex-1 overflow-y-auto bg-canvas pb-10">
+      <div className="@container min-h-0 flex-1 overflow-y-auto bg-canvas pb-10">
         {agents.length === 0 ? (
           <div className="border-b border-line bg-surface">
             <EmptyState
@@ -180,13 +180,14 @@ export function AgentsPage() {
             />
           </div>
         ) : (
-          // As many columns as there are cards, up to the window's room: no empty column beside them. A last row
-          // left short shows the cards' own background, not the page's.
+          // As many columns as there are cards, up to as many as the page has room for beside the sidebar, open
+          // or not: a card is never narrower than 28rem, which its runs' lines need, and no column stands empty.
+          // A last row left short shows the cards' own background, not the page's.
           <div
             className={cx(
               "grid items-stretch bg-surface",
-              cards.length > 1 && "md:grid-cols-2",
-              cards.length > 2 && "2xl:grid-cols-3",
+              cards.length > 1 && "@4xl:grid-cols-2",
+              cards.length > 2 && "@[84rem]:grid-cols-3",
             )}
           >
             {cards.map(({ member, helpers }) => (

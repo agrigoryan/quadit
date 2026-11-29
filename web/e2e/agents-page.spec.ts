@@ -71,14 +71,23 @@ test("a card keeps its runs inside it however long their titles, and says what i
   await page.goto(`/${WORKSPACE.slug}/agents`);
   const card = page.getByRole("article", { name: `Long ${handle}` });
   const run = card.getByRole("listitem").filter({ has: page.getByRole("button", { name: `Show what ${title} did` }) });
-  await expect(run).toBeVisible();
-  const cardBox = await card.boundingBox();
-  const runBox = await run.boundingBox();
-  expect(runBox && cardBox && runBox.x + runBox.width).toBeLessThanOrEqual((cardBox?.x ?? 0) + (cardBox?.width ?? 0));
-  // Every part of the line, the task's key and the time among them, stays inside the card.
-  for (const part of await run.locator("*").all()) {
-    const box = await part.boundingBox();
-    if (box) expect(box.x + box.width).toBeLessThanOrEqual((cardBox?.x ?? 0) + (cardBox?.width ?? 0));
+  // On a wide window, and at the narrowest one with the sidebar beside the page.
+  for (const width of [1280, 1024, 768]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(
+      page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Agents", exact: true }),
+    ).toBeVisible();
+    await expect(run).toBeVisible();
+    const cardBox = await card.boundingBox();
+    const right = (cardBox?.x ?? 0) + (cardBox?.width ?? 0);
+    // Every part of the line, the task's key and the time among them, stays inside the card.
+    for (const part of await run.locator("*").all()) {
+      const box = await part.boundingBox();
+      if (box) expect(box.x + box.width, `${width}px wide`).toBeLessThanOrEqual(right);
+    }
+    // And the title keeps some words: a card is never too narrow for its runs.
+    const shown = await run.getByText(title, { exact: true }).boundingBox();
+    expect(shown?.width ?? 0, `${width}px wide`).toBeGreaterThan(160);
   }
   // The title cut short is there whole on hover.
   await expect(run.getByRole("button", { name: `Show what ${title} did` })).toHaveAttribute("title", title);
