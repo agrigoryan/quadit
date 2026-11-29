@@ -2,6 +2,7 @@
 // another object with the same keys.
 
 import { admin } from "@/i18n/en/admin";
+import { changeWords } from "@/i18n/en/change-words";
 import { common } from "@/i18n/en/common";
 import { decisions } from "@/i18n/en/decisions";
 import { detail } from "@/i18n/en/detail";
@@ -23,4 +24,5 @@ export const en = {
   ...insights,
   ...admin,
   ...push,
+  ...changeWords,
 };

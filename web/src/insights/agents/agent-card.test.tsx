@@ -130,6 +130,16 @@ afterEach(async () => {
   delete window.quaditDesktop;
 });
 
+describe("what it last did", () => {
+  it("is said in words, naming the task, never by the change's name", () => {
+    show(reading({ last_seen: "2026-11-24 11:59", last_action: "comment.create SVA-1" }), null);
+    expect(within(card()).getByText("· commented on SVA-1")).toBeTruthy();
+    expect(within(card()).queryByText(/comment\.create/)).toBeNull();
+    show(reading({ last_seen: "2026-11-24 11:59", last_action: "gizmo.frob SVA-1" }), null);
+    expect(within(card()).queryByText(/gizmo/)).toBeNull();
+  });
+});
+
 describe("the card in the app, in the app's card's words", () => {
   it("says it is not connected, and connects it in the app's Connect window", () => {
     show(reading({ connected_at: undefined, tool: undefined }), {});

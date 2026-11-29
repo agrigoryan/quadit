@@ -19,6 +19,7 @@ import { Avatar } from "@/ui/avatar";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import { ConnectionMark } from "@/ui/connection-mark";
+import { lastActionWords } from "@/ui/last-action";
 
 export function StateBadge({ state }: { state: AgentState | undefined }) {
   if (!state) return null;
@@ -78,6 +79,7 @@ export function AgentsPage() {
               const helper = helperLabel(a);
               const done = isFinishedHelper(a);
               const maker = helper && depth === 0 ? members[a.delegated_by ?? ""] : undefined;
+              const lastDid = lastActionWords(a.last_action);
               return (
                 <button
                   key={a.user_id}
@@ -112,7 +114,7 @@ export function AgentsPage() {
                   <span className="flex shrink-0 flex-col items-end gap-0.5 text-xs text-ink-2 max-md:hidden">
                     {person && <Fact label={t("agents.responsible")}>{person.name}</Fact>}
                     <span className="flex items-center gap-1">
-                      {a.last_action && <span className="max-w-44 truncate text-ink-3">{a.last_action}</span>}
+                      {lastDid && <span className="max-w-44 truncate text-ink-3">{lastDid}</span>}
                       <When ms={a.last_seen_at} />
                     </span>
                   </span>

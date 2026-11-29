@@ -33,6 +33,7 @@ import { IconButton } from "@/ui/button";
 import { type LocalAgent, openConnect } from "@/ui/desktop-agents";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/ui/menu";
 import { DecisionMark, StatusIcon } from "@/ui/icons";
+import { lastActionWords } from "@/ui/last-action";
 
 const SHOWN = 4;
 const label = "text-xs font-medium text-ink-2";
@@ -266,6 +267,7 @@ export function AgentCard({ member, state, helpers, helperNote, work, sessions, 
   const connected = connectionOf(member, state) !== "not_connected";
   const busy = !!running?.machine_id;
   const seen = parseWhen(state?.last_seen);
+  const did = seen > 0 ? lastActionWords(state?.last_action) : "";
   return (
     <article
       aria-label={member.name}
@@ -312,7 +314,7 @@ export function AgentCard({ member, state, helpers, helperNote, work, sessions, 
         {state && <AgentStateChip state={state.state} />}
         <span className="min-w-0 truncate" title={seen ? exact(seen) : undefined}>
           {seen ? t("agents.lastActed", { when: ago(seen, now) }) : t("agents.neverActed")}
-          {seen > 0 && state?.last_action && <span className="ml-1 text-ink-2">{state.last_action}</span>}
+          {did && <span className="text-ink-2"> · {did}</span>}
         </span>
       </div>
       <Doing state={state} work={work} running={running} now={now} />

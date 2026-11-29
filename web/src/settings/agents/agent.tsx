@@ -24,6 +24,7 @@ import { AgentConnectCode } from "@/settings/agents/connect-code";
 import { AgentTokens } from "@/settings/agents/tokens";
 import { useSettingsBase } from "@/settings/base";
 import { Fact } from "@/ui/fact";
+import { lastActionWords } from "@/ui/last-action";
 import { When } from "@/ui/when";
 import { ConfirmDialog } from "@/ui/confirm-dialog";
 import { RemoveAgentDialog } from "@/settings/agents/remove-agent";
@@ -68,6 +69,7 @@ function AgentBody({ agent }: { agent: AgentMember }) {
   const { busy, run } = useSubmit(errors);
   const set = (patch: Partial<AgentDraft>) => setDraft((d) => ({ ...d, ...patch }));
   const state = states.data?.[agent.user_id];
+  const lastDid = lastActionWords(agent.last_action);
   const helper = useHelperLabel()(agent);
 
   // Someone else changed who is responsible while this page was open: follow, unless the person already chose here.
@@ -131,7 +133,7 @@ function AgentBody({ agent }: { agent: AgentMember }) {
           <Fact label={t("agent.seen")}>
             <When ms={agent.last_seen_at} />
           </Fact>
-          {agent.last_action && <Fact label={t("agents.lastAction")}>{agent.last_action}</Fact>}
+          {lastDid && <Fact label={t("agents.lastAction")}>{lastDid}</Fact>}
           {state?.doing && <Fact label={state.task ?? ""}>{state.doing}</Fact>}
           {state && (
             // What it listens to, and a project whose own listener stopped: its items wait for it.
