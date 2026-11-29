@@ -6,6 +6,7 @@
 import { useMemo, useState } from "react";
 import { Bot, Plus } from "lucide-react";
 import { useNavigate } from "react-router";
+import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
 import { useCan } from "@/data/access";
 import { useLookupEvenIfGone, useMembers } from "@/data/selectors";
@@ -179,7 +180,15 @@ export function AgentsPage() {
             />
           </div>
         ) : (
-          <div className="grid items-stretch md:grid-cols-2 2xl:grid-cols-3">
+          // As many columns as there are cards, up to the window's room: no empty column beside them. A last row
+          // left short shows the cards' own background, not the page's.
+          <div
+            className={cx(
+              "grid items-stretch bg-surface",
+              cards.length > 1 && "md:grid-cols-2",
+              cards.length > 2 && "2xl:grid-cols-3",
+            )}
+          >
             {cards.map(({ member, helpers }) => (
               <AgentCard
                 key={member.user_id}
