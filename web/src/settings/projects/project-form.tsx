@@ -85,7 +85,12 @@ export function ProjectFields({ draft, set, errors, currentKey, disabled }: Prop
         </p>
       )}
       <FormField label={t("project.color")} error={errors.fields.color}>
-        <ColorPicker value={draft.color} onChange={(color) => set({ color })} label={t("project.color")} />
+        <ColorPicker
+          value={draft.color}
+          onChange={(color) => set({ color })}
+          label={t("project.color")}
+          disabled={disabled}
+        />
       </FormField>
       <FormField label={t("project.description")} htmlFor="project-desc" error={errors.fields.description}>
         <Textarea
