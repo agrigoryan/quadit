@@ -27,8 +27,8 @@ interface LineProps {
   quiet?: boolean;
 }
 
-/** "Aram moved this from Todo to In progress", with when. */
-const Line = memo(function Line({ actorId, at, text, note, quiet }: LineProps) {
+/** "Aram moved this from Todo to In progress", with when: a line of a task's timeline or an epic's activity. */
+export const Line = memo(function Line({ actorId, at, text, note, quiet }: LineProps) {
   const actor = useMember(actorId);
   return (
     <li className={cx("flex items-start gap-2 px-3 text-xs leading-5", quiet ? "text-ink-3" : "text-ink-2")}>
@@ -67,6 +67,8 @@ export function Timeline({ task, loading, waiting }: Props) {
   const items = useMemo(() => buildTimeline(task.id, events, comments, stored), [task.id, events, comments, stored]);
   const can = useCan();
   const history = useMemo(() => commentHistory(events), [events]);
+  const on = useMemo(() => ({ task }), [task]);
+  const readOnly = !can.editTask(task);
 
   return (
     <Section title={t("timeline.title")} className="pb-6">
@@ -87,7 +89,8 @@ export function Timeline({ task, loading, waiting }: Props) {
             ) : (
               <li key={item.id}>
                 <CommentCard
-                  task={task}
+                  on={on}
+                  readOnly={readOnly}
                   comment={item.comment}
                   replies={item.replies}
                   files={files}
@@ -101,7 +104,7 @@ export function Timeline({ task, loading, waiting }: Props) {
       {waiting && (
         <output className="mt-3 block px-3 text-center text-sm text-ink-2">{t("timeline.noConnection")}</output>
       )}
-      {can.editTask(task) && (
+      {!readOnly && (
         <div className="mt-3">
           <Composer task={task} />
           <CommentReach task={task} />

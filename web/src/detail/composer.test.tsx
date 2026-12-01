@@ -80,10 +80,10 @@ describe("a task's comment box", () => {
     const box = show();
     await user.type(box, "Done");
     await user.click(screen.getByRole("button", { name: "Send" }));
-    expect(sent).toHaveBeenLastCalledWith(expect.objectContaining({ task, body: "Done" }));
+    expect(sent).toHaveBeenLastCalledWith(expect.objectContaining({ on: { task }, body: "Done" }));
     expect(box).toHaveValue("");
     await user.type(box, "Again");
     await user.keyboard("{Control>}{Enter}{/Control}");
-    expect(sent).toHaveBeenLastCalledWith(expect.objectContaining({ task, body: "Again" }));
+    expect(sent).toHaveBeenLastCalledWith(expect.objectContaining({ on: { task }, body: "Again" }));
   });
 });

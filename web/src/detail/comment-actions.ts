@@ -1,13 +1,13 @@
-// Writing comments: the unsent draft of each task's comment box (kept while
-// the app is open, so moving between tasks loses nothing), and the changes
-// that post, edit and delete a comment.
+// Writing comments on a task or an epic: the unsent draft of each task's
+// comment box (kept while the app is open, so moving between tasks loses
+// nothing), and the changes that post, edit and delete a comment.
 
 import type { Changes } from "@/types/changes.gen";
 import { create } from "zustand";
 import { newId } from "@/lib/ids";
 import { send } from "@/data/mutate";
 import { getState } from "@/data/store";
-import type { Comment, FileRow, Task } from "@/types/core";
+import type { Comment, Epic, FileRow, Task } from "@/types/core";
 import { commentFiles, uploadWaiting, type WaitingFile } from "@/data/comment-files";
 
 export interface Draft {
@@ -30,33 +30,43 @@ export function addDraftFiles(taskId: string, files: File[]) {
   uploadWaiting(files, (change) => editDraft(taskId, (d) => ({ ...d, files: change(d.files) })));
 }
 
+/** What a comment is written on: a task, or an epic. */
+export type CommentOn = { task: Task } | { epic: Epic };
+
+/** The project of what a comment is on: who may write there, and whose pages @ offers first. */
+export const projectOf = (on: CommentOn) => ("task" in on ? on.task.project_id : on.epic.project_id);
+
 interface NewComment {
-  task: Task;
+  on: CommentOn;
   body: string;
   /** The comment this replies to. */
   parentId?: string;
   files?: FileRow[];
+  /** Who the task should wait on after it: a task's comment only. */
   handTo?: string | null;
 }
 
-/** Posts a comment. It shows at once, with its files, and the task is handed on if asked. */
-export function createComment({ task, body, parentId, files = [], handTo }: NewComment) {
+/** Posts a comment. It shows at once, with its files, and a task is handed on if asked. */
+export function createComment({ on, body, parentId, files = [], handTo }: NewComment) {
   const me = getState().me;
   if (!me) return;
   const id = newId();
   const now = Date.now();
-  const attached = commentFiles(files, id, task.id);
-  const args: Changes["comment.create"] = { id, task: task.id, body };
+  const task = "task" in on ? on.task : undefined;
+  const subject = "task" in on ? { type: "task" as const, id: on.task.id } : { type: "epic" as const, id: on.epic.id };
+  const attached = commentFiles(files, id, task?.id);
+  const args: Changes["comment.create"] = task ? { id, task: task.id, body } : { id, epic: subject.id, body };
   if (parentId) args.parent = parentId;
   if (attached.args) args.attachments = attached.args;
-  if (handTo) args.waiting_on = handTo;
+  if (task && handTo) args.waiting_on = handTo;
 
   send({ type: "comment.create", args }, (tx) => {
     tx.insert("comments", {
       id,
-      task_id: task.id,
-      subject_type: "task",
-      subject_id: task.id,
+      task_id: task?.id,
+      epic_id: task ? undefined : subject.id,
+      subject_type: subject.type,
+      subject_id: subject.id,
       kind: "comment",
       parent_id: parentId,
       author_id: me.user_id,
@@ -64,7 +74,7 @@ export function createComment({ task, body, parentId, files = [], handTo }: NewC
       created_at: now,
     });
     attached.show(tx);
-    if (handTo) tx.patch("tasks", task.id, { waiting_on_id: handTo, waiting_on_note: null });
+    if (task && handTo) tx.patch("tasks", task.id, { waiting_on_id: handTo, waiting_on_note: null });
   });
 }
 

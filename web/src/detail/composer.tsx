@@ -39,7 +39,7 @@ export function Composer({ task }: { task: Task }) {
 
   function submit() {
     if (!canSend) return;
-    createComment({ task, body: draft.body.trim(), files, handTo: draft.handTo });
+    createComment({ on: { task }, body: draft.body.trim(), files, handTo: draft.handTo });
     editDraft(task.id, () => EMPTY_DRAFT);
   }
 

@@ -3,7 +3,7 @@
 // mentions the task in its text, or is mentioned in the task's text or
 // comments. Each is listed once, and a linked one can be taken off.
 
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { Plus, X } from "lucide-react";
 import { Link } from "react-router";
 import { useCan } from "@/data/access";
@@ -89,15 +89,17 @@ function PageRow({ page, readOnly }: { page: TaskPage; readOnly: boolean }) {
 }
 
 interface AddProps {
-  task: Task;
+  onPick: (docId: string) => void;
   /** The pages already listed, which the list does not offer. */
   listed: Set<string>;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** The button that opens it; a plus when left out. */
+  children?: ReactNode;
 }
 
 /** "Add a page": the pages the reader may see, searched by title. A database's rows are left out. */
-function AddPage({ task, listed, open, onOpenChange }: AddProps) {
+export function AddPage({ onPick, listed, open, onOpenChange, children }: AddProps) {
   const docs = useRows("docs");
   const items = useMemo<PickerItem[]>(
     () =>
@@ -116,11 +118,13 @@ function AddPage({ task, listed, open, onOpenChange }: AddProps) {
       open={open}
       onOpenChange={onOpenChange}
       align="end"
-      onPick={(docId) => linkPage(task, docId)}
+      onPick={onPick}
     >
-      <IconButton label={t("detail.pages.add")} size="sm" className="max-md:size-9">
-        <Plus className="size-3.5" />
-      </IconButton>
+      {children ?? (
+        <IconButton label={t("detail.pages.add")} size="sm" className="max-md:size-9">
+          <Plus className="size-3.5" />
+        </IconButton>
+      )}
     </Picker>
   );
 }
@@ -146,7 +150,7 @@ export function Pages({ task, pages, startAdding, onEmptyClose }: Props) {
       action={
         !readOnly && (
           <AddPage
-            task={task}
+            onPick={(docId) => linkPage(task, docId)}
             listed={listed}
             open={adding}
             onOpenChange={(open) => {

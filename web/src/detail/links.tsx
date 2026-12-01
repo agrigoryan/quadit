@@ -24,7 +24,8 @@ const icons = {
 /** Only web addresses are ever made into something to click. */
 const isWeb = (url: string) => /^https?:\/\//i.test(url);
 
-function LinkChip({ link, readOnly }: { link: TaskLink; readOnly: boolean }) {
+/** A link as a chip that opens it, and takes it off with its cross: a task's, or a web address on an epic. */
+export function LinkChip({ link, readOnly }: { link: TaskLink; readOnly: boolean }) {
   const Icon = icons[link.kind] ?? Link2;
   const name = linkName(link);
   const body = (
@@ -66,7 +67,8 @@ function LinkChip({ link, readOnly }: { link: TaskLink; readOnly: boolean }) {
   );
 }
 
-function AddLink({ task, onDone }: { task: Task; onDone: () => void }) {
+/** The form that adds a web address, under a title of its own if one is given; one typed without https:// gets it. */
+export function AddLink({ onAdd, onDone }: { onAdd: (url: string, title?: string) => void; onDone: () => void }) {
   const [url, setUrl] = useState("");
   const [title, setTitle] = useState("");
 
@@ -74,7 +76,7 @@ function AddLink({ task, onDone }: { task: Task; onDone: () => void }) {
     e.preventDefault();
     const address = url.trim();
     if (!address) return;
-    linkUrl(task, isWeb(address) ? address : `https://${address}`, title.trim() || undefined);
+    onAdd(isWeb(address) ? address : `https://${address}`, title.trim() || undefined);
     onDone();
   }
 
@@ -155,7 +157,7 @@ export function Links({ task, links, startAdding, onEmptyClose }: Props) {
           ))}
         </ul>
       )}
-      {adding && <AddLink task={task} onDone={closeForm} />}
+      {adding && <AddLink onAdd={(url, title) => linkUrl(task, url, title)} onDone={closeForm} />}
     </Section>
   );
 }

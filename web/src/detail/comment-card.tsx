@@ -1,5 +1,6 @@
-// One comment thread in the timeline: the comment, its replies one level
-// deep, and a place to reply. Your own comments can be edited and deleted.
+// One comment thread in a task's timeline or on an epic's page: the comment,
+// its replies one level deep, and a place to reply. Your own comments can be
+// edited and deleted.
 
 import { memo, useState } from "react";
 import { MoreHorizontal, Pencil, Reply, Trash2 } from "lucide-react";
@@ -9,9 +10,9 @@ import { t, tMaybe } from "@/lib/i18n";
 import { useMe, useMember, useRowEvenIfGone } from "@/data/selectors";
 import type { Dict } from "@/data/store";
 import { exact } from "@/lib/time";
-import type { Attached, Comment, Member, Task } from "@/types/core";
+import type { Attached, Comment, Member } from "@/types/core";
 import { caretToEnd } from "@/detail/caret-to-end";
-import { createComment, deleteComment, updateComment } from "@/detail/comment-actions";
+import { type CommentOn, createComment, deleteComment, projectOf, updateComment } from "@/detail/comment-actions";
 import type { Earlier } from "@/detail/timeline-model";
 import { Avatar } from "@/ui/avatar";
 import { Badge } from "@/ui/badge";
@@ -236,7 +237,10 @@ function Entry({ comment, files, earlier, projectId, readOnly, onReply }: EntryP
 }
 
 interface Props {
-  task: Task;
+  /** What the thread is on; keep it the same object between renders, the card is drawn again only when it changes. */
+  on: CommentOn;
+  /** Shown, not answered: the member may not change what it is on. */
+  readOnly: boolean;
   comment: Comment;
   replies: Comment[];
   /** Files by the comment they are on. */
@@ -248,17 +252,16 @@ interface Props {
 const NO_FILES: Attached[] = [];
 const NO_EDITS: Earlier[] = [];
 
-export const CommentCard = memo(function CommentCard({ task, comment, replies, files, history }: Props) {
+export const CommentCard = memo(function CommentCard({ on, readOnly, comment, replies, files, history }: Props) {
   const [replying, setReplying] = useState(false);
-  const can = useCan();
-  const readOnly = !can.editTask(task);
+  const projectId = projectOf(on);
   return (
     <article className="rounded-lg border border-line">
       <Entry
         comment={comment}
         files={files[comment.id] ?? NO_FILES}
         earlier={history?.[comment.id] ?? NO_EDITS}
-        projectId={task.project_id}
+        projectId={projectId}
         readOnly={readOnly}
         onReply={() => setReplying(true)}
       />
@@ -268,7 +271,7 @@ export const CommentCard = memo(function CommentCard({ task, comment, replies, f
             comment={reply}
             files={files[reply.id] ?? NO_FILES}
             earlier={history?.[reply.id] ?? NO_EDITS}
-            projectId={task.project_id}
+            projectId={projectId}
             readOnly={readOnly}
           />
         </div>
@@ -277,11 +280,11 @@ export const CommentCard = memo(function CommentCard({ task, comment, replies, f
         <div className="ml-7 border-t border-line px-3 py-2.5">
           <SmallComposer
             label={t("comment.replyPlaceholder")}
-            projectId={task.project_id}
+            projectId={projectId}
             submitLabel={t("comment.sendReply")}
             onCancel={() => setReplying(false)}
             onSubmit={(body) => {
-              createComment({ task, body, parentId: comment.id });
+              createComment({ on, body, parentId: comment.id });
               setReplying(false);
             }}
           />

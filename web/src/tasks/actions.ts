@@ -391,21 +391,26 @@ export function setWatching(tasks: Task[], watching: boolean) {
   sendUndoable(t(watching ? "undo.watch" : "undo.unwatch", { what: named(changing) }), set(watching), set(!watching));
 }
 
-/** What a link is besides its task: enough to make it again. */
-type LinkFields = Pick<TaskLink, "kind" | "url" | "title" | "repo" | "ref" | "state" | "checks" | "data">;
+/** What a link is besides what it is on: enough to make it again. */
+export type LinkFields = Pick<TaskLink, "kind" | "url" | "title" | "repo" | "ref" | "state" | "checks" | "data">;
+
+/** What a link is on: a task or an epic, by id. */
+export type LinkOn = { task: string } | { epic: string };
 
 /**
- * Puts a link on a task and remembers it with its taking off, or the other
- * way round for a link that is there (`id`). A link put back is a new one,
- * under a new id: the server keeps the one taken off in the trash under its.
+ * Puts a link on a task or an epic and remembers it with its taking off, or
+ * the other way round for a link that is there (`id`). A link put back is a
+ * new one, under a new id: the server keeps the one taken off in the trash
+ * under its.
  */
-function linkStep(name: string, task: Pick<Task, "id">, link: LinkFields, id?: string) {
+export function linkStep(name: string, on: LinkOn, link: LinkFields, id?: string) {
   let at = id ?? "";
   const put = () => {
     at = newId();
     const made = at;
-    return mutate({ type: "link.set", args: { id: made, task: task.id, ...link } }, (tx) =>
-      tx.insert("links", { id: made, task_id: task.id, ...link }),
+    const holder = "task" in on ? { task_id: on.task } : { task_id: "", epic_id: on.epic };
+    return mutate({ type: "link.set", args: { id: made, ...on, ...link } }, (tx) =>
+      tx.insert("links", { id: made, ...holder, ...link }),
     );
   };
   const takeOff = () => {
@@ -421,15 +426,19 @@ function linkStep(name: string, task: Pick<Task, "id">, link: LinkFields, id?: s
 
 /** Links a page to a task: the task lists the page, and the page the task (a link of kind doc, whose ref is the page). */
 export function linkPage(task: Task, docId: string) {
-  linkStep(t("undo.link", { what: task.key }), task, { kind: "doc", ref: docId });
+  linkStep(t("undo.link", { what: task.key }), { task: task.id }, { kind: "doc", ref: docId });
 }
 
 /** Puts a web address on a task, under a title of its own when it has one. */
 export function linkUrl(task: Task, url: string, title?: string) {
-  linkStep(t("undo.link", { what: task.key }), task, title ? { kind: "url", url, title } : { kind: "url", url });
+  linkStep(
+    t("undo.link", { what: task.key }),
+    { task: task.id },
+    title ? { kind: "url", url, title } : { kind: "url", url },
+  );
 }
 
-/** Takes a link off its task: a web address, a branch, a page. */
+/** Takes a link off its task or its epic: a web address, a branch, a page. */
 export function removeLink(id: string) {
   const link = getRow("links", id);
   if (!link) return;
@@ -438,8 +447,13 @@ export function removeLink(id: string) {
   for (const [name, value] of Object.entries({ url, title, repo, ref, state, checks, data })) {
     if (value) (fields as Fields)[name] = value;
   }
+  if (link.epic_id) {
+    const epic = link.epic_id;
+    linkStep(t("undo.unlink", { what: getRow("epics", epic)?.name ?? "" }), { epic }, fields, id);
+    return;
+  }
   const key = getRow("tasks", link.task_id)?.key ?? "";
-  linkStep(t("undo.unlink", { what: key }), { id: link.task_id }, fields, id);
+  linkStep(t("undo.unlink", { what: key }), { task: link.task_id }, fields, id);
 }
 
 export interface NewTask {

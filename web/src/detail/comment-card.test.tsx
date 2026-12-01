@@ -55,7 +55,7 @@ function show(over: Partial<Comment>) {
     <MemoryRouter>
       <WithQuery>
         <TooltipProvider>
-          <CommentCard task={task} comment={comment} replies={[]} files={{}} />
+          <CommentCard on={{ task }} readOnly={false} comment={comment} replies={[]} files={{}} />
         </TooltipProvider>
       </WithQuery>
     </MemoryRouter>,
