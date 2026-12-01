@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 // A project in the sidebar (shell/sidebar.tsx): its name leads to its own
 // page; a chevron folds its pages away, and the sidebar remembers that; the
-// row is marked while one of its pages is open; a menu has its settings and
-// its link. Folded to icons, its mark leads to its own page too.
+// row is marked while one of its pages is open; its settings are among its
+// pages for those who may change it; a menu has its settings and its link.
+// Folded to icons, its mark leads to its own page too.
 
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -23,15 +24,15 @@ function Address() {
   return <output aria-label="address">{useLocation().pathname}</output>;
 }
 
-function show(at: string | { pathname: string; state: unknown }) {
+function show(at: string | { pathname: string; state: unknown }, who: Member = me) {
   cleanup();
   clearStore();
   loadBootstrap("acme", {
     seq: 1,
-    me,
+    me: who,
     user: { id: "u1" } as User,
     workspace: { id: "w", slug: "acme", name: "Acme" } as Workspace,
-    members: [me],
+    members: [who],
     projects: [project],
   });
   render(
@@ -96,6 +97,19 @@ describe("a project in the sidebar", () => {
     expect(projectLink().getAttribute("aria-current")).toBe("page");
   });
 
+  it("lists the project's settings among its pages only for someone who may change the project", () => {
+    show("/acme/my-work", { ...me, role: "admin" });
+    expect(
+      within(pages() ?? nav())
+        .getByRole("link", { name: "Settings" })
+        .getAttribute("href"),
+    ).toBe("/acme/p/SVA/settings");
+    show("/acme/my-work");
+    expect(within(pages() ?? nav()).queryByRole("link", { name: "Settings" })).toBeNull();
+    show("/acme/my-work", { ...me, role: "admin", scope: { read_only: true } });
+    expect(within(pages() ?? nav()).queryByRole("link", { name: "Settings" })).toBeNull();
+  });
+
   it("offers the project's link and its settings in a menu", async () => {
     show("/acme/my-work");
     await userEvent.click(menuButton());
@@ -106,7 +120,7 @@ describe("a project in the sidebar", () => {
 
     await userEvent.click(menuButton());
     await userEvent.click(screen.getByRole("menuitem", { name: "Project settings" }));
-    expect(address()).toBe("/acme/settings/projects/SVA");
+    expect(address()).toBe("/acme/p/SVA/settings");
   });
 
   it("opens its menu from the keyboard", async () => {

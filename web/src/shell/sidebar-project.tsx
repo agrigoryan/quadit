@@ -5,6 +5,7 @@
 import { useId } from "react";
 import { ChevronDown, Ellipsis, Link2, Settings } from "lucide-react";
 import { Link, matchPath, useLocation, useNavigate } from "react-router";
+import { useCan } from "@/data/access";
 import { copyAndSay } from "@/data/files";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
@@ -33,6 +34,7 @@ export function SidebarProject({ project, slug, collapsed }: { project: Project;
   const location = useLocation();
   const { pathname } = pageUnder(location) ?? location;
   const folded = useUi((s) => !!s.foldedProjects[project.id]);
+  const can = useCan();
   if (collapsed) return <NavItem to={home} label={project.name} collapsed icon={<ProjectGlyph project={project} />} />;
 
   const pages = placesIn("project").flatMap((place) => {
@@ -66,7 +68,7 @@ export function SidebarProject({ project, slug, collapsed }: { project: Project;
           <ProjectGlyph project={project} />
           <span className="min-w-0 truncate">{project.name}</span>
         </Link>
-        <ProjectMenu project={project} home={home} slug={slug} />
+        <ProjectMenu project={project} home={home} />
         <button
           type="button"
           aria-expanded={!folded}
@@ -86,6 +88,13 @@ export function SidebarProject({ project, slug, collapsed }: { project: Project;
               <NavItem nested to={to} label={t(place.label)} icon={place.icon} />
             </li>
           ))}
+          {/* Not a place of the table: it is only for those who may change the project, and the palette
+              already lists each of a project's settings pages. */}
+          {can.administer && (
+            <li>
+              <NavItem nested to={`${home}/settings`} label={t("nav.settings")} icon={<Settings />} />
+            </li>
+          )}
         </ul>
       )}
     </div>
@@ -93,7 +102,7 @@ export function SidebarProject({ project, slug, collapsed }: { project: Project;
 }
 
 /** The project's settings and its link; the "…" is shown on hover and when it has the keyboard. */
-function ProjectMenu({ project, home, slug }: { project: Project; home: string; slug: string }) {
+function ProjectMenu({ project, home }: { project: Project; home: string }) {
   const navigate = useNavigate();
   return (
     <Menu>
@@ -114,7 +123,7 @@ function ProjectMenu({ project, home, slug }: { project: Project; home: string; 
           icon={<Settings />}
           onSelect={() => {
             ui.setDrawer(false);
-            void navigate(`/${slug}/settings/projects/${project.key}`);
+            void navigate(`${home}/settings`);
           }}
         >
           {t("nav.projectSettings")}
