@@ -11,3 +11,6 @@ Then open the address.
 - In a list item too:
 
       go vet ./...
+
+- A list nested deep, with no blank line:
+      - stays a list

@@ -135,13 +135,14 @@ func renderTable(b *strings.Builder, content json.RawMessage, indent string, com
 	for i, r := range t.Rows {
 		b.WriteString(indent + "|")
 		for _, c := range r.Cells {
-			b.WriteString(" " + strings.ReplaceAll(strings.ReplaceAll(renderContent(cellContent(c), comments), "|", "\\|"), "\n", " ") + " |")
+			b.WriteString(" " + strings.ReplaceAll(strings.ReplaceAll(renderContent(readCell(c).Content, comments), "|", "\\|"), "\n", " ") + " |")
 		}
 		b.WriteString("\n")
 		if i == 0 {
 			b.WriteString(indent + "|")
 			for _, c := range r.Cells {
-				switch cellAlignment(c) {
+				align, _ := readCell(c).Props["textAlignment"].(string)
+				switch align {
 				case "center":
 					b.WriteString(" :---: |")
 				case "right":
@@ -153,27 +154,6 @@ func renderTable(b *strings.Builder, content json.RawMessage, indent string, com
 			b.WriteString("\n")
 		}
 	}
-}
-
-// cellContent returns a cell's inline content. A cell is a list of inline
-// content, or an object holding one.
-func cellContent(c json.RawMessage) json.RawMessage {
-	var cell TableCell
-	if len(c) > 0 && c[0] == '{' && json.Unmarshal(c, &cell) == nil {
-		return cell.Content
-	}
-	return c
-}
-
-// cellAlignment is how a cell's text is aligned: "left", "center",
-// "right" or "justify"; "" when the cell does not say.
-func cellAlignment(c json.RawMessage) string {
-	var cell TableCell
-	if len(c) == 0 || c[0] != '{' || json.Unmarshal(c, &cell) != nil {
-		return ""
-	}
-	align, _ := cell.Props["textAlignment"].(string)
-	return align
 }
 
 // RenderInline turns inline content into Markdown text, without comment

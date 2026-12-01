@@ -75,7 +75,7 @@ func indentOf(s string) int {
 const codeIndent = 4
 
 // blocks reads blocks until a line indented less than minIndent; a line
-// indented codeAt or more starts a code block.
+// indented codeAt or more after a blank line starts a code block.
 func (p *parser) blocks(minIndent, codeAt int) []Block {
 	var out []Block
 	for p.pos < len(p.lines) {
@@ -93,11 +93,13 @@ func (p *parser) blocks(minIndent, codeAt int) []Block {
 }
 
 // block reads the block that starts at the current line; a line indented
-// codeAt or more starts a code block.
+// codeAt or more after a blank line starts a code block. Without the blank
+// line it is not code: a list item nested deep straight under another
+// stays a list item.
 func (p *parser) block(codeAt int) Block {
 	line := p.lines[p.pos]
 	trimmed := strings.TrimSpace(line)
-	if indentOf(line) >= codeAt {
+	if indentOf(line) >= codeAt && (p.pos == 0 || strings.TrimSpace(p.lines[p.pos-1]) == "") {
 		return p.indentedCode(codeAt)
 	}
 	if m := fenceRE.FindStringSubmatch(line); m != nil {

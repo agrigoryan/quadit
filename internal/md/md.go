@@ -97,6 +97,16 @@ type TableCell struct {
 	Content json.RawMessage `json:"content"`
 }
 
+// readCell reads a cell as a TableCell: a cell that is a list of inline
+// content is one with no props.
+func readCell(c json.RawMessage) TableCell {
+	var cell TableCell
+	if len(c) > 0 && c[0] == '{' && json.Unmarshal(c, &cell) == nil {
+		return cell
+	}
+	return TableCell{Type: "tableCell", Content: c}
+}
+
 // Plain returns a block's text with no markup, for search and previews.
 func Plain(b Block) string {
 	if b.Type == "table" {
@@ -107,7 +117,7 @@ func Plain(b Block) string {
 		var parts []string
 		for _, r := range t.Rows {
 			for _, c := range r.Cells {
-				parts = append(parts, plainInline(cellContent(c)))
+				parts = append(parts, plainInline(readCell(c).Content))
 			}
 		}
 		return strings.Join(parts, " ")
