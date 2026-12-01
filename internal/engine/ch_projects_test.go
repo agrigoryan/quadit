@@ -174,6 +174,15 @@ func TestAnAgentOfAnAdminNamesAndDressesAProject(t *testing.T) {
 				t.Errorf("the description is %q", got)
 			}
 		})
+		t.Run("not when its person's account is deleted", func(t *testing.T) {
+			dee := w.person("dee")
+			w.do(w.owner.ID, "member.update", M{"id": "@dee", "role": "admin"})
+			clerk := w.do(w.owner.ID, "agent.create", M{"name": "Clerk", "handle": "clerk", "responsible": "@dee"}).Ref
+			if _, err := st.Update(context.Background(), "users", map[string]any{"deleted_at": 1}, store.Eq("id", dee)); err != nil {
+				t.Fatal(err)
+			}
+			w.refused(engine.CodeForbidden, clerk, "project.update", M{"id": "SVA", "description": "Deleted"})
+		})
 		t.Run("never for a helper made for a task", func(t *testing.T) {
 			w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Boss"})
 			helper := w.do(coder, "agent.create", M{"name": "Inker", "handle": "inker", "task": "SVA-1"}).Ref

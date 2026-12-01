@@ -154,7 +154,8 @@ func (b *batch) standIn(ch Change, h handler, scope *core.Scope) error {
 	if agent.ResponsibleID == "" {
 		return refused
 	}
-	if err := b.tx.Get(b.ctx, &person, store.Eq("id", agent.ResponsibleID)); err != nil {
+	account, err := store.Find(b.ctx, b.tx, &person, store.Eq("id", agent.ResponsibleID), store.Live)
+	if err != nil {
 		return err
 	}
 	var responsible core.Member
@@ -162,7 +163,7 @@ func (b *batch) standIn(ch Change, h handler, scope *core.Scope) error {
 	if err != nil {
 		return err
 	}
-	if !there || person.DisabledAt != 0 {
+	if !account || !there || person.DisabledAt != 0 {
 		return forbidden("%s needs the %s role; the person responsible for you no longer has access here", ch.Type, h.min)
 	}
 	return holdTo(responsible, "who answers for you", ch.Type, h, scope)
