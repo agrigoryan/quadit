@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 // An epic's page (plan/epic-page.tsx): its priority is picked, its
-// milestones' descriptions are written in place, the next milestone is
+// description and its milestones' are written in place with the @ menu a
+// task's description has, the next milestone is
 // marked, links and pages are put on it as resources, and it is talked
 // about in comments among its history.
 
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/data/api";
@@ -153,6 +155,37 @@ describe("a milestone's description", () => {
     fireEvent.change(box, { target: { value: "Something else" } });
     fireEvent.keyDown(box, { key: "Escape" });
     expect(within(group).getByText("First ten users")).toBeInTheDocument();
+    expect(sent).toHaveLength(0);
+  });
+});
+
+describe("an epic's and a milestone's description", () => {
+  it("offers the people, the tasks and the pages after @, and Cmd+Enter saves what is picked", async () => {
+    show([], [task("7", "", "s-todo")]);
+    await userEvent.click(screen.getByRole("button", { name: "Add a description…" }));
+    const box = screen.getByRole("textbox", { name: "Description" });
+    await userEvent.type(box, "@");
+    expect(screen.getByRole("option", { name: /Me/ })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /Task 7/ })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /Launch spec/ })).toBeInTheDocument();
+    await userEvent.type(box, "laun{Enter}first");
+    expect(box).toHaveValue("[Launch spec](doc:d1) first");
+    fireEvent.keyDown(box, { key: "Enter", metaKey: true, ctrlKey: true });
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toEqual({ type: "epic.update", args: { id: "e1", description: "[Launch spec](doc:d1) first" } });
+  });
+
+  it("offers the pages after [[ in a milestone's, and Escape closes the list before the box", async () => {
+    show([milestone("m1", "Beta", "2026-12-10", "a")]);
+    await userEvent.click(screen.getByRole("button", { name: "Add a description to Beta" }));
+    const box = screen.getByRole("textbox", { name: "Description of Beta" });
+    await userEvent.type(box, "See [[[[spec");
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Launch specLive"]);
+    fireEvent.keyDown(box, { key: "Escape" });
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(box).toBeInTheDocument();
+    fireEvent.keyDown(box, { key: "Escape" });
+    expect(screen.queryByRole("textbox", { name: "Description of Beta" })).toBeNull();
     expect(sent).toHaveLength(0);
   });
 });

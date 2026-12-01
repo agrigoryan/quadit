@@ -203,6 +203,7 @@ function Group({ epic, milestone, ordered, tasks, next, readOnly, rowProps }: Gr
         <div className="border-b border-line/70 py-2 pr-3 pl-9">
           <Description
             text={milestone.description ?? ""}
+            projectId={epic.project_id}
             onSave={(description) => updateMilestone(milestone, { description })}
             readOnly={readOnly}
             editing={describing}

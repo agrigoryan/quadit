@@ -1,20 +1,21 @@
-// An epic's or a milestone's description: Markdown, edited in place. The
-// one who shows it decides when editing starts (the pencil here, or a
-// control of its own) and gets told when it ends.
+// An epic's or a milestone's description: Markdown, edited in place, with
+// the @ menu and [[ page links a task's description has. The one who shows
+// it decides when editing starts (the pencil here, or a control of its own)
+// and gets told when it ends.
 
 import { useState } from "react";
 import { Pencil } from "lucide-react";
 import { MOD } from "@/hooks/hotkeys";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
-import { sendOnModEnter } from "@/lib/mod-enter";
 import { Button, IconButton } from "@/ui/button";
-import { Textarea } from "@/ui/input";
 import { Markdown } from "@/ui/markdown";
-import { markdownKey } from "@/ui/markdown-keys";
+import { MentionTextarea } from "@/ui/mention-textarea";
 
 interface Props {
   text: string;
+  /** The epic's project: its tasks and pages come first in the @ menu. */
+  projectId: string;
   /** Called with the new text, only when it changed. */
   onSave: (text: string) => void;
   /** Shown, not edited: the member may not change this project. */
@@ -35,7 +36,17 @@ interface Props {
   className?: string;
 }
 
-export function Description({ text, onSave, readOnly, editing, onEditingChange, words, small, className }: Props) {
+export function Description({
+  text,
+  projectId,
+  onSave,
+  readOnly,
+  editing,
+  onEditingChange,
+  words,
+  small,
+  className,
+}: Props) {
   // What is typed; null until the first key, so a change made elsewhere meanwhile shows.
   const [draft, setDraft] = useState<string | null>(null);
 
@@ -52,19 +63,20 @@ export function Description({ text, onSave, readOnly, editing, onEditingChange, 
   if (editing && !readOnly) {
     return (
       <div className={cx("max-w-3xl", className)}>
-        <Textarea
+        <MentionTextarea
           autoFocus
-          autoGrow
           aria-label={words.label}
           value={draft ?? text}
-          onChange={(e) => setDraft(e.target.value)}
+          projectId={projectId}
+          onChange={setDraft}
+          onSubmit={save}
           placeholder={words.placeholder}
           className={small ? "min-h-16 text-sm leading-5" : "min-h-24 leading-6"}
           onKeyDown={(e) => {
             if (e.key === "Escape") {
               e.stopPropagation();
               close();
-            } else if (!sendOnModEnter(e, save)) markdownKey(e);
+            }
           }}
         />
         <div className="mt-2 flex items-center gap-2">

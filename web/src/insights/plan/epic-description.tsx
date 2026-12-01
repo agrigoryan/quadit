@@ -12,6 +12,7 @@ export function EpicDescription({ epic, readOnly }: { epic: Epic; readOnly: bool
   return (
     <Description
       text={epic.description ?? ""}
+      projectId={epic.project_id}
       onSave={(description) => updateEpic(epic, { description })}
       readOnly={readOnly}
       editing={editing}

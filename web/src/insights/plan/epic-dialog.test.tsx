@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
-// The epic dialog (plan/epic-dialog.tsx): its start and target are picked in
-// the date picker, the target may not go before the start, each month shows
-// the days between them, and either can be cleared.
+// The epic dialog (plan/epic-dialog.tsx): its description offers the @ menu
+// a task's description has, its start and target are picked in the date
+// picker, the target may not go before the start, each month shows the days
+// between them, and either can be cleared.
 
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/data/api";
 import { clearOutbox } from "@/data/mutate";
@@ -11,6 +13,7 @@ import { clearStore, loadBootstrap } from "@/data/store";
 import { formatDay, fullDay } from "@/lib/time";
 import type { Epic, Member, User, Workspace } from "@/types/core";
 import { EpicDialog } from "@/insights/plan/epic-dialog";
+import { WithQuery } from "@/test/query";
 import { TooltipProvider } from "@/ui/tooltip";
 
 type Sent = { type: string; args: Record<string, unknown> };
@@ -32,6 +35,8 @@ const EPIC: Epic = {
 };
 
 beforeAll(() => {
+  // The @ list keeps its highlight in view; jsdom scrolls nothing.
+  Element.prototype.scrollIntoView = vi.fn();
   globalThis.ResizeObserver ??= class {
     observe() {}
     unobserve() {}
@@ -71,6 +76,7 @@ function show(epic?: Epic) {
     <TooltipProvider>
       <EpicDialog projectId="p1" epic={epic} onClose={() => {}} />
     </TooltipProvider>,
+    { wrapper: WithQuery },
   );
 }
 
@@ -80,6 +86,20 @@ function typeDay(picker: HTMLElement, words: string) {
   fireEvent.change(box, { target: { value: words } });
   fireEvent.keyDown(box, { key: "Enter" });
 }
+
+describe("the epic dialog's description", () => {
+  it("offers the people after @, and the one picked is sent with the new epic", async () => {
+    show();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Beta" } });
+    const box = screen.getByRole("textbox", { name: "Description" });
+    await userEvent.type(box, "Ask @m");
+    await userEvent.click(screen.getByRole("option", { name: /Me/ }));
+    expect(box).toHaveValue("Ask @me ");
+    fireEvent.click(screen.getByRole("button", { name: "Create epic" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.args).toMatchObject({ name: "Beta", description: "Ask @me " });
+  });
+});
 
 describe("the epic dialog's dates", () => {
   it("are picked in the date picker and sent with the new epic, whether or not its maker asks for its id", async () => {

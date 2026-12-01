@@ -14,7 +14,8 @@ import { EpicIcon } from "@/ui/epic-icon";
 import { FormField, useFieldErrors } from "@/ui/form";
 import { FormDialog } from "@/ui/form-dialog";
 import { DateField } from "@/ui/date-picker";
-import { Input, Textarea } from "@/ui/input";
+import { Input } from "@/ui/input";
+import { MentionTextarea } from "@/ui/mention-textarea";
 import { Select } from "@/ui/picker";
 import { priorityItems } from "@/tasks/properties/priority";
 
@@ -106,10 +107,11 @@ export function EpicDialog({ projectId, epic, onClose, onCreated }: Props) {
         </div>
       </FormField>
       <FormField label={t("epic.description")} htmlFor="epic-description" hint={t("epic.descriptionHint")}>
-        <Textarea
+        <MentionTextarea
           id="epic-description"
           value={f.description}
-          onChange={(e) => set({ description: e.target.value })}
+          projectId={projectId}
+          onChange={(description) => set({ description })}
           rows={4}
         />
       </FormField>
