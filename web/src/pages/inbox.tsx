@@ -93,7 +93,7 @@ export function InboxPage() {
       if (write && !item.read_at) markOpened(item.id);
       const epic = epicPathOf(item);
       const key = taskKeyOf(item);
-      if (epic) navigate(epic);
+      if (epic) void navigate(epic);
       else if (key) tasks[as](key, anchorOf(item));
     },
     [tasks, write, navigate],
