@@ -6,7 +6,7 @@
 
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { Link, MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { clearStore, loadBootstrap, useStore } from "@/data/store";
 import { serverDay } from "@/lib/time";
@@ -55,6 +55,7 @@ const working: AgentState = {
 let server: FakeServer;
 
 beforeAll(() => {
+  Element.prototype.scrollIntoView = () => {};
   globalThis.ResizeObserver ??= class {
     observe() {}
     unobserve() {}
@@ -64,15 +65,25 @@ beforeAll(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
-function show(project: Project, rows: { tasks?: Task[]; cycles?: Cycle[]; docs?: Doc[] }, answer: Dashboard) {
+interface Rows {
+  tasks?: Task[];
+  cycles?: Cycle[];
+  docs?: Doc[];
+  /** More projects than the one shown. */
+  projects?: Project[];
+  /** More members than Ana, Lena and Coder. */
+  members?: Member[];
+}
+
+function show(project: Project, { projects = [], members = [], ...rows }: Rows, answer: Dashboard) {
   clearStore();
   loadBootstrap("acme", {
     seq: 1,
     me,
     user: { id: "u1" } as User,
     workspace: { id: "w", slug: "acme", name: "Acme" } as Workspace,
-    members: [me, lena, coder],
-    projects: [project],
+    members: [me, lena, coder, ...members],
+    projects: [project, ...projects],
     statuses,
     ...rows,
   });
@@ -84,6 +95,7 @@ function show(project: Project, rows: { tasks?: Task[]; cycles?: Cycle[]; docs?:
     <MemoryRouter initialEntries={[`/acme/p/${project.key}`]}>
       <WithQuery>
         <TooltipProvider>
+          <Link to="/acme/p/BRG">To Bridge</Link>
           <Routes>
             <Route path="/:ws/p/:key" element={<ProjectHomePage />} />
           </Routes>
@@ -181,4 +193,15 @@ it("says what the project is for, edited in place by an admin", async () => {
   await userEvent.type(screen.getByRole("textbox", { name: "What this project is for" }), "Lions and zebras");
   await userEvent.click(screen.getByRole("button", { name: "Save" }));
   expect(screen.getByText("Lions and zebras")).toBeTruthy();
+});
+
+it("drops a description begun in one project when another project's page opens", async () => {
+  const bridge = { id: "p2", key: "BRG", name: "Bridge", rank: "b", description: "Tools for the bridge." } as Project;
+  show(savanna, { projects: [bridge] }, nothing);
+  await userEvent.click(screen.getByRole("button", { name: "Say what this project is for…" }));
+  await userEvent.type(screen.getByRole("textbox", { name: "What this project is for" }), "Lions and zebras");
+  await userEvent.click(screen.getByRole("link", { name: "To Bridge" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Bridge" })).toBeTruthy();
+  expect(screen.queryByRole("textbox", { name: "What this project is for" })).toBeNull();
+  expect(screen.getByText("Tools for the bridge.")).toBeTruthy();
 });

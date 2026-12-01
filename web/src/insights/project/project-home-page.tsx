@@ -63,7 +63,8 @@ function ProjectHome({ project }: { project: Project }) {
       </PageBar>
 
       <div className="min-h-0 flex-1 overflow-y-auto bg-canvas">
-        <Header project={project} />
+        {/* Keyed: a description begun on one project's page is dropped when another's opens in its place. */}
+        <Header key={project.id} project={project} />
         <div className="grid grid-cols-1 gap-px border-y border-line bg-line lg:grid-cols-12">
           <div className={`${column} lg:col-span-7`}>
             {loading && !data ? (
