@@ -326,3 +326,30 @@ func TestAToolCallEndsWhenItsClientGoesAway(t *testing.T) {
 	<-gone
 	eventually(t, "the tool's work to end with its client", func() bool { return reads.read().Err() != nil })
 }
+
+// TestAnMCPBatchIsMadeForWhomItSays: "for" given with a list of changes
+// holds each of them to that member, as it holds a single change; a change
+// in the list that names someone else is refused.
+func TestAnMCPBatchIsMadeForWhomItSays(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		agent := s.agentToken(t, "coder") // the owner answers for it: it may rename a project
+		s.invitedPerson(t)                // @bea, a plain member
+		rename := M{"type": "project.update", "args": M{"id": "SVA", "name": "Renamed"}}
+		if out, failed := mcpTool(t, s, agent, "change", M{"type": "project.update", "args": M{"id": "SVA", "name": "Renamed"}, "for": "@bea"}); !failed {
+			t.Fatalf("one change for a member: %s", out)
+		}
+		if out, failed := mcpTool(t, s, agent, "change", M{"changes": []any{rename}, "for": "@bea"}); !failed {
+			t.Errorf("a list for a member: %s", out)
+		}
+		if out, failed := mcpTool(t, s, agent, "change", M{"changes": []any{M{"type": "project.update", "args": M{"id": "SVA", "name": "Other"}, "for": "@aram"}}, "for": "@bea"}); !failed || !strings.Contains(out, "for") {
+			t.Errorf("a list for one member with a change for another: %s", out)
+		}
+		var p core.Project
+		if err := st.Get(context.Background(), &p, store.Eq("key", "SVA")); err != nil || p.Name != "Samurai vs Alien" {
+			t.Errorf("the project is %+v, %v", p, err)
+		}
+	})
+}

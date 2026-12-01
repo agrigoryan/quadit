@@ -81,7 +81,7 @@ var tools = []tool{
 		"Every change type with all of its arguments is listed by the changes tool (GET /api/v1/changes). " +
 		"A refusal says what was wrong and lists what would have been accepted. dry_run=true checks without writing.",
 		Props: map[string]arg{"type": text("change type, e.g. task.update"), "args": object("the change's arguments, an object"), "approval": text("id of an approved decision, when the change needs approval"), "dry_run": flag("true checks without writing"),
-			"id": text("a UUID you make for this change; sending the same id again does nothing, so a retry is safe"), "for": text("@handle of the member this is done for; it then runs with their access"),
+			"id": text("a UUID you make for this change; sending the same id again does nothing, so a retry is safe"), "for": text("@handle of the member this is done for; it then runs with their access. With changes, it is each change's"),
 			"changes": changeList("instead of type and args: a list of {type, args} applied together, all or nothing")},
 		Run: toolChange},
 	{Name: "ask", Desc: "Ask a person: a choice (two or more options, each with its own files) or, with no options, a plain yes or no. " +

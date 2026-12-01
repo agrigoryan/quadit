@@ -127,12 +127,21 @@ func toolChange(c caller, a map[string]any) (string, bool) {
 }
 
 // toolChangeBatch makes the listed changes together. A batch: every change
-// gets an id, and the answer is one line each.
+// gets an id, and the answer is one line each. "for" given with the list
+// is each change's, as it is a single change's: dropped, it would let the
+// list run with the caller's own access.
 func toolChangeBatch(c caller, a map[string]any, list []any) (string, bool) {
-	for i, c := range list {
-		if m, ok := c.(map[string]any); ok {
+	forWhom := argText(a, "for")
+	for i, item := range list {
+		if m, ok := item.(map[string]any); ok {
 			if _, has := m["id"]; !has {
 				m["id"] = id.New()
+			}
+			if forWhom != "" {
+				if own, has := m["for"]; has && own != forWhom {
+					return fmt.Sprintf("for is %s for the whole list, and change %d names %v: give it once, for the list", forWhom, i+1, own), false
+				}
+				m["for"] = forWhom
 			}
 			list[i] = m
 		}
