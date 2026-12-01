@@ -164,7 +164,9 @@ func TestStreamsEndWithAccess(t *testing.T) {
 // read is held, the caller loses access and something is said, and only
 // then does the read go on. That is the first read of a request as much as
 // one made after waking. A check the database cannot answer sends nothing
-// either, and is not taken for access ended.
+// either, and is not taken for access ended. And what may be seen is
+// compared with what the request came in with: a scope narrowed before the
+// first check is a change too.
 func TestHeldReadsCheckAccessAfterReading(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -172,6 +174,7 @@ func TestHeldReadsCheckAccessAfterReading(t *testing.T) {
 		reads := &heldReads{Store: faulty, count: map[string]int{}}
 		s := newSite(t, reads)
 		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		s.change(t, s.owner, "", "project.create", M{"key": "OPS", "name": "Operations"})
 		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Boss design"})
 		type agent struct {
 			token, tokenID, userID string
@@ -219,11 +222,11 @@ func TestHeldReadsCheckAccessAfterReading(t *testing.T) {
 				return ""
 			}
 		}
-		// readLate holds the agent's next read of the feed, which start
-		// sets off; while it is held the agent's access is taken away and
-		// words are said, and then the read goes on.
-		readLate := func(a agent, words string, start, takeAway func()) {
-			reached, release := reads.holdNext(a.userID)
+		// readLate holds the next read about key (see heldReads.holdNext),
+		// which start sets off; while it is held the agent's access is taken
+		// away and words are said, and then the read goes on.
+		readLate := func(key, words string, start, takeAway func()) {
+			reached, release := reads.holdNext(key)
 			t.Cleanup(release)
 			start()
 			select {
@@ -248,7 +251,7 @@ func TestHeldReadsCheckAccessAfterReading(t *testing.T) {
 		t.Run("a request held on the feed", func(t *testing.T) {
 			coder := newAgent("coder")
 			answer := waitForComments(coder)
-			readLate(coder, "said after the suspension", waiting(coder), func() {
+			readLate(coder.userID, "said after the suspension", waiting(coder), func() {
 				s.change(t, s.owner, "", "member.update", M{"id": "@coder", "suspended": true})
 			})
 			if got := answered(answer); strings.Contains(got, "said after the suspension") || !strings.HasPrefix(got, "401") {
@@ -259,7 +262,7 @@ func TestHeldReadsCheckAccessAfterReading(t *testing.T) {
 		t.Run("a request's first read", func(t *testing.T) {
 			reader := newAgent("reader")
 			var answer <-chan string
-			readLate(reader, "said before the first read", func() { answer = waitForComments(reader) }, func() {
+			readLate(reader.userID, "said before the first read", func() { answer = waitForComments(reader) }, func() {
 				s.change(t, s.owner, "", "member.update", M{"id": "@reader", "suspended": true})
 			})
 			if got := answered(answer); strings.Contains(got, "said before the first read") || !strings.HasPrefix(got, "401") {
@@ -279,7 +282,7 @@ func TestHeldReadsCheckAccessAfterReading(t *testing.T) {
 		t.Run("a check the database cannot answer", func(t *testing.T) {
 			keeper := newAgent("keeper")
 			var answer <-chan string
-			readLate(keeper, "said while the database failed", func() { answer = waitForComments(keeper) }, tokenUnreadable(keeper))
+			readLate(keeper.userID, "said while the database failed", func() { answer = waitForComments(keeper) }, tokenUnreadable(keeper))
 			if got := answered(answer); strings.Contains(got, "said while the database failed") || !strings.HasPrefix(got, "503") {
 				t.Fatalf("a request whose access could not be checked was not asked to try again: %s", got)
 			}
@@ -288,17 +291,29 @@ func TestHeldReadsCheckAccessAfterReading(t *testing.T) {
 		t.Run("a stream whose check the database cannot answer", func(t *testing.T) {
 			watcher := newAgent("watcher")
 			sm := s.stream(t, watcher.token)
-			readLate(watcher, "said while the database failed again", waiting(watcher), tokenUnreadable(watcher))
+			readLate(watcher.userID, "said while the database failed again", waiting(watcher), tokenUnreadable(watcher))
 			eventually(t, "the stream to end", sm.ended)
 			if got := sm.all(); strings.Contains(got, `"body":"said while the database failed again"`) || strings.Contains(got, "event: gone") {
 				t.Fatalf("a stream whose access could not be checked sent on, or was told its access ended: %s", got)
 			}
 		})
 
+		t.Run("a scope narrowed before the first check", func(t *testing.T) {
+			narrowed := newAgent("narrowed")
+			var answer <-chan string
+			// The first check reads the token's row first: it is held there.
+			readLate(narrowed.tokenID, "said where they no longer see", func() { answer = waitForComments(narrowed) }, func() {
+				s.change(t, s.owner, "", "agent.update", M{"id": "@narrowed", "scope": M{"projects": []string{"OPS"}}})
+			})
+			if got := answered(answer); strings.Contains(got, "said where they no longer see") || !strings.HasPrefix(got, "409") {
+				t.Fatalf("a request whose scope narrowed before its first check was answered as it came in: %s", got)
+			}
+		})
+
 		t.Run("the live stream", func(t *testing.T) {
 			writer := newAgent("writer")
 			sm := s.stream(t, writer.token)
-			readLate(writer, "said after the revocation", waiting(writer), func() {
+			readLate(writer.userID, "said after the revocation", waiting(writer), func() {
 				s.call(t, s.owner, "", "DELETE", w+"/tokens/"+writer.tokenID, nil, 200, nil)
 			})
 			eventually(t, "the stream to end", sm.ended)
@@ -310,13 +325,13 @@ func TestHeldReadsCheckAccessAfterReading(t *testing.T) {
 }
 
 // heldReads is a store that counts the reads of the feed made for each
-// viewer, and can hold one of them: it opens on purpose the moment before
-// a read, in which a write can land.
+// viewer, and can hold one read: it opens on purpose the moment before a
+// read, in which a write can land.
 type heldReads struct {
 	store.Store
 	mu      sync.Mutex
 	count   map[string]int
-	viewer  string // whose next read is held; "" holds none
+	key     string // what the next held read is about; "" holds none
 	reached chan struct{}
 	release chan struct{}
 }
@@ -328,15 +343,42 @@ func (s *heldReads) made(viewer string) int {
 	return s.count[viewer]
 }
 
-// holdNext holds the viewer's next read of the feed: reached is closed when
-// it begins, and it goes on when release is called (once or more).
-func (s *heldReads) holdNext(viewer string) (reached <-chan struct{}, release func()) {
+// holdNext holds the next read about key: a read of the feed made for the
+// viewer key, or a read of the token whose id is key.
+// reached is closed when it begins, and it goes on when release is called
+// (once or more).
+func (s *heldReads) holdNext(key string) (reached <-chan struct{}, release func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.viewer, s.reached, s.release = viewer, make(chan struct{}), make(chan struct{})
+	s.key, s.reached, s.release = key, make(chan struct{}), make(chan struct{})
 	gate := s.release
 	var once sync.Once
 	return s.reached, func() { once.Do(func() { close(gate) }) }
+}
+
+// pass lets a read about key go on, once released when it is the one held.
+func (s *heldReads) pass(key string) {
+	s.mu.Lock()
+	var reached, release chan struct{}
+	if key != "" && key == s.key {
+		reached, release, s.key = s.reached, s.release, ""
+	}
+	s.mu.Unlock()
+	if reached != nil {
+		close(reached)
+		<-release
+	}
+}
+
+func (s *heldReads) Get(ctx context.Context, dst any, where ...store.Cond) error {
+	if _, token := dst.(*core.APIToken); token {
+		for _, c := range where {
+			if id, ok := c.Val.(string); ok && c.Col == "id" && c.Op == "=" {
+				s.pass(id)
+			}
+		}
+	}
+	return s.Store.Get(ctx, dst, where...)
 }
 
 func (s *heldReads) In(workspaceID string) store.DB {
@@ -349,18 +391,10 @@ type heldReadsDB struct {
 }
 
 func (d heldReadsDB) Events(ctx context.Context, f store.EventFilter) ([]core.Event, error) {
-	r := d.reads
-	r.mu.Lock()
-	r.count[f.Viewer]++
-	var reached, release chan struct{}
-	if f.Viewer != "" && f.Viewer == r.viewer {
-		reached, release, r.viewer = r.reached, r.release, ""
-	}
-	r.mu.Unlock()
-	if reached != nil {
-		close(reached)
-		<-release
-	}
+	d.reads.mu.Lock()
+	d.reads.count[f.Viewer]++
+	d.reads.mu.Unlock()
+	d.reads.pass(f.Viewer)
 	return d.DB.Events(ctx, f)
 }
 

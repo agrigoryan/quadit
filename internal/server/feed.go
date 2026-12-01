@@ -174,17 +174,14 @@ func (s *Server) handleReadFeed(x *c) error {
 // it sleeps until the feed moves. With checkAfter, an f.After past the end
 // of the feed is refused.
 //
-// Not covered, known and left for now: a scope narrowed between the
-// request's sign-in and opened below keeps the filter it signed in with;
-// a runner's /listen batch (taskBatch) reads more after the last check; and
-// mandatory two-step verification is not asked again of a held request.
+// Not covered, known and left for now: a runner's /listen batch
+// (taskBatch) reads more after the last check, and mandatory two-step
+// verification is not asked again of a held request.
 func (s *Server) waitForEvents(x *c, f store.EventFilter, wait int, checkAfter bool) (eventPage, error) {
 	ctx := x.ctx()
 	deadline := time.Now().Add(time.Duration(wait) * time.Second)
-	opened, err := s.recheckAccess(x)
-	if err != nil {
-		return eventPage{}, err
-	}
+	// What the request came in with, which f was made from.
+	opened := accessOf(x.member)
 	for round := 0; ; round++ {
 		var ws core.Workspace
 		if err := s.st.Get(ctx, &ws, store.Eq("id", x.ws.ID)); err != nil {
@@ -387,10 +384,6 @@ func (s *Server) handleStreamFeed(x *c) error {
 		x.w.WriteHeader(http.StatusNoContent)
 		return nil
 	}
-	opened, err := s.recheckAccess(x)
-	if err != nil {
-		return err
-	}
 	ctx, release := s.keptOpenContext(x.ctx())
 	defer release()
 	after := int64(x.intParam("after", 0))
@@ -410,6 +403,8 @@ func (s *Server) handleStreamFeed(x *c) error {
 	f.Limit = streamBatch
 	beat := time.NewTicker(streamBeat)
 	defer beat.Stop()
+	// What the stream came in with, which f was made from.
+	opened := accessOf(x.member)
 	for {
 		// Counted before the check: a change of access that lands right
 		// after it is then seen by the read and the wait below, not missed.
@@ -553,8 +548,14 @@ func (s *Server) recheckAccess(x *c) (fingerprint string, err error) {
 	if !found || member.SuspendedAt != 0 {
 		return "", errAccessEnded
 	}
-	scope := plainjson.Marshal(member.Scope)
-	return string(member.Role) + " " + string(scope), nil
+	return accessOf(member), nil
+}
+
+// accessOf is a fingerprint of what a member may see: its role and scope.
+// A held connection compares the member's now with the one it came in
+// with, from which its filter was made.
+func accessOf(member core.Member) string {
+	return string(member.Role) + " " + string(plainjson.Marshal(member.Scope))
 }
 
 // What recheckAccess fails with: the caller's access ended, or the database
