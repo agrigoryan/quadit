@@ -20,7 +20,7 @@ func init() {
 type linkSetArgs struct {
 	ID    string `json:"id"`
 	Task  string `json:"task"`
-	Epic  string `json:"epic"` // instead of task: a resource of the epic, a url or a page
+	Epic  string `json:"epic"`                           // instead of task: a resource of the epic, a url or a page
 	Kind  string `json:"kind" quadit:"required,handler"` // branch, commit, pr, issue, url, doc
 	URL   string `json:"url"`
 	Title string `json:"title"`
