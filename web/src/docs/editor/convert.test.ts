@@ -1,6 +1,8 @@
-// Server blocks into the editor and back (docs/editor/convert.ts): code that
-// Markdown stored with other marks around it ("**bold `code` bold**") or in
-// a link opens in the page's editor as it is, and is stored back unchanged.
+// Server blocks into the editor and back (docs/editor/convert.ts): what
+// Markdown conversion stores (internal/md) opens in the page's editor as it
+// is and is stored back unchanged: code with other marks around it
+// ("**bold `code` bold**") or in a link, a hard break, a table's aligned
+// columns.
 
 import { BlockNoteEditor } from "@blocknote/core";
 import { describe, expect, it } from "vitest";
@@ -9,9 +11,9 @@ import { schema } from "@/docs/editor/schema";
 
 const blocks = schema.blockSchema as unknown as BlockSchemaLike;
 
-/** A paragraph of `content` opened in the page's editor and read back as the server would store it. */
-function roundTrip(content: unknown[]): unknown {
-  const block = toEditor({ id: "b1", type: "paragraph", props: {}, content }, blocks);
+/** A block of `type` holding `content`, opened in the page's editor and read back as the server would store it. */
+function roundTrip(content: unknown, type = "paragraph"): unknown {
+  const block = toEditor({ id: "b1", type, props: {}, content }, blocks);
   const editor = BlockNoteEditor.create({ schema, initialContent: [{ ...block, children: [] } as never] });
   return toWire(editor.document[0] as unknown as EdBlock, blocks).content;
 }
@@ -38,6 +40,7 @@ describe("a paragraph through the editor", () => {
         },
       ],
     ],
+    ["a hard break", [{ type: "text", text: "line one  \nline two" }]],
     [
       "code alone",
       [
@@ -47,5 +50,24 @@ describe("a paragraph through the editor", () => {
     ],
   ])("keeps %s", (_, content) => {
     expect(roundTrip(content)).toEqual(content);
+  });
+});
+
+describe("a table through the editor", () => {
+  it("keeps the columns aligned in Markdown", () => {
+    const cell = (text: string) => [{ type: "text", text }];
+    const aligned = (text: string, textAlignment: string) => ({
+      type: "tableCell",
+      props: { textAlignment },
+      content: cell(text),
+    });
+    const table = {
+      type: "tableContent",
+      rows: [
+        { cells: [cell("Step"), aligned("Took", "right"), aligned("State", "center")] },
+        { cells: [cell("build"), aligned("12s", "right"), aligned("ok", "center")] },
+      ],
+    };
+    expect(roundTrip(table, "table")).toEqual(table);
   });
 });
