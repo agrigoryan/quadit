@@ -33,15 +33,14 @@ export function NavItem({ to, icon, label, count, loud, dot, collapsed, hint, ne
       end={end}
       onClick={() => ui.setDrawer(false)}
       aria-label={collapsed ? label : undefined}
-      className={({ isActive }) =>
-        cx(
-          "group flex h-7 items-center gap-2 rounded-md text-sm transition-colors [&>svg]:size-4 [&>svg]:shrink-0",
-          collapsed ? "w-8 justify-center" : nested ? "pr-2 pl-7" : "px-2",
-          isActive
-            ? "bg-press font-medium text-ink [&>svg]:text-ink"
-            : "text-ink-2 hover:bg-press/60 hover:text-ink [&>svg]:text-ink-3",
-        )
-      }
+      // The current page is marked by the aria-current NavLink sets, not by a className function: folded to
+      // icons the link is the tooltip's trigger, which joins class names as strings and would drop a function.
+      className={cx(
+        "group flex h-7 items-center gap-2 rounded-md text-sm text-ink-2 transition-colors hover:bg-press/60 hover:text-ink",
+        "[&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-ink-3",
+        "aria-[current=page]:bg-press aria-[current=page]:font-medium aria-[current=page]:text-ink aria-[current=page]:[&>svg]:text-ink",
+        collapsed ? "w-8 justify-center" : nested ? "pr-2 pl-7" : "px-2",
+      )}
     >
       {icon}
       {!collapsed && <span className="min-w-0 flex-1 truncate">{label}</span>}
