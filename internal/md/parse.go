@@ -43,7 +43,7 @@ func ParseWithComments(src string) []Block {
 func parse(src string, comments bool) []Block {
 	lines := strings.Split(strings.ReplaceAll(src, "\r\n", "\n"), "\n")
 	p := &parser{lines: lines, comments: comments}
-	return p.blocks(0)
+	return p.blocks(0, codeIndent)
 }
 
 // parser reads one page of Markdown, a line at a time; comments says
@@ -70,8 +70,13 @@ func indentOf(s string) int {
 	return n
 }
 
-// blocks reads blocks until a line indented less than minIndent.
-func (p *parser) blocks(minIndent int) []Block {
+// codeIndent is how much further in than the text around it a line is
+// indented to be code.
+const codeIndent = 4
+
+// blocks reads blocks until a line indented less than minIndent; a line
+// indented codeAt or more starts a code block.
+func (p *parser) blocks(minIndent, codeAt int) []Block {
 	var out []Block
 	for p.pos < len(p.lines) {
 		line := p.lines[p.pos]
@@ -82,15 +87,19 @@ func (p *parser) blocks(minIndent int) []Block {
 		if indentOf(line) < minIndent {
 			return out
 		}
-		out = append(out, p.block())
+		out = append(out, p.block(codeAt))
 	}
 	return out
 }
 
-// block reads the block that starts at the current line.
-func (p *parser) block() Block {
+// block reads the block that starts at the current line; a line indented
+// codeAt or more starts a code block.
+func (p *parser) block(codeAt int) Block {
 	line := p.lines[p.pos]
 	trimmed := strings.TrimSpace(line)
+	if indentOf(line) >= codeAt {
+		return p.indentedCode(codeAt)
+	}
 	if m := fenceRE.FindStringSubmatch(line); m != nil {
 		return p.code(indentOf(line), m[1], m[2])
 	}
@@ -259,6 +268,8 @@ func dedent(line string, n int) string {
 
 // item reads one list item and the blocks nested under it.
 func (p *parser) item(indent int, text, typ string) Block {
+	// Code under the item is indented past where the item's text starts.
+	codeAt := len(p.lines[p.pos]) - len(text) + codeIndent
 	p.pos++
 	b := Block{Type: typ}
 	if m := checkRE.FindStringSubmatch(text); m != nil && typ == "bulletListItem" {
@@ -282,7 +293,7 @@ func (p *parser) item(indent int, text, typ string) Block {
 		p.pos++
 	}
 	if p.pos < len(p.lines) && indentOf(p.lines[p.pos]) > indent {
-		b.Children = p.blocks(indent + 1)
+		b.Children = p.blocks(indent+1, codeAt)
 	} else {
 		p.pos = save
 	}
