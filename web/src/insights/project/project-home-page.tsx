@@ -118,6 +118,7 @@ function Header({ project }: { project: Project }) {
       </div>
       <Description
         text={project.description ?? ""}
+        projectId={project.id}
         onSave={(description) => update({ description }, { description })}
         readOnly={!admin}
         editing={editing}

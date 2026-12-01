@@ -195,6 +195,15 @@ it("says what the project is for, edited in place by an admin", async () => {
   expect(screen.getByText("Lions and zebras")).toBeTruthy();
 });
 
+it("offers the people, the tasks and the pages after @ in its description, as a task's does", async () => {
+  show(savanna, {}, nothing);
+  await userEvent.click(screen.getByRole("button", { name: "Say what this project is for…" }));
+  const box = screen.getByRole("textbox", { name: "What this project is for" });
+  await userEvent.type(box, "Led by @len");
+  await userEvent.keyboard("{Enter}");
+  expect(box).toHaveProperty("value", "Led by @lena ");
+});
+
 it("drops a description begun in one project when another project's page opens", async () => {
   const bridge = { id: "p2", key: "BRG", name: "Bridge", rank: "b", description: "Tools for the bridge." } as Project;
   show(savanna, { projects: [bridge] }, nothing);

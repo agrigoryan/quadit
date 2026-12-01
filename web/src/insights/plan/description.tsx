@@ -1,7 +1,7 @@
-// An epic's or a milestone's description: Markdown, edited in place, with
-// the @ menu and [[ page links a task's description has. The one who shows
-// it decides when editing starts (the pencil here, or a control of its own)
-// and gets told when it ends.
+// A project's, an epic's or a milestone's description: Markdown, edited
+// in place, with the @ menu and [[ page links a task's description has. The
+// one who shows it decides when editing starts (the pencil here, or a
+// control of its own) and gets told when it ends.
 
 import { useState } from "react";
 import { Pencil } from "lucide-react";
@@ -14,7 +14,7 @@ import { MentionTextarea } from "@/ui/mention-textarea";
 
 interface Props {
   text: string;
-  /** The epic's project: its tasks and pages come first in the @ menu. */
+  /** The project it is in: its tasks and pages come first in the @ menu. */
   projectId: string;
   /** Called with the new text, only when it changed. */
   onSave: (text: string) => void;
