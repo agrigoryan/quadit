@@ -111,3 +111,53 @@ func TestCommentsOnAnEpic(t *testing.T) {
 		})
 	})
 }
+
+// TestAnEpicsCommentsAreFoundWhileTheEpicIs: search finds a comment on an
+// epic, not while the epic is in the trash, again once it is restored, and
+// after the index is made again from the rows.
+func TestAnEpicsCommentsAreFoundWhileTheEpicIs(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		epic := w.do(w.owner.ID, "epic.create", M{"project": "SVA", "name": "Combat"}).Ref
+		cm := w.do(w.owner.ID, "comment.create", M{"epic": epic, "body": "the wombat boss"}).Ref
+		found := func() bool {
+			t.Helper()
+			hits, err := w.db().Search(context.Background(), store.SearchQuery{Text: "wombat", Viewer: w.owner.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, h := range hits {
+				if h.EntityID == cm {
+					return true
+				}
+			}
+			return false
+		}
+		if !found() {
+			t.Fatal("the comment is not found")
+		}
+		w.do(w.owner.ID, "epic.delete", M{"id": epic})
+		if found() {
+			t.Error("the comment is found while its epic is in the trash")
+		}
+		w.do(w.owner.ID, "epic.restore", M{"id": epic})
+		if !found() {
+			t.Error("the comment is not found once its epic is restored")
+		}
+		// Lost from the index, as after a restore from a backup, and made again.
+		if err := st.Write(context.Background(), w.ws.ID, func(tx store.Tx) error { return tx.Unindex(context.Background(), cm) }); err != nil {
+			t.Fatal(err)
+		}
+		if found() {
+			t.Fatal("the comment is still found once taken out of the index")
+		}
+		if err := w.e.Reindex(context.Background(), w.ws.ID); err != nil {
+			t.Fatal(err)
+		}
+		if !found() {
+			t.Error("the comment is not found after the index is made again")
+		}
+	})
+}
