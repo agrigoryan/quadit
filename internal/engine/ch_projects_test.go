@@ -96,7 +96,7 @@ func TestEstimateOptionsAreKeptWhileEstimatesAreOff(t *testing.T) {
 
 // TestAnAgentOfAnAdminNamesAndDressesAProject: an agent whose responsible
 // person is an admin changes a project's name, icon (a custom emoji too),
-// colour, description and lead, as itself; its key, settings, archiving
+// color, description and lead, as itself; its key, settings, archiving
 // and anything else stay with admins. An agent of a plain member, of a
 // suspended admin, or with a read-only credential changes nothing, nor one
 // that cannot reach the project; people are held to their role as before.
