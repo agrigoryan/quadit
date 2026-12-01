@@ -1055,6 +1055,8 @@ var (
 	cursorRE  = regexp.MustCompile(`cursor=[A-Za-z0-9_-]{20,}`)
 	weekRE    = regexp.MustCompile(`\b\d{4}, week \d+\b`)
 	isoWeekRE = regexp.MustCompile(`\b\d{4}-W\d\d\b`)
+	// A month as a heading or a group says it (the decision log's "2026-11"), read after the days.
+	monthRE = regexp.MustCompile(`\b20\d\d-(?:0[1-9]|1[0-2])([^-\d]|$)`)
 	// A session remembers the address it was started from: the test's client reaches the server over either loopback.
 	loopbackRE = regexp.MustCompile(`"ip":\s*"(127\.0\.0\.1|::1)"`)
 )
@@ -1097,6 +1099,7 @@ func (n *normaliser) text(s string) string {
 	s = tokenRE.ReplaceAllString(s, "qd_<prefix>")
 	s = weekRE.ReplaceAllString(s, "<week>")
 	s = isoWeekRE.ReplaceAllString(s, "<week>")
+	s = monthRE.ReplaceAllString(s, "<month>$1")
 	s = loopbackRE.ReplaceAllString(s, `"ip":"<loopback>"`)
 	return s
 }

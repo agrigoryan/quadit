@@ -26624,7 +26624,7 @@ Wind up, then strike.
   {
    "content": [
     {
-     "text": "2026-11",
+     "text": "<month>",
      "type": "text"
     }
    ],
@@ -26799,7 +26799,7 @@ Wind up, then strike.
 
 === GET /api/v1/w/games/docs/<doc Decision log>?format=md
 200
-## 2026-11
+## <month>
 
 - **OPS-1** Which vault? → **Ours** — @aram, <minute>
   - Ours ✓
@@ -26813,7 +26813,7 @@ Wind up, then strike.
 # Decision log
 (doc <doc Decision log>, seq 203)
 
-## 2026-11
+## <month>
 
 - **OPS-1** Which vault? → **Ours** — @aram, <minute>
   - Ours ✓
