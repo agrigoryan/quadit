@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import {
   Bot,
   ChartGantt,
+  FolderKanban,
   FileText,
   Inbox,
   Layers,
@@ -20,6 +21,7 @@ import {
   Wrench,
 } from "lucide-react";
 import type { Key } from "@/lib/i18n";
+import { projectPath } from "@/insights/paths";
 import type { Project } from "@/types/core";
 
 /** Where the sidebar puts a place: at the top, under each project, under "More", or at the foot. */
@@ -33,7 +35,7 @@ export interface Destination {
   key?: string;
   label: Key;
   icon: ReactNode;
-  /** Under /:ws/; for a page each project has, under /:ws/p/KEY/. An address from the root starts with "/". */
+  /** Under /:ws/; for a page each project has, under /:ws/p/KEY/ ("" is /:ws/p/KEY itself). An address from the root starts with "/". */
   path: string;
   /** A page each project has. The palette lists it once per project, under this name. */
   perProject?: Key;
@@ -50,7 +52,9 @@ export interface Destination {
 // The letter is the place's initial where that is free (Inbox, My work as
 // in Linear and Gmail), else the first letter of its name that is; Decisions
 // are the questions (Q), and the trash is X as Linear's archive is. A
-// project's docs take O: D is the workspace's Docs, which hold them too.
+// project's docs take O: D is the workspace's Docs, which hold them too. A
+// project's own page, its overview, is P; the sidebar reaches it by the
+// project's name, so it is in no group there.
 export const DESTINATIONS: Destination[] = [
   {
     id: "inbox",
@@ -70,6 +74,16 @@ export const DESTINATIONS: Destination[] = [
     icon: <UserRound />,
     path: "my-work",
     words: "home assigned",
+  },
+  {
+    id: "project-home",
+    key: "p",
+    label: "nav.overview",
+    listedAs: "nav.projectOverview",
+    icon: <FolderKanban />,
+    path: "",
+    perProject: "palette.projectHome",
+    words: "project home summary",
   },
   {
     id: "tasks",
@@ -197,7 +211,7 @@ export function destinationPath(place: Destination, { slug, project, installAdmi
   if (place.path.startsWith("/")) return place.path;
   if (!place.perProject) return `/${slug}/${place.path}`;
   if (!project || (place.needs === "cycles" && !project.settings?.cycles)) return undefined;
-  return `/${slug}/p/${project.key}/${place.path}`;
+  return place.path ? `${projectPath(slug, project)}/${place.path}` : projectPath(slug, project);
 }
 
 /** What a place is called in a list of places of every kind. */

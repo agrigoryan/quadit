@@ -4,11 +4,13 @@ import { DashboardPage } from "@/insights/dashboard/dashboard-page";
 import { DecisionLogPage } from "@/insights/decisions/decisions-page";
 import { CyclePage } from "@/insights/plan/cycle-page";
 import { EpicPage } from "@/insights/plan/epic-page";
+import { ProjectHomePage } from "@/insights/project/project-home-page";
 import { TimelinePage } from "@/insights/timeline/timeline-page";
 
 /**
  * The pages that show where things stand: the dashboard, agents, the
- * decision log, timelines and the detail pages of epics and cycles.
+ * decision log, a project's own page, timelines and the detail pages of
+ * epics and cycles.
  * Mounted at /:ws/* after the shell's own routes. Loaded on demand.
  */
 export default function InsightRoutes() {
@@ -21,6 +23,7 @@ export default function InsightRoutes() {
   if (at("dashboard")) return <DashboardPage />;
   if (at("agents")) return <AgentsPage />;
   if (at("decisions")) return <DecisionLogPage />;
+  if (at("p/:key")) return <ProjectHomePage />;
   if (at("p/:key/timeline")) return <TimelinePage />;
   if (at("p/:key/epics/:id")) return <EpicPage />;
   if (at("p/:key/cycles/:id")) return <CyclePage />;

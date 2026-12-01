@@ -5,6 +5,7 @@
  */
 export const insightPaths = [
   "dashboard",
+  "p/:key",
   "agents",
   "decisions",
   "p/:key/timeline",
@@ -15,3 +16,6 @@ export const insightPaths = [
 /** The address of an epic's own page. */
 export const epicPath = (slug: string, projectKey: string, epicId: string) =>
   `/${slug}/p/${projectKey}/epics/${epicId}`;
+
+/** The address of a project's own page, its overview; every other page of the project is under it. */
+export const projectPath = (slug: string, project: { key: string }) => `/${slug}/p/${project.key}`;
