@@ -10,6 +10,8 @@ func TestCategory(t *testing.T) {
 		"Done":      "done",
 		"Completed": "done",
 		"Merged":    "done",
+		"Resolved":  "done",
+		"Closed":    "done",
 		// Waiting and blocked are started: who a task waits on is its waiting_on.
 		"Waiting on you": "started",
 		"Blocked":        "started",

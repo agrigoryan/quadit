@@ -24,7 +24,7 @@ func category(name string) string {
 	switch {
 	case has("cancel", "duplicate", "won't", "wont"):
 		return core.CatCanceled
-	case has("done", "complete", "closed", "shipped", "merged"):
+	case has("done", "complete", "closed", "resolved", "shipped", "merged"):
 		return core.CatDone
 	case has("progress", "doing", "review", "started", "wait", "blocked", "hold"):
 		// A task waiting or blocked is one that has started; who it waits on
