@@ -10,6 +10,7 @@ import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
 import { ui, useUi } from "@/lib/ui-state";
 import { projectPath } from "@/insights/paths";
+import { pageUnder } from "@/nav/project-in-view";
 import { destinationPath, placesIn } from "@/shell/destinations";
 import type { Project } from "@/types/core";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/ui/menu";
@@ -28,7 +29,9 @@ export function SidebarProject({ project, slug, collapsed }: { project: Project;
   const nameId = useId();
   const listId = useId();
   const home = projectPath(slug, project);
-  const { pathname } = useLocation();
+  // A task open in a panel lies over the page it was opened from: that page is still the one in view.
+  const location = useLocation();
+  const { pathname } = pageUnder(location) ?? location;
   const folded = useUi((s) => !!s.foldedProjects[project.id]);
   if (collapsed) return <NavItem to={home} label={project.name} collapsed icon={<ProjectGlyph project={project} />} />;
 

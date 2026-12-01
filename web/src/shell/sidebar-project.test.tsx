@@ -23,7 +23,7 @@ function Address() {
   return <output aria-label="address">{useLocation().pathname}</output>;
 }
 
-function show(at: string) {
+function show(at: string | { pathname: string; state: unknown }) {
   cleanup();
   clearStore();
   loadBootstrap("acme", {
@@ -89,6 +89,11 @@ describe("a project in the sidebar", () => {
     expect(within(nav()).getByRole("link", { name: "Board" }).getAttribute("aria-current")).toBe("page");
     show("/acme/inbox");
     expect(projectLink().getAttribute("aria-current")).toBeNull();
+  });
+
+  it("stays marked while a task is open in a panel over the project's page", () => {
+    show({ pathname: "/acme/task/SVA-1", state: { background: { pathname: "/acme/p/SVA" } } });
+    expect(projectLink().getAttribute("aria-current")).toBe("page");
   });
 
   it("offers the project's link and its settings in a menu", async () => {
