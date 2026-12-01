@@ -44,37 +44,8 @@ export function ProjectFields({ draft, set, errors, currentKey, disabled }: Prop
   const [picking, setPicking] = useState(false);
   return (
     <div className="flex flex-col gap-3.5">
-      <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-[1fr_8rem_5rem]">
-        <FormField
-          label={t("project.name")}
-          htmlFor="project-name"
-          error={errors.fields.name}
-          className="max-sm:col-span-2"
-        >
-          <Input
-            id="project-name"
-            value={draft.name}
-            disabled={disabled}
-            maxLength={80}
-            onChange={(e) => {
-              const name = e.target.value;
-              // Until the key is typed by hand it follows the name.
-              set(!currentKey && draft.key === keyFrom(draft.name) ? { name, key: keyFrom(name) } : { name });
-            }}
-          />
-        </FormField>
-        <FormField label={t("project.key")} htmlFor="project-key" error={errors.fields.key}>
-          <Input
-            id="project-key"
-            value={draft.key}
-            disabled={disabled}
-            maxLength={10}
-            autoCapitalize="characters"
-            spellCheck={false}
-            className="font-mono uppercase"
-            onChange={(e) => set({ key: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "") })}
-          />
-        </FormField>
+      {/* The icon, then the name, as the project shows them everywhere; the key last (below on a phone). */}
+      <div className="grid grid-cols-[2rem_1fr] gap-3.5 sm:grid-cols-[2rem_1fr_8rem]">
         <FormField label={t("project.icon")} htmlFor="project-icon" error={errors.fields.icon}>
           <Popover open={picking} onOpenChange={setPicking}>
             <PopoverTrigger asChild>
@@ -82,7 +53,7 @@ export function ProjectFields({ draft, set, errors, currentKey, disabled }: Prop
                 id="project-icon"
                 type="button"
                 disabled={disabled}
-                className="flex h-8 w-full items-center justify-center rounded-md border border-line-strong bg-surface transition-colors hover:border-ink-3 disabled:opacity-60 data-[state=open]:border-accent"
+                className="flex size-8 items-center justify-center rounded-md border border-line-strong bg-surface transition-colors hover:border-ink-3 disabled:opacity-60 data-[state=open]:border-accent"
               >
                 <ProjectGlyph
                   project={{ key: draft.key || "?", name: draft.name, color: draft.color, icon: draft.icon }}
@@ -97,6 +68,36 @@ export function ProjectFields({ draft, set, errors, currentKey, disabled }: Prop
               <EmojiGrid current={draft.icon} onPick={(icon) => set({ icon })} onClose={() => setPicking(false)} />
             </PopoverContent>
           </Popover>
+        </FormField>
+        <FormField label={t("project.name")} htmlFor="project-name" error={errors.fields.name}>
+          <Input
+            id="project-name"
+            value={draft.name}
+            disabled={disabled}
+            maxLength={80}
+            onChange={(e) => {
+              const name = e.target.value;
+              // Until the key is typed by hand it follows the name.
+              set(!currentKey && draft.key === keyFrom(draft.name) ? { name, key: keyFrom(name) } : { name });
+            }}
+          />
+        </FormField>
+        <FormField
+          label={t("project.key")}
+          htmlFor="project-key"
+          error={errors.fields.key}
+          className="max-sm:col-span-2"
+        >
+          <Input
+            id="project-key"
+            value={draft.key}
+            disabled={disabled}
+            maxLength={10}
+            autoCapitalize="characters"
+            spellCheck={false}
+            className="font-mono uppercase"
+            onChange={(e) => set({ key: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "") })}
+          />
         </FormField>
       </div>
       {!errors.fields.key && (
