@@ -587,8 +587,12 @@ quadit epic "Boss fight"                       # by name, or by id; project=SVA 
 quadit comment epic="Boss fight" "Beta moves a week: @mia, is the art ready?"
 quadit do link.set '{"epic": "Boss fight", "kind": "url", "url": "https://example.com/spec", "title": "Spec"}'
 quadit do link.set '{"epic": "Boss fight", "kind": "doc", "ref": "PAGE_ID"}'
-quadit do epic.update '{"id": "Boss fight", "priority": "high", "target_on": "2026-12-20"}'
+quadit do epic.update '{"id": "Boss fight", "priority": "high", "color": "#e11d48", "icon": ":acme-logo:", "start_on": "2026-12-01", "target_on": "2026-12-20"}'
+quadit do milestone.create '{"epic": "Boss fight", "name": "Beta", "target_on": "2026-12-10", "description": "Playable from start to end"}'
+quadit do milestone.update '{"id": "Beta", "description": "Playable, with sound"}'
 ```
+
+- An epic or a milestone is named by its name, or by its id when two share one (`quadit epic NAME --json` gives the milestones' ids). An icon is an emoji or one of the workspace's own by name, `":acme-logo:"` ([projects](#projects)).
 
 - `quadit epic` (MCP `epic`, `GET /epics/{ref}`) gives the epic in one read: state, priority, lead, dates, description; its progress (tasks done and started of all, points when the project estimates, and why it is at risk if it is); its milestones in order with their dates and tasks done, the next one marked (the soonest dated today or later whose tasks are not all done); its open tasks (key, title, status, assignee); its resources; its last five comments. As JSON it is one object: `{id, name, project, state, priority, lead, start_on, target_on, description, total, done, started, points, points_done, at_risk, milestones: [{id, name, target_on, total, done, next}], open_tasks, open, resources: [{id, kind, title, url | doc}], comments: [{id, by, at, body}]}`. `raw=1` gives its rows instead: `{epic, comments, links, attachments}`.
 - A task's context pack (`quadit context KEY`) carries its epic's resources, under `--- epic resources`: the spec and the designs of the whole epic.

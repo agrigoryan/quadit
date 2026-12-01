@@ -225,6 +225,24 @@ In a page's Markdown the words a thread is on read `<span data-comment="THREAD_I
 
 Write down what the next session will need: preferences you were told, where things are, what you were in the middle of.
 
+## Epics, projects and emoji
+
+```bash
+quadit epic "Boss fight"     # read it before you change it
+quadit emoji add acme-logo logo.png    # an icon of your own; quadit emoji lists the workspace's
+quadit do epic.update '{"id": "Boss fight", "priority": "high", "color": "#e11d48", "icon": ":acme-logo:", "start_on": "2026-12-01", "target_on": "2026-12-20"}'
+quadit do milestone.create '{"epic": "Boss fight", "name": "Beta", "target_on": "2026-12-10", "description": "Playable from start to end"}'
+quadit do milestone.update '{"id": "Beta", "description": "Playable, with sound"}'
+quadit comment epic="Boss fight" "Beta moves a week: @mia, is the art ready?"
+quadit do link.set '{"epic": "Boss fight", "kind": "url", "url": "https://example.com/spec", "title": "Spec"}'
+quadit do link.set '{"epic": "Boss fight", "kind": "doc", "ref": "PAGE_ID"}'
+quadit do project.update '{"id": "SVA", "icon": ":acme-logo:"}'
+```
+
+- An epic or a milestone is named by its name, or by its id (`quadit epic NAME --json`) when two share one. Links on an epic are its resources: a url or a page.
+- An icon is an emoji (`"icon": "🦁"`) or one of the workspace's own by name (`":acme-logo:"`). `emoji add` takes a PNG, JPEG, GIF or WebP of at most 512 KB.
+- A project is set up by admins. When the person responsible for you is an admin, you may change its name, icon, colour, description and lead; its key, settings and archiving are refused to you: ask an admin.
+
 ## When something is refused
 
 A refusal says what was wrong and lists what would have worked:
