@@ -270,8 +270,10 @@ func dedent(line string, n int) string {
 
 // item reads one list item and the blocks nested under it.
 func (p *parser) item(indent int, text, typ string) Block {
-	// Code under the item is indented past where the item's text starts.
-	codeAt := len(p.lines[p.pos]) - len(text) + codeIndent
+	// Code under the item is indented past where the item's text starts,
+	// counted as indentOf counts, so a tab is as wide in both.
+	line := p.lines[p.pos]
+	codeAt := indentOf(line) + len(strings.TrimLeft(line, " \t")) - len(text) + codeIndent
 	p.pos++
 	b := Block{Type: typ}
 	if m := checkRE.FindStringSubmatch(text); m != nil && typ == "bulletListItem" {
