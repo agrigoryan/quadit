@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 // What an epic's page reads besides the copy (plan/epic-data.ts): its
-// contents take out only rows that were gone before they were asked for.
+// contents take out only rows that were gone before they were asked for,
+// and its history hears what happened while it was being read.
 
 import { renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/data/api";
 import { applyEvents, clearStore, getState, loadBootstrap } from "@/data/store";
 import type { Comment, Epic, FeedEvent, Member, User, Workspace } from "@/types/core";
-import { useEpicContents } from "@/insights/plan/epic-data";
+import { useEpicActivity, useEpicContents } from "@/insights/plan/epic-data";
 import { WithQuery } from "@/test/query";
 
 const EPIC = { id: "e1", project_id: "p1", name: "Launch", state: "active", priority: 0, rank: "a" } as Epic;
@@ -71,5 +72,26 @@ describe("an epic's contents", () => {
     await waitFor(() => expect(result.current.ready).toBe(true));
     expect(getState().collections.comments.gone).toBeUndefined();
     expect(getState().collections.comments.new).toBeDefined();
+  });
+});
+
+describe("an epic's history", () => {
+  it("is read again when the epic changed while the first read was on its way", async () => {
+    const first = held<unknown>();
+    const reads: string[] = [];
+    vi.spyOn(api, "get").mockImplementation((path: string) => {
+      reads.push(path);
+      if (reads.length === 1) return first.promise;
+      return Promise.resolve({
+        events: [event(12, "epic.updated", "e1", { changes: { state: { from: "active", to: "paused" } } })],
+        more: false,
+      });
+    });
+    const { result } = renderHook(() => useEpicActivity("e1"), { wrapper: WithQuery });
+    await waitFor(() => expect(reads).toHaveLength(1));
+    applyEvents([event(12, "epic.updated", "e1", { changes: { state: { from: "active", to: "paused" } } })], true);
+    // The first answer was read before the change.
+    first.answer({ events: [], more: false });
+    await waitFor(() => expect(result.current.events.map((ev) => ev.seq)).toEqual([12]));
   });
 });

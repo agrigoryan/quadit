@@ -89,19 +89,34 @@ export function useEpicContents(epicId: string) {
   };
 }
 
+/**
+ * The feed position of the last event heard about each epic, by epic id: a
+ * read of its newest history compares it before and after. Written only by
+ * the feed listener at the end of this file.
+ */
+const lastHeard = new Map<string, number>();
+
 /** The epic's history: its own changes, its milestones', its comments' and its links', newest first, a page at a time. */
 export function useEpicActivity(epicId: string) {
   const slug = useStore((s) => s.slug);
   const query = useInfiniteQuery({
     queryKey: epicKeys.activity(slug, epicId),
-    queryFn: ({ pageParam, signal }) =>
-      api.get<ActivityPage>(
-        workspacePath(
-          slug,
-          `/epics/${epicId}/activity?limit=${ACTIVITY_PAGE}${pageParam ? `&before=${pageParam}` : ""}`,
-        ),
-        signal,
-      ),
+    queryFn: async ({ pageParam, signal }) => {
+      const read = () =>
+        api.get<ActivityPage>(
+          workspacePath(
+            slug,
+            `/epics/${epicId}/activity?limit=${ACTIVITY_PAGE}${pageParam ? `&before=${pageParam}` : ""}`,
+          ),
+          signal,
+        );
+      if (pageParam) return read();
+      const heard = lastHeard.get(epicId);
+      const page = await read();
+      // The epic changed while this was read, and the answer may be from before: a change heard during a
+      // first read does not start another (TanStack reuses the read under way), so it is read once more here.
+      return lastHeard.get(epicId) === heard ? page : read();
+    },
     initialPageParam: 0,
     // The next page starts before the oldest event of this one.
     getNextPageParam: (last) => (last.more ? last.events[last.events.length - 1]?.seq : undefined),
@@ -131,7 +146,9 @@ export function useEpicLinks(epicId: string): TaskLink[] {
 // A change to an epic, its milestones, comments or links asks its history again, if it was read.
 onEvents((events) => {
   const slug = getState().slug;
-  const touched = new Set(events.filter((ev) => ev.scope_type === "epic").map((ev) => ev.scope_id));
+  const ours = events.filter((ev) => ev.scope_type === "epic");
+  for (const ev of ours) lastHeard.set(ev.scope_id, Math.max(lastHeard.get(ev.scope_id) ?? 0, ev.seq));
+  const touched = new Set(ours.map((ev) => ev.scope_id));
   // Asked again in the background: what comes back shows through the query.
   for (const id of touched) void queryClient.invalidateQueries({ queryKey: epicKeys.activity(slug, id) });
 });
