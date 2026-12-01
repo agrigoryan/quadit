@@ -168,24 +168,15 @@ func (s *Server) handleReadFeed(x *c) error {
 
 // waitForEvents reads the feed with f in rounds, and answers the first round
 // that finds something, or the empty page once wait seconds are over (at
-// once when wait is 0). Each round after the first checks that the caller
-// may still see what the request was opened to see; between rounds it
-// sleeps until the feed moves. With checkAfter, an f.After past the end of
-// the feed is refused.
+// once when wait is 0). Each round after the first, once it has read,
+// checks that the caller may still see what the request was opened to see;
+// between rounds it sleeps until the feed moves. With checkAfter, an
+// f.After past the end of the feed is refused.
 func (s *Server) waitForEvents(x *c, f store.EventFilter, wait int, checkAfter bool) (eventPage, error) {
 	ctx := x.ctx()
 	deadline := time.Now().Add(time.Duration(wait) * time.Second)
 	opened, _ := s.recheckAccess(x)
 	for round := 0; ; round++ {
-		if round > 0 {
-			// The request has been held: before answering, check that the
-			// caller may still see what it was opened to see.
-			if now, ok := s.recheckAccess(x); !ok {
-				return eventPage{}, errUnauthorized("your access ended while this request was waiting")
-			} else if now != opened {
-				return eventPage{}, &httpError{Status: http.StatusConflict, Code: "access_changed", Message: "what you may see changed while this request was waiting; ask again"}
-			}
-		}
 		var ws core.Workspace
 		if err := s.st.Get(ctx, &ws, store.Eq("id", x.ws.ID)); err != nil {
 			return eventPage{}, err
@@ -196,6 +187,18 @@ func (s *Server) waitForEvents(x *c, f store.EventFilter, wait int, checkAfter b
 		evs, err := x.readFeed(ctx, f)
 		if err != nil {
 			return eventPage{}, err
+		}
+		if round > 0 {
+			// The request has been held: check that the caller may still see
+			// what it was opened to see. After the read, not before it:
+			// whatever took the access away before an event the read found
+			// was committed before that event, so the check sees it, and
+			// nothing said after the access ended goes out.
+			if now, ok := s.recheckAccess(x); !ok {
+				return eventPage{}, errUnauthorized("your access ended while this request was waiting")
+			} else if now != opened {
+				return eventPage{}, &httpError{Status: http.StatusConflict, Code: "access_changed", Message: "what you may see changed while this request was waiting; ask again"}
+			}
 		}
 		if len(evs) > 0 || wait == 0 || !time.Now().Before(deadline) {
 			seq, more := max(ws.Seq, f.After), len(evs) == f.Limit

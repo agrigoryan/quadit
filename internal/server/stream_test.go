@@ -15,6 +15,7 @@ import (
 
 	"github.com/agrigoryan/quadit/internal/auth"
 	"github.com/agrigoryan/quadit/internal/blob"
+	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/server"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
@@ -156,6 +157,147 @@ func TestStreamsEndWithAccess(t *testing.T) {
 			t.Fatalf("a narrowed agent sees a project it was taken off: %s", again.all())
 		}
 	})
+}
+
+// TestHeldReadsCheckAccessAfterReading checks that what a held connection
+// reads after waking is not sent when the caller lost access while it read:
+// the request is suspended between waking and reading, the caller loses
+// access and something is said, and only then does the read go on.
+func TestHeldReadsCheckAccessAfterReading(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		reads := &heldReads{Store: st, count: map[string]int{}}
+		s := newSite(t, reads)
+		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Boss design"})
+		type agent struct {
+			token, tokenID, userID string
+			seq                    int64 // where the feed stood when it came
+		}
+		newAgent := func(handle string) agent {
+			s.change(t, s.owner, "", "agent.create", M{"name": handle, "handle": handle})
+			var tok struct {
+				Token string
+				Info  struct{ ID string }
+			}
+			s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@" + handle}, 201, &tok)
+			var me struct {
+				UserID string `json:"user_id"`
+				Seq    int64
+			}
+			s.call(t, nil, tok.Token, "GET", "/api/v1/w/-/me", nil, 200, &me)
+			return agent{token: tok.Token, tokenID: tok.Info.ID, userID: me.UserID, seq: me.Seq}
+		}
+		// Once the reader has read and waits, wake it with something it
+		// does not follow, hold its next read, take its access away and say
+		// words, then let the read go on.
+		lateRead := func(userID, words string, takeAway func()) {
+			eventually(t, "the first read", func() bool { return reads.made(userID) > 0 })
+			reached, release := reads.holdNext(userID)
+			t.Cleanup(release)
+			s.change(t, s.owner, "", "task.update", M{"id": "SVA-1", "title": "Boss design, " + words})
+			<-reached
+			takeAway()
+			s.change(t, s.owner, "", "comment.create", M{"task": "SVA-1", "body": words})
+			release()
+		}
+
+		t.Run("a request held on the feed", func(t *testing.T) {
+			coder := newAgent("coder")
+			held := make(chan string, 1)
+			go func() {
+				req, _ := http.NewRequest(http.MethodGet, s.url+"/api/v1/w/-/events?wait=20&types=comment.created&after="+fmt.Sprint(coder.seq), nil)
+				req.Header.Set("Authorization", "Bearer "+coder.token)
+				resp, err := http.DefaultClient.Do(req)
+				if err != nil {
+					held <- err.Error()
+					return
+				}
+				defer resp.Body.Close()
+				buf := new(strings.Builder)
+				bufio.NewReader(resp.Body).WriteTo(buf)
+				held <- resp.Status + " " + buf.String()
+			}()
+			lateRead(coder.userID, "said after the suspension", func() {
+				s.change(t, s.owner, "", "member.update", M{"id": "@coder", "suspended": true})
+			})
+			select {
+			case got := <-held:
+				if strings.Contains(got, "said after the suspension") || !strings.HasPrefix(got, "401") {
+					t.Fatalf("a held request answered with what was said after its caller was suspended: %s", got)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("the held request did not end")
+			}
+		})
+
+		t.Run("the live stream", func(t *testing.T) {
+			writer := newAgent("writer")
+			sm := s.stream(t, writer.token)
+			lateRead(writer.userID, "said after the revocation", func() {
+				s.call(t, s.owner, "", "DELETE", w+"/tokens/"+writer.tokenID, nil, 200, nil)
+			})
+			eventually(t, "the stream to end", sm.ended)
+			if got := sm.all(); strings.Contains(got, `"body":"said after the revocation"`) || !strings.Contains(got, "event: gone") {
+				t.Fatalf("a stream sent what was said after its token was revoked: %s", got)
+			}
+		})
+	})
+}
+
+// heldReads is a store that counts the reads of the feed made for each
+// viewer, and can hold one of them: it opens on purpose the moment between
+// a held connection waking and its read, in which a write can land.
+type heldReads struct {
+	store.Store
+	mu      sync.Mutex
+	count   map[string]int
+	viewer  string // whose next read is held; "" holds none
+	reached chan struct{}
+	release chan struct{}
+}
+
+// made is how many reads of the feed have been made for the viewer.
+func (s *heldReads) made(viewer string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.count[viewer]
+}
+
+// holdNext holds the viewer's next read of the feed: reached is closed when
+// it begins, and it goes on when release is called (once or more).
+func (s *heldReads) holdNext(viewer string) (reached <-chan struct{}, release func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.viewer, s.reached, s.release = viewer, make(chan struct{}), make(chan struct{})
+	gate := s.release
+	var once sync.Once
+	return s.reached, func() { once.Do(func() { close(gate) }) }
+}
+
+func (s *heldReads) In(workspaceID string) store.DB {
+	return heldReadsDB{DB: s.Store.In(workspaceID), reads: s}
+}
+
+type heldReadsDB struct {
+	store.DB
+	reads *heldReads
+}
+
+func (d heldReadsDB) Events(ctx context.Context, f store.EventFilter) ([]core.Event, error) {
+	r := d.reads
+	r.mu.Lock()
+	r.count[f.Viewer]++
+	var reached, release chan struct{}
+	if f.Viewer != "" && f.Viewer == r.viewer {
+		reached, release, r.viewer = r.reached, r.release, ""
+	}
+	r.mu.Unlock()
+	if reached != nil {
+		close(reached)
+		<-release
+	}
+	return d.DB.Events(ctx, f)
 }
 
 // TestCompression checks that text answers shrink for those who ask, and
