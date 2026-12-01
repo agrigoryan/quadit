@@ -222,3 +222,21 @@ func TestAProjectOutOfReachIsNotUpdatedNorNamed(t *testing.T) {
 		}
 	})
 }
+
+// TestAProjectsLeadMayReadIt: a member limited to other projects is not
+// made a project's lead, when it is made or later; one who reaches it is.
+func TestAProjectsLeadMayReadIt(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		w.do(w.owner.ID, "project.create", M{"key": "OPS", "name": "Operations"})
+		w.person("dan")
+		w.do(w.owner.ID, "member.update", M{"id": "@dan", "scope": M{"projects": []string{"OPS"}}})
+		if e := w.refused(engine.CodeInvalid, w.owner.ID, "project.update", M{"id": "SVA", "lead": "@dan"}); e.Field != "lead" {
+			t.Errorf("a lead who cannot read the project: %+v", e)
+		}
+		w.refused(engine.CodeInvalid, w.owner.ID, "project.create", M{"key": "NEW", "name": "New", "lead": "@dan"})
+		w.do(w.owner.ID, "project.update", M{"id": "OPS", "lead": "@dan"})
+	})
+}

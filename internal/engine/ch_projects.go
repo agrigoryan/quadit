@@ -57,7 +57,7 @@ func projectCreate(c *cx, a projectCreateArgs) error {
 	if strings.TrimSpace(a.Name) == "" {
 		return invalid("name", "a project needs a name")
 	}
-	lead, err := c.optMember("lead", a.Lead)
+	lead, err := c.leadOf(pid, a.Lead)
 	if err != nil {
 		return err
 	}
@@ -188,12 +188,28 @@ func (c *cx) projectLead(p *patch, lead Opt[string], pr core.Project) error {
 	leadID := ""
 	if !lead.Null {
 		var err error
-		if leadID, err = c.optMember("lead", lead.V); err != nil {
+		if leadID, err = c.leadOf(pr.ID, lead.V); err != nil {
 			return err
 		}
 	}
 	p.put("lead_id", pr.LeadID, leadID)
 	return nil
+}
+
+// leadOf finds the member named to lead a project, "" for none: one who
+// may read it, or they could not open what they lead.
+func (c *cx) leadOf(projectID, ref string) (string, error) {
+	if ref == "" {
+		return "", nil
+	}
+	m, err := c.memberRef("lead", ref)
+	if err != nil {
+		return "", err
+	}
+	if !m.Scope.MayRead(projectID) {
+		return "", invalid("lead", "@%s cannot read this project, so cannot lead it", m.Handle)
+	}
+	return m.UserID, nil
 }
 
 // projectSettings applies new settings, as a whole (see newSettings).
