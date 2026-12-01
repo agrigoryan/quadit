@@ -81,6 +81,8 @@ beforeEach(() => {
       { user_id: "u2", name: "Bea", handle: "bea" },
     ] as Member[],
     tasks: [{ id: "t1", key: "SVA-5", title: "Jump feels floaty" }],
+    projects: [{ id: "p1", key: "SVA", name: "Samurai", rank: "a" }],
+    epics: [{ id: "e1", project_id: "p1", name: "SVA-5 rollout", state: "active", priority: 0, rank: "a" }],
     decisions: [
       {
         id: "d1",
@@ -164,6 +166,14 @@ describe("in the desktop app", () => {
     renderHook(() => useSystemNotices());
     streamed(created({ type: "mentioned", doc_id: "p1", title: "Design notes" }), created({ type: "comment" }));
     expect(notify.mock.calls.map(([n]) => n.path)).toEqual(["/acme/docs/p1", "/acme/inbox"]);
+  });
+
+  it("opens the epic an item names, even when the epic's name starts like a task's key", () => {
+    renderHook(() => useSystemNotices());
+    streamed(
+      created({ type: "epic_changed", epic_id: "e1", entity_type: "epic", entity_id: "e1", title: "SVA-5 rollout" }),
+    );
+    expect(notify.mock.calls.map(([n]) => n.path)).toEqual(["/acme/p/SVA/epics/e1"]);
   });
 
   it("offers a reply where something was said to me, in the thread it was said in", () => {

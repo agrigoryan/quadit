@@ -76,10 +76,12 @@ function noticeOf(item: Notification): DesktopNotification {
   const who = getRowEvenIfGone("members", item.actor_id)?.name ?? "";
   const key = getRowEvenIfGone("tasks", item.task_id)?.key || splitTitle(item.title).key;
   const anchor = anchorOf(item);
+  // An item that names its epic is about the epic, whatever its title starts with.
+  const epic = epicPathOf(item);
   let path = `/${slug}/inbox`;
-  if (key) path = taskPath(slug, key) + (anchor ? `#${anchor}` : "");
+  if (epic) path = epic;
+  else if (key) path = taskPath(slug, key) + (anchor ? `#${anchor}` : "");
   else if (item.doc_id) path = docPath(slug, item.doc_id);
-  else if (item.epic_id) path = epicPathOf(item) ?? path;
   // A type this version does not know yet reads as a comment, as on the server.
   const headline = `push.${item.type}`;
   return {
