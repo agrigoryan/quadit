@@ -1,5 +1,5 @@
 // The comment commands: comment and result, reply, resolve and reopen, on
-// tasks and on pages alike.
+// tasks, pages and epics alike.
 
 package cli
 
@@ -13,18 +13,23 @@ import (
 // files that show it. Given page=ID instead of a task, it starts a thread
 // on that page, on one of its blocks with block=ID, or on words of the
 // block with quote=WORDS too (the server finds them; occurrence=N says
-// which when they are there more than once).
+// which when they are there more than once). Given epic=EPIC (its id or
+// name), it comments on that epic.
 func (r *runner) comment(in input) error {
 	a, err := argsFrom(in.f, "checked", "measured", "not_verified", "file", "page")
 	if err != nil {
 		return err
 	}
 	words := in.pos
-	if page := in.f["page"]; len(page) > 0 {
+	_, onEpic := a["epic"]
+	switch page := in.f["page"]; {
+	case len(page) > 0:
 		a["doc"] = page[len(page)-1]
-	} else if len(words) < 2 {
-		return errors.New("usage: quadit " + in.name + " KEY TEXT, or quadit comment page=PAGE_ID [block=BLOCK_ID [quote=WORDS [occurrence=N]]] TEXT")
-	} else {
+	case onEpic:
+		// epic= names what it is on, as it is sent.
+	case len(words) < 2:
+		return errors.New("usage: quadit " + in.name + " KEY TEXT, or quadit comment page=PAGE_ID [block=BLOCK_ID [quote=WORDS [occurrence=N]]] TEXT, or quadit comment epic=EPIC TEXT")
+	default:
 		a["task"], words = words[0], words[1:]
 	}
 	a["body"] = strings.Join(words, " ")

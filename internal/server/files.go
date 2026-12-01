@@ -866,8 +866,26 @@ func (who *viewer) canSeeFile(ctx context.Context, f core.File) bool {
 		if d, there, err := attachmentPage(ctx, who.db, a); err == nil && there && who.canProject(d.ProjectID) {
 			return true
 		}
+		if e, there, err := attachmentEpic(ctx, who.db, a); err == nil && there && who.canProject(e.ProjectID) {
+			return true
+		}
 	}
 	return false
+}
+
+// attachmentEpic finds the epic an attachment on a comment on an epic is
+// shown on. there is false when it is on no such comment, or the epic is
+// gone for good.
+func attachmentEpic(ctx context.Context, db store.DB, a core.Attachment) (epic core.Epic, there bool, err error) {
+	if a.SubjectType != "comment" {
+		return epic, false, nil
+	}
+	var comment core.Comment
+	if there, err := store.Find(ctx, db, &comment, store.Eq("id", a.SubjectID)); err != nil || !there || comment.EpicID == "" {
+		return epic, false, err
+	}
+	there, err = store.Find(ctx, db, &epic, store.Eq("id", comment.EpicID))
+	return epic, there, err
 }
 
 // attachmentPage finds the page an attachment on no task is shown on: the

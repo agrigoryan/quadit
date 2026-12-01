@@ -199,10 +199,11 @@ func (s *Server) handleListPageComments(x *c) error {
 }
 
 // noteRefs are the ids an inbox item gives whoever acts on it: the page it
-// is on, and for a comment, the comment, its thread (the id a reply or a
+// or the epic it is on, and for a comment, the comment, its thread (the id a reply or a
 // resolve goes through) and the words or the block the thread is on.
 type noteRefs struct {
 	Page    string `json:"page,omitempty"`
+	Epic    string `json:"epic,omitempty"`
 	Comment string `json:"comment,omitempty"`
 	Thread  string `json:"thread,omitempty"`
 	Quote   string `json:"quote,omitempty"`
@@ -211,7 +212,7 @@ type noteRefs struct {
 // refsOf finds an inbox item's refs. A comment deleted since, or one that
 // cannot be read, is left out: the item is told without it.
 func (who *viewer) refsOf(ctx context.Context, n core.Notification) noteRefs {
-	refs := noteRefs{Page: n.DocID}
+	refs := noteRefs{Page: n.DocID, Epic: n.EpicID}
 	var cm core.Comment
 	if n.EntityType != "comment" || !who.foundForLine(ctx, &cm, store.Eq("id", n.EntityID), store.Live) {
 		return refs
@@ -243,6 +244,9 @@ func (refs noteRefs) text() string {
 	var parts []string
 	if refs.Page != "" {
 		parts = append(parts, "page "+refs.Page)
+	}
+	if refs.Epic != "" {
+		parts = append(parts, "epic "+refs.Epic)
 	}
 	if refs.Comment != "" {
 		parts = append(parts, "comment "+refs.Comment, "thread "+refs.Thread)

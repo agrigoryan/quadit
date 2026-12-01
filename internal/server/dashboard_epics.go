@@ -32,61 +32,56 @@ type epicProgress struct {
 	AtRiskCode string `json:"at_risk_code,omitempty"`
 }
 
-// epicProgressOf is the epics a dashboard covers with their progress: the
-// tasks and points done and started, leaving out canceled tasks and
-// canceled epics. An epic has points (core's Points) when one of its tasks
-// is in a project that estimates.
+// epicProgressOf is the epics a dashboard covers with their progress
+// (progressOf), leaving out canceled epics.
 func epicProgressOf(scope dashboardScope) []epicProgress {
 	names := scope.names
-	byEpic := map[string]*epicProgress{}
+	tasksOf := map[string][]core.Task{}
+	for _, t := range scope.tasks {
+		tasksOf[t.EpicID] = append(tasksOf[t.EpicID], t)
+	}
+	var epics []epicProgress
 	for _, epic := range names.epics {
 		if epic.DeletedAt != 0 || !scope.covers.canProject(epic.ProjectID) || epic.State == core.EpicCanceled {
 			continue
 		}
-		byEpic[epic.ID] = &epicProgress{ID: epic.ID, Name: epic.Name, Project: names.projects[epic.ProjectID].Key, State: epic.State, Lead: names.handle(epic.LeadID), TargetOn: epic.TargetOn}
+		epics = append(epics, progressOf(epic, tasksOf[epic.ID], names, scope.now))
 	}
-	lastMove := map[string]int64{}
-	type tally struct {
-		points, done int
-		shown        bool
-	}
-	tallies := map[string]*tally{}
-	for _, t := range scope.tasks {
+	sort.Slice(epics, func(i, j int) bool { return epicBefore(epics[i], epics[j]) })
+	return epics
+}
+
+// progressOf is how far along an epic is, as of now, from its tasks: the
+// tasks and points done and started, leaving out canceled tasks, and
+// whether it is at risk. It has points (core's Points) when one of its
+// tasks is in a project that estimates.
+func progressOf(epic core.Epic, tasks []core.Task, names *nameLookup, now time.Time) epicProgress {
+	progress := epicProgress{ID: epic.ID, Name: epic.Name, Project: names.projects[epic.ProjectID].Key, State: epic.State, Lead: names.handle(epic.LeadID), TargetOn: epic.TargetOn}
+	var lastMove int64
+	points, pointsDone, shown := 0, 0, false
+	for _, t := range tasks {
 		category := names.statuses[t.StatusID].Category
-		progress, ok := byEpic[t.EpicID]
-		if !ok || category == core.CatCanceled {
+		if category == core.CatCanceled {
 			continue
 		}
 		settings := names.projects[t.ProjectID].Settings
-		points := tallies[t.EpicID]
-		if points == nil {
-			points = &tally{}
-			tallies[t.EpicID] = points
-		}
-		points.shown = points.shown || settings.Estimating()
-		points.points += settings.Points(t)
+		shown = shown || settings.Estimating()
+		points += settings.Points(t)
 		progress.Total++
 		switch category {
 		case core.CatDone:
 			progress.Done++
-			points.done += settings.Points(t)
+			pointsDone += settings.Points(t)
 		case core.CatStarted:
 			progress.Started++
 		}
-		if t.UpdatedAt > lastMove[t.EpicID] {
-			lastMove[t.EpicID] = t.UpdatedAt
-		}
+		lastMove = max(lastMove, t.UpdatedAt)
 	}
-	var epics []epicProgress
-	for epicID, progress := range byEpic {
-		if points := tallies[epicID]; points != nil && points.shown {
-			progress.Points, progress.PointsOK = &points.points, &points.done
-		}
-		markAtRisk(progress, lastMove[epicID], scope.now)
-		epics = append(epics, *progress)
+	if shown {
+		progress.Points, progress.PointsOK = &points, &pointsDone
 	}
-	sort.Slice(epics, func(i, j int) bool { return epicBefore(epics[i], epics[j]) })
-	return epics
+	markAtRisk(&progress, lastMove, now)
+	return progress
 }
 
 // epicBefore orders epics: those with a target date first, the nearest

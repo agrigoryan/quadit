@@ -50,6 +50,7 @@ func (s *Server) allRoutes() []route {
 		s.adminRoutes(),          // admin.go
 		s.backupRoutes(),         // backups.go
 		s.pageRoutes(),           // docs.go
+		s.epicRoutes(),           // epics.go
 		s.sourceRoutes(),         // reposync.go
 		s.dashboardRoutes(),      // dashboard.go
 		s.pictureRoutes(),        // picture.go

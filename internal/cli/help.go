@@ -15,6 +15,7 @@ find      tasks [filter=value ...]   assignee=me status=todo label=art open=1 q=
                                      estimate=5,8 or estimate=M (a T-shirt size) or estimate=none
           show KEY [since=SEQ]       one task with decisions and comments
           context KEY                everything needed to work on a task
+          epic NAME|ID [project=KEY] an epic: progress, milestones, open tasks, resources, last comments
           search TEXT | decisions [state=open] | inbox [all=1]
 follow    events [after=SEQ] [wait=50] [cursor=NAME] [mine=1] [others=1] [task=KEY]
           ack SEQ [NAME] [lease=ID]  mark the feed handled up to SEQ (the cursor listen takes its lease)
@@ -34,6 +35,7 @@ act       new PROJECT TITLE [field=value ...]      description=- reads it from s
           delete KEY | restore KEY   to the trash, and back from it
           comment KEY TEXT [waiting_on=@WHO] [decision=ID | option=ID] [file=PATH ...]
           comment page=PAGE_ID [block=BLOCK_ID] TEXT   a thread on a page, or on one of its blocks
+          comment epic=EPIC TEXT [file=PATH ...]       a comment on an epic, by its id or name
           comment page=PAGE_ID block=BLOCK_ID quote=WORDS [occurrence=N] TEXT
                                      a thread on those words of the block (the Nth time they are there)
           reply COMMENT_ID TEXT [file=PATH ...]        answer in that comment's thread, on a task or a page

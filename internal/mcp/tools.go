@@ -43,6 +43,8 @@ var tools = []tool{
 		Props: map[string]arg{"!key": text("task key, e.g. SVA-12"), "since": integer("feed position"), "full": flag("true to not cut long text")}, Run: readPathTool("/tasks/{key}", "key")},
 	{Name: "context", Desc: "Everything needed to work on a task in one call: the task, its parents, epic, standing preferences, recent decisions in the project, linked docs.",
 		Props: map[string]arg{"!key": text("task key")}, Run: readPathTool("/tasks/{key}/context", "key")},
+	{Name: "epic", Desc: "One epic in one call: its state, priority, lead, dates and description, progress, milestones with their dates and progress (the next one marked), open tasks, resources (links and pages) and last comments.",
+		Props: map[string]arg{"!epic": text("epic name or id"), "project": text("project key, when two projects have an epic of that name")}, Run: readPathTool("/epics/{epic}", "epic")},
 	{Name: "search", Desc: "Full-text search across tasks, decisions, comments and docs.", Props: map[string]arg{"!q": text("text"), "kind": text("task, comment, decision, doc")}, Run: readPathTool("/search")},
 	{Name: "inbox", Desc: "My inbox: mentions, assignments, answers to my questions, replies. Unread only unless all=true.", Props: map[string]arg{"all": flag("true")}, Run: readPathTool("/inbox")},
 	{Name: "events", Desc: "The change feed after a position, one line per event. wait=N holds the call up to N seconds until something arrives (use it instead of polling). " +

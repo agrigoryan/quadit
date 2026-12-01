@@ -539,14 +539,18 @@ func (who *viewer) seesLink(ctx context.Context, linkID string) bool {
 
 // visibleAttachments is the rule of attachments. One on a task (on the
 // task itself, or on a comment, a decision or an option of it) is seen by
-// whoever may read the task's project; one on a page, or on a comment on a
-// page, by whoever may see the page. A task or a page that cannot be read
-// hides what is on it, and so does being on neither.
+// whoever may read the task's project; one on a comment on an epic, by
+// whoever may read the epic's; one on a page, or on a comment on a page,
+// by whoever may see the page. A task, an epic or a page that cannot be
+// read hides what is on it, and so does being on none.
 func visibleAttachments(ctx context.Context, who *viewer, atts []core.Attachment) []core.Attachment {
 	return keep(atts, func(a core.Attachment) bool {
 		if a.TaskID != "" {
 			var t core.Task
 			return who.db.Get(ctx, &t, store.Eq("id", a.TaskID)) == nil && who.canProject(t.ProjectID)
+		}
+		if e, there, err := attachmentEpic(ctx, who.db, a); err != nil || there {
+			return err == nil && who.canProject(e.ProjectID)
 		}
 		page, there, err := attachmentPage(ctx, who.db, a)
 		return err == nil && there && who.canSeeDoc(page)

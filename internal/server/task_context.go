@@ -109,20 +109,37 @@ func (pack *contextPack) parents() error {
 	return nil
 }
 
-// epic adds the epic the task is in.
+// epic adds the epic the task is in, with its resources: the specs and
+// designs of the whole epic.
 func (pack *contextPack) epic() error {
 	names, err := pack.who.names(pack.ctx)
 	if err != nil {
 		return err
 	}
-	if e, ok := names.epics[pack.t.EpicID]; ok {
-		desc, _ := truncate(e.Description, packEpicChars)
-		pack.out["epic"] = map[string]any{"name": e.Name, "state": e.State, "target_on": e.TargetOn, "description": desc}
-		fmt.Fprintf(&pack.text, "=== epic: %s (%s", e.Name, e.State)
-		if e.TargetOn != "" {
-			pack.text.WriteString(", target " + e.TargetOn)
+	e, ok := names.epics[pack.t.EpicID]
+	if !ok {
+		return nil
+	}
+	resources, err := pack.who.epicResources(pack.ctx, e)
+	if err != nil {
+		return err
+	}
+	desc, _ := truncate(e.Description, packEpicChars)
+	epic := map[string]any{"name": e.Name, "state": e.State, "target_on": e.TargetOn, "description": desc}
+	if len(resources) > 0 {
+		epic["resources"] = resources
+	}
+	pack.out["epic"] = epic
+	fmt.Fprintf(&pack.text, "=== epic: %s (%s", e.Name, e.State)
+	if e.TargetOn != "" {
+		pack.text.WriteString(", target " + e.TargetOn)
+	}
+	pack.text.WriteString(")\n" + desc + "\n")
+	if len(resources) > 0 {
+		pack.text.WriteString("--- epic resources\n")
+		for _, r := range resources {
+			pack.text.WriteString(r.line() + "\n")
 		}
-		pack.text.WriteString(")\n" + desc + "\n")
 	}
 	return nil
 }

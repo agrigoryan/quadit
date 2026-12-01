@@ -41,6 +41,7 @@ var commands = []command{
 	{names: []string{"tasks", "ls"}, run: readsWithFilters("/tasks")},
 	{names: []string{"show"}, args: 1, usage: "show KEY", run: readsWithFilters("/tasks/%s")},
 	{names: []string{"context"}, args: 1, usage: "context KEY", run: readsWithFilters("/tasks/%s/context")},
+	{names: []string{"epic"}, args: 1, usage: "epic NAME|ID [project=KEY]", run: readsWithFilters("/epics/%s")},
 	{names: []string{"search"}, args: 1, usage: "search TEXT", run: (*runner).search},
 	{names: []string{"decisions"}, run: readsWithFilters("/decisions")},
 	{names: []string{"inbox"}, run: readsWithFilters("/inbox")},
@@ -64,7 +65,7 @@ var commands = []command{
 	{names: []string{"restore"}, args: 1, usage: "restore KEY", run: (*runner).changeNamed},
 
 	// comment on tasks and pages (cmd_comments.go)
-	{names: []string{"comment"}, args: 1, usage: "comment KEY TEXT [file=PATH ...] | comment page=PAGE_ID [block=BLOCK_ID [quote=WORDS [occurrence=N]]] TEXT [file=PATH ...]", run: (*runner).comment},
+	{names: []string{"comment"}, args: 1, usage: "comment KEY TEXT [file=PATH ...] | comment page=PAGE_ID [block=BLOCK_ID [quote=WORDS [occurrence=N]]] TEXT [file=PATH ...] | comment epic=EPIC TEXT [file=PATH ...]", run: (*runner).comment},
 	{names: []string{"result"}, args: 2, usage: "result KEY TEXT", run: (*runner).comment},
 	{names: []string{"reply"}, args: 2, usage: "reply COMMENT_ID TEXT [file=PATH ...]", run: (*runner).reply},
 	{names: []string{"resolve"}, args: 1, usage: "resolve COMMENT_ID", run: (*runner).resolve},
