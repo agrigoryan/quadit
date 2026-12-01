@@ -322,13 +322,30 @@ func splitRow(line string) []string {
 	return append(cells, strings.TrimSpace(cur.String()))
 }
 
-// table reads a table: its header, the line of dashes, and the rows.
+// table reads a table: its header, the line of dashes, and the rows. A
+// column the dashes center or align right has its cells so aligned; one
+// aligned left is as cells are by default.
 func (p *parser) table() Block {
 	t := Table{Type: "tableContent"}
+	var align []string
+	for _, dashes := range splitRow(p.lines[p.pos+1]) {
+		switch {
+		case strings.HasPrefix(dashes, ":") && strings.HasSuffix(dashes, ":"):
+			align = append(align, "center")
+		case strings.HasSuffix(dashes, ":"):
+			align = append(align, "right")
+		default:
+			align = append(align, "")
+		}
+	}
 	row := func(line string) {
 		var r TableRow
-		for _, c := range splitRow(line) {
-			r.Cells = append(r.Cells, p.inline(c))
+		for i, c := range splitRow(line) {
+			cell := p.inline(c)
+			if i < len(align) && align[i] != "" {
+				cell = plainjson.Marshal(TableCell{Type: "tableCell", Props: map[string]any{"textAlignment": align[i]}, Content: cell})
+			}
+			r.Cells = append(r.Cells, cell)
 		}
 		t.Rows = append(t.Rows, r)
 	}

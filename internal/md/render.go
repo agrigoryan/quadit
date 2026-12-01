@@ -125,7 +125,8 @@ func mediaLink(bl Block) string {
 }
 
 // renderTable writes a table out, with a line of dashes under its first
-// row; content that is not a table is left out.
+// row that aligns each column as the column's first cell is aligned;
+// content that is not a table is left out.
 func renderTable(b *strings.Builder, content json.RawMessage, indent string, comments bool) {
 	var t Table
 	if json.Unmarshal(content, &t) != nil {
@@ -138,7 +139,18 @@ func renderTable(b *strings.Builder, content json.RawMessage, indent string, com
 		}
 		b.WriteString("\n")
 		if i == 0 {
-			b.WriteString(indent + "|" + strings.Repeat(" --- |", len(r.Cells)) + "\n")
+			b.WriteString(indent + "|")
+			for _, c := range r.Cells {
+				switch cellAlignment(c) {
+				case "center":
+					b.WriteString(" :---: |")
+				case "right":
+					b.WriteString(" ---: |")
+				default:
+					b.WriteString(" --- |")
+				}
+			}
+			b.WriteString("\n")
 		}
 	}
 }
@@ -146,13 +158,22 @@ func renderTable(b *strings.Builder, content json.RawMessage, indent string, com
 // cellContent returns a cell's inline content. A cell is a list of inline
 // content, or an object holding one.
 func cellContent(c json.RawMessage) json.RawMessage {
-	var obj struct {
-		Content json.RawMessage `json:"content"`
-	}
-	if len(c) > 0 && c[0] == '{' && json.Unmarshal(c, &obj) == nil {
-		return obj.Content
+	var cell TableCell
+	if len(c) > 0 && c[0] == '{' && json.Unmarshal(c, &cell) == nil {
+		return cell.Content
 	}
 	return c
+}
+
+// cellAlignment is how a cell's text is aligned: "left", "center",
+// "right" or "justify"; "" when the cell does not say.
+func cellAlignment(c json.RawMessage) string {
+	var cell TableCell
+	if len(c) == 0 || c[0] != '{' || json.Unmarshal(c, &cell) != nil {
+		return ""
+	}
+	align, _ := cell.Props["textAlignment"].(string)
+	return align
 }
 
 // RenderInline turns inline content into Markdown text, without comment

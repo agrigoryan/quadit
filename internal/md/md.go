@@ -80,10 +80,19 @@ type Table struct {
 	Rows []TableRow `json:"rows"`
 }
 
-// TableRow is one row of a table: a cell is inline content, or an object
-// holding it.
+// TableRow is one row of a table: a cell is inline content, or a
+// TableCell holding it.
 type TableRow struct {
 	Cells []json.RawMessage `json:"cells"`
+}
+
+// TableCell is a cell with props, as the editor keeps one that is not as
+// cells are by default: "textAlignment" is "center" or "right" for a cell
+// in a column so aligned.
+type TableCell struct {
+	Type    string          `json:"type"` // "tableCell"
+	Props   map[string]any  `json:"props,omitempty"`
+	Content json.RawMessage `json:"content"`
 }
 
 // Plain returns a block's text with no markup, for search and previews.

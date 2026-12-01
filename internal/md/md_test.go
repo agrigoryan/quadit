@@ -1,6 +1,7 @@
 package md
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -112,6 +113,26 @@ func TestSavingKeepsWhatWasWritten(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestAlignedColumnsAreCellProps: a column the Markdown centers or aligns
+// right has its cells so aligned, written as the editor keeps a cell that
+// is not as cells are by default; the other cells stay plain inline
+// content.
+func TestAlignedColumnsAreCellProps(t *testing.T) {
+	blocks := Parse("| a | b | c |\n|:--|:-:|--:|\n| 1 | 2 | 3 |\n")
+	var table Table
+	if err := json.Unmarshal(blocks[0].Content, &table); err != nil {
+		t.Fatal(err)
+	}
+	want := `[{"type":"text","text":"1"}] {"type":"tableCell","props":{"textAlignment":"center"},"content":[{"type":"text","text":"2"}]} {"type":"tableCell","props":{"textAlignment":"right"},"content":[{"type":"text","text":"3"}]}`
+	var got []string
+	for _, c := range table.Rows[1].Cells {
+		got = append(got, string(c))
+	}
+	if strings.Join(got, " ") != want {
+		t.Fatalf("cells:\n got %s\nwant %s", strings.Join(got, " "), want)
 	}
 }
 
