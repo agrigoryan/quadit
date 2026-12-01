@@ -58,6 +58,31 @@ func TestJiraReadFewColumns(t *testing.T) {
 	}
 }
 
+// A search that leaves the epics out still names them: a story's parent
+// that is not in the file is its epic, by Parent summary; a sub-task's is
+// a task. Parent key names the parent where there is no Issue id to look
+// Parent up by.
+func TestJiraReadParentsNotInTheFile(t *testing.T) {
+	text := "Issue key,Issue Type,Summary,Parent,Parent key,Parent summary\n" +
+		"WEB-1,Story,Sign in,20001,WEB-9,Accounts\n" +
+		"WEB-2,Sub-task,Button,20002,WEB-8,Sign up\n" +
+		"WEB-3,Task,Form,20003,WEB-1,Sign in\n" +
+		"WEB-4,Bug,Typo,,,\n"
+	plan, err := jira{}.Read(writeFile(t, "jira.csv", text), nil, http.DefaultClient)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Task{
+		{Number: 1, Ext: "WEB-1", Title: "Sign in", Category: "unstarted", Epic: "Accounts"},
+		{Number: 2, Ext: "WEB-2", Title: "Button", Category: "unstarted", ParentExt: "WEB-8"},
+		{Number: 3, Ext: "WEB-3", Title: "Form", Category: "unstarted", ParentExt: "WEB-1"},
+		{Number: 4, Ext: "WEB-4", Title: "Typo", Category: "unstarted"},
+	}
+	if !reflect.DeepEqual(plan.Tasks, want) {
+		t.Fatalf("got\n%+v\nwant\n%+v", plan.Tasks, want)
+	}
+}
+
 func TestJiraReadFailures(t *testing.T) {
 	cases := []struct{ name, text, want string }{
 		{"a due date in another language", "Issue key,Summary,Due date\nPAY-1,One,1/déc./26\n", `line 2: PAY-1: the due date "1/déc./26" is in a format this import does not read`},

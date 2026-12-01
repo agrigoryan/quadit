@@ -15,8 +15,11 @@
 //     dd/MMM/yy h:mm a ("23/May/07 3:55 AM").
 //   - jira.atlassian.com/browse/JRACLOUD-84872: Parent holds the parent's
 //     Issue id, not its key (some exports give the key; both are read).
+//   - confluence.atlassian.com/cloud/blog/2025/06/atlassian-cloud-changes-jun-2-to-jun-9-2025:
+//     exports since June 2025 give the parent's key ("Parent key") beside its
+//     id and summary, and no longer Epic Link.
 //   - support.atlassian.com/jira/kb/keep-issue-parent-child-mapping-during-csv-import-to-jira-cloud/:
-//     a site not yet moved off Epic Link names a story's epic there, by key.
+//     an older export names a story's epic in Epic Link, by key.
 //   - community answers: story points come as "Custom field (Story Points)",
 //     or "Custom field (Story point estimate)" in team-managed projects.
 
@@ -42,19 +45,25 @@ func (jira) Kind() string { return "jira" }
 func (jira) Read(path string, _ Options, _ *http.Client) (Plan, error) {
 	// What the rows say of each other: the parent is named by its id, and a
 	// comment's author by an account id that another row may give a name.
-	keys := map[string]string{}   // an issue's id -> its key
-	epics := map[string]string{}  // an epic's key -> its name
-	people := map[string]string{} // an account id -> the name beside it
+	keys := map[string]string{}       // an issue's id, and its key, -> its key
+	epics := map[string]string{}      // an epic's key -> its name
+	people := map[string]string{}     // an account id -> the name beside it
+	parentEpic := map[string]string{} // an issue's key -> its parent's name, when that parent, if not in the file, is an epic
 	plan, err := readCSV(path, "jira", func(r csvRow) (Task, error) {
 		t, err := jiraRow(r)
 		if err != nil || t.Title == "" {
 			return t, err
 		}
+		keys[t.Ext] = t.Ext
 		if id := r.get("issue id"); id != "" {
 			keys[id] = t.Ext
 		}
-		if strings.EqualFold(r.get("issue type"), "epic") {
+		switch kind := strings.ToLower(strings.ReplaceAll(r.get("issue type"), "-", "")); kind {
+		case "epic":
 			epics[t.Ext] = t.Title
+		case "subtask", "": // a sub-task's parent is a task; with no type, who knows
+		default:
+			parentEpic[t.Ext] = r.get("parent summary")
 		}
 		for _, role := range []string{"assignee", "reporter", "creator"} {
 			if id := r.get(role + " id"); id != "" {
@@ -71,9 +80,14 @@ func (jira) Read(path string, _ Options, _ *http.Client) (Plan, error) {
 		if _, ok := epics[t.Ext]; ok {
 			continue
 		}
-		t.ParentExt = orStr(keys[t.ParentExt], t.ParentExt)
-		if name, ok := epics[t.ParentExt]; ok {
-			t.Epic, t.ParentExt = name, ""
+		parent, inFile := keys[t.ParentExt]
+		switch {
+		case epics[parent] != "":
+			t.Epic, t.ParentExt = epics[parent], ""
+		case inFile:
+			t.ParentExt = parent
+		case t.ParentExt != "" && parentEpic[t.Ext] != "":
+			t.Epic, t.ParentExt = parentEpic[t.Ext], ""
 		}
 		for i, c := range t.Comments {
 			t.Comments[i].Author = orStr(people[c.Author], c.Author)
@@ -92,7 +106,7 @@ func (jira) Read(path string, _ Options, _ *http.Client) (Plan, error) {
 func jiraRow(r csvRow) (Task, error) {
 	key := r.get("issue key", "issue id")
 	t := Task{Ext: key, Title: r.get("summary"), Description: jiraMarkdown(r.get("description")), Status: r.get("status"),
-		Assignee: r.get("assignee"), Labels: r.all("labels"), ParentExt: r.get("parent", "parent id", "epic link"),
+		Assignee: r.get("assignee"), Labels: r.all("labels"), ParentExt: r.get("parent key", "parent", "parent id", "epic link"),
 		Priority: priorityNames[strings.ToLower(r.get("priority"))],
 		Estimate: estimateOf(r.get("custom field (story points)", "custom field (story point estimate)", "story points", "story point estimate"))}
 	if key == "" && t.Title != "" {
