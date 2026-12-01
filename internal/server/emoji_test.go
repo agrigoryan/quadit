@@ -63,7 +63,7 @@ func TestAnEmojisImageIsAPictureWhateverItIsSentAs(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		s := newSite(t, st)
 		svg := `<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`
-		req, _ := http.NewRequest("POST", s.url+w+"/files?name=logo.png", strings.NewReader(svg))
+		req, _ := http.NewRequest(http.MethodPost, s.url+w+"/files?name=logo.png", strings.NewReader(svg))
 		req.Header.Set("Content-Type", "image/png")
 		resp, err := s.owner.Do(req)
 		if err != nil {
