@@ -11,6 +11,7 @@ import { rankBetween } from "@/lib/rank";
 import { getRows } from "@/data/selectors";
 import { toast } from "@/lib/toast";
 import type { Cycle, Epic, Milestone, Task } from "@/types/core";
+import { linkStep } from "@/tasks/actions";
 
 type Fields = Record<string, unknown>;
 
@@ -23,6 +24,7 @@ export interface EpicFields {
   targetOn: string;
   color: string;
   icon: string;
+  priority: number;
 }
 
 /** Creates an epic and resolves with its id; rejects (after a toast) if the server refuses. */
@@ -35,6 +37,7 @@ export async function createEpic(projectId: string, f: EpicFields): Promise<stri
   if (f.targetOn) args.target_on = f.targetOn;
   if (f.color) args.color = f.color;
   if (f.icon) args.icon = f.icon;
+  if (f.priority) args.priority = f.priority;
   const lastRank = getRows("epics").reduce((max, e) => (e.project_id === projectId && e.rank > max ? e.rank : max), "");
   const made = remember(
     t("undo.plan.create", { what: args.name }),
@@ -56,6 +59,7 @@ export async function createEpic(projectId: string, f: EpicFields): Promise<stri
           target_on: f.targetOn || undefined,
           color: f.color || undefined,
           icon: f.icon || undefined,
+          priority: f.priority,
           rank: `${lastRank}z`,
           created_at: Date.now(),
         }),
@@ -106,11 +110,13 @@ const both = (first: Batch, then: Batch): Batch => ({
 /** Row fields an epic.update argument lands in. */
 const epicField: Record<string, string> = { lead: "lead_id" };
 
-/** Changes some fields of an epic. Pass null to clear a date or the lead. */
+/** Changes some fields of an epic. Pass null to clear a date or the lead; a priority of 0 is none. */
 export function updateEpic(
   epic: Epic,
   args: Partial<
-    Record<"name" | "description" | "state" | "lead" | "start_on" | "target_on" | "color" | "icon", string | null>
+    Record<"name" | "description" | "state" | "lead" | "start_on" | "target_on" | "color" | "icon", string | null> & {
+      priority: number;
+    }
   >,
 ) {
   const local: Fields = {};
@@ -136,11 +142,11 @@ export function updateEpic(
  * names the row field of an argument that is not called the same.
  */
 function putBack(row: object, args: Fields, fieldOf: Record<string, string> = {}) {
-  const back: Record<string, string | null> = {};
+  const back: Record<string, string | number | null> = {};
   const before: Fields = {};
   for (const arg of Object.keys(args)) {
     const field = fieldOf[arg] ?? arg;
-    const held = ((row as Fields)[field] as string | undefined) ?? null;
+    const held = ((row as Fields)[field] as string | number | undefined) ?? null;
     back[arg] = held;
     before[field] = held;
   }
@@ -168,6 +174,14 @@ export function deleteEpic(epic: Epic) {
       ),
     ),
   );
+}
+
+/** Puts a web address or a page on an epic, as one of its resources; Cmd+Z takes it off. */
+export function linkToEpic(
+  epic: Epic,
+  link: { kind: "url"; url: string; title?: string } | { kind: "doc"; ref: string },
+) {
+  linkStep(t("undo.link", { what: epic.name }), { epic: epic.id }, link);
 }
 
 export function setWatchingEpic(epic: Epic, userId: string, watching: boolean) {

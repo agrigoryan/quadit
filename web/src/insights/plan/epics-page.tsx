@@ -19,6 +19,7 @@ import { NotFoundPage } from "@/ui/not-found";
 import { Avatar } from "@/ui/avatar";
 import { Badge } from "@/ui/badge";
 import { EpicIcon } from "@/ui/epic-icon";
+import { PriorityIcon } from "@/ui/icons";
 import { Button, IconButton } from "@/ui/button";
 import { EmptyState } from "@/ui/empty";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/ui/menu";
@@ -145,6 +146,9 @@ function EpicMeta({ epic }: { epic: Epic }) {
   const lead = useMember(epic.lead_id);
   return (
     <>
+      <span className="flex w-4 shrink-0 justify-center">
+        {epic.priority > 0 && <PriorityIcon priority={epic.priority} />}
+      </span>
       <span className="shrink-0 text-xs text-ink-3 tnum max-md:hidden">{epicDates(epic)}</span>
       <span className="flex w-5 shrink-0 justify-center max-sm:hidden">
         {lead && <Avatar member={lead} size="sm" />}

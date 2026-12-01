@@ -1,5 +1,6 @@
 // The dialog that creates an epic or edits one: its name, colour and icon,
-// what it is for, its state, who leads it and the dates it runs between.
+// what it is for, its state and priority, who leads it and the dates it
+// runs between.
 
 import { useState } from "react";
 import { t } from "@/lib/i18n";
@@ -15,6 +16,7 @@ import { FormDialog } from "@/ui/form-dialog";
 import { DateField } from "@/ui/date-picker";
 import { Input, Textarea } from "@/ui/input";
 import { Select } from "@/ui/picker";
+import { priorityItems } from "@/tasks/properties/priority";
 
 const NOBODY = "none";
 
@@ -37,6 +39,7 @@ export function EpicDialog({ projectId, epic, onClose, onCreated }: Props) {
     targetOn: epic?.target_on ?? "",
     color: epic?.color ?? "",
     icon: epic?.icon ?? "",
+    priority: epic?.priority ?? 0,
   });
   const errors = useFieldErrors(["name"]);
   const set = (patch: Partial<EpicFields>) => setF((cur) => ({ ...cur, ...patch }));
@@ -56,6 +59,7 @@ export function EpicDialog({ projectId, epic, onClose, onCreated }: Props) {
       if (f.targetOn !== (epic.target_on ?? "")) args.target_on = f.targetOn || null;
       if (f.color !== (epic.color ?? "")) args.color = f.color || null;
       if (f.icon !== (epic.icon ?? "")) args.icon = f.icon || null;
+      if (f.priority !== epic.priority) args.priority = f.priority;
       // Shown at once; a refusal is a toast and puts it back.
       updateEpic(epic, args);
       return;
@@ -113,20 +117,12 @@ export function EpicDialog({ projectId, epic, onClose, onCreated }: Props) {
             buttonProps={{ className: "h-8 w-full" }}
           />
         </FormField>
-        <FormField label={t("epic.lead")}>
+        <FormField label={t("epic.priority")}>
           <Select
-            items={[
-              { id: NOBODY, label: t("epic.noLead"), icon: <Avatar member={undefined} size="xs" /> },
-              ...members.map((m) => ({
-                id: m.user_id,
-                label: m.name,
-                icon: <Avatar member={m} size="xs" />,
-                keywords: m.handle,
-              })),
-            ]}
-            value={f.leadId || NOBODY}
-            onPick={(id) => set({ leadId: id === NOBODY ? "" : id })}
-            label={t("epic.lead")}
+            items={priorityItems()}
+            value={String(f.priority)}
+            onPick={(id) => set({ priority: Number(id) })}
+            label={t("epic.priority")}
             buttonProps={{ className: "h-8 w-full" }}
           />
         </FormField>
@@ -156,6 +152,23 @@ export function EpicDialog({ projectId, epic, onClose, onCreated }: Props) {
             clearable
             onChange={(day) => set({ targetOn: day ?? "" })}
             className="h-8 w-full"
+          />
+        </FormField>
+        <FormField label={t("epic.lead")} className="col-span-2">
+          <Select
+            items={[
+              { id: NOBODY, label: t("epic.noLead"), icon: <Avatar member={undefined} size="xs" /> },
+              ...members.map((m) => ({
+                id: m.user_id,
+                label: m.name,
+                icon: <Avatar member={m} size="xs" />,
+                keywords: m.handle,
+              })),
+            ]}
+            value={f.leadId || NOBODY}
+            onPick={(id) => set({ leadId: id === NOBODY ? "" : id })}
+            label={t("epic.lead")}
+            buttonProps={{ className: "h-8 w-full" }}
           />
         </FormField>
       </div>

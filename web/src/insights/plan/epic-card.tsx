@@ -11,6 +11,7 @@ import { epicStateName, epicTones, useTallies } from "@/insights/plan/stats";
 import { Progress } from "@/insights/ui/progress";
 import { Avatar } from "@/ui/avatar";
 import { Badge } from "@/ui/badge";
+import { PriorityIcon } from "@/ui/icons";
 import { EpicIcon } from "@/ui/epic-icon";
 import { RestLoadingNote } from "@/ui/rest-note";
 
@@ -39,6 +40,12 @@ export function EpicCard({ epic }: { epic: Epic }) {
       </p>
       <div className="mt-2 flex items-center gap-2 text-xs text-ink-2">
         <Badge tone={epicTones[epic.state] ?? "neutral"}>{epicStateName(epic.state)}</Badge>
+        {epic.priority > 0 && (
+          <span className="flex shrink-0 items-center gap-1">
+            <PriorityIcon priority={epic.priority} title="" />
+            {t(`priority.${epic.priority}` as "priority.0")}
+          </span>
+        )}
         {dates && <span className="min-w-0 truncate tnum">{dates}</span>}
       </div>
       {/* Finished tasks arrive after the rest; a count without them would be wrong. */}

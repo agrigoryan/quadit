@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
-// An epic's page (plan/epic-page.tsx): its milestones' descriptions are
-// written in place, and the next milestone is marked.
+// An epic's page (plan/epic-page.tsx): its priority is picked, its
+// milestones' descriptions are written in place, the next milestone is
+// marked, links and pages are put on it as resources, and it is talked
+// about in comments among its history.
 
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
@@ -8,19 +10,23 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { api } from "@/data/api";
 import { clearOutbox } from "@/data/mutate";
 import { clearStore, loadBootstrap } from "@/data/store";
-import type { Epic, Member, Milestone, Task, User, Workspace } from "@/types/core";
+import type { Comment, Epic, FeedEvent, Member, Milestone, Task, TaskLink, User, Workspace } from "@/types/core";
 import { EpicPage } from "@/insights/plan/epic-page";
 import { WithQuery } from "@/test/query";
 import { TooltipProvider } from "@/ui/tooltip";
 
 type Sent = { type: string; args: Record<string, unknown> };
 let sent: Sent[] = [];
+/** What the epic's reads answer: its rows as stored, and its history. */
+let raw: { comments: Comment[]; links: TaskLink[] };
+let history: FeedEvent[];
 
 const EPIC: Epic = {
   id: "e1",
   project_id: "p1",
   name: "Launch",
   state: "active",
+  priority: 0,
   rank: "a",
   created_by: "u1",
   created_at: 0,
@@ -53,6 +59,8 @@ const task = (id: string, milestone_id: string, status_id: string): Task =>
   }) as Task;
 
 beforeAll(() => {
+  // A picker keeps its highlight in view; jsdom scrolls nothing.
+  Element.prototype.scrollIntoView = vi.fn();
   globalThis.ResizeObserver ??= class {
     observe() {}
     unobserve() {}
@@ -68,8 +76,14 @@ beforeEach(() => {
     sent.push(...changes.map(({ type, args }) => ({ type, args })));
     return Promise.resolve({ results: changes.map(() => ({})) });
   });
-  // The page's own reads (comments, activity, the chart) answer nothing here.
-  vi.spyOn(api, "get").mockImplementation(() => new Promise(() => {}));
+  raw = { comments: [], links: [] };
+  history = [];
+  vi.spyOn(api, "get").mockImplementation((path: string) => {
+    if (path.endsWith("/epics/e1?raw=1")) return Promise.resolve({ epic: EPIC, ...raw, attachments: [] });
+    if (path.includes("/epics/e1/activity")) return Promise.resolve({ events: history, more: false });
+    // The chart is not looked at here.
+    return new Promise(() => {});
+  });
 });
 
 afterEach(async () => {
@@ -78,7 +92,13 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-function show(milestones: Milestone[], tasks: Task[] = []) {
+/** The page, once its comments and history have come. */
+async function showLoaded() {
+  show();
+  await screen.findByText("Nothing has happened here yet.");
+}
+
+function show(milestones: Milestone[] = [], tasks: Task[] = []) {
   const me = { user_id: "u1", role: "owner", name: "Me", kind: "person", handle: "me" } as Member;
   clearStore();
   loadBootstrap("acme", {
@@ -95,6 +115,7 @@ function show(milestones: Milestone[], tasks: Task[] = []) {
     epics: [EPIC],
     milestones,
     tasks,
+    docs: [{ id: "d1", project_id: "p1", title: "Launch spec", kind: "page", created_at: 0, updated_at: 0 }],
   });
   render(
     <MemoryRouter initialEntries={["/acme/p/SVA/epics/e1"]}>
@@ -150,5 +171,15 @@ describe("the next milestone", () => {
     expect(within(screen.getByRole("region", { name: "Gamma" })).getByText("Next")).toBeInTheDocument();
     for (const name of ["Alpha", "Beta", "Launch day"])
       expect(within(screen.getByRole("region", { name })).queryByText("Next")).toBeNull();
+  });
+});
+
+describe("the epic's priority", () => {
+  it("is picked beside its state and sent", async () => {
+    show();
+    fireEvent.click(screen.getByRole("button", { name: "Priority" }));
+    fireEvent.click(screen.getByRole("option", { name: "High" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toEqual({ type: "epic.update", args: { id: "e1", priority: 2 } });
   });
 });

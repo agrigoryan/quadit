@@ -15,6 +15,7 @@ export const planStrings = {
   "epic.editDescription": "Edit the description",
   "epic.state": "State",
   "epic.lead": "Lead",
+  "epic.priority": "Priority",
   "epic.noLead": "No lead",
   "epic.start": "Start",
   "epic.target": "Target",

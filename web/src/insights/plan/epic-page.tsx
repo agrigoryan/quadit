@@ -1,6 +1,6 @@
-// One epic in full: what it is for, its state, lead and dates, how far
-// along it is, and its tasks by milestone, driven from the keyboard as a
-// task list is (tasks/row-keys.ts).
+// One epic in full: what it is for, its state, priority, lead and dates,
+// how far along it is and how that went day by day, and its tasks by
+// milestone, driven from the keyboard as a task list is (tasks/row-keys.ts).
 
 import { useMemo, useRef, useState } from "react";
 import { ChevronLeft, Diamond, Ellipsis, Eye, EyeOff, Pencil, Plus, Trash2, TriangleAlert } from "lucide-react";
@@ -32,6 +32,7 @@ import { Progress } from "@/insights/ui/progress";
 import { DeleteEpic } from "@/insights/plan/delete-epic";
 import { useTasksBy } from "@/insights/plan/tasks-by";
 import { BulkBar } from "@/tasks/bulk-bar";
+import { priorityItems } from "@/tasks/properties/priority";
 import { useTaskRowKeys } from "@/tasks/row-keys";
 import { NotFoundPage } from "@/ui/not-found";
 import { Avatar } from "@/ui/avatar";
@@ -150,6 +151,15 @@ function EpicView({ project, epic }: { project: Project; epic: Epic }) {
                 onPick={(state) => updateEpic(epic, { state })}
                 label={t("epic.state")}
                 buttonProps={{ className: "h-8 min-w-28", disabled: readOnly }}
+              />
+            </Labelled>
+            <Labelled label={t("epic.priority")}>
+              <Select
+                items={priorityItems()}
+                value={String(epic.priority)}
+                onPick={(id) => updateEpic(epic, { priority: Number(id) })}
+                label={t("epic.priority")}
+                buttonProps={{ className: "h-8 min-w-32", disabled: readOnly }}
               />
             </Labelled>
             <Labelled label={t("epic.lead")}>
