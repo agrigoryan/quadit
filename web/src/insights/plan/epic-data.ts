@@ -36,18 +36,32 @@ export const epicKeys = {
   activity: (slug: string, epicId: string) => [...inWorkspace(slug), "epic-activity", epicId] as const,
 };
 
+/** The epic's comments, links and the files on its comments, as the store holds them now. */
+function heldRows(epicId: string) {
+  const { comments, links, attachments } = getState().collections;
+  const ownComments = Object.values(comments).filter((c) => c.epic_id === epicId);
+  const ids = new Set(ownComments.map((c) => c.id));
+  return {
+    comments: ownComments,
+    links: Object.values(links).filter((l) => l.epic_id === epicId),
+    attachments: Object.values(attachments).filter((a) => a.subject_type === "comment" && ids.has(a.subject_id)),
+  };
+}
+
 async function fetchContents(slug: string, epicId: string, signal: AbortSignal): Promise<true> {
+  // Only rows held before the request can have been deleted unseen: one that came live meanwhile is newer
+  // than the answer, which may not have it yet.
+  const before = heldRows(epicId);
   const raw = await api.get<RawEpic>(workspacePath(slug, `/epics/${epicId}?raw=1`), signal);
   // The copy was replaced while this was on its way: the rows are for the old one.
   if (getState().slug !== slug) return true;
-  // Rows that were deleted while nobody was looking are not in the answer.
+  // Rows deleted while nobody was looking are not in the answer; a row the feed changed meanwhile is left be.
   const fresh = new Set([...raw.comments, ...raw.links, ...raw.attachments].map((r) => r.id));
-  const ours = new Set(raw.comments.map((c) => c.id));
-  const { comments, links, attachments } = getState().collections;
-  for (const c of Object.values(comments)) if (c.epic_id === epicId && !fresh.has(c.id)) removeRow("comments", c.id);
-  for (const l of Object.values(links)) if (l.epic_id === epicId && !fresh.has(l.id)) removeRow("links", l.id);
-  for (const a of Object.values(attachments)) {
-    if (a.subject_type === "comment" && ours.has(a.subject_id) && !fresh.has(a.id)) removeRow("attachments", a.id);
+  const now = getState().collections;
+  for (const c of before.comments) if (!fresh.has(c.id) && now.comments[c.id] === c) removeRow("comments", c.id);
+  for (const l of before.links) if (!fresh.has(l.id) && now.links[l.id] === l) removeRow("links", l.id);
+  for (const a of before.attachments) {
+    if (!fresh.has(a.id) && now.attachments[a.id] === a) removeRow("attachments", a.id);
   }
   mergeRows("epics", [raw.epic]);
   mergeRows("comments", raw.comments);
