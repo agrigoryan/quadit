@@ -40,7 +40,7 @@ export function PageIcon({
   return (
     <span
       className={cx(
-        "inline-flex size-4 shrink-0 items-center justify-center overflow-hidden rounded-xs text-[13px] leading-none",
+        "inline-flex size-4 shrink-0 items-center justify-center rounded-xs text-[13px] leading-none",
         className,
       )}
       aria-hidden

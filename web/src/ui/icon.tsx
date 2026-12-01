@@ -1,8 +1,8 @@
-// An icon as one is picked for a project, an epic or a page: an emoji, or
-// one of the workspace's own emoji, kept as "emoji:" and its id, drawn as
-// its image. Anything else (no icon, text from before icons were emoji, a
-// custom emoji in the trash or whose image does not load) is drawn as what
-// the caller falls back to.
+// An icon as one is picked for a project, an epic or a page: one of the
+// workspace's own emoji, kept as "emoji:" and its id and drawn as its
+// image, or text (an emoji, or whatever was typed before icons were
+// emoji), drawn as it is. A custom emoji in the trash, or whose image does
+// not load, is drawn as what the caller falls back to, as is no icon.
 
 import { type ReactNode, useState } from "react";
 import { useRow } from "@/data/selectors";
@@ -18,14 +18,24 @@ export const customEmojiIcon = (emoji: Pick<CustomEmoji, "id">) => CUSTOM + emoj
 export const customEmojiSrc = (emoji: Pick<CustomEmoji, "file_id" | "name">) =>
   `/f/${emoji.file_id}/${encodeURIComponent(emoji.name)}`;
 
+/** Whether an icon names one of the workspace's own emoji. */
+export const isCustomIcon = (icon: string | undefined) => !!icon?.startsWith(CUSTOM);
+
 /** The custom emoji an icon names, while it is out of the trash. */
 export function useCustomEmojiOf(icon: string | undefined): CustomEmoji | undefined {
-  return useRow("emoji", icon?.startsWith(CUSTOM) ? icon.slice(CUSTOM.length) : undefined);
+  return useRow("emoji", isCustomIcon(icon) ? icon?.slice(CUSTOM.length) : undefined);
 }
 
-/** Whether an icon draws as something of its own, not as what its caller falls back to. */
+/** Whether an icon draws as something of its own (its text, or the image of an emoji that is there), not as its caller's fallback. */
 export const drawsIcon = (icon: string | undefined, custom: CustomEmoji | undefined) =>
-  !!custom || (!!icon && isEmoji(icon));
+  !!icon && (!isCustomIcon(icon) || !!custom);
+
+/**
+ * The icon a project shows: as any, except that text other than an emoji
+ * (a project's icon from before) draws nothing, so its key's letters show.
+ */
+export const projectIcon = (icon: string | undefined) =>
+  icon && (isCustomIcon(icon) || isEmoji(icon)) ? icon : undefined;
 
 interface Props {
   icon: string | undefined;
@@ -36,8 +46,8 @@ interface Props {
 }
 
 /**
- * The icon in a box the caller sizes: an emoji as text in the box's font
- * size, a custom emoji's image filling the box.
+ * The icon in a box the caller sizes: text in the box's font size, a custom
+ * emoji's image filling the box.
  */
 export function IconValue({ icon, fallback = null, alt }: Props) {
   const custom = useCustomEmojiOf(icon);
@@ -52,11 +62,11 @@ export function IconValue({ icon, fallback = null, alt }: Props) {
           alt={alt ?? `:${custom.name}:`}
           draggable={false}
           onError={() => setBroken(src)}
-          className="size-full object-cover"
+          className="size-full rounded-[inherit] object-cover"
         />
       );
     }
-  } else if (icon && isEmoji(icon)) {
+  } else if (icon && !isCustomIcon(icon)) {
     return <>{icon}</>;
   }
   return <>{fallback}</>;

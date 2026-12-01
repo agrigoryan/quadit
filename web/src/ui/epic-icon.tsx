@@ -35,7 +35,7 @@ export function EpicIcon({
     <span
       aria-hidden
       className={cx(
-        "inline-flex shrink-0 items-center justify-center overflow-hidden rounded-xs leading-none",
+        "inline-flex shrink-0 items-center justify-center rounded-xs leading-none",
         SIZES[size].box,
         className,
       )}

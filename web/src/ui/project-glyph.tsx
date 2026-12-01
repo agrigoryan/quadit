@@ -1,6 +1,6 @@
 import { cx } from "@/lib/cx";
 import type { Project } from "@/types/core";
-import { IconValue } from "@/ui/icon";
+import { IconValue, projectIcon } from "@/ui/icon";
 
 /**
  * A project's mark wherever the project is named, on the project's colour:
@@ -25,7 +25,7 @@ export function ProjectGlyph({
       aria-hidden
     >
       <IconValue
-        icon={project.icon}
+        icon={projectIcon(project.icon)}
         alt={project.name}
         fallback={
           <span className={cx("font-bold", large ? "text-[11px]" : "text-[8px]")}>{project.key.slice(0, 2)}</span>
