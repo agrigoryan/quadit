@@ -9,6 +9,7 @@ export const importStrings = {
   "import.from": "Where from",
   "import.kind.linear": "Linear",
   "import.kind.asana": "Asana",
+  "import.kind.jira": "Jira",
   "import.kind.trello": "Trello",
   "import.kind.github": "GitHub issues",
   "import.kind.notion": "Notion",
@@ -17,6 +18,8 @@ export const importStrings = {
   "import.kind.orbit": "Orbit",
   "import.how.linear": "Settings → Import / Export → Export data gives a CSV of your issues.",
   "import.how.asana": "In a project: the ▾ menu → Export / Print → CSV.",
+  "import.how.jira":
+    "Search for the work items, then ••• → Export → Export Excel CSV (all fields). All fields brings the comments too.",
   "import.how.trello": "On a board: Menu → Print, export and share → Export as JSON.",
   "import.how.github": "Reads a repository's issues straight from GitHub. Nothing to export.",
   "import.how.notion": "Settings → Export all workspace content, as Markdown & CSV. Upload the zip.",

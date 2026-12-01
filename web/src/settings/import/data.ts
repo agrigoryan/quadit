@@ -5,7 +5,8 @@
 import { api, workspacePath } from "@/data/api";
 import { t } from "@/lib/i18n";
 
-export type ImportKind = "linear" | "asana" | "trello" | "notion" | "obsidian" | "markdown" | "github" | "orbit";
+export type ImportKind =
+  "linear" | "asana" | "jira" | "trello" | "notion" | "obsidian" | "markdown" | "github" | "orbit";
 
 export interface Source {
   kind: ImportKind;
@@ -26,6 +27,7 @@ export interface Source {
 export const SOURCES: Source[] = [
   { kind: "linear", from: "file", accept: ".csv,text/csv", project: true },
   { kind: "asana", from: "file", accept: ".csv,text/csv", project: true },
+  { kind: "jira", from: "file", accept: ".csv,text/csv", project: true },
   { kind: "trello", from: "file", accept: ".json,application/json", project: true },
   { kind: "github", from: "address", project: true },
   { kind: "notion", from: "file", accept: ".zip,application/zip", project: false },
