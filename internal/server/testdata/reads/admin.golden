@@ -141,6 +141,9 @@ doc.revert (member): doc (required), version (required)
 doc.snapshot (member): doc (required), label
 doc.update (member): id (required), title, icon, cover, parent, rank, project, private, shared_with, archived, props
 doc.write (member): doc (required), markdown, mode
+emoji.create (member): id, name (required), file (required)
+emoji.delete (member): id (required)
+emoji.restore (member): id (required)
 epic.create (member): id, project (required), name (required), description, state, priority, lead, color, icon, start_on, target_on, rank
 epic.delete (member): id (required)
 epic.restore (member): id (required)
@@ -213,7 +216,7 @@ webhook.delete (admin): id (required)
 webhook.update (admin): id (required), name, url, secret, event_types, project, for, active
 workspace.delete (owner): confirm (required)
 workspace.update (admin): name, icon, settings
-surface: 3.2 (within 3.x nothing is removed or renamed)
+surface: 3.3 (within 3.x nothing is removed or renamed)
 
 === GET /api/v1/version
 200
@@ -223,7 +226,7 @@ surface: 3.2 (within 3.x nothing is removed or renamed)
   "inset": 1
  },
  "name": "quadit",
- "surface": "3.2",
+ "surface": "3.3",
  "version": "test"
 }
 
@@ -263,6 +266,9 @@ surface: 3.2 (within 3.x nothing is removed or renamed)
   "label.created",
   "label.updated",
   "label.deleted",
+  "emoji.created",
+  "emoji.deleted",
+  "emoji.restored",
   "epic.created",
   "epic.updated",
   "epic.deleted",
@@ -19432,6 +19438,7 @@ seq: 281
    "updated_seq": 231
   }
  ],
+ "emoji": [],
  "epics": [
   {
    "created_at": 1700000000000,
@@ -21481,6 +21488,7 @@ seq: 281
    "updated_seq": 231
   }
  ],
+ "emoji": [],
  "epics": [
   {
    "created_at": 1700000000000,
@@ -23054,6 +23062,7 @@ seq: 281
    "title": "Game docs"
   }
  ],
+ "emoji": [],
  "epics": [
   {
    "id": "<epic Boss fight>",
@@ -23799,6 +23808,7 @@ seq: 281
    "updated_seq": 231
   }
  ],
+ "emoji": [],
  "epics": [],
  "labels": [
   {
@@ -26419,6 +26429,22 @@ stale  Stale  id=<view Stale>
  ]
 }
 
+=== GET /api/v1/w/games/list/emoji
+200
+{
+ "emoji": []
+}
+
+=== GET /api/v1/w/games/list/emoji?format=text
+200
+nothing
+
+=== GET /api/v1/w/games/list/emoji?trash=1
+200
+{
+ "emoji": []
+}
+
 === GET /api/v1/w/games/list/statuses?project=SVA
 200
 {
@@ -27468,6 +27494,7 @@ stale  Stale  id=<view Stale>
    "claims",
    "cycles",
    "deliveries",
+   "emoji",
    "epics",
    "integrations",
    "labels",
@@ -34715,6 +34742,7 @@ data/relations.json
 data/links.json
 data/attachments.json
 data/files.json
+data/emoji.json
 data/docs.json
 data/blocks.json
 data/properties.json
@@ -35884,6 +35912,10 @@ Nothing here needs this product to be read.
   "uploaded_by": "<@aram>"
  }
 ]
+
+=== GET /api/v1/w/games/export: data/emoji.json
+200
+[]
 
 === GET /api/v1/w/games/export: data/docs.json
 200

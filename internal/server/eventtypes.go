@@ -19,7 +19,7 @@ var eventTypes = []string{
 	"decision.opened", "decision.picked", "decision.unclear", "decision.closed", "decision.updated", "decision.deleted", "decision.restored",
 	"attachment.created", "attachment.deleted", "attachment.restored", "relation.created", "relation.deleted", "link.created", "link.updated", "link.deleted",
 	"project.created", "project.updated", "project.deleted", "status.created", "status.updated", "status.deleted",
-	"label.created", "label.updated", "label.deleted",
+	"label.created", "label.updated", "label.deleted", "emoji.created", "emoji.deleted", "emoji.restored",
 	"epic.created", "epic.updated", "epic.deleted", "epic.restored", "milestone.created", "milestone.updated", "milestone.deleted", "milestone.restored",
 	"cycle.created", "cycle.updated", "cycle.deleted", "cycle.restored", "view.created", "view.updated", "view.deleted",
 	"template.created", "template.updated", "template.deleted", "preference.created", "preference.updated", "preference.deleted",

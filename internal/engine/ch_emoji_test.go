@@ -1,0 +1,116 @@
+package engine_test
+
+import (
+	"context"
+	"testing"
+
+	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/engine"
+	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/store"
+	"github.com/agrigoryan/quadit/internal/testdb"
+)
+
+// uploaded stores a file of this workspace, ready, as an upload leaves it.
+func (w *world) uploaded(name, contentType string, size int64) string {
+	w.t.Helper()
+	f := core.File{ID: id.New(), WorkspaceID: w.ws.ID, Name: name, ContentType: contentType, Size: size, StorageKey: "k/" + id.New(),
+		State: core.FileReady, UploadedBy: w.owner.ID, CreatedAt: w.e.Now()}
+	if err := w.st.Write(context.Background(), w.ws.ID, func(tx store.Tx) error { return tx.Insert(context.Background(), f) }); err != nil {
+		w.t.Fatal(err)
+	}
+	return f.ID
+}
+
+func (w *world) emoji(ref string) core.CustomEmoji {
+	w.t.Helper()
+	var e core.CustomEmoji
+	if err := w.db().Get(context.Background(), &e, store.Eq("id", ref)); err != nil {
+		w.t.Fatal(err)
+	}
+	return e
+}
+
+// TestAWorkspaceKeepsEmojiOfItsOwn: any member adds an emoji under a name
+// no other has, from an image of this workspace that is small enough; the
+// one who added it or an admin takes it away and puts it back, and its
+// name is free while it is in the trash.
+func TestAWorkspaceKeepsEmojiOfItsOwn(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		bob, eve := w.person("bob"), w.person("eve")
+
+		made := w.do(bob, "emoji.create", M{"name": ":Party-Parrot:", "file": w.uploaded("parrot.gif", "image/gif", 2048)}).Ref
+		if e := w.emoji(made); e.Name != "party-parrot" || e.CreatedBy != bob {
+			t.Errorf("made %+v", e)
+		}
+
+		t.Run("a name is one emoji's", func(t *testing.T) {
+			w.refused(engine.CodeConflict, eve, "emoji.create", M{"name": "party-parrot", "file": w.uploaded("p.png", "image/png", 10)})
+			if e := w.refused(engine.CodeInvalid, eve, "emoji.create", M{"name": "party parrot!", "file": w.uploaded("p.png", "image/png", 10)}); e.Field != "name" {
+				t.Errorf("a name with a space: %+v", e)
+			}
+		})
+		t.Run("its image is a small picture of this workspace", func(t *testing.T) {
+			if e := w.refused(engine.CodeInvalid, eve, "emoji.create", M{"name": "notes", "file": w.uploaded("notes.pdf", "application/pdf", 10)}); e.Field != "file" {
+				t.Errorf("a PDF: %+v", e)
+			}
+			w.refused(engine.CodeInvalid, eve, "emoji.create", M{"name": "script", "file": w.uploaded("x.svg", "image/svg+xml", 10)})
+			w.refused(engine.CodeInvalid, eve, "emoji.create", M{"name": "huge", "file": w.uploaded("huge.png", "image/png", 4<<20)})
+			other := newWorld(t, st)
+			w.refused(engine.CodeNotFound, eve, "emoji.create", M{"name": "theirs", "file": other.uploaded("theirs.png", "image/png", 10)})
+		})
+		t.Run("the one who added it or an admin takes it away and puts it back", func(t *testing.T) {
+			w.refused(engine.CodeForbidden, eve, "emoji.delete", M{"id": made})
+			w.do(bob, "emoji.delete", M{"id": made})
+			if w.emoji(made).DeletedAt == 0 {
+				t.Fatal("not in the trash")
+			}
+			again := w.do(eve, "emoji.create", M{"name": "party-parrot", "file": w.uploaded("p2.png", "image/png", 10)}).Ref
+			w.refused(engine.CodeConflict, w.owner.ID, "emoji.restore", M{"id": made})
+			w.do(eve, "emoji.delete", M{"id": again})
+			w.do(w.owner.ID, "emoji.restore", M{"id": made})
+			if w.emoji(made).DeletedAt != 0 {
+				t.Error("not put back")
+			}
+		})
+	})
+}
+
+// TestAnIconMayBeACustomEmoji: a project's, an epic's and a page's icon
+// takes emoji:ID or :name: of an emoji of this workspace out of the trash,
+// kept as emoji:ID; any other text is kept as it is sent.
+func TestAnIconMayBeACustomEmoji(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		lion := w.do(w.owner.ID, "emoji.create", M{"name": "lion", "file": w.uploaded("lion.png", "image/png", 10)}).Ref
+		icon := core.CustomEmojiIcon + lion
+
+		pid := w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Savanna", "icon": ":lion:"}).Ref
+		var project core.Project
+		if err := w.db().Get(context.Background(), &project, store.Eq("id", pid)); err != nil || project.Icon != icon {
+			t.Errorf("a project made with :lion: has the icon %q (%v)", project.Icon, err)
+		}
+		epic := w.do(w.owner.ID, "epic.create", M{"project": "SVA", "name": "Herds", "icon": icon}).Ref
+		w.do(w.owner.ID, "epic.update", M{"id": epic, "icon": ":LION:"})
+		var e core.Epic
+		if err := w.db().Get(context.Background(), &e, store.Eq("id", epic)); err != nil || e.Icon != icon {
+			t.Errorf("an epic given :LION: has the icon %q (%v)", e.Icon, err)
+		}
+		page := w.do(w.owner.ID, "doc.create", M{"title": "Notes", "icon": "🦁"}).Ref
+		w.do(w.owner.ID, "doc.update", M{"id": page, "icon": icon})
+
+		if e := w.refused(engine.CodeInvalid, w.owner.ID, "project.update", M{"id": "SVA", "icon": ":tiger:"}); e.Field != "icon" {
+			t.Errorf("an emoji there is none of: %+v", e)
+		}
+		w.refused(engine.CodeInvalid, w.owner.ID, "doc.update", M{"id": page, "icon": core.CustomEmojiIcon + id.New()})
+		w.do(w.owner.ID, "emoji.delete", M{"id": lion})
+		w.refused(engine.CodeInvalid, w.owner.ID, "epic.create", M{"project": "SVA", "name": "Lions", "icon": ":lion:"})
+		// What has it as its icon keeps it: it falls back to letters where it is shown.
+		if err := w.db().Get(context.Background(), &project, store.Eq("id", pid)); err != nil || project.Icon != icon {
+			t.Errorf("a project whose emoji went to the trash has the icon %q (%v)", project.Icon, err)
+		}
+	})
+}

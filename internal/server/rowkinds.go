@@ -277,6 +277,8 @@ var rowKinds = []rowKind{
 	filled(kindOf("attachments", rule[core.Attachment](visibleAttachments)), fillAttachments).
 		listedBy(attachmentsQuery).exported(live("")),
 	exportOnly[core.File]("files", live("")),
+	kindOf("emoji", everyMember[core.CustomEmoji]()).
+		listed("name").copied(toEveryone(live("name"))).exported(live("")),
 	kindOf("docs", ifViewer((*viewer).canSeeDoc)).
 		copied(toEveryone(live("rank"))).exported(live("rank")),
 	exportOnly[core.Block]("blocks", live("rank")),

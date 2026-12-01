@@ -61,6 +61,9 @@ func projectCreate(c *cx, a projectCreateArgs) error {
 	if err != nil {
 		return err
 	}
+	if a.Icon, err = c.icon("icon", a.Icon); err != nil {
+		return err
+	}
 	if a.Settings != nil {
 		settings, err := newSettings(nil, *a.Settings)
 		if err != nil {
@@ -125,6 +128,9 @@ func projectUpdate(c *cx, a projectUpdateArgs) error {
 		return err
 	}
 	p.setText("description", a.Description, &pr.Description)
+	if err := c.iconArg("icon", &a.Icon); err != nil {
+		return err
+	}
 	p.setText("icon", a.Icon, &pr.Icon)
 	p.setText("color", a.Color, &pr.Color)
 	if err := c.projectLead(p, a.Lead, pr); err != nil {

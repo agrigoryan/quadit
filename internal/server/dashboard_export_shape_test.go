@@ -653,6 +653,7 @@ data/relations.json | deflated | 3 | 37517e5f3dc66819f61f5a7bb8ace1921282415f105
 data/links.json | deflated | 3 | 37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570
 data/attachments.json | deflated | 177 | d408def82bbfb089f48d4a37566a9260fa80f8f263d9c21a21db33c84ce17f2b
 data/files.json | deflated | 274 | a9176cd7c243f8e94d3d70ef3b4ab60a3e180888cf6468c420ee7a3ca0cf1392
+data/emoji.json | deflated | 3 | 37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570
 data/docs.json | deflated | 1759 | ab3e9fcf0d81bd39e45b4e6e669a7ae48165f17efe174ab2b37b723123318b57
 data/blocks.json | deflated | 1993 | 77ebc0696a952604ce6d641b9ceacc6085b72fb35cb18d5993341f8a64bd0e39
 data/properties.json | deflated | 397 | be182b84fd472a4df5f7d24cde2617677310c71a2619c15ddf0278836402e6ce

@@ -306,6 +306,14 @@ change doc.write
 change doc.write arg doc
 change doc.write arg markdown
 change doc.write arg mode
+change emoji.create
+change emoji.create arg file
+change emoji.create arg id
+change emoji.create arg name
+change emoji.delete
+change emoji.delete arg id
+change emoji.restore
+change emoji.restore arg id
 change epic.create
 change epic.create arg color
 change epic.create arg description

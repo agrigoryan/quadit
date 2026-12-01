@@ -65,6 +65,9 @@ func epicCreate(c *cx, a epicCreateArgs) error {
 	if err := checkDate("target_on", a.TargetOn); err != nil {
 		return err
 	}
+	if a.Icon, err = c.icon("icon", a.Icon); err != nil {
+		return err
+	}
 	rk := a.Rank
 	if rk == "" {
 		if rk, err = nextRank[core.Epic](c, store.Eq("project_id", project.ID)); err != nil {
@@ -144,6 +147,9 @@ func epicUpdate(c *cx, a epicUpdateArgs) error {
 		p.put("lead_id", e.LeadID, lead)
 	}
 	p.setText("color", a.Color, &e.Color)
+	if err := c.iconArg("icon", &a.Icon); err != nil {
+		return err
+	}
 	p.setText("icon", a.Icon, &e.Icon)
 	if err := p.date("start_on", a.StartOn, &e.StartOn); err != nil {
 		return err

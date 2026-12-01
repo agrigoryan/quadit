@@ -82,6 +82,7 @@ var tables = []*Table{
 	table[core.Preference]("preferences", "preference", inWorkspace),
 	table[core.File]("files", "file", inWorkspace),
 	table[core.Attachment]("attachments", "attachment", inWorkspace),
+	table[core.CustomEmoji]("custom_emoji", "custom emoji", inWorkspace),
 	table[core.Session]("sessions", "session", global),
 	table[core.Identity]("identities", "connected account", global),
 	table[core.Passkey]("passkeys", "passkey", global),

@@ -787,7 +787,7 @@ var notRecorded = map[string]string{
 // collectionNames are the lists /list/{collection} has, in the order they
 // are asked; everyGetRouteWasCalled holds them to the ones the server has.
 var collectionNames = []string{"members", "projects", "statuses", "labels", "epics", "milestones", "cycles", "templates", "preferences", "resources", "secrets", "claims",
-	"sessions", "relations", "attachments", "links", "webhooks", "deliveries", "rules", "integrations", "views"}
+	"sessions", "relations", "attachments", "links", "webhooks", "deliveries", "rules", "integrations", "views", "emoji"}
 
 func dayOffset(n int) string { return time.Now().UTC().AddDate(0, 0, n).Format("2006-01-02") }
 

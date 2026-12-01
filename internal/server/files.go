@@ -835,14 +835,20 @@ func (s *Server) handleServeFile(x *c) error {
 	return nil
 }
 
-// canSeeFile reports whether the viewer may have a file. A private page's
-// files are private, whoever asks, unless the viewer uploaded them. Beyond
+// canSeeFile reports whether the viewer may have a file. The image of one
+// of the workspace's emoji, out of the trash, is every member's: it is an
+// icon anywhere. A private page's files are private, whoever asks, unless
+// the viewer uploaded them. Beyond
 // that a viewer with no limit sees every file of the workspace, and one
 // limited to some projects sees a file that is its own, or attached to a
 // task of a project it may read, or to a page it may see. A file on a
 // comment on a page is the page's (attachmentPage). When what decides it
 // cannot be read, the answer is no.
 func (who *viewer) canSeeFile(ctx context.Context, f core.File) bool {
+	var emoji core.CustomEmoji
+	if there, err := store.Find(ctx, who.db, &emoji, store.Eq("file_id", f.ID), store.Live); err == nil && there {
+		return true
+	}
 	var atts []core.Attachment
 	if err := who.db.List(ctx, &atts, store.Where(store.Eq("file_id", f.ID))); err != nil {
 		return false

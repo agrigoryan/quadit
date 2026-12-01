@@ -51,6 +51,9 @@ func docCreate(c *cx, a docCreateArgs) error {
 	if err != nil {
 		return err
 	}
+	if a.Icon, err = c.icon("icon", a.Icon); err != nil {
+		return err
+	}
 	d := core.Doc{ID: did, WorkspaceID: c.ws, Kind: a.Kind, Title: strings.TrimSpace(a.Title), Icon: a.Icon, Generated: a.Generated, Props: a.Props,
 		CreatedBy: c.actor.UserID, UpdatedBy: c.actor.UserID, CreatedAt: c.at, UpdatedAt: c.at}
 	if d.Kind == "" {
@@ -277,6 +280,9 @@ func docUpdate(c *cx, a docUpdateArgs) error {
 
 	// What it is called and how it looks.
 	p.setText("title", a.Title, &d.Title)
+	if err := c.iconArg("icon", &a.Icon); err != nil {
+		return err
+	}
 	p.setText("icon", a.Icon, &d.Icon)
 	p.setText("cover", a.Cover, &d.Cover)
 

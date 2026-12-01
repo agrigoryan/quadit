@@ -221,6 +221,9 @@ func eventScenario(t *testing.T, st store.Store, quiet bool) (evs []core.Event, 
 	att := do("attachment.add", M{"task": "SVA-1", "file": file("b.png"), "caption": "first try"}).Ref
 	do("attachment.remove", M{"id": att})
 	do("attachment.restore", M{"id": att})
+	emoji := do("emoji.create", M{"name": "boss", "file": file("boss.png")}).Ref
+	do("emoji.delete", M{"id": emoji})
+	do("emoji.restore", M{"id": emoji})
 	dec := do("decision.open", M{"task": "SVA-1", "question": "Which one?", "recommended": 1, "ask": "@artist",
 		"options": []M{{"label": "A", "attachments": []M{{"file": file("c.png")}}}, {"label": "B"}}}).Ref
 	do("decision.update", M{"id": dec, "details": "both are fine"})

@@ -171,6 +171,17 @@ attachment.remove -id others wrong: invalid [id] id is required
 attachment.restore {}: invalid [id] id is required
 attachment.restore -id: invalid [id] id is required
 attachment.restore -id others wrong: invalid [id] id is required
+emoji.create {}: invalid [name] an emoji's name is 1 to 40 letters, digits, _ or -
+emoji.create -file: invalid [file] file is required
+emoji.create -file others wrong: invalid [id] "zz" is not a valid id: use a lower-case UUID, or leave it out
+emoji.create -name: invalid [name] an emoji's name is 1 to 40 letters, digits, _ or -
+emoji.create -name others wrong: invalid [id] "zz" is not a valid id: use a lower-case UUID, or leave it out
+emoji.delete {}: invalid [id] id is required
+emoji.delete -id: invalid [id] id is required
+emoji.delete -id others wrong: invalid [id] id is required
+emoji.restore {}: invalid [id] id is required
+emoji.restore -id: invalid [id] id is required
+emoji.restore -id others wrong: invalid [id] id is required
 decision.open {}: invalid [task] a task is required: give its key (SVA-12) or id
 decision.open -ask: ok
 decision.open -options: ok
