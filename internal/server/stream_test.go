@@ -159,10 +159,11 @@ func TestStreamsEndWithAccess(t *testing.T) {
 	})
 }
 
-// TestHeldReadsCheckAccessAfterReading checks that what a held connection
-// reads after waking is not sent when the caller lost access while it read:
-// the request is suspended between waking and reading, the caller loses
-// access and something is said, and only then does the read go on.
+// TestHeldReadsCheckAccessAfterReading checks that what a connection reads
+// of the feed is not sent when the caller lost access while it read: the
+// read is held, the caller loses access and something is said, and only
+// then does the read go on. That is the first read of a request as much as
+// one made after waking.
 func TestHeldReadsCheckAccessAfterReading(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -188,53 +189,86 @@ func TestHeldReadsCheckAccessAfterReading(t *testing.T) {
 			s.call(t, nil, tok.Token, "GET", "/api/v1/w/-/me", nil, 200, &me)
 			return agent{token: tok.Token, tokenID: tok.Info.ID, userID: me.UserID, seq: me.Seq}
 		}
-		// Once the reader has read and waits, wake it with something it
-		// does not follow, hold its next read, take its access away and say
-		// words, then let the read go on.
-		lateRead := func(userID, words string, takeAway func()) {
-			eventually(t, "the first read", func() bool { return reads.made(userID) > 0 })
-			reached, release := reads.holdNext(userID)
-			t.Cleanup(release)
-			s.change(t, s.owner, "", "task.update", M{"id": "SVA-1", "title": "Boss design, " + words})
-			<-reached
-			takeAway()
-			s.change(t, s.owner, "", "comment.create", M{"task": "SVA-1", "body": words})
-			release()
-		}
-
-		t.Run("a request held on the feed", func(t *testing.T) {
-			coder := newAgent("coder")
-			held := make(chan string, 1)
+		// waitForComments asks the feed for the comments after the agent
+		// came, waiting for them; the answer comes on the channel.
+		waitForComments := func(a agent) <-chan string {
+			answer := make(chan string, 1)
 			go func() {
-				req, _ := http.NewRequest(http.MethodGet, s.url+"/api/v1/w/-/events?wait=20&types=comment.created&after="+fmt.Sprint(coder.seq), nil)
-				req.Header.Set("Authorization", "Bearer "+coder.token)
+				req, _ := http.NewRequest(http.MethodGet, s.url+"/api/v1/w/-/events?wait=20&types=comment.created&after="+fmt.Sprint(a.seq), nil)
+				req.Header.Set("Authorization", "Bearer "+a.token)
 				resp, err := http.DefaultClient.Do(req)
 				if err != nil {
-					held <- err.Error()
+					answer <- err.Error()
 					return
 				}
 				defer resp.Body.Close()
 				buf := new(strings.Builder)
 				bufio.NewReader(resp.Body).WriteTo(buf)
-				held <- resp.Status + " " + buf.String()
+				answer <- resp.Status + " " + buf.String()
 			}()
-			lateRead(coder.userID, "said after the suspension", func() {
+			return answer
+		}
+		answered := func(answer <-chan string) string {
+			select {
+			case got := <-answer:
+				return got
+			case <-time.After(10 * time.Second):
+				t.Fatal("the request did not end")
+				return ""
+			}
+		}
+		// readLate holds the agent's next read of the feed, which start
+		// sets off; while it is held the agent's access is taken away and
+		// words are said, and then the read goes on.
+		readLate := func(a agent, words string, start, takeAway func()) {
+			reached, release := reads.holdNext(a.userID)
+			t.Cleanup(release)
+			start()
+			select {
+			case <-reached:
+			case <-time.After(10 * time.Second):
+				t.Fatal("the read was not made")
+			}
+			takeAway()
+			s.change(t, s.owner, "", "comment.create", M{"task": "SVA-1", "body": words})
+			release()
+		}
+		// waiting waits until the agent has read the feed once, and is then
+		// waiting; what it gives moves the feed with something no one here
+		// follows, which wakes the agent.
+		waiting := func(a agent) (wake func()) {
+			eventually(t, "the first read", func() bool { return reads.made(a.userID) > 0 })
+			return func() {
+				s.change(t, s.owner, "", "task.update", M{"id": "SVA-1", "title": "Boss design, woken for " + a.userID})
+			}
+		}
+
+		t.Run("a request held on the feed", func(t *testing.T) {
+			coder := newAgent("coder")
+			answer := waitForComments(coder)
+			readLate(coder, "said after the suspension", waiting(coder), func() {
 				s.change(t, s.owner, "", "member.update", M{"id": "@coder", "suspended": true})
 			})
-			select {
-			case got := <-held:
-				if strings.Contains(got, "said after the suspension") || !strings.HasPrefix(got, "401") {
-					t.Fatalf("a held request answered with what was said after its caller was suspended: %s", got)
-				}
-			case <-time.After(10 * time.Second):
-				t.Fatal("the held request did not end")
+			if got := answered(answer); strings.Contains(got, "said after the suspension") || !strings.HasPrefix(got, "401") {
+				t.Fatalf("a held request answered with what was said after its caller was suspended: %s", got)
+			}
+		})
+
+		t.Run("a request's first read", func(t *testing.T) {
+			reader := newAgent("reader")
+			var answer <-chan string
+			readLate(reader, "said before the first read", func() { answer = waitForComments(reader) }, func() {
+				s.change(t, s.owner, "", "member.update", M{"id": "@reader", "suspended": true})
+			})
+			if got := answered(answer); strings.Contains(got, "said before the first read") || !strings.HasPrefix(got, "401") {
+				t.Fatalf("a request's first read answered with what was said after its caller was suspended: %s", got)
 			}
 		})
 
 		t.Run("the live stream", func(t *testing.T) {
 			writer := newAgent("writer")
 			sm := s.stream(t, writer.token)
-			lateRead(writer.userID, "said after the revocation", func() {
+			readLate(writer, "said after the revocation", waiting(writer), func() {
 				s.call(t, s.owner, "", "DELETE", w+"/tokens/"+writer.tokenID, nil, 200, nil)
 			})
 			eventually(t, "the stream to end", sm.ended)
@@ -246,8 +280,8 @@ func TestHeldReadsCheckAccessAfterReading(t *testing.T) {
 }
 
 // heldReads is a store that counts the reads of the feed made for each
-// viewer, and can hold one of them: it opens on purpose the moment between
-// a held connection waking and its read, in which a write can land.
+// viewer, and can hold one of them: it opens on purpose the moment before
+// a read, in which a write can land.
 type heldReads struct {
 	store.Store
 	mu      sync.Mutex
