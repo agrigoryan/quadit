@@ -273,13 +273,15 @@ func (b *batch) apply(ch Change) (*Result, error) {
 // gives the context it runs in: the role, quiet, the member it is made
 // for, read-only, and the approval it needs, which is used up.
 func (b *batch) authorize(ch Change, h handler) (*cx, error) {
+	scope := b.scope
 	if !b.member.Role.AtLeast(h.min) {
-		return nil, forbidden("%s needs the %s role; you are a %s", ch.Type, h.min, b.member.Role)
+		if err := b.standIn(ch, h, &scope); err != nil {
+			return nil, err
+		}
 	}
 	if ch.Quiet && !b.member.Role.AtLeast(core.RoleAdmin) {
 		return nil, forbidden("quiet is for an admin bringing in history; a change by a %s tells those it concerns", b.member.Role)
 	}
-	scope := b.scope
 	askerID, err := b.checkFor(ch, h, &scope)
 	if err != nil {
 		return nil, err
@@ -338,7 +340,10 @@ func (b *batch) checkFor(ch Change, h handler, scope *core.Scope) (string, error
 // the change needs, or may only read, and scope is narrowed to their
 // projects.
 func holdTo(m core.Member, part, typ string, h handler, scope *core.Scope) error {
-	if m.SuspendedAt != 0 || !m.Role.AtLeast(h.min) {
+	if m.SuspendedAt != 0 {
+		return forbidden("@%s, %s, is suspended", m.Handle, part)
+	}
+	if !m.Role.AtLeast(h.min) {
 		return forbidden("%s needs the %s role; @%s, %s, is a %s", typ, h.min, m.Handle, part, m.Role)
 	}
 	if m.Scope == nil {

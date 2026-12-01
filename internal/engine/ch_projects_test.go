@@ -2,12 +2,15 @@ package engine_test
 
 import (
 	"context"
+	"encoding/json"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
+	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
@@ -88,5 +91,94 @@ func TestEstimateOptionsAreKeptWhileEstimatesAreOff(t *testing.T) {
 		if got := *w.project(pid).Settings; got != want {
 			t.Fatalf("estimates on again have %+v, want %+v", got, want)
 		}
+	})
+}
+
+// TestAnAgentOfAnAdminNamesAndDressesAProject: an agent whose responsible
+// person is an admin changes a project's name, icon (a custom emoji too),
+// colour, description and lead, as itself; its key, settings, archiving
+// and anything else stay with admins. An agent of a plain member, of a
+// suspended admin, or with a read-only credential changes nothing, nor one
+// that cannot reach the project; people are held to their role as before.
+func TestAnAgentOfAnAdminNamesAndDressesAProject(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		pid := w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"}).Ref
+		w.do(w.owner.ID, "project.create", M{"key": "OPS", "name": "Operations"})
+		coder := w.agent("coder") // the owner answers for it
+		w.do(coder, "emoji.create", M{"name": "acme-logo", "file": w.uploaded(coder, "acme.png", "image/png", 10)})
+
+		t.Run("its name, icon and description, as itself", func(t *testing.T) {
+			res := w.do(coder, "project.update", M{"id": "SVA", "name": "Samurai", "icon": ":acme-logo:", "description": "The game", "color": "#ff0000", "lead": "@coder"})
+			p := w.project(pid)
+			if p.Name != "Samurai" || !strings.HasPrefix(p.Icon, core.CustomEmojiIcon) || p.Description != "The game" || p.Color != "#ff0000" || p.LeadID != coder {
+				t.Errorf("the project is %+v", p)
+			}
+			if len(res.Events) == 0 || res.Events[0].ActorID != coder {
+				t.Errorf("the events are %+v", res.Events)
+			}
+			w.do(coder, "project.update", M{"id": "SVA", "icon": "🦁"})
+			if got := w.project(pid).Icon; got != "🦁" {
+				t.Errorf("an emoji icon is kept as %q", got)
+			}
+		})
+		t.Run("nothing else", func(t *testing.T) {
+			for _, args := range []M{
+				{"id": "SVA", "key": "SAM"},
+				{"id": "SVA", "name": "Both", "settings": M{"cycles": true}},
+				{"id": "SVA", "archived": true},
+				{"id": "SVA", "rank": "a"},
+				{"id": "SVA", "KEY": "SAM"},
+			} {
+				e := w.refused(engine.CodeForbidden, coder, "project.update", args)
+				if !strings.Contains(e.Message, "name, icon, color, description, lead") {
+					t.Errorf("%v is refused with %q", args, e.Message)
+				}
+			}
+			w.refused(engine.CodeForbidden, coder, "project.delete", M{"id": "SVA"})
+			w.refused(engine.CodeForbidden, coder, "project.create", M{"key": "NEW", "name": "New"})
+			if p := w.project(pid); p.Key != "SVA" || p.Name != "Samurai" || p.ArchivedAt != 0 {
+				t.Errorf("the project is %+v", p)
+			}
+		})
+		t.Run("not with a read-only credential, nor in a project it cannot reach", func(t *testing.T) {
+			raw, _ := json.Marshal(M{"id": "SVA", "name": "Read only"})
+			if _, err := w.e.Apply(context.Background(), w.ws.ID, engine.Actor{UserID: coder, ReadOnly: true}, engine.Change{ID: id.New(), Type: "project.update", Args: raw}); err == nil {
+				t.Error("a read-only credential renamed the project")
+			}
+			w.do(w.owner.ID, "agent.update", M{"id": "@coder", "scope": M{"projects": []string{"OPS"}}})
+			w.refused(engine.CodeForbidden, coder, "project.update", M{"id": "SVA", "name": "Out of reach"})
+			w.do(coder, "project.update", M{"id": "OPS", "name": "Ops"})
+			w.do(w.owner.ID, "agent.update", M{"id": "@coder", "scope": nil})
+		})
+		t.Run("not when its person is a plain member", func(t *testing.T) {
+			w.person("bob")
+			helper := w.do(w.owner.ID, "agent.create", M{"name": "Helper", "handle": "helper", "responsible": "@bob"}).Ref
+			w.refused(engine.CodeForbidden, helper, "project.update", M{"id": "SVA", "name": "Bob's"})
+		})
+		t.Run("not when its person is suspended or an admin no more", func(t *testing.T) {
+			w.person("ann")
+			w.do(w.owner.ID, "member.update", M{"id": "@ann", "role": "admin"})
+			scribe := w.do(w.owner.ID, "agent.create", M{"name": "Scribe", "handle": "scribe", "responsible": "@ann"}).Ref
+			w.do(scribe, "project.update", M{"id": "SVA", "description": "Ann's"})
+			w.do(w.owner.ID, "member.update", M{"id": "@ann", "suspended": true})
+			w.refused(engine.CodeForbidden, scribe, "project.update", M{"id": "SVA", "description": "Suspended"})
+			w.do(w.owner.ID, "member.update", M{"id": "@ann", "suspended": false, "role": "member"})
+			w.refused(engine.CodeForbidden, scribe, "project.update", M{"id": "SVA", "description": "Demoted"})
+			w.do(w.owner.ID, "member.update", M{"id": "@ann", "role": "admin"})
+			w.do(w.owner.ID, "member.remove", M{"id": "@ann"})
+			w.refused(engine.CodeForbidden, scribe, "project.update", M{"id": "SVA", "description": "Gone"})
+			if got := w.project(pid).Description; got != "Ann's" {
+				t.Errorf("the description is %q", got)
+			}
+		})
+		t.Run("people as before", func(t *testing.T) {
+			w.refused(engine.CodeForbidden, w.person("cat"), "project.update", M{"id": "SVA", "name": "Cat's"})
+			w.do(w.owner.ID, "project.update", M{"id": "SVA", "key": "SAM", "settings": M{"cycles": true}})
+			if p := w.project(pid); p.Key != "SAM" {
+				t.Errorf("the owner's new key is %q", p.Key)
+			}
+		})
 	})
 }

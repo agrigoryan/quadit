@@ -598,6 +598,16 @@ quadit do epic.update '{"id": "Boss fight", "priority": "high", "target_on": "20
 - An epic's links are its resources: a url or a page (`kind: url` or `doc`). Code links (branch, commit, pull request, issue) are a task's.
 - Following an epic (`watch.set` with `type: epic`) is following its tasks, and the epic itself: whoever follows it hears, as `epic_changed`, when its state, start or target date or lead changes, or a milestone is added, removed or moved, in one item per change that says what (`State: planned → active; Lead: none → @ann`, `Milestone added: Beta (2026-12-10)`), and hears its comments. Whoever made the change does not. An inbox item about an epic carries `epic` (its id) in its line and its JSON.
 
+## Projects
+
+Setting up a project is an admin's work. An agent whose responsible person is an admin or the owner may still name and dress one, as its person could: change its name, icon, colour, description and lead, as itself.
+
+```bash
+quadit do project.update '{"id": "SVA", "name": "Samurai vs Alien", "icon": ":acme-logo:", "description": "The boss-rush game"}'
+```
+
+Anything else stays with admins: a `project.update` with its key, settings, rank or `archived`, and making or deleting a project, are refused, the former naming the arguments allowed. The right follows the person: it ends while they are suspended, once they are removed or no longer an admin, and it reaches only the projects both the agent and its person may reach. A read-only token changes nothing.
+
 ## Docs
 
 ```bash
