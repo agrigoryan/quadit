@@ -1,5 +1,6 @@
 // What is open on screen: things several parts of the app need to open or
-// close (the palette, the create-task dialog, the sidebar on a phone).
+// close (the palette, the create-task dialog, the sidebar on a phone), and
+// how the sidebar is folded, which this browser keeps for the next visit.
 
 import { useEffect, useState } from "react";
 import { create } from "zustand";
@@ -20,6 +21,8 @@ interface UiState {
   drawerOpen: boolean;
   /** The sidebar folded down to icons, on a desktop. */
   sidebarCollapsed: boolean;
+  /** The projects whose pages the sidebar hides under their name, by id. */
+  foldedProjects: Record<string, true>;
   paletteOpen: boolean;
   shortcutsOpen: boolean;
   /** Not null while the create-task dialog is open. */
@@ -29,10 +32,12 @@ interface UiState {
 }
 
 const COLLAPSED_KEY = "quadit.sidebar";
+const FOLDED_KEY = "quadit.sidebar.folded";
 
 export const useUi = create<UiState>(() => ({
   drawerOpen: false,
   sidebarCollapsed: readKept<boolean>(COLLAPSED_KEY, false) === true,
+  foldedProjects: readKept<Record<string, true>>(FOLDED_KEY, {}),
   paletteOpen: false,
   shortcutsOpen: false,
   newTask: null,
@@ -90,5 +95,13 @@ export const ui = {
     const sidebarCollapsed = !useUi.getState().sidebarCollapsed;
     useUi.setState({ sidebarCollapsed });
     keep(COLLAPSED_KEY, sidebarCollapsed);
+  },
+  /** Hides a project's pages under its name in the sidebar, or shows them again. */
+  foldProject: (projectId: string, folded: boolean) => {
+    const foldedProjects = { ...useUi.getState().foldedProjects };
+    if (folded) foldedProjects[projectId] = true;
+    else delete foldedProjects[projectId];
+    useUi.setState({ foldedProjects });
+    keep(FOLDED_KEY, foldedProjects);
   },
 };

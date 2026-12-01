@@ -1,4 +1,3 @@
-import { useId } from "react";
 import { Bookmark, PanelLeft } from "lucide-react";
 import { Dialog as RDialog, VisuallyHidden } from "radix-ui";
 import { SidebarDocs } from "@/docs/tree/sidebar-docs";
@@ -6,13 +5,12 @@ import { isOnePane } from "@/hooks/breakpoints";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
 import { useProjects, useSlug, useUnreadCounts, useViews } from "@/data/selectors";
-import type { Project } from "@/types/core";
 import { ui, useUi } from "@/lib/ui-state";
 import { type DestinationGroup, destinationPath, goKeys, placesIn } from "@/shell/destinations";
 import { NavItem, NavSection } from "@/ui/nav-item";
 import { WorkspaceSwitcher } from "@/shell/workspace-switcher";
 import { IconButton } from "@/ui/button";
-import { ProjectGlyph } from "@/ui/project-glyph";
+import { SidebarProject } from "@/shell/sidebar-project";
 
 // What the sidebar lists is the table in shell/destinations.tsx; this file only lays it out.
 
@@ -20,39 +18,6 @@ import { ProjectGlyph } from "@/ui/project-glyph";
 export function showOrHideSidebar() {
   if (isOnePane()) ui.setDrawer(!useUi.getState().drawerOpen);
   else ui.toggleSidebar();
-}
-
-/** A project's pages: the places every project has, for this one. Folded, the project is one mark that opens its first page. */
-function ProjectNav({ project, slug, collapsed }: { project: Project; slug: string; collapsed: boolean }) {
-  const nameId = useId();
-  const pages = placesIn("project").flatMap((place) => {
-    const to = destinationPath(place, { slug, project, installAdmin: false });
-    return to ? [{ place, to }] : [];
-  });
-  if (collapsed) {
-    const first = pages[0];
-    return first ? (
-      <NavItem to={first.to} label={project.name} collapsed icon={<ProjectGlyph project={project} />} />
-    ) : null;
-  }
-  return (
-    <div className="mb-1.5">
-      <div className="flex h-7 items-center gap-2 px-2 text-sm font-medium text-ink">
-        <ProjectGlyph project={project} />
-        <span id={nameId} className="min-w-0 flex-1 truncate">
-          {project.name}
-        </span>
-      </div>
-      {/* Every project has a "Tasks" and a "Board": the list's name says whose they are. */}
-      <ul aria-labelledby={nameId} className="flex flex-col gap-px">
-        {pages.map(({ place, to }) => (
-          <li key={place.id}>
-            <NavItem nested to={to} label={t(place.label)} icon={place.icon} />
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
 }
 
 /** The places of one part of the sidebar. Folded to icons, each says its keys in its tooltip. */
@@ -133,7 +98,7 @@ function SidebarBody({ collapsed }: { collapsed: boolean }) {
 
         <NavSection title={t("nav.projects")} collapsed={collapsed}>
           {projects.map((p) => (
-            <ProjectNav key={p.id} project={p} slug={slug} collapsed={collapsed} />
+            <SidebarProject key={p.id} project={p} slug={slug} collapsed={collapsed} />
           ))}
         </NavSection>
 

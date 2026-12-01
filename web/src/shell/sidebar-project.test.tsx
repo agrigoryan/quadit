@@ -1,0 +1,122 @@
+// @vitest-environment jsdom
+// A project in the sidebar (shell/sidebar.tsx): its name leads to its own
+// page; a chevron folds its pages away, and the sidebar remembers that; the
+// row is marked while one of its pages is open; a menu has its settings and
+// its link. Folded to icons, its mark leads to its own page too.
+
+import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, useLocation } from "react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearStore, loadBootstrap } from "@/data/store";
+import { readKept } from "@/lib/kept";
+import { useUi } from "@/lib/ui-state";
+import { Sidebar } from "@/shell/sidebar";
+import { WithQuery } from "@/test/query";
+import type { Member, Project, User, Workspace } from "@/types/core";
+import { TooltipProvider } from "@/ui/tooltip";
+
+const me = { user_id: "u1", role: "member", name: "Me", kind: "person", handle: "me" } as Member;
+const project = { id: "p1", key: "SVA", name: "Savanna", rank: "a" } as Project;
+
+function Address() {
+  return <output aria-label="address">{useLocation().pathname}</output>;
+}
+
+function show(at: string) {
+  cleanup();
+  clearStore();
+  loadBootstrap("acme", {
+    seq: 1,
+    me,
+    user: { id: "u1" } as User,
+    workspace: { id: "w", slug: "acme", name: "Acme" } as Workspace,
+    members: [me],
+    projects: [project],
+  });
+  render(
+    <MemoryRouter initialEntries={[at]}>
+      <WithQuery>
+        <TooltipProvider>
+          <Sidebar />
+          <Address />
+        </TooltipProvider>
+      </WithQuery>
+    </MemoryRouter>,
+  );
+}
+
+const nav = () => screen.getByRole("navigation", { name: "Main" });
+const projectLink = () => within(nav()).getByRole("link", { name: "Savanna" });
+const address = () => screen.getByRole("status", { name: "address" }).textContent;
+const pages = () => within(nav()).queryByRole("list", { name: "Savanna" });
+const menuButton = () => within(nav()).getByRole("button", { name: "Actions for Savanna" });
+
+beforeEach(() => {
+  localStorage.clear();
+  useUi.setState({ sidebarCollapsed: false, foldedProjects: {} });
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+describe("a project in the sidebar", () => {
+  it("leads to the project's own page by its name", async () => {
+    show("/acme/my-work");
+    await userEvent.click(projectLink());
+    expect(address()).toBe("/acme/p/SVA");
+  });
+
+  it("folds its pages away and shows them again, and keeps which it folded", async () => {
+    show("/acme/my-work");
+    expect(within(pages() ?? nav()).getByRole("link", { name: "Tasks" })).toBeTruthy();
+
+    await userEvent.click(within(nav()).getByRole("button", { name: "Hide the pages of Savanna" }));
+    expect(pages()).toBeNull();
+    expect(readKept("quadit.sidebar.folded", {})).toEqual({ p1: true });
+
+    const unfold = within(nav()).getByRole("button", { name: "Show the pages of Savanna" });
+    expect(unfold.getAttribute("aria-expanded")).toBe("false");
+    await userEvent.click(unfold);
+    expect(pages()).not.toBeNull();
+    expect(readKept("quadit.sidebar.folded", null)).toEqual({});
+  });
+
+  it("is the current page on its own page, and marks the project current on another of its pages", () => {
+    show("/acme/p/SVA");
+    expect(projectLink().getAttribute("aria-current")).toBe("page");
+    show("/acme/p/SVA/board");
+    expect(projectLink().getAttribute("aria-current")).toBe("true");
+    expect(within(nav()).getByRole("link", { name: "Board" }).getAttribute("aria-current")).toBe("page");
+    show("/acme/inbox");
+    expect(projectLink().getAttribute("aria-current")).toBeNull();
+  });
+
+  it("offers the project's link and its settings in a menu", async () => {
+    show("/acme/my-work");
+    await userEvent.click(menuButton());
+    const copied = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: copied }, configurable: true });
+    await userEvent.click(screen.getByRole("menuitem", { name: "Copy link" }));
+    expect(copied).toHaveBeenCalledWith(`${window.location.origin}/acme/p/SVA`);
+
+    await userEvent.click(menuButton());
+    await userEvent.click(screen.getByRole("menuitem", { name: "Project settings" }));
+    expect(address()).toBe("/acme/settings/projects/SVA");
+  });
+
+  it("opens its menu from the keyboard", async () => {
+    show("/acme/my-work");
+    menuButton().focus();
+    await userEvent.keyboard("{Enter}");
+    expect(await screen.findByRole("menuitem", { name: "Project settings" })).toBeTruthy();
+  });
+
+  it("folded to icons, leads by its mark to its own page, marked on any of its pages", async () => {
+    useUi.setState({ sidebarCollapsed: true });
+    show("/acme/p/SVA/tasks");
+    const mark = within(nav()).getByRole("link", { name: "Savanna" });
+    expect(mark.getAttribute("aria-current")).toBe("page");
+    await userEvent.click(mark);
+    expect(address()).toBe("/acme/p/SVA");
+  });
+});
