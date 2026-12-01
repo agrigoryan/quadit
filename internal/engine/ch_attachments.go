@@ -172,10 +172,11 @@ func attachmentRemove(c *cx, a idArgs) error {
 	if at.CreatedBy != c.actor.UserID && !c.actor.Role.AtLeast(core.RoleAdmin) {
 		return forbidden("only the one who attached a file, or an admin, can remove it")
 	}
-	// A file nothing shows any more goes to the trash with its last use.
-	if n, err := c.tx.Count(c.ctx, "attachments", store.Eq("file_id", at.FileID), store.Live); err != nil {
+	// A file nothing shows any more goes to the trash with its last use; an
+	// emoji's image is shown wherever the emoji is an icon.
+	if shown, err := c.fileUses(at.FileID); err != nil {
 		return err
-	} else if n <= 1 {
+	} else if shown <= 1 {
 		if _, err := c.tx.Update(c.ctx, "files", map[string]any{"deleted_at": c.at}, store.Eq("id", at.FileID)); err != nil {
 			return err
 		}
@@ -251,4 +252,16 @@ func attachmentRestore(c *cx, a idArgs) error {
 		return err
 	}
 	return c.emit(event{seq: seq, typ: "attachment.restored", entity: "attachment", entityID: at.ID, place: where, audience: audience, data: core.EventData{Row: at}})
+}
+
+// fileUses counts where a file is shown: its attachments out of
+// the trash, and the emoji whose image it is, out of the trash or in it
+// (one can be put back).
+func (c *cx) fileUses(fileID string) (int, error) {
+	attached, err := c.tx.Count(c.ctx, "attachments", store.Eq("file_id", fileID), store.Live)
+	if err != nil {
+		return 0, err
+	}
+	emoji, err := c.tx.Count(c.ctx, "custom_emoji", store.Eq("file_id", fileID))
+	return attached + emoji, err
 }

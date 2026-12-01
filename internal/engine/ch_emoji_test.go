@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
@@ -137,5 +138,34 @@ func TestAnEmojiIsMadeOnlyOfAFreshUploadOfOnesOwn(t *testing.T) {
 		w.refused(engine.CodeNotFound, bob, "emoji.create", M{"name": "leak", "file": "screenshot.png"})
 		w.refused(engine.CodeInvalid, eve, "emoji.create", M{"name": "mine", "file": secret})
 		w.do(eve, "emoji.create", M{"name": "mine", "file": w.uploaded(eve, "fresh.png", "image/png", 10)})
+	})
+}
+
+// TestAnEmojisImageStaysWhileTheEmojiIsThere: a file that is an emoji's
+// image and is also attached somewhere is not put in the trash when that
+// attachment is removed, nor purged with the trash, while the emoji is
+// there, in the trash or not.
+func TestAnEmojisImageStaysWhileTheEmojiIsThere(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Savanna"})
+		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Logo"})
+		file := w.uploaded(w.owner.ID, "logo.png", "image/png", 10)
+		lion := w.do(w.owner.ID, "emoji.create", M{"name": "lion", "file": file}).Ref
+		at := w.do(w.owner.ID, "attachment.add", M{"task": "SVA-1", "file": file}).Ref
+		w.do(w.owner.ID, "attachment.remove", M{"id": at})
+		w.do(w.owner.ID, "emoji.delete", M{"id": lion})
+
+		var f core.File
+		if err := w.db().Get(context.Background(), &f, store.Eq("id", file)); err != nil || f.DeletedAt != 0 {
+			t.Fatalf("the emoji's image after its attachment was removed: %+v (%v)", f, err)
+		}
+		if _, _, err := w.e.PurgeTrash(context.Background(), -time.Hour); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.db().Get(context.Background(), &f, store.Eq("id", file)); err != nil {
+			t.Errorf("the emoji's image was purged: %v", err)
+		}
 	})
 }
