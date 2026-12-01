@@ -49,9 +49,10 @@ func render(b *strings.Builder, blocks []Block, indent string, comments bool) {
 		}
 		renderBlock(b, bl, number, indent, comments)
 		if len(bl.Children) > 0 {
+			// Under the item's text: past "- ", or past "10. " for the tenth.
 			child := indent + "  "
 			if bl.Type == "numberedListItem" {
-				child = indent + "   "
+				child = indent + strings.Repeat(" ", len(strconv.Itoa(number))+2)
 			}
 			// A list item's text runs on over the lines under it up to a
 			// blank line, so only a list or code goes straight under it.
