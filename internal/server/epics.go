@@ -6,6 +6,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -48,7 +49,12 @@ func (who *viewer) epicByRef(ctx context.Context, ref, projectRef string) (core.
 	}
 	conds := []store.Cond{store.Live}
 	if projectRef != "" {
+		// A project the viewer may not read is not there, and no key is suggested.
 		project, err := who.resolver(ctx).Project(projectRef)
+		var refused *engine.Error
+		if errors.As(err, &refused) && refused.Code == engine.CodeNotFound || err == nil && !who.canProject(project.ID) {
+			return epic, &engine.Error{Code: engine.CodeNotFound, Field: "project", Message: fmt.Sprintf("no project %q", projectRef)}
+		}
 		if err != nil {
 			return epic, err
 		}
@@ -130,6 +136,13 @@ func (who *viewer) epicRows(ctx context.Context, epic core.Epic) (map[string]any
 	return map[string]any{"epic": epic, "comments": comments, "links": links, "attachments": atts}, nil
 }
 
+// epicTasks selects an epic's tasks, the archived ones too (they count in
+// its progress, as on the dashboard), of its own project alone: a task of
+// another that was put in it once is not the epic's readers' to see.
+func epicTasks(epic core.Epic) store.TaskFilter {
+	return store.TaskFilter{EpicIDs: []string{epic.ID}, ProjectIDs: []string{epic.ProjectID}, Archived: true}
+}
+
 // epicLinks are an epic's live links the viewer may see, oldest first.
 func (who *viewer) epicLinks(ctx context.Context, epic core.Epic) ([]core.TaskLink, error) {
 	var links []core.TaskLink
@@ -152,8 +165,8 @@ type epicSummary struct {
 	// left out); Next marks the soonest dated today or later whose tasks are
 	// not all done (one with none is not done), the first in order of a day.
 	Milestones []milestoneSummary `json:"milestones"`
-	// OpenTasks are its tasks not done nor canceled, at most epicOpenTasks,
-	// in the order of the task list; Open counts them all.
+	// OpenTasks are its tasks not done nor canceled nor archived, at most
+	// epicOpenTasks, in the order of the task list; Open counts them all.
 	OpenTasks []openTask `json:"open_tasks"`
 	Open      int        `json:"open"`
 	// Resources are its links: a url, or a page by id.
@@ -230,10 +243,11 @@ func (who *viewer) epicSummary(ctx context.Context, epic core.Epic) (epicSummary
 	if err != nil {
 		return epicSummary{}, err
 	}
-	tasks, err := who.db.Tasks(ctx, store.TaskFilter{EpicIDs: []string{epic.ID}, Limit: maxTasksByID})
+	tasks, err := who.everyTask(ctx, epicTasks(epic))
 	if err != nil {
 		return epicSummary{}, err
 	}
+	slices.SortFunc(tasks, func(a, b core.Task) int { return strings.Compare(a.Rank, b.Rank) })
 	now := time.Now()
 	sum := epicSummary{epicProgress: progressOf(epic, tasks, names, now), StartOn: epic.StartOn, Color: epic.Color, Icon: epic.Icon, Description: epic.Description,
 		Milestones: []milestoneSummary{}, OpenTasks: []openTask{}, Resources: []resource{}, Comments: []threadComment{}}
@@ -270,7 +284,7 @@ func (who *viewer) epicSummary(ctx context.Context, epic core.Epic) (epicSummary
 
 	for _, t := range tasks {
 		category := names.statuses[t.StatusID].Category
-		if category == core.CatDone || category == core.CatCanceled {
+		if category == core.CatDone || category == core.CatCanceled || t.ArchivedAt != 0 {
 			continue
 		}
 		sum.Open++
@@ -360,6 +374,19 @@ const (
 	maxActivityPage     = 200
 )
 
+// epicActivity are the types of event an epic's history holds: of the
+// epic, its milestones, and the comments, files and links on it. A watcher's
+// inbox item about the epic is in its timeline too, and is not history.
+var epicActivity = func() []string {
+	var types []string
+	for _, entity := range []string{"epic", "milestone", "comment", "attachment", "link"} {
+		for _, did := range []string{"created", "updated", "deleted", "restored"} {
+			types = append(types, entity+"."+did)
+		}
+	}
+	return types
+}()
+
 // handleListEpicActivity answers an epic's history, newest first, a page at a
 // time: the events of its timeline (the epic's, its milestones', and those
 // of the comments and links on it) as the viewer may see them.
@@ -369,7 +396,7 @@ func (s *Server) handleListEpicActivity(x *c) error {
 		return err
 	}
 	f := x.feed()
-	f.ScopeType, f.ScopeID, f.Desc = "epic", epic.ID, true
+	f.ScopeType, f.ScopeID, f.Desc, f.Types = "epic", epic.ID, true, epicActivity
 	f.Before, f.Limit = int64(x.intParam("before", 0)), min(max(x.intParam("limit", defaultActivityPage), 1), maxActivityPage)
 	evs, err := x.readFeed(x.ctx(), f)
 	if err != nil {

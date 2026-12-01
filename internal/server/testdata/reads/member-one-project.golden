@@ -1064,8 +1064,6 @@ templates: Bug report, Sprite
 {
  "error": {
   "allowed": [
-   "ARC",
-   "OPS",
    "SVA"
   ],
   "code": "not_found",
@@ -1079,14 +1077,11 @@ templates: Bug report, Sprite
 {
  "error": {
   "allowed": [
-   "ARC",
-   "OPS",
    "SVA"
   ],
   "code": "not_found",
   "field": "project",
-  "message": "project \"NOPE\" does not exist in this workspace",
-  "nearest": "OPS"
+  "message": "project \"NOPE\" does not exist in this workspace"
  }
 }
 
@@ -1391,8 +1386,6 @@ SVA-6  [Review]  waits on @bea  Review me  #art
 {
  "error": {
   "allowed": [
-   "ARC",
-   "OPS",
    "SVA"
   ],
   "code": "not_found",
@@ -1406,14 +1399,11 @@ SVA-6  [Review]  waits on @bea  Review me  #art
 {
  "error": {
   "allowed": [
-   "ARC",
-   "OPS",
    "SVA"
   ],
   "code": "not_found",
   "field": "project",
-  "message": "project \"NOPE\" does not exist in this workspace",
-  "nearest": "OPS"
+  "message": "project \"NOPE\" does not exist in this workspace"
  }
 }
 
@@ -6164,14 +6154,11 @@ SVA-1 "Which explosion?" -> Burst: reads better small
 {
  "error": {
   "allowed": [
-   "ARC",
-   "OPS",
    "SVA"
   ],
   "code": "not_found",
   "field": "project",
-  "message": "project \"NOPE\" does not exist in this workspace",
-  "nearest": "OPS"
+  "message": "project \"NOPE\" does not exist in this workspace"
  }
 }
 
@@ -18358,14 +18345,11 @@ Game docs  (<id #388>)
 {
  "error": {
   "allowed": [
-   "ARC",
-   "OPS",
    "SVA"
   ],
   "code": "not_found",
   "field": "project",
-  "message": "project \"NOPE\" does not exist in this workspace",
-  "nearest": "OPS"
+  "message": "project \"NOPE\" does not exist in this workspace"
  }
 }
 
@@ -21093,14 +21077,11 @@ SVA Done: 1
 {
  "error": {
   "allowed": [
-   "ARC",
-   "OPS",
    "SVA"
   ],
   "code": "not_found",
   "field": "project",
-  "message": "project \"NOPE\" does not exist in this workspace",
-  "nearest": "OPS"
+  "message": "project \"NOPE\" does not exist in this workspace"
  }
 }
 
@@ -21411,8 +21392,8 @@ SVA-2  [Todo]  Explosion effect  @bea
 {
  "error": {
   "code": "not_found",
-  "field": "epic",
-  "message": "no epic \"Boss fight\""
+  "field": "project",
+  "message": "no project \"OPS\""
  }
 }
 

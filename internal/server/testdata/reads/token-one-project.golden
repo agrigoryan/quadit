@@ -22349,8 +22349,8 @@ SVA-2  [Todo]  Explosion effect  @bea
 {
  "error": {
   "code": "not_found",
-  "field": "epic",
-  "message": "no epic \"Boss fight\""
+  "field": "project",
+  "message": "no project \"OPS\""
  }
 }
 

@@ -21,7 +21,7 @@ func (s *Server) handleShowCycleChart(x *c) error {
 	if !x.canProject(cycle.ProjectID) {
 		return errNotFound("cycle")
 	}
-	tasks, err := x.db.Tasks(x.ctx(), store.TaskFilter{CycleIDs: []string{cycle.ID}, Archived: true, Limit: maxTasksByID})
+	tasks, err := x.everyTask(x.ctx(), store.TaskFilter{CycleIDs: []string{cycle.ID}, Archived: true})
 	if err != nil {
 		return err
 	}
@@ -44,7 +44,7 @@ func (s *Server) handleShowEpicChart(x *c) error {
 	if err != nil {
 		return err
 	}
-	tasks, err := x.db.Tasks(x.ctx(), store.TaskFilter{EpicIDs: []string{epic.ID}, Archived: true, Limit: maxTasksByID})
+	tasks, err := x.everyTask(x.ctx(), epicTasks(epic))
 	if err != nil {
 		return err
 	}

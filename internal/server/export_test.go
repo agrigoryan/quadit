@@ -5,7 +5,9 @@ import (
 
 	"golang.org/x/oauth2"
 
+	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/github"
+	"github.com/agrigoryan/quadit/internal/store"
 )
 
 // LimitFactor is how far the request limits are scaled from their defaults
@@ -45,4 +47,18 @@ func (s *Server) GoogleEndpoints(ctx context.Context) (authURL, tokenURL string,
 		return "", "", err
 	}
 	return oc.Endpoint.AuthURL, oc.Endpoint.TokenURL, nil
+}
+
+// StillToTell reports whether the inbox item of that id would still be
+// sent by push and mail, as the delayed sender asks it.
+func (s *Server) StillToTell(ctx context.Context, workspaceID, notificationID string) (bool, error) {
+	var ws core.Workspace
+	if err := s.st.Get(ctx, &ws, store.Eq("id", workspaceID)); err != nil {
+		return false, err
+	}
+	var n core.Notification
+	if err := s.st.In(workspaceID).Get(ctx, &n, store.Eq("id", notificationID)); err != nil {
+		return false, err
+	}
+	return s.stillToTell(ctx, ws, n)
 }

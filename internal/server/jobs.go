@@ -143,7 +143,8 @@ var importantNotes = map[string]bool{core.NoteAsked: true, core.NoteMentioned: t
 	core.NoteUnclear: true, core.NoteWaitingOn: true, core.NoteResult: true}
 
 // jobNotify tells a person about an inbox item by push and mail, unless
-// they have already read it. An item or a person that is gone is nothing
+// they have already read it. An item or a person that is gone, a member
+// removed or suspended, or one who may not see the item any more is nothing
 // to tell; a read that fails is an error, and the job is tried again.
 func (s *Server) jobNotify(ctx context.Context, j core.Job) error {
 	var p struct {
@@ -171,6 +172,9 @@ func (s *Server) jobNotify(ctx context.Context, j core.Job) error {
 	var ws core.Workspace
 	var actor core.Member
 	if err := s.st.Get(ctx, &ws, store.Eq("id", j.WorkspaceID)); err != nil {
+		return err
+	}
+	if tell, err := s.stillToTell(ctx, ws, n); err != nil || !tell {
 		return err
 	}
 	// An actor who is no longer a member is named by nobody.
@@ -201,4 +205,16 @@ func (s *Server) jobNotify(ctx context.Context, j core.Job) error {
 		return s.sendMail(ctx, u.Email, title, body)
 	}
 	return nil
+}
+
+// stillToTell reports whether an inbox item is still its person's to be
+// told of outside the app: since it was made, they may have been removed
+// from the workspace or suspended, or kept from the project it is of.
+func (s *Server) stillToTell(ctx context.Context, ws core.Workspace, n core.Notification) (bool, error) {
+	var member core.Member
+	there, err := store.Find(ctx, s.st.In(ws.ID), &member, store.Eq("user_id", n.UserID), store.Null("removed_at"), store.Null("suspended_at"))
+	if err != nil || !there {
+		return false, err
+	}
+	return len(visibleNotifications(ctx, s.viewerFor(ws, member), []core.Notification{n})) == 1, nil
 }
