@@ -261,10 +261,12 @@ func threadsOn(in Inline) string {
 	return first
 }
 
-// writeLink writes a link around its text as Markdown: a link whose text is
-// its address is the bare address.
+// writeLink writes a link around its text as Markdown: a link to a web
+// address whose text is the address is the bare address, which reads as a
+// link again; any other address written bare would read as text.
 func writeLink(b *strings.Builder, in Inline, inner string) {
-	if inner == in.Href && in.Title == "" {
+	web := strings.HasPrefix(in.Href, "http://") || strings.HasPrefix(in.Href, "https://")
+	if web && inner == in.Href && in.Title == "" {
 		b.WriteString(in.Href)
 		return
 	}

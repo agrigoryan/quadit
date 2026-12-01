@@ -145,6 +145,7 @@ func TestInlineEdges(t *testing.T) {
 		"unclosed ** star":        "unclosed ** star",
 		"[not a link] here":       "[not a link] here",
 		"literal [x](y) kept":     "literal [x](y) kept",
+		"[docs/a.md](docs/a.md)":  "[docs/a.md](docs/a.md)",
 		"a*b":                     "a\\*b",
 		"~~gone~~ and `code *x*`": "~~gone~~ and `code *x*`",
 	} {
