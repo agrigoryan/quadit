@@ -13,6 +13,7 @@ import (
 	"maps"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/agrigoryan/quadit/internal/core"
@@ -86,6 +87,11 @@ type fileIntoPage struct {
 // its page, instead of being deleted again on this page's behalf.
 type trashPage struct{ ID string }
 
+// stamp stores what a page and its file agree on, with no file written: a
+// page last synced by a Quadit that stored its text's hash instead of its
+// stamp, or one changed in a way its file does not show.
+type stamp struct{ ID, Agreed string }
+
 // bindPage gives a page a file. Agreed, when set, is what both sides
 // already agree on, so nothing has to be written.
 type bindPage struct{ ID, Path, Agreed string }
@@ -97,7 +103,7 @@ type unbindPage struct{ ID string }
 type fileWrite struct {
 	Path, Text string
 	PageID     string
-	PageHash   string // the page's text as written, for the next sync to compare
+	PageStamp  string // the page as written (pageStamp), for the next sync to compare
 	// LastFile is the file's hash at the last sync: while a proposal waits
 	// to be merged, the branch still has that file.
 	LastFile string
@@ -124,7 +130,7 @@ func reconcile(src core.DocSource, f folder, pages []syncedPage) plan {
 		lastFile, _ := splitHashes(page.SourceHash)
 		// The file keeps its own front matter while the page says the same.
 		p.writes = append(p.writes, fileWrite{Path: filePath, Text: keepFrontMatter(f.files[filePath], text), PageID: page.ID,
-			PageHash: shortHash(text), LastFile: lastFile})
+			PageStamp: pageStamp(page.Doc), LastFile: lastFile})
 		writing[filePath] = true
 	}
 	// A path cannot be given to a page's file when a file is there (by
@@ -186,12 +192,20 @@ func reconcile(src core.DocSource, f folder, pages []syncedPage) plan {
 				filePath, cmp.Or(page.Title, "untitled")))
 
 		default:
-			// The page is as it was if its text, with or without its title
-			// as the heading, is what was synced last: the file's heading
-			// may have come or gone since.
 			lastFile, lastPage := splitHashes(page.SourceHash)
-			pageChanged := shortHash(page.Markdown) != lastPage && shortHash(withHeading(page.Title, page.Markdown)) != lastPage
 			fileChanged := shortHash(text) != lastFile
+			pageChanged := lastPage != pageStamp(page.Doc)
+			if !strings.HasPrefix(lastPage, stampMark) {
+				// Synced last by a Quadit that stored the page's text as it
+				// wrote it then, with or without the title as its heading.
+				// Written another way now, the same page is unchanged if it
+				// was not changed after that sync, which went through.
+				pageChanged = shortHash(page.Markdown) != lastPage && shortHash(withHeading(page.Title, page.Markdown)) != lastPage &&
+					(src.LastSyncAt == 0 || src.LastError != "" || page.UpdatedAt > src.LastSyncAt)
+				if !pageChanged && !fileChanged {
+					p.pages = append(p.pages, stamp{ID: page.ID, Agreed: lastFile + ":" + pageStamp(page.Doc)})
+				}
+			}
 			switch {
 			case fileChanged && (!pageChanged || src.Authority == core.AuthorityRepo):
 				// A file that opens with a heading gives the page its
@@ -202,7 +216,14 @@ func reconcile(src core.DocSource, f folder, pages []syncedPage) plan {
 				}
 				p.pages = append(p.pages, change)
 			case pageChanged:
-				write(filePath, page, pageSide(page.Title, text, page.Markdown))
+				side := pageSide(page.Title, text, page.Markdown)
+				if keepFrontMatter(text, side) == text {
+					// Changed in a way its file does not show (a title its
+					// file has no heading for, a comment on its words).
+					p.pages = append(p.pages, stamp{ID: page.ID, Agreed: agreed(text, page.Doc)})
+					continue
+				}
+				write(filePath, page, side)
 				editedBy(page)
 			}
 		}
@@ -240,7 +261,7 @@ func reconcile(src core.DocSource, f folder, pages []syncedPage) plan {
 			file := f.files[filePath]
 			side := pageSide(page.Title, file, page.Markdown)
 			if strings.TrimSpace(file) == strings.TrimSpace(side) {
-				p.pages = append(p.pages, bindPage{ID: page.ID, Path: filePath, Agreed: agreed(file, side)})
+				p.pages = append(p.pages, bindPage{ID: page.ID, Path: filePath, Agreed: agreed(file, page.Doc)})
 				continue
 			}
 			write(filePath, page, side)
@@ -291,9 +312,10 @@ func (p plan) counts() (created, updated, trashed int) {
 }
 
 // What both sides agreed on at the last sync is stored with the page as
-// "file:page", a short hash of each. The file's text and the page's
-// Markdown differ in spelling (spacing, list markers), so each is compared
-// with its own hash.
+// "file:page": a short hash of the file's text, and the page's stamp. The
+// page is not compared by its text: how blocks are written as Markdown
+// changes from one version of Quadit to the next, and a page nobody
+// touched would read as changed and overwrite its file.
 
 func shortHash(text string) string {
 	sum := sha256.Sum256([]byte(text))
@@ -305,10 +327,18 @@ func splitHashes(h string) (file, page string) {
 	return file, page
 }
 
-// agreed is what is stored when a file and a page's side of it (see
-// pageSide) say the same.
-func agreed(file, pageSide string) string {
-	return shortHash(file) + ":" + shortHash(pageSide)
+// stampMark starts a page's stamp, which a hash of its text never does.
+const stampMark = "s"
+
+// pageStamp names the page as it stands: its blocks' last change and its
+// title (the heading of a file that has one). Either changing changes it.
+func pageStamp(page core.Doc) string {
+	return stampMark + shortHash(strconv.FormatInt(page.ContentSeq, 10)+"\x00"+page.Title)
+}
+
+// agreed is what is stored when a file and a page say the same.
+func agreed(file string, page core.Doc) string {
+	return shortHash(file) + ":" + pageStamp(page)
 }
 
 // fileSlug is the name of a page's file, without ".md": its title in
