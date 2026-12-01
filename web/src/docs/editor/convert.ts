@@ -81,6 +81,8 @@ function inlineIn(content: unknown, rich = true): unknown {
       if (rich) out.push(...chipify(scalarText(raw.text), styles));
       else out.push({ type: "text", text: scalarText(raw.text), styles });
     } else if (type === "link") {
+      // The editor's links have no title: a link's title ([text](href "title"), kept by internal/md)
+      // is lost when a person edits its block, and kept while they do not.
       out.push({ type: "link", href: scalarText(raw.href), content: inlineIn(raw.content, false) });
     } else if (TO_EDITOR[type] && isObj(raw.props)) {
       const prop = CHIP_PROP[type] as string;
