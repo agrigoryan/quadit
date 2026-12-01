@@ -5,14 +5,14 @@
 // it; on a phone they are one column.
 
 import { useState } from "react";
-import { Plus, Settings } from "lucide-react";
+import { Settings } from "lucide-react";
 import { Link, useParams } from "react-router";
 import { useCan } from "@/data/access";
 import { useLive } from "@/data/live";
 import { send } from "@/data/mutate";
 import { useMembers, useProjectByKey, useSlug } from "@/data/selectors";
 import { t } from "@/lib/i18n";
-import { ui, usePageTitle } from "@/lib/ui-state";
+import { usePageTitle } from "@/lib/ui-state";
 import { EpicsPanel } from "@/insights/dashboard/epics-panel";
 import { WaitsPanel } from "@/insights/dashboard/flow-panels";
 import { WaitingPanel } from "@/insights/dashboard/waiting-panel";
@@ -26,7 +26,7 @@ import type { Project } from "@/types/core";
 import type { Changes } from "@/types/changes.gen";
 import type { Dashboard } from "@/types/dashboard";
 import { Avatar } from "@/ui/avatar";
-import { Button, buttonLook } from "@/ui/button";
+import { buttonLook } from "@/ui/button";
 import { NotFoundPage } from "@/ui/not-found";
 import { Select } from "@/ui/picker";
 import { ProjectGlyph } from "@/ui/project-glyph";
@@ -43,7 +43,6 @@ const column = "flex min-w-0 flex-col gap-px [&>*:last-child]:flex-1";
 function ProjectHome({ project }: { project: Project }) {
   usePageTitle(project.name);
   const slug = useSlug();
-  const can = useCan();
   const { data, error, loading } = useLive<Dashboard>(`/dashboard?project=${encodeURIComponent(project.key)}`);
   const workers = useWorkers(project, data?.agents);
 
@@ -61,12 +60,6 @@ function ProjectHome({ project }: { project: Project }) {
           <Settings className="size-4" aria-hidden />
           <span className="max-sm:sr-only">{t("nav.settings")}</span>
         </Link>
-        {can.edit(project.id) && (
-          <Button onClick={() => ui.newTask({ projectId: project.id })}>
-            <Plus className="size-4" aria-hidden />
-            {t("top.newTask")}
-          </Button>
-        )}
       </PageBar>
 
       <div className="min-h-0 flex-1 overflow-y-auto bg-canvas">
