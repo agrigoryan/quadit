@@ -29,8 +29,14 @@ func Mentions(blocks []Block, isMember func(handle string) bool) []Block {
 			var t Table
 			if json.Unmarshal(b.Content, &t) == nil {
 				for _, row := range t.Rows {
-					for j, cell := range row.Cells {
-						row.Cells[j] = mentionsIn(cell, isMember)
+					for j, raw := range row.Cells {
+						cell := readCell(raw)
+						content := mentionsIn(cell.Content, isMember)
+						if len(raw) > 0 && raw[0] == '{' { // a cell with props keeps them around its content
+							cell.Content = content
+							content = plainjson.Marshal(cell)
+						}
+						row.Cells[j] = content
 					}
 				}
 				b.Content = plainjson.Marshal(t)

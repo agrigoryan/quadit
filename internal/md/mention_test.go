@@ -47,6 +47,23 @@ func TestMentionsOfMembersBecomeMentions(t *testing.T) {
 	}
 }
 
+// TestMentionsInAlignedCells: a cell of a column aligned center or right
+// holds its content in a cell with props; a member's @handle in it is a
+// mention as in any other cell.
+func TestMentionsInAlignedCells(t *testing.T) {
+	blocks := Mentions(Parse("| Owner | Due |\n| ---: | :-: |\n| @ann | @bot |\n"), isMember)
+	var table Table
+	if err := json.Unmarshal(blocks[0].Content, &table); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range table.Rows[1].Cells {
+		cell := readCell(c)
+		if !strings.Contains(string(cell.Content), `"type":"mention"`) || cell.Props["textAlignment"] == nil {
+			t.Fatalf("an aligned cell's handle is not a mention, or the cell lost its alignment: %s", c)
+		}
+	}
+}
+
 // TestMentionsGoBackAsHandles: a page with mentions is written as Markdown
 // with each as @handle, so reading and writing it again changes nothing.
 func TestMentionsGoBackAsHandles(t *testing.T) {
