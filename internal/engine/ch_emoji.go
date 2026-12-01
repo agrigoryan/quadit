@@ -105,6 +105,9 @@ func emojiRestore(c *cx, a idArgs) error {
 // task of a project some may not read, or anywhere at all.
 func (c *cx) emojiFile(ref string) (core.File, error) {
 	var f core.File
+	if ref == "" {
+		return f, invalid("file", "file is required")
+	}
 	there, err := store.Find(c.ctx, c.tx, &f, store.Eq("id", ref), store.Live)
 	if err != nil {
 		return f, err
