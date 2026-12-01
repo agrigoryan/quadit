@@ -59,6 +59,7 @@ export const projectStrings = {
   "project.unarchive": "Bring back",
   "project.archive.confirm": "Archive {name}?",
   "project.delete.title": "Delete",
+  "project.settingsTitle": "{project} settings",
   "project.delete.lead": "Moves the project and its tasks to the trash. After 30 days they are gone for good.",
   "project.delete": "Delete project",
   "project.delete.confirm": "Delete {name}?",

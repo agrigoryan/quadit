@@ -7,6 +7,7 @@ import { useCycles, useSlug } from "@/data/selectors";
 import { useRestLoaded } from "@/data/store";
 import { t } from "@/lib/i18n";
 import { daysUntil, formatDay, serverDay } from "@/lib/time";
+import { projectPath } from "@/insights/paths";
 import { cycleName, cyclePhase } from "@/insights/plan/cycle-page";
 import { emptyTally, useTallies } from "@/insights/plan/stats";
 import { Panel } from "@/insights/ui/panel";
@@ -44,7 +45,7 @@ export function CyclePanel({ project, className }: { project: Project; className
         <p className="text-sm text-ink-2">
           {t("project.home.cyclesOff")}{" "}
           {can.administer && (
-            <Link to={`/${slug}/settings/projects/${project.key}/general`} className={linkLook}>
+            <Link to={`${projectPath(slug, project)}/settings/general`} className={linkLook}>
               {t("project.home.turnOnCycles")}
             </Link>
           )}

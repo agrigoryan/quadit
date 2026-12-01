@@ -17,6 +17,7 @@ import { EpicsPanel } from "@/insights/dashboard/epics-panel";
 import { WaitsPanel } from "@/insights/dashboard/flow-panels";
 import { WaitingPanel } from "@/insights/dashboard/waiting-panel";
 import { Description } from "@/insights/plan/description";
+import { projectPath } from "@/insights/paths";
 import { ActivityPanel } from "@/insights/project/activity-panel";
 import { CyclePanel } from "@/insights/project/cycle-panel";
 import { DocsPanel } from "@/insights/project/docs-panel";
@@ -56,7 +57,7 @@ function ProjectHome({ project }: { project: Project }) {
             {t("ins.loadFailed", { why: error })}
           </p>
         )}
-        <Link to={`/${slug}/settings/projects/${project.key}`} className={buttonLook("ghost")}>
+        <Link to={`${projectPath(slug, project)}/settings`} className={buttonLook("ghost")}>
           <Settings className="size-4" aria-hidden />
           <span className="max-sm:sr-only">{t("nav.settings")}</span>
         </Link>

@@ -42,6 +42,9 @@ const SettingsRoutes = lazy(() => import("@/settings/routes"));
 const InsightRoutes = lazy(() => import("@/insights/routes"));
 const EpicsPage = lazy(() => import("@/insights/plan/epics-page").then((m) => ({ default: m.EpicsPage })));
 const CyclesPage = lazy(() => import("@/insights/plan/cycles-page").then((m) => ({ default: m.CyclesPage })));
+const ProjectSettingsPage = lazy(() =>
+  import("@/settings/projects/project").then((m) => ({ default: m.ProjectSettingsInProject })),
+);
 
 // So are the parts drawn over the page, and a task's own page. These are
 // also fetched ahead, once the first page is up, so that opening a task,
@@ -218,6 +221,14 @@ export function Shell() {
                     element={
                       <Later>
                         <CyclesPage />
+                      </Later>
+                    }
+                  />
+                  <Route
+                    path="p/:key/settings/*"
+                    element={
+                      <Later>
+                        <ProjectSettingsPage />
                       </Later>
                     }
                   />

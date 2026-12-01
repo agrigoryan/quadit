@@ -82,8 +82,15 @@ function EstimateOptions({
   );
 }
 
+interface GeneralProps {
+  project: Project;
+  admin: boolean;
+  /** The address of the settings of the project with this key, where the page goes when the key is changed. */
+  rootOf: (key: string) => string;
+}
+
 /** A project's name, key and colour, its switches, and archiving or deleting it. */
-export function ProjectGeneral({ project, admin }: { project: Project; admin: boolean }) {
+export function ProjectGeneral({ project, admin, rootOf }: GeneralProps) {
   const base = useSettingsBase();
   const navigate = useNavigate();
   const [draft, setDraft] = useState<ProjectDraft>({
@@ -122,7 +129,7 @@ export function ProjectGeneral({ project, admin }: { project: Project; admin: bo
         { quiet: true },
       );
       toast.info(t("s.saved"));
-      if (draft.key !== project.key) void navigate(`${base}/projects/${draft.key}/general`, { replace: true });
+      if (draft.key !== project.key) void navigate(`${rootOf(draft.key)}/general`, { replace: true });
     });
   }
 

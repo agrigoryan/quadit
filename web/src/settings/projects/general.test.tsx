@@ -55,7 +55,7 @@ function show(settings?: ProjectSettings) {
   render(
     <MemoryRouter>
       <TooltipProvider>
-        <ProjectGeneral project={project} admin />
+        <ProjectGeneral project={project} admin rootOf={(key) => `/acme/settings/projects/${key}`} />
       </TooltipProvider>
     </MemoryRouter>,
     { wrapper: WithQuery },
