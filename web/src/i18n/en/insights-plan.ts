@@ -43,6 +43,11 @@ export const planStrings = {
   "epic.moveDown": "Move down",
   "epic.deleteMilestone": "Delete milestone",
   "epic.moveTask": "Move {key} to a milestone",
+  "epic.describeMilestone": "Add a description to {name}",
+  "epic.editMilestoneDescription": "Edit description",
+  "epic.editMilestoneDescriptionOf": "Edit the description of {name}",
+  "epic.milestoneDescription": "Description of {name}",
+  "epic.milestoneDescriptionPlaceholder": "What this milestone means, and when it counts as reached",
 
   "cycle.phase.current": "Current",
   "cycle.phase.upcoming": "Upcoming",

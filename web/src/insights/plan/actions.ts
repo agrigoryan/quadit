@@ -199,7 +199,7 @@ export function createMilestone(epic: Epic, name: string, targetOn: string, afte
 
 export function updateMilestone(
   milestone: Milestone,
-  args: Partial<Record<"name" | "target_on" | "rank", string | null>>,
+  args: Partial<Record<"name" | "description" | "target_on" | "rank", string | null>>,
 ) {
   const local: Fields = {};
   for (const [arg, value] of Object.entries(args)) local[arg] = value === "" ? null : value;

@@ -1,17 +1,18 @@
-// An epic's tasks, grouped by milestone: each milestone with its date and
-// its own progress, its tasks as ordinary task rows (driven from the keys
+// An epic's tasks, grouped by milestone: each milestone with its date, its
+// description and its own progress, its tasks as ordinary task rows (driven from the keys
 // the epic's page binds, tasks/row-keys.ts), and a last group for tasks in
-// no milestone. Milestones can be added, renamed, dated, moved up or down
-// and deleted; a task changes milestone from the mark at its right.
+// no milestone. Milestones can be added, renamed, described, dated, moved
+// up or down and deleted; a task changes milestone from the mark at its right.
 
 import { type FormEvent, type KeyboardEvent, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Diamond, Ellipsis, Pencil, Plus, Trash2 } from "lucide-react";
+import { AlignLeft, ArrowDown, ArrowUp, Diamond, Ellipsis, Pencil, Plus, Trash2 } from "lucide-react";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
 import { getTaskByKey, sortByRank, useLookup, useLookupEvenIfGone, useRows } from "@/data/selectors";
 import type { Epic, Milestone, Task } from "@/types/core";
 import { count } from "@/lib/amounts";
 import { createMilestone, deleteMilestone, moveMilestone, updateMilestone } from "@/insights/plan/actions";
+import { Description } from "@/insights/plan/description";
 import { tallyOf } from "@/insights/plan/stats";
 import { ProgressCount } from "@/insights/ui/progress";
 import { createTask, setMilestone } from "@/tasks/actions";
@@ -86,6 +87,7 @@ function Group({ epic, milestone, ordered, tasks, readOnly, rowProps }: GroupPro
   const projects = useLookupEvenIfGone("projects");
   const [adding, setAdding] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  const [describing, setDescribing] = useState(false);
   const tally = tallyOf(tasks, statuses, projects);
   const name = milestone?.name ?? t("epic.noMilestone");
   const at = milestone ? ordered.indexOf(milestone) : -1;
@@ -147,6 +149,11 @@ function Group({ epic, milestone, ordered, tasks, readOnly, rowProps }: GroupPro
         )}
         <span className="flex-1 sm:hidden" />
         <ProgressCount done={tally.done} started={tally.started} total={tally.total} />
+        {milestone && !milestone.description && !readOnly && (
+          <IconButton size="sm" label={t("epic.describeMilestone", { name })} onClick={() => setDescribing(true)}>
+            <AlignLeft className="size-3.5" />
+          </IconButton>
+        )}
         {!readOnly && (
           <IconButton size="sm" label={t("list.addTo", { name })} onClick={() => setAdding(true)}>
             <Plus className="size-3.5" />
@@ -162,6 +169,9 @@ function Group({ epic, milestone, ordered, tasks, readOnly, rowProps }: GroupPro
             <MenuContent align="end">
               <MenuItem icon={<Pencil />} onSelect={() => setRenaming(true)}>
                 {t("epic.rename")}
+              </MenuItem>
+              <MenuItem icon={<AlignLeft />} onSelect={() => setDescribing(true)}>
+                {t("epic.editMilestoneDescription")}
               </MenuItem>
               <MenuItem icon={<ArrowUp />} disabled={at <= 0} onSelect={() => moveMilestone(ordered, milestone, -1)}>
                 {t("epic.moveUp")}
@@ -181,6 +191,22 @@ function Group({ epic, milestone, ordered, tasks, readOnly, rowProps }: GroupPro
           </Menu>
         )}
       </div>
+      {milestone && (describing || milestone.description) && (
+        <Description
+          text={milestone.description ?? ""}
+          onSave={(description) => updateMilestone(milestone, { description })}
+          readOnly={readOnly}
+          editing={describing}
+          onEditingChange={setDescribing}
+          words={{
+            label: t("epic.milestoneDescription", { name }),
+            placeholder: t("epic.milestoneDescriptionPlaceholder"),
+            edit: t("epic.editMilestoneDescriptionOf", { name }),
+          }}
+          small
+          className="border-b border-line/70 py-2 pr-3 pl-9"
+        />
+      )}
       {tasks.length === 0 && !adding && (
         <p className="border-b border-line/70 py-2 pr-3 pl-9 text-xs text-ink-3">
           {t(milestone ? "epic.milestoneEmpty" : "epic.allInMilestones")}
