@@ -26,6 +26,7 @@
 package importer
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -118,6 +119,9 @@ func (jira) Read(path string, _ Options, _ *http.Client) (Plan, error) {
 // row names it, and a comment's author as an account id, for Read to
 // resolve once every row is read.
 func jiraRow(r csvRow) (Task, error) {
+	if !r.has("summary") {
+		return Task{}, errors.New("there is no Summary column: is this the CSV that Jira exports? Export it again from a search, with all fields")
+	}
 	key := r.get("issue key", "issue id")
 	t := Task{Ext: key, Title: r.get("summary"), Description: jiraMarkdown(r.get("description")), Status: r.get("status"),
 		Assignee: r.get("assignee"), Labels: r.all("labels"), ParentExt: r.get("parent key", "parent", "parent id", "epic link"),

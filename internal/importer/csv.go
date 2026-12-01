@@ -29,6 +29,9 @@ func (r csvRow) get(names ...string) string {
 	return ""
 }
 
+// has says whether the export has a column of that name.
+func (r csvRow) has(name string) bool { return len(r.col[name]) > 0 }
+
 // all gives every cell with a value of the columns of that name.
 func (r csvRow) all(name string) []string {
 	var out []string

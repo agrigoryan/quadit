@@ -97,6 +97,7 @@ func TestJiraReadFailures(t *testing.T) {
 		{"a due date in another language", "Issue key,Summary,Due date\nPAY-1,One,1/déc./26\n", `line 2: PAY-1: the due date "1/déc./26" is in a format this import does not read`},
 		{"a comment's date that is not one", "Issue key,Summary,Comment\nPAY-1,One,yesterday;557058:ann;hi\n", `PAY-1: a comment's date "yesterday" is in a format`},
 		{"an issue with no key", "Summary,Status\nOne,Done\n", `"One" has no Issue key or Issue id`},
+		{"no Summary column", "Issue key,Status\nPAY-1,Done\n", `there is no Summary column`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
