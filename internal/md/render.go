@@ -264,11 +264,19 @@ func threadsOn(in Inline) string {
 // writeLink writes a link around its text as Markdown: a link whose text is
 // its address is the bare address.
 func writeLink(b *strings.Builder, in Inline, inner string) {
-	if inner == in.Href {
+	if inner == in.Href && in.Title == "" {
 		b.WriteString(in.Href)
-	} else {
-		b.WriteString("[" + inner + "](" + in.Href + ")")
+		return
 	}
+	b.WriteString("[" + inner + "](" + in.Href)
+	if in.Title != "" {
+		quote := `"`
+		if strings.Contains(in.Title, quote) {
+			quote = "'"
+		}
+		b.WriteString(" " + quote + in.Title + quote)
+	}
+	b.WriteString(")")
 }
 
 // renderInlines writes inline content out: links, marks around the text

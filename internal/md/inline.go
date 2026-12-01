@@ -172,7 +172,7 @@ func (p *inlineParser) italicAt() bool {
 // link reads [text](href), its text taking the marks open around it; a [
 // that starts no link is a plain character.
 func (p *inlineParser) link() {
-	text, href, n := linkAt(p.s[p.i:])
+	text, href, title, n := linkAt(p.s[p.i:])
 	if n == 0 {
 		p.buf.WriteByte('[')
 		p.i++
@@ -196,7 +196,7 @@ func (p *inlineParser) link() {
 			}
 		}
 	}
-	p.out = append(p.out, Inline{Type: "link", Href: href, Content: inner})
+	p.out = append(p.out, Inline{Type: "link", Href: href, Title: title, Content: inner})
 	p.i += n
 }
 
@@ -227,8 +227,9 @@ func isWord(c byte) bool {
 	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
 }
 
-// linkAt reads "[text](href)" at the start of s.
-func linkAt(s string) (text, href string, n int) {
+// linkAt reads "[text](href)" or "[text](href "title")" at the start of s;
+// the title may be in single quotes too.
+func linkAt(s string) (text, href, title string, n int) {
 	depth := 0
 	for i := 0; i < len(s); i++ {
 		switch s[i] {
@@ -238,19 +239,20 @@ func linkAt(s string) (text, href string, n int) {
 			depth--
 			if depth == 0 {
 				if i+1 >= len(s) || s[i+1] != '(' {
-					return "", "", 0
+					return "", "", "", 0
 				}
 				end := strings.IndexByte(s[i+2:], ')')
 				if end < 0 {
-					return "", "", 0
+					return "", "", "", 0
 				}
-				href = strings.TrimSpace(s[i+2 : i+2+end])
-				if sp := strings.IndexByte(href, ' '); sp > 0 {
-					href = href[:sp] // drop a title
+				var quoted string
+				href, quoted, _ = strings.Cut(strings.TrimSpace(s[i+2:i+2+end]), " ")
+				if quoted = strings.TrimSpace(quoted); len(quoted) >= 2 && (quoted[0] == '"' || quoted[0] == '\'') && quoted[len(quoted)-1] == quoted[0] {
+					title = quoted[1 : len(quoted)-1]
 				}
-				return s[1:i], href, i + 3 + end
+				return s[1:i], href, title, i + 3 + end
 			}
 		}
 	}
-	return "", "", 0
+	return "", "", "", 0
 }

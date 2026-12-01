@@ -4,7 +4,8 @@
 //
 // A block is {id, type, props, content, children}, the shape the BlockNote
 // editor uses. Inline content is a list of {type:"text", text, styles} and
-// {type:"link", href, content}.
+// {type:"link", href, title, content}; the editor has no link titles, and
+// drops one from a block a person edits.
 //
 // The words a comment thread is on carry the thread in their styles
 // ("comment": "THREAD_ID"), so the marker moves with the text. Agents read
@@ -43,6 +44,7 @@ type Inline struct {
 	Text    string   `json:"text,omitempty"`
 	Styles  Styles   `json:"styles,omitempty"`
 	Href    string   `json:"href,omitempty"`
+	Title   string   `json:"title,omitempty"` // a link's title, [text](href "title")
 	Content []Inline `json:"content,omitempty"`
 	// Props belong to inline things that are not text: a mention carries
 	// the member's handle, a task chip its key.
