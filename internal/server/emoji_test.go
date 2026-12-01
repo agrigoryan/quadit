@@ -122,7 +122,8 @@ func TestAnExportHasEveryEmojisImage(t *testing.T) {
 // TestAnAgentAddsAnEmojiFromTheCommandLine: quadit emoji add uploads the
 // image and makes the emoji of it, which quadit emoji then lists; a file
 // that is not a picture is refused in the server's words, a dry run adds
-// nothing, and a call short of its name or file says its usage.
+// nothing, the same command sent again with --id adds it once, and a call
+// short of its name or file says its usage.
 func TestAnAgentAddsAnEmojiFromTheCommandLine(t *testing.T) {
 	// Not in parallel: the command line it runs reads the process's environment (t.Setenv).
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -152,6 +153,13 @@ func TestAnAgentAddsAnEmojiFromTheCommandLine(t *testing.T) {
 		}
 		if out, code := s.quadit(t, agent, "emoji"); code != 0 || !strings.HasPrefix(out, "acme-logo ") {
 			t.Errorf("the list: %d %s", code, out)
+		}
+		// Sent again with the same --id, it is made once, of the same upload.
+		again := "--id=" + id.New()
+		for range 2 {
+			if out, code := s.quadit(t, agent, again, "emoji", "add", "twice", logo); code != 0 {
+				t.Fatalf("emoji add with --id: %d %s", code, out)
+			}
 		}
 		if out, code := s.quadit(t, agent, "emoji", "add", "notes", notes); code == 0 || !strings.Contains(out, "notes.txt is not one") {
 			t.Errorf("a text file: %d %s", code, out)

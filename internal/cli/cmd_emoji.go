@@ -4,6 +4,8 @@ package cli
 
 import (
 	"fmt"
+
+	"github.com/agrigoryan/quadit/internal/id"
 )
 
 const emojiUsage = "emoji [add NAME FILE]"
@@ -28,7 +30,13 @@ func (r *runner) emoji(in input) error {
 		fmt.Fprintf(r.out, "would upload %s and add it as :%s:\n", path, name)
 		return nil
 	}
-	fid, _, err := r.c.Upload(r.ctx, path)
+	// Given --id, the image goes up under an id made from it, so the same
+	// command sent again sends the same change, of the same file, once.
+	upload := ""
+	if r.c.ChangeID != "" {
+		upload = id.From(r.c.ChangeID, "emoji", "file")
+	}
+	fid, _, err := r.c.UploadAs(r.ctx, upload, path)
 	if err != nil {
 		return err
 	}
