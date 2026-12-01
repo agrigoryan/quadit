@@ -60,7 +60,7 @@ func TestWatchersHearOfTheEpicItself(t *testing.T) {
 			before := len(w.epicNews(ann, epic))
 			w.do(w.owner.ID, "epic.update", M{"id": epic, "description": "swords", "color": "red", "priority": 2})
 			if after := len(w.epicNews(ann, epic)); after != before {
-				t.Errorf("a description, colour and priority change told the watcher (%d items, was %d)", after, before)
+				t.Errorf("a description, color and priority change told the watcher (%d items, was %d)", after, before)
 			}
 		})
 		var milestone string

@@ -123,7 +123,7 @@ func linkRemove(c *cx, a idArgs) error {
 	if err != nil {
 		return err
 	}
-	where := place{}
+	var where place
 	if l.EpicID != "" {
 		var e core.Epic
 		if err := c.tx.Get(c.ctx, &e, store.Eq("id", l.EpicID)); err != nil {
