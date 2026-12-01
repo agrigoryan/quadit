@@ -13,6 +13,7 @@ import { daysUntil, formatDay } from "@/lib/time";
 import { type Category, type Epic, isClosedCategory } from "@/types/core";
 import { count } from "@/lib/amounts";
 import { dayFromNumber } from "@/lib/days";
+import { epicPath } from "@/insights/paths";
 import { Bar } from "@/insights/timeline/bar";
 import { type EpicLine, setEpicDates, type TaskLine } from "@/insights/timeline/data";
 import { type Scale, widthOf, xOf } from "@/insights/timeline/scale";
@@ -92,7 +93,7 @@ export function EpicRow({ line, projectKey, scale, today, open, onToggle, readOn
           <ChevronRight className={cx("size-4", open && "rotate-90")} aria-hidden />
         </button>
         <Link
-          to={`/${slug}/p/${projectKey}/epics/${epic.id}`}
+          to={epicPath(slug, projectKey, epic.id)}
           title={epic.name}
           className={cx(
             "min-w-0 flex-1 truncate font-medium underline-offset-2 hover:underline",

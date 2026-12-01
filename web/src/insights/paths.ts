@@ -11,3 +11,7 @@ export const insightPaths = [
   "p/:key/epics/:id",
   "p/:key/cycles/:id",
 ];
+
+/** The address of an epic's own page. */
+export const epicPath = (slug: string, projectKey: string, epicId: string) =>
+  `/${slug}/p/${projectKey}/epics/${epicId}`;

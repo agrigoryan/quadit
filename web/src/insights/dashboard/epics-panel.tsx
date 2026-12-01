@@ -8,6 +8,7 @@ import { t, tMaybe } from "@/lib/i18n";
 import { useSlug } from "@/data/selectors";
 import { daysUntil, formatDay } from "@/lib/time";
 import type { EpicProgress } from "@/types/dashboard";
+import { epicPath } from "@/insights/paths";
 import { Panel, PanelEmpty } from "@/insights/ui/panel";
 import { Progress } from "@/insights/ui/progress";
 
@@ -23,7 +24,7 @@ function Row({ epic, showProject }: { epic: EpicProgress; showProject: boolean }
     <li className="relative border-b border-line/70 px-4 py-2 hover:bg-hover">
       <div className="flex items-baseline gap-2 text-sm">
         <Link
-          to={`/${slug}/p/${epic.project}/epics/${epic.id}`}
+          to={epicPath(slug, epic.project, epic.id)}
           className="min-w-0 truncate font-medium outline-none after:absolute after:inset-0 after:content-['']"
         >
           {epic.name}
