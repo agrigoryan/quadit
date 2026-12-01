@@ -1,4 +1,4 @@
-import { CalendarDays, Gauge, Globe, Hourglass, Layers } from "lucide-react";
+import { CalendarDays, Gauge, Globe, Hourglass } from "lucide-react";
 import { Link } from "react-router";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
@@ -10,6 +10,7 @@ import { epicPath } from "@/insights/paths";
 import { waitsOutside } from "@/tasks/actions";
 import { estimateShort, estimateWords, type Scale } from "@/tasks/estimates";
 import { Avatar } from "@/ui/avatar";
+import { EpicIcon } from "@/ui/epic-icon";
 import { MentionCard } from "@/ui/mention-card";
 import { Tooltip } from "@/ui/tooltip";
 
@@ -104,7 +105,7 @@ export function EpicChip({ epic, className }: { epic: Epic; className?: string }
   const project = useRowEvenIfGone("projects", epic.project_id);
   const look = (
     <>
-      <Layers className="size-3 shrink-0 text-ink-3" aria-hidden />
+      <EpicIcon epic={epic} size="sm" />
       <span className="truncate">{epic.name}</span>
     </>
   );

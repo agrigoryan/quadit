@@ -16,6 +16,8 @@ import { keyColumn, TaskRow } from "@/tasks/task-row";
 
 interface Props {
   name: string;
+  /** Shown before the name: an epic's mark. */
+  icon?: ReactNode;
   /** Where the name leads: the epic's or cycle's own page. */
   to: string;
   /** Shown right after the name: a state, "Current", an at-risk mark. */
@@ -36,6 +38,7 @@ interface Props {
 /** An epic or a cycle as one dense line; the arrow shows its tasks underneath. */
 export function PlanRow({
   name,
+  icon,
   to,
   badge,
   meta,
@@ -63,6 +66,7 @@ export function PlanRow({
             aria-hidden
           />
         </button>
+        {icon}
         <Link to={to} className="min-w-0 truncate font-medium underline-offset-2 hover:underline">
           {name}
         </Link>

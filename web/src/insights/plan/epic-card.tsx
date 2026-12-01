@@ -2,7 +2,6 @@
 // (tasks/task-chips.tsx): its name, state, dates, how far along its tasks
 // are, counted as the epics page counts them, and its lead.
 
-import { Layers } from "lucide-react";
 import { t } from "@/lib/i18n";
 import { formatDay } from "@/lib/time";
 import { useMember } from "@/data/selectors";
@@ -12,6 +11,7 @@ import { epicStateName, epicTones, useTallies } from "@/insights/plan/stats";
 import { Progress } from "@/insights/ui/progress";
 import { Avatar } from "@/ui/avatar";
 import { Badge } from "@/ui/badge";
+import { EpicIcon } from "@/ui/epic-icon";
 import { RestLoadingNote } from "@/ui/rest-note";
 
 /** "Oct 20 to Dec 18", or the one date there is, or "" for none. */
@@ -34,7 +34,7 @@ export function EpicCard({ epic }: { epic: Epic }) {
   return (
     <>
       <p className="flex items-start gap-1.5 text-sm leading-snug font-medium">
-        <Layers className="mt-0.5 size-3.5 shrink-0 text-ink-3" aria-hidden />
+        <EpicIcon epic={epic} className="mt-0.5" />
         <span className="line-clamp-3 min-w-0">{epic.name}</span>
       </p>
       <div className="mt-2 flex items-center gap-2 text-xs text-ink-2">

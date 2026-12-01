@@ -17,6 +17,7 @@ import {
 } from "@/tasks/properties/property";
 import { nameWord, rowsNamed } from "@/tasks/properties/query-words";
 import { noneChoice, noneItem } from "@/tasks/property-picker";
+import { EpicIcon } from "@/ui/epic-icon";
 import { Picker } from "@/ui/picker";
 
 function EpicRow(panel: PanelProps) {
@@ -24,7 +25,7 @@ function EpicRow(panel: PanelProps) {
   const name = e ? e.name : t("task.noEpic");
   return (
     <PickerRow property={epic} panel={panel} value={name} empty={!e}>
-      <Layers className="size-3.5 shrink-0 text-ink-3" aria-hidden />
+      {e ? <EpicIcon epic={e} /> : <Layers className="size-3.5 shrink-0 text-ink-3" aria-hidden />}
       <span className="truncate">{name}</span>
     </PickerRow>
   );
@@ -64,7 +65,7 @@ export const epic = {
         ...useEpics(tasks[0]?.project_id).map((e) => ({
           id: e.id,
           label: e.name,
-          icon: <Layers className="size-3.5 text-ink-2" aria-hidden />,
+          icon: <EpicIcon epic={e} />,
         })),
       ],
       value: shared(tasks, (task) => task.epic_id ?? NONE),
@@ -108,7 +109,7 @@ export const epic = {
           ...epics.map((e) => ({
             id: e.id,
             label: e.name,
-            icon: <Layers className="size-3.5 text-ink-2" aria-hidden />,
+            icon: <EpicIcon epic={e} />,
           })),
         ],
         [epics],

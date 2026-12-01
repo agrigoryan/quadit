@@ -14,6 +14,7 @@ import { useEscapeBack } from "@/nav/escape-back";
 import { setWatchingEpic, updateEpic } from "@/insights/plan/actions";
 import { EpicDescription } from "@/insights/plan/epic-description";
 import { EpicDialog } from "@/insights/plan/epic-dialog";
+import { EpicLookPicker } from "@/insights/plan/epic-look";
 import { EpicMilestones, useByMilestone } from "@/insights/plan/epic-milestones";
 import { EPIC_STATES, emptyTally, epicStateName, riskLabel, riskOf, useTallies } from "@/insights/plan/stats";
 import { PageBar } from "@/insights/ui/panel";
@@ -24,6 +25,7 @@ import { BulkBar } from "@/tasks/bulk-bar";
 import { useTaskRowKeys } from "@/tasks/row-keys";
 import { NotFoundPage } from "@/ui/not-found";
 import { Avatar } from "@/ui/avatar";
+import { EpicIcon } from "@/ui/epic-icon";
 import { Button, IconButton } from "@/ui/button";
 import { DateField } from "@/ui/date-picker";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/ui/menu";
@@ -111,7 +113,22 @@ function EpicView({ project, epic }: { project: Project; epic: Epic }) {
 
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto pb-10">
         <div className="px-4 pt-4 pb-4 md:px-6">
-          <h1 className="text-lg font-semibold">{epic.name}</h1>
+          <div className="flex items-center gap-2">
+            {readOnly ? (
+              <EpicIcon epic={epic} size="lg" />
+            ) : (
+              <EpicLookPicker look={epic} onChange={(patch) => updateEpic(epic, patch)}>
+                <button
+                  type="button"
+                  aria-label={t("epic.look")}
+                  className="-ml-1 flex size-9 shrink-0 items-center justify-center rounded-md hover:bg-hover data-[state=open]:bg-hover"
+                >
+                  <EpicIcon epic={epic} size="lg" />
+                </button>
+              </EpicLookPicker>
+            )}
+            <h1 className="min-w-0 text-lg font-semibold">{epic.name}</h1>
+          </div>
           <EpicDescription epic={epic} readOnly={readOnly} />
 
           <div className="mt-4 flex flex-wrap items-end gap-x-5 gap-y-3">

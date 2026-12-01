@@ -20,6 +20,7 @@ import { type Scale, widthOf, xOf } from "@/insights/timeline/scale";
 import { setDue } from "@/tasks/actions";
 import { useTaskLink } from "@/nav/task-link";
 import { Badge } from "@/ui/badge";
+import { EpicIcon } from "@/ui/epic-icon";
 import { StatusIcon } from "@/ui/icons";
 import { Tooltip } from "@/ui/tooltip";
 
@@ -92,6 +93,7 @@ export function EpicRow({ line, projectKey, scale, today, open, onToggle, readOn
         >
           <ChevronRight className={cx("size-4", open && "rotate-90")} aria-hidden />
         </button>
+        <EpicIcon epic={epic} />
         <Link
           to={epicPath(slug, projectKey, epic.id)}
           title={epic.name}
@@ -126,7 +128,7 @@ export function EpicRow({ line, projectKey, scale, today, open, onToggle, readOn
             end={line.target}
             edit="both"
             tall
-            color={epicColor[epic.state] ?? epicColor.planned}
+            color={epic.color || (epicColor[epic.state] ?? epicColor.planned)}
             share={epic.state === "done" ? 1 : line.total > 0 ? line.done / line.total : 0}
             late={late > 0}
             describedBy={KEYS_HINT_ID}

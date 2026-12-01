@@ -21,6 +21,8 @@ export interface EpicFields {
   leadId: string;
   startOn: string;
   targetOn: string;
+  color: string;
+  icon: string;
 }
 
 /** Creates an epic and resolves with its id; rejects (after a toast) if the server refuses. */
@@ -31,6 +33,8 @@ export async function createEpic(projectId: string, f: EpicFields): Promise<stri
   if (f.leadId) args.lead = f.leadId;
   if (f.startOn) args.start_on = f.startOn;
   if (f.targetOn) args.target_on = f.targetOn;
+  if (f.color) args.color = f.color;
+  if (f.icon) args.icon = f.icon;
   const lastRank = getRows("epics").reduce((max, e) => (e.project_id === projectId && e.rank > max ? e.rank : max), "");
   const made = remember(
     t("undo.plan.create", { what: args.name }),
@@ -50,6 +54,8 @@ export async function createEpic(projectId: string, f: EpicFields): Promise<stri
           lead_id: f.leadId || undefined,
           start_on: f.startOn || undefined,
           target_on: f.targetOn || undefined,
+          color: f.color || undefined,
+          icon: f.icon || undefined,
           rank: `${lastRank}z`,
           created_at: Date.now(),
         }),
@@ -103,7 +109,9 @@ const epicField: Record<string, string> = { lead: "lead_id" };
 /** Changes some fields of an epic. Pass null to clear a date or the lead. */
 export function updateEpic(
   epic: Epic,
-  args: Partial<Record<"name" | "description" | "state" | "lead" | "start_on" | "target_on", string | null>>,
+  args: Partial<
+    Record<"name" | "description" | "state" | "lead" | "start_on" | "target_on" | "color" | "icon", string | null>
+  >,
 ) {
   const local: Fields = {};
   for (const [arg, value] of Object.entries(args)) local[epicField[arg] ?? arg] = value === "" ? null : value;

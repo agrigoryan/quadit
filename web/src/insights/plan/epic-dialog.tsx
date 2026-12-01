@@ -1,13 +1,15 @@
-// The dialog that creates an epic or edits one: its name, what it is for,
-// its state, who leads it and the dates it runs between.
+// The dialog that creates an epic or edits one: its name, colour and icon,
+// what it is for, its state, who leads it and the dates it runs between.
 
 import { useState } from "react";
 import { t } from "@/lib/i18n";
 import { useMembers } from "@/data/selectors";
 import type { Epic } from "@/types/core";
 import { createEpic, type EpicFields, updateEpic } from "@/insights/plan/actions";
+import { EpicLookPicker } from "@/insights/plan/epic-look";
 import { EPIC_STATES, epicStateName } from "@/insights/plan/stats";
 import { Avatar } from "@/ui/avatar";
+import { EpicIcon } from "@/ui/epic-icon";
 import { FormField, useFieldErrors } from "@/ui/form";
 import { FormDialog } from "@/ui/form-dialog";
 import { DateField } from "@/ui/date-picker";
@@ -33,6 +35,8 @@ export function EpicDialog({ projectId, epic, onClose, onCreated }: Props) {
     leadId: epic?.lead_id ?? "",
     startOn: epic?.start_on ?? "",
     targetOn: epic?.target_on ?? "",
+    color: epic?.color ?? "",
+    icon: epic?.icon ?? "",
   });
   const errors = useFieldErrors(["name"]);
   const set = (patch: Partial<EpicFields>) => setF((cur) => ({ ...cur, ...patch }));
@@ -50,6 +54,8 @@ export function EpicDialog({ projectId, epic, onClose, onCreated }: Props) {
       if (f.leadId !== (epic.lead_id ?? "")) args.lead = f.leadId || null;
       if (f.startOn !== (epic.start_on ?? "")) args.start_on = f.startOn || null;
       if (f.targetOn !== (epic.target_on ?? "")) args.target_on = f.targetOn || null;
+      if (f.color !== (epic.color ?? "")) args.color = f.color || null;
+      if (f.icon !== (epic.icon ?? "")) args.icon = f.icon || null;
       // Shown at once; a refusal is a toast and puts it back.
       updateEpic(epic, args);
       return;
@@ -69,13 +75,25 @@ export function EpicDialog({ projectId, epic, onClose, onCreated }: Props) {
       onClose={onClose}
     >
       <FormField label={t("epic.name")} htmlFor="epic-name" error={errors.fields.name}>
-        <Input
-          id="epic-name"
-          value={f.name}
-          onChange={(e) => set({ name: e.target.value })}
-          maxLength={120}
-          placeholder={t("epic.namePlaceholder")}
-        />
+        <div className="flex items-center gap-2">
+          <EpicLookPicker look={{ color: f.color, icon: f.icon }} onChange={set}>
+            <button
+              type="button"
+              aria-label={t("epic.look")}
+              className="flex size-8 shrink-0 items-center justify-center rounded-md border border-line-strong hover:bg-hover data-[state=open]:bg-hover"
+            >
+              <EpicIcon epic={{ color: f.color, icon: f.icon }} />
+            </button>
+          </EpicLookPicker>
+          <Input
+            id="epic-name"
+            value={f.name}
+            onChange={(e) => set({ name: e.target.value })}
+            maxLength={120}
+            placeholder={t("epic.namePlaceholder")}
+            className="flex-1"
+          />
+        </div>
       </FormField>
       <FormField label={t("epic.description")} htmlFor="epic-description" hint={t("epic.descriptionHint")}>
         <Textarea

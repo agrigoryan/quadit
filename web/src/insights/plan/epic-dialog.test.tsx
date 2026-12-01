@@ -115,3 +115,28 @@ describe("the epic dialog's dates", () => {
     expect(sent[0]?.args).toMatchObject({ id: "e1", start_on: null });
   });
 });
+
+describe("the epic dialog's colour and icon", () => {
+  it("are picked together and sent with the new epic", async () => {
+    show();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Beta" } });
+    fireEvent.click(screen.getByRole("button", { name: "Icon and colour" }));
+    const picker = screen.getByRole("dialog", { name: "Icon and colour" });
+    fireEvent.click(within(picker).getByRole("radio", { name: "Emerald" }));
+    fireEvent.click(within(picker).getByRole("button", { name: "🚀" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create epic" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.args).toMatchObject({ name: "Beta", color: "#10b981", icon: "🚀" });
+  });
+
+  it("send only what changed, and an icon taken away as cleared", async () => {
+    show({ ...EPIC, color: "#3451e0", icon: "🚀" });
+    fireEvent.click(screen.getByRole("button", { name: "Icon and colour" }));
+    fireEvent.click(
+      within(screen.getByRole("dialog", { name: "Icon and colour" })).getByRole("button", { name: "Remove" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.args).toEqual({ id: "e1", icon: null });
+  });
+});

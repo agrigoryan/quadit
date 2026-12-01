@@ -18,6 +18,7 @@ import { useTasksBy } from "@/insights/plan/tasks-by";
 import { NotFoundPage } from "@/ui/not-found";
 import { Avatar } from "@/ui/avatar";
 import { Badge } from "@/ui/badge";
+import { EpicIcon } from "@/ui/epic-icon";
 import { Button, IconButton } from "@/ui/button";
 import { EmptyState } from "@/ui/empty";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/ui/menu";
@@ -73,6 +74,7 @@ function Epics({ project }: { project: Project }) {
             <PlanRow
               key={epic.id}
               name={epic.name}
+              icon={<EpicIcon epic={epic} />}
               to={pageOf(epic.id)}
               badge={<EpicBadges epic={epic} tally={tallies[epic.id]} />}
               meta={<EpicMeta epic={epic} />}
