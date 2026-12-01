@@ -163,11 +163,13 @@ func TestStreamsEndWithAccess(t *testing.T) {
 // of the feed is not sent when the caller lost access while it read: the
 // read is held, the caller loses access and something is said, and only
 // then does the read go on. That is the first read of a request as much as
-// one made after waking.
+// one made after waking. A check the database cannot answer sends nothing
+// either, and is not taken for access ended.
 func TestHeldReadsCheckAccessAfterReading(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
-		reads := &heldReads{Store: st, count: map[string]int{}}
+		faulty := newFaultyStore(st)
+		reads := &heldReads{Store: faulty, count: map[string]int{}}
 		s := newSite(t, reads)
 		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Boss design"})
@@ -262,6 +264,34 @@ func TestHeldReadsCheckAccessAfterReading(t *testing.T) {
 			})
 			if got := answered(answer); strings.Contains(got, "said before the first read") || !strings.HasPrefix(got, "401") {
 				t.Fatalf("a request's first read answered with what was said after its caller was suspended: %s", got)
+			}
+		})
+
+		// tokenUnreadable makes the token's row unreadable until the test
+		// ends: the database fails, the token is as good as it was.
+		tokenUnreadable := func(a agent) func() {
+			return func() {
+				faulty.faults.arm(fault{op: "get", table: tableOf(&core.APIToken{}), match: idIs(a.tokenID)})
+				t.Cleanup(faulty.faults.clear)
+			}
+		}
+
+		t.Run("a check the database cannot answer", func(t *testing.T) {
+			keeper := newAgent("keeper")
+			var answer <-chan string
+			readLate(keeper, "said while the database failed", func() { answer = waitForComments(keeper) }, tokenUnreadable(keeper))
+			if got := answered(answer); strings.Contains(got, "said while the database failed") || !strings.HasPrefix(got, "503") {
+				t.Fatalf("a request whose access could not be checked was not asked to try again: %s", got)
+			}
+		})
+
+		t.Run("a stream whose check the database cannot answer", func(t *testing.T) {
+			watcher := newAgent("watcher")
+			sm := s.stream(t, watcher.token)
+			readLate(watcher, "said while the database failed again", waiting(watcher), tokenUnreadable(watcher))
+			eventually(t, "the stream to end", sm.ended)
+			if got := sm.all(); strings.Contains(got, `"body":"said while the database failed again"`) || strings.Contains(got, "event: gone") {
+				t.Fatalf("a stream whose access could not be checked sent on, or was told its access ended: %s", got)
 			}
 		})
 

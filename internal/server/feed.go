@@ -6,6 +6,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -180,7 +181,10 @@ func (s *Server) handleReadFeed(x *c) error {
 func (s *Server) waitForEvents(x *c, f store.EventFilter, wait int, checkAfter bool) (eventPage, error) {
 	ctx := x.ctx()
 	deadline := time.Now().Add(time.Duration(wait) * time.Second)
-	opened, _ := s.recheckAccess(x)
+	opened, err := s.recheckAccess(x)
+	if err != nil {
+		return eventPage{}, err
+	}
 	for round := 0; ; round++ {
 		var ws core.Workspace
 		if err := s.st.Get(ctx, &ws, store.Eq("id", x.ws.ID)); err != nil {
@@ -198,8 +202,8 @@ func (s *Server) waitForEvents(x *c, f store.EventFilter, wait int, checkAfter b
 		// not before it: whatever took the access away before an event the
 		// read found was committed before that event, so the check sees it,
 		// and nothing said after the access ended goes out.
-		if now, ok := s.recheckAccess(x); !ok {
-			return eventPage{}, errUnauthorized("your access ended while this request was waiting")
+		if now, err := s.recheckAccess(x); err != nil {
+			return eventPage{}, err
 		} else if now != opened {
 			return eventPage{}, &httpError{Status: http.StatusConflict, Code: "access_changed", Message: "what you may see changed while this request was waiting; ask again"}
 		}
@@ -383,6 +387,10 @@ func (s *Server) handleStreamFeed(x *c) error {
 		x.w.WriteHeader(http.StatusNoContent)
 		return nil
 	}
+	opened, err := s.recheckAccess(x)
+	if err != nil {
+		return err
+	}
 	ctx, release := s.keptOpenContext(x.ctx())
 	defer release()
 	after := int64(x.intParam("after", 0))
@@ -402,7 +410,6 @@ func (s *Server) handleStreamFeed(x *c) error {
 	f.Limit = streamBatch
 	beat := time.NewTicker(streamBeat)
 	defer beat.Stop()
-	opened, _ := s.recheckAccess(x)
 	for {
 		// Counted before the check: a change of access that lands right
 		// after it is then seen by the read and the wait below, not missed.
@@ -410,10 +417,14 @@ func (s *Server) handleStreamFeed(x *c) error {
 		// Before anything more goes out: may they still have it? Someone
 		// removed, suspended or signed out is told to go; someone whose role
 		// or projects changed is told to start over with what they may see now.
-		switch now, ok := s.recheckAccess(x); {
-		case !ok:
+		switch now, err := s.recheckAccess(x); {
+		case errors.Is(err, errAccessEnded):
 			fmt.Fprintf(x.w, "event: gone\ndata: {}\n\n")
 			flusher.Flush()
+			return nil
+		case err != nil:
+			// Whether they may is not known: the stream ends without saying
+			// they may not, and the client reconnects and is asked again.
 			return nil
 		case now != opened:
 			fmt.Fprintf(x.w, "event: reset\ndata: {}\n\n")
@@ -437,7 +448,7 @@ func (s *Server) handleStreamFeed(x *c) error {
 			// What was read may have been written after the check above,
 			// and after the caller lost the right to it: check once more
 			// before any of it is sent.
-			if now, ok := s.recheckAccess(x); !ok || now != opened {
+			if now, err := s.recheckAccess(x); err != nil || now != opened {
 				continue // the top of the loop says how it ends
 			}
 		}
@@ -485,40 +496,73 @@ const (
 	streamReplay = 5000
 )
 
-// recheckAccess says whether the caller of a held connection may still be here,
-// and a fingerprint of what they may see. A connection that stays open for
-// minutes must not outlive the access it was opened with: it is asked again
-// before anything more is sent on it. Access fails closed: a read that fails
-// counts as access ended.
-func (s *Server) recheckAccess(x *c) (fingerprint string, ok bool) {
+// recheckAccess says whether the caller of a held connection may still be
+// here, and a fingerprint of what they may see. A connection that stays open
+// for minutes must not outlive the access it was opened with: it is asked
+// again before anything more is sent on it. It fails with errAccessEnded
+// when the caller may not, and with errAccessUnchecked when the database
+// could not say (the read's error is logged): either way nothing goes out,
+// but only the first tells a client its access is gone.
+func (s *Server) recheckAccess(x *c) (fingerprint string, err error) {
 	ctx := context.WithoutCancel(x.ctx())
 	now := time.Now().UnixMilli()
+	unchecked := func(err error) (string, error) {
+		s.log.Warn("a held connection's access could not be checked", "err", err)
+		return "", errAccessUnchecked
+	}
 	if x.token != nil {
 		var t core.APIToken
-		if err := s.st.Get(ctx, &t, store.Eq("id", x.token.ID), store.Null("revoked_at")); err != nil || (t.ExpiresAt != 0 && t.ExpiresAt < now) {
-			return "", false
+		found, err := store.Find(ctx, s.st, &t, store.Eq("id", x.token.ID), store.Null("revoked_at"))
+		if err != nil {
+			return unchecked(err)
+		}
+		if !found || (t.ExpiresAt != 0 && t.ExpiresAt < now) {
+			return "", errAccessEnded
 		}
 	}
 	if x.sess != nil {
 		var session core.Session
-		if err := s.st.Get(ctx, &session, store.Eq("id", x.sess.ID), store.Null("revoked_at")); err != nil || session.ExpiresAt < now {
-			return "", false
+		found, err := store.Find(ctx, s.st, &session, store.Eq("id", x.sess.ID), store.Null("revoked_at"))
+		if err != nil {
+			return unchecked(err)
+		}
+		if !found || session.ExpiresAt < now {
+			return "", errAccessEnded
 		}
 	}
 	var user core.User
-	if err := s.st.Get(ctx, &user, store.Eq("id", x.user.ID), store.Live); err != nil || user.DisabledAt != 0 {
-		return "", false
+	found, err := store.Find(ctx, s.st, &user, store.Eq("id", x.user.ID), store.Live)
+	if err != nil {
+		return unchecked(err)
 	}
-	if n, err := s.st.Count(ctx, "workspaces", store.Eq("id", x.ws.ID), store.Live); err != nil || n == 0 {
-		return "", false // the workspace itself is gone
+	if !found || user.DisabledAt != 0 {
+		return "", errAccessEnded
+	}
+	n, err := s.st.Count(ctx, "workspaces", store.Eq("id", x.ws.ID), store.Live)
+	if err != nil {
+		return unchecked(err)
+	}
+	if n == 0 {
+		return "", errAccessEnded // the workspace itself is gone
 	}
 	var member core.Member
-	if err := x.db.Get(ctx, &member, store.Eq("user_id", x.user.ID), store.Null("removed_at")); err != nil || member.SuspendedAt != 0 {
-		return "", false
+	found, err = store.Find(ctx, x.db, &member, store.Eq("user_id", x.user.ID), store.Null("removed_at"))
+	if err != nil {
+		return unchecked(err)
+	}
+	if !found || member.SuspendedAt != 0 {
+		return "", errAccessEnded
 	}
 	scope := plainjson.Marshal(member.Scope)
-	return string(member.Role) + " " + string(scope), true
+	return string(member.Role) + " " + string(scope), nil
 }
+
+// What recheckAccess fails with: the caller's access ended, or the database
+// could not say whether it did, and the caller is asked to try again.
+var (
+	errAccessEnded     = errUnauthorized("your access ended while this request was waiting")
+	errAccessUnchecked = &httpError{Status: http.StatusServiceUnavailable, Code: "unavailable", Message: "your access could not be checked just now; try again", RetryAfter: 5}
+)
 
 // accessChanged wakes every held connection, on this server and the others,
 // to ask again whether its caller may still be here: a session was ended, a
