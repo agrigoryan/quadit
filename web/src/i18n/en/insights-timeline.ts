@@ -21,6 +21,7 @@ export const timelineStrings = {
   "timeline.bar.epic": "{name}, epic, {state}",
   "timeline.bar.task": "{key} {title}, due date",
   "timeline.milestoneMark": "Milestone: {name}, {day}",
+  "timeline.nextMilestoneMark": "Next milestone: {name}, {day}",
 
   "timeline.noDates": "No dates",
   "timeline.setDates": "Set dates",

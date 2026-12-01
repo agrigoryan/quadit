@@ -20,6 +20,7 @@ import { milestone as milestoneProperty } from "@/tasks/properties/milestone";
 import { TaskPropertyPicker } from "@/tasks/property-picker";
 import type { useTaskRowKeys } from "@/tasks/row-keys";
 import { keyColumn, TaskRow } from "@/tasks/task-row";
+import { Badge } from "@/ui/badge";
 import { Button, IconButton } from "@/ui/button";
 import { DateField } from "@/ui/date-picker";
 import { Input } from "@/ui/input";
@@ -77,12 +78,14 @@ interface GroupProps {
   milestone?: Milestone;
   ordered: Milestone[];
   tasks: Task[];
+  /** It is the milestone to reach next (stats.ts nextMilestone). */
+  next: boolean;
   /** Shown, not changed: the member may not change this project. */
   readOnly: boolean;
   rowProps: RowProps;
 }
 
-function Group({ epic, milestone, ordered, tasks, readOnly, rowProps }: GroupProps) {
+function Group({ epic, milestone, ordered, tasks, next, readOnly, rowProps }: GroupProps) {
   const statuses = useLookup("statuses");
   const projects = useLookupEvenIfGone("projects");
   const [adding, setAdding] = useState(false);
@@ -110,7 +113,7 @@ function Group({ epic, milestone, ordered, tasks, readOnly, rowProps }: GroupPro
     <section aria-label={name} style={keyColumn(tasks.map((task) => task.key))}>
       <div className="sticky top-0 z-[2] flex min-h-9 flex-wrap items-center gap-x-2 border-b border-line bg-sunken py-1 pr-2 pl-3">
         <div className={cx("flex min-w-0 flex-1 items-center gap-2", milestone && "max-sm:min-h-7 max-sm:basis-full")}>
-          <Diamond className="size-3.5 shrink-0 text-ink-3" aria-hidden />
+          <Diamond className={cx("size-3.5 shrink-0", next ? "fill-accent text-accent" : "text-ink-3")} aria-hidden />
           {milestone && renaming ? (
             <form onSubmit={rename} className="flex min-w-0 flex-1 items-center gap-2">
               <Input
@@ -128,6 +131,11 @@ function Group({ epic, milestone, ordered, tasks, readOnly, rowProps }: GroupPro
             <h3 className="min-w-0 flex-1 truncate text-sm font-medium">
               {name}
               <span className="ml-2 text-xs font-normal text-ink-3 tnum">{count(tasks.length)}</span>
+              {next && (
+                <Badge tone="accent" className="ml-2 align-middle">
+                  {t("epic.nextMilestone")}
+                </Badge>
+              )}
             </h3>
           )}
         </div>
@@ -293,11 +301,13 @@ export function useByMilestone(epic: Epic, tasks: Task[]): ByMilestone {
 interface Props {
   epic: Epic;
   byMilestone: ByMilestone;
+  /** The id of the milestone to reach next, marked as such. */
+  next?: string;
   readOnly: boolean;
   rowProps: RowProps;
 }
 
-export function EpicMilestones({ epic, byMilestone: { ordered, groups }, readOnly, rowProps }: Props) {
+export function EpicMilestones({ epic, byMilestone: { ordered, groups }, next, readOnly, rowProps }: Props) {
   return (
     <div>
       {groups.map(({ milestone, tasks }) => (
@@ -307,6 +317,7 @@ export function EpicMilestones({ epic, byMilestone: { ordered, groups }, readOnl
           milestone={milestone}
           ordered={ordered}
           tasks={tasks}
+          next={!!milestone && milestone.id === next}
           readOnly={readOnly}
           rowProps={rowProps}
         />

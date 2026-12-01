@@ -164,7 +164,11 @@ export function EpicRow({ line, projectKey, scale, today, open, onToggle, readOn
           <Diamond
             key={milestone.id}
             x={xOf(scale, day) + scale.dayW / 2}
-            label={t("timeline.milestoneMark", { name: milestone.name, day: formatDay(dayFromNumber(day)) })}
+            next={milestone.id === line.next}
+            label={t(milestone.id === line.next ? "timeline.nextMilestoneMark" : "timeline.milestoneMark", {
+              name: milestone.name,
+              day: formatDay(dayFromNumber(day)),
+            })}
           />
         ))}
       </div>
@@ -173,7 +177,7 @@ export function EpicRow({ line, projectKey, scale, today, open, onToggle, readOn
 }
 
 /** A milestone: a diamond on its day, named on hover and focus. */
-function Diamond({ x, label }: { x: number; label: string }) {
+function Diamond({ x, label, next }: { x: number; label: string; next: boolean }) {
   return (
     <Tooltip label={label} side="top">
       <span
@@ -185,7 +189,9 @@ function Diamond({ x, label }: { x: number; label: string }) {
         className="absolute top-1/2 z-[1] flex size-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full"
         style={{ left: x }}
       >
-        <span className="size-2.5 rotate-45 rounded-[2px] bg-ink ring-2 ring-surface" />
+        <span
+          className={cx("rotate-45 rounded-[2px] ring-2 ring-surface", next ? "size-3 bg-accent" : "size-2.5 bg-ink")}
+        />
       </span>
     </Tooltip>
   );

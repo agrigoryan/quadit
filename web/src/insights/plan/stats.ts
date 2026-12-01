@@ -14,6 +14,7 @@ import {
   type Epic,
   isCanceledCategory,
   isDoneCategory,
+  type Milestone,
   type Project,
   type Status,
   type Task,
@@ -83,6 +84,23 @@ export function useTallies(field: "epic_id" | "milestone_id" | "cycle_id"): Dict
     }
     return out;
   }, [live, archived, statuses, projects, field]);
+}
+
+/**
+ * The milestone to reach next: of those dated `today` or later, the
+ * soonest (then the first in order) whose tasks are not all done. One with
+ * no tasks yet is not done. `tallies` are by milestone, from useTallies.
+ */
+export function nextMilestone(milestones: Milestone[], tallies: Dict<Tally>, today: string): Milestone | undefined {
+  let next: Milestone | undefined;
+  for (const m of milestones) {
+    if (!m.target_on || m.target_on < today) continue;
+    const tally = tallies[m.id];
+    if (tally && tally.total > 0 && tally.done === tally.total) continue;
+    if (!next || m.target_on < (next.target_on ?? "") || (m.target_on === next.target_on && m.rank < next.rank))
+      next = m;
+  }
+  return next;
 }
 
 /** How many of the latest ended cycles capacity is the mean of. */

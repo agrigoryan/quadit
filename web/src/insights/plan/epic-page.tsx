@@ -3,7 +3,7 @@
 // task list is (tasks/row-keys.ts).
 
 import { useMemo, useRef, useState } from "react";
-import { ChevronLeft, Ellipsis, Eye, EyeOff, Pencil, Plus, Trash2, TriangleAlert } from "lucide-react";
+import { ChevronLeft, Diamond, Ellipsis, Eye, EyeOff, Pencil, Plus, Trash2, TriangleAlert } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router";
 import { t } from "@/lib/i18n";
 import { useCan } from "@/data/access";
@@ -16,7 +16,16 @@ import { EpicDescription } from "@/insights/plan/epic-description";
 import { EpicDialog } from "@/insights/plan/epic-dialog";
 import { EpicLookPicker } from "@/insights/plan/epic-look";
 import { EpicMilestones, useByMilestone } from "@/insights/plan/epic-milestones";
-import { EPIC_STATES, emptyTally, epicStateName, riskLabel, riskOf, useTallies } from "@/insights/plan/stats";
+import {
+  EPIC_STATES,
+  emptyTally,
+  epicStateName,
+  nextMilestone,
+  riskLabel,
+  riskOf,
+  useTallies,
+} from "@/insights/plan/stats";
+import { formatDay, today } from "@/lib/time";
 import { PageBar } from "@/insights/ui/panel";
 import { Progress } from "@/insights/ui/progress";
 import { DeleteEpic } from "@/insights/plan/delete-epic";
@@ -59,6 +68,7 @@ function EpicView({ project, epic }: { project: Project; epic: Epic }) {
   const list = `/${slug}/p/${project.key}/epics`;
   const scroller = useRef<HTMLDivElement>(null);
   const byMilestone = useByMilestone(epic, tasks);
+  const next = nextMilestone(byMilestone.ordered, useTallies("milestone_id"), today());
   const rows = useTaskRowKeys(
     useMemo(() => byMilestone.groups.flatMap((g) => g.tasks), [byMilestone]),
     scroller,
@@ -196,6 +206,12 @@ function EpicView({ project, epic }: { project: Project; epic: Epic }) {
               )}
             </div>
             <Progress done={tally.done} started={tally.started} total={tally.total} />
+            {next?.target_on && (
+              <p className="mt-2 flex items-center gap-1 text-xs text-ink-2">
+                <Diamond className="size-3 shrink-0 fill-accent text-accent" aria-hidden />
+                {t("epic.nextMilestoneOn", { name: next.name, day: formatDay(next.target_on) })}
+              </p>
+            )}
             {risk && (
               <p className="mt-2 flex items-center gap-1 text-xs font-medium text-wait">
                 <TriangleAlert className="size-3 shrink-0" aria-hidden />
@@ -206,7 +222,13 @@ function EpicView({ project, epic }: { project: Project; epic: Epic }) {
         </div>
 
         <div className="border-t border-line">
-          <EpicMilestones epic={epic} byMilestone={byMilestone} readOnly={readOnly} rowProps={rows.rowProps} />
+          <EpicMilestones
+            epic={epic}
+            byMilestone={byMilestone}
+            next={next?.id}
+            readOnly={readOnly}
+            rowProps={rows.rowProps}
+          />
         </div>
       </div>
       {rows.picker}

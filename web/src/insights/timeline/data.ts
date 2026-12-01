@@ -5,8 +5,9 @@ import { useMemo } from "react";
 import { useEpics, useLiveTasks, useLookup, useRows } from "@/data/selectors";
 import { type Category, type Epic, isCanceledCategory, isDoneCategory, type Milestone, type Task } from "@/types/core";
 import { dayFromNumber, dayNumber } from "@/lib/days";
-import { localDay } from "@/lib/time";
+import { localDay, today } from "@/lib/time";
 import { updateEpic } from "@/insights/plan/actions";
+import { nextMilestone, useTallies } from "@/insights/plan/stats";
 import type { Extent } from "@/insights/timeline/scale";
 
 export interface TaskLine {
@@ -27,6 +28,8 @@ export interface EpicLine {
   done: number;
   total: number;
   milestones: { milestone: Milestone; day: number }[];
+  /** The id of the milestone to reach next (plan/stats.ts nextMilestone). */
+  next?: string;
 }
 
 export interface TimelineData {
@@ -48,6 +51,8 @@ export function useTimeline(projectId: string, showCanceled: boolean): TimelineD
   const tasks = useLiveTasks();
   const statuses = useLookup("statuses");
   const milestones = useRows("milestones");
+  const milestoneTallies = useTallies("milestone_id");
+  const day = today();
 
   return useMemo(() => {
     let min = Infinity;
@@ -78,10 +83,11 @@ export function useTimeline(projectId: string, showCanceled: boolean): TimelineD
         canceled++;
         if (!showCanceled) continue;
       }
-      const own = (byEpic[epic.id] ?? []).sort(byDue);
-      const counted = own.filter((l) => !isCanceledCategory(l.category));
-      const marks = milestones
-        .filter((m) => m.epic_id === epic.id && m.target_on)
+      const tasksOf = (byEpic[epic.id] ?? []).sort(byDue);
+      const counted = tasksOf.filter((l) => !isCanceledCategory(l.category));
+      const own = milestones.filter((m) => m.epic_id === epic.id);
+      const marks = own
+        .filter((m) => m.target_on)
         .map((milestone) => ({ milestone, day: dayNumber(milestone.target_on as string) }))
         .sort((a, b) => a.day - b.day);
       const line: EpicLine = {
@@ -93,15 +99,16 @@ export function useTimeline(projectId: string, showCanceled: boolean): TimelineD
             ? Math.min(dayNumber(localDay(epic.created_at)), dayNumber(epic.target_on))
             : undefined,
         target: epic.target_on ? dayNumber(epic.target_on) : undefined,
-        tasks: own,
+        tasks: tasksOf,
         done: counted.filter((l) => isDoneCategory(l.category)).length,
         total: counted.length,
         milestones: marks,
+        next: nextMilestone(own, milestoneTallies, day)?.id,
       };
       see(line.start);
       see(line.target);
       for (const m of marks) see(m.day);
-      for (const l of own) {
+      for (const l of tasksOf) {
         if (l.due === undefined) continue;
         see(l.start);
         see(l.due);
@@ -115,7 +122,7 @@ export function useTimeline(projectId: string, showCanceled: boolean): TimelineD
       see(l.due);
     }
     return { epics: lines, loose: loose.sort(byDue), extent: min <= max ? { min, max } : null, canceled };
-  }, [epics, tasks, statuses, milestones, projectId, showCanceled]);
+  }, [epics, tasks, statuses, milestones, milestoneTallies, day, projectId, showCanceled]);
 }
 
 /** Changes an epic's dates: only the ones that differ are sent. */
