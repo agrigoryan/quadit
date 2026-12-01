@@ -1,7 +1,8 @@
-// A cycle's burn-up: how much was planned (scope) and how much of it is
-// done, day by day, on one axis. Days that have not come are left empty.
-// The ends of both lines carry their numbers; the pointer or the arrow keys
-// read any other day.
+// A burn-up, a cycle's or an epic's: how much was planned (scope) and how
+// much of it is done, day by day, on one axis, and, where the days carry it
+// (an epic's), how much was under way. Days that have not come are left
+// empty. The ends of the scope and done lines carry their numbers; the
+// pointer or the arrow keys read any other day.
 
 import { useState } from "react";
 import { t } from "@/lib/i18n";
@@ -19,6 +20,8 @@ export interface BurnPoint {
   date: string;
   scope: number;
   done: number;
+  /** Left out where the days do not say. */
+  started?: number;
 }
 
 /** The days so far, in tasks or in points. */
@@ -27,19 +30,21 @@ function burnPoints(days: ChartDay[], unit: "tasks" | "points"): BurnPoint[] {
     .filter((d) => d.scope >= 0)
     .map((d) =>
       unit === "points"
-        ? { date: d.date, scope: d.points, done: d.points_done }
-        : { date: d.date, scope: d.scope, done: d.done },
+        ? { date: d.date, scope: d.points, done: d.points_done, started: d.points_started }
+        : { date: d.date, scope: d.scope, done: d.done, started: d.started },
     );
 }
 
 interface Props {
+  /** The chart's name, which its description for screen readers starts with. */
+  title: string;
   days: ChartDay[];
   unit: "tasks" | "points";
-  /** Today as YYYY-MM-DD, to mark it when it falls inside the cycle. */
+  /** Today as YYYY-MM-DD, to mark it when it falls inside the days. */
   today: string;
 }
 
-export function BurnUp({ days, unit, today }: Props) {
+export function BurnUp({ title, days, unit, today }: Props) {
   const [box, width] = useWidth<HTMLDivElement>();
   const [at, setAt] = useState<number | null>(null);
   const points = burnPoints(days, unit);
@@ -60,8 +65,12 @@ export function BurnUp({ days, unit, today }: Props) {
   // A date under about every 70 pixels, always including the first and last day.
   const every = Math.max(1, Math.ceil(days.length / Math.max(2, Math.floor(plotW / 70))));
   const shown = at === null ? undefined : points[at];
-  const scope = { name: t("cycle.chart.scope"), color: "var(--viz-started)" };
-  const done = { name: t("cycle.chart.done"), color: "var(--viz-done)" };
+  const withStarted = end?.started !== undefined;
+  // With a started line, that one is drawn in the colour of work under way, as everywhere else, and scope goes grey.
+  const scope = { name: t("chart.scope"), color: withStarted ? "var(--viz-todo)" : "var(--viz-started)" };
+  const started = { name: t("chart.started"), color: "var(--viz-started)" };
+  const done = { name: t("chart.done"), color: "var(--viz-done)" };
+  const series = withStarted ? [scope, started, done] : [scope, done];
   // Each line ends in its number: to the right of the last point while days are still to come, else above and
   // below it at the left. When the two lines meet the labels would collide, so one says both.
   const apart = end ? y(end.done) - y(end.scope) : 0;
@@ -85,13 +94,7 @@ export function BurnUp({ days, unit, today }: Props) {
 
   return (
     <div>
-      <Legend
-        series={[
-          { ...scope, mark: "line" },
-          { ...done, mark: "line" },
-        ]}
-        className="mb-1"
-      />
+      <Legend series={series.map((s) => ({ ...s, mark: "line" as const }))} className="mb-1" />
       {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the chart takes the focus, and the arrows step through its days */}
       <div
         ref={box}
@@ -101,8 +104,8 @@ export function BurnUp({ days, unit, today }: Props) {
         role="group"
         aria-label={
           end
-            ? t("cycle.chart.label", { scope: end.scope, done: end.done, day: formatDay(end.date) })
-            : t("cycle.chart.notStarted")
+            ? t("chart.label", { title, scope: end.scope, done: end.done, day: formatDay(end.date) })
+            : t("chart.notStarted", { title })
         }
         className="relative rounded-sm outline-offset-2"
         onPointerMove={move}
@@ -152,7 +155,7 @@ export function BurnUp({ days, unit, today }: Props) {
                   textAnchor={todayAt > n * 0.85 ? "end" : "middle"}
                   className="fill-ink-2 text-[10px] font-medium"
                 >
-                  {t("cycle.chart.today")}
+                  {t("chart.today")}
                 </text>
               </g>
             )}
@@ -166,11 +169,22 @@ export function BurnUp({ days, unit, today }: Props) {
                 <path
                   d={line((p) => p.scope)}
                   fill="none"
-                  stroke="var(--viz-started)"
+                  stroke={scope.color}
                   strokeWidth={2}
                   strokeLinejoin="round"
                   strokeLinecap="round"
                 />
+                {withStarted && (
+                  <path
+                    d={line((p) => p.started ?? 0)}
+                    fill="none"
+                    stroke={started.color}
+                    strokeWidth={2}
+                    strokeDasharray="4 3"
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
+                  />
+                )}
                 <path
                   d={line((p) => p.done)}
                   fill="none"
@@ -183,7 +197,7 @@ export function BurnUp({ days, unit, today }: Props) {
                   cx={x(last)}
                   cy={y(end.scope)}
                   r={5}
-                  fill="var(--viz-started)"
+                  fill={scope.color}
                   stroke="var(--surface)"
                   strokeWidth={2}
                 />
@@ -199,15 +213,15 @@ export function BurnUp({ days, unit, today }: Props) {
                   (Math.abs(apart) >= 14 ? (
                     <>
                       <text {...endAt(y(end.scope), -8, 4)} className="fill-ink text-[11px] font-medium tnum">
-                        {t("cycle.chart.scopeEnd", { n: end.scope })}
+                        {t("chart.scopeEnd", { n: end.scope })}
                       </text>
                       <text {...endAt(y(end.done), 15, 4)} className="fill-ink text-[11px] font-medium tnum">
-                        {t("cycle.chart.doneEnd", { n: end.done })}
+                        {t("chart.doneEnd", { n: end.done })}
                       </text>
                     </>
                   ) : (
                     <text {...endAt(y(end.scope), -8, 4)} className="fill-ink text-[11px] font-medium tnum">
-                      {t("cycle.chart.bothEnd", { done: end.done, scope: end.scope })}
+                      {t("chart.bothEnd", { done: end.done, scope: end.scope })}
                     </text>
                   ))}
               </>
@@ -219,10 +233,20 @@ export function BurnUp({ days, unit, today }: Props) {
                   cx={x(at)}
                   cy={y(shown.scope)}
                   r={5}
-                  fill="var(--viz-started)"
+                  fill={scope.color}
                   stroke="var(--surface)"
                   strokeWidth={2}
                 />
+                {shown.started !== undefined && (
+                  <circle
+                    cx={x(at)}
+                    cy={y(shown.started)}
+                    r={4}
+                    fill={started.color}
+                    stroke="var(--surface)"
+                    strokeWidth={2}
+                  />
+                )}
                 <circle
                   cx={x(at)}
                   cy={y(shown.done)}
@@ -242,6 +266,7 @@ export function BurnUp({ days, unit, today }: Props) {
             title={formatDay(shown.date)}
             rows={[
               { ...scope, value: count(shown.scope) },
+              ...(shown.started !== undefined ? [{ ...started, value: count(shown.started) }] : []),
               { ...done, value: count(shown.done) },
             ]}
           />
@@ -251,7 +276,12 @@ export function BurnUp({ days, unit, today }: Props) {
   );
 }
 
-/** The same numbers as rows, for the table view. */
-export function burnRows(days: ChartDay[], unit: "tasks" | "points"): (string | number)[][] {
-  return burnPoints(days, unit).map((p) => [formatDay(p.date), p.scope, p.done]);
+/** The same numbers as a table: its heading and its rows, with the started column where the days have it. */
+export function burnTable(days: ChartDay[], unit: "tasks" | "points"): { head: string[]; rows: (string | number)[][] } {
+  const points = burnPoints(days, unit);
+  const withStarted = points.some((p) => p.started !== undefined);
+  return {
+    head: [t("chart.day"), t("chart.scope"), ...(withStarted ? [t("chart.started")] : []), t("chart.done")],
+    rows: points.map((p) => [formatDay(p.date), p.scope, ...(withStarted ? [p.started ?? 0] : []), p.done]),
+  };
 }

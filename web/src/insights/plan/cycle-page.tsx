@@ -3,10 +3,9 @@
 // (tasks/row-keys.ts), and a way to carry what is not finished into the
 // next cycle.
 
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef } from "react";
 import { ArrowRight, ChevronLeft } from "lucide-react";
 import { Link, useParams } from "react-router";
-import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
 import { useCan } from "@/data/access";
 import { statusesOf, useCycles, useLookup, useProjectByKey, useRow, useSlug } from "@/data/selectors";
@@ -14,14 +13,11 @@ import { daysUntil, formatDay, serverDay } from "@/lib/time";
 import { type Cycle, isOpenCategory, type Project, type Task } from "@/types/core";
 import { usePageTitle } from "@/lib/ui-state";
 import { useEscapeBack } from "@/nav/escape-back";
-import { DataTable, TableSwitch } from "@/insights/charts/base";
-import { BurnUp, burnRows } from "@/insights/charts/burn-up";
+import { BurnPanel } from "@/insights/charts/burn-panel";
 import { count } from "@/lib/amounts";
-import { useLive } from "@/data/live";
-import type { CycleChart } from "@/types/dashboard";
 import { moveToCycle, updateCycle } from "@/insights/plan/actions";
 import { emptyTally, useTallies } from "@/insights/plan/stats";
-import { PageBar, Panel } from "@/insights/ui/panel";
+import { PageBar } from "@/insights/ui/panel";
 import { Progress } from "@/insights/ui/progress";
 import { useTasksBy } from "@/insights/plan/tasks-by";
 import { BulkBar } from "@/tasks/bulk-bar";
@@ -32,8 +28,6 @@ import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import { StatusIcon } from "@/ui/icons";
 import { DateField } from "@/ui/date-picker";
-import { Spinner } from "@/ui/spinner";
-import { Radio, RadioGroup } from "@/ui/radio-group";
 
 export const cycleName = (cycle: Cycle) => cycle.name || t("prop.cycleName", { n: String(cycle.number) });
 
@@ -156,7 +150,14 @@ function CycleView({ project, cycle }: { project: Project; cycle: Cycle }) {
           </div>
         </div>
 
-        <BurnPanel cycle={cycle} hasPoints={estimates} />
+        <BurnPanel
+          title={t("cycle.chart")}
+          path={`/cycles/${cycle.id}/chart`}
+          // The project's settings decide what a task counts for.
+          only={["task", "cycle", "project"]}
+          hasPoints={estimates}
+          className="border-t border-line"
+        />
 
         <div className="border-t border-line" style={keyColumn(groups.flatMap((g) => g.tasks.map((task) => task.key)))}>
           {groups.length === 0 && (
@@ -181,68 +182,5 @@ function CycleView({ project, cycle }: { project: Project; cycle: Cycle }) {
       {rows.picker}
       <BulkBar tasks={rows.selected} onClear={rows.clear} />
     </div>
-  );
-}
-
-function BurnPanel({ cycle, hasPoints }: { cycle: Cycle; hasPoints: boolean }) {
-  const [unit, setUnit] = useState<"tasks" | "points">("tasks");
-  const [table, setTable] = useState(false);
-  const { data, error, loading, refreshing } = useLive<CycleChart>(`/cycles/${cycle.id}/chart`, {
-    // The project's settings decide what a task counts for.
-    only: ["task", "cycle", "project"],
-  });
-  const shown = hasPoints ? unit : "tasks";
-  const units = ["tasks", "points"] as const;
-  return (
-    <Panel
-      title={t("cycle.chart")}
-      className="border-t border-line"
-      action={
-        <span className="flex items-center gap-2">
-          {hasPoints && (
-            <RadioGroup
-              label={t("cycle.chart.unit")}
-              value={shown}
-              onChange={setUnit}
-              className="flex items-center rounded-md bg-sunken p-0.5"
-            >
-              {units.map((u) => (
-                <Radio
-                  key={u}
-                  value={u}
-                  className={cx(
-                    "h-6 rounded-sm px-2 text-xs font-medium",
-                    shown === u ? "bg-surface text-ink shadow-card" : "text-ink-2 hover:text-ink",
-                  )}
-                >
-                  {t(`cycle.chart.${u}`)}
-                </Radio>
-              ))}
-            </RadioGroup>
-          )}
-          <TableSwitch on={table} onChange={setTable} />
-        </span>
-      }
-    >
-      <div className={cx("max-w-4xl", refreshing && "opacity-70")}>
-        {error && !data ? (
-          <p role="alert" className="text-sm text-danger">
-            {t("ins.loadFailed", { why: error })}
-          </p>
-        ) : loading || !data ? (
-          <div className="flex h-[200px] items-center justify-center">
-            <Spinner />
-          </div>
-        ) : table ? (
-          <DataTable
-            caption={t("cycle.chart")}
-            head={[t("cycle.chart.day"), t("cycle.chart.scope"), t("cycle.chart.done")]}
-            rows={burnRows(data.days, shown)}
-          />
-        ) : (
-          <BurnUp days={data.days} unit={shown} today={serverDay()} />
-        )}
-      </div>
-    </Panel>
   );
 }

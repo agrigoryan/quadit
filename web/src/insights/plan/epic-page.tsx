@@ -26,6 +26,7 @@ import {
   useTallies,
 } from "@/insights/plan/stats";
 import { formatDay, today } from "@/lib/time";
+import { BurnPanel } from "@/insights/charts/burn-panel";
 import { PageBar } from "@/insights/ui/panel";
 import { Progress } from "@/insights/ui/progress";
 import { DeleteEpic } from "@/insights/plan/delete-epic";
@@ -220,6 +221,15 @@ function EpicView({ project, epic }: { project: Project; epic: Epic }) {
             )}
           </div>
         </div>
+
+        <BurnPanel
+          title={t("epic.chart")}
+          path={`/epics/${epic.id}/chart`}
+          // Its milestones and the project's settings decide what a task counts for, besides the tasks.
+          only={["task", "epic", "milestone", "project"]}
+          hasPoints={tally.estimated}
+          className="border-t border-line"
+        />
 
         <div className="border-t border-line">
           <EpicMilestones

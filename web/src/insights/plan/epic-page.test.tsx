@@ -10,6 +10,7 @@ import { clearOutbox } from "@/data/mutate";
 import { clearStore, loadBootstrap } from "@/data/store";
 import type { Epic, Member, Milestone, Task, User, Workspace } from "@/types/core";
 import { EpicPage } from "@/insights/plan/epic-page";
+import { WithQuery } from "@/test/query";
 import { TooltipProvider } from "@/ui/tooltip";
 
 type Sent = { type: string; args: Record<string, unknown> };
@@ -103,6 +104,7 @@ function show(milestones: Milestone[], tasks: Task[] = []) {
         </Routes>
       </TooltipProvider>
     </MemoryRouter>,
+    { wrapper: WithQuery },
   );
 }
 

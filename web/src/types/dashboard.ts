@@ -217,6 +217,9 @@ export interface ChartDay {
   done: number;
   points: number;
   points_done: number;
+  /** Under way that day: an epic's chart has it, a cycle's does not. */
+  started?: number;
+  points_started?: number;
 }
 
 export interface CycleChart {
@@ -224,3 +227,10 @@ export interface CycleChart {
   total: number;
   done: number;
 }
+
+/**
+ * An epic's progress day by day (GET /epics/{id}/chart): a cycle's chart,
+ * with what was started each day, from the epic's start (or the day it was
+ * made) to the later of today and its target.
+ */
+export type EpicChart = CycleChart;
