@@ -25,6 +25,7 @@ type Epic struct {
 	Name        string `json:"name" db:"name"`
 	Description string `json:"description,omitempty" db:"description"`
 	State       string `json:"state" db:"state"`                    // one of EpicStates
+	Priority    int    `json:"priority" db:"priority"`              // 0 none, 1 urgent … 4 low, as a task's
 	LeadID      string `json:"lead_id,omitempty" db:"lead_id,null"` // the member who leads it
 	Color       string `json:"color,omitempty" db:"color"`
 	Icon        string `json:"icon,omitempty" db:"icon"`
@@ -182,22 +183,25 @@ var LinkKinds = []string{LinkBranch, LinkCommit, LinkPR, LinkIssue, LinkURL, Lin
 // TaskLink ties a task to something outside: a branch, a commit, a pull
 // request, an issue or any URL; or to a page of the workspace.
 type TaskLink struct {
-	ID          string          `json:"id" db:"id"`
-	WorkspaceID string          `json:"-" db:"workspace_id"`
-	TaskID      string          `json:"task_id" db:"task_id"`
-	Kind        string          `json:"kind" db:"kind"` // one of the Link* kinds
-	URL         string          `json:"url,omitempty" db:"url"`
-	Title       string          `json:"title,omitempty" db:"title"`
-	Repo        string          `json:"repo,omitempty" db:"repo"`
-	Ref         string          `json:"ref,omitempty" db:"ref"`
-	State       string          `json:"state,omitempty" db:"state"`   // open, merged, … as the link's source says
-	Checks      string          `json:"checks,omitempty" db:"checks"` // the state of its checks, when it has any
-	Data        json.RawMessage `json:"data,omitempty" db:"data,json"`
-	CreatedBy   string          `json:"created_by" db:"created_by"`
-	CreatedAt   int64           `json:"created_at" db:"created_at"`
-	UpdatedAt   int64           `json:"updated_at" db:"updated_at"`
-	UpdatedSeq  int64           `json:"updated_seq" db:"updated_seq"`
-	DeletedAt   int64           `json:"deleted_at,omitempty" db:"deleted_at,null"`
+	ID          string `json:"id" db:"id"`
+	WorkspaceID string `json:"-" db:"workspace_id"`
+	// TaskID is the task the link is from, or "" for an epic's (EpicID):
+	// an epic's links are its resources, a url or a page.
+	TaskID     string          `json:"task_id" db:"task_id,null"`
+	EpicID     string          `json:"epic_id,omitempty" db:"epic_id,null"`
+	Kind       string          `json:"kind" db:"kind"` // one of the Link* kinds
+	URL        string          `json:"url,omitempty" db:"url"`
+	Title      string          `json:"title,omitempty" db:"title"`
+	Repo       string          `json:"repo,omitempty" db:"repo"`
+	Ref        string          `json:"ref,omitempty" db:"ref"`
+	State      string          `json:"state,omitempty" db:"state"`   // open, merged, … as the link's source says
+	Checks     string          `json:"checks,omitempty" db:"checks"` // the state of its checks, when it has any
+	Data       json.RawMessage `json:"data,omitempty" db:"data,json"`
+	CreatedBy  string          `json:"created_by" db:"created_by"`
+	CreatedAt  int64           `json:"created_at" db:"created_at"`
+	UpdatedAt  int64           `json:"updated_at" db:"updated_at"`
+	UpdatedSeq int64           `json:"updated_seq" db:"updated_seq"`
+	DeletedAt  int64           `json:"deleted_at,omitempty" db:"deleted_at,null"`
 }
 
 // Ref records that one thing mentions another.

@@ -467,12 +467,13 @@ const (
 	CommentResult = "result" // the report of what was done, with its evidence
 )
 
-// Comment is a comment on a task, a decision or a page.
+// Comment is a comment on a task, a decision, a page or an epic.
 type Comment struct {
 	ID          string    `json:"id" db:"id"`
 	WorkspaceID string    `json:"-" db:"workspace_id"`
 	TaskID      string    `json:"task_id,omitempty" db:"task_id,null"`
 	DocID       string    `json:"doc_id,omitempty" db:"doc_id,null"`
+	EpicID      string    `json:"epic_id,omitempty" db:"epic_id,null"` // a comment on an epic, with SubjectType "epic"
 	SubjectType string    `json:"subject_type" db:"subject_type"`
 	SubjectID   string    `json:"subject_id" db:"subject_id"`
 	Kind        string    `json:"kind" db:"kind"` // CommentPlain or CommentResult

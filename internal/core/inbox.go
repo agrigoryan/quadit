@@ -72,6 +72,7 @@ type Notification struct {
 	ActorID     string `json:"actor_id" db:"actor_id"`
 	TaskID      string `json:"task_id,omitempty" db:"task_id,null"`
 	DocID       string `json:"doc_id,omitempty" db:"doc_id,null"`
+	EpicID      string `json:"epic_id,omitempty" db:"epic_id,null"`
 	EntityType  string `json:"entity_type,omitempty" db:"entity_type"`
 	EntityID    string `json:"entity_id,omitempty" db:"entity_id,null"`
 	Title       string `json:"title,omitempty" db:"title"`
