@@ -429,7 +429,7 @@ func withoutHiddenEnds(r core.Relation, mayRead func(taskID string) bool) core.R
 
 // visibleNotifications is the rule of inbox items. One is seen by the
 // member it is for, and only while they may read what it is about: a task
-// of a project they may read, a page they may see. So a token made for some
+// or an epic of a project they may read, a page they may see. So a token made for some
 // projects shows its member's inbox of those projects alone, and an item
 // about a task of a project the member was since kept out of is not shown.
 func visibleNotifications(ctx context.Context, who *viewer, notes []core.Notification) []core.Notification {
@@ -440,6 +440,10 @@ func visibleNotifications(ctx context.Context, who *viewer, notes []core.Notific
 	mayRead := who.readableTasks(ctx)
 	return keep(notes, func(n core.Notification) bool {
 		if n.TaskID != "" && !mayRead(n.TaskID) {
+			return false
+		}
+		var epic core.Epic
+		if n.EpicID != "" && (who.db.Get(ctx, &epic, store.Eq("id", n.EpicID)) != nil || !who.canProject(epic.ProjectID)) {
 			return false
 		}
 		var page core.Doc

@@ -17,13 +17,13 @@ import (
 // The actor is never notified of their own change, and a member gets at most
 // one item per change and subject: callers notify the most specific reason
 // first. A quiet change (history being imported) notifies nobody, and a
-// member is not told of a task or a page of a project they may not read, nor
-// of a private page not shared with them.
+// member is not told of a task, a page or an epic of a project they may not
+// read, nor of a private page not shared with them.
 func (c *cx) notify(userID, typ string, n core.Notification) error {
 	if userID == "" || (userID == c.actor.UserID && !c.selfNotify) || c.quiet || c.noNews {
 		return nil
 	}
-	key := userID + "|" + n.TaskID + n.DocID
+	key := userID + "|" + n.TaskID + n.DocID + n.EpicID
 	if c.notified[key] {
 		return nil
 	}
@@ -31,17 +31,18 @@ func (c *cx) notify(userID, typ string, n core.Notification) error {
 	if ok, err := store.Find(c.ctx, c.tx, &m, store.Eq("user_id", userID), store.Null("removed_at")); !ok {
 		return err // nil when they are not a member any more: nobody to tell
 	}
-	// The item's event belongs to the project of the task or the page it is
-	// about, so that a feed kept to other projects (a token made for them)
-	// leaves it out.
+	// The item's event belongs to the project of the task, the page or the
+	// epic it is about, so that a feed kept to other projects (a token made
+	// for them) leaves it out.
 	where := inWorkspace(c.ws)
-	if n.TaskID != "" {
+	switch {
+	case n.TaskID != "":
 		var t core.Task
 		if err := c.tx.Get(c.ctx, &t, store.Eq("id", n.TaskID)); err != nil {
 			return err
 		}
 		where = inTask(t)
-	} else if n.DocID != "" {
+	case n.DocID != "":
 		var d core.Doc
 		if err := c.tx.Get(c.ctx, &d, store.Eq("id", n.DocID)); err != nil {
 			return err
@@ -50,6 +51,12 @@ func (c *cx) notify(userID, typ string, n core.Notification) error {
 			return nil // a private page not shared with them: not even its title
 		}
 		where = inDoc(d)
+	case n.EpicID != "":
+		var e core.Epic
+		if err := c.tx.Get(c.ctx, &e, store.Eq("id", n.EpicID)); err != nil {
+			return err
+		}
+		where = inEpic(e)
 	}
 	if !m.Scope.MayRead(where.projectID) {
 		return nil
@@ -156,6 +163,24 @@ func (c *cx) notifyWatchers(t core.Task, typ string, what about) error {
 	}
 	for _, w := range ws {
 		if err := c.notify(w.UserID, typ, taskNote(t, what, false)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// notifyEpicWatchers tells everyone watching an epic, as followers, of
+// something in the epic itself (n, with its EpicID set): a change to it or
+// a milestone, a comment on it. Watching its project is not watching it:
+// that hears of the project's tasks.
+func (c *cx) notifyEpicWatchers(typ string, n core.Notification) error {
+	var ws []core.Watcher
+	if err := c.tx.List(c.ctx, &ws, store.Where(store.Eq("subject_id", n.EpicID))); err != nil {
+		return err
+	}
+	n.Addressed = false
+	for _, w := range ws {
+		if err := c.notify(w.UserID, typ, n); err != nil {
 			return err
 		}
 	}

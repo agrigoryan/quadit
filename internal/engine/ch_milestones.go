@@ -53,7 +53,19 @@ func milestoneCreate(c *cx, a milestoneCreateArgs) error {
 	if err := c.tx.Insert(c.ctx, m); err != nil {
 		return alreadyInUse(err, "id", mid)
 	}
-	return c.created(seq, "milestone", m.ID, inProject(e.ProjectID), m)
+	if err := c.created(seq, "milestone", m.ID, inEpic(e), m); err != nil {
+		return err
+	}
+	return c.notifyEpicWatchers(core.NoteEpicChanged, epicNote(e, "milestone", m.ID, "Milestone added: "+milestoneLabel(m)))
+}
+
+// milestoneLabel is a milestone as its epic's watchers are told of it: its
+// name, and its date when it has one.
+func milestoneLabel(m core.Milestone) string {
+	if m.TargetOn == "" {
+		return m.Name
+	}
+	return m.Name + " (" + m.TargetOn + ")"
 }
 
 type milestoneUpdateArgs struct {
@@ -89,7 +101,14 @@ func milestoneUpdate(c *cx, a milestoneUpdateArgs) error {
 	if err := p.rank(a.Rank, &m.Rank); err != nil {
 		return err
 	}
-	return c.save(p, target{table: "milestones", entity: "milestone", id: m.ID, place: inProject(e.ProjectID)})
+	if err := c.save(p, target{table: "milestones", entity: "milestone", id: m.ID, place: inEpic(e)}); err != nil {
+		return err
+	}
+	moved, ok := p.changes["target_on"]
+	if !ok {
+		return nil
+	}
+	return c.notifyEpicWatchers(core.NoteEpicChanged, epicNote(e, "milestone", m.ID, "Milestone "+m.Name+": "+orNone(moved.From)+" → "+orNone(moved.To)))
 }
 
 func milestoneDelete(c *cx, a idArgs) error {
@@ -105,7 +124,10 @@ func milestoneDelete(c *cx, a idArgs) error {
 	if err != nil {
 		return err
 	}
-	return c.trash(target{table: "milestones", entity: "milestone", id: m.ID, place: inProject(e.ProjectID)})
+	if err := c.trash(target{table: "milestones", entity: "milestone", id: m.ID, place: inEpic(e)}); err != nil {
+		return err
+	}
+	return c.notifyEpicWatchers(core.NoteEpicChanged, epicNote(e, "milestone", m.ID, "Milestone removed: "+m.Name))
 }
 
 // milestoneRestore takes a milestone back out of the trash, once its epic
@@ -127,5 +149,5 @@ func milestoneRestore(c *cx, a idArgs) error {
 	if e.DeletedAt != 0 {
 		return conflictErr("its epic %s is in the trash; restore the epic first", e.Name)
 	}
-	return c.untrash(target{table: "milestones", entity: "milestone", id: m.ID, place: inProject(e.ProjectID)})
+	return c.untrash(target{table: "milestones", entity: "milestone", id: m.ID, place: inEpic(e)})
 }

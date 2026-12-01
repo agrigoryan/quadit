@@ -24,7 +24,7 @@ status.updated {"changes":{"color":{"from":null,"to":"#123456"}},"id":"#19"}
 label.created {"row":{"id":"#20","project_id":"#5","name":"art","updated_seq":24}}
 label.updated {"changes":{"color":{"from":null,"to":"#ff0000"}},"id":"#20"}
 label.created {"row":{"id":"#21","project_id":"#5","name":"sound","updated_seq":26}}
-epic.created {"row":{"id":"#22","project_id":"#5","name":"Combat","state":"planned","rank":"00000000sg","created_by":"#3","created_at":1767603617000,"updated_at":1767603617000,"updated_seq":27}}
+epic.created {"row":{"id":"#22","project_id":"#5","name":"Combat","state":"planned","priority":0,"rank":"00000000sg","created_by":"#3","created_at":1767603617000,"updated_at":1767603617000,"updated_seq":27}}
 epic.updated {"changes":{"state":{"from":"planned","to":"active"}},"id":"#22"}
 milestone.created {"row":{"id":"#23","epic_id":"#22","name":"Alpha","rank":"00000000sg","created_at":1767603619000,"updated_seq":29}}
 milestone.updated {"changes":{"description":{"from":null,"to":"first playable"}},"id":"#23"}
@@ -214,13 +214,13 @@ task.deleted {"gone":true,"id":"#103"}
 doc.deleted {"gone":true,"id":"#83"}
 notification.updated {"changes":{"archived_at":{"from":null,"to":1774170162000},"read_at":{"from":null,"to":1774170162000}},"ids":["#29","#31","#39","#47","#49","#53","#55","#68"]}
 notification.updated {"changes":{"archived_at":{"from":null,"to":0}},"ids":["#29","#31","#39","#47","#49","#53","#55","#68"]}
-epic.created {"row":{"id":"#104","project_id":"#5","name":"Stealth","state":"planned","rank":"i","created_by":"#3","created_at":1774170164000,"updated_at":1774170164000,"updated_seq":217}}
+epic.created {"row":{"id":"#104","project_id":"#5","name":"Stealth","state":"planned","priority":0,"rank":"i","created_by":"#3","created_at":1774170164000,"updated_at":1774170164000,"updated_seq":217}}
 milestone.created {"row":{"id":"#105","epic_id":"#104","name":"Beta","rank":"00000000sg","created_at":1774170165000,"updated_seq":218}}
 cycle.created {"row":{"id":"#106","project_id":"#5","number":4,"starts_on":"2027-01-04","ends_on":"2027-01-10","created_at":1774170166000,"updated_seq":219}}
 epic.deleted {"changes":{"deleted_at":{"from":null,"to":1774170167000}},"id":"#104"}
 milestone.deleted {"changes":{"deleted_at":{"from":null,"to":1774170168000}},"id":"#105"}
 cycle.deleted {"changes":{"deleted_at":{"from":null,"to":1774170169000}},"id":"#106"}
-epic.restored {"row":{"id":"#104","project_id":"#5","name":"Stealth","state":"planned","rank":"i","created_by":"#3","created_at":1774170164000,"updated_at":1774170164000,"updated_seq":223}}
+epic.restored {"row":{"id":"#104","project_id":"#5","name":"Stealth","state":"planned","priority":0,"rank":"i","created_by":"#3","created_at":1774170164000,"updated_at":1774170164000,"updated_seq":223}}
 milestone.restored {"row":{"id":"#105","epic_id":"#104","name":"Beta","rank":"00000000sg","created_at":1774170165000,"updated_seq":224}}
 cycle.restored {"row":{"id":"#106","project_id":"#5","number":4,"starts_on":"2027-01-04","ends_on":"2027-01-10","created_at":1774170166000,"updated_seq":225}}
 task.created {"row":{"id":"#107","project_id":"#5","number":7,"key":"SVA-7","title":"Made by mistake","status_id":"#7","priority":0,"assignee_id":"#2","asked_by":"#3","rank":"00000005j4","created_by":"#3","created_at":1774170173000,"updated_at":1774170173000,"created_seq":226,"updated_seq":226,"activity_seq":226}}

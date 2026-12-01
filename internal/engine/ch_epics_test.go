@@ -72,7 +72,7 @@ func TestEpicRestore(t *testing.T) {
 			if e.DeletedAt != 0 || row.ID != epic || row.Name != "Combat" || row.DeletedAt != 0 || row.UpdatedSeq != e.UpdatedSeq || e.UpdatedSeq != ev.Seq {
 				t.Fatalf("epic = %+v, event row = %+v at %d", e, row, ev.Seq)
 			}
-			if ev.ScopeType != "project" || ev.ProjectID != e.ProjectID {
+			if ev.ScopeType != "epic" || ev.ScopeID != epic || ev.ProjectID != e.ProjectID {
 				t.Fatalf("event placed in %s %s", ev.ScopeType, ev.ProjectID)
 			}
 			if got := w.task("SVA-1"); got.EpicID != epic || got.MilestoneID != milestone {

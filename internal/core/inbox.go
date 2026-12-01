@@ -29,6 +29,10 @@ const (
 	// NoteNotNeeded tells the asker that someone else closed their question
 	// as no longer needed (decision.close).
 	NoteNotNeeded = "not_needed"
+	// NoteEpicChanged tells an epic's watchers that its state, dates or lead
+	// changed, or a milestone was added, removed or moved: the snippet says
+	// what.
+	NoteEpicChanged = "epic_changed"
 )
 
 // NoteHeadlines are what a notification outside the app (a push, a mail's
@@ -38,17 +42,18 @@ const (
 // (web/src/i18n/en/push.gen.ts), which words the desktop app's notifications
 // with them, so a person is told the same thing however they are told.
 var NoteHeadlines = map[string]string{
-	NoteAssigned:  "{who} assigned you {title}",
-	NoteMentioned: "{who} mentioned you in {title}",
-	NoteWaitingOn: "{who} is waiting on you in {title}",
-	NoteAsked:     "{who} asked you a question in {title}",
-	NotePicked:    "{who} answered your question in {title}",
-	NoteUnclear:   "{who} found your answer unclear in {title}",
-	NoteReplied:   "{who} replied to you in {title}",
-	NoteComment:   "{who} commented on {title}",
-	NoteResult:    "{who} posted a result in {title}",
-	NoteStatus:    "{who} changed the status of {title}",
-	NoteNotNeeded: "{who} closed your question in {title} as no longer needed",
+	NoteAssigned:    "{who} assigned you {title}",
+	NoteMentioned:   "{who} mentioned you in {title}",
+	NoteWaitingOn:   "{who} is waiting on you in {title}",
+	NoteAsked:       "{who} asked you a question in {title}",
+	NotePicked:      "{who} answered your question in {title}",
+	NoteUnclear:     "{who} found your answer unclear in {title}",
+	NoteReplied:     "{who} replied to you in {title}",
+	NoteComment:     "{who} commented on {title}",
+	NoteResult:      "{who} posted a result in {title}",
+	NoteStatus:      "{who} changed the status of {title}",
+	NoteNotNeeded:   "{who} closed your question in {title} as no longer needed",
+	NoteEpicChanged: "{who} changed {title}",
 }
 
 // NoteHeadline is the headline of an inbox item of the type noteType that

@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -23,6 +24,7 @@ type epicCreateArgs struct {
 	Name        string `json:"name" quadit:"required,handler"`
 	Description string `json:"description"`
 	State       string `json:"state"`
+	Priority    int    `json:"priority"` // 0 none, 1 urgent … 4 low, as a task's
 	Lead        string `json:"lead"`
 	Color       string `json:"color"`
 	Icon        string `json:"icon"`
@@ -50,6 +52,9 @@ func epicCreate(c *cx, a epicCreateArgs) error {
 	if !slices.Contains(core.EpicStates, a.State) {
 		return oneOf("state", "epic state", a.State, core.EpicStates)
 	}
+	if !priorityOK(a.Priority) {
+		return invalid("priority", priorityHelp)
+	}
 	lead, err := c.optMember("lead", a.Lead)
 	if err != nil {
 		return err
@@ -68,7 +73,7 @@ func epicCreate(c *cx, a epicCreateArgs) error {
 	}
 	seq := c.tx.NextSeq()
 	e := core.Epic{ID: eid, WorkspaceID: c.ws, ProjectID: project.ID, Name: strings.TrimSpace(a.Name), Description: a.Description, State: a.State,
-		LeadID: lead, Color: a.Color, Icon: a.Icon, StartOn: a.StartOn, TargetOn: a.TargetOn, Rank: rk,
+		Priority: a.Priority, LeadID: lead, Color: a.Color, Icon: a.Icon, StartOn: a.StartOn, TargetOn: a.TargetOn, Rank: rk,
 		CreatedBy: c.actor.UserID, CreatedAt: c.at, UpdatedAt: c.at, UpdatedSeq: seq}
 	if e.State == core.EpicDone {
 		e.CompletedAt = c.at
@@ -82,7 +87,7 @@ func epicCreate(c *cx, a epicCreateArgs) error {
 	if err := c.index(store.SearchDoc{Kind: "epic", EntityID: e.ID, ScopeType: "epic", ScopeID: e.ID, ProjectID: project.ID, Title: e.Name, Body: e.Description}); err != nil {
 		return err
 	}
-	return c.created(seq, "epic", e.ID, inProject(project.ID), e)
+	return c.created(seq, "epic", e.ID, inEpic(e), e)
 }
 
 type epicUpdateArgs struct {
@@ -90,6 +95,7 @@ type epicUpdateArgs struct {
 	Name        Opt[string] `json:"name"`
 	Description Opt[string] `json:"description"`
 	State       Opt[string] `json:"state"`
+	Priority    Opt[int]    `json:"priority"`
 	Lead        Opt[string] `json:"lead"`
 	Color       Opt[string] `json:"color"`
 	Icon        Opt[string] `json:"icon"`
@@ -122,6 +128,12 @@ func epicUpdate(c *cx, a epicUpdateArgs) error {
 			p.put("completed_at", e.CompletedAt, int64(0))
 		}
 	}
+	if a.Priority.Set {
+		if a.Priority.Null || !priorityOK(a.Priority.V) {
+			return invalid("priority", priorityHelp)
+		}
+		p.setNumber("priority", a.Priority, &e.Priority)
+	}
 	if a.Lead.Set {
 		lead := ""
 		if !a.Lead.Null {
@@ -145,7 +157,10 @@ func epicUpdate(c *cx, a epicUpdateArgs) error {
 	if !p.empty() {
 		p.set["updated_at"] = c.at
 	}
-	if err := c.save(p, target{table: "epics", entity: "epic", id: e.ID, place: inProject(e.ProjectID)}); err != nil {
+	if err := c.save(p, target{table: "epics", entity: "epic", id: e.ID, place: inEpic(e)}); err != nil {
+		return err
+	}
+	if err := c.tellEpicChanged(e, p.changes); err != nil {
 		return err
 	}
 	return c.index(store.SearchDoc{Kind: "epic", EntityID: e.ID, ScopeType: "epic", ScopeID: e.ID, ProjectID: e.ProjectID, Title: e.Name, Body: e.Description})
@@ -170,7 +185,7 @@ func epicDelete(c *cx, a idArgs) error {
 	if err := c.tx.Unindex(c.ctx, e.ID); err != nil {
 		return err
 	}
-	return c.trash(target{table: "epics", entity: "epic", id: e.ID, place: inProject(e.ProjectID)})
+	return c.trash(target{table: "epics", entity: "epic", id: e.ID, place: inEpic(e)})
 }
 
 // epicRestore takes an epic back out of the trash and back into search. Its
@@ -184,8 +199,65 @@ func epicRestore(c *cx, a idArgs) error {
 	if e.DeletedAt == 0 {
 		return nil // not in the trash: nothing to do
 	}
-	if err := c.untrash(target{table: "epics", entity: "epic", id: e.ID, place: inProject(e.ProjectID)}); err != nil {
+	if err := c.untrash(target{table: "epics", entity: "epic", id: e.ID, place: inEpic(e)}); err != nil {
 		return err
 	}
 	return c.index(store.SearchDoc{Kind: "epic", EntityID: e.ID, ScopeType: "epic", ScopeID: e.ID, ProjectID: e.ProjectID, Title: e.Name, Body: e.Description})
+}
+
+// epicNews are the fields of an epic whose changes its watchers are told
+// of, with the word for each, in the order they are told.
+var epicNews = []struct{ col, word string }{{"state", "State"}, {"start_on", "Start"}, {"target_on", "Target"}, {"lead_id", "Lead"}}
+
+// tellEpicChanged tells the epic's watchers which of the changes made to
+// it they hear of, in one item: "State: planned → active; Lead: none → @ann".
+func (c *cx) tellEpicChanged(e core.Epic, changes map[string]core.FieldChange) error {
+	var said []string
+	for _, field := range epicNews {
+		change, ok := changes[field.col]
+		if !ok {
+			continue
+		}
+		from, err := c.newsValue(field.col, change.From)
+		if err != nil {
+			return err
+		}
+		to, err := c.newsValue(field.col, change.To)
+		if err != nil {
+			return err
+		}
+		said = append(said, field.word+": "+from+" → "+to)
+	}
+	if len(said) == 0 {
+		return nil
+	}
+	return c.notifyEpicWatchers(core.NoteEpicChanged, epicNote(e, "epic", e.ID, strings.Join(said, "; ")))
+}
+
+// newsValue is how an epic's field reads in what its watchers are told: a
+// lead by @handle, nothing as "none".
+func (c *cx) newsValue(col string, v any) (string, error) {
+	if v == nil || col != "lead_id" {
+		return orNone(v), nil
+	}
+	var m core.Member
+	found, err := store.Find(c.ctx, c.tx, &m, store.Eq("user_id", v))
+	if err != nil || !found {
+		return "a former member", err
+	}
+	return "@" + m.Handle, nil
+}
+
+// orNone is a value as a watcher reads it, "none" when it is not set.
+func orNone(v any) string {
+	if v == nil || v == "" {
+		return "none"
+	}
+	return fmt.Sprint(v)
+}
+
+// epicNote is the inbox item of something in an epic: the entity (the epic,
+// a milestone, a comment) and the text to show from it.
+func epicNote(e core.Epic, entity, entityID, text string) core.Notification {
+	return core.Notification{EpicID: e.ID, EntityType: entity, EntityID: entityID, Title: e.Name, Snippet: text}
 }

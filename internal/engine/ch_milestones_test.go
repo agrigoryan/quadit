@@ -58,7 +58,7 @@ func TestMilestoneRestore(t *testing.T) {
 			if m.DeletedAt != 0 || row.ID != milestone || row.Name != "Alpha" || row.DeletedAt != 0 || row.UpdatedSeq != ev.Seq || m.UpdatedSeq != ev.Seq {
 				t.Fatalf("milestone = %+v, event row = %+v at %d", m, row, ev.Seq)
 			}
-			if ev.ScopeType != "project" || ev.ProjectID == "" {
+			if ev.ScopeType != "epic" || ev.ScopeID != m.EpicID || ev.ProjectID == "" {
 				t.Fatalf("event placed in %s %s", ev.ScopeType, ev.ProjectID)
 			}
 			if got := w.task("SVA-1"); got.MilestoneID != milestone {

@@ -77,6 +77,12 @@ func inTask(t core.Task) place {
 // inDoc places an event in a page.
 func inDoc(d core.Doc) place { return place{scopeType: "doc", scopeID: d.ID, projectID: d.ProjectID} }
 
+// inEpic places an event in an epic: its own, its milestones', and those
+// of the comments and links on it.
+func inEpic(e core.Epic) place {
+	return place{scopeType: "epic", scopeID: e.ID, projectID: e.ProjectID}
+}
+
 // inProject places an event in a project.
 func inProject(projectID string) place {
 	return place{scopeType: "project", scopeID: projectID, projectID: projectID}
