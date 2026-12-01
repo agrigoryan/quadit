@@ -188,6 +188,7 @@ var helpTopics = map[string]string{
   An admin's import is history, not news: it reaches nobody's inbox.
   import linear FILE.csv project=KEY       import trello BOARD.json project=KEY
   import asana FILE.csv project=KEY        import github OWNER/REPO project=KEY [token=…]
+  import jira FILE.csv project=KEY         Jira's CSV export (all fields brings the comments)
   import notion EXPORT.zip                 import obsidian FOLDER     import markdown FOLDER
   import obsidian|markdown EXPORT.zip origin=NAME
                                            a zipped folder is named: importing again under the

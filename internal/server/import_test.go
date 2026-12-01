@@ -129,6 +129,26 @@ func TestImports(t *testing.T) {
 			t.Fatalf("asana: %+v\n%s", sum, tasks("project=WEB"))
 		}
 
+		// Jira: an epic becomes an epic with its story in it, a sub-task stays
+		// under its story, comments come with their writers' names.
+		jira := write("jira.csv", "Summary,Issue key,Issue id,Issue Type,Status,Priority,Assignee,Assignee Id,Due date,Labels,Labels,Description,Custom field (Story Points),Comment,Parent,Status Category\n"+
+			"Checkout,PAY-1,101,Epic,In Progress,Medium,,,,,,,,,,In Progress\n"+
+			"Saved card,PAY-2,102,Story,In Review,High,aram,557058:aram,15/Dec/26 12:00 AM,web,pay,\"Pay in *one* click\",5,01/Dec/26 11:00 AM;557058:aram;Started,101,In Progress\n"+
+			"Card form,PAY-3,103,Sub-task,Done,Lowest,,,,,,,,,102,Done\n")
+		if sum = run("jira", jira, "PAY", nil); sum.Tasks != 2 || sum.Comments != 1 {
+			t.Fatalf("jira: %+v", sum)
+		}
+		got = tasks("project=PAY")
+		if !strings.Contains(got, "PAY-2  [In Review]  !high  @aram  Saved card  #web  #pay  due 2026-12-15") || !strings.Contains(got, "PAY-3  [Done]  !low  Card form  in PAY-2") {
+			t.Fatalf("jira tasks:\n%s", got)
+		}
+		story := s.call(t, s.owner, "", "GET", w+"/tasks/PAY-2?format=text", nil, 200, nil)
+		for _, want := range []string{"epic: Checkout", "estimate: 5 points", "Pay in **one** click", "**aram**, 2026-12-01", "Started"} {
+			if !strings.Contains(story, want) {
+				t.Errorf("jira story misses %q:\n%s", want, story)
+			}
+		}
+
 		// GitHub issues, from a stand-in API; pull requests are left out.
 		gh := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 			if strings.HasSuffix(r.URL.Path, "/comments") {

@@ -1,0 +1,14 @@
+Summary,Issue key,Issue id,Issue Type,Status,Project key,Project name,Priority,Resolution,Assignee,Assignee Id,Reporter,Reporter Id,Creator,Creator Id,Created,Updated,Last Viewed,Resolved,Component/s,Component/s,Due date,Watchers,Watchers,Labels,Labels,Labels,Description,Attachment,Custom field (Story point estimate),Custom field (Story Points),Sprint,Sprint,Comment,Comment,Comment,Parent,Parent summary,Status Category,Status Category Changed
+Checkout redesign,PAY-1,10001,Epic,In Progress,PAY,Payments,Medium,,Ann Lee,557058:ann,Ann Lee,557058:ann,Ann Lee,557058:ann,03/Nov/26 9:12 AM,28/Nov/26 4:40 PM,,,,,,557058:ann,,checkout,,,"The whole checkout, again.",,,,,,"04/Nov/26 10:00 AM;557058:ann;Kick-off on Monday.",,,,,In Progress,10/Nov/26 9:00 AM
+Pay with saved card,PAY-2,10002,Story,In Review,PAY,Payments,High,,Ann Lee,557058:ann,Bob Stone,712020:bob,Bob Stone,712020:bob,05/Nov/26 2:30 PM,30/Nov/26 11:05 AM,,,Web,Billing,15/Dec/26 12:00 AM,557058:ann,712020:bob,frontend,payments,,"h2. Goal
+Let a *returning* customer pay in _one_ click.
+* card on file
+** last four digits
+{code:js}
+const card = saved[*0*];
+{code}
+See [the spec|https://example.com/spec].",01/Dec/26 10:00 AM;557058:ann;card.png;https://example.atlassian.net/rest/api/3/attachment/content/10100,5,,PAY Sprint 1,PAY Sprint 2,"01/Dec/26 11:00 AM;557058:ann;Started on the *form*.
+Two fields so far.",02/Dec/26 3:05 PM;712020:bob;Looks good,,10001,Checkout redesign,In Progress,20/Nov/26 9:00 AM
+Write the card form,PAY-3,10003,Sub-task,Done,PAY,Payments,Medium,Done,Bob Stone,712020:bob,Ann Lee,557058:ann,Ann Lee,557058:ann,2026-11-20 09:30,2026-11-29 17:45,,2026-11-29 17:45,,,2026-12-10,,,,,,,,,2.0,PAY Sprint 2,,,,,10002,Pay with saved card,Done,2026-11-29 17:45
+Total shows twice,PAY-4,10004,Bug,Won't Do,PAY,Payments,Lowest,Won't Do,,,Cy Moss,63a1:cy,Cy Moss,63a1:cy,06/Nov/26 8:01 AM,07/Nov/26 8:15 AM,,07/Nov/26 8:15 AM,,,,,,bug,checkout,ui,"The total ""€ 12"" shows twice, in _some_ browsers.",,,,,,"07/Nov/26 8:15 AM;557058:ann;Can't reproduce; closing.",random note without a date,,,,Done,07/Nov/26 8:15 AM
+Update the docs,PAY-5,10005,Task,To Do,PAY,Payments,Highest,,Dee Park,99:dee,Ann Lee,557058:ann,Ann Lee,557058:ann,08/Nov/26 1:00 PM,08/Nov/26 1:00 PM,,,,,,,,,,,,,3,,,,,,,,,To Do,08/Nov/26 1:00 PM

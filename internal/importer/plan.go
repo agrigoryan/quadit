@@ -8,8 +8,9 @@
 //
 //	plan.go      what every source is read into
 //	source.go    the Source interface and the list of sources
-//	<kind>.go    one source each: linear, asana, trello, github, folder
-//	             (markdown, obsidian), notion, orbit
+//	<kind>.go    one source each: linear, asana, jira (and jira_wiki.go,
+//	             its markup), trello, github, folder (markdown, obsidian),
+//	             notion, orbit
 //	csv.go, fetch.go, zip.go, text.go   what several sources share
 //	sink.go      where an import writes, and what it reports
 //	apply*.go    making a plan: projects and workflow, tasks, files, pages

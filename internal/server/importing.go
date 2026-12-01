@@ -21,7 +21,7 @@ import (
 
 // Imports from the web app and the API: what "quadit import" does from a
 // terminal, run on the server. The source is a file uploaded first (an
-// export from Linear, Asana, Trello or Notion; a zip of an Obsidian or
+// export from Linear, Asana, Jira, Trello or Notion; a zip of an Obsidian or
 // Markdown folder), or an address (a GitHub repository, an Orbit install).
 // Everything is written as the one who asks, through the same changes as
 // any other work, and running the same import twice adds nothing twice.
@@ -29,7 +29,7 @@ import (
 // importRoutes is the route of importing work.
 func (s *Server) importRoutes() []route {
 	return []route{
-		{"POST /api/v1/w/{ws}/import", s.workspaceMember(s.handleImportWork), "Import work from an uploaded export or a service. Body: {kind, file | source, options: {project, token, workspace, session, origin}, dry_run}. origin names an import of a folder (obsidian, markdown): importing again under the same name adds only what is new. Kinds: linear, asana, trello, notion, obsidian, markdown, github, orbit. Admins.", "", "admin"},
+		{"POST /api/v1/w/{ws}/import", s.workspaceMember(s.handleImportWork), "Import work from an uploaded export or a service. Body: {kind, file | source, options: {project, token, workspace, session, origin}, dry_run}. origin names an import of a folder (obsidian, markdown): importing again under the same name adds only what is new. Kinds: linear, asana, jira, trello, notion, obsidian, markdown, github, orbit. Admins.", "", "admin"},
 	}
 }
 

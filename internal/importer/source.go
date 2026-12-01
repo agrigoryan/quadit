@@ -27,6 +27,7 @@ var sources = []Source{
 	linear{},
 	trello{},
 	asana{},
+	jira{},
 	github{},
 	folder{kind: "markdown"},
 	folder{kind: "obsidian"},

@@ -1,0 +1,76 @@
+package importer
+
+import (
+	"net/http"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func points(n int) *int { return &n }
+
+func TestJiraRead(t *testing.T) {
+	plan, err := jira{}.Read("testdata/jira.csv", nil, http.DefaultClient)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Task{
+		{Number: 2, Ext: "PAY-2", Title: "Pay with saved card", Status: "In Review", Category: "started", Priority: 2, Assignee: "Ann Lee",
+			Labels: []string{"frontend", "payments"}, DueOn: "2026-12-15", Estimate: points(5), Epic: "Checkout redesign",
+			Description: "## Goal\nLet a **returning** customer pay in *one* click.\n- card on file\n  - last four digits\n```js\nconst card = saved[*0*];\n```\nSee [the spec](https://example.com/spec).",
+			Comments: []Comment{
+				{Author: "Ann Lee", At: "2026-12-01 11:00", Body: "Started on the **form**.\nTwo fields so far."},
+				{Author: "Bob Stone", At: "2026-12-02 15:05", Body: "Looks good"},
+			}},
+		{Number: 3, Ext: "PAY-3", Title: "Write the card form", Status: "Done", Category: "done", Priority: 3, Assignee: "Bob Stone",
+			DueOn: "2026-12-10", Estimate: points(2), ParentExt: "PAY-2"},
+		{Number: 4, Ext: "PAY-4", Title: "Total shows twice", Status: "Won't Do", Category: "canceled", Priority: 4,
+			Labels: []string{"bug", "checkout", "ui"}, Description: `The total "€ 12" shows twice, in *some* browsers.`,
+			Comments: []Comment{
+				{Author: "Ann Lee", At: "2026-11-07 08:15", Body: "Can't reproduce; closing."},
+				{Body: "random note without a date"},
+			}},
+		{Number: 5, Ext: "PAY-5", Title: "Update the docs", Status: "To Do", Category: "unstarted", Priority: 1, Assignee: "Dee Park", Estimate: points(3)},
+	}
+	if !reflect.DeepEqual(plan.Tasks, want) {
+		t.Fatalf("got\n%+v\nwant\n%+v", plan.Tasks, want)
+	}
+	if plan.Source != "jira" || len(plan.Notes) != 1 || !strings.Contains(plan.Notes[0], "sprints") {
+		t.Fatalf("source %q, notes %q", plan.Source, plan.Notes)
+	}
+}
+
+// An export with fewer columns, as "current fields" gives, or an older one:
+// no status category, no ids, the parent by its key.
+func TestJiraReadFewColumns(t *testing.T) {
+	text := "Issue key,Summary,Status,Resolved,Parent,Priority\n" +
+		"OPS-7,Rotate keys,Closed,,,\n" +
+		"OPS-8,Check the backups,Open,2/Jan/26 9:00 AM,OPS-7,Unknown\n"
+	plan, err := jira{}.Read(writeFile(t, "jira.csv", text), nil, http.DefaultClient)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Task{
+		{Number: 7, Ext: "OPS-7", Title: "Rotate keys", Status: "Closed", Category: "done"},
+		{Number: 8, Ext: "OPS-8", Title: "Check the backups", Status: "Open", Category: "done", ParentExt: "OPS-7"},
+	}
+	if !reflect.DeepEqual(plan.Tasks, want) {
+		t.Fatalf("got\n%+v\nwant\n%+v", plan.Tasks, want)
+	}
+}
+
+func TestJiraReadFailures(t *testing.T) {
+	cases := []struct{ name, text, want string }{
+		{"a due date in another language", "Issue key,Summary,Due date\nPAY-1,One,1/déc./26\n", `line 2: PAY-1: the due date "1/déc./26" is in a format this import does not read`},
+		{"a comment's date that is not one", "Issue key,Summary,Comment\nPAY-1,One,yesterday;557058:ann;hi\n", `PAY-1: a comment's date "yesterday" is in a format`},
+		{"an issue with no key", "Summary,Status\nOne,Done\n", `"One" has no Issue key or Issue id`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := jira{}.Read(writeFile(t, "jira.csv", tc.text), nil, http.DefaultClient)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want %q", err, tc.want)
+			}
+		})
+	}
+}

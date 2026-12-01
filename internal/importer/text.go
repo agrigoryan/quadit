@@ -1,5 +1,5 @@
 // Small helpers on names that several sources share: status categories,
-// priorities and project keys.
+// priorities, estimates and project keys.
 
 package importer
 
@@ -37,7 +37,18 @@ func category(name string) string {
 }
 
 // priorityNames gives our number for a priority's name elsewhere.
-var priorityNames = map[string]int{"urgent": 1, "high": 2, "medium": 3, "normal": 3, "low": 4}
+var priorityNames = map[string]int{"urgent": 1, "highest": 1, "high": 2, "medium": 3, "normal": 3, "low": 4, "lowest": 4}
+
+// estimateOf reads an estimate as an export writes it: a number of points
+// (cut to a whole one), or a T-shirt size, which stands for its number.
+// Anything else, or nothing, is no estimate.
+func estimateOf(cell string) *int {
+	whole, _, _ := strings.Cut(cell, ".")
+	if n, ok := core.EstimatePoints(whole); ok {
+		return &n
+	}
+	return nil
+}
 
 var keyClean = regexp.MustCompile(`[^A-Z0-9]`)
 
