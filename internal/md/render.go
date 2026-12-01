@@ -53,7 +53,10 @@ func render(b *strings.Builder, blocks []Block, indent string, comments bool) {
 			if bl.Type == "numberedListItem" {
 				child = indent + "   "
 			}
-			if !isList(bl.Type) {
+			// A list item's text runs on over the lines under it up to a
+			// blank line, so only a list or code goes straight under it.
+			first := bl.Children[0].Type
+			if !isList(bl.Type) || !isList(first) && first != "codeBlock" {
 				b.WriteString("\n")
 			}
 			render(b, bl.Children, child, comments)
