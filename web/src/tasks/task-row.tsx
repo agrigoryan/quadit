@@ -203,7 +203,7 @@ export const TaskRow = memo(function TaskRow({
             return label ? <LabelChip key={id} name={label.name} color={label.color} /> : null;
           })}
         </span>
-        {!hide?.epic && epic && <EpicChip name={epic.name} className="max-xl:hidden" />}
+        {!hide?.epic && epic && <EpicChip epic={epic} className="max-xl:hidden" />}
         {scale && task.estimate != null && (
           <EstimateChip value={task.estimate} scale={scale} className="max-sm:hidden" />
         )}

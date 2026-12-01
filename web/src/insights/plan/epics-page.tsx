@@ -6,10 +6,11 @@ import { useNavigate, useParams } from "react-router";
 import { t } from "@/lib/i18n";
 import { useCan } from "@/data/access";
 import { useEpics, useMember, useProjectByKey, useSlug } from "@/data/selectors";
-import { formatDay } from "@/lib/time";
 import type { Epic, Project } from "@/types/core";
 import { usePageTitle } from "@/lib/ui-state";
+import { epicPath } from "@/insights/paths";
 import { DeleteEpic } from "@/insights/plan/delete-epic";
+import { epicDates } from "@/insights/plan/epic-card";
 import { EpicDialog } from "@/insights/plan/epic-dialog";
 import { epicStateName, epicTones, riskLabel, riskOf, type Tally, useTallies } from "@/insights/plan/stats";
 import { PlanRow } from "@/insights/plan/plan-row";
@@ -28,15 +29,6 @@ export function EpicsPage() {
   return project ? <Epics project={project} /> : <NotFoundPage />;
 }
 
-/** "Oct 20 to Dec 18", or the one date there is. */
-function epicDates(epic: Epic): string {
-  if (epic.start_on && epic.target_on)
-    return t("cycles.range", { from: formatDay(epic.start_on), to: formatDay(epic.target_on) });
-  if (epic.target_on) return t("epics.target", { day: formatDay(epic.target_on) });
-  if (epic.start_on) return t("epic.starts", { day: formatDay(epic.start_on) });
-  return "";
-}
-
 function Epics({ project }: { project: Project }) {
   usePageTitle(t("epics.pageTitle", { project: project.name }));
   const slug = useSlug();
@@ -48,7 +40,7 @@ function Epics({ project }: { project: Project }) {
   const [dialog, setDialog] = useState<{ epic?: Epic } | null>(null);
   const [deleting, setDeleting] = useState<Epic | null>(null);
   const readOnly = !useCan().edit(project.id);
-  const pageOf = (id: string) => `/${slug}/p/${project.key}/epics/${id}`;
+  const pageOf = (id: string) => epicPath(slug, project.key, id);
 
   return (
     <div className="flex h-full flex-col">

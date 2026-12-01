@@ -1,12 +1,16 @@
 import { CalendarDays, Gauge, Globe, Hourglass, Layers } from "lucide-react";
+import { Link } from "react-router";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
-import { useMe, useMember, useSubtaskProgress } from "@/data/selectors";
+import { useMe, useMember, useRowEvenIfGone, useSlug, useSubtaskProgress } from "@/data/selectors";
 import { dueLabel } from "@/lib/time";
-import type { Task } from "@/types/core";
+import type { Epic, Task } from "@/types/core";
+import { EpicCard } from "@/insights/plan/epic-card";
+import { epicPath } from "@/insights/paths";
 import { waitsOutside } from "@/tasks/actions";
 import { estimateShort, estimateWords, type Scale } from "@/tasks/estimates";
 import { Avatar } from "@/ui/avatar";
+import { MentionCard } from "@/ui/mention-card";
 import { Tooltip } from "@/ui/tooltip";
 
 /**
@@ -91,17 +95,34 @@ export function EstimateChip({ value, scale, className }: { value: number; scale
   );
 }
 
-export function EpicChip({ name, className }: { name: string; className?: string }) {
-  return (
-    <span
-      className={cx(
-        "inline-flex h-5 max-w-36 shrink-0 items-center gap-1 text-xs text-ink-2 whitespace-nowrap",
-        className,
-      )}
-    >
+/**
+ * The epic a task is in: a link to the epic's page, and a card about the
+ * epic when the pointer rests on it or the keyboard reaches it.
+ */
+export function EpicChip({ epic, className }: { epic: Epic; className?: string }) {
+  const slug = useSlug();
+  const project = useRowEvenIfGone("projects", epic.project_id);
+  const look = (
+    <>
       <Layers className="size-3 shrink-0 text-ink-3" aria-hidden />
-      <span className="truncate">{name}</span>
-    </span>
+      <span className="truncate">{epic.name}</span>
+    </>
+  );
+  const chip = "inline-flex h-5 max-w-36 shrink-0 items-center gap-1 text-xs text-ink-2 whitespace-nowrap";
+  if (!project) return <span className={cx(chip, className)}>{look}</span>;
+  return (
+    <MentionCard
+      mention={
+        <Link
+          to={epicPath(slug, project.key, epic.id)}
+          className={cx(chip, "rounded-sm underline-offset-2 hover:text-ink hover:underline", className)}
+        >
+          {look}
+        </Link>
+      }
+    >
+      <EpicCard epic={epic} />
+    </MentionCard>
   );
 }
 
