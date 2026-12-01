@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // A project's mark (ui/project-glyph.tsx), drawn through ui/icon.tsx: one of
-// the workspace's own emoji as its image, else an emoji on the project's
-// colour, else the first letters of its key, as for an icon from before
+// the workspace's own emoji as its image, else an emoji as it is, else the
+// first letters of its key on the project's colour, as for an icon from before
 // that is not an emoji, a custom emoji in the trash, or an image that does
 // not load.
 
@@ -32,10 +32,16 @@ it("shows the key's first letters without an icon", () => {
   expect(glyph().textContent).toBe("SV");
 });
 
-it("shows the project's emoji on its colour", () => {
+it("shows the project's emoji as it is, with no colour behind it", () => {
   const mark = glyph("🦁");
   expect(mark.textContent).toBe("🦁");
-  expect(mark.style.background).toBe("rgb(52, 81, 224)");
+  expect(mark.querySelector("[style]")).toBeNull();
+});
+
+it("puts only the letters on the project's colour", () => {
+  const letters = glyph().querySelector("[style]") as HTMLElement;
+  expect(letters.textContent).toBe("SV");
+  expect(letters.style.background).toBe("rgb(52, 81, 224)");
 });
 
 it("shows an emoji made of several code points whole", () => {
