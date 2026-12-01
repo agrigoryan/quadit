@@ -14,13 +14,13 @@ var (
 	jiraCodeOpen = regexp.MustCompile(`^\s*\{(code|noformat)(?::([^}]*))?\}(.*)$`)
 	jiraHeading  = regexp.MustCompile(`^h([1-6])\.\s+(.*)$`)
 	jiraList     = regexp.MustCompile(`^([*#]+|-)\s+(.*)$`)
+	jiraMono     = regexp.MustCompile(`\{\{(.+?)\}\}`)
 	// Inline marks open at the start of a line or after a space or a
 	// bracket, so that snake_case and 2*3*4 stay as they are.
 	jiraInline = []struct {
 		re   *regexp.Regexp
 		with string
 	}{
-		{regexp.MustCompile(`\{\{(.+?)\}\}`), "`$1`"},
 		{regexp.MustCompile(`\[([^|\]]+)\|([^\]]+)\]`), "[$1]($2)"},
 		{regexp.MustCompile(`\[((?:https?|mailto):[^\]|]+)\]`), "<$1>"},
 		{regexp.MustCompile(`(^|[\s(\[])\*([^*\s](?:[^*]*[^*\s])?)\*`), "$1**$2**"},
@@ -50,12 +50,15 @@ func jiraMarkdown(wiki string) string {
 				continue
 			}
 		}
-		before, _, closed := strings.Cut(line, closer)
+		before, after, closed := strings.Cut(line, closer)
 		if before != "" || !closed {
 			out = append(out, before)
 		}
 		if closed {
 			out, closer = append(out, "```"), ""
+			if after = strings.TrimSpace(after); after != "" {
+				out = append(out, jiraLine(after))
+			}
 		}
 	}
 	if closer != "" {
@@ -79,10 +82,22 @@ func jiraLine(line string) string {
 	return jiraInlineMarks(line)
 }
 
-// jiraInlineMarks turns the marks within a line into Markdown.
+// jiraInlineMarks turns the marks within a line into Markdown. What is
+// between {{ and }} is code, kept as it is.
 func jiraInlineMarks(text string) string {
-	for _, mark := range jiraInline {
-		text = mark.re.ReplaceAllString(text, mark.with)
+	marks := func(text string) string {
+		for _, mark := range jiraInline {
+			text = mark.re.ReplaceAllString(text, mark.with)
+		}
+		return text
 	}
-	return text
+	var out strings.Builder
+	for {
+		at := jiraMono.FindStringSubmatchIndex(text)
+		if at == nil {
+			return out.String() + marks(text)
+		}
+		out.WriteString(marks(text[:at[0]]) + "`" + text[at[2]:at[3]] + "`")
+		text = text[at[1]:]
+	}
 }
