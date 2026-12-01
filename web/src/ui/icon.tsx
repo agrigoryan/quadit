@@ -6,6 +6,7 @@
 
 import { type ReactNode, useState } from "react";
 import { useRow } from "@/data/selectors";
+import { cx } from "@/lib/cx";
 import { isEmoji } from "@/lib/emoji";
 import type { CustomEmoji } from "@/types/core";
 
@@ -36,6 +37,17 @@ export const drawsIcon = (icon: string | undefined, custom: CustomEmoji | undefi
  */
 export const projectIcon = (icon: string | undefined) =>
   icon && (isCustomIcon(icon) || isEmoji(icon)) ? icon : undefined;
+
+/** An icon inline with a title (a database row's), the size of a letter; nothing when it draws nothing. */
+export function InlineIcon({ icon, className }: { icon: string | undefined; className?: string }) {
+  const custom = useCustomEmojiOf(icon);
+  if (!drawsIcon(icon, custom)) return null;
+  return (
+    <span className={cx("inline-flex size-[1.1em] shrink-0 items-center justify-center align-[-0.15em]", className)}>
+      <IconValue icon={icon} />
+    </span>
+  );
+}
 
 interface Props {
   icon: string | undefined;

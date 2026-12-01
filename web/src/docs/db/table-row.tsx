@@ -10,6 +10,7 @@ import { Cell, CellInput } from "@/docs/db/cell";
 import type { Value } from "@/docs/db/formula";
 import { TITLE_WIDTH } from "@/docs/db/prop-meta";
 import type { DBProperty, Doc } from "@/types/docs";
+import { InlineIcon } from "@/ui/icon";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/ui/menu";
 import { docPath } from "@/nav/page-link";
 
@@ -96,7 +97,7 @@ export const TableRow = memo(function TableRow({
             className={cx("flex min-h-8 w-full min-w-0 items-center gap-1 pr-1 pl-2", !readOnly && "cursor-text")}
             onClick={() => onEditing(row.id, TITLE, true)}
           >
-            {row.icon && <span className="shrink-0">{row.icon}</span>}
+            <InlineIcon icon={row.icon} />
             <span className={cx("min-w-0 flex-1 truncate text-sm font-medium", !row.title && "font-normal text-ink-3")}>
               {row.title || t("db.untitled")}
             </span>

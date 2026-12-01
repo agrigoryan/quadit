@@ -4,6 +4,7 @@ import { CellValue, CheckMark } from "@/docs/db/cell-value";
 import type { Value } from "@/docs/db/formula";
 import { PropIcon } from "@/docs/db/prop-meta";
 import type { DBProperty, Doc } from "@/types/docs";
+import { InlineIcon } from "@/ui/icon";
 
 const isBlank = (v: Value | undefined) =>
   v === undefined || v === null || v === "" || v === false || (Array.isArray(v) && v.length === 0);
@@ -29,7 +30,7 @@ export function RowCardBody({ row, cells, props, className }: Props) {
   return (
     <div className={className}>
       <p className={cx("line-clamp-3 text-sm leading-[1.35] font-medium", !row.title && "font-normal text-ink-3")}>
-        {row.icon && <span className="mr-1">{row.icon}</span>}
+        <InlineIcon icon={row.icon} className="mr-1" />
         {row.title || t("db.untitled")}
       </p>
       {filled.length > 0 && (
