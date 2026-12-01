@@ -7,10 +7,10 @@
 import { useState } from "react";
 import { Settings } from "lucide-react";
 import { Link, useParams } from "react-router";
-import { useCan } from "@/data/access";
+import { mayBeGivenWork, useCan } from "@/data/access";
 import { useLive } from "@/data/live";
 import { send } from "@/data/mutate";
-import { useMembers, useProjectByKey, useSlug } from "@/data/selectors";
+import { useMember, useMembers, useProjectByKey, useSlug } from "@/data/selectors";
 import { t } from "@/lib/i18n";
 import { usePageTitle } from "@/lib/ui-state";
 import { EpicsPanel } from "@/insights/dashboard/epics-panel";
@@ -95,7 +95,11 @@ const NOBODY = "none";
 function Header({ project }: { project: Project }) {
   const [editing, setEditing] = useState(false);
   const members = useMembers();
+  const lead = useMember(project.lead_id);
   const admin = useCan().administer;
+  // The lead is picked from those active here; one who is no longer is still named until another is picked.
+  const choices = members.filter((m) => !m.suspended_at && mayBeGivenWork(m, project.id));
+  if (lead && !choices.includes(lead)) choices.push(lead);
   /** A change to the project, shown at once; `shown` is the same change as the row has it (null clears a field). */
   const update = (
     args: Omit<Changes["project.update"], "id">,
@@ -130,7 +134,7 @@ function Header({ project }: { project: Project }) {
         <Select
           items={[
             { id: NOBODY, label: t("project.home.noLead"), icon: <Avatar member={undefined} size="xs" /> },
-            ...members.map((m) => ({
+            ...choices.map((m) => ({
               id: m.user_id,
               label: m.name,
               icon: <Avatar member={m} size="xs" />,

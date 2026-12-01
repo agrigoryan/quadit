@@ -254,3 +254,23 @@ it("leaves out an agent kept to another project, however it listens", async () =
   expect(people.getByText("Coder")).toBeTruthy();
   expect(people.queryByText("Scout")).toBeNull();
 });
+
+it("offers as lead only members who are active and may read the project, and still names a lead who is not", async () => {
+  const away = { user_id: "u3", role: "member", name: "Sam", kind: "person", handle: "sam", suspended_at: 5 } as Member;
+  const other = {
+    user_id: "u4",
+    role: "member",
+    name: "Kai",
+    kind: "person",
+    handle: "kai",
+    scope: { projects: ["p2"] },
+  } as Member;
+  show({ ...savanna, lead_id: "u3" }, { members: [away, other] }, nothing);
+  const lead = screen.getByRole("button", { name: "Lead" });
+  expect(lead.textContent).toContain("Sam");
+  await userEvent.click(lead);
+  const names = screen.getAllByRole("option").map((option) => option.textContent);
+  expect(names).toEqual(expect.arrayContaining([expect.stringContaining("Lena"), expect.stringContaining("Coder")]));
+  expect(names.some((name) => name?.includes("Kai"))).toBe(false);
+  expect(names.filter((name) => name?.includes("Sam"))).toHaveLength(1);
+});
