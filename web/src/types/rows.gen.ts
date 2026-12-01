@@ -125,6 +125,7 @@ export interface Comment {
   id: string;
   task_id?: string;
   doc_id?: string;
+  epic_id?: string;
   subject_type: string;
   subject_id: string;
   kind: string;
@@ -285,6 +286,7 @@ export interface Epic {
   name: string;
   description?: string;
   state: string;
+  priority: number;
   lead_id?: string;
   color?: string;
   icon?: string;
@@ -455,6 +457,7 @@ export interface Notification {
   actor_id: string;
   task_id?: string;
   doc_id?: string;
+  epic_id?: string;
   entity_type?: string;
   entity_id?: string;
   title?: string;
@@ -760,6 +763,7 @@ export interface TaskLabel {
 export interface TaskLink {
   id: string;
   task_id: string;
+  epic_id?: string;
   kind: string;
   url?: string;
   title?: string;

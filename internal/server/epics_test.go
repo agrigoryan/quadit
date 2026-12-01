@@ -28,6 +28,7 @@ func TestTheEpicRead(t *testing.T) {
 		epic := s.change(t, s.owner, "", "epic.create", M{"project": "SVA", "name": "Combat", "description": "Swords and lasers.", "priority": "high",
 			"lead": "@aram", "state": "active", "start_on": day(-10), "target_on": day(20)})["ref"].(string)
 		alpha := s.change(t, s.owner, "", "milestone.create", M{"epic": epic, "name": "Alpha", "target_on": day(-1)})["ref"].(string)
+		s.change(t, s.owner, "", "milestone.create", M{"epic": "Combat", "name": "Gamma", "target_on": day(9)})
 		s.change(t, s.owner, "", "milestone.create", M{"epic": epic, "name": "Beta", "target_on": day(5)})
 		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Sword", "epic": epic, "milestone": alpha, "status": "Done"})
 		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Laser", "epic": epic, "status": "In Progress", "assignee": "@aram"})
@@ -61,8 +62,8 @@ func TestTheEpicRead(t *testing.T) {
 			if got.Total != 3 || got.Done != 1 || got.Started != 1 {
 				t.Errorf("progress %d of %d done, %d started; want 1 of 3, 1", got.Done, got.Total, got.Started)
 			}
-			if len(got.Milestones) != 2 || got.Milestones[0].Done != 1 || got.Milestones[0].Next || !got.Milestones[1].Next {
-				t.Errorf("milestones %+v; want Alpha done and past, Beta next", got.Milestones)
+			if len(got.Milestones) != 3 || got.Milestones[0].Done != 1 || got.Milestones[0].Next || got.Milestones[1].Next || !got.Milestones[2].Next {
+				t.Errorf("milestones %+v; want Alpha done and past, Beta (sooner than Gamma, though after it) next", got.Milestones)
 			}
 			if got.Open != 2 || len(got.OpenTasks) != 2 || got.OpenTasks[0].Title != "Laser" || got.OpenTasks[0].Status != "In Progress" || got.OpenTasks[0].Assignee != "@aram" {
 				t.Errorf("open tasks %d: %+v", got.Open, got.OpenTasks)

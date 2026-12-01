@@ -48,6 +48,9 @@ api GET /api/v1/w/{workspace}/docs/{id}/comments
 api GET /api/v1/w/{workspace}/docs/{id}/rows
 api GET /api/v1/w/{workspace}/docs/{id}/versions
 api GET /api/v1/w/{workspace}/docs/{id}/versions/{version}
+api GET /api/v1/w/{workspace}/epics/{ref}
+api GET /api/v1/w/{workspace}/epics/{ref}/activity
+api GET /api/v1/w/{workspace}/epics/{ref}/chart
 api GET /api/v1/w/{workspace}/events
 api GET /api/v1/w/{workspace}/events/stream
 api GET /api/v1/w/{workspace}/export
@@ -176,6 +179,7 @@ change comment.create arg decision
 change comment.create arg doc
 change comment.create arg end
 change comment.create arg end_block
+change comment.create arg epic
 change comment.create arg evidence
 change comment.create arg id
 change comment.create arg kind
@@ -309,6 +313,7 @@ change epic.create arg icon
 change epic.create arg id
 change epic.create arg lead
 change epic.create arg name
+change epic.create arg priority
 change epic.create arg project
 change epic.create arg rank
 change epic.create arg start_on
@@ -325,6 +330,7 @@ change epic.update arg icon
 change epic.update arg id
 change epic.update arg lead
 change epic.update arg name
+change epic.update arg priority
 change epic.update arg rank
 change epic.update arg start_on
 change epic.update arg state
@@ -365,6 +371,7 @@ change link.remove arg id
 change link.set
 change link.set arg checks
 change link.set arg data
+change link.set arg epic
 change link.set arg id
 change link.set arg kind
 change link.set arg ref
@@ -735,6 +742,7 @@ cli delete
 cli do
 cli doc
 cli docs
+cli epic
 cli events
 cli import
 cli inbox
@@ -819,6 +827,9 @@ mcp doc arg full
 mcp doc arg id
 mcp doc arg resolved
 mcp docs
+mcp epic
+mcp epic arg epic
+mcp epic arg project
 mcp events
 mcp events arg after
 mcp events arg cursor

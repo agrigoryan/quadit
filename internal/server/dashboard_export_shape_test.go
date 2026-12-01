@@ -643,7 +643,7 @@ data/members.json | deflated | 843 | 204b799549f9013aa666f436aac76769af74f40578a
 data/projects.json | deflated | 420 | 9df278ce738534671e2c379298b7a14547f7fdbe2357ab903c9bd41cad42ffa1
 data/statuses.json | deflated | 2376 | bad8666af8d56c6b7f67ff39ebe3aa4a54ac76370e1c9254a688295ee0177c18
 data/labels.json | deflated | 186 | 5afec1d856b7b74c848122bcaca2602a31349fc6eadf9b5f9e51944c3f7e81f2
-data/epics.json | deflated | 434 | 90027cc39c7286519cdc0db8cd6db9b1b459f9c6370a24cfc5fc932d6e600f58
+data/epics.json | deflated | 468 | 5f77caf2c374b09e22893072facc19273afa80689f3698f40475db554b370231
 data/milestones.json | deflated | 3 | 37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570
 data/cycles.json | deflated | 3 | 37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570
 data/decisions.json | deflated | 705 | 0e2fce5956f1179076d4ae847073291fb700c47204b67b6e3d5794a4ef7e260a
@@ -659,7 +659,7 @@ data/properties.json | deflated | 397 | be182b84fd472a4df5f7d24cde2617677310c71a
 data/preferences.json | deflated | 134 | 24085cc7c3325fa74f3db6d810f23fc525110007139aca3048b1ddb24680ee02
 data/views.json | deflated | 3 | 37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570
 data/tasks.json | deflated | 2312 | e3f0e10264f8fd8d9f14defa6a7f07c18ab66c84dc0599a042c7731db627a68b
-data/events.json | deflated | 39088 | 9504642d6549791fdaca759aaddf14faef0cb4ea7c9cb04a847e8dcd227bc1ff
+data/events.json | deflated | 39120 | 57b06aaf308fb863aa5b227ebe82a42521bdab00cfb8f7ea3658840e4c1b0cae
 tasks/SVA/SVA-1 Boss design.md | deflated | 731 | 5d296083ad02d6137e3286fcbd56d91dabae98b173d0bb44f46e3d86e43dafef
 tasks/SVA/SVA-2 Boss music.md | deflated | 139 | d991d93cc46ce7ed7bea1d59521d4a9f5d5ba75d5747e9e5316bd34fbd30250e
 tasks/SVA/SVA-3 Explosion effect.md | deflated | 176 | 34046b56614aed05d3b99776206bf73d6dea854f8a1079c9637db83e6d8cc8a1

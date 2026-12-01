@@ -7,6 +7,8 @@ export type Epic = {
   name: string;
   description?: string;
   state: "planned" | "active" | "paused" | "done" | "canceled";
+  /** 0 none, 1 urgent … 4 low, as a task's. */
+  priority: number;
   lead_id?: string;
   color?: string;
   icon?: string;
@@ -119,6 +121,8 @@ export type Notification = {
   task_id?: string;
   /** Set on an item about a page. */
   doc_id?: string;
+  /** Set on an item about an epic: a change to it or its milestones, a comment on it. */
+  epic_id?: string;
   entity_type?: string;
   entity_id?: string;
   title?: string;
@@ -132,7 +136,9 @@ export type Notification = {
 
 export type TaskLink = {
   id: string;
+  /** "" on an epic's link (epic_id): a url or a page, one of its resources. */
   task_id: string;
+  epic_id?: string;
   kind: "branch" | "commit" | "pr" | "issue" | "url" | "doc";
   url?: string;
   title?: string;

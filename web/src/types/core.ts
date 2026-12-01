@@ -224,6 +224,8 @@ export type Comment = {
   task_id?: string;
   /** Set on a comment on a page or one of its blocks. */
   doc_id?: string;
+  /** Set on a comment on an epic. */
+  epic_id?: string;
   subject_type: SubjectType;
   subject_id: string;
   kind: "comment" | "result";

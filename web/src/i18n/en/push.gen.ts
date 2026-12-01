@@ -8,6 +8,7 @@ export const push = {
   "push.assigned": "{who} assigned you {title}",
   "push.comment": "{who} commented on {title}",
   "push.decision_asked": "{who} asked you a question in {title}",
+  "push.epic_changed": "{who} changed {title}",
   "push.mentioned": "{who} mentioned you in {title}",
   "push.not_needed": "{who} closed your question in {title} as no longer needed",
   "push.picked": "{who} answered your question in {title}",

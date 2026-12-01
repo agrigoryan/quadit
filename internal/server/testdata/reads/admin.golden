@@ -116,7 +116,7 @@ agent.update (admin): id (required), name, description, avatar, responsible, sco
 attachment.add (member): id, file (required), role, caption, task, comment, decision, option, doc
 attachment.remove (member): id (required)
 attachment.restore (member): id (required)
-comment.create (member): id, task, doc, body (required), decision, option, block, parent, quote, start, end, end_block, occurrence, kind, evidence, attachments, waiting_on, waiting_on_note, session
+comment.create (member): id, task, doc, epic, body (required), decision, option, block, parent, quote, start, end, end_block, occurrence, kind, evidence, attachments, waiting_on, waiting_on_note, session
 comment.delete (member): id (required)
 comment.update (member): id (required), body, resolved
 cycle.create (member): id, project (required), name, starts_on (required), ends_on (required)
@@ -141,10 +141,10 @@ doc.revert (member): doc (required), version (required)
 doc.snapshot (member): doc (required), label
 doc.update (member): id (required), title, icon, cover, parent, rank, project, private, shared_with, archived, props
 doc.write (member): doc (required), markdown, mode
-epic.create (member): id, project (required), name (required), description, state, lead, color, icon, start_on, target_on, rank
+epic.create (member): id, project (required), name (required), description, state, priority, lead, color, icon, start_on, target_on, rank
 epic.delete (member): id (required)
 epic.restore (member): id (required)
-epic.update (member): id (required), name, description, state, lead, color, icon, start_on, target_on, rank
+epic.update (member): id (required), name, description, state, priority, lead, color, icon, start_on, target_on, rank
 integration.create (admin): id, kind, name, project, config, secret, active
 integration.delete (admin): id (required)
 integration.update (admin): id, kind, name, project, config, secret, active
@@ -152,7 +152,7 @@ label.create (member): id, name (required), color, description, project
 label.delete (admin): id (required)
 label.update (admin): id (required), name, color, description
 link.remove (member): id (required)
-link.set (member): id, task (required), kind (required), url, title, repo, ref, state, checks, data
+link.set (member): id, task, epic, kind (required), url, title, repo, ref, state, checks, data
 member.add (admin): user (required), handle, role, title, scope
 member.remove (admin): id (required)
 member.update (admin): id (required), role, handle, title, suspended, scope
@@ -213,7 +213,7 @@ webhook.delete (admin): id (required)
 webhook.update (admin): id (required), name, url, secret, event_types, project, for, active
 workspace.delete (owner): confirm (required)
 workspace.update (admin): name, icon, settings
-surface: 3.1 (within 3.x nothing is removed or renamed)
+surface: 3.2 (within 3.x nothing is removed or renamed)
 
 === GET /api/v1/version
 200
@@ -223,7 +223,7 @@ surface: 3.1 (within 3.x nothing is removed or renamed)
   "inset": 1
  },
  "name": "quadit",
- "surface": "3.1",
+ "surface": "3.2",
  "version": "test"
 }
 
@@ -10649,6 +10649,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "id": "<epic Boss fight>",
      "lead_id": "<@aram>",
      "name": "Boss fight",
+     "priority": 0,
      "project_id": "<project SVA>",
      "rank": "00000000sg",
      "state": "planned",
@@ -10660,8 +10661,8 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
    "entity_id": "<epic Boss fight>",
    "entity_type": "epic",
    "project_id": "<project SVA>",
-   "scope_id": "<project SVA>",
-   "scope_type": "project",
+   "scope_id": "<epic Boss fight>",
+   "scope_type": "epic",
    "seq": 55,
    "type": "epic.created"
   },
@@ -10676,6 +10677,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "description": "Keys and backups.",
      "id": "<epic Hardening>",
      "name": "Hardening",
+     "priority": 0,
      "project_id": "<project OPS>",
      "rank": "00000000sg",
      "state": "planned",
@@ -10686,8 +10688,8 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
    "entity_id": "<epic Hardening>",
    "entity_type": "epic",
    "project_id": "<project OPS>",
-   "scope_id": "<project OPS>",
-   "scope_type": "project",
+   "scope_id": "<epic Hardening>",
+   "scope_type": "epic",
    "seq": 56,
    "type": "epic.created"
   },
@@ -10701,6 +10703,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "created_by": "<@aram>",
      "id": "<epic Scrapped>",
      "name": "Scrapped",
+     "priority": 0,
      "project_id": "<project SVA>",
      "rank": "i",
      "state": "planned",
@@ -10711,8 +10714,8 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
    "entity_id": "<epic Scrapped>",
    "entity_type": "epic",
    "project_id": "<project SVA>",
-   "scope_id": "<project SVA>",
-   "scope_type": "project",
+   "scope_id": "<epic Scrapped>",
+   "scope_type": "epic",
    "seq": 57,
    "type": "epic.created"
   },
@@ -10734,8 +10737,8 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
    "entity_id": "<milestone Alpha>",
    "entity_type": "milestone",
    "project_id": "<project SVA>",
-   "scope_id": "<project SVA>",
-   "scope_type": "project",
+   "scope_id": "<epic Boss fight>",
+   "scope_type": "epic",
    "seq": 58,
    "type": "milestone.created"
   },
@@ -10756,8 +10759,8 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
    "entity_id": "<milestone Audit>",
    "entity_type": "milestone",
    "project_id": "<project OPS>",
-   "scope_id": "<project OPS>",
-   "scope_type": "project",
+   "scope_id": "<epic Hardening>",
+   "scope_type": "epic",
    "seq": 59,
    "type": "milestone.created"
   },
@@ -10778,8 +10781,8 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
    "entity_id": "<milestone Dropped>",
    "entity_type": "milestone",
    "project_id": "<project SVA>",
-   "scope_id": "<project SVA>",
-   "scope_type": "project",
+   "scope_id": "<epic Scrapped>",
+   "scope_type": "epic",
    "seq": 60,
    "type": "milestone.created"
   },
@@ -10800,8 +10803,8 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
    "entity_id": "<milestone Removed>",
    "entity_type": "milestone",
    "project_id": "<project SVA>",
-   "scope_id": "<project SVA>",
-   "scope_type": "project",
+   "scope_id": "<epic Boss fight>",
+   "scope_type": "epic",
    "seq": 61,
    "type": "milestone.created"
   },
@@ -10821,8 +10824,8 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
    "entity_id": "<milestone Removed>",
    "entity_type": "milestone",
    "project_id": "<project SVA>",
-   "scope_id": "<project SVA>",
-   "scope_type": "project",
+   "scope_id": "<epic Boss fight>",
+   "scope_type": "epic",
    "seq": 62,
    "type": "milestone.deleted"
   },
@@ -10842,8 +10845,8 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
    "entity_id": "<epic Scrapped>",
    "entity_type": "epic",
    "project_id": "<project SVA>",
-   "scope_id": "<project SVA>",
-   "scope_type": "project",
+   "scope_id": "<epic Scrapped>",
+   "scope_type": "epic",
    "seq": 63,
    "type": "epic.deleted"
   },
@@ -19437,6 +19440,7 @@ seq: 281
    "id": "<epic Boss fight>",
    "lead_id": "<@aram>",
    "name": "Boss fight",
+   "priority": 0,
    "project_id": "<project SVA>",
    "rank": "00000000sg",
    "state": "planned",
@@ -19450,6 +19454,7 @@ seq: 281
    "description": "Keys and backups.",
    "id": "<epic Hardening>",
    "name": "Hardening",
+   "priority": 0,
    "project_id": "<project OPS>",
    "rank": "00000000sg",
    "state": "planned",
@@ -21484,6 +21489,7 @@ seq: 281
    "id": "<epic Boss fight>",
    "lead_id": "<@aram>",
    "name": "Boss fight",
+   "priority": 0,
    "project_id": "<project SVA>",
    "rank": "00000000sg",
    "state": "planned",
@@ -21497,6 +21503,7 @@ seq: 281
    "description": "Keys and backups.",
    "id": "<epic Hardening>",
    "name": "Hardening",
+   "priority": 0,
    "project_id": "<project OPS>",
    "rank": "00000000sg",
    "state": "planned",
@@ -25131,6 +25138,7 @@ last  id=<label last>
    "id": "<epic Boss fight>",
    "lead_id": "<@aram>",
    "name": "Boss fight",
+   "priority": 0,
    "project_id": "<project SVA>",
    "rank": "00000000sg",
    "state": "planned",
@@ -25144,6 +25152,7 @@ last  id=<label last>
    "description": "Keys and backups.",
    "id": "<epic Hardening>",
    "name": "Hardening",
+   "priority": 0,
    "project_id": "<project OPS>",
    "rank": "00000000sg",
    "state": "planned",
@@ -25168,6 +25177,7 @@ Hardening  planned  id=<epic Hardening>
    "deleted_at": 1700000000000,
    "id": "<epic Scrapped>",
    "name": "Scrapped",
+   "priority": 0,
    "project_id": "<project SVA>",
    "rank": "i",
    "state": "planned",
@@ -26560,6 +26570,7 @@ stale  Stale  id=<view Stale>
    "id": "<epic Boss fight>",
    "lead_id": "<@aram>",
    "name": "Boss fight",
+   "priority": 0,
    "project_id": "<project SVA>",
    "rank": "00000000sg",
    "state": "planned",
@@ -26580,6 +26591,7 @@ stale  Stale  id=<view Stale>
    "description": "Keys and backups.",
    "id": "<epic Hardening>",
    "name": "Hardening",
+   "priority": 0,
    "project_id": "<project OPS>",
    "rank": "00000000sg",
    "state": "planned",
@@ -32191,98 +32203,126 @@ OPS Done: 1
    "done": 0,
    "points": 0,
    "points_done": 0,
-   "scope": 0
+   "points_started": 0,
+   "scope": 0,
+   "started": 0
   },
   {
    "date": "<day-2>",
    "done": 0,
    "points": 0,
    "points_done": 0,
-   "scope": 0
+   "points_started": 0,
+   "scope": 0,
+   "started": 0
   },
   {
    "date": "<day-1>",
    "done": 0,
    "points": 0,
    "points_done": 0,
-   "scope": 0
+   "points_started": 0,
+   "scope": 0,
+   "started": 0
   },
   {
    "date": "<day+0>",
    "done": 0,
    "points": 3,
    "points_done": 0,
-   "scope": 1
+   "points_started": 3,
+   "scope": 1,
+   "started": 1
   },
   {
    "date": "<day+1>",
    "done": 0,
    "points": 0,
    "points_done": 0,
-   "scope": -1
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
   },
   {
    "date": "<day+2>",
    "done": 0,
    "points": 0,
    "points_done": 0,
-   "scope": -1
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
   },
   {
    "date": "<day+3>",
    "done": 0,
    "points": 0,
    "points_done": 0,
-   "scope": -1
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
   },
   {
    "date": "<day+4>",
    "done": 0,
    "points": 0,
    "points_done": 0,
-   "scope": -1
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
   },
   {
    "date": "<day+5>",
    "done": 0,
    "points": 0,
    "points_done": 0,
-   "scope": -1
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
   },
   {
    "date": "<day+6>",
    "done": 0,
    "points": 0,
    "points_done": 0,
-   "scope": -1
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
   },
   {
    "date": "<day+7>",
    "done": 0,
    "points": 0,
    "points_done": 0,
-   "scope": -1
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
   },
   {
    "date": "<day+8>",
    "done": 0,
    "points": 0,
    "points_done": 0,
-   "scope": -1
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
   },
   {
    "date": "<day+9>",
    "done": 0,
    "points": 0,
    "points_done": 0,
-   "scope": -1
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
   },
   {
    "date": "<day+10>",
    "done": 0,
    "points": 0,
    "points_done": 0,
-   "scope": -1
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
   }
  ],
  "done": 0,
@@ -32307,49 +32347,63 @@ OPS Done: 1
    "done": 0,
    "points": 0,
    "points_done": 0,
-   "scope": 0
+   "points_started": 0,
+   "scope": 0,
+   "started": 0
   },
   {
    "date": "<day+0>",
    "done": 0,
    "points": 1,
    "points_done": 0,
-   "scope": 1
+   "points_started": 0,
+   "scope": 1,
+   "started": 0
   },
   {
    "date": "<day+1>",
    "done": 0,
    "points": 0,
    "points_done": 0,
-   "scope": -1
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
   },
   {
    "date": "<day+2>",
    "done": 0,
    "points": 0,
    "points_done": 0,
-   "scope": -1
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
   },
   {
    "date": "<day+3>",
    "done": 0,
    "points": 0,
    "points_done": 0,
-   "scope": -1
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
   },
   {
    "date": "<day+4>",
    "done": 0,
    "points": 0,
    "points_done": 0,
-   "scope": -1
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
   },
   {
    "date": "<day+5>",
    "done": 0,
    "points": 0,
    "points_done": 0,
-   "scope": -1
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
   }
  ],
  "done": 0,
@@ -32371,6 +32425,662 @@ OPS Done: 1
  "error": {
   "code": "not_found",
   "message": "cycle not found"
+ }
+}
+
+=== GET /api/v1/w/games/epics/<epic Boss fight>
+200
+{
+ "comments": [],
+ "description": "The last level.",
+ "done": 1,
+ "id": "<epic Boss fight>",
+ "lead": "@aram",
+ "milestones": [
+  {
+   "done": 0,
+   "id": "<milestone Alpha>",
+   "name": "Alpha",
+   "next": true,
+   "target_on": "<day+14>",
+   "total": 1
+  }
+ ],
+ "name": "Boss fight",
+ "open": 2,
+ "open_tasks": [
+  {
+   "assignee": "@artist",
+   "key": "SVA-1",
+   "status": "In Progress",
+   "title": "Boss design"
+  },
+  {
+   "assignee": "@bea",
+   "key": "SVA-2",
+   "status": "Todo",
+   "title": "Explosion effect"
+  }
+ ],
+ "points": 6,
+ "points_done": 2,
+ "project": "SVA",
+ "resources": [],
+ "started": 1,
+ "state": "planned",
+ "target_on": "<day+30>",
+ "total": 3
+}
+
+=== GET /api/v1/w/games/epics/<epic Boss fight>?format=text
+200
+Boss fight  (epic <epic Boss fight>, project SVA)
+planned, lead @aram, target <day+30>
+progress: 1 of 3 done, 1 started; 2 of 6 points done
+
+The last level.
+
+--- milestones
+Alpha (<day+14>): 0 of 1 done  <- next
+
+--- open tasks: 2
+SVA-1  [In Progress]  Boss design  @artist
+SVA-2  [Todo]  Explosion effect  @bea
+
+=== GET /api/v1/w/games/epics/<epic Boss fight>?raw=1
+200
+{
+ "attachments": [],
+ "comments": [],
+ "epic": {
+  "created_at": 1700000000000,
+  "created_by": "<@aram>",
+  "description": "The last level.",
+  "id": "<epic Boss fight>",
+  "lead_id": "<@aram>",
+  "name": "Boss fight",
+  "priority": 0,
+  "project_id": "<project SVA>",
+  "rank": "00000000sg",
+  "state": "planned",
+  "target_on": "<day+30>",
+  "updated_at": 1700000000000,
+  "updated_seq": 55
+ },
+ "links": []
+}
+
+=== GET /api/v1/w/games/epics/hardening
+200
+{
+ "comments": [],
+ "description": "Keys and backups.",
+ "done": 0,
+ "id": "<epic Hardening>",
+ "milestones": [
+  {
+   "done": 0,
+   "id": "<milestone Audit>",
+   "name": "Audit",
+   "total": 1
+  }
+ ],
+ "name": "Hardening",
+ "open": 2,
+ "open_tasks": [
+  {
+   "assignee": "@aram",
+   "key": "OPS-1",
+   "status": "Todo",
+   "title": "Rotate keys"
+  },
+  {
+   "assignee": "@ops",
+   "key": "OPS-2",
+   "status": "Todo",
+   "title": "Back up nightly"
+  }
+ ],
+ "project": "OPS",
+ "resources": [],
+ "started": 0,
+ "state": "planned",
+ "total": 2
+}
+
+=== GET /api/v1/w/games/epics/Hardening?format=text
+200
+Hardening  (epic <epic Hardening>, project OPS)
+planned
+progress: 0 of 2 done, 0 started
+
+Keys and backups.
+
+--- milestones
+Audit: 0 of 1 done
+
+--- open tasks: 2
+OPS-1  [Todo]  Rotate keys  @aram
+OPS-2  [Todo]  Back up nightly  @ops
+
+=== GET /api/v1/w/games/epics/<epic Scrapped>
+404
+{
+ "error": {
+  "code": "not_found",
+  "message": "epic not found"
+ }
+}
+
+=== GET /api/v1/w/games/epics/Nope
+404
+{
+ "error": {
+  "allowed": [
+   "Boss fight",
+   "Hardening"
+  ],
+  "code": "not_found",
+  "field": "epic",
+  "message": "no epic \"Nope\""
+ }
+}
+
+=== GET /api/v1/w/games/epics/Boss%20fight?project=OPS
+404
+{
+ "error": {
+  "allowed": [
+   "Hardening"
+  ],
+  "code": "not_found",
+  "field": "epic",
+  "message": "no epic \"Boss fight\""
+ }
+}
+
+=== GET /api/v1/w/games/epics/<epic Boss fight>/activity
+200
+{
+ "events": [
+  {
+   "actor_id": "<@aram>",
+   "at": 1700000000000,
+   "change_id": "<id #249>",
+   "data": {
+    "changes": {
+     "deleted_at": {
+      "from": null,
+      "to": 1700000000000
+     }
+    },
+    "id": "<milestone Removed>"
+   },
+   "entity_id": "<milestone Removed>",
+   "entity_type": "milestone",
+   "project_id": "<project SVA>",
+   "scope_id": "<epic Boss fight>",
+   "scope_type": "epic",
+   "seq": 62,
+   "type": "milestone.deleted"
+  },
+  {
+   "actor_id": "<@aram>",
+   "at": 1700000000000,
+   "change_id": "<id #248>",
+   "data": {
+    "row": {
+     "created_at": 1700000000000,
+     "epic_id": "<epic Boss fight>",
+     "id": "<milestone Removed>",
+     "name": "Removed",
+     "rank": "i",
+     "updated_seq": 61
+    }
+   },
+   "entity_id": "<milestone Removed>",
+   "entity_type": "milestone",
+   "project_id": "<project SVA>",
+   "scope_id": "<epic Boss fight>",
+   "scope_type": "epic",
+   "seq": 61,
+   "type": "milestone.created"
+  },
+  {
+   "actor_id": "<@aram>",
+   "at": 1700000000000,
+   "change_id": "<id #245>",
+   "data": {
+    "row": {
+     "created_at": 1700000000000,
+     "epic_id": "<epic Boss fight>",
+     "id": "<milestone Alpha>",
+     "name": "Alpha",
+     "rank": "00000000sg",
+     "target_on": "<day+14>",
+     "updated_seq": 58
+    }
+   },
+   "entity_id": "<milestone Alpha>",
+   "entity_type": "milestone",
+   "project_id": "<project SVA>",
+   "scope_id": "<epic Boss fight>",
+   "scope_type": "epic",
+   "seq": 58,
+   "type": "milestone.created"
+  },
+  {
+   "actor_id": "<@aram>",
+   "at": 1700000000000,
+   "change_id": "<id #242>",
+   "data": {
+    "row": {
+     "created_at": 1700000000000,
+     "created_by": "<@aram>",
+     "description": "The last level.",
+     "id": "<epic Boss fight>",
+     "lead_id": "<@aram>",
+     "name": "Boss fight",
+     "priority": 0,
+     "project_id": "<project SVA>",
+     "rank": "00000000sg",
+     "state": "planned",
+     "target_on": "<day+30>",
+     "updated_at": 1700000000000,
+     "updated_seq": 55
+    }
+   },
+   "entity_id": "<epic Boss fight>",
+   "entity_type": "epic",
+   "project_id": "<project SVA>",
+   "scope_id": "<epic Boss fight>",
+   "scope_type": "epic",
+   "seq": 55,
+   "type": "epic.created"
+  }
+ ],
+ "more": false
+}
+
+=== GET /api/v1/w/games/epics/<epic Hardening>/activity?limit=1
+200
+{
+ "events": [
+  {
+   "actor_id": "<@aram>",
+   "at": 1700000000000,
+   "change_id": "<id #246>",
+   "data": {
+    "row": {
+     "created_at": 1700000000000,
+     "epic_id": "<epic Hardening>",
+     "id": "<milestone Audit>",
+     "name": "Audit",
+     "rank": "00000000sg",
+     "updated_seq": 59
+    }
+   },
+   "entity_id": "<milestone Audit>",
+   "entity_type": "milestone",
+   "project_id": "<project OPS>",
+   "scope_id": "<epic Hardening>",
+   "scope_type": "epic",
+   "seq": 59,
+   "type": "milestone.created"
+  }
+ ],
+ "more": true
+}
+
+=== GET /api/v1/w/games/epics/<epic Scrapped>/activity
+404
+{
+ "error": {
+  "code": "not_found",
+  "message": "epic not found"
+ }
+}
+
+=== GET /api/v1/w/games/epics/<epic Boss fight>/chart
+200
+{
+ "days": [
+  {
+   "date": "<day+0>",
+   "done": 1,
+   "points": 6,
+   "points_done": 2,
+   "points_started": 5,
+   "scope": 3,
+   "started": 2
+  },
+  {
+   "date": "<day+1>",
+   "done": 0,
+   "points": 0,
+   "points_done": 0,
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
+  },
+  {
+   "date": "<day+2>",
+   "done": 0,
+   "points": 0,
+   "points_done": 0,
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
+  },
+  {
+   "date": "<day+3>",
+   "done": 0,
+   "points": 0,
+   "points_done": 0,
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
+  },
+  {
+   "date": "<day+4>",
+   "done": 0,
+   "points": 0,
+   "points_done": 0,
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
+  },
+  {
+   "date": "<day+5>",
+   "done": 0,
+   "points": 0,
+   "points_done": 0,
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
+  },
+  {
+   "date": "<day+6>",
+   "done": 0,
+   "points": 0,
+   "points_done": 0,
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
+  },
+  {
+   "date": "<day+7>",
+   "done": 0,
+   "points": 0,
+   "points_done": 0,
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
+  },
+  {
+   "date": "<day+8>",
+   "done": 0,
+   "points": 0,
+   "points_done": 0,
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
+  },
+  {
+   "date": "<day+9>",
+   "done": 0,
+   "points": 0,
+   "points_done": 0,
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
+  },
+  {
+   "date": "<day+10>",
+   "done": 0,
+   "points": 0,
+   "points_done": 0,
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
+  },
+  {
+   "date": "<day+11>",
+   "done": 0,
+   "points": 0,
+   "points_done": 0,
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
+  },
+  {
+   "date": "<day+12>",
+   "done": 0,
+   "points": 0,
+   "points_done": 0,
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
+  },
+  {
+   "date": "<day+13>",
+   "done": 0,
+   "points": 0,
+   "points_done": 0,
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
+  },
+  {
+   "date": "<day+14>",
+   "done": 0,
+   "points": 0,
+   "points_done": 0,
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
+  },
+  {
+   "date": "<day+15>",
+   "done": 0,
+   "points": 0,
+   "points_done": 0,
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
+  },
+  {
+   "date": "<day+16>",
+   "done": 0,
+   "points": 0,
+   "points_done": 0,
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
+  },
+  {
+   "date": "<day+17>",
+   "done": 0,
+   "points": 0,
+   "points_done": 0,
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
+  },
+  {
+   "date": "<day+18>",
+   "done": 0,
+   "points": 0,
+   "points_done": 0,
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
+  },
+  {
+   "date": "<day+19>",
+   "done": 0,
+   "points": 0,
+   "points_done": 0,
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
+  },
+  {
+   "date": "<day+20>",
+   "done": 0,
+   "points": 0,
+   "points_done": 0,
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
+  },
+  {
+   "date": "<day+21>",
+   "done": 0,
+   "points": 0,
+   "points_done": 0,
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
+  },
+  {
+   "date": "<day+22>",
+   "done": 0,
+   "points": 0,
+   "points_done": 0,
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
+  },
+  {
+   "date": "<day+23>",
+   "done": 0,
+   "points": 0,
+   "points_done": 0,
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
+  },
+  {
+   "date": "<day+24>",
+   "done": 0,
+   "points": 0,
+   "points_done": 0,
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
+  },
+  {
+   "date": "<day+25>",
+   "done": 0,
+   "points": 0,
+   "points_done": 0,
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
+  },
+  {
+   "date": "<day+26>",
+   "done": 0,
+   "points": 0,
+   "points_done": 0,
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
+  },
+  {
+   "date": "<day+27>",
+   "done": 0,
+   "points": 0,
+   "points_done": 0,
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
+  },
+  {
+   "date": "<day+28>",
+   "done": 0,
+   "points": 0,
+   "points_done": 0,
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
+  },
+  {
+   "date": "<day+29>",
+   "done": 0,
+   "points": 0,
+   "points_done": 0,
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
+  },
+  {
+   "date": "<day+30>",
+   "done": 0,
+   "points": 0,
+   "points_done": 0,
+   "points_started": 0,
+   "scope": -1,
+   "started": 0
+  }
+ ],
+ "done": 1,
+ "epic": {
+  "created_at": 1700000000000,
+  "created_by": "<@aram>",
+  "description": "The last level.",
+  "id": "<epic Boss fight>",
+  "lead_id": "<@aram>",
+  "name": "Boss fight",
+  "priority": 0,
+  "project_id": "<project SVA>",
+  "rank": "00000000sg",
+  "state": "planned",
+  "target_on": "<day+30>",
+  "updated_at": 1700000000000,
+  "updated_seq": 55
+ },
+ "total": 3
+}
+
+=== GET /api/v1/w/games/epics/<epic Hardening>/chart
+200
+{
+ "days": [
+  {
+   "date": "<day+0>",
+   "done": 0,
+   "points": 2,
+   "points_done": 0,
+   "points_started": 0,
+   "scope": 2,
+   "started": 0
+  }
+ ],
+ "done": 0,
+ "epic": {
+  "created_at": 1700000000000,
+  "created_by": "<@aram>",
+  "description": "Keys and backups.",
+  "id": "<epic Hardening>",
+  "name": "Hardening",
+  "priority": 0,
+  "project_id": "<project OPS>",
+  "rank": "00000000sg",
+  "state": "planned",
+  "updated_at": 1700000000000,
+  "updated_seq": 56
+ },
+ "total": 2
+}
+
+=== GET /api/v1/w/games/epics/<project SVA>/chart
+404
+{
+ "error": {
+  "code": "not_found",
+  "message": "epic not found"
  }
 }
 
@@ -33389,31 +34099,31 @@ id: 54
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #241>","data":{"changes":{"deleted_at":{"from":null,"to":1700000000000}},"id":"<label gone>"},"entity_id":"<label gone>","entity_type":"label","project_id":"<project OPS>","scope_id":"<project OPS>","scope_type":"project","seq":54,"type":"label.deleted"}
 
 id: 55
-data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #242>","data":{"row":{"created_at":1700000000000,"created_by":"<@aram>","description":"The last level.","id":"<epic Boss fight>","lead_id":"<@aram>","name":"Boss fight","project_id":"<project SVA>","rank":"00000000sg","state":"planned","target_on":"<day+30>","updated_at":1700000000000,"updated_seq":55}},"entity_id":"<epic Boss fight>","entity_type":"epic","project_id":"<project SVA>","scope_id":"<project SVA>","scope_type":"project","seq":55,"type":"epic.created"}
+data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #242>","data":{"row":{"created_at":1700000000000,"created_by":"<@aram>","description":"The last level.","id":"<epic Boss fight>","lead_id":"<@aram>","name":"Boss fight","priority":0,"project_id":"<project SVA>","rank":"00000000sg","state":"planned","target_on":"<day+30>","updated_at":1700000000000,"updated_seq":55}},"entity_id":"<epic Boss fight>","entity_type":"epic","project_id":"<project SVA>","scope_id":"<epic Boss fight>","scope_type":"epic","seq":55,"type":"epic.created"}
 
 id: 56
-data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #243>","data":{"row":{"created_at":1700000000000,"created_by":"<@aram>","description":"Keys and backups.","id":"<epic Hardening>","name":"Hardening","project_id":"<project OPS>","rank":"00000000sg","state":"planned","updated_at":1700000000000,"updated_seq":56}},"entity_id":"<epic Hardening>","entity_type":"epic","project_id":"<project OPS>","scope_id":"<project OPS>","scope_type":"project","seq":56,"type":"epic.created"}
+data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #243>","data":{"row":{"created_at":1700000000000,"created_by":"<@aram>","description":"Keys and backups.","id":"<epic Hardening>","name":"Hardening","priority":0,"project_id":"<project OPS>","rank":"00000000sg","state":"planned","updated_at":1700000000000,"updated_seq":56}},"entity_id":"<epic Hardening>","entity_type":"epic","project_id":"<project OPS>","scope_id":"<epic Hardening>","scope_type":"epic","seq":56,"type":"epic.created"}
 
 id: 57
-data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #244>","data":{"row":{"created_at":1700000000000,"created_by":"<@aram>","id":"<epic Scrapped>","name":"Scrapped","project_id":"<project SVA>","rank":"i","state":"planned","updated_at":1700000000000,"updated_seq":57}},"entity_id":"<epic Scrapped>","entity_type":"epic","project_id":"<project SVA>","scope_id":"<project SVA>","scope_type":"project","seq":57,"type":"epic.created"}
+data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #244>","data":{"row":{"created_at":1700000000000,"created_by":"<@aram>","id":"<epic Scrapped>","name":"Scrapped","priority":0,"project_id":"<project SVA>","rank":"i","state":"planned","updated_at":1700000000000,"updated_seq":57}},"entity_id":"<epic Scrapped>","entity_type":"epic","project_id":"<project SVA>","scope_id":"<epic Scrapped>","scope_type":"epic","seq":57,"type":"epic.created"}
 
 id: 58
-data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #245>","data":{"row":{"created_at":1700000000000,"epic_id":"<epic Boss fight>","id":"<milestone Alpha>","name":"Alpha","rank":"00000000sg","target_on":"<day+14>","updated_seq":58}},"entity_id":"<milestone Alpha>","entity_type":"milestone","project_id":"<project SVA>","scope_id":"<project SVA>","scope_type":"project","seq":58,"type":"milestone.created"}
+data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #245>","data":{"row":{"created_at":1700000000000,"epic_id":"<epic Boss fight>","id":"<milestone Alpha>","name":"Alpha","rank":"00000000sg","target_on":"<day+14>","updated_seq":58}},"entity_id":"<milestone Alpha>","entity_type":"milestone","project_id":"<project SVA>","scope_id":"<epic Boss fight>","scope_type":"epic","seq":58,"type":"milestone.created"}
 
 id: 59
-data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #246>","data":{"row":{"created_at":1700000000000,"epic_id":"<epic Hardening>","id":"<milestone Audit>","name":"Audit","rank":"00000000sg","updated_seq":59}},"entity_id":"<milestone Audit>","entity_type":"milestone","project_id":"<project OPS>","scope_id":"<project OPS>","scope_type":"project","seq":59,"type":"milestone.created"}
+data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #246>","data":{"row":{"created_at":1700000000000,"epic_id":"<epic Hardening>","id":"<milestone Audit>","name":"Audit","rank":"00000000sg","updated_seq":59}},"entity_id":"<milestone Audit>","entity_type":"milestone","project_id":"<project OPS>","scope_id":"<epic Hardening>","scope_type":"epic","seq":59,"type":"milestone.created"}
 
 id: 60
-data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #247>","data":{"row":{"created_at":1700000000000,"epic_id":"<epic Scrapped>","id":"<milestone Dropped>","name":"Dropped","rank":"00000000sg","updated_seq":60}},"entity_id":"<milestone Dropped>","entity_type":"milestone","project_id":"<project SVA>","scope_id":"<project SVA>","scope_type":"project","seq":60,"type":"milestone.created"}
+data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #247>","data":{"row":{"created_at":1700000000000,"epic_id":"<epic Scrapped>","id":"<milestone Dropped>","name":"Dropped","rank":"00000000sg","updated_seq":60}},"entity_id":"<milestone Dropped>","entity_type":"milestone","project_id":"<project SVA>","scope_id":"<epic Scrapped>","scope_type":"epic","seq":60,"type":"milestone.created"}
 
 id: 61
-data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #248>","data":{"row":{"created_at":1700000000000,"epic_id":"<epic Boss fight>","id":"<milestone Removed>","name":"Removed","rank":"i","updated_seq":61}},"entity_id":"<milestone Removed>","entity_type":"milestone","project_id":"<project SVA>","scope_id":"<project SVA>","scope_type":"project","seq":61,"type":"milestone.created"}
+data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #248>","data":{"row":{"created_at":1700000000000,"epic_id":"<epic Boss fight>","id":"<milestone Removed>","name":"Removed","rank":"i","updated_seq":61}},"entity_id":"<milestone Removed>","entity_type":"milestone","project_id":"<project SVA>","scope_id":"<epic Boss fight>","scope_type":"epic","seq":61,"type":"milestone.created"}
 
 id: 62
-data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #249>","data":{"changes":{"deleted_at":{"from":null,"to":1700000000000}},"id":"<milestone Removed>"},"entity_id":"<milestone Removed>","entity_type":"milestone","project_id":"<project SVA>","scope_id":"<project SVA>","scope_type":"project","seq":62,"type":"milestone.deleted"}
+data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #249>","data":{"changes":{"deleted_at":{"from":null,"to":1700000000000}},"id":"<milestone Removed>"},"entity_id":"<milestone Removed>","entity_type":"milestone","project_id":"<project SVA>","scope_id":"<epic Boss fight>","scope_type":"epic","seq":62,"type":"milestone.deleted"}
 
 id: 63
-data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #250>","data":{"changes":{"deleted_at":{"from":null,"to":1700000000000}},"id":"<epic Scrapped>"},"entity_id":"<epic Scrapped>","entity_type":"epic","project_id":"<project SVA>","scope_id":"<project SVA>","scope_type":"project","seq":63,"type":"epic.deleted"}
+data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #250>","data":{"changes":{"deleted_at":{"from":null,"to":1700000000000}},"id":"<epic Scrapped>"},"entity_id":"<epic Scrapped>","entity_type":"epic","project_id":"<project SVA>","scope_id":"<epic Scrapped>","scope_type":"epic","seq":63,"type":"epic.deleted"}
 
 id: 64
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #251>","data":{"row":{"created_at":1700000000000,"ends_on":"<day+10>","id":"<cycle SVA now>","name":"Sprint","number":1,"project_id":"<project SVA>","starts_on":"<day-3>","updated_seq":64}},"entity_id":"<cycle SVA now>","entity_type":"cycle","project_id":"<project SVA>","scope_id":"<project SVA>","scope_type":"project","seq":64,"type":"cycle.created"}
@@ -34536,6 +35246,7 @@ Nothing here needs this product to be read.
   "id": "<epic Boss fight>",
   "lead_id": "<@aram>",
   "name": "Boss fight",
+  "priority": 0,
   "project_id": "<project SVA>",
   "rank": "00000000sg",
   "state": "planned",
@@ -34549,6 +35260,7 @@ Nothing here needs this product to be read.
   "description": "Keys and backups.",
   "id": "<epic Hardening>",
   "name": "Hardening",
+  "priority": 0,
   "project_id": "<project OPS>",
   "rank": "00000000sg",
   "state": "planned",
@@ -37709,6 +38421,7 @@ Nothing here needs this product to be read.
     "id": "<epic Boss fight>",
     "lead_id": "<@aram>",
     "name": "Boss fight",
+    "priority": 0,
     "project_id": "<project SVA>",
     "rank": "00000000sg",
     "state": "planned",
@@ -37720,8 +38433,8 @@ Nothing here needs this product to be read.
   "entity_id": "<epic Boss fight>",
   "entity_type": "epic",
   "project_id": "<project SVA>",
-  "scope_id": "<project SVA>",
-  "scope_type": "project",
+  "scope_id": "<epic Boss fight>",
+  "scope_type": "epic",
   "seq": 55,
   "type": "epic.created"
  },
@@ -37736,6 +38449,7 @@ Nothing here needs this product to be read.
     "description": "Keys and backups.",
     "id": "<epic Hardening>",
     "name": "Hardening",
+    "priority": 0,
     "project_id": "<project OPS>",
     "rank": "00000000sg",
     "state": "planned",
@@ -37746,8 +38460,8 @@ Nothing here needs this product to be read.
   "entity_id": "<epic Hardening>",
   "entity_type": "epic",
   "project_id": "<project OPS>",
-  "scope_id": "<project OPS>",
-  "scope_type": "project",
+  "scope_id": "<epic Hardening>",
+  "scope_type": "epic",
   "seq": 56,
   "type": "epic.created"
  },
@@ -37761,6 +38475,7 @@ Nothing here needs this product to be read.
     "created_by": "<@aram>",
     "id": "<epic Scrapped>",
     "name": "Scrapped",
+    "priority": 0,
     "project_id": "<project SVA>",
     "rank": "i",
     "state": "planned",
@@ -37771,8 +38486,8 @@ Nothing here needs this product to be read.
   "entity_id": "<epic Scrapped>",
   "entity_type": "epic",
   "project_id": "<project SVA>",
-  "scope_id": "<project SVA>",
-  "scope_type": "project",
+  "scope_id": "<epic Scrapped>",
+  "scope_type": "epic",
   "seq": 57,
   "type": "epic.created"
  },
@@ -37794,8 +38509,8 @@ Nothing here needs this product to be read.
   "entity_id": "<milestone Alpha>",
   "entity_type": "milestone",
   "project_id": "<project SVA>",
-  "scope_id": "<project SVA>",
-  "scope_type": "project",
+  "scope_id": "<epic Boss fight>",
+  "scope_type": "epic",
   "seq": 58,
   "type": "milestone.created"
  },
@@ -37816,8 +38531,8 @@ Nothing here needs this product to be read.
   "entity_id": "<milestone Audit>",
   "entity_type": "milestone",
   "project_id": "<project OPS>",
-  "scope_id": "<project OPS>",
-  "scope_type": "project",
+  "scope_id": "<epic Hardening>",
+  "scope_type": "epic",
   "seq": 59,
   "type": "milestone.created"
  },
@@ -37838,8 +38553,8 @@ Nothing here needs this product to be read.
   "entity_id": "<milestone Dropped>",
   "entity_type": "milestone",
   "project_id": "<project SVA>",
-  "scope_id": "<project SVA>",
-  "scope_type": "project",
+  "scope_id": "<epic Scrapped>",
+  "scope_type": "epic",
   "seq": 60,
   "type": "milestone.created"
  },
@@ -37860,8 +38575,8 @@ Nothing here needs this product to be read.
   "entity_id": "<milestone Removed>",
   "entity_type": "milestone",
   "project_id": "<project SVA>",
-  "scope_id": "<project SVA>",
-  "scope_type": "project",
+  "scope_id": "<epic Boss fight>",
+  "scope_type": "epic",
   "seq": 61,
   "type": "milestone.created"
  },
@@ -37881,8 +38596,8 @@ Nothing here needs this product to be read.
   "entity_id": "<milestone Removed>",
   "entity_type": "milestone",
   "project_id": "<project SVA>",
-  "scope_id": "<project SVA>",
-  "scope_type": "project",
+  "scope_id": "<epic Boss fight>",
+  "scope_type": "epic",
   "seq": 62,
   "type": "milestone.deleted"
  },
@@ -37902,8 +38617,8 @@ Nothing here needs this product to be read.
   "entity_id": "<epic Scrapped>",
   "entity_type": "epic",
   "project_id": "<project SVA>",
-  "scope_id": "<project SVA>",
-  "scope_type": "project",
+  "scope_id": "<epic Scrapped>",
+  "scope_type": "epic",
   "seq": 63,
   "type": "epic.deleted"
  },

@@ -56,6 +56,7 @@ export interface Changes {
     id?: string;
     task?: string;
     doc?: string;
+    epic?: string;
     body: string;
     decision?: string;
     option?: string;
@@ -217,6 +218,7 @@ export interface Changes {
     name: string;
     description?: string;
     state?: string;
+    priority?: number | PriorityName;
     lead?: string;
     color?: string;
     icon?: string;
@@ -235,6 +237,7 @@ export interface Changes {
     name?: string | null;
     description?: string | null;
     state?: string | null;
+    priority?: number | PriorityName | null;
     lead?: string | null;
     color?: string | null;
     icon?: string | null;
@@ -284,7 +287,8 @@ export interface Changes {
   };
   "link.set": {
     id?: string;
-    task: string;
+    task?: string;
+    epic?: string;
     kind: string;
     url?: string;
     title?: string;

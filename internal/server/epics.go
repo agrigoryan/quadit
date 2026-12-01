@@ -149,7 +149,8 @@ type epicSummary struct {
 	Icon        string `json:"icon,omitempty"`
 	Description string `json:"description,omitempty"`
 	// Milestones in their order, each with its tasks done of all (canceled
-	// left out); Next marks the first not done whose date is today or later.
+	// left out); Next marks the soonest dated today or later whose tasks are
+	// not all done (one with none is not done), the first in order of a day.
 	Milestones []milestoneSummary `json:"milestones"`
 	// OpenTasks are its tasks not done nor canceled, at most epicOpenTasks,
 	// in the order of the task list; Open counts them all.
@@ -240,12 +241,12 @@ func (who *viewer) epicSummary(ctx context.Context, epic core.Epic) (epicSummary
 		sum.Priority = engine.PriorityNames[epic.Priority]
 	}
 
-	// Milestones, each with its tasks; the next is the first not done that is still ahead.
+	// Milestones, each with its tasks, and the next of them (the web app marks the same one).
 	var milestones []core.Milestone
 	if err := who.db.List(ctx, &milestones, store.Q{Where: []store.Cond{store.Eq("epic_id", epic.ID), store.Live}, Order: "rank"}); err != nil {
 		return epicSummary{}, err
 	}
-	today, marked := now.UTC().Format(time.DateOnly), false
+	today, next := now.UTC().Format(time.DateOnly), -1
 	for _, m := range milestones {
 		ms := milestoneSummary{ID: m.ID, Name: m.Name, TargetOn: m.TargetOn, Description: m.Description}
 		for _, t := range tasks {
@@ -258,10 +259,13 @@ func (who *viewer) epicSummary(ctx context.Context, epic core.Epic) (epicSummary
 				ms.Done++
 			}
 		}
-		if !marked && m.TargetOn >= today && (ms.Total == 0 || ms.Done < ms.Total) {
-			ms.Next, marked = true, true
+		if m.TargetOn >= today && (ms.Total == 0 || ms.Done < ms.Total) && (next < 0 || m.TargetOn < sum.Milestones[next].TargetOn) {
+			next = len(sum.Milestones)
 		}
 		sum.Milestones = append(sum.Milestones, ms)
+	}
+	if next >= 0 {
+		sum.Milestones[next].Next = true
 	}
 
 	for _, t := range tasks {

@@ -129,7 +129,7 @@ func TestMCPWithOAuth(t *testing.T) {
 			t.Fatalf("protocol version = %v", v)
 		}
 		tools := rpc(tok.Access, "tools/list", nil)["tools"].([]any)
-		if len(tools) < 15 || len(tools) > 26 {
+		if len(tools) < 15 || len(tools) > 27 {
 			t.Fatalf("the tool list should stay short: %d tools", len(tools))
 		}
 		// The token works as the person who approved it.

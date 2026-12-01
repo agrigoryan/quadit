@@ -21,6 +21,7 @@ const EPIC: Epic = {
   project_id: "p1",
   name: "Launch",
   state: "active",
+  priority: 0,
   rank: "a",
   start_on: "2026-12-01",
   target_on: "2026-12-18",
