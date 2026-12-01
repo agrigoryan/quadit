@@ -92,7 +92,7 @@ func (p *parser) block() Block {
 	line := p.lines[p.pos]
 	trimmed := strings.TrimSpace(line)
 	if m := fenceRE.FindStringSubmatch(line); m != nil {
-		return p.code(m[1], m[2])
+		return p.code(indentOf(line), m[1], m[2])
 	}
 	if m := headingRE.FindStringSubmatch(trimmed); m != nil {
 		p.pos++
@@ -174,8 +174,10 @@ func startsBlock(l, t string) bool {
 		strings.HasPrefix(t, ">") || ruleRE.MatchString(l) || imageRE.MatchString(t)
 }
 
-// code reads a fenced code block, up to its closing fence.
-func (p *parser) code(fence, lang string) Block {
+// code reads a fenced code block, up to its closing fence. Its lines are
+// read from where the fence is indented to: a fence in a list item is
+// written indented with the item, and the code is not.
+func (p *parser) code(indent int, fence, lang string) Block {
 	p.pos++
 	var body []string
 	for p.pos < len(p.lines) {
@@ -184,13 +186,51 @@ func (p *parser) code(fence, lang string) Block {
 		if strings.HasPrefix(strings.TrimSpace(l), fence[:3]) && strings.Trim(strings.TrimSpace(l), fence[:1]) == "" {
 			break
 		}
-		body = append(body, l)
+		body = append(body, dedent(l, indent))
 	}
-	b := Block{Type: "codeBlock", Content: plainjson.Marshal([]Inline{{Type: "text", Text: strings.Join(body, "\n")}})}
+	return codeBlock(body, lang)
+}
+
+// indentedCode reads a code block written indented instead of fenced: the
+// lines indented by indent or more, and the blank lines between them, with
+// that indent taken off.
+func (p *parser) indentedCode(indent int) Block {
+	var body []string
+	for p.pos < len(p.lines) && (strings.TrimSpace(p.lines[p.pos]) == "" || indentOf(p.lines[p.pos]) >= indent) {
+		body = append(body, dedent(p.lines[p.pos], indent))
+		p.pos++
+	}
+	// Blank lines after the code are not part of it.
+	for strings.TrimSpace(body[len(body)-1]) == "" {
+		body = body[:len(body)-1]
+		p.pos--
+	}
+	return codeBlock(body, "")
+}
+
+// codeBlock is a block of code: its lines, and the language they are in
+// when one is named.
+func codeBlock(lines []string, lang string) Block {
+	b := Block{Type: "codeBlock", Content: plainjson.Marshal([]Inline{{Type: "text", Text: strings.Join(lines, "\n")}})}
 	if lang != "" {
 		b.Props = map[string]any{"language": lang}
 	}
 	return b
+}
+
+// dedent takes up to n columns of indent off the start of a line.
+func dedent(line string, n int) string {
+	for i, r := range line {
+		if n <= 0 || r != ' ' && r != '\t' {
+			return line[i:]
+		}
+		if r == '\t' {
+			n -= 4
+		} else {
+			n--
+		}
+	}
+	return ""
 }
 
 // item reads one list item and the blocks nested under it.

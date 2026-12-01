@@ -1,6 +1,8 @@
 package md
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -65,6 +67,51 @@ func TestRoundTrip(t *testing.T) {
 	}
 	if p := Plain(blocks[1]); !strings.Contains(p, "three phases") || strings.Contains(p, "*") {
 		t.Fatalf("plain = %q", p)
+	}
+}
+
+// TestSavingKeepsWhatWasWritten: each testdata/roundtrip/NAME.md is
+// Markdown as agents write it. Read into blocks and written back, it is
+// NAME.golden: the same page, at most spelled more plainly. Saved again,
+// and again, it does not change. Both ways a page is saved are checked: as
+// a file holds it and as agents write it. QUADIT_UPDATE_MD=1 writes the
+// goldens again.
+func TestSavingKeepsWhatWasWritten(t *testing.T) {
+	files, err := filepath.Glob("testdata/roundtrip/*.md")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no fixtures: %v", err)
+	}
+	saves := map[string]func(string) string{
+		"file":  func(s string) string { return Render(Parse(s)) },
+		"agent": func(s string) string { return RenderWithComments(ParseWithComments(s)) },
+	}
+	for _, file := range files {
+		name := strings.TrimSuffix(filepath.Base(file), ".md")
+		golden := strings.TrimSuffix(file, ".md") + ".golden"
+		t.Run(name, func(t *testing.T) {
+			src, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if os.Getenv("QUADIT_UPDATE_MD") != "" {
+				if err := os.WriteFile(golden, []byte(saves["file"](string(src))), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			want, err := os.ReadFile(golden)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for way, save := range saves {
+				once := save(string(src))
+				if once != string(want) {
+					t.Errorf("saved as %s once:\n%s\nwant:\n%s", way, once, want)
+				}
+				if again := save(save(once)); again != once {
+					t.Errorf("saved as %s three times:\n%s\nonce:\n%s", way, again, once)
+				}
+			}
+		})
 	}
 }
 
