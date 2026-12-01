@@ -109,6 +109,11 @@ func (c *cx) agentTask(a agentCreateArgs, role core.Role) (core.Task, error) {
 	if err != nil {
 		return forTask, err
 	}
+	// The helper works in the task's project, which its maker must reach:
+	// nobody hands out more than they have.
+	if err := c.mayWriteIn(forTask.ProjectID); err != nil {
+		return forTask, err
+	}
 	if role != core.RoleMember {
 		return forTask, invalid("role", "a sub-agent made for a task is a member")
 	}
