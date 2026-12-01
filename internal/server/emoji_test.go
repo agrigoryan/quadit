@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/json"
 	"image"
@@ -81,5 +82,37 @@ func TestAnEmojisImageIsAPictureWhateverItIsSentAs(t *testing.T) {
 		if !strings.Contains(answer, `"field":"file"`) {
 			t.Errorf("an SVG sent as a PNG: %s", answer)
 		}
+	})
+}
+
+// TestAnExportHasEveryEmojisImage: an emoji's image is in files/ of an
+// export, also once an attachment of the same file was removed.
+func TestAnExportHasEveryEmojisImage(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Savanna"})
+		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Logo"})
+		var picture bytes.Buffer
+		if err := png.Encode(&picture, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+			t.Fatal(err)
+		}
+		var f struct{ ID string }
+		s.call(t, s.owner, "", "POST", w+"/files?name=lion.png", picture.Bytes(), 201, &f)
+		s.change(t, s.owner, "", "emoji.create", M{"name": "lion", "file": f.ID})
+		at, _ := s.change(t, s.owner, "", "attachment.add", M{"task": "SVA-1", "file": f.ID})["ref"].(string)
+		s.change(t, s.owner, "", "attachment.remove", M{"id": at})
+
+		raw := s.call(t, s.owner, "", "GET", w+"/export", nil, 200, nil)
+		zr, err := zip.NewReader(strings.NewReader(raw), int64(len(raw)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, zf := range zr.File {
+			if strings.HasPrefix(zf.Name, "files/"+f.ID+"/") {
+				return
+			}
+		}
+		t.Error("the export has no files/ entry for the emoji's image")
 	})
 }
