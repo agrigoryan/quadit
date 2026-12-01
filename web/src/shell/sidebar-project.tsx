@@ -34,7 +34,6 @@ export function SidebarProject({ project, slug, collapsed }: { project: Project;
   const location = useLocation();
   const { pathname } = pageUnder(location) ?? location;
   const folded = useUi((s) => !!s.foldedProjects[project.id]);
-  const can = useCan();
   if (collapsed) return <NavItem to={home} label={project.name} collapsed icon={<ProjectGlyph project={project} />} />;
 
   const pages = placesIn("project").flatMap((place) => {
@@ -42,10 +41,12 @@ export function SidebarProject({ project, slug, collapsed }: { project: Project;
     return to ? [{ place, to }] : [];
   });
   const atHome = matchPath(home, pathname) !== null;
+  // The project's settings have no row of their own (the "…" menu and the project's page lead there): the project's row is marked.
+  const atSettings = matchPath(`${home}/settings/*`, pathname) !== null;
   const inProject = matchPath(`${home}/*`, pathname) !== null;
   // The row carries the full mark when its own page is open, or when the open page is folded away under it;
   // otherwise the page under it has the mark and the name only says whose it is.
-  const marked = atHome || (folded && inProject);
+  const marked = atHome || atSettings || (folded && inProject);
   return (
     <div className="mb-1.5">
       <div
@@ -62,7 +63,7 @@ export function SidebarProject({ project, slug, collapsed }: { project: Project;
           id={nameId}
           to={home}
           onClick={() => ui.setDrawer(false)}
-          aria-current={atHome ? "page" : inProject ? "true" : undefined}
+          aria-current={atHome || atSettings ? "page" : inProject ? "true" : undefined}
           className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-md pl-2"
         >
           <ProjectGlyph project={project} />
@@ -88,13 +89,6 @@ export function SidebarProject({ project, slug, collapsed }: { project: Project;
               <NavItem nested to={to} label={t(place.label)} icon={place.icon} />
             </li>
           ))}
-          {/* Not a place of the table: it is only for those who may change the project, and the palette
-              already lists each of a project's settings pages. */}
-          {can.administer && (
-            <li>
-              <NavItem nested to={`${home}/settings`} label={t("nav.settings")} icon={<Settings />} />
-            </li>
-          )}
         </ul>
       )}
     </div>

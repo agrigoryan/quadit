@@ -1,24 +1,26 @@
 import { expect, test } from "./quadit";
 import { WORKSPACE } from "./run";
 
-// A project's settings among its own pages: from the sidebar to them and
-// back to the project's page, with the sidebar on the project all along.
+// A project's settings among its own pages: from the project's page to them
+// and back, with the sidebar on the project all along (marked while they are
+// open; they have no row of their own).
 // The old address in Settings → Projects still opens them.
 
-test("a project's settings open from the sidebar among its pages, and lead back to the project", async ({
+test("a project's settings open from its page among its pages, and lead back to the project", async ({
   page,
   project,
 }) => {
   await page.goto(`/${WORKSPACE.slug}/p/${project.key}`);
   const nav = page.getByRole("navigation", { name: "Main" });
   const pages = nav.getByRole("list", { name: project.name, exact: true });
-  await pages.getByRole("link", { name: "Settings" }).click();
+  await expect(pages.getByRole("link", { name: "Settings" })).toHaveCount(0);
+  await page.getByRole("main").getByRole("link", { name: "Settings" }).click();
 
   await expect(page).toHaveURL(new RegExp(`/${WORKSPACE.slug}/p/${project.key}/settings/general$`));
   const main = page.getByRole("main");
   await expect(main.getByRole("link", { name: "Statuses" })).toBeVisible();
   await expect(main.getByLabel("Name", { exact: true })).toHaveValue(project.name);
-  await expect(pages.getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page");
+  await expect(nav.getByRole("link", { name: project.name, exact: true })).toHaveAttribute("aria-current", "page");
 
   await main.getByRole("link", { name: "Labels" }).click();
   await expect(page).toHaveURL(new RegExp(`/p/${project.key}/settings/labels$`));
