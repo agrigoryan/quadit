@@ -592,7 +592,7 @@ quadit do milestone.create '{"epic": "Boss fight", "name": "Beta", "target_on": 
 quadit do milestone.update '{"id": "Beta", "description": "Playable, with sound"}'
 ```
 
-- An epic or a milestone is named by its name, or by its id when two share one (`quadit epic NAME --json` gives the milestones' ids). An icon is an emoji or one of the workspace's own by name, `":acme-logo:"` ([projects](#projects)).
+- An epic is named by its name, or by its id when two projects each have one of that name: `quadit epic NAME project=KEY` reads it and prints its id. A milestone is named by its name, or by its id when another shares it (`quadit epic NAME --json` gives the milestones' ids). An icon is an emoji or one of the workspace's own by name, `":acme-logo:"` ([projects](#projects)).
 
 - `quadit epic` (MCP `epic`, `GET /epics/{ref}`) gives the epic in one read: state, priority, lead, dates, description; its progress (tasks done and started of all, points when the project estimates, and why it is at risk if it is); its milestones in order with their dates and tasks done, the next one marked (the soonest dated today or later whose tasks are not all done); its open tasks (key, title, status, assignee); its resources; its last five comments. As JSON it is one object: `{id, name, project, state, priority, lead, start_on, target_on, description, total, done, started, points, points_done, at_risk, milestones: [{id, name, target_on, total, done, next}], open_tasks, open, resources: [{id, kind, title, url | doc}], comments: [{id, by, at, body}]}`. `raw=1` gives its rows instead: `{epic, comments, links, attachments}`.
 - A task's context pack (`quadit context KEY`) carries its epic's resources, under `--- epic resources`: the spec and the designs of the whole epic.
@@ -604,13 +604,13 @@ quadit do milestone.update '{"id": "Beta", "description": "Playable, with sound"
 
 ## Projects
 
-Setting up a project is an admin's work. An agent whose responsible person is an admin or the owner may still name and dress one, as its person could: change its name, icon, colour, description and lead, as itself.
+Setting up a project is an admin's work. An agent with the member role whose responsible person is an admin or the owner may still name and dress one, on its person's rights: change its name, icon, colour, description and lead, as itself. An agent with the admin role has its own rights, and a helper made for a task never has its person's.
 
 ```bash
 quadit do project.update '{"id": "SVA", "name": "Samurai vs Alien", "icon": ":acme-logo:", "description": "The boss-rush game"}'
 ```
 
-Anything else stays with admins: a `project.update` with its key, settings, rank or `archived`, and making or deleting a project, are refused, the former naming the arguments allowed. The right follows the person: it ends while they are suspended, once they are removed or no longer an admin, and it reaches only the projects both the agent and its person may reach. A read-only token changes nothing.
+Anything else stays with admins: a `project.update` with its key, settings, rank or `archived`, and making or deleting a project, are refused, the former naming the arguments allowed. A lead, set by anyone, is a member who may read the project. The right follows the person: it ends while they are suspended, once they are removed or no longer an admin, and it reaches only the projects both the agent and its person may reach. A read-only token changes nothing.
 
 A workspace keeps emoji of its own, which any member may add: `quadit emoji` lists them, and `quadit emoji add acme-logo logo.png` uploads a PNG, JPEG, GIF or WebP of at most 512 KB and adds it as `acme-logo`; a file that is not such a picture is refused. A project, an epic or a page then takes it as its icon by name, `"icon": ":acme-logo:"`, as it takes an emoji such as `"icon": "🦁"`. Over MCP there is no tool of its own: `upload` the image, then `change` with `emoji.create {"name": "acme-logo", "file": FILE_ID}`.
 

@@ -23,6 +23,9 @@ The server upgrades its database when it starts (migration 0035), copying it fir
 
 ### Fixed
 
+- A helper made for a task answers to whoever made it (or to the person its agent maker answers to) and can name nobody else; it is made only for a task in a project its maker reaches; its maker gets it a token only when it answers so. One made earlier that names someone else keeps running but gets no new token from its maker.
+- `project.update` in a project out of reach is refused even when it would change nothing, and a project key that matches nothing suggests only the projects in reach. A project's lead must be a member who may read it.
+- Over MCP, `for` given with a list of changes holds each of them to that member, as it does a single change; it was dropped.
 - Pages keep more of the Markdown agents write when it is read and written back: code in a list item no longer gains indentation on every save; hard breaks, table column alignment and link titles are kept; a code block written indented is read as code; and a second paragraph in a list item stays a paragraph. After this upgrade, a page synced with a repository whose Markdown is now written differently (`*` lists as `-`, aligned table columns, a paragraph under a list item, a link title the page never kept) is written to its file once, at the next sync; the change shows in the repository's history.
 
 ## [0.10.0] - 2026-11-28

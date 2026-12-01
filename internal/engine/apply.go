@@ -175,6 +175,10 @@ func (e *Engine) startBatch(ctx context.Context, tx store.Tx, actor Actor) (*bat
 	}
 	b.scope = Effective(b.member, actor)
 	b.now = e.now().UnixMilli()
+	// The actor's membership is read once, here: a change in the batch that
+	// suspends the actor (closing the task a helper was made for) does not
+	// stop the batch's later changes. Left as it is (review of 2026-12-01):
+	// the batch is the actor's own, and the next one is refused.
 	return b, nil
 }
 
@@ -444,7 +448,12 @@ func (c *cx) checkApproval() error {
 }
 
 // sameArgs reports whether two sets of change arguments say the same thing,
-// whatever their spacing or key order.
+// whatever their spacing or key order. Arguments that name one key twice
+// are compared by its last value, while the change's own decoder may keep
+// something of the first (an Opt's null): such arguments could be approved
+// as one thing and run as another. Left as it is (review of 2026-12-01):
+// it takes a client that sends a key twice, on purpose, to a person who
+// approves what they are shown.
 func sameArgs(a, b json.RawMessage) bool {
 	var x, y any
 	if json.Unmarshal(a, &x) != nil || json.Unmarshal(b, &y) != nil {

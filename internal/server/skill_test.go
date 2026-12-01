@@ -117,9 +117,15 @@ func TestTheSkillsEpicAndProjectExamplesWork(t *testing.T) {
 				t.Errorf("the epic has no %q: %s", want, summary)
 			}
 		}
+		// Two projects with an epic of one name: the skill reads each with project=KEY.
+		s.change(t, s.owner, "", "project.create", M{"key": "OPS", "name": "Operations"})
+		s.change(t, s.owner, "", "epic.create", M{"project": "OPS", "name": "Boss fight"})
+		if out, code := s.quadit(t, agent, "epic", "Boss fight", "project=SVA"); code != 0 || !strings.Contains(out, "project SVA") {
+			t.Errorf("quadit epic NAME project=KEY: %d %s", code, out)
+		}
 		var projects struct{ Projects []struct{ Key, Icon string } }
 		s.call(t, nil, agent, "GET", w+"/list/projects", nil, 200, &projects)
-		if len(projects.Projects) != 1 || !strings.HasPrefix(projects.Projects[0].Icon, "emoji:") {
+		if len(projects.Projects) != 2 || !strings.HasPrefix(projects.Projects[0].Icon, "emoji:") {
 			t.Errorf("the projects are %+v", projects.Projects)
 		}
 	})

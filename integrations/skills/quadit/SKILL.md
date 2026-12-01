@@ -239,9 +239,9 @@ quadit do link.set '{"epic": "Boss fight", "kind": "doc", "ref": "PAGE_ID"}'
 quadit do project.update '{"id": "SVA", "icon": ":acme-logo:"}'
 ```
 
-- An epic or a milestone is named by its name, or by its id (`quadit epic NAME --json`) when two share one. Links on an epic are its resources: a url or a page.
+- An epic is named by its name. When two projects each have one of that name, read it with `quadit epic NAME project=KEY`, which prints its id, and give that id in a change. A milestone is named by its name, or by its id (`--json` on `quadit epic` lists them) when another shares it. Links on an epic are its resources: a url or a page.
 - An icon is an emoji (`"icon": "🦁"`) or one of the workspace's own by name (`":acme-logo:"`). `emoji add` takes a PNG, JPEG, GIF or WebP of at most 512 KB.
-- A project is set up by admins. When the person responsible for you is an admin, you may change its name, icon, colour, description and lead; its key, settings and archiving are refused to you: ask an admin.
+- A project is set up by admins. An agent with the member role whose responsible person is an admin may change, on that person's rights, a project's name, icon, colour, description and lead; its key, settings and archiving stay with admins: ask one. An agent with the admin role keeps its own rights.
 
 ## When something is refused
 
