@@ -280,7 +280,7 @@ func docUpdate(c *cx, a docUpdateArgs) error {
 
 	// What it is called and how it looks.
 	p.setText("title", a.Title, &d.Title)
-	if err := c.iconArg("icon", &a.Icon); err != nil {
+	if err := c.iconArg("icon", &a.Icon, d.Icon); err != nil {
 		return err
 	}
 	p.setText("icon", a.Icon, &d.Icon)

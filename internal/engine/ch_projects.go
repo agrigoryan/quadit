@@ -128,7 +128,7 @@ func projectUpdate(c *cx, a projectUpdateArgs) error {
 		return err
 	}
 	p.setText("description", a.Description, &pr.Description)
-	if err := c.iconArg("icon", &a.Icon); err != nil {
+	if err := c.iconArg("icon", &a.Icon, pr.Icon); err != nil {
 		return err
 	}
 	p.setText("icon", a.Icon, &pr.Icon)

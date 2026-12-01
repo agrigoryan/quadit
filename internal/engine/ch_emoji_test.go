@@ -169,3 +169,24 @@ func TestAnEmojisImageStaysWhileTheEmojiIsThere(t *testing.T) {
 		}
 	})
 }
+
+// TestAnIconKeptAsItWasDoesNotStopAnEdit: an icon sent unchanged with an
+// edit is not read again, so one whose emoji went to the trash since does
+// not refuse a change to a project's, an epic's or a page's other fields.
+func TestAnIconKeptAsItWasDoesNotStopAnEdit(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		lion := w.do(w.owner.ID, "emoji.create", M{"name": "lion", "file": w.uploaded(w.owner.ID, "lion.png", "image/png", 10)}).Ref
+		icon := core.CustomEmojiIcon + lion
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Savanna", "icon": icon})
+		epic := w.do(w.owner.ID, "epic.create", M{"project": "SVA", "name": "Herds", "icon": icon}).Ref
+		page := w.do(w.owner.ID, "doc.create", M{"title": "Notes", "icon": icon}).Ref
+		w.do(w.owner.ID, "emoji.delete", M{"id": lion})
+
+		w.do(w.owner.ID, "project.update", M{"id": "SVA", "icon": icon, "description": "Lions"})
+		w.do(w.owner.ID, "epic.update", M{"id": epic, "icon": icon, "name": "Prides"})
+		w.do(w.owner.ID, "doc.update", M{"id": page, "icon": icon, "title": "Lion notes"})
+		w.refused(engine.CodeInvalid, w.owner.ID, "epic.update", M{"id": epic, "icon": ":lion:"})
+	})
+}

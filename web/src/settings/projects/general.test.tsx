@@ -75,6 +75,15 @@ describe("the project's icon", () => {
     await waitFor(() => expect(sent.at(-1)).toMatchObject({ type: "project.update", args: { icon: "🚀" } }));
   });
 
+  it("sends only the fields changed, so an icon kept as it is is not sent again", async () => {
+    show(undefined, "emoji:gone");
+    fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Lions" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(sent.at(-1)).toEqual({ type: "project.update", args: { id: "p1", description: "Lions" } }),
+    );
+  });
+
   it("offers to replace an icon that is not an emoji", () => {
     show(undefined, "ab");
     fireEvent.click(screen.getByRole("button", { name: "Icon" }));

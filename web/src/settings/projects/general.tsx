@@ -6,6 +6,7 @@ import { daysFrom } from "@/lib/days";
 import { weekdayName } from "@/lib/time";
 import { mutate, send } from "@/data/mutate";
 import { toast } from "@/lib/toast";
+import type { Changes } from "@/types/changes.gen";
 import type { Project, ProjectSettings } from "@/types/core";
 import { extendedValues, SCALES, scaleValues, sizeOf } from "@/tasks/estimates";
 import { useSettingsBase } from "@/settings/base";
@@ -113,21 +114,26 @@ export function ProjectGeneral({ project, admin, rootOf }: GeneralProps) {
     if (!draft.name.trim()) return errors.set("name", t("s.required"));
     if (!KEY_RE.test(draft.key)) return errors.set("key", t("project.keyBad"));
     await run(async () => {
-      await mutate(
-        {
-          type: "project.update",
-          args: {
-            id: project.id,
-            key: draft.key,
-            name: draft.name.trim(),
-            icon: draft.icon.trim(),
-            color: draft.color,
-            description: draft.description.trim(),
-          },
-        },
-        undefined,
-        { quiet: true },
-      );
+      // Only what changed: a field kept as it is (an icon whose emoji was deleted since) is not read again.
+      const was = {
+        key: project.key,
+        name: project.name,
+        icon: project.icon ?? "",
+        color: project.color ?? "",
+        description: project.description ?? "",
+      };
+      const now = {
+        key: draft.key,
+        name: draft.name.trim(),
+        icon: draft.icon.trim(),
+        color: draft.color,
+        description: draft.description.trim(),
+      };
+      const args: Changes["project.update"] = { id: project.id };
+      for (const field of ["key", "name", "icon", "color", "description"] as const) {
+        if (now[field] !== was[field]) args[field] = now[field];
+      }
+      await mutate({ type: "project.update", args }, undefined, { quiet: true });
       toast.info(t("s.saved"));
       if (draft.key !== project.key) void navigate(`${rootOf(draft.key)}/general`, { replace: true });
     });

@@ -147,7 +147,7 @@ func epicUpdate(c *cx, a epicUpdateArgs) error {
 		p.put("lead_id", e.LeadID, lead)
 	}
 	p.setText("color", a.Color, &e.Color)
-	if err := c.iconArg("icon", &a.Icon); err != nil {
+	if err := c.iconArg("icon", &a.Icon, e.Icon); err != nil {
 		return err
 	}
 	p.setText("icon", a.Icon, &e.Icon)

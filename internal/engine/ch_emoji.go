@@ -176,9 +176,11 @@ func (c *cx) icon(field, value string) (string, error) {
 	return core.CustomEmojiIcon + e.ID, nil
 }
 
-// iconArg is icon for an argument that may be left out or cleared.
-func (c *cx) iconArg(field string, o *Opt[string]) error {
-	if !o.Set || o.Null {
+// iconArg is icon for an argument that may be left out or cleared, read
+// only when it changes the icon kept now (current): an icon whose emoji has
+// gone to the trash since does not stop the rest of an edit sent with it.
+func (c *cx) iconArg(field string, o *Opt[string], current string) error {
+	if !o.Set || o.Null || o.V == current {
 		return nil
 	}
 	v, err := c.icon(field, o.V)
