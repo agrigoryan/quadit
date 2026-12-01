@@ -80,6 +80,8 @@ function milestonePhrase(field: string, c: FieldChange, name: string): string | 
         : t("epic.activity.milestoneDateCleared", { name });
     case "description":
       return t("epic.activity.milestoneDescription", { name });
+    case "rank":
+      return t("epic.activity.milestonesReordered");
     default:
       return null;
   }
@@ -185,7 +187,9 @@ export function buildActivity(epicId: string, events: FeedEvent[], comments: Dic
       !!prev.quiet === !!item.quiet &&
       item.at - prev.at < MERGE_WINDOW
     ) {
-      items[items.length - 1] = { ...prev, phrases: [...prev.phrases, ...item.phrases] };
+      // A move up and then down again says it once.
+      const more = item.phrases.filter((p) => !prev.phrases.includes(p));
+      items[items.length - 1] = { ...prev, phrases: [...prev.phrases, ...more] };
       continue;
     }
     items.push(item);

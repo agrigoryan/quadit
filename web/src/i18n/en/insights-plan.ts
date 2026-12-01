@@ -99,6 +99,7 @@ export const planStrings = {
   "epic.activity.milestoneDateCleared": "cleared the date of the milestone {name}",
   "epic.activity.milestoneDescription": "edited the description of the milestone {name}",
   "epic.activity.milestoneRemoved": "removed the milestone {name}",
+  "epic.activity.milestonesReordered": "reordered the milestones",
   "epic.activity.milestoneRestored": "restored the milestone {name}",
   "epic.activity.earlier": "Show earlier activity",
   "epic.activity.empty": "Nothing has happened here yet.",

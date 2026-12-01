@@ -83,6 +83,12 @@ describe("an epic's activity", () => {
     ]);
   });
 
+  it("says a milestone moved up or down reordered the milestones, once for moves made together", () => {
+    const moved = (seq: number) =>
+      event(seq, "milestone.updated", { changes: { rank: { from: "a", to: "c" } } }, { entity_id: "m1" });
+    expect(lines([moved(1), moved(2)])).toEqual([["reordered the milestones"]]);
+  });
+
   it("puts each comment thread where it was written, and a new one last", () => {
     const comment = (id: string, created_seq: number, parent_id?: string) =>
       ({
