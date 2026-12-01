@@ -270,8 +270,9 @@ func (b *batch) apply(ch Change) (*Result, error) {
 }
 
 // authorize checks that the batch's actor may make a change of kind h, and
-// gives the context it runs in: the role, quiet, the member it is made
-// for, read-only, and the approval it needs, which is used up.
+// gives the context it runs in: the role (or, for some changes, an agent's
+// person's: standIn), quiet, the member it is made for, read-only, and the
+// approval it needs, which is used up.
 func (b *batch) authorize(ch Change, h handler) (*cx, error) {
 	scope := b.scope
 	if !b.member.Role.AtLeast(h.min) {

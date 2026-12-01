@@ -17,7 +17,7 @@ import (
 
 func init() {
 	register("project.create", core.RoleAdmin, projectCreate)
-	register("project.update", core.RoleAdmin, projectUpdate)
+	register("project.update", core.RoleAdmin, projectUpdate) // some of it also for an agent of an admin: standIns
 	register("project.delete", core.RoleAdmin, projectDelete)
 }
 

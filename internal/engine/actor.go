@@ -139,8 +139,8 @@ func (b *batch) standIn(ch Change, h handler, scope *core.Scope) error {
 	// struct ignoring case, so "Key" is the key and must be refused too.
 	for name := range args {
 		if name != "id" && !slices.Contains(allowed, name) {
-			return forbidden("%s with %s needs the %s role; an agent whose responsible person is a %s may send it with %s only",
-				ch.Type, name, h.min, h.min, strings.Join(allowed, ", "))
+			return forbidden("%s with %s needs the %s role; an agent may send it with %s only, when the person responsible for it has that role",
+				ch.Type, name, h.min, strings.Join(allowed, ", "))
 		}
 	}
 	var agent, person core.User
