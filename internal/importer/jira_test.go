@@ -7,8 +7,6 @@ import (
 	"testing"
 )
 
-func points(n int) *int { return &n }
-
 func TestJiraRead(t *testing.T) {
 	plan, err := jira{}.Read("testdata/jira.csv", nil, http.DefaultClient)
 	if err != nil {
@@ -16,21 +14,21 @@ func TestJiraRead(t *testing.T) {
 	}
 	want := []Task{
 		{Number: 2, Ext: "PAY-2", Title: "Pay with saved card", Status: "In Review", Category: "started", Priority: 2, Assignee: "Ann Lee",
-			Labels: []string{"frontend", "payments"}, DueOn: "2026-12-15", Estimate: points(5), Epic: "Checkout redesign",
+			Labels: []string{"frontend", "payments"}, DueOn: "2026-12-15", Estimate: new(5), Epic: "Checkout redesign",
 			Description: "## Goal\nLet a **returning** customer pay in *one* click.\n- card on file\n  - last four digits\n```js\nconst card = saved[*0*];\n```\nSee [the spec](https://example.com/spec).",
 			Comments: []Comment{
 				{Author: "Ann Lee", At: "2026-12-01 11:00", Body: "Started on the **form**.\nTwo fields so far."},
 				{Author: "Bob Stone", At: "2026-12-02 15:05", Body: "Looks good"},
 			}},
 		{Number: 3, Ext: "PAY-3", Title: "Write the card form", Status: "Done", Category: "done", Priority: 3, Assignee: "Bob Stone",
-			DueOn: "2026-12-10", Estimate: points(2), ParentExt: "PAY-2"},
+			DueOn: "2026-12-10", Estimate: new(2), ParentExt: "PAY-2"},
 		{Number: 4, Ext: "PAY-4", Title: "Total shows twice", Status: "Won't Do", Category: "canceled", Priority: 4,
 			Labels: []string{"bug", "checkout", "ui"}, Description: `The total "€ 12" shows twice, in *some* browsers.`,
 			Comments: []Comment{
 				{Author: "Ann Lee", At: "2026-11-07 08:15", Body: "Can't reproduce; closing."},
 				{Body: "random note without a date"},
 			}},
-		{Number: 5, Ext: "PAY-5", Title: "Update the docs", Status: "To Do", Category: "unstarted", Priority: 1, Assignee: "Dee Park", Estimate: points(3)},
+		{Number: 5, Ext: "PAY-5", Title: "Update the docs", Status: "To Do", Category: "unstarted", Priority: 1, Assignee: "Dee Park", Estimate: new(3)},
 	}
 	if !reflect.DeepEqual(plan.Tasks, want) {
 		t.Fatalf("got\n%+v\nwant\n%+v", plan.Tasks, want)

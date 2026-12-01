@@ -33,7 +33,7 @@ var (
 func jiraMarkdown(wiki string) string {
 	var out []string
 	closer := "" // the tag that ends the block being read, or "" outside one
-	for _, line := range strings.Split(strings.ReplaceAll(wiki, "\r\n", "\n"), "\n") {
+	for line := range strings.SplitSeq(strings.ReplaceAll(wiki, "\r\n", "\n"), "\n") {
 		if closer == "" {
 			m := jiraCodeOpen.FindStringSubmatch(line)
 			if m == nil {

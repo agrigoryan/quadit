@@ -4,6 +4,7 @@ package importer
 
 import (
 	"encoding/csv"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -69,7 +70,7 @@ func readCSV(path, source string, row func(csvRow) (Task, error)) (Plan, error) 
 	}
 	for {
 		rec, err := r.Read()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			return plan, nil
 		}
 		if err != nil {
