@@ -45,13 +45,16 @@ const spanOpen = `<span data-comment="`
 // spanClose ends a comment span.
 const spanClose = "</span>"
 
+// escapable is the characters a backslash before them makes plain text.
+const escapable = "\\`*_{}[]()#+-.!|~><"
+
 // step reads what starts at the current position: an escaped character,
 // code, a mark, a link, a bare address, a comment span's start or end, or
 // a plain character.
 func (p *inlineParser) step() {
 	s, i, rest := p.s, p.i, p.s[p.i:]
 	switch {
-	case s[i] == '\\' && i+1 < len(s) && strings.ContainsRune("\\`*_{}[]()#+-.!|~><", rune(s[i+1])):
+	case s[i] == '\\' && i+1 < len(s) && strings.ContainsRune(escapable, rune(s[i+1])):
 		p.buf.WriteByte(s[i+1])
 		p.i += 2
 	case s[i] == '`':

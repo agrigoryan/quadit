@@ -12,3 +12,6 @@ at a soft break stays wrapped.
 
 > Quoted  
 > on two lines
+
+A literal backslash\\
+ends this line, not a break.

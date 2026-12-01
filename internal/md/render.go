@@ -307,12 +307,18 @@ func renderInlines(ins []Inline, comments bool) string {
 // escape protects the characters that would read as markup, and only where
 // they would: a star between spaces, a bracket that starts no link or a <
 // that starts no comment span (or any, where spans are not read: not
-// comments) is left as it is, so plain text stays plain.
+// comments) is left as it is, so plain text stays plain. A backslash is
+// doubled where it would escape what follows it, or end a line as a hard
+// break.
 func escape(s string, comments bool) string {
 	var b strings.Builder
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		switch c {
+		case '\\':
+			if i+1 == len(s) || s[i+1] == '\n' || strings.ContainsRune(escapable, rune(s[i+1])) {
+				b.WriteByte('\\')
+			}
 		case '*':
 			before := i == 0 || s[i-1] == ' ' || s[i-1] == '*'
 			after := i+1 == len(s) || s[i+1] == ' ' || s[i+1] == '*'
