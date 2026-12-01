@@ -140,3 +140,20 @@ describe("the epic dialog's colour and icon", () => {
     expect(sent[0]?.args).toEqual({ id: "e1", icon: null });
   });
 });
+
+describe("the epic dialog's save", () => {
+  it("sends only what the person changed, so a teammate's change made meanwhile stands", async () => {
+    const dialog = (epic: Epic) => (
+      <TooltipProvider>
+        <EpicDialog projectId="p1" epic={epic} onClose={() => {}} />
+      </TooltipProvider>
+    );
+    const { rerender } = render(dialog(EPIC));
+    // A teammate raises the priority and recolours the epic while the dialog is open.
+    rerender(dialog({ ...EPIC, priority: 1, color: "#ec4899", icon: "🔥" }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Launch day" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.args).toEqual({ id: "e1", name: "Launch day" });
+  });
+});

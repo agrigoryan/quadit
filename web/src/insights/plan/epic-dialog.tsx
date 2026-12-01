@@ -28,19 +28,25 @@ interface Props {
   onCreated?: (id: string) => void;
 }
 
+/** The fields as the dialog shows them, from the epic as it stands, or empty for a new one. */
+const fieldsOf = (epic: Epic | undefined): EpicFields => ({
+  name: epic?.name ?? "",
+  description: epic?.description ?? "",
+  state: epic?.state ?? "planned",
+  leadId: epic?.lead_id ?? "",
+  startOn: epic?.start_on ?? "",
+  targetOn: epic?.target_on ?? "",
+  color: epic?.color ?? "",
+  icon: epic?.icon ?? "",
+  priority: epic?.priority ?? 0,
+});
+
 export function EpicDialog({ projectId, epic, onClose, onCreated }: Props) {
   const members = useMembers();
-  const [f, setF] = useState<EpicFields>({
-    name: epic?.name ?? "",
-    description: epic?.description ?? "",
-    state: epic?.state ?? "planned",
-    leadId: epic?.lead_id ?? "",
-    startOn: epic?.start_on ?? "",
-    targetOn: epic?.target_on ?? "",
-    color: epic?.color ?? "",
-    icon: epic?.icon ?? "",
-    priority: epic?.priority ?? 0,
-  });
+  // What the dialog opened with: only what the person changed from it is sent, so a teammate's change made
+  // meanwhile to another field stands.
+  const [opened] = useState(() => fieldsOf(epic));
+  const [f, setF] = useState<EpicFields>(opened);
   const errors = useFieldErrors(["name"]);
   const set = (patch: Partial<EpicFields>) => setF((cur) => ({ ...cur, ...patch }));
   const backwards = !!f.startOn && !!f.targetOn && f.targetOn < f.startOn;
@@ -51,15 +57,15 @@ export function EpicDialog({ projectId, epic, onClose, onCreated }: Props) {
   async function submit() {
     if (epic) {
       const args: Parameters<typeof updateEpic>[1] = {};
-      if (f.name.trim() !== epic.name) args.name = f.name.trim();
-      if (f.description !== (epic.description ?? "")) args.description = f.description;
-      if (f.state !== epic.state) args.state = f.state;
-      if (f.leadId !== (epic.lead_id ?? "")) args.lead = f.leadId || null;
-      if (f.startOn !== (epic.start_on ?? "")) args.start_on = f.startOn || null;
-      if (f.targetOn !== (epic.target_on ?? "")) args.target_on = f.targetOn || null;
-      if (f.color !== (epic.color ?? "")) args.color = f.color || null;
-      if (f.icon !== (epic.icon ?? "")) args.icon = f.icon || null;
-      if (f.priority !== epic.priority) args.priority = f.priority;
+      if (f.name.trim() !== opened.name) args.name = f.name.trim();
+      if (f.description !== opened.description) args.description = f.description;
+      if (f.state !== opened.state) args.state = f.state;
+      if (f.leadId !== opened.leadId) args.lead = f.leadId || null;
+      if (f.startOn !== opened.startOn) args.start_on = f.startOn || null;
+      if (f.targetOn !== opened.targetOn) args.target_on = f.targetOn || null;
+      if (f.color !== opened.color) args.color = f.color || null;
+      if (f.icon !== opened.icon) args.icon = f.icon || null;
+      if (f.priority !== opened.priority) args.priority = f.priority;
       // Shown at once; a refusal is a toast and puts it back.
       updateEpic(epic, args);
       return;
