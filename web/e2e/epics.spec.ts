@@ -126,6 +126,9 @@ test("a link and a page go on an epic as its resources, and come off again", asy
   await expect.poll(async () => (await rawEpic(page, id)).links.map((l) => l.kind)).toEqual(["doc"]);
 });
 
+/** The day `n` days from today, as YYYY-MM-DD. */
+const daysFromToday = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+
 test("a milestone's diamond is dragged along the timeline to a new date, and moved with the arrow keys", async ({
   page,
   project,
@@ -134,17 +137,19 @@ test("a milestone's diamond is dragged along the timeline to a new date, and mov
   await quadit.cli(
     "do",
     "epic.create",
-    JSON.stringify({ project: project.key, name: "Beta", start_on: "2026-12-01", target_on: "2026-12-31" }),
+    JSON.stringify({ project: project.key, name: "Beta", start_on: daysFromToday(0), target_on: daysFromToday(30) }),
   );
   await quadit.cli(
     "do",
     "milestone.create",
-    JSON.stringify({ epic: "Beta", name: "Code freeze", target_on: "2026-12-10" }),
+    JSON.stringify({ epic: "Beta", name: "Code freeze", target_on: daysFromToday(9) }),
   );
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`/${WORKSPACE.slug}/p/${project.key}/timeline`);
-  const diamond = page.getByRole("main").getByRole("slider", { name: /Milestone: Code freeze/ });
-  await expect(diamond).toHaveAttribute("aria-valuetext", "Dec 10");
+  // The one milestone still to reach is the next one.
+  const diamond = page.getByRole("main").getByRole("slider", { name: /^Next milestone: Code freeze/ });
+  await expect(diamond).toBeVisible();
+  const was = Number(await diamond.getAttribute("aria-valuenow"));
 
   // Three days to the right, a day being 24 pixels wide in weeks.
   const box = await diamond.boundingBox();
@@ -156,17 +161,17 @@ test("a milestone's diamond is dragged along the timeline to a new date, and mov
   await page.mouse.move(x + 36, y, { steps: 4 });
   await page.mouse.move(x + 72, y, { steps: 4 });
   await page.mouse.up();
-  await expect(diamond).toHaveAttribute("aria-valuetext", "Dec 13");
+  await expect(diamond).toHaveAttribute("aria-valuenow", String(was + 3));
 
   await diamond.focus();
   await page.keyboard.press("ArrowLeft");
-  await expect(diamond).toHaveAttribute("aria-valuetext", "Dec 12");
+  await expect(diamond).toHaveAttribute("aria-valuenow", String(was + 2));
 
   // What the server has, read again.
   await expect
     .poll(async () => {
       await page.reload();
-      return diamond.getAttribute("aria-valuetext");
+      return diamond.getAttribute("aria-valuenow");
     })
-    .toBe("Dec 12");
+    .toBe(String(was + 2));
 });
