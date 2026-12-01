@@ -291,6 +291,20 @@ quadit wait for=30 lease=KQ7MX4PA --workspace=0199aaaa-0000-7000-8000-0000000000
 		}
 	})
 
+	t.Run("an item about an epic names it, and reads it with quadit epic", func(t *testing.T) {
+		const epic = "0199cccc-0000-7000-8000-000000000003"
+		srv := &listenServer{item: `{"seq":43,"type":"epic_changed","by":"@ann","epic":"` + epic + `","title":"Combat","snippet":"State: planned → active"}`}
+		out := &bytes.Buffer{}
+		r := &runner{ctx: context.Background(), c: testClient(t, srv), out: out}
+		if err := r.wait(input{f: map[string][]string{"for": {"30"}}}); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(out.String(), `ITEM #43 epic_changed epic `+epic+` from @ann: "State: planned → active"
+quadit epic `+epic+` --workspace=`) {
+			t.Fatalf("wait printed:\n%s", out)
+		}
+	})
+
 	t.Run("with nothing, it renews its hold with the lease until for= is over, then says IDLE", func(t *testing.T) {
 		srv := &listenServer{}
 		out := &bytes.Buffer{}

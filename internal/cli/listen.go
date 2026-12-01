@@ -390,6 +390,7 @@ type listenItem struct {
 	Title   string `json:"title"`
 	Snippet string `json:"snippet"`
 	Page    string `json:"page"`
+	Epic    string `json:"epic"`
 	Thread  string `json:"thread"`
 	// Decision is the decision's id for an item about one (a question
 	// asked, answered or found unclear), else empty.
@@ -544,7 +545,7 @@ var (
 	kindForm   = regexp.MustCompile(`^[a-z_]{1,32}$`)
 )
 
-// line is the item on one line: ITEM #SEQ KIND TASK-OR-PAGE from @WHO: "…".
+// line is the item on one line: ITEM #SEQ KIND TASK-PAGE-OR-EPIC from @WHO: "…".
 // A part not of its form is left out; the words are at most 200
 // characters, without control characters, and their double quotes made
 // single.
@@ -558,6 +559,8 @@ func (item listenItem) line() string {
 		parts = append(parts, item.Task)
 	case pageForm.MatchString(item.Page):
 		parts = append(parts, "page "+item.Page)
+	case pageForm.MatchString(item.Epic): // an epic's id has a page's form: a UUID
+		parts = append(parts, "epic "+item.Epic)
 	}
 	if handleForm.MatchString(item.By) {
 		from := "from " + item.By
@@ -633,8 +636,8 @@ func (item listenItem) answering(workspace string) string {
 }
 
 // reading is the command that reads what the item is about, in the
-// workspace of id workspace; it refuses an item whose task or page is not
-// of the form quadit gives them.
+// workspace of id workspace; it refuses an item whose task, page or epic
+// is not of the form quadit gives them.
 func (item listenItem) reading(workspace string) (string, error) {
 	command := "quadit inbox"
 	switch {
@@ -651,6 +654,11 @@ func (item listenItem) reading(workspace string) (string, error) {
 		if item.Thread != "" {
 			command = "quadit comments " + item.Page
 		}
+	case item.Epic != "":
+		if !pageForm.MatchString(item.Epic) {
+			return "", fmt.Errorf("the server sent an epic id quadit does not recognize (%q), so nothing is printed to run", item.Epic)
+		}
+		command = "quadit epic " + item.Epic
 	}
 	return inWorkspace(command, workspace), nil
 }
