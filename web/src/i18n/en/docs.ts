@@ -76,9 +76,6 @@ export const docs = {
   "docs.icon.add": "Add icon",
   "docs.icon.change": "Change icon",
   "docs.icon.changeOf": "Change icon of {title}",
-  "docs.icon.pick": "Pick an icon",
-  "docs.icon.type": "Or type an emoji",
-  "docs.icon.remove": "Remove",
 
   "docs.trash.title": "Trash",
   "docs.trash.empty": "Nothing in the trash.",
