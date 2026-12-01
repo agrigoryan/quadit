@@ -7,7 +7,8 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api } from "@/data/api";
+import { api, ApiError } from "@/data/api";
+import { uploadFile } from "@/data/files";
 import { clearOutbox } from "@/data/mutate";
 import { clearStore, getState, loadBootstrap } from "@/data/store";
 import type { CustomEmoji, FileRow, Member, User, Workspace } from "@/types/core";
@@ -85,6 +86,24 @@ describe("the picker's own emoji", () => {
     expect(made?.args).toMatchObject({ name: "party-parrot", file: "f9" });
     expect(onPick).toHaveBeenCalledWith(`emoji:${String(made?.args.id)}`);
     expect(getState().collections.emoji[String(made?.args.id)]?.name).toBe("party-parrot");
+  });
+
+  it("sends the image once, however many names are tried for it", async () => {
+    vi.mocked(uploadFile).mockClear();
+    vi.spyOn(api, "post").mockImplementationOnce(() =>
+      Promise.reject(new ApiError(409, { code: "conflict", message: "there is already an emoji called :lion:" })),
+    );
+    const { onPick, custom } = show();
+    await userEvent.click(custom.getByRole("button", { name: "Upload" }));
+    const input = screen.getByRole("region", { name: "Custom" }).querySelector("input[type=file]") as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File(["png"], "lion.png", { type: "image/png" })] } });
+    await userEvent.click(custom.getByRole("button", { name: "Add" }));
+    expect((await custom.findByRole("alert")).textContent).toMatch(/already an emoji called :lion:/);
+    await userEvent.clear(custom.getByRole("textbox", { name: "Name" }));
+    await userEvent.type(custom.getByRole("textbox", { name: "Name" }), "lion-two");
+    await userEvent.click(custom.getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(onPick).toHaveBeenCalledTimes(1));
+    expect(uploadFile).toHaveBeenCalledTimes(1);
   });
 
   it("refuses an image too large, or a file that is not one, before sending it", async () => {

@@ -45,6 +45,8 @@ export function EmojiUpload({ onAdded }: { onAdded: (emoji: CustomEmoji) => void
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // The picked image once it is on the server: a name tried again after a refusal does not send it again.
+  const sent = useRef<{ file: File; id: string } | null>(null);
   // The browser keeps a picked image's address until it is let go.
   useEffect(() => {
     if (!chosen) return;
@@ -73,11 +75,13 @@ export function EmojiUpload({ onAdded }: { onAdded: (emoji: CustomEmoji) => void
     setBusy(true);
     setError("");
     try {
-      const uploaded = await uploadFile(chosen.file);
+      if (sent.current?.file !== chosen.file)
+        sent.current = { file: chosen.file, id: (await uploadFile(chosen.file)).id };
+      const fileId = sent.current.id;
       const emoji: CustomEmoji = {
         id: newId(),
         name: clean,
-        file_id: uploaded.id,
+        file_id: fileId,
         created_by: getState().me?.user_id ?? "",
         created_at: Date.now(),
         updated_seq: 0,
