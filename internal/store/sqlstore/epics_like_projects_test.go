@@ -16,7 +16,8 @@ import (
 // comment be on an epic and a link be from one, which on SQLite makes the
 // comments and the links tables again. Every comment, reply and link
 // comes through as it was, and the events of epics and their milestones,
-// which were the project's, become the epic's own timeline.
+// which were the project's, become the epic's own timeline. A link is from
+// exactly one of a task and an epic.
 func TestUpgradeMakesRoomForCommentsAndLinksOnEpics(t *testing.T) {
 	for _, d := range []sqlstore.Dialect{sqlstore.SQLite, sqlstore.Postgres} {
 		t.Run(d.Name, func(t *testing.T) {
@@ -85,6 +86,17 @@ func TestUpgradeMakesRoomForCommentsAndLinksOnEpics(t *testing.T) {
 			fromEpic := core.TaskLink{ID: id.New(), WorkspaceID: ws.ID, EpicID: epic, Kind: core.LinkURL, URL: "https://example.com/plan", CreatedBy: owner.ID, CreatedAt: 1, UpdatedAt: 1, UpdatedSeq: 1}
 			if err := db.Insert(ctx, fromEpic); err != nil {
 				t.Fatalf("a link from an epic: %v", err)
+			}
+			// A link is from a task or an epic: neither, or both, is refused.
+			orphan := fromEpic
+			orphan.ID, orphan.EpicID = id.New(), ""
+			if err := db.Insert(ctx, orphan); err == nil {
+				t.Error("a link from nothing was stored")
+			}
+			both := fromEpic
+			both.ID, both.TaskID = id.New(), l.TaskID
+			if err := db.Insert(ctx, both); err == nil {
+				t.Error("a link from a task and an epic at once was stored")
 			}
 		})
 	}

@@ -37,6 +37,7 @@ SELECT id, workspace_id, task_id, doc_id, subject_type, subject_id, kind, eviden
 DROP TABLE comments_old;
 CREATE INDEX comments_task ON comments (task_id, created_seq);
 CREATE INDEX comments_subject ON comments (subject_type, subject_id, created_seq);
+CREATE INDEX comments_epic ON comments (epic_id, created_seq);
 CREATE TABLE task_links_new (
     id            {{ID}} PRIMARY KEY,
     workspace_id  {{ID}} NOT NULL REFERENCES workspaces (id),
@@ -54,7 +55,9 @@ CREATE TABLE task_links_new (
     updated_at    {{TS}} NOT NULL,
     updated_seq   {{BIGINT}} NOT NULL,
     deleted_at    {{TS}},
-    epic_id       {{ID}} REFERENCES epics (id)
+    epic_id       {{ID}} REFERENCES epics (id),
+    -- A link is from a task or from an epic: one of them, never both.
+    CHECK ((task_id IS NULL) <> (epic_id IS NULL))
 );
 REPLACE INTO task_links_new (id, workspace_id, task_id, kind, url, title, repo, ref, state, checks, data, created_by, created_at, updated_at, updated_seq, deleted_at)
 SELECT id, workspace_id, task_id, kind, url, title, repo, ref, state, checks, data, created_by, created_at, updated_at, updated_seq, deleted_at FROM task_links;
