@@ -65,7 +65,11 @@ func (s *Syncer) applyToPages(ctx context.Context, src core.DocSource, changes [
 			if err := tx.Get(ctx, &d, store.Eq("id", docID)); err != nil {
 				return "", err
 			}
-			return agreed(file, d), nil
+			body, err := pageMarkdown(ctx, tx, docID)
+			if err != nil {
+				return "", err
+			}
+			return agreed(file, pageSide(d.Title, file, body)), nil
 		}
 		folders := map[string]string{} // folder path -> the page made for it here
 		parent := func(p parentRef) string { return cmp.Or(p.ID, folders[p.Folder]) }
@@ -115,10 +119,6 @@ func (s *Syncer) applyToPages(ctx context.Context, src core.DocSource, changes [
 				if err := set(c.ID, map[string]any{"source_path": "", "source_hash": ""}); err != nil {
 					return err
 				}
-			case stamp:
-				if err := set(c.ID, map[string]any{"source_hash": c.Agreed}); err != nil {
-					return err
-				}
 			case bindPage:
 				cols := map[string]any{"source_id": src.ID, "source_path": c.Path}
 				if c.Agreed != "" {
@@ -149,7 +149,7 @@ func rememberWritten(ctx context.Context, db store.DB, src core.DocSource, writt
 			// The branch still has the old file until the proposal is merged.
 			file = w.LastFile
 		}
-		if _, err := db.Update(ctx, "docs", map[string]any{"source_hash": file + ":" + w.PageStamp}, store.Eq("id", w.PageID)); err != nil {
+		if _, err := db.Update(ctx, "docs", map[string]any{"source_hash": file + ":" + w.PageHash}, store.Eq("id", w.PageID)); err != nil {
 			return fmt.Errorf("remembering what was synced: %w", err)
 		}
 	}

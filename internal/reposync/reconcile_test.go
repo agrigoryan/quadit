@@ -18,11 +18,10 @@ func TestReconcile(t *testing.T) {
 	// the page said markdown.
 	synced := func(id, path, title, file, markdown string) syncedPage {
 		return syncedPage{Doc: core.Doc{ID: id, ParentID: "root", Title: title, SourceID: "src", SourcePath: path,
-			SourceHash: shortHash(file) + ":" + pageStamp(core.Doc{Title: title})}, Markdown: markdown}
+			SourceHash: agreed(file, pageSide(title, file, markdown))}, Markdown: markdown}
 	}
 	edited := func(p syncedPage, markdown, by string, at int64) syncedPage {
 		p.Markdown, p.UpdatedBy, p.UpdatedAt = markdown, by, at
-		p.ContentSeq++
 		return p
 	}
 	trashed := func(p syncedPage) syncedPage {
@@ -37,10 +36,8 @@ func TestReconcile(t *testing.T) {
 		return syncedPage{Doc: core.Doc{ID: id, ParentID: "root", Title: path, SourceID: "src", SourcePath: path}}
 	}
 	underRoot := parentRef{ID: "root"}
-	// write is a page's text written to its file; the test fills in the
-	// page's stamp as it stands, which the next sync compares with.
-	write := func(path, text, pageID, lastFile string) fileWrite {
-		return fileWrite{Path: path, Text: text, PageID: pageID, LastFile: lastFile}
+	write := func(path, text, pageID, pageText, lastFile string) fileWrite {
+		return fileWrite{Path: path, Text: text, PageID: pageID, PageHash: shortHash(pageText), LastFile: lastFile}
 	}
 	hashOfFile := func(p syncedPage) string {
 		file, _ := splitHashes(p.SourceHash)
@@ -55,15 +52,6 @@ func TestReconcile(t *testing.T) {
 	fronted := synced("f", "listed.md", "Listed", listed, listedFM+"\nText.\n")
 	oldStyle := syncedPage{Doc: core.Doc{ID: "o", ParentID: "root", Title: "OLD_STYLE", SourceID: "src", SourcePath: "OLD_STYLE.md",
 		SourceHash: shortHash("# Old style\n\nBody.\n") + ":" + shortHash("# Old style\n\nBody.\n")}, Markdown: "# Old style\n\nBody.\n"}
-
-	// Synced by an older Quadit, which stored the page's text as it wrote
-	// it then: the link's title read away, and the link written bare. The
-	// same blocks are written another way now.
-	const security = "* [SECURITY.md](SECURITY.md \"Disclosure policy\")\n"
-	lastSynced := repoSays
-	lastSynced.LastSyncAt = 100
-	beforeStamps := syncedPage{Doc: core.Doc{ID: "s", ParentID: "root", Title: "security", SourceID: "src", SourcePath: "security.md",
-		SourceHash: shortHash(security) + ":" + shortHash("- SECURITY.md\n"), UpdatedAt: 50}, Markdown: "- [SECURITY.md](SECURITY.md)\n"}
 
 	cases := []struct {
 		name  string
@@ -112,20 +100,10 @@ func TestReconcile(t *testing.T) {
 			files: map[string]string{"design.md": "# Design\n\nThree phases.\n", "plain.md": "plain text\n", "listed.md": listed},
 			pages: []syncedPage{root, design, plain, fronted},
 			want:  plan{}},
-		{name: "a page left alone since a sync by an older Quadit, which spelled it otherwise, writes nothing, and is stamped", src: lastSynced,
-			files: map[string]string{"security.md": security},
-			pages: []syncedPage{root, beforeStamps},
-			want:  plan{pages: []pageChange{stamp{ID: "s", Agreed: shortHash(security) + ":" + pageStamp(beforeStamps.Doc)}}}},
-		{name: "a page changed here since a sync by an older Quadit is written", src: lastSynced,
-			files: map[string]string{"security.md": security},
-			pages: []syncedPage{root, edited(beforeStamps, "- [SECURITY.md](SECURITY.md) and more\n", "aram", 150)},
-			want: plan{
-				writes:  []fileWrite{write("security.md", "- [SECURITY.md](SECURITY.md) and more\n", "s", shortHash(security))},
-				editors: map[string]int64{"aram": 150}}},
 		{name: "a page synced before titles came from headings is left as it was (e0827c3)", src: repoSays,
 			files: map[string]string{"OLD_STYLE.md": "# Old style\n\nBody.\n"},
 			pages: []syncedPage{root, oldStyle},
-			want:  plan{pages: []pageChange{stamp{ID: "o", Agreed: hashOfFile(oldStyle) + ":" + pageStamp(oldStyle.Doc)}}}},
+			want:  plan{}},
 		{name: "once its file changes, a page synced before titles came from headings takes its heading (e0827c3)", src: repoSays,
 			files: map[string]string{"OLD_STYLE.md": "# Old style\n\nBody two.\n"},
 			pages: []syncedPage{root, oldStyle},
@@ -143,23 +121,20 @@ func TestReconcile(t *testing.T) {
 			files: map[string]string{"design.md": "# Design\n\nThree phases.\n"},
 			pages: []syncedPage{root, edited(design, "Four phases.\n", "aram", 7)},
 			want: plan{
-				writes:  []fileWrite{write("design.md", "# Design\n\nFour phases.\n", "d", hashOfFile(design))},
+				writes:  []fileWrite{write("design.md", "# Design\n\nFour phases.\n", "d", "# Design\n\nFour phases.\n", hashOfFile(design))},
 				editors: map[string]int64{"aram": 7}}},
 		{name: "a page renamed here renames the heading, not the file (e0827c3)", src: repoSays,
 			files: map[string]string{"design.md": "# Design\n\nThree phases.\n"},
 			pages: []syncedPage{root, func() syncedPage { p := design; p.Title = "Boss"; return p }()},
 			want: plan{
-				writes:  []fileWrite{write("design.md", "# Boss\n\nThree phases.\n", "d", hashOfFile(design))},
+				writes:  []fileWrite{write("design.md", "# Boss\n\nThree phases.\n", "d", "# Boss\n\nThree phases.\n", hashOfFile(design))},
 				editors: map[string]int64{}}},
-		{name: "a page renamed here whose file has no heading, so says the same, writes nothing, and is stamped", src: repoSays,
-			files: map[string]string{"plain.md": "plain text\n"},
-			pages: []syncedPage{root, func() syncedPage { p := plain; p.Title = "Plain notes"; return p }()},
-			want:  plan{pages: []pageChange{stamp{ID: "p", Agreed: hashOfFile(plain) + ":" + pageStamp(core.Doc{Title: "Plain notes"})}}}},
 		{name: "a page's file keeps its front matter byte for byte while the page leaves it alone (ac41a0a)", src: repoSays,
 			files: map[string]string{"listed.md": listed},
 			pages: []syncedPage{root, edited(fronted, listedFM+"\nText two.\n", "aram", 7)},
 			want: plan{
-				writes:  []fileWrite{write("listed.md", "---\ntags:\n  - vfx\n  - boss_fight\nweight: 2\n---\n\n# Listed\n\nText two.\n", "f", hashOfFile(fronted))},
+				writes: []fileWrite{write("listed.md", "---\ntags:\n  - vfx\n  - boss_fight\nweight: 2\n---\n\n# Listed\n\nText two.\n", "f",
+					listedFM+"\n# Listed\n\nText two.\n", hashOfFile(fronted))},
 				editors: map[string]int64{"aram": 7}}},
 		{name: "both changed and the repository has the say: the file wins", src: repoSays,
 			files: map[string]string{"plain.md": "file says seven\n"},
@@ -169,7 +144,7 @@ func TestReconcile(t *testing.T) {
 			files: map[string]string{"plain.md": "file says seven\n"},
 			pages: []syncedPage{root, edited(plain, "page says six\n", "aram", 7)},
 			want: plan{
-				writes:  []fileWrite{write("plain.md", "page says six\n", "p", hashOfFile(plain))},
+				writes:  []fileWrite{write("plain.md", "page says six\n", "p", "page says six\n", hashOfFile(plain))},
 				editors: map[string]int64{"aram": 7}}},
 		{name: "a file deleted there sends its page to the trash", src: repoSays,
 			files: map[string]string{},
@@ -203,8 +178,8 @@ func TestReconcile(t *testing.T) {
 				madeHere("n", "fart", "Release Notes", "v0.1\n"), madeHere("u", "root", "", "Nameless.\n")},
 			want: plan{
 				pages: []pageChange{bindPage{ID: "n", Path: "art/release-notes.md"}, bindPage{ID: "u", Path: "untitled.md"}},
-				writes: []fileWrite{write("art/release-notes.md", "v0.1\n", "n", ""),
-					write("untitled.md", "Nameless.\n", "u", "")},
+				writes: []fileWrite{write("art/release-notes.md", "v0.1\n", "n", "v0.1\n", ""),
+					write("untitled.md", "Nameless.\n", "u", "Nameless.\n", "")},
 				editors: map[string]int64{"aram": 5}}},
 		{name: "a page called by one letter, or by no Latin letter, is not written as team.md", src: repoSays,
 			files: map[string]string{"untitled.md": "Taken.\n"},
@@ -212,8 +187,8 @@ func TestReconcile(t *testing.T) {
 				madeHere("u", "root", "", "Nameless.\n")},
 			want: plan{
 				pages: []pageChange{bindPage{ID: "x", Path: "x.md"}, bindPage{ID: "j", Path: "untitled-2.md"}, bindPage{ID: "u", Path: "untitled-3.md"}},
-				writes: []fileWrite{write("x.md", "Ex.\n", "x", ""), write("untitled-2.md", "Nihongo.\n", "j", ""),
-					write("untitled-3.md", "Nameless.\n", "u", "")},
+				writes: []fileWrite{write("x.md", "Ex.\n", "x", "Ex.\n", ""), write("untitled-2.md", "Nihongo.\n", "j", "Nihongo.\n", ""),
+					write("untitled-3.md", "Nameless.\n", "u", "Nameless.\n", "")},
 				editors: map[string]int64{"aram": 5},
 				notes: []string{`"日本語" was written as untitled-2.md (untitled.md is taken)`,
 					`"untitled" was written as untitled-3.md (untitled.md is taken)`}}},
@@ -222,7 +197,7 @@ func TestReconcile(t *testing.T) {
 			pages: []syncedPage{root, madeHere("a", "root", "Plan", "One.\n"), madeHere("b", "root", "Plan", "Two.\n")},
 			want: plan{
 				pages:   []pageChange{bindPage{ID: "a", Path: "plan.md"}, bindPage{ID: "b", Path: "plan-2.md"}},
-				writes:  []fileWrite{write("plan.md", "One.\n", "a", ""), write("plan-2.md", "Two.\n", "b", "")},
+				writes:  []fileWrite{write("plan.md", "One.\n", "a", "One.\n", ""), write("plan-2.md", "Two.\n", "b", "Two.\n", "")},
 				editors: map[string]int64{"aram": 5},
 				notes:   []string{`"Plan" was written as plan-2.md (plan.md is taken)`}}},
 		{name: "an empty file keeps its name: a page called like it gets another one, and is told (b086155, 09a76bb)", src: repoSays,
@@ -230,7 +205,7 @@ func TestReconcile(t *testing.T) {
 			pages: []syncedPage{root, synced("e", "empty.md", "empty", "", ""), madeHere("n", "root", "empty", "Not so empty.\n")},
 			want: plan{
 				pages:   []pageChange{bindPage{ID: "n", Path: "empty-2.md"}},
-				writes:  []fileWrite{write("empty-2.md", "Not so empty.\n", "n", "")},
+				writes:  []fileWrite{write("empty-2.md", "Not so empty.\n", "n", "Not so empty.\n", "")},
 				editors: map[string]int64{"aram": 5},
 				notes:   []string{`"empty" was written as empty-2.md (empty.md is taken)`}}},
 		{name: "a link or a folder on a page's file name: the page gets another name (fc5a431, d2345ea, b3c4ee8)", src: repoSays,
@@ -239,8 +214,8 @@ func TestReconcile(t *testing.T) {
 			pages: []syncedPage{root, madeHere("l", "root", "leak", "Written in the app.\n"), madeHere("y", "root", "yy", "yy text\n")},
 			want: plan{
 				pages: []pageChange{bindPage{ID: "l", Path: "leak-2.md"}, bindPage{ID: "y", Path: "yy-2.md"}},
-				writes: []fileWrite{write("leak-2.md", "Written in the app.\n", "l", ""),
-					write("yy-2.md", "yy text\n", "y", "")},
+				writes: []fileWrite{write("leak-2.md", "Written in the app.\n", "l", "Written in the app.\n", ""),
+					write("yy-2.md", "yy text\n", "y", "yy text\n", "")},
 				editors: map[string]int64{"aram": 5},
 				notes:   []string{`"leak" was written as leak-2.md (leak.md is taken)`, `"yy" was written as yy-2.md (yy.md is taken)`}}},
 		{name: "a restored page saying what another page's file says makes no second file, and is told (09a76bb)", src: repoSays,
@@ -254,36 +229,36 @@ func TestReconcile(t *testing.T) {
 			pages: []syncedPage{root, madeHere("z", "root", "za", "za v3\n")},
 			want: plan{
 				pages:   []pageChange{bindPage{ID: "z", Path: "za.md"}},
-				writes:  []fileWrite{write("za.md", "za v3\n", "z", "")},
+				writes:  []fileWrite{write("za.md", "za v3\n", "z", "za v3\n", "")},
 				editors: map[string]int64{"aram": 5}}},
 		{name: "a restored page that still names its file, now gone, is written again instead of trashed (b3c4ee8)", src: repoSays,
 			files: map[string]string{},
 			pages: []syncedPage{root, func() syncedPage { p := madeHere("z", "root", "za", "za v3\n"); p.SourcePath = "za.md"; return p }()},
 			want: plan{
 				pages:   []pageChange{bindPage{ID: "z", Path: "za.md"}},
-				writes:  []fileWrite{write("za.md", "za v3\n", "z", "")},
+				writes:  []fileWrite{write("za.md", "za v3\n", "z", "za v3\n", "")},
 				editors: map[string]int64{"aram": 5}}},
 		{name: "a page takes over the file of its trashed twin, which says the same: nothing goes, nothing is written (317e9cf)", src: repoSays,
 			files: map[string]string{"solo.md": "solo text\n"},
 			pages: []syncedPage{root, trashed(synced("t", "solo.md", "solo", "solo text\n", "solo text\n")), madeHere("s", "root", "solo", "solo text\n")},
 			want: plan{
-				pages:   []pageChange{unbindPage{ID: "t"}, bindPage{ID: "s", Path: "solo.md", Agreed: shortHash("solo text\n") + ":" + pageStamp(core.Doc{Title: "solo"})}},
+				pages:   []pageChange{unbindPage{ID: "t"}, bindPage{ID: "s", Path: "solo.md", Agreed: agreed("solo text\n", "solo text\n")}},
 				editors: map[string]int64{}}},
 		{name: "a page takes over the file of its trashed twin and writes what it says else (317e9cf)", src: repoSays,
 			files: map[string]string{"solo.md": "solo text\n"},
 			pages: []syncedPage{root, trashed(synced("t", "solo.md", "solo", "solo text\n", "solo text\n")), madeHere("s", "root", "solo", "solo, mine\n")},
 			want: plan{
 				pages:   []pageChange{unbindPage{ID: "t"}, bindPage{ID: "s", Path: "solo.md"}},
-				writes:  []fileWrite{write("solo.md", "solo, mine\n", "s", "")},
+				writes:  []fileWrite{write("solo.md", "solo, mine\n", "s", "solo, mine\n", "")},
 				editors: map[string]int64{}}},
 		{name: "the commit goes to the last of the pages' editors, the others are named (1a8716a)", src: repoSays,
 			files: map[string]string{"design.md": "# Design\n\nThree phases.\n", "plain.md": "plain text\n"},
 			pages: []syncedPage{root, edited(design, "Four.\n", "aram", 3), edited(plain, "Five.\n", "artist", 9), madeHere("n", "root", "New", "New.\n")},
 			want: plan{
 				pages: []pageChange{bindPage{ID: "n", Path: "new.md"}},
-				writes: []fileWrite{write("design.md", "# Design\n\nFour.\n", "d", hashOfFile(design)),
-					write("plain.md", "Five.\n", "p", hashOfFile(plain)),
-					write("new.md", "New.\n", "n", "")},
+				writes: []fileWrite{write("design.md", "# Design\n\nFour.\n", "d", "# Design\n\nFour.\n", hashOfFile(design)),
+					write("plain.md", "Five.\n", "p", "Five.\n", hashOfFile(plain)),
+					write("new.md", "New.\n", "n", "New.\n", "")},
 				editors: map[string]int64{"aram": 5, "artist": 9}}},
 		{name: "a page moved here under another folder's page keeps its file", src: repoSays,
 			files: map[string]string{"plain.md": "plain text\n"},
@@ -299,13 +274,6 @@ func TestReconcile(t *testing.T) {
 			f := folder{files: c.files, taken: map[string]bool{}}
 			for _, p := range c.taken {
 				f.taken[p] = true
-			}
-			for i, w := range c.want.writes {
-				for _, page := range c.pages {
-					if page.ID == w.PageID {
-						c.want.writes[i].PageStamp = pageStamp(page.Doc)
-					}
-				}
 			}
 			if got, want := describe(reconcile(c.src, f, c.pages)), describe(c.want); got != want {
 				t.Errorf("reconcile decided\n%s\nwant\n%s", got, want)
