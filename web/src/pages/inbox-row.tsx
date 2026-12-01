@@ -104,7 +104,8 @@ interface Props {
 export const InboxRow = memo(function InboxRow({ item, focused, onOpen, readOnly }: Props) {
   const actor = useMember(item.actor_id);
   const unread = !item.read_at;
-  const { key, title } = splitTitle(item.title);
+  // An item about an epic is titled with the epic's name, which may start like a task's key.
+  const { key, title } = item.epic_id ? { key: "", title: item.title ?? "" } : splitTitle(item.title);
   const Icon = icons[item.type] ?? MessageSquare;
   const who = actor ? `@${actor.handle}` : t("common.someone");
   const sentence = sentenceOf(item, who);

@@ -189,8 +189,10 @@ describe("an item about an epic", () => {
   });
 
   it("opens the epic's page for a comment on it", () => {
-    show([item("n1", { type: "mentioned", addressed: true, epic_id: "e1", title: "Launch" })], [], [launch]);
+    show([item("n1", { type: "mentioned", addressed: true, epic_id: "e1", title: "SVA-9 rollout" })], [], [launch]);
     const link = within(screen.getByRole("tabpanel")).getByRole("link", { name: /^@bea mentioned you/ });
     expect(link.getAttribute("href")).toBe("/acme/p/SVA/epics/e1");
+    // The epic's name is said whole, not read as a task's key and a title.
+    expect(within(link).getByText("SVA-9 rollout")).toBeInTheDocument();
   });
 });
