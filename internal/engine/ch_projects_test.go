@@ -3,6 +3,7 @@ package engine_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -185,5 +186,30 @@ func TestAnAgentOfAnAdminNamesAndDressesAProject(t *testing.T) {
 				t.Errorf("the owner's new key is %q", p.Key)
 			}
 		})
+	})
+}
+
+// TestAProjectOutOfReachIsNotUpdatedNorNamed: an update that would change
+// nothing is refused all the same in a project the credential does not
+// reach, and a key that matches nothing suggests only the keys it reaches.
+func TestAProjectOutOfReachIsNotUpdatedNorNamed(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		ops := w.do(w.owner.ID, "project.create", M{"key": "OPS", "name": "Operations"}).Ref
+		limited := engine.Actor{UserID: w.owner.ID, Projects: []string{ops}}
+		send := func(args M) error {
+			raw, _ := json.Marshal(args)
+			_, err := w.e.Apply(context.Background(), w.ws.ID, limited, engine.Change{ID: id.New(), Type: "project.update", Args: raw})
+			return err
+		}
+		var e *engine.Error
+		if err := send(M{"id": "SVA", "name": "Samurai vs Alien"}); !errors.As(err, &e) || e.Code != engine.CodeForbidden {
+			t.Errorf("a no-op update out of reach: %v", err)
+		}
+		if err := send(M{"id": "SVX", "name": "x"}); !errors.As(err, &e) || e.Code != engine.CodeNotFound || slices.Contains(e.Allowed, "SVA") || !slices.Contains(e.Allowed, "OPS") {
+			t.Errorf("a key that matches nothing: %v %+v", err, e)
+		}
 	})
 }

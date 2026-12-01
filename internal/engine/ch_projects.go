@@ -119,6 +119,11 @@ func projectUpdate(c *cx, a projectUpdateArgs) error {
 	if err != nil {
 		return err
 	}
+	// Before anything is answered about it: an update that would change
+	// nothing writes no event, whose check would otherwise be the only one.
+	if err := c.mayWriteIn(pr.ID); err != nil {
+		return err
+	}
 	p := newPatch()
 	oldKey := pr.Key
 	if err := projectKey(p, a.Key, &pr); err != nil {

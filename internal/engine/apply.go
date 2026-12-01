@@ -292,6 +292,7 @@ func (b *batch) authorize(ch Change, h handler) (*cx, error) {
 	}
 	c := &cx{Resolver: b.resolver(), e: b.e, tx: b.tx, ws: b.tx.WorkspaceID(), scope: scope,
 		change: ch, notified: map[string]bool{}, asker: askerID, askerOK: map[string]bool{}, quiet: ch.Quiet}
+	c.reach = &c.scope
 	if slices.Contains(scope.NeedsApproval, ch.Type) {
 		if err := c.checkApproval(); err != nil {
 			return nil, err

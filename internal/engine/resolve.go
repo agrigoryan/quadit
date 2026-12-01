@@ -29,6 +29,9 @@ type Resolver struct {
 	db    store.DB
 	actor core.Member
 	at    int64
+	// reach, in a change, is how far the actor reaches there (cx.scope):
+	// what it is told of besides the actor's membership. nil outside one.
+	reach *core.Scope
 }
 
 // NewResolver returns a Resolver for reads outside a change.
@@ -78,7 +81,7 @@ func (r *Resolver) project(ref string) (core.Project, error) {
 		// The keys suggested are of the projects the member may read.
 		var keys []string
 		for _, x := range all {
-			if r.actor.Scope.MayRead(x.ID) {
+			if r.actor.Scope.MayRead(x.ID) && r.reach.MayRead(x.ID) {
 				keys = append(keys, x.Key)
 			}
 		}
