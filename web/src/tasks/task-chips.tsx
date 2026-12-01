@@ -109,7 +109,8 @@ export function EpicChip({ epic, className }: { epic: Epic; className?: string }
     </>
   );
   const chip = "inline-flex h-5 max-w-36 shrink-0 items-center gap-1 text-xs text-ink-2 whitespace-nowrap";
-  if (!project) return <span className={cx(chip, className)}>{look}</span>;
+  // A project in the trash has no epic page to open: the chip is its name only.
+  if (!project || project.deleted_at) return <span className={cx(chip, className)}>{look}</span>;
   return (
     <MentionCard
       mention={
