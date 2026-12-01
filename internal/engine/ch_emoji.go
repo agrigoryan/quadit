@@ -48,12 +48,9 @@ func emojiCreate(c *cx, a emojiCreateArgs) error {
 	if err := c.emojiNameFree(name, ""); err != nil {
 		return err
 	}
-	f, err := loadLive[core.File](c, "file", "file", a.File)
+	f, err := c.emojiFile(a.File)
 	if err != nil {
 		return err
-	}
-	if f.State != core.FileReady {
-		return conflictErr("file %s is still uploading", f.Name)
 	}
 	if !slices.Contains(emojiTypes, f.ContentType) {
 		return invalid("file", "an emoji is a PNG, JPEG, GIF or WebP image; %s is %s", f.Name, f.ContentType)
@@ -100,6 +97,32 @@ func emojiRestore(c *cx, a idArgs) error {
 		return err
 	}
 	return c.untrash(target{table: "custom_emoji", entity: "emoji", id: e.ID, place: inWorkspace(c.ws)})
+}
+
+// emojiFile finds, by its id, the file an emoji is to show: one the actor
+// uploaded, ready, and shown nowhere else. An emoji's image is every
+// member's, so it may not be a file someone else put on a private page, a
+// task of a project some may not read, or anywhere at all.
+func (c *cx) emojiFile(ref string) (core.File, error) {
+	var f core.File
+	there, err := store.Find(c.ctx, c.tx, &f, store.Eq("id", ref), store.Live)
+	if err != nil {
+		return f, err
+	}
+	if !there || f.UploadedBy != c.actor.UserID {
+		e := notFound("upload of yours", ref)
+		e.Field = "file"
+		return f, e
+	}
+	if f.State != core.FileReady {
+		return f, conflictErr("file %s is still uploading", f.Name)
+	}
+	if n, err := c.tx.Count(c.ctx, "attachments", store.Eq("file_id", f.ID)); err != nil {
+		return f, err
+	} else if n > 0 {
+		return f, invalid("file", "%s is shown elsewhere already; upload the image again to make an emoji of it", f.Name)
+	}
+	return f, nil
 }
 
 func (c *cx) mayChangeEmoji(e core.CustomEmoji) error {

@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/agrigoryan/quadit/internal/core"
@@ -11,11 +12,15 @@ import (
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
 
-// uploaded stores a file of this workspace, ready, as an upload leaves it.
-func (w *world) uploaded(name, contentType string, size int64) string {
+// uploaded stores a file of this workspace that by uploaded, ready, as an
+// upload leaves it: with the size of a picture when it is a raster image.
+func (w *world) uploaded(by, name, contentType string, size int64) string {
 	w.t.Helper()
 	f := core.File{ID: id.New(), WorkspaceID: w.ws.ID, Name: name, ContentType: contentType, Size: size, StorageKey: "k/" + id.New(),
-		State: core.FileReady, UploadedBy: w.owner.ID, CreatedAt: w.e.Now()}
+		State: core.FileReady, UploadedBy: by, CreatedAt: w.e.Now()}
+	if contentType != "image/svg+xml" && strings.HasPrefix(contentType, "image/") {
+		f.Width, f.Height = 32, 32
+	}
 	if err := w.st.Write(context.Background(), w.ws.ID, func(tx store.Tx) error { return tx.Insert(context.Background(), f) }); err != nil {
 		w.t.Fatal(err)
 	}
@@ -41,25 +46,25 @@ func TestAWorkspaceKeepsEmojiOfItsOwn(t *testing.T) {
 		w := newWorld(t, st)
 		bob, eve := w.person("bob"), w.person("eve")
 
-		made := w.do(bob, "emoji.create", M{"name": ":Party-Parrot:", "file": w.uploaded("parrot.gif", "image/gif", 2048)}).Ref
+		made := w.do(bob, "emoji.create", M{"name": ":Party-Parrot:", "file": w.uploaded(bob, "parrot.gif", "image/gif", 2048)}).Ref
 		if e := w.emoji(made); e.Name != "party-parrot" || e.CreatedBy != bob {
 			t.Errorf("made %+v", e)
 		}
 
 		t.Run("a name is one emoji's", func(t *testing.T) {
-			w.refused(engine.CodeConflict, eve, "emoji.create", M{"name": "party-parrot", "file": w.uploaded("p.png", "image/png", 10)})
-			if e := w.refused(engine.CodeInvalid, eve, "emoji.create", M{"name": "party parrot!", "file": w.uploaded("p.png", "image/png", 10)}); e.Field != "name" {
+			w.refused(engine.CodeConflict, eve, "emoji.create", M{"name": "party-parrot", "file": w.uploaded(eve, "p.png", "image/png", 10)})
+			if e := w.refused(engine.CodeInvalid, eve, "emoji.create", M{"name": "party parrot!", "file": w.uploaded(eve, "p.png", "image/png", 10)}); e.Field != "name" {
 				t.Errorf("a name with a space: %+v", e)
 			}
 		})
 		t.Run("its image is a small picture of this workspace", func(t *testing.T) {
-			if e := w.refused(engine.CodeInvalid, eve, "emoji.create", M{"name": "notes", "file": w.uploaded("notes.pdf", "application/pdf", 10)}); e.Field != "file" {
+			if e := w.refused(engine.CodeInvalid, eve, "emoji.create", M{"name": "notes", "file": w.uploaded(eve, "notes.pdf", "application/pdf", 10)}); e.Field != "file" {
 				t.Errorf("a PDF: %+v", e)
 			}
-			w.refused(engine.CodeInvalid, eve, "emoji.create", M{"name": "script", "file": w.uploaded("x.svg", "image/svg+xml", 10)})
-			w.refused(engine.CodeInvalid, eve, "emoji.create", M{"name": "huge", "file": w.uploaded("huge.png", "image/png", 4<<20)})
+			w.refused(engine.CodeInvalid, eve, "emoji.create", M{"name": "script", "file": w.uploaded(eve, "x.svg", "image/svg+xml", 10)})
+			w.refused(engine.CodeInvalid, eve, "emoji.create", M{"name": "huge", "file": w.uploaded(eve, "huge.png", "image/png", 4<<20)})
 			other := newWorld(t, st)
-			w.refused(engine.CodeNotFound, eve, "emoji.create", M{"name": "theirs", "file": other.uploaded("theirs.png", "image/png", 10)})
+			w.refused(engine.CodeNotFound, eve, "emoji.create", M{"name": "theirs", "file": other.uploaded(other.owner.ID, "theirs.png", "image/png", 10)})
 		})
 		t.Run("the one who added it or an admin takes it away and puts it back", func(t *testing.T) {
 			w.refused(engine.CodeForbidden, eve, "emoji.delete", M{"id": made})
@@ -67,7 +72,7 @@ func TestAWorkspaceKeepsEmojiOfItsOwn(t *testing.T) {
 			if w.emoji(made).DeletedAt == 0 {
 				t.Fatal("not in the trash")
 			}
-			again := w.do(eve, "emoji.create", M{"name": "party-parrot", "file": w.uploaded("p2.png", "image/png", 10)}).Ref
+			again := w.do(eve, "emoji.create", M{"name": "party-parrot", "file": w.uploaded(eve, "p2.png", "image/png", 10)}).Ref
 			w.refused(engine.CodeConflict, w.owner.ID, "emoji.restore", M{"id": made})
 			w.do(eve, "emoji.delete", M{"id": again})
 			w.do(w.owner.ID, "emoji.restore", M{"id": made})
@@ -85,7 +90,7 @@ func TestAnIconMayBeACustomEmoji(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		w := newWorld(t, st)
-		lion := w.do(w.owner.ID, "emoji.create", M{"name": "lion", "file": w.uploaded("lion.png", "image/png", 10)}).Ref
+		lion := w.do(w.owner.ID, "emoji.create", M{"name": "lion", "file": w.uploaded(w.owner.ID, "lion.png", "image/png", 10)}).Ref
 		icon := core.CustomEmojiIcon + lion
 
 		pid := w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Savanna", "icon": ":lion:"}).Ref
@@ -112,5 +117,25 @@ func TestAnIconMayBeACustomEmoji(t *testing.T) {
 		if err := w.db().Get(context.Background(), &project, store.Eq("id", pid)); err != nil || project.Icon != icon {
 			t.Errorf("a project whose emoji went to the trash has the icon %q (%v)", project.Icon, err)
 		}
+	})
+}
+
+// TestAnEmojiIsMadeOnlyOfAFreshUploadOfOnesOwn: an emoji's image is every
+// member's, so it is made only of a file its maker uploaded that is shown
+// nowhere else, named by its id: not of an image another member keeps on a
+// private page, not of one's own image already on a page, nor by a name.
+func TestAnEmojiIsMadeOnlyOfAFreshUploadOfOnesOwn(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		bob, eve := w.person("bob"), w.person("eve")
+		diary := w.do(eve, "doc.create", M{"title": "Diary", "private": true}).Ref
+		secret := w.uploaded(eve, "screenshot.png", "image/png", 10)
+		w.do(eve, "attachment.add", M{"doc": diary, "file": secret})
+
+		w.refused(engine.CodeNotFound, bob, "emoji.create", M{"name": "leak", "file": secret})
+		w.refused(engine.CodeNotFound, bob, "emoji.create", M{"name": "leak", "file": "screenshot.png"})
+		w.refused(engine.CodeInvalid, eve, "emoji.create", M{"name": "mine", "file": secret})
+		w.do(eve, "emoji.create", M{"name": "mine", "file": w.uploaded(eve, "fresh.png", "image/png", 10)})
 	})
 }
