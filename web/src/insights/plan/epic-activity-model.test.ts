@@ -5,7 +5,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { clearStore, loadBootstrap } from "@/data/store";
 import type { Comment, FeedEvent, Member, User, Workspace } from "@/types/core";
-import { type ActivityLine, buildActivity } from "@/insights/plan/epic-activity-model";
+import { buildActivity } from "@/insights/plan/epic-activity-model";
 
 const ann = { user_id: "u1", role: "owner", name: "Ann", kind: "person", handle: "ann" } as Member;
 const bob = { user_id: "u2", role: "member", name: "Bob", kind: "person", handle: "bob" } as Member;
@@ -101,10 +101,13 @@ describe("an epic's activity", () => {
         event(30, "epic.updated", { changes: { name: { from: "Launch", to: "Launch day" } } }),
         event(10, "epic.created", {}),
       ],
-      { c1: comment("c1", 20), c2: comment("c2", 25, "c1"), c3: { ...comment("c3", 0), created_seq: 0 } },
+      { c1: comment("c1", 20), c2: comment("c2", 25, "c1"), c3: comment("c3", 0) },
     );
-    expect(
-      items.map((i) => (i.kind === "line" ? (i as ActivityLine).phrases[0] : `${i.comment.id}+${i.replies.length}`)),
-    ).toEqual(["created this epic", "c1+1", "renamed this from “Launch” to “Launch day”", "c3+0"]);
+    expect(items.map((i) => (i.kind === "line" ? i.phrases[0] : `${i.comment.id}+${i.replies.length}`))).toEqual([
+      "created this epic",
+      "c1+1",
+      "renamed this from “Launch” to “Launch day”",
+      "c3+0",
+    ]);
   });
 });
