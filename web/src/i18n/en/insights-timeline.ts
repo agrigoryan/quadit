@@ -12,7 +12,7 @@ export const timelineStrings = {
   "timeline.expandAll": "Open every epic",
   "timeline.collapseAll": "Close every epic",
   "timeline.keys":
-    "Drag a bar or its ends to change dates. With a bar focused: ← → move it a day, Shift changes its end, Alt+Shift its start.",
+    "Drag a bar, its ends or a milestone's diamond to change dates. With one focused: ← → move it a day, Shift changes a bar's end, Alt+Shift its start.",
 
   "timeline.range": "{from} to {to}",
   "timeline.from": "From {day}, no target date",

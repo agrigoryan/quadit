@@ -10,12 +10,14 @@ import { t } from "@/lib/i18n";
 import { useCan } from "@/data/access";
 import { useSlug } from "@/data/selectors";
 import { daysUntil, formatDay } from "@/lib/time";
-import { type Category, type Epic, isClosedCategory } from "@/types/core";
+import { type Category, type Epic, isClosedCategory, type Milestone } from "@/types/core";
 import { count } from "@/lib/amounts";
 import { dayFromNumber } from "@/lib/days";
 import { epicPath } from "@/insights/paths";
+import { updateMilestone } from "@/insights/plan/actions";
 import { Bar } from "@/insights/timeline/bar";
 import { type EpicLine, setEpicDates, type TaskLine } from "@/insights/timeline/data";
+import { useDayDrag } from "@/insights/timeline/day-drag";
 import { type Scale, widthOf, xOf } from "@/insights/timeline/scale";
 import { setDue } from "@/tasks/actions";
 import { useTaskLink } from "@/nav/task-link";
@@ -163,12 +165,11 @@ export function EpicRow({ line, projectKey, scale, today, open, onToggle, readOn
         {line.milestones.map(({ milestone, day }) => (
           <Diamond
             key={milestone.id}
-            x={xOf(scale, day) + scale.dayW / 2}
+            milestone={milestone}
+            day={day}
+            scale={scale}
             next={milestone.id === line.next}
-            label={t(milestone.id === line.next ? "timeline.nextMilestoneMark" : "timeline.milestoneMark", {
-              name: milestone.name,
-              day: formatDay(dayFromNumber(day)),
-            })}
+            readOnly={readOnly}
           />
         ))}
       </div>
@@ -176,24 +177,77 @@ export function EpicRow({ line, projectKey, scale, today, open, onToggle, readOn
   );
 }
 
-/** A milestone: a diamond on its day, named on hover and focus. */
-function Diamond({ x, label, next }: { x: number; label: string; next: boolean }) {
+/**
+ * A milestone: a diamond on its day, named on hover and focus. It is
+ * dragged, or moved with the arrow keys, to change its date, as a bar is.
+ */
+function Diamond({
+  milestone,
+  day,
+  scale,
+  next,
+  readOnly,
+}: {
+  milestone: Milestone;
+  day: number;
+  scale: Scale;
+  next: boolean;
+  readOnly: boolean;
+}) {
+  const { draft, down, pointer, keys } = useDayDrag({
+    base: { s: day, e: day },
+    has: { start: true, end: true },
+    dayW: scale.dayW,
+    readOnly,
+    // A milestone has one date: every gesture moves it.
+    modeFor: () => "move",
+    onDone: ({ range }) => range.s !== day && updateMilestone(milestone, { target_on: dayFromNumber(range.s) }),
+  });
+  const shown = draft?.range.s ?? day;
+  const when = formatDay(dayFromNumber(shown));
+  const label = t(next ? "timeline.nextMilestoneMark" : "timeline.milestoneMark", { name: milestone.name, day: when });
   return (
-    <Tooltip label={label} side="top">
-      <span
-        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a diamond drawn with CSS, not an image file
-        role="img"
-        // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- focusable so the keyboard can show the milestone's name in the tooltip
-        tabIndex={0}
-        aria-label={label}
-        className="absolute top-1/2 z-[1] flex size-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full"
-        style={{ left: x }}
-      >
+    <span
+      data-drag
+      className={cx("absolute top-1/2 -translate-x-1/2 -translate-y-1/2", draft ? "z-[3]" : "z-[1]")}
+      style={{ left: xOf(scale, shown) + scale.dayW / 2 }}
+    >
+      <Tooltip label={label} side="top">
         <span
-          className={cx("rotate-45 rounded-[2px] ring-2 ring-surface", next ? "size-3 bg-accent" : "size-2.5 bg-ink")}
-        />
-      </span>
-    </Tooltip>
+          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a diamond dragged along the days, with its own keys; an <input type=range> cannot be
+          role="slider"
+          tabIndex={0}
+          aria-label={label}
+          aria-orientation="horizontal"
+          aria-valuemin={scale.start}
+          aria-valuemax={scale.end}
+          aria-valuenow={shown}
+          aria-valuetext={when}
+          aria-readonly={readOnly || undefined}
+          aria-describedby={KEYS_HINT_ID}
+          {...keys}
+          onPointerDown={(e) => down(e, "move")}
+          {...pointer}
+          className={cx(
+            "flex size-5 items-center justify-center rounded-full outline-offset-1",
+            !readOnly && "cursor-grab touch-none active:cursor-grabbing",
+          )}
+        >
+          <span
+            className={cx(
+              "rotate-45 rounded-[2px] ring-2 ring-surface",
+              next ? "size-3 bg-accent" : "size-2.5 bg-ink",
+              draft && "ring-accent/40",
+            )}
+          />
+        </span>
+      </Tooltip>
+      {draft && (
+        <span className="pointer-events-none absolute top-1/2 left-full ml-1 -translate-y-1/2 rounded-xs bg-inverse px-1.5 py-0.5 text-2xs font-medium whitespace-nowrap text-inverse-ink tnum">
+          {when}
+        </span>
+      )}
+    </span>
   );
 }
 
