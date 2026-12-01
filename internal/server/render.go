@@ -606,6 +606,8 @@ func (who *viewer) eventLine(ctx context.Context, ev core.Event, names *nameLook
 			on = " on an option"
 		case "decision":
 			on = " on a decision"
+		case "epic":
+			on = "on epic " + names.epics[cm.EpicID].Name // a comment on an epic has no task key before it
 		}
 		what = fmt.Sprintf("%s %s%s: %s  (id=%s)", kind, key, on, oneLine(cm.Body, 240), cm.ID)
 	case "decision.opened", "decision.picked", "decision.unclear":

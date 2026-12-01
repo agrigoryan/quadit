@@ -341,3 +341,19 @@ func TestAnEpicsInboxItemsAreKeptToItsProject(t *testing.T) {
 		}
 	})
 }
+
+// TestAnEpicCommentInTheFeedNamesTheEpic: the feed's line of a comment on
+// an epic says which epic it is on.
+func TestAnEpicCommentInTheFeedNamesTheEpic(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		epic := s.change(t, s.owner, "", "epic.create", M{"project": "SVA", "name": "Combat"})["ref"].(string)
+		s.change(t, s.owner, "", "comment.create", M{"epic": epic, "body": "Beta moves a week"})
+		text := s.call(t, s.owner, "", "GET", w+"/events?after=0&types=comment.created&format=text", nil, 200, nil)
+		if !strings.Contains(text, "comment on epic Combat: Beta moves a week") {
+			t.Errorf("the feed says:\n%s", text)
+		}
+	})
+}
