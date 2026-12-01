@@ -4,6 +4,10 @@ What changed in each release of Quadit, newest first. The format follows [Keep a
 
 ## [Unreleased]
 
+### Added
+
+- Import from Jira: the CSV that Jira Cloud exports from a search (••• → Export → Export Excel CSV; all fields brings the comments), in Settings → Import or with `quadit import jira FILE.csv project=KEY`. Issues keep their number when it is free, summary, status (its category from Jira's status category), priority, assignee, labels, due date and story points, and their descriptions and comments come as Markdown (headings, bold, italic, code, lists and links; the rest of Jira's markup stays as text), each comment with its writer's name and date. An epic becomes an epic here with the issues under it, and a sub-task stays under its parent. Not brought over: attachments, sprints, components, links between issues, when each issue was made and resolved, and an epic's own description, comments and status. A date in a format the import does not read (another language's month names) stops the import and says which issue and how to export again.
+
 ## [0.10.0] - 2026-11-28
 
 The server upgrades its database when it starts (migrations 0033 and 0034), copying it first; `quadit upgrade --undo` goes back ([upgrades](docs/install.md#upgrades)). 0034 records when each webhook and rule was made (see Fixed). 0033 makes every status of the type waiting an ordinary started status, with its name, colour and place kept; no task moves. What named the type elsewhere is rewritten:
