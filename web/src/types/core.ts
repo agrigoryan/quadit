@@ -217,7 +217,7 @@ export type Relation = {
   created_at: number;
 };
 
-export type SubjectType = "task" | "comment" | "decision" | "decision_option" | "doc" | "doc_block";
+export type SubjectType = "task" | "comment" | "decision" | "decision_option" | "doc" | "doc_block" | "epic";
 
 export type Comment = {
   id: string;

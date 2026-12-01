@@ -110,7 +110,8 @@ export type NotificationType =
   | "comment"
   | "result"
   | "status"
-  | "not_needed";
+  | "not_needed"
+  | "epic_changed";
 
 export type Notification = {
   id: string;
