@@ -200,20 +200,21 @@ function Group({ epic, milestone, ordered, tasks, next, readOnly, rowProps }: Gr
         )}
       </div>
       {milestone && (describing || milestone.description) && (
-        <Description
-          text={milestone.description ?? ""}
-          onSave={(description) => updateMilestone(milestone, { description })}
-          readOnly={readOnly}
-          editing={describing}
-          onEditingChange={setDescribing}
-          words={{
-            label: t("epic.milestoneDescription", { name }),
-            placeholder: t("epic.milestoneDescriptionPlaceholder"),
-            edit: t("epic.editMilestoneDescriptionOf", { name }),
-          }}
-          small
-          className="border-b border-line/70 py-2 pr-3 pl-9"
-        />
+        <div className="border-b border-line/70 py-2 pr-3 pl-9">
+          <Description
+            text={milestone.description ?? ""}
+            onSave={(description) => updateMilestone(milestone, { description })}
+            readOnly={readOnly}
+            editing={describing}
+            onEditingChange={setDescribing}
+            words={{
+              label: t("epic.milestoneDescription", { name }),
+              placeholder: t("epic.milestoneDescriptionPlaceholder"),
+              edit: t("epic.editMilestoneDescriptionOf", { name }),
+            }}
+            small
+          />
+        </div>
       )}
       {tasks.length === 0 && !adding && (
         <p className="border-b border-line/70 py-2 pr-3 pl-9 text-xs text-ink-3">

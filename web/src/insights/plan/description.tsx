@@ -100,7 +100,7 @@ export function Description({ text, onSave, readOnly, editing, onEditingChange, 
 
   return (
     <div className={cx("group relative max-w-3xl pr-8", small && "text-sm text-ink-2", className)}>
-      <Markdown text={text} />
+      <Markdown text={text} tight={small} />
       {!readOnly && (
         <IconButton
           label={words.edit}
