@@ -31,10 +31,7 @@ function ProjectRow({ project, tasks }: { project: Project; tasks: number }) {
       <ProjectGlyph project={project} />
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5">
-          <span className="truncate text-sm font-medium">
-            {project.icon ? `${project.icon} ` : ""}
-            {project.name}
-          </span>
+          <span className="truncate text-sm font-medium">{project.name}</span>
           {project.archived_at && <Badge>{t("projects.archivedBadge")}</Badge>}
         </span>
         {project.description && <span className="block truncate text-xs text-ink-3">{project.description}</span>}

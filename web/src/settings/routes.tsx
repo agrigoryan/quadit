@@ -20,6 +20,7 @@ import { SecurityPage } from "@/settings/me/security";
 import { MyTokensPage } from "@/settings/me/tokens";
 import { ProjectPage } from "@/settings/projects/project";
 import { ProjectsPage } from "@/settings/projects/projects";
+import { EmojiPage } from "@/settings/emoji/emoji-page";
 import { SecretsPage } from "@/settings/secrets/secrets";
 import { settingsGroups } from "@/settings/pages";
 import { NavLayout } from "@/ui/page-layout";
@@ -70,6 +71,7 @@ export default function SettingsRoutes() {
         <Route path="import" element={forAdmins(<ImportPage />)} />
         <Route path="audit" element={forAdmins(<WorkspaceAuditPage />)} />
         <Route path="projects" element={<ProjectsPage />} />
+        <Route path="emoji" element={<EmojiPage />} />
         <Route path="projects/:key/*" element={<ProjectPage />} />
         <Route path="agents" element={<AgentsPage />} />
         <Route path="agents/:handle" element={<AgentPage />} />

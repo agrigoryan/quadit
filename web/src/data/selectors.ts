@@ -18,6 +18,7 @@ import { type Collections, type Dict, getState, type StoreState, useStore } from
 import {
   type Attached,
   type Attachment,
+  type CustomEmoji,
   type Cycle,
   type Decision,
   type Epic,
@@ -266,6 +267,13 @@ const viewList = perTable((views: Dict<View>) => [...liveList(views)].sort(byRan
 
 export function useViews(): View[] {
   return useStore((s) => viewList(s.collections.views));
+}
+
+const emojiList = perTable((emoji: Dict<CustomEmoji>) => [...(liveList(emoji) as CustomEmoji[])].sort(byName));
+
+/** The workspace's own emoji, by name. */
+export function useCustomEmoji(): CustomEmoji[] {
+  return useStore((s) => emojiList(s.collections.emoji));
 }
 
 const taskKeys = perTable((tasks: Dict<Task>) => {

@@ -154,6 +154,18 @@ export type Status = {
   deleted_at?: number;
 };
 
+/** An image the workspace uploaded once to use as an icon anywhere; an icon names it "emoji:" and its id (ui/icon.tsx). */
+export type CustomEmoji = {
+  id: string;
+  /** Written :name: by people: letters, digits, _ and -, in lower case. */
+  name: string;
+  file_id: string;
+  created_by: string;
+  created_at: number;
+  updated_seq: number;
+  deleted_at?: number;
+};
+
 export type Label = {
   id: string;
   project_id?: string;

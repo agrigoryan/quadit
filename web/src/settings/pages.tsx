@@ -13,6 +13,7 @@ import {
   Plug,
   ScrollText,
   ShieldCheck,
+  Smile,
   SquareAsterisk,
   UserRound,
   Users,
@@ -49,6 +50,7 @@ const GROUPS: { title: Key; pages: Listed[] }[] = [
     title: "settings.group.work",
     pages: [
       { path: "projects", label: "settings.nav.projects", icon: <FolderKanban />, words: "statuses labels templates" },
+      { path: "emoji", label: "settings.nav.emoji", icon: <Smile />, words: "custom icons images logos" },
     ],
   },
   {

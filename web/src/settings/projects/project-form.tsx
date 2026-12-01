@@ -84,7 +84,9 @@ export function ProjectFields({ draft, set, errors, currentKey, disabled }: Prop
                 disabled={disabled}
                 className="flex h-8 w-full items-center justify-center rounded-md border border-line-strong bg-surface transition-colors hover:border-ink-3 disabled:opacity-60 data-[state=open]:border-accent"
               >
-                <ProjectGlyph project={{ key: draft.key || "?", color: draft.color, icon: draft.icon }} />
+                <ProjectGlyph
+                  project={{ key: draft.key || "?", name: draft.name, color: draft.color, icon: draft.icon }}
+                />
               </button>
             </PopoverTrigger>
             <PopoverContent aria-label={t("icon.pick")} className="w-64 p-2">

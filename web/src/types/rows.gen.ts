@@ -162,6 +162,16 @@ export interface Cursor {
   UpdatedAt: number;
 }
 
+export interface CustomEmoji {
+  id: string;
+  name: string;
+  file_id: string;
+  created_by: string;
+  created_at: number;
+  updated_seq: number;
+  deleted_at?: number;
+}
+
 export interface Cycle {
   id: string;
   project_id: string;

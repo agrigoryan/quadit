@@ -6,6 +6,7 @@ import type {
   AgentSession,
   Attachment,
   Comment,
+  CustomEmoji,
   Cycle,
   Decision,
   Epic,
@@ -46,6 +47,7 @@ export interface Collections {
   projects: Dict<Project>;
   statuses: Dict<Status>;
   labels: Dict<Label>;
+  emoji: Dict<CustomEmoji>;
   members: Dict<Member>;
   epics: Dict<Epic>;
   milestones: Dict<Milestone>;
@@ -83,6 +85,7 @@ export const COLLECTION_OF: Record<string, CollectionName> = {
   project: "projects",
   status: "statuses",
   label: "labels",
+  emoji: "emoji",
   member: "members",
   epic: "epics",
   milestone: "milestones",

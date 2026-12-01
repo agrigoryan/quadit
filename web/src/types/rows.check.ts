@@ -60,6 +60,7 @@ export type RowsAgree = [
   Check<Agrees<Drift<"Project", Web.Project, Server.Project>>>,
   Check<Agrees<Drift<"Status", Web.Status, Server.Status>>>,
   Check<Agrees<Drift<"Label", Web.Label, Server.Label>>>,
+  Check<Agrees<Drift<"CustomEmoji", Web.CustomEmoji, Server.CustomEmoji>>>,
   Check<Agrees<Drift<"Task", Web.Task, Server.Task>>>,
   Check<Agrees<Drift<"Relation", Web.Relation, Server.Relation>>>,
   Check<Agrees<Drift<"Comment", Web.Comment, Server.Comment>>>,

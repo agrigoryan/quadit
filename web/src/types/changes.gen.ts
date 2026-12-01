@@ -212,6 +212,17 @@ export interface Changes {
     markdown?: string;
     mode?: string;
   };
+  "emoji.create": {
+    id?: string;
+    name: string;
+    file: string;
+  };
+  "emoji.delete": {
+    id: string;
+  };
+  "emoji.restore": {
+    id: string;
+  };
   "epic.create": {
     id?: string;
     project: string;

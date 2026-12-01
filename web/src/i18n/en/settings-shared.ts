@@ -42,6 +42,7 @@ export const sharedStrings = {
   "settings.nav.members": "Members",
   "settings.nav.audit": "Audit log",
   "settings.nav.projects": "Projects",
+  "settings.nav.emoji": "Emoji",
   "settings.nav.agents": "Agents",
   "settings.nav.webhooks": "Webhooks",
   "settings.nav.rules": "Rules",
