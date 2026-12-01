@@ -101,9 +101,10 @@ export function SidebarProject({ project, slug, collapsed }: { project: Project;
   );
 }
 
-/** The project's settings and its link; the "…" is shown on hover and when it has the keyboard. */
+/** The project's link, and its settings for those who may change it; the "…" is shown on hover and when it has the keyboard. */
 function ProjectMenu({ project, home }: { project: Project; home: string }) {
   const navigate = useNavigate();
+  const can = useCan();
   return (
     <Menu>
       <MenuTrigger asChild>
@@ -119,15 +120,17 @@ function ProjectMenu({ project, home }: { project: Project; home: string }) {
         </button>
       </MenuTrigger>
       <MenuContent align="start">
-        <MenuItem
-          icon={<Settings />}
-          onSelect={() => {
-            ui.setDrawer(false);
-            void navigate(`${home}/settings`);
-          }}
-        >
-          {t("nav.projectSettings")}
-        </MenuItem>
+        {can.administer && (
+          <MenuItem
+            icon={<Settings />}
+            onSelect={() => {
+              ui.setDrawer(false);
+              void navigate(`${home}/settings`);
+            }}
+          >
+            {t("nav.projectSettings")}
+          </MenuItem>
+        )}
         <MenuItem
           icon={<Link2 />}
           // copyAndSay says itself, in a toast, whether the copy worked.

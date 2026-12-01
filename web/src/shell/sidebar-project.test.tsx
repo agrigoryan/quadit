@@ -110,8 +110,8 @@ describe("a project in the sidebar", () => {
     expect(within(pages() ?? nav()).queryByRole("link", { name: "Settings" })).toBeNull();
   });
 
-  it("offers the project's link and its settings in a menu", async () => {
-    show("/acme/my-work");
+  it("offers the project's link and, to someone who may change it, its settings in a menu", async () => {
+    show("/acme/my-work", { ...me, role: "admin" });
     await userEvent.click(menuButton());
     const copied = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText: copied }, configurable: true });
@@ -123,11 +123,18 @@ describe("a project in the sidebar", () => {
     expect(address()).toBe("/acme/p/SVA/settings");
   });
 
+  it("leaves the project's settings out of the menu of someone who may not change it", async () => {
+    show("/acme/my-work");
+    await userEvent.click(menuButton());
+    expect(screen.getByRole("menuitem", { name: "Copy link" })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "Project settings" })).toBeNull();
+  });
+
   it("opens its menu from the keyboard", async () => {
     show("/acme/my-work");
     menuButton().focus();
     await userEvent.keyboard("{Enter}");
-    expect(await screen.findByRole("menuitem", { name: "Project settings" })).toBeTruthy();
+    expect(await screen.findByRole("menuitem", { name: "Copy link" })).toBeTruthy();
   });
 
   it("folded to icons, leads by its mark to its own page, marked on any of its pages", async () => {
