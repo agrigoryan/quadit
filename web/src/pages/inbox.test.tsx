@@ -12,7 +12,7 @@ import { api } from "@/data/api";
 import { clearOutbox } from "@/data/mutate";
 import { clearStore, loadBootstrap } from "@/data/store";
 import { InboxPage } from "@/pages/inbox";
-import type { Member, Notification, User, Workspace } from "@/types/core";
+import type { Epic, Member, Notification, User, Workspace } from "@/types/core";
 import type { Doc } from "@/types/docs";
 import { TooltipProvider } from "@/ui/tooltip";
 
@@ -33,7 +33,7 @@ const item = (id: string, over: Partial<Notification>): Notification => ({
   ...over,
 });
 
-function show(notifications: Notification[], docs: Doc[] = []) {
+function show(notifications: Notification[], docs: Doc[] = [], epics: Epic[] = []) {
   cleanup();
   clearStore();
   loadBootstrap("acme", {
@@ -44,6 +44,8 @@ function show(notifications: Notification[], docs: Doc[] = []) {
     members: [me, bea],
     notifications,
     docs,
+    projects: [{ id: "p1", key: "SVA", name: "Live", rank: "a" }],
+    epics,
   });
   render(
     <MemoryRouter>
@@ -158,5 +160,37 @@ describe("the inbox's two tabs", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show 1 unread update" }));
     show(mixed);
     expect(tab(/^Updates/).getAttribute("aria-selected")).toBe("true");
+  });
+});
+
+describe("an item about an epic", () => {
+  const launch = { id: "e1", project_id: "p1", name: "Launch", state: "active", priority: 0, rank: "a" } as Epic;
+
+  it("says the epic changed, and opens the epic's page", () => {
+    show(
+      [
+        item("n1", {
+          type: "epic_changed",
+          epic_id: "e1",
+          entity_type: "epic",
+          entity_id: "e1",
+          title: "Launch",
+          snippet: "State: planned → active",
+        }),
+      ],
+      [],
+      [launch],
+    );
+    fireEvent.mouseDown(tab(/^Updates/));
+    fireEvent.click(tab(/^Updates/));
+    const link = within(screen.getByRole("tabpanel")).getByRole("link", { name: /^@bea changed the epic/ });
+    expect(link.getAttribute("href")).toBe("/acme/p/SVA/epics/e1");
+    expect(link.textContent).toContain("State: planned → active");
+  });
+
+  it("opens the epic's page for a comment on it", () => {
+    show([item("n1", { type: "mentioned", addressed: true, epic_id: "e1", title: "Launch" })], [], [launch]);
+    const link = within(screen.getByRole("tabpanel")).getByRole("link", { name: /^@bea mentioned you/ });
+    expect(link.getAttribute("href")).toBe("/acme/p/SVA/epics/e1");
   });
 });

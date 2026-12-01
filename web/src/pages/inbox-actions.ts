@@ -3,7 +3,9 @@
 // comment where the item was said.
 
 import { send } from "@/data/mutate";
+import { getRowEvenIfGone } from "@/data/selectors";
 import { getState } from "@/data/store";
+import { epicPath } from "@/insights/paths";
 import { isKey, t } from "@/lib/i18n";
 import { type Batch, sendUndoable } from "@/data/undo";
 import type { Changes } from "@/types/changes.gen";
@@ -25,6 +27,13 @@ export function sentenceOf(item: Pick<Notification, "type">, who: string): strin
 export const anchorOf = (item: Notification): string | undefined =>
   item.entity_type === "decision" && item.entity_id ? `decision-${item.entity_id}` : undefined;
 
+/** The address of the epic an item is about, in the trash too; undefined for an item about none, or one this copy does not hold. */
+export function epicPathOf(item: Pick<Notification, "epic_id">): string | undefined {
+  const epic = getRowEvenIfGone("epics", item.epic_id);
+  const project = epic && getRowEvenIfGone("projects", epic.project_id);
+  return epic && project ? epicPath(getState().slug, project.key, epic.id) : undefined;
+}
+
 /** The batch that marks items read, or unread again. */
 export const reading = (ids: string[], read: boolean): Batch => ({
   changes: [{ type: "notification.read", args: read ? { ids } : { ids, unread: true } }],
@@ -38,11 +47,14 @@ export const reading = (ids: string[], read: boolean): Batch => ({
  * its task or its page. Undefined for an item that is not something said to
  * the person, or said nowhere a reply can go.
  */
-export function replyPlace(item: Notification): Pick<Changes["comment.create"], "parent" | "task" | "doc"> | undefined {
+export function replyPlace(
+  item: Notification,
+): Pick<Changes["comment.create"], "parent" | "task" | "doc" | "epic"> | undefined {
   if (item.type !== "mentioned" && item.type !== "replied" && item.type !== "comment") return undefined;
   if (item.entity_type === "comment" && item.entity_id) return { parent: item.entity_id };
   if (item.task_id) return { task: item.task_id };
   if (item.doc_id) return { doc: item.doc_id };
+  if (item.epic_id) return { epic: item.epic_id };
   return undefined;
 }
 

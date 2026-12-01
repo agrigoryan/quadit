@@ -7,6 +7,7 @@ import {
   CircleSlash,
   ClipboardCheck,
   Hourglass,
+  Layers,
   type LucideIcon,
   Mail,
   MailOpen,
@@ -25,7 +26,16 @@ import { linkInText, linkWords, pageIdOf, pageRefInText } from "@/lib/page-refs"
 import { exact } from "@/lib/time";
 import type { Notification, NotificationType } from "@/types/core";
 import type { Doc } from "@/types/docs";
-import { anchorOf, archive, markOpened, markRead, markUnread, sentenceOf, splitTitle } from "@/pages/inbox-actions";
+import {
+  anchorOf,
+  archive,
+  epicPathOf,
+  markOpened,
+  markRead,
+  markUnread,
+  sentenceOf,
+  splitTitle,
+} from "@/pages/inbox-actions";
 import { useTaskLink } from "@/nav/task-link";
 import { Avatar } from "@/ui/avatar";
 import { IconButton } from "@/ui/button";
@@ -45,6 +55,7 @@ const icons: Record<NotificationType, LucideIcon | null> = {
   result: ClipboardCheck,
   status: CircleDot,
   not_needed: CircleSlash,
+  epic_changed: Layers,
 };
 
 /**
@@ -105,6 +116,9 @@ export const InboxRow = memo(function InboxRow({ item, focused, onOpen, readOnly
   const taskKey = useRowEvenIfGone("tasks", item.task_id)?.key ?? key;
   const link = useTaskLink({ key: taskKey ?? "" });
   const anchor = anchorOf(item);
+  // An item about an epic opens the epic's page; the epic row is read so the link follows a move between projects.
+  const epic = useRowEvenIfGone("epics", item.epic_id);
+  const epicTo = epic && epicPathOf(item);
   const to = anchor ? `${link.to}#${anchor}` : link.to;
   const what = (
     <>
@@ -143,7 +157,17 @@ export const InboxRow = memo(function InboxRow({ item, focused, onOpen, readOnly
           )}
           <span className="truncate">{sentence}</span>
         </p>
-        {taskKey ? (
+        {epicTo ? (
+          <Link
+            to={epicTo}
+            onClick={() => unread && !readOnly && markOpened(item.id)}
+            aria-label={label}
+            aria-current={focused || undefined}
+            className={whatStyle}
+          >
+            {what}
+          </Link>
+        ) : taskKey ? (
           <Link
             {...link}
             to={to}

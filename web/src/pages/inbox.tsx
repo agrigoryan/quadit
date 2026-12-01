@@ -7,6 +7,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Archive, CheckCheck, Inbox } from "lucide-react";
 import { Tabs } from "radix-ui";
+import { useNavigate } from "react-router";
 import { cx } from "@/lib/cx";
 import { formatNumber, t } from "@/lib/i18n";
 import { useCan } from "@/data/access";
@@ -17,6 +18,7 @@ import {
   anchorOf,
   archive,
   archiveRead,
+  epicPathOf,
   markAllRead,
   markOpened,
   markRead,
@@ -67,6 +69,7 @@ export function InboxPage() {
   // Marking read and archiving are changes (notification.read): a read-only member may make none.
   const { write } = useCan();
   const tasks = useTaskNav();
+  const navigate = useNavigate();
   const scroller = useRef<HTMLDivElement>(null);
 
   const [tab, setTab] = useState<Tab>(keptTab);
@@ -88,10 +91,12 @@ export function InboxPage() {
   const open = useCallback(
     (item: Notification, as: OpenAs = "peek") => {
       if (write && !item.read_at) markOpened(item.id);
+      const epic = epicPathOf(item);
       const key = taskKeyOf(item);
-      if (key) tasks[as](key, anchorOf(item));
+      if (epic) navigate(epic);
+      else if (key) tasks[as](key, anchorOf(item));
     },
-    [tasks, write],
+    [tasks, write, navigate],
   );
 
   const focusId = useListKeys({

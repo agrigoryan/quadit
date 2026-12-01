@@ -19,7 +19,7 @@ import { onStreamEvents } from "@/data/sync";
 import { docPath } from "@/nav/page-link";
 import { isKey, t } from "@/lib/i18n";
 import { taskPath } from "@/nav/task-link";
-import { anchorOf, splitTitle } from "@/pages/inbox-actions";
+import { anchorOf, epicPathOf, splitTitle } from "@/pages/inbox-actions";
 import { pickAction, readAction, replyBox } from "@/shell/desktop-requests";
 import type { Notification } from "@/types/core";
 import type { DesktopAction, DesktopNotification } from "@/types/desktop";
@@ -66,7 +66,7 @@ export function useSystemNotices() {
 
 /**
  * What the desktop app shows for an inbox item, and the address a click
- * opens: its task, the page it is about, or the inbox. Its buttons answer a
+ * opens: its task, the page or the epic it is about, or the inbox. Its buttons answer a
  * question asked of me with one of its options, and mark the item read; a
  * mention, a reply or a comment can be answered in place.
  */
@@ -79,6 +79,7 @@ function noticeOf(item: Notification): DesktopNotification {
   let path = `/${slug}/inbox`;
   if (key) path = taskPath(slug, key) + (anchor ? `#${anchor}` : "");
   else if (item.doc_id) path = docPath(slug, item.doc_id);
+  else if (item.epic_id) path = epicPathOf(item) ?? path;
   // A type this version does not know yet reads as a comment, as on the server.
   const headline = `push.${item.type}`;
   return {
@@ -86,7 +87,7 @@ function noticeOf(item: Notification): DesktopNotification {
     body: item.snippet ?? "",
     path,
     // The same task or page replaces its earlier notification, as push does.
-    tag: (item.task_id ?? "") + (item.doc_id ?? "") || undefined,
+    tag: (item.task_id ?? "") + (item.doc_id ?? "") + (item.epic_id ?? "") || undefined,
     // The app shows an item once, however many of its windows hear it.
     id: item.id,
     actions: [...optionsOf(item), readAction(item)].slice(0, NOTICE_ACTIONS_MAX),

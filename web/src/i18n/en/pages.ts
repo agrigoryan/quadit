@@ -20,6 +20,7 @@ export const pages = {
   "inbox.type.result": "{who} posted a result",
   "inbox.type.status": "{who} changed the status",
   "inbox.type.not_needed": "{who} marked your question no longer needed",
+  "inbox.type.epic_changed": "{who} changed the epic",
   "inbox.unread": "Unread",
   "inbox.allRead": "Everything is read",
   "inbox.markAllRead": "Mark all read",

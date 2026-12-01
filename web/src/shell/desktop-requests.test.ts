@@ -72,6 +72,7 @@ beforeEach(() => {
     notifications: [
       { id: "n1", user_id: "u1", seq: 5, type: "replied", task_id: "t1", entity_type: "comment", entity_id: "c1" },
       { id: "n2", user_id: "u1", seq: 6, type: "mentioned", doc_id: "doc1", entity_type: "doc", entity_id: "doc1" },
+      { id: "n3", user_id: "u1", seq: 7, type: "comment", epic_id: "e1", entity_type: "epic", entity_id: "e1" },
     ],
   });
 });
@@ -88,12 +89,14 @@ describe("a button pressed in the app", () => {
     expect(getState().collections.decisions.d1?.state).toBe("picked");
   });
 
-  it("replies in the thread the item was said in, or on its page", async () => {
+  it("replies in the thread the item was said in, or on its page or its epic", async () => {
     expect(await answer({ kind: "action", request: "reply:n1", text: "On it" })).toEqual({ ok: true });
     expect(await answer({ kind: "action", request: "reply:n2", text: "Agreed" })).toEqual({ ok: true });
+    expect(await answer({ kind: "action", request: "reply:n3", text: "Thursday" })).toEqual({ ok: true });
     expect(sent()).toEqual([
       { type: "comment.create", args: { parent: "c1", body: "On it" } },
       { type: "comment.create", args: { doc: "doc1", body: "Agreed" } },
+      { type: "comment.create", args: { epic: "e1", body: "Thursday" } },
     ]);
   });
 
