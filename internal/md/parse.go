@@ -137,12 +137,12 @@ func media(caption, url string) Block {
 
 // quote reads the lines of a quote, each starting with >.
 func (p *parser) quote() Block {
-	var parts []string
+	var lines []string
 	for p.pos < len(p.lines) && strings.HasPrefix(strings.TrimSpace(p.lines[p.pos]), ">") {
-		parts = append(parts, strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(p.lines[p.pos]), ">")))
+		lines = append(lines, strings.TrimPrefix(strings.TrimLeft(p.lines[p.pos], " \t"), ">"))
 		p.pos++
 	}
-	return Block{Type: "quote", Content: p.inline(strings.Join(parts, "\n"))}
+	return Block{Type: "quote", Content: p.inline(joinLines(lines))}
 }
 
 // tableStarts says whether line is a table's header: it has a | and the
@@ -154,17 +154,41 @@ func (p *parser) tableStarts(line string) bool {
 // paragraph reads a paragraph: it runs until a blank line or the start of
 // another block.
 func (p *parser) paragraph() Block {
-	var parts []string
+	var lines []string
 	for p.pos < len(p.lines) {
 		l := p.lines[p.pos]
 		t := strings.TrimSpace(l)
-		if t == "" || (len(parts) > 0 && startsBlock(l, t)) {
+		if t == "" || (len(lines) > 0 && startsBlock(l, t)) {
 			break
 		}
-		parts = append(parts, t)
+		lines = append(lines, l)
 		p.pos++
 	}
-	return Block{Type: "paragraph", Content: p.inline(strings.Join(parts, "\n"))}
+	return Block{Type: "paragraph", Content: p.inline(joinLines(lines))}
+}
+
+// joinLines is the lines of a paragraph, a list item or a quote as one
+// text, a line apiece, without their indent or the spaces they end in. A
+// line that ends in a hard break (two spaces, or a backslash) keeps it as
+// two spaces before the newline: the editor shows every line break alike,
+// and the spaces carry this one back out to Markdown, where a plain
+// newline reads as a space.
+func joinLines(lines []string) string {
+	var b strings.Builder
+	for i, l := range lines {
+		text := strings.TrimSpace(l)
+		if i == len(lines)-1 {
+			b.WriteString(text)
+			break
+		}
+		if slashes := len(text) - len(strings.TrimRight(text, `\`)); slashes%2 == 1 {
+			text = text[:len(text)-1] + "  " // a backslash not itself escaped
+		} else if strings.HasSuffix(l, "  ") && text != "" {
+			text += "  "
+		}
+		b.WriteString(text + "\n")
+	}
+	return b.String()
 }
 
 // startsBlock says whether a line (and its trimmed form) starts a block
@@ -242,15 +266,16 @@ func (p *parser) item(indent int, text, typ string) Block {
 		b.Props = map[string]any{"checked": m[1] != " "}
 	}
 	// Lines indented under the item that are not list items continue it.
+	lines := []string{text}
 	for p.pos < len(p.lines) {
 		l := p.lines[p.pos]
 		if strings.TrimSpace(l) == "" || indentOf(l) <= indent || bulletRE.MatchString(l) || numberRE.MatchString(l) || fenceRE.MatchString(l) {
 			break
 		}
-		text += "\n" + strings.TrimSpace(l)
+		lines = append(lines, l)
 		p.pos++
 	}
-	b.Content = p.inline(text)
+	b.Content = p.inline(joinLines(lines))
 	// Skip blank lines only if something more deeply indented follows.
 	save := p.pos
 	for p.pos < len(p.lines) && strings.TrimSpace(p.lines[p.pos]) == "" {
