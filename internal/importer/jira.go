@@ -15,6 +15,8 @@
 //     dd/MMM/yy h:mm a ("23/May/07 3:55 AM").
 //   - jira.atlassian.com/browse/JRACLOUD-84872: Parent holds the parent's
 //     Issue id, not its key (some exports give the key; both are read).
+//   - support.atlassian.com/jira/kb/keep-issue-parent-child-mapping-during-csv-import-to-jira-cloud/:
+//     a site not yet moved off Epic Link names a story's epic there, by key.
 //   - community answers: story points come as "Custom field (Story Points)",
 //     or "Custom field (Story point estimate)" in team-managed projects.
 
@@ -90,7 +92,7 @@ func (jira) Read(path string, _ Options, _ *http.Client) (Plan, error) {
 func jiraRow(r csvRow) (Task, error) {
 	key := r.get("issue key", "issue id")
 	t := Task{Ext: key, Title: r.get("summary"), Description: jiraMarkdown(r.get("description")), Status: r.get("status"),
-		Assignee: r.get("assignee"), Labels: r.all("labels"), ParentExt: r.get("parent", "parent id"),
+		Assignee: r.get("assignee"), Labels: r.all("labels"), ParentExt: r.get("parent", "parent id", "epic link"),
 		Priority: priorityNames[strings.ToLower(r.get("priority"))],
 		Estimate: estimateOf(r.get("custom field (story points)", "custom field (story point estimate)", "story points", "story point estimate"))}
 	if key == "" && t.Title != "" {
