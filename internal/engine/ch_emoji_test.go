@@ -190,3 +190,21 @@ func TestAnIconKeptAsItWasDoesNotStopAnEdit(t *testing.T) {
 		w.refused(engine.CodeInvalid, w.owner.ID, "epic.update", M{"id": epic, "icon": ":lion:"})
 	})
 }
+
+// TestAnEmojisImageMustBeAPicture: a file sent as a PNG that did not
+// decode as a picture when it was uploaded (an SVG named .png) is not an
+// emoji's image.
+func TestAnEmojisImageMustBeAPicture(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		f := core.File{ID: id.New(), WorkspaceID: w.ws.ID, Name: "logo.png", ContentType: "image/png", Size: 10, StorageKey: "k/" + id.New(),
+			State: core.FileReady, UploadedBy: w.owner.ID, CreatedAt: w.e.Now()}
+		if err := w.st.Write(context.Background(), w.ws.ID, func(tx store.Tx) error { return tx.Insert(context.Background(), f) }); err != nil {
+			t.Fatal(err)
+		}
+		if e := w.refused(engine.CodeInvalid, w.owner.ID, "emoji.create", M{"name": "logo", "file": f.ID}); e.Field != "file" {
+			t.Errorf("a file that is no picture: %+v", e)
+		}
+	})
+}

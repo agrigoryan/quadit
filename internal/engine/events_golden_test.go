@@ -154,6 +154,18 @@ func eventScenario(t *testing.T, st store.Store, quiet bool) (evs []core.Event, 
 		}
 		return f.ID
 	}
+	// picture is a file the upload read as a picture, with its size: an emoji's image.
+	picture := func(name string) string {
+		t.Helper()
+		fileID := file(name)
+		if err := st.Write(ctx, ws.ID, func(tx store.Tx) error {
+			_, err := tx.Update(ctx, "files", map[string]any{"width": 2, "height": 2}, store.Eq("id", fileID))
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return fileID
+	}
 
 	// The workspace and who is in it.
 	do("workspace.update", M{"name": "Events and more"})
@@ -221,7 +233,7 @@ func eventScenario(t *testing.T, st store.Store, quiet bool) (evs []core.Event, 
 	att := do("attachment.add", M{"task": "SVA-1", "file": file("b.png"), "caption": "first try"}).Ref
 	do("attachment.remove", M{"id": att})
 	do("attachment.restore", M{"id": att})
-	emoji := do("emoji.create", M{"name": "boss", "file": file("boss.png")}).Ref
+	emoji := do("emoji.create", M{"name": "boss", "file": picture("boss.png")}).Ref
 	do("emoji.delete", M{"id": emoji})
 	do("emoji.restore", M{"id": emoji})
 	dec := do("decision.open", M{"task": "SVA-1", "question": "Which one?", "recommended": 1, "ask": "@artist",

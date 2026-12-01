@@ -2,10 +2,14 @@ package server_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"image"
 	"image/png"
+	"net/http"
+	"strings"
 	"testing"
 
+	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
@@ -48,5 +52,34 @@ func TestACustomEmojiIsEveryMembersIcon(t *testing.T) {
 
 		s.change(t, s.owner, "", "emoji.delete", M{"id": lion})
 		s.call(t, nil, narrow, "GET", "/f/"+f.ID+"/lion.png", nil, 404, nil)
+	})
+}
+
+// TestAnEmojisImageIsAPictureWhateverItIsSentAs: an SVG uploaded as a PNG
+// does not decode as a picture, so no emoji is made of it.
+func TestAnEmojisImageIsAPictureWhateverItIsSentAs(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		svg := `<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`
+		req, _ := http.NewRequest("POST", s.url+w+"/files?name=logo.png", strings.NewReader(svg))
+		req.Header.Set("Content-Type", "image/png")
+		resp, err := s.owner.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var f struct {
+			ID          string
+			ContentType string `json:"content_type"`
+		}
+		_ = json.NewDecoder(resp.Body).Decode(&f) // a body that is not this shape leaves f empty, and the check below says so
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusCreated || f.ContentType != "image/png" {
+			t.Fatalf("the upload: %d %+v", resp.StatusCode, f)
+		}
+		answer := s.call(t, s.owner, "", "POST", w+"/changes", M{"id": id.New(), "type": "emoji.create", "args": M{"name": "logo", "file": f.ID}}, 400, nil)
+		if !strings.Contains(answer, `"field":"file"`) {
+			t.Errorf("an SVG sent as a PNG: %s", answer)
+		}
 	})
 }

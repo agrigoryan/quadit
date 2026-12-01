@@ -52,8 +52,10 @@ func emojiCreate(c *cx, a emojiCreateArgs) error {
 	if err != nil {
 		return err
 	}
-	if !slices.Contains(emojiTypes, f.ContentType) {
-		return invalid("file", "an emoji is a PNG, JPEG, GIF or WebP image; %s is %s", f.Name, f.ContentType)
+	// The upload read its size only if it decoded as a picture, whatever
+	// type it was sent as: one that did not (an SVG sent as a PNG) is none.
+	if !slices.Contains(emojiTypes, f.ContentType) || f.Width <= 0 || f.Height <= 0 {
+		return invalid("file", "an emoji is a PNG, JPEG, GIF or WebP image; %s is not one", f.Name)
 	}
 	if f.Size > maxEmojiBytes {
 		return invalid("file", "an emoji's image is at most %d KB; %s is %d KB", maxEmojiBytes>>10, f.Name, f.Size>>10)
