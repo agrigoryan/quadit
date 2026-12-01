@@ -205,3 +205,52 @@ it("drops a description begun in one project when another project's page opens",
   expect(screen.queryByRole("textbox", { name: "What this project is for" })).toBeNull();
   expect(screen.getByText("Tools for the bridge.")).toBeTruthy();
 });
+
+it("warns of an agent with work here that nothing listening hears here, though it listens elsewhere", async () => {
+  const queued: AgentState = {
+    ...working,
+    state: "has_work",
+    task: undefined,
+    listening_projects: ["p2"],
+    open_tasks: 1,
+    waiting_on_it: 1,
+  };
+  show(
+    savanna,
+    { tasks: [task({ id: "t1", number: 1, key: "SVA-1", title: "Lions", waiting_on_id: "a1" })] },
+    {
+      ...nothing,
+      agents: [queued],
+    },
+  );
+  await screen.findByRole("region", { name: "Epics" });
+  const row = within(panel("People and agents"))
+    .getAllByRole("listitem")
+    .find((item) => item.textContent?.includes("Coder"));
+  expect(row?.textContent).toContain("Work is waiting, nothing is listening");
+});
+
+it("leaves out an agent kept to another project, however it listens", async () => {
+  const scout = {
+    user_id: "a2",
+    role: "member",
+    name: "Scout",
+    kind: "agent",
+    handle: "scout",
+    scope: { projects: ["p2"] },
+  } as Member;
+  const listening: AgentState = { ...working, state: "idle", task: undefined, open_tasks: 0 };
+  show(
+    savanna,
+    { members: [scout] },
+    {
+      ...nothing,
+      // A listener of everything puts both on this project's list of listeners.
+      agents: [listening, { ...listening, handle: "scout", name: "Scout", user_id: "a2" }],
+    },
+  );
+  await screen.findByRole("region", { name: "Epics" });
+  const people = within(panel("People and agents"));
+  expect(people.getByText("Coder")).toBeTruthy();
+  expect(people.queryByText("Scout")).toBeNull();
+});

@@ -6,7 +6,8 @@ import { useMemo } from "react";
 import { Link } from "react-router";
 import { t } from "@/lib/i18n";
 import { useLiveTasks, useLookup, useSlug } from "@/data/selectors";
-import { useFreshStates } from "@/data/listening";
+import { mayBeGivenWork } from "@/data/access";
+import { hears, useFreshStates } from "@/data/listening";
 import { AgentStateChip, isStranded, NotListening } from "@/insights/ui/agent-state";
 import { Panel, PanelEmpty } from "@/insights/ui/panel";
 import { isOpenCategory, type Member, type Project } from "@/types/core";
@@ -18,7 +19,7 @@ interface Worker {
   /** The project's open tasks given to them or waiting on them. */
   open: number;
   lead: boolean;
-  /** For an agent: what it is doing in this project. */
+  /** For an agent: what it is doing in this project, its listening as this project hears it. */
   agent?: AgentState;
 }
 
@@ -39,11 +40,19 @@ export function useWorkers(project: Project, agents: AgentState[] | undefined): 
       count(task.assignee_id);
       if (task.waiting_on_id !== task.assignee_id) count(task.waiting_on_id);
     }
-    const states = new Map((agents ?? []).map((a) => [a.user_id, fresh(a)]));
+    // An agent's listening is whether something hears this project's work, not anything at all.
+    const states = new Map(
+      (agents ?? []).map((a) => {
+        const state = fresh(a);
+        return [a.user_id, { ...state, listening: hears(state, project.id) }];
+      }),
+    );
     const ids = new Set([...(project.lead_id ? [project.lead_id] : []), ...open.keys()]);
-    // An agent with nothing given to it here still works here when it is busy here or listens to the project.
+    // An agent with nothing given to it here still works here when it is busy here, or listens here and may work here.
     for (const state of states.values()) {
-      if (state.state !== "idle" || state.listening_projects.includes(project.id)) ids.add(state.user_id);
+      const member = members[state.user_id];
+      if (state.state !== "idle" || (state.listening && !!member && mayBeGivenWork(member, project.id)))
+        ids.add(state.user_id);
     }
     const out: Worker[] = [];
     for (const id of ids) {
