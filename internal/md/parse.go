@@ -218,7 +218,8 @@ func (p *parser) code(indent int, fence, lang string) Block {
 	for p.pos < len(p.lines) {
 		l := p.lines[p.pos]
 		p.pos++
-		if strings.HasPrefix(strings.TrimSpace(l), fence[:3]) && strings.Trim(strings.TrimSpace(l), fence[:1]) == "" {
+		// Only a fence as long as the opening one or longer closes it.
+		if t := strings.TrimSpace(l); len(t) >= len(fence) && strings.Trim(t, fence[:1]) == "" {
 			break
 		}
 		body = append(body, dedent(l, indent))

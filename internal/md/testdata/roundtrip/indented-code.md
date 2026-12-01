@@ -19,3 +19,9 @@ Then open the address.
 	- a child
 
 		- a grandchild
+
+An example of a fenced block:
+
+    ```sh
+    make
+    ```

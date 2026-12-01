@@ -84,7 +84,9 @@ func renderBlock(b *strings.Builder, bl Block, number int, indent string, commen
 		b.WriteString(indent + "- [" + mark + "] " + cont + "\n")
 	case "codeBlock":
 		lang, _ := bl.Props["language"].(string)
-		b.WriteString(indent + "```" + lang + "\n" + indent + strings.ReplaceAll(Plain(bl), "\n", "\n"+indent) + "\n" + indent + "```\n")
+		code := Plain(bl)
+		fence := fenceFor(code)
+		b.WriteString(indent + fence + lang + "\n" + indent + strings.ReplaceAll(code, "\n", "\n"+indent) + "\n" + indent + fence + "\n")
 	case "quote":
 		b.WriteString(indent + "> " + strings.ReplaceAll(text, "\n", "\n"+indent+"> ") + "\n")
 	case "divider":
@@ -96,6 +98,19 @@ func renderBlock(b *strings.Builder, bl Block, number int, indent string, commen
 	default:
 		b.WriteString(indent + strings.ReplaceAll(text, "\n", "\n"+indent) + "\n")
 	}
+}
+
+// fenceFor is the fence code is written between: three backticks, or more
+// than any line of the code starts with, so none of its lines closes it.
+func fenceFor(code string) string {
+	n := 3
+	for line := range strings.SplitSeq(code, "\n") {
+		line = strings.TrimLeft(line, " \t")
+		if run := len(line) - len(strings.TrimLeft(line, "`")); run >= n {
+			n = run + 1
+		}
+	}
+	return strings.Repeat("`", n)
 }
 
 // headingLevel is a heading's level, 1 to 6. The level is a number in

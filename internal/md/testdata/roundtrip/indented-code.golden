@@ -19,3 +19,11 @@ Then open the address.
 - Nested with tabs:
   - a child
     - a grandchild
+
+An example of a fenced block:
+
+````
+```sh
+make
+```
+````
