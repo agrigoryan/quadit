@@ -17,8 +17,8 @@ import (
 // Reindex rebuilds a workspace's full-text index from its rows. It is run
 // after a restore, since the index itself is not part of a backup.
 func (e *Engine) Reindex(ctx context.Context, workspaceID string) error {
-	r := &reindex{ctx: ctx, db: e.st.In(workspaceID), tasks: map[string]core.Task{}, docs: map[string]core.Doc{}}
-	for _, step := range []func() error{r.indexTasks, r.indexDocs, r.indexComments, r.indexDecisions, r.indexEpics} {
+	r := &reindex{ctx: ctx, db: e.st.In(workspaceID), tasks: map[string]core.Task{}, docs: map[string]core.Doc{}, epics: map[string]core.Epic{}}
+	for _, step := range []func() error{r.indexTasks, r.indexDocs, r.indexEpics, r.indexComments, r.indexDecisions} {
 		if err := step(); err != nil {
 			return err
 		}
@@ -26,13 +26,14 @@ func (e *Engine) Reindex(ctx context.Context, workspaceID string) error {
 	return nil
 }
 
-// reindex is one run of Reindex: the tasks and pages it has indexed, kept by
-// id for the comments and decisions on them.
+// reindex is one run of Reindex: the tasks, pages and epics it has
+// indexed, kept by id for the comments and decisions on them.
 type reindex struct {
 	ctx   context.Context
 	db    store.DB
 	tasks map[string]core.Task
 	docs  map[string]core.Doc
+	epics map[string]core.Epic
 }
 
 // reindexPage is how many tasks are read at a time.
@@ -89,7 +90,7 @@ func writePlain(b *strings.Builder, blocks []md.Block) {
 	}
 }
 
-// indexComments indexes the comments on the tasks and pages indexed.
+// indexComments indexes the comments on the tasks, pages and epics indexed.
 func (r *reindex) indexComments() error {
 	var comments []core.Comment
 	if err := r.db.List(r.ctx, &comments, store.Where(store.Live)); err != nil {
@@ -101,6 +102,8 @@ func (r *reindex) indexComments() error {
 			sd = taskCommentEntry(t, cm)
 		} else if d, ok := r.docs[cm.DocID]; ok {
 			sd = docCommentEntry(d, cm)
+		} else if e, ok := r.epics[cm.EpicID]; ok {
+			sd = epicCommentEntry(e, cm)
 		} else {
 			continue
 		}
@@ -139,6 +142,7 @@ func (r *reindex) indexEpics() error {
 		return err
 	}
 	for _, ep := range epics {
+		r.epics[ep.ID] = ep
 		if err := r.db.Index(r.ctx, store.SearchDoc{Kind: "epic", EntityID: ep.ID, ScopeType: "epic", ScopeID: ep.ID, ProjectID: ep.ProjectID, Title: ep.Name, Body: ep.Description}); err != nil {
 			return err
 		}

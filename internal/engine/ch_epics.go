@@ -182,6 +182,16 @@ func epicDelete(c *cx, a idArgs) error {
 	if err != nil {
 		return err
 	}
+	// Its comments are found while it is there to open.
+	comments, err := c.epicComments(e)
+	if err != nil {
+		return err
+	}
+	for _, cm := range comments {
+		if err := c.tx.Unindex(c.ctx, cm.ID); err != nil {
+			return err
+		}
+	}
 	if err := c.tx.Unindex(c.ctx, e.ID); err != nil {
 		return err
 	}
@@ -202,7 +212,23 @@ func epicRestore(c *cx, a idArgs) error {
 	if err := c.untrash(target{table: "epics", entity: "epic", id: e.ID, place: inEpic(e)}); err != nil {
 		return err
 	}
+	comments, err := c.epicComments(e)
+	if err != nil {
+		return err
+	}
+	for _, cm := range comments {
+		if err := c.index(epicCommentEntry(e, cm)); err != nil {
+			return err
+		}
+	}
 	return c.index(store.SearchDoc{Kind: "epic", EntityID: e.ID, ScopeType: "epic", ScopeID: e.ID, ProjectID: e.ProjectID, Title: e.Name, Body: e.Description})
+}
+
+// epicComments are the live comments on an epic.
+func (c *cx) epicComments(e core.Epic) ([]core.Comment, error) {
+	var comments []core.Comment
+	err := c.tx.List(c.ctx, &comments, store.Where(store.Eq("epic_id", e.ID), store.Live))
+	return comments, err
 }
 
 // epicNews are the fields of an epic whose changes its watchers are told
