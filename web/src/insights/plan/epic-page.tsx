@@ -1,6 +1,7 @@
 // One epic in full: what it is for, its state, priority, lead and dates,
-// how far along it is and how that went day by day, and its tasks by
-// milestone, driven from the keyboard as a task list is (tasks/row-keys.ts).
+// its resources, how far along it is and how that went day by day, its
+// tasks by milestone, driven from the keyboard as a task list is
+// (tasks/row-keys.ts), and its activity and comments.
 
 import { useMemo, useRef, useState } from "react";
 import { ChevronLeft, Diamond, Ellipsis, Eye, EyeOff, Pencil, Plus, Trash2, TriangleAlert } from "lucide-react";
@@ -12,7 +13,9 @@ import type { Epic, Project, Task } from "@/types/core";
 import { ui, usePageTitle } from "@/lib/ui-state";
 import { useEscapeBack } from "@/nav/escape-back";
 import { setWatchingEpic, updateEpic } from "@/insights/plan/actions";
+import { EpicActivity } from "@/insights/plan/epic-activity";
 import { EpicDescription } from "@/insights/plan/epic-description";
+import { EpicResources } from "@/insights/plan/epic-resources";
 import { EpicDialog } from "@/insights/plan/epic-dialog";
 import { EpicLookPicker } from "@/insights/plan/epic-look";
 import { EpicMilestones, useByMilestone } from "@/insights/plan/epic-milestones";
@@ -205,6 +208,8 @@ function EpicView({ project, epic }: { project: Project; epic: Epic }) {
             </Labelled>
           </div>
 
+          <EpicResources epic={epic} readOnly={readOnly} />
+
           <div className="mt-4 max-w-xl">
             <div className="mb-1 flex flex-wrap items-baseline gap-x-3 text-xs text-ink-2 tnum">
               <span>
@@ -250,6 +255,8 @@ function EpicView({ project, epic }: { project: Project; epic: Epic }) {
             rowProps={rows.rowProps}
           />
         </div>
+
+        <EpicActivity epic={epic} readOnly={readOnly} />
       </div>
       {rows.picker}
       <BulkBar tasks={rows.selected} onClear={rows.clear} />

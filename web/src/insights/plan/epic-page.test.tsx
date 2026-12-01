@@ -183,3 +183,107 @@ describe("the epic's priority", () => {
     expect(sent[0]).toEqual({ type: "epic.update", args: { id: "e1", priority: 2 } });
   });
 });
+
+describe("the epic's resources", () => {
+  it("take a web address with a title of its own", async () => {
+    await showLoaded();
+    fireEvent.click(screen.getByRole("button", { name: "Add link" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Address" }), { target: { value: "example.com/spec" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "The spec" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.type).toBe("link.set");
+    expect(sent[0]?.args).toMatchObject({
+      epic: "e1",
+      kind: "url",
+      url: "https://example.com/spec",
+      title: "The spec",
+    });
+    expect(screen.getByRole("link", { name: "The spec" })).toHaveAttribute("href", "https://example.com/spec");
+  });
+
+  it("take a page, and show the ones it has, each with a way to take it off", async () => {
+    raw.links = [
+      { id: "l1", task_id: "", epic_id: "e1", kind: "doc", ref: "d1" } as TaskLink,
+      { id: "l2", task_id: "", epic_id: "e1", kind: "url", url: "https://figma.com/x", title: "Designs" } as TaskLink,
+    ];
+    show();
+    const resources = await screen.findByRole("region", { name: "Resources" });
+    await waitFor(() => expect(within(resources).getByRole("link", { name: "Launch spec" })).toBeInTheDocument());
+    expect(within(resources).getByRole("link", { name: "Designs" })).toBeInTheDocument();
+    fireEvent.click(within(resources).getByRole("button", { name: "Remove the link Designs" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toEqual({ type: "link.remove", args: { id: "l2" } });
+  });
+});
+
+describe("the epic's activity", () => {
+  const comment = (over: Partial<Comment>): Comment => ({
+    id: "c1",
+    epic_id: "e1",
+    subject_type: "epic",
+    subject_id: "e1",
+    kind: "comment",
+    author_id: "u1",
+    body: "Can we ship the beta before the holidays?",
+    created_at: 2,
+    created_seq: 20,
+    updated_seq: 20,
+    ...over,
+  });
+  const event = (seq: number, type: string, data: FeedEvent["data"], entity_id = "e1"): FeedEvent => ({
+    seq,
+    at: seq * 3_600_000,
+    actor_id: "u1",
+    change_id: `ch${seq}`,
+    type,
+    entity_type: type.split(".")[0] ?? "",
+    entity_id,
+    scope_type: "epic",
+    scope_id: "e1",
+    data,
+  });
+
+  it("says what changed in words, with the comments in their place", async () => {
+    raw.comments = [comment({})];
+    history = [
+      event(30, "milestone.created", { row: { name: "Beta", target_on: "2026-12-10" } }, "m1"),
+      event(10, "epic.updated", { changes: { state: { from: "planned", to: "active" } } }),
+    ];
+    show();
+    const activity = screen.getByRole("region", { name: "Activity" });
+    await waitFor(() => expect(within(activity).getByText(/set the state to Active/)).toBeInTheDocument());
+    const lines = within(activity)
+      .getAllByRole("listitem")
+      .map((li) => li.textContent ?? "");
+    expect(lines[0]).toMatch(/set the state to Active/);
+    expect(lines[1]).toMatch(/Can we ship the beta/);
+    expect(lines[2]).toMatch(/added the milestone Beta, on Dec 10/);
+  });
+
+  it("takes a comment on the epic and shows it at once", async () => {
+    await showLoaded();
+    const box = screen.getByRole("textbox", { name: "Leave a comment…" });
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: "Design review is on Thursday" } });
+    fireEvent.click(screen.getByRole("button", { name: "Comment" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.type).toBe("comment.create");
+    expect(sent[0]?.args).toMatchObject({ epic: "e1", body: "Design review is on Thursday" });
+    expect(sent[0]?.args).not.toHaveProperty("task");
+    expect(await screen.findByText("Design review is on Thursday")).toBeInTheDocument();
+  });
+
+  it("takes a reply in the comment's thread", async () => {
+    raw.comments = [comment({})];
+    show();
+    const thread = await screen.findByRole("article");
+    fireEvent.click(within(thread).getByRole("button", { name: "Reply" }));
+    fireEvent.change(within(thread).getByRole("textbox", { name: "Reply…" }), {
+      target: { value: "Yes, on the 18th" },
+    });
+    fireEvent.click(within(thread).getAllByRole("button", { name: "Reply" }).at(-1) as HTMLElement);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.args).toMatchObject({ epic: "e1", parent: "c1", body: "Yes, on the 18th" });
+  });
+});
