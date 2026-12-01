@@ -71,7 +71,7 @@ func agentCreate(c *cx, a agentCreateArgs) error {
 	if err != nil {
 		return err
 	}
-	rm, err := c.agentResponsible(a)
+	rm, err := c.agentResponsible(a, forTask)
 	if err != nil {
 		return err
 	}
@@ -146,22 +146,25 @@ func (c *cx) refuseHelper(reason string) error {
 	return nil
 }
 
-// agentResponsible finds the person who answers for a new agent.
-func (c *cx) agentResponsible(a agentCreateArgs) (core.Member, error) {
-	var err error
-	// Someone answers for every agent. By default that is the person who
-	// creates it; an agent that creates another passes on its own.
-	responsible := c.actor.UserID
+// agentResponsible finds the person who answers for a new agent. Someone
+// answers for every agent: by default whoever answers for its maker (the
+// maker, or the person an agent maker answers to). A helper made for a
+// task always does: its maker holds its token, so naming another person
+// would lend the helper that person's standing (standIn, a run woken).
+func (c *cx) agentResponsible(a agentCreateArgs, forTask core.Task) (core.Member, error) {
+	responsible, err := HelperAnswersTo(c.ctx, c.tx, c.actor)
+	if err != nil {
+		return core.Member{}, err
+	}
 	if a.Responsible != "" {
-		if responsible, err = c.optMember("responsible", a.Responsible); err != nil {
+		named, err := c.optMember("responsible", a.Responsible)
+		if err != nil {
 			return core.Member{}, err
 		}
-	} else if c.actor.Kind == core.KindAgent {
-		var self core.User
-		if err := c.tx.Get(c.ctx, &self, store.Eq("id", c.actor.UserID)); err != nil {
-			return core.Member{}, err
+		if forTask.ID != "" && named != responsible {
+			return core.Member{}, invalid("responsible", "a helper made for a task answers to whoever answers for its maker; leave responsible out")
 		}
-		responsible = self.ResponsibleID
+		responsible = named
 	}
 	rm, err := c.memberRef("responsible", responsible)
 	if err != nil {

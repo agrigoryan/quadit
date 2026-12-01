@@ -79,18 +79,27 @@ func mayMakeTokenFor(x *c, m core.Member) error {
 	if m.Kind != core.KindAgent {
 		return errForbidden("a person's tokens are made by that person")
 	}
-	// Anyone makes tokens for a sub-agent they made themselves. Otherwise a
-	// person makes them for the agents they may let a client work as by OAuth
-	// (oauthActors): every agent as an admin, else those they answer for.
-	if m.DelegatedBy != x.member.UserID && !x.member.Role.AtLeast(core.RoleAdmin) {
-		if x.member.Kind == core.KindAgent {
-			return x.admin()
-		}
+	// Anyone makes tokens for a sub-agent they made themselves, when it
+	// answers to whom a helper of theirs must (one made before that was
+	// held may name someone else, whose standing its maker would borrow).
+	// Otherwise a person makes them for the agents they may let a client
+	// work as by OAuth (oauthActors): every agent as an admin, else those
+	// they answer for.
+	if !x.member.Role.AtLeast(core.RoleAdmin) {
 		var agent core.User
 		if err := x.s.st.Get(x.ctx(), &agent, store.Eq("id", m.UserID)); err != nil {
 			return err
 		}
-		if agent.ResponsibleID != x.member.UserID {
+		answersTo, err := engine.HelperAnswersTo(x.ctx(), x.db, x.member)
+		if err != nil {
+			return err
+		}
+		madeByThem := m.DelegatedBy == x.member.UserID && agent.ResponsibleID == answersTo
+		switch {
+		case madeByThem:
+		case x.member.Kind == core.KindAgent:
+			return x.admin()
+		case agent.ResponsibleID != x.member.UserID:
 			return errForbidden("only an admin or the person responsible for @%s may make it a token", m.Handle)
 		}
 	}

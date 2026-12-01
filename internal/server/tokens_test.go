@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"context"
 	"slices"
 	"testing"
 
@@ -70,5 +71,26 @@ func TestTheMakerOfAnAgentsTokenMayRevokeIt(t *testing.T) {
 		s.call(t, bea, "", "DELETE", w+"/tokens/"+owners.Info.ID, nil, 403, nil)
 		s.call(t, bea, "", "DELETE", w+"/tokens/"+hers.Info.ID, nil, 200, nil)
 		s.call(t, nil, hers.Token, "GET", w+"/me", nil, 401, nil)
+	})
+}
+
+// TestAHelperNamingAnotherPersonGetsNoTokenFromItsMaker: a helper made for
+// a task before helpers had to answer to their maker, naming the owner,
+// gets no token from the member who made it; one that answers to its maker
+// does.
+func TestAHelperNamingAnotherPersonGetsNoTokenFromItsMaker(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Draw the boss"})
+		bea, _ := s.invitedPerson(t)
+		s.change(t, bea, "", "agent.create", M{"name": "Ink", "handle": "ink", "task": "SVA-1"})
+		named, _ := s.change(t, bea, "", "agent.create", M{"name": "Pen", "handle": "pen", "task": "SVA-1"})["ref"].(string)
+		if _, err := st.Update(context.Background(), "users", map[string]any{"responsible_id": s.ownerID(t)}, store.Eq("id", named)); err != nil {
+			t.Fatal(err)
+		}
+		s.call(t, bea, "", "POST", w+"/tokens", M{"user": "@ink"}, 201, nil)
+		s.call(t, bea, "", "POST", w+"/tokens", M{"user": "@pen"}, 403, nil)
 	})
 }

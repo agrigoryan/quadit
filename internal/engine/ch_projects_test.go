@@ -173,6 +173,11 @@ func TestAnAgentOfAnAdminNamesAndDressesAProject(t *testing.T) {
 				t.Errorf("the description is %q", got)
 			}
 		})
+		t.Run("never for a helper made for a task", func(t *testing.T) {
+			w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Boss"})
+			helper := w.do(coder, "agent.create", M{"name": "Inker", "handle": "inker", "task": "SVA-1"}).Ref
+			w.refused(engine.CodeForbidden, helper, "project.update", M{"id": "SVA", "name": "Inked"})
+		})
 		t.Run("people as before", func(t *testing.T) {
 			w.refused(engine.CodeForbidden, w.person("cat"), "project.update", M{"id": "SVA", "name": "Cat's"})
 			w.do(w.owner.ID, "project.update", M{"id": "SVA", "key": "SAM", "settings": M{"cycles": true}})

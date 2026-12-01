@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"context"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -128,7 +129,10 @@ var standIns = map[string][]string{
 func (b *batch) standIn(ch Change, h handler, scope *core.Scope) error {
 	refused := forbidden("%s needs the %s role; you are a %s", ch.Type, h.min, b.member.Role)
 	allowed, ok := standIns[ch.Type]
-	if !ok || b.member.Kind != core.KindAgent {
+	// A helper made for a task never stands in: whoever made it holds its
+	// token, and one made before helpers had to answer to their maker may
+	// name someone else (agentResponsible).
+	if !ok || b.member.Kind != core.KindAgent || b.member.DelegatedTask != "" {
 		return refused
 	}
 	var args map[string]json.RawMessage
@@ -162,4 +166,19 @@ func (b *batch) standIn(ch Change, h handler, scope *core.Scope) error {
 		return forbidden("%s needs the %s role; the person responsible for you no longer has access here", ch.Type, h.min)
 	}
 	return holdTo(responsible, "who answers for you", ch.Type, h, scope)
+}
+
+// HelperAnswersTo is the person a helper made for a task by maker answers
+// to: the maker, when a person, or the person the maker answers to, when
+// an agent; "" when that agent's account is gone.
+func HelperAnswersTo(ctx context.Context, db store.DB, maker core.Member) (string, error) {
+	if maker.Kind != core.KindAgent {
+		return maker.UserID, nil
+	}
+	var u core.User
+	ok, err := store.Find(ctx, db, &u, store.Eq("id", maker.UserID), store.Live)
+	if !ok {
+		return "", err
+	}
+	return u.ResponsibleID, nil
 }
