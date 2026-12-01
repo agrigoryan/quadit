@@ -216,8 +216,8 @@ func (pack *contextPack) docs() error {
 // namedRef is one mention with what the mentioning thing is called.
 type namedRef struct {
 	core.Ref
-	// Title is the page's title or the task's; Key the task's key, when the
-	// mention is in a task or one of its comments.
+	// Title is the page's title, the task's, or the epic's name; Key the
+	// task's key, when the mention is in a task or one of its comments.
 	Title string `json:"title,omitempty"`
 	Key   string `json:"key,omitempty"`
 }
@@ -279,6 +279,16 @@ func (who *viewer) namedRefs(ctx context.Context, refs []core.Ref) ([]namedRef, 
 				continue
 			}
 			named.Title, named.Key = t.Title, t.Key
+		case "epic":
+			var e core.Epic
+			there, err := store.Find(ctx, who.db, &e, store.Eq("id", ref.FromScopeID), store.Live)
+			if err != nil {
+				return nil, err
+			}
+			if !there || !who.canProject(e.ProjectID) {
+				continue
+			}
+			named.Title = e.Name
 		}
 		out = append(out, named)
 	}

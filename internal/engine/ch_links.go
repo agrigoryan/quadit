@@ -1,4 +1,5 @@
-// link.set and link.remove: links from a task to elsewhere, or to a page.
+// link.set and link.remove: links from a task to elsewhere, or to a page,
+// and an epic's resources: links from it to a url or a page.
 
 package engine
 
@@ -18,7 +19,8 @@ func init() {
 
 type linkSetArgs struct {
 	ID    string `json:"id"`
-	Task  string `json:"task" quadit:"required,handler"`
+	Task  string `json:"task"`
+	Epic  string `json:"epic"` // instead of task: a resource of the epic, a url or a page
 	Kind  string `json:"kind" quadit:"required,handler"` // branch, commit, pr, issue, url, doc
 	URL   string `json:"url"`
 	Title string `json:"title"`
@@ -31,14 +33,15 @@ type linkSetArgs struct {
 }
 
 // linkSet adds a link from a task to a branch, commit, pull request, URL
-// or page, or updates the one already there for the same thing.
+// or page, or from an epic to a URL or a page, or updates the one already
+// there for the same thing.
 func linkSet(c *cx, a linkSetArgs) error {
-	t, err := c.task("task", a.Task)
+	from, err := c.linkFrom(a.Task, a.Epic)
 	if err != nil {
 		return err
 	}
-	if !slices.Contains(core.LinkKinds, a.Kind) {
-		return oneOf("kind", "link kind", a.Kind, core.LinkKinds)
+	if !slices.Contains(from.kinds(), a.Kind) {
+		return oneOf("kind", "link kind", a.Kind, from.kinds())
 	}
 	if a.Kind == core.LinkURL && a.URL == "" {
 		return invalid("url", "a url link needs a url")
@@ -57,7 +60,7 @@ func linkSet(c *cx, a linkSetArgs) error {
 		a.Ref, a.Repo = page.ID, ""
 	}
 	var l core.TaskLink
-	conds := []store.Cond{store.Eq("task_id", t.ID), store.Eq("kind", a.Kind), store.Live}
+	conds := []store.Cond{from.cond(), store.Eq("kind", a.Kind), store.Live}
 	if a.ID != "" {
 		conds = []store.Cond{store.Eq("id", a.ID), store.Live}
 	} else if a.Kind == core.LinkURL {
@@ -75,24 +78,25 @@ func linkSet(c *cx, a linkSetArgs) error {
 			return err
 		}
 		seq := c.tx.NextSeq()
-		l = core.TaskLink{ID: lid, WorkspaceID: c.ws, TaskID: t.ID, Kind: a.Kind, URL: a.URL, Title: a.Title, Repo: a.Repo, Ref: a.Ref,
+		l = core.TaskLink{ID: lid, WorkspaceID: c.ws, TaskID: from.task.ID, EpicID: from.epic.ID, Kind: a.Kind, URL: a.URL, Title: a.Title, Repo: a.Repo, Ref: a.Ref,
 			State: a.State, Checks: a.Checks, Data: a.Data, CreatedBy: c.actor.UserID, CreatedAt: c.at, UpdatedAt: c.at, UpdatedSeq: seq}
 		if err := c.tx.Insert(c.ctx, l); err != nil {
 			return err
 		}
 		c.ref = l.ID
 		if l.Kind == core.LinkDoc {
-			// The page is referenced by the task as a mention in its text
-			// would make it: the page lists the task, and the task the page.
-			ref := core.Ref{WorkspaceID: c.ws, FromType: "link", FromID: l.ID, FromScopeType: "task", FromScopeID: t.ID, ToType: "doc", ToID: l.Ref}
+			// The page is referenced by the task (or the epic) as a mention
+			// in its text would make it: the page lists the task, and the
+			// task the page.
+			ref := core.Ref{WorkspaceID: c.ws, FromType: "link", FromID: l.ID, FromScopeType: from.place.scopeType, FromScopeID: from.place.scopeID, ToType: "doc", ToID: l.Ref}
 			if err := c.tx.Insert(c.ctx, ref); err != nil {
 				return err
 			}
 		}
-		if err := c.touchTask(t.ID, seq); err != nil {
+		if err := from.touch(c, seq); err != nil {
 			return err
 		}
-		return c.emit(event{seq: seq, typ: "link.created", entity: "link", entityID: l.ID, place: inTask(t), data: core.EventData{Row: l, Key: &t.Key}})
+		return c.emit(event{seq: seq, typ: "link.created", entity: "link", entityID: l.ID, place: from.place, data: core.EventData{Row: l, Key: from.key()}})
 	}
 	p := newPatch()
 	p.put("url", l.URL, cmp.Or(a.URL, l.URL))
@@ -108,10 +112,10 @@ func linkSet(c *cx, a linkSetArgs) error {
 		return nil
 	}
 	p.set["updated_at"] = c.at
-	if err := c.save(p, target{table: "task_links", entity: "link", id: l.ID, place: inTask(t), extra: core.EventData{Key: &t.Key, LinkKind: l.Kind, LinkRef: &l.Ref}}); err != nil {
+	if err := c.save(p, target{table: "task_links", entity: "link", id: l.ID, place: from.place, extra: core.EventData{Key: from.key(), LinkKind: l.Kind, LinkRef: &l.Ref}}); err != nil {
 		return err
 	}
-	return c.touchTask(t.ID, c.tx.Seq())
+	return from.touch(c, c.tx.Seq())
 }
 
 func linkRemove(c *cx, a idArgs) error {
@@ -119,14 +123,78 @@ func linkRemove(c *cx, a idArgs) error {
 	if err != nil {
 		return err
 	}
-	var t core.Task
-	if err := c.tx.Get(c.ctx, &t, store.Eq("id", l.TaskID)); err != nil {
-		return err
+	where := place{}
+	if l.EpicID != "" {
+		var e core.Epic
+		if err := c.tx.Get(c.ctx, &e, store.Eq("id", l.EpicID)); err != nil {
+			return err
+		}
+		where = inEpic(e)
+	} else {
+		var t core.Task
+		if err := c.tx.Get(c.ctx, &t, store.Eq("id", l.TaskID)); err != nil {
+			return err
+		}
+		where = inTask(t)
 	}
 	if _, err := c.tx.Delete(c.ctx, "refs", store.Eq("from_id", l.ID)); err != nil {
 		return err
 	}
-	return c.trash(target{table: "task_links", entity: "link", id: l.ID, place: inTask(t)})
+	return c.trash(target{table: "task_links", entity: "link", id: l.ID, place: where})
+}
+
+// linkSource is what a link is from: a task, or an epic (whose links are
+// its resources).
+type linkSource struct {
+	task  core.Task
+	epic  core.Epic
+	place place
+}
+
+// linkFrom finds what link.set's link is from: the task, or the epic.
+func (c *cx) linkFrom(task, epic string) (linkSource, error) {
+	if epic == "" {
+		t, err := c.task("task", task)
+		return linkSource{task: t, place: inTask(t)}, err
+	}
+	if task != "" {
+		return linkSource{}, invalid("epic", "a link is from one thing: give task or epic")
+	}
+	e, err := loadLive[core.Epic](c, "epic", "epic", epic)
+	return linkSource{epic: e, place: inEpic(e)}, err
+}
+
+// kinds are the kinds of link it takes: an epic's resources are urls and pages.
+func (from linkSource) kinds() []string {
+	if from.epic.ID != "" {
+		return []string{core.LinkURL, core.LinkDoc}
+	}
+	return core.LinkKinds
+}
+
+// cond selects its links.
+func (from linkSource) cond() store.Cond {
+	if from.epic.ID != "" {
+		return store.Eq("epic_id", from.epic.ID)
+	}
+	return store.Eq("task_id", from.task.ID)
+}
+
+// key is the task's key its links' events carry; nil for an epic's.
+func (from linkSource) key() *string {
+	if from.epic.ID != "" {
+		return nil
+	}
+	return &from.task.Key
+}
+
+// touch marks a link made or changed as activity on its task, so that
+// "what is new on my tasks" sees it; an epic has no such mark.
+func (from linkSource) touch(c *cx, seq int64) error {
+	if from.epic.ID != "" {
+		return nil
+	}
+	return c.touchTask(from.task.ID, seq)
 }
 
 // linkedPage is the page a doc link names: one the actor may see, and of a

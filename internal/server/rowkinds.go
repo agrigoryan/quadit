@@ -500,12 +500,21 @@ func relationsQuery(x *c) (store.Q, error) {
 
 // Links.
 
-// visibleLinks is the rule of a task's links. One is seen by whoever may
-// read the task's project; a link to a page, only by whoever may also see
-// the page.
+// visibleLinks is the rule of links. A task's is seen by whoever may read
+// the task's project, an epic's by whoever may read the epic's; a link to
+// a page, only by whoever may also see the page.
 func visibleLinks(ctx context.Context, who *viewer, links []core.TaskLink) []core.TaskLink {
-	links = onTask(func(l core.TaskLink) string { return l.TaskID })(ctx, who, links)
+	seen := map[string]bool{}
+	for _, l := range onTask(func(l core.TaskLink) string { return l.TaskID })(ctx, who, keep(links, func(l core.TaskLink) bool { return l.EpicID == "" })) {
+		seen[l.ID] = true
+	}
+	for _, l := range onEpic(func(l core.TaskLink) string { return l.EpicID })(ctx, who, keep(links, func(l core.TaskLink) bool { return l.EpicID != "" })) {
+		seen[l.ID] = true
+	}
 	return keep(links, func(l core.TaskLink) bool {
+		if !seen[l.ID] {
+			return false
+		}
 		if l.Kind != core.LinkDoc {
 			return true
 		}

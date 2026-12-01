@@ -63,7 +63,8 @@ func TestRequiredArgumentsAreTheOnesRefused(t *testing.T) {
 	sometimes := map[string]string{
 		"task.create project":      "or the parent's project",
 		"task.create title":        "or the template's title",
-		"comment.create task":      "or doc, block, decision or option",
+		"comment.create task":      "or doc, epic, block, decision or option",
+		"link.set task":            "or epic",
 		"attachment.add task":      "or comment, decision, option or doc",
 		"decision.pick option":     "not when the outcome sends the question back",
 		"notification.read all":    "or ids, or task",

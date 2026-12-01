@@ -140,11 +140,11 @@ relation.remove -id: invalid [id] id is required
 relation.remove -id others wrong: invalid [id] id is required
 link.set {}: invalid [task] a task is required: give its key (SVA-12) or id
 link.set -kind: invalid [kind] unknown link kind ""
-link.set -kind others wrong: invalid [task] "zz" is not a task: use its key (SVA-12) or id
+link.set -kind others wrong: invalid [epic] a link is from one thing: give task or epic
 link.set -task: invalid [task] a task is required: give its key (SVA-12) or id
-link.set -task others wrong: invalid [task] a task is required: give its key (SVA-12) or id
+link.set -task others wrong: not_found [epic] epic "zz" does not exist in this workspace
 link.set -url: invalid [url] a url link needs a url
-link.set -url others wrong: invalid [task] "zz" is not a task: use its key (SVA-12) or id
+link.set -url others wrong: invalid [epic] a link is from one thing: give task or epic
 link.remove {}: invalid [id] id is required
 link.remove -id: invalid [id] id is required
 link.remove -id others wrong: invalid [id] id is required
