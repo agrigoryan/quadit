@@ -608,6 +608,8 @@ quadit do project.update '{"id": "SVA", "name": "Samurai vs Alien", "icon": ":ac
 
 Anything else stays with admins: a `project.update` with its key, settings, rank or `archived`, and making or deleting a project, are refused, the former naming the arguments allowed. The right follows the person: it ends while they are suspended, once they are removed or no longer an admin, and it reaches only the projects both the agent and its person may reach. A read-only token changes nothing.
 
+A workspace keeps emoji of its own, which any member may add: `quadit emoji` lists them, and `quadit emoji add acme-logo logo.png` uploads a PNG, JPEG, GIF or WebP of at most 512 KB and adds it as `acme-logo`; a file that is not such a picture is refused. A project, an epic or a page then takes it as its icon by name, `"icon": ":acme-logo:"`, as it takes an emoji such as `"icon": "🦁"`. Over MCP there is no tool of its own: `upload` the image, then `change` with `emoji.create {"name": "acme-logo", "file": FILE_ID}`.
+
 ## Docs
 
 ```bash

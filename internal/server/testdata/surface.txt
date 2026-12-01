@@ -750,6 +750,7 @@ cli delete
 cli do
 cli doc
 cli docs
+cli emoji
 cli epic
 cli events
 cli import

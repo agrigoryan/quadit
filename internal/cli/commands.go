@@ -81,6 +81,7 @@ var commands = []command{
 	// files (cmd_files.go)
 	{names: []string{"attach"}, args: 2, usage: "attach KEY PATH ...", run: (*runner).attach},
 	{names: []string{"upload"}, args: 1, usage: "upload PATH", run: (*runner).upload},
+	{names: []string{"emoji"}, usage: emojiUsage, run: (*runner).emoji}, // cmd_emoji.go
 
 	// any change (cmd_do.go)
 	{names: []string{"do"}, args: 1, usage: "do TYPE [JSON]", run: (*runner).do},

@@ -51,6 +51,8 @@ act       new PROJECT TITLE [field=value ...]      description=- reads it from s
           unclear DECISION NOTE
           close DECISION [NOTE]      a question no longer needed: closed, kept in the history, the note says why
           attach KEY PATH ... [option=ID] | upload PATH | read [all | ID ...]
+          emoji [add NAME FILE]      the workspace's own emoji; add one from a PNG, JPEG, GIF or WebP,
+                                     then give it as an icon: "icon":":NAME:" on a project, epic or page
           do TYPE JSON               send any change; "changes" lists them all
 secrets   secrets                    the keys I may use (names only; values are never shown)
           request NAME URL [method=POST] [header=K:V ...] [body=TEXT|-]

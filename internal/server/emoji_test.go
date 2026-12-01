@@ -7,6 +7,8 @@ import (
 	"image"
 	"image/png"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -114,5 +116,48 @@ func TestAnExportHasEveryEmojisImage(t *testing.T) {
 			}
 		}
 		t.Error("the export has no files/ entry for the emoji's image")
+	})
+}
+
+// TestAnAgentAddsAnEmojiFromTheCommandLine: quadit emoji add uploads the
+// image and makes the emoji of it, which quadit emoji then lists; a file
+// that is not a picture is refused in the server's words, a dry run adds
+// nothing, and a call short of its name or file says its usage.
+func TestAnAgentAddsAnEmojiFromTheCommandLine(t *testing.T) {
+	// Not in parallel: the command line it runs reads the process's environment (t.Setenv).
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		agent := s.agentToken(t, "coder")
+		var picture bytes.Buffer
+		if err := png.Encode(&picture, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+			t.Fatal(err)
+		}
+		dir := t.TempDir()
+		logo, notes := filepath.Join(dir, "acme.png"), filepath.Join(dir, "notes.txt")
+		if err := os.WriteFile(logo, picture.Bytes(), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(notes, []byte("not a picture"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		if out, code := s.quadit(t, agent, "--dry-run", "emoji", "add", "acme-logo", logo); code != 0 || !strings.Contains(out, "would upload") {
+			t.Fatalf("a dry run: %d %s", code, out)
+		}
+		if out, _ := s.quadit(t, agent, "emoji"); strings.Contains(out, "acme-logo") {
+			t.Fatalf("a dry run added the emoji: %s", out)
+		}
+		if out, code := s.quadit(t, agent, "emoji", "add", "acme-logo", logo); code != 0 || !strings.Contains(out, "ok emoji.create") {
+			t.Fatalf("emoji add: %d %s", code, out)
+		}
+		if out, code := s.quadit(t, agent, "emoji"); code != 0 || !strings.HasPrefix(out, "acme-logo ") {
+			t.Errorf("the list: %d %s", code, out)
+		}
+		if out, code := s.quadit(t, agent, "emoji", "add", "notes", notes); code == 0 || !strings.Contains(out, "notes.txt is not one") {
+			t.Errorf("a text file: %d %s", code, out)
+		}
+		if out, code := s.quadit(t, agent, "emoji", "add", "acme"); code == 0 || !strings.Contains(out, "usage: quadit emoji") {
+			t.Errorf("no file: %d %s", code, out)
+		}
 	})
 }
