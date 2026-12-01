@@ -130,28 +130,36 @@ func attachmentAdd(c *cx, a attachArgs) error {
 		}
 		return c.emit(event{seq: seq, typ: "attachment.created", entity: "attachment", entityID: at.ID, place: inTask(t), data: core.EventData{Row: at, Key: &t.Key}})
 	}
-	d, err := c.pageOf(at)
+	where, audience, err := c.placeOf(at)
 	if err != nil {
 		return err
 	}
-	return c.emit(event{seq: seq, typ: "attachment.created", entity: "attachment", entityID: at.ID, place: inDoc(d), audience: docAudience(d), data: core.EventData{Row: at}})
+	return c.emit(event{seq: seq, typ: "attachment.created", entity: "attachment", entityID: at.ID, place: where, audience: audience, data: core.EventData{Row: at}})
 }
 
-// pageOf returns the page an attachment on no task is shown on: the page
-// itself, or the page of the comment it is on. Its events belong there, and
-// only those who may see the page see them.
-func (c *cx) pageOf(at core.Attachment) (core.Doc, error) {
+// placeOf is where the events of an attachment on no task belong: the epic
+// of the comment it is on, or the page it is shown on (the page itself, or
+// the page of the comment it is on), and then only those who may see the
+// page (audience) see them.
+func (c *cx) placeOf(at core.Attachment) (where place, audience string, err error) {
 	docID := at.SubjectID
 	if at.SubjectType == "comment" {
 		var cm core.Comment
 		if err := c.tx.Get(c.ctx, &cm, store.Eq("id", at.SubjectID)); err != nil {
-			return core.Doc{}, err
+			return where, "", err
+		}
+		if cm.EpicID != "" {
+			var e core.Epic
+			err := c.tx.Get(c.ctx, &e, store.Eq("id", cm.EpicID))
+			return inEpic(e), "", err
 		}
 		docID = cm.DocID
 	}
 	var d core.Doc
-	err := c.tx.Get(c.ctx, &d, store.Eq("id", docID))
-	return d, err
+	if err := c.tx.Get(c.ctx, &d, store.Eq("id", docID)); err != nil {
+		return where, "", err
+	}
+	return inDoc(d), docAudience(d), nil
 }
 
 // attachmentRemove puts an attachment in the trash; its file stays until the
@@ -179,11 +187,11 @@ func attachmentRemove(c *cx, a idArgs) error {
 		}
 		return c.trash(target{table: "attachments", entity: "attachment", id: at.ID, place: inTask(t)})
 	}
-	d, err := c.pageOf(at)
+	where, audience, err := c.placeOf(at)
 	if err != nil {
 		return err
 	}
-	return c.trash(target{table: "attachments", entity: "attachment", id: at.ID, place: inDoc(d), audience: docAudience(d)})
+	return c.trash(target{table: "attachments", entity: "attachment", id: at.ID, place: where, audience: audience})
 }
 
 // attachmentRestore puts a removed file back where it was, within the 30
@@ -239,12 +247,8 @@ func attachmentRestore(c *cx, a idArgs) error {
 		if err := c.touchTask(t.ID, seq); err != nil {
 			return err
 		}
-	} else {
-		d, err := c.pageOf(at)
-		if err != nil {
-			return err
-		}
-		where, audience = inDoc(d), docAudience(d)
+	} else if where, audience, err = c.placeOf(at); err != nil {
+		return err
 	}
 	return c.emit(event{seq: seq, typ: "attachment.restored", entity: "attachment", entityID: at.ID, place: where, audience: audience, data: core.EventData{Row: at}})
 }

@@ -1,4 +1,4 @@
-// comment.*: comments on tasks and pages.
+// comment.*: comments on tasks, pages and epics.
 
 package engine
 
@@ -21,6 +21,7 @@ type commentCreateArgs struct {
 	ID   string `json:"id"`
 	Task string `json:"task"`
 	Doc  string `json:"doc"`
+	Epic string `json:"epic"`
 	Body string `json:"body" quadit:"required,handler"`
 	// What the comment is about, when it is not the task or doc as a whole.
 	Decision string `json:"decision"`
@@ -53,8 +54,8 @@ type commentCreateArgs struct {
 	Session string `json:"session"`
 }
 
-// commentCreate adds a comment: to a page or one of its blocks, or to a
-// task or a decision or option on it.
+// commentCreate adds a comment: to a page or one of its blocks, to an
+// epic, or to a task or a decision or option on it.
 func commentCreate(c *cx, a commentCreateArgs) error {
 	cid, err := newID("id", a.ID)
 	if err != nil {
@@ -72,6 +73,9 @@ func commentCreate(c *cx, a commentCreateArgs) error {
 		if err := c.replyTo(&cm, &a); err != nil {
 			return err
 		}
+	}
+	if a.Epic != "" {
+		return c.epicComment(cm, a)
 	}
 	if a.Doc != "" || (a.Block != "" && a.Task == "") {
 		if a.Session != "" {
@@ -131,11 +135,11 @@ func (c *cx) replyTo(cm *core.Comment, a *commentCreateArgs) error {
 	if parent.ParentID != "" {
 		cm.ParentID = parent.ParentID // threads are one level deep
 	}
-	// The reply is where its thread is; the task or the page the caller
-	// names is checked against this once it is found (inThread).
-	cm.TaskID, cm.DocID = parent.TaskID, parent.DocID
-	if a.Task == "" && a.Doc == "" {
-		a.Task, a.Doc = parent.TaskID, parent.DocID
+	// The reply is where its thread is; the task, the page or the epic the
+	// caller names is checked against this once it is found (inThread).
+	cm.TaskID, cm.DocID, cm.EpicID = parent.TaskID, parent.DocID, parent.EpicID
+	if a.Task == "" && a.Doc == "" && a.Epic == "" {
+		a.Task, a.Doc, a.Epic = parent.TaskID, parent.DocID, parent.EpicID
 	}
 	if a.Decision == "" && a.Option == "" && a.Block == "" {
 		switch parent.SubjectType {
@@ -152,12 +156,12 @@ func (c *cx) replyTo(cm *core.Comment, a *commentCreateArgs) error {
 	return nil
 }
 
-// inThread refuses a reply put on another task or page (taskID, docID)
-// than its thread is on, as a thread that is not there: the thread's page
-// may be one the author cannot see. A comment that starts a thread is
-// anywhere.
-func inThread(cm core.Comment, taskID, docID string) error {
-	if cm.ParentID == "" || (cm.TaskID == taskID && cm.DocID == docID) {
+// inThread refuses a reply put on another task, page or epic (taskID,
+// docID, epicID) than its thread is on, as a thread that is not there: the
+// thread's page may be one the author cannot see. A comment that starts a
+// thread is anywhere.
+func inThread(cm core.Comment, taskID, docID, epicID string) error {
+	if cm.ParentID == "" || (cm.TaskID == taskID && cm.DocID == docID && cm.EpicID == epicID) {
 		return nil
 	}
 	e := notFound("comment", cm.ParentID)
@@ -177,7 +181,7 @@ func (c *cx) taskComment(cm core.Comment, a commentCreateArgs) error {
 	if err != nil {
 		return err
 	}
-	if err := inThread(thread, t.ID, ""); err != nil {
+	if err := inThread(thread, t.ID, "", ""); err != nil {
 		return err
 	}
 	if err := c.fromRun(&cm, a.Session, t); err != nil {
@@ -466,7 +470,7 @@ func (c *cx) docComment(cm core.Comment, a commentCreateArgs) error {
 		e.Field = "block"
 		return e
 	}
-	if err := inThread(cm, "", doc.ID); err != nil {
+	if err := inThread(cm, "", doc.ID, ""); err != nil {
 		return err
 	}
 	if cm.SubjectType == "" {
@@ -550,9 +554,16 @@ func (c *cx) docComment(cm core.Comment, a commentCreateArgs) error {
 	return c.index(docCommentEntry(doc, cm))
 }
 
-// indexComment puts a comment as it is now into search, under its task or
-// its page.
+// indexComment puts a comment as it is now into search, under its task,
+// its epic or its page.
 func (c *cx) indexComment(cm core.Comment) error {
+	if cm.EpicID != "" {
+		var e core.Epic
+		if err := c.tx.Get(c.ctx, &e, store.Eq("id", cm.EpicID)); err != nil {
+			return err
+		}
+		return c.index(epicCommentEntry(e, cm))
+	}
 	if cm.TaskID != "" {
 		var t core.Task
 		if err := c.tx.Get(c.ctx, &t, store.Eq("id", cm.TaskID)); err != nil {
@@ -579,11 +590,90 @@ func docCommentEntry(doc core.Doc, cm core.Comment) store.SearchDoc {
 	return store.SearchDoc{Kind: "comment", EntityID: cm.ID, ScopeType: "doc", ScopeID: doc.ID, ProjectID: doc.ProjectID, AudienceID: doc.OwnerID, Title: doc.Title, Body: cm.Body}
 }
 
+// epicComment adds a comment to an epic, with its files, and tells those
+// it mentions, those it answers in its thread, and the epic's watchers. It
+// is a plain comment: a result, a hand-off and a run's last message are
+// about a task, and a thread on words or a block is on a page. Writing it
+// makes no one a watcher: watching an epic is hearing of all its tasks.
+func (c *cx) epicComment(cm core.Comment, a commentCreateArgs) error {
+	if a.Task != "" || a.Doc != "" {
+		return invalid("epic", "a comment is on one thing: give task, doc or epic")
+	}
+	if cm.Kind != core.CommentPlain || a.WaitingOn.Set || a.Session != "" || a.Decision != "" || a.Option != "" ||
+		a.Block != "" || a.Quote != "" || a.Start.Set || a.Occurrence != 0 {
+		return invalid("epic", "a comment on an epic is text and files; results, hand-offs, questions and threads on words are on tasks and pages")
+	}
+	e, err := loadLive[core.Epic](c, "epic", "epic", a.Epic)
+	if err != nil {
+		return err
+	}
+	if err := inThread(cm, "", "", e.ID); err != nil {
+		return err
+	}
+	cm.EpicID, cm.SubjectType, cm.SubjectID = e.ID, "epic", e.ID
+	seq := c.tx.NextSeq()
+	cm.CreatedSeq, cm.UpdatedSeq = seq, seq
+	if err := c.tx.Insert(c.ctx, cm); err != nil {
+		return alreadyInUse(err, "id", cm.ID)
+	}
+	var atts []core.Attachment
+	for _, aa := range a.Attachments {
+		at, err := c.attach(aa, "comment", cm.ID, core.Task{})
+		if err != nil {
+			return err
+		}
+		atts = append(atts, at)
+	}
+	c.ref = cm.ID
+	if err := c.emit(event{seq: seq, typ: "comment.created", entity: "comment", entityID: cm.ID, place: inEpic(e), data: core.EventData{Row: cm, Attachments: atts}}); err != nil {
+		return err
+	}
+	mentioned, err := c.link("comment", cm.ID, "epic", e.ID, cm.Body)
+	if err != nil {
+		return err
+	}
+	n := epicNote(e, "comment", cm.ID, cm.Body)
+	n.Addressed = true
+	for _, m := range mentioned {
+		if err := c.notify(m.UserID, core.NoteMentioned, n); err != nil {
+			return err
+		}
+	}
+	people, err := c.threadPeople(cm, mentioned)
+	if err != nil {
+		return err
+	}
+	for _, p := range people {
+		if err := c.notify(p, core.NoteReplied, n); err != nil {
+			return err
+		}
+	}
+	// Followers last, and not addressed: one already told above keeps that.
+	if err := c.notifyEpicWatchers(core.NoteComment, n); err != nil {
+		return err
+	}
+	return c.index(epicCommentEntry(e, cm))
+}
+
+// epicCommentEntry is how search knows a comment on an epic: by the epic's name.
+func epicCommentEntry(e core.Epic, cm core.Comment) store.SearchDoc {
+	return store.SearchDoc{Kind: "comment", EntityID: cm.ID, ScopeType: "epic", ScopeID: e.ID, ProjectID: e.ProjectID, Title: e.Name, Body: cm.Body}
+}
+
 // commentTarget names a comment's row for a save or a trash: its events
-// belong to its task, with the task's key, or to its page, and then only
-// those who may see the page see them.
+// belong to its task, with the task's key, to its epic, or to its page,
+// and then only those who may see the page see them.
 func (c *cx) commentTarget(cm core.Comment) (target, error) {
 	row := target{table: "comments", entity: "comment", id: cm.ID}
+	if cm.EpicID != "" {
+		var e core.Epic
+		if err := c.tx.Get(c.ctx, &e, store.Eq("id", cm.EpicID)); err != nil {
+			return row, err
+		}
+		key := ""
+		row.place, row.extra.Key = inEpic(e), &key
+		return row, nil
+	}
 	if cm.TaskID != "" {
 		var t core.Task
 		if err := c.tx.Get(c.ctx, &t, store.Eq("id", cm.TaskID)); err != nil {
