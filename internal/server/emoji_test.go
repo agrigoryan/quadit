@@ -28,19 +28,19 @@ func TestACustomEmojiIsEveryMembersIcon(t *testing.T) {
 		lion, _ := s.change(t, s.owner, "", "emoji.create", M{"name": "lion", "file": f.ID})["ref"].(string)
 		s.change(t, s.owner, "", "project.update", M{"id": "SVA", "icon": ":lion:"})
 
-		var copy struct {
+		var starting struct {
 			Emoji []struct {
 				ID     string
 				FileID string `json:"file_id"`
 			}
 			Projects []struct{ Key, Icon string }
 		}
-		s.call(t, nil, narrow, "GET", w+"/bootstrap", nil, 200, &copy)
-		if len(copy.Emoji) != 1 || copy.Emoji[0].ID != lion || copy.Emoji[0].FileID != f.ID {
-			t.Errorf("the starting copy has the emoji %+v", copy.Emoji)
+		s.call(t, nil, narrow, "GET", w+"/bootstrap", nil, 200, &starting)
+		if len(starting.Emoji) != 1 || starting.Emoji[0].ID != lion || starting.Emoji[0].FileID != f.ID {
+			t.Errorf("the starting copy has the emoji %+v", starting.Emoji)
 		}
-		if len(copy.Projects) != 1 || copy.Projects[0].Icon != "emoji:"+lion {
-			t.Errorf("the starting copy has the projects %+v", copy.Projects)
+		if len(starting.Projects) != 1 || starting.Projects[0].Icon != "emoji:"+lion {
+			t.Errorf("the starting copy has the projects %+v", starting.Projects)
 		}
 		if body := s.call(t, nil, narrow, "GET", "/f/"+f.ID+"/lion.png", nil, 200, nil); body != picture.String() {
 			t.Errorf("the image is served as %d bytes", len(body))
