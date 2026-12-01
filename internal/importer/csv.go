@@ -10,9 +10,34 @@ import (
 	"strings"
 )
 
-// csvCells gives a row's cells by column name: the first of the named
-// columns that has a value.
-type csvCells func(names ...string) string
+// csvRow is one row of a CSV export, its cells found by column name in
+// lower case. An export may repeat a column's name, one column for each
+// of a field's values (Jira's labels and comments).
+type csvRow struct {
+	rec []string
+	col map[string][]int // a name -> where its columns are, in order
+}
+
+// get gives the first cell with a value of the named columns, or "".
+func (r csvRow) get(names ...string) string {
+	for _, n := range names {
+		if all := r.all(n); len(all) > 0 {
+			return all[0]
+		}
+	}
+	return ""
+}
+
+// all gives every cell with a value of the columns of that name.
+func (r csvRow) all(name string) []string {
+	var out []string
+	for _, i := range r.col[name] {
+		if i < len(r.rec) && strings.TrimSpace(r.rec[i]) != "" {
+			out = append(out, strings.TrimSpace(r.rec[i]))
+		}
+	}
+	return out
+}
 
 // newCSV opens a reader that takes what exports really hold: rows of
 // uneven length, stray quotes.
@@ -23,8 +48,9 @@ func newCSV(in io.Reader) *csv.Reader {
 }
 
 // readCSV reads a CSV export of tasks, one row a task, as row makes it. A
-// row that gives no title is skipped.
-func readCSV(path, source string, row func(csvCells) Task) (Plan, error) {
+// row that gives no title is skipped; one that row cannot read stops the
+// reading, with its line named.
+func readCSV(path, source string, row func(csvRow) (Task, error)) (Plan, error) {
 	plan := Plan{Source: source}
 	f, err := os.Open(path)
 	if err != nil {
@@ -36,9 +62,10 @@ func readCSV(path, source string, row func(csvCells) Task) (Plan, error) {
 	if err != nil {
 		return plan, fmt.Errorf("%s: %w", path, err)
 	}
-	col := map[string]int{}
+	col := map[string][]int{}
 	for i, h := range head {
-		col[strings.ToLower(strings.TrimSpace(strings.TrimPrefix(h, "\ufeff")))] = i
+		name := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(h, "\ufeff")))
+		col[name] = append(col[name], i)
 	}
 	for {
 		rec, err := r.Read()
@@ -48,15 +75,12 @@ func readCSV(path, source string, row func(csvCells) Task) (Plan, error) {
 		if err != nil {
 			return plan, fmt.Errorf("%s: %w", path, err)
 		}
-		cells := func(names ...string) string {
-			for _, n := range names {
-				if i, ok := col[n]; ok && i < len(rec) && strings.TrimSpace(rec[i]) != "" {
-					return strings.TrimSpace(rec[i])
-				}
-			}
-			return ""
+		t, err := row(csvRow{rec, col})
+		if err != nil {
+			line, _ := r.FieldPos(0)
+			return plan, fmt.Errorf("%s, line %d: %w", path, line, err)
 		}
-		if t := row(cells); t.Title != "" {
+		if t.Title != "" {
 			plan.Tasks = append(plan.Tasks, t)
 		}
 	}

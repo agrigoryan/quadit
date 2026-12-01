@@ -20,23 +20,23 @@ func (linear) Read(path string, _ Options, _ *http.Client) (Plan, error) {
 }
 
 // linearRow makes a task of one row of Linear's CSV.
-func linearRow(get csvCells) Task {
-	t := Task{Ext: get("id"), Title: get("title"), Description: get("description"), Status: get("status"), Assignee: get("assignee"),
-		DueOn: get("due date"), Epic: get("project"), ParentExt: get("parent issue"), Priority: priorityNames[strings.ToLower(get("priority"))]}
+func linearRow(r csvRow) (Task, error) {
+	t := Task{Ext: r.get("id"), Title: r.get("title"), Description: r.get("description"), Status: r.get("status"), Assignee: r.get("assignee"),
+		DueOn: r.get("due date"), Epic: r.get("project"), ParentExt: r.get("parent issue"), Priority: priorityNames[strings.ToLower(r.get("priority"))]}
 	t.Category = category(t.Status)
 	switch {
-	case get("canceled") != "":
+	case r.get("canceled") != "":
 		t.Category = core.CatCanceled
-	case get("completed") != "":
+	case r.get("completed") != "":
 		t.Category = core.CatDone
-	case get("started") != "" && t.Category == core.CatUnstarted:
+	case r.get("started") != "" && t.Category == core.CatUnstarted:
 		t.Category = core.CatStarted
 	}
-	t.Estimate = linearEstimate(get("estimate"))
-	if l := get("labels"); l != "" {
+	t.Estimate = linearEstimate(r.get("estimate"))
+	if l := r.get("labels"); l != "" {
 		t.Labels = strings.Split(l, ",")
 	}
-	return t
+	return t, nil
 }
 
 // linearEstimate reads an estimate as Linear writes it: a number of points

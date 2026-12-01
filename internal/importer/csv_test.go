@@ -1,10 +1,12 @@
 package importer
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -20,8 +22,8 @@ func writeFile(t *testing.T, name, text string) string {
 
 // titleAndNotes makes a task of the "Title" and "Notes" columns, or of
 // "Name" when there is no title.
-func titleAndNotes(get csvCells) Task {
-	return Task{Title: get("title", "name"), Description: get("notes")}
+func titleAndNotes(r csvRow) (Task, error) {
+	return Task{Title: r.get("title", "name"), Description: r.get("notes")}, nil
 }
 
 func TestReadCSV(t *testing.T) {
@@ -37,6 +39,7 @@ func TestReadCSV(t *testing.T) {
 		{"a row with no title is skipped", "Title,Notes\n,orphan\n  ,blank\nOne,kept\n", []Task{{Title: "One", Description: "kept"}}},
 		{"the first named column with a value", "Name,Title\nfrom name,\nfrom name,from title\n", []Task{{Title: "from name"}, {Title: "from title"}}},
 		{"a header only", "Title,Notes\n", nil},
+		{"a repeated column gives its first value", "Title,Notes,Notes\nOne,,second\n", []Task{{Title: "One", Description: "second"}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -51,10 +54,37 @@ func TestReadCSV(t *testing.T) {
 	}
 }
 
+func TestReadCSVRepeatedColumns(t *testing.T) {
+	text := "Title,Label,Label,Label\nOne,a,,b\nTwo\n"
+	var got [][]string
+	_, err := readCSV(writeFile(t, "export.csv", text), "test", func(r csvRow) (Task, error) {
+		got = append(got, r.all("label"))
+		return Task{}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := [][]string{{"a", "b"}, nil}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
 func TestReadCSVFailures(t *testing.T) {
 	t.Run("no file", func(t *testing.T) {
 		if _, err := readCSV(filepath.Join(t.TempDir(), "none.csv"), "test", titleAndNotes); err == nil {
 			t.Fatal("no error for a file that is not there")
+		}
+	})
+	t.Run("a row that cannot be read names its line", func(t *testing.T) {
+		text := "Title\nOne\n\"Two\nlines\"\nbad\n"
+		_, err := readCSV(writeFile(t, "export.csv", text), "test", func(r csvRow) (Task, error) {
+			if r.get("title") == "bad" {
+				return Task{}, errors.New("not a task")
+			}
+			return Task{Title: r.get("title")}, nil
+		})
+		if err == nil || !strings.HasSuffix(err.Error(), "line 5: not a task") {
+			t.Fatalf("got %v", err)
 		}
 	})
 	t.Run("an empty file has no header", func(t *testing.T) {
