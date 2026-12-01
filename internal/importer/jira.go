@@ -47,6 +47,7 @@ func (jira) Read(path string, _ Options, _ *http.Client) (Plan, error) {
 	// comment's author by an account id that another row may give a name.
 	keys := map[string]string{}       // an issue's id, and its key, -> its key
 	epics := map[string]string{}      // an epic's key -> its name
+	var epicList []Epic               // the epics in the order they came
 	people := map[string]string{}     // an account id -> the name beside it
 	parentEpic := map[string]string{} // an issue's key -> its parent's name, when that parent, if not in the file, is an epic
 	plan, err := readCSV(path, "jira", func(r csvRow) (Task, error) {
@@ -61,6 +62,7 @@ func (jira) Read(path string, _ Options, _ *http.Client) (Plan, error) {
 		switch kind := strings.ToLower(strings.ReplaceAll(r.get("issue type"), "-", "")); kind {
 		case "epic":
 			epics[t.Ext] = t.Title
+			epicList = append(epicList, Epic{Name: t.Title})
 		case "subtask", "": // a sub-task's parent is a task; with no type, who knows
 		default:
 			parentEpic[t.Ext] = r.get("parent summary")
@@ -94,7 +96,7 @@ func (jira) Read(path string, _ Options, _ *http.Client) (Plan, error) {
 		}
 		tasks = append(tasks, t)
 	}
-	plan.Tasks = tasks
+	plan.Tasks, plan.Epics = tasks, epicList
 	plan.Notes = append(plan.Notes, "From Jira come the issues, their comments and their epics. Not brought over: attachments, sprints, components, "+
 		"links between issues, when each issue was made and resolved, and an epic's own description, comments and status.")
 	return plan, nil

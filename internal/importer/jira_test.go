@@ -33,6 +33,9 @@ func TestJiraRead(t *testing.T) {
 	if !reflect.DeepEqual(plan.Tasks, want) {
 		t.Fatalf("got\n%+v\nwant\n%+v", plan.Tasks, want)
 	}
+	if want := []Epic{{Name: "Checkout redesign"}}; !reflect.DeepEqual(plan.Epics, want) {
+		t.Fatalf("epics %+v", plan.Epics)
+	}
 	if plan.Source != "jira" || len(plan.Notes) != 1 || !strings.Contains(plan.Notes[0], "sprints") {
 		t.Fatalf("source %q, notes %q", plan.Source, plan.Notes)
 	}

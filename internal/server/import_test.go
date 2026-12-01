@@ -129,10 +129,11 @@ func TestImports(t *testing.T) {
 			t.Fatalf("asana: %+v\n%s", sum, tasks("project=WEB"))
 		}
 
-		// Jira: an epic becomes an epic with its story in it, a sub-task stays
-		// under its story, comments come with their writers' names.
+		// Jira: an epic becomes an epic with its story in it, or by itself, a
+		// sub-task stays under its story, comments come with their writers' names.
 		jira := write("jira.csv", "Summary,Issue key,Issue id,Issue Type,Status,Priority,Assignee,Assignee Id,Due date,Labels,Labels,Description,Custom field (Story Points),Comment,Parent,Status Category\n"+
 			"Checkout,PAY-1,101,Epic,In Progress,Medium,,,,,,,,,,In Progress\n"+
+			"Refunds,PAY-9,109,Epic,To Do,Medium,,,,,,,,,,To Do\n"+
 			"Saved card,PAY-2,102,Story,In Review,High,aram,557058:aram,15/Dec/26 12:00 AM,web,pay,\"Pay in *one* click\",5,01/Dec/26 11:00 AM;557058:aram;Started,101,In Progress\n"+
 			"Card form,PAY-3,103,Sub-task,Done,Lowest,,,,,,,,,102,Done\n")
 		if sum = run("jira", jira, "PAY", nil); sum.Tasks != 2 || sum.Comments != 1 {
@@ -147,6 +148,9 @@ func TestImports(t *testing.T) {
 			if !strings.Contains(story, want) {
 				t.Errorf("jira story misses %q:\n%s", want, story)
 			}
+		}
+		if epics := s.call(t, s.owner, "", "GET", w+"/list/epics", nil, 200, nil); !strings.Contains(epics, `"Refunds"`) {
+			t.Fatalf("an epic with no issues did not come:\n%s", epics)
 		}
 
 		// GitHub issues, from a stand-in API; pull requests are left out.

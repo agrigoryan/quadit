@@ -106,11 +106,8 @@ func (a *applier) place(t Task, key string, args map[string]any) error {
 		args["labels"] = names
 	}
 	if t.Epic != "" {
-		if !a.has(a.epics, key, t.Epic) {
-			if _, err := a.change("epic.create", map[string]any{"id": a.uid("epic", key+"/"+strings.ToLower(t.Epic)), "project": a.projectID[key], "name": t.Epic}); err != nil {
-				return fmt.Errorf("epic %q: %w", t.Epic, err)
-			}
-			a.epics = append(a.epics, row{Name: t.Epic, ProjectID: a.projectID[key]})
+		if err := a.makeEpic(key, t.Epic); err != nil {
+			return err
 		}
 		args["epic"] = t.Epic
 	}

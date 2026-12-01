@@ -32,6 +32,7 @@ type Plan struct {
 	Projects []Project
 	Statuses []Status
 	Labels   []Label
+	Epics    []Epic
 	Tasks    []Task
 	Docs     []Doc
 	Tables   []Table
@@ -63,6 +64,12 @@ type Status struct {
 // Label is a label of a project there.
 type Label struct {
 	Project, Name, Color string
+}
+
+// Epic is an epic of a project there. It comes over whether or not a task
+// is in it; a task names its epic by name (Task.Epic).
+type Epic struct {
+	Project, Name string
 }
 
 // Task is one task as it comes from another tool.

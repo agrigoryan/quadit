@@ -18,8 +18,14 @@ func (a *applier) makeProjects() error {
 	for _, p := range want {
 		named[strings.ToUpper(p.Key)] = true
 	}
+	var keys []string
 	for _, t := range a.plan.Tasks {
-		key := a.keyOf(t.Project)
+		keys = append(keys, a.keyOf(t.Project))
+	}
+	for _, e := range a.plan.Epics {
+		keys = append(keys, a.keyOf(e.Project))
+	}
+	for _, key := range keys {
 		if key == "" {
 			return fmt.Errorf("say which project the tasks go in: project=KEY")
 		}
@@ -56,8 +62,8 @@ func (a *applier) loadLayout() error {
 	return nil
 }
 
-// makeWorkflow brings the statuses and labels as they were there, used by
-// a task or not. A project that this import made gets exactly the source's
+// makeWorkflow brings the statuses, labels and epics as they were there,
+// used by a task or not. A project that this import made gets exactly the source's
 // workflow: the statuses a new project starts with that the source does
 // not have are removed, and the order is the source's.
 func (a *applier) makeWorkflow() error {
@@ -76,6 +82,11 @@ func (a *applier) makeWorkflow() error {
 			continue
 		}
 		if err := a.makeLabel(key, l.Name, l.Color); err != nil {
+			return err
+		}
+	}
+	for _, e := range a.plan.Epics {
+		if err := a.makeEpic(a.keyOf(e.Project), e.Name); err != nil {
 			return err
 		}
 	}
@@ -102,6 +113,18 @@ func (a *applier) makeStatus(key, name, category, color string) error {
 		return fmt.Errorf("status %q: %w", name, err)
 	}
 	a.statuses = append(a.statuses, row{Name: name, ProjectID: a.projectID[key]})
+	return nil
+}
+
+// makeEpic makes an epic in a project unless one of that name is there.
+func (a *applier) makeEpic(key, name string) error {
+	if a.has(a.epics, key, name) {
+		return nil
+	}
+	if _, err := a.change("epic.create", map[string]any{"id": a.uid("epic", key+"/"+strings.ToLower(name)), "project": a.projectID[key], "name": name}); err != nil {
+		return fmt.Errorf("epic %q: %w", name, err)
+	}
+	a.epics = append(a.epics, row{Name: name, ProjectID: a.projectID[key]})
 	return nil
 }
 
