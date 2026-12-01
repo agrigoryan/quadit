@@ -261,6 +261,25 @@ describe("the epic's activity", () => {
     expect(lines[2]).toMatch(/added the milestone Beta, on Dec 10/);
   });
 
+  it("says its comments could not be read, with a way to try again, rather than show the changes alone", async () => {
+    history = [event(10, "epic.created", {})];
+    const get = vi.mocked(api.get);
+    const served = get.getMockImplementation();
+    let fail = true;
+    get.mockImplementation((path: string, signal?: AbortSignal) =>
+      fail && path.endsWith("?raw=1")
+        ? Promise.reject(new Error("The server is down"))
+        : (served?.(path, signal) ?? new Promise(() => {})),
+    );
+    show();
+    const activity = screen.getByRole("region", { name: "Activity" });
+    const retry = await within(activity).findByRole("button", { name: "Try again" });
+    expect(within(activity).queryByText(/created this epic/)).toBeNull();
+    fail = false;
+    fireEvent.click(retry);
+    expect(await within(activity).findByText(/created this epic/)).toBeInTheDocument();
+  });
+
   it("takes a comment on the epic and shows it at once", async () => {
     await showLoaded();
     const box = screen.getByRole("textbox", { name: "Leave a comment…" });

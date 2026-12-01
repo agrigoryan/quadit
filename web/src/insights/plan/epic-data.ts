@@ -125,7 +125,8 @@ export function useEpicActivity(epicId: string) {
   return {
     events,
     loading: query.isPending,
-    error: readError(query.error),
+    // A later read that fails leaves the history already read on screen.
+    error: query.data ? "" : readError(query.error),
     more: query.hasNextPage,
     loadingMore: query.isFetchingNextPage,
     // The pages that come show through the query itself, as does a failure.

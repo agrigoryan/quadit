@@ -47,7 +47,8 @@ export function EpicActivity({ epic, readOnly }: { epic: Epic; readOnly: boolean
         )}
         {loading ? (
           <Loading />
-        ) : failed && items.length === 0 ? (
+        ) : failed ? (
+          // Either read missing would leave a feed that looks whole: the comments, or the changes, not in it.
           <LoadFailed
             error={failed}
             onRetry={() => {
