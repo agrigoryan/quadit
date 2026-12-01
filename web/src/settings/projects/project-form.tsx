@@ -1,7 +1,12 @@
+import { useState } from "react";
 import { t } from "@/lib/i18n";
+import { isEmoji } from "@/lib/emoji";
 import { ColorPicker } from "@/ui/color-picker";
+import { EmojiGrid } from "@/ui/emoji-grid";
 import { type FieldErrors, FormField } from "@/ui/form";
 import { Input, Textarea } from "@/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
+import { ProjectGlyph } from "@/ui/project-glyph";
 
 export interface ProjectDraft {
   key: string;
@@ -36,6 +41,7 @@ interface Props {
 
 export function ProjectFields({ draft, set, errors, currentKey, disabled }: Props) {
   const keyChanged = !!currentKey && draft.key !== currentKey;
+  const [picking, setPicking] = useState(false);
   return (
     <div className="flex flex-col gap-3.5">
       <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-[1fr_8rem_5rem]">
@@ -70,13 +76,25 @@ export function ProjectFields({ draft, set, errors, currentKey, disabled }: Prop
           />
         </FormField>
         <FormField label={t("project.icon")} htmlFor="project-icon" error={errors.fields.icon}>
-          <Input
-            id="project-icon"
-            value={draft.icon}
-            disabled={disabled}
-            maxLength={4}
-            onChange={(e) => set({ icon: e.target.value })}
-          />
+          <Popover open={picking} onOpenChange={setPicking}>
+            <PopoverTrigger asChild>
+              <button
+                id="project-icon"
+                type="button"
+                disabled={disabled}
+                className="flex h-8 w-full items-center justify-center rounded-md border border-line-strong bg-surface transition-colors hover:border-ink-3 disabled:opacity-60 data-[state=open]:border-accent"
+              >
+                <ProjectGlyph project={{ key: draft.key || "?", color: draft.color, icon: draft.icon }} />
+              </button>
+            </PopoverTrigger>
+            <PopoverContent aria-label={t("icon.pick")} className="w-64 p-2">
+              {/* An icon from before icons were emoji shows as the key's letters: say what it is and that it can go. */}
+              {draft.icon && !isEmoji(draft.icon) && (
+                <p className="mb-2 px-0.5 text-xs text-ink-3">{t("project.iconNotEmoji", { icon: draft.icon })}</p>
+              )}
+              <EmojiGrid current={draft.icon} onPick={(icon) => set({ icon })} onClose={() => setPicking(false)} />
+            </PopoverContent>
+          </Popover>
         </FormField>
       </div>
       {!errors.fields.key && (

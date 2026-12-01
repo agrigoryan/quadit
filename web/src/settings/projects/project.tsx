@@ -90,7 +90,7 @@ function ProjectSettings({ project, rootOf, back, backLabel }: SettingsProps) {
   const root = rootOf(project.key);
   return (
     <Page
-      title={`${project.icon ? `${project.icon} ` : ""}${project.name}`}
+      title={project.name}
       back={back}
       backLabel={backLabel}
       lead={

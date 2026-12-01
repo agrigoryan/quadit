@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-// How a project estimates, on its General settings
-// (settings/projects/general.tsx): the scale with its values, the extended
-// scale, zero estimates and how a task without one counts, shown while
-// estimates are on, each saved as it is changed.
+// A project's General settings (settings/projects/general.tsx): its icon,
+// an emoji picked and saved with the rest; and how it estimates: the scale
+// with its values, the extended scale, zero estimates and how a task
+// without one counts, shown while estimates are on, each saved as it is
+// changed.
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
@@ -42,9 +43,9 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-function show(settings?: ProjectSettings) {
+function show(settings?: ProjectSettings, icon?: string) {
   clearStore();
-  const project = { id: "p1", key: "SVA", name: "Live", rank: "a", settings } as Project;
+  const project = { id: "p1", key: "SVA", name: "Live", rank: "a", settings, icon } as Project;
   loadBootstrap("acme", {
     seq: 1,
     me: { user_id: "u1", role: "admin", name: "Me", kind: "person", handle: "me" } as Member,
@@ -64,6 +65,22 @@ function show(settings?: ProjectSettings) {
 
 /** The settings the last change sent. */
 const lastSettings = () => sent.at(-1)?.args.settings;
+
+describe("the project's icon", () => {
+  it("saves the emoji picked with the project's other fields", async () => {
+    show();
+    fireEvent.click(screen.getByRole("button", { name: "Icon" }));
+    fireEvent.click(screen.getByRole("button", { name: "🚀" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent.at(-1)).toMatchObject({ type: "project.update", args: { icon: "🚀" } }));
+  });
+
+  it("offers to replace an icon that is not an emoji", () => {
+    show(undefined, "ab");
+    fireEvent.click(screen.getByRole("button", { name: "Icon" }));
+    expect(screen.getByText(/“ab” is not an emoji/)).toBeTruthy();
+  });
+});
 
 describe("the project's estimates", () => {
   it("shows nothing more while estimates are off, and names Fibonacci when they are turned on", async () => {

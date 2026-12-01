@@ -26,6 +26,7 @@ export const projectStrings = {
   "project.keyBad": "Use 2 to 10 letters or digits, starting with a letter",
   "project.name": "Name",
   "project.icon": "Icon",
+  "project.iconNotEmoji": "“{icon}” is not an emoji, so the key's letters show instead. Pick an emoji to replace it.",
   "project.color": "Colour",
   "project.description": "Description",
   "project.create": "Create project",
