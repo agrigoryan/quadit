@@ -47,7 +47,8 @@ func TestJiraReadFewColumns(t *testing.T) {
 	text := "Issue key,Issue Type,Summary,Status,Resolved,Parent,Epic Link,Priority\n" +
 		"OPS-1,Epic,Security,Open,,,,\n" +
 		"OPS-7,Story,Rotate keys,Closed,,,OPS-1,\n" +
-		"OPS-8,Sub-task,Check the backups,Open,2/Jan/26 9:00 AM,OPS-7,,Unknown\n"
+		"OPS-8,Sub-task,Check the backups,Open,2/Jan/26 9:00 AM,OPS-7,,Hoch\n" +
+		"OPS-9,Task,Renew,Open,,,,Hoch\n"
 	plan, err := jira{}.Read(writeFile(t, "jira.csv", text), nil, http.DefaultClient)
 	if err != nil {
 		t.Fatal(err)
@@ -55,9 +56,14 @@ func TestJiraReadFewColumns(t *testing.T) {
 	want := []Task{
 		{Number: 7, Ext: "OPS-7", Title: "Rotate keys", Status: "Closed", Category: "done", Epic: "Security"},
 		{Number: 8, Ext: "OPS-8", Title: "Check the backups", Status: "Open", Category: "done", ParentExt: "OPS-7"},
+		{Number: 9, Ext: "OPS-9", Title: "Renew", Status: "Open", Category: "unstarted"},
 	}
 	if !reflect.DeepEqual(plan.Tasks, want) {
 		t.Fatalf("got\n%+v\nwant\n%+v", plan.Tasks, want)
+	}
+	// A priority in another language comes in as none, and the import says so.
+	if len(plan.Notes) != 2 || !strings.HasSuffix(plan.Notes[1], `as no priority: "Hoch". Export with Jira's language set to English to keep them.`) {
+		t.Fatalf("notes %q", plan.Notes)
 	}
 }
 

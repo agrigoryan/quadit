@@ -28,6 +28,7 @@ package importer
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -48,12 +49,16 @@ func (jira) Read(path string, _ Options, _ *http.Client) (Plan, error) {
 	keys := map[string]string{}       // an issue's id, and its key, -> its key
 	epics := map[string]string{}      // an epic's key -> its name
 	var epicList []Epic               // the epics in the order they came
+	var oddPriorities []string        // priorities that are none of Jira's own, in English
 	people := map[string]string{}     // an account id -> the name beside it
 	parentEpic := map[string]string{} // an issue's key -> its parent's name, when that parent, if not in the file, is an epic
 	plan, err := readCSV(path, "jira", func(r csvRow) (Task, error) {
 		t, err := jiraRow(r)
 		if err != nil || t.Title == "" {
 			return t, err
+		}
+		if p := r.get("priority"); p != "" && t.Priority == 0 && !slices.Contains(oddPriorities, p) {
+			oddPriorities = append(oddPriorities, p)
 		}
 		keys[t.Ext] = t.Ext
 		if id := r.get("issue id"); id != "" {
@@ -99,6 +104,13 @@ func (jira) Read(path string, _ Options, _ *http.Client) (Plan, error) {
 	plan.Tasks, plan.Epics = tasks, epicList
 	plan.Notes = append(plan.Notes, "From Jira come the issues, their comments and their epics. Not brought over: attachments, sprints, components, "+
 		"links between issues, when each issue was made and resolved, and an epic's own description, comments and status.")
+	if len(oddPriorities) > 0 {
+		for i, p := range oddPriorities {
+			oddPriorities[i] = strconv.Quote(p)
+		}
+		plan.Notes = append(plan.Notes, "Priorities that are not Jira's own (Highest, High, Medium, Low, Lowest) came in as no priority: "+
+			strings.Join(oddPriorities, ", ")+". Export with Jira's language set to English to keep them.")
+	}
 	return plan, nil
 }
 
