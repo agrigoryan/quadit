@@ -166,7 +166,7 @@ func taskCreate(c *cx, a taskCreateArgs) error {
 		t.EpicID = parent.EpicID
 	}
 	if a.Milestone != "" {
-		ms, err := c.taskMilestone(a.Milestone, t.EpicID)
+		ms, err := c.taskMilestone(project, a.Milestone, t.EpicID)
 		if err != nil {
 			return err
 		}

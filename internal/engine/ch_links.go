@@ -62,7 +62,9 @@ func linkSet(c *cx, a linkSetArgs) error {
 	var l core.TaskLink
 	conds := []store.Cond{from.cond(), store.Eq("kind", a.Kind), store.Live}
 	if a.ID != "" {
-		conds = []store.Cond{store.Eq("id", a.ID), store.Live}
+		// The link of that id, of this task or epic and kind: one of
+		// another is not this one to change.
+		conds = append(conds, store.Eq("id", a.ID))
 	} else if a.Kind == core.LinkURL {
 		conds = append(conds, store.Eq("url", a.URL))
 	} else {
@@ -81,7 +83,7 @@ func linkSet(c *cx, a linkSetArgs) error {
 		l = core.TaskLink{ID: lid, WorkspaceID: c.ws, TaskID: from.task.ID, EpicID: from.epic.ID, Kind: a.Kind, URL: a.URL, Title: a.Title, Repo: a.Repo, Ref: a.Ref,
 			State: a.State, Checks: a.Checks, Data: a.Data, CreatedBy: c.actor.UserID, CreatedAt: c.at, UpdatedAt: c.at, UpdatedSeq: seq}
 		if err := c.tx.Insert(c.ctx, l); err != nil {
-			return err
+			return alreadyInUse(err, "id", lid) // the id of a link of something else
 		}
 		c.ref = l.ID
 		if l.Kind == core.LinkDoc {
@@ -160,7 +162,7 @@ func (c *cx) linkFrom(task, epic string) (linkSource, error) {
 	if task != "" {
 		return linkSource{}, invalid("epic", "a link is from one thing: give task or epic")
 	}
-	e, err := loadLive[core.Epic](c, "epic", "epic", epic)
+	e, err := c.readableEpic("epic", epic)
 	return linkSource{epic: e, place: inEpic(e)}, err
 }
 

@@ -31,7 +31,7 @@ func milestoneCreate(c *cx, a milestoneCreateArgs) error {
 	if err != nil {
 		return err
 	}
-	e, err := loadLive[core.Epic](c, "epic", "epic", a.Epic)
+	e, err := c.readableEpic("epic", a.Epic)
 	if err != nil {
 		return err
 	}

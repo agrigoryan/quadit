@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/store"
 )
 
 // The rules for a task's fields that making a task (ch_task.go) and
@@ -75,14 +76,24 @@ func (c *cx) taskEpic(project core.Project, ref string) (string, error) {
 
 // taskMilestone finds the milestone a task names. A milestone belongs to
 // its epic: a task in another epic cannot be put in it, and a task in none
-// goes into the milestone's.
-func (c *cx) taskMilestone(ref, epicID string) (core.Milestone, error) {
+// goes into the milestone's, which must be of the task's project.
+func (c *cx) taskMilestone(project core.Project, ref, epicID string) (core.Milestone, error) {
 	ms, err := loadLive[core.Milestone](c, "milestone", "milestone", ref)
 	if err != nil {
 		return ms, err
 	}
 	if epicID != "" && ms.EpicID != epicID {
 		return ms, invalid("milestone", "that milestone belongs to another epic")
+	}
+	// Its epic comes onto the task with it: an epic of the task's project
+	// alone. One of another is answered as not there: it may be of a
+	// project the actor does not read.
+	var e core.Epic
+	if err := c.tx.Get(c.ctx, &e, store.Eq("id", ms.EpicID)); err != nil {
+		return ms, err
+	}
+	if e.ProjectID != project.ID {
+		return ms, invalid("milestone", "no milestone %q in project %s", ref, project.Key)
 	}
 	return ms, nil
 }

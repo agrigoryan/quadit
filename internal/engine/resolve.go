@@ -75,9 +75,12 @@ func (r *Resolver) project(ref string) (core.Project, error) {
 		if err := r.db.List(r.ctx, &all, store.Q{Where: []store.Cond{store.Live}, Order: "key"}); err != nil {
 			return project, err
 		}
-		keys := make([]string, len(all))
-		for i, x := range all {
-			keys[i] = x.Key
+		// The keys suggested are of the projects the member may read.
+		var keys []string
+		for _, x := range all {
+			if r.actor.Scope.MayRead(x.ID) {
+				keys = append(keys, x.Key)
+			}
 		}
 		e := notFound("project", ref)
 		e.Field, e.Allowed, e.Nearest = "project", keys, nearest(strings.ToUpper(ref), keys)
@@ -333,6 +336,46 @@ func loadLive[T any](c *cx, what, field, ref string) (T, error) {
 		return row, e
 	}
 	return row, nil
+}
+
+// readableEpic finds a live epic by id or name among those of the projects
+// the actor may read. One of another project is answered as not there: its
+// name is not matched, nor counted when two share one, nor suggested.
+func (c *cx) readableEpic(field, ref string) (core.Epic, error) {
+	if ref == "" {
+		return core.Epic{}, invalid(field, "%s is required", field)
+	}
+	var all []core.Epic
+	if err := c.tx.List(c.ctx, &all, store.Q{Where: []store.Cond{store.Live}, Order: "rank"}); err != nil {
+		return core.Epic{}, err
+	}
+	var hits []core.Epic
+	var names []string
+	for _, e := range all {
+		if !c.system && !c.scope.MayRead(e.ProjectID) {
+			continue
+		}
+		if e.ID == ref {
+			return e, nil
+		}
+		names = append(names, e.Name)
+		if strings.EqualFold(e.Name, strings.TrimSpace(ref)) {
+			hits = append(hits, e)
+		}
+	}
+	switch len(hits) {
+	case 1:
+		return hits[0], nil
+	case 0:
+		e := notFound("epic", ref)
+		e.Field = field
+		if len(names) <= 50 {
+			e.Allowed = names
+		}
+		e.Nearest = nearest(ref, names)
+		return core.Epic{}, e
+	}
+	return core.Epic{}, invalid(field, "%d epics are called %q; use the id of the one you mean", len(hits), ref)
 }
 
 // loadAny loads a row by id, in the trash or not, naming what is missing

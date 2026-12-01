@@ -603,7 +603,7 @@ func (c *cx) epicComment(cm core.Comment, a commentCreateArgs) error {
 		a.Block != "" || a.Quote != "" || a.Start.Set || a.Occurrence != 0 {
 		return invalid("epic", "a comment on an epic is text and files; results, hand-offs, questions and threads on words are on tasks and pages")
 	}
-	e, err := loadLive[core.Epic](c, "epic", "epic", a.Epic)
+	e, err := c.readableEpic("epic", a.Epic)
 	if err != nil {
 		return err
 	}

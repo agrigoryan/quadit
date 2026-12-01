@@ -260,7 +260,7 @@ func (u *taskEdit) milestone() error {
 	}
 	mid := ""
 	if ref := refOf(a.Milestone); ref != "" {
-		ms, err := u.c.taskMilestone(ref, t.EpicID)
+		ms, err := u.c.taskMilestone(u.pr, ref, t.EpicID)
 		if err != nil {
 			return err
 		}

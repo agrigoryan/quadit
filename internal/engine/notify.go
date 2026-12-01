@@ -28,8 +28,8 @@ func (c *cx) notify(userID, typ string, n core.Notification) error {
 		return nil
 	}
 	var m core.Member
-	if ok, err := store.Find(c.ctx, c.tx, &m, store.Eq("user_id", userID), store.Null("removed_at")); !ok {
-		return err // nil when they are not a member any more: nobody to tell
+	if ok, err := store.Find(c.ctx, c.tx, &m, store.Eq("user_id", userID), store.Null("removed_at"), store.Null("suspended_at")); !ok {
+		return err // nil when they are not a member any more, or suspended: nobody to tell
 	}
 	// The item's event belongs to the project of the task, the page or the
 	// epic it is about, so that a feed kept to other projects (a token made
