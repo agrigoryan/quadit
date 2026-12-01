@@ -175,3 +175,48 @@ test("a milestone's diamond is dragged along the timeline to a new date, and mov
     })
     .toBe(String(was + 2));
 });
+
+test("zoomed out to months, a press on a milestone's diamond moves that one, not its neighbour a day later", async ({
+  page,
+  project,
+  quadit,
+}) => {
+  await quadit.cli(
+    "do",
+    "epic.create",
+    JSON.stringify({ project: project.key, name: "Gamma", start_on: daysFromToday(0), target_on: daysFromToday(60) }),
+  );
+  await quadit.cli(
+    "do",
+    "milestone.create",
+    JSON.stringify({ epic: "Gamma", name: "Spec signed", target_on: daysFromToday(20) }),
+  );
+  await quadit.cli(
+    "do",
+    "milestone.create",
+    JSON.stringify({ epic: "Gamma", name: "Kickoff", target_on: daysFromToday(21) }),
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/${WORKSPACE.slug}/p/${project.key}/timeline`);
+  await page.getByRole("radio", { name: "Months" }).click();
+  const main = page.getByRole("main");
+  const earlier = main.getByRole("slider", { name: /Spec signed/ });
+  const later = main.getByRole("slider", { name: /Kickoff/ });
+  const was = {
+    earlier: Number(await earlier.getAttribute("aria-valuenow")),
+    later: await later.getAttribute("aria-valuenow"),
+  };
+
+  // The middle of the earlier diamond, where the later one's drawing overlaps it; seven days to the right.
+  const box = await earlier.boundingBox();
+  if (!box) throw new Error("the diamond is not drawn");
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 25, y, { steps: 4 });
+  await page.mouse.move(x + 49, y, { steps: 4 });
+  await page.mouse.up();
+  await expect(earlier).toHaveAttribute("aria-valuenow", String(was.earlier + 7));
+  await expect(later).toHaveAttribute("aria-valuenow", was.later ?? "");
+});

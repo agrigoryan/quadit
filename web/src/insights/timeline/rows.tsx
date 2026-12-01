@@ -26,6 +26,9 @@ import { EpicIcon } from "@/ui/epic-icon";
 import { StatusIcon } from "@/ui/icons";
 import { Tooltip } from "@/ui/tooltip";
 
+/** How wide a milestone's diamond takes a press, in pixels, where the days leave room. */
+const DIAMOND_TARGET = 20;
+
 /** The id of the hidden text that explains the keys; every bar points at it. */
 export const KEYS_HINT_ID = "timeline-keys";
 
@@ -229,13 +232,16 @@ function Diamond({
           onPointerDown={(e) => down(e, "move")}
           {...pointer}
           className={cx(
-            "flex size-5 items-center justify-center rounded-full outline-offset-1",
+            "flex h-5 items-center justify-center rounded-full outline-offset-1",
             !readOnly && "cursor-grab touch-none active:cursor-grabbing",
           )}
+          // No wider than a day: zoomed out to months, the diamonds of milestones a day apart overlap, and each
+          // press goes to the one whose day it is on.
+          style={{ width: Math.min(DIAMOND_TARGET, scale.dayW) }}
         >
           <span
             className={cx(
-              "rotate-45 rounded-[2px] ring-2 ring-surface",
+              "pointer-events-none shrink-0 rotate-45 rounded-[2px] ring-2 ring-surface",
               next ? "size-3 bg-accent" : "size-2.5 bg-ink",
               draft && "ring-accent/40",
             )}
