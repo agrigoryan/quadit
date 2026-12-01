@@ -578,6 +578,26 @@ echo "- the owner dislikes rings" | quadit remember Preferences mode=append
 
 Standing preferences set by the owner ("no rings as the main shape of an explosion") come with `quadit me` and with each task's context pack.
 
+## Epics
+
+An epic is a body of work in one project: its tasks, milestones, a lead, dates, a priority, comments and resources.
+
+```bash
+quadit epic "Boss fight"                       # by name, or by id; project=SVA when two projects have one of that name
+quadit comment epic="Boss fight" "Beta moves a week: @mia, is the art ready?"
+quadit do link.set '{"epic": "Boss fight", "kind": "url", "url": "https://example.com/spec", "title": "Spec"}'
+quadit do link.set '{"epic": "Boss fight", "kind": "doc", "ref": "PAGE_ID"}'
+quadit do epic.update '{"id": "Boss fight", "priority": "high", "target_on": "2026-12-20"}'
+```
+
+- `quadit epic` (MCP `epic`, `GET /epics/{ref}`) gives the epic in one read: state, priority, lead, dates, description; its progress (tasks done and started of all, points when the project estimates, and why it is at risk if it is); its milestones in order with their dates and tasks done, the next one marked (the soonest dated today or later whose tasks are not all done); its open tasks (key, title, status, assignee); its resources; its last five comments. As JSON it is one object: `{id, name, project, state, priority, lead, start_on, target_on, description, total, done, started, points, points_done, at_risk, milestones: [{id, name, target_on, total, done, next}], open_tasks, open, resources: [{id, kind, title, url | doc}], comments: [{id, by, at, body}]}`. `raw=1` gives its rows instead: `{epic, comments, links, attachments}`.
+- A task's context pack (`quadit context KEY`) carries its epic's resources, under `--- epic resources`: the spec and the designs of the whole epic.
+- `GET /epics/{ref}/activity` is the epic's history, newest first: the events of the epic and its milestones, and of the comments and links on it, as the feed gives them, `{events, more}`; `before=SEQ` (the last event's) reads on, `limit=` up to 200. These events are in the epic's own timeline in the feed (`scope_type: epic`, `scope_id`: the epic), not the project's.
+- `GET /epics/{ref}/chart` is its progress day by day, from its start date (or the day it was made) to today or its target date, whichever is later: `{epic, days: [{date, scope, started, done, points, points_started, points_done}], total, done}`. A day still to come has `scope: -1`. A task is in scope from the day it was made until it is canceled; started counts the tasks started or done by then.
+- Comments on an epic are plain comments with files (`attachments: [{file}]`): replies (`parent`), edits, resolving and deleting work as on a task. A result, a hand-off (`waiting_on`) and a thread on words are for tasks and pages, and are refused. A comment's mentions are told, its replies reach the thread, and the epic's followers hear it; commenting makes nobody follow the epic.
+- An epic's links are its resources: a url or a page (`kind: url` or `doc`). Code links (branch, commit, pull request, issue) are a task's.
+- Following an epic (`watch.set` with `type: epic`) is following its tasks, and the epic itself: whoever follows it hears, as `epic_changed`, when its state, start or target date or lead changes, or a milestone is added, removed or moved, in one item per change that says what (`State: planned → active; Lead: none → @ann`, `Milestone added: Beta (2026-12-10)`), and hears its comments. Whoever made the change does not. An inbox item about an epic carries `epic` (its id) in its line and its JSON.
+
 ## Docs
 
 ```bash

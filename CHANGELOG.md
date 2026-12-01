@@ -4,7 +4,18 @@ What changed in each release of Quadit, newest first. The format follows [Keep a
 
 ## [Unreleased]
 
+The server upgrades its database when it starts (migration 0035), copying it first. It gives epics a priority and lets comments, links and inbox items be on an epic; on SQLite it makes the comments and links tables again, with every row kept. The events of epics and their milestones, which were the project's, become the epic's own timeline (`scope_type: epic`).
+
 ### Added
+
+- Epics come closer to Linear's projects ([epics](docs/agents.md#epics)):
+  - Whoever follows an epic hears of the epic itself, not only of its tasks: a change to its state, start or target date or lead, and a milestone added, removed or moved, as one inbox item per change saying what (`epic_changed`), and its comments. Whoever made the change does not.
+  - Comments on an epic, with mentions, replies, files, resolving and deleting as on a task (`comment.create {epic, body}`, `quadit comment epic=NAME TEXT`), and its history newest first (`GET /epics/{ref}/activity`): its own changes, its milestones', and its comments and links.
+  - Resources on an epic: links to a url or a page (`link.set {epic, kind: url|doc}`). A task's context pack carries its epic's resources.
+  - Its progress over time (`GET /epics/{ref}/chart`): scope, started and done day by day, in tasks and points, shaped like a cycle's chart, which now also counts started.
+  - A priority, as a task's (`epic.create` and `epic.update` take `priority`, 0 to 4 or its name).
+  - One read for agents: `quadit epic NAME|ID` and the MCP tool `epic` give its state, priority, lead, dates, description, progress, milestones with the next one marked, open tasks, resources and last comments.
+- The agent surface is 3.2: the epic reads, `quadit epic`, the MCP tool `epic`, and the `epic` and `priority` arguments above are added to it, nothing removed. `link.set` no longer requires `task` (it takes `task` or `epic`).
 
 - Import from Jira: the CSV that Jira Cloud exports from a search (••• → Export → Export Excel CSV; all fields brings the comments), in Settings → Import or with `quadit import jira FILE.csv project=KEY`. Issues keep their number when it is free, summary, status (its category from Jira's status category, or from the name: Done, Closed and Resolved are done), priority, assignee, labels, due date and story points, and their descriptions and comments come as Markdown (headings, bold, italic, code, lists and links; the rest of Jira's markup stays as text), each comment with its writer's name and date. An epic becomes an epic here, with the issues under it or by itself; a story whose epic was left out of the export goes into an epic named after it (Parent summary); a sub-task stays under its parent. Not brought over: attachments, sprints, components, links between issues, when each issue was made and resolved, and an epic's own description, comments and status. A priority that is not one of Jira's own in English (Highest to Lowest) comes in as none, and the import's notes name it. A date in a format the import does not read (another language's month names), or a file with no Summary column, stops the import and says what to do. Known limits: two epics with the same title become one epic here; two Jira sites imported into one workspace can take each other's issues of the same key, since the export does not say which site it came from; and, as with every CSV import, a description whose quotes are not closed can take in the rows after it.
 

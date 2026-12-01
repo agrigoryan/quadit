@@ -142,6 +142,7 @@ Then `quadit ack SEQ` with the `seq` printed at the end of `events`, once you ha
 
 ```bash
 quadit context SVA-12     # the task, its parents, epic, preferences, recent decisions, linked docs
+quadit epic "Boss fight"  # a whole epic: progress, milestones, open tasks, resources, last comments
 quadit take SVA-12        # you are working on it; nobody else can take it. Take again to renew
 ```
 
