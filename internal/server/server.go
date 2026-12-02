@@ -168,6 +168,10 @@ type Server struct {
 	github *github.Syncer
 	// detached is the work requests leave running after their answer (detached.go).
 	detached detached
+	// previews, sheets and pictures are the turns of the heavy work an
+	// upload or a render starts (turns.go): an image's preview, a clip's
+	// sheet of stills, a picture of a page.
+	previews, sheets, pictures turns
 	// outbound makes the requests that go where a user said: push, webhooks,
 	// the vault, imports, GitHub integrations. It reaches public addresses
 	// and cfg.PrivateNetworks only, and follows no redirect.
@@ -206,7 +210,8 @@ func New(ctx context.Context, cfg Config, st store.Store, files blob.Store, seal
 	}
 	s := &Server{cfg: cfg, st: st, eng: engine.New(st, sealer.Seal), hub: hub.New(), files: files, disk: files, sealer: sealer, log: slog.New(requestIDs{cfg.Log.Handler()}),
 		passwords: auth.NewPasswords(passwordsAtOnce), seen: map[string]int64{}, limits: newLimiter(), quit: make(chan struct{}),
-		outbound: outbound.Client(cfg.PrivateNetworks), origin: originOf(cfg.BaseURL)}
+		outbound: outbound.Client(cfg.PrivateNetworks), origin: originOf(cfg.BaseURL),
+		previews: newTurns(previewsAtOnce), sheets: newTurns(sheetsAtOnce), pictures: newTurns(picturesAtOnce)}
 	s.eng.OnCommit = s.hub.Notify
 	s.eng.PrivateNetworks = cfg.PrivateNetworks
 	s.settings = settings.New(st, sealer, cfg.Log, s.settingKinds())

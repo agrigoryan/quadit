@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -559,6 +560,40 @@ func TestAnUploadStartedAgainIsNotOverwrittenByOneStillBeingStored(t *testing.T)
 		}
 		if len(stored) != 1 {
 			t.Fatalf("file storage holds %v, want the file alone", stored)
+		}
+	})
+}
+
+// TestAClipGetsItsSheetReadingOnlyItself: a clip uploaded gets its length
+// and a sheet of stills, with ffmpeg kept to the file itself (an old one
+// would follow what a crafted clip names).
+func TestAClipGetsItsSheetReadingOnlyItself(t *testing.T) {
+	t.Parallel()
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("ffmpeg is not installed")
+	}
+	if _, err := exec.LookPath("ffprobe"); err != nil {
+		t.Skip("ffprobe is not installed")
+	}
+	clip := filepath.Join(t.TempDir(), "clip.mp4")
+	if out, err := exec.Command(ffmpeg, "-v", "error", "-f", "lavfi", "-i", "testsrc=duration=1:size=64x48:rate=5", "-pix_fmt", "yuv420p", clip).CombinedOutput(); err != nil {
+		t.Skipf("ffmpeg cannot make a clip here: %v %s", err, out)
+	}
+	data, err := os.ReadFile(clip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		var f struct {
+			DurationMS int64  `json:"duration_ms"`
+			Width      int    `json:"width"`
+			PreviewURL string `json:"preview_url"`
+		}
+		s.call(t, s.owner, "", "POST", fmt.Sprintf(w+"/files?name=clip.mp4&size=%d", len(data)), data, 201, &f)
+		if f.DurationMS <= 0 || f.Width != 64 || f.PreviewURL == "" {
+			t.Fatalf("the clip was read as %+v", f)
 		}
 	})
 }

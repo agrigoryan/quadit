@@ -51,6 +51,13 @@ func (s *Server) handleTakePicture(x *c) error {
 	if err != nil {
 		return err
 	}
+	// A browser each: the caller waits its turn (turns.go), and the time a
+	// picture may take, and its browser's sign-in link, start once it has
+	// one.
+	if err := s.pictures.take(x.ctx()); err != nil {
+		return err
+	}
+	defer s.pictures.give()
 	// The browser signs in with a link that works once, as the caller with
 	// no more reach than this request has: this workspace, the projects the
 	// caller may read here, and reading only.

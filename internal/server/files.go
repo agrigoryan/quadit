@@ -601,13 +601,18 @@ func settleType(given, sniffed, name string) string {
 
 // addPreview reads an image's or a clip's size, and length, and stores a
 // reduced copy or a sheet of stills when there is one. What it finds goes
-// on f and into set, the columns to write.
+// on f and into set, the columns to write. It waits its turn (turns.go);
+// a request that ends first leaves the file without one.
 func (s *Server) addPreview(ctx context.Context, f *core.File, path string, set map[string]any) {
 	var preview []byte
 	var previewType string
 	switch {
 	case strings.HasPrefix(f.ContentType, "image/") && f.ContentType != "image/svg+xml":
+		if err := s.previews.take(ctx); err != nil {
+			return
+		}
 		w, hgt, prev := imagePreview(path)
+		s.previews.give()
 		if w <= 0 {
 			return
 		}
@@ -615,7 +620,11 @@ func (s *Server) addPreview(ctx context.Context, f *core.File, path string, set 
 		set["width"], set["height"] = w, hgt
 		preview, previewType = prev, http.DetectContentType(prev)
 	case strings.HasPrefix(f.ContentType, "video/"):
+		if err := s.sheets.take(ctx); err != nil {
+			return
+		}
 		v := videoSheet(ctx, path)
+		s.sheets.give()
 		if v.durationMS <= 0 {
 			return
 		}
@@ -694,7 +703,9 @@ func videoSheet(ctx context.Context, path string) clipFacts {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration",
+	// Only the file itself is read: an old ffmpeg follows what a crafted
+	// clip names (another file, an address) unless told not to.
+	out, err := exec.CommandContext(ctx, ffprobe, "-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration",
 		"-of", "default=noprint_wrappers=1", path).Output()
 	if err != nil {
 		return v
@@ -725,7 +736,7 @@ func videoSheet(ctx context.Context, path string) clipFacts {
 	tmp.Close()
 	defer os.Remove(tmp.Name())
 	fps := 9 / seconds
-	err = exec.CommandContext(ctx, ffmpeg, "-y", "-v", "error", "-i", path, "-vf", fmt.Sprintf("fps=%.6f,scale=360:-2,tile=3x3", fps),
+	err = exec.CommandContext(ctx, ffmpeg, "-y", "-v", "error", "-protocol_whitelist", "file,pipe", "-i", path, "-vf", fmt.Sprintf("fps=%.6f,scale=360:-2,tile=3x3", fps),
 		"-frames:v", "1", "-q:v", "4", tmp.Name()).Run()
 	if err != nil {
 		return v

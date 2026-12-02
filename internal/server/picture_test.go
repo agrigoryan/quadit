@@ -2,7 +2,11 @@ package server_test
 
 import (
 	"context"
+	"runtime"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/picture"
@@ -58,5 +62,57 @@ func TestAPictureShowsOnlyWhatTheCallerMayRead(t *testing.T) {
 			}
 			s.call(t, nil, limited.Token, "GET", "/api/v1/w/-/render?path=tasks", nil, 200, nil)
 		})
+	})
+}
+
+// TestPicturesAreTakenAFewAtATime: a browser is heavy, so two pictures are
+// taken at once and a third caller waits its turn, then gets its picture.
+func TestPicturesAreTakenAFewAtATime(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		var inside, most atomic.Int32
+		release := make(chan struct{})
+		s := newSiteWith(t, st, func(cfg *server.Config) {
+			cfg.TakePicture = func(ctx context.Context, _ picture.Request) ([]byte, int, error) {
+				now := inside.Add(1)
+				defer inside.Add(-1)
+				for m := most.Load(); now > m && !most.CompareAndSwap(m, now); m = most.Load() {
+				}
+				select {
+				case <-release:
+				case <-ctx.Done():
+					return nil, 0, ctx.Err()
+				}
+				return []byte("png"), 0, nil
+			}
+		})
+		var done sync.WaitGroup
+		statuses := make(chan int, 3)
+		for range 3 {
+			done.Go(func() {
+				resp, err := s.owner.Get(s.url + w + "/render?path=tasks")
+				if err != nil {
+					statuses <- 0
+					return
+				}
+				resp.Body.Close()
+				statuses <- resp.StatusCode
+			})
+		}
+		for inside.Load() < 2 {
+			runtime.Gosched()
+		}
+		time.Sleep(50 * time.Millisecond) // a third, were it let in, would be in by now
+		if most.Load() != 2 {
+			t.Fatalf("%d pictures were taken at once", most.Load())
+		}
+		close(release)
+		done.Wait()
+		close(statuses)
+		for status := range statuses {
+			if status != 200 {
+				t.Errorf("a picture was answered %d", status)
+			}
+		}
 	})
 }
