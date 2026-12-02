@@ -11,6 +11,7 @@ import (
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/plainjson"
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
@@ -199,14 +200,22 @@ type notifyPrefs struct {
 var importantNotes = map[string]bool{core.NoteAsked: true, core.NoteMentioned: true, core.NoteAssigned: true, core.NotePicked: true,
 	core.NoteUnclear: true, core.NoteWaitingOn: true, core.NoteResult: true}
 
+// notifyPayload is a notify job's payload: the inbox item, and whether a
+// try before this one pushed it already.
+type notifyPayload struct {
+	ID     string `json:"id"`
+	Pushed bool   `json:"pushed,omitempty"`
+}
+
 // jobNotify tells a person about an inbox item by push and mail, unless
 // they have already read it. An item or a person that is gone, a member
 // removed or suspended, or one who may not see the item any more is nothing
-// to tell; a read that fails is an error, and the job is tried again.
+// to tell; a read that fails is an error, and the job is tried again. A
+// push that went is written down in the job, so a mail tried again does
+// not push it again. A server stopped between sending and writing it down
+// sends it again on the next try: each is sent at least once.
 func (s *Server) jobNotify(ctx context.Context, j core.Job) error {
-	var p struct {
-		ID string `json:"id"`
-	}
+	var p notifyPayload
 	if err := json.Unmarshal(j.Payload, &p); err != nil {
 		return fmt.Errorf("the job's payload: %w", err)
 	}
@@ -247,9 +256,16 @@ func (s *Server) jobNotify(ctx context.Context, j core.Job) error {
 	title := core.NoteHeadline(n.Type, actor.Name, n.Title)
 
 	// Tell by push and by mail, as the person chose.
-	if prefs.Push == nil || *prefs.Push {
-		if _, err := s.pushTo(ctx, u.ID, pushMessage{Title: title, Body: n.Snippet, URL: strings.TrimPrefix(link, s.cfg.BaseURL), Tag: n.TaskID + n.DocID}); err != nil {
+	if (prefs.Push == nil || *prefs.Push) && !p.Pushed {
+		sent, err := s.pushTo(ctx, u.ID, pushMessage{Title: title, Body: n.Snippet, URL: strings.TrimPrefix(link, s.cfg.BaseURL), Tag: n.TaskID + n.DocID})
+		if err != nil {
 			s.log.Warn("push", "err", err)
+		}
+		if sent > 0 {
+			p.Pushed = true
+			if _, err := s.st.Update(ctx, "jobs", map[string]any{"payload": plainjson.Marshal(p)}, store.Eq("id", j.ID)); err != nil {
+				s.log.Warn("push: that it went could not be written down; a mail tried again pushes it again", "err", err)
+			}
 		}
 	}
 	wantMail := prefs.Email == "all" || ((prefs.Email == "" || prefs.Email == "important") && importantNotes[n.Type])
