@@ -523,9 +523,15 @@ func profileChanges(b profileBody) (set, memberSet map[string]any, err error) {
 
 // changeEmail checks a new sign-in address, confirmed with the current
 // password, and adds it to set. The change is written to the audit log.
+// Only a person signed in on a browser changes it: the address is where a
+// password reset goes, so a token that could change it (on an account
+// with no password to confirm with) could take the account.
 func (s *Server) changeEmail(x *c, b profileBody, set map[string]any) error {
 	if b.Email == nil || strings.EqualFold(strings.TrimSpace(*b.Email), x.user.Email) {
 		return nil
+	}
+	if x.sess == nil {
+		return &engine.Error{Code: engine.CodeForbidden, Field: "email", Message: "the sign-in address is changed by its person, signed in on a browser, not with a token"}
 	}
 	email := strings.ToLower(strings.TrimSpace(*b.Email))
 	if !strings.Contains(email, "@") || strings.ContainsAny(email, " \t\n<>") {

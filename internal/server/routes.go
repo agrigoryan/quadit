@@ -110,7 +110,7 @@ func (s *Server) coreRoutes() []route {
 		{"POST /api/v1/auth/login", s.public(s.handleSignIn), "Sign in with email and password. Body: {email, password}. Answers with a session cookie; with two-step on, the second step follows.", "", "account"},
 		{"POST /api/v1/auth/logout", s.public(s.handleSignOut), "Sign out of this session.", "", "account"},
 		{"GET /api/v1/auth/me", s.settingUpSecondStep(s.handleShowAccount), "The signed-in account and the workspaces it is in.", "", "account"},
-		{"PATCH /api/v1/auth/me", s.signedIn(s.handleUpdateProfile), "Change the profile: {name, avatar, timezone, theme, locale}; {email, password} changes the sign-in address.", "", "account"},
+		{"PATCH /api/v1/auth/me", s.signedIn(s.handleUpdateProfile), "Change the profile: {name, avatar, timezone, theme, locale}; {email, password} changes the sign-in address, signed in on a browser only.", "", "account"},
 		{"POST /api/v1/auth/password", s.signedIn(s.handleChangePassword), "Change the password. Body: {current, new}. Signed in only.", "", "account"},
 		{"GET /api/v1/auth/sessions", s.signedIn(s.handleListSessions), "The devices signed in to this account.", "", "account"},
 		{"DELETE /api/v1/auth/sessions/{id}", s.signedIn(s.handleRevokeSession), "Sign one device out.", "", "account"},

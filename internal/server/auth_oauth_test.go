@@ -146,3 +146,25 @@ func TestASignInGoesBackOnlyToAPathOfTheApp(t *testing.T) {
 		}
 	})
 }
+
+// TestATokenCannotChangeTheSignInAddress: a full personal token of an
+// account with no password (one that signs in with GitHub) cannot change
+// where a password reset is sent, which would let its holder take the
+// account; the person signed in on a browser can.
+func TestATokenCannotChangeTheSignInAddress(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		withGitHub(t, s)
+		octo := octocatAccount(t, s)
+		var token struct{ Token string }
+		s.call(t, octo, "", "POST", w+"/tokens", M{"user": "me", "name": "cli"}, 201, &token)
+		s.call(t, nil, token.Token, "PATCH", "/api/v1/auth/me", M{"email": "attacker@evil.example"}, 403, nil)
+		s.call(t, nil, token.Token, "PATCH", "/api/v1/auth/me", M{"name": "Octo"}, 200, nil)
+		var me signedInAs
+		s.call(t, octo, "", "PATCH", "/api/v1/auth/me", M{"email": "octo@new.example"}, 200, &me)
+		if me.User.Email != "octo@new.example" {
+			t.Fatalf("signed in, the address became %q", me.User.Email)
+		}
+	})
+}
