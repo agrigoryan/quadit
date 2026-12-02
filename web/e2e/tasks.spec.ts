@@ -21,6 +21,35 @@ test("the New task button makes a task too", async ({ page, project }) => {
   await expect(page.getByRole("link", { name: `Open ${project.key}-1` })).toHaveText("Book the venue");
 });
 
+test("a task is made with a file and a link given in the New task window", async ({ page, project }) => {
+  await page.goto(`/e2e/p/${project.key}/tasks`);
+  await page.keyboard.press("c");
+  const dialog = page.getByRole("dialog", { name: "New task" });
+  await dialog.getByRole("textbox", { name: "Task title" }).fill("Ship the handbook");
+  await dialog.locator("input[type=file]").setInputFiles({
+    name: "notes.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("what the handbook says"),
+  });
+  await expect(dialog.getByRole("button", { name: "Remove notes.txt" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Add link" }).click();
+  await dialog.getByRole("textbox", { name: "Address" }).fill("example.com/handbook");
+  await dialog.getByRole("textbox", { name: "Name" }).fill("Handbook draft");
+  await dialog.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(dialog.getByRole("link", { name: "Handbook draft" })).toBeVisible();
+  // Create waits for the upload, then sends the task with both.
+  await dialog.getByRole("button", { name: /^Create task/ }).click();
+  await expect(dialog).toBeHidden();
+
+  await page.goto(`/e2e/task/${project.key}-1`);
+  await expect(
+    page.getByRole("region", { name: "Files" }).getByRole("button", { name: "Open notes.txt" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Links" }).getByRole("link", { name: "Handbook draft" }),
+  ).toHaveAttribute("href", "https://example.com/handbook");
+});
+
 const PICKERS: Record<string, string> = { s: "Change status…", a: "Assign to…", p: "Set priority…" };
 
 /** Presses a row key (S, A, P) and picks the choice from the keyboard: typing narrows the picker, Enter picks. */

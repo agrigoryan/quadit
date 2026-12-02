@@ -1,16 +1,18 @@
 // @vitest-environment jsdom
 // The "new task" dialog (tasks/create-task.tsx, tasks/multi-create.tsx): one
-// task closes the dialog at once and is sent behind it; several are sent as
-// one batch with the button off, and a refusal keeps the dialog open.
+// task closes the dialog at once and is sent behind it, with the files and
+// links given; several are sent as one batch with the button off, and a
+// refusal keeps the dialog open.
 
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { useEffect } from "react";
 import { type Location, MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError } from "@/data/api";
 import { clearOutbox } from "@/data/mutate";
 import { clearStore, loadBootstrap } from "@/data/store";
-import type { Member, Project, Template, User, Workspace } from "@/types/core";
+import type { FileRow, Member, Project, Template, User, Workspace } from "@/types/core";
 import { formatDay } from "@/lib/time";
 import { useToasts } from "@/lib/toast";
 import { ui, useUi } from "@/lib/ui-state";
@@ -30,6 +32,17 @@ interface Call {
 /** Stands in for the server: every batch of changes waits until the test answers it. */
 let calls: Call[] = [];
 
+/** The uploads asked for, each resolved by the test when it says so. */
+const uploads: { file: File; land: (row: FileRow | undefined) => void }[] = [];
+vi.mock("@/data/files", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/data/files")>()),
+  uploadOrToast: (file: File) =>
+    new Promise<FileRow | undefined>((land) => {
+      uploads.push({ file, land });
+    }),
+}));
+const row = (name: string) => ({ id: `f-${name}`, name, content_type: "image/png", url: `/f/${name}` }) as FileRow;
+
 beforeAll(() => {
   Element.prototype.scrollIntoView = vi.fn();
   // The Write/Preview switch is a radio group in a form, which measures itself; jsdom cannot.
@@ -42,6 +55,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   calls = [];
+  uploads.length = 0;
   vi.spyOn(api, "post").mockImplementation(
     (_path: string, body?: unknown) =>
       new Promise((resolve, reject) => {
@@ -172,6 +186,95 @@ describe("CreateTaskDialog, one task", () => {
     expect(title()).toHaveFocus();
     expect(screen.getByLabelText("Add a description… Markdown works.")).toHaveValue("");
     await waitFor(() => expect(calls).toHaveLength(1));
+  });
+});
+
+describe("CreateTaskDialog, files and links", () => {
+  const create = () => screen.getByRole("button", { name: /^(Create task|Uploading files)/ });
+  const title = () => screen.getByLabelText("Task title");
+  const description = () => screen.getByLabelText("Add a description… Markdown works.");
+  const png = (name: string) => new File(["png"], name, { type: "image/png" });
+
+  it("uploads a file from the paperclip at once, holds Create back until it lands, and sends it with the task", async () => {
+    const user = userEvent.setup();
+    open();
+    fireEvent.change(title(), { target: { value: "Fix the menu" } });
+    const chooser = document.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!chooser) throw new Error("no file chooser");
+    expect(screen.getByRole("button", { name: "Attach files" })).toBeInTheDocument();
+    await user.upload(chooser, png("menu.png"));
+    expect(uploads.map((u) => u.file.name)).toEqual(["menu.png"]);
+    expect(screen.getByText("menu.png")).toBeInTheDocument();
+    expect(create()).toBeDisabled();
+    expect(create()).toHaveTextContent("Uploading files…");
+    // Cmd/Ctrl-Enter is told why nothing happens.
+    fireEvent.keyDown(title(), { key: "Enter", ctrlKey: true });
+    expect(screen.getByRole("alert")).toHaveTextContent("Wait for the files to finish uploading");
+    expect(isOpen()).toBe(true);
+
+    await act(async () => uploads[0]?.land(row("menu.png")));
+    expect(create()).toBeEnabled();
+    fireEvent.click(create());
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]?.changes[0]?.args).toMatchObject({ title: "Fix the menu", attachments: [{ file: "f-menu.png" }] });
+  });
+
+  it("takes files pasted or dropped on the description, and leaves out those taken off or failed", async () => {
+    open();
+    fireEvent.change(title(), { target: { value: "Fix the menu" } });
+    fireEvent.paste(description(), { clipboardData: { files: [png("a.png")] } });
+    fireEvent.drop(description(), { dataTransfer: { types: ["Files"], files: [png("b.png"), png("c.png")] } });
+    expect(uploads.map((u) => u.file.name)).toEqual(["a.png", "b.png", "c.png"]);
+    await act(async () => {
+      uploads[0]?.land(row("a.png"));
+      uploads[1]?.land(row("b.png"));
+      uploads[2]?.land(undefined);
+    });
+    expect(screen.queryByText("c.png")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Remove a.png" }));
+    expect(screen.queryByText("a.png")).toBeNull();
+    fireEvent.click(create());
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]?.changes[0]?.args.attachments).toEqual([{ file: "f-b.png" }]);
+  });
+
+  it("adds links from Add link as chips, takes one off, and sends the rest with the task", async () => {
+    const user = userEvent.setup();
+    open();
+    fireEvent.change(title(), { target: { value: "Fix the menu" } });
+    await user.click(screen.getByRole("button", { name: "Add link" }));
+    await user.type(screen.getByLabelText("Address"), "example.com/spec");
+    await user.type(screen.getByLabelText("Name"), "Spec");
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    await user.click(screen.getByRole("button", { name: "Add link" }));
+    await user.type(screen.getByLabelText("Address"), "https://example.com/old{Enter}");
+    // Adding a link sends nothing yet.
+    expect(calls).toHaveLength(0);
+    expect(screen.getByRole("link", { name: "Spec" })).toHaveAttribute("href", "https://example.com/spec");
+    await user.click(screen.getByRole("button", { name: "Remove the link example.com/old" }));
+    expect(screen.queryByRole("link", { name: "example.com/old" })).toBeNull();
+    fireEvent.click(create());
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]?.changes[0]?.args.links).toEqual([{ url: "https://example.com/spec", title: "Spec" }]);
+  });
+
+  it("with Create more, empties the files and links for the next task", async () => {
+    const user = userEvent.setup();
+    open();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Create more" }));
+    fireEvent.change(title(), { target: { value: "Fix the menu" } });
+    fireEvent.paste(description(), { clipboardData: { files: [png("a.png")] } });
+    await act(async () => uploads[0]?.land(row("a.png")));
+    await user.click(screen.getByRole("button", { name: "Add link" }));
+    await user.type(screen.getByLabelText("Address"), "example.com{Enter}");
+    fireEvent.click(create());
+    expect(screen.queryByText("a.png")).toBeNull();
+    expect(screen.queryByRole("link", { name: "example.com" })).toBeNull();
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]?.changes[0]?.args).toMatchObject({
+      attachments: [{ file: "f-a.png" }],
+      links: [{ url: "https://example.com" }],
+    });
   });
 });
 
@@ -493,6 +596,8 @@ describe("CreateTaskDialog, for a read-only member", () => {
     open();
     fireEvent.change(screen.getByLabelText("Task title"), { target: { value: "Fix the menu" } });
     expect(screen.getByRole("button", { name: /^Create task/ })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Attach files" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add link" })).toBeNull();
     fireEvent.submit(screen.getByLabelText("Task title"));
     expect(isOpen()).toBe(true);
     expect(api.post).not.toHaveBeenCalled();

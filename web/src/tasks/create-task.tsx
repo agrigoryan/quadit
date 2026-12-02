@@ -1,14 +1,23 @@
 // The "new task" dialog (C): one task with its title, description and
 // properties, or, on request, several at once (tasks/multi-create.tsx).
+// Files (by the paperclip, a paste or a drop on the description) upload at
+// once and links are added by their own form; the task is made with both.
+// Like the title and description, they are the dialog's own: closing it
+// drops them.
 
 import { type FormEvent, useRef, useState } from "react";
+import { Link2 } from "lucide-react";
 import { errorMessage } from "@/data/api";
+import { readyFiles, uploadWaiting, type WaitingFile } from "@/data/comment-files";
+import { cx } from "@/lib/cx";
 import { MOD } from "@/hooks/hotkeys";
 import { t } from "@/lib/i18n";
 import { sendOnModEnter } from "@/lib/mod-enter";
 import { useCan } from "@/data/access";
 import { getRow } from "@/data/selectors";
+import { newId } from "@/lib/ids";
 import { useTaskNav } from "@/nav/task-link";
+import { AddLink, LinkChip } from "@/detail/links";
 import { toast } from "@/lib/toast";
 import { ui } from "@/lib/ui-state";
 import { createTask } from "@/tasks/actions";
@@ -20,6 +29,7 @@ import { ProjectSelect } from "@/tasks/project-select";
 import { presetOf } from "@/tasks/template-preset";
 import { useTaskFields } from "@/tasks/use-task-fields";
 import { Button } from "@/ui/button";
+import { AttachButton, useDropFiles, WaitingFiles } from "@/ui/comment-files";
 import { Dialog } from "@/ui/dialog";
 import { Kbd } from "@/ui/kbd";
 import { Markdown } from "@/ui/markdown";
@@ -46,10 +56,19 @@ function SingleDialog({ draft, onMany }: { draft: NewTaskDraft; onMany: () => vo
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [preview, setPreview] = useState(false);
+  const [files, setFiles] = useState<WaitingFile[]>([]);
+  const [links, setLinks] = useState<{ key: string; url: string; title?: string }[]>([]);
+  const [addingLink, setAddingLink] = useState(false);
   /** "Create more": the dialog stays for the next task. */
   const [more, setMore] = useState(false);
   /** What is missing, found before anything is sent: the project or the title. Editing either drops it. */
   const [error, setError] = useState("");
+
+  const addFiles = (picked: File[]) => {
+    if (!readOnly) uploadWaiting(picked, setFiles);
+  };
+  const { over, drop } = useDropFiles(addFiles);
+  const uploading = readyFiles(files).uploading;
 
   function change(patch: Partial<TaskFields>) {
     if (patch.templateId !== undefined && project) {
@@ -75,6 +94,8 @@ function SingleDialog({ draft, onMany }: { draft: NewTaskDraft; onMany: () => vo
       titleBox.current?.focus();
       return;
     }
+    // Create is off while files upload; Cmd/Ctrl-Enter is told why.
+    if (uploading) return setError(t("create.waitForFiles"));
     setError("");
     const task = {
       projectId: project.id,
@@ -89,11 +110,16 @@ function SingleDialog({ draft, onMany }: { draft: NewTaskDraft; onMany: () => vo
       dueOn: fields.dueOn || undefined,
       estimate: fields.estimate,
       templateId: fields.templateId || undefined,
+      fileIds: readyFiles(files).files.map((f) => f.id),
+      links: links.map(({ url, title: name }) => (name ? { url, title: name } : { url })),
     };
     if (more) {
       setTitle("");
       setDescription("");
       setPreview(false);
+      setFiles([]);
+      setLinks([]);
+      setAddingLink(false);
       titleBox.current?.focus();
     } else ui.closeNewTask();
     try {
@@ -117,7 +143,24 @@ function SingleDialog({ draft, onMany }: { draft: NewTaskDraft; onMany: () => vo
       size="md"
       footer={
         <>
-          <label className="mr-auto flex cursor-pointer items-center gap-2 text-xs text-ink-2 select-none">
+          <div className="mr-auto flex items-center gap-1">
+            {!readOnly && (
+              <>
+                <AttachButton size="sm" onFiles={addFiles} className="max-sm:size-10" />
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="max-sm:h-10"
+                  disabled={addingLink}
+                  onClick={() => setAddingLink(true)}
+                >
+                  <Link2 className="size-3.5" aria-hidden />
+                  {t("create.addLink")}
+                </Button>
+              </>
+            )}
+          </div>
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-ink-2 select-none">
             <input
               type="checkbox"
               checked={more}
@@ -131,11 +174,11 @@ function SingleDialog({ draft, onMany }: { draft: NewTaskDraft; onMany: () => vo
           </Button>
           <Button
             variant="primary"
-            disabled={readOnly}
+            disabled={readOnly || uploading}
             onClick={() => void submit()}
             className="max-sm:h-10 max-sm:px-4"
           >
-            {t("create.submit")}
+            {uploading ? t("create.uploading") : t("create.submit")}
             <span className="max-sm:hidden">
               <Kbd onDark>{`${MOD} ↵`}</Kbd>
             </span>
@@ -188,7 +231,7 @@ function SingleDialog({ draft, onMany }: { draft: NewTaskDraft; onMany: () => vo
           aria-invalid={!!error}
           className="w-full bg-transparent text-lg font-semibold tracking-tight outline-none"
         />
-        <div className="min-h-24">
+        <div {...drop} className={cx("-mx-1.5 min-h-24 rounded-md px-1.5", over && "ring-2 ring-accent/40")}>
           {preview ? (
             description.trim() ? (
               <Markdown text={description} />
@@ -201,12 +244,25 @@ function SingleDialog({ draft, onMany }: { draft: NewTaskDraft; onMany: () => vo
               value={description}
               projectId={projectId}
               onChange={setDescription}
+              onFiles={addFiles}
               placeholder={t("create.descPlaceholder")}
               aria-label={t("create.descPlaceholder")}
               className="min-h-24 text-sm leading-6"
             />
           )}
         </div>
+        <WaitingFiles files={files} onRemove={(key) => setFiles((list) => list.filter((f) => f.key !== key))} />
+        {links.length > 0 && (
+          <ul aria-label={t("detail.links")} className="flex flex-wrap gap-1.5">
+            {links.map((link) => (
+              <LinkChip
+                key={link.key}
+                link={{ kind: "url", url: link.url, title: link.title }}
+                onRemove={() => setLinks((list) => list.filter((l) => l.key !== link.key))}
+              />
+            ))}
+          </ul>
+        )}
         {error && (
           <p role="alert" className="text-xs text-danger">
             {error}
@@ -214,6 +270,13 @@ function SingleDialog({ draft, onMany }: { draft: NewTaskDraft; onMany: () => vo
         )}
         {project && <CreateFields project={project} value={fields} onChange={change} onLeave={ui.closeNewTask} />}
       </form>
+      {/* A form of its own, so it sits after the task's: forms do not nest. */}
+      {addingLink && (
+        <AddLink
+          onAdd={(url, name) => setLinks((list) => [...list, { key: newId(), url, title: name }])}
+          onDone={() => setAddingLink(false)}
+        />
+      )}
     </Dialog>
   );
 }

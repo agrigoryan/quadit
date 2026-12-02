@@ -473,6 +473,10 @@ export interface NewTask {
   templateId?: string;
   /** Where it goes in manual order; the end of the list when left out. */
   rank?: string;
+  /** Files uploaded for it, attached in the same change that makes it. */
+  fileIds?: string[];
+  /** Web addresses it links to, set in the same change that makes it. */
+  links?: { url: string; title?: string }[];
 }
 
 /** Where new tasks of a project go: the next number, and the rank of the last task there. */
@@ -524,6 +528,8 @@ function creation(input: NewTask, number: number, rank: string): Creation | null
   if (input.estimate !== undefined) args.estimate = input.estimate;
   if (input.templateId) args.template = input.templateId;
   if (input.rank) args.rank = input.rank;
+  if (input.fileIds?.length) args.attachments = input.fileIds.map((file) => ({ file }));
+  if (input.links?.length) args.links = input.links;
   const now = Date.now();
   const row: Fields = {
     id,
