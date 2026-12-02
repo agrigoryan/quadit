@@ -149,25 +149,34 @@ function openDatabase(): Promise<IDBDatabase | null> {
   });
 }
 
+/** Runs one transaction; resolves once it committed, with what `work`'s request read if it made one, or with null if the browser would not. */
+async function transact<T>(
+  mode: IDBTransactionMode,
+  work: (store: IDBObjectStore) => IDBRequest<T> | void,
+): Promise<{ result?: T } | null> {
+  const db = await open();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(STORE, mode);
+      const req = work(tx.objectStore(STORE));
+      tx.oncomplete = () => resolve(req ? { result: req.result } : {});
+      tx.onerror = () => resolve(null);
+      tx.onabort = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
 /** Runs one transaction; resolves with its result, or with `fallback` if the browser would not. */
 async function run<T>(
   mode: IDBTransactionMode,
   work: (store: IDBObjectStore) => IDBRequest<T> | void,
   fallback: T,
 ): Promise<T> {
-  const db = await open();
-  if (!db) return fallback;
-  return new Promise((resolve) => {
-    try {
-      const tx = db.transaction(STORE, mode);
-      const req = work(tx.objectStore(STORE));
-      tx.oncomplete = () => resolve(req ? req.result : fallback);
-      tx.onerror = () => resolve(fallback);
-      tx.onabort = () => resolve(fallback);
-    } catch {
-      resolve(fallback);
-    }
-  });
+  const done = await transact(mode, work);
+  return done && "result" in done ? (done.result as T) : fallback;
 }
 
 // One write at a time, in the order asked: a change is never removed before it was put.
@@ -211,17 +220,14 @@ async function takeOver(slug: string, user: string): Promise<OutboxItem[]> {
   // What a tab that is gone left only in its copy, and is not taken now (another workspace, another person), moves to IndexedDB.
   const taken = new Set(mine.map((item) => item.key));
   const moved = onlyCopied.filter((item) => !taken.has(item.key) && !stale.includes(item.key));
-  if (mine.length || stale.length || moved.length) {
-    await run<undefined>(
-      "readwrite",
-      (s) => {
-        for (const key of stale) s.delete(key);
-        for (const item of [...mine, ...moved]) s.put(item);
-      },
-      undefined,
-    );
-  }
-  forget(names);
+  // The copies are forgotten only once IndexedDB holds what they had: another workspace's edit may be in no other place.
+  const kept =
+    !(mine.length || stale.length || moved.length) ||
+    (await transact("readwrite", (s) => {
+      for (const key of stale) s.delete(key);
+      for (const item of [...mine, ...moved]) s.put(item);
+    })) !== null;
+  if (kept) forget(names);
   for (const item of mine) held.set(item.key, item);
   copyHeld();
   return mine.sort((a, b) => (a.key < b.key ? -1 : 1));

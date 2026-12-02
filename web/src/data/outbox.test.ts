@@ -169,3 +169,35 @@ describe("when the browser would not open IndexedDB once", () => {
     });
   }
 });
+
+describe("a copy left by a closed tab", () => {
+  it("is kept until IndexedDB holds what it had, for whichever workspace comes back to it", async () => {
+    const kept = new Map<string, string>([
+      ["quadit.outbox.tab.closed-tab", JSON.stringify([item("b1", { slug: "beta", tab: "closed-tab" })])],
+    ]);
+    vi.stubGlobal("localStorage", {
+      get length() {
+        return kept.size;
+      },
+      key: (i: number) => [...kept.keys()][i] ?? null,
+      getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, value: string) => void kept.set(key, value),
+      removeItem: (key: string) => void kept.delete(key),
+    });
+    vi.resetModules();
+    const fresh = (await import("@/data/outbox")).outbox;
+    const realOpen = indexedDB.open.bind(indexedDB);
+    // The browser refuses IndexedDB, to the read and to the write that would move the copy there.
+    const refused = () => {
+      const req = {} as IDBOpenDBRequest;
+      setTimeout(() => req.onerror?.call(req, new Event("error") as never), 0);
+      return req;
+    };
+    const opens = vi.spyOn(indexedDB, "open").mockImplementationOnce(refused).mockImplementationOnce(refused);
+    opens.mockImplementation((name: string, version?: number) => realOpen(name, version));
+    // Another workspace is opened while the browser refuses IndexedDB: beta's edit cannot move there.
+    expect(await fresh.adopt("acme", "u1")).toEqual([]);
+    opens.mockRestore();
+    expect((await fresh.adopt("beta", "u1")).map((i) => i.key)).toEqual(["b1"]);
+  });
+});
