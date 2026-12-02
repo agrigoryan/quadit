@@ -4,10 +4,13 @@
 package blob
 
 import (
+	"bytes"
 	"context"
+	"crypto/md5"
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"time"
@@ -301,33 +304,82 @@ func (u Unusable) Open(context.Context, string) (io.ReadSeekCloser, time.Time, e
 	return nil, time.Time{}, u.why()
 }
 
-// Move copies everything from one store to another and removes it from the
-// first once it is safely there. It returns how many files it moved.
-func Move(ctx context.Context, from, to Store) (int, error) {
+// Move copies every file from one store to another, and removes each from
+// the first once its copy is there whole: as long as the original, and
+// with the same MD5 where the store it went to keeps one. Each is stored
+// with the media type typeOf gives its key, or, where that is "", the one
+// its first bytes say. It returns how many files it moved; a file whose
+// copy is not whole stays where it was, and the move stops there.
+func Move(ctx context.Context, from, to Store, typeOf func(key string) string) (int, error) {
+	sizes := map[string]int64{}
 	var keys []string
-	if err := from.List(ctx, "", func(k string, _ int64) error { keys = append(keys, k); return nil }); err != nil {
+	if err := from.List(ctx, "", func(k string, n int64) error { keys = append(keys, k); sizes[k] = n; return nil }); err != nil {
 		return 0, err
 	}
 	moved := 0
 	for _, k := range keys {
-		r, _, err := from.Open(ctx, k)
-		if err != nil {
-			return moved, err
-		}
-		err = to.Put(ctx, k, r, "")
-		r.Close()
+		sum, err := copyOne(ctx, from, to, k, typeOf(k))
 		if err != nil {
 			return moved, fmt.Errorf("copy %s: %w", k, err)
 		}
-		check, _, err := to.Open(ctx, k)
+		size, stored, err := describe(ctx, to, k)
 		if err != nil {
 			return moved, fmt.Errorf("check %s: %w", k, err)
 		}
-		check.Close()
+		if size != sizes[k] || stored != nil && !bytes.Equal(stored, sum) {
+			return moved, fmt.Errorf("check %s: the copy is not the file (%d bytes of %d, or another checksum); the file is left where it was", k, size, sizes[k])
+		}
 		if err := from.Delete(ctx, k); err != nil {
 			return moved, err
 		}
 		moved++
 	}
 	return moved, nil
+}
+
+// copyOne copies key from one store to the other, as contentType or, when
+// that is "", as what its first bytes are, and returns its MD5.
+func copyOne(ctx context.Context, from, to Store, key, contentType string) ([]byte, error) {
+	r, _, err := from.Open(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+	if contentType == "" {
+		head := make([]byte, 512)
+		n, err := io.ReadFull(r, head)
+		if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+			return nil, err
+		}
+		contentType = http.DetectContentType(head[:n])
+		if _, err := r.Seek(0, io.SeekStart); err != nil {
+			return nil, err
+		}
+	}
+	// MD5, as that is the checksum the stores keep; it checks a copy, and
+	// secures nothing.
+	sum := md5.New()
+	if err := to.Put(ctx, key, io.TeeReader(r, sum), contentType); err != nil {
+		return nil, err
+	}
+	return sum.Sum(nil), nil
+}
+
+// describe tells the size of what a store keeps under key, and its MD5
+// when the store keeps one (nil when not).
+func describe(ctx context.Context, s Store, key string) (int64, []byte, error) {
+	if c, ok := s.(*cloud); ok {
+		a, err := c.b.Attributes(ctx, c.prefix+key)
+		if err != nil {
+			return 0, nil, err
+		}
+		return a.Size, a.MD5, nil
+	}
+	r, _, err := s.Open(ctx, key)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer r.Close()
+	size, err := r.Seek(0, io.SeekEnd)
+	return size, nil, err
 }

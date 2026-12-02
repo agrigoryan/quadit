@@ -156,7 +156,7 @@ func TestMoveAndLayers(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Close()
-	if n, err := Move(ctx, disk, cloud); err != nil || n != 1 {
+	if n, err := Move(ctx, disk, cloud, func(string) string { return "text/plain" }); err != nil || n != 1 {
 		t.Fatalf("move = %d, %v", n, err)
 	}
 	if _, _, err := disk.Open(ctx, "ws/old"); !errors.Is(err, ErrNotFound) {
@@ -173,6 +173,50 @@ func TestMoveAndLayers(t *testing.T) {
 	}
 }
 
+// cutShort is a store that keeps only the first half of what is put.
+type cutShort struct{ Store }
+
+func (c cutShort) Put(ctx context.Context, key string, r io.Reader, contentType string) error {
+	all, err := io.ReadAll(r)
+	if err != nil {
+		return err
+	}
+	return c.Store.Put(ctx, key, bytes.NewReader(all[:len(all)/2]), contentType)
+}
+
+// TestAMoveKeepsWhatItCopies: a file moved to a cloud store keeps its media
+// type, given or read from its first bytes; one whose copy comes out
+// shorter than it is stays where it was, and the move says so.
+func TestAMoveKeepsWhatItCopies(t *testing.T) {
+	ctx := context.Background()
+	b := memblob.OpenBucket(nil)
+	defer b.Close()
+	cloud := FromBucket(b, "s3", "")
+	disk, _ := NewDisk(t.TempDir())
+	png := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 100)...)
+	disk.Put(ctx, "ws/notes", strings.NewReader("# Notes"), "")
+	disk.Put(ctx, "ws/picture.preview", bytes.NewReader(png), "")
+	if _, err := Move(ctx, disk, cloud, func(key string) string { return map[string]string{"ws/notes": "text/markdown"}[key] }); err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]string{"ws/notes": "text/markdown", "ws/picture.preview": "image/png"} {
+		a, err := b.Attributes(ctx, key)
+		if err != nil || a.ContentType != want {
+			t.Errorf("%s is stored as %q (%v), want %q", key, a.ContentType, err, want)
+		}
+	}
+
+	disk.Put(ctx, "ws/long", strings.NewReader(strings.Repeat("x", 1000)), "")
+	if n, err := Move(ctx, disk, cutShort{cloud}, func(string) string { return "" }); err == nil || n != 0 {
+		t.Fatalf("moved %d, %v: a copy cut short was taken as the file", n, err)
+	}
+	if r, _, err := disk.Open(ctx, "ws/long"); err != nil {
+		t.Fatalf("the file whose copy was cut short is gone: %v", err)
+	} else {
+		r.Close()
+	}
+}
+
 // movedMeanwhile is an old store whose file is moved to the new one just as
 // it is looked for, between the layered store's two looks.
 type movedMeanwhile struct {
@@ -181,7 +225,7 @@ type movedMeanwhile struct {
 }
 
 func (m movedMeanwhile) Open(ctx context.Context, key string) (io.ReadSeekCloser, time.Time, error) {
-	if _, err := Move(ctx, m.Store, m.to); err != nil {
+	if _, err := Move(ctx, m.Store, m.to, func(string) string { return "" }); err != nil {
 		return nil, time.Time{}, err
 	}
 	return m.Store.Open(ctx, key)

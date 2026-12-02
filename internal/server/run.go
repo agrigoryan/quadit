@@ -170,13 +170,22 @@ var jobKinds = map[string]func(s *Server, ctx context.Context, j core.Job) error
 	"files.remove": (*Server).jobRemoveFiles,
 }
 
-// jobMoveFiles copies files left on local disk into the cloud store.
+// jobMoveFiles copies files left on local disk into the cloud store, each
+// as the media type it was uploaded as (a preview, as what it is).
 func (s *Server) jobMoveFiles(ctx context.Context, _ core.Job) error {
 	l, ok := s.fileStore().(blob.Layered)
 	if !ok {
 		return nil
 	}
-	n, err := blob.Move(ctx, l.Old, l.Primary)
+	var files []core.File
+	if err := s.st.List(ctx, &files, store.Q{}); err != nil {
+		return err
+	}
+	types := make(map[string]string, len(files))
+	for _, f := range files {
+		types[f.StorageKey] = f.ContentType
+	}
+	n, err := blob.Move(ctx, l.Old, l.Primary, func(key string) string { return types[key] })
 	if n > 0 {
 		s.log.Info("moved files to the cloud store", "files", n)
 	}
