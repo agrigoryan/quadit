@@ -465,3 +465,47 @@ func TestAWorkspaceIsRemovedForGoodOnlyAsItWasPicked(t *testing.T) {
 		}
 	})
 }
+
+// privateMeanwhile is a database on which a page is made private, as its
+// owner would, between a reindex's writes: after the pages are indexed and
+// before the comments are.
+type privateMeanwhile struct {
+	store.Store
+	page, owner string
+	writes      int
+}
+
+func (p *privateMeanwhile) Write(ctx context.Context, workspaceID string, fn func(store.Tx) error) error {
+	p.writes++
+	if p.writes == 3 {
+		if _, err := p.Store.Update(ctx, "docs", map[string]any{"owner_id": p.owner}, store.Eq("id", p.page)); err != nil {
+			return err
+		}
+	}
+	return p.Store.Write(ctx, workspaceID, fn)
+}
+
+// TestAReindexPlacesWhatWasSaidAsItsPageIsNow: a page made private while a
+// reindex runs keeps its comments from others, whatever page of rows the
+// reindex had reached.
+func TestAReindexPlacesWhatWasSaidAsItsPageIsNow(t *testing.T) {
+	ctx := context.Background()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		bob := w.person("bob")
+		page := w.do(w.owner.ID, "doc.create", M{"title": "Plans"}).Ref
+		w.do(w.owner.ID, "comment.create", M{"doc": page, "body": "secretive words"})
+		if err := st.In(w.ws.ID).UnindexWorkspace(ctx, w.ws.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := engine.New(&privateMeanwhile{Store: st, page: page, owner: w.owner.ID}, nil).Reindex(ctx, w.ws.ID); err != nil {
+			t.Fatal(err)
+		}
+		if w.searchFinds(bob, "secretive", page) {
+			t.Fatal("another member finds what was said on the page made private")
+		}
+		if !w.searchFinds(w.owner.ID, "secretive", page) {
+			t.Fatal("the page's owner does not find it")
+		}
+	})
+}

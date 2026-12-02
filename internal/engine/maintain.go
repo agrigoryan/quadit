@@ -19,9 +19,11 @@ import (
 // after a restore, since the index itself is not part of a backup. It goes
 // a page of rows at a time, each page read and indexed in one write to the
 // workspace: what a write indexes is there whole or not at all, and the
-// writes of others wait no longer than a page.
+// writes of others wait no longer than a page. A comment or a decision is
+// placed by its task, page or epic as the same write reads it, so one
+// changed meanwhile (a page made private) is not placed as it was.
 func (e *Engine) Reindex(ctx context.Context, workspaceID string) error {
-	r := &reindex{ctx: ctx, st: e.st, workspaceID: workspaceID, tasks: map[string]core.Task{}, docs: map[string]core.Doc{}, epics: map[string]core.Epic{}}
+	r := &reindex{ctx: ctx, st: e.st, workspaceID: workspaceID}
 	for _, step := range []func() error{r.indexTasks, r.indexDocs, r.indexEpics, r.indexComments, r.indexDecisions} {
 		if err := step(); err != nil {
 			return err
@@ -30,16 +32,11 @@ func (e *Engine) Reindex(ctx context.Context, workspaceID string) error {
 	return nil
 }
 
-// reindex is one run of Reindex: the tasks, pages and epics it has
-// indexed, kept by id for the comments and decisions on them, without
-// their descriptions.
+// reindex is one run of Reindex.
 type reindex struct {
 	ctx         context.Context
 	st          store.Store
 	workspaceID string
-	tasks       map[string]core.Task
-	docs        map[string]core.Doc
-	epics       map[string]core.Epic
 }
 
 // reindexPage is how many rows one write reads and indexes.
@@ -64,6 +61,22 @@ func reindexPages[T any](r *reindex, idOf func(T) string, index func(tx store.Tx
 	}
 }
 
+// liveByID reads the live rows of T whose ids are given, by id.
+func liveByID[T any](r *reindex, tx store.Tx, ids []string, idOf func(T) string) (map[string]T, error) {
+	out := map[string]T{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var rows []T
+	if err := tx.List(r.ctx, &rows, store.Where(store.In("id", ids), store.Live)); err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		out[idOf(row)] = row
+	}
+	return out, nil
+}
+
 // indexTasks indexes every task, the archived ones too.
 func (r *reindex) indexTasks() error {
 	f := store.TaskFilter{Archived: true, Limit: reindexPage}
@@ -82,15 +95,8 @@ func (r *reindex) indexTasks() error {
 			}
 			return nil
 		})
-		if err != nil {
+		if err != nil || len(page) < reindexPage {
 			return err
-		}
-		for _, t := range page {
-			t.Description = ""
-			r.tasks[t.ID] = t
-		}
-		if len(page) < reindexPage {
-			return nil
 		}
 		f.After = []any{page[len(page)-1].ID}
 	}
@@ -110,7 +116,6 @@ func (r *reindex) indexDocs() error {
 				AudienceID: doc.OwnerID, Title: doc.Title, Body: b.String()}); err != nil {
 				return err
 			}
-			r.docs[doc.ID] = doc
 		}
 		return nil
 	})
@@ -125,16 +130,32 @@ func writePlain(b *strings.Builder, blocks []md.Block) {
 	}
 }
 
-// indexComments indexes the comments on the tasks, pages and epics indexed.
+// indexComments indexes the comments on live tasks, pages and epics.
 func (r *reindex) indexComments() error {
 	return reindexPages(r, func(cm core.Comment) string { return cm.ID }, func(tx store.Tx, comments []core.Comment) error {
+		var taskIDs, docIDs, epicIDs []string
+		for _, cm := range comments {
+			taskIDs, docIDs, epicIDs = appendSet(taskIDs, cm.TaskID), appendSet(docIDs, cm.DocID), appendSet(epicIDs, cm.EpicID)
+		}
+		tasks, err := liveByID(r, tx, taskIDs, func(t core.Task) string { return t.ID })
+		if err != nil {
+			return err
+		}
+		docs, err := liveByID(r, tx, docIDs, func(d core.Doc) string { return d.ID })
+		if err != nil {
+			return err
+		}
+		epics, err := liveByID(r, tx, epicIDs, func(e core.Epic) string { return e.ID })
+		if err != nil {
+			return err
+		}
 		for _, cm := range comments {
 			var sd store.SearchDoc
-			if t, ok := r.tasks[cm.TaskID]; ok {
+			if t, ok := tasks[cm.TaskID]; ok {
 				sd = taskCommentEntry(t, cm)
-			} else if d, ok := r.docs[cm.DocID]; ok {
+			} else if d, ok := docs[cm.DocID]; ok {
 				sd = docCommentEntry(d, cm)
-			} else if e, ok := r.epics[cm.EpicID]; ok {
+			} else if e, ok := epics[cm.EpicID]; ok {
 				sd = epicCommentEntry(e, cm)
 			} else {
 				continue
@@ -147,13 +168,27 @@ func (r *reindex) indexComments() error {
 	})
 }
 
-// indexDecisions indexes the decisions on the tasks indexed, reading the
-// options of a page of them at once.
+// appendSet adds id to ids unless it is empty or there already.
+func appendSet(ids []string, id string) []string {
+	if id == "" || slices.Contains(ids, id) {
+		return ids
+	}
+	return append(ids, id)
+}
+
+// indexDecisions indexes the decisions on live tasks, reading the options
+// of a page of them at once.
 func (r *reindex) indexDecisions() error {
 	return reindexPages(r, func(d core.Decision) string { return d.ID }, func(tx store.Tx, decisions []core.Decision) error {
 		ids := make([]string, len(decisions))
+		var taskIDs []string
 		for i, d := range decisions {
 			ids[i] = d.ID
+			taskIDs = appendSet(taskIDs, d.TaskID)
+		}
+		tasks, err := liveByID(r, tx, taskIDs, func(t core.Task) string { return t.ID })
+		if err != nil {
+			return err
 		}
 		var opts []core.Option
 		if err := tx.List(r.ctx, &opts, store.Q{Where: []store.Cond{store.In("decision_id", ids), store.Live}, Order: "rank"}); err != nil {
@@ -164,7 +199,7 @@ func (r *reindex) indexDecisions() error {
 			optsOf[o.DecisionID] = append(optsOf[o.DecisionID], o)
 		}
 		for _, decision := range decisions {
-			t, ok := r.tasks[decision.TaskID]
+			t, ok := tasks[decision.TaskID]
 			if !ok {
 				continue
 			}
@@ -183,8 +218,6 @@ func (r *reindex) indexEpics() error {
 			if err := tx.Index(r.ctx, store.SearchDoc{Kind: "epic", EntityID: ep.ID, ScopeType: "epic", ScopeID: ep.ID, ProjectID: ep.ProjectID, Title: ep.Name, Body: ep.Description}); err != nil {
 				return err
 			}
-			ep.Description = ""
-			r.epics[ep.ID] = ep
 		}
 		return nil
 	})
