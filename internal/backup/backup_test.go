@@ -874,3 +874,73 @@ func TestAnOlderArchiveWithOneListenerTwiceIsRestored(t *testing.T) {
 		}
 	})
 }
+
+// TestAPagePurgedComesBackWithItsCommentsFiles: a page purged from the
+// trash comes back from an archive with the files on its comments, their
+// rows and their bytes.
+func TestAPagePurgedComesBackWithItsCommentsFiles(t *testing.T) {
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		ctx := context.Background()
+		files, _ := blob.NewDisk(t.TempDir())
+		e := engine.New(st, nil)
+		ws, owner, err := e.Bootstrap(ctx, engine.BootstrapArgs{OwnerName: "Aram", OwnerEmail: "aram@example.com", OwnerHandle: "aram", WorkspaceSlug: "games", WorkspaceName: "Games"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		do := func(typ string, args M) string {
+			t.Helper()
+			raw, _ := json.Marshal(args)
+			res, err := e.Apply(ctx, ws.ID, engine.Actor{UserID: owner.ID}, engine.Change{ID: id.New(), Type: typ, Args: raw})
+			if err != nil {
+				t.Fatalf("%s: %v", typ, err)
+			}
+			return res.Ref
+		}
+		db := st.In(ws.ID)
+		f := core.File{ID: id.New(), WorkspaceID: ws.ID, Name: "shot.png", ContentType: "image/png", Size: 9, State: "ready", UploadedBy: owner.ID, CreatedAt: 1}
+		f.StorageKey = ws.ID + "/" + f.ID
+		if err := files.Put(ctx, f.StorageKey, strings.NewReader("PNG bytes"), "image/png"); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Insert(ctx, f); err != nil {
+			t.Fatal(err)
+		}
+		page := do("doc.create", M{"title": "Plan", "markdown": "words\n"})
+		comment := do("comment.create", M{"doc": page, "body": "see the shot"})
+		do("attachment.add", M{"comment": comment, "file": f.ID})
+		var archive bytes.Buffer
+		if _, err := backup.Write(ctx, st, files, nil, "test", &archive); err != nil {
+			t.Fatal(err)
+		}
+		do("doc.delete", M{"id": page})
+		for range 2 { // the page, then the file it left in the trash
+			_, keys, err := e.PurgeTrash(ctx, -time.Hour)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, key := range keys {
+				if err := files.Delete(ctx, key); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if n, _ := db.Count(ctx, "files", store.Eq("id", f.ID)); n != 0 {
+			t.Fatal("the file was not purged")
+		}
+
+		if _, err := backup.RestoreItem(ctx, e, files, bytes.NewReader(archive.Bytes()), backup.Item{Workspace: "games", Kind: "doc", Ref: page}); err != nil {
+			t.Fatal(err)
+		}
+		if n, _ := db.Count(ctx, "attachments", store.Eq("subject_id", comment), store.Live); n != 1 {
+			t.Fatalf("the comment has %d files after the page came back", n)
+		}
+		if n, _ := db.Count(ctx, "files", store.Eq("id", f.ID), store.Live); n != 1 {
+			t.Fatal("the file's row did not come back")
+		}
+		r, _, err := files.Open(ctx, f.StorageKey)
+		if err != nil {
+			t.Fatalf("the file's bytes did not come back: %v", err)
+		}
+		r.Close()
+	})
+}

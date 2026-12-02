@@ -766,7 +766,7 @@ func RestoreItem(ctx context.Context, eng *engine.Engine, files blob.Store, r io
 		return "", err
 	}
 	ir := &itemRestore{ctx: ctx, st: st, files: files, it: it,
-		decisions: map[string]bool{}, keys: map[string]bool{}, pending: map[string]map[string]any{}}
+		decisions: map[string]bool{}, comments: map[string]bool{}, keys: map[string]bool{}, pending: map[string]map[string]any{}}
 	if _, err := read(r, ir.member); err != nil {
 		return "", err
 	}
@@ -838,6 +838,7 @@ type itemRestore struct {
 	item      archived                  // the task's or page's own row
 	parts     []archived                // the rows that are parts of it, in archive order
 	decisions map[string]bool           // the task's decisions, by id
+	comments  map[string]bool           // the item's comments, by id
 	keys      map[string]bool           // the stored files to bring back
 	blocks    []string                  // the page's blocks in the archive
 	pending   map[string]map[string]any // the workspace's file rows, until we know which are wanted
@@ -960,6 +961,8 @@ func (ir *itemRestore) part(table string, row map[string]any) {
 	case "decisions":
 		ir.decisions[id] = true
 		keepNoSecret(row)
+	case "comments":
+		ir.comments[id] = true
 	case "doc_blocks":
 		ir.blocks = append(ir.blocks, id)
 	case "attachments":
@@ -996,8 +999,12 @@ func keepNoSecret(row map[string]any) {
 }
 
 // isPart says whether a row of one of the partOf tables belongs to the
-// item.
+// item. An attachment on one of its comments does: on a page's, it names
+// only the comment (comments come before attachments in the archive).
 func (ir *itemRestore) isPart(table string, row map[string]any) bool {
+	if table == "attachments" && ir.comments[str(row, "subject_id")] {
+		return true
+	}
 	for _, col := range partOf[ir.it.Kind][table] {
 		if str(row, col) == ir.rootID {
 			return true
