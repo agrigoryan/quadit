@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -33,6 +34,10 @@ type Store interface {
 	Delete(ctx context.Context, key string) error
 	// List calls each with every key under a prefix.
 	List(ctx context.Context, prefix string, each func(key string, size int64) error) error
+	// Files calls each with every key directly in dir (empty, or ending in
+	// "/"), and none further down: the files of one folder, read without
+	// reading what its folders hold.
+	Files(ctx context.Context, dir string, each func(key string, size int64) error) error
 	// Kind names the store for the admin area: "disk", "s3", ...
 	Kind() string
 	// Check says whether the store can be used now: nil, or why not. It
@@ -112,6 +117,12 @@ func (d *Disk) Put(_ context.Context, key string, r io.Reader, _ string) error {
 		tmp.Close()
 		return err
 	}
+	// On the disk before it takes the key: a crash after the rename leaves
+	// the whole file, never an empty one under the name.
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
 	if err := tmp.Close(); err != nil {
 		return err
 	}
@@ -152,9 +163,17 @@ func (d *Disk) Delete(_ context.Context, key string) error {
 }
 
 // List calls each with every key under prefix, and its size, leaving out
-// files being written.
+// files being written. It reads from the folder the prefix names, not the
+// whole store; a folder that is not there holds nothing.
 func (d *Disk) List(_ context.Context, prefix string, each func(string, int64) error) error {
-	return filepath.WalkDir(d.Root, func(p string, e os.DirEntry, err error) error {
+	start, err := d.folder(prefix[:strings.LastIndex(prefix, "/")+1])
+	if err != nil {
+		return err
+	}
+	return filepath.WalkDir(start, func(p string, e os.DirEntry, err error) error {
+		if p == start && errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
 		if err != nil || e.IsDir() || strings.HasPrefix(e.Name(), ".put-") {
 			return err
 		}
@@ -172,4 +191,42 @@ func (d *Disk) List(_ context.Context, prefix string, each func(string, int64) e
 		}
 		return each(key, info.Size())
 	})
+}
+
+// Files calls each with every file directly in dir, and its size, leaving
+// out files being written; a folder that is not there holds nothing.
+func (d *Disk) Files(_ context.Context, dir string, each func(string, int64) error) error {
+	p, err := d.folder(dir)
+	if err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if e.IsDir() || strings.HasPrefix(e.Name(), ".put-") {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			return err
+		}
+		if err := each(dir+e.Name(), info.Size()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// folder is the folder a key prefix that ends in "/" names: the root for
+// none.
+func (d *Disk) folder(dir string) (string, error) {
+	if dir == "" {
+		return d.Root, nil
+	}
+	return d.path(dir)
 }

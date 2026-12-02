@@ -69,7 +69,7 @@ func Copy(ctx context.Context, path string, to blob.Store, dir string) error {
 // anything else there is left alone.
 func DropOldCopies(ctx context.Context, in blob.Store, dir string, keep int) error {
 	var names []string
-	err := in.List(ctx, dir, func(key string, _ int64) error {
+	err := in.Files(ctx, dir, func(key string, _ int64) error {
 		if name := strings.TrimPrefix(key, dir); IsFile(name) {
 			names = append(names, name)
 		}

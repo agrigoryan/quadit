@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -56,6 +57,30 @@ func testStore(t *testing.T, s Store) {
 	if strings.Join(keys, ",") != "ws/file-1,ws/file-2.preview" {
 		t.Fatalf("list = %v", keys)
 	}
+	for _, key := range []string{"top", "ws/deep/file-3"} {
+		if err := s.Put(ctx, key, strings.NewReader("x"), ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	listed := func(list func(context.Context, string, func(string, int64) error) error, prefix string) string {
+		t.Helper()
+		var keys []string
+		if err := list(ctx, prefix, func(k string, _ int64) error { keys = append(keys, k); return nil }); err != nil {
+			t.Fatalf("%q: %v", prefix, err)
+		}
+		sort.Strings(keys)
+		return strings.Join(keys, ",")
+	}
+	for prefix, want := range map[string]string{"ws/file-2": "ws/file-2.preview", "ws/deep/": "ws/deep/file-3", "missing/": "", "ws/missing/x": ""} {
+		if got := listed(s.List, prefix); got != want {
+			t.Errorf("list %q = %q, want %q", prefix, got, want)
+		}
+	}
+	for dir, want := range map[string]string{"": "top", "ws/": "ws/file-1,ws/file-2.preview", "missing/": ""} {
+		if got := listed(s.Files, dir); got != want {
+			t.Errorf("files in %q = %q, want %q", dir, got, want)
+		}
+	}
 	if err := s.Delete(ctx, "ws/file-1"); err != nil {
 		t.Fatal(err)
 	}
@@ -77,6 +102,36 @@ func TestDisk(t *testing.T) {
 		if err := d.Put(context.Background(), key, strings.NewReader("x"), ""); err == nil {
 			t.Fatalf("the key %q, out of the store or the store itself, was accepted", key)
 		}
+	}
+}
+
+// TestADiskListReadsOnlyItsFolder: listing a folder of a disk store reads
+// that folder alone: one beside it that cannot be read is no matter.
+func TestADiskListReadsOnlyItsFolder(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a folder is made unreadable by its mode on Unix only")
+	}
+	ctx := context.Background()
+	d, err := NewDisk(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"backups/quadit-1.tar.gz", "ws/file-1"} {
+		if err := d.Put(ctx, key, strings.NewReader("x"), ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shut := filepath.Join(d.Root, "ws")
+	if err := os.Chmod(shut, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(shut, 0o750) })
+	n := 0
+	if err := d.List(ctx, "backups/", func(string, int64) error { n++; return nil }); err != nil || n != 1 {
+		t.Fatalf("listed %d, %v", n, err)
+	}
+	if err := d.Files(ctx, "", func(string, int64) error { n++; return nil }); err != nil {
+		t.Fatalf("the files at the top: %v", err)
 	}
 }
 

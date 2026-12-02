@@ -168,6 +168,26 @@ func (c *cloud) List(ctx context.Context, prefix string, each func(string, int64
 	}
 }
 
+// Files calls each with every key directly in dir, and its size.
+func (c *cloud) Files(ctx context.Context, dir string, each func(string, int64) error) error {
+	it := c.b.List(&gcblob.ListOptions{Prefix: c.prefix + dir, Delimiter: "/"})
+	for {
+		obj, err := it.Next(ctx)
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if obj.IsDir {
+			continue
+		}
+		if err := each(strings.TrimPrefix(obj.Key, c.prefix), obj.Size); err != nil {
+			return err
+		}
+	}
+}
+
 // Layered reads from the first store that has a key and writes to the
 // first. It is how an install moves from disk to a cloud store without a
 // gap: new files go to the cloud, old ones are still found on disk until
@@ -223,6 +243,20 @@ func (l Layered) List(ctx context.Context, prefix string, each func(string, int6
 	})
 }
 
+// Files lists the files directly in dir of both stores, each once.
+func (l Layered) Files(ctx context.Context, dir string, each func(string, int64) error) error {
+	seen := map[string]bool{}
+	if err := l.Primary.Files(ctx, dir, func(k string, n int64) error { seen[k] = true; return each(k, n) }); err != nil {
+		return err
+	}
+	return l.Old.Files(ctx, dir, func(k string, n int64) error {
+		if seen[k] {
+			return nil
+		}
+		return each(k, n)
+	})
+}
+
 // ErrUnusable is what every call of an Unusable store returns, with why:
 // the store that is set cannot be used now, and may be later.
 var ErrUnusable = errors.New("file storage cannot be used")
@@ -254,6 +288,11 @@ func (u Unusable) Delete(context.Context, string) error { return u.why() }
 
 // List lists nothing, and says why.
 func (u Unusable) List(context.Context, string, func(string, int64) error) error {
+	return u.why()
+}
+
+// Files lists nothing, and says why.
+func (u Unusable) Files(context.Context, string, func(string, int64) error) error {
 	return u.why()
 }
 
