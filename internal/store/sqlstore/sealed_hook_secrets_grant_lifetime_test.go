@@ -328,3 +328,41 @@ func TestUpgradeBlanksTheSecretsAnApprovalKept(t *testing.T) {
 		})
 	}
 }
+
+// TestUpgradeMarksTheMetricsTokenPlainAndBlanksItsRecord: before version 37
+// the metrics token was stored plain, and the audit log kept it as set. The
+// upgrade marks it plain, for the server to seal when it starts, and blanks
+// it in the audit log; other settings and records stay as they were.
+func TestUpgradeMarksTheMetricsTokenPlainAndBlanksItsRecord(t *testing.T) {
+	for _, d := range []sqlstore.Dialect{sqlstore.SQLite, sqlstore.Postgres} {
+		t.Run(d.Name, func(t *testing.T) {
+			ctx := context.Background()
+			st := openWritableAt(t, d, 36)
+			must := func(err error) {
+				t.Helper()
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			must(st.Upsert(ctx, core.Setting{Name: "metrics.token", Value: json.RawMessage(`"scrape-me"`), UpdatedAt: 1}, "name"))
+			must(st.Upsert(ctx, core.Setting{Name: "install.name", Value: json.RawMessage(`"Games"`), UpdatedAt: 1}, "name"))
+			token := core.AuditEntry{ID: id.New(), At: 1, Action: "setting.changed", TargetType: "setting", TargetID: "metrics.token", Data: json.RawMessage(`"scrape-me"`)}
+			name := core.AuditEntry{ID: id.New(), At: 1, Action: "setting.changed", TargetType: "setting", TargetID: "install.name", Data: json.RawMessage(`"Games"`)}
+			must(st.Insert(ctx, token))
+			must(st.Insert(ctx, name))
+
+			upgrade(t, st)
+
+			for setting, want := range map[string]string{"metrics.token": `"plain:scrape-me"`, "install.name": `"Games"`} {
+				var row core.Setting
+				must(st.Get(ctx, &row, store.Eq("name", setting)))
+				sameJSONAs(t, row.Value, want)
+			}
+			for aid, want := range map[string]string{token.ID: `"•••"`, name.ID: `"Games"`} {
+				var a core.AuditEntry
+				must(st.Get(ctx, &a, store.Eq("id", aid)))
+				sameJSONAs(t, a.Data, want)
+			}
+		})
+	}
+}

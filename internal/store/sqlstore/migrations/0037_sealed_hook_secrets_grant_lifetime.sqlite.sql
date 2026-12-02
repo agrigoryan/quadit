@@ -1,3 +1,7 @@
+-- The metrics token is kept sealed as well, marked plain here the same way
+-- (the settings' SealPlain seals it).
+UPDATE settings SET value = json_quote('plain:' || json_extract(value, '$'))
+WHERE name = 'metrics.token' AND json_valid(value) AND json_type(value) = 'text' AND json_extract(value, '$') <> '';
 UPDATE integrations SET hook_secret = CASE json_extract(state, '$.hook_secret') WHEN '' THEN '' ELSE 'plain:' || json_extract(state, '$.hook_secret') END,
     state = json_remove(state, '$.hook_secret')
 WHERE kind = 'github' AND json_valid(state) AND json_type(state, '$.hook_secret') = 'text';

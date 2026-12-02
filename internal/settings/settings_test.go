@@ -169,48 +169,84 @@ func TestAnInternalSettingIsTheServersOwn(t *testing.T) {
 }
 
 // TestASettingThatIsASecretIsSealed: a setting that is a secret as a whole
-// is stored sealed, listed masked, read plain and kept when sent back as
-// the mask; one stored plain before it was sealed still reads.
+// is stored sealed, listed masked and read plain. Sent back as the mask it
+// writes nothing, so a change made meanwhile stays. One stored plain before
+// it was sealed (marked so by the upgrade) reads, and SealPlain seals it.
+// One this install's secret does not open is not read at all.
 func TestASettingThatIsASecretIsSealed(t *testing.T) {
 	ctx := context.Background()
 	sealer, _ := auth.NewSealer([]byte("a test secret, long enough"))
 	st := testdb.SQLite(t)
 	table := settings.Table{"token": {Shape: func() any { return new(string) }, Secret: true}}
 	set := settings.New(st, sealer, slog.Default(), table)
+	checked := func() (string, error) {
+		var v string
+		err := settings.New(st, sealer, slog.Default(), table).Checked(ctx, "token", &v)
+		return v, err
+	}
 	read := func() string {
 		t.Helper()
-		var v string
-		if err := settings.New(st, sealer, slog.Default(), table).Checked(ctx, "token", &v); err != nil {
+		v, err := checked()
+		if err != nil {
 			t.Fatal(err)
 		}
 		return v
 	}
-	if err := st.Upsert(ctx, core.Setting{Name: "token", Value: json.RawMessage(`"from-before"`)}, "name"); err != nil {
-		t.Fatal(err)
-	}
-	if got := read(); got != "from-before" {
-		t.Fatalf("a token stored plain reads %q", got)
-	}
-	for _, sent := range []string{`"hunter2"`, `"********"`} {
-		if err := set.Set(ctx, "token", json.RawMessage(sent), "test"); err != nil {
-			t.Fatal(err)
-		}
+	stored := func() core.Setting {
+		t.Helper()
 		var row core.Setting
 		if err := st.Get(ctx, &row, store.Eq("name", "token")); err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(string(row.Value), "hunter2") {
-			t.Fatalf("sent %s, stored plain: %s", sent, row.Value)
-		}
-		if got := read(); got != "hunter2" {
-			t.Fatalf("sent %s, reads %q", sent, got)
-		}
-		all, err := set.List(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if listed, _ := json.Marshal(all["token"]); strings.Contains(string(listed), "hunter2") {
-			t.Fatalf("listed as %s", listed)
-		}
+		return row
+	}
+	if err := st.Upsert(ctx, core.Setting{Name: "token", Value: json.RawMessage(`"plain:from-before"`), UpdatedAt: 1}, "name"); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); got != "from-before" {
+		t.Fatalf("a token marked plain reads %q", got)
+	}
+	if err := set.SealPlain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if row := stored(); strings.Contains(string(row.Value), "from-before") || read() != "from-before" {
+		t.Fatalf("sealed, the token is stored as %s and reads %q", row.Value, read())
+	}
+
+	if err := set.Set(ctx, "token", json.RawMessage(`"hunter2"`), "test"); err != nil {
+		t.Fatal(err)
+	}
+	if row := stored(); strings.Contains(string(row.Value), "hunter2") || read() != "hunter2" {
+		t.Fatalf("stored as %s, reads %q", row.Value, read())
+	}
+	all, err := set.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if listed, _ := json.Marshal(all["token"]); strings.Contains(string(listed), "hunter2") {
+		t.Fatalf("listed as %s", listed)
+	}
+	// Another admin rotates it while this one's form still holds the mask.
+	rotated, _ := sealer.Seal("rotated")
+	if _, err := st.Update(ctx, "settings", map[string]any{"value": json.RawMessage(`"` + rotated + `"`)}, store.Eq("name", "token")); err != nil {
+		t.Fatal(err)
+	}
+	if err := set.Set(ctx, "token", json.RawMessage(`"********"`), "test"); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); got != "rotated" {
+		t.Fatalf("sent back as the mask, the token reads %q, not the one set meanwhile", got)
+	}
+
+	other, _ := auth.NewSealer([]byte("another install's secret, long enough"))
+	foreign, _ := other.Seal("theirs")
+	if _, err := st.Update(ctx, "settings", map[string]any{"value": json.RawMessage(`"` + foreign + `"`)}, store.Eq("name", "token")); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := checked(); err == nil {
+		t.Fatalf("a token this install cannot open reads %q", v)
+	}
+	if _, err := set.List(ctx); err != nil {
+		t.Fatalf("the settings are not listed beside a token that does not open: %v", err)
 	}
 }

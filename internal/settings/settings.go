@@ -17,8 +17,10 @@ package settings
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -246,7 +248,8 @@ func (s *Settings) read(ctx context.Context, name string) (json.RawMessage, bool
 	case !there:
 		return nil, false, nil
 	}
-	return s.unseal(name, row.Value), false, nil
+	raw, err := s.unseal(name, row.Value)
+	return raw, false, err
 }
 
 // keep caches a setting as read or saved.
@@ -267,31 +270,43 @@ func (s *Settings) forget(name string) {
 	}
 }
 
-// unseal decrypts the secret fields of a setting's stored JSON. A field
-// that does not decrypt (stored before it was sealed) is left as it is.
-func (s *Settings) unseal(name string, raw json.RawMessage) json.RawMessage {
+// plainMark is put by migration 0037 in front of a setting that is a
+// secret as a whole and was stored before such settings were sealed, which
+// SQL could not seal; SealPlain seals it when the server starts. A sealed
+// value never starts with it.
+const plainMark = "plain:"
+
+// errUnopenable is a setting that is a secret as a whole, stored sealed
+// with another install's secret: it is not read as anything, least of all
+// as its sealed text.
+var errUnopenable = errors.New("it is sealed with another install's secret; set it again")
+
+// unseal decrypts the secret fields of a setting's stored JSON. A secret
+// field that does not decrypt (stored before it was sealed) is left as it
+// is; a setting that is a secret as a whole and does not open is an error
+// (errUnopenable).
+func (s *Settings) unseal(name string, raw json.RawMessage) (json.RawMessage, error) {
 	if s.table[name].Secret {
 		var v string
 		if json.Unmarshal(raw, &v) != nil || v == "" {
-			return raw
+			return raw, nil
 		}
-		plain, err := s.sealer.Open(v)
-		if err != nil {
-			return raw
+		plain, ok := strings.CutPrefix(v, plainMark)
+		if !ok {
+			var err error
+			if plain, err = s.sealer.Open(v); err != nil {
+				return nil, fmt.Errorf("the setting %s: %w", name, errUnopenable)
+			}
 		}
-		out, err := json.Marshal(plain)
-		if err != nil {
-			return raw
-		}
-		return out
+		return json.Marshal(plain)
 	}
 	secrets := s.table[name].Secrets
 	if len(secrets) == 0 || len(raw) == 0 {
-		return raw
+		return raw, nil
 	}
 	var obj map[string]any
 	if json.Unmarshal(raw, &obj) != nil {
-		return raw
+		return raw, nil
 	}
 	for _, path := range secrets {
 		holder, f := field(obj, path)
@@ -303,9 +318,38 @@ func (s *Settings) unseal(name string, raw json.RawMessage) json.RawMessage {
 	}
 	out, err := json.Marshal(obj)
 	if err != nil {
-		return raw
+		return raw, nil //nolint:nilerr // just decoded, it encodes; kept as stored if not
 	}
-	return out
+	return out, nil
+}
+
+// SealPlain seals the settings that are secrets as a whole and were kept
+// from before they were sealed, marked plain by migration 0037 or by a
+// restore of an older archive. It runs as the server starts; a setting is
+// written only where it is still the value read.
+func (s *Settings) SealPlain(ctx context.Context) error {
+	var errs []error
+	for name, kind := range s.table {
+		if !kind.Secret {
+			continue
+		}
+		var row core.Setting
+		there, err := store.Find(ctx, s.st, &row, store.Eq("name", name))
+		var v string
+		if err != nil || !there || json.Unmarshal(row.Value, &v) != nil || !strings.HasPrefix(v, plainMark) {
+			errs = append(errs, err)
+			continue
+		}
+		sealed, err := s.sealer.Seal(strings.TrimPrefix(v, plainMark))
+		if err == nil {
+			raw, _ := json.Marshal(sealed)
+			_, err = s.st.Update(ctx, "settings", map[string]any{"value": json.RawMessage(raw), "updated_at": time.Now().UnixMilli()},
+				store.Eq("name", name), store.Eq("updated_at", row.UpdatedAt))
+		}
+		s.forget(name)
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
 }
 
 // List returns every setting for the admin area, secrets masked, each
@@ -317,6 +361,11 @@ func (s *Settings) List(ctx context.Context) (map[string]any, error) {
 			continue
 		}
 		raw, fromEnv, err := s.load(ctx, name)
+		if errors.Is(err, errUnopenable) {
+			// Set, but of no use: listed as set, for an admin to set again.
+			out[name] = map[string]any{"from_env": false, "value": masked}
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -358,7 +407,8 @@ func (s *Settings) Set(ctx context.Context, name string, value json.RawMessage, 
 	if !wrote {
 		return err
 	}
-	s.saved(ctx, name, kind, s.unseal(name, raw), err)
+	opened, openErr := s.unseal(name, raw)
+	s.saved(ctx, name, kind, opened, cmp.Or(err, openErr))
 	return err
 }
 
@@ -397,11 +447,22 @@ func (s *Settings) write(ctx context.Context, db store.DB, name string, value js
 		return nil, false, invalid(name, "the setting %s has no field %q; field names are spelled as documented, in lower case", name, field)
 	}
 	if kind.Secret {
-		sealed, err := s.sealWhole(ctx, db, name, shaped)
+		v, ok := shaped.(*string)
+		if !ok {
+			return nil, false, fmt.Errorf("the setting %s is a secret as a whole, so it must hold a string", name)
+		}
+		// Sent back as the mask, it is kept as it is: nothing is written,
+		// so one set meanwhile by someone else stays.
+		if *v == masked {
+			return nil, false, nil
+		}
+		sealed, err := s.sealer.Seal(*v)
 		if err != nil {
 			return nil, false, err
 		}
-		value = sealed
+		if value, err = json.Marshal(sealed); err != nil {
+			return nil, false, err
+		}
 	}
 	if len(kind.Secrets) > 0 {
 		sealed, err := s.seal(ctx, db, name, kind.Secrets, value)
@@ -411,7 +472,11 @@ func (s *Settings) write(ctx context.Context, db store.DB, name string, value js
 		value = sealed
 	}
 	if kind.Check != nil {
-		if err := kind.Check(ctx, s.unseal(name, value)); err != nil {
+		opened, err := s.unseal(name, value)
+		if err != nil {
+			return nil, false, err
+		}
+		if err := kind.Check(ctx, opened); err != nil {
 			return nil, false, err
 		}
 	}
@@ -467,34 +532,6 @@ func (s *Settings) seal(ctx context.Context, db store.DB, name string, secrets [
 		}
 	}
 	return json.Marshal(obj)
-}
-
-// sealWhole encrypts a setting that is a secret as a whole, given as
-// shaped. Sent as the mask it keeps the stored value.
-func (s *Settings) sealWhole(ctx context.Context, db store.DB, name string, shaped any) (json.RawMessage, error) {
-	v, ok := shaped.(*string)
-	if !ok {
-		return nil, fmt.Errorf("the setting %s is a secret as a whole, so it must hold a string", name)
-	}
-	switch *v {
-	case masked:
-		var row core.Setting
-		there, err := store.Find(ctx, db, &row, store.Eq("name", name))
-		switch {
-		case err != nil:
-			return nil, fmt.Errorf("reading the setting %s before saving it: %w", name, err)
-		case !there:
-			return json.Marshal("")
-		}
-		return row.Value, nil
-	case "":
-		return json.Marshal("")
-	}
-	sealed, err := s.sealer.Seal(*v)
-	if err != nil {
-		return nil, err
-	}
-	return json.Marshal(sealed)
 }
 
 // field finds a secret field by its path: the object in obj that holds it,

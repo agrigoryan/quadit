@@ -12,3 +12,5 @@ UPDATE api_tokens SET granted_at = created_at WHERE kind = 'oauth';
 -- does not write.
 UPDATE webhooks SET secret = 'plain:' || secret WHERE secret <> '';
 ALTER TABLE integrations ADD COLUMN hook_secret TEXT NOT NULL DEFAULT '';
+-- The audit log kept the metrics token as it was set; it is blanked.
+UPDATE audit_log SET data = '"•••"' WHERE action = 'setting.changed' AND target_id = 'metrics.token' AND data IS NOT NULL;

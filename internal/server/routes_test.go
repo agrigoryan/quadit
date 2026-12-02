@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/agrigoryan/quadit/internal/engine"
+	"github.com/agrigoryan/quadit/internal/auth"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
@@ -233,5 +234,29 @@ func TestTheMetricsTokenIsKeptLikeASecret(t *testing.T) {
 		s.call(t, s.owner, "", "PUT", "/api/v1/admin/settings/metrics.token", "********", 200, nil)
 		s.call(t, &http.Client{}, "scrape-secret", "GET", "/metrics", nil, 200, nil)
 		s.call(t, &http.Client{}, "********", "GET", "/metrics", nil, 401, nil)
+
+		// One sealed with another install's secret (a restore without its
+		// key) is not a token: its sealed text lets nobody in.
+		other, _ := auth.NewSealer([]byte("another install's secret, long enough"))
+		foreign, _ := other.Seal("theirs")
+		raw, _ := json.Marshal(foreign)
+		if _, err := st.Update(t.Context(), "settings", M{"value": json.RawMessage(raw)}, store.Eq("name", "metrics.token")); err != nil {
+			t.Fatal(err)
+		}
+		fresh := secondServer(t, st)
+		for _, tok := range []string{foreign, "theirs", ""} {
+			req, _ := http.NewRequest(http.MethodGet, fresh.url+"/metrics", nil)
+			if tok != "" {
+				req.Header.Set("Authorization", "Bearer "+tok)
+			}
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				t.Errorf("/metrics with %q let in under a token that does not open", tok)
+			}
+		}
 	})
 }
