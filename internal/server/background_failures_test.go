@@ -538,3 +538,40 @@ func TestAPushIsNotHeldBehindALongJob(t *testing.T) {
 		return err == nil && n == 1
 	})
 }
+
+// TestBackgroundWorkThatPanicsIsSkipped: an event the dispatcher panics on
+// is logged and skipped, and later events are dispatched; a job that
+// panics is tried again, as one that failed.
+func TestBackgroundWorkThatPanicsIsSkipped(t *testing.T) {
+	st := newFaultyStore(testdb.SQLite(t))
+	s := newSite(t, st)
+	ctx := context.Background()
+	_, bea := s.invitedPerson(t)
+	s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+	jobs := func(where ...store.Cond) int {
+		n, err := st.Store.Count(ctx, "jobs", append(where, store.Eq("kind", "notify"))...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	fired := st.faults.arm(fault{op: "insert", table: "jobs", times: 1, panics: true})
+	s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Dock crane", "assignee": bea})
+	eventually(t, "the dispatcher to meet the fault", func() bool { return fired() == 1 })
+	s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Harbour lights", "assignee": bea})
+	eventually(t, "the next inbox item to be queued", func() bool { return jobs() == 1 })
+
+	item := id.New()
+	job := id.New()
+	st.faults.arm(fault{op: "get", table: "notifications", times: 1, panics: true,
+		match: func(_ map[string]any, where []store.Cond) bool { return whereHas(where, "id", item) }})
+	now := time.Now().UnixMilli()
+	if err := st.Store.Insert(ctx, core.Job{ID: job, Kind: "notify", WorkspaceID: siteWorkspaceID(t, st.Store), Payload: []byte(`{"id":"` + item + `"}`),
+		RunAt: now, CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the job that panicked to be tried again and done", func() bool {
+		return jobs(store.Eq("id", job), store.NotNull("done_at"), store.Gt("attempts", 1)) == 1
+	})
+}

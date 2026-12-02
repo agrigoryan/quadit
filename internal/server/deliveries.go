@@ -107,7 +107,7 @@ func (s *Server) runDeliveries(ctx context.Context) {
 			}
 			sending.Go(func() {
 				defer busy.release(hookID)
-				s.deliverInOrder(ctx, list)
+				s.survive("webhook deliveries", func() { s.deliverInOrder(ctx, list) }, "webhook", hookID)
 			})
 		}
 	}

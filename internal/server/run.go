@@ -3,6 +3,8 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -70,7 +72,7 @@ func (s *Server) Run(ctx context.Context) {
 	minutely := time.NewTicker(time.Minute)
 	defer minutely.Stop()
 	for {
-		if err := s.eng.RollCycles(ctx); err != nil && ctx.Err() == nil {
+		if err := recovered(func() error { return s.eng.RollCycles(ctx) }); err != nil && ctx.Err() == nil {
 			s.log.Error("rolling cycles", "err", err)
 		}
 	wait:
@@ -82,11 +84,35 @@ func (s *Server) Run(ctx context.Context) {
 				break wait
 			case <-minutely.C:
 				// A shared resource whose holder went quiet goes to the next in line.
-				if err := s.eng.ExpireHolds(ctx); err != nil && ctx.Err() == nil {
+				if err := recovered(func() error { return s.eng.ExpireHolds(ctx) }); err != nil && ctx.Err() == nil {
 					s.log.Error("expiring holds", "err", err)
 				}
 			}
 		}
+	}
+}
+
+// errPanicked marks the error recovered makes of a panic.
+var errPanicked = errors.New("panicked")
+
+// recovered runs work, and answers a panic in it as an error (errPanicked,
+// with what panicked and where) instead of letting it end the server: one
+// piece of background work that meets what it cannot handle is logged and
+// skipped, and the rest goes on.
+func recovered(work func() error) (err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("%w: %v\n%s", errPanicked, p, debug.Stack())
+		}
+	}()
+	return work()
+}
+
+// survive runs one round of a background loop, logging what as an error
+// when it panics, and goes on.
+func (s *Server) survive(what string, work func(), logArgs ...any) {
+	if err := recovered(func() error { work(); return nil }); err != nil {
+		s.log.Error(what+": it stopped on a fault of its own and is skipped", append(logArgs, "err", err)...)
 	}
 }
 
@@ -195,7 +221,7 @@ func (s *Server) shareRateCounts(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			s.limits.shareCounts(ctx, s.st)
+			s.survive("sharing rate counts", func() { s.limits.shareCounts(ctx, s.st) })
 		}
 	}
 }

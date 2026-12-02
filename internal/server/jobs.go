@@ -104,7 +104,9 @@ func (s *Server) runJob(ctx context.Context, worker string, j core.Job) {
 	if !ok {
 		runErr = fmt.Errorf("unknown job kind %q", j.Kind)
 	} else {
-		runErr = s.whileClaimed(ctx, worker, j.ID, jobClaim, func(ctx context.Context) error { return run(s, ctx, j) })
+		runErr = s.whileClaimed(ctx, worker, j.ID, jobClaim, func(ctx context.Context) error {
+			return recovered(func() error { return run(s, ctx, j) })
+		})
 	}
 	set := map[string]any{"claimed_until": 0}
 	switch {

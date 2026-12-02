@@ -260,25 +260,32 @@ func (s *Server) runSchedule(ctx context.Context) {
 	tick := time.NewTicker(5 * time.Minute)
 	defer tick.Stop()
 	for {
-		now := time.Now().UTC()
-		day := now.Format("2006-01-02")
-		if err := s.enqueue(ctx, core.Job{Kind: "trash.purge", Dedupe: "trash.purge:" + day, RunAt: now.UnixMilli()}); err != nil {
-			s.log.Error("the daily emptying of the trash; queued again on the next pass", "err", err)
-		}
-		var bs backupSetting
-		if s.settings.Get(ctx, "backup", &bs) && bs.Enabled && now.Hour() >= bs.Hour {
-			var today []core.Backup
-			start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).UnixMilli()
-			if err := s.st.List(ctx, &today, store.Q{Where: []store.Cond{store.Gte("started_at", start)}, Limit: 1}); err == nil && len(today) == 0 {
-				if err := s.enqueue(ctx, core.Job{Kind: "backup", Dedupe: "backup:" + day, RunAt: now.UnixMilli()}); err != nil {
-					s.log.Error("the daily backup; queued again on the next pass", "err", err)
-				}
-			}
-		}
+		s.survive("the schedule", func() { s.queueScheduled(ctx) })
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+		}
+	}
+}
+
+// queueScheduled queues today's emptying of the trash, and today's backup
+// once its hour has come, unless they are queued or done.
+func (s *Server) queueScheduled(ctx context.Context) {
+	now := time.Now().UTC()
+	day := now.Format("2006-01-02")
+	if err := s.enqueue(ctx, core.Job{Kind: "trash.purge", Dedupe: "trash.purge:" + day, RunAt: now.UnixMilli()}); err != nil {
+		s.log.Error("the daily emptying of the trash; queued again on the next pass", "err", err)
+	}
+	var bs backupSetting
+	if !s.settings.Get(ctx, "backup", &bs) || !bs.Enabled || now.Hour() < bs.Hour {
+		return
+	}
+	var today []core.Backup
+	start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).UnixMilli()
+	if err := s.st.List(ctx, &today, store.Q{Where: []store.Cond{store.Gte("started_at", start)}, Limit: 1}); err == nil && len(today) == 0 {
+		if err := s.enqueue(ctx, core.Job{Kind: "backup", Dedupe: "backup:" + day, RunAt: now.UnixMilli()}); err != nil {
+			s.log.Error("the daily backup; queued again on the next pass", "err", err)
 		}
 	}
 }

@@ -30,6 +30,9 @@ type fault struct {
 	// hold, when set, makes a matching call wait until it is closed and
 	// then go on as it would have, instead of failing: a slow database.
 	hold <-chan struct{}
+	// panics makes a matching call panic instead of failing: a fault in
+	// the code that makes it.
+	panics bool
 
 	hits int
 }
@@ -90,6 +93,8 @@ func (f *faults) check(op, table string, set map[string]any, where []store.Cond)
 	case hit.hold != nil:
 		<-hit.hold
 		return nil
+	case hit.panics:
+		panic("a test fault: " + op + " " + table)
 	case hit.err != nil:
 		return hit.err
 	}

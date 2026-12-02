@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -92,11 +93,23 @@ func (s *Syncer) Run(ctx context.Context) {
 			if !claimed {
 				continue
 			}
-			if _, err := s.Sync(ctx, src); err != nil {
+			if err := s.syncSurviving(ctx, src); err != nil {
 				s.Log.Error("repository sync", "source", src.ID, "err", err) // never its address, which may hold a token (core.ShownRepo)
 			}
 		}
 	}
+}
+
+// syncSurviving is Sync for the timer: a panic in it is its error, so one
+// source that meets what the sync cannot handle does not end the server.
+func (s *Syncer) syncSurviving(ctx context.Context, src core.DocSource) (err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("the sync stopped on a fault of its own: %v\n%s", p, debug.Stack())
+		}
+	}()
+	_, err = s.Sync(ctx, src)
+	return err
 }
 
 // Sync brings one repository and its pages in line, and records on the

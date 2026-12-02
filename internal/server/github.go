@@ -80,7 +80,8 @@ func (s *Server) runGitHub(ctx context.Context) {
 			if !claimed {
 				continue
 			}
-			if _, err := s.syncGitHub(ctx, in); err != nil {
+			err = recovered(func() error { _, err := s.syncGitHub(ctx, in); return err })
+			if err != nil {
 				s.log.Warn("github sync", "integration", in.ID, "err", err)
 			}
 		}

@@ -97,14 +97,24 @@ func (s *Server) dispatch(ctx context.Context, ws core.Workspace) (int64, error)
 	// batch's deliveries are queued in one write: one each would be a
 	// commit for every event a webhook wants, which on a slow disk holds
 	// every later event, and every other webhook, behind a busy one.
+	//
+	// An event the dispatcher panics on is logged and skipped, here and
+	// below: left where it is, it would stop the feed's wake-ups for good,
+	// on every restart.
 	if err := s.st.Atomic(ctx, func(tx store.DB) error {
 		for _, ev := range evs {
-			for _, h := range l.hooks {
-				if hookWants(h, ev) {
-					if err := s.queueDelivery(ctx, tx, h, ev); err != nil {
-						return err
+			err := recovered(func() error {
+				for _, h := range l.hooks {
+					if hookWants(h, ev) {
+						if err := s.queueDelivery(ctx, tx, h, ev); err != nil {
+							return err
+						}
 					}
 				}
+				return nil
+			})
+			if err := s.skipPanicked(ws, ev, err); err != nil {
+				return err
 			}
 		}
 		return nil
@@ -113,7 +123,7 @@ func (s *Server) dispatch(ctx context.Context, ws core.Workspace) (int64, error)
 	}
 	for _, ev := range evs {
 		if isNews(ev) {
-			if err := s.reactToNews(ctx, l, ev); err != nil {
+			if err := s.skipPanicked(ws, ev, recovered(func() error { return s.reactToNews(ctx, l, ev) })); err != nil {
 				return 0, err
 			}
 		}
@@ -121,6 +131,16 @@ func (s *Server) dispatch(ctx context.Context, ws core.Workspace) (int64, error)
 	last := evs[len(evs)-1].Seq
 	_, err = s.st.Update(ctx, "workspaces", map[string]any{"dispatched_seq": last}, store.Eq("id", ws.ID), store.Lt("dispatched_seq", last))
 	return last, err
+}
+
+// skipPanicked logs and drops the error of an event the dispatcher
+// panicked on, and passes any other on.
+func (s *Server) skipPanicked(ws core.Workspace, ev core.Event, err error) error {
+	if !errors.Is(err, errPanicked) {
+		return err
+	}
+	s.log.Error("dispatcher: an event it panicked on is skipped; its webhooks, rules and wake-ups do not happen", "workspace", ws.Slug, "seq", ev.Seq, "type", ev.Type, "err", err)
+	return nil
 }
 
 // listeners is what in one workspace reacts to its events, read once for
