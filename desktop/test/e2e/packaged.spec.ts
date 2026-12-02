@@ -117,9 +117,12 @@ test("the packaged app claims quadit:// links and has the fuses that keep other 
   });
 });
 
-test("the packaged app carries Quadit's licence and those of Electron and of Chromium", () => {
+test("the packaged app carries Quadit's licence, those of the packages its code bundles, and those of Electron and of Chromium", () => {
   expect(readFileSync(join(APP, "Contents/Resources/LICENSE"), "utf8")).toBe(
     readFileSync(join(__dirname, "../../../LICENSE"), "utf8"),
+  );
+  expect(readFileSync(join(APP, "Contents/Resources/THIRD_PARTY_NOTICES"), "utf8")).toBe(
+    readFileSync(join(__dirname, "../../THIRD_PARTY_NOTICES"), "utf8"),
   );
   for (const file of ["LICENSE.electron.txt", "LICENSES.chromium.html"]) {
     expect(existsSync(join(APP, "Contents/Resources", file)), file).toBe(true);

@@ -71,8 +71,12 @@ module.exports = {
   copyright: "Copyright © Quadit contributors",
   directories: { output: "dist", buildResources: "build" },
   files: ["out/**", "!out/**/*.map", "assets/icon.png", "assets/trayTemplate*.png", "package.json"],
-  // Quadit's own licence, beside the Electron and Chromium ones electron-builder adds.
-  extraResources: [{ from: "../LICENSE", to: "LICENSE" }],
+  // Quadit's own licence, and those of the packages its code bundles (made by
+  // scripts/notices), beside the Electron and Chromium ones electron-builder adds.
+  extraResources: [
+    { from: "../LICENSE", to: "LICENSE" },
+    { from: "THIRD_PARTY_NOTICES", to: "THIRD_PARTY_NOTICES" },
+  ],
   extraMetadata: { quaditDesktop: keychainGroup ? { keychainAccessGroup: keychainGroup } : {} },
   artifactName: "Quadit-${version}-${os}-${arch}.${ext}",
   protocols: [{ name: "Quadit link", schemes: ["quadit"] }],

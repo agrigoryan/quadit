@@ -48,11 +48,13 @@ lint:
 	$(GOLANGCI) run ./...
 	cd web && pnpm install --frozen-lockfile && pnpm lint && pnpm format:check
 
-# THIRD_PARTY_NOTICES from the Go modules and web packages a release holds
+# THIRD_PARTY_NOTICES from the Go modules and web packages a release holds,
+# and desktop/THIRD_PARTY_NOTICES from the packages the desktop app bundles
 # (scripts/notices). CI checks it is current and that no dependency is under
 # the GPL, the LGPL or the AGPL: go run ./scripts/notices -check.
 notices:
 	cd web && pnpm install --frozen-lockfile
+	cd desktop && pnpm install --frozen-lockfile --ignore-scripts
 	go run ./scripts/notices
 
 # The desktop app (desktop/): its packages for this system, unsigned unless

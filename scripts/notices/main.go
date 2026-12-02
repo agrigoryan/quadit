@@ -1,16 +1,19 @@
 // Command notices writes THIRD_PARTY_NOTICES, the licenses of the work of
 // others that a release of Quadit contains: the Go modules compiled into
 // the binary, the JavaScript packages bundled into the web app inside it,
-// and a note on the programs the Docker image adds. Run it from the
-// repository root after the web app's packages are installed:
+// and a note on the programs the Docker image adds; and
+// desktop/THIRD_PARTY_NOTICES, those of the packages the desktop app's
+// code bundles, which the app carries. Run it from the repository root
+// after the packages of the web app and of the desktop app are installed:
 //
-//	go run ./scripts/notices          write THIRD_PARTY_NOTICES
-//	go run ./scripts/notices -check   fail when the file is not what it would
+//	go run ./scripts/notices          write both files
+//	go run ./scripts/notices -check   fail when a file is not what it would
 //	                                  write, or when a dependency is under the
 //	                                  GPL, the LGPL or the AGPL
 //
 // A Go module's license is told from its license file; an npm package's
-// from the license its package.json names, as pnpm reports it.
+// from the license its package.json names (as pnpm reports it, for the web
+// app).
 package main
 
 import (
@@ -29,8 +32,12 @@ import (
 	"strings"
 )
 
-// output is the file written, at the repository root.
-const output = "THIRD_PARTY_NOTICES"
+// output is the file written, at the repository root, and desktopOutput
+// the desktop app's.
+const (
+	output        = "THIRD_PARTY_NOTICES"
+	desktopOutput = "desktop/THIRD_PARTY_NOTICES"
+)
 
 // dependency is one module or package with its license files.
 type dependency struct {
@@ -64,8 +71,12 @@ func run(ctx context.Context, check bool) error {
 	if err != nil {
 		return err
 	}
+	bundled, err := bundledPackages("desktop")
+	if err != nil {
+		return err
+	}
 	var refused []string
-	for _, d := range append(slices.Clone(modules), packages...) {
+	for _, d := range slices.Concat(modules, packages, bundled) {
 		if copyleft(d.license) {
 			refused = append(refused, fmt.Sprintf("%s %s is under %s", d.name, d.version, d.license))
 		}
@@ -76,16 +87,20 @@ func run(ctx context.Context, check bool) error {
 	if len(refused) > 0 {
 		return errors.New("dependencies Quadit cannot take (see CONTRIBUTING.md, Dependencies):\n  " + strings.Join(refused, "\n  "))
 	}
-	text := render(modules, packages)
-	if !check {
-		return os.WriteFile(output, []byte(text), 0o644) //nolint:gosec // a public file in the repository, read by everyone
-	}
-	was, err := os.ReadFile(output)
-	if err != nil {
-		return err
-	}
-	if string(was) != text {
-		return errors.New(output + " is out of date: run go run ./scripts/notices, and commit the result")
+	for file, text := range map[string]string{output: render(modules, packages), desktopOutput: renderDesktop(bundled)} {
+		if !check {
+			if err := os.WriteFile(file, []byte(text), 0o644); err != nil { //nolint:gosec // a public file in the repository, read by everyone
+				return err
+			}
+			continue
+		}
+		was, err := os.ReadFile(file)
+		if err != nil {
+			return err
+		}
+		if string(was) != text {
+			return errors.New(file + " is out of date: run go run ./scripts/notices, and commit the result")
+		}
 	}
 	return nil
 }
@@ -94,7 +109,7 @@ func run(ctx context.Context, check bool) error {
 // platform a release is built for, and Go itself.
 func goModules(ctx context.Context) ([]dependency, error) {
 	seen := map[string]dependency{}
-	for _, goos := range []string{"linux", "darwin"} {
+	for _, goos := range []string{"linux", "darwin", "windows"} {
 		cmd := exec.CommandContext(ctx, "go", "list", "-deps", "-tags", "web",
 			"-f", "{{with .Module}}{{if not .Main}}{{.Path}}\t{{.Version}}\t{{.Dir}}{{end}}{{end}}", "./cmd/quadit")
 		cmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH=amd64")
@@ -175,6 +190,115 @@ func webPackages(ctx context.Context) ([]dependency, error) {
 		return strings.Compare(a.name+"@"+a.version, b.name+"@"+b.version)
 	})
 	return list, nil
+}
+
+// bundledPackages are the packages the desktop app's own code bundles,
+// read in its folder dir: those its code imports (not its tests, and not
+// what it imports for types alone; not Electron, which runs it), and what
+// they depend on, found in node_modules as pnpm lays them out.
+func bundledPackages(dir string) ([]dependency, error) {
+	imported := map[string]bool{}
+	err := filepath.WalkDir(filepath.Join(dir, "src"), func(path string, e os.DirEntry, err error) error {
+		if err != nil || e.IsDir() || !strings.HasSuffix(path, ".ts") || strings.HasSuffix(path, ".test.ts") {
+			return err
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for _, m := range importFrom.FindAllStringSubmatch(string(raw), -1) {
+			if m[1] != "" { // import type, export type
+				continue
+			}
+			name := m[2]
+			if parts := strings.SplitN(name, "/", 3); strings.HasPrefix(name, "@") && len(parts) > 1 {
+				name = parts[0] + "/" + parts[1]
+			} else {
+				name = parts[0]
+			}
+			if name != "electron" && !strings.HasPrefix(name, "node:") {
+				imported[name] = true
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]dependency{}
+	var visit func(name, from string) error
+	visit = func(name, from string) error {
+		// A package is in the node_modules of the folder that needs it: the
+		// app's own, or the one pnpm keeps beside the package that depends on it.
+		pkgDir, err := filepath.EvalSymlinks(filepath.Join(from, filepath.FromSlash(name)))
+		if err != nil {
+			return fmt.Errorf("%s (are the desktop app's packages installed?): %w", name, err)
+		}
+		raw, err := os.ReadFile(filepath.Join(pkgDir, "package.json"))
+		if err != nil {
+			return err
+		}
+		var manifest struct {
+			Version      string            `json:"version"`
+			License      string            `json:"license"`
+			Dependencies map[string]string `json:"dependencies"`
+		}
+		if err := json.Unmarshal(raw, &manifest); err != nil {
+			return fmt.Errorf("%s: %w", pkgDir, err)
+		}
+		key := name + "@" + manifest.Version
+		if _, done := seen[key]; done {
+			return nil
+		}
+		texts, err := licenseFiles(pkgDir)
+		if err != nil {
+			return err
+		}
+		seen[key] = dependency{name: name, version: manifest.Version, license: manifest.License, texts: texts}
+		// pkgDir is node_modules/NAME, NAME being one folder or two (@scope/name).
+		modules := filepath.Dir(pkgDir)
+		if strings.HasPrefix(name, "@") {
+			modules = filepath.Dir(modules)
+		}
+		for _, dep := range slices.Sorted(maps.Keys(manifest.Dependencies)) {
+			if err := visit(dep, modules); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	for _, name := range slices.Sorted(maps.Keys(imported)) {
+		if err := visit(name, filepath.Join(dir, "node_modules")); err != nil {
+			return nil, err
+		}
+	}
+	var out []dependency
+	for _, key := range slices.Sorted(maps.Keys(seen)) {
+		out = append(out, seen[key])
+	}
+	return out, nil
+}
+
+// importFrom matches an import or export from a package, its name not
+// relative nor the app's own @/ alias; the first group is "type " for one
+// that brings types alone.
+var importFrom = regexp.MustCompile(`(?m)^(?:import|export)\s+(type\s+)?(?:[^;"]*?\sfrom\s+)?"((?:@[^/"@]+/)?[^./@"][^"]*)"`)
+
+// renderDesktop writes the desktop app's notices: the packages its code
+// bundles, with every license text once.
+func renderDesktop(bundled []dependency) string {
+	var b bytes.Buffer
+	b.WriteString(`THIRD-PARTY NOTICES FOR THE QUADIT DESKTOP APP
+
+The Quadit desktop app is under the MIT License (LICENSE). It is built on
+Electron, whose licenses (and Chromium's) are beside the app. Its own code
+bundles the work of others, under their own licenses, which follow.
+
+This file is made by go run ./scripts/notices; do not edit it by hand.
+
+`)
+	section(&b, "PACKAGES BUNDLED INTO THE APP'S CODE", bundled)
+	return b.String()
 }
 
 // forOnePlatform tells whether the package in dir is built for one
@@ -326,7 +450,8 @@ the server. It is built on Electron (MIT), which contains Chromium
 (BSD-3-Clause and others): their licenses are the LICENSE and
 LICENSES.chromium.html of Electron's release at the version
 desktop/package.json names, which the Windows and Linux packages carry
-beside the app. The app's own code bundles no other package.
+beside the app. The packages the app's own code bundles, with their
+licenses, are in desktop/THIRD_PARTY_NOTICES, which the app carries too.
 `)
 	return b.String()
 }

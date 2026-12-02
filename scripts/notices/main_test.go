@@ -1,6 +1,12 @@
 package main
 
-import "testing"
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+)
 
 // TestCopyleftLeavesNoChoice: a dependency is refused only when every
 // license it may be taken under is the GPL, the LGPL or the AGPL.
@@ -29,5 +35,54 @@ func TestLicenseOfReadsTheText(t *testing.T) {
 		if got := licenseOf([]licenseFile{{name: "LICENSE", text: text}}); got != want {
 			t.Errorf("licenseOf(%.40q) = %q, want %q", text, got, want)
 		}
+	}
+}
+
+// TestTheDesktopAppBundlesWhatItsCodeImports: the packages the desktop
+// app's own code imports, not its tests' nor its types', and what those
+// depend on, found as pnpm lays them out, with their licenses.
+func TestTheDesktopAppBundlesWhatItsCodeImports(t *testing.T) {
+	root := t.TempDir()
+	write := func(path, text string) {
+		t.Helper()
+		full := filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("src/main/edits.ts", "import { createTwoFilesPatch } from \"diff\";\nimport { app } from \"electron\";\nimport { join } from \"node:path\";\nimport { mine } from \"@/main/mine\";\nimport type { Thing } from \"typed-only\";\n")
+	write("src/pages/page.ts", "export { parse } from \"@scope/parser/lib\";\n")
+	write("src/main/edits.test.ts", "import { it } from \"vitest\";\n")
+	store := "node_modules/.pnpm/"
+	write(store+"diff@9.0.0/node_modules/diff/package.json", `{"name": "diff", "version": "9.0.0", "license": "BSD-3-Clause"}`)
+	write(store+"diff@9.0.0/node_modules/diff/LICENSE", "Redistribution and use in source and binary forms ... Neither the name")
+	write(store+"@scope+parser@1.2.0/node_modules/@scope/parser/package.json", `{"name": "@scope/parser", "version": "1.2.0", "license": "MIT", "dependencies": {"tiny": "^2"}}`)
+	write(store+"@scope+parser@1.2.0/node_modules/@scope/parser/LICENSE.md", "Permission is hereby granted, free of charge")
+	write(store+"tiny@2.0.1/node_modules/tiny/package.json", `{"name": "tiny", "version": "2.0.1", "license": "ISC"}`)
+	for link, target := range map[string]string{
+		"node_modules/diff":                             store + "diff@9.0.0/node_modules/diff",
+		"node_modules/@scope/parser":                    store + "@scope+parser@1.2.0/node_modules/@scope/parser",
+		store + "@scope+parser@1.2.0/node_modules/tiny": store + "tiny@2.0.1/node_modules/tiny",
+	} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, link)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(root, target), filepath.Join(root, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := bundledPackages(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	for _, d := range got {
+		said = append(said, fmt.Sprintf("%s %s %s %d", d.name, d.version, d.license, len(d.texts)))
+	}
+	if want := []string{"@scope/parser 1.2.0 MIT 1", "diff 9.0.0 BSD-3-Clause 1", "tiny 2.0.1 ISC 0"}; !slices.Equal(said, want) {
+		t.Fatalf("bundled: %q, want %q", said, want)
 	}
 }

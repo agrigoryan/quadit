@@ -7894,4 +7894,5 @@ the server. It is built on Electron (MIT), which contains Chromium
 (BSD-3-Clause and others): their licenses are the LICENSE and
 LICENSES.chromium.html of Electron's release at the version
 desktop/package.json names, which the Windows and Linux packages carry
-beside the app. The app's own code bundles no other package.
+beside the app. The packages the app's own code bundles, with their
+licenses, are in desktop/THIRD_PARTY_NOTICES, which the app carries too.
