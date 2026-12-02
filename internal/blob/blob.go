@@ -16,6 +16,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -126,7 +127,25 @@ func (d *Disk) Put(_ context.Context, key string, r io.Reader, _ string) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return Replace(tmp.Name(), p)
+	if err := Replace(tmp.Name(), p); err != nil {
+		return err
+	}
+	return SyncDir(filepath.Dir(p))
+}
+
+// SyncDir makes a folder's entries, the files moved or linked into it,
+// last through a power loss, as a file's Sync does its bytes. Windows
+// keeps them with the file system's own journal and has nothing to do.
+func SyncDir(dir string) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return d.Sync()
 }
 
 // Open opens the file kept under key, with the time it was last written.
