@@ -675,8 +675,8 @@ func load(ctx context.Context, l store.Loader, name string, body io.Reader) erro
 		return nil // a table from a newer version: skip what this one cannot hold
 	}
 	batch := 500
-	if _, self := selfRefs[table]; self {
-		batch = 0 // all at once, to order parents first
+	if _, self := selfRefs[table]; self || table == "listeners" {
+		batch = 0 // all at once, to order parents first, or to see every listener
 	}
 	return lines(body, batch, func(rows []map[string]any) error {
 		if len(rows) == 0 {
@@ -684,6 +684,9 @@ func load(ctx context.Context, l store.Loader, name string, body io.Reader) erro
 		}
 		if cols, self := selfRefs[table]; self {
 			rows = parentsFirst(rows, cols)
+		}
+		if table == "listeners" {
+			rows = lastHeard(rows)
 		}
 		if table == "files" {
 			for _, row := range rows {
@@ -693,6 +696,28 @@ func load(ctx context.Context, l store.Loader, name string, body io.Reader) erro
 		return l.Load(ctx, table, rows)
 	})
 }
+
+// lastHeard keeps, of the listeners that are one (an agent's of the same
+// project, or of every project), the one heard from last. An archive made
+// before version 38, which made them one, may hold one twice.
+func lastHeard(rows []map[string]any) []map[string]any {
+	kept := map[[3]string]int{}
+	var out []map[string]any
+	for _, row := range rows {
+		key := [3]string{str(row, "workspace_id"), str(row, "agent_id"), str(row, "project_id")}
+		i, seen := kept[key]
+		switch {
+		case !seen:
+			kept[key] = len(out)
+			out = append(out, row)
+		case heardAt(row) > heardAt(out[i]):
+			out[i] = row
+		}
+	}
+	return out
+}
+
+func heardAt(row map[string]any) float64 { n, _ := row["heard_at"].(float64); return n }
 
 // Item names one task or page to bring back from an archive.
 type Item struct {

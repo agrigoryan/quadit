@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -753,5 +754,112 @@ func TestAFullRestoreGoesIntoAnEmptyDatabaseOnly(t *testing.T) {
 				t.Fatalf("a database a server only started on was refused: %v", err)
 			}
 		})
+	})
+}
+
+// withMember is an archive like archive whose member name is what change
+// makes of it, with the manifest saying so.
+func withMember(t *testing.T, archive []byte, name string, change func([]byte) []byte) []byte {
+	t.Helper()
+	gz, err := gzip.NewReader(bytes.NewReader(archive))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := tar.NewReader(gz)
+	var out bytes.Buffer
+	gw := gzip.NewWriter(&out)
+	tw := tar.NewWriter(gw)
+	var changed []byte
+	for {
+		h, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(tr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch h.Name {
+		case name:
+			body = change(body)
+			changed = body
+		case "manifest.json":
+			var m backup.Manifest
+			if err := json.Unmarshal(body, &m); err != nil {
+				t.Fatal(err)
+			}
+			for i, e := range m.Entries {
+				if e.Name == name {
+					sum := sha256.Sum256(changed)
+					m.Entries[i].Size, m.Entries[i].SHA256 = int64(len(changed)), hex.EncodeToString(sum[:])
+					m.Entries[i].Rows = bytes.Count(changed, []byte("\n"))
+				}
+			}
+			body, _ = json.Marshal(m)
+		}
+		h.Size = int64(len(body))
+		if err := tw.WriteHeader(h); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write(body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
+}
+
+// TestAnOlderArchiveWithOneListenerTwiceIsRestored: an archive from before
+// an agent could have only one listener of a project, holding two, is
+// restored with the one heard from last.
+func TestAnOlderArchiveWithOneListenerTwiceIsRestored(t *testing.T) {
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		ctx := context.Background()
+		src := testdb.SQLite(t)
+		srcFiles, _ := blob.NewDisk(t.TempDir())
+		ws, _, _ := fill(t, src, srcFiles)
+		var artist core.Member
+		if err := src.In(ws.ID).Get(ctx, &artist, store.Eq("handle", "artist")); err != nil {
+			t.Fatal(err)
+		}
+		l := core.Listener{ID: id.New(), WorkspaceID: ws.ID, AgentID: artist.UserID, Lease: "a", LeaseUntil: 5, HeardAt: 5, HeldBy: "one"}
+		if err := src.Insert(ctx, l); err != nil {
+			t.Fatal(err)
+		}
+		var archive bytes.Buffer
+		if _, err := backup.Write(ctx, src, srcFiles, nil, "test", &archive); err != nil {
+			t.Fatal(err)
+		}
+		// As version 37 wrote it: no ids, and the same listener twice, the
+		// later heard from first.
+		older := withMember(t, archive.Bytes(), "db/listeners.jsonl", func(body []byte) []byte {
+			var row map[string]any
+			if err := json.Unmarshal(bytes.TrimSpace(body), &row); err != nil {
+				t.Fatal(err)
+			}
+			delete(row, "id")
+			earlier := maps.Clone(row)
+			earlier["heard_at"], earlier["held_by"] = 1, "two"
+			a, _ := json.Marshal(row)
+			b, _ := json.Marshal(earlier)
+			return append(append(append(a, '\n'), b...), '\n')
+		})
+		older = withSchema(t, older, 37, "test")
+		files, _ := blob.NewDisk(t.TempDir())
+		if _, err := backup.Restore(ctx, st, files, nil, bytes.NewReader(older)); err != nil {
+			t.Fatal(err)
+		}
+		var kept []core.Listener
+		if err := st.List(ctx, &kept, store.Q{}); err != nil || len(kept) != 1 || kept[0].HeldBy != "one" {
+			t.Fatalf("listeners after the restore: %+v, %v; want the one heard from last", kept, err)
+		}
 	})
 }
