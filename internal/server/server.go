@@ -992,12 +992,13 @@ func (s *Server) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		r = withRequestID(w, r)
+		ctx := r.Context()
 		w, done := compressed(w, r)
 		defer done()
 		rec := &recorder{ResponseWriter: w, status: 200}
 		defer func() {
 			if p := recover(); p != nil {
-				s.log.ErrorContext(r.Context(), "panic", "path", r.URL.Path, "panic", p, "stack", string(debug.Stack()))
+				s.log.ErrorContext(ctx, "panic", "path", r.URL.Path, "panic", p, "stack", string(debug.Stack()))
 				if !rec.wrote {
 					s.fail(rec, r, errors.New("panic"))
 				}

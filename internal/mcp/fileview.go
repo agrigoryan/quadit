@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -98,13 +99,7 @@ func toolFileView(c caller, a map[string]any) (string, bool) {
 
 // isPicture reports whether data is a picture of a type MCP clients show.
 func isPicture(data string) bool {
-	sniffed := http.DetectContentType([]byte(data))
-	for _, t := range pictureTypes {
-		if sniffed == t {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(pictureTypes, http.DetectContentType([]byte(data)))
 }
 
 // textType reports whether a file of this type is text to read.

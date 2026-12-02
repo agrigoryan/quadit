@@ -33,7 +33,7 @@ func TestARowFieldIsOptionalAsEncodingJSONLeavesItOut(t *testing.T) {
 		Empty     string         `json:"empty,omitempty"`
 		Zero      string         `json:"zero,omitzero"`
 		ZeroWhen  when           `json:"zero_when,omitzero"`
-		EmptyWhen when           `json:"empty_when,omitempty"`
+		EmptyWhen when           `json:"empty_when,omitempty"` //nolint:modernize // the case under test: omitempty that encoding/json ignores
 		Tags      []string       `json:"tags"`
 		ZeroTags  []string       `json:"zero_tags,omitzero"`
 		Mark      *int           `json:"mark,omitzero"`

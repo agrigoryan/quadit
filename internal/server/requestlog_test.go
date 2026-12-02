@@ -26,7 +26,7 @@ func TestEveryRequestHasAnIDAndALine(t *testing.T) {
 	})
 	ask := func(t *testing.T, path, given string) string {
 		t.Helper()
-		req, _ := http.NewRequest("GET", s.url+path, nil)
+		req, _ := http.NewRequest(http.MethodGet, s.url+path, nil)
 		if given != "" {
 			req.Header.Set("X-Request-Id", given)
 		}
