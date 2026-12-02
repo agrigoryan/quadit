@@ -116,7 +116,9 @@ func (s *Server) importSource(x *c, b importBody) (source string, cleanup func()
 	if err := x.db.Get(ctx, &f, store.Eq("id", b.File), store.Live); err != nil {
 		return "", cleanup, err
 	}
-	if f.State != core.FileReady {
+	// The export is read as the importer: a file on a page hidden from
+	// them is not theirs to read through an import either.
+	if f.State != core.FileReady || !x.canSeeFile(ctx, f) {
 		return "", cleanup, errNotFound("file")
 	}
 	dir, err := os.MkdirTemp("", "quadit-import-*")

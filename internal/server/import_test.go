@@ -367,3 +367,27 @@ func TestAnImportKeepsEachEstimateAsItWas(t *testing.T) {
 		}
 	})
 }
+
+// TestAnImportReadsOnlyAnExportItsAdminMaySee: an admin cannot import a
+// file on a private page of someone else's, and so read it back as pages;
+// the person who may see it can.
+func TestAnImportReadsOnlyAnExportItsAdminMaySee(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		bea, _ := s.invitedPerson(t)
+		s.change(t, s.owner, "", "member.update", M{"id": "@bea", "role": "admin"})
+		page := s.change(t, s.owner, "", "doc.create", M{"title": "Salaries", "private": true})["ref"].(string)
+		var buf strings.Builder
+		zw := zip.NewWriter(&buf)
+		f, _ := zw.Create("Salaries.md")
+		f.Write([]byte("who earns what\n"))
+		zw.Close()
+		var up struct{ ID string }
+		s.call(t, s.owner, "", "POST", w+"/files?name=salaries.zip", []byte(buf.String()), 201, &up)
+		s.change(t, s.owner, "", "attachment.add", M{"doc": page, "file": up.ID})
+		body := M{"kind": "markdown", "file": up.ID, "options": M{"origin": "salaries"}, "dry_run": true}
+		s.call(t, bea, "", "POST", w+"/import", body, 404, nil)
+		s.call(t, s.owner, "", "POST", w+"/import", body, 200, nil)
+	})
+}
