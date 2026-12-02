@@ -395,7 +395,9 @@ func (run *purge) docs() error {
 			if err := run.delete(rowsOf{"doc_sources", store.Eq("id", src.ID)}); err != nil {
 				return err
 			}
-			if err := run.c.emitDeleted("source", src.ID, place{scopeType: "doc", scopeID: doc.ID}); err != nil {
+			// Told only to those who may see the page, as its own removal is.
+			if err := run.c.emit(event{seq: tx.NextSeq(), typ: "source.deleted", entity: "source", entityID: src.ID, place: inDoc(doc), audience: docAudience(doc),
+				data: core.EventData{ID: src.ID, Gone: true}}); err != nil {
 				return err
 			}
 		}

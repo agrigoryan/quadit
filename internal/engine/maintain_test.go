@@ -97,6 +97,29 @@ func TestEmptyingTheTrash(t *testing.T) {
 		})
 	})
 
+	t.Run("a private page's repository goes as privately as the page", func(t *testing.T) {
+		testdb.Each(t, func(t *testing.T, st store.Store) {
+			w := newWorld(t, st)
+			page := w.do(w.owner.ID, "doc.create", M{"title": "My repo docs", "private": true}).Ref
+			src := core.DocSource{ID: id.New(), RootDocID: page, Repo: "https://example.com/repo.git", Authority: core.AuthorityRepo,
+				WriteMode: core.WriteCommit, CreatedBy: w.owner.ID, CreatedAt: w.e.Now()}
+			if err := st.Write(ctx, w.ws.ID, func(tx store.Tx) error { return tx.Insert(ctx, src) }); err != nil {
+				t.Fatal(err)
+			}
+			w.do(w.owner.ID, "doc.delete", M{"id": page})
+			if _, _, err := w.e.PurgeTrash(ctx, -time.Hour); err != nil {
+				t.Fatal(err)
+			}
+			var gone core.Event
+			if err := w.db().Get(ctx, &gone, store.Eq("type", "source.deleted")); err != nil {
+				t.Fatal(err)
+			}
+			if gone.AudienceID != w.owner.ID {
+				t.Fatalf("the source's removal is told to %q, not only to the page's owner", gone.AudienceID)
+			}
+		})
+	})
+
 	t.Run("a page goes with its comments' files and its inbox items", func(t *testing.T) {
 		testdb.Each(t, func(t *testing.T, st store.Store) {
 			w := newWorld(t, st)
