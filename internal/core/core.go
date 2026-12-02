@@ -562,6 +562,48 @@ type Decision struct {
 	Options          []Option `json:"options,omitempty"`
 }
 
+// DigestMark starts what an approval keeps of a secret argument of the
+// change it covers (a webhook's secret, a secret's value): a keyed digest
+// of it, which tells the change sent later by its secret without the
+// secret being kept. It is shown as Blanked.
+const DigestMark = "digest:v1:"
+
+// Blanked stands for a secret where it is shown.
+const Blanked = "•••"
+
+// MarshalJSON writes a decision with the secret arguments of the change it
+// approves blanked (ShownArgs).
+func (d Decision) MarshalJSON() ([]byte, error) {
+	type plain Decision
+	shown := plain(d)
+	shown.ActionArgs = ShownArgs(d.ActionArgs)
+	return json.Marshal(shown)
+}
+
+// ShownArgs is a change's arguments kept by an approval as they are shown:
+// with each digest of a secret (DigestMark) blanked.
+func ShownArgs(raw json.RawMessage) json.RawMessage {
+	var args map[string]json.RawMessage
+	if json.Unmarshal(raw, &args) != nil {
+		return raw
+	}
+	blanked := false
+	for k, v := range args {
+		var s string
+		if json.Unmarshal(v, &s) == nil && strings.HasPrefix(s, DigestMark) {
+			args[k], blanked = json.RawMessage(`"`+Blanked+`"`), true
+		}
+	}
+	if !blanked {
+		return raw
+	}
+	shown, err := json.Marshal(args)
+	if err != nil {
+		return nil
+	}
+	return shown
+}
+
 // Option is one answer a decision offers.
 type Option struct {
 	ID          string `json:"id" db:"id"`

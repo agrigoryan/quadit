@@ -208,7 +208,7 @@ func New(ctx context.Context, cfg Config, st store.Store, files blob.Store, seal
 	if cfg.TakePicture == nil {
 		cfg.TakePicture = picture.Take
 	}
-	s := &Server{cfg: cfg, st: st, eng: engine.New(st, sealer.Seal), hub: hub.New(), files: files, disk: files, sealer: sealer, log: slog.New(requestIDs{cfg.Log.Handler()}),
+	s := &Server{cfg: cfg, st: st, eng: engine.New(st, sealer), hub: hub.New(), files: files, disk: files, sealer: sealer, log: slog.New(requestIDs{cfg.Log.Handler()}),
 		passwords: auth.NewPasswords(passwordsAtOnce), seen: map[string]int64{}, limits: newLimiter(), quit: make(chan struct{}),
 		outbound: outbound.Client(cfg.PrivateNetworks), origin: originOf(cfg.BaseURL),
 		previews: newTurns(previewsAtOnce), sheets: newTurns(sheetsAtOnce), pictures: newTurns(picturesAtOnce)}

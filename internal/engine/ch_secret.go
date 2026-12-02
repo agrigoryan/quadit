@@ -26,7 +26,7 @@ type secretArgs struct {
 	Description Opt[string] `json:"description"`
 	// Value is the secret itself. It is stored encrypted and is never
 	// returned by anything; leave it out to keep the one there.
-	Value Opt[string] `json:"value"`
+	Value Opt[string] `json:"value" quadit:"secret"`
 	// Hosts the secret may be sent to: "api.example.com", "*.example.com".
 	Hosts Opt[[]string] `json:"hosts"`
 	// Agents that may use it, by @handle; empty means every member.

@@ -68,6 +68,58 @@ func requiredTag(f reflect.StructField) (required, byHandler bool) {
 	return opts[0] == "required", slices.Contains(opts[1:], "handler")
 }
 
+// secretArgNames are the arguments of a change type that are secrets,
+// tagged quadit:"secret": an approval keeps a digest of each (digestSecrets).
+func secretArgNames(changeType string) []string {
+	h, ok := handlers[changeType]
+	if !ok {
+		return nil
+	}
+	var names []string
+	for i := range h.args.NumField() {
+		f := h.args.Field(i)
+		if slices.Contains(strings.Split(f.Tag.Get("quadit"), ","), "secret") {
+			name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// digestSecrets is a change's arguments with each secret one (secretArgNames,
+// in any case, as the decoder reads it) set to a keyed digest of it
+// (core.DigestMark): what an approval keeps, and what the change sent later
+// is compared by. One left empty stays as it is.
+func (e *Engine) digestSecrets(changeType string, raw json.RawMessage) (json.RawMessage, error) {
+	names := secretArgNames(changeType)
+	var args map[string]json.RawMessage
+	if len(names) == 0 || json.Unmarshal(raw, &args) != nil {
+		return raw, nil
+	}
+	digested := false
+	for k, v := range args {
+		var compact bytes.Buffer
+		if !slices.ContainsFunc(names, func(name string) bool { return strings.EqualFold(k, name) }) || json.Compact(&compact, v) != nil {
+			continue
+		}
+		if s := compact.String(); s == "null" || s == `""` {
+			continue
+		}
+		if e.secrets == nil {
+			return nil, errNoSealer
+		}
+		digest, err := json.Marshal(core.DigestMark + e.secrets.Digest(compact.String()))
+		if err != nil {
+			return nil, err
+		}
+		args[k], digested = digest, true
+	}
+	if !digested {
+		return raw, nil
+	}
+	return json.Marshal(args)
+}
+
 // argsRefusal says in a caller's words what was wrong with the arguments:
 // a field the change does not have, or a value of the wrong kind.
 func (c *cx) argsRefusal(v any, err error) error {

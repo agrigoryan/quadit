@@ -40,7 +40,7 @@ func TestARestoreBringsTheInstallSecretOrSaysItIsLost(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ := json.Marshal(map[string]string{"name": "DEPLOY_TOKEN", "value": "s3cr3t"})
-	if _, err := engine.New(st, sealer.Seal).Apply(ctx, ws.ID, engine.Actor{UserID: owner.UserID}, engine.Change{ID: id.New(), Type: "secret.set", Args: raw}); err != nil {
+	if _, err := engine.New(st, sealer).Apply(ctx, ws.ID, engine.Actor{UserID: owner.UserID}, engine.Change{ID: id.New(), Type: "secret.set", Args: raw}); err != nil {
 		t.Fatal(err)
 	}
 	st.Close()

@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/agrigoryan/quadit/internal/core"
@@ -24,15 +25,17 @@ type changesBody struct {
 var auditedPrefixes = []string{"member.", "agent.", "project.delete", "webhook.", "rule.", "integration.", "secret.", "workspace.update", "workspace.delete"}
 
 // auditArgs is a change's arguments as the audit log keeps them: what was
-// asked, with anything secret blanked out.
+// asked, with anything secret blanked out, in whatever case its name is
+// sent, as the change reads it in any.
 func auditArgs(raw json.RawMessage) any {
 	var args map[string]json.RawMessage
 	if json.Unmarshal(raw, &args) != nil {
 		return nil
 	}
-	for _, k := range []string{"secret", "value", "password", "token", "credentials", "private_key"} {
-		if v, ok := args[k]; ok && string(v) != `""` && string(v) != "null" {
-			args[k] = json.RawMessage(`"•••"`)
+	for k, v := range args {
+		secret := slices.ContainsFunc([]string{"secret", "value", "password", "token", "credentials", "private_key"}, func(name string) bool { return strings.EqualFold(k, name) })
+		if secret && string(v) != `""` && string(v) != "null" {
+			args[k] = json.RawMessage(`"` + core.Blanked + `"`)
 		}
 	}
 	return args

@@ -1094,3 +1094,59 @@ func TestARequestThatChangesSomethingIsHeldAsAChangeIs(t *testing.T) {
 		})
 	})
 }
+
+// TestASecretAnApprovalIsForIsKeptOnlyAsADigest: an agent asks to set a
+// vault secret and to add a webhook with its signing secret. The approval
+// keeps a keyed digest of each secret, so neither is in the decision, the
+// feed, the audit log or the database; the approval covers the change sent
+// with those secrets, in whatever case their names are written, and no
+// other.
+func TestASecretAnApprovalIsForIsKeptOnlyAsADigest(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Deploy"})
+		s.change(t, s.owner, "", "agent.create", M{"name": "Ops", "handle": "ops", "role": "admin", "scope": M{"needs_approval": []string{"secret.set", "webhook.create"}}})
+		var tok struct{ Token string }
+		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@ops"}, 201, &tok)
+		vault := M{"name": "DEPLOY_KEY", "Value": "vault-plain-1234"}
+		hook := M{"name": "out", "url": "https://example.com/hook", "SECRET": "whsec-plain-5678"}
+		ask := func(action string, args M) string {
+			return s.change(t, nil, tok.Token, "decision.open", M{"task": "SVA-1", "kind": "approval", "action": action, "args": args, "question": "May I?"})["ref"].(string)
+		}
+		vaultAsk, hookAsk := ask("secret.set", vault), ask("webhook.create", hook)
+		s.change(t, s.owner, "", "decision.pick", M{"id": vaultAsk, "outcome": "approved"})
+		s.change(t, s.owner, "", "decision.pick", M{"id": hookAsk, "outcome": "approved"})
+
+		use := func(typ string, args M, approval string, want int) {
+			t.Helper()
+			s.call(t, nil, tok.Token, "POST", w+"/changes", M{"id": id.New(), "type": typ, "args": args, "approval": approval}, want, nil)
+		}
+		use("secret.set", M{"name": "DEPLOY_KEY", "Value": "another-value"}, vaultAsk, 403)
+		use("secret.set", vault, vaultAsk, 200)
+		use("webhook.create", hook, hookAsk, 200)
+
+		for _, path := range []string{w + "/tasks/SVA-1", w + "/decisions?state=all", w + "/decisions?state=all&format=text", w + "/events?limit=500", w + "/audit", "/api/v1/admin/audit"} {
+			if out := s.call(t, s.owner, "", "GET", path, nil, 200, nil); strings.Contains(out, "plain-") {
+				t.Errorf("%s holds a secret: %s", path, out)
+			}
+		}
+		if out := s.call(t, s.owner, "", "GET", w+"/events?limit=500", nil, 200, nil); !strings.Contains(out, `"SECRET":"•••"`) {
+			t.Errorf("the approval does not show its secret blanked: %s", out)
+		}
+		for _, table := range []string{"decisions", "events", "audit_log"} {
+			err := st.Snapshot(t.Context(), func(snap store.Snapshot) error {
+				return snap.Dump(t.Context(), table, func(row map[string]any) error {
+					if raw, _ := json.Marshal(row); strings.Contains(string(raw), "plain-") {
+						t.Errorf("a row of %s holds a secret: %s", table, raw)
+					}
+					return nil
+				})
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+}

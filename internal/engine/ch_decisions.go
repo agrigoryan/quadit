@@ -76,8 +76,13 @@ func decisionOpen(c *cx, a decisionOpenArgs) error {
 	if err != nil {
 		return err
 	}
+	// The secrets the change is to be sent with are kept as digests only.
+	actionArgs, err := c.e.digestSecrets(a.Action, a.Args)
+	if err != nil {
+		return err
+	}
 	d := core.Decision{ID: did, WorkspaceID: c.ws, TaskID: t.ID, Kind: kind, Question: strings.TrimSpace(a.Question), Details: a.Details,
-		Action: a.Action, ActionArgs: a.Args, State: core.StateOpen, AskedID: asked, Recommendation: a.Recommendation,
+		Action: a.Action, ActionArgs: actionArgs, State: core.StateOpen, AskedID: asked, Recommendation: a.Recommendation,
 		CreatedBy: c.actor.UserID, CreatedAt: c.at, UpdatedAt: c.at}
 	if err := c.newOptions(&d, a); err != nil {
 		return err

@@ -56,8 +56,8 @@ import (
 type Engine struct {
 	st  store.Store
 	now func() time.Time
-	// seal encrypts a secret before it is stored; nil keeps none.
-	seal func(plain string) (string, error)
+	// secrets seals a secret before it is stored; nil keeps none.
+	secrets Secrets
 	// OnCommit, when set, is called after a write commits with the
 	// workspace and its new position in the feed. It runs on the goroutine
 	// that made the write, before Apply, Batch or System returns, so it
@@ -70,12 +70,21 @@ type Engine struct {
 	PrivateNetworks []netip.Prefix
 }
 
-// New returns an engine over st. seal encrypts a secret (a workspace
-// secret, an integration's token) before it is stored; an engine made with
-// a nil seal refuses every change that would store one, rather than store it
-// as sent.
-func New(st store.Store, seal func(plain string) (string, error)) *Engine {
-	return &Engine{st: st, now: time.Now, seal: seal}
+// Secrets keeps what changes give that is secret (a workspace secret, an
+// integration's token, a webhook's signing secret), with the install's key:
+// Seal encrypts one to be stored, and Digest gives a keyed digest of one,
+// by which an approval knows the change it covers without keeping the
+// secret.
+type Secrets interface {
+	Seal(plain string) (string, error)
+	Digest(plain string) string
+}
+
+// New returns an engine over st that keeps secrets with secrets. An engine
+// made with nil refuses every change that would store one, or an approval
+// for one, rather than store it as sent.
+func New(st store.Store, secrets Secrets) *Engine {
+	return &Engine{st: st, now: time.Now, secrets: secrets}
 }
 
 // errNoSealer refuses a secret to an engine made without a way to seal it.
@@ -83,10 +92,10 @@ var errNoSealer = errors.New("this engine was made without a way to encrypt secr
 
 // sealSecret encrypts a secret before it is stored.
 func (e *Engine) sealSecret(plain string) (string, error) {
-	if e.seal == nil {
+	if e.secrets == nil {
 		return "", errNoSealer
 	}
-	return e.seal(plain)
+	return e.secrets.Seal(plain)
 }
 
 // sealIfGiven is sealSecret for a secret that may be left empty: none is

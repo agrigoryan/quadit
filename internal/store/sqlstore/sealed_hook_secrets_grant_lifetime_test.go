@@ -214,3 +214,112 @@ func TestUpgradeEndsTokensWhoseMakerHasLeft(t *testing.T) {
 		})
 	}
 }
+
+// TestUpgradeBlanksTheSecretsAnApprovalKept: before version 37 an approval
+// kept the secrets of the change it was for, its events carried them, and
+// the audit log kept those whose names were not written in lower case. The
+// upgrade blanks each, in whatever case, and leaves the other arguments,
+// those of other changes and an empty secret as they were; an archive from
+// before comes out the same.
+func TestUpgradeBlanksTheSecretsAnApprovalKept(t *testing.T) {
+	for _, d := range []sqlstore.Dialect{sqlstore.SQLite, sqlstore.Postgres} {
+		t.Run(d.Name, func(t *testing.T) {
+			ctx := context.Background()
+			st := openWritableAt(t, d, 36)
+			e := engine.New(st, nil)
+			ws, owner, err := e.Bootstrap(ctx, engine.BootstrapArgs{OwnerName: "Aram", OwnerEmail: "aram@example.com", OwnerHandle: "aram", WorkspaceSlug: "games", WorkspaceName: "Games"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			must := func(err error) {
+				t.Helper()
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			actor := engine.Actor{UserID: owner.ID}
+			apply := func(typ string, args string) string {
+				res, err := e.Apply(ctx, ws.ID, actor, engine.Change{ID: id.New(), Type: typ, Args: json.RawMessage(args)})
+				must(err)
+				return res.Ref
+			}
+			apply("project.create", `{"key": "SVA", "name": "Samurai vs Alien"}`)
+			task := apply("task.create", `{"project": "SVA", "title": "Deploy"}`)
+			db := st.In(ws.ID)
+			seq := int64(1_000_000)
+			kept := map[string]string{
+				`{"name":"K","value":"v4lue","hosts":["a.example.com"]}`:                      `{"name":"K","value":"•••","hosts":["a.example.com"]}`,
+				`{"name":"K","Value":"v4lue","env":true,"n":2}`:                               `{"name":"K","Value":"•••","env":true,"n":2}`,
+				`{"name":"out","url":"https://example.com/h","SECRET":"whsec","events":null}`: `{"name":"out","url":"https://example.com/h","SECRET":"•••","events":null}`,
+				`{"name":"K","value":""}`:                                                     `{"name":"K","value":""}`,
+				`{"id":"SVA-1","secret":"not one"}`:                                           `{"id":"SVA-1","secret":"not one"}`,
+			}
+			actions := map[string]string{
+				`{"name":"K","value":"v4lue","hosts":["a.example.com"]}`:                      "secret.set",
+				`{"name":"K","Value":"v4lue","env":true,"n":2}`:                               "secret.set",
+				`{"name":"out","url":"https://example.com/h","SECRET":"whsec","events":null}`: "webhook.create",
+				`{"name":"K","value":""}`:                                                     "secret.set",
+				`{"id":"SVA-1","secret":"not one"}`:                                           "task.delete",
+			}
+			decisions, events := map[string]string{}, map[int64]string{}
+			for args, want := range kept {
+				dec := core.Decision{ID: id.New(), WorkspaceID: ws.ID, TaskID: task, Kind: core.DecisionApproval, Question: "May I?", Action: actions[args],
+					ActionArgs: json.RawMessage(args), State: core.StateOpen, Rank: "a", CreatedBy: owner.ID, CreatedAt: 1, UpdatedAt: 1}
+				must(db.Insert(ctx, dec))
+				decisions[dec.ID] = want
+				seq++
+				data, _ := json.Marshal(map[string]any{"row": map[string]any{"id": dec.ID, "action": dec.Action, "action_args": json.RawMessage(args)}})
+				must(db.Insert(ctx, core.Event{WorkspaceID: ws.ID, Seq: seq, At: 1, ActorID: owner.ID, ChangeID: id.New(), Type: "decision.opened",
+					EntityType: "decision", EntityID: dec.ID, ScopeType: "task", ScopeID: task, Data: data}))
+				events[seq] = want
+			}
+			audits := map[string]string{}
+			audit := func(action, data, want string) {
+				a := core.AuditEntry{ID: id.New(), At: 1, WorkspaceID: ws.ID, ActorID: owner.ID, Action: action, Data: json.RawMessage(data)}
+				must(st.Insert(ctx, a))
+				audits[a.ID] = want
+			}
+			audit("webhook.create", `{"name":"out","Secret":"whsec","url":"https://example.com/h"}`, `{"name":"out","Secret":"•••","url":"https://example.com/h"}`)
+			audit("secret.set", `{"name":"K","VALUE":"v4lue"}`, `{"name":"K","VALUE":"•••"}`)
+			audit("setting.changed", `{"Value":true}`, `{"Value":true}`)
+
+			upgrade(t, st)
+
+			check := func(t *testing.T) {
+				t.Helper()
+				for did, want := range decisions {
+					var dec core.Decision
+					must(db.Get(ctx, &dec, store.Eq("id", did)))
+					sameJSONAs(t, dec.ActionArgs, want)
+				}
+				for s, want := range events {
+					var ev core.Event
+					must(db.Get(ctx, &ev, store.Eq("seq", s)))
+					var data struct {
+						Row struct {
+							ActionArgs json.RawMessage `json:"action_args"`
+						} `json:"row"`
+					}
+					must(json.Unmarshal(ev.Data, &data))
+					sameJSONAs(t, data.Row.ActionArgs, want)
+				}
+				for aid, want := range audits {
+					var a core.AuditEntry
+					must(st.Get(ctx, &a, store.Eq("id", aid)))
+					sameJSONAs(t, a.Data, want)
+				}
+			}
+			check(t)
+
+			t.Run("an older archive", func(t *testing.T) {
+				did := id.New()
+				must(st.Load(ctx, "decisions", []map[string]any{{"id": did, "workspace_id": ws.ID, "task_id": task, "kind": core.DecisionApproval, "question": "May I?",
+					"action": "secret.set", "action_args": map[string]any{"name": "K", "value": "older"}, "state": core.StateOpen, "rank": "b",
+					"created_by": owner.ID, "created_at": 1, "updated_at": 1}}))
+				must(st.UpgradeLoaded(ctx, 36))
+				decisions[did] = `{"name":"K","value":"•••"}`
+				check(t)
+			})
+		})
+	}
+}

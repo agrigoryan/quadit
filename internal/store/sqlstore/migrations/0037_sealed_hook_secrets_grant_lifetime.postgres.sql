@@ -9,3 +9,26 @@ WHERE revoked_at IS NULL AND created_by <> user_id AND (
     created_by IN (SELECT id FROM users WHERE disabled_at IS NOT NULL OR deleted_at IS NOT NULL)
     OR NOT EXISTS (SELECT 1 FROM members m WHERE m.workspace_id = api_tokens.workspace_id AND m.user_id = api_tokens.created_by
         AND m.removed_at IS NULL AND m.suspended_at IS NULL));
+-- An approval kept the arguments of the change it was for as they were
+-- sent, and its events carried them: a secret's value, a webhook's or an
+-- integration's secret with them. From this version it keeps a keyed
+-- digest of each. Those of before are blanked, in whatever case their
+-- names were sent: an approval still open for one no longer matches its
+-- change, and is asked again. The audit log blanked those names only as
+-- written in lower case; the others are blanked now.
+UPDATE decisions SET action_args = (SELECT jsonb_object_agg(j.key, CASE
+        WHEN lower(j.key) = (CASE decisions.action WHEN 'secret.set' THEN 'value' ELSE 'secret' END) AND j.value NOT IN ('null'::jsonb, '""'::jsonb) THEN '"•••"'::jsonb
+        ELSE j.value END)
+    FROM jsonb_each(decisions.action_args) j)
+WHERE action IN ('secret.set', 'webhook.create', 'webhook.update', 'integration.create', 'integration.update') AND jsonb_typeof(action_args) = 'object' AND action_args <> '{}'::jsonb;
+UPDATE events SET data = jsonb_set(data, '{row,action_args}', (SELECT jsonb_object_agg(j.key, CASE
+        WHEN lower(j.key) = (CASE events.data #>> '{row,action}' WHEN 'secret.set' THEN 'value' ELSE 'secret' END) AND j.value NOT IN ('null'::jsonb, '""'::jsonb) THEN '"•••"'::jsonb
+        ELSE j.value END)
+    FROM jsonb_each(events.data #> '{row,action_args}') j))
+WHERE entity_type = 'decision' AND data #>> '{row,action}' IN ('secret.set', 'webhook.create', 'webhook.update', 'integration.create', 'integration.update')
+    AND jsonb_typeof(data #> '{row,action_args}') = 'object' AND data #> '{row,action_args}' <> '{}'::jsonb;
+UPDATE audit_log SET data = (SELECT jsonb_object_agg(j.key, CASE
+        WHEN lower(j.key) IN ('secret', 'value', 'password', 'token', 'credentials', 'private_key') AND j.value NOT IN ('null'::jsonb, '""'::jsonb) THEN '"•••"'::jsonb
+        ELSE j.value END)
+    FROM jsonb_each(audit_log.data) j)
+WHERE (action LIKE 'webhook.%' OR action LIKE 'integration.%' OR action LIKE 'secret.%') AND jsonb_typeof(data) = 'object' AND data <> '{}'::jsonb;

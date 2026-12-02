@@ -19,8 +19,8 @@ type webhookCreateArgs struct {
 	ID         string   `json:"id"`
 	Name       string   `json:"name"`
 	URL        string   `json:"url" quadit:"required,handler"`
-	Secret     string   `json:"secret"`      // signs each delivery; made by the caller so it can be shown once, and stored sealed
-	EventTypes []string `json:"event_types"` // empty = every event
+	Secret     string   `json:"secret" quadit:"secret"` // signs each delivery; made by the caller so it can be shown once, and stored sealed
+	EventTypes []string `json:"event_types"`            // empty = every event
 	Project    string   `json:"project"`
 	// For, when set, sends only what lands in this member's inbox: the
 	// push way to wake an agent.
@@ -80,7 +80,7 @@ type webhookUpdateArgs struct {
 	ID         string        `json:"id" quadit:"required"`
 	Name       Opt[string]   `json:"name"`
 	URL        Opt[string]   `json:"url"`
-	Secret     Opt[string]   `json:"secret"`
+	Secret     Opt[string]   `json:"secret" quadit:"secret"`
 	EventTypes Opt[[]string] `json:"event_types"`
 	Project    Opt[string]   `json:"project"`
 	For        Opt[string]   `json:"for"`

@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -176,18 +177,32 @@ func NewAPIToken() (token, prefix string) {
 }
 
 // Sealer encrypts secrets kept in the database (integration tokens, mail
-// passwords) with the install's key.
-type Sealer struct{ aead cipher.AEAD }
+// passwords) with the install's key, and digests those that are only
+// compared.
+type Sealer struct {
+	aead      cipher.AEAD
+	digestKey []byte
+}
 
 // NewSealer derives a sealer from the install secret.
 func NewSealer(secret []byte) (*Sealer, error) {
 	key := sha256.Sum256(append([]byte("quadit seal v1\n"), secret...))
+	digestKey := sha256.Sum256(append([]byte("quadit digest v1\n"), secret...))
 	block, err := aes.NewCipher(key[:])
 	if err != nil {
 		return nil, err
 	}
 	aead, err := cipher.NewGCM(block)
-	return &Sealer{aead: aead}, err
+	return &Sealer{aead: aead, digestKey: digestKey[:]}, err
+}
+
+// Digest is a keyed digest of plain: the same for the same plain, and
+// without the install's key no way to find a plain that gives it, however
+// short or guessable plain is.
+func (s *Sealer) Digest(plain string) string {
+	mac := hmac.New(sha256.New, s.digestKey)
+	mac.Write([]byte(plain))
+	return hex.EncodeToString(mac.Sum(nil))
 }
 
 // Seal encrypts plain. The result is safe to store as text.

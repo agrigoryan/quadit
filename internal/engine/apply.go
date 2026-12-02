@@ -424,8 +424,8 @@ func (c *cx) checkApproval() error {
 		need.Code, need.Message = CodeForbidden, "that approval was declined"
 	case approval.ActionUsedAt != 0:
 		need.Message = "that approval was already used; an approval covers one change, once. Ask again for this one"
-	case !sameArgs(approval.ActionArgs, c.change.Args):
-		need.Message = "that approval was given for different arguments (" + string(approval.ActionArgs) + "); it covers that change and no other. Ask again for this one"
+	case !c.approvedArgs(approval):
+		need.Message = "that approval was given for different arguments (" + string(core.ShownArgs(approval.ActionArgs)) + "); it covers that change and no other. Ask again for this one"
 	case approval.ApproverProjects == nil:
 		need.Message = "that approval was given before approvals kept which projects their giver could reach, so how far it reaches is unknown; ask again for this one"
 	default:
@@ -456,6 +456,13 @@ func (c *cx) checkApproval() error {
 		return c.emit(event{seq: seq, typ: "decision.updated", entity: "decision", entityID: approval.ID, place: inTask(t), data: core.EventData{ID: approval.ID, Changes: map[string]core.FieldChange{"action_used_at": {To: c.at}}}})
 	}
 	return need
+}
+
+// approvedArgs reports whether the change is sent with the arguments the
+// approval was given for, its secrets compared by their digests.
+func (c *cx) approvedArgs(approval core.Decision) bool {
+	sent, err := c.e.digestSecrets(c.change.Type, c.change.Args)
+	return err == nil && sameArgs(approval.ActionArgs, sent)
 }
 
 // sameArgs reports whether two sets of change arguments say the same thing,

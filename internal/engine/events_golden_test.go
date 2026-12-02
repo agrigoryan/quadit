@@ -113,7 +113,7 @@ func TestQuietEveryEvent(t *testing.T) {
 func eventScenario(t *testing.T, st store.Store, quiet bool) (evs []core.Event, applied map[string]bool) {
 	ctx := context.Background()
 	// The scenario keeps secrets too; sealing is not what it is about.
-	e := New(st, func(plain string) (string, error) { return plain, nil })
+	e := New(st, openSecrets{})
 	clock := time.Date(2026, 1, 5, 9, 0, 0, 0, time.UTC)
 	e.now = func() time.Time {
 		clock = clock.Add(time.Second)
@@ -472,3 +472,10 @@ func numbered(evs []core.Event) []string {
 }
 
 var uuidish = regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
+
+// openSecrets keeps secrets as they are, for a scenario that is not about
+// sealing them.
+type openSecrets struct{}
+
+func (openSecrets) Seal(plain string) (string, error) { return plain, nil }
+func (openSecrets) Digest(plain string) string        { return "d(" + plain + ")" }

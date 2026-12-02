@@ -127,7 +127,7 @@ var uuidLike = regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 // missingScenario sends every change type once, probing each first.
 func missingScenario(t *testing.T, st store.Store) *probes {
 	ctx := context.Background()
-	e := engine.New(st, func(plain string) (string, error) { return plain, nil })
+	e := engine.New(st, openSecrets{})
 	ws, owner, err := e.Bootstrap(ctx, engine.BootstrapArgs{OwnerName: "Aram", OwnerEmail: "aram-missing@example.com",
 		OwnerHandle: "aram", WorkspaceSlug: "missing", WorkspaceName: "Missing"})
 	if err != nil {
@@ -380,3 +380,9 @@ func wrongValue(typ string) (any, bool) {
 	}
 	return nil, false
 }
+
+// openSecrets keeps secrets as they are, for a test that reads none back.
+type openSecrets struct{}
+
+func (openSecrets) Seal(plain string) (string, error) { return plain, nil }
+func (openSecrets) Digest(plain string) string        { return plain }
