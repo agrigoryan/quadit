@@ -30,6 +30,10 @@ type attachArgs struct {
 }
 
 // attach links an uploaded file to a subject. task may be zero for docs.
+// The file must be one the actor uploaded: attaching shows it to whoever
+// may see the subject, so a file id learned elsewhere (one on a private
+// page, or a task of a project some may not read) is not a way to pass it
+// on, and is answered as not there.
 func (c *cx) attach(a attachArgs, subjectType, subjectID string, t core.Task) (core.Attachment, error) {
 	var at core.Attachment
 	aid, err := newID("attachments.id", a.ID)
@@ -39,6 +43,11 @@ func (c *cx) attach(a attachArgs, subjectType, subjectID string, t core.Task) (c
 	f, err := loadLive[core.File](c, "file", "file", a.File)
 	if err != nil {
 		return at, err
+	}
+	if f.UploadedBy != c.actor.UserID && !c.system {
+		e := notFound("upload of yours", a.File)
+		e.Field = "file"
+		return at, e
 	}
 	if f.State != core.FileReady {
 		return at, conflictErr("file %s is still uploading", f.Name)

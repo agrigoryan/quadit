@@ -109,7 +109,7 @@ var tools = []tool{
 			"headers": headers(`JSON object, e.g. {"Authorization": "Bearer {{secret}}"}`), "body": text("request body, as text"),
 			"approval": text(`for a method other than GET, when I must ask first: an approved decision for secret.send whose args are this whole request as written, {"name", "method", "url", "headers", "body"} with {{secret}} left in (the refusal gives them); a request with another body or header needs its own`)},
 		Run: toolSecretRequest},
-	{Name: "upload", Desc: "Store a file and get its id and address. A large file goes in parts: first name, size and the first part; then id, offset and the next part, until the answer says ready. Attach it with change attachment.add {file, task|comment|decision|option}, or name it in comment.create {attachments:[{file}]}.",
+	{Name: "upload", Desc: "Store a file and get its id and address. A large file goes in parts: first name, size and the first part; then id, offset and the next part, until the answer says ready. Attach it with change attachment.add {file, task|comment|decision|option}, or name it in comment.create or task.create {attachments:[{file}]}.",
 		Props: map[string]arg{"name": text("file name with its extension"), "text": text("the content, as text"), "base64": text("or the content, base64-encoded"),
 			"size": integer("for a large file sent in parts: its total size in bytes, with the first part in base64"), "id": text("later parts: the file id the first answer gave"), "offset": integer("later parts: bytes received so far")},
 		Run: toolUpload},

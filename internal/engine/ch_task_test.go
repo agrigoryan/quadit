@@ -1,9 +1,11 @@
 package engine_test
 
 import (
+	"context"
 	"errors"
 	"testing"
 
+	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
@@ -67,5 +69,82 @@ func TestATakenNumberAndAnIDInUseSayWhichTheyAre(t *testing.T) {
 		if e := w.refused(engine.CodeConflict, w.owner.ID, "task.create", M{"id": made, "project": "SVA", "title": "Boss art"}); e.Reason != engine.ReasonInUse {
 			t.Fatalf("an id in use gives the reason %q, want %q", e.Reason, engine.ReasonInUse)
 		}
+	})
+}
+
+// TestATaskIsMadeWithItsFilesAndLinks: task.create attaches the files and
+// sets the links it is given in the same change, so a task never exists
+// without them, and a create refused for one of them leaves nothing behind.
+func TestATaskIsMadeWithItsFilesAndLinks(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		ctx := context.Background()
+		w := newWorld(t, st)
+		bob := w.person("bob")
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		sketch := w.uploaded(w.owner.ID, "sketch.png", "image/png", 3)
+		notes := w.uploaded(w.owner.ID, "notes.txt", "text/plain", 5)
+		bobs := w.uploaded(bob, "bob.png", "image/png", 3)
+		attachedTo := func(fileID string) []core.Attachment {
+			t.Helper()
+			var atts []core.Attachment
+			if err := w.db().List(ctx, &atts, store.Where(store.Eq("file_id", fileID))); err != nil {
+				t.Fatal(err)
+			}
+			return atts
+		}
+		madeNamed := func(title string) int {
+			t.Helper()
+			n, err := w.db().Count(ctx, "tasks", store.Eq("title", title))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return n
+		}
+
+		t.Run("the files and links come with it", func(t *testing.T) {
+			made := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Boss design",
+				"attachments": []M{{"file": sketch}, {"file": notes}},
+				"links":       []M{{"url": "https://example.com/boss", "title": "Sketches"}}}).Ref
+			for _, f := range []string{sketch, notes} {
+				atts := attachedTo(f)
+				if len(atts) != 1 || atts[0].SubjectType != "task" || atts[0].SubjectID != made || atts[0].TaskID != made {
+					t.Fatalf("file %s is attached as %+v, want once, to the task", f, atts)
+				}
+			}
+			var links []core.TaskLink
+			if err := w.db().List(ctx, &links, store.Where(store.Eq("task_id", made))); err != nil {
+				t.Fatal(err)
+			}
+			if len(links) != 1 || links[0].Kind != core.LinkURL || links[0].URL != "https://example.com/boss" || links[0].Title != "Sketches" {
+				t.Fatalf("the task's links are %+v", links)
+			}
+		})
+
+		t.Run("someone else's upload is refused, and nothing is made", func(t *testing.T) {
+			fresh := w.uploaded(w.owner.ID, "fresh.png", "image/png", 3)
+			e := w.refused(engine.CodeNotFound, w.owner.ID, "task.create", M{"project": "SVA", "title": "Boss art",
+				"attachments": []M{{"file": fresh}, {"file": bobs}}})
+			if e.Field != "file" {
+				t.Errorf("the refusal names %q, want file", e.Field)
+			}
+			if n := madeNamed("Boss art"); n != 0 {
+				t.Errorf("%d tasks were made", n)
+			}
+			if atts := attachedTo(fresh); len(atts) != 0 {
+				t.Errorf("the caller's own file was attached all the same: %+v", atts)
+			}
+		})
+
+		t.Run("a link it cannot take refuses the create", func(t *testing.T) {
+			e := w.refused(engine.CodeInvalid, w.owner.ID, "task.create", M{"project": "SVA", "title": "Boss music",
+				"links": []M{{"title": "nowhere"}}})
+			if e.Field != "url" {
+				t.Errorf("the refusal names %q, want url", e.Field)
+			}
+			if n := madeNamed("Boss music"); n != 0 {
+				t.Errorf("%d tasks were made", n)
+			}
+		})
 	})
 }

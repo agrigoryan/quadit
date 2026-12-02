@@ -48,6 +48,18 @@ type taskCreateArgs struct {
 	// Number gives the task this number instead of the next one, so an
 	// import keeps SVA-12 as SVA-12. For admins; the number must be free.
 	Number int `json:"number"`
+	// Attachments are files the caller uploaded, and Links web addresses,
+	// that the task comes with: each is made as attachment.add or link.set
+	// makes it, in the same change, so one refused refuses the task.
+	Attachments []attachArgs   `json:"attachments"`
+	Links       []taskLinkArgs `json:"links"`
+}
+
+// taskLinkArgs is a web address a new task links to, under a title of its
+// own if one is given.
+type taskLinkArgs struct {
+	URL   string `json:"url"`
+	Title string `json:"title"`
 }
 
 // taskCreate makes a task. The checks run in this order, and the first thing
@@ -210,6 +222,18 @@ func taskCreate(c *cx, a taskCreateArgs) error {
 	}
 	if err := c.afterTaskText(t); err != nil {
 		return err
+	}
+
+	// What it comes with: on the task, whatever else an attachment names.
+	for _, aa := range a.Attachments {
+		if err := c.applyNested("attachment.add", attachArgs{ID: aa.ID, File: aa.File, Role: aa.Role, Caption: aa.Caption, Task: t.ID}); err != nil {
+			return err
+		}
+	}
+	for _, l := range a.Links {
+		if err := c.applyNested("link.set", linkSetArgs{Task: t.ID, Kind: core.LinkURL, URL: l.URL, Title: l.Title}); err != nil {
+			return err
+		}
 	}
 
 	// The decision the template opens on it.

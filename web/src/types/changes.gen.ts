@@ -589,6 +589,8 @@ export interface Changes {
     template?: string;
     handoff_limit?: number;
     number?: number;
+    attachments?: AttachArgs[];
+    links?: TaskLinkArgs[];
   };
   "task.delete": {
     id: string;
@@ -819,4 +821,9 @@ export interface ScopeArgs {
   projects?: string[];
   read_only?: boolean | null;
   needs_approval?: string[];
+}
+
+export interface TaskLinkArgs {
+  url?: string;
+  title?: string;
 }

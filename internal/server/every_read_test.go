@@ -334,11 +334,17 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 	change(owner, "", "link.remove", M{"id": rw.id("link removed")})
 
 	// Decisions, comments and files.
-	file := func(name, body string) string {
+	// uploadAs uploads a file as the caller of token (the owner for none):
+	// a file is attached by whoever uploaded it.
+	uploadAs := func(token, name, body string) string {
 		t.Helper()
 		var f struct{ ID, State string }
 		time.Sleep(2 * time.Millisecond)
-		s.call(t, owner, "", "POST", w+"/files?name="+name, []byte(body), 201, &f)
+		hc := owner
+		if token != "" {
+			hc = nil
+		}
+		s.call(t, hc, token, "POST", w+"/files?name="+name, []byte(body), 201, &f)
 		if f.State != "ready" {
 			t.Fatalf("upload of %s = %+v", name, f)
 		}
@@ -346,6 +352,7 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 		rw.n.name(f.ID, "file "+name)
 		return f.ID
 	}
+	file := func(name, body string) string { t.Helper(); return uploadAs("", name, body) }
 	// option is the id of a decision's nth option, which a comment or a file
 	// on it is given by.
 	option := func(task, decision string, n int) string {
@@ -379,7 +386,7 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 	change(owner, "", "decision.delete", M{"id": rw.id("decision OPS removed")})
 	do("comment SVA-1 owner", "comment.create", M{"task": "SVA-1", "body": "@bea no rings please."})
 	as(rw.artist, "comment SVA-1 result", "comment.create", M{"task": "SVA-1", "body": "Drew the burst.", "kind": "result",
-		"evidence": M{"checked": "at 1x and 2x", "measured": "12 frames", "not_verified": "on a phone"}, "attachments": []M{{"file": file("burst.txt", "a burst"), "role": "after"}}})
+		"evidence": M{"checked": "at 1x and 2x", "measured": "12 frames", "not_verified": "on a phone"}, "attachments": []M{{"file": uploadAs(rw.artist, "burst.txt", "a burst"), "role": "after"}}})
 	do("comment OPS-1 owner", "comment.create", M{"task": "OPS-1", "body": "@cy check the vault first."})
 	as(rw.ops, "comment OPS-1 ops", "comment.create", M{"task": "OPS-1", "body": "Rotated the first ten.", "decision": rw.id("decision OPS-1 vault"), "option": option("OPS-1", "decision OPS-1 vault", 1)})
 	do("comment removed", "comment.create", M{"task": "SVA-1", "body": "Said by mistake."})

@@ -608,6 +608,7 @@ change status.update arg name
 change status.update arg rank
 change task.create
 change task.create arg assignee
+change task.create arg attachments
 change task.create arg cycle
 change task.create arg description
 change task.create arg due_on
@@ -617,6 +618,7 @@ change task.create arg handoff_limit
 change task.create arg id
 change task.create arg keep_estimate
 change task.create arg labels
+change task.create arg links
 change task.create arg milestone
 change task.create arg number
 change task.create arg parent

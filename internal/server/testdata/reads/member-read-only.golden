@@ -196,7 +196,7 @@ source.update (admin): id, root, title, repo, branch, subdir, authority, write_m
 status.create (admin): id, project (required), name (required), category (required), color, rank
 status.delete (admin): id (required), move_to
 status.update (admin): id (required), name, category, color, rank, is_default
-task.create (member): id, project, title, description, status, priority, assignee, waiting_on, waiting_on_note, parent, epic, milestone, cycle, estimate, keep_estimate, labels, due_on, rank, template, handoff_limit, number
+task.create (member): id, project, title, description, status, priority, assignee, waiting_on, waiting_on_note, parent, epic, milestone, cycle, estimate, keep_estimate, labels, due_on, rank, template, handoff_limit, number, attachments, links
 task.delete (member): id (required)
 task.move (member): id (required), project (required)
 task.release (member): id (required)
@@ -215,7 +215,7 @@ webhook.delete (admin): id (required)
 webhook.update (admin): id (required), name, url, secret, event_types, project, for, active
 workspace.delete (owner): confirm (required)
 workspace.update (admin): name, icon, settings
-surface: 3.4 (within 3.x nothing is removed or renamed)
+surface: 3.5 (within 3.x nothing is removed or renamed)
 
 === GET /api/v1/version
 200
@@ -225,7 +225,7 @@ surface: 3.4 (within 3.x nothing is removed or renamed)
   "inset": 1
  },
  "name": "quadit",
- "surface": "3.4",
+ "surface": "3.5",
  "version": "test"
 }
 
@@ -4312,7 +4312,7 @@ How many phases?
     "sha256": "a46aedb8774401126bfb41d83796be3fca39150bf2aa3db46bacfed57b017eb3",
     "size": 7,
     "state": "ready",
-    "uploaded_by": "<@aram>",
+    "uploaded_by": "<@artist>",
     "url": "http://quadit.test/f/<file burst.txt>/burst.txt"
    },
    "file_id": "<file burst.txt>",
@@ -5959,7 +5959,7 @@ seq: 281
        "sha256": "a46aedb8774401126bfb41d83796be3fca39150bf2aa3db46bacfed57b017eb3",
        "size": 7,
        "state": "ready",
-       "uploaded_by": "<@aram>",
+       "uploaded_by": "<@artist>",
        "url": "/f/<file burst.txt>/burst.txt"
       },
       "file_id": "<file burst.txt>",
@@ -12549,7 +12549,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
        "sha256": "a46aedb8774401126bfb41d83796be3fca39150bf2aa3db46bacfed57b017eb3",
        "size": 7,
        "state": "ready",
-       "uploaded_by": "<@aram>",
+       "uploaded_by": "<@artist>",
        "url": "/f/<file burst.txt>/burst.txt"
       },
       "file_id": "<file burst.txt>",
@@ -23511,7 +23511,7 @@ duplicates  task=<task OPS-2>  related_task=<task SVA-3>  id=<relation OPS-2 dup
     "sha256": "a46aedb8774401126bfb41d83796be3fca39150bf2aa3db46bacfed57b017eb3",
     "size": 7,
     "state": "ready",
-    "uploaded_by": "<@aram>",
+    "uploaded_by": "<@artist>",
     "url": "http://quadit.test/f/<file burst.txt>/burst.txt"
    },
    "file_id": "<file burst.txt>",
@@ -24689,7 +24689,7 @@ nothing
     "sha256": "a46aedb8774401126bfb41d83796be3fca39150bf2aa3db46bacfed57b017eb3",
     "size": 7,
     "state": "ready",
-    "uploaded_by": "<@aram>",
+    "uploaded_by": "<@artist>",
     "url": "http://quadit.test/f/<file burst.txt>/burst.txt"
    },
    "file_id": "<file burst.txt>",
@@ -30451,7 +30451,7 @@ the nights
  "sha256": "a46aedb8774401126bfb41d83796be3fca39150bf2aa3db46bacfed57b017eb3",
  "size": 7,
  "state": "ready",
- "uploaded_by": "<@aram>",
+ "uploaded_by": "<@artist>",
  "url": "http://quadit.test/f/<file burst.txt>/burst.txt"
 }
 
@@ -31206,7 +31206,7 @@ id: 153
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #181>","data":{"key":"SVA-1","row":{"author_id":"<@aram>","body":"@bea no rings please.","created_at":1700000000000,"created_seq":153,"id":"<comment SVA-1 owner>","kind":"comment","subject_id":"<task SVA-1>","subject_type":"task","task_id":"<task SVA-1>","updated_seq":153}},"entity_id":"<comment SVA-1 owner>","entity_type":"comment","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":153,"type":"comment.created"}
 
 id: 156
-data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #182>","data":{"attachments":[{"created_at":1700000000000,"created_by":"<@artist>","file":{"content_type":"text/plain; charset=utf-8","created_at":1700000000000,"id":"<file burst.txt>","name":"burst.txt","received":7,"sha256":"a46aedb8774401126bfb41d83796be3fca39150bf2aa3db46bacfed57b017eb3","size":7,"state":"ready","uploaded_by":"<@aram>","url":"/f/<file burst.txt>/burst.txt"},"file_id":"<file burst.txt>","id":"<id #174>","rank":"00000000sg","role":"after","subject_id":"<comment SVA-1 result>","subject_type":"comment","task_id":"<task SVA-1>"}],"key":"SVA-1","row":{"author_id":"<@artist>","body":"Drew the burst.","created_at":1700000000000,"created_seq":156,"evidence":{"checked":"at 1x and 2x","measured":"12 frames","not_verified":"on a phone"},"id":"<comment SVA-1 result>","kind":"result","subject_id":"<task SVA-1>","subject_type":"task","task_id":"<task SVA-1>","updated_seq":156}},"entity_id":"<comment SVA-1 result>","entity_type":"comment","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":156,"type":"comment.created"}
+data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #182>","data":{"attachments":[{"created_at":1700000000000,"created_by":"<@artist>","file":{"content_type":"text/plain; charset=utf-8","created_at":1700000000000,"id":"<file burst.txt>","name":"burst.txt","received":7,"sha256":"a46aedb8774401126bfb41d83796be3fca39150bf2aa3db46bacfed57b017eb3","size":7,"state":"ready","uploaded_by":"<@artist>","url":"/f/<file burst.txt>/burst.txt"},"file_id":"<file burst.txt>","id":"<id #174>","rank":"00000000sg","role":"after","subject_id":"<comment SVA-1 result>","subject_type":"comment","task_id":"<task SVA-1>"}],"key":"SVA-1","row":{"author_id":"<@artist>","body":"Drew the burst.","created_at":1700000000000,"created_seq":156,"evidence":{"checked":"at 1x and 2x","measured":"12 frames","not_verified":"on a phone"},"id":"<comment SVA-1 result>","kind":"result","subject_id":"<task SVA-1>","subject_type":"task","task_id":"<task SVA-1>","updated_seq":156}},"entity_id":"<comment SVA-1 result>","entity_type":"comment","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":156,"type":"comment.created"}
 
 id: 158
 data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #182>","data":{"changes":{"waiting_on_note":{"from":"answer: How many phases?","to":"review the result"}},"id":"<task SVA-1>","key":"SVA-1"},"entity_id":"<task SVA-1>","entity_type":"task","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":158,"type":"task.updated"}
