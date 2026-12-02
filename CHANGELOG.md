@@ -25,6 +25,24 @@ What changed in each release of Quadit, newest first. The format follows [Keep a
 - The server's log names a failed request by its route, never its path, which could hold an invitation's token.
 - A file is attached, on a task, a comment, a decision or a page, only by whoever uploaded it, by an admin who may read every project (unless it is on a page hidden from them), or from a template that holds it: another's upload is answered as not there, so a file's id learned elsewhere does not show it to more people. A template takes only files its maker may attach.
 
+### Security
+
+- A repository source syncs only with an https, http or ssh address whose host is public, checked when the source is made or its address changed and again before each sync. A path on the server's disk, a `file://` address, or a host on the machine itself or a private network is for sources an install admin made (and, on a change of address, changes). An address, branch or folder starting with `-` is refused, git is never let use any other transport, and a page file is measured before it is read. A source a non-admin made earlier with such an address stops syncing and says why.
+- Signing in with Google, GitHub or another provider finishes only in the browser that started it, and connects the provider to whoever is signed in there; it goes back only to a page of the app.
+- Checking a password runs a few at a time across the server, and the confirmations of changing the sign-in address or password, turning codes off and renewing recovery codes are limited per person. The sign-in address changes only from a signed-in browser, not with a token.
+- A person who may only read cannot make a token that writes for an agent they answer for, nor let an MCP client work as it. Revoking a token is a write. The tokens and MCP grants a person made for agents end when they are removed or suspended, or their account is disabled; an MCP grant made as an agent before this release asks its person to let it in once more.
+- An MCP client's grant ends 90 days after the person let it in, however often it was renewed; it is then asked for again.
+- Image previews, video stills and pictures of pages are made two at a time, the rest waiting their turn, and ffmpeg reads only the uploaded file.
+- An Orbit import keeps each file in its own folder and refuses one larger than the install takes; an import's reads stop when its request does, and an import reads only an export its admin may see.
+- The Postgres Compose file holds no working passwords: it refuses to start until `deploy/.env` gives them ([install](docs/install.md#docker)).
+- The audit log's CSV export gives spreadsheets text, never a formula to run.
+- `/metrics` without a token is limited per address like the other calls that need no sign-in, and the metrics token is stored encrypted and never shown in the settings or the audit log. The token endpoint for MCP clients and GitHub's webhook are limited per address too.
+- Every server lets go of a connection idle between requests.
+- Where the install requires two steps, a person's last passkey cannot be removed when it is their only second step.
+- An MCP client is sent back only to an https address or to one on the person's own computer (`http://localhost`, `127.0.0.1` or `[::1]`); one registered with an app's own scheme registers again.
+- A person has push notifications on in at most 20 browsers; a new one past that forgets the oldest.
+- Webhook secrets and GitHub integrations' webhook secrets are stored encrypted with the install's secret (migration 0037 marks the ones there, and the server encrypts them when it starts). The vault blanks a secret in URL-safe and unpadded base64 too.
+
 ## [0.11.0] - 2026-12-01
 
 The server upgrades its database when it starts (migrations 0035 and 0036), copying it first. 0036 adds the workspace's own emoji. 0035 gives epics a priority and lets comments, links and inbox items be on an epic; on SQLite it makes the comments and links tables again, with every row kept. The events of epics and their milestones, which were the project's, become the epic's own timeline (`scope_type: epic`).
