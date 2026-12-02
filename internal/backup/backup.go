@@ -583,10 +583,8 @@ func readable(ctx context.Context, st store.Store, made madeBy) error {
 // what it sealed opens only if the install's secret is the one that
 // sealed it.
 func Restore(ctx context.Context, st store.Store, files blob.Store, sealer *auth.Sealer, archive io.ReadSeeker) (Manifest, error) {
-	if n, err := st.Count(ctx, "users"); err != nil {
+	if err := empty(ctx, st); err != nil {
 		return Manifest{}, err
-	} else if n > 0 {
-		return Manifest{}, errors.New("this database already has data; a full restore goes into an empty one (to bring back one task or page, name it)")
 	}
 	keyChecked := false
 	m, err := check(archive, func(made madeBy) error {
@@ -641,6 +639,30 @@ func Restore(ctx context.Context, st store.Store, files blob.Store, sealer *auth
 		return m, err
 	}
 	return m, nil
+}
+
+// ownHousekeeping are the tables a server writes on its own before anyone
+// sets the install up: its queue of jobs (the daily emptying of the trash)
+// and its rate counts. A server that ran before a restore leaves rows in
+// them, and the install is still empty.
+var ownHousekeeping = []string{"jobs", "rate_counters"}
+
+// empty refuses a database that holds anything but ownHousekeeping: what a
+// restore loads would be mixed in with it.
+func empty(ctx context.Context, st store.Store) error {
+	for _, t := range store.Tables() {
+		if slices.Contains(ownHousekeeping, t.Name) {
+			continue
+		}
+		n, err := st.Count(ctx, t.Name)
+		if err != nil {
+			return err
+		}
+		if n > 0 {
+			return fmt.Errorf("this database already has data (%d rows of %s); a full restore goes into an empty one (to bring back one task or page, name it)", n, t.Name)
+		}
+	}
+	return nil
 }
 
 // load loads one member of an archive that holds a table's rows.

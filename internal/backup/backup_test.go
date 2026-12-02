@@ -718,3 +718,40 @@ func TestBringingOneItemBackChecksTheArchiveFirst(t *testing.T) {
 		}
 	})
 }
+
+// TestAFullRestoreGoesIntoAnEmptyDatabaseOnly: a database that holds
+// anything, people or not, is refused before anything is written; one that
+// holds only what a server writes on its own before setup is empty.
+func TestAFullRestoreGoesIntoAnEmptyDatabaseOnly(t *testing.T) {
+	testdb.Each(t, func(t *testing.T, src store.Store) {
+		ctx := context.Background()
+		srcFiles, _ := blob.NewDisk(t.TempDir())
+		fill(t, src, srcFiles)
+		var archive bytes.Buffer
+		if _, err := backup.Write(ctx, src, srcFiles, nil, "test", &archive); err != nil {
+			t.Fatal(err)
+		}
+		now := time.Now().UnixMilli()
+
+		t.Run("a workspace and nobody", func(t *testing.T) {
+			dst := testdb.SQLite(t)
+			if err := dst.Insert(ctx, core.Workspace{ID: id.New(), Slug: "left", Name: "Left", CreatedAt: now, UpdatedAt: now}); err != nil {
+				t.Fatal(err)
+			}
+			dstFiles, _ := blob.NewDisk(t.TempDir())
+			if _, err := backup.Restore(ctx, dst, dstFiles, nil, bytes.NewReader(archive.Bytes())); err == nil || !strings.Contains(err.Error(), "workspaces") {
+				t.Fatalf("a database with a workspace in it was restored into: %v", err)
+			}
+		})
+		t.Run("a server's own queue", func(t *testing.T) {
+			dst := testdb.SQLite(t)
+			if err := dst.Insert(ctx, core.Job{ID: id.New(), Kind: "trash.purge", Dedupe: "trash.purge:today", RunAt: now, CreatedAt: now}); err != nil {
+				t.Fatal(err)
+			}
+			dstFiles, _ := blob.NewDisk(t.TempDir())
+			if _, err := backup.Restore(ctx, dst, dstFiles, nil, bytes.NewReader(archive.Bytes())); err != nil {
+				t.Fatalf("a database a server only started on was refused: %v", err)
+			}
+		})
+	})
+}
