@@ -172,17 +172,46 @@ func TestWhatAPersonMadeForAgentsEndsWithTheirStanding(t *testing.T) {
 	})
 }
 
-// TestAClientIsSentBackOnlyOverTheWeb: a client registers redirect URIs of
-// https, or http on the person's own machine; no other scheme, so the
-// consent page's form may post to an http(s) origin only.
-func TestAClientIsSentBackOnlyOverTheWeb(t *testing.T) {
+// TestAClientIsSentBackOnlyToTheWebOrItsOwnApp: a client registers redirect
+// URIs of https, http on the person's own machine, or its app's own scheme,
+// as Cursor registers cursor://… beside https and localhost ones; never a
+// scheme the browser runs or reads itself, nor one with a fragment or a
+// name and password. One to an app's scheme asks for S256 PKCE by name, and
+// the consent page's form may post there.
+func TestAClientIsSentBackOnlyToTheWebOrItsOwnApp(t *testing.T) {
 	t.Parallel()
 	s := newSite(t, testdb.SQLite(t))
-	for _, u := range []string{"javascript:alert(1)//", "data:text/html,x", "cursor://anysphere/cb", "http://evil.example/cb", "file:///etc/passwd", "/relative"} {
+	for _, u := range []string{"javascript:alert(1)//", "JavaScript://x/%0aalert(1)", "data:text/html,x", "vbscript:x", "blob:https://x/y", "about:blank",
+		"http://evil.example/cb", "file:///etc/passwd", "/relative", "cursor://anysphere.cursor-mcp/cb#x", "https://u:p@client.example/cb", "cursor://u@x/cb"} {
 		s.call(t, nil, "", "POST", "/oauth/register", M{"client_name": "C", "redirect_uris": []string{u}}, 400, nil)
 	}
-	for _, u := range []string{"https://client.example/cb", "http://localhost:9999/cb", "http://127.0.0.1:1/cb", "http://[::1]:2/cb"} {
+	for _, u := range []string{"https://client.example/cb", "http://localhost:9999/cb", "http://127.0.0.1:1/cb", "http://[::1]:2/cb", "com.example.app:/oauth/cb"} {
 		s.call(t, nil, "", "POST", "/oauth/register", M{"client_name": "C", "redirect_uris": []string{u}}, 201, nil)
+	}
+	app := "cursor://anysphere.cursor-mcp/oauth/callback"
+	var cl struct {
+		ID string `json:"client_id"`
+	}
+	s.call(t, nil, "", "POST", "/oauth/register", M{"client_name": "Cursor", "redirect_uris": []string{app, "https://cursor.example/cb", "http://localhost:4567/cb"}}, 201, &cl)
+	authorize := func(method string) *http.Response {
+		t.Helper()
+		q := url.Values{"response_type": {"code"}, "client_id": {cl.ID}, "redirect_uri": {app}, "code_challenge": {"x"}}
+		if method != "" {
+			q.Set("code_challenge_method", method)
+		}
+		resp, err := s.owner.Get(s.url + "/oauth/authorize?" + q.Encode())
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp
+	}
+	if resp := authorize(""); resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("an app's scheme without S256 named: %d", resp.StatusCode)
+	}
+	resp := authorize("S256")
+	if csp := resp.Header.Get("Content-Security-Policy"); resp.StatusCode != http.StatusOK || !strings.Contains(csp, "form-action 'self' cursor:") {
+		t.Errorf("the consent page for an app's scheme: %d, %q", resp.StatusCode, csp)
 	}
 }
 

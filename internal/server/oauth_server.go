@@ -70,7 +70,7 @@ func (s *Server) handleRegisterOAuthClient(x *c) error {
 	}
 	for _, u := range b.RedirectURIs {
 		if !redirectTaken(u) {
-			return errBad("redirect URI %q must be https, or http on this computer (localhost, 127.0.0.1 or [::1])", u)
+			return errBad("redirect URI %q must be https, http on this computer (localhost, 127.0.0.1 or [::1]), or the app's own scheme, with no fragment or user name", u)
 		}
 	}
 	if err := s.throttle(x.ctx(), "oauth-register:"+s.clientIP(x.r), 30, time.Hour); err != nil {
@@ -177,22 +177,46 @@ You can take this back at any time in Settings, under tokens.</p>
 </form></body></html>`))
 
 // redirectTaken reports whether a client may be sent back to address: an
-// https one, or http on the person's own machine (where a desktop client
-// listens). Any other scheme (an app's own, javascript:, data:) is not
-// taken, so the consent page's form-action names an http(s) origin only.
+// https one; http on the person's own machine, where a desktop client
+// listens; or an app's own scheme (cursor://…, com.example.app:/…), which
+// only that app answers (appRedirect). Not a scheme a browser runs or
+// reads itself (javascript:, data:, file:, …), and none with a fragment, or
+// a name and password, in it.
 func redirectTaken(address string) bool {
 	u, err := url.Parse(address)
-	if err != nil || u.Host == "" {
+	if err != nil || strings.Contains(address, "#") || u.User != nil || u.Opaque != "" || u.Scheme == "" {
 		return false
 	}
-	switch u.Scheme {
+	switch strings.ToLower(u.Scheme) {
 	case "https":
-		return true
+		return u.Host != ""
 	case "http":
 		h := u.Hostname()
 		return h == "localhost" || h == "127.0.0.1" || h == "::1"
+	case "javascript", "vbscript", "data", "file", "blob", "about", "filesystem", "view-source", "ws", "wss", "ftp":
+		return false
 	}
-	return false
+	return true
+}
+
+// appRedirect reports whether a redirect URI that redirectTaken takes goes
+// to an app's own scheme rather than the web. Another app on the computer
+// may claim the same scheme, so the client must prove it began the flow:
+// it asks for S256 PKCE by name.
+func appRedirect(address string) bool {
+	u, err := url.Parse(address)
+	return err == nil && !strings.EqualFold(u.Scheme, "https") && !strings.EqualFold(u.Scheme, "http")
+}
+
+// formTarget is what the consent page's form-action allows besides the
+// page itself: the redirect URI's origin, or for an app's own scheme the
+// scheme.
+func formTarget(redirect string) string {
+	if appRedirect(redirect) {
+		u, _ := url.Parse(redirect)
+		return strings.ToLower(u.Scheme) + ":"
+	}
+	return originOf(redirect)
 }
 
 // handleShowConsentPage shows the person what a client is asking for. Someone not
@@ -211,12 +235,15 @@ func (s *Server) handleShowConsentPage(x *c) error {
 	if !slices.Contains(client.RedirectURIs, q.Get("redirect_uri")) {
 		return errBad("that redirect URI is not one the client registered")
 	}
-	// One registered before the rule (an app's own scheme) is held to it too.
+	// One registered before the rule (javascript:, a fragment) is held to it too.
 	if !redirectTaken(q.Get("redirect_uri")) {
-		return errBad("the redirect URI must be https, or http on this computer; register the client again with one")
+		return errBad("the redirect URI must be https, http on this computer, or the app's own scheme, with no fragment or user name; register the client again with one")
 	}
 	if q.Get("response_type") != "code" || q.Get("code_challenge") == "" || (q.Get("code_challenge_method") != "S256" && q.Get("code_challenge_method") != "") {
 		return errBad("this server takes response_type=code with a S256 code_challenge")
+	}
+	if appRedirect(q.Get("redirect_uri")) && q.Get("code_challenge_method") != "S256" {
+		return errBad("a client sent back to its app's own scheme sends code_challenge_method=S256")
 	}
 	// Not signed in in this browser, or the second step owed: the sign-in
 	// page, then here again. Signed in but refused (a second step to set up
@@ -248,7 +275,7 @@ func (s *Server) handleShowConsentPage(x *c) error {
 		return err
 	}
 	x.w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	x.w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' "+originOf(req.RedirectURI))
+	x.w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' "+formTarget(req.RedirectURI))
 	return consentPage.Execute(x.w, map[string]any{"Client": client.Name, "User": x.user.Name, "Groups": groups, "HasAgent": hasAgent, "Request": token})
 }
 
