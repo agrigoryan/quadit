@@ -69,3 +69,28 @@ func TestAPageNamedByItsTitle(t *testing.T) {
 		}
 	})
 }
+
+// TestATitleBeyondASCIITwoPagesShareInAnotherCaseLinksNeither: [[ÉCOLE]]
+// with pages École and école names two pages, as [[Twice]] does, and links
+// neither; [[École]] names the one written so.
+func TestATitleBeyondASCIITwoPagesShareInAnotherCaseLinksNeither(t *testing.T) {
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		page := func(title string) string { return w.do(w.owner.ID, "doc.create", M{"title": title}).Ref }
+		upper, _ := page("École"), page("école")
+		linked := func(text string) []core.Ref {
+			from := w.do(w.owner.ID, "doc.create", M{"title": "Links", "markdown": text + "\n"}).Ref
+			var refs []core.Ref
+			if err := w.db().List(context.Background(), &refs, store.Where(store.Eq("from_id", from), store.Eq("to_type", "doc"))); err != nil {
+				t.Fatal(err)
+			}
+			return refs
+		}
+		if refs := linked("[[ÉCOLE]]"); len(refs) != 0 {
+			t.Fatalf("[[ÉCOLE]] linked %v; two pages have that title in another case", refs)
+		}
+		if refs := linked("[[École]]"); len(refs) != 1 || refs[0].ToID != upper {
+			t.Fatalf("[[École]] linked %v, want the page written so", refs)
+		}
+	})
+}

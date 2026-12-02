@@ -376,9 +376,10 @@ func (l *linker) wikiLinks(text string) error {
 	var every []core.Doc // read only when needed, below
 	for _, title := range titles {
 		ds := titled(named, title)
-		if len(ds) == 0 && !isASCII(title) {
-			// SQLite's LOWER knows the case of ASCII only: a title beyond it,
-			// in another case than the page's, is compared with every page.
+		if !isASCII(title) && (len(ds) == 0 || ds[0].Title != title) {
+			// SQLite's LOWER knows the case of ASCII only: a title beyond it
+			// that no page has as written is compared with every page, as
+			// the read found only those whose case differs in ASCII.
 			if every == nil {
 				if err := l.c.tx.List(l.c.ctx, &every, store.Where(store.Live, store.Ne("kind", core.DocRow))); err != nil {
 					return err
