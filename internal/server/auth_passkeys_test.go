@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -8,9 +9,14 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/go-webauthn/webauthn/protocol/webauthncbor"
 
@@ -224,4 +230,98 @@ func TestTheLastSecondStepStaysWhereTheInstallRequiresTwo(t *testing.T) {
 		s.call(t, s.owner, "", "PUT", "/api/v1/admin/settings/auth.require_2fa", false, 200, nil)
 		s.call(t, s.owner, "", "DELETE", "/api/v1/auth/passkeys/"+second, nil, 200, nil)
 	})
+}
+
+// TestTwoRemovalsAtOnceLeaveASecondStep: where the install requires two
+// steps, a person with two passkeys removes both at once, the two requests
+// meeting as they count what is left: one goes, and the other stays.
+func TestTwoRemovalsAtOnceLeaveASecondStep(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		meeting := &countsMeet{Store: st}
+		s := newSite(t, meeting)
+		device := func(n int) *passkeyDevice {
+			d := newPasskeyDevice(t)
+			d.id = fmt.Appendf(nil, "test passkey %d", n)
+			return d
+		}
+		kept := addPasskey(t, s, s.owner, device(0))
+		s.call(t, s.owner, "", "PUT", "/api/v1/admin/settings/auth.require_2fa", true, 200, nil)
+		for round := 1; round <= 3; round++ {
+			ids := []string{kept, addPasskey(t, s, s.owner, device(round))}
+			meeting.arm()
+			codes := make([]int, 2)
+			var wg sync.WaitGroup
+			for i, pid := range ids {
+				wg.Go(func() {
+					req, _ := http.NewRequest(http.MethodDelete, s.url+"/api/v1/auth/passkeys/"+pid, nil)
+					if resp, err := s.owner.Do(req); err == nil {
+						codes[i] = resp.StatusCode
+						resp.Body.Close()
+					}
+				})
+			}
+			wg.Wait()
+			left, err := st.Count(t.Context(), "passkeys")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if left != 1 || slices.Contains(codes, 0) {
+				t.Fatalf("round %d: the removals answered %v, and left %d passkeys", round, codes, left)
+			}
+			kept = ids[0]
+			if codes[0] == http.StatusOK {
+				kept = ids[1]
+			}
+		}
+	})
+}
+
+// countsMeet is a store in which, once armed, two counts of passkeys wait
+// for each other a moment, in a write or out of one: the moment two
+// removals at once race for.
+type countsMeet struct {
+	store.Store
+	meeting atomic.Pointer[chan struct{}]
+	arrived atomic.Int32
+}
+
+func (s *countsMeet) arm() {
+	met := make(chan struct{})
+	s.arrived.Store(0)
+	s.meeting.Store(&met)
+}
+
+func (s *countsMeet) meet(table string) {
+	met := s.meeting.Load()
+	if table != "passkeys" || met == nil {
+		return
+	}
+	if s.arrived.Add(1) == 2 {
+		close(*met)
+		s.meeting.Store(nil)
+	}
+	select {
+	case <-*met:
+	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+func (s *countsMeet) Count(ctx context.Context, table string, where ...store.Cond) (int, error) {
+	s.meet(table)
+	return s.Store.Count(ctx, table, where...)
+}
+
+func (s *countsMeet) Atomic(ctx context.Context, fn func(store.DB) error) error {
+	return s.Store.Atomic(ctx, func(db store.DB) error { return fn(countsMeetDB{DB: db, s: s}) })
+}
+
+type countsMeetDB struct {
+	store.DB
+	s *countsMeet
+}
+
+func (d countsMeetDB) Count(ctx context.Context, table string, where ...store.Cond) (int, error) {
+	d.s.meet(table)
+	return d.DB.Count(ctx, table, where...)
 }

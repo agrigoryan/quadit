@@ -259,12 +259,11 @@ func (s *Server) handleDisableTwoStep(x *c) error {
 	if !confirmed {
 		return &engine.Error{Code: engine.CodeForbidden, Field: "code", Message: "confirm with a current code or your password"}
 	}
-	without := x.user
-	without.TOTPAt = 0
-	if err := s.keepsASecondStep(ctx, without, 0, "this install requires two-step verification; add a passkey before turning codes off"); err != nil {
+	err := s.removeSecondStep(ctx, x.user.ID, "this install requires two-step verification; add a passkey before turning codes off", func(db store.DB) error {
+		_, err := db.Update(ctx, "users", map[string]any{"totp_at": 0, "totp_secret": ""}, store.Eq("id", x.user.ID))
 		return err
-	}
-	if _, err := s.st.Update(ctx, "users", map[string]any{"totp_at": 0, "totp_secret": ""}, store.Eq("id", x.user.ID)); err != nil {
+	})
+	if err != nil {
 		return err
 	}
 	// Without the app's secret the codes let nobody in; they go on the
@@ -276,27 +275,39 @@ func (s *Server) handleDisableTwoStep(x *c) error {
 	return x.ok(map[string]any{"ok": true})
 }
 
-// keepsASecondStep refuses taking away a person's last second step where
-// the install requires two: u is the person as they would be, losing
-// passkeys more of theirs. message says what to do instead.
-func (s *Server) keepsASecondStep(ctx context.Context, u core.User, losing int, message string) error {
+// removeSecondStep takes away one of a person's second steps with remove,
+// and refuses it, writing nothing, where the install requires two and the
+// person would be left with none; message says what to do instead. It is
+// one write that first writes the person's account row, so two removals at
+// once take turns, and the second sees what the first left.
+func (s *Server) removeSecondStep(ctx context.Context, userID, message string, remove func(store.DB) error) error {
 	required, err := s.settings.CheckedBool(ctx, "auth.require_2fa", false)
-	if err != nil || !required {
+	if err != nil {
 		return err
 	}
-	if u.TOTPAt != 0 {
-		return nil
-	}
-	if s.settings.Bool(ctx, "auth.passkeys", true) { // as hasSecondStep counts them
-		passkeys, err := s.st.Count(ctx, "passkeys", store.Eq("user_id", u.ID))
-		if err != nil {
+	passkeysCount := s.settings.Bool(ctx, "auth.passkeys", true) // as hasSecondStep counts them
+	return s.st.Atomic(ctx, func(db store.DB) error {
+		if _, err := db.Update(ctx, "users", map[string]any{"updated_at": time.Now().UnixMilli()}, store.Eq("id", userID)); err != nil {
 			return err
 		}
-		if passkeys > losing {
+		if err := remove(db); err != nil || !required {
+			return err
+		}
+		var u core.User
+		if err := db.Get(ctx, &u, store.Eq("id", userID)); err != nil {
+			return err
+		}
+		if u.TOTPAt != 0 {
 			return nil
 		}
-	}
-	return errForbidden("%s", message)
+		if passkeysCount {
+			passkeys, err := db.Count(ctx, "passkeys", store.Eq("user_id", userID))
+			if err != nil || passkeys > 0 {
+				return err
+			}
+		}
+		return errForbidden("%s", message)
+	})
 }
 
 // handleRenewRecoveryCodes replaces the recovery codes with ten new ones.
