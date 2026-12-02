@@ -1209,3 +1209,25 @@ func TestAnApprovedSecretMatchesHoweverItIsSpelled(t *testing.T) {
 	s.call(t, nil, tok.Token, "POST", w+"/changes", []byte(`{"id":"`+id.New()+`","type":"secret.set","approval":"`+ask+`","args":{"name":"K","value":"x","Value":"café"}}`), 400, nil)
 	s.call(t, nil, tok.Token, "POST", w+"/changes", []byte(`{"id":"`+id.New()+`","type":"secret.set","approval":"`+ask+`","args":{"name":"K","value":"café"}}`), 200, nil)
 }
+
+// TestAWorkspaceBroughtBackIsFoundInSearch: a workspace deleted when a
+// full restore rebuilt search (which leaves deleted ones out) is found
+// again once it is brought back.
+func TestAWorkspaceBroughtBackIsFoundInSearch(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		var made struct{ ID, Slug string }
+		s.call(t, s.owner, "", "POST", "/api/v1/workspaces", M{"name": "Side project", "slug": "side"}, 201, &made)
+		side := "/api/v1/w/side"
+		s.call(t, s.owner, "", "POST", side+"/changes", M{"id": id.New(), "type": "doc.create", "args": M{"title": "Lighthouse notes"}}, 200, nil)
+		s.call(t, s.owner, "", "POST", side+"/changes", M{"id": id.New(), "type": "workspace.delete", "args": M{"confirm": "side"}}, 200, nil)
+		if err := st.In(made.ID).UnindexWorkspace(context.Background(), made.ID); err != nil {
+			t.Fatal(err)
+		}
+		s.call(t, s.owner, "", "POST", "/api/v1/admin/workspaces/"+made.ID+"/restore", nil, 200, nil)
+		if out := s.call(t, s.owner, "", "GET", side+"/search?q=lighthouse", nil, 200, nil); !strings.Contains(out, "Lighthouse notes") {
+			t.Fatalf("the workspace brought back is not found in search: %s", out)
+		}
+	})
+}

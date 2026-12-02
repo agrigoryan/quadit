@@ -300,15 +300,18 @@ otherwise they must be set again.
 	if ra.withoutSecretKey {
 		fmt.Fprintln(os.Stderr, "restored without the archive's install secret: sign-in codes, vault secrets, integration tokens and the mail and storage passwords it holds cannot be opened, and must be set again")
 	}
+	// Search is rebuilt for the workspaces in use; a deleted one gets its
+	// own when it is brought back.
 	var wss []core.Workspace
-	if err := st.List(ctx, &wss, store.Q{}); err != nil {
+	if err := st.List(ctx, &wss, store.Where(store.Live)); err != nil {
 		fmt.Fprintln(os.Stderr, "restored, but rebuilding search failed:", err)
 		return 1
 	}
 	eng := engine.New(st, nil) // it only reindexes: no secret to seal
 	for _, ws := range wss {
 		if err := eng.Reindex(ctx, ws.ID); err != nil {
-			fmt.Fprintln(os.Stderr, "rebuilding search:", err)
+			fmt.Fprintf(os.Stderr, "restored, but rebuilding the search of %s failed: %v\n", ws.Slug, err)
+			return 1
 		}
 	}
 	shellAudit(ctx, st, shellAction{action: "install.restored_from_backup", targetType: "backup", data: map[string]string{"archive": ra.file}})
