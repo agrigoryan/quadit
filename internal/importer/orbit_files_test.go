@@ -2,6 +2,7 @@ package importer
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -60,5 +61,63 @@ func TestAnOrbitServerKeepsItsFilesInTheImportsFolder(t *testing.T) {
 	}
 	if notes := strings.Join(plan.Notes, "\n"); !strings.Contains(notes, "big.bin") || !strings.Contains(notes, "x.txt") {
 		t.Errorf("the plan does not say which files stayed behind: %s", notes)
+	}
+}
+
+// TestAnOrbitImportKeepsToItsBudget: an Orbit server that gives the same
+// page of tasks again and again, one with more tasks than an import takes,
+// and one whose files add up to more than it takes, each stop the import
+// with an error that says so, rather than read or store without end.
+func TestAnOrbitImportKeepsToItsBudget(t *testing.T) {
+	serve := func(tasks func(rw http.ResponseWriter, r *http.Request)) *httptest.Server {
+		srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+			items := func(list ...map[string]any) { json.NewEncoder(rw).Encode(map[string]any{"items": list}) }
+			switch p := r.URL.Path; {
+			case strings.HasSuffix(p, "/attachments"):
+				items(map[string]any{"id": "a", "display_name": "a.bin"}, map[string]any{"id": "b", "display_name": "b.bin"})
+			case strings.HasSuffix(p, "/download"):
+				rw.Write([]byte(strings.Repeat("x", 600)))
+			case strings.HasSuffix(p, "/projects"):
+				items(map[string]any{"id": "p1", "name": "Samurai", "key": "SVA"})
+			case strings.HasSuffix(p, "/tasks"):
+				tasks(rw, r)
+			default:
+				items()
+			}
+		}))
+		t.Cleanup(srv.Close)
+		return srv
+	}
+	task := func(n int) map[string]any {
+		return map[string]any{"id": fmt.Sprintf("t%d", n), "identifier": fmt.Sprintf("SVA-%d", n), "number": n, "project_id": "p1", "title": "Fight"}
+	}
+	read := func(srv *httptest.Server, via Service) error {
+		via.Client = srv.Client()
+		plan, err := orbit{}.Read(t.Context(), srv.URL, Options{"workspace": "ws1", "token": "t", "session": "s"}, via)
+		plan.Close()
+		return err
+	}
+
+	again := serve(func(rw http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(rw).Encode(map[string]any{"items": []any{task(1)}, "next_cursor": "same"})
+	})
+	if err := read(again, Service{MaxFile: 1024}); err == nil || !strings.Contains(err.Error(), "cursor") {
+		t.Errorf("a cursor given again: %v", err)
+	}
+
+	pages := 0
+	many := serve(func(rw http.ResponseWriter, r *http.Request) {
+		pages++
+		json.NewEncoder(rw).Encode(map[string]any{"items": []any{task(2 * pages), task(2*pages + 1)}, "next_cursor": fmt.Sprint(pages)})
+	})
+	if err := read(many, Service{MaxFile: 1024, MaxItems: 5}); err == nil || !strings.Contains(err.Error(), "more than 5") {
+		t.Errorf("more tasks than an import takes: %v (after %d pages)", err, pages)
+	}
+
+	heavy := serve(func(rw http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(rw).Encode(map[string]any{"items": []any{task(1)}})
+	})
+	if err := read(heavy, Service{MaxFile: 1024, MaxBytes: 1000}); err == nil || !strings.Contains(err.Error(), "1000 bytes") {
+		t.Errorf("files adding up to more than an import takes: %v", err)
 	}
 }

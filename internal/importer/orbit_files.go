@@ -5,6 +5,7 @@ package importer
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -38,6 +39,9 @@ func (r *orbitReader) files(ot orbitTask, t *Task, commentAt map[string]int) err
 		}
 		link := inner + "/" + a.ID + "/download"
 		path, err := r.fetch(a, link)
+		if errors.Is(err, errImportTooLarge) {
+			return fmt.Errorf("the files of %s: %w", ot.Identifier, err)
+		}
 		if err != nil {
 			r.plan.Notes = append(r.plan.Notes, fmt.Sprintf("the file %s of %s could not be fetched: %v", a.Name, ot.Identifier, err))
 			continue
@@ -91,8 +95,24 @@ func (r *orbitReader) fetch(a orbitAttachment, link string) (string, error) {
 	if rel, err := filepath.Rel(r.plan.Tmp, path); err != nil || !filepath.IsLocal(rel) {
 		return "", fmt.Errorf("%q leads out of the import's folder", a.Name)
 	}
-	return path, getFile(r.ctx, r.via.Client, r.origin+link, r.session, path, r.via.MaxFile)
+	// The import's files stay within its budget, this one with them.
+	left := r.via.maxBytes() - r.fetched
+	limit := min(r.via.MaxFile, left)
+	err := getFile(r.ctx, r.via.Client, r.origin+link, r.session, path, limit)
+	if errors.Is(err, errTooLarge) && limit < r.via.MaxFile {
+		return "", fmt.Errorf("%w, %d bytes; bring the rest over by hand", errImportTooLarge, r.via.maxBytes())
+	}
+	if err != nil {
+		return "", err
+	}
+	if info, err := os.Stat(path); err == nil {
+		r.fetched += info.Size()
+	}
+	return path, nil
 }
+
+// errImportTooLarge is files of one import adding up to more than it takes.
+var errImportTooLarge = errors.New("the import's files add up to more than one import takes")
 
 // orbitID is the shape of an id Orbit gives: a UUID, or letters, digits,
 // - and _.

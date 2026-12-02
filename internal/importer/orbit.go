@@ -56,6 +56,9 @@ type orbitReader struct {
 	ctx  context.Context
 	via  Service // asks the server
 	plan Plan
+	// fetched is how many bytes the files fetched so far hold, which the
+	// read keeps within via's MaxBytes.
+	fetched int64
 
 	// People by member id and by user id: who is what a member here is
 	// matched by (an email address when Orbit gives one), called is what a
@@ -173,6 +176,7 @@ type orbitTask struct {
 // tasks reads every task, page by page, in the order of their numbers.
 func (r *orbitReader) tasks() error {
 	var all []orbitTask
+	seen := map[string]bool{}
 	for cursor := ""; ; {
 		var page orbitList[orbitTask]
 		u := r.base + "/tasks?limit=100"
@@ -183,9 +187,16 @@ func (r *orbitReader) tasks() error {
 			return err
 		}
 		all = append(all, page.Items...)
+		if len(all) > r.via.maxItems() {
+			return fmt.Errorf("the Orbit workspace has more than %d tasks, more than one import takes", r.via.maxItems())
+		}
 		if page.Next == "" || len(page.Items) == 0 {
 			break
 		}
+		if seen[page.Next] {
+			return fmt.Errorf("Orbit gave the page cursor %q twice; the import stops rather than read the same tasks again", page.Next)
+		}
+		seen[page.Next] = true
 		cursor = page.Next
 	}
 	// In the order of their numbers there, so that SVA-12 stays SVA-12 here

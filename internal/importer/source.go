@@ -3,6 +3,7 @@
 package importer
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
@@ -29,7 +30,23 @@ type Service struct {
 	// MaxFile is the most bytes a file fetched may hold; a larger one is
 	// not brought over, and the plan says so.
 	MaxFile int64
+	// MaxItems and MaxBytes bound one read: how many tasks it brings, and
+	// how many bytes its files hold all together, so that a service that
+	// answers without end does not fill the memory or the disk. A read past
+	// either fails, saying so. Zero means defaultMaxItems, defaultMaxBytes.
+	MaxItems int
+	MaxBytes int64
 }
+
+// What one read takes at most when its Service does not say: far more than
+// a real workspace holds.
+const (
+	defaultMaxItems = 200_000
+	defaultMaxBytes = 50 << 30
+)
+
+func (s Service) maxItems() int   { return cmp.Or(s.MaxItems, defaultMaxItems) }
+func (s Service) maxBytes() int64 { return cmp.Or(s.MaxBytes, defaultMaxBytes) }
 
 // Options carries what a source needs beyond its path or address: a token,
 // a workspace.
