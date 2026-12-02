@@ -32,6 +32,7 @@ import { isAbsolute } from "node:path";
 import type { WebContents, WebContentsView } from "electron";
 import type { AppPages } from "@/main/app-pages";
 import { connectionKey, type Connections, homely } from "@/main/connections";
+import { HARNESSES } from "@/main/harnesses";
 import type { Runner } from "@/main/runner";
 import { type ConnectFocus, isProjectKey } from "@/shared/bridge";
 import type { SelfRuns } from "@/main/self-runs";
@@ -130,7 +131,11 @@ export class ConnectPage {
       newConnectCode: (_sender, ref) => connections.newCode(refOf(ref)),
       updateSkill: (_sender, harness) => connections.updateSkill(String(harness)),
       toolSelf: (_sender, ref) => parts.selfRuns.self(connectionKey(refOf(ref))),
-      showToolLog: (_sender, harness) => parts.showLog(parts.selfRuns.logOf(String(harness))),
+      // The id names a file of the app's: only one of the tools it knows.
+      showToolLog: async (_sender, harness) => {
+        const known = HARNESSES.find((h) => h.id === harness);
+        if (known) await parts.showLog(parts.selfRuns.logOf(known.id));
+      },
       copyText: (_sender, text) => parts.copy(String(text)),
       tieFolder: (_sender, ref, folder) =>
         isFolder(folder) ? connections.tie(refOf(ref), folder) : { ok: false, error: "Choose the folder again." },

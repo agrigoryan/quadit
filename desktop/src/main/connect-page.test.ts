@@ -313,6 +313,14 @@ describe("ConnectPage, Run by Quadit", () => {
     await call(1, "showRunnerLog");
     expect(said).toEqual(["show /q/runner/runner.log"]);
   });
+
+  it("opens the log of a tool it knows, and of nothing else", async () => {
+    const { call, said } = harness();
+    await call(1, "showToolLog", "codex");
+    await call(1, "showToolLog", "../../.ssh/config");
+    await call(1, "showToolLog", "nobody");
+    expect(said).toEqual(["show /logs/codex.log"]);
+  });
 });
 
 describe("ConnectPage, asked by a page at one of its agents", () => {
