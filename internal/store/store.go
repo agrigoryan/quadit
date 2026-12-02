@@ -65,6 +65,20 @@ func Find(ctx context.Context, db DB, dst any, where ...Cond) (bool, error) {
 	return err == nil, err
 }
 
+// Claim moves the time col of the row of table with id rowID from was, as
+// the caller read it (0 for none), to to, and reports whether this call
+// moved it: of several callers that read the same was, one does. It is how
+// one of several servers sharing a database takes a pass at a row that
+// each of them found due.
+func Claim(ctx context.Context, db DB, table, rowID, col string, was, to int64) (bool, error) {
+	read := Eq(col, was)
+	if was == 0 {
+		read = Either(Null(col), Eq(col, 0)) // a time not set is stored as NULL
+	}
+	n, err := db.Update(ctx, table, map[string]any{col: to}, Eq("id", rowID), read)
+	return n == 1, err
+}
+
 // ErrConflict is returned when a unique rule would be broken, for example a
 // second project with the same key.
 var ErrConflict = errors.New("conflict")

@@ -70,6 +70,16 @@ func (s *Server) runGitHub(ctx context.Context) {
 			if time.Now().UnixMilli()-in.LastSyncAt < githubEvery.Milliseconds() {
 				continue
 			}
+			// Of the servers sharing the database, which each find the
+			// integration due, the one that moves its last sync runs the
+			// pass: two would comment twice on a pull request.
+			claimed, err := store.Claim(ctx, s.st.In(in.WorkspaceID), "integrations", in.ID, "last_sync_at", in.LastSyncAt, time.Now().UnixMilli())
+			if err != nil && ctx.Err() == nil {
+				s.log.Error("github sync: the pass could not be claimed; tried again on the next round", "integration", in.ID, "err", err)
+			}
+			if !claimed {
+				continue
+			}
 			if _, err := s.syncGitHub(ctx, in); err != nil {
 				s.log.Warn("github sync", "integration", in.ID, "err", err)
 			}

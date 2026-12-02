@@ -83,6 +83,15 @@ func (s *Syncer) Run(ctx context.Context) {
 			if time.Now().UnixMilli()-src.LastSyncAt < 2*60_000 {
 				continue
 			}
+			// Of the servers sharing the database, which each find the
+			// source due, the one that moves its last sync runs the pass.
+			claimed, err := store.Claim(ctx, s.Store.In(src.WorkspaceID), "doc_sources", src.ID, "last_sync_at", src.LastSyncAt, time.Now().UnixMilli())
+			if err != nil && ctx.Err() == nil {
+				s.Log.Error("repository sync: the pass could not be claimed; tried again on the next round", "source", src.ID, "err", err)
+			}
+			if !claimed {
+				continue
+			}
 			if _, err := s.Sync(ctx, src); err != nil {
 				s.Log.Error("repository sync", "source", src.ID, "err", err) // never its address, which may hold a token (core.ShownRepo)
 			}
