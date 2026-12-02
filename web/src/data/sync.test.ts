@@ -348,6 +348,59 @@ describe("the tabs of one workspace", () => {
     expect(a.state().collections.sessions.s1).toMatchObject({ stop_requested_at: 5 });
   });
 
+  it("reads a run again up to three times while the server fails for a moment, and never after a refusal", async () => {
+    const run = {
+      id: "s1",
+      task_id: "t1",
+      agent_id: "a1",
+      state: "running",
+      steps: [],
+      started_at: 1,
+      updated_seq: 10,
+    };
+    const session = (seq: number, data: FeedEvent["data"]): FeedEvent => ({
+      ...retitle(seq, "s1", ""),
+      type: "session.updated",
+      entity_type: "session",
+      data,
+    });
+    const LIST = `${W}/list/sessions?task=t1`;
+    const step = { tool: "Bash", text: "the last step" };
+    let failures = 2;
+    server.get(OPEN_PART, copy({ sessions: [run] }));
+    server.get(LIST, () =>
+      failures-- > 0
+        ? refuse(503, "busy")
+        : { sessions: [{ ...run, steps: [step], stop_requested_at: 5, updated_seq: 12 }] },
+    );
+    const a = await openLeader();
+    const stopAt = (seq: number) => {
+      server.post(CHANGES, {
+        results: [{ events: [session(seq, { changes: { stop_requested_at: { from: null, to: 5 } } })] }],
+      });
+      return a.mutate({ type: "session.stop", args: { id: "s1" } });
+    };
+    await stopAt(12);
+    a.stream.events(session(11, { appended: { steps: [step] } }));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(server.count(LIST)).toBe(3);
+    expect(a.state().collections.sessions.s1).toMatchObject({ steps: [step] });
+
+    // Refused: asked once.
+    server.get(LIST, refuse(403, "not yours"));
+    await stopAt(14);
+    a.stream.events(session(13, { appended: { steps: [step] } }));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(server.count(LIST)).toBe(4);
+
+    // Failing for good: three tries, then it waits for the next event.
+    server.get(LIST, refuse(502, "the proxy broke"));
+    await stopAt(16);
+    a.stream.events(session(15, { appended: { steps: [step] } }));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(server.count(LIST)).toBe(7);
+  });
+
   it("when the leader's tab closes, a follower takes the stream over from its own place", async () => {
     const a = await openLeader();
     const b = await openTab();

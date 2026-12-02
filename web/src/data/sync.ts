@@ -482,21 +482,32 @@ function listen(s: Session) {
   );
 }
 
+/** How many times a task's rows are read again while the server fails for a moment (readAgain). */
+const READ_AGAIN_TRIES = 3;
+
 /**
  * Reads again a task's rows of one kind, and puts them in the copy where they
- * are newer than its own. A read refused or not answered is left: the rows
- * stay as the events made them, and the next event they cannot follow asks again.
+ * are newer than its own. A read the server could not answer for a moment
+ * (unreachable, or failing with a 5xx) is tried again, three times in all, a
+ * little later each time: a stopped run may bring no other event to ask
+ * again. A read refused, or failing each time, is left: the rows stay as the
+ * events made them, and the next event they cannot follow asks again.
  */
 async function readAgain<K extends CollectionName>(s: Session, collection: K, taskId: string) {
   let out: Partial<Record<K, Collections[K][string][]>>;
-  try {
-    out = await api.get(
-      workspacePath(s.slug, `/list/${collection}?task=${encodeURIComponent(taskId)}`),
-      s.ending.signal,
-    );
-  } catch (err) {
-    if (err instanceof ApiError || err instanceof NetworkError) return;
-    throw err;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      out = await api.get(
+        workspacePath(s.slug, `/list/${collection}?task=${encodeURIComponent(taskId)}`),
+        s.ending.signal,
+      );
+      break;
+    } catch (err) {
+      if (!(err instanceof ApiError) && !(err instanceof NetworkError)) throw err;
+      const forAMoment = err instanceof NetworkError || err.status >= 500;
+      if (!forAMoment || attempt + 1 >= READ_AGAIN_TRIES) return;
+      await whenReachable(attempt, s.ending.signal);
+    }
   }
   if (getState().slug === s.slug) mergeRows(collection, out[collection] ?? []);
 }
