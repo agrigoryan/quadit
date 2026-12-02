@@ -4,7 +4,11 @@
 
 package core
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"net/url"
+	"strings"
+)
 
 // Source authorities: who wins when a file and its page both changed.
 const (
@@ -131,6 +135,20 @@ type DocSource struct {
 	CreatedAt   int64  `json:"created_at" db:"created_at"`
 	UpdatedSeq  int64  `json:"updated_seq" db:"updated_seq"`
 	DeletedAt   int64  `json:"deleted_at,omitempty" db:"deleted_at,null"`
+}
+
+// MarshalJSON writes a source with the name or token an http(s) address
+// may hold blanked: a source is shown to every member, and its events go
+// to the feed. One stored before such addresses were refused is not synced
+// (package gitremote) and is never shown with its token.
+func (s DocSource) MarshalJSON() ([]byte, error) {
+	type plain DocSource
+	shown := plain(s)
+	if u, err := url.Parse(s.Repo); err == nil && u.User != nil && (strings.EqualFold(u.Scheme, "https") || strings.EqualFold(u.Scheme, "http")) {
+		u.User = url.User("•••")
+		shown.Repo = u.String()
+	}
+	return json.Marshal(shown)
 }
 
 // Presence is one member with a page open, and the block they are in.

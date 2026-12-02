@@ -41,6 +41,8 @@ func TestWhereARepositoryMayLead(t *testing.T) {
 		{"ssh://-oProxyCommand=x/docs", false, false},
 		{"-oProxyCommand=x@8.8.8.8:docs", false, false},
 		{"https://8.8.8.8/docs\n", false, false},
+		{"https://ghp_token@8.8.8.8/owner/docs.git", false, false},
+		{"https://bot:secret@8.8.8.8/owner/docs.git", false, false},
 		{"https://no-such-host.invalid/docs.git", false, true},
 	}
 	for _, c := range cases {

@@ -95,7 +95,12 @@ func parse(repo string) (host string, local bool, err error) {
 		switch strings.ToLower(u.Scheme) {
 		case "file":
 			return "", true, nil
-		case "https", "http", "ssh", "git+ssh", "ssh+git":
+		case "https", "http":
+			// A source's address is shown to the workspace's members.
+			if u.User != nil {
+				return "", false, errors.New("an address with a name or token in it (https://token@host/…) would be shown to everyone in the workspace: give the server's git a credential for the host (a credential helper), or use an ssh address with the server's key")
+			}
+		case "ssh", "git+ssh", "ssh+git":
 		default:
 			return "", false, notTaken
 		}

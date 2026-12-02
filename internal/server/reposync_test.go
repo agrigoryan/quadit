@@ -595,3 +595,29 @@ func TestOnlyAnInstallAdminsOwnCredentialReachesTheServersDisk(t *testing.T) {
 		s.call(t, nil, full.Token, "POST", w+"/changes", M{"id": id.New(), "type": "source.create", "args": local}, 200, nil)
 	})
 }
+
+// TestARepositoryTokenIsNeverShown: an https address with a name or token
+// in it is refused, saying what to do instead; one stored before is shown
+// blanked to members, and is not synced.
+func TestARepositoryTokenIsNeverShown(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		out := s.call(t, s.owner, "", "POST", w+"/changes", M{"id": id.New(), "type": "source.create",
+			"args": M{"title": "Docs", "repo": "https://ghp_secret@github.com/acme/docs.git"}}, 400, nil)
+		if !strings.Contains(out, "credential") || strings.Contains(out, "ghp_secret") {
+			t.Errorf("the refusal says %s", out)
+		}
+		src := s.change(t, s.owner, "", "source.create", M{"title": "Docs", "repo": "https://github.com/acme/docs.git"})["ref"].(string)
+		if _, err := st.Update(t.Context(), "doc_sources", M{"repo": "https://ghp_secret@github.com/acme/docs.git"}, store.Eq("id", src)); err != nil {
+			t.Fatal(err)
+		}
+		bea, _ := s.invitedPerson(t)
+		if out := s.call(t, bea, "", "GET", w+"/sources", nil, 200, nil); strings.Contains(out, "ghp_secret") || !strings.Contains(out, "github.com/acme/docs.git") {
+			t.Errorf("the sources a member reads: %s", out)
+		}
+		if out := s.call(t, s.owner, "", "POST", w+"/sources/"+src+"/sync", nil, 409, nil); !strings.Contains(out, "credential") || strings.Contains(out, "ghp_secret") {
+			t.Errorf("the sync says %s", out)
+		}
+	})
+}
