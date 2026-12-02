@@ -40,3 +40,5 @@ FROM listeners ORDER BY heard_at;
 DROP TABLE listeners;
 ALTER TABLE listeners_new RENAME TO listeners;
 CREATE INDEX listeners_agent ON listeners (workspace_id, agent_id);
+-- A page named by its title in double brackets, in any case.
+CREATE INDEX docs_title ON docs (workspace_id, lower(title));

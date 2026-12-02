@@ -23,3 +23,8 @@ ALTER TABLE search_index DROP COLUMN tsv;
 ALTER TABLE search_index ADD COLUMN tsv tsvector GENERATED ALWAYS AS (
     setweight(to_tsvector('quadit_text', title), 'A') || setweight(to_tsvector('quadit_text', body), 'B')) STORED;
 CREATE INDEX search_index_tsv ON search_index USING GIN (tsv);
+-- A page named by its title in double brackets, in any case. A hash
+-- index, as a B-tree's entries have a size limit that one long title
+-- would pass, failing this upgrade and then the page's every save; a
+-- title is only ever looked up whole.
+CREATE INDEX docs_title ON docs USING HASH (lower(title));

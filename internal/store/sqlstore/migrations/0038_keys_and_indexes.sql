@@ -10,8 +10,6 @@ CREATE INDEX events_actor ON events (workspace_id, actor_id, seq);
 CREATE INDEX events_project ON events (workspace_id, project_id, seq);
 -- A page's comments in order.
 CREATE INDEX comments_doc ON comments (doc_id, created_seq);
--- A page named by its title in double brackets, in any case.
-CREATE INDEX docs_title ON docs (workspace_id, lower(title));
 -- Tasks changed since a point of the feed, of a milestone, held by a lease.
 CREATE INDEX tasks_updated ON tasks (workspace_id, updated_seq);
 CREATE INDEX tasks_milestone ON tasks (milestone_id);
