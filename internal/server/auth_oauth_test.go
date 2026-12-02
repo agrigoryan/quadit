@@ -1,0 +1,148 @@
+package server_test
+
+import (
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/agrigoryan/quadit/internal/store"
+	"github.com/agrigoryan/quadit/internal/testdb"
+)
+
+// withGitHub turns sign-in with GitHub on, against fakeGitHub, which signs
+// in as octocat.
+func withGitHub(t *testing.T, s *site) {
+	t.Helper()
+	var seen []string
+	gh := fakeGitHub(t, &seen)
+	s.call(t, s.owner, "", "PUT", "/api/v1/admin/settings/auth.github", M{"enabled": true, "client_id": "Iv1.abc", "client_secret": "s3cret",
+		"auth_url": gh.URL + "/login/oauth/authorize", "token_url": gh.URL + "/login/oauth/access_token", "api_url": gh.URL}, 200, nil)
+}
+
+// octocatAccount makes GitHub's octocat a member with no password, who
+// came in by an invitation and signs in with GitHub.
+func octocatAccount(t *testing.T, s *site) *http.Client {
+	t.Helper()
+	var inv struct{ Link string }
+	s.call(t, s.owner, "", "POST", w+"/invites", M{"email": "octo@example.com"}, 201, &inv)
+	token := inv.Link[strings.LastIndex(inv.Link, "/")+1:]
+	b := browser()
+	resp, err := b.Get(s.url + "/api/v1/auth/oauth/github/start?invite=" + token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	s.call(t, b, "", "POST", "/api/v1/auth/invite/"+token, nil, 200, nil)
+	return b
+}
+
+// notFollowing is hc stopping at each redirect, to read where it leads.
+func notFollowing(hc *http.Client) *http.Client {
+	stops := *hc
+	stops.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &stops
+}
+
+// location is where a GET of address is redirected to.
+func location(t *testing.T, hc *http.Client, address string) string {
+	t.Helper()
+	resp, err := hc.Get(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	return resp.Header.Get("Location")
+}
+
+type signedInAs struct {
+	User struct{ ID, Email string } `json:"user"`
+}
+
+// TestASignInFinishesOnlyInTheBrowserThatStartedIt: someone who starts a
+// sign-in in their own browser and hands the provider's way back to another
+// browser does not sign that browser in to their account (login CSRF).
+func TestASignInFinishesOnlyInTheBrowserThatStartedIt(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		withGitHub(t, s)
+		octocatAccount(t, s)
+		attacker := notFollowing(browser())
+		callback := location(t, attacker, location(t, attacker, s.url+"/api/v1/auth/oauth/github/start"))
+		var before, after signedInAs
+		s.call(t, s.owner, "", "GET", "/api/v1/auth/me", nil, 200, &before)
+		if back := location(t, notFollowing(s.owner), callback); !strings.HasPrefix(back, "/login?error=") {
+			t.Errorf("the victim's browser was sent to %q", back)
+		}
+		s.call(t, s.owner, "", "GET", "/api/v1/auth/me", nil, 200, &after)
+		if after.User.ID != before.User.ID {
+			t.Fatalf("the victim's browser is signed in as %s", after.User.Email)
+		}
+		// The browser that starts one finishes it.
+		callback = location(t, attacker, location(t, attacker, s.url+"/api/v1/auth/oauth/github/start"))
+		if back := location(t, attacker, callback); strings.HasPrefix(back, "/login") {
+			t.Fatalf("the browser that started the sign-in was sent to %q", back)
+		}
+	})
+}
+
+// TestAProviderIsConnectedOnlyToWhoIsSignedInWhereItFinishes: a person who
+// starts connecting a provider and hands the provider's page to someone
+// else does not get that someone's provider account connected to theirs
+// (link CSRF): the sign-in finishes only where it started, and connects to
+// the account signed in there.
+func TestAProviderIsConnectedOnlyToWhoIsSignedInWhereItFinishes(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		withGitHub(t, s)
+		bea, beaID := s.invitedPerson(t)
+		toProvider := location(t, notFollowing(bea), s.url+"/api/v1/auth/oauth/github/start?link=1")
+		victim := browser() // signed in to GitHub as octocat, not to Quadit
+		resp, err := victim.Get(toProvider)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		var identities struct{ Identities []any }
+		s.call(t, bea, "", "GET", "/api/v1/auth/identities", nil, 200, &identities)
+		if len(identities.Identities) != 0 {
+			t.Fatalf("octocat's GitHub was connected to Bea (%s): %v", beaID, identities.Identities)
+		}
+		// Bea's own browser connects her own.
+		bea2 := notFollowing(bea)
+		callback := location(t, bea2, location(t, bea2, s.url+"/api/v1/auth/oauth/github/start?link=1"))
+		if back := location(t, bea2, callback); strings.HasPrefix(back, "/login") {
+			t.Fatalf("connecting in Bea's own browser was sent to %q", back)
+		}
+		s.call(t, bea, "", "GET", "/api/v1/auth/identities", nil, 200, &identities)
+		if len(identities.Identities) != 1 {
+			t.Fatalf("Bea's own browser connected %d accounts", len(identities.Identities))
+		}
+	})
+}
+
+// TestASignInGoesBackOnlyToAPathOfTheApp: next and invite cannot send the
+// browser to another site after signing in (/\host is another site to a
+// browser).
+func TestASignInGoesBackOnlyToAPathOfTheApp(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		withGitHub(t, s)
+		octocatAccount(t, s)
+		for _, q := range []string{"next=" + url.QueryEscape(`/\evil.example/x`), "next=" + url.QueryEscape("/x\t/evil.example"), "next=" + url.QueryEscape("//evil.example"),
+			"invite=" + url.QueryEscape(`../\evil.example/x`), "invite=" + url.QueryEscape(`x/../../\evil.example`)} {
+			b := notFollowing(browser())
+			back := location(t, b, location(t, b, location(t, b, s.url+"/api/v1/auth/oauth/github/start?"+q)))
+			if back != "/" {
+				t.Errorf("%s: sent to %q", q, back)
+			}
+		}
+		b := notFollowing(browser())
+		if back := location(t, b, location(t, b, location(t, b, s.url+"/api/v1/auth/oauth/github/start?next=%2Fgames%2Finbox"))); back != "/games/inbox" {
+			t.Errorf("a path of the app: sent to %q", back)
+		}
+	})
+}

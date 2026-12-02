@@ -178,10 +178,6 @@ func (s *Server) handleSignInPictureBrowser(x *c) error {
 		return err
 	}
 	http.SetCookie(x.w, &http.Cookie{Name: sessionCookie, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode})
-	next := q.Get("next")
-	if len(next) == 0 || next[0] != '/' || (len(next) > 1 && next[1] == '/') {
-		next = "/"
-	}
-	http.Redirect(x.w, x.r, next, http.StatusFound)
+	http.Redirect(x.w, x.r, sitePath(q.Get("next")), http.StatusFound)
 	return nil
 }

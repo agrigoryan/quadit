@@ -4,16 +4,19 @@ package server
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
 
+	"github.com/agrigoryan/quadit/internal/auth"
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/id"
@@ -37,7 +40,16 @@ type oauthState struct {
 	Next     string `json:"next"`
 	Invite   string `json:"invite"`
 	LinkUser string `json:"link_user"`
+	// Browser is the hash of the secret in the stateCookie of the browser
+	// that started the sign-in: only that browser may finish it.
+	Browser string `json:"browser"`
 }
+
+// stateCookie holds, in the browser that starts a sign-in with a provider,
+// the secret that ties the sign-in to it. Without it, someone could start
+// a sign-in in their own browser and hand the provider's way back to
+// another, which would then be signed in to their account.
+const stateCookie = "quadit_oauth"
 
 // couldNotConfirm is what a person is told when the provider did not say,
 // or could not be asked, who signed in.
@@ -59,9 +71,11 @@ func (s *Server) handleStartProviderSignIn(x *c) error {
 		http.Redirect(x.w, x.r, "/login?error="+url.QueryEscape(couldNotConfirm), http.StatusFound)
 		return nil
 	}
-	state := oauthState{Provider: provider, Verifier: oauth2.GenerateVerifier(), Nonce: id.New(), Next: x.r.URL.Query().Get("next"), Invite: x.r.URL.Query().Get("invite")}
-	if !strings.HasPrefix(state.Next, "/") || strings.HasPrefix(state.Next, "//") {
-		state.Next = "/"
+	browser := auth.Random(32)
+	state := oauthState{Provider: provider, Verifier: oauth2.GenerateVerifier(), Nonce: id.New(), Next: sitePath(x.r.URL.Query().Get("next")),
+		Invite: x.r.URL.Query().Get("invite"), Browser: auth.Hash(browser)}
+	if !isToken(state.Invite) {
+		state.Invite = ""
 	}
 	// Someone already signed in is adding this provider to their account:
 	// a way in, so their session must have come as far as any change to
@@ -73,6 +87,8 @@ func (s *Server) handleStartProviderSignIn(x *c) error {
 	if err != nil {
 		return err
 	}
+	http.SetCookie(x.w, &http.Cookie{Name: stateCookie, Value: browser, Path: "/api/v1/auth/oauth/", MaxAge: int(approvalLife.Seconds()), HttpOnly: true,
+		SameSite: http.SameSiteLaxMode, Secure: strings.HasPrefix(s.cfg.BaseURL, "https://")})
 	http.Redirect(x.w, x.r, oc.AuthCodeURL(stateToken, oauth2.S256ChallengeOption(state.Verifier), oidc.Nonce(state.Nonce)), http.StatusFound)
 	return nil
 }
@@ -101,6 +117,19 @@ func (s *Server) handleFinishProviderSignIn(x *c) error {
 	if err := json.Unmarshal(spent.Data, &state); err != nil {
 		s.log.Error("oauth sign-in: the stored state does not read", "provider", provider, "err", err)
 		return back("This sign-in has expired. Try again.")
+	}
+	ck, err := x.r.Cookie(stateCookie)
+	http.SetCookie(x.w, &http.Cookie{Name: stateCookie, Value: "", Path: "/api/v1/auth/oauth/", MaxAge: -1, HttpOnly: true})
+	if err != nil || subtle.ConstantTimeCompare([]byte(auth.Hash(ck.Value)), []byte(state.Browser)) != 1 {
+		return back("This sign-in was started in another browser. Start it again here.")
+	}
+	// Connecting the provider to an account takes that account's session
+	// in this browser: the provider's account goes to whoever is signed in
+	// here, never to one named only in the state.
+	if state.LinkUser != "" {
+		if err := s.identify(ctx, x); err != nil || x.sess == nil || x.user.ID != state.LinkUser {
+			return back("Sign in first, then connect the provider.")
+		}
 	}
 	p, cfg, ok := s.signInWith(ctx, provider)
 	if !ok || state.Provider != provider {
@@ -137,6 +166,26 @@ func (s *Server) handleFinishProviderSignIn(x *c) error {
 	}
 	http.Redirect(x.w, x.r, next, http.StatusFound)
 	return nil
+}
+
+// sitePath is next when it is a path of this site to go to after signing
+// in, and "/" otherwise, as the web app's safeNext decides: a browser reads
+// "//host" and "/\host" as another site, and a control character or a
+// backslash anywhere has no place in a path of the app.
+func sitePath(next string) string {
+	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.ContainsRune(next, '\\') ||
+		strings.ContainsFunc(next, unicode.IsControl) || strings.HasPrefix(next, "/login") || strings.HasPrefix(next, "/api/") {
+		return "/"
+	}
+	return next
+}
+
+// isToken reports whether s is made only of the characters of the tokens
+// the server hands out (auth.Random), so it can be put in a path as it is.
+func isToken(s string) bool {
+	return !strings.ContainsFunc(s, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_')
+	})
 }
 
 // providerSignIn is one sign-in coming back from a provider: who the
