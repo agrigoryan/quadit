@@ -842,7 +842,7 @@ func (s *Server) handleServeFile(x *c) error {
 // that a viewer with no limit sees every file of the workspace, and one
 // limited to some projects sees a file that is its own, or attached to a
 // task of a project it may read, or to a page it may see. A file on a
-// comment on a page is the page's (attachmentPage). When what decides it
+// comment on a page is the page's (engine.AttachmentPage). When what decides it
 // cannot be read, the answer is no.
 func (who *viewer) canSeeFile(ctx context.Context, f core.File) bool {
 	var emoji core.CustomEmoji
@@ -855,7 +855,7 @@ func (who *viewer) canSeeFile(ctx context.Context, f core.File) bool {
 	}
 	me := who.member.UserID
 	// A page's own files follow the page: a private page's are private.
-	if f.UploadedBy != me && onHiddenPage(ctx, who.db, atts, me) {
+	if f.UploadedBy != me && engine.FileOnHiddenPage(ctx, who.db, atts, me) {
 		return false
 	}
 	if !who.limited() || f.UploadedBy == me {
@@ -869,7 +869,7 @@ func (who *viewer) canSeeFile(ctx context.Context, f core.File) bool {
 			}
 			continue
 		}
-		if d, there, err := attachmentPage(ctx, who.db, a); err == nil && there && who.canProject(d.ProjectID) {
+		if d, there, err := engine.AttachmentPage(ctx, who.db, a); err == nil && there && who.canProject(d.ProjectID) {
 			return true
 		}
 		if e, there, err := attachmentEpic(ctx, who.db, a); err == nil && there && who.canProject(e.ProjectID) {
@@ -892,37 +892,4 @@ func attachmentEpic(ctx context.Context, db store.DB, a core.Attachment) (epic c
 	}
 	there, err = store.Find(ctx, db, &epic, store.Eq("id", comment.EpicID))
 	return epic, there, err
-}
-
-// attachmentPage finds the page an attachment on no task is shown on: the
-// page itself, or the page of the comment it is on. there is false when it
-// is on neither, or the page is gone for good.
-func attachmentPage(ctx context.Context, db store.DB, a core.Attachment) (page core.Doc, there bool, err error) {
-	pageID := a.SubjectID
-	if a.SubjectType == "comment" {
-		var comment core.Comment
-		if there, err := store.Find(ctx, db, &comment, store.Eq("id", a.SubjectID)); err != nil || !there {
-			return page, false, err
-		}
-		pageID = comment.DocID
-	}
-	if pageID == "" {
-		return page, false, nil
-	}
-	there, err = store.Find(ctx, db, &page, store.Eq("id", pageID))
-	return page, there, err
-}
-
-// onHiddenPage reports whether a file is attached to a page the user
-// cannot see, or to one that cannot be read.
-func onHiddenPage(ctx context.Context, db store.DB, atts []core.Attachment, userID string) bool {
-	for _, a := range atts {
-		if a.TaskID == "" && a.SubjectID != "" {
-			d, there, err := attachmentPage(ctx, db, a)
-			if err != nil || (there && !engine.CanSeeDoc(d, userID)) {
-				return true // a page that cannot be read is taken to be one the user cannot see
-			}
-		}
-	}
-	return false
 }

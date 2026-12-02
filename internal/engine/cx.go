@@ -54,6 +54,10 @@ type cx struct {
 	// warnings are what the change did that its caller may not have meant
 	// (Result.Warnings).
 	warnings []string
+	// templateFiles are the files of the template a new task is made from,
+	// while its decision is opened: the template holds them, so whoever
+	// uses it may attach them (attachable).
+	templateFiles map[string]bool
 }
 
 // warn tells the caller, with the change's answer, of something the change

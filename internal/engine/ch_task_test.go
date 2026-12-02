@@ -122,8 +122,9 @@ func TestATaskIsMadeWithItsFilesAndLinks(t *testing.T) {
 		})
 
 		t.Run("someone else's upload is refused, and nothing is made", func(t *testing.T) {
-			fresh := w.uploaded(w.owner.ID, "fresh.png", "image/png", 3)
-			e := w.refused(engine.CodeNotFound, w.owner.ID, "task.create", M{"project": "SVA", "title": "Boss art",
+			ann := w.person("ann")
+			fresh := w.uploaded(ann, "fresh.png", "image/png", 3)
+			e := w.refused(engine.CodeNotFound, ann, "task.create", M{"project": "SVA", "title": "Boss art",
 				"attachments": []M{{"file": fresh}, {"file": bobs}}})
 			if e.Field != "file" {
 				t.Errorf("the refusal names %q, want file", e.Field)

@@ -10,7 +10,7 @@ What changed in each release of Quadit, newest first. The format follows [Keep a
 
 ### Fixed
 
-- A file is attached only by whoever uploaded it, on a task, a comment, a decision or a page: another's upload is answered as not there, so a file's id learned elsewhere does not show it to more people.
+- A file is attached, on a task, a comment, a decision or a page, only by whoever uploaded it, by an admin who may read every project (unless it is on a page hidden from them), or from a template that holds it: another's upload is answered as not there, so a file's id learned elsewhere does not show it to more people. A template takes only files its maker may attach.
 
 ## [0.11.0] - 2026-12-01
 

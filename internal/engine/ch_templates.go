@@ -29,6 +29,36 @@ type Preset struct {
 	Decision *decisionOpenArgs `json:"decision,omitempty"`
 }
 
+// files are the ids of the files the preset's decision shows on its
+// options, as a set.
+func (ps Preset) files() map[string]bool {
+	out := map[string]bool{}
+	if ps.Decision != nil {
+		for _, o := range ps.Decision.Options {
+			for _, a := range o.Attachments {
+				out[a.File] = true
+			}
+		}
+	}
+	return out
+}
+
+// checkPresetFiles holds the files a preset adds, beyond those it had, to
+// what the actor may attach: whoever uses the template attaches them as
+// they are, so a template is no way to pass on a file one may not.
+func (c *cx) checkPresetFiles(ps, had Preset) error {
+	old := had.files()
+	for f := range ps.files() {
+		if old[f] {
+			continue
+		}
+		if _, err := c.attachable(f); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 type templateCreateArgs struct {
 	ID          string  `json:"id"`
 	Project     string  `json:"project"`
@@ -49,6 +79,9 @@ func templateCreate(c *cx, a templateCreateArgs) error {
 	}
 	tp := core.Template{ID: tid, WorkspaceID: c.ws, Name: strings.TrimSpace(a.Name), Title: a.Title, Description: a.Description, CreatedAt: c.at}
 	if a.Preset != nil {
+		if err := c.checkPresetFiles(*a.Preset, Preset{}); err != nil {
+			return err
+		}
 		tp.Preset = plainjson.Marshal(a.Preset)
 	}
 	if a.Project != "" {
@@ -91,6 +124,16 @@ func templateUpdate(c *cx, a templateUpdateArgs) error {
 		raw := plainjson.Marshal(a.Preset.V)
 		if a.Preset.Null {
 			raw = nil
+		} else {
+			var had Preset
+			if len(tp.Preset) > 0 {
+				if err := json.Unmarshal(tp.Preset, &had); err != nil {
+					return err
+				}
+			}
+			if err := c.checkPresetFiles(a.Preset.V, had); err != nil {
+				return err
+			}
 		}
 		if string(raw) != string(tp.Preset) {
 			p.set["preset"] = json.RawMessage(raw)

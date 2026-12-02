@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
@@ -554,7 +555,7 @@ func visibleAttachments(ctx context.Context, who *viewer, atts []core.Attachment
 		if e, there, err := attachmentEpic(ctx, who.db, a); err != nil || there {
 			return err == nil && who.canProject(e.ProjectID)
 		}
-		page, there, err := attachmentPage(ctx, who.db, a)
+		page, there, err := engine.AttachmentPage(ctx, who.db, a)
 		return err == nil && there && who.canSeeDoc(page)
 	})
 }

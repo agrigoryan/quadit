@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"context"
 	"net/url"
 	"slices"
 
@@ -29,28 +30,48 @@ type attachArgs struct {
 	Doc      string `json:"doc"`
 }
 
-// attach links an uploaded file to a subject. task may be zero for docs.
-// The file must be one the actor uploaded: attaching shows it to whoever
-// may see the subject, so a file id learned elsewhere (one on a private
-// page, or a task of a project some may not read) is not a way to pass it
-// on, and is answered as not there.
+// attachable finds, by its id, a ready file the actor may show somewhere
+// new. Attaching shows a file to whoever may see where it goes, so a file id
+// learned elsewhere (one on a private page, or on a task of a project some
+// may not read) is not a way to pass it on: the file must be the actor's
+// own upload, or one a template holds (c.templateFiles), or the actor sees
+// every file already (an admin limited to no projects) and it is on no page
+// hidden from them. Any other is answered as not there.
+func (c *cx) attachable(ref string) (core.File, error) {
+	f, err := loadLive[core.File](c, "file", "file", ref)
+	if err != nil {
+		return f, err
+	}
+	may := c.system || f.UploadedBy == c.actor.UserID || c.templateFiles[f.ID]
+	if !may && c.actor.Role.AtLeast(core.RoleAdmin) && c.scope.Projects == nil {
+		var atts []core.Attachment
+		if err := c.tx.List(c.ctx, &atts, store.Where(store.Eq("file_id", f.ID))); err != nil {
+			return f, err
+		}
+		may = !FileOnHiddenPage(c.ctx, c.tx, atts, c.actor.UserID)
+	}
+	if !may {
+		e := notFound("upload of yours", ref)
+		e.Field = "file"
+		return f, e
+	}
+	if f.State != core.FileReady {
+		return f, conflictErr("file %s is still uploading", f.Name)
+	}
+	return f, nil
+}
+
+// attach links an uploaded file to a subject (see attachable for which
+// files). task may be zero for docs.
 func (c *cx) attach(a attachArgs, subjectType, subjectID string, t core.Task) (core.Attachment, error) {
 	var at core.Attachment
 	aid, err := newID("attachments.id", a.ID)
 	if err != nil {
 		return at, err
 	}
-	f, err := loadLive[core.File](c, "file", "file", a.File)
+	f, err := c.attachable(a.File)
 	if err != nil {
 		return at, err
-	}
-	if f.UploadedBy != c.actor.UserID && !c.system {
-		e := notFound("upload of yours", a.File)
-		e.Field = "file"
-		return at, e
-	}
-	if f.State != core.FileReady {
-		return at, conflictErr("file %s is still uploading", f.Name)
 	}
 	if !slices.Contains([]string{"", "before", "after"}, a.Role) {
 		return at, oneOf("role", "role", a.Role, []string{"before", "after"})
@@ -273,4 +294,37 @@ func (c *cx) fileUses(fileID string) (int, error) {
 	}
 	emoji, err := c.tx.Count(c.ctx, "custom_emoji", store.Eq("file_id", fileID))
 	return attached + emoji, err
+}
+
+// AttachmentPage finds the page an attachment on no task is shown on: the
+// page itself, or the page of the comment it is on. there is false when it
+// is on neither, or the page is gone for good.
+func AttachmentPage(ctx context.Context, db store.DB, a core.Attachment) (page core.Doc, there bool, err error) {
+	pageID := a.SubjectID
+	if a.SubjectType == "comment" {
+		var comment core.Comment
+		if there, err := store.Find(ctx, db, &comment, store.Eq("id", a.SubjectID)); err != nil || !there {
+			return page, false, err
+		}
+		pageID = comment.DocID
+	}
+	if pageID == "" {
+		return page, false, nil
+	}
+	there, err = store.Find(ctx, db, &page, store.Eq("id", pageID))
+	return page, there, err
+}
+
+// FileOnHiddenPage reports whether a file, by its attachments, is on a
+// page the user cannot see, or on one that cannot be read.
+func FileOnHiddenPage(ctx context.Context, db store.DB, atts []core.Attachment, userID string) bool {
+	for _, a := range atts {
+		if a.TaskID == "" && a.SubjectID != "" {
+			d, there, err := AttachmentPage(ctx, db, a)
+			if err != nil || (there && !CanSeeDoc(d, userID)) {
+				return true // a page that cannot be read is taken to be one the user cannot see
+			}
+		}
+	}
+	return false
 }

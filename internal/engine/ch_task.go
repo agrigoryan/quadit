@@ -242,6 +242,8 @@ func taskCreate(c *cx, a taskCreateArgs) error {
 	}
 	o := *preset.Decision
 	o.ID, o.Task = "", t.ID
+	c.templateFiles = preset.files()
+	defer func() { c.templateFiles = nil }()
 	return c.applyNested("decision.open", o)
 }
 
