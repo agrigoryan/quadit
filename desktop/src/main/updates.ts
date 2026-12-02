@@ -6,7 +6,10 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import type { Fetch } from "@/main/probe";
 
-export const RELEASES_API = "https://api.github.com/repos/agrigoryan/quadit/releases?per_page=30";
+// The most GitHub gives in one page: the server's releases, and their
+// pre-releases, come between the desktop app's, and the newest desktop
+// release must be among those read.
+export const RELEASES_API = "https://api.github.com/repos/agrigoryan/quadit/releases?per_page=100";
 const TAG_PREFIX = "desktop-v";
 /** Where the project's releases are: the only pages the update notice opens. */
 const RELEASES_PAGE = "https://github.com/agrigoryan/quadit/releases/";
