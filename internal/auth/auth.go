@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/crypto/argon2"
 )
@@ -54,16 +55,23 @@ const argonKeyLen = 32
 // Passwords hashes and checks passwords, a few at a time. Each takes
 // serverCost's 64 MB for a moment, so many at once (a burst of sign-ins, a
 // member confirming one change after another) would take the server's
-// memory; one waits for its turn while its context lasts. A server keeps
-// one for all its requests.
+// memory; one waits for its turn while its context lasts, and at most a
+// while (ErrBusy), so a flood of sign-ins does not keep the rest waiting
+// without end. A server keeps one for all its requests.
 type Passwords struct {
 	turns chan struct{}
+	wait  time.Duration
 }
 
+// ErrBusy is a turn at work done a few at a time not had in the while a
+// caller waits: every turn was taken all along. The caller is told to try
+// again in a moment.
+var ErrBusy = errors.New("the server is busy; try again in a moment")
+
 // NewPasswords returns Passwords that hash or check at most atOnce
-// passwords at a time.
-func NewPasswords(atOnce int) *Passwords {
-	return &Passwords{turns: make(chan struct{}, atOnce)}
+// passwords at a time, each waiting at most wait for its turn.
+func NewPasswords(atOnce int, wait time.Duration) *Passwords {
+	return &Passwords{turns: make(chan struct{}, atOnce), wait: wait}
 }
 
 // Hash returns an Argon2id hash of password in the standard encoded form,
@@ -89,13 +97,17 @@ func (p *Passwords) Check(ctx context.Context, encoded, password string) (bool, 
 	return checkPassword(encoded, password), nil
 }
 
-// take waits for a turn, or for ctx to end.
+// take waits for a turn, or for ctx to end, or gives ErrBusy after wait.
 func (p *Passwords) take(ctx context.Context) error {
+	timer := time.NewTimer(p.wait)
+	defer timer.Stop()
 	select {
 	case p.turns <- struct{}{}:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
+	case <-timer.C:
+		return ErrBusy
 	}
 }
 

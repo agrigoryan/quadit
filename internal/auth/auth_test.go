@@ -24,10 +24,10 @@ func TestTheServerHashesAtFullCost(t *testing.T) {
 }
 
 // TestPasswordsAreHashedAFewAtATime: while every turn is taken, a hash or
-// a check waits, and gives up when its context ends; a hash that is not
-// there matches nothing.
+// a check waits, and gives up when its context ends, or after a while
+// (ErrBusy); a hash that is not there matches nothing.
 func TestPasswordsAreHashedAFewAtATime(t *testing.T) {
-	p := NewPasswords(1)
+	p := NewPasswords(1, time.Hour)
 	h, err := p.Hash(t.Context(), "correct horse")
 	if err != nil {
 		t.Fatal(err)
@@ -55,5 +55,13 @@ func TestPasswordsAreHashedAFewAtATime(t *testing.T) {
 	p.give()
 	if _, err := p.Hash(t.Context(), "correct horse"); err != nil {
 		t.Fatalf("once the turn is given back: %v", err)
+	}
+
+	impatient := NewPasswords(1, 20*time.Millisecond)
+	if err := impatient.take(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := impatient.Check(t.Context(), h, "correct horse"); !errors.Is(err, ErrBusy) {
+		t.Fatalf("a check that waited its while: %v", err)
 	}
 }

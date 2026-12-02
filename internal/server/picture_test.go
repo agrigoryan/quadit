@@ -2,6 +2,7 @@ package server_test
 
 import (
 	"context"
+	"net/http"
 	"runtime"
 	"sync"
 	"sync/atomic"
@@ -113,6 +114,49 @@ func TestPicturesAreTakenAFewAtATime(t *testing.T) {
 			if status != 200 {
 				t.Errorf("a picture was answered %d", status)
 			}
+		}
+	})
+}
+
+// TestAPictureWaitsItsTurnOnlyAWhile: a caller that waited a while for a
+// browser, every one busy, is told to try again in a moment.
+func TestAPictureWaitsItsTurnOnlyAWhile(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		var inside atomic.Int32
+		release := make(chan struct{})
+		defer close(release)
+		s := newSiteWith(t, st, func(cfg *server.Config) {
+			cfg.BusyWait = 50 * time.Millisecond
+			cfg.TakePicture = func(ctx context.Context, _ picture.Request) ([]byte, int, error) {
+				inside.Add(1)
+				select {
+				case <-release:
+				case <-ctx.Done():
+				}
+				return []byte("png"), 0, nil
+			}
+		})
+		for range 2 {
+			go func() {
+				if resp, err := s.owner.Get(s.url + w + "/render?path=tasks"); err == nil {
+					resp.Body.Close()
+				}
+			}()
+		}
+		for inside.Load() < 2 {
+			runtime.Gosched()
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, s.url+w+"/render?path=tasks", nil)
+		resp, err := s.owner.Do(req)
+		if err != nil {
+			t.Fatalf("a picture with every browser busy waited on: %v", err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusServiceUnavailable || resp.Header.Get("Retry-After") == "" {
+			t.Fatalf("a picture with every browser busy: %d, Retry-After %q", resp.StatusCode, resp.Header.Get("Retry-After"))
 		}
 	})
 }

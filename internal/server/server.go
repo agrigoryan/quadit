@@ -69,6 +69,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -109,6 +110,10 @@ type Config struct {
 	// LocalURL is where the server reaches itself, for taking pictures of
 	// its own pages. Empty means BaseURL.
 	LocalURL string
+	// BusyWait is how long a request waits for a turn at work done a few at
+	// a time (checking a password, a preview, a picture) before it is told
+	// the server is busy. Zero means busyWait.
+	BusyWait time.Duration
 	Version  string       // shown in /me, openapi.json and the metrics
 	Log      *slog.Logger // nil means slog.Default()
 	// PrivateNetworks are the networks off the public internet the server
@@ -209,9 +214,10 @@ func New(ctx context.Context, cfg Config, st store.Store, files blob.Store, seal
 		cfg.TakePicture = picture.Take
 	}
 	s := &Server{cfg: cfg, st: st, eng: engine.New(st, sealer), hub: hub.New(), files: files, disk: files, sealer: sealer, log: slog.New(requestIDs{cfg.Log.Handler()}),
-		passwords: auth.NewPasswords(passwordsAtOnce), seen: map[string]int64{}, limits: newLimiter(), quit: make(chan struct{}),
+		passwords: auth.NewPasswords(passwordsAtOnce, cmp.Or(cfg.BusyWait, busyWait)), seen: map[string]int64{}, limits: newLimiter(), quit: make(chan struct{}),
 		outbound: outbound.Client(cfg.PrivateNetworks), origin: originOf(cfg.BaseURL),
-		previews: newTurns(previewsAtOnce), sheets: newTurns(sheetsAtOnce), pictures: newTurns(picturesAtOnce)}
+		previews: newTurns(previewsAtOnce, cmp.Or(cfg.BusyWait, busyWait)), sheets: newTurns(sheetsAtOnce, cmp.Or(cfg.BusyWait, busyWait)),
+		pictures: newTurns(picturesAtOnce, cmp.Or(cfg.BusyWait, busyWait))}
 	s.eng.OnCommit = s.hub.Notify
 	s.eng.PrivateNetworks = cfg.PrivateNetworks
 	s.settings = settings.New(st, sealer, cfg.Log, s.settingKinds())
@@ -584,6 +590,9 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		status, body = 404, map[string]any{"code": engine.CodeNotFound, "message": missing.Error()}
 	case errors.Is(err, store.ErrNotFound):
 		status, body = 404, map[string]any{"code": engine.CodeNotFound, "message": "not found"}
+	case errors.Is(err, auth.ErrBusy):
+		status, body = 503, map[string]any{"code": "busy", "message": err.Error()}
+		w.Header().Set("Retry-After", "5")
 	case errors.Is(err, blob.ErrUnusable):
 		status, body = 503, map[string]any{"code": "unavailable", "message": err.Error() + "; try again later"}
 		w.Header().Set("Retry-After", "10")
