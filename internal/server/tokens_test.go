@@ -94,3 +94,21 @@ func TestAHelperNamingAnotherPersonGetsNoTokenFromItsMaker(t *testing.T) {
 		s.call(t, bea, "", "POST", w+"/tokens", M{"user": "@pen"}, 403, nil)
 	})
 }
+
+// TestARevokeIsAWrite: a read-only token revokes no token, not even its
+// own member's; a token that may write does.
+func TestARevokeIsAWrite(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		var full, readOnly struct {
+			Token string
+			Info  struct{ ID string }
+		}
+		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "me", "name": "full"}, 201, &full)
+		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "me", "read_only": true}, 201, &readOnly)
+		s.call(t, nil, readOnly.Token, "DELETE", w+"/tokens/"+full.Info.ID, nil, 403, nil)
+		s.call(t, nil, full.Token, "GET", w+"/me", nil, 200, nil)
+		s.call(t, nil, full.Token, "DELETE", w+"/tokens/"+readOnly.Info.ID, nil, 200, nil)
+	})
+}

@@ -241,13 +241,18 @@ func (s *Server) handleUpdateUser(x *c) error {
 	return x.ok(u)
 }
 
-// revokeAccess ends every session and token of a person.
+// revokeAccess ends every session and token of a person, and the tokens
+// they made for agents (an API token, a client let in by OAuth): those
+// would go on acting with the standing of someone who has none.
 func revokeAccess(ctx context.Context, db store.DB, userID string) error {
 	now := time.Now().UnixMilli()
 	if _, err := db.Update(ctx, "sessions", map[string]any{"revoked_at": now}, store.Eq("user_id", userID), store.Null("revoked_at")); err != nil {
 		return err
 	}
-	_, err := db.Update(ctx, "api_tokens", map[string]any{"revoked_at": now}, store.Eq("user_id", userID), store.Null("revoked_at"))
+	if _, err := db.Update(ctx, "api_tokens", map[string]any{"revoked_at": now}, store.Eq("user_id", userID), store.Null("revoked_at")); err != nil {
+		return err
+	}
+	_, err := db.Update(ctx, "api_tokens", map[string]any{"revoked_at": now}, store.Eq("created_by", userID), store.Null("revoked_at"))
 	return err
 }
 

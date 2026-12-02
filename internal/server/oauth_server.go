@@ -110,7 +110,9 @@ type oauthActor struct {
 
 // oauthActors lists, per workspace the person is in, the agents they may let
 // a client work as (those they answer for; every agent for an admin), and
-// themselves.
+// themselves. A client works as an agent with the agent's reach, so a
+// person who may only read there lets it work as themselves alone, and one
+// whose membership is suspended not at all.
 func (s *Server) oauthActors(ctx context.Context, u core.User) ([]struct {
 	Name   string
 	Actors []oauthActor
@@ -124,6 +126,13 @@ func (s *Server) oauthActors(ctx context.Context, u core.User) ([]struct {
 		Actors []oauthActor
 	}
 	for _, ws := range wss {
+		var self core.Member
+		if err := s.st.In(ws.ID).Get(ctx, &self, store.Eq("user_id", u.ID), store.Null("removed_at")); err != nil {
+			return nil, err
+		}
+		if self.SuspendedAt != 0 {
+			continue
+		}
 		var members []core.Member
 		if err := s.st.In(ws.ID).List(ctx, &members, store.Q{Where: []store.Cond{store.Eq("kind", core.KindAgent), store.Null("removed_at"), store.Null("suspended_at")}, Order: "name"}); err != nil {
 			return nil, err
@@ -133,8 +142,9 @@ func (s *Server) oauthActors(ctx context.Context, u core.User) ([]struct {
 			Name   string
 			Actors []oauthActor
 		}{Name: ws.Name}
+		mayWrite := !engine.Effective(self, engine.Actor{}).ReadOnly
 		for _, m := range members {
-			if m.ResponsibleID == u.ID || ws.Role.AtLeast(core.RoleAdmin) {
+			if mayWrite && (m.ResponsibleID == u.ID || ws.Role.AtLeast(core.RoleAdmin)) {
 				group.Actors = append(group.Actors, oauthActor{Value: ws.ID + ":" + m.UserID, Label: m.Name + " (agent, @" + m.Handle + ")", Agent: true})
 			}
 		}
@@ -310,7 +320,9 @@ func (s *Server) handleIssueOAuthToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	form := r.PostForm
-	issue := func(userID, workspaceID, clientID, scope string) {
+	// issue makes a pair for a client working as userID, let in by the
+	// person approvedBy.
+	issue := func(userID, approvedBy, workspaceID, clientID, scope string) {
 		access, prefix := auth.NewAPIToken()
 		refresh := "qr_" + auth.Random(32)
 		now := time.Now()
@@ -323,7 +335,7 @@ func (s *Server) handleIssueOAuthToken(w http.ResponseWriter, r *http.Request) {
 			s.log.Warn("oauth token: the client's name is not known; the token gets a plain one", "err", err)
 		}
 		issued := core.APIToken{ID: id.New(), WorkspaceID: workspaceID, UserID: userID, Name: firstNonEmpty(client.Name, "MCP client"), TokenHash: auth.Hash(access), Prefix: prefix,
-			Scopes: scopes, Kind: core.TokenOAuth, ClientID: clientID, RefreshHash: auth.Hash(refresh), CreatedBy: userID, CreatedAt: now.UnixMilli(),
+			Scopes: scopes, Kind: core.TokenOAuth, ClientID: clientID, RefreshHash: auth.Hash(refresh), CreatedBy: approvedBy, CreatedAt: now.UnixMilli(),
 			ExpiresAt: now.Add(accessLife).UnixMilli()}
 		if err := s.st.Insert(ctx, issued); err != nil {
 			fail("server_error", "the token could not be stored")
@@ -355,7 +367,7 @@ func (s *Server) handleIssueOAuthToken(w http.ResponseWriter, r *http.Request) {
 			fail("invalid_grant", "the client, redirect URI or code verifier does not match the request")
 			return
 		}
-		issue(firstNonEmpty(req.ActAs, req.UserID), req.WorkspaceID, req.ClientID, req.Scope)
+		issue(firstNonEmpty(req.ActAs, req.UserID), req.UserID, req.WorkspaceID, req.ClientID, req.Scope)
 	case "refresh_token":
 		var old core.APIToken
 		there, err := store.Find(ctx, s.st, &old, store.Eq("refresh_hash", auth.Hash(form.Get("refresh_token"))), store.Null("revoked_at"))
@@ -367,6 +379,16 @@ func (s *Server) handleIssueOAuthToken(w http.ResponseWriter, r *http.Request) {
 		if !there ||
 			old.CreatedAt < time.Now().Add(-refreshLife).UnixMilli() || (form.Get("client_id") != "" && form.Get("client_id") != old.ClientID) {
 			fail("invalid_grant", "the refresh token is not valid; sign in again")
+			return
+		}
+		stands, err := s.grantStands(ctx, old)
+		if err != nil {
+			s.log.Error("oauth token: who let the client in could not be read", "err", err)
+			fail("server_error", "the refresh token could not be checked; try again")
+			return
+		}
+		if !stands {
+			fail("invalid_grant", "whoever let this client in may no longer let it work as this member; sign in again")
 			return
 		}
 		// A refresh token works once: the old pair ends as the new one
@@ -387,8 +409,34 @@ func (s *Server) handleIssueOAuthToken(w http.ResponseWriter, r *http.Request) {
 		if old.Scopes == "read" {
 			scope = "read"
 		}
-		issue(old.UserID, old.WorkspaceID, old.ClientID, scope)
+		issue(old.UserID, old.CreatedBy, old.WorkspaceID, old.ClientID, scope)
 	default:
 		fail("unsupported_grant_type", "use authorization_code or refresh_token")
 	}
+}
+
+// grantStands reports whether the person who let a client in (t.CreatedBy)
+// may still let it work as t's member in t's workspace, as the consent page
+// would offer it now (oauthActors): they are not removed, suspended or
+// disabled there, and still answer for the agent, or run the workspace. A
+// grant made before the person was recorded names the agent itself, and
+// does not stand: its client signs in again.
+func (s *Server) grantStands(ctx context.Context, t core.APIToken) (bool, error) {
+	var approver core.User
+	there, err := store.Find(ctx, s.st, &approver, store.Eq("id", t.CreatedBy), store.Live)
+	if err != nil || !there || approver.Kind != core.KindPerson || approver.DisabledAt != 0 {
+		return false, err
+	}
+	groups, err := s.oauthActors(ctx, approver)
+	if err != nil {
+		return false, err
+	}
+	for _, g := range groups {
+		for _, a := range g.Actors {
+			if a.Value == t.WorkspaceID+":"+t.UserID {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }

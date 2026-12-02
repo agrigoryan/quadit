@@ -346,7 +346,20 @@ func (c *cx) memberSuspended(p *patch, a memberUpdateArgs, m core.Member) error 
 		}
 	}
 	p.setStamp("suspended_at", a.Suspended, m.SuspendedAt, c.at)
+	if a.Suspended.Set && a.Suspended.V && m.SuspendedAt == 0 {
+		// Their own tokens wait while they are suspended; those they made
+		// for agents act as the agent, which is not.
+		return c.revokeTokensMadeBy(m)
+	}
 	return nil
+}
+
+// revokeTokensMadeBy ends the tokens member m made here for others (an
+// agent's API token, a client m let in by OAuth to work as an agent):
+// they act with the standing of whoever made them, which m no longer has.
+func (c *cx) revokeTokensMadeBy(m core.Member) error {
+	_, err := c.tx.Update(c.ctx, "api_tokens", map[string]any{"revoked_at": c.at}, store.Eq("created_by", m.UserID), store.Ne("user_id", m.UserID), store.Null("revoked_at"))
+	return err
 }
 
 type memberRefArgs struct {
@@ -374,6 +387,9 @@ func memberRemove(c *cx, a memberRefArgs) error {
 		return err
 	}
 	if _, err := c.tx.Update(c.ctx, "api_tokens", map[string]any{"revoked_at": c.at}, store.Eq("user_id", m.UserID), store.Null("revoked_at")); err != nil {
+		return err
+	}
+	if err := c.revokeTokensMadeBy(m); err != nil {
 		return err
 	}
 	return c.eachTask(store.TaskFilter{AssigneeIDs: []string{m.UserID}, Open: true}, func(t core.Task) error {

@@ -47,6 +47,13 @@ func (s *Server) handleCreateToken(x *c) error {
 	if err := mayMakeTokenFor(x, m); err != nil {
 		return err
 	}
+	// A token for an agent writes with the agent's own reach, so only
+	// someone who may write makes one that does.
+	if m.UserID != x.member.UserID && !b.ReadOnly {
+		if err := x.mayWrite(); err != nil {
+			return errForbidden("you may only read here, so a token you make for @%s is read-only: ask for read_only", m.Handle)
+		}
+	}
 	scopes, err := tokenScopes(x, resolver, b)
 	if err != nil {
 		return err
@@ -190,8 +197,12 @@ func (s *Server) handleListTokens(x *c) error {
 	return x.ok(map[string]any{"tokens": slices.DeleteFunc(ts, func(t core.APIToken) bool { return !keeps(t) })})
 }
 
-// handleRevokeToken ends a token at once.
+// handleRevokeToken ends a token at once. A read-only credential revokes
+// nothing: ending someone's access is a write.
 func (s *Server) handleRevokeToken(x *c) error {
+	if err := x.mayWrite(); err != nil {
+		return err
+	}
 	var token core.APIToken
 	if err := x.db.Get(x.ctx(), &token, store.Eq("id", x.r.PathValue("id")), store.Null("revoked_at")); err != nil {
 		return err

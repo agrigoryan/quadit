@@ -1,0 +1,151 @@
+package server_test
+
+import (
+	"crypto/sha256"
+	"encoding/base64"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/store"
+	"github.com/agrigoryan/quadit/internal/testdb"
+)
+
+// oauthGrant is what an MCP client holds once a person let it in.
+type oauthGrant struct {
+	Access  string `json:"access_token"`
+	Refresh string `json:"refresh_token"`
+}
+
+// consentOption is one name the consent page offers a client to work as.
+var consentOption = regexp.MustCompile(`<option value="([^"]+)">([^<]+)</option>`)
+
+// consentOptions opens the consent page for a new client as the person
+// signed in on hc, and gives what it offers (label -> value), the request
+// to answer with, and how to finish the flow with one of them.
+func consentOptions(t *testing.T, s *site, hc *http.Client) (offered map[string]string, finish func(as string) oauthGrant) {
+	t.Helper()
+	redirect := "http://localhost:9999/callback"
+	var cl struct {
+		ID string `json:"client_id"`
+	}
+	s.call(t, nil, "", "POST", "/oauth/register", M{"client_name": "C", "redirect_uris": []string{redirect}}, 201, &cl)
+	verifier := "a-long-random-verifier-string-for-pkce-0123456789"
+	sum := sha256.Sum256([]byte(verifier))
+	page, err := hc.Get(s.url + "/oauth/authorize?" + url.Values{"response_type": {"code"}, "client_id": {cl.ID}, "redirect_uri": {redirect},
+		"code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}}.Encode())
+	if err != nil {
+		t.Fatal(err)
+	}
+	html, _ := io.ReadAll(page.Body)
+	page.Body.Close()
+	offered = map[string]string{}
+	for _, m := range consentOption.FindAllStringSubmatch(string(html), -1) {
+		offered[m[2]] = m[1]
+	}
+	request := regexp.MustCompile(`name="request" value="([^"]+)"`).FindStringSubmatch(string(html))
+	if request == nil {
+		t.Fatalf("no consent page: %s", html)
+	}
+	return offered, func(as string) oauthGrant {
+		t.Helper()
+		done, err := notFollowing(hc).PostForm(s.url+"/oauth/authorize", url.Values{"request": {request[1]}, "as": {as}, "answer": {"allow"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		done.Body.Close()
+		loc, _ := url.Parse(done.Header.Get("Location"))
+		var g oauthGrant
+		s.tokenCall(t, url.Values{"grant_type": {"authorization_code"}, "code": {loc.Query().Get("code")}, "client_id": {cl.ID},
+			"redirect_uri": {redirect}, "code_verifier": {verifier}}, 200, &g)
+		return g
+	}
+}
+
+// agentOffered is the value of the option for the agent with handle, or "".
+func agentOffered(offered map[string]string, handle string) string {
+	for label, value := range offered {
+		if strings.Contains(label, "@"+handle+")") {
+			return value
+		}
+	}
+	return ""
+}
+
+// TestAClientLetInAsAnAgentStandsOnlyWhileItsPersonMay: a person lets a
+// client work as the agent they answer for; once they are removed the
+// grant's refresh is refused, and the API token they made for the agent
+// ends with them. A person who may only read is not offered the agent.
+func TestAClientLetInAsAnAgentStandsOnlyWhileItsPersonMay(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		bea, beaID := s.invitedPerson(t)
+		s.change(t, s.owner, "", "agent.create", M{"name": "Bea's helper", "handle": "beas-helper", "responsible": beaID, "scope": M{"needs_approval": []string{}}})
+		var made struct{ Token string }
+		s.call(t, bea, "", "POST", w+"/tokens", M{"user": "@beas-helper", "name": "cli"}, 201, &made)
+		offered, finish := consentOptions(t, s, bea)
+		as := agentOffered(offered, "beas-helper")
+		if as == "" {
+			t.Fatalf("Bea is not offered her agent: %v", offered)
+		}
+		grant := finish(as)
+		var again oauthGrant
+		s.tokenCall(t, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {grant.Refresh}}, 200, &again)
+
+		// Read-only now: the agent is not offered, and a token she makes for
+		// it may only read.
+		s.change(t, s.owner, "", "member.update", M{"id": "@bea", "scope": M{"read_only": true}})
+		if offered, _ := consentOptions(t, s, bea); agentOffered(offered, "beas-helper") != "" {
+			t.Errorf("read-only Bea is offered her agent: %v", offered)
+		}
+		s.call(t, bea, "", "POST", w+"/tokens", M{"user": "@beas-helper", "name": "esc"}, 403, nil)
+		var readToken struct{ Token string }
+		s.call(t, bea, "", "POST", w+"/tokens", M{"user": "@beas-helper", "name": "reads", "read_only": true}, 201, &readToken)
+		s.call(t, nil, readToken.Token, "POST", w+"/changes", M{"id": id.New(), "type": "task.create", "args": M{"project": "SVA", "title": "x"}}, 403, nil)
+		// And the grant she made stands no longer either.
+		s.tokenCall(t, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {again.Refresh}}, 400, nil)
+
+		// Removed: what she made for the agent ends.
+		s.change(t, s.owner, "", "member.update", M{"id": "@bea", "scope": M{"read_only": false}})
+		_, finish = consentOptions(t, s, bea)
+		grant = finish(as)
+		s.change(t, s.owner, "", "member.remove", M{"id": "@bea"})
+		s.call(t, nil, made.Token, "GET", w+"/me", nil, 401, nil)
+		s.call(t, nil, grant.Access, "GET", w+"/me", nil, 401, nil)
+		s.tokenCall(t, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {grant.Refresh}}, 400, nil)
+	})
+}
+
+// TestWhatAPersonMadeForAgentsEndsWithTheirStanding: suspending a member,
+// or disabling their account, ends the tokens they made for agents, while
+// the agent's other tokens and the suspended member's own are kept.
+func TestWhatAPersonMadeForAgentsEndsWithTheirStanding(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		bea, beaID := s.invitedPerson(t)
+		s.change(t, s.owner, "", "agent.create", M{"name": "Bea's helper", "handle": "beas-helper", "responsible": beaID})
+		mint := func(hc *http.Client, user string) string {
+			var made struct{ Token string }
+			s.call(t, hc, "", "POST", w+"/tokens", M{"user": user, "name": "t"}, 201, &made)
+			return made.Token
+		}
+		byBea, ownersAgentToken, beasOwn := mint(bea, "@beas-helper"), mint(s.owner, "@beas-helper"), mint(bea, "me")
+		s.change(t, s.owner, "", "member.update", M{"id": "@bea", "suspended": true})
+		s.call(t, nil, byBea, "GET", w+"/me", nil, 401, nil)
+		s.call(t, nil, ownersAgentToken, "GET", w+"/me", nil, 200, nil)
+		s.change(t, s.owner, "", "member.update", M{"id": "@bea", "suspended": false})
+		s.call(t, nil, beasOwn, "GET", w+"/me", nil, 200, nil)
+
+		again := mint(bea, "@beas-helper")
+		s.call(t, s.owner, "", "PATCH", "/api/v1/admin/users/"+beaID, M{"disabled": true}, 200, nil)
+		s.call(t, nil, again, "GET", w+"/me", nil, 401, nil)
+		s.call(t, nil, ownersAgentToken, "GET", w+"/me", nil, 200, nil)
+	})
+}
