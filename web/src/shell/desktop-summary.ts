@@ -29,8 +29,8 @@ import {
   type Project,
   type Task,
 } from "@/types/core";
-import type { DesktopAction, DesktopSummary, SummaryList } from "@/types/desktop";
-import { type LocalAgent, useLocalAgents } from "@/ui/desktop-agents";
+import type { DesktopAction, DesktopSummary, LocalAgent, SummaryList } from "@/types/desktop";
+import { useLocalAgents } from "@/ui/desktop-agents";
 
 const LIST_MAX = 10;
 const ACTIONS_MAX = 6;

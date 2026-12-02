@@ -9,8 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearStore, loadBootstrap } from "@/data/store";
 import { WithQuery } from "@/test/query";
 import type { Member, User, Workspace } from "@/types/core";
-import type { QuaditDesktop } from "@/types/desktop";
-import { canOpenConnect, type LocalAgent, openConnect, useLocalAgents } from "@/ui/desktop-agents";
+import type { LocalAgent, QuaditDesktop } from "@/types/desktop";
+import { canOpenConnect, openConnect, useLocalAgents } from "@/ui/desktop-agents";
 
 const claude: LocalAgent = {
   agent: "a1",

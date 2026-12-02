@@ -20,7 +20,8 @@ import type { Member } from "@/types/core";
 import type { AgentState, ListenerShown, RunnerShown } from "@/types/dashboard";
 import { useSettingsBase } from "@/settings/base";
 import { Button, buttonLook, IconButton } from "@/ui/button";
-import { type LocalAgent, openConnect } from "@/ui/desktop-agents";
+import type { LocalAgent } from "@/types/desktop";
+import { openConnect } from "@/ui/desktop-agents";
 
 /** The program's title: from the connection reading, else from the app on this computer. */
 const programOf = (state: AgentState | undefined, local: LocalAgent | undefined) =>

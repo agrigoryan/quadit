@@ -1,7 +1,8 @@
 // What the Quadit desktop app gives the pages of a server it opens: its
 // preload script sets window.quaditDesktop on the server's own origin, and
 // nowhere else. In a browser it is not there. The app's own copy of these
-// shapes is desktop/src/shared/bridge.ts; the two are kept the same.
+// shapes is desktop/src/shared/bridge.ts; the two are kept the same, and
+// desktop.test.ts holds ConnectFocus and LocalAgent to it.
 
 /** A button the page defines; the app hands `request` back unchanged when the person presses it. */
 export interface DesktopAction {
@@ -165,10 +166,14 @@ export interface QuaditDesktop {
   localAgents?(): Promise<LocalAgent[]>;
 }
 
-/** Where the app's Connect agents opens: at an agent (its user id), for what the person meant to do there. */
+/**
+ * Where the app's Connect agents opens: at an agent (its user id), for what the person meant to do there, at the
+ * program (a LocalAgent's) whose controls the page showed, when two work as that agent here.
+ */
 export interface ConnectFocus {
   agent?: string;
   intent?: "connect" | "run" | "disconnect";
+  program?: string;
 }
 
 /** A tool on this computer that works as an agent of this window's workspace, as the app tells it. */

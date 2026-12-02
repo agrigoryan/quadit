@@ -10,36 +10,13 @@ import { useEffect } from "react";
 import { useFollowFeed } from "@/data/live";
 import { inWorkspace } from "@/data/query";
 import { useSlug } from "@/data/selectors";
-
-/** An agent of this window's workspace as the app on this computer connects it. */
-export interface LocalAgent {
-  /** The agent's user id. */
-  agent: string;
-  /** "claude", "codex", … */
-  program: string;
-  /** "Claude Code". */
-  programName: string;
-  /** This computer's name, as the runner reports it, or "". */
-  computer: string;
-  /** Run by Quadit is offered for it here. */
-  canRun: boolean;
-  /** Ids of the projects Quadit runs for it on this computer. */
-  runs: string[];
-}
+import type { ConnectFocus, LocalAgent } from "@/types/desktop";
 
 /** What the app's Connect window opens on: connecting the agent, Run by Quadit for it, or its Disconnect. */
-export type ConnectIntent = "connect" | "run" | "disconnect";
+export type ConnectIntent = NonNullable<ConnectFocus["intent"]>;
 
-/**
- * The part of the app's bridge this module uses, declared here as the app
- * offers it; every member is missing in a browser or an older app.
- */
-interface AgentsBridge {
-  openConnect?(focus?: { agent?: string; intent?: ConnectIntent; program?: string }): void;
-  localAgents?(): Promise<LocalAgent[]>;
-}
-
-const bridge = (): AgentsBridge | undefined => window.quaditDesktop;
+/** The app's bridge; missing in a browser, and each of its members for agents in an older app. */
+const bridge = () => window.quaditDesktop;
 
 /** Whether this page is in an app that can open its Connect window. */
 export const canOpenConnect = () => !!bridge()?.openConnect;

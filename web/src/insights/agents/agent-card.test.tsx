@@ -15,8 +15,7 @@ import { NO_WORK } from "@/insights/agents/agent-data";
 import { WithQuery } from "@/test/query";
 import type { AgentSession, Member, Task, User, Workspace } from "@/types/core";
 import type { AgentState, ListenerShown } from "@/types/dashboard";
-import type { QuaditDesktop } from "@/types/desktop";
-import type { LocalAgent } from "@/ui/desktop-agents";
+import type { LocalAgent, QuaditDesktop } from "@/types/desktop";
 import { TooltipProvider } from "@/ui/tooltip";
 
 const ann = { user_id: "u1", handle: "ann", name: "Ann", kind: "person", role: "owner" } as Member;
