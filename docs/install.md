@@ -123,6 +123,8 @@ A cloud store set in the admin area is tried before it is kept, and refused if i
 quadit serve --db 'postgres://quadit:secret@db.example.com:5432/quadit'
 ```
 
+It needs Postgres 13 or later and its `unaccent` extension, which search uses to find words whatever their accents. The upgrade adds the extension itself when the role Quadit connects as may create in the database, as its owner may; otherwise have an administrator run `CREATE EXTENSION unaccent SCHEMA public;` in the database first. The extension comes with Postgres (in the `postgresql-contrib` package on some Linux systems), and the hosted services offer it (on Azure, allow it in the server's `azure.extensions` setting first).
+
 The schema is the same on both databases. To move an install from one to the other, take a backup on the old one and restore it on the new one.
 
 ## Backups
