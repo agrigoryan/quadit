@@ -149,3 +149,23 @@ describe("where the browser has no locks", () => {
     closeTab();
   });
 });
+
+describe("when the browser would not open IndexedDB once", () => {
+  for (const how of ["onerror", "onblocked"] as const) {
+    it(`asks again on the next call (${how})`, async () => {
+      vi.resetModules();
+      const fresh = (await import("@/data/outbox")).outbox;
+      const realOpen = indexedDB.open.bind(indexedDB);
+      const opens = vi.spyOn(indexedDB, "open").mockImplementationOnce(() => {
+        const req = {} as IDBOpenDBRequest;
+        setTimeout(() => req[how]?.call(req, new Event(how.slice(2)) as never), 0);
+        return req;
+      });
+      opens.mockImplementation((name: string, version?: number) => realOpen(name, version));
+      expect(await fresh.count("acme", "u1")).toBe(0);
+      await leave([item("k1", { tab: "" })]);
+      expect(await fresh.count("acme", "u1")).toBe(1);
+      opens.mockRestore();
+    });
+  }
+});

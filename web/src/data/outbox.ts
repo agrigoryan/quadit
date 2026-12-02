@@ -107,16 +107,30 @@ async function everything(living: Set<string> | null) {
   return { items: [...kept, ...onlyCopied], onlyCopied, names: found.map((copy) => copy.name) };
 }
 
+/** The database once asked for; written by open, and emptied when it is let go or could not be had. */
 let opening: Promise<IDBDatabase | null> | null = null;
 
+/** The database, or null while the browser will not give it; each call after a failure asks again. */
 function open(): Promise<IDBDatabase | null> {
-  opening ??= new Promise((resolve) => {
+  opening ??= openDatabase().then((db) => {
+    // An error or a block may pass (a full disk, another tab's upgrade): the next call tries again.
+    if (!db) opening = null;
+    return db;
+  });
+  return opening;
+}
+
+function openDatabase(): Promise<IDBDatabase | null> {
+  return new Promise((resolve) => {
+    let gaveUp = false;
     try {
       const req = indexedDB.open(DB_NAME, 1);
       req.onupgradeneeded = () => {
         req.result.createObjectStore(STORE, { keyPath: "key" });
       };
       req.onsuccess = () => {
+        // Opened after it was given up on while blocked: a later call opens its own.
+        if (gaveUp) return req.result.close();
         // Another tab wants a newer layout: let go so it can have it.
         req.result.onversionchange = () => {
           req.result.close();
@@ -125,12 +139,14 @@ function open(): Promise<IDBDatabase | null> {
         resolve(req.result);
       };
       req.onerror = () => resolve(null);
-      req.onblocked = () => resolve(null);
+      req.onblocked = () => {
+        gaveUp = true;
+        resolve(null);
+      };
     } catch {
       resolve(null);
     }
   });
-  return opening;
 }
 
 /** Runs one transaction; resolves with its result, or with `fallback` if the browser would not. */
