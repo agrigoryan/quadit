@@ -144,9 +144,11 @@ type Server struct {
 	files   blob.Store     // where files go now
 	disk    blob.Store     // the local store, always there
 	sealer  *auth.Sealer   // encrypts secrets kept in the database
-	log     *slog.Logger   // cfg.Log, with each request's id (requestlog.go)
-	mux     *http.ServeMux // the API's routes, made by routes()
-	web     http.Handler   // the web app, when built in
+	// passwords hashes and checks passwords a few at a time (auth.go).
+	passwords *auth.Passwords
+	log       *slog.Logger   // cfg.Log, with each request's id (requestlog.go)
+	mux       *http.ServeMux // the API's routes, made by routes()
+	web       http.Handler   // the web app, when built in
 
 	seenMu   sync.Mutex         // guards seen
 	seen     map[string]int64   // user id + workspace id -> last time presence was written
@@ -203,7 +205,8 @@ func New(ctx context.Context, cfg Config, st store.Store, files blob.Store, seal
 		cfg.TakePicture = picture.Take
 	}
 	s := &Server{cfg: cfg, st: st, eng: engine.New(st, sealer.Seal), hub: hub.New(), files: files, disk: files, sealer: sealer, log: slog.New(requestIDs{cfg.Log.Handler()}),
-		seen: map[string]int64{}, limits: newLimiter(), quit: make(chan struct{}), outbound: outbound.Client(cfg.PrivateNetworks), origin: originOf(cfg.BaseURL)}
+		passwords: auth.NewPasswords(passwordsAtOnce), seen: map[string]int64{}, limits: newLimiter(), quit: make(chan struct{}),
+		outbound: outbound.Client(cfg.PrivateNetworks), origin: originOf(cfg.BaseURL)}
 	s.eng.OnCommit = s.hub.Notify
 	s.eng.PrivateNetworks = cfg.PrivateNetworks
 	s.settings = settings.New(st, sealer, cfg.Log, s.settingKinds())

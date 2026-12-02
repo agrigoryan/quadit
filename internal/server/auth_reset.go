@@ -75,7 +75,7 @@ func (s *Server) handleConfirmPasswordReset(x *c) error {
 	if err != nil {
 		return err
 	}
-	hash, err := auth.HashPassword(b.Password)
+	hash, err := s.passwords.Hash(ctx, b.Password)
 	if err != nil {
 		return err
 	}

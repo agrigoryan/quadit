@@ -55,6 +55,18 @@ const (
 // link, one address may make in an hour.
 const accountRequestsPerHour = 10
 
+// confirmTries is how many times in signInWindow one person may give a
+// password or a code to confirm who they are: the second step of a
+// sign-in, and changes to the account's email, password and second step.
+// One count for all of them, under "mfa:" and the person's id, so a stolen
+// session gets no more guesses by spreading them.
+const confirmTries = 8
+
+// passwordsAtOnce is how many passwords the server hashes or checks at a
+// time (auth.Passwords): 128 MB at most, and a sign-in waits a moment in a
+// burst.
+const passwordsAtOnce = 2
+
 // throttle counts an attempt under a name and refuses when there were more
 // than limit in the window. The count is in the database, so every server
 // sharing it sees the same number. An attempt that cannot be counted is
@@ -249,7 +261,7 @@ func (s *Server) setUpWithPassword(ctx context.Context, b setupBody) (core.Works
 	if err := auth.CheckPasswordRules(b.Password); err != nil {
 		return ws, owner, &engine.Error{Code: engine.CodeInvalid, Field: "password", Message: err.Error()}
 	}
-	hash, err := auth.HashPassword(b.Password)
+	hash, err := s.passwords.Hash(ctx, b.Password)
 	if err != nil {
 		return ws, owner, err
 	}
@@ -310,10 +322,13 @@ func (s *Server) handleSignIn(x *c) error {
 	if err != nil {
 		return err
 	}
-	if !there || u.Kind != core.KindPerson || u.PasswordHash == "" || !auth.CheckPassword(u.PasswordHash, b.Password) {
-		if !there {
-			auth.CheckNoPassword(b.Password)
-		}
+	// Checked whatever the account: with none, or none with a password,
+	// the check takes as long and matches nothing.
+	matches, err := s.passwords.Check(ctx, u.PasswordHash, b.Password)
+	if err != nil {
+		return err
+	}
+	if !there || u.Kind != core.KindPerson || !matches {
 		s.audit(x.r, "", core.User{ID: u.ID, Name: email}, "signin.failed", "user", u.ID, nil)
 		return errUnauthorized("wrong email or password")
 	}
@@ -516,8 +531,15 @@ func (s *Server) changeEmail(x *c, b profileBody, set map[string]any) error {
 	if !strings.Contains(email, "@") || strings.ContainsAny(email, " \t\n<>") {
 		return &engine.Error{Code: engine.CodeInvalid, Field: "email", Message: "that is not an email address"}
 	}
-	if x.user.PasswordHash != "" && !auth.CheckPassword(x.user.PasswordHash, b.Password) {
-		return &engine.Error{Code: engine.CodeForbidden, Field: "password", Message: "confirm with your current password"}
+	if err := s.throttle(x.ctx(), "mfa:"+x.user.ID, confirmTries, signInWindow); err != nil {
+		return err
+	}
+	if x.user.PasswordHash != "" {
+		if ok, err := s.passwords.Check(x.ctx(), x.user.PasswordHash, b.Password); err != nil {
+			return err
+		} else if !ok {
+			return &engine.Error{Code: engine.CodeForbidden, Field: "password", Message: "confirm with your current password"}
+		}
 	}
 	if n, err := s.st.Count(x.ctx(), "users", store.Eq("email", email), store.Live); err != nil {
 		return err
@@ -570,19 +592,27 @@ func (s *Server) handleChangePassword(x *c) error {
 	if x.sess == nil {
 		return errForbidden("a password is changed by its person, signed in")
 	}
-	if x.user.PasswordHash != "" && !auth.CheckPassword(x.user.PasswordHash, b.Current) {
-		return &engine.Error{Code: engine.CodeForbidden, Field: "current", Message: "the current password is wrong"}
+	ctx := x.ctx()
+	if err := s.throttle(ctx, "mfa:"+x.user.ID, confirmTries, signInWindow); err != nil {
+		return err
+	}
+	if x.user.PasswordHash != "" {
+		if ok, err := s.passwords.Check(ctx, x.user.PasswordHash, b.Current); err != nil {
+			return err
+		} else if !ok {
+			return &engine.Error{Code: engine.CodeForbidden, Field: "current", Message: "the current password is wrong"}
+		}
 	}
 	if err := auth.CheckPasswordRules(b.New); err != nil {
 		return &engine.Error{Code: engine.CodeInvalid, Field: "new", Message: err.Error()}
 	}
-	hash, err := auth.HashPassword(b.New)
+	hash, err := s.passwords.Hash(ctx, b.New)
 	if err != nil {
 		return err
 	}
 	// Every other browser is signed out, in the same write: the password
 	// does not change while they stay signed in.
-	err = s.setPassword(x.ctx(), x.user.ID, hash, store.Ne("id", x.sess.ID))
+	err = s.setPassword(ctx, x.user.ID, hash, store.Ne("id", x.sess.ID))
 	if err != nil {
 		return err
 	}

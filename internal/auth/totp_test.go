@@ -21,7 +21,7 @@ func TestTOTP(t *testing.T) {
 
 func TestPasswordAndSeal(t *testing.T) {
 	h, err := HashPassword("correct horse")
-	if err != nil || !CheckPassword(h, "correct horse") || CheckPassword(h, "wrong") {
+	if err != nil || !checkPassword(h, "correct horse") || checkPassword(h, "wrong") {
 		t.Fatalf("password hash round trip failed: %v", err)
 	}
 	s, _ := NewSealer([]byte("an install secret of some length"))

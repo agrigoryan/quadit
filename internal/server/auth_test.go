@@ -553,3 +553,45 @@ func TestTheFormsSetUpIsOneWrite(t *testing.T) {
 		s.signIn(t)
 	})
 }
+
+// TestConfirmingWhoYouAreIsCountedPerPerson: a password or a code given to
+// change the account's email, its password or its second step is counted
+// with the second step of signing in, eight in a window, so a session
+// someone took cannot guess on and on (and each guess, an Argon2 hash,
+// costs the server 64 MB for a moment).
+func TestConfirmingWhoYouAreIsCountedPerPerson(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		statuses := map[int]int{}
+		guess := func(method, path string, body M) {
+			req, _ := http.NewRequest(method, s.url+path, strings.NewReader(mustJSON(body)))
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := s.owner.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			statuses[resp.StatusCode]++
+		}
+		for i := range 4 {
+			guess("PATCH", "/api/v1/auth/me", M{"email": "new@example.com", "password": fmt.Sprint("wrong-guess-", i)})
+			guess("POST", "/api/v1/auth/password", M{"current": fmt.Sprint("wrong-guess-", i), "new": "a-new-long-password"})
+		}
+		guess("POST", "/api/v1/auth/totp/disable", M{"password": "wrong-guess"})
+		guess("PATCH", "/api/v1/auth/me", M{"email": "new@example.com", "password": "correct-horse-battery"})
+		if statuses[403] != 8 || statuses[429] != 2 {
+			t.Fatalf("ten guesses were answered %v, want eight refusals and then too many", statuses)
+		}
+		// Changing what needs no confirming is not counted.
+		s.call(t, s.owner, "", "PATCH", "/api/v1/auth/me", M{"name": "Aram G"}, 200, nil)
+	})
+}
+
+func mustJSON(v any) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
+}

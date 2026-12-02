@@ -148,7 +148,7 @@ func (s *Server) handleFinishSecondStep(x *c) error {
 		return x.ok(map[string]any{"user": x.user})
 	}
 	ctx := x.ctx()
-	if err := s.throttle(ctx, "mfa:"+x.user.ID, 8, signInWindow); err != nil {
+	if err := s.throttle(ctx, "mfa:"+x.user.ID, confirmTries, signInWindow); err != nil {
 		return err
 	}
 	if !s.checkSecond(ctx, x.user, b.Code) {
@@ -246,7 +246,17 @@ func (s *Server) handleDisableTwoStep(x *c) error {
 	if x.sess == nil {
 		return errForbidden("two-step verification is changed by its person, signed in")
 	}
-	if !s.checkSecond(ctx, x.user, b.Code) && (x.user.PasswordHash == "" || !auth.CheckPassword(x.user.PasswordHash, b.Password)) {
+	if err := s.throttle(ctx, "mfa:"+x.user.ID, confirmTries, signInWindow); err != nil {
+		return err
+	}
+	confirmed := s.checkSecond(ctx, x.user, b.Code)
+	if !confirmed && x.user.PasswordHash != "" {
+		var err error
+		if confirmed, err = s.passwords.Check(ctx, x.user.PasswordHash, b.Password); err != nil {
+			return err
+		}
+	}
+	if !confirmed {
 		return &engine.Error{Code: engine.CodeForbidden, Field: "code", Message: "confirm with a current code or your password"}
 	}
 	if err := s.secondStepNotRequired(ctx, x.user); err != nil {
@@ -289,6 +299,9 @@ func (s *Server) handleRenewRecoveryCodes(x *c) error {
 	}
 	if x.sess == nil || x.user.TOTPAt == 0 {
 		return errBad("two-step verification is not on")
+	}
+	if err := s.throttle(x.ctx(), "mfa:"+x.user.ID, confirmTries, signInWindow); err != nil {
+		return err
 	}
 	if !s.checkSecond(x.ctx(), x.user, b.Code) {
 		return &engine.Error{Code: engine.CodeForbidden, Field: "code", Message: "confirm with a current code"}

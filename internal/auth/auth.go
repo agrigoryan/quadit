@@ -6,6 +6,7 @@
 package auth
 
 import (
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
@@ -49,7 +50,60 @@ func cost() argonCost {
 
 const argonKeyLen = 32
 
-// HashPassword returns an Argon2id hash in the standard encoded form.
+// Passwords hashes and checks passwords, a few at a time. Each takes
+// serverCost's 64 MB for a moment, so many at once (a burst of sign-ins, a
+// member confirming one change after another) would take the server's
+// memory; one waits for its turn while its context lasts. A server keeps
+// one for all its requests.
+type Passwords struct {
+	turns chan struct{}
+}
+
+// NewPasswords returns Passwords that hash or check at most atOnce
+// passwords at a time.
+func NewPasswords(atOnce int) *Passwords {
+	return &Passwords{turns: make(chan struct{}, atOnce)}
+}
+
+// Hash returns an Argon2id hash of password in the standard encoded form,
+// or ctx's error when it ended while waiting for a turn.
+func (p *Passwords) Hash(ctx context.Context, password string) (string, error) {
+	if err := p.take(ctx); err != nil {
+		return "", err
+	}
+	defer p.give()
+	return HashPassword(password)
+}
+
+// Check reports whether password matches an encoded hash, or gives ctx's
+// error when it ended while waiting for a turn. A hash that is empty or
+// does not read (an account with no password, or no account at all) takes
+// as long as a real one and matches nothing: how long a sign-in takes
+// does not tell whether the account is there or has a password.
+func (p *Passwords) Check(ctx context.Context, encoded, password string) (bool, error) {
+	if err := p.take(ctx); err != nil {
+		return false, err
+	}
+	defer p.give()
+	return checkPassword(encoded, password), nil
+}
+
+// take waits for a turn, or for ctx to end.
+func (p *Passwords) take(ctx context.Context) error {
+	select {
+	case p.turns <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// give ends a turn.
+func (p *Passwords) give() { <-p.turns }
+
+// HashPassword returns an Argon2id hash in the standard encoded form. It
+// is for a command that sets one password and ends; a server hashes
+// through Passwords.
 func HashPassword(password string) (string, error) { return hashAt(password, cost()) }
 
 // hashAt is HashPassword at a cost.
@@ -63,28 +117,24 @@ func hashAt(password string, c argonCost) (string, error) {
 		base64.RawStdEncoding.EncodeToString(salt), base64.RawStdEncoding.EncodeToString(key)), nil
 }
 
-// CheckNoPassword takes as long as checking a password against a hash
-// HashPassword made, and matches nothing: a sign-in as someone who is not
-// there takes as long as one with a wrong password.
-func CheckNoPassword(password string) {
-	c := cost()
-	argon2.IDKey([]byte(password), make([]byte, 16), c.time, c.memory, c.threads, argonKeyLen)
-}
-
-// CheckPassword reports whether password matches an encoded hash.
-func CheckPassword(encoded, password string) bool {
+// checkPassword reports whether password matches an encoded hash. One that
+// does not read is checked against nothing at the cost of a new hash.
+func checkPassword(encoded, password string) bool {
 	parts := strings.Split(encoded, "$")
-	if len(parts) != 6 || parts[1] != "argon2id" {
-		return false
-	}
 	var m, t uint32
 	var p uint8
-	if _, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &m, &t, &p); err != nil {
-		return false
+	var salt, want []byte
+	readable := len(parts) == 6 && parts[1] == "argon2id"
+	if readable {
+		_, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &m, &t, &p)
+		var err1, err2 error
+		salt, err1 = base64.RawStdEncoding.DecodeString(parts[4])
+		want, err2 = base64.RawStdEncoding.DecodeString(parts[5])
+		readable = err == nil && err1 == nil && err2 == nil && m <= 1<<21 && t <= 20
 	}
-	salt, err1 := base64.RawStdEncoding.DecodeString(parts[4])
-	want, err2 := base64.RawStdEncoding.DecodeString(parts[5])
-	if err1 != nil || err2 != nil || m > 1<<21 || t > 20 {
+	if !readable {
+		c := cost()
+		argon2.IDKey([]byte(password), make([]byte, 16), c.time, c.memory, c.threads, argonKeyLen)
 		return false
 	}
 	got := argon2.IDKey([]byte(password), salt, t, m, p, uint32(len(want)))

@@ -55,7 +55,7 @@ func (s *Server) newPerson(ctx context.Context, name, email, password string) (c
 		if err := auth.CheckPasswordRules(password); err != nil {
 			return u, &engine.Error{Code: engine.CodeInvalid, Field: "password", Message: err.Error()}
 		}
-		hash, err := auth.HashPassword(password)
+		hash, err := s.passwords.Hash(ctx, password)
 		if err != nil {
 			return u, err
 		}
