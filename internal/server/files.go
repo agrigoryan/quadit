@@ -691,6 +691,10 @@ type clipFacts struct {
 	sheet         []byte // nine stills on one image; nil without ffmpeg
 }
 
+// clipFormats are the containers ffmpeg reads a clip from (its demuxers'
+// names): each holds the whole clip in itself.
+const clipFormats = "mov,mp4,matroska,webm,avi,ogg,mpegts,flv"
+
 // videoSheet returns a clip's size and length and a sheet of nine stills,
 // so an agent can look at a clip as one small image. It needs ffmpeg on the
 // server; without it a clip simply has no sheet.
@@ -704,8 +708,10 @@ func videoSheet(ctx context.Context, path string) clipFacts {
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	// Only the file itself is read: an old ffmpeg follows what a crafted
-	// clip names (another file, an address) unless told not to.
-	out, err := exec.CommandContext(ctx, ffprobe, "-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration",
+	// clip names (an address) unless told not to, and a list or playlist
+	// format (concat, hls, image sequences) reads other files beside it, so
+	// only the containers a clip comes in are read at all.
+	out, err := exec.CommandContext(ctx, ffprobe, "-v", "error", "-protocol_whitelist", "file,pipe", "-format_whitelist", clipFormats, "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration",
 		"-of", "default=noprint_wrappers=1", path).Output()
 	if err != nil {
 		return v
@@ -736,7 +742,7 @@ func videoSheet(ctx context.Context, path string) clipFacts {
 	tmp.Close()
 	defer os.Remove(tmp.Name())
 	fps := 9 / seconds
-	err = exec.CommandContext(ctx, ffmpeg, "-y", "-v", "error", "-protocol_whitelist", "file,pipe", "-i", path, "-vf", fmt.Sprintf("fps=%.6f,scale=360:-2,tile=3x3", fps),
+	err = exec.CommandContext(ctx, ffmpeg, "-y", "-v", "error", "-protocol_whitelist", "file,pipe", "-format_whitelist", clipFormats, "-i", path, "-vf", fmt.Sprintf("fps=%.6f,scale=360:-2,tile=3x3", fps),
 		"-frames:v", "1", "-q:v", "4", tmp.Name()).Run()
 	if err != nil {
 		return v

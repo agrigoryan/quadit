@@ -595,5 +595,16 @@ func TestAClipGetsItsSheetReadingOnlyItself(t *testing.T) {
 		if f.DurationMS <= 0 || f.Width != 64 || f.PreviewURL == "" {
 			t.Fatalf("the clip was read as %+v", f)
 		}
+		// A list that names another file beside it (ffmpeg's concat) is
+		// not a clip: nothing of the file it names is read.
+		if err := os.WriteFile(filepath.Join(s.dir, "uploads", "beside.mp4"), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		list := []byte("ffconcat version 1.0\nfile beside.mp4\nduration 1\n")
+		f.DurationMS, f.Width, f.PreviewURL = 0, 0, ""
+		s.call(t, s.owner, "", "POST", fmt.Sprintf(w+"/files?name=list.mp4&size=%d", len(list)), list, 201, &f)
+		if f.DurationMS != 0 || f.Width != 0 || f.PreviewURL != "" {
+			t.Fatalf("a list naming another file was read as %+v", f)
+		}
 	})
 }
