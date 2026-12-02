@@ -259,7 +259,7 @@ func Serve(args []string, version string) int {
 		srv.Run(ctx)
 	}()
 
-	hs := &http.Server{Addr: o.Listen, Handler: srv.Handler(), ReadHeaderTimeout: readHeaderTimeout}
+	hs := httpServer(o.Listen, srv.Handler())
 	errc := make(chan error, 3)
 	if err := run.listen(hs, errc); err != nil {
 		log.Error("cannot start", "err", err)
@@ -268,7 +268,7 @@ func Serve(args []string, version string) int {
 	if run.https() {
 		// A plain door for the server itself (pictures of pages, health
 		// checks on the machine); nothing outside can reach it.
-		ls := &http.Server{Addr: run.flags.localListen, Handler: srv.Handler(), ReadHeaderTimeout: readHeaderTimeout}
+		ls := httpServer(run.flags.localListen, srv.Handler())
 		go func() { errc <- ls.ListenAndServe() }()
 		defer func() {
 			if err := ls.Close(); err != nil {
@@ -335,13 +335,23 @@ func (run *serveRun) https() bool {
 }
 
 // The servers' limits: how long a request's headers may take to arrive,
-// how long the server has to finish what it is doing when told to stop,
-// and how long a request to an ACME authority may take.
+// how long a connection may wait for its next request, how long the server
+// has to finish what it is doing when told to stop, and how long a request
+// to an ACME authority may take.
 const (
 	readHeaderTimeout = 10 * time.Second
+	idleTimeout       = 2 * time.Minute
 	shutdownTimeout   = 5 * time.Second
 	acmeTimeout       = 30 * time.Second
 )
+
+// httpServer serves h at addr, letting go of a connection that is slow to
+// send its headers or idle between requests, so that open connections
+// alone cannot use up the server's. A request's body and answer have no
+// limit: uploads, downloads and the feed's stream take as long as they do.
+func httpServer(addr string, h http.Handler) *http.Server {
+	return &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: readHeaderTimeout, IdleTimeout: idleTimeout}
+}
 
 // parse reads quadit serve's flags, each of which but --stop-on-stdin-close
 // and --app-key-stdin can also come from the environment. Those are for the
@@ -467,7 +477,7 @@ func (run *serveRun) listen(hs *http.Server, errc chan<- error) error {
 		hs.TLSConfig = m.TLSConfig()
 		go func() { errc <- hs.ListenAndServeTLS("", "") }()
 		go func() {
-			errc <- (&http.Server{Addr: run.flags.acmeHTTP, Handler: m.HTTPHandler(nil), ReadHeaderTimeout: readHeaderTimeout}).ListenAndServe()
+			errc <- httpServer(run.flags.acmeHTTP, m.HTTPHandler(nil)).ListenAndServe()
 		}()
 	case run.https():
 		hs.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12}

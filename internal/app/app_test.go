@@ -456,3 +456,16 @@ func TestAdminSetupMakesTheSamples(t *testing.T) {
 		t.Fatal("setting a set-up install up again succeeded")
 	}
 }
+
+// TestAServerLetsGoOfConnectionsThatSendNothing: every server the app
+// starts closes a connection slow to send its headers, or idle between
+// requests, while a request's body and answer take as long as they do.
+func TestAServerLetsGoOfConnectionsThatSendNothing(t *testing.T) {
+	hs := httpServer(":0", http.NotFoundHandler())
+	if hs.ReadHeaderTimeout <= 0 || hs.IdleTimeout <= 0 {
+		t.Fatalf("header wait %v, idle wait %v", hs.ReadHeaderTimeout, hs.IdleTimeout)
+	}
+	if hs.ReadTimeout != 0 || hs.WriteTimeout != 0 {
+		t.Fatalf("a long upload or download would be cut: read %v, write %v", hs.ReadTimeout, hs.WriteTimeout)
+	}
+}
