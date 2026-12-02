@@ -177,6 +177,14 @@ func (s *Server) handleShowMetrics(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
+	// Open to anyone without a token, so it is limited as every call that
+	// needs no sign-in is: each one counts every table.
+	if tok == "" {
+		if err := s.limits.check("ip:"+s.clientIP(r), limitPerAddress); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
 	s.stats.mu.Lock()
 	keys := make([]string, 0, len(s.stats.requests))

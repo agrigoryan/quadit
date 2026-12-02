@@ -167,3 +167,50 @@ func TestAnInternalSettingIsTheServersOwn(t *testing.T) {
 		t.Fatalf("List gives %v, want only install.name", all)
 	}
 }
+
+// TestASettingThatIsASecretIsSealed: a setting that is a secret as a whole
+// is stored sealed, listed masked, read plain and kept when sent back as
+// the mask; one stored plain before it was sealed still reads.
+func TestASettingThatIsASecretIsSealed(t *testing.T) {
+	ctx := context.Background()
+	sealer, _ := auth.NewSealer([]byte("a test secret, long enough"))
+	st := testdb.SQLite(t)
+	table := settings.Table{"token": {Shape: func() any { return new(string) }, Secret: true}}
+	set := settings.New(st, sealer, slog.Default(), table)
+	read := func() string {
+		t.Helper()
+		var v string
+		if err := settings.New(st, sealer, slog.Default(), table).Checked(ctx, "token", &v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	if err := st.Upsert(ctx, core.Setting{Name: "token", Value: json.RawMessage(`"from-before"`)}, "name"); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); got != "from-before" {
+		t.Fatalf("a token stored plain reads %q", got)
+	}
+	for _, sent := range []string{`"hunter2"`, `"********"`} {
+		if err := set.Set(ctx, "token", json.RawMessage(sent), "test"); err != nil {
+			t.Fatal(err)
+		}
+		var row core.Setting
+		if err := st.Get(ctx, &row, store.Eq("name", "token")); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(row.Value), "hunter2") {
+			t.Fatalf("sent %s, stored plain: %s", sent, row.Value)
+		}
+		if got := read(); got != "hunter2" {
+			t.Fatalf("sent %s, reads %q", sent, got)
+		}
+		all, err := set.List(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if listed, _ := json.Marshal(all["token"]); strings.Contains(string(listed), "hunter2") {
+			t.Fatalf("listed as %s", listed)
+		}
+	}
+}

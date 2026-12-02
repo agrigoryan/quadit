@@ -43,6 +43,9 @@ type Kind struct {
 	// Secrets are the fields stored sealed and never sent back. A field of
 	// an object inside the setting is named by its path: "bucket.secret_key".
 	Secrets []string
+	// Secret marks a setting that is a secret as a whole, a string: kept
+	// as Secrets are.
+	Secret bool
 	// WhenUnreadable is what a setting that decides access reads as when
 	// the database cannot be read and no earlier value is known: the answer
 	// that lets fewer people in. Nil for the others, which then read as
@@ -265,8 +268,23 @@ func (s *Settings) forget(name string) {
 }
 
 // unseal decrypts the secret fields of a setting's stored JSON. A field
-// that does not decrypt is left as it is.
+// that does not decrypt (stored before it was sealed) is left as it is.
 func (s *Settings) unseal(name string, raw json.RawMessage) json.RawMessage {
+	if s.table[name].Secret {
+		var v string
+		if json.Unmarshal(raw, &v) != nil || v == "" {
+			return raw
+		}
+		plain, err := s.sealer.Open(v)
+		if err != nil {
+			return raw
+		}
+		out, err := json.Marshal(plain)
+		if err != nil {
+			return raw
+		}
+		return out
+	}
 	secrets := s.table[name].Secrets
 	if len(secrets) == 0 || len(raw) == 0 {
 		return raw
@@ -307,6 +325,9 @@ func (s *Settings) List(ctx context.Context) (map[string]any, error) {
 			var v any
 			if err := json.Unmarshal(raw, &v); err != nil {
 				return nil, fmt.Errorf("the setting %s: %w", name, err)
+			}
+			if sv, ok := v.(string); ok && kind.Secret && sv != "" {
+				v = masked
 			}
 			if obj, ok := v.(map[string]any); ok {
 				for _, path := range kind.Secrets {
@@ -375,6 +396,13 @@ func (s *Settings) write(ctx context.Context, db store.DB, name string, value js
 	if field := misspelled(value, shaped); field != "" {
 		return nil, false, invalid(name, "the setting %s has no field %q; field names are spelled as documented, in lower case", name, field)
 	}
+	if kind.Secret {
+		sealed, err := s.sealWhole(ctx, db, name, shaped)
+		if err != nil {
+			return nil, false, err
+		}
+		value = sealed
+	}
 	if len(kind.Secrets) > 0 {
 		sealed, err := s.seal(ctx, db, name, kind.Secrets, value)
 		if err != nil {
@@ -439,6 +467,34 @@ func (s *Settings) seal(ctx context.Context, db store.DB, name string, secrets [
 		}
 	}
 	return json.Marshal(obj)
+}
+
+// sealWhole encrypts a setting that is a secret as a whole, given as
+// shaped. Sent as the mask it keeps the stored value.
+func (s *Settings) sealWhole(ctx context.Context, db store.DB, name string, shaped any) (json.RawMessage, error) {
+	v, ok := shaped.(*string)
+	if !ok {
+		return nil, fmt.Errorf("the setting %s is a secret as a whole, so it must hold a string", name)
+	}
+	switch *v {
+	case masked:
+		var row core.Setting
+		there, err := store.Find(ctx, db, &row, store.Eq("name", name))
+		switch {
+		case err != nil:
+			return nil, fmt.Errorf("reading the setting %s before saving it: %w", name, err)
+		case !there:
+			return json.Marshal("")
+		}
+		return row.Value, nil
+	case "":
+		return json.Marshal("")
+	}
+	sealed, err := s.sealer.Seal(*v)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(sealed)
 }
 
 // field finds a secret field by its path: the object in obj that holds it,

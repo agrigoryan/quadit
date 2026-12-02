@@ -85,7 +85,7 @@ Everything else is set in the admin area of the web app. Each setting can also c
 | `files.max_mb` | Largest upload, default 250 |
 | `backup` | `{"enabled": true, "hour": 3, "keep": 14, "copy_to": {"kind": "folder", "folder": "/mnt/backups"}}`: see [Backups](#backups) |
 | `limits.api_per_minute` | Requests per token per minute, default 1200 |
-| `metrics.token` | If set, `/metrics` needs it as a bearer token |
+| `metrics.token` | If set, `/metrics` needs it as a bearer token. Without it `/metrics` is open, limited per address like the other calls that need no sign-in. Stored encrypted, and never shown again once set |
 
 ## File storage
 

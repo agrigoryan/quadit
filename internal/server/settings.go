@@ -40,7 +40,7 @@ func (s *Server) settingKinds() settings.Table {
 		"files":                        filesKind(s.tryFiles),
 		"files.max_mb":                 {Shape: func() any { return new(int) }},
 		"limits.api_per_minute":        {Shape: func() any { return new(int) }, Check: checkAPIPerMinute, Changed: s.applyLimits},
-		"metrics.token":                {Shape: func() any { return new(string) }},
+		"metrics.token":                {Shape: func() any { return new(string) }, Secret: true},
 		"backup":                       {Shape: func() any { return new(backupSetting) }, Secrets: prefixed("copy_to.bucket.", bucketSecrets), Check: s.checkBackupSetting},
 		"push":                         {Shape: func() any { return new(webpush.Keys) }, Secrets: []string{"private_key"}},
 	}

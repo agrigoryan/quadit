@@ -1,6 +1,8 @@
 package server_test
 
 import (
+	"encoding/json"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -197,5 +199,39 @@ func TestRelationsOfATaskAreListedFromEitherEnd(t *testing.T) {
 		var tok struct{ Token string }
 		s.call(t, s.owner, "", "POST", w+"/tokens", M{"name": "SVA only", "projects": []string{"SVA"}}, 201, &tok)
 		s.call(t, nil, tok.Token, "GET", w+"/list/relations?task=OPS-1", nil, 404, nil)
+	})
+}
+
+// TestTheMetricsTokenIsKeptLikeASecret: /metrics without a token is open,
+// and limited per caller as the other calls that need no sign-in are; its
+// token, once set, is never shown again, in the settings or in the audit
+// log, and a form sending the mask back keeps it.
+func TestTheMetricsTokenIsKeptLikeASecret(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		s.call(t, s.owner, "", "PUT", "/api/v1/admin/settings/limits.api_per_minute", json.RawMessage("10"), 200, nil)
+		statuses := map[int]int{}
+		for range 8 {
+			resp, err := http.Get(s.url + "/metrics")
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			statuses[resp.StatusCode]++
+		}
+		if statuses[http.StatusTooManyRequests] == 0 {
+			t.Errorf("open /metrics was answered %v, never limited", statuses)
+		}
+
+		s.call(t, s.owner, "", "PUT", "/api/v1/admin/settings/metrics.token", "scrape-secret", 200, nil)
+		for _, path := range []string{"/api/v1/admin/settings", "/api/v1/admin/audit?limit=500", "/api/v1/admin/audit?format=csv"} {
+			if out := s.call(t, s.owner, "", "GET", path, nil, 200, nil); strings.Contains(out, "scrape-secret") {
+				t.Errorf("%s shows the metrics token", path)
+			}
+		}
+		s.call(t, s.owner, "", "PUT", "/api/v1/admin/settings/metrics.token", "********", 200, nil)
+		s.call(t, &http.Client{}, "scrape-secret", "GET", "/metrics", nil, 200, nil)
+		s.call(t, &http.Client{}, "********", "GET", "/metrics", nil, 401, nil)
 	})
 }
