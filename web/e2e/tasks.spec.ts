@@ -23,6 +23,7 @@ test("the New task button makes a task too", async ({ page, project }) => {
 
 test("a task is made with a file and a link given in the New task window", async ({ page, project }) => {
   await page.goto(`/e2e/p/${project.key}/tasks`);
+  await expect(page.getByRole("heading", { level: 1, name: project.name })).toBeVisible();
   await page.keyboard.press("c");
   const dialog = page.getByRole("dialog", { name: "New task" });
   await dialog.getByRole("textbox", { name: "Task title" }).fill("Ship the handbook");
