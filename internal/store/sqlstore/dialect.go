@@ -50,6 +50,11 @@ type Dialect struct {
 	// hasTable counts the tables of a name in the schema in use (0 or 1).
 	hasTable string
 
+	// lockWorkspace is a write's first statement: it reads the last event
+	// number of a workspace that is not deleted, and holds the workspace
+	// until the write ends, so writers to it go one at a time.
+	lockWorkspace string
+
 	// migrationLock makes the lock a server holds on the database while it
 	// brings the schema up to date, so that servers starting together take
 	// turns; nil when only one server uses the database.
@@ -73,6 +78,9 @@ var SQLite = Dialect{
 	search:       ftsSearch{},
 	goose:        goose.DialectSQLite3,
 	hasTable:     `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?`,
+	// A write, so that the transaction holds the database's one write lock
+	// from its start, not from its first change.
+	lockWorkspace: `UPDATE workspaces SET seq = seq WHERE id = ? AND deleted_at IS NULL RETURNING seq`,
 }
 
 // Postgres is the dialect for larger installs.
@@ -93,6 +101,9 @@ var Postgres = Dialect{
 	goose:         goose.DialectPostgres,
 	hasTable:      `SELECT COUNT(*) FROM pg_tables WHERE schemaname = current_schema() AND tablename = ?`,
 	migrationLock: postgresMigrationLock,
+	// The row's lock alone: an UPDATE that changes nothing would still
+	// write a new version of the row each time, for vacuum to clear.
+	lockWorkspace: `SELECT seq FROM workspaces WHERE id = ? AND deleted_at IS NULL FOR UPDATE`,
 }
 
 // postgresMigrationLock is goose's lock on a Postgres database (an advisory

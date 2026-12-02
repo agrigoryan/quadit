@@ -179,7 +179,7 @@ func (s *Store) Write(ctx context.Context, workspaceID string, fn func(store.Tx)
 	}
 	return s.inTx(ctx, func(r runner) error {
 		var seq int64
-		err := r.row(ctx, `UPDATE workspaces SET seq = seq WHERE id = ? AND deleted_at IS NULL RETURNING seq`, workspaceID).Scan(&seq)
+		err := r.row(ctx, s.d.lockWorkspace, workspaceID).Scan(&seq)
 		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("workspace %s: %w", workspaceID, store.ErrNotFound)
 		}
