@@ -149,7 +149,8 @@ func (e *APIError) Error() string {
 // the form of answer it asks for.
 type apiRequest struct {
 	method string
-	// path is under the token's workspace, unless it starts with /api/.
+	// path is under the token's workspace, unless it starts with /api/ or
+	// is a file's bytes (/f/), whose route names no workspace.
 	path        string
 	query       url.Values
 	body        io.Reader // nil: no body
@@ -158,20 +159,36 @@ type apiRequest struct {
 }
 
 // workspaceRequest sends a request inside the token's workspace and returns
-// the body of the answer. It is sent once: a request that cannot be sent
-// again safely is the caller's to try again (postChanges does, under the
-// change's id). The one exception is a request the server could not take
-// because it was not running: it never arrived, so once the desktop app
-// that runs the server is started (appStart), it is sent again.
+// the body of the answer (see send).
 func (c *Client) workspaceRequest(ctx context.Context, r apiRequest) ([]byte, error) {
+	resp, err := c.send(ctx, r)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read the answer from %s: %w", c.URL, err)
+	}
+	return raw, nil
+}
+
+// send sends a request to the server and returns its answer, to be read
+// and closed by the caller; a refusal is returned as an error. It is sent
+// once: a request that cannot be sent again safely is the caller's to try
+// again (postChanges does, under the change's id). The one exception is a
+// request the server could not take because it was not running: it never
+// arrived, so once the desktop app that runs the server is started
+// (appStart), it is sent again.
+func (c *Client) send(ctx context.Context, r apiRequest) (*http.Response, error) {
 	u := c.URL + "/api/v1/w/-" + r.path
-	if strings.HasPrefix(r.path, "/api/") {
+	if strings.HasPrefix(r.path, "/api/") || strings.HasPrefix(r.path, "/f/") {
 		u = c.URL + r.path
 	}
 	if len(r.query) > 0 {
 		u += "?" + r.query.Encode()
 	}
-	send := func() (*http.Response, error) {
+	sendOnce := func() (*http.Response, error) {
 		req, err := http.NewRequestWithContext(ctx, r.method, u, r.body)
 		if err != nil {
 			return nil, err
@@ -185,7 +202,7 @@ func (c *Client) workspaceRequest(ctx context.Context, r apiRequest) ([]byte, er
 		}
 		return c.HTTP.Do(req)
 	}
-	resp, err := send()
+	resp, err := sendOnce()
 	if err != nil && c.app != nil {
 		// A body that can be read again from its start can be sent again.
 		rewind, again := r.body.(io.Seeker)
@@ -199,20 +216,20 @@ func (c *Client) workspaceRequest(ctx context.Context, r apiRequest) ([]byte, er
 					return nil, err
 				}
 			}
-			resp, err = send()
+			resp, err = sendOnce()
 		}
 	}
 	if err != nil {
 		return nil, fmt.Errorf("cannot reach %s: %w%s", c.URL, err, keptOffTheNetwork())
 	}
-	raw, err := io.ReadAll(resp.Body)
-	resp.Body.Close()
 	c.Note = resp.Header.Get("X-Quadit-Note")
+	if resp.StatusCode < 300 {
+		return resp, nil
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return nil, fmt.Errorf("cannot read the answer from %s: %w", c.URL, err)
-	}
-	if resp.StatusCode < 300 {
-		return raw, nil
 	}
 	var wrap struct {
 		Error APIError `json:"error"`

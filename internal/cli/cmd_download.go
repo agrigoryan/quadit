@@ -1,0 +1,196 @@
+// The download command: a file the member may see, saved on this computer.
+
+package cli
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+// download saves a file, named by its id or by the address quadit show
+// prints, and prints the path it wrote. The file is read from the server
+// of the connection, so its token goes nowhere else: an address on another
+// host is refused. Without out= the file goes in the current folder under
+// its own name, or the first free one beside it (run-2.log), so nothing is
+// written over; out= names the file to write, or the folder to write it in.
+// preview=1 saves the small preview of an image or a clip instead. A dry
+// run says where the file would go and saves nothing.
+func (r *runner) download(in input) error {
+	fileID, address, err := fileOf(in.pos[0])
+	if err != nil {
+		return err
+	}
+	raw, err := r.c.JSON(r.ctx, "/files/"+url.PathEscape(fileID), nil)
+	var f struct {
+		Name string `json:"name"`
+		URL  string `json:"url"`
+	}
+	if err == nil {
+		err = json.Unmarshal(raw, &f)
+	}
+	// The address the server gives a file may name it otherwise than the
+	// connection does (localhost for 127.0.0.1, a public name): either is
+	// this server. The token was sent only to the connection's own.
+	if address != nil && !sameServer(address, r.c.URL) && (err != nil || !sameServer(address, f.URL)) {
+		return fmt.Errorf("%s is on %s, not on %s where this connection signs in: quadit sends its sign-in only there", in.pos[0], address.Host, r.c.URL)
+	}
+	if err != nil {
+		return err
+	}
+
+	path, name := "/f/"+url.PathEscape(fileID)+"/"+url.PathEscape(f.Name), safeFileName(f.Name, fileID)
+	preview := slices.Contains([]string{"1", "true", "yes"}, strings.ToLower(firstValue(in.f["preview"])))
+	if preview {
+		path = "/f/" + url.PathEscape(fileID) + "/preview"
+	}
+	out := firstValue(in.f["out"])
+	if out != "" {
+		if st, err := os.Stat(out); err == nil && st.IsDir() {
+			name, out = filepath.Join(out, name), ""
+		}
+	}
+	if r.dry {
+		target := out
+		if target == "" {
+			target = name
+			if preview {
+				target = previewName(name, "")
+			}
+		}
+		fmt.Fprintf(r.out, "would save %s to %s\n", f.Name, target)
+		return nil
+	}
+
+	resp, err := r.c.send(r.ctx, apiRequest{method: http.MethodGet, path: path})
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	var written string
+	switch {
+	case out != "":
+		written, err = saveOver(out, resp.Body)
+	case preview:
+		written, err = saveBeside(previewName(name, resp.Header.Get("Content-Type")), resp.Body)
+	default:
+		written, err = saveBeside(name, resp.Body)
+	}
+	if err != nil {
+		return err
+	}
+	if abs, err := filepath.Abs(written); err == nil {
+		written = abs
+	}
+	fmt.Fprintln(r.out, written)
+	return nil
+}
+
+// fileOf reads what names a file: its id, or its address (/f/ID/NAME),
+// which is given back to be checked against the server.
+func fileOf(ref string) (fileID string, address *url.URL, err error) {
+	if !strings.Contains(ref, "://") {
+		return ref, nil, nil
+	}
+	address, err = url.Parse(ref)
+	if err != nil {
+		return "", nil, fmt.Errorf("%s is not an address: %w", ref, err)
+	}
+	_, rest, found := strings.Cut(address.Path, "/f/")
+	fileID, _, _ = strings.Cut(rest, "/")
+	if !found || fileID == "" {
+		return "", nil, fmt.Errorf("%s is not a file's address (…/f/ID/NAME): give the address quadit show prints, or the file's id", ref)
+	}
+	return fileID, address, nil
+}
+
+// sameServer reports whether address is on the server at base: the same
+// scheme, host and port.
+func sameServer(address *url.URL, base string) bool {
+	u, err := url.Parse(base)
+	return err == nil && u.Scheme == address.Scheme && strings.EqualFold(u.Host, address.Host)
+}
+
+// safeFileName is a file's name as one name in a folder: whatever would
+// reach another folder is taken out, and a name left empty is the file's id.
+func safeFileName(name, fileID string) string {
+	name = strings.NewReplacer("/", "_", `\`, "_").Replace(name)
+	if name == "" || name == "." || name == ".." {
+		return fileID
+	}
+	return name
+}
+
+// previewName is where a file's preview is saved beside it: screen.png's
+// is screen-preview.png, with the extension of the preview's own type when
+// it has one of its own (a clip's sheet of stills is a JPEG).
+func previewName(name, contentType string) string {
+	ext := filepath.Ext(name)
+	stem := strings.TrimSuffix(name, ext)
+	if own, known := pictureExtensions[strings.TrimSpace(strings.Split(contentType, ";")[0])]; known {
+		ext = own
+	}
+	return stem + "-preview" + ext
+}
+
+// pictureExtensions are the extensions of the types a preview is made in.
+var pictureExtensions = map[string]string{"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}
+
+// saveOver writes body to path, in place of any file there, and gives the
+// path; a download that stops half way leaves the file as it was.
+func saveOver(path string, body io.Reader) (string, error) {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".quadit-download-*")
+	if err != nil {
+		return "", err
+	}
+	_, err = io.Copy(tmp, body)
+	if closeErr := tmp.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = os.Rename(tmp.Name(), path)
+	}
+	if err != nil {
+		_ = os.Remove(tmp.Name()) // a part written is of no use
+		return "", err
+	}
+	return path, nil
+}
+
+// saveBeside writes body to a new file named name, or, when that is taken,
+// the first of name-2, name-3 … that is free (before the extension), and
+// gives the path it wrote; a download that stops half way leaves nothing.
+func saveBeside(name string, body io.Reader) (string, error) {
+	ext := filepath.Ext(name)
+	stem := strings.TrimSuffix(name, ext)
+	path := name
+	var file *os.File
+	for n := 2; ; n++ {
+		var err error
+		file, err = os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, fs.ErrExist) {
+			return "", err
+		}
+		path = fmt.Sprintf("%s-%d%s", stem, n, ext)
+	}
+	_, err := io.Copy(file, body)
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		_ = os.Remove(path) // a part written is of no use
+		return "", err
+	}
+	return path, nil
+}

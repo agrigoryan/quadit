@@ -78,9 +78,10 @@ var commands = []command{
 	{names: []string{"unclear"}, args: 2, usage: "unclear DECISION NOTE", run: (*runner).unclear},
 	{names: []string{"close"}, args: 1, usage: "close DECISION [NOTE]", run: (*runner).closeQuestion},
 
-	// files (cmd_files.go)
+	// files (cmd_files.go, cmd_download.go)
 	{names: []string{"attach"}, args: 2, usage: "attach KEY PATH ...", run: (*runner).attach},
 	{names: []string{"upload"}, args: 1, usage: "upload PATH", run: (*runner).upload},
+	{names: []string{"download"}, args: 1, usage: "download FILE_ID|ADDRESS [out=PATH] [preview=1]", run: (*runner).download},
 	{names: []string{"emoji"}, usage: emojiUsage, run: (*runner).emoji}, // cmd_emoji.go
 
 	// any change (cmd_do.go)
