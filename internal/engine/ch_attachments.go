@@ -4,6 +4,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"net/url"
 	"slices"
 
@@ -284,16 +285,37 @@ func attachmentRestore(c *cx, a idArgs) error {
 	return c.emit(event{seq: seq, typ: "attachment.restored", entity: "attachment", entityID: at.ID, place: where, audience: audience, data: core.EventData{Row: at}})
 }
 
-// fileUses counts where a file is shown: its attachments out of
-// the trash, and the emoji whose image it is, out of the trash or in it
-// (one can be put back).
+// fileUses counts where a file is shown: its attachments out of the
+// trash, and the emoji whose image it is and the templates that hold it,
+// out of the trash or in it (one can be put back).
 func (c *cx) fileUses(fileID string) (int, error) {
 	attached, err := c.tx.Count(c.ctx, "attachments", store.Eq("file_id", fileID), store.Live)
 	if err != nil {
 		return 0, err
 	}
 	emoji, err := c.tx.Count(c.ctx, "custom_emoji", store.Eq("file_id", fileID))
-	return attached + emoji, err
+	if err != nil {
+		return 0, err
+	}
+	held, err := c.templatesHolding(fileID)
+	return attached + emoji + held, err
+}
+
+// templatesHolding counts the templates, in the trash too (they can be put
+// back), whose preset shows the file: whoever uses one attaches it.
+func (c *cx) templatesHolding(fileID string) (int, error) {
+	var tps []core.Template
+	if err := c.tx.List(c.ctx, &tps, store.Where(store.NotNull("preset"))); err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, tp := range tps {
+		var ps Preset
+		if json.Unmarshal(tp.Preset, &ps) == nil && ps.files()[fileID] {
+			n++
+		}
+	}
+	return n, nil
 }
 
 // AttachmentPage finds the page an attachment on no task is shown on: the

@@ -427,16 +427,11 @@ func (run *purge) files() error {
 		if run.left == 0 {
 			return nil
 		}
-		shown, err := tx.Count(run.ctx, "attachments", store.Eq("file_id", f.ID), store.Live)
+		used, err := run.c.fileUses(f.ID)
 		if err != nil {
 			return err
 		}
-		// An emoji keeps its image, in the trash too: it can be put back.
-		emoji, err := tx.Count(run.ctx, "custom_emoji", store.Eq("file_id", f.ID))
-		if err != nil {
-			return err
-		}
-		if shown > 0 || emoji > 0 {
+		if used > 0 {
 			continue
 		}
 		if err := run.delete(rowsOf{"attachments", store.Eq("file_id", f.ID)}, rowsOf{"files", store.Eq("id", f.ID)}); err != nil {

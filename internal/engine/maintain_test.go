@@ -178,6 +178,27 @@ func TestEmptyingTheTrash(t *testing.T) {
 		})
 	})
 
+	t.Run("a file a template holds stays when the task that showed it goes", func(t *testing.T) {
+		testdb.Each(t, func(t *testing.T, st store.Store) {
+			w := newWorld(t, st)
+			w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+			image := w.uploaded(w.owner.ID, "reference.png", "image/png", 10)
+			w.do(w.owner.ID, "template.create", M{"project": "SVA", "name": "Review", "preset": M{"decision": M{
+				"question": "Which look?", "options": []M{{"label": "This one", "attachments": []M{{"file": image}}}, {"label": "Another"}}}}})
+			gone := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Gone"}).Ref
+			w.do(w.owner.ID, "attachment.add", M{"task": gone, "file": image})
+			w.do(w.owner.ID, "task.delete", M{"id": gone})
+			for range 2 { // the second empties the trash of what the first put there
+				if _, _, err := w.e.PurgeTrash(ctx, -time.Hour); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if n := w.rows("files", store.Eq("id", image), store.Live); n != 1 {
+				t.Fatal("the file the template holds went")
+			}
+		})
+	})
+
 	t.Run("a workspace whose trash cannot be emptied keeps no other full", func(t *testing.T) {
 		testdb.Each(t, func(t *testing.T, st store.Store) {
 			bad, good, other := newWorld(t, st), newWorld(t, st), newWorld(t, st)
