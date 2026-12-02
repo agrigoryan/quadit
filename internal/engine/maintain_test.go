@@ -33,6 +33,21 @@ func (f failingWrites) Write(ctx context.Context, workspaceID string, fn func(st
 	})
 }
 
+// countedWrites is a database that counts the writes made to it and, with
+// failAfter set, fails every write after that many.
+type countedWrites struct {
+	store.Store
+	n, failAfter int
+}
+
+func (c *countedWrites) Write(ctx context.Context, workspaceID string, fn func(store.Tx) error) error {
+	c.n++
+	if c.failAfter > 0 && c.n > c.failAfter {
+		return errors.New("the disk is full")
+	}
+	return c.Store.Write(ctx, workspaceID, fn)
+}
+
 // trashedPage makes a page in w and puts it in the trash.
 func (w *world) trashedPage(title string) string {
 	w.t.Helper()
@@ -157,6 +172,40 @@ func TestEmptyingTheTrash(t *testing.T) {
 				if n := w.rows("docs", store.Eq("id", kept[i])); n != 0 {
 					t.Fatalf("the trash of %s was not emptied", w.ws.Slug)
 				}
+			}
+		})
+	})
+
+	t.Run("a full trash is emptied in several writes", func(t *testing.T) {
+		testdb.Each(t, func(t *testing.T, st store.Store) {
+			w := newWorld(t, st)
+			const n = 250
+			for i := range n {
+				w.trashedPage(fmt.Sprintf("Page %d", i))
+			}
+			writes := &countedWrites{Store: st}
+			purged, _, err := engine.New(writes, nil).PurgeTrash(ctx, -time.Hour)
+			if err != nil || purged != n {
+				t.Fatalf("purged %d of %d: %v", purged, n, err)
+			}
+			if left := w.rows("docs"); left != 0 {
+				t.Fatalf("%d pages are left", left)
+			}
+			if writes.n < 3 {
+				t.Fatalf("%d pages went in %d writes: each write holds up the workspace's others", n, writes.n)
+			}
+		})
+	})
+
+	t.Run("what the writes before a failed one removed is reported", func(t *testing.T) {
+		testdb.Each(t, func(t *testing.T, st store.Store) {
+			w := newWorld(t, st)
+			for i := range 150 {
+				w.trashedPage(fmt.Sprintf("Page %d", i))
+			}
+			purged, _, err := engine.New(&countedWrites{Store: st, failAfter: 1}, nil).PurgeTrash(ctx, -time.Hour)
+			if err == nil || purged != 100 {
+				t.Fatalf("purged %d, err %v: want the first write's 100 and the failure", purged, err)
 			}
 		})
 	})

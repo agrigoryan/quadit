@@ -192,9 +192,10 @@ func (r *reindex) indexEpics() error {
 
 // PurgeTrash removes for good what has been in the trash longer than keep.
 // It returns the storage keys of the files it removed, for the caller to
-// delete from file storage. Each workspace is emptied in a write of its
-// own: one that fails is rolled back and reported, and the others are
-// emptied all the same.
+// delete from file storage. Each workspace is emptied in writes of its
+// own, purgeBatch items to a write: one that fails is rolled back and
+// reported, what the writes before it removed is returned, and the other
+// workspaces are emptied all the same.
 func (e *Engine) PurgeTrash(ctx context.Context, keep time.Duration) (purged int, blobKeys []string, err error) {
 	cutoff := e.now().Add(-keep).UnixMilli()
 	var wss []core.Workspace
@@ -203,47 +204,71 @@ func (e *Engine) PurgeTrash(ctx context.Context, keep time.Duration) (purged int
 	}
 	var failed []error
 	for _, ws := range wss {
-		run, err := e.purgeTrashOf(ctx, ws.ID, cutoff)
+		n, keys, err := e.purgeTrashOf(ctx, ws.ID, cutoff)
 		if err != nil {
 			failed = append(failed, fmt.Errorf("emptying the trash of %s: %w", ws.Slug, err))
-			continue
 		}
-		purged += run.purged
-		blobKeys = append(blobKeys, run.blobKeys...)
+		purged += n
+		blobKeys = append(blobKeys, keys...)
 	}
 	return purged, blobKeys, errors.Join(failed...)
 }
 
 // purgeTrashOf empties one workspace's trash of what was trashed at or
-// before cutoff. What it returns counts only once the write committed.
-func (e *Engine) purgeTrashOf(ctx context.Context, workspaceID string, cutoff int64) (*purge, error) {
-	run := &purge{ctx: ctx, cutoff: cutoff}
+// before cutoff, a write at a time, until a write finds less than a batch
+// to remove. It returns what the writes that committed removed.
+func (e *Engine) purgeTrashOf(ctx context.Context, workspaceID string, cutoff int64) (purged int, blobKeys []string, err error) {
 	var owner core.Member
 	ok, err := store.Find(ctx, e.st.In(workspaceID), &owner, store.Eq("role", string(core.RoleOwner)))
 	if err != nil || !ok {
-		return run, err
+		return 0, nil, err
 	}
-	err = e.System(ctx, workspaceID, owner.UserID, func(s *Sys) error {
-		run.c = s.c
-		for _, step := range []func() error{run.tasks, run.docs, run.files} {
-			if err := step(); err != nil {
-				return err
+	for {
+		run := &purge{ctx: ctx, cutoff: cutoff, left: purgeBatch}
+		err := e.System(ctx, workspaceID, owner.UserID, func(s *Sys) error {
+			run.c = s.c
+			for _, step := range []func() error{run.tasks, run.docs, run.files} {
+				if err := step(); err != nil {
+					return err
+				}
 			}
+			return nil
+		})
+		if err != nil {
+			return purged, blobKeys, err
 		}
-		return nil
-	})
-	return run, err
+		purged += run.purged
+		blobKeys = append(blobKeys, run.blobKeys...)
+		if run.left > 0 {
+			return purged, blobKeys, nil
+		}
+	}
 }
 
-// purge is one run of purgeTrashOf: the system write to the workspace
-// being purged (c), and what it has removed so far.
+// purgeBatch is how many tasks, pages and files one write removes at most:
+// a trash emptied after a long time, or after a large import was deleted,
+// holds up the workspace's other writes no longer than a batch.
+const purgeBatch = 100
+
+// purge is one write of purgeTrashOf: the system write to the workspace
+// being purged (c), what it has removed so far, and how many more it may.
 type purge struct {
 	ctx      context.Context
 	c        *cx
 	cutoff   int64 // what was trashed at or before this goes
+	left     int
 	purged   int
 	blobKeys []string
 }
+
+// removed counts one task, page or file removed against the batch.
+func (run *purge) removed() {
+	run.purged++
+	run.left--
+}
+
+// errBatchFull ends a step's walk over the trash when the batch is full.
+var errBatchFull = errors.New("the batch is full")
 
 // rowsOf names the rows of one table that belong to what is purged.
 type rowsOf struct {
@@ -290,9 +315,12 @@ func (run *purge) attachments(cond store.Cond) error {
 // tasks removes tasks trashed before the cutoff with everything on them.
 func (run *purge) tasks() error {
 	tx := run.c.tx
-	return run.c.eachTask(store.TaskFilter{InTrash: true}, func(t core.Task) error {
+	err := run.c.eachTask(store.TaskFilter{InTrash: true}, func(t core.Task) error {
 		if t.DeletedAt > run.cutoff {
 			return nil
+		}
+		if run.left == 0 {
+			return errBatchFull
 		}
 		var ds []core.Decision
 		if err := tx.List(run.ctx, &ds, store.Where(store.Eq("task_id", t.ID))); err != nil {
@@ -319,16 +347,23 @@ func (run *purge) tasks() error {
 		if err := run.c.emitDeleted("task", t.ID, inTask(t)); err != nil {
 			return err
 		}
-		run.purged++
+		run.removed()
 		return nil
 	})
+	if errors.Is(err, errBatchFull) {
+		return nil
+	}
+	return err
 }
 
 // docs removes pages trashed before the cutoff with everything in them.
 func (run *purge) docs() error {
 	tx := run.c.tx
+	if run.left == 0 {
+		return nil
+	}
 	var docs []core.Doc
-	if err := tx.List(run.ctx, &docs, store.Where(store.NotNull("deleted_at"), store.Lte("deleted_at", run.cutoff))); err != nil {
+	if err := tx.List(run.ctx, &docs, store.Q{Where: []store.Cond{store.NotNull("deleted_at"), store.Lte("deleted_at", run.cutoff)}, Limit: run.left}); err != nil {
 		return err
 	}
 	for _, doc := range docs {
@@ -373,7 +408,7 @@ func (run *purge) docs() error {
 		if err := run.c.emit(event{seq: tx.NextSeq(), typ: "doc.deleted", entity: "doc", entityID: doc.ID, place: inDoc(doc), audience: docAudience(doc), data: core.EventData{ID: doc.ID, Gone: true}}); err != nil {
 			return err
 		}
-		run.purged++
+		run.removed()
 	}
 	return nil
 }
@@ -387,6 +422,9 @@ func (run *purge) files() error {
 		return err
 	}
 	for _, f := range files {
+		if run.left == 0 {
+			return nil
+		}
 		shown, err := tx.Count(run.ctx, "attachments", store.Eq("file_id", f.ID), store.Live)
 		if err != nil {
 			return err
@@ -406,7 +444,7 @@ func (run *purge) files() error {
 		if f.PreviewKey != "" {
 			run.blobKeys = append(run.blobKeys, f.PreviewKey)
 		}
-		run.purged++
+		run.removed()
 	}
 	return nil
 }
