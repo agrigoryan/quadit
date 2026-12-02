@@ -1,0 +1,23 @@
+# Pull requests that bring the dependencies up to date, once a week: the Go
+# modules, the packages of the web app and of the desktop app (pnpm), and the
+# actions the workflows use. Each is checked by CI as any change is; the
+# licence check (scripts/notices) holds a new version to CONTRIBUTING.md,
+# Dependencies, and THIRD_PARTY_NOTICES must be made again for it.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directory: /desktop
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

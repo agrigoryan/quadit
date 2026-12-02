@@ -36,8 +36,9 @@ on:
   push:
     tags: ["desktop-v*"]
 
+# Each job is given what it needs: only the release job writes.
 permissions:
-  contents: write # the GitHub Release
+  contents: read
 
 jobs:
   tag:
@@ -45,7 +46,7 @@ jobs:
     outputs:
       prerelease: ${{ steps.tag.outputs.prerelease }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -73,7 +74,7 @@ jobs:
       run:
         working-directory: desktop
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         # The whole history and its tags: scripts/cli.mjs stamps the bundled quadit with the last server tag (git describe).
         with:
           fetch-depth: 0

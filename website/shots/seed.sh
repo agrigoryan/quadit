@@ -31,7 +31,7 @@ settok() { eval "TOK_$1=\$2"; }
 tok() { eval "echo \"\$TOK_$1\""; }
 as() { local who=$1; shift; QUADIT_TOKEN=$(tok "$who") "$Q" "$@" >/dev/null; }
 asj() { local who=$1; shift; QUADIT_TOKEN=$(tok "$who") "$Q" --json "$@"; }
-do_() { local who=$1 type=$2 args=$3; as "$who" do "$type" "$args"; }
+do_() { local who=$1 type=$2 args=$3; as "$who" "do" "$type" "$args"; }
 
 web -c "$(jar maya)" -X POST "$B/api/v1/auth/setup" \
   -d "{\"name\":\"Maya Okafor\",\"email\":\"maya@harbor.example\",\"password\":\"$PASS\",\"workspace_name\":\"Harbor Studio\"}" >/dev/null \
@@ -131,22 +131,22 @@ as atlas comment TDW-3 "Planned for this cycle after the chart work. @forge take
 as jonas comment TDW-1 "Love where these are going. Whichever we pick, keep the corner radius of the system mask."
 
 # Agents at work: shared machines, and session records.
-as scout do resource.acquire '{"resource":"iPhone 15 test device","task":"TDW-13","note":"smoke test of beta 3"}'
-as forge do resource.acquire '{"resource":"Build Mac","task":"TDW-2","note":"profiling build"}'
-as iris do resource.acquire '{"resource":"iPhone 15 test device","task":"TDW-1","note":"icons on a real home screen"}'
+as scout "do" resource.acquire '{"resource":"iPhone 15 test device","task":"TDW-13","note":"smoke test of beta 3"}'
+as forge "do" resource.acquire '{"resource":"Build Mac","task":"TDW-2","note":"profiling build"}'
+as iris "do" resource.acquire '{"resource":"iPhone 15 test device","task":"TDW-1","note":"icons on a real home screen"}'
 session() {
   local who=$1 task=$2 title=$3; shift 3
   local id
-  id=$(asj "$who" do session.start "{\"task\":\"$task\",\"title\":\"$title\"}" | json 'd.get("ref") or d["results"][0]["ref"]')
+  id=$(asj "$who" "do" session.start "{\"task\":\"$task\",\"title\":\"$title\"}" | json 'd.get("ref") or d["results"][0]["ref"]')
   do_ "$who" session.update "{\"id\":\"$id\",\"add_steps\":$1${2:+,\"state\":\"$2\"}}"
 }
 session forge TDW-2 "Profile the chart on iPhone 12" '[{"text":"Instruments trace: path building is 9 ms a frame"},{"text":"Moved path building to a background queue"},{"text":"Now 3.1 ms a frame; 120 fps on ProMotion"}]'
 session iris TDW-1 "Three icon directions" '[{"text":"Sketched nine directions, kept three"},{"text":"Rendered each at 1024, 180, 87 and 58 px"},{"text":"Checked them on light and dark wallpapers"}]'
 session scout TDW-13 "Smoke test beta 3" '[{"text":"Installed build 2.0 (312) on the test iPhone"},{"text":"Opened 20 stations, offline and online"}]'
-session atlas TDW-3 "Plan cycle 14" '[{"text":"Moved 4 tasks in, 2 out"},{"text":"Asked Maya about the beta date"}]' done
+session atlas TDW-3 "Plan cycle 14" '[{"text":"Moved 4 tasks in, 2 out"},{"text":"Asked Maya about the beta date"}]' "done"
 
 # Docs: a plan with a thread on a few of its words, a principles page, and a database.
-PLAN=$(asj maya do doc.create "$(python3 - <<'PY'
+PLAN=$(asj maya "do" doc.create "$(python3 - <<'PY'
 import json
 md = """Tidewell 2.0 is about one thing: the tide chart should feel instant, everywhere, even with no signal at the dock.
 
@@ -181,9 +181,9 @@ as jonas comment page="$PLAN" block="$BLOCK" quote="Lock Screen widgets in 2.1" 
 T=$(asj jonas comments "$PLAN" | json '(d.get("threads") or d.get("comments"))[0]["id"]' 2>/dev/null || true)
 [ -n "${T:-}" ] && as atlas reply "$T" "It needs the offline cache first. If that lands this week, Forge estimates two more days for the widget."
 
-asj maya do doc.create "$(python3 -c 'import json;print(json.dumps({"title":"Design principles","icon":"🧭","project":"TDW","markdown":"1. The chart is the app. Everything else is one tap away.\n2. Legible in sunlight, with wet hands.\n3. No account, no ads, no surprises.\n"}))')" >/dev/null
+asj maya "do" doc.create "$(python3 -c 'import json;print(json.dumps({"title":"Design principles","icon":"🧭","project":"TDW","markdown":"1. The chart is the app. Everything else is one tap away.\n2. Legible in sunlight, with wet hands.\n3. No account, no ads, no surprises.\n"}))')" >/dev/null
 
-DB=$(asj maya do doc.create '{"kind":"database","title":"Tide stations","icon":"📍","project":"TDW"}' | json 'd.get("ref") or d["results"][0]["ref"]')
+DB=$(asj maya "do" doc.create '{"kind":"database","title":"Tide stations","icon":"📍","project":"TDW"}' | json 'd.get("ref") or d["results"][0]["ref"]')
 do_ maya property.create "{\"database\":\"$DB\",\"name\":\"Region\",\"type\":\"select\"}"
 do_ maya property.create "{\"database\":\"$DB\",\"name\":\"Status\",\"type\":\"select\"}"
 do_ maya property.create "{\"database\":\"$DB\",\"name\":\"Offline\",\"type\":\"checkbox\"}"

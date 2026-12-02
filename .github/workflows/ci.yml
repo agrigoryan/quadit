@@ -11,6 +11,13 @@ on:
 permissions:
   contents: read
 
+# A newer push to a branch or a pull request ends the run before it. A run on
+# a tag, which is the release workflow's (it calls this one), has a group of
+# its own and is never ended by another.
+concurrency:
+  group: ci-${{ startsWith(github.ref, 'refs/tags/') && github.run_id || github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -24,7 +31,7 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -69,12 +76,13 @@ jobs:
         run: |
           (cd desktop && pnpm install --frozen-lockfile --ignore-scripts)
           go run ./scripts/notices -check
+      # Every shell script in the repository.
+      - name: Shell scripts
+        run: git ls-files -z '*.sh' | xargs -0 shellcheck -x
       # install.sh finds the newest server release among the desktop app's,
       # against a copy of the releases laid out as GitHub serves them.
       - name: The install script
-        run: |
-          shellcheck -x install.sh scripts/install-test.sh scripts/agent-listen-check.sh scripts/agent-workspaces-check.sh
-          sh scripts/install-test.sh
+        run: sh scripts/install-test.sh
 
   # The server and the quadit command on Windows, on SQLite (no Postgres
   # service runs there), without the race detector, which needs a C
@@ -92,7 +100,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force D:\tmp, D:\gocache, D:\gomodcache | Out-Null
           "TEMP=D:\tmp", "TMP=D:\tmp", "GOCACHE=D:\gocache", "GOMODCACHE=D:\gomodcache" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -109,7 +117,7 @@ jobs:
   e2e:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
