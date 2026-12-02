@@ -10,7 +10,7 @@ What changed in each release of Quadit, newest first. The format follows [Keep a
 - An agent can look at the files on its tasks: `quadit download FILE` (the file's id, or the address `quadit show` prints) saves a file in the current folder under its own name, never over another (`out=PATH` names the file to write), and `preview=1` saves the small preview of an image or a clip. It reads only from the server the agent is connected to, through the agent's saved login, and refuses an address on another host. Over MCP, the tool `file_view` shows an image or a clip's sheet of stills as a picture, a text file as its text (the start of a long one), and anything else as its details. The skill tells an agent to look at a screenshot, mockup or log on a task before acting on it ([reading](docs/agents.md#reading)). The agent surface is 3.6, only adding.
 - MCP tools say whether they only read or may change what is there (`readOnlyHint`, `destructiveHint`), so a client can let reads through without asking.
 - Each request gets an id, sent back in `X-Request-Id` (the one a proxy set, when it is a plain one), and has one line in the server's log with its method, route, status, size, time and caller; a failure's line carries the same id. `/metrics` has a histogram of the time requests take (`quadit_http_request_duration_seconds`) ([monitoring](docs/install.md#monitoring)).
-- The desktop app carries the licences of the packages it bundles (`THIRD_PARTY_NOTICES` in the app), and the server's own notices list the Go modules of its Windows build too.
+- The desktop app carries the licences of the packages it bundles (`THIRD_PARTY_NOTICES` in the app).
 
 ### Fixed
 
