@@ -3,6 +3,9 @@
 # QUADIT_SETTING_FILES as below. Any S3-compatible store works the same way:
 # AWS S3, Cloudflare R2, or one of your own.
 #
+# It has no passwords of its own: give them in deploy/.env, made once with
+# random ones (docs/install.md has the line), and keep that file.
+#
 #   docker compose -f deploy/docker-compose.postgres.yml up -d
 
 services:
@@ -22,11 +25,11 @@ services:
       - "4780:4780"
     environment:
       QUADIT_BASE_URL: http://localhost:4780
-      QUADIT_DB: postgres://quadit:change-me@postgres:5432/quadit?sslmode=disable
+      QUADIT_DB: postgres://quadit:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}@postgres:5432/quadit?sslmode=disable
       # Keep this the same across restarts and copies: it encrypts stored secrets.
-      QUADIT_SECRET: change-me-to-a-long-random-string
+      QUADIT_SECRET: ${QUADIT_SECRET:?set QUADIT_SECRET in deploy/.env, a long random string}
       QUADIT_SETTING_FILES: >-
-        {"kind":"s3","bucket":"quadit","endpoint":"http://s3:9000","access_key":"quadit","secret_key":"change-me-too","region":"us-east-1"}
+        {"kind":"s3","bucket":"quadit","endpoint":"http://s3:9000","access_key":"quadit","secret_key":"${S3_SECRET_KEY:?set S3_SECRET_KEY in deploy/.env}","region":"us-east-1"}
     volumes:
       - quadit-data:/data
 
@@ -35,7 +38,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: quadit
-      POSTGRES_PASSWORD: change-me
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
       POSTGRES_DB: quadit
     volumes:
       - postgres-data:/var/lib/postgresql/data
@@ -49,7 +52,7 @@ services:
     restart: unless-stopped
     environment:
       RUSTFS_ACCESS_KEY: quadit
-      RUSTFS_SECRET_KEY: change-me-too
+      RUSTFS_SECRET_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY in deploy/.env}
     volumes:
       - s3-data:/data
 
@@ -59,7 +62,7 @@ services:
     depends_on: [s3]
     environment:
       AWS_ACCESS_KEY_ID: quadit
-      AWS_SECRET_ACCESS_KEY: change-me-too
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY in deploy/.env}
       AWS_DEFAULT_REGION: us-east-1
     entrypoint: ["/bin/sh", "-c"]
     command:

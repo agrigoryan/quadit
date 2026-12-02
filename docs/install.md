@@ -46,6 +46,12 @@ Every setting below can be given as an environment variable (`-e`). The `deploy/
 | [`docker-compose.https.yml`](../deploy/docker-compose.https.yml) | The same over HTTPS, with a certificate from Let's Encrypt |
 | [`docker-compose.postgres.yml`](../deploy/docker-compose.postgres.yml) | Postgres for the database and S3-compatible storage (RustFS) for files. Quadit waits for the bucket to be made |
 
+`docker-compose.postgres.yml` holds no passwords: it reads them from `deploy/.env`, and refuses to start without them. Make that file once, with random ones, and keep it (`QUADIT_SECRET` encrypts the secrets Quadit stores):
+
+```bash
+printf 'QUADIT_SECRET=%s\nPOSTGRES_PASSWORD=%s\nS3_SECRET_KEY=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 16)" "$(openssl rand -hex 16)" > deploy/.env
+```
+
 The command-line client is in the image too: `docker exec quadit quadit admin …`, `docker exec quadit quadit backup --out /data/backup.tar.gz`.
 
 ## Linux packages

@@ -21,3 +21,6 @@
 
 # Internal notes kept beside the code, never published
 /.private/
+
+# The passwords a Compose install is given (docs/install.md)
+deploy/.env
