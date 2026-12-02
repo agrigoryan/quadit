@@ -937,7 +937,7 @@ func TestTheVaultBlanksTheValueInEveryFormItSends(t *testing.T) {
 			"as written": key, "base64": base64.StdEncoding.EncodeToString([]byte(key)), "basic": base64.StdEncoding.EncodeToString([]byte("bot:" + key)),
 			"URL-safe base64": base64.URLEncoding.EncodeToString([]byte(key)), "unpadded base64": base64.RawStdEncoding.EncodeToString([]byte(key)),
 			"unpadded URL-safe base64": base64.RawURLEncoding.EncodeToString([]byte(key)),
-			"query-escaped": url.QueryEscape(key), "path-escaped": url.PathEscape(key), "JSON-escaped": strings.Trim(string(must(json.Marshal(key))), `"`),
+			"query-escaped":            url.QueryEscape(key), "path-escaped": url.PathEscape(key), "JSON-escaped": strings.Trim(string(must(json.Marshal(key))), `"`),
 		}
 		leaks := func(t *testing.T, out string) {
 			t.Helper()
