@@ -29,10 +29,13 @@ generate:
 test:
 	go test ./...
 
-# Both databases. Needs Postgres: docker start quadit-pg
+# Both databases. Needs Postgres: docker start quadit-pg. Then the web app's
+# and the desktop app's types and unit tests (the desktop app's end-to-end
+# suite is desktop-e2e).
 test-all:
 	QUADIT_TEST_POSTGRES='postgres://postgres:quadit@127.0.0.1:54329/quadit' go test -race -timeout 30m ./...
 	cd web && pnpm typecheck && pnpm test
+	cd desktop && pnpm install --frozen-lockfile && pnpm typecheck && pnpm test
 
 # The end-to-end suite: Chromium drives the binary just built, on a server of
 # its own (web/e2e). The browser is installed once with:
@@ -41,12 +44,15 @@ e2e: build
 	cd web && pnpm e2e
 
 # The code-style rules a tool can check (CONTRIBUTING.md has the rest):
-# .golangci.yml for Go, web/.oxlintrc.json and Prettier for the web app. CI runs this, so the
-# version here is the one that gates.
+# .golangci.yml for Go, the .oxlintrc.json and Prettier of the web app and of
+# the desktop app. CI runs this, so the version here is the one that gates.
+# The desktop app's packages are installed without their scripts: linting
+# needs no Electron.
 GOLANGCI ?= go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 lint:
 	$(GOLANGCI) run ./...
 	cd web && pnpm install --frozen-lockfile && pnpm lint && pnpm format:check
+	cd desktop && pnpm install --frozen-lockfile --ignore-scripts && pnpm lint && pnpm format:check
 
 # THIRD_PARTY_NOTICES from the Go modules and web packages a release holds,
 # and desktop/THIRD_PARTY_NOTICES from the packages the desktop app bundles
@@ -99,4 +105,4 @@ image:
 	docker build --build-arg VERSION=$(VERSION) -t quadit:$(VERSION) .
 
 clean:
-	rm -rf bin dist web/dist
+	rm -rf bin dist web/dist desktop/out desktop/dist desktop/cli

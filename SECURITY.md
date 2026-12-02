@@ -8,11 +8,11 @@ Say what is affected, how to reproduce it, and what an attacker gains. You will 
 
 ## Supported versions
 
-Fixes go into the latest release only. Upgrade to it before reporting, if you can.
+Fixes go into the latest release only, of the server and of the desktop app. Upgrade to it before reporting, if you can.
 
 ## Scope
 
-In scope: the `quadit` binary and the Docker image built from this repository — the server, its HTTP API, MCP server and web app, sign-in and access control (who may see or change what, project limits, agent scopes and approvals), the secrets vault, backups and restores, the importers, and the command-line client.
+In scope: the `quadit` binary and the Docker image built from this repository — the server, its HTTP API, MCP server and web app, sign-in and access control (who may see or change what, project limits, agent scopes and approvals), the secrets vault, backups and restores, the importers, and the command-line client — and the desktop app (`desktop/`, released on its own `desktop-v` tags): its windows onto servers, the sign-in it hands to them, the server it sets up on the computer, and what Connect agents writes in the agents' settings and runs on the person's behalf.
 
 Out of scope:
 

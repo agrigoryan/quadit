@@ -26,12 +26,14 @@ docker run -d --name quadit-pg -e POSTGRES_PASSWORD=quadit -e POSTGRES_DB=quadit
 | Command | What |
 | --- | --- |
 | `make test` | The Go tests on SQLite |
-| `make test-all` | The Go tests on SQLite and Postgres with the race detector (the Postgres above), then the web app's types and tests |
+| `make test-all` | The Go tests on SQLite and Postgres with the race detector (the Postgres above), then the types and unit tests of the web app and of the desktop app |
 | `cd web && pnpm check` | The web app: types, lint, format, unit tests (Vitest) |
 | `make e2e` | The end-to-end suite: Chromium against the binary (builds it first). Once: `cd web && pnpm exec playwright install chromium` |
-| `make lint` | golangci-lint for Go, then the web app's lint and format check. CI runs this |
+| `make lint` | golangci-lint for Go, then the lint and format check of the web app and of the desktop app. CI runs this |
+| `cd desktop && pnpm check` | The desktop app: types, lint, format, unit tests (Vitest) |
+| `make desktop-e2e` | The desktop app's end-to-end suite (opens its windows; CI runs it on a Mac and on Windows) |
 
-Before you open a pull request: `gofmt`, `go vet ./...`, `make lint`, `make test-all` and `cd web && pnpm check` are clean, and `make e2e` passes if you changed the web app.
+Before you open a pull request: `gofmt`, `go vet ./...`, `make lint`, `make test-all`, `cd web && pnpm check` and `cd desktop && pnpm check` are clean, and `make e2e` passes if you changed the web app.
 
 ### Generated files and goldens
 
@@ -89,6 +91,7 @@ QUADIT_TEST_ACME=https://localhost:14000/dir,pebble.minica.pem,quadit.test,127.0
 | `internal/cli`, `internal/importer` | The command-line client and the importers |
 | `integrations` | The skill coding agents read (`quadit skill install`), and the Claude Code plugin around it |
 | `web` | The web app (React, TypeScript), built into the binary |
+| `desktop` | The desktop app (Electron, TypeScript): the servers in their own windows, Connect agents and Run by Quadit; released apart, on `desktop-v` tags (`make desktop` packages it) |
 
 Every write is a named change applied by `internal/engine`; every read of a workspace's data goes through the server's viewer, which knows who is asking and what they may see. In the web app, every write goes through `mutate` or `send` (`web/src/data/mutate.ts`) with types generated from the server, and the folders under `web/src` are layers that lint keeps from importing upward.
 
