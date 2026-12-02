@@ -63,7 +63,8 @@ func docPath(byID map[string]core.Doc, d core.Doc, depth int) string {
 }
 
 // databaseCSV writes a database as a table: a line per row, a column per
-// property, every cell as it is shown.
+// property, every cell as it is shown, text as text a spreadsheet does not
+// run (spreadsheetText).
 func (e *exporter) databaseCSV(name string, d core.Doc) error {
 	t, err := e.who.loadTable(e.ctx, d)
 	if err != nil {
@@ -79,13 +80,18 @@ func (e *exporter) databaseCSV(name string, d core.Doc) error {
 	}
 	head := []string{"Title"}
 	for _, p := range t.props {
-		head = append(head, p.Name)
+		head = append(head, spreadsheetText(p.Name))
 	}
 	records := [][]string{head}
 	for _, r := range t.rows {
-		row := []string{r.Title}
+		row := []string{spreadsheetText(r.Title)}
 		for _, p := range t.props {
-			row = append(row, formula.Text(cells[r.ID][p.ID]))
+			v := cells[r.ID][p.ID]
+			if _, number := v.(float64); number {
+				row = append(row, formula.Text(v))
+				continue
+			}
+			row = append(row, spreadsheetText(formula.Text(v)))
 		}
 		records = append(records, row)
 	}
