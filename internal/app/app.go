@@ -118,7 +118,7 @@ func (o *Options) Open(ctx context.Context) (store.Store, *auth.Sealer, error) {
 // and passwords of outside services kept in the database.
 func (o *Options) secret() ([]byte, error) {
 	if v := os.Getenv("QUADIT_SECRET"); v != "" {
-		if len(v) < 16 {
+		if len(v) < minSecret {
 			return nil, errors.New("QUADIT_SECRET must be at least 16 characters")
 		}
 		return []byte(v), nil
@@ -126,18 +126,48 @@ func (o *Options) secret() ([]byte, error) {
 	path := filepath.Join(o.Data, "secret.key")
 	raw, err := os.ReadFile(path)
 	switch {
-	case err == nil && len(raw) >= 16:
+	case err == nil && len(raw) >= minSecret:
 		return raw, nil
-	case err != nil && !errors.Is(err, fs.ErrNotExist):
-		// A secret that is there but cannot be read is not replaced: what
-		// it sealed would be lost.
+	case err == nil:
+		// A secret that is there is never replaced, whatever it holds:
+		// what it sealed would be lost.
+		return nil, fmt.Errorf("%s holds %d bytes, fewer than a secret has (%d); put back the file from a backup of this folder, "+
+			"or, on an install that never stored a password or token of an outside service, remove it to make a new one", path, len(raw), minSecret)
+	case !errors.Is(err, fs.ErrNotExist):
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
 	raw = []byte(auth.Random(32))
-	if err := os.WriteFile(path, raw, 0o600); err != nil {
+	if err := writeWhole(path, raw); err != nil {
 		return nil, fmt.Errorf("write %s: %w", path, err)
 	}
 	return raw, nil
+}
+
+// minSecret is the fewest bytes a secret may have.
+const minSecret = 16
+
+// writeWhole writes a file, readable by this user alone, that only ever
+// holds all of data: it is written beside its place, synced, and moved
+// there.
+func writeWhole(path string, data []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data) // CreateTemp makes it readable by this user alone
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), path)
+	}
+	if err != nil {
+		_ = os.Remove(f.Name()) // the error that matters is the write's
+	}
+	return err
 }
 
 // ownTempFolder gives the server a temporary folder of its own, in the

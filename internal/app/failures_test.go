@@ -123,3 +123,46 @@ func TestASecretThatCannotBeReadIsNotReplaced(t *testing.T) {
 		t.Fatalf("the secret was replaced: %q, %v", got, err)
 	}
 }
+
+// TestASecretTooShortIsNotReplaced: a secret.key shorter than a secret
+// may be (cut short, or edited by hand) stops the start with an error that
+// names it, and is left as it is: what it sealed would be lost with it.
+func TestASecretTooShortIsNotReplaced(t *testing.T) {
+	t.Setenv("QUADIT_SECRET", "")
+	for name, short := range map[string]string{"empty": "", "short": "short-key-15by\n"} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "secret.key")
+			if err := os.WriteFile(path, []byte(short), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			o := Options{Data: dir}
+			if _, err := o.secret(); err == nil || !strings.Contains(err.Error(), path) {
+				t.Fatalf("got %v, want an error that names %s", err, path)
+			}
+			if got, err := os.ReadFile(path); err != nil || string(got) != short {
+				t.Fatalf("the secret was replaced: %q, %v", got, err)
+			}
+		})
+	}
+}
+
+// TestTheFirstSecretIsWrittenWhole: the secret made on the first start is
+// in place whole, with nothing left beside it.
+func TestTheFirstSecretIsWrittenWhole(t *testing.T) {
+	t.Setenv("QUADIT_SECRET", "")
+	dir := t.TempDir()
+	o := Options{Data: dir}
+	made, err := o.secret()
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := o.secret()
+	if err != nil || string(again) != string(made) || len(made) < 16 {
+		t.Fatalf("read back %q (%v), made %q", again, err, made)
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 1 {
+		t.Fatalf("the data folder holds %d files, want secret.key alone", len(entries))
+	}
+}
