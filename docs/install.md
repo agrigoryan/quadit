@@ -46,11 +46,28 @@ Every setting below can be given as an environment variable (`-e`). The `deploy/
 | [`docker-compose.https.yml`](../deploy/docker-compose.https.yml) | The same over HTTPS, with a certificate from Let's Encrypt |
 | [`docker-compose.postgres.yml`](../deploy/docker-compose.postgres.yml) | Postgres for the database and S3-compatible storage (RustFS) for files. Quadit waits for the bucket to be made |
 
-`docker-compose.postgres.yml` holds no passwords: it reads them from `deploy/.env`, and refuses to start without them. Make that file once, with random ones, and keep it (`QUADIT_SECRET` encrypts the secrets Quadit stores):
+`docker-compose.postgres.yml` holds no passwords: it reads them from `deploy/.env`, and refuses to start without them. Keep that file, and a copy of it apart from your backups: `QUADIT_SECRET` encrypts the secrets Quadit stores.
+
+**A new install**, whose volumes do not exist yet: make the file once, with random values. The command makes it readable by you alone, and stops without writing anything if the file is there already:
 
 ```bash
-printf 'QUADIT_SECRET=%s\nPOSTGRES_PASSWORD=%s\nS3_SECRET_KEY=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 16)" "$(openssl rand -hex 16)" > deploy/.env
+(umask 077; set -o noclobber; printf 'QUADIT_SECRET=%s\nPOSTGRES_PASSWORD=%s\nS3_SECRET_KEY=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 16)" "$(openssl rand -hex 16)" > deploy/.env)
 ```
+
+**An install already running** from an earlier `docker-compose.postgres.yml`: do not make new values. The database keeps the password it was first made with, and stored secrets open only with the `QUADIT_SECRET` that encrypted them. Put in `deploy/.env` the values you run with today, which are the file's old ones if you never changed them, and make it readable by you alone (`chmod 600 deploy/.env`):
+
+```bash
+QUADIT_SECRET=change-me-to-a-long-random-string
+POSTGRES_PASSWORD=change-me
+S3_SECRET_KEY=change-me-too
+```
+
+Then change the two passwords, one at a time:
+
+- `POSTGRES_PASSWORD`: change it in the database first, then in the file, then start again: `docker compose -f deploy/docker-compose.postgres.yml exec postgres psql -U quadit -c "ALTER ROLE quadit PASSWORD 'the-new-one'"`, edit `deploy/.env`, and `docker compose -f deploy/docker-compose.postgres.yml up -d`.
+- `S3_SECRET_KEY`: edit `deploy/.env` and `up -d`. RustFS takes its key from the file each time it starts, and Quadit and the bucket maker with it.
+
+`QUADIT_SECRET` stays as it is. Changed, everything encrypted with the old one no longer opens: vault secrets, two-step sign-in codes, integration tokens, webhook secrets, the mail and storage passwords. If yours is still the old published value, anyone with a copy of the database can open those. To move to a random one, set it, then set each of them again: the vault's secrets, the integrations' tokens, the webhooks' secrets, the mail and storage passwords; a person whose app's codes no longer work signs in with a recovery code, or a passkey, and sets the app up again.
 
 The command-line client is in the image too: `docker exec quadit quadit admin …`, `docker exec quadit quadit backup --out /data/backup.tar.gz`.
 
