@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -103,7 +104,8 @@ type filesRemoval struct {
 
 // jobRemoveFiles removes the stored files a purge left a day before. A
 // file that cannot be removed fails the job, which is tried again; one
-// already gone is removed.
+// already gone is removed. One a file row names again by then, as bringing
+// a task or page back from a backup does, stays.
 func (s *Server) jobRemoveFiles(ctx context.Context, j core.Job) error {
 	var removal filesRemoval
 	if err := json.Unmarshal(j.Payload, &removal); err != nil {
@@ -115,13 +117,36 @@ func (s *Server) jobRemoveFiles(ctx context.Context, j core.Job) error {
 			return fmt.Errorf("listing the files of a purged workspace: %w", err)
 		}
 	}
+	named, err := s.namedFiles(ctx, keys)
+	if err != nil {
+		return err
+	}
 	var failed []error
 	for _, key := range keys {
+		if named[key] {
+			continue
+		}
 		if err := s.fileStore().Delete(ctx, key); err != nil {
 			failed = append(failed, fmt.Errorf("%s: %w", key, err))
 		}
 	}
 	return errors.Join(failed...)
+}
+
+// namedFiles are those of keys that a file row names, as its bytes or its
+// preview, read a few hundred keys at a time.
+func (s *Server) namedFiles(ctx context.Context, keys []string) (map[string]bool, error) {
+	named := map[string]bool{}
+	for chunk := range slices.Chunk(keys, 500) {
+		var rows []core.File
+		if err := s.st.List(ctx, &rows, store.Where(store.Either(store.In("storage_key", chunk), store.In("preview_key", chunk)))); err != nil {
+			return nil, fmt.Errorf("finding which files are named again: %w", err)
+		}
+		for _, f := range rows {
+			named[f.StorageKey], named[f.PreviewKey] = true, true
+		}
+	}
+	return named, nil
 }
 
 // backupSetting is the "backup" setting of the admin area.
