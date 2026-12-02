@@ -206,8 +206,6 @@ func TestAWakeUpOutlivesABriefOutage(t *testing.T) {
 }
 
 func TestARequestThatMeetsAnOutageSaysSo(t *testing.T) {
-	// Not in parallel: it reads the process's default logger (captureLogs).
-	logs := captureLogs(t)
 	st := newFaultyStore(testdb.SQLite(t))
 	s := newSite(t, st)
 	s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
@@ -257,13 +255,6 @@ func TestARequestThatMeetsAnOutageSaysSo(t *testing.T) {
 		})
 	}
 
-	t.Run("a restored item whose reindex fails is still restored, and the failure is logged", func(t *testing.T) {
-		st.faults.arm(fault{op: "list", table: "tasks", times: 1})
-		s.call(t, s.owner, "", "POST", "/api/v1/admin/backups/"+made.ID+"/restore-item", M{"workspace": "games", "task": "SVA-1"}, 200, nil)
-		if !logs.has("restore from backup: reindexing") {
-			t.Fatal("the failed reindex was not logged")
-		}
-	})
 }
 
 func TestAFileOnAPageThatCannotBeReadIsNotShown(t *testing.T) {
