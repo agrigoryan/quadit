@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agrigoryan/quadit/internal/server"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
@@ -83,6 +84,39 @@ func TestASignInFinishesOnlyInTheBrowserThatStartedIt(t *testing.T) {
 		callback = location(t, attacker, location(t, attacker, s.url+"/api/v1/auth/oauth/github/start"))
 		if back := location(t, attacker, callback); strings.HasPrefix(back, "/login") {
 			t.Fatalf("the browser that started the sign-in was sent to %q", back)
+		}
+	})
+}
+
+// TestTwoSignInsStartedInOneBrowserEachFinish: a person starts signing in
+// with a provider in two tabs; each finishes, in either order, as each
+// keeps its own tie to the browser.
+func TestTwoSignInsStartedInOneBrowserEachFinish(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		withGitHub(t, s)
+		octocatAccount(t, s)
+		b := notFollowing(browser())
+		first := location(t, b, location(t, b, s.url+"/api/v1/auth/oauth/github/start"))
+		second := location(t, b, location(t, b, s.url+"/api/v1/auth/oauth/github/start"))
+		for _, callback := range []string{first, second} {
+			if back := location(t, b, callback); strings.HasPrefix(back, "/login") {
+				t.Fatalf("a sign-in started in this browser was sent to %q", back)
+			}
+		}
+
+		// Over https the tie is a cookie of this host alone (__Host-), which
+		// a site beside it on the same domain cannot set.
+		secure := startSite(t, st, nil, func(cfg *server.Config) { cfg.BaseURL = "https://quadit.example" })
+		resp, err := notFollowing(browser()).Get(secure.url + "/api/v1/auth/oauth/github/start")
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		set := resp.Header.Get("Set-Cookie")
+		if !strings.HasPrefix(set, "__Host-quadit_oauth_") || !strings.Contains(set, "Path=/;") || !strings.Contains(set, "Secure") || strings.Contains(set, "Domain") {
+			t.Errorf("over https the sign-in's cookie is %q", set)
 		}
 	})
 }

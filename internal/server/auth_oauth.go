@@ -45,11 +45,21 @@ type oauthState struct {
 	Browser string `json:"browser"`
 }
 
-// stateCookie holds, in the browser that starts a sign-in with a provider,
-// the secret that ties the sign-in to it. Without it, someone could start
-// a sign-in in their own browser and hand the provider's way back to
-// another, which would then be signed in to their account.
-const stateCookie = "quadit_oauth"
+// stateCookie is the cookie that holds, in the browser that starts a
+// sign-in with a provider, the secret that ties the sign-in to it. Without
+// it, someone could start a sign-in in their own browser and hand the
+// provider's way back to another, which would then be signed in to their
+// account. Each sign-in has its own, named after its state, so two started
+// in one browser (two tabs) do not undo each other. Over https it is a
+// __Host- cookie: set by this host alone, for every path, so a cookie set
+// for the parent domain by a site beside it cannot stand in for it.
+func (s *Server) stateCookie(stateToken string) *http.Cookie {
+	name := "quadit_oauth_" + auth.Hash(stateToken)[:16]
+	if strings.HasPrefix(s.cfg.BaseURL, "https://") {
+		return &http.Cookie{Name: "__Host-" + name, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode}
+	}
+	return &http.Cookie{Name: name, Path: "/api/v1/auth/oauth/", HttpOnly: true, SameSite: http.SameSiteLaxMode}
+}
 
 // couldNotConfirm is what a person is told when the provider did not say,
 // or could not be asked, who signed in.
@@ -87,8 +97,9 @@ func (s *Server) handleStartProviderSignIn(x *c) error {
 	if err != nil {
 		return err
 	}
-	http.SetCookie(x.w, &http.Cookie{Name: stateCookie, Value: browser, Path: "/api/v1/auth/oauth/", MaxAge: int(approvalLife.Seconds()), HttpOnly: true,
-		SameSite: http.SameSiteLaxMode, Secure: strings.HasPrefix(s.cfg.BaseURL, "https://")})
+	ck := s.stateCookie(stateToken)
+	ck.Value, ck.MaxAge = browser, int(approvalLife.Seconds())
+	http.SetCookie(x.w, ck)
 	http.Redirect(x.w, x.r, oc.AuthCodeURL(stateToken, oauth2.S256ChallengeOption(state.Verifier), oidc.Nonce(state.Nonce)), http.StatusFound)
 	return nil
 }
@@ -118,8 +129,10 @@ func (s *Server) handleFinishProviderSignIn(x *c) error {
 		s.log.Error("oauth sign-in: the stored state does not read", "provider", provider, "err", err)
 		return back("This sign-in has expired. Try again.")
 	}
-	ck, err := x.r.Cookie(stateCookie)
-	http.SetCookie(x.w, &http.Cookie{Name: stateCookie, Value: "", Path: "/api/v1/auth/oauth/", MaxAge: -1, HttpOnly: true})
+	gone := s.stateCookie(q.Get("state"))
+	ck, err := x.r.Cookie(gone.Name)
+	gone.MaxAge = -1
+	http.SetCookie(x.w, gone)
 	if err != nil || subtle.ConstantTimeCompare([]byte(auth.Hash(ck.Value)), []byte(state.Browser)) != 1 {
 		return back("This sign-in was started in another browser. Start it again here.")
 	}
