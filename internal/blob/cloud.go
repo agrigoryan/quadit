@@ -327,7 +327,11 @@ func Move(ctx context.Context, from, to Store, typeOf func(key string) string) (
 			return moved, fmt.Errorf("check %s: %w", k, err)
 		}
 		if size != sizes[k] || stored != nil && !bytes.Equal(stored, sum) {
-			return moved, fmt.Errorf("check %s: the copy is not the file (%d bytes of %d, or another checksum); the file is left where it was", k, size, sizes[k])
+			// Taken away, or a store that looks there first serves it.
+			if err := to.Delete(ctx, k); err != nil {
+				return moved, fmt.Errorf("check %s: the copy is not the file, and removing it failed (%w); remove %s from the new store by hand", k, err, k)
+			}
+			return moved, fmt.Errorf("check %s: the copy is not the file (%d bytes of %d, or another checksum); the copy was removed and the file is left where it was", k, size, sizes[k])
 		}
 		if err := from.Delete(ctx, k); err != nil {
 			return moved, err

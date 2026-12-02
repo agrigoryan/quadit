@@ -215,6 +215,11 @@ func TestAMoveKeepsWhatItCopies(t *testing.T) {
 	} else {
 		r.Close()
 	}
+	// The bad copy is not left under the key, where a store that looks in
+	// the new place first would serve it.
+	if ok, err := b.Exists(ctx, "ws/long"); err != nil || ok {
+		t.Fatalf("the copy cut short is left in the new store (%v)", err)
+	}
 }
 
 // movedMeanwhile is an old store whose file is moved to the new one just as
