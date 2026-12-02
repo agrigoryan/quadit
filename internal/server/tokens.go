@@ -36,6 +36,11 @@ func (s *Server) handleCreateToken(x *c) error {
 	if x.actor.ReadOnly {
 		return errForbidden("this credential is read-only")
 	}
+	// A client let in by OAuth holds a grant that ends; a token it made
+	// would not end with it.
+	if x.token != nil && x.token.Kind == core.TokenOAuth {
+		return errForbidden("a client signed in with OAuth cannot make tokens; make one in Settings → API, signed in")
+	}
 	resolver := x.resolver(x.ctx())
 	if b.User == "" {
 		b.User = "me"

@@ -223,3 +223,20 @@ func TestAGrantEndsAWhileAfterItWasMadeHoweverOftenRenewed(t *testing.T) {
 		s.tokenCall(t, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {renewed.Refresh}}, 400, nil)
 	})
 }
+
+// TestAClientLetInByOAuthMakesNoTokens: a token made with an OAuth grant
+// would outlive the grant, so the grant cannot make one.
+func TestAClientLetInByOAuthMakesNoTokens(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		offered, finish := consentOptions(t, s, s.owner)
+		if len(offered) != 1 {
+			t.Fatalf("the owner, with no agents, is offered %v", offered)
+		}
+		for _, as := range offered {
+			grant := finish(as)
+			s.call(t, nil, grant.Access, "POST", w+"/tokens", M{"user": "me"}, 403, nil)
+		}
+	})
+}
