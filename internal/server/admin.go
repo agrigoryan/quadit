@@ -140,7 +140,7 @@ func (s *Server) auditQuery(x *c, workspaceID string) error {
 		cw := csv.NewWriter(x.w)
 		cw.Write([]string{"time", "actor", "action", "target_type", "target_id", "workspace", "ip", "data"})
 		for _, r := range rows {
-			cw.Write([]string{time.UnixMilli(r.At).UTC().Format(time.RFC3339), r.ActorName, r.Action, r.TargetType, r.TargetID, r.WorkspaceID, r.IP, string(r.Data)})
+			cw.Write(spreadsheetSafe(time.UnixMilli(r.At).UTC().Format(time.RFC3339), r.ActorName, r.Action, r.TargetType, r.TargetID, r.WorkspaceID, r.IP, string(r.Data)))
 		}
 		cw.Flush()
 		return cw.Error()
@@ -150,6 +150,19 @@ func (s *Server) auditQuery(x *c, workspaceID string) error {
 		out["next"] = rows[len(rows)-1].ID // pass as cursor= for the page after
 	}
 	return x.ok(out)
+}
+
+// spreadsheetSafe makes cells a spreadsheet shows as text. The audit log
+// holds what anyone typed (a name, a title), and a spreadsheet that opens
+// the export runs a cell starting with = + - @ (or a tab or a return before
+// one) as a formula, which can reach out of it; a ' in front makes it text.
+func spreadsheetSafe(cells ...string) []string {
+	for i, cell := range cells {
+		if cell != "" && strings.ContainsRune("=+-@\t\r", rune(cell[0])) {
+			cells[i] = "'" + cell
+		}
+	}
+	return cells
 }
 
 func (s *Server) handleListInstallAuditLog(x *c) error { return s.auditQuery(x, "") }
