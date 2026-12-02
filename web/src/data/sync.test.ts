@@ -313,7 +313,15 @@ describe("the tabs of one workspace", () => {
   });
 
   it("lets a run it could not read again wait for the next event about it, whether refused or unreachable", async () => {
-    const run = { id: "s1", task_id: "t1", agent_id: "a1", state: "running", steps: [], started_at: 1, updated_seq: 10 };
+    const run = {
+      id: "s1",
+      task_id: "t1",
+      agent_id: "a1",
+      state: "running",
+      steps: [],
+      started_at: 1,
+      updated_seq: 10,
+    };
     const session = (seq: number, data: FeedEvent["data"]): FeedEvent => ({
       ...retitle(seq, "s1", ""),
       type: "session.updated",

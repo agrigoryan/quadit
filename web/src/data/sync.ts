@@ -490,7 +490,10 @@ function listen(s: Session) {
 async function readAgain<K extends CollectionName>(s: Session, collection: K, taskId: string) {
   let out: Partial<Record<K, Collections[K][string][]>>;
   try {
-    out = await api.get(workspacePath(s.slug, `/list/${collection}?task=${encodeURIComponent(taskId)}`), s.ending.signal);
+    out = await api.get(
+      workspacePath(s.slug, `/list/${collection}?task=${encodeURIComponent(taskId)}`),
+      s.ending.signal,
+    );
   } catch (err) {
     if (err instanceof ApiError || err instanceof NetworkError) return;
     throw err;
