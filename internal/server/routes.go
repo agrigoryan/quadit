@@ -5,9 +5,9 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -186,23 +186,21 @@ func (s *Server) handleShowMetrics(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+	// Every request counts itself under the lock, so it is held only to
+	// copy the counts: a caller reading slowly must not hold it.
 	s.stats.mu.Lock()
-	keys := make([]string, 0, len(s.stats.requests))
-	for k := range s.stats.requests {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	fmt.Fprintln(w, "# TYPE quadit_http_requests_total counter")
-	for _, k := range keys {
-		method, class, _ := strings.Cut(k, " ")
-		fmt.Fprintf(w, "quadit_http_requests_total{method=%q,status=%q} %d\n", method, class, s.stats.requests[k])
-	}
-	fmt.Fprintf(w, "# TYPE quadit_http_request_seconds_total counter\nquadit_http_request_seconds_total %.3f\n", s.stats.seconds)
-	s.stats.writeTook(w)
-	if !s.stats.started.IsZero() {
-		fmt.Fprintf(w, "# TYPE quadit_uptime_seconds gauge\nquadit_uptime_seconds %.0f\n", time.Since(s.stats.started).Seconds())
-	}
+	requests, seconds, started, took := maps.Clone(s.stats.requests), s.stats.seconds, s.stats.started, s.stats.took
 	s.stats.mu.Unlock()
+	fmt.Fprintln(w, "# TYPE quadit_http_requests_total counter")
+	for _, k := range slices.Sorted(maps.Keys(requests)) {
+		method, class, _ := strings.Cut(k, " ")
+		fmt.Fprintf(w, "quadit_http_requests_total{method=%q,status=%q} %d\n", method, class, requests[k])
+	}
+	fmt.Fprintf(w, "# TYPE quadit_http_request_seconds_total counter\nquadit_http_request_seconds_total %.3f\n", seconds)
+	writeTook(w, took, seconds)
+	if !started.IsZero() {
+		fmt.Fprintf(w, "# TYPE quadit_uptime_seconds gauge\nquadit_uptime_seconds %.0f\n", time.Since(started).Seconds())
+	}
 	ctx := r.Context()
 	fmt.Fprintf(w, "# TYPE quadit_rows gauge\n")
 	for _, t := range []string{"workspaces", "users", "tasks", "events", "docs", "files"} {

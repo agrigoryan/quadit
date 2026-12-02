@@ -32,7 +32,7 @@ func (s *stats) observe(r *http.Request, status int, d time.Duration) {
 	if s.requests == nil {
 		s.requests, s.started = map[string]int64{}, time.Now()
 	}
-	s.requests[fmt.Sprintf("%s %dxx", r.Method, status/100)]++
+	s.requests[fmt.Sprintf("%s %dxx", methodLabel(r.Method), status/100)]++
 	s.seconds += d.Seconds()
 	i := 0
 	for i < len(tookBounds) && d.Seconds() > tookBounds[i] {
@@ -41,16 +41,26 @@ func (s *stats) observe(r *http.Request, status int, d time.Duration) {
 	s.took[i]++
 }
 
-// writeTook writes the histogram of the time requests took, in the
-// Prometheus text format. The caller holds s.mu.
-func (s *stats) writeTook(w io.Writer) {
+// writeTook writes took, the histogram of the time requests took (as
+// stats keeps it), and seconds, their sum, in the Prometheus text format.
+func writeTook(w io.Writer, took [len(tookBounds) + 1]int64, seconds float64) {
 	fmt.Fprintln(w, "# TYPE quadit_http_request_duration_seconds histogram")
 	var n int64
 	for i, bound := range tookBounds {
-		n += s.took[i]
+		n += took[i]
 		fmt.Fprintf(w, "quadit_http_request_duration_seconds_bucket{le=\"%g\"} %d\n", bound, n)
 	}
-	n += s.took[len(tookBounds)]
+	n += took[len(tookBounds)]
 	fmt.Fprintf(w, "quadit_http_request_duration_seconds_bucket{le=\"+Inf\"} %d\n", n)
-	fmt.Fprintf(w, "quadit_http_request_duration_seconds_sum %.3f\nquadit_http_request_duration_seconds_count %d\n", s.seconds, n)
+	fmt.Fprintf(w, "quadit_http_request_duration_seconds_sum %.3f\nquadit_http_request_duration_seconds_count %d\n", seconds, n)
+}
+
+// methodLabel is a request's method as /metrics counts it: a method the
+// caller made up is OTHER, so callers cannot add a line per method.
+func methodLabel(method string) string {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions:
+		return method
+	}
+	return "OTHER"
 }
