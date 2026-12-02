@@ -33,6 +33,27 @@ What changed in each release of Quadit, newest first. The format follows [Keep a
 - The offline outbox keeps a closed tab's copy of its edits until IndexedDB holds them: an edit for another workspace was lost when the browser refused IndexedDB at that moment.
 - The server's log names a failed request by its route, never its path, which could hold an invitation's token.
 - A file is attached, on a task, a comment, a decision or a page, only by whoever uploaded it, by an admin who may read every project (unless it is on a page hidden from them), or from a template that holds it: another's upload is answered as not there, so a file's id learned elsewhere does not show it to more people. A template takes only files its maker may attach.
+- Emptying the trash no longer stops at a page that was ever a repository's root, and takes with a page the files on its comments and its inbox items. Removing a deleted workspace for good no longer stops at one that had an invitation, and takes its search entries too. A workspace that fails to empty is reported and the others are emptied all the same.
+- An invitation refused at any step (an email that does not match, an inviter who may no longer invite, a database that fails) makes no account and spends no use; a database error is no longer reported as the link being used up.
+- The copy of a SQLite database made before an upgrade is written aside and moved into place whole; one left empty or cut short by a crash is made again at the next start instead of being taken as done.
+- A `secret.key` shorter than a key stops the server at start with an error that says so, instead of being replaced by a new one that no longer opens what the old one sealed. The first one is written whole.
+- Bringing one task or page back from a backup checks the whole archive first, refuses an archive older than an upgrade that changed rows of its kind, reads only the tables it needs, and indexes only the item brought back.
+- A full restore refuses a database that holds anything, not only one with people in it (what a server writes on its own before setup does not count).
+- Pushes and mail have a job queue of their own, so a long backup no longer holds them up. A long job keeps its claim while it runs, only the server that holds a job records how it ended, and with several servers an inbox item is pushed or mailed once.
+- With several servers, each timed GitHub and repository sync pass runs on one of them.
+- A panic in background work, a webhook sender or the feed's dispatcher is logged and skipped instead of stopping the server; the dispatcher skips the one event it met it on. Work started for a request is cut off when the server stops.
+- Reading a sign-in provider's configuration no longer holds up sign-ins through other providers, is done once at a time per provider, and one that failed is tried again on the next sign-in.
+- Search on Postgres takes text with any characters (quotes, colons, `&`, `!`) and finds words whatever their accents, as SQLite does. On SQLite a match in the title comes before matches in the text only.
+- On SQLite, a write made outside a transaction waits its turn behind a long write instead of failing after ten seconds.
+- Files moved from the disk to a cloud store keep their media type, and each is removed from the disk only once its copy is checked whole.
+- Files written to the local disk are synced before they are kept, so a power cut does not leave one empty.
+
+### Changed
+
+- The server upgrades its database when it starts (migration 0038): it adds indexes for what is looked up often, gives each listener an id and keeps one listener per agent and project (or for all projects), and on Postgres adds the `unaccent` extension for search. Postgres 13 or later is needed, with a role that may add the extension or the extension added beforehand ([Postgres](docs/install.md#postgres)).
+- Faster with many tasks: the web app's starting copy reads no task descriptions and its second part reads only what it brings; a member who sees some projects only gets theirs in bulk; the feed reads the pages shared with its reader once; links to pages by title are found with one indexed read; on Postgres a write locks its workspace without writing it again, and connections are kept between bursts.
+- Reindexing after a restore, and emptying the trash, go a page of rows at a time, each in a write of its own, so neither holds up the workspace's other writes for long. A restore loads rows a hundred to a statement.
+- Listing files on the local disk, and finding old backup copies, read only the folder asked for.
 
 ### Security
 
