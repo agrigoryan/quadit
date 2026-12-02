@@ -1,14 +1,17 @@
 // @vitest-environment jsdom
 // The page's editor (docs/editor/editor.tsx) keeps one sync with the server
 // for as long as the page is open: the page turning read-only, or editable
-// again, does not start another from the blocks fetched when it opened.
+// again, does not start another from the blocks fetched when it opened; and
+// nothing it put off runs once it is gone.
 
 import { render } from "@testing-library/react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import Editor from "@/docs/editor/editor";
 import { DocSync } from "@/docs/editor/sync";
+import { chipTyped } from "@/docs/editor/task-keys";
 import type { BlockRow } from "@/types/docs";
 
+vi.mock("@/docs/editor/task-keys", async (original) => ({ ...(await original<object>()), chipTyped: vi.fn() }));
 vi.mock("@/docs/editor/sync", () => ({
   DocSync: vi.fn(
     class {
@@ -49,5 +52,18 @@ describe("Editor", () => {
     rerender(<Editor docId="d1" rows={rows} seq={1} readOnly />);
     rerender(<Editor docId="d1" rows={rows} seq={1} readOnly={false} />);
     expect(DocSync).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not look for a task key typed after the page is closed", () => {
+    vi.useFakeTimers();
+    try {
+      const { container, unmount } = render(<Editor docId="d1" rows={rows} seq={1} readOnly={false} />);
+      container.querySelector("[contenteditable]")?.dispatchEvent(new Event("input", { bubbles: true }));
+      unmount();
+      vi.runAllTimers();
+      expect(chipTyped).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

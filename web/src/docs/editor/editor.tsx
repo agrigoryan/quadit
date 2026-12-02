@@ -15,7 +15,7 @@ import {
   useCreateBlockNote,
   useExtensionState,
 } from "@blocknote/react";
-import { type Ref, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { type Ref, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { uploadFile } from "@/data/files";
 import { t } from "@/lib/i18n";
 import { scrollBehavior } from "@/lib/motion";
@@ -141,8 +141,14 @@ export default function Editor({
   // In development the editor is reachable from the console, for poking at sync by hand.
   if (import.meta.env.DEV) (window as unknown as { __qdEditor?: unknown }).__qdEditor = editor;
 
+  // The latest callbacks, for the sync and the editor's listeners, which live as long as the page.
   const callbacks = useRef({ onSaveState, onFocusBlock, onComment });
-  callbacks.current = { onSaveState, onFocusBlock, onComment };
+  useLayoutEffect(() => {
+    callbacks.current = { onSaveState, onFocusBlock, onComment };
+  });
+  /** The wait before a picked chip goes in, once the picker's dialog has closed; cancelled with the page. */
+  const chipTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(chipTimer.current), []);
 
   useEffect(() => {
     // A page that cannot be edited here still follows what others (or the server) write in it. One
@@ -152,12 +158,18 @@ export default function Editor({
     const sync = new DocSync(editor, docId, rows, seq, (state) => callbacks.current.onSaveState?.(state));
     const dom = editor.domElement;
     const onBlur = () => sync.flush();
-    const onInput = () => setTimeout(() => chipTyped(editor), 0);
+    // Once the input is in the document; one look for what was typed in one go.
+    let typed: ReturnType<typeof setTimeout> | undefined;
+    const onInput = () => {
+      clearTimeout(typed);
+      typed = setTimeout(() => chipTyped(editor), 0);
+    };
     dom?.addEventListener("focusout", onBlur);
     dom?.addEventListener("input", onInput);
     return () => {
       dom?.removeEventListener("focusout", onBlur);
       dom?.removeEventListener("input", onInput);
+      clearTimeout(typed);
       sync.destroy();
     };
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- the editor is made once per mounted page; rows and seq are its starting point
@@ -254,7 +266,8 @@ export default function Editor({
   function insertChip(kind: ChipKind, ref: string) {
     setPicking(null);
     // After the dialog has given the focus back.
-    setTimeout(() => {
+    clearTimeout(chipTimer.current);
+    chipTimer.current = setTimeout(() => {
       editor.focus();
       const chip =
         kind === "task"
