@@ -4,6 +4,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -152,40 +153,51 @@ func (r *reindex) indexEpics() error {
 
 // PurgeTrash removes for good what has been in the trash longer than keep.
 // It returns the storage keys of the files it removed, for the caller to
-// delete from file storage.
+// delete from file storage. Each workspace is emptied in a write of its
+// own: one that fails is rolled back and reported, and the others are
+// emptied all the same.
 func (e *Engine) PurgeTrash(ctx context.Context, keep time.Duration) (purged int, blobKeys []string, err error) {
-	run := &purge{ctx: ctx, cutoff: e.now().Add(-keep).UnixMilli()}
+	cutoff := e.now().Add(-keep).UnixMilli()
 	var wss []core.Workspace
 	if err := e.st.List(ctx, &wss, store.Where(store.Live)); err != nil {
 		return 0, nil, err
 	}
+	var failed []error
 	for _, ws := range wss {
-		var owner core.Member
-		ok, err := store.Find(ctx, e.st.In(ws.ID), &owner, store.Eq("role", string(core.RoleOwner)))
+		run, err := e.purgeTrashOf(ctx, ws.ID, cutoff)
 		if err != nil {
-			return run.purged, run.blobKeys, err
-		}
-		if !ok {
+			failed = append(failed, fmt.Errorf("emptying the trash of %s: %w", ws.Slug, err))
 			continue
 		}
-		err = e.System(ctx, ws.ID, owner.UserID, func(s *Sys) error {
-			run.c = s.c
-			for _, step := range []func() error{run.tasks, run.docs, run.files} {
-				if err := step(); err != nil {
-					return err
-				}
-			}
-			return nil
-		})
-		if err != nil {
-			return run.purged, run.blobKeys, err
-		}
+		purged += run.purged
+		blobKeys = append(blobKeys, run.blobKeys...)
 	}
-	return run.purged, run.blobKeys, nil
+	return purged, blobKeys, errors.Join(failed...)
 }
 
-// purge is one run of PurgeTrash: the system write to the workspace being
-// purged (c), and what it has removed so far.
+// purgeTrashOf empties one workspace's trash of what was trashed at or
+// before cutoff. What it returns counts only once the write committed.
+func (e *Engine) purgeTrashOf(ctx context.Context, workspaceID string, cutoff int64) (*purge, error) {
+	run := &purge{ctx: ctx, cutoff: cutoff}
+	var owner core.Member
+	ok, err := store.Find(ctx, e.st.In(workspaceID), &owner, store.Eq("role", string(core.RoleOwner)))
+	if err != nil || !ok {
+		return run, err
+	}
+	err = e.System(ctx, workspaceID, owner.UserID, func(s *Sys) error {
+		run.c = s.c
+		for _, step := range []func() error{run.tasks, run.docs, run.files} {
+			if err := step(); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return run, err
+}
+
+// purge is one run of purgeTrashOf: the system write to the workspace
+// being purged (c), and what it has removed so far.
 type purge struct {
 	ctx      context.Context
 	c        *cx
@@ -203,6 +215,33 @@ type rowsOf struct {
 func (run *purge) delete(rows ...rowsOf) error {
 	for _, r := range rows {
 		if _, err := run.c.tx.Delete(run.ctx, r.table, r.cond); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// attachments removes the attachments that match and, as removing one
+// does, puts in the trash each file nothing shows any more. The files step
+// removes it from there once its time is up; until then an attachment of
+// it that is itself in the trash can still bring it back.
+func (run *purge) attachments(cond store.Cond) error {
+	var ats []core.Attachment
+	if err := run.c.tx.List(run.ctx, &ats, store.Where(cond)); err != nil {
+		return err
+	}
+	if err := run.delete(rowsOf{"attachments", cond}); err != nil {
+		return err
+	}
+	for _, at := range ats {
+		shown, err := run.c.fileUses(at.FileID)
+		if err != nil {
+			return err
+		}
+		if shown > 0 {
+			continue
+		}
+		if _, err := run.c.tx.Update(run.ctx, "files", map[string]any{"deleted_at": run.c.at}, store.Eq("id", at.FileID), store.Live); err != nil {
 			return err
 		}
 	}
@@ -228,7 +267,11 @@ func (run *purge) tasks() error {
 		if _, err := tx.Update(run.ctx, "tasks", map[string]any{"parent_id": ""}, store.Eq("parent_id", t.ID)); err != nil {
 			return err
 		}
-		if err := run.delete(rowsOf{"decisions", store.Eq("task_id", t.ID)}, rowsOf{"comments", store.Eq("task_id", t.ID)}, rowsOf{"attachments", store.Eq("task_id", t.ID)},
+		// Its attachments, those on its comments too, carry its id.
+		if err := run.attachments(store.Eq("task_id", t.ID)); err != nil {
+			return err
+		}
+		if err := run.delete(rowsOf{"decisions", store.Eq("task_id", t.ID)}, rowsOf{"comments", store.Eq("task_id", t.ID)},
 			rowsOf{"task_labels", store.Eq("task_id", t.ID)}, rowsOf{"task_relations", store.Eq("task_id", t.ID)}, rowsOf{"task_relations", store.Eq("related_task_id", t.ID)},
 			rowsOf{"task_links", store.Eq("task_id", t.ID)}, rowsOf{"watchers", store.Eq("subject_id", t.ID)}, rowsOf{"notifications", store.Eq("task_id", t.ID)},
 			rowsOf{"refs", store.Eq("from_scope_id", t.ID)}, rowsOf{"refs", store.Eq("to_id", t.ID)}, rowsOf{"tasks", store.Eq("id", t.ID)}); err != nil {
@@ -253,9 +296,39 @@ func (run *purge) docs() error {
 		if _, err := tx.Update(run.ctx, "docs", map[string]any{"parent_id": ""}, store.Eq("parent_id", doc.ID)); err != nil {
 			return err
 		}
+		// The files shown on the page, and on its comments.
+		var comments []core.Comment
+		if err := tx.List(run.ctx, &comments, store.Where(store.Eq("doc_id", doc.ID))); err != nil {
+			return err
+		}
+		subjects := []string{doc.ID}
+		for _, cm := range comments {
+			subjects = append(subjects, cm.ID)
+		}
+		if err := run.attachments(store.In("subject_id", subjects)); err != nil {
+			return err
+		}
+		// A repository whose files the page mirrored is mirrored nowhere
+		// now, whether or not its source was deleted first.
+		var sources []core.DocSource
+		if err := tx.List(run.ctx, &sources, store.Where(store.Eq("root_doc_id", doc.ID))); err != nil {
+			return err
+		}
+		for _, src := range sources {
+			if _, err := tx.Update(run.ctx, "docs", map[string]any{"source_id": "", "source_path": "", "source_hash": ""}, store.Eq("source_id", src.ID)); err != nil {
+				return err
+			}
+			if err := run.delete(rowsOf{"doc_sources", store.Eq("id", src.ID)}); err != nil {
+				return err
+			}
+			if err := run.c.emitDeleted("source", src.ID, place{scopeType: "doc", scopeID: doc.ID}); err != nil {
+				return err
+			}
+		}
 		if err := run.delete(rowsOf{"doc_blocks", store.Eq("doc_id", doc.ID)}, rowsOf{"doc_versions", store.Eq("doc_id", doc.ID)}, rowsOf{"comments", store.Eq("doc_id", doc.ID)},
-			rowsOf{"db_properties", store.Eq("database_id", doc.ID)}, rowsOf{"db_views", store.Eq("database_id", doc.ID)}, rowsOf{"attachments", store.Eq("subject_id", doc.ID)},
-			rowsOf{"watchers", store.Eq("subject_id", doc.ID)}, rowsOf{"refs", store.Eq("from_scope_id", doc.ID)}, rowsOf{"refs", store.Eq("to_id", doc.ID)}, rowsOf{"docs", store.Eq("id", doc.ID)}); err != nil {
+			rowsOf{"db_properties", store.Eq("database_id", doc.ID)}, rowsOf{"db_views", store.Eq("database_id", doc.ID)},
+			rowsOf{"watchers", store.Eq("subject_id", doc.ID)}, rowsOf{"notifications", store.Eq("doc_id", doc.ID)},
+			rowsOf{"refs", store.Eq("from_scope_id", doc.ID)}, rowsOf{"refs", store.Eq("to_id", doc.ID)}, rowsOf{"docs", store.Eq("id", doc.ID)}); err != nil {
 			return err
 		}
 		if err := run.c.emit(event{seq: tx.NextSeq(), typ: "doc.deleted", entity: "doc", entityID: doc.ID, place: inDoc(doc), audience: docAudience(doc), data: core.EventData{ID: doc.ID, Gone: true}}); err != nil {
@@ -301,7 +374,8 @@ func (run *purge) files() error {
 
 // PurgeWorkspaces removes for good the workspaces deleted more than keep
 // ago: every row that belongs to them, and returns the prefixes under which
-// their files are stored.
+// their files are stored. Each goes in a transaction of its own: one that
+// fails is rolled back and reported, and the others go all the same.
 func (e *Engine) PurgeWorkspaces(ctx context.Context, keep time.Duration) (prefixes []string, err error) {
 	cutoff := e.now().Add(-keep).UnixMilli()
 	var wss []core.Workspace
@@ -309,6 +383,7 @@ func (e *Engine) PurgeWorkspaces(ctx context.Context, keep time.Duration) (prefi
 		return nil, err
 	}
 	tables := store.Tables()
+	var failed []error
 	for _, ws := range wss {
 		err := e.st.Atomic(ctx, func(db store.DB) error {
 			// Children before parents: the reverse of the order a restore loads in.
@@ -320,19 +395,28 @@ func (e *Engine) PurgeWorkspaces(ctx context.Context, keep time.Duration) (prefi
 					return fmt.Errorf("%s: %w", t.Name, err)
 				}
 			}
-			// Its agents are accounts of this workspace only.
+			// Its agents are accounts of this workspace only, and its
+			// invitations are install-level rows (a link is opened before
+			// anyone signs in) that name it.
 			if _, err := db.Delete(ctx, "users", store.Eq("workspace_id", ws.ID), store.Eq("kind", core.KindAgent)); err != nil {
+				return err
+			}
+			if _, err := db.Delete(ctx, "invites", store.Eq("workspace_id", ws.ID)); err != nil {
+				return err
+			}
+			if err := db.UnindexWorkspace(ctx, ws.ID); err != nil {
 				return err
 			}
 			_, err := db.Delete(ctx, "workspaces", store.Eq("id", ws.ID))
 			return err
 		})
 		if err != nil {
-			return prefixes, fmt.Errorf("purging workspace %s: %w", ws.Slug, err)
+			failed = append(failed, fmt.Errorf("removing workspace %s for good: %w", ws.Slug, err))
+			continue
 		}
 		prefixes = append(prefixes, ws.ID+"/")
 	}
-	return prefixes, nil
+	return prefixes, errors.Join(failed...)
 }
 
 // restoredUnderPrivate makes a page set back from a backup private the

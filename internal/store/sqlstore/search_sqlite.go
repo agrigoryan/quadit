@@ -50,6 +50,16 @@ func (ftsSearch) unindex(ctx context.Context, c conn, entityID string) error {
 	return err
 }
 
+// unindexWorkspace removes the workspace's entries and their rowids. The
+// rowids go first, while the entries still say whose they are.
+func (ftsSearch) unindexWorkspace(ctx context.Context, c conn, workspaceID string) error {
+	if _, err := c.exec(ctx, `DELETE FROM search_map WHERE rid IN (SELECT rowid FROM search_index WHERE workspace_id = ?)`, workspaceID); err != nil {
+		return err
+	}
+	_, err := c.exec(ctx, `DELETE FROM search_index WHERE workspace_id = ?`, workspaceID)
+	return err
+}
+
 // match asks for every term as a prefix, in the workspace.
 func (ftsSearch) match(w *clause, terms []string, ws string) string {
 	for i := range terms {

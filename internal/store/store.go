@@ -195,6 +195,10 @@ type DB interface {
 	// earlier entry for the same entity. Unindex removes it.
 	Index(ctx context.Context, d SearchDoc) error
 	Unindex(ctx context.Context, entityID string) error
+	// UnindexWorkspace removes every entry of a workspace from the index,
+	// for a workspace that goes for good. A DB bound to another workspace
+	// removes nothing.
+	UnindexWorkspace(ctx context.Context, workspaceID string) error
 	Search(ctx context.Context, q SearchQuery) ([]SearchHit, error)
 
 	// Tally counts rows of a table grouped by the given columns.

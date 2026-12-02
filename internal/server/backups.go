@@ -78,9 +78,7 @@ func (s *Server) jobPurgeTrash(ctx context.Context, _ core.Job) error {
 			s.log.Error("queueing the removal of purged files; they are left behind", "files", len(keys), "workspaces", len(prefixes), "err", qerr)
 		}
 	}
-	if err == nil {
-		err = werr
-	}
+	err = errors.Join(err, werr)
 	// Old one-time secrets and ended sessions go too.
 	now := time.Now().UnixMilli()
 	if _, derr := s.st.Delete(ctx, "one_time_tokens", store.Lt("expires_at", now-oneTimeTokenKeep.Milliseconds())); derr != nil {

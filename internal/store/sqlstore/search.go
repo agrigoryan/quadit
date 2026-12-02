@@ -20,6 +20,8 @@ type searcher interface {
 	index(ctx context.Context, c conn, d store.SearchDoc) error
 	// unindex removes entityID, if it was indexed.
 	unindex(ctx context.Context, c conn, entityID string) error
+	// unindexWorkspace removes every entry of the workspace.
+	unindexWorkspace(ctx context.Context, c conn, workspaceID string) error
 	// match adds the full-text condition on terms and the workspace to w,
 	// and returns the query up to its WHERE.
 	match(w *clause, terms []string, ws string) string
@@ -71,6 +73,14 @@ func (c conn) Unindex(ctx context.Context, entityID string) error {
 		return nil
 	}
 	return c.dialect.search.unindex(ctx, c, entityID)
+}
+
+// UnindexWorkspace removes every entry of a workspace from the index.
+func (c conn) UnindexWorkspace(ctx context.Context, workspaceID string) error {
+	if !looksUUID(workspaceID) || c.workspaceID != "" && c.workspaceID != workspaceID {
+		return nil
+	}
+	return c.dialect.search.unindexWorkspace(ctx, c, workspaceID)
 }
 
 // Search finds the entries of the workspace that hold every word of the

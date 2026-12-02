@@ -1,0 +1,224 @@
+package engine_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/engine"
+	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/store"
+	"github.com/agrigoryan/quadit/internal/testdb"
+)
+
+// failingWrites is a database on which every write to one workspace fails
+// at its end, after all of it was done, and is rolled back.
+type failingWrites struct {
+	store.Store
+	workspaceID string
+}
+
+func (f failingWrites) Write(ctx context.Context, workspaceID string, fn func(store.Tx) error) error {
+	if workspaceID != f.workspaceID {
+		return f.Store.Write(ctx, workspaceID, fn)
+	}
+	return f.Store.Write(ctx, workspaceID, func(tx store.Tx) error {
+		if err := fn(tx); err != nil {
+			return err
+		}
+		return errors.New("the disk is full")
+	})
+}
+
+// trashedPage makes a page in w and puts it in the trash.
+func (w *world) trashedPage(title string) string {
+	w.t.Helper()
+	page := w.do(w.owner.ID, "doc.create", M{"title": title, "markdown": "Words to find: " + title + "\n"}).Ref
+	w.do(w.owner.ID, "doc.delete", M{"id": page})
+	return page
+}
+
+func (w *world) rows(table string, where ...store.Cond) int {
+	w.t.Helper()
+	n, err := w.db().Count(context.Background(), table, where...)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return n
+}
+
+// TestEmptyingTheTrash: what the trash held goes for good with everything
+// on it, and one workspace that cannot be emptied does not keep the others
+// full.
+func TestEmptyingTheTrash(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("a page that was a repository's root goes with the source", func(t *testing.T) {
+		testdb.Each(t, func(t *testing.T, st store.Store) {
+			w := newWorld(t, st)
+			page := w.do(w.owner.ID, "doc.create", M{"title": "Repo docs"}).Ref
+			// The source was deleted first, as sending it away does: its
+			// row stays, in the trash, pointing at the page.
+			for _, deleted := range []int64{0, w.e.Now()} {
+				src := core.DocSource{ID: id.New(), RootDocID: page, Repo: "https://example.com/repo.git", Authority: core.AuthorityRepo,
+					WriteMode: core.WriteCommit, CreatedBy: w.owner.ID, CreatedAt: w.e.Now(), DeletedAt: deleted}
+				if err := st.Write(ctx, w.ws.ID, func(tx store.Tx) error { return tx.Insert(ctx, src) }); err != nil {
+					t.Fatal(err)
+				}
+			}
+			w.do(w.owner.ID, "doc.delete", M{"id": page})
+			if _, _, err := w.e.PurgeTrash(ctx, -time.Hour); err != nil {
+				t.Fatal(err)
+			}
+			if n := w.rows("docs", store.Eq("id", page)); n != 0 {
+				t.Fatal("the page is still there")
+			}
+			if n := w.rows("doc_sources"); n != 0 {
+				t.Fatalf("%d sources of the page are left", n)
+			}
+		})
+	})
+
+	t.Run("a page goes with its comments' files and its inbox items", func(t *testing.T) {
+		testdb.Each(t, func(t *testing.T, st store.Store) {
+			w := newWorld(t, st)
+			bob := w.person("bob")
+			page := w.do(w.owner.ID, "doc.create", M{"title": "Notes", "markdown": "hello\n"}).Ref
+			comment := w.do(w.owner.ID, "comment.create", M{"doc": page, "body": "look @bob"}).Ref
+			file := w.uploaded(w.owner.ID, "shot.png", "image/png", 10)
+			w.do(w.owner.ID, "attachment.add", M{"comment": comment, "file": file})
+			var f core.File
+			if err := w.db().Get(ctx, &f, store.Eq("id", file)); err != nil {
+				t.Fatal(err)
+			}
+			storageKey := f.StorageKey
+			if n := w.rows("notifications", store.Eq("doc_id", page), store.Eq("user_id", bob)); n == 0 {
+				t.Fatal("bob was not told of the mention")
+			}
+			w.do(w.owner.ID, "doc.delete", M{"id": page})
+			_, keys, err := w.e.PurgeTrash(ctx, -time.Hour)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n := w.rows("attachments", store.Eq("subject_id", comment)); n != 0 {
+				t.Fatalf("%d attachments of the page's comment are left", n)
+			}
+			if n := w.rows("notifications", store.Eq("doc_id", page)); n != 0 {
+				t.Fatalf("%d inbox items of the page are left", n)
+			}
+			// The file nothing shows any more went to the trash, which was
+			// emptied up to an hour from now.
+			if n := w.rows("files", store.Eq("id", file)); n != 0 || len(keys) != 1 || keys[0] != storageKey {
+				t.Fatalf("the file is still there (%d), storage keys %v", n, keys)
+			}
+		})
+	})
+
+	t.Run("a task goes with the files it alone showed", func(t *testing.T) {
+		testdb.Each(t, func(t *testing.T, st store.Store) {
+			w := newWorld(t, st)
+			w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+			gone := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Gone"}).Ref
+			kept := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Kept"}).Ref
+			shared, own := w.uploaded(w.owner.ID, "a.png", "image/png", 10), w.uploaded(w.owner.ID, "b.png", "image/png", 10)
+			w.do(w.owner.ID, "attachment.add", M{"task": gone, "file": shared})
+			w.do(w.owner.ID, "attachment.add", M{"task": gone, "file": own})
+			w.do(w.owner.ID, "attachment.add", M{"task": kept, "file": shared})
+			w.do(w.owner.ID, "task.delete", M{"id": gone})
+			if _, _, err := w.e.PurgeTrash(ctx, -time.Hour); err != nil {
+				t.Fatal(err)
+			}
+			if n := w.rows("files", store.Eq("id", shared), store.Live); n != 1 {
+				t.Fatal("the file another task shows went to the trash")
+			}
+			if n := w.rows("files", store.Eq("id", own)); n != 0 {
+				t.Fatal("the file only the purged task showed is still there")
+			}
+		})
+	})
+
+	t.Run("a workspace whose trash cannot be emptied keeps no other full", func(t *testing.T) {
+		testdb.Each(t, func(t *testing.T, st store.Store) {
+			bad, good, other := newWorld(t, st), newWorld(t, st), newWorld(t, st)
+			bad.trashedPage("Bad")
+			kept := []string{good.trashedPage("Good"), other.trashedPage("Other")}
+			e := engine.New(failingWrites{Store: st, workspaceID: bad.ws.ID}, nil)
+			purged, _, err := e.PurgeTrash(ctx, -time.Hour)
+			if err == nil {
+				t.Fatal("the failure was not reported")
+			}
+			if purged != 2 {
+				t.Fatalf("purged %d, want the two pages of the other workspaces", purged)
+			}
+			for i, w := range []*world{good, other} {
+				if n := w.rows("docs", store.Eq("id", kept[i])); n != 0 {
+					t.Fatalf("the trash of %s was not emptied", w.ws.Slug)
+				}
+			}
+		})
+	})
+
+	t.Run("what a failed workspace would have removed is not reported", func(t *testing.T) {
+		testdb.Each(t, func(t *testing.T, st store.Store) {
+			bad := newWorld(t, st)
+			file := bad.uploaded(bad.owner.ID, "a.png", "image/png", 10)
+			if _, err := bad.db().Update(ctx, "files", map[string]any{"deleted_at": int64(1)}, store.Eq("id", file)); err != nil {
+				t.Fatal(err)
+			}
+			e := engine.New(failingWrites{Store: st, workspaceID: bad.ws.ID}, nil)
+			purged, keys, err := e.PurgeTrash(ctx, -time.Hour)
+			if err == nil || purged != 0 || len(keys) != 0 {
+				t.Fatalf("purged %d, keys %v, err %v: a rolled-back purge must report nothing to remove", purged, keys, err)
+			}
+		})
+	})
+}
+
+// TestRemovingWorkspacesForGood: a workspace deleted long enough ago goes
+// with every row of its own, its invitations and its search entries, and
+// one that cannot be removed does not keep the others.
+func TestRemovingWorkspacesForGood(t *testing.T) {
+	ctx := context.Background()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		bad, good := newWorld(t, st), newWorld(t, st)
+		for _, w := range []*world{bad, good} {
+			w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+			w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Searchable zebra"})
+			invite := core.Invite{ID: id.New(), WorkspaceID: w.ws.ID, Role: core.RoleMember, TokenHash: id.New(), CreatedBy: w.owner.ID,
+				CreatedAt: w.e.Now(), ExpiresAt: w.e.Now() + time.Hour.Milliseconds(), MaxUses: 1}
+			if err := st.Insert(ctx, invite); err != nil {
+				t.Fatal(err)
+			}
+			w.do(w.owner.ID, "workspace.delete", M{"confirm": w.ws.Slug})
+		}
+		// A person's account that names the bad workspace as its own (only
+		// an agent's does) keeps that workspace from being removed.
+		person := core.User{ID: id.New(), Kind: core.KindPerson, Name: "Odd", WorkspaceID: bad.ws.ID, CreatedAt: bad.e.Now(), UpdatedAt: bad.e.Now()}
+		if err := st.Insert(ctx, person); err != nil {
+			t.Fatal(err)
+		}
+
+		prefixes, err := good.e.PurgeWorkspaces(ctx, -time.Hour)
+		if err == nil {
+			t.Fatal("the workspace that could not be removed was not reported")
+		}
+		if len(prefixes) != 1 || prefixes[0] != good.ws.ID+"/" {
+			t.Fatalf("removed %v, want only %s", prefixes, good.ws.Slug)
+		}
+		if n, err := st.Count(ctx, "workspaces", store.Eq("id", good.ws.ID)); err != nil || n != 0 {
+			t.Fatalf("the workspace is still there (%d, %v)", n, err)
+		}
+		if n, err := st.Count(ctx, "invites", store.Eq("workspace_id", good.ws.ID)); err != nil || n != 0 {
+			t.Fatalf("its invitation is still there (%d, %v)", n, err)
+		}
+		hits, err := st.In(good.ws.ID).Search(ctx, store.SearchQuery{Text: "zebra", Viewer: good.owner.ID})
+		if err != nil || len(hits) != 0 {
+			t.Fatalf("its search entries are still there: %v %v", hits, err)
+		}
+		if hits, err := st.In(bad.ws.ID).Search(ctx, store.SearchQuery{Text: "zebra", Viewer: bad.owner.ID}); err != nil || len(hits) != 1 {
+			t.Fatalf("the workspace that stayed lost its search entries: %v %v", hits, err)
+		}
+	})
+}

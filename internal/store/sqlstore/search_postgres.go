@@ -37,6 +37,12 @@ func (tsvSearch) unindex(ctx context.Context, c conn, entityID string) error {
 	return err
 }
 
+// unindexWorkspace removes the workspace's entries.
+func (tsvSearch) unindexWorkspace(ctx context.Context, c conn, workspaceID string) error {
+	_, err := c.exec(ctx, `DELETE FROM search_index WHERE workspace_id = ?`, workspaceID)
+	return err
+}
+
 // match puts the tsquery first in the arguments: the headline in the select
 // list uses it, and rank reuses it for the ORDER BY.
 func (tsvSearch) match(w *clause, terms []string, ws string) string {
