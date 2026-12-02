@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -55,7 +56,7 @@ func (r *orbitReader) files(ot orbitTask, t *Task, commentAt map[string]int) err
 // and with one wrapped in "items"; both are read.
 func (r *orbitReader) attachments(inner string) ([]orbitAttachment, error) {
 	var raw json.RawMessage
-	if err := getJSON(r.hc, r.origin+inner, r.session, &raw); err != nil {
+	if err := getJSON(r.ctx, r.via.Client, r.origin+inner, r.session, &raw); err != nil {
 		return nil, err
 	}
 	if bytes.HasPrefix(bytes.TrimSpace(raw), []byte("[")) {
@@ -69,8 +70,12 @@ func (r *orbitReader) attachments(inner string) ([]orbitAttachment, error) {
 }
 
 // fetch copies one file into the plan's temporary folder, under its id so
-// that two files of one name do not meet.
+// that two files of one name do not meet. The id is Orbit's to give, so
+// one that is not an id, or would lead out of the folder, is refused.
 func (r *orbitReader) fetch(a orbitAttachment, link string) (string, error) {
+	if !orbitID.MatchString(a.ID) {
+		return "", fmt.Errorf("%q is not a file id", a.ID)
+	}
 	if r.plan.Tmp == "" {
 		dir, err := os.MkdirTemp("", "quadit-orbit-*")
 		if err != nil {
@@ -83,5 +88,12 @@ func (r *orbitReader) fetch(a orbitAttachment, link string) (string, error) {
 		name = "file"
 	}
 	path := filepath.Join(r.plan.Tmp, a.ID, name)
-	return path, getFile(r.hc, r.origin+link, r.session, path)
+	if rel, err := filepath.Rel(r.plan.Tmp, path); err != nil || !filepath.IsLocal(rel) {
+		return "", fmt.Errorf("%q leads out of the import's folder", a.Name)
+	}
+	return path, getFile(r.ctx, r.via.Client, r.origin+link, r.session, path, r.via.MaxFile)
 }
+
+// orbitID is the shape of an id Orbit gives: a UUID, or letters, digits,
+// - and _.
+var orbitID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)

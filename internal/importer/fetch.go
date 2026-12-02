@@ -3,7 +3,9 @@
 package importer
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -21,10 +23,12 @@ const (
 )
 
 // get asks a service for u through hc with a bearer token (none when
-// empty), within timeout.
-func get(hc *http.Client, u, token, accept string, timeout time.Duration) (*http.Response, error) {
-	req, err := http.NewRequest(http.MethodGet, u, nil) //nolint:noctx // Read takes no context for a source to pass on; the client's timeout bounds the request
+// empty), within timeout and while ctx lasts.
+func get(ctx context.Context, hc *http.Client, u, token, accept string, timeout time.Duration) (*http.Response, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
+		cancel()
 		return nil, err
 	}
 	if accept != "" {
@@ -34,14 +38,30 @@ func get(hc *http.Client, u, token, accept string, timeout time.Duration) (*http
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	timed := *hc
-	timed.Timeout = timeout
-	return timed.Do(req)
+	resp, err := hc.Do(req)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	resp.Body = cancelOnClose{resp.Body, cancel}
+	return resp, nil
+}
+
+// cancelOnClose is an answer's body that ends its request's time when it
+// is closed.
+type cancelOnClose struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (c cancelOnClose) Close() error {
+	defer c.cancel()
+	return c.ReadCloser.Close()
 }
 
 // getJSON reads a JSON answer into dst.
-func getJSON(hc *http.Client, u, token string, dst any) error {
-	resp, err := get(hc, u, token, "application/json", jsonTimeout)
+func getJSON(ctx context.Context, hc *http.Client, u, token string, dst any) error {
+	resp, err := get(ctx, hc, u, token, "application/json", jsonTimeout)
 	if err != nil {
 		return err
 	}
@@ -56,15 +76,22 @@ func getJSON(hc *http.Client, u, token string, dst any) error {
 	return json.Unmarshal(body, dst)
 }
 
-// getFile fetches a file to path, making its folder.
-func getFile(hc *http.Client, u, token, path string) error {
-	resp, err := get(hc, u, token, "", fileTimeout)
+// errTooLarge is a file larger than a read may fetch.
+var errTooLarge = errors.New("it is larger than this install takes")
+
+// getFile fetches a file of at most limit bytes to path, making its
+// folder. A larger one is errTooLarge, and nothing of it is kept.
+func getFile(ctx context.Context, hc *http.Client, u, token, path string, limit int64) error {
+	resp, err := get(ctx, hc, u, token, "", fileTimeout)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
 		return fmt.Errorf("%s answered %s", u, resp.Status)
+	}
+	if resp.ContentLength > limit {
+		return errTooLarge
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
@@ -73,7 +100,11 @@ func getFile(hc *http.Client, u, token, path string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(out, resp.Body); err != nil {
+	n, err := io.Copy(out, io.LimitReader(resp.Body, limit+1))
+	if err == nil && n > limit {
+		err = errTooLarge
+	}
+	if err != nil {
 		out.Close()
 		os.Remove(path)
 		return err

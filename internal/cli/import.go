@@ -14,6 +14,11 @@ import (
 	"github.com/agrigoryan/quadit/internal/plainjson"
 )
 
+// importFileLimit is the most bytes one file read from a service may
+// hold, here where the install's own limit is not known: the server
+// refuses a file larger than it takes when it is sent.
+const importFileLimit = 4 << 30
+
 // importFrom reads a source of another tool into a plan and makes what is
 // in it. With --dry-run it stops at saying what was read.
 func (r *runner) importFrom(in input) error {
@@ -22,7 +27,7 @@ func (r *runner) importFrom(in input) error {
 	for k, v := range in.f {
 		opts[k] = v[len(v)-1]
 	}
-	plan, err := importer.Read(kind, source, opts, http.DefaultClient)
+	plan, err := importer.Read(r.ctx, kind, source, opts, importer.Service{Client: http.DefaultClient, MaxFile: importFileLimit})
 	if err != nil {
 		return err
 	}

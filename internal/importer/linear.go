@@ -3,7 +3,7 @@
 package importer
 
 import (
-	"net/http"
+	"context"
 	"strings"
 
 	"github.com/agrigoryan/quadit/internal/core"
@@ -15,7 +15,7 @@ type linear struct{}
 func (linear) Kind() string { return "linear" }
 
 // Read reads the CSV file at path.
-func (linear) Read(path string, _ Options, _ *http.Client) (Plan, error) {
+func (linear) Read(_ context.Context, path string, _ Options, _ Service) (Plan, error) {
 	return readCSV(path, "linear", linearRow)
 }
 

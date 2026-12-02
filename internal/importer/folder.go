@@ -4,8 +4,8 @@
 package importer
 
 import (
+	"context"
 	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -32,7 +32,7 @@ func (e OriginError) Error() string { return e.Reason }
 // import the folder again; or, for a folder on this machine given none,
 // its full path. A zip says nothing about where it came from, so it must
 // be given a name.
-func (f folder) Read(source string, opts Options, _ *http.Client) (Plan, error) {
+func (f folder) Read(_ context.Context, source string, opts Options, _ Service) (Plan, error) {
 	origin := strings.TrimSpace(opts["origin"])
 	dir, tmp, err := unpacked(source, f.kind, zipByName)
 	if err != nil {

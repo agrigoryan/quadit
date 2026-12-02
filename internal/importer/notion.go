@@ -3,7 +3,7 @@
 package importer
 
 import (
-	"net/http"
+	"context"
 	"os"
 	"regexp"
 	"strings"
@@ -18,7 +18,7 @@ type notion struct{}
 func (notion) Kind() string { return "notion" }
 
 // Read reads the export at source: the zip, or a folder it was unpacked into.
-func (notion) Read(source string, _ Options, _ *http.Client) (Plan, error) {
+func (notion) Read(_ context.Context, source string, _ Options, _ Service) (Plan, error) {
 	dir, tmp, err := unpacked(source, "notion", zipAnyFile)
 	if err != nil {
 		return Plan{}, err

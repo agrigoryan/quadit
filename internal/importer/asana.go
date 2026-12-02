@@ -3,7 +3,7 @@
 package importer
 
 import (
-	"net/http"
+	"context"
 	"strings"
 
 	"github.com/agrigoryan/quadit/internal/core"
@@ -15,7 +15,7 @@ type asana struct{}
 func (asana) Kind() string { return "asana" }
 
 // Read reads the CSV file at path.
-func (asana) Read(path string, _ Options, _ *http.Client) (Plan, error) {
+func (asana) Read(_ context.Context, path string, _ Options, _ Service) (Plan, error) {
 	return readCSV(path, "asana", asanaRow)
 }
 

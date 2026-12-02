@@ -63,7 +63,7 @@ func TestImports(t *testing.T) {
 		}
 		run := func(kind, source, project string, opts map[string]string) importer.Summary {
 			t.Helper()
-			plan, err := importer.Read(kind, source, opts, http.DefaultClient)
+			plan, err := importer.Read(t.Context(), kind, source, opts, importer.Service{Client: http.DefaultClient, MaxFile: 1 << 30})
 			if err != nil {
 				t.Fatalf("read %s: %v", kind, err)
 			}
@@ -340,7 +340,7 @@ func TestAnImportKeepsEachEstimateAsItWas(t *testing.T) {
 		if err := os.WriteFile(path, []byte("ID,Title,Status,Estimate\nX-1,Off the scale,Todo,4\nX-2,Nothing to it,Todo,0\nX-3,Sized,Todo,L\nX-4,Not estimated,Todo,\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		plan, err := importer.Read("linear", path, nil, http.DefaultClient)
+		plan, err := importer.Read(t.Context(), "linear", path, nil, importer.Service{})
 		if err != nil {
 			t.Fatal(err)
 		}

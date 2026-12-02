@@ -4,8 +4,8 @@
 package importer
 
 import (
+	"context"
 	"fmt"
-	"net/http"
 	"net/url"
 	"sort"
 	"strings"
@@ -23,9 +23,9 @@ type orbit struct{}
 func (orbit) Kind() string { return "orbit" }
 
 // Read reads the workspace named by workspace=ID from the server at origin.
-func (orbit) Read(origin string, opts Options, hc *http.Client) (Plan, error) {
+func (orbit) Read(ctx context.Context, origin string, opts Options, via Service) (Plan, error) {
 	r := &orbitReader{
-		origin: strings.TrimRight(origin, "/"), workspace: opts["workspace"], token: opts["token"], session: opts["session"], hc: hc,
+		origin: strings.TrimRight(origin, "/"), workspace: opts["workspace"], token: opts["token"], session: opts["session"], ctx: ctx, via: via,
 		plan: Plan{Source: "orbit"},
 		who:  map[string]string{}, called: map[string]string{}, keyOf: map[string]string{},
 		statusOf: map[string]Status{}, labelOf: map[string]string{}, milestoneOf: map[string]string{},
@@ -52,8 +52,10 @@ func (orbit) Read(origin string, opts Options, hc *http.Client) (Plan, error) {
 type orbitReader struct {
 	origin, base              string // the server, and its public API for the workspace
 	workspace, token, session string
-	hc                        *http.Client // asks the server
-	plan                      Plan
+	// ctx bounds the read: this struct is one run of it.
+	ctx  context.Context
+	via  Service // asks the server
+	plan Plan
 
 	// People by member id and by user id: who is what a member here is
 	// matched by (an email address when Orbit gives one), called is what a
@@ -83,7 +85,7 @@ func (r *orbitReader) members() error {
 		DisplayName     string `json:"display_name"`
 		UserID          string `json:"user_id"`
 	}]
-	if getJSON(r.hc, r.base+"/members", r.token, &members) != nil {
+	if getJSON(r.ctx, r.via.Client, r.base+"/members", r.token, &members) != nil {
 		return nil //nolint:nilerr // the token may not read members: people are known by their ids
 	}
 	for _, m := range members.Items {
@@ -100,7 +102,7 @@ func (r *orbitReader) members() error {
 // projects reads the projects, each with its workflow.
 func (r *orbitReader) projects() error {
 	var projects orbitList[struct{ ID, Name, Key string }]
-	if err := getJSON(r.hc, r.base+"/projects", r.token, &projects); err != nil {
+	if err := getJSON(r.ctx, r.via.Client, r.base+"/projects", r.token, &projects); err != nil {
 		return err
 	}
 	for _, p := range projects.Items {
@@ -121,7 +123,7 @@ func (r *orbitReader) workflow(projectID, key string) error {
 		ID, Name, Category, Type, Color string
 		Position                        int
 	}]
-	if err := getJSON(r.hc, at+"/statuses", r.token, &statuses); err != nil {
+	if err := getJSON(r.ctx, r.via.Client, at+"/statuses", r.token, &statuses); err != nil {
 		return err
 	}
 	sort.SliceStable(statuses.Items, func(i, j int) bool { return statuses.Items[i].Position < statuses.Items[j].Position })
@@ -138,7 +140,7 @@ func (r *orbitReader) workflow(projectID, key string) error {
 		r.plan.Statuses = append(r.plan.Statuses, st)
 	}
 	var labels orbitList[struct{ ID, Name, Color string }]
-	if err := getJSON(r.hc, at+"/labels", r.token, &labels); err == nil {
+	if err := getJSON(r.ctx, r.via.Client, at+"/labels", r.token, &labels); err == nil {
 		for _, l := range labels.Items {
 			r.labelOf[l.ID] = l.Name
 			r.plan.Labels = append(r.plan.Labels, Label{Project: key, Name: l.Name, Color: l.Color})
@@ -147,7 +149,7 @@ func (r *orbitReader) workflow(projectID, key string) error {
 	// Orbit's milestones are stages of a project; here they become epics.
 	// (A release that has none answers "not found", which is no milestones.)
 	var milestones orbitList[struct{ ID, Name string }]
-	if err := getJSON(r.hc, at+"/milestones", r.token, &milestones); err == nil {
+	if err := getJSON(r.ctx, r.via.Client, at+"/milestones", r.token, &milestones); err == nil {
 		for _, m := range milestones.Items {
 			r.milestoneOf[m.ID] = m.Name
 		}
@@ -177,7 +179,7 @@ func (r *orbitReader) tasks() error {
 		if cursor != "" {
 			u += "&cursor=" + url.QueryEscape(cursor)
 		}
-		if err := getJSON(r.hc, u, r.token, &page); err != nil {
+		if err := getJSON(r.ctx, r.via.Client, u, r.token, &page); err != nil {
 			return err
 		}
 		all = append(all, page.Items...)
@@ -237,7 +239,7 @@ func (r *orbitReader) relations(ot orbitTask, t *Task) {
 		Type, Direction string
 		Task            struct{ ID string }
 	}]
-	if err := getJSON(r.hc, r.base+"/tasks/"+ot.Identifier+"/relations", r.token, &rels); err != nil {
+	if err := getJSON(r.ctx, r.via.Client, r.base+"/tasks/"+ot.Identifier+"/relations", r.token, &rels); err != nil {
 		return
 	}
 	for _, rel := range rels.Items {
@@ -263,7 +265,7 @@ func (r *orbitReader) comments(ot orbitTask, t *Task) map[string]int {
 		CreatedAt string `json:"created_at"`
 	}]
 	at := map[string]int{}
-	if err := getJSON(r.hc, r.base+"/tasks/"+ot.Identifier+"/comments", r.token, &cs); err != nil {
+	if err := getJSON(r.ctx, r.via.Client, r.base+"/tasks/"+ot.Identifier+"/comments", r.token, &cs); err != nil {
 		return at
 	}
 	for _, c := range cs.Items {
@@ -279,12 +281,12 @@ func (r *orbitReader) docs() error {
 		ID, Title string
 		ParentID  string `json:"parent_id"`
 	}]
-	if getJSON(r.hc, r.base+"/docs", r.token, &docs) != nil {
+	if getJSON(r.ctx, r.via.Client, r.base+"/docs", r.token, &docs) != nil {
 		return nil //nolint:nilerr // docs need a scope the token may not have
 	}
 	for _, d := range docs.Items {
 		var full struct{ Markdown string }
-		if getJSON(r.hc, r.base+"/docs/"+d.ID, r.token, &full) != nil {
+		if getJSON(r.ctx, r.via.Client, r.base+"/docs/"+d.ID, r.token, &full) != nil {
 			continue // a doc the token may not read is left out
 		}
 		r.plan.Docs = append(r.plan.Docs, Doc{Ext: d.ID, ParentExt: d.ParentID, Title: d.Title, Markdown: full.Markdown})

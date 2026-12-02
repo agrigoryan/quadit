@@ -65,7 +65,7 @@ func (s *Server) handleImportWork(x *c) error {
 		return err
 	}
 	defer cleanup()
-	plan, err := importer.Read(b.Kind, source, b.Options, s.outbound)
+	plan, err := importer.Read(x.ctx(), b.Kind, source, b.Options, importer.Service{Client: s.outbound, MaxFile: s.maxUpload(x.ctx())})
 	if oe := (importer.OriginError{}); errors.As(err, &oe) {
 		return &engine.Error{Code: engine.CodeInvalid, Field: "origin", Message: oe.Reason}
 	}

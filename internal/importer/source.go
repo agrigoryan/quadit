@@ -3,6 +3,7 @@
 package importer
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
@@ -15,8 +16,19 @@ type Source interface {
 	// Kind is the name the source is asked for by: "linear", "orbit".
 	Kind() string
 	// Read turns what is at source (a file, a folder, an address) into a
-	// plan. A source read from a service asks it through hc.
-	Read(source string, opts Options, hc *http.Client) (Plan, error)
+	// plan, until ctx ends. A source read from a service reaches it as
+	// via says.
+	Read(ctx context.Context, source string, opts Options, via Service) (Plan, error)
+}
+
+// Service is how a source read from a service (github, orbit) reaches it.
+type Service struct {
+	// Client makes the requests: on the server, one that keeps to the
+	// addresses it may reach for its users.
+	Client *http.Client
+	// MaxFile is the most bytes a file fetched may hold; a larger one is
+	// not brought over, and the plan says so.
+	MaxFile int64
 }
 
 // Options carries what a source needs beyond its path or address: a token,
@@ -44,15 +56,14 @@ var Kinds = func() []string {
 	return out
 }()
 
-// Read turns a source into a plan. A read that fails leaves nothing behind:
-// what it had copied to this machine is removed, so only a plan read
-// without an error needs closing. hc makes the requests of the sources
-// read from a service (github, orbit): on the server, one that keeps to
-// the addresses it may reach for its users.
-func Read(kind, source string, opts map[string]string, hc *http.Client) (Plan, error) {
+// Read turns a source into a plan, until ctx ends. A read that fails
+// leaves nothing behind: what it had copied to this machine is removed, so
+// only a plan read without an error needs closing. via is how the sources
+// read from a service (github, orbit) reach it.
+func Read(ctx context.Context, kind, source string, opts map[string]string, via Service) (Plan, error) {
 	for _, s := range sources {
 		if s.Kind() == kind {
-			plan, err := s.Read(source, opts, hc)
+			plan, err := s.Read(ctx, source, opts, via)
 			if err != nil {
 				plan.Close()
 				return Plan{}, err

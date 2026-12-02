@@ -1,14 +1,13 @@
 package importer
 
 import (
-	"net/http"
 	"reflect"
 	"strings"
 	"testing"
 )
 
 func TestJiraRead(t *testing.T) {
-	plan, err := jira{}.Read("testdata/jira.csv", nil, http.DefaultClient)
+	plan, err := jira{}.Read(t.Context(), "testdata/jira.csv", nil, Service{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +48,7 @@ func TestJiraReadFewColumns(t *testing.T) {
 		"OPS-7,Story,Rotate keys,Closed,,,OPS-1,\n" +
 		"OPS-8,Sub-task,Check the backups,Open,2/Jan/26 9:00 AM,OPS-7,,Hoch\n" +
 		"OPS-9,Task,Renew,Open,,,,Hoch\n"
-	plan, err := jira{}.Read(writeFile(t, "jira.csv", text), nil, http.DefaultClient)
+	plan, err := jira{}.Read(t.Context(), writeFile(t, "jira.csv", text), nil, Service{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +76,7 @@ func TestJiraReadParentsNotInTheFile(t *testing.T) {
 		"WEB-2,Sub-task,Button,20002,WEB-8,Sign up\n" +
 		"WEB-3,Task,Form,20003,WEB-1,Sign in\n" +
 		"WEB-4,Bug,Typo,,,\n"
-	plan, err := jira{}.Read(writeFile(t, "jira.csv", text), nil, http.DefaultClient)
+	plan, err := jira{}.Read(t.Context(), writeFile(t, "jira.csv", text), nil, Service{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +100,7 @@ func TestJiraReadFailures(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := jira{}.Read(writeFile(t, "jira.csv", tc.text), nil, http.DefaultClient)
+			_, err := jira{}.Read(t.Context(), writeFile(t, "jira.csv", tc.text), nil, Service{})
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("got %v, want %q", err, tc.want)
 			}

@@ -26,9 +26,9 @@
 package importer
 
 import (
+	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -44,7 +44,7 @@ type jira struct{}
 func (jira) Kind() string { return "jira" }
 
 // Read reads the CSV file at path.
-func (jira) Read(path string, _ Options, _ *http.Client) (Plan, error) {
+func (jira) Read(_ context.Context, path string, _ Options, _ Service) (Plan, error) {
 	// What the rows say of each other: the parent is named by its id, and a
 	// comment's author by an account id that another row may give a name.
 	keys := map[string]string{}       // an issue's id, and its key, -> its key
