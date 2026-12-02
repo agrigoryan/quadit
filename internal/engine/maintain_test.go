@@ -199,6 +199,23 @@ func TestEmptyingTheTrash(t *testing.T) {
 		})
 	})
 
+	t.Run("more trashed files than a write removes all go", func(t *testing.T) {
+		testdb.Each(t, func(t *testing.T, st store.Store) {
+			w := newWorld(t, st)
+			const n = 250
+			for i := range n {
+				file := w.uploaded(w.owner.ID, fmt.Sprintf("f%d.png", i), "image/png", 10)
+				if _, err := w.db().Update(ctx, "files", map[string]any{"deleted_at": int64(1)}, store.Eq("id", file)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			purged, keys, err := w.e.PurgeTrash(ctx, -time.Hour)
+			if err != nil || purged != n || len(keys) != n {
+				t.Fatalf("purged %d, %d keys, %v; want %d", purged, len(keys), err, n)
+			}
+		})
+	})
+
 	t.Run("what was said on a purged page or task is no longer found", func(t *testing.T) {
 		testdb.Each(t, func(t *testing.T, st store.Store) {
 			w := newWorld(t, st)

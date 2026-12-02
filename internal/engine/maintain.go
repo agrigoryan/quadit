@@ -444,11 +444,25 @@ func (run *purge) docs() error {
 // files removes trashed files nothing shows any more, and keeps their
 // storage keys for the caller.
 func (run *purge) files() error {
-	tx := run.c.tx
-	var files []core.File
-	if err := tx.List(run.ctx, &files, store.Where(store.NotNull("deleted_at"), store.Lte("deleted_at", run.cutoff))); err != nil {
-		return err
+	// A page of them at a time, by id: those still shown stay in the trash
+	// and are passed over again by each write.
+	for after := ""; run.left > 0; {
+		var page []core.File
+		if err := run.c.tx.List(run.ctx, &page, store.Q{Where: []store.Cond{store.NotNull("deleted_at"), store.Lte("deleted_at", run.cutoff), store.Gt("id", after)},
+			Order: "id", Limit: purgeBatch}); err != nil {
+			return err
+		}
+		if err := run.filesOf(page); err != nil || len(page) < purgeBatch {
+			return err
+		}
+		after = page[len(page)-1].ID
 	}
+	return nil
+}
+
+// filesOf removes those of files nothing shows, as many as the batch has
+// room for.
+func (run *purge) filesOf(files []core.File) error {
 	for _, f := range files {
 		if run.left == 0 {
 			return nil
