@@ -285,6 +285,17 @@ func (run *purge) delete(rows ...rowsOf) error {
 	return nil
 }
 
+// unindex takes what is removed out of search: a task or page, and the
+// comments and decisions on it, which trashing it left there.
+func (run *purge) unindex(entityIDs []string) error {
+	for _, id := range entityIDs {
+		if err := run.c.tx.Unindex(run.ctx, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // attachments removes the attachments that match and, as removing one
 // does, puts in the trash each file nothing shows any more. The files step
 // removes it from there once its time is up; until then an attachment of
@@ -326,10 +337,22 @@ func (run *purge) tasks() error {
 		if err := tx.List(run.ctx, &ds, store.Where(store.Eq("task_id", t.ID))); err != nil {
 			return err
 		}
+		var comments []core.Comment
+		if err := tx.List(run.ctx, &comments, store.Where(store.Eq("task_id", t.ID))); err != nil {
+			return err
+		}
+		said := []string{t.ID}
 		for _, decision := range ds {
 			if err := run.delete(rowsOf{"decision_options", store.Eq("decision_id", decision.ID)}); err != nil {
 				return err
 			}
+			said = append(said, decision.ID)
+		}
+		for _, cm := range comments {
+			said = append(said, cm.ID)
+		}
+		if err := run.unindex(said); err != nil {
+			return err
 		}
 		if _, err := tx.Update(run.ctx, "tasks", map[string]any{"parent_id": ""}, store.Eq("parent_id", t.ID)); err != nil {
 			return err
@@ -380,6 +403,9 @@ func (run *purge) docs() error {
 			subjects = append(subjects, cm.ID)
 		}
 		if err := run.attachments(store.In("subject_id", subjects)); err != nil {
+			return err
+		}
+		if err := run.unindex(subjects); err != nil {
 			return err
 		}
 		// A repository whose files the page mirrored is mirrored nowhere

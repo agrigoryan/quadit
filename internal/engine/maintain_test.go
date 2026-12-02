@@ -199,6 +199,29 @@ func TestEmptyingTheTrash(t *testing.T) {
 		})
 	})
 
+	t.Run("what was said on a purged page or task is no longer found", func(t *testing.T) {
+		testdb.Each(t, func(t *testing.T, st store.Store) {
+			w := newWorld(t, st)
+			w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+			page := w.do(w.owner.ID, "doc.create", M{"title": "Notes"}).Ref
+			w.do(w.owner.ID, "comment.create", M{"doc": page, "body": "pagecomment words"})
+			task := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Gone"}).Ref
+			w.do(w.owner.ID, "comment.create", M{"task": task, "body": "taskcomment words"})
+			w.do(w.owner.ID, "decision.open", M{"task": task, "question": "Which taskdecision?", "options": []M{{"label": "A"}, {"label": "B"}}})
+			w.do(w.owner.ID, "doc.delete", M{"id": page})
+			w.do(w.owner.ID, "task.delete", M{"id": task})
+			if _, _, err := w.e.PurgeTrash(ctx, -time.Hour); err != nil {
+				t.Fatal(err)
+			}
+			for _, word := range []string{"pagecomment", "taskcomment", "taskdecision"} {
+				hits, err := w.db().Search(ctx, store.SearchQuery{Text: word, Viewer: w.owner.ID})
+				if err != nil || len(hits) != 0 {
+					t.Fatalf("%q is still found after the purge: %v %v", word, hits, err)
+				}
+			}
+		})
+	})
+
 	t.Run("a workspace whose trash cannot be emptied keeps no other full", func(t *testing.T) {
 		testdb.Each(t, func(t *testing.T, st store.Store) {
 			bad, good, other := newWorld(t, st), newWorld(t, st), newWorld(t, st)
