@@ -381,6 +381,7 @@ func TestMCPFileViewShowsAFileToTheAgent(t *testing.T) {
 		files := map[string]string{
 			"picture": attached("screen.png", picture.Bytes(), "SVA-1"),
 			"text":    attached("notes.txt", []byte("the button is off by two pixels"), "SVA-1"),
+			"preview": attached("preview", []byte("a text file that is called preview"), "SVA-1"),
 			"long":    attached("run.log", []byte(long), "SVA-1"),
 			"other":   attached("build.zip", []byte("PK\x03\x04\x00\x00binary\x00\x01\x02"), "SVA-1"),
 			"hidden":  attached("keys.txt", []byte("not for the narrow agent"), "OPS-1"),
@@ -413,6 +414,11 @@ func TestMCPFileViewShowsAFileToTheAgent(t *testing.T) {
 		})
 		t.Run("a text file, as its text", func(t *testing.T) {
 			if got, failed := view(t, files["text"]); failed || !strings.Contains(got[0].Text, "the button is off by two pixels") {
+				t.Fatalf("%+v", got)
+			}
+		})
+		t.Run("a file called preview, as itself", func(t *testing.T) {
+			if got, failed := view(t, files["preview"]); failed || !strings.Contains(got[0].Text, "a text file that is called preview") {
 				t.Fatalf("%+v", got)
 			}
 		})

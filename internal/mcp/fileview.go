@@ -59,7 +59,8 @@ func toolFileView(c caller, a map[string]any) (string, bool) {
 		if f.Size == 0 {
 			return about + ": empty", true
 		}
-		data, ok := c.callAPI("GET", "/f/"+url.PathEscape(f.ID)+"/"+url.PathEscape(f.Name), nil, nil)
+		// Any name but preview is the file itself, whatever it is called.
+		data, ok := c.callAPI("GET", "/f/"+url.PathEscape(f.ID)+"/original", nil, nil)
 		if !ok {
 			return data, false
 		}
