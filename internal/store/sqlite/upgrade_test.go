@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/agrigoryan/quadit/internal/core"
@@ -82,5 +83,60 @@ func upgradeAndBack(t *testing.T, path string) {
 	var got core.Workspace
 	if err := back.Get(ctx, &got, store.Eq("slug", "games")); err != nil {
 		t.Fatalf("the data after going back: %v", err)
+	}
+}
+
+// TestACopyCutShortIsMadeAgain: a copy from before an upgrade that was cut
+// short (the machine stopped while it was written) does not count as one.
+// The next start makes it again, and the copy is never seen half made: it
+// is written beside its place and moved there whole.
+func TestACopyCutShortIsMadeAgain(t *testing.T) {
+	ctx := context.Background()
+	for name, cutShort := range map[string][]byte{"empty": nil, "half written": []byte("SQLite format 3\x00 and then nothing")} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "quadit.sqlite")
+			old, err := OpenAt(ctx, path, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, latest, _ := old.Pending(ctx)
+			if err := old.Insert(ctx, core.Workspace{ID: id.New(), Slug: "games", Name: "Games", CreatedAt: 1, UpdatedAt: 1}); err != nil {
+				t.Fatal(err)
+			}
+			old.Close()
+			snapshot := Before(path, latest)
+			if err := os.WriteFile(snapshot, cutShort, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(snapshot+".tmp", []byte("left by the stop"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			st, err := Open(ctx, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			st.Close()
+			if err := looksLikeOurs(ctx, snapshot); err != nil {
+				t.Fatalf("the copy was not made again: %v", err)
+			}
+			if _, err := os.Stat(snapshot + ".tmp"); !os.IsNotExist(err) {
+				t.Fatalf("the copy's working file is left: %v", err)
+			}
+		})
+	}
+}
+
+// TestACopysWorkingFileIsNoCopy: undoing an upgrade never puts back the
+// file a copy was being written to.
+func TestACopysWorkingFileIsNoCopy(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "quadit.sqlite")
+	for _, name := range []string{path, Before(path, 30) + ".tmp"} {
+		if err := os.WriteFile(name, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := UndoUpgrade(context.Background(), path); err == nil || !strings.Contains(err.Error(), "there is no copy") {
+		t.Fatalf("got %v, want: there is no copy", err)
 	}
 }

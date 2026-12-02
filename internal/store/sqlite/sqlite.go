@@ -72,7 +72,9 @@ func newestCopy(path string) (string, error) {
 	}
 	var copies []string
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), base+".before-v") {
+		// A name that does not end in the version is no copy: the working
+		// file of one cut short ends in ".tmp".
+		if strings.HasPrefix(e.Name(), base+".before-v") && copyVersion(e.Name()) > 0 {
 			copies = append(copies, filepath.Join(dir, e.Name()))
 		}
 	}
@@ -83,8 +85,8 @@ func newestCopy(path string) (string, error) {
 	return copies[0], nil
 }
 
-// copyVersion reads N from "<path>.before-vN". A name that does not end in
-// a number counts as 0, the last choice.
+// copyVersion reads N from "<path>.before-vN": 0 for a name that does not
+// end in a number.
 func copyVersion(name string) int {
 	version, err := strconv.Atoi(name[strings.LastIndex(name, "-v")+2:])
 	if err != nil {
@@ -199,18 +201,47 @@ func OpenAt(ctx context.Context, path string, upTo int) (*sqlstore.Store, error)
 }
 
 // copyBeforeUpgrade leaves a copy of the database as it was beside it, before
-// an upgrade from version cur to latest changes the schema, unless one is
-// there. Going back is: stop, put the copy in place, run the old binary.
+// an upgrade from version cur to latest changes the schema, unless a good
+// one is there. Going back is: stop, put the copy in place, run the old
+// binary. The copy is written beside its place and moved there whole, so a
+// stop halfway leaves no copy that looks made: one that is empty or cannot
+// be read is made again.
 func copyBeforeUpgrade(ctx context.Context, st *sqlstore.Store, path string, cur, latest int) error {
 	snapshot := Before(path, latest)
-	if _, err := os.Stat(snapshot); err == nil {
+	if looksLikeOurs(ctx, snapshot) == nil {
 		return nil
 	}
-	if err := st.Exec(ctx, "VACUUM INTO '"+strings.ReplaceAll(snapshot, "'", "''")+"'"); err != nil {
+	tmp := snapshot + ".tmp"
+	// VACUUM INTO refuses a file that is there: one is left by a stop.
+	if err := os.Remove(tmp); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("sqlite: could not remove %s, left from an earlier copy (%w); nothing was changed", tmp, err)
+	}
+	err := st.Exec(ctx, "VACUUM INTO '"+strings.ReplaceAll(tmp, "'", "''")+"'")
+	if err == nil {
+		err = syncFile(tmp)
+	}
+	if err == nil {
+		err = os.Rename(tmp, snapshot)
+	}
+	if err != nil {
 		return fmt.Errorf("sqlite: could not copy the database before upgrading it (%w); nothing was changed", err)
 	}
 	fmt.Fprintf(os.Stderr, "quadit: upgrading the database from version %d to %d; a copy of it as it was is at %s\n", cur, latest, snapshot)
 	return nil
+}
+
+// syncFile makes sure a file's bytes are on the disk, not only on their
+// way there, before it is moved into place.
+func syncFile(path string) error {
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close() // the error that matters is Sync's
+		return err
+	}
+	return f.Close()
 }
 
 // fileURI is the SQLite URI of the database file at path, with a query. The
