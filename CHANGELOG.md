@@ -4,7 +4,9 @@ What changed in each release of Quadit, newest first. The format follows [Keep a
 
 ## [Unreleased]
 
-The server upgrades its database when it starts (migration 0035), copying it first. It gives epics a priority and lets comments, links and inbox items be on an epic; on SQLite it makes the comments and links tables again, with every row kept. The events of epics and their milestones, which were the project's, become the epic's own timeline (`scope_type: epic`).
+## [0.11.0] - 2026-12-01
+
+The server upgrades its database when it starts (migrations 0035 and 0036), copying it first. 0036 adds the workspace's own emoji. 0035 gives epics a priority and lets comments, links and inbox items be on an epic; on SQLite it makes the comments and links tables again, with every row kept. The events of epics and their milestones, which were the project's, become the epic's own timeline (`scope_type: epic`).
 
 ### Added
 
@@ -15,14 +17,23 @@ The server upgrades its database when it starts (migration 0035), copying it fir
   - Its progress over time (`GET /epics/{ref}/chart`): scope, started and done day by day, in tasks and points, shaped like a cycle's chart, which now also counts started.
   - A priority, as a task's (`epic.create` and `epic.update` take `priority`, 0 to 4 or its name).
   - One read for agents: `quadit epic NAME|ID` and the MCP tool `epic` give its state, priority, lead, dates, description, progress, milestones with the next one marked, open tasks, resources and last comments.
+- The epic page shows all of it: priority, colour and icon (picked on the page and in its dialog, and shown on the epics list, the timeline and the epic's mark on task rows), its resources, its progress chart, a description for each milestone, the next milestone marked (here and on the timeline), and its comments and changes in one feed. Milestone diamonds on the timeline are dragged, or moved with the arrow keys, to change their dates.
+- An epic on a task row is a link to the epic's page, with a card about it on hover: its state, dates, progress and lead.
+- A project has a page of its own, opened from its name in the sidebar: its description and lead, its epics with progress and risk, the current cycle, what waits on you and on its agents, its people and agents, its docs and what changed lately. A project's pages fold away under its name, and a "…" menu beside it has its settings and its link.
+- A project's settings open among its own pages (`/p/KEY/settings`) for those who may change it, from its page or its "…" menu; Settings → Projects still leads to them.
+- A project's icon is an emoji, picked from the emoji grid in its settings; its mark shows the emoji, or the key's letters on its colour without one.
+- The workspace's own emoji: images (PNG, JPEG, GIF or WebP, up to 512 KB) uploaded once, in the Custom section of every emoji picker or in Settings → Emoji, and used as the icon of a project, an epic or a page (`:name:` in an icon). Any member may add one; whoever added it or an admin may delete it, and what used it falls back.
+- Epic, milestone and project descriptions offer the @ menu and `[[` page links, as a task's does.
 - An agent whose responsible person is an admin or the owner may change a project's name, icon, colour, description and lead (`project.update`), as its person could; its key, settings, archiving and deletion stay with admins ([projects](docs/agents.md#projects)). The right ends when the person is suspended, removed or no longer an admin.
-- `quadit emoji` lists the workspace's own emoji, and `quadit emoji add NAME FILE` uploads an image and adds it as one, for an icon given as `:NAME:` ([projects](docs/agents.md#projects)). The agent surface is 3.4 with it, nothing removed.
-- The agent surface is 3.2: the epic reads, `quadit epic`, the MCP tool `epic`, and the `epic` and `priority` arguments above are added to it, nothing removed. `link.set` no longer requires `task` (it takes `task` or `epic`).
-
+- `quadit emoji` lists the workspace's own emoji, and `quadit emoji add NAME FILE` uploads an image and adds it as one, for an icon given as `:NAME:` ([projects](docs/agents.md#projects)).
+- The agent surface goes from 3.1 to 3.4, only adding: the epic reads, `quadit epic` and the MCP tool `epic`; the `epic` and `priority` arguments; the workspace's own emoji (`emoji.create`, `emoji.delete`, `emoji.restore`, and icons given as `emoji:ID` or `:name:`); and `quadit emoji`. `link.set` no longer requires `task` (it takes `task` or `epic`).
 - Import from Jira: the CSV that Jira Cloud exports from a search (••• → Export → Export Excel CSV; all fields brings the comments), in Settings → Import or with `quadit import jira FILE.csv project=KEY`. Issues keep their number when it is free, summary, status (its category from Jira's status category, or from the name: Done, Closed and Resolved are done), priority, assignee, labels, due date and story points, and their descriptions and comments come as Markdown (headings, bold, italic, code, lists and links; the rest of Jira's markup stays as text), each comment with its writer's name and date. An epic becomes an epic here, with the issues under it or by itself; a story whose epic was left out of the export goes into an epic named after it (Parent summary); a sub-task stays under its parent. Not brought over: attachments, sprints, components, links between issues, when each issue was made and resolved, and an epic's own description, comments and status. A priority that is not one of Jira's own in English (Highest to Lowest) comes in as none, and the import's notes name it. A date in a format the import does not read (another language's month names), or a file with no Summary column, stops the import and says what to do. Known limits: two epics with the same title become one epic here; two Jira sites imported into one workspace can take each other's issues of the same key, since the export does not say which site it came from; and, as with every CSV import, a description whose quotes are not closed can take in the rows after it.
 
 ### Fixed
 
+- Ctrl+N and Ctrl+P move through the command palette's list, as in every other picker.
+- The Agents page: a run's line no longer runs out of its card, cards take a second and third column only when they fit, an agent's last action reads as words ("commented on SVA-63") rather than a change's name, and Stop running is a button as Run by Quadit is.
+- A request held open on the feed, and an agent's listen, check access again after reading, so nothing written after a member was suspended, a token revoked or a scope narrowed goes out; a database error while checking asks the client to try again rather than ending its access.
 - A helper made for a task answers to whoever made it (or to the person its agent maker answers to) and can name nobody else; it is made only for a task in a project its maker reaches; its maker gets it a token only when it answers so. One made earlier that names someone else keeps running but gets no new token from its maker.
 - `project.update` in a project out of reach is refused even when it would change nothing, and a project key that matches nothing suggests only the projects in reach. A project's lead must be a member who may read it.
 - Over MCP, `for` given with a list of changes holds each of them to that member, as it does a single change; it was dropped.
@@ -273,7 +284,8 @@ The first public release.
 - A desktop app for macOS, Windows and Linux (pre-release, not signed yet): a window for each server, sign-in through the browser, answers from a notification or the menu bar, quick capture, and Connect, which sets up Claude Code, Codex and other agent harnesses to work in Quadit.
 - Install with the install script, Homebrew, Docker (`ghcr.io/agrigoryan/quadit`), `.deb` and `.rpm` packages with a systemd service, or the archives on GitHub Releases.
 
-[Unreleased]: https://github.com/agrigoryan/quadit/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/agrigoryan/quadit/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/agrigoryan/quadit/releases/tag/v0.11.0
 [0.10.0]: https://github.com/agrigoryan/quadit/releases/tag/v0.10.0
 [0.9.0]: https://github.com/agrigoryan/quadit/releases/tag/v0.9.0
 [0.8.0]: https://github.com/agrigoryan/quadit/releases/tag/v0.8.0
