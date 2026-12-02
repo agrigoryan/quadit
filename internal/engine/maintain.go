@@ -449,6 +449,10 @@ func (run *purge) files() error {
 	return nil
 }
 
+// errBroughtBack is a workspace PurgeWorkspaces picked that was brought
+// back before its write: it is left as it is.
+var errBroughtBack = errors.New("brought back since it was picked")
+
 // PurgeWorkspaces removes for good the workspaces deleted more than keep
 // ago: every row that belongs to them, and returns the prefixes under which
 // their files are stored. Each goes in a transaction of its own: one that
@@ -463,6 +467,19 @@ func (e *Engine) PurgeWorkspaces(ctx context.Context, keep time.Duration) (prefi
 	var failed []error
 	for _, ws := range wss {
 		err := e.st.Atomic(ctx, func(db store.DB) error {
+			// The workspace may have been brought back since it was picked:
+			// it is checked again, and its row locked so that bringing it
+			// back now waits for this write and finds it gone.
+			still, err := db.Update(ctx, "workspaces", map[string]any{"deleted_at": ws.DeletedAt}, store.Eq("id", ws.ID), store.NotNull("deleted_at"), store.Lt("deleted_at", cutoff))
+			if err != nil || still == 0 {
+				return errors.Join(err, errBroughtBack)
+			}
+			// Its invitations are install-level rows (a link is opened
+			// before anyone signs in) that name it and the member, perhaps
+			// one of its agents, who made them.
+			if _, err := db.Delete(ctx, "invites", store.Eq("workspace_id", ws.ID)); err != nil {
+				return err
+			}
 			// Children before parents: the reverse of the order a restore loads in.
 			for _, t := range slices.Backward(tables) {
 				if t.Global || t.Name == "workspaces" {
@@ -472,22 +489,20 @@ func (e *Engine) PurgeWorkspaces(ctx context.Context, keep time.Duration) (prefi
 					return fmt.Errorf("%s: %w", t.Name, err)
 				}
 			}
-			// Its agents are accounts of this workspace only, and its
-			// invitations are install-level rows (a link is opened before
-			// anyone signs in) that name it.
+			// Its agents are accounts of this workspace only.
 			if _, err := db.Delete(ctx, "users", store.Eq("workspace_id", ws.ID), store.Eq("kind", core.KindAgent)); err != nil {
-				return err
-			}
-			if _, err := db.Delete(ctx, "invites", store.Eq("workspace_id", ws.ID)); err != nil {
 				return err
 			}
 			if err := db.UnindexWorkspace(ctx, ws.ID); err != nil {
 				return err
 			}
-			_, err := db.Delete(ctx, "workspaces", store.Eq("id", ws.ID))
+			_, err = db.Delete(ctx, "workspaces", store.Eq("id", ws.ID))
 			return err
 		})
-		if err != nil {
+		switch {
+		case errors.Is(err, errBroughtBack):
+			continue
+		case err != nil:
 			failed = append(failed, fmt.Errorf("removing workspace %s for good: %w", ws.Slug, err))
 			continue
 		}

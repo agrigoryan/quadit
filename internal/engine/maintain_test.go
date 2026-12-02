@@ -329,3 +329,55 @@ func TestReindexingAWorkspace(t *testing.T) {
 		}
 	})
 }
+
+// restoredMeanwhile is a database on which a workspace is brought back
+// between the purge picking it and the purge's write.
+type restoredMeanwhile struct {
+	store.Store
+	workspaceID string
+}
+
+func (r restoredMeanwhile) Atomic(ctx context.Context, fn func(store.DB) error) error {
+	if _, err := r.Store.Update(ctx, "workspaces", map[string]any{"deleted_at": nil}, store.Eq("id", r.workspaceID)); err != nil {
+		return err
+	}
+	return r.Store.Atomic(ctx, fn)
+}
+
+// TestAWorkspaceIsRemovedForGoodOnlyAsItWasPicked: one brought back after
+// the purge picked it stays whole and its files stay; one whose agent made
+// an invitation goes all the same.
+func TestAWorkspaceIsRemovedForGoodOnlyAsItWasPicked(t *testing.T) {
+	ctx := context.Background()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		back, gone := newWorld(t, st), newWorld(t, st)
+		for _, w := range []*world{back, gone} {
+			w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+			w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Kept"})
+		}
+		w := gone
+		invite := core.Invite{ID: id.New(), WorkspaceID: w.ws.ID, Role: core.RoleMember, TokenHash: id.New(), CreatedBy: w.agent("inviter"),
+			CreatedAt: w.e.Now(), ExpiresAt: w.e.Now() + time.Hour.Milliseconds(), MaxUses: 1}
+		if err := st.Insert(ctx, invite); err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range []*world{back, gone} {
+			w.do(w.owner.ID, "workspace.delete", M{"confirm": w.ws.Slug})
+		}
+
+		e := engine.New(restoredMeanwhile{Store: st, workspaceID: back.ws.ID}, nil)
+		prefixes, err := e.PurgeWorkspaces(ctx, -time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(prefixes) != 1 || prefixes[0] != gone.ws.ID+"/" {
+			t.Fatalf("removed %v, want only %s", prefixes, gone.ws.Slug)
+		}
+		if n := back.rows("tasks"); n != 1 {
+			t.Fatalf("the workspace brought back has %d tasks", n)
+		}
+		if n, err := st.Count(ctx, "workspaces", store.Eq("id", gone.ws.ID)); err != nil || n != 0 {
+			t.Fatalf("the workspace whose agent invited is still there (%d, %v)", n, err)
+		}
+	})
+}
