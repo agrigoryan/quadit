@@ -19,17 +19,52 @@ type tool struct {
 	Name  string
 	Desc  string
 	Props map[string]arg // argument -> its schema; a leading "!" marks it required
-	Run   func(c caller, a map[string]any) (string, bool)
+	// Read is the API path a tool that reads one path reads, with its
+	// arguments named in braces (/tasks/{key}); such a tool has no Run.
+	Read string
+	Run  func(c caller, a map[string]any) (string, bool)
+	// Effect is what a call of a tool with a Run does to the workspace.
+	Effect effect
+}
+
+// effect is what a tool's call does to the workspace, as its client is told
+// in the tool's hints. The zero value promises nothing: it may change or
+// remove anything.
+type effect int
+
+const (
+	mayRemove effect = iota
+	onlyAdds         // it adds and changes nothing already there
+	onlyReads        // it changes nothing
+)
+
+// run is what a call of the tool does.
+func (t tool) run(c caller, a map[string]any) (string, bool) {
+	if t.Read != "" {
+		return readPath(c, t.Read, a)
+	}
+	return t.Run(c, a)
+}
+
+// annotations are the tool's hints to a client about what a call does.
+func (t tool) annotations() map[string]any {
+	switch {
+	case t.Read != "" || t.Effect == onlyReads:
+		return map[string]any{"readOnlyHint": true}
+	case t.Effect == onlyAdds:
+		return map[string]any{"readOnlyHint": false, "destructiveHint": false}
+	}
+	return map[string]any{"readOnlyHint": false, "destructiveHint": true}
 }
 
 // pictureMark starts the result of a tool that answers with a PNG, base64 after it.
 const pictureMark = "\x00png:"
 
 // The tools, in the order a client is shown them. Most read one API path
-// (get); the ones that do more are in calls.go.
+// (Read); the ones that do more are in calls.go.
 var tools = []tool{
-	{Name: "whoami", Desc: "Who am I: role, projects, what needs approval, hand-off limit, unread count, feed position. Call first in a session.", Run: readPathTool("/me")},
-	{Name: "my_work", Desc: "What waits on me, questions asked of me, tasks assigned to me, and my unread inbox. One line each.", Run: readPathTool("/my-work")},
+	{Name: "whoami", Desc: "Who am I: role, projects, what needs approval, hand-off limit, unread count, feed position. Call first in a session.", Read: "/me"},
+	{Name: "my_work", Desc: "What waits on me, questions asked of me, tasks assigned to me, and my unread inbox. One line each.", Read: "/my-work"},
 	{Name: "tasks", Desc: "Find tasks. All filters combine. Returns one line per task; count=true returns only the number.",
 		Props: map[string]arg{"project": text("project key"), "assignee": text("me, @handle or none"), "status": text("status name or category (backlog, unstarted, started, done, canceled)"),
 			"open": flag("true for not done and not canceled"), "waiting_on": text("me or @handle"), "label": text("label name"), "epic": text("epic name, or none"), "cycle": textOrInteger("current, next, a number, or none"),
@@ -38,41 +73,41 @@ var tools = []tool{
 			"creator": text("me or @handle"), "held_by": text("who has taken it: me or @handle"), "due_before": text("YYYY-MM-DD"), "due_after": text("YYYY-MM-DD"),
 			"fields": text("comma-separated fields to return instead of the line, e.g. key,title,status"),
 			"view":   text("a saved view's slug"), "sort": text("created, -created, rank, priority, due, -activity, -updated, key"), "limit": integer("default 50"), "cursor": text("the cursor the last page ended with, to read on"), "offset": integer(""), "count": flag("true")},
-		Run: readPathTool("/tasks")},
+		Read: "/tasks"},
 	{Name: "task", Desc: "One task with its description, decisions (with numbered options), comments, sub-tasks, links and files. since=<seq> returns only what changed after that feed position.",
-		Props: map[string]arg{"!key": text("task key, e.g. SVA-12"), "since": integer("feed position"), "full": flag("true to not cut long text")}, Run: readPathTool("/tasks/{key}", "key")},
+		Props: map[string]arg{"!key": text("task key, e.g. SVA-12"), "since": integer("feed position"), "full": flag("true to not cut long text")}, Read: "/tasks/{key}"},
 	{Name: "context", Desc: "Everything needed to work on a task in one call: the task, its parents, epic, standing preferences, recent decisions in the project, linked docs.",
-		Props: map[string]arg{"!key": text("task key")}, Run: readPathTool("/tasks/{key}/context", "key")},
+		Props: map[string]arg{"!key": text("task key")}, Read: "/tasks/{key}/context"},
 	{Name: "epic", Desc: "One epic in one call: its state, priority, lead, dates and description, progress, milestones with their dates and progress (the next one marked), open tasks, resources (links and pages) and last comments.",
-		Props: map[string]arg{"!epic": text("epic name or id"), "project": text("project key, when two projects have an epic of that name")}, Run: readPathTool("/epics/{epic}", "epic")},
-	{Name: "search", Desc: "Full-text search across tasks, decisions, comments and docs.", Props: map[string]arg{"!q": text("text"), "kind": text("task, comment, decision, doc")}, Run: readPathTool("/search")},
-	{Name: "inbox", Desc: "My inbox: mentions, assignments, answers to my questions, replies. Unread only unless all=true.", Props: map[string]arg{"all": flag("true")}, Run: readPathTool("/inbox")},
+		Props: map[string]arg{"!epic": text("epic name or id"), "project": text("project key, when two projects have an epic of that name")}, Read: "/epics/{epic}"},
+	{Name: "search", Desc: "Full-text search across tasks, decisions, comments and docs.", Props: map[string]arg{"!q": text("text"), "kind": text("task, comment, decision, doc")}, Read: "/search"},
+	{Name: "inbox", Desc: "My inbox: mentions, assignments, answers to my questions, replies. Unread only unless all=true.", Props: map[string]arg{"all": flag("true")}, Read: "/inbox"},
 	{Name: "events", Desc: "The change feed after a position, one line per event. wait=N holds the call up to N seconds until something arrives (use it instead of polling). " +
 		"cursor=NAME reads from the position the server keeps for me; call ack to move it. mine=true keeps to tasks I am assigned to, mentioned in or watching; others=true hides my own changes. " +
 		"The task filters of the tasks tool work here too.",
 		Props: map[string]arg{"after": integer("feed position"), "cursor": text("name of a server-kept cursor, e.g. main"), "wait": integer("seconds, up to 55"), "mine": flag("true"), "others": flag("true"),
 			"task": text("task key"), "types": text("comma-separated event types"), "inbox": flag("true for only my inbox items"), "limit": integer("")},
-		Run: readPathTool("/events")},
+		Read: "/events"},
 	{Name: "ack", Desc: "Mark the feed handled up to a position, for a server-kept cursor.", Props: map[string]arg{"!seq": integer("feed position"), "cursor": text("cursor name, default main"), "dry_run": flag("true checks the position without moving the cursor")},
 		Run: toolAck},
 	{Name: "decisions", Desc: "The decision log: questions with their options, the answer, the reason and the date.",
-		Props: map[string]arg{"state": text("answered (default: any but open), open, picked, sent_back, not_needed, all"), "project": text("project key"), "q": text("text in the question"), "asked": text("me or @handle")}, Run: readPathTool("/decisions")},
+		Props: map[string]arg{"state": text("answered (default: any but open), open, picked, sent_back, not_needed, all"), "project": text("project key"), "q": text("text in the question"), "asked": text("me or @handle")}, Read: "/decisions"},
 	{Name: "layout", Desc: "A project's statuses, labels, members, agents, epics, cycles and templates, by name, and the estimates it takes.", Props: map[string]arg{"!project": text("project key")},
-		Run: readPathTool("/projects/{project}/layout", "project")},
-	{Name: "docs", Desc: "The page tree with ids.", Run: readPathTool("/docs")},
+		Read: "/projects/{project}/layout"},
+	{Name: "docs", Desc: "The page tree with ids.", Read: "/docs"},
 	{Name: "doc", Desc: "One page as Markdown, then its open comment threads: each with its id, what it is on (words of a block, a block, or \"on the page\") and its comments and replies by whom and when. " +
 		"The words a thread is on are <span data-comment=\"THREAD_ID\">words</span> in the Markdown (several threads: ids space-separated); doc.write takes the spans back, and keeps a thread on its words when a span is left out. " +
 		"Reply with change comment.create {parent: thread id, body}; start a thread on words with comment.create {doc, block, quote: \"the exact words\", body} (occurrence: 2 when they are in the block more than once), on a block without quote; resolve one with comment.update {id, resolved: true}.",
 		Props: map[string]arg{"!id": text("page id"), "full": flag("true to not cut long text"), "resolved": flag("true to show the resolved threads too"), "comments": flag("false to leave the threads out")},
-		Run:   readPathTool("/docs/{id}", "id")},
+		Read:  "/docs/{id}"},
 	{Name: "rows", Desc: "A database's rows as a table, with formulas worked out.",
 		Props: map[string]arg{"!id": text("database id"), "filter": text("Prop:op:value, comma-separated; ops: is, is_not, contains, gt, lt, empty, not_empty, checked, unchecked"), "sort": text("Prop or -Prop"), "view": text("a view's name")},
-		Run:   readPathTool("/docs/{id}/rows", "id")},
-	{Name: "memory", Desc: "My notes from earlier sessions (agents only). Read at the start of a session.", Run: readPathTool("/memory")},
+		Read:  "/docs/{id}/rows"},
+	{Name: "memory", Desc: "My notes from earlier sessions (agents only). Read at the start of a session.", Read: "/memory"},
 	{Name: "remember", Desc: "Save a note to my memory: the page with this title, made if new. mode=append adds to it.",
 		Props: map[string]arg{"!title": text("page title"), "!markdown": text("the note"), "mode": text("replace (default) or append"), "dry_run": flag("true checks the note without saving it")},
 		Run:   toolRemember},
-	{Name: "changes", Desc: "Every change type with its arguments. Read once to learn what change can do.", Run: readPathTool("/api/v1/changes")},
+	{Name: "changes", Desc: "Every change type with its arguments. Read once to learn what change can do.", Read: "/api/v1/changes"},
 	{Name: "change", Desc: "Make one change. Common types: task.create {project, title, description, assignee, labels, parent}; task.update {id, status, assignee, waiting_on, priority, estimate, add_labels} (an estimate is points or a T-shirt size, on the project's scale; null clears it); " +
 		"task.take {id}; comment.create {task, body, waiting_on} (add evidence {checked, measured, not_verified} to post a result, and attachments:[{file}] with ids from upload to show what you made: a picture, a screenshot, a clip); " +
 		"comment.create {doc, block, quote, body} on words of a page (quote: the exact words of the block; occurrence: N picks one when they are there more than once), without quote on a block, without block on the page, {parent, body} to reply in a comment's thread; comment.update {id, resolved}; " +
@@ -96,13 +131,13 @@ var tools = []tool{
 			"ask": text("@handle of whom to ask; by default the person responsible for me"), "dry_run": flag("true checks without writing"),
 			"id": text("a UUID you make for this question; sending the same id again does nothing twice")},
 		Run: toolAsk},
-	{Name: "dashboard", Desc: "Where everything stands: what waits on me, epics with progress, flow, agents, recent decisions, and for an admin of the whole workspace its health.", Props: map[string]arg{"project": text("project key")}, Run: readPathTool("/dashboard")},
-	{Name: "agents", Desc: "What every agent is doing now, what it holds, and whether anything is listening for it.", Run: readPathTool("/agents")},
+	{Name: "dashboard", Desc: "Where everything stands: what waits on me, epics with progress, flow, agents, recent decisions, and for an admin of the whole workspace its health.", Props: map[string]arg{"project": text("project key")}, Read: "/dashboard"},
+	{Name: "agents", Desc: "What every agent is doing now, what it holds, and whether anything is listening for it.", Read: "/agents"},
 	{Name: "render", Desc: "A picture of a task or a page as a person sees it, to check how work looks. Give task or doc.",
 		Props: map[string]arg{"task": text("task key"), "doc": text("page id"), "width": integer("390 for a phone, 1280 (default) for a desktop"), "theme": text("light or dark")},
-		Run:   toolRender},
-	{Name: "file", Desc: "A file's details: name, type, size, checksum, address, and whether its upload is complete.", Props: map[string]arg{"!id": text("file id")}, Run: readPathTool("/files/{id}", "id")},
-	{Name: "secrets", Desc: "The secrets (keys, passwords) I may use, by name, with the hosts each may be sent to. Values are never shown.", Run: readPathTool("/secrets")},
+		Run:   toolRender, Effect: onlyReads},
+	{Name: "file", Desc: "A file's details: name, type, size, checksum, address, and whether its upload is complete.", Props: map[string]arg{"!id": text("file id")}, Read: "/files/{id}"},
+	{Name: "secrets", Desc: "The secrets (keys, passwords) I may use, by name, with the hosts each may be sent to. Values are never shown.", Read: "/secrets"},
 	{Name: "secret_request", Desc: "Make an HTTP request with a secret I cannot read: write {{secret}} where the value belongs (a header, the URL or the body); {{basic:USER}} gives base64 of USER:secret. " +
 		"It goes only to the secret's hosts, and the value is blanked out of the answer; an answer that is not text comes back without its body (body_omitted).",
 		Props: map[string]arg{"!name": text("the secret's name"), "!url": text("full https address"), "method": text("GET (default), POST, PUT, PATCH, DELETE"),
@@ -112,14 +147,14 @@ var tools = []tool{
 	{Name: "upload", Desc: "Store a file and get its id and address. A large file goes in parts: first name, size and the first part; then id, offset and the next part, until the answer says ready. Attach it with change attachment.add {file, task|comment|decision|option}, or name it in comment.create or task.create {attachments:[{file}]}.",
 		Props: map[string]arg{"name": text("file name with its extension"), "text": text("the content, as text"), "base64": text("or the content, base64-encoded"),
 			"size": integer("for a large file sent in parts: its total size in bytes, with the first part in base64"), "id": text("later parts: the file id the first answer gave"), "offset": integer("later parts: bytes received so far")},
-		Run: toolUpload},
+		Run: toolUpload, Effect: onlyAdds},
 }
 
 // toolList is the answer to tools/list: every tool with what it takes.
 func toolList() map[string]any {
 	list := make([]map[string]any, len(tools))
 	for i, t := range tools {
-		list[i] = map[string]any{"name": t.Name, "description": t.Desc, "inputSchema": toolSchema(t)}
+		list[i] = map[string]any{"name": t.Name, "description": t.Desc, "inputSchema": toolSchema(t), "annotations": t.annotations()}
 	}
 	return map[string]any{"tools": list}
 }
@@ -295,29 +330,23 @@ func typeWords(typ any) string {
 	return strings.Join(said, " or ")
 }
 
-// readPathTool makes a tool that reads one API path in text form. Arguments named
-// in path are filled into it; the rest become URL parameters.
-func readPathTool(path string, pathArgs ...string) func(c caller, a map[string]any) (string, bool) {
-	return func(c caller, a map[string]any) (string, bool) {
-		p := path
-		q := url.Values{"format": {"text"}}
-		for k := range a {
-			used := false
-			for _, pa := range pathArgs {
-				if pa == k {
-					p = strings.Replace(p, "{"+k+"}", url.PathEscape(argText(a, k)), 1)
-					used = true
-				}
-			}
-			if !used && a[k] != nil && argText(a, k) != "" {
-				q.Set(k, argText(a, k))
-			}
+// readPath reads an API path in text form. Arguments named in braces in
+// path are filled into it; the rest become URL parameters.
+func readPath(c caller, path string, a map[string]any) (string, bool) {
+	q := url.Values{"format": {"text"}}
+	for k := range a {
+		if filled := strings.Replace(path, "{"+k+"}", url.PathEscape(argText(a, k)), 1); filled != path {
+			path = filled
+			continue
 		}
-		if strings.Contains(p, "{") {
-			return "missing argument: " + p[strings.Index(p, "{")+1:strings.Index(p, "}")], false
+		if a[k] != nil && argText(a, k) != "" {
+			q.Set(k, argText(a, k))
 		}
-		return c.callAPI("GET", p, q, nil)
 	}
+	if strings.Contains(path, "{") {
+		return "missing argument: " + path[strings.Index(path, "{")+1:strings.Index(path, "}")], false
+	}
+	return c.callAPI("GET", path, q, nil)
 }
 
 // argText reads an argument as text, whatever JSON type the client sent it as.

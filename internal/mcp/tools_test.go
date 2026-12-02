@@ -58,3 +58,30 @@ func TestCheckArgsHoldsACallToTheSchemaItAdvertises(t *testing.T) {
 		})
 	}
 }
+
+func TestToolsSayWhetherTheyOnlyRead(t *testing.T) {
+	hints := map[string]map[string]any{}
+	for _, listed := range toolList()["tools"].([]map[string]any) {
+		hints[listed["name"].(string)], _ = listed["annotations"].(map[string]any)
+	}
+	for _, c := range []struct {
+		tool                  string
+		readOnly, destructive any
+	}{
+		{"whoami", true, nil},
+		{"task", true, nil},
+		{"changes", true, nil},
+		{"render", true, nil},
+		{"upload", false, false},
+		{"ask", false, true}, // the task then waits on the person asked
+		{"change", false, true},
+		{"secret_request", false, true},
+	} {
+		t.Run(c.tool, func(t *testing.T) {
+			got := hints[c.tool]
+			if got["readOnlyHint"] != c.readOnly || got["destructiveHint"] != c.destructive {
+				t.Fatalf("hints %v; want readOnlyHint %v, destructiveHint %v", got, c.readOnly, c.destructive)
+			}
+		})
+	}
+}

@@ -152,7 +152,7 @@ func callTool(who caller, params json.RawMessage) (any, *rpcError) {
 	if err := checkArgs(*named, p.Arguments); err != nil {
 		return map[string]any{"content": []map[string]any{{"type": "text", "text": err.Error()}}, "isError": true}, nil
 	}
-	text, ok := named.Run(who, p.Arguments)
+	text, ok := named.run(who, p.Arguments)
 	if data, isPicture := strings.CutPrefix(text, pictureMark); ok && isPicture {
 		// A picture goes back as a picture, which a model can look at.
 		return map[string]any{"content": []map[string]any{{"type": "image", "data": data, "mimeType": "image/png"}}, "isError": false}, nil
