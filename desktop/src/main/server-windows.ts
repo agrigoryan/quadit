@@ -81,6 +81,7 @@ import {
   BRIDGE_NOTIFY,
   BRIDGE_LOCAL_AGENTS,
   BRIDGE_OPEN_CONNECT,
+  BRIDGE_OPEN_IN_BROWSER,
   type ConnectFocus,
   type LocalAgent,
   BRIDGE_ORIGIN,
@@ -201,6 +202,12 @@ export class ServerWindows {
     ipcMain.on(BRIDGE_OPEN_CONNECT, (event, raw: unknown) =>
       connectAsks.asked(this.bridgeSender(event)?.id ?? null, raw),
     );
+    // A page of the asking page's own server's web app, and nothing else, opens in the browser.
+    ipcMain.on(BRIDGE_OPEN_IN_BROWSER, (event, raw: unknown) => {
+      const server = this.bridgeSender(event);
+      const address = server && typeof raw === "string" ? appPage(server.origin, raw) : null;
+      if (address) void shell.openExternal(address);
+    });
     // Only of the asking page's own server, and of the workspace it published: nothing of another's.
     ipcMain.handle(BRIDGE_LOCAL_AGENTS, async (event) => {
       const server = this.bridgeSender(event);

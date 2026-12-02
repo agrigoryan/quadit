@@ -5,7 +5,11 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/agrigoryan/quadit/internal/auth"
+	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/server"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
@@ -199,6 +203,34 @@ func TestATokenCannotChangeTheSignInAddress(t *testing.T) {
 		s.call(t, octo, "", "PATCH", "/api/v1/auth/me", M{"email": "octo@new.example"}, 200, &me)
 		if me.User.Email != "octo@new.example" {
 			t.Fatalf("signed in, the address became %q", me.User.Email)
+		}
+	})
+}
+
+// TestAProviderIsConnectedOnlyFromASessionSignedInInFull: connecting a
+// provider starts and finishes only in a browser signed in in full. One
+// signed out, or holding only a session made to take a picture of a page,
+// is told to sign in, and is not signed in by the provider instead.
+func TestAProviderIsConnectedOnlyFromASessionSignedInInFull(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		withGitHub(t, s)
+		_, beaID := s.invitedPerson(t)
+		signedOut := notFollowing(browser())
+		if to := location(t, signedOut, s.url+"/api/v1/auth/oauth/github/start?link=1"); !strings.HasPrefix(to, "/login?error=") {
+			t.Errorf("connecting from a browser signed out was sent to %q", to)
+		}
+		picture := browser()
+		secret := auth.Random(32)
+		if err := st.Insert(t.Context(), core.Session{ID: id.New(), TokenHash: auth.Hash(secret), UserID: beaID, Stage: core.SessionRender,
+			CreatedAt: time.Now().UnixMilli(), ExpiresAt: time.Now().Add(time.Minute).UnixMilli()}); err != nil {
+			t.Fatal(err)
+		}
+		u, _ := url.Parse(s.url)
+		picture.Jar.SetCookies(u, []*http.Cookie{{Name: "quadit_session", Value: secret}})
+		if to := location(t, notFollowing(picture), s.url+"/api/v1/auth/oauth/github/start?link=1"); !strings.HasPrefix(to, "/login?error=") {
+			t.Errorf("connecting from a session made to take a picture was sent to %q", to)
 		}
 	})
 }

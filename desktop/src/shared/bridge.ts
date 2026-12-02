@@ -186,6 +186,12 @@ export interface QuaditDesktop {
    * server and workspace (LocalAgent). Present only where openConnect is.
    */
   localAgents?(): Promise<LocalAgent[]>;
+  /**
+   * Opens `path`, a page of the web app on this page's own server, in the
+   * person's browser: what the app's window cannot finish (connecting an
+   * account with a provider, whose page opens in the browser) is done there.
+   */
+  openInBrowser?(path: string): void;
 }
 
 /**
@@ -249,6 +255,8 @@ export const BRIDGE_LISTENING = "bridge:listening";
 export const BRIDGE_OPEN_CONNECT = "bridge:open-connect";
 /** Page to app, answered: the LocalAgent list of the page's own server and workspace. */
 export const BRIDGE_LOCAL_AGENTS = "bridge:local-agents";
+/** Page to app: a path of the web app on the page's own server, to open in the browser (appPage). */
+export const BRIDGE_OPEN_IN_BROWSER = "bridge:open-in-browser";
 /**
  * The preload to the app, synchronously: the origin of the server whose
  * window it runs in ("" when none). Asked at each page load, so a window made

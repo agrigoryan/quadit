@@ -16,6 +16,7 @@ import {
   BRIDGE_LOCAL_AGENTS,
   BRIDGE_NOTIFY,
   BRIDGE_OPEN_CONNECT,
+  BRIDGE_OPEN_IN_BROWSER,
   BRIDGE_ORIGIN,
   BRIDGE_OUTCOME,
   BRIDGE_PUBLISH,
@@ -107,6 +108,9 @@ if (typeof origin === "string" && origin && window.location.origin === origin) {
       );
     },
     localAgents: () => ipcRenderer.invoke(BRIDGE_LOCAL_AGENTS) as Promise<LocalAgent[]>,
+    openInBrowser(path: unknown) {
+      ipcRenderer.send(BRIDGE_OPEN_IN_BROWSER, String(path));
+    },
   };
   contextBridge.exposeInMainWorld("quaditDesktop", Object.freeze(bridge));
 }

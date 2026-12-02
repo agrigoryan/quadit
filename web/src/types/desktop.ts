@@ -164,6 +164,8 @@ export interface QuaditDesktop {
   openConnect?(focus?: ConnectFocus): void;
   /** The tools on this computer that work as agents of this window's server and workspace. Present only where openConnect is. */
   localAgents?(): Promise<LocalAgent[]>;
+  /** Opens `path`, a page of the web app on this server, in the person's browser. Missing in an older app. */
+  openInBrowser?(path: string): void;
 }
 
 /**

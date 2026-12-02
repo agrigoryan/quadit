@@ -21,6 +21,9 @@ interface Identity {
 
 const builtIn: Record<string, string> = { google: "Google", github: "GitHub" };
 
+/** The page connecting is done from, as the desktop app opens it in the browser. */
+const ACCOUNT_PAGE = "/account/security";
+
 /** Sends the browser to the provider; it comes back to this page with the account connected. */
 function connect(provider: string) {
   const query = new URLSearchParams({ link: "1", next: window.location.pathname });
@@ -53,6 +56,9 @@ export function IdentitiesSection() {
             providers.find((p) => p.id === id)?.name ?? builtIn[id] ?? t("me.identities.sso");
           const open = providers.filter((p) => !identities.some((i) => i.provider === p.id));
           if (identities.length === 0 && open.length === 0) return <EmptyRow>{t("me.identities.none")}</EmptyRow>;
+          // The desktop app opens a provider's page in the browser, where the sign-in this window started cannot
+          // finish: connecting is done in the browser.
+          const app = window.quaditDesktop;
           return (
             <Rows>
               {identities.map((identity) => (
@@ -74,15 +80,34 @@ export function IdentitiesSection() {
                   }
                 />
               ))}
-              {open.map((p) => (
+              {app && open.length > 0 ? (
                 <Row
-                  key={p.id}
                   lead={<Link2 className="size-4 text-ink-3" aria-hidden />}
-                  title={p.name}
-                  sub={t("me.identities.notConnected")}
-                  actions={<Button onClick={() => connect(p.id)}>{t("me.identities.connect")}</Button>}
+                  title={t("me.identities.inBrowserTitle")}
+                  sub={
+                    app.openInBrowser
+                      ? t("me.identities.inBrowser")
+                      : t("me.identities.inBrowserAt", { address: window.location.origin + ACCOUNT_PAGE })
+                  }
+                  actions={
+                    app.openInBrowser && (
+                      <Button onClick={() => app.openInBrowser?.(ACCOUNT_PAGE)}>
+                        {t("me.identities.openBrowser")}
+                      </Button>
+                    )
+                  }
                 />
-              ))}
+              ) : (
+                open.map((p) => (
+                  <Row
+                    key={p.id}
+                    lead={<Link2 className="size-4 text-ink-3" aria-hidden />}
+                    title={p.name}
+                    sub={t("me.identities.notConnected")}
+                    actions={<Button onClick={() => connect(p.id)}>{t("me.identities.connect")}</Button>}
+                  />
+                ))
+              )}
             </Rows>
           );
         }}

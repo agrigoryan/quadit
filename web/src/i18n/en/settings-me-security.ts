@@ -71,6 +71,12 @@ export const meSecurityStrings = {
   "me.identities.notConnected": "Not connected",
   "me.identities.since": "connected",
   "me.identities.connect": "Connect",
+  "me.identities.inBrowserTitle": "Connect an account in your browser",
+  "me.identities.inBrowser":
+    "The app cannot finish a sign-in with another account. Open this page in your browser, sign in there, and connect it.",
+  "me.identities.inBrowserAt":
+    "The app cannot finish a sign-in with another account. Open {address} in your browser, sign in there, and connect it.",
+  "me.identities.openBrowser": "Open in browser",
   "me.identities.disconnect": "Disconnect",
   "me.identities.disconnectTitle": "Disconnect {name}?",
   "me.identities.disconnectBody": "You will no longer be able to sign in with {name}. You can connect it again later.",

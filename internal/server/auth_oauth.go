@@ -61,6 +61,19 @@ func (s *Server) stateCookie(stateToken string) *http.Cookie {
 	return &http.Cookie{Name: name, Path: "/api/v1/auth/oauth/", HttpOnly: true, SameSite: http.SameSiteLaxMode}
 }
 
+// signInToConnect is what a browser is told that connects a provider to an
+// account without being signed in to it in full.
+const signInToConnect = "Sign in first, then connect the provider."
+
+// linkingSession reports whether the browser may connect a provider to the
+// account it is signed in to: by a session, signed in in full (not one
+// owing its second step, nor one made to take a picture of a page), as far
+// as any change to the account's security asks. It signs the browser in
+// on x.
+func (s *Server) linkingSession(x *c) bool {
+	return s.identify(x.ctx(), x) == nil && x.sess != nil && x.sess.Stage == core.SessionFull
+}
+
 // couldNotConfirm is what a person is told when the provider did not say,
 // or could not be asked, who signed in.
 const couldNotConfirm = "The provider could not confirm who you are."
@@ -81,16 +94,21 @@ func (s *Server) handleStartProviderSignIn(x *c) error {
 		http.Redirect(x.w, x.r, "/login?error="+url.QueryEscape(couldNotConfirm), http.StatusFound)
 		return nil
 	}
+	// Someone signed in is adding this provider to their account: a way
+	// in, so it takes a browser signed in in full (linkingSession). One that
+	// is not is told so: the link never becomes a sign-in.
+	link := x.r.URL.Query().Has("link")
+	if link && !s.linkingSession(x) {
+		http.Redirect(x.w, x.r, "/login?error="+url.QueryEscape(signInToConnect), http.StatusFound)
+		return nil
+	}
 	browser := auth.Random(32)
 	state := oauthState{Provider: provider, Verifier: oauth2.GenerateVerifier(), Nonce: id.New(), Next: sitePath(x.r.URL.Query().Get("next")),
 		Invite: x.r.URL.Query().Get("invite"), Browser: auth.Hash(browser)}
 	if !isToken(state.Invite) {
 		state.Invite = ""
 	}
-	// Someone already signed in is adding this provider to their account:
-	// a way in, so their session must have come as far as any change to
-	// the account's security asks (bothSteps).
-	if x.r.URL.Query().Has("link") && s.identify(x.ctx(), x) == nil && x.sess != nil {
+	if link {
 		state.LinkUser = x.user.ID
 	}
 	stateToken, err := s.oneTime(ctx, core.OneTimeOAuth, "", state, approvalLife)
@@ -139,10 +157,8 @@ func (s *Server) handleFinishProviderSignIn(x *c) error {
 	// Connecting the provider to an account takes that account's session
 	// in this browser: the provider's account goes to whoever is signed in
 	// here, never to one named only in the state.
-	if state.LinkUser != "" {
-		if err := s.identify(ctx, x); err != nil || x.sess == nil || x.user.ID != state.LinkUser {
-			return back("Sign in first, then connect the provider.")
-		}
+	if state.LinkUser != "" && (!s.linkingSession(x) || x.user.ID != state.LinkUser) {
+		return back(signInToConnect)
 	}
 	p, cfg, ok := s.signInWith(ctx, provider)
 	if !ok || state.Provider != provider {
