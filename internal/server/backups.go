@@ -299,7 +299,9 @@ func (s *Server) runSchedule(ctx context.Context) {
 func (s *Server) queueScheduled(ctx context.Context) {
 	now := time.Now().UTC()
 	day := now.Format("2006-01-02")
-	if err := s.enqueue(ctx, core.Job{Kind: "trash.purge", Dedupe: "trash.purge:" + day, RunAt: now.UnixMilli()}); err != nil {
+	// Its id is the day's, so a pass after it ran finds it in the queue,
+	// done, and queues it no more.
+	if err := s.enqueue(ctx, core.Job{ID: id.From("trash.purge", day), Kind: "trash.purge", Dedupe: "trash.purge:" + day, RunAt: now.UnixMilli()}); err != nil {
 		s.log.Error("the daily emptying of the trash; queued again on the next pass", "err", err)
 	}
 	var bs backupSetting

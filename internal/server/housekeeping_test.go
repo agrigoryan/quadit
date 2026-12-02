@@ -5,11 +5,14 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agrigoryan/quadit/internal/blob"
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/plainjson"
+	"github.com/agrigoryan/quadit/internal/settings"
+	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
 
@@ -52,5 +55,23 @@ func TestARemovalQueuedBeforeARestoreLeavesWhatItBroughtBack(t *testing.T) {
 		if there := err == nil; there != want {
 			t.Errorf("%s is there: %v, want %v", key, there, want)
 		}
+	}
+}
+
+// TestTheDailyPurgeIsQueuedOnceADay: once today's emptying of the trash
+// has run, the schedule's later passes that day do not queue it again.
+func TestTheDailyPurgeIsQueuedOnceADay(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st := testdb.SQLite(t)
+	s := &Server{st: st, log: slog.New(slog.DiscardHandler)}
+	s.settings = settings.New(st, nil, s.log, s.settingKinds())
+	s.queueScheduled(ctx)
+	if _, err := st.Update(ctx, "jobs", map[string]any{"done_at": time.Now().UnixMilli()}, store.Eq("kind", "trash.purge")); err != nil {
+		t.Fatal(err)
+	}
+	s.queueScheduled(ctx)
+	if n, err := st.Count(ctx, "jobs", store.Eq("kind", "trash.purge")); err != nil || n != 1 {
+		t.Fatalf("today's purge is queued %d times (%v)", n, err)
 	}
 }
