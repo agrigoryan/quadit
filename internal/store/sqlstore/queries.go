@@ -360,13 +360,14 @@ func (c conn) eventWhere(filter store.EventFilter) *clause {
 	if filter.OnlyAudience != "" {
 		where.add(`e.audience_id = ?`, idOrNone(filter.OnlyAudience))
 	} else if filter.Viewer != "" {
-		// The shared pages are read once, by the workspace given, not once
-		// for each event by the event's: a page's id is no other
-		// workspace's, so a store bound to none reads them of every one.
+		// Bound to a workspace, the shared pages are read once, by that
+		// workspace, not once for each event by the event's. Bound to none,
+		// each event's own workspace is the one: a page's id, which the
+		// client chose, may be another workspace's too.
 		viewer := idOrNone(filter.Viewer)
-		shared, args := `CAST(d.shared_with AS TEXT) LIKE ?`, []any{viewer, `%"` + viewer + `"%`}
+		shared, args := `d.workspace_id = e.workspace_id AND CAST(d.shared_with AS TEXT) LIKE ?`, []any{viewer, `%"` + viewer + `"%`}
 		if c.workspaceID != "" {
-			shared, args = `d.workspace_id = ? AND `+shared, []any{viewer, c.workspaceID, args[1]}
+			shared, args = `d.workspace_id = ? AND CAST(d.shared_with AS TEXT) LIKE ?`, []any{viewer, c.workspaceID, args[1]}
 		}
 		where.add(`(e.audience_id IS NULL OR e.audience_id = ? OR (e.scope_type = 'doc' AND e.scope_id IN
 			(SELECT d.id FROM docs d WHERE `+shared+`)))`, args...)
