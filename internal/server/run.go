@@ -128,9 +128,10 @@ var runners = []func(s *Server, ctx context.Context){
 	(*Server).shareRateCounts,  // below: rate limits across servers
 	(*Server).runDispatcher,    // dispatch.go: events into wake-ups
 	(*Server).runDeliveries,    // deliveries.go: webhook deliveries
-	(*Server).runJobs,          // jobs.go: the jobs below, when due
-	(*Server).runSchedule,      // backups.go: backups and emptying the trash, on schedule
-	(*Server).runGitHub,        // github.go: GitHub integrations, on their timer
+	func(s *Server, ctx context.Context) { s.runJobs(ctx, notifyJobs) }, // jobs.go: push and mail for inbox items, when due
+	func(s *Server, ctx context.Context) { s.runJobs(ctx, otherJobs) },  // jobs.go: the other jobs below, when due
+	(*Server).runSchedule, // backups.go: backups and emptying the trash, on schedule
+	(*Server).runGitHub,   // github.go: GitHub integrations, on their timer
 	func(s *Server, ctx context.Context) { s.repos.Run(ctx) }, // package reposync: repository sources, on their timer
 }
 

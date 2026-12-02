@@ -260,7 +260,7 @@ func (s *Server) useFiles(ctx context.Context, c blob.Config) error {
 			return fmt.Errorf("file storage: %w", err)
 		}
 		next = blob.Layered{Primary: cloud, Old: s.disk}
-		if err := s.enqueue(ctx, "files.move", "", "files.move", nil, time.Now().Add(5*time.Second)); err != nil {
+		if err := s.enqueue(ctx, core.Job{Kind: "files.move", Dedupe: "files.move", RunAt: time.Now().Add(5 * time.Second).UnixMilli()}); err != nil {
 			s.log.Error("copying local files to the cloud store; queued again when the server next starts", "err", err)
 		}
 	}

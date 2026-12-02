@@ -595,3 +595,45 @@ func TestAProjectsWebhookIsNotToldOfTasksOfOtherProjects(t *testing.T) {
 		}
 	})
 }
+
+// TestAnInboxItemIsToldOnceWhateverReadsItsEvent: a dispatcher that reads
+// an event again after the push for its inbox item went out, as one on a
+// server behind another does, queues no second push.
+func TestAnInboxItemIsToldOnceWhateverReadsItsEvent(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		ctx := context.Background()
+		s := newSite(t, st)
+		_, bea := s.invitedPerson(t)
+		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Dock crane", "assignee": bea})
+		pushes := func() int {
+			n, err := st.Count(ctx, "jobs", store.Eq("kind", "notify"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return n
+		}
+		eventually(t, "the push to be queued", func() bool { return pushes() == 1 })
+		// It went out; another server's dispatcher then reads the feed from
+		// the start.
+		if _, err := st.Update(ctx, "jobs", map[string]any{"done_at": time.Now().UnixMilli()}, store.Eq("kind", "notify")); err != nil {
+			t.Fatal(err)
+		}
+		var ws core.Workspace
+		if err := st.Get(ctx, &ws, store.Eq("slug", "games")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.Update(ctx, "workspaces", map[string]any{"dispatched_seq": 0}, store.Eq("id", ws.ID)); err != nil {
+			t.Fatal(err)
+		}
+		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Wakes the dispatcher"})
+		eventually(t, "the feed to be read again", func() bool {
+			var now core.Workspace
+			return st.Get(ctx, &now, store.Eq("id", ws.ID)) == nil && now.DispatchedSeq == now.Seq
+		})
+		if n := pushes(); n != 1 {
+			t.Fatalf("%d pushes queued for one inbox item", n)
+		}
+	})
+}

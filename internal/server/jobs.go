@@ -6,11 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/id"
-	"github.com/agrigoryan/quadit/internal/plainjson"
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
@@ -37,19 +37,32 @@ const (
 	outcomePause = 200 * time.Millisecond // the wait before the second try; it doubles after
 )
 
-// enqueue adds a job. With a dedupe name, a second job of the same name is
-// not added while the first still waits, and that is not an error.
-func (s *Server) enqueue(ctx context.Context, kind, workspaceID, dedupe string, payload any, runAt time.Time) error {
-	raw := plainjson.Marshal(payload)
-	j := core.Job{ID: id.New(), Kind: kind, WorkspaceID: workspaceID, Dedupe: dedupe, Payload: raw, RunAt: runAt.UnixMilli(), CreatedAt: time.Now().UnixMilli()}
+// enqueue adds a job, due at j.RunAt; the id and the time it was made are
+// filled in when j has none. A job whose id the queue has already, or
+// whose dedupe name a job still waiting has, is not added again, and that
+// is not an error.
+func (s *Server) enqueue(ctx context.Context, j core.Job) error {
+	if j.ID == "" {
+		j.ID = id.New()
+	}
+	j.CreatedAt = time.Now().UnixMilli()
 	if err := s.st.Insert(ctx, j); err != nil && !errors.Is(err, store.ErrConflict) {
-		return fmt.Errorf("queueing a %s job: %w", kind, err)
+		return fmt.Errorf("queueing a %s job: %w", j.Kind, err)
 	}
 	return nil
 }
 
-// runJobs runs the jobs that are due until ctx ends.
-func (s *Server) runJobs(ctx context.Context) {
+// The jobs each loop of runJobs runs: telling people of their inbox items
+// has a loop of its own, so a long job (a backup, files moved to the
+// cloud) never holds a push or a mail behind it.
+var (
+	notifyJobs = store.Eq("kind", "notify")
+	otherJobs  = store.Ne("kind", "notify")
+)
+
+// runJobs runs the due jobs of one kind (lane) until ctx ends, one at a
+// time, the oldest first.
+func (s *Server) runJobs(ctx context.Context, lane store.Cond) {
 	worker := id.New()
 	tick := time.NewTicker(jobTick)
 	defer tick.Stop()
@@ -59,40 +72,39 @@ func (s *Server) runJobs(ctx context.Context) {
 			return
 		case <-tick.C:
 		}
+		// A job another worker holds is left out here, not after the read:
+		// a batch of held jobs would otherwise hide the rest of the queue.
 		now := time.Now().UnixMilli()
 		var due []core.Job
-		if err := s.st.List(ctx, &due, store.Q{Where: []store.Cond{store.Null("done_at"), store.Lte("run_at", now)}, Order: "run_at", Limit: jobBatch}); err != nil {
+		if err := s.st.List(ctx, &due, store.Q{Where: []store.Cond{lane, store.Null("done_at"), store.Lte("run_at", now),
+			store.Either(store.Null("claimed_until"), store.Lte("claimed_until", now))}, Order: "run_at", Limit: jobBatch}); err != nil {
 			if ctx.Err() == nil {
 				s.log.Error("jobs: the due jobs could not be read; this round is skipped", "err", err)
 			}
 			continue
 		}
 		for _, j := range due {
-			s.runJob(ctx, worker, now, j)
-		}
-		if _, err := s.st.Delete(ctx, "jobs", store.NotNull("done_at"), store.Lt("done_at", now-jobKeep.Milliseconds())); err != nil {
-			s.log.Warn("dropping old jobs", "err", err) // they are dropped on a later pass
+			s.runJob(ctx, worker, j)
 		}
 	}
 }
 
-// runJob claims one due job, runs it and records how it went: done, given
-// up, or to be tried again later.
-func (s *Server) runJob(ctx context.Context, worker string, now int64, j core.Job) {
-	if j.ClaimedUntil > now {
-		return // another worker has it
-	}
-	n, err := s.st.Update(ctx, "jobs", map[string]any{"claimed_by": worker, "claimed_until": now + jobClaim.Milliseconds(), "attempts": j.Attempts + 1},
+// runJob claims one due job, runs it while it keeps the claim, and records
+// how it went: done, given up, or to be tried again later. Only the worker
+// that holds the claim at the end records it: one whose claim was taken
+// over leaves the outcome to the worker that took it.
+func (s *Server) runJob(ctx context.Context, worker string, j core.Job) {
+	n, err := s.st.Update(ctx, "jobs", map[string]any{"claimed_by": worker, "claimed_until": time.Now().Add(jobClaim).UnixMilli(), "attempts": j.Attempts + 1},
 		store.Eq("id", j.ID), store.Eq("attempts", j.Attempts), store.Null("done_at"))
 	if err != nil || n != 1 {
-		return
+		return // another worker claimed it first, or the claim did not take: it is tried again
 	}
 	run, ok := jobKinds[j.Kind]
 	var runErr error
 	if !ok {
 		runErr = fmt.Errorf("unknown job kind %q", j.Kind)
 	} else {
-		runErr = run(s, ctx, j)
+		runErr = s.whileClaimed(ctx, worker, j.ID, jobClaim, func(ctx context.Context) error { return run(s, ctx, j) })
 	}
 	set := map[string]any{"claimed_until": 0}
 	switch {
@@ -107,9 +119,48 @@ func (s *Server) runJob(ctx context.Context, worker string, now int64, j core.Jo
 	// A job that ran is recorded even when the server is stopping; one not
 	// recorded runs again when its claim runs out.
 	s.recordOutcome(context.WithoutCancel(ctx), "job", func(ctx context.Context) error {
-		_, err := s.st.Update(ctx, "jobs", set, store.Eq("id", j.ID))
+		n, err := s.st.Update(ctx, "jobs", set, store.Eq("id", j.ID), store.Eq("claimed_by", worker))
+		if err == nil && n == 0 {
+			s.log.Warn("job: another worker took it over while it ran; its outcome is that worker's to record", "kind", j.Kind, "job", j.ID)
+		}
 		return err
 	}, "kind", j.Kind, "job", j.ID)
+}
+
+// whileClaimed runs work while it renews worker's claim on the job, a
+// third of the way into each claim, so a job that takes longer than a
+// claim lasts is not taken over and run again by another worker. When the
+// claim is lost all the same (renewals failed until it ran out, and
+// another worker took the job), work's context is cancelled.
+func (s *Server) whileClaimed(ctx context.Context, worker, jobID string, claim time.Duration, work func(context.Context) error) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var renewing sync.WaitGroup
+	renewing.Go(func() {
+		tick := time.NewTicker(claim / 3)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+			}
+			n, err := s.st.Update(ctx, "jobs", map[string]any{"claimed_until": time.Now().Add(claim).UnixMilli()},
+				store.Eq("id", jobID), store.Eq("claimed_by", worker), store.Null("done_at"))
+			switch {
+			case err != nil && ctx.Err() == nil:
+				s.log.Warn("job: its claim could not be renewed; tried again shortly", "job", jobID, "err", err)
+			case err == nil && n == 0:
+				s.log.Warn("job: another worker took it over; this run stops", "job", jobID)
+				cancel()
+				return
+			}
+		}
+	})
+	err := work(ctx)
+	cancel()
+	renewing.Wait()
+	return err
 }
 
 // recordOutcome makes write, the store write that records what became of a

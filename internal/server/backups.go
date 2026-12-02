@@ -22,6 +22,7 @@ import (
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/plainjson"
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
@@ -74,7 +75,7 @@ func (s *Server) jobPurgeTrash(ctx context.Context, _ core.Job) error {
 	}
 	if len(keys) > 0 || len(prefixes) > 0 {
 		removal := filesRemoval{Keys: keys, Prefixes: prefixes}
-		if qerr := s.enqueue(ctx, "files.remove", "", "", removal, time.Now().Add(removedFileKeep)); qerr != nil {
+		if qerr := s.enqueue(ctx, core.Job{Kind: "files.remove", Payload: plainjson.Marshal(removal), RunAt: time.Now().Add(removedFileKeep).UnixMilli()}); qerr != nil {
 			s.log.Error("queueing the removal of purged files; they are left behind", "files", len(keys), "workspaces", len(prefixes), "err", qerr)
 		}
 	}
@@ -86,6 +87,9 @@ func (s *Server) jobPurgeTrash(ctx context.Context, _ core.Job) error {
 	}
 	if _, derr := s.st.Delete(ctx, "sessions", store.Lt("expires_at", now-endedSessionKeep.Milliseconds())); derr != nil {
 		s.log.Warn("dropping ended sessions; tried again tomorrow", "err", derr)
+	}
+	if _, derr := s.st.Delete(ctx, "jobs", store.NotNull("done_at"), store.Lt("done_at", now-jobKeep.Milliseconds())); derr != nil {
+		s.log.Warn("dropping old finished jobs; tried again tomorrow", "err", derr)
 	}
 	return err
 }
@@ -258,7 +262,7 @@ func (s *Server) runSchedule(ctx context.Context) {
 	for {
 		now := time.Now().UTC()
 		day := now.Format("2006-01-02")
-		if err := s.enqueue(ctx, "trash.purge", "", "trash.purge:"+day, nil, now); err != nil {
+		if err := s.enqueue(ctx, core.Job{Kind: "trash.purge", Dedupe: "trash.purge:" + day, RunAt: now.UnixMilli()}); err != nil {
 			s.log.Error("the daily emptying of the trash; queued again on the next pass", "err", err)
 		}
 		var bs backupSetting
@@ -266,7 +270,7 @@ func (s *Server) runSchedule(ctx context.Context) {
 			var today []core.Backup
 			start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).UnixMilli()
 			if err := s.st.List(ctx, &today, store.Q{Where: []store.Cond{store.Gte("started_at", start)}, Limit: 1}); err == nil && len(today) == 0 {
-				if err := s.enqueue(ctx, "backup", "", "backup:"+day, nil, now); err != nil {
+				if err := s.enqueue(ctx, core.Job{Kind: "backup", Dedupe: "backup:" + day, RunAt: now.UnixMilli()}); err != nil {
 					s.log.Error("the daily backup; queued again on the next pass", "err", err)
 				}
 			}

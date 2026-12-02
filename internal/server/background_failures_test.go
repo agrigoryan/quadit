@@ -513,3 +513,28 @@ func TestADeliveryWhoseWorkspaceIsGoneIsEnded(t *testing.T) {
 		t.Fatalf("the delivery ended with %q after %d reads of its workspace; want it ended at the first, saying the workspace is gone", d.Error, gone())
 	}
 }
+
+// TestAPushIsNotHeldBehindALongJob: telling a person of an inbox item has
+// a queue of its own: a backup that takes its time holds no push or mail
+// behind it.
+func TestAPushIsNotHeldBehindALongJob(t *testing.T) {
+	st := newFaultyStore(testdb.SQLite(t))
+	newSite(t, st)
+	slow := make(chan struct{})
+	held := st.faults.arm(fault{op: "insert", table: "backups", times: 1, hold: slow})
+	t.Cleanup(func() { close(slow) }) // before the site stops, which waits for the backup
+	now := time.Now().UnixMilli()
+	for _, j := range []core.Job{
+		{ID: id.New(), Kind: "backup", RunAt: now, CreatedAt: now},
+		{ID: id.New(), Kind: "notify", WorkspaceID: siteWorkspaceID(t, st.Store), Payload: []byte(`{"id":"` + id.New() + `"}`), RunAt: now + 1, CreatedAt: now},
+	} {
+		if err := st.Store.Insert(context.Background(), j); err != nil {
+			t.Fatal(err)
+		}
+	}
+	eventually(t, "the backup to be under way", func() bool { return held() == 1 })
+	eventually(t, "the push job to be done while the backup runs", func() bool {
+		n, err := st.Store.Count(context.Background(), "jobs", store.Eq("kind", "notify"), store.NotNull("done_at"))
+		return err == nil && n == 1
+	})
+}

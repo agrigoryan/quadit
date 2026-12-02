@@ -11,6 +11,7 @@ import (
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/plainjson"
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
@@ -168,8 +169,12 @@ func (s *Server) reactToNews(ctx context.Context, l listeners, ev core.Event) er
 	}
 	var n core.Notification
 	if ev.Type == "notification.created" && d.ReadRow(&n) && n.ID != "" {
-		// Give the person a moment to see it in an open window first.
-		return s.enqueue(ctx, "notify", ws.ID, "notify:"+n.ID, map[string]string{"id": n.ID}, time.Now().Add(notifyDelay))
+		// Give the person a moment to see it in an open window first. The
+		// job is named by the inbox item: a dispatcher on another server
+		// that reads the same event later queues a job the queue has, so
+		// the person is told once.
+		return s.enqueue(ctx, core.Job{ID: n.ID, Kind: "notify", WorkspaceID: ws.ID, Payload: plainjson.Marshal(map[string]string{"id": n.ID}),
+			RunAt: time.Now().Add(notifyDelay).UnixMilli()})
 	}
 	return nil
 }

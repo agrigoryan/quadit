@@ -27,6 +27,9 @@ type fault struct {
 	times int
 	// err is what a failed call answers; nil answers errOutage.
 	err error
+	// hold, when set, makes a matching call wait until it is closed and
+	// then go on as it would have, instead of failing: a slow database.
+	hold <-chan struct{}
 
 	hits int
 }
@@ -69,20 +72,28 @@ func (f *faults) clear() {
 // matches it.
 func (f *faults) check(op, table string, set map[string]any, where []store.Cond) error {
 	f.mu.Lock()
-	defer f.mu.Unlock()
+	var hit *fault
 	for _, ft := range f.list {
 		if ft.op != op || ft.table != table || (ft.times > 0 && ft.hits >= ft.times) {
 			continue
 		}
 		if ft.match == nil || ft.match(set, where) {
 			ft.hits++
-			if ft.err != nil {
-				return ft.err
-			}
-			return errOutage
+			hit = ft
+			break
 		}
 	}
-	return nil
+	f.mu.Unlock()
+	switch {
+	case hit == nil:
+		return nil
+	case hit.hold != nil:
+		<-hit.hold
+		return nil
+	case hit.err != nil:
+		return hit.err
+	}
+	return errOutage
 }
 
 // idIs matches the calls about the row with this id.
