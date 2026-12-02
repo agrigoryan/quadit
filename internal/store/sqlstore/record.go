@@ -401,6 +401,16 @@ func (w *clause) addCond(m *meta, cond store.Cond) error {
 		} else {
 			w.notIn(col, vals)
 		}
+	case "inanycase":
+		vals, _ := cond.Val.([]string) // anything but a list of strings is an empty list
+		if len(vals) == 0 {
+			w.add("1 = 0")
+			return nil
+		}
+		// Both sides lowered by the database, so they agree on what has a
+		// case; LOWER(col) is what an index on it is made of.
+		list, args := placeholdersFor(vals)
+		w.add("LOWER("+col+") IN ("+strings.ReplaceAll(list, "?", "LOWER(?)")+")", args...)
 	case "like":
 		w.add("LOWER("+col+") LIKE ?", strings.ToLower(fmt.Sprint(cond.Val)))
 	case "=", "!=", ">", ">=", "<", "<=":

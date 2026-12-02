@@ -4,6 +4,7 @@ package engine
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -355,32 +356,69 @@ func (l *linker) numberedDecisions(text string) error {
 }
 
 // wikiLinks finds pages named by their title in double brackets, when the
-// title names exactly one page.
+// title names exactly one page: the one of that title as written, or else
+// the one of that title in another case (not a database's row). The pages
+// of every title are read at once, by the index on lower(title).
 func (l *linker) wikiLinks(text string) error {
+	var titles []string
 	for _, m := range wikiRefRE.FindAllStringSubmatch(text, -1) {
-		title := strings.TrimSpace(m[1])
-		var ds []core.Doc
-		if err := l.c.tx.List(l.c.ctx, &ds, store.Q{Where: []store.Cond{store.Eq("title", title), store.Live}, Limit: 2}); err != nil {
-			return err
+		if title := strings.TrimSpace(m[1]); !slices.Contains(titles, title) {
+			titles = append(titles, title)
 		}
-		if len(ds) == 0 {
-			// Written in another case than the page's title: every page is
-			// compared, as SQLite's LOWER knows the case of ASCII only.
-			var all []core.Doc
-			if err := l.c.tx.List(l.c.ctx, &all, store.Where(store.Live, store.Ne("kind", core.DocRow))); err != nil {
-				return err
-			}
-			for _, doc := range all {
-				if strings.EqualFold(doc.Title, title) {
-					ds = append(ds, doc)
+	}
+	if len(titles) == 0 {
+		return nil
+	}
+	var named []core.Doc
+	if err := l.c.tx.List(l.c.ctx, &named, store.Where(store.InAnyCase("title", titles), store.Live)); err != nil {
+		return err
+	}
+	var every []core.Doc // read only when needed, below
+	for _, title := range titles {
+		ds := titled(named, title)
+		if len(ds) == 0 && !isASCII(title) {
+			// SQLite's LOWER knows the case of ASCII only: a title beyond it,
+			// in another case than the page's, is compared with every page.
+			if every == nil {
+				if err := l.c.tx.List(l.c.ctx, &every, store.Where(store.Live, store.Ne("kind", core.DocRow))); err != nil {
+					return err
 				}
 			}
+			ds = titled(every, title)
 		}
 		if len(ds) == 1 {
 			l.add("doc", ds[0].ID)
 		}
 	}
 	return nil
+}
+
+// titled is the pages of ds with title as written, or, when none has it,
+// those with it in another case that are not a database's rows.
+func titled(ds []core.Doc, title string) []core.Doc {
+	var same, folded []core.Doc
+	for _, d := range ds {
+		switch {
+		case d.Title == title:
+			same = append(same, d)
+		case d.Kind != core.DocRow && strings.EqualFold(d.Title, title):
+			folded = append(folded, d)
+		}
+	}
+	if len(same) > 0 {
+		return same
+	}
+	return folded
+}
+
+// isASCII reports whether s is ASCII only.
+func isASCII(s string) bool {
+	for i := range len(s) {
+		if s[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
 }
 
 // save deletes the refs the text no longer makes and inserts the new ones.

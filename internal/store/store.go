@@ -96,7 +96,7 @@ type Listener interface {
 // Conditions combine with AND.
 type Cond struct {
 	Col string
-	Op  string // = != > >= < <= in notin null notnull like, or either
+	Op  string // = != > >= < <= in notin inanycase null notnull like, or either
 	Val any
 }
 
@@ -123,6 +123,11 @@ func In(col string, vals []string) Cond { return Cond{col, "in", vals} }
 
 // NotIn is col NOT IN (v). An empty list leaves every row in.
 func NotIn(col string, v []string) Cond { return Cond{col, "notin", v} }
+
+// InAnyCase is col IN (vals), each compared in lower case as the database
+// lowers text: SQLite knows the case of ASCII letters only, Postgres of
+// every letter. An empty list selects nothing.
+func InAnyCase(col string, vals []string) Cond { return Cond{col, "inanycase", vals} }
 
 // Null is col IS NULL.
 func Null(col string) Cond { return Cond{col, "null", nil} }
