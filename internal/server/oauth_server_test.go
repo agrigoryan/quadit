@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agrigoryan/quadit/internal/auth"
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/store"
@@ -19,8 +20,9 @@ import (
 
 // oauthGrant is what an MCP client holds once a person let it in.
 type oauthGrant struct {
-	Access  string `json:"access_token"`
-	Refresh string `json:"refresh_token"`
+	Access    string `json:"access_token"`
+	Refresh   string `json:"refresh_token"`
+	ExpiresIn int    `json:"expires_in"`
 }
 
 // consentOption is one name the consent page offers a client to work as.
@@ -239,6 +241,22 @@ func TestAGrantEndsAWhileAfterItWasMadeHoweverOftenRenewed(t *testing.T) {
 			t.Fatal(err)
 		}
 		s.tokenCall(t, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {renewed.Refresh}}, 400, nil)
+
+		// A pair renewed an hour before the grant ends ends with it, and
+		// says so, however long a pair lasts otherwise.
+		_, finish = consentOptions(t, s, s.owner)
+		grant = finish(as)
+		if _, err := st.Update(t.Context(), "api_tokens", M{"granted_at": now - 90*day + int64(time.Hour/time.Millisecond)}, store.Eq("refresh_hash", auth.Hash(grant.Refresh))); err != nil {
+			t.Fatal(err)
+		}
+		s.tokenCall(t, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {grant.Refresh}}, 200, &renewed)
+		var last core.APIToken
+		if err := st.Get(t.Context(), &last, store.Eq("refresh_hash", auth.Hash(renewed.Refresh))); err != nil {
+			t.Fatal(err)
+		}
+		if renewed.ExpiresIn > 3600 || renewed.ExpiresIn < 3500 || last.ExpiresAt > last.GrantedAt+90*day {
+			t.Errorf("the last pair of a grant lasts %d s, to %d, past the grant's end %d", renewed.ExpiresIn, last.ExpiresAt, last.GrantedAt+90*day)
+		}
 	})
 }
 

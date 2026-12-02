@@ -367,9 +367,15 @@ func (s *Server) handleIssueOAuthToken(w http.ResponseWriter, r *http.Request) {
 		if err := s.st.Get(ctx, &client, store.Eq("id", clientID)); err != nil {
 			s.log.Warn("oauth token: the client's name is not known; the token gets a plain one", "err", err)
 		}
+		// A pair lasts accessLife, and not past the grant's end.
+		expires := min(now.Add(accessLife).UnixMilli(), grantedAt+grantLife.Milliseconds())
+		if expires <= now.UnixMilli() {
+			fail("invalid_grant", "this client was let in more than 90 days ago; sign in again to let it in anew")
+			return
+		}
 		issued := core.APIToken{ID: id.New(), WorkspaceID: workspaceID, UserID: userID, Name: firstNonEmpty(client.Name, "MCP client"), TokenHash: auth.Hash(access), Prefix: prefix,
 			Scopes: scopes, Kind: core.TokenOAuth, ClientID: clientID, RefreshHash: auth.Hash(refresh), CreatedBy: approvedBy, CreatedAt: now.UnixMilli(),
-			GrantedAt: grantedAt, ExpiresAt: now.Add(accessLife).UnixMilli()}
+			GrantedAt: grantedAt, ExpiresAt: expires}
 		refusal := ""
 		err := s.st.Write(ctx, workspaceID, func(tx store.Tx) error {
 			stands, err := mayLetActAs(ctx, tx, approvedBy, userID)
@@ -393,7 +399,7 @@ func (s *Server) handleIssueOAuthToken(w http.ResponseWriter, r *http.Request) {
 			fail("server_error", "the token could not be issued; try again")
 			return
 		}
-		json.NewEncoder(w).Encode(map[string]any{"access_token": access, "token_type": "Bearer", "expires_in": int(accessLife.Seconds()),
+		json.NewEncoder(w).Encode(map[string]any{"access_token": access, "token_type": "Bearer", "expires_in": (expires - now.UnixMilli()) / 1000,
 			"refresh_token": refresh, "scope": firstNonEmpty(scope, "read write")})
 	}
 	switch form.Get("grant_type") {
@@ -419,7 +425,8 @@ func (s *Server) handleIssueOAuthToken(w http.ResponseWriter, r *http.Request) {
 			fail("invalid_grant", "the client, redirect URI or code verifier does not match the request")
 			return
 		}
-		issue(firstNonEmpty(req.ActAs, req.UserID), req.UserID, req.WorkspaceID, req.ClientID, req.Scope, time.Now().UnixMilli(),
+		// The grant was made when the person let the client in, as the code was made.
+		issue(firstNonEmpty(req.ActAs, req.UserID), req.UserID, req.WorkspaceID, req.ClientID, req.Scope, code.CreatedAt,
 			func(tx store.Tx) (bool, error) { return spendOneTime(ctx, tx, code) })
 	case "refresh_token":
 		var old core.APIToken
