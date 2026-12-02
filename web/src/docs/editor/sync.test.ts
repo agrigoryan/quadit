@@ -4,18 +4,23 @@
 // changed, it became a mirror of a read-only file), what was typed before
 // still goes out, once, and nothing is sent again; when the server writes a
 // block otherwise than it was sent (a comment thread's marker put back), the
-// editor takes it without losing what was typed since or moving the caret.
+// editor takes it without losing what was typed since or moving the caret;
+// when the page moved on without events reaching it, it is fetched again,
+// once for a burst of updates, and again after a fetch that failed.
 
 import { BlockNoteEditor, getNodeById } from "@blocknote/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mutate } from "@/data/mutate";
-import { applyEvents } from "@/data/store";
+import { getRowEvenIfGone } from "@/data/selectors";
+import { applyEvents, useStore } from "@/data/store";
 import { schema } from "@/docs/editor/schema";
 import { DocSync } from "@/docs/editor/sync";
+import { loadPage } from "@/docs/store";
 import type { BlockRow } from "@/types/docs";
 
 vi.mock("@/data/mutate", () => ({ mutate: vi.fn(() => Promise.resolve([{ seq: 10 }])) }));
 vi.mock("@/docs/store", () => ({ loadPage: vi.fn() }));
+vi.mock("@/data/selectors", async (original) => ({ ...(await original<object>()), getRowEvenIfGone: vi.fn() }));
 
 const row = (id: string, rank: string, text: string, seq: number): BlockRow => ({
   id,
@@ -277,6 +282,50 @@ describe("a block the server writes otherwise than it was sent, while the person
     give(answer("b1", 10, marked(" now.")));
     await vi.advanceTimersByTimeAsync(0);
     expect(textOf(editor, "b1")).toBe("Their words.");
+    sync.destroy();
+  });
+});
+
+describe("a page that moved on without its events", () => {
+  /** The page's row in the store, with the feed position of its last content change. */
+  const pageAt = (contentSeq: number) =>
+    vi.mocked(getRowEvenIfGone).mockReturnValue({ id: "d1", content_seq: contentSeq } as never);
+  const storeUpdated = () => useStore.setState({});
+
+  afterEach(() => {
+    vi.mocked(getRowEvenIfGone).mockReset();
+    vi.mocked(loadPage).mockReset();
+  });
+
+  it("is fetched once for a burst of store updates, and checks nothing after it is closed", async () => {
+    const rows = [row("b1", "a", "Hi", 1)];
+    pageAt(1);
+    const sync = new DocSync(make(rows), "d1", rows, 1);
+    const before = vi.getTimerCount();
+    for (let i = 0; i < 100; i++) storeUpdated();
+    expect(vi.getTimerCount() - before).toBe(1);
+    sync.destroy();
+    expect(vi.getTimerCount()).toBe(before);
+  });
+
+  it("is fetched again after a fetch that failed", async () => {
+    const rows = [row("b1", "a", "Hi", 1)];
+    pageAt(5);
+    vi.mocked(loadPage)
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue({ blocks: [row("b1", "a", "Hi there", 5)], seq: 5 } as never);
+    const editor = make(rows);
+    const sync = new DocSync(editor, "d1", rows, 1);
+    storeUpdated();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(loadPage).toHaveBeenCalledTimes(1);
+    storeUpdated();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(loadPage).toHaveBeenCalledTimes(2);
+    expect(editor.getBlock("b1")?.content).toMatchObject([{ text: "Hi there" }]);
+    storeUpdated();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(loadPage).toHaveBeenCalledTimes(2);
     sync.destroy();
   });
 });

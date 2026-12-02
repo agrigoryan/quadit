@@ -50,7 +50,12 @@ export class DocSync {
   private out = pausedWrite(DEBOUNCE_MS);
   private applying = false;
   private pending = 0;
+  /** The feed position the editor is known to have the page at: moved only by what reached it. */
   private seq: number;
+  /** The check for a page moved on that a store update waits to make; one for a burst of updates. */
+  private storeCheck: ReturnType<typeof setTimeout> | undefined;
+  /** Whether the page is being fetched again, so a store update does not fetch it twice. */
+  private fetching = false;
   private dead = false;
   private stops: (() => void)[] = [];
   private schema: BlockSchemaLike;
@@ -74,6 +79,7 @@ export class DocSync {
   destroy() {
     this.flush();
     this.dead = true;
+    clearTimeout(this.storeCheck);
     for (const stop of this.stops) stop();
   }
 
@@ -230,12 +236,13 @@ export class DocSync {
 
   /** After a gap in the feed the page may have moved on without events: fetch it and take the differences. */
   private onStore = () => {
-    if (this.dead) return;
-    setTimeout(() => {
+    if (this.dead || this.storeCheck !== undefined) return;
+    this.storeCheck = setTimeout(() => {
+      this.storeCheck = undefined;
       // A page put in the trash while open is still the page on screen.
       const doc = getRowEvenIfGone("docs", this.docId);
-      if (this.dead || this.pending > 0 || !doc || (doc.content_seq ?? 0) <= this.seq) return;
-      this.seq = doc.content_seq ?? 0;
+      if (this.pending > 0 || this.fetching || !doc || (doc.content_seq ?? 0) <= this.seq) return;
+      // resync moves seq once the page has come: a fetch that fails is made again on the next update.
       void this.resync(false);
     }, 200);
   };
@@ -317,12 +324,15 @@ export class DocSync {
    */
   private async resync(hard: boolean) {
     let rows: BlockRow[];
+    this.fetching = true;
     try {
       const data = await loadPage(this.docId);
       rows = data.blocks;
       this.seq = Math.max(this.seq, data.seq);
     } catch {
       return;
+    } finally {
+      this.fetching = false;
     }
     if (this.dead) return;
     if (!hard) {
