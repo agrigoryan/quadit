@@ -52,7 +52,9 @@ var _ store.Tx = (*writeTx)(nil)
 
 // New wraps an open database. Close closes it.
 func New(db *sql.DB, d Dialect) *Store {
-	return &Store{conn: conn{runner: runner{handle: db, dialect: d}}, db: db, d: d}
+	s := &Store{db: db, d: d}
+	s.conn = conn{runner: s.outsideTx()}
+	return s
 }
 
 // Dialect returns the name of the database kind, "sqlite" or "postgres".
@@ -67,7 +69,21 @@ func (s *Store) Ping(ctx context.Context) error { return s.db.PingContext(ctx) }
 
 // In returns a DB bound to one workspace.
 func (s *Store) In(workspaceID string) store.DB {
-	return conn{runner: runner{handle: s.db, dialect: s.d}, workspaceID: workspaceID}
+	return conn{runner: s.outsideTx(), workspaceID: workspaceID}
+}
+
+// outsideTx is the runner of statements made outside a transaction. On a
+// single-writer database its writes wait for the write transaction under
+// way, as another transaction does, instead of meeting the database's lock
+// and retrying until it gives up. Code that holds a write transaction
+// therefore writes through it, never around it: a write around it would
+// wait for the transaction it is part of.
+func (s *Store) outsideTx() runner {
+	r := runner{handle: s.db, dialect: s.d}
+	if s.d.SingleWriter {
+		r.writer = &s.writer
+	}
+	return r
 }
 
 // querier is what both a database and a transaction can do.
@@ -110,10 +126,31 @@ func (s *Store) SetListen(fn func(ctx context.Context, each func(workspaceID str
 type runner struct {
 	handle  querier // a *sql.DB or a *sql.Tx
 	dialect Dialect
+	// writer, when set, is the lock a write outside a transaction holds
+	// while it runs (Store.outsideTx).
+	writer *sync.Mutex
 }
 
+// exec runs a statement that returns no rows: a write.
 func (r runner) exec(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	defer r.writing()()
 	return r.handle.ExecContext(ctx, r.dialect.Rebind(query), args...)
+}
+
+// writeRow runs a write that returns one row (RETURNING), scanned into dest.
+func (r runner) writeRow(ctx context.Context, dest any, query string, args ...any) error {
+	defer r.writing()()
+	return r.handle.QueryRowContext(ctx, r.dialect.Rebind(query), args...).Scan(dest)
+}
+
+// writing takes the writer lock, when the runner has one, and returns what
+// lets it go.
+func (r runner) writing() func() {
+	if r.writer == nil {
+		return func() {}
+	}
+	r.writer.Lock()
+	return r.writer.Unlock
 }
 
 func (r runner) query(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
@@ -179,7 +216,7 @@ func (s *Store) Write(ctx context.Context, workspaceID string, fn func(store.Tx)
 	}
 	return s.inTx(ctx, func(r runner) error {
 		var seq int64
-		err := r.row(ctx, s.d.lockWorkspace, workspaceID).Scan(&seq)
+		err := r.writeRow(ctx, &seq, s.d.lockWorkspace, workspaceID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("workspace %s: %w", workspaceID, store.ErrNotFound)
 		}

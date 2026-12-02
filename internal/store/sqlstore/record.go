@@ -759,7 +759,7 @@ func (c conn) Incr(ctx context.Context, table, col string, n int64, where ...sto
 		return 0, err
 	}
 	var out int64
-	err = c.row(ctx, "UPDATE "+m.name+" SET "+counter+" = "+counter+" + ? WHERE "+whereSQL+" RETURNING "+counter, append([]any{n}, args...)...).Scan(&out)
+	err = c.writeRow(ctx, &out, "UPDATE "+m.name+" SET "+counter+" = "+counter+" + ? WHERE "+whereSQL+" RETURNING "+counter, append([]any{n}, args...)...)
 	if !errors.Is(err, sql.ErrNoRows) {
 		return out, err
 	}
@@ -793,9 +793,9 @@ func (c conn) Incr(ctx context.Context, table, col string, n int64, where ...sto
 	if len(keys) == 0 {
 		return 0, m.notFound()
 	}
-	err = c.row(ctx, "INSERT INTO "+m.name+" ("+strings.Join(cols, ", ")+") VALUES ("+placeholders(len(cols))+
+	err = c.writeRow(ctx, &out, "INSERT INTO "+m.name+" ("+strings.Join(cols, ", ")+") VALUES ("+placeholders(len(cols))+
 		") ON CONFLICT ("+strings.Join(keys, ", ")+") DO UPDATE SET "+counter+" = "+m.name+"."+counter+" + excluded."+counter+guard+
-		" RETURNING "+counter, vals...).Scan(&out)
+		" RETURNING "+counter, vals...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, m.notFound()
 	}
