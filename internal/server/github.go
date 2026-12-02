@@ -121,19 +121,24 @@ func (s *Server) handleShowIntegrationWebhook(x *c) error {
 	if err != nil {
 		return err
 	}
-	state := githubStateOf(in.State)
-	secret, err := s.openHookSecret(state.HookSecret)
+	secret, err := s.openHookSecret(in.HookSecret)
 	if err != nil {
 		s.log.Warn("github: the hook secret cannot be opened with this install's secret; a new one is made", "integration", in.ID, "err", err)
 	}
 	if secret == "" {
 		secret = auth.Random(24)
-		if state.HookSecret, err = s.sealer.Seal(secret); err != nil {
+		sealed, err := s.sealer.Seal(secret)
+		if err != nil {
 			return err
 		}
-		raw := plainjson.Marshal(state)
-		if _, err := x.db.Update(x.ctx(), "integrations", map[string]any{"state": json.RawMessage(raw)}, store.Eq("id", in.ID)); err != nil {
+		// Only over the secret read: of two admins opening this at once,
+		// one makes it, and the other is asked to look again.
+		n, err := x.db.Update(x.ctx(), "integrations", map[string]any{"hook_secret": sealed}, store.Eq("id", in.ID), store.Eq("hook_secret", in.HookSecret))
+		if err != nil {
 			return err
+		}
+		if n == 0 {
+			return &engine.Error{Code: engine.CodeConflict, Message: "the hook secret was just made elsewhere; open this again"}
 		}
 	}
 	// The admin pastes it into GitHub, so it is shown to them: kept sealed,
@@ -160,7 +165,7 @@ func (s *Server) handleReceiveGitHubEvent(w http.ResponseWriter, r *http.Request
 		http.Error(w, "the body could not be read: "+err.Error(), http.StatusBadRequest)
 		return
 	}
-	secret, err := s.openHookSecret(githubStateOf(in.State).HookSecret)
+	secret, err := s.openHookSecret(in.HookSecret)
 	if err != nil {
 		s.log.Warn("github: the hook secret cannot be opened with this install's secret, so no call is taken until it is shown again", "integration", in.ID, "err", err)
 	}

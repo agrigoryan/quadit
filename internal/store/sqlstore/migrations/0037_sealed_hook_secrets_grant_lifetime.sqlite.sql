@@ -1,5 +1,6 @@
-UPDATE integrations SET state = json_set(state, '$.hook_secret', 'plain:' || json_extract(state, '$.hook_secret'))
-WHERE kind = 'github' AND json_valid(state) AND json_extract(state, '$.hook_secret') <> '';
+UPDATE integrations SET hook_secret = CASE json_extract(state, '$.hook_secret') WHEN '' THEN '' ELSE 'plain:' || json_extract(state, '$.hook_secret') END,
+    state = json_remove(state, '$.hook_secret')
+WHERE kind = 'github' AND json_valid(state) AND json_type(state, '$.hook_secret') = 'text';
 -- A person removed, suspended or disabled before this version left the
 -- tokens they made for agents working; from this version those end with
 -- them. The ones left over end now, as do those of an older archive when

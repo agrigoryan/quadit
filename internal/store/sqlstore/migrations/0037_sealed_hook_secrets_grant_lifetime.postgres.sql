@@ -1,5 +1,6 @@
-UPDATE integrations SET state = jsonb_set(state, '{hook_secret}', to_jsonb('plain:' || (state ->> 'hook_secret')))
-WHERE kind = 'github' AND state ->> 'hook_secret' <> '';
+UPDATE integrations SET hook_secret = CASE state ->> 'hook_secret' WHEN '' THEN '' ELSE 'plain:' || (state ->> 'hook_secret') END,
+    state = state - 'hook_secret'
+WHERE kind = 'github' AND jsonb_typeof(state -> 'hook_secret') = 'string';
 -- A person removed, suspended or disabled before this version left the
 -- tokens they made for agents working; from this version those end with
 -- them. The ones left over end now, as do those of an older archive when

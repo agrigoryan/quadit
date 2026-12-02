@@ -16,9 +16,10 @@ import (
 
 // TestUpgradeMarksHookSecretsPlainAndDatesGrants: before version 37 a
 // webhook's secret and a GitHub integration's hook secret were stored
-// plain. The upgrade marks each plain, for the server to seal when it
-// starts, and leaves none that is empty, and the rest of an integration's
-// state, as they were. An MCP client's pair is dated as granted when it was
+// plain, the latter in the state a sync writes. The upgrade marks each
+// plain, for the server to seal when it starts, moving the integration's
+// to a column of its own; it leaves none that is empty, and the rest of an
+// integration's state, as they were. An MCP client's pair is dated as granted when it was
 // made; an API token is not a grant. An archive from before comes out the
 // same.
 func TestUpgradeMarksHookSecretsPlainAndDatesGrants(t *testing.T) {
@@ -52,12 +53,13 @@ func TestUpgradeMarksHookSecretsPlainAndDatesGrants(t *testing.T) {
 				insert(in)
 				return in.ID
 			}
-			integrations := map[string]string{
-				integration("github", `{"hook_secret":"h00k","pulls_cursor":"x"}`): `{"hook_secret":"plain:h00k","pulls_cursor":"x"}`,
-				integration("github", `{"hook_secret":""}`):                        `{"hook_secret":""}`,
-				integration("github", `{"pulls_cursor":"y"}`):                      `{"pulls_cursor":"y"}`,
-				integration("github", ""):                                          `null`,
-				integration("other", `{"hook_secret":"h00k"}`):                     `{"hook_secret":"h00k"}`,
+			// The state each is left with, and its hook secret.
+			integrations := map[string][2]string{
+				integration("github", `{"hook_secret":"h00k","pulls_cursor":"x"}`): {`{"pulls_cursor":"x"}`, "plain:h00k"},
+				integration("github", `{"hook_secret":""}`):                        {`{}`, ""},
+				integration("github", `{"pulls_cursor":"y"}`):                      {`{"pulls_cursor":"y"}`, ""},
+				integration("github", ""):                                          {`null`, ""},
+				integration("other", `{"hook_secret":"h00k"}`):                     {`{"hook_secret":"h00k"}`, ""},
 			}
 			token := func(kind string, at int64) string {
 				tk := core.APIToken{ID: id.New(), WorkspaceID: ws.ID, UserID: owner.ID, Name: "t", TokenHash: id.New(), Prefix: "q", Kind: kind, CreatedBy: owner.ID, CreatedAt: at}
@@ -80,14 +82,17 @@ func TestUpgradeMarksHookSecretsPlainAndDatesGrants(t *testing.T) {
 					}
 				}
 			}
-			checkIntegrations := func(t *testing.T, want map[string]string) {
+			checkIntegrations := func(t *testing.T, want map[string][2]string) {
 				t.Helper()
-				for iid, state := range want {
+				for iid, w := range want {
 					var in core.Integration
 					if err := db.Get(ctx, &in, store.Eq("id", iid)); err != nil {
 						t.Fatal(err)
 					}
-					sameJSONAs(t, in.State, state)
+					sameJSONAs(t, in.State, w[0])
+					if in.HookSecret != w[1] {
+						t.Errorf("an integration's hook secret is %q, want %q", in.HookSecret, w[1])
+					}
 				}
 			}
 			checkTokens := func(t *testing.T, want map[string]int64) {
@@ -124,7 +129,7 @@ func TestUpgradeMarksHookSecretsPlainAndDatesGrants(t *testing.T) {
 					t.Fatal(err)
 				}
 				checkHooks(t, map[string]string{hid: "plain:old"})
-				checkIntegrations(t, map[string]string{iid: `{"hook_secret":"plain:older"}`})
+				checkIntegrations(t, map[string][2]string{iid: {`{}`, "plain:older"}})
 				checkTokens(t, map[string]int64{tid: 42})
 			})
 		})

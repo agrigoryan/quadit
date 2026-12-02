@@ -74,7 +74,6 @@ type Config struct {
 // State is what an integration remembers between passes.
 type State struct {
 	Since         string            `json:"since"`          // newest pull request update seen
-	HookSecret    string            `json:"hook_secret"`    // signs webhook calls
 	Heads         map[string]string `json:"heads"`          // pull request number -> head commit whose checks were read
 	Commented     map[string]bool   `json:"commented"`      // pull request number + task key
 	PendingChecks map[string]bool   `json:"pending_checks"` // pull requests whose checks have not finished

@@ -39,11 +39,11 @@ func TestHookSecretsAreKeptSealed(t *testing.T) {
 			if err := st.Get(ctx, &in, store.Eq("id", id)); err != nil {
 				t.Fatal(err)
 			}
-			var state struct {
-				HookSecret string `json:"hook_secret"`
+			// What a sync writes holds no secret: it cannot write an old one back.
+			if strings.Contains(string(in.State), "hook_secret") {
+				t.Errorf("an integration's state holds its hook secret: %s", in.State)
 			}
-			json.Unmarshal(in.State, &state)
-			return state.HookSecret
+			return in.HookSecret
 		}
 		sealed := func(t *testing.T, what, v, plain string) {
 			t.Helper()
@@ -71,7 +71,7 @@ func TestHookSecretsAreKeptSealed(t *testing.T) {
 		var shown struct{ URL, Secret string }
 		s.call(t, s.owner, "", "GET", w+"/integrations/"+in+"/webhook", nil, 200, &shown)
 		sealed(t, "a GitHub hook secret", stored("integrations", in), shown.Secret)
-		if _, err := st.Update(ctx, "integrations", M{"state": json.RawMessage(`{"hook_secret":"plain:older"}`)}, store.Eq("id", in)); err != nil {
+		if _, err := st.Update(ctx, "integrations", M{"hook_secret": "plain:older", "state": json.RawMessage(`{"since":"2026-11-30T00:00:00Z"}`)}, store.Eq("id", in)); err != nil {
 			t.Fatal(err)
 		}
 		gitHubSends := func(secret string) int {
@@ -97,6 +97,10 @@ func TestHookSecretsAreKeptSealed(t *testing.T) {
 		eventually(t, "the kept secrets to be sealed", func() bool {
 			return strings.HasPrefix(stored("webhooks", old), "v1:") && strings.HasPrefix(stored("integrations", in), "v1:")
 		})
+		var after core.Integration
+		if err := st.Get(ctx, &after, store.Eq("id", in)); err != nil || !strings.Contains(string(after.State), "2026-11-30") {
+			t.Errorf("sealing the hook secret changed what the integration keeps between syncs: %s (%v)", after.State, err)
+		}
 		s.call(t, s.owner, "", "GET", w+"/integrations/"+in+"/webhook", nil, 200, &shown)
 		if shown.Secret != "older" {
 			t.Errorf("the GitHub hook secret is shown as %q once sealed", shown.Secret)

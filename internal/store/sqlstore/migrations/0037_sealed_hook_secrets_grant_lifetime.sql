@@ -7,5 +7,8 @@ UPDATE api_tokens SET granted_at = created_at WHERE kind = 'oauth';
 -- with, are kept sealed with the install's secret, as the vault's are.
 -- SQL cannot seal, so the ones there are marked plain here, and the server
 -- seals what is marked when it starts (sealPlainHookSecrets). A restore of
--- an older archive marks its rows the same way.
+-- an older archive marks its rows the same way. An integration's moves out
+-- of what it keeps between syncs into a column of its own, which a sync
+-- does not write.
 UPDATE webhooks SET secret = 'plain:' || secret WHERE secret <> '';
+ALTER TABLE integrations ADD COLUMN hook_secret TEXT NOT NULL DEFAULT '';

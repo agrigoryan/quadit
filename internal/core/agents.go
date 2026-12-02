@@ -241,14 +241,18 @@ type Integration struct {
 	Config      json.RawMessage `json:"config,omitempty" db:"config,json"`
 	Secret      string          `json:"-" db:"secret"`
 	State       json.RawMessage `json:"-" db:"state,json"` // what the integration keeps between syncs
-	Active      bool            `json:"active" db:"active"`
-	LastSyncAt  int64           `json:"last_sync_at,omitempty" db:"last_sync_at,null"`
-	LastError   string          `json:"last_error,omitempty" db:"last_error"`
-	CreatedBy   string          `json:"created_by" db:"created_by"`
-	CreatedAt   int64           `json:"created_at" db:"created_at"`
-	UpdatedSeq  int64           `json:"updated_seq" db:"updated_seq"`
-	DeletedAt   int64           `json:"deleted_at,omitempty" db:"deleted_at,null"`
-	HasSecret   bool            `json:"has_secret"` // filled when read; not a column
+	// HookSecret signs what the other service calls with (GitHub's
+	// webhooks), sealed. It has a column of its own so that a sync, which
+	// writes State, never writes it.
+	HookSecret string `json:"-" db:"hook_secret"`
+	Active     bool   `json:"active" db:"active"`
+	LastSyncAt int64  `json:"last_sync_at,omitempty" db:"last_sync_at,null"`
+	LastError  string `json:"last_error,omitempty" db:"last_error"`
+	CreatedBy  string `json:"created_by" db:"created_by"`
+	CreatedAt  int64  `json:"created_at" db:"created_at"`
+	UpdatedSeq int64  `json:"updated_seq" db:"updated_seq"`
+	DeletedAt  int64  `json:"deleted_at,omitempty" db:"deleted_at,null"`
+	HasSecret  bool   `json:"has_secret"` // filled when read; not a column
 }
 
 // Secret is one entry of the vault: a key or a password that agents can use
