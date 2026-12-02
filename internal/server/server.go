@@ -144,7 +144,7 @@ type Server struct {
 	files   blob.Store     // where files go now
 	disk    blob.Store     // the local store, always there
 	sealer  *auth.Sealer   // encrypts secrets kept in the database
-	log     *slog.Logger   // cfg.Log
+	log     *slog.Logger   // cfg.Log, with each request's id (requestlog.go)
 	mux     *http.ServeMux // the API's routes, made by routes()
 	web     http.Handler   // the web app, when built in
 
@@ -202,7 +202,7 @@ func New(ctx context.Context, cfg Config, st store.Store, files blob.Store, seal
 	if cfg.TakePicture == nil {
 		cfg.TakePicture = picture.Take
 	}
-	s := &Server{cfg: cfg, st: st, eng: engine.New(st, sealer.Seal), hub: hub.New(), files: files, disk: files, sealer: sealer, log: cfg.Log,
+	s := &Server{cfg: cfg, st: st, eng: engine.New(st, sealer.Seal), hub: hub.New(), files: files, disk: files, sealer: sealer, log: slog.New(requestIDs{cfg.Log.Handler()}),
 		seen: map[string]int64{}, limits: newLimiter(), quit: make(chan struct{}), outbound: outbound.Client(cfg.PrivateNetworks), origin: originOf(cfg.BaseURL)}
 	s.eng.OnCommit = s.hub.Notify
 	s.settings = settings.New(st, sealer, cfg.Log, s.settingKinds())
@@ -581,7 +581,7 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, context.Canceled):
 		return // the caller went away
 	default:
-		s.log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+		s.log.ErrorContext(r.Context(), "request failed", "method", r.Method, "path", r.URL.Path, "err", err)
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
@@ -981,26 +981,30 @@ func (s *Server) audit(r *http.Request, workspaceID string, actor core.User, act
 	}
 }
 
-// Handler returns the server's HTTP handler. Around every request it
-// compresses the answer when it can, sets the security headers, refuses a
-// write a browser sent from another site's page (refuseOtherPages), turns
-// a panic into a 500, and counts the request for /metrics. The API, files,
+// Handler returns the server's HTTP handler. Around every request it gives
+// it an id (requestlog.go), compresses the answer when it can, sets the
+// security headers, refuses a write a browser sent from another site's page
+// (refuseOtherPages), turns a panic into a 500, counts the request for
+// /metrics and writes its line in the log. The API, files,
 // MCP, OAuth, hooks and monitoring go to the routes; any other path is the
 // web app's, or not found when it is not built in.
 func (s *Server) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
+		r = withRequestID(w, r)
 		w, done := compressed(w, r)
 		defer done()
 		rec := &recorder{ResponseWriter: w, status: 200}
 		defer func() {
 			if p := recover(); p != nil {
-				s.log.Error("panic", "path", r.URL.Path, "panic", p, "stack", string(debug.Stack()))
+				s.log.ErrorContext(r.Context(), "panic", "path", r.URL.Path, "panic", p, "stack", string(debug.Stack()))
 				if !rec.wrote {
 					s.fail(rec, r, errors.New("panic"))
 				}
 			}
-			s.stats.observe(r, rec.status, time.Since(start))
+			took := time.Since(start)
+			s.stats.observe(r, rec.status, took)
+			s.logRequest(r, rec, took)
 		}()
 		h := rec.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
@@ -1045,11 +1049,13 @@ func (s *Server) servedByMux(r *http.Request) bool {
 	return pattern != ""
 }
 
-// recorder notes the status of an answer, for the metrics, and whether
-// anything was written yet, so a panic is answered only when nothing was.
+// recorder notes the status and size of an answer, for the metrics and
+// the log, and whether anything was written yet, so a panic is answered
+// only when nothing was.
 type recorder struct {
 	http.ResponseWriter
 	status int
+	size   int64
 	wrote  bool
 }
 
@@ -1060,7 +1066,9 @@ func (r *recorder) WriteHeader(code int) {
 
 func (r *recorder) Write(b []byte) (int, error) {
 	r.wrote = true
-	return r.ResponseWriter.Write(b)
+	n, err := r.ResponseWriter.Write(b)
+	r.size += int64(n)
+	return n, err
 }
 
 func (r *recorder) Flush() {

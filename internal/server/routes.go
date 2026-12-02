@@ -190,6 +190,7 @@ func (s *Server) handleShowMetrics(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, "quadit_http_requests_total{method=%q,status=%q} %d\n", method, class, s.stats.requests[k])
 	}
 	fmt.Fprintf(w, "# TYPE quadit_http_request_seconds_total counter\nquadit_http_request_seconds_total %.3f\n", s.stats.seconds)
+	s.stats.writeTook(w)
 	if !s.stats.started.IsZero() {
 		fmt.Fprintf(w, "# TYPE quadit_uptime_seconds gauge\nquadit_uptime_seconds %.0f\n", time.Since(s.stats.started).Seconds())
 	}
