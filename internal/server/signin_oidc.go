@@ -11,6 +11,7 @@ import (
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
+	"golang.org/x/sync/singleflight"
 )
 
 // oidcSignIn is sign-in with an OpenID Connect provider. Google is one
@@ -37,24 +38,46 @@ func (p oidcSignIn) Configured(cfg *oauthSetting) bool {
 	return cfg.Issuer != ""
 }
 
+// What has been read of each provider's published configuration, by
+// issuer, and the reads under way.
 var (
 	oidcMu        sync.Mutex
 	oidcProviders = map[string]*oidc.Provider{}
+	oidcReads     singleflight.Group
 )
 
-// oidcProvider reads a provider's published configuration, once.
+// oidcProvider reads a provider's published configuration, once. One read
+// of an issuer runs at a time, and whoever asks meanwhile waits for its
+// answer, or until their own ctx ends; a read of one issuer holds up no
+// other. A read that fails is not kept: the next sign-in tries again.
 func oidcProvider(ctx context.Context, issuer string) (*oidc.Provider, error) {
 	oidcMu.Lock()
-	defer oidcMu.Unlock()
-	if p, ok := oidcProviders[issuer]; ok {
+	p, ok := oidcProviders[issuer]
+	oidcMu.Unlock()
+	if ok {
 		return p, nil
 	}
-	p, err := oidc.NewProvider(context.WithoutCancel(ctx), issuer)
-	if err != nil {
-		return nil, fmt.Errorf("cannot read %s: %w", issuer, err)
+	read := oidcReads.DoChan(issuer, func() (any, error) {
+		// Not cut off by the first asker's ctx ending: others may wait for
+		// it. The client in ctx bounds how long it may take.
+		p, err := oidc.NewProvider(context.WithoutCancel(ctx), issuer)
+		if err != nil {
+			return nil, err
+		}
+		oidcMu.Lock()
+		oidcProviders[issuer] = p
+		oidcMu.Unlock()
+		return p, nil
+	})
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case res := <-read:
+		if res.Err != nil {
+			return nil, fmt.Errorf("cannot read %s: %w", issuer, res.Err)
+		}
+		return res.Val.(*oidc.Provider), nil
 	}
-	oidcProviders[issuer] = p
-	return p, nil
 }
 
 func (p oidcSignIn) Endpoint(ctx context.Context, cfg oauthSetting) (oauth2.Endpoint, []string, error) {
