@@ -62,7 +62,10 @@ func (s *Server) handleRegisterOAuthClient(x *c) error {
 		Name         string   `json:"client_name"`
 		RedirectURIs []string `json:"redirect_uris"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(x.w, x.r.Body, 1<<16)).Decode(&b); err != nil {
+	if err := s.smallBody(x.w, x.r, 1<<16); err != nil {
+		return errBad("the registration: %v", err)
+	}
+	if err := json.NewDecoder(x.r.Body).Decode(&b); err != nil {
 		return errBad("send the client's name and redirect_uris as JSON")
 	}
 	if len(b.RedirectURIs) == 0 {
@@ -283,6 +286,9 @@ func (s *Server) handleShowConsentPage(x *c) error {
 // client with a one-time code.
 func (s *Server) handleAnswerConsentPage(x *c) error {
 	ctx := x.ctx()
+	if err := s.smallBody(x.w, x.r, 1<<16); err != nil {
+		return errBad("the form: %v", err)
+	}
 	if err := x.r.ParseForm(); err != nil {
 		return errBad("bad form")
 	}
@@ -370,6 +376,10 @@ func (s *Server) handleIssueOAuthToken(w http.ResponseWriter, r *http.Request) {
 		}
 		w.WriteHeader(status)
 		json.NewEncoder(w).Encode(map[string]string{"error": code, "error_description": desc})
+	}
+	if err := s.smallBody(w, r, 1<<16); err != nil {
+		fail("invalid_request", "the form: "+err.Error())
+		return
 	}
 	if err := r.ParseForm(); err != nil {
 		fail("invalid_request", "send a form")

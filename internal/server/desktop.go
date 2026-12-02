@@ -90,6 +90,9 @@ func (s *Server) handleApproveDesktopSignIn(x *c) error {
 	if s.sentFrom(x.r) != fromOwnPage {
 		return s.showDesktopPage(x, http.StatusForbidden, desktopRefused)
 	}
+	if err := s.smallBody(x.w, x.r, 1<<16); err != nil {
+		return s.showDesktopPage(x, http.StatusBadRequest, desktopNotValid)
+	}
 	if err := x.r.ParseForm(); err != nil {
 		return s.showDesktopPage(x, http.StatusBadRequest, desktopNotValid)
 	}

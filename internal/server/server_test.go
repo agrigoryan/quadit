@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -425,4 +428,28 @@ func TestAnAdminWhoMayOnlyReadStartsNothing(t *testing.T) {
 		}
 		s.call(t, nil, ro.Token, "DELETE", "/api/v1/w/-/invites/"+some, nil, 403, nil)
 	})
+}
+
+// TestAStalledBodyDoesNotHoldAPublicRoute: a caller who sends the headers
+// of a sign-in, a token request or a client registration and then stalls
+// partway through the body is cut off after a while, rather than keep the
+// connection without end.
+func TestAStalledBodyDoesNotHoldAPublicRoute(t *testing.T) {
+	t.Parallel()
+	s := newSiteWith(t, testdb.SQLite(t), func(cfg *server.Config) { cfg.BodyWait = 200 * time.Millisecond })
+	host := strings.TrimPrefix(s.url, "http://")
+	for path, kind := range map[string]string{"/api/v1/auth/login": "application/json", "/oauth/token": "application/x-www-form-urlencoded",
+		"/oauth/register": "application/json"} {
+		conn, err := net.Dial("tcp", host)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(conn, "POST %s HTTP/1.1\r\nHost: %s\r\nContent-Type: %s\r\nContent-Length: 100\r\n\r\n{\"a", path, host, kind)
+		conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+		_, err = io.ReadAll(conn)
+		conn.Close()
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			t.Errorf("%s waited on a stalled body for 5 seconds", path)
+		}
+	}
 }

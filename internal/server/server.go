@@ -69,6 +69,7 @@
 package server
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -114,6 +115,9 @@ type Config struct {
 	// a time (checking a password, a preview, a picture) before it is told
 	// the server is busy. Zero means busyWait.
 	BusyWait time.Duration
+	// BodyWait is how long a caller who is not signed in has to send the
+	// body of a request (smallBody). Zero means bodyWait.
+	BodyWait time.Duration
 	Version  string       // shown in /me, openapi.json and the metrics
 	Log      *slog.Logger // nil means slog.Default()
 	// PrivateNetworks are the networks off the public internet the server
@@ -510,11 +514,41 @@ func (x *c) body(v any) error {
 	if x.sess != nil && !saysJSON(x.r) {
 		return errBad("request body: send it as JSON, with Content-Type: application/json")
 	}
+	if x.user.ID == "" {
+		if err := x.s.smallBody(x.w, x.r, 1<<20); err != nil {
+			return errBad("request body: %v", err)
+		}
+	}
 	dec := json.NewDecoder(http.MaxBytesReader(x.w, x.r.Body, 16<<20))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		return errBad("request body: %s", engine.PlainJSON(err))
 	}
+	return nil
+}
+
+// bodyWait is how long a caller who is not signed in has to send a
+// request's body (Config.BodyWait).
+const bodyWait = 10 * time.Second
+
+// smallBody reads the whole body of a request anyone may send (a sign-in,
+// a token request), of at most limit bytes, within BodyWait, and puts it
+// back to be read again. The server's other timeouts do not cover a body:
+// without this, a caller who sends the headers and stalls partway through
+// would hold the connection, and its handler, without end. The deadline is
+// lifted once the body is in, so the work after it takes as long as it
+// takes; a body not in by then fails, and the connection closes after the
+// answer.
+func (s *Server) smallBody(w http.ResponseWriter, r *http.Request, limit int64) error {
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Now().Add(cmp.Or(s.cfg.BodyWait, bodyWait))) // not on every connection (one in process)
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+	if err != nil {
+		w.Header().Set("Connection", "close")
+		return err
+	}
+	_ = rc.SetReadDeadline(time.Time{})
+	r.Body = io.NopCloser(bytes.NewReader(raw))
 	return nil
 }
 
