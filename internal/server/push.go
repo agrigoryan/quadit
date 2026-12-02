@@ -88,7 +88,34 @@ func (s *Server) handleSubscribeToPush(x *c) error {
 	if err := s.st.Upsert(x.ctx(), sub, "endpoint"); err != nil {
 		return err
 	}
+	if err := s.keepNewestPushSubscriptions(x.ctx(), x.user.ID); err != nil {
+		return err
+	}
 	return x.json(201, map[string]any{"ok": true})
+}
+
+// pushBrowsersEach is how many browsers one person may have push on in.
+// Each is sent every notification, so without a cap one account could make
+// the server send without end; past it the one subscribed longest ago is
+// forgotten, as a browser rarely says when it is gone.
+const pushBrowsersEach = 20
+
+// keepNewestPushSubscriptions forgets a person's subscriptions beyond
+// pushBrowsersEach, oldest first.
+func (s *Server) keepNewestPushSubscriptions(ctx context.Context, userID string) error {
+	var subs []core.PushSubscription
+	if err := s.st.List(ctx, &subs, store.Q{Where: []store.Cond{store.Eq("user_id", userID)}, Order: "-created_at,-id"}); err != nil {
+		return err
+	}
+	if len(subs) <= pushBrowsersEach {
+		return nil
+	}
+	old := make([]string, 0, len(subs)-pushBrowsersEach)
+	for _, sub := range subs[pushBrowsersEach:] {
+		old = append(old, sub.ID)
+	}
+	_, err := s.st.Delete(ctx, "push_subscriptions", store.In("id", old))
+	return err
 }
 
 // handleUnsubscribeFromPush forgets a browser of the caller's.
