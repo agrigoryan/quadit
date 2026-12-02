@@ -7,9 +7,12 @@ What changed in each release of Quadit, newest first. The format follows [Keep a
 ### Added
 
 - The new-task window takes files and links: the paperclip beside Create (or a paste or a drop on the description) uploads files at once, "Add link" adds a web address, and both show as chips to take off before creating. Create waits for files still uploading. The task is made with them in one change: `task.create` takes `attachments: [{file}]` and `links: [{url, title}]`, and `quadit new` takes `file=PATH` and `link=URL`, each repeatable ([writing](docs/agents.md#writing)). The agent surface is 3.5, only adding.
+- An agent can look at the files on its tasks: `quadit download FILE` (the file's id, or the address `quadit show` prints) saves a file in the current folder under its own name, never over another (`out=PATH` names the file to write), and `preview=1` saves the small preview of an image or a clip. It reads only from the server the agent is connected to, through the agent's saved login, and refuses an address on another host. Over MCP, the tool `file_view` shows an image or a clip's sheet of stills as a picture, a text file as its text (the start of a long one), and anything else as its details. The skill tells an agent to look at a screenshot, mockup or log on a task before acting on it ([reading](docs/agents.md#reading)). The agent surface is 3.6, only adding.
+- MCP tools say whether they only read or may change what is there (`readOnlyHint`, `destructiveHint`), so a client can let reads through without asking.
 
 ### Fixed
 
+- The MCP tool `change` passes on what the server warns about a change (a page edit that took away the words a comment thread was on), says a dry run of a list of changes as what would be accepted instead of as made, and carries an `approval` given beside a list onto each change without its own (each change of a list may also carry its own).
 - A file is attached, on a task, a comment, a decision or a page, only by whoever uploaded it, by an admin who may read every project (unless it is on a page hidden from them), or from a template that holds it: another's upload is answered as not there, so a file's id learned elsewhere does not show it to more people. A template takes only files its maker may attach.
 
 ## [0.11.0] - 2026-12-01
