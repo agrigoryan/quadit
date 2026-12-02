@@ -114,3 +114,32 @@ func TestUpgradeAndBack(t *testing.T) {
 		t.Fatalf("the data after going back: %v", err)
 	}
 }
+
+// TestConnectionsAreKeptForTheNextBurst: connections a burst of requests
+// opened stay open for the next, up to idleConns.
+func TestConnectionsAreKeptForTheNextBurst(t *testing.T) {
+	base := os.Getenv("QUADIT_TEST_POSTGRES")
+	if base == "" {
+		t.Skip("QUADIT_TEST_POSTGRES is not set")
+	}
+	ctx := context.Background()
+	db, err := openPool(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var held []*sql.Conn
+	for range idleConns {
+		c, err := db.Conn(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		held = append(held, c)
+	}
+	for _, c := range held {
+		c.Close()
+	}
+	if s := db.Stats(); s.Idle != idleConns || s.MaxOpenConnections != 0 {
+		t.Fatalf("%d kept idle, open limit %d", s.Idle, s.MaxOpenConnections)
+	}
+}

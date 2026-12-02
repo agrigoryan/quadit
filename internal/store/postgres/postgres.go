@@ -12,6 +12,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -33,7 +34,7 @@ func Before(database string, version int) string {
 // OpenAt is Open stopping at a schema version (0 = the newest), which
 // stands in for an older binary.
 func OpenAt(ctx context.Context, url string, upTo int) (*sqlstore.Store, error) {
-	db, err := sql.Open("pgx", url)
+	db, err := openPool(url)
 	if err != nil {
 		return nil, fmt.Errorf("postgres: %w", err)
 	}
@@ -58,7 +59,7 @@ func OpenAt(ctx context.Context, url string, upTo int) (*sqlstore.Store, error) 
 		if cerr == nil {
 			fmt.Fprintf(os.Stderr, "quadit: upgrading the database from version %d to %d; a copy of it as it was is the database %q\n", cur, latest, name)
 		}
-		if db, err = sql.Open("pgx", url); err != nil {
+		if db, err = openPool(url); err != nil {
 			return nil, fmt.Errorf("postgres: %w", err)
 		}
 		st = sqlstore.New(db, sqlstore.Postgres)
@@ -71,6 +72,31 @@ func OpenAt(ctx context.Context, url string, upTo int) (*sqlstore.Store, error) 
 		return listen(ctx, url, each)
 	})
 	return st, nil
+}
+
+// The connections kept open while idle, and how long one stays unused
+// before it is closed. Go's default keeps 2: a server that answers a burst
+// of requests would otherwise open and close a connection for most of
+// them, each costing Postgres a process.
+const (
+	idleConns    = 20
+	idleConnTime = 5 * time.Minute
+)
+
+// openPool opens the pool of connections to the database at url. It sets
+// no limit on the connections open at once: each write holds one while it
+// waits for its workspace's write lock, so a limit could be taken up
+// entirely by waiting writes, and the code that holds the lock would wait
+// for good for a connection to do anything outside its transaction.
+// Postgres's own max_connections is the limit.
+func openPool(url string) (*sql.DB, error) {
+	db, err := sql.Open("pgx", url)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxIdleConns(idleConns)
+	db.SetConnMaxIdleTime(idleConnTime)
+	return db, nil
 }
 
 // maintenance connects to the server's own "postgres" database, from where
