@@ -6,10 +6,12 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import type { Fetch } from "@/main/probe";
 
-// The most GitHub gives in one page: the server's releases, and their
-// pre-releases, come between the desktop app's, and the newest desktop
-// release must be among those read.
+// The most GitHub gives in one page. The server's releases, and their
+// pre-releases, come between the desktop app's: the pages after it are read
+// too, up to RELEASES_PAGES, until one holds a desktop release.
 export const RELEASES_API = "https://api.github.com/repos/agrigoryan/quadit/releases?per_page=100";
+const RELEASES_PER_PAGE = 100;
+const RELEASES_PAGES = 5;
 const TAG_PREFIX = "desktop-v";
 /** Where the project's releases are: the only pages the update notice opens. */
 const RELEASES_PAGE = "https://github.com/agrigoryan/quadit/releases/";
@@ -44,16 +46,25 @@ interface GitHubRelease {
  * app that is not one itself, so a beta hears of the next beta.
  */
 export function newerRelease(releases: readonly GitHubRelease[], current: string): Release | null {
-  const takesPreReleases = isPreRelease(current);
   let best: Release | null = null;
+  for (const release of desktopReleases(releases, current)) {
+    if (compareVersions(release.version, best?.version ?? current) > 0) best = release;
+  }
+  return best;
+}
+
+/** The published desktop releases an app at `current` may take: no drafts, and pre-releases only for a pre-release. */
+function desktopReleases(releases: readonly GitHubRelease[], current: string): Release[] {
+  const takesPreReleases = isPreRelease(current);
+  const found: Release[] = [];
   for (const release of releases) {
     if (release.draft === true || (release.prerelease === true && !takesPreReleases)) continue;
     if (typeof release.tag_name !== "string" || !release.tag_name.startsWith(TAG_PREFIX)) continue;
     const version = release.tag_name.slice(TAG_PREFIX.length);
     if (!parseVersion(version) || typeof release.html_url !== "string" || !isReleasePage(release.html_url)) continue;
-    if (compareVersions(version, best?.version ?? current) > 0) best = { version, url: release.html_url };
+    found.push({ version, url: release.html_url });
   }
-  return best;
+  return found;
 }
 
 /**
@@ -140,18 +151,13 @@ export class UpdateWatch {
 
   private async checkIfDue() {
     if (Date.now() - this.remembered.checkedAt < DAY_MS) return;
-    let releases: GitHubRelease[];
-    try {
-      const response = await this.fetcher(RELEASES_API, {
-        headers: { Accept: "application/vnd.github+json" },
-        signal: AbortSignal.timeout(15_000),
-      });
-      if (!response.ok) return;
-      releases = (await response.json()) as GitHubRelease[];
-    } catch {
-      return; // Offline or GitHub is down: nothing to say.
-    }
-    const latest = newerRelease(Array.isArray(releases) ? releases : [], this.current);
+    const releases = await this.readReleases();
+    if (!releases) return; // Offline or GitHub is down: nothing to say, and what was known stays.
+    // Releases come newest first: once a page holds a desktop release, the pages after it hold older ones.
+    // With none among those read, the release known from before stays.
+    const latest = desktopReleases(releases, this.current).length
+      ? newerRelease(releases, this.current)
+      : this.remembered.latest;
     this.remembered = { ...this.remembered, checkedAt: Date.now(), latest };
     this.onNews(this.available);
     if (latest && latest.version !== this.remembered.told) {
@@ -163,6 +169,28 @@ export class UpdateWatch {
     } catch {
       // Not remembered: the next start checks again, which is harmless.
     }
+  }
+
+  /** GitHub's releases, newest first, page after page until one holds a desktop release; null if a page could not be read. */
+  private async readReleases(): Promise<GitHubRelease[] | null> {
+    const releases: GitHubRelease[] = [];
+    for (let page = 1; page <= RELEASES_PAGES; page++) {
+      let answer: unknown;
+      try {
+        const response = await this.fetcher(page === 1 ? RELEASES_API : `${RELEASES_API}&page=${page}`, {
+          headers: { Accept: "application/vnd.github+json" },
+          signal: AbortSignal.timeout(15_000),
+        });
+        if (!response.ok) return null;
+        answer = await response.json();
+      } catch {
+        return null;
+      }
+      if (!Array.isArray(answer)) return null;
+      releases.push(...(answer as GitHubRelease[]));
+      if (answer.length < RELEASES_PER_PAGE || desktopReleases(answer, this.current).length) break;
+    }
+    return releases;
   }
 }
 

@@ -138,4 +138,65 @@ describe("UpdateWatch", () => {
     // Once the app is that version, there is nothing to say.
     expect(new UpdateWatch(file, "0.2.0", fetcher, news, tell).available).toBeNull();
   });
+  /** A fetcher answering GitHub's pages of releases, the first page first; asked for one past the last, it fails. */
+  function paged(pages: object[][]): { asked: string[]; fetcher: Fetch } {
+    const asked: string[] = [];
+    const fetcher: Fetch = async (url) => {
+      asked.push(url);
+      const page = Number(new URL(url).searchParams.get("page") ?? "1");
+      const answer = pages[page - 1];
+      return answer ? Response.json(answer) : new Response("gone", { status: 500 });
+    };
+    return { asked, fetcher };
+  }
+
+  const servers = (from: number, count: number) => Array.from({ length: count }, (_, i) => release(`v1.${from + i}.0`));
+
+  it("reads the next pages until one holds a desktop release, and no further", async () => {
+    const { file, news, tell } = setUp([]);
+    const { asked, fetcher } = paged([
+      servers(0, 100),
+      servers(100, 100),
+      [...servers(200, 10), release("desktop-v0.3.0"), ...servers(210, 89)],
+      [release("desktop-v0.2.0")],
+    ]);
+    const watch = new UpdateWatch(file, "0.1.0", fetcher, news, tell);
+    watch.start();
+    await vi.waitFor(() => expect(tell).toHaveBeenCalledTimes(1));
+    watch.stop();
+    expect(asked).toEqual([RELEASES_API, `${RELEASES_API}&page=2`, `${RELEASES_API}&page=3`]);
+    expect(watch.available?.version).toBe("0.3.0");
+  });
+
+  it("reads five pages at most", async () => {
+    const { file, news, tell } = setUp([]);
+    const { asked, fetcher } = paged(Array.from({ length: 8 }, (_, i) => servers(i * 100, 100)));
+    const watch = new UpdateWatch(file, "0.1.0", fetcher, news, tell);
+    watch.start();
+    await vi.waitFor(() => expect(asked).toHaveLength(5));
+    await new Promise((settle) => setTimeout(settle, 20));
+    watch.stop();
+    expect(asked).toHaveLength(5);
+  });
+
+  it("keeps what it knew when a check fails or finds no desktop release", async () => {
+    const { file, news, tell } = setUp([]);
+    writeFileSync(
+      file,
+      JSON.stringify({
+        checkedAt: 0,
+        latest: { version: "0.2.0", url: "https://github.com/agrigoryan/quadit/releases/tag/desktop-v0.2.0" },
+        told: "0.2.0",
+      }),
+    );
+    for (const pages of [[servers(0, 100)], [servers(0, 3)]]) {
+      const { asked, fetcher } = paged(pages);
+      const watch = new UpdateWatch(file, "0.1.0", fetcher, news, tell);
+      watch.start();
+      await vi.waitFor(() => expect(asked.length).toBeGreaterThan(0));
+      await new Promise((settle) => setTimeout(settle, 20));
+      watch.stop();
+      expect(watch.available?.version).toBe("0.2.0");
+    }
+  });
 });
