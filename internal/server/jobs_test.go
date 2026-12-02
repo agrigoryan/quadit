@@ -76,3 +76,29 @@ func TestALongJobKeepsItsClaim(t *testing.T) {
 		}
 	})
 }
+
+// TestAJobRenewedMeanwhileIsNotClaimedAgain: a worker that read a job when
+// its claim had run out does not claim it once the worker holding it has
+// renewed the claim.
+func TestAJobRenewedMeanwhileIsNotClaimedAgain(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := &Server{st: testdb.SQLite(t), log: slog.New(slog.DiscardHandler)}
+	now := time.Now()
+	read := core.Job{ID: id.New(), Kind: "no such kind", RunAt: now.UnixMilli(), Attempts: 1, ClaimedBy: "holder",
+		ClaimedUntil: now.Add(-time.Second).UnixMilli(), CreatedAt: now.UnixMilli()}
+	if err := s.st.Insert(ctx, read); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.st.Update(ctx, "jobs", map[string]any{"claimed_until": now.Add(time.Minute).UnixMilli()}, store.Eq("id", read.ID)); err != nil {
+		t.Fatal(err)
+	}
+	s.runJob(ctx, "late reader", read)
+	var j core.Job
+	if err := s.st.Get(ctx, &j, store.Eq("id", read.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if j.ClaimedBy != "holder" || j.DoneAt != 0 {
+		t.Fatalf("the job is %+v: another worker claimed it from its holder", j)
+	}
+}

@@ -94,8 +94,12 @@ func (s *Server) runJobs(ctx context.Context, lane store.Cond) {
 // that holds the claim at the end records it: one whose claim was taken
 // over leaves the outcome to the worker that took it.
 func (s *Server) runJob(ctx context.Context, worker string, j core.Job) {
-	n, err := s.st.Update(ctx, "jobs", map[string]any{"claimed_by": worker, "claimed_until": time.Now().Add(jobClaim).UnixMilli(), "attempts": j.Attempts + 1},
-		store.Eq("id", j.ID), store.Eq("attempts", j.Attempts), store.Null("done_at"))
+	// Claimed only if no claim holds it now: its holder may have renewed
+	// one that had run out when it was read.
+	now := time.Now()
+	n, err := s.st.Update(ctx, "jobs", map[string]any{"claimed_by": worker, "claimed_until": now.Add(jobClaim).UnixMilli(), "attempts": j.Attempts + 1},
+		store.Eq("id", j.ID), store.Eq("attempts", j.Attempts), store.Null("done_at"),
+		store.Either(store.Null("claimed_until"), store.Lte("claimed_until", now.UnixMilli())))
 	if err != nil || n != 1 {
 		return // another worker claimed it first, or the claim did not take: it is tried again
 	}
