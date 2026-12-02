@@ -23,8 +23,8 @@ type sourceArgs struct {
 	ID string `json:"id"`
 	// Root is the page the repository's files appear under. Leave it out on
 	// create to have one made, named by Title.
-	Root   string      `json:"root"`
-	Title  string      `json:"title"`
+	Root  string `json:"root"`
+	Title string `json:"title"`
 	// Repo is an https or ssh address git can clone; an install admin may
 	// also give a path on the server, or a host on a private network.
 	Repo   Opt[string] `json:"repo"`
