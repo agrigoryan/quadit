@@ -133,7 +133,7 @@ func (s *Server) runJob(ctx context.Context, worker string, j core.Job) {
 // third of the way into each claim, so a job that takes longer than a
 // claim lasts is not taken over and run again by another worker. When the
 // claim is lost all the same (renewals failed until it ran out, and
-// another worker took the job), work's context is cancelled.
+// another worker took the job), work's context is canceled.
 func (s *Server) whileClaimed(ctx context.Context, worker, jobID string, claim time.Duration, work func(context.Context) error) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()

@@ -550,7 +550,7 @@ func TestBackgroundWorkThatPanicsIsSkipped(t *testing.T) {
 	fired := st.faults.arm(fault{op: "insert", table: "jobs", times: 1, panics: true})
 	s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Dock crane", "assignee": bea})
 	eventually(t, "the dispatcher to meet the fault", func() bool { return fired() == 1 })
-	s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Harbour lights", "assignee": bea})
+	s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Harbor lights", "assignee": bea})
 	eventually(t, "the next inbox item to be queued", func() bool { return jobs() == 1 })
 
 	item := id.New()

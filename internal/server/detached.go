@@ -13,7 +13,7 @@ import (
 const detachedLimit = 2 * time.Minute
 
 // detached is the work requests left running after their answer. Run waits
-// for it before it returns, having cancelled it; the caller of Run bounds
+// for it before it returns, having canceled it; the caller of Run bounds
 // how long that may be.
 type detached struct {
 	mu       sync.Mutex
