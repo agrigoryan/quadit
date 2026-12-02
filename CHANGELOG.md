@@ -4,6 +4,14 @@ What changed in each release of Quadit, newest first. The format follows [Keep a
 
 ## [Unreleased]
 
+### Added
+
+- The new-task window takes files and links: the paperclip beside Create (or a paste or a drop on the description) uploads files at once, "Add link" adds a web address, and both show as chips to take off before creating. Create waits for files still uploading. The task is made with them in one change: `task.create` takes `attachments: [{file}]` and `links: [{url, title}]`, and `quadit new` takes `file=PATH` and `link=URL`, each repeatable ([writing](docs/agents.md#writing)). The agent surface is 3.5, only adding.
+
+### Fixed
+
+- A file is attached only by whoever uploaded it, on a task, a comment, a decision or a page: another's upload is answered as not there, so a file's id learned elsewhere does not show it to more people.
+
 ## [0.11.0] - 2026-12-01
 
 The server upgrades its database when it starts (migrations 0035 and 0036), copying it first. 0036 adds the workspace's own emoji. 0035 gives epics a priority and lets comments, links and inbox items be on an epic; on SQLite it makes the comments and links tables again, with every row kept. The events of epics and their milestones, which were the project's, become the epic's own timeline (`scope_type: epic`).
