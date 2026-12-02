@@ -123,36 +123,49 @@ func (s *Store) Load(ctx context.Context, table string, rows []map[string]any) e
 }
 
 // Load inserts rows produced by Dump. In a conn bound to a workspace, a
-// row of a workspace table is put in that workspace whatever it says.
+// row of a workspace table is put in that workspace whatever it says. The
+// rows go in loadRowsPerInsert to a statement.
 func (c conn) Load(ctx context.Context, table string, rows []map[string]any) error {
 	m, err := metaNamed(table)
 	if err != nil {
 		return err
 	}
-	for _, row := range rows {
-		if _, hasID := m.byCol["id"]; hasID && row["id"] == nil {
-			// A row from before its table had ids (listeners, before
-			// version 38) is given one, as a row made today is.
-			row = maps.Clone(row)
-			row["id"] = id.New()
-		}
-		args, err := loadArgs(m, table, row)
-		if err != nil {
-			return err
-		}
-		if c.workspaceID != "" && !m.table.Global {
-			for i := range m.fields {
-				if m.fields[i].col == "workspace_id" {
-					args[i] = c.workspaceID
+	row := "(" + placeholders(len(m.fields)) + ")"
+	for batch := range slices.Chunk(rows, loadRowsPerInsert) {
+		values := make([]string, 0, len(batch))
+		args := make([]any, 0, len(batch)*len(m.fields))
+		for _, r := range batch {
+			if _, hasID := m.byCol["id"]; hasID && r["id"] == nil {
+				// A row from before its table had ids (listeners, before
+				// version 38) is given one, as a row made today is.
+				r = maps.Clone(r)
+				r["id"] = id.New()
+			}
+			rowArgs, err := loadArgs(m, table, r)
+			if err != nil {
+				return err
+			}
+			if c.workspaceID != "" && !m.table.Global {
+				for i := range m.fields {
+					if m.fields[i].col == "workspace_id" {
+						rowArgs[i] = c.workspaceID
+					}
 				}
 			}
+			values = append(values, row)
+			args = append(args, rowArgs...)
 		}
-		if _, err := c.exec(ctx, "INSERT INTO "+m.name+" ("+m.cols+") VALUES ("+placeholders(len(args))+")", args...); err != nil {
+		if _, err := c.exec(ctx, "INSERT INTO "+m.name+" ("+m.cols+") VALUES "+strings.Join(values, ", "), args...); err != nil {
 			return fmt.Errorf("%s: %w", table, err)
 		}
 	}
 	return nil
 }
+
+// loadRowsPerInsert is how many rows Load puts in one statement: few
+// enough that the values of the widest table stay well within what either
+// database takes in one statement.
+const loadRowsPerInsert = 100
 
 // Overwrite sets the matching rows to what an archive row says, column by
 // column. The columns named in keep are left as they are now: a row's place
