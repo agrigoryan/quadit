@@ -312,6 +312,34 @@ describe("the tabs of one workspace", () => {
     expect(a.state().collections.sessions.s1).toMatchObject({ steps: [step], stop_requested_at: 5 });
   });
 
+  it("lets a run it could not read again wait for the next event about it, whether refused or unreachable", async () => {
+    const run = { id: "s1", task_id: "t1", agent_id: "a1", state: "running", steps: [], started_at: 1, updated_seq: 10 };
+    const session = (seq: number, data: FeedEvent["data"]): FeedEvent => ({
+      ...retitle(seq, "s1", ""),
+      type: "session.updated",
+      entity_type: "session",
+      data,
+    });
+    server.get(OPEN_PART, copy({ sessions: [run] }));
+    server.get(`${W}/list/sessions?task=t1`, refuse(500, "the server broke"));
+    const a = await openLeader();
+    const stamped = (seq: number) => ({
+      results: [{ events: [session(seq, { changes: { stop_requested_at: { from: null, to: 5 } } })] }],
+    });
+    server.post(CHANGES, stamped(12));
+    await a.mutate({ type: "session.stop", args: { id: "s1" } });
+    a.stream.events(session(11, { appended: { steps: [{ tool: "Bash", text: "one" }] } }));
+    await settle();
+    expect(a.state().collections.sessions.s1).toMatchObject({ stop_requested_at: 5 });
+    server.post(CHANGES, stamped(14));
+    await a.mutate({ type: "session.stop", args: { id: "s1" } });
+    server.down = true;
+    a.stream.events(session(13, { appended: { steps: [{ tool: "Bash", text: "two" }] } }));
+    await settle();
+    server.down = false;
+    expect(a.state().collections.sessions.s1).toMatchObject({ stop_requested_at: 5 });
+  });
+
   it("when the leader's tab closes, a follower takes the stream over from its own place", async () => {
     const a = await openLeader();
     const b = await openTab();

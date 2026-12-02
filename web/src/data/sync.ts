@@ -482,12 +482,19 @@ function listen(s: Session) {
   );
 }
 
-/** Reads again a task's rows of one kind, and puts them in the copy where they are newer than its own. */
+/**
+ * Reads again a task's rows of one kind, and puts them in the copy where they
+ * are newer than its own. A read refused or not answered is left: the rows
+ * stay as the events made them, and the next event they cannot follow asks again.
+ */
 async function readAgain<K extends CollectionName>(s: Session, collection: K, taskId: string) {
-  const out = await api.get<Partial<Record<K, Collections[K][string][]>>>(
-    workspacePath(s.slug, `/list/${collection}?task=${encodeURIComponent(taskId)}`),
-    s.ending.signal,
-  );
+  let out: Partial<Record<K, Collections[K][string][]>>;
+  try {
+    out = await api.get(workspacePath(s.slug, `/list/${collection}?task=${encodeURIComponent(taskId)}`), s.ending.signal);
+  } catch (err) {
+    if (err instanceof ApiError || err instanceof NetworkError) return;
+    throw err;
+  }
   if (getState().slug === s.slug) mergeRows(collection, out[collection] ?? []);
 }
 
