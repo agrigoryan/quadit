@@ -8407,16 +8407,6 @@ OPS runbook  (doc <doc OPS runbook>)
    "url": "http://quadit.test/games/task/SVA-1"
   },
   {
-   "entity_id": "<doc SVA design>",
-   "kind": "doc",
-   "project_id": "<project SVA>",
-   "scope_id": "<doc SVA design>",
-   "scope_type": "doc",
-   "snippet": "The **boss** has four phases.\n",
-   "title": "SVA design",
-   "url": "http://quadit.test/games/docs/<doc SVA design>"
-  },
-  {
    "entity_id": "<comment SVA-1 owner>",
    "kind": "comment",
    "project_id": "<project SVA>",
@@ -8426,15 +8416,6 @@ OPS runbook  (doc <doc OPS runbook>)
    "task": "SVA-1",
    "title": "SVA-1 Boss design",
    "url": "http://quadit.test/games/task/SVA-1"
-  },
-  {
-   "entity_id": "<doc Release notes>",
-   "kind": "doc",
-   "scope_id": "<doc Release notes>",
-   "scope_type": "doc",
-   "snippet": "v0.1\na **boss**\na song\n",
-   "title": "Release notes",
-   "url": "http://quadit.test/games/docs/<doc Release notes>"
   },
   {
    "entity_id": "<comment SVA-1 for the webhook>",
@@ -8457,6 +8438,25 @@ OPS runbook  (doc <doc OPS runbook>)
    "task": "SVA-1",
    "title": "SVA-1 Boss design",
    "url": "http://quadit.test/games/task/SVA-1"
+  },
+  {
+   "entity_id": "<doc SVA design>",
+   "kind": "doc",
+   "project_id": "<project SVA>",
+   "scope_id": "<doc SVA design>",
+   "scope_type": "doc",
+   "snippet": "The **boss** has four phases.\n",
+   "title": "SVA design",
+   "url": "http://quadit.test/games/docs/<doc SVA design>"
+  },
+  {
+   "entity_id": "<doc Release notes>",
+   "kind": "doc",
+   "scope_id": "<doc Release notes>",
+   "scope_type": "doc",
+   "snippet": "v0.1\na **boss**\na song\n",
+   "title": "Release notes",
+   "url": "http://quadit.test/games/docs/<doc Release notes>"
   }
  ]
 }
@@ -8468,26 +8468,16 @@ task  SVA-3  Boss music —
 epic  epic <epic Boss fight>  Boss fight — The last level.
 doc  doc <row Boss attack>  Boss attack — Wind up, then strike.
 comment  SVA-1  Boss design — Drew the burst.
-doc  doc <doc SVA design>  SVA design — The **boss** has four phases.
 comment  SVA-1  Boss design — @bea no rings please.
-doc  doc <doc Release notes>  Release notes — v0.1 a **boss** a song
 comment  SVA-1  Boss design — Phase three is drawn.
 task  SVA-1  Boss design — Four phases. The last one flies. See OPS-1.
+doc  doc <doc SVA design>  SVA design — The **boss** has four phases.
+doc  doc <doc Release notes>  Release notes — v0.1 a **boss** a song
 
 === GET /api/v1/w/games/search?q=keys
 200
 {
  "hits": [
-  {
-   "entity_id": "<epic Hardening>",
-   "kind": "epic",
-   "project_id": "<project OPS>",
-   "scope_id": "<epic Hardening>",
-   "scope_type": "epic",
-   "snippet": "**Keys** and backups.",
-   "title": "Hardening",
-   "url": "http://quadit.test/games/epic/<epic Hardening>"
-  },
   {
    "entity_id": "<comment OPS-1 ops>",
    "kind": "comment",
@@ -8520,6 +8510,16 @@ task  SVA-1  Boss design — Four phases. The last one flies. See OPS-1.
    "task": "OPS-1",
    "title": "OPS-1 Rotate keys",
    "url": "http://quadit.test/games/task/OPS-1"
+  },
+  {
+   "entity_id": "<epic Hardening>",
+   "kind": "epic",
+   "project_id": "<project OPS>",
+   "scope_id": "<epic Hardening>",
+   "scope_type": "epic",
+   "snippet": "**Keys** and backups.",
+   "title": "Hardening",
+   "url": "http://quadit.test/games/epic/<epic Hardening>"
   }
  ]
 }
@@ -25151,18 +25151,19 @@ last  id=<label last>
    "updated_seq": 180
   },
   {
-   "content_seq": 181,
+   "content_seq": 220,
    "created_at": 1700000000000,
-   "created_by": "<@aram>",
-   "created_seq": 181,
-   "id": "<doc Release notes>",
+   "created_by": "<@artist>",
+   "created_seq": 220,
+   "id": "<id #372>",
    "kind": "page",
-   "parent_id": "<doc Handbook>",
+   "memory_of": "<@artist>",
+   "parent_id": "<id #370>",
    "rank": "00000000sg",
-   "title": "Release notes",
+   "title": "Palette",
    "updated_at": 1700000000000,
-   "updated_by": "<@aram>",
-   "updated_seq": 181
+   "updated_by": "<@artist>",
+   "updated_seq": 220
   },
   {
    "content_seq": 186,
@@ -25180,6 +25181,20 @@ last  id=<label last>
    "updated_seq": 186
   },
   {
+   "content_seq": 181,
+   "created_at": 1700000000000,
+   "created_by": "<@aram>",
+   "created_seq": 181,
+   "id": "<doc Release notes>",
+   "kind": "page",
+   "parent_id": "<doc Handbook>",
+   "rank": "00000000sg",
+   "title": "Release notes",
+   "updated_at": 1700000000000,
+   "updated_by": "<@aram>",
+   "updated_seq": 181
+  },
+  {
    "content_seq": 188,
    "created_at": 1700000000000,
    "created_by": "<@aram>",
@@ -25193,36 +25208,6 @@ last  id=<label last>
    "updated_at": 1700000000000,
    "updated_by": "<@aram>",
    "updated_seq": 188
-  },
-  {
-   "content_seq": 220,
-   "created_at": 1700000000000,
-   "created_by": "<@artist>",
-   "created_seq": 220,
-   "id": "<id #372>",
-   "kind": "page",
-   "memory_of": "<@artist>",
-   "parent_id": "<id #370>",
-   "rank": "00000000sg",
-   "title": "Palette",
-   "updated_at": 1700000000000,
-   "updated_by": "<@artist>",
-   "updated_seq": 220
-  },
-  {
-   "content_seq": 222,
-   "created_at": 1700000000000,
-   "created_by": "<@ops>",
-   "created_seq": 222,
-   "id": "<id #197>",
-   "kind": "page",
-   "memory_of": "<@ops>",
-   "parent_id": "<id #375>",
-   "rank": "00000000sg",
-   "title": "Vault",
-   "updated_at": 1700000000000,
-   "updated_by": "<@ops>",
-   "updated_seq": 222
   },
   {
    "content_seq": 233,
@@ -25239,6 +25224,21 @@ last  id=<label last>
    "updated_at": 1700000000000,
    "updated_by": "<@aram>",
    "updated_seq": 233
+  },
+  {
+   "content_seq": 222,
+   "created_at": 1700000000000,
+   "created_by": "<@ops>",
+   "created_seq": 222,
+   "id": "<id #197>",
+   "kind": "page",
+   "memory_of": "<@ops>",
+   "parent_id": "<id #375>",
+   "rank": "00000000sg",
+   "title": "Vault",
+   "updated_at": 1700000000000,
+   "updated_by": "<@ops>",
+   "updated_seq": 222
   },
   {
    "content_seq": 185,
@@ -25616,12 +25616,12 @@ Open questions [generated] [OPS]  (<doc Open questions>)
 === GET /api/v1/w/games/docs?since=0&format=text
 200
 <doc Handbook>  Handbook  (changed at 180)
-<doc Release notes>  Release notes  (changed at 181)
-<doc SVA sub-page>  Phase one  (changed at 186)
-<doc OPS sub-page>  Restarting  (changed at 188)
 <id #372>  Palette  (changed at 220)
-<id #197>  Vault  (changed at 222)
+<doc SVA sub-page>  Phase one  (changed at 186)
+<doc Release notes>  Release notes  (changed at 181)
+<doc OPS sub-page>  Restarting  (changed at 188)
 <doc mirrored>  Style guide  (changed at 233)
+<id #197>  Vault  (changed at 222)
 <doc SVA design>  SVA design  (changed at 185)
 <doc OPS runbook>  OPS runbook  (changed at 187)
 <doc Sprites>  Sprites  (changed at 190)
