@@ -116,22 +116,36 @@ func (s *Server) oneTime(ctx context.Context, kind, userID string, data any, lif
 // secret that is unknown, stale or spent is a refusal (*engine.Error), and
 // any other error is a failure to read or spend it.
 func (s *Server) useOneTime(ctx context.Context, kind, token string) (core.OneTimeToken, error) {
-	var spent core.OneTimeToken
-	there, err := store.Find(ctx, s.st, &spent, store.Eq("token_hash", auth.Hash(token)), store.Eq("kind", kind), store.Null("used_at"))
+	row, err := s.findOneTime(ctx, kind, token)
 	if err != nil {
-		return spent, err
+		return row, err
 	}
-	if !there || spent.ExpiresAt < time.Now().UnixMilli() {
-		return spent, &engine.Error{Code: engine.CodeNotFound, Message: "this link is no longer valid; ask for a new one"}
+	spent, err := spendOneTime(ctx, s.st, row)
+	if err == nil && !spent {
+		err = &engine.Error{Code: engine.CodeNotFound, Message: "this link was already used"}
 	}
-	n, err := s.st.Update(ctx, "one_time_tokens", map[string]any{"used_at": time.Now().UnixMilli()}, store.Eq("id", spent.ID), store.Null("used_at"))
+	return row, err
+}
+
+// findOneTime reads a one-time secret that is fresh and not spent yet,
+// without spending it: unknown, stale or spent is a refusal (*engine.Error).
+func (s *Server) findOneTime(ctx context.Context, kind, token string) (core.OneTimeToken, error) {
+	var row core.OneTimeToken
+	there, err := store.Find(ctx, s.st, &row, store.Eq("token_hash", auth.Hash(token)), store.Eq("kind", kind), store.Null("used_at"))
 	if err != nil {
-		return spent, err
+		return row, err
 	}
-	if n != 1 {
-		return spent, &engine.Error{Code: engine.CodeNotFound, Message: "this link was already used"}
+	if !there || row.ExpiresAt < time.Now().UnixMilli() {
+		return row, &engine.Error{Code: engine.CodeNotFound, Message: "this link is no longer valid; ask for a new one"}
 	}
-	return spent, nil
+	return row, nil
+}
+
+// spendOneTime spends a one-time secret found with findOneTime in db,
+// reporting false when it was spent meanwhile.
+func spendOneTime(ctx context.Context, db store.DB, row core.OneTimeToken) (bool, error) {
+	n, err := db.Update(ctx, "one_time_tokens", map[string]any{"used_at": time.Now().UnixMilli()}, store.Eq("id", row.ID), store.Null("used_at"))
+	return n == 1, err
 }
 
 // startSession signs a person in on this browser. twoStep says the sign-in

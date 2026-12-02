@@ -3,6 +3,7 @@ package server
 // API tokens: making, listing and revoking them.
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"time"
@@ -73,7 +74,15 @@ func (s *Server) handleCreateToken(x *c) error {
 	if b.ExpiresDays > 0 {
 		info.ExpiresAt = now.AddDate(0, 0, b.ExpiresDays).UnixMilli()
 	}
-	if err := x.db.Insert(x.ctx(), info); err != nil {
+	// Stored only while its maker still stands, in a write a removal,
+	// suspension or disable waits for, or that waits for them.
+	err = s.st.Write(x.ctx(), x.ws.ID, func(tx store.Tx) error {
+		if _, stands, err := standsIn(x.ctx(), tx, x.member.UserID); err != nil || !stands {
+			return cmp.Or(err, error(errForbidden("you may no longer act in this workspace")))
+		}
+		return tx.Insert(x.ctx(), info)
+	})
+	if err != nil {
 		return err
 	}
 	s.audit(x.r, x.ws.ID, x.user, "token.created", "token", info.ID, map[string]string{"for": m.Handle, "scopes": info.Scopes})

@@ -314,6 +314,25 @@ func TestARefreshFailsWhenTheOldTokenCannotBeRevoked(t *testing.T) {
 	})
 }
 
+// TestARefreshThatCannotStoreItsNewPairKeepsTheOldOne: the old pair is
+// spent in the write that stores the new one, so a failed store leaves the
+// refresh token to work, once, the next time.
+func TestARefreshThatCannotStoreItsNewPairKeepsTheOldOne(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		fs := newFaultyStore(st)
+		s := newSite(t, fs)
+		refresh, clientID := s.oauthTokens(t)
+		form := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refresh}, "client_id": {clientID}}
+		fs.faults.set("insert api_tokens")
+		defer fs.faults.clear()
+		s.tokenCall(t, form, 500, nil)
+		fs.faults.clear()
+		s.tokenCall(t, form, 200, nil)
+		s.tokenCall(t, form, 400, nil)
+	})
+}
+
 func TestAccountChecksFailWhenTheyCannotCount(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -414,13 +433,25 @@ type spendFirst struct {
 	armed atomic.Bool
 }
 
-func (s *spendFirst) Update(ctx context.Context, table string, set map[string]any, where ...store.Cond) (int64, error) {
-	if table == "api_tokens" && s.armed.CompareAndSwap(true, false) {
-		if _, err := s.Store.Update(ctx, table, map[string]any{"revoked_at": time.Now().UnixMilli()}, where...); err != nil {
+// Write hands fn a write whose revoke of a token the other refresh comes
+// just before: the refresh spends its token in the write that issues the
+// new pair.
+func (s *spendFirst) Write(ctx context.Context, workspaceID string, fn func(store.Tx) error) error {
+	return s.Store.Write(ctx, workspaceID, func(tx store.Tx) error { return fn(spendFirstTx{Tx: tx, armed: &s.armed}) })
+}
+
+type spendFirstTx struct {
+	store.Tx
+	armed *atomic.Bool
+}
+
+func (t spendFirstTx) Update(ctx context.Context, table string, set map[string]any, where ...store.Cond) (int64, error) {
+	if table == "api_tokens" && t.armed.CompareAndSwap(true, false) {
+		if _, err := t.Tx.Update(ctx, table, map[string]any{"revoked_at": time.Now().UnixMilli()}, where...); err != nil {
 			return 0, err
 		}
 	}
-	return s.Store.Update(ctx, table, set, where...)
+	return t.Tx.Update(ctx, table, set, where...)
 }
 
 func TestARefreshTokenSpentByAnotherRefreshIsRefused(t *testing.T) {

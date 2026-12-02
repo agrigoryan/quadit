@@ -3,6 +3,7 @@ package server
 // This server as the OAuth 2.1 authorization server of MCP clients.
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -349,8 +350,12 @@ func (s *Server) handleIssueOAuthToken(w http.ResponseWriter, r *http.Request) {
 	}
 	form := r.PostForm
 	// issue makes a pair for a client working as userID, let in by the
-	// person approvedBy at grantedAt.
-	issue := func(userID, approvedBy, workspaceID, clientID, scope string, grantedAt int64) {
+	// person approvedBy at grantedAt, in one write with spend, which uses
+	// up what it is traded for: the pair is stored only if the approver
+	// still stands (mayLetActAs) and spend used it up, and either undoes
+	// the other. A removal, suspension or disable waits for the write, or
+	// it for them.
+	issue := func(userID, approvedBy, workspaceID, clientID, scope string, grantedAt int64, spend func(store.Tx) (bool, error)) {
 		access, prefix := auth.NewAPIToken()
 		refresh := "qr_" + auth.Random(32)
 		now := time.Now()
@@ -365,8 +370,27 @@ func (s *Server) handleIssueOAuthToken(w http.ResponseWriter, r *http.Request) {
 		issued := core.APIToken{ID: id.New(), WorkspaceID: workspaceID, UserID: userID, Name: firstNonEmpty(client.Name, "MCP client"), TokenHash: auth.Hash(access), Prefix: prefix,
 			Scopes: scopes, Kind: core.TokenOAuth, ClientID: clientID, RefreshHash: auth.Hash(refresh), CreatedBy: approvedBy, CreatedAt: now.UnixMilli(),
 			GrantedAt: grantedAt, ExpiresAt: now.Add(accessLife).UnixMilli()}
-		if err := s.st.Insert(ctx, issued); err != nil {
-			fail("server_error", "the token could not be stored")
+		refusal := ""
+		err := s.st.Write(ctx, workspaceID, func(tx store.Tx) error {
+			stands, err := mayLetActAs(ctx, tx, approvedBy, userID)
+			if err != nil || !stands {
+				refusal = "whoever let this client in may no longer let it work as this member; sign in again"
+				return cmp.Or(err, errRefused)
+			}
+			spent, err := spend(tx)
+			if err != nil || !spent {
+				refusal = "the code or refresh token is not valid or was already used; sign in again"
+				return cmp.Or(err, errRefused)
+			}
+			return tx.Insert(ctx, issued)
+		})
+		switch {
+		case errors.Is(err, errRefused):
+			fail("invalid_grant", refusal)
+			return
+		case err != nil:
+			s.log.Error("oauth token: no pair was issued", "err", err)
+			fail("server_error", "the token could not be issued; try again")
 			return
 		}
 		json.NewEncoder(w).Encode(map[string]any{"access_token": access, "token_type": "Bearer", "expires_in": int(accessLife.Seconds()),
@@ -374,10 +398,10 @@ func (s *Server) handleIssueOAuthToken(w http.ResponseWriter, r *http.Request) {
 	}
 	switch form.Get("grant_type") {
 	case "authorization_code":
-		spent, err := s.useOneTime(ctx, core.OneTimeOAuthCode, form.Get("code"))
+		code, err := s.findOneTime(ctx, core.OneTimeOAuthCode, form.Get("code"))
 		if _, refused := errors.AsType[*engine.Error](err); err != nil && !refused {
-			s.log.Error("oauth token: the code could not be spent", "err", err)
-			fail("server_error", "the code could not be spent; try again")
+			s.log.Error("oauth token: the code could not be read", "err", err)
+			fail("server_error", "the code could not be read; try again")
 			return
 		}
 		if err != nil {
@@ -385,7 +409,7 @@ func (s *Server) handleIssueOAuthToken(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var req authRequest
-		if err := json.Unmarshal(spent.Data, &req); err != nil {
+		if err := json.Unmarshal(code.Data, &req); err != nil {
 			s.log.Error("oauth token: the stored request does not read", "err", err)
 			fail("server_error", "the code could not be read")
 			return
@@ -395,7 +419,8 @@ func (s *Server) handleIssueOAuthToken(w http.ResponseWriter, r *http.Request) {
 			fail("invalid_grant", "the client, redirect URI or code verifier does not match the request")
 			return
 		}
-		issue(firstNonEmpty(req.ActAs, req.UserID), req.UserID, req.WorkspaceID, req.ClientID, req.Scope, time.Now().UnixMilli())
+		issue(firstNonEmpty(req.ActAs, req.UserID), req.UserID, req.WorkspaceID, req.ClientID, req.Scope, time.Now().UnixMilli(),
+			func(tx store.Tx) (bool, error) { return spendOneTime(ctx, tx, code) })
 	case "refresh_token":
 		var old core.APIToken
 		there, err := store.Find(ctx, s.st, &old, store.Eq("refresh_hash", auth.Hash(form.Get("refresh_token"))), store.Null("revoked_at"))
@@ -413,62 +438,73 @@ func (s *Server) handleIssueOAuthToken(w http.ResponseWriter, r *http.Request) {
 			fail("invalid_grant", "this client was let in more than 90 days ago; sign in again to let it in anew")
 			return
 		}
-		stands, err := s.grantStands(ctx, old)
-		if err != nil {
-			s.log.Error("oauth token: who let the client in could not be read", "err", err)
-			fail("server_error", "the refresh token could not be checked; try again")
-			return
-		}
-		if !stands {
-			fail("invalid_grant", "whoever let this client in may no longer let it work as this member; sign in again")
-			return
-		}
-		// A refresh token works once: the old pair ends as the new one
-		// starts, and no new one starts while the old one cannot end. The
-		// revoke only takes a pair that is still live, so of two refreshes
-		// racing with one token exactly one spends it.
-		spent, err := s.st.Update(ctx, "api_tokens", map[string]any{"revoked_at": time.Now().UnixMilli()}, store.Eq("id", old.ID), store.Null("revoked_at"))
-		if err != nil {
-			s.log.Error("oauth token: the old pair could not be revoked, so no new one is issued", "err", err)
-			fail("server_error", "the refresh token could not be spent; try again")
-			return
-		}
-		if spent == 0 {
-			fail("invalid_grant", "the refresh token is not valid; sign in again")
-			return
-		}
 		scope := ""
 		if old.Scopes == "read" {
 			scope = "read"
 		}
-		issue(old.UserID, old.CreatedBy, old.WorkspaceID, old.ClientID, scope, old.GrantedAt)
+		// A refresh token works once: the old pair ends as the new one
+		// starts. The revoke only takes a pair that is still live, so of
+		// two refreshes racing with one token exactly one spends it.
+		issue(old.UserID, old.CreatedBy, old.WorkspaceID, old.ClientID, scope, old.GrantedAt, func(tx store.Tx) (bool, error) {
+			n, err := tx.Update(ctx, "api_tokens", map[string]any{"revoked_at": time.Now().UnixMilli()}, store.Eq("id", old.ID), store.Null("revoked_at"))
+			return n == 1, err
+		})
 	default:
 		fail("unsupported_grant_type", "use authorization_code or refresh_token")
 	}
 }
 
-// grantStands reports whether the person who let a client in (t.CreatedBy)
-// may still let it work as t's member in t's workspace, as the consent page
-// would offer it now (oauthActors): they are not removed, suspended or
-// disabled there, and still answer for the agent, or run the workspace. A
-// grant made before the person was recorded names the agent itself, and
-// does not stand: its client signs in again.
-func (s *Server) grantStands(ctx context.Context, t core.APIToken) (bool, error) {
-	var approver core.User
-	there, err := store.Find(ctx, s.st, &approver, store.Eq("id", t.CreatedBy), store.Live)
-	if err != nil || !there || approver.Kind != core.KindPerson || approver.DisabledAt != 0 {
+// errRefused ends a write that found what it was asked to do is not
+// allowed, as opposed to one that failed.
+var errRefused = errors.New("refused")
+
+// mayLetActAs reports, inside a write to a workspace, whether the person
+// approverID may let a client work as actorID there now, as the consent
+// page would offer it (oauthActors): their account is live and not
+// disabled, they are a member not suspended, and actorID is themselves, or
+// an agent there they answer for, or any agent when they run the
+// workspace, as long as they may write. A grant made before the person
+// was recorded names the agent itself, and does not stand: its client
+// signs in again.
+func mayLetActAs(ctx context.Context, tx store.Tx, approverID, actorID string) (bool, error) {
+	self, stands, err := standsIn(ctx, tx, approverID)
+	if err != nil || !stands || self.Kind != core.KindPerson {
 		return false, err
 	}
-	groups, err := s.oauthActors(ctx, approver)
-	if err != nil {
+	if actorID == approverID {
+		return true, nil
+	}
+	var agent core.Member
+	there, err := store.Find(ctx, tx, &agent, store.Eq("user_id", actorID), store.Eq("kind", core.KindAgent), store.Null("removed_at"), store.Null("suspended_at"))
+	if err != nil || !there || engine.Effective(self, engine.Actor{}).ReadOnly {
 		return false, err
 	}
-	for _, g := range groups {
-		for _, a := range g.Actors {
-			if a.Value == t.WorkspaceID+":"+t.UserID {
-				return true, nil
-			}
-		}
+	if self.Role.AtLeast(core.RoleAdmin) {
+		return true, nil
 	}
-	return false, nil
+	var agentUser core.User
+	if err := tx.Get(ctx, &agentUser, store.Eq("id", actorID)); err != nil {
+		return false, err
+	}
+	return agentUser.ResponsibleID == approverID, nil
+}
+
+// standsIn reports, inside a write to a workspace, whether userID may act
+// there now: their account is live and not disabled, and they are a member
+// not suspended. It gives their membership. The account's row is written
+// first, so that a disable of it waits for this write, or this write for
+// it and then sees it; a removal or suspension is a write to the workspace,
+// which runs one at a time with this one.
+func standsIn(ctx context.Context, tx store.Tx, userID string) (core.Member, bool, error) {
+	var self core.Member
+	var u core.User
+	there, err := store.Find(ctx, tx, &u, store.Eq("id", userID), store.Live)
+	if err != nil || !there || u.DisabledAt != 0 {
+		return self, false, err
+	}
+	if n, err := tx.Update(ctx, "users", map[string]any{"updated_at": u.UpdatedAt}, store.Eq("id", userID), store.Null("disabled_at")); err != nil || n == 0 {
+		return self, false, err
+	}
+	there, err = store.Find(ctx, tx, &self, store.Eq("user_id", userID), store.Null("removed_at"))
+	return self, there && self.SuspendedAt == 0, err
 }

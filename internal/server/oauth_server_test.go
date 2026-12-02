@@ -27,9 +27,22 @@ type oauthGrant struct {
 var consentOption = regexp.MustCompile(`<option value="([^"]+)">([^<]+)</option>`)
 
 // consentOptions opens the consent page for a new client as the person
-// signed in on hc, and gives what it offers (label -> value), the request
-// to answer with, and how to finish the flow with one of them.
+// signed in on hc, and gives what it offers (label -> value), and how to
+// finish the flow with one of them.
 func consentOptions(t *testing.T, s *site, hc *http.Client) (offered map[string]string, finish func(as string) oauthGrant) {
+	t.Helper()
+	offered, approve := consentFlow(t, s, hc)
+	return offered, func(as string) oauthGrant {
+		t.Helper()
+		var g oauthGrant
+		approve(as)(200, &g)
+		return g
+	}
+}
+
+// consentFlow is consentOptions in two steps: approve answers the consent
+// page, and gives how to trade the code for a pair, expecting want.
+func consentFlow(t *testing.T, s *site, hc *http.Client) (offered map[string]string, approve func(as string) (exchange func(want int, out *oauthGrant))) {
 	t.Helper()
 	redirect := "http://localhost:9999/callback"
 	var cl struct {
@@ -53,7 +66,7 @@ func consentOptions(t *testing.T, s *site, hc *http.Client) (offered map[string]
 	if request == nil {
 		t.Fatalf("no consent page: %s", html)
 	}
-	return offered, func(as string) oauthGrant {
+	return offered, func(as string) func(int, *oauthGrant) {
 		t.Helper()
 		done, err := notFollowing(hc).PostForm(s.url+"/oauth/authorize", url.Values{"request": {request[1]}, "as": {as}, "answer": {"allow"}})
 		if err != nil {
@@ -61,10 +74,15 @@ func consentOptions(t *testing.T, s *site, hc *http.Client) (offered map[string]
 		}
 		done.Body.Close()
 		loc, _ := url.Parse(done.Header.Get("Location"))
-		var g oauthGrant
-		s.tokenCall(t, url.Values{"grant_type": {"authorization_code"}, "code": {loc.Query().Get("code")}, "client_id": {cl.ID},
-			"redirect_uri": {redirect}, "code_verifier": {verifier}}, 200, &g)
-		return g
+		return func(want int, out *oauthGrant) {
+			t.Helper()
+			var into any
+			if out != nil {
+				into = out
+			}
+			s.tokenCall(t, url.Values{"grant_type": {"authorization_code"}, "code": {loc.Query().Get("code")}, "client_id": {cl.ID},
+				"redirect_uri": {redirect}, "code_verifier": {verifier}}, want, into)
+		}
 	}
 }
 
@@ -237,6 +255,25 @@ func TestAClientLetInByOAuthMakesNoTokens(t *testing.T) {
 		for _, as := range offered {
 			grant := finish(as)
 			s.call(t, nil, grant.Access, "POST", w+"/tokens", M{"user": "me"}, 403, nil)
+		}
+	})
+}
+
+// TestACodeIsTradedOnlyWhileItsPersonStands: a person lets a client in as
+// their agent and is removed before the client trades the code: no pair is
+// issued, as none would be left for the removal to end.
+func TestACodeIsTradedOnlyWhileItsPersonStands(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		bea, beaID := s.invitedPerson(t)
+		s.change(t, s.owner, "", "agent.create", M{"name": "Bea's helper", "handle": "beas-helper", "responsible": beaID})
+		offered, approve := consentFlow(t, s, bea)
+		exchange := approve(agentOffered(offered, "beas-helper"))
+		s.change(t, s.owner, "", "member.remove", M{"id": "@bea"})
+		exchange(400, nil)
+		if n, err := st.Count(t.Context(), "api_tokens", store.Eq("kind", core.TokenOAuth)); err != nil || n != 0 {
+			t.Fatalf("%d pairs were issued (%v)", n, err)
 		}
 	})
 }
