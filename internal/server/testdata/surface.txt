@@ -853,6 +853,8 @@ mcp events arg types
 mcp events arg wait
 mcp file
 mcp file arg id
+mcp file_view
+mcp file_view arg id
 mcp inbox
 mcp inbox arg all
 mcp layout

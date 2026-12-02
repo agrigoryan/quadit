@@ -1,10 +1,13 @@
 package server_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"image"
+	"image/png"
 	"io"
 	"net/http"
 	"net/url"
@@ -129,7 +132,7 @@ func TestMCPWithOAuth(t *testing.T) {
 			t.Fatalf("protocol version = %v", v)
 		}
 		tools := rpc(tok.Access, "tools/list", nil)["tools"].([]any)
-		if len(tools) < 15 || len(tools) > 27 {
+		if len(tools) < 15 || len(tools) > 28 {
 			t.Fatalf("the tool list should stay short: %d tools", len(tools))
 		}
 		// The token works as the person who approved it.
@@ -351,5 +354,83 @@ func TestAnMCPBatchIsMadeForWhomItSays(t *testing.T) {
 		if err := st.Get(context.Background(), &p, store.Eq("key", "SVA")); err != nil || p.Name != "Samurai vs Alien" {
 			t.Errorf("the project is %+v, %v", p, err)
 		}
+	})
+}
+
+// TestMCPFileViewShowsAFileToTheAgent: file_view gives an image's preview
+// as an image of its real type, a text file as its text (the start of a
+// long one, said to be cut), and of any other file its details; a file the
+// caller may not see is not there.
+func TestMCPFileViewShowsAFileToTheAgent(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		narrow := oneProjectOnly(t, s)
+		attached := func(name string, body []byte, key string) string {
+			t.Helper()
+			var f struct{ ID string }
+			s.call(t, s.owner, "", "POST", w+"/files?name="+url.QueryEscape(name), body, 201, &f)
+			s.change(t, s.owner, "", "attachment.add", M{"file": f.ID, "task": key})
+			return f.ID
+		}
+		var picture bytes.Buffer
+		if err := png.Encode(&picture, image.NewRGBA(image.Rect(0, 0, 1600, 900))); err != nil {
+			t.Fatal(err)
+		}
+		long := strings.Repeat("a line of the log\n", 10_000)
+		files := map[string]string{
+			"picture": attached("screen.png", picture.Bytes(), "SVA-1"),
+			"text":    attached("notes.txt", []byte("the button is off by two pixels"), "SVA-1"),
+			"long":    attached("run.log", []byte(long), "SVA-1"),
+			"other":   attached("build.zip", []byte("PK\x03\x04\x00\x00binary\x00\x01\x02"), "SVA-1"),
+			"hidden":  attached("keys.txt", []byte("not for the narrow agent"), "OPS-1"),
+		}
+		view := func(t *testing.T, fileID string) (content []struct{ Type, Text, Data, MimeType string }, isError bool) {
+			t.Helper()
+			body, _ := json.Marshal(M{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": M{"name": "file_view", "arguments": M{"id": fileID}}})
+			_, raw := mcpPost(t, s, narrow, string(body))
+			var out struct {
+				Result struct {
+					Content []struct{ Type, Text, Data, MimeType string }
+					IsError bool
+				}
+			}
+			if err := json.Unmarshal([]byte(raw), &out); err != nil || len(out.Result.Content) == 0 {
+				t.Fatalf("file_view: %v %s", err, raw)
+			}
+			return out.Result.Content, out.Result.IsError
+		}
+		t.Run("an image, as its preview", func(t *testing.T) {
+			got, failed := view(t, files["picture"])
+			if failed || got[0].Type != "image" || got[0].MimeType != "image/png" {
+				t.Fatalf("%+v", got)
+			}
+			raw, _ := base64.StdEncoding.DecodeString(got[0].Data)
+			img, err := png.Decode(bytes.NewReader(raw))
+			if err != nil || img.Bounds().Dx() != 720 {
+				t.Fatalf("the image given is not the preview: %v", err)
+			}
+		})
+		t.Run("a text file, as its text", func(t *testing.T) {
+			if got, failed := view(t, files["text"]); failed || !strings.Contains(got[0].Text, "the button is off by two pixels") {
+				t.Fatalf("%+v", got)
+			}
+		})
+		t.Run("a long text file, as its start", func(t *testing.T) {
+			got, failed := view(t, files["long"])
+			if failed || !strings.Contains(got[0].Text, "a line of the log") || len(got[0].Text) > len(long)/2 || !strings.Contains(got[0].Text, "cut") {
+				t.Fatalf("%d bytes: %.300s", len(got[0].Text), got[0].Text)
+			}
+		})
+		t.Run("another kind of file, as its details", func(t *testing.T) {
+			if got, failed := view(t, files["other"]); failed || !strings.Contains(got[0].Text, "build.zip") || !strings.Contains(got[0].Text, "not viewable here") {
+				t.Fatalf("%+v", got)
+			}
+		})
+		t.Run("a file the caller may not see", func(t *testing.T) {
+			if got, failed := view(t, files["hidden"]); !failed || strings.Contains(got[0].Text, "narrow agent") {
+				t.Fatalf("%+v", got)
+			}
+		})
 	})
 }

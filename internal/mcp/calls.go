@@ -182,7 +182,7 @@ func toolRender(c caller, a map[string]any) (string, bool) {
 	if !ok {
 		return out, false
 	}
-	return pictureMark + base64.StdEncoding.EncodeToString([]byte(out)), true
+	return pictureMark + out, true
 }
 
 func toolSecretRequest(c caller, a map[string]any) (string, bool) {

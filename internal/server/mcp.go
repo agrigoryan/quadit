@@ -2,11 +2,13 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
 
 	"github.com/agrigoryan/quadit/internal/auth"
+	"github.com/agrigoryan/quadit/internal/mcp"
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
@@ -70,12 +72,18 @@ func (s *Server) mcpSignIn(w http.ResponseWriter, r *http.Request) (string, bool
 
 // callAsToken is package mcp's way to the API: a call from inside the
 // process with token, in its workspace unless the path is under /api/
-// already. It answers the text of the answer and whether the call
-// succeeded; a refusal comes back as its message.
+// already. A path under /f/ is a file's bytes, for file_view: its route
+// names no workspace, and it is read no further than mcp.FileViewMost. It
+// answers the text of the answer and whether the call succeeded; a refusal
+// comes back as its message.
 func (s *Server) callAsToken(ctx context.Context, token, method, path string, q url.Values, body []byte, contentType string) (string, bool) {
 	who := bearerOf(ctx, token)
-	if strings.HasPrefix(path, "/api/") {
+	switch {
+	case strings.HasPrefix(path, "/api/"):
 		who.base = "" // a path outside the workspace is given whole
+	case strings.HasPrefix(path, "/f/") && method == http.MethodGet:
+		who.base = ""
+		who.signIn.Set("Range", fmt.Sprintf("bytes=0-%d", mcp.FileViewMost-1))
 	}
 	ans, err := s.selfCall(who, method, path, q, body, contentType)
 	if err != nil {

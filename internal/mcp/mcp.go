@@ -8,14 +8,16 @@
 //
 // How the package is laid out:
 //
-//	mcp.go    the protocol: initialize, tools/list, tools/call
-//	tools.go  the tools: their list, what each takes, and the API path most read
-//	calls.go  the tools that do more than read one path
-//	ask.go    the ask tool: a question to a person in one call
+//	mcp.go       the protocol: initialize, tools/list, tools/call
+//	tools.go     the tools: their list, what each takes, and the API path most read
+//	calls.go     the tools that do more than read one path
+//	ask.go       the ask tool: a question to a person in one call
+//	fileview.go  the file_view tool: a look at a file
 package mcp
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -155,7 +157,8 @@ func callTool(who caller, params json.RawMessage) (any, *rpcError) {
 	text, ok := named.run(who, p.Arguments)
 	if data, isPicture := strings.CutPrefix(text, pictureMark); ok && isPicture {
 		// A picture goes back as a picture, which a model can look at.
-		return map[string]any{"content": []map[string]any{{"type": "image", "data": data, "mimeType": "image/png"}}, "isError": false}, nil
+		image := map[string]any{"type": "image", "data": base64.StdEncoding.EncodeToString([]byte(data)), "mimeType": http.DetectContentType([]byte(data))}
+		return map[string]any{"content": []map[string]any{image}, "isError": false}, nil
 	}
 	return map[string]any{"content": []map[string]any{{"type": "text", "text": text}}, "isError": !ok}, nil
 }
