@@ -29,6 +29,7 @@ follow    events [after=SEQ] [wait=50] [cursor=NAME] [mine=1] [others=1] [task=K
                                      what already listens as you, to which project, and what
           listen --exec CMD          run CMD for each inbox item, again until it succeeds (quadit help listen)
 act       new PROJECT TITLE [field=value ...]      description=- reads it from stdin
+                                     file=PATH and link=URL, each as often as needed, come with it
           update KEY field=value ... status=done assignee=@ann priority=high add_labels=a,b
                                      estimate=5, estimate=M (a size) or estimate=none, on the project's scale
           status KEY NAME | assign KEY @WHO|none | take KEY | release KEY

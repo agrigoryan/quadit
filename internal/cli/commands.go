@@ -55,7 +55,7 @@ var commands = []command{
 	{names: []string{"read"}, run: (*runner).markRead},
 
 	// act on tasks (cmd_task.go)
-	{names: []string{"new", "create"}, args: 2, usage: "new PROJECT TITLE [field=value ...]", run: (*runner).newTask},
+	{names: []string{"new", "create"}, args: 2, usage: "new PROJECT TITLE [field=value ...] [file=PATH ...] [link=URL ...]", run: (*runner).newTask},
 	{names: []string{"update"}, args: 1, usage: "update KEY field=value ...", run: (*runner).update},
 	{names: []string{"status"}, args: 2, usage: "status KEY NAME", run: (*runner).status},
 	{names: []string{"assign"}, args: 2, usage: "assign KEY @WHO|none", run: (*runner).assign},

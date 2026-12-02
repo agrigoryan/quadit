@@ -77,7 +77,7 @@ func (r *runner) reply(in input) error {
 }
 
 // attachUploads sends the files at paths and names them in a, the
-// arguments of a new comment, as what it comes with.
+// arguments of a new comment or task, as what it comes with.
 func (r *runner) attachUploads(a map[string]any, paths []string) error {
 	atts, err := r.uploads(paths)
 	if err != nil {

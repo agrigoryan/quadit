@@ -5,13 +5,24 @@ package cli
 import "strings"
 
 // newTask makes a task in a project; the words after the project are its
-// title.
+// title. It comes with the files given as file=PATH, uploaded first, and the
+// web addresses given as link=URL.
 func (r *runner) newTask(in input) error {
-	a, err := argsFrom(in.f)
+	a, err := argsFrom(in.f, "file", "link")
 	if err != nil {
 		return err
 	}
 	a["project"], a["title"] = in.pos[0], strings.Join(in.pos[1:], " ")
+	if links := in.f["link"]; len(links) > 0 {
+		list := make([]map[string]any, len(links))
+		for i, u := range links {
+			list[i] = map[string]any{"url": u}
+		}
+		a["links"] = list
+	}
+	if err := r.attachUploads(a, in.f["file"]); err != nil {
+		return err
+	}
 	return r.change("task.create", a, in.approval)
 }
 

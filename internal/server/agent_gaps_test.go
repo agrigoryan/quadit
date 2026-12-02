@@ -266,6 +266,40 @@ func TestCommentsWithFiles(t *testing.T) {
 	})
 }
 
+// TestNewTaskWithFilesAndLinks: quadit new takes file= and link=, each
+// as many times as needed, and the task is made with them.
+func TestNewTaskWithFilesAndLinks(t *testing.T) {
+	// Not in parallel: the command line it runs reads the process's environment (t.Setenv).
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		agent := s.agentToken(t, "coder")
+		f := someFiles(t, "boss.png", "notes.png")
+		if out, code := s.quadit(t, agent, "new", "SVA", "Boss", "arrival", "file="+f["boss.png"], "file="+f["notes.png"],
+			"link=https://example.com/boss", "link=https://example.com/notes"); code != 0 {
+			t.Fatalf("quadit new: %d %s", code, out)
+		}
+		var d struct {
+			Task        struct{ Title string }
+			Attachments []struct{ Name string }
+			Links       []struct{ URL string }
+		}
+		s.call(t, nil, agent, "GET", "/api/v1/w/-/tasks/SVA-1", nil, 200, &d)
+		var files, links []string
+		for _, a := range d.Attachments {
+			files = append(files, a.Name)
+		}
+		for _, l := range d.Links {
+			links = append(links, l.URL)
+		}
+		slices.Sort(links)
+		if d.Task.Title != "Boss arrival" || !slices.Equal(files, []string{"boss.png", "notes.png"}) ||
+			!slices.Equal(links, []string{"https://example.com/boss", "https://example.com/notes"}) {
+			t.Fatalf("the task is %q with files %v and links %v", d.Task.Title, files, links)
+		}
+	})
+}
+
 // TestUnassign: "none", "nobody", "-" and nothing at all clear the
 // assignee, with assign and with update alike.
 func TestUnassign(t *testing.T) {
