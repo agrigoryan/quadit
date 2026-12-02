@@ -169,7 +169,8 @@ func headers(desc string) arg { return described(arg{"type": []string{"object", 
 
 func changeList(desc string) arg {
 	return described(arg{"type": "array", "items": arg{"type": "object", "required": []string{"type"},
-		"properties": map[string]any{"type": arg{"type": "string"}, "args": arg{"type": "object"}}}}, desc)
+		"properties": map[string]any{"type": arg{"type": "string"}, "args": arg{"type": "object"},
+			"approval": text("id of an approved decision, when this change needs approval; approval given beside the list goes on each change without its own")}}}, desc)
 }
 
 func optionList(desc string) arg {

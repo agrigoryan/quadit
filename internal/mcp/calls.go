@@ -100,38 +100,18 @@ func toolChange(c caller, a map[string]any) (string, bool) {
 			req["args"] = obj
 		}
 	}
-	body := plainjson.Marshal(req)
-	out, ok := c.callAPI("POST", "/changes", nil, body)
-	if !ok {
-		return out, false
-	}
-	var res struct {
-		Results []engine.Result `json:"results"`
-		DryRun  bool            `json:"dry_run"`
-	}
-	if json.Unmarshal([]byte(out), &res) != nil || len(res.Results) == 0 {
-		return out, true
-	}
-	r := res.Results[0]
-	line := "ok " + r.Type
-	if res.DryRun {
-		line = "would be accepted: " + r.Type
-	}
-	if r.Key != "" {
-		line += " " + r.Key
-	}
-	if r.Ref != "" {
-		line += " id=" + r.Ref
-	}
-	return fmt.Sprintf("%s seq=%d", line, r.Seq), true
+	return sendChanges(c, req)
 }
 
 // toolChangeBatch makes the listed changes together. A batch: every change
 // gets an id, and the answer is one line each. "for" given with the list
 // is each change's, as it is a single change's: dropped, it would let the
-// list run with the caller's own access.
+// list run with the caller's own access. An approval given with the list
+// goes on each change that does not bring its own: the server uses it on
+// the change it approves, and an approval covers one change, once.
 func toolChangeBatch(c caller, a map[string]any, list []any) (string, bool) {
 	forWhom := argText(a, "for")
+	approval := argText(a, "approval")
 	for i, item := range list {
 		if m, ok := item.(map[string]any); ok {
 			if _, has := m["id"]; !has {
@@ -143,6 +123,9 @@ func toolChangeBatch(c caller, a map[string]any, list []any) (string, bool) {
 				}
 				m["for"] = forWhom
 			}
+			if _, has := m["approval"]; !has && approval != "" {
+				m["approval"] = approval
+			}
 			list[i] = m
 		}
 	}
@@ -150,22 +133,42 @@ func toolChangeBatch(c caller, a map[string]any, list []any) (string, bool) {
 	if a["dry_run"] == true {
 		req["dry_run"] = true
 	}
-	body := plainjson.Marshal(req)
-	out, ok := c.callAPI("POST", "/changes", nil, body)
+	return sendChanges(c, req)
+}
+
+// sendChanges posts a body of changes and says what the server answered:
+// a line for each change, "would be accepted" in a dry run, and under it
+// each warning the change came back with.
+func sendChanges(c caller, req map[string]any) (string, bool) {
+	out, ok := c.callAPI("POST", "/changes", nil, plainjson.Marshal(req))
 	if !ok {
 		return out, false
 	}
 	var res struct {
 		Results []engine.Result `json:"results"`
+		DryRun  bool            `json:"dry_run"`
 	}
-	if json.Unmarshal([]byte(out), &res) != nil {
+	if json.Unmarshal([]byte(out), &res) != nil || len(res.Results) == 0 {
 		return out, true
 	}
-	var b strings.Builder
+	lines := make([]string, 0, len(res.Results))
 	for _, r := range res.Results {
-		fmt.Fprintf(&b, "ok %s %s id=%s seq=%d\n", r.Type, r.Key, r.Ref, r.Seq)
+		line := "ok " + r.Type
+		if res.DryRun {
+			line = "would be accepted: " + r.Type
+		}
+		if r.Key != "" {
+			line += " " + r.Key
+		}
+		if r.Ref != "" {
+			line += " id=" + r.Ref
+		}
+		lines = append(lines, fmt.Sprintf("%s seq=%d", line, r.Seq))
+		for _, w := range r.Warnings {
+			lines = append(lines, "  warning: "+w)
+		}
 	}
-	return b.String(), true
+	return strings.Join(lines, "\n"), true
 }
 
 func toolRender(c caller, a map[string]any) (string, bool) {
