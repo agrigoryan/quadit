@@ -6,7 +6,8 @@
 // block otherwise than it was sent (a comment thread's marker put back), the
 // editor takes it without losing what was typed since or moving the caret;
 // when the page moved on without events reaching it, it is fetched again,
-// once for a burst of updates, and again after a fetch that failed.
+// once for a burst of updates, and again a while after a fetch that failed,
+// even when a later edit's event arrived in between.
 
 import { BlockNoteEditor, getNodeById } from "@blocknote/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -308,7 +309,7 @@ describe("a page that moved on without its events", () => {
     expect(vi.getTimerCount()).toBe(before);
   });
 
-  it("is fetched again after a fetch that failed", async () => {
+  it("is fetched again after a fetch that failed, a while later, whatever else the store does", async () => {
     const rows = [row("b1", "a", "Hi", 1)];
     pageAt(5);
     vi.mocked(loadPage)
@@ -319,13 +320,65 @@ describe("a page that moved on without its events", () => {
     storeUpdated();
     await vi.advanceTimersByTimeAsync(300);
     expect(loadPage).toHaveBeenCalledTimes(1);
+    // Updates while it waits do not fetch it sooner.
     storeUpdated();
     await vi.advanceTimersByTimeAsync(300);
+    expect(loadPage).toHaveBeenCalledTimes(1);
+    // Without any, it is fetched once the wait is over.
+    await vi.advanceTimersByTimeAsync(1000);
     expect(loadPage).toHaveBeenCalledTimes(2);
     expect(editor.getBlock("b1")?.content).toMatchObject([{ text: "Hi there" }]);
     storeUpdated();
     await vi.advanceTimersByTimeAsync(300);
     expect(loadPage).toHaveBeenCalledTimes(2);
+    sync.destroy();
+  });
+
+  it("is still fetched after a failed fetch when a later edit's event came first", async () => {
+    const rows = [row("b1", "a", "Hi", 1), row("b2", "b", "There", 1)];
+    pageAt(10);
+    vi.mocked(loadPage)
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue({ blocks: [row("b1", "a", "Missed edit", 10), row("b2", "b", "Later edit", 11)], seq: 11 });
+    const editor = make(rows);
+    const sync = new DocSync(editor, "d1", rows, 1);
+    storeUpdated();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(loadPage).toHaveBeenCalledTimes(1);
+    // The edit after the one missed arrives as an event, and the page row says 11.
+    pageAt(11);
+    applyEvents(
+      [
+        {
+          seq: 11,
+          change_id: "theirs",
+          type: "doc.edited",
+          entity_type: "doc",
+          entity_id: "d1",
+          data: { blocks: [row("b2", "b", "Later edit", 11)] },
+        } as never,
+      ],
+      true,
+    );
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(textOf(editor, "b1")).toBe("Missed edit");
+    sync.destroy();
+  });
+
+  it("waits longer after each failed fetch, up to a bound", async () => {
+    const rows = [row("b1", "a", "Hi", 1)];
+    pageAt(5);
+    vi.mocked(loadPage).mockRejectedValue(new Error("offline"));
+    const sync = new DocSync(make(rows), "d1", rows, 1);
+    for (let ms = 0; ms < 10_000; ms += 100) {
+      storeUpdated();
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    // 0.2 s, then 1, 2 and 4 s later: not fifty times.
+    expect(loadPage).toHaveBeenCalledTimes(4);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    // Never more than 30 s apart.
+    expect(vi.mocked(loadPage).mock.calls.length).toBeGreaterThanOrEqual(4 + 600 / 30 - 3);
     sync.destroy();
   });
 });

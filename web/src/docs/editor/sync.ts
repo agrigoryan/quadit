@@ -36,6 +36,9 @@ export type AnyEditor = BlockNoteEditor<any, any, any>;
 /** A signature no block has: marks a block whose local text is known to differ from the server's. */
 const STALE = "\u0000stale";
 const DEBOUNCE_MS = 350;
+/** How long after a page's fetch failed it is fetched again: twice as long after each failure, up to the most. */
+const REFETCH_FIRST_MS = 1000;
+const REFETCH_MOST_MS = 30_000;
 
 export type SaveState = "saved" | "saving";
 
@@ -52,10 +55,18 @@ export class DocSync {
   private pending = 0;
   /** The feed position the editor is known to have the page at: moved only by what reached it. */
   private seq: number;
-  /** The check for a page moved on that a store update waits to make; one for a burst of updates. */
+  /** The next check for a page moved on: one for a burst of store updates, or the fetch again after one failed. */
   private storeCheck: ReturnType<typeof setTimeout> | undefined;
   /** Whether the page is being fetched again, so a store update does not fetch it twice. */
   private fetching = false;
+  /**
+   * Whether the page must be fetched again, and how (resync): set when it is seen to have moved on without
+   * its events or a fetch failed, and cleared only by a fetch that came. An event that arrives meanwhile
+   * moves seq on, but says nothing of the edit missed before it.
+   */
+  private snapshot: "none" | "soft" | "hard" = "none";
+  /** The fetches that failed in a row: the next waits longer. */
+  private failures = 0;
   private dead = false;
   private stops: (() => void)[] = [];
   private schema: BlockSchemaLike;
@@ -237,14 +248,16 @@ export class DocSync {
   /** After a gap in the feed the page may have moved on without events: fetch it and take the differences. */
   private onStore = () => {
     if (this.dead || this.storeCheck !== undefined) return;
-    this.storeCheck = setTimeout(() => {
-      this.storeCheck = undefined;
-      // A page put in the trash while open is still the page on screen.
-      const doc = getRowEvenIfGone("docs", this.docId);
-      if (this.pending > 0 || this.fetching || !doc || (doc.content_seq ?? 0) <= this.seq) return;
-      // resync moves seq once the page has come: a fetch that fails is made again on the next update.
-      void this.resync(false);
-    }, 200);
+    this.storeCheck = setTimeout(this.check, 200);
+  };
+
+  private check = () => {
+    this.storeCheck = undefined;
+    // A page put in the trash while open is still the page on screen.
+    const doc = getRowEvenIfGone("docs", this.docId);
+    if (doc && (doc.content_seq ?? 0) > this.seq && this.snapshot === "none") this.snapshot = "soft";
+    if (this.snapshot === "none" || this.pending > 0 || this.fetching) return;
+    void this.resync(this.snapshot === "hard");
   };
 
   /** Runs editor changes that are not the person's: not sent back, not undone by their undo. */
@@ -324,16 +337,27 @@ export class DocSync {
    */
   private async resync(hard: boolean) {
     let rows: BlockRow[];
+    if (hard || this.snapshot === "none") this.snapshot = hard ? "hard" : "soft";
     this.fetching = true;
     try {
       const data = await loadPage(this.docId);
       rows = data.blocks;
       this.seq = Math.max(this.seq, data.seq);
     } catch {
+      this.failures++;
+      if (!this.dead) {
+        clearTimeout(this.storeCheck);
+        this.storeCheck = setTimeout(
+          this.check,
+          Math.min(REFETCH_FIRST_MS * 2 ** (this.failures - 1), REFETCH_MOST_MS),
+        );
+      }
       return;
     } finally {
       this.fetching = false;
     }
+    this.failures = 0;
+    this.snapshot = "none";
     if (this.dead) return;
     if (!hard) {
       const live = new Set(rows.map((r) => r.id));
