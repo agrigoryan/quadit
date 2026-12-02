@@ -53,7 +53,7 @@ func main() {
 // server reads: a field may be left out unless the change requires it, and
 // a pointer or an engine.Opt may be null. As a row (rows), the JSON the
 // server writes: a field is left out only when encoding/json leaves it out
-// (omitempty, on what is not a struct) or it is a pointer; a pointer,
+// (omitempty, on what is not a struct; omitzero) or it is a pointer; a pointer,
 // slice or map that is not left out may be null.
 type writer struct {
 	named map[string]reflect.Type
@@ -130,16 +130,20 @@ func (w *writer) fields(t reflect.Type, depth int, top bool) []string {
 
 // rowField is one field of a row as encoding/json writes it.
 func (w *writer) rowField(f reflect.StructField, name, pad string, depth int) string {
-	omitEmpty := slices.Contains(strings.Split(f.Tag.Get("json"), ",")[1:], "omitempty")
+	opts := strings.Split(f.Tag.Get("json"), ",")[1:]
+	// omitempty leaves out an empty value of anything but a struct; omitzero
+	// a zero value of anything, a nil pointer, slice or map among them.
+	omitEmpty, omitZero := slices.Contains(opts, "omitempty"), slices.Contains(opts, "omitzero")
+	leftOutWhenNil := omitEmpty || omitZero
 	t, optional := f.Type, ""
-	if t.Kind() == reflect.Pointer || omitEmpty && t.Kind() != reflect.Struct {
+	if t.Kind() == reflect.Pointer || omitEmpty && t.Kind() != reflect.Struct || omitZero {
 		optional = "?"
 	}
 	typ := w.typeOf(t, depth+1)
 	switch {
-	case t.Kind() == reflect.Pointer && omitEmpty:
+	case t.Kind() == reflect.Pointer && leftOutWhenNil:
 		typ = w.typeOf(t.Elem(), depth+1) // a nil one is left out, never null
-	case !omitEmpty && (t.Kind() == reflect.Map || t.Kind() == reflect.Slice && t != rawJSON):
+	case !leftOutWhenNil && (t.Kind() == reflect.Map || t.Kind() == reflect.Slice && t != rawJSON):
 		typ = nullable(typ) // a nil one is written as null
 	}
 	return fmt.Sprintf("%s%s%s: %s;\n", pad, key(name), optional, typ)
