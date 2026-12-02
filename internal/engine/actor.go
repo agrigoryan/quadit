@@ -18,6 +18,12 @@ type Actor struct {
 	UserID   string
 	ReadOnly bool
 	Projects []string // project ids the credential is limited to; nil = no limit
+	// InstallAdmin says the change comes from a person who runs the
+	// install, with a credential of their own that is not narrowed: what
+	// the server's admin routes ask (a token for a client, read-only or
+	// limited to projects is not). Only such a change may give a source a
+	// repository on the server's disk or its private network.
+	InstallAdmin bool
 }
 
 // intersectProjects returns the project ids allowed by both lists; an empty list

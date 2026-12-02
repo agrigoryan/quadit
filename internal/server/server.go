@@ -864,7 +864,8 @@ func (s *Server) enter(ctx context.Context, x *c, ws core.Workspace) error {
 	// The credential narrows the account: "read" makes the actor
 	// read-only, and "project:ID" limits the actor to those projects, and
 	// what the caller may read to those of them the membership allows.
-	x.actor = engine.Actor{UserID: x.user.ID, ReadOnly: slices.Contains(strings.Fields(scopes), "read"), Projects: scopeProjects(scopes)}
+	x.actor = engine.Actor{UserID: x.user.ID, ReadOnly: slices.Contains(strings.Fields(scopes), "read"), Projects: scopeProjects(scopes),
+		InstallAdmin: x.isInstallAdmin()}
 	x.limitTo(x.actor.Projects)
 	s.touchPresence(ctx, x, "")
 	return nil

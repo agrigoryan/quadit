@@ -59,7 +59,7 @@ func sourceCreate(c *cx, a sourceArgs) error {
 	if err := checkBranch(a.Branch.V); err != nil {
 		return err
 	}
-	reach, err := c.e.SourceReach(c.ctx, c.tx, c.actor.UserID)
+	reach, err := c.actorsReach()
 	if err != nil {
 		return err
 	}
@@ -165,7 +165,7 @@ func sourceDelete(c *cx, a idArgs) error {
 // may reach: a sync reaches as far as its creator may (SourceReach), and a
 // change of address does not reach further than whoever makes it.
 func (c *cx) checkNewRepo(src core.DocSource) error {
-	reach, err := c.e.SourceReach(c.ctx, c.tx, c.actor.UserID)
+	reach, err := c.actorsReach()
 	if err != nil {
 		return err
 	}
@@ -182,16 +182,27 @@ func (c *cx) checkNewRepo(src core.DocSource) error {
 
 // SourceReach is how far the repository of a source set by the account
 // userID may lead (package gitremote): anywhere the server's git can go
-// for an install admin whose account is live, public addresses and the
-// operator's private networks for anyone else. db is any that reads
-// accounts; an account that cannot be read is an error.
+// for a person who runs the install and whose account is live, public
+// addresses and the operator's private networks for anyone else. db is
+// any that reads accounts; an account that cannot be read is an error.
 func (e *Engine) SourceReach(ctx context.Context, db store.DB, userID string) (gitremote.Reach, error) {
 	var u core.User
 	there, err := store.Find(ctx, db, &u, store.Eq("id", userID), store.Live)
 	if err != nil {
 		return gitremote.Reach{}, err
 	}
-	return gitremote.Reach{Local: there && u.IsAdmin && u.DisabledAt == 0, Networks: e.PrivateNetworks}, nil
+	return gitremote.Reach{Local: there && u.IsAdmin && u.Kind == core.KindPerson && u.DisabledAt == 0, Networks: e.PrivateNetworks}, nil
+}
+
+// actorsReach is how far the change's actor may have a source lead: as
+// far as its account may (SourceReach) when the credential is an install
+// admin's own and not narrowed (cx.installAdmin), public addresses
+// otherwise.
+func (c *cx) actorsReach() (gitremote.Reach, error) {
+	if !c.installAdmin {
+		return gitremote.Reach{Networks: c.e.PrivateNetworks}, nil
+	}
+	return c.e.SourceReach(c.ctx, c.tx, c.actor.UserID)
 }
 
 // checkSubdir keeps a source's folder inside its repository: no way up and

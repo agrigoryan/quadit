@@ -157,6 +157,8 @@ type batch struct {
 	member core.Member // the actor
 	scope  core.Scope  // what the actor's membership and credential allow
 	now    int64
+	// installAdmin is the actor's Actor.InstallAdmin.
+	installAdmin bool
 }
 
 // startBatch starts a run in tx: it checks that the actor may write to the
@@ -174,6 +176,7 @@ func (e *Engine) startBatch(ctx context.Context, tx store.Tx, actor Actor) (*bat
 		return nil, forbidden("your membership is suspended")
 	}
 	b.scope = Effective(b.member, actor)
+	b.installAdmin = actor.InstallAdmin
 	b.now = e.now().UnixMilli()
 	// The actor's membership is read once, here: a change in the batch that
 	// suspends the actor (closing the task a helper was made for) does not
@@ -294,7 +297,7 @@ func (b *batch) authorize(ch Change, h handler) (*cx, error) {
 	if scope.ReadOnly {
 		return nil, forbidden("this credential is read-only")
 	}
-	c := &cx{Resolver: b.resolver(), e: b.e, tx: b.tx, ws: b.tx.WorkspaceID(), scope: scope,
+	c := &cx{Resolver: b.resolver(), e: b.e, tx: b.tx, ws: b.tx.WorkspaceID(), scope: scope, installAdmin: b.installAdmin,
 		change: ch, notified: map[string]bool{}, asker: askerID, askerOK: map[string]bool{}, quiet: ch.Quiet}
 	c.reach = &c.scope
 	if c.needsApproval(ch.Type) {

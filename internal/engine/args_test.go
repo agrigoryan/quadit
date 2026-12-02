@@ -140,7 +140,7 @@ func missingScenario(t *testing.T, st store.Store) *probes {
 	}
 	refusal := func(actor, typ string, args map[string]any) string {
 		raw, _ := json.Marshal(args)
-		_, err := e.Batch(ctx, ws.ID, engine.Actor{UserID: actor}, []engine.Change{{ID: id.New(), Type: typ, Args: raw}}, true)
+		_, err := e.Batch(ctx, ws.ID, engine.Actor{UserID: actor, InstallAdmin: true}, []engine.Change{{ID: id.New(), Type: typ, Args: raw}}, true)
 		if err == nil {
 			return "ok"
 		}
@@ -175,7 +175,9 @@ func missingScenario(t *testing.T, st store.Store) *probes {
 			}
 		}
 		raw, _ := json.Marshal(args)
-		res, err := e.Apply(ctx, ws.ID, engine.Actor{UserID: actor}, engine.Change{ID: id.New(), Type: typ, Args: raw})
+		// A credential of the actor's own, not narrowed: a source on this
+		// machine is the owner's to make (an install admin's).
+		res, err := e.Apply(ctx, ws.ID, engine.Actor{UserID: actor, InstallAdmin: true}, engine.Change{ID: id.New(), Type: typ, Args: raw})
 		if err != nil {
 			t.Fatalf("%s: %v", typ, err)
 		}

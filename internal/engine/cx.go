@@ -27,8 +27,11 @@ type cx struct {
 	tx        store.Tx
 	ws        string
 	scope     core.Scope
-	change    Change
-	events    []core.Event
+	// installAdmin is the actor's Actor.InstallAdmin: the credential is an
+	// install admin's own and not narrowed.
+	installAdmin bool
+	change       Change
+	events       []core.Event
 	// ref and key are the change's answer (Result.Ref, Result.Key): created,
 	// save and trash set ref to the row they write; a handler sets key.
 	ref, key string

@@ -129,7 +129,9 @@ func eventScenario(t *testing.T, st store.Store, quiet bool) (evs []core.Event, 
 		ch.ID = id.New()
 		ch.Quiet = ch.Quiet || quiet
 		ran[ch.Type], applied[ch.ID] = true, true
-		return e.Apply(ctx, ws.ID, Actor{UserID: actor}, ch)
+		// Each with a credential of its own, not narrowed: a source on this
+		// machine is the owner's to make (an install admin's).
+		return e.Apply(ctx, ws.ID, Actor{UserID: actor, InstallAdmin: true}, ch)
 	}
 	as := func(actor, typ string, args any) *Result {
 		t.Helper()

@@ -577,3 +577,21 @@ func syncAs(t *testing.T, s *site, hc *http.Client, ws, src string) (int, string
 	body, _ := io.ReadAll(resp.Body)
 	return resp.StatusCode, string(body)
 }
+
+// TestOnlyAnInstallAdminsOwnCredentialReachesTheServersDisk: a source on
+// the server's disk is for a person who runs the install, with a
+// credential of their own that is not narrowed, as the admin routes ask;
+// the same person's token limited to projects sets only public addresses.
+func TestOnlyAnInstallAdminsOwnCredentialReachesTheServersDisk(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSiteWith(t, st, nil)
+		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		local := M{"title": "Handbook", "repo": t.TempDir()}
+		var limited, full struct{ Token string }
+		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "me", "projects": []string{"SVA"}}, 201, &limited)
+		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "me"}, 201, &full)
+		s.call(t, nil, limited.Token, "POST", w+"/changes", M{"id": id.New(), "type": "source.create", "args": local}, 400, nil)
+		s.call(t, nil, full.Token, "POST", w+"/changes", M{"id": id.New(), "type": "source.create", "args": local}, 200, nil)
+	})
+}
