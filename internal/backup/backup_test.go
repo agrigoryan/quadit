@@ -728,11 +728,19 @@ func TestAFullRestoreGoesIntoAnEmptyDatabaseOnly(t *testing.T) {
 		ctx := context.Background()
 		srcFiles, _ := blob.NewDisk(t.TempDir())
 		fill(t, src, srcFiles)
+		now := time.Now().UnixMilli()
+		// The day's emptying of the trash, queued on the install backed up
+		// as on the one restored into.
+		queued := func() core.Job {
+			return core.Job{ID: id.New(), Kind: "trash.purge", Dedupe: "trash.purge:today", RunAt: now, CreatedAt: now}
+		}
+		if err := src.Insert(ctx, queued()); err != nil {
+			t.Fatal(err)
+		}
 		var archive bytes.Buffer
 		if _, err := backup.Write(ctx, src, srcFiles, nil, "test", &archive); err != nil {
 			t.Fatal(err)
 		}
-		now := time.Now().UnixMilli()
 
 		t.Run("a workspace and nobody", func(t *testing.T) {
 			dst := testdb.SQLite(t)
@@ -746,12 +754,15 @@ func TestAFullRestoreGoesIntoAnEmptyDatabaseOnly(t *testing.T) {
 		})
 		t.Run("a server's own queue", func(t *testing.T) {
 			dst := testdb.SQLite(t)
-			if err := dst.Insert(ctx, core.Job{ID: id.New(), Kind: "trash.purge", Dedupe: "trash.purge:today", RunAt: now, CreatedAt: now}); err != nil {
+			if err := dst.Insert(ctx, queued()); err != nil {
 				t.Fatal(err)
 			}
 			dstFiles, _ := blob.NewDisk(t.TempDir())
 			if _, err := backup.Restore(ctx, dst, dstFiles, nil, bytes.NewReader(archive.Bytes())); err != nil {
 				t.Fatalf("a database a server only started on was refused: %v", err)
+			}
+			if n, err := dst.Count(ctx, "jobs"); err != nil || n != 1 {
+				t.Fatalf("%d jobs after the restore (%v): want the archive's one", n, err)
 			}
 		})
 	})

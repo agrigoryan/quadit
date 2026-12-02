@@ -614,6 +614,12 @@ func Restore(ctx context.Context, st store.Store, files blob.Store, sealer *auth
 	}
 	var stored []string
 	err = st.Restore(ctx, func(l store.Loader) error {
+		// What the server wrote on its own gives way to the archive's.
+		for _, table := range ownHousekeeping {
+			if _, err := l.Delete(ctx, table); err != nil {
+				return err
+			}
+		}
 		if _, err := read(archive, func(name string, body io.Reader) error {
 			if key, ok := strings.CutPrefix(name, "files/"); ok {
 				stored = append(stored, key)
@@ -644,7 +650,8 @@ func Restore(ctx context.Context, st store.Store, files blob.Store, sealer *auth
 // ownHousekeeping are the tables a server writes on its own before anyone
 // sets the install up: its queue of jobs (the daily emptying of the trash)
 // and its rate counts. A server that ran before a restore leaves rows in
-// them, and the install is still empty.
+// them, and the install is still empty; the restore replaces them with
+// the archive's.
 var ownHousekeeping = []string{"jobs", "rate_counters"}
 
 // empty refuses a database that holds anything but ownHousekeeping: what a

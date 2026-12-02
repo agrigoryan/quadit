@@ -301,6 +301,8 @@ type Snapshot interface {
 type Loader interface {
 	// Load inserts rows produced by Dump, after a trip through JSON.
 	Load(ctx context.Context, table string, rows []map[string]any) error
+	// Delete removes the rows that match, before the archive's are loaded.
+	Delete(ctx context.Context, table string, where ...Cond) (int64, error)
 	// UpgradeLoaded does to the rows loaded from an archive made at schema
 	// version from what the upgrades since did to stored rows, so they read
 	// as an upgrade would have left them. From 0 does all of it.
