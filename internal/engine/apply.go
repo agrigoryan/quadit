@@ -297,12 +297,20 @@ func (b *batch) authorize(ch Change, h handler) (*cx, error) {
 	c := &cx{Resolver: b.resolver(), e: b.e, tx: b.tx, ws: b.tx.WorkspaceID(), scope: scope,
 		change: ch, notified: map[string]bool{}, asker: askerID, askerOK: map[string]bool{}, quiet: ch.Quiet}
 	c.reach = &c.scope
-	if slices.Contains(scope.NeedsApproval, ch.Type) {
+	if c.needsApproval(ch.Type) {
 		if err := c.checkApproval(); err != nil {
 			return nil, err
 		}
+		c.approved = true
 	}
 	return c, nil
+}
+
+// needsApproval reports whether a change of this type, made by the actor,
+// must be approved first: one sent, or one made inside another (applyNested)
+// that was not itself approved whole.
+func (c *cx) needsApproval(changeType string) bool {
+	return !c.system && !c.approved && slices.Contains(c.scope.NeedsApproval, changeType)
 }
 
 func (b *batch) resolver() *Resolver {
@@ -474,7 +482,13 @@ func argsHash(ch Change) string {
 }
 
 // applyNested runs another change type inside this one, as the same actor.
+// One the actor must have approved is refused, as it would be sent by
+// itself, unless this change was approved whole.
 func (c *cx) applyNested(changeType string, args any) error {
+	if c.needsApproval(changeType) {
+		return &Error{Code: CodeNeedsApproval, Message: fmt.Sprintf(
+			"%s here makes a %s, which needs approval: leave it out, and send the %s by itself with its approval", c.change.Type, changeType, changeType)}
+	}
 	raw, err := json.Marshal(args)
 	if err != nil {
 		return err

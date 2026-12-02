@@ -54,6 +54,9 @@ type cx struct {
 	// warnings are what the change did that its caller may not have meant
 	// (Result.Warnings).
 	warnings []string
+	// approved is set once the change was approved whole (checkApproval):
+	// what it makes of other types inside it is covered too.
+	approved bool
 	// templateFiles are the files of the template a new task is made from,
 	// while its decision is opened: the template holds them, so whoever
 	// uses it may attach them (attachable).
