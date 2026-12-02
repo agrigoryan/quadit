@@ -341,29 +341,44 @@ func (s *Server) handleAcceptInvite(x *c) error {
 		}
 		newAccount = true
 	}
-	if err := s.inviterStillMay(ctx, inv); err != nil {
+	if err := s.inviterStillMay(ctx, s.st.In(ws.ID), inv); err != nil {
 		return err
 	}
 	adds := map[string]any{"user": u.ID, "role": string(inv.Role)}
 	if inv.Scope != nil {
 		adds["scope"] = map[string]any{"projects": inv.Scope.Projects}
 	}
+	var sess core.Session
+	var token string
+	if newAccount {
+		if sess, token, err = s.newSession(x, u, false); err != nil {
+			return err
+		}
+	}
 	err = s.eng.System(ctx, ws.ID, inv.CreatedBy, func(sys *engine.Sys) error {
 		tx := sys.Tx()
+		// Checked again in the write that adds the member, as writes to
+		// the workspace run one at a time: a link revoked, run out or
+		// whose maker lost the right since the checks above admits no one,
+		// and a link good for one person admits one.
+		if err := s.inviterStillMay(ctx, tx, inv); err != nil {
+			return err
+		}
+		if _, err := tx.Incr(ctx, "invites", "uses", 1, store.Eq("id", inv.ID), store.Null("revoked_at"),
+			store.Gt("expires_at", time.Now().UnixMilli()), store.Lt("uses", inv.MaxUses)); errors.Is(err, store.ErrNotFound) {
+			return &engine.Error{Code: engine.CodeNotFound, Message: "this invitation is no longer valid; ask for a new one"}
+		} else if err != nil {
+			return err
+		}
 		if newAccount {
+			// The account, its session and the use go together: a session
+			// that cannot be stored leaves the link unspent.
 			if err := insertPerson(ctx, tx, u); err != nil {
 				return err
 			}
-		}
-		// The use is counted in the write that adds the member: a link
-		// good for one person admits one, as writes to the workspace run
-		// one at a time.
-		used, err := tx.Incr(ctx, "invites", "uses", 1, store.Eq("id", inv.ID))
-		if err != nil {
-			return err
-		}
-		if int(used) > inv.MaxUses {
-			return &engine.Error{Code: engine.CodeNotFound, Message: "this invitation was already used"}
+			if err := s.storeSession(x, tx, sess); err != nil {
+				return err
+			}
 		}
 		return sys.Do("member.add", adds)
 	})
@@ -371,9 +386,7 @@ func (s *Server) handleAcceptInvite(x *c) error {
 		return err
 	}
 	if newAccount {
-		if err := s.startSession(x, u, false); err != nil {
-			return err
-		}
+		s.giveSession(x, sess, token)
 	}
 	s.audit(x.r, ws.ID, u, "invite.accepted", "invite", inv.ID, nil)
 	return x.ok(map[string]any{"workspace": ws, "user": u})
@@ -383,9 +396,9 @@ func (s *Server) handleAcceptInvite(x *c) error {
 // gone from the workspace, suspended, or of a role below the one it gives.
 // The member it adds is added as the engine itself, on the strength of the
 // invitation, so the maker's standing is what admits them.
-func (s *Server) inviterStillMay(ctx context.Context, inv core.Invite) error {
+func (s *Server) inviterStillMay(ctx context.Context, db store.DB, inv core.Invite) error {
 	var m core.Member
-	there, err := store.Find(ctx, s.st.In(inv.WorkspaceID), &m, store.Eq("user_id", inv.CreatedBy), store.Null("removed_at"))
+	there, err := store.Find(ctx, db, &m, store.Eq("user_id", inv.CreatedBy), store.Null("removed_at"))
 	if err != nil {
 		return err
 	}

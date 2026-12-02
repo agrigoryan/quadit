@@ -156,20 +156,28 @@ func spendOneTime(ctx context.Context, db store.DB, row core.OneTimeToken) (bool
 // (secondStepOwed). A session this browser had is ended: a sign-in takes
 // its place.
 func (s *Server) startSession(x *c, u core.User, twoStep bool) error {
-	ctx := x.ctx()
+	sess, token, err := s.newSession(x, u, twoStep)
+	if err != nil {
+		return err
+	}
+	if err := s.storeSession(x, s.st, sess); err != nil {
+		return err
+	}
+	s.giveSession(x, sess, token)
+	return nil
+}
+
+// newSession is the session startSession starts, and its token, not yet
+// stored.
+func (s *Server) newSession(x *c, u core.User, twoStep bool) (core.Session, string, error) {
 	stage := core.SessionFull
 	if !twoStep {
-		owed, err := s.secondStepOwed(ctx, u)
+		owed, err := s.secondStepOwed(x.ctx(), u)
 		if err != nil {
-			return err
+			return core.Session{}, "", err
 		}
 		if owed {
 			stage = core.SessionMFA
-		}
-	}
-	if ck, err := x.r.Cookie(sessionCookie); err == nil && ck.Value != "" {
-		if _, err := s.st.Update(ctx, "sessions", map[string]any{"revoked_at": time.Now().UnixMilli()}, store.Eq("token_hash", auth.Hash(ck.Value)), store.Null("revoked_at")); err != nil {
-			return err
 		}
 	}
 	token := auth.Random(32)
@@ -178,15 +186,26 @@ func (s *Server) startSession(x *c, u core.User, twoStep bool) error {
 	if len(ua) > 200 {
 		ua = ua[:200]
 	}
-	sess := core.Session{ID: id.New(), TokenHash: auth.Hash(token), UserID: u.ID, Stage: stage, TwoStep: twoStep, IP: s.clientIP(x.r), UserAgent: ua,
-		CreatedAt: now.UnixMilli(), LastSeenAt: now.UnixMilli(), ExpiresAt: now.Add(sessionLife).UnixMilli()}
-	if err := s.st.Insert(ctx, sess); err != nil {
-		return err
+	return core.Session{ID: id.New(), TokenHash: auth.Hash(token), UserID: u.ID, Stage: stage, TwoStep: twoStep, IP: s.clientIP(x.r), UserAgent: ua,
+		CreatedAt: now.UnixMilli(), LastSeenAt: now.UnixMilli(), ExpiresAt: now.Add(sessionLife).UnixMilli()}, token, nil
+}
+
+// storeSession writes a new session in db, ending the one this browser had.
+func (s *Server) storeSession(x *c, db store.DB, sess core.Session) error {
+	ctx := x.ctx()
+	if ck, err := x.r.Cookie(sessionCookie); err == nil && ck.Value != "" {
+		if _, err := db.Update(ctx, "sessions", map[string]any{"revoked_at": time.Now().UnixMilli()}, store.Eq("token_hash", auth.Hash(ck.Value)), store.Null("revoked_at")); err != nil {
+			return err
+		}
 	}
+	return db.Insert(ctx, sess)
+}
+
+// giveSession hands a stored session to this browser.
+func (s *Server) giveSession(x *c, sess core.Session, token string) {
 	http.SetCookie(x.w, &http.Cookie{Name: sessionCookie, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode,
-		Secure: strings.HasPrefix(s.cfg.BaseURL, "https://"), Expires: now.Add(sessionLife)})
+		Secure: strings.HasPrefix(s.cfg.BaseURL, "https://"), Expires: time.UnixMilli(sess.ExpiresAt)})
 	x.sess = &sess
-	return nil
 }
 
 // clearCookie takes the session cookie off this browser.

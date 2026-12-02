@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/store"
@@ -194,6 +195,61 @@ func TestAnInvitationRefusedMakesNoAccountAndSpendsNoUse(t *testing.T) {
 			if n := usesOf(t, inv); n != 1 {
 				t.Fatalf("the link has %d uses, want 1", n)
 			}
+		})
+		t.Run("when its session cannot be stored", func(t *testing.T) {
+			token, inv := invite(t, s.owner)
+			st.faults.set("insert sessions")
+			accept(t, token, "Fay", 500)
+			st.faults.clear()
+			noAccount(t, "Fay")
+			if n := usesOf(t, inv); n != 0 {
+				t.Fatalf("the link was spent: %d uses", n)
+			}
+			accept(t, token, "Fay", 200)
+		})
+		// While it is accepted, after its first checks: the link is revoked,
+		// or its maker removed.
+		meanwhile := func(t *testing.T, as *http.Client, change func(inv core.Invite)) {
+			t.Helper()
+			token, inv := invite(t, as)
+			release := make(chan struct{})
+			held := st.faults.arm(fault{op: "get", table: "members", times: 1, hold: release,
+				match: func(_ map[string]any, where []store.Cond) bool { return whereHas(where, "user_id", inv.CreatedBy) }})
+			answered := make(chan int, 1)
+			go func() {
+				resp, err := browser().Post(s.url+"/api/v1/auth/invite/"+token, "application/json",
+					strings.NewReader(`{"name": "Gus", "email": "gus@example.com", "password": "another-long-password"}`))
+				if err != nil {
+					answered <- 0
+					return
+				}
+				resp.Body.Close()
+				answered <- resp.StatusCode
+			}()
+			eventually(t, "the acceptance to be under way", func() bool { return held() == 1 })
+			change(inv)
+			close(release)
+			if code := <-answered; code != http.StatusNotFound {
+				t.Fatalf("the acceptance was answered %d, want 404", code)
+			}
+			noAccount(t, "Gus")
+			if n := usesOf(t, inv); n != 0 {
+				t.Fatalf("the link was spent: %d uses", n)
+			}
+		}
+		t.Run("when it is revoked meanwhile", func(t *testing.T) {
+			meanwhile(t, s.owner, func(inv core.Invite) {
+				if _, err := plain.Update(ctx, "invites", map[string]any{"revoked_at": time.Now().UnixMilli()}, store.Eq("id", inv.ID)); err != nil {
+					t.Fatal(err)
+				}
+			})
+		})
+		t.Run("when its maker is removed meanwhile", func(t *testing.T) {
+			token, _ := invite(t, s.owner)
+			hal := browser()
+			s.call(t, hal, "", "POST", "/api/v1/auth/invite/"+token, M{"name": "Hal", "email": "hal@example.com", "password": "another-long-password"}, 200, nil)
+			s.change(t, s.owner, "", "member.update", M{"id": "@hal", "role": "admin"})
+			meanwhile(t, hal, func(core.Invite) { s.change(t, s.owner, "", "member.remove", M{"id": "@hal"}) })
 		})
 	})
 }
