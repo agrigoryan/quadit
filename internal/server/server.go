@@ -621,15 +621,22 @@ const selfCallAddr = "127.0.0.1:0"
 // checks only the rate limit of the caller's address and fills in nothing
 // beyond the request; the handler's URL parameters are not checked.
 func (s *Server) public(h handler) http.HandlerFunc {
+	return s.publicHTTP(func(w http.ResponseWriter, r *http.Request) {
+		if err := h(&c{s: s, w: w, r: r}); err != nil {
+			s.fail(w, r, err)
+		}
+	})
+}
+
+// publicHTTP is public for a handler that writes its answers in a form of
+// its own (OAuth's, the one GitHub reads), past the rate limit.
+func (s *Server) publicHTTP(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		x := &c{s: s, w: w, r: r}
 		if err := s.limits.check("ip:"+s.clientIP(r), limitPerAddress); err != nil {
 			s.fail(w, r, err)
 			return
 		}
-		if err := h(x); err != nil {
-			s.fail(w, r, err)
-		}
+		h(w, r)
 	}
 }
 

@@ -34,7 +34,7 @@ import (
 // githubRoutes are the routes of GitHub integrations: GitHub's calls in, and syncing by hand.
 func (s *Server) githubRoutes() []route {
 	return []route{
-		{"POST /hooks/github/{id}", s.handleReceiveGitHubEvent, "Where GitHub sends events for an integration, signed with its secret.", "", "integrations"},
+		{"POST /hooks/github/{id}", s.publicHTTP(s.handleReceiveGitHubEvent), "Where GitHub sends events for an integration, signed with its secret.", "", "integrations"},
 		{"POST /api/v1/w/{ws}/integrations/{id}/sync", s.workspaceMember(s.handleSyncIntegration), "Sync one integration now. Admins.", "", "admin"},
 		{"GET /api/v1/w/{ws}/integrations/{id}/webhook", s.workspaceMember(s.handleShowIntegrationWebhook), "The address and secret to give the outside service so it can call in. Admins.", "", "admin"},
 	}

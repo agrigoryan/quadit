@@ -36,7 +36,7 @@ func (s *Server) oauthServerRoutes() []route {
 		{"POST /oauth/register", s.public(s.handleRegisterOAuthClient), "An MCP client registers itself (RFC 7591).", "", "mcp"},
 		{"GET /oauth/authorize", s.public(s.handleShowConsentPage), "The consent page a person sees: which client, and which agent it will work as.", "", "mcp"},
 		{"POST /oauth/authorize", s.public(s.handleAnswerConsentPage), "The person's answer on the consent page.", "", "mcp"},
-		{"POST /oauth/token", s.handleIssueOAuthToken, "Exchange a code, or a refresh token, for an access token (with PKCE).", "", "mcp"},
+		{"POST /oauth/token", s.publicHTTP(s.handleIssueOAuthToken), "Exchange a code, or a refresh token, for an access token (with PKCE).", "", "mcp"},
 	}
 }
 
@@ -68,10 +68,8 @@ func (s *Server) handleRegisterOAuthClient(x *c) error {
 		return errBad("redirect_uris is required")
 	}
 	for _, u := range b.RedirectURIs {
-		pu, err := url.Parse(u)
-		// A redirect goes to https, or to the person's own machine.
-		if err != nil || pu.Scheme == "" || (pu.Scheme == "http" && pu.Hostname() != "localhost" && pu.Hostname() != "127.0.0.1" && pu.Hostname() != "::1") {
-			return errBad("redirect URI %q must be https, a local address, or an app's own scheme", u)
+		if !redirectTaken(u) {
+			return errBad("redirect URI %q must be https, or http on this computer (localhost, 127.0.0.1 or [::1])", u)
 		}
 	}
 	if err := s.throttle(x.ctx(), "oauth-register:"+s.clientIP(x.r), 30, time.Hour); err != nil {
@@ -177,6 +175,25 @@ You can take this back at any time in Settings, under tokens.</p>
 <div class="row"><button name="answer" value="deny">Cancel</button><button class="go" name="answer" value="allow">Allow</button></div>
 </form></body></html>`))
 
+// redirectTaken reports whether a client may be sent back to address: an
+// https one, or http on the person's own machine (where a desktop client
+// listens). Any other scheme (an app's own, javascript:, data:) is not
+// taken, so the consent page's form-action names an http(s) origin only.
+func redirectTaken(address string) bool {
+	u, err := url.Parse(address)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	switch u.Scheme {
+	case "https":
+		return true
+	case "http":
+		h := u.Hostname()
+		return h == "localhost" || h == "127.0.0.1" || h == "::1"
+	}
+	return false
+}
+
 // handleShowConsentPage shows the person what a client is asking for. Someone not
 // signed in is sent to sign in and comes back here.
 func (s *Server) handleShowConsentPage(x *c) error {
@@ -192,6 +209,10 @@ func (s *Server) handleShowConsentPage(x *c) error {
 	}
 	if !slices.Contains(client.RedirectURIs, q.Get("redirect_uri")) {
 		return errBad("that redirect URI is not one the client registered")
+	}
+	// One registered before the rule (an app's own scheme) is held to it too.
+	if !redirectTaken(q.Get("redirect_uri")) {
+		return errBad("the redirect URI must be https, or http on this computer; register the client again with one")
 	}
 	if q.Get("response_type") != "code" || q.Get("code_challenge") == "" || (q.Get("code_challenge_method") != "S256" && q.Get("code_challenge_method") != "") {
 		return errBad("this server takes response_type=code with a S256 code_challenge")

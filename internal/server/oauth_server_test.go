@@ -149,3 +149,42 @@ func TestWhatAPersonMadeForAgentsEndsWithTheirStanding(t *testing.T) {
 		s.call(t, nil, ownersAgentToken, "GET", w+"/me", nil, 200, nil)
 	})
 }
+
+// TestAClientIsSentBackOnlyOverTheWeb: a client registers redirect URIs of
+// https, or http on the person's own machine; no other scheme, so the
+// consent page's form may post to an http(s) origin only.
+func TestAClientIsSentBackOnlyOverTheWeb(t *testing.T) {
+	t.Parallel()
+	s := newSite(t, testdb.SQLite(t))
+	for _, u := range []string{"javascript:alert(1)//", "data:text/html,x", "cursor://anysphere/cb", "http://evil.example/cb", "file:///etc/passwd", "/relative"} {
+		s.call(t, nil, "", "POST", "/oauth/register", M{"client_name": "C", "redirect_uris": []string{u}}, 400, nil)
+	}
+	for _, u := range []string{"https://client.example/cb", "http://localhost:9999/cb", "http://127.0.0.1:1/cb", "http://[::1]:2/cb"} {
+		s.call(t, nil, "", "POST", "/oauth/register", M{"client_name": "C", "redirect_uris": []string{u}}, 201, nil)
+	}
+}
+
+// TestCallsThatNeedNoSignInAreLimitedPerAddress: the token endpoint and
+// GitHub's hook are limited per address as the other calls without a
+// sign-in are, so guessing at them is slowed.
+func TestCallsThatNeedNoSignInAreLimitedPerAddress(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		s.call(t, s.owner, "", "PUT", "/api/v1/admin/settings/limits.api_per_minute", 10, 200, nil)
+		for _, path := range []string{"/oauth/token", "/hooks/github/nothing"} {
+			limited := false
+			for range 12 {
+				resp, err := http.PostForm(s.url+path, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {"guess"}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				resp.Body.Close()
+				limited = limited || resp.StatusCode == http.StatusTooManyRequests
+			}
+			if !limited {
+				t.Errorf("%s was never limited", path)
+			}
+		}
+	})
+}
