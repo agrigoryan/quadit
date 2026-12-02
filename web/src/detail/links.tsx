@@ -24,8 +24,11 @@ const icons = {
 /** Only web addresses are ever made into something to click. */
 const isWeb = (url: string) => /^https?:\/\//i.test(url);
 
-/** A link as a chip that opens it, and takes it off with its cross: a task's, or a web address on an epic. */
-export function LinkChip({ link, readOnly }: { link: TaskLink; readOnly: boolean }) {
+/** What a link chip shows of a link: a task's or an epic's, or one a new task is to be made with. */
+type ShownLink = Pick<TaskLink, "kind" | "url" | "title" | "repo" | "ref" | "state" | "checks">;
+
+/** A link as a chip that opens it, and takes it off with its cross when it can be: `onRemove`. */
+export function LinkChip({ link, onRemove }: { link: ShownLink; onRemove?: () => void }) {
   const Icon = icons[link.kind] ?? Link2;
   const name = linkName(link);
   const body = (
@@ -53,12 +56,12 @@ export function LinkChip({ link, readOnly }: { link: TaskLink; readOnly: boolean
       ) : (
         <span className={box}>{body}</span>
       )}
-      {!readOnly && (
+      {onRemove && (
         <IconButton
           label={t("detail.links.remove", { name })}
           size="sm"
           className="mr-0.5 text-ink-3 max-md:size-8"
-          onClick={() => removeLink(link.id)}
+          onClick={onRemove}
         >
           <X className="size-3" />
         </IconButton>
@@ -153,7 +156,7 @@ export function Links({ task, links, startAdding, onEmptyClose }: Props) {
       {links.length > 0 && (
         <ul className="mt-1 flex flex-wrap gap-1.5">
           {links.map((link) => (
-            <LinkChip key={link.id} link={link} readOnly={readOnly} />
+            <LinkChip key={link.id} link={link} onRemove={readOnly ? undefined : () => removeLink(link.id)} />
           ))}
         </ul>
       )}

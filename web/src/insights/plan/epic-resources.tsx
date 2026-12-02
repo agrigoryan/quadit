@@ -62,7 +62,7 @@ export function EpicResources({ epic, readOnly }: { epic: Epic; readOnly: boolea
           link.kind === "doc" ? (
             <PageChip key={link.id} link={link} readOnly={readOnly} />
           ) : (
-            <LinkChip key={link.id} link={link} readOnly={readOnly} />
+            <LinkChip key={link.id} link={link} onRemove={readOnly ? undefined : () => removeLink(link.id)} />
           ),
         )}
         {!readOnly && !adding && (
