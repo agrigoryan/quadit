@@ -16,9 +16,12 @@ import (
 )
 
 // Reindex rebuilds a workspace's full-text index from its rows. It is run
-// after a restore, since the index itself is not part of a backup.
+// after a restore, since the index itself is not part of a backup. It goes
+// a page of rows at a time, each page read and indexed in one write to the
+// workspace: what a write indexes is there whole or not at all, and the
+// writes of others wait no longer than a page.
 func (e *Engine) Reindex(ctx context.Context, workspaceID string) error {
-	r := &reindex{ctx: ctx, db: e.st.In(workspaceID), tasks: map[string]core.Task{}, docs: map[string]core.Doc{}, epics: map[string]core.Epic{}}
+	r := &reindex{ctx: ctx, st: e.st, workspaceID: workspaceID, tasks: map[string]core.Task{}, docs: map[string]core.Doc{}, epics: map[string]core.Epic{}}
 	for _, step := range []func() error{r.indexTasks, r.indexDocs, r.indexEpics, r.indexComments, r.indexDecisions} {
 		if err := step(); err != nil {
 			return err
@@ -28,58 +31,89 @@ func (e *Engine) Reindex(ctx context.Context, workspaceID string) error {
 }
 
 // reindex is one run of Reindex: the tasks, pages and epics it has
-// indexed, kept by id for the comments and decisions on them.
+// indexed, kept by id for the comments and decisions on them, without
+// their descriptions.
 type reindex struct {
-	ctx   context.Context
-	db    store.DB
-	tasks map[string]core.Task
-	docs  map[string]core.Doc
-	epics map[string]core.Epic
+	ctx         context.Context
+	st          store.Store
+	workspaceID string
+	tasks       map[string]core.Task
+	docs        map[string]core.Doc
+	epics       map[string]core.Epic
 }
 
-// reindexPage is how many tasks are read at a time.
-const reindexPage = 5000
+// reindexPage is how many rows one write reads and indexes.
+const reindexPage = 1000
+
+// reindexPages reads the live rows of T a page at a time, in the order of
+// their ids, and hands each page to index in the write that read it.
+func reindexPages[T any](r *reindex, idOf func(T) string, index func(tx store.Tx, page []T) error) error {
+	after := ""
+	for {
+		var page []T
+		err := r.st.Write(r.ctx, r.workspaceID, func(tx store.Tx) error {
+			if err := tx.List(r.ctx, &page, store.Q{Where: []store.Cond{store.Live, store.Gt("id", after)}, Order: "id", Limit: reindexPage}); err != nil {
+				return err
+			}
+			return index(tx, page)
+		})
+		if err != nil || len(page) < reindexPage {
+			return err
+		}
+		after = idOf(page[len(page)-1])
+	}
+}
 
 // indexTasks indexes every task, the archived ones too.
 func (r *reindex) indexTasks() error {
-	tasks, err := r.db.Tasks(r.ctx, store.TaskFilter{Archived: true, Limit: reindexPage})
-	for more := tasks; err == nil && len(more) == reindexPage; {
-		more, err = r.db.Tasks(r.ctx, store.TaskFilter{Archived: true, Limit: reindexPage, Offset: len(tasks)})
-		tasks = append(tasks, more...)
-	}
-	if err != nil {
-		return err
-	}
-	for _, t := range tasks {
-		r.tasks[t.ID] = t
-		if err := r.db.Index(r.ctx, store.SearchDoc{Kind: "task", EntityID: t.ID, ScopeType: "task", ScopeID: t.ID, ProjectID: t.ProjectID,
-			Title: t.Key + " " + t.Title, Body: t.Description}); err != nil {
+	f := store.TaskFilter{Archived: true, Limit: reindexPage}
+	for {
+		var page []core.Task
+		err := r.st.Write(r.ctx, r.workspaceID, func(tx store.Tx) error {
+			var err error
+			if page, err = tx.Tasks(r.ctx, f); err != nil {
+				return err
+			}
+			for _, t := range page {
+				if err := tx.Index(r.ctx, store.SearchDoc{Kind: "task", EntityID: t.ID, ScopeType: "task", ScopeID: t.ID, ProjectID: t.ProjectID,
+					Title: t.Key + " " + t.Title, Body: t.Description}); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
 			return err
 		}
+		for _, t := range page {
+			t.Description = ""
+			r.tasks[t.ID] = t
+		}
+		if len(page) < reindexPage {
+			return nil
+		}
+		f.After = []any{page[len(page)-1].ID}
 	}
-	return nil
 }
 
 // indexDocs indexes every live page by its text.
 func (r *reindex) indexDocs() error {
-	var docs []core.Doc
-	if err := r.db.List(r.ctx, &docs, store.Where(store.Live)); err != nil {
-		return err
-	}
-	for _, doc := range docs {
-		r.docs[doc.ID] = doc
-		var blocks []core.Block
-		if err := r.db.List(r.ctx, &blocks, store.Q{Where: []store.Cond{store.Eq("doc_id", doc.ID), store.Live}, Order: "rank"}); err != nil {
-			return err
+	return reindexPages(r, func(d core.Doc) string { return d.ID }, func(tx store.Tx, docs []core.Doc) error {
+		for _, doc := range docs {
+			var blocks []core.Block
+			if err := tx.List(r.ctx, &blocks, store.Q{Where: []store.Cond{store.Eq("doc_id", doc.ID), store.Live}, Order: "rank"}); err != nil {
+				return err
+			}
+			var b strings.Builder
+			writePlain(&b, BlockTree(blocks))
+			if err := tx.Index(r.ctx, store.SearchDoc{Kind: "doc", EntityID: doc.ID, ScopeType: "doc", ScopeID: doc.ID, ProjectID: doc.ProjectID,
+				AudienceID: doc.OwnerID, Title: doc.Title, Body: b.String()}); err != nil {
+				return err
+			}
+			r.docs[doc.ID] = doc
 		}
-		var b strings.Builder
-		writePlain(&b, BlockTree(blocks))
-		if err := r.db.Index(r.ctx, store.SearchDoc{Kind: "doc", EntityID: doc.ID, ScopeType: "doc", ScopeID: doc.ID, ProjectID: doc.ProjectID,
-			AudienceID: doc.OwnerID, Title: doc.Title, Body: b.String()}); err != nil {
-			return err
-		}
-	}
-	return nil
+		return nil
+	})
 }
 
 // writePlain writes the plain text of blocks and their children, a line
@@ -93,62 +127,67 @@ func writePlain(b *strings.Builder, blocks []md.Block) {
 
 // indexComments indexes the comments on the tasks, pages and epics indexed.
 func (r *reindex) indexComments() error {
-	var comments []core.Comment
-	if err := r.db.List(r.ctx, &comments, store.Where(store.Live)); err != nil {
-		return err
-	}
-	for _, cm := range comments {
-		var sd store.SearchDoc
-		if t, ok := r.tasks[cm.TaskID]; ok {
-			sd = taskCommentEntry(t, cm)
-		} else if d, ok := r.docs[cm.DocID]; ok {
-			sd = docCommentEntry(d, cm)
-		} else if e, ok := r.epics[cm.EpicID]; ok {
-			sd = epicCommentEntry(e, cm)
-		} else {
-			continue
+	return reindexPages(r, func(cm core.Comment) string { return cm.ID }, func(tx store.Tx, comments []core.Comment) error {
+		for _, cm := range comments {
+			var sd store.SearchDoc
+			if t, ok := r.tasks[cm.TaskID]; ok {
+				sd = taskCommentEntry(t, cm)
+			} else if d, ok := r.docs[cm.DocID]; ok {
+				sd = docCommentEntry(d, cm)
+			} else if e, ok := r.epics[cm.EpicID]; ok {
+				sd = epicCommentEntry(e, cm)
+			} else {
+				continue
+			}
+			if err := tx.Index(r.ctx, sd); err != nil {
+				return err
+			}
 		}
-		if err := r.db.Index(r.ctx, sd); err != nil {
-			return err
-		}
-	}
-	return nil
+		return nil
+	})
 }
 
-// indexDecisions indexes the decisions on the tasks indexed.
+// indexDecisions indexes the decisions on the tasks indexed, reading the
+// options of a page of them at once.
 func (r *reindex) indexDecisions() error {
-	var decisions []core.Decision
-	if err := r.db.List(r.ctx, &decisions, store.Where(store.Live)); err != nil {
-		return err
-	}
-	for _, decision := range decisions {
-		t, ok := r.tasks[decision.TaskID]
-		if !ok {
-			continue
+	return reindexPages(r, func(d core.Decision) string { return d.ID }, func(tx store.Tx, decisions []core.Decision) error {
+		ids := make([]string, len(decisions))
+		for i, d := range decisions {
+			ids[i] = d.ID
 		}
 		var opts []core.Option
-		if err := r.db.List(r.ctx, &opts, store.Where(store.Eq("decision_id", decision.ID), store.Live)); err != nil {
+		if err := tx.List(r.ctx, &opts, store.Q{Where: []store.Cond{store.In("decision_id", ids), store.Live}, Order: "rank"}); err != nil {
 			return err
 		}
-		if err := r.db.Index(r.ctx, store.SearchDoc{Kind: "decision", EntityID: decision.ID, ScopeType: "task", ScopeID: t.ID, ProjectID: t.ProjectID, Title: decision.Question, Body: decisionText(decision.Details, opts)}); err != nil {
-			return err
+		optsOf := map[string][]core.Option{}
+		for _, o := range opts {
+			optsOf[o.DecisionID] = append(optsOf[o.DecisionID], o)
 		}
-	}
-	return nil
+		for _, decision := range decisions {
+			t, ok := r.tasks[decision.TaskID]
+			if !ok {
+				continue
+			}
+			if err := tx.Index(r.ctx, store.SearchDoc{Kind: "decision", EntityID: decision.ID, ScopeType: "task", ScopeID: t.ID, ProjectID: t.ProjectID,
+				Title: decision.Question, Body: decisionText(decision.Details, optsOf[decision.ID])}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func (r *reindex) indexEpics() error {
-	var epics []core.Epic
-	if err := r.db.List(r.ctx, &epics, store.Where(store.Live)); err != nil {
-		return err
-	}
-	for _, ep := range epics {
-		r.epics[ep.ID] = ep
-		if err := r.db.Index(r.ctx, store.SearchDoc{Kind: "epic", EntityID: ep.ID, ScopeType: "epic", ScopeID: ep.ID, ProjectID: ep.ProjectID, Title: ep.Name, Body: ep.Description}); err != nil {
-			return err
+	return reindexPages(r, func(ep core.Epic) string { return ep.ID }, func(tx store.Tx, epics []core.Epic) error {
+		for _, ep := range epics {
+			if err := tx.Index(r.ctx, store.SearchDoc{Kind: "epic", EntityID: ep.ID, ScopeType: "epic", ScopeID: ep.ID, ProjectID: ep.ProjectID, Title: ep.Name, Body: ep.Description}); err != nil {
+				return err
+			}
+			ep.Description = ""
+			r.epics[ep.ID] = ep
 		}
-	}
-	return nil
+		return nil
+	})
 }
 
 // PurgeTrash removes for good what has been in the trash longer than keep.

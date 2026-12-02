@@ -3,6 +3,7 @@ package engine_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -219,6 +220,63 @@ func TestRemovingWorkspacesForGood(t *testing.T) {
 		}
 		if hits, err := st.In(bad.ws.ID).Search(ctx, store.SearchQuery{Text: "zebra", Viewer: bad.owner.ID}); err != nil || len(hits) != 1 {
 			t.Fatalf("the workspace that stayed lost its search entries: %v %v", hits, err)
+		}
+	})
+}
+
+// TestReindexingAWorkspace: a reindex finds every row, past its first page
+// too, and indexes in the workspace's writes, so one that fails leaves
+// nothing it indexed behind.
+func TestReindexingAWorkspace(t *testing.T) {
+	ctx := context.Background()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		task := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Zebra crossing"}).Ref
+		// More comments than a page, with words of their own.
+		const n = 1100
+		err := st.Write(ctx, w.ws.ID, func(tx store.Tx) error {
+			for i := range n {
+				cm := core.Comment{ID: id.New(), TaskID: task, SubjectType: "task", SubjectID: task, Kind: core.CommentPlain, AuthorID: w.owner.ID,
+					Body: fmt.Sprintf("remark%d", i), CreatedAt: w.e.Now()}
+				if err := tx.Insert(ctx, cm); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := func(word string) bool {
+			t.Helper()
+			hits, err := st.In(w.ws.ID).Search(ctx, store.SearchQuery{Text: word, Viewer: w.owner.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return len(hits) > 0
+		}
+
+		if err := st.In(w.ws.ID).UnindexWorkspace(ctx, w.ws.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := engine.New(failingWrites{Store: st, workspaceID: w.ws.ID}, nil).Reindex(ctx, w.ws.ID); err == nil {
+			t.Fatal("a reindex whose write failed said nothing")
+		}
+		if found("zebra") {
+			t.Fatal("what the failed reindex indexed stayed")
+		}
+
+		if err := w.e.Reindex(ctx, w.ws.ID); err != nil {
+			t.Fatal(err)
+		}
+		if !found("zebra") {
+			t.Fatal("the task is not found")
+		}
+		for i := range n {
+			if word := fmt.Sprintf("remark%d", i); !found(word) {
+				t.Fatalf("the comment %q is not found", word)
+			}
 		}
 	})
 }
