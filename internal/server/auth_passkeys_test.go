@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"net/http"
 	"net/url"
 	"testing"
 
@@ -180,4 +181,47 @@ func (d *passkeyDevice) signed(t *testing.T, origin, challenge string, checked b
 	}
 	return M{"id": b64(d.id), "rawId": b64(d.id), "type": "public-key", "response": M{
 		"clientDataJSON": b64(client), "authenticatorData": b64(data), "signature": b64(sig), "userHandle": d.user}}
+}
+
+// addPasskey adds dev as a passkey of the person signed in on hc, and gives
+// its id.
+func addPasskey(t *testing.T, s *site, hc *http.Client, dev *passkeyDevice) string {
+	t.Helper()
+	var start struct {
+		Options struct {
+			PublicKey struct {
+				Challenge string `json:"challenge"`
+				User      struct {
+					ID string `json:"id"`
+				} `json:"user"`
+			} `json:"publicKey"`
+		} `json:"options"`
+		State string `json:"state"`
+	}
+	s.call(t, hc, "", "POST", "/api/v1/auth/passkeys/register/start", M{}, 200, &start)
+	dev.user = start.Options.PublicKey.User.ID
+	var pk struct{ ID string }
+	s.call(t, hc, "", "POST", "/api/v1/auth/passkeys/register/finish?state="+url.QueryEscape(start.State),
+		dev.made(t, s.url, start.Options.PublicKey.Challenge, true), 201, &pk)
+	return pk.ID
+}
+
+// TestTheLastSecondStepStaysWhereTheInstallRequiresTwo: where the install
+// requires two steps, a person's last passkey cannot be removed when it is
+// their only second step; another one, or no such rule, lets it go.
+func TestTheLastSecondStepStaysWhereTheInstallRequiresTwo(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		first := addPasskey(t, s, s.owner, newPasskeyDevice(t))
+		s.call(t, s.owner, "", "PUT", "/api/v1/admin/settings/auth.require_2fa", true, 200, nil)
+		s.call(t, s.owner, "", "DELETE", "/api/v1/auth/passkeys/"+first, nil, 403, nil)
+		other := newPasskeyDevice(t)
+		other.id = []byte("another test passkey")
+		second := addPasskey(t, s, s.owner, other)
+		s.call(t, s.owner, "", "DELETE", "/api/v1/auth/passkeys/"+first, nil, 200, nil)
+		s.call(t, s.owner, "", "DELETE", "/api/v1/auth/passkeys/"+second, nil, 403, nil)
+		s.call(t, s.owner, "", "PUT", "/api/v1/admin/settings/auth.require_2fa", false, 200, nil)
+		s.call(t, s.owner, "", "DELETE", "/api/v1/auth/passkeys/"+second, nil, 200, nil)
+	})
 }

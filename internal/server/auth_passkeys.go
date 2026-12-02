@@ -268,6 +268,9 @@ func (s *Server) handleDeletePasskey(x *c) error {
 	if err := s.keepsAWayIn(ctx, x.user, "this is your only way to sign in; set a password or add another passkey first"); err != nil {
 		return err
 	}
+	if err := s.keepsASecondStep(ctx, x.user, 1, "this install requires two-step verification and this is your last second step; add another passkey or an authenticator app first"); err != nil {
+		return err
+	}
 	n, err := s.st.Delete(ctx, "passkeys", store.Eq("id", x.r.PathValue("id")), store.Eq("user_id", x.user.ID))
 	if err != nil {
 		return err

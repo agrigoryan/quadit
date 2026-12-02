@@ -259,7 +259,9 @@ func (s *Server) handleDisableTwoStep(x *c) error {
 	if !confirmed {
 		return &engine.Error{Code: engine.CodeForbidden, Field: "code", Message: "confirm with a current code or your password"}
 	}
-	if err := s.secondStepNotRequired(ctx, x.user); err != nil {
+	without := x.user
+	without.TOTPAt = 0
+	if err := s.keepsASecondStep(ctx, without, 0, "this install requires two-step verification; add a passkey before turning codes off"); err != nil {
 		return err
 	}
 	if _, err := s.st.Update(ctx, "users", map[string]any{"totp_at": 0, "totp_secret": ""}, store.Eq("id", x.user.ID)); err != nil {
@@ -274,21 +276,27 @@ func (s *Server) handleDisableTwoStep(x *c) error {
 	return x.ok(map[string]any{"ok": true})
 }
 
-// secondStepNotRequired refuses turning codes off where the install requires
-// a second step and the person has no passkey to be it.
-func (s *Server) secondStepNotRequired(ctx context.Context, u core.User) error {
+// keepsASecondStep refuses taking away a person's last second step where
+// the install requires two: u is the person as they would be, losing
+// passkeys more of theirs. message says what to do instead.
+func (s *Server) keepsASecondStep(ctx context.Context, u core.User, losing int, message string) error {
 	required, err := s.settings.CheckedBool(ctx, "auth.require_2fa", false)
 	if err != nil || !required {
 		return err
 	}
-	passkeys, err := s.st.Count(ctx, "passkeys", store.Eq("user_id", u.ID))
-	if err != nil {
-		return err
+	if u.TOTPAt != 0 {
+		return nil
 	}
-	if passkeys == 0 {
-		return errForbidden("this install requires two-step verification; add a passkey before turning codes off")
+	if s.settings.Bool(ctx, "auth.passkeys", true) { // as hasSecondStep counts them
+		passkeys, err := s.st.Count(ctx, "passkeys", store.Eq("user_id", u.ID))
+		if err != nil {
+			return err
+		}
+		if passkeys > losing {
+			return nil
+		}
 	}
-	return nil
+	return errForbidden("%s", message)
 }
 
 // handleRenewRecoveryCodes replaces the recovery codes with ten new ones.
