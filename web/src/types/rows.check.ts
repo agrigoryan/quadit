@@ -13,6 +13,7 @@ import type * as Web from "@/types/core";
 import type * as Agents from "@/types/agents";
 import type * as Automation from "@/types/automation";
 import type * as Docs from "@/types/docs";
+import type * as Plan from "@/types/plan";
 import type * as Server from "@/types/rows.gen";
 
 /** The fields a web type has, or leaves out, on purpose: by row, each field with the reason. */
@@ -111,4 +112,9 @@ type SameWords<Name extends string, W extends string, S extends string> = [Exclu
   ? true
   : { words: Name; missing_in_web: Exclude<S, W>; not_on_server: Exclude<W, S> };
 
-export type WordsAgree = [Check<SameWords<"LinkKind", Web.TaskLink["kind"], Server.LinkKind>>];
+export type WordsAgree = [
+  Check<SameWords<"LinkKind", Web.TaskLink["kind"], Server.LinkKind>>,
+  Check<SameWords<"Category", Web.Category, Server.Category>>,
+  Check<SameWords<"EstimateScale", Web.EstimateScale, Server.EstimateScale>>,
+  Check<SameWords<"EpicState", Plan.Epic["state"], Server.EpicState>>,
+];

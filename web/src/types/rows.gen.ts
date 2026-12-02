@@ -891,3 +891,12 @@ export interface Workspace {
 
 /** What a task link may point at: TaskLink.kind (core.LinkKinds). */
 export type LinkKind = "branch" | "commit" | "pr" | "issue" | "url" | "doc";
+
+/** A status's type: Status.category (core.Categories). */
+export type Category = "backlog" | "unstarted" | "started" | "done" | "canceled";
+
+/** What a project estimates in: Project.estimate_scale (core.EstimateScales). */
+export type EstimateScale = "fibonacci" | "exponential" | "linear" | "tshirt" | "points";
+
+/** Where an epic stands: Epic.state (core.EpicStates). */
+export type EpicState = "planned" | "active" | "paused" | "done" | "canceled";
