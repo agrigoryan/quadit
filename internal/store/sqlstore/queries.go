@@ -199,7 +199,11 @@ func (c conn) Tasks(ctx context.Context, filter store.TaskFilter) ([]core.Task, 
 	if len(filter.After) == len(keys) && len(keys) > 0 {
 		c.afterRow(where, keys, filter.After)
 	}
-	query := "SELECT t." + strings.ReplaceAll(m.cols, ", ", ", t.") + " FROM tasks t WHERE " + where.sql() +
+	cols := "t." + strings.ReplaceAll(m.cols, ", ", ", t.")
+	if filter.NoDescription {
+		cols = strings.Replace(cols, "t."+ident("description"), "'' AS description", 1)
+	}
+	query := "SELECT " + cols + " FROM tasks t WHERE " + where.sql() +
 		" ORDER BY " + sortOrder(keys) + fmt.Sprintf(" LIMIT %d", limitOr(filter.Limit, defaultTaskLimit, maxTaskLimit))
 	if filter.Offset > 0 {
 		query += fmt.Sprintf(" OFFSET %d", filter.Offset)

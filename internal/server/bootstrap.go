@@ -7,6 +7,7 @@ import (
 	"context"
 	"maps"
 	"net/url"
+	"slices"
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
@@ -60,7 +61,7 @@ func (s *Server) handleBootstrapLocalCopy(x *c) error {
 func (who *viewer) startingCopy(ctx context.Context, part string) (map[string]any, error) {
 	rows := map[string]any{}
 	for _, kind := range rowKinds {
-		if kind.copyQuery == nil {
+		if kind.copyQuery == nil || part == "rest" && !slices.Contains(restKinds, kind.name) {
 			continue
 		}
 		list, err := kind.readUpToLimit(ctx, who, kind.copyQuery(who))
@@ -72,7 +73,7 @@ func (who *viewer) startingCopy(ctx context.Context, part string) (map[string]an
 
 	// The tasks of the part asked for, in the order they were made and
 	// without their descriptions, which are loaded when a task is opened.
-	want := who.readable(store.TaskFilter{Archived: true})
+	want := who.readable(store.TaskFilter{Archived: true, NoDescription: true})
 	switch part {
 	case "":
 	case "open":
@@ -87,9 +88,8 @@ func (who *viewer) startingCopy(ctx context.Context, part string) (map[string]an
 		return nil, err
 	}
 	brought := map[string]bool{}
-	for i := range tasks {
-		tasks[i].Description = ""
-		brought[tasks[i].ID] = true
+	for _, t := range tasks {
+		brought[t.ID] = true
 	}
 	rows["tasks"] = tasks
 
@@ -124,6 +124,10 @@ func (who *viewer) startingCopy(ctx context.Context, part string) (map[string]an
 	rows["milestones"] = keep(rows["milestones"].([]core.Milestone), func(m core.Milestone) bool { return epicThere[m.EpicID] })
 	return rows, nil
 }
+
+// restKinds are the kinds of row (rowKinds) the second part of the starting
+// copy brings, besides the tasks and the files on their decisions.
+var restKinds = []string{"decisions", "relations"}
 
 // decisionFiles reads the files on the decisions of the tasks given and on
 // their options, each with where it is served from, relative to the server.

@@ -63,10 +63,25 @@ func (who *viewer) canProject(projectID string) bool {
 }
 
 // readableTasks answers, for one run of rows, whether the viewer may read
-// a task by its id: whether it is of a project the viewer may read. Each
-// task is read once. A task that cannot be read is one the viewer may not.
-func (who *viewer) readableTasks(ctx context.Context) func(taskID string) bool {
+// a task by its id: whether it is of a project the viewer may read. The
+// tasks of ids, those the rows name, are read at once, a page of ids per
+// read; another is read when it is asked of. Each task is read once. A
+// task that cannot be read is one the viewer may not.
+func (who *viewer) readableTasks(ctx context.Context, ids []string) func(taskID string) bool {
 	may := map[string]bool{}
+	ids = slices.Compact(slices.Sorted(slices.Values(ids)))
+	for page := range slices.Chunk(ids, taskIDsPerRead) {
+		var tasks []core.Task
+		if err := who.db.List(ctx, &tasks, store.Where(store.In("id", page))); err != nil {
+			break // the rest are read one by one when asked of
+		}
+		for _, id := range page {
+			may[id] = false // not there
+		}
+		for _, t := range tasks {
+			may[t.ID] = who.canProject(t.ProjectID)
+		}
+	}
 	return func(taskID string) bool {
 		readable, asked := may[taskID]
 		if !asked {
@@ -77,6 +92,10 @@ func (who *viewer) readableTasks(ctx context.Context) func(taskID string) bool {
 		return readable
 	}
 }
+
+// taskIDsPerRead is the most task ids readableTasks names in one read,
+// well within what either database takes as the values of one statement.
+const taskIDsPerRead = 1000
 
 // limited reports whether the viewer is kept to some of the projects.
 func (who *viewer) limited() bool { return who.projects != nil }
@@ -156,7 +175,7 @@ func (who *viewer) asSeen(ctx context.Context, evs []core.Event) []core.Event {
 	if !who.limited() {
 		return evs
 	}
-	mayRead := who.readableTasks(ctx)
+	mayRead := who.readableTasks(ctx, nil) // few events are of a relation
 	for i, ev := range evs {
 		if ev.Type != "relation.created" && ev.Type != "task.related" {
 			continue

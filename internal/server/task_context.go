@@ -245,7 +245,7 @@ type namedRef struct {
 // kind this does not know, is not seen. (Where a mention was made is
 // namedRefs' to decide.)
 func (who *viewer) seenMentioned(ctx context.Context, refs []core.Ref) []core.Ref {
-	mayRead := who.readableTasks(ctx)
+	mayRead := who.readableTasks(ctx, nil) // a task's mentions are few
 	return keep(refs, func(ref core.Ref) bool {
 		switch ref.ToType {
 		case "member":

@@ -2,6 +2,7 @@ package sqlstore
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -61,6 +62,35 @@ func TestTasksAreFoundByTheirEstimateOrItsAbsence(t *testing.T) {
 			if !slices.Equal(found, c.want) {
 				t.Errorf("%s: found %v, want %v", c.name, found, c.want)
 			}
+		}
+	})
+}
+
+// TestTasksReadWithoutTheirDescriptions: a list that does not show the
+// descriptions reads every other field and leaves the description empty.
+func TestTasksReadWithoutTheirDescriptions(t *testing.T) {
+	eachDB(t, func(t *testing.T, s *Store) {
+		ctx := context.Background()
+		db := s.In(fillTasks(t, s, 2))
+		if _, err := db.Update(ctx, "tasks", map[string]any{"description": "Long words"}); err != nil {
+			t.Fatal(err)
+		}
+		whole, err := db.Tasks(ctx, store.TaskFilter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		bare, err := db.Tasks(ctx, store.TaskFilter{NoDescription: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range whole {
+			if whole[i].Description != "Long words" {
+				t.Fatalf("the description read as %q", whole[i].Description)
+			}
+			whole[i].Description = ""
+		}
+		if !reflect.DeepEqual(bare, whole) {
+			t.Fatalf("without descriptions %+v, want %+v", bare, whole)
 		}
 	})
 }

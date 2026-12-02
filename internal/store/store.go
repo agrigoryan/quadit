@@ -356,6 +356,9 @@ type TaskFilter struct {
 	Text          string // title contains
 	InTrash       bool   // only deleted tasks; default is only live ones
 	Archived      bool   // include archived tasks
+	// NoDescription leaves the descriptions unread: each task comes with
+	// an empty one, for a list that does not show them.
+	NoDescription bool
 	// Sort is one of: created (default), -created, rank, priority, due,
 	// -activity, -updated, key.
 	Sort string

@@ -202,7 +202,11 @@ func onTask[T any](taskOf func(T) string) rule[T] {
 		if !who.limited() {
 			return rows
 		}
-		mayRead := who.readableTasks(ctx)
+		ids := make([]string, len(rows))
+		for i, row := range rows {
+			ids[i] = taskOf(row)
+		}
+		mayRead := who.readableTasks(ctx, ids)
 		return keep(rows, func(row T) bool {
 			taskID := taskOf(row)
 			return taskID == "" || mayRead(taskID)
@@ -408,7 +412,11 @@ func visibleRelations(ctx context.Context, who *viewer, relations []core.Relatio
 	if !who.limited() {
 		return relations
 	}
-	mayRead := who.readableTasks(ctx)
+	ids := make([]string, 0, 2*len(relations))
+	for _, r := range relations {
+		ids = append(ids, r.TaskID, r.RelatedTaskID)
+	}
+	mayRead := who.readableTasks(ctx, ids)
 	seen := make([]core.Relation, 0, len(relations))
 	for _, r := range relations {
 		if r = withoutHiddenEnds(r, mayRead); r.TaskID != "" || r.RelatedTaskID != "" {
@@ -442,7 +450,11 @@ func visibleNotifications(ctx context.Context, who *viewer, notes []core.Notific
 	if !who.limited() {
 		return notes
 	}
-	mayRead := who.readableTasks(ctx)
+	ids := make([]string, len(notes))
+	for i, n := range notes {
+		ids[i] = n.TaskID
+	}
+	mayRead := who.readableTasks(ctx, ids)
 	return keep(notes, func(n core.Notification) bool {
 		if n.TaskID != "" && !mayRead(n.TaskID) {
 			return false
@@ -462,7 +474,15 @@ func visibleNotifications(ctx context.Context, who *viewer, notes []core.Notific
 // an epic, a project, a view or a page of another. A row of a kind of thing
 // this does not know is not shown.
 func visibleWatchers(ctx context.Context, who *viewer, watchers []core.Watcher) []core.Watcher {
-	mayRead := who.readableTasks(ctx)
+	var tasks []string
+	if who.limited() {
+		for _, watching := range watchers {
+			if watching.SubjectType == "task" {
+				tasks = append(tasks, watching.SubjectID)
+			}
+		}
+	}
+	mayRead := who.readableTasks(ctx, tasks)
 	return keep(watchers, func(watching core.Watcher) bool {
 		if watching.UserID != who.member.UserID {
 			return false
