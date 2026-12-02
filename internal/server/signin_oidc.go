@@ -58,6 +58,13 @@ func oidcProvider(ctx context.Context, issuer string) (*oidc.Provider, error) {
 		return p, nil
 	}
 	read := oidcReads.DoChan(issuer, func() (any, error) {
+		// A read that ended since the look above kept its answer.
+		oidcMu.Lock()
+		p, ok := oidcProviders[issuer]
+		oidcMu.Unlock()
+		if ok {
+			return p, nil
+		}
 		// Not cut off by the first asker's ctx ending: others may wait for
 		// it. The client in ctx bounds how long it may take.
 		p, err := oidc.NewProvider(context.WithoutCancel(ctx), issuer)
