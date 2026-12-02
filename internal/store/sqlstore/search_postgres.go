@@ -46,8 +46,12 @@ func (tsvSearch) unindexWorkspace(ctx context.Context, c conn, workspaceID strin
 // match puts the tsquery first in the arguments: the headline in the select
 // list uses it, and rank reuses it for the ORDER BY.
 func (tsvSearch) match(w *clause, terms []string, ws string) string {
+	// Each term is quoted: a term holds any character beyond ASCII, and
+	// one the query syntax reads as an operator or a space (a curly quote,
+	// a no-break space) would make the query fail. A term holds no ASCII
+	// quote to escape.
 	for i := range terms {
-		terms[i] += ":*"
+		terms[i] = "'" + terms[i] + "':*"
 	}
 	tsQuery := strings.Join(terms, " & ")
 	w.add(`tsv @@ to_tsquery('simple', ?)`, tsQuery)
