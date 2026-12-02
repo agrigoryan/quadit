@@ -35,6 +35,7 @@ import (
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
+	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
@@ -532,7 +533,7 @@ func (s *Server) holdLease(x *c, project core.Project, ask leaseAsk, wait time.D
 		case ask.lease == "" || ask.lease != held.Lease:
 			hold.lease = randomCode(leaseLength)
 		}
-		row := core.Listener{WorkspaceID: x.ws.ID, AgentID: agentID, ProjectID: project.ID, Lease: hold.lease,
+		row := core.Listener{ID: id.New(), WorkspaceID: x.ws.ID, AgentID: agentID, ProjectID: project.ID, Lease: hold.lease,
 			LeaseUntil: now.Add(wait + leaseLife).UnixMilli(), HeardAt: now.UnixMilli(), HeldBy: ask.by}
 		set := ask.runner.mark(now.UnixMilli())
 		set["lease"], set["lease_until"], set["heard_at"], set["held_by"] = row.Lease, row.LeaseUntil, row.HeardAt, row.HeldBy

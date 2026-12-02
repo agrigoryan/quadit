@@ -43,6 +43,13 @@ func TestSearch(t *testing.T) {
 				t.Fatalf("hits %+v: want the title match first", hits)
 			}
 		})
+		t.Run("any accents", func(t *testing.T) {
+			for _, text := range []string{"cafe", "CAFÉ", "zoe naive"} {
+				if hits, err := db.Search(ctx, store.SearchQuery{Text: text, Viewer: id.New()}); err != nil || len(hits) != 1 {
+					t.Errorf("%q found %v, %v; want the café entry", text, hits, err)
+				}
+			}
+		})
 		t.Run("any characters", func(t *testing.T) {
 			for _, text := range []string{"café — “naïve”", "zoë’s", "plan 🚀", "«café»", "it's & | ! :*"} {
 				if _, err := db.Search(ctx, store.SearchQuery{Text: text, Viewer: id.New()}); err != nil {

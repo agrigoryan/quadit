@@ -259,6 +259,7 @@ func ListenCursorProject(name string) (projectID string, ok bool) {
 // the agent forgets it. The lease is no one else's business, so it is not
 // in what others read.
 type Listener struct {
+	ID          string `json:"-" db:"id"`
 	WorkspaceID string `json:"-" db:"workspace_id"`
 	AgentID     string `json:"agent_id" db:"agent_id"`
 	ProjectID   string `json:"project_id,omitempty" db:"project_id,null"`

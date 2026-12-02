@@ -111,6 +111,9 @@ func TestUpgradeKeepsSessionsListenersCommentsAndInboxItemsAsTheyWere(t *testing
 				t.Fatal(err)
 			}
 			want := core.Listener{WorkspaceID: ws.ID, AgentID: coder, ProjectID: project, Lease: "KQ7MX4PA", LeaseUntil: until, HeardAt: heard, HeldBy: "a chat", HandedSeq: 7}
+			if len(listeners) == 1 && looksLikeAnID(listeners[0].ID) {
+				want.ID = listeners[0].ID // given by version 38
+			}
 			if len(listeners) != 1 || listeners[0] != want {
 				t.Errorf("after the upgrade the listeners are %+v, want only %+v", listeners, want)
 			}

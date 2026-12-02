@@ -37,7 +37,7 @@ func newRuns(t *testing.T, st store.Store) runs {
 	r := runs{world: w, claude: w.agent("claude")}
 	r.project = w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"}).Ref
 	w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Boss fight"})
-	l := core.Listener{WorkspaceID: w.ws.ID, AgentID: r.claude, ProjectID: r.project, Lease: runnerLease, LeaseUntil: time.Now().Add(time.Hour).UnixMilli(),
+	l := core.Listener{ID: id.New(), WorkspaceID: w.ws.ID, AgentID: r.claude, ProjectID: r.project, Lease: runnerLease, LeaseUntil: time.Now().Add(time.Hour).UnixMilli(),
 		HeardAt: time.Now().UnixMilli(), MachineID: runnerMachine, MachineName: "Aram's MacBook Pro", RunnerFolder: "~/devel/game", RunnerProgram: core.ProgramClaude,
 		RunnerSeenAt: time.Now().UnixMilli(), RunnerHolds: true}
 	if err := st.Insert(context.Background(), l); err != nil {

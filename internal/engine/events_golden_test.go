@@ -261,7 +261,7 @@ func eventScenario(t *testing.T, st store.Store, quiet bool) (evs []core.Event, 
 		t.Fatal(err)
 	}
 	if err := st.Write(ctx, ws.ID, func(tx store.Tx) error {
-		return tx.Insert(ctx, core.Listener{WorkspaceID: ws.ID, AgentID: artist, ProjectID: sva.ID, Lease: "KQ7MX4PA", LeaseUntil: e.Now() + 3_600_000,
+		return tx.Insert(ctx, core.Listener{ID: id.New(), WorkspaceID: ws.ID, AgentID: artist, ProjectID: sva.ID, Lease: "KQ7MX4PA", LeaseUntil: e.Now() + 3_600_000,
 			HeardAt: e.Now(), MachineID: "3f9c0a7d5e21b864", MachineName: "Studio", RunnerFolder: "~/game", RunnerProgram: core.ProgramClaude, RunnerHolds: true})
 	}); err != nil {
 		t.Fatal(err)

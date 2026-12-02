@@ -280,8 +280,10 @@ var rowKinds = []rowKind{
 	exportOnly[core.File]("files", live("")),
 	kindOf("emoji", everyMember[core.CustomEmoji]()).
 		listed("name").copied(toEveryone(live("name"))).exported(live("")),
+	// Pages under different parents share ranks: the id puts those in the
+	// order they were made, whichever index the database reads them by.
 	kindOf("docs", ifViewer((*viewer).canSeeDoc)).
-		copied(toEveryone(live("rank"))).exported(live("rank")),
+		copied(toEveryone(live("rank,id"))).exported(live("rank,id")),
 	exportOnly[core.Block]("blocks", live("rank")),
 	exportOnly[core.DBProperty]("properties", live("rank")),
 	kindOf("preferences", ofProject(func(p core.Preference) string { return p.ProjectID })).

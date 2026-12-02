@@ -292,7 +292,7 @@ func TestARunnersMachineIDIsFoundByIt(t *testing.T) {
 		if err := db.Insert(ctx, core.AgentSession{ID: id.New(), AgentID: task.CreatedBy, TaskID: task.ID, State: core.AgentSessionWaiting, MachineID: machine, StartedAt: 1, UpdatedSeq: 1}); err != nil {
 			t.Fatal(err)
 		}
-		if err := db.Insert(ctx, core.Listener{AgentID: task.CreatedBy, ProjectID: task.ProjectID, Lease: "KQ7MX4PA", LeaseUntil: 1, HeardAt: 1, MachineID: machine}); err != nil {
+		if err := db.Insert(ctx, core.Listener{ID: id.New(), AgentID: task.CreatedBy, ProjectID: task.ProjectID, Lease: "KQ7MX4PA", LeaseUntil: 1, HeardAt: 1, MachineID: machine}); err != nil {
 			t.Fatal(err)
 		}
 		if there, err := store.Find(ctx, db, &core.AgentSession{}, store.Eq("machine_id", machine)); err != nil || !there {

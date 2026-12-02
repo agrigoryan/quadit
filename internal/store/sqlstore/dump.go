@@ -10,10 +10,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
 
+	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
@@ -128,6 +130,12 @@ func (c conn) Load(ctx context.Context, table string, rows []map[string]any) err
 		return err
 	}
 	for _, row := range rows {
+		if _, hasID := m.byCol["id"]; hasID && row["id"] == nil {
+			// A row from before its table had ids (listeners, before
+			// version 38) is given one, as a row made today is.
+			row = maps.Clone(row)
+			row["id"] = id.New()
+		}
 		args, err := loadArgs(m, table, row)
 		if err != nil {
 			return err

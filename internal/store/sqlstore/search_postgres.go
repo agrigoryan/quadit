@@ -10,7 +10,8 @@ import (
 )
 
 // tsvSearch is Postgres's full-text index: one table whose tsv column the
-// database generates from title and body.
+// database generates from title and body, in the configuration quadit_text
+// (version 38): words as they are written, in lower case, without accents.
 type tsvSearch struct{}
 
 // index writes d's entry, replacing the one d.EntityID had.
@@ -54,11 +55,11 @@ func (tsvSearch) match(w *clause, terms []string, ws string) string {
 		terms[i] = "'" + terms[i] + "':*"
 	}
 	tsQuery := strings.Join(terms, " & ")
-	w.add(`tsv @@ to_tsquery('simple', ?)`, tsQuery)
+	w.add(`tsv @@ to_tsquery('quadit_text', ?)`, tsQuery)
 	w.add(`workspace_id = ?`, ws)
 	w.args = append([]any{tsQuery}, w.args...)
 	return `SELECT kind, entity_id, scope_type, scope_id, COALESCE(CAST(project_id AS TEXT), ''), title,
-			ts_headline('simple', body, to_tsquery('simple', ?), 'MaxWords=18, MinWords=6, StartSel=**, StopSel=**')
+			ts_headline('quadit_text', body, to_tsquery('quadit_text', ?), 'MaxWords=18, MinWords=6, StartSel=**, StopSel=**')
 			FROM search_index WHERE `
 }
 
@@ -66,5 +67,5 @@ func (tsvSearch) match(w *clause, terms []string, ws string) string {
 // for the ORDER BY.
 func (tsvSearch) rank(w *clause) string {
 	w.args = append(w.args, w.args[0])
-	return ` ORDER BY ts_rank(tsv, to_tsquery('simple', ?)) DESC`
+	return ` ORDER BY ts_rank(tsv, to_tsquery('quadit_text', ?)) DESC`
 }

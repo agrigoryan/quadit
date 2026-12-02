@@ -9,11 +9,15 @@ import "testing"
 func TestTheNewestRowChangeIsFoundByTheTableWritten(t *testing.T) {
 	for _, d := range []Dialect{SQLite, Postgres} {
 		st := New(nil, d)
+		// Postgres's version 38 deletes listeners that were the same; SQLite's
+		// copies them into a table made again, which changes no rows a
+		// restore loads.
+		listeners := map[string]int{"sqlite": 25, "postgres": 38}[d.Name]
 		for want, tables := range map[int][]string{
-			0:  {"custom_emoji", "no_such_table"},
-			9:  {"doc_presence", "search_index"},
-			25: {"listeners"},
-			33: {"statuses", "listeners"},
+			0:         {"custom_emoji", "no_such_table"},
+			9:         {"doc_presence", "search_index"},
+			33:        {"statuses", "custom_emoji"},
+			listeners: {"listeners"},
 		} {
 			got, err := st.NewestRowChange(tables)
 			if err != nil {
