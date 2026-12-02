@@ -1,0 +1,116 @@
+package server_test
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/store"
+	"github.com/agrigoryan/quadit/internal/testdb"
+)
+
+// TestHookSecretsAreKeptSealed: a webhook's secret, and the secret GitHub
+// signs an integration's calls with, are stored sealed, and still sign.
+// Ones kept from before they were sealed (marked plain by the upgrade, or
+// by restoring an older archive) sign as they are, and are sealed when a
+// server starts.
+func TestHookSecretsAreKeptSealed(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		ctx := t.Context()
+		s := newSite(t, st)
+		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		stored := func(table, id string) string {
+			t.Helper()
+			if table == "webhooks" {
+				var h core.Webhook
+				if err := st.Get(ctx, &h, store.Eq("id", id)); err != nil {
+					t.Fatal(err)
+				}
+				return h.Secret
+			}
+			var in core.Integration
+			if err := st.Get(ctx, &in, store.Eq("id", id)); err != nil {
+				t.Fatal(err)
+			}
+			var state struct {
+				HookSecret string `json:"hook_secret"`
+			}
+			json.Unmarshal(in.State, &state)
+			return state.HookSecret
+		}
+		sealed := func(t *testing.T, what, v, plain string) {
+			t.Helper()
+			if !strings.HasPrefix(v, "v1:") || strings.Contains(v, plain) {
+				t.Errorf("%s is stored as %q", what, v)
+			}
+		}
+
+		fresh, legacy := newReceiver(t, "fresh-secret"), newReceiver(t, "legacy-secret")
+		hook := s.change(t, s.owner, "", "webhook.create", M{"name": "fresh", "url": fresh.srv.URL, "secret": "fresh-secret", "event_types": []string{"task.created"}})["ref"].(string)
+		old := s.change(t, s.owner, "", "webhook.create", M{"name": "legacy", "url": legacy.srv.URL, "secret": "x", "event_types": []string{"task.created"}})["ref"].(string)
+		if _, err := st.Update(ctx, "webhooks", M{"secret": "plain:legacy-secret"}, store.Eq("id", old)); err != nil {
+			t.Fatal(err)
+		}
+		sealed(t, "a new webhook's secret", stored("webhooks", hook), "fresh-secret")
+		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Boss fight"})
+		for _, r := range []*receiver{fresh, legacy} {
+			eventually(t, "a signed delivery", func() bool { return len(r.signed()) > 0 })
+			if slices.Contains(r.signed(), false) {
+				t.Errorf("a delivery was not signed with its webhook's secret: %v", r.signed())
+			}
+		}
+
+		in := s.change(t, s.owner, "", "integration.create", M{"kind": "github", "secret": "ghp_secret", "config": M{"repo": "acme/game"}})["ref"].(string)
+		var shown struct{ URL, Secret string }
+		s.call(t, s.owner, "", "GET", w+"/integrations/"+in+"/webhook", nil, 200, &shown)
+		sealed(t, "a GitHub hook secret", stored("integrations", in), shown.Secret)
+		if _, err := st.Update(ctx, "integrations", M{"state": json.RawMessage(`{"hook_secret":"plain:older"}`)}, store.Eq("id", in)); err != nil {
+			t.Fatal(err)
+		}
+		gitHubSends := func(secret string) int {
+			t.Helper()
+			body := `{"zen":"hi"}`
+			mac := hmac.New(sha256.New, []byte(secret))
+			mac.Write([]byte(body))
+			req, _ := http.NewRequest(http.MethodPost, shown.URL, strings.NewReader(body))
+			req.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			return resp.StatusCode
+		}
+		if got := gitHubSends("older"); got == http.StatusUnauthorized {
+			t.Error("a call signed with a hook secret kept from before was refused")
+		}
+
+		// A server starting seals what was kept plain; it signs the same.
+		secondServer(t, st)
+		eventually(t, "the kept secrets to be sealed", func() bool {
+			return strings.HasPrefix(stored("webhooks", old), "v1:") && strings.HasPrefix(stored("integrations", in), "v1:")
+		})
+		s.call(t, s.owner, "", "GET", w+"/integrations/"+in+"/webhook", nil, 200, &shown)
+		if shown.Secret != "older" {
+			t.Errorf("the GitHub hook secret is shown as %q once sealed", shown.Secret)
+		}
+		if got := gitHubSends("older"); got == http.StatusUnauthorized {
+			t.Error("a call signed with the sealed hook secret was refused")
+		}
+		if got := gitHubSends("newer"); got != http.StatusUnauthorized {
+			t.Errorf("a call signed with another secret got %d", got)
+		}
+		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Sky"})
+		eventually(t, "a second delivery", func() bool { return len(legacy.signed()) > 1 })
+		if slices.Contains(legacy.signed(), false) {
+			t.Errorf("a delivery was not signed once its secret was sealed: %v", legacy.signed())
+		}
+	})
+}

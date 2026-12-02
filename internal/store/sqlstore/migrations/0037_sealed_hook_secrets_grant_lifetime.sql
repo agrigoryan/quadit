@@ -1,0 +1,11 @@
+-- An MCP client's grant lasts a while from when the person first let the
+-- client in, however often its tokens are renewed: each pair it is given
+-- carries that time on. The grants there are count from their own pair.
+ALTER TABLE api_tokens ADD COLUMN granted_at {{TS}} NOT NULL DEFAULT 0;
+UPDATE api_tokens SET granted_at = created_at WHERE kind = 'oauth';
+-- A webhook's secret, and the secret GitHub signs an integration's events
+-- with, are kept sealed with the install's secret, as the vault's are.
+-- SQL cannot seal, so the ones there are marked plain here, and the server
+-- seals what is marked when it starts (sealPlainHookSecrets). A restore of
+-- an older archive marks its rows the same way.
+UPDATE webhooks SET secret = 'plain:' || secret WHERE secret <> '';

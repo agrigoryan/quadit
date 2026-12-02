@@ -9,7 +9,9 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
@@ -186,5 +188,38 @@ func TestCallsThatNeedNoSignInAreLimitedPerAddress(t *testing.T) {
 				t.Errorf("%s was never limited", path)
 			}
 		}
+	})
+}
+
+// TestAGrantEndsAWhileAfterItWasMadeHoweverOftenRenewed: each refresh
+// gives a new pair that carries on when the person let the client in, and
+// past the grant's lifetime from then a refresh is refused, so the person
+// is asked again.
+func TestAGrantEndsAWhileAfterItWasMadeHoweverOftenRenewed(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		offered, finish := consentOptions(t, s, s.owner)
+		var as string
+		for _, v := range offered {
+			as = v
+		}
+		grant := finish(as)
+		var renewed oauthGrant
+		s.tokenCall(t, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {grant.Refresh}}, 200, &renewed)
+		var pairs []core.APIToken
+		if err := st.List(t.Context(), &pairs, store.Q{Where: []store.Cond{store.Eq("kind", core.TokenOAuth)}}); err != nil {
+			t.Fatal(err)
+		}
+		if len(pairs) != 2 || pairs[0].GrantedAt == 0 || pairs[0].GrantedAt != pairs[1].GrantedAt {
+			t.Fatalf("the renewed pair does not carry when the grant was made: %+v", pairs)
+		}
+		// 91 days on, the newest pair a day old: renewing it is refused.
+		day := int64(24 * time.Hour / time.Millisecond)
+		now := time.Now().UnixMilli()
+		if _, err := st.Update(t.Context(), "api_tokens", M{"granted_at": now - 91*day, "created_at": now - day}, store.Eq("kind", core.TokenOAuth)); err != nil {
+			t.Fatal(err)
+		}
+		s.tokenCall(t, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {renewed.Refresh}}, 400, nil)
 	})
 }

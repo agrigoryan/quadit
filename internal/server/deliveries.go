@@ -317,8 +317,12 @@ func (s *Server) sendDelivery(ctx context.Context, ws core.Workspace, h core.Web
 	req.Header.Set("User-Agent", "Quadit-Webhook/"+s.cfg.Version)
 	req.Header.Set("X-Quadit-Event", ev.Type)
 	req.Header.Set("X-Quadit-Delivery", deliveryID)
-	if h.Secret != "" {
-		mac := hmac.New(sha256.New, []byte(h.Secret))
+	secret, err := s.openHookSecret(h.Secret)
+	if err != nil {
+		return 0, "the webhook's secret cannot be opened with this install's secret; set a new one", 0
+	}
+	if secret != "" {
+		mac := hmac.New(sha256.New, []byte(secret))
 		mac.Write(body)
 		req.Header.Set("X-Quadit-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 	}

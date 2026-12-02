@@ -122,14 +122,23 @@ func (s *Server) handleShowIntegrationWebhook(x *c) error {
 		return err
 	}
 	state := githubStateOf(in.State)
-	if state.HookSecret == "" {
-		state.HookSecret = auth.Random(24)
+	secret, err := s.openHookSecret(state.HookSecret)
+	if err != nil {
+		s.log.Warn("github: the hook secret cannot be opened with this install's secret; a new one is made", "integration", in.ID, "err", err)
+	}
+	if secret == "" {
+		secret = auth.Random(24)
+		if state.HookSecret, err = s.sealer.Seal(secret); err != nil {
+			return err
+		}
 		raw := plainjson.Marshal(state)
 		if _, err := x.db.Update(x.ctx(), "integrations", map[string]any{"state": json.RawMessage(raw)}, store.Eq("id", in.ID)); err != nil {
 			return err
 		}
 	}
-	return x.ok(map[string]any{"url": s.cfg.BaseURL + "/hooks/github/" + in.ID, "secret": state.HookSecret, "content_type": "application/json",
+	// The admin pastes it into GitHub, so it is shown to them: kept sealed,
+	// it is opened only here and to check what GitHub sends.
+	return x.ok(map[string]any{"url": s.cfg.BaseURL + "/hooks/github/" + in.ID, "secret": secret, "content_type": "application/json",
 		"events": []string{"pull_request", "check_suite", "check_run", "status"}})
 }
 
@@ -151,10 +160,13 @@ func (s *Server) handleReceiveGitHubEvent(w http.ResponseWriter, r *http.Request
 		http.Error(w, "the body could not be read: "+err.Error(), http.StatusBadRequest)
 		return
 	}
-	state := githubStateOf(in.State)
-	mac := hmac.New(sha256.New, []byte(state.HookSecret))
+	secret, err := s.openHookSecret(githubStateOf(in.State).HookSecret)
+	if err != nil {
+		s.log.Warn("github: the hook secret cannot be opened with this install's secret, so no call is taken until it is shown again", "integration", in.ID, "err", err)
+	}
+	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write(body)
-	if state.HookSecret == "" || !hmac.Equal([]byte(r.Header.Get("X-Hub-Signature-256")), []byte("sha256="+hex.EncodeToString(mac.Sum(nil)))) {
+	if secret == "" || !hmac.Equal([]byte(r.Header.Get("X-Hub-Signature-256")), []byte("sha256="+hex.EncodeToString(mac.Sum(nil)))) {
 		http.Error(w, "bad signature", http.StatusUnauthorized)
 		return
 	}

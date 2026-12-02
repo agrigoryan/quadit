@@ -89,6 +89,15 @@ func (e *Engine) sealSecret(plain string) (string, error) {
 	return e.seal(plain)
 }
 
+// sealIfGiven is sealSecret for a secret that may be left empty: none is
+// stored as none.
+func (e *Engine) sealIfGiven(plain string) (string, error) {
+	if plain == "" {
+		return "", nil
+	}
+	return e.sealSecret(plain)
+}
+
 // Store returns the store, for reads.
 func (e *Engine) Store() store.Store { return e.st }
 

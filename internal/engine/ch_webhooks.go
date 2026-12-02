@@ -19,7 +19,7 @@ type webhookCreateArgs struct {
 	ID         string   `json:"id"`
 	Name       string   `json:"name"`
 	URL        string   `json:"url" quadit:"required,handler"`
-	Secret     string   `json:"secret"`      // signs each delivery; made by the caller so it can be shown once
+	Secret     string   `json:"secret"`      // signs each delivery; made by the caller so it can be shown once, and stored sealed
 	EventTypes []string `json:"event_types"` // empty = every event
 	Project    string   `json:"project"`
 	// For, when set, sends only what lands in this member's inbox: the
@@ -45,7 +45,11 @@ func webhookCreate(c *cx, a webhookCreateArgs) error {
 	if err := checkURL("url", a.URL); err != nil {
 		return err
 	}
-	w := core.Webhook{ID: wid, WorkspaceID: c.ws, Name: strings.TrimSpace(a.Name), URL: a.URL, Secret: a.Secret, EventTypes: a.EventTypes,
+	sealed, err := c.e.sealIfGiven(a.Secret)
+	if err != nil {
+		return err
+	}
+	w := core.Webhook{ID: wid, WorkspaceID: c.ws, Name: strings.TrimSpace(a.Name), URL: a.URL, Secret: sealed, EventTypes: a.EventTypes,
 		Active: a.Active == nil || *a.Active, CreatedBy: c.actor.UserID, CreatedAt: c.at}
 	if w.Name == "" {
 		u, err := url.Parse(a.URL)
@@ -83,8 +87,8 @@ type webhookUpdateArgs struct {
 	Active     Opt[bool]     `json:"active"`
 }
 
-// webhookUpdate changes what is given of a webhook. Its event says that
-// the secret changed, never what it is.
+// webhookUpdate changes what is given of a webhook. A secret given is a
+// new one, stored sealed; its event says that it changed, never what it is.
 func webhookUpdate(c *cx, a webhookUpdateArgs) error {
 	w, err := loadLive[core.Webhook](c, "webhook", "id", a.ID)
 	if err != nil {
@@ -100,8 +104,12 @@ func webhookUpdate(c *cx, a webhookUpdateArgs) error {
 		}
 		p.setText("url", a.URL, &w.URL)
 	}
-	if a.Secret.Set && a.Secret.V != w.Secret {
-		p.set["secret"] = a.Secret.V
+	if a.Secret.Set {
+		sealed, err := c.e.sealIfGiven(a.Secret.V)
+		if err != nil {
+			return err
+		}
+		p.set["secret"] = sealed
 		p.changes["secret"] = core.FieldChange{To: "(changed)"}
 	}
 	if a.EventTypes.Set {

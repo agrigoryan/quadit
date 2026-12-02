@@ -50,6 +50,9 @@ func (s *Server) Run(ctx context.Context) {
 		loops.Go(func() { s.reachFiles(ctx) })
 	}
 	s.applyLimits(ctx)
+	if err := s.sealPlainHookSecrets(ctx); err != nil {
+		s.log.Error("hook secrets kept from before they were sealed are not all sealed yet; they still sign, and are tried again at the next start", "err", err)
+	}
 	for _, r := range runners {
 		loops.Go(func() { r(s, ctx) })
 	}

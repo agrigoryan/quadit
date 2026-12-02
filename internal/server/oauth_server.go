@@ -315,10 +315,17 @@ func (s *Server) handleAnswerConsentPage(x *c) error {
 }
 
 // How long an MCP client's tokens last, and how long a person has to
-// answer a consent page, or to sign in at an outside provider.
+// answer a consent page, or to sign in at an outside provider. A refresh
+// token lasts refreshLife unused, and gives a new pair, but the grant
+// itself ends grantLife after the person let the client in, however often
+// it was renewed: then they are asked again. That is as long as a refresh
+// token alone may wait, so no grant outlives what one unused credential
+// could, and three times a browser session's, which a person renews by
+// signing in without being asked to consent to anything.
 const (
 	accessLife   = 8 * time.Hour
 	refreshLife  = 90 * 24 * time.Hour
+	grantLife    = refreshLife
 	approvalLife = 15 * time.Minute
 )
 
@@ -342,8 +349,8 @@ func (s *Server) handleIssueOAuthToken(w http.ResponseWriter, r *http.Request) {
 	}
 	form := r.PostForm
 	// issue makes a pair for a client working as userID, let in by the
-	// person approvedBy.
-	issue := func(userID, approvedBy, workspaceID, clientID, scope string) {
+	// person approvedBy at grantedAt.
+	issue := func(userID, approvedBy, workspaceID, clientID, scope string, grantedAt int64) {
 		access, prefix := auth.NewAPIToken()
 		refresh := "qr_" + auth.Random(32)
 		now := time.Now()
@@ -357,7 +364,7 @@ func (s *Server) handleIssueOAuthToken(w http.ResponseWriter, r *http.Request) {
 		}
 		issued := core.APIToken{ID: id.New(), WorkspaceID: workspaceID, UserID: userID, Name: firstNonEmpty(client.Name, "MCP client"), TokenHash: auth.Hash(access), Prefix: prefix,
 			Scopes: scopes, Kind: core.TokenOAuth, ClientID: clientID, RefreshHash: auth.Hash(refresh), CreatedBy: approvedBy, CreatedAt: now.UnixMilli(),
-			ExpiresAt: now.Add(accessLife).UnixMilli()}
+			GrantedAt: grantedAt, ExpiresAt: now.Add(accessLife).UnixMilli()}
 		if err := s.st.Insert(ctx, issued); err != nil {
 			fail("server_error", "the token could not be stored")
 			return
@@ -388,7 +395,7 @@ func (s *Server) handleIssueOAuthToken(w http.ResponseWriter, r *http.Request) {
 			fail("invalid_grant", "the client, redirect URI or code verifier does not match the request")
 			return
 		}
-		issue(firstNonEmpty(req.ActAs, req.UserID), req.UserID, req.WorkspaceID, req.ClientID, req.Scope)
+		issue(firstNonEmpty(req.ActAs, req.UserID), req.UserID, req.WorkspaceID, req.ClientID, req.Scope, time.Now().UnixMilli())
 	case "refresh_token":
 		var old core.APIToken
 		there, err := store.Find(ctx, s.st, &old, store.Eq("refresh_hash", auth.Hash(form.Get("refresh_token"))), store.Null("revoked_at"))
@@ -400,6 +407,10 @@ func (s *Server) handleIssueOAuthToken(w http.ResponseWriter, r *http.Request) {
 		if !there ||
 			old.CreatedAt < time.Now().Add(-refreshLife).UnixMilli() || (form.Get("client_id") != "" && form.Get("client_id") != old.ClientID) {
 			fail("invalid_grant", "the refresh token is not valid; sign in again")
+			return
+		}
+		if old.GrantedAt < time.Now().Add(-grantLife).UnixMilli() {
+			fail("invalid_grant", "this client was let in more than 90 days ago; sign in again to let it in anew")
 			return
 		}
 		stands, err := s.grantStands(ctx, old)
@@ -430,7 +441,7 @@ func (s *Server) handleIssueOAuthToken(w http.ResponseWriter, r *http.Request) {
 		if old.Scopes == "read" {
 			scope = "read"
 		}
-		issue(old.UserID, old.CreatedBy, old.WorkspaceID, old.ClientID, scope)
+		issue(old.UserID, old.CreatedBy, old.WorkspaceID, old.ClientID, scope, old.GrantedAt)
 	default:
 		fail("unsupported_grant_type", "use authorization_code or refresh_token")
 	}

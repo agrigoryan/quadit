@@ -201,9 +201,13 @@ type APIToken struct {
 	RefreshHash string `json:"-" db:"refresh_hash,null"`
 	CreatedBy   string `json:"created_by" db:"created_by"`
 	CreatedAt   int64  `json:"created_at" db:"created_at"`
-	ExpiresAt   int64  `json:"expires_at,omitempty" db:"expires_at,null"`
-	LastUsedAt  int64  `json:"last_used_at,omitempty" db:"last_used_at,null"`
-	RevokedAt   int64  `json:"revoked_at,omitempty" db:"revoked_at,null"`
+	// GrantedAt is, for an OAuth pair, when the person first let the client
+	// in: each pair a refresh gives carries it on, and the grant ends a
+	// while after it (oauth_server.go). 0 for an API token.
+	GrantedAt  int64 `json:"-" db:"granted_at"`
+	ExpiresAt  int64 `json:"expires_at,omitempty" db:"expires_at,null"`
+	LastUsedAt int64 `json:"last_used_at,omitempty" db:"last_used_at,null"`
+	RevokedAt  int64 `json:"revoked_at,omitempty" db:"revoked_at,null"`
 }
 
 // ConnectCode is a code a person makes for one agent and one tool, which
