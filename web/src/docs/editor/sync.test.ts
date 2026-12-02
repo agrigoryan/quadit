@@ -313,7 +313,7 @@ describe("a page that moved on without its events", () => {
     pageAt(5);
     vi.mocked(loadPage)
       .mockRejectedValueOnce(new Error("offline"))
-      .mockResolvedValue({ blocks: [row("b1", "a", "Hi there", 5)], seq: 5 } as never);
+      .mockResolvedValue({ blocks: [row("b1", "a", "Hi there", 5)], seq: 5 });
     const editor = make(rows);
     const sync = new DocSync(editor, "d1", rows, 1);
     storeUpdated();
