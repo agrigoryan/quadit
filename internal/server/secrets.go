@@ -360,11 +360,15 @@ func (use *secretUse) mask(text string) string {
 
 // forms are what mask blanks, longest first: each form of the value sent,
 // and the value itself and its base64 even when not sent, as they are and
-// escaped.
+// escaped. Its base64 is in each of the alphabets and paddings a service
+// may write it back in (a JWT's is URL-safe and unpadded).
 func (use *secretUse) forms() []string {
 	if use.masks == nil {
 		seen := map[string]bool{}
-		for _, form := range append([]string{use.value, base64.StdEncoding.EncodeToString([]byte(use.value))}, use.sent...) {
+		v := []byte(use.value)
+		encoded := []string{use.value, base64.StdEncoding.EncodeToString(v), base64.URLEncoding.EncodeToString(v),
+			base64.RawStdEncoding.EncodeToString(v), base64.RawURLEncoding.EncodeToString(v)}
+		for _, form := range append(encoded, use.sent...) {
 			quoted, _ := json.Marshal(form)
 			for _, m := range []string{form, url.QueryEscape(form), url.PathEscape(form), strings.Trim(string(quoted), `"`), html.EscapeString(form)} {
 				if m != "" && !seen[m] {

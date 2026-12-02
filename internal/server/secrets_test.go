@@ -897,7 +897,8 @@ func TestTheVaultBlanksTheValueInEveryFormItSends(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		s := newSite(t, st)
-		const key = `pa/ss+w"rd?&=é 42`
+		// Its base64 has a + and padding, so each alphabet writes it apart.
+		const key = `pa/ss+w"rd?&=é ~~~42?`
 		api := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 			body, _ := io.ReadAll(r.Body)
 			said := r.Method + " " + r.URL.RequestURI() + " " + r.Header.Get("Authorization") + " " + string(body)
@@ -915,6 +916,11 @@ func TestTheVaultBlanksTheValueInEveryFormItSends(t *testing.T) {
 				zw := gzip.NewWriter(rw)
 				zw.Write([]byte(`{"said":` + strconv.Quote(said) + `}`))
 				zw.Close()
+			case "/recoded":
+				// The value as a service may write it back in another base64.
+				v := []byte(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+				rw.Header().Set("Content-Type", "text/plain")
+				fmt.Fprintf(rw, "url %s raw %s rawurl %s", base64.URLEncoding.EncodeToString(v), base64.RawStdEncoding.EncodeToString(v), base64.RawURLEncoding.EncodeToString(v))
 			case "/long":
 				rw.Header().Set("Content-Type", "text/plain")
 				rw.Write([]byte(strings.Repeat("a", 1<<20-5) + strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")))
@@ -929,6 +935,8 @@ func TestTheVaultBlanksTheValueInEveryFormItSends(t *testing.T) {
 		s.change(t, s.owner, "", "secret.set", M{"name": "ODD_KEY", "value": key, "hosts": []string{"http://" + strings.TrimPrefix(api.URL, "http://")}})
 		forms := map[string]string{
 			"as written": key, "base64": base64.StdEncoding.EncodeToString([]byte(key)), "basic": base64.StdEncoding.EncodeToString([]byte("bot:" + key)),
+			"URL-safe base64": base64.URLEncoding.EncodeToString([]byte(key)), "unpadded base64": base64.RawStdEncoding.EncodeToString([]byte(key)),
+			"unpadded URL-safe base64": base64.RawURLEncoding.EncodeToString([]byte(key)),
 			"query-escaped": url.QueryEscape(key), "path-escaped": url.PathEscape(key), "JSON-escaped": strings.Trim(string(must(json.Marshal(key))), `"`),
 		}
 		leaks := func(t *testing.T, out string) {
@@ -953,6 +961,7 @@ func TestTheVaultBlanksTheValueInEveryFormItSends(t *testing.T) {
 				}
 			}
 			leaks(t, ask(t, "/echo/{{secret}}", nil, ""))
+			leaks(t, ask(t, "/recoded", M{"Authorization": "Bearer {{secret}}"}, ""))
 		})
 		t.Run("not text", func(t *testing.T) {
 			// Compressed, asked for by the agent: the vault asks for it
