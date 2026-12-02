@@ -451,7 +451,8 @@ func (c *cx) restoredUnderPrivate(doc *core.Doc) error {
 // the same way, as a page moved there is, with the pages under it that
 // shared its readers. Its comment threads on words are where the text set
 // back marks them, and those it does not mark (started since) are
-// detached, as when an edit takes their words out.
+// detached, as when an edit takes their words out. The task or page, and
+// the comments and decisions on it, are put in search as they now are.
 func (e *Engine) RestoreFromBackup(ctx context.Context, workspaceID, kind, id string, setBack func(store.Tx) error) error {
 	var owner core.Member
 	if err := e.st.In(workspaceID).Get(ctx, &owner, store.Eq("role", string(core.RoleOwner)), store.Null("removed_at")); err != nil {
@@ -475,8 +476,10 @@ func (e *Engine) RestoreFromBackup(ctx context.Context, workspaceID, kind, id st
 				data: core.EventData{Row: t, Key: &t.Key, FromBackup: true}}); err != nil {
 				return err
 			}
-			_, err := sys.c.link("task", t.ID, "task", t.ID, t.Title+"\n"+t.Description)
-			return err
+			if _, err := sys.c.link("task", t.ID, "task", t.ID, t.Title+"\n"+t.Description); err != nil {
+				return err
+			}
+			return sys.c.reindexTask(t)
 		}
 		if _, err := tx.Update(ctx, "docs", map[string]any{"updated_seq": next, "content_seq": next + 1}, store.Eq("id", id)); err != nil {
 			return err
@@ -525,6 +528,63 @@ func (e *Engine) RestoreFromBackup(ctx context.Context, workspaceID, kind, id st
 		if err := sys.c.writeMarks(doc, ed); err != nil {
 			return err
 		}
-		return sys.c.afterDocText(doc, ed)
+		if err := sys.c.afterDocText(doc, ed); err != nil {
+			return err
+		}
+		return sys.c.indexComments("doc_id", doc.ID, func(cm core.Comment) store.SearchDoc { return docCommentEntry(doc, cm) })
 	})
+}
+
+// reindexTask puts a task as it is now back into search with the comments
+// and decisions on it: those in the trash are taken out.
+func (c *cx) reindexTask(t core.Task) error {
+	if err := c.index(store.SearchDoc{Kind: "task", EntityID: t.ID, ScopeType: "task", ScopeID: t.ID, ProjectID: t.ProjectID,
+		Title: t.Key + " " + t.Title, Body: t.Description}); err != nil {
+		return err
+	}
+	if err := c.indexComments("task_id", t.ID, func(cm core.Comment) store.SearchDoc { return taskCommentEntry(t, cm) }); err != nil {
+		return err
+	}
+	var decisions []core.Decision
+	if err := c.tx.List(c.ctx, &decisions, store.Where(store.Eq("task_id", t.ID))); err != nil {
+		return err
+	}
+	for _, d := range decisions {
+		if d.DeletedAt != 0 {
+			if err := c.tx.Unindex(c.ctx, d.ID); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := c.loadOptions(&d); err != nil {
+			return err
+		}
+		if err := c.index(store.SearchDoc{Kind: "decision", EntityID: d.ID, ScopeType: "task", ScopeID: t.ID, ProjectID: t.ProjectID,
+			Title: d.Question, Body: decisionText(d.Details, d.Options)}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// indexComments puts the comments whose col is id (a task's, a page's) in
+// search as they are now, each as entry makes it: those in the trash are
+// taken out.
+func (c *cx) indexComments(col, id string, entry func(core.Comment) store.SearchDoc) error {
+	var comments []core.Comment
+	if err := c.tx.List(c.ctx, &comments, store.Where(store.Eq(col, id))); err != nil {
+		return err
+	}
+	for _, cm := range comments {
+		var err error
+		if cm.DeletedAt != 0 {
+			err = c.tx.Unindex(c.ctx, cm.ID)
+		} else {
+			err = c.index(entry(cm))
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }

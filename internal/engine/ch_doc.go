@@ -459,16 +459,7 @@ func (c *cx) reindexDoc(d core.Doc) error {
 	if err := c.afterDocText(d, newEditor(c, d, rows)); err != nil {
 		return err
 	}
-	var comments []core.Comment
-	if err := c.tx.List(c.ctx, &comments, store.Where(store.Eq("doc_id", d.ID), store.Live)); err != nil {
-		return err
-	}
-	for _, cm := range comments {
-		if err := c.index(docCommentEntry(d, cm)); err != nil {
-			return err
-		}
-	}
-	return nil
+	return c.indexComments("doc_id", d.ID, func(cm core.Comment) store.SearchDoc { return docCommentEntry(d, cm) })
 }
 
 // subtree returns a page and every page under it.

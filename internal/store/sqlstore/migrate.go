@@ -5,6 +5,8 @@ package sqlstore
 import (
 	"context"
 	"fmt"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/pressly/goose/v3"
@@ -123,6 +125,32 @@ func (c conn) UpgradeLoaded(ctx context.Context, from int) error {
 	}
 	return nil
 }
+
+// NewestRowChange is the newest schema version with a statement that
+// changes rows (changesRows) of one of the tables: the table it writes,
+// named after UPDATE, DELETE FROM or INSERT INTO. A WITH ahead of one of
+// those only reads, so the first of those words is the one that writes.
+func (s *Store) NewestRowChange(tables []string) (int, error) {
+	versions, err := schemaVersions(s.d)
+	if err != nil {
+		return 0, err
+	}
+	newest := 0
+	for _, v := range versions {
+		for _, stmt := range statements(v.sql) {
+			if !changesRows(stmt) {
+				continue
+			}
+			if m := writesTo.FindStringSubmatch(stmt); m != nil && slices.Contains(tables, strings.ToLower(m[1])) {
+				newest = v.number
+			}
+		}
+	}
+	return newest, nil
+}
+
+// writesTo finds the table a statement that changes rows writes.
+var writesTo = regexp.MustCompile(`(?i)\b(?:UPDATE|DELETE\s+FROM|INSERT\s+INTO)\s+(\w+)`)
 
 // statements cuts a version's SQL where goose does: at a semicolon that
 // ends a line.

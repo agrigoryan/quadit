@@ -229,8 +229,8 @@ func Restore(args []string, _ string) int {
 }
 
 // restoreItem brings one task or page back from the archive into a running
-// install, telling open browsers, and then the search index.
-func restoreItem(ctx context.Context, st store.Store, files blob.Store, archive io.Reader, ra restoreArgs) int {
+// install, telling open browsers and the search index.
+func restoreItem(ctx context.Context, st store.Store, files blob.Store, archive io.ReadSeeker, ra restoreArgs) int {
 	it := backup.Item{Workspace: ra.workspace, Kind: "task", Ref: ra.task}
 	if ra.doc != "" {
 		it.Kind, it.Ref = "doc", ra.doc
@@ -239,22 +239,17 @@ func restoreItem(ctx context.Context, st store.Store, files blob.Store, archive 
 		fmt.Fprintln(os.Stderr, "say which workspace: --workspace SLUG")
 		return 2
 	}
-	eng := engine.New(st, nil) // it only restores, announces and reindexes: no secret to seal
+	eng := engine.New(st, nil) // it only restores and announces: no secret to seal
 	rid, err := backup.RestoreItem(ctx, eng, files, archive, it)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "restore failed:", err)
 		return 1
 	}
-	// Open browsers were told in the same write; put the text back in the
-	// search index.
 	var ws core.Workspace
 	switch there, err := store.Find(ctx, st, &ws, store.Eq("slug", it.Workspace)); {
 	case err != nil:
-		fmt.Fprintln(os.Stderr, "restored, but search was not told:", err)
+		fmt.Fprintln(os.Stderr, "restored, but it could not be put on the record:", err)
 	case there:
-		if err := eng.Reindex(ctx, ws.ID); err != nil {
-			fmt.Fprintln(os.Stderr, "rebuilding search:", err)
-		}
 		shellAudit(ctx, st, shellAction{workspaceID: ws.ID, action: it.Kind + ".restored_from_backup", targetType: it.Kind, targetID: rid, data: map[string]string{"archive": ra.file}})
 	}
 	fmt.Printf("brought back %s %s\n", it.Kind, it.Ref)

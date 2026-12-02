@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"reflect"
 	"slices"
@@ -466,7 +467,9 @@ func withSchema(t *testing.T, archive []byte, schema int, version string) []byte
 // whose first member says a schema version newer than this database's is
 // refused, whole or one item of it, before a row or a file is written,
 // with words that say which Quadit can read it. One that says this version
-// is restored, and so is one made before the first member said it.
+// is restored. One made before the first member said it is older than
+// every upgrade that changed stored rows, so one task is not brought back
+// from it.
 func TestAnArchiveOfANewerQuaditIsRefusedBeforeAnythingIsWritten(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		ctx := context.Background()
@@ -501,7 +504,7 @@ func TestAnArchiveOfANewerQuaditIsRefusedBeforeAnythingIsWritten(t *testing.T) {
 		}
 		before := withSchema(t, archive.Bytes(), -1, "")
 		e := engine.New(st, nil)
-		if _, err := backup.RestoreItem(ctx, e, files, bytes.NewReader(before), backup.Item{Workspace: "games", Kind: "task", Ref: "SVA-1"}); err != nil {
+		if _, err := backup.RestoreItem(ctx, e, files, bytes.NewReader(before), backup.Item{Workspace: "games", Kind: "task", Ref: "SVA-1"}); !errors.Is(err, backup.ErrOlderArchive) {
 			t.Fatalf("an archive made before the first member said the schema: %v", err)
 		}
 		_, err = backup.RestoreItem(ctx, e, files, bytes.NewReader(newer), backup.Item{Workspace: "games", Kind: "task", Ref: "SVA-1"})
@@ -623,6 +626,95 @@ func TestRestoringOneTaskBringsNoSecretBack(t *testing.T) {
 			if !reflect.DeepEqual(got, w) {
 				t.Errorf("restored, an approval keeps %s; want %s", d.ActionArgs, want)
 			}
+		}
+	})
+}
+
+// TestBringingOneItemBackChecksTheArchiveFirst: one task or page is
+// brought back only from an archive read whole and found sound, before
+// anything is written: not from one whose compressed stream ends damaged,
+// nor from one made before an upgrade that changed stored rows of its
+// kind, which a later one is not refused for. What is brought back is
+// found by search at once.
+func TestBringingOneItemBackChecksTheArchiveFirst(t *testing.T) {
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		ctx := context.Background()
+		files, _ := blob.NewDisk(t.TempDir())
+		ws, owner, e := fill(t, st, files)
+		do := func(typ string, args M) *engine.Result {
+			t.Helper()
+			raw, _ := json.Marshal(args)
+			res, err := e.Apply(ctx, ws.ID, engine.Actor{UserID: owner.ID}, engine.Change{ID: id.New(), Type: typ, Args: raw})
+			if err != nil {
+				t.Fatalf("%s: %v", typ, err)
+			}
+			return res
+		}
+		page := do("doc.create", M{"title": "Zeppelin notes", "markdown": "a zeppelin\n"}).Ref
+		var archive bytes.Buffer
+		if _, err := backup.Write(ctx, st, files, nil, "test", &archive); err != nil {
+			t.Fatal(err)
+		}
+		do("task.delete", M{"id": "SVA-1"})
+		if _, _, err := e.PurgeTrash(ctx, -time.Hour); err != nil {
+			t.Fatal(err)
+		}
+		stored := func() int {
+			n := 0
+			if err := files.List(ctx, "", func(string, int64) error { n++; return nil }); err != nil {
+				t.Fatal(err)
+			}
+			return n
+		}
+		storedBefore := stored()
+		task := backup.Item{Workspace: "games", Kind: "task", Ref: "SVA-1"}
+
+		damaged := bytes.Clone(archive.Bytes())
+		damaged[len(damaged)-8] ^= 0xff // the gzip trailer's checksum
+		if _, err := backup.RestoreItem(ctx, e, files, bytes.NewReader(damaged), task); !errors.Is(err, backup.ErrDamaged) {
+			t.Fatalf("an archive whose stream ends damaged: %v", err)
+		}
+		if _, err := backup.Verify(bytes.NewReader(damaged)); !errors.Is(err, backup.ErrDamaged) {
+			t.Fatalf("Verify of an archive whose stream ends damaged: %v", err)
+		}
+		if n := stored(); n != storedBefore {
+			t.Fatalf("the refused restore stored %d files", n-storedBefore)
+		}
+
+		taskChange, err := st.NewestRowChange([]string{"tasks", "decisions"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		older := withSchema(t, archive.Bytes(), taskChange-1, "old")
+		_, err = backup.RestoreItem(ctx, e, files, bytes.NewReader(older), task)
+		if !errors.Is(err, backup.ErrOlderArchive) || !strings.Contains(err.Error(), fmt.Sprint(taskChange)) {
+			t.Fatalf("a task from an archive older than an upgrade of tasks: %v", err)
+		}
+		if n, _ := st.In(ws.ID).Count(ctx, "tasks", store.Eq("key", "SVA-1")); n != 0 || stored() != storedBefore {
+			t.Fatal("the refused restore wrote the task or its files")
+		}
+		if docChange, err := st.NewestRowChange([]string{"docs", "doc_blocks"}); err != nil || docChange >= taskChange {
+			t.Fatalf("pages were last changed by an upgrade at %d (%v), not before tasks", docChange, err)
+		}
+		if _, err := backup.RestoreItem(ctx, e, files, bytes.NewReader(older), backup.Item{Workspace: "games", Kind: "doc", Ref: page}); err != nil {
+			t.Fatalf("a page from an archive made after the last upgrade of pages: %v", err)
+		}
+
+		if _, err := backup.RestoreItem(ctx, e, files, bytes.NewReader(archive.Bytes()), task); err != nil {
+			t.Fatal(err)
+		}
+		found := map[string]bool{}
+		for _, text := range []string{"explosion", "zeppelin"} {
+			hits, err := st.In(ws.ID).Search(ctx, store.SearchQuery{Text: text, Viewer: owner.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, h := range hits {
+				found[h.Kind] = true
+			}
+		}
+		if !found["task"] || !found["doc"] {
+			t.Fatalf("search after bringing the task back finds %v", found)
 		}
 	})
 }

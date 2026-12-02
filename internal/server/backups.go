@@ -491,19 +491,15 @@ func (s *Server) handleRestoreItemFromBackup(x *c) error {
 		return err
 	}
 	defer f.Close()
-	// Open browsers are told in the same write; the search index after.
+	// Open browsers and the search index are told in the same write.
 	rid, err := backup.RestoreItem(ctx, s.eng, s.fileStore(), f, it)
 	switch {
 	case errors.Is(err, backup.ErrNotInArchive):
 		return &engine.Error{Code: engine.CodeNotFound, Message: err.Error()}
-	case errors.Is(err, backup.ErrNewerArchive), errors.Is(err, backup.ErrDamaged):
+	case errors.Is(err, backup.ErrNewerArchive), errors.Is(err, backup.ErrOlderArchive), errors.Is(err, backup.ErrDamaged):
 		return &engine.Error{Code: engine.CodeConflict, Message: err.Error()}
 	case err != nil:
 		return err
-	}
-	if err := s.eng.Reindex(ctx, ws.ID); err != nil {
-		// The item is back; only searching for it waits for the next reindex.
-		s.log.Error("restore from backup: reindexing", "workspace", ws.Slug, "err", err)
 	}
 	s.audit(x.r, ws.ID, x.user, it.Kind+".restored_from_backup", it.Kind, rid, map[string]string{"backup": bk.ID, "ref": it.Ref})
 	return x.ok(map[string]any{"restored": it.Kind, "id": rid, "workspace": ws.Slug})

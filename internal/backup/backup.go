@@ -107,6 +107,12 @@ var ErrOtherSecret = errors.New("the archive's stored secrets were sealed with a
 // none can be checked.
 var ErrNoKeyCheck = errors.New("the archive does not say which install secret sealed its stored secrets")
 
+// ErrOlderArchive is RestoreItem's refusal of an archive made before an
+// upgrade that changed stored rows of the kind it would bring back: set
+// back, they would undo what the upgrade did. The error says which
+// versions.
+var ErrOlderArchive = errors.New("the archive is older than an upgrade that changed what it would bring back")
+
 // ErrNotInArchive is RestoreItem's answer when the archive has no such
 // workspace, or no such task or page in it.
 var ErrNotInArchive = errors.New("not in the archive")
@@ -338,6 +344,11 @@ func read(r io.Reader, each func(name string, body io.Reader) error) (Manifest, 
 	}
 	if !found {
 		return m, fmt.Errorf("%w: it has no manifest, so it is incomplete", ErrDamaged)
+	}
+	// The compressed stream's own checksum is read only at its very end,
+	// past the last member.
+	if _, err := io.Copy(io.Discard, gz); err != nil {
+		return m, fmt.Errorf("%w: %w", ErrDamaged, err)
 	}
 	return m, nil
 }
@@ -673,12 +684,34 @@ type Item struct {
 // gone are put back, a row in the trash is taken out of it, and rows that
 // changed since are set back. What was added since stays, except in a page:
 // blocks the archive does not know are moved to the page's trash, so the
-// page reads as it did. The rows are set back, and the feed told, in one
-// write to eng's database (engine.RestoreFromBackup): a restore that fails
-// leaves the database as it was. Only the item's stored files, which are
-// put back first, may stay. It returns the id of the task or page.
-func RestoreItem(ctx context.Context, eng *engine.Engine, files blob.Store, r io.Reader, it Item) (string, error) {
-	ir := &itemRestore{ctx: ctx, st: eng.Store(), files: files, it: it,
+// page reads as it did. The rows are set back, the feed told and the
+// search index brought up to date in one write to eng's database
+// (engine.RestoreFromBackup): a restore that fails leaves the database as
+// it was. Only the item's stored files, which are put back first, may
+// stay. It returns the id of the task or page.
+//
+// The whole archive is read and checked first (Verify, and a schema this
+// Quadit knows), so nothing is written from one that is damaged. One made
+// before an upgrade that changed stored rows of the item's kind is refused
+// (ErrOlderArchive): those rows would not read as the upgrade left them.
+func RestoreItem(ctx context.Context, eng *engine.Engine, files blob.Store, r io.ReadSeeker, it Item) (string, error) {
+	st := eng.Store()
+	m, err := check(r, func(made madeBy) error { return readable(ctx, st, made) })
+	if err != nil {
+		return "", err
+	}
+	changed, err := st.NewestRowChange(restoredTables(it.Kind))
+	if err != nil {
+		return "", err
+	}
+	if m.Schema < changed {
+		return "", fmt.Errorf("%w: it was made at schema version %d, and the upgrade to version %d changed the stored rows of every %s; "+
+			"bring it back from a backup made since, or restore the whole archive into an empty install", ErrOlderArchive, m.Schema, changed, kindWords[it.Kind])
+	}
+	if _, err := r.Seek(0, io.SeekStart); err != nil {
+		return "", err
+	}
+	ir := &itemRestore{ctx: ctx, st: st, files: files, it: it,
 		decisions: map[string]bool{}, keys: map[string]bool{}, pending: map[string]map[string]any{}}
 	if _, err := read(r, ir.member); err != nil {
 		return "", err
@@ -693,6 +726,47 @@ func RestoreItem(ctx context.Context, eng *engine.Engine, files blob.Store, r io
 		return "", err
 	}
 	return ir.rootID, nil
+}
+
+// kindWords are what a person calls each kind of item.
+var kindWords = map[string]string{"task": "task", "doc": "page"}
+
+// itemTable is the table of each kind of item.
+var itemTable = map[string]string{"task": "tasks", "doc": "docs"}
+
+// partOf names, for each kind of item and each table whose rows are parts
+// of one, the columns that say which item a row is part of.
+var partOf = map[string]map[string][]string{
+	"task": {
+		"task_labels": {"task_id"},
+		"decisions":   {"task_id"},
+		"comments":    {"task_id"},
+		"task_links":  {"task_id"},
+		"attachments": {"task_id", "subject_id"},
+	},
+	"doc": {
+		"comments":      {"doc_id"},
+		"task_links":    {"doc_id"},
+		"doc_blocks":    {"doc_id"},
+		"doc_versions":  {"doc_id"},
+		"db_properties": {"database_id"},
+		"db_views":      {"database_id"},
+		"attachments":   {"subject_id"},
+	},
+}
+
+// restoredTables are the tables whose rows bringing back an item of a
+// kind may write: the item's own, its parts', the options of a task's
+// decisions, and the files its attachments show.
+func restoredTables(kind string) []string {
+	out := []string{itemTable[kind], "files"}
+	if kind == "task" {
+		out = append(out, "decision_options")
+	}
+	for table := range partOf[kind] {
+		out = append(out, table)
+	}
+	return out
 }
 
 // itemRestore is one run of RestoreItem: what it brings back, and what it
@@ -712,7 +786,7 @@ type itemRestore struct {
 	decisions map[string]bool           // the task's decisions, by id
 	keys      map[string]bool           // the stored files to bring back
 	blocks    []string                  // the page's blocks in the archive
-	pending   map[string]map[string]any // file rows seen, until we know which are wanted
+	pending   map[string]map[string]any // the workspace's file rows, until we know which are wanted
 }
 
 // archived is a row of the archive to set back, and the conditions that
@@ -723,20 +797,6 @@ type archived struct {
 	where []store.Cond
 }
 
-// partOf names, for each table whose rows are parts of a task or a page,
-// the columns that say which task or page a row is part of.
-var partOf = map[string][]string{
-	"task_labels":   {"task_id"},
-	"decisions":     {"task_id"},
-	"comments":      {"task_id", "doc_id"},
-	"task_links":    {"task_id", "doc_id"},
-	"doc_blocks":    {"doc_id"},
-	"doc_versions":  {"doc_id"},
-	"db_properties": {"database_id"},
-	"db_views":      {"database_id"},
-	"attachments":   {"task_id", "subject_id"},
-}
-
 // kept are the columns a row set back keeps as they are now: its place in
 // the feed, and a task's number, belong to the database as it is.
 var kept = []string{"created_seq", "updated_seq", "activity_seq", "number", "key", "seq"}
@@ -745,15 +805,9 @@ var kept = []string{"created_seq", "updated_seq", "activity_seq", "number", "key
 func str(row map[string]any, k string) string { s, _ := row[k].(string); return s }
 
 // member reads one member of the archive: a stored file, brought back if
-// it is one of the item's, or a table's rows.
+// it is one of the item's, or the rows of a table the item may have rows
+// in. The rows of the others (the feed, the audit log) are not even read.
 func (ir *itemRestore) member(name string, body io.Reader) error {
-	if name == schemaMember {
-		var made madeBy
-		if err := json.NewDecoder(body).Decode(&made); err != nil {
-			return fmt.Errorf("%w: its %s does not read: %w", ErrDamaged, schemaMember, err)
-		}
-		return readable(ir.ctx, ir.st, made)
-	}
 	if key, ok := strings.CutPrefix(name, "files/"); ok {
 		if ir.keys[key] {
 			return ir.files.Put(ir.ctx, key, body, "")
@@ -761,18 +815,37 @@ func (ir *itemRestore) member(name string, body io.Reader) error {
 		return nil
 	}
 	table, ok := tableOf(name)
-	if !ok {
+	if !ok || (table != "workspaces" && !slices.Contains(restoredTables(ir.it.Kind), table)) {
 		return nil
 	}
-	return lines(body, 0, func(rows []map[string]any) error {
-		if cols, self := selfRefs[table]; self {
-			rows = parentsFirst(rows, cols)
-		}
+	first := len(ir.parts)
+	err := lines(body, 500, func(rows []map[string]any) error {
 		for _, row := range rows {
 			ir.row(table, row)
 		}
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	// A reply is set back after the comment it answers.
+	if cols, self := selfRefs[table]; self {
+		ir.parentsFirst(ir.parts[first:], cols)
+	}
+	return nil
+}
+
+// parentsFirst orders parts of one table so that each comes after the
+// part its cols point at.
+func (ir *itemRestore) parentsFirst(parts []archived, cols []string) {
+	byID := map[string]archived{}
+	rows := make([]map[string]any, len(parts))
+	for i, a := range parts {
+		byID[str(a.row, "id")], rows[i] = a, a.row
+	}
+	for i, row := range parentsFirst(rows, cols) {
+		parts[i] = byID[str(row, "id")]
+	}
 }
 
 // row decides what one row of the archive is to the item: its workspace,
@@ -781,7 +854,7 @@ func (ir *itemRestore) row(table string, row map[string]any) {
 	switch {
 	case table == "workspaces" && str(row, "slug") == ir.it.Workspace:
 		ir.wsID = str(row, "id")
-	case ir.wsID == "" || (str(row, "workspace_id") != ir.wsID && table != "files"):
+	case ir.wsID == "" || str(row, "workspace_id") != ir.wsID:
 		// another workspace's
 	case ir.isItem(table, row):
 		ir.rootID = str(row, "id")
@@ -871,7 +944,7 @@ func keepNoSecret(row map[string]any) {
 // isPart says whether a row of one of the partOf tables belongs to the
 // item.
 func (ir *itemRestore) isPart(table string, row map[string]any) bool {
-	for _, col := range partOf[table] {
+	for _, col := range partOf[ir.it.Kind][table] {
 		if str(row, col) == ir.rootID {
 			return true
 		}

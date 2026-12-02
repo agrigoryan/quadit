@@ -263,6 +263,11 @@ type Store interface {
 	// SchemaVersion is the schema version the database is at, which an
 	// archive records.
 	SchemaVersion(ctx context.Context) (int, error)
+	// NewestRowChange is the newest schema version whose upgrade changed
+	// rows already stored in one of the tables, or 0 when none did. Rows of
+	// those tables in an archive made at an older version do not read as
+	// the upgrade left the database's.
+	NewestRowChange(tables []string) (int, error)
 }
 
 // Snapshot is a database read at one moment, inside Store.Snapshot.
