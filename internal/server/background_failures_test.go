@@ -566,3 +566,33 @@ func TestBackgroundWorkThatPanicsIsSkipped(t *testing.T) {
 		return jobs(store.Eq("id", job), store.NotNull("done_at"), store.Gt("attempts", 1)) == 1
 	})
 }
+
+// TestAnEventTheDispatcherPanicsOnLeavesNoHalfOfItsDeliveries: a panic
+// while one event's webhook deliveries are queued takes back the ones it
+// queued before, so the event reaches none of its webhooks rather than
+// some; the events after it reach all of theirs.
+func TestAnEventTheDispatcherPanicsOnLeavesNoHalfOfItsDeliveries(t *testing.T) {
+	st := newFaultyStore(testdb.SQLite(t))
+	s := newSite(t, st)
+	ctx := context.Background()
+	s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+	hooks := []string{s.tasksWebhook(t, st.Store, newReceiver(t, "").srv.URL), s.tasksWebhook(t, st.Store, newReceiver(t, "").srv.URL)}
+	calls := 0
+	fired := st.faults.arm(fault{op: "upsert", table: "webhook_deliveries", times: 1, panics: true,
+		match: func(map[string]any, []store.Cond) bool { calls++; return calls == 2 }})
+	made := s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Dock crane"})
+	from, to := int64(made["first_seq"].(float64)), int64(made["seq"].(float64))
+	eventually(t, "the dispatcher to meet the fault", func() bool { return fired() == 1 })
+	s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Harbor lights"})
+	deliveries := func(where ...store.Cond) int {
+		n, err := st.Store.Count(ctx, "webhook_deliveries", where...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	eventually(t, "the next event to reach both webhooks", func() bool { return deliveries(store.Gt("seq", to)) >= len(hooks) })
+	if n := deliveries(store.Gte("seq", from), store.Lte("seq", to)); n != 0 {
+		t.Fatalf("the event the dispatcher panicked on reached %d of its %d webhooks", n, len(hooks))
+	}
+}

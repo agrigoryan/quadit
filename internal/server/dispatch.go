@@ -100,32 +100,56 @@ func (s *Server) dispatch(ctx context.Context, ws core.Workspace) (int64, error)
 	//
 	// An event the dispatcher panics on is logged and skipped, here and
 	// below: left where it is, it would stop the feed's wake-ups for good,
-	// on every restart.
-	if err := s.st.Atomic(ctx, func(tx store.DB) error {
-		for _, ev := range evs {
-			err := recovered(func() error {
-				for _, h := range l.hooks {
-					if hookWants(h, ev) {
-						if err := s.queueDelivery(ctx, tx, h, ev); err != nil {
-							return err
+	// on every restart. Here the write is rolled back, taking back the
+	// deliveries queued for that event before the panic, and made again
+	// without the event, so it reaches none of its webhooks rather than
+	// some. Queueing a delivery twice queues it once.
+	skipped := map[int64]bool{}
+	for {
+		var panicked *core.Event
+		err := s.st.Atomic(ctx, func(tx store.DB) error {
+			for _, ev := range evs {
+				if skipped[ev.Seq] {
+					continue
+				}
+				err := recovered(func() error {
+					for _, h := range l.hooks {
+						if hookWants(h, ev) {
+							if err := s.queueDelivery(ctx, tx, h, ev); err != nil {
+								return err
+							}
 						}
 					}
+					return nil
+				})
+				if errors.Is(err, errPanicked) {
+					s.skipPanicked(ws, ev, err)
+					panicked = &ev
+					return err
 				}
-				return nil
-			})
-			if err := s.skipPanicked(ws, ev, err); err != nil {
-				return err
+				if err != nil {
+					return err
+				}
 			}
+			return nil
+		})
+		if panicked != nil {
+			skipped[panicked.Seq] = true
+			continue
 		}
-		return nil
-	}); err != nil {
-		return 0, err
+		if err != nil {
+			return 0, err
+		}
+		break
 	}
 	for _, ev := range evs {
-		if isNews(ev) {
-			if err := s.skipPanicked(ws, ev, recovered(func() error { return s.reactToNews(ctx, l, ev) })); err != nil {
-				return 0, err
-			}
+		if !isNews(ev) {
+			continue
+		}
+		if err := recovered(func() error { return s.reactToNews(ctx, l, ev) }); errors.Is(err, errPanicked) {
+			s.skipPanicked(ws, ev, err)
+		} else if err != nil {
+			return 0, err
 		}
 	}
 	last := evs[len(evs)-1].Seq
@@ -133,14 +157,9 @@ func (s *Server) dispatch(ctx context.Context, ws core.Workspace) (int64, error)
 	return last, err
 }
 
-// skipPanicked logs and drops the error of an event the dispatcher
-// panicked on, and passes any other on.
-func (s *Server) skipPanicked(ws core.Workspace, ev core.Event, err error) error {
-	if !errors.Is(err, errPanicked) {
-		return err
-	}
+// skipPanicked logs an event the dispatcher panicked on, which it skips.
+func (s *Server) skipPanicked(ws core.Workspace, ev core.Event, err error) {
 	s.log.Error("dispatcher: an event it panicked on is skipped; its webhooks, rules and wake-ups do not happen", "workspace", ws.Slug, "seq", ev.Seq, "type", ev.Type, "err", err)
-	return nil
 }
 
 // listeners is what in one workspace reacts to its events, read once for
