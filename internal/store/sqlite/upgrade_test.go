@@ -7,7 +7,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/id"
@@ -138,5 +140,44 @@ func TestACopysWorkingFileIsNoCopy(t *testing.T) {
 	}
 	if _, _, err := UndoUpgrade(context.Background(), path); err == nil || !strings.Contains(err.Error(), "there is no copy") {
 		t.Fatalf("got %v, want: there is no copy", err)
+	}
+}
+
+// TestCopiesMadeTogetherEachGetTheirOwnWorkingFile: two processes opening
+// one database to upgrade it (a command beside a starting server) each
+// write their copy to a file of their own, and neither fails for the
+// other's. A working file left long ago by a stop is removed.
+func TestCopiesMadeTogetherEachGetTheirOwnWorkingFile(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "quadit.sqlite")
+	st, err := OpenAt(ctx, path, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	cur, latest, _ := st.Pending(ctx)
+	snapshot := Before(path, latest)
+	stale := snapshot + ".1234.tmp"
+	if err := os.WriteFile(stale, []byte("left by a stop"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	long := time.Now().Add(-2 * time.Hour)
+	if err := os.Chtimes(stale, long, long); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			if err := copyBeforeUpgrade(ctx, st, path, cur, latest); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if err := looksLikeOurs(ctx, snapshot); err != nil {
+		t.Fatalf("no copy: %v", err)
+	}
+	if left, _ := filepath.Glob(snapshot + "*.tmp"); len(left) > 0 {
+		t.Fatalf("left behind: %v", left)
 	}
 }

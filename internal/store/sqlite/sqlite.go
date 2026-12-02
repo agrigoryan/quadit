@@ -13,9 +13,11 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	_ "modernc.org/sqlite" // pure-Go driver: the binary needs no C toolchain
 
@@ -211,23 +213,67 @@ func copyBeforeUpgrade(ctx context.Context, st *sqlstore.Store, path string, cur
 	if looksLikeOurs(ctx, snapshot) == nil {
 		return nil
 	}
-	tmp := snapshot + ".tmp"
-	// VACUUM INTO refuses a file that is there: one is left by a stop.
-	if err := os.Remove(tmp); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("sqlite: could not remove %s, left from an earlier copy (%w); nothing was changed", tmp, err)
+	removeStaleCopies(snapshot)
+	// Each process copying writes a file of its own: another opening the
+	// same database to upgrade it would find a shared one there, which
+	// VACUUM INTO refuses. The name is taken, then freed for VACUUM INTO.
+	f, err := os.CreateTemp(filepath.Dir(snapshot), filepath.Base(snapshot)+".*.tmp")
+	if err != nil {
+		return fmt.Errorf("sqlite: could not copy the database before upgrading it (%w); nothing was changed", err)
 	}
-	err := st.Exec(ctx, "VACUUM INTO '"+strings.ReplaceAll(tmp, "'", "''")+"'")
+	tmp := f.Name()
+	_ = f.Close()
+	defer os.Remove(tmp) // gone once moved into place
+	err = os.Remove(tmp)
+	if err == nil {
+		err = st.Exec(ctx, "VACUUM INTO '"+strings.ReplaceAll(tmp, "'", "''")+"'")
+	}
 	if err == nil {
 		err = syncFile(tmp)
 	}
 	if err == nil {
 		err = os.Rename(tmp, snapshot)
 	}
+	if err == nil {
+		err = syncDir(filepath.Dir(snapshot))
+	}
 	if err != nil {
 		return fmt.Errorf("sqlite: could not copy the database before upgrading it (%w); nothing was changed", err)
 	}
 	fmt.Fprintf(os.Stderr, "quadit: upgrading the database from version %d to %d; a copy of it as it was is at %s\n", cur, latest, snapshot)
 	return nil
+}
+
+// removeStaleCopies removes the working files of copies to snapshot that
+// a stop left: untouched for an hour, as one being written now never is,
+// and the one name all copies shared before (".tmp" alone), which none
+// writes now.
+func removeStaleCopies(snapshot string) {
+	dir, base := filepath.Split(snapshot)
+	entries, _ := os.ReadDir(filepath.Clean(dir)) // none read is none removed
+	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), base+".") || !strings.HasSuffix(e.Name(), ".tmp") {
+			continue
+		}
+		if info, err := e.Info(); err == nil && (e.Name() == base+".tmp" || time.Since(info.ModTime()) > time.Hour) {
+			_ = os.Remove(filepath.Join(dir, e.Name())) // one left again is removed on the next upgrade
+		}
+	}
+}
+
+// syncDir makes the files moved into a folder last through a power loss,
+// as syncFile does their bytes. Windows keeps them with the file system's
+// journal and has nothing to do.
+func syncDir(dir string) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return d.Sync()
 }
 
 // syncFile makes sure a file's bytes are on the disk, not only on their
