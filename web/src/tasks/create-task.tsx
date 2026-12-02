@@ -252,17 +252,21 @@ function SingleDialog({ draft, onMany }: { draft: NewTaskDraft; onMany: () => vo
             />
           )}
         </div>
-        <WaitingFiles files={files} onRemove={(key) => setFiles((list) => list.filter((f) => f.key !== key))} />
-        {links.length > 0 && (
-          <ul aria-label={t("detail.links")} className="flex flex-wrap gap-1.5">
-            {links.map((link) => (
-              <LinkChip
-                key={link.key}
-                link={{ kind: "url", url: link.url, title: link.title }}
-                onRemove={() => setLinks((list) => list.filter((l) => l.key !== link.key))}
-              />
-            ))}
-          </ul>
+        {(files.length > 0 || links.length > 0) && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <WaitingFiles files={files} onRemove={(key) => setFiles((list) => list.filter((f) => f.key !== key))} />
+            {links.length > 0 && (
+              <ul aria-label={t("detail.links")} className="flex flex-wrap gap-1.5">
+                {links.map((link) => (
+                  <LinkChip
+                    key={link.key}
+                    link={{ kind: "url", url: link.url, title: link.title }}
+                    onRemove={() => setLinks((list) => list.filter((l) => l.key !== link.key))}
+                  />
+                ))}
+              </ul>
+            )}
+          </div>
         )}
         {error && (
           <p role="alert" className="text-xs text-danger">
