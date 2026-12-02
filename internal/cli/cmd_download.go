@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -40,14 +41,16 @@ func (r *runner) download(in input) error {
 	// The address the server gives a file may name it otherwise than the
 	// connection does (localhost for 127.0.0.1, a public name): either is
 	// this server. The token was sent only to the connection's own.
-	if address != nil && !sameServer(address, r.c.URL) && (err != nil || !sameServer(address, f.URL)) {
+	if address != nil && !sameServerAs(address, r.c.URL) && (err != nil || !sameServerAs(address, f.URL)) {
 		return fmt.Errorf("%s is on %s, not on %s where this connection signs in: quadit sends its sign-in only there", in.pos[0], address.Host, r.c.URL)
 	}
 	if err != nil {
 		return err
 	}
 
-	path, name := "/f/"+url.PathEscape(fileID)+"/"+url.PathEscape(f.Name), safeFileName(f.Name, fileID)
+	// Any name but preview is the file itself: one of the server's own
+	// asks for it whatever the file is called, even preview.
+	path, name := "/f/"+url.PathEscape(fileID)+"/original", safeFileName(f.Name, fileID)
 	preview := slices.Contains([]string{"1", "true", "yes"}, strings.ToLower(firstValue(in.f["preview"])))
 	if preview {
 		path = "/f/" + url.PathEscape(fileID) + "/preview"
@@ -61,16 +64,22 @@ func (r *runner) download(in input) error {
 	if r.dry {
 		target := out
 		if target == "" {
-			target = name
 			if preview {
-				target = previewName(name, "")
+				// Only the preview's type says its name: a clip's is a JPEG.
+				head, err := r.c.download(r.ctx, path, http.MethodHead)
+				if err != nil {
+					return err
+				}
+				head.Body.Close()
+				name = previewName(name, head.Header.Get("Content-Type"))
 			}
+			target = freeName(name)
 		}
 		fmt.Fprintf(r.out, "would save %s to %s\n", f.Name, target)
 		return nil
 	}
 
-	resp, err := r.c.send(r.ctx, apiRequest{method: http.MethodGet, path: path})
+	resp, err := r.c.download(r.ctx, path, http.MethodGet)
 	if err != nil {
 		return err
 	}
@@ -112,22 +121,29 @@ func fileOf(ref string) (fileID string, address *url.URL, err error) {
 	return fileID, address, nil
 }
 
-// sameServer reports whether address is on the server at base: the same
-// scheme, host and port.
-func sameServer(address *url.URL, base string) bool {
+// sameServerAs reports whether address is on the server at base.
+func sameServerAs(address *url.URL, base string) bool {
 	u, err := url.Parse(base)
-	return err == nil && u.Scheme == address.Scheme && strings.EqualFold(u.Host, address.Host)
+	return err == nil && sameServer(address, u)
 }
 
-// safeFileName is a file's name as one name in a folder: whatever would
-// reach another folder is taken out, and a name left empty is the file's id.
+// safeFileName is a file's name as one name in this folder: separators
+// are taken out, and a name that would still be elsewhere (on Windows, on
+// another drive, D:report.txt, or a device's, CON) or is empty is the
+// file's id, with the extension when that is a plain one.
 func safeFileName(name, fileID string) string {
 	name = strings.NewReplacer("/", "_", `\`, "_").Replace(name)
-	if name == "" || name == "." || name == ".." {
-		return fileID
+	if name != "." && filepath.IsLocal(name) {
+		return name
 	}
-	return name
+	if ext := filepath.Ext(name); plainExtension.MatchString(ext) {
+		return fileID + ext
+	}
+	return fileID
 }
+
+// plainExtension is an extension a file named by its id may keep.
+var plainExtension = regexp.MustCompile(`^\.[A-Za-z0-9]{1,10}$`)
 
 // previewName is where a file's preview is saved beside it: screen.png's
 // is screen-preview.png, with the extension of the preview's own type when
@@ -165,15 +181,40 @@ func saveOver(path string, body io.Reader) (string, error) {
 	return path, nil
 }
 
-// saveBeside writes body to a new file named name, or, when that is taken,
-// the first of name-2, name-3 … that is free (before the extension), and
-// gives the path it wrote; a download that stops half way leaves nothing.
-func saveBeside(name string, body io.Reader) (string, error) {
+// besideNames are the names a file called name is saved under, in turn,
+// until one is free: name, then name-2, name-3 … (before the extension).
+func besideNames(name string) func(yield func(string) bool) {
 	ext := filepath.Ext(name)
 	stem := strings.TrimSuffix(name, ext)
-	path := name
+	return func(yield func(string) bool) {
+		if !yield(name) {
+			return
+		}
+		for n := 2; ; n++ {
+			if !yield(fmt.Sprintf("%s-%d%s", stem, n, ext)) {
+				return
+			}
+		}
+	}
+}
+
+// freeName is the name saveBeside would save a file called name under now.
+func freeName(name string) string {
+	for path := range besideNames(name) {
+		if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+			return path
+		}
+	}
+	return name
+}
+
+// saveBeside writes body to a new file named name, or, when that is taken,
+// the first free one of besideNames, and gives the path it wrote; a
+// download that stops half way leaves nothing.
+func saveBeside(name string, body io.Reader) (string, error) {
 	var file *os.File
-	for n := 2; ; n++ {
+	var path string
+	for path = range besideNames(name) {
 		var err error
 		file, err = os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 		if err == nil {
@@ -182,7 +223,6 @@ func saveBeside(name string, body io.Reader) (string, error) {
 		if !errors.Is(err, fs.ErrExist) {
 			return "", err
 		}
-		path = fmt.Sprintf("%s-%d%s", stem, n, ext)
 	}
 	_, err := io.Copy(file, body)
 	if closeErr := file.Close(); err == nil {

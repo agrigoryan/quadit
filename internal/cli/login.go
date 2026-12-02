@@ -54,7 +54,7 @@ func login(ctx context.Context, args []string, stdin io.Reader, stdout, stderr i
 			return 2
 		}
 	}
-	c := &Client{URL: strings.TrimRight(args[0], "/"), Token: token, HTTP: &http.Client{Timeout: requestTimeout}}
+	c := &Client{URL: strings.TrimRight(args[0], "/"), Token: token, HTTP: newAPIClient()}
 	me, err := c.Text(ctx, "/me", nil)
 	if err != nil {
 		fmt.Fprintln(stderr, err)

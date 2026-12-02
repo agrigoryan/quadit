@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -247,7 +246,7 @@ func envClient() *Client {
 	if u == "" || token == "" {
 		return nil
 	}
-	return &Client{URL: strings.TrimRight(u, "/"), Token: token, HTTP: &http.Client{Timeout: requestTimeout}}
+	return &Client{URL: strings.TrimRight(u, "/"), Token: token, HTTP: newAPIClient()}
 }
 
 // errNotConnected is a command with no login at all.
@@ -268,7 +267,7 @@ func fileClient(path string) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &Client{URL: strings.TrimRight(sc.URL, "/"), Token: sc.Token, HTTP: &http.Client{Timeout: requestTimeout}, login: path}
+	c := &Client{URL: strings.TrimRight(sc.URL, "/"), Token: sc.Token, HTTP: newAPIClient(), login: path}
 	if sc.App != nil {
 		c.app = &appStart{login: *sc.App, dir: filepath.Dir(path), starter: systemStarter{}, within: appStartWithin, stderr: os.Stderr}
 	}

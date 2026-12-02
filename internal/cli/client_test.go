@@ -49,7 +49,7 @@ func testClient(t *testing.T, h http.Handler) *Client {
 	t.Helper()
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	return &Client{URL: srv.URL, Token: "t", HTTP: &http.Client{Timeout: requestTimeout}, ws: testWorkspace}
+	return &Client{URL: srv.URL, Token: "t", HTTP: newAPIClient(), ws: testWorkspace}
 }
 
 // testWorkspace is the workspace of a testClient's login, as the index

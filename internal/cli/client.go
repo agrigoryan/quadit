@@ -22,8 +22,62 @@ import (
 	"github.com/agrigoryan/quadit/internal/plainjson"
 )
 
-// requestTimeout is how long one request to the server may take.
+// requestTimeout is how long one request to the server may take. A file's
+// bytes, which may take longer, are read under downloadIdle instead.
 const requestTimeout = 90 * time.Second
+
+// downloadIdle is how long a download may go without a byte from the
+// server before it is given up.
+var downloadIdle = time.Minute
+
+// newAPIClient is the HTTP client a login talks to its server with.
+func newAPIClient() *http.Client {
+	return &http.Client{Timeout: requestTimeout, CheckRedirect: onlyToTheSameServer}
+}
+
+// onlyToTheSameServer follows a redirect only on the server the request
+// went to: a redirect carries the sign-in with it, and Go sends it on to
+// the server's subdomains and to its other ports too. Its own address on
+// HTTPS is the same server (from port 80 to 443, or on the same port).
+func onlyToTheSameServer(req *http.Request, via []*http.Request) error {
+	from, to := via[0].URL, req.URL
+	upgrade := from.Scheme == "http" && to.Scheme == "https" && strings.EqualFold(from.Hostname(), to.Hostname()) &&
+		(effectivePort(from) == "80" && effectivePort(to) == "443" || from.Port() == to.Port())
+	switch {
+	case !sameServer(from, to) && !upgrade:
+		return &redirectRefused{from: from, to: to}
+	case len(via) >= 10:
+		return errors.New("stopped after 10 redirects")
+	}
+	return nil
+}
+
+// redirectRefused is a redirect to another server, not followed.
+type redirectRefused struct{ from, to *url.URL }
+
+func (e *redirectRefused) Error() string {
+	return fmt.Sprintf("the server at %s sent the request on to %s: quadit sends its sign-in only to the server it is connected to", e.from.Host, e.to.Redacted())
+}
+
+// sameServer reports whether a and b are on the same server: the same
+// scheme, host name and port, a port left out being the scheme's own.
+func sameServer(a, b *url.URL) bool {
+	return strings.EqualFold(a.Scheme, b.Scheme) && strings.EqualFold(a.Hostname(), b.Hostname()) && effectivePort(a) == effectivePort(b)
+}
+
+// effectivePort is the port u is reached on.
+func effectivePort(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "https":
+		return "443"
+	case "http":
+		return "80"
+	}
+	return ""
+}
 
 // Client talks to a server as one member.
 type Client struct {
@@ -92,7 +146,7 @@ func loginClientOf(raw []byte, path string) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Client{URL: strings.TrimRight(sc.URL, "/"), Token: sc.Token, HTTP: &http.Client{Timeout: requestTimeout}, login: path}, nil
+	return &Client{URL: strings.TrimRight(sc.URL, "/"), Token: sc.Token, HTTP: newAPIClient(), login: path}, nil
 }
 
 // readLogin reads a login file's bytes, read from path: one with no
@@ -156,6 +210,9 @@ type apiRequest struct {
 	body        io.Reader // nil: no body
 	contentType string    // the body's type
 	accept      string    // the form of answer asked for; empty: any
+	// streamed is an answer read as it comes, however long it takes: no
+	// deadline for the whole request (see Client.download).
+	streamed bool
 }
 
 // workspaceRequest sends a request inside the token's workspace and returns
@@ -200,9 +257,18 @@ func (c *Client) send(ctx context.Context, r apiRequest) (*http.Response, error)
 		if r.accept != "" {
 			req.Header.Set("Accept", r.accept)
 		}
-		return c.HTTP.Do(req)
+		hc := c.HTTP
+		if r.streamed {
+			whole := *c.HTTP
+			whole.Timeout = 0
+			hc = &whole
+		}
+		return hc.Do(req)
 	}
 	resp, err := sendOnce()
+	if refused, ok := errors.AsType[*redirectRefused](err); ok {
+		return nil, refused
+	}
 	if err != nil && c.app != nil {
 		// A body that can be read again from its start can be sent again.
 		rewind, again := r.body.(io.Seeker)
@@ -239,6 +305,56 @@ func (c *Client) send(ctx context.Context, r apiRequest) (*http.Response, error)
 	}
 	wrap.Error.Status = resp.StatusCode
 	return nil, &wrap.Error
+}
+
+// download gets a file's bytes (a path under /f/) for as long as they keep
+// coming: the request is given up only when the server sends nothing for
+// downloadIdle, before its answer or in the middle of it.
+func (c *Client) download(ctx context.Context, path string, method string) (*http.Response, error) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	idle := downloadIdle
+	stalled := fmt.Errorf("the server at %s sent nothing for %s", c.URL, idle)
+	timer := time.AfterFunc(idle, func() { cancel(stalled) })
+	resp, err := c.send(ctx, apiRequest{method: method, path: path, streamed: true})
+	if err != nil {
+		timer.Stop()
+		cancel(nil)
+		if context.Cause(ctx) == stalled {
+			return nil, stalled
+		}
+		return nil, err
+	}
+	resp.Body = &idleBody{ReadCloser: resp.Body, ctx: ctx, timer: timer, idle: idle, cancel: cancel}
+	return resp, nil
+}
+
+// idleBody is a download's answer, whose clock starts again with each
+// byte that comes.
+type idleBody struct {
+	io.ReadCloser
+	ctx    context.Context
+	timer  *time.Timer
+	idle   time.Duration
+	cancel context.CancelCauseFunc
+}
+
+func (b *idleBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if n > 0 {
+		b.timer.Reset(b.idle)
+	}
+	if err != nil && err != io.EOF {
+		if cause := context.Cause(b.ctx); cause != nil {
+			err = cause
+		}
+	}
+	return n, err
+}
+
+func (b *idleBody) Close() error {
+	b.timer.Stop()
+	b.cancel(nil)
+	return b.ReadCloser.Close()
 }
 
 // Text gets a path in the compact text form.
