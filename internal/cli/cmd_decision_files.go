@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/plainjson"
 )
 
@@ -41,27 +40,6 @@ func questionParts(fields []field) (labels []string, files []askFile) {
 	return labels, files
 }
 
-// askIDs makes the ids of a question with files. Given --id, they all come
-// from it, so the same command sent again uploads and attaches nothing twice.
-type askIDs struct{ base string }
-
-// make is the id of one part of the question: a new one, or, given --id,
-// the same one each time the same command is sent.
-func (k askIDs) make(parts ...string) string {
-	if k.base == "" {
-		return id.New()
-	}
-	return id.From(append([]string{k.base}, parts...)...)
-}
-
-// uploadName is a file's id for its upload; empty lets the server make one.
-func (k askIDs) uploadName(i int) string {
-	if k.base == "" {
-		return ""
-	}
-	return k.make("file", strconv.Itoa(i))
-}
-
 // askWithFiles uploads a question's files, then opens the decision with them
 // attached in one batch, so that it is never seen without its pictures.
 func (r *runner) askWithFiles(a map[string]any, files []askFile, approval string) error {
@@ -81,7 +59,7 @@ func (r *runner) askWithFiles(a map[string]any, files []askFile, approval string
 	if r.dry {
 		return r.askDry(a, files, approval)
 	}
-	ids := askIDs{base: r.c.ChangeID}
+	ids := retryIDs{base: r.c.ChangeID}
 	r.c.ChangeID = ""
 	if _, given := a["id"]; !given {
 		a["id"] = ids.make("decision")

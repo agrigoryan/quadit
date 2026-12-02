@@ -297,6 +297,24 @@ func TestNewTaskWithFilesAndLinks(t *testing.T) {
 			!slices.Equal(links, []string{"https://example.com/boss", "https://example.com/notes"}) {
 			t.Fatalf("the task is %q with files %v and links %v", d.Task.Title, files, links)
 		}
+
+		// Sent again with the same --id after a lost answer, it is the same
+		// change: nothing more is made or uploaded.
+		again := []string{"--id=" + id.New(), "new", "SVA", "Boss exit", "file=" + f["boss.png"]}
+		for range 2 {
+			if out, code := s.quadit(t, agent, again...); code != 0 {
+				t.Fatalf("quadit new --id: %d %s", code, out)
+			}
+		}
+		var exit struct {
+			Task        struct{ Title string }
+			Attachments []struct{ Name string }
+		}
+		s.call(t, nil, agent, "GET", "/api/v1/w/-/tasks/SVA-2", nil, 200, &exit)
+		s.call(t, nil, agent, "GET", "/api/v1/w/-/tasks/SVA-3", nil, 404, nil)
+		if exit.Task.Title != "Boss exit" || len(exit.Attachments) != 1 {
+			t.Fatalf("sent twice, it made %q with files %v", exit.Task.Title, exit.Attachments)
+		}
 	})
 }
 

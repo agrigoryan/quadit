@@ -5,7 +5,9 @@ package cli
 import (
 	"fmt"
 	"os"
+	"strconv"
 
+	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/plainjson"
 )
 
@@ -72,9 +74,10 @@ func (r *runner) upload(in input) error {
 	return nil
 }
 
-// uploads sends files and gives them back as a comment's attachments. A
-// dry run sends none and gives none back: it checks the files can be read
-// and says each would be attached.
+// uploads sends files and gives them back as the attachments of a new
+// comment or task; given --id, a command sent again sends them under the
+// same ids, so it is the same change. A dry run sends none and gives none
+// back: it checks the files can be read and says each would be attached.
 func (r *runner) uploads(paths []string) ([]map[string]any, error) {
 	if r.dry {
 		if err := readable(paths); err != nil {
@@ -85,9 +88,10 @@ func (r *runner) uploads(paths []string) ([]map[string]any, error) {
 		}
 		return nil, nil
 	}
+	ids := retryIDs{base: r.c.ChangeID}
 	var out []map[string]any
-	for _, p := range paths {
-		fid, _, err := r.c.Upload(r.ctx, p)
+	for i, p := range paths {
+		fid, _, err := r.c.UploadAs(r.ctx, ids.uploadName(i), p)
 		if err != nil {
 			return nil, err
 		}
@@ -114,4 +118,28 @@ func readable(paths []string) error {
 		}
 	}
 	return nil
+}
+
+// retryIDs makes the ids of the parts of a write that sends files: their
+// uploads, and the changes and rows made with them. Given --id (base), they
+// all come from it, so the same command sent again, after an answer that
+// was lost, uploads and makes nothing twice.
+type retryIDs struct{ base string }
+
+// make is the id of one part: a new one, or, given --id, the same one each
+// time the same command is sent.
+func (k retryIDs) make(parts ...string) string {
+	if k.base == "" {
+		return id.New()
+	}
+	return id.From(append([]string{k.base}, parts...)...)
+}
+
+// uploadName is the id of the i-th file's upload; empty lets the server
+// make one.
+func (k retryIDs) uploadName(i int) string {
+	if k.base == "" {
+		return ""
+	}
+	return k.make("file", strconv.Itoa(i))
 }
