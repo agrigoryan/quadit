@@ -183,9 +183,12 @@ func sitePath(next string) string {
 // isToken reports whether s is made only of the characters of the tokens
 // the server hands out (auth.Random), so it can be put in a path as it is.
 func isToken(s string) bool {
-	return !strings.ContainsFunc(s, func(r rune) bool {
-		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_')
-	})
+	return !strings.ContainsFunc(s, func(r rune) bool { return !tokenChar(r) })
+}
+
+// tokenChar reports whether r is one of auth.Random's characters.
+func tokenChar(r rune) bool {
+	return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_'
 }
 
 // providerSignIn is one sign-in coming back from a provider: who the

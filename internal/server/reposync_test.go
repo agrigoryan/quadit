@@ -568,7 +568,7 @@ func TestARepositorySourceReachesOnlyWhatItsMakerMay(t *testing.T) {
 // syncAs syncs a source as hc and gives the answer's status and body.
 func syncAs(t *testing.T, s *site, hc *http.Client, ws, src string) (int, string) {
 	t.Helper()
-	req, _ := http.NewRequest("POST", s.url+ws+"/sources/"+src+"/sync", nil)
+	req, _ := http.NewRequest(http.MethodPost, s.url+ws+"/sources/"+src+"/sync", nil)
 	resp, err := hc.Do(req)
 	if err != nil {
 		t.Fatal(err)
