@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -164,5 +165,42 @@ func TestTheFirstSecretIsWrittenWhole(t *testing.T) {
 	entries, _ := os.ReadDir(dir)
 	if len(entries) != 1 {
 		t.Fatalf("the data folder holds %d files, want secret.key alone", len(entries))
+	}
+}
+
+// TestTwoStartsOnANewFolderMakeOneSecret: servers started together on a
+// new data folder (several on one Postgres, or a command beside a server)
+// each take the secret the first of them wrote, not one of their own that
+// another then writes over.
+func TestTwoStartsOnANewFolderMakeOneSecret(t *testing.T) {
+	t.Setenv("QUADIT_SECRET", "")
+	for range 50 {
+		dir := t.TempDir()
+		const starts = 8
+		got := make([][]byte, starts)
+		var wg sync.WaitGroup
+		for i := range starts {
+			wg.Go(func() {
+				o := Options{Data: dir}
+				secret, err := o.secret()
+				if err != nil {
+					t.Error(err)
+				}
+				got[i] = secret
+			})
+		}
+		wg.Wait()
+		kept, err := os.ReadFile(filepath.Join(dir, "secret.key"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, secret := range got {
+			if string(secret) != string(kept) {
+				t.Fatalf("start %d took a secret that is not the one kept", i)
+			}
+		}
+		if left, _ := filepath.Glob(filepath.Join(dir, "*.tmp")); len(left) > 0 {
+			t.Fatalf("left behind: %v", left)
+		}
 	}
 }

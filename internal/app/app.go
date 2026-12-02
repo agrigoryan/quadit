@@ -136,8 +136,8 @@ func (o *Options) secret() ([]byte, error) {
 	case !errors.Is(err, fs.ErrNotExist):
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
-	raw = []byte(auth.Random(32))
-	if err := writeWhole(path, raw); err != nil {
+	raw, err = createWhole(path, []byte(auth.Random(32)))
+	if err != nil {
 		return nil, fmt.Errorf("write %s: %w", path, err)
 	}
 	return raw, nil
@@ -146,28 +146,37 @@ func (o *Options) secret() ([]byte, error) {
 // minSecret is the fewest bytes a secret may have.
 const minSecret = 16
 
-// writeWhole writes a file, readable by this user alone, that only ever
-// holds all of data: it is written beside its place, synced, and moved
-// there.
-func writeWhole(path string, data []byte) error {
+// createWhole writes a file, readable by this user alone, unless one is
+// there, and returns what the file holds: data, or what another process
+// starting on the same folder wrote first. The file is written beside its
+// place and linked there whole, so it is never seen half written, and the
+// link fails when a file is there. A file system that has no links gets a
+// rename, which a racing start may write over.
+func createWhole(path string, data []byte) ([]byte, error) {
 	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
 	if err != nil {
-		return err
+		return nil, err
 	}
-	_, err = f.Write(data) // CreateTemp makes it readable by this user alone
+	defer os.Remove(f.Name()) // gone once linked, or not wanted
+	_, err = f.Write(data)    // CreateTemp makes it readable by this user alone
 	if err == nil {
 		err = f.Sync()
 	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
-	if err == nil {
-		err = os.Rename(f.Name(), path)
-	}
 	if err != nil {
-		_ = os.Remove(f.Name()) // the error that matters is the write's
+		return nil, err
 	}
-	return err
+	switch err := os.Link(f.Name(), path); {
+	case errors.Is(err, fs.ErrExist):
+		return os.ReadFile(path) // a file is never there half written
+	case err != nil:
+		if err := os.Rename(f.Name(), path); err != nil {
+			return nil, err
+		}
+	}
+	return data, blob.SyncDir(filepath.Dir(path))
 }
 
 // ownTempFolder gives the server a temporary folder of its own, in the
