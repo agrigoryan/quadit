@@ -581,7 +581,7 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, context.Canceled):
 		return // the caller went away
 	default:
-		s.log.ErrorContext(r.Context(), "request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+		s.log.ErrorContext(r.Context(), "request failed", "method", r.Method, "route", s.routeOf(r), "err", err)
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
@@ -998,7 +998,7 @@ func (s *Server) Handler() http.Handler {
 		rec := &recorder{ResponseWriter: w, status: 200}
 		defer func() {
 			if p := recover(); p != nil {
-				s.log.ErrorContext(ctx, "panic", "path", r.URL.Path, "panic", p, "stack", string(debug.Stack()))
+				s.log.ErrorContext(ctx, "panic", "route", s.routeOf(r), "panic", p, "stack", string(debug.Stack()))
 				if !rec.wrote {
 					s.fail(rec, r, errors.New("panic"))
 				}

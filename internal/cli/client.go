@@ -319,7 +319,7 @@ func (c *Client) download(ctx context.Context, path string, method string) (*htt
 	if err != nil {
 		timer.Stop()
 		cancel(nil)
-		if context.Cause(ctx) == stalled {
+		if errors.Is(context.Cause(ctx), stalled) {
 			return nil, stalled
 		}
 		return nil, err
@@ -343,7 +343,7 @@ func (b *idleBody) Read(p []byte) (int, error) {
 	if n > 0 {
 		b.timer.Reset(b.idle)
 	}
-	if err != nil && err != io.EOF {
+	if err != nil && !errors.Is(err, io.EOF) {
 		if cause := context.Cause(b.ctx); cause != nil {
 			err = cause
 		}

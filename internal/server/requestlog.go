@@ -53,18 +53,21 @@ func (h requestIDs) WithGroup(name string) slog.Handler {
 	return requestIDs{h.Handler.WithGroup(name)}
 }
 
-// logRequest writes the request's line: its route rather than its path,
-// as a path can hold a secret (an invite's token, a reset's).
+// logRequest writes the request's line.
 func (s *Server) logRequest(r *http.Request, rec *recorder, took time.Duration) {
-	route := r.Pattern
-	switch {
-	case route != "":
-	case s.web != nil && !s.servedByMux(r):
-		route = "web app"
-	default:
-		route = "none"
-	}
 	s.log.LogAttrs(r.Context(), slog.LevelInfo, "request",
-		slog.String("method", r.Method), slog.String("route", route), slog.Int("status", rec.status),
+		slog.String("method", r.Method), slog.String("route", s.routeOf(r)), slog.Int("status", rec.status),
 		slog.Int64("bytes", rec.size), slog.Duration("took", took), slog.String("ip", s.clientIP(r)))
+}
+
+// routeOf is how a log line names a request: by its route, never by its
+// path, which can hold a secret (an invitation's token, a reset's).
+func (s *Server) routeOf(r *http.Request) string {
+	switch {
+	case r.Pattern != "":
+		return r.Pattern
+	case s.web != nil && !s.servedByMux(r):
+		return "web app"
+	}
+	return "none"
 }
