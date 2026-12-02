@@ -1,10 +1,13 @@
 package server_test
 
 import (
+	"context"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
@@ -106,5 +109,91 @@ func TestAnInvitationIsTriedAsANewAccountOnlyAFewTimesAnHour(t *testing.T) {
 			s.call(t, browser(), "", "POST", "/api/v1/auth/invite/"+other.Link[strings.LastIndex(other.Link, "/")+1:],
 				M{"name": "Member", "email": fmt.Sprintf("member-%d@example.com", i), "password": "another-long-password"}, 200, nil)
 		}
+	})
+}
+
+// TestAnInvitationRefusedMakesNoAccountAndSpendsNoUse: a link whose
+// maker may no longer invite, or that admits nobody when it is used, or
+// that meets a database that fails, makes no account and leaves its use
+// for another try; a database that fails is not a link already used.
+func TestAnInvitationRefusedMakesNoAccountAndSpendsNoUse(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, plain store.Store) {
+		ctx := context.Background()
+		st := newFaultyStore(plain)
+		s := newSite(t, st)
+		invite := func(t *testing.T, as *http.Client) (token string, inv core.Invite) {
+			t.Helper()
+			var out struct {
+				Link   string
+				Invite core.Invite
+			}
+			s.call(t, as, "", "POST", w+"/invites", M{"role": "member"}, 201, &out)
+			return out.Link[strings.LastIndex(out.Link, "/")+1:], out.Invite
+		}
+		accept := func(t *testing.T, token, name string, want int) string {
+			t.Helper()
+			return s.call(t, browser(), "", "POST", "/api/v1/auth/invite/"+token,
+				M{"name": name, "email": strings.ToLower(name) + "@example.com", "password": "another-long-password"}, want, nil)
+		}
+		noAccount := func(t *testing.T, name string) {
+			t.Helper()
+			var u core.User
+			if there, err := store.Find(ctx, plain, &u, store.Eq("email", strings.ToLower(name)+"@example.com")); err != nil || there {
+				t.Fatalf("an account was made for %s (%v)", name, err)
+			}
+		}
+		usesOf := func(t *testing.T, inv core.Invite) int {
+			t.Helper()
+			var now core.Invite
+			if err := plain.Get(ctx, &now, store.Eq("id", inv.ID)); err != nil {
+				t.Fatal(err)
+			}
+			return now.Uses
+		}
+
+		t.Run("when its maker may no longer invite", func(t *testing.T) {
+			token, _ := invite(t, s.owner)
+			bea := browser()
+			s.call(t, bea, "", "POST", "/api/v1/auth/invite/"+token, M{"name": "Bea", "email": "bea@example.com", "password": "another-long-password"}, 200, nil)
+			s.change(t, s.owner, "", "member.update", M{"id": "@bea", "role": "admin"})
+			stale, _ := invite(t, bea)
+			s.change(t, s.owner, "", "member.remove", M{"id": "@bea"})
+			accept(t, stale, "Cy", 404)
+			noAccount(t, "Cy")
+		})
+		t.Run("when it admits nobody", func(t *testing.T) {
+			s.change(t, s.owner, "", "project.create", M{"key": "ZZ", "name": "Gone soon"})
+			var p core.Project
+			if err := plain.Get(ctx, &p, store.Eq("key", "ZZ")); err != nil {
+				t.Fatal(err)
+			}
+			token, inv := invite(t, s.owner)
+			if _, err := plain.Update(ctx, "invites", map[string]any{"scope": &core.Scope{Projects: []string{p.ID}}}, store.Eq("id", inv.ID)); err != nil {
+				t.Fatal(err)
+			}
+			s.change(t, s.owner, "", "project.delete", M{"id": "ZZ"})
+			if out := accept(t, token, "Dee", 404); !strings.Contains(out, "does not exist") {
+				t.Fatalf("refused as a used link: %s", out)
+			}
+			noAccount(t, "Dee")
+			if n := usesOf(t, inv); n != 0 {
+				t.Fatalf("the link was spent: %d uses", n)
+			}
+		})
+		t.Run("when the database fails", func(t *testing.T) {
+			token, inv := invite(t, s.owner)
+			st.faults.set("incr invites")
+			out := accept(t, token, "Eve", 500)
+			st.faults.clear()
+			if strings.Contains(out, "already used") {
+				t.Fatalf("a failing database was answered as a used link: %s", out)
+			}
+			noAccount(t, "Eve")
+			accept(t, token, "Eve", 200)
+			if n := usesOf(t, inv); n != 1 {
+				t.Fatalf("the link has %d uses, want 1", n)
+			}
+		})
 	})
 }

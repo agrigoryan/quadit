@@ -40,6 +40,16 @@ func (s *Server) emailAllowed(ctx context.Context, email string) (bool, error) {
 // (held to the password rules). The email is kept in lower case; one that
 // has an account already is refused.
 func (s *Server) newPerson(ctx context.Context, name, email, password string) (core.User, error) {
+	u, err := s.personAccount(ctx, name, email, password)
+	if err != nil {
+		return u, err
+	}
+	return u, insertPerson(ctx, s.st, u)
+}
+
+// personAccount is newPerson's account before it is stored: the name and
+// email checked, the password held to the rules and hashed.
+func (s *Server) personAccount(ctx context.Context, name, email, password string) (core.User, error) {
 	var u core.User
 	email = strings.ToLower(strings.TrimSpace(email))
 	name = strings.TrimSpace(name)
@@ -61,12 +71,18 @@ func (s *Server) newPerson(ctx context.Context, name, email, password string) (c
 		}
 		u.PasswordHash = hash
 	}
-	if err := s.st.Insert(ctx, u); errors.Is(err, store.ErrConflict) {
-		return u, &engine.Error{Code: engine.CodeConflict, Field: "email", Message: "there is already an account with this email; sign in instead"}
-	} else if err != nil {
-		return u, err
-	}
 	return u, nil
+}
+
+// insertPerson stores an account personAccount made; an email that has an
+// account already is refused.
+func insertPerson(ctx context.Context, db store.DB, u core.User) error {
+	if err := db.Insert(ctx, u); errors.Is(err, store.ErrConflict) {
+		return &engine.Error{Code: engine.CodeConflict, Field: "email", Message: "there is already an account with this email; sign in instead"}
+	} else if err != nil {
+		return err
+	}
+	return nil
 }
 
 type registerBody struct {
@@ -263,14 +279,14 @@ func (s *Server) handleShowInvite(x *c) error {
 	return x.ok(out)
 }
 
-// newInvitedPerson makes the account of someone accepting an invitation
-// without one, from the name and password sent along, and signs them in.
-func (s *Server) newInvitedPerson(x *c, inv core.Invite, b registerBody) (core.User, error) {
+// invitedPerson is the account, not yet stored, of someone accepting an
+// invitation without one, from the name and password sent along.
+func (s *Server) invitedPerson(ctx context.Context, inv core.Invite, b registerBody) (core.User, error) {
 	email := b.Email
 	if inv.Email != "" {
 		email = inv.Email
 	}
-	if allowed, err := s.emailAllowed(x.ctx(), email); err != nil {
+	if allowed, err := s.emailAllowed(ctx, email); err != nil {
 		return core.User{}, err
 	} else if !allowed {
 		return core.User{}, errForbidden("accounts here are limited to certain email domains")
@@ -280,18 +296,18 @@ func (s *Server) newInvitedPerson(x *c, inv core.Invite, b registerBody) (core.U
 	}
 	// Hashed passwords per link are bounded, from any address: a team
 	// joining from one office is not held back, a link tried over and over is.
-	if err := s.throttle(x.ctx(), "register:invite:"+inv.ID, inv.MaxUses+accountRequestsPerHour, time.Hour); err != nil {
+	if err := s.throttle(ctx, "register:invite:"+inv.ID, inv.MaxUses+accountRequestsPerHour, time.Hour); err != nil {
 		return core.User{}, err
 	}
-	u, err := s.newPerson(x.ctx(), b.Name, email, b.Password)
-	if err != nil {
-		return u, err
-	}
-	return u, s.startSession(x, u, false)
+	return s.personAccount(ctx, b.Name, email, b.Password)
 }
 
-// handleAcceptInvite joins the workspace: as the person signed in, or as a new
-// account made from the name and password sent along.
+// handleAcceptInvite joins the workspace: as the person signed in, or as a
+// new account made from the name and password sent along, which is signed
+// in. Everything that can refuse the invitation is asked before anything
+// is stored, and the new account, the use of the link and the new member
+// are stored in one write: an invitation that admits nobody makes no
+// account and spends no use.
 func (s *Server) handleAcceptInvite(x *c) error {
 	var b registerBody
 	if x.r.ContentLength != 0 {
@@ -305,41 +321,59 @@ func (s *Server) handleAcceptInvite(x *c) error {
 		return err
 	}
 	var u core.User
+	newAccount := false
 	switch signedIn := s.identify(ctx, x); {
 	case signedIn == nil && x.user.Kind == core.KindPerson:
 		u = x.user
+		if inv.Email != "" && !strings.EqualFold(inv.Email, u.Email) {
+			return errForbidden("this invitation is for %s; you are signed in as %s", inv.Email, accountName(u))
+		}
+		if n, err := s.st.Count(ctx, "members", store.Eq("workspace_id", ws.ID), store.Eq("user_id", u.ID), store.Null("removed_at")); err != nil {
+			return err
+		} else if n > 0 {
+			return x.ok(map[string]any{"workspace": ws, "already_member": true})
+		}
 	case owesSecondStep(signedIn):
 		return signedIn // signed in here, and owing this sign-in's second step first
 	default:
-		if u, err = s.newInvitedPerson(x, inv, b); err != nil {
+		if u, err = s.invitedPerson(ctx, inv, b); err != nil {
 			return err
 		}
-	}
-	if inv.Email != "" && !strings.EqualFold(inv.Email, u.Email) {
-		return errForbidden("this invitation is for %s; you are signed in as %s", inv.Email, accountName(u))
-	}
-	if n, err := s.st.Count(ctx, "members", store.Eq("workspace_id", ws.ID), store.Eq("user_id", u.ID), store.Null("removed_at")); err != nil {
-		return err
-	} else if n > 0 {
-		return x.ok(map[string]any{"workspace": ws, "already_member": true})
+		newAccount = true
 	}
 	if err := s.inviterStillMay(ctx, inv); err != nil {
 		return err
-	}
-	// Count the use first, so a link good for one person admits one.
-	n, err := s.st.Incr(ctx, "invites", "uses", 1, store.Eq("id", inv.ID))
-	if err != nil || int(n) > inv.MaxUses {
-		return &engine.Error{Code: engine.CodeNotFound, Message: "this invitation was already used"}
 	}
 	adds := map[string]any{"user": u.ID, "role": string(inv.Role)}
 	if inv.Scope != nil {
 		adds["scope"] = map[string]any{"projects": inv.Scope.Projects}
 	}
 	err = s.eng.System(ctx, ws.ID, inv.CreatedBy, func(sys *engine.Sys) error {
+		tx := sys.Tx()
+		if newAccount {
+			if err := insertPerson(ctx, tx, u); err != nil {
+				return err
+			}
+		}
+		// The use is counted in the write that adds the member: a link
+		// good for one person admits one, as writes to the workspace run
+		// one at a time.
+		used, err := tx.Incr(ctx, "invites", "uses", 1, store.Eq("id", inv.ID))
+		if err != nil {
+			return err
+		}
+		if int(used) > inv.MaxUses {
+			return &engine.Error{Code: engine.CodeNotFound, Message: "this invitation was already used"}
+		}
 		return sys.Do("member.add", adds)
 	})
 	if err != nil {
 		return err
+	}
+	if newAccount {
+		if err := s.startSession(x, u, false); err != nil {
+			return err
+		}
 	}
 	s.audit(x.r, ws.ID, u, "invite.accepted", "invite", inv.ID, nil)
 	return x.ok(map[string]any{"workspace": ws, "user": u})
