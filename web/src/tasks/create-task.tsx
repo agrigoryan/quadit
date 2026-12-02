@@ -17,7 +17,7 @@ import { useCan } from "@/data/access";
 import { getRow } from "@/data/selectors";
 import { newId } from "@/lib/ids";
 import { useTaskNav } from "@/nav/task-link";
-import { AddLink, LinkChip } from "@/detail/links";
+import { AddLink, LinkChip, webAddress } from "@/detail/links";
 import { toast } from "@/lib/toast";
 import { ui } from "@/lib/ui-state";
 import { createTask } from "@/tasks/actions";
@@ -35,6 +35,8 @@ import { Kbd } from "@/ui/kbd";
 import { Markdown } from "@/ui/markdown";
 import { MentionTextarea } from "@/ui/mention-textarea";
 import { Radio, RadioGroup } from "@/ui/radio-group";
+
+const NO_LINK = { url: "", title: "" };
 
 /** The "new task" dialog (C), for one task or, on request, for several at once. */
 export function CreateTaskDialog({ draft }: { draft: NewTaskDraft }) {
@@ -59,10 +61,17 @@ function SingleDialog({ draft, onMany }: { draft: NewTaskDraft; onMany: () => vo
   const [files, setFiles] = useState<WaitingFile[]>([]);
   const [links, setLinks] = useState<{ key: string; url: string; title?: string }[]>([]);
   const [addingLink, setAddingLink] = useState(false);
+  /** What is typed in the link form, sent with the task if Create comes before Add. */
+  const [typedLink, setTypedLink] = useState(NO_LINK);
   /** "Create more": the dialog stays for the next task. */
   const [more, setMore] = useState(false);
   /** What is missing, found before anything is sent: the project or the title. Editing either drops it. */
   const [error, setError] = useState("");
+
+  function closeLinkForm() {
+    setAddingLink(false);
+    setTypedLink(NO_LINK);
+  }
 
   const addFiles = (picked: File[]) => {
     if (!readOnly) uploadWaiting(picked, setFiles);
@@ -97,6 +106,11 @@ function SingleDialog({ draft, onMany }: { draft: NewTaskDraft; onMany: () => vo
     }
     // Create is off while files upload; Cmd/Ctrl-Enter is told why.
     if (uploading) return setError(t("create.waitForFiles"));
+    const sentLinks = links.map(({ url, title: name }) => ({ url, title: name }));
+    if (addingLink && (typedLink.url.trim() || typedLink.title.trim())) {
+      if (!typedLink.url.trim()) return setError(t("create.linkNeedsAddress"));
+      sentLinks.push({ url: webAddress(typedLink.url), title: typedLink.title.trim() || undefined });
+    }
     setError("");
     const task = {
       projectId: project.id,
@@ -112,7 +126,7 @@ function SingleDialog({ draft, onMany }: { draft: NewTaskDraft; onMany: () => vo
       estimate: fields.estimate,
       templateId: fields.templateId || undefined,
       fileIds: ready.files.map((f) => f.id),
-      links: links.map(({ url, title: name }) => ({ url, title: name })),
+      links: sentLinks,
     };
     if (more) {
       setTitle("");
@@ -120,7 +134,7 @@ function SingleDialog({ draft, onMany }: { draft: NewTaskDraft; onMany: () => vo
       setPreview(false);
       setFiles([]);
       setLinks([]);
-      setAddingLink(false);
+      closeLinkForm();
       titleBox.current?.focus();
     } else ui.closeNewTask();
     try {
@@ -279,7 +293,8 @@ function SingleDialog({ draft, onMany }: { draft: NewTaskDraft; onMany: () => vo
       {addingLink && (
         <AddLink
           onAdd={(url, name) => setLinks((list) => [...list, { key: newId(), url, title: name }])}
-          onDone={() => setAddingLink(false)}
+          onDone={closeLinkForm}
+          onTyped={setTypedLink}
         />
       )}
     </Dialog>

@@ -227,6 +227,7 @@ export const tasks = {
   "create.addLink": "Add link",
   "create.uploading": "Uploading files…",
   "create.waitForFiles": "Wait for the files to finish uploading",
+  "create.linkNeedsAddress": "Give the link an address, or cancel it",
   "create.created": "{key} created",
   "create.open": "Open",
   "create.needTitle": "Give the task a title",

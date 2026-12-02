@@ -258,6 +258,21 @@ describe("CreateTaskDialog, files and links", () => {
     expect(calls[0]?.changes[0]?.args.links).toEqual([{ url: "https://example.com/spec", title: "Spec" }]);
   });
 
+  it("sends a link typed in the link form but not yet added, and asks for an address when only a name is typed", async () => {
+    const user = userEvent.setup();
+    open();
+    fireEvent.change(title(), { target: { value: "Fix the menu" } });
+    await user.click(screen.getByRole("button", { name: "Add link" }));
+    await user.type(screen.getByLabelText("Name"), "Spec");
+    fireEvent.click(create());
+    expect(screen.getByRole("alert")).toHaveTextContent("Give the link an address, or cancel it");
+    expect(isOpen()).toBe(true);
+    await user.type(screen.getByLabelText("Address"), "example.com/spec");
+    fireEvent.click(create());
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]?.changes[0]?.args.links).toEqual([{ url: "https://example.com/spec", title: "Spec" }]);
+  });
+
   it("with Create more, empties the files and links for the next task", async () => {
     const user = userEvent.setup();
     open();

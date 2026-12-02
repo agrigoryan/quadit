@@ -24,6 +24,12 @@ const icons = {
 /** Only web addresses are ever made into something to click. */
 const isWeb = (url: string) => /^https?:\/\//i.test(url);
 
+/** A web address as typed in the link form: one typed without https:// gets it. */
+export function webAddress(typed: string): string {
+  const address = typed.trim();
+  return isWeb(address) ? address : `https://${address}`;
+}
+
 /** What a link chip shows of a link: a task's or an epic's, or one a new task is to be made with. */
 type ShownLink = Pick<TaskLink, "kind" | "url" | "title" | "repo" | "ref" | "state" | "checks">;
 
@@ -70,16 +76,22 @@ export function LinkChip({ link, onRemove }: { link: ShownLink; onRemove?: () =>
   );
 }
 
+interface AddLinkProps {
+  onAdd: (url: string, title?: string) => void;
+  onDone: () => void;
+  /** Told what is typed, as it is typed: for a form around this one that sends what was not added yet. */
+  onTyped?: (typed: { url: string; title: string }) => void;
+}
+
 /** The form that adds a web address, under a title of its own if one is given; one typed without https:// gets it. */
-export function AddLink({ onAdd, onDone }: { onAdd: (url: string, title?: string) => void; onDone: () => void }) {
+export function AddLink({ onAdd, onDone, onTyped }: AddLinkProps) {
   const [url, setUrl] = useState("");
   const [title, setTitle] = useState("");
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    const address = url.trim();
-    if (!address) return;
-    onAdd(isWeb(address) ? address : `https://${address}`, title.trim() || undefined);
+    if (!url.trim()) return;
+    onAdd(webAddress(url), title.trim() || undefined);
     onDone();
   }
 
@@ -100,14 +112,20 @@ export function AddLink({ onAdd, onDone }: { onAdd: (url: string, title?: string
         type="text"
         inputMode="url"
         value={url}
-        onChange={(e) => setUrl(e.target.value)}
+        onChange={(e) => {
+          setUrl(e.target.value);
+          onTyped?.({ url: e.target.value, title });
+        }}
         aria-label={t("detail.links.url")}
         placeholder={t("detail.links.urlPlaceholder")}
         className="h-7 min-w-40 flex-[2] max-md:h-9"
       />
       <Input
         value={title}
-        onChange={(e) => setTitle(e.target.value)}
+        onChange={(e) => {
+          setTitle(e.target.value);
+          onTyped?.({ url, title: e.target.value });
+        }}
         aria-label={t("detail.links.title")}
         placeholder={t("detail.links.titlePlaceholder")}
         className="h-7 min-w-32 flex-1 max-md:h-9"
