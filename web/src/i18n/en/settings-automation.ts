@@ -260,8 +260,8 @@ export const automationStrings = {
   "auto.src.empty": "No repository is mirrored. Add one to read and edit a docs folder from git as pages.",
   "auto.src.repo": "Repository",
   "auto.src.repoHint":
-    "A path on the server, or an address git can clone. The server's own git and its credentials are used.",
-  "auto.src.repoMissing": "Give the repository: a path on the server, or an address git can clone",
+    "An https or ssh address git can clone; an install admin may also give a path on the server. The server's own git and its credentials are used.",
+  "auto.src.repoMissing": "Give the repository: an https or ssh address git can clone",
   "auto.src.branch": "Branch",
   "auto.src.branchHint": "Left empty, the repository's default branch.",
   "auto.src.subdir": "Folder",

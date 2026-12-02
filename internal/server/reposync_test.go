@@ -2,13 +2,18 @@ package server_test
 
 import (
 	"encoding/json"
+	"io"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
@@ -460,4 +465,115 @@ func TestARepositorySyncFailsWhenItCannotReadWhoEditedThePages(t *testing.T) {
 	if who := gitIn(t, r.origin, "log", "-1", "--format=%an <%ae>", "main"); who != "Aram <owner@example.com>" {
 		t.Fatalf("the commit's author is %q", who)
 	}
+}
+
+// TestARepositorySourceReachesOnlyWhatItsMakerMay: someone who is not an
+// install admin, admin of a workspace of their own, cannot make the
+// server's git run a command (an address, branch or folder git would read
+// as an option, a transport helper), read the server's disk (a path, or
+// file:// to another workspace's working copy), or reach its own machine
+// (http://127.0.0.1, SSRF). A source stored before these checks, or whose
+// maker is no longer an install admin, stops syncing with a clear error and
+// runs nothing.
+func TestARepositorySourceReachesOnlyWhatItsMakerMay(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		// The operator opened no private network: the loopback is private.
+		s := newSiteWith(t, st, nil)
+		tmp := t.TempDir()
+		origin := filepath.Join(tmp, "origin.git")
+		work := filepath.Join(tmp, "work")
+		gitIn(t, tmp, "init", "--quiet", "--bare", "-b", "main", origin)
+		gitIn(t, tmp, "clone", "--quiet", origin, work)
+		os.WriteFile(filepath.Join(work, "a.md"), []byte("# A\n"), 0o644)
+		gitIn(t, work, "add", "--all")
+		gitIn(t, work, "commit", "--quiet", "-m", "a")
+		gitIn(t, work, "push", "--quiet", "origin", "HEAD:main")
+
+		var hits atomic.Int32
+		inside := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+			hits.Add(1)
+			http.Error(rw, "not here", http.StatusNotFound)
+		}))
+		defer inside.Close()
+
+		bea, beaID := s.invitedPerson(t)
+		s.call(t, bea, "", "POST", "/api/v1/workspaces", M{"name": "Own", "slug": "own"}, 201, nil)
+		const own = "/api/v1/w/own"
+		create := func(args M, want int) string {
+			t.Helper()
+			var out struct {
+				Results []struct{ Ref string } `json:"results"`
+			}
+			s.call(t, bea, "", "POST", own+"/changes", M{"id": id.New(), "type": "source.create", "args": args}, want, &out)
+			if want != 200 {
+				return ""
+			}
+			return out.Results[0].Ref
+		}
+		ran := filepath.Join(tmp, "ran")
+		ownerSrc := s.change(t, s.owner, "", "source.create", M{"title": "Handbook", "repo": origin})["ref"].(string)
+		s.call(t, s.owner, "", "POST", w+"/sources/"+ownerSrc+"/sync", nil, 200, nil)
+		for _, args := range []M{
+			{"title": "x", "repo": origin, "branch": "--upload-pack=touch " + ran + ";false"},
+			{"title": "x", "repo": origin, "subdir": "--output=" + ran},
+			{"title": "x", "repo": "--upload-pack=touch " + ran + ";false"},
+			{"title": "x", "repo": "ext::sh -c touch% " + ran},
+			{"title": "x", "repo": origin},
+			{"title": "x", "repo": "file://" + filepath.Join(s.dir, "repos", ownerSrc)},
+			{"title": "x", "repo": inside.URL + "/internal"},
+			{"title": "x", "repo": strings.Replace(inside.URL, "127.0.0.1", "localhost", 1) + "/internal"},
+		} {
+			create(args, 400)
+		}
+
+		// A public address is taken; changing it to a path is not.
+		public := create(M{"title": "Public", "repo": "https://8.8.8.8/owner/docs.git"}, 200)
+		s.call(t, bea, "", "POST", own+"/changes", M{"id": id.New(), "type": "source.update", "args": M{"id": public, "repo": origin}}, 400, nil)
+
+		// Sources stored before the checks: what they name is refused at
+		// each sync.
+		for _, set := range []map[string]any{
+			{"repo": origin, "branch": "--upload-pack=touch " + ran + ";false"},
+			{"repo": inside.URL + "/internal", "branch": ""},
+			{"repo": origin, "branch": ""},
+		} {
+			if _, err := st.Update(t.Context(), "doc_sources", set, store.Eq("id", public)); err != nil {
+				t.Fatal(err)
+			}
+			_, said := syncAs(t, s, bea, own, public)
+			if !strings.Contains(said, "not one this server syncs with") && !strings.Contains(said, "cannot start with -") {
+				t.Errorf("sync of %v: %s", set, said)
+			}
+		}
+		// And the install admin's own source, once its maker is not one.
+		if _, err := st.Update(t.Context(), "doc_sources", map[string]any{"created_by": beaID}, store.Eq("id", ownerSrc)); err != nil {
+			t.Fatal(err)
+		}
+		if status, said := syncAs(t, s, s.owner, w, ownerSrc); status != 409 || !strings.Contains(said, "only an install admin") {
+			t.Errorf("a local source whose maker is not an install admin synced: %d %s", status, said)
+		}
+		if _, err := os.Stat(ran); err == nil {
+			t.Error("git ran a command a source gave it")
+		}
+		if hits.Load() != 0 {
+			t.Errorf("the server's git reached its own machine %d times", hits.Load())
+		}
+	})
+}
+
+// syncAs syncs a source as hc and gives the answer's status and body.
+func syncAs(t *testing.T, s *site, hc *http.Client, ws, src string) (int, string) {
+	t.Helper()
+	req, _ := http.NewRequest("POST", s.url+ws+"/sources/"+src+"/sync", nil)
+	resp, err := hc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(body)
 }

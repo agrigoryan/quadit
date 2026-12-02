@@ -187,6 +187,8 @@ Some addresses the server calls are written by its users: a browser's push servi
 
 A webhook to an agent on the same machine or network, or a secret for a service inside it, needs that network opened: `--allow-private-networks 192.168.1.0/24,::1` (or `QUADIT_ALLOW_PRIVATE_NETWORKS`), networks or single addresses, split by commas. Open no more than is needed: anyone who may make a webhook can make the server call what is there. These calls use no proxy from the environment (`HTTPS_PROXY`).
 
+A repository source is reached by the server's `git`, under the same rules. Its address is an `https`, `http` or `ssh` one (`git@host:owner/docs.git` too) whose host is on the public internet or in an opened network, checked when the source is made or its address changed, and again before each sync; git follows no redirect for it. Only an install admin may give more: a path on the server's disk or a `file://` address (a folder of your own on the desktop app), or a host on the machine itself or a private network. A source an install admin did not make that names such an address stops syncing, and its last error says why.
+
 ## The desktop app
 
 The Quadit desktop app opens a server's own web address in a window of its own; the server needs nothing turned on for it.

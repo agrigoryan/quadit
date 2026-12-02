@@ -110,10 +110,26 @@ func (s *Syncer) Sync(ctx context.Context, src core.DocSource) (res Result, err 
 	}()
 	log := s.Log.With("source", src.ID)
 
+	// The repository may lead as far as the source's creator may reach,
+	// judged again now: its address may resolve elsewhere than when it was
+	// set, and its creator may no longer be an install admin. A branch or
+	// a folder git would read as an option was refused when set; one
+	// stored before that is refused here.
+	reach, err := s.Engine.SourceReach(ctx, s.Store, src.CreatedBy)
+	if err != nil {
+		return Result{}, err
+	}
+	if err := reach.Check(ctx, src.Repo); err != nil {
+		return Result{}, &conflict{"the source's repository is not one this server syncs with: " + err.Error()}
+	}
+	if strings.HasPrefix(src.Branch, "-") || strings.HasPrefix(src.Subdir, "-") {
+		return Result{}, &conflict{"the source's branch and folder cannot start with -; set them again"}
+	}
+
 	// The working copy, at what the source's branch holds now: the
 	// source's, or else the one the repository calls its main one. A
 	// repository with neither has nothing to sync until it does.
-	wc, err := openWorkingCopy(ctx, filepath.Join(s.DataDir, "repos", src.ID), src.Repo, src.Subdir, log)
+	wc, err := openWorkingCopy(ctx, filepath.Join(s.DataDir, "repos", src.ID), src.Repo, src.Subdir, reach, log)
 	if err != nil {
 		return Result{}, err
 	}

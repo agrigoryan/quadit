@@ -113,8 +113,8 @@ type Config struct {
 	Log      *slog.Logger // nil means slog.Default()
 	// PrivateNetworks are the networks off the public internet the server
 	// may reach for its users (webhooks, push, the vault's requests,
-	// imports, GitHub integrations): whoever runs it opens them. None means
-	// public addresses only (package outbound).
+	// imports, GitHub integrations, repository sources): whoever runs it
+	// opens them. None means public addresses only (package outbound).
 	PrivateNetworks []netip.Prefix
 	// TrustedProxies are the reverse proxies in front of the server: only a
 	// connection from one of them may say whom it forwards for
@@ -205,6 +205,7 @@ func New(ctx context.Context, cfg Config, st store.Store, files blob.Store, seal
 	s := &Server{cfg: cfg, st: st, eng: engine.New(st, sealer.Seal), hub: hub.New(), files: files, disk: files, sealer: sealer, log: slog.New(requestIDs{cfg.Log.Handler()}),
 		seen: map[string]int64{}, limits: newLimiter(), quit: make(chan struct{}), outbound: outbound.Client(cfg.PrivateNetworks), origin: originOf(cfg.BaseURL)}
 	s.eng.OnCommit = s.hub.Notify
+	s.eng.PrivateNetworks = cfg.PrivateNetworks
 	s.settings = settings.New(st, sealer, cfg.Log, s.settingKinds())
 	var fc blob.Config
 	switch err := s.settings.Checked(ctx, "files", &fc); {

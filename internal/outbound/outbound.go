@@ -13,6 +13,7 @@
 package outbound
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"net/http"
@@ -55,6 +56,28 @@ func Client(allowedNets []netip.Prefix) *http.Client {
 
 // dialTimeout is how long a connection may take to open.
 const dialTimeout = 15 * time.Second
+
+// CheckHost judges a host for a program that opens its own connections
+// (git), where Client's check on each connection cannot be made: host, a
+// name or an address, is refused (*BlockedError) when any address it
+// resolves to now is one Client would refuse, and when it cannot be looked
+// up at all. A name may resolve differently when the program looks it up
+// again, so this narrows the way to a private address; only Client closes
+// it.
+func CheckHost(ctx context.Context, host string, allowedNets []netip.Prefix) error {
+	ctx, cancel := context.WithTimeout(ctx, dialTimeout)
+	defer cancel()
+	addrs, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	if err != nil {
+		return fmt.Errorf("outbound: %s could not be looked up: %w", host, err)
+	}
+	for _, addr := range addrs {
+		if !allowed(addr, allowedNets) {
+			return &BlockedError{Addr: addr.Unmap()}
+		}
+	}
+	return nil
+}
 
 // BlockedError is a connection refused because its address is not public
 // and its network was not allowed.

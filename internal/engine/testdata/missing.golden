@@ -348,8 +348,8 @@ dbview.delete -id others wrong: invalid [id] id is required
 property.delete {}: invalid [id] id is required
 property.delete -id: invalid [id] id is required
 property.delete -id others wrong: invalid [id] id is required
-source.create {}: invalid [repo] give the repository: a path on the server, or a URL git can clone
-source.create -repo: invalid [repo] give the repository: a path on the server, or a URL git can clone
+source.create {}: invalid [repo] give the repository: an https or ssh address git can clone
+source.create -repo: invalid [repo] give the repository: an https or ssh address git can clone
 source.create -repo others wrong: invalid [id] "zz" is not a valid id: use a lower-case UUID, or leave it out
 source.create -title: ok
 source.update {}: invalid [id] id is required

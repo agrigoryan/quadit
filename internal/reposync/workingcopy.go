@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -15,6 +16,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/agrigoryan/quadit/internal/gitremote"
 )
 
 var (
@@ -35,23 +38,25 @@ type workingCopy struct {
 	dir    string // the clone
 	folder string // the folder under it, slash-separated; "" for all of it
 	branch string // the branch it holds, once checked out
+	reach  gitremote.Reach
 	log    *slog.Logger
 }
 
 // openWorkingCopy makes the working copy in dir if there is none yet, and
-// points it at repo, whose address may have changed since.
-func openWorkingCopy(ctx context.Context, dir, repo, folder string, log *slog.Logger) (*workingCopy, error) {
+// points it at repo, whose address may have changed since. Git reaches no
+// further than reach lets it, whatever the repository's address says.
+func openWorkingCopy(ctx context.Context, dir, repo, folder string, reach gitremote.Reach, log *slog.Logger) (*workingCopy, error) {
 	if _, err := exec.LookPath("git"); err != nil {
 		return nil, &conflict{"git is not installed on the server"}
 	}
-	w := &workingCopy{dir: dir, folder: folder, log: log}
+	w := &workingCopy{dir: dir, folder: folder, reach: reach, log: log}
 	if _, serr := os.Stat(filepath.Join(dir, ".git")); serr != nil {
 		if err := os.MkdirAll(filepath.Dir(dir), 0o750); err != nil {
 			return nil, err
 		}
 		// The last commit only; any branch can still be fetched by name
 		// afterwards, as from a whole clone.
-		_, err := git(ctx, "", "clone", "--quiet", "--no-checkout", "--depth", "1", repo, dir)
+		_, err := w.gitIn(ctx, "", "clone", "--quiet", "--no-checkout", "--depth", "1", "--", repo, dir)
 		if err == nil {
 			_, err = w.git(ctx, "config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
 		}
@@ -60,12 +65,12 @@ func openWorkingCopy(ctx context.Context, dir, repo, folder string, log *slog.Lo
 			// branch is fetched later: naming it here would fail on a
 			// repository that does not have it yet.
 			os.RemoveAll(dir)
-			if _, err := git(ctx, "", "clone", "--quiet", "--no-checkout", repo, dir); err != nil {
+			if _, err := w.gitIn(ctx, "", "clone", "--quiet", "--no-checkout", "--", repo, dir); err != nil {
 				return nil, err
 			}
 		}
 	}
-	if _, err := w.git(ctx, "remote", "set-url", "origin", repo); err != nil {
+	if _, err := w.git(ctx, "remote", "set-url", "--", "origin", repo); err != nil {
 		return nil, err
 	}
 	// Only the folder is checked out (a sparse checkout), or everything
@@ -78,7 +83,7 @@ func openWorkingCopy(ctx context.Context, dir, repo, folder string, log *slog.Lo
 				log.Info("repository sync: the checkout stays limited to a folder", "why", err)
 			}
 		}
-	} else if _, err := w.git(ctx, "sparse-checkout", "set", "--cone", folder); err != nil {
+	} else if _, err := w.git(ctx, "sparse-checkout", "set", "--cone", "--", folder); err != nil {
 		log.Info("repository sync: the whole repository is checked out", "why", err)
 	}
 	return w, nil
@@ -87,7 +92,7 @@ func openWorkingCopy(ctx context.Context, dir, repo, folder string, log *slog.Lo
 // mainBranch is the branch the repository itself calls its main one, or ""
 // for a repository with no commits yet.
 func (w *workingCopy) mainBranch(ctx context.Context) (string, error) {
-	heads, err := w.git(ctx, "ls-remote", "--symref", "origin", "HEAD")
+	heads, err := w.git(ctx, "ls-remote", "--symref", "--", "origin", "HEAD")
 	if err != nil {
 		return "", err
 	}
@@ -113,9 +118,9 @@ func (w *workingCopy) checkout(ctx context.Context, branch, pushesTo string) err
 	shallow := serr == nil
 	var err error
 	if shallow {
-		_, err = w.git(ctx, "fetch", "--quiet", "--depth", "1", "origin", branch)
+		_, err = w.git(ctx, "fetch", "--quiet", "--depth", "1", "--", "origin", branch)
 	} else {
-		_, err = w.git(ctx, "fetch", "--quiet", "origin", branch)
+		_, err = w.git(ctx, "fetch", "--quiet", "--", "origin", branch)
 	}
 	if failure, ok := errors.AsType[*gitFailure](err); ok && strings.Contains(failure.said, "couldn't find remote ref") {
 		return errNoSuchBranch
@@ -125,7 +130,7 @@ func (w *workingCopy) checkout(ctx context.Context, branch, pushesTo string) err
 	}
 	// Pushing over another branch needs to know where it is.
 	if shallow && pushesTo != branch {
-		_, _ = w.git(ctx, "fetch", "--quiet", "--depth", "1", "origin", pushesTo) // none yet is fine: there is nothing to push over
+		_, _ = w.git(ctx, "fetch", "--quiet", "--depth", "1", "--", "origin", pushesTo) // none yet is fine: there is nothing to push over
 	}
 	if err := w.reset(ctx); err != nil {
 		return err
@@ -136,7 +141,7 @@ func (w *workingCopy) checkout(ctx context.Context, branch, pushesTo string) err
 
 // reset takes the working copy back to what the repository's branch holds.
 func (w *workingCopy) reset(ctx context.Context) error {
-	_, err := w.git(ctx, "reset", "--quiet", "--hard", "origin/"+w.branch)
+	_, err := w.git(ctx, "reset", "--quiet", "--hard", "origin/"+w.branch, "--")
 	return err
 }
 
@@ -198,18 +203,38 @@ func (w *workingCopy) read() (folder, error) {
 		if !strings.EqualFold(filepath.Ext(name), ".md") {
 			return nil
 		}
-		raw, err := os.ReadFile(p)
+		// The size first: a file too large to be a page is never read.
+		info, err := e.Info()
+		if err != nil {
+			return err
+		}
+		if info.Size() >= maxPageFile {
+			f.taken[rel] = true // not a page, and not to be written over by one
+			return nil
+		}
+		raw, err := readAtMost(p, maxPageFile)
 		if err != nil {
 			return err
 		}
 		if len(raw) >= maxPageFile {
-			f.taken[rel] = true // not a page, and not to be written over by one
+			f.taken[rel] = true // grew since it was looked at
 			return nil
 		}
 		f.files[rel] = string(raw)
 		return nil
 	})
 	return f, err
+}
+
+// readAtMost reads the file at path, or its first limit bytes when it is
+// longer.
+func readAtMost(path string, limit int64) ([]byte, error) {
+	in, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer in.Close()
+	return io.ReadAll(io.LimitReader(in, limit))
 }
 
 // write puts text in the file at path under the folder, making the folders
@@ -245,21 +270,21 @@ func (w *workingCopy) remove(path string) error {
 // out one leaves the working copy at that branch, as the commit lives on
 // target only.
 func (w *workingCopy) commitAndPush(ctx context.Context, message, author, target string) (string, error) {
-	if _, err := w.git(ctx, "add", "--all", "."); err != nil {
+	if _, err := w.git(ctx, "add", "--all", "--", "."); err != nil {
 		return "", err
 	}
 	status, err := w.git(ctx, "status", "--porcelain")
 	if err != nil || status == "" {
 		return "", err
 	}
-	commit := []string{"commit", "--quiet", "-m", message}
+	commit := []string{"commit", "--quiet", "--message=" + message}
 	if author != "" {
-		commit = append(commit, "--author", author)
+		commit = append(commit, "--author="+author)
 	}
 	if _, err := w.git(ctx, commit...); err != nil {
 		return "", err
 	}
-	if _, err := w.git(ctx, "push", "--quiet", "--force-with-lease", "origin", "HEAD:refs/heads/"+target); err != nil {
+	if _, err := w.git(ctx, "push", "--quiet", "--force-with-lease", "--", "origin", "HEAD:refs/heads/"+target); err != nil {
 		if rerr := w.reset(ctx); rerr != nil {
 			// The next sync's checkout resets it again.
 			w.log.Warn("repository sync: taking back a commit that was not pushed", "err", rerr)
@@ -281,20 +306,23 @@ func (w *workingCopy) commitAndPush(ctx context.Context, message, author, target
 
 // git runs one git command in the working copy.
 func (w *workingCopy) git(ctx context.Context, args ...string) (string, error) {
-	return git(ctx, w.dir, args...)
+	return w.gitIn(ctx, w.dir, args...)
 }
 
-// git runs one git command in dir and gives back what it printed. A
-// failure is a *gitFailure. The files it checks out and commits are the
-// repository's bytes: no line endings are changed on the way, whatever the
-// server's own git settings say (Git for Windows turns them to CRLF).
-func git(ctx context.Context, dir string, args ...string) (string, error) {
+// gitIn runs one git command in dir and gives back what it printed. A
+// failure is a *gitFailure. What comes from the source (its address,
+// branch and folder) follows a "--" in args, so git never reads it as an
+// option. The files it checks out and commits are the repository's bytes:
+// no line endings are changed on the way, whatever the server's own git
+// settings say (Git for Windows turns them to CRLF).
+func (w *workingCopy) gitIn(ctx context.Context, dir string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "core.autocrlf=false"}, args...)...)
 	cmd.Dir = dir
 	cmd.Env = append(withoutRepositoryChoice(os.Environ()), "GIT_TERMINAL_PROMPT=0", "GIT_AUTHOR_NAME=Quadit", "GIT_AUTHOR_EMAIL=quadit@localhost",
 		"GIT_COMMITTER_NAME=Quadit", "GIT_COMMITTER_EMAIL=quadit@localhost")
+	cmd.Env = append(cmd.Env, w.reach.Env()...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", &gitFailure{command: args[0], said: oneLine(strings.TrimSpace(string(out)), 300)}

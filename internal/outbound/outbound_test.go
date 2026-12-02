@@ -85,3 +85,27 @@ func TestTheClientRefusesWhatItConnectsTo(t *testing.T) {
 		t.Fatalf("a redirect: status %d after %d hits, want 302 after 1 (not followed)", resp.StatusCode, hits)
 	}
 }
+
+// TestAHostIsJudgedByWhatItResolvesTo: a host is refused when a name or an
+// address leads to a private address, or when it cannot be looked up, and
+// passes when public or in a network the operator allowed.
+func TestAHostIsJudgedByWhatItResolvesTo(t *testing.T) {
+	ctx := context.Background()
+	for _, host := range []string{"localhost", "127.0.0.1", "::1", "169.254.169.254", "10.0.0.7"} {
+		var blocked *BlockedError
+		if err := CheckHost(ctx, host, nil); !errors.As(err, &blocked) {
+			t.Errorf("%s: err = %v, want a BlockedError", host, err)
+		}
+	}
+	for _, host := range []string{"8.8.8.8", "2606:4700:4700::1111"} {
+		if err := CheckHost(ctx, host, nil); err != nil {
+			t.Errorf("%s: %v", host, err)
+		}
+	}
+	if err := CheckHost(ctx, "localhost", []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("::1/128")}); err != nil {
+		t.Errorf("localhost with the loopback allowed: %v", err)
+	}
+	if err := CheckHost(ctx, "no-such-host.invalid", nil); err == nil {
+		t.Error("a host that does not resolve passes")
+	}
+}

@@ -1,11 +1,14 @@
 package reposync
 
 import (
+	"context"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/agrigoryan/quadit/internal/gitremote"
 )
 
 // TestReadFolder: the Markdown files under the folder are its pages; every
@@ -58,14 +61,14 @@ func TestGitWorksOnTheWorkingCopyWhateverTheEnvironmentSays(t *testing.T) {
 	ctx := t.Context()
 	own, other := t.TempDir(), t.TempDir()
 	for _, dir := range []string{own, other} {
-		if _, err := git(ctx, dir, "init", "--quiet"); err != nil {
+		if _, err := gitAt(ctx, dir, "init", "--quiet"); err != nil {
 			t.Fatal(err)
 		}
 	}
 	t.Setenv("GIT_DIR", filepath.Join(other, ".git"))
 	t.Setenv("GIT_WORK_TREE", other)
 	t.Setenv("GIT_INDEX_FILE", filepath.Join(other, ".git", "index"))
-	got, err := git(ctx, own, "rev-parse", "--absolute-git-dir")
+	got, err := gitAt(ctx, own, "rev-parse", "--absolute-git-dir")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,11 +93,11 @@ func TestTheWorkingCopyHoldsTheRepositorysBytes(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{{"init", "--quiet", "--initial-branch=main"}, {"add", "a.md"}, {"commit", "--quiet", "-m", "a"}} {
-		if _, err := git(ctx, origin, args...); err != nil {
+		if _, err := gitAt(ctx, origin, args...); err != nil {
 			t.Fatal(err)
 		}
 	}
-	w, err := openWorkingCopy(ctx, filepath.Join(t.TempDir(), "copy"), origin, "", slog.New(slog.DiscardHandler))
+	w, err := openWorkingCopy(ctx, filepath.Join(t.TempDir(), "copy"), origin, "", gitremote.Reach{Local: true}, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,4 +111,9 @@ func TestTheWorkingCopyHoldsTheRepositorysBytes(t *testing.T) {
 	if got := f.files["a.md"]; got != "A.\nB.\n" {
 		t.Fatalf("a.md was read as %q", got)
 	}
+}
+
+// gitAt runs git in dir as a sync of an install admin's source would.
+func gitAt(ctx context.Context, dir string, args ...string) (string, error) {
+	return (&workingCopy{reach: gitremote.Reach{Local: true}}).gitIn(ctx, dir, args...)
 }

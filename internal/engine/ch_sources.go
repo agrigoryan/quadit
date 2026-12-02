@@ -4,10 +4,12 @@ package engine
 
 import (
 	"cmp"
+	"context"
 	"slices"
 	"strings"
 
 	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/gitremote"
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
@@ -23,7 +25,9 @@ type sourceArgs struct {
 	// create to have one made, named by Title.
 	Root   string      `json:"root"`
 	Title  string      `json:"title"`
-	Repo   Opt[string] `json:"repo"` // a path on the server, or a URL git can clone
+	// Repo is an https or ssh address git can clone; an install admin may
+	// also give a path on the server, or a host on a private network.
+	Repo   Opt[string] `json:"repo"`
 	Branch Opt[string] `json:"branch"`
 	Subdir Opt[string] `json:"subdir"`
 	// Authority says who wins when a file and its page both changed since
@@ -47,10 +51,20 @@ func sourceCreate(c *cx, a sourceArgs) error {
 		return err
 	}
 	if strings.TrimSpace(a.Repo.V) == "" {
-		return invalid("repo", "give the repository: a path on the server, or a URL git can clone")
+		return invalid("repo", "give the repository: an https or ssh address git can clone")
 	}
 	if err := checkSubdir(a.Subdir.V); err != nil {
 		return err
+	}
+	if err := checkBranch(a.Branch.V); err != nil {
+		return err
+	}
+	reach, err := c.e.SourceReach(c.ctx, c.tx, c.actor.UserID)
+	if err != nil {
+		return err
+	}
+	if err := reach.Check(c.ctx, strings.TrimSpace(a.Repo.V)); err != nil {
+		return invalid("repo", "%s", err)
 	}
 	src := core.DocSource{ID: sid, WorkspaceID: c.ws, Repo: strings.TrimSpace(a.Repo.V), Branch: a.Branch.V, Subdir: strings.Trim(a.Subdir.V, "/"),
 		Authority: cmp.Or(a.Authority.V, core.AuthorityRepo), WriteMode: cmp.Or(a.WriteMode.V, core.WriteCommit), CreatedBy: c.actor.UserID, CreatedAt: c.at}
@@ -99,7 +113,16 @@ func sourceUpdate(c *cx, a sourceArgs) error {
 		return invalid("title", "a source keeps the page it was made under; to rename that page use doc.update {\"id\": %q, \"title\": …}", src.RootDocID)
 	}
 	p := newPatch()
+	was := src.Repo
 	if err := p.name("repo", a.Repo, &src.Repo); err != nil {
+		return err
+	}
+	if src.Repo != was {
+		if err := c.checkNewRepo(src); err != nil {
+			return err
+		}
+	}
+	if err := checkBranch(a.Branch.V); err != nil {
 		return err
 	}
 	p.setText("branch", a.Branch, &src.Branch)
@@ -137,13 +160,58 @@ func sourceDelete(c *cx, a idArgs) error {
 	return c.trash(target{table: "doc_sources", entity: "source", id: src.ID, place: place{scopeType: "doc", scopeID: src.RootDocID}})
 }
 
+// checkNewRepo refuses a source the repository address it now has, when it
+// leads further than both the person changing it and the source's creator
+// may reach: a sync reaches as far as its creator may (SourceReach), and a
+// change of address does not reach further than whoever makes it.
+func (c *cx) checkNewRepo(src core.DocSource) error {
+	reach, err := c.e.SourceReach(c.ctx, c.tx, c.actor.UserID)
+	if err != nil {
+		return err
+	}
+	creators, err := c.e.SourceReach(c.ctx, c.tx, src.CreatedBy)
+	if err != nil {
+		return err
+	}
+	reach.Local = reach.Local && creators.Local
+	if err := reach.Check(c.ctx, src.Repo); err != nil {
+		return invalid("repo", "%s", err)
+	}
+	return nil
+}
+
+// SourceReach is how far the repository of a source set by the account
+// userID may lead (package gitremote): anywhere the server's git can go
+// for an install admin whose account is live, public addresses and the
+// operator's private networks for anyone else. db is any that reads
+// accounts; an account that cannot be read is an error.
+func (e *Engine) SourceReach(ctx context.Context, db store.DB, userID string) (gitremote.Reach, error) {
+	var u core.User
+	there, err := store.Find(ctx, db, &u, store.Eq("id", userID), store.Live)
+	if err != nil {
+		return gitremote.Reach{}, err
+	}
+	return gitremote.Reach{Local: there && u.IsAdmin && u.DisabledAt == 0, Networks: e.PrivateNetworks}, nil
+}
+
 // checkSubdir keeps a source's folder inside its repository: no way up and
-// out of it, and nothing of git's own.
+// out of it, nothing of git's own, and nothing git would read as an option.
 func checkSubdir(dir string) error {
+	if strings.HasPrefix(dir, "-") {
+		return invalid("subdir", "the folder is a path inside the repository, such as docs; it cannot start with -")
+	}
 	for _, part := range strings.FieldsFunc(dir, func(r rune) bool { return r == '/' || r == '\\' }) {
 		if part == ".." || part == ".git" {
 			return invalid("subdir", "the folder is a path inside the repository, such as docs or docs/handbook; %q leads out of it", dir)
 		}
+	}
+	return nil
+}
+
+// checkBranch refuses a branch name git would read as an option.
+func checkBranch(branch string) error {
+	if strings.HasPrefix(branch, "-") {
+		return invalid("branch", "a branch's name cannot start with -")
 	}
 	return nil
 }
