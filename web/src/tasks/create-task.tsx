@@ -68,7 +68,8 @@ function SingleDialog({ draft, onMany }: { draft: NewTaskDraft; onMany: () => vo
     if (!readOnly) uploadWaiting(picked, setFiles);
   };
   const { over, drop } = useDropFiles(addFiles);
-  const uploading = readyFiles(files).uploading;
+  const ready = readyFiles(files);
+  const uploading = ready.uploading;
 
   function change(patch: Partial<TaskFields>) {
     if (patch.templateId !== undefined && project) {
@@ -110,8 +111,8 @@ function SingleDialog({ draft, onMany }: { draft: NewTaskDraft; onMany: () => vo
       dueOn: fields.dueOn || undefined,
       estimate: fields.estimate,
       templateId: fields.templateId || undefined,
-      fileIds: readyFiles(files).files.map((f) => f.id),
-      links: links.map(({ url, title: name }) => (name ? { url, title: name } : { url })),
+      fileIds: ready.files.map((f) => f.id),
+      links: links.map(({ url, title: name }) => ({ url, title: name })),
     };
     if (more) {
       setTitle("");
