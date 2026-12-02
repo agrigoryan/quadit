@@ -157,11 +157,14 @@ type pushMessage struct {
 	Tag   string `json:"tag,omitempty"`
 }
 
-// pushTo sends a message to every browser a person turned push on in, and
-// forgets browsers that have gone away.
+// pushTo sends a message to the newest pushBrowsersEach browsers a person
+// turned push on in, and forgets browsers that have gone away. Only those
+// are read: more may be stored from before the cap, and each one sent to
+// is a request the server makes.
 func (s *Server) pushTo(ctx context.Context, userID string, msg pushMessage) (int, error) {
 	var subs []core.PushSubscription
-	if err := s.st.List(ctx, &subs, store.Where(store.Eq("user_id", userID))); err != nil || len(subs) == 0 {
+	newest := store.Q{Where: []store.Cond{store.Eq("user_id", userID)}, Order: "-created_at,-id", Limit: pushBrowsersEach}
+	if err := s.st.List(ctx, &subs, newest); err != nil || len(subs) == 0 {
 		return 0, err
 	}
 	_, key, err := s.pushKey(ctx)
