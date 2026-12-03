@@ -644,14 +644,17 @@ func (s *Server) handleChangePassword(x *c) error {
 // setPassword changes a person's password and, in the same write, ends
 // their sessions; which narrows the sessions that end.
 func (s *Server) setPassword(ctx context.Context, userID, hash string, which ...store.Cond) error {
-	return s.st.Atomic(ctx, func(db store.DB) error {
-		if _, err := db.Update(ctx, "users", map[string]any{"password_hash": hash}, store.Eq("id", userID)); err != nil {
-			return err
-		}
-		where := append([]store.Cond{store.Eq("user_id", userID)}, which...)
-		_, err := db.Update(ctx, "sessions", map[string]any{"revoked_at": time.Now().UnixMilli()}, append(where, store.Null("revoked_at"))...)
+	return s.st.Atomic(ctx, func(db store.DB) error { return setPasswordIn(ctx, db, userID, hash, which...) })
+}
+
+// setPasswordIn is setPassword in a write already begun.
+func setPasswordIn(ctx context.Context, db store.DB, userID, hash string, which ...store.Cond) error {
+	if _, err := db.Update(ctx, "users", map[string]any{"password_hash": hash}, store.Eq("id", userID)); err != nil {
 		return err
-	})
+	}
+	where := append([]store.Cond{store.Eq("user_id", userID)}, which...)
+	_, err := db.Update(ctx, "sessions", map[string]any{"revoked_at": time.Now().UnixMilli()}, append(where, store.Null("revoked_at"))...)
+	return err
 }
 
 func (s *Server) handleListSessions(x *c) error {

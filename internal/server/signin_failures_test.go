@@ -193,6 +193,12 @@ func TestPasswordChangesFailWhenOtherSessionsCannotBeEnded(t *testing.T) {
 			fs.faults.clear()
 			s.call(t, other, "", "GET", "/api/v1/auth/me", nil, 200, nil)
 			s.signIn(t)
+			// The link was not spent on a reset that did not happen: tried
+			// again, as the failure says to, it works, once.
+			s.call(t, browser(), "", "POST", "/api/v1/auth/reset/confirm", M{"token": token, "password": ownerPassword}, 200, nil)
+			s.call(t, browser(), "", "POST", "/api/v1/auth/reset/confirm", M{"token": token, "password": ownerPassword}, 404, nil)
+			s.call(t, other, "", "GET", "/api/v1/auth/me", nil, 401, nil)
+			s.owner = s.signIn(t)
 		})
 	})
 }

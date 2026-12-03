@@ -3,6 +3,7 @@ package server
 // Resetting a forgotten password with a mailed link.
 
 import (
+	"cmp"
 	"context"
 	"strings"
 	"time"
@@ -71,7 +72,10 @@ func (s *Server) handleConfirmPasswordReset(x *c) error {
 	if err := auth.CheckPasswordRules(b.Password); err != nil {
 		return &engine.Error{Code: engine.CodeInvalid, Field: "password", Message: err.Error()}
 	}
-	spent, err := s.useOneTime(ctx, core.OneTimeReset, b.Token)
+	// The link is spent in the write that sets the password, so a reset
+	// that fails before (no turn at hashing yet, a failed write) leaves it
+	// to be tried again.
+	link, err := s.findOneTime(ctx, core.OneTimeReset, b.Token)
 	if err != nil {
 		return err
 	}
@@ -79,10 +83,16 @@ func (s *Server) handleConfirmPasswordReset(x *c) error {
 	if err != nil {
 		return err
 	}
-	if err := s.setPassword(ctx, spent.UserID, hash); err != nil {
+	err = s.st.Atomic(ctx, func(db store.DB) error {
+		if spent, err := spendOneTime(ctx, db, link); err != nil || !spent {
+			return cmp.Or(err, error(&engine.Error{Code: engine.CodeNotFound, Message: "this link was already used"}))
+		}
+		return setPasswordIn(ctx, db, link.UserID, hash)
+	})
+	if err != nil {
 		return err
 	}
 	s.accessChanged()
-	s.audit(x.r, "", core.User{ID: spent.UserID}, "password.reset", "user", spent.UserID, nil)
+	s.audit(x.r, "", core.User{ID: link.UserID}, "password.reset", "user", link.UserID, nil)
 	return x.ok(map[string]any{"ok": true})
 }
