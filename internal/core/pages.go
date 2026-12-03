@@ -6,7 +6,6 @@ package core
 
 import (
 	"encoding/json"
-	"net/url"
 	"strings"
 )
 
@@ -156,12 +155,21 @@ func (s DocSource) MarshalJSON() ([]byte, error) {
 // and is never shown, sent or logged with its token. Every place an
 // address leaves the store goes through this.
 func ShownRepo(repo string) string {
-	u, err := url.Parse(repo)
-	if err != nil || u.User == nil || !strings.EqualFold(u.Scheme, "https") && !strings.EqualFold(u.Scheme, "http") {
+	scheme, rest, ok := strings.Cut(repo, "://")
+	if !ok || !strings.EqualFold(scheme, "https") && !strings.EqualFold(scheme, "http") {
 		return repo
 	}
-	u.User = url.User(Blanked)
-	return u.String()
+	// Read as text, not by net/url: an address it cannot parse must not
+	// be shown whole for that.
+	host := rest
+	if end := strings.IndexAny(rest, "/?#"); end >= 0 {
+		host = rest[:end]
+	}
+	at := strings.LastIndex(host, "@")
+	if at < 0 {
+		return repo
+	}
+	return scheme + "://" + Blanked + rest[at:]
 }
 
 // Presence is one member with a page open, and the block they are in.
