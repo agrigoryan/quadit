@@ -80,3 +80,23 @@ func TestAnInvitationIsAllowedAsAddingTheMemberWouldBe(t *testing.T) {
 		})
 	})
 }
+
+// TestAcceptingAnInvitationAsANewAccountIsThrottledAsRegistering: an
+// invitation link cannot be used to have the server hash passwords
+// without end; from one address, it makes as many accounts an hour as
+// registering does, and then refuses before hashing.
+func TestAcceptingAnInvitationAsANewAccountIsThrottledAsRegistering(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		s.invitedPerson(t) // bea@example.com
+		var inv struct{ Link string }
+		s.call(t, s.owner, "", "POST", w+"/invites", M{}, 201, &inv)
+		token := inv.Link[strings.LastIndex(inv.Link, "/")+1:]
+		body := M{"name": "Bea", "email": "bea@example.com", "password": "another-long-password"}
+		for range 9 { // ten an hour, and the first made Bea's account
+			s.call(t, browser(), "", "POST", "/api/v1/auth/invite/"+token, body, 409, nil)
+		}
+		s.call(t, browser(), "", "POST", "/api/v1/auth/invite/"+token, body, 429, nil)
+	})
+}

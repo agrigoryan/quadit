@@ -278,6 +278,9 @@ func (s *Server) newInvitedPerson(x *c, inv core.Invite, b registerBody) (core.U
 	if b.Password == "" {
 		return core.User{}, &engine.Error{Code: engine.CodeInvalid, Field: "password", Message: "choose a password, or sign in first if you have an account"}
 	}
+	if err := s.throttle(x.ctx(), "register:ip:"+s.clientIP(x.r), accountRequestsPerHour, time.Hour); err != nil {
+		return core.User{}, err
+	}
 	u, err := s.newPerson(x.ctx(), b.Name, email, b.Password)
 	if err != nil {
 		return u, err
