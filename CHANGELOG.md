@@ -4,6 +4,8 @@ What changed in each release of Quadit, newest first. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-02
+
 ### Upgrading
 
 - Stop every server before upgrading, and start them all on the new release: old and new servers disagree on webhook signatures, since webhook secrets are now kept encrypted.
@@ -359,7 +361,8 @@ The first public release.
 - A desktop app for macOS, Windows and Linux (pre-release, not signed yet): a window for each server, sign-in through the browser, answers from a notification or the menu bar, quick capture, and Connect, which sets up Claude Code, Codex and other agent harnesses to work in Quadit.
 - Install with the install script, Homebrew, Docker (`ghcr.io/agrigoryan/quadit`), `.deb` and `.rpm` packages with a systemd service, or the archives on GitHub Releases.
 
-[Unreleased]: https://github.com/agrigoryan/quadit/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/agrigoryan/quadit/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/agrigoryan/quadit/releases/tag/v0.12.0
 [0.11.0]: https://github.com/agrigoryan/quadit/releases/tag/v0.11.0
 [0.10.0]: https://github.com/agrigoryan/quadit/releases/tag/v0.10.0
 [0.9.0]: https://github.com/agrigoryan/quadit/releases/tag/v0.9.0
