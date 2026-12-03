@@ -210,7 +210,11 @@ Some addresses the server calls are written by its users: a browser's push servi
 
 A webhook to an agent on the same machine or network, or a secret for a service inside it, needs that network opened: `--allow-private-networks 192.168.1.0/24,::1` (or `QUADIT_ALLOW_PRIVATE_NETWORKS`), networks or single addresses, split by commas. Open no more than is needed: anyone who may make a webhook can make the server call what is there. These calls use no proxy from the environment (`HTTPS_PROXY`).
 
-A repository source is reached by the server's `git`, under the same rules. Its address is an `https`, `http` or `ssh` one (`git@host:owner/docs.git` too) whose host is on the public internet or in an opened network, checked when the source is made or its address changed, and again before each sync; git follows no redirect for it. Only an install admin may give more: a path on the server's disk or a `file://` address (a folder of your own on the desktop app), or a host on the machine itself or a private network. A source an install admin did not make that names such an address stops syncing, and its last error says why.
+## Repository sources
+
+A repository source is reached by the server's own `git`, wherever its address leads, so only an install admin sets one up: a person who runs the install, signed in or with a token of their own that is not read-only or limited to projects. They make it and change its settings (address, branch, folder, write mode, which side wins) in Settings → Repository sources; an agent does it only with an approval an install admin gave. A workspace admin sees the sources and syncs or removes them. Its address is an `https`, `http` or `ssh` one (`git@host:owner/docs.git` too), a path on the server's disk or a `file://` address (a folder of your own on the desktop app); one with a name or token in it, one git would read as an option, and a transport helper (`ext::…`) are refused.
+
+A source syncs while whoever last set it up is still an install admin. When they no longer are (their admin rights taken away, their account disabled), it stops, and its last error says an install admin must save it again; saving it, even unchanged, makes it sync on their standing.
 
 ## The desktop app
 
@@ -301,7 +305,8 @@ Quadit reaches other machines only for what is set up:
 | S3-compatible storage, Google Cloud Storage or Azure | Files or backups are kept there |
 | The mail server | Invitations, password resets and notices are sent by email |
 | The browser's push service (Apple, Google or Mozilla) | Someone turns on push notifications; the message is encrypted for their device |
-| Webhooks, the GitHub integration, repository sync, imports | An admin sets them up |
+| Webhooks, the GitHub integration, imports | An admin sets them up |
+| A repository source | An install admin sets it up |
 | Secrets in the vault | An agent asks the server to make a call with one, to the hosts the secret is bound to |
 | GitHub's list of releases | The desktop app reads it at most once a day to say when a newer version is out. It asks for the list and sends nothing else |
 

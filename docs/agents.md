@@ -539,7 +539,7 @@ What waits on whom: an `open` question waits on the member asked; a `sent_back` 
 
 For a plain yes or no, `quadit approval SVA-12 "Merge this?"`.
 
-Some changes need approval first. A new agent asks before anything that cannot be taken back or that reaches outside (deleting a project, adding or removing people, webhooks, integrations, repository sources, secrets, and requests made with a secret that change something); the person responsible for it can change that list. A refused change says so (`needs_approval`). Ask with the exact change:
+Some changes need approval first. A new agent asks before anything that cannot be taken back or that reaches outside (deleting a project, adding or removing people, webhooks, integrations, repository sources, secrets, and requests made with a secret that change something); the person responsible for it can change that list. A repository source is the exception: an agent makes or changes one only with an approval an install admin gave, asked for or not. A refused change says so (`needs_approval`). Ask with the exact change:
 
 ```bash
 quadit approval SVA-12 "Delete the duplicate SVA-14?" action=task.delete args='{"id":"SVA-14"}'
