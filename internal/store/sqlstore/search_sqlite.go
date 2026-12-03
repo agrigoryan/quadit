@@ -16,7 +16,17 @@ import (
 type ftsSearch struct{}
 
 // index writes d's entry: the old one goes first, as FTS5 has no upsert.
+// An entry of the id that is another workspace's, or of another kind, is
+// left as it is, and d is not indexed.
 func (ftsSearch) index(ctx context.Context, c conn, d store.SearchDoc) error {
+	var ws, kind string
+	err := c.row(ctx, `SELECT s.workspace_id, s.kind FROM search_map m JOIN search_index s ON s.rowid = m.rid WHERE m.entity_id = ?`, d.EntityID).Scan(&ws, &kind)
+	switch {
+	case err == nil && (ws != c.workspaceID || kind != d.Kind):
+		return nil
+	case err != nil && !errors.Is(err, sql.ErrNoRows):
+		return err
+	}
 	if err := c.Unindex(ctx, d.EntityID); err != nil {
 		return err
 	}
@@ -33,7 +43,8 @@ func (ftsSearch) index(ctx context.Context, c conn, d store.SearchDoc) error {
 	return err
 }
 
-// unindex removes an entity's entry and its rowid, if it has one.
+// unindex removes an entity's entry in this workspace and its rowid, if
+// it has one.
 func (ftsSearch) unindex(ctx context.Context, c conn, entityID string) error {
 	var rowID int64
 	err := c.row(ctx, `SELECT rid FROM search_map WHERE entity_id = ?`, entityID).Scan(&rowID)
@@ -43,10 +54,11 @@ func (ftsSearch) unindex(ctx context.Context, c conn, entityID string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := c.exec(ctx, `DELETE FROM search_index WHERE rowid = ?`, rowID); err != nil {
+	if _, err := c.exec(ctx, `DELETE FROM search_index WHERE rowid = ? AND workspace_id = ?`, rowID, c.workspaceID); err != nil {
 		return err
 	}
-	_, err = c.exec(ctx, `DELETE FROM search_map WHERE entity_id = ?`, entityID)
+	// The rowid goes with its entry; another workspace's keeps both.
+	_, err = c.exec(ctx, `DELETE FROM search_map WHERE entity_id = ? AND NOT EXISTS (SELECT 1 FROM search_index WHERE rowid = ?)`, entityID, rowID)
 	return err
 }
 

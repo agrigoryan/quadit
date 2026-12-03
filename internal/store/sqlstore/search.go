@@ -66,9 +66,13 @@ func (c conn) Index(ctx context.Context, d store.SearchDoc) error {
 	return c.dialect.search.index(ctx, c, d)
 }
 
-// Unindex removes an entity from the index; one that is not there, or is
-// not an id, is no error.
+// Unindex removes an entity of the workspace from the index; one that is
+// not there, or is not an id, is no error. Another workspace's entry of
+// the same id is left as it is.
 func (c conn) Unindex(ctx context.Context, entityID string) error {
+	if c.workspaceID == "" {
+		return fmt.Errorf("store: Unindex needs a workspace-bound DB")
+	}
 	if !looksUUID(entityID) {
 		return nil
 	}

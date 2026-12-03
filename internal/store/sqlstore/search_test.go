@@ -59,3 +59,44 @@ func TestSearch(t *testing.T) {
 		})
 	})
 }
+
+// TestAnIdInTwoWorkspacesKeepsEachOnesSearchEntry: an id one workspace
+// indexed (a task) that another uses too (a page, its id chosen by a
+// client) is neither written over nor removed by the other's index and
+// removal. The other's entry is the one left out.
+func TestAnIdInTwoWorkspacesKeepsEachOnesSearchEntry(t *testing.T) {
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		ctx := context.Background()
+		var dbs []store.DB
+		for _, slug := range []string{"games", "side"} {
+			ws := core.Workspace{ID: id.New(), Slug: slug, Name: slug, CreatedAt: 1, UpdatedAt: 1}
+			if err := st.Insert(ctx, ws); err != nil {
+				t.Fatal(err)
+			}
+			dbs = append(dbs, st.In(ws.ID))
+		}
+		shared := id.New()
+		if err := dbs[0].Index(ctx, store.SearchDoc{Kind: "task", EntityID: shared, ScopeType: "task", ScopeID: shared, Title: "Lighthouse beam"}); err != nil {
+			t.Fatal(err)
+		}
+		found := func() bool {
+			hits, err := dbs[0].Search(ctx, store.SearchQuery{Text: "lighthouse", Viewer: id.New()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return len(hits) == 1 && hits[0].EntityID == shared && hits[0].Kind == "task"
+		}
+		if err := dbs[1].Index(ctx, store.SearchDoc{Kind: "doc", EntityID: shared, ScopeType: "doc", ScopeID: shared, Title: "Harbor notes"}); err != nil {
+			t.Fatal(err)
+		}
+		if !found() {
+			t.Fatal("the other workspace's index wrote over the entry")
+		}
+		if err := dbs[1].Unindex(ctx, shared); err != nil {
+			t.Fatal(err)
+		}
+		if !found() {
+			t.Fatal("the other workspace's removal took the entry")
+		}
+	})
+}

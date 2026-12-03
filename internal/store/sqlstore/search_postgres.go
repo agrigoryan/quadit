@@ -14,12 +14,15 @@ import (
 // (version 38): words as they are written, in lower case, without accents.
 type tsvSearch struct{}
 
-// index writes d's entry, replacing the one d.EntityID had.
+// index writes d's entry, replacing the one d.EntityID had in this
+// workspace as the same kind. An entry of the id that is another
+// workspace's, or of another kind, is left as it is, and d is not indexed.
 func (tsvSearch) index(ctx context.Context, c conn, d store.SearchDoc) error {
 	_, err := c.exec(ctx, `INSERT INTO search_index (workspace_id, kind, entity_id, scope_type, scope_id, project_id, audience_id, title, body)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT (entity_id) DO UPDATE SET kind = excluded.kind, scope_type = excluded.scope_type, scope_id = excluded.scope_id,
-			project_id = excluded.project_id, audience_id = excluded.audience_id, title = excluded.title, body = excluded.body`,
+			ON CONFLICT (entity_id) DO UPDATE SET scope_type = excluded.scope_type, scope_id = excluded.scope_id,
+			project_id = excluded.project_id, audience_id = excluded.audience_id, title = excluded.title, body = excluded.body
+			WHERE search_index.workspace_id = excluded.workspace_id AND search_index.kind = excluded.kind`,
 		c.workspaceID, d.Kind, d.EntityID, d.ScopeType, d.ScopeID, nullIfEmpty(d.ProjectID), nullIfEmpty(d.AudienceID), d.Title, d.Body)
 	return err
 }
@@ -32,9 +35,9 @@ func nullIfEmpty(s string) any {
 	return s
 }
 
-// unindex removes an entity's entry, if it has one.
+// unindex removes an entity's entry in this workspace, if it has one.
 func (tsvSearch) unindex(ctx context.Context, c conn, entityID string) error {
-	_, err := c.exec(ctx, `DELETE FROM search_index WHERE entity_id = ?`, entityID)
+	_, err := c.exec(ctx, `DELETE FROM search_index WHERE entity_id = ? AND workspace_id = ?`, entityID, c.workspaceID)
 	return err
 }
 
