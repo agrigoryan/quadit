@@ -234,3 +234,49 @@ func TestAProviderIsConnectedOnlyFromASessionSignedInInFull(t *testing.T) {
 		}
 	})
 }
+
+// TestABrowserKeepsTheTiesOfOnlyAFewSignIns: each sign-in started leaves
+// the browser a cookie that ties it there; starting many does not pile
+// them up past a few (they go with every request, and too many make it
+// too large to be let through), and one cancelled at the provider is
+// taken back.
+func TestABrowserKeepsTheTiesOfOnlyAFewSignIns(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		withGitHub(t, s)
+		octocatAccount(t, s)
+		b := notFollowing(browser())
+		ties := func() int {
+			u, _ := url.Parse(s.url + "/api/v1/auth/oauth/github/callback")
+			n := 0
+			for _, ck := range b.Jar.Cookies(u) {
+				if strings.Contains(ck.Name, "quadit_oauth_") {
+					n++
+				}
+			}
+			return n
+		}
+		var last string
+		for range 10 {
+			last = location(t, b, s.url+"/api/v1/auth/oauth/github/start")
+		}
+		if n := ties(); n > 3 {
+			t.Errorf("after ten starts the browser holds %d ties", n)
+		}
+		// The newest still finishes.
+		if back := location(t, b, location(t, b, last)); strings.HasPrefix(back, "/login") {
+			t.Fatalf("the newest sign-in was sent to %q", back)
+		}
+
+		toProvider, err := url.Parse(location(t, b, s.url+"/api/v1/auth/oauth/github/start"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := ties()
+		location(t, b, s.url+"/api/v1/auth/oauth/github/callback?error=access_denied&state="+url.QueryEscape(toProvider.Query().Get("state")))
+		if n := ties(); n != before-1 {
+			t.Errorf("a cancelled sign-in leaves %d ties of %d", n, before)
+		}
+	})
+}

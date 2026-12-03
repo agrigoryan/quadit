@@ -61,6 +61,30 @@ func (s *Server) stateCookie(stateToken string) *http.Cookie {
 	return &http.Cookie{Name: name, Path: "/api/v1/auth/oauth/", HttpOnly: true, SameSite: http.SameSiteLaxMode}
 }
 
+// stateCookiesKept is how many sign-ins started in one browser stay
+// open: each holds a cookie (stateCookie) sent with every request, and
+// enough of them make requests larger than a proxy lets through.
+const stateCookiesKept = 3
+
+// dropOldStateCookies expires all but the newest stateCookiesKept-1 of
+// the sign-ins' cookies the browser sent, making room for one more.
+// Browsers send cookies of one path oldest first (RFC 6265, 5.4).
+func (s *Server) dropOldStateCookies(x *c) {
+	prefix := s.stateCookie("").Name
+	prefix = prefix[:strings.LastIndex(prefix, "_")+1]
+	var sent []string
+	for _, ck := range x.r.Cookies() {
+		if strings.HasPrefix(ck.Name, prefix) {
+			sent = append(sent, ck.Name)
+		}
+	}
+	for _, name := range sent[:max(0, len(sent)-(stateCookiesKept-1))] {
+		gone := s.stateCookie("")
+		gone.Name, gone.MaxAge = name, -1
+		http.SetCookie(x.w, gone)
+	}
+}
+
 // signInToConnect is what a browser is told that connects a provider to an
 // account without being signed in to it in full.
 const signInToConnect = "Sign in first, then connect the provider."
@@ -115,6 +139,7 @@ func (s *Server) handleStartProviderSignIn(x *c) error {
 	if err != nil {
 		return err
 	}
+	s.dropOldStateCookies(x)
 	ck := s.stateCookie(stateToken)
 	ck.Value, ck.MaxAge = browser, int(approvalLife.Seconds())
 	http.SetCookie(x.w, ck)
@@ -132,6 +157,10 @@ func (s *Server) handleFinishProviderSignIn(x *c) error {
 		return nil
 	}
 	q := x.r.URL.Query()
+	gone := s.stateCookie(q.Get("state"))
+	ck, noCookie := x.r.Cookie(gone.Name)
+	gone.MaxAge = -1
+	http.SetCookie(x.w, gone)
 	if e := q.Get("error"); e != "" {
 		return back("The sign-in was cancelled.") //nolint:misspell // the words the person is shown, kept as they are
 	}
@@ -147,11 +176,7 @@ func (s *Server) handleFinishProviderSignIn(x *c) error {
 		s.log.Error("oauth sign-in: the stored state does not read", "provider", provider, "err", err)
 		return back("This sign-in has expired. Try again.")
 	}
-	gone := s.stateCookie(q.Get("state"))
-	ck, err := x.r.Cookie(gone.Name)
-	gone.MaxAge = -1
-	http.SetCookie(x.w, gone)
-	if err != nil || subtle.ConstantTimeCompare([]byte(auth.Hash(ck.Value)), []byte(state.Browser)) != 1 {
+	if noCookie != nil || subtle.ConstantTimeCompare([]byte(auth.Hash(ck.Value)), []byte(state.Browser)) != 1 {
 		return back("This sign-in was started in another browser. Start it again here.")
 	}
 	// Connecting the provider to an account takes that account's session
