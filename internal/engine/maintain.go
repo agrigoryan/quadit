@@ -541,8 +541,11 @@ func (e *Engine) PurgeWorkspaces(ctx context.Context, keep time.Duration) (prefi
 			// it is checked again, and its row locked so that bringing it
 			// back now waits for this write and finds it gone.
 			still, err := db.Update(ctx, "workspaces", map[string]any{"deleted_at": ws.DeletedAt}, store.Eq("id", ws.ID), store.NotNull("deleted_at"), store.Lt("deleted_at", cutoff))
-			if err != nil || still == 0 {
-				return errors.Join(err, errBroughtBack)
+			if err != nil {
+				return err
+			}
+			if still == 0 {
+				return errBroughtBack
 			}
 			// Its invitations are install-level rows (a link is opened
 			// before anyone signs in) that name it and the member, perhaps

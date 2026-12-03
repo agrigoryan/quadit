@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -462,6 +463,41 @@ func TestAWorkspaceIsRemovedForGoodOnlyAsItWasPicked(t *testing.T) {
 		}
 		if n, err := st.Count(ctx, "workspaces", store.Eq("id", gone.ws.ID)); err != nil || n != 0 {
 			t.Fatalf("the workspace whose agent invited is still there (%d, %v)", n, err)
+		}
+	})
+}
+
+// recheckFails is a database whose writes to workspaces fail inside a
+// transaction: the purge's recheck of a workspace it picked.
+type recheckFails struct{ store.Store }
+
+func (r recheckFails) Atomic(ctx context.Context, fn func(store.DB) error) error {
+	return r.Store.Atomic(ctx, func(db store.DB) error { return fn(failingWorkspaceUpdates{db}) })
+}
+
+type failingWorkspaceUpdates struct{ store.DB }
+
+func (f failingWorkspaceUpdates) Update(ctx context.Context, table string, set map[string]any, where ...store.Cond) (int64, error) {
+	if table == "workspaces" {
+		return 0, errors.New("the database is not answering")
+	}
+	return f.DB.Update(ctx, table, set, where...)
+}
+
+// TestAPurgeWhoseRecheckFailsSaysSo: a workspace whose recheck fails is
+// reported as not removed, not taken as brought back and passed over in
+// silence.
+func TestAPurgeWhoseRecheckFailsSaysSo(t *testing.T) {
+	ctx := context.Background()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "workspace.delete", M{"confirm": w.ws.Slug})
+		prefixes, err := engine.New(recheckFails{st}, nil).PurgeWorkspaces(ctx, -time.Hour)
+		if err == nil || !strings.Contains(err.Error(), "not answering") || len(prefixes) != 0 {
+			t.Fatalf("removed %v, error %v; want the recheck's error", prefixes, err)
+		}
+		if n, err := st.Count(ctx, "workspaces", store.Eq("id", w.ws.ID)); err != nil || n != 1 {
+			t.Fatalf("the workspace is gone (%d, %v)", n, err)
 		}
 	})
 }
