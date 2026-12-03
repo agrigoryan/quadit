@@ -83,8 +83,8 @@ func parse(repo string) (host string, local bool, err error) {
 		return "", false, notTaken
 	}
 	// name::address is a transport helper (ext::, fd::…), none of which a
-	// source uses.
-	if name, _, ok := strings.Cut(repo, "::"); ok && name != "" && !strings.ContainsAny(name, "/:@") {
+	// source uses. A host in brackets ([2606::1]:docs.git) is not a name.
+	if name, _, ok := strings.Cut(repo, "::"); ok && name != "" && !strings.ContainsAny(name, "/:@[") {
 		return "", false, notTaken
 	}
 	if strings.Contains(repo, "://") {
