@@ -238,7 +238,7 @@ func TestAProviderIsConnectedOnlyFromASessionSignedInInFull(t *testing.T) {
 // TestABrowserKeepsTheTiesOfOnlyAFewSignIns: each sign-in started leaves
 // the browser a cookie that ties it there; starting many does not pile
 // them up past a few (they go with every request, and too many make it
-// too large to be let through), and one cancelled at the provider is
+// too large to be let through), and one called off at the provider is
 // taken back.
 func TestABrowserKeepsTheTiesOfOnlyAFewSignIns(t *testing.T) {
 	t.Parallel()
@@ -276,7 +276,7 @@ func TestABrowserKeepsTheTiesOfOnlyAFewSignIns(t *testing.T) {
 		before := ties()
 		location(t, b, s.url+"/api/v1/auth/oauth/github/callback?error=access_denied&state="+url.QueryEscape(toProvider.Query().Get("state")))
 		if n := ties(); n != before-1 {
-			t.Errorf("a cancelled sign-in leaves %d ties of %d", n, before)
+			t.Errorf("a sign-in called off leaves %d ties of %d", n, before)
 		}
 	})
 }

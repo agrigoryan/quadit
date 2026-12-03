@@ -615,7 +615,7 @@ func KeptArgs(action string, raw json.RawMessage) json.RawMessage {
 	for k, v := range args {
 		var s string
 		isString := json.Unmarshal(v, &s) == nil
-		if IsSecretArg(action, k) && string(v) != "null" && s != "" && !(isString && strings.HasPrefix(s, DigestMark)) {
+		if IsSecretArg(action, k) && string(v) != "null" && s != "" && (!isString || !strings.HasPrefix(s, DigestMark)) {
 			args[k], blanked = json.RawMessage(`"`+Blanked+`"`), true
 		}
 	}
