@@ -1000,12 +1000,17 @@ func keepNoSecret(row map[string]any) {
 
 // isPart says whether a row of one of the partOf tables belongs to the
 // item. An attachment on one of its comments does: on a page's, it names
-// only the comment (comments come before attachments in the archive).
+// only the comment (comments come before attachments in the archive). An
+// attachment's subject is matched with its type: ids are the client's, so
+// a task may have the id of a page or of a comment.
 func (ir *itemRestore) isPart(table string, row map[string]any) bool {
-	if table == "attachments" && ir.comments[str(row, "subject_id")] {
+	if table == "attachments" && str(row, "subject_type") == "comment" && ir.comments[str(row, "subject_id")] {
 		return true
 	}
 	for _, col := range partOf[ir.it.Kind][table] {
+		if col == "subject_id" && str(row, "subject_type") != ir.it.Kind {
+			continue
+		}
 		if str(row, col) == ir.rootID {
 			return true
 		}

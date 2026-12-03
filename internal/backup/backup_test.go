@@ -944,3 +944,60 @@ func TestAPagePurgedComesBackWithItsCommentsFiles(t *testing.T) {
 		r.Close()
 	})
 }
+
+// TestAPageBroughtBackTakesNoAttachmentOfATaskWithTheSameId: ids are the
+// client's, so a task may have the id of a page or of one of its comments;
+// the page brought back sets back its own attachments and its comments',
+// never the task's.
+func TestAPageBroughtBackTakesNoAttachmentOfATaskWithTheSameId(t *testing.T) {
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		ctx := context.Background()
+		files, _ := blob.NewDisk(t.TempDir())
+		e := engine.New(st, nil)
+		ws, owner, err := e.Bootstrap(ctx, engine.BootstrapArgs{OwnerName: "Aram", OwnerEmail: "aram@example.com", OwnerHandle: "aram", WorkspaceSlug: "games", WorkspaceName: "Games"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		do := func(typ string, args M) string {
+			t.Helper()
+			raw, _ := json.Marshal(args)
+			res, err := e.Apply(ctx, ws.ID, engine.Actor{UserID: owner.ID}, engine.Change{ID: id.New(), Type: typ, Args: raw})
+			if err != nil {
+				t.Fatalf("%s: %v", typ, err)
+			}
+			return res.Ref
+		}
+		db := st.In(ws.ID)
+		f := core.File{ID: id.New(), WorkspaceID: ws.ID, Name: "shot.png", ContentType: "image/png", Size: 9, State: "ready", UploadedBy: owner.ID, CreatedAt: 1}
+		f.StorageKey = ws.ID + "/" + f.ID
+		if err := files.Put(ctx, f.StorageKey, strings.NewReader("PNG bytes"), "image/png"); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Insert(ctx, f); err != nil {
+			t.Fatal(err)
+		}
+		page := do("doc.create", M{"title": "Plan", "markdown": "words\n"})
+		comment := do("comment.create", M{"doc": page, "body": "see the shot"})
+		do("project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		var taskAttachments []string
+		for _, same := range []string{page, comment} {
+			do("task.create", M{"id": same, "project": "SVA", "title": "Same id"})
+			taskAttachments = append(taskAttachments, do("attachment.add", M{"task": same, "file": f.ID}))
+		}
+		var archive bytes.Buffer
+		if _, err := backup.Write(ctx, st, files, nil, "test", &archive); err != nil {
+			t.Fatal(err)
+		}
+		for _, at := range taskAttachments {
+			do("attachment.remove", M{"id": at})
+		}
+		do("doc.delete", M{"id": page})
+
+		if _, err := backup.RestoreItem(ctx, e, files, bytes.NewReader(archive.Bytes()), backup.Item{Workspace: "games", Kind: "doc", Ref: page}); err != nil {
+			t.Fatal(err)
+		}
+		if n, _ := db.Count(ctx, "attachments", store.In("id", taskAttachments), store.Live); n != 0 {
+			t.Fatalf("bringing the page back set back %d of the tasks' attachments", n)
+		}
+	})
+}
