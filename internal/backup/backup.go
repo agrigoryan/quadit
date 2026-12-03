@@ -779,7 +779,41 @@ func RestoreItem(ctx context.Context, eng *engine.Engine, files blob.Store, r io
 	if err := eng.RestoreFromBackup(ctx, ir.wsID, it.Kind, ir.rootID, ir.setBack); err != nil {
 		return "", err
 	}
+	if err := ir.putAgain(r); err != nil {
+		return "", fmt.Errorf("brought back, but putting its files back again failed: %w", err)
+	}
 	return ir.rootID, nil
+}
+
+// putAgain puts again, from the archive, each stored file the restore put
+// that is gone now its rows are in: the removal job, run between the put
+// and the commit, saw no row that holds it and took it.
+func (ir *itemRestore) putAgain(r io.ReadSeeker) error {
+	gone := map[string]bool{}
+	for _, key := range ir.put {
+		f, _, err := ir.files.Open(ir.ctx, key)
+		switch {
+		case err == nil:
+			f.Close()
+		case errors.Is(err, blob.ErrNotFound):
+			gone[key] = true
+		default:
+			return err
+		}
+	}
+	if len(gone) == 0 {
+		return nil
+	}
+	if _, err := r.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	_, err := read(r, func(name string, body io.Reader) error {
+		if key, ok := strings.CutPrefix(name, "files/"); ok && gone[key] {
+			return ir.files.Put(ir.ctx, key, body, "")
+		}
+		return nil
+	})
+	return err
 }
 
 // kindWords are what a person calls each kind of item.
@@ -840,6 +874,7 @@ type itemRestore struct {
 	decisions map[string]bool           // the task's decisions, by id
 	comments  map[string]bool           // the item's comments, by id
 	keys      map[string]bool           // the stored files to bring back
+	put       []string                  // those of them the archive held, put back
 	blocks    []string                  // the page's blocks in the archive
 	pending   map[string]map[string]any // the workspace's file rows, until we know which are wanted
 }
@@ -864,10 +899,11 @@ func str(row map[string]any, k string) string { s, _ := row[k].(string); return 
 // in. The rows of the others (the feed, the audit log) are not even read.
 func (ir *itemRestore) member(name string, body io.Reader) error {
 	if key, ok := strings.CutPrefix(name, "files/"); ok {
-		if ir.keys[key] {
-			return ir.files.Put(ir.ctx, key, body, "")
+		if !ir.keys[key] {
+			return nil
 		}
-		return nil
+		ir.put = append(ir.put, key)
+		return ir.files.Put(ir.ctx, key, body, "")
 	}
 	table, ok := tableOf(name)
 	if !ok || (table != "workspaces" && !slices.Contains(restoredTables(ir.it.Kind), table)) {

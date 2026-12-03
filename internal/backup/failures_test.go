@@ -5,9 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/agrigoryan/quadit/internal/backup"
 	"github.com/agrigoryan/quadit/internal/blob"
@@ -185,4 +188,87 @@ func snapshot(t *testing.T, st store.Store) string {
 	}
 	slices.Sort(lines)
 	return strings.Join(lines, "\n")
+}
+
+// takenOnPut is a store from which the removal job takes each key the
+// moment it is first put: the job saw no row holding it yet.
+type takenOnPut struct {
+	blob.Store
+	mu    sync.Mutex
+	taken map[string]bool
+}
+
+func (s *takenOnPut) Put(ctx context.Context, key string, r io.Reader, contentType string) error {
+	if err := s.Store.Put(ctx, key, r, contentType); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.taken[key] {
+		return nil
+	}
+	s.taken[key] = true
+	return s.Store.Delete(ctx, key)
+}
+
+// TestAFileTakenWhileItsItemComesBackIsPutAgain: the removal job, run in
+// the moment between a restore's put of a stored file and the commit of
+// its row, takes the bytes; the restore finds them gone once its rows are
+// in, and puts them again from the archive.
+func TestAFileTakenWhileItsItemComesBackIsPutAgain(t *testing.T) {
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		ctx := context.Background()
+		disk, _ := blob.NewDisk(t.TempDir())
+		e := engine.New(st, nil)
+		ws, owner, err := e.Bootstrap(ctx, engine.BootstrapArgs{OwnerName: "Aram", OwnerEmail: "aram@example.com", OwnerHandle: "aram", WorkspaceSlug: "games", WorkspaceName: "Games"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		do := func(typ string, args map[string]any) string {
+			t.Helper()
+			raw, _ := json.Marshal(args)
+			res, err := e.Apply(ctx, ws.ID, engine.Actor{UserID: owner.ID}, engine.Change{ID: id.New(), Type: typ, Args: raw})
+			if err != nil {
+				t.Fatalf("%s: %v", typ, err)
+			}
+			return res.Ref
+		}
+		db := st.In(ws.ID)
+		f := core.File{ID: id.New(), WorkspaceID: ws.ID, Name: "shot.png", ContentType: "image/png", Size: 9, State: "ready", UploadedBy: owner.ID, CreatedAt: 1}
+		f.StorageKey = ws.ID + "/" + f.ID
+		if err := disk.Put(ctx, f.StorageKey, strings.NewReader("PNG bytes"), "image/png"); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Insert(ctx, f); err != nil {
+			t.Fatal(err)
+		}
+		page := do("doc.create", map[string]any{"title": "Plan"})
+		do("attachment.add", map[string]any{"doc": page, "file": f.ID})
+		var archive bytes.Buffer
+		if _, err := backup.Write(ctx, st, disk, nil, "test", &archive); err != nil {
+			t.Fatal(err)
+		}
+		do("doc.delete", map[string]any{"id": page})
+		for range 2 { // the page, then the file it left in the trash
+			_, keys, err := e.PurgeTrash(ctx, -time.Hour)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, key := range keys {
+				if err := disk.Delete(ctx, key); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+
+		files := &takenOnPut{Store: disk, taken: map[string]bool{}}
+		if _, err := backup.RestoreItem(ctx, e, files, bytes.NewReader(archive.Bytes()), backup.Item{Workspace: "games", Kind: "doc", Ref: page}); err != nil {
+			t.Fatal(err)
+		}
+		r, _, err := disk.Open(ctx, f.StorageKey)
+		if err != nil {
+			t.Fatalf("the file's bytes, taken during the restore, are not there: %v", err)
+		}
+		r.Close()
+	})
 }
