@@ -376,15 +376,21 @@ func (s *Server) handleUnlinkIdentity(x *c) error {
 	if x.sess == nil {
 		return errForbidden("a connected account is removed by its person, signed in")
 	}
-	if err := s.keepsAWayIn(ctx, x.user, "this is your only way to sign in; set a password or add a passkey first"); err != nil {
-		return err
-	}
-	n, err := s.st.Delete(ctx, "identities", store.Eq("id", x.r.PathValue("id")), store.Eq("user_id", x.user.ID))
+	err := s.st.Atomic(ctx, func(db store.DB) error {
+		if _, err := db.Update(ctx, "users", map[string]any{"updated_at": time.Now().UnixMilli()}, store.Eq("id", x.user.ID)); err != nil {
+			return err // locks the person's row: see keepsAWayIn
+		}
+		n, err := db.Delete(ctx, "identities", store.Eq("id", x.r.PathValue("id")), store.Eq("user_id", x.user.ID))
+		if err == nil && n == 0 {
+			err = errNotFound("connected account")
+		}
+		if err != nil {
+			return err
+		}
+		return keepsAWayIn(ctx, db, x.user.ID, "this is your only way to sign in; set a password or add a passkey first")
+	})
 	if err != nil {
 		return err
-	}
-	if n == 0 {
-		return errNotFound("connected account")
 	}
 	s.audit(x.r, "", x.user, "identity.unlinked", "user", x.user.ID, nil)
 	return x.ok(map[string]any{"ok": true})

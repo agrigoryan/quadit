@@ -22,6 +22,7 @@ import (
 
 	"github.com/agrigoryan/quadit/internal/auth"
 	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
@@ -324,4 +325,86 @@ type countsMeetDB struct {
 func (d countsMeetDB) Count(ctx context.Context, table string, where ...store.Cond) (int, error) {
 	d.s.meet(table)
 	return d.DB.Count(ctx, table, where...)
+}
+
+// removeOtherFirst is a store in which a removal of one of a person's
+// ways to sign in (from table), once armed, is preceded by the removal of
+// another (other): two removals made at once, each of which saw the other
+// way still there.
+type removeOtherFirst struct {
+	store.Store
+	table, other string
+	armed        atomic.Bool
+}
+
+func (r *removeOtherFirst) Delete(ctx context.Context, table string, where ...store.Cond) (int64, error) {
+	r.first(ctx, r.Store, table)
+	return r.Store.Delete(ctx, table, where...)
+}
+
+func (r *removeOtherFirst) Atomic(ctx context.Context, fn func(store.DB) error) error {
+	return r.Store.Atomic(ctx, func(db store.DB) error { return fn(removeOtherFirstDB{DB: db, r: r}) })
+}
+
+func (r *removeOtherFirst) first(ctx context.Context, db store.DB, table string) {
+	if table == r.table && r.armed.CompareAndSwap(true, false) {
+		if _, err := db.Delete(ctx, table, store.Eq("id", r.other)); err != nil {
+			panic(err)
+		}
+	}
+}
+
+type removeOtherFirstDB struct {
+	store.DB
+	r *removeOtherFirst
+}
+
+func (d removeOtherFirstDB) Delete(ctx context.Context, table string, where ...store.Cond) (int64, error) {
+	d.r.first(ctx, d.DB, table)
+	return d.DB.Delete(ctx, table, where...)
+}
+
+// TestTheLastWayToSignInIsKeptWhenTwoAreRemovedAtOnce: a person without a
+// password who removes their two passkeys, or their two connected
+// accounts, at once keeps one: the count of the ways left is made after
+// the removal, in its write.
+func TestTheLastWayToSignInIsKeptWhenTwoAreRemovedAtOnce(t *testing.T) {
+	t.Parallel()
+	for _, table := range []string{"passkeys", "identities"} {
+		t.Run(table, func(t *testing.T) {
+			t.Parallel()
+			testdb.Each(t, func(t *testing.T, st store.Store) {
+				ctx := t.Context()
+				r := &removeOtherFirst{Store: st, table: table}
+				s := newSite(t, r)
+				bea, beaID := s.invitedPerson(t)
+				var ids []string
+				for i := range 2 {
+					var row any = core.Passkey{ID: id.New(), UserID: beaID, Name: "laptop", CredentialID: id.New(), Credential: json.RawMessage(`{}`), CreatedAt: 1}
+					if table == "identities" {
+						row = core.Identity{ID: id.New(), UserID: beaID, Provider: "github", Subject: fmt.Sprint(i), CreatedAt: 1}
+					}
+					if err := st.Insert(ctx, row); err != nil {
+						t.Fatal(err)
+					}
+					var rowID struct{ ID string }
+					raw, _ := json.Marshal(row)
+					if err := json.Unmarshal(raw, &rowID); err != nil {
+						t.Fatal(err)
+					}
+					ids = append(ids, rowID.ID)
+				}
+				if _, err := st.Update(ctx, "users", M{"password_hash": ""}, store.Eq("id", beaID)); err != nil {
+					t.Fatal(err)
+				}
+				r.other = ids[0]
+				r.armed.Store(true)
+				path := map[string]string{"passkeys": "/api/v1/auth/passkeys/", "identities": "/api/v1/auth/identities/"}[table]
+				s.call(t, bea, "", "DELETE", path+ids[1], nil, 409, nil)
+				if n, err := st.Count(ctx, table, store.Eq("user_id", beaID)); err != nil || n == 0 {
+					t.Errorf("Bea has %d ways left to sign in (%v)", n, err)
+				}
+			})
+		})
+	}
 }

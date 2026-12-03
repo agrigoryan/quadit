@@ -229,35 +229,24 @@ func (s *Server) handleRenamePasskey(x *c) error {
 	return x.ok(map[string]any{"ok": true})
 }
 
-// signInWayCount counts how a person can still sign in, so the last one is not
-// taken away.
-func (s *Server) signInWayCount(ctx context.Context, u core.User) (int, error) {
-	n := 0
-	if u.PasswordHash != "" {
-		n++
-	}
-	passkeys, err := s.st.Count(ctx, "passkeys", store.Eq("user_id", u.ID))
-	if err != nil {
-		return 0, err
-	}
-	identities, err := s.st.Count(ctx, "identities", store.Eq("user_id", u.ID))
-	if err != nil {
-		return 0, err
-	}
-	return n + passkeys + identities, nil
-}
-
-// keepsAWayIn refuses taking a way of signing in from a person who has no
-// other; refusal is what they are told then.
-func (s *Server) keepsAWayIn(ctx context.Context, u core.User, refusal string) error {
-	n, err := s.signInWayCount(ctx, u)
-	if err != nil {
+// keepsAWayIn refuses, in db, a write that has just taken a way of
+// signing in (a passkey, a connected account) from a person left with no
+// other; refusal is what they are told then. The write began by locking
+// the person's row, so two removals at once each count after the other.
+func keepsAWayIn(ctx context.Context, db store.DB, userID, refusal string) error {
+	var u core.User
+	if err := db.Get(ctx, &u, store.Eq("id", userID)); err != nil {
 		return err
 	}
-	if n <= 1 {
-		return &engine.Error{Code: engine.CodeConflict, Message: refusal}
+	if u.PasswordHash != "" {
+		return nil
 	}
-	return nil
+	for _, table := range []string{"passkeys", "identities"} {
+		if n, err := db.Count(ctx, table, store.Eq("user_id", userID)); err != nil || n > 0 {
+			return err
+		}
+	}
+	return &engine.Error{Code: engine.CodeConflict, Message: refusal}
 }
 
 func (s *Server) handleDeletePasskey(x *c) error {
@@ -265,15 +254,15 @@ func (s *Server) handleDeletePasskey(x *c) error {
 	if x.sess == nil {
 		return errForbidden("a passkey is removed by its person, signed in")
 	}
-	if err := s.keepsAWayIn(ctx, x.user, "this is your only way to sign in; set a password or add another passkey first"); err != nil {
-		return err
-	}
 	err := s.removeSecondStep(ctx, x.user.ID, "this install requires two-step verification and this is your last second step; add another passkey or an authenticator app first", func(db store.DB) error {
 		n, err := db.Delete(ctx, "passkeys", store.Eq("id", x.r.PathValue("id")), store.Eq("user_id", x.user.ID))
 		if err == nil && n == 0 {
 			err = errNotFound("passkey")
 		}
-		return err
+		if err != nil {
+			return err
+		}
+		return keepsAWayIn(ctx, db, x.user.ID, "this is your only way to sign in; set a password or add another passkey first")
 	})
 	if err != nil {
 		return err
