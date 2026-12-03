@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -174,6 +175,17 @@ func TestTheFirstSecretIsWrittenWhole(t *testing.T) {
 // another then writes over.
 func TestTwoStartsOnANewFolderMakeOneSecret(t *testing.T) {
 	t.Setenv("QUADIT_SECRET", "")
+	t.Run("with links", func(t *testing.T) { startTogether(t) })
+	t.Run("on a file system without links", func(t *testing.T) {
+		linkFile = func(string, string) error { return &os.LinkError{Op: "link", Err: errors.ErrUnsupported} }
+		t.Cleanup(func() { linkFile = os.Link })
+		startTogether(t)
+	})
+}
+
+// startTogether starts several on new data folders at once, and checks
+// that each took the secret kept.
+func startTogether(t *testing.T) {
 	for range 50 {
 		dir := t.TempDir()
 		const starts = 8

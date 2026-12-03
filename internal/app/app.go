@@ -124,21 +124,20 @@ func (o *Options) secret() ([]byte, error) {
 		return []byte(v), nil
 	}
 	path := filepath.Join(o.Data, "secret.key")
-	raw, err := os.ReadFile(path)
+	raw, err := readWritten(path, minSecret) // another start may be writing it
 	switch {
-	case err == nil && len(raw) >= minSecret:
-		return raw, nil
-	case err == nil:
+	case errors.Is(err, fs.ErrNotExist):
+		if raw, err = createWhole(path, []byte(auth.Random(32))); err != nil {
+			return nil, fmt.Errorf("write %s: %w", path, err)
+		}
+	case err != nil:
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+	if len(raw) < minSecret {
 		// A secret that is there is never replaced, whatever it holds:
 		// what it sealed would be lost.
 		return nil, fmt.Errorf("%s holds %d bytes, fewer than a secret has (%d); put back the file from a backup of this folder, "+
 			"or, on an install that never stored a password or token of an outside service, remove it to make a new one", path, len(raw), minSecret)
-	case !errors.Is(err, fs.ErrNotExist):
-		return nil, fmt.Errorf("read %s: %w", path, err)
-	}
-	raw, err = createWhole(path, []byte(auth.Random(32)))
-	if err != nil {
-		return nil, fmt.Errorf("write %s: %w", path, err)
 	}
 	return raw, nil
 }
@@ -146,12 +145,16 @@ func (o *Options) secret() ([]byte, error) {
 // minSecret is the fewest bytes a secret may have.
 const minSecret = 16
 
+// linkFile is os.Link; a test stands in a file system without links.
+var linkFile = os.Link
+
 // createWhole writes a file, readable by this user alone, unless one is
 // there, and returns what the file holds: data, or what another process
 // starting on the same folder wrote first. The file is written beside its
 // place and linked there whole, so it is never seen half written, and the
-// link fails when a file is there. A file system that has no links gets a
-// rename, which a racing start may write over.
+// link fails when a file is there. A file system that has no links (FAT,
+// some network mounts) gets the file made in place, only if none is there:
+// the first start still wins, and the others wait for it to be written.
 func createWhole(path string, data []byte) ([]byte, error) {
 	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
 	if err != nil {
@@ -168,15 +171,47 @@ func createWhole(path string, data []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	switch err := os.Link(f.Name(), path); {
-	case errors.Is(err, fs.ErrExist):
-		return os.ReadFile(path) // a file is never there half written
-	case err != nil:
-		if err := os.Rename(f.Name(), path); err != nil {
-			return nil, err
-		}
+	err = linkFile(f.Name(), path)
+	if err != nil && !errors.Is(err, fs.ErrExist) {
+		err = writeNew(path, data)
+	}
+	if errors.Is(err, fs.ErrExist) {
+		return readWritten(path, len(data))
+	}
+	if err != nil {
+		return nil, err
 	}
 	return data, blob.SyncDir(filepath.Dir(path))
+}
+
+// writeNew writes data to a file made at path, unless one is there.
+func writeNew(path string, data []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
+
+// readWritten reads a file another process made, of want bytes: while it
+// is shorter it may still be being written (writeNew), and is read again
+// a moment later, ten times at most. One that stays short is returned as
+// it is, for the caller to refuse.
+func readWritten(path string, want int) ([]byte, error) {
+	for try := 0; ; try++ {
+		raw, err := os.ReadFile(path)
+		if err != nil || len(raw) >= want || try == 10 {
+			return raw, err
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 }
 
 // ownTempFolder gives the server a temporary folder of its own, in the
