@@ -17,6 +17,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -105,7 +106,7 @@ func (d *Disk) Put(_ context.Context, key string, r io.Reader, _ string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+	if err := makeFolders(filepath.Dir(p)); err != nil {
 		return err
 	}
 	// Write beside the target and rename, so a reader never sees half a file.
@@ -130,7 +131,32 @@ func (d *Disk) Put(_ context.Context, key string, r io.Reader, _ string) error {
 	if err := Replace(tmp.Name(), p); err != nil {
 		return err
 	}
-	return SyncDir(filepath.Dir(p))
+	return syncDir(filepath.Dir(p))
+}
+
+// syncDir is SyncDir; a test watches what it syncs.
+var syncDir = SyncDir
+
+// makeFolders makes dir and the folders above it that are not there, and
+// syncs each it made into its parent, so that a power loss leaves none
+// out that a file was put in.
+func makeFolders(dir string) error {
+	var made []string
+	for d := dir; ; d = filepath.Dir(d) {
+		if _, err := os.Stat(d); err == nil || filepath.Dir(d) == d {
+			break
+		}
+		made = append(made, d)
+	}
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return err
+	}
+	for _, d := range slices.Backward(made) {
+		if err := syncDir(filepath.Dir(d)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // SyncDir makes a folder's entries, the files moved or linked into it,

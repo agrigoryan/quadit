@@ -442,3 +442,25 @@ func TestAFileBeingReadCanBeRemovedOrReplaced(t *testing.T) {
 		t.Fatalf("a file that is not there opened with %v", err)
 	}
 }
+
+// TestAFilePutInNewFoldersSyncsTheirParents: the folders a put makes are
+// synced into their parents, as the file is into its folder; a power loss
+// leaves no file whose folder is not there.
+func TestAFilePutInNewFoldersSyncsTheirParents(t *testing.T) {
+	root := t.TempDir()
+	disk, err := NewDisk(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var synced []string
+	syncDir = func(dir string) error { synced = append(synced, dir); return SyncDir(dir) }
+	t.Cleanup(func() { syncDir = SyncDir })
+	if err := disk.Put(context.Background(), "ws/a/b", strings.NewReader("x"), ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{root, filepath.Join(root, "ws"), filepath.Join(root, "ws", "a")} {
+		if !slices.Contains(synced, dir) {
+			t.Fatalf("%s was not synced (synced %v)", dir, synced)
+		}
+	}
+}
