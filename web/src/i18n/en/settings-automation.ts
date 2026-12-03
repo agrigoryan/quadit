@@ -254,13 +254,15 @@ export const automationStrings = {
   "auto.src.lead":
     "A repository source mirrors a folder of Markdown files in git as pages under one root page. Quadit syncs every two minutes: changed files update their pages, and edited pages go back to the repository the way you choose.",
   "auto.src.new": "Add repository",
+  "auto.src.installAdmins":
+    "Repository syncing is set up by an install admin: they add sources and change their settings. You can sync and remove them.",
   "auto.src.newLead": "Its Markdown files appear as pages under a new root page.",
   "auto.src.edit": "Edit repository source",
   "auto.src.create": "Add",
   "auto.src.empty": "No repository is mirrored. Add one to read and edit a docs folder from git as pages.",
   "auto.src.repo": "Repository",
   "auto.src.repoHint":
-    "An https or ssh address git can clone; an install admin may also give a path on the server. The server's own git and its credentials are used.",
+    "An https or ssh address git can clone, or a path on the server. The server's own git and its credentials are used.",
   "auto.src.repoMissing": "Give the repository: an https or ssh address git can clone",
   "auto.src.branch": "Branch",
   "auto.src.branchHint": "Left empty, the repository's default branch.",

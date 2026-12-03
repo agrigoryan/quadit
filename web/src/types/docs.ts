@@ -202,6 +202,8 @@ export interface DocSource {
   last_sync_at?: number;
   last_error?: string;
   created_by: string;
+  /** The install admin who last set it up; it syncs while they still are one. */
+  set_by: string;
   created_at: number;
   updated_seq: number;
   deleted_at?: number;

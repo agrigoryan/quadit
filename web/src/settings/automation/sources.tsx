@@ -2,6 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { FolderGit2, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { Link } from "react-router";
+import { useSession } from "@/auth/session";
 import { api, errorMessage, workspacePath } from "@/data/api";
 import { t } from "@/lib/i18n";
 import { useRowEvenIfGone, useSlug } from "@/data/selectors";
@@ -13,6 +14,7 @@ import { Fact } from "@/ui/fact";
 import { LoadGate } from "@/ui/load-gate";
 import { When } from "@/ui/when";
 import { ConfirmDialog } from "@/ui/confirm-dialog";
+import { Note } from "@/ui/form";
 import { EmptyRow, Page, Rows } from "@/ui/page-layout";
 import { queryClient } from "@/data/query";
 import { automationKeys, change, listSources, type Source, type SyncResult } from "@/settings/automation/data";
@@ -45,7 +47,8 @@ interface ItemProps {
   src: Source;
   sync: SyncState | undefined;
   onSync: () => void;
-  onEdit: () => void;
+  /** Absent for whoever may not change a source's settings: only an install admin may. */
+  onEdit?: () => void;
   onDelete: () => void;
 }
 
@@ -57,7 +60,7 @@ function SourceItem({ src, sync, onSync, onEdit, onDelete }: ItemProps) {
     <div className="flex flex-col gap-1.5 px-3 py-2.5">
       <div className="flex items-center gap-3">
         <FolderGit2 className="size-4 shrink-0 text-ink-3" aria-hidden />
-        <button type="button" onClick={onEdit} className="min-w-0 flex-1 text-left">
+        <button type="button" onClick={onEdit} disabled={!onEdit} className="min-w-0 flex-1 text-left">
           <span className="block truncate text-sm font-medium text-ink">{root?.title || repoName(src.repo)}</span>
           <span className="block truncate font-mono text-xs text-ink-3">
             {src.repo}
@@ -70,9 +73,11 @@ function SourceItem({ src, sync, onSync, onEdit, onDelete }: ItemProps) {
           {t("auto.syncNow")}
         </Button>
         <span className="flex shrink-0 items-center gap-0.5">
-          <IconButton label={t("common.edit")} onClick={onEdit}>
-            <Pencil className="size-3.5" />
-          </IconButton>
+          {onEdit && (
+            <IconButton label={t("common.edit")} onClick={onEdit}>
+              <Pencil className="size-3.5" />
+            </IconButton>
+          )}
           <IconButton label={t("s.delete")} onClick={onDelete}>
             <Trash2 className="size-3.5" />
           </IconButton>
@@ -124,6 +129,8 @@ export function SourcesPage() {
   const [form, setForm] = useState<{ src?: Source } | null>(null);
   const [removing, setRemoving] = useState<Source | null>(null);
   const [syncs, setSyncs] = useState<Record<string, SyncState>>({});
+  // A source's repository is reached by the server's own git: only the people who run the install set one up.
+  const installAdmin = useSession((s) => !!s.user?.is_admin);
 
   const sync = useMutation({
     mutationFn: (src: Source) => api.post<SyncResult>(workspacePath(slug, `/sources/${src.id}/sync`)),
@@ -139,12 +146,15 @@ export function SourcesPage() {
       lead={t("auto.src.lead")}
       back={base}
       actions={
-        <Button variant="primary" onClick={() => setForm({})}>
-          <Plus className="size-4" aria-hidden />
-          {t("auto.src.new")}
-        </Button>
+        installAdmin && (
+          <Button variant="primary" onClick={() => setForm({})}>
+            <Plus className="size-4" aria-hidden />
+            {t("auto.src.new")}
+          </Button>
+        )
       }
     >
+      {!installAdmin && <Note>{t("auto.src.installAdmins")}</Note>}
       <LoadGate of={list}>
         {(rows) =>
           rows.length === 0 ? (
@@ -157,7 +167,7 @@ export function SourcesPage() {
                   src={src}
                   sync={syncs[src.id]}
                   onSync={() => sync.mutate(src)}
-                  onEdit={() => setForm({ src })}
+                  onEdit={installAdmin ? () => setForm({ src }) : undefined}
                   onDelete={() => setRemoving(src)}
                 />
               ))}
