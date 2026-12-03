@@ -54,8 +54,9 @@ const (
 	githubHookBodyLimit = 5 << 20
 )
 
-// errGitHubHeldElsewhere is a sync asked for while another server runs one.
-var errGitHubHeldElsewhere = errors.New("a sync of this integration is under way on another server; try again in a few minutes")
+// errGitHubHeldElsewhere is a sync asked for while one runs, on this server
+// or another.
+var errGitHubHeldElsewhere = errors.New("a sync of this integration is under way; try again in a few minutes")
 
 // runGitHub syncs each active GitHub integration once a minute until ctx ends.
 func (s *Server) runGitHub(ctx context.Context) {
@@ -205,8 +206,11 @@ func (s *Server) handleReceiveGitHubEvent(w http.ResponseWriter, r *http.Request
 
 // syncGitHub reads what changed on GitHub and updates the tasks' links.
 func (s *Server) syncGitHub(ctx context.Context, in core.Integration) (int, error) {
+	// A pass under way on this server answers as one on another does.
 	mu, _ := ghLocks.LoadOrStore(in.ID, &sync.Mutex{})
-	mu.(*sync.Mutex).Lock()
+	if !mu.(*sync.Mutex).TryLock() {
+		return 0, errGitHubHeldElsewhere
+	}
 	defer mu.(*sync.Mutex).Unlock()
 	db := s.st.In(in.WorkspaceID)
 	// One pass at a time of the servers sharing the database, whoever asks
@@ -247,7 +251,10 @@ func (s *Server) syncGitHub(ctx context.Context, in core.Integration) (int, erro
 	} else {
 		n, err = s.github.Pass(ctx, db, in, cfg, &state)
 	}
-	set := map[string]any{"last_sync_at": time.Now().UnixMilli(), "last_error": ""}
+	// The outcome is written, and the hold let go, only while the hold is
+	// this pass's: one that ran past it, and whose integration another
+	// pass has taken since, leaves that pass's outcome as it is.
+	set := map[string]any{"last_sync_at": time.Now().UnixMilli(), "last_error": "", "sync_until": 0}
 	if err != nil {
 		set["last_error"] = oneLine(err.Error(), lastErrorSize)
 	}
@@ -256,11 +263,16 @@ func (s *Server) syncGitHub(ctx context.Context, in core.Integration) (int, erro
 	// Not remembered, what was done is done again on the next pass (a
 	// second comment on a pull request), so the write is retried, and a
 	// failure is told.
+	overtaken := false
 	recorded := s.recordOutcome(context.WithoutCancel(ctx), "github sync", func(ctx context.Context) error {
-		_, err := db.Update(ctx, "integrations", set, store.Eq("id", in.ID))
+		n, err := db.Update(ctx, "integrations", set, store.Eq("id", in.ID), store.Eq("sync_until", until))
+		overtaken = err == nil && n == 0
 		return err
 	}, "integration", in.ID)
-	if !recorded && err == nil {
+	switch {
+	case overtaken:
+		err = errors.New("the pass ran past its time and another took the integration over; what it did is not remembered, and is done again")
+	case !recorded && err == nil:
 		err = errors.New("what was synced could not be remembered; it is done again on the next pass")
 	}
 	return n, err

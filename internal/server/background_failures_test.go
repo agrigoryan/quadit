@@ -368,6 +368,17 @@ func TestAGitHubSyncOutlivesABriefOutage(t *testing.T) {
 	t.Run("a pass another server runs is left to it", func(t *testing.T) {
 		heldElsewhere(t, st.Store, "integrations", in, w+"/integrations/"+in+"/sync", s)
 	})
+	t.Run("a pass under way is asked for again, and runs past its hold", func(t *testing.T) {
+		gets := 0
+		overrun(t, st, s, "integrations", in, w+"/integrations/"+in+"/sync", fault{op: "get", table: "integrations",
+			match: func(set map[string]any, where []store.Cond) bool {
+				if !idIs(in)(set, where) {
+					return false
+				}
+				gets++
+				return gets == 2 // the pass's own read, after the request's
+			}})
+	})
 }
 
 func TestARepositorySyncThatCannotRememberSaysSo(t *testing.T) {
@@ -407,6 +418,82 @@ func TestARepositorySyncThatCannotRememberSaysSo(t *testing.T) {
 		t.Fatalf("the fault fired %d times", fired())
 	}
 	heldElsewhere(t, st.Store, "doc_sources", src, w+"/sources/"+src+"/sync", s)
+	overrun(t, st, s, "doc_sources", src, w+"/sources/"+src+"/sync",
+		fault{op: "list", table: "docs", match: func(_ map[string]any, where []store.Cond) bool { return whereHas(where, "source_id", src) }})
+}
+
+// overrun checks two things of a pass paused midway (by pause, a fault
+// that holds): that a sync asked for by hand meanwhile, on the same
+// server, is answered 409 at once rather than waiting to run again; and
+// that once its hold is taken over (it ran past it, and another server's
+// pass took the row), the paused pass writes no outcome over its
+// successor's.
+func overrun(t *testing.T, st *faultyStore, s *site, table, rowID, path string, pause fault) {
+	t.Helper()
+	ctx := context.Background()
+	release := make(chan struct{})
+	pause.hold, pause.times = release, 1
+	paused := st.faults.arm(pause)
+	first := make(chan struct{})
+	go func() {
+		defer close(first)
+		resp, err := s.owner.Post(s.url+path, "application/json", nil)
+		if err == nil {
+			resp.Body.Close()
+		}
+	}()
+	eventually(t, "the pass to be under way", func() bool { return paused() == 1 })
+	again := make(chan int, 1)
+	go func() {
+		resp, err := s.owner.Post(s.url+path, "application/json", nil)
+		if err != nil {
+			again <- 0
+			return
+		}
+		resp.Body.Close()
+		again <- resp.StatusCode
+	}()
+	waited := false
+	select {
+	case code := <-again:
+		if code != http.StatusConflict {
+			t.Errorf("a sync asked for while one runs was answered %d, want 409", code)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("a sync asked for while one runs waited for it")
+		waited = true
+	}
+	successor := time.Now().Add(time.Hour).UnixMilli()
+	if _, err := st.Store.Update(ctx, table, map[string]any{"sync_until": successor, "last_error": "the successor's"}, store.Eq("id", rowID)); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	<-first
+	if waited {
+		<-again
+	}
+	var until int64
+	var lastError string
+	switch table {
+	case "integrations":
+		var in core.Integration
+		if err := st.Store.Get(ctx, &in, store.Eq("id", rowID)); err != nil {
+			t.Fatal(err)
+		}
+		until, lastError = in.SyncUntil, in.LastError
+	default:
+		var src core.DocSource
+		if err := st.Store.Get(ctx, &src, store.Eq("id", rowID)); err != nil {
+			t.Fatal(err)
+		}
+		until, lastError = src.SyncUntil, src.LastError
+	}
+	if until != successor || lastError != "the successor's" {
+		t.Fatalf("the pass that ran past its hold wrote over its successor's: hold %d (want %d), last error %q", until, successor, lastError)
+	}
+	if _, err := st.Store.Update(ctx, table, map[string]any{"sync_until": 0, "last_error": ""}, store.Eq("id", rowID)); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // heldElsewhere checks that a sync another server is running (its claim on

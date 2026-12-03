@@ -116,8 +116,11 @@ func (s *Syncer) syncSurviving(ctx context.Context, src core.DocSource) (err err
 // source when it did and how it went. The error is in words for a person;
 // Conflict tells one that is about the source from one of the server's own.
 func (s *Syncer) Sync(ctx context.Context, src core.DocSource) (res Result, err error) {
+	// A pass under way on this server answers as one on another does.
 	mu, _ := s.locks.LoadOrStore(src.ID, &sync.Mutex{})
-	mu.(*sync.Mutex).Lock()
+	if !mu.(*sync.Mutex).TryLock() {
+		return Result{}, errHeldElsewhere
+	}
 	defer mu.(*sync.Mutex).Unlock()
 	db := s.Store.In(src.WorkspaceID)
 	// One pass at a time of the servers sharing the database, whoever asks
@@ -131,22 +134,24 @@ func (s *Syncer) Sync(ctx context.Context, src core.DocSource) (res Result, err 
 	if !taken {
 		return Result{}, errHeldElsewhere
 	}
-	defer func() {
-		if err := store.Release(context.WithoutCancel(ctx), db, "doc_sources", src.ID, "sync_until", until); err != nil {
-			s.Log.Error("repository sync: the pass's hold is left to run out", "source", src.ID, "err", err)
-		}
-	}()
 	ctx, cancel := context.WithDeadline(ctx, time.UnixMilli(until))
 	defer cancel()
+	// How it went is written, and the hold let go, only while the hold is
+	// this pass's: one that ran past it, and whose source another pass has
+	// taken since, leaves that pass's record as it is.
 	defer func() {
-		set := map[string]any{"last_sync_at": time.Now().UnixMilli(), "last_error": ""}
+		set := map[string]any{"last_sync_at": time.Now().UnixMilli(), "last_error": "", "sync_until": 0}
 		if err != nil {
 			set["last_error"] = oneLine(err.Error(), 400)
 		} else if res.Commit != "" {
 			set["last_commit"] = res.Commit
 		}
-		if _, uerr := db.Update(context.WithoutCancel(ctx), "doc_sources", set, store.Eq("id", src.ID)); uerr != nil {
-			s.Log.Error("repository sync: recording how it went", "source", src.ID, "err", uerr)
+		n, uerr := db.Update(context.WithoutCancel(ctx), "doc_sources", set, store.Eq("id", src.ID), store.Eq("sync_until", until))
+		switch {
+		case uerr != nil:
+			s.Log.Error("repository sync: recording how it went; its hold is left to run out", "source", src.ID, "err", uerr)
+		case n == 0:
+			s.Log.Warn("repository sync: the pass ran past its time and another took the source over; how it went is not recorded", "source", src.ID)
 		}
 	}()
 	log := s.Log.With("source", src.ID)
@@ -290,8 +295,9 @@ type conflict struct{ msg string }
 // passLimit is how long one pass of a source may run.
 const passLimit = 15 * time.Minute
 
-// errHeldElsewhere is a sync asked for while another server runs one.
-var errHeldElsewhere = &conflict{"a sync of this source is under way on another server; try again in a few minutes"}
+// errHeldElsewhere is a sync asked for while one runs, on this server or
+// another.
+var errHeldElsewhere = &conflict{"a sync of this source is under way; try again in a few minutes"}
 
 func (e *conflict) Error() string { return e.msg }
 
