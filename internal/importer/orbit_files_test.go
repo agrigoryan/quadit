@@ -66,7 +66,7 @@ func TestAnOrbitServerKeepsItsFilesInTheImportsFolder(t *testing.T) {
 
 // TestAnOrbitImportKeepsToItsBudget: an Orbit server that gives the same
 // page of tasks again and again, one with more tasks than an import takes,
-// and one whose files add up to more than it takes, each stop the import
+// one whose tasks' text adds up to more than it holds, and one whose files add up to more than it takes, each stop the import
 // with an error that says so, rather than read or store without end.
 func TestAnOrbitImportKeepsToItsBudget(t *testing.T) {
 	serve := func(tasks func(rw http.ResponseWriter, r *http.Request)) *httptest.Server {
@@ -112,6 +112,17 @@ func TestAnOrbitImportKeepsToItsBudget(t *testing.T) {
 	})
 	if err := read(many, Service{MaxFile: 1024, MaxItems: 5}); err == nil || !strings.Contains(err.Error(), "more than 5") {
 		t.Errorf("more tasks than an import takes: %v (after %d pages)", err, pages)
+	}
+
+	pages = 0
+	wordy := serve(func(rw http.ResponseWriter, r *http.Request) {
+		pages++
+		t := task(pages)
+		t["description"] = strings.Repeat("words ", 200)
+		json.NewEncoder(rw).Encode(map[string]any{"items": []any{t}, "next_cursor": fmt.Sprint(pages)})
+	})
+	if err := read(wordy, Service{MaxFile: 1024, MaxText: 5000}); err == nil || !strings.Contains(err.Error(), "5000 bytes") {
+		t.Errorf("task pages adding up to more than an import holds: %v (after %d pages)", err, pages)
 	}
 
 	heavy := serve(func(rw http.ResponseWriter, r *http.Request) {

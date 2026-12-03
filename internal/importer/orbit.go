@@ -5,6 +5,7 @@ package importer
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"sort"
@@ -177,13 +178,21 @@ type orbitTask struct {
 func (r *orbitReader) tasks() error {
 	var all []orbitTask
 	seen := map[string]bool{}
+	var held int64 // bytes of the pages read, which all holds
 	for cursor := ""; ; {
-		var page orbitList[orbitTask]
+		var raw json.RawMessage
 		u := r.base + "/tasks?limit=100"
 		if cursor != "" {
 			u += "&cursor=" + url.QueryEscape(cursor)
 		}
-		if err := getJSON(r.ctx, r.via.Client, u, r.token, &page); err != nil {
+		if err := getJSON(r.ctx, r.via.Client, u, r.token, &raw); err != nil {
+			return err
+		}
+		if held += int64(len(raw)); held > r.via.maxText() {
+			return fmt.Errorf("the Orbit workspace's tasks hold more than %d bytes of text, more than one import takes", r.via.maxText())
+		}
+		var page orbitList[orbitTask]
+		if err := json.Unmarshal(raw, &page); err != nil {
 			return err
 		}
 		all = append(all, page.Items...)

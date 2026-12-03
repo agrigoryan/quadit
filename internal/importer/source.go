@@ -36,6 +36,10 @@ type Service struct {
 	// either fails, saying so. Zero means defaultMaxItems, defaultMaxBytes.
 	MaxItems int
 	MaxBytes int64
+	// MaxText bounds the bytes of the lists a read holds in memory (task
+	// pages, with their descriptions) before it plans. Zero means
+	// defaultMaxText.
+	MaxText int64
 }
 
 // What one read takes at most when its Service does not say: far more than
@@ -43,10 +47,12 @@ type Service struct {
 const (
 	defaultMaxItems = 200_000
 	defaultMaxBytes = 50 << 30
+	defaultMaxText  = 512 << 20
 )
 
 func (s Service) maxItems() int   { return cmp.Or(s.MaxItems, defaultMaxItems) }
 func (s Service) maxBytes() int64 { return cmp.Or(s.MaxBytes, defaultMaxBytes) }
+func (s Service) maxText() int64  { return cmp.Or(s.MaxText, defaultMaxText) }
 
 // Options carries what a source needs beyond its path or address: a token,
 // a workspace.
