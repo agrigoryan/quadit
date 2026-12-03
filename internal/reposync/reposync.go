@@ -93,7 +93,7 @@ func (s *Syncer) Run(ctx context.Context) {
 			if !claimed {
 				continue
 			}
-			if err := s.syncSurviving(ctx, src); err != nil {
+			if err := s.syncSurviving(ctx, src); err != nil && !errors.Is(err, errHeldElsewhere) {
 				s.Log.Error("repository sync", "source", src.ID, "err", err) // never its address, which may hold a token (core.ShownRepo)
 			}
 		}
@@ -120,6 +120,24 @@ func (s *Syncer) Sync(ctx context.Context, src core.DocSource) (res Result, err 
 	mu.(*sync.Mutex).Lock()
 	defer mu.(*sync.Mutex).Unlock()
 	db := s.Store.In(src.WorkspaceID)
+	// One pass at a time of the servers sharing the database, whoever asks
+	// for it: one each would push the same pages twice. It stops by the
+	// end of its hold, so one that ran long is not taken for stopped.
+	until := time.Now().Add(passLimit).UnixMilli()
+	taken, err := store.Hold(ctx, db, "doc_sources", src.ID, "sync_until", until)
+	if err != nil {
+		return Result{}, err
+	}
+	if !taken {
+		return Result{}, errHeldElsewhere
+	}
+	defer func() {
+		if err := store.Release(context.WithoutCancel(ctx), db, "doc_sources", src.ID, "sync_until", until); err != nil {
+			s.Log.Error("repository sync: the pass's hold is left to run out", "source", src.ID, "err", err)
+		}
+	}()
+	ctx, cancel := context.WithDeadline(ctx, time.UnixMilli(until))
+	defer cancel()
 	defer func() {
 		set := map[string]any{"last_sync_at": time.Now().UnixMilli(), "last_error": ""}
 		if err != nil {
@@ -268,6 +286,12 @@ func (s *Syncer) Sync(ctx context.Context, src core.DocSource) (res Result, err 
 // conflict is a sync that cannot go as the source or its repository is
 // set up, in words for a person.
 type conflict struct{ msg string }
+
+// passLimit is how long one pass of a source may run.
+const passLimit = 15 * time.Minute
+
+// errHeldElsewhere is a sync asked for while another server runs one.
+var errHeldElsewhere = &conflict{"a sync of this source is under way on another server; try again in a few minutes"}
 
 func (e *conflict) Error() string { return e.msg }
 

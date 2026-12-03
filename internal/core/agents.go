@@ -247,6 +247,7 @@ type Integration struct {
 	HookSecret string `json:"-" db:"hook_secret"`
 	Active     bool   `json:"active" db:"active"`
 	LastSyncAt int64  `json:"last_sync_at,omitempty" db:"last_sync_at,null"`
+	SyncUntil  int64  `json:"-" db:"sync_until"` // until when a server's pass under way may run; 0 for none
 	LastError  string `json:"last_error,omitempty" db:"last_error"`
 	CreatedBy  string `json:"created_by" db:"created_by"`
 	CreatedAt  int64  `json:"created_at" db:"created_at"`

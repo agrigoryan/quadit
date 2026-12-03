@@ -20,3 +20,9 @@ CREATE INDEX attachments_file ON attachments (file_id);
 CREATE INDEX resource_claims_lease ON resource_claims (state, lease_until);
 CREATE INDEX sessions_expires ON sessions (expires_at);
 CREATE INDEX one_time_tokens_expires ON one_time_tokens (expires_at);
+-- A sync pass under way, of a GitHub integration or a repository: until
+-- when the server running it may (0: none runs). Another server, or a run
+-- asked for by hand or by a webhook, leaves it alone until then; the pass
+-- stops by then and clears it when done.
+ALTER TABLE integrations ADD COLUMN sync_until {{TS}} NOT NULL DEFAULT 0;
+ALTER TABLE doc_sources ADD COLUMN sync_until {{TS}} NOT NULL DEFAULT 0;

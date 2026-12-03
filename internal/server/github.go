@@ -48,9 +48,14 @@ var ghLocks sync.Map
 const (
 	githubTick  = 20 * time.Second
 	githubEvery = time.Minute
+	// githubPassLimit is how long one pass may run.
+	githubPassLimit = 10 * time.Minute
 	// githubHookBodyLimit is the largest webhook call from GitHub read.
 	githubHookBodyLimit = 5 << 20
 )
+
+// errGitHubHeldElsewhere is a sync asked for while another server runs one.
+var errGitHubHeldElsewhere = errors.New("a sync of this integration is under way on another server; try again in a few minutes")
 
 // runGitHub syncs each active GitHub integration once a minute until ctx ends.
 func (s *Server) runGitHub(ctx context.Context) {
@@ -81,7 +86,7 @@ func (s *Server) runGitHub(ctx context.Context) {
 				continue
 			}
 			err = recovered(func() error { _, err := s.syncGitHub(ctx, in); return err })
-			if err != nil {
+			if err != nil && !errors.Is(err, errGitHubHeldElsewhere) {
 				s.log.Warn("github sync", "integration", in.ID, "err", err)
 			}
 		}
@@ -191,7 +196,7 @@ func (s *Server) handleReceiveGitHubEvent(w http.ResponseWriter, r *http.Request
 		return
 	}
 	s.detach(ctx, func(ctx context.Context) {
-		if _, err := s.syncGitHub(ctx, in); err != nil {
+		if _, err := s.syncGitHub(ctx, in); err != nil && !errors.Is(err, errGitHubHeldElsewhere) {
 			s.log.Warn("github sync", "integration", in.ID, "err", err)
 		}
 	})
@@ -204,6 +209,24 @@ func (s *Server) syncGitHub(ctx context.Context, in core.Integration) (int, erro
 	mu.(*sync.Mutex).Lock()
 	defer mu.(*sync.Mutex).Unlock()
 	db := s.st.In(in.WorkspaceID)
+	// One pass at a time of the servers sharing the database, whoever asks
+	// for it: two would comment twice on a pull request. It stops by the
+	// end of its hold, so one that ran long is not taken for stopped.
+	until := time.Now().Add(githubPassLimit).UnixMilli()
+	held, err := store.Hold(ctx, db, "integrations", in.ID, "sync_until", until)
+	if err != nil {
+		return 0, err
+	}
+	if !held {
+		return 0, errGitHubHeldElsewhere
+	}
+	defer func() {
+		if err := store.Release(context.WithoutCancel(ctx), db, "integrations", in.ID, "sync_until", until); err != nil {
+			s.log.Error("github sync: the pass's hold is left to run out", "integration", in.ID, "err", err)
+		}
+	}()
+	ctx, cancel := context.WithDeadline(ctx, time.UnixMilli(until))
+	defer cancel()
 	if err := db.Get(ctx, &in, store.Eq("id", in.ID)); err != nil { // the freshest state
 		return 0, err
 	}
@@ -216,7 +239,6 @@ func (s *Server) syncGitHub(ctx context.Context, in core.Integration) (int, erro
 	}
 	n := 0
 	var cfg github.Config
-	var err error
 	if len(in.Config) > 0 {
 		err = json.Unmarshal(in.Config, &cfg)
 	}

@@ -347,7 +347,8 @@ func TestAGitHubSyncOutlivesABriefOutage(t *testing.T) {
 		if _, err := st.Store.Update(context.Background(), "integrations", map[string]any{"last_sync_at": 0}, store.Eq("id", in)); err != nil {
 			t.Fatal(err)
 		}
-		fired := st.faults.arm(fault{op: "update", table: "integrations", times: 1, match: idIs(in)})
+		fired := st.faults.arm(fault{op: "update", table: "integrations", times: 1,
+			match: func(set map[string]any, where []store.Cond) bool { return set["last_sync_at"] != nil && idIs(in)(set, where) }})
 		s.call(t, s.owner, "", "POST", w+"/integrations/"+in+"/sync", nil, 200, nil)
 		if fired() != 1 || integration().LastSyncAt == 0 {
 			t.Fatalf("fault fired %d times; the sync was not remembered", fired())
@@ -361,6 +362,9 @@ func TestAGitHubSyncOutlivesABriefOutage(t *testing.T) {
 		t.Run("too large to read is refused as such", func(t *testing.T) {
 			s.call(t, nil, "", "POST", "/hooks/github/"+in, bytes.Repeat([]byte("x"), 6<<20), 400, nil)
 		})
+	})
+	t.Run("a pass another server runs is left to it", func(t *testing.T) {
+		heldElsewhere(t, st.Store, "integrations", in, w+"/integrations/"+in+"/sync", s)
 	})
 }
 
@@ -399,6 +403,50 @@ func TestARepositorySyncThatCannotRememberSaysSo(t *testing.T) {
 	s.call(t, s.owner, "", "POST", w+"/sources/"+src+"/sync", nil, 500, nil) // the database's failure, not the source's
 	if fired() != 1 {
 		t.Fatalf("the fault fired %d times", fired())
+	}
+	heldElsewhere(t, st.Store, "doc_sources", src, w+"/sources/"+src+"/sync", s)
+}
+
+// heldElsewhere checks that a sync another server is running (its claim on
+// the row not run out) is left to it, asked for by hand too, and that a
+// pass run once the claim ran out clears its own.
+func heldElsewhere(t *testing.T, st store.Store, table, rowID, path string, s *site) {
+	t.Helper()
+	ctx := context.Background()
+	until := func() int64 {
+		var n int64
+		switch table {
+		case "integrations":
+			var in core.Integration
+			if err := st.Get(ctx, &in, store.Eq("id", rowID)); err != nil {
+				t.Fatal(err)
+			}
+			n = in.SyncUntil
+		default:
+			var src core.DocSource
+			if err := st.Get(ctx, &src, store.Eq("id", rowID)); err != nil {
+				t.Fatal(err)
+			}
+			n = src.SyncUntil
+		}
+		return n
+	}
+	claim := time.Now().Add(time.Hour).UnixMilli()
+	if _, err := st.Update(ctx, table, map[string]any{"sync_until": claim}, store.Eq("id", rowID)); err != nil {
+		t.Fatal(err)
+	}
+	if out := s.call(t, s.owner, "", "POST", path, nil, 409, nil); !strings.Contains(out, "under way") {
+		t.Fatalf("a sync held elsewhere was answered: %s", out)
+	}
+	if got := until(); got != claim {
+		t.Fatalf("the other server's claim was changed to %d", got)
+	}
+	if _, err := st.Update(ctx, table, map[string]any{"sync_until": time.Now().Add(-time.Minute).UnixMilli()}, store.Eq("id", rowID)); err != nil {
+		t.Fatal(err)
+	}
+	s.call(t, s.owner, "", "POST", path, nil, 200, nil)
+	if got := until(); got != 0 {
+		t.Fatalf("the pass left its claim: %d", got)
 	}
 }
 

@@ -99,12 +99,19 @@ func TestUpgradeMakesWaitingStatusesStarted(t *testing.T) {
 				{template(ops, `"waiting"`), `"waiting"`},
 			}
 
+			// Written as the table was at version 32: core.Integration has
+			// columns added since.
 			integration := func(project, config string) string {
 				t.Helper()
-				in := core.Integration{ID: id.New(), WorkspaceID: ws.ID, Kind: "github", ProjectID: project, Name: "gh", Config: json.RawMessage(config), Active: true,
-					CreatedBy: owner.ID, CreatedAt: 1, UpdatedSeq: 1}
-				insert(in)
-				return in.ID
+				rowID, projectID := id.New(), "NULL"
+				if project != "" {
+					projectID = "'" + project + "'"
+				}
+				if err := st.Exec(ctx, "INSERT INTO integrations (id, workspace_id, kind, project_id, name, config, active, created_by, created_at, updated_seq) VALUES ('"+
+					rowID+"', '"+ws.ID+"', 'github', "+projectID+", 'gh', '"+config+"', TRUE, '"+owner.ID+"', 1, 1)"); err != nil {
+					t.Fatal(err)
+				}
+				return rowID
 			}
 			integrations := []struct{ id, want string }{
 				{integration(ops, `{"repo":"acme/ops","on_open":"waiting","on_merge":"done"}`), `{"repo":"acme/ops","on_open":"started","on_merge":"done"}`},

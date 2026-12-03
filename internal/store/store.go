@@ -32,6 +32,7 @@ package store
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
 )
@@ -77,6 +78,22 @@ func Claim(ctx context.Context, db DB, table, rowID, col string, was, to int64) 
 	}
 	n, err := db.Update(ctx, table, map[string]any{col: to}, Eq("id", rowID), read)
 	return n == 1, err
+}
+
+// Hold takes the row of table with id rowID for a piece of work that
+// stops by until (Unix milliseconds), unless a hold not run out is on it:
+// col keeps when the hold ends, 0 for none. It reports whether this call
+// took it. A holder that stops without Release holds it until then.
+func Hold(ctx context.Context, db DB, table, rowID, col string, until int64) (bool, error) {
+	n, err := db.Update(ctx, table, map[string]any{col: until}, Eq("id", rowID), Lte(col, time.Now().UnixMilli()))
+	return n == 1, err
+}
+
+// Release ends a hold Hold gave until until, unless it ran out and another
+// took the row since.
+func Release(ctx context.Context, db DB, table, rowID, col string, until int64) error {
+	_, err := db.Update(ctx, table, map[string]any{col: 0}, Eq("id", rowID), Eq(col, until))
+	return err
 }
 
 // ErrConflict is returned when a unique rule would be broken, for example a

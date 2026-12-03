@@ -133,6 +133,7 @@ var columnsAddedSince = map[int][]string{
 	34: {"webhooks created_seq BIGINT", "rules created_seq BIGINT"},
 	35: {"epics priority INTEGER", "notifications epic_id UUID", "comments epic_id UUID", "task_links epic_id UUID"},
 	37: {"api_tokens granted_at BIGINT", "integrations hook_secret TEXT", "doc_sources set_by TEXT"},
+	38: {"integrations sync_until BIGINT", "doc_sources sync_until BIGINT"},
 }
 
 // openWritableAt opens an empty database at an older schema version that
