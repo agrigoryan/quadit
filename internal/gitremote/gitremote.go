@@ -107,17 +107,17 @@ func parse(repo string) (host string, local bool, err error) {
 		return hostOf(u.Hostname(), u.User.Username(), notTaken)
 	}
 	// user@host:path, git's scp-like form: a colon before any slash, or
-	// after a host in brackets ([::1]:path). A letter and a colon is a
-	// Windows drive, a path.
-	before, _, colon := strings.Cut(repo, ":")
-	if strings.HasPrefix(repo, "[") {
-		before, _, colon = strings.Cut(repo, "]:")
+	// after a host in brackets ([::1]:path, git@[::1]:path), so the user
+	// comes off first. A letter and a colon is a Windows drive, a path.
+	user, rest := "", repo
+	if at := strings.Index(repo, "@"); at >= 0 && !strings.ContainsAny(repo[:at], "/:[") {
+		user, rest = repo[:at], repo[at+1:]
 	}
-	if colon && !strings.Contains(before, "/") && !isDrive(before) {
-		user, host, named := strings.Cut(before, "@")
-		if !named {
-			user, host = "", before
-		}
+	host, _, colon := strings.Cut(rest, ":")
+	if strings.HasPrefix(rest, "[") {
+		host, _, colon = strings.Cut(rest, "]:")
+	}
+	if colon && !strings.Contains(host, "/") && (user != "" || !isDrive(host)) {
 		return hostOf(strings.Trim(host, "[]"), user, notTaken)
 	}
 	return "", true, nil

@@ -520,6 +520,7 @@ func TestARepositorySourceReachesOnlyWhatItsMakerMay(t *testing.T) {
 		for _, args := range []M{
 			{"title": "x", "repo": origin, "branch": "--upload-pack=touch " + ran + ";false"},
 			{"title": "x", "repo": origin, "subdir": "--output=" + ran},
+			{"title": "x", "repo": "https://8.8.8.8/owner/docs.git", "subdir": "/--output=" + ran},
 			{"title": "x", "repo": "--upload-pack=touch " + ran + ";false"},
 			{"title": "x", "repo": "ext::sh -c touch% " + ran},
 			{"title": "x", "repo": origin},
@@ -533,6 +534,7 @@ func TestARepositorySourceReachesOnlyWhatItsMakerMay(t *testing.T) {
 		// A public address is taken; changing it to a path is not.
 		public := create(M{"title": "Public", "repo": "https://8.8.8.8/owner/docs.git"}, 200)
 		s.call(t, bea, "", "POST", own+"/changes", M{"id": id.New(), "type": "source.update", "args": M{"id": public, "repo": origin}}, 400, nil)
+		s.call(t, bea, "", "POST", own+"/changes", M{"id": id.New(), "type": "source.update", "args": M{"id": public, "subdir": "/-docs"}}, 400, nil)
 
 		// Sources stored before the checks: what they name is refused at
 		// each sync.

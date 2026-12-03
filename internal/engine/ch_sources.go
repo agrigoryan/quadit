@@ -53,6 +53,7 @@ func sourceCreate(c *cx, a sourceArgs) error {
 	if strings.TrimSpace(a.Repo.V) == "" {
 		return invalid("repo", "give the repository: an https or ssh address git can clone")
 	}
+	a.Subdir.V = strings.Trim(a.Subdir.V, "/") // checked as it is stored: /-docs is kept as -docs
 	if err := checkSubdir(a.Subdir.V); err != nil {
 		return err
 	}
@@ -66,7 +67,7 @@ func sourceCreate(c *cx, a sourceArgs) error {
 	if err := reach.Check(c.ctx, strings.TrimSpace(a.Repo.V)); err != nil {
 		return invalid("repo", "%s", err)
 	}
-	src := core.DocSource{ID: sid, WorkspaceID: c.ws, Repo: strings.TrimSpace(a.Repo.V), Branch: a.Branch.V, Subdir: strings.Trim(a.Subdir.V, "/"),
+	src := core.DocSource{ID: sid, WorkspaceID: c.ws, Repo: strings.TrimSpace(a.Repo.V), Branch: a.Branch.V, Subdir: a.Subdir.V,
 		Authority: cmp.Or(a.Authority.V, core.AuthorityRepo), WriteMode: cmp.Or(a.WriteMode.V, core.WriteCommit), CreatedBy: c.actor.UserID, CreatedAt: c.at}
 	if !slices.Contains(authorities, src.Authority) {
 		return oneOf("authority", "authority", src.Authority, authorities)
@@ -127,10 +128,11 @@ func sourceUpdate(c *cx, a sourceArgs) error {
 	}
 	p.setText("branch", a.Branch, &src.Branch)
 	if a.Subdir.Set {
+		// Checked as it is stored: /-docs is kept as -docs.
+		a.Subdir.V = strings.Trim(a.Subdir.V, "/")
 		if err := checkSubdir(a.Subdir.V); err != nil {
 			return err
 		}
-		a.Subdir.V = strings.Trim(a.Subdir.V, "/")
 	}
 	p.setText("subdir", a.Subdir, &src.Subdir)
 	if a.Authority.Set {
