@@ -42,3 +42,7 @@ ALTER TABLE listeners_new RENAME TO listeners;
 CREATE INDEX listeners_agent ON listeners (workspace_id, agent_id);
 -- A page named by its title in double brackets, in any case.
 CREATE INDEX docs_title ON docs (workspace_id, lower(title));
+-- Search orders by a word in the title counting ten times one in the
+-- text, kept as the index's rank: ORDER BY rank lets FTS5 order the hits
+-- itself.
+INSERT INTO search_index (search_index, rank) VALUES ('rank', 'bm25(10.0, 1.0)');

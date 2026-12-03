@@ -76,5 +76,6 @@ func (ftsSearch) match(w *clause, terms []string, ws string) string {
 // first, as Postgres's ts_rank puts it (title weighed 1.0, body 0.4). The
 // same 1.0 and 0.4 would not do here: bm25 scores each column against its
 // length, and a short body that names the word three times would come
-// before a title that names it once.
-func (ftsSearch) rank(*clause) string { return ` ORDER BY bm25(search_index, 10.0, 1.0)` }
+// before a title that names it once. The weights are the index's rank,
+// set by version 38.
+func (ftsSearch) rank(*clause) string { return ` ORDER BY rank` }

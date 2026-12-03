@@ -13,9 +13,10 @@ func TestTheNewestRowChangeIsFoundByTheTableWritten(t *testing.T) {
 		// copies them into a table made again, which changes no rows a
 		// restore loads.
 		listeners := map[string]int{"sqlite": 25, "postgres": 38}[d.Name]
+		// SQLite's version 38 sets the search index's rank, an INSERT into it.
 		for want, tables := range map[int][]string{
-			0:         {"custom_emoji", "no_such_table"},
-			9:         {"doc_presence", "search_index"},
+			0: {"custom_emoji", "no_such_table"},
+			map[string]int{"sqlite": 38, "postgres": 9}[d.Name]: {"doc_presence", "search_index"},
 			33:        {"statuses", "custom_emoji"},
 			listeners: {"listeners"},
 		} {
