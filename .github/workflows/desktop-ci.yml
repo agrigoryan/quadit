@@ -135,13 +135,13 @@ jobs:
       - name: End-to-end
         working-directory: desktop
         run: pnpm e2e
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: desktop-onboarding-screens
           path: desktop/onboarding-screens
           if-no-files-found: warn
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: desktop-e2e-results
@@ -184,13 +184,13 @@ jobs:
       - name: End-to-end, the part for Windows
         working-directory: desktop
         run: pnpm exec playwright test test/e2e/windows.spec.ts
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: desktop-onboarding-screens-windows
           path: desktop/onboarding-screens
           if-no-files-found: warn
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: desktop-e2e-results-windows
