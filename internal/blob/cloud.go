@@ -117,16 +117,26 @@ func (c *cloud) Check(ctx context.Context) error {
 	return nil
 }
 
-// Put writes everything read from r under key.
+// Put writes everything read from r under key. A read that fails partway
+// stores nothing: the write is called off before it is closed, as closing
+// it would keep what was written so far.
 func (c *cloud) Put(ctx context.Context, key string, r io.Reader, contentType string) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	w, err := c.b.NewWriter(ctx, c.prefix+key, &gcblob.WriterOptions{ContentType: contentType})
 	if err != nil {
 		return err
 	}
 	if _, err := io.Copy(w, r); err != nil {
+		cancel()
 		return errors.Join(err, w.Close())
 	}
 	return w.Close()
+}
+
+// copyKey copies src to dst within the bucket, by the cloud itself.
+func (c *cloud) copyKey(ctx context.Context, dst, src string) error {
+	return c.b.Copy(ctx, c.prefix+dst, c.prefix+src, nil)
 }
 
 // Open reads key, with the time it was last written.
@@ -310,6 +320,11 @@ func (u Unusable) Open(context.Context, string) (io.ReadSeekCloser, time.Time, e
 // with the media type typeOf gives its key, or, where that is "", the one
 // its first bytes say. It returns how many files it moved; a file whose
 // copy is not whole stays where it was, and the move stops there.
+//
+// A copy is written under a working key (movingPrefix) and checked there,
+// then put under its own key whole: a store that looks in the new place
+// first never serves one that is not whole, and the move never removes a
+// file under its own key, where another may have put a good one since.
 func Move(ctx context.Context, from, to Store, typeOf func(key string) string) (int, error) {
 	sizes := map[string]int64{}
 	var keys []string
@@ -318,20 +333,8 @@ func Move(ctx context.Context, from, to Store, typeOf func(key string) string) (
 	}
 	moved := 0
 	for _, k := range keys {
-		sum, err := copyOne(ctx, from, to, k, typeOf(k))
-		if err != nil {
-			return moved, fmt.Errorf("copy %s: %w", k, err)
-		}
-		size, stored, err := describe(ctx, to, k)
-		if err != nil {
-			return moved, fmt.Errorf("check %s: %w", k, err)
-		}
-		if size != sizes[k] || stored != nil && !bytes.Equal(stored, sum) {
-			// Taken away, or a store that looks there first serves it.
-			if err := to.Delete(ctx, k); err != nil {
-				return moved, fmt.Errorf("check %s: the copy is not the file, and removing it failed (%w); remove %s from the new store by hand", k, err, k)
-			}
-			return moved, fmt.Errorf("check %s: the copy is not the file (%d bytes of %d, or another checksum); the copy was removed and the file is left where it was", k, size, sizes[k])
+		if err := moveOne(ctx, from, to, k, sizes[k], typeOf(k)); err != nil {
+			return moved, err
 		}
 		if err := from.Delete(ctx, k); err != nil {
 			return moved, err
@@ -341,9 +344,42 @@ func Move(ctx context.Context, from, to Store, typeOf func(key string) string) (
 	return moved, nil
 }
 
-// copyOne copies key from one store to the other, as contentType or, when
-// that is "", as what its first bytes are, and returns its MD5.
-func copyOne(ctx context.Context, from, to Store, key, contentType string) ([]byte, error) {
+// movingPrefix is where Move writes a copy before it is checked.
+const movingPrefix = ".moving/"
+
+// moveOne copies key, of size bytes, to its working key in to, checks it
+// there, and puts it under key.
+func moveOne(ctx context.Context, from, to Store, key string, size int64, contentType string) error {
+	working := movingPrefix + key
+	defer to.Delete(context.WithoutCancel(ctx), working) //nolint:errcheck // one left is only space, and is written over by the next try
+	sum, err := copyOne(ctx, from, to, key, working, contentType)
+	if err != nil {
+		return fmt.Errorf("copy %s: %w", key, err)
+	}
+	got, stored, err := describe(ctx, to, working)
+	if err != nil {
+		return fmt.Errorf("check %s: %w", key, err)
+	}
+	if got != size || stored != nil && !bytes.Equal(stored, sum) {
+		return fmt.Errorf("check %s: the copy is not the file (%d bytes of %d, or another checksum); the file is left where it was", key, got, size)
+	}
+	if c, ok := to.(interface {
+		copyKey(ctx context.Context, dst, src string) error
+	}); ok {
+		err = c.copyKey(ctx, key, working)
+	} else {
+		// A store that cannot copy by itself (the disk) puts a file whole.
+		_, err = copyOne(ctx, to, to, working, key, contentType)
+	}
+	if err != nil {
+		return fmt.Errorf("put %s in place: %w", key, err)
+	}
+	return nil
+}
+
+// copyOne copies key from one store to dst in the other, as contentType
+// or, when that is "", as what its first bytes are, and returns its MD5.
+func copyOne(ctx context.Context, from, to Store, key, dst, contentType string) ([]byte, error) {
 	r, _, err := from.Open(ctx, key)
 	if err != nil {
 		return nil, err
@@ -363,7 +399,7 @@ func copyOne(ctx context.Context, from, to Store, key, contentType string) ([]by
 	// MD5, as that is the checksum the stores keep; it checks a copy, and
 	// secures nothing.
 	sum := md5.New()
-	if err := to.Put(ctx, key, io.TeeReader(r, sum), contentType); err != nil {
+	if err := to.Put(ctx, dst, io.TeeReader(r, sum), contentType); err != nil {
 		return nil, err
 	}
 	return sum.Sum(nil), nil

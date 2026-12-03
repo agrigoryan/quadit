@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/container"
+	gcblob "gocloud.dev/blob"
 	"gocloud.dev/blob/memblob"
 )
 
@@ -215,10 +217,79 @@ func TestAMoveKeepsWhatItCopies(t *testing.T) {
 	} else {
 		r.Close()
 	}
-	// The bad copy is not left under the key, where a store that looks in
-	// the new place first would serve it.
+	// The bad copy never reaches the key, where a store that looks in the
+	// new place first would serve it, and the move removes no file there:
+	// one put there meanwhile is good.
 	if ok, err := b.Exists(ctx, "ws/long"); err != nil || ok {
-		t.Fatalf("the copy cut short is left in the new store (%v)", err)
+		t.Fatalf("the copy cut short reached the key (%v)", err)
+	}
+	disk.Put(ctx, "ws/other", strings.NewReader(strings.Repeat("y", 1000)), "")
+	watched := &deletes{Store: cutShort{cloud}}
+	if _, err := Move(ctx, disk, watched, func(string) string { return "" }); err == nil {
+		t.Fatal("a copy cut short was taken as the file")
+	}
+	for _, key := range watched.keys {
+		if !strings.HasPrefix(key, ".moving/") {
+			t.Fatalf("the move removed %s from the new store", key)
+		}
+	}
+	if left := keysIn(t, b); slices.ContainsFunc(left, func(k string) bool { return strings.HasPrefix(k, ".moving/") }) {
+		t.Fatalf("working copies left: %v", left)
+	}
+}
+
+// deletes is a store that writes down the keys removed from it.
+type deletes struct {
+	Store
+	keys []string
+}
+
+func (d *deletes) Delete(ctx context.Context, key string) error {
+	d.keys = append(d.keys, key)
+	return d.Store.Delete(ctx, key)
+}
+
+// keysIn lists a bucket's keys.
+func keysIn(t *testing.T, b *gcblob.Bucket) []string {
+	t.Helper()
+	var keys []string
+	it := b.List(nil)
+	for {
+		obj, err := it.Next(context.Background())
+		if errors.Is(err, io.EOF) {
+			return keys
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		keys = append(keys, obj.Key)
+	}
+}
+
+// failsMidway is a reader that gives some bytes and then an error.
+type failsMidway struct{ n int }
+
+func (f *failsMidway) Read(p []byte) (int, error) {
+	if f.n == 0 {
+		return 0, errors.New("the reader failed midway")
+	}
+	n := min(len(p), f.n)
+	f.n -= n
+	return n, nil
+}
+
+// TestACloudPutWhoseReaderFailsStoresNothing: a file whose reading fails
+// partway is not kept in a cloud store cut short.
+func TestACloudPutWhoseReaderFailsStoresNothing(t *testing.T) {
+	ctx := context.Background()
+	b := memblob.OpenBucket(nil)
+	defer b.Close()
+	cloud := FromBucket(b, "s3", "")
+	if err := cloud.Put(ctx, "ws/cut", &failsMidway{n: 100}, "text/plain"); err == nil {
+		t.Fatal("a put whose reader failed succeeded")
+	}
+	if ok, err := b.Exists(ctx, "ws/cut"); err != nil || ok {
+		t.Fatalf("a cut file was stored (%v)", err)
 	}
 }
 
