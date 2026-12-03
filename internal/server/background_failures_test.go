@@ -348,7 +348,9 @@ func TestAGitHubSyncOutlivesABriefOutage(t *testing.T) {
 			t.Fatal(err)
 		}
 		fired := st.faults.arm(fault{op: "update", table: "integrations", times: 1,
-			match: func(set map[string]any, where []store.Cond) bool { return set["last_sync_at"] != nil && idIs(in)(set, where) }})
+			match: func(set map[string]any, where []store.Cond) bool {
+				return set["last_sync_at"] != nil && idIs(in)(set, where)
+			}})
 		s.call(t, s.owner, "", "POST", w+"/integrations/"+in+"/sync", nil, 200, nil)
 		if fired() != 1 || integration().LastSyncAt == 0 {
 			t.Fatalf("fault fired %d times; the sync was not remembered", fired())
