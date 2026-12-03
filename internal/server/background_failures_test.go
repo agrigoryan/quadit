@@ -649,7 +649,9 @@ func TestAnEventTheDispatcherPanicsOnLeavesNoHalfOfItsDeliveries(t *testing.T) {
 		t.Fatalf("the event the dispatcher panicked on reached %d of its %d webhooks", n, len(hooks))
 	}
 	// Nor do its rules run: the next task's rule tells, the first's does not.
-	inbox := func() string { return s.call(t, nil, coordinator, "GET", "/api/v1/w/-/inbox?format=text&all=1", nil, 200, nil) }
+	inbox := func() string {
+		return s.call(t, nil, coordinator, "GET", "/api/v1/w/-/inbox?format=text&all=1", nil, 200, nil)
+	}
 	eventually(t, "the rule to tell of the next task", func() bool { return strings.Contains(inbox(), "SVA-2") })
 	if got := inbox(); strings.Contains(got, "SVA-1 ") {
 		t.Fatalf("a rule ran for the event the dispatcher panicked on: %s", got)
