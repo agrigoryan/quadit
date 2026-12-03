@@ -18,18 +18,19 @@ WHERE revoked_at IS NULL AND created_by <> user_id AND (
 -- sent, and its events carried them: a secret's value, a webhook's or an
 -- integration's secret with them. From this version it keeps a keyed
 -- digest of each. Those of before are blanked, in whatever case their
--- names were sent: an approval still open for one no longer matches its
+-- names were sent (with the long s and the Kelvin sign Go's decoder reads
+-- as s and k): an approval still open for one no longer matches its
 -- change, and is asked again. The audit log blanked those names only as
 -- written in lower case; the others are blanked now.
 UPDATE decisions SET action_args = (SELECT json_group_object(j.key, CASE
-        WHEN lower(j.key) = (CASE decisions.action WHEN 'secret.set' THEN 'value' ELSE 'secret' END) AND j.type <> 'null' AND NOT (j.type = 'text' AND j.atom = '') THEN '•••'
+        WHEN lower(replace(replace(j.key, 'ſ', 's'), 'K', 'k')) = (CASE decisions.action WHEN 'secret.set' THEN 'value' ELSE 'secret' END) AND j.type <> 'null' AND NOT (j.type = 'text' AND j.atom = '') THEN '•••'
         WHEN j.type IN ('true', 'false', 'null') THEN json(j.type)
         WHEN j.type IN ('object', 'array') THEN json(j.value)
         ELSE j.value END)
     FROM json_each(decisions.action_args) j)
 WHERE action IN ('secret.set', 'webhook.create', 'webhook.update', 'integration.create', 'integration.update') AND json_valid(action_args) AND json_type(action_args) = 'object';
 UPDATE events SET data = json_set(data, '$.row.action_args', json((SELECT json_group_object(j.key, CASE
-        WHEN lower(j.key) = (CASE json_extract(events.data, '$.row.action') WHEN 'secret.set' THEN 'value' ELSE 'secret' END) AND j.type <> 'null' AND NOT (j.type = 'text' AND j.atom = '') THEN '•••'
+        WHEN lower(replace(replace(j.key, 'ſ', 's'), 'K', 'k')) = (CASE json_extract(events.data, '$.row.action') WHEN 'secret.set' THEN 'value' ELSE 'secret' END) AND j.type <> 'null' AND NOT (j.type = 'text' AND j.atom = '') THEN '•••'
         WHEN j.type IN ('true', 'false', 'null') THEN json(j.type)
         WHEN j.type IN ('object', 'array') THEN json(j.value)
         ELSE j.value END)
@@ -39,7 +40,7 @@ WHERE entity_type = 'decision' AND json_valid(data) AND json_extract(data, '$.ro
 UPDATE events SET data = json_set(data, '$.row.action_args', '•••')
 WHERE entity_type = 'decision' AND json_valid(data) AND json_extract(data, '$.row.action') LIKE 'decision.%' AND json_type(data, '$.row.action_args') IS NOT NULL;
 UPDATE audit_log SET data = (SELECT json_group_object(j.key, CASE
-        WHEN lower(j.key) IN ('secret', 'value', 'password', 'token', 'credentials', 'private_key') AND j.type <> 'null' AND NOT (j.type = 'text' AND j.atom = '') THEN '•••'
+        WHEN lower(replace(replace(j.key, 'ſ', 's'), 'K', 'k')) IN ('secret', 'value', 'password', 'token', 'credentials', 'private_key') AND j.type <> 'null' AND NOT (j.type = 'text' AND j.atom = '') THEN '•••'
         WHEN j.type IN ('true', 'false', 'null') THEN json(j.type)
         WHEN j.type IN ('object', 'array') THEN json(j.value)
         ELSE j.value END)

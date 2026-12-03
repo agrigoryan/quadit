@@ -259,6 +259,7 @@ func TestUpgradeBlanksTheSecretsAnApprovalKept(t *testing.T) {
 				`{"name":"K","value":""}`:                                                     `{"name":"K","value":""}`,
 				`{"id":"SVA-1","secret":"not one"}`:                                           `{"id":"SVA-1","secret":"not one"}`,
 				`{"task":"SVA-1","action":"secret.set","args":{"name":"K","value":"nested"}}`: `"•••"`,
+				`{"name":"out","url":"https://example.com/h","ſecret":"whsec"}`:               `{"name":"out","url":"https://example.com/h","ſecret":"•••"}`,
 			}
 			actions := map[string]string{
 				`{"name":"K","value":"v4lue","hosts":["a.example.com"]}`:                      "secret.set",
@@ -267,6 +268,7 @@ func TestUpgradeBlanksTheSecretsAnApprovalKept(t *testing.T) {
 				`{"name":"K","value":""}`:                                                     "secret.set",
 				`{"id":"SVA-1","secret":"not one"}`:                                           "task.delete",
 				`{"task":"SVA-1","action":"secret.set","args":{"name":"K","value":"nested"}}`: "decision.open",
+				`{"name":"out","url":"https://example.com/h","ſecret":"whsec"}`:               "webhook.create",
 			}
 			decisions, events := map[string]string{}, map[int64]string{}
 			for args, want := range kept {
@@ -289,6 +291,7 @@ func TestUpgradeBlanksTheSecretsAnApprovalKept(t *testing.T) {
 			audit("webhook.create", `{"name":"out","Secret":"whsec","url":"https://example.com/h"}`, `{"name":"out","Secret":"•••","url":"https://example.com/h"}`)
 			audit("secret.set", `{"name":"K","VALUE":"v4lue"}`, `{"name":"K","VALUE":"•••"}`)
 			audit("setting.changed", `{"Value":true}`, `{"Value":true}`)
+			audit("integration.create", `{"kind":"github","toKen":"gh-plain"}`, `{"kind":"github","toKen":"•••"}`)
 
 			upgrade(t, st)
 
