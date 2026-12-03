@@ -46,12 +46,18 @@ func consentOptions(t *testing.T, s *site, hc *http.Client) (offered map[string]
 // page, and gives how to trade the code for a pair, expecting want.
 func consentFlow(t *testing.T, s *site, hc *http.Client) (offered map[string]string, approve func(as string) (exchange func(want int, out *oauthGrant))) {
 	t.Helper()
+	return consentFlowProving(t, s, hc, "a-long-random-verifier-string-for-pkce-0123456789")
+}
+
+// consentFlowProving is consentFlow whose client proves its code with
+// verifier.
+func consentFlowProving(t *testing.T, s *site, hc *http.Client, verifier string) (offered map[string]string, approve func(as string) (exchange func(want int, out *oauthGrant))) {
+	t.Helper()
 	redirect := "http://localhost:9999/callback"
 	var cl struct {
 		ID string `json:"client_id"`
 	}
 	s.call(t, nil, "", "POST", "/oauth/register", M{"client_name": "C", "redirect_uris": []string{redirect}}, 201, &cl)
-	verifier := "a-long-random-verifier-string-for-pkce-0123456789"
 	sum := sha256.Sum256([]byte(verifier))
 	page, err := hc.Get(s.url + "/oauth/authorize?" + url.Values{"response_type": {"code"}, "client_id": {cl.ID}, "redirect_uri": {redirect},
 		"code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}}.Encode())
@@ -195,7 +201,7 @@ func TestAClientIsSentBackOnlyToTheWebOrItsOwnApp(t *testing.T) {
 	s.call(t, nil, "", "POST", "/oauth/register", M{"client_name": "Cursor", "redirect_uris": []string{app, "https://cursor.example/cb", "http://localhost:4567/cb"}}, 201, &cl)
 	authorize := func(method string) *http.Response {
 		t.Helper()
-		q := url.Values{"response_type": {"code"}, "client_id": {cl.ID}, "redirect_uri": {app}, "code_challenge": {"x"}}
+		q := url.Values{"response_type": {"code"}, "client_id": {cl.ID}, "redirect_uri": {app}, "code_challenge": {"E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGW3Sj4o4Q"}}
 		if method != "" {
 			q.Set("code_challenge_method", method)
 		}
@@ -323,4 +329,39 @@ func TestACodeIsTradedOnlyWhileItsPersonStands(t *testing.T) {
 			t.Fatalf("%d pairs were issued (%v)", n, err)
 		}
 	})
+}
+
+// TestAClientProvesItsCodeWithAVerifierOfTheRightShape: a challenge that is
+// not a SHA-256 in base64url is refused at the start, and a code is traded
+// only for a verifier of 43 to 128 of the characters RFC 7636 allows, so
+// one made from an empty verifier (or none sent) never passes.
+func TestAClientProvesItsCodeWithAVerifierOfTheRightShape(t *testing.T) {
+	t.Parallel()
+	s := newSite(t, testdb.SQLite(t))
+	redirect := "http://localhost:4567/cb"
+	var cl struct {
+		ID string `json:"client_id"`
+	}
+	s.call(t, nil, "", "POST", "/oauth/register", M{"client_name": "Native", "redirect_uris": []string{redirect}}, 201, &cl)
+	for _, challenge := range []string{"x", strings.Repeat("A", 44), strings.Repeat("A", 42) + "+"} {
+		q := url.Values{"response_type": {"code"}, "client_id": {cl.ID}, "redirect_uri": {redirect}, "code_challenge": {challenge}, "code_challenge_method": {"S256"}}
+		resp, err := s.owner.Get(s.url + "/oauth/authorize?" + q.Encode())
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("the challenge %q was taken: %d", challenge, resp.StatusCode)
+		}
+	}
+	for _, verifier := range []string{"", "short", strings.Repeat("a", 129), strings.Repeat("a", 42) + " "} {
+		offered, approve := consentFlowProving(t, s, s.owner, verifier)
+		var self string
+		for label, value := range offered {
+			if strings.HasSuffix(label, "(yourself)") {
+				self = value
+			}
+		}
+		approve(self)(http.StatusBadRequest, nil)
+	}
 }

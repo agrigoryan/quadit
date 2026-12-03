@@ -12,6 +12,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -245,6 +246,9 @@ func (s *Server) handleShowConsentPage(x *c) error {
 	if q.Get("response_type") != "code" || q.Get("code_challenge") == "" || (q.Get("code_challenge_method") != "S256" && q.Get("code_challenge_method") != "") {
 		return errBad("this server takes response_type=code with a S256 code_challenge")
 	}
+	if !pkceChallenge.MatchString(q.Get("code_challenge")) {
+		return errBad("code_challenge is a SHA-256 in unpadded base64url, 43 characters (RFC 7636)")
+	}
 	if appRedirect(q.Get("redirect_uri")) && q.Get("code_challenge_method") != "S256" {
 		return errBad("a client sent back to its app's own scheme sends code_challenge_method=S256")
 	}
@@ -457,6 +461,10 @@ func (s *Server) handleIssueOAuthToken(w http.ResponseWriter, r *http.Request) {
 			fail("server_error", "the code could not be read")
 			return
 		}
+		if !pkceVerifier.MatchString(form.Get("code_verifier")) {
+			fail("invalid_grant", "code_verifier is 43 to 128 letters, digits and - . _ ~ (RFC 7636)")
+			return
+		}
 		sum := sha256.Sum256([]byte(form.Get("code_verifier")))
 		if req.ClientID != form.Get("client_id") || req.RedirectURI != form.Get("redirect_uri") || base64.RawURLEncoding.EncodeToString(sum[:]) != req.Challenge {
 			fail("invalid_grant", "the client, redirect URI or code verifier does not match the request")
@@ -552,3 +560,11 @@ func standsIn(ctx context.Context, tx store.Tx, userID string) (core.Member, boo
 	there, err = store.Find(ctx, tx, &self, store.Eq("user_id", userID), store.Null("removed_at"))
 	return self, there && self.SuspendedAt == 0, err
 }
+
+// The shapes RFC 7636 gives PKCE: an S256 challenge is a SHA-256 in
+// unpadded base64url, and a verifier 43 to 128 of its unreserved
+// characters, so none is empty or made of a guessable few.
+var (
+	pkceChallenge = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
+	pkceVerifier  = regexp.MustCompile(`^[A-Za-z0-9._~-]{43,128}$`)
+)

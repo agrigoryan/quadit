@@ -206,7 +206,7 @@ func TestMCPWithOAuth(t *testing.T) {
 			}
 		}
 		asAgent := func(as string) string {
-			ch := sha256.Sum256([]byte("verifier-two"))
+			ch := sha256.Sum256([]byte("the-second-verifier-long-enough-for-pkce-0123456789"))
 			page, _ := s.owner.Get(meta.Auth + "?" + url.Values{"client_id": {cl.ID}, "redirect_uri": {redirect}, "response_type": {"code"},
 				"code_challenge": {base64.RawURLEncoding.EncodeToString(ch[:])}, "code_challenge_method": {"S256"}}.Encode())
 			raw, _ := io.ReadAll(page.Body)
@@ -225,7 +225,7 @@ func TestMCPWithOAuth(t *testing.T) {
 			}
 			loc, _ := url.Parse(done.Header.Get("Location"))
 			tr, _ := http.PostForm(meta.Token, url.Values{"grant_type": {"authorization_code"}, "code": {loc.Query().Get("code")}, "client_id": {cl.ID},
-				"redirect_uri": {redirect}, "code_verifier": {"verifier-two"}})
+				"redirect_uri": {redirect}, "code_verifier": {"the-second-verifier-long-enough-for-pkce-0123456789"}})
 			var got struct {
 				Access string `json:"access_token"`
 			}
