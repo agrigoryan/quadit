@@ -48,14 +48,17 @@ func parse(repo string) error {
 	if name, _, ok := strings.Cut(repo, "::"); ok && name != "" && !strings.ContainsAny(name, "/:@[") {
 		return notTaken
 	}
-	if strings.Contains(repo, "://") {
+	if scheme, _, ok := strings.Cut(repo, "://"); ok {
+		// A folder on the server's disk, however its system writes a
+		// path: file://D:\docs.git on Windows is no URL to net/url.
+		if strings.EqualFold(scheme, "file") {
+			return nil
+		}
 		u, err := url.Parse(repo)
 		if err != nil {
 			return notTaken
 		}
 		switch strings.ToLower(u.Scheme) {
-		case "file":
-			return nil
 		case "https", "http":
 			// A source's address is shown to the workspace's members.
 			if u.User != nil {

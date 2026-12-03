@@ -21,6 +21,8 @@ func TestWhatARepositorysAddressMayBe(t *testing.T) {
 		"/srv/docs.git":                                true,
 		"docs.git":                                     true,
 		"file:///srv/docs.git":                         true,
+		`file://D:\tmp\origin.git`:                     true,
+		"FILE:///D:/tmp/origin.git":                    true,
 		`C:\docs`:                                      true,
 		"http://127.0.0.1:8080/internal":               true,
 		"git@10.0.0.7:docs.git":                        true,
