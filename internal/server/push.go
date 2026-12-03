@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ecdsa"
 	"net/url"
+	"slices"
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
@@ -132,10 +133,11 @@ func (s *Server) handleUnsubscribeFromPush(x *c) error {
 
 // handleSendTestNotification pushes a sample message to the caller's browsers.
 func (s *Server) handleSendTestNotification(x *c) error {
-	n, err := s.pushTo(x.ctx(), x.user.ID, pushMessage{Title: "Push works", Body: "This is what a notification looks like.", URL: "/"})
+	sent, err := s.pushTo(x.ctx(), x.user.ID, pushMessage{Title: "Push works", Body: "This is what a notification looks like.", URL: "/"}, nil)
 	if err != nil {
 		return err
 	}
+	n := len(sent)
 	if n == 0 {
 		have, err := s.st.Count(x.ctx(), "push_subscriptions", store.Eq("user_id", x.user.ID))
 		if err != nil {
@@ -158,21 +160,26 @@ type pushMessage struct {
 }
 
 // pushTo sends a message to the newest pushBrowsersEach browsers a person
-// turned push on in, and forgets browsers that have gone away. Only those
-// are read: more may be stored from before the cap, and each one sent to
-// is a request the server makes.
-func (s *Server) pushTo(ctx context.Context, userID string, msg pushMessage) (int, error) {
+// turned push on in, but those in skip (by subscription id), forgets
+// browsers that have gone away, and returns the ids of the subscriptions
+// the message reached. Only the newest are read: more may be stored from
+// before the cap, and each one sent to is a request the server makes.
+func (s *Server) pushTo(ctx context.Context, userID string, msg pushMessage, skip []string) ([]string, error) {
 	var subs []core.PushSubscription
 	newest := store.Q{Where: []store.Cond{store.Eq("user_id", userID)}, Order: "-created_at,-id", Limit: pushBrowsersEach}
-	if err := s.st.List(ctx, &subs, newest); err != nil || len(subs) == 0 {
-		return 0, err
+	if err := s.st.List(ctx, &subs, newest); err != nil {
+		return nil, err
+	}
+	subs = slices.DeleteFunc(subs, func(sub core.PushSubscription) bool { return slices.Contains(skip, sub.ID) })
+	if len(subs) == 0 {
+		return nil, nil
 	}
 	_, key, err := s.pushKey(ctx)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	payload := plainjson.Marshal(msg)
-	sent := 0
+	var sent []string
 	for _, sub := range subs {
 		status, err := webpush.Send(ctx, s.outbound, key, s.cfg.BaseURL, sub, payload)
 		switch {
@@ -184,7 +191,7 @@ func (s *Server) pushTo(ctx context.Context, userID string, msg pushMessage) (in
 				s.log.Warn("push: forgetting a browser that unsubscribed", "err", err)
 			}
 		case status >= 200 && status < 300:
-			sent++
+			sent = append(sent, sub.ID)
 		default:
 			s.log.Warn("push refused", "status", status)
 		}

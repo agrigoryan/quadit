@@ -208,20 +208,21 @@ type notifyPrefs struct {
 var importantNotes = map[string]bool{core.NoteAsked: true, core.NoteMentioned: true, core.NoteAssigned: true, core.NotePicked: true,
 	core.NoteUnclear: true, core.NoteWaitingOn: true, core.NoteResult: true}
 
-// notifyPayload is a notify job's payload: the inbox item, and whether a
-// try before this one pushed it already.
+// notifyPayload is a notify job's payload: the inbox item, and the
+// browsers (push subscription ids) a try before this one pushed it to.
 type notifyPayload struct {
-	ID     string `json:"id"`
-	Pushed bool   `json:"pushed,omitempty"`
+	ID       string   `json:"id"`
+	PushedTo []string `json:"pushed_to,omitempty"`
 }
 
 // jobNotify tells a person about an inbox item by push and mail, unless
 // they have already read it. An item or a person that is gone, a member
 // removed or suspended, or one who may not see the item any more is nothing
-// to tell; a read that fails is an error, and the job is tried again. A
-// push that went is written down in the job, so a mail tried again does
-// not push it again. A server stopped between sending and writing it down
-// sends it again on the next try: each is sent at least once.
+// to tell; a read that fails is an error, and the job is tried again. The
+// browsers a push reached are written down in the job, so a mail tried
+// again pushes only to those it did not. A server stopped between sending
+// and writing it down sends it again on the next try: each is sent at
+// least once.
 func (s *Server) jobNotify(ctx context.Context, j core.Job) error {
 	var p notifyPayload
 	if err := json.Unmarshal(j.Payload, &p); err != nil {
@@ -264,13 +265,13 @@ func (s *Server) jobNotify(ctx context.Context, j core.Job) error {
 	title := core.NoteHeadline(n.Type, actor.Name, n.Title)
 
 	// Tell by push and by mail, as the person chose.
-	if (prefs.Push == nil || *prefs.Push) && !p.Pushed {
-		sent, err := s.pushTo(ctx, u.ID, pushMessage{Title: title, Body: n.Snippet, URL: strings.TrimPrefix(link, s.cfg.BaseURL), Tag: n.TaskID + n.DocID})
+	if prefs.Push == nil || *prefs.Push {
+		sent, err := s.pushTo(ctx, u.ID, pushMessage{Title: title, Body: n.Snippet, URL: strings.TrimPrefix(link, s.cfg.BaseURL), Tag: n.TaskID + n.DocID}, p.PushedTo)
 		if err != nil {
 			s.log.Warn("push", "err", err)
 		}
-		if sent > 0 {
-			p.Pushed = true
+		if len(sent) > 0 {
+			p.PushedTo = append(p.PushedTo, sent...)
 			if _, err := s.st.Update(ctx, "jobs", map[string]any{"payload": plainjson.Marshal(p)}, store.Eq("id", j.ID)); err != nil {
 				s.log.Warn("push: that it went could not be written down; a mail tried again pushes it again", "err", err)
 			}
