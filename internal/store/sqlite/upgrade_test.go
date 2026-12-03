@@ -146,7 +146,7 @@ func TestACopysWorkingFileIsNoCopy(t *testing.T) {
 // TestCopiesMadeTogetherEachGetTheirOwnWorkingFile: two processes opening
 // one database to upgrade it (a command beside a starting server) each
 // write their copy to a file of their own, and neither fails for the
-// other's. A working file left long ago by a stop is removed.
+// other's.
 func TestCopiesMadeTogetherEachGetTheirOwnWorkingFile(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "quadit.sqlite")
@@ -157,14 +157,6 @@ func TestCopiesMadeTogetherEachGetTheirOwnWorkingFile(t *testing.T) {
 	defer st.Close()
 	cur, latest, _ := st.Pending(ctx)
 	snapshot := Before(path, latest)
-	stale := snapshot + ".1234.tmp"
-	if err := os.WriteFile(stale, []byte("left by a stop"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	long := time.Now().Add(-2 * time.Hour)
-	if err := os.Chtimes(stale, long, long); err != nil {
-		t.Fatal(err)
-	}
 	var wg sync.WaitGroup
 	for range 4 {
 		wg.Go(func() {
@@ -179,5 +171,78 @@ func TestCopiesMadeTogetherEachGetTheirOwnWorkingFile(t *testing.T) {
 	}
 	if left, _ := filepath.Glob(snapshot + "*.tmp"); len(left) > 0 {
 		t.Fatalf("left behind: %v", left)
+	}
+}
+
+// TestAStoppedCopysWorkingFileIsRemovedAtAnyStart: a working file a stop
+// left is removed at the next start once it is stale, though no upgrade
+// is due to make a copy; one that may be being written is left.
+func TestAStoppedCopysWorkingFileIsRemovedAtAnyStart(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "quadit.sqlite")
+	st, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	stale, fresh := Before(path, 30)+".1234.tmp", Before(path, 30)+".5678.tmp"
+	for _, name := range []string{stale, fresh} {
+		if err := os.WriteFile(name, []byte("left by a stop"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	long := time.Now().Add(-2 * time.Hour)
+	if err := os.Chtimes(stale, long, long); err != nil {
+		t.Fatal(err)
+	}
+	st, err = Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Fatalf("the stale working file is left: %v", err)
+	}
+	if _, err := os.Stat(fresh); err != nil {
+		t.Fatalf("a working file that may be being written was removed: %v", err)
+	}
+}
+
+// TestALateCopyDoesNotReplaceAGoodOne: of two processes copying before
+// the same upgrade, the one that publishes second (whose copy may be of
+// the database already upgraded) keeps the first's good copy and throws
+// its own away.
+func TestALateCopyDoesNotReplaceAGoodOne(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "quadit.sqlite")
+	st, err := OpenAt(ctx, path, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	snapshot, late := Before(path, 30), filepath.Join(dir, "late.tmp")
+	if err := st.Exec(ctx, "VACUUM INTO '"+snapshot+"'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Insert(ctx, core.Workspace{ID: id.New(), Slug: "games", Name: "Games", CreatedAt: 1, UpdatedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Exec(ctx, "VACUUM INTO '"+late+"'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := publishCopy(ctx, late, snapshot); err != nil {
+		t.Fatal(err)
+	}
+	kept, err := OpenAt(ctx, snapshot, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer kept.Close()
+	if n, err := kept.Count(ctx, "workspaces"); err != nil || n != 0 {
+		t.Fatalf("the good copy was replaced by the late one (%d workspaces, %v)", n, err)
+	}
+	if _, err := os.Stat(late); !os.IsNotExist(err) {
+		t.Fatalf("the late copy is left: %v", err)
 	}
 }

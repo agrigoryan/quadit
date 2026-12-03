@@ -187,6 +187,7 @@ func OpenAt(ctx context.Context, path string, upTo int) (*sqlstore.Store, error)
 		_ = db.Close() // the error that matters is the one above
 		return nil, fmt.Errorf("sqlite: open %s: %w", path, err)
 	}
+	removeStaleCopies(path)
 	// A version that cannot be read here is reported by MigrateTo, which
 	// reads it again.
 	if cur, latest, err := st.Pending(ctx); err == nil && cur > 0 && cur < latest {
@@ -213,7 +214,6 @@ func copyBeforeUpgrade(ctx context.Context, st *sqlstore.Store, path string, cur
 	if looksLikeOurs(ctx, snapshot) == nil {
 		return nil
 	}
-	removeStaleCopies(snapshot)
 	// Each process copying writes a file of its own: another opening the
 	// same database to upgrade it would find a shared one there, which
 	// VACUUM INTO refuses. The name is taken, then freed for VACUUM INTO.
@@ -232,10 +232,7 @@ func copyBeforeUpgrade(ctx context.Context, st *sqlstore.Store, path string, cur
 		err = syncFile(tmp)
 	}
 	if err == nil {
-		err = os.Rename(tmp, snapshot)
-	}
-	if err == nil {
-		err = syncDir(filepath.Dir(snapshot))
+		err = publishCopy(ctx, tmp, snapshot)
 	}
 	if err != nil {
 		return fmt.Errorf("sqlite: could not copy the database before upgrading it (%w); nothing was changed", err)
@@ -244,19 +241,43 @@ func copyBeforeUpgrade(ctx context.Context, st *sqlstore.Store, path string, cur
 	return nil
 }
 
-// removeStaleCopies removes the working files of copies to snapshot that
-// a stop left: untouched for an hour, as one being written now never is,
-// and the one name all copies shared before (".tmp" alone), which none
-// writes now.
-func removeStaleCopies(snapshot string) {
-	dir, base := filepath.Split(snapshot)
+// publishCopy puts the copy at tmp in place at snapshot, unless a good
+// copy is there already: another process upgrading the same database got
+// there first, and this one, made later, may be of the database it has
+// upgraded since. A copy there that is not good (cut short) is replaced.
+func publishCopy(ctx context.Context, tmp, snapshot string) error {
+	err := os.Link(tmp, snapshot)
+	if err != nil && looksLikeOurs(ctx, snapshot) == nil {
+		return os.Remove(tmp) // the good one stays
+	}
+	if err != nil {
+		// Cut short, or a file system without links: put in place by a
+		// rename, which replaces.
+		err = os.Rename(tmp, snapshot)
+	} else {
+		err = os.Remove(tmp)
+	}
+	if err != nil {
+		return err
+	}
+	return syncDir(filepath.Dir(snapshot))
+}
+
+// removeStaleCopies removes the working files of copies of the database
+// at path that a stop left: untouched for an hour, as one being written
+// now never is, and those of the one name all copies to a version shared
+// before ("<copy>.tmp"), which none writes now.
+func removeStaleCopies(path string) {
+	dir, base := filepath.Split(path)
 	entries, _ := os.ReadDir(filepath.Clean(dir)) // none read is none removed
 	for _, e := range entries {
-		if !strings.HasPrefix(e.Name(), base+".") || !strings.HasSuffix(e.Name(), ".tmp") {
+		name := e.Name()
+		if !strings.HasPrefix(name, base+".before-v") || !strings.HasSuffix(name, ".tmp") {
 			continue
 		}
-		if info, err := e.Info(); err == nil && (e.Name() == base+".tmp" || time.Since(info.ModTime()) > time.Hour) {
-			_ = os.Remove(filepath.Join(dir, e.Name())) // one left again is removed on the next upgrade
+		shared := copyVersion(strings.TrimSuffix(name, ".tmp")) > 0
+		if info, err := e.Info(); err == nil && (shared || time.Since(info.ModTime()) > time.Hour) {
+			_ = os.Remove(filepath.Join(dir, name)) // one left again is removed at the next start
 		}
 	}
 }
