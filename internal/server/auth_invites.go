@@ -393,7 +393,8 @@ func (s *Server) handleAcceptInvite(x *c) error {
 }
 
 // inviterStillMay refuses an invitation whose maker could not make it now:
-// gone from the workspace, suspended, or of a role below the one it gives.
+// gone from the workspace, suspended, of a role below the one it gives, or
+// reaching less than it gives, or only reading.
 // The member it adds is added as the engine itself, on the strength of the
 // invitation, so the maker's standing is what admits them.
 func (s *Server) inviterStillMay(ctx context.Context, db store.DB, inv core.Invite) error {
@@ -402,7 +403,7 @@ func (s *Server) inviterStillMay(ctx context.Context, db store.DB, inv core.Invi
 	if err != nil {
 		return err
 	}
-	if !there || m.SuspendedAt != 0 || !m.Role.AtLeast(core.RoleAdmin) || !m.Role.AtLeast(inv.Role) {
+	if !there || m.SuspendedAt != 0 || !m.Role.AtLeast(core.RoleAdmin) || !m.Role.AtLeast(inv.Role) || !m.Scope.Grants(inv.Scope) {
 		return &engine.Error{Code: engine.CodeNotFound, Message: "this invitation is no longer valid; ask for a new one"}
 	}
 	return nil

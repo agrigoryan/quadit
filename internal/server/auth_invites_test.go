@@ -163,6 +163,22 @@ func TestAnInvitationRefusedMakesNoAccountAndSpendsNoUse(t *testing.T) {
 			accept(t, stale, "Cy", 404)
 			noAccount(t, "Cy")
 		})
+		t.Run("when its maker reaches less now, or only reads", func(t *testing.T) {
+			s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+			s.change(t, s.owner, "", "project.create", M{"key": "OPS", "name": "Operations"})
+			token, _ := invite(t, s.owner)
+			ida := browser()
+			s.call(t, ida, "", "POST", "/api/v1/auth/invite/"+token, M{"name": "Ida", "email": "ida@example.com", "password": "another-long-password"}, 200, nil)
+			s.change(t, s.owner, "", "member.update", M{"id": "@ida", "role": "admin"})
+			for i, narrower := range []M{{"projects": []string{"SVA"}}, {"read_only": true}} {
+				s.change(t, s.owner, "", "member.update", M{"id": "@ida", "scope": nil})
+				wide, _ := invite(t, ida)
+				s.change(t, s.owner, "", "member.update", M{"id": "@ida", "scope": narrower})
+				name := []string{"Jo", "Kit"}[i]
+				accept(t, wide, name, 404)
+				noAccount(t, name)
+			}
+		})
 		t.Run("when it admits nobody", func(t *testing.T) {
 			s.change(t, s.owner, "", "project.create", M{"key": "ZZ", "name": "Gone soon"})
 			var p core.Project

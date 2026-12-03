@@ -131,6 +131,28 @@ type Scope struct {
 	NeedsApproval []string `json:"needs_approval,omitempty"`
 }
 
+// Grants reports whether a member with this scope may give a member
+// scope o: not if it only reads, nor if o reaches a project this one does
+// not. No scope, or one that names no projects, reaches every project.
+func (s *Scope) Grants(o *Scope) bool {
+	switch {
+	case s == nil:
+		return true
+	case s.ReadOnly:
+		return false
+	case len(s.Projects) == 0:
+		return true
+	case o == nil || len(o.Projects) == 0:
+		return false
+	}
+	for _, p := range o.Projects {
+		if !slices.Contains(s.Projects, p) {
+			return false
+		}
+	}
+	return true
+}
+
 // MayRead reports whether a member with this scope may read a project. No
 // scope, or one that names no projects, lets in every project; what belongs
 // to no project ("") is the workspace's, open to every member.
