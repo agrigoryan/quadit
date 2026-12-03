@@ -47,3 +47,36 @@ func TestAPageSharedInOneWorkspaceOpensNoEventOfAnother(t *testing.T) {
 		}
 	})
 }
+
+// TestAPageMadeAgainWithAnOldIdOpensNoEventOfTheOldOne: a private page
+// purged, and a page made later in the same workspace with its id and
+// shared, opens to its readers its own events only, not the old page's.
+func TestAPageMadeAgainWithAnOldIdOpensNoEventOfTheOldOne(t *testing.T) {
+	eachDB(t, func(t *testing.T, s *Store) {
+		ctx := context.Background()
+		must := func(err error) {
+			t.Helper()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		owner, reader, page, ws := id.New(), id.New(), id.New(), id.New()
+		must(s.Insert(ctx, core.User{ID: owner, Kind: "person", Name: "Owner", Email: owner + "@example.com", CreatedAt: 1, UpdatedAt: 1}))
+		must(s.Insert(ctx, core.User{ID: reader, Kind: "person", Name: "Reader", Email: reader + "@example.com", CreatedAt: 1, UpdatedAt: 1}))
+		must(s.Insert(ctx, core.Workspace{ID: ws, Slug: "w" + ws[len(ws)-8:], Name: "W", CreatedAt: 1, UpdatedAt: 1}))
+		for seq, audience := range map[int64]string{1: owner, 5: owner} {
+			must(s.Insert(ctx, core.Event{WorkspaceID: ws, Seq: seq, At: 1, ActorID: owner, ChangeID: id.New(), Type: "doc.updated",
+				EntityType: "doc", EntityID: page, ScopeType: "doc", ScopeID: page, AudienceID: audience}))
+		}
+		// The old page (seq 1) is gone; the new one is made at seq 5.
+		must(s.Insert(ctx, core.Doc{ID: page, WorkspaceID: ws, Kind: "page", Title: "Shared", OwnerID: owner, SharedWith: []string{reader},
+			Rank: "a", CreatedBy: owner, CreatedAt: 1, UpdatedAt: 1, CreatedSeq: 5}))
+		for name, db := range map[string]store.DB{"unbound": s, "bound": s.In(ws)} {
+			evs, err := db.Events(ctx, store.EventFilter{Viewer: reader})
+			must(err)
+			if len(evs) != 1 || evs[0].Seq != 5 {
+				t.Fatalf("%s: the reader sees %d events; want only the new page's", name, len(evs))
+			}
+		}
+	})
+}
