@@ -53,6 +53,9 @@ func (s *Server) Run(ctx context.Context) {
 	if err := s.sealPlainHookSecrets(ctx); err != nil {
 		s.log.Error("hook secrets kept from before they were sealed are not all sealed yet; they still sign, and are tried again at the next start", "err", err)
 	}
+	if err := s.eng.KeyOldHashes(ctx); err != nil {
+		s.log.Error("changes remembered before their hashes were keyed are not all keyed yet; a retry of them is still answered, and they are tried again at the next start", "err", err)
+	}
 	if err := s.settings.SealPlain(ctx); err != nil {
 		s.log.Error("settings kept from before they were sealed are not all sealed yet; they still work, and are tried again at the next start", "err", err)
 	}

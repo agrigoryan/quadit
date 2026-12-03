@@ -10,8 +10,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/id"
@@ -252,7 +254,7 @@ func (e *Engine) Permit(ctx context.Context, workspaceID string, actor Actor, ch
 // its id was used.
 func (b *batch) apply(ch Change) (*Result, error) {
 	h := handlers[ch.Type]
-	hash := argsHash(ch)
+	hash := b.e.keyedHash(argsHash(ch))
 	if res, dup, err := b.resent(ch, hash); dup || err != nil {
 		return res, err
 	}
@@ -332,7 +334,11 @@ func (b *batch) resent(ch Change, hash string) (res *Result, dup bool, err error
 	if !ok {
 		return nil, false, err
 	}
-	if prev.Type != ch.Type || prev.ArgsHash != hash || prev.ActorID != b.member.UserID {
+	same := prev.ArgsHash == hash
+	if !strings.HasPrefix(prev.ArgsHash, keyedMark) {
+		same = prev.ArgsHash == argsHash(ch) // remembered before hashes were keyed (keyedHash)
+	}
+	if prev.Type != ch.Type || !same || prev.ActorID != b.member.UserID {
 		return nil, false, conflictErr("change id %s was already used for a different change; use a new id", ch.ID)
 	}
 	return &Result{ChangeID: ch.ID, Type: ch.Type, Duplicate: true, FirstSeq: prev.FirstSeq, Seq: prev.LastSeq, Ref: prev.Ref, Key: prev.Key}, true, nil
@@ -478,6 +484,49 @@ func sameArgs(a, b json.RawMessage) bool {
 		return false
 	}
 	return reflect.DeepEqual(x, y)
+}
+
+// keyedMark starts a change's hash keyed with the install's secret
+// (keyedHash).
+const keyedMark = "k1:"
+
+// keyedHash is the hash a change is remembered by, to answer a retry: its
+// plain hash (argsHash) keyed with the install's secret, so that a copy of
+// the database cannot test guesses of a secret the change carried. An
+// engine without secrets (a test's) keeps the plain hash.
+func (e *Engine) keyedHash(plain string) string {
+	if e.secrets == nil {
+		return plain
+	}
+	return keyedMark + e.secrets.Digest("change args\n"+plain)
+}
+
+// KeyOldHashes keys the hashes of changes remembered before hashes were
+// keyed, of the change types that carry a secret (core.SecretArgs): the
+// only ones whose plain hash tells anything of a secret. Those are few
+// (an admin's vault, webhook and integration changes), so the pass is
+// short; it runs as the server starts, and a hash is written only where it
+// is still the one read. Other changes keep their plain hash, which a
+// retry is still compared with; the table keeps every change, so keying
+// them all would be a pass over every change ever made.
+func (e *Engine) KeyOldHashes(ctx context.Context) error {
+	if e.secrets == nil {
+		return nil
+	}
+	var old []core.AppliedChange
+	if err := e.st.List(ctx, &old, store.Where(store.In("type", slices.Sorted(maps.Keys(core.SecretArgs))))); err != nil {
+		return err
+	}
+	var errs []error
+	for _, ch := range old {
+		if strings.HasPrefix(ch.ArgsHash, keyedMark) {
+			continue
+		}
+		_, err := e.st.Update(ctx, "changes", map[string]any{"args_hash": e.keyedHash(ch.ArgsHash)},
+			store.Eq("workspace_id", ch.WorkspaceID), store.Eq("id", ch.ID), store.Eq("args_hash", ch.ArgsHash))
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
 }
 
 func argsHash(ch Change) string {

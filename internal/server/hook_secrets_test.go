@@ -9,8 +9,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
@@ -116,5 +118,61 @@ func TestHookSecretsAreKeptSealed(t *testing.T) {
 		if slices.Contains(legacy.signed(), false) {
 			t.Errorf("a delivery was not signed once its secret was sealed: %v", legacy.signed())
 		}
+	})
+}
+
+// TestAChangeIsRememberedByAKeyedHash: what a change id is remembered by,
+// to answer a retry, is a hash keyed with the install's secret, so a copy
+// of the database cannot test guesses of a secret a change carried. One
+// remembered before by a plain hash is keyed when the server starts, if
+// its change carries a secret; a retry of either is still answered as the
+// change it repeats.
+func TestAChangeIsRememberedByAKeyedHash(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		plainHash := func(typ, args string) string {
+			sum := sha256.Sum256([]byte(typ + "\n\n" + args))
+			return hex.EncodeToString(sum[:])
+		}
+		send := func(changeID, typ, args string, want int) {
+			t.Helper()
+			s.call(t, s.owner, "", "POST", w+"/changes", []byte(`{"id":"`+changeID+`","type":"`+typ+`","args":`+args+`}`), want, nil)
+		}
+		hashOf := func(changeID string) string {
+			t.Helper()
+			var ch core.AppliedChange
+			if err := st.Get(t.Context(), &ch, store.Eq("id", changeID)); err != nil {
+				t.Fatal(err)
+			}
+			return ch.ArgsHash
+		}
+		vault, label := `{"name":"K","value":"guessable"}`, `{"name":"bug"}`
+		now, before, plainBefore := id.New(), id.New(), id.New()
+		send(now, "secret.set", vault, 200)
+		if h := hashOf(now); h == plainHash("secret.set", vault) || !strings.HasPrefix(h, "k1:") {
+			t.Errorf("a change is remembered by %q", h)
+		}
+		send(now, "secret.set", vault, 200)
+
+		// Two remembered before this version, by the plain hash.
+		send(before, "secret.set", `{"name":"L","value":"guessable"}`, 200)
+		send(plainBefore, "label.create", label, 200)
+		for changeID, hash := range map[string]string{before: plainHash("secret.set", `{"name":"L","value":"guessable"}`), plainBefore: plainHash("label.create", label)} {
+			if _, err := st.Update(t.Context(), "changes", M{"args_hash": hash}, store.Eq("id", changeID)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		secondServer(t, st)
+		deadline := time.Now().Add(5 * time.Second)
+		for !strings.HasPrefix(hashOf(before), "k1:") {
+			if time.Now().After(deadline) {
+				t.Fatalf("a change with a secret is still remembered by %q", hashOf(before))
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		send(before, "secret.set", `{"name":"L","value":"guessable"}`, 200)
+		send(plainBefore, "label.create", label, 200)
+		send(before, "secret.set", `{"name":"L","value":"another"}`, 409)
 	})
 }
