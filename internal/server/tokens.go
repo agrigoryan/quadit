@@ -74,11 +74,21 @@ func (s *Server) handleCreateToken(x *c) error {
 	if b.ExpiresDays > 0 {
 		info.ExpiresAt = now.AddDate(0, 0, b.ExpiresDays).UnixMilli()
 	}
-	// Stored only while its maker still stands, in a write a removal,
-	// suspension or disable waits for, or that waits for them.
+	// Stored only while its maker still stands, and still may make it as
+	// they are now (a demotion, or a change to the agent, may have come
+	// since the checks above), in a write a removal, suspension, disable or
+	// role change waits for, or that waits for it.
 	err = s.st.Write(x.ctx(), x.ws.ID, func(tx store.Tx) error {
-		if _, stands, err := standsIn(x.ctx(), tx, x.member.UserID); err != nil || !stands {
+		self, stands, err := standsIn(x.ctx(), tx, x.member.UserID)
+		if err != nil || !stands {
 			return cmp.Or(err, errForbidden("you may no longer act in this workspace"))
+		}
+		var target core.Member
+		if there, err := store.Find(x.ctx(), tx, &target, store.Eq("user_id", m.UserID), store.Null("removed_at")); err != nil || !there || target.SuspendedAt != 0 {
+			return cmp.Or(err, errForbidden("@%s no longer works in this workspace", m.Handle))
+		}
+		if err := x.mayStillMakeToken(self, target, b, scopes); err != nil {
+			return err
 		}
 		return tx.Insert(x.ctx(), info)
 	})
@@ -87,6 +97,31 @@ func (s *Server) handleCreateToken(x *c) error {
 	}
 	s.audit(x.r, x.ws.ID, x.user, "token.created", "token", info.ID, map[string]string{"for": m.Handle, "scopes": info.Scopes})
 	return x.json(201, map[string]any{"token": token, "info": info, "note": "this is the only time the token is shown"})
+}
+
+// mayStillMakeToken refuses a token the caller, as self is now, may no
+// longer make for target as it is now, or would now make with other
+// scopes than asked: the checks of handleCreateToken, made again in the
+// write that stores it.
+func (x *c) mayStillMakeToken(self, target core.Member, b tokenBody, scopes []string) error {
+	now := *x
+	now.member = self
+	if err := mayMakeTokenFor(&now, target); err != nil {
+		return err
+	}
+	if target.UserID != self.UserID && !b.ReadOnly {
+		if err := now.mayWrite(); err != nil {
+			return errForbidden("you may only read here, so a token you make for @%s is read-only: ask for read_only", target.Handle)
+		}
+	}
+	again, err := tokenScopes(&now, now.resolver(now.ctx()), b)
+	if err != nil {
+		return err
+	}
+	if !slices.Equal(again, scopes) {
+		return errForbidden("what you may do here changed while the token was made; ask for it again")
+	}
+	return nil
 }
 
 // mayMakeTokenFor refuses a token the caller may not make for member m.
