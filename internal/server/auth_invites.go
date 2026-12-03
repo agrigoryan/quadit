@@ -376,7 +376,7 @@ func (s *Server) handleAcceptInvite(x *c) error {
 			if err := insertPerson(ctx, tx, u); err != nil {
 				return err
 			}
-			if err := s.storeSession(x, tx, sess); err != nil {
+			if err := s.storeSession(ctx, x, tx, sess); err != nil {
 				return err
 			}
 		}

@@ -160,7 +160,7 @@ func (s *Server) startSession(x *c, u core.User, twoStep bool) error {
 	if err != nil {
 		return err
 	}
-	if err := s.storeSession(x, s.st, sess); err != nil {
+	if err := s.storeSession(x.ctx(), x, s.st, sess); err != nil {
 		return err
 	}
 	s.giveSession(x, sess, token)
@@ -191,8 +191,7 @@ func (s *Server) newSession(x *c, u core.User, twoStep bool) (core.Session, stri
 }
 
 // storeSession writes a new session in db, ending the one this browser had.
-func (s *Server) storeSession(x *c, db store.DB, sess core.Session) error {
-	ctx := x.ctx()
+func (s *Server) storeSession(ctx context.Context, x *c, db store.DB, sess core.Session) error {
 	if ck, err := x.r.Cookie(sessionCookie); err == nil && ck.Value != "" {
 		if _, err := db.Update(ctx, "sessions", map[string]any{"revoked_at": time.Now().UnixMilli()}, store.Eq("token_hash", auth.Hash(ck.Value)), store.Null("revoked_at")); err != nil {
 			return err
