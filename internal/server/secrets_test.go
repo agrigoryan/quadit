@@ -1166,3 +1166,23 @@ func TestAnApprovalIsNotForAnotherDecision(t *testing.T) {
 		t.Errorf("an approval for opening another: %s", out)
 	}
 }
+
+// TestAnApprovalShowsAllButItsChangesSecrets: what an approval shows blanked
+// is a secret argument of its change, found by the change and the
+// argument's name; an argument that only looks like a kept secret (a
+// comment's text starting digest:v1:) is shown as sent, so an agent cannot
+// hide from its approver what it asks to do.
+func TestAnApprovalShowsAllButItsChangesSecrets(t *testing.T) {
+	t.Parallel()
+	s := newSite(t, testdb.SQLite(t))
+	s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+	s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Deploy"})
+	body := "digest:v1:and the rest of what this comment says"
+	s.change(t, s.owner, "", "decision.open", M{"task": "SVA-1", "kind": "approval", "action": "comment.create",
+		"args": M{"task": "SVA-1", "body": body}, "question": "May I post this?"})
+	for _, path := range []string{w + "/events?limit=500"} {
+		if out := s.call(t, s.owner, "", "GET", path, nil, 200, nil); !strings.Contains(out, body) {
+			t.Errorf("%s does not show the comment an approval is for as it is: %s", path, out)
+		}
+	}
+}

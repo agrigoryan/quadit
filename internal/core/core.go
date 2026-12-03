@@ -571,26 +571,45 @@ const DigestMark = "digest:v1:"
 // Blanked stands for a secret where it is shown.
 const Blanked = "•••"
 
+// SecretArgs are, by change type, the arguments that are secrets: an
+// approval for such a change keeps a keyed digest of each (DigestMark), and
+// shows each blanked. A name is matched in any case, as Go's JSON decoder
+// matches it to the change's field.
+var SecretArgs = map[string][]string{
+	"secret.set":         {"value"},
+	"webhook.create":     {"secret"},
+	"webhook.update":     {"secret"},
+	"integration.create": {"secret"},
+	"integration.update": {"secret"},
+}
+
+// IsSecretArg reports whether name is a secret argument of action
+// (SecretArgs).
+func IsSecretArg(action, name string) bool {
+	return slices.ContainsFunc(SecretArgs[action], func(s string) bool { return strings.EqualFold(name, s) })
+}
+
 // MarshalJSON writes a decision with the secret arguments of the change it
 // approves blanked (ShownArgs).
 func (d Decision) MarshalJSON() ([]byte, error) {
 	type plain Decision
 	shown := plain(d)
-	shown.ActionArgs = ShownArgs(d.ActionArgs)
+	shown.ActionArgs = ShownArgs(d.Action, d.ActionArgs)
 	return json.Marshal(shown)
 }
 
-// ShownArgs is a change's arguments kept by an approval as they are shown:
-// with each digest of a secret (DigestMark) blanked.
-func ShownArgs(raw json.RawMessage) json.RawMessage {
+// ShownArgs is the arguments of a change of type action, kept by an
+// approval, as they are shown: each secret one (IsSecretArg) that is not
+// empty blanked, whatever it holds, and nothing else, whatever it looks
+// like.
+func ShownArgs(action string, raw json.RawMessage) json.RawMessage {
 	var args map[string]json.RawMessage
-	if json.Unmarshal(raw, &args) != nil {
+	if len(SecretArgs[action]) == 0 || json.Unmarshal(raw, &args) != nil {
 		return raw
 	}
 	blanked := false
 	for k, v := range args {
-		var s string
-		if json.Unmarshal(v, &s) == nil && strings.HasPrefix(s, DigestMark) {
+		if s := string(v); IsSecretArg(action, k) && s != "null" && s != `""` {
 			args[k], blanked = json.RawMessage(`"`+Blanked+`"`), true
 		}
 	}

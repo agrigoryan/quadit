@@ -425,7 +425,7 @@ func (c *cx) checkApproval() error {
 	case approval.ActionUsedAt != 0:
 		need.Message = "that approval was already used; an approval covers one change, once. Ask again for this one"
 	case !c.approvedArgs(approval):
-		need.Message = "that approval was given for different arguments (" + string(core.ShownArgs(approval.ActionArgs)) + "); it covers that change and no other. Ask again for this one"
+		need.Message = "that approval was given for different arguments (" + string(core.ShownArgs(approval.Action, approval.ActionArgs)) + "); it covers that change and no other. Ask again for this one"
 	case approval.ApproverProjects == nil:
 		need.Message = "that approval was given before approvals kept which projects their giver could reach, so how far it reaches is unknown; ask again for this one"
 	default:

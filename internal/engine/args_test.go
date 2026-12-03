@@ -386,3 +386,22 @@ type openSecrets struct{}
 
 func (openSecrets) Seal(plain string) (string, error) { return plain, nil }
 func (openSecrets) Digest(plain string) string        { return plain }
+
+// TestEverySecretArgumentIsAnArgumentOfItsChange: the arguments core names
+// as secrets, which an approval keeps as digests and shows blanked, are
+// arguments of those changes, so none is missed by a typo or a rename.
+func TestEverySecretArgumentIsAnArgumentOfItsChange(t *testing.T) {
+	args := map[string][]string{}
+	for _, ci := range engine.Catalog() {
+		for _, a := range ci.Args {
+			args[ci.Type] = append(args[ci.Type], a.Name)
+		}
+	}
+	for action, names := range core.SecretArgs {
+		for _, name := range names {
+			if !slices.Contains(args[action], name) {
+				t.Errorf("%s has no argument %q", action, name)
+			}
+		}
+	}
+}

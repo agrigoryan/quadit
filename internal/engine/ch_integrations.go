@@ -23,7 +23,7 @@ type integrationArgs struct {
 	Config  Opt[json.RawMessage] `json:"config"`
 	// Secret is the service's token. It is stored encrypted, used by the
 	// server, and never returned.
-	Secret Opt[string] `json:"secret" quadit:"secret"`
+	Secret Opt[string] `json:"secret"`
 	Active Opt[bool]   `json:"active"`
 }
 
