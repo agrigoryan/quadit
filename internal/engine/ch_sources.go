@@ -102,7 +102,25 @@ func sourceCreate(c *cx, a sourceArgs) error {
 	if _, err := c.tx.Update(c.ctx, "docs", map[string]any{"source_id": src.ID}, store.Eq("id", src.RootDocID)); err != nil {
 		return err
 	}
-	return c.created(seq, "source", src.ID, place{scopeType: "doc", scopeID: src.RootDocID}, src)
+	where, audience, err := c.sourceSeenBy(src)
+	if err != nil {
+		return err
+	}
+	c.ref = src.ID
+	return c.emit(event{seq: seq, typ: "source.created", entity: "source", entityID: src.ID, place: where, audience: audience, data: core.EventData{Row: src}})
+}
+
+// sourceSeenBy is where a source's events go: in its root page, to those
+// who may see that page (its owner alone when it is private, its project's
+// members when it is in one), as the page's own events do. Its address and
+// its pages are that page's.
+func (c *cx) sourceSeenBy(src core.DocSource) (place, string, error) {
+	var root core.Doc
+	there, err := store.Find(c.ctx, c.tx, &root, store.Eq("id", src.RootDocID))
+	if err != nil || !there {
+		return place{scopeType: "doc", scopeID: src.RootDocID}, "", err
+	}
+	return inDoc(root), docAudience(root), nil
 }
 
 // sourceUpdate changes how a repository is mirrored. It refuses a new
@@ -152,7 +170,11 @@ func sourceUpdate(c *cx, a sourceArgs) error {
 		}
 		p.setText("write_mode", a.WriteMode, &src.WriteMode)
 	}
-	return c.save(p, target{table: "doc_sources", entity: "source", id: src.ID, place: place{scopeType: "doc", scopeID: src.RootDocID}})
+	where, audience, err := c.sourceSeenBy(src)
+	if err != nil {
+		return err
+	}
+	return c.save(p, target{table: "doc_sources", entity: "source", id: src.ID, place: where, audience: audience})
 }
 
 // sourceDelete stops mirroring a repository. The pages stay as ordinary pages.
@@ -164,7 +186,11 @@ func sourceDelete(c *cx, a idArgs) error {
 	if _, err := c.tx.Update(c.ctx, "docs", map[string]any{"source_id": "", "source_path": "", "source_hash": ""}, store.Eq("source_id", src.ID)); err != nil {
 		return err
 	}
-	return c.trash(target{table: "doc_sources", entity: "source", id: src.ID, place: place{scopeType: "doc", scopeID: src.RootDocID}})
+	where, audience, err := c.sourceSeenBy(src)
+	if err != nil {
+		return err
+	}
+	return c.trash(target{table: "doc_sources", entity: "source", id: src.ID, place: where, audience: audience})
 }
 
 // checkNewRepo refuses a source the repository address it now has, when it

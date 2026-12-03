@@ -660,3 +660,25 @@ func TestARepositoryTokenIsNeverShown(t *testing.T) {
 		}
 	})
 }
+
+// TestASourceUnderAPrivatePageIsOnlyInItsOwnersFeed: the events of a
+// repository source made under a private page (its making, a change, its
+// end) go only to who may see that page, as the page's own do: another
+// member's feed tells neither the source nor its address.
+func TestASourceUnderAPrivatePageIsOnlyInItsOwnersFeed(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		page := s.change(t, s.owner, "", "doc.create", M{"title": "Handbook drafts", "private": true})["ref"].(string)
+		src := s.change(t, s.owner, "", "source.create", M{"root": page, "repo": "https://github.com/acme/hidden-handbook.git"})["ref"].(string)
+		s.change(t, s.owner, "", "source.update", M{"id": src, "branch": "drafts"})
+		s.change(t, s.owner, "", "source.delete", M{"id": src})
+		bea, _ := s.invitedPerson(t)
+		if out := s.call(t, bea, "", "GET", w+"/events?limit=2000", nil, 200, nil); strings.Contains(out, src) || strings.Contains(out, "hidden-handbook") {
+			t.Errorf("another member's feed tells of a source under a private page: %s", out)
+		}
+		if out := s.call(t, s.owner, "", "GET", w+"/events?limit=2000&types=source.created,source.updated,source.deleted", nil, 200, nil); strings.Count(out, `"entity_id":"`+src+`"`) != 3 {
+			t.Errorf("the page's owner does not follow its source: %s", out)
+		}
+	})
+}
