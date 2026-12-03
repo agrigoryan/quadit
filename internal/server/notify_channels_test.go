@@ -83,4 +83,11 @@ func TestAnItemPushedIsNotPushedAgainWhenItsMailIsTriedAgain(t *testing.T) {
 	if got := pushed.Load(); got != 1 {
 		t.Fatalf("the item was pushed %d times", got)
 	}
+	// A worker that read the job before the push was written down runs it
+	// as it is now.
+	stale := core.Job{ID: n.ID, Kind: "notify", WorkspaceID: ws.ID, Payload: []byte(`{"id":"` + n.ID + `"}`), RunAt: now, CreatedAt: now}
+	s.runJob(ctx, "late reader", stale)
+	if got := pushed.Load(); got != 1 {
+		t.Fatalf("a stale read pushed the item again: %d pushes", got)
+	}
 }

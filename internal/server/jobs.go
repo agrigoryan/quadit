@@ -95,14 +95,22 @@ func (s *Server) runJobs(ctx context.Context, lane store.Cond) {
 // that holds the claim at the end records it: one whose claim was taken
 // over leaves the outcome to the worker that took it.
 func (s *Server) runJob(ctx context.Context, worker string, j core.Job) {
-	// Claimed only if no claim holds it now: its holder may have renewed
-	// one that had run out when it was read.
+	// Claimed only if it is due and no claim holds it now: since it was
+	// read, its holder may have renewed a claim that had run out, or put
+	// it off to be tried again later.
 	now := time.Now()
-	n, err := s.st.Update(ctx, "jobs", map[string]any{"claimed_by": worker, "claimed_until": now.Add(jobClaim).UnixMilli(), "attempts": j.Attempts + 1},
-		store.Eq("id", j.ID), store.Eq("attempts", j.Attempts), store.Null("done_at"),
+	tries := j.Attempts + 1 // this one counted
+	n, err := s.st.Update(ctx, "jobs", map[string]any{"claimed_by": worker, "claimed_until": now.Add(jobClaim).UnixMilli(), "attempts": tries},
+		store.Eq("id", j.ID), store.Eq("attempts", j.Attempts), store.Null("done_at"), store.Lte("run_at", now.UnixMilli()),
 		store.Either(store.Null("claimed_until"), store.Lte("claimed_until", now.UnixMilli())))
 	if err != nil || n != 1 {
 		return // another worker claimed it first, or the claim did not take: it is tried again
+	}
+	// Run as it is now, not as it was read: a try before may have changed
+	// its payload (what a notify job has told already).
+	if err := s.st.Get(ctx, &j, store.Eq("id", j.ID)); err != nil {
+		s.log.Warn("job: claimed but could not be read again; tried again once its claim runs out", "kind", j.Kind, "job", j.ID, "err", err)
+		return
 	}
 	run, ok := jobKinds[j.Kind]
 	var runErr error
@@ -117,11 +125,11 @@ func (s *Server) runJob(ctx context.Context, worker string, j core.Job) {
 	switch {
 	case runErr == nil:
 		set["done_at"], set["error"] = time.Now().UnixMilli(), ""
-	case j.Attempts+1 >= jobMaxTries || !ok:
+	case tries >= jobMaxTries || !ok:
 		set["done_at"], set["error"] = time.Now().UnixMilli(), oneLine(runErr.Error(), jobErrorSize)
 		s.log.Error("job gave up", "kind", j.Kind, "err", runErr)
 	default:
-		set["run_at"], set["error"] = time.Now().Add(backoff(j.Attempts+1)).UnixMilli(), oneLine(runErr.Error(), jobErrorSize)
+		set["run_at"], set["error"] = time.Now().Add(backoff(tries)).UnixMilli(), oneLine(runErr.Error(), jobErrorSize)
 	}
 	// A job that ran is recorded even when the server is stopping; one not
 	// recorded runs again when its claim runs out.

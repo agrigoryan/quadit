@@ -102,3 +102,28 @@ func TestAJobRenewedMeanwhileIsNotClaimedAgain(t *testing.T) {
 		t.Fatalf("the job is %+v: another worker claimed it from its holder", j)
 	}
 }
+
+// TestAJobReadBeforeItWasPutOffIsNotClaimed: a job read while due, and put
+// off since (tried, and to be tried again later), is not claimed on that
+// read before its new time.
+func TestAJobReadBeforeItWasPutOffIsNotClaimed(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := &Server{st: testdb.SQLite(t), log: slog.New(slog.DiscardHandler)}
+	now := time.Now()
+	read := core.Job{ID: id.New(), Kind: "no such kind", RunAt: now.UnixMilli(), Attempts: 1, CreatedAt: now.UnixMilli()}
+	if err := s.st.Insert(ctx, read); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.st.Update(ctx, "jobs", map[string]any{"run_at": now.Add(time.Hour).UnixMilli()}, store.Eq("id", read.ID)); err != nil {
+		t.Fatal(err)
+	}
+	s.runJob(ctx, "late reader", read)
+	var j core.Job
+	if err := s.st.Get(ctx, &j, store.Eq("id", read.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if j.ClaimedBy != "" || j.Attempts != 1 || j.DoneAt != 0 {
+		t.Fatalf("the job is %+v: it was claimed before its time", j)
+	}
+}
