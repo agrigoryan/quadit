@@ -143,7 +143,7 @@ func (s *Server) dispatch(ctx context.Context, ws core.Workspace) (int64, error)
 		break
 	}
 	for _, ev := range evs {
-		if !isNews(ev) {
+		if !isNews(ev) || skipped[ev.Seq] { // one skipped above has none of its reactions
 			continue
 		}
 		if err := recovered(func() error { return s.reactToNews(ctx, l, ev) }); errors.Is(err, errPanicked) {

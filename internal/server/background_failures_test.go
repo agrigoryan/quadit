@@ -626,6 +626,9 @@ func TestAnEventTheDispatcherPanicsOnLeavesNoHalfOfItsDeliveries(t *testing.T) {
 	s := newSite(t, st)
 	ctx := context.Background()
 	s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+	coordinator := s.agentToken(t, "coordinator")
+	s.change(t, s.owner, "", "rule.create", M{"name": "a new task to plan", "match": M{"event_types": []string{"task.created"}},
+		"action": M{"kind": "notify", "user_id": "@coordinator"}})
 	hooks := []string{s.tasksWebhook(t, st.Store, newReceiver(t, "").srv.URL), s.tasksWebhook(t, st.Store, newReceiver(t, "").srv.URL)}
 	calls := 0
 	fired := st.faults.arm(fault{op: "upsert", table: "webhook_deliveries", times: 1, panics: true,
@@ -644,5 +647,11 @@ func TestAnEventTheDispatcherPanicsOnLeavesNoHalfOfItsDeliveries(t *testing.T) {
 	eventually(t, "the next event to reach both webhooks", func() bool { return deliveries(store.Gt("seq", to)) >= len(hooks) })
 	if n := deliveries(store.Gte("seq", from), store.Lte("seq", to)); n != 0 {
 		t.Fatalf("the event the dispatcher panicked on reached %d of its %d webhooks", n, len(hooks))
+	}
+	// Nor do its rules run: the next task's rule tells, the first's does not.
+	inbox := func() string { return s.call(t, nil, coordinator, "GET", "/api/v1/w/-/inbox?format=text&all=1", nil, 200, nil) }
+	eventually(t, "the rule to tell of the next task", func() bool { return strings.Contains(inbox(), "SVA-2") })
+	if got := inbox(); strings.Contains(got, "SVA-1 ") {
+		t.Fatalf("a rule ran for the event the dispatcher panicked on: %s", got)
 	}
 }
