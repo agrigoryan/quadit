@@ -21,9 +21,6 @@ interface Identity {
 
 const builtIn: Record<string, string> = { google: "Google", github: "GitHub" };
 
-/** The page connecting is done from, as the desktop app opens it in the browser. */
-const ACCOUNT_PAGE = "/account/security";
-
 /** Sends the browser to the provider; it comes back to this page with the account connected. */
 function connect(provider: string) {
   const query = new URLSearchParams({ link: "1", next: window.location.pathname });
@@ -57,8 +54,9 @@ export function IdentitiesSection() {
           const open = providers.filter((p) => !identities.some((i) => i.provider === p.id));
           if (identities.length === 0 && open.length === 0) return <EmptyRow>{t("me.identities.none")}</EmptyRow>;
           // The desktop app opens a provider's page in the browser, where the sign-in this window started cannot
-          // finish: connecting is done in the browser.
+          // finish: connecting is done in the browser, on this same page (the only one with Connect).
           const app = window.quaditDesktop;
+          const here = window.location.pathname;
           return (
             <Rows>
               {identities.map((identity) => (
@@ -87,13 +85,11 @@ export function IdentitiesSection() {
                   sub={
                     app.openInBrowser
                       ? t("me.identities.inBrowser")
-                      : t("me.identities.inBrowserAt", { address: window.location.origin + ACCOUNT_PAGE })
+                      : t("me.identities.inBrowserAt", { address: window.location.origin + here })
                   }
                   actions={
                     app.openInBrowser && (
-                      <Button onClick={() => app.openInBrowser?.(ACCOUNT_PAGE)}>
-                        {t("me.identities.openBrowser")}
-                      </Button>
+                      <Button onClick={() => app.openInBrowser?.(here)}>{t("me.identities.openBrowser")}</Button>
                     )
                   }
                 />

@@ -29,19 +29,21 @@ describe("IdentitiesSection", () => {
     expect(screen.queryByText("Connect an account in your browser")).toBeNull();
   });
 
-  it("sends connecting to the browser in the desktop app", async () => {
+  it("sends connecting to the browser in the desktop app, on this same page", async () => {
+    window.history.replaceState(null, "", "/games/settings/me/security");
     const openInBrowser = vi.fn();
     window.quaditDesktop = { version: "1", notify: () => {}, setBadge: () => {}, openInBrowser };
     render(<IdentitiesSection />, { wrapper: WithQuery });
     await userEvent.click(await screen.findByRole("button", { name: "Open in browser" }));
-    expect(openInBrowser).toHaveBeenCalledWith("/account/security");
+    expect(openInBrowser).toHaveBeenCalledWith("/games/settings/me/security");
     expect(screen.queryByRole("button", { name: "Connect" })).toBeNull();
   });
 
   it("says where to connect in a desktop app that cannot open the browser", async () => {
+    window.history.replaceState(null, "", "/games/settings/me/security");
     window.quaditDesktop = { version: "1", notify: () => {}, setBadge: () => {} };
     render(<IdentitiesSection />, { wrapper: WithQuery });
-    expect(await screen.findByText(/account\/security in your browser/)).toBeTruthy();
+    expect(await screen.findByText(/games\/settings\/me\/security in your browser/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Connect" })).toBeNull();
   });
 });

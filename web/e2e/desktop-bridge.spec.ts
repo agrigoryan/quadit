@@ -9,10 +9,11 @@ import type { Browser, BrowserContext, Page } from "@playwright/test";
 import type { DesktopNotification, DesktopOutcome, DesktopRequest, DesktopSummary } from "../src/types/desktop";
 import { expect, invitedMember, test } from "./quadit";
 
-/** What the stand-in keeps: the summaries and notifications the page sent, and its request handler. */
+/** What the stand-in keeps: the summaries and notifications the page sent, the pages it opened, and its request handler. */
 interface StandIn {
   published: (DesktopSummary | null)[];
   notified: DesktopNotification[];
+  opened: string[];
   handler?: (r: DesktopRequest) => Promise<DesktopOutcome>;
 }
 
@@ -25,12 +26,13 @@ declare global {
 /** Puts the stand-in bridge on the page, or on every page of the browser, before it loads. */
 async function inTheApp(target: Page | BrowserContext) {
   await target.addInitScript(() => {
-    const standIn: StandIn = { published: [], notified: [] };
+    const standIn: StandIn = { published: [], notified: [], opened: [] };
     window.standIn = standIn;
     window.quaditDesktop = {
       version: "0.1.0",
       notify: (n) => void standIn.notified.push(n),
       setBadge: () => {},
+      openInBrowser: (path) => void standIn.opened.push(path),
       publish: (s) => void standIn.published.push(s),
       onRequest: (handler) => {
         standIn.handler = handler;
@@ -180,4 +182,24 @@ test("the browser offers to open the page in the app, and the app's window does 
   await expect(app.getByRole("menuitem", { name: "Sign out" })).toBeVisible();
   await expect(app.getByRole("menuitem", { name: "Open in desktop app" })).toHaveCount(0);
   await app.close();
+});
+
+test("the page the app opens to connect an account offers to connect it, in the browser", async ({ page }) => {
+  // An install with a provider to sign in with; the page alone is told of one, as the rest share the server.
+  const withAProvider = async (target: Page) =>
+    target.route("**/api/v1/auth/config", async (route) => {
+      const config = (await (await route.fetch()).json()) as { providers?: { id: string; name: string }[] };
+      await route.fulfill({ json: { ...config, providers: [{ id: "github", name: "GitHub" }] } });
+    });
+  await inTheApp(page);
+  await withAProvider(page);
+  await page.goto("/e2e/settings/me/security");
+  await page.getByRole("button", { name: "Open in browser" }).click();
+  const opened = await page.evaluate(() => window.standIn.opened.at(-1) ?? "");
+
+  const tab = await page.context().newPage();
+  await withAProvider(tab);
+  await tab.goto(opened);
+  await expect(tab.getByRole("button", { name: "Connect" })).toBeVisible();
+  await tab.close();
 });
