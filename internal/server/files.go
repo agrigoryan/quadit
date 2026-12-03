@@ -602,7 +602,8 @@ func settleType(given, sniffed, name string) string {
 // addPreview reads an image's or a clip's size, and length, and stores a
 // reduced copy or a sheet of stills when there is one. What it finds goes
 // on f and into set, the columns to write. It waits its turn (turns.go);
-// a request that ends first leaves the file without one.
+// a request that ends first, or a turn not had in the while it waits,
+// leaves the file without one: the upload is kept all the same.
 func (s *Server) addPreview(ctx context.Context, f *core.File, path string, set map[string]any) {
 	var preview []byte
 	var previewType string
