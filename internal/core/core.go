@@ -598,6 +598,37 @@ func (d Decision) MarshalJSON() ([]byte, error) {
 	return json.Marshal(shown)
 }
 
+// KeptArgs is what an approval for a change of type action may keep of its
+// arguments: a digest of each secret one (DigestMark), never the secret as
+// sent. A secret one that is not a digest (kept before this version, and
+// brought back by a restore) is blanked, and so are the arguments of an
+// approval for another decision, which held that one's as sent.
+func KeptArgs(action string, raw json.RawMessage) json.RawMessage {
+	if strings.HasPrefix(action, "decision.") {
+		return json.RawMessage(`"` + Blanked + `"`)
+	}
+	var args map[string]json.RawMessage
+	if len(SecretArgs[action]) == 0 || json.Unmarshal(raw, &args) != nil {
+		return raw
+	}
+	blanked := false
+	for k, v := range args {
+		var s string
+		isString := json.Unmarshal(v, &s) == nil
+		if IsSecretArg(action, k) && string(v) != "null" && s != "" && !(isString && strings.HasPrefix(s, DigestMark)) {
+			args[k], blanked = json.RawMessage(`"`+Blanked+`"`), true
+		}
+	}
+	if !blanked {
+		return raw
+	}
+	kept, err := json.Marshal(args)
+	if err != nil {
+		return nil
+	}
+	return kept
+}
+
 // ShownArgs is the arguments of a change of type action, kept by an
 // approval, as they are shown: each secret one (IsSecretArg) that is not
 // empty blanked, whatever it holds, and nothing else, whatever it looks

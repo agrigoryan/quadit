@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -567,6 +568,61 @@ func TestAPageBroughtBackKeepsItsThreadsOnItsWords(t *testing.T) {
 		}
 		if cm := comment(since); cm.DetachedAt == 0 || cm.SubjectType != "doc" || cm.SubjectID != page || cm.Quote != "second" {
 			t.Errorf("the thread started since the backup is %+v, want it detached, on the page", cm)
+		}
+	})
+}
+
+// TestRestoringOneTaskBringsNoSecretBack: an approval in an archive made
+// before approvals kept secrets as digests holds the secret its change was
+// to be sent with. Brought back with its task, it holds it no longer, as
+// the upgrade blanked it in the database; a digest kept since stays.
+func TestRestoringOneTaskBringsNoSecretBack(t *testing.T) {
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		ctx := context.Background()
+		files, _ := blob.NewDisk(t.TempDir())
+		ws, owner, e := fill(t, st, files)
+		db := st.In(ws.ID)
+		var task core.Task
+		if err := db.Get(ctx, &task, store.Eq("key", "SVA-1")); err != nil {
+			t.Fatal(err)
+		}
+		kept := map[string]string{
+			`{"name":"K","Value":"plain-vault-1234"}`:                      `{"name":"K","Value":"•••"}`,
+			`{"name":"K","value":"digest:v1:abc"}`:                         `{"name":"K","value":"digest:v1:abc"}`,
+			`{"task":"SVA-1","action":"secret.set","args":{"value":"pl"}}`: `"•••"`,
+		}
+		actions := map[string]string{`{"name":"K","Value":"plain-vault-1234"}`: "secret.set", `{"name":"K","value":"digest:v1:abc"}`: "secret.set",
+			`{"task":"SVA-1","action":"secret.set","args":{"value":"pl"}}`: "decision.open"}
+		ids := map[string]string{}
+		for args, want := range kept {
+			d := core.Decision{ID: id.New(), WorkspaceID: ws.ID, TaskID: task.ID, Kind: core.DecisionApproval, Question: "May I?", Action: actions[args],
+				ActionArgs: json.RawMessage(args), State: core.StateOpen, Rank: "a", CreatedBy: owner.ID, CreatedAt: 1, UpdatedAt: 1}
+			if err := db.Insert(ctx, d); err != nil {
+				t.Fatal(err)
+			}
+			ids[d.ID] = want
+		}
+		var archive bytes.Buffer
+		if _, err := backup.Write(ctx, st, files, nil, "test", &archive); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Update(ctx, "decisions", map[string]any{"question": "changed since"}, store.Eq("task_id", task.ID)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := backup.RestoreItem(ctx, e, files, bytes.NewReader(archive.Bytes()), backup.Item{Workspace: "games", Kind: "task", Ref: "SVA-1"}); err != nil {
+			t.Fatal(err)
+		}
+		for did, want := range ids {
+			var d core.Decision
+			if err := db.Get(ctx, &d, store.Eq("id", did)); err != nil {
+				t.Fatal(err)
+			}
+			var got, w any
+			json.Unmarshal(d.ActionArgs, &got)
+			json.Unmarshal([]byte(want), &w)
+			if !reflect.DeepEqual(got, w) {
+				t.Errorf("restored, an approval keeps %s; want %s", d.ActionArgs, want)
+			}
 		}
 	})
 }
