@@ -76,8 +76,7 @@ func secretArgNames(changeType string) []string {
 		return nil
 	}
 	var names []string
-	for i := range h.args.NumField() {
-		f := h.args.Field(i)
+	for f := range h.args.Fields() {
 		if slices.Contains(strings.Split(f.Tag.Get("quadit"), ","), "secret") {
 			name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
 			names = append(names, name)
@@ -94,7 +93,7 @@ func (e *Engine) digestSecrets(changeType string, raw json.RawMessage) (json.Raw
 	names := secretArgNames(changeType)
 	var args map[string]json.RawMessage
 	if len(names) == 0 || json.Unmarshal(raw, &args) != nil {
-		return raw, nil
+		return raw, nil //nolint:nilerr // not an object: the strict decoder refuses it in a caller's words
 	}
 	digested := false
 	for k, v := range args {

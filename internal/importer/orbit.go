@@ -194,7 +194,7 @@ func (r *orbitReader) tasks() error {
 			break
 		}
 		if seen[page.Next] {
-			return fmt.Errorf("Orbit gave the page cursor %q twice; the import stops rather than read the same tasks again", page.Next)
+			return fmt.Errorf("the Orbit server gave the page cursor %q twice; the import stops rather than read the same tasks again", page.Next)
 		}
 		seen[page.Next] = true
 		cursor = page.Next

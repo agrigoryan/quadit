@@ -289,7 +289,7 @@ func (s *Settings) unseal(name string, raw json.RawMessage) (json.RawMessage, er
 	if s.table[name].Secret {
 		var v string
 		if json.Unmarshal(raw, &v) != nil || v == "" {
-			return raw, nil
+			return raw, nil //nolint:nilerr // not a string: Check refuses it, as it does any value of the wrong shape
 		}
 		plain, ok := strings.CutPrefix(v, plainMark)
 		if !ok {
@@ -306,7 +306,7 @@ func (s *Settings) unseal(name string, raw json.RawMessage) (json.RawMessage, er
 	}
 	var obj map[string]any
 	if json.Unmarshal(raw, &obj) != nil {
-		return raw, nil
+		return raw, nil //nolint:nilerr // not an object: Check refuses it, as it does any value of the wrong shape
 	}
 	for _, path := range secrets {
 		holder, f := field(obj, path)

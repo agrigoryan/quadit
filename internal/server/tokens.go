@@ -78,7 +78,7 @@ func (s *Server) handleCreateToken(x *c) error {
 	// suspension or disable waits for, or that waits for them.
 	err = s.st.Write(x.ctx(), x.ws.ID, func(tx store.Tx) error {
 		if _, stands, err := standsIn(x.ctx(), tx, x.member.UserID); err != nil || !stands {
-			return cmp.Or(err, error(errForbidden("you may no longer act in this workspace")))
+			return cmp.Or(err, errForbidden("you may no longer act in this workspace"))
 		}
 		return tx.Insert(x.ctx(), info)
 	})
