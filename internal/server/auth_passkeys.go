@@ -238,15 +238,18 @@ func keepsAWayIn(ctx context.Context, db store.DB, userID, refusal string) error
 	if err := db.Get(ctx, &u, store.Eq("id", userID)); err != nil {
 		return err
 	}
-	if u.PasswordHash != "" {
-		return nil
+	passkeys, err := db.Count(ctx, "passkeys", store.Eq("user_id", userID))
+	if err != nil {
+		return err
 	}
-	for _, table := range []string{"passkeys", "identities"} {
-		if n, err := db.Count(ctx, table, store.Eq("user_id", userID)); err != nil || n > 0 {
-			return err
-		}
+	identities, err := db.Count(ctx, "identities", store.Eq("user_id", userID))
+	if err != nil {
+		return err
 	}
-	return &engine.Error{Code: engine.CodeConflict, Message: refusal}
+	if u.PasswordHash == "" && passkeys+identities == 0 {
+		return &engine.Error{Code: engine.CodeConflict, Message: refusal}
+	}
+	return nil
 }
 
 func (s *Server) handleDeletePasskey(x *c) error {

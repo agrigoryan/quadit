@@ -346,14 +346,23 @@ func TestAccountChecksFailWhenTheyCannotCount(t *testing.T) {
 		s := newSite(t, fs)
 		var inv struct{ Link string }
 		s.call(t, s.owner, "", "POST", w+"/invites", M{}, 201, &inv)
+		// A passkey and a connected account of the owner's, whose removal
+		// counts what is left.
+		passkey := core.Passkey{ID: id.New(), UserID: s.ownerID(t), Name: "laptop", CredentialID: id.New(), Credential: json.RawMessage(`{}`), CreatedAt: 1}
+		identity := core.Identity{ID: id.New(), UserID: s.ownerID(t), Provider: "github", Subject: "1", CreatedAt: 1}
+		for _, row := range []any{passkey, identity} {
+			if err := st.Insert(context.Background(), row); err != nil {
+				t.Fatal(err)
+			}
+		}
 		cases := []struct {
 			name, fault, method, path string
 			body                      any
 		}{
 			{"the account page", "count passkeys", "GET", "/api/v1/auth/me", nil},
 			{"a new address in use", "count users", "PATCH", "/api/v1/auth/me", M{"email": "new@example.com", "password": ownerPassword}},
-			{"the last passkey", "count passkeys", "DELETE", "/api/v1/auth/passkeys/x", nil},
-			{"the last connected account", "count identities", "DELETE", "/api/v1/auth/identities/x", nil},
+			{"the last passkey", "count passkeys", "DELETE", "/api/v1/auth/passkeys/" + passkey.ID, nil},
+			{"the last connected account", "count identities", "DELETE", "/api/v1/auth/identities/" + identity.ID, nil},
 			{"the last admin", "count users", "PATCH", "/api/v1/admin/users/" + s.ownerID(t), M{"is_admin": false}},
 			{"turning passwords off", "count passkeys", "PUT", "/api/v1/admin/settings/auth.password", false},
 			{"an invitation to a member", "count members", "POST", "/api/v1/auth/invite/" + inv.Link[strings.LastIndex(inv.Link, "/")+1:], nil},
