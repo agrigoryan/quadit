@@ -273,7 +273,7 @@ The app can run Quadit for you on the computer it is on, with no terminal: choos
 
 More than one copy of the server can share a Postgres database and a cloud file store (not SQLite, and not files on local disk). Sessions, cursors, task leases, job claims, rate counts, page presence and uploads in progress are all in the database or the file store, and a write taken by one server wakes the live connections held by the others. Jobs (the daily backup, emptying the trash) run once, on whichever server claims them; a backup is written to that server's data directory.
 
-Two things are not shared out yet, and work with a single server only: syncing pages with a git repository, and GitHub integrations. Each server runs them on its own timer, so with several servers two can sync the same source at the same time and their writes can clash. Use them on an install with one server.
+Syncing pages with a git repository and GitHub integrations run on one server at a time: each pass, timed, asked for by hand or by a webhook, is held in the database by the server running it, which stops it after 15 minutes (a repository) or 10 (GitHub). A pass asked for by hand while another server runs one says so. Each server keeps its own working copy of a repository in its data directory. The servers' clocks must agree within a few minutes, as they should anyway.
 
 ## Accounts with no mail server
 
