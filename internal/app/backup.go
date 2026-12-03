@@ -307,15 +307,22 @@ otherwise they must be set again.
 		fmt.Fprintln(os.Stderr, "restored, but rebuilding search failed:", err)
 		return 1
 	}
+	// Each workspace's search is rebuilt, whichever fail: one that failed
+	// is rebuilt by bringing it back again (the admin API's restore).
 	eng := engine.New(st, nil) // it only reindexes: no secret to seal
+	failed := 0
 	for _, ws := range wss {
 		if err := eng.Reindex(ctx, ws.ID); err != nil {
-			fmt.Fprintf(os.Stderr, "restored, but rebuilding the search of %s failed: %v\n", ws.Slug, err)
-			return 1
+			fmt.Fprintf(os.Stderr, "restored, but rebuilding the search of %s failed: %v; rebuild it with POST /api/v1/admin/workspaces/%s/restore\n", ws.Slug, err, ws.ID)
+			failed++
 		}
 	}
 	shellAudit(ctx, st, shellAction{action: "install.restored_from_backup", targetType: "backup", data: map[string]string{"archive": ra.file}})
 	fmt.Printf("restored the archive made %s: %d workspaces\n", time.UnixMilli(m.CreatedAt).UTC().Format(time.RFC3339), len(wss))
+	if failed > 0 {
+		fmt.Fprintf(os.Stderr, "the search of %d of them is not whole\n", failed)
+		return 1
+	}
 	return 0
 }
 

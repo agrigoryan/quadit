@@ -1229,5 +1229,14 @@ func TestAWorkspaceBroughtBackIsFoundInSearch(t *testing.T) {
 		if out := s.call(t, s.owner, "", "GET", side+"/search?q=lighthouse", nil, 200, nil); !strings.Contains(out, "Lighthouse notes") {
 			t.Fatalf("the workspace brought back is not found in search: %s", out)
 		}
+		// Its search lost again (a rebuild that failed partway): bringing
+		// it back again rebuilds it.
+		if err := st.In(made.ID).UnindexWorkspace(context.Background(), made.ID); err != nil {
+			t.Fatal(err)
+		}
+		s.call(t, s.owner, "", "POST", "/api/v1/admin/workspaces/"+made.ID+"/restore", nil, 200, nil)
+		if out := s.call(t, s.owner, "", "GET", side+"/search?q=lighthouse", nil, 200, nil); !strings.Contains(out, "Lighthouse notes") {
+			t.Fatalf("bringing back a live workspace again did not rebuild its search: %s", out)
+		}
 	})
 }

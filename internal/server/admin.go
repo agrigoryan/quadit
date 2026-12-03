@@ -306,25 +306,25 @@ func (s *Server) handleRestoreWorkspace(x *c) error {
 	if err := s.st.Get(ctx, &ws, store.Eq("id", x.r.PathValue("id"))); err != nil {
 		return err
 	}
-	if ws.DeletedAt == 0 {
-		return x.ok(map[string]any{"workspace": ws})
+	if ws.DeletedAt != 0 {
+		if n, err := s.st.Count(ctx, "workspaces", store.Eq("slug", ws.Slug), store.Live); err != nil {
+			return err
+		} else if n > 0 {
+			return &engine.Error{Code: engine.CodeConflict, Message: fmt.Sprintf("another workspace uses the address %q now; rename that one first", ws.Slug)}
+		}
+		// Only while it is still deleted: one removed for good meanwhile is
+		// not there to bring back.
+		if n, err := s.st.Update(ctx, "workspaces", map[string]any{"deleted_at": 0}, store.Eq("id", ws.ID), store.NotNull("deleted_at")); err != nil {
+			return err
+		} else if n == 0 {
+			return store.ErrNotFound
+		}
+		ws.DeletedAt = 0
+		s.audit(x.r, ws.ID, x.user, "workspace.restored", "workspace", ws.ID, nil)
 	}
-	if n, err := s.st.Count(ctx, "workspaces", store.Eq("slug", ws.Slug), store.Live); err != nil {
-		return err
-	} else if n > 0 {
-		return &engine.Error{Code: engine.CodeConflict, Message: fmt.Sprintf("another workspace uses the address %q now; rename that one first", ws.Slug)}
-	}
-	// Only while it is still deleted: one removed for good meanwhile is
-	// not there to bring back.
-	if n, err := s.st.Update(ctx, "workspaces", map[string]any{"deleted_at": 0}, store.Eq("id", ws.ID), store.NotNull("deleted_at")); err != nil {
-		return err
-	} else if n == 0 {
-		return store.ErrNotFound
-	}
-	ws.DeletedAt = 0
-	s.audit(x.r, ws.ID, x.user, "workspace.restored", "workspace", ws.ID, nil)
 	// A full restore rebuilds search for the workspaces that were not
-	// deleted: one brought back since gets its own here.
+	// deleted: one brought back since gets its own here. Bringing back one
+	// that is back already rebuilds it again, for a rebuild that failed.
 	if err := s.eng.Reindex(ctx, ws.ID); err != nil {
 		return fmt.Errorf("brought back, but rebuilding its search failed: %w", err)
 	}
