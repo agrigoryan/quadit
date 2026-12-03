@@ -439,7 +439,8 @@ func TestAStalledBodyDoesNotHoldAPublicRoute(t *testing.T) {
 	s := newSiteWith(t, testdb.SQLite(t), func(cfg *server.Config) { cfg.BodyWait = 200 * time.Millisecond })
 	host := strings.TrimPrefix(s.url, "http://")
 	for path, kind := range map[string]string{"/api/v1/auth/login": "application/json", "/oauth/token": "application/x-www-form-urlencoded",
-		"/oauth/register": "application/json"} {
+		"/oauth/register": "application/json", "/hooks/github/01a2395b-c7f9-757b-a6d0-f7d375d753a4": "application/json",
+		"/api/v1/auth/passkeys/login/finish": "application/json"} {
 		conn, err := net.Dial("tcp", host)
 		if err != nil {
 			t.Fatal(err)

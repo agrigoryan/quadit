@@ -514,11 +514,6 @@ func (x *c) body(v any) error {
 	if x.sess != nil && !saysJSON(x.r) {
 		return errBad("request body: send it as JSON, with Content-Type: application/json")
 	}
-	if x.user.ID == "" {
-		if err := x.s.smallBody(x.w, x.r, 1<<20); err != nil {
-			return errBad("request body: %v", err)
-		}
-	}
 	dec := json.NewDecoder(http.MaxBytesReader(x.w, x.r.Body, 16<<20))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
@@ -532,8 +527,8 @@ func (x *c) body(v any) error {
 const bodyWait = 10 * time.Second
 
 // smallBody reads the whole body of a request anyone may send (a sign-in,
-// a token request), of at most limit bytes, within BodyWait, and puts it
-// back to be read again. The server's other timeouts do not cover a body:
+// a token request, GitHub's event: publicHTTP), of at most limit bytes,
+// within BodyWait, and puts it back to be read again. The server's other timeouts do not cover a body:
 // without this, a caller who sends the headers and stalls partway through
 // would hold the connection, and its handler, without end. The deadline is
 // lifted once the body is in, so the work after it takes as long as it
@@ -679,9 +674,22 @@ func (s *Server) publicHTTP(h http.HandlerFunc) http.HandlerFunc {
 			s.fail(w, r, err)
 			return
 		}
+		// Each body anyone may send is small (a form, a sign-in, GitHub's
+		// event), and is read whole here, within BodyWait (smallBody).
+		if r.Body != nil && r.Body != http.NoBody {
+			if err := s.smallBody(w, r, publicBodyLimit); err != nil {
+				s.fail(w, r, errBad("request body: %v", err))
+				return
+			}
+		}
 		h(w, r)
 	}
 }
+
+// publicBodyLimit is the most a request anyone may send may hold: more
+// than GitHub's largest event (githubHookBodyLimit) and any form or
+// sign-in, each of which its handler may hold to less.
+const publicBodyLimit = 16 << 20
 
 // signedIn wraps a handler that needs a signed-in person or a token, but no
 // workspace. It runs identify, which fills in user and either sess or
