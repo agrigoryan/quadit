@@ -693,8 +693,12 @@ type clipFacts struct {
 }
 
 // clipFormats are the containers ffmpeg reads a clip from (its demuxers'
-// names): each holds the whole clip in itself.
-const clipFormats = "mov,mp4,matroska,webm,avi,ogg,mpegts,flv"
+// names), each holding the whole clip in itself: MP4, MOV, M4V and 3GP
+// (mov), MKV and WebM (matroska), AVI, Ogg, MPEG-TS and M2TS (mpegts), FLV,
+// MPEG program streams .mpg and .vob (mpeg), WMV and ASF (asf), and DV.
+// Lists and playlists (concat, hls, dash), which name other files, are not
+// among them.
+const clipFormats = "mov,mp4,matroska,webm,avi,ogg,mpegts,flv,mpeg,asf,dv"
 
 // videoSheet returns a clip's size and length and a sheet of nine stills,
 // so an agent can look at a clip as one small image. It needs ffmpeg on the

@@ -5,9 +5,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"os"
 	"os/exec"
@@ -565,8 +567,9 @@ func TestAnUploadStartedAgainIsNotOverwrittenByOneStillBeingStored(t *testing.T)
 }
 
 // TestAClipGetsItsSheetReadingOnlyItself: a clip uploaded gets its length
-// and a sheet of stills, with ffmpeg kept to the file itself (an old one
-// would follow what a crafted clip names).
+// and a sheet of stills, in each container clips come in (MP4, MPEG program
+// streams, WMV, DV, Matroska, AVI, MPEG-TS, Ogg), with ffmpeg kept
+// to the file itself (an old one would follow what a crafted clip names).
 func TestAClipGetsItsSheetReadingOnlyItself(t *testing.T) {
 	t.Parallel()
 	ffmpeg, err := exec.LookPath("ffmpeg")
@@ -576,13 +579,19 @@ func TestAClipGetsItsSheetReadingOnlyItself(t *testing.T) {
 	if _, err := exec.LookPath("ffprobe"); err != nil {
 		t.Skip("ffprobe is not installed")
 	}
-	clip := filepath.Join(t.TempDir(), "clip.mp4")
-	if out, err := exec.Command(ffmpeg, "-v", "error", "-f", "lavfi", "-i", "testsrc=duration=1:size=64x48:rate=5", "-pix_fmt", "yuv420p", clip).CombinedOutput(); err != nil {
-		t.Skipf("ffmpeg cannot make a clip here: %v %s", err, out)
-	}
-	data, err := os.ReadFile(clip)
-	if err != nil {
-		t.Fatal(err)
+	clips := map[string][]byte{}
+	widths := map[string]int{"clip.mp4": 64, "clip.mpg": 64, "clip.wmv": 64, "clip.mkv": 64, "clip.avi": 64, "clip.ts": 64, "clip.ogv": 64, "clip.dv": 720}
+	for name, width := range widths {
+		path := filepath.Join(t.TempDir(), name)
+		size := map[int]string{64: "64x48", 720: "720x576"}[width]
+		if out, err := exec.Command(ffmpeg, "-v", "error", "-f", "lavfi", "-i", "testsrc=duration=1:rate=25:size="+size, "-pix_fmt", "yuv420p", path).CombinedOutput(); err != nil {
+			t.Skipf("ffmpeg cannot make %s here: %v %s", name, err, out)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		clips[name] = data
 	}
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		s := newSite(t, st)
@@ -591,13 +600,31 @@ func TestAClipGetsItsSheetReadingOnlyItself(t *testing.T) {
 			Width      int    `json:"width"`
 			PreviewURL string `json:"preview_url"`
 		}
-		s.call(t, s.owner, "", "POST", fmt.Sprintf(w+"/files?name=clip.mp4&size=%d", len(data)), data, 201, &f)
-		if f.DurationMS <= 0 || f.Width != 64 || f.PreviewURL == "" {
-			t.Fatalf("the clip was read as %+v", f)
+		for name, data := range clips {
+			f.DurationMS, f.Width, f.PreviewURL = 0, 0, ""
+			// Sent as a browser sends a clip: with the type its name gives.
+			ctype := mime.TypeByExtension(filepath.Ext(name))
+			if !strings.HasPrefix(ctype, "video/") {
+				ctype = "video/" + strings.TrimPrefix(filepath.Ext(name), ".")
+			}
+			req, _ := http.NewRequest(http.MethodPost, fmt.Sprintf(s.url+w+"/files?name=%s&size=%d", name, len(data)), bytes.NewReader(data))
+			req.Header.Set("Content-Type", ctype)
+			resp, err := s.owner.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			json.NewDecoder(resp.Body).Decode(&f)
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusCreated {
+				t.Fatalf("%s: %d", name, resp.StatusCode)
+			}
+			if f.DurationMS <= 0 || f.Width != widths[name] || f.PreviewURL == "" {
+				t.Errorf("%s (%s) was read as %+v", name, ctype, f)
+			}
 		}
 		// A list that names another file beside it (ffmpeg's concat) is
 		// not a clip: nothing of the file it names is read.
-		if err := os.WriteFile(filepath.Join(s.dir, "uploads", "beside.mp4"), data, 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(s.dir, "uploads", "beside.mp4"), clips["clip.mp4"], 0o600); err != nil {
 			t.Fatal(err)
 		}
 		list := []byte("ffconcat version 1.0\nfile beside.mp4\nduration 1\n")
