@@ -184,8 +184,8 @@ You can take this back at any time in Settings, under tokens.</p>
 // https one; http on the person's own machine, where a desktop client
 // listens; or an app's own scheme (cursor://…, com.example.app:/…), which
 // only that app answers (appRedirect). Not a scheme a browser runs or
-// reads itself (javascript:, data:, file:, …), and none with a fragment, or
-// a name and password, in it.
+// reads itself (javascript:, data:, file:, …), nor one the system answers
+// (osHandler), and none with a fragment, or a name and password, in it.
 func redirectTaken(address string) bool {
 	u, err := url.Parse(address)
 	if err != nil || strings.Contains(address, "#") || u.User != nil || u.Opaque != "" || u.Scheme == "" {
@@ -200,7 +200,28 @@ func redirectTaken(address string) bool {
 	case "javascript", "vbscript", "data", "file", "blob", "about", "filesystem", "view-source", "ws", "wss", "ftp":
 		return false
 	}
-	return true
+	return !osHandler(strings.ToLower(u.Scheme))
+}
+
+// osHandler reports whether scheme is one the system or a common program
+// answers, not a client's own: Windows' ms-… family and its shell and
+// search, mail, calls, Apple's store and settings, network shares, remote
+// shells, Android intents, game launchers. A client registered with one
+// would have even Cancel launch it. The list refuses what is known rather
+// than allows only what is known, so a client's own scheme that nobody
+// here has heard of (Cursor's cursor:, once) still works.
+func osHandler(scheme string) bool {
+	if strings.HasPrefix(scheme, "ms-") || strings.HasPrefix(scheme, "x-apple") || strings.HasPrefix(scheme, "itms") {
+		return true
+	}
+	switch scheme {
+	case "search", "search-ms", "shell", "hcp", "mk", "its", "res", "microsoft-edge", "msteams", "onenote",
+		"mailto", "tel", "sms", "callto", "facetime", "facetime-audio", "skype", "sip", "webcal",
+		"smb", "afp", "nfs", "cifs", "ssh", "sftp", "telnet", "vnc", "rdp", "ldap", "ldaps", "gopher", "news", "nntp", "irc", "magnet", "jar", "jnlp",
+		"intent", "android-app", "market", "chrome", "chrome-extension", "edge", "steam", "applescript", "help", "macappstore", "launch":
+		return true
+	}
+	return false
 }
 
 // appRedirect reports whether a redirect URI that redirectTaken takes goes

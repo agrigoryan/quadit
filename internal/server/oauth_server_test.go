@@ -188,10 +188,13 @@ func TestAClientIsSentBackOnlyToTheWebOrItsOwnApp(t *testing.T) {
 	t.Parallel()
 	s := newSite(t, testdb.SQLite(t))
 	for _, u := range []string{"javascript:alert(1)//", "JavaScript://x/%0aalert(1)", "data:text/html,x", "vbscript:x", "blob:https://x/y", "about:blank",
-		"http://evil.example/cb", "file:///etc/passwd", "/relative", "cursor://anysphere.cursor-mcp/cb#x", "https://u:p@client.example/cb", "cursor://u@x/cb"} {
+		"http://evil.example/cb", "file:///etc/passwd", "/relative", "cursor://anysphere.cursor-mcp/cb#x", "https://u:p@client.example/cb", "cursor://u@x/cb",
+		"ms-windows-store://pdp/?ProductId=x", "MS-Settings://display", "ms-msdt://x", "search-ms://query=x", "shell://x", "mailto://x", "tel://1",
+		"itms-services://?action=download", "x-apple.systempreferences://x", "smb://host/share", "steam://run/1", "intent://x/cb", "ssh://host/x"} {
 		s.call(t, nil, "", "POST", "/oauth/register", M{"client_name": "C", "redirect_uris": []string{u}}, 400, nil)
 	}
-	for _, u := range []string{"https://client.example/cb", "http://localhost:9999/cb", "http://127.0.0.1:1/cb", "http://[::1]:2/cb", "com.example.app:/oauth/cb"} {
+	for _, u := range []string{"https://client.example/cb", "http://localhost:9999/cb", "http://127.0.0.1:1/cb", "http://[::1]:2/cb", "com.example.app:/oauth/cb",
+		"vscode://publisher.ext/cb", "some-app-we-never-heard-of://cb"} {
 		s.call(t, nil, "", "POST", "/oauth/register", M{"client_name": "C", "redirect_uris": []string{u}}, 201, nil)
 	}
 	app := "cursor://anysphere.cursor-mcp/oauth/callback"
