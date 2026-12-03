@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/url"
 	"slices"
+	"strings"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/store"
@@ -302,17 +303,32 @@ func (c *cx) fileUses(fileID string) (int, error) {
 }
 
 // templatesHolding counts the templates, in the trash too (they can be put
-// back), whose preset shows the file: whoever uses one attaches it.
+// back), whose preset shows the file: whoever uses one attaches it. A
+// preset written before files were kept by id may name it by its name, or
+// by its id in other case: either holds it.
 func (c *cx) templatesHolding(fileID string) (int, error) {
 	var tps []core.Template
 	if err := c.tx.List(c.ctx, &tps, store.Where(store.NotNull("preset"))); err != nil {
 		return 0, err
 	}
+	if len(tps) == 0 {
+		return 0, nil
+	}
+	var f core.File
+	if _, err := store.Find(c.ctx, c.tx, &f, store.Eq("id", fileID)); err != nil {
+		return 0, err
+	}
 	n := 0
 	for _, tp := range tps {
 		var ps Preset
-		if json.Unmarshal(tp.Preset, &ps) == nil && ps.files()[fileID] {
-			n++
+		if json.Unmarshal(tp.Preset, &ps) != nil {
+			continue
+		}
+		for ref := range ps.files() {
+			if strings.EqualFold(ref, fileID) || f.Name != "" && strings.EqualFold(ref, f.Name) {
+				n++
+				break
+			}
 		}
 	}
 	return n, nil

@@ -45,15 +45,23 @@ func (ps Preset) files() map[string]bool {
 
 // checkPresetFiles holds the files a preset adds, beyond those it had, to
 // what the actor may attach: whoever uses the template attaches them as
-// they are, so a template is no way to pass on a file one may not.
-func (c *cx) checkPresetFiles(ps, had Preset) error {
+// they are, so a template is no way to pass on a file one may not. Each
+// it adds is kept by its id, however it was named.
+func (c *cx) checkPresetFiles(ps *Preset, had Preset) error {
 	old := had.files()
-	for f := range ps.files() {
-		if old[f] {
-			continue
-		}
-		if _, err := c.attachable(f); err != nil {
-			return err
+	if ps.Decision == nil {
+		return nil
+	}
+	for _, o := range ps.Decision.Options {
+		for i, a := range o.Attachments {
+			if old[a.File] {
+				continue
+			}
+			f, err := c.attachable(a.File)
+			if err != nil {
+				return err
+			}
+			o.Attachments[i].File = f.ID
 		}
 	}
 	return nil
@@ -79,7 +87,7 @@ func templateCreate(c *cx, a templateCreateArgs) error {
 	}
 	tp := core.Template{ID: tid, WorkspaceID: c.ws, Name: strings.TrimSpace(a.Name), Title: a.Title, Description: a.Description, CreatedAt: c.at}
 	if a.Preset != nil {
-		if err := c.checkPresetFiles(*a.Preset, Preset{}); err != nil {
+		if err := c.checkPresetFiles(a.Preset, Preset{}); err != nil {
 			return err
 		}
 		tp.Preset = plainjson.Marshal(a.Preset)
@@ -121,19 +129,18 @@ func templateUpdate(c *cx, a templateUpdateArgs) error {
 	p.setText("title", a.Title, &tp.Title)
 	p.setText("description", a.Description, &tp.Description)
 	if a.Preset.Set {
-		raw := plainjson.Marshal(a.Preset.V)
-		if a.Preset.Null {
-			raw = nil
-		} else {
+		var raw []byte
+		if !a.Preset.Null {
 			var had Preset
 			if len(tp.Preset) > 0 {
 				if err := json.Unmarshal(tp.Preset, &had); err != nil {
 					return err
 				}
 			}
-			if err := c.checkPresetFiles(a.Preset.V, had); err != nil {
+			if err := c.checkPresetFiles(&a.Preset.V, had); err != nil {
 				return err
 			}
+			raw = plainjson.Marshal(a.Preset.V)
 		}
 		if string(raw) != string(tp.Preset) {
 			p.set["preset"] = json.RawMessage(raw)
