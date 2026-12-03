@@ -3,8 +3,11 @@
 package engine
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 
@@ -122,6 +125,8 @@ func sourceUpdate(c *cx, a sourceArgs) error {
 		if err := c.checkNewRepo(src); err != nil {
 			return err
 		}
+		// The old address may hold a token, from before those were refused.
+		p.changes["repo"] = core.FieldChange{From: nullIfEmpty(core.ShownRepo(was)), To: nullIfEmpty(core.ShownRepo(src.Repo))}
 	}
 	if err := checkBranch(a.Branch.V); err != nil {
 		return err
@@ -227,4 +232,57 @@ func checkBranch(branch string) error {
 		return invalid("branch", "a branch's name cannot start with -")
 	}
 	return nil
+}
+
+// BlankRepoTokens takes the tokens out of the addresses the stored events
+// of repository sources tell (core.ShownRepo): those made before addresses
+// with one were refused told them to the feed and to webhooks. Sources are
+// few, and so are their events; it runs as the server starts. An event is
+// not changed after it is written, so one read is one to write over.
+func (e *Engine) BlankRepoTokens(ctx context.Context) error {
+	var sources []core.DocSource
+	if err := e.st.List(ctx, &sources, store.Q{}); err != nil || len(sources) == 0 {
+		return err
+	}
+	ids := make([]string, len(sources))
+	for i, src := range sources {
+		ids[i] = src.ID
+	}
+	var events []core.Event
+	if err := e.st.List(ctx, &events, store.Where(store.Eq("entity_type", "source"), store.In("entity_id", ids))); err != nil {
+		return err
+	}
+	var errs []error
+	for _, ev := range events {
+		var data any
+		if json.Unmarshal(ev.Data, &data) != nil {
+			continue
+		}
+		shown, err := json.Marshal(shownRepos(data))
+		if err != nil || bytes.Equal(shown, ev.Data) || !strings.Contains(string(ev.Data), "@") {
+			continue
+		}
+		_, err = e.st.Update(ctx, "events", map[string]any{"data": json.RawMessage(shown)},
+			store.Eq("workspace_id", ev.WorkspaceID), store.Eq("seq", ev.Seq))
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
+
+// shownRepos is a decoded JSON value with every string in it as
+// core.ShownRepo shows it.
+func shownRepos(v any) any {
+	switch x := v.(type) {
+	case string:
+		return core.ShownRepo(x)
+	case map[string]any:
+		for k, e := range x {
+			x[k] = shownRepos(e)
+		}
+	case []any:
+		for i, e := range x {
+			x[i] = shownRepos(e)
+		}
+	}
+	return v
 }

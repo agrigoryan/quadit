@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/outbound"
 )
 
@@ -78,7 +79,7 @@ func (r Reach) Env() []string {
 // parse reads a repository's address the way git does, and gives the host
 // it names, or local for a path on the server's disk.
 func parse(repo string) (host string, local bool, err error) {
-	notTaken := fmt.Errorf("%q is not an address the server syncs with: give an https or ssh address, such as https://github.com/owner/docs.git or git@github.com:owner/docs.git", repo)
+	notTaken := fmt.Errorf("%q is not an address the server syncs with: give an https or ssh address, such as https://github.com/owner/docs.git or git@github.com:owner/docs.git", core.ShownRepo(repo))
 	if strings.TrimSpace(repo) != repo || strings.ContainsFunc(repo, func(r rune) bool { return r < ' ' || r == 0x7f }) {
 		return "", false, notTaken
 	}

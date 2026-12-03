@@ -631,17 +631,23 @@ func KeptArgs(action string, raw json.RawMessage) json.RawMessage {
 
 // ShownArgs is the arguments of a change of type action, kept by an
 // approval, as they are shown: each secret one (IsSecretArg) that is not
-// empty blanked, whatever it holds, and nothing else, whatever it looks
-// like.
+// empty blanked, whatever it holds, a source's address as ShownRepo shows
+// it, and nothing else, whatever it looks like.
 func ShownArgs(action string, raw json.RawMessage) json.RawMessage {
 	var args map[string]json.RawMessage
-	if len(SecretArgs[action]) == 0 || json.Unmarshal(raw, &args) != nil {
+	isSource := action == "source.create" || action == "source.update"
+	if len(SecretArgs[action]) == 0 && !isSource || json.Unmarshal(raw, &args) != nil {
 		return raw
 	}
 	blanked := false
 	for k, v := range args {
 		if s := string(v); IsSecretArg(action, k) && s != "null" && s != `""` {
 			args[k], blanked = json.RawMessage(`"`+Blanked+`"`), true
+		}
+		var repo string
+		if isSource && strings.EqualFold(k, "repo") && json.Unmarshal(v, &repo) == nil && ShownRepo(repo) != repo {
+			args[k], _ = json.Marshal(ShownRepo(repo))
+			blanked = true
 		}
 	}
 	if !blanked {

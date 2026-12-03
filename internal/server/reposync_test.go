@@ -12,7 +12,9 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
@@ -620,6 +622,41 @@ func TestARepositoryTokenIsNeverShown(t *testing.T) {
 		}
 		if out := s.call(t, s.owner, "", "POST", w+"/sources/"+src+"/sync", nil, 409, nil); !strings.Contains(out, "credential") || strings.Contains(out, "ghp_secret") {
 			t.Errorf("the sync says %s", out)
+		}
+
+		// Moved to an address without one, the change does not tell the
+		// old address either; nor does an approval asked for one.
+		s.change(t, s.owner, "", "source.update", M{"id": src, "repo": "https://github.com/acme/handbook.git"})
+		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Docs"})
+		s.change(t, s.owner, "", "decision.open", M{"task": "SVA-1", "kind": "approval", "action": "source.create",
+			"args": M{"title": "x", "repo": "https://ghp_secret@github.com/acme/docs.git"}, "question": "May I?"})
+
+		// The events of before, which told it, tell it no longer once the
+		// server has started again.
+		var ws core.Workspace
+		if err := st.Get(t.Context(), &ws, store.Eq("slug", "games")); err != nil {
+			t.Fatal(err)
+		}
+		var me signedInAs
+		s.call(t, s.owner, "", "GET", "/api/v1/auth/me", nil, 200, &me)
+		for i, data := range []string{`{"row":{"id":"` + src + `","repo":"https://ghp_secret@github.com/acme/docs.git"}}`,
+			`{"id":"` + src + `","changes":{"repo":{"from":"https://github.com/acme/docs.git","to":"https://x:ghp_secret@github.com/acme/docs.git"}}}`} {
+			ev := core.Event{WorkspaceID: ws.ID, Seq: int64(900_000 + i), At: 1, ActorID: me.User.ID, ChangeID: id.New(), Type: []string{"source.created", "source.updated"}[i],
+				EntityType: "source", EntityID: src, ScopeType: "doc", ScopeID: src, Data: json.RawMessage(data)}
+			if err := st.In(ws.ID).Insert(t.Context(), ev); err != nil {
+				t.Fatal(err)
+			}
+		}
+		secondServer(t, st)
+		feed := func() string { return s.call(t, s.owner, "", "GET", w+"/events?limit=2000", nil, 200, nil) }
+		for deadline := time.Now().Add(5 * time.Second); strings.Contains(feed(), "ghp_secret"); time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("the feed tells the token: %s", feed())
+			}
+		}
+		if out := s.call(t, s.owner, "", "GET", w+"/tasks/SVA-1", nil, 200, nil); strings.Contains(out, "ghp_secret") {
+			t.Errorf("the task tells the token: %s", out)
 		}
 	})
 }

@@ -137,18 +137,28 @@ type DocSource struct {
 	DeletedAt   int64  `json:"deleted_at,omitempty" db:"deleted_at,null"`
 }
 
-// MarshalJSON writes a source with the name or token an http(s) address
-// may hold blanked: a source is shown to every member, and its events go
-// to the feed. One stored before such addresses were refused is not synced
-// (package gitremote) and is never shown with its token.
+// MarshalJSON writes a source with its address as it may be shown
+// (ShownRepo).
 func (s DocSource) MarshalJSON() ([]byte, error) {
 	type plain DocSource
 	shown := plain(s)
-	if u, err := url.Parse(s.Repo); err == nil && u.User != nil && (strings.EqualFold(u.Scheme, "https") || strings.EqualFold(u.Scheme, "http")) {
-		u.User = url.User("•••")
-		shown.Repo = u.String()
-	}
+	shown.Repo = ShownRepo(s.Repo)
 	return json.Marshal(shown)
+}
+
+// ShownRepo is a repository address as it may leave the store: with the
+// name or token an http(s) address may hold blanked. A source is shown to
+// every member, and its events go to the feed and to webhooks; one stored
+// before such addresses were refused is not synced (package gitremote),
+// and is never shown, sent or logged with its token. Every place an
+// address leaves the store goes through this.
+func ShownRepo(repo string) string {
+	u, err := url.Parse(repo)
+	if err != nil || u.User == nil || !strings.EqualFold(u.Scheme, "https") && !strings.EqualFold(u.Scheme, "http") {
+		return repo
+	}
+	u.User = url.User(Blanked)
+	return u.String()
 }
 
 // Presence is one member with a page open, and the block they are in.
