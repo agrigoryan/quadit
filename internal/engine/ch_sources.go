@@ -28,8 +28,8 @@ type sourceArgs struct {
 	// create to have one made, named by Title.
 	Root  string `json:"root"`
 	Title string `json:"title"`
-	// Repo is an https or ssh address git can clone; an install admin may
-	// also give a path on the server, or a host on a private network.
+	// Repo is an https or ssh address git can clone, or a path on the
+	// server.
 	Repo   Opt[string] `json:"repo"`
 	Branch Opt[string] `json:"branch"`
 	Subdir Opt[string] `json:"subdir"`
@@ -49,6 +49,10 @@ var (
 
 // sourceCreate adds a repository whose files are mirrored as pages.
 func sourceCreate(c *cx, a sourceArgs) error {
+	setter, err := c.sourceSetter()
+	if err != nil {
+		return err
+	}
 	sid, err := newID("id", a.ID)
 	if err != nil {
 		return err
@@ -63,15 +67,11 @@ func sourceCreate(c *cx, a sourceArgs) error {
 	if err := checkBranch(a.Branch.V); err != nil {
 		return err
 	}
-	reach, err := c.actorsReach()
-	if err != nil {
-		return err
-	}
-	if err := reach.Check(c.ctx, strings.TrimSpace(a.Repo.V)); err != nil {
+	if err := gitremote.Check(strings.TrimSpace(a.Repo.V)); err != nil {
 		return invalid("repo", "%s", err)
 	}
 	src := core.DocSource{ID: sid, WorkspaceID: c.ws, Repo: strings.TrimSpace(a.Repo.V), Branch: a.Branch.V, Subdir: a.Subdir.V,
-		Authority: cmp.Or(a.Authority.V, core.AuthorityRepo), WriteMode: cmp.Or(a.WriteMode.V, core.WriteCommit), CreatedBy: c.actor.UserID, CreatedAt: c.at}
+		Authority: cmp.Or(a.Authority.V, core.AuthorityRepo), WriteMode: cmp.Or(a.WriteMode.V, core.WriteCommit), CreatedBy: c.actor.UserID, SetBy: setter, CreatedAt: c.at}
 	if !slices.Contains(authorities, src.Authority) {
 		return oneOf("authority", "authority", src.Authority, authorities)
 	}
@@ -127,6 +127,10 @@ func (c *cx) sourceSeenBy(src core.DocSource) (place, string, error) {
 // title or root: a source keeps the page it was made under, which
 // doc.update renames.
 func sourceUpdate(c *cx, a sourceArgs) error {
+	setter, err := c.sourceSetter()
+	if err != nil {
+		return err
+	}
 	src, err := loadLive[core.DocSource](c, "source", "id", a.ID)
 	if err != nil {
 		return err
@@ -140,8 +144,8 @@ func sourceUpdate(c *cx, a sourceArgs) error {
 		return err
 	}
 	if src.Repo != was {
-		if err := c.checkNewRepo(src); err != nil {
-			return err
+		if err := gitremote.Check(src.Repo); err != nil {
+			return invalid("repo", "%s", err)
 		}
 		// The old address may hold a token, from before those were refused.
 		p.changes["repo"] = core.FieldChange{From: nullIfEmpty(core.ShownRepo(was)), To: nullIfEmpty(core.ShownRepo(src.Repo))}
@@ -170,6 +174,8 @@ func sourceUpdate(c *cx, a sourceArgs) error {
 		}
 		p.setText("write_mode", a.WriteMode, &src.WriteMode)
 	}
+	// Saved by an install admin, it syncs on their standing (IsInstallAdmin).
+	p.put("set_by", src.SetBy, setter)
 	where, audience, err := c.sourceSeenBy(src)
 	if err != nil {
 		return err
@@ -193,49 +199,37 @@ func sourceDelete(c *cx, a idArgs) error {
 	return c.trash(target{table: "doc_sources", entity: "source", id: src.ID, place: where, audience: audience})
 }
 
-// checkNewRepo refuses a source the repository address it now has, when it
-// leads further than both the person changing it and the source's creator
-// may reach: a sync reaches as far as its creator may (SourceReach), and a
-// change of address does not reach further than whoever makes it.
-func (c *cx) checkNewRepo(src core.DocSource) error {
-	reach, err := c.actorsReach()
-	if err != nil {
-		return err
+// sourceSetter is who sets a source up with this change, when it is one
+// who may: a person who runs the install, with a credential of their own
+// that is not narrowed (cx.installAdmin), or one of them who approved the
+// change, which an agent's comes with. A source's repository is reached by
+// the server's own git, wherever its address leads: the server's disk, its
+// machine, its private networks; so it is for the people who run it.
+func (c *cx) sourceSetter() (string, error) {
+	if c.installAdmin {
+		return c.actor.UserID, nil
 	}
-	creators, err := c.e.SourceReach(c.ctx, c.tx, src.CreatedBy)
-	if err != nil {
-		return err
+	if !c.approved && c.change.Approval != "" { // an agent free to act alone may still bring one
+		if err := c.checkApproval(); err != nil {
+			return "", err
+		}
+		c.approved = true
 	}
-	reach.Local = reach.Local && creators.Local
-	if err := reach.Check(c.ctx, src.Repo); err != nil {
-		return invalid("repo", "%s", err)
+	if c.approvedBy != "" {
+		if ok, err := IsInstallAdmin(c.ctx, c.tx, c.approvedBy); err != nil || ok {
+			return c.approvedBy, err
+		}
 	}
-	return nil
+	return "", forbidden("repository syncing is set up by an install admin: a person who runs the install, signed in or with a token of their own that is not read-only or limited to projects; an agent sets a source up with an approval one of them gave")
 }
 
-// SourceReach is how far the repository of a source set by the account
-// userID may lead (package gitremote): anywhere the server's git can go
-// for a person who runs the install and whose account is live, public
-// addresses and the operator's private networks for anyone else. db is
-// any that reads accounts; an account that cannot be read is an error.
-func (e *Engine) SourceReach(ctx context.Context, db store.DB, userID string) (gitremote.Reach, error) {
+// IsInstallAdmin reports whether the account userID is a person who runs
+// the install, live and not disabled: who may set a repository source up,
+// and on whose standing it syncs. db is any that reads accounts.
+func IsInstallAdmin(ctx context.Context, db store.DB, userID string) (bool, error) {
 	var u core.User
 	there, err := store.Find(ctx, db, &u, store.Eq("id", userID), store.Live)
-	if err != nil {
-		return gitremote.Reach{}, err
-	}
-	return gitremote.Reach{Local: there && u.IsAdmin && u.Kind == core.KindPerson && u.DisabledAt == 0, Networks: e.PrivateNetworks}, nil
-}
-
-// actorsReach is how far the change's actor may have a source lead: as
-// far as its account may (SourceReach) when the credential is an install
-// admin's own and not narrowed (cx.installAdmin), public addresses
-// otherwise.
-func (c *cx) actorsReach() (gitremote.Reach, error) {
-	if !c.installAdmin {
-		return gitremote.Reach{Networks: c.e.PrivateNetworks}, nil
-	}
-	return c.e.SourceReach(c.ctx, c.tx, c.actor.UserID)
+	return there && u.IsAdmin && u.Kind == core.KindPerson && u.DisabledAt == 0, err
 }
 
 // checkSubdir keeps a source's folder inside its repository: no way up and

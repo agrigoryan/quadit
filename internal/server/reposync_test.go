@@ -5,12 +5,10 @@ import (
 	"io"
 	"maps"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -469,21 +467,20 @@ func TestARepositorySyncFailsWhenItCannotReadWhoEditedThePages(t *testing.T) {
 	}
 }
 
-// TestARepositorySourceReachesOnlyWhatItsMakerMay: someone who is not an
-// install admin, admin of a workspace of their own, cannot make the
-// server's git run a command (an address, branch or folder git would read
-// as an option, a transport helper), read the server's disk (a path, or
-// file:// to another workspace's working copy), or reach its own machine
-// (http://127.0.0.1, SSRF). A source stored before these checks, or whose
-// maker is no longer an install admin, stops syncing with a clear error and
-// runs nothing.
-func TestARepositorySourceReachesOnlyWhatItsMakerMay(t *testing.T) {
+// TestARepositorySourceIsSetUpOnlyByAnInstallAdmin: a source is made, and
+// its settings changed, only by a person who runs the install, with a
+// credential of their own that is not narrowed; a workspace admin who is
+// not one is told who sets it up, and still removes and syncs one. Whatever
+// an install admin gives, git is never made to run a command (an address,
+// branch or folder git would read as an option, a transport helper). A
+// source syncs only while whoever last set it runs the install; else it
+// says an install admin must save it again, and one doing so makes it sync.
+func TestARepositorySourceIsSetUpOnlyByAnInstallAdmin(t *testing.T) {
 	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not installed")
 	}
 	testdb.Each(t, func(t *testing.T, st store.Store) {
-		// The operator opened no private network: the loopback is private.
 		s := newSiteWith(t, st, nil)
 		tmp := t.TempDir()
 		origin := filepath.Join(tmp, "origin.git")
@@ -495,78 +492,122 @@ func TestARepositorySourceReachesOnlyWhatItsMakerMay(t *testing.T) {
 		gitIn(t, work, "commit", "--quiet", "-m", "a")
 		gitIn(t, work, "push", "--quiet", "origin", "HEAD:main")
 
-		var hits atomic.Int32
-		inside := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
-			hits.Add(1)
-			http.Error(rw, "not here", http.StatusNotFound)
-		}))
-		defer inside.Close()
-
+		// Bea runs a workspace, of her own and this one, not the install.
 		bea, beaID := s.invitedPerson(t)
+		s.change(t, s.owner, "", "member.update", M{"id": "@bea", "role": "admin"})
 		s.call(t, bea, "", "POST", "/api/v1/workspaces", M{"name": "Own", "slug": "own"}, 201, nil)
-		const own = "/api/v1/w/own"
-		create := func(args M, want int) string {
+		refused := func(hc *http.Client, token, ws, typ string, args M) {
 			t.Helper()
-			var out struct {
-				Results []struct{ Ref string } `json:"results"`
+			if out := s.call(t, hc, token, "POST", ws+"/changes", M{"id": id.New(), "type": typ, "args": args}, 403, nil); !strings.Contains(out, "set up by an install admin") {
+				t.Errorf("%s is refused saying %s", typ, out)
 			}
-			s.call(t, bea, "", "POST", own+"/changes", M{"id": id.New(), "type": "source.create", "args": args}, want, &out)
-			if want != 200 {
-				return ""
-			}
-			return out.Results[0].Ref
 		}
+		refused(bea, "", "/api/v1/w/own", "source.create", M{"title": "Docs", "repo": "https://github.com/acme/docs.git"})
+		src := s.change(t, s.owner, "", "source.create", M{"title": "Handbook", "repo": origin})["ref"].(string)
+		refused(bea, "", w, "source.update", M{"id": src, "branch": "main"})
+		if status, said := syncAs(t, s, bea, w, src); status != 200 {
+			t.Fatalf("a workspace admin's sync: %d %s", status, said)
+		}
+
+		// The owner's token limited to a project sets up nothing; their
+		// own that is not narrowed does, a folder on the server's disk or
+		// a host on its own machine too.
+		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		var limited, full struct{ Token string }
+		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "me", "projects": []string{"SVA"}}, 201, &limited)
+		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "me"}, 201, &full)
+		refused(nil, limited.Token, w, "source.create", M{"title": "Local", "repo": t.TempDir()})
+		s.call(t, nil, full.Token, "POST", w+"/changes", M{"id": id.New(), "type": "source.create", "args": M{"title": "Local", "repo": t.TempDir()}}, 200, nil)
+		s.change(t, s.owner, "", "source.create", M{"title": "Inside", "repo": "http://127.0.0.1:1/internal"})
+
 		ran := filepath.Join(tmp, "ran")
-		ownerSrc := s.change(t, s.owner, "", "source.create", M{"title": "Handbook", "repo": origin})["ref"].(string)
-		s.call(t, s.owner, "", "POST", w+"/sources/"+ownerSrc+"/sync", nil, 200, nil)
 		for _, args := range []M{
 			{"title": "x", "repo": origin, "branch": "--upload-pack=touch " + ran + ";false"},
 			{"title": "x", "repo": origin, "subdir": "--output=" + ran},
-			{"title": "x", "repo": "https://8.8.8.8/owner/docs.git", "subdir": "/--output=" + ran},
+			{"title": "x", "repo": origin, "subdir": "/--output=" + ran},
 			{"title": "x", "repo": "--upload-pack=touch " + ran + ";false"},
 			{"title": "x", "repo": "ext::sh -c touch% " + ran},
-			{"title": "x", "repo": origin},
-			{"title": "x", "repo": "file://" + filepath.Join(s.dir, "repos", ownerSrc)},
-			{"title": "x", "repo": inside.URL + "/internal"},
-			{"title": "x", "repo": strings.Replace(inside.URL, "127.0.0.1", "localhost", 1) + "/internal"},
 		} {
-			create(args, 400)
+			s.call(t, s.owner, "", "POST", w+"/changes", M{"id": id.New(), "type": "source.create", "args": args}, 400, nil)
 		}
 
-		// A public address is taken; changing it to a path is not.
-		public := create(M{"title": "Public", "repo": "https://8.8.8.8/owner/docs.git"}, 200)
-		s.call(t, bea, "", "POST", own+"/changes", M{"id": id.New(), "type": "source.update", "args": M{"id": public, "repo": origin}}, 400, nil)
-		s.call(t, bea, "", "POST", own+"/changes", M{"id": id.New(), "type": "source.update", "args": M{"id": public, "subdir": "/-docs"}}, 400, nil)
-
-		// Sources stored before the checks: what they name is refused at
-		// each sync.
-		for _, set := range []map[string]any{
-			{"repo": origin, "branch": "--upload-pack=touch " + ran + ";false"},
-			{"repo": inside.URL + "/internal", "branch": ""},
-			{"repo": origin, "branch": ""},
-		} {
-			if _, err := st.Update(t.Context(), "doc_sources", set, store.Eq("id", public)); err != nil {
-				t.Fatal(err)
-			}
-			_, said := syncAs(t, s, bea, own, public)
-			if !strings.Contains(said, "not one this server syncs with") && !strings.Contains(said, "cannot start with -") {
-				t.Errorf("sync of %v: %s", set, said)
-			}
-		}
-		// And the install admin's own source, once its maker is not one.
-		if _, err := st.Update(t.Context(), "doc_sources", map[string]any{"created_by": beaID}, store.Eq("id", ownerSrc)); err != nil {
+		// A source whose setter no longer runs the install stops, saying
+		// what to do, until an install admin saves it again.
+		if _, err := st.Update(t.Context(), "doc_sources", M{"set_by": beaID}, store.Eq("id", src)); err != nil {
 			t.Fatal(err)
 		}
-		if status, said := syncAs(t, s, s.owner, w, ownerSrc); status != 409 || !strings.Contains(said, "only an install admin") {
-			t.Errorf("a local source whose maker is not an install admin synced: %d %s", status, said)
+		if status, said := syncAs(t, s, s.owner, w, src); status != 409 || !strings.Contains(said, "an install admin must save it again") {
+			t.Errorf("a source set by someone who does not run the install synced: %d %s", status, said)
+		}
+		var sources struct{ Sources []core.DocSource }
+		s.call(t, s.owner, "", "GET", w+"/sources", nil, 200, &sources)
+		for _, got := range sources.Sources {
+			if got.ID == src && !strings.Contains(got.LastError, "an install admin must save it again") {
+				t.Errorf("the source's error says %q", got.LastError)
+			}
+		}
+		s.change(t, s.owner, "", "source.update", M{"id": src})
+		if status, said := syncAs(t, s, s.owner, w, src); status != 200 {
+			t.Errorf("a source saved again by an install admin: %d %s", status, said)
+		}
+
+		// One stored before its branch was checked is refused at each sync.
+		if _, err := st.Update(t.Context(), "doc_sources", M{"branch": "--upload-pack=touch " + ran + ";false"}, store.Eq("id", src)); err != nil {
+			t.Fatal(err)
+		}
+		if _, said := syncAs(t, s, s.owner, w, src); !strings.Contains(said, "cannot start with -") {
+			t.Errorf("a sync of an option-like branch: %s", said)
 		}
 		if _, err := os.Stat(ran); err == nil {
 			t.Error("git ran a command a source gave it")
 		}
-		if hits.Load() != 0 {
-			t.Errorf("the server's git reached its own machine %d times", hits.Load())
-		}
+		// A workspace admin still removes a source.
+		s.change(t, bea, "", "source.delete", M{"id": src})
 	})
+}
+
+// TestAnAgentSetsUpASourceOnlyWithAnInstallAdminsApproval: an agent's
+// source is set up with an approval, and only one an install admin gave;
+// a workspace admin's approval, or none, is refused.
+func TestAnAgentSetsUpASourceOnlyWithAnInstallAdminsApproval(t *testing.T) {
+	t.Parallel()
+	s := newSite(t, testdb.SQLite(t))
+	s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+	s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Docs"})
+	bea, _ := s.invitedPerson(t)
+	s.change(t, s.owner, "", "member.update", M{"id": "@bea", "role": "admin"})
+	s.change(t, s.owner, "", "agent.create", M{"name": "Ops", "handle": "ops", "role": "admin"})
+	s.change(t, s.owner, "", "agent.create", M{"name": "Free", "handle": "free", "role": "admin", "scope": M{"needs_approval": []string{}}})
+	var ops, free struct{ Token string }
+	s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@ops"}, 201, &ops)
+	s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@free"}, 201, &free)
+	args := M{"title": "Docs", "repo": "https://github.com/acme/docs.git"}
+	approved := func(by *http.Client, handle string) string {
+		t.Helper()
+		var opened struct {
+			Results []struct{ Ref string } `json:"results"`
+		}
+		s.call(t, nil, ops.Token, "POST", w+"/changes", M{"id": id.New(), "type": "decision.open", "args": M{"task": "SVA-1", "kind": "approval",
+			"action": "source.create", "args": args, "question": "May I?", "ask": handle}}, 200, &opened)
+		s.change(t, by, "", "decision.pick", M{"id": opened.Results[0].Ref, "outcome": "approved"})
+		return opened.Results[0].Ref
+	}
+	send := func(token, approval string, want int) string {
+		t.Helper()
+		return s.call(t, nil, token, "POST", w+"/changes", M{"id": id.New(), "type": "source.create", "approval": approval, "args": args}, want, nil)
+	}
+	if out := send(free.Token, "", 403); !strings.Contains(out, "set up by an install admin") {
+		t.Errorf("an agent that need not ask is refused saying %s", out)
+	}
+	if out := send(ops.Token, approved(bea, "@bea"), 403); !strings.Contains(out, "set up by an install admin") {
+		t.Errorf("a workspace admin's approval is refused saying %s", out)
+	}
+	send(ops.Token, approved(s.owner, "@aram"), 200)
+	var sources struct{ Sources []core.DocSource }
+	s.call(t, s.owner, "", "GET", w+"/sources", nil, 200, &sources)
+	if len(sources.Sources) != 1 || sources.Sources[0].SetBy != s.ownerID(t) {
+		t.Errorf("the source made with the owner's approval: %+v", sources.Sources)
+	}
 }
 
 // syncAs syncs a source as hc and gives the answer's status and body.
@@ -580,24 +621,6 @@ func syncAs(t *testing.T, s *site, hc *http.Client, ws, src string) (int, string
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(resp.Body)
 	return resp.StatusCode, string(body)
-}
-
-// TestOnlyAnInstallAdminsOwnCredentialReachesTheServersDisk: a source on
-// the server's disk is for a person who runs the install, with a
-// credential of their own that is not narrowed, as the admin routes ask;
-// the same person's token limited to projects sets only public addresses.
-func TestOnlyAnInstallAdminsOwnCredentialReachesTheServersDisk(t *testing.T) {
-	t.Parallel()
-	testdb.Each(t, func(t *testing.T, st store.Store) {
-		s := newSiteWith(t, st, nil)
-		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
-		local := M{"title": "Handbook", "repo": t.TempDir()}
-		var limited, full struct{ Token string }
-		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "me", "projects": []string{"SVA"}}, 201, &limited)
-		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "me"}, 201, &full)
-		s.call(t, nil, limited.Token, "POST", w+"/changes", M{"id": id.New(), "type": "source.create", "args": local}, 400, nil)
-		s.call(t, nil, full.Token, "POST", w+"/changes", M{"id": id.New(), "type": "source.create", "args": local}, 200, nil)
-	})
 }
 
 // TestARepositoryTokenIsNeverShown: an https address with a name or token

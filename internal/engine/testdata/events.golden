@@ -169,7 +169,7 @@ dbview.updated {"changes":{"name":{"from":"Board","to":"Kanban"}},"id":"#90"}
 dbview.deleted {"changes":{"deleted_at":{"from":null,"to":1768986138000}},"id":"#90"}
 property.deleted {"changes":{"deleted_at":{"from":null,"to":1768986139000}},"id":"#88"}
 doc.created {"row":{"id":"#91","kind":"page","title":"Docs","icon":"git","props":null,"rank":"x","created_by":"#3","created_at":1768986140000,"updated_by":"#3","updated_at":1768986140000,"created_seq":171,"updated_seq":171,"content_seq":171}}
-source.created {"row":{"id":"#92","root_doc_id":"#91","repo":"/tmp/nowhere","authority":"repo","write_mode":"commit","created_by":"#3","created_at":1768986140000,"updated_seq":172}}
+source.created {"row":{"id":"#92","root_doc_id":"#91","repo":"/tmp/nowhere","authority":"repo","write_mode":"commit","created_by":"#3","set_by":"#3","created_at":1768986140000,"updated_seq":172}}
 source.updated {"changes":{"branch":{"from":null,"to":"main"}},"id":"#92"}
 source.deleted {"changes":{"deleted_at":{"from":null,"to":1768986142000}},"id":"#92"}
 doc.deleted {"changes":{"deleted_at":{"from":null,"to":1768986143000}},"id":"#85"}

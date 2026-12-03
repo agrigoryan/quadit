@@ -274,6 +274,7 @@ export interface DocSource {
   last_sync_at?: number;
   last_error?: string;
   created_by: string;
+  set_by: string;
   created_at: number;
   updated_seq: number;
   deleted_at?: number;

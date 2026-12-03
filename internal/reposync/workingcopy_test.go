@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/agrigoryan/quadit/internal/gitremote"
 )
 
 // TestReadFolder: the Markdown files under the folder are its pages; every
@@ -97,7 +95,7 @@ func TestTheWorkingCopyHoldsTheRepositorysBytes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	w, err := openWorkingCopy(ctx, filepath.Join(t.TempDir(), "copy"), origin, "", gitremote.Reach{Local: true}, slog.New(slog.DiscardHandler))
+	w, err := openWorkingCopy(ctx, filepath.Join(t.TempDir(), "copy"), origin, "", slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,5 +113,5 @@ func TestTheWorkingCopyHoldsTheRepositorysBytes(t *testing.T) {
 
 // gitAt runs git in dir as a sync of an install admin's source would.
 func gitAt(ctx context.Context, dir string, args ...string) (string, error) {
-	return (&workingCopy{reach: gitremote.Reach{Local: true}}).gitIn(ctx, dir, args...)
+	return (&workingCopy{}).gitIn(ctx, dir, args...)
 }

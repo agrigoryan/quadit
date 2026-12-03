@@ -18,3 +18,8 @@ UPDATE audit_log SET data = '"•••"' WHERE action = 'setting.changed' AND t
 -- secrets and all. None is taken from this version; the ones there are
 -- blanked, and their events below.
 UPDATE decisions SET action_args = '"•••"' WHERE action LIKE 'decision.%';
+-- A repository source is set up only by an install admin, and syncs only
+-- while whoever last set it still is one. The sources there were last set
+-- by their makers.
+ALTER TABLE doc_sources ADD COLUMN set_by TEXT NOT NULL DEFAULT '';
+UPDATE doc_sources SET set_by = created_by;

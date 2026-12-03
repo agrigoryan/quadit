@@ -21,8 +21,8 @@ type Actor struct {
 	// InstallAdmin says the change comes from a person who runs the
 	// install, with a credential of their own that is not narrowed: what
 	// the server's admin routes ask (a token for a client, read-only or
-	// limited to projects is not). Only such a change may give a source a
-	// repository on the server's disk or its private network.
+	// limited to projects is not). Only such a change sets a repository
+	// source up (sourceSetter).
 	InstallAdmin bool
 }
 

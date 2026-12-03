@@ -452,6 +452,7 @@ func (c *cx) checkApproval() error {
 		if len(approval.ApproverProjects) > 0 {
 			c.scope.Projects = intersectProjects(c.scope.Projects, approval.ApproverProjects)
 		}
+		c.approvedBy = approval.DecidedBy
 		// Used up, in the same write as the change it allows; and said in
 		// the feed, so the approval shows as used wherever it is open.
 		seq := c.tx.NextSeq()

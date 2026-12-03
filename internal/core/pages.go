@@ -132,9 +132,12 @@ type DocSource struct {
 	LastSyncAt  int64  `json:"last_sync_at,omitempty" db:"last_sync_at,null"`
 	LastError   string `json:"last_error,omitempty" db:"last_error"`
 	CreatedBy   string `json:"created_by" db:"created_by"`
-	CreatedAt   int64  `json:"created_at" db:"created_at"`
-	UpdatedSeq  int64  `json:"updated_seq" db:"updated_seq"`
-	DeletedAt   int64  `json:"deleted_at,omitempty" db:"deleted_at,null"`
+	// SetBy is the install admin who last set the source up (made it, or
+	// changed its settings): it syncs only while they still are one.
+	SetBy      string `json:"set_by" db:"set_by"`
+	CreatedAt  int64  `json:"created_at" db:"created_at"`
+	UpdatedSeq int64  `json:"updated_seq" db:"updated_seq"`
+	DeletedAt  int64  `json:"deleted_at,omitempty" db:"deleted_at,null"`
 }
 
 // MarshalJSON writes a source with its address as it may be shown

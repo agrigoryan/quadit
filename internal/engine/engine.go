@@ -46,7 +46,6 @@ package engine
 
 import (
 	"errors"
-	"net/netip"
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/store"
@@ -63,11 +62,6 @@ type Engine struct {
 	// that made the write, before Apply, Batch or System returns, so it
 	// must not block; it is not called for a dry run or a write that failed.
 	OnCommit func(workspaceID string, seq int64)
-	// PrivateNetworks are the networks off the public internet that the
-	// server's operator opened to the addresses users set
-	// (QUADIT_ALLOW_PRIVATE_NETWORKS): a repository source may lead there
-	// (SourceReach).
-	PrivateNetworks []netip.Prefix
 }
 
 // Secrets keeps what changes give that is secret (a workspace secret, an

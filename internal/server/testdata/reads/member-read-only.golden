@@ -14653,6 +14653,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "id": "<source Game docs>",
      "repo": "<repository>",
      "root_doc_id": "<id #388>",
+     "set_by": "<@aram>",
      "subdir": "docs",
      "updated_seq": 232,
      "write_mode": "commit"
@@ -27237,6 +27238,7 @@ kept, out of the way
   "last_sync_at": 1700000000000,
   "repo": "<repository>",
   "root_doc_id": "<id #388>",
+  "set_by": "<@aram>",
   "subdir": "docs",
   "updated_seq": 232,
   "write_mode": "commit"
@@ -27967,6 +27969,7 @@ Reds and golds.
    "last_sync_at": 1700000000000,
    "repo": "<repository>",
    "root_doc_id": "<id #388>",
+   "set_by": "<@aram>",
    "subdir": "docs",
    "updated_seq": 232,
    "write_mode": "commit"
@@ -31395,7 +31398,7 @@ id: 231
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #387>","data":{"row":{"content_seq":231,"created_at":1700000000000,"created_by":"<@aram>","created_seq":231,"icon":"git","id":"<id #388>","kind":"page","props":null,"rank":"zzx","title":"Game docs","updated_at":1700000000000,"updated_by":"<@aram>","updated_seq":231}},"entity_id":"<id #388>","entity_type":"doc","scope_id":"<id #388>","scope_type":"doc","seq":231,"type":"doc.created"}
 
 id: 232
-data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #387>","data":{"row":{"authority":"repo","created_at":1700000000000,"created_by":"<@aram>","id":"<source Game docs>","repo":"<repository>","root_doc_id":"<id #388>","subdir":"docs","updated_seq":232,"write_mode":"commit"}},"entity_id":"<source Game docs>","entity_type":"source","scope_id":"<id #388>","scope_type":"doc","seq":232,"type":"source.created"}
+data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #387>","data":{"row":{"authority":"repo","created_at":1700000000000,"created_by":"<@aram>","id":"<source Game docs>","repo":"<repository>","root_doc_id":"<id #388>","set_by":"<@aram>","subdir":"docs","updated_seq":232,"write_mode":"commit"}},"entity_id":"<source Game docs>","entity_type":"source","scope_id":"<id #388>","scope_type":"doc","seq":232,"type":"source.created"}
 
 id: 233
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #389>","data":{"blocks":[{"content":[{"text":"Pixels, not vectors.","type":"text"}],"created_by":"<@aram>","created_seq":233,"doc_id":"<doc mirrored>","id":"<id #390>","rank":"00000000sg","type":"paragraph","updated_by":"<@aram>","updated_seq":233}],"row":{"content_seq":233,"created_at":1700000000000,"created_by":"<@aram>","created_seq":233,"id":"<doc mirrored>","kind":"page","parent_id":"<id #388>","rank":"00000000sg","source_id":"<source Game docs>","title":"Style guide","updated_at":1700000000000,"updated_by":"<@aram>","updated_seq":233}},"entity_id":"<doc mirrored>","entity_type":"doc","scope_id":"<doc mirrored>","scope_type":"doc","seq":233,"type":"doc.created"}

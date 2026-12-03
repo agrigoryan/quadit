@@ -3,13 +3,19 @@ package sqlstore_test
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/reposync"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/store/sqlstore"
 )
@@ -367,6 +373,82 @@ func TestUpgradeMarksTheMetricsTokenPlainAndBlanksItsRecord(t *testing.T) {
 				var a core.AuditEntry
 				must(st.Get(ctx, &a, store.Eq("id", aid)))
 				sameJSONAs(t, a.Data, want)
+			}
+		})
+	}
+}
+
+// TestUpgradeKeepsAnInstallAdminsSourceSyncing: a repository source now
+// syncs only while whoever last set it runs the install. The upgrade takes
+// its maker as that: the install admin's own source, a folder on the
+// server's disk, syncs on with nothing done; one made by someone who does
+// not run the install stops, saying an install admin must save it again.
+func TestUpgradeKeepsAnInstallAdminsSourceSyncing(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	tmp := t.TempDir()
+	origin := filepath.Join(tmp, "origin.git")
+	work := filepath.Join(tmp, "work")
+	git := func(dir string, args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=T", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=T", "GIT_COMMITTER_EMAIL=t@example.com")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git(tmp, "init", "--quiet", "--bare", "-b", "main", origin)
+	git(tmp, "clone", "--quiet", origin, work)
+	if err := os.WriteFile(filepath.Join(work, "a.md"), []byte("# A\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(work, "add", "--all")
+	git(work, "commit", "--quiet", "-m", "a")
+	git(work, "push", "--quiet", "origin", "HEAD:main")
+
+	for _, d := range []sqlstore.Dialect{sqlstore.SQLite, sqlstore.Postgres} {
+		t.Run(d.Name, func(t *testing.T) {
+			ctx := context.Background()
+			st := openWritableAt(t, d, 36)
+			must := func(err error) {
+				t.Helper()
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			e := engine.New(st, nil)
+			ws, owner, err := e.Bootstrap(ctx, engine.BootstrapArgs{OwnerName: "Aram", OwnerEmail: "aram@example.com", OwnerHandle: "aram", WorkspaceSlug: "games", WorkspaceName: "Games"})
+			must(err)
+			_, err = st.Update(ctx, "users", map[string]any{"is_admin": true}, store.Eq("id", owner.ID))
+			must(err)
+			bea := core.User{ID: id.New(), Kind: core.KindPerson, Name: "Bea", Email: "bea@example.com", CreatedAt: 1, UpdatedAt: 1}
+			must(st.Insert(ctx, bea))
+			made := func(title string) string {
+				t.Helper()
+				res, err := e.Apply(ctx, ws.ID, engine.Actor{UserID: owner.ID, InstallAdmin: true}, engine.Change{ID: id.New(), Type: "source.create",
+					Args: json.RawMessage(`{"title": "` + title + `", "repo": "` + filepath.ToSlash(origin) + `"}`)})
+				must(err)
+				return res.Ref
+			}
+			own, beas := made("Handbook"), made("Notes")
+			_, err = st.Update(ctx, "doc_sources", map[string]any{"created_by": bea.ID}, store.Eq("id", beas))
+			must(err)
+
+			upgrade(t, st)
+
+			syncer := &reposync.Syncer{Store: st, Engine: e, Log: slog.New(slog.DiscardHandler), DataDir: t.TempDir()}
+			for src, stops := range map[string]bool{own: false, beas: true} {
+				var row core.DocSource
+				must(st.In(ws.ID).Get(ctx, &row, store.Eq("id", src)))
+				_, err := syncer.Sync(ctx, row)
+				switch {
+				case !stops && err != nil:
+					t.Errorf("the install admin's source does not sync after the upgrade: %v", err)
+				case stops && (err == nil || !strings.Contains(err.Error(), "an install admin must save it again")):
+					t.Errorf("a source made by someone who does not run the install syncs, or says %v", err)
+				}
 			}
 		})
 	}

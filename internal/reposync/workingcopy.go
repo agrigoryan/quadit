@@ -38,18 +38,18 @@ type workingCopy struct {
 	dir    string // the clone
 	folder string // the folder under it, slash-separated; "" for all of it
 	branch string // the branch it holds, once checked out
-	reach  gitremote.Reach
 	log    *slog.Logger
 }
 
 // openWorkingCopy makes the working copy in dir if there is none yet, and
-// points it at repo, whose address may have changed since. Git reaches no
-// further than reach lets it, whatever the repository's address says.
-func openWorkingCopy(ctx context.Context, dir, repo, folder string, reach gitremote.Reach, log *slog.Logger) (*workingCopy, error) {
+// points it at repo, whose address may have changed since. Git uses no
+// transport but those a source may (gitremote.Env), whatever the
+// repository's address says.
+func openWorkingCopy(ctx context.Context, dir, repo, folder string, log *slog.Logger) (*workingCopy, error) {
 	if _, err := exec.LookPath("git"); err != nil {
 		return nil, &conflict{"git is not installed on the server"}
 	}
-	w := &workingCopy{dir: dir, folder: folder, reach: reach, log: log}
+	w := &workingCopy{dir: dir, folder: folder, log: log}
 	if _, serr := os.Stat(filepath.Join(dir, ".git")); serr != nil {
 		if err := os.MkdirAll(filepath.Dir(dir), 0o750); err != nil {
 			return nil, err
@@ -322,7 +322,7 @@ func (w *workingCopy) gitIn(ctx context.Context, dir string, args ...string) (st
 	cmd.Dir = dir
 	cmd.Env = append(withoutRepositoryChoice(os.Environ()), "GIT_TERMINAL_PROMPT=0", "GIT_AUTHOR_NAME=Quadit", "GIT_AUTHOR_EMAIL=quadit@localhost",
 		"GIT_COMMITTER_NAME=Quadit", "GIT_COMMITTER_EMAIL=quadit@localhost")
-	cmd.Env = append(cmd.Env, w.reach.Env()...)
+	cmd.Env = append(cmd.Env, gitremote.Env()...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", &gitFailure{command: args[0], said: oneLine(strings.TrimSpace(string(out)), 300)}
