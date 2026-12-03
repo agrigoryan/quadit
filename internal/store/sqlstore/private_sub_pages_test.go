@@ -147,7 +147,25 @@ func openWritableAt(t *testing.T, d sqlstore.Dialect, version int) *sqlstore.Sto
 			t.Fatal(err)
 		}
 	}
+	if standsInForSearch(t, st) {
+		if err := st.Exec(context.Background(), "CREATE TEXT SEARCH CONFIGURATION quadit_text (COPY = simple)"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	return st
+}
+
+// standsInForSearch reports whether st is a Postgres database from before
+// version 38, which made the text search configuration today's search asks
+// by name: openWritableAt makes a plain one so that today's code searches
+// such a database, and upgrade takes it away before 38 makes its own.
+func standsInForSearch(t *testing.T, st *sqlstore.Store) bool {
+	t.Helper()
+	at, err := st.SchemaVersion(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st.Dialect() == sqlstore.Postgres.Name && at < 38
 }
 
 // upgrade brings a database opened with openWritableAt to the newest
@@ -160,6 +178,11 @@ func upgrade(t *testing.T, st *sqlstore.Store) {
 		table, def, _ := strings.Cut(col, " ")
 		name, _, _ := strings.Cut(def, " ")
 		if err := st.Exec(ctx, "ALTER TABLE "+table+" DROP COLUMN "+name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if standsInForSearch(t, st) {
+		if err := st.Exec(ctx, "DROP TEXT SEARCH CONFIGURATION quadit_text"); err != nil {
 			t.Fatal(err)
 		}
 	}
