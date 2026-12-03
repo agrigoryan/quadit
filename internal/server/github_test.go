@@ -1,16 +1,21 @@
 package server_test
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
@@ -159,4 +164,73 @@ func TestGitHub(t *testing.T) {
 			t.Fatalf("the task after the issue closed: %s", out)
 		}
 	})
+}
+
+// TestAGitHubPollReadsBackToItsCursor: a poll that finds more changed pull
+// requests than one page holds reads on, page by page, to the ones it saw
+// last time, so an older change is not passed over; one that finds more
+// than ten pages' worth keeps its cursor at the oldest it read.
+func TestAGitHubPollReadsBackToItsCursor(t *testing.T) {
+	t.Parallel()
+	st := testdb.SQLite(t)
+	s := newSite(t, st)
+	s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+	s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Jump feels floaty"})
+	base := time.Date(2026, 11, 14, 0, 0, 0, 0, time.UTC)
+	updated := func(n int) string { return base.Add(time.Duration(n) * time.Minute).Format(time.RFC3339) }
+	var mu sync.Mutex
+	pulls := 60 // pull request 1, changed first, names the task
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/pulls"):
+			page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+			per, _ := strconv.Atoi(r.URL.Query().Get("per_page"))
+			page = max(page, 1)
+			out := []M{}
+			for n := pulls - (page-1)*per; n > pulls-page*per && n > 0; n-- { // newest first
+				branch := fmt.Sprintf("chore-%d", n)
+				if n == 1 {
+					branch = "sva-1-jump"
+				}
+				out = append(out, M{"number": n, "title": "Change", "body": "", "state": "open", "draft": false, "html_url": fmt.Sprintf("https://github.example/acme/game/pull/%d", n),
+					"updated_at": updated(n), "merged_at": nil, "head": M{"ref": branch, "sha": "abc"}, "user": M{"login": "coder"}})
+			}
+			json.NewEncoder(w).Encode(out)
+		case strings.HasSuffix(r.URL.Path, "/check-runs"):
+			json.NewEncoder(w).Encode(M{"check_runs": []M{}})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(gh.Close)
+	integration := func() string {
+		return s.change(t, s.owner, "", "integration.create", M{"kind": "github", "secret": "ghp_secret", "config": M{"repo": "acme/game", "api_url": gh.URL}})["ref"].(string)
+	}
+
+	in := integration()
+	s.call(t, s.owner, "", "POST", w+"/integrations/"+in+"/sync", nil, 200, nil)
+	var d struct{ Links []struct{ Kind, Ref string } }
+	s.call(t, s.owner, "", "GET", w+"/tasks/SVA-1", nil, 200, &d)
+	if len(d.Links) != 1 || d.Links[0].Ref != "1" {
+		t.Fatalf("the oldest change, on the second page, was not read: links %+v", d.Links)
+	}
+
+	mu.Lock()
+	pulls = 600
+	mu.Unlock()
+	capped := integration()
+	s.call(t, s.owner, "", "POST", w+"/integrations/"+capped+"/sync", nil, 200, nil)
+	var row core.Integration
+	if err := st.Get(context.Background(), &row, store.Eq("id", capped)); err != nil {
+		t.Fatal(err)
+	}
+	var state struct{ Since string }
+	if err := json.Unmarshal(row.State, &state); err != nil {
+		t.Fatal(err)
+	}
+	if want := updated(101); state.Since != want { // ten pages of fifty, from 600 down
+		t.Fatalf("the cursor is at %s, want the oldest read, %s", state.Since, want)
+	}
 }

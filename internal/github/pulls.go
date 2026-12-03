@@ -1,10 +1,12 @@
 package github
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/agrigoryan/quadit/internal/core"
@@ -41,8 +43,9 @@ var ghKeyRE = regexp.MustCompile(`(?i)\b([A-Z][A-Z0-9]{1,9})-(\d+)\b`)
 // pass, or whose checks had not finished then, and brings the link on each
 // task they name up to date.
 func (g *pass) syncPulls(ctx context.Context) (int, error) {
-	var pulls []ghPull
-	if err := g.gh.Call(ctx, "GET", "/repos/"+g.cfg.Repo+"/pulls?state=all&sort=updated&direction=desc&per_page=50", nil, &pulls); err != nil {
+	pulls, oldest, err := readBack(ctx, g.gh, "/repos/"+g.cfg.Repo+"/pulls?state=all&sort=updated&direction=desc", g.state.Since,
+		func(pr ghPull) string { return pr.UpdatedAt })
+	if err != nil {
 		return 0, err
 	}
 	isKey, err := g.projectKeys(ctx)
@@ -74,8 +77,36 @@ func (g *pass) syncPulls(ctx context.Context) (int, error) {
 		}
 		handled++
 	}
-	g.state.Since = newest
+	g.state.Since = cmp.Or(oldest, newest)
 	return handled, nil
+}
+
+// changePages is the most pages of changes a pass reads, and changesPerPage
+// how many changes a page holds.
+const (
+	changePages    = 10
+	changesPerPage = 50
+)
+
+// readBack reads a list GitHub gives with the newest change first (query
+// sorts it so), a page at a time, back to since (an update time; "" for
+// none) or the list's end, changePages pages at most. Besides what it read
+// it returns, when the pages ran out before since, the oldest update read:
+// the cursor to keep in place of the newest, so a pass does not mark as
+// seen what lies beyond the pages it read. Changes older than that, and
+// newer than since, are left unread.
+func readBack[T any](ctx context.Context, gh *Client, query, since string, updated func(T) string) (read []T, oldest string, err error) {
+	for page := 1; page <= changePages; page++ {
+		var items []T
+		if err := gh.Call(ctx, "GET", fmt.Sprintf("%s&per_page=%d&page=%d", query, changesPerPage, page), nil, &items); err != nil {
+			return nil, "", err
+		}
+		read = append(read, items...)
+		if len(items) < changesPerPage || slices.ContainsFunc(items, func(it T) bool { return updated(it) <= since }) {
+			return read, "", nil
+		}
+	}
+	return read, updated(read[len(read)-1]), nil
 }
 
 // projectKeys says which keys are real: the workspace's project keys, or

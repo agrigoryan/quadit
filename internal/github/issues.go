@@ -1,6 +1,7 @@
 package github
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -52,15 +53,15 @@ func (g *pass) syncIssues(ctx context.Context) (int, error) {
 	if g.state.IssueTasks == nil {
 		g.state.IssueTasks = map[string]string{}
 	}
-	q := "/repos/" + g.cfg.Repo + "/issues?state=all&sort=updated&direction=desc&per_page=50"
+	q := "/repos/" + g.cfg.Repo + "/issues?state=all&sort=updated&direction=desc"
 	if g.cfg.IssuesLabel != "*" {
 		q += "&labels=" + url.QueryEscape(g.cfg.IssuesLabel)
 	}
 	if g.state.IssuesSince != "" {
 		q += "&since=" + url.QueryEscape(g.state.IssuesSince)
 	}
-	var issues []ghIssue
-	if err := g.gh.Call(ctx, "GET", q, nil, &issues); err != nil {
+	issues, oldest, err := readBack(ctx, g.gh, q, g.state.IssuesSince, func(is ghIssue) string { return is.UpdatedAt })
+	if err != nil {
 		return 0, err
 	}
 	newest, handled := g.state.IssuesSince, 0
@@ -80,7 +81,7 @@ func (g *pass) syncIssues(ctx context.Context) (int, error) {
 		}
 		handled++
 	}
-	g.state.IssuesSince = newest
+	g.state.IssuesSince = cmp.Or(oldest, newest)
 	return handled, nil
 }
 
