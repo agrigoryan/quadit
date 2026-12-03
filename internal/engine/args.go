@@ -68,6 +68,34 @@ func requiredTag(f reflect.StructField) (required, byHandler bool) {
 	return opts[0] == "required", slices.Contains(opts[1:], "handler")
 }
 
+// namedTwice is an argument the arguments raw name twice, in any case, as
+// Go's decoder matches names to fields ("value" and "Value"), or "" when
+// none is. The decoder would take one of them, and an approval compare
+// another.
+func namedTwice(raw json.RawMessage) string {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return ""
+	}
+	var seen []string
+	for dec.More() {
+		t, err := dec.Token()
+		if err != nil {
+			return ""
+		}
+		name, _ := t.(string)
+		if slices.ContainsFunc(seen, func(s string) bool { return strings.EqualFold(s, name) }) {
+			return name
+		}
+		seen = append(seen, name)
+		var skip json.RawMessage
+		if dec.Decode(&skip) != nil {
+			return ""
+		}
+	}
+	return ""
+}
+
 // digestSecrets is a change's arguments with each secret one
 // (core.IsSecretArg) set to a keyed digest of it
 // (core.DigestMark): what an approval keeps, and what the change sent later
@@ -89,7 +117,13 @@ func (e *Engine) digestSecrets(changeType string, raw json.RawMessage) (json.Raw
 		if e.secrets == nil {
 			return nil, errNoSealer
 		}
-		digest, err := json.Marshal(core.DigestMark + e.secrets.Digest(compact.String()))
+		// A string by what it holds, however its JSON escapes it ("caf\u00e9"
+		// is "café"); anything else by its JSON, marked apart.
+		of := "json:" + compact.String()
+		if s, ok := decodedString(v); ok {
+			of = "string:" + s
+		}
+		digest, err := json.Marshal(core.DigestMark + e.secrets.Digest(of))
 		if err != nil {
 			return nil, err
 		}
@@ -99,6 +133,12 @@ func (e *Engine) digestSecrets(changeType string, raw json.RawMessage) (json.Raw
 		return raw, nil
 	}
 	return json.Marshal(args)
+}
+
+// decodedString is a JSON string's text, and whether v is one.
+func decodedString(v json.RawMessage) (string, bool) {
+	var s string
+	return s, json.Unmarshal(v, &s) == nil
 }
 
 // argsRefusal says in a caller's words what was wrong with the arguments:

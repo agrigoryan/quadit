@@ -1186,3 +1186,26 @@ func TestAnApprovalShowsAllButItsChangesSecrets(t *testing.T) {
 		}
 	}
 }
+
+// TestAnApprovedSecretMatchesHoweverItIsSpelled: the secret a change is
+// sent with matches the one its approval was asked with whatever JSON
+// escapes either used, and a change whose arguments name one field twice,
+// in two cases, is refused, as the one approved could be either.
+func TestAnApprovedSecretMatchesHoweverItIsSpelled(t *testing.T) {
+	t.Parallel()
+	s := newSite(t, testdb.SQLite(t))
+	s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+	s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Deploy"})
+	s.change(t, s.owner, "", "agent.create", M{"name": "Ops", "handle": "ops", "role": "admin", "scope": M{"needs_approval": []string{"secret.set"}}})
+	var tok struct{ Token string }
+	s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@ops"}, 201, &tok)
+	var opened struct {
+		Results []struct{ Ref string } `json:"results"`
+	}
+	s.call(t, nil, tok.Token, "POST", w+"/changes", []byte(`{"id":"`+id.New()+`","type":"decision.open","args":{"task":"SVA-1","kind":"approval",`+
+		`"action":"secret.set","args":{"name":"K","value":"café"},"question":"May I?"}}`), 200, &opened)
+	ask := opened.Results[0].Ref
+	s.change(t, s.owner, "", "decision.pick", M{"id": ask, "outcome": "approved"})
+	s.call(t, nil, tok.Token, "POST", w+"/changes", []byte(`{"id":"`+id.New()+`","type":"secret.set","approval":"`+ask+`","args":{"name":"K","value":"x","Value":"café"}}`), 400, nil)
+	s.call(t, nil, tok.Token, "POST", w+"/changes", []byte(`{"id":"`+id.New()+`","type":"secret.set","approval":"`+ask+`","args":{"name":"K","value":"café"}}`), 200, nil)
+}

@@ -300,6 +300,9 @@ func (b *batch) authorize(ch Change, h handler) (*cx, error) {
 	c := &cx{Resolver: b.resolver(), e: b.e, tx: b.tx, ws: b.tx.WorkspaceID(), scope: scope, installAdmin: b.installAdmin,
 		change: ch, notified: map[string]bool{}, asker: askerID, askerOK: map[string]bool{}, quiet: ch.Quiet}
 	c.reach = &c.scope
+	if name := namedTwice(ch.Args); name != "" {
+		return nil, invalid(name, "%s names %q twice, in different cases; send each argument once", ch.Type, name)
+	}
 	if c.needsApproval(ch.Type) {
 		if err := c.checkApproval(); err != nil {
 			return nil, err
@@ -466,12 +469,9 @@ func (c *cx) approvedArgs(approval core.Decision) bool {
 }
 
 // sameArgs reports whether two sets of change arguments say the same thing,
-// whatever their spacing or key order. Arguments that name one key twice
-// are compared by its last value, while the change's own decoder may keep
-// something of the first (an Opt's null): such arguments could be approved
-// as one thing and run as another. Left as it is (review of 2026-12-01):
-// it takes a client that sends a key twice, on purpose, to a person who
-// approves what they are shown.
+// whatever their spacing or key order. Arguments that name one key twice,
+// which could be approved as one thing and run as another, are refused
+// before (namedTwice).
 func sameArgs(a, b json.RawMessage) bool {
 	var x, y any
 	if json.Unmarshal(a, &x) != nil || json.Unmarshal(b, &y) != nil {
