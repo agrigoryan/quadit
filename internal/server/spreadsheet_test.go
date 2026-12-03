@@ -13,7 +13,7 @@ import (
 
 // TestADatabaseExportRunsNothingInASpreadsheet: a database's title, column
 // names and text cells that start like a formula, in full-width letters
-// too, are exported as text; its numbers, negative ones included, stay
+// too or on a second line, are exported as text; its numbers, negative ones included, stay
 // numbers.
 func TestADatabaseExportRunsNothingInASpreadsheet(t *testing.T) {
 	t.Parallel()
@@ -26,6 +26,7 @@ func TestADatabaseExportRunsNothingInASpreadsheet(t *testing.T) {
 		}
 		s.change(t, s.owner, "", "doc.create", M{"parent": db, "title": `=HYPERLINK("https://evil.example","x")`, "props": M{"=Note": "＝1+1", "Frames": -5}})
 		s.change(t, s.owner, "", "doc.create", M{"parent": db, "title": "＠SUM(1)", "props": M{"=Note": "+cmd", "Frames": 3}})
+		s.change(t, s.owner, "", "doc.create", M{"parent": db, "title": "\n=1+1", "props": M{"=Note": "\n=HYPERLINK(\"https://evil.example\")", "Frames": 4}})
 
 		raw := s.call(t, s.owner, "", "GET", w+"/export", nil, 200, nil)
 		zr, err := zip.NewReader(strings.NewReader(raw), int64(len(raw)))
@@ -46,7 +47,7 @@ func TestADatabaseExportRunsNothingInASpreadsheet(t *testing.T) {
 				}
 			}
 		}
-		if len(rows) != 3 {
+		if len(rows) != 4 {
 			t.Fatalf("the database exported as %q", rows)
 		}
 		if rows[0][1] != "'=Note" {
@@ -61,7 +62,7 @@ func TestADatabaseExportRunsNothingInASpreadsheet(t *testing.T) {
 			}
 			numbers[row[2]] = true
 		}
-		if !numbers["-5"] || !numbers["3"] {
+		if !numbers["-5"] || !numbers["3"] || !numbers["4"] {
 			t.Errorf("the numbers exported as %v", numbers)
 		}
 	})

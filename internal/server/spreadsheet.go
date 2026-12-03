@@ -9,9 +9,9 @@ import (
 
 // formulaStarts are the characters a spreadsheet takes a cell starting with
 // as a formula, which runs when the file is opened and can reach out of it:
-// = + - @, a tab or a return before one, and the full-width = + - @ that
+// = + - @, a tab, a return or a line feed before one, and the full-width = + - @ that
 // some spreadsheets read as the plain ones.
-const formulaStarts = "=+-@\t\r＝＋－＠"
+const formulaStarts = "=+-@\t\r\n＝＋－＠"
 
 // spreadsheetText makes a text cell, or a column's name, one a spreadsheet
 // shows as text: one that starts like a formula gets a ' in front. Every
