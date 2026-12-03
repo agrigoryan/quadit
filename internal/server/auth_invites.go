@@ -278,7 +278,9 @@ func (s *Server) newInvitedPerson(x *c, inv core.Invite, b registerBody) (core.U
 	if b.Password == "" {
 		return core.User{}, &engine.Error{Code: engine.CodeInvalid, Field: "password", Message: "choose a password, or sign in first if you have an account"}
 	}
-	if err := s.throttle(x.ctx(), "register:ip:"+s.clientIP(x.r), accountRequestsPerHour, time.Hour); err != nil {
+	// Hashed passwords per link are bounded, from any address: a team
+	// joining from one office is not held back, a link tried over and over is.
+	if err := s.throttle(x.ctx(), "register:invite:"+inv.ID, inv.MaxUses+accountRequestsPerHour, time.Hour); err != nil {
 		return core.User{}, err
 	}
 	u, err := s.newPerson(x.ctx(), b.Name, email, b.Password)

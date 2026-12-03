@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -81,11 +82,12 @@ func TestAnInvitationIsAllowedAsAddingTheMemberWouldBe(t *testing.T) {
 	})
 }
 
-// TestAcceptingAnInvitationAsANewAccountIsThrottledAsRegistering: an
-// invitation link cannot be used to have the server hash passwords
-// without end; from one address, it makes as many accounts an hour as
-// registering does, and then refuses before hashing.
-func TestAcceptingAnInvitationAsANewAccountIsThrottledAsRegistering(t *testing.T) {
+// TestAnInvitationIsTriedAsANewAccountOnlyAFewTimesAnHour: an invitation
+// link cannot be used to have the server hash passwords without end; it is
+// tried as a new account its uses and ten more times an hour, from any
+// address, and then refused before hashing. Many invitations accepted
+// from one address are not held back.
+func TestAnInvitationIsTriedAsANewAccountOnlyAFewTimesAnHour(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		s := newSite(t, st)
@@ -94,9 +96,15 @@ func TestAcceptingAnInvitationAsANewAccountIsThrottledAsRegistering(t *testing.T
 		s.call(t, s.owner, "", "POST", w+"/invites", M{}, 201, &inv)
 		token := inv.Link[strings.LastIndex(inv.Link, "/")+1:]
 		body := M{"name": "Bea", "email": "bea@example.com", "password": "another-long-password"}
-		for range 9 { // ten an hour, and the first made Bea's account
+		for range 11 { // its one use, and ten more
 			s.call(t, browser(), "", "POST", "/api/v1/auth/invite/"+token, body, 409, nil)
 		}
 		s.call(t, browser(), "", "POST", "/api/v1/auth/invite/"+token, body, 429, nil)
+		for i := range 12 {
+			var other struct{ Link string }
+			s.call(t, s.owner, "", "POST", w+"/invites", M{}, 201, &other)
+			s.call(t, browser(), "", "POST", "/api/v1/auth/invite/"+other.Link[strings.LastIndex(other.Link, "/")+1:],
+				M{"name": "Member", "email": fmt.Sprintf("member-%d@example.com", i), "password": "another-long-password"}, 200, nil)
+		}
 	})
 }
