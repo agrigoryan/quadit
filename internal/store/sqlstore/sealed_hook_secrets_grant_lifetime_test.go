@@ -258,6 +258,7 @@ func TestUpgradeBlanksTheSecretsAnApprovalKept(t *testing.T) {
 				`{"name":"out","url":"https://example.com/h","SECRET":"whsec","events":null}`: `{"name":"out","url":"https://example.com/h","SECRET":"•••","events":null}`,
 				`{"name":"K","value":""}`:                                                     `{"name":"K","value":""}`,
 				`{"id":"SVA-1","secret":"not one"}`:                                           `{"id":"SVA-1","secret":"not one"}`,
+				`{"task":"SVA-1","action":"secret.set","args":{"name":"K","value":"nested"}}`: `"•••"`,
 			}
 			actions := map[string]string{
 				`{"name":"K","value":"v4lue","hosts":["a.example.com"]}`:                      "secret.set",
@@ -265,6 +266,7 @@ func TestUpgradeBlanksTheSecretsAnApprovalKept(t *testing.T) {
 				`{"name":"out","url":"https://example.com/h","SECRET":"whsec","events":null}`: "webhook.create",
 				`{"name":"K","value":""}`:                                                     "secret.set",
 				`{"id":"SVA-1","secret":"not one"}`:                                           "task.delete",
+				`{"task":"SVA-1","action":"secret.set","args":{"name":"K","value":"nested"}}`: "decision.open",
 			}
 			decisions, events := map[string]string{}, map[int64]string{}
 			for args, want := range kept {

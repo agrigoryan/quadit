@@ -32,6 +32,8 @@ UPDATE events SET data = jsonb_set(data, '{row,action_args}', (SELECT jsonb_obje
     FROM jsonb_each(events.data #> '{row,action_args}') j))
 WHERE entity_type = 'decision' AND data #>> '{row,action}' IN ('secret.set', 'webhook.create', 'webhook.update', 'integration.create', 'integration.update')
     AND jsonb_typeof(data #> '{row,action_args}') = 'object' AND data #> '{row,action_args}' <> '{}'::jsonb;
+UPDATE events SET data = jsonb_set(data, '{row,action_args}', '"•••"'::jsonb)
+WHERE entity_type = 'decision' AND data #>> '{row,action}' LIKE 'decision.%' AND data #> '{row,action_args}' IS NOT NULL;
 UPDATE audit_log SET data = (SELECT jsonb_object_agg(j.key, CASE
         WHEN lower(j.key) IN ('secret', 'value', 'password', 'token', 'credentials', 'private_key') AND j.value NOT IN ('null'::jsonb, '""'::jsonb) THEN '"•••"'::jsonb
         ELSE j.value END)

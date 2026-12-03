@@ -123,6 +123,13 @@ func decisionKind(a decisionOpenArgs) (string, error) {
 			if _, ok := handlers[a.Action]; !ok {
 				return "", oneOf("action", "change type", a.Action, ChangeTypes())
 			}
+			// The arguments of an approval's change are kept with their
+			// secrets as digests, which reach only one level: an approval
+			// for opening another would keep that one's as sent. Nothing
+			// asks for one, so none is taken.
+			if strings.HasPrefix(a.Action, "decision.") {
+				return "", invalid("action", "an approval is for a change of the workspace, not for opening or changing another decision; ask for the change itself")
+			}
 			var args map[string]any
 			if len(a.Args) == 0 || json.Unmarshal(a.Args, &args) != nil || len(args) == 0 {
 				return "", invalid("args", "say what exactly is to be approved: args are the arguments %s will be sent with, e.g. {\"id\": \"SVA-12\"}. The approval covers that change and no other", a.Action)

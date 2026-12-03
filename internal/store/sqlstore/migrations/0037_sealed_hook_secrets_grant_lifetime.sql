@@ -14,3 +14,7 @@ UPDATE webhooks SET secret = 'plain:' || secret WHERE secret <> '';
 ALTER TABLE integrations ADD COLUMN hook_secret TEXT NOT NULL DEFAULT '';
 -- The audit log kept the metrics token as it was set; it is blanked.
 UPDATE audit_log SET data = '"•••"' WHERE action = 'setting.changed' AND target_id = 'metrics.token' AND data IS NOT NULL;
+-- An approval for another decision kept that one's arguments as sent,
+-- secrets and all. None is taken from this version; the ones there are
+-- blanked, and their events below.
+UPDATE decisions SET action_args = '"•••"' WHERE action LIKE 'decision.%';

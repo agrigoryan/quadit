@@ -36,6 +36,8 @@ UPDATE events SET data = json_set(data, '$.row.action_args', json((SELECT json_g
     FROM json_each(events.data, '$.row.action_args') j)))
 WHERE entity_type = 'decision' AND json_valid(data) AND json_extract(data, '$.row.action') IN ('secret.set', 'webhook.create', 'webhook.update', 'integration.create', 'integration.update')
     AND json_type(data, '$.row.action_args') = 'object';
+UPDATE events SET data = json_set(data, '$.row.action_args', '•••')
+WHERE entity_type = 'decision' AND json_valid(data) AND json_extract(data, '$.row.action') LIKE 'decision.%' AND json_type(data, '$.row.action_args') IS NOT NULL;
 UPDATE audit_log SET data = (SELECT json_group_object(j.key, CASE
         WHEN lower(j.key) IN ('secret', 'value', 'password', 'token', 'credentials', 'private_key') AND j.type <> 'null' AND NOT (j.type = 'text' AND j.atom = '') THEN '•••'
         WHEN j.type IN ('true', 'false', 'null') THEN json(j.type)

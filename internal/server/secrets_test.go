@@ -1150,3 +1150,19 @@ func TestASecretAnApprovalIsForIsKeptOnlyAsADigest(t *testing.T) {
 		}
 	})
 }
+
+// TestAnApprovalIsNotForAnotherDecision: an approval whose change would
+// open, or change, another decision is refused, so the arguments of the
+// change that one is for (a secret's value) are never kept as sent.
+func TestAnApprovalIsNotForAnotherDecision(t *testing.T) {
+	t.Parallel()
+	s := newSite(t, testdb.SQLite(t))
+	s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+	s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Deploy"})
+	inner := M{"task": "SVA-1", "kind": "approval", "action": "secret.set", "args": M{"name": "K", "value": "nested-plain-1234"}, "question": "May I?"}
+	out := s.call(t, s.owner, "", "POST", w+"/changes", M{"id": id.New(), "type": "decision.open",
+		"args": M{"task": "SVA-1", "kind": "approval", "action": "decision.open", "args": inner, "question": "May I ask?"}}, 400, nil)
+	if !strings.Contains(out, "another decision") || strings.Contains(out, "nested-plain") {
+		t.Errorf("an approval for opening another: %s", out)
+	}
+}
