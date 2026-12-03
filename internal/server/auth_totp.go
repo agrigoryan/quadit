@@ -23,11 +23,11 @@ func (s *Server) checkSecond(ctx context.Context, u core.User, code string) bool
 	if u.TOTPSecret == "" || code == "" {
 		return false
 	}
+	// An app's secret that does not decrypt (the install's secret was
+	// changed) takes no app code; a recovery code is checked all the same,
+	// so the person is not locked out.
 	secret, err := s.sealer.Open(u.TOTPSecret)
-	if err != nil {
-		return false
-	}
-	if step, ok := auth.CheckTOTP(secret, code, time.Now()); ok {
+	if step, ok := auth.CheckTOTP(secret, code, time.Now()); err == nil && ok {
 		// A code works once: remember the step it was used in.
 		mark := core.OneTimeToken{ID: id.New(), Kind: core.OneTimeTOTPUsed, TokenHash: auth.Hash(fmt.Sprintf("totp:%s:%d", u.ID, step)), UserID: u.ID,
 			CreatedAt: time.Now().UnixMilli(), ExpiresAt: time.Now().Add(5 * time.Minute).UnixMilli()}
