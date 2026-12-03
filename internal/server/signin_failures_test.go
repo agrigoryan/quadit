@@ -77,8 +77,8 @@ func secondServer(t *testing.T, st store.Store) *site {
 	srv := server.New(ctx, server.Config{DataDir: dir, BaseURL: base, Version: "test"}, st, files, sealer)
 	hs.Config.Handler = srv.Handler()
 	hs.Start()
-	go srv.Run(ctx)
-	t.Cleanup(func() { stop(); hs.Close() })
+	wait := runServer(ctx, srv)
+	t.Cleanup(func() { stop(); wait(); hs.Close() })
 	return &site{url: base, dir: dir, srv: srv}
 }
 

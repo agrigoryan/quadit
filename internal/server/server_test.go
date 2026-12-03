@@ -99,14 +99,21 @@ func startSite(t *testing.T, st store.Store, files blob.Store, configure func(*s
 	srv := server.New(ctx, cfg, st, files, sealer)
 	hs.Config.Handler = srv.Handler()
 	hs.Start()
+	wait := runServer(ctx, srv)
+	stopRun := func() { stop(); wait() }
+	t.Cleanup(func() { stopRun(); hs.Close() })
+	return &site{url: base, dir: dir, owner: browser(), srv: srv, stopRun: stopRun}
+}
+
+// runServer runs srv until ctx ends; wait returns once Run has, so a
+// test's cleanup that waits removes no folder the server still writes in.
+func runServer(ctx context.Context, srv *server.Server) (wait func()) {
 	ran := make(chan struct{})
 	go func() {
 		defer close(ran)
 		srv.Run(ctx)
 	}()
-	stopRun := func() { stop(); <-ran }
-	t.Cleanup(func() { stopRun(); hs.Close() })
-	return &site{url: base, dir: dir, owner: browser(), srv: srv, stopRun: stopRun}
+	return func() { <-ran }
 }
 
 // call sends a request and decodes the answer, checking the status.
