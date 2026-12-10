@@ -17,6 +17,12 @@ updates:
     directory: /desktop
     schedule:
       interval: weekly
+    # The app runs on the Node that Electron carries, 24 today: the types of
+    # a later major would accept what that runtime lacks. They move with
+    # Electron, by hand.
+    ignore:
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
