@@ -4807,10 +4807,10 @@ SOFTWARE.
   @remix-run/route-pattern 0.22.1: MIT
   @shikijs/types 4.6.0: MIT
   @shikijs/vscode-textmate 10.1.0: MIT
-  @tanstack/query-core 5.107.1: MIT
-  @tanstack/react-query 5.107.1: MIT
-  @tanstack/react-virtual 3.14.26: MIT
-  @tanstack/virtual-core 3.19.11: MIT
+  @tanstack/query-core 5.108.4: MIT
+  @tanstack/react-query 5.108.4: MIT
+  @tanstack/react-virtual 3.14.29: MIT
+  @tanstack/virtual-core 3.19.14: MIT
   @tiptap/core 3.34.0: MIT
   @tiptap/extension-bold 3.34.0: MIT
   @tiptap/extension-bubble-menu 3.34.0: MIT
@@ -4830,7 +4830,7 @@ SOFTWARE.
   @types/mdast 4.0.4: MIT
   @types/ms 2.1.0: MIT
   @types/react-dom 19.3.0: MIT
-  @types/react 19.3.0: MIT
+  @types/react 19.3.3: MIT
   @types/unist 2.0.11: MIT
   @types/unist 3.0.3: MIT
   @types/use-sync-external-store 0.0.6: MIT
@@ -5841,10 +5841,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --------------------------------------------------------------------------------
-@tanstack/query-core 5.107.1 (LICENSE)
-@tanstack/react-query 5.107.1 (LICENSE)
-@tanstack/react-virtual 3.14.26 (LICENSE)
-@tanstack/virtual-core 3.19.11 (LICENSE)
+@tanstack/query-core 5.108.4 (LICENSE)
+@tanstack/react-query 5.108.4 (LICENSE)
+@tanstack/react-virtual 3.14.29 (LICENSE)
+@tanstack/virtual-core 3.19.14 (LICENSE)
 
 MIT License
 
@@ -5912,7 +5912,7 @@ SOFTWARE.
 @types/mdast 4.0.4 (LICENSE)
 @types/ms 2.1.0 (LICENSE)
 @types/react-dom 19.3.0 (LICENSE)
-@types/react 19.3.0 (LICENSE)
+@types/react 19.3.3 (LICENSE)
 @types/unist 2.0.11 (LICENSE)
 @types/unist 3.0.3 (LICENSE)
 @types/use-sync-external-store 0.0.6 (LICENSE)

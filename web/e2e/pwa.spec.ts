@@ -32,7 +32,9 @@ test.describe("with the service worker", () => {
 
   test("the page kept for offline is an ordinary page's, never the desktop sign-in's", async ({ page, context }) => {
     await page.goto("/e2e/my-work");
-    await page.evaluate(async () => void (await navigator.serviceWorker.ready));
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+    });
     // An ordinary page, then the page that signs the desktop app in, both through the worker.
     await page.goto("/e2e/my-work");
     await expect(page.getByRole("heading", { level: 1, name: "My work" })).toBeVisible();

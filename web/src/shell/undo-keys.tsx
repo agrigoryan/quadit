@@ -36,7 +36,9 @@ export function UndoKeys() {
       body={asking && (asking.warning ?? t("undo.ask.old", { when: exact(asking.at) }))}
       confirm={t("common.undo")}
       safe={!asking?.warning}
-      onConfirm={() => void (asking && undo(asking))}
+      onConfirm={() => {
+        if (asking) undo(asking);
+      }}
     />
   );
 }
