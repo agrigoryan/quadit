@@ -25,7 +25,9 @@ function setUp() {
       sent.set(page, [...(sent.get(page) ?? []), message]);
       return true;
     },
-    () => void changes++,
+    () => {
+      changes++;
+    },
   );
   const page = (id: number, serverId: string, workspace?: string, actions: string[] = []) => {
     alive.add(id);

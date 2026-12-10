@@ -184,7 +184,9 @@ function setUp({
       asked.push(request);
       return answer;
     },
-    sleep: async () => void waits++,
+    sleep: async () => {
+      waits++;
+    },
   };
   const first = new FirstConnect(parts, "s1", "personal");
   const paths: string[] = [];

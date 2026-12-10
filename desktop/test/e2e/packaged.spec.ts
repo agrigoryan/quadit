@@ -11,14 +11,11 @@ import { createServer } from "node:http";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FuseV1Options, getCurrentFuseWire } from "@electron/fuses";
+import { FuseState, FuseV1Options, getCurrentFuseWire } from "@electron/fuses";
 import { APP_VERSION, expect, test } from "./desktop";
 
 const APP = join(__dirname, "../../dist", process.arch === "arm64" ? "mac-arm64" : "mac", "Quadit.app");
 const BINARY = join(APP, "Contents/MacOS/Quadit");
-/** A fuse's state as the binary holds it: the characters "1" and "0" (@electron/fuses' FuseState, which it does not export). */
-const ON = "1".charCodeAt(0);
-const OFF = "0".charCodeAt(0);
 
 // On CI (desktop-ci.yml packages the app first) a missing app fails the tests rather than skipping them.
 test.skip(
@@ -108,12 +105,12 @@ test("the packaged app claims quadit:// links and has the fuses that keep other 
     onlyAsar: fuses[FuseV1Options.OnlyLoadAppFromAsar],
     cookieEncryption: fuses[FuseV1Options.EnableCookieEncryption],
   }).toEqual({
-    runAsNode: OFF,
-    nodeOptions: OFF,
-    inspect: OFF,
-    asarIntegrity: ON,
-    onlyAsar: ON,
-    cookieEncryption: ON,
+    runAsNode: FuseState.DISABLE,
+    nodeOptions: FuseState.DISABLE,
+    inspect: FuseState.DISABLE,
+    asarIntegrity: FuseState.ENABLE,
+    onlyAsar: FuseState.ENABLE,
+    cookieEncryption: FuseState.ENABLE,
   });
 });
 
