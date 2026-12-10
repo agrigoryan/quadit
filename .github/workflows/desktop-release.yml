@@ -47,7 +47,7 @@ jobs:
       prerelease: ${{ steps.tag.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
       - name: The tag is the app's version, and says whether it is a pre-release
@@ -78,13 +78,13 @@ jobs:
         # The whole history and its tags: scripts/cli.mjs stamps the bundled quadit with the last server tag (git describe).
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - uses: pnpm/action-setup@v4
         with:
           version: 10
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
           cache: pnpm
@@ -182,7 +182,7 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: pnpm build && node scripts/cli.mjs && pnpm exec electron-builder --config electron-builder.config.cjs ${{ matrix.target }} --publish never
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: desktop-${{ matrix.os }}
           path: |
@@ -202,7 +202,7 @@ jobs:
     steps:
       # Only what the build jobs packaged: the run also holds the end-to-end
       # suite's pictures, which are not part of a release.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: desktop-*-latest
           path: packages
