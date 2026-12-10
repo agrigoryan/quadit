@@ -13,6 +13,12 @@ updates:
     directory: /web
     schedule:
       interval: weekly
+    # Its build and its tests run on the workflows' Node, 24 today: the types
+    # of a later major would accept what that runtime lacks. They move with
+    # the workflows' node-version, by hand.
+    ignore:
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: npm
     directory: /desktop
     schedule:
