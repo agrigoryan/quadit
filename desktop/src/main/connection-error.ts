@@ -75,6 +75,11 @@ export class ConnectionErrors {
     for (const [win, failure] of this.failures) if (failure.view.webContents === contents) this.retry(win);
   }
 
+  /** Whether the error is over the window now. */
+  showing(win: BrowserWindow): boolean {
+    return this.failures.has(win);
+  }
+
   /** Shows the error over the window, about `url`, which it tries again later. */
   show(win: BrowserWindow, url: string, words: { name: string; origin: string; reason: string }) {
     let failure = this.failures.get(win);

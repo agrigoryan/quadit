@@ -11,7 +11,7 @@
 // the sign-in bar: ServerWindows.topTaken), keeps its corner as the window
 // is resized, and goes, its matches cleared, when the window hides or its
 // page loads another document. A window with one of the app's pages over it
-// (cover) gets none.
+// (cover, or the page that says it could not be loaded) gets none.
 //
 // Escape closes it from the page as well as from the bar, but only while it
 // is open: otherwise the page keeps its Escape. What the bar sends is checked
@@ -30,7 +30,7 @@ const RADIUS = 8;
 
 export interface FindBarParts {
   pages: Pick<AppPages, "answer" | "view">;
-  windows: Pick<ServerWindows, "pageInFront" | "topTaken">;
+  windows: Pick<ServerWindows, "pageInFront" | "topTaken" | "onTopTaken">;
 }
 
 /** A window's find bar and where its search stands. */
@@ -65,6 +65,11 @@ export class FindBars {
         const bar = this.barOf(sender);
         if (bar) this.close(bar);
       },
+    });
+    // The window was resized, or the sign-in bar came or went.
+    parts.windows.onTopTaken((win) => {
+      const bar = this.bars.get(win);
+      if (bar) this.place(bar);
     });
   }
 
@@ -112,7 +117,8 @@ export class FindBars {
       request: 0,
       keepKeys: false,
       escape: (event, input) => {
-        if (input.type !== "keyDown" || input.key !== "Escape") return;
+        // An Escape that ends an input method's composing is the page's.
+        if (input.type !== "keyDown" || input.key !== "Escape" || input.isComposing) return;
         if (input.shift || input.control || input.alt || input.meta) return;
         // One Escape closes one thing: the page does not get it too.
         event.preventDefault();
@@ -124,9 +130,6 @@ export class FindBars {
     page.on("found-in-page", (_event, result) => this.found(bar, result));
     // Another document: the matches went with the one before. A move within the document keeps them, and the bar.
     page.on("did-navigate", () => this.close(bar));
-    // The sign-in bar comes and goes with the page's address.
-    page.on("did-navigate-in-page", () => this.place(bar));
-    win.on("resize", () => this.place(bar));
     win.on("hide", () => this.close(bar));
     win.on("closed", () => {
       this.bars.delete(win);
@@ -174,13 +177,13 @@ export class FindBars {
     if (!bar.win.isDestroyed()) bar.win.webContents.stopFindInPage("clearSelection");
   }
 
-  /** What the page found for the latest request: the count, once it is final, to the bar. */
+  /** What the page found for the latest request: the count to the bar. */
   private found(bar: Bar, result: Result) {
-    if (!bar.open || !bar.searching || result.requestId !== bar.request) return;
-    const field = bar.view.webContents;
-    // The page may take the keys as it shows a match: typing goes on in the field.
-    if (bar.keepKeys && !field.isFocused()) field.focus();
-    if (!result.finalUpdate) return;
+    if (!bar.open || !bar.searching || result.requestId !== bar.request || !result.finalUpdate) return;
+    // The page may take the keys as it shows a match: typing goes on in the field. Keys the person
+    // took elsewhere meanwhile (another window, a page of the app's over this one) stay there.
+    const pageTookKeys = bar.win.webContents.isFocused() && this.parts.windows.pageInFront() === bar.win;
+    if (bar.keepKeys && pageTookKeys) bar.view.webContents.focus();
     this.tell(bar, { kind: "found", text: bar.text, active: result.activeMatchOrdinal, matches: result.matches });
   }
 

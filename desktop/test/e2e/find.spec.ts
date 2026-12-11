@@ -66,7 +66,9 @@ test("Find opens a bar over the page that counts the matches of what is typed, a
   await field.press("Escape");
   await expect.poll(() => findBarShown(desktop, run.server)).toBe(false);
 
-  // Opened again, it has its text and finds it again; Escape in the page takes it away too.
+  // Opened again, it has its text and finds it again (the count from before wiped, so the one read is new);
+  // Escape in the page takes it away too.
+  await count.evaluate((element) => (element.textContent = ""));
   await desktop.chooseMenuItem("find");
   await expect.poll(() => findBarShown(desktop, run.server)).toBe(true);
   await expect(field).toHaveValue("My work");

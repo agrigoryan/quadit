@@ -604,7 +604,7 @@ export const FIND_TEXT_MAX = 500;
 /** The IPC channels of this API: "pages:" and the method's name, the one the app sends changes on, and the find bar's. */
 export const PAGES_CHANNEL = "pages:";
 export const PAGES_CHANGED = "pages:changed";
-export const PAGES_FIND = "pages:find";
+export const PAGES_FIND = "pages:find-news";
 
 declare global {
   interface Window {

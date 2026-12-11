@@ -160,6 +160,8 @@ export class ServerWindows {
   private strips = new WeakMap<BrowserWindow, number>();
   /** Servers whose sign-in bar the person closed; it stays away until the app restarts. */
   private barDismissed = new Set<string>();
+  /** Told of each window whose size, or what topTaken says of it, may have changed (onTopTaken). */
+  private topChanged: ((win: BrowserWindow) => void) | undefined;
   /** Shown notifications, held so their click still arrives (macOS forgets the handlers of collected ones). */
   private notifications = new Map<string, Notification>();
   private gate = new NoticeGate();
@@ -356,10 +358,15 @@ export class ServerWindows {
     return !!win && this.covers.has(win);
   }
 
-  /** The window in front when it shows a server's page with none of the app's pages over it (cover): the one Find searches. */
+  /**
+   * The window in front when it shows a server's page with none of the app's
+   * pages over it (cover, or the page that says it could not be loaded): the
+   * one Find searches.
+   */
   pageInFront(): BrowserWindow | undefined {
     const win = BrowserWindow.getFocusedWindow();
-    if (!win || !win.isVisible() || win.isMinimized() || this.covers.has(win)) return undefined;
+    if (!win || !win.isVisible() || win.isMinimized()) return undefined;
+    if (this.covers.has(win) || this.errors.showing(win)) return undefined;
     return this.owners.has(win.webContents.id) ? win : undefined;
   }
 
@@ -368,6 +375,11 @@ export class ServerWindows {
     const serverId = this.owners.get(win.webContents.id);
     const bar = serverId && this.windows.get(serverId) === win ? this.bars.get(serverId) : undefined;
     return (this.strips.get(win) ?? 0) + (bar?.getVisible() ? BAR_HEIGHT : 0);
+  }
+
+  /** Calls `listener` with a server's window whenever its size, or what topTaken says of it, may have changed. */
+  onTopTaken(listener: (win: BrowserWindow) => void) {
+    this.topChanged = listener;
   }
 
   /** The web contents id of a server's window's own page (what it publishes is known by it: requests.ts); undefined without a window. */
@@ -877,6 +889,7 @@ export class ServerWindows {
     let bar = this.bars.get(serverId);
     if (!wanted) {
       if (bar) bar.setVisible(false);
+      this.topChanged?.(win);
       return;
     }
     if (!bar) {
@@ -897,6 +910,7 @@ export class ServerWindows {
     const { width } = win.getContentBounds();
     bar.setBounds({ x: 0, y: this.strips.get(win) ?? 0, width, height: BAR_HEIGHT });
     bar.setVisible(true);
+    this.topChanged?.(win);
   }
 }
 

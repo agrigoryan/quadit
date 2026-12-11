@@ -78,6 +78,8 @@ function harness() {
   const one = new Win();
   const other = new Win();
   const place = { front: one as Win | undefined, taken: 0 };
+  /** Says, as the server windows do, that the size of `win` or what is taken of its top changed. */
+  let topChanged = (_win: Win) => {};
   const finds = new FindBars({
     pages: {
       answer: (given) => (handlers = { ...handlers, ...given }),
@@ -86,6 +88,7 @@ function harness() {
     windows: {
       pageInFront: () => place.front as unknown as BrowserWindow | undefined,
       topTaken: () => place.taken,
+      onTopTaken: (listener) => (topChanged = (win) => listener(win as unknown as BrowserWindow)),
     },
   });
   const barOf = (win: Win) => win.contentView.children[0];
@@ -101,16 +104,16 @@ function harness() {
     win: Win,
     result: { requestId: number; activeMatchOrdinal: number; matches: number; final?: boolean },
   ) => win.webContents.emit("found-in-page", {}, { ...result, finalUpdate: result.final ?? true });
-  const press = (win: Win, key: string, modifiers: { shift?: boolean; meta?: boolean } = {}) => {
+  const press = (win: Win, key: string, modifiers: { shift?: boolean; meta?: boolean; isComposing?: boolean } = {}) => {
     let prevented = false;
     win.webContents.emit(
       "before-input-event",
       { preventDefault: () => (prevented = true) },
-      { type: "keyDown", key, shift: false, control: false, alt: false, meta: false, ...modifiers },
+      { type: "keyDown", key, shift: false, control: false, alt: false, meta: false, isComposing: false, ...modifiers },
     );
     return prevented;
   };
-  return { finds, one, other, place, barOf, fromBar, found, press };
+  return { finds, one, other, place, barOf, fromBar, found, press, topChanged: (win: Win) => topChanged(win) };
 }
 
 describe("FindBars", () => {
@@ -165,8 +168,25 @@ describe("FindBars", () => {
     finds.show();
     fromBar(one, "find", "l", true);
     one.webContents.focus();
-    found(one, { requestId: 1, activeMatchOrdinal: 1, matches: 3, final: false });
+    found(one, { requestId: 1, activeMatchOrdinal: 1, matches: 3 });
     expect(barOf(one)?.webContents.isFocused()).toBe(true);
+  });
+
+  it("leaves the keys where the person took them before the match came: another window, a page over this one", () => {
+    const { finds, one, other, place, fromBar, found, barOf } = harness();
+    finds.show();
+    fromBar(one, "find", "l", true);
+    other.webContents.focus();
+    place.front = other;
+    found(one, { requestId: 1, activeMatchOrdinal: 1, matches: 3 });
+    expect(other.webContents.isFocused()).toBe(true);
+
+    // One of the app's pages over the window: no server's page is in front, whoever has the keys.
+    fromBar(one, "find", "le", true);
+    one.webContents.focus();
+    place.front = undefined;
+    found(one, { requestId: 2, activeMatchOrdinal: 1, matches: 3 });
+    expect(barOf(one)?.webContents.isFocused()).toBe(false);
   });
 
   it("clears the matches when the field is emptied, and says nothing of them", () => {
@@ -203,6 +223,7 @@ describe("FindBars", () => {
     finds.show();
     fromBar(one, "find", "lease", true);
     expect(press(one, "Escape", { shift: true })).toBe(false);
+    expect(press(one, "Escape", { isComposing: true })).toBe(false);
     expect(press(one, "a")).toBe(false);
     expect(press(one, "Escape")).toBe(true);
     expect(barOf(one)?.visible).toBe(false);
@@ -245,12 +266,14 @@ describe("FindBars", () => {
     expect(one.webContents.finds.at(-1)).toEqual({ text: "lease", forward: true, findNext: true });
   });
 
-  it("keeps its corner as the window is resized, and goes when it hides or its page loads another document", () => {
-    const { finds, one, barOf, place } = harness();
+  it("keeps its corner as the window's size or top changes, and goes when it hides or its page loads another document", () => {
+    const { finds, one, other, barOf, place, topChanged } = harness();
     finds.show();
     one.width = 600;
     place.taken = 52;
-    one.emit("resize");
+    // A window with no bar is nothing to it.
+    topChanged(other);
+    topChanged(one);
     expect(barOf(one)?.bounds).toEqual(barBounds(600, 52));
 
     one.webContents.emit("did-navigate-in-page");

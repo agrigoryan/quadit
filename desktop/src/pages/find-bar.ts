@@ -13,13 +13,14 @@ const count = element("count");
 field.maxLength = FIND_TEXT_MAX;
 field.addEventListener("input", () => void api.find(field.value, true));
 field.addEventListener("keydown", (event) => {
-  if (event.key !== "Enter") return;
+  // An Enter or Escape that ends an input method's composing is the field's own.
+  if (event.key !== "Enter" || event.isComposing) return;
   event.preventDefault();
   void api.find(field.value, !event.shiftKey);
 });
 // Anywhere in the bar, the field or a button.
 addEventListener("keydown", (event) => {
-  if (event.key !== "Escape") return;
+  if (event.key !== "Escape" || event.isComposing) return;
   event.preventDefault();
   void api.closeFind();
 });
