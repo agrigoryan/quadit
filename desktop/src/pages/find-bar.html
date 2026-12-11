@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'"
+    />
+    <title>Find</title>
+    <link rel="stylesheet" href="pages.css" />
+  </head>
+  <body class="find">
+    <input
+      id="text"
+      type="text"
+      aria-label="Find on the page"
+      placeholder="Find on the page"
+      autocomplete="off"
+      spellcheck="false"
+      autofocus
+    />
+    <span id="count" class="count" role="status"></span>
+    <button id="previous" type="button" class="quiet" aria-label="Previous match">↑</button>
+    <button id="next" type="button" class="quiet" aria-label="Next match">↓</button>
+    <button id="close" type="button" class="quiet" aria-label="Close">✕</button>
+    <script src="find-bar.js"></script>
+  </body>
+</html>

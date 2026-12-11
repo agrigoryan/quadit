@@ -32,7 +32,7 @@ export class AppPages {
   ) {}
 
   /** Answers these methods of the pages API. The arguments come from a page: each handler checks their types. */
-  answer(handlers: Partial<Omit<PageHandlers, "onChanged">>) {
+  answer(handlers: Partial<Omit<PageHandlers, "onChanged" | "onFind">>) {
     for (const [name, handle] of Object.entries(handlers)) {
       ipcMain.handle(PAGES_CHANNEL + name, (event: IpcMainInvokeEvent, ...args: unknown[]) => {
         if (!event.senderFrame?.url.startsWith(this.pagesUrl)) throw new Error("not an app page");

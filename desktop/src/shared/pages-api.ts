@@ -1,5 +1,5 @@
 // What the app's own bundled pages (the first run, the server list, the sign-in
-// bar, the connection error, setup, Connect agents, the menu-bar panel and quick capture)
+// bar, the find bar, the connection error, setup, Connect agents, the menu-bar panel and quick capture)
 // may ask of the app, through the preload src/preload/pages.ts. The server's
 // web pages never see this: they get only the bridge of the contract.
 
@@ -578,11 +578,33 @@ export interface PagesApi {
   dropPlan(): Promise<void>;
   applyDisconnect(planId: string): Promise<Disconnected | Refused>;
   showBackups(): Promise<void>;
+
+  /**
+   * The find bar's search of the page under it, for `text` (at most
+   * FIND_TEXT_MAX characters; empty clears it): the match after the one
+   * shown, or before it when not `forward`. What it found comes to onFind.
+   */
+  find(text: string, forward: boolean): Promise<void>;
+  /** Takes the find bar away, its matches cleared and the keys back on the page. */
+  closeFind(): Promise<void>;
+  /** Calls `listener` with what the app tells the find bar this page is. */
+  onFind(listener: (news: FindNews) => void): void;
 }
 
-/** The IPC channels of this API: "pages:" and the method's name, and the one the app sends changes on. */
+/**
+ * What the app tells the find bar (main/find-bar.ts): to take the keys, its
+ * text selected (Find… asked again); or what the search for `text` found,
+ * the match shown being `active` (from 1) of `matches`.
+ */
+export type FindNews = { kind: "focus" } | { kind: "found"; text: string; active: number; matches: number };
+
+/** The longest text the find bar searches for. */
+export const FIND_TEXT_MAX = 500;
+
+/** The IPC channels of this API: "pages:" and the method's name, the one the app sends changes on, and the find bar's. */
 export const PAGES_CHANNEL = "pages:";
 export const PAGES_CHANGED = "pages:changed";
+export const PAGES_FIND = "pages:find";
 
 declare global {
   interface Window {

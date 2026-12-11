@@ -4,7 +4,7 @@
 // (server-windows.ts), what the windows' pages publish and are asked
 // (requests.ts), the first run (first-run.ts), the app's own pages
 // (app-pages.ts: the server list, setup, Connect agents, the menu-bar panel,
-// quick capture), the browser sign-in
+// quick capture, the find bar: find-bar.ts), the browser sign-in
 // (handoff.ts), the menu-bar icon and its number (menu-bar.ts), the menu (menu.ts), the
 // update notice (updates.ts) and the server on this computer
 // (local-server.ts), which runs while the app does. Started with
@@ -39,6 +39,7 @@ import { childStarter } from "@/main/child-guard";
 import { ConnectPage } from "@/main/connect-page";
 import { Connections } from "@/main/connections";
 import { deepLinkInArgs, parseDeepLink, SCHEME } from "@/main/deep-link";
+import { FindBars } from "@/main/find-bar";
 import { FirstConnect } from "@/main/first-connect";
 import { FirstRun } from "@/main/first-run";
 import { SignInFlows } from "@/main/handoff";
@@ -244,6 +245,7 @@ function start() {
     local,
     loginItem,
   });
+  const finds = new FindBars({ pages, windows });
   const capture = new Capture(pages, settings, requests);
   const panel = new Panel(pages, requests, {
     openCapture: () => capture.toggle(),
@@ -455,6 +457,8 @@ function start() {
             togglePanel: () => panel.toggle(menuBar.trayBounds()),
             openServer: (id) => windows.show(id),
             signInInFront: () => front && signIn(front.id),
+            find: () => finds.show(),
+            findAgain: (forward) => finds.step(forward),
             openUpdate: (release) => void tellAboutUpdate(release),
             openWebsite: () => void shell.openExternal(WEBSITE),
             reportIssue: () => void shell.openExternal(ISSUES),

@@ -5,7 +5,7 @@
 // Sandboxed: only `electron`'s renderer modules are here, no Node.
 
 import { contextBridge, ipcRenderer } from "electron";
-import { PAGES_CHANGED, PAGES_CHANNEL, type PagesApi } from "@/shared/pages-api";
+import { type FindNews, PAGES_CHANGED, PAGES_CHANNEL, PAGES_FIND, type PagesApi } from "@/shared/pages-api";
 
 const call =
   <K extends keyof PagesApi>(name: K) =>
@@ -72,8 +72,13 @@ const api: PagesApi = {
   dropPlan: call("dropPlan"),
   applyDisconnect: call("applyDisconnect"),
   showBackups: call("showBackups"),
+  find: call("find"),
+  closeFind: call("closeFind"),
   onChanged(listener) {
     ipcRenderer.on(PAGES_CHANGED, () => listener());
+  },
+  onFind(listener) {
+    ipcRenderer.on(PAGES_FIND, (_event, news: FindNews) => listener(news));
   },
   dismissSignInBar() {
     void ipcRenderer.invoke(PAGES_CHANNEL + "dismissSignInBar");

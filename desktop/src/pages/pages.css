@@ -1,4 +1,4 @@
-/* The app's own pages: the server list, the sign-in bar, setup, Connect agents, the menu-bar panel and quick capture (the first run has first-run.css). Dark, the app's default theme; they have no theme setting of their own. */
+/* The app's own pages: the server list, the sign-in bar, the find bar, setup, Connect agents, the menu-bar panel and quick capture (the first run has first-run.css). Dark, the app's default theme; they have no theme setting of their own. */
 
 :root {
   color-scheme: dark;
@@ -261,6 +261,42 @@ body.bar p {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* The find bar over a server window's top right corner; its view rounds its corners (src/main/find-bar.ts). */
+
+body.find {
+  height: 100vh;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 4px 0 8px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+body.find input {
+  flex: 1;
+  min-width: 0;
+  margin-right: 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px 8px;
+  background: var(--bg);
+}
+
+body.find .count {
+  margin-right: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+body.find button {
+  padding: 2px 8px;
 }
 
 /* The page over a server's window that could not be loaded. */

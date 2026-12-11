@@ -356,6 +356,20 @@ export class ServerWindows {
     return !!win && this.covers.has(win);
   }
 
+  /** The window in front when it shows a server's page with none of the app's pages over it (cover): the one Find searches. */
+  pageInFront(): BrowserWindow | undefined {
+    const win = BrowserWindow.getFocusedWindow();
+    if (!win || !win.isVisible() || win.isMinimized() || this.covers.has(win)) return undefined;
+    return this.owners.has(win.webContents.id) ? win : undefined;
+  }
+
+  /** How far down from the top of a server's window the app's own things reach: the strip without a title bar, and the sign-in bar while it shows. */
+  topTaken(win: BrowserWindow): number {
+    const serverId = this.owners.get(win.webContents.id);
+    const bar = serverId && this.windows.get(serverId) === win ? this.bars.get(serverId) : undefined;
+    return (this.strips.get(win) ?? 0) + (bar?.getVisible() ? BAR_HEIGHT : 0);
+  }
+
   /** The web contents id of a server's window's own page (what it publishes is known by it: requests.ts); undefined without a window. */
   pageOf(serverId: string): number | undefined {
     return this.windows.get(serverId)?.webContents.id;

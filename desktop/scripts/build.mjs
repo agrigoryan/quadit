@@ -34,6 +34,7 @@ await Promise.all([
       "src/pages/first-run.ts",
       "src/pages/servers.ts",
       "src/pages/sign-in-bar.ts",
+      "src/pages/find-bar.ts",
       "src/pages/connection-error.ts",
       "src/pages/setup.ts",
       "src/pages/connect.ts",
@@ -46,7 +47,17 @@ await Promise.all([
   }),
 ]);
 
-const pages = ["first-run", "servers", "sign-in-bar", "connection-error", "setup", "connect", "panel", "capture"];
+const pages = [
+  "first-run",
+  "servers",
+  "sign-in-bar",
+  "find-bar",
+  "connection-error",
+  "setup",
+  "connect",
+  "panel",
+  "capture",
+];
 for (const file of [...pages.map((page) => `${page}.html`), "pages.css", "tools.css", "first-run.css"])
   cpSync(`src/pages/${file}`, `out/pages/${file}`);
 cpSync("assets/icon.png", "out/pages/icon.png");

@@ -18,7 +18,7 @@ export interface MenuState {
   /** Developer tools are offered only when the app runs from source. */
   dev: boolean;
   servers: { id: string; name: string; focused: boolean }[];
-  /** Whether the window in front is a server's (Sign In with Browser acts on it). */
+  /** Whether the window in front is a server's (Sign In with Browser and Find act on it). */
   serverInFront: boolean;
   update: Release | null;
   /** The server the app can run on this computer; null where this build cannot run one. */
@@ -39,6 +39,10 @@ export interface MenuActions {
   togglePanel(): void;
   openServer(serverId: string): void;
   signInInFront(): void;
+  /** Find… on the page of the server window in front. */
+  find(): void;
+  /** Find Next (`forward`) and Find Previous on that page. */
+  findAgain(forward: boolean): void;
   openUpdate(release: Release): void;
   openWebsite(): void;
   reportIssue(): void;
@@ -165,6 +169,29 @@ export function menuTemplate(state: MenuState, actions: MenuActions): MenuItemCo
       { role: "pasteAndMatchStyle" },
       { role: "delete" },
       { role: "selectAll" },
+      { type: "separator" },
+      // A browser's keys for it (find-bar.ts); the web app leaves them free.
+      {
+        id: "find",
+        label: "Find…",
+        accelerator: "CmdOrCtrl+F",
+        enabled: state.serverInFront,
+        click: () => actions.find(),
+      },
+      {
+        id: "find-next",
+        label: "Find Next",
+        accelerator: "CmdOrCtrl+G",
+        enabled: state.serverInFront,
+        click: () => actions.findAgain(true),
+      },
+      {
+        id: "find-previous",
+        label: "Find Previous",
+        accelerator: "Shift+CmdOrCtrl+G",
+        enabled: state.serverInFront,
+        click: () => actions.findAgain(false),
+      },
     ],
   };
 

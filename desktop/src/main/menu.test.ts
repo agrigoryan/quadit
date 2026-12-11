@@ -46,6 +46,8 @@ const actions = {
   togglePanel: noop,
   openServer: noop,
   signInInFront: noop,
+  find: noop,
+  findAgain: noop,
   openUpdate: noop,
   openWebsite: noop,
   reportIssue: noop,
@@ -182,5 +184,33 @@ describe("menuTemplate", () => {
       label: "Start Quadit When I Log In",
       checked: true,
     });
+  });
+
+  it("has Find, Find Next and Find Previous in Edit with a browser's keys, for a server's window in front only", () => {
+    const find = vi.fn();
+    const findAgain = vi.fn();
+    const edit = (serverInFront: boolean) => {
+      const menu = menuTemplate(state("win32", { serverInFront }), { ...actions, find, findAgain }).find(
+        (item) => item.label === "Edit",
+      );
+      return Array.isArray(menu?.submenu) ? menu.submenu : [];
+    };
+    const items = edit(true);
+    const at = items.findIndex((item) => item.id === "find");
+    expect(items[at - 1]?.type).toBe("separator");
+    expect(items.slice(at).map((item) => [item.label, item.accelerator, item.enabled])).toEqual([
+      ["Find…", "CmdOrCtrl+F", true],
+      ["Find Next", "CmdOrCtrl+G", true],
+      ["Find Previous", "Shift+CmdOrCtrl+G", true],
+    ]);
+    expect(
+      edit(false)
+        .filter((item) => item.id?.startsWith("find"))
+        .map((item) => item.enabled),
+    ).toEqual([false, false, false]);
+
+    for (const item of items.slice(at)) item.click?.({} as never, undefined, {});
+    expect(find).toHaveBeenCalledOnce();
+    expect(findAgain.mock.calls).toEqual([[true], [false]]);
   });
 });

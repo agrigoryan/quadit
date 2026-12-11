@@ -4,6 +4,10 @@ What changed in each release of Quadit, newest first. The format follows [Keep a
 
 ## [Unreleased]
 
+### Added
+
+- The desktop app finds text on the page, as a browser does: Edit → Find… (Cmd+F, Ctrl+F on Windows and Linux) opens a bar over the top right corner of the server's window that searches as you type and says which match is shown of how many; Enter and Find Next (Cmd+G) go to the next match, Shift+Enter and Find Previous (Shift+Cmd+G) to the one before, and Escape closes it.
+
 ## [0.12.0] - 2026-12-02
 
 ### Upgrading
