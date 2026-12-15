@@ -4,9 +4,15 @@ What changed in each release of Quadit, newest first. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-15
+
 ### Added
 
 - The desktop app finds text on the page, as a browser does: Edit → Find… (Cmd+F, Ctrl+F on Windows and Linux) opens a bar over the top right corner of the server's window that searches as you type and says which match is shown of how many; Enter and Find Next (Cmd+G) go to the next match, Shift+Enter and Find Previous (Shift+Cmd+G) to the one before, and Escape closes it.
+
+### Changed
+
+- The packages the server, the web app and the desktop app are built from were brought up to date, among them go-jose 4.1.9, the AWS SDK and goose 3.30.2 in the server, and Electron 45.5.0 in the desktop app. Nothing changes in the database: the server starts on a 0.12.0 install's data as it is.
 
 ## [0.12.0] - 2026-12-02
 
@@ -365,7 +371,8 @@ The first public release.
 - A desktop app for macOS, Windows and Linux (pre-release, not signed yet): a window for each server, sign-in through the browser, answers from a notification or the menu bar, quick capture, and Connect, which sets up Claude Code, Codex and other agent harnesses to work in Quadit.
 - Install with the install script, Homebrew, Docker (`ghcr.io/agrigoryan/quadit`), `.deb` and `.rpm` packages with a systemd service, or the archives on GitHub Releases.
 
-[Unreleased]: https://github.com/agrigoryan/quadit/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/agrigoryan/quadit/compare/v0.12.1...HEAD
+[0.12.1]: https://github.com/agrigoryan/quadit/releases/tag/v0.12.1
 [0.12.0]: https://github.com/agrigoryan/quadit/releases/tag/v0.12.0
 [0.11.0]: https://github.com/agrigoryan/quadit/releases/tag/v0.11.0
 [0.10.0]: https://github.com/agrigoryan/quadit/releases/tag/v0.10.0
