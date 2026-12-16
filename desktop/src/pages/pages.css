@@ -427,25 +427,9 @@ body.panel main {
   color: var(--warn);
 }
 
-/* The menu-bar panel's rows: an agent's handle, quieter beside its name; its card's line in the card's colours; New task and Open Quadit. */
+/* The menu-bar panel's rows: an agent's handle, quieter beside its name; New task and Open Quadit. */
 .item .handle {
   font-weight: 400;
-  color: var(--muted);
-}
-
-.status.tone-ok {
-  color: #4cc38a;
-}
-
-.status.tone-work {
-  color: #a3b3ff;
-}
-
-.status.tone-wait {
-  color: var(--warn);
-}
-
-.status.tone-quiet {
   color: var(--muted);
 }
 

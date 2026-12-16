@@ -46,8 +46,6 @@ export interface DesktopSummary {
     state: AgentState;
     detail: string;
     path: string;
-    /** The first line of its card on the Agents page, coloured as there; absent from an older page. */
-    line?: { text: string; tone: "ok" | "work" | "wait" | "quiet" };
   }[];
   /** Projects I may create tasks in, for quick capture. */
   projects: { key: string; name: string }[];
@@ -55,12 +53,6 @@ export interface DesktopSummary {
   waitingMore?: number;
   /** Tasks that wait on me (no question of theirs is in `waiting`): the task, and the handle of its assignee, who waits ("" for none). */
   tasks?: SummaryList<{ key: string; title: string; who: string; path: string }>;
-  /**
-   * Runs that need me: they failed or did not start, and nothing newer on
-   * their task replaced them, in the last day; the task, and the run's own
-   * reason line ("Not started: … ").
-   */
-  runs?: SummaryList<{ key: string; title: string; line: string; path: string }>;
   /**
    * Runs open now: waiting, working, or done and waiting for an answer; the
    * agent's handle, the task, the state's word, when it started (ms), and
@@ -226,14 +218,12 @@ export function notificationOf(raw: unknown): DesktopNotification | null {
 
 /**
  * How many things in `summary` wait on the person: the questions asked of
- * them, the tasks that wait on them and the runs that need them, the rest
- * beyond each list counted too. A page from before these lists says only
- * its questions.
+ * them and the tasks that wait on them, the rest beyond each list counted
+ * too. A page from before the tasks says only its questions.
  */
 export function waitsOnYou(summary: DesktopSummary): number {
-  const { waiting, waitingMore = 0, tasks, runs } = summary;
-  const all = (list: SummaryList<unknown> | undefined) => (list ? list.items.length + list.more : 0);
-  return waiting.length + waitingMore + all(tasks) + all(runs);
+  const { waiting, waitingMore = 0, tasks } = summary;
+  return waiting.length + waitingMore + (tasks ? tasks.items.length + tasks.more : 0);
 }
 
 /** A count a page gives: a whole number from 0 up to a ceiling; refused when it is not a number. */
@@ -254,18 +244,10 @@ function shortList<T>(raw: unknown, item: (raw: unknown) => T): SummaryList<T> {
   return { items: list(items, LIST_MAX, item), more: countOf(more) };
 }
 
-/** One of `values`, or refused. */
-function oneOf<T extends string>(raw: unknown, values: readonly T[]): T {
-  if (typeof raw !== "string" || !(values as readonly string[]).includes(raw)) throw refused;
-  return raw as T;
-}
-
-const TONES = ["ok", "work", "wait", "quiet"] as const;
-
 /** `raw` as a summary the app keeps, as fresh plain data, or null when it is none. */
 export function summaryOf(raw: unknown): DesktopSummary | null {
   return kept(() => {
-    const { workspace, waiting, waitingMore, tasks, runs, working, agents, projects } = record(raw);
+    const { workspace, waiting, waitingMore, tasks, working, agents, projects } = record(raw);
     const ws = record(workspace);
     return {
       workspace: { id: exact(ws.id, ID_MAX), slug: exact(ws.slug, ID_MAX), name: shown(ws.name, TITLE_MAX) },
@@ -288,12 +270,6 @@ export function summaryOf(raw: unknown): DesktopSummary | null {
           state: agent.state as AgentState,
           detail: shown(agent.detail, BODY_MAX),
           path: exact(agent.path, PATH_MAX),
-          ...defined({
-            line: optional(agent.line, (v) => {
-              const line = record(v);
-              return { text: shown(line.text, BODY_MAX), tone: oneOf(line.tone, TONES) };
-            }),
-          }),
         };
       }),
       projects: list(projects, PROJECTS_MAX, (v) => {
@@ -310,17 +286,6 @@ export function summaryOf(raw: unknown): DesktopSummary | null {
               title: shown(task.title, TITLE_MAX),
               who: shown(task.who, LABEL_MAX),
               path: exact(task.path, PATH_MAX),
-            };
-          }),
-        ),
-        runs: optional(runs, (v) =>
-          shortList(v, (i) => {
-            const run = record(i);
-            return {
-              key: exact(run.key, ID_MAX),
-              title: shown(run.title, TITLE_MAX),
-              line: shown(run.line, BODY_MAX),
-              path: exact(run.path, PATH_MAX),
             };
           }),
         ),

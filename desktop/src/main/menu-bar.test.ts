@@ -30,7 +30,6 @@ const { PANEL_LABEL } = await import("@/main/menu");
 
 const QUESTION = { title: "Which level?", detail: "SVA-5 Levels", path: "/acme/t/SVA-5", actions: [] };
 const TASK = { key: "SVA-53", title: "Check the new level graphics", who: "@codex", path: "/acme/t/SVA-53" };
-const RUN = { key: "SVA-9", title: "Boss", line: "Not started: …", path: "/acme/t/SVA-9" };
 
 /** A workspace's summary: `waiting` questions, and the new lists when given (an older page has none). */
 function summary(id: string, parts: Partial<DesktopSummary> = {}): DesktopSummary {
@@ -71,7 +70,7 @@ function setUp() {
 describe("MenuBar", () => {
   beforeEach(() => Object.assign(seen, { badge: 0, title: "", menu: [] }));
 
-  it("counts what waits on the person: questions, tasks that wait on them, runs that need them, and the rest of each", () => {
+  it("counts what waits on the person: questions, tasks that wait on them, and the rest of each", () => {
     const { one, bar, show } = setUp();
     show([
       {
@@ -79,15 +78,14 @@ describe("MenuBar", () => {
         summary: summary("acme", {
           waiting: [QUESTION],
           waitingMore: 2,
-          tasks: { items: [TASK], more: 0 },
-          runs: { items: [RUN], more: 1 },
+          tasks: { items: [TASK], more: 1 },
           working: { items: [], more: 0 },
         }),
       },
     ]);
-    expect(bar.total).toBe(6);
-    expect(seen.badge).toBe(6);
-    expect(seen.title).toBe("6");
+    expect(bar.total).toBe(5);
+    expect(seen.badge).toBe(5);
+    expect(seen.title).toBe("5");
   });
 
   it("shows no number when nothing waits, whatever runs or is unread", () => {
@@ -99,7 +97,7 @@ describe("MenuBar", () => {
     show([
       {
         serverId: one,
-        summary: summary("acme", { tasks: { items: [], more: 0 }, runs: { items: [], more: 0 }, working }),
+        summary: summary("acme", { tasks: { items: [], more: 0 }, working }),
       },
     ]);
     expect(seen.title).toBe("");

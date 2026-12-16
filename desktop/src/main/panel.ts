@@ -1,9 +1,9 @@
 // The menu-bar panel: a small frameless window under the tray icon, as tall
 // as what it shows (up to a most, past which it scrolls), listing for each
 // workspace a server's window shows what waits on the person (questions
-// with their buttons, tasks that wait on them, runs that need them), the
-// runs open now with Stop, and the agents with the first line of their
-// card; then New task and Open Quadit. It hides as soon as it loses focus.
+// with their buttons, and tasks that wait on them), the runs open now with
+// Stop, and the agents with what each is doing; then New task and Open
+// Quadit. It hides as soon as it loses focus.
 // A button goes to the workspace's own page as a request (Requests.act);
 // only workspaces some window shows are listed.
 

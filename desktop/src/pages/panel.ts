@@ -1,9 +1,9 @@
 // The menu-bar panel (src/main/panel.ts), what a person opens it for, per
 // workspace a server's window shows: what waits on them first (questions
-// asked of them with their buttons, tasks that wait on them, runs that need
-// them; or that nothing does), then the runs open now with
-// Stop where they may stop them, then the agents with the first line of
-// their card; and, under all, New task and Open Quadit. A button is carried
+// asked of them with their buttons, and tasks that wait on them; or that
+// nothing does), then the runs open now with Stop where they may stop them,
+// then the agents with what each is doing; and, under all, New task and
+// Open Quadit. A button is carried
 // out by that workspace's own page; when it cannot be, the window opens
 // there instead. The panel is as tall as what it shows (fitPanel).
 
@@ -15,7 +15,7 @@ import type { PagesApi, ServerView, SummaryView } from "@/shared/pages-api";
 const api = window.quaditPages as PagesApi;
 const root = element<HTMLElement>("panel");
 
-/** An agent's state in words, for a page from before the card's line was published. */
+/** An agent's state in words, when the page says nothing more of what it is doing. */
 const STATES: Record<AgentState, string> = {
   working: "Working",
   waiting: "Waiting on someone",
@@ -62,15 +62,14 @@ function more(count: number): HTMLElement[] {
 
 /** What waits on the person: always said, first; nothing, in one quiet line. */
 function waitingOnYou(view: SummaryView): HTMLElement[] {
-  const { waiting, waitingMore = 0, tasks, runs } = view.summary;
+  const { waiting, waitingMore = 0, tasks } = view.summary;
   const rows = [
     ...waiting.map((item) => decision(view, item)),
     ...(tasks?.items ?? []).map((task) =>
       opening(view, `${task.key} ${task.title}`, task.path, waitsWords(task.who), "warn"),
     ),
-    ...(runs?.items ?? []).map((run) => opening(view, `${run.key} ${run.title}`, run.path, run.line, "warn")),
   ];
-  const rest = waitingMore + (tasks?.more ?? 0) + (runs?.more ?? 0);
+  const rest = waitingMore + (tasks?.more ?? 0);
   if (rows.length === 0) return [make("h3", "Waiting on you"), make("p", "Nothing waits on you.", "hint")];
   return [make("h3", "Waiting on you"), list(rows), ...more(rest)];
 }
@@ -92,15 +91,13 @@ function workingNow(view: SummaryView, now: number): HTMLElement[] {
   return [make("h3", "Working now"), list(rows), ...more(working.more)];
 }
 
-/** An agent, with the first line of its card; a click opens the Agents page. */
+/** An agent, with what it is doing; a click opens the Agents page. */
 function agent(view: SummaryView, a: DesktopSummary["agents"][number]): HTMLLIElement {
   const row = make("li", "", "item agent");
   const open = () => void api.openPath(view.serverId, `/${view.summary.workspace.slug}/agents`);
   const name = button("", open, "link", `${a.name} @${a.handle}`);
   name.append(document.createTextNode(a.name), " ", make("span", `@${a.handle}`, "handle"));
-  const line = a.line
-    ? make("span", a.line.text, `status tone-${a.line.tone}`)
-    : make("span", a.detail || STATES[a.state], `status state-${a.state}`);
+  const line = make("span", a.detail || STATES[a.state], `status state-${a.state}`);
   row.append(name, line);
   return row;
 }

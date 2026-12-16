@@ -39,8 +39,6 @@ export interface DesktopSummary {
     state: "working" | "waiting" | "has_work" | "idle";
     detail: string;
     path: string;
-    /** The first line of its card on the Agents page, coloured as there; this page sends none (its cards have no such line). */
-    line?: { text: string; tone: "ok" | "work" | "wait" | "quiet" };
   }[];
   /** Projects I may create tasks in, at most 200, for quick capture. */
   projects: { key: string; name: string }[];
@@ -48,13 +46,6 @@ export interface DesktopSummary {
   waitingMore?: number;
   /** Tasks that wait on me (no question of theirs is in `waiting`): the task, and the handle of its assignee, who waits ("" for none). */
   tasks?: SummaryList<{ key: string; title: string; who: string; path: string }>;
-  /**
-   * Runs that need me: they failed or did not start, and nothing newer on
-   * their task replaced them, in the last day; the task, and the run's own
-   * reason line ("Not started: … "). This page sends none: no run is anyone's
-   * to answer for.
-   */
-  runs?: SummaryList<{ key: string; title: string; line: string; path: string }>;
   /**
    * Runs open now: waiting, working, or done and waiting for an answer; the
    * agent's handle, the task, the state's word, when it started (ms), and

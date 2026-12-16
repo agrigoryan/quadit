@@ -48,9 +48,8 @@ describe("summaryOf", () => {
     expect(summaryOf(summary({ extra: "dropped" }))).toEqual(summary());
   });
 
-  it("keeps what waits on the person, what runs, and each agent's line, each list short, and says how many wait", () => {
+  it("keeps what waits on the person, what runs, and the agents, each list short, and says how many wait", () => {
     const task = { key: "SVA-53", title: "Check the new level graphics", who: "@codex", path: "/acme/task/SVA-53" };
-    const run = { key: "GS-4", title: "Docs", line: "Not started: …", path: "/acme/task/GS-4" };
     const open = {
       agent: "@claude",
       key: "SVA-61",
@@ -63,7 +62,6 @@ describe("summaryOf", () => {
     const parts = {
       waitingMore: 2,
       tasks: { items: Array.from({ length: 14 }, () => task), more: 1 },
-      runs: { items: [run], more: 0 },
       working: { items: [open], more: 0 },
       agents: [
         {
@@ -73,7 +71,6 @@ describe("summaryOf", () => {
           state: "idle",
           detail: "",
           path: "/acme/agents",
-          line: { text: "Ready.", tone: "ok" },
         },
       ],
     };
@@ -81,8 +78,8 @@ describe("summaryOf", () => {
     expect(kept?.tasks?.items).toHaveLength(10);
     expect(kept?.working).toEqual(parts.working);
     expect(kept?.agents[0]).toEqual(parts.agents[0]);
-    // Its questions (one), the two more, ten tasks kept and one more, one run.
-    expect(kept && waitsOnYou(kept)).toBe(1 + 2 + 11 + 1);
+    // Its questions (one), the two more, ten tasks kept and one more.
+    expect(kept && waitsOnYou(kept)).toBe(1 + 2 + 11);
     // A page from before them: only its questions count.
     expect(waitsOnYou(summary() as never)).toBe(1);
   });
@@ -98,10 +95,9 @@ describe("summaryOf", () => {
               id: "a",
               handle: "a",
               name: "A",
-              state: "idle",
+              state: "asleep",
               detail: "",
               path: "/",
-              line: { text: "x", tone: "red" },
             },
           ],
         }),
