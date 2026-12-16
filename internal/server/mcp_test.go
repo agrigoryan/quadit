@@ -305,9 +305,16 @@ func TestAnMCPBatchIsMadeForWhomItSays(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		s := newSite(t, st)
 		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
-		agent := s.agentToken(t, "coder") // the owner answers for it: it may rename a project
-		s.invitedPerson(t)                // @bea, a plain member
+		agent := s.agentToken(t, "coder")
+		s.change(t, s.owner, "", "member.update", M{"id": "@coder", "role": "admin"}) // an admin agent: it may rename a project
+		s.invitedPerson(t)                                                            // @bea, a plain member
 		rename := M{"type": "project.update", "args": M{"id": "SVA", "name": "Renamed"}}
+		if out, failed := mcpTool(t, s, agent, "change", M{"type": "project.update", "args": M{"id": "SVA", "name": "Renamed"}, "dry_run": true}); failed {
+			t.Fatalf("the agent, for nobody, may not rename the project: %s", out)
+		}
+		if out, failed := mcpTool(t, s, agent, "change", M{"changes": []any{rename}, "dry_run": true}); failed {
+			t.Fatalf("the agent, for nobody, may not rename the project in a list: %s", out)
+		}
 		if out, failed := mcpTool(t, s, agent, "change", M{"type": "project.update", "args": M{"id": "SVA", "name": "Renamed"}, "for": "@bea"}); !failed {
 			t.Fatalf("one change for a member: %s", out)
 		}
