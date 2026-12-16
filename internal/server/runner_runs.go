@@ -10,6 +10,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
@@ -49,9 +50,17 @@ func (x *c) runnerStands(tx store.Tx) error {
 // is looked for again whenever the workspace's feed moves, and at least
 // every runnerRecheck.
 func (s *Server) handleClaimRun(x *c) error {
+	if err := x.waitingBody(); err != nil {
+		return err
+	}
 	ctx := x.ctx()
 	deadline := time.Now().Add(time.Duration(min(max(x.intParam("wait", 0), 0), maxRunnerWait)) * time.Second)
 	for {
+		// A caller that left claims nothing: a run claimed for no one waits
+		// out its lease.
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		seq, pokes := s.hub.Seq(x.ws.ID), s.hub.Pokes(x.ws.ID)
 		claim, err := s.eng.ClaimRun(ctx, x.ws.ID, x.runner.ID, x.runnerStands)
 		if err != nil {
@@ -62,6 +71,24 @@ func (s *Server) handleClaimRun(x *c) error {
 		}
 	}
 }
+
+// waitingBody reads the body of a request that waits (a claim, a watch,
+// the feed's wait), small, first: net/http notices a caller that left only
+// once the body was read, and a wait not told so would go on, and a claim
+// take a run, for no one.
+func (x *c) waitingBody() error {
+	if x.r.Body == nil || x.r.Body == http.NoBody {
+		return nil
+	}
+	if err := x.s.smallBody(x.w, x.r, waitingBodyLimit); err != nil {
+		return errBad("request body: %v", err)
+	}
+	return nil
+}
+
+// waitingBodyLimit is the most a waiting request's body may hold: none
+// needs one.
+const waitingBodyLimit = 64 << 10
 
 // waitAWhile waits for the workspace's feed to move past seq or a poke
 // past pokes, or runnerRecheck, or until deadline, and says whether to
@@ -115,6 +142,9 @@ func (s *Server) handleRenewRun(x *c) error {
 // handleWatchRun answers when a stop was asked or the run ended, or when
 // wait= runs out.
 func (s *Server) handleWatchRun(x *c) error {
+	if err := x.waitingBody(); err != nil {
+		return err
+	}
 	ctx := x.ctx()
 	deadline := time.Now().Add(time.Duration(min(max(x.intParam("wait", 0), 0), maxRunnerWait)) * time.Second)
 	claimID := x.r.URL.Query().Get("claim_id")

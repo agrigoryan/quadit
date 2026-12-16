@@ -164,6 +164,9 @@ func (s *Server) handleReadFeed(x *c) error {
 // Not covered, known and left for now: mandatory two-step verification is
 // not asked again of a held request.
 func (s *Server) waitForEvents(x *c, f store.EventFilter, wait int, checkAfter bool) (eventPage, error) {
+	if err := x.waitingBody(); err != nil {
+		return eventPage{}, err
+	}
 	ctx := x.ctx()
 	deadline := time.Now().Add(time.Duration(wait) * time.Second)
 	// What the request came in with, which f was made from.
