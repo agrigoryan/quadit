@@ -5,7 +5,7 @@ export const computerStrings = {
   "computers.title": "Computers",
   "computers.lead": "The computers that run your agents.",
   "computers.leadAdmin": "The computers that run agents in this workspace, yours and everyone else's.",
-  "computers.empty": "A computer adds itself here when you run the Quadit runner on it.",
+  "computers.empty": "Set up Quadit on a computer to add it here.",
   "computers.online": "Online",
   "computers.lastSeen": "Last seen",
   "computers.paused": "Paused",
@@ -23,5 +23,5 @@ export const computerStrings = {
   "computers.renameTitle": "Rename {name}",
   "computers.removeTitle": "Remove {name}?",
   "computers.removeBody":
-    "The computer stops running agents at once, and forgets its folders. To use it again, set it up again with the runner.",
+    "The computer stops running agents at once, and forgets its folders. Set this computer up again to reconnect it.",
 };
