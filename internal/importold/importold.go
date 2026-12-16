@@ -322,11 +322,13 @@ func (im *Import) Report() Report { return im.report }
 // in, and says which workspace's search to rebuild. The report is made
 // again, of what was written.
 func (im *Import) Write(ctx context.Context, st store.Store, files blob.Store) error {
-	if err := backup.Empty(ctx, st); err != nil {
-		return err
-	}
 	var stored []string
 	err := st.Restore(ctx, func(l store.Loader) error {
+		// Empty in the very transaction that loads: nothing written since
+		// a check made before it is mixed in.
+		if err := backup.Empty(ctx, l); err != nil {
+			return err
+		}
 		return im.pass(func(table string, rows []map[string]any) error {
 			return l.Load(ctx, table, rows)
 		}, func(key string, body io.Reader) error {

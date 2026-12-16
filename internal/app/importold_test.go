@@ -193,3 +193,25 @@ func TestImportOldIntoAnInstallWithoutASecretAsks(t *testing.T) {
 		t.Errorf("the install has no secret of its own: %v", err)
 	}
 }
+
+// TestImportOldWaitsForTheServerToStop: a server running on the data
+// folder holds it, and the import is refused, telling to stop it first.
+func TestImportOldWaitsForTheServerToStop(t *testing.T) {
+	noEnv(t)
+	data := t.TempDir()
+	if err := os.WriteFile(filepath.Join(data, "secret.key"), oldSecret(t), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	release, err := lockData(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, _, said := importOld(t, oldBackup, "--data", data)
+	release()
+	if code != 1 || !strings.Contains(said, "a server is running on "+data+"; stop it first") || !strings.Contains(said, "nothing was imported") {
+		t.Fatalf("exit %d: %s", code, said)
+	}
+	if _, err := os.Stat(filepath.Join(data, "quadit.sqlite")); !os.IsNotExist(err) {
+		t.Fatalf("a database was made: %v", err)
+	}
+}

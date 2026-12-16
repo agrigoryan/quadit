@@ -123,6 +123,14 @@ func ImportOld(args []string, _ string) int {
 			filepath.Join(ia.o.Data, "secret.key"))
 		return 1
 	}
+	// The data folder is the import's alone, as it is a server's: one
+	// running on it is told to stop first.
+	release, err := lockData(ia.o.Data)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "import failed: %v; nothing was imported.\n", err)
+		return 1
+	}
+	defer release()
 	st, sealer, err := ia.o.Open(ctx)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
