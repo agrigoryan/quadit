@@ -10,18 +10,11 @@
 
 /**
  * What the guard needs: the question, asked on the page that holds on
- * (`Page`, its web contents), whether the app runs in the background, and
- * how to undo the start of a quit.
+ * (`Page`, its web contents), and how to undo the start of a quit.
  */
 export interface QuitGuardParts<Page> {
   /** Asks the person, on `page`'s window, whether to quit all the same. */
   ask(page: Page): "quit" | "stay";
-  /**
-   * Whether the app runs in the background (started so, not opened since:
-   * launch.ts, Quiet): nobody is there to answer, so nothing waits for an
-   * answer and the quit goes through.
-   */
-  inBackground(): boolean;
   /** The person chose to stay: what the start of the quit stopped goes on (the windows close as windows again). */
   stayed(): void;
 }
@@ -42,7 +35,6 @@ export class QuitGuard<Page> {
   /** A server's page (`page`) holds on to itself as it would be closed: whether it is let go. */
   letGo(page: Page): boolean {
     if (!this.quitting) return false;
-    if (this.parts.inBackground()) return true;
     if (this.answer === null) {
       this.answer = this.parts.ask(page);
       if (this.answer === "stay") {

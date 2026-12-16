@@ -36,8 +36,6 @@ export interface LocalServerView {
   dataDir: string;
   /** It was set up before and removed from the list: running it again uses the data it left. */
   dataKept: boolean;
-  /** Whether the app starts when the person logs in; null where the app does not offer it (it does on macOS only). */
-  openAtLogin: boolean | null;
 }
 
 /** How a server answered just now; see src/main/probe.ts for what each fit means. */
@@ -70,6 +68,8 @@ export interface SetupState {
   shortcutError?: string;
   /** The servers a window has shown a workspace of: signed in. */
   signedIn: string[];
+  /** Whether the app starts when the person logs in; null where the app does not offer it (login-item.ts). */
+  openAtLogin: boolean | null;
 }
 
 export type CaptureWhat = "task" | "page";
@@ -123,7 +123,6 @@ export interface PagesApi {
   controlLocalServer(control: LocalControl): Promise<void>;
   /** Shows the local server's data folder, or its log, in the system's file manager. */
   showLocalServerFiles(what: "data" | "log"): Promise<void>;
-  setOpenAtLogin(on: boolean): Promise<void>;
 
   /** The workspaces the server windows show now. */
   summaries(): Promise<SummaryView[]>;
@@ -147,6 +146,8 @@ export interface PagesApi {
 
   setupState(): Promise<SetupState>;
   saveSetup(s: { setupDone?: boolean; captureShortcut?: boolean }): Promise<SetupState>;
+  /** Starts the app at login, or no longer (login-item.ts). */
+  setOpenAtLogin(on: boolean): Promise<SetupState>;
   testNotification(): Promise<void>;
   /** Opens the system's notification settings; false where the app knows none to open. */
   openNotificationSettings(): Promise<boolean>;

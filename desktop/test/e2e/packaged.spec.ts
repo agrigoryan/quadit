@@ -126,7 +126,7 @@ test("the packaged app carries Quadit's licence, those of the packages its code 
   }
 });
 
-test("the packaged app carries the quadit command for its architecture, which Connect links onto the PATH", () => {
+test("the packaged app carries the quadit command for its architecture, which runs its server and its agents", () => {
   const cli = join(APP, "Contents/Resources/bin/quadit");
   expect(execFileSync(cli, ["version"], { encoding: "utf8" })).toMatch(/^quadit \S+ \(agent surface/);
   expect(execFileSync("file", [cli], { encoding: "utf8" })).toContain(process.arch === "arm64" ? "arm64" : "x86_64");

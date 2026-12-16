@@ -34,6 +34,7 @@ const state = (platform: NodeJS.Platform, extra: Partial<MenuState> = {}): MenuS
   serverInFront: true,
   update: null,
   local: null,
+  openAtLogin: null,
   ...extra,
 });
 
@@ -141,10 +142,10 @@ describe("menuTemplate", () => {
       items(menuTemplate(state("linux", { local }), { ...actions, showWelcome: welcome }));
     const labels = (local: MenuState["local"]) => all(local).map((item) => item.label);
     expect(labels(null)).not.toContain("Set Up on This Computer…");
-    expect(labels({ setUp: false, state: "stopped", openAtLogin: null })).toContain("Set Up on This Computer…");
-    expect(labels({ setUp: true, state: "running", openAtLogin: null })).not.toContain("Set Up on This Computer…");
+    expect(labels({ setUp: false, state: "stopped" })).toContain("Set Up on This Computer…");
+    expect(labels({ setUp: true, state: "running" })).not.toContain("Set Up on This Computer…");
 
-    all({ setUp: false, state: "stopped", openAtLogin: null })
+    all({ setUp: false, state: "stopped" })
       .find((item) => item.id === "set-up-here")
       ?.click?.({} as never, undefined, {});
     expect(welcome).toHaveBeenCalledOnce();
@@ -154,9 +155,9 @@ describe("menuTemplate", () => {
 
   it("has the server on this computer's state and controls, each where it makes sense", () => {
     const control = vi.fn();
-    const local = (kind: "stopped" | "starting" | "running" | "failed", openAtLogin: boolean | null = null) => {
+    const local = (kind: "stopped" | "starting" | "running" | "failed") => {
       const all = items(
-        menuTemplate(state("darwin", { local: { setUp: true, state: kind, openAtLogin } }), {
+        menuTemplate(state("darwin", { local: { setUp: true, state: kind } }), {
           ...actions,
           controlLocalServer: control,
         }),
@@ -177,12 +178,19 @@ describe("menuTemplate", () => {
       .find((item) => item.label === "Restart")
       ?.click?.({} as never, undefined, {});
     expect(control).toHaveBeenCalledWith("restart");
+  });
 
-    expect(local("running").find((item) => item.type === "checkbox")).toBeUndefined();
-    expect(local("running", true).find((item) => item.type === "checkbox")).toMatchObject({
-      label: "Start Quadit When I Log In",
-      checked: true,
-    });
+  it("offers to start the app at login beside Set Up, with or without a server on this computer, where the app can", () => {
+    const setOpenAtLogin = vi.fn();
+    const loginItem = (platform: NodeJS.Platform, openAtLogin: boolean | null) =>
+      items(menuTemplate(state(platform, { openAtLogin }), { ...actions, setOpenAtLogin })).find(
+        (item) => item.id === "login-item",
+      );
+    expect(loginItem("darwin", null)).toBeUndefined();
+    expect(loginItem("darwin", false)).toMatchObject({ label: "Start Quadit When I Log In", checked: false });
+    expect(loginItem("win32", true)).toMatchObject({ type: "checkbox", checked: true });
+    loginItem("win32", true)?.click?.({} as never, undefined, {});
+    expect(setOpenAtLogin).toHaveBeenCalledWith(false);
   });
 
   it("has Find, Find Next and Find Previous in Edit with a browser's keys, for a server's window in front only", () => {

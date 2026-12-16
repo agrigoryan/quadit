@@ -1,6 +1,6 @@
 // The environment of a program the app starts (its server: local-server.ts;
-// the quadit it asks: quadit-cli.ts): none of the app's QUADIT_ settings, and
-// the login shell's PATH, each as the system names its variables.
+// the agents' runner: runner-cli.ts): none of the app's QUADIT_ settings,
+// and the login shell's PATH, each as the system names its variables.
 
 /**
  * `env` without any QUADIT_ setting: the person's own servers' address and

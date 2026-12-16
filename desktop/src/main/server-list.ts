@@ -32,17 +32,7 @@ export const LOCAL_NAME = "This computer";
 /** What the list needs of the server on this computer. */
 type Local = Pick<
   LocalServer,
-  | "available"
-  | "dataDir"
-  | "logFile"
-  | "origin"
-  | "state"
-  | "setUp"
-  | "setUpOwner"
-  | "start"
-  | "stop"
-  | "stopOnPurpose"
-  | "restart"
+  "available" | "dataDir" | "logFile" | "origin" | "state" | "setUp" | "setUpOwner" | "start" | "stop" | "restart"
 >;
 
 /** What the list needs of the servers' windows. */
@@ -59,8 +49,6 @@ export interface ServerListSetup {
   signIn(serverId: string): void;
   /** The server the app runs on this computer. */
   local: Local;
-  /** Whether the app starts at login, and the switch; null where the app does not offer it. */
-  loginItem: { get(): boolean; set(on: boolean): void } | null;
 }
 
 export class ServerList {
@@ -84,11 +72,8 @@ export class ServerList {
       removeServer: async (_sender, id) => {
         const server = store.get(String(id));
         if (!server) return;
-        if (this.isLocal(server)) {
-          // Its data stays; the person can run it again and have it back.
-          await setup.local.stop();
-          setup.loginItem?.set(false);
-        }
+        // Its data stays; the person can run it again and have it back.
+        if (this.isLocal(server)) await setup.local.stop();
         await windows.forget(server);
         store.remove(server.id);
       },
@@ -114,10 +99,6 @@ export class ServerList {
       showLocalServerFiles: (_sender, what) => {
         if (what === "log") shell.showItemInFolder(setup.local.logFile);
         else void shell.openPath(setup.local.dataDir);
-      },
-      setOpenAtLogin: (_sender, on) => {
-        setup.loginItem?.set(on === true);
-        pages.changed();
       },
     });
     store.onChange(() => pages.changed());
@@ -167,7 +148,7 @@ export class ServerList {
     const { local } = this.setup;
     if (!this.localServer()) return;
     if (control === "start") local.start();
-    else if (control === "stop") await local.stopOnPurpose();
+    else if (control === "stop") await local.stop();
     else if (control === "restart") await local.restart();
   }
 
@@ -253,7 +234,7 @@ export class ServerList {
   }
 
   private localView(): LocalServerView {
-    const { local, loginItem } = this.setup;
+    const { local } = this.setup;
     const serverId = this.localServer()?.id ?? null;
     return {
       available: local.available,
@@ -261,7 +242,6 @@ export class ServerList {
       state: local.state(),
       dataDir: local.dataDir,
       dataKept: serverId === null && local.origin() !== null,
-      openAtLogin: loginItem ? loginItem.get() : null,
     };
   }
 }

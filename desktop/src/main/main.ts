@@ -7,9 +7,8 @@
 // the find bar: find-bar.ts), the browser sign-in
 // (handoff.ts), the menu-bar icon and its number (menu-bar.ts), the menu (menu.ts), the
 // update notice (updates.ts) and the server on this computer
-// (local-server.ts), which runs while the app does. Started with
-// --background (launch.ts), by the quadit command finding that server not
-// running, it opens no window, as at login.
+// (local-server.ts), which runs while the app does. Started at login
+// (login-item.ts), it opens no window.
 
 import { execFile, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -25,12 +24,13 @@ import { deepLinkInArgs, parseDeepLink, SCHEME } from "@/main/deep-link";
 import { FindBars } from "@/main/find-bar";
 import { FirstRun } from "@/main/first-run";
 import { SignInFlows } from "@/main/handoff";
-import { ActivateAfterStart, coldStart, Quiet, secondStart, windowsToReopen } from "@/main/launch";
+import { secondStart, windowsToReopen } from "@/main/launch";
 import { LocalServer, loopbackPorts } from "@/main/local-server";
+import { loginItemOf, startedAtLogin } from "@/main/login-item";
+import { loginShellPath } from "@/main/login-shell";
 import { menuTemplate } from "@/main/menu";
 import { MenuBar } from "@/main/menu-bar";
 import { Panel } from "@/main/panel";
-import { loginShellPath, loginsFolder } from "@/main/quadit-cli";
 import { QuitGuard } from "@/main/quit";
 import { Requests } from "@/main/requests";
 import { ServerChecks } from "@/main/server-checks";
@@ -39,7 +39,6 @@ import { ServerWindows } from "@/main/server-windows";
 import { ServerStore } from "@/main/servers";
 import { Settings } from "@/main/settings";
 import { Setup } from "@/main/setup-page";
-import { StoppedMark } from "@/main/stopped-mark";
 import { refusedSwitches } from "@/main/switches";
 import { isReleasePage, type Release, UpdateWatch } from "@/main/updates";
 import { BRIDGE_REQUEST } from "@/shared/bridge";
@@ -89,17 +88,10 @@ function start() {
 
   enablePasskeys();
 
-  // Started at login (macOS), or in the background by the quadit command, the app opens no window: it is there
-  // for its server and its notifications. In the background it says nothing of its own either (no first run, no
-  // dialog) until the person opens it; an `activate` its start brings opens no window.
-  const atLogin = process.platform === "darwin" && app.getLoginItemSettings().wasOpenedAtLogin;
-  const starting = coldStart(process.argv, { atLogin });
-  const quiet = new Quiet(starting.server === "background");
-  const activated = new ActivateAfterStart(starting.server === "background");
-  app.on("browser-window-focus", () => quiet.seen());
+  // Started at login, the app opens no window: it is there for its server, its agents and its notifications.
+  const showWindows = !startedAtLogin(app, process.platform, process.argv);
 
-  // Quitting while a page uploads asks the person once (quit.ts); in the background nobody is there to answer, so
-  // nothing waits and the quit goes through.
+  // Quitting while a page uploads asks the person once (quit.ts).
   const watchingUpdates = app.isPackaged || !!process.env.QUADIT_DESKTOP_CHECK_UPDATES;
   const quitting = new QuitGuard<WebContents>({
     ask: (page) => {
@@ -115,7 +107,6 @@ function start() {
       const answer = win ? dialog.showMessageBoxSync(win, options) : dialog.showMessageBoxSync(options);
       return answer === 1 ? "quit" : "stay";
     },
-    inBackground: () => quiet.holding,
     stayed: () => {
       windows.stayOpen();
       if (watchingUpdates) updates.start();
@@ -123,7 +114,7 @@ function start() {
   });
 
   const fetcher = (url: string, init?: RequestInit) => net.fetch(url, init);
-  const checks = new ServerChecks(store, fetcher, (words) => quiet.say(() => void warn(words)));
+  const checks = new ServerChecks(store, fetcher, (words) => void warn(words));
   const local = new LocalServer({
     binary: localServerBinary(),
     dataDir: join(dataDir, "server"),
@@ -134,16 +125,8 @@ function start() {
     ports: loopbackPorts,
     env: process.env,
     shellPath: loginShellPath,
-    stopped: new StoppedMark(async () => loginsFolder(localServerBinary(), await loginShellPath(), process.platform)),
   });
-  // Offered on macOS, for the installed app only: from source it would start the bare Electron.
-  const loginItem =
-    process.platform === "darwin" && app.isPackaged
-      ? {
-          get: () => app.getLoginItemSettings().openAtLogin,
-          set: (on: boolean) => app.setLoginItemSettings({ openAtLogin: on }),
-        }
-      : null;
+  const loginItem = loginItemOf(app, process.platform, app.isPackaged);
   // Every way to start the browser sign-in (the bar, the server list, the
   // menu, a provider's address on the sign-in page) comes here, and only a
   // server that speaks this app's hand-off gets it.
@@ -199,7 +182,6 @@ function start() {
     checks,
     signIn,
     local,
-    loginItem,
   });
   const finds = new FindBars({ pages, windows });
   const capture = new Capture(pages, settings, requests);
@@ -210,6 +192,8 @@ function start() {
     shortcut: () => capture.shortcut(),
     applyShortcut: () => capture.applyShortcut(),
     signedIn: () => [...new Set(requests.summaries().map((s) => s.serverId))],
+    loginItem,
+    loginItemChanged: () => refreshMenu(),
   });
   const run = promisify(execFile);
   const firstRun = new FirstRun({
@@ -230,7 +214,7 @@ function start() {
     version,
     fetcher,
     () => refreshMenu(),
-    (release) => quiet.say(() => void tellAboutUpdate(release)),
+    (release) => void tellAboutUpdate(release),
   );
 
   refreshMenu = () => {
@@ -247,9 +231,8 @@ function start() {
               .map((server) => ({ id: server.id, name: server.name, focused: server.id === front?.id })),
             serverInFront: !!front,
             update: updates.available,
-            local: local.available
-              ? { setUp: !!list.localServer(), state: local.state().kind, openAtLogin: loginItem?.get() ?? null }
-              : null,
+            local: local.available ? { setUp: !!list.localServer(), state: local.state().kind } : null,
+            openAtLogin: loginItem?.get() ?? null,
           },
           {
             showServerList: () => list.show(),
@@ -289,7 +272,7 @@ function start() {
       windows.serverStarted(entry.id);
       // Its set-up unfinished (the app quit during the first run, or an older version started it): the first run sets
       // it up, over its window, once the person has the app before them.
-      quiet.say(() => void local.setupNeeded().then((needed) => needed && firstRun.show()));
+      void local.setupNeeded().then((needed) => needed && firstRun.show());
     }
   });
   refreshMenu();
@@ -317,13 +300,9 @@ function start() {
   app.on("second-instance", (_event, argv) => {
     const asked = secondStart(argv, { windowShown: BrowserWindow.getAllWindows().some((win) => win.isVisible()) });
     if (asked.kind === "link") handleLink(asked.link);
-    else if (asked.kind === "background") {
-      quiet.background();
-      if (list.localServer()) void local.startInBackground();
-    } else if (asked.kind === "list") reopen();
+    else if (asked.kind === "list") reopen();
   });
   app.on("activate", () => {
-    if (!activated.isThePersons()) return;
     if (!BrowserWindow.getAllWindows().some((win) => win.isVisible())) reopen();
   });
   app.on("before-quit", () => {
@@ -350,17 +329,13 @@ function start() {
   menuBar.start();
   capture.applyShortcut();
   // Started before the windows are made, so that its window waits for it (whenReachable).
-  if (list.localServer()) {
-    if (starting.server === "start") local.start();
-    else void local.startInBackground();
+  if (list.localServer()) local.start();
+  const shown = windows.restore({ show: showWindows });
+  // At login nothing is shown; a first run owed is shown at the next start.
+  if (showWindows) {
+    if (firstRun.due()) firstRun.show();
+    else if (!shown) list.show();
   }
-  const shown = windows.restore({ show: starting.windows });
-  if (!starting.windows) {
-    // Nothing to show now; a first run owed is shown once the person opens the app (in the background), or at its
-    // next start (at login).
-    if (starting.server === "background") quiet.say(() => firstRun.due() && firstRun.show());
-  } else if (firstRun.due()) firstRun.show();
-  else if (!shown) list.show();
   // Servers upgrade and downgrade while the app is away: ask each again.
   void checks.checkAll();
   if (watchingUpdates) updates.start();

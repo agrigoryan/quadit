@@ -1,10 +1,12 @@
 // The setup page and the settings it shows (settings.ts): at the first
 // start, and again from the app menu (Set Up Quadit…). Setup walks through
-// adding a server, signing in, notifications and the quick-capture key;
-// every step can be skipped, and each shows where it stands.
+// adding a server, signing in, notifications, the quick-capture key and
+// starting at login; every step can be skipped, and each shows where it
+// stands.
 
 import { app, type BrowserWindow, Notification, shell } from "electron";
 import type { AppPages } from "@/main/app-pages";
+import type { LoginItem } from "@/main/login-item";
 import type { Settings } from "@/main/settings";
 import type { SetupState } from "@/shared/pages-api";
 
@@ -17,6 +19,10 @@ export interface SetupParts {
   applyShortcut(): void;
   /** The servers a window has shown a workspace of. */
   signedIn(): string[];
+  /** The app's start at login; null where it is not offered. */
+  loginItem: LoginItem | null;
+  /** The start at login changed: the menu shows it too. */
+  loginItemChanged(): void;
 }
 
 export class Setup {
@@ -34,6 +40,11 @@ export class Setup {
           ...(typeof captureShortcut === "boolean" ? { captureShortcut } : {}),
         });
         if (typeof captureShortcut === "boolean") parts.applyShortcut();
+        return this.state();
+      },
+      setOpenAtLogin: (_sender, on) => {
+        parts.loginItem?.set(on === true);
+        parts.loginItemChanged();
         return this.state();
       },
       testNotification: () => {
@@ -80,6 +91,7 @@ export class Setup {
       shortcut: accelerator,
       ...(error ? { shortcutError: error } : {}),
       signedIn: this.parts.signedIn(),
+      openAtLogin: this.parts.loginItem?.get() ?? null,
     };
   }
 }

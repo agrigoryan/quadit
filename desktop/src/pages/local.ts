@@ -66,14 +66,5 @@ export function localDetails(view: LocalServerView): HTMLElement[] {
     button("Show Log", () => void api.showLocalServerFiles("log"), "quiet"),
   );
   parts.push(controls);
-  if (view.openAtLogin !== null) {
-    const label = make("label", "", "check");
-    const box = make("input");
-    box.type = "checkbox";
-    box.checked = view.openAtLogin;
-    box.addEventListener("change", () => void api.setOpenAtLogin(box.checked));
-    label.append(box, make("span", "Start Quadit when I log in, without a window"));
-    parts.push(label);
-  }
   return parts;
 }

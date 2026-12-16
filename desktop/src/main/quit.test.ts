@@ -1,15 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { QuitGuard } from "@/main/quit";
 
-/** A guard whose question is answered `answer`, the app in the background or not; it notes what it did. */
-function guard(answer: "quit" | "stay", { background = false } = {}) {
+/** A guard whose question is answered `answer`; it notes what it did. */
+function guard(answer: "quit" | "stay") {
   const said: string[] = [];
   const quit = new QuitGuard<string>({
     ask: () => {
       said.push("asked");
       return answer;
     },
-    inBackground: () => background,
     stayed: () => void said.push("stayed"),
   });
   return { quit, said };
@@ -41,12 +40,5 @@ describe("QuitGuard", () => {
     quit.quitBegan();
     expect(quit.letGo("page")).toBe(false);
     expect(said).toEqual(["asked", "stayed", "asked", "stayed"]);
-  });
-
-  it("in the background, with nobody to answer, lets every page go without asking", () => {
-    const { quit, said } = guard("stay", { background: true });
-    quit.quitBegan();
-    expect(quit.letGo("page")).toBe(true);
-    expect(said).toEqual([]);
   });
 });

@@ -26,9 +26,9 @@ export interface MenuState {
     /** Whether it is in the server list. */
     setUp: boolean;
     state: LocalState["kind"];
-    /** Whether the app starts at login; null where the app does not offer it. */
-    openAtLogin: boolean | null;
   } | null;
+  /** Whether the app starts at login; null where the app does not offer it. */
+  openAtLogin: boolean | null;
 }
 
 export interface MenuActions {
@@ -86,18 +86,6 @@ function localItems(local: MenuState["local"], actions: MenuActions): MenuItemCo
         { type: "separator" },
         { id: "local-data", label: "Show Data Folder", click: () => actions.showLocalServerFiles("data") },
         { id: "local-log", label: "Show Log", click: () => actions.showLocalServerFiles("log") },
-        ...(local.openAtLogin === null
-          ? []
-          : [
-              { type: "separator" as const },
-              {
-                id: "login-item",
-                label: "Start Quadit When I Log In",
-                type: "checkbox" as const,
-                checked: local.openAtLogin,
-                click: () => actions.setOpenAtLogin(!local.openAtLogin),
-              },
-            ]),
       ],
     },
   ];
@@ -110,6 +98,20 @@ export function menuTemplate(state: MenuState, actions: MenuActions): MenuItemCo
     label: `Set Up ${state.appName}…`,
     click: () => actions.showSetup(),
   };
+  // Beside Set Up: the app, not one of its servers, starts at login (the server on this computer and the agents on
+  // it run while the app does).
+  const loginItem: MenuItemConstructorOptions[] =
+    state.openAtLogin === null
+      ? []
+      : [
+          {
+            id: "login-item",
+            label: `Start ${state.appName} When I Log In`,
+            type: "checkbox",
+            checked: state.openAtLogin,
+            click: () => actions.setOpenAtLogin(!state.openAtLogin),
+          },
+        ];
   const update: MenuItemConstructorOptions[] = state.update
     ? [
         {
@@ -126,6 +128,7 @@ export function menuTemplate(state: MenuState, actions: MenuActions): MenuItemCo
       ...(update.length ? [{ type: "separator" as const }, ...update] : []),
       { type: "separator" },
       setup,
+      ...loginItem,
       { type: "separator" },
       { role: "services" },
       { type: "separator" },
@@ -146,7 +149,7 @@ export function menuTemplate(state: MenuState, actions: MenuActions): MenuItemCo
       { type: "separator" },
       // The key is the global one quick capture takes itself (capture.ts), so it is not given here.
       { id: "quick-capture", label: "Quick Capture…", click: () => actions.quickCapture() },
-      ...(mac ? [] : [setup]),
+      ...(mac ? [] : [setup, ...loginItem]),
       { type: "separator" },
       { label: "Sign In with Browser…", enabled: state.serverInFront, click: () => actions.signInInFront() },
       { type: "separator" },

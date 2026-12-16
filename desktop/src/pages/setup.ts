@@ -1,5 +1,5 @@
-// The setup page (src/main/setup-page.ts): four steps, each showing
-// where it stands and each skippable.
+// The setup page (src/main/setup-page.ts): its steps, each showing where
+// it stands and each skippable.
 
 import { button, element, make } from "@/pages/dom";
 import { describeLocal, runLocalChoice } from "@/pages/local";
@@ -15,6 +15,8 @@ const addError = element<HTMLParagraphElement>("add-error");
 const shortcut = element<HTMLInputElement>("shortcut");
 const shortcutLabel = element<HTMLSpanElement>("shortcut-label");
 const shortcutError = element<HTMLParagraphElement>("shortcut-error");
+const atLogin = element<HTMLElement>("at-login");
+const atLoginBox = element<HTMLInputElement>("open-at-login");
 const settingsButton = element<HTMLButtonElement>("notification-settings");
 
 /** An Electron accelerator as this system writes keys: ⌥⌘N on a Mac, Ctrl+Alt+N elsewhere. */
@@ -32,6 +34,8 @@ function showState(state: SetupState) {
   shortcut.checked = state.captureShortcut;
   shortcutLabel.textContent = `Open quick capture from anywhere with ${keyName(state.shortcut)}`;
   shortcutError.textContent = state.captureShortcut ? (state.shortcutError ?? "") : "";
+  atLogin.hidden = state.openAtLogin === null;
+  atLoginBox.checked = state.openAtLogin === true;
 }
 
 async function render() {
@@ -84,6 +88,7 @@ settingsButton.addEventListener("click", () => {
   });
 });
 shortcut.addEventListener("change", () => void api.saveSetup({ captureShortcut: shortcut.checked }).then(showState));
+atLoginBox.addEventListener("change", () => void api.setOpenAtLogin(atLoginBox.checked).then(showState));
 element("done").addEventListener("click", () => window.close());
 
 api.onChanged(() => void render());

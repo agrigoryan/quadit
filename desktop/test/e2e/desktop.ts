@@ -333,11 +333,10 @@ export function slowToStart(binary: string, seconds: number): string {
 }
 
 /**
- * A computer of the test's own: a home folder, a login shell that says its
- * PATH holds `bin`, and a quadit there that answers `quadit login --path`
- * (what the app asks of the person's quadit: stopped-mark.ts keeps its mark
- * beside the logins, in `configDir`). Given to the app as HOME and SHELL;
- * nothing outside the test's folders is touched.
+ * A computer of the test's own: a home folder, and a login shell that says
+ * its PATH holds `bin` (empty: what a test puts there is all the app's
+ * programs find). Given to the app as HOME and SHELL; nothing outside the
+ * test's folders is touched.
  */
 export function fakeComputer() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "quadit-desktop-computer-")));
@@ -345,19 +344,10 @@ export function fakeComputer() {
   const bin = join(root, "bin");
   mkdirSync(home, { recursive: true });
   mkdirSync(bin);
-  const configDir = join(home, "Library", "Application Support", "quadit");
   const shell = join(root, "shell");
   writeFileSync(shell, `#!/bin/sh\necho "PATH=${bin}:/usr/bin:/bin"\n`);
-  writeFileSync(
-    join(bin, "quadit"),
-    `#!/bin/sh
-[ "$1" = login ] && [ "$2" = --path ] && echo '${join(configDir, "config.json")}' && exit 0
-exit 2
-`,
-  );
   chmodSync(shell, 0o755);
-  chmodSync(join(bin, "quadit"), 0o755);
-  return { root, home, configDir, shell };
+  return { root, home, bin, shell };
 }
 
 /**

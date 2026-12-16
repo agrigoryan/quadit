@@ -65,7 +65,6 @@ function setUp(owner: Owner[], startError?: string) {
     },
     start: () => void controlled.push("start"),
     stop: async () => void controlled.push("stop"),
-    stopOnPurpose: async () => void controlled.push("stop on purpose"),
     restart: async () => void controlled.push("restart"),
   };
   const list = new ServerList(
@@ -81,20 +80,19 @@ function setUp(owner: Owner[], startError?: string) {
       checks: new ServerChecks(store, fetcher, () => {}),
       signIn: () => {},
       local,
-      loginItem: null,
     },
   );
   return { list, store, shown, ownerAsked, windowFetches, controlled };
 }
 
 describe("ServerList.control", () => {
-  it("stops the server on this computer on purpose when the person stops it, so it stays stopped (desktop contract §11, amendment)", async () => {
+  it("starts, stops and restarts the server on this computer as the person asks", async () => {
     const { list, controlled } = setUp([{ ok: true, workspace: "personal" }]);
     await list.setUpHere("Lou Local");
     await list.control("stop");
     await list.control("start");
     await list.control("restart");
-    expect(controlled).toEqual(["stop on purpose", "start", "restart"]);
+    expect(controlled).toEqual(["stop", "start", "restart"]);
   });
 });
 

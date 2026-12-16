@@ -11,7 +11,7 @@
 //     move, once the server before has had a few seconds to let go of it.
 //   - Its data is the folder `server` in the app's data folder, which the
 //     app never deletes; a folder with a database is simply used again.
-//   - It gets the login shell's PATH (quadit-cli.ts): an app
+//   - It gets the login shell's PATH (login-shell.ts): an app
 //     opened from the Dock has a short one, without git, ffmpeg or Chrome.
 //   - Its output goes to server.log in that folder. The log is started anew
 //     at a start when it has grown past a few megabytes, keeping the one
@@ -50,7 +50,6 @@ import { join } from "node:path";
 import { withoutQuadit, withPath } from "@/main/child-env";
 import type { Fetch } from "@/main/probe";
 import type { Settings } from "@/main/settings";
-import type { StoppedMark } from "@/main/stopped-mark";
 import type { LocalState } from "@/shared/pages-api";
 
 /** What the app needs of a started quadit serve (Node's ChildProcess has it). */
@@ -103,10 +102,8 @@ export interface LocalServerParts {
   ports: Ports;
   /** The app's environment, which the server gets without the QUADIT_ settings of the person's own servers. */
   env: NodeJS.ProcessEnv;
-  /** The PATH of the person's login shell (quadit-cli.ts, loginShellPath), which the server gets. */
+  /** The PATH of the person's login shell (login-shell.ts), which the server gets. */
   shellPath(): Promise<string>;
-  /** The sign that the person stopped the server on purpose, which the quadit command reads (stopped-mark.ts). */
-  stopped: Pick<StoppedMark, "set" | "clear" | "isSet">;
 }
 
 /** Quadit's own port, taken when it is free at set-up. */
@@ -207,34 +204,11 @@ export class LocalServer {
     return this.settingUp;
   }
 
-  /**
-   * Starts the server, unless it is starting or running already, and takes
-   * away the sign of a stop on purpose. Its state says how it goes.
-   */
+  /** Starts the server, unless it is starting or running already. Its state says how it goes. */
   start() {
-    void this.parts.stopped.clear();
     if (this.current.kind === "starting" || this.current.kind === "running") return;
     this.restarts = 0;
     void this.launch(++this.generation);
-  }
-
-  /**
-   * Starts the server for an app started in the background (`--background`,
-   * by the quadit command finding it not running), unless the person
-   * stopped it on purpose: then it stays stopped.
-   */
-  async startInBackground() {
-    if (!(await this.parts.stopped.isSet())) this.start();
-  }
-
-  /**
-   * Stops the server because the person asked (the menu, the server list):
-   * it is marked first, so that the quadit command, finding it gone, starts
-   * nothing; it stays stopped until it is started again.
-   */
-  async stopOnPurpose() {
-    await this.parts.stopped.set();
-    await this.stop();
   }
 
   /** Stops the server and waits for it: its input closed, then ended outright if it has not exited in time. Never starts it again. */
