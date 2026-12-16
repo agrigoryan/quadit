@@ -254,3 +254,29 @@ func TestRemovingAComputerEndsItsRuns(t *testing.T) {
 		s.call(t, nil, c.Claim.Token, "GET", w+"/me", nil, 401, nil)
 	})
 }
+
+// TestAContinuationWhoseFolderGoesStartsAfresh: a run that was to go on
+// in a session made in a folder its computer then removes starts afresh,
+// on another computer, with what it was asked.
+func TestAContinuationWhoseFolderGoesStartsAfresh(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
+		laptop := s.readyComputer(t, s.owner, "0123456789abcdef", "SVA")
+		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@artist"})
+		c := s.claimRun(t, laptop, 0)
+		s.call(t, nil, laptop, "POST", w+"/runner/runs/"+c.Claim.Run.ID+"/accept", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "program_session": id.New()}, 200, nil)
+		s.call(t, nil, laptop, "POST", w+"/runner/runs/"+c.Claim.Run.ID+"/end", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "state": "failed", "reason": "usage_limit"}, 200, nil)
+		desk := s.readyComputer(t, s.owner, "fedcba9876543210", "SVA")
+		if got := s.claimRun(t, desk, 0); got != nil {
+			t.Fatalf("another computer took a continuation whose session it does not have: %+v", got.Claim.Run)
+		}
+		s.call(t, nil, laptop, "DELETE", w+"/runner/folders/SVA", nil, 200, nil)
+		fresh := s.claimRun(t, desk, 0)
+		if fresh == nil || fresh.Claim.ContinuesRun != "" || len(fresh.Claim.Items) != 1 {
+			t.Fatalf("a continuation whose folder was removed: %s", fresh.seen())
+		}
+	})
+}

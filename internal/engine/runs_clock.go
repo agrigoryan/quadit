@@ -246,9 +246,26 @@ func (c *cx) endComputerRuns(runnerID string) error {
 		}
 	}
 	// A run that was to go on in a session on this computer starts afresh,
-	// on any computer, with what the run it continued carried.
+	// on any computer, with what its line carried.
+	return c.afreshContinuations(store.Eq("runner_id", runnerID))
+}
+
+// FolderRemoved starts afresh, in the write (tx) that removes computer
+// runnerID's folder for project projectID, at now, each requested run
+// that was to go on in a session made in that folder: no computer can
+// resume it now, and any with a folder for the project takes it afresh.
+func FolderRemoved(ctx context.Context, tx store.Tx, workspaceID, runnerID, projectID string, now time.Time) error {
+	return engineCx(ctx, tx, workspaceID, "run.expire", now).afreshContinuations(store.Eq("runner_id", runnerID), store.Eq("project_id", projectID))
+}
+
+// afreshContinuations starts afresh (afresh) the requested runs that were
+// to go on in a session of the conversations that where selects.
+func (c *cx) afreshContinuations(where ...store.Cond) error {
+	actor, system := c.actor, c.system
+	defer func() { c.actor, c.system = actor, system }()
+	c.system = true
 	var convs []core.Conversation
-	if err := c.tx.List(c.ctx, &convs, store.Where(store.Eq("runner_id", runnerID))); err != nil {
+	if err := c.tx.List(c.ctx, &convs, store.Where(where...)); err != nil {
 		return err
 	}
 	if len(convs) == 0 {

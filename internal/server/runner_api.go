@@ -252,8 +252,10 @@ func (s *Server) handleRemoveRunnerFolder(x *c) error {
 			}
 			if named {
 				gone = f.ProjectID
-				_, err := tx.Delete(x.ctx(), "runner_folders", store.Eq("id", f.ID))
-				return err
+				if _, err := tx.Delete(x.ctx(), "runner_folders", store.Eq("id", f.ID)); err != nil {
+					return err
+				}
+				return engine.FolderRemoved(x.ctx(), tx, x.ws.ID, r.ID, f.ProjectID, s.now())
 			}
 		}
 		return nil
