@@ -261,6 +261,26 @@ func startOver(row map[string]any) {
 	}
 }
 
+// revokeRunToken revokes, at now, a run's token an archive holds live: the
+// run it was for is not under way on the restored install (interrupt).
+func revokeRunToken(row map[string]any, now int64) {
+	if str(row, "kind") == core.TokenRun && row["revoked_at"] == nil {
+		row["revoked_at"] = now
+	}
+}
+
+// interrupt ends, at now, a run an archive holds open, as failed,
+// interrupted: no computer holds it on the restored install, whose clock
+// would otherwise wait on a claim nobody renews. What it carried stays
+// with it, as with any run interrupted.
+func interrupt(row map[string]any, now int64) {
+	switch str(row, "state") {
+	case core.RunRequested, core.RunClaimed, core.RunRunning:
+		row["state"], row["reason"], row["ended_at"] = core.RunFailed, core.RunInterrupted, now
+		row["claim_id"], row["claimed_until"] = nil, nil
+	}
+}
+
 // addFiles writes the stored files the rows name. One file storage does
 // not have is a file lost before the backup, when the database still
 // names it, and is listed as missing; one removed since the rows were read
@@ -714,7 +734,7 @@ func load(ctx context.Context, l store.Loader, name string, body io.Reader) erro
 	if _, known := store.TableNamed(table); !known {
 		return nil // a table from a newer version: skip what this one cannot hold
 	}
-	batch := 500
+	batch, now := 500, time.Now().UnixMilli()
 	if _, self := selfRefs[table]; self {
 		batch = 0 // all at once, to order parents first
 	}
@@ -725,9 +745,14 @@ func load(ctx context.Context, l store.Loader, name string, body io.Reader) erro
 		if cols, self := selfRefs[table]; self {
 			rows = parentsFirst(rows, cols)
 		}
-		if table == "files" {
-			for _, row := range rows {
+		for _, row := range rows {
+			switch table {
+			case "files":
 				startOver(row)
+			case "api_tokens":
+				revokeRunToken(row, now)
+			case "runs":
+				interrupt(row, now)
 			}
 		}
 		return l.Load(ctx, table, rows)
@@ -1081,6 +1106,17 @@ func (ir *itemRestore) setBack(tx store.Tx) error {
 		}
 	}
 	for _, a := range append([]archived{ir.item}, ir.parts...) {
+		// A run's reply whose run is gone (its task was purged) is a
+		// comment like another.
+		if run := str(a.row, "run_id"); a.table == "comments" && run != "" {
+			n, err := tx.Count(ir.ctx, "runs", store.Eq("id", run))
+			if err != nil {
+				return err
+			}
+			if n == 0 {
+				a.row["run_id"] = nil
+			}
+		}
 		n, err := tx.Count(ir.ctx, a.table, a.where...)
 		if err != nil {
 			return fmt.Errorf("%s: %w", a.table, err)
