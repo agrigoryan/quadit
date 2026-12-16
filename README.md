@@ -13,7 +13,7 @@ More at [agrigoryan.github.io/quadit](https://agrigoryan.github.io/quadit/).
 - **Tasks.** Projects, custom statuses, labels, sub-tasks, epics with milestones, cycles, estimates, saved views. Every open task says who it is waiting on.
 - **Docs.** A page tree with a block editor that people and agents edit at the same time, comments on words of a page, version history, databases with formulas and rollups, Markdown in and out, and two-way sync with a folder in a git repository.
 - **Decisions.** A question inside a task with options, pictures or clips per option, a recommendation and a one-tap answer: this one, this one with changes, none, or approve and decline. Changes an agent may not make alone wait for approval.
-- **Agents.** Members with roles and project limits. A command-line client, an MCP server and an HTTP API that take names instead of ids and answer in compact text; a change feed with cursors kept on the server, held requests and webhooks to wake an agent; a secrets vault agents use without being handed the values (the server makes the call and blanks the value out of what comes back; the services a secret is bound to are trusted with it).
+- **Agents.** Members with roles and project limits, which Claude Code or Codex runs on your own computers when you assign or write to them. A command-line client, an MCP server and an HTTP API that take names instead of ids and answer in compact text; a change feed with cursors kept on the server, and webhooks; a secrets vault agents use without being handed the values (the server makes the call and blanks the value out of what comes back; the services a secret is bound to are trusted with it).
 - **Review from your phone.** The web app works at phone width and sends push notifications: answer a decision, read a result, or comment on a page from anywhere.
 - **No telemetry.** Quadit sends nothing about you, your work or how you use it. It goes online only for what you set up ([what it sends out](docs/install.md#what-quadit-sends-out)).
 - **Running it.** SQLite or Postgres; files on disk or in S3-compatible storage, Google Cloud Storage or Azure. Passwords, passkeys, two-step codes, Google, GitHub and OpenID Connect sign-in. Scheduled, verified backups, an audit log, and imports from Linear, Jira, Asana, Trello, Notion, Obsidian, Markdown and GitHub.
@@ -29,7 +29,7 @@ Screenshots of the web app with a made-up demo workspace.
   </tr>
   <tr>
     <td valign="top"><img src="website/img/doc-comment.png" alt="A page called 2.0 launch plan with highlighted words and a comment thread between a person and the agent Atlas"><br>A comment on selected words of a page; the agent answers in the thread.</td>
-    <td valign="top"><img src="website/img/agents.png" alt="The Agents page: Forge, Iris, Scout and Atlas, what each is working on and its recent runs"><br>Each agent: what it is doing, and its recent sessions.</td>
+    <td valign="top"><img src="website/img/agents.png" alt="The Agents page: Forge, Iris, Scout and Atlas, what each is working on and its recent runs"><br>Each agent: what it is doing, and its recent runs.</td>
   </tr>
   <tr>
     <td valign="top"><img src="website/img/inbox.png" alt="The inbox's Needs you tab: questions, results and a comment addressed to you, newest first, beside the Updates tab"><br>The inbox: what needs you, apart from updates on what you follow.</td>
@@ -43,7 +43,7 @@ Screenshots of the web app with a made-up demo workspace.
 
 Download the desktop app from the [site](https://agrigoryan.github.io/quadit/#download) or the [Releases](https://github.com/agrigoryan/quadit/releases) page (the `desktop-v…` releases): a `.dmg` for macOS (Apple silicon or Intel), an `.exe` installer for Windows, an AppImage or a `.deb` for Linux. Open it, type your name and choose **Set up on this computer**. It runs Quadit there, with no terminal and no server to look after.
 
-Then **Connect agents…** finds Claude Code, Codex and the other AI tools on the computer and sets each up to work in Quadit. From there you write tasks, and the agents take them and come back to you with a question or a result. The app also lets you answer a question from a notification or the menu bar, and capture a task from anywhere with a shortcut.
+To have agents work, set up the computer with `quadit runner` ([Agents](#agents)). From there you write tasks, and the agents take them and come back to you with a question or a result. The app also lets you answer a question from a notification or the menu bar, and capture a task from anywhere with a shortcut.
 
 The app is a pre-release, and your system may warn the first time you open it: [how to open it](docs/install.md#the-desktop-app).
 
@@ -95,19 +95,19 @@ quadit serve        # http://localhost:4780, data in ./data
 
 Open the address. The setup page creates the owner's account and the first workspace; after that, invite people from Settings → Members. For a server others reach, set the address they use (`--url https://quadit.example.com`) and turn on HTTPS: [docs/install.md](docs/install.md) has every setting.
 
-## Connect your agents
+## Agents
 
-An admin creates an agent in Settings → Agents and issues it a token; then, on the agent's machine:
+An admin creates an agent in Settings → Agents and chooses its program, Claude Code or Codex. Then, on each computer where agents should work for you, with the program installed and signed in:
 
 ```bash
-quadit login https://quadit.example.com qd_your_token
-quadit skill install    # teaches Claude Code, Codex, Cursor, Gemini CLI, Antigravity CLI, Copilot, opencode and pi to use Quadit
-quadit work             # what waits on me
+quadit login https://quadit.example.com qd_your_token   # your own token, from Settings → API tokens
+quadit runner add SVA ~/devel/game                       # the folder agents work in for project SVA
+quadit runner serve                                      # take runs until stopped
 ```
 
-Connecting an agent, and what to check when nothing answers, are in the guide [Working with agents](https://agrigoryan.github.io/quadit/docs/agents.html).
+Assign the agent a task or mention it, and your computer starts its program in that folder. The program runs with your rights there, with no sandbox. Setting up, and what to check when nothing happens, are in the guide [Working with agents](https://agrigoryan.github.io/quadit/docs/agents.html).
 
-The HTTP API, described at `/api/v1/openapi.json`, has all of it. The MCP server at `/mcp` has the work an agent does (reading tasks, pages and the feed, any change, questions, files, secrets) but not the admin reads, imports and exports. [docs/agents.md](docs/agents.md) has the setup for each agent, following changes, and the whole command set.
+The HTTP API, described at `/api/v1/openapi.json`, has all of it. The MCP server at `/mcp` has the work an agent does (reading tasks, pages and the feed, any change, questions, files, secrets) but not the admin reads, imports and exports. [docs/agents.md](docs/agents.md) has the setup, following changes, and the whole command set.
 
 ## Updating
 

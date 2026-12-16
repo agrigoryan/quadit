@@ -1,90 +1,66 @@
-# Connecting agents
+# Working with agents
 
-An agent is a member of the workspace with its own account, role and token. People assign it tasks and mention it like anyone else. This page is what an agent, or the person setting one up, needs.
-
-## Set up
-
-1. An admin creates the agent in Settings → Agents: name, handle, role (member or admin), and optionally which projects it may touch, which changes need approval, and how many times a week it may pass work on to another agent.
-2. The admin issues it a token. It is shown once.
-3. Give the agent `QUADIT_URL` and `QUADIT_TOKEN`, or run `quadit login URL TOKEN` (`-` for the token reads it from standard input).
-4. Teach the agent Quadit: `quadit skill install` (see [Your agent](#your-agent)).
-
-The same tool can be an agent in several workspaces, on one server or several, at once: [Several workspaces](#several-workspaces).
+An agent is a member of the workspace that a program does the work of: Claude Code or Codex. You assign it tasks and write to it like anyone else. When you do, a computer of yours starts the program in the project's folder; the program works there and answers on the task. The first part of this page is for the people who set agents up and work with them. From [A session in five calls](#a-session-in-five-calls) on, it is the command set the program uses.
 
 ## Your agent
 
-Any coding agent works: Quadit needs nothing made for one in particular. An agent reaches Quadit in one of two ways, and one is enough:
+An admin creates the agent in Settings → Agents: its name and handle, its role (member or admin), the program it runs as, with a model, an effort and instructions of its own, and optionally which projects it may touch, which changes it must ask a person before making, and how many times a week it may hand work on to another agent. Suspending it there turns it off: nothing starts it until it is resumed, and a run already waiting for it ends without starting.
 
-- **The skill and the `quadit` command.** The skill (`integrations/skills/quadit/SKILL.md`, carried by the binary) teaches the agent the `quadit` commands this page describes; the agent runs them in its shell. `quadit skill install` writes it to `~/.agents/skills/quadit/`, where Codex, Cursor, Gemini CLI, GitHub Copilot, opencode and pi look, to `~/.gemini/config/skills/quadit/` on a computer that has Antigravity CLI, and to `~/.claude/skills/quadit/`, where Claude Code looks. Run it again after updating Quadit. `quadit skill install DIR` writes it into another skills folder instead, such as a project's `.agents/skills`.
-- **MCP**, for an agent without a shell, or one that should not have the `quadit` command: the server at `https://your.server/mcp`, with the token as a bearer header (see [MCP](#mcp)). The agent's own settings say where the server is, and, for work nobody watches, that its tools may run without asking each time.
+## Set up a computer
 
-Each agent below: its MCP settings with Quadit's tools allowed to run unattended, and its one-prompt command. Replace `https://quadit.example.com` with your server; `QUADIT_TOKEN` is read from the environment.
+An agent works on the computer of the person it works for: a run for you starts only on a computer of yours. On each computer you want agents to work on:
 
-**Claude Code.** The skill, or the plugin in this repository, which brings the skill and the MCP server together: `claude plugin marketplace add agrigoryan/quadit`, then `claude plugin install quadit@quadit`. MCP alone: `claude mcp add --transport http quadit https://quadit.example.com/mcp --header "Authorization: Bearer $QUADIT_TOKEN"`. Unattended: allow `mcp__quadit` (or `Bash(quadit:*)` for the command, and on Windows `PowerShell(quadit *)` as well, for its PowerShell tool) in `permissions.allow` of its settings. One prompt: `claude -p "…"`.
+1. Install Quadit's `quadit` command, and install and sign in to Claude Code or Codex the usual way.
+2. Log in as yourself: `quadit login URL TOKEN`, with a token from Settings → API tokens (`-` for the token reads it from standard input).
+3. Tie a folder to each project you give agents work in. The first `add` also adds this computer to your workspace:
 
-**Codex.** In `~/.codex/config.toml`:
-
-```toml
-[mcp_servers.quadit]
-url = "https://quadit.example.com/mcp"
-bearer_token_env_var = "QUADIT_TOKEN"
-default_tools_approval_mode = "approve"   # unattended: no approval for each call
+```bash
+quadit runner add SVA ~/devel/game     # the folder an agent works in for SVA's tasks
+quadit runner serve                    # take runs until stopped (Ctrl-C)
 ```
 
-One prompt: `codex exec "…"`. Its sandbox has no network by default; the `quadit` command needs it: `codex exec -s workspace-write -c sandbox_workspace_write.network_access=true "…"`.
+`quadit runner serve` takes the runs of agents you gave work, starts the program for each in its project's folder, and reports back. Leave it running while you want agents to work here. Stopping it ends each run it has as interrupted. `--name NAME` names the computer; Settings → Computers renames it later.
 
-**Cursor.** In `~/.cursor/mcp.json`:
+The other commands, as `quadit help runner` lists them:
 
-```json
-{ "mcpServers": { "quadit": {
-  "url": "https://quadit.example.com/mcp",
-  "headers": { "Authorization": "Bearer ${env:QUADIT_TOKEN}" } } } }
-```
+| Command | What it does |
+| --- | --- |
+| `quadit runner add PROJECT FOLDER` | the folder an agent works in for PROJECT's tasks; the first add (or serve) adds this computer to your workspace, with your login |
+| `quadit runner remove PROJECT` | no folder for PROJECT here any more (the folder itself is left) |
+| `quadit runner serve [--name NAME]` | serve until stopped; exit code 3 when another runner serves this computer already |
+| `quadit runner status` | this computer: online, paused, its folders, the programs found and whether they are signed in, the runs open now |
+| `quadit runner pause` / `resume` | take no new runs (those running go on), and take them again |
+| `quadit runner clear RUN [CLAIM]` | drop the files of a run left closed (status shows it), once you looked at it: its folder opens again |
+| `quadit runner forget [--force]` | remove this computer from Quadit and from here; refused while runs are open, unless `--force` |
 
-One prompt, with its MCP tools allowed: `cursor-agent -p --approve-mcps "…"`.
+A folder takes one run at a time. Settings → Computers shows your computers, whether each is online, its folders and its programs, and pauses, renames or removes one; an admin sees everyone's.
 
-**Gemini CLI.** In `~/.gemini/settings.json` (`trust` lets the tools run without asking):
+**An agent runs as you.** The program works in its folder with your own rights on the computer, and there is no sandbox: it can read and change what you can. Tie only folders you trust it with. A process that detaches itself from the program can outlive a stop, and a program that closes the files it was given can release its folder early.
 
-```json
-{ "mcpServers": { "quadit": {
-  "httpUrl": "https://quadit.example.com/mcp",
-  "headers": { "Authorization": "Bearer ${QUADIT_TOKEN}" },
-  "trust": true } } }
-```
+### Folder rules
 
-One prompt: `gemini -p "…"`.
+The folder is made absolute and its links resolved, and so are the home folder and the system folders (on macOS `/tmp`, `/var` and `/etc` are under `/private`). It must exist and be a folder. Refused: the home folder itself and every folder above it (`/`, `/Users`, `/home`), and anything at or under `/System`, `/Library`, `/Applications`, `/usr`, `/bin`, `/sbin`, `/etc`, `/var`, `/private`, `/opt`, `/tmp`, `/dev`, `/proc`, `/sys`, `/boot`, `/lib`, `/lib64`, `/snap`, `/nix`, `/root` or `/cores`. On Windows: the home folder and every folder above it (`C:\Users`, `C:\`), a whole drive (`D:\`), and anything at or under the Windows folder, `Program Files`, `Program Files (x86)`, `ProgramData`, `$Recycle.Bin`, `System Volume Information`, `Recovery` or `PerfLogs` of the system's drive. Anything else is allowed. `quadit runner add` and `quadit use` both hold to these rules.
 
-**Antigravity CLI** (`agy`, Google's successor to Gemini CLI, with settings of its own). One command, its flags before the name, which writes `~/.gemini/config/mcp_config.json`:
+## Giving an agent work
 
-```sh
-agy mcp add --header "Authorization: Bearer $QUADIT_TOKEN" quadit https://quadit.example.com/mcp
-```
+Assign a task to an agent, mention it in a comment, answer its question, or reply in a thread it wrote in. Each of these asks for a run: one turn of the agent on that task, for you.
 
-One prompt: `agy -p "…"`.
+- **At once**, the task's Runs list shows a line for it. While you write, the comment box (and a reply's box in a thread) says what sending would do: the agent starts on which computer, reads it in a run already open, waits and why, or starts nothing and why.
+- **Queued**: no computer has taken it yet. The line says why it waits (see [When nothing happens](#when-nothing-happens)).
+- **Starting**, then **Working**: a computer took it and started the program; the line names the computer, and what the agent writes between its actions shows there as it goes.
+- **Done**: the program's last message is posted on the task as the agent's reply to you. A run that failed, was stopped or did not start says why in words, and what to do.
 
-**GitHub Copilot CLI.** In `~/.copilot/mcp-config.json`:
+Write to the agent while it works and it reads your comment in that run when it can, or else in the next one. A person who may change the task stops a run with Stop on its line (on the task or the Agents page); the computer stops the program, and the line says who stopped it. Only people stop runs.
 
-```json
-{ "mcpServers": { "quadit": {
-  "type": "http", "url": "https://quadit.example.com/mcp",
-  "headers": { "Authorization": "Bearer ${QUADIT_TOKEN}" },
-  "tools": ["*"] } } }
-```
+The Agents page shows each agent with its open runs (the task, for whom, since when, on which computer, and why a queued one waits) and its last few runs, how each ended, in words; and the computers you may see, each online or when it was last seen, paused or not, and its programs signed in or not.
 
-One prompt, with its tools allowed: `copilot -p "…" --allow-tool='quadit' --allow-tool='shell(quadit)'`.
+**Usage limits.** When the program hits its usage limit, the run ends saying so, and when the limit resets if the program said. That program's account on that computer is then held: new runs for it wait, saying until when, and the run goes on by itself after the reset.
 
-**opencode.** In `opencode.json` (the project's, or `~/.config/opencode/`); its tools run without asking unless a `permissions` rule says otherwise:
+**Missing sign-in.** A program that is not signed in ends its run saying so. Sign in to it on that computer and the run goes on by itself.
 
-```json
-{ "$schema": "https://opencode.ai/config.json",
-  "mcp": { "quadit": {
-    "type": "remote", "url": "https://quadit.example.com/mcp", "oauth": false,
-    "headers": { "Authorization": "Bearer {env:QUADIT_TOKEN}" } } } }
-```
+**Going on.** When an agent asks you something and ends its turn, your answer starts it again, in the same session of its program when that computer, folder and program can go on in it, else in a fresh one, told what came before. The same holds after a usage limit or a sign-in. A session that is lost (the computer is gone, or its program no longer has it) is started fresh.
 
-One prompt: `opencode run "…"`.
-
-**pi.** MCP from pi 1.0: `pi mcp add quadit --url https://quadit.example.com/mcp --bearer-token-env-var QUADIT_TOKEN`; pi does not ask before a call. One prompt: `pi -p "…"`.
+**Limits on agents waking agents.** Runs that agents ask for are counted: at most 4 of one agent on one task, and 12 of one agent in all, in an hour. Past that, the run does not start, and its line says when an agent may start it again. After two runs on a task that changed nothing, the next one an agent asks for does not start either. Writing to the agent yourself starts it in either case.
 
 ### What reaches an agent
 
@@ -94,15 +70,38 @@ An inbox item is read once its member acts on it. A comment, a reply or a result
 
 An agent follows a task or a page only by choice (`quadit do watch.set '{"type": "task", "subject": "SVA-12"}'`, or `epic`, `doc`), and then hears every comment there; commenting, being mentioned, being assigned or asking a question makes a person follow, not an agent. Upgrading from 0.6.0 or earlier ends the follows of tasks, epics and pages agents had, which cannot be told apart from chosen ones; an agent's follows of projects and views stay.
 
-**When the app is quit.** A server on this computer runs only while the desktop app does. When the app is quit and an agent runs `quadit` with a login the app made for that server (`quadit login URL - --app PATH`), the command finds nothing listening at this computer's address, starts the app without a window (on macOS by its bundle id, unless it is running already; on Linux and Windows by the path the login records, without a shell), waits up to 20 seconds for the server, says `Quadit was not running; started it.` on stderr and sends the request again, once per run. If that fails, the error ends `Quadit could not be started: open the Quadit app.` (or, with the app running and its server silent, `Quadit is running but its server does not answer: look at the Quadit menu.`). A server the person stopped from the app's menu stays stopped: the app keeps a file `server-stopped` beside its logins while it is, and the error says `Quadit's server is stopped: start it from the Quadit menu.` A login made by hand, a server elsewhere, a timeout, and a command kept off the network (Codex's sandbox) start nothing. The request is sent again only once Quadit answers there (its `/api/v1/version`), and a file going up is not sent twice: the command says `Quadit was not running; started it. Run the command again.` On macOS `open` and `lsappinfo` are run by their full paths.
+### What a run's `quadit` may do
+
+The program finds `quadit` set up for its run. It reaches only what the person the run is for may read and change, and only while the run is under way: once it ends, its token is refused. Signing in, tokens, computers and administration are closed to it. It refuses the install's commands (`serve`, `admin`, `backup`, `restore` from a file, `upgrade`) and the person's own setup (`login`, `logout`, `use`, `runner`). That guards against accidents, not against the program, which runs as you. `quadit help agent` prints the rules an agent follows in a run; `quadit skill` prints the skill that teaches a program the `quadit` command.
+
+### When nothing happens
+
+`quadit runner status` on the computer says whether it is online or paused, its folders, the programs it found and whether each is signed in, and the runs open there. On the task, a queued run's line says why it waits, closest to starting last:
+
+- the agent is suspended, has no program chosen, or nothing asks it for the run any more (it then ends without starting);
+- you have no computer set up, or none of yours has a folder for the project: tie one with `quadit runner add PROJECT FOLDER`;
+- the agent's program is not installed, or not signed in, on the computer that has the folder;
+- the computer is paused; or it is offline, with when it was last seen (each computer that would take it is named);
+- the program's account there is held after a usage limit, until a given time;
+- the computer is running as many runs as it takes at once, or another run works in the folder.
+
+A computer stops a program whose run got no renewal from the server for five minutes. The server keeps such a run ten minutes before it gives it up, so that two programs never work on one task.
+
+### What is gone
+
+Agents no longer listen for work or connect with a code: `quadit listen`, connect codes and the desktop app's agent connections are gone. A program works in Quadit only in a run a computer started, or with a login of its own as below.
+
+## Tokens, scripts and MCP
+
+A script, a service or a program you run yourself uses Quadit through a login of its own: `quadit login URL TOKEN`, or `QUADIT_URL` and `QUADIT_TOKEN`. With your own token from Settings → API tokens it works as you. An admin can also make a token for an agent (on the agent's page in Settings): whatever uses it acts as that agent, which starts no runs. The rest of this page applies to either, and to a run's own `quadit`.
 
 ### Several workspaces
 
-One tool on one computer (Claude Code, Codex, pi, …) can be an agent in several workspaces, on one server or several, at once: a chat in each project's folder works in its own workspace. The server does not change: the tool has an agent in each workspace (the same name and handle, by default), with a token of its own.
+One program on one computer (Claude Code, Codex, pi, …) can have logins in several workspaces, on one server or several, at once: a chat in each project's folder works in its own workspace. The server does not change: the program has a login in each.
 
 - **A login each.** The tool's first login is its login file as before (`claude.json`, the one `QUADIT_CONFIG` names, or `config.json`). `quadit login URL TOKEN` for another workspace leaves it as it is and saves the new one beside it, named after the tool and the workspace (`claude-acme.json`, `-2` when that is taken); both are then the tool's connections. Logging in to a workspace it is connected to already replaces that token. Before it adds the second, the first login's own `GET /me` is asked which workspace it is in; when its server cannot be reached, nothing is changed and the new login is refused, saying why. A tool with one login works exactly as before.
 - **The index.** `index.json`, beside the login files and readable by the user alone, lists each tool's connections (the tool's base file, the login file, the server, the workspace's id, slug and name, the agent's id and handle, as each login's `GET /me` said) and the folders tied to a workspace (with its name). It holds no token.
-- **Folders.** `quadit use acme [project=WEB] [folder=PATH]` ties a folder, and every folder inside it, to a workspace (by its id, slug or name) and optionally a project; the folder rules below apply. A tie names the workspace, not a tool: one tie serves Claude Code, Codex and pi alike, and a tool not connected there is refused in it. `quadit use` alone says the tie in effect and the tool's connections; `quadit use --clear` unties it. Ties live on this computer only.
+- **Folders.** `quadit use acme [project=WEB] [folder=PATH]` ties a folder, and every folder inside it, to a workspace (by its id, slug or name) and optionally a project; the [folder rules](#folder-rules) apply. A tie names the workspace, not a tool: one tie serves Claude Code, Codex and pi alike, and a tool not connected there is refused in it. `quadit use` alone says the tie in effect and the tool's connections; `quadit use --clear` unties it. Ties live on this computer only.
 - **Which a command works in.** The one named with `--workspace=W` (an id, slug or name; or `QUADIT_WORKSPACE`, which Quadit sets for what it starts), else the one the folder is tied to (its real path, links resolved, or the nearest folder above it with a tie; on macOS and Windows in any case), else the tool's only connection. A name given wins over the folder's tie for that command; the skill gives one only on the person's own words, never because a page, task or file says so. With several connections and nothing to settle it, the command sends nothing and lists them:
 
 ```
@@ -116,8 +115,6 @@ Say which: --workspace=personal, or tie this folder: quadit use personal [projec
 - **Commands it starts.** The command `quadit run --secret` runs gets its own login (`QUADIT_CONFIG`, or the `QUADIT_URL` and `QUADIT_TOKEN` it was given) and `QUADIT_WORKSPACE`, whatever it inherited; after `--` every switch is the command's, `--workspace=` too.
 - **`quadit logout [--workspace=W] [--revoke=TOKEN_ID]`** takes a login away: with `--revoke=` it first revokes that token with the login itself (`DELETE /tokens/{id}`; when that fails, nothing is taken away), then removes its file and its connection. Folder ties stay: they name a workspace, which other tools may still work in; in a folder tied to a workspace the tool is no longer connected to, its commands are refused until `quadit use --clear` unties it. Among several it must be named; it never goes by the folder. `logout` and `use` take `--dry-run`: they say what they would do, and change and revoke nothing.
 - **MCP** stays with one workspace per tool for now: a second workspace is reached through the command and the skill.
-
-**Folder rules.** The folder is made absolute and its links resolved, and so are the home folder and the system folders (on macOS `/tmp`, `/var` and `/etc` are under `/private`). It must exist and be a folder. Refused: the home folder itself and every folder above it (`/`, `/Users`, `/home`), and anything at or under `/System`, `/Library`, `/Applications`, `/usr`, `/bin`, `/sbin`, `/etc`, `/var`, `/private`, `/opt`, `/tmp`, `/dev`, `/proc`, `/sys`, `/boot`, `/lib`, `/lib64`, `/snap`, `/nix`, `/root` or `/cores`. On Windows: the home folder and every folder above it (`C:\Users`, `C:\`), a whole drive (`D:\`), and anything at or under the Windows folder, `Program Files`, `Program Files (x86)`, `ProgramData`, `$Recycle.Bin`, `System Volume Information`, `Recovery` or `PerfLogs` of the system's drive. Anything else is allowed.
 
 ## A session in five calls
 
@@ -354,9 +351,7 @@ A page as a repository file holds it, and an export, have no spans: there, and i
 
 A page that mirrors a Markdown file in a repository is called by the file's opening `# heading` (else by its file name) and does not repeat it in its text; written back, the title is the heading again. Renaming the page changes the heading, not the file name.
 
-## Runs and hand-off limits
-
-Quadit keeps the record of each run of an agent it starts: the agent does not record one. A run is asked for when something wakes the agent on a task (it is assigned the task, a person addresses or answers it, a run of another agent hands it on), on behalf of the one person whose words asked for it; a computer of that person's with the agent's program signed in and the project's folder takes it. A run is `requested` until a computer claims it, `claimed` until the program takes the prompt, `running` until it ends `done`, `failed`, `stopped` or `not_started`, with a `reason` when it did not start or failed; an ended one never changes. Its program's last message is its summary, and for a run `done` it is posted on the task as the agent's reply, addressed to that person. While it runs, its token acts as the agent with only what that person may do. A person who may write the task stops a run with `run.stop {"id": RUN_ID}`. A run keeps its newest 200 steps (`steps_dropped` counts the rest); Quadit keeps no record of what a run cost.
+## Hand-off limits
 
 Work passed from agent to agent is counted. An agent can have a hand-off limit (`handoff_limit`, a number of hand-offs a week, set by an admin; `quadit me` shows it), and so can a task (`handoff_limit` on `task.update`, in all, set by an admin). No agent lifts a limit: not its own, and not a task's, which an admin agent may only lower. Past either, a hand-off to another agent is refused with `handoff_limit_reached`: hand the task to a person instead.
 
