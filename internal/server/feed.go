@@ -239,8 +239,10 @@ func (s *Server) setCursor(x *c, name string, seq int64) error {
 	if err := s.checkCursorPosition(x, name, seq); err != nil {
 		return err
 	}
-	return x.db.Advance(x.ctx(), core.Cursor{WorkspaceID: x.ws.ID, UserID: x.member.UserID, Name: name, Seq: seq, UpdatedAt: time.Now().UnixMilli()},
-		"seq", "workspace_id", "user_id", "name")
+	return x.inRun(func(db store.DB) error {
+		return db.Advance(x.ctx(), core.Cursor{WorkspaceID: x.ws.ID, UserID: x.member.UserID, Name: name, Seq: seq, UpdatedAt: time.Now().UnixMilli()},
+			"seq", "workspace_id", "user_id", "name")
+	})
 }
 
 // checkCursorPosition refuses a cursor name the server cannot keep, and a

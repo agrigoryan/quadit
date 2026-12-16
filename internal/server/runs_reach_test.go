@@ -416,3 +416,42 @@ func TestAnUploadsPartIsItsUploadersOnly(t *testing.T) {
 		t.Fatalf("another's ready file, through the next part of an upload: %d %.300s", status, body)
 	}
 }
+
+// TestACursorMoveThatOutlivesItsRunIsRefused: a run's token moves a
+// cursor, and its run ends while the body still comes: the cursor stays
+// where it was.
+func TestACursorMoveThatOutlivesItsRunIsRefused(t *testing.T) {
+	t.Parallel()
+	f := newRunFixture(t)
+	s := f.s
+	pr, pw := io.Pipe()
+	req, _ := http.NewRequest(http.MethodPut, s.url+w+"/cursors/late", pr)
+	req.Header.Set("Authorization", "Bearer "+f.ownerToken)
+	req.Header.Set("Content-Type", "application/json")
+	answered := make(chan int, 1)
+	go func() {
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			answered <- 0
+			return
+		}
+		resp.Body.Close()
+		answered <- resp.StatusCode
+	}()
+	if _, err := pw.Write([]byte(`{"seq":`)); err != nil {
+		t.Fatal(err)
+	}
+	s.call(t, nil, f.ownerComputer, "POST", w+"/runner/runs/"+f.ownerRun.Claim.Run.ID+"/end",
+		M{"id": id.New(), "claim_id": f.ownerRun.Claim.Run.ClaimID, "state": "failed", "reason": "program_error"}, 200, nil)
+	if _, err := pw.Write([]byte(`1}`)); err != nil {
+		t.Fatal(err)
+	}
+	pw.Close()
+	if status := <-answered; status != 403 {
+		t.Fatalf("a cursor move that outlived its run answered %d", status)
+	}
+	var cursors []core.Cursor
+	if err := f.st.In(siteWorkspaceID(t, f.st)).List(context.Background(), &cursors, store.Where(store.Eq("name", "late"))); err != nil || len(cursors) != 0 {
+		t.Fatalf("the cursor was moved: %+v %v", cursors, err)
+	}
+}

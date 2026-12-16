@@ -12,6 +12,7 @@ import (
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
+	"github.com/agrigoryan/quadit/internal/store"
 )
 
 // runTokenTags are the groups of routes a run's token opens: an agent's
@@ -75,4 +76,22 @@ func (x *c) stillRun() error {
 	}
 	_, _, err := engine.RunReach(x.ctx(), x.db, x.actor.Run, x.user.ID, x.actor.Token, x.s.now().UnixMilli())
 	return err
+}
+
+// inRun makes a write the server makes outside the engine's (a cursor
+// moved, an upload kept or made ready) with db: for a request made with a
+// run's token, inside one write of the workspace that checks first that
+// the token is still its run's (engine.RunReach), so that a request that
+// stalled while its run ended or was claimed again writes nothing; for any
+// other, with the request's own db.
+func (x *c) inRun(write func(db store.DB) error) error {
+	if x.actor.Run == "" {
+		return write(x.db)
+	}
+	return x.s.st.Write(x.ctx(), x.ws.ID, func(tx store.Tx) error {
+		if _, _, err := engine.RunReach(x.ctx(), tx, x.actor.Run, x.user.ID, x.actor.Token, x.s.now().UnixMilli()); err != nil {
+			return err
+		}
+		return write(tx)
+	})
 }

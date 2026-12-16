@@ -187,7 +187,7 @@ func (s *Server) handleUploadFile(x *c) error {
 		}
 		return s.startedAgain(x, had)
 	}
-	kept, err := s.receiveFirstPart(ctx, x.db, &f, up.src, sized, maxSize)
+	kept, err := s.receiveFirstPart(ctx, x, &f, up.src, sized, maxSize)
 	if err != nil {
 		return err
 	}
@@ -245,10 +245,10 @@ func (s *Server) startedAgain(x *c, f core.File) error {
 //
 // A request that fails takes its row away with it, unless bytes came for
 // the upload meanwhile, so that a first request sent again starts afresh.
-func (s *Server) receiveFirstPart(ctx context.Context, db store.DB, f *core.File, src io.Reader, sized bool, maxSize int64) (kept bool, err error) {
+func (s *Server) receiveFirstPart(ctx context.Context, x *c, f *core.File, src io.Reader, sized bool, maxSize int64) (kept bool, err error) {
 	defer func() {
 		if err != nil {
-			if _, derr := db.Delete(ctx, "files", store.Eq("id", f.ID), store.Eq("state", core.FileUploading), store.Eq("received", 0)); derr != nil {
+			if _, derr := x.db.Delete(ctx, "files", store.Eq("id", f.ID), store.Eq("state", core.FileUploading), store.Eq("received", 0)); derr != nil {
 				s.log.Warn("upload: removing the row of one that brought nothing", "file", f.ID, "err", derr)
 			}
 		}
@@ -298,9 +298,13 @@ func (s *Server) receiveFirstPart(ctx context.Context, db store.DB, f *core.File
 	}
 	if err == nil {
 		var changed int64
-		if changed, err = db.Update(ctx, "files", set, store.Eq("id", f.ID), store.Eq("state", core.FileUploading), store.Eq("received", 0)); err == nil && changed == 0 {
+		err = x.inRun(func(db store.DB) error {
+			changed, err = db.Update(ctx, "files", set, store.Eq("id", f.ID), store.Eq("state", core.FileUploading), store.Eq("received", 0))
+			return err
+		})
+		if err == nil && changed == 0 {
 			s.dropReceived(ctx, received)
-			return false, db.Get(ctx, f, store.Eq("id", f.ID))
+			return false, x.db.Get(ctx, f, store.Eq("id", f.ID))
 		}
 	}
 	if err != nil {
@@ -377,8 +381,12 @@ func (s *Server) handleUploadFilePart(x *c) error {
 			return err
 		}
 		parts := append(slices.Clip(f.Parts), key)
-		n, err := x.db.Update(ctx, "files", map[string]any{"received": f.Received + body.n, "parts": parts},
-			store.Eq("id", f.ID), store.Eq("state", core.FileUploading), store.Eq("received", f.Received))
+		var n int64
+		err = x.inRun(func(db store.DB) (err error) {
+			n, err = db.Update(ctx, "files", map[string]any{"received": f.Received + body.n, "parts": parts},
+				store.Eq("id", f.ID), store.Eq("state", core.FileUploading), store.Eq("received", f.Received))
+			return err
+		})
 		if err != nil || n == 0 {
 			s.dropParts(ctx, key)
 		}
@@ -502,7 +510,11 @@ func (s *Server) finishUpload(ctx context.Context, x *c, f *core.File) error {
 	// key fences it, so its late store cannot replace the bytes the new start
 	// stores, and its row is not marked; what it received and stored is
 	// removed.
-	changed, err := x.db.Update(ctx, "files", set, store.Eq("id", f.ID), store.Eq("state", core.FileUploading), store.Eq("storage_key", f.StorageKey))
+	var changed int64
+	err = x.inRun(func(db store.DB) (err error) {
+		changed, err = db.Update(ctx, "files", set, store.Eq("id", f.ID), store.Eq("state", core.FileUploading), store.Eq("storage_key", f.StorageKey))
+		return err
+	})
 	if err != nil {
 		return err
 	}
