@@ -49,10 +49,19 @@ func runStop(c *cx, a runStopArgs) error {
 	if err := c.mayWriteIn(t.ProjectID); err != nil {
 		return err
 	}
-	if _, err := c.task("id", t.ID); err != nil {
+	// A run of a task in the trash is stopped all the same.
+	if _, err := c.anyTask("id", t.ID); err != nil {
 		return err
 	}
 	c.ref = run.ID
+	return c.stopRun(run)
+}
+
+// stopRun stops an open run in the actor's name: one not running yet ends
+// stopped, with what its person had pending; one running is asked to stop
+// (its computer stops the program and ends it, or the clock does) and its
+// token stops working at once.
+func (c *cx) stopRun(run core.Run) error {
 	if !run.Open() || run.StopRequestedAt != 0 {
 		return nil
 	}

@@ -308,6 +308,16 @@ func taskDelete(c *cx, a idArgs) error {
 	if err := c.saveTask(t, p, core.EventData{Deleted: true}); err != nil {
 		return err
 	}
+	// Its open runs are asked to stop: there is nothing to work on.
+	var open []core.Run
+	if err := c.tx.List(c.ctx, &open, store.Where(store.Eq("task_id", t.ID), store.In("state", core.OpenRunStates))); err != nil {
+		return err
+	}
+	for _, run := range open {
+		if err := c.stopRun(run); err != nil {
+			return err
+		}
+	}
 	return c.tx.Unindex(c.ctx, t.ID)
 }
 

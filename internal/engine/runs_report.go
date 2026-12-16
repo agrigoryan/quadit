@@ -57,14 +57,18 @@ var failedReasons = []string{core.RunStartFailed, core.RunProgramError, core.Run
 // answers until when the claim holds now.
 func (e *Engine) RenewRun(ctx context.Context, workspaceID string, rep Report) (until int64, err error) {
 	err = e.runWrite(ctx, workspaceID, "run.renew", func(c *cx) error {
-		if _, err := c.held(rep); err != nil {
+		run, err := c.held(rep)
+		if err != nil {
+			return err
+		}
+		if err := c.mustGoOn(run); err != nil {
 			return err
 		}
 		until = c.at + claimHold.Milliseconds()
 		if _, err := c.tx.Update(c.ctx, "runs", map[string]any{"claimed_until": until}, store.Eq("id", rep.RunID)); err != nil {
 			return err
 		}
-		_, err := c.tx.Update(c.ctx, "runners", map[string]any{"seen_at": c.at}, store.Eq("id", rep.RunnerID))
+		_, err = c.tx.Update(c.ctx, "runners", map[string]any{"seen_at": c.at}, store.Eq("id", rep.RunnerID))
 		return err
 	})
 	return until, err
@@ -144,7 +148,7 @@ func (e *Engine) RunSteps(ctx context.Context, workspaceID string, rep Report, s
 // EndRun ends the run as the computer says (RunEnd), in one write: the
 // run's token is revoked; a run done with a last message posts it as its
 // reply, a comment on the task by the agent for the person the run was
-// for; a lost session marks the conversation lost; a usage limit holds
+// for, when the run may still go on (goOn); a lost session marks the conversation lost; a usage limit holds
 // the account until it resets (else for firstHold, doubling with each
 // limit in a row, to longestHold); a missing sign-in marks the program
 // not signed in on the computer. What comes next on the conversation is
@@ -175,6 +179,12 @@ func (e *Engine) EndRun(ctx context.Context, workspaceID string, rep Report, end
 		if end.State == core.RunDone && run.StopRequestedAt != 0 {
 			return invalid("state", "this run was asked to stop: end it stopped, or failed with its reason")
 		}
+		// A run that may no longer go on still ends, its last message
+		// kept as its summary, but posts no reply.
+		goOn, err := c.reads().goOn(run)
+		if err != nil {
+			return err
+		}
 		from := []string{core.RunClaimed, core.RunRunning}
 		switch {
 		case end.State == core.RunDone:
@@ -189,7 +199,7 @@ func (e *Engine) EndRun(ctx context.Context, workspaceID string, rep Report, end
 			}
 			return cmpErr(err, claimLost())
 		}
-		if end.State == core.RunDone && strings.TrimSpace(end.Final) != "" {
+		if end.State == core.RunDone && goOn && strings.TrimSpace(end.Final) != "" {
 			if err := c.reply(run, end.Final); err != nil {
 				return err
 			}
@@ -279,6 +289,12 @@ func (e *Engine) report(ctx context.Context, workspaceID string, rep Report, typ
 		if err != nil {
 			return err
 		}
+		// A run that may no longer go on takes no report but its end.
+		if typ != "run.end" {
+			if err := c.mustGoOn(run); err != nil {
+				return err
+			}
+		}
 		if err := c.as(run.AgentID); err != nil {
 			return err
 		}
@@ -289,6 +305,16 @@ func (e *Engine) report(ctx context.Context, workspaceID string, rep Report, typ
 		return c.tx.Insert(c.ctx, core.AppliedChange{WorkspaceID: c.ws, ID: rep.ID, ActorID: run.AgentID, Type: typ, ArgsHash: hash,
 			FirstSeq: min(first, c.tx.Seq()), LastSeq: c.tx.Seq(), CreatedAt: c.at, Ref: run.ID})
 	})
+}
+
+// mustGoOn refuses, as a lost claim, a report of a run that may no longer
+// go on (goOn): the computer drops it, and the clock ends it.
+func (c *cx) mustGoOn(run core.Run) error {
+	goOn, err := c.reads().goOn(run)
+	if err == nil && !goOn {
+		return claimLost()
+	}
+	return err
 }
 
 // reply posts a run's last message as its reply: a comment on its task by

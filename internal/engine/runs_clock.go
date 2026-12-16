@@ -6,20 +6,29 @@ package engine
 
 import (
 	"context"
-	"slices"
+	"errors"
+	"fmt"
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
-// ExpireRuns does what the clock does to runs at now:
+// ExpireRuns does what the clock does to runs at now, workspace by
+// workspace (a deleted one is skipped; one that fails is reported and the
+// others are done all the same):
 //
+//   - an open run that may no longer go on (goOn: its task, project or
+//     workspace gone, its person or agent no longer standing there) failed,
+//     interrupted, or when it was not claimed, is not started, no longer
+//     asked;
+//   - a requested run whose items no longer ask anything (its task closed,
+//     trashed or given to another, its question answered) is not started,
+//     no longer asked;
 //   - a claimed run whose claim lapsed goes back to requested, its claim
 //     cleared and its token revoked, one attempt more; after attemptsMost
-//     it failed, start_failed;
-//   - a claimed run whose program has not taken the prompt acceptWithin
-//     after the claim is taken as a lapsed claim, however it was renewed;
+//     it failed, start_failed. One whose program has not taken the prompt
+//     acceptWithin after the claim is taken as lapsed, however renewed;
 //   - a running run asked to stop whose claim lapsed, or whose computer
 //     has not said it stopped stopWithin after the ask, is stopped;
 //   - a running run whose claim lapsed more than staleRunning ago failed,
@@ -27,95 +36,146 @@ import (
 //     that wait no report of it is taken (held): the wait only keeps the
 //     conversation from starting another run while the program may still
 //     be at work in the folder of a computer asleep, which drops the run
-//     once it wakes and hears its claim is lost;
-//   - an open run whose person, or whose agent, is no longer a current
-//     member failed, interrupted.
+//     once it wakes and hears its claim is lost.
+//
+// What a run needs is read first, and only a run that needs a step is
+// written, read again inside its write.
 func (e *Engine) ExpireRuns(ctx context.Context) error {
-	now := e.now().UnixMilli()
-	var lapsed, unaccepted, unstopped []core.Run
-	if err := e.st.List(ctx, &lapsed, store.Where(store.In("state", []string{core.RunClaimed, core.RunRunning}), store.Lt("claimed_until", now))); err != nil {
+	var wss []core.Workspace
+	if err := e.st.List(ctx, &wss, store.Where(store.Live)); err != nil {
 		return err
 	}
-	if err := e.st.List(ctx, &unaccepted, store.Where(store.Eq("state", core.RunClaimed), store.Lt("claimed_at", now-acceptWithin.Milliseconds()))); err != nil {
-		return err
+	var failed []error
+	for _, ws := range wss {
+		if err := e.expireRunsOf(ctx, ws.ID); err != nil {
+			failed = append(failed, fmt.Errorf("the clock on the runs of %s: %w", ws.Slug, err))
+		}
 	}
-	if err := e.st.List(ctx, &unstopped, store.Where(store.Eq("state", core.RunRunning), store.Lt("stop_requested_at", now-stopWithin.Milliseconds()))); err != nil {
-		return err
-	}
-	lapsed = append(append(lapsed, unaccepted...), unstopped...)
+	return errors.Join(failed...)
+}
+
+// expireRunsOf is the clock's round on one workspace's open runs.
+func (e *Engine) expireRunsOf(ctx context.Context, workspaceID string) error {
+	db := e.st.In(workspaceID)
 	var open []core.Run
-	if err := e.st.List(ctx, &open, store.Where(store.In("state", core.OpenRunStates))); err != nil {
+	if err := db.List(ctx, &open, store.Where(store.In("state", core.OpenRunStates))); err != nil {
 		return err
 	}
-	gone, err := e.goneFrom(ctx, open)
-	if err != nil {
-		return err
-	}
-	for _, run := range append(lapsed, gone...) {
-		err := e.runWrite(ctx, run.WorkspaceID, "run.expire", func(c *cx) error {
+	var failed []error
+	for _, run := range open {
+		step, err := runReads{ctx: ctx, db: db, at: e.now().UnixMilli()}.clockStep(run)
+		if err != nil {
+			failed = append(failed, err)
+			continue
+		}
+		if step == stepNone {
+			continue
+		}
+		err = e.runWrite(ctx, workspaceID, "run.expire", func(c *cx) error {
 			if err := c.as(run.AgentID); err != nil {
 				return err
 			}
-			return c.expire(run, slices.ContainsFunc(gone, func(g core.Run) bool { return g.ID == run.ID }))
+			return c.expire(run.ID)
 		})
 		if err != nil {
-			return err
+			failed = append(failed, err)
 		}
 	}
-	return nil
+	return errors.Join(failed...)
 }
 
-// goneFrom keeps, of the open runs, those whose person or agent is no
-// longer a current member.
-func (e *Engine) goneFrom(ctx context.Context, open []core.Run) ([]core.Run, error) {
-	var people []string
-	for _, run := range open {
-		people = append(people, run.AskedBy, run.AgentID)
-	}
-	slices.Sort(people)
-	people = slices.Compact(people)
-	current, err := runReads{ctx: ctx, db: e.st}.currentMembers(people)
-	if err != nil {
-		return nil, err
-	}
-	var gone []core.Run
-	for _, run := range open {
-		if !current[run.AskedBy] || !current[run.AgentID] {
-			gone = append(gone, run)
-		}
-	}
-	return gone, nil
-}
+// The steps the clock takes on a run (clockStep).
+const (
+	stepNone = iota
+	stepEndGone
+	stepNoLongerAsked
+	stepStartFailed
+	stepUnclaim
+	stepStop
+	stepInterrupt
+)
 
-// expire does the clock's step for one run, read again inside the write:
-// gone says its person or agent is no longer a current member.
-func (c *cx) expire(seen core.Run, gone bool) error {
-	var run core.Run
-	if there, err := store.Find(c.ctx, c.tx, &run, store.Eq("id", seen.ID)); err != nil || !there || !run.Open() {
-		return err
+// clockStep is the step the clock takes on run now, read as stored.
+func (r runReads) clockStep(run core.Run) (int, error) {
+	if !run.Open() {
+		return stepNone, nil
 	}
-	// A claim whose program has not taken the prompt acceptWithin after it
-	// was made lapses, however it was renewed.
-	lapsed := run.ClaimedUntil != 0 && run.ClaimedUntil < c.at ||
-		run.State == core.RunClaimed && run.ClaimedAt < c.at-acceptWithin.Milliseconds()
-	unstopped := run.StopRequestedAt != 0 && run.StopRequestedAt < c.at-stopWithin.Milliseconds()
+	goOn, err := r.goOn(run)
 	switch {
-	case gone:
-		_, err := c.end(&run, []string{run.State}, ending{state: core.RunFailed, reason: core.RunInterrupted})
-		return err
+	case err != nil:
+		return stepNone, err
+	case !goOn && run.State == core.RunRequested:
+		return stepNoLongerAsked, nil
+	case !goOn:
+		return stepEndGone, nil
+	}
+	lapsed := run.ClaimedUntil != 0 && run.ClaimedUntil < r.at ||
+		run.State == core.RunClaimed && run.ClaimedAt < r.at-acceptWithin.Milliseconds()
+	unstopped := run.StopRequestedAt != 0 && run.StopRequestedAt < r.at-stopWithin.Milliseconds()
+	switch {
+	case run.State == core.RunRequested && run.ContinuesRun == "":
+		asking, err := r.asksStill(run)
+		if err != nil || asking {
+			return stepNone, err
+		}
+		return stepNoLongerAsked, nil
 	case run.State == core.RunClaimed && lapsed && run.Attempt >= attemptsMost:
-		_, err := c.end(&run, []string{core.RunClaimed}, ending{state: core.RunFailed, reason: core.RunStartFailed})
-		return err
+		return stepStartFailed, nil
 	case run.State == core.RunClaimed && lapsed:
-		return c.unclaim(&run, run.Attempt+1)
+		return stepUnclaim, nil
 	case run.State == core.RunRunning && (lapsed || unstopped) && run.StopRequestedAt != 0:
-		_, err := c.end(&run, []string{core.RunRunning}, ending{state: core.RunStopped})
-		return err
-	case run.State == core.RunRunning && run.ClaimedUntil < c.at-staleRunning.Milliseconds():
-		_, err := c.end(&run, []string{core.RunRunning}, ending{state: core.RunFailed, reason: core.RunInterrupted})
+		return stepStop, nil
+	case run.State == core.RunRunning && run.ClaimedUntil < r.at-staleRunning.Milliseconds():
+		return stepInterrupt, nil
+	}
+	return stepNone, nil
+}
+
+// asksStill says whether a requested run has anything that still asks: of
+// what it carries, or of its person's pending items on its conversation.
+func (r runReads) asksStill(run core.Run) (bool, error) {
+	var carried, waiting []core.Notification
+	if err := r.db.List(r.ctx, &carried, store.Where(store.Eq("run_id", run.ID))); err != nil {
+		return false, err
+	}
+	if err := r.db.List(r.ctx, &waiting, store.Where(store.Eq("user_id", run.AgentID), store.Eq("task_id", run.TaskID), store.Null("run_id"),
+		store.Eq("asked_by", run.AskedBy))); err != nil {
+		return false, err
+	}
+	items := append(carried, waiting...)
+	var t core.Task
+	if err := r.db.Get(r.ctx, &t, store.Eq("id", run.TaskID)); err != nil {
+		return false, err
+	}
+	asking, err := r.stillAsking(items, t, run.ProjectID)
+	return len(asking) > 0, err
+}
+
+// expire does the clock's step for one run, read again inside the write.
+func (c *cx) expire(runID string) error {
+	var run core.Run
+	if there, err := store.Find(c.ctx, c.tx, &run, store.Eq("id", runID)); err != nil || !there {
 		return err
 	}
-	return nil
+	step, err := c.reads().clockStep(run)
+	if err != nil {
+		return err
+	}
+	switch step {
+	case stepEndGone:
+		_, err = c.end(&run, []string{run.State}, ending{state: core.RunFailed, reason: core.RunInterrupted})
+	case stepNoLongerAsked:
+		_, err = c.end(&run, []string{core.RunRequested}, ending{state: core.RunNotStarted, reason: core.RunNoLongerAsked})
+	case stepStartFailed:
+		_, err = c.end(&run, []string{core.RunClaimed}, ending{state: core.RunFailed, reason: core.RunStartFailed})
+	case stepUnclaim:
+		err = c.unclaim(&run, run.Attempt+1)
+	case stepStop:
+		_, err = c.end(&run, []string{core.RunRunning}, ending{state: core.RunStopped})
+	case stepInterrupt:
+		_, err = c.end(&run, []string{core.RunRunning}, ending{state: core.RunFailed, reason: core.RunInterrupted})
+	}
+	return err
 }
 
 // unclaim puts a claimed run back to requested, at attempt: its claim
@@ -147,7 +207,8 @@ func EndComputerRuns(ctx context.Context, tx store.Tx, workspaceID, runnerID str
 // endComputerRuns ends the open runs of a computer being removed, as the
 // engine in the name of each run's agent: one claimed goes back to
 // requested, for another computer (its attempt not counted: it did not
-// fail); one running failed, interrupted. It is the one place that does,
+// fail); one running failed, interrupted; one that was to continue a run
+// in its session here starts afresh (afresh). It is the one place that does,
 // for a computer its owner removes and for the computers of a member
 // removed (removeComputersOf).
 func (c *cx) endComputerRuns(runnerID string) error {
@@ -169,6 +230,31 @@ func (c *cx) endComputerRuns(runnerID string) error {
 			continue
 		}
 		if _, err := c.end(&run, []string{core.RunRunning}, ending{state: core.RunFailed, reason: core.RunInterrupted}); err != nil {
+			return err
+		}
+	}
+	// A run that was to go on in a session on this computer starts afresh,
+	// on any computer, with what the run it continued carried.
+	var convs []core.Conversation
+	if err := c.tx.List(c.ctx, &convs, store.Where(store.Eq("runner_id", runnerID))); err != nil {
+		return err
+	}
+	if len(convs) == 0 {
+		return nil
+	}
+	ids := make([]string, len(convs))
+	for i, cv := range convs {
+		ids[i] = cv.ID
+	}
+	var waiting []core.Run
+	if err := c.tx.List(c.ctx, &waiting, store.Where(store.In("conversation_id", ids), store.Eq("state", core.RunRequested), store.NotNull("continues_run"))); err != nil {
+		return err
+	}
+	for _, run := range waiting {
+		if err := c.as(run.AgentID); err != nil {
+			return err
+		}
+		if err := c.afresh(&run); err != nil {
 			return err
 		}
 	}

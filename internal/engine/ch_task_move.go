@@ -77,7 +77,55 @@ func taskMove(c *cx, a taskMoveArgs) error {
 	if err := c.saveTask(t, p, core.EventData{MovedFrom: oldKey, FromProjectID: oldProject}); err != nil {
 		return err
 	}
+	if err := c.moveRuns(t); err != nil {
+		return err
+	}
 	return c.index(store.SearchDoc{Kind: "task", EntityID: t.ID, ScopeType: "task", ScopeID: t.ID, ProjectID: t.ProjectID, Title: t.Key + " " + t.Title, Body: t.Description})
+}
+
+// moveRuns settles the runs of task t, just moved: one running goes on to
+// its end, now in t's project; one waiting (requested, or claimed by a
+// computer with a folder for the old project) is not started, no longer
+// asked, and what it carried is asked again in t's project, where a
+// computer with a folder for it takes it.
+func (c *cx) moveRuns(t core.Task) error {
+	var open []core.Run
+	if err := c.tx.List(c.ctx, &open, store.Where(store.Eq("task_id", t.ID), store.In("state", core.OpenRunStates))); err != nil {
+		return err
+	}
+	for _, run := range open {
+		if run.State == core.RunRunning {
+			p := newPatch()
+			p.put("project_id", run.ProjectID, t.ProjectID)
+			if _, err := c.move(&run, []string{core.RunRunning}, p); err != nil {
+				return err
+			}
+			continue
+		}
+		ended, err := c.end(&run, []string{run.State}, ending{state: core.RunNotStarted, reason: core.RunNoLongerAsked,
+			summary: "the task moved to " + t.Key + "; asked again there"})
+		if err != nil || !ended {
+			return err
+		}
+		if _, err := c.tx.Update(c.ctx, "notifications", map[string]any{"run_id": nil}, store.Eq("run_id", run.ID)); err != nil {
+			return err
+		}
+		if run.ContinuesRun != "" {
+			// What the run it was to continue carried is asked again too:
+			// the session it was to go on in stays in the old folder.
+			if _, err := c.tx.Update(c.ctx, "notifications", map[string]any{"run_id": nil}, store.Eq("run_id", run.ContinuesRun)); err != nil {
+				return err
+			}
+		}
+		var conv core.Conversation
+		if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.ConversationID)); err != nil {
+			return err
+		}
+		if err := c.startNext(conv, run); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // takeNumberIn is the number a task moving to project to takes there. A

@@ -245,8 +245,10 @@ func (c *cx) carry(items []core.Notification, runID string) error {
 // something of it, read as stored now, for a run in project projectID: the
 // item is addressed to the agent and not archived, its person is still a
 // current member, the task is open, not in the trash and still in that
-// project; an assignment is still the agent's and a hand-off still waits
-// on it (a resource's turn asks nothing of the task); a comment is not in
+// project; an assignment is still the agent's, given by the same person
+// (one given again after it was taken away asks for the one who gave it
+// last), a hand-off still waits on it (a resource's turn asks nothing of
+// the task) and a question is still open and asks it; a comment is not in
 // the trash. It is the one place that says so: at a claim, at a run's end
 // and in the reads.
 func (r runReads) stillAsking(items []core.Notification, t core.Task, projectID string) ([]core.Notification, error) {
@@ -260,10 +262,13 @@ func (r runReads) stillAsking(items []core.Notification, t core.Task, projectID 
 	if !core.OpenCategory(status.Category) {
 		return nil, nil
 	}
-	var comments, askers []string
+	var comments, decisions, askers []string
 	for _, n := range items {
 		if n.EntityType == "comment" {
 			comments = append(comments, n.EntityID)
+		}
+		if n.Type == core.NoteAsked {
+			decisions = append(decisions, n.EntityID)
 		}
 		if n.AskedBy != "" && !slices.Contains(askers, n.AskedBy) {
 			askers = append(askers, n.AskedBy)
@@ -283,11 +288,22 @@ func (r runReads) stillAsking(items []core.Notification, t core.Task, projectID 
 			live[cm.ID] = true
 		}
 	}
+	open := map[string]string{} // open decision → whom it asks
+	if len(decisions) > 0 {
+		var ds []core.Decision
+		if err := r.db.List(r.ctx, &ds, store.Where(store.In("id", decisions), store.Eq("state", core.StateOpen), store.Live)); err != nil {
+			return nil, err
+		}
+		for _, d := range ds {
+			open[d.ID] = d.AskedID
+		}
+	}
 	var out []core.Notification
 	for _, n := range items {
 		switch {
 		case !n.Addressed || n.ArchivedAt != 0 || n.TaskID != t.ID || !current[n.AskedBy]:
-		case n.Type == core.NoteAssigned && t.AssigneeID != n.UserID:
+		case n.Type == core.NoteAssigned && (t.AssigneeID != n.UserID || t.AskedBy != n.AskedBy):
+		case n.Type == core.NoteAsked && open[n.EntityID] != n.UserID:
 		case n.Type == core.NoteWaitingOn && (n.EntityType == "resource" || t.WaitingOnID != n.UserID):
 		case n.EntityType == "comment" && !live[n.EntityID]:
 		default:
@@ -324,6 +340,46 @@ func (r runReads) currentMembers(userIDs []string) (map[string]bool, error) {
 		current[u.ID] = true
 	}
 	return current, nil
+}
+
+// goOn says whether run may still go on now, read as stored: its
+// workspace is not deleted, its project not in the trash, its task neither
+// and in that project, its agent a present member with a program who may
+// reach the project, and its person a present member who may write there.
+// It is the one place that says so: a claim takes no run that may not go
+// on, a report of one but its end is refused as a lost claim, its end posts
+// no reply and starts nothing after it, and the clock ends it, interrupted.
+func (r runReads) goOn(run core.Run) (bool, error) {
+	var ws core.Workspace
+	if there, err := store.Find(r.ctx, r.db, &ws, store.Eq("id", run.WorkspaceID), store.Live); err != nil || !there {
+		return false, err
+	}
+	var project core.Project
+	if there, err := store.Find(r.ctx, r.db, &project, store.Eq("id", run.ProjectID), store.Live); err != nil || !there {
+		return false, err
+	}
+	var t core.Task
+	if there, err := store.Find(r.ctx, r.db, &t, store.Eq("id", run.TaskID), store.Live); err != nil || !there || t.ProjectID != run.ProjectID {
+		return false, err
+	}
+	current, err := r.currentMembers([]string{run.AgentID, run.AskedBy})
+	if err != nil || !current[run.AgentID] || !current[run.AskedBy] {
+		return false, err
+	}
+	var members []core.Member
+	if err := r.db.List(r.ctx, &members, store.Where(store.In("user_id", []string{run.AgentID, run.AskedBy}), store.Null("removed_at"))); err != nil {
+		return false, err
+	}
+	var agent, asker core.Member
+	for _, m := range members {
+		if m.UserID == run.AgentID {
+			agent = m
+		}
+		if m.UserID == run.AskedBy {
+			asker = m
+		}
+	}
+	return agent.Kind == core.KindAgent && agent.Program != "" && agent.Scope.MayRead(run.ProjectID) && mayWorkIn(asker, run.ProjectID), nil
 }
 
 // ending is how a run ends: its state and reason, its summary, when a
@@ -373,8 +429,21 @@ func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error)
 	if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.ConversationID)); err != nil {
 		return true, err
 	}
-	// A run a person asked to stop goes on in nothing.
+	// A run a person asked to stop, or that may not go on, goes on in
+	// nothing.
 	goesOn := (e.reason == core.RunUsageLimit || e.reason == core.RunNotSignedIn) && run.StopRequestedAt == 0
+	if goesOn {
+		if goesOn, err = c.reads().goOn(*run); err != nil {
+			return true, err
+		}
+	}
+	// A continuation that met the limit again before its program took the
+	// prompt continues the same run: that session is the one to go on in.
+	if goesOn && !accepted && run.ContinuesRun != "" {
+		next := c.newRun(conv, run.AskedBy, run.ByAgent, 0, run.CauseType, "")
+		next.ContinuesRun = run.ContinuesRun
+		return true, c.openRun(next)
+	}
 	switch {
 	case goesOn && !accepted:
 		if _, err := c.tx.Update(c.ctx, "notifications", map[string]any{"run_id": nil}, store.Eq("run_id", run.ID)); err != nil {
@@ -408,9 +477,8 @@ func (c *cx) revokeRunToken(runID string) error {
 // next run is for, whether an agent asked, and what caused it, through the
 // wake rule's last rows (decide). An item that makes no run gets its own
 // not_started row, and the next oldest is looked at, until a run opens or
-// nothing is pending. An item that no longer asks anything (in the ended
-// run's project: a task moved since asks afresh) is settled by the run
-// that ended.
+// nothing is pending. An item that no longer asks anything is settled by
+// the run that ended; one of a task moved since asks in its new project.
 func (c *cx) startNext(conv core.Conversation, ended core.Run) error {
 	var agent core.Member
 	present, err := store.Find(c.ctx, c.tx, &agent, store.Eq("user_id", conv.AgentID), store.Null("removed_at"), store.Null("suspended_at"))
@@ -428,7 +496,7 @@ func (c *cx) startNext(conv core.Conversation, ended core.Run) error {
 		}
 		var asking []core.Notification
 		if present {
-			if asking, err = c.reads().stillAsking(items, t, ended.ProjectID); err != nil {
+			if asking, err = c.reads().stillAsking(items, t, t.ProjectID); err != nil {
 				return err
 			}
 		}

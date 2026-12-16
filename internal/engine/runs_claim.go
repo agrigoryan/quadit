@@ -132,10 +132,22 @@ func (e *Engine) ClaimRun(ctx context.Context, workspaceID, runnerID string, sta
 		}
 		for _, run := range candidates {
 			look := looks[run.ID]
-			// An agent suspended or removed since takes no run; the server's
-			// clock ends its open ones.
-			if look.agent.UserID == "" || look.agent.RemovedAt != 0 || look.agent.SuspendedAt != 0 {
+			// A run that may no longer go on is taken by no computer; the
+			// server's clock ends it.
+			if goOn, err := c.reads().goOn(run); err != nil || !goOn {
+				if err != nil {
+					return err
+				}
 				continue
+			}
+			// A continuation that cannot go on in its session here (its
+			// session lost, the agent's program or this folder changed)
+			// starts afresh, as an ordinary request with what it carried.
+			if run.ContinuesRun != "" && look.conv.RunnerID == o.runner.ID && !resumable(look.conv, o.runner.ID, o.folders[run.ProjectID], look.agent.Program) {
+				c.actor = look.agent
+				if err := c.afresh(&run); err != nil {
+					return err
+				}
 			}
 			if o.why(run, look.agent.Program, look.conv, c.at) != "" {
 				continue
@@ -273,14 +285,21 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 	}
 	out.Task.Key, out.Task.Title, out.Task.Project, out.Task.ProjectID = t.Key, t.Title, project.Key, project.ID
 	conv := l.conv
-	out.Conversation.NativeSession, out.Conversation.Generation = conv.NativeSession, conv.Generation
-	out.Conversation.Resume = conv.SessionState == core.SessionOK && conv.RunnerID == o.runner.ID && conv.FolderLabel == run.FolderLabel && conv.Program == program
+	// A session's id goes only with a session that can be resumed here.
+	out.Conversation.Generation = conv.Generation
+	if out.Conversation.Resume = resumable(conv, o.runner.ID, run.FolderLabel, program); out.Conversation.Resume {
+		out.Conversation.NativeSession = conv.NativeSession
+	}
 	var before []core.Run
 	if err := c.tx.List(c.ctx, &before, store.Q{Where: []store.Cond{store.Eq("conversation_id", conv.ID), store.In("state", core.EndedRunStates)},
 		Order: "-ended_at,id", Limit: 1}); err != nil {
 		return nil, err
 	}
-	out.Interrupted = len(before) == 1 && before[0].Reason == core.RunInterrupted
+	// The last run was cut short: it was interrupted, or it met a limit
+	// and this run, which was to go on in its session, starts afresh.
+	out.Interrupted = len(before) == 1 && (before[0].Reason == core.RunInterrupted ||
+		run.ContinuesRun == "" && (before[0].AcceptedAt != 0 || before[0].ContinuesRun != "") &&
+			(before[0].Reason == core.RunUsageLimit || before[0].Reason == core.RunNotSignedIn))
 
 	handles := []string{run.AskedBy}
 	for _, n := range asking {
@@ -303,6 +322,30 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 		out.Items = append(out.Items, item)
 	}
 	return out, nil
+}
+
+// resumable says whether conversation conv's session can be resumed by
+// the computer runnerID, in its folder labelled folder, with program.
+func resumable(conv core.Conversation, runnerID, folder, program string) bool {
+	return conv.SessionState == core.SessionOK && conv.NativeSession != "" && conv.RunnerID == runnerID && conv.FolderLabel == folder && conv.Program == program
+}
+
+// afresh makes a requested run that was to continue another in its
+// session an ordinary request: it carries what the run it continued
+// carried, and its claim says the last run was cut short. A continuation
+// whose session cannot be resumed (its computer removed, the session lost,
+// the program or folder changed) goes on so, never silently and never with
+// nothing to say.
+func (c *cx) afresh(run *core.Run) error {
+	continued := run.ContinuesRun
+	p := newPatch()
+	p.putRef("continues_run", continued, "")
+	if moved, err := c.move(run, []string{core.RunRequested}, p); err != nil || !moved {
+		return err
+	}
+	run.ContinuesRun = ""
+	_, err := c.tx.Update(c.ctx, "notifications", map[string]any{"run_id": run.ID}, store.Eq("run_id", continued))
+	return err
 }
 
 // boolRank orders false before true.
