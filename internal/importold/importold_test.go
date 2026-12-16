@@ -898,3 +898,51 @@ func TestSomeoneNoLongerAMemberComesUnableToSignIn(t *testing.T) {
 		t.Errorf("%d can sign in with a password", report.Password)
 	}
 }
+
+// TestAHelpersOpenWorkIsLeftAsARemovalLeavesIt: a helper comes removed;
+// an open task assigned to it comes assigned to no one, a task waiting on
+// it waits on no one, and a question asked of it comes closed; the report
+// names each.
+func TestAHelpersOpenWorkIsLeftAsARemovalLeavesIt(t *testing.T) {
+	archive, sealer := oldArchive(t)
+	helper := rowOf(t, archive, "members", "handle", "artist-helper")["user_id"]
+	gs3 := rowOf(t, archive, "tasks", "key", "GS-3")
+	question := id.New()
+	archive = edited(t, archive, map[string]func([]M) []M{
+		"tasks": func(rows []M) []M {
+			for _, row := range rows {
+				switch row["key"] {
+				case "GS-1":
+					row["assignee_id"] = helper
+				case "GS-2":
+					row["waiting_on_id"], row["waiting_on_note"] = helper, "reply"
+				}
+			}
+			return rows
+		},
+		"decisions": func(rows []M) []M {
+			return append(rows, M{"id": question, "workspace_id": gs3["workspace_id"], "task_id": gs3["id"], "kind": "choice", "state": "open",
+				"question": "Which colour?", "asked_id": helper, "created_by": gs3["created_by"], "created_at": gs3["created_at"], "rank": "a",
+				"updated_at": gs3["created_at"], "created_seq": float64(1), "updated_seq": float64(1)})
+		},
+	})
+	st := testdb.SQLite(t)
+	files, _ := blob.NewDisk(t.TempDir())
+	report := importInto(t, st, files, sealer, archive)
+	db := st.In(gs3["workspace_id"].(string))
+	if gs1 := get[core.Task](t, db, store.Eq("key", "GS-1")); gs1.AssigneeID != "" {
+		t.Errorf("GS-1 is still the helper's")
+	}
+	if gs2 := get[core.Task](t, db, store.Eq("key", "GS-2")); gs2.WaitingOnID != "" || gs2.WaitingOnNote != "" {
+		t.Errorf("GS-2 still waits on the helper: %q", gs2.WaitingOnNote)
+	}
+	if d := get[core.Decision](t, db, store.Eq("id", question)); d.State != core.StateNotNeeded || !strings.Contains(d.OutcomeNote, "helper") {
+		t.Errorf("the question asked of the helper: %s, %q", d.State, d.OutcomeNote)
+	}
+	if !slices.Equal(report.HelperTasks, []string{"GS-1 (assigned to @artist-helper)", "GS-2 (waiting on @artist-helper)"}) {
+		t.Errorf("the report: %v", report.HelperTasks)
+	}
+	if !slices.ContainsFunc(report.Approvals, func(s string) bool { return strings.Contains(s, `"Which colour?"`) && strings.Contains(s, "@artist-helper") }) {
+		t.Errorf("the report: %v", report.Approvals)
+	}
+}

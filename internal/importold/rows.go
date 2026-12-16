@@ -7,6 +7,7 @@
 package importold
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 
@@ -103,9 +104,21 @@ func taskRow(im *Import, row map[string]any) bool {
 	}
 	delete(row, "lease_holder_id")
 	delete(row, "lease_until")
-	if im.clearWait[str(row, "id")] {
+	id := str(row, "id")
+	if im.clearWait[id] {
 		delete(row, "waiting_on_id")
 		delete(row, "waiting_on_note")
+	}
+	// A helper comes removed, and its open tasks come as a removal leaves
+	// them: no one's, and waiting on no one.
+	if helper := str(row, "assignee_id"); im.helpers[helper] && im.openTask[id] {
+		delete(row, "assignee_id")
+		im.report.HelperTasks = append(im.report.HelperTasks, fmt.Sprintf("%s (assigned to %s)", im.taskKeys[id], im.handle(helper)))
+	}
+	if helper := str(row, "waiting_on_id"); im.helpers[helper] {
+		delete(row, "waiting_on_id")
+		delete(row, "waiting_on_note")
+		im.report.HelperTasks = append(im.report.HelperTasks, fmt.Sprintf("%s (waiting on %s)", im.taskKeys[id], im.handle(helper)))
 	}
 	return true
 }
@@ -122,16 +135,39 @@ func decisionRow(im *Import, row map[string]any) bool {
 	if !im.inChosen(row) {
 		return false
 	}
-	if str(row, "kind") != core.DecisionApproval || str(row, "state") != core.StateOpen {
+	if str(row, "state") != core.StateOpen {
 		return true
 	}
-	row["state"], row["outcome_note"], row["decided_at"], row["updated_at"] = core.StateNotNeeded, approvalClosedNote, im.now, im.now
-	for _, col := range []string{"outcome", "decided_by", "unclear_note"} {
-		delete(row, col)
+	if asked := str(row, "asked_id"); im.helpers[asked] {
+		// Nobody answers for a helper that comes removed.
+		closeQuestion(im, row, helperClosedNote)
+		im.report.Approvals = append(im.report.Approvals, fmt.Sprintf("%s %q in %s, asked of %s", im.taskKeys[str(row, "task_id")], str(row, "question"),
+			im.chosen[str(row, "workspace_id")], im.handle(asked)))
+		return true
 	}
+	if str(row, "kind") != core.DecisionApproval {
+		return true
+	}
+	closeQuestion(im, row, approvalClosedNote)
 	im.report.Approvals = append(im.report.Approvals, fmt.Sprintf("%s %q in %s", im.taskKeys[str(row, "task_id")], str(row, "question"), im.chosen[str(row, "workspace_id")]))
 	return true
 }
+
+// helperClosedNote is what a question asked of a helper says once the
+// import closed it.
+const helperClosedNote = "asked of a helper, which the import removed; ask again"
+
+// closeQuestion closes an open question as not needed, at the import, as
+// decision.close does.
+func closeQuestion(im *Import, row map[string]any, note string) {
+	row["state"], row["outcome_note"], row["decided_at"], row["updated_at"] = core.StateNotNeeded, note, im.now, im.now
+	for _, col := range []string{"outcome", "decided_by", "unclear_note"} {
+		delete(row, col)
+	}
+}
+
+// handle is how the report names a member: "@handle".
+func (im *Import) handle(userID string) string { return "@" + cmp.Or(im.handles[userID], userID) }
 
 // commentRow: a comment no longer names the session of the old runner it
 // was posted from.

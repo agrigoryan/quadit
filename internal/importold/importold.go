@@ -66,6 +66,9 @@ type Import struct {
 	historyOnly       map[string]bool   // people who come for what they did, unable to sign in
 	clearWait         map[string]bool   // tasks waiting on an approval that is closed
 	taskKeys          map[string]string // task id -> key
+	openTask          map[string]bool   // task id -> it is neither done nor canceled, nor in the trash
+	helpers           map[string]bool   // agents made by an agent for one task, which come removed
+	handles           map[string]string // user id -> handle
 	who               map[string]string // user id -> how the report names them
 
 	// slugTaken names the workspaces in the trash that come with a slug
@@ -140,15 +143,13 @@ func whole(a *backup.Archive) error {
 	return nil
 }
 
-// errPlanned stops plan's reading once it has read what it needs.
-var errPlanned = errors.New("planned")
-
-// plan reads the archive as far as its decisions and works out what comes:
+// plan reads the archive and works out what comes:
 // the workspaces (slugs, or all), the people, the two-step secrets that
 // cannot come, and the waits on approvals that are closed.
 func (im *Import) plan(slugs []string) error {
 	im.chosen, im.people, im.withoutSecondStep, im.clearWait = map[string]string{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	im.taskKeys, im.who, im.historyOnly = map[string]string{}, map[string]string{}, map[string]bool{}
+	im.helpers, im.openTask, im.handles = map[string]bool{}, map[string]bool{}, map[string]string{}
 	var all []oldWorkspace // in the archive's order
 	admins, hasTOTP := map[string]bool{}, map[string]bool{}
 	var everyone []string
@@ -156,12 +157,9 @@ func (im *Import) plan(slugs []string) error {
 	removed := map[[2]string]bool{}  // workspace id, user id -> the membership was ended
 	persons := map[string]bool{}
 	waits := map[string][2]string{} // task id -> whom it waits on, and why
+	closedCategory := map[string]bool{}
 	var approvals []core.Decision
-	last := tableIndex("decisions")
 	err := im.archive.Read(func(table string, rows []map[string]any) error {
-		if tableIndex(table) > last {
-			return errPlanned
-		}
 		for _, row := range rows {
 			id := str(row, "id")
 			switch table {
@@ -182,8 +180,15 @@ func (im *Import) plan(slugs []string) error {
 				ws := str(row, "workspace_id")
 				members[ws] = append(members[ws], str(row, "user_id"))
 				removed[[2]string{ws, str(row, "user_id")}] = row["removed_at"] != nil
+				im.handles[str(row, "user_id")] = str(row, "handle")
+				if str(row, "delegated_by") != "" {
+					im.helpers[str(row, "user_id")] = true
+				}
+			case "statuses":
+				closedCategory[id] = str(row, "category") == core.CatDone || str(row, "category") == core.CatCanceled
 			case "tasks":
 				im.taskKeys[id] = str(row, "key")
+				im.openTask[id] = !closedCategory[str(row, "status_id")] && row["deleted_at"] == nil
 				waits[id] = [2]string{str(row, "waiting_on_id"), str(row, "waiting_on_note")}
 			case "decisions":
 				if str(row, "kind") == core.DecisionApproval && str(row, "state") == core.StateOpen {
@@ -194,7 +199,7 @@ func (im *Import) plan(slugs []string) error {
 		}
 		return nil
 	}, func(string, io.Reader) error { return nil })
-	if err != nil && !errors.Is(err, errPlanned) {
+	if err != nil {
 		return err
 	}
 
