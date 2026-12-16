@@ -128,6 +128,31 @@ func TestARenewalOnItsWayIsWaitedForBeforeAClaimIsTakenForLapsed(t *testing.T) {
 	}
 }
 
+// While the watchdog waits for a renewal on its way, a stop (or the claim
+// lost) still stops the program: the wait holds nothing else back.
+func TestAStopIsSeenWhileARenewalOnItsWayIsWaitedFor(t *testing.T) {
+	w := newWorld(t, "claude", []fakeagent.Step{working[0], working[2]}) // never accepts
+	run := w.srv.request(w.claim("SVA-12"))
+	w.serve()
+	eventually(t, "the program's start", func() bool { return len(w.starts()) == 1 })
+	gate := make(chan struct{})
+	renewals := func() int {
+		return len(slices.DeleteFunc(w.srv.callsSoFar(), func(c string) bool { return c != "renew "+run }))
+	}
+	before := renewals()
+	w.srv.set(func(f *fakeServer) { f.renewGate = gate; f.computer.Paused = true })
+	eventually(t, "a renewal on its way", func() bool { return renewals() > before })
+	w.clock.jump(time.Minute) // past the lease: the watchdog waits for the renewal
+	time.Sleep(50 * time.Millisecond)
+	w.srv.askStop(run)
+	eventually(t, "the program stopped while the renewal is held", func() bool { return !alive(w.starts()[0].PID) })
+	// (The server, its claim lapsed too, says it is no longer this
+	// computer's: either is seen while the renewal is held.)
+	w.srv.set(func(f *fakeServer) { f.renewGate = nil })
+	close(gate)
+	eventually(t, "the run let go of", func() bool { return len(w.open()) == 0 })
+}
+
 func TestAProgramIsNotStartedNineMinutesAfterItsClaim(t *testing.T) {
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
 	w.srv.lease = time.Hour // renewed all along, as the folder is waited for

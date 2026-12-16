@@ -41,30 +41,42 @@ func (r *run) tooLate() ending {
 // computer's clocks alone from when a request was sent (since): while the
 // server does not have the accept, a claim past its lease with no renewal
 // taken is no longer this computer's (the server hands the run out
-// again); once it does, a run the server took no renewal of for a while
-// is stopped (the server gives a running run up after twice as long). A
-// renewal on its way is waited for, within its own deadline, before a
-// lapse is judged.
+// again); once the server has the accept, a run it took no renewal of for a while is stopped (the
+// server gives a running run up after twice as long). A lapse is judged
+// only after the one renewal on its way, if any, was waited for, within
+// its own deadline: a stop, the claim lost or the runner stopping cut the
+// wait short (endedItself: the caller sees what ended it), and what came
+// is looked at once more.
 func (r *run) leaseEnd(ctx context.Context) attemptEnd {
-	for {
-		r.mu.Lock()
-		since := r.s.since(r.leaseFrom)
-		end := endedItself
-		switch {
-		case !r.acceptSent && since > r.lease:
-			end = endedLapsed
-		case r.acceptSent && since >= r.s.times.unrenewed:
-			end = endedUnrenewed
-		}
-		flight := r.renewing
-		r.mu.Unlock()
-		if end == endedItself || flight == nil {
-			return end
-		}
-		select {
-		case <-flight:
-		case <-ctx.Done():
-			return end
-		}
+	end, flight := r.leaseNow()
+	if end == endedItself || flight == nil {
+		return end
 	}
+	select {
+	case <-flight:
+	case <-r.stopAsked:
+		return endedItself
+	case <-r.lost:
+		return endedItself
+	case <-ctx.Done():
+		return endedItself
+	}
+	end, _ = r.leaseNow()
+	return end
+}
+
+// leaseNow is the end the lease calls for now, and the renewal on its
+// way, if any.
+func (r *run) leaseNow() (attemptEnd, <-chan struct{}) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	since := r.s.since(r.leaseFrom)
+	end := endedItself
+	switch {
+	case !r.acceptSent && since > r.lease:
+		end = endedLapsed
+	case r.acceptSent && since >= r.s.times.unrenewed:
+		end = endedUnrenewed
+	}
+	return end, r.renewing
 }

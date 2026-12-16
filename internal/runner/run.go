@@ -490,17 +490,17 @@ func closed(ch <-chan struct{}) bool {
 	}
 }
 
-// endNow is what ends an attempt about to start, if anything has.
+// endNow is what ends an attempt about to start, if anything has: looked
+// at again after the lease, whose wait for a renewal a stop, the claim
+// lost or the runner stopping cut short.
 func (r *run) endNow(ctx context.Context) attemptEnd {
-	switch {
-	case closed(r.lost):
-		return endedLost
-	case r.stopped():
-		return endedByStop
-	case ctx.Err() != nil:
-		return endedInfra
+	if end := r.endedOtherwise(ctx); end != endedItself {
+		return end
 	}
 	if end := r.leaseEnd(ctx); end != endedItself {
+		return end
+	}
+	if end := r.endedOtherwise(ctx); end != endedItself {
 		return end
 	}
 	r.mu.Lock()
@@ -508,6 +508,18 @@ func (r *run) endNow(ctx context.Context) attemptEnd {
 	r.mu.Unlock()
 	if late {
 		return endedTooLate
+	}
+	return endedItself
+}
+
+func (r *run) endedOtherwise(ctx context.Context) attemptEnd {
+	switch {
+	case closed(r.lost):
+		return endedLost
+	case r.stopped():
+		return endedByStop
+	case ctx.Err() != nil:
+		return endedInfra
 	}
 	return endedItself
 }
