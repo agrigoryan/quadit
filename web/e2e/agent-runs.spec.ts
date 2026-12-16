@@ -1,12 +1,16 @@
 // An agent's runs on a task's page. A person with no computer who addresses
 // an agent is told it won't start yet and why, and the queued run says the
-// same. A stand-in computer then drives a run through the routes a real one
-// calls (claim, accept, steps, end, watch): the run's line follows it in
-// words, the reply it ends with is marked and leads back to it, the comment
-// box says where the next one would start, and Stop stops one that works.
+// same; one whose computer has no folder for the project is told how to tie
+// one, and the run's line changes once the computer has. A stand-in
+// computer then drives a run through the routes a real one calls (claim,
+// accept, steps, end, watch): the run's line follows it in words, the reply
+// it ends with is marked and leads back to it, the comment box, and a
+// reply's box in a thread, say where the next one would start, and Stop
+// stops one that works.
 
 import { randomUUID } from "node:crypto";
-import type { APIRequestContext, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { standInComputer } from "./computer";
 import { expect, invitedMember, test, type Quadit } from "./quadit";
 import { currentRun, fromOwnPage, OWNER, WORKSPACE } from "./run";
 
@@ -26,49 +30,6 @@ const runLine = (page: Page, title: string) =>
       .getByRole("button", { name: `Show the run: ${title}` })
       .or(page.getByRole("button", { name: `Hide the run: ${title}` })),
   });
-
-/**
- * A computer of the signed-in person's, made and registered as the app on
- * it would: Claude Code found and signed in, a folder for the project. It
- * calls the routes a computer calls, with its own token.
- */
-async function standInComputer(request: APIRequestContext, name: string, projectKey: string) {
-  const made = await request.post(`${API}/runners`, { data: { name }, headers: fromOwnPage(currentRun().url) });
-  expect(made.status()).toBe(201);
-  const { token } = (await made.json()) as { token: string };
-  const headers = { Authorization: `Bearer ${token}` };
-  const call = async (method: "GET" | "POST" | "PUT", path: string, data?: unknown) => {
-    const res = await request.fetch(`${API}${path}`, { method, data, headers });
-    expect(res.ok(), `${method} ${path}: ${await res.text()}`).toBe(true);
-    return (await res.json()) as Record<string, unknown>;
-  };
-  await call("PUT", "/runner", {
-    machine_id: randomUUID().replaceAll("-", "").slice(0, 16),
-    version: "0.13.0",
-    programs: [{ program: "claude", version: "2.1.3", signed_in: true }],
-  });
-  await call("PUT", `/runner/folders/${projectKey}`, { label: "~/devel/game", mode: "in_place" });
-
-  return {
-    /** Takes the next run it may take, at once; the run's reports name the claim. */
-    async claim() {
-      const { claim } = (await call("POST", "/runner/claim?wait=0")) as {
-        claim: { run: { id: string; claim_id: string } } | null;
-      };
-      expect(claim).not.toBeNull();
-      const { id, claim_id } = claim?.run ?? { id: "", claim_id: "" };
-      const runs = `/runner/runs/${id}`;
-      const report = (what: string, more: Record<string, unknown>) =>
-        call("POST", `${runs}/${what}`, { id: randomUUID(), claim_id, ...more });
-      return {
-        accept: () => report("accept", { program_session: randomUUID() }),
-        steps: (...steps: { tool?: string; text?: string }[]) => report("steps", { steps }),
-        end: (state: string, final?: string) => report("end", { state, ...(final ? { final } : {}) }),
-        watch: () => call("GET", `${runs}/watch?claim_id=${claim_id}&wait=0`),
-      };
-    },
-  };
-}
 
 test("a run waits while its person has no computer, and says why", async ({
   page,
@@ -104,6 +65,55 @@ test("a run waits while its person has no computer, and says why", async ({
     `/${WORKSPACE.slug}/settings/computers`,
   );
   await context.close();
+});
+
+test("a run waits while no computer of its person's has the project's folder, until one ties it", async ({
+  page,
+  browser,
+  project,
+  quadit: owner,
+}) => {
+  const handle = await newAgent(owner);
+  const key = await project.newTask("Tune the dash");
+  const { context } = await invitedMember(browser, page.request, `Folder ${randomUUID().slice(0, 6)}`);
+  const computer = `Den ${randomUUID().slice(0, 4)}`;
+  const den = await standInComputer(context.request, computer);
+  const member = await context.newPage();
+  await member.goto(`/${WORKSPACE.slug}/task/${key}`);
+
+  const assigned = await context.request.post(`${API}/changes`, {
+    data: { id: randomUUID(), type: "task.update", args: { id: key, assignee: `@${handle}` } },
+    headers: fromOwnPage(currentRun().url),
+  });
+  expect(assigned.ok(), await assigned.text()).toBe(true);
+  const run = member
+    .getByRole("listitem")
+    .filter({ has: member.getByRole("button", { name: /^Show the run: .+ assigned it$/ }) });
+  await expect(run.getByText("Queued", { exact: true })).toBeVisible();
+  await expect(
+    run.getByText(
+      `None of your computers has a folder for this project. On one of them, run quadit runner add ${project.key} FOLDER.`,
+    ),
+  ).toBeVisible();
+
+  // The computer ties a folder for the project: the line says it takes the run, with no reload.
+  await den.tie(project.key);
+  await expect(run.getByText(`${computer} takes it next.`)).toBeVisible({ timeout: 30_000 });
+  await context.close();
+});
+
+test("a reply's box in a thread says what the reply would start", async ({ page, project, quadit: owner }) => {
+  const handle = await newAgent(owner);
+  const computer = `Loft ${randomUUID().slice(0, 4)}`;
+  await standInComputer(page.request, computer, project.key);
+  const key = await project.newTask("Paint the castle");
+  await owner.cli("do", "comment.create", JSON.stringify({ task: key, body: "Which colour for the walls?" }));
+
+  await page.goto(`/${WORKSPACE.slug}/task/${key}`);
+  const thread = page.getByRole("article").filter({ hasText: "Which colour for the walls?" });
+  await thread.getByRole("button", { name: "Reply" }).click();
+  await thread.getByRole("textbox", { name: "Reply…" }).fill(`@${handle} grey, please`);
+  await expect(thread.getByText(`@${handle} starts on ${computer} when you send this.`)).toBeVisible();
 });
 
 test("a computer takes a run through its states, its reply leads back to it, and Stop stops the next one", async ({
