@@ -3,7 +3,7 @@
 export const computerStrings = {
   "settings.nav.computers": "Computers",
   "computers.title": "Computers",
-  "computers.lead": "The computers that run your agents.",
+  "computers.lead": "The computers that run agents in this workspace. Folders and programs are shown for your own.",
   "computers.leadAdmin": "The computers that run agents in this workspace, yours and everyone else's.",
   "computers.empty": "No computers yet. On one, run quadit runner add PROJECT FOLDER, then quadit runner serve.",
   "computers.online": "Online",

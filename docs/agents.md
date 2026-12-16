@@ -33,7 +33,9 @@ The other commands, as `quadit help runner` lists them:
 | `quadit runner clear RUN [CLAIM]` | drop the files of a run left closed (status shows it), once you looked at it: its folder opens again |
 | `quadit runner forget [--force]` | remove this computer from Quadit and from here; refused while runs are open, unless `--force` |
 
-A folder takes one run at a time. Settings → Computers shows your computers, whether each is online, its folders and its programs, and pauses, renames or removes one; an admin sees everyone's.
+A folder takes one run at a time. Settings → Computers and the Agents page show the workspace's computers, and Settings → Computers pauses, renames or removes your own (an admin, any).
+
+Every member sees each computer's name, whose it is, whether it is online or when it was last seen, and whether it is paused; why a run waits may name the same to anyone who can read its task. A computer's folders and programs, and whether each program is signed in, are shown only to its owner and to admins.
 
 **An agent runs as you.** The program works in its folder with your own rights on the computer, and there is no sandbox: it can read and change what you can. Tie only folders you trust it with. A process that detaches itself from the program can outlive a stop, and a program that closes the files it was given can release its folder early.
 

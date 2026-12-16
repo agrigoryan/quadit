@@ -1,8 +1,9 @@
 // The computers that start agents' runs, on the agents page: for each,
-// whether it is online or when it was last seen, whether it is paused, its
-// programs and whether each is signed in, and whose it is when that is not
-// me. They are the ones Settings → Computers lists (mine, every one for an
-// admin), read again every 30 s; changing one is done there.
+// whether it is online or when it was last seen, whether it is paused, and
+// whose it is when that is not me; for my own (every one for an admin),
+// its programs and whether each is signed in, as the server shows them.
+// They are the ones Settings → Computers lists, read again every 30 s;
+// changing one is done there.
 
 import { Monitor } from "lucide-react";
 import { Link } from "react-router";
@@ -40,17 +41,20 @@ function ComputerLine({ computer }: { computer: Computer }) {
       )}
       {computer.paused && <Badge tone="wait">{t("computers.paused")}</Badge>}
       <span className="flex-1" />
-      <span className="text-xs text-ink-2">
-        {programs.length === 0
-          ? t("computers.noPrograms")
-          : programs
-              .map((p) =>
-                t(p.signed_in ? "agents.computers.signedIn" : "agents.computers.notSignedIn", {
-                  program: t(`program.${p.program}`),
-                }),
-              )
-              .join(" · ")}
-      </span>
+      {/* Its programs are its owner's and admins' to see. */}
+      {computer.details && (
+        <span className="text-xs text-ink-2">
+          {programs.length === 0
+            ? t("computers.noPrograms")
+            : programs
+                .map((p) =>
+                  t(p.signed_in ? "agents.computers.signedIn" : "agents.computers.notSignedIn", {
+                    program: t(`program.${p.program}`),
+                  }),
+                )
+                .join(" · ")}
+        </span>
+      )}
     </li>
   );
 }

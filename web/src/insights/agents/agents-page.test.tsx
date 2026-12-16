@@ -101,6 +101,7 @@ describe("the computers", () => {
         name: "Studio",
         online: true,
         paused: true,
+        details: true,
         programs: [{ program: "claude", signed_in: true, checked_at: 1 }],
         folders: [],
         accounts: [],
@@ -112,6 +113,7 @@ describe("the computers", () => {
         online: false,
         paused: false,
         seen_at: Date.now() - 3_600_000,
+        details: true,
         programs: [{ program: "codex", signed_in: false, checked_at: 1 }],
         folders: [],
         accounts: [],
@@ -127,5 +129,14 @@ describe("the computers", () => {
     expect(den.textContent).toContain("Bea");
     expect(den.textContent).toMatch(/Offline, last seen/);
     expect(den.textContent).toContain("Codex not signed in");
+  });
+
+  it("shows another's computer without its programs when the server keeps them back", async () => {
+    answer([{ id: "r3", owner_id: "u2", name: "Attic", online: true, paused: false, details: false }]);
+    show([me, { ...me, user_id: "u2", name: "Bea", handle: "bea", role: "member" }, bot]);
+    const attic = await screen.findByRole("listitem", { name: "Attic" });
+    expect(attic.textContent).toContain("Bea");
+    expect(attic.textContent).toContain("Online");
+    expect(attic.textContent).not.toMatch(/signed in|None found/);
   });
 });

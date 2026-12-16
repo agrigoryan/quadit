@@ -21,6 +21,7 @@ const laptop = {
   paused: false,
   created_at: 1,
   online: false,
+  details: true,
   folders: [],
   accounts: [],
 };

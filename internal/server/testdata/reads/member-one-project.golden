@@ -5359,7 +5359,6 @@ How many phases?
 === GET /api/v1/w/games/tasks/SVA-1/run-outlook?agent=@artist
 200
 {
- "computer": "Desk",
  "outlook": "no_folder"
 }
 
@@ -22676,15 +22675,35 @@ the handbook's file
 {
  "runners": [
   {
-   "accounts": [],
    "created_at": 1700000000000,
-   "folders": [],
+   "details": false,
+   "id": "<id #445>",
+   "name": "Studio",
+   "online": false,
+   "owner_id": "<@aram>",
+   "parallel": 2,
+   "paused": false
+  },
+  {
+   "created_at": 1700000000000,
+   "details": true,
    "id": "<id #446>",
    "name": "Desk",
    "online": false,
    "owner_id": "<@bea>",
    "parallel": 2,
    "paused": false
+  },
+  {
+   "created_at": 1700000000000,
+   "details": false,
+   "id": "<id #174>",
+   "name": "Computer 3f9c",
+   "online": true,
+   "owner_id": "<@aram>",
+   "parallel": 2,
+   "paused": false,
+   "seen_at": 1700000000000
   }
  ]
 }

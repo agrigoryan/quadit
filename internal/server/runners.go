@@ -26,12 +26,14 @@ import (
 )
 
 // runnerView is a computer as it is shown, to people and to the computer
-// itself: the row, whether it is online, its folders and its accounts.
+// itself: the row, whether it is online, and, for its owner and admins
+// (Details), its folders, programs, version and accounts.
 type runnerView struct {
 	core.Runner
 	Online   bool          `json:"online"`
-	Folders  []folderView  `json:"folders"`
-	Accounts []accountView `json:"accounts"`
+	Details  bool          `json:"details"`
+	Folders  []folderView  `json:"folders,omitempty"`
+	Accounts []accountView `json:"accounts,omitempty"`
 }
 
 // folderView is a folder of a computer, with its project's key.
@@ -50,9 +52,12 @@ type accountView struct {
 	HeldReason string `json:"held_reason,omitempty"`
 }
 
-// runnerViews reads the live computers conds select, each with its folders
-// (those of the projects the viewer may read) and its accounts, in the
-// order they were made.
+// runnerViews reads the live computers conds select, in the order they
+// were made. It is the one place that says what of a computer a member is
+// shown: every member sees its name, its owner, whether it is online or
+// when it was last seen, and whether it is paused; its owner and admins
+// see too its folders (those of the projects the viewer may read), its
+// programs and whether each is signed in, its version and its accounts.
 func (who *viewer) runnerViews(ctx context.Context, conds ...store.Cond) ([]runnerView, error) {
 	var runners []core.Runner
 	if err := who.db.List(ctx, &runners, store.Q{Where: append(conds, store.Null("removed_at")), Order: "created_at,id"}); err != nil {
@@ -85,8 +90,13 @@ func (who *viewer) runnerViews(ctx context.Context, conds ...store.Cond) ([]runn
 		keyOf[p.ID] = p.Key
 	}
 	now := who.now()
+	admin := who.admin() == nil
 	for i, r := range runners {
-		out[i] = runnerView{Runner: r, Online: engine.RunnerOnline(r.SeenAt, now.UnixMilli()), Folders: []folderView{}, Accounts: []accountView{}}
+		out[i] = runnerView{Runner: r, Online: engine.RunnerOnline(r.SeenAt, now.UnixMilli())}
+		if out[i].Details = admin || r.OwnerID == who.member.UserID; !out[i].Details {
+			out[i].Programs, out[i].Version = nil, ""
+			continue
+		}
 		for _, f := range folders {
 			if f.RunnerID == r.ID && who.canProject(f.ProjectID) {
 				out[i].Folders = append(out[i].Folders, folderView{ProjectID: f.ProjectID, ProjectKey: keyOf[f.ProjectID], Label: f.Label, Mode: f.Mode})
@@ -154,7 +164,7 @@ func removeRunner(ctx context.Context, tx store.Tx, r core.Runner, now time.Time
 func (s *Server) runnerRoutes() []route {
 	const w = "/api/v1/w/{ws}"
 	return []route{
-		{"GET " + w + "/runners", s.workspaceMember(s.handleListRunners), "The computers that run agents: one's own, every one for an admin. Each with its owner, folders (project, label, mode), programs, accounts and their holds, whether it is online, when it was last seen, whether it is paused, and how many runs it takes at once.", "", "computers"},
+		{"GET " + w + "/runners", s.workspaceMember(s.handleListRunners), "The workspace's computers that run agents. Each with its owner, whether it is online, when it was last seen, whether it is paused, and how many runs it takes at once; for its owner and admins (details: true), also its folders (project, label, mode), programs, version, accounts and their holds.", "", "computers"},
 		{"POST " + w + "/runners", s.workspaceMember(s.handleCreateRunner), "Make a computer of one's own that runs agents: {name}. The computer's token is in the answer once; it is good for the computer's own routes (/runner) and nothing else. A person's credential with all they may do.", "", "computers"},
 		{"PATCH " + w + "/runners/{id}", s.workspaceMember(s.handleUpdateRunner), "Rename a computer, pause or resume it, or set how many runs it takes at once (1 to 8): {name, paused, parallel}. Its owner or an admin.", "", "computers"},
 		{"POST " + w + "/runners/{id}/token", s.workspaceMember(s.handleMakeRunnerToken), "A new token for a computer, shown once; the one it had stops working. Its owner or an admin, with all they may do.", "", "computers"},
@@ -223,17 +233,13 @@ func (x *c) changingRunner(tx store.Tx, ownerOnly bool) (core.Runner, error) {
 	return r, now.mayChangeRunner(r, ownerOnly)
 }
 
-// handleListRunners lists the computers the caller may see: their own, and
-// every one for an admin.
+// handleListRunners lists the workspace's computers, each as the caller
+// may see it (runnerViews).
 func (s *Server) handleListRunners(x *c) error {
 	if err := x.asPerson(); err != nil {
 		return err
 	}
-	var conds []store.Cond
-	if x.admin() != nil {
-		conds = append(conds, store.Eq("owner_id", x.member.UserID))
-	}
-	runners, err := x.runnerViews(x.ctx(), conds...)
+	runners, err := x.runnerViews(x.ctx())
 	if err != nil {
 		return err
 	}

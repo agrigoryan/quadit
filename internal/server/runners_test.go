@@ -25,6 +25,7 @@ type computerView struct {
 	Parallel int
 	Paused   bool
 	Online   bool
+	Details  bool
 	SeenAt   int64 `json:"seen_at"`
 	Programs []struct {
 		Program  string
@@ -72,9 +73,10 @@ func registration(machine string) M {
 
 // TestAPersonMakesAComputerAndSeesTheirOwn: a person makes a computer of
 // their own, signed in or with a token that may do all they may, and its
-// token is in the answer once. A member sees their own computers, an admin
-// every one with its owner; an agent has none and makes none, and a
-// narrowed credential makes no computer's token.
+// token is in the answer once. Every member sees every computer with its
+// owner; its folders and programs only its owner and admins (see
+// TestAMemberSeesAnothersComputerWithoutItsFolders); an agent has none and
+// makes none, and a narrowed credential makes no computer's token.
 func TestAPersonMakesAComputerAndSeesTheirOwn(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -95,8 +97,8 @@ func TestAPersonMakesAComputerAndSeesTheirOwn(t *testing.T) {
 			t.Fatalf("a computer made with Bea's token is %s's", desk.Runner.OwnerID)
 		}
 
-		if got := s.computers(t, bea, ""); len(got) != 1 || got["Bea's desk"].ID != desk.Runner.ID {
-			t.Errorf("Bea sees %v, want only her own", got)
+		if got := s.computers(t, bea, ""); len(got) != 2 || got["Bea's desk"].ID != desk.Runner.ID || got["Aram's laptop"].OwnerID != owner {
+			t.Errorf("Bea sees %v, want both with their owners", got)
 		}
 		if got := s.computers(t, s.owner, ""); len(got) != 2 || got["Bea's desk"].OwnerID != beaID || got["Aram's laptop"].OwnerID != owner {
 			t.Errorf("the admin sees %v, want both with their owners", got)
@@ -489,4 +491,41 @@ func (s *site) send(t *testing.T, hc *http.Client, token, method, path string) (
 		return 0, err.Error()
 	}
 	return resp.StatusCode, string(raw)
+}
+
+// TestAMemberSeesAnothersComputerWithoutItsFolders: a member sees another
+// person's computer by its name, its owner, whether it is online and
+// whether it is paused, never its folders, programs or accounts; its owner
+// and an admin see those too.
+func TestAMemberSeesAnothersComputerWithoutItsFolders(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		owner := s.ownerID(t)
+		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Game"})
+		bea, beaID := s.invitedPerson(t)
+		var studio madeComputer
+		s.call(t, s.owner, "", "POST", w+"/runners", M{"name": "Studio"}, 201, &studio)
+		s.call(t, nil, studio.Token, "PUT", w+"/runner", registration("00000000000000aa"), 200, nil)
+		s.call(t, nil, studio.Token, "PUT", w+"/runner/folders/SVA", M{"label": "/work/game", "mode": "in_place"}, 200, nil)
+		s.call(t, s.owner, "", "PATCH", w+"/runners/"+studio.Runner.ID, M{"paused": true}, 200, nil)
+		var desk madeComputer
+		s.call(t, bea, "", "POST", w+"/runners", M{"name": "Desk"}, 201, &desk)
+		s.call(t, nil, desk.Token, "PUT", w+"/runner", registration("00000000000000bb"), 200, nil)
+		s.call(t, nil, desk.Token, "PUT", w+"/runner/folders/SVA", M{"label": "~/game", "mode": "in_place"}, 200, nil)
+
+		seen := s.computers(t, bea, "")
+		if got := seen["Studio"]; got.OwnerID != owner || !got.Online || !got.Paused || got.SeenAt == 0 || got.Details ||
+			len(got.Folders) != 0 || len(got.Programs) != 0 || len(got.Accounts) != 0 || got.Version != "" {
+			t.Errorf("Bea sees the owner's computer as %+v, want its name, owner, presence and pause alone", got)
+		}
+		if got := seen["Desk"]; !got.Details || len(got.Folders) != 1 || len(got.Programs) != 2 || got.OwnerID != beaID {
+			t.Errorf("Bea sees her own computer as %+v, want all of it", got)
+		}
+		for name, got := range s.computers(t, s.owner, "") {
+			if !got.Details || len(got.Folders) != 1 || len(got.Programs) != 2 || len(got.Accounts) != 2 {
+				t.Errorf("the admin sees %s as %+v, want all of it", name, got)
+			}
+		}
+	})
 }

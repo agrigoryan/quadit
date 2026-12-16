@@ -69,8 +69,9 @@ func TestARunUnderWayCountsAsWork(t *testing.T) {
 }
 
 // TestTheAgentsReadSaysWhyEachQueuedRunWaits: /agents says why each queued
-// run waits, to whoever may read its task: the computers of the person it
-// is for, named; a member who may not read the task is told nothing of it.
+// run waits, to whoever may read its task (a computer is named only when
+// it could take the run); a member who may not read the task is told
+// nothing of it.
 func TestTheAgentsReadSaysWhyEachQueuedRunWaits(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -95,7 +96,8 @@ func TestTheAgentsReadSaysWhyEachQueuedRunWaits(t *testing.T) {
 			t.Fatalf("the owner's read: %+v, want the one queued run", got)
 		}
 		for _, why := range got {
-			if why.Reason != "no_folder" || why.Computer != "Computer 1111" {
+			// No computer of the owner's could take it: none is named.
+			if why.Reason != "no_folder" || why.Computer != "" {
 				t.Fatalf("why the run waits: %+v", why)
 			}
 		}

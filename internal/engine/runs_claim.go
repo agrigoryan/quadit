@@ -603,8 +603,12 @@ func waitsFor(offers []offer, run core.Run, l look, st standing, asking bool, no
 			best.Until = o.accounts[l.agent.Program].HeldUntil
 		}
 	}
-	if best.Reason == core.WaitsOffline {
+	switch best.Reason {
+	case core.WaitsOffline:
 		best.Offline = offline
+	case core.WaitsNoFolder:
+		// No computer of the person's could take it: none is named.
+		best.Computer = ""
 	}
 	return best
 }

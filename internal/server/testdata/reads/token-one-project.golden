@@ -23672,9 +23672,8 @@ the week's plan
 {
  "runners": [
   {
-   "accounts": [],
    "created_at": 1700000000000,
-   "folders": [],
+   "details": true,
    "id": "<id #445>",
    "name": "Studio",
    "online": false,
@@ -23683,9 +23682,8 @@ the week's plan
    "paused": false
   },
   {
-   "accounts": [],
    "created_at": 1700000000000,
-   "folders": [],
+   "details": true,
    "id": "<id #446>",
    "name": "Desk",
    "online": false,
@@ -23703,6 +23701,7 @@ the week's plan
     }
    ],
    "created_at": 1700000000000,
+   "details": true,
    "folders": [
     {
      "label": "~/sva",

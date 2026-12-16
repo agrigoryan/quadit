@@ -82,36 +82,41 @@ function ComputerRow({
         )}
         <dt className="text-ink-3">{t("computers.parallel")}</dt>
         <dd className="text-ink-2">{computer.parallel}</dd>
-        <dt className="text-ink-3">{t("computers.folders")}</dt>
-        <dd className="text-ink-2">
-          {computer.folders.length === 0 ? (
-            <span className="text-ink-3">{t("computers.noFolders")}</span>
-          ) : (
-            <ul>
-              {computer.folders.map((f) => (
-                <li key={f.project_id}>
-                  <span className="font-medium">{f.project_key}</span> <span className="font-mono">{f.label}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </dd>
-        <dt className="text-ink-3">{t("computers.programs")}</dt>
-        <dd className="text-ink-2">
-          {programs.length === 0 ? (
-            <span className="text-ink-3">{t("computers.noPrograms")}</span>
-          ) : (
-            <ul>
-              {programs.map((p) => (
-                <li key={p.program}>
-                  {t(`program.${p.program}`)}
-                  {p.version ? ` ${p.version}` : ""} ·{" "}
-                  {p.signed_in ? t("computers.signedIn") : t("computers.notSignedIn")}
-                </li>
-              ))}
-            </ul>
-          )}
-        </dd>
+        {/* Its folders and programs are its owner's and admins' to see. */}
+        {computer.details && (
+          <>
+            <dt className="text-ink-3">{t("computers.folders")}</dt>
+            <dd className="text-ink-2">
+              {!computer.folders?.length ? (
+                <span className="text-ink-3">{t("computers.noFolders")}</span>
+              ) : (
+                <ul>
+                  {computer.folders.map((f) => (
+                    <li key={f.project_id}>
+                      <span className="font-medium">{f.project_key}</span> <span className="font-mono">{f.label}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </dd>
+            <dt className="text-ink-3">{t("computers.programs")}</dt>
+            <dd className="text-ink-2">
+              {programs.length === 0 ? (
+                <span className="text-ink-3">{t("computers.noPrograms")}</span>
+              ) : (
+                <ul>
+                  {programs.map((p) => (
+                    <li key={p.program}>
+                      {t(`program.${p.program}`)}
+                      {p.version ? ` ${p.version}` : ""} ·{" "}
+                      {p.signed_in ? t("computers.signedIn") : t("computers.notSignedIn")}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </dd>
+          </>
+        )}
       </dl>
     </section>
   );

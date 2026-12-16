@@ -29,9 +29,15 @@ export type RunnerProgram = {
   checked_at: number;
 };
 
-/** A computer as GET /runners shows it: whether it is online, its folders (of projects the reader may read) and its accounts. */
+/**
+ * A computer as GET /runners shows it: to every member, its name, owner,
+ * whether it is online or when last seen, and whether it is paused; to its
+ * owner and admins (`details`), also its folders (of projects the reader
+ * may read), programs, version and accounts.
+ */
 export type Computer = Runner & {
   online: boolean;
-  folders: { project_id: string; project_key: string; label: string; mode: string }[];
-  accounts: { program: Program; held_until?: number; held_reason?: string }[];
+  details: boolean;
+  folders?: { project_id: string; project_key: string; label: string; mode: string }[];
+  accounts?: { program: Program; held_until?: number; held_reason?: string }[];
 };
