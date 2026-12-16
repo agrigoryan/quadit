@@ -67,6 +67,9 @@ type Import struct {
 	taskKeys          map[string]string // task id -> key
 	who               map[string]string // user id -> how the report names them
 
+	// slugTaken names the workspaces in the trash that come with a slug
+	// another took.
+	slugTaken []string
 	// keys are the stored files that come, by storage key.
 	keys []string
 
@@ -146,8 +149,7 @@ var errPlanned = errors.New("planned")
 func (im *Import) plan(slugs []string) error {
 	im.chosen, im.people, im.withoutSecondStep, im.clearWait = map[string]string{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	im.taskKeys, im.who = map[string]string{}, map[string]string{}
-	var all []string // slugs, in the archive's order
-	bySlug := map[string]string{}
+	var all []oldWorkspace // in the archive's order
 	admins, hasTOTP := map[string]bool{}, map[string]bool{}
 	members := map[string][]string{} // workspace id -> user ids
 	waits := map[string][2]string{}  // task id -> whom it waits on, and why
@@ -161,7 +163,7 @@ func (im *Import) plan(slugs []string) error {
 			id := str(row, "id")
 			switch table {
 			case "workspaces":
-				all, bySlug[str(row, "slug")] = append(all, str(row, "slug")), id
+				all = append(all, oldWorkspace{id: id, slug: str(row, "slug"), trashed: row["deleted_at"] != nil})
 			case "users":
 				if row["is_admin"] == true && str(row, "kind") == core.KindPerson {
 					admins[id] = true
@@ -190,15 +192,8 @@ func (im *Import) plan(slugs []string) error {
 		return err
 	}
 
-	if len(slugs) == 0 {
-		slugs = all
-	}
-	for _, slug := range slugs {
-		wsID, ok := bySlug[slug]
-		if !ok {
-			return fmt.Errorf("%w: %q (it has %s)", ErrNoWorkspace, slug, strings.Join(all, ", "))
-		}
-		im.chosen[wsID] = slug
+	if err := im.choose(all, slugs); err != nil {
+		return err
 	}
 	for id := range admins {
 		im.people[id] = true
@@ -224,6 +219,57 @@ func (im *Import) plan(slugs []string) error {
 	return nil
 }
 
+// oldWorkspace is what choosing workspaces needs to know of one.
+type oldWorkspace struct {
+	id, slug string
+	trashed  bool
+}
+
+// choose picks the workspaces that come, by id, and names each for the
+// report: by its slug, and a workspace in the trash whose slug a live one
+// (or another in the trash) took since by its slug and that it is in the
+// trash. Without slugs, all come; a slug names the live workspace that has
+// it.
+func (im *Import) choose(all []oldWorkspace, slugs []string) error {
+	label := func(w oldWorkspace) string {
+		shared, trashedAlike := false, false
+		for _, o := range all {
+			if o.id != w.id && o.slug == w.slug {
+				shared, trashedAlike = true, trashedAlike || o.trashed
+			}
+		}
+		if !w.trashed || !shared {
+			return w.slug
+		}
+		name := w.slug + " (in the trash)"
+		if trashedAlike {
+			name = fmt.Sprintf("%s (in the trash, %s)", w.slug, w.id)
+		}
+		im.slugTaken = append(im.slugTaken, name)
+		return name
+	}
+	if len(slugs) == 0 {
+		for _, w := range all {
+			im.chosen[w.id] = label(w)
+		}
+		return nil
+	}
+	var live []string
+	for _, w := range all {
+		if !w.trashed {
+			live = append(live, w.slug)
+		}
+	}
+	for _, slug := range slugs {
+		i := slices.IndexFunc(all, func(w oldWorkspace) bool { return w.slug == slug && !w.trashed })
+		if i < 0 {
+			return fmt.Errorf("%w: %q (its workspaces in use are %s; one in the trash comes only when all come)", ErrNoWorkspace, slug, strings.Join(live, ", "))
+		}
+		im.chosen[all[i].id] = slug
+	}
+	return nil
+}
+
 // tableIndex is a table's place in the order this version loads tables;
 // -1 for a table it does not have.
 func tableIndex(name string) int {
@@ -237,7 +283,7 @@ func tableIndex(name string) int {
 func (im *Import) pass(table func(name string, rows []map[string]any) error, file func(key string, body io.Reader) error) error {
 	im.persons, im.withPassword, im.withPasskey = map[string]bool{}, map[string]bool{}, map[string]bool{}
 	im.report = Report{Version: im.archive.Version, MadeAt: im.archive.Manifest.CreatedAt, SealedCarried: im.sealed,
-		Rows: map[string]map[string]int{}, NotCarried: map[string]int{}, StoredFiles: map[string]int{}}
+		Rows: map[string]map[string]int{}, NotCarried: map[string]int{}, StoredFiles: map[string]int{}, SlugTaken: slices.Clone(im.slugTaken)}
 	for _, slug := range im.chosen {
 		im.report.Rows[slug] = map[string]int{}
 	}

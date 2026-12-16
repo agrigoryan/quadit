@@ -483,7 +483,8 @@ func TestWhatIsNotAnOldBackupIsRefused(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := im.Write(ctx, st, files); !errors.Is(err, backup.ErrNotEmpty) {
+		other, _ := blob.NewDisk(t.TempDir())
+		if _, err := im.Write(ctx, st, other); !errors.Is(err, backup.ErrNotEmpty) {
 			t.Fatalf("got %v", err)
 		}
 	})
@@ -781,4 +782,48 @@ func (u *unreadableAfter) Restore(ctx context.Context, fn func(store.Loader) err
 	err := u.keepFails.Restore(ctx, fn)
 	u.unreadable = true
 	return err
+}
+
+// TestAWorkspaceInTheTrashWhoseSlugWasTakenComesToo: a workspace deleted
+// and its slug used again by a new one: both come, chosen by id, and the
+// report names the one in the trash; --workspace names the one in use.
+func TestAWorkspaceInTheTrashWhoseSlugWasTakenComesToo(t *testing.T) {
+	ctx := context.Background()
+	archive, sealer := oldArchive(t)
+	games := rowOf(t, archive, "workspaces", "slug", "games")
+	old := id.New()
+	archive = edited(t, archive, map[string]func([]M) []M{
+		"workspaces": func(rows []M) []M {
+			return append([]M{{"id": old, "slug": "games", "name": "Old games", "seq": float64(3), "dispatched_seq": float64(3),
+				"created_at": games["created_at"], "updated_at": games["created_at"], "deleted_at": games["created_at"]}}, rows...)
+		},
+		"projects": func(rows []M) []M {
+			return append(rows, M{"id": id.New(), "workspace_id": old, "key": "OLD", "name": "Old project", "rank": "a", "created_at": games["created_at"],
+				"created_by": rows[0]["created_by"], "updated_seq": float64(1)})
+		},
+	})
+	files, _ := blob.NewDisk(t.TempDir())
+	st := testdb.SQLite(t)
+	report := importInto(t, st, files, sealer, archive)
+	if n, _ := st.Count(ctx, "workspaces", store.Eq("slug", "games")); n != 2 {
+		t.Fatalf("%d workspaces named games", n)
+	}
+	var trashed core.Workspace
+	if err := st.Get(ctx, &trashed, store.Eq("id", old)); err != nil || trashed.DeletedAt == 0 {
+		t.Fatalf("the one in the trash: %+v, %v", trashed, err)
+	}
+	if !slices.Equal(report.SlugTaken, []string{"games (in the trash)"}) || report.Rows["games (in the trash)"]["projects"] != 1 {
+		t.Errorf("the report: %v, %v", report.SlugTaken, report.Rows)
+	}
+	if !strings.Contains(report.String(), "come too, still in the trash: games (in the trash)") {
+		t.Errorf("the report does not name it:\n%s", report)
+	}
+
+	one := testdb.SQLite(t)
+	other, _ := blob.NewDisk(t.TempDir())
+	importInto(t, one, other, sealer, archive, "games")
+	var wss []core.Workspace
+	if err := one.List(ctx, &wss, store.Q{}); err != nil || len(wss) != 1 || wss[0].ID != games["id"] {
+		t.Fatalf("--workspace games brought %+v, %v", wss, err)
+	}
 }

@@ -33,6 +33,7 @@ type Report struct {
 	// both), with neither.
 	Password, Passkey, Neither int
 
+	SlugTaken []string // the workspaces in the trash whose slug another took, as the report names them
 	Agents    []string // the agents, which come suspended with no program ("@artist in games")
 	Helpers   []string // the helpers made for one task, which come removed
 	Approvals []string // the approvals still open, which come closed (`OPS-1 "Delete the old notes?" in games`)
@@ -42,7 +43,7 @@ type Report struct {
 
 // finish puts the report's lists in a steady order.
 func (r *Report) finish() {
-	for _, list := range [][]string{r.Agents, r.Helpers, r.Approvals, r.LeftOut, r.Missing} {
+	for _, list := range [][]string{r.SlugTaken, r.Agents, r.Helpers, r.Approvals, r.LeftOut, r.Missing} {
 		slices.Sort(list)
 	}
 }
@@ -61,6 +62,9 @@ func (r Report) String() string {
 		line("  %s: %s, stored files %d", slug, counts(r.Rows[slug]), r.StoredFiles[slug])
 	}
 	line("  the install: %s", counts(r.Rows[""]))
+	if len(r.SlugTaken) > 0 {
+		line("Workspaces in the trash whose slug a workspace took since come too, still in the trash: %s.", strings.Join(r.SlugTaken, ", "))
+	}
 	line("People: %d can sign in with a password, %d with a passkey, %d with neither. Everyone signs in again.", r.Password, r.Passkey, r.Neither)
 	if len(r.Agents) > 0 {
 		line("Agents come suspended, with no program: %s.", strings.Join(r.Agents, ", "))

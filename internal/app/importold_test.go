@@ -160,7 +160,7 @@ func TestImportOldBringsItAndOnlyOnce(t *testing.T) {
 
 	t.Run("a workspace the backup does not have", func(t *testing.T) {
 		code, _, said := importOld(t, oldBackup, "--workspace", "games", "--workspace", "films", "--data", t.TempDir())
-		if code != 1 || !strings.Contains(said, `"films" (it has games, music)`) || !strings.Contains(said, "nothing was imported") {
+		if code != 1 || !strings.Contains(said, `"films" (its workspaces in use are games, music;`) || !strings.Contains(said, "nothing was imported") {
 			t.Fatalf("exit %d: %s", code, said)
 		}
 	})
