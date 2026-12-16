@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
@@ -31,11 +32,21 @@ func TestRowsMadeInTheSameMillisecondComeInOneOrder(t *testing.T) {
 		ids := []string{"01a1e100-0000-7000-8000-000000000003", "01a1e100-0000-7000-8000-000000000002", "01a1e100-0000-7000-8000-000000000001"}
 		want := slices.Sorted(slices.Values(ids))
 		const at = int64(1_700_000_000_000)
+		var sva core.Task
+		if err := db.Get(ctx, &sva, store.Eq("id", task)); err != nil {
+			t.Fatal(err)
+		}
+		conv := core.Conversation{ID: id.New(), WorkspaceID: wsID, Kind: core.ConversationTask, TaskID: task, AgentID: owner, ProjectID: sva.ProjectID,
+			SessionState: core.SessionNone, CreatedAt: at}
+		if err := db.Insert(ctx, conv); err != nil {
+			t.Fatal(err)
+		}
 		for i, rowID := range ids {
 			for _, row := range []any{
 				core.APIToken{ID: rowID, WorkspaceID: wsID, UserID: owner, Name: "t", TokenHash: rowID, Prefix: "qd_", Kind: core.TokenAPI, CreatedBy: owner, CreatedAt: at},
 				core.TaskLink{ID: rowID, WorkspaceID: wsID, TaskID: task, Kind: core.LinkURL, URL: fmt.Sprintf("https://example.com/%d", i), CreatedBy: owner, CreatedAt: at, UpdatedAt: at},
-				core.AgentSession{ID: rowID, WorkspaceID: wsID, AgentID: owner, TaskID: task, State: core.AgentSessionDone, StartedAt: at},
+				core.Run{ID: rowID, WorkspaceID: wsID, ConversationID: conv.ID, AgentID: owner, TaskID: task, ProjectID: sva.ProjectID, State: core.RunDone,
+					Attempt: 1, RequestedAt: at, EndedAt: at},
 				core.Ref{WorkspaceID: wsID, FromType: "block", FromID: rowID, FromScopeType: "doc", FromScopeID: from, ToType: "doc", ToID: target},
 			} {
 				if err := db.Insert(ctx, row); err != nil {
@@ -62,7 +73,7 @@ func TestRowsMadeInTheSameMillisecondComeInOneOrder(t *testing.T) {
 		for _, c := range []struct{ what, path, field, key string }{
 			{"tokens", "/tokens", "tokens", "id"},
 			{"links", "/list/links?task=SVA-1", "links", "id"},
-			{"sessions", "/list/sessions?task=SVA-1", "sessions", "id"},
+			{"runs", "/list/runs?task=SVA-1", "runs", "id"},
 			{"what mentions a page", "/docs/" + target, "mentioned_in", "from_id"},
 		} {
 			if got := listed(c.path, c.field, c.key); !slices.Equal(got, want) {

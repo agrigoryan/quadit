@@ -804,12 +804,12 @@ func (s *Server) identifyByToken(ctx context.Context, x *c, header string, now i
 	// those take no other token. Decided here, where every token is
 	// resolved, so that a route is closed to it unless it is one of them.
 	switch isComputers := t.Kind == core.TokenRunner; {
+	case t.Kind == core.TokenRun && !s.runRoutes[x.r.Pattern]:
+		return errForbidden("a run's token works only on the routes an agent works on")
 	case isComputers && !x.forComputer:
 		return errForbidden("a computer's token works only on the computer's own routes (/runner)")
 	case !isComputers && x.forComputer:
 		return errForbidden("this is a computer's own route: send the computer's token")
-	case t.Kind == core.TokenRun && !s.runRoutes[x.r.Pattern]:
-		return errForbidden("a run's token works only on the routes an agent works on")
 	}
 	if err := s.loadAccount(ctx, x, t.UserID, "this token's account is disabled"); err != nil {
 		return err

@@ -24,6 +24,7 @@ var notRowKinds = map[string]string{
 	"runners":        "GET /runners, to the person who owns the computer and to admins, and PUT /runner to the computer itself",
 	"accounts":       "with their computer (GET /runners)",
 	"runner_folders": "with their computer (GET /runners)",
+	"conversations":  "never read out: what a claim answers of the program's session (POST /runner/claim)",
 }
 
 // TestEveryWorkspaceTableIsARowKindOrSaysWhereItIsRead holds the list of

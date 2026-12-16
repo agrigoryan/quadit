@@ -437,7 +437,7 @@ func TestARunnerTokenOpensOnlyTheRunnerRoutes(t *testing.T) {
 			t.Errorf("%s is said to be open to anyone, and is no route", route)
 		}
 	}
-	if walked < 120 || opened != 3 {
+	if walked < 120 || opened != 9 {
 		t.Fatalf("walked %d routes, %d of them the computer's own", walked, opened)
 	}
 }

@@ -1,4 +1,4 @@
-# What agents are built against, surface 4.x. Lines are only ever added here.
+# What agents are built against, surface 5.x. Lines are only ever added here.
 api DELETE /api/v1/auth/identities/{id}
 api DELETE /api/v1/auth/passkeys/{id}
 api DELETE /api/v1/auth/sessions/{id}
@@ -63,6 +63,7 @@ api GET /api/v1/w/{workspace}/memory
 api GET /api/v1/w/{workspace}/my-work
 api GET /api/v1/w/{workspace}/projects/{key}/layout
 api GET /api/v1/w/{workspace}/render
+api GET /api/v1/w/{workspace}/runner/runs/{id}/watch
 api GET /api/v1/w/{workspace}/runners
 api GET /api/v1/w/{workspace}/search
 api GET /api/v1/w/{workspace}/secrets
@@ -70,6 +71,7 @@ api GET /api/v1/w/{workspace}/sources
 api GET /api/v1/w/{workspace}/tasks
 api GET /api/v1/w/{workspace}/tasks/{ref}
 api GET /api/v1/w/{workspace}/tasks/{ref}/context
+api GET /api/v1/w/{workspace}/tasks/{ref}/run-outlook
 api GET /api/v1/w/{workspace}/tokens
 api GET /desktop/finish
 api GET /f/{id}/{name}
@@ -118,6 +120,11 @@ api POST /api/v1/w/{workspace}/import
 api POST /api/v1/w/{workspace}/integrations/{id}/sync
 api POST /api/v1/w/{workspace}/invites
 api POST /api/v1/w/{workspace}/memory
+api POST /api/v1/w/{workspace}/runner/claim
+api POST /api/v1/w/{workspace}/runner/runs/{id}/accept
+api POST /api/v1/w/{workspace}/runner/runs/{id}/end
+api POST /api/v1/w/{workspace}/runner/runs/{id}/renew
+api POST /api/v1/w/{workspace}/runner/runs/{id}/steps
 api POST /api/v1/w/{workspace}/runners
 api POST /api/v1/w/{workspace}/runners/{id}/token
 api POST /api/v1/w/{workspace}/samples
@@ -232,8 +239,6 @@ change comment.create arg parent
 change comment.create arg parent optional
 change comment.create arg quote
 change comment.create arg quote optional
-change comment.create arg session
-change comment.create arg session optional
 change comment.create arg start
 change comment.create arg start optional
 change comment.create arg task
@@ -766,6 +771,8 @@ change rule.update arg match
 change rule.update arg match optional
 change rule.update arg name
 change rule.update arg name optional
+change run.stop
+change run.stop arg id
 change samples.add
 change samples.add arg agent
 change samples.add arg agent optional
@@ -798,55 +805,6 @@ change secret.set arg id optional
 change secret.set arg name
 change secret.set arg value
 change secret.set arg value optional
-change session.start
-change session.start arg folder
-change session.start arg folder optional
-change session.start arg id
-change session.start arg id optional
-change session.start arg instructions
-change session.start arg instructions optional
-change session.start arg item_seq
-change session.start arg item_seq optional
-change session.start arg machine_id
-change session.start arg machine_id optional
-change session.start arg machine_name
-change session.start arg machine_name optional
-change session.start arg program
-change session.start arg program optional
-change session.start arg program_session
-change session.start arg program_session optional
-change session.start arg reason
-change session.start arg reason optional
-change session.start arg state
-change session.start arg state optional
-change session.start arg task
-change session.start arg task optional
-change session.start arg title
-change session.start arg title optional
-change session.stop
-change session.stop arg id
-change session.update
-change session.update arg add_links
-change session.update arg add_links optional
-change session.update arg add_steps
-change session.update arg add_steps optional
-change session.update arg fresh
-change session.update arg fresh optional
-change session.update arg id
-change session.update arg items_through
-change session.update arg items_through optional
-change session.update arg program_session
-change session.update arg program_session optional
-change session.update arg reason
-change session.update arg reason optional
-change session.update arg resets_at
-change session.update arg resets_at optional
-change session.update arg state
-change session.update arg state optional
-change session.update arg summary
-change session.update arg summary optional
-change session.update arg title
-change session.update arg title optional
 change source.create
 change source.create arg authority
 change source.create arg authority optional

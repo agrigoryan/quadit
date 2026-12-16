@@ -959,7 +959,7 @@ func unzipped(t *testing.T, archive, prefix string) string {
 }
 
 // TestTheStartingCopyFillsItsLatestWithWhatTheCallerMaySee: the starting
-// copy brings the latest inbox items and agent sessions up to a number,
+// copy brings the latest inbox items and agent runs up to a number,
 // counted among those the caller may see: newer ones of a project they may
 // not read do not crowd out older ones of a project they may.
 func TestTheStartingCopyFillsItsLatestWithWhatTheCallerMaySee(t *testing.T) {
@@ -978,12 +978,22 @@ func TestTheStartingCopyFillsItsLatestWithWhatTheCallerMaySee(t *testing.T) {
 		ctx := context.Background()
 		db := st.In(me.Workspace.ID)
 		agent := s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Busy", "handle": "busy"})["ref"].(string)
+		convs := map[string]core.Conversation{}
+		for _, task := range []core.Task{sva1.Task, ops1.Task} {
+			convs[task.ID] = core.Conversation{ID: id.New(), Kind: core.ConversationTask, TaskID: task.ID, AgentID: agent, ProjectID: task.ProjectID,
+				SessionState: core.SessionNone, CreatedAt: 1}
+			if err := db.Insert(ctx, convs[task.ID]); err != nil {
+				t.Fatal(err)
+			}
+		}
 		// One of SVA, then more of OPS than the copy brings, each newer.
 		for i, taskID := range append([]string{sva1.Task.ID}, slices.Repeat([]string{ops1.Task.ID}, 301)...) {
 			at := time.Now().UnixMilli() + int64(i)
+			conv := convs[taskID]
 			for _, row := range []any{
 				core.Notification{ID: id.New(), UserID: me.Me.UserID, Seq: int64(1000 + i), Type: core.NoteComment, ActorID: agent, TaskID: taskID, CreatedAt: at},
-				core.AgentSession{ID: id.New(), AgentID: agent, TaskID: taskID, State: core.AgentSessionRunning, StartedAt: at},
+				core.Run{ID: id.New(), ConversationID: conv.ID, AgentID: agent, TaskID: taskID, ProjectID: conv.ProjectID, State: core.RunDone, Attempt: 1,
+					RequestedAt: at, EndedAt: at},
 			} {
 				if err := db.Insert(ctx, row); err != nil {
 					t.Fatal(err)
@@ -993,14 +1003,14 @@ func TestTheStartingCopyFillsItsLatestWithWhatTheCallerMaySee(t *testing.T) {
 		for who, token := range callers {
 			var got struct {
 				Notifications []core.Notification
-				Sessions      []core.AgentSession
+				Runs          []core.Run
 			}
 			s.call(t, nil, token, "GET", w+"/bootstrap", nil, 200, &got)
 			if who == "an admin's token limited to SVA" && !slices.ContainsFunc(got.Notifications, func(n core.Notification) bool { return n.TaskID == sva1.Task.ID }) {
 				t.Errorf("%s is not given its inbox item of SVA among the latest it may see (%d given)", who, len(got.Notifications))
 			}
-			if !slices.ContainsFunc(got.Sessions, func(session core.AgentSession) bool { return session.TaskID == sva1.Task.ID }) {
-				t.Errorf("%s is not given the session on SVA-1 among the latest it may see (%d given)", who, len(got.Sessions))
+			if !slices.ContainsFunc(got.Runs, func(run core.Run) bool { return run.TaskID == sva1.Task.ID }) {
+				t.Errorf("%s is not given the run on SVA-1 among the latest it may see (%d given)", who, len(got.Runs))
 			}
 		}
 	})

@@ -77,7 +77,6 @@ export interface Changes {
     attachments?: AttachArgs[];
     waiting_on?: string | null;
     waiting_on_note?: string;
-    session?: string;
   };
   "comment.delete": {
     id: string;
@@ -474,6 +473,9 @@ export interface Changes {
     match?: RuleMatch | null;
     action?: RuleAction | null;
   };
+  "run.stop": {
+    id: string;
+  };
   "samples.add": {
     agent?: string;
   };
@@ -497,36 +499,6 @@ export interface Changes {
     hosts?: string[] | null;
     agents?: string[] | null;
     env?: boolean | null;
-  };
-  "session.start": {
-    id?: string;
-    task?: string;
-    title?: string;
-    instructions?: string;
-    state?: string;
-    reason?: string;
-    program?: string;
-    program_session?: string;
-    machine_id?: string;
-    machine_name?: string;
-    folder?: string;
-    item_seq?: number;
-  };
-  "session.stop": {
-    id: string;
-  };
-  "session.update": {
-    id: string;
-    title?: string | null;
-    summary?: string | null;
-    state?: string | null;
-    add_steps?: unknown[];
-    add_links?: unknown[];
-    reason?: string | null;
-    program_session?: string | null;
-    fresh?: boolean;
-    items_through?: number | null;
-    resets_at?: number | null;
   };
   "source.create": {
     id?: string;

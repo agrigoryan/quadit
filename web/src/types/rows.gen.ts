@@ -17,6 +17,7 @@ export interface APIToken {
   kind: string;
   client_id?: string;
   runner_id?: string;
+  run_id?: string;
   created_by: string;
   created_at: number;
   expires_at?: number;
@@ -33,34 +34,6 @@ export interface Account {
   billing: string;
   held_until?: number;
   held_reason?: string;
-}
-
-export interface AgentSession {
-  id: string;
-  agent_id: string;
-  task_id?: string;
-  title?: string;
-  state: string;
-  summary?: string;
-  instructions?: string;
-  steps?: unknown;
-  links?: unknown;
-  started_at: number;
-  ended_at?: number;
-  updated_seq: number;
-  program?: string;
-  program_session?: string;
-  machine_id?: string;
-  machine_name?: string;
-  folder?: string;
-  reason?: string;
-  resets_at?: number;
-  item_seq?: number;
-  items_through?: number;
-  accepted_at?: number;
-  stop_requested_at?: number;
-  stop_requested_by?: string;
-  steps_dropped?: number;
 }
 
 export interface AppliedChange {
@@ -148,12 +121,28 @@ export interface Comment {
   body: string;
   quote?: string;
   detached_at?: number;
-  session_id?: string;
+  run_id?: string;
   created_at: number;
   edited_at?: number;
   created_seq: number;
   updated_seq: number;
   deleted_at?: number;
+}
+
+export interface Conversation {
+  id: string;
+  kind: string;
+  task_id: string;
+  agent_id: string;
+  project_id: string;
+  program?: string;
+  native_session?: string;
+  session_state: string;
+  runner_id?: string;
+  folder_label?: string;
+  generation: number;
+  created_at: number;
+  updated_seq: number;
 }
 
 export interface Cursor {
@@ -469,6 +458,8 @@ export interface Notification {
   read_at?: number;
   archived_at?: number;
   addressed?: boolean;
+  asked_by?: string;
+  run_id?: string;
 }
 
 export interface OAuthClient {
@@ -656,6 +647,41 @@ export interface RuleMatch {
   outcome?: string;
   to_category?: string;
   label_id?: string;
+}
+
+export interface Run {
+  id: string;
+  conversation_id: string;
+  agent_id: string;
+  task_id: string;
+  project_id: string;
+  state: string;
+  reason: string;
+  cause_seq?: number;
+  cause_type?: string;
+  by_agent: boolean;
+  asked_by?: string;
+  continues_run?: string;
+  generation: number;
+  runner_id?: string;
+  attempt: number;
+  program?: string;
+  program_session?: string;
+  changes: number;
+  requested_at: number;
+  claimed_at?: number;
+  accepted_at?: number;
+  ended_at?: number;
+  stop_requested_at?: number;
+  stop_requested_by?: string;
+  resets_at?: number;
+  machine_name?: string;
+  folder_label?: string;
+  steps?: unknown;
+  steps_dropped?: number;
+  summary?: string;
+  usage?: unknown;
+  updated_seq: number;
 }
 
 export interface Runner {

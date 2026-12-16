@@ -1,11 +1,10 @@
 package server_test
 
 import (
-	"context"
+	"strings"
 	"testing"
-	"time"
 
-	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
@@ -32,33 +31,38 @@ func (a twoAgents) task(t *testing.T) string {
 	return a.change(t, a.owner, "", "task.create", M{"project": "SVA", "title": "Boss fight", "assignee": "@claude"})["key"].(string)
 }
 
-// TestARunnersOpenRunCountsAsWorkWhileItIsOpen: a run Quadit's runner has
-// open makes its agent working however long it takes; a session an agent
-// recorded by hand stops counting after twelve hours.
-func TestARunnersOpenRunCountsAsWorkWhileItIsOpen(t *testing.T) {
+// TestARunUnderWayCountsAsWork: a run a computer has claimed makes its
+// agent working on the run's task, however long it takes; a run waiting in
+// the queue does not, nor one that ended.
+func TestARunUnderWayCountsAsWork(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		r := newTwoAgents(t, st)
 		key := r.task(t)
-		r.change(t, nil, r.claude, "session.start", M{"task": key, "state": "waiting", "program": "claude", "machine_id": "3f9c0a7d5e21b864",
-			"machine_name": "Aram's MacBook Pro", "folder": "~/devel/game", "item_seq": 1})
-		r.change(t, nil, r.codex, "session.start", M{"task": key, "title": "By hand"})
-		var tk core.Task
-		if err := st.Get(context.Background(), &tk, store.Eq("key", key)); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := st.Update(context.Background(), "agent_sessions", map[string]any{"started_at": time.Now().Add(-13 * time.Hour).UnixMilli()},
-			store.Eq("task_id", tk.ID)); err != nil {
-			t.Fatal(err)
-		}
-		var out struct {
-			Agents []struct{ Handle, State, Task string }
-		}
-		r.call(t, r.owner, "", "GET", w+"/agents", nil, 200, &out)
-		for _, a := range out.Agents {
-			if a.Handle == "@claude" && (a.State != "working" || a.Task != key) || a.Handle == "@codex" && a.State == "working" {
-				t.Errorf("%s is told %s on %q", a.Handle, a.State, a.Task)
+		working := func() map[string]string {
+			var out struct {
+				Agents []struct{ Handle, State, Task string }
 			}
+			r.call(t, r.owner, "", "GET", w+"/agents", nil, 200, &out)
+			states := map[string]string{}
+			for _, a := range out.Agents {
+				states[a.Handle] = a.State + " " + a.Task
+			}
+			return states
+		}
+		if got := working()["@claude"]; got == "working "+key {
+			t.Fatalf("a queued run counts as work: %s", got)
+		}
+		laptop := r.readyComputer(t, r.owner, "3f9c0a7d5e21b864", "SVA")
+		c := r.claimRun(t, laptop, 0)
+		if got := working(); got["@claude"] != "working "+key || strings.HasPrefix(got["@codex"], "working") {
+			t.Fatalf("with a run claimed: %v", got)
+		}
+		runs := w + "/runner/runs/" + c.Claim.Run.ID
+		r.call(t, nil, laptop, "POST", runs+"/accept", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "program_session": id.New()}, 200, nil)
+		r.call(t, nil, laptop, "POST", runs+"/end", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "state": "failed", "reason": "program_error"}, 200, nil)
+		if got := working()["@claude"]; strings.HasPrefix(got, "working") {
+			t.Fatalf("an ended run counts as work: %s", got)
 		}
 	})
 }

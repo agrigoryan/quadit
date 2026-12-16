@@ -482,7 +482,7 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 	do("view removed", "view.create", M{"name": "Removed view", "query": M{"open": true}})
 	change(owner, "", "view.delete", M{"id": rw.id("view removed")})
 
-	// Agents at work: sessions, resources and who holds them, watchers.
+	// Agents at work: runs, resources and who holds them, watchers.
 	do("resource gpu", "resource.create", M{"name": "gpu", "description": "the one render machine"})
 	do("resource staging", "resource.create", M{"name": "staging"})
 	do("resource gone", "resource.create", M{"name": "old-box"})
@@ -492,16 +492,19 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 	as(rw.artist, "claim gpu artist", "resource.acquire", M{"resource": "gpu", "task": "SVA-1", "note": "rendering the boss", "minutes": 24 * 60})
 	as(rw.ops, "claim staging ops", "resource.acquire", M{"resource": "staging", "task": "OPS-1", "minutes": 24 * 60})
 	as(rw.ops, "claim gpu ops", "resource.acquire", M{"resource": "gpu", "task": "OPS-2", "note": "after the artist", "minutes": 24 * 60})
-	as(rw.artist, "session artist", "session.start", M{"task": "SVA-1", "title": "Drawing the boss", "instructions": "four phases"})
-	change(nil, rw.artist, "session.update", M{"id": rw.id("session artist"), "summary": "two phases drawn",
-		"add_steps": []M{{"text": "sketched phase one"}}})
-	as(rw.ops, "session ops", "session.start", M{"task": "OPS-1", "title": "Rotating keys"})
-	as(rw.ops, "session ops ended", "session.start", M{"task": "OPS-2", "title": "Checking backups"})
-	change(nil, rw.ops, "session.update", M{"id": rw.id("session ops ended"), "state": "done", "summary": "all there"})
-	as(rw.ops, "session no task", "session.start", M{"title": "Looking around"})
-	// Quadit's runner runs @ops for OPS on a machine, and works on OPS-2.
-	as(rw.ops, "run ops", "session.start", M{"task": "OPS-2", "state": "waiting", "program": "codex", "machine_id": "3f9c0a7d5e21b864", "machine_name": "Ops box",
-		"folder": "~/ops", "item_seq": 1, "instructions": "#1 assigned"})
+	// Agents' runs: the owner's computer takes the runs the owner's words
+	// asked for; the first ends with a reply, the next runs on, the rest
+	// wait in the queue.
+	laptop := s.readyComputer(t, owner, "3f9c0a7d5e21b864", "SVA", "OPS")
+	if c := s.claimRun(t, laptop, 0); c != nil {
+		runs := w + "/runner/runs/" + c.Claim.Run.ID
+		s.call(t, nil, laptop, "POST", runs+"/accept", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "program_session": id.New()}, 200, nil)
+		s.call(t, nil, laptop, "POST", runs+"/steps", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "steps": []M{{"text": "sketched phase one"}}}, 200, nil)
+		s.call(t, nil, laptop, "POST", runs+"/end", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "state": "done", "final": "Two phases drawn."}, 200, nil)
+	}
+	if c := s.claimRun(t, laptop, 0); c != nil {
+		s.call(t, nil, laptop, "POST", w+"/runner/runs/"+c.Claim.Run.ID+"/accept", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "program_session": id.New()}, 200, nil)
+	}
 	change(nil, rw.artist, "task.take", M{"id": "SVA-1", "minutes": 24 * 60})
 	change(owner, "", "watch.set", M{"subject": "OPS-1"})
 	change(bea, "", "watch.set", M{"subject": "SVA-1"})
@@ -675,6 +678,7 @@ func (rw *richWorkspace) reads() []read {
 	}
 	add(inWS("/tasks/{ref}", "/tasks/"+id("task SVA-1"), "/tasks/"+id("task OPS-1"), "/tasks/SVA-1?since=150", "/tasks/OPS-1?since=0&compact=1", "/tasks/SVA-1?since=0&format=text",
 		"/tasks/SVA-1?max_chars=10", "/tasks/SVA-1?full=1&format=text", "/tasks/NOPE-1", "/tasks/SVA-999", "/tasks/nonsense")...)
+	add(inWS("/tasks/{ref}/run-outlook", "/tasks/SVA-1/run-outlook?agent=@artist", "/tasks/OPS-1/run-outlook?agent=@ops", "/tasks/SVA-1/run-outlook?agent=@nobody")...)
 	add(inWS("/tasks/{ref}/context", "/tasks/SVA-1/context", "/tasks/SVA-1/context?format=text", "/tasks/SVA-2/context", "/tasks/SVA-2/context?format=text",
 		"/tasks/OPS-2/context", "/tasks/OPS-2/context?format=text", "/tasks/SVA-3/context", "/tasks/SVA-5/context", "/tasks/SVA-6/context", "/tasks/SVA-6/context?format=text",
 		"/tasks/OPS-5/context", "/tasks/SVA-999/context")...)
@@ -705,12 +709,12 @@ func (rw *richWorkspace) reads() []read {
 	for _, name := range []string{"statuses", "labels", "epics", "cycles", "templates", "preferences", "webhooks", "integrations", "views", "members"} {
 		add(inWS("/list/{collection}", "/list/"+name+"?project=SVA", "/list/"+name+"?project=OPS")...)
 	}
-	for _, name := range []string{"claims", "sessions", "relations", "attachments", "links", "labels"} {
+	for _, name := range []string{"claims", "runs", "relations", "attachments", "links", "labels"} {
 		add(inWS("/list/{collection}", "/list/"+name+"?task=SVA-1", "/list/"+name+"?task=OPS-1")...)
 	}
 	add(inWS("/list/{collection}", "/list/nope", "/list/milestones?epic="+id("epic Boss fight"), "/list/milestones?epic="+id("epic Hardening"), "/list/milestones?epic="+id("epic Scrapped"),
 		"/list/labels?limit=2&offset=1", "/list/labels?since=10", "/list/labels?since=10&format=text", "/list/labels?fields=name", "/list/deliveries?webhook="+id("webhook comments"),
-		"/list/sessions?agent="+id("@ops"), "/list/claims?project=NOPE", "/list/links?task=NOPE-1")...)
+		"/list/runs?agent="+id("@ops"), "/list/claims?project=NOPE", "/list/links?task=NOPE-1")...)
 
 	// Pages.
 	add(inWS("/docs", "/docs", "/docs?format=text", "/docs?trash=1", "/docs?project=SVA", "/docs?project=OPS", "/docs?project=OPS&format=text", "/docs?project=NOPE",
@@ -771,12 +775,14 @@ var notRecorded = map[string]string{
 	"GET /api/v1/w/{ws}/events/stream": "recorded by its own reader (stream), which stops at the last event instead of waiting",
 	"GET /api/v1/w/{ws}/export":        "recorded by its own reader (export), which unpacks the archive",
 	"GET /licenses":                    "the same text for everyone, signed in or not, and checked by TestTheLicensesAreServed",
+	"GET /api/v1/w/{ws}/runner/runs/{id}/watch": "a computer's own, with its own token, which every other caller is refused (TestARunnerTokenOpensOnlyTheRunnerRoutes); " +
+		"what it answers is checked by TestARunGoesThroughTheRoutes",
 }
 
 // collectionNames are the lists /list/{collection} has, in the order they
 // are asked; everyGetRouteWasCalled holds them to the ones the server has.
 var collectionNames = []string{"members", "projects", "statuses", "labels", "epics", "milestones", "cycles", "templates", "preferences", "resources", "secrets", "claims",
-	"sessions", "relations", "attachments", "links", "webhooks", "deliveries", "rules", "integrations", "views", "emoji"}
+	"runs", "relations", "attachments", "links", "webhooks", "deliveries", "rules", "integrations", "views", "emoji"}
 
 func dayOffset(n int) string { return time.Now().UTC().AddDate(0, 0, n).Format("2006-01-02") }
 

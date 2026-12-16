@@ -273,7 +273,7 @@ func TestAPI(t *testing.T) {
 		}
 		var boot map[string]json.RawMessage
 		s.call(t, s.owner, "", "GET", w+"/bootstrap", nil, 200, &boot)
-		for _, k := range []string{"tasks", "members", "statuses", "claims", "sessions"} {
+		for _, k := range []string{"tasks", "members", "statuses", "claims", "runs"} {
 			if string(boot[k]) == "null" || len(boot[k]) == 0 {
 				t.Errorf("bootstrap %s = %s", k, boot[k])
 			}

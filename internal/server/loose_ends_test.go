@@ -243,10 +243,14 @@ func TestDashboardOfOneProjectShowsAgentsThere(t *testing.T) {
 		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@" + handle}, 201, &tok)
 		return tok.Token
 	}
-	artist, clerk := token("artist"), token("clerk")
-	s.change(t, nil, artist, "session.start", M{"task": "SVA-1", "title": "Drawing the boss"})
+	artist := token("artist")
+	// The artist's run on SVA-1, on the owner's computer.
+	laptop := s.readyComputer(t, s.owner, "0123456789abcdef", "SVA")
+	s.change(t, s.owner, "", "task.update", M{"id": "SVA-1", "assignee": "@artist"})
+	if s.claimRun(t, laptop, 0) == nil {
+		t.Fatal("no run of the artist's to claim")
+	}
 	s.change(t, nil, artist, "comment.create", M{"task": "SVA-1", "body": "Sketched."})
-	s.change(t, nil, clerk, "session.start", M{"title": "Tidying up"})
 
 	type agent struct {
 		Handle, State, Task, Doing string

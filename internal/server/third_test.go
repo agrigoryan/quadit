@@ -64,10 +64,10 @@ func TestThirdAuditFindings(t *testing.T) {
 		var f struct{ ID string }
 		s.call(t, s.owner, "", "POST", w+"/files?name=secret.txt", []byte("for SVA eyes"), 201, &f)
 		s.change(t, s.owner, "", "attachment.add", M{"task": "SVA-1", "file": f.ID})
-		do(wide, "session.start", M{"task": "SVA-1", "title": "Drawing the secret boss"}, 200)
+		s.change(t, s.owner, "", "task.update", M{"id": "SVA-1", "title": "Draw the secret boss"})
 		do(wide, "comment.create", M{"task": "SVA-1", "body": "On it."}, 200)
 		s.call(t, nil, narrow, "GET", "/api/v1/w/-/files/"+f.ID, nil, 404, nil)
-		for _, path := range []string{"/bootstrap", "/list/milestones", "/list/members", "/agents", "/dashboard", "/list/sessions"} {
+		for _, path := range []string{"/bootstrap", "/list/milestones", "/list/members", "/agents", "/dashboard", "/list/runs"} {
 			out := s.call(t, nil, narrow, "GET", "/api/v1/w/-"+path, nil, 200, nil)
 			for _, leak := range []string{"secret boss", "Alpha", "SVA-1"} {
 				if strings.Contains(out, leak) {
