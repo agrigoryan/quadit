@@ -36,7 +36,6 @@ const RUN = { key: "SVA-9", title: "Boss", line: "Not started: …", path: "/acm
 function summary(id: string, parts: Partial<DesktopSummary> = {}): DesktopSummary {
   return {
     workspace: { id, slug: id, name: id },
-    me: { name: "Ann", canCreateAgents: true },
     waiting: [],
     agents: [],
     projects: [],

@@ -11,7 +11,7 @@
 //     move, once the server before has had a few seconds to let go of it.
 //   - Its data is the folder `server` in the app's data folder, which the
 //     app never deletes; a folder with a database is simply used again.
-//   - It gets the login shell's PATH, as Connect does (quadit-cli.ts): an app
+//   - It gets the login shell's PATH (quadit-cli.ts): an app
 //     opened from the Dock has a short one, without git, ffmpeg or Chrome.
 //   - Its output goes to server.log in that folder. The log is started anew
 //     at a start when it has grown past a few megabytes, keeping the one
@@ -47,7 +47,7 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { closeSync, mkdirSync, openSync, readSync, renameSync, statSync, writeSync } from "node:fs";
 import { createConnection, createServer } from "node:net";
 import { join } from "node:path";
-import { withoutQuadit, withPath } from "@/main/child-guard";
+import { withoutQuadit, withPath } from "@/main/child-env";
 import type { Fetch } from "@/main/probe";
 import type { Settings } from "@/main/settings";
 import type { StoppedMark } from "@/main/stopped-mark";

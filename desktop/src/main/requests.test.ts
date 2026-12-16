@@ -2,10 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Requests } from "@/main/requests";
 import type { DesktopRequest, DesktopSummary } from "@/shared/bridge";
 
+const CAPTURE: DesktopRequest = { kind: "capture", project: null, what: "page", title: "Notes", body: "" };
+
 function summaryOf(workspace: string, requests: string[] = []): DesktopSummary {
   return {
     workspace: { id: workspace, slug: workspace, name: workspace },
-    me: { name: "Ann", canCreateAgents: true },
     waiting: [
       { title: "Ship?", detail: "", path: "/x", actions: requests.map((request) => ({ label: "Go", request })) },
     ],
@@ -47,9 +48,15 @@ describe("Requests", () => {
     page(1, "s1", "acme");
     page(2, "s1", "games");
     page(3, "s2", "acme");
-    const answer = requests.toWorkspace("s1", "acme", { kind: "revoke-token", token: "t1" });
+    const answer = requests.toWorkspace("s1", "acme", {
+      kind: "capture",
+      project: "SVA",
+      what: "task",
+      title: "One",
+      body: "",
+    });
     const message = lastTo(1);
-    expect(message?.request).toEqual({ kind: "revoke-token", token: "t1" });
+    expect(message?.request).toEqual({ kind: "capture", project: "SVA", what: "task", title: "One", body: "" });
     expect(sent.get(2)).toBeUndefined();
     expect(sent.get(3)).toBeUndefined();
     // Only the page it went to can answer it.
@@ -58,32 +65,19 @@ describe("Requests", () => {
     await expect(answer).resolves.toEqual({ ok: true, path: "/acme/t/SVA-1" });
   });
 
-  it("says which workspace one page shows, until it takes it back or goes", () => {
-    const { requests, page } = setUp();
-    page(1, "s1", "acme");
-    page(2, "s1", "games");
-    expect(requests.summaryOf(1)?.workspace.id).toBe("acme");
-    expect(requests.summaryOf(2)?.workspace.id).toBe("games");
-    expect(requests.summaryOf(3)).toBeNull();
-    requests.publish(1, "s1", null);
-    expect(requests.summaryOf(1)).toBeNull();
-    requests.forget(2);
-    expect(requests.summaryOf(2)).toBeNull();
-  });
-
   it("answers no when nobody published the workspace, the page does not listen, or went away", async () => {
     const { requests, page, alive } = setUp();
-    await expect(requests.toWorkspace("s1", "acme", { kind: "revoke-token", token: "t" })).resolves.toMatchObject({
+    await expect(requests.toWorkspace("s1", "acme", CAPTURE)).resolves.toMatchObject({
       ok: false,
     });
     page(1, "s1", "acme");
     requests.listen(1, "s1", false);
-    await expect(requests.toWorkspace("s1", "acme", { kind: "revoke-token", token: "t" })).resolves.toMatchObject({
+    await expect(requests.toWorkspace("s1", "acme", CAPTURE)).resolves.toMatchObject({
       ok: false,
     });
     requests.listen(1, "s1", true);
     alive.delete(1);
-    await expect(requests.toWorkspace("s1", "acme", { kind: "revoke-token", token: "t" })).resolves.toMatchObject({
+    await expect(requests.toWorkspace("s1", "acme", CAPTURE)).resolves.toMatchObject({
       ok: false,
     });
   });
@@ -91,7 +85,7 @@ describe("Requests", () => {
   it("gives up after 20 seconds, and when the page goes away meanwhile", async () => {
     const { requests, page } = setUp();
     page(1, "s1", "acme");
-    const late = requests.toWorkspace("s1", "acme", { kind: "revoke-token", token: "t" });
+    const late = requests.toWorkspace("s1", "acme", CAPTURE);
     vi.advanceTimersByTime(20_000);
     await expect(late).resolves.toEqual({
       ok: false,
@@ -99,7 +93,7 @@ describe("Requests", () => {
       unanswered: true,
     });
 
-    const pending = requests.toWorkspace("s1", "acme", { kind: "revoke-token", token: "t" });
+    const pending = requests.toWorkspace("s1", "acme", CAPTURE);
     requests.forget(1);
     await expect(pending).resolves.toMatchObject({ ok: false, unanswered: true });
     // Its summary went with it.
@@ -109,10 +103,10 @@ describe("Requests", () => {
   it("tells a page's own refusal from no answer, and a page cannot pass its refusal off as no answer", async () => {
     const { requests, page, lastTo } = setUp();
     page(1, "s1", "acme");
-    expect(await requests.toWorkspace("s1", "other", { kind: "revoke-token", token: "t" })).toMatchObject({
+    expect(await requests.toWorkspace("s1", "other", CAPTURE)).toMatchObject({
       unanswered: true,
     });
-    const answer = requests.toWorkspace("s1", "acme", { kind: "revoke-token", token: "t" });
+    const answer = requests.toWorkspace("s1", "acme", CAPTURE);
     requests.answer(1, { id: lastTo(1)?.id, outcome: { ok: false, message: "Refused.", unanswered: true } });
     expect(await answer).toEqual({ ok: false, message: "Refused." });
   });
@@ -120,7 +114,7 @@ describe("Requests", () => {
   it("holds a page's answer to the outcome's shape", async () => {
     const { requests, page, lastTo } = setUp();
     page(1, "s1", "acme");
-    const answer = requests.toWorkspace("s1", "acme", { kind: "revoke-token", token: "t" });
+    const answer = requests.toWorkspace("s1", "acme", CAPTURE);
     requests.answer(1, { id: lastTo(1)?.id, outcome: { ok: "sure" } });
     await expect(answer).resolves.toMatchObject({ ok: false });
   });

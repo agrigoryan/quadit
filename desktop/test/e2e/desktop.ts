@@ -124,13 +124,6 @@ export class Desktop {
     return this.pageOf(pathToFileURL(join(APP_DIR, "out/pages", file)).href);
   }
 
-  /** Has the app's next folder picker answer with `folder`, as a person choosing it (by default, cancelled). */
-  async chooseNextFolder(folder: string) {
-    await this.app.evaluate((_electron, chosen) => {
-      (globalThis as unknown as { e2e: { folders: string[] } }).e2e.folders.push(chosen);
-    }, folder);
-  }
-
   /** Has the app's next dialog answered with its button `index`, as a person pressing it (by default, its cancel button). */
   async answerNextDialog(index: number) {
     await this.app.evaluate((_electron, button) => {
@@ -236,7 +229,7 @@ export class Desktop {
     );
   }
 
-  /** The addresses of the app's own pages laid over the window of the server at `origin` (the sign-in bar, Connect agents…), shown or not. */
+  /** The addresses of the app's own pages laid over the window of the server at `origin` (the sign-in bar, the first run…), shown or not. */
   async overlays(origin: string): Promise<string[]> {
     return this.app.evaluate(({ BrowserWindow, WebContentsView }, wanted) => {
       const win = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith(wanted));
@@ -340,25 +333,17 @@ export function slowToStart(binary: string, seconds: number): string {
 }
 
 /**
- * A computer of the test's own for Connect: a home folder, a login shell
- * that says its PATH holds `bin`, and a quadit there that does what Connect
- * runs; with Claude Code's config folder in that home unless `claudeCode`
- * is false, when no agent tool is found there. Given to the app as HOME and
- * SHELL; nothing outside the test's folders is touched.
- *
- * With `quadit` (the run's real quadit), the stand-in quadit hands it every
- * other command (connect, listen, comment…), and a stand-in `claude` on the
- * PATH acts as a one-prompt tool (`claude -p PROMPT`): told "Connect to
- * Quadit CODE" it gives the code back. It also answers what quadit run asks
- * of a program before it runs it (`--version`, `auth status`: signed in).
- * Without it, the app finds no program to run Claude Code with.
+ * A computer of the test's own: a home folder, a login shell that says its
+ * PATH holds `bin`, and a quadit there that answers `quadit login --path`
+ * (what the app asks of the person's quadit: stopped-mark.ts keeps its mark
+ * beside the logins, in `configDir`). Given to the app as HOME and SHELL;
+ * nothing outside the test's folders is touched.
  */
-export function fakeComputer({ claudeCode = true, quadit = "" }: { claudeCode?: boolean; quadit?: string } = {}) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "quadit-desktop-connect-")));
+export function fakeComputer() {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "quadit-desktop-computer-")));
   const home = join(root, "home");
   const bin = join(root, "bin");
   mkdirSync(home, { recursive: true });
-  if (claudeCode) mkdirSync(join(home, ".claude"));
   mkdirSync(bin);
   const configDir = join(home, "Library", "Application Support", "quadit");
   const shell = join(root, "shell");
@@ -366,50 +351,12 @@ export function fakeComputer({ claudeCode = true, quadit = "" }: { claudeCode?: 
   writeFileSync(
     join(bin, "quadit"),
     `#!/bin/sh
-default='${join(configDir, "config.json")}'
-case "$1" in
-  version) echo "quadit 9.9.9 (agent surface 2.0)" ;;
-  skill) printf '# Quadit skill\\n' ;;
-  login)
-    if [ "$2" = "--path" ]; then echo "\${QUADIT_CONFIG:-$default}"; exit 0; fi
-    [ "$3" = "-" ] || exit 2
-    read -r token
-    config="\${QUADIT_CONFIG:-$default}"
-    mkdir -p "$(dirname "$config")"
-    # login --app PATH: the app's mark, as quadit writes it, for the server the app runs.
-    app=""
-    [ "$4" = "--app" ] && app=$(printf ',"app":{"path":"%s"}' "$5")
-    printf '{"url":"%s","token":"%s"%s}\\n' "$2" "$token" "$app" > "$config"
-    chmod 600 "$config" ;;
-${
-  quadit
-    ? `  *) exec '${quadit}' "$@" ;;
-`
-    : ""
-}esac
+[ "$1" = login ] && [ "$2" = --path ] && echo '${join(configDir, "config.json")}' && exit 0
+exit 2
 `,
   );
-  if (quadit) {
-    writeFileSync(
-      join(bin, "claude"),
-      `#!/bin/sh
-case "$1" in
-  --version) echo "2.1.331 (Claude Code)"; exit 0 ;;
-  auth) [ "$2" = "status" ] && exit 0 ;;
-  -p)
-    case "$2" in
-      "Connect to Quadit "*) line="\${2#Connect to Quadit }"; exec quadit connect "\${line%% *}" ;;
-    esac ;;
-esac
-exit 3
-`,
-    );
-    chmodSync(join(bin, "claude"), 0o755);
-  }
   chmodSync(shell, 0o755);
   chmodSync(join(bin, "quadit"), 0o755);
-  if (claudeCode)
-    writeFileSync(join(home, ".claude", "settings.json"), JSON.stringify({ permissions: { allow: ["Read"] } }));
   return { root, home, configDir, shell };
 }
 

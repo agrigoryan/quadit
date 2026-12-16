@@ -4,14 +4,10 @@ import { join } from "node:path";
 import type { WebContentsView } from "electron";
 import { describe, expect, it } from "vitest";
 import type { PageHandlers } from "@/main/app-pages";
-import { FirstConnect } from "@/main/first-connect";
 import { FirstRun } from "@/main/first-run";
 import { ServerStore } from "@/main/servers";
 import { Settings } from "@/main/settings";
-import type { DesktopOutcome, DesktopRequest } from "@/shared/bridge";
 import type { AddResult } from "@/shared/pages-api";
-
-const SAMPLES: DesktopOutcome = { ok: true, path: "/personal/projects/GS" };
 
 type SetUp = { ok: true; serverId: string; workspace: string | null } | { ok: false; error: string };
 
@@ -25,20 +21,17 @@ function held<T>(): { promise: Promise<T>; settle(value: T): void } {
 /**
  * A first run over stand-ins: the server list sets up with what `setUp`
  * gives and adds with what `add` gives; the windows record what they are
- * asked, a cover over no server giving the id "waiting-<n>"; the tools step
- * finds no tool, and the workspace's page answers the samples with `answer`.
- * The window of the server `covered`, when given, has another of the app's
- * pages over it: nothing more covers it.
+ * asked, a cover over no server giving the id "waiting-<n>". The window of
+ * the server `covered`, when given, has another of the app's pages over it:
+ * nothing more covers it.
  */
 function harness({
   setUp = () => Promise.resolve<SetUp>({ ok: false, error: "not asked for" }),
   add = () => Promise.resolve<AddResult>({ ok: false, error: "not asked for" }),
-  answer = SAMPLES,
   covered,
 }: {
   setUp?: () => Promise<SetUp>;
   add?: () => Promise<AddResult>;
-  answer?: DesktopOutcome;
   covered?: () => string;
 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "quadit-desktop-first-run-"));
@@ -49,7 +42,6 @@ function harness({
   const said: string[] = [];
   const setUps: (string | undefined)[] = [];
   const adds: (string | undefined)[] = [];
-  const asked: DesktopRequest[] = [];
   let views = 0;
   const firstRun = new FirstRun({
     pages: {
@@ -82,149 +74,63 @@ function harness({
         return { donor: serverId ? null : `waiting-${covers.length}` };
       },
       uncover: () => void said.push("uncover"),
-      openCoveredPath: async (serverId, path) => {
-        said.push(`show ${serverId} ${path}`);
-        return true;
-      },
       showAfresh: (serverId, path) => void said.push(`afresh ${serverId} ${path}`),
     },
-    toolsStep: (serverId, workspace) =>
-      new FirstConnect(
-        {
-          connections: {
-            state: async () => ({
-              at: null,
-              harnesses: [],
-              cli: {
-                found: "/bin/quadit",
-                version: "1",
-                linkInto: null,
-                profile: null,
-                pathFolder: null,
-                manual: null,
-              },
-              defaultLogin: [],
-              claudePlugin: false,
-            }),
-            planConnect: async () => ({ ok: false, error: "none" }),
-            applyConnect: async () => ({ ok: false, error: "none" }),
-            planDisconnect: async () => ({ ok: false, error: "none" }),
-            applyDisconnect: async () => ({ ok: false, error: "none" }),
-            dropPlans: () => {},
-          },
-          summaries: () => [
-            {
-              serverId,
-              listening: true,
-              summary: {
-                workspace: { id: "w1", slug: workspace, name: "Personal" },
-                me: { name: "Lou", canCreateAgents: true },
-                waiting: [],
-                agents: [],
-                projects: [],
-              },
-            },
-          ],
-          ask: async (_server, _workspace, request) => {
-            asked.push(request);
-            return answer;
-          },
-          sleep: async () => {},
-        },
-        serverId,
-        workspace,
-      ),
   });
   /** Calls the page's method `name` as the first run's page would. */
   const call = <K extends keyof PageHandlers>(name: K, ...args: unknown[]) =>
     (handlers[name] as (sender: unknown, ...rest: unknown[]) => unknown)({}, ...args);
-  return { firstRun, settings, store, covers, said, setUps, adds, asked, call };
+  return { firstRun, settings, store, covers, said, setUps, adds, call };
 }
 
 describe("FirstRun", () => {
-  it("starts the app on its very first start, and while a tools step is owed to a server still in the list", () => {
+  it("starts the app on its very first start only", () => {
     const { firstRun, settings, store } = harness();
     expect(firstRun.due()).toBe(true);
-    settings.change({ setupDone: true });
+    store.add("http://127.0.0.1:4780", "This computer", { handoff: 1, inset: 1 });
     expect(firstRun.due()).toBe(false);
-    const server = store.add("http://127.0.0.1:4780", "This computer", { handoff: 1, inset: 1 });
-    settings.change({ pendingFirstRun: { serverId: server.id, workspace: "personal", person: "Lou" } });
-    expect(firstRun.due()).toBe(true);
-    settings.change({ pendingFirstRun: { serverId: "gone", workspace: "personal", person: "Lou" } });
+    settings.change({ setupDone: true });
     expect(firstRun.due()).toBe(false);
   });
 
-  it("sets a new install up in the window made for it: the tools step is owed, its workspace loads, and the end shows the samples", async () => {
-    const { firstRun, settings, said, setUps, asked, call } = harness({
+  it("sets a new install up in the window made for it: its workspace loads under the page, whose going ends the first run", async () => {
+    const { firstRun, settings, said, setUps, call } = harness({
       setUp: async () => ({ ok: true, serverId: "waiting-1", workspace: "personal" }),
     });
     firstRun.show();
-    expect(await call("setUpHere", "Lou Local")).toEqual({ ok: true, next: "tools" });
+    expect(await call("setUpHere", "Lou Local")).toEqual({ ok: true });
     expect(setUps).toEqual(["waiting-1"]);
-    expect(settings.get().pendingFirstRun).toEqual({
-      serverId: "waiting-1",
-      workspace: "personal",
-      person: "Lou Local",
-    });
-    expect(await call("firstRunStep")).toEqual({ step: "tools", person: "Lou Local" });
-    expect(await call("finishFirstRun")).toEqual({ ok: true });
-    expect(asked).toEqual([{ kind: "samples" }]);
-    // The page goes once the window shows the samples.
+    expect(settings.get().setupDone).toBe(false);
     await call("endFirstRun");
-    expect(said).toEqual([
-      "cover new",
-      "afresh waiting-1 /personal",
-      "show waiting-1 /personal/projects/GS",
-      "uncover",
-    ]);
-    expect(settings.get()).toMatchObject({ setupDone: true, pendingFirstRun: null });
+    expect(said).toEqual(["cover new", "afresh waiting-1 /personal", "uncover"]);
+    expect(settings.get().setupDone).toBe(true);
   });
 
-  it("opens an install set up before (its data kept) on its workspace, with no tools step and no samples asked for", async () => {
-    const { firstRun, settings, said, asked, call } = harness({
+  it("opens an install set up before (its data kept) at its start", async () => {
+    const { firstRun, said, call } = harness({
       setUp: async () => ({ ok: true, serverId: "local", workspace: null }),
     });
     firstRun.show();
-    expect(await call("setUpHere", "Lou Local")).toEqual({ ok: true, next: "workspace" });
-    expect(settings.get().pendingFirstRun).toBeNull();
-    expect(await call("firstRunStep")).toEqual({ step: "welcome" });
-    expect(await call("finishFirstRun")).toMatchObject({ ok: false });
+    expect(await call("setUpHere", "Lou Local")).toEqual({ ok: true });
     await call("endFirstRun");
-    expect(asked).toEqual([]);
     expect(said).toEqual(["cover new", "afresh local /", "uncover"]);
   });
 
-  it("keeps the first run as it is when the end fails, for the person to try again", async () => {
-    const { firstRun, settings, said, call } = harness({
-      setUp: async () => ({ ok: true, serverId: "waiting-1", workspace: "personal" }),
-      answer: { ok: false, message: "The page does not take requests now." },
-    });
-    firstRun.show();
-    await call("setUpHere", "Lou Local");
-    expect(await call("finishFirstRun")).toMatchObject({ ok: false });
-    expect(said).not.toContain("uncover");
-    expect(settings.get().pendingFirstRun).not.toBeNull();
-  });
-
-  it("resumes an owed tools step at the next start, over that server's window", async () => {
-    const { firstRun, settings, store, said, call } = harness();
+  it("covers the window of the server on this computer when its set-up is unfinished", () => {
+    const { firstRun, store, said } = harness();
     const server = store.add("http://127.0.0.1:4780", "This computer", { handoff: 1, inset: 1 });
-    settings.change({ pendingFirstRun: { serverId: server.id, workspace: "personal", person: "Lou" } });
     firstRun.show();
     expect(said).toEqual([`cover ${server.id}`]);
-    expect(await call("firstRunStep")).toEqual({ step: "tools", person: "Lou" });
-    expect(await call("lookForTools")).toEqual({ tools: [], addsCommand: false });
   });
 
-  it("is not shown over a window another of the app's pages covers, and stays owed for the next showing", () => {
+  it("is not shown over a window another of the app's pages covers, and is shown at the next asking", () => {
     let id = "";
     const { firstRun, settings, store, said } = harness({ covered: () => id });
     const server = store.add("http://127.0.0.1:4780", "This computer", { handoff: 1, inset: 1 });
     id = server.id;
-    settings.change({ pendingFirstRun: { serverId: server.id, workspace: "personal", person: "Lou" } });
     firstRun.show();
     expect(said).toEqual([`front ${server.id}`, "uncover"]);
-    expect(settings.get().pendingFirstRun).not.toBeNull();
+    expect(settings.get().setupDone).toBe(false);
     id = "";
     firstRun.show();
     expect(said.at(-1)).toBe(`cover ${server.id}`);
@@ -238,7 +144,7 @@ describe("FirstRun", () => {
     expect(adds).toEqual([undefined]);
   });
 
-  it("lets a set-up a closed run began finish, but shows nothing of it, owes no tools step and begins none", async () => {
+  it("lets a set-up a closed run began finish, but shows nothing of it", async () => {
     const done = held<SetUp>();
     const { firstRun, settings, said, covers, call } = harness({ setUp: () => done.promise });
     firstRun.show();
@@ -247,7 +153,7 @@ describe("FirstRun", () => {
     done.settle({ ok: true, serverId: "waiting-1", workspace: "personal" });
     expect(await setting).toMatchObject({ ok: false });
     expect(said).toEqual(["cover new", "uncover"]);
-    expect(settings.get()).toMatchObject({ setupDone: true, pendingFirstRun: null });
+    expect(settings.get().setupDone).toBe(true);
   });
 
   it("never lets a closed run's late work end a newer run", async () => {
@@ -264,17 +170,5 @@ describe("FirstRun", () => {
     await adding;
     // One uncover: the first run's, when its window closed. The newer one is still shown.
     expect(said).toEqual(["cover new", "uncover", "cover new"]);
-  });
-
-  it("shows nothing for an end a closed run asked for", async () => {
-    const { firstRun, said, covers, call } = harness({
-      setUp: async () => ({ ok: true, serverId: "waiting-1", workspace: "personal" }),
-    });
-    firstRun.show();
-    await call("setUpHere", "Lou Local");
-    const finishing = call("finishFirstRun");
-    covers[0]?.closed();
-    expect(await finishing).toMatchObject({ ok: false });
-    expect(said.some((line) => line.startsWith("show "))).toBe(false);
   });
 });

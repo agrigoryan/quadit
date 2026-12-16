@@ -2,13 +2,10 @@
 // `make build` does, for each architecture the app is packaged for on this
 // system, into cli/<os>-<arch>/quadit (quadit.exe on Windows, <os> being
 // Go's name for it: windows), where electron-builder.config.cjs takes it
-// into the app's resources. The app uses it three ways: Connect
-// (src/main/connections.ts) puts it on the PATH as the command-line client
-// when the person has no quadit of their own, "Set up on this computer"
-// (src/main/local-server.ts) runs it as a server, which needs the web app,
-// and Run by Quadit runs `quadit run` with it (on Windows every program the
-// app holds starts under its `quadit guard`: src/main/child-guard.ts).
-// Needs Go and pnpm.
+// into the app's resources. "Set up on this computer"
+// (src/main/local-server.ts) runs it as a server, which needs the web app;
+// without a quadit of the person's own, the app asks it where the quadit
+// logins are (src/main/quadit-cli.ts). Needs Go and pnpm.
 //
 // Run: node scripts/cli.mjs (pnpm dist runs it).
 

@@ -3,8 +3,8 @@
 // put together: the servers (servers.ts), their windows
 // (server-windows.ts), what the windows' pages publish and are asked
 // (requests.ts), the first run (first-run.ts), the app's own pages
-// (app-pages.ts: the server list, setup, Connect agents, the menu-bar panel,
-// quick capture, the find bar: find-bar.ts), the browser sign-in
+// (app-pages.ts: the server list, setup, the menu-bar panel, quick capture,
+// the find bar: find-bar.ts), the browser sign-in
 // (handoff.ts), the menu-bar icon and its number (menu-bar.ts), the menu (menu.ts), the
 // update notice (updates.ts) and the server on this computer
 // (local-server.ts), which runs while the app does. Started with
@@ -12,50 +12,27 @@
 // running, it opens no window, as at login.
 
 import { execFile, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir, hostname, userInfo } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { userInfo } from "node:os";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import {
-  app,
-  BaseWindow,
-  BrowserWindow,
-  clipboard,
-  dialog,
-  Menu,
-  net,
-  powerMonitor,
-  shell,
-  type OpenDialogOptions,
-  type WebContents,
-  WebContentsView,
-  webContents,
-} from "electron";
+import { app, BrowserWindow, dialog, Menu, net, powerMonitor, shell, type WebContents, webContents } from "electron";
 import { accountName } from "@/main/account-name";
 import { AppPages } from "@/main/app-pages";
 import { Capture } from "@/main/capture";
-import { childStarter } from "@/main/child-guard";
-import { ConnectPage } from "@/main/connect-page";
-import { Connections } from "@/main/connections";
 import { deepLinkInArgs, parseDeepLink, SCHEME } from "@/main/deep-link";
 import { FindBars } from "@/main/find-bar";
-import { FirstConnect } from "@/main/first-connect";
 import { FirstRun } from "@/main/first-run";
 import { SignInFlows } from "@/main/handoff";
-import { HARNESSES } from "@/main/harnesses";
 import { ActivateAfterStart, coldStart, Quiet, secondStart, windowsToReopen } from "@/main/launch";
 import { LocalServer, loopbackPorts } from "@/main/local-server";
-import { localAgents } from "@/main/local-agents";
-import { appendLog } from "@/main/log-file";
 import { menuTemplate } from "@/main/menu";
 import { MenuBar } from "@/main/menu-bar";
 import { Panel } from "@/main/panel";
-import { loginShellPath, QuaditCli } from "@/main/quadit-cli";
+import { loginShellPath, loginsFolder } from "@/main/quadit-cli";
 import { QuitGuard } from "@/main/quit";
 import { Requests } from "@/main/requests";
-import { Runner } from "@/main/runner";
-import { SelfRuns } from "@/main/self-runs";
 import { ServerChecks } from "@/main/server-checks";
 import { ServerList } from "@/main/server-list";
 import { ServerWindows } from "@/main/server-windows";
@@ -64,7 +41,6 @@ import { Settings } from "@/main/settings";
 import { Setup } from "@/main/setup-page";
 import { StoppedMark } from "@/main/stopped-mark";
 import { refusedSwitches } from "@/main/switches";
-import { toolProgram } from "@/main/tool-program";
 import { isReleasePage, type Release, UpdateWatch } from "@/main/updates";
 import { BRIDGE_REQUEST } from "@/shared/bridge";
 
@@ -147,20 +123,7 @@ function start() {
   });
 
   const fetcher = (url: string, init?: RequestInit) => net.fetch(url, init);
-  // Every program the app holds besides its server starts this way: on Windows under the guard of the quadit it carries.
-  const startChild = childStarter(process.platform, localServerBinary);
   const checks = new ServerChecks(store, fetcher, (words) => quiet.say(() => void warn(words)));
-  const cli = new QuaditCli(bundledCli(), loginShellPath, {
-    home: homedir(),
-    shell: process.env.SHELL || "/bin/sh",
-    platform: process.platform,
-  });
-  // The folder of the quadit logins, as the quadit the person's agents run says (else the app's own).
-  const loginsFolder = async () => {
-    const look = await cli.look();
-    const binary = look.found?.path ?? cli.bundled;
-    return binary ? dirname(await cli.defaultConfig(binary)) : null;
-  };
   const local = new LocalServer({
     binary: localServerBinary(),
     dataDir: join(dataDir, "server"),
@@ -171,7 +134,7 @@ function start() {
     ports: loopbackPorts,
     env: process.env,
     shellPath: loginShellPath,
-    stopped: new StoppedMark(loginsFolder),
+    stopped: new StoppedMark(async () => loginsFolder(localServerBinary(), await loginShellPath(), process.platform)),
   });
   // Offered on macOS, for the installed app only: from source it would start the bare Electron.
   const loginItem =
@@ -225,13 +188,6 @@ function start() {
     changed: () => refreshMenu(),
     whenReachable: (serverId) =>
       serverId === list.localServer()?.id ? local.whenRunning() : Promise.resolve({ ok: true as const }),
-    openConnect: (serverId, focus) => connect.asked(serverId, focus),
-    localAgents: (serverId, workspaceId) =>
-      localAgents(
-        { connections, runner, log: (line) => appendLog(join(dataDir, "tools", "logs", "local-agents.log"), line) },
-        serverId,
-        workspaceId,
-      ),
     signInWithoutForm: (serverId, fetch) =>
       serverId === list.localServer()?.id ? local.signInOwner(fetch) : Promise.resolve(false),
     letUnload: (contents) => quitting.letGo(contents),
@@ -247,156 +203,13 @@ function start() {
   });
   const finds = new FindBars({ pages, windows });
   const capture = new Capture(pages, settings, requests);
-  const panel = new Panel(pages, requests, {
-    openCapture: () => capture.toggle(),
-    openAgent: (serverId, agent, intent) => connect.show(serverId, { agent, ...(intent ? { intent } : {}) }),
-  });
-  const connections = new Connections({
-    home: homedir(),
-    dataDir,
-    platform: process.platform,
-    hostName: hostname(),
-    cli,
-    summaries: () => requests.summaries(),
-    server: (id) => store.get(id),
-    serverAt: (origin) => store.byOrigin(origin)?.id ?? null,
-    // The running app itself, which the quadit command starts: an AppImage by its own file, not where it is mounted.
-    appFor: (id) => (id === list.localServer()?.id ? process.env.APPIMAGE || app.getPath("exe") : null),
-    ask: (serverId, workspaceId, request) => requests.toWorkspace(serverId, workspaceId, request),
-    // A code to give back, else a look at the tools.
-    connected: (key, code) => void (code ? selfRuns.prove(key, code) : selfRuns.sync()),
-    disconnected: (key) => selfRuns.disconnected(key),
-    removeRuns: (of) => runner.remove({ of }),
-    ownQuadit: localServerBinary,
-  });
-  // What the app runs by itself for the tools connected (desktop contract §11, third amendment): each tool's program
-  // on the login shell's PATH, else its desktop app's copy, run once to give its connect code back. Looked at again at
-  // each Connect, Disconnect, change of the server here and start.
-  //
-  // Whether a quadit login is the app's own server's: that server's address, and the app's mark (login --app). The
-  // tool runs with that file, so it decides, never the ledger.
-  const loginIsHere = (file: string): boolean => {
-    const origin = list.localServer() ? local.origin() : null;
-    try {
-      const saved = JSON.parse(readFileSync(file, "utf8")) as { url?: unknown; app?: unknown };
-      return !!origin && saved.url === origin && typeof saved.app === "object" && saved.app !== null;
-    } catch {
-      return false;
-    }
-  };
-  // Where the apps are installed, whose copies of a tool's program are looked for after the login shell's PATH.
-  const toolsWhere = (path: string[]) => ({
-    home: homedir(),
-    path,
-    applications: ["/Applications", join(homedir(), "Applications")],
-    platform: process.platform,
-  });
-  const selfRuns = new SelfRuns({
-    look: async () => {
-      const look = await cli.look();
-      const tools = (await connections.selfRunTools()).flatMap((tool) => {
-        const harness = HARNESSES.find((h) => h.id === tool.tool);
-        if (!harness) return [];
-        return [
-          {
-            key: tool.key,
-            tool: tool.tool,
-            name: harness.name,
-            program: toolProgram(harness, toolsWhere(look.path)),
-            oneShot: harness.oneShot ?? null,
-            login: tool.login,
-            quadit: { config: tool.config, workspace: tool.workspace },
-            workspace: tool.workspaceName,
-            here: loginIsHere(tool.login),
-            ran: tool.ran,
-            // Runs for the app's own server exist only while it runs as the app's child (never another program on its port).
-            serverRuns: local.state().kind === "running",
-          },
-        ];
-      });
-      return { tools, path: look.path.join(delimiter) };
-    },
-    start: startChild,
-    codeGivenBack: async (key) => {
-      const ref = connections.connectionOf(key);
-      return !!ref && (await connections.handshake(ref))?.state === "connected";
-    },
-    openCode: (key) => connections.waitingCodes().find((open) => open.key === key)?.code ?? null,
-    newCode: async (key) => {
-      const ref = connections.connectionOf(key);
-      if (ref) await connections.newCode(ref);
-    },
-    ran: (key) => connections.markRan(key),
-    dir: join(dataDir, "tools"),
-    env: process.env,
-    changed: () => pages.changed(),
-  });
-  // Quadit runs the agent for a task (agent-runs-contract.md §8.3): quadit run, as the quadit the app carries (the
-  // one it runs as its server: run from source, QUADIT_DESKTOP_QUADIT's), supervised while the app runs.
-  const runner = new Runner({
-    quadit: localServerBinary,
-    path: loginShellPath,
-    env: process.env,
-    home: homedir(),
-    start: startChild,
-    log: (line) => appendLog(join(dataDir, "tools", "logs", "quadit-run.log"), line),
-    changed: () => pages.changed(),
-  });
-  const connect = new ConnectPage({
-    pages,
-    connections,
-    windows,
-    isLocal: (serverId) => serverId === list.localServer()?.id,
-    target: (serverId) => {
-      const server = store.get(serverId);
-      const page = windows.pageOf(serverId);
-      if (!server) return null;
-      return { serverId, serverName: server.name, summary: page === undefined ? null : requests.summaryOf(page) };
-    },
-    copy: (text) => clipboard.writeText(text),
-    selfRuns,
-    showLog: async (path) => {
-      mkdirSync(dirname(path), { recursive: true });
-      if (!existsSync(path)) writeFileSync(path, "");
-      await shell.openPath(path);
-    },
-    showBackups: async () => {
-      mkdirSync(connections.backupsDir, { recursive: true });
-      await shell.openPath(connections.backupsDir);
-    },
-    runner,
-    programOf: async (id) => {
-      const harness = HARNESSES.find((h) => h.id === id);
-      return harness ? toolProgram(harness, toolsWhere((await cli.look()).path)) : null;
-    },
-    // A sheet of the window the page is laid over (as a view), else a dialog of its own.
-    pickFolder: async (sender) => {
-      const options: OpenDialogOptions = { properties: ["openDirectory", "createDirectory"] };
-      const win = BaseWindow.getAllWindows().find((w) =>
-        w.contentView.children.some((view) => view instanceof WebContentsView && view.webContents === sender),
-      );
-      const { canceled, filePaths } = win
-        ? await dialog.showOpenDialog(win, options)
-        : await dialog.showOpenDialog(options);
-      return canceled ? null : (filePaths[0] ?? null);
-    },
-    home: homedir(),
-  });
-  // The menu's Connect Agents… and setup's: over the server window in front, else one on screen, else the
-  // server on this computer's, else the first server's, made and shown; with no server, the list to add one.
-  const openConnect = () => {
-    const server =
-      windows.focused() ?? store.list().find((s) => windows.isShown(s.id)) ?? list.localServer() ?? store.list()[0];
-    if (server) connect.show(server.id);
-    else list.show();
-  };
+  const panel = new Panel(pages, requests, { openCapture: () => capture.toggle() });
   const setup = new Setup({
     pages,
     settings,
     shortcut: () => capture.shortcut(),
     applyShortcut: () => capture.applyShortcut(),
     signedIn: () => [...new Set(requests.summaries().map((s) => s.serverId))],
-    openConnect,
   });
   const run = promisify(execFile);
   const firstRun = new FirstRun({
@@ -405,17 +218,6 @@ function start() {
     store,
     list,
     windows,
-    toolsStep: (serverId, workspace) =>
-      new FirstConnect(
-        {
-          connections,
-          summaries: () => requests.summaries(),
-          ask: (server, workspaceId, request) => requests.toWorkspace(server, workspaceId, request),
-          sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
-        },
-        serverId,
-        workspace,
-      ),
     accountName: () =>
       accountName(process.platform, userInfo().username, async (command, args) => {
         const { stdout } = await run(command, args, { timeout: 5_000, windowsHide: true });
@@ -452,7 +254,6 @@ function start() {
           {
             showServerList: () => list.show(),
             showSetup: () => setup.show(),
-            showConnect: openConnect,
             quickCapture: () => capture.toggle(),
             togglePanel: () => panel.toggle(menuBar.trayBounds()),
             openServer: (id) => windows.show(id),
@@ -490,9 +291,6 @@ function start() {
       // it up, over its window, once the person has the app before them.
       quiet.say(() => void local.setupNeeded().then((needed) => needed && firstRun.show()));
     }
-    // Whatever it became (running, stopped on purpose, failed, its port taken), the tools' runs follow it: those
-    // the app never ran give their codes back.
-    void selfRuns.sync();
   });
   refreshMenu();
 
@@ -538,13 +336,7 @@ function start() {
   // and finishes on its own (local-server.ts). Only now that the windows
   // have closed: one may still keep the app (a page's beforeunload, during
   // an upload) after before-quit, and the server must not go under it.
-  app.on("will-quit", () => {
-    // Every program the app started for its tools stops with it (child-guard.ts), as its server does; quadit run ends
-    // the runs it started (Interrupted on their tasks: a comment continues them).
-    selfRuns.quit();
-    runner.quit();
-    local.stopWithoutWaiting();
-  });
+  app.on("will-quit", () => local.stopWithoutWaiting());
   // Server windows hide rather than close, so this only runs when quitting
   // or when the server list was the last window on Windows and Linux. With
   // a server on this computer the app stays, in the menu bar or the tray,
@@ -571,17 +363,6 @@ function start() {
   else if (!shown) list.show();
   // Servers upgrade and downgrade while the app is away: ask each again.
   void checks.checkAll();
-  // The app may have been updated, and its quadit with it: the skills Connect wrote follow, and a tool connected
-  // by a version from before is let use Quadit without asking, silently, in the background too. What is not done
-  // now (no quadit answered) is at the next start.
-  // Then a tool the app never ran gives its code back (a background start too), once the app's own server runs
-  // (local.onChange); a tool of another server never does.
-  void connections
-    .refresh()
-    .catch(() => {})
-    .then(() => selfRuns.sync());
-  // quadit run serves the projects registered on this computer for the agents' tasks, a background start too.
-  void runner.sync();
   if (watchingUpdates) updates.start();
   // Only now that the windows are made: making one can run the system's
   // event loop, which may hand in a link, and handled then it would make
@@ -604,22 +385,6 @@ async function offerToAdd(origin: string): Promise<boolean> {
     cancelId: 1,
   });
   return response === 0;
-}
-
-/**
- * The quadit command the app carries, which Connect puts on the PATH when
- * the person has none: the one packaged in its resources, or null without
- * one, and run as an AppImage, whose files are mounted only while it runs,
- * so a link to them would break when the app quits. Run from source,
- * QUADIT_DESKTOP_QUADIT's, as for its server (for tests and trying out). On
- * Windows the installer keeps the resources in the same folder across
- * updates (the place of the first install, which it reads back), so the
- * folder Connect adds to the PATH still holds quadit.exe after one.
- */
-function bundledCli(): string | null {
-  if (!app.isPackaged) return process.env.QUADIT_DESKTOP_QUADIT || null;
-  const path = packagedQuadit();
-  return !process.env.APPIMAGE && existsSync(path) ? path : null;
 }
 
 /**

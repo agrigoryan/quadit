@@ -1,27 +1,18 @@
 // The first run, as a person meets it (desktop contract §10): one window
 // from the first launch to the workspace. Welcome, a name, "Set up on this
-// computer", the tools step (looking, the tool found, what connecting it
-// changes, set up and waiting for the tool, Undo), Continue, and the
-// workspace on its sample tasks; or no tool found; or "Connect to a server
-// instead", as far as it goes without a browser. Every state is saved as a
-// picture in onboarding-screens/ (desktop.ts, SCREENS), in the order a
-// person sees them.
+// computer", and the workspace; or "Connect to a server instead", as far as
+// it goes without a browser. Every state is saved as a picture in
+// onboarding-screens/ (desktop.ts, SCREENS), in the order a person sees them.
 
-import { existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Desktop, expect, fakeComputer, screen, slowToStart, test } from "./desktop";
 
-/** The note the web app shows over the "Getting started" project's task list while its samples are there. */
-const SAMPLES_NOTE = "Three sample tasks to try Quadit with.";
-
-test("the first run sets Quadit up on this computer in one window, connects the tool found, and lands on the sample tasks", async ({
-  run,
-}) => {
+test("the first run sets Quadit up on this computer in one window and lands on the workspace", async ({ run }) => {
   // Two starts of the app, each waiting for its server.
   test.slow();
   const data = mkdtempSync(join(tmpdir(), "quadit-desktop-app-"));
-  // Claude Code is found on this computer, and the quadit command on its PATH.
   const computer = fakeComputer();
   const env = { QUADIT_DESKTOP_QUADIT: slowToStart(run.binary, 3), HOME: computer.home, SHELL: computer.shell };
   let desktop = await Desktop.launch(data, run, [], { env, firstStart: true });
@@ -45,108 +36,20 @@ test("the first run sets Quadit up on this computer in one window, connects the 
     await expect(first.getByText("Starting Quadit…")).toBeVisible();
     await screen(first, "03-starting.png");
 
-    // The tools step, in the same page: looking first, for at least about a second.
-    await expect(first.getByRole("heading", { level: 1, name: "Connect your AI tools" })).toBeVisible({
-      timeout: 30_000,
-    });
-    await expect(first.getByText("Looking on this computer…")).toBeVisible();
-    await screen(first, "04-looking.png");
-    const card = first.getByRole("article", { name: "Claude Code" });
-    await expect(card.getByText("Found on this computer")).toBeVisible();
-    await expect(first.getByText("Quadit found one on this computer.", { exact: false })).toBeVisible();
-    await expect(first.getByText("Not on this computer:")).toBeVisible();
-    await expect(first.getByRole("button", { name: "Skip for now" })).toBeVisible();
-    await expect(first.getByText("You can do this later from the Agents page.")).toBeVisible();
-    await screen(first, "05-tools-found.png");
-
-    // Under the page, the workspace the app made, signed in as the name given: no form, no browser.
+    // The first run goes once the server is set up, leaving the workspace the app made, signed in as the name given:
+    // no form, no browser.
+    await expect.poll(() => desktop.firstRunShown(), { timeout: 30_000 }).toBe(false);
     origin = await desktop.localOrigin();
     const page = await desktop.pageOf(origin);
     await expect(page).toHaveURL(new RegExp(`^${origin}/personal`), { timeout: 30_000 });
     const me = (await page.evaluate(async () => (await fetch("/api/v1/auth/me")).json())) as { user: { name: string } };
     expect(me.user.name).toBe("Lou Local");
     expect((await desktop.recorded()).opened).toEqual([]);
-    // Each side keeps its own: the server's page has the bridge and never the app pages' API; the first run's page
-    // has that API and never the bridge.
+    // The server's page has the bridge and never the app pages' API.
     expect(await page.evaluate(() => ["quaditDesktop" in window, "quaditPages" in window])).toEqual([true, false]);
-    expect(await first.evaluate(() => ["quaditDesktop" in window, "quaditPages" in window])).toEqual([false, true]);
-    // The workspace's page under the first run cannot lay Connect agents over it.
-    await page.evaluate(() => window.quaditDesktop?.openConnect?.());
-    // Nothing is to come: waited out, and checked.
-    await page.waitForTimeout(1_000);
-    expect(desktop.app.windows().some((p) => p.url().includes("/connect.html"))).toBe(false);
-
-    // What connecting changes, in plain words, before anything is changed.
-    const skill = join(computer.home, ".claude", "skills", "quadit", "SKILL.md");
-    await card.getByRole("button", { name: "See the files connecting Claude Code changes" }).click();
-    const sheet = first.getByRole("dialog", { name: "What connecting Claude Code changes" });
-    await expect(sheet.getByText("The Quadit skill", { exact: true })).toBeVisible();
-    await expect(sheet.getByText("A login for Claude Code", { exact: true })).toBeVisible();
-    await expect(sheet.getByText("~/.claude/skills/quadit/SKILL.md", { exact: true })).toBeVisible();
-    // The exact changes wait behind their own control.
-    await expect(sheet.getByText(skill, { exact: true })).toBeHidden();
-    expect(existsSync(skill)).toBe(false);
-    await screen(first, "06-see-the-files.png");
-    await sheet.getByText("Show the exact changes").click();
-    await expect(sheet.getByText(skill, { exact: true })).toBeVisible();
-    await sheet.getByRole("button", { name: "Close" }).first().click();
-    await expect(sheet).toBeHidden();
-
-    // Set up with nothing asked (the command and its skill, as an agent of the tool's own name). The app cannot run
-    // Claude Code here (no program for it on this computer), so it says why and waits for the line to be said in it
-    // (desktop contract §11).
-    await card.getByRole("button", { name: "Connect Claude Code" }).click();
-    await expect(
-      card.getByText(
-        "Quadit could not run Claude Code by itself (it was not found on this computer). Say this in Claude Code instead:",
-      ),
-    ).toBeVisible({ timeout: 20_000 });
-    await expect(card.getByText(/^Connect to Quadit \S{6} in \S.*$/)).toBeVisible();
-    await expect(card.getByText("Waiting for Claude Code…")).toBeVisible();
-    await expect(first.getByText("Joined just now")).toBeVisible();
-    // Set up is not connected: the step says so until the tool gives its code back.
-    await expect(first.getByText("1 set up", { exact: true })).toBeVisible();
-    await expect(first.getByText("Connect more later from the Agents page.")).toBeVisible();
-    await expect(first.getByRole("button", { name: "Skip for now" })).toBeHidden();
-    await screen(first, "07-set-up-waiting.png");
-    expect(existsSync(skill)).toBe(true);
-    const settings = JSON.parse(readFileSync(join(computer.home, ".claude", "settings.json"), "utf8")) as {
-      env?: { QUADIT_CONFIG?: string };
-      permissions?: { allow?: string[] };
-    };
-    expect(settings.env?.QUADIT_CONFIG).toBe(join(computer.configDir, "claude.json"));
-    // Connected, it may run quadit without asking: nothing to choose, and the card said so.
-    expect(settings.permissions?.allow).toEqual(["Read", "Bash(quadit:*)"]);
-    await expect(card.getByText(/and let Claude Code run quadit without asking/)).toBeVisible();
-    await expect(first.getByRole("checkbox")).toHaveCount(0);
-    const ledger = () =>
-      JSON.parse(readFileSync(join(data, "connections.json"), "utf8")) as {
-        harnesses: Record<string, { connections: { methods: string[]; agent: { handle: string } }[] }>;
-      };
-    expect(ledger().harnesses.claude?.connections).toMatchObject([
-      { methods: ["cli"], agent: { handle: "claude-code" } },
-    ]);
-
-    // Undo takes it all back, asking nothing; connected again, it is the same agent.
-    await card.getByRole("button", { name: "Undo Claude Code" }).click();
-    await expect(card.getByRole("button", { name: "Connect Claude Code" })).toBeVisible();
-    expect(existsSync(skill)).toBe(false);
-    expect(ledger().harnesses).toEqual({});
-    await card.getByRole("button", { name: "Connect Claude Code" }).click();
-    await expect(card.getByText(/^Connect to Quadit \S{6} in \S.*$/)).toBeVisible({ timeout: 20_000 });
-
-    // Continue (Enter), which never waits for the tool to give its code back: the sample tasks, the third Claude
-    // Code's, and the first run goes, leaving the workspace.
-    await first.keyboard.press("Enter");
-    await expect.poll(() => desktop.firstRunShown(), { timeout: 20_000 }).toBe(false);
-    await expect(page.getByText(SAMPLES_NOTE)).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByText("Say hello and tell Lou what you can do")).toBeVisible();
-    await expect(page.getByText(/is for Claude Code/)).toBeVisible();
-    await screen(page, "08-workspace.png");
+    await screen(page, "04-workspace.png");
     // Never another window: the one it began in.
     expect(await desktop.shownWindows()).toEqual([windowId]);
-    // Connect agents does not open by itself.
-    expect(desktop.app.windows().some((p) => p.url().includes("/connect.html"))).toBe(false);
   } finally {
     await desktop.close();
   }
@@ -157,144 +60,6 @@ test("the first run sets Quadit up on this computer in one window, connects the 
     const page = await desktop.pageOf(origin);
     await expect(page).toHaveURL(new RegExp(`^${origin}/personal`), { timeout: 30_000 });
     expect(await page.evaluate(async () => (await fetch("/api/v1/auth/me")).status)).toBe(200);
-    expect(desktop.firstRunShown()).toBe(false);
-    expect(desktop.app.windows().some((p) => p.url().includes("/connect.html"))).toBe(false);
-  } finally {
-    await desktop.close();
-  }
-});
-
-test("a tool the app can run gives its code back by itself in the first run, and its card then asks the person to have it listen", async ({
-  run,
-}) => {
-  test.slow();
-  const data = mkdtempSync(join(tmpdir(), "quadit-desktop-app-"));
-  const computer = fakeComputer({ quadit: run.binary });
-  const env = { QUADIT_DESKTOP_QUADIT: run.binary, HOME: computer.home, SHELL: computer.shell };
-  const desktop = await Desktop.launch(data, run, [], { env, firstStart: true });
-  try {
-    const first = await desktop.firstRun();
-    await first.getByLabel("Your name").fill("Lou Local");
-    await first.getByRole("button", { name: "Set up on this computer" }).click();
-    // Above the cards, the two steps to an agent that answers.
-    const steps = first.getByRole("region", { name: "To have an agent answer you in Quadit" });
-    const card = first.getByRole("article", { name: "Claude Code" });
-    await card.getByRole("button", { name: "Connect Claude Code" }).click({ timeout: 30_000 });
-    await expect(steps.locator("code")).toHaveText("listen to Quadit");
-    // No line to paste: the app ran the tool, which gave the code back; the server's word turns the card.
-    await expect(card.getByText("Connected", { exact: true })).toBeVisible({ timeout: 60_000 });
-    await expect(card.getByText(/^Connect to Quadit/)).toHaveCount(0);
-    // The app answers nothing by itself: the card's next step is the line to write in a chat of the tool, and Quadit
-    // offers to run it for a project (runs.spec.ts goes on from there).
-    const step = card.getByRole("group", { name: "Next: have Claude Code listen" });
-    await expect(step.locator("code")).toHaveText("listen to Quadit", { timeout: 20_000 });
-    await expect(card.getByRole("button", { name: "Run Claude Code by Quadit for a project" })).toBeVisible();
-    await screen(first, "07b-connected-by-itself.png");
-
-    await first.getByRole("button", { name: "Continue" }).click();
-    await expect.poll(() => desktop.firstRunShown(), { timeout: 20_000 }).toBe(false);
-    const origin = await desktop.localOrigin();
-    const page = await desktop.pageOf(origin);
-    await expect(page.getByText(/is for Claude Code/)).toBeVisible({ timeout: 20_000 });
-    // Under its task's comment box: nothing listens for it, and the line that has it listen. The workspace has one
-    // project (the samples): the line names no project, so the chat listens to everything and a project added later is
-    // heard; it names the workspace, which the web page always does (it cannot know which folders are tied to it).
-    await page.goto(`${origin}/personal/task/GS-3`);
-    await expect(
-      page.getByText(/is not listening\. To have it answer here, say “listen to Quadit in Personal” in Claude Code\./),
-    ).toBeVisible({ timeout: 20_000 });
-    await screen(page, "08b-not-listening.png");
-  } finally {
-    await desktop.close();
-  }
-});
-
-test("Continue waits for both tools when pressed during Connect both", async ({ run }) => {
-  const computer = fakeComputer();
-  mkdirSync(join(computer.home, ".codex"));
-  const data = mkdtempSync(join(tmpdir(), "quadit-desktop-app-"));
-  const env = { QUADIT_DESKTOP_QUADIT: run.binary, HOME: computer.home, SHELL: computer.shell };
-  const desktop = await Desktop.launch(data, run, [], { env, firstStart: true });
-  const token = Promise.withResolvers<void>();
-  try {
-    const first = await desktop.firstRun();
-    await first.getByRole("button", { name: "Set up on this computer" }).click();
-    const both = first.getByRole("button", { name: "Connect both (2)" });
-    await expect(both).toBeVisible();
-    const page = await desktop.pageOf(await desktop.localOrigin());
-    // Hold the first token until Continue has been pressed, then let the real server answer.
-    await page.route("**/tokens", async (route) => {
-      if (route.request().method() === "POST") await token.promise;
-      await route.continue();
-    });
-    const issuing = page.waitForRequest((req) => req.method() === "POST" && req.url().endsWith("/tokens"));
-    await both.click();
-    await issuing;
-    await first.getByRole("button", { name: "Continue" }).click();
-    token.resolve();
-    await expect.poll(() => desktop.firstRunShown(), { timeout: 20_000 }).toBe(false);
-    await expect(page.getByText(/is for Claude Code/)).toBeVisible();
-    const ledger = JSON.parse(readFileSync(join(data, "connections.json"), "utf8"));
-    expect(Object.keys(ledger.harnesses).sort()).toEqual(["claude", "codex"]);
-  } finally {
-    token.resolve();
-    await desktop.close();
-  }
-});
-
-test("set up on a computer where no agent tool is found, the tools step says so calmly, comes back after a quit, and Skip lands on the sample tasks", async ({
-  run,
-}) => {
-  // Two starts of the app, each waiting for its server.
-  test.slow();
-  const data = mkdtempSync(join(tmpdir(), "quadit-desktop-app-"));
-  const computer = fakeComputer({ claudeCode: false });
-  const env = { QUADIT_DESKTOP_QUADIT: run.binary, HOME: computer.home, SHELL: computer.shell };
-  let desktop = await Desktop.launch(data, run, [], { env, firstStart: true });
-  try {
-    const first = await desktop.firstRun();
-    await first.getByLabel("Your name").fill("Lou Local");
-    await first.getByRole("button", { name: "Set up on this computer" }).click();
-    await expect(first.getByText("No AI tools on this computer yet.", { exact: false })).toBeVisible({
-      timeout: 30_000,
-    });
-    await expect(first.getByRole("button", { name: "Look again" })).toBeVisible();
-    await expect(first.getByText("Your first agent")).toBeVisible();
-    await screen(first, "05b-tools-none-found.png");
-    // Looking again finds nothing new, and says so the same way.
-    await first.getByRole("button", { name: "Look again" }).click();
-    await expect(first.getByRole("button", { name: "Look again" })).toBeVisible();
-  } finally {
-    // Quit during the tools step: the account is made, and the step is owed.
-    await desktop.close();
-  }
-
-  desktop = await Desktop.launch(data, run, [], { env });
-  try {
-    // The next start resumes it, over the workspace's window, for the name given: not Welcome again.
-    const first = await desktop.firstRun();
-    await expect(first.getByRole("heading", { level: 1, name: "Connect your AI tools" })).toBeVisible({
-      timeout: 30_000,
-    });
-    await expect(first.getByText("No AI tools on this computer yet.", { exact: false })).toBeVisible();
-    await expect(first.getByText("Lou Local")).toBeVisible();
-    await expect(first.getByRole("heading", { level: 1, name: "Welcome to Quadit" })).toBeHidden();
-
-    await first.getByRole("button", { name: "Skip for now" }).click();
-    await expect.poll(() => desktop.firstRunShown(), { timeout: 20_000 }).toBe(false);
-    const page = await desktop.pageOf(await desktop.localOrigin());
-    // A freshly set-up install has its "Getting started" project: no empty workspace, no banner to make a first one.
-    await expect(page.getByText(SAMPLES_NOTE)).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByText("Create your first project")).toHaveCount(0);
-    expect(desktop.app.windows().some((p) => p.url().includes("/connect.html"))).toBe(false);
-  } finally {
-    await desktop.close();
-  }
-
-  // Skipped, it is over: the next start opens the workspace alone.
-  desktop = await Desktop.launch(data, run, [], { env });
-  try {
-    await desktop.pageOf(await desktop.localOrigin());
     expect(desktop.firstRunShown()).toBe(false);
   } finally {
     await desktop.close();
@@ -315,7 +80,7 @@ test("the first run connects to a server elsewhere, whose sign-in page its windo
     await expect(first.getByRole("button", { name: "Set up on this computer instead" })).toBeVisible();
     // The server built from this tree, which speaks this app's window (inset): the first run's window fits it.
     await first.getByLabel("Address").fill(run.direct);
-    await screen(first, "09-connect-to-a-server.png");
+    await screen(first, "05-connect-to-a-server.png");
     await first.getByRole("button", { name: "Add server" }).click();
 
     const page = await desktop.pageOf(run.direct);

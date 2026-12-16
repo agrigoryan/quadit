@@ -41,7 +41,6 @@ const noop = () => {};
 const actions = {
   showServerList: noop,
   showSetup: noop,
-  showConnect: noop,
   quickCapture: noop,
   togglePanel: noop,
   openServer: noop,

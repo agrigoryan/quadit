@@ -3,7 +3,7 @@
 // background when a request finds its server not running, unless the
 // person stopped that server from the app's menu. The sign between them is
 // an empty file, server-stopped, in the folder of the quadit logins (where
-// `quadit login --path` points, the folder Connect writes logins to): made
+// `quadit login --path` points): made
 // when the person stops the server, taken away whenever the app starts it.
 
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";

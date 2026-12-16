@@ -23,10 +23,6 @@ await Promise.all([
     platform: "node",
     format: "cjs",
     external: ["electron"],
-    // A package's ES module entry first: a UMD entry (jsonc-parser's) loads
-    // its parts with a require esbuild cannot follow, which the bundle would
-    // keep and which finds nothing in out/.
-    mainFields: ["module", "main"],
   }),
   build({
     ...common,
@@ -37,7 +33,6 @@ await Promise.all([
       "src/pages/find-bar.ts",
       "src/pages/connection-error.ts",
       "src/pages/setup.ts",
-      "src/pages/connect.ts",
       "src/pages/panel.ts",
       "src/pages/capture.ts",
     ],
@@ -47,18 +42,8 @@ await Promise.all([
   }),
 ]);
 
-const pages = [
-  "first-run",
-  "servers",
-  "sign-in-bar",
-  "find-bar",
-  "connection-error",
-  "setup",
-  "connect",
-  "panel",
-  "capture",
-];
-for (const file of [...pages.map((page) => `${page}.html`), "pages.css", "tools.css", "first-run.css"])
+const pages = ["first-run", "servers", "sign-in-bar", "find-bar", "connection-error", "setup", "panel", "capture"];
+for (const file of [...pages.map((page) => `${page}.html`), "pages.css", "first-run.css"])
   cpSync(`src/pages/${file}`, `out/pages/${file}`);
 cpSync("assets/icon.png", "out/pages/icon.png");
 // The still of the app on the first run's Welcome: the website's, carried in the app (no network).

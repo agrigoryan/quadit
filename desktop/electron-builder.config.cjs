@@ -24,8 +24,7 @@
 // scripts/cli.mjs into cli/ (pnpm dist runs it first); macOS signs it with
 // the app. On Windows the per-user installer puts the app in
 // %LOCALAPPDATA%\Programs\Quadit, and an update goes where the first
-// install went (its InstallLocation, which the installer reads back), so
-// the folder Connect adds to the person's PATH keeps its quadit.exe.
+// install went (its InstallLocation, which the installer reads back).
 //
 // Windows is signed only with a certificate of its own, WIN_CSC_LINK +
 // WIN_CSC_KEY_PASSWORD, and not at all without one: electron-builder would

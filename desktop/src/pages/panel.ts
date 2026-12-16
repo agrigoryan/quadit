@@ -1,7 +1,7 @@
 // The menu-bar panel (src/main/panel.ts), what a person opens it for, per
 // workspace a server's window shows: what waits on them first (questions
-// asked of them with their buttons, tasks that wait on them, runs of their
-// agents that need them; or that nothing does), then the runs open now with
+// asked of them with their buttons, tasks that wait on them, runs that need
+// them; or that nothing does), then the runs open now with
 // Stop where they may stop them, then the agents with the first line of
 // their card; and, under all, New task and Open Quadit. A button is carried
 // out by that workspace's own page; when it cannot be, the window opens
@@ -92,17 +92,10 @@ function workingNow(view: SummaryView, now: number): HTMLElement[] {
   return [make("h3", "Working now"), list(rows), ...more(working.more)];
 }
 
-/**
- * An agent, with the first line of its card; a click opens the Agents page,
- * or, for one not connected or that nothing hears, the app's sheet of it.
- */
+/** An agent, with the first line of its card; a click opens the Agents page. */
 function agent(view: SummaryView, a: DesktopSummary["agents"][number]): HTMLLIElement {
   const row = make("li", "", "item agent");
-  const open = () => {
-    if (a.reach === "not_connected") void api.openAgent(view.serverId, a.id, "connect");
-    else if (a.reach === "not_listening") void api.openAgent(view.serverId, a.id);
-    else void api.openPath(view.serverId, `/${view.summary.workspace.slug}/agents`);
-  };
+  const open = () => void api.openPath(view.serverId, `/${view.summary.workspace.slug}/agents`);
   const name = button("", open, "link", `${a.name} @${a.handle}`);
   name.append(document.createTextNode(a.name), " ", make("span", `@${a.handle}`, "handle"));
   const line = a.line

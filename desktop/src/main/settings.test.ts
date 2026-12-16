@@ -15,7 +15,6 @@ describe("Settings", () => {
       captureShortcut: true,
       lastCapture: null,
       localPort: null,
-      pendingFirstRun: null,
     };
     expect(new Settings(file()).get()).toEqual(defaults);
     const damaged = file();
@@ -39,12 +38,12 @@ describe("Settings", () => {
     }
   });
 
-  it("keeps a first run owed across restarts, and reads one that is not whole as none", () => {
+  it("reads past what it does not know, and leaves it out of the next write", () => {
     const path = file();
-    const pending = { serverId: "abc", workspace: "personal", person: "Lou" };
-    new Settings(path).change({ pendingFirstRun: pending });
-    expect(new Settings(path).get().pendingFirstRun).toEqual(pending);
-    writeFileSync(path, JSON.stringify({ pendingFirstRun: { serverId: "abc" } }));
-    expect(new Settings(path).get().pendingFirstRun).toBeNull();
+    writeFileSync(path, JSON.stringify({ setupDone: true, pendingFirstRun: { serverId: "abc" } }));
+    const settings = new Settings(path);
+    expect(settings.get()).toEqual({ setupDone: true, captureShortcut: true, lastCapture: null, localPort: null });
+    settings.change({ localPort: 4780 });
+    expect(JSON.parse(readFileSync(path, "utf8"))).not.toHaveProperty("pendingFirstRun");
   });
 });

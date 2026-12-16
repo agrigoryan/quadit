@@ -13,9 +13,7 @@
 import { contextBridge, ipcRenderer } from "electron";
 import {
   BRIDGE_LISTENING,
-  BRIDGE_LOCAL_AGENTS,
   BRIDGE_NOTIFY,
-  BRIDGE_OPEN_CONNECT,
   BRIDGE_OPEN_IN_BROWSER,
   BRIDGE_ORIGIN,
   BRIDGE_OUTCOME,
@@ -24,7 +22,6 @@ import {
   type DesktopNotification,
   type DesktopOutcome,
   type DesktopRequest,
-  type LocalAgent,
   notificationOf,
   outcomeOf,
   type QuaditDesktop,
@@ -90,24 +87,6 @@ if (typeof origin === "string" && origin && window.location.origin === origin) {
         ipcRenderer.send(BRIDGE_LISTENING, false);
       };
     },
-    // The app checks what it is sent (focusOf); a page's object is never handed on as it is.
-    openConnect(focus?: unknown) {
-      const { agent, intent, program } = (typeof focus === "object" && focus !== null ? focus : {}) as Record<
-        string,
-        unknown
-      >;
-      ipcRenderer.send(
-        BRIDGE_OPEN_CONNECT,
-        typeof agent === "string"
-          ? {
-              agent,
-              ...(typeof intent === "string" ? { intent } : {}),
-              ...(typeof program === "string" ? { program } : {}),
-            }
-          : null,
-      );
-    },
-    localAgents: () => ipcRenderer.invoke(BRIDGE_LOCAL_AGENTS) as Promise<LocalAgent[]>,
     openInBrowser(path: unknown) {
       ipcRenderer.send(BRIDGE_OPEN_IN_BROWSER, String(path));
     },

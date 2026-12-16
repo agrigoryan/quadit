@@ -34,7 +34,6 @@ export interface MenuState {
 export interface MenuActions {
   showServerList(): void;
   showSetup(): void;
-  showConnect(): void;
   quickCapture(): void;
   togglePanel(): void;
   openServer(serverId: string): void;
@@ -147,7 +146,6 @@ export function menuTemplate(state: MenuState, actions: MenuActions): MenuItemCo
       { type: "separator" },
       // The key is the global one quick capture takes itself (capture.ts), so it is not given here.
       { id: "quick-capture", label: "Quick Capture…", click: () => actions.quickCapture() },
-      { id: "connect", label: "Connect Agents…", click: () => actions.showConnect() },
       ...(mac ? [] : [setup]),
       { type: "separator" },
       { label: "Sign In with Browser…", enabled: state.serverInFront, click: () => actions.signInInFront() },

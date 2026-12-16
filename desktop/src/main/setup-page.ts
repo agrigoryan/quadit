@@ -1,8 +1,7 @@
 // The setup page and the settings it shows (settings.ts): at the first
 // start, and again from the app menu (Set Up Quadit…). Setup walks through
-// adding a server, signing in, notifications, connecting agents and the
-// quick-capture key; every step can be skipped, and each shows where it
-// stands.
+// adding a server, signing in, notifications and the quick-capture key;
+// every step can be skipped, and each shows where it stands.
 
 import { app, type BrowserWindow, Notification, shell } from "electron";
 import type { AppPages } from "@/main/app-pages";
@@ -18,7 +17,6 @@ export interface SetupParts {
   applyShortcut(): void;
   /** The servers a window has shown a workspace of. */
   signedIn(): string[];
-  openConnect(): void;
 }
 
 export class Setup {
@@ -48,7 +46,6 @@ export class Setup {
         await shell.openExternal(address);
         return true;
       },
-      openConnect: () => parts.openConnect(),
     });
   }
 

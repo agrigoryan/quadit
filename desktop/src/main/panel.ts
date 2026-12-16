@@ -21,8 +21,6 @@ const JUST_HIDDEN_MS = 300;
 export interface PanelParts {
   /** Opens quick capture (capture.ts). */
   openCapture(): void;
-  /** Opens Connect agents over the server's window at one agent, for connecting it when asked. */
-  openAgent(serverId: string, agent: string, intent: "connect" | null): void;
 }
 
 export class Panel {
@@ -50,10 +48,6 @@ export class Panel {
       openCapture: () => {
         this.win?.hide();
         parts.openCapture();
-      },
-      openAgent: (_sender, serverId, agent, intent) => {
-        this.win?.hide();
-        parts.openAgent(String(serverId), String(agent), intent === "connect" ? "connect" : null);
       },
     });
   }

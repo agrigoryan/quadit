@@ -8,9 +8,9 @@
 // so its page keeps receiving the live feed and its notifications and badge
 // keep coming, the way chat apps behave. Quitting the app really closes it.
 //
-// The app's own pages that belong to a window are laid over it (cover), in a
-// view of their own: the first run (first-run.ts, desktop contract §10) and
-// Connect agents (connect-page.ts, §11). The first run happens in one window
+// The app's own page that belongs to a window is laid over it (cover), in a
+// view of its own: the first run (first-run.ts, desktop contract §10). It
+// happens in one window
 // from the first launch to the workspace, before its server is known. With
 // no server yet, the window is made for the server about to be added, with
 // an id of its own, and loads nothing; the server added with that id (cover
@@ -48,8 +48,7 @@
 //     its server's origin at each load), and each message on it is checked
 //     again here against the frame that sent it; what a page
 //     publishes and answers goes to Requests (requests.ts), and goes with
-//     the page; its ask to open Connect agents lays that app page over its
-//     window, at most once a second (open-connect.ts).
+//     the page.
 
 import {
   BrowserWindow,
@@ -68,7 +67,6 @@ import { AppSignIn } from "@/main/app-sign-in";
 import { ConnectionErrors } from "@/main/connection-error";
 import { giveContextMenu } from "@/main/context-menu";
 import { NoticeGate } from "@/main/notices";
-import { OpenConnect } from "@/main/open-connect";
 import { PendingLoads } from "@/main/pending-loads";
 import { HANDOFF_HEADER } from "@/main/handoff";
 import { appPage, browserAddress, isHandoffPage, isOwnPage } from "@/main/origins";
@@ -79,11 +77,7 @@ import { FIRST_RUN_SPEAKS, type Frame, frameFor } from "@/main/window-frame";
 import {
   BRIDGE_LISTENING,
   BRIDGE_NOTIFY,
-  BRIDGE_LOCAL_AGENTS,
-  BRIDGE_OPEN_CONNECT,
   BRIDGE_OPEN_IN_BROWSER,
-  type ConnectFocus,
-  type LocalAgent,
   BRIDGE_ORIGIN,
   BRIDGE_OUTCOME,
   BRIDGE_PUBLISH,
@@ -139,10 +133,6 @@ export interface WindowsSetup {
   signInWithoutForm(serverId: string, fetch: Fetch): Promise<boolean>;
   /** Whether a server's window, its session reached through `fetch`, is signed in, where the app can ask (as for signInWithoutForm). */
   isSignedIn(serverId: string, fetch: Fetch): Promise<boolean>;
-  /** A server's page asked for Connect agents over its window (open-connect.ts), at `focus`; connect-page.ts decides. */
-  openConnect(serverId: string, focus: ConnectFocus | null): void;
-  /** The tools on this computer that work as agents of that server's workspace (local-agents.ts). */
-  localAgents(serverId: string, workspaceId: string): Promise<LocalAgent[]>;
   /**
    * A server's page (`contents`) holds on to itself as it would be unloaded
    * (its beforeunload: an upload under way): whether it is let go
@@ -200,21 +190,11 @@ export class ServerWindows {
       const serverId = this.owners.get(event.sender.id);
       event.returnValue = (serverId && this.store.get(serverId)?.origin) || "";
     });
-    const connectAsks = new OpenConnect((serverId, focus) => setup.openConnect(serverId, focus));
-    ipcMain.on(BRIDGE_OPEN_CONNECT, (event, raw: unknown) =>
-      connectAsks.asked(this.bridgeSender(event)?.id ?? null, raw),
-    );
     // A page of the asking page's own server's web app, and nothing else, opens in the browser.
     ipcMain.on(BRIDGE_OPEN_IN_BROWSER, (event, raw: unknown) => {
       const server = this.bridgeSender(event);
       const address = server && typeof raw === "string" ? appPage(server.origin, raw) : null;
       if (address) void shell.openExternal(address);
-    });
-    // Only of the asking page's own server, and of the workspace it published: nothing of another's.
-    ipcMain.handle(BRIDGE_LOCAL_AGENTS, async (event) => {
-      const server = this.bridgeSender(event);
-      const workspace = server && setup.requests.summaryOf(event.sender.id)?.workspace.id;
-      return server && workspace ? setup.localAgents(server.id, workspace) : [];
     });
     this.appSignIn = new AppSignIn({
       signIn: (serverId) => setup.signInWithoutForm(serverId, this.fetcher(serverId)),
@@ -260,20 +240,6 @@ export class ServerWindows {
     if (win.isMinimized()) win.restore();
     win.show();
     win.focus();
-  }
-
-  /** Navigates the workspace that answered the tools step, while it is still under the cover. */
-  async openCoveredPath(serverId: string, path: string): Promise<boolean> {
-    const win = this.windows.get(serverId);
-    const server = this.store.get(serverId);
-    if (!win || !this.covers.has(win) || !server) return false;
-    const target = appPage(server.origin, path);
-    if (!target || !isOwnPage(win.webContents.getURL(), server.origin) || win.webContents.isLoadingMainFrame())
-      return false;
-    return this.pushPath(win.webContents, target).then(
-      (url) => url === target,
-      () => false,
-    );
   }
 
   /**
@@ -352,12 +318,6 @@ export class ServerWindows {
     return this.windows.get(serverId)?.isVisible() ?? false;
   }
 
-  /** Whether one of the app's pages covers the server's window (cover). */
-  isCovered(serverId: string): boolean {
-    const win = this.windows.get(serverId);
-    return !!win && this.covers.has(win);
-  }
-
   /**
    * The window in front when it shows a server's page with none of the app's
    * pages over it (cover, or the page that says it could not be loaded): the
@@ -380,11 +340,6 @@ export class ServerWindows {
   /** Calls `listener` with a server's window whenever its size, or what topTaken says of it, may have changed. */
   onTopTaken(listener: (win: BrowserWindow) => void) {
     this.topChanged = listener;
-  }
-
-  /** The web contents id of a server's window's own page (what it publishes is known by it: requests.ts); undefined without a window. */
-  pageOf(serverId: string): number | undefined {
-    return this.windows.get(serverId)?.webContents.id;
   }
 
   /**

@@ -1,4 +1,4 @@
-// The setup page (src/main/setup-page.ts): five steps, each showing
+// The setup page (src/main/setup-page.ts): four steps, each showing
 // where it stands and each skippable.
 
 import { button, element, make } from "@/pages/dom";
@@ -83,7 +83,6 @@ settingsButton.addEventListener("click", () => {
     }
   });
 });
-element("connect").addEventListener("click", () => void api.openConnect());
 shortcut.addEventListener("change", () => void api.saveSetup({ captureShortcut: shortcut.checked }).then(showState));
 element("done").addEventListener("click", () => window.close());
 

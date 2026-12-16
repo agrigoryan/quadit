@@ -3,24 +3,18 @@
 // carries) on a data folder in its own, makes its owner itself and signs
 // its window in without a form whenever it has no session there, and has
 // the server stop when it quits. The first run's own way there is
-// onboarding.spec.ts; here it is reached from the server list, and its
-// tools step finds nothing and is skipped.
+// onboarding.spec.ts; here it is reached from the server list.
 
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
-import { BRIDGE_REQUEST } from "../../src/shared/bridge";
 import { Desktop, expect, fakeComputer, slowToStart, test } from "./desktop";
 
-/**
- * The app's environment for running `binary` as its server, on a computer
- * of the test's own where no agent tool is found: the first run's tools
- * step offers nothing, whatever the machine running the suite has installed.
- */
+/** The app's environment for running `binary` as its server, on a computer of the test's own. */
 function serverEnv(binary: string): Record<string, string> {
-  const computer = fakeComputer({ claudeCode: false });
+  const computer = fakeComputer();
   return { QUADIT_DESKTOP_QUADIT: binary, HOME: computer.home, SHELL: computer.shell };
 }
 
@@ -75,8 +69,7 @@ http
 
 /**
  * Sets Quadit up on this computer from the server list, through the first
- * run, which it skips past once its tools step shows, and gives the server's
- * address and its window on the workspace's sample tasks.
+ * run, and gives the server's address and its window on the workspace.
  */
 async function setUpFromTheList(desktop: Desktop): Promise<{ origin: string; page: Page }> {
   const list = await desktop.serverList();
@@ -84,11 +77,10 @@ async function setUpFromTheList(desktop: Desktop): Promise<{ origin: string; pag
   const first = await desktop.firstRun();
   await first.getByLabel("Your name").fill("Lou Local");
   await first.getByRole("button", { name: "Set up on this computer" }).click();
-  await first.getByRole("button", { name: "Continue" }).click({ timeout: 30_000 });
-  await expect.poll(() => desktop.firstRunShown(), { timeout: 20_000 }).toBe(false);
+  await expect.poll(() => desktop.firstRunShown(), { timeout: 30_000 }).toBe(false);
   const origin = await desktop.localOrigin();
   const page = await desktop.pageOf(origin);
-  await expect(page.getByText("Three sample tasks to try Quadit with.")).toBeVisible({ timeout: 30_000 });
+  await expect(page).toHaveURL(new RegExp(`^${origin}/personal`), { timeout: 30_000 });
   return { origin, page };
 }
 
@@ -197,7 +189,7 @@ test("the window of the server on this computer is signed in by the app whenever
   }
 });
 
-test("set up again on the data it kept, the first run opens the workspace at once: the install is not new, so no tools step and no samples", async ({
+test("set up again on the data it kept, the first run opens the workspace that was there, signed in as the account it kept", async ({
   run,
 }) => {
   // Two set-ups, each waiting for the server.
@@ -205,19 +197,7 @@ test("set up again on the data it kept, the first run opens the workspace at onc
   const data = mkdtempSync(join(tmpdir(), "quadit-desktop-app-"));
   const desktop = await Desktop.launch(data, run, [], { env: serverEnv(run.binary) });
   try {
-    const samples = await desktop.app.evaluateHandle(({ app }, channel) => {
-      const requests: string[] = [];
-      app.on("web-contents-created", (_event, contents) => {
-        const send = contents.send.bind(contents);
-        contents.send = (name, ...args) => {
-          if (name === channel && args[0]?.request?.kind === "samples") requests.push(contents.getURL());
-          send(name, ...args);
-        };
-      });
-      return requests;
-    }, BRIDGE_REQUEST);
     const { origin } = await setUpFromTheList(desktop);
-    expect(await samples.jsonValue()).toHaveLength(1);
     // Removed from the list: the server stops, and its data stays.
     await desktop.chooseMenuItem("servers");
     const list = await desktop.serverList();
@@ -230,13 +210,12 @@ test("set up again on the data it kept, the first run opens the workspace at onc
     const first = await desktop.firstRun();
     await first.getByLabel("Your name").fill("Lou Again");
     await first.getByRole("button", { name: "Set up on this computer" }).click();
-    // No tools step: the first run goes once the app has signed in, leaving the workspace that was there.
+    // The first run goes once the app has signed in, leaving the workspace that was there.
     await expect.poll(() => desktop.firstRunShown(), { timeout: 30_000 }).toBe(false);
     const page = await desktop.pageOf(origin);
     await expect(page).toHaveURL(new RegExp(`^${origin}/personal`), { timeout: 30_000 });
     const me = (await page.evaluate(async () => (await fetch("/api/v1/auth/me")).json())) as { user: { name: string } };
     await expect(page.getByRole("heading", { level: 1, name: "My work" })).toBeVisible();
-    expect(await samples.jsonValue()).toHaveLength(1);
     // The account it kept, not a new one.
     expect(me.user.name).toBe("Lou Local");
   } finally {
@@ -321,10 +300,9 @@ test("quit before its set-up was finished, the server on this computer offers th
     const first = await desktop.firstRun();
     await first.getByLabel("Your name").fill("Lou Later");
     await first.getByRole("button", { name: "Set up on this computer" }).click();
-    await first.getByRole("button", { name: "Continue" }).click({ timeout: 30_000 });
-    await expect.poll(() => desktop.firstRunShown(), { timeout: 20_000 }).toBe(false);
+    await expect.poll(() => desktop.firstRunShown(), { timeout: 30_000 }).toBe(false);
     const page = await desktop.pageOf(origin);
-    await expect(page.getByText("Three sample tasks to try Quadit with.")).toBeVisible({ timeout: 30_000 });
+    await expect(page).toHaveURL(new RegExp(`^${origin}/personal`), { timeout: 30_000 });
     const me = (await page.evaluate(async () => (await fetch("/api/v1/auth/me")).json())) as { user: { name: string } };
     expect(me.user.name).toBe("Lou Later");
   } finally {
@@ -338,7 +316,7 @@ test("started with --background by the quadit command, the app shows no window a
   // Three starts of the app, each waiting for its server.
   test.slow();
   const data = mkdtempSync(join(tmpdir(), "quadit-desktop-app-"));
-  const computer = fakeComputer({ claudeCode: false });
+  const computer = fakeComputer();
   const env = { QUADIT_DESKTOP_QUADIT: run.binary, HOME: computer.home, SHELL: computer.shell };
   // The sign of a stop on purpose, beside the quadit logins, which the command reads.
   const stoppedMark = join(computer.configDir, "server-stopped");
@@ -386,12 +364,12 @@ test("started with --background by the quadit command, the app shows no window a
   }
 });
 
-test("started with --background, the app says nothing of its own (an owed first run, a server that no longer fits) until the person opens it", async ({
+test("started with --background, the app says nothing of its own (a server that no longer fits) until the person opens it", async ({
   run,
 }) => {
   test.slow();
   const data = mkdtempSync(join(tmpdir(), "quadit-desktop-app-"));
-  const computer = fakeComputer({ claudeCode: false });
+  const computer = fakeComputer();
   const env = { QUADIT_DESKTOP_QUADIT: run.binary, HOME: computer.home, SHELL: computer.shell };
   let desktop = await Desktop.launch(data, run, [], { env });
   let origin = "";
@@ -400,8 +378,8 @@ test("started with --background, the app says nothing of its own (an owed first 
   } finally {
     await desktop.close();
   }
-  // A first run owed to it (as when the app quit during its tools step), and a server added before that now
-  // speaks a sign-in hand-off newer than this app's: each would show something at a start.
+  // A server added before that now speaks a sign-in hand-off newer than this app's: it would show something at a
+  // start.
   const newer = createServer((req, res) => {
     if (req.url !== "/api/v1/version") return void res.writeHead(404).end();
     res.setHeader("content-type", "application/json");
@@ -414,7 +392,6 @@ test("started with --background, the app says nothing of its own (an owed first 
   const saved = JSON.parse(readFileSync(serversFile, "utf8")) as {
     servers: ({ id: string; origin: string } & Record<string, unknown>)[];
   };
-  const local = saved.servers.find((server) => server.origin === origin);
   saved.servers.push({
     id: "elsewhere",
     name: "Elsewhere",
@@ -426,10 +403,6 @@ test("started with --background, the app says nothing of its own (an owed first 
     warned: "",
   });
   writeFileSync(serversFile, JSON.stringify(saved));
-  const settingsFile = join(data, "settings.json");
-  const settings = JSON.parse(readFileSync(settingsFile, "utf8")) as Record<string, unknown>;
-  settings.pendingFirstRun = { serverId: local?.id, workspace: "personal", person: "Lou Local" };
-  writeFileSync(settingsFile, JSON.stringify(settings));
 
   const started = Date.now();
   desktop = await Desktop.launch(data, run, ["--background"], { env });
@@ -443,7 +416,6 @@ test("started with --background, the app says nothing of its own (an owed first 
 
     // The person opens the app: what it held is said now.
     await desktop.chooseMenuItem("servers");
-    await expect.poll(() => desktop.firstRunShown(), { timeout: 20_000 }).toBe(true);
     await expect
       .poll(async () => (await desktop.recorded()).dialogs, { timeout: 20_000 })
       .toContainEqual(expect.stringContaining("Elsewhere needs a newer Quadit app"));

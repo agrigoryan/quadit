@@ -61,8 +61,7 @@ test("setup opens from the app menu with its steps in order", async ({ desktop }
     "1. Add your server",
     "2. Sign in",
     "3. Notifications",
-    "4. Connect your agents",
-    "5. Quick capture",
+    "4. Quick capture",
   ]);
   await expect(setup.getByRole("checkbox", { name: /quick capture/ })).toBeChecked();
   await setup.getByRole("button", { name: "Done" }).click();
