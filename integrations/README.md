@@ -9,4 +9,4 @@ claude plugin marketplace add agrigoryan/quadit   # or a path to a checkout of t
 claude plugin install quadit@quadit
 ```
 
-How to set up each agent, its MCP server, and waking it with `quadit listen`: [docs/agents.md](../docs/agents.md#your-agent).
+How to set up each agent and its MCP server: [docs/agents.md](../docs/agents.md#your-agent).
