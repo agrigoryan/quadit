@@ -106,38 +106,32 @@ func TestRequiredArgumentsAreTheOnesRefused(t *testing.T) {
 	})
 }
 
-// TestARunMakesOnlyAMembersChanges lists the change types a run's token
-// is let make when its agent and the person it is for are both admins (the
-// widest a run can be), each tried as the scenario first sends it, as
-// testdata/run-changes.golden. It is read by eye: no change that
-// administers the workspace, its members, agents, projects or settings may
-// be in it, since a run acts as a member at most (engine.RunMember). Run
-// with QUADIT_UPDATE_MISSING=1 to write the file again.
-func TestARunMakesOnlyAMembersChanges(t *testing.T) {
-	t.Parallel()
-	got := missingScenario(t, testdb.SQLite(t)).byRun
-	const file = "testdata/run-changes.golden"
-	if os.Getenv("QUADIT_UPDATE_MISSING") != "" {
-		if err := os.WriteFile(file, []byte(strings.Join(got, "\n")+"\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
-	raw, err := os.ReadFile(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := strings.TrimSuffix(string(raw), "\n"); strings.Join(got, "\n") != want {
-		t.Fatalf("the changes a run is let make differ from %s:\n got  %s\n want %s", file, strings.Join(got, " "), strings.ReplaceAll(want, "\n", " "))
+// runProbe sets up, in workspace ws, a run of an admin agent's (with no
+// change needing approval) for the owner, claimed by a computer of the
+// owner's, and gives a function that says why that run's token would not
+// be let make a change ("" when it would), as a dry run.
+func runProbe(t *testing.T, e *engine.Engine, st store.Store, ws, owner string) func(typ string, args map[string]any) string {
+	t.Helper()
+	r := newRunAs(t, e, st, ws, owner)
+	return func(typ string, args map[string]any) string {
+		_, said := r.do(typ, args, true)
+		return said
 	}
 }
 
-// runProbe sets up, in workspace ws, a run of an admin agent's (with no
-// change needing approval) for the owner, claimed by a computer of the
-// owner's, and gives a function that says whether that run's token would
-// be let make a change, as a dry run (its claim renewed first, so that a
-// slow machine does not lapse it).
-func runProbe(t *testing.T, e *engine.Engine, st store.Store, ws, owner string) func(typ string, args map[string]any) bool {
+// runAs is a run of an admin agent's (handle runner, with no change
+// needing approval) for the owner on task RUN-1, claimed by a computer of
+// the owner's: do makes a change with its token.
+type runAs struct {
+	t     *testing.T
+	e     *engine.Engine
+	ws    string
+	agent string
+	held  engine.Report
+	token string
+}
+
+func newRunAs(t *testing.T, e *engine.Engine, st store.Store, ws, owner string) *runAs {
 	t.Helper()
 	ctx := context.Background()
 	apply := func(typ string, args M) *engine.Result {
@@ -170,15 +164,32 @@ func runProbe(t *testing.T, e *engine.Engine, st store.Store, ws, owner string) 
 	if err := st.In(ws).Get(ctx, &token, store.Eq("run_id", claim.Run.ID)); err != nil {
 		t.Fatal(err)
 	}
-	held := engine.Report{RunID: claim.Run.ID, ClaimID: claim.Run.ClaimID, RunnerID: computer.ID}
-	return func(typ string, args map[string]any) bool {
-		if _, err := e.RenewRun(ctx, ws, held); err != nil {
-			t.Fatalf("the probe's run: %v", err)
-		}
-		raw, _ := json.Marshal(args)
-		_, err := e.Batch(ctx, ws, engine.Actor{UserID: agent, Run: claim.Run.ID, Token: token.ID}, []engine.Change{{ID: id.New(), Type: typ, Args: raw}}, true)
-		return err == nil
+	return &runAs{t: t, e: e, ws: ws, agent: agent, token: token.ID,
+		held: engine.Report{RunID: claim.Run.ID, ClaimID: claim.Run.ClaimID, RunnerID: computer.ID}}
+}
+
+// do makes a change with the run's token (as a dry run when dry), its
+// claim renewed first so that a slow machine does not lapse it: its result,
+// or why it was refused.
+func (r *runAs) do(typ string, args map[string]any, dry bool) (*engine.Result, string) {
+	r.t.Helper()
+	ctx := context.Background()
+	if _, err := r.e.RenewRun(ctx, r.ws, r.held); err != nil {
+		r.t.Fatalf("the probe's run: %v", err)
 	}
+	raw, _ := json.Marshal(args)
+	res, err := r.e.Batch(ctx, r.ws, engine.Actor{UserID: r.agent, Run: r.held.RunID, Token: r.token}, []engine.Change{{ID: id.New(), Type: typ, Args: raw}}, dry)
+	var ee *engine.Error
+	switch {
+	case err == nil && len(res) == 1:
+		return res[0], ""
+	case err == nil:
+		return nil, ""
+	case errors.As(err, &ee):
+		return nil, uuidLike.ReplaceAllString(fmt.Sprintf("%s [%s] %s", ee.Code, ee.Field, ee.Message), "<id>")
+	}
+	r.t.Fatalf("%s through a run: %v", typ, err)
+	return nil, ""
 }
 
 func lineOf(lines []string, i int) string {
@@ -194,6 +205,7 @@ func lineOf(lines []string, i int) string {
 type probes struct {
 	lines   []string
 	byRun   []string                   // the change types a run's token was let make, as tried (runProbe)
+	runSaid map[string]string          // change type -> the refusal of a run's token, "" for none
 	sent    map[string][]string        // change type -> the arguments of its accepted request
 	refused map[string]map[string]bool // change type -> argument -> refused when left out
 }
@@ -209,7 +221,7 @@ func missingScenario(t *testing.T, st store.Store) *probes {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &probes{sent: map[string][]string{}, refused: map[string]map[string]bool{}}
+	p := &probes{sent: map[string][]string{}, refused: map[string]map[string]bool{}, runSaid: map[string]string{}}
 	catalog := map[string][]engine.ArgInfo{}
 	for _, ci := range engine.Catalog() {
 		catalog[ci.Type] = ci.Args
@@ -230,7 +242,8 @@ func missingScenario(t *testing.T, st store.Store) *probes {
 	as := func(actor, typ string, args map[string]any) *engine.Result {
 		t.Helper()
 		if _, done := p.sent[typ]; !done {
-			if byRun(typ, args) {
+			p.runSaid[typ] = byRun(typ, args)
+			if p.runSaid[typ] == "" {
 				p.byRun = append(p.byRun, typ)
 			}
 			p.sent[typ] = slices.Sorted(maps.Keys(args))
