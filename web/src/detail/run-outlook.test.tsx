@@ -35,8 +35,16 @@ const asleep = { user_id: "a3", role: "member", name: "Off", kind: "agent", hand
 const members = [me, ana, claude, codex, asleep];
 const task = { id: "t1", key: "SVA-1", title: "Paint the fence", project_id: "p1", status_id: "s1" } as Task;
 
-const handles = (body: string, on: Partial<Task> = {}, handTo: string | null = null, thread: Comment[] = []) =>
-  addressedAgents({ body, task: { ...task, ...on }, handTo, thread, members, me: me.user_id }).map((m) => m.handle);
+const handles = (
+  body: string,
+  on: Partial<Task> = {},
+  handTo: string | null = null,
+  thread: Comment[] = [],
+  mentionsMe?: (c: Pick<Comment, "id">) => boolean | undefined,
+) =>
+  addressedAgents({ body, task: { ...task, ...on }, handTo, thread, mentionsMe, members, me: me.user_id }).map(
+    (m) => m.handle,
+  );
 
 /** A comment of a thread, by its author. */
 const said = (author: Member, body: string, more: Partial<Comment> = {}) =>
@@ -72,6 +80,17 @@ describe("whom a comment is for", () => {
     // A run's reply leaves no mention behind: it asked no one.
     const replied = [said(claude, "@me which frame?", { run_id: "r1" })];
     expect(handles("@ana the third", {}, null, replied)).toEqual([]);
+  });
+
+  it("goes by the mentions the server stored, through a handle renamed or reused since", () => {
+    // Claude asked me as @may, my handle then; I am @me now.
+    const renamed = [said(claude, "@may which frame?", { id: "c-old" })];
+    expect(handles("@ana the third", {}, null, renamed, (c) => c.id === "c-old")).toEqual(["claude"]);
+    // Codex wrote @me when that handle was someone else's: it did not ask me.
+    const reused = [said(codex, "@me is it done?", { id: "c-reused" })];
+    expect(handles("@ana the third", {}, null, reused, () => false)).toEqual([]);
+    // Not known to the read (written since): its text is read.
+    expect(handles("@ana the third", {}, null, reused, () => undefined)).toEqual(["codex"]);
   });
 });
 

@@ -9,6 +9,7 @@ import { Bot } from "lucide-react";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
 import { useLive, useNow } from "@/data/live";
+import { useCommentMentions } from "@/data/task-detail";
 import { useLookup, useMe, useMembers } from "@/data/selectors";
 import type { Comment, Member, Task } from "@/types/core";
 import type { Outlook } from "@/types/runs";
@@ -27,7 +28,12 @@ interface Written {
   /** Whom the comment hands the task to, if anyone. */
   handTo: string | null;
   /** For a reply, the comments of its thread before it, the first one first. */
-  thread?: readonly Pick<Comment, "author_id" | "body" | "run_id">[];
+  thread?: readonly Pick<Comment, "id" | "author_id" | "body" | "run_id">[];
+  /**
+   * Whether an earlier comment mentions me, as the server stored it; undefined
+   * when it is not known (then its text is read, as the server read it).
+   */
+  mentionsMe?: (comment: Pick<Comment, "id">) => boolean | undefined;
   members: readonly Member[];
   /** My user id. */
   me: string;
@@ -39,10 +45,11 @@ interface Written {
  * to; when it names no one but me, the task's assignee and whoever it waits
  * on, and, for a reply, whoever wrote earlier in its thread; and, for a
  * reply that names someone else, those in the thread who asked me there by
- * mention (a run's reply asks no one). Agents that are suspended are told
- * nothing.
+ * mention, by the mentions the server stored where they are known, so that
+ * a handle renamed or reused since misleads nothing (a run's reply asks no
+ * one). Agents that are suspended are told nothing.
  */
-export function addressedAgents({ body, task, handTo, thread = [], members, me }: Written): Member[] {
+export function addressedAgents({ body, task, handTo, thread = [], mentionsMe, members, me }: Written): Member[] {
   const byHandle = new Map(members.map((m) => [m.handle, m]));
   const named = mentioned(body).flatMap((handle) => byHandle.get(handle) ?? []);
   const ids = new Set(named.map((m) => m.user_id));
@@ -54,7 +61,9 @@ export function addressedAgents({ body, task, handTo, thread = [], members, me }
   }
   const myHandle = members.find((m) => m.user_id === me)?.handle;
   for (const earlier of thread) {
-    const askedMe = !earlier.run_id && myHandle !== undefined && mentioned(earlier.body).includes(myHandle);
+    const askedMe =
+      !earlier.run_id &&
+      (mentionsMe?.(earlier) ?? (myHandle !== undefined && mentioned(earlier.body).includes(myHandle)));
     if (!namesOthers || askedMe) ids.add(earlier.author_id);
   }
   return members.filter((m) => ids.has(m.user_id) && m.kind === "agent" && !m.suspended_at);
@@ -126,7 +135,18 @@ export function RunOutlooks({
 }) {
   const me = useMe();
   const members = useMembers();
-  const agents = body.trim() ? addressedAgents({ body, task, handTo, thread, members, me: me.user_id }) : [];
+  const { refs, readAt } = useCommentMentions(task.id);
+  // An earlier comment the task was read with names me by its stored mention, whatever my handle is now.
+  const mentionsMe = (c: Pick<Comment, "id">) => {
+    const known = thread?.find((t) => t.id === c.id);
+    if (!known || !readAt || known.created_at > readAt || (known.edited_at ?? 0) > readAt) return undefined;
+    return refs.some(
+      (r) => r.from_type === "comment" && r.from_id === c.id && r.to_type === "member" && r.to_id === me.user_id,
+    );
+  };
+  const agents = body.trim()
+    ? addressedAgents({ body, task, handTo, thread, mentionsMe, members, me: me.user_id })
+    : [];
   return (
     <div aria-live="polite" className={cx("flex flex-col gap-0.5 text-xs text-ink-2 empty:hidden", className)}>
       {agents.map((agent) => (

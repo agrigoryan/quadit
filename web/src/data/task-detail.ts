@@ -179,6 +179,17 @@ export function useMentionsByTask(taskId: string | undefined): DocRef[] {
 }
 
 /**
+ * The members each of the task's comments mentions, as the server stored
+ * them when it was read (a handle renamed since still names its member),
+ * and when it was read (ms; 0 before). A comment written or edited since
+ * is not in it.
+ */
+export function useCommentMentions(taskId: string | undefined): { refs: DocRef[]; readAt: number } {
+  const query = useTaskQuery(taskId, false);
+  return { refs: query.data?.mentions ?? NO_REFS, readAt: query.dataUpdatedAt };
+}
+
+/**
  * Why each of the task's requested runs waits, by run id. Empty until
  * useTaskDetail has loaded it. While `queued` (a run of it is requested)
  * the task is read again on a beat, so that the reasons keep up.
