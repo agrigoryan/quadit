@@ -53,7 +53,7 @@ describe("RunnerCli", () => {
   it("runs the bundled quadit with none of the app's QUADIT_ settings, in the default settings folder; the login shell's PATH only for what finds programs", async () => {
     const { cli, ran, spawned } = cliAnswering({ stdout: JSON.stringify({ version: "1", setup: null, programs: [] }) });
     await cli.status({ probe: true });
-    await cli.serve("r1", 7);
+    (await cli.serve("r1"))(7);
     for (const run of [...ran, ...spawned]) {
       expect(run.binary).toBe("/Applications/Quadit.app/bin/quadit");
       expect(run.env).toEqual({ PATH: "/opt/homebrew/bin:/usr/bin:/bin", HOME: "/home/ann" });
@@ -104,7 +104,7 @@ describe("RunnerCli", () => {
     expect(shells).toEqual([]);
     for (const run of ran) expect(run.env).toEqual({ PATH: "/usr/bin", HOME: "/home/ann" });
     await cli.status({ probe: true });
-    await cli.serve("r1", 7);
+    (await cli.serve("r1"))(7);
     await cli.status({ probe: true });
     expect(shells).toHaveLength(1);
     await cli.status({ probe: true, again: true });

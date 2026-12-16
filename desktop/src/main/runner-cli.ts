@@ -152,20 +152,23 @@ export class RunnerCli {
   }
 
   /**
-   * Starts `quadit runner serve --stop-on-stdin-close`, its output to the
-   * file open at `log`: closing its standard input stops it, as Ctrl-C
-   * does, and it stops too if the app is gone. As the computer `computer`
-   * only: another setup here, it exits 4. Throws where this build has no
-   * quadit.
+   * Gets `quadit runner serve --stop-on-stdin-close` ready (its
+   * environment, which may wait for the login shell), and gives the
+   * function that starts it, synchronously, its output to the file open at
+   * `log`: whoever starts it checks, with nothing awaited between, that it
+   * is still wanted. Closing its standard input stops it, as Ctrl-C does,
+   * and it stops too if the app is gone. As the computer `computer` only:
+   * another setup here, it exits 4. Throws where this build has no quadit.
    */
-  async serve(computer: string, log: number): Promise<Child> {
+  async serve(computer: string): Promise<(log: number) => Child> {
     const binary = this.binaryOrThrow();
     const env = await this.env(true);
-    return this.parts.spawn(binary, guarded(computer, ["serve", "--stop-on-stdin-close"]), {
-      env,
-      stdio: ["pipe", log, log],
-      windowsHide: true,
-    });
+    return (log) =>
+      this.parts.spawn(binary, guarded(computer, ["serve", "--stop-on-stdin-close"]), {
+        env,
+        stdio: ["pipe", log, log],
+        windowsHide: true,
+      });
   }
 
   /**

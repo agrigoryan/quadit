@@ -263,9 +263,12 @@ export class Runner {
         this.set({ state: "off" });
         return;
       }
+      const start = await cli.serve(setup.computer.id);
+      // The last check, with nothing awaited from here to the start: a stop meanwhile starts nothing.
+      if (generation !== this.generation) return;
       const log = openLog(logFile);
       try {
-        child = await cli.serve(setup.computer.id, log);
+        child = start(log);
       } finally {
         closeSync(log); // the runner has its own copy
       }
@@ -275,10 +278,6 @@ export class Runner {
     }
     // A runner that is gone before it reads its input closes it: ending it fails, and its exit says why.
     child.stdin?.on("error", () => {});
-    if (generation !== this.generation) {
-      child.stdin?.end();
-      return;
-    }
     this.child = child;
     let ended = false;
     let exitedNow = () => {};

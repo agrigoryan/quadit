@@ -32,17 +32,25 @@ function setUp({ on = false, obeys = true, setUp = true }: { on?: boolean; obeys
   /** What the app wrote to the runner's log in its own words. */
   const logged: string[] = [];
   let status = detail({ setup: setUp ? SETUP : null });
-  const answers: { join: Done; forget: Done } = { join: { ok: true }, forget: { ok: true } };
+  const answers: { join: Done; forget: Done; ready: Promise<void> } = {
+    join: { ok: true },
+    forget: { ok: true },
+    ready: Promise.resolve(),
+  };
   const runner = new Runner({
     say: (line) => logged.push(line),
     cli: {
       status: async () => status,
       serve: async (computer) => {
         guards.push(computer);
-        said.push("serve");
-        const child = new FakeChild(obeys);
-        children.push(child);
-        return child;
+        // Getting ready may wait (the login shell's PATH).
+        await answers.ready;
+        return () => {
+          said.push("serve");
+          const child = new FakeChild(obeys);
+          children.push(child);
+          return child;
+        };
       },
       join: async (server, workspace, computer) => {
         said.push(`join ${server} ${workspace} ${JSON.stringify(computer)}`);
@@ -230,6 +238,21 @@ describe("Runner", () => {
     await made.clock.advance(1);
     await stopped;
     expect(made.children[0]?.told).toEqual(["input closed", "SIGKILL"]);
+    expect(made.runner.view().state).toBe("off");
+  });
+
+  it("starts nothing when stopped while it got ready: the last check comes right before the start", async () => {
+    const made = setUp();
+    let ready = () => {};
+    made.answers.ready = new Promise<void>((done) => (ready = done));
+    made.runner.turnOn(KEY);
+    await made.clock.advance(0);
+    const stopped = made.runner.turnOff();
+    ready();
+    await stopped;
+    await made.clock.advance(60_000);
+    expect(made.said).toEqual([]);
+    expect(made.children).toHaveLength(0);
     expect(made.runner.view().state).toBe("off");
   });
 
