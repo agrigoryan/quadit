@@ -223,8 +223,11 @@ func TestAnEndBeingSentHoldsNeitherASlotNorAFolder(t *testing.T) {
 	}
 }
 
+// The first claim's program says nothing, so it is never accepted: the
+// server hands a run out again only while it was not (a lapse of an
+// accepted run cannot happen, and the fake refuses to make one).
 func TestARunClaimedAgainIsWorkedByItsNewClaimAlone(t *testing.T) {
-	w := newWorld(t, "claude", working, fixture("claude-fresh", 0, ""))
+	w := newWorld(t, "claude", []fakeagent.Step{{UntilSignal: []string{"{}"}}}, fixture("claude-fresh", 0, ""))
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
 	eventually(t, "the program's start", func() bool { return len(w.starts()) == 1 })

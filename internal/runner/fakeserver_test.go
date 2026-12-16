@@ -148,9 +148,17 @@ func (f *fakeServer) set(change func(f *fakeServer)) {
 
 // lapse lets a run's claim lapse, as the server's clock does when the
 // renewals stop: back to requested, the claim no longer good.
+//
+// As the real clock (engine.ExpireRuns), only a run its program has not
+// taken on (not accepted) goes back to requested: an accepted one is never
+// handed out again, and a test that lapses one models what cannot happen
+// (its next claim's accept would be refused, as the run's second).
 func (f *fakeServer) lapse(run string) {
 	f.set(func(f *fakeServer) {
 		r := f.runs[run]
+		if r.accepted != nil {
+			panic("lapse of run " + run + ": it was accepted, and the server hands out again only a run not taken on")
+		}
 		r.state = "requested"
 		r.claim.Run.ClaimID = ""
 	})

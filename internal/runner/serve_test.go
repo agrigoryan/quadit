@@ -415,6 +415,11 @@ func TestARunNoLongerTheComputersIsStoppedAndForgotten(t *testing.T) {
 			if phase == "end refused" {
 				script = fixture("claude-fresh", 0, "")
 			}
+			if phase == "claim lapsed" {
+				// Never accepted: the server lets only such a claim lapse
+				// back to requested (the fake's lapse refuses another).
+				script = []fakeagent.Step{{UntilSignal: []string{"{}"}}}
+			}
 			w := newWorld(t, "claude", script)
 			if phase == "accept refused" {
 				w.srv.refuse["accept"] = true
