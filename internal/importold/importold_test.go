@@ -596,3 +596,19 @@ func TestAMalformedArchiveIsRefused(t *testing.T) {
 		})
 	}
 }
+
+// TestWhatTheServerQueuedOnItsOwnGivesWay: jobs a server queued in the
+// install while it was still empty are not left to act on what comes.
+func TestWhatTheServerQueuedOnItsOwnGivesWay(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.SQLite(t)
+	if err := st.Insert(ctx, core.Job{ID: id.New(), Kind: "trash.purge", RunAt: 1, CreatedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	archive, sealer := oldArchive(t)
+	files, _ := blob.NewDisk(t.TempDir())
+	importInto(t, st, files, sealer, archive)
+	if n, _ := st.Count(ctx, "jobs"); n != 0 {
+		t.Errorf("%d jobs are left", n)
+	}
+}

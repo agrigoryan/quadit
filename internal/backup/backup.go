@@ -726,10 +726,8 @@ func Restore(ctx context.Context, st store.Store, files blob.Store, sealer *auth
 	interrupted := map[string]string{}
 	err = st.Restore(ctx, func(l store.Loader) error {
 		// What the server wrote on its own gives way to the archive's.
-		for _, table := range ownHousekeeping {
-			if _, err := l.Delete(ctx, table); err != nil {
-				return err
-			}
+		if err := ClearHousekeeping(ctx, l); err != nil {
+			return err
 		}
 		if _, err := read(archive, func(name string, body io.Reader) error {
 			if key, ok := strings.CutPrefix(name, "files/"); ok {
@@ -764,6 +762,18 @@ func Restore(ctx context.Context, st store.Store, files blob.Store, sealer *auth
 // them, and the install is still empty; the restore replaces them with
 // the archive's.
 var ownHousekeeping = []string{"jobs", "rate_counters"}
+
+// ClearHousekeeping removes what a server wrote on its own into an install
+// still empty (ownHousekeeping), in the transaction that loads an archive
+// into it: its queue of jobs does not act on the rows that come.
+func ClearHousekeeping(ctx context.Context, l store.Loader) error {
+	for _, table := range ownHousekeeping {
+		if _, err := l.Delete(ctx, table); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // Counter counts a table's rows: a store, or a transaction loading one
 // (store.Loader).

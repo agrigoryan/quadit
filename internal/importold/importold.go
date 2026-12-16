@@ -329,6 +329,9 @@ func (im *Import) Write(ctx context.Context, st store.Store, files blob.Store) e
 		if err := backup.Empty(ctx, l); err != nil {
 			return err
 		}
+		if err := backup.ClearHousekeeping(ctx, l); err != nil {
+			return err
+		}
 		return im.pass(func(table string, rows []map[string]any) error {
 			return l.Load(ctx, table, rows)
 		}, func(key string, body io.Reader) error {
