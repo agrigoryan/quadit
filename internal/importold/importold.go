@@ -77,7 +77,7 @@ type Import struct {
 	handles           map[string]string  // user id -> handle
 	seq               map[string]float64 // workspace id -> its sequence
 	who               map[string]string  // user id -> how the report names them
-	ready             map[string]bool    // storage keys of the files all of which was stored
+	ready             map[string]bool    // storage keys of the files all of which was stored, and of their previews
 
 	// slugTaken names the workspaces in the trash that come with a slug
 	// another took.
@@ -202,6 +202,9 @@ func (im *Import) plan(slugs []string) error {
 			case "files":
 				if str(row, "state") == core.FileReady {
 					im.ready[str(row, "storage_key")] = true
+					if pk := str(row, "preview_key"); pk != "" {
+						im.ready[pk] = true
+					}
 				}
 			case "tasks":
 				im.taskKeys[id] = str(row, "key")

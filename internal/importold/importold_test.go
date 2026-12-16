@@ -1130,7 +1130,16 @@ func TestOnlyTheFilesOfFinishedUploadsAreWritten(t *testing.T) {
 	games := rowOf(t, archive, "workspaces", "slug", "games")["id"].(string)
 	members, m := unpack(t, archive)
 	stray := games + "/" + id.New()
-	archive = pack(t, append(members, member{"files/" + stray, []byte("not named")}), m)
+	preview := games + "/" + id.New() + ".preview"
+	members = append(members, member{"files/" + stray, []byte("not named")}, member{"files/" + preview, []byte("a preview")})
+	for i, mb := range members {
+		if mb.name == "db/files.jsonl" {
+			rows := rowsIn(t, mb)
+			rows[0]["preview_key"] = preview
+			members[i] = tableMember(t, "files", rows)
+		}
+	}
+	archive = pack(t, members, m)
 	st := testdb.SQLite(t)
 	files, _ := blob.NewDisk(t.TempDir())
 	report := importInto(t, st, files, sealer, archive)
@@ -1139,6 +1148,11 @@ func TestOnlyTheFilesOfFinishedUploadsAreWritten(t *testing.T) {
 	}
 	if !slices.Equal(report.Strays, []string{stray}) || !strings.Contains(report.String(), stray) {
 		t.Errorf("the report: %v", report.Strays)
+	}
+	if r, _, err := files.Open(ctx, preview); err != nil {
+		t.Errorf("the preview of a ready file was not written: %v", err)
+	} else {
+		r.Close()
 	}
 }
 
