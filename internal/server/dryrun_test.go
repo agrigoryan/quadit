@@ -72,7 +72,7 @@ func TestDryRunWritesNothingOnAnyPath(t *testing.T) {
 					t.Fatalf("a dry %s: %d %s", args[0], code, out)
 				}
 			}
-			for _, args := range [][]string{{"request", "KEY", "https://example.com"}, {"run", "--secret", "KEY", "--", "true"}, {"listen", "--exec", "true"}} {
+			for _, args := range [][]string{{"request", "KEY", "https://example.com"}, {"run", "--secret", "KEY", "--", "true"}} {
 				if out, code := s.quadit(t, agent, append([]string{"--dry-run"}, args...)...); code == 0 || !strings.Contains(out, "no dry run") {
 					t.Fatalf("a dry %s was not refused: %d %s", args[0], code, out)
 				}

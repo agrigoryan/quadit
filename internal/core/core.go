@@ -17,8 +17,7 @@
 // How the package is laid out:
 //
 //	core.go     roles, users, members, tokens, projects, statuses, labels,
-//	            tasks, relations, comments, decisions, events, cursors and
-//	            listeners
+//	            tasks, relations, comments, decisions, events and cursors
 //	tasks.go    what organizes tasks: epics, milestones, cycles, views, links
 //	            to code, mentions, templates, preferences, old keys
 //	estimates.go the scales a project estimates on, and a task's points
@@ -34,7 +33,6 @@ package core
 
 import (
 	"encoding/json"
-	"regexp"
 	"slices"
 	"strings"
 )
@@ -97,28 +95,27 @@ type Workspace struct {
 
 // User is a person or an agent.
 type User struct {
-	ID            string          `json:"id" db:"id"`
-	Kind          string          `json:"kind" db:"kind"` // KindPerson or KindAgent
-	Name          string          `json:"name" db:"name"`
-	Email         string          `json:"email,omitempty" db:"email,null"`
-	Avatar        string          `json:"avatar,omitempty" db:"avatar"`
-	Description   string          `json:"description,omitempty" db:"description"`
-	Timezone      string          `json:"timezone,omitempty" db:"timezone"`
-	Theme         string          `json:"theme,omitempty" db:"theme"`
-	Locale        string          `json:"locale,omitempty" db:"locale"`
-	PasswordHash  string          `json:"-" db:"password_hash,null"`
-	TOTPSecret    string          `json:"-" db:"totp_secret,null"`
-	TOTPAt        int64           `json:"totp_at,omitempty" db:"totp_at,null"`
-	IsAdmin       bool            `json:"is_admin,omitempty" db:"is_admin"` // runs the install
-	Notify        json.RawMessage `json:"notify,omitempty" db:"notify,json"`
-	WorkspaceID   string          `json:"workspace_id,omitempty" db:"workspace_id,null"`     // agents: the workspace that owns it
-	ResponsibleID string          `json:"responsible_id,omitempty" db:"responsible_id,null"` // agents: the person who answers for it
-	CreatedBy     string          `json:"created_by,omitempty" db:"created_by,null"`
-	CreatedAt     int64           `json:"created_at" db:"created_at"`
-	UpdatedAt     int64           `json:"-" db:"updated_at"`
-	LastSeenAt    int64           `json:"last_seen_at,omitempty" db:"last_seen_at,null"`
-	DisabledAt    int64           `json:"disabled_at,omitempty" db:"disabled_at,null"`
-	DeletedAt     int64           `json:"-" db:"deleted_at,null"`
+	ID           string          `json:"id" db:"id"`
+	Kind         string          `json:"kind" db:"kind"` // KindPerson or KindAgent
+	Name         string          `json:"name" db:"name"`
+	Email        string          `json:"email,omitempty" db:"email,null"`
+	Avatar       string          `json:"avatar,omitempty" db:"avatar"`
+	Description  string          `json:"description,omitempty" db:"description"`
+	Timezone     string          `json:"timezone,omitempty" db:"timezone"`
+	Theme        string          `json:"theme,omitempty" db:"theme"`
+	Locale       string          `json:"locale,omitempty" db:"locale"`
+	PasswordHash string          `json:"-" db:"password_hash,null"`
+	TOTPSecret   string          `json:"-" db:"totp_secret,null"`
+	TOTPAt       int64           `json:"totp_at,omitempty" db:"totp_at,null"`
+	IsAdmin      bool            `json:"is_admin,omitempty" db:"is_admin"` // runs the install
+	Notify       json.RawMessage `json:"notify,omitempty" db:"notify,json"`
+	WorkspaceID  string          `json:"workspace_id,omitempty" db:"workspace_id,null"` // agents: the workspace that owns it
+	CreatedBy    string          `json:"created_by,omitempty" db:"created_by,null"`
+	CreatedAt    int64           `json:"created_at" db:"created_at"`
+	UpdatedAt    int64           `json:"-" db:"updated_at"`
+	LastSeenAt   int64           `json:"last_seen_at,omitempty" db:"last_seen_at,null"`
+	DisabledAt   int64           `json:"disabled_at,omitempty" db:"disabled_at,null"`
+	DeletedAt    int64           `json:"-" db:"deleted_at,null"`
 }
 
 // Scope narrows what an agent may do below its role.
@@ -179,25 +176,10 @@ type Member struct {
 	HandoffLimit int    `json:"handoff_limit,omitempty" db:"handoff_limit,null"`
 	LastSeenAt   int64  `json:"last_seen_at,omitempty" db:"last_seen_at,null"`
 	LastAction   string `json:"last_action,omitempty" db:"last_action"`
-	// ListeningUntil is when the last of the leases of the member's
-	// listeners ends (Listener.LeaseUntil): the member counts as listening,
-	// to something, until then. It is written with the lease.
-	ListeningUntil int64 `json:"listening_until,omitempty" db:"listening_until,null"`
-	// ConnectedAt is when an agent first proved it reached Quadit from
-	// inside its tool: a connect code given back, a change made with its
-	// own credential, or its listener's first lease. A read proves nothing.
-	ConnectedAt int64 `json:"connected_at,omitempty" db:"connected_at,null"`
-	CreatedAt   int64 `json:"created_at" db:"created_at"`
-	UpdatedSeq  int64 `json:"updated_seq" db:"updated_seq"`
-	SuspendedAt int64 `json:"suspended_at,omitempty" db:"suspended_at,null"`
-	// DelegatedBy and DelegatedTask mark a sub-agent: the agent that made
-	// it and the task it was made for. It ends when that task does.
-	DelegatedBy   string `json:"delegated_by,omitempty" db:"delegated_by,null"`
-	DelegatedTask string `json:"delegated_task,omitempty" db:"delegated_task,null"`
-	RemovedAt     int64  `json:"removed_at,omitempty" db:"removed_at,null"`
-	// ResponsibleID is the person who answers for an agent. It is kept on
-	// the user and filled in when members are read.
-	ResponsibleID string `json:"responsible_id,omitempty"`
+	CreatedAt    int64  `json:"created_at" db:"created_at"`
+	UpdatedSeq   int64  `json:"updated_seq" db:"updated_seq"`
+	SuspendedAt  int64  `json:"suspended_at,omitempty" db:"suspended_at,null"`
+	RemovedAt    int64  `json:"removed_at,omitempty" db:"removed_at,null"`
 	// Email is the person's address, filled in only for admins who list
 	// members (an import matches people by it). It is not a column here.
 	Email string `json:"email,omitempty"`
@@ -232,110 +214,9 @@ type APIToken struct {
 	RevokedAt  int64 `json:"revoked_at,omitempty" db:"revoked_at,null"`
 }
 
-// ConnectCode is a code a person makes for one agent and one tool, which
-// the agent gives back from inside that tool to prove it reached Quadit
-// from there. Only its hash is kept; it is good once, until ExpiresAt.
-type ConnectCode struct {
-	ID          string `json:"id" db:"id"`
-	WorkspaceID string `json:"-" db:"workspace_id"`
-	AgentID     string `json:"agent_id" db:"agent_id"`
-	Tool        string `json:"tool" db:"tool"` // the tool's name as the person sees it ("Codex")
-	CodeHash    string `json:"-" db:"code_hash"`
-	CreatedBy   string `json:"created_by" db:"created_by"`
-	CreatedAt   int64  `json:"created_at" db:"created_at"`
-	ExpiresAt   int64  `json:"expires_at" db:"expires_at"`
-	UsedAt      int64  `json:"used_at,omitempty" db:"used_at,null"`
-}
-
 // MemberTints is how many colors members' initials are drawn on; the web
 // app has one tint for each.
 const MemberTints = 8
-
-// ListenCursor is the cursor an agent's inbox is delivered from, by `quadit
-// wait` and `quadit listen`, when they listen to everything; one session at
-// a time holds its lease. A listener of one project delivers from a cursor
-// of its own (ListenCursorOf).
-const ListenCursor = "listen"
-
-// ListenCursorOf is the cursor the listener of a project (by id) delivers
-// from; for "", the listener of everything, ListenCursor.
-func ListenCursorOf(projectID string) string {
-	if projectID == "" {
-		return ListenCursor
-	}
-	return ListenCursor + ":" + projectID
-}
-
-// ListenCursorProject is the project whose listener delivers from the
-// cursor of that name, when it is one (ListenCursorOf).
-func ListenCursorProject(name string) (projectID string, ok bool) {
-	return strings.CutPrefix(name, ListenCursor+":")
-}
-
-// Listener is the hold one session has on delivering an agent's inbox, in
-// one scope: the items of one project (ProjectID), or, with no project,
-// everything else. One session at a time holds a listener's lease; while
-// it lives (LeaseUntil) the agent listens in that scope. A project's row
-// stays when its session stops, so that the project keeps waiting for its
-// next listener instead of falling to the listener of everything, until
-// the agent forgets it. The lease is no one else's business, so it is not
-// in what others read.
-type Listener struct {
-	ID          string `json:"-" db:"id"`
-	WorkspaceID string `json:"-" db:"workspace_id"`
-	AgentID     string `json:"agent_id" db:"agent_id"`
-	ProjectID   string `json:"project_id,omitempty" db:"project_id,null"`
-	Lease       string `json:"-" db:"lease"`
-	LeaseUntil  int64  `json:"lease_until" db:"lease_until"`
-	HeardAt     int64  `json:"heard_at" db:"heard_at"` // when its session last waited
-	// HeldBy is what holds the lease, in words a person reads ("a chat",
-	// "a companion", "the Quadit app"), as the holder said.
-	HeldBy string `json:"held_by,omitempty" db:"held_by"`
-	// HandedSeq is the feed position of the last item a session of this
-	// listener was handed: past its cursor, it is in hand, not yet
-	// acknowledged.
-	HandedSeq int64 `json:"-" db:"handed_seq"`
-
-	// What a runner says of itself when it holds this listener
-	// (agent-runs-contract.md §4.1). Set by a hold that names a machine;
-	// kept when another session holds the lease; cleared only by a release.
-	// A listener whose MachineID is set is a runner listener.
-	MachineID         string `json:"-" db:"machine_id,null"`
-	MachineName       string `json:"-" db:"machine_name"`
-	RunnerFolder      string `json:"-" db:"runner_folder"`
-	RunnerProgram     string `json:"-" db:"runner_program"`
-	RunnerVersion     string `json:"-" db:"runner_version"` // the program's version, "2.1.331"
-	RunnerPaused      string `json:"-" db:"runner_paused"`  // one of the core.Pause* reasons, "" when not paused
-	RunnerPausedUntil int64  `json:"-" db:"runner_paused_until,null"`
-	RunnerSeenAt      int64  `json:"-" db:"runner_seen_at,null"` // the runner's last hold
-	// RunnerHolds is whether the lease is the runner's: set by a hold that
-	// names the machine, cleared by any other hold (a chat taking over).
-	RunnerHolds bool `json:"-" db:"runner_holds"`
-	// RunnerBeganSeq is the feed's position when the listener gained a
-	// runner where it had none (0: it has none, or gained it before this was
-	// kept). An item at or before it starts a run only if it still waits on
-	// the agent (agent-runs-contract.md, "The runner takes what waits").
-	// Cleared with the mark.
-	RunnerBeganSeq int64 `json:"-" db:"runner_began_seq"`
-}
-
-// LeaseLives reports whether the listener's lease lives at now (Unix ms):
-// while it does, its session holds the listener and another is refused.
-func (l Listener) LeaseLives(now int64) bool {
-	return l.Lease != "" && l.LeaseUntil > now
-}
-
-// HeldByRunner reports whether Quadit's runner holds the listener at now
-// (Unix ms): its lease lives and was last taken by the runner, not a chat.
-func (l Listener) HeldByRunner(now int64) bool {
-	return l.LeaseLives(now) && l.RunnerHolds
-}
-
-// ListenerLabel is the form of what a listener says it is (by=, "the
-// Quadit app"): a few plain words, at most 40 letters, digits, spaces, -
-// and '. The server keeps only such a label, and the command prints only
-// such a label.
-var ListenerLabel = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} '-]{0,39}$`)
 
 // ProjectSettings are a project's switches. What they mean for estimates
 // is read through the methods in estimates.go.

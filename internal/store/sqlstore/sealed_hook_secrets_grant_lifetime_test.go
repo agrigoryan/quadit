@@ -190,7 +190,7 @@ func TestUpgradeEndsTokensWhoseMakerHasLeft(t *testing.T) {
 				return u.ID
 			}
 			agent := id.New()
-			must(st.Insert(ctx, core.User{ID: agent, Kind: core.KindAgent, Name: "Bot", WorkspaceID: ws.ID, ResponsibleID: owner.ID, CreatedAt: 1, UpdatedAt: 1}))
+			must(st.Insert(ctx, core.User{ID: agent, Kind: core.KindAgent, Name: "Bot", WorkspaceID: ws.ID, CreatedAt: 1, UpdatedAt: 1}))
 			must(db.Insert(ctx, core.Member{WorkspaceID: ws.ID, UserID: agent, Role: core.RoleMember, Handle: "bot", Kind: core.KindAgent, Name: "Bot", CreatedAt: 1}))
 			token := func(userID, by string) string {
 				tk := core.APIToken{ID: id.New(), WorkspaceID: ws.ID, UserID: userID, Name: "t", TokenHash: id.New(), Prefix: "q", Kind: core.TokenAPI, CreatedBy: by, CreatedAt: 1}

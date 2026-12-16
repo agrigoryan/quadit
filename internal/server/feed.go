@@ -88,11 +88,8 @@ func (s *Server) handleReadFeed(x *c) error {
 	f.Limit, f.Types = min(x.intParam("limit", defaultFeedPage), maxFeedPage), splitList(v.Get("types"))
 	cursor := v.Get("cursor")
 	if cursor != "" {
-		if !x.mayCursor(cursor) {
-			return errNotFound("cursor " + cursor)
-		}
 		if ack := x.intParam("ack", 0); ack > 0 {
-			if _, err := s.setCursor(x, cursor, int64(ack), ""); err != nil {
+			if err := s.setCursor(x, cursor, int64(ack)); err != nil {
 				return err
 			}
 		}
@@ -111,16 +108,6 @@ func (s *Server) handleReadFeed(x *c) error {
 	}
 	if truthyParam(v, "inbox") {
 		f.OnlyAudience = x.member.UserID
-		// The read of a `quadit listen` from before the lease is the
-		// listener of everything's, which leaves out the projects listened
-		// to by themselves.
-		if cursor == core.ListenCursor {
-			listeners, err := listenersOf(ctx, x.db, x.member.UserID)
-			if err != nil {
-				return err
-			}
-			f = listenFilter(f, "", listeners.own())
-		}
 	}
 	if ref := v.Get("task"); ref != "" {
 		t, err := x.taskByRef(x.ctx(), ref)
@@ -174,9 +161,8 @@ func (s *Server) handleReadFeed(x *c) error {
 // it sleeps until the feed moves. With checkAfter, an f.After past the end
 // of the feed is refused.
 //
-// Not covered, known and left for now: a runner's /listen batch
-// (taskBatch) reads more after the last check, and mandatory two-step
-// verification is not asked again of a held request.
+// Not covered, known and left for now: mandatory two-step verification is
+// not asked again of a held request.
 func (s *Server) waitForEvents(x *c, f store.EventFilter, wait int, checkAfter bool) (eventPage, error) {
 	ctx := x.ctx()
 	deadline := time.Now().Add(time.Duration(wait) * time.Second)
@@ -246,52 +232,15 @@ func hasTaskFilter(q core.TaskQuery) bool {
 	return string(raw) != "{}"
 }
 
-// setCursor moves a cursor forward, and says which: a cursor never moves
-// back. A move made with a listener's lease moves that listener's cursor
-// (cursorToMove), only while the lease is still its listener's, checked in
-// the same write as the move, so a takeover cannot land between the two.
-func (s *Server) setCursor(x *c, name string, seq int64, lease string) (moved string, err error) {
+// setCursor moves a cursor forward: a cursor never moves back. It is one
+// conditional statement, so acknowledgments racing each other leave the
+// cursor at the furthest, whichever lands last.
+func (s *Server) setCursor(x *c, name string, seq int64) error {
 	if err := s.checkCursorPosition(x, name, seq); err != nil {
-		return "", err
+		return err
 	}
-	// One conditional statement, so acknowledgments racing each other
-	// leave the cursor at the furthest, whichever lands last.
-	move := func(db store.DB) error {
-		var err error
-		if moved, err = x.cursorToMove(x.ctx(), db, name, lease); err != nil {
-			return err
-		}
-		return db.Advance(x.ctx(), core.Cursor{WorkspaceID: x.ws.ID, UserID: x.member.UserID, Name: moved, Seq: seq, UpdatedAt: time.Now().UnixMilli()},
-			"seq", "workspace_id", "user_id", "name")
-	}
-	if lease == "" {
-		return moved, move(x.db)
-	}
-	err = s.st.Write(x.ctx(), x.ws.ID, func(tx store.Tx) error { return move(tx) })
-	return moved, err
-}
-
-// cursorToMove is the cursor a move of the cursor name, made with lease
-// (or none), moves: without a lease, the cursor named; with one, the cursor
-// of the listener holding it (listenerHolding), named listen (as every
-// listener's acknowledgment names it) or by its own name. A listener's
-// cursor of a project the viewer may not read is not found.
-func (who *viewer) cursorToMove(ctx context.Context, db store.DB, name, lease string) (string, error) {
-	moved := name
-	if lease != "" {
-		held, err := listenerHolding(ctx, db, who.member, lease)
-		if err != nil {
-			return "", err
-		}
-		moved = core.ListenCursorOf(held.ProjectID)
-		if name != core.ListenCursor && name != moved {
-			return "", &engine.Error{Code: engine.CodeInvalid, Field: "lease", Message: fmt.Sprintf("a lease moves its listener's cursor, %s: the cursor %s is moved without one", moved, name)}
-		}
-	}
-	if !who.mayCursor(moved) {
-		return "", errNotFound("cursor " + moved)
-	}
-	return moved, nil
+	return x.db.Advance(x.ctx(), core.Cursor{WorkspaceID: x.ws.ID, UserID: x.member.UserID, Name: name, Seq: seq, UpdatedAt: time.Now().UnixMilli()},
+		"seq", "workspace_id", "user_id", "name")
 }
 
 // checkCursorPosition refuses a cursor name the server cannot keep, and a
@@ -323,9 +272,6 @@ func (s *Server) handleShowFeedCursor(x *c) error {
 // showCursor answers where the caller's cursor of that name stands; one
 // never moved stands at 0.
 func showCursor(x *c, name string) error {
-	if !x.mayCursor(name) {
-		return errNotFound("cursor " + name)
-	}
 	var cursor core.Cursor
 	if _, err := store.Find(x.ctx(), x.db, &cursor, store.Eq("user_id", x.member.UserID), store.Eq("name", name)); err != nil {
 		return err
@@ -336,35 +282,28 @@ func showCursor(x *c, name string) error {
 // handleMoveFeedCursor marks everything up to seq as handled. dry_run=1
 // checks the position and says where the cursor would stand, without
 // moving it.
-// A listener's cursor is moved with its lease, given in the body.
 func (s *Server) handleMoveFeedCursor(x *c) error {
 	var body struct {
-		Seq   int64  `json:"seq"`
-		Lease string `json:"lease"`
+		Seq int64 `json:"seq"`
 	}
 	if err := x.body(&body); err != nil {
 		return err
 	}
 	name := x.r.PathValue("name")
 	if !truthyParam(x.r.URL.Query(), "dry_run") {
-		moved, err := s.setCursor(x, name, body.Seq, body.Lease)
-		if err != nil {
+		if err := s.setCursor(x, name, body.Seq); err != nil {
 			return err
 		}
-		return showCursor(x, moved)
+		return showCursor(x, name)
 	}
 	if err := s.checkCursorPosition(x, name, body.Seq); err != nil {
 		return err
 	}
-	moved, err := x.cursorToMove(x.ctx(), x.db, name, body.Lease)
-	if err != nil {
-		return err
-	}
 	var cursor core.Cursor
-	if _, err := store.Find(x.ctx(), x.db, &cursor, store.Eq("user_id", x.member.UserID), store.Eq("name", moved)); err != nil {
+	if _, err := store.Find(x.ctx(), x.db, &cursor, store.Eq("user_id", x.member.UserID), store.Eq("name", name)); err != nil {
 		return err
 	}
-	return x.ok(map[string]any{"name": moved, "seq": max(cursor.Seq, body.Seq), "dry_run": true})
+	return x.ok(map[string]any{"name": name, "seq": max(cursor.Seq, body.Seq), "dry_run": true})
 }
 
 // handleStreamFeed is the live stream: server-sent events, one per feed event, from

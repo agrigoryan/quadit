@@ -3,7 +3,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"io"
 	"os"
 	"os/exec"
@@ -16,24 +15,28 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	"github.com/agrigoryan/quadit/internal/core"
-	"github.com/agrigoryan/quadit/internal/fakeagent"
+	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
 )
+
+// guardSpec is what a test has the guard start: the program and its
+// arguments, and what is added to the guard's environment, which it
+// passes on to the program.
+type guardSpec struct {
+	Guard []string
+	Env   []string
+}
 
 // guardApart starts the test binary as `quadit guard` of spec.Guard, as
 // the desktop app does: with no console of its own, its standard input a
 // pipe the test holds, in dir. Its outputs go to stdout and stderr.
-func guardApart(t *testing.T, dir string, spec testServe, stdout, stderr io.Writer) (*exec.Cmd, io.WriteCloser) {
+func guardApart(t *testing.T, dir string, spec guardSpec, stdout, stderr io.Writer) (*exec.Cmd, io.WriteCloser) {
 	t.Helper()
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, _ := json.Marshal(spec)
-	cmd := exec.Command(exe, "-test.run=^$")
-	// The guard is no fake agent itself: what it guards may be one (spec.GuardEnv).
-	cmd.Env = append(slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "FAKEAGENT=") }),
-		"QUADIT_TEST_SERVE="+string(raw), appGuard+"=1") // as the app starts it
+	cmd := exec.Command(exe, append([]string{testCommandMark, "guard"}, spec.Guard...)...)
+	cmd.Env = append(append(os.Environ(), spec.Env...), appGuard+"=1") // as the app starts it
 	cmd.Dir, cmd.Stdout, cmd.Stderr = dir, stdout, stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.DETACHED_PROCESS}
 	input, err := cmd.StdinPipe()
@@ -47,9 +50,9 @@ func guardApart(t *testing.T, dir string, spec testServe, stdout, stderr io.Writ
 	return cmd, input
 }
 
-// fakeToGuard is a fake agent's world for the guard to start: its scripts
-// and its record, in dir; GuardEnv makes the guarded program the fake.
-func fakeToGuard(t *testing.T, dir string, script []fakeagent.Step) (spec testServe, record string) {
+// fakeToGuard is a fake program's world for the guard to start: its
+// scripts and its record, in dir; Env makes the guarded program the fake.
+func fakeToGuard(t *testing.T, dir string, script []fakeagent.Step) (spec guardSpec, record string) {
 	t.Helper()
 	exe, err := os.Executable()
 	if err != nil {
@@ -57,7 +60,21 @@ func fakeToGuard(t *testing.T, dir string, script []fakeagent.Step) (spec testSe
 	}
 	scripts, record := filepath.Join(dir, "scripts.json"), filepath.Join(dir, "record.jsonl")
 	writeJSON(t, scripts, [][]fakeagent.Step{script})
-	return testServe{Guard: []string{exe}, GuardEnv: []string{"FAKEAGENT=claude", "FAKEAGENT_SCRIPTS=" + scripts, "FAKEAGENT_RECORD=" + record}}, record
+	return guardSpec{Guard: []string{exe}, Env: []string{"FAKEAGENT=claude", "FAKEAGENT_SCRIPTS=" + scripts, "FAKEAGENT_RECORD=" + record}}, record
+}
+
+// exit is the step that ends the fake program with code n.
+func exit(n int) fakeagent.Step { return fakeagent.Step{Exit: &n} }
+
+// alive reports whether a process lives.
+func alive(pid int) bool {
+	process, err := windows.OpenProcess(windows.SYNCHRONIZE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		return false
+	}
+	defer closeHandle(process)
+	event, err := windows.WaitForSingleObject(process, 0)
+	return err == nil && event == uint32(windows.WAIT_TIMEOUT)
 }
 
 // exitWithin waits for cmd to exit, at most d, and gives its exit code.
@@ -105,7 +122,7 @@ func TestTheGuardRunsTheProgramAsGivenAndExitsAsItDoes(t *testing.T) {
 	spec, record := fakeToGuard(t, dir, []fakeagent.Step{{Out: "to standard output"}, {Err: "to standard error"}, exit(7)})
 	args := []string{"--json", "two words", `a "quote"`, "%PATH%", "--dry-run", `ends\`}
 	spec.Guard = append(spec.Guard, args...)
-	spec.GuardEnv = append(spec.GuardEnv, "QUADIT_GUARD_MARK=passed on")
+	spec.Env = append(spec.Env, "QUADIT_GUARD_MARK=passed on")
 	var stdout, stderr syncBuffer
 	cmd, input := guardApart(t, dir, spec, &stdout, &stderr)
 	defer input.Close()
@@ -173,33 +190,6 @@ func TestKillingTheGuardEndsTheProgramAndAllItStarted(t *testing.T) {
 	waitFor(t, "the program and its child gone", func() bool { return !alive(program) && !alive(child) })
 }
 
-// TestClosingTheGuardsInputStopsQuaditRunAsSigtermDoes: the guard, started
-// with no console as the desktop app starts it, guards quadit run; closing
-// its input asks quadit run to stop, which ends its run as interrupted, by
-// itself, within the grace, and exits 0.
-func TestClosingTheGuardsInputStopsQuaditRunAsSigtermDoes(t *testing.T) {
-	stubborn := []fakeagent.Step{claudeInit(), claudeSays("Counting."), {Child: true}, {UntilSignal: []string{"{}"}}}
-	rt := newRunTest(t, core.ProgramClaude, stubborn)
-	rt.f.addItem(fakeItem{Task: "SVA-12"})
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out syncBuffer
-	cmd, input := guardApart(t, rt.dir, testServe{Registry: rt.files.registry, Home: rt.home, FakeAgent: core.ProgramClaude, Guard: []string{exe, "-test.run=^$"}}, &out, &out)
-	rt.out = &out
-	rt.running(0)
-	rt.eventually("the program's child", func() bool { return len(rt.children()) == 1 })
-	input.Close()
-	if code := exitWithin(t, cmd, stopGrace+5*time.Second); code != 0 {
-		t.Fatalf("the guard exited %d: quadit run did not stop by itself; it said:\n%s", code, &out)
-	}
-	if row := rt.f.allRuns()[0]; row["state"] != core.AgentSessionFailed || row["reason"] != core.RunInterrupted {
-		t.Fatalf("the run reads %v: quadit run did not end it", row)
-	}
-	waitFor(t, "the program and its child gone", func() bool { return !alive(rt.records()[0].PID) && !alive(rt.children()[0]) })
-}
-
 func TestTheGuardStartsACmdFileWithItsArgumentsAsTheyAre(t *testing.T) {
 	dir := t.TempDir()
 	spec, record := fakeToGuard(t, dir, []fakeagent.Step{exit(3)})
@@ -239,7 +229,7 @@ func TestTheGuardStartsACmdFileWithItsArgumentsAsTheyAre(t *testing.T) {
 func TestTheGuardStartsNothingUnlessTheAppStartedIt(t *testing.T) {
 	dir := t.TempDir()
 	spec, record := fakeToGuard(t, dir, []fakeagent.Step{exit(0)})
-	for _, kv := range spec.GuardEnv {
+	for _, kv := range spec.Env {
 		name, value, _ := strings.Cut(kv, "=")
 		t.Setenv(name, value) // were it started, the program would record it
 	}
@@ -259,7 +249,7 @@ func TestTheGuardStartsNothingUnlessTheAppStartedIt(t *testing.T) {
 func TestTheGuardSaysHowItIsUsedAndWhatItDidNotFind(t *testing.T) {
 	t.Setenv(appGuard, "1")
 	var out, errs strings.Builder
-	if code := Run([]string{"guard"}, &out, &errs); code != exitFailed || errs.String() != "usage: quadit guard PROGRAM [ARGS...]\n" {
+	if code := Run([]string{"guard"}, &out, &errs); code != 1 || errs.String() != "usage: quadit guard PROGRAM [ARGS...]\n" {
 		t.Fatalf("exit %d, said %q", code, errs.String())
 	}
 	if code := Run([]string{"guard", filepath.Join(t.TempDir(), "nothing.exe")}, &out, &errs); code != 127 {

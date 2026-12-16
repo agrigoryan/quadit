@@ -32,7 +32,7 @@ func TestUseTiesAFolderToAWorkspace(t *testing.T) {
 		if len(idx.Folders) != 1 || idx.Folders[0] != (folderTie{Folder: w.work, WorkspaceID: acme.ID, WorkspaceName: "Acme", Project: "WEB"}) {
 			t.Fatalf("the ties are %+v", idx.Folders)
 		}
-		c, err := choose(t, workspaceAsk{})
+		c, err := choose(t, "")
 		is(t, c, err, b)
 	})
 	t.Run("a dry run ties and unties nothing", func(t *testing.T) {

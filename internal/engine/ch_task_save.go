@@ -159,16 +159,7 @@ func (c *cx) saveTask(t core.Task, p *patch, extra core.EventData) error {
 		}
 		data.Row = now
 	}
-	if err := c.emit(event{seq: seq, typ: "task.updated", entity: "task", entityID: t.ID, place: inTask(t), data: data}); err != nil {
-		return err
-	}
-	// The task is done or dropped: the sub-agents made for it are finished too.
-	for _, col := range []string{"completed_at", "canceled_at"} {
-		if at, ok := p.set[col].(int64); ok && at != 0 {
-			return c.endDelegates(t)
-		}
-	}
-	return nil
+	return c.emit(event{seq: seq, typ: "task.updated", entity: "task", entityID: t.ID, place: inTask(t), data: data})
 }
 
 // touchTask records that something happened inside a task.

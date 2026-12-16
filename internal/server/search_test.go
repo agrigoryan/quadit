@@ -54,8 +54,8 @@ func TestSearchFindsWhatTheReaderMayOpen(t *testing.T) {
 func TestAQuestionNoLongerNeededIsInTheLogAndNotAnAnswer(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
-		r := newRunner(t, st)
-		key := r.task(t, nil)
+		r := newTwoAgents(t, st)
+		key := r.task(t)
 		d := r.change(t, nil, r.claude, "decision.open", M{"task": key, "question": "Which sky?", "options": []M{{"label": "Day"}, {"label": "Night"}}})["ref"]
 		r.change(t, r.owner, "", "decision.close", M{"id": d, "note": "settled in the comments"})
 		var listed struct{ Decisions []struct{ ID, State string } }

@@ -1,11 +1,10 @@
 // Helpers the reads share: request flags, list filters, files with their
-// addresses, decisions in their named form, and who answers for an agent.
+// addresses and decisions in their named form.
 
 package server
 
 import (
 	"context"
-	"log/slog"
 	"net/url"
 	"strings"
 
@@ -174,30 +173,4 @@ func (who *viewer) decisionViewsOf(ctx context.Context, decisions []core.Decisio
 		out[i] = v
 	}
 	return out, nil
-}
-
-// withResponsible fills in, for each agent, the person who answers for it.
-// The lists it fills are shown without that when it cannot be read.
-func withResponsible(ctx context.Context, st store.Store, log *slog.Logger, members []core.Member) {
-	var ids []string
-	for _, m := range members {
-		if m.Kind == core.KindAgent {
-			ids = append(ids, m.UserID)
-		}
-	}
-	if len(ids) == 0 {
-		return
-	}
-	var users []core.User
-	if err := st.List(ctx, &users, store.Where(store.In("id", ids))); err != nil {
-		log.Warn("agents listed without who answers for them", "err", err)
-		return
-	}
-	responsible := map[string]string{}
-	for _, user := range users {
-		responsible[user.ID] = user.ResponsibleID
-	}
-	for i := range members {
-		members[i].ResponsibleID = responsible[members[i].UserID]
-	}
 }

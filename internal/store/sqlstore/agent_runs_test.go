@@ -16,14 +16,15 @@ import (
 	"github.com/agrigoryan/quadit/internal/store/sqlstore"
 )
 
-// TestUpgradeKeepsSessionsListenersCommentsAndInboxItemsAsTheyWere:
+// TestUpgradeKeepsSessionsCommentsAndInboxItemsAsTheyWere:
 // version 27 only adds what a runner records and whether an item was
 // addressed, so the rows of before read as they were, with nothing of a
-// runner on them: a session recorded by hand, a listener no runner holds, a
-// comment no run posted; and an inbox item is addressed when its type is
+// runner on them: a session recorded by hand, a comment no run posted (a
+// listener no runner holds is upgraded with them, until version 39 drops
+// listeners); and an inbox item is addressed when its type is
 // made only for its member (an assignment, version 28), not when a
 // follower hears it too (a comment).
-func TestUpgradeKeepsSessionsListenersCommentsAndInboxItemsAsTheyWere(t *testing.T) {
+func TestUpgradeKeepsSessionsCommentsAndInboxItemsAsTheyWere(t *testing.T) {
 	for _, d := range []sqlstore.Dialect{sqlstore.SQLite, sqlstore.Postgres} {
 		t.Run(d.Name, func(t *testing.T) {
 			ctx := context.Background()
@@ -105,17 +106,6 @@ func TestUpgradeKeepsSessionsListenersCommentsAndInboxItemsAsTheyWere(t *testing
 			}
 			if !reflect.DeepEqual(notesAfter, notesBefore) {
 				t.Errorf("after the upgrade the inbox items are %+v, want %+v", notesAfter, notesBefore)
-			}
-			var listeners []core.Listener
-			if err := db.List(ctx, &listeners, store.Q{}); err != nil {
-				t.Fatal(err)
-			}
-			want := core.Listener{WorkspaceID: ws.ID, AgentID: coder, ProjectID: project, Lease: "KQ7MX4PA", LeaseUntil: until, HeardAt: heard, HeldBy: "a chat", HandedSeq: 7}
-			if len(listeners) == 1 && looksLikeAnID(listeners[0].ID) {
-				want.ID = listeners[0].ID // given by version 38
-			}
-			if len(listeners) != 1 || listeners[0] != want {
-				t.Errorf("after the upgrade the listeners are %+v, want only %+v", listeners, want)
 			}
 		})
 	}

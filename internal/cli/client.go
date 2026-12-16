@@ -128,27 +128,6 @@ func configPath() string {
 	return filepath.Join(dir, "quadit", "config.json")
 }
 
-// loginClient is a client of one login file alone, as `quadit run` uses
-// for each entry: QUADIT_URL, QUADIT_TOKEN and QUADIT_CONFIG are not read,
-// and a server that is not running is waited for, never started (the
-// desktop app supervises the runner, not the other way round).
-func loginClient(path string) (*Client, error) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("the login file: %w", err)
-	}
-	return loginClientOf(raw, path)
-}
-
-// loginClientOf is loginClient of a login file's bytes, read from path.
-func loginClientOf(raw []byte, path string) (*Client, error) {
-	sc, err := readLogin(raw, path)
-	if err != nil {
-		return nil, err
-	}
-	return &Client{URL: strings.TrimRight(sc.URL, "/"), Token: sc.Token, HTTP: newAPIClient(), login: path}, nil
-}
-
 // readLogin reads a login file's bytes, read from path: one with no
 // server or no token is refused.
 func readLogin(raw []byte, path string) (savedConfig, error) {
@@ -160,15 +139,6 @@ func readLogin(raw []byte, path string) (savedConfig, error) {
 		return savedConfig{}, fmt.Errorf("%s holds no server and token: connect the agent again", path)
 	}
 	return sc, nil
-}
-
-// madeChangeID is the change id made from text: a UUID's form, the same
-// for the same text every time, so a change sent again under it is applied
-// once. Version 8 (made by its maker's own rule), the usual variant.
-func madeChangeID(text string) string {
-	sum := sha256.Sum256([]byte(text))
-	h := hex.EncodeToString(sum[:16])
-	return h[0:8] + "-" + h[8:12] + "-8" + h[13:16] + "-" + string("89ab"[sum[8]&3]) + h[17:20] + "-" + h[20:32]
 }
 
 // APIError is a refusal from the server.

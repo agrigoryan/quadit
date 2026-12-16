@@ -377,7 +377,7 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 	change(owner, "", "decision.pick", M{"id": rw.id("decision SVA-1 explosion"), "option": 2, "note": "reads better small"})
 	as(rw.artist, "decision SVA-1 phases", "decision.open", M{"task": "SVA-1", "question": "How many phases?", "options": []M{{"label": "Three"}, {"label": "Four"}}, "ask": "@aram"})
 	do("decision SVA-2 color", "decision.open", M{"task": "SVA-2", "question": "Which color?", "options": []M{{"label": "Red"}, {"label": "Blue"}}, "ask": "@bea"})
-	as(rw.ops, "decision OPS-1 vault", "decision.open", M{"task": "OPS-1", "question": "Which vault?", "options": []M{{"label": "Ours"}, {"label": "Theirs"}}})
+	as(rw.ops, "decision OPS-1 vault", "decision.open", M{"task": "OPS-1", "question": "Which vault?", "options": []M{{"label": "Ours"}, {"label": "Theirs"}}, "ask": "@aram"})
 	change(owner, "", "decision.pick", M{"id": rw.id("decision OPS-1 vault"), "option": 1})
 	as(rw.ops, "decision OPS-1 window", "decision.open", M{"task": "OPS-1", "question": "Which night?", "options": []M{{"label": "Monday"}, {"label": "Friday"}}, "ask": "@cy"})
 	do("decision removed", "decision.open", M{"task": "SVA-1", "question": "Asked by mistake?", "options": []M{{"label": "Yes"}, {"label": "No"}}})
@@ -495,25 +495,8 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 	change(nil, rw.ops, "session.update", M{"id": rw.id("session ops ended"), "state": "done", "summary": "all there"})
 	as(rw.ops, "session no task", "session.start", M{"title": "Looking around"})
 	// Quadit's runner runs @ops for OPS on a machine, and works on OPS-2.
-	runner := "machine_id=3f9c0a7d5e21b864&machine_name=Ops+box&folder=~/ops&program=codex&program_version=0.170.0"
-	var held struct{ Lease string }
-	s.call(t, nil, rw.ops, "GET", w+"/listen?project=OPS&by=Quadit%27s+runner&"+runner, nil, 200, &held)
-	// It holds the lease all through the reads, however slow the machine:
-	// the lease, and when its member listens until, which the hold wrote
-	// ninety seconds ahead, are put a day ahead together.
-	ahead := time.Now().Add(24 * time.Hour).UnixMilli()
-	var ops core.Listener
-	if err := st.Get(context.Background(), &ops, store.Eq("lease", held.Lease)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.Update(context.Background(), "listeners", map[string]any{"lease_until": ahead}, store.Eq("lease", held.Lease)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.Update(context.Background(), "members", map[string]any{"listening_until": ahead}, store.Eq("user_id", ops.AgentID)); err != nil {
-		t.Fatal(err)
-	}
 	as(rw.ops, "run ops", "session.start", M{"task": "OPS-2", "state": "waiting", "program": "codex", "machine_id": "3f9c0a7d5e21b864", "machine_name": "Ops box",
-		"folder": "~/ops", "lease": held.Lease, "item_seq": 1, "instructions": "#1 assigned"})
+		"folder": "~/ops", "item_seq": 1, "instructions": "#1 assigned"})
 	change(nil, rw.artist, "task.take", M{"id": "SVA-1", "minutes": 24 * 60})
 	change(owner, "", "watch.set", M{"subject": "OPS-1"})
 	change(bea, "", "watch.set", M{"subject": "SVA-1"})
@@ -757,12 +740,6 @@ func (rw *richWorkspace) reads() []read {
 	add(inWS("/epics/{ref}/activity", "/epics/"+id("epic Boss fight")+"/activity", "/epics/"+id("epic Hardening")+"/activity?limit=1", "/epics/"+id("epic Scrapped")+"/activity")...)
 	add(inWS("/epics/{ref}/chart", "/epics/"+id("epic Boss fight")+"/chart", "/epics/"+id("epic Hardening")+"/chart", "/epics/"+id("project SVA")+"/chart")...)
 	add(inWS("/agents", "/agents", "/agents?format=text")...)
-	add(inWS("/agents/connection", "/agents/connection")...)
-	add(inWS("/listening", "/listening")...)
-	add(inWS("/listening/{key}/waiting", "/listening/OPS/waiting")...)
-	add(inWS("/tasks/{ref}/run-outlook", "/tasks/OPS-1/run-outlook?agents=@ops,@artist,@nobody&cause=comment", "/tasks/OPS-2/run-outlook?agents=@ops&cause=assign",
-		"/tasks/OPS-1/run-outlook?agents=@ops&cause=assign", "/tasks/SVA-1/run-outlook?agents=@ops,@artist&cause=comment", "/tasks/OPS-1/run-outlook?agents=@ops&cause=nope",
-		"/tasks/OPS-1/run-outlook?cause=comment", "/tasks/NOPE-1/run-outlook?agents=@ops&cause=comment")...)
 
 	// Files, tokens, secrets and the rest.
 	for _, name := range []string{"file notes.txt", "file vault.txt", "file ring.txt", "file nights.txt", "file gone.txt", "file ops-gone.txt", "file burst.txt", "file loose.txt",
@@ -774,7 +751,6 @@ func (rw *richWorkspace) reads() []read {
 	add(inWS("/files/{id}", "/files/"+id("project SVA"))...)
 	add(read{route: "GET /f/{id}/{name...}", path: "/f/" + id("project SVA") + "/x.txt"})
 	add(inWS("/tokens", "/tokens")...)
-	add(inWS("/connect-codes/{id}", "/connect-codes/"+id("project SVA"))...)
 	add(inWS("/secrets", "/secrets", "/secrets?format=text")...)
 	add(inWS("/invites", "/invites")...)
 	add(inWS("/integrations/{id}/webhook", "/integrations/"+id("integration github")+"/webhook", "/integrations/"+id("integration OPS")+"/webhook", "/integrations/"+id("project SVA")+"/webhook")...)
@@ -787,7 +763,6 @@ var notRecorded = map[string]string{
 	"GET /api/v1/w/{ws}/render":        "takes a picture with a browser, which a test run does not have; what it may show is decided by taskByRef and docByID, which the task and page reads record",
 	"GET /api/v1/w/{ws}/events/stream": "recorded by its own reader (stream), which stops at the last event instead of waiting",
 	"GET /api/v1/w/{ws}/export":        "recorded by its own reader (export), which unpacks the archive",
-	"GET /api/v1/w/{ws}/listen":        "takes the listener's lease, whose id is new each time; the items it answers are the caller's inbox in the feed, recorded by /events?inbox=1, and TestTheListener checks it",
 	"GET /licenses":                    "the same text for everyone, signed in or not, and checked by TestTheLicensesAreServed",
 }
 

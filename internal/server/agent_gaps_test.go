@@ -112,7 +112,7 @@ func TestAskWithFiles(t *testing.T) {
 			t.Fatalf("an unreadable file: %d %s", code, out)
 		}
 		// A dry run uploads nothing and says where each file would go.
-		ask := []string{"ask", "SVA-1", "Which arrival?", "file=" + f["context.png"], "option=A announced", "file=" + f["a.gif"],
+		ask := []string{"ask", "SVA-1", "Which arrival?", "ask=@aram", "file=" + f["context.png"], "option=A announced", "file=" + f["a.gif"],
 			"option=B walks in", "file=" + f["b.gif"], "file=" + f["b-side.gif"], "recommended=2", "why=it surprises"}
 		out, code := s.quadit(t, agent, append([]string{"--dry-run"}, ask...)...)
 		if code != 0 || !strings.Contains(out, "would attach "+f["context.png"]+" to the question") || !strings.Contains(out, "would attach "+f["b-side.gif"]+" to option 2") {
@@ -181,7 +181,7 @@ func TestAskWithFiles(t *testing.T) {
 
 		// An approval takes files too: they are on the question.
 		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Cut the intro"})
-		if out, code := s.quadit(t, agent, "approval", "SVA-2", "Cut it?", "file="+f["a.gif"]); code != 0 {
+		if out, code := s.quadit(t, agent, "approval", "SVA-2", "Cut it?", "ask=@aram", "file="+f["a.gif"]); code != 0 {
 			t.Fatalf("approval with a file: %d %s", code, out)
 		}
 		if question, _ := s.askedFiles(t, agent, "SVA-2"); strings.Join(question, ",") != "a.gif" {

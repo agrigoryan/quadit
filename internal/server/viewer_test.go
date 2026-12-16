@@ -517,7 +517,10 @@ func TestAPageBuiltFromDataShowsEachReaderWhatTheyMayRead(t *testing.T) {
 		do("agent.create", M{"name": "Asker", "handle": "asker"})
 		var asker struct{ Token string }
 		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@asker"}, 201, &asker)
-		ask := func(args M) string { return s.change(t, nil, asker.Token, "decision.open", args)["ref"].(string) }
+		ask := func(args M) string {
+			args["ask"] = "@aram"
+			return s.change(t, nil, asker.Token, "decision.open", args)["ref"].(string)
+		}
 		for _, key := range []string{"SVA-1", "OPS-1"} {
 			picked := ask(M{"task": key, "question": "Which zebra for " + key + "?", "options": []M{{"label": "Plains"}, {"label": "Mountain"}}})
 			do("decision.pick", M{"id": picked, "option": 1})

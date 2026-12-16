@@ -181,27 +181,11 @@ func TestAgentsCannotWidenThemselves(t *testing.T) {
 		try("agent.update", M{"id": "@lead", "handoff_limit": 0}, 403)
 		try("member.update", M{"id": "@lead", "role": "owner"}, 403)
 		s.call(t, nil, lead.Token, "GET", "/api/v1/w/-/tasks/OPS-1", nil, 404, nil)
-		// What it gives another agent is held to its own: asking for every
-		// project gives its one project, with its approvals.
-		try("agent.update", M{"id": "@narrow", "scope": nil}, 200)
-		var list struct {
-			Members []struct {
-				Handle string
-				Scope  *struct {
-					Projects      []string
-					NeedsApproval []string `json:"needs_approval"`
-				}
-			}
-		}
-		s.call(t, s.owner, "", "GET", w+"/list/members", nil, 200, &list)
-		for _, m := range list.Members {
-			if m.Handle == "narrow" && (m.Scope == nil || len(m.Scope.Projects) != 1 || len(m.Scope.NeedsApproval) != 1) {
-				t.Fatalf("a limited agent lifted another agent's limits: %+v", m.Scope)
-			}
-		}
-		// It cannot borrow a wider agent's access with a token.
+		// It changes no other agent, and makes no agent a token, however
+		// narrow.
+		try("agent.update", M{"id": "@narrow", "scope": nil}, 403)
 		s.call(t, nil, lead.Token, "POST", "/api/v1/w/-/tokens", M{"user": "@wide"}, 403, nil)
-		s.call(t, nil, lead.Token, "POST", "/api/v1/w/-/tokens", M{"user": "@narrow"}, 201, nil)
+		s.call(t, nil, lead.Token, "POST", "/api/v1/w/-/tokens", M{"user": "@narrow"}, 403, nil)
 		// A cursor cannot be put past the end of the feed.
 		s.call(t, nil, lead.Token, "PUT", "/api/v1/w/-/cursors/main", M{"seq": 999999}, 400, nil)
 		s.call(t, nil, lead.Token, "PUT", "/api/v1/w/-/cursors/main", M{"seq": 3}, 200, nil)
@@ -400,10 +384,10 @@ func TestNamesNotIDs(t *testing.T) {
 		s.change(t, s.owner, "", "agent.create", M{"name": "Artist", "handle": "artist"})
 		var art struct{ Token string }
 		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@artist"}, 201, &art)
-		s.change(t, nil, art.Token, "decision.open", M{"task": "SVA-1", "question": "Which explosion?", "options": []M{{"label": "Ring"}, {"label": "Burst"}}})
+		s.change(t, nil, art.Token, "decision.open", M{"task": "SVA-1", "question": "Which explosion?", "options": []M{{"label": "Ring"}, {"label": "Burst"}}, "ask": "@aram"})
 		s.change(t, s.owner, "", "decision.pick", M{"id": "SVA-1", "option": "2"})
-		s.change(t, nil, art.Token, "decision.open", M{"task": "SVA-1", "question": "Which color?", "options": []M{{"label": "Red"}, {"label": "Blue"}}})
-		s.change(t, nil, art.Token, "decision.open", M{"task": "SVA-1", "question": "Which sound?", "options": []M{{"label": "Boom"}, {"label": "Zap"}}})
+		s.change(t, nil, art.Token, "decision.open", M{"task": "SVA-1", "question": "Which color?", "options": []M{{"label": "Red"}, {"label": "Blue"}}, "ask": "@aram"})
+		s.change(t, nil, art.Token, "decision.open", M{"task": "SVA-1", "question": "Which sound?", "options": []M{{"label": "Boom"}, {"label": "Zap"}}, "ask": "@aram"})
 		if out := s.call(t, s.owner, "", "POST", w+"/changes", M{"id": id.New(), "type": "decision.pick", "args": M{"id": "SVA-1", "option": "1"}}, 400, nil); !strings.Contains(out, "SVA-1#") {
 			t.Fatalf("two open decisions and no number: %s", out)
 		}
@@ -444,59 +428,6 @@ func TestRestoreAFile(t *testing.T) {
 		}
 		if out := s.call(t, s.owner, "", "GET", w+"/tasks/SVA-1", nil, 200, nil); !strings.Contains(out, "sketch.txt") {
 			t.Fatalf("a restored file is not back on its task: %s", out)
-		}
-	})
-}
-
-// TestSubAgents checks delegation: an agent makes a helper for one task,
-// which is held to that task's project and ends with the task.
-func TestSubAgents(t *testing.T) {
-	t.Parallel()
-	testdb.Each(t, func(t *testing.T, st store.Store) {
-		s := newSite(t, st)
-		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
-		s.change(t, s.owner, "", "project.create", M{"key": "OPS", "name": "Operations"})
-		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Draw the boss"})
-		s.change(t, s.owner, "", "task.create", M{"project": "OPS", "title": "Rotate the keys"})
-		s.change(t, s.owner, "", "agent.create", M{"name": "Artist", "handle": "artist"})
-		var art struct{ Token string }
-		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@artist"}, 201, &art)
-		do := func(token, typ string, args M, want int) string {
-			return s.call(t, nil, token, "POST", "/api/v1/w/-/changes", M{"id": id.New(), "type": typ, "args": args}, want, nil)
-		}
-		// A member agent cannot make a standing agent, but can make a helper for a task.
-		if out := do(art.Token, "agent.create", M{"name": "Standing", "handle": "standing"}, 403); !strings.Contains(out, "sub-agent") {
-			t.Fatalf("a member making a standing agent: %s", out)
-		}
-		do(art.Token, "agent.create", M{"name": "Inker", "handle": "inker", "task": "SVA-1", "role": "admin"}, 403)
-		do(art.Token, "agent.create", M{"name": "Inker", "handle": "inker", "task": "SVA-1", "description": "Inks the boss frames"}, 200)
-		var ink struct{ Token string }
-		s.call(t, nil, art.Token, "POST", "/api/v1/w/-/tokens", M{"user": "@inker"}, 201, &ink)
-		// The helper works on its task's project and nowhere else.
-		do(ink.Token, "comment.create", M{"task": "SVA-1", "body": "Frames inked."}, 200)
-		s.call(t, nil, ink.Token, "GET", "/api/v1/w/-/tasks/OPS-1", nil, 404, nil)
-		if out := s.call(t, nil, ink.Token, "GET", "/api/v1/w/-/me?format=text", nil, 200, nil); !strings.Contains(out, "@inker") {
-			t.Fatalf("the helper is: %s", out)
-		}
-		// It has its own name on what it does, and the same person answers for it.
-		if out := s.call(t, s.owner, "", "GET", w+"/tasks/SVA-1?format=text", nil, 200, nil); !strings.Contains(out, "@inker") {
-			t.Fatalf("the helper's comment: %s", out)
-		}
-		// The task is done: the helper is finished, and its token with it.
-		s.change(t, s.owner, "", "task.update", M{"id": "SVA-1", "status": "done"})
-		s.call(t, nil, ink.Token, "GET", "/api/v1/w/-/me", nil, 401, nil)
-		var list struct {
-			Members []struct {
-				Handle      string
-				SuspendedAt int64  `json:"suspended_at"`
-				Delegated   string `json:"delegated_by"`
-			}
-		}
-		s.call(t, s.owner, "", "GET", w+"/list/members", nil, 200, &list)
-		for _, m := range list.Members {
-			if m.Handle == "inker" && (m.SuspendedAt == 0 || m.Delegated == "") {
-				t.Fatalf("the helper after its task closed: %+v", m)
-			}
 		}
 	})
 }
@@ -808,7 +739,7 @@ func TestSecondAuditFindings(t *testing.T) {
 		// An approval for a change is asked of a person and given by one.
 		hook := M{"name": "out", "url": "https://example.com/hook"}
 		do(asker, "decision.open", M{"task": "SVA-1", "kind": "approval", "action": "webhook.create", "args": hook, "question": "Add the hook?", "ask": "@judge"}, 400)
-		ask := s.change(t, nil, asker, "decision.open", M{"task": "SVA-1", "kind": "approval", "action": "webhook.create", "args": hook, "question": "Add the hook?"})["ref"].(string)
+		ask := s.change(t, nil, asker, "decision.open", M{"task": "SVA-1", "kind": "approval", "action": "webhook.create", "args": hook, "question": "Add the hook?", "ask": "@aram"})["ref"].(string)
 		do(judge, "decision.pick", M{"id": ask, "outcome": "approved"}, 403)
 		s.change(t, s.owner, "", "decision.pick", M{"id": ask, "outcome": "approved"})
 
@@ -827,15 +758,6 @@ func TestSecondAuditFindings(t *testing.T) {
 		s.call(t, nil, asker, "GET", path, nil, 200, nil)
 		if out := s.call(t, nil, narrow, "GET", "/api/v1/w/-/list/projects", nil, 200, nil); strings.Contains(out, "Samurai") {
 			t.Fatalf("a limited agent is shown the other project: %s", out)
-		}
-		// Helpers: at most three at work on a task, and gone with a deleted task.
-		for i := range 3 {
-			do(asker, "agent.create", M{"name": fmt.Sprintf("Helper %d", i), "handle": fmt.Sprintf("helper%d", i), "task": "OPS-1"}, 200)
-		}
-		do(asker, "agent.create", M{"name": "One more", "handle": "helper9", "task": "OPS-1"}, 409)
-		s.change(t, s.owner, "", "task.delete", M{"id": "OPS-1"})
-		if out := s.call(t, s.owner, "", "GET", w+"/list/members", nil, 200, nil); strings.Count(out, `"suspended_at"`) < 3 {
-			t.Fatalf("helpers of a deleted task are still at work: %s", out)
 		}
 		// Waiting on an outside event from a comment, and letting go of it.
 		do(asker, "comment.create", M{"task": "SVA-1", "body": "Sent for review.", "waiting_on": "outside", "waiting_on_note": "the store's review"}, 200)
@@ -1078,7 +1000,7 @@ func TestARequestThatChangesSomethingIsHeldAsAChangeIs(t *testing.T) {
 				t.Fatalf("calls made: %v", calls[before:])
 			}
 			request := M{"name": "DEPLOY_KEY", "method": "POST", "url": api.URL + "/deploy", "headers": M{"Authorization": "Bearer {{secret}}"}, "body": deploy}
-			ask := s.change(t, nil, asker, "decision.open", M{"task": "SVA-1", "kind": "approval", "action": "secret.send", "args": request, "question": "Deploy?"})["ref"].(string)
+			ask := s.change(t, nil, asker, "decision.open", M{"task": "SVA-1", "kind": "approval", "action": "secret.send", "args": request, "question": "Deploy?", "ask": "@aram"})["ref"].(string)
 			s.change(t, s.owner, "", "decision.pick", M{"id": ask, "outcome": "approved"})
 			// The approval is of the whole request as written: any other
 			// method, header or body is another request, which needs its own.
@@ -1113,7 +1035,7 @@ func TestASecretAnApprovalIsForIsKeptOnlyAsADigest(t *testing.T) {
 		vault := M{"name": "DEPLOY_KEY", "Value": "vault-plain-1234"}
 		hook := M{"name": "out", "url": "https://example.com/hook", "SECRET": "whsec-plain-5678"}
 		ask := func(action string, args M) string {
-			return s.change(t, nil, tok.Token, "decision.open", M{"task": "SVA-1", "kind": "approval", "action": action, "args": args, "question": "May I?"})["ref"].(string)
+			return s.change(t, nil, tok.Token, "decision.open", M{"task": "SVA-1", "kind": "approval", "action": action, "args": args, "question": "May I?", "ask": "@aram"})["ref"].(string)
 		}
 		vaultAsk, hookAsk := ask("secret.set", vault), ask("webhook.create", hook)
 		s.change(t, s.owner, "", "decision.pick", M{"id": vaultAsk, "outcome": "approved"})
@@ -1203,7 +1125,7 @@ func TestAnApprovedSecretMatchesHoweverItIsSpelled(t *testing.T) {
 		Results []struct{ Ref string } `json:"results"`
 	}
 	s.call(t, nil, tok.Token, "POST", w+"/changes", []byte(`{"id":"`+id.New()+`","type":"decision.open","args":{"task":"SVA-1","kind":"approval",`+
-		`"action":"secret.set","args":{"name":"K","value":"café"},"question":"May I?"}}`), 200, &opened)
+		`"action":"secret.set","args":{"name":"K","value":"café"},"question":"May I?","ask":"@aram"}}`), 200, &opened)
 	ask := opened.Results[0].Ref
 	s.change(t, s.owner, "", "decision.pick", M{"id": ask, "outcome": "approved"})
 	s.call(t, nil, tok.Token, "POST", w+"/changes", []byte(`{"id":"`+id.New()+`","type":"secret.set","approval":"`+ask+`","args":{"name":"K","value":"x","Value":"café"}}`), 400, nil)

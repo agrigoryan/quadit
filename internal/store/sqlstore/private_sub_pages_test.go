@@ -123,7 +123,6 @@ var columnsAddedSince = map[int][]string{
 	12: {"members handoff_limit INTEGER", "tasks handoff_limit INTEGER"},
 	13: {"comments quote TEXT", "comments detached_at BIGINT"},
 	21: {"projects samples TEXT"},
-	22: {"members connected_at BIGINT"},
 	23: {"members tint INTEGER"},
 	27: {"agent_sessions program TEXT", "agent_sessions program_session TEXT", "agent_sessions machine_id TEXT", "agent_sessions machine_name TEXT",
 		"agent_sessions folder TEXT", "agent_sessions reason TEXT", "agent_sessions resets_at BIGINT", "agent_sessions item_seq BIGINT",
@@ -140,7 +139,10 @@ var columnsAddedSince = map[int][]string{
 // today's engine can write into (see columnsAddedSince).
 func openWritableAt(t *testing.T, d sqlstore.Dialect, version int) *sqlstore.Store {
 	t.Helper()
-	st := openAtVersion(t, d, version)
+	st, db := openAt(t, d, version)
+	if version < 39 {
+		withoutResponsible(t, st, db)
+	}
 	for _, col := range laterColumns(t, st) {
 		table, def, _ := strings.Cut(col, " ")
 		if err := st.Exec(context.Background(), "ALTER TABLE "+table+" ADD COLUMN "+def); err != nil {
@@ -186,6 +188,11 @@ func upgrade(t *testing.T, st *sqlstore.Store) {
 			t.Fatal(err)
 		}
 	}
+	if at, err := st.SchemaVersion(ctx); err != nil {
+		t.Fatal(err)
+	} else if at < 39 {
+		responsibleAgain(t, st)
+	}
 	if err := st.MigrateTo(ctx, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -208,9 +215,72 @@ func laterColumns(t *testing.T, st *sqlstore.Store) []string {
 	return out
 }
 
+// withoutResponsible lets today's engine write an agent into a database
+// from before version 39, where an agent needed a person responsible for
+// it, which today's rows do not name: it takes that out of the users'
+// check. responsibleAgain names one before the upgrade. SQLite cannot
+// change a check, so its schema's text is changed in place, on one
+// connection, and its version moved on so that every other connection
+// reads it again.
+func withoutResponsible(t *testing.T, st *sqlstore.Store, db *sql.DB) {
+	t.Helper()
+	ctx := context.Background()
+	if st.Dialect() != sqlstore.SQLite.Name {
+		if err := st.Exec(ctx, "ALTER TABLE users DROP CONSTRAINT users_check"); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	var version int
+	if err := conn.QueryRowContext(ctx, "PRAGMA schema_version").Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{
+		"PRAGMA writable_schema = ON",
+		"UPDATE sqlite_master SET sql = replace(sql, ' AND responsible_id IS NOT NULL', '') WHERE type = 'table' AND name = 'users'",
+		fmt.Sprintf("PRAGMA schema_version = %d", version+1),
+		"PRAGMA writable_schema = OFF",
+	} {
+		if _, err := conn.ExecContext(ctx, stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// responsibleAgain makes each agent's person responsible for it the first
+// person of its workspace, as the schema before version 39 holds, and on
+// Postgres puts the check back that withoutResponsible took out, so that
+// the upgrades meet the rows they were written for.
+func responsibleAgain(t *testing.T, st *sqlstore.Store) {
+	t.Helper()
+	ctx := context.Background()
+	if err := st.Exec(ctx, `UPDATE users SET responsible_id = (SELECT m.user_id FROM members m
+		WHERE m.workspace_id = users.workspace_id AND m.kind = 'person' ORDER BY m.created_at, m.user_id LIMIT 1)
+		WHERE kind = 'agent' AND responsible_id IS NULL`); err != nil {
+		t.Fatal(err)
+	}
+	if st.Dialect() != sqlstore.SQLite.Name {
+		if err := st.Exec(ctx, "ALTER TABLE users ADD CONSTRAINT users_check CHECK (kind = 'person' OR (workspace_id IS NOT NULL AND responsible_id IS NOT NULL))"); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // openAtVersion opens an empty database of a kind at a schema version,
 // standing in for an older binary's.
 func openAtVersion(t *testing.T, d sqlstore.Dialect, version int) *sqlstore.Store {
+	t.Helper()
+	st, _ := openAt(t, d, version)
+	return st
+}
+
+// openAt is openAtVersion, with the database under the store.
+func openAt(t *testing.T, d sqlstore.Dialect, version int) (*sqlstore.Store, *sql.DB) {
 	t.Helper()
 	var db *sql.DB
 	var err error
@@ -253,5 +323,5 @@ func openAtVersion(t *testing.T, d sqlstore.Dialect, version int) *sqlstore.Stor
 	if err := st.MigrateTo(context.Background(), version); err != nil {
 		t.Fatal(err)
 	}
-	return st
+	return st, db
 }

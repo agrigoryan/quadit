@@ -308,9 +308,6 @@ func taskDelete(c *cx, a idArgs) error {
 	if err := c.saveTask(t, p, core.EventData{Deleted: true}); err != nil {
 		return err
 	}
-	if err := c.endDelegates(t); err != nil {
-		return err
-	}
 	return c.tx.Unindex(c.ctx, t.ID)
 }
 

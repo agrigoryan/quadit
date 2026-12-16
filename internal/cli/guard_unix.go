@@ -11,5 +11,5 @@ import (
 // on macOS and Linux the desktop app guards what it starts with sh.
 func guard(_ []string, _, stderr io.Writer) int {
 	fmt.Fprintln(stderr, "quadit guard is for Windows only: on macOS and Linux the desktop app guards what it starts with sh")
-	return exitFailed
+	return 1
 }

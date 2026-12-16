@@ -3,10 +3,7 @@
 package engine
 
 import (
-	"context"
-	"encoding/json"
 	"slices"
-	"strings"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/store"
@@ -115,77 +112,4 @@ func (c *cx) isAgent(userID string) (bool, error) {
 	var m core.Member
 	ok, err := store.Find(c.ctx, c.tx, &m, store.Eq("user_id", userID))
 	return ok && m.Kind == core.KindAgent, err
-}
-
-// standIns are the changes an agent may make below the role they need, on
-// the role of the person responsible for it, and the arguments it may send
-// with them besides id. They change how a thing is named and shown, never
-// how it works: a project's key, settings, archiving and deletion stay
-// with admins.
-var standIns = map[string][]string{
-	"project.update": {"name", "icon", "color", "description", "lead"},
-}
-
-// standIn lets an agent below the role a change needs make it all the same
-// when it is one of standIns, sent with only the arguments listed there,
-// and the person responsible for the agent could make it now: still a
-// member, not suspended nor disabled, of the role, and not read-only.
-// scope is narrowed to that person's projects. Anything else is refused as
-// the role check refuses it.
-func (b *batch) standIn(ch Change, h handler, scope *core.Scope) error {
-	refused := forbidden("%s needs the %s role; you are a %s", ch.Type, h.min, b.member.Role)
-	allowed, ok := standIns[ch.Type]
-	// A helper made for a task never stands in: whoever made it holds its
-	// token, and one made before helpers had to answer to their maker may
-	// name someone else (agentResponsible).
-	if !ok || b.member.Kind != core.KindAgent || b.member.DelegatedTask != "" {
-		return refused
-	}
-	var args map[string]json.RawMessage
-	if len(ch.Args) > 0 && json.Unmarshal(ch.Args, &args) != nil {
-		return refused
-	}
-	// The names are compared as sent: the arguments are read into their
-	// struct ignoring case, so "Key" is the key and must be refused too.
-	for name := range args {
-		if name != "id" && !slices.Contains(allowed, name) {
-			return forbidden("%s with %s needs the %s role; an agent may send it with %s only, when the person responsible for it has that role",
-				ch.Type, name, h.min, strings.Join(allowed, ", "))
-		}
-	}
-	var agent, person core.User
-	if err := b.tx.Get(b.ctx, &agent, store.Eq("id", b.member.UserID)); err != nil {
-		return err
-	}
-	if agent.ResponsibleID == "" {
-		return refused
-	}
-	account, err := store.Find(b.ctx, b.tx, &person, store.Eq("id", agent.ResponsibleID), store.Live)
-	if err != nil {
-		return err
-	}
-	var responsible core.Member
-	there, err := store.Find(b.ctx, b.tx, &responsible, store.Eq("user_id", agent.ResponsibleID), store.Null("removed_at"))
-	if err != nil {
-		return err
-	}
-	if !account || !there || person.DisabledAt != 0 {
-		return forbidden("%s needs the %s role; the person responsible for you no longer has access here", ch.Type, h.min)
-	}
-	return holdTo(responsible, "who answers for you", ch.Type, h, scope)
-}
-
-// HelperAnswersTo is the person a helper made for a task by maker answers
-// to: the maker, when a person, or the person the maker answers to, when
-// an agent; "" when that agent's account is gone.
-func HelperAnswersTo(ctx context.Context, db store.DB, maker core.Member) (string, error) {
-	if maker.Kind != core.KindAgent {
-		return maker.UserID, nil
-	}
-	var u core.User
-	ok, err := store.Find(ctx, db, &u, store.Eq("id", maker.UserID), store.Live)
-	if !ok {
-		return "", err
-	}
-	return u.ResponsibleID, nil
 }

@@ -30,11 +30,11 @@ func TestDecisionLogHasTheFiles(t *testing.T) {
 		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Boss exit"})
 		agent := s.agentToken(t, "coder")
 		f := someFiles(t, "context.png", "a.gif", "b.gif", "exit.png")
-		if out, code := s.quadit(t, agent, "ask", "SVA-1", "Which arrival?", "file="+f["context.png"],
+		if out, code := s.quadit(t, agent, "ask", "SVA-1", "Which arrival?", "ask=@aram", "file="+f["context.png"],
 			"option=A", "file="+f["a.gif"], "option=B", "file="+f["b.gif"]); code != 0 {
 			t.Fatalf("ask: %d %s", code, out)
 		}
-		if out, code := s.quadit(t, agent, "ask", "SVA-2", "Which exit?", "option=Left", "file="+f["exit.png"], "option=Right"); code != 0 {
+		if out, code := s.quadit(t, agent, "ask", "SVA-2", "Which exit?", "ask=@aram", "option=Left", "file="+f["exit.png"], "option=Right"); code != 0 {
 			t.Fatalf("ask: %d %s", code, out)
 		}
 

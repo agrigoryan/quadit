@@ -137,11 +137,11 @@ func TestAQuestionNoLongerNeededIsClosed(t *testing.T) {
 			q.refused(engine.CodeConflict, q.owner.ID, "decision.close", M{"id": d})
 		})
 		t.Run("who may close it", func(t *testing.T) {
-			helper := q.do(q.bea, "agent.create", M{"name": "Helper", "handle": "helper", "task": key}).Ref // bea answers for it
+			helper := q.agent("helper")
 			d := q.ask(helper, key, "@artist")
 			other := q.person("cy")
 			q.refused(engine.CodeForbidden, other, "decision.close", M{"id": d})
-			q.do(q.bea, "decision.close", M{"id": d}) // the asking agent's responsible person
+			q.do(helper, "decision.close", M{"id": d}) // the one who asked
 			d = q.ask(helper, key, "@artist")
 			q.do(q.artist, "decision.close", M{"id": d}) // the one asked
 			d = q.ask(q.bea, key, "@artist")

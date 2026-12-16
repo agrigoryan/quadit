@@ -24,12 +24,12 @@ const useUsage = "usage: quadit use [WORKSPACE [project=KEY]] [folder=PATH]  or 
 // the tie in effect. A dry run says what it would tie or untie, and
 // writes nothing.
 func use(ctx context.Context, args []string, sw switches, stdout, stderr io.Writer) int {
-	host, err := systemHost()
+	rules, err := systemFolderRules()
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	return useWith(ctx, host.rules(), args, sw, stdout, stderr)
+	return useWith(ctx, rules, args, sw, stdout, stderr)
 }
 
 // useWith is use with rules for the folders.

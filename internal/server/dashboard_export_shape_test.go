@@ -182,11 +182,6 @@ const shapeDashboardJSON = `{
    "name": "Artist",
    "user_id": "ID",
    "state": "has_work",
-   "connected_at": "TIME",
-   "listening": false,
-   "listeners": [],
-   "listening_projects": [],
-   "listening_outside_projects": false,
    "last_seen": "TIME",
    "last_action": "comment.create SVA-1",
    "open_tasks": 3,
@@ -486,11 +481,6 @@ const shapeDashboardOPS = `{
    "name": "Artist",
    "user_id": "ID",
    "state": "has_work",
-   "connected_at": "TIME",
-   "listening": false,
-   "listeners": [],
-   "listening_projects": [],
-   "listening_outside_projects": false,
    "last_seen": "TIME",
    "open_tasks": 1,
    "waiting_on_it": 1
@@ -639,7 +629,7 @@ OPS Todo: 2
 // is kept, size and SHA-256 of what it holds.
 const shapeExport = `
 README.txt | deflated | 705 | d5b732b4d9a9139d7f738562f7ec1e6cf4e8effb96421f59172f5fc9e8842929
-data/members.json | deflated | 843 | 204b799549f9013aa666f436aac76769af74f40578ae0e48303053c2935f817d
+data/members.json | deflated | 819 | 5f5b420b92e087141f81b0818ca9e636a3246d66354d39b08eada1e8fa003e6f
 data/projects.json | deflated | 420 | 9df278ce738534671e2c379298b7a14547f7fdbe2357ab903c9bd41cad42ffa1
 data/statuses.json | deflated | 2376 | bad8666af8d56c6b7f67ff39ebe3aa4a54ac76370e1c9254a688295ee0177c18
 data/labels.json | deflated | 186 | 5afec1d856b7b74c848122bcaca2602a31349fc6eadf9b5f9e51944c3f7e81f2
@@ -660,7 +650,7 @@ data/properties.json | deflated | 397 | be182b84fd472a4df5f7d24cde2617677310c71a
 data/preferences.json | deflated | 134 | 24085cc7c3325fa74f3db6d810f23fc525110007139aca3048b1ddb24680ee02
 data/views.json | deflated | 3 | 37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570
 data/tasks.json | deflated | 2312 | e3f0e10264f8fd8d9f14defa6a7f07c18ab66c84dc0599a042c7731db627a68b
-data/events.json | deflated | 39120 | 57b06aaf308fb863aa5b227ebe82a42521bdab00cfb8f7ea3658840e4c1b0cae
+data/events.json | deflated | 38778 | 5442c797a9e251b8bd9381ec893b1e415b3e8f9181db6b5da8c58174bb51be65
 tasks/SVA/SVA-1 Boss design.md | deflated | 731 | 5d296083ad02d6137e3286fcbd56d91dabae98b173d0bb44f46e3d86e43dafef
 tasks/SVA/SVA-2 Boss music.md | deflated | 139 | d991d93cc46ce7ed7bea1d59521d4a9f5d5ba75d5747e9e5316bd34fbd30250e
 tasks/SVA/SVA-3 Explosion effect.md | deflated | 176 | 34046b56614aed05d3b99776206bf73d6dea854f8a1079c9637db83e6d8cc8a1

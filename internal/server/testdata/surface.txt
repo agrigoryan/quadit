@@ -1,11 +1,9 @@
-# What agents are built against, surface 3.x. Lines are only ever added here.
+# What agents are built against, surface 4.x. Lines are only ever added here.
 api DELETE /api/v1/auth/identities/{id}
 api DELETE /api/v1/auth/passkeys/{id}
 api DELETE /api/v1/auth/sessions/{id}
 api DELETE /api/v1/push/subscriptions
 api DELETE /api/v1/w/{workspace}/invites/{id}
-api DELETE /api/v1/w/{workspace}/listening/{key}
-api DELETE /api/v1/w/{workspace}/listening/{key}/runner
 api DELETE /api/v1/w/{workspace}/samples
 api DELETE /api/v1/w/{workspace}/tokens/{id}
 api GET /.well-known/oauth-authorization-server
@@ -34,10 +32,8 @@ api GET /api/v1/openapi.json
 api GET /api/v1/push/key
 api GET /api/v1/version
 api GET /api/v1/w/{workspace}/agents
-api GET /api/v1/w/{workspace}/agents/connection
 api GET /api/v1/w/{workspace}/audit
 api GET /api/v1/w/{workspace}/bootstrap
-api GET /api/v1/w/{workspace}/connect-codes/{id}
 api GET /api/v1/w/{workspace}/cursors/{name}
 api GET /api/v1/w/{workspace}/cycles/{id}/chart
 api GET /api/v1/w/{workspace}/dashboard
@@ -59,9 +55,6 @@ api GET /api/v1/w/{workspace}/inbox
 api GET /api/v1/w/{workspace}/integrations/{id}/webhook
 api GET /api/v1/w/{workspace}/invites
 api GET /api/v1/w/{workspace}/list/{collection}
-api GET /api/v1/w/{workspace}/listen
-api GET /api/v1/w/{workspace}/listening
-api GET /api/v1/w/{workspace}/listening/{key}/waiting
 api GET /api/v1/w/{workspace}/me
 api GET /api/v1/w/{workspace}/memory
 api GET /api/v1/w/{workspace}/my-work
@@ -73,7 +66,6 @@ api GET /api/v1/w/{workspace}/sources
 api GET /api/v1/w/{workspace}/tasks
 api GET /api/v1/w/{workspace}/tasks/{ref}
 api GET /api/v1/w/{workspace}/tasks/{ref}/context
-api GET /api/v1/w/{workspace}/tasks/{ref}/run-outlook
 api GET /api/v1/w/{workspace}/tokens
 api GET /desktop/finish
 api GET /f/{id}/{name}
@@ -114,8 +106,6 @@ api POST /api/v1/auth/totp/start
 api POST /api/v1/push/subscriptions
 api POST /api/v1/push/test
 api POST /api/v1/w/{workspace}/changes
-api POST /api/v1/w/{workspace}/connect
-api POST /api/v1/w/{workspace}/connect-codes
 api POST /api/v1/w/{workspace}/deliveries/{id}/redeliver
 api POST /api/v1/w/{workspace}/docs/{id}/presence
 api POST /api/v1/w/{workspace}/files
@@ -145,17 +135,14 @@ change agent.create arg handle
 change agent.create arg handoff_limit
 change agent.create arg id
 change agent.create arg name
-change agent.create arg responsible
 change agent.create arg role
 change agent.create arg scope
-change agent.create arg task
 change agent.update
 change agent.update arg avatar
 change agent.update arg description
 change agent.update arg handoff_limit
 change agent.update arg id
 change agent.update arg name
-change agent.update arg responsible
 change agent.update arg scope
 change attachment.add
 change attachment.add arg caption
@@ -546,7 +533,6 @@ change session.start arg folder
 change session.start arg id
 change session.start arg instructions
 change session.start arg item_seq
-change session.start arg lease
 change session.start arg machine_id
 change session.start arg machine_name
 change session.start arg program
@@ -743,7 +729,6 @@ cli changes
 cli close
 cli comment
 cli comments
-cli connect
 cli context
 cli create
 cli dashboard
@@ -760,8 +745,6 @@ cli import
 cli inbox
 cli layout
 cli link
-cli listen
-cli listening
 cli login
 cli logout
 cli ls
@@ -793,7 +776,6 @@ cli unclear
 cli update
 cli upload
 cli use
-cli wait
 cli whoami
 cli work
 cli write

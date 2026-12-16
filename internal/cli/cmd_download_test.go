@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -220,4 +221,22 @@ func TestTheSignInFollowsARedirectOnlyOnItsServer(t *testing.T) {
 	if otherAsked.Load() != 0 {
 		t.Fatal("the other server was asked")
 	}
+}
+
+// syncBuffer is a bytes.Buffer a command can write to while the test reads.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }

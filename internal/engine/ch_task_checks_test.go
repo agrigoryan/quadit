@@ -86,11 +86,11 @@ func TestATaskIsNotMovedAwayFromWhoseWorkItIs(t *testing.T) {
 	})
 }
 
-// TestAnAgentsQuestionGoesToItsPersonOnlyWhereTheyMayRead: an agent that
-// asks nobody by name asks the person responsible for it, by the same rule
-// as naming them: a task of a project that person cannot read is refused,
-// saying so.
-func TestAnAgentsQuestionGoesToItsPersonOnlyWhereTheyMayRead(t *testing.T) {
+// TestAnAgentsQuestionGoesToWhoGaveItTheTask: an agent that asks nobody
+// by name asks the person who gave it the task (asked_by), by the same
+// rule as naming them: a task of a project that person cannot read is
+// refused, saying so. A task nobody gave it is refused: it names someone.
+func TestAnAgentsQuestionGoesToWhoGaveItTheTask(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		w := newWorld(t, st)
@@ -101,20 +101,26 @@ func TestAnAgentsQuestionGoesToItsPersonOnlyWhereTheyMayRead(t *testing.T) {
 			t.Fatal(err)
 		}
 		w.do(w.owner.ID, "member.add", M{"user": mia.ID, "handle": "mia", "scope": M{"projects": []string{"SVA"}}})
-		helper := w.do(w.owner.ID, "agent.create", M{"name": "Helper", "handle": "helper", "responsible": "@mia"}).Ref
+		helper := w.agent("helper")
 		w.do(helper, "task.create", M{"project": "OPS", "title": "Rotate keys"})
-		w.do(helper, "task.create", M{"project": "SVA", "title": "Boss design"})
+		w.do(mia.ID, "task.create", M{"project": "SVA", "title": "Boss design", "assignee": "@helper"})
 		question := func(task string) M {
 			return M{"task": task, "question": "Which one?", "options": []M{{"label": "This"}, {"label": "That"}}}
 		}
 
 		e := w.refused(engine.CodeInvalid, helper, "decision.open", question("OPS-1"))
+		if e.Field != "ask" || !strings.Contains(e.Message, "name who to ask") {
+			t.Fatalf("the refusal of a task nobody gave does not say to name someone: %v", e)
+		}
+		w.do(w.owner.ID, "member.update", M{"id": "@mia", "scope": M{"projects": []string{"OPS"}}})
+		e = w.refused(engine.CodeInvalid, helper, "decision.open", question("SVA-1"))
 		if e.Field != "ask" || !strings.Contains(e.Message, "@mia") {
 			t.Fatalf("the refusal does not say who cannot read the project: %v", e)
 		}
+		w.do(w.owner.ID, "member.update", M{"id": "@mia", "scope": M{"projects": []string{"SVA"}}})
 		w.do(helper, "decision.open", question("SVA-1"))
 		if got := w.task("SVA-1").WaitingOnID; got != mia.ID {
-			t.Fatalf("SVA-1 waits on %q, want the responsible person", got)
+			t.Fatalf("SVA-1 waits on %q, want the person who gave it", got)
 		}
 	})
 }

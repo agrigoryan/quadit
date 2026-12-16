@@ -234,7 +234,7 @@ func TestLoginInAnotherWorkspaceAddsAConnection(t *testing.T) {
 		}
 		t.Setenv("QUADIT_CONFIG", w.base)
 		t.Chdir(w.work)
-		if _, err := choose(t, workspaceAsk{}); !errors.As(err, new(errSeveral)) {
+		if _, err := choose(t, ""); !errors.As(err, new(errSeveral)) {
 			t.Fatalf("the absolute spelling of the tool's file chose by itself: %v", err)
 		}
 	})
@@ -296,11 +296,11 @@ func TestLogoutTakesAwayOneConnection(t *testing.T) {
 		if len(idx.Connections) != 1 || idx.Connections[0].WorkspaceID != personal.ID || len(idx.Folders) != 2 {
 			t.Fatalf("the index is %+v", idx)
 		}
-		c, err := choose(t, workspaceAsk{})
+		c, err := choose(t, "")
 		is(t, c, err, a)
 		// The site folder is still Acme's, which other tools may work in: here its commands are refused, naming it.
 		t.Chdir(filepath.Join(w.work, "site"))
-		if _, err := choose(t, workspaceAsk{}); err == nil || !strings.HasPrefix(err.Error(), "this folder is tied to Acme, where this tool is not connected") {
+		if _, err := choose(t, ""); err == nil || !strings.HasPrefix(err.Error(), "this folder is tied to Acme, where this tool is not connected") {
 			t.Fatalf("a command in the folder of the workspace logged out of: %v", err)
 		}
 	})

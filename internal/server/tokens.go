@@ -21,8 +21,8 @@ type tokenBody struct {
 	ReadOnly    bool     `json:"read_only"`
 	Projects    []string `json:"projects"` // keys; empty = every project the member may use
 	ExpiresDays int      `json:"expires_days"`
-	// Secrets makes a token for a companion: it may receive the secrets
-	// marked for use in an environment. Admins only.
+	// Secrets makes a token that may receive the secrets marked for use in
+	// an environment (quadit run --secret). Admins only.
 	Secrets bool `json:"secrets"`
 }
 
@@ -135,66 +135,10 @@ func mayMakeTokenFor(x *c, m core.Member) error {
 	if m.Kind != core.KindAgent {
 		return errForbidden("a person's tokens are made by that person")
 	}
-	// Anyone makes tokens for a sub-agent they made themselves, when it
-	// answers to whom a helper of theirs must (one made before that was
-	// held may name someone else, whose standing its maker would borrow).
-	// Otherwise a person makes them for the agents they may let a client
-	// work as by OAuth (oauthActors): every agent as an admin, else those
-	// they answer for.
-	if !x.member.Role.AtLeast(core.RoleAdmin) {
-		var agent core.User
-		if err := x.s.st.Get(x.ctx(), &agent, store.Eq("id", m.UserID)); err != nil {
-			return err
-		}
-		answersTo, err := engine.HelperAnswersTo(x.ctx(), x.db, x.member)
-		if err != nil {
-			return err
-		}
-		madeByThem := m.DelegatedBy == x.member.UserID && agent.ResponsibleID == answersTo
-		switch {
-		case madeByThem:
-		case x.member.Kind == core.KindAgent:
-			return x.admin()
-		case agent.ResponsibleID != x.member.UserID:
-			return errForbidden("only an admin or the person responsible for @%s may make it a token", m.Handle)
-		}
-	}
 	if x.member.Kind == core.KindAgent {
-		return agentMayHandOut(x.member, m)
+		return errForbidden("an agent cannot make a token for an agent; an admin of the workspace does")
 	}
-	return nil
-}
-
-// agentMayHandOut refuses a token an agent would make for another agent
-// that could do more than the agent itself: an agent hands out no more than
-// it has, not a higher role, not projects beyond its own.
-func agentMayHandOut(agent, m core.Member) error {
-	if m.Role != agent.Role && m.Role.AtLeast(agent.Role) {
-		return errForbidden("an agent cannot make a token for an agent with a higher role than its own")
-	}
-	mine := agent.Scope
-	if mine == nil {
-		return nil
-	}
-	theirs := m.Scope
-	if theirs == nil {
-		theirs = &core.Scope{}
-	}
-	if mine.ReadOnly && !theirs.ReadOnly {
-		return errForbidden("an agent that may only read cannot make a token for one that may write")
-	}
-	if len(mine.Projects) == 0 {
-		return nil
-	}
-	if len(theirs.Projects) == 0 {
-		return errForbidden("@%s works in every project and you do not; you cannot make a token for it", m.Handle)
-	}
-	for _, p := range theirs.Projects {
-		if !slices.Contains(mine.Projects, p) {
-			return errForbidden("@%s works in projects you do not; you cannot make a token for it", m.Handle)
-		}
-	}
-	return nil
+	return x.admin()
 }
 
 // tokenScopes lists what a new token may do: read only, limited to
@@ -235,10 +179,7 @@ func tokenScopes(x *c, resolver *engine.Resolver, b tokenBody) ([]string, error)
 // handleListTokens lists the live tokens the caller may revoke
 // (tokenKeeper).
 func (s *Server) handleListTokens(x *c) error {
-	keeps, err := tokenKeeper(x)
-	if err != nil {
-		return err
-	}
+	keeps := tokenKeeper(x)
 	var ts []core.APIToken
 	if err := x.db.List(x.ctx(), &ts, store.Q{Where: []store.Cond{store.Null("revoked_at")}, Order: "-created_at,id"}); err != nil {
 		return err
@@ -256,12 +197,9 @@ func (s *Server) handleRevokeToken(x *c) error {
 	if err := x.db.Get(x.ctx(), &token, store.Eq("id", x.r.PathValue("id")), store.Null("revoked_at")); err != nil {
 		return err
 	}
-	keeps, err := tokenKeeper(x)
-	if err != nil {
-		return err
-	}
+	keeps := tokenKeeper(x)
 	if !keeps(token) {
-		return errForbidden("a token is revoked by its member, by whoever made it for an agent they answer for, or by an admin")
+		return errForbidden("a token is revoked by its member or by an admin")
 	}
 	if _, err := x.db.Update(x.ctx(), "api_tokens", map[string]any{"revoked_at": time.Now().UnixMilli()}, store.Eq("id", token.ID)); err != nil {
 		return err
@@ -272,23 +210,10 @@ func (s *Server) handleRevokeToken(x *c) error {
 }
 
 // tokenKeeper says which tokens of the workspace the caller sees and may
-// revoke: every one for an admin; otherwise their own, and those they made
-// for an agent they answer for, so that whoever connected an agent can
-// disconnect it.
-func tokenKeeper(x *c) (func(core.APIToken) bool, error) {
-	me := x.member.UserID
+// revoke: every one for an admin, otherwise their own.
+func tokenKeeper(x *c) func(core.APIToken) bool {
 	if x.member.Role.AtLeast(core.RoleAdmin) {
-		return func(core.APIToken) bool { return true }, nil
+		return func(core.APIToken) bool { return true }
 	}
-	var agents []core.User
-	if err := x.s.st.List(x.ctx(), &agents, store.Q{Where: []store.Cond{store.Eq("responsible_id", me)}}); err != nil {
-		return nil, err
-	}
-	answersFor := map[string]bool{}
-	for _, a := range agents {
-		answersFor[a.ID] = true
-	}
-	return func(t core.APIToken) bool {
-		return t.UserID == me || (t.CreatedBy == me && answersFor[t.UserID])
-	}, nil
+	return func(t core.APIToken) bool { return t.UserID == x.member.UserID }
 }

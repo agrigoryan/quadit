@@ -41,7 +41,7 @@ type decisionOpenArgs struct {
 	Recommended    any    `json:"recommended"`
 	Recommendation string `json:"recommendation"`
 	// Ask is who should answer. The task then waits on them. An agent that
-	// names nobody asks the person responsible for it.
+	// names nobody asks the person the task is worked for (asked_by).
 	Ask string `json:"ask"`
 	// Action, on an approval, is the change type the asker wants to make,
 	// and Args the arguments it will be sent with. The approval then covers
@@ -144,7 +144,8 @@ func decisionKind(a decisionOpenArgs) (string, error) {
 }
 
 // askedOf is who a new decision is put to: the member named, or for an
-// agent that names nobody, the person responsible for it. Either is held
+// agent that names nobody, the person the task is worked for (asked_by).
+// Either is held
 // to personOnTask's rule: one who cannot read the task's project is not
 // asked.
 func (c *cx) askedOf(a decisionOpenArgs, kind string, t core.Task) (string, error) {
@@ -158,18 +159,12 @@ func (c *cx) askedOf(a decisionOpenArgs, kind string, t core.Task) (string, erro
 			return "", invalid("ask", "you cannot ask yourself: someone else has to answer")
 		}
 	} else if c.actor.Kind == core.KindAgent {
-		var self core.User
-		if err := c.tx.Get(c.ctx, &self, store.Eq("id", c.actor.UserID)); err != nil {
-			return "", err
+		if t.AskedBy == "" {
+			return "", invalid("ask", "nobody gave %s to an agent, so there is no one to ask by default: name who to ask with ask", t.Key)
 		}
-		asked = self.ResponsibleID
-		var responsible core.Member
-		there, err := store.Find(c.ctx, c.tx, &responsible, store.Eq("user_id", self.ResponsibleID), store.Null("removed_at"))
-		if err != nil {
+		var err error
+		if asked, err = c.personOnTask("ask", t.AskedBy, t); err != nil {
 			return "", err
-		}
-		if there && !responsible.Scope.MayRead(t.ProjectID) {
-			return "", invalid("ask", "@%s, who answers for you, cannot read this task's project, so they cannot be asked about it: name someone who can with ask", responsible.Handle)
 		}
 	}
 	if kind == core.DecisionApproval && a.Action != "" && asked != "" {
@@ -628,8 +623,7 @@ type decisionCloseArgs struct {
 
 // decisionClose settles a question that is no longer needed, open or sent
 // back, and keeps it in the history: by the member who asked it, the
-// member it is asked of, the asking agent's responsible person, or an
-// admin. A question closed already is closed; an answered one is refused.
+// member it is asked of, or an admin. A question closed already is closed; an answered one is refused.
 // The asker is told when someone else closes it.
 func decisionClose(c *cx, a decisionCloseArgs) error {
 	before := c.tx.Seq()
@@ -679,17 +673,12 @@ func decisionClose(c *cx, a decisionCloseArgs) error {
 }
 
 // mayClose says whether the actor may close a question: the member who
-// asked it, the member it is asked of, an admin, or the person responsible
-// for the agent that asked it.
+// asked it, the member it is asked of, or an admin.
 func (c *cx) mayClose(d core.Decision) error {
 	if d.CreatedBy == c.actor.UserID || d.AskedID == c.actor.UserID || c.actor.Role.AtLeast(core.RoleAdmin) || c.system {
 		return nil
 	}
-	var asker core.User
-	if ok, err := store.Find(c.ctx, c.tx, &asker, store.Eq("id", d.CreatedBy)); err != nil || ok && asker.Kind == core.KindAgent && asker.ResponsibleID == c.actor.UserID {
-		return err
-	}
-	return forbidden("only the one who asked, the one asked, the asking agent's responsible person or an admin can close a question")
+	return forbidden("only the one who asked, the one asked or an admin can close a question")
 }
 
 // closeQuestion settles the question d of task t as no longer needed, by

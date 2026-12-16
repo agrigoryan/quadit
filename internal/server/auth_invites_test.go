@@ -52,7 +52,7 @@ func TestAnInvitationIsAllowedAsAddingTheMemberWouldBe(t *testing.T) {
 			if out := s.call(t, nil, asker, "POST", invites, M{"email": "new@example.com"}, 403, nil); !strings.Contains(out, "needs_approval") {
 				t.Fatalf("an invitation went out without the approval adding a member needs: %s", out)
 			}
-			ask := s.change(t, nil, asker, "decision.open", M{"task": "SVA-1", "kind": "approval", "action": "member.add",
+			ask := s.change(t, nil, asker, "decision.open", M{"task": "SVA-1", "kind": "approval", "action": "member.add", "ask": "@aram",
 				"args": M{"user": "new@example.com", "role": "member"}, "question": "Invite new@example.com?"})["ref"].(string)
 			s.change(t, s.owner, "", "decision.pick", M{"id": ask, "outcome": "approved"})
 			s.call(t, nil, asker, "POST", invites, M{"email": "other@example.com", "approval": ask}, 403, nil)
@@ -61,7 +61,7 @@ func TestAnInvitationIsAllowedAsAddingTheMemberWouldBe(t *testing.T) {
 		})
 		t.Run("an approval outlives an invitation that could not be made", func(t *testing.T) {
 			asker := admin(t, "retrier", nil)
-			ask := s.change(t, nil, asker, "decision.open", M{"task": "SVA-1", "kind": "approval", "action": "member.add",
+			ask := s.change(t, nil, asker, "decision.open", M{"task": "SVA-1", "kind": "approval", "action": "member.add", "ask": "@aram",
 				"args": M{"user": "late@example.com", "role": "member"}, "question": "Invite late@example.com?"})["ref"].(string)
 			s.change(t, s.owner, "", "decision.pick", M{"id": ask, "outcome": "approved"})
 			fired := st.faults.arm(fault{op: "insert", table: "invites", times: 1})

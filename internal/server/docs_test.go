@@ -138,7 +138,7 @@ func TestDocs(t *testing.T) {
 		}
 
 		// The decision log is a page built from the data.
-		ask := s.change(t, nil, agent, "decision.open", M{"task": "SVA-1", "question": "Two phases or three?", "options": []M{{"label": "Two"}, {"label": "Three"}}})
+		ask := s.change(t, nil, agent, "decision.open", M{"task": "SVA-1", "question": "Two phases or three?", "options": []M{{"label": "Two"}, {"label": "Three"}}, "ask": "@aram"})
 		s.change(t, s.owner, "", "decision.pick", M{"id": ask["ref"], "option": "Three", "note": "more drama"})
 		log := s.change(t, s.owner, "", "doc.create", M{"title": "Decision log", "generated": "decision_log"})["ref"].(string)
 		if out := s.call(t, s.owner, "", "GET", w+"/docs/"+log+"?format=md", nil, 200, nil); !strings.Contains(out, "Two phases or three? → **Three**") || !strings.Contains(out, "more drama") {

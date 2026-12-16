@@ -18,6 +18,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/agrigoryan/quadit/internal/id"
 )
 
 // login checks a server address and a token by asking who they are, and
@@ -196,7 +198,7 @@ func logout(ctx context.Context, args []string, named string, dry bool, stdout, 
 	revoke := ""
 	for _, a := range args {
 		v, ok := strings.CutPrefix(a, "--revoke=")
-		if !ok || !pageForm.MatchString(v) {
+		if !ok || !id.Valid(v) {
 			fmt.Fprintln(stderr, "usage: quadit logout [--workspace=W] [--revoke=TOKEN_ID]")
 			return 2
 		}
@@ -321,7 +323,7 @@ func writePrivate(path string, data []byte) error {
 		err = writeSynced(name, data)
 	}
 	if err == nil {
-		err = replaceFile(name, path, true)
+		err = replaceFile(name, path)
 	}
 	if err != nil {
 		_ = os.Remove(name) // the temporary file, when it is still there

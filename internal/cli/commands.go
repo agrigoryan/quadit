@@ -26,8 +26,8 @@ type command struct {
 }
 
 // commands is every command that talks to a server, in the order the help
-// gives them. (help, login, logout, use, skill and the runner's forms of
-// run are not here: they are answered before a login is chosen.)
+// gives them. (help, login, logout, use and skill are not here: they are
+// answered before a login is chosen.)
 var commands = []command{
 	// orient (cmd_read.go)
 	{names: []string{"me", "whoami"}, run: (*runner).me},
@@ -35,7 +35,6 @@ var commands = []command{
 	{names: []string{"layout"}, args: 1, usage: "layout PROJECT", run: readCommand("/projects/%s/layout")},
 	{names: []string{"dashboard"}, run: readsWithFilters("/dashboard")},
 	{names: []string{"agents"}, run: readCommand("/agents")},
-	{names: []string{"connect"}, noDryRun: true, run: (*runner).connect}, // connect.go
 
 	// find (cmd_read.go)
 	{names: []string{"tasks", "ls"}, run: readsWithFilters("/tasks")},
@@ -46,12 +45,9 @@ var commands = []command{
 	{names: []string{"decisions"}, run: readsWithFilters("/decisions")},
 	{names: []string{"inbox"}, run: readsWithFilters("/inbox")},
 
-	// follow (cmd_follow.go, listen.go)
+	// follow (cmd_follow.go)
 	{names: []string{"events"}, run: readsWithFilters("/events")},
-	{names: []string{"ack"}, args: 1, usage: "ack SEQ [NAME] [lease=ID]", run: (*runner).ack},
-	{names: []string{"listen"}, noDryRun: true, run: (*runner).listen},
-	{names: []string{"wait"}, noDryRun: true, run: (*runner).wait},
-	{names: []string{"listening"}, run: (*runner).listening},
+	{names: []string{"ack"}, args: 1, usage: "ack SEQ [NAME]", run: (*runner).ack},
 	{names: []string{"read"}, run: (*runner).markRead},
 
 	// act on tasks (cmd_task.go)
@@ -91,7 +87,7 @@ var commands = []command{
 	// secrets (cmd_secrets.go)
 	{names: []string{"secrets"}, run: readCommand("/secrets")},
 	{names: []string{"request"}, args: 2, noDryRun: true, usage: "request NAME URL [method=POST] [header=K:V ...] [body=TEXT|-] [approval=DECISION_ID]", run: (*runner).request},
-	{names: []string{"run"}, noDryRun: true, run: (*runner).runWithSecrets}, // quadit run --secret …; its other forms are run.go's
+	{names: []string{"run"}, noDryRun: true, run: (*runner).runWithSecrets}, // quadit run --secret …
 
 	// docs (cmd_docs.go)
 	{names: []string{"docs"}, run: readsWithFilters("/docs")},

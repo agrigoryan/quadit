@@ -255,8 +255,10 @@ func memberUpdate(c *cx, a memberUpdateArgs) error {
 	if err := c.guardMember(m); err != nil {
 		return err
 	}
-	if !c.system && c.actor.Kind == core.KindAgent && m.UserID == c.actor.UserID && (a.Role.Set || a.Suspended.Set || a.Scope.Set) {
-		return forbidden("an agent cannot change its own role or limits; the person responsible for it can")
+	if m.Kind == core.KindAgent {
+		if err := c.refuseAgent(); err != nil {
+			return err
+		}
 	}
 	p := newPatch()
 	for _, step := range []func(*patch, memberUpdateArgs, core.Member) error{c.memberScope, c.memberRole, memberHandle, c.memberSuspended} {
@@ -375,6 +377,11 @@ func memberRemove(c *cx, a memberRefArgs) error {
 	}
 	if err := c.guardMember(m); err != nil {
 		return err
+	}
+	if m.Kind == core.KindAgent {
+		if err := c.refuseAgent(); err != nil {
+			return err
+		}
 	}
 	if last, err := c.lastOwner(m); err != nil {
 		return err

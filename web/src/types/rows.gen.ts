@@ -144,16 +144,6 @@ export interface Comment {
   deleted_at?: number;
 }
 
-export interface ConnectCode {
-  id: string;
-  agent_id: string;
-  tool: string;
-  created_by: string;
-  created_at: number;
-  expires_at: number;
-  used_at?: number;
-}
-
 export interface Cursor {
   WorkspaceID: string;
   UserID: string;
@@ -414,14 +404,6 @@ export interface Label {
   deleted_at?: number;
 }
 
-export interface Listener {
-  agent_id: string;
-  project_id?: string;
-  lease_until: number;
-  heard_at: number;
-  held_by?: string;
-}
-
 export interface Member {
   workspace_id: string;
   user_id: string;
@@ -436,15 +418,10 @@ export interface Member {
   handoff_limit?: number;
   last_seen_at?: number;
   last_action?: string;
-  listening_until?: number;
-  connected_at?: number;
   created_at: number;
   updated_seq: number;
   suspended_at?: number;
-  delegated_by?: string;
-  delegated_task?: string;
   removed_at?: number;
-  responsible_id?: string;
   email?: string;
 }
 
@@ -816,7 +793,6 @@ export interface User {
   is_admin?: boolean;
   notify?: unknown;
   workspace_id?: string;
-  responsible_id?: string;
   created_by?: string;
   created_at: number;
   last_seen_at?: number;

@@ -17,8 +17,7 @@
 //   - if the guard itself is killed, PROGRAM and all it started end too.
 //
 // Asking to stop is the stop event: a named event, Local\quadit-stop-PID,
-// that a process makes for itself when it heeds one (quadit run does,
-// heedStopRequests) and the guard sets. It needs no console: the app is a
+// that a process makes for itself when it heeds one and the guard sets. It needs no console: the app is a
 // windowed program, and what it starts may have none. A program that made
 // no such event hears nothing: the guard ends it outright at once, which
 // is all Windows offers for a program that shares no console with it.
@@ -27,8 +26,7 @@
 // it, and it starts nothing unless the app's mark is in its environment
 // (QUADIT_APP_GUARD=1). An agent allowed to run quadit could otherwise
 // start any program through it; the mark is never passed on to the
-// program. (quadit listen --exec and quadit run add program_path= start
-// programs by design; this keeps the guard from being one more way.)
+// program.
 
 package cli
 
@@ -44,6 +42,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/windows"
+
+	agentrunner "github.com/agrigoryan/quadit/internal/runner"
 )
 
 // appGuard is the variable the desktop app sets, to 1, in the environment
@@ -51,8 +51,7 @@ import (
 const appGuard = "QUADIT_APP_GUARD"
 
 // stopGrace is how long a program asked to stop has before it is ended
-// outright: the desktop guard's five seconds, within which quadit run ends
-// its own runs (agent-runs-contract.md §5.10).
+// outright: the desktop guard's five seconds.
 const stopGrace = 5 * time.Second
 
 // guard runs `quadit guard PROGRAM [ARGS...]` (see the file's comment). Its
@@ -65,7 +64,7 @@ func guard(args []string, _, stderr io.Writer) int {
 	}
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, "usage: quadit guard PROGRAM [ARGS...]")
-		return exitFailed
+		return 1
 	}
 	path, err := exec.LookPath(args[0])
 	if err != nil {
@@ -73,27 +72,27 @@ func guard(args []string, _, stderr io.Writer) int {
 		return 127
 	}
 	// The program is stopped by its job, never by a context.
-	cmd, err := programCommand(context.Background(), path, args[1:])
+	cmd, err := agentrunner.ProgramCommand(context.Background(), path, args[1:])
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 126
 	}
-	if err := canStartIn(path, "."); err != nil {
+	if err := agentrunner.CanStartIn(path, "."); err != nil {
 		fmt.Fprintln(stderr, err)
 		return 126
 	}
 	// The guard's environment, without the app's mark.
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
-		return envName(name) == appGuard
+		return strings.EqualFold(name, appGuard) // Windows does not tell a variable's case apart
 	})
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr // no standard input: os/exec gives the null device
-	group, err := startInGroup(cmd)
+	group, err := agentrunner.StartInGroup(cmd)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 126
 	}
-	defer group.release()
+	defer group.Release()
 	exited := make(chan struct{})
 	go func() {
 		_ = cmd.Wait() // its status is read from cmd.ProcessState below
@@ -115,10 +114,10 @@ func guard(args []string, _, stderr io.Writer) int {
 			case <-time.After(stopGrace):
 			}
 		}
-		group.signal(sigKill)
+		group.Signal(agentrunner.SigKill)
 		<-exited
 	}
-	group.signal(sigKill) // nothing PROGRAM started outlives it
+	group.Signal(agentrunner.SigKill) // nothing PROGRAM started outlives it
 	return cmd.ProcessState.ExitCode()
 }
 
@@ -138,35 +137,4 @@ func askToStop(pid int) bool {
 	}
 	defer closeHandle(event)
 	return windows.SetEvent(event) == nil
-}
-
-// heedStopRequests is ctx, ended when this process's stop event is set
-// (askToStop). The event is made here, so a guard asking before it exists
-// finds none and ends the process outright: nothing the process does
-// before it heeds the event needs an orderly stop. stop lets the event go.
-func heedStopRequests(ctx context.Context) (_ context.Context, stop func()) {
-	ctx, cancel := context.WithCancel(ctx)
-	name, err := windows.UTF16PtrFromString(stopEventName(os.Getpid()))
-	if err != nil {
-		return ctx, cancel
-	}
-	// Manual reset: once asked, it stays asked. An event already there
-	// (ERROR_ALREADY_EXISTS, with its handle) is this process's all the same.
-	event, err := windows.CreateEvent(nil, 1, 0, name)
-	if event == 0 {
-		_ = err // no event: Ctrl-C and the console closing still stop it, and a guard ends it outright
-		return ctx, cancel
-	}
-	waited := make(chan struct{})
-	go func() {
-		defer close(waited)
-		_, _ = windows.WaitForSingleObject(event, windows.INFINITE) // set by a guard, or by stop below
-		cancel()
-	}()
-	return ctx, func() {
-		cancel()
-		_ = windows.SetEvent(event) // wakes the wait; the process is stopping anyway
-		<-waited
-		closeHandle(event)
-	}
 }

@@ -14,9 +14,10 @@
 //	cmd_*.go      what the commands do, by the groups the help gives them:
 //	              read (orient, find), follow, task, comments, decision,
 //	              files, do, docs, secrets
-//	listen.go     the listener: listen and wait, and the lease they hold
-//	run*.go       quadit run: Quadit runs the agent for a task (run.go)
-//	connect.go, link.go, render.go, import.go   the larger commands, one each
+//	folders.go    the rules a folder tied to a workspace passes
+//	files_*.go    what the command needs of each system's file system
+//	guard_*.go    quadit guard, how the desktop app starts a program on Windows
+//	link.go, render.go, import.go   the larger commands, one each
 //	masker.go     blanking secrets out of what a command prints
 package cli
 
@@ -57,20 +58,11 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return use(ctx, rest, sw, stdout, stderr)
 	case "skill":
 		return skill(rest, stdout, stderr)
-	case "run":
-		// quadit run serves agents and needs no default login; only its
-		// secrets form (quadit run --secret NAME -- COMMAND) is a command
-		// of the server's.
-		if len(rest) == 0 || rest[0] != "--secret" {
-			return runnerForm(ctx, rest, sw, stdout, stderr)
-		}
 	}
-	// A connect code goes to the workspace its line names, never to the
-	// folder's: sent to another server, it would be a code given away.
-	c, chosen, err := openLogin(ctx, workspaceAsk{named: namedWorkspace(sw), sendsCode: cmd == "connect"})
+	c, chosen, err := openLogin(ctx, namedWorkspace(sw))
 	if err != nil {
 		var several errSeveral
-		if errors.As(err, &several) && (cmd == "me" || cmd == "whoami" || cmd == "connect" && len(rest) == 0) {
+		if errors.As(err, &several) && (cmd == "me" || cmd == "whoami") {
 			fmt.Fprintln(stdout, several.Error()) // asked who it is, a tool of several workspaces lists them
 			return 0
 		}

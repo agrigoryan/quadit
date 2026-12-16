@@ -76,14 +76,13 @@ func TestThirdAuditFindings(t *testing.T) {
 			}
 		}
 
-		// A helper does not make helpers; a suspended one is not "idle".
+		// An agent makes no agent; a suspended one is not "idle".
 		s.change(t, s.owner, "", "agent.update", M{"id": "@narrow", "scope": nil})
-		do(wide, "agent.create", M{"name": "Helper", "handle": "helper", "task": "OPS-1"}, 200)
-		helper := tok("helper")
-		if out := do(helper, "agent.create", M{"name": "Nested", "handle": "nested", "task": "OPS-1"}, 403); !strings.Contains(out, "cannot make helpers") {
-			t.Fatalf("a helper made a helper: %s", out)
+		if out := do(wide, "agent.create", M{"name": "Helper", "handle": "helper"}, 403); !strings.Contains(out, "admin") {
+			t.Fatalf("an agent made an agent: %s", out)
 		}
-		s.change(t, s.owner, "", "task.update", M{"id": "OPS-1", "status": "Done"})
+		s.change(t, s.owner, "", "agent.create", M{"name": "Helper", "handle": "helper"})
+		s.change(t, s.owner, "", "member.update", M{"id": "@helper", "suspended": true})
 		if out := s.call(t, s.owner, "", "GET", w+"/agents", nil, 200, nil); strings.Contains(out, "@helper") {
 			t.Fatalf("a suspended helper is listed among the agents at work: %s", out)
 		}

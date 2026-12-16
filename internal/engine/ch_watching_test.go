@@ -83,7 +83,7 @@ func TestAnAgentFollowsOnlyWhatItChoseTo(t *testing.T) {
 		w.do(maker, "task.create", M{"project": "SVA", "title": "Boss fight", "assignee": "@coder", "description": "@named and @mia know the boss."})
 		w.do(writer, "comment.create", M{"task": "SVA-1", "body": "Looks right."})
 		w.do(w.owner.ID, "comment.create", M{"task": "SVA-1", "body": "@writer and @mia, have a look."})
-		w.do(asker, "decision.open", M{"task": "SVA-1", "question": "Which arena?", "options": []M{{"label": "Roof"}, {"label": "Dojo"}}})
+		w.do(asker, "decision.open", M{"task": "SVA-1", "question": "Which arena?", "options": []M{{"label": "Roof"}, {"label": "Dojo"}}, "ask": "@aram"})
 		page := w.do(writer, "doc.create", M{"title": "Boss notes"}).Ref
 		w.do(writer, "comment.create", M{"doc": page, "body": "Draft."})
 		task := w.task("SVA-1").ID

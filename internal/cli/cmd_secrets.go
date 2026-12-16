@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"runtime"
 	"slices"
 	"strings"
 )
@@ -106,7 +107,6 @@ func (r *runner) runWithSecrets(in input) error {
 	if err != nil {
 		return err
 	}
-	// The command works as this one does, in its workspace, as a companion's does.
 	cmd, out := r.secretCommand(r.ctx, command, childEnv(os.Environ(), r.c, r.c.ws.ID), env)
 	cmd.Stdin = os.Stdin
 	err = cmd.Run()
@@ -114,4 +114,37 @@ func (r *runner) runWithSecrets(in input) error {
 		err = flushErr
 	}
 	return err
+}
+
+// childEnv is the environment of the command run with secrets: this one's,
+// its Quadit login made the command's, whatever the command inherited. A
+// login from a file is passed by QUADIT_CONFIG, and QUADIT_URL and
+// QUADIT_TOKEN are dropped; one from those two keeps them.
+// QUADIT_WORKSPACE names the workspace, by its id (when known): a quadit
+// command the command runs works where this one does, in whatever folder
+// it runs.
+func childEnv(base []string, c *Client, workspace string) []string {
+	env := make([]string, 0, len(base)+2)
+	for _, kv := range base {
+		name, _, _ := strings.Cut(kv, "=")
+		if runtime.GOOS == "windows" {
+			name = strings.ToUpper(name) // on Windows Quadit_Url is QUADIT_URL
+		}
+		switch name {
+		case "QUADIT_WORKSPACE":
+			continue
+		case "QUADIT_CONFIG", "QUADIT_URL", "QUADIT_TOKEN":
+			if c.login != "" {
+				continue
+			}
+		}
+		env = append(env, kv)
+	}
+	if c.login != "" {
+		env = append(env, "QUADIT_CONFIG="+c.login)
+	}
+	if workspace != "" {
+		env = append(env, "QUADIT_WORKSPACE="+workspace)
+	}
+	return env
 }

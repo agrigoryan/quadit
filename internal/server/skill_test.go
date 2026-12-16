@@ -62,8 +62,8 @@ func shellWords(line string) []string {
 }
 
 // TestTheSkillsEpicAndProjectExamplesWork: every line of the skill's
-// "Epics, projects and emoji" block runs as written, by an agent whose
-// responsible person is the owner, and does what it says.
+// "Epics, projects and emoji" block runs as written, by an agent with the
+// admin role, and does what it says.
 func TestTheSkillsEpicAndProjectExamplesWork(t *testing.T) {
 	// Not in parallel: the command line it runs reads the process's environment (t.Setenv).
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -72,7 +72,10 @@ func TestTheSkillsEpicAndProjectExamplesWork(t *testing.T) {
 		s.change(t, s.owner, "", "epic.create", M{"project": "SVA", "name": "Boss fight"})
 		s.change(t, s.owner, "", "agent.create", M{"name": "Mia", "handle": "mia"})
 		page, _ := s.change(t, s.owner, "", "doc.create", M{"title": "Spec"})["ref"].(string)
-		agent := s.agentToken(t, "coder")
+		s.change(t, s.owner, "", "agent.create", M{"name": "Coder", "handle": "coder", "role": "admin", "scope": M{"needs_approval": []string{}}})
+		var made struct{ Token string }
+		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@coder"}, 201, &made)
+		agent := made.Token
 		var picture bytes.Buffer
 		if err := png.Encode(&picture, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
 			t.Fatal(err)

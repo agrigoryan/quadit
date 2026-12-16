@@ -166,10 +166,10 @@ func (w *toolWorld) tie(folder string, ws workspaceRef, project string) {
 	}
 }
 
-// choose is the login a command would work as, asked as ask says.
-func choose(t *testing.T, ask workspaceAsk) (*Client, error) {
+// choose is the login a command would work as, in the workspace named.
+func choose(t *testing.T, named string) (*Client, error) {
 	t.Helper()
-	c, _, err := openLogin(context.Background(), ask)
+	c, _, err := openLogin(context.Background(), named)
 	return c, err
 }
 
@@ -189,7 +189,7 @@ func TestACommandWorksInTheWorkspaceItIsToldElseTheFoldersElseTheOnly(t *testing
 		w := newToolWorld(t)
 		a := newWorkspaceServer(t, personal, "qd_a")
 		w.login(w.base, a)
-		c, err := choose(t, workspaceAsk{})
+		c, err := choose(t, "")
 		is(t, c, err, a)
 		if len(a.sent()) != 0 {
 			t.Fatalf("choosing the only login asked the server %v", a.sent())
@@ -199,7 +199,7 @@ func TestACommandWorksInTheWorkspaceItIsToldElseTheFoldersElseTheOnly(t *testing
 		w := newToolWorld(t)
 		a := newWorkspaceServer(t, personal, "qd_a")
 		w.connected(a)
-		c, err := choose(t, workspaceAsk{})
+		c, err := choose(t, "")
 		is(t, c, err, a)
 		if c.ws != personal {
 			t.Fatalf("the workspace is not known from the index: %+v", c.ws)
@@ -210,7 +210,7 @@ func TestACommandWorksInTheWorkspaceItIsToldElseTheFoldersElseTheOnly(t *testing
 		a, b := newWorkspaceServer(t, personal, "qd_a"), newWorkspaceServer(t, acme, "qd_b")
 		w.connected(a, b)
 		for _, name := range []string{acme.ID, "acme", "ACME", "Acme"} {
-			c, err := choose(t, workspaceAsk{named: name})
+			c, err := choose(t, name)
 			is(t, c, err, b)
 		}
 		if len(a.sent())+len(b.sent()) != 0 {
@@ -228,12 +228,12 @@ func TestACommandWorksInTheWorkspaceItIsToldElseTheFoldersElseTheOnly(t *testing
 			t.Fatal(err)
 		}
 		t.Chdir(deep)
-		c, err := choose(t, workspaceAsk{})
+		c, err := choose(t, "")
 		is(t, c, err, b)
 		link := filepath.Join(w.dir, "site-link")
 		symlink(t, site, link)
 		t.Chdir(link)
-		c, err = choose(t, workspaceAsk{})
+		c, err = choose(t, "")
 		is(t, c, err, b)
 	})
 	t.Run("on macOS and Windows a tie is found in another case", func(t *testing.T) {
@@ -249,7 +249,7 @@ func TestACommandWorksInTheWorkspaceItIsToldElseTheFoldersElseTheOnly(t *testing
 			t.Fatal(err)
 		}
 		t.Chdir(site)
-		c, err := choose(t, workspaceAsk{})
+		c, err := choose(t, "")
 		is(t, c, err, b)
 	})
 	t.Run("a workspace named wins over the folder's tie, for that command", func(t *testing.T) {
@@ -257,7 +257,7 @@ func TestACommandWorksInTheWorkspaceItIsToldElseTheFoldersElseTheOnly(t *testing
 		a, b := newWorkspaceServer(t, personal, "qd_a"), newWorkspaceServer(t, acme, "qd_b")
 		w.connected(a, b)
 		w.tie(w.work, acme, "")
-		c, err := choose(t, workspaceAsk{named: "personal"})
+		c, err := choose(t, "personal")
 		is(t, c, err, a)
 	})
 	t.Run("QUADIT_WORKSPACE names one, and --workspace= wins over it", func(t *testing.T) {
@@ -265,9 +265,9 @@ func TestACommandWorksInTheWorkspaceItIsToldElseTheFoldersElseTheOnly(t *testing
 		a, b := newWorkspaceServer(t, personal, "qd_a"), newWorkspaceServer(t, acme, "qd_b")
 		w.connected(a, b)
 		t.Setenv("QUADIT_WORKSPACE", acme.ID)
-		c, err := choose(t, workspaceAsk{named: namedWorkspace(switches{})})
+		c, err := choose(t, namedWorkspace(switches{}))
 		is(t, c, err, b)
-		c, err = choose(t, workspaceAsk{named: namedWorkspace(switches{workspace: "personal"})})
+		c, err = choose(t, namedWorkspace(switches{workspace: "personal"}))
 		is(t, c, err, a)
 	})
 	t.Run("a tie leaves the folder's commands alone where it is not", func(t *testing.T) {
@@ -275,7 +275,7 @@ func TestACommandWorksInTheWorkspaceItIsToldElseTheFoldersElseTheOnly(t *testing
 		a, b := newWorkspaceServer(t, personal, "qd_a"), newWorkspaceServer(t, acme, "qd_b")
 		w.connected(a, b)
 		w.tie(filepath.Join(w.work, "site"), acme, "")
-		_, err := choose(t, workspaceAsk{})
+		_, err := choose(t, "")
 		if !errors.As(err, new(errSeveral)) {
 			t.Fatalf("a tie beside the folder chose for it: %v", err)
 		}
@@ -287,7 +287,7 @@ func TestACommandAmongSeveralWorkspacesNeverGuesses(t *testing.T) {
 		w := newToolWorld(t)
 		a, b := newWorkspaceServer(t, personal, "qd_a"), newWorkspaceServer(t, acme, "qd_b")
 		w.connected(a, b)
-		_, err := choose(t, workspaceAsk{})
+		_, err := choose(t, "")
 		want := "This folder is tied to no Quadit workspace, and this tool works in 2:\n" +
 			"  personal  @claude in Personal (" + serverHost(a.url) + ")\n" +
 			"  acme      @claude in Acme (" + serverHost(b.url) + ")\n" +
@@ -315,7 +315,7 @@ func TestACommandAmongSeveralWorkspacesNeverGuesses(t *testing.T) {
 	t.Run("a name none of them has is refused with the list", func(t *testing.T) {
 		w := newToolWorld(t)
 		w.connected(newWorkspaceServer(t, personal, "qd_a"), newWorkspaceServer(t, acme, "qd_b"))
-		_, err := choose(t, workspaceAsk{named: "client"})
+		_, err := choose(t, "client")
 		if err == nil || !strings.HasPrefix(err.Error(), `this tool is not connected to a workspace named "client"; it works in:`) {
 			t.Fatalf("got %v", err)
 		}
@@ -325,7 +325,7 @@ func TestACommandAmongSeveralWorkspacesNeverGuesses(t *testing.T) {
 		other := acme
 		other.ID = "0199aaaa-0000-7000-8000-00000000000d"
 		w.connected(newWorkspaceServer(t, acme, "qd_a"), newWorkspaceServer(t, other, "qd_b"))
-		_, err := choose(t, workspaceAsk{named: "acme"})
+		_, err := choose(t, "acme")
 		if err == nil || !strings.Contains(err.Error(), `"acme" names 2 workspaces this tool works in; name one by its id:`) || !strings.Contains(err.Error(), other.ID) {
 			t.Fatalf("got %v", err)
 		}
@@ -334,7 +334,7 @@ func TestACommandAmongSeveralWorkspacesNeverGuesses(t *testing.T) {
 		w := newToolWorld(t)
 		w.connected(newWorkspaceServer(t, personal, "qd_a"), newWorkspaceServer(t, acme, "qd_b"))
 		w.tie(w.work, client, "")
-		_, err := choose(t, workspaceAsk{})
+		_, err := choose(t, "")
 		if err == nil || !strings.HasPrefix(err.Error(), "this folder is tied to Client, where this tool is not connected") {
 			t.Fatalf("got %v", err)
 		}
@@ -355,7 +355,7 @@ func TestACommandAmongSeveralWorkspacesNeverGuesses(t *testing.T) {
 		if err := os.Remove(gone); err != nil {
 			t.Fatal(err)
 		}
-		_, err := choose(t, workspaceAsk{})
+		_, err := choose(t, "")
 		if err == nil || !strings.HasPrefix(err.Error(), "cannot tell which folder this command runs in") || len(a.sent())+len(b.sent()) != 0 {
 			t.Fatalf("got %v", err)
 		}
@@ -369,7 +369,7 @@ func TestTheEnvironmentsLoginMustBeTheOneChosen(t *testing.T) {
 		w.connected(a, b)
 		t.Setenv("QUADIT_URL", c.url)
 		t.Setenv("QUADIT_TOKEN", c.token)
-		got, err := choose(t, workspaceAsk{})
+		got, err := choose(t, "")
 		is(t, got, err, c)
 	})
 	t.Run("a tie or a name that chooses another login is refused", func(t *testing.T) {
@@ -379,15 +379,15 @@ func TestTheEnvironmentsLoginMustBeTheOneChosen(t *testing.T) {
 		t.Setenv("QUADIT_URL", a.url)
 		t.Setenv("QUADIT_TOKEN", a.token)
 		w.tie(w.work, acme, "")
-		_, err := choose(t, workspaceAsk{})
+		_, err := choose(t, "")
 		if err == nil || err.Error() != "QUADIT_URL and QUADIT_TOKEN are set for another login than Acme's: unset them here" {
 			t.Fatalf("got %v", err)
 		}
-		_, err = choose(t, workspaceAsk{named: "acme"})
+		_, err = choose(t, "acme")
 		if err == nil || !strings.HasPrefix(err.Error(), "QUADIT_URL and QUADIT_TOKEN are set for another login than Acme's") {
 			t.Fatalf("got %v", err)
 		}
-		got, err := choose(t, workspaceAsk{named: "personal"})
+		got, err := choose(t, "personal")
 		is(t, got, err, a)
 	})
 	t.Run("a login the index does not know is asked its workspace, and must be the one chosen", func(t *testing.T) {
@@ -396,9 +396,9 @@ func TestTheEnvironmentsLoginMustBeTheOneChosen(t *testing.T) {
 		w.connected(a, b)
 		t.Setenv("QUADIT_URL", c.url)
 		t.Setenv("QUADIT_TOKEN", c.token)
-		got, err := choose(t, workspaceAsk{named: client.ID})
+		got, err := choose(t, client.ID)
 		is(t, got, err, c)
-		_, err = choose(t, workspaceAsk{named: "nowhere"})
+		_, err = choose(t, "nowhere")
 		if err == nil || err.Error() != `QUADIT_URL and QUADIT_TOKEN are set for a login in Client, not in nowhere: unset them here` {
 			t.Fatalf("got %v", err)
 		}
@@ -410,93 +410,47 @@ func TestAToolWithOneLoginIsAskedItsWorkspaceWhenOneIsChosen(t *testing.T) {
 	a := newWorkspaceServer(t, personal, "qd_a")
 	w.login(w.base, a)
 	t.Run("a printed line of its own workspace works", func(t *testing.T) {
-		c, err := choose(t, workspaceAsk{named: personal.ID})
+		c, err := choose(t, personal.ID)
 		is(t, c, err, a)
 	})
 	t.Run("another workspace is refused", func(t *testing.T) {
-		_, err := choose(t, workspaceAsk{named: acme.ID})
+		_, err := choose(t, acme.ID)
 		if err == nil || err.Error() != `this tool works in Personal only, not in "`+acme.ID+`"` {
 			t.Fatalf("got %v", err)
 		}
 	})
 	t.Run("a folder tied to another workspace by another tool is refused", func(t *testing.T) {
 		w.tie(w.work, acme, "")
-		_, err := choose(t, workspaceAsk{})
+		_, err := choose(t, "")
 		if err == nil || !strings.HasPrefix(err.Error(), "this folder is tied to Acme, and this tool works in Personal only") {
 			t.Fatalf("got %v", err)
 		}
 	})
 	t.Run("a server that cannot say is refused", func(t *testing.T) {
 		a.down()
-		_, err := choose(t, workspaceAsk{named: personal.ID})
+		_, err := choose(t, personal.ID)
 		if err == nil || !strings.HasPrefix(err.Error(), "cannot check which workspace this login is in") {
 			t.Fatalf("got %v", err)
 		}
 	})
 }
 
-func TestConnectSendsTheCodeOnlyToTheWorkspaceItsLineNames(t *testing.T) {
-	w := newToolWorld(t)
-	a, b := newWorkspaceServer(t, personal, "qd_a"), newWorkspaceServer(t, acme, "qd_b")
-	w.connected(a, b)
-	w.tie(w.work, personal, "")
-	posted := func(s *workspaceServer) bool { return slices.Contains(s.sent(), "POST /api/v1/w/-/connect") }
-	t.Run("without the workspace, nothing is sent, even in a tied folder", func(t *testing.T) {
-		code, _, errs := runCLI(t, "connect", "K7PQ2M")
-		if code != 2 || !strings.HasPrefix(errs, "This tool works in 2 Quadit workspaces:") || posted(a) || posted(b) {
-			t.Fatalf("connect: %d %q", code, errs)
-		}
-	})
-	t.Run("the line's own words are refused as part of the code", func(t *testing.T) {
-		code, _, errs := runCLI(t, "connect", "K7PQ2M", "in", "Acme", "--workspace=acme")
-		if code != 1 || !strings.Contains(errs, "quadit connect CODE --workspace=NAME") || posted(a) || posted(b) {
-			t.Fatalf("connect: %d %q", code, errs)
-		}
-	})
-	t.Run("named, it goes to that server alone, though the folder is tied to the other", func(t *testing.T) {
-		code, out, errs := runCLI(t, "connect", "K7PQ2M", "--workspace=Acme")
-		if code != 0 || !strings.HasPrefix(out, `Connected as @claude in the workspace "Acme".`) || posted(a) || !posted(b) {
-			t.Fatalf("connect: %d %q %q", code, out, errs)
-		}
-	})
-}
-
-func TestAConnectCodeIsNotSettledByTheEnvironment(t *testing.T) {
-	t.Run("several connections: refused with the list, though QUADIT_URL and QUADIT_TOKEN are set", func(t *testing.T) {
-		w := newToolWorld(t)
-		a, b := newWorkspaceServer(t, personal, "qd_a"), newWorkspaceServer(t, acme, "qd_b")
-		w.connected(a, b)
-		t.Setenv("QUADIT_URL", a.url)
-		t.Setenv("QUADIT_TOKEN", a.token)
-		code, _, errs := runCLI(t, "connect", "K7PQ2M")
-		if code != 2 || !strings.HasPrefix(errs, "This tool works in 2 Quadit workspaces:") || len(a.sent())+len(b.sent()) != 0 {
-			t.Fatalf("connect: %d %q, sent %v %v", code, errs, a.sent(), b.sent())
-		}
-	})
-	t.Run("one login: QUADIT_URL and QUADIT_TOKEN of another are refused", func(t *testing.T) {
-		w := newToolWorld(t)
-		a, b := newWorkspaceServer(t, personal, "qd_a"), newWorkspaceServer(t, acme, "qd_b")
-		w.login(w.base, a)
-		t.Setenv("QUADIT_URL", b.url)
-		t.Setenv("QUADIT_TOKEN", b.token)
-		code, _, errs := runCLI(t, "connect", "K7PQ2M")
-		if code != 2 || !strings.HasPrefix(errs, "QUADIT_URL and QUADIT_TOKEN are set for another login than this tool's") || len(a.sent())+len(b.sent()) != 0 {
-			t.Fatalf("connect: %d %q", code, errs)
-		}
-	})
-}
-
 // TestALoginFileOfAnotherWorkspaceThanTheIndexSaysIsRefused: when a login
 // file was replaced by another workspace's, the GET /me a command makes
-// anyway says so, and nothing more is sent.
+// anyway (here, tying a folder to a project there) says so, and nothing
+// more is done.
 func TestALoginFileOfAnotherWorkspaceThanTheIndexSaysIsRefused(t *testing.T) {
 	w := newToolWorld(t)
 	a, b := newWorkspaceServer(t, personal, "qd_a"), newWorkspaceServer(t, acme, "qd_b")
 	w.connected(a, b)
 	w.login(filepath.Join(w.dir, "claude-acme.json"), a) // Personal's login, where Acme's was
-	code, out, errs := runCLI(t, "connect", "--workspace=acme")
-	if code != 1 || !strings.Contains(errs, "holds a login in Personal, not in Acme") {
-		t.Fatalf("connect: %d %q %q", code, out, errs)
+	idx, err := readIndex(w.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = tie(context.Background(), idx, w.base, folderRules{home: filepath.Dir(w.work)}, tieAsk{folder: w.work, workspace: "acme", project: "SVA"}, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "holds a login in Personal, not in Acme") {
+		t.Fatalf("tie: %v", err)
 	}
 }
 
@@ -506,4 +460,28 @@ func runCLI(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	var out, errs strings.Builder
 	code = Run(args, &out, &errs)
 	return code, out.String(), errs.String()
+}
+
+func writeJSON(t *testing.T, path string, v any) {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// symlink makes a link, or skips the test where this computer gives no
+// right to make one (Windows, for one not an administrator and without
+// Developer Mode).
+func symlink(t *testing.T, target, link string) {
+	t.Helper()
+	if err := os.Symlink(target, link); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("this computer makes no symbolic links for this test: %v", err)
+		}
+		t.Fatal(err)
+	}
 }

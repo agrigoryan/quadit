@@ -30,7 +30,7 @@ func TestQuestionFilesShowWithTheDecision(t *testing.T) {
 		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Boss arrival"})
 		agent := s.agentToken(t, "coder")
 		f := someFiles(t, "context.png", "a.gif", "b.gif")
-		if out, code := s.quadit(t, agent, "ask", "SVA-1", "Which arrival?", "file="+f["context.png"],
+		if out, code := s.quadit(t, agent, "ask", "SVA-1", "Which arrival?", "ask=@aram", "file="+f["context.png"],
 			"option=A", "file="+f["a.gif"], "option=B", "file="+f["b.gif"]); code != 0 {
 			t.Fatalf("ask: %d %s", code, out)
 		}
@@ -121,7 +121,7 @@ func TestMCPAsk(t *testing.T) {
 			t.Fatalf("tools/list has no ask tool, or change does not say where the arguments are: %.300s", list)
 		}
 
-		ask := M{"task": "SVA-1", "question": "Which arrival?", "files": []string{ctx}, "recommended": 2, "why": "it surprises",
+		ask := M{"task": "SVA-1", "question": "Which arrival?", "ask": "@aram", "files": []string{ctx}, "recommended": 2, "why": "it surprises",
 			"options": []M{{"label": "A", "description": "announced", "files": []string{a}}, {"label": "B", "files": []string{b}}}, "id": "01a1e04e-0000-7000-8000-000000000001"}
 		out, failed := mcpTool(t, s, token, "ask", ask)
 		if failed || !strings.HasPrefix(out, "ok decision.open SVA-1") || !strings.Contains(out, "file "+b+" on option 2") {
@@ -156,7 +156,7 @@ func TestMCPAsk(t *testing.T) {
 
 		// An approval of an exact change, with a file on the question.
 		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Cut the intro"})
-		out, failed = mcpTool(t, s, token, "ask", M{"task": "SVA-2", "question": "Delete it?", "action": "task.delete", "files": []string{ctx}})
+		out, failed = mcpTool(t, s, token, "ask", M{"task": "SVA-2", "question": "Delete it?", "action": "task.delete", "files": []string{ctx}, "ask": "@aram"})
 		if failed || !strings.HasPrefix(out, "ok decision.open SVA-2") {
 			t.Fatalf("approval: %s", out)
 		}

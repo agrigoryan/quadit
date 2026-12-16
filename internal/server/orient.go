@@ -43,11 +43,8 @@ func (s *Server) handleShowWhoAmI(x *c) error {
 	if scope := x.member.Scope; scope != nil && len(scope.NeedsApproval) > 0 {
 		out["needs_approval"] = scope.NeedsApproval
 	}
-	if x.member.Kind == core.KindAgent {
-		out["responsible"] = names.handle(x.user.ResponsibleID)
-		if x.member.HandoffLimit > 0 {
-			out["handoff_limit"] = x.member.HandoffLimit
-		}
+	if x.member.Kind == core.KindAgent && x.member.HandoffLimit > 0 {
+		out["handoff_limit"] = x.member.HandoffLimit
 	}
 	unread, err := x.ownNotes(ctx, []store.Cond{store.Null("read_at")}, 0)
 	if err != nil {
@@ -91,8 +88,7 @@ func (who *viewer) readableProjects(names *nameLookup) []core.Project {
 // can split the line at ", " and take each entry's first word.
 var entryName = strings.NewReplacer("(", "[", ")", "]", ",", ";")
 
-// cursorSeqs is where each of the caller's cursors stands, by name, of
-// those the viewer may see (mayCursor).
+// cursorSeqs is where each of the caller's cursors stands, by name.
 func (who *viewer) cursorSeqs(ctx context.Context) (map[string]int64, error) {
 	var cursors []core.Cursor
 	if err := who.db.List(ctx, &cursors, store.Where(store.Eq("user_id", who.member.UserID))); err != nil {
@@ -100,9 +96,7 @@ func (who *viewer) cursorSeqs(ctx context.Context) (map[string]int64, error) {
 	}
 	seqs := map[string]int64{}
 	for _, cursor := range cursors {
-		if who.mayCursor(cursor.Name) {
-			seqs[cursor.Name] = cursor.Seq
-		}
+		seqs[cursor.Name] = cursor.Seq
 	}
 	return seqs, nil
 }
@@ -131,9 +125,6 @@ func whoAmIText(out map[string]any, ws core.Workspace, projects []core.Project, 
 		entries[i] = project.Key + " (" + strings.Join(strings.Fields(entryName.Replace(project.Name)), " ") + ")"
 	}
 	fmt.Fprintf(&b, "projects: %s\n", strings.Join(entries, ", "))
-	if v, ok := out["responsible"]; ok {
-		fmt.Fprintf(&b, "responsible: %s\n", v)
-	}
 	if v, ok := out["needs_approval"]; ok {
 		fmt.Fprintf(&b, "needs approval: %s\n", strings.Join(v.([]string), ", "))
 	}

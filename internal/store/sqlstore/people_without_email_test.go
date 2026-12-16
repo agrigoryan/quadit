@@ -41,7 +41,7 @@ func TestUpgradeLetsAPersonHaveNoEmail(t *testing.T) {
 				t.Fatalf("the owner after the upgrade: %+v (%v)", before, err)
 			}
 			var bot core.User
-			if err := st.Get(ctx, &bot, store.Eq("id", res.Ref)); err != nil || bot.ResponsibleID != owner.ID {
+			if err := st.Get(ctx, &bot, store.Eq("id", res.Ref)); err != nil || bot.Kind != core.KindAgent || bot.WorkspaceID != ws.ID {
 				t.Fatalf("the agent after the upgrade: %+v (%v)", bot, err)
 			}
 			if n, err := st.In(ws.ID).Count(ctx, "members", store.Eq("user_id", owner.ID)); err != nil || n != 1 {

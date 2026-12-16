@@ -115,6 +115,16 @@ func (w *world) inbox(userID string) []core.Notification {
 
 type M = map[string]any
 
+// member reads a member of the world's workspace by user id.
+func (w *world) member(userID string) core.Member {
+	w.t.Helper()
+	var m core.Member
+	if err := w.db().Get(context.Background(), &m, store.Eq("user_id", userID)); err != nil {
+		w.t.Fatal(err)
+	}
+	return m
+}
+
 // agent makes an agent and returns its user id.
 func (w *world) agent(handle string) string {
 	w.t.Helper()
@@ -352,13 +362,10 @@ func TestRolesScopesAndWalls(t *testing.T) {
 		w.refused(engine.CodeForbidden, coder, "project.create", M{"key": "X1", "name": "x"})
 		w.refused(engine.CodeInvalid, w.owner.ID, "agent.create", M{"name": "Boss", "handle": "boss", "role": "owner"})
 
-		// An admin agent can make agents, which answer to the same person.
+		// Not even an admin agent makes agents: an admin of the workspace does.
 		lead := w.do(w.owner.ID, "agent.create", M{"name": "Lead", "handle": "lead", "role": "admin"}).Ref
-		sub := w.do(lead, "agent.create", M{"name": "Sub", "handle": "sub"}).Ref
-		var u core.User
-		if err := st.Get(ctx, &u, store.Eq("id", sub)); err != nil || u.ResponsibleID != w.owner.ID {
-			t.Fatalf("sub-agent responsible = %q, %v", u.ResponsibleID, err)
-		}
+		w.refused(engine.CodeForbidden, lead, "agent.create", M{"name": "Sub", "handle": "sub"})
+		sub := w.agent("sub")
 
 		// A scope narrows an agent to its projects.
 		w.do(w.owner.ID, "agent.update", M{"id": "@coder", "scope": M{"projects": []string{"SVA"}}})
@@ -370,7 +377,7 @@ func TestRolesScopesAndWalls(t *testing.T) {
 		w.refused(engine.CodeNeedsApproval, coder, "task.delete", M{"id": "SVA-1"})
 		// An approval says exactly what is to be done.
 		w.refused(engine.CodeInvalid, coder, "decision.open", M{"task": "SVA-1", "kind": "approval", "action": "task.delete", "question": "Delete something?"})
-		ask := w.do(coder, "decision.open", M{"task": "SVA-1", "kind": "approval", "action": "task.delete", "args": M{"id": "SVA-1"}, "question": "Delete the duplicate?"})
+		ask := w.do(coder, "decision.open", M{"task": "SVA-1", "kind": "approval", "action": "task.delete", "args": M{"id": "SVA-1"}, "question": "Delete the duplicate?", "ask": "@aram"})
 		raw, _ := json.Marshal(M{"id": "SVA-1"})
 		del := engine.Change{ID: id.New(), Type: "task.delete", Args: raw, Approval: ask.Ref}
 		if _, err := w.e.Apply(ctx, w.ws.ID, engine.Actor{UserID: coder}, del); err == nil {

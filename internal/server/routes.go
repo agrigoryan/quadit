@@ -57,10 +57,6 @@ func (s *Server) allRoutes() []route {
 		s.exportRoutes(),         // export.go
 		s.importRoutes(),         // importing.go
 		s.sampleRoutes(),         // samples.go
-		s.connectRoutes(),        // connect_codes.go
-		s.listenerRoutes(),       // listener.go
-		s.runOutlookRoutes(),     // run_outlook.go
-		s.runWaitingRoutes(),     // run_waiting.go
 		s.webhookRoutes(),        // dispatch.go
 		s.githubRoutes(),         // github.go
 		s.secretRoutes(),         // secrets.go
@@ -127,7 +123,7 @@ func (s *Server) coreRoutes() []route {
 		{"GET " + w + "/events", s.workspaceMember(s.handleReadFeed), "The change feed after a position. wait holds the request until something matching arrives. Task filters narrow it to the events of matching tasks.", "after: feed position; cursor: name of a server-kept cursor; ack: move that cursor to this position first; wait: seconds, up to 55; mine: true; others: true; inbox: true; task: key; types: comma-separated; compact: true for one line per event; " + taskFilters, "follow"},
 		{"GET " + w + "/events/stream", s.workspaceMember(s.handleStreamFeed), "The live stream (server-sent events), one message per feed event.", "after: feed position", "follow"},
 		{"GET " + w + "/cursors/{name}", s.workspaceMember(s.handleShowFeedCursor), "Where a server-kept cursor stands.", "", "follow"},
-		{"PUT " + w + "/cursors/{name}", s.workspaceMember(s.handleMoveFeedCursor), "Mark the feed handled up to a position. Body: {seq}. A cursor never moves back. dry_run=1 checks the position without moving it. A listener's cursor is moved with its lease, {seq, lease}, named listen whichever listener's it is: the lease says which, and the answer names the cursor moved; refused (conflict) with a lease taken over since (reason lease_stale).", "", "follow"},
+		{"PUT " + w + "/cursors/{name}", s.workspaceMember(s.handleMoveFeedCursor), "Mark the feed handled up to a position. Body: {seq}. A cursor never moves back. dry_run=1 checks the position without moving it.", "", "follow"},
 		// Finding tasks, decisions and rows.
 		{"GET " + w + "/tasks", s.workspaceMember(s.handleListTasks), "Find tasks. All filters combine.", taskFilters + "; view: a saved view's slug or name; cursor: next_cursor from the last answer, to read on; count: true for the number only; fields: comma-separated; raw: true for stored rows", "find"},
 		{"GET " + w + "/tasks/{ref}", s.workspaceMember(s.handleShowTask), "One task with decisions, comments, sub-tasks, relations, links and files.", "since: feed position, to get only what changed after it; full: true to not cut long text; max_chars; raw: true", "find"},
@@ -138,8 +134,8 @@ func (s *Server) coreRoutes() []route {
 		{"GET " + w + "/projects/{key}/layout", s.workspaceMember(s.handleShowProjectLayout), "A project's statuses, labels, members, epics, cycles and templates, by name, and the estimates it takes.", "", "orient"},
 		{"GET " + w + "/list/{collection}", s.workspaceMember(s.handleListCollection), "Rows of one kind as stored: members, projects, statuses, labels, epics, milestones, cycles, views, templates, preferences, resources, secrets, claims, sessions, relations, attachments, links, webhooks, deliveries, rules, integrations.", "project; task; trash: true; limit; offset", "sync"},
 		// Tokens and files.
-		{"GET " + w + "/tokens", s.workspaceMember(s.handleListTokens), "API tokens one may revoke: one's own, those one made for an agent one answers for; all of them for admins.", "", "admin"},
-		{"POST " + w + "/tokens", s.workspaceMember(s.handleCreateToken), "Issue a token: {user, name, read_only, projects, expires_days}. The token is in the answer once.", "", "admin"},
+		{"GET " + w + "/tokens", s.workspaceMember(s.handleListTokens), "API tokens one may revoke: one's own; all of them for admins.", "", "admin"},
+		{"POST " + w + "/tokens", s.workspaceMember(s.handleCreateToken), "Issue a token: {user, name, read_only, projects, expires_days}. One's own, or, by an admin, an agent's. The token is in the answer once.", "", "admin"},
 		{"DELETE " + w + "/tokens/{id}", s.workspaceMember(s.handleRevokeToken), "Revoke a token at once: one listed for the caller.", "", "admin"},
 		{"POST " + w + "/files", s.workspaceMember(s.handleUploadFile), "Upload a file: the body is the file, or a multipart form with a file field. With size= a large file continues with PATCH.", "name: file name; size: full size in bytes, for an upload in parts; id: a UUID of the caller's making, so that asking again goes on from where the upload stopped (needs size); sha256: the file's checksum in hex, checked before it is ready", "files"},
 		{"PATCH " + w + "/files/{id}", s.workspaceMember(s.handleUploadFilePart), "Send the next part of an upload. An upload whose bytes all came but could not be stored is finished by sending nothing at its end.", "offset: bytes already received", "files"},

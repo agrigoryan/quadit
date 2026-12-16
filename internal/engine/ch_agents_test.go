@@ -1,44 +1,46 @@
 package engine_test
 
 import (
-	"context"
 	"testing"
 
-	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
 
-// TestAHelperAnswersToItsMakerWithinItsReach: a helper made for a task
-// answers to the person who made it, or to the person its maker answers
-// to when an agent made it, and to nobody else named; and it is made only
-// for a task in a project its maker reaches.
-func TestAHelperAnswersToItsMakerWithinItsReach(t *testing.T) {
+// TestOnlyAnAdminMakesAndChangesAgents: an admin of the workspace makes,
+// changes, suspends and removes agents; a member does not, and no agent
+// does, whatever its role.
+func TestOnlyAnAdminMakesAndChangesAgents(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		w := newWorld(t, st)
-		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
-		w.do(w.owner.ID, "project.create", M{"key": "OPS", "name": "Operations"})
-		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Boss"})
-		bob := w.person("bob")
-		coder := w.agent("coder") // the owner answers for it
+		bob := w.person("bob") // a member
+		lead := w.do(w.owner.ID, "agent.create", M{"name": "Lead", "handle": "lead", "role": "admin", "scope": M{"needs_approval": []string{}}}).Ref
+		w.agent("coder")
 
-		t.Run("its maker, or its maker's person", func(t *testing.T) {
-			if e := w.refused(engine.CodeInvalid, bob, "agent.create", M{"name": "Ink", "handle": "ink", "task": "SVA-1", "responsible": "@aram"}); e.Field != "responsible" {
-				t.Errorf("a member's helper naming the owner: %+v", e)
+		w.refused(engine.CodeForbidden, bob, "agent.create", M{"name": "Ink", "handle": "ink"})
+		w.refused(engine.CodeForbidden, bob, "agent.update", M{"id": "@coder", "name": "Ink"})
+		for _, ch := range []struct {
+			typ  string
+			args M
+		}{
+			{"agent.create", M{"name": "Ink", "handle": "ink"}},
+			{"agent.update", M{"id": "@coder", "name": "Ink"}},
+			{"agent.update", M{"id": "@lead", "name": "Boss"}},
+			{"member.update", M{"id": "@coder", "suspended": true}},
+			{"member.update", M{"id": "@lead", "role": "member"}},
+			{"member.remove", M{"id": "@coder"}},
+		} {
+			if e := w.refused(engine.CodeForbidden, lead, ch.typ, ch.args); e.Message == "" {
+				t.Errorf("an admin agent's %s: %+v", ch.typ, e)
 			}
-			w.refused(engine.CodeInvalid, coder, "agent.create", M{"name": "Ink", "handle": "ink", "task": "SVA-1", "responsible": "@bob"})
-			mine := w.do(bob, "agent.create", M{"name": "Ink", "handle": "ink", "task": "SVA-1", "responsible": "@bob"}).Ref
-			var u core.User
-			if err := st.Get(context.Background(), &u, store.Eq("id", mine)); err != nil || u.ResponsibleID != bob {
-				t.Errorf("bob's helper answers to %q, %v", u.ResponsibleID, err)
-			}
-			w.do(coder, "agent.create", M{"name": "Pen", "handle": "pen", "task": "SVA-1", "responsible": "@aram"})
-		})
-		t.Run("only for a task its maker reaches", func(t *testing.T) {
-			w.do(w.owner.ID, "member.update", M{"id": "@bob", "scope": M{"projects": []string{"OPS"}}})
-			w.refused(engine.CodeForbidden, bob, "agent.create", M{"name": "Far", "handle": "far", "task": "SVA-1"})
-		})
+		}
+		// An admin agent still changes the people of the workspace.
+		w.do(lead, "member.update", M{"id": "@bob", "title": "Artist"})
+
+		w.do(w.owner.ID, "agent.update", M{"id": "@coder", "name": "Ink"})
+		w.do(w.owner.ID, "member.update", M{"id": "@coder", "suspended": true})
+		w.do(w.owner.ID, "member.remove", M{"id": "@coder"})
 	})
 }

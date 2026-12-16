@@ -33,7 +33,7 @@ type rowKind struct {
 	// for a kind only the export reads.
 	visible func(ctx context.Context, who *viewer, rows any) any
 	// fill, when the kind has one, fills in what a row is shown with and is
-	// not stored: who answers for an agent, a file's address.
+	// not stored: what a member last did, a file's address.
 	fill func(ctx context.Context, who *viewer, rows any) error
 
 	// list is how /list/{name} lists the kind; nil when it does not.
@@ -335,10 +335,9 @@ func rowKindNamed(name string) (rowKind, bool) {
 
 // Members.
 
-// fillMembers gives each agent the person who answers for it, and blanks
-// what a member last did where the viewer may not read the task it names.
+// fillMembers blanks what a member last did where the viewer may not read
+// the task it names.
 func fillMembers(ctx context.Context, who *viewer, members []core.Member) error {
-	withResponsible(ctx, who.st, who.log, members)
 	who.hideActions(ctx, members)
 	return nil
 }

@@ -6,6 +6,7 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+
+	"github.com/agrigoryan/quadit/internal/plainjson"
 )
 
 // connectionIndex is index.json. It holds no token: those stay in the
@@ -73,7 +76,10 @@ func readIndex(dir string) (connectionIndex, error) {
 // command. Two commands writing at once is not guarded against: the index
 // changes only when a person adds, removes or ties a connection.
 func (idx connectionIndex) write(dir string) error {
-	return writePrivate(indexFile(dir), plainJSON(idx))
+	var buf bytes.Buffer
+	_ = json.Indent(&buf, plainjson.Marshal(idx), "", "  ") // what Marshal makes is JSON, which indents
+	buf.WriteByte('\n')
+	return writePrivate(indexFile(dir), buf.Bytes())
 }
 
 // toolOf is the tool a login file belongs to: the tool of the connection

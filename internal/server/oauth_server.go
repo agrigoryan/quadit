@@ -36,7 +36,7 @@ func (s *Server) oauthServerRoutes() []route {
 		{"GET /.well-known/oauth-protected-resource/mcp", s.handleDescribeProtectedResource, "The same, at the address some clients ask.", "", "mcp"},
 		{"GET /.well-known/oauth-authorization-server", s.handleDescribeAuthorizationServer, "The sign-in server's own description (RFC 8414).", "", "mcp"},
 		{"POST /oauth/register", s.public(s.handleRegisterOAuthClient), "An MCP client registers itself (RFC 7591).", "", "mcp"},
-		{"GET /oauth/authorize", s.public(s.handleShowConsentPage), "The consent page a person sees: which client, and which agent it will work as.", "", "mcp"},
+		{"GET /oauth/authorize", s.public(s.handleShowConsentPage), "The consent page a person sees: which client, and which workspace it will work in.", "", "mcp"},
 		{"POST /oauth/authorize", s.public(s.handleAnswerConsentPage), "The person's answer on the consent page.", "", "mcp"},
 		{"POST /oauth/token", s.publicHTTP(s.handleIssueOAuthToken), "Exchange a code, or a refresh token, for an access token (with PKCE).", "", "mcp"},
 	}
@@ -96,60 +96,29 @@ type authRequest struct {
 	Scope       string `json:"scope"`
 	UserID      string `json:"user_id"`
 	WorkspaceID string `json:"workspace_id"`
-	// ActAs is whose name the client works under: an agent the approver
-	// answers for, or the approver.
-	ActAs string `json:"act_as"`
 }
 
-// oauthActor is one name a client can be let in under.
-type oauthActor struct {
-	Value string // workspace id, a colon, the member's user id
-	Label string
-	Agent bool
+// oauthWorkspace is one workspace a person can let a client in to.
+type oauthWorkspace struct {
+	ID, Name string
 }
 
-// oauthActors lists, per workspace the person is in, the agents they may let
-// a client work as (those they answer for; every agent for an admin), and
-// themselves. A client works as an agent with the agent's reach, so a
-// person who may only read there lets it work as themselves alone, and one
-// whose membership is suspended not at all.
-func (s *Server) oauthActors(ctx context.Context, u core.User) ([]struct {
-	Name   string
-	Actors []oauthActor
-}, error) {
+// oauthWorkspaces lists the workspaces the person may let a client work
+// in, as themselves: those where their membership is not suspended.
+func (s *Server) oauthWorkspaces(ctx context.Context, u core.User) ([]oauthWorkspace, error) {
 	wss, err := s.memberships(ctx, u.ID)
 	if err != nil {
 		return nil, err
 	}
-	var out []struct {
-		Name   string
-		Actors []oauthActor
-	}
+	var out []oauthWorkspace
 	for _, ws := range wss {
 		var self core.Member
 		if err := s.st.In(ws.ID).Get(ctx, &self, store.Eq("user_id", u.ID), store.Null("removed_at")); err != nil {
 			return nil, err
 		}
-		if self.SuspendedAt != 0 {
-			continue
+		if self.SuspendedAt == 0 {
+			out = append(out, oauthWorkspace{ID: ws.ID, Name: ws.Name})
 		}
-		var members []core.Member
-		if err := s.st.In(ws.ID).List(ctx, &members, store.Q{Where: []store.Cond{store.Eq("kind", core.KindAgent), store.Null("removed_at"), store.Null("suspended_at")}, Order: "name"}); err != nil {
-			return nil, err
-		}
-		withResponsible(ctx, s.st, s.log, members)
-		group := struct {
-			Name   string
-			Actors []oauthActor
-		}{Name: ws.Name}
-		mayWrite := !engine.Effective(self, engine.Actor{}).ReadOnly
-		for _, m := range members {
-			if mayWrite && (m.ResponsibleID == u.ID || ws.Role.AtLeast(core.RoleAdmin)) {
-				group.Actors = append(group.Actors, oauthActor{Value: ws.ID + ":" + m.UserID, Label: m.Name + " (agent, @" + m.Handle + ")", Agent: true})
-			}
-		}
-		group.Actors = append(group.Actors, oauthActor{Value: ws.ID + ":" + u.ID, Label: u.Name + " (yourself)"})
-		out = append(out, group)
 	}
 	return out, nil
 }
@@ -167,12 +136,10 @@ button{font:inherit;padding:8px 16px;border-radius:8px;border:1px solid #d4d4d8;
 button.go{background:#4f46e5;border-color:#4f46e5;color:#fff}
 </style></head><body><form class="card" method="post" action="/oauth/authorize">
 <h1>Let {{.Client}} in?</h1>
-<p><b>{{.Client}}</b> will be able to read and change tasks, decisions and docs under the name you pick.
-Pick an agent, so that what it does is shown as the agent's work and not as yours.
+<p><b>{{.Client}}</b> will be able to read and change tasks, decisions and docs as you, in the workspace you pick.
 You can take this back at any time in Settings, under tokens.</p>
-<label for="as">It works as</label>
-<select id="as" name="as">{{range .Groups}}<optgroup label="{{.Name}}">{{range .Actors}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</optgroup>{{end}}</select>
-{{if not .HasAgent}}<p>You have no agent to offer yet. An admin makes one in Settings, under Agents; until then it can only work as you.</p>{{end}}
+<label for="workspace">It works in</label>
+<select id="workspace" name="workspace">{{range .Workspaces}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select>
 <input type="hidden" name="request" value="{{.Request}}">
 <div class="row"><button name="answer" value="deny">Cancel</button><button class="go" name="answer" value="allow">Allow</button></div>
 </form></body></html>`))
@@ -281,18 +248,12 @@ func (s *Server) handleShowConsentPage(x *c) error {
 	if err != nil {
 		return err
 	}
-	groups, err := s.oauthActors(ctx, x.user)
+	workspaces, err := s.oauthWorkspaces(ctx, x.user)
 	if err != nil {
 		return err
 	}
-	if len(groups) == 0 {
+	if len(workspaces) == 0 {
 		return errBad("you are not in any workspace yet")
-	}
-	hasAgent := false
-	for _, g := range groups {
-		for _, a := range g.Actors {
-			hasAgent = hasAgent || a.Agent
-		}
 	}
 	req := authRequest{ClientID: client.ID, RedirectURI: q.Get("redirect_uri"), State: q.Get("state"), Challenge: q.Get("code_challenge"), Scope: q.Get("scope"), UserID: x.user.ID}
 	token, err := s.oneTime(ctx, core.OneTimeOAuthConsent, x.user.ID, req, approvalLife)
@@ -301,7 +262,7 @@ func (s *Server) handleShowConsentPage(x *c) error {
 	}
 	x.w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	x.w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' "+formTarget(req.RedirectURI))
-	return consentPage.Execute(x.w, map[string]any{"Client": client.Name, "User": x.user.Name, "Groups": groups, "HasAgent": hasAgent, "Request": token})
+	return consentPage.Execute(x.w, map[string]any{"Client": client.Name, "User": x.user.Name, "Workspaces": workspaces, "Request": token})
 }
 
 // handleAnswerConsentPage takes the person's answer and sends the browser back to the
@@ -336,31 +297,20 @@ func (s *Server) handleAnswerConsentPage(x *c) error {
 	if x.r.PostForm.Get("answer") != "allow" {
 		q.Set("error", "access_denied")
 	} else {
-		// "as" names the workspace and who the client works as; a plain
-		// "workspace" means as the person themselves.
-		req.WorkspaceID, req.ActAs = x.r.PostForm.Get("workspace"), x.user.ID
-		if as := x.r.PostForm.Get("as"); as != "" {
-			req.WorkspaceID, req.ActAs, _ = strings.Cut(as, ":")
-		}
-		groups, err := s.oauthActors(ctx, x.user)
+		req.WorkspaceID = x.r.PostForm.Get("workspace")
+		workspaces, err := s.oauthWorkspaces(ctx, x.user)
 		if err != nil {
 			return err
 		}
-		allowed := false
-		for _, g := range groups {
-			for _, a := range g.Actors {
-				allowed = allowed || a.Value == req.WorkspaceID+":"+req.ActAs
-			}
-		}
-		if !allowed {
-			return errBad("you cannot let a client work as that member there")
+		if !slices.ContainsFunc(workspaces, func(w oauthWorkspace) bool { return w.ID == req.WorkspaceID }) {
+			return errBad("you cannot let a client work in that workspace")
 		}
 		code, err := s.oneTime(ctx, core.OneTimeOAuthCode, x.user.ID, req, 5*time.Minute)
 		if err != nil {
 			return err
 		}
 		q.Set("code", code)
-		s.audit(x.r, req.WorkspaceID, x.user, "oauth.approved", "client", req.ClientID, map[string]string{"works_as": req.ActAs})
+		s.audit(x.r, req.WorkspaceID, x.user, "oauth.approved", "client", req.ClientID, nil)
 	}
 	back.RawQuery = q.Encode()
 	http.Redirect(x.w, x.r, back.String(), http.StatusFound)
@@ -404,7 +354,7 @@ func (s *Server) handleIssueOAuthToken(w http.ResponseWriter, r *http.Request) {
 	// issue makes a pair for a client working as userID, let in by the
 	// person approvedBy at grantedAt, in one write with spend, which uses
 	// up what it is traded for: the pair is stored only if the approver
-	// still stands (mayLetActAs) and spend used it up, and either undoes
+	// still stands (mayLetIn) and spend used it up, and either undoes
 	// the other. A removal, suspension or disable waits for the write, or
 	// it for them.
 	issue := func(userID, approvedBy, workspaceID, clientID, scope string, grantedAt int64, spend func(store.Tx) (bool, error)) {
@@ -430,9 +380,9 @@ func (s *Server) handleIssueOAuthToken(w http.ResponseWriter, r *http.Request) {
 			GrantedAt: grantedAt, ExpiresAt: expires}
 		refusal := ""
 		err := s.st.Write(ctx, workspaceID, func(tx store.Tx) error {
-			stands, err := mayLetActAs(ctx, tx, approvedBy, userID)
+			stands, err := mayLetIn(ctx, tx, approvedBy, userID)
 			if err != nil || !stands {
-				refusal = "whoever let this client in may no longer let it work as this member; sign in again"
+				refusal = "whoever let this client in may no longer let it in; sign in again"
 				return cmp.Or(err, errRefused)
 			}
 			spent, err := spend(tx)
@@ -482,7 +432,7 @@ func (s *Server) handleIssueOAuthToken(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// The grant was made when the person let the client in, as the code was made.
-		issue(firstNonEmpty(req.ActAs, req.UserID), req.UserID, req.WorkspaceID, req.ClientID, req.Scope, code.CreatedAt,
+		issue(req.UserID, req.UserID, req.WorkspaceID, req.ClientID, req.Scope, code.CreatedAt,
 			func(tx store.Tx) (bool, error) { return spendOneTime(ctx, tx, code) })
 	case "refresh_token":
 		var old core.APIToken
@@ -521,35 +471,18 @@ func (s *Server) handleIssueOAuthToken(w http.ResponseWriter, r *http.Request) {
 // allowed, as opposed to one that failed.
 var errRefused = errors.New("refused")
 
-// mayLetActAs reports, inside a write to a workspace, whether the person
-// approverID may let a client work as actorID there now, as the consent
-// page would offer it (oauthActors): their account is live and not
-// disabled, they are a member not suspended, and actorID is themselves, or
-// an agent there they answer for, or any agent when they run the
-// workspace, as long as they may write. A grant made before the person
-// was recorded names the agent itself, and does not stand: its client
-// signs in again.
-func mayLetActAs(ctx context.Context, tx store.Tx, approverID, actorID string) (bool, error) {
+// mayLetIn reports, inside a write to a workspace, whether the person
+// approverID may let a client work as userID there now: userID is
+// themselves (a client works as the person who let it in, never as an
+// agent), their account is live and not disabled, and they are a member
+// not suspended. A grant that names someone else does not stand: its
+// client signs in again.
+func mayLetIn(ctx context.Context, tx store.Tx, approverID, userID string) (bool, error) {
+	if userID != approverID {
+		return false, nil
+	}
 	self, stands, err := standsIn(ctx, tx, approverID)
-	if err != nil || !stands || self.Kind != core.KindPerson {
-		return false, err
-	}
-	if actorID == approverID {
-		return true, nil
-	}
-	var agent core.Member
-	there, err := store.Find(ctx, tx, &agent, store.Eq("user_id", actorID), store.Eq("kind", core.KindAgent), store.Null("removed_at"), store.Null("suspended_at"))
-	if err != nil || !there || engine.Effective(self, engine.Actor{}).ReadOnly {
-		return false, err
-	}
-	if self.Role.AtLeast(core.RoleAdmin) {
-		return true, nil
-	}
-	var agentUser core.User
-	if err := tx.Get(ctx, &agentUser, store.Eq("id", actorID)); err != nil {
-		return false, err
-	}
-	return agentUser.ResponsibleID == approverID, nil
+	return stands && self.Kind == core.KindPerson, err
 }
 
 // standsIn reports, inside a write to a workspace, whether userID may act

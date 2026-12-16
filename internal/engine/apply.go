@@ -268,26 +268,16 @@ func (b *batch) apply(ch Change) (*Result, error) {
 	if err := h.fn(c); err != nil {
 		return nil, err
 	}
-	// An agent's change is made with its own credential: it has reached
-	// Quadit from wherever it runs. Once said, the rest of the batch need
-	// not say it again.
-	if err := c.markConnected(b.member); err != nil {
-		return nil, err
-	}
-	b.member.ConnectedAt = c.at
 	return b.remember(c, ch, hash)
 }
 
 // authorize checks that the batch's actor may make a change of kind h, and
-// gives the context it runs in: the role (or, for some changes, an agent's
-// person's: standIn), quiet, the member it is made for, read-only, and the
+// gives the context it runs in: the role, quiet, the member it is made for, read-only, and the
 // approval it needs, which is used up.
 func (b *batch) authorize(ch Change, h handler) (*cx, error) {
 	scope := b.scope
 	if !b.member.Role.AtLeast(h.min) {
-		if err := b.standIn(ch, h, &scope); err != nil {
-			return nil, err
-		}
+		return nil, forbidden("%s needs the %s role; you are a %s", ch.Type, h.min, b.member.Role)
 	}
 	if ch.Quiet && !b.member.Role.AtLeast(core.RoleAdmin) {
 		return nil, forbidden("quiet is for an admin bringing in history; a change by a %s tells those it concerns", b.member.Role)

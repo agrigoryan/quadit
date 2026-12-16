@@ -21,17 +21,14 @@ export interface Changes {
     description?: string;
     avatar?: string;
     role?: string;
-    responsible?: string;
     scope?: ScopeArgs | null;
     handoff_limit?: number;
-    task?: string;
   };
   "agent.update": {
     id: string;
     name?: string | null;
     description?: string | null;
     avatar?: string | null;
-    responsible?: string | null;
     scope?: ScopeArgs | null;
     handoff_limit?: number | null;
   };
@@ -505,7 +502,6 @@ export interface Changes {
     machine_id?: string;
     machine_name?: string;
     folder?: string;
-    lease?: string;
     item_seq?: number;
   };
   "session.stop": {

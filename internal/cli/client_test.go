@@ -54,7 +54,7 @@ func testClient(t *testing.T, h http.Handler) *Client {
 
 // testWorkspace is the workspace of a testClient's login, as the index
 // would hold it.
-var testWorkspace = workspaceRef{ID: fakeWorkspaceID, Slug: "personal", Name: "Personal"}
+var testWorkspace = workspaceRef{ID: "0199aaaa-0000-7000-8000-000000000001", Slug: "personal", Name: "Personal"}
 
 func answerChange(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
@@ -153,7 +153,7 @@ func TestABrokenConfigFileIsSaid(t *testing.T) {
 	t.Setenv("QUADIT_CONFIG", path)
 	t.Setenv("QUADIT_URL", "")
 	t.Setenv("QUADIT_TOKEN", "")
-	_, _, err := openLogin(context.Background(), workspaceAsk{})
+	_, _, err := openLogin(context.Background(), "")
 	var syntax *json.SyntaxError
 	if !errors.As(err, &syntax) || !strings.Contains(err.Error(), path) {
 		t.Fatalf("err = %v, want the config file's syntax error", err)
@@ -180,7 +180,7 @@ func TestTheServerAndTokenComeAsAPair(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("QUADIT_URL", tc.url)
 			t.Setenv("QUADIT_TOKEN", tc.token)
-			c, _, err := openLogin(context.Background(), workspaceAsk{})
+			c, _, err := openLogin(context.Background(), "")
 			if err != nil {
 				t.Fatal(err)
 			}

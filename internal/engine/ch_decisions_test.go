@@ -98,8 +98,8 @@ func TestAnApprovalIsGivenByOneWhoCouldMakeTheChange(t *testing.T) {
 			t.Fatalf("an approval answered before it kept its giver's reach, used: %v", err)
 		}
 
-		// Asked of nobody in particular, any person who could make it may answer.
-		d = ask("SVA-1", "webhook.create", hook, "")
+		// Asked of the owner, who could make it, the owner answers.
+		d = ask("SVA-1", "webhook.create", hook, "@aram")
 		w.do(me, "decision.pick", M{"id": d, "outcome": "approved"})
 		if err := use("webhook.create", hook, d); err != nil {
 			t.Fatalf("an approval by the owner: %v", err)

@@ -34,7 +34,7 @@ var runReasons = map[string][]string{
 	core.AgentSessionRunning:    {""},
 	core.AgentSessionDone:       {""},
 	core.AgentSessionStopped:    {""},
-	core.AgentSessionNotStarted: {core.RunNotResponsible, core.RunNoResponsible, core.RunCapped, core.RunNoProgress, core.RunOpenElsewhere},
+	core.AgentSessionNotStarted: {core.RunCapped, core.RunNoProgress, core.RunOpenElsewhere},
 	core.AgentSessionFailed: {core.RunStartFailed, core.RunProgramError, core.RunIdle, core.RunTimeLimit, core.RunInterrupted,
 		core.RunUsageLimit, core.RunNotSignedIn},
 }
@@ -66,7 +66,7 @@ type sessionStartArgs struct {
 	Title        string `json:"title"`
 	Instructions string `json:"instructions"` // what the run was asked to do
 	// A run Quadit's runner starts on the agent's computer gives program,
-	// machine_id, machine_name, folder and lease together, with state
+	// machine_id, machine_name and folder together, with state
 	// (waiting, or not_started with its reason), the head item's feed
 	// position, and the program's session id when it is chosen already.
 	State          string `json:"state"`
@@ -76,7 +76,6 @@ type sessionStartArgs struct {
 	MachineID      string `json:"machine_id"`
 	MachineName    string `json:"machine_name"`
 	Folder         string `json:"folder"`
-	Lease          string `json:"lease"` // the lease of the agent's listener of the task's project: checked, not kept
 	ItemSeq        int64  `json:"item_seq"`
 }
 
@@ -117,7 +116,7 @@ func sessionStart(c *cx, a sessionStartArgs) error {
 // startByHand refuses what only a runner's run has on a session an agent
 // records itself, and a runner's run with no task.
 func startByHand(a sessionStartArgs) error {
-	if a.Program != "" || a.MachineID != "" || a.MachineName != "" || a.Folder != "" || a.Lease != "" {
+	if a.Program != "" || a.MachineID != "" || a.MachineName != "" || a.Folder != "" {
 		return invalid("task", "a run Quadit's runner starts is on a task: give task")
 	}
 	if field := firstGiven([]given{{"state", a.State != ""}, {"reason", a.Reason != ""}, {"program_session", a.ProgramSession != ""}, {"item_seq", a.ItemSeq != 0}}); field != "" {
@@ -143,17 +142,15 @@ func firstGiven(args []given) string {
 }
 
 // startRun fills in a run that Quadit's runner starts on task t, when the
-// arguments say it is one. The runner must hold the agent's listener of
-// the task's project with the lease it gives, and a run that will start
-// (waiting) must be the agent's only open run on the task: both are read
-// in this change's transaction, so two runners, or a runner and a chat that
-// took the project over, never both start the agent on it.
+// arguments say it is one. A run that will start (waiting) must be the
+// agent's only open run on the task: it is read in this change's
+// transaction, so two runners never both start the agent on it.
 func (c *cx) startRun(s *core.AgentSession, a sessionStartArgs, t core.Task) error {
-	if a.Program == "" && a.MachineID == "" && a.MachineName == "" && a.Folder == "" && a.Lease == "" {
+	if a.Program == "" && a.MachineID == "" && a.MachineName == "" && a.Folder == "" {
 		return startByHand(a)
 	}
-	if a.Program == "" || a.MachineID == "" || a.MachineName == "" || a.Folder == "" || a.Lease == "" {
-		return invalid("machine_id", "program, machine_id, machine_name, folder and lease come together: they say which runner started the run")
+	if a.Program == "" || a.MachineID == "" || a.MachineName == "" || a.Folder == "" {
+		return invalid("machine_id", "program, machine_id, machine_name and folder come together: they say which runner started the run")
 	}
 	if c.actor.Kind != core.KindAgent {
 		return forbidden("a run is recorded by the agent's own login")
@@ -177,19 +174,6 @@ func (c *cx) startRun(s *core.AgentSession, a sessionStartArgs, t core.Task) err
 	var same core.AgentSession
 	if there, err := store.Find(c.ctx, c.tx, &same, store.Eq("id", s.ID)); err != nil || there {
 		return cmp.Or(err, alreadyInUse(store.ErrConflict, "id", s.ID))
-	}
-	// The lease of the listener the runner on this machine holds: not a
-	// chat's that took the project over, nor another machine's. One that
-	// only ran out, which nobody took, is still its own.
-	var l core.Listener
-	held, err := store.Find(c.ctx, c.tx, &l, store.Eq("agent_id", c.actor.UserID), store.Eq("project_id", t.ProjectID), store.Eq("lease", a.Lease),
-		store.Eq("machine_id", r.MachineID), store.Eq("runner_holds", true))
-	if err != nil {
-		return err
-	}
-	if !held {
-		return &Error{Code: CodeConflict, Field: "lease", Reason: ReasonLeaseStale,
-			Message: fmt.Sprintf("lease %s is not the lease @%s's runner on this machine holds for the task's project: another session took the project over, and the item is that one's now", a.Lease, c.actor.Handle)}
 	}
 	if a.State == core.AgentSessionWaiting {
 		var open []core.AgentSession
@@ -469,14 +453,12 @@ type sessionStopArgs struct {
 	ID string `json:"id" quadit:"required"`
 }
 
-// sessionStop asks a run Quadit's runner started to stop. Any member who
-// may change the run's task may: the role and the credential are checked
-// for every change, and the task's project here, before anything else, so
-// that a stop that changes nothing is refused all the same. A run whose
-// runner holds the project is asked, and the runner ends it; one whose
-// runner does not (away, let go, or a chat took the project) is ended at
-// once, since nothing would ever act on the request. A run that ended, or
-// was asked already, is left as it is.
+// sessionStop stops a run Quadit's runner started: it is ended at once,
+// with who asked. Any member who may change the run's task may: the role
+// and the credential are checked for every change, and the task's project
+// here, before anything else, so that a stop that changes nothing is
+// refused all the same. A run that ended, or was asked already, is left as
+// it is.
 func sessionStop(c *cx, a sessionStopArgs) error {
 	// By its id alone: a name would be looked for among the sessions'
 	// titles, which are their tasks' titles.
@@ -518,14 +500,8 @@ func sessionStop(c *cx, a sessionStopArgs) error {
 	p := newPatch()
 	p.put("stop_requested_at", int64(0), c.at)
 	p.put("stop_requested_by", "", c.actor.UserID)
-	var l core.Listener
-	if there, err = store.Find(c.ctx, c.tx, &l, store.Eq("agent_id", s.AgentID), store.Eq("project_id", t.ProjectID)); err != nil {
-		return err
-	}
-	if !there || l.MachineID != s.MachineID || !l.HeldByRunner(c.at) {
-		p.put("state", s.State, core.AgentSessionStopped)
-		p.put("reason", s.Reason, "")
-		p.put("ended_at", int64(0), c.at)
-	}
+	p.put("state", s.State, core.AgentSessionStopped)
+	p.put("reason", s.Reason, "")
+	p.put("ended_at", int64(0), c.at)
 	return c.save(p, target{table: "agent_sessions", entity: "session", id: s.ID, place: inTask(t)})
 }

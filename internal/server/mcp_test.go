@@ -11,7 +11,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -68,7 +67,7 @@ func TestMCPWithOAuth(t *testing.T) {
 			return rest[:strings.Index(rest, `"`)]
 		}
 		wsID := string(html)[strings.Index(string(html), `<option value="`)+15:]
-		wsID = wsID[:strings.Index(wsID, `:`)] // the option is workspace:member; alone, the workspace means "as myself"
+		wsID = wsID[:strings.Index(wsID, `"`)] // the option is the workspace: a client works there as the person
 		noFollow := *s.owner
 		noFollow.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 		done, err := noFollow.PostForm(s.url+"/oauth/authorize", url.Values{"request": {field("request")}, "workspace": {wsID}, "answer": {"allow"}})
@@ -190,55 +189,23 @@ func TestMCPWithOAuth(t *testing.T) {
 			t.Fatalf("dashboard = %s", out)
 		}
 
-		// The same client let in as an agent works under the agent's name.
+		// A client works as the person who let it in, never as an agent: no
+		// agent is offered, and one cannot be let in to a workspace the
+		// person is not in.
 		s.change(t, s.owner, "", "agent.create", M{"name": "Coder", "handle": "coder"})
-		var list struct {
-			Members []struct {
-				Handle string
-				UserID string `json:"user_id"`
-			}
+		page, _ = s.owner.Get(authURL)
+		html, _ = io.ReadAll(page.Body)
+		page.Body.Close()
+		if strings.Contains(string(html), "@coder") {
+			t.Fatalf("the consent page offers the agent: %s", html)
 		}
-		s.call(t, s.owner, "", "GET", w+"/list/members", nil, 200, &list)
-		agentID := ""
-		for _, m := range list.Members {
-			if m.Handle == "coder" {
-				agentID = m.UserID
-			}
+		done, err = noFollow.PostForm(s.url+"/oauth/authorize", url.Values{"request": {field("request")}, "workspace": {"0192f0c0-0000-7000-8000-00000000dead"}, "answer": {"allow"}})
+		if err != nil {
+			t.Fatal(err)
 		}
-		asAgent := func(as string) string {
-			ch := sha256.Sum256([]byte("the-second-verifier-long-enough-for-pkce-0123456789"))
-			page, _ := s.owner.Get(meta.Auth + "?" + url.Values{"client_id": {cl.ID}, "redirect_uri": {redirect}, "response_type": {"code"},
-				"code_challenge": {base64.RawURLEncoding.EncodeToString(ch[:])}, "code_challenge_method": {"S256"}}.Encode())
-			raw, _ := io.ReadAll(page.Body)
-			page.Body.Close()
-			if !strings.Contains(string(raw), "Coder (agent, @coder)") {
-				t.Fatalf("the consent page does not offer the agent: %s", raw)
-			}
-			m := regexp.MustCompile(`name="request" value="([^"]+)"`).FindStringSubmatch(string(raw))
-			done, err := noFollow.PostForm(s.url+"/oauth/authorize", url.Values{"request": {m[1]}, "as": {as}, "answer": {"allow"}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			done.Body.Close()
-			if done.StatusCode != http.StatusFound {
-				return ""
-			}
-			loc, _ := url.Parse(done.Header.Get("Location"))
-			tr, _ := http.PostForm(meta.Token, url.Values{"grant_type": {"authorization_code"}, "code": {loc.Query().Get("code")}, "client_id": {cl.ID},
-				"redirect_uri": {redirect}, "code_verifier": {"the-second-verifier-long-enough-for-pkce-0123456789"}})
-			var got struct {
-				Access string `json:"access_token"`
-			}
-			json.NewDecoder(tr.Body).Decode(&got)
-			tr.Body.Close()
-			return got.Access
-		}
-		agentTok := asAgent(wsID + ":" + agentID)
-		if out := text(rpc(agentTok, "tools/call", M{"name": "whoami"})); !strings.Contains(out, "you are @coder (agent") {
-			t.Fatalf("a client let in as an agent is: %s", out)
-		}
-		if asAgent(wsID+":"+"0192f0c0-0000-7000-8000-00000000dead") != "" {
-			t.Fatal("a client was let in as someone the person cannot offer")
+		done.Body.Close()
+		if done.StatusCode == http.StatusFound {
+			t.Fatal("a client was let in to a workspace the person is not in")
 		}
 
 		// Refreshing gives a new pair and ends the old one.

@@ -35,11 +35,9 @@ const (
 	RunFolderBusy  = "folder_busy"  // another run works in the same folder on the machine
 	RunSessionOpen = "session_open" // its program session was written outside the runner a moment ago
 	// not_started
-	RunNotResponsible = "not_responsible" // the item's author is not the agent's owner, nor an agent of the owner
-	RunNoResponsible  = "no_responsible"  // the agent has no responsible person
-	RunCapped         = "run_cap"         // an automatic-run cap was reached (G3, G11)
-	RunNoProgress     = "no_progress"     // two runs in a row changed nothing on the task (G4)
-	RunOpenElsewhere  = "run_open"        // another run of this agent on this task is still open, on another machine
+	RunCapped        = "run_cap"     // an automatic-run cap was reached (G3, G11)
+	RunNoProgress    = "no_progress" // two runs in a row changed nothing on the task (G4)
+	RunOpenElsewhere = "run_open"    // another run of this agent on this task is still open, on another machine
 	// failed
 	RunStartFailed  = "start_failed"  // three attempts failed before any work (G6)
 	RunProgramError = "program_error" // it failed after it began to work
@@ -59,17 +57,6 @@ const (
 
 // Programs is every program a runner can start.
 var Programs = []string{ProgramClaude, ProgramCodex}
-
-// Why a runner holds back every item of an entry (or every entry of an
-// agent, for usage_limit); the items wait. Listener.RunnerPaused.
-const (
-	PauseUsageLimit     = "usage_limit"
-	PauseNotSignedIn    = "not_signed_in"
-	PauseProgramMissing = "program_missing" // the recorded program is gone or changed
-	PauseFolderMissing  = "folder_missing"  // the folder is gone or no longer passes the folder rules
-	PauseLoginMismatch  = "login_mismatch"  // the program's own settings make it work as another login
-	PauseServerOld      = "server_old"      // the server's answer lacks what a runner needs (no wake, an unknown one, another project)
-)
 
 // Rule action kinds.
 const (

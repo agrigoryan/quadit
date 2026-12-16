@@ -8,7 +8,6 @@ import (
 	"maps"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
@@ -18,18 +17,14 @@ import (
 )
 
 // runs is a world where Quadit's runner runs @claude for the project SVA on
-// one machine, holding the agent's listener of SVA with the lease
-// runnerLease; SVA-1 is a task there.
+// one machine; SVA-1 is a task there.
 type runs struct {
 	*world
 	claude  string // the agent's user id
 	project string
 }
 
-const (
-	runnerLease   = "KQ7MX4PA"
-	runnerMachine = "3f9c0a7d5e21b864"
-)
+const runnerMachine = "3f9c0a7d5e21b864"
 
 func newRuns(t *testing.T, st store.Store) runs {
 	t.Helper()
@@ -37,12 +32,6 @@ func newRuns(t *testing.T, st store.Store) runs {
 	r := runs{world: w, claude: w.agent("claude")}
 	r.project = w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"}).Ref
 	w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Boss fight"})
-	l := core.Listener{ID: id.New(), WorkspaceID: w.ws.ID, AgentID: r.claude, ProjectID: r.project, Lease: runnerLease, LeaseUntil: time.Now().Add(time.Hour).UnixMilli(),
-		HeardAt: time.Now().UnixMilli(), MachineID: runnerMachine, MachineName: "Aram's MacBook Pro", RunnerFolder: "~/devel/game", RunnerProgram: core.ProgramClaude,
-		RunnerSeenAt: time.Now().UnixMilli(), RunnerHolds: true}
-	if err := st.Insert(context.Background(), l); err != nil {
-		t.Fatal(err)
-	}
 	return r
 }
 
@@ -50,7 +39,7 @@ func newRuns(t *testing.T, st store.Store) runs {
 // added or changed in more.
 func start(task string, more M) M {
 	args := M{"id": id.New(), "task": task, "state": "waiting", "program": "claude", "machine_id": runnerMachine, "machine_name": "Aram's MacBook Pro",
-		"folder": "~/devel/game", "lease": runnerLease, "item_seq": 1}
+		"folder": "~/devel/game", "item_seq": 1}
 	maps.Copy(args, more)
 	return args
 }
@@ -88,57 +77,12 @@ func TestARunIsRecordedOnlyByTheAgentsOwnLogin(t *testing.T) {
 		r := newRuns(t, st)
 		_, err := r.try(r.owner.ID, "session.start", start("SVA-1", nil))
 		refusedFor(t, err, engine.CodeForbidden, "", "")
-		_, err = r.try(r.claude, "session.start", start("SVA-1", M{"lease": ""}))
+		_, err = r.try(r.claude, "session.start", start("SVA-1", M{"folder": ""}))
 		refusedFor(t, err, engine.CodeInvalid, "machine_id", "")
 		_, err = r.try(r.claude, "session.start", start("", nil))
 		refusedFor(t, err, engine.CodeInvalid, "task", "")
 		_, err = r.try(r.claude, "session.start", M{"task": "SVA-1", "state": "waiting"})
 		refusedFor(t, err, engine.CodeInvalid, "state", "")
-	})
-}
-
-func TestARunStartsOnlyWithTheCurrentLease(t *testing.T) {
-	t.Parallel()
-	testdb.Each(t, func(t *testing.T, st store.Store) {
-		r := newRuns(t, st)
-		_, err := r.try(r.claude, "session.start", start("SVA-1", M{"lease": "ZZZZZZZZ"}))
-		refusedFor(t, err, engine.CodeConflict, "lease", engine.ReasonLeaseStale)
-		// A lease that only ran out, which nobody took, is still the runner's.
-		if _, err := st.Update(context.Background(), "listeners", map[string]any{"lease_until": time.Now().Add(-time.Minute).UnixMilli()}, store.Eq("lease", runnerLease)); err != nil {
-			t.Fatal(err)
-		}
-		r.do(r.claude, "session.start", start("SVA-1", nil))
-		// The lease of another project's listener is not this one's.
-		r.do(r.owner.ID, "project.create", M{"key": "ART", "name": "Art"})
-		r.do(r.owner.ID, "task.create", M{"project": "ART", "title": "Sky"})
-		_, err = r.try(r.claude, "session.start", start("ART-1", nil))
-		refusedFor(t, err, engine.CodeConflict, "lease", engine.ReasonLeaseStale)
-	})
-}
-
-// TestARunStartsOnlyWithTheRunnersOwnLease: the lease must be the one the
-// runner on the machine named holds, not a chat's that took the project
-// over, nor one another machine's runner marked.
-func TestARunStartsOnlyWithTheRunnersOwnLease(t *testing.T) {
-	t.Parallel()
-	testdb.Each(t, func(t *testing.T, st store.Store) {
-		for _, held := range []struct {
-			name string
-			set  map[string]any
-		}{
-			{"a chat's lease", map[string]any{"runner_holds": false}},
-			{"another machine's", map[string]any{"machine_id": "0000000000000000"}},
-			{"a lease no runner marked", map[string]any{"machine_id": "", "runner_holds": false}},
-		} {
-			t.Run(held.name, func(t *testing.T) {
-				r := newRuns(t, st)
-				if _, err := st.Update(context.Background(), "listeners", held.set, store.Eq("lease", runnerLease)); err != nil {
-					t.Fatal(err)
-				}
-				_, err := r.try(r.claude, "session.start", start("SVA-1", nil))
-				refusedFor(t, err, engine.CodeConflict, "lease", engine.ReasonLeaseStale)
-			})
-		}
 	})
 }
 
@@ -158,7 +102,7 @@ func TestARunsRefusalsNameNoTaskTheCallerMayNotReach(t *testing.T) {
 			return err
 		}
 		kept := engine.Actor{UserID: r.claude, Projects: []string{other}}
-		err := apply(kept, "session.start", start("SVA-1", M{"lease": "ZZZZZZZZ"}))
+		err := apply(kept, "session.start", start("SVA-1", nil))
 		refusedFor(t, err, engine.CodeForbidden, "", "")
 		r.do(r.owner.ID, "task.delete", M{"id": "SVA-1"})
 		err = apply(engine.Actor{UserID: mia, Projects: []string{other}}, "session.stop", M{"id": run})
@@ -234,8 +178,8 @@ func TestANotStartedRunEndsAtOnce(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		r := newRuns(t, st)
-		s := r.session(r.do(r.claude, "session.start", start("SVA-1", M{"state": "not_started", "reason": "not_responsible"})).Ref)
-		if s.State != core.AgentSessionNotStarted || s.Reason != core.RunNotResponsible || s.EndedAt == 0 || s.EndedAt != s.StartedAt {
+		s := r.session(r.do(r.claude, "session.start", start("SVA-1", M{"state": "not_started", "reason": "run_cap"})).Ref)
+		if s.State != core.AgentSessionNotStarted || s.Reason != core.RunCapped || s.EndedAt == 0 || s.EndedAt != s.StartedAt {
 			t.Fatalf("a run that did not start is stored as %+v", s)
 		}
 		_, err := r.try(r.claude, "session.update", M{"id": s.ID, "state": "running"})
@@ -273,8 +217,6 @@ func TestARunIsStoppedOnlyWhenAStopWasAsked(t *testing.T) {
 		run := r.running()
 		_, err := r.try(r.claude, "session.update", M{"id": run, "state": "stopped"})
 		refusedFor(t, err, engine.CodeInvalid, "state", "")
-		r.do(r.owner.ID, "session.stop", M{"id": run})
-		r.do(r.claude, "session.update", M{"id": run, "state": "stopped"})
 	})
 }
 
@@ -521,13 +463,8 @@ func TestAStopIsAskedByAnyMemberWhoMayChangeTheTask(t *testing.T) {
 		run := r.running()
 		data := updated(t, r.changes(mia, "session.stop", M{"id": run}))
 		s := r.session(run)
-		if s.State != core.AgentSessionRunning || s.StopRequestedBy != mia || s.StopRequestedAt == 0 || len(data.Changes) != 2 {
+		if s.State != core.AgentSessionStopped || s.StopRequestedBy != mia || s.StopRequestedAt == 0 || s.EndedAt == 0 || len(data.Changes) != 4 {
 			t.Fatalf("a stop asked made %+v; the event %+v", s, data)
-		}
-		// The runner ends it.
-		r.do(r.claude, "session.update", M{"id": run, "state": "stopped"})
-		if s := r.session(run); s.State != core.AgentSessionStopped || s.EndedAt == 0 {
-			t.Fatalf("the run is %+v", s)
 		}
 	})
 }
@@ -617,33 +554,20 @@ func TestAStopOfASessionQuaditDidNotStartIsRefused(t *testing.T) {
 	})
 }
 
-func TestAStopOfARunWhoseMachineIsAwayEndsItAtOnce(t *testing.T) {
+// TestAStopEndsARunAtOnce: a stop ends the run there and then, with who
+// asked for it, and the runner cannot end it otherwise afterwards.
+func TestAStopEndsARunAtOnce(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
-		for _, away := range []struct {
-			name string
-			set  map[string]any
-		}{
-			{"its lease ran out", map[string]any{"lease_until": time.Now().Add(-time.Second).UnixMilli()}},
-			{"a chat holds the project", map[string]any{"runner_holds": false}},
-			{"another machine holds it", map[string]any{"machine_id": "0000000000000000"}},
-		} {
-			t.Run(away.name, func(t *testing.T) {
-				r := newRuns(t, st)
-				run := r.running()
-				if _, err := st.Update(context.Background(), "listeners", away.set, store.Eq("lease", runnerLease)); err != nil {
-					t.Fatal(err)
-				}
-				r.do(r.owner.ID, "session.stop", M{"id": run})
-				s := r.session(run)
-				if s.State != core.AgentSessionStopped || s.EndedAt == 0 || s.StopRequestedBy != r.owner.ID {
-					t.Fatalf("the run is %+v", s)
-				}
-				// The runner, back, cannot end it otherwise.
-				_, err := r.try(r.claude, "session.update", M{"id": run, "state": "done"})
-				refusedFor(t, err, engine.CodeInvalid, "state", "")
-			})
+		r := newRuns(t, st)
+		run := r.running()
+		r.do(r.owner.ID, "session.stop", M{"id": run})
+		s := r.session(run)
+		if s.State != core.AgentSessionStopped || s.EndedAt == 0 || s.StopRequestedBy != r.owner.ID {
+			t.Fatalf("the run is %+v", s)
 		}
+		_, err := r.try(r.claude, "session.update", M{"id": run, "state": "done"})
+		refusedFor(t, err, engine.CodeInvalid, "state", "")
 	})
 }
 
