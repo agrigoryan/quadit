@@ -108,14 +108,18 @@ func TestARunGoesOnOnlyWhileItMay(t *testing.T) {
 	})
 }
 
-// TestAMovedTasksRunsFollowIt: a task that moves takes its running run
-// along to its end; its waiting run, claimed or not, is settled and what
-// it carried asked again in the new project, where only a computer with a
-// folder for it takes it.
-func TestAMovedTasksRunsFollowIt(t *testing.T) {
+// TestAMovedTasksRunsStopAndAskAgain: a task that moves asks its run to
+// stop, claimed or running: one claimed ends stopped at once, one running
+// is stopped by its computer or, past two minutes, by the clock; its
+// token stops at once and its own row keeps the project it ran in. The
+// conversation follows the task and gives up its program session, and
+// what the run carried is asked again in the new project, where a
+// computer with a folder for it starts afresh.
+func TestAMovedTasksRunsStopAndAskAgain(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		w := newWorld(t, st)
+		k := w.withClock()
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		w.do(w.owner.ID, "project.create", M{"key": "OPS", "name": "Operations"})
 		alpha := w.agent("alpha")
@@ -123,7 +127,7 @@ func TestAMovedTasksRunsFollowIt(t *testing.T) {
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 		waiting := w.claim(sva)
 		w.do(w.owner.ID, "task.move", M{"id": key, "project": "OPS"})
-		if r := w.run(waiting.Run.ID); r.State != core.RunNotStarted {
+		if r := w.run(waiting.Run.ID); r.State != core.RunStopped {
 			t.Fatalf("a claimed run of a task moved: %+v", r)
 		}
 		w.noClaim(sva)
@@ -132,13 +136,56 @@ func TestAMovedTasksRunsFollowIt(t *testing.T) {
 			t.Fatalf("the run asked again after the move: %s %d", c.Task.Project, len(c.Items))
 		}
 		w.accept(ops, c)
+		opsID := w.run(c.Run.ID).ProjectID
+
+		// Running, stopped by its computer.
 		w.do(w.owner.ID, "task.move", M{"id": "OPS-1", "project": "SVA"})
-		w.finish2(ops, c, "Drawn.")
-		if r := w.run(c.Run.ID); r.State != core.RunDone {
+		r := w.run(c.Run.ID)
+		if r.State != core.RunRunning || r.StopRequestedAt == 0 || r.ProjectID != opsID {
 			t.Fatalf("a running run of a task moved: %+v", r)
 		}
-		if n := len(w.runsOf(alpha)); n != 2 {
-			t.Fatalf("runs after two moves: %d", n)
+		if _, err := w.asRun(alpha, c.Run.ID, "comment.create", M{"task": key, "body": "Still here."}); err == nil {
+			t.Fatal("a moved run's token still acts")
+		}
+		var conv core.Conversation
+		if err := w.db().Get(w.ctx(), &conv, store.Eq("agent_id", alpha)); err != nil {
+			t.Fatal(err)
+		}
+		if conv.ProjectID == opsID || conv.SessionState == core.SessionOK || conv.NativeSession != "" {
+			t.Fatalf("the conversation of a task moved: %+v", conv)
+		}
+		w.renew(ops, c)
+		if err := w.e.EndRun(w.ctx(), w.ws.ID, report(ops, c), engine.RunEnd{State: core.RunStopped}); err != nil {
+			t.Fatal(err)
+		}
+		again := w.claim(sva)
+		if again.Task.Project != "SVA" || again.Conversation.Resume || again.ContinuesRun != "" || len(again.Items) == 0 {
+			t.Fatalf("the run asked again after a running run was moved: %s", seen(again))
+		}
+		w.accept(sva, again)
+
+		// Running, its stop never said: the clock ends it stopped.
+		w.do(w.owner.ID, "task.move", M{"id": key, "project": "OPS"})
+		k.pass(2*time.Minute + time.Second)
+		w.expire()
+		if r := w.run(again.Run.ID); r.State != core.RunStopped {
+			t.Fatalf("a moved run whose stop was not said: %+v", r)
+		}
+		w.online(ops)
+		if last := w.claim(ops); last.Task.Project != "OPS" || last.Conversation.Resume {
+			t.Fatalf("after the clock stopped a moved run: %s", seen(last))
+		}
+
+		// Requested: not started, and asked again in the new project.
+		beta := w.agent("beta")
+		other := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Paint the sky", "assignee": "@beta"}).Key
+		first := w.openRun(beta)
+		w.do(w.owner.ID, "task.move", M{"id": other, "project": "OPS"})
+		if r := w.run(first.ID); r.State != core.RunNotStarted {
+			t.Fatalf("a requested run of a task moved: %+v", r)
+		}
+		if next := w.openRun(beta); next.ProjectID != opsID || next.State != core.RunRequested {
+			t.Fatalf("the run asked again after a requested run was moved: %+v", next)
 		}
 	})
 }
