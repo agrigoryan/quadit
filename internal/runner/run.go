@@ -638,6 +638,9 @@ func (r *run) takeFolder(ctx context.Context) (*os.File, ending, bool) {
 			}
 			continue
 		}
+		// A folder kept closed by this runner, its closure since resolved
+		// (cleared, or what was left gone), opens.
+		r.s.openResolved(r.folder.Identity)
 		lock, err := folderLock(r.s.cfg.Dir, r.folder.Identity)
 		if err == nil {
 			if err = tryLock(lock); err == nil {
@@ -721,7 +724,7 @@ func (r *run) finish(ctx context.Context, end ending, lock *os.File) {
 		}
 		s.letFolder(r.folder.Identity)
 		if r.stuck {
-			s.keepClosed(lock) // something of the program may still run there
+			s.keepClosed(r.folder.Identity, lock) // something of the program may still run there
 		} else {
 			lock.Close()
 		}
@@ -760,7 +763,7 @@ func (r *run) finish(ctx context.Context, end ending, lock *os.File) {
 			c.Run.ID, err, r.folder.Label)
 		if lock != nil {
 			s.letFolder(r.folder.Identity)
-			s.keepClosed(lock)
+			s.keepClosed("", lock) // its end not written down: until Quadit restarts, as said
 			r.letFolderGo()
 		}
 		return

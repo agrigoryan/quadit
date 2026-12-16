@@ -150,9 +150,9 @@ type serving struct {
 	named bool
 
 	localMu     sync.Mutex
-	closedLocks []*os.File        // folder locks kept while something of a run's program may still run
-	folders     map[string]string // a folder's lock key → the run of this runner holding it
-	active      map[string]*run   // the runs working, by id: one claim of each
+	closedLocks map[string][]*os.File // folder locks kept, by folder, while something of a run's program may still run there ("": until serving ends)
+	folders     map[string]string     // a folder's lock key → the run of this runner holding it
+	active      map[string]*run       // the runs working, by id: one claim of each
 	closedRuns  map[runKey]closedRun
 	// endsHeld are the ends the delivery loop leaves alone: their runs
 	// still send their last steps, or they were given up until the next
@@ -213,12 +213,38 @@ func (s *serving) folderHolder(folder string) string {
 	return s.folders[folder]
 }
 
-// keepClosed keeps a folder's lock until serving ends: something of a
-// run's program may still run in the folder.
-func (s *serving) keepClosed(lock *os.File) {
+// keepClosed keeps the lock of the folder of identity: something of a
+// run's program may still run in it. It is let go once the folder's stuck
+// mark and closure are gone (openResolved); with identity "", only when
+// serving ends.
+func (s *serving) keepClosed(identity string, lock *os.File) {
 	s.localMu.Lock()
 	defer s.localMu.Unlock()
-	s.closedLocks = append(s.closedLocks, lock)
+	if s.closedLocks == nil {
+		s.closedLocks = map[string][]*os.File{}
+	}
+	s.closedLocks[identity] = append(s.closedLocks[identity], lock)
+}
+
+// openResolved lets go of the locks kept of the folder of identity once
+// nothing keeps it closed any more: no stuck mark (gone, or cleared), no
+// closure. What of a program still runs there holds a lock of its own,
+// which it inherited, so the folder opens only once that ended too.
+func (s *serving) openResolved(identity string) {
+	if identity == "" {
+		return
+	}
+	if _, stuck, err := stuckOver(s.cfg.Dir, identity); err != nil || stuck {
+		return
+	}
+	if _, closed := s.closedOver(identity); closed {
+		return
+	}
+	s.localMu.Lock()
+	locks := s.closedLocks[identity]
+	delete(s.closedLocks, identity)
+	s.localMu.Unlock()
+	closeFiles(locks...)
 }
 
 // computerGone stops serving when err says the server no longer takes
@@ -293,7 +319,9 @@ func Serve(ctx context.Context, cfg Config) error {
 	defer func() {
 		s.localMu.Lock()
 		defer s.localMu.Unlock()
-		closeFiles(s.closedLocks...)
+		for _, locks := range s.closedLocks {
+			closeFiles(locks...)
+		}
 	}()
 
 	// What the last runner left is finished before anything new starts.

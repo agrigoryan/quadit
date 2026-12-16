@@ -236,3 +236,29 @@ func TestAStuckMarkNotWrittenClosesTheRunOrStopsServing(t *testing.T) {
 		})
 	}
 }
+
+// A folder this runner kept closed opens, while it serves on, once what
+// was left there is gone: its lock is let go then, not when serving ends.
+func TestAFolderKeptClosedOpensOnceWhatWasLeftIsGone(t *testing.T) {
+	w := newWorld(t, "claude", []fakeagent.Step{working[0], {Child: true, Stubborn: true}, {Exit: new(1)}},
+		fixture("claude-fresh", 0, ""))
+	w.times.ladders = ladders{stop: []ladderStep{{sigInterrupt, 100 * time.Millisecond}, {sigTerminate, 100 * time.Millisecond}},
+		infra: []ladderStep{{sigTerminate, 100 * time.Millisecond}}, poll: 10 * time.Millisecond}
+	w.times.drain = 100 * time.Millisecond
+	t.Cleanup(func() { killRecorded(w.record) })
+	run := w.srv.request(w.claim("SVA-12"))
+	w.serve()
+	if end := w.srv.waitEnd(t, run); end.State != StateFailed {
+		t.Fatalf("the end %+v", end)
+	}
+	kid, start := childOf(w.record)
+	if kid <= 1 {
+		t.Fatalf("no child recorded: %d", kid)
+	}
+	killLeft(kid, start)
+	eventually(t, "the child gone", func() bool { return !alive(child(w.record)) })
+	next := w.srv.request(w.claim("SVA-13"))
+	if end := w.srv.waitEnd(t, next); end.State != StateDone {
+		t.Fatalf("the next end %+v\n%s", end, w.out.String())
+	}
+}
