@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"io/fs"
@@ -213,5 +214,33 @@ func TestImportOldWaitsForTheServerToStop(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(data, "quadit.sqlite")); !os.IsNotExist(err) {
 		t.Fatalf("a database was made: %v", err)
+	}
+}
+
+// TestImportOldWithAnotherSecretAsks: an install whose secret does not open
+// the backup's sealed values refuses the import and names each; the dry
+// run lists them and says --without-secrets would be needed; with it, the
+// import goes on without them.
+func TestImportOldWithAnotherSecretAsks(t *testing.T) {
+	noEnv(t)
+	data := t.TempDir()
+	if err := os.WriteFile(filepath.Join(data, "secret.key"), bytes.Repeat([]byte{7}, 32), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, printed, _ := importOld(t, oldBackup, "--dry-run", "--data", data)
+	if code != 0 || !strings.Contains(printed, "the vault secret DEPLOY_TOKEN in games") || !strings.Contains(printed, "would need --without-secrets") {
+		t.Fatalf("the dry run, exit %d: %s", code, printed)
+	}
+	code, _, said := importOld(t, oldBackup, "--data", data)
+	if code != 1 || !strings.Contains(said, "this install's secret does not open") || !strings.Contains(said, "the two-step sign-in of Bea") ||
+		!strings.Contains(said, "--without-secrets") || !strings.Contains(said, "Nothing was imported") {
+		t.Fatalf("exit %d: %s", code, said)
+	}
+	if _, err := os.Stat(filepath.Join(data, "quadit.sqlite")); !os.IsNotExist(err) {
+		t.Fatalf("a database was made: %v", err)
+	}
+	code, printed, said = importOld(t, oldBackup, "--data", data, "--without-secrets")
+	if code != 0 || !strings.Contains(printed, "Imported.") || !strings.Contains(printed, "the vault secret DEPLOY_TOKEN in games") {
+		t.Fatalf("exit %d: %s%s", code, printed, said)
 	}
 }

@@ -117,9 +117,17 @@ func ImportOld(args []string, _ string) int {
 	if ia.dryRun {
 		return dryRun(ctx, ia, im, secret != nil)
 	}
-	if secret == nil && len(im.Report().LeftOut) > 0 && !ia.withoutSecrets {
-		fmt.Fprintf(os.Stderr, "import refused: this install has no secret yet, so the backup's sealed values would not come; nothing was imported.\n"+
-			"Copy the old install's secret.key to %s (or set QUADIT_SECRET as it was set there) and run it again, or run it with --without-secrets to import without them.\n",
+	if left := im.Report().LeftOut; len(left) > 0 && !ia.withoutSecrets {
+		// Nothing sealed is left behind unless it is asked for.
+		if secret == nil {
+			fmt.Fprint(os.Stderr, "import refused: this install has no secret yet, so these sealed values of the backup would not come:\n")
+		} else {
+			fmt.Fprint(os.Stderr, "import refused: this install's secret does not open these sealed values of the backup, which would not come:\n")
+		}
+		for _, v := range left {
+			fmt.Fprintf(os.Stderr, "  - %s\n", v)
+		}
+		fmt.Fprintf(os.Stderr, "Nothing was imported. To bring them, import into a fresh install whose data folder holds the old install's secret.key (here %s), or with QUADIT_SECRET set as it was set there; or run it with --without-secrets to import without them.\n",
 			filepath.Join(ia.o.Data, "secret.key"))
 		return 1
 	}

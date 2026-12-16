@@ -7,7 +7,6 @@ package backup
 import (
 	"io"
 	"strings"
-
 )
 
 // Archive is an archive read whole and checked (Open), to be read again.
