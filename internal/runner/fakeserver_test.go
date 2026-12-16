@@ -421,9 +421,16 @@ func (f *fakeServer) Accept(_ context.Context, run, claim string, a Accepted) er
 	if err != nil {
 		return err
 	}
-	if r.accepted == nil || r.accepted.ID != a.ID {
-		r.accepts++
+	// As the real routes: an accept names the program's session, and a run
+	// is accepted once (another accept finds it running, no longer
+	// claimed).
+	if !id.Valid(a.ProgramSession) {
+		return answered(400, "", "program_session is the program's own session id: a lower-case UUID")
 	}
+	if r.accepted != nil {
+		return answered(409, "claim_lost", "this run is no longer this claim's: it ended, was stopped, or its claim lapsed; drop it")
+	}
+	r.accepts++
 	f.applyLocked(a.ID, "accept", run, claim, a)
 	r.accepted, r.state = &a, "running"
 	f.changeLocked()
@@ -439,7 +446,7 @@ func (f *fakeServer) appliedLocked(reportID, kind, run, claim string, args any) 
 	switch {
 	case !ok:
 		return false, nil
-	case prev != reportPrint(kind, run, claim, args):
+	case prev != reportPrint(f.computer.ID, kind, run, claim, args):
 		return true, answered(409, "", "report id "+reportID+" was already used for a different report; use a new id")
 	}
 	return true, nil
@@ -447,12 +454,12 @@ func (f *fakeServer) appliedLocked(reportID, kind, run, claim string, args any) 
 
 // applyLocked keeps a report taken, by its id.
 func (f *fakeServer) applyLocked(reportID, kind, run, claim string, args any) {
-	f.applied[reportID] = reportPrint(kind, run, claim, args)
+	f.applied[reportID] = reportPrint(f.computer.ID, kind, run, claim, args)
 }
 
-func reportPrint(kind, run, claim string, args any) string {
+func reportPrint(computer, kind, run, claim string, args any) string {
 	raw, _ := json.Marshal(args)
-	return kind + " " + run + " " + claim + " " + string(raw)
+	return computer + " " + kind + " " + run + " " + claim + " " + string(raw)
 }
 
 // answerLocked is a report's answer once it was taken: lost on the way
@@ -518,6 +525,8 @@ func (f *fakeServer) End(ctx context.Context, run, claim string, e Ended) error 
 	switch {
 	case r.stop && e.State == StateDone:
 		return answered(409, "stop_requested", "this run was asked to stop: stop the program and end the run stopped")
+	case e.State == StateDone && r.accepted == nil:
+		return answered(400, "", "a run is done only once its program took the prompt (accept)")
 	case e.State == StateStopped && !r.stop:
 		return answered(400, "", "a run is stopped only when a person asked it to stop; one that ended otherwise failed, with its reason")
 	case e.State == StateFailed && !slices.Contains([]string{ReasonStartFailed, ReasonProgramError, ReasonIdle, "time_limit", ReasonInterrupted, ReasonUsageLimit, ReasonNotSignedIn}, e.Reason),

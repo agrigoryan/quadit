@@ -309,3 +309,46 @@ func TestAClaimWithABodyGivenUpClaimsNothing(t *testing.T) {
 		t.Fatalf("a claim given up took the run: %+v", run)
 	}
 }
+
+// refusals are what the real routes refuse of a claimed run, put to a
+// server: the fake must refuse them alike.
+func refusals(t *testing.T, srv Server, c *Claim) {
+	t.Helper()
+	ctx := context.Background()
+	run, claim := c.Run.ID, c.Run.ClaimID
+	if err := srv.End(ctx, run, claim, Ended{ID: id.New(), State: StateDone, Final: "Done before it began."}); !refusedAs(err, http.StatusBadRequest, "") {
+		t.Fatalf("done before the accept: %v", err)
+	}
+	if err := srv.Accept(ctx, run, claim, Accepted{ID: id.New(), Fresh: true}); !refusedAs(err, http.StatusBadRequest, "") {
+		t.Fatalf("an accept without its session: %v", err)
+	}
+	first := Accepted{ID: id.New(), ProgramSession: id.New(), Fresh: true}
+	if err := srv.Accept(ctx, run, claim, first); err != nil {
+		t.Fatalf("the accept: %v", err)
+	}
+	if err := srv.Accept(ctx, run, claim, first); err != nil {
+		t.Fatalf("the same accept again: %v", err)
+	}
+	if err := srv.Accept(ctx, run, claim, Accepted{ID: id.New(), ProgramSession: id.New()}); !errors.Is(err, ErrNotYours) || errors.Is(err, ErrComputerGone) {
+		t.Fatalf("a second accept: %v", err)
+	}
+	if err := srv.End(ctx, run, claim, Ended{ID: first.ID, State: StateDone, Final: "x"}); !refusedAs(err, http.StatusConflict, "") {
+		t.Fatalf("an end under the accept's id: %v", err)
+	}
+}
+
+func TestTheFakeAndTheRealRoutesRefuseAlike(t *testing.T) {
+	t.Run("real", func(t *testing.T) {
+		rs := startRealServer(t)
+		project := rs.project("SVA")
+		rs.agent("artist", "claude")
+		_, srv := realComputer(t, rs, "3f9c0a7d5e21b864", project)
+		rs.assign(rs.task("SVA", "Draw the boss"), "artist")
+		refusals(t, srv, claimNow(t, srv))
+	})
+	t.Run("fake", func(t *testing.T) {
+		w := newWorld(t, "claude")
+		w.srv.request(w.claim("SVA-12"))
+		refusals(t, w.srv, claimNow(t, w.srv))
+	})
+}

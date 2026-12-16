@@ -319,7 +319,7 @@ func TestAnEndWrittenDoesNotSpareTheProgramLeftItsCheck(t *testing.T) {
 	w.srv.claimed(c)
 	w.leave(c, group.id(), group.started())
 	stored := runEnd{Format: recordFormat, Machine: "3f9c0a7d5e21b864", Host: hostName(), Run: c.Run.ID, Claim: c.Run.ClaimID,
-		End: Ended{ID: id.New(), State: StateDone, Final: "All done."}}
+		End: Ended{ID: id.New(), State: StateDone, Final: "All done."}, Accept: &Accepted{ID: id.New(), ProgramSession: id.New(), Fresh: true}} // its accept not sent yet
 	if err := writeJSONFile(w.key(c).end(w.dir), stored); err != nil {
 		t.Fatal(err)
 	}
