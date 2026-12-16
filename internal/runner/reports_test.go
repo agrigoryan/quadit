@@ -361,8 +361,8 @@ func TestEndsWaitingToBeSentHoldNoGoroutineEach(t *testing.T) {
 	w.srv.anyFolder, w.srv.computer.Parallel = true, 6
 	w.srv.awayFor["end"] = true
 	var runs []string
-	for i := range 6 {
-		runs = append(runs, w.srv.request(w.claim(fmt.Sprintf("SVA-%d", 12+i))))
+	for i := range 6 { // three to each folder: the runs of one folder go one after another
+		runs = append(runs, w.srv.request(w.claim(fmt.Sprintf("%s-%d", []string{"SVA", "GAM"}[i%2], 12+i))))
 	}
 	w.serve()
 	ended := func() bool {
