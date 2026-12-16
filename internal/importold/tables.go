@@ -54,13 +54,13 @@ var newSinceOld = []string{"runners", "accounts", "runner_folders", "conversatio
 
 // oldSealedSettings are the fields Quadit 0.12.1 sealed with the install's
 // secret in each setting that held one, by setting and path ("" for a
-// setting that is a secret as a whole).
+// setting that is a secret as a whole). The "files" setting sealed its
+// keys too, but it never comes (settingRow).
 var oldSealedSettings = map[string][]string{
 	"auth.google":   {"client_secret"},
 	"auth.github":   {"client_secret"},
 	"auth.oidc":     {"client_secret"},
 	"mail":          {"password"},
-	"files":         {"secret_key", "credentials", "account_key"},
 	"metrics.token": {""},
 	"backup":        {"copy_to.bucket.secret_key", "copy_to.bucket.credentials", "copy_to.bucket.account_key"},
 	"push":          {"private_key"},

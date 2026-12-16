@@ -236,6 +236,31 @@ func settingRow(im *Import, row map[string]any) bool {
 			return false // the app's owner does not come: the setting names no one
 		}
 	}
+	if name == "files" {
+		// Where the old install kept its files is not where this one keeps
+		// them: the files go into this install's own storage, as it is set
+		// when the import runs.
+		cfg, _ := row["value"].(map[string]any)
+		im.report.OldFileStorage = cmp.Or(str(cfg, "kind"), "disk")
+		if b := str(cfg, "bucket"); b != "" {
+			im.report.OldFileStorage += " bucket " + b
+		}
+		im.report.NotCarried["settings"]++
+		return false
+	}
+	if name == "backup" {
+		// A destination comes whole or not at all.
+		copyTo, _ := fieldOf(row["value"], "copy_to.kind")
+		for _, path := range oldSealedSettings[name] {
+			holder, f := fieldOf(row["value"], path)
+			if v, _ := holder[f].(string); v != "" && !im.opens(v) {
+				delete(row["value"].(map[string]any), "copy_to")
+				im.report.LeftOut = append(im.report.LeftOut, fmt.Sprintf("where the setting backup copies backups to (%s %s), as its keys do not open: backups stay on this server",
+					cmp.Or(str(copyTo, "kind"), "bucket"), str(holder, "bucket")))
+				return true
+			}
+		}
+	}
 	for _, path := range oldSealedSettings[name] {
 		if path == "" {
 			v, _ := row["value"].(string)

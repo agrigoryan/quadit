@@ -1181,3 +1181,44 @@ func TestAMetricsTokenThatDoesNotOpenIsReplaced(t *testing.T) {
 		t.Error("the token that opens was replaced")
 	}
 }
+
+// TestWhereFilesAndBackupsWentIsSetAgain: the old install's file storage
+// setting never comes: the files go into this install's own storage, and
+// the report says a bucket is to be set up again. Where backups were
+// copied comes only when all its keys open.
+func TestWhereFilesAndBackupsWentIsSetAgain(t *testing.T) {
+	ctx := context.Background()
+	archive, old := oldArchive(t)
+	key, _ := old.Seal("bucket key")
+	archive = edited(t, archive, map[string]func([]M) []M{"settings": func(rows []M) []M {
+		return append(rows,
+			M{"name": "files", "value": M{"kind": "s3", "bucket": "old-files", "access_key": "AK", "secret_key": key}, "updated_at": float64(1)},
+			M{"name": "backup", "value": M{"enabled": true, "hour": float64(3), "copy_to": M{"kind": "bucket", "bucket": M{"kind": "s3", "bucket": "old-backups", "access_key": "AK", "secret_key": key}}}, "updated_at": float64(1)})
+	}})
+	for name, sealer := range map[string]*auth.Sealer{"the old secret": old, "another secret": otherSecret(t)} {
+		t.Run(name, func(t *testing.T) {
+			st := testdb.SQLite(t)
+			files, _ := blob.NewDisk(t.TempDir())
+			report := importInto(t, st, files, sealer, archive)
+			if n, _ := st.Count(ctx, "settings", store.Eq("name", "files")); n != 0 {
+				t.Error("the file storage setting came")
+			}
+			if report.OldFileStorage != "s3 bucket old-files" || !strings.Contains(report.String(), "set a bucket up again") {
+				t.Errorf("the report: %q", report.OldFileStorage)
+			}
+			n := 0
+			if err := files.List(ctx, "", func(string, int64) error { n++; return nil }); err != nil || n != 2 {
+				t.Errorf("%d files in this install's storage, %v", n, err)
+			}
+			b := get[core.Setting](t, st, store.Eq("name", "backup"))
+			copied := strings.Contains(string(b.Value), "old-backups")
+			if copied != (sealer == old) || !strings.Contains(string(b.Value), `"enabled":true`) {
+				t.Errorf("the backup setting: %s", b.Value)
+			}
+			named := slices.ContainsFunc(report.LeftOut, func(s string) bool { return strings.Contains(s, "copies backups to (bucket old-backups)") })
+			if named == copied {
+				t.Errorf("left out: %v", report.LeftOut)
+			}
+		})
+	}
+}

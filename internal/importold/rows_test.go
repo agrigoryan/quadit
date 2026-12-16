@@ -195,7 +195,7 @@ func TestEachChangedTableHasItsRule(t *testing.T) {
 		mail := func() M {
 			return M{"name": "mail", "value": M{"host": "smtp.example.com", "password": sealedV1}}
 		}
-		backup := M{"name": "backup", "value": M{"daily": true, "copy_to": M{"bucket": M{"name": "b", "secret_key": sealedV1}}}}
+		backup := M{"name": "backup", "value": M{"daily": true, "copy_to": M{"kind": "bucket", "bucket": M{"bucket": "b", "secret_key": sealedV1}}}}
 		metrics := M{"name": "metrics.token", "value": sealedV1}
 		name := M{"name": "install.name", "value": "Games Inc"}
 
@@ -214,7 +214,7 @@ func TestEachChangedTableHasItsRule(t *testing.T) {
 		if !settingRow(im, left) || left["value"].(M)["password"] != nil || left["value"].(M)["host"] != "smtp.example.com" {
 			t.Errorf("mail: %v", left)
 		}
-		if !settingRow(im, backup) || backup["value"].(M)["copy_to"].(M)["bucket"].(M)["secret_key"] != nil || backup["value"].(M)["copy_to"].(M)["bucket"].(M)["name"] != "b" {
+		if !settingRow(im, backup) || backup["value"].(M)["copy_to"] != nil || backup["value"].(M)["daily"] != true {
 			t.Errorf("backup: %v", backup)
 		}
 		if !settingRow(im, metrics) || !im.report.MetricsTokenNew {
@@ -229,7 +229,7 @@ func TestEachChangedTableHasItsRule(t *testing.T) {
 		if !settingRow(im, M{"name": "mail", "value": M{"host": "smtp.example.com"}}) {
 			t.Error("a mail setting without a password did not come")
 		}
-		want := []string{"the password of the setting mail", "the copy to.bucket.secret key of the setting backup"}
+		want := []string{"the password of the setting mail", "where the setting backup copies backups to (bucket b), as its keys do not open: backups stay on this server"}
 		if !slices.Equal(im.report.LeftOut, want) {
 			t.Errorf("left out:\n%q\nwant\n%q", im.report.LeftOut, want)
 		}

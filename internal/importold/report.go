@@ -51,6 +51,9 @@ type Report struct {
 	// longer open after the import, which come waiting on no one.
 	WaitsCleared []string
 	LeftOut      []string // the sealed values that do not come, each named
+	// OldFileStorage is where the old install kept its files, if its
+	// setting said ("s3 bucket b"): the setting does not come.
+	OldFileStorage string
 	// MetricsTokenNew: the metrics token did not open, and a new one takes
 	// its place.
 	MetricsTokenNew bool
@@ -106,6 +109,9 @@ func (r Report) String() string {
 	}
 	if r.Sealed > 0 {
 		line("Sealed values (two-step sign-in, the vault, tokens, passwords of settings) that come, as this install's secret opens them: %d.", r.Sealed)
+	}
+	if r.OldFileStorage != "" {
+		line("Stored files are written into this install's own file storage, as it is set when the import runs. The old install's file storage setting (%s) does not come: set a bucket up again in the admin area if one is wanted.", r.OldFileStorage)
 	}
 	if r.MetricsTokenNew {
 		line("The metrics token does not open with this install's secret: a new one takes its place, so /metrics stays closed. Set metrics.token again in the admin area for whatever reads /metrics.")
