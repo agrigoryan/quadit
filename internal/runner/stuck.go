@@ -85,8 +85,9 @@ func stuckOver(dir, identity string) (stuckRun, bool, error) {
 }
 
 // left reports whether something of the group may still run: its leader
-// still the process recorded, or the group with members (while it has
-// any, its id is theirs). Gone only when surely gone.
+// still the process recorded, or, its leader gone in this boot, the group's
+// id with members (leftMembers). Gone only when surely gone: the pid
+// another's, or the leader gone in another boot.
 func (st stuckRun) left() bool {
 	g := leftGroup(st.PID, st.Started)
 	defer g.release()
@@ -96,8 +97,8 @@ func (st stuckRun) left() bool {
 	case processOthers:
 		return false // the pid is another's: no group of that id was left
 	}
-	n, err := groupLive(st.PID)
-	return err != nil || n > 0
+	pids, err := leftMembers(st.PID, st.Started)
+	return err != nil || len(pids) > 0
 }
 
 // words say what keeps the folder closed, and what to do.

@@ -220,12 +220,15 @@ func (g *processGroup) signal(sig groupSignal) bool {
 	return true
 }
 
-// stuckGroup is the group a stuck record names: verified once, when it
-// could not be stopped, so with its leader gone it goes by its members (a
-// group's id is no other's while it has any).
+// stuckGroup is the group a stuck record names, for quadit runner forget
+// --force, which a person asked after a fresh look: with its leader gone
+// in this boot, it goes by its members (a group's id is no other's while
+// it has any). A leader gone in another boot, or whose boot cannot be
+// told, leaves a group never signaled.
 func stuckGroup(pid int, start string) *processGroup {
 	g := leftGroup(pid, start)
-	g.verified = g.check() == processAbsent
+	same, err := sameBoot(start)
+	g.verified = g.check() == processAbsent && err == nil && same
 	return g
 }
 

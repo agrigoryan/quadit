@@ -124,7 +124,22 @@ func (s *serving) stopLeft(k runKey, rec runRecord) bool {
 	group := leftGroup(rec.PID, rec.Started)
 	defer group.release()
 	switch group.check() {
-	case processAbsent, processOthers:
+	case processOthers:
+		return true // the pid is another's: no group of that id was left
+	case processAbsent:
+		// Its leader gone: what is left of its group in this boot cannot
+		// be told to be its, so it is never signaled, and keeps the
+		// folder closed until a person looked.
+		pids, err := leftMembers(rec.PID, rec.Started)
+		switch {
+		case err != nil:
+			s.closeRun(k, rec, fmt.Sprintf("its program (pid %d) is gone, and whether something of its group still runs cannot be told (%v)", rec.PID, err))
+			return false
+		case len(pids) > 0:
+			s.closeRun(k, rec, fmt.Sprintf("its program (pid %d) is gone, but processes of its group are left (pids %s): they cannot be told to be its, so they are not stopped; quadit runner clear %s once you looked",
+				rec.PID, joinPIDs(pids), k.run))
+			return false
+		}
 		return true
 	case processOurs:
 		s.say(rec.Task, "run %s: stopping its program (pid %d), left running by an earlier start", k.run, rec.PID)

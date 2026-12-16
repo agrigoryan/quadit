@@ -74,17 +74,24 @@ func processInfo(pid int) (start string, ended bool, err error) {
 // unless no live member was seen (it may be the one): "not known" then,
 // never a reason to take every other group for not known.
 func groupLive(pgid int) (int, error) {
+	pids, err := groupMembers(pgid)
+	return len(pids), err
+}
+
+// groupMembers are the processes of the group pgid that have not ended,
+// as groupLive counts them.
+func groupMembers(pgid int) ([]int, error) {
 	if pgid <= 1 {
-		return 0, fmt.Errorf("no group %d to look at", pgid)
+		return nil, fmt.Errorf("no group %d to look at", pgid)
 	}
 	if err := syscall.Kill(-pgid, 0); errors.Is(err, syscall.ESRCH) {
-		return 0, nil // no process in it, ended or not
+		return nil, nil // no process in it, ended or not
 	}
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	n := 0
+	var pids []int
 	var unread error
 	for _, e := range entries {
 		pid, err := strconv.Atoi(e.Name())
@@ -100,11 +107,25 @@ func groupLive(pgid int) (int, error) {
 			continue
 		}
 		if st.pgrp == pgid && st.state != 'Z' && st.state != 'X' {
-			n++
+			pids = append(pids, pid)
 		}
 	}
-	if n == 0 && unread != nil {
-		return 0, fmt.Errorf("group %d has a process, and one that cannot be read may be it: %w", pgid, unread)
+	if len(pids) == 0 && unread != nil {
+		return nil, fmt.Errorf("group %d has a process, and one that cannot be read may be it: %w", pgid, unread)
 	}
-	return n, nil
+	return pids, nil
+}
+
+// sameBoot is whether a process start (processInfo's) is of this boot:
+// the boot's id it names is this one's.
+func sameBoot(start string) (bool, error) {
+	parts := strings.SplitN(start, ":", 3)
+	if len(parts) < 3 || parts[0] != "linux" || parts[1] == "" {
+		return false, fmt.Errorf("the start %q cannot be read", start)
+	}
+	boot, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	if err != nil {
+		return false, err
+	}
+	return parts[1] == strings.TrimSpace(string(boot)), nil
 }

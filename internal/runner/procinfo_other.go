@@ -13,3 +13,7 @@ var errCannotTell = errors.New("the start of a process cannot be read on this sy
 func processInfo(int) (string, bool, error) { return "", false, errCannotTell }
 
 func groupLive(int) (int, error) { return 0, errCannotTell }
+
+func groupMembers(int) ([]int, error) { return nil, errCannotTell }
+
+func sameBoot(string) (bool, error) { return false, errCannotTell }

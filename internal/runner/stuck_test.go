@@ -5,11 +5,15 @@ package runner
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
+	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
 )
 
@@ -119,5 +123,58 @@ func TestClearingAClaimOpensOnlyItsOwnFolder(t *testing.T) {
 	all, _ := stuckRuns(dir)
 	if len(all) != 1 || all[0].Claim != "0199eeee-0000-7000-8000-000000000001" {
 		t.Fatalf("left %+v", all)
+	}
+}
+
+// A group whose leader is gone: in another boot it is gone; in this one,
+// with members left, it cannot be told to be the program's, so its run is
+// closed with their pids said, and nothing is signaled.
+func TestAGroupWhoseLeaderIsGoneIsNeverTakenForTheProgramsUnlooked(t *testing.T) {
+	otherBoot := map[string]string{"darwin": "darwin:1.000000", "linux": "linux:00000000-0000-0000-0000-000000000000:pid:[1]:1"}[runtime.GOOS]
+	if otherBoot == "" {
+		t.Skip("no start of another boot to write here")
+	}
+	gone := stuckRun{Host: hostName(), Folder: "dev:1", Run: id.New(), PID: 99998, Started: otherBoot}
+	if gone.left() {
+		t.Fatal("a group of another boot is taken as left")
+	}
+	if g := stuckGroup(gone.PID, gone.Started); g.verified {
+		t.Fatal("a group of another boot is taken for the program's")
+	}
+
+	// The leader (sh) ends; its child (sleep) stays in its group.
+	sh := exec.Command("sh", "-c", "sleep 60 & read x")
+	sh.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	in, err := sh.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sh.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pgid := sh.Process.Pid
+	t.Cleanup(func() { _ = syscall.Kill(-pgid, syscall.SIGKILL) })
+	started, err := processStart(pgid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the child started", func() bool { n, _ := groupLive(pgid); return n == 2 })
+	in.Close()
+	_ = sh.Wait()
+
+	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
+	c := w.claim("SVA-12")
+	c.Run.ClaimID = id.New()
+	w.srv.claimed(c)
+	w.leave(c, pgid, started)
+	w.serve()
+	eventually(t, "the run closed with the pids", func() bool {
+		return strings.Contains(w.out.String(), "processes of its group are left (pids ") && strings.Contains(w.out.String(), "quadit runner clear "+c.Run.ID)
+	})
+	if n, err := groupLive(pgid); err != nil || n != 1 {
+		t.Fatalf("the group's child was signaled: %d, %v", n, err)
+	}
+	if w.srv.run(c.Run.ID).end != nil {
+		t.Fatal("the run was ended as if nothing were left")
 	}
 }

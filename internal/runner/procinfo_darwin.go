@@ -33,18 +33,38 @@ func processInfo(pid int) (start string, ended bool, err error) {
 	return fmt.Sprintf("darwin:%d.%06d", t.Sec, t.Usec), k.Proc.P_stat == zombie, nil
 }
 
-// groupLive counts the processes of the group pgid that have not ended
-// (sysctl kern.proc.pgrp).
+// groupLive counts the processes of the group pgid that have not ended.
 func groupLive(pgid int) (int, error) {
+	pids, err := groupMembers(pgid)
+	return len(pids), err
+}
+
+// groupMembers are the processes of the group pgid that have not ended
+// (sysctl kern.proc.pgrp).
+func groupMembers(pgid int) ([]int, error) {
 	procs, err := unix.SysctlKinfoProcSlice("kern.proc.pgrp", pgid)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	n := 0
+	var pids []int
 	for _, p := range procs {
 		if p.Proc.P_stat != zombie {
-			n++
+			pids = append(pids, int(p.Proc.P_pid))
 		}
 	}
-	return n, nil
+	return pids, nil
+}
+
+// sameBoot is whether a process start (processInfo's) is of this boot:
+// it started after the system did.
+func sameBoot(start string) (bool, error) {
+	var sec, usec int64
+	if _, err := fmt.Sscanf(start, "darwin:%d.%d", &sec, &usec); err != nil {
+		return false, fmt.Errorf("the start %q cannot be read", start)
+	}
+	boot, err := unix.SysctlTimeval("kern.boottime")
+	if err != nil {
+		return false, err
+	}
+	return sec >= boot.Sec, nil
 }
