@@ -209,18 +209,24 @@ for _ in $(seq 1 40); do
 	sleep 0.5
 done
 c_url "$url/healthz" -o /dev/null || die "the server did not answer on $url"
+# The answer is this server's own: the one started here still runs (no
+# other listener took the port), and its first setup, below, is taken.
+kill -0 "$server" 2>/dev/null || die "the server started here is not running: something else answers on $url"
 echo "the server answers on $url"
 
-jar=$W/jar
-c_url -c "$jar" -H "Origin: $url" -H "Content-Type: application/json" -X POST "$url/api/v1/auth/setup" \
-	-d '{"name":"Check Person","email":"person@example.com","password":"correct-horse-battery","workspace_name":"Check"}' >"$W/setup.json" ||
-	die "the workspace's setup"
+# field NAME prints a field of the JSON on standard input (a.b for b in a).
 field() {
 	python3 -c 'import json,sys
 v=json.load(sys.stdin)
 for k in sys.argv[1].split("."): v=v[k]
 print(v)' "$1"
 }
+jar=$W/jar
+c_url -c "$jar" -H "Origin: $url" -H "Content-Type: application/json" -X POST "$url/api/v1/auth/setup" \
+	-d '{"name":"Check Person","email":"person@example.com","password":"correct-horse-battery","workspace_name":"Check"}' >"$W/setup.json" ||
+	die "the workspace's setup (a server set up already is not this check's)"
+kill -0 "$server" 2>/dev/null || die "the server started here stopped"
+[ "$(field workspace.name <"$W/setup.json")" = Check ] || die "the setup was not this check's: $(head -c 300 "$W/setup.json")"
 slug=$(field workspace.slug <"$W/setup.json")
 token=$(c_url -b "$jar" -H "Origin: $url" -H "Content-Type: application/json" -X POST "$url/api/v1/w/$slug/tokens" \
 	-d '{"user":"me","name":"agent check"}' | field token) || die "the person's token"
