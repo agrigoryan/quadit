@@ -82,7 +82,9 @@ describe("Add an agent", () => {
 describe("the computers", () => {
   it("says what to do next while agents have no computer to run on, first", async () => {
     show([me, bot]);
-    expect(await screen.findByText(/^No computer runs agents yet\. On yours, run quadit runner add/)).toBeTruthy();
+    expect(
+      await screen.findByText(/^No computer in this workspace runs agents yet\. On yours, run quadit runner add/),
+    ).toBeTruthy();
     // First: before the agents' cards.
     const panel = screen.getByRole("region", { name: "Computers" });
     const card = screen.getByRole("article", { name: "Claude Code" });
@@ -91,6 +93,13 @@ describe("the computers", () => {
       "href",
       "/acme/settings/computers",
     );
+  });
+
+  it("tells one who may only read that there is none, without advice they cannot follow", async () => {
+    const reader = { ...me, role: "member", scope: { read_only: true } } as Member;
+    show([reader, bot], reader);
+    expect(await screen.findByText(/^No computer in this workspace runs agents yet\.$/)).toBeTruthy();
+    expect(screen.queryByText(/quadit runner/)).toBeNull();
   });
 
   it("shows each one: online or when last seen, paused, its programs signed in or not, and whose", async () => {

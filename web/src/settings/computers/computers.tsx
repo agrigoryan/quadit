@@ -157,7 +157,8 @@ function RenameDialog({ computer, onClose }: { computer: Computer; onClose: () =
  */
 export function ComputersPage() {
   const base = useSettingsBase();
-  const admin = useCan().administer;
+  const can = useCan();
+  const admin = can.administer;
   const list = useComputers();
   const remove = useRemoveComputer();
   const [renaming, setRenaming] = useState<Computer | null>(null);
@@ -168,7 +169,7 @@ export function ComputersPage() {
       <LoadGate of={list}>
         {(computers) =>
           computers.length === 0 ? (
-            <EmptyRow>{t("computers.empty")}</EmptyRow>
+            <EmptyRow>{t(can.write ? "computers.empty" : "computers.emptyReadOnly")}</EmptyRow>
           ) : (
             <Rows>
               {computers.map((c) => (

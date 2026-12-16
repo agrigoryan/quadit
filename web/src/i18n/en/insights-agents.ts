@@ -14,7 +14,8 @@ export const agentsStrings = {
   "agents.computers.title": "Computers",
   "agents.computers.settings": "Computers in Settings",
   "agents.computers.none":
-    "No computer runs agents yet. On yours, run quadit runner add PROJECT FOLDER, then quadit runner serve.",
+    "No computer in this workspace runs agents yet. On yours, run quadit runner add PROJECT FOLDER, then quadit runner serve.",
+  "agents.computers.noneReadOnly": "No computer in this workspace runs agents yet.",
   "agents.computers.offline": "Offline, last seen",
   "agents.computers.signedIn": "{program} signed in",
   "agents.computers.notSignedIn": "{program} not signed in",

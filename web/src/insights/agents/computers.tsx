@@ -7,6 +7,7 @@
 
 import { Monitor } from "lucide-react";
 import { Link } from "react-router";
+import { useCan } from "@/data/access";
 import { errorMessage } from "@/data/api";
 import { useMe, useMember } from "@/data/selectors";
 import { t } from "@/lib/i18n";
@@ -100,12 +101,16 @@ export function Computers({ computers }: { computers: ReturnType<typeof useCompu
   );
 }
 
-/** What to do while no computer runs agents: set one up, as Settings → Computers says. */
+/**
+ * That no computer in the workspace runs agents, and, for whoever may set
+ * one up, how; one who may only read is told only that.
+ */
 function NoComputer() {
   const settings = useSettingsBase();
+  const mayWrite = useCan().write;
   return (
     <>
-      {t("agents.computers.none")}{" "}
+      {t(mayWrite ? "agents.computers.none" : "agents.computers.noneReadOnly")}{" "}
       <Link to={`${settings}/computers`} className="text-accent-text underline-offset-2 hover:underline">
         {t("agents.computers.settings")}
       </Link>

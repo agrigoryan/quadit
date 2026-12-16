@@ -5,7 +5,9 @@ export const computerStrings = {
   "computers.title": "Computers",
   "computers.lead": "The computers that run agents in this workspace. Folders and programs are shown for your own.",
   "computers.leadAdmin": "The computers that run agents in this workspace, yours and everyone else's.",
-  "computers.empty": "No computers yet. On one, run quadit runner add PROJECT FOLDER, then quadit runner serve.",
+  "computers.empty":
+    "No computer in this workspace runs agents yet. On yours, run quadit runner add PROJECT FOLDER, then quadit runner serve.",
+  "computers.emptyReadOnly": "No computer in this workspace runs agents yet.",
   "computers.online": "Online",
   "computers.lastSeen": "Last seen",
   "computers.paused": "Paused",
