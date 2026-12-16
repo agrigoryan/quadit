@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -207,4 +208,25 @@ func TestARunRenewsItsClaimFirstAndIsDroppedWhenThatIsRefused(t *testing.T) {
 		slices.ContainsFunc(calls[at+1:], func(c string) bool { return !strings.HasPrefix(c, "renew ") && !strings.HasPrefix(c, "claim") }) {
 		t.Fatalf("calls: %v", calls)
 	}
+}
+
+// A renewal that keeps failing is said, with the answer's status, at most
+// once a minute.
+func TestARenewalThatKeepsFailingIsSaidOnceAMinuteWithItsStatus(t *testing.T) {
+	w := newWorld(t, "claude", working)
+	run := w.srv.request(w.claim("SVA-12"))
+	w.serve()
+	w.srv.waitFor(t, "the accept", func(f *fakeServer) bool { return f.runs[run].accepted != nil })
+	w.srv.set(func(f *fakeServer) { f.failAs["renew"] = http.StatusServiceUnavailable })
+	renewals := func() int {
+		return len(slices.DeleteFunc(w.srv.callsSoFar(), func(c string) bool { return c != "renew "+run }))
+	}
+	before := renewals()
+	eventually(t, "renewals that failed", func() bool { return renewals() > before+10 })
+	said := strings.Count(w.out.String(), "renewing run "+run+" failed")
+	if said != 1 || !strings.Contains(w.out.String(), "503") {
+		t.Fatalf("said %d times:\n%s", said, w.out.String())
+	}
+	w.srv.askStop(run)
+	w.srv.waitStopped(t, run)
 }

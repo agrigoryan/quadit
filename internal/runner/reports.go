@@ -70,12 +70,16 @@ func (r *run) renewClaim(ctx context.Context) {
 			return
 		case <-tick.C:
 		}
-		if err := r.renewOnce(ctx); errors.Is(err, ErrNotYours) {
+		err := r.renewOnce(ctx)
+		if errors.Is(err, ErrNotYours) {
 			r.lose(err)
 			return
 		}
 		// Any other error: the server away; the claim is renewed on the next
 		// tick, or lapses (leaseEnd).
+		if ctx.Err() == nil {
+			r.s.failing("renewing run "+r.c.Run.ID, err)
+		}
 	}
 }
 
@@ -96,6 +100,9 @@ func (r *run) watch(ctx context.Context) {
 			r.askStop()
 			return // the server answers at once from now on: the end comes from the program
 		case err != nil || time.Since(began) < s.times.watchWait/2:
+			if err != nil && ctx.Err() == nil {
+				s.failing("watching run "+r.c.Run.ID, err)
+			}
 			if !sleepCtx(ctx, jitter(away)) {
 				return
 			}
@@ -131,6 +138,9 @@ func (r *run) sendReports(ctx context.Context) {
 		if err == nil || refused(err) || errors.Is(err, ErrNotYours) {
 			away, next = 0, time.Time{}
 			continue
+		}
+		if ctx.Err() == nil {
+			r.s.failing("sending the reports of run "+r.c.Run.ID, err)
 		}
 		away = min(max(away*2, r.s.times.awayFirst), r.s.times.awayMax)
 		next = time.Now().Add(jitter(away))

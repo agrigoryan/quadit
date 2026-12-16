@@ -130,6 +130,9 @@ type serving struct {
 
 	outMu sync.Mutex
 
+	failMu   sync.Mutex
+	failSaid map[string]time.Time // a kind of call that keeps failing → when that was last said
+
 	mu      sync.Mutex
 	setup   Setup
 	machine string // the setup's machine id, as Serve began: it never changes while it serves
@@ -362,7 +365,7 @@ func (s *serving) claimRuns(ctx context.Context, parallel int) error {
 			return err
 		case err != nil:
 			if ctx.Err() == nil {
-				s.say("", "the server could not be reached: %v; trying again in %s", err, away)
+				s.failing("claiming a run", err)
 			}
 			sleepCtx(ctx, jitter(away))
 			away = min(away*2, s.times.awayMax)
@@ -462,7 +465,7 @@ func (s *serving) register(ctx context.Context) (Computer, error) {
 		case ctx.Err() != nil:
 			return computer, nil //nolint:nilerr // the runner is stopping: a call it cut short is no failure
 		}
-		s.say("", "the server could not be reached: %v; trying again in %s", err, away)
+		s.failing("registering the computer", err)
 		if !sleepCtx(ctx, jitter(away)) {
 			return computer, nil
 		}
@@ -538,6 +541,31 @@ func (s *serving) readSetup() Setup {
 	s.setup = setup
 	return s.setup
 }
+
+// failing says that a kind of call failed (what: "the renewal of run X"),
+// with the answer's status in err: at most once a minute for each kind
+// while it lasts, so a failure that goes on is said and never floods.
+func (s *serving) failing(what string, err error) {
+	if err == nil || errors.Is(err, context.Canceled) {
+		return
+	}
+	now := time.Now()
+	s.failMu.Lock()
+	if s.failSaid == nil {
+		s.failSaid = map[string]time.Time{}
+	}
+	last, said := s.failSaid[what]
+	if said && now.Sub(last) < failSayEvery {
+		s.failMu.Unlock()
+		return
+	}
+	s.failSaid[what] = now
+	s.failMu.Unlock()
+	s.say("", "%s failed: %v (said at most once a minute while it goes on)", what, err)
+}
+
+// failSayEvery is how often a failure that goes on is said.
+const failSayEvery = time.Minute
 
 // say prints a line of what the runner does, about a task (key) or not.
 func (s *serving) say(key, format string, args ...any) {

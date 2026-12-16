@@ -141,7 +141,9 @@ func (s *serving) wakeDelivery() {
 // renewFor renews the claim of a run whose end waits: the server takes an
 // end only while its claim holds. What it answers is the end's to learn.
 func (s *serving) renewFor(ctx context.Context, k runKey) {
-	_, _ = s.srv.Renew(ctx, k.run, k.claim)
+	if _, err := s.srv.Renew(ctx, k.run, k.claim); err != nil && ctx.Err() == nil {
+		s.failing("renewing run "+k.run+" while its end waits", err)
+	}
 }
 
 // readEnd reads a run's end as this runner wrote it: of this format, this
@@ -201,6 +203,9 @@ func (s *serving) sendEndOnce(ctx context.Context, k runKey) bool {
 		}
 		s.say("", "RUN %s: THE SERVER REFUSED ITS END (%v); its files are kept in %s", k.run, err, filepath.Join(s.cfg.Dir, "refused", k.name()))
 		return false
+	}
+	if ctx.Err() == nil {
+		s.failing("sending the end of run "+k.run, err)
 	}
 	return ctx.Err() == nil // the server away: again later, or at the next start
 }
