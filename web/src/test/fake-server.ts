@@ -66,6 +66,8 @@ export interface FakeServer {
   get(path: string | RegExp, answer: Answer): void;
   /** The same for POST; a function is given the request's body. */
   post(path: string | RegExp, answer: Answer): void;
+  /** The same for PATCH. */
+  patch(path: string | RegExp, answer: Answer): void;
   /** The same for DELETE. */
   del(path: string | RegExp, answer: Answer): void;
   /** Holds back the answers to this path (GET unless said otherwise): each request waits in `calls` for the test. */
@@ -91,6 +93,7 @@ export function fakeServer(): FakeServer {
     unexpected: [],
     get: (path, answer) => set("GET", path, answer),
     post: (path, answer) => set("POST", path, answer),
+    patch: (path, answer) => set("PATCH", path, answer),
     del: (path, answer) => set("DELETE", path, answer),
     hold(path, method = "GET") {
       const held: HeldCall[] = [];

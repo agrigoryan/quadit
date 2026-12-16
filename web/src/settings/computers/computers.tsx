@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Monitor } from "lucide-react";
+import { errorMessage } from "@/data/api";
 import { t } from "@/lib/i18n";
 import { useCan } from "@/data/access";
 import { useMe, useMember } from "@/data/selectors";
@@ -9,7 +10,7 @@ import type { Computer } from "@/types/runners";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import { ConfirmDialog } from "@/ui/confirm-dialog";
-import { FormField, refuse, useFieldErrors } from "@/ui/form";
+import { FormAlert, FormField, refuse, useFieldErrors } from "@/ui/form";
 import { FormDialog } from "@/ui/form-dialog";
 import { Input } from "@/ui/input";
 import { LoadGate } from "@/ui/load-gate";
@@ -29,7 +30,7 @@ function Seen({ computer }: { computer: Computer }) {
   );
 }
 
-/** One computer: what it is and what it has, with what its owner or an admin may do to it. */
+/** One computer: what it is and what it has, with what its owner or an admin may do to it, when they may write. */
 function ComputerRow({
   computer,
   onRename,
@@ -40,8 +41,10 @@ function ComputerRow({
   onRemove: () => void;
 }) {
   const me = useMe();
+  const can = useCan();
   const owner = useMember(computer.owner_id);
   const change = useChangeComputer();
+  const mayChange = can.write && (computer.owner_id === me.user_id || can.administer);
   const programs = computer.programs ?? [];
   return (
     <section aria-label={computer.name} className="flex flex-col gap-2 px-3 py-3">
@@ -51,22 +54,25 @@ function ComputerRow({
         <Seen computer={computer} />
         {computer.paused && <Badge tone="wait">{t("computers.paused")}</Badge>}
         <span className="flex-1" />
-        <span className="flex shrink-0 items-center gap-1">
-          <Button variant="ghost" onClick={onRename}>
-            {t("s.rename")}
-          </Button>
-          <Button
-            variant="ghost"
-            disabled={change.isPending}
-            onClick={() => change.mutate({ id: computer.id, paused: !computer.paused })}
-          >
-            {computer.paused ? t("computers.resume") : t("computers.pause")}
-          </Button>
-          <Button variant="ghost" onClick={onRemove}>
-            {t("s.remove")}
-          </Button>
-        </span>
+        {mayChange && (
+          <span className="flex shrink-0 items-center gap-1">
+            <Button variant="ghost" onClick={onRename}>
+              {t("s.rename")}
+            </Button>
+            <Button
+              variant="ghost"
+              disabled={change.isPending}
+              onClick={() => change.mutate({ id: computer.id, paused: !computer.paused })}
+            >
+              {computer.paused ? t("computers.resume") : t("computers.pause")}
+            </Button>
+            <Button variant="ghost" onClick={onRemove}>
+              {t("s.remove")}
+            </Button>
+          </span>
+        )}
       </div>
+      {change.isError && <FormAlert>{errorMessage(change.error)}</FormAlert>}
       <dl className="grid gap-x-4 gap-y-1 pl-7 text-xs sm:grid-cols-[9rem_1fr]">
         {computer.owner_id !== me.user_id && (
           <>
