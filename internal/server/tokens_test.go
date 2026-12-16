@@ -79,7 +79,7 @@ func TestATokenForAnAgentReachesNoFurtherThanItsMaker(t *testing.T) {
 		sva := s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})["ref"].(string)
 		s.change(t, s.owner, "", "project.create", M{"key": "OPS", "name": "Operations"})
 		s.change(t, s.owner, "", "member.update", M{"id": "@bea", "role": "admin", "scope": M{"projects": []string{"SVA"}}})
-		s.change(t, s.owner, "", "agent.create", M{"name": "Helper", "handle": "helper"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Helper", "handle": "helper"})
 		s.call(t, bea, "", "POST", w+"/tokens", M{"user": "@helper", "projects": []string{"OPS"}}, 403, nil)
 		s.call(t, bea, "", "POST", w+"/tokens", M{"user": "@helper", "projects": []string{"SVA", "OPS"}}, 403, nil)
 		var made struct{ Token string }

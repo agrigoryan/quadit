@@ -46,7 +46,7 @@ func fill(t *testing.T, st store.Store, files blob.Store) (core.Workspace, core.
 		return res
 	}
 	do("project.create", M{"key": "SVA", "name": "Samurai vs Alien", "settings": M{"cycles": true}})
-	do("agent.create", M{"name": "Artist", "handle": "artist"})
+	do("agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
 	do("label.create", M{"name": "art", "project": "SVA"})
 	do("task.create", M{"project": "SVA", "title": "Explosion effect", "assignee": "@artist", "labels": []string{"art"}, "description": "Make it **big**."})
 	do("task.create", M{"project": "SVA", "title": "Sub-task", "parent": "SVA-1"})
@@ -335,7 +335,7 @@ func TestAPageBroughtBackUnderAPrivatePageIsPrivateTheSameWay(t *testing.T) {
 			}
 			return res.Ref
 		}
-		other := do("agent.create", M{"name": "Other", "handle": "other"})
+		other := do("agent.create", M{"program": "claude", "name": "Other", "handle": "other"})
 		root := do("doc.create", M{"title": "Plans"})
 		child := do("doc.create", M{"parent": root, "title": "Quarter one", "markdown": "quokka\n"})
 		var archive bytes.Buffer
