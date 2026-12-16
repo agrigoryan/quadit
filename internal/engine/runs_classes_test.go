@@ -4,6 +4,7 @@ package engine_test
 // classed here by hand, and each class is tried.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"slices"
@@ -102,8 +103,8 @@ func TestEveryChangeTypeIsClassedForRuns(t *testing.T) {
 			t.Errorf("%s: a run may not (%s), yet its token was not refused for it: %q", typ, why, said)
 		case why == "" && said != "" && own[typ] == "":
 			t.Errorf("%s: a run may, yet its token was refused (%s) and no fixture of its own makes it", typ, said)
-		case why == "" && said != "" && own[typ] != "ok":
-			t.Errorf("%s: a run may, yet its token was refused in its own fixture: %s", typ, own[typ])
+		case why == "" && own[typ] != "" && own[typ] != "ok":
+			t.Errorf("%s: a run may, yet its own fixture says: %s", typ, own[typ])
 		}
 	}
 }
@@ -180,5 +181,10 @@ func ownRunFixtures(t *testing.T, st store.Store) map[string]string {
 	view := do("view.create", M{"name": "Mine", "project": "RUN", "query": M{"assignee": []string{"me"}}})
 	do("view.update", M{"id": view, "description": "my tasks"})
 	do("view.delete", M{"id": view})
+	// A run sets watching for its agent alone: naming anyone else is refused.
+	do("watch.set", M{"type": "task", "subject": "RUN-1", "watching": true, "user": "@runner"})
+	if _, said := r.do("watch.set", M{"type": "task", "subject": "RUN-1", "watching": true, "user": "@aram"}, false); !strings.HasPrefix(said, "forbidden") {
+		out["watch.set"] = "a run set watching for someone else: " + cmp.Or(said, "ok")
+	}
 	return out
 }

@@ -20,7 +20,7 @@ type watchSetArgs struct {
 
 // watchSet makes a member follow a task, epic, project, view or page, or
 // stop. A member follows only what they may see; stopping is always
-// allowed.
+// allowed. A run sets watching for its agent alone.
 func watchSet(c *cx, a watchSetArgs) error {
 	if a.Type == "" {
 		a.Type = "task"
@@ -30,6 +30,9 @@ func watchSet(c *cx, a watchSetArgs) error {
 		m, err := c.memberRef("user", a.User)
 		if err != nil {
 			return err
+		}
+		if c.run != nil && m.UserID != c.actor.UserID {
+			return forbidden("a run sets watching for its agent, @%s, alone", c.actor.Handle)
 		}
 		watcher = m
 	}
