@@ -32,8 +32,9 @@ type Claim struct {
 		ClaimedUntil int64  `json:"claimed_until"`
 		// LeaseMS is how long the claim holds without a renewal, and
 		// AcceptMS how long after the claim the program has to take the
-		// prompt: a computer counts both from when it sent its request,
-		// never comparing its clock with the server's.
+		// prompt: a computer counts both from when the claim's answer
+		// arrives (it may be made late in a long wait), by its own clock, and
+		// renews before it starts the program.
 		LeaseMS  int64 `json:"lease_ms"`
 		AcceptMS int64 `json:"accept_ms"`
 	} `json:"run"`
