@@ -110,6 +110,9 @@ func (r Report) String() string {
 		line("Stored files the backup already lacked, which do not come: %s.", strings.Join(r.Missing, ", "))
 	}
 	line("Not carried: %s.", cmp.Or(counts(r.NotCarried), "nothing"))
+	if r.NotCarried["audit_log"] > 0 {
+		line("  (with --workspace the install's audit log stays behind: it names people and what they did that do not come)")
+	}
 	line("  (the activity history, the inbox, sign-in sessions, invitations, API tokens, and what agents listened and connected with)")
 	line("")
 	line("Next: start the server and sign in with your old password. Agents have no program: give each one a program in Settings, Agents, and turn it on.")

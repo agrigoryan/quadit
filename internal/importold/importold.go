@@ -56,6 +56,8 @@ type Import struct {
 	// sealed: the archive's stored secrets open with this install's
 	// secret, so they come as they are.
 	sealed bool
+	// some: only the workspaces named come (--workspace).
+	some bool
 	// now is the moment of the import: agents are suspended, helpers
 	// removed and approvals closed at it.
 	now int64
@@ -204,6 +206,7 @@ func (im *Import) plan(slugs []string) error {
 		return err
 	}
 
+	im.some = len(slugs) > 0
 	if err := im.choose(all, slugs); err != nil {
 		return err
 	}

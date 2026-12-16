@@ -977,3 +977,38 @@ func TestAWaitOnAQuestionNoLongerOpenGoes(t *testing.T) {
 		t.Errorf("the report: %v", report.WaitsCleared)
 	}
 }
+
+// TestSplitOffTheInstallsRecordStaysBehind: with --workspace, the install's
+// audit log does not come, and settings name no one who does not come
+// (the app's local owner, who changed a setting last).
+func TestSplitOffTheInstallsRecordStaysBehind(t *testing.T) {
+	ctx := context.Background()
+	archive, sealer := oldArchive(t)
+	cy := rowOf(t, archive, "users", "email", "cy@example.com")["id"]
+	archive = edited(t, archive, map[string]func([]M) []M{"settings": func(rows []M) []M {
+		return append(rows, M{"name": "install.local_owner", "value": cy, "updated_at": float64(1), "updated_by": cy},
+			M{"name": "install.name", "value": "Studio", "updated_at": float64(1), "updated_by": cy})
+	}})
+	st := testdb.SQLite(t)
+	files, _ := blob.NewDisk(t.TempDir())
+	report := importInto(t, st, files, sealer, archive, "games")
+	if n, _ := st.Count(ctx, "audit_log"); n != 0 {
+		t.Errorf("%d rows of the audit log came", n)
+	}
+	if report.NotCarried["audit_log"] == 0 || !strings.Contains(report.String(), "audit log stays behind") {
+		t.Errorf("the report does not say the audit log stays behind:\n%s", report)
+	}
+	if n, _ := st.Count(ctx, "settings", store.Eq("name", "install.local_owner")); n != 0 {
+		t.Error("the local owner, who does not come, is still named")
+	}
+	if name := get[core.Setting](t, st, store.Eq("name", "install.name")); name.UpdatedBy != "" || string(name.Value) != `"Studio"` {
+		t.Errorf("install.name: %+v", name)
+	}
+
+	whole := testdb.SQLite(t)
+	other, _ := blob.NewDisk(t.TempDir())
+	importInto(t, whole, other, sealer, archive)
+	if n, _ := whole.Count(ctx, "audit_log"); n == 0 {
+		t.Error("the whole import left the audit log behind")
+	}
+}

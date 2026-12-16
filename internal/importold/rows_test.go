@@ -25,7 +25,8 @@ func planned(sealed bool) *Import {
 		chosen: map[string]string{games: "games"}, people: map[string]bool{ada: true},
 		withoutSecondStep: map[string]bool{}, clearWait: map[string]bool{}, taskKeys: map[string]string{"t-1": "OPS-1"},
 		who:     map[string]string{ada: "Ada (ada@example.com)"},
-		persons: map[string]bool{}, withPassword: map[string]bool{}, withPasskey: map[string]bool{}}
+		persons: map[string]bool{}, withPassword: map[string]bool{}, withPasskey: map[string]bool{},
+		report: Report{NotCarried: map[string]int{}}}
 }
 
 // TestEachChangedTableHasItsRule holds each rule of rows.go to what it
@@ -166,8 +167,12 @@ func TestEachChangedTableHasItsRule(t *testing.T) {
 
 	t.Run("the audit log", func(t *testing.T) {
 		im := planned(true)
-		if !auditRow(im, M{"action": "install.set_up"}) || !auditRow(im, M{"workspace_id": games}) || auditRow(im, M{"workspace_id": music}) {
-			t.Error("the audit log")
+		if !auditRow(im, M{"action": "install.set_up"}) || !auditRow(im, M{"workspace_id": games}) || !auditRow(im, M{"workspace_id": music}) {
+			t.Error("the whole of it did not come with the whole install")
+		}
+		im.some = true
+		if auditRow(im, M{"action": "install.set_up"}) || auditRow(im, M{"workspace_id": games}) || im.report.NotCarried["audit_log"] != 2 {
+			t.Error("some of it came with --workspace")
 		}
 	})
 

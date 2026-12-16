@@ -205,9 +205,15 @@ func recoveryCodeRow(im *Import, row map[string]any) bool {
 	return im.people[id] && !im.historyOnly[id] && !im.withoutSecondStep[id]
 }
 
-// auditRow: the record of the install, and of the workspaces that come.
+// auditRow: the record of the install comes when the whole of it does.
 func auditRow(im *Import, row map[string]any) bool {
-	return str(row, "workspace_id") == "" || im.inChosen(row)
+	if im.some {
+		// Split off, the workspaces leave the install's record behind: it
+		// names people and what they did that do not come.
+		im.report.NotCarried["audit_log"]++
+		return false
+	}
+	return true
 }
 
 // settingRow: a setting comes as it is, but for its sealed fields when
@@ -215,6 +221,14 @@ func auditRow(im *Import, row map[string]any) bool {
 // does not come then.
 func settingRow(im *Import, row map[string]any) bool {
 	name := str(row, "name")
+	if !im.people[str(row, "updated_by")] {
+		delete(row, "updated_by")
+	}
+	if name == localOwner {
+		if owner, _ := row["value"].(string); !im.people[owner] {
+			return false // the app's owner does not come: the setting names no one
+		}
+	}
 	if im.sealed {
 		return true
 	}
@@ -229,6 +243,10 @@ func settingRow(im *Import, row map[string]any) bool {
 	}
 	return true
 }
+
+// localOwner is the setting naming the person the desktop app set the
+// install up for.
+const localOwner = "install.local_owner"
 
 // dropField takes the field at path ("copy_to.bucket.secret_key") out of a
 // setting's value, and says whether it held anything.
