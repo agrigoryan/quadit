@@ -95,6 +95,10 @@ export function Margin({ docId, projectId, text, onCards, className }: Props) {
     let frame = 0;
     const measure = () => {
       frame = 0;
+      // The text not drawn yet (its editor still loading) says nothing of where the words are: the cards
+      // stay unplaced, as before a first measure and at their full size, rather than hidden as if their
+      // words were gone and then, when the text comes, placed by the size they had hidden (none).
+      if (!column.querySelector(".qd-editor .bn-block-outer")) return;
       const base = margin.getBoundingClientRect().top;
       const cards: Card[] = [];
       const labels = new Map<string, string>();
@@ -192,7 +196,11 @@ export function Margin({ docId, projectId, text, onCards, className }: Props) {
                 active={open}
                 lit={id === litThread}
                 compact={!open}
-                askReply={open && (cursorAsked === `reply ${id}` || (cursorAsked === "block" && id === firstOnBlock))}
+                // Only once the card is placed beside its words: one picked while the text is still being drawn
+                // is not yet where it goes, and the cursor stays asked for until it is.
+                askReply={
+                  !!place && open && (cursorAsked === `reply ${id}` || (cursorAsked === "block" && id === firstOnBlock))
+                }
                 onOpen={open ? undefined : () => pageUi.openThread(id)}
                 onLeave={open ? pageUi.leaveThread : undefined}
                 onResolved={() => {
