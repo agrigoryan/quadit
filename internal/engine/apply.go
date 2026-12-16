@@ -335,7 +335,9 @@ func (b *batch) resent(ch Change, hash string) (res *Result, dup bool, err error
 }
 
 // checkFor holds a change made "for" a member to what that member may do,
-// narrowing scope to their projects. It returns the member's id.
+// narrowing scope to their projects. It returns the member's id when the
+// member is a person: an agent named there is never who a task is worked
+// for (asked_by).
 func (b *batch) checkFor(ch Change, h handler, scope *core.Scope) (string, error) {
 	if ch.For == "" {
 		return "", nil
@@ -346,6 +348,9 @@ func (b *batch) checkFor(ch Change, h handler, scope *core.Scope) (string, error
 	}
 	if err := holdTo(asker, "who asked for it", ch.Type, h, scope); err != nil {
 		return "", err
+	}
+	if asker.Kind != core.KindPerson {
+		return "", nil
 	}
 	return asker.UserID, nil
 }

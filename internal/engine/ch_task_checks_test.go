@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -121,6 +122,43 @@ func TestAnAgentsQuestionGoesToWhoGaveItTheTask(t *testing.T) {
 		w.do(helper, "decision.open", question("SVA-1"))
 		if got := w.task("SVA-1").WaitingOnID; got != mia.ID {
 			t.Fatalf("SVA-1 waits on %q, want the person who gave it", got)
+		}
+	})
+}
+
+// TestAnAgentIsNeverTheAskerOfATask: a task's asked_by is always a person.
+// An agent that names itself (or another agent) with for does not become
+// the one a task assigned to it is worked for; and when asked_by names an
+// agent all the same (a row from before this rule), a question that names
+// nobody is refused rather than put to that agent or to the asker itself.
+func TestAnAgentIsNeverTheAskerOfATask(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		ctx := context.Background()
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		helper, scribe := w.agent("helper"), w.agent("scribe")
+		for _, who := range []string{"me", "@scribe"} {
+			raw, _ := json.Marshal(M{"project": "SVA", "title": "Plan for " + who, "assignee": "@helper"})
+			res, err := w.e.Apply(ctx, w.ws.ID, engine.Actor{UserID: helper}, engine.Change{ID: id.New(), Type: "task.create", Args: raw, For: who})
+			if err != nil {
+				t.Fatalf("task.create for %s: %v", who, err)
+			}
+			if got := w.task(res.Key).AskedBy; got != "" {
+				t.Errorf("a task an agent made for %s is asked by %q, want nobody", who, got)
+			}
+		}
+		question := M{"task": "SVA-1", "question": "Which one?", "options": []M{{"label": "This"}, {"label": "That"}}}
+		for _, asker := range []string{helper, scribe} {
+			if _, err := st.Update(ctx, "tasks", M{"asked_by": asker}, store.Eq("key", "SVA-1")); err != nil {
+				t.Fatal(err)
+			}
+			if e := w.refused(engine.CodeInvalid, helper, "decision.open", question); e.Field != "ask" {
+				t.Errorf("a question by default to the agent %s: %v, want a refusal of ask", asker, e)
+			}
+		}
+		if got := w.task("SVA-1").WaitingOnID; got != "" {
+			t.Errorf("SVA-1 waits on %q, want nobody", got)
 		}
 	})
 }

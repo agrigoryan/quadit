@@ -144,10 +144,9 @@ func decisionKind(a decisionOpenArgs) (string, error) {
 }
 
 // askedOf is who a new decision is put to: the member named, or for an
-// agent that names nobody, the person the task is worked for (asked_by).
-// Either is held
-// to personOnTask's rule: one who cannot read the task's project is not
-// asked.
+// agent that names nobody, the person the task is worked for (asked_by),
+// which must be a person. Either is held to personOnTask's rule (one who
+// cannot read the task's project is not asked), and neither is the asker.
 func (c *cx) askedOf(a decisionOpenArgs, kind string, t core.Task) (string, error) {
 	asked := ""
 	if a.Ask != "" {
@@ -155,17 +154,23 @@ func (c *cx) askedOf(a decisionOpenArgs, kind string, t core.Task) (string, erro
 		if asked, err = c.personOnTask("ask", a.Ask, t); err != nil {
 			return "", err
 		}
-		if asked == c.actor.UserID {
-			return "", invalid("ask", "you cannot ask yourself: someone else has to answer")
-		}
 	} else if c.actor.Kind == core.KindAgent {
 		if t.AskedBy == "" {
 			return "", invalid("ask", "nobody gave %s to an agent, so there is no one to ask by default: name who to ask with ask", t.Key)
 		}
-		var err error
+		agent, err := c.isAgent(t.AskedBy)
+		if err != nil {
+			return "", err
+		}
+		if agent {
+			return "", invalid("ask", "%s was not given to you by a person, so there is no one to ask by default: name who to ask with ask", t.Key)
+		}
 		if asked, err = c.personOnTask("ask", t.AskedBy, t); err != nil {
 			return "", err
 		}
+	}
+	if asked != "" && asked == c.actor.UserID {
+		return "", invalid("ask", "you cannot ask yourself: someone else has to answer")
 	}
 	if kind == core.DecisionApproval && a.Action != "" && asked != "" {
 		m, err := c.memberRef("ask", asked)

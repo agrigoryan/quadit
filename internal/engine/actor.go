@@ -89,7 +89,8 @@ func (c *cx) checkAsker(taskID string) error {
 
 // askedBy works out who a task is worked for once its assignee is set: the
 // person who gave it to an agent. An agent passing it on keeps the person it
-// came from; a task a person holds is worked for nobody else.
+// came from; a task a person holds is worked for nobody else. It is always
+// a person: an agent kept there (a row from before this rule) is dropped.
 func (c *cx) askedBy(t core.Task) (string, error) {
 	if t.AssigneeID == "" {
 		return "", nil
@@ -103,6 +104,9 @@ func (c *cx) askedBy(t core.Task) (string, error) {
 		return c.asker, nil
 	case !c.system && c.actor.Kind != core.KindAgent:
 		return c.actor.UserID, nil
+	}
+	if agent, err := c.isAgent(t.AskedBy); err != nil || agent {
+		return "", err
 	}
 	return t.AskedBy, nil
 }
