@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -116,10 +117,39 @@ func TestTheStatusSaysTheSetupTheRunsAndTheProgramsAsTheyAreHere(t *testing.T) {
 	if err := os.Mkdir(w.folders["SVA"], 0o700); err != nil {
 		t.Fatal(err)
 	}
-	st, _ = ReadStatus(t.Context(), w.config(), false)
+	st, err = ReadStatus(t.Context(), w.config(), false)
+	if err != nil || st.Serving || !slices.ContainsFunc(st.Folders, func(f StatusFolder) bool { return f.Project == "SVA" }) {
+		t.Fatalf("after SVA's folder moved: %+v %v", st, err)
+	}
 	for _, f := range st.Folders {
-		if f.Project == "SVA" && f.Tied || f.Project != "SVA" && !f.Tied || st.Serving {
+		if f.Project == "SVA" && f.Tied || f.Project != "SVA" && !f.Tied {
 			t.Fatalf("after SVA's folder moved: %+v", st)
+		}
+	}
+}
+
+// Every word status --json says in its enums, pinned: the desktop app
+// reads these, and a word changed here is a change it must make too.
+func TestStatusEnumsAreTheseWordsAndNoOthers(t *testing.T) {
+	for got, want := range map[string]string{
+		RunWorking: "working", RunWaiting: "waiting", RunEnding: "ending", RunProgramEnded: "program_ended",
+		RunClosed: "closed", RunUnreadable: "unreadable", RunAnotherComputers: "another_computers",
+		ClosedStuck: "stuck", ClosedCannotTell: "cannot_tell",
+		SignInSubscription: "subscription", SignInAPIKey: "api_key", SignInUnknown: "unknown",
+	} {
+		if got != want {
+			t.Errorf("%q is said where the app reads %q", got, want)
+		}
+	}
+	raw, err := json.Marshal(Status{Folders: []StatusFolder{}, Programs: []StatusProgram{{Program: "claude", SignIn: SignInAPIKey}},
+		Runs:   []StatusRun{{State: RunProgramEnded}, {State: RunAnotherComputers}},
+		Closed: []StatusClosed{{Why: ClosedCannotTell}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"sign_in":"api_key"`, `"state":"program_ended"`, `"state":"another_computers"`, `"why":"cannot_tell"`, `"setup":null`, `"probed_at":null`} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("status --json has no %s: %s", want, raw)
 		}
 	}
 }

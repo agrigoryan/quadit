@@ -24,6 +24,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"time"
 )
 
 func TestE2EServeStopsWhenItsStandardInputEndsAsOnSIGTERM(t *testing.T) {
@@ -53,10 +54,35 @@ func TestE2EServeWithoutTheFlagNeverReadsItsStandardInput(t *testing.T) {
 	e := newE2E(t, []string{"SVA"}, map[string]string{"builder": "claude"})
 	e.play(steps("Added hello to the readme."))
 	e.computer("Test Mac", "3f9c0a7d5e21b864", "SVA")
-	e.serveCLIWith(e.settings("3f9c"), nil) // its standard input at its end at once, as under nohup or launchd
+	first := e.serveCLIWith(e.settings("3f9c"), nil) // its standard input at its end at once, as under nohup or launchd
 	key := e.rs.task("SVA", "Add hello to the readme")
 	e.rs.assign(key, "builder")
 	e.rs.waitFor("the run done", func() bool { return e.rs.runOf(key).State == StateDone })
+	_ = first.cmd.Process.Signal(os.Interrupt)
+	if exit := first.ended(t); exit != 0 {
+		t.Fatalf("serve ended %d:\n%s", exit, first.out.String())
+	}
+
+	// Something written to it stays there, unread: serve does not read and
+	// drop it either. The run is worked by this serve, the only one.
+	stdin, app := appPipe(t)
+	e.serveCLIWith(e.settings("3f9c"), stdin)
+	const said = "not for serve\n"
+	if _, err := app.WriteString(said); err != nil {
+		t.Fatal(err)
+	}
+	e.play(steps("Added it again."))
+	again := e.rs.task("SVA", "Add hello again")
+	e.rs.assign(again, "builder")
+	e.rs.waitFor("the second run done", func() bool { return e.rs.runOf(again).State == StateDone })
+	if err := stdin.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 64)
+	n, err := stdin.Read(buf)
+	if err != nil || string(buf[:n]) != said {
+		t.Fatalf("what was written to serve's standard input: %q, %v (read by serve)", buf[:n], err)
+	}
 }
 
 func TestE2EServeExits3WhileAnotherServesThisComputer(t *testing.T) {
@@ -220,7 +246,9 @@ func TestE2EJoinThenServeThenStatusWithNoLoginAnywhere(t *testing.T) {
 	if exit != 0 {
 		t.Fatalf("join (%d): %s", exit, out)
 	}
-	// Its folder, as quadit runner add (or the app) leaves it.
+	// Its folder, as quadit runner add leaves it (add itself after a join,
+	// with no login, is internal/cli's TestE2EAddAfterJoinNeedsNoLogin:
+	// the quadit binary refuses a folder in the system's temporary folder).
 	dir := runnerDirOf(config)
 	s, err := ReadSetup(dir)
 	if err != nil {
@@ -233,6 +261,17 @@ func TestE2EJoinThenServeThenStatusWithNoLoginAnywhere(t *testing.T) {
 	s.Folders = []LocalFolder{{ProjectID: e.ids["SVA"], Project: "SVA", Path: e.folders["SVA"], Label: "~/sva", Identity: identity}}
 	if err := WriteSetup(dir, s); err != nil {
 		t.Fatal(err)
+	}
+	// Joined again, renamed: its folders kept, its new name on the server.
+	out, exit = e.quaditIn(joined(desk, "Desk upstairs", token), env, "runner", "join", e.rs.url, "--workspace", "games")
+	said.WriteString(out)
+	if again, err := ReadSetup(dir); exit != 0 || err != nil || again.Name != "Desk upstairs" || again.MachineID != s.MachineID || !slices.Equal(again.Folders, s.Folders) {
+		t.Fatalf("joined again, renamed (%d): %+v %v\n%s", exit, again, err, out)
+	}
+	var listed struct{ Runners []struct{ ID, Name string } }
+	e.rs.do(nil, e.rs.owner, "GET", ws+"/runners", nil, 200, &listed)
+	if !slices.ContainsFunc(listed.Runners, func(r struct{ ID, Name string }) bool { return r.ID == desk && r.Name == "Desk upstairs" }) {
+		t.Fatalf("the server's name of the computer: %+v", listed.Runners)
 	}
 	stdin, app := appPipe(t)
 	cmd := e.serveCLIWith(config, stdin, "--stop-on-stdin-close")
@@ -251,7 +290,7 @@ func TestE2EJoinThenServeThenStatusWithNoLoginAnywhere(t *testing.T) {
 		return st
 	}
 	st := status()
-	if st.Setup == nil || *st.Setup != (StatusSetup{Server: e.rs.url, Workspace: StatusWorkspace{ID: e.rs.workspaceID(), Slug: "games", Name: "Games"}, Computer: StatusComputer{ID: desk, Name: "Desk"}}) ||
+	if st.Setup == nil || *st.Setup != (StatusSetup{Server: e.rs.url, Workspace: StatusWorkspace{ID: e.rs.workspaceID(), Slug: "games", Name: "Games"}, Computer: StatusComputer{ID: desk, Name: "Desk upstairs"}}) ||
 		!st.Serving || st.Version == "" {
 		t.Fatalf("status: %+v", st)
 	}

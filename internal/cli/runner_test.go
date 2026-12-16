@@ -93,7 +93,7 @@ func (s *computerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.removed = true
 		answer(200, map[string]any{"ok": true})
 	case route == "PUT /runner" && auth == computerToken:
-		answer(200, map[string]any{"runner": computer})
+		answer(200, map[string]any{"runner": computer, "workspace": acme}) // as the real route answers
 	case route == "PUT /runner/folders/sva" && auth == computerToken:
 		if s.onFolder != nil {
 			s.onFolder()
@@ -142,9 +142,15 @@ func TestAComputerIsSetUpByItsFirstFolderAndForgotten(t *testing.T) {
 	if err := os.MkdirAll(game, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	rc := &runnerCommand{ctx: t.Context(), dir: testRunnerDir(t), out: io.Discard}
+	var added bytes.Buffer
+	rc := &runnerCommand{ctx: t.Context(), dir: testRunnerDir(t), out: &added}
 	if err := rc.addWith(folderRules{home: home}, "sva", game); err != nil {
 		t.Fatal(err)
+	}
+	// Its registration taken, never passed over: what it says when it is
+	// not ("it registers when it serves") is not said.
+	if strings.Contains(added.String(), "registers when it serves") || !strings.Contains(added.String(), "this computer is now Test Mac in Acme") {
+		t.Fatalf("add said: %s", added.String())
 	}
 	if got, want := srv.sent(), []string{"GET /me as person", "POST /runners as person", "PUT /runner as computer", "PUT /runner/folders/sva as computer"}; !slices.Equal(got, want) {
 		t.Fatalf("sent %v, want %v", got, want)

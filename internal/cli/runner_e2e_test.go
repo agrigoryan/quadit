@@ -123,3 +123,52 @@ func TestE2EAComputerAddedFromAFreshSettingsFolderIsListedWithItsFoldersAndProgr
 		t.Fatalf("serve ended %d: %s", code, said.String())
 	}
 }
+
+// A computer set up by join, with no login anywhere: quadit runner add
+// sets its folder with the computer's own token, and the server lists it.
+func TestE2EAddAfterJoinNeedsNoLogin(t *testing.T) {
+	q := startRealQuaditOf(t, testdb.SQLite(t), "Games", "games")
+	token := q.token(q.owner, "me")
+	q.change(token, "project.create", map[string]any{"key": "SVA", "name": "Saves"})
+	root := t.TempDir()
+	home, folder := filepath.Join(root, "home"), filepath.Join(root, "home", "sva")
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	savedPrograms, savedRules := programPaths, runnerFolderRules
+	programPaths = map[string]string{"claude": filepath.Join(root, "none"), "codex": filepath.Join(root, "none")}
+	runnerFolderRules = func() (folderRules, error) { return folderRules{home: home}, nil } // the test's folders are in the system's temporary folder
+	t.Cleanup(func() { programPaths, runnerFolderRules = savedPrograms, savedRules })
+	config := filepath.Join(root, "settings", "config.json")
+	t.Setenv("QUADIT_CONFIG", config)
+
+	var made struct {
+		Runner struct{ ID string }
+		Token  string
+	}
+	q.call(nil, token, "POST", q.w+"/runners", map[string]any{"name": "Desk"}, 201, &made)
+	var out bytes.Buffer
+	given := strings.NewReader(`{"computer":"` + made.Runner.ID + `","name":"Desk","token":"` + made.Token + `"}`)
+	if code := runnerCmd(context.Background(), []string{"join", q.url, "--workspace", "games"}, switches{}, given, &out, &out); code != 0 {
+		t.Fatalf("join (%d): %s", code, out.String())
+	}
+	if code := Run([]string{"runner", "add", "SVA", folder}, &out, &out); code != 0 {
+		t.Fatalf("runner add after join (%d): %s", code, out.String())
+	}
+	if _, err := os.Stat(config); !os.IsNotExist(err) {
+		t.Fatalf("a login was written: %v", err)
+	}
+	var l struct {
+		Runners []struct {
+			ID      string
+			Folders []struct {
+				ProjectKey string `json:"project_key"`
+				Label      string
+			}
+		}
+	}
+	q.call(nil, token, "GET", q.w+"/runners", nil, 200, &l)
+	if len(l.Runners) != 1 || l.Runners[0].ID != made.Runner.ID || len(l.Runners[0].Folders) != 1 || l.Runners[0].Folders[0].ProjectKey != "SVA" || l.Runners[0].Folders[0].Label != "~/sva" {
+		t.Fatalf("the computer listed: %+v\n%s", l, out.String())
+	}
+}
