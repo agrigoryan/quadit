@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -47,11 +48,13 @@ func TestE2EAComputerAddedFromAFreshSettingsFolderIsListedWithItsFoldersAndProgr
 			t.Fatal(err)
 		}
 	}
-	// The programs, as far as they are probed: their version, signed in.
+	// The programs, as far as they are probed: their version, signed in to
+	// a subscription, as each says it.
 	programs := map[string]string{}
-	for name, version := range map[string]string{"claude": "2.1.331 (Claude Code)", "codex": "codex-cli 0.170.0"} {
+	for name, said := range map[string][2]string{"claude": {"2.1.331 (Claude Code)", `{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty"}`},
+		"codex": {"codex-cli 0.170.0", "Logged in using ChatGPT"}} {
 		path := filepath.Join(bin, name)
-		script := "#!/bin/sh\ncase \"$1 $2\" in\n\"--version \") echo '" + version + "' ;;\n\"auth status\"|\"login status\") echo 'Logged in' ;;\n*) exit 9 ;;\nesac\n"
+		script := "#!/bin/sh\ncase \"$1 $2\" in\n\"--version \") echo '" + said[0] + "' ;;\n\"auth status\"|\"login status\") echo '" + said[1] + "' ;;\n*) exit 9 ;;\nesac\n"
 		if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -110,6 +113,10 @@ func TestE2EAComputerAddedFromAFreshSettingsFolderIsListedWithItsFoldersAndProgr
 	if len(r.Folders) != 1 || r.Folders[0].ProjectKey != "SVA" || !r.Programs[0].SignedIn || !r.Programs[1].SignedIn ||
 		r.Programs[0].Program == r.Programs[1].Program {
 		t.Fatalf("the computer listed: %+v", r)
+	}
+	out.Reset()
+	if code := Run([]string{"runner", "status"}, &out, &out); code != 0 || strings.Count(out.String(), "signed in, with a subscription") != 2 {
+		t.Fatalf("status (%d): %s", code, out.String())
 	}
 	stop()
 	if <-served; code != 0 {

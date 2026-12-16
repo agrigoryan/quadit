@@ -293,6 +293,18 @@ func serveOptions(args []string) (serveOpts, bool) {
 	return o, true
 }
 
+// untilEnd is ctx, ended too once in reaches its end or cannot be read
+// (whoever started serve is gone): the stop SIGTERM makes, the signals
+// still heard meanwhile.
+func untilEnd(ctx context.Context, in io.Reader) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(ctx)
+	go func() {
+		_, _ = io.Copy(io.Discard, in)
+		cancel()
+	}()
+	return ctx, cancel
+}
+
 // serve serves the computer until SIGINT or SIGTERM (or, when asked, the
 // end of standard input), setting it up first when it is not.
 func (rc *runnerCommand) serve(ctx context.Context, opts serveOpts) error {
@@ -302,14 +314,9 @@ func (rc *runnerCommand) serve(ctx context.Context, opts serveOpts) error {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if opts.stopOnStdinClose {
-		// The stop SIGTERM makes, the signals still heard meanwhile.
 		var closed context.CancelFunc
-		ctx, closed = context.WithCancel(ctx)
+		ctx, closed = untilEnd(ctx, rc.in)
 		defer closed()
-		go func() {
-			_, _ = io.Copy(io.Discard, rc.in) // its end, or an error reading it: whoever started it is gone
-			closed()
-		}()
 	}
 	// The login is the setup's that Serve reads under its lock: never an
 	// older one read here.
