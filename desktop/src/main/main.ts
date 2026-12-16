@@ -42,7 +42,7 @@ import { Runner } from "@/main/runner";
 import { RunnerCli, runToEnd } from "@/main/runner-cli";
 import { ServerChecks } from "@/main/server-checks";
 import { ServerList } from "@/main/server-list";
-import { ServerWindows } from "@/main/server-windows";
+import { type AskingPage, ServerWindows } from "@/main/server-windows";
 import { ServerStore } from "@/main/servers";
 import { Settings } from "@/main/settings";
 import { Setup } from "@/main/setup-page";
@@ -154,34 +154,35 @@ function start() {
     settings,
     clock: systemClock,
   });
-  const computer = new Computer<WebContents>({
+  const computer = new Computer<AskingPage>({
     cli,
     runner,
     settings,
-    // Cancel is the default: Return or Escape says no.
+    // Over the asking page's window, and never without it. Cancel is the default: Return or Escape says no.
     ask: async (page, question) => {
-      const options = {
-        type: "question" as const,
+      const win = page.contents.isDestroyed() ? null : BrowserWindow.fromWebContents(page.contents);
+      if (!win) return false;
+      const { response } = await dialog.showMessageBox(win, {
+        type: "question",
         message: question.message,
         detail: question.detail,
         buttons: [question.agree, "Cancel"],
         defaultId: 1,
         cancelId: 1,
-      };
-      const win = BrowserWindow.fromWebContents(page);
-      const { response } = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
+      });
       return response === 0;
     },
-    usedSince: (page, since) => used.since(page, since),
+    stillHere: (page) => page.stillHere(),
+    usedSince: (page, since) => used.since(page.contents, since),
     now: () => Date.now(),
     pickFolder: async (page, project) => {
-      const options = {
+      const win = page.contents.isDestroyed() ? null : BrowserWindow.fromWebContents(page.contents);
+      if (!win) return null;
+      const picked = await dialog.showOpenDialog(win, {
         title: `The folder agents work in for ${project}`,
         buttonLabel: "Choose",
-        properties: ["openDirectory" as const, "createDirectory" as const],
-      };
-      const win = BrowserWindow.fromWebContents(page);
-      const picked = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+        properties: ["openDirectory", "createDirectory"],
+      });
       return picked.canceled ? null : (picked.filePaths[0] ?? null);
     },
     showLog: () => shell.showItemInFolder(runnerLog),

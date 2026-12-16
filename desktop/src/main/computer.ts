@@ -50,6 +50,10 @@
 //   - The computer's token, made by the page, goes to the quadit command's
 //     standard input and nowhere else: it is not kept, logged or shown.
 //   - Requests that change the computer are carried out one at a time.
+//     Before each effect (after its turn came, after each question and
+//     folder dialog), the page that asked must still be the same document
+//     of the same server; otherwise nothing is done. A question or a folder
+//     dialog is shown over the asking page's window, and not without it.
 
 import { type Runner, setupKey } from "@/main/runner";
 import type { ComputerDetail, Done, RunnerCli } from "@/main/runner-cli";
@@ -69,12 +73,15 @@ export interface ComputerParts<Page> {
   runner: Pick<Runner, "view" | "setUp" | "forget" | "turnOn" | "turnOff">;
   /** Where the workspaces allowed to run agents here are remembered. */
   settings: Pick<Settings, "get" | "change">;
+  /** The app's question over `page`'s window; false, unasked, when it has none. */
   ask(page: Page, question: Question): Promise<boolean>;
+  /** Whether `page` is still the same document of the same server as when it asked. */
+  stillHere(page: Page): boolean;
   /** Whether the person used `page`'s window (a click, a key: input the system gave it) since `since` (clock.now). */
   usedSince(page: Page, since: number): boolean;
   /** The time, in milliseconds. */
   now(): number;
-  /** The system's folder dialog over `page`'s window, for the folder of `project` (its key); null when cancelled. */
+  /** The system's folder dialog over `page`'s window, for the folder of `project` (its key); null when cancelled, or when it has no window. */
   pickFolder(page: Page, project: string): Promise<string | null>;
   /** Shows the runner's log in the system's file manager. */
   showLog(): void;
@@ -126,6 +133,8 @@ export class Computer<Page> {
   ): Promise<ComputerAnswer> {
     const { cli, runner, settings } = this.parts;
     const { workspace } = request;
+    // Its turn came: the page that asked may be gone meanwhile.
+    if (!this.parts.stillHere(page)) return failed("refused");
     const { place, detail } = await this.where(server, workspace);
     if (request.kind === "setUp") {
       const removed = place === "here" && runner.view().state === "removed";
@@ -150,7 +159,7 @@ export class Computer<Page> {
               agree: "Allow",
             },
       );
-      if (!agreed) return failed("refused");
+      if (!agreed || !this.parts.stillHere(page)) return failed("refused");
       const { computer, name, token } = request;
       const done = await runner.setUp(
         server.origin,
@@ -179,6 +188,7 @@ export class Computer<Page> {
       case "pickFolder": {
         const folder = await this.parts.pickFolder(page, request.project);
         if (folder === null) break;
+        if (!this.parts.stillHere(page)) return failed("refused");
         const done = await cli.add(meant, request.project, folder);
         if (done.ok) break;
         if (done.code !== 1) return failed("failed");
@@ -200,7 +210,7 @@ export class Computer<Page> {
             detail: `${checked(server.origin, detail.setup.workspace.slug)}\n\n${RUN_AS_YOU}`,
             agree: "Turn On",
           }));
-        if (!allowed) return failed("refused");
+        if (!allowed || !this.parts.stillHere(page)) return failed("refused");
         if (!settings.get().agentsAllowed.includes(key))
           settings.change({ agentsAllowed: [...settings.get().agentsAllowed, key] });
         runner.turnOn(key);

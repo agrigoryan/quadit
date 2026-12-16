@@ -46,6 +46,8 @@ function setUp(setup: ComputerDetail["setup"] = null) {
   /** When each page's window was last used (a click, a key), and the time now. */
   const used = new Map<string, number>();
   let time = 1;
+  /** The pages navigated away or closed since they asked. */
+  const gone = new Set<string>();
   const answers = {
     agree: true,
     folder: "/Users/ann/game" as string | null,
@@ -117,6 +119,7 @@ function setUp(setup: ComputerDetail["setup"] = null) {
     showLog: () => void did.push("showLog"),
     hostName: () => "Studio",
     usedSince: (page, since) => (used.get(page) ?? -1) > since,
+    stillHere: (page) => !gone.has(page),
     now: () => time,
   });
   return {
@@ -132,6 +135,8 @@ function setUp(setup: ComputerDetail["setup"] = null) {
     /** The person clicks in `page`'s window, a moment later. */
     use: (page: string) => used.set(page, ++time),
     later: () => ++time,
+    /** `page` navigates to another document, or closes. */
+    leave: (page: string) => gone.add(page),
   };
 }
 
@@ -539,6 +544,45 @@ describe("Computer, what it does for its own page", () => {
     expect(await made.computer.handle(A, "page", forget)).toEqual({ ok: false, failure: "open_runs" });
     made.setStatus(detail(setupFor(A.origin, "acme", "Acme")));
     expect(await made.computer.handle(A, "page", forget)).toEqual({ ok: false, failure: "failed" });
+  });
+
+  it("does nothing for a page that is gone: navigated away while its question, its dialog or its turn waited", async () => {
+    // Gone during the question: the setup is not done.
+    const asking = setUp(null);
+    let answer = () => {};
+    asking.answers.answering = new Promise<void>((done) => (answer = done));
+    const setting = asking.computer.handle(A, "page", setUpRequest());
+    await new Promise((done) => setImmediate(done));
+    asking.leave("page");
+    answer();
+    expect(await setting).toEqual({ ok: false, failure: "refused" });
+    expect(asking.did).toEqual(["asked on page"]);
+    expect(asking.settings().agentsAllowed).toEqual([]);
+
+    // Gone during the folder dialog: nothing is tied.
+    const choosing = setUp(setupFor(A.origin, "acme", "Acme"));
+    let choose = () => {};
+    choosing.answers.choosing = new Promise<void>((done) => (choose = done));
+    const picking = choosing.computer.handle(A, "page", { kind: "pickFolder", workspace: "id-acme", project: "SVA" });
+    await new Promise((done) => setImmediate(done));
+    choosing.leave("page");
+    choose();
+    expect(await picking).toEqual({ ok: false, failure: "refused" });
+    expect(choosing.did.some((step) => step.startsWith("add"))).toBe(false);
+
+    // Gone while its turn waited behind another change: it does nothing.
+    const waiting = setUp(setupFor(A.origin, "acme", "Acme"));
+    let release = () => {};
+    waiting.answers.choosing = new Promise<void>((done) => (release = done));
+    waiting.answers.folder = null;
+    const first = waiting.computer.handle(A, "page-1", { kind: "pickFolder", workspace: "id-acme", project: "SVA" });
+    const second = waiting.computer.handle(A, "page-2", { kind: "forget", workspace: "id-acme" });
+    await new Promise((done) => setImmediate(done));
+    waiting.leave("page-2");
+    release();
+    await first;
+    expect(await second).toEqual({ ok: false, failure: "refused" });
+    expect(waiting.did.some((step) => step.startsWith("forget"))).toBe(false);
   });
 
   it("carries out changes one at a time", async () => {
