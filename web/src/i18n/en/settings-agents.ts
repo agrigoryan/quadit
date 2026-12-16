@@ -3,10 +3,11 @@
 export const agentStrings = {
   "agents.title": "Agents",
   "agents.lead":
-    "An agent is a member with its own account, role and tokens. People assign it tasks and mention it like anyone else.",
+    "An agent is a member with its own account and role. People assign it tasks and write to it like anyone else, and their own computers run it.",
   "agents.new": "New agent",
   "agents.none": "No agents yet.",
-  "agents.noneHint": "Create one, issue it a token, and give the token to the program that will do the work.",
+  "agents.noneHint":
+    "Create one and choose its program. It starts when someone assigns it a task or writes to it, on a computer of theirs.",
   "agents.state.working": "Working",
   "agents.state.waiting": "Waiting on someone",
   "agents.state.has_work": "Has work",
@@ -95,10 +96,11 @@ export const agentStrings = {
   "agent.remove.title": "Remove {name}?",
 
   "tokens.title": "Tokens",
-  "tokens.lead": "A token lets a program act as this agent. It is shown once, when it is made.",
+  "tokens.lead":
+    "A token lets a script or another service act as this agent. Its runs need none. A token is shown once, when it is made.",
   "tokens.new": "New token",
   "tokens.adminsOnly": "Only admins can see and manage this agent's tokens.",
-  "tokens.none": "No tokens. The agent cannot connect until it has one.",
+  "tokens.none": "No tokens. Its runs need none.",
   "tokens.name": "Name",
   "tokens.nameHint": "Where the token will be used, so you can tell them apart later.",
   "tokens.namePlaceholder": "e.g. build server",
