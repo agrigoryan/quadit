@@ -98,7 +98,7 @@ func (s *computerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.paused = body["paused"] == true
 		answer(200, map[string]any{"runner": computer})
 	case route == "DELETE /runner" && auth == computerToken && s.garbled:
-		w.WriteHeader(200)
+		w.WriteHeader(http.StatusOK)
 		_, _ = io.WriteString(w, "<html>a proxy's page</html>")
 	case route == "DELETE /runner" && auth == computerToken && s.removal != 0:
 		answer(s.removal, map[string]any{"error": map[string]any{"code": "forbidden", "message": "not this one"}})

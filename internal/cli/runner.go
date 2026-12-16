@@ -731,7 +731,7 @@ func (rc *runnerCommand) forget(force, local bool) error {
 	defer setupHeld.Close()
 	s, err := rc.setup()
 	switch {
-	case errors.Is(err, agentrunner.ErrIncompleteSetup) && local && !(force && s.MachineID == ""):
+	case errors.Is(err, agentrunner.ErrIncompleteSetup) && local && (!force || s.MachineID != ""):
 		// Not whole: forgotten here all the same, as asked (the programs
 		// of its runs are told by its machine id, which --force needs).
 	case errors.Is(err, agentrunner.ErrIncompleteSetup) && local:
