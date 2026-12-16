@@ -122,12 +122,19 @@ export const agentsStrings = {
 
   // Why a queued run waits (core.Waits*): about the person it is for, "you" when that is me.
   "agents.waits.next": "{computer} takes it next.",
-  "agents.waits.no_computer.mine": "You have no computer set up to run agents.",
+  "agents.waits.agent_off": "{agent} is suspended, so nothing starts it.",
+  "agents.waits.no_program": "{agent} has no program chosen. An admin chooses one in its settings.",
+  "agents.waits.no_longer_asked": "Nothing asks {agent} for it any more. It ends without starting.",
+  "agents.waits.no_computer.mine":
+    "You have no computer set up to run agents. On yours, run quadit runner add {project} FOLDER, then quadit runner serve.",
   "agents.waits.no_computer": "{person} has no computer set up to run agents.",
-  "agents.waits.no_folder.mine": "None of your computers has a folder for this project.",
+  "agents.waits.no_folder.mine":
+    "None of your computers has a folder for this project. On one of them, run quadit runner add {project} FOLDER.",
   "agents.waits.no_folder": "None of {person}'s computers has a folder for this project.",
   "agents.waits.offline": "{computer} is offline.",
   "agents.waits.offlineSeen": "{computer} is offline, last seen {time}.",
+  "agents.waits.offlineMany": "{computers} are offline.",
+  "agents.waits.lastSeen": "{computer} (last seen {time})",
   "agents.waits.paused": "{computer} is paused.",
   "agents.waits.folder_busy": "Another run is working in its folder on {computer}.",
   "agents.waits.not_installed": "{program} isn't installed on {computer}.",
@@ -142,7 +149,7 @@ export const agentsStrings = {
   "agents.run.reason.no_program": "Not started: {agent} has no program chosen.",
   "agents.run.todo.no_program": "An admin chooses one in the agent's settings.",
   "agents.run.reason.run_cap": "Not started: agents started {agent} too often in the last hour.",
-  "agents.run.todo.run_cap": "Write to {agent} here to start it.",
+  "agents.run.todo.run_cap": "An agent may start it again after {time}. Write to {agent} here to start it now.",
   "agents.run.reason.no_progress": "Not started: its last two runs on this task changed nothing.",
   "agents.run.todo.no_progress": "Write to {agent} here to start it.",
   "agents.run.reason.no_longer_asked": "Not started: when a computer took it, nothing asked {agent} anything any more.",

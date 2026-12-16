@@ -1,15 +1,20 @@
 // The queue of agents' work as the server sends it (internal/core/runs.go):
 // a run, one turn of an agent on a task that a person's computer takes and
 // starts the agent's program for; why a queued run waits (engine.WaitsFor);
-// and what addressing an agent would do now (engine.Outlook).
+// and what addressing an agent would do now (engine.Outlook). The words
+// each can hold are generated from the server (types/runs.gen.ts).
 
 import type { NotificationType } from "@/types/plan";
+import type { outlooks, runReasons, runStates, waitsReasons } from "@/types/runs.gen";
 
 /**
  * A run's state (core.Run*): requested, claimed and running are open, an
  * agent has at most one open run on a task. not_started never opened.
  */
-export type RunState = "requested" | "claimed" | "running" | "done" | "failed" | "stopped" | "not_started";
+export type RunState = (typeof runStates)[number];
+
+/** Why a run did not start or failed (core.Run* reasons). */
+export type RunReason = (typeof runReasons)[number];
 
 /** One turn of an agent on a task, for one person (core.Run). */
 export type Run = {
@@ -43,7 +48,7 @@ export type Run = {
   ended_at?: number;
   stop_requested_at?: number;
   stop_requested_by?: string;
-  /** For a usage limit: when the program said it resets. */
+  /** When a limit lifts: for a usage limit, when the program said it resets; for run_cap, when an agent may start it again. */
   resets_at?: number;
   /** The name of the computer that took it. */
   machine_name?: string;
@@ -60,50 +65,39 @@ export type Run = {
 export const isOpenRun = (run: Run) => run.state === "requested" || run.state === "claimed" || run.state === "running";
 
 /** Why a requested run waits (core.Waits*), or "" when a computer takes it at its next call. */
-export type WaitsReason =
-  | ""
-  | "no_computer"
-  | "offline"
-  | "paused"
-  | "no_folder"
-  | "folder_busy"
-  | "not_installed"
-  | "not_signed_in"
-  | "account_held"
-  | "busy";
+export type WaitsReason = "" | (typeof waitsReasons)[number];
+
+/** A computer by its name, with when it last called (engine.ComputerSeen). */
+export interface ComputerSeen {
+  name: string;
+  seen_at?: number;
+}
 
 /**
  * Why no computer of its person's has taken a requested run yet
- * (engine.WaitsFor): the computer closest to taking it, when it was last
- * seen (offline) and until when its account is held (account_held).
+ * (engine.WaitsFor): the computer closest to taking it, until when its
+ * account is held (account_held), and, offline, each computer that would
+ * take it were it online.
  */
 export interface WaitsFor {
   reason: WaitsReason;
   computer?: string;
-  seen_at?: number;
   until?: number;
+  offline?: readonly ComputerSeen[];
 }
 
 /**
  * What would happen now if I addressed an agent on a task (engine.Outlook):
  * it starts (on `computer`), is queued behind its open run there, starts
  * nothing (`none`: it may not read the task; `task_closed`; `no_program`:
- * the agent has none chosen), or why its run would wait. Reasons only an
- * agent's words meet (no_asker, run_cap, no_progress) never come to a
- * person.
+ * the agent has none chosen), or why its run would wait, with its facts.
+ * Reasons only an agent's words meet (no_asker, run_cap, no_progress)
+ * never come to a person.
  */
 export interface Outlook {
   outlook:
-    | Exclude<WaitsReason, "">
-    | "starts"
-    | "queued"
-    | "none"
-    | "task_closed"
-    | "no_program"
-    | "no_asker"
-    | "run_cap"
-    | "no_progress";
+    (typeof outlooks)[number] | Exclude<WaitsReason, ""> | Extract<RunReason, "no_asker" | "run_cap" | "no_progress">;
   computer?: string;
-  seen_at?: number;
   until?: number;
+  offline?: readonly ComputerSeen[];
 }

@@ -1,19 +1,23 @@
 // @vitest-environment jsdom
 // What sending a comment would do for the agents it addresses
-// (detail/run-outlook.tsx): which agents a comment is for, as the server
-// decides it, and the line under the comment box that says, in words, what
-// the server answers for each.
+// (detail/run-outlook.tsx): which agents a comment or a reply is for, as
+// the server decides it, and the line under the comment box, and under a
+// reply's box in a thread, that says in words what the server answers for
+// each.
 
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearStore, loadBootstrap, useStore } from "@/data/store";
 import { editDraft, EMPTY_DRAFT } from "@/detail/comment-actions";
+import { CommentCard } from "@/detail/comment-card";
 import { Composer } from "@/detail/composer";
-import { addressedAgents } from "@/detail/run-outlook";
+import { addressedAgents, outlookWords } from "@/detail/run-outlook";
 import { type FakeServer, fakeServer } from "@/test/fake-server";
 import { WithQuery } from "@/test/query";
-import type { Member, Task, User, Workspace } from "@/types/core";
+import type { Comment, Member, Task, User, Workspace } from "@/types/core";
 import type { Outlook } from "@/types/runs";
+import { outlooks, waitsReasons } from "@/types/runs.gen";
 import { TooltipProvider } from "@/ui/tooltip";
 
 const me = { user_id: "u1", role: "member", name: "Me", kind: "person", handle: "me" } as Member;
@@ -31,8 +35,12 @@ const asleep = { user_id: "a3", role: "member", name: "Off", kind: "agent", hand
 const members = [me, ana, claude, codex, asleep];
 const task = { id: "t1", key: "SVA-1", title: "Paint the fence", project_id: "p1", status_id: "s1" } as Task;
 
-const handles = (body: string, on: Partial<Task> = {}, handTo: string | null = null) =>
-  addressedAgents(body, { ...task, ...on }, handTo, members, me.user_id).map((m) => m.handle);
+const handles = (body: string, on: Partial<Task> = {}, handTo: string | null = null, thread: Comment[] = []) =>
+  addressedAgents({ body, task: { ...task, ...on }, handTo, thread, members, me: me.user_id }).map((m) => m.handle);
+
+/** A comment of a thread, by its author. */
+const said = (author: Member, body: string, more: Partial<Comment> = {}) =>
+  ({ id: `c-${author.handle}-${body.length}`, author_id: author.user_id, body, ...more }) as Comment;
 
 describe("whom a comment is for", () => {
   it("is the agents it mentions, by their whole handle", () => {
@@ -50,6 +58,31 @@ describe("whom a comment is for", () => {
   it("is whom I hand the task to, and never a suspended agent", () => {
     expect(handles("Over to you", {}, "a2")).toEqual(["codex"]);
     expect(handles("@off wake up", { assignee_id: "a3" })).toEqual([]);
+  });
+
+  it("is, for a reply that names no one else, whoever wrote earlier in its thread", () => {
+    const thread = [said(ana, "Which frame?"), said(codex, "The third.", { run_id: "r1" })];
+    expect(handles("Thanks", {}, null, thread)).toEqual(["codex"]);
+    expect(handles("Thanks, @me", {}, null, thread)).toEqual(["codex"]);
+  });
+
+  it("is, for a reply that names someone else, only those in the thread who asked me there by mention", () => {
+    const asked = [said(claude, "@me which frame?"), said(codex, "I would say the third.")];
+    expect(handles("@ana the third", {}, null, asked)).toEqual(["claude"]);
+    // A run's reply leaves no mention behind: it asked no one.
+    const replied = [said(claude, "@me which frame?", { run_id: "r1" })];
+    expect(handles("@ana the third", {}, null, replied)).toEqual([]);
+  });
+});
+
+describe("the words for every outlook", () => {
+  // Reasons only an agent's words meet never come to a person, and say nothing.
+  const forAgents = ["no_asker", "run_cap", "no_progress"];
+  it.each([...outlooks, ...waitsReasons, "no_program"] as const)("says what %s means", (outlook) => {
+    expect(outlookWords({ outlook, computer: "Studio" }, claude, "SVA", 0)).toBeTruthy();
+  });
+  it.each(forAgents)("says nothing of %s", (outlook) => {
+    expect(outlookWords({ outlook } as Outlook, claude, "SVA", 0)).toBe("");
   });
 });
 
@@ -98,7 +131,9 @@ describe("the line under the comment box", () => {
     outlook("codex", { outlook: "not_signed_in", computer: "Studio" });
     write("@claude and @codex, go");
     expect(
-      await screen.findByText("@claude won't start yet. You have no computer set up to run agents."),
+      await screen.findByText(
+        "@claude won't start yet. You have no computer set up to run agents. On yours, run quadit runner add SVA FOLDER, then quadit runner serve.",
+      ),
     ).toBeInTheDocument();
     expect(await screen.findByText("@codex won't start yet. Codex is not signed in on Studio.")).toBeInTheDocument();
   });
@@ -119,6 +154,28 @@ describe("the line under the comment box", () => {
     write("@claude @codex");
     expect(await screen.findByText("This task is closed, so @claude won't start.")).toBeInTheDocument();
     expect(await screen.findByText("@codex has no program chosen, so this starts nothing.")).toBeInTheDocument();
+  });
+
+  it("says the same in a reply's box in a thread, for whom the reply is", async () => {
+    outlook("claude", { outlook: "offline", offline: [{ name: "Studio" }, { name: "Den" }] });
+    render(
+      <MemoryRouter>
+        <WithQuery>
+          <TooltipProvider>
+            <CommentCard
+              on={{ task }}
+              readOnly={false}
+              comment={said(claude, "Which frame is the peak?", { id: "c1", task_id: task.id, created_at: 1 })}
+              replies={[]}
+              files={{}}
+            />
+          </TooltipProvider>
+        </WithQuery>
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Reply" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Reply…" }), { target: { value: "The third" } });
+    expect(await screen.findByText("@claude won't start yet. Studio and Den are offline.")).toBeInTheDocument();
   });
 
   it("asks nothing while nothing written addresses an agent", async () => {

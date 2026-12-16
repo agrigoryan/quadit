@@ -13,7 +13,7 @@ import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
 import { useCan } from "@/data/access";
 import { send } from "@/data/mutate";
-import { useMe, useMember, useRowEvenIfGone } from "@/data/selectors";
+import { useLookup, useMe, useMember, useRowEvenIfGone } from "@/data/selectors";
 import { ago, exact, lengthOfHours } from "@/lib/time";
 import type { Decision, Member } from "@/types/core";
 import { isOpenRun, type Run, type WaitsFor } from "@/types/runs";
@@ -87,12 +87,17 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
 function Waits({ run, waits, agent, now }: { run: Run; waits: WaitsFor; agent: Member | undefined; now: number }) {
   const me = useMe();
   const person = useMember(run.asked_by);
+  const project = useLookup("projects")[run.project_id];
   const settings = useSettingsBase();
   const mine = run.asked_by === me.user_id;
   const words = waitsWords(
     waits,
-    mine ? null : (person?.name ?? t("agents.run.someone")),
-    programName(agent?.program),
+    {
+      person: mine ? null : (person?.name ?? t("agents.run.someone")),
+      agent: agent ? `@${agent.handle}` : t("common.agent"),
+      program: programName(agent?.program),
+      project: project?.key ?? "",
+    },
     now,
   );
   const fix = mine && ["no_computer", "no_folder", "offline", "paused"].includes(waits.reason);

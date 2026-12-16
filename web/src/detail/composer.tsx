@@ -76,7 +76,7 @@ export function Composer({ task }: { task: Task }) {
         className="px-3 pb-1.5"
       />
 
-      <RunOutlooks task={task} body={draft.body} handTo={draft.handTo ?? null} />
+      <RunOutlooks task={task} body={draft.body} handTo={draft.handTo ?? null} className="px-3 pb-1" />
 
       <div className="flex items-center gap-0.5 px-1.5 pb-1.5">
         <Picker

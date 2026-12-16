@@ -153,10 +153,30 @@ describe("a run's line", () => {
 describe("why a queued run waits", () => {
   it.each([
     [{ reason: "", computer: "Studio" }, "Studio takes it next."],
-    [{ reason: "no_computer" }, "You have no computer set up to run agents."],
-    [{ reason: "no_folder" }, "None of your computers has a folder for this project."],
+    [
+      { reason: "no_computer" },
+      "You have no computer set up to run agents. On yours, run quadit runner add SVA FOLDER, then quadit runner serve.",
+    ],
+    [
+      { reason: "no_folder" },
+      "None of your computers has a folder for this project. On one of them, run quadit runner add SVA FOLDER.",
+    ],
     [{ reason: "offline", computer: "Studio" }, "Studio is offline."],
-    [{ reason: "offline", computer: "Studio", seen_at: now - 2 * 3_600_000 }, "Studio is offline, last seen 2h."],
+    [
+      { reason: "offline", computer: "Studio", offline: [{ name: "Studio", seen_at: now - 2 * 3_600_000 }] },
+      "Studio is offline, last seen 2h.",
+    ],
+    [
+      {
+        reason: "offline",
+        computer: "Studio",
+        offline: [{ name: "Studio", seen_at: now - 2 * 3_600_000 }, { name: "Den" }],
+      },
+      "Studio (last seen 2h) and Den are offline.",
+    ],
+    [{ reason: "agent_off" }, "@claude is suspended, so nothing starts it."],
+    [{ reason: "no_program" }, "@claude has no program chosen. An admin chooses one in its settings."],
+    [{ reason: "no_longer_asked" }, "Nothing asks @claude for it any more. It ends without starting."],
     [{ reason: "paused", computer: "Studio" }, "Studio is paused."],
     [{ reason: "folder_busy", computer: "Studio" }, "Another run is working in its folder on Studio."],
     [{ reason: "not_installed", computer: "Studio" }, "Claude Code isn't installed on Studio."],
@@ -193,12 +213,6 @@ describe("why a run did not start or failed", () => {
       "not_started",
       "Not started: @claude has no program chosen.",
       "An admin chooses one in the agent's settings.",
-    ],
-    [
-      "run_cap",
-      "not_started",
-      "Not started: agents started @claude too often in the last hour.",
-      "Write to @claude here to start it.",
     ],
     [
       "no_progress",
@@ -251,6 +265,14 @@ describe("why a run did not start or failed", () => {
     show(run("not_started", { reason: "no_longer_asked" }));
     expect(
       screen.getByText("Not started: when a computer took it, nothing asked @claude anything any more."),
+    ).toBeInTheDocument();
+  });
+
+  it("says when an agent may start it again after a cap", () => {
+    show(run("not_started", { reason: "run_cap", by_agent: true, resets_at: now + 3_600_000 }));
+    expect(screen.getByText("Not started: agents started @claude too often in the last hour.")).toBeInTheDocument();
+    expect(
+      screen.getByText(/^An agent may start it again after .+\. Write to @claude here to start it now\.$/),
     ).toBeInTheDocument();
   });
 
@@ -444,6 +466,6 @@ describe("the task's runs", () => {
       waitsFor: { r1: { reason: "no_computer" } },
     });
     wrap(<TaskWork task={task} />);
-    expect(screen.getByText("You have no computer set up to run agents.")).toBeInTheDocument();
+    expect(screen.getByText(/^You have no computer set up to run agents\./)).toBeInTheDocument();
   });
 });

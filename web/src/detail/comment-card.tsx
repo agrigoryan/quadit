@@ -1,6 +1,6 @@
 // One comment thread in a task's timeline or on an epic's page: the comment,
-// its replies one level deep, and a place to reply. Your own comments can be
-// edited and deleted.
+// its replies one level deep, and a place to reply, which on a task says
+// what the reply would start. Your own comments can be edited and deleted.
 
 import { memo, useState } from "react";
 import { MoreHorizontal, Pencil, Reply, Trash2 } from "lucide-react";
@@ -14,6 +14,7 @@ import type { Attached, Comment, Member } from "@/types/core";
 import { caretToEnd } from "@/detail/caret-to-end";
 import { type CommentOn, createComment, deleteComment, projectOf, updateComment } from "@/detail/comment-actions";
 import type { Earlier } from "@/detail/timeline-model";
+import { RunOutlooks } from "@/detail/run-outlook";
 import { revealRun } from "@/insights/agents/run-row";
 import { programName } from "@/insights/agents/run-words";
 import { Avatar } from "@/ui/avatar";
@@ -46,10 +47,12 @@ interface BoxProps {
   submitLabel: string;
   onSubmit: (body: string) => void;
   onCancel: () => void;
+  /** What to show under the box, from what is written in it. */
+  below?: (body: string) => React.ReactNode;
 }
 
 /** A small text box with its two buttons: used to edit a comment and to reply. */
-function SmallComposer({ label, projectId, initial = "", submitLabel, onSubmit, onCancel }: BoxProps) {
+function SmallComposer({ label, projectId, initial = "", submitLabel, onSubmit, onCancel, below }: BoxProps) {
   const [body, setBody] = useState(initial);
   const submit = () => body.trim() && onSubmit(body.trim());
   return (
@@ -71,6 +74,7 @@ function SmallComposer({ label, projectId, initial = "", submitLabel, onSubmit, 
           }
         }}
       />
+      {below?.(body)}
       <div className="mt-1.5 flex items-center justify-end gap-2">
         <Button variant="ghost" size="sm" className="max-md:h-9" onClick={onCancel}>
           {t("common.cancel")}
@@ -297,6 +301,20 @@ export const CommentCard = memo(function CommentCard({ on, readOnly, comment, re
             projectId={projectId}
             submitLabel={t("comment.sendReply")}
             onCancel={() => setReplying(false)}
+            below={
+              // On a task, the line the task's comment box shows: what the reply would start.
+              "task" in on
+                ? (body) => (
+                    <RunOutlooks
+                      task={on.task}
+                      body={body}
+                      handTo={null}
+                      thread={[comment, ...replies]}
+                      className="pt-1.5"
+                    />
+                  )
+                : undefined
+            }
             onSubmit={(body) => {
               createComment({ on, body, parentId: comment.id });
               setReplying(false);

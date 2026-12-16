@@ -3,10 +3,10 @@
 // line (run-row.tsx), the desktop app's summary, and the comment box's line
 // that says what addressing an agent would do (detail/run-outlook.tsx).
 
-import { isKey, t, tMaybe } from "@/lib/i18n";
+import { isKey, joinPhrases, t, tMaybe } from "@/lib/i18n";
 import { ago, exact } from "@/lib/time";
 import type { Member } from "@/types/core";
-import type { Run, RunState, WaitsFor } from "@/types/runs";
+import type { ComputerSeen, Run, RunState, WaitsFor } from "@/types/runs";
 
 /** What a run's line shows as its state: the run's own, or, for one done whose agent asked a question since, that it waits for an answer. */
 export type ShownState = RunState | "awaiting";
@@ -27,28 +27,51 @@ export function runTitle(run: Run, askedBy: Member | undefined): string {
   return t(key, { who });
 }
 
-/**
- * Why a queued run waits, as a sentence. `person` names whom it is for,
- * null when that is the reader; `program` is the agent's.
- */
-export function waitsWords(waits: WaitsFor, person: string | null, program: string, now: number): string {
+/** Whom and what a sentence about a run names. */
+export interface RunAbout {
+  /** The person it is for, null when that is the reader. */
+  person: string | null;
+  /** Its agent, as "@handle". */
+  agent: string;
+  /** Its agent's program, by its title. */
+  program: string;
+  /** Its task's project, by its key. */
+  project: string;
+}
+
+/** A computer that is offline, and when it was last seen when it ever was: "Studio (last seen 2h)". */
+const seenWords = (computer: ComputerSeen, now: number) =>
+  computer.seen_at
+    ? t("agents.waits.lastSeen", { computer: computer.name, time: ago(computer.seen_at, now) })
+    : computer.name;
+
+/** Why a queued run waits, as a sentence, naming what `about` gives. */
+export function waitsWords(waits: WaitsFor, about: RunAbout, now: number): string {
   const computer = waits.computer || t("agents.run.theComputer");
+  const { person, agent, program, project } = about;
   switch (waits.reason) {
     case "":
       return t("agents.waits.next", { computer });
     case "no_computer":
     case "no_folder":
-      return person === null ? t(`agents.waits.${waits.reason}.mine`) : t(`agents.waits.${waits.reason}`, { person });
-    case "offline":
-      return waits.seen_at
-        ? t("agents.waits.offlineSeen", { computer, time: ago(waits.seen_at, now) })
-        : t("agents.waits.offline", { computer });
+      return person === null
+        ? t(`agents.waits.${waits.reason}.mine`, { project })
+        : t(`agents.waits.${waits.reason}`, { person });
+    case "offline": {
+      const offline: readonly ComputerSeen[] = waits.offline?.length ? waits.offline : [{ name: computer }];
+      if (offline.length > 1)
+        return t("agents.waits.offlineMany", { computers: joinPhrases(offline.map((c) => seenWords(c, now))) });
+      const [one = { name: computer }] = offline;
+      return one.seen_at
+        ? t("agents.waits.offlineSeen", { computer: one.name, time: ago(one.seen_at, now) })
+        : t("agents.waits.offline", { computer: one.name });
+    }
     case "account_held":
       return t("agents.waits.account_held", { computer, program, time: exact(waits.until ?? 0) });
     default: {
       // A reason a newer server gives that this app has no words for says nothing.
       const key = `agents.waits.${String(waits.reason)}`;
-      return isKey(key) ? t(key, { computer, program }) : "";
+      return isKey(key) ? t(key, { computer, program, agent }) : "";
     }
   }
 }
