@@ -279,7 +279,7 @@ func TestEitherSelectsTheRowsAnyOfItsConditionsDoes(t *testing.T) {
 }
 
 // TestARunnersMachineIDIsFoundByIt: a runner's machine id is 16 hex digits
-// of its own, not a UUID, and a session is found by it.
+// of its own, not a UUID, and a session and a computer are found by it.
 func TestARunnersMachineIDIsFoundByIt(t *testing.T) {
 	eachDB(t, func(t *testing.T, s *Store) {
 		ctx := context.Background()
@@ -294,6 +294,12 @@ func TestARunnersMachineIDIsFoundByIt(t *testing.T) {
 		}
 		if there, err := store.Find(ctx, db, &core.AgentSession{}, store.Eq("machine_id", machine)); err != nil || !there {
 			t.Errorf("the session of machine %s: found %v, %v", machine, there, err)
+		}
+		if err := db.Insert(ctx, core.Runner{ID: id.New(), OwnerID: task.CreatedBy, Name: "Laptop", MachineID: machine, Parallel: 2, CreatedAt: 1}); err != nil {
+			t.Fatal(err)
+		}
+		if there, err := store.Find(ctx, db, &core.Runner{}, store.Eq("machine_id", machine)); err != nil || !there {
+			t.Errorf("the computer of machine %s: found %v, %v", machine, there, err)
 		}
 	})
 }
