@@ -693,7 +693,13 @@ func (rc *runnerCommand) forget(force, local bool) error {
 	}
 	defer setupHeld.Close()
 	s, err := rc.setup()
-	if err != nil {
+	switch {
+	case errors.Is(err, agentrunner.ErrIncompleteSetup) && local && !(force && s.MachineID == ""):
+		// Not whole: forgotten here all the same, as asked (the programs
+		// of its runs are told by its machine id, which --force needs).
+	case errors.Is(err, agentrunner.ErrIncompleteSetup) && local:
+		return fmt.Errorf("%w; it has no machine id either, so --force cannot tell which programs are this computer's: nothing was forgotten", err)
+	case err != nil:
 		return err
 	}
 	held, err := agentrunner.HoldServe(rc.dir)
@@ -745,7 +751,8 @@ func (rc *runnerCommand) forget(force, local bool) error {
 		return err
 	}
 	if local {
-		fmt.Fprintf(rc.out, "%s is forgotten here; it stays in %s on %s until removed there, in Settings, Computers\n", s.Name, s.Workspace.Name, where)
+		fmt.Fprintf(rc.out, "%s is forgotten here; it stays in %s on %s until removed there, in Settings, Computers\n",
+			cmp.Or(s.Name, "this computer"), cmp.Or(s.Workspace.Name, "its workspace"), cmp.Or(where, "its server"))
 		return nil
 	}
 	fmt.Fprintf(rc.out, "%s is removed from %s and forgotten here\n", s.Name, s.Workspace.Name)

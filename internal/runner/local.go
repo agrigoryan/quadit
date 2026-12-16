@@ -81,7 +81,28 @@ func ReadSetup(dir string) (Setup, error) {
 	if err := json.Unmarshal(raw, &s); err != nil {
 		return s, fmt.Errorf("%s is not a runner's setup: %w", filepath.Join(dir, setupFile), err)
 	}
+	if missing := s.missing(); missing != "" {
+		return s, fmt.Errorf("%w: %s has no %s; quadit runner forget --local, then set this computer up again", ErrIncompleteSetup, filepath.Join(dir, setupFile), missing)
+	}
 	return s, nil
+}
+
+// ErrIncompleteSetup is a setup without a field it must have (missing):
+// read as it is, for quadit runner forget --local alone.
+var ErrIncompleteSetup = errors.New("this computer's setup is not whole")
+
+// missing names a field a setup must have and does not: its server, its
+// workspace's id, its computer, its token and its machine; "" when it has
+// them all.
+func (s Setup) missing() string {
+	for _, f := range []struct{ name, value string }{
+		{"server", s.Server}, {"workspace id", s.Workspace.ID}, {"computer", s.Computer}, {"token", s.Token}, {"machine id", s.MachineID},
+	} {
+		if strings.TrimSpace(f.value) == "" {
+			return f.name
+		}
+	}
+	return ""
 }
 
 // WriteSetup writes the setup whole, kept to its owner: it holds the

@@ -264,7 +264,7 @@ func TestStatusSaysAComputerRemovedOnTheServer(t *testing.T) {
 	writeJSON(t, w.base, map[string]string{"url": srv.url, "token": personToken})
 	srv.removed = true
 	if err := agentrunner.WriteSetup(testRunnerDir(t), agentrunner.Setup{Server: srv.url, Workspace: agentrunner.SetupWorkspace{ID: acme.ID, Name: "Acme"},
-		Computer: "0199cccc-0000-7000-8000-000000000001", Name: "Test Mac", Token: computerToken,
+		Computer: "0199cccc-0000-7000-8000-000000000001", Name: "Test Mac", MachineID: "3f9c0a7d5e21b864", Token: computerToken,
 		Folders: []agentrunner.LocalFolder{{ProjectID: "0199bbbb-0000-7000-8000-000000000001", Project: "SVA", Path: w.work, Label: "~/work", Identity: "x"}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -598,5 +598,30 @@ func TestServeStopsWhileItWaitsToSetTheComputerUp(t *testing.T) {
 		}
 	case <-time.After(20 * time.Second):
 		t.Fatal("serve did not stop while it waited for the setup")
+	}
+}
+
+// A setup without what it must have (here, its token) is no setup: every
+// command says so (exit 1, a sentence), and forget --local removes it.
+func TestASetupNotWholeIsAnErrorThatForgetLocalRemoves(t *testing.T) {
+	newToolWorld(t)
+	for _, raw := range []string{"{}\n", "null\n", `{"server":"https://q.example","workspace":{"id":"w1"},"computer":"c1","machine_id":"3f9c0a7d5e21b864"}` + "\n"} {
+		if err := os.MkdirAll(testRunnerDir(t), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(testRunnerDir(t), "runner.json"), []byte(raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for _, args := range [][]string{{"runner", "status"}, {"runner", "status", "--json"}, {"runner", "serve"}, {"runner", "forget"}} {
+			if code, out := quadit(args...); code != 1 || !strings.Contains(out, "not whole") || !strings.Contains(out, "forget --local") {
+				t.Fatalf("%v with the setup %q (exit %d): %s", args, raw, code, out)
+			}
+		}
+		if code, out := quadit("runner", "forget", "--local"); code != 0 || !strings.Contains(out, "forgotten here") {
+			t.Fatalf("forget --local with the setup %q (exit %d): %s", raw, code, out)
+		}
+		if _, err := os.Stat(filepath.Join(testRunnerDir(t), "runner.json")); !os.IsNotExist(err) {
+			t.Fatalf("the setup %q is still there: %v", raw, err)
+		}
 	}
 }
