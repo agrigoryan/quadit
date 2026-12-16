@@ -94,7 +94,7 @@ func (o *Options) registerFlags(fs *flag.FlagSet) {
 
 // comingFromOld is what to do with the data of Quadit 0.12 or earlier,
 // which this version neither upgrades nor restores (store.OldestSchema).
-const comingFromOld = `start with a fresh data folder and run "quadit import-old" with a backup made by that version`
+const comingFromOld = `upgrade it to 0.12.1 if it is older and make a backup with 0.12.1, then start with a fresh data folder and run "quadit import-old" with that backup`
 
 // Open opens the database and everything beside it. A database of Quadit
 // 0.12 or earlier is refused, saying what to do instead.

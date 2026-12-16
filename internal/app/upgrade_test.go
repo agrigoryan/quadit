@@ -63,7 +63,7 @@ func TestADataFolderOfQuadit012IsRefused(t *testing.T) {
 	t.Setenv("QUADIT_DATA", "")
 	t.Setenv("QUADIT_DB", "")
 	ctx := context.Background()
-	const says = `this is from Quadit 0.12 or earlier: start with a fresh data folder and run "quadit import-old" with a backup made by that version`
+	const says = `this is from Quadit 0.12 or earlier: upgrade it to 0.12.1 if it is older and make a backup with 0.12.1, then start with a fresh data folder and run "quadit import-old" with that backup`
 
 	dir := t.TempDir()
 	path := filepath.Join(dir, "quadit.sqlite")
