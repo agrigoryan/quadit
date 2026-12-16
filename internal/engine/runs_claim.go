@@ -367,24 +367,30 @@ func resumable(conv core.Conversation, runnerID, folder, program string) bool {
 }
 
 // afresh makes a requested run that was to continue another in its
-// session an ordinary request: it carries what every run of its line
-// carried (lineOf), back to the first, and its claim says the last run was
-// cut short. A continuation
-// whose session cannot be resumed (its computer removed, the session lost,
-// the program or folder changed) goes on so, never silently and never with
-// nothing to say.
+// session an ordinary request, its own line: it carries what every run of
+// its line carried, back to the first, and its claim says the last run was
+// cut short. A continuation whose session cannot be resumed (its computer
+// removed, the session lost, the program or folder changed) goes on so,
+// never silently and never with nothing to say.
 func (c *cx) afresh(run *core.Run) error {
-	line, err := c.reads().lineOf(*run)
+	line := core.LineOf(*run)
+	items, err := c.reads().lineItems([]string{line})
 	if err != nil {
 		return err
 	}
 	p := newPatch()
 	p.putRef("continues_run", run.ContinuesRun, "")
+	p.set["line"] = run.ID // the line's business, not the feed's
 	if moved, err := c.move(run, []string{core.RunRequested}, p); err != nil || !moved {
 		return err
 	}
-	run.ContinuesRun = ""
-	_, err = store.UpdateIn(c.ctx, c.tx, "notifications", map[string]any{"run_id": run.ID}, "run_id", line[1:])
+	var ids []string
+	for _, n := range items[line] {
+		if n.RunID != run.ID {
+			ids = append(ids, n.ID)
+		}
+	}
+	_, err = store.UpdateIn(c.ctx, c.tx, "notifications", map[string]any{"run_id": run.ID}, "id", ids)
 	return err
 }
 

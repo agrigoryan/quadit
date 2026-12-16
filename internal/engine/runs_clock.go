@@ -195,8 +195,8 @@ func (r runReads) stepOf(run core.Run, goOn, asking bool) int {
 }
 
 // asksStill says whether a run has anything that still asks: of what it
-// and its line carry (lineOf: a continuation goes on what the runs before
-// it were asked), or of its person's pending items on its conversation.
+// and its line carry (lineItems: a continuation goes on what the runs
+// before it were asked), or of its person's pending items on its conversation.
 func (r runReads) asksStill(run core.Run) (bool, error) {
 	asking, err := r.asksStillAll([]core.Run{run})
 	return asking[run.ID], err
@@ -209,23 +209,17 @@ func (r runReads) asksStillAll(runs []core.Run) (map[string]bool, error) {
 	if len(runs) == 0 {
 		return out, nil
 	}
-	lines := map[string][]string{}
-	var lineIDs, taskIDs []string
+	var lines, taskIDs []string
 	for _, run := range runs {
-		line := []string{run.ID}
-		if run.ContinuesRun != "" {
-			var err error
-			if line, err = r.lineOf(run); err != nil {
-				return nil, err
-			}
-		}
-		lines[run.ID] = line
-		lineIDs = append(lineIDs, line...)
-		taskIDs = append(taskIDs, run.TaskID)
+		lines, taskIDs = append(lines, core.LineOf(run)), append(taskIDs, run.TaskID)
 	}
-	carried, err := store.ListIn[core.Notification](r.ctx, r.db, "run_id", lineIDs)
+	byLine, err := r.lineItems(lines)
 	if err != nil {
 		return nil, err
+	}
+	var carried []core.Notification
+	for _, items := range byLine {
+		carried = append(carried, items...)
 	}
 	// The items still pending on the runs' tasks: of agents only (an item
 	// is for a person only when it asks an agent to work), of the runs'
@@ -243,12 +237,7 @@ func (r runReads) asksStillAll(runs []core.Run) (map[string]bool, error) {
 		return nil, err
 	}
 	for _, run := range runs {
-		var items []core.Notification
-		for _, n := range carried {
-			if slices.Contains(lines[run.ID], n.RunID) {
-				items = append(items, n)
-			}
-		}
+		items := slices.Clone(byLine[core.LineOf(run)])
 		for _, n := range waiting {
 			if n.UserID == run.AgentID && n.TaskID == run.TaskID && n.AskedBy == run.AskedBy {
 				items = append(items, n)

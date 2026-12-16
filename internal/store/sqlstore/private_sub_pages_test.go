@@ -131,6 +131,7 @@ var columnsAddedSince = map[int][]string{
 	38: {"integrations sync_until BIGINT", "doc_sources sync_until BIGINT"},
 	40: {"members program TEXT", "members model TEXT", "members effort TEXT", "members instructions TEXT", "api_tokens runner_id UUID"},
 	41: {"notifications asked_by UUID", "notifications run_id UUID", "comments run_id UUID", "api_tokens run_id UUID"},
+	43: {"runs line UUID"},
 }
 
 // tablesAddedSince are the tables today's engine reads or writes on a
@@ -164,14 +165,15 @@ func openWritableAt(t *testing.T, d sqlstore.Dialect, version int) *sqlstore.Sto
 	if version < 39 {
 		withoutResponsible(t, st, db)
 	}
-	for _, col := range laterColumns(t, st) {
-		table, def, _ := strings.Cut(col, " ")
-		if err := st.Exec(context.Background(), "ALTER TABLE "+table+" ADD COLUMN "+def); err != nil {
+	// The tables first: a column added later may be one of theirs.
+	for _, table := range laterTables(t, st) {
+		if err := st.Exec(context.Background(), "CREATE TABLE "+table); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, table := range laterTables(t, st) {
-		if err := st.Exec(context.Background(), "CREATE TABLE "+table); err != nil {
+	for _, col := range laterColumns(t, st) {
+		table, def, _ := strings.Cut(col, " ")
+		if err := st.Exec(context.Background(), "ALTER TABLE "+table+" ADD COLUMN "+def); err != nil {
 			t.Fatal(err)
 		}
 	}

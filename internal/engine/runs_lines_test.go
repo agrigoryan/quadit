@@ -108,3 +108,37 @@ func TestAContinuationGoesOnOnlyWhileItsLineStillAsks(t *testing.T) {
 		}
 	})
 }
+
+// TestALongLineStillAsksWhatItsFirstRunCarried: however many runs a line
+// of continuations has, what its first run carried still asks: the clock
+// leaves its last run waiting, and started afresh that run carries it.
+func TestALongLineStillAsksWhatItsFirstRunCarried(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		k := w.withClock()
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		alpha := w.agent("alpha")
+		laptop := w.computer(w.owner.ID, "SVA")
+		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
+		for range 55 {
+			c := w.claim(laptop)
+			w.accept(laptop, c)
+			w.limited(laptop, c)
+			k.pass(5 * time.Hour)
+			w.online(laptop)
+		}
+		last := w.openRun(alpha)
+		w.expire()
+		if r := w.run(last.ID); r.State != core.RunRequested {
+			t.Fatalf("the 56th run of a line, by the clock: %s %s", r.State, r.Reason)
+		}
+		if _, err := w.db().Update(w.ctx(), "conversations", map[string]any{"session_state": core.SessionLost}, store.Eq("agent_id", alpha)); err != nil {
+			t.Fatal(err)
+		}
+		fresh := w.claim(laptop)
+		if fresh.ContinuesRun != "" || len(fresh.Items) != 1 || fresh.Items[0].Type != core.NoteAssigned {
+			t.Fatalf("the 56th run of a line, started afresh: %s", seen(fresh))
+		}
+	})
+}

@@ -119,7 +119,12 @@ type Run struct {
 	// ContinuesRun is the run this one goes on from, after a usage limit or
 	// a sign-in stopped it once its program had taken the prompt.
 	ContinuesRun string `json:"continues_run,omitempty" db:"continues_run,null"`
-	Generation   int    `json:"generation" db:"generation"` // the conversation's, when it was accepted
+	// Line is the first run of the chain of continuations this one is of,
+	// set when it is made: its own id for an ordinary run (LineOf), its
+	// predecessor's line for a continuation. What a line was asked is the
+	// items of its runs.
+	Line       string `json:"-" db:"line,null"`
+	Generation int    `json:"generation" db:"generation"` // the conversation's, when it was accepted
 	// The claim: which computer and account took it, the claim's own id
 	// (each report names it), until when it holds, and which attempt it is.
 	RunnerID     string `json:"runner_id,omitempty" db:"runner_id,null"`
@@ -170,6 +175,7 @@ type RunHead struct {
 	ByAgent         bool   `db:"by_agent"`
 	AskedBy         string `db:"asked_by,null"`
 	ContinuesRun    string `db:"continues_run,null"`
+	Line            string `db:"line,null"`
 	RunnerID        string `db:"runner_id,null"`
 	ClaimID         string `db:"claim_id,null"`
 	ClaimedUntil    int64  `db:"claimed_until,null"`
@@ -187,10 +193,19 @@ type RunHead struct {
 // Run is the run h is the head of, with what it said left empty.
 func (h RunHead) Run() Run {
 	return Run{ID: h.ID, WorkspaceID: h.WorkspaceID, ConversationID: h.ConversationID, AgentID: h.AgentID, TaskID: h.TaskID, ProjectID: h.ProjectID,
-		State: h.State, Reason: h.Reason, CauseSeq: h.CauseSeq, CauseType: h.CauseType, ByAgent: h.ByAgent, AskedBy: h.AskedBy, ContinuesRun: h.ContinuesRun,
+		State: h.State, Reason: h.Reason, CauseSeq: h.CauseSeq, CauseType: h.CauseType, ByAgent: h.ByAgent, AskedBy: h.AskedBy, ContinuesRun: h.ContinuesRun, Line: h.Line,
 		RunnerID: h.RunnerID, ClaimID: h.ClaimID, ClaimedUntil: h.ClaimedUntil, Attempt: h.Attempt, Program: h.Program, RequestedAt: h.RequestedAt,
 		ClaimedAt: h.ClaimedAt, AcceptedAt: h.AcceptedAt, StopRequestedAt: h.StopRequestedAt, MachineName: h.MachineName, FolderLabel: h.FolderLabel,
 		UpdatedSeq: h.UpdatedSeq}
+}
+
+// LineOf is the line run is of (Run.Line): a run made before lines were
+// kept, with none, is its own.
+func LineOf(run Run) string {
+	if run.Line != "" {
+		return run.Line
+	}
+	return run.ID
 }
 
 // Open reports whether the run is open: requested, claimed or running.

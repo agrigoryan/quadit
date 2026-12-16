@@ -28,8 +28,10 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -197,6 +199,7 @@ func (c *cx) openRun(run core.Run) error {
 func (c *cx) newRun(conv core.Conversation, askedBy string, byAgent bool, causeSeq int64, causeType, reason string) core.Run {
 	run := core.Run{ID: id.New(), WorkspaceID: c.ws, ConversationID: conv.ID, AgentID: conv.AgentID, TaskID: conv.TaskID, ProjectID: conv.ProjectID,
 		State: core.RunRequested, CauseSeq: causeSeq, CauseType: causeType, ByAgent: byAgent, AskedBy: askedBy, Attempt: 1, RequestedAt: c.at}
+	run.Line = run.ID
 	if reason != "" {
 		run.State, run.Reason, run.EndedAt = core.RunNotStarted, reason, c.at
 	}
@@ -254,23 +257,32 @@ func pending(c *cx, conv core.Conversation, askedBy string) ([]core.Notification
 	return items, err
 }
 
-// lineMost is how far back a continuation's line is followed.
-const lineMost = 50
-
-// lineOf is run and the runs it goes on from (ContinuesRun), back to the
-// one that first met a limit: a continuation's whole line, whose items are
-// what it was asked, at most lineMost runs.
-func (r runReads) lineOf(run core.Run) ([]string, error) {
-	line := []string{run.ID}
-	for next := run.ContinuesRun; next != "" && len(line) < lineMost; {
-		var prev core.Run
-		there, err := store.Find(r.ctx, r.db, &prev, store.Eq("id", next))
-		if err != nil || !there {
-			return line, err
-		}
-		line, next = append(line, prev.ID), prev.ContinuesRun
+// lineItems is the items of the runs of each line given (core.LineOf),
+// by line: what the line was asked, in two reads however long it grew.
+func (r runReads) lineItems(lines []string) (map[string][]core.Notification, error) {
+	heads, err := store.ListIn[core.RunHead](r.ctx, r.db, "line", lines)
+	if err != nil {
+		return nil, err
 	}
-	return line, nil
+	lineOfRun := map[string]string{}
+	for _, l := range lines {
+		lineOfRun[l] = l // a line's first run, made before lines were kept, has none
+	}
+	for _, h := range heads {
+		lineOfRun[h.ID] = h.Line
+	}
+	items, err := store.ListIn[core.Notification](r.ctx, r.db, "run_id", slices.Collect(maps.Keys(lineOfRun)))
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]core.Notification{}
+	for _, n := range items {
+		out[lineOfRun[n.RunID]] = append(out[lineOfRun[n.RunID]], n)
+	}
+	for _, list := range out {
+		slices.SortFunc(list, func(a, b core.Notification) int { return cmp.Compare(a.Seq, b.Seq) })
+	}
+	return out, nil
 }
 
 // carry attaches items to a run, those not attached already.
@@ -560,7 +572,7 @@ func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error)
 			return true, err
 		}
 		next := c.newRun(conv, run.AskedBy, run.ByAgent, 0, run.CauseType, "")
-		next.ContinuesRun = run.ContinuesRun
+		next.ContinuesRun, next.Line = run.ContinuesRun, core.LineOf(*run)
 		return true, c.openRun(next)
 	}
 	switch {
@@ -579,7 +591,7 @@ func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error)
 	}
 	if goesOn && accepted {
 		next := c.newRun(conv, run.AskedBy, run.ByAgent, 0, run.CauseType, "")
-		next.ContinuesRun = run.ID
+		next.ContinuesRun, next.Line = run.ID, core.LineOf(*run)
 		return true, c.openRun(next)
 	}
 	return true, c.startNext(conv, *run)
