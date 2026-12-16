@@ -133,9 +133,10 @@ export const agentsStrings = {
 
   // Why a queued run waits (core.Waits*): about the person it is for, "you" when that is me.
   "agents.waits.next": "It can start on {computer}.",
-  "agents.waits.agent_off": "{agent} is suspended, so nothing starts it.",
+  "agents.waits.agent_off": "{agent} is suspended or no longer in the workspace, so nothing starts it.",
   "agents.waits.no_program": "{agent} has no program chosen. An admin chooses one in its settings.",
-  "agents.waits.no_longer_asked": "Nothing asks {agent} for it any more. It ends without starting.",
+  "agents.waits.no_longer_asked":
+    "Nothing asks {agent} for it any more, or the person it is for may no longer give it work here. It ends without starting.",
   "agents.waits.no_computer.mine":
     "You have no computer set up to run agents. On yours, run quadit runner add {project} FOLDER, then quadit runner serve.",
   "agents.waits.no_computer": "{person} has no computer set up to run agents.",
@@ -150,7 +151,7 @@ export const agentsStrings = {
   "agents.waits.folder_busy": "Another run is working in its folder on {computer}.",
   "agents.waits.not_installed": "{program} isn't installed on {computer}.",
   "agents.waits.not_signed_in": "{program} is not signed in on {computer}.",
-  "agents.waits.account_held": "{program} reached its usage limit on {computer}. It resets at {time}.",
+  "agents.waits.account_held": "{program} on {computer} is held until {time}, after a usage limit.",
   "agents.waits.busy": "{computer} is running as many agents as it takes at once.",
   "agents.waits.computers": "Your computers",
 
@@ -164,7 +165,8 @@ export const agentsStrings = {
   "agents.run.todo.run_capUnknown": "Write to {agent} here to start it now.",
   "agents.run.reason.no_progress": "Not started: its last two runs on this task changed nothing.",
   "agents.run.todo.no_progress": "Write to {agent} here to start it.",
-  "agents.run.reason.no_longer_asked": "Not started: when a computer took it, nothing asked {agent} anything any more.",
+  "agents.run.reason.no_longer_asked":
+    "Not started: nothing asked {agent} for it any more, or no one who may still give it work.",
   "agents.run.reason.start_failed":
     "Failed: {program} did not start on {computer}. | Failed: {program} did not start on {computer} in {n} tries.",
   "agents.run.todo.start_failed": "Quadit on {computer} says why. Write to {agent} here to try again.",
@@ -174,7 +176,8 @@ export const agentsStrings = {
   "agents.run.todo.idle": "Write to {agent} here to go on.",
   "agents.run.reason.time_limit": "Failed: the run went past its time limit.",
   "agents.run.todo.time_limit": "Write to {agent} here to go on.",
-  "agents.run.reason.interrupted": "Interrupted: {computer} stopped or lost Quadit while {agent} worked.",
+  "agents.run.reason.interrupted":
+    "Interrupted while {agent} worked: {computer} stopped, lost Quadit or was removed, or the work was no longer allowed.",
   "agents.run.todo.interrupted": "Write to {agent} here to go on.",
   "agents.run.reason.usage_limit": "{program} reached its usage limit on {computer}.",
   "agents.run.todo.usage_limit": "It goes on by itself after {time}.",

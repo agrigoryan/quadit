@@ -174,9 +174,12 @@ describe("why a queued run waits", () => {
       },
       "Studio (last seen 2h) and Den are offline.",
     ],
-    [{ reason: "agent_off" }, "@claude is suspended, so nothing starts it."],
+    [{ reason: "agent_off" }, "@claude is suspended or no longer in the workspace, so nothing starts it."],
     [{ reason: "no_program" }, "@claude has no program chosen. An admin chooses one in its settings."],
-    [{ reason: "no_longer_asked" }, "Nothing asks @claude for it any more. It ends without starting."],
+    [
+      { reason: "no_longer_asked" },
+      "Nothing asks @claude for it any more, or the person it is for may no longer give it work here. It ends without starting.",
+    ],
     [{ reason: "paused", computer: "Studio" }, "Studio is paused."],
     [{ reason: "folder_busy", computer: "Studio" }, "Another run is working in its folder on Studio."],
     [{ reason: "not_installed", computer: "Studio" }, "Claude Code isn't installed on Studio."],
@@ -189,7 +192,7 @@ describe("why a queued run waits", () => {
 
   it("says until when a held account waits", () => {
     show(run("requested"), { reason: "account_held", computer: "Studio", until: now + 3_600_000 });
-    expect(screen.getByText(/^Claude Code reached its usage limit on Studio\. It resets at .+\.$/)).toBeInTheDocument();
+    expect(screen.getByText(/^Claude Code on Studio is held until .+, after a usage limit\.$/)).toBeInTheDocument();
   });
 
   it("names the person a run is for when that is someone else, and leads me to my computers when the fix is mine", () => {
@@ -235,7 +238,7 @@ describe("why a run did not start or failed", () => {
     [
       "interrupted",
       "failed",
-      "Interrupted: Aram's MacBook Pro stopped or lost Quadit while @claude worked.",
+      "Interrupted while @claude worked: Aram's MacBook Pro stopped, lost Quadit or was removed, or the work was no longer allowed.",
       "Write to @claude here to go on.",
     ],
     [
@@ -264,7 +267,7 @@ describe("why a run did not start or failed", () => {
   it("says why with nothing to do when nothing asks any more", () => {
     show(run("not_started", { reason: "no_longer_asked" }));
     expect(
-      screen.getByText("Not started: when a computer took it, nothing asked @claude anything any more."),
+      screen.getByText("Not started: nothing asked @claude for it any more, or no one who may still give it work."),
     ).toBeInTheDocument();
   });
 

@@ -51,7 +51,7 @@ const (
 const (
 	WaitsAgentOff      = "agent_off"       // its agent is suspended or no longer a member
 	WaitsNoProgram     = "no_program"      // its agent has no program chosen
-	WaitsNoLongerAsked = "no_longer_asked" // its task, project or person no longer stands: the server's clock ends it
+	WaitsNoLongerAsked = "no_longer_asked" // nothing asks it any more, or its task, project or person no longer stands: it ends without starting
 	WaitsNoComputer    = "no_computer"     // the person has no computer that runs agents
 	WaitsNoFolder      = "no_folder"       // no computer of theirs has a folder for the project
 	WaitsNotInstalled  = "not_installed"   // the agent's program is not installed on the computer
