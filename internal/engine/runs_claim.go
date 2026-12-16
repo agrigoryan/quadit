@@ -164,6 +164,9 @@ func (e *Engine) ClaimRun(ctx context.Context, workspaceID, runnerID string, sta
 					if err := c.afresh(&run); err != nil {
 						return err
 					}
+					if err := c.tx.Get(c.ctx, &look.conv, store.Eq("id", run.ConversationID)); err != nil {
+						return err
+					}
 				}
 				if o.why(run, look.agent.Program, look.conv, c.at) != "" {
 					continue
@@ -371,7 +374,9 @@ func resumable(conv core.Conversation, runnerID, folder, program string) bool {
 // its line carried, back to the first, and its claim says the last run was
 // cut short. A continuation whose session cannot be resumed (its computer
 // removed, the session lost, the program or folder changed) goes on so,
-// never silently and never with nothing to say.
+// never silently and never with nothing to say. Its conversation gives up
+// that session in the same write (giveUpSession): what the session was
+// told is the fresh run's to tell again, never resumed beside it.
 func (c *cx) afresh(run *core.Run) error {
 	line := core.LineOf(*run)
 	items, err := c.reads().lineItems([]string{line})
@@ -384,6 +389,9 @@ func (c *cx) afresh(run *core.Run) error {
 	if moved, err := c.move(run, []string{core.RunRequested}, p); err != nil || !moved {
 		return err
 	}
+	if err := c.giveUpSession(store.Eq("id", run.ConversationID)); err != nil {
+		return err
+	}
 	var ids []string
 	for _, n := range items[line] {
 		if n.RunID != run.ID {
@@ -391,6 +399,15 @@ func (c *cx) afresh(run *core.Run) error {
 		}
 	}
 	_, err = store.UpdateIn(c.ctx, c.tx, "notifications", map[string]any{"run_id": run.ID}, "id", ids)
+	return err
+}
+
+// giveUpSession makes the conversations where selects give up their
+// program's session: the next run of each starts a new one, on any
+// computer.
+func (c *cx) giveUpSession(where ...store.Cond) error {
+	_, err := c.tx.Update(c.ctx, "conversations", map[string]any{"native_session": "", "session_state": core.SessionNone, "runner_id": nil,
+		"folder_label": "", "updated_seq": c.tx.Seq()}, where...)
 	return err
 }
 

@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/engine"
+	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
@@ -186,6 +188,47 @@ func TestAnAnswerSettledSinceIsNotDeliveredAgain(t *testing.T) {
 		w.online(laptop)
 		if c, err := w.e.ClaimRun(w.ctx(), w.ws.ID, laptop.ID, nil); err != nil || c != nil {
 			t.Fatalf("a settled answer started afresh: %s, %v", seen(c), err)
+		}
+	})
+}
+
+// TestAContinuationStartedAfreshGivesUpItsSession: a continuation whose
+// folder is removed starts afresh and its conversation gives up the
+// session in the same write: the folder set again as it was, the claim
+// carries what was asked as new and resumes nothing.
+func TestAContinuationStartedAfreshGivesUpItsSession(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		k := w.withClock()
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		w.agent("alpha")
+		laptop := w.computer(w.owner.ID, "SVA")
+		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
+		c := w.claim(laptop)
+		w.accept(laptop, c)
+		w.limited(laptop, c)
+		k.pass(5 * time.Hour)
+		w.online(laptop)
+		var folder core.RunnerFolder
+		if err := w.db().Get(w.ctx(), &folder, store.Eq("runner_id", laptop.ID)); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.st.Write(w.ctx(), w.ws.ID, func(tx store.Tx) error {
+			if _, err := tx.Delete(w.ctx(), "runner_folders", store.Eq("id", folder.ID)); err != nil {
+				return err
+			}
+			return engine.FolderRemoved(w.ctx(), tx, w.ws.ID, laptop.ID, folder.ProjectID, time.UnixMilli(w.e.Now()))
+		}); err != nil {
+			t.Fatal(err)
+		}
+		folder.ID = id.New()
+		if err := w.db().Insert(w.ctx(), folder); err != nil {
+			t.Fatal(err)
+		}
+		fresh := w.claim(laptop)
+		if fresh.ContinuesRun != "" || fresh.Conversation.Resume || fresh.Conversation.NativeSession != "" || len(fresh.Items) != 1 {
+			t.Fatalf("a continuation started afresh, its folder set again: %s, resume %v", seen(fresh), fresh.Conversation.Resume)
 		}
 	})
 }

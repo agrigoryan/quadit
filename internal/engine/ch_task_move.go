@@ -96,8 +96,10 @@ func taskMove(c *cx, a taskMoveArgs) error {
 // folder for it takes it, afresh: at once for a run that ended, once it
 // ends for one running.
 func (c *cx) moveRuns(t core.Task) error {
-	if _, err := c.tx.Update(c.ctx, "conversations", map[string]any{"project_id": t.ProjectID, "native_session": "", "session_state": core.SessionNone,
-		"runner_id": nil, "folder_label": "", "updated_seq": c.tx.Seq()}, store.Eq("task_id", t.ID)); err != nil {
+	if _, err := c.tx.Update(c.ctx, "conversations", map[string]any{"project_id": t.ProjectID, "updated_seq": c.tx.Seq()}, store.Eq("task_id", t.ID)); err != nil {
+		return err
+	}
+	if err := c.giveUpSession(store.Eq("task_id", t.ID)); err != nil {
 		return err
 	}
 	var open []core.Run
