@@ -371,6 +371,14 @@ func (b *batch) checkFor(ch Change, h handler, scope *core.Scope) (string, error
 	if err != nil {
 		return "", err
 	}
+	// A run works for the person who asked for it, and for nobody else.
+	if b.run != nil && asker.UserID != b.run.AskedBy {
+		var who core.Member
+		if err := b.tx.Get(b.ctx, &who, store.Eq("user_id", b.run.AskedBy)); err != nil {
+			return "", err
+		}
+		return "", forbidden("this run works for @%s, who asked for it: a change made through it is for @%s or for nobody named", who.Handle, who.Handle)
+	}
 	if err := holdTo(asker, "who asked for it", ch.Type, h, scope); err != nil {
 		return "", err
 	}
