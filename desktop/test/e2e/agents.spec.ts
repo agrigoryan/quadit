@@ -103,8 +103,13 @@ test("set up from the card, a folder chosen and a task worked; the panel says on
     const page = await signedIn(desktop, run);
     const card = await setUpFromCard(desktop, page);
     const asked = (await desktop.recorded()).dialogs;
+    // The app's own words, with the server's origin and the workspace's slug on lines of their own.
     expect(
-      asked.some((d) => /^Let E2E on .+ run agents on this computer\? They run as you/.test(d)),
+      asked.some((d) =>
+        d.startsWith(
+          `Let this server run agents on this computer? Server:\n${new URL(run.server).origin}\n\nWorkspace:\n`,
+        ),
+      ),
       asked.join("\n"),
     ).toBe(true);
     // The stand-in, found on the login shell's PATH and signed in.

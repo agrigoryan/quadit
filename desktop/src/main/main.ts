@@ -22,7 +22,8 @@ import { accountName } from "@/main/account-name";
 import { AppPages } from "@/main/app-pages";
 import { Capture } from "@/main/capture";
 import { appendLogLine } from "@/main/child-log";
-import { Computer } from "@/main/computer";
+import { Computer, forgetServersGone } from "@/main/computer";
+import { WindowUse } from "@/main/window-use";
 import { systemClock } from "@/main/child-process";
 import { deepLinkInArgs, parseDeepLink, SCHEME } from "@/main/deep-link";
 import { FindBars } from "@/main/find-bar";
@@ -135,6 +136,9 @@ function start() {
     env: process.env,
     shellPath: loginShellPath,
   });
+  // When the person last used each window (a click, a key): the app's question is not asked again after a refusal until they did.
+  const used = new WindowUse();
+  app.on("web-contents-created", (_event, contents) => used.watch(contents));
   const cli = new RunnerCli({
     binary: bundledQuadit(),
     env: process.env,
@@ -154,19 +158,22 @@ function start() {
     cli,
     runner,
     settings,
+    // Cancel is the default: Return or Escape says no.
     ask: async (page, question) => {
       const options = {
         type: "question" as const,
         message: question.message,
         detail: question.detail,
         buttons: [question.agree, "Cancel"],
-        defaultId: 0,
+        defaultId: 1,
         cancelId: 1,
       };
       const win = BrowserWindow.fromWebContents(page);
       const { response } = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
       return response === 0;
     },
+    usedSince: (page, since) => used.since(page, since),
+    now: () => Date.now(),
     pickFolder: async (page, project) => {
       const options = {
         title: `The folder agents work in for ${project}`,
@@ -230,7 +237,7 @@ function start() {
     letUnload: (contents) => quitting.letGo(contents),
     isSignedIn: (serverId, fetch) =>
       serverId === list.localServer()?.id ? local.isSignedIn(fetch) : Promise.resolve(false),
-    computer: (server, page, request) => computer.handle({ origin: server.origin, name: server.name }, page, request),
+    computer: (server, page, request) => computer.handle({ origin: server.origin }, page, request),
   });
   const list = new ServerList(store, windows, pages, requests, {
     fetcher,
@@ -404,6 +411,10 @@ function start() {
       app.quit();
   });
   runner.onChange(() => pages.changed());
+  // A server removed from the app takes its setups' allowing with it, and the agents' on switch when it is its.
+  store.onChange(() => {
+    if (forgetServersGone(settings, new Set(store.list().map((server) => server.origin)))) void runner.turnOff();
+  });
 
   // Asleep, a page's connections died quietly; awake, they are checked at once.
   powerMonitor.on("resume", () => windows.wake());

@@ -163,9 +163,8 @@ export type ComputerRequest =
   | {
       kind: "setUp";
       workspace: string;
-      /** The workspace's slug, which the quadit command sets the computer up with. */
+      /** The workspace's slug, which the quadit command sets the computer up with, and the app's question names. */
       slug: string;
-      workspaceName: string;
       computer: string;
       name: string;
       token: string;

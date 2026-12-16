@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { Computer, type Question, viewOf } from "@/main/computer";
+import { Computer, forgetServersGone, type Question, viewOf } from "@/main/computer";
 import type { RunnerView } from "@/main/runner";
 import type { ComputerDetail, Done } from "@/main/runner-cli";
 import type { AppSettings } from "@/main/settings";
 import type { ComputerRequest } from "@/shared/bridge";
 
-const A = { origin: "https://a.example", name: "Work" };
-const B = { origin: "https://b.example", name: "Elsewhere" };
+const A = { origin: "https://a.example" };
+const B = { origin: "https://b.example" };
 const TOKEN = "qd_4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9c";
 
 const setupFor = (server: string, slug: string, name: string): NonNullable<ComputerDetail["setup"]> => ({
@@ -43,12 +43,18 @@ function setUp(setup: ComputerDetail["setup"] = null) {
   /** The computer each command was held to. */
   const guards: string[] = [];
   const questions: Question[] = [];
+  /** When each page's window was last used (a click, a key), and the time now. */
+  const used = new Map<string, number>();
+  let time = 1;
   const answers = {
     agree: true,
     folder: "/Users/ann/game" as string | null,
     add: { ok: true } as Done,
     forget: { ok: true } as Done,
     remove: { ok: true } as Done,
+    join: { ok: true } as Done,
+    /** What the app's question waits for before it is answered: the person answering. */
+    answering: Promise.resolve(),
     /** What the folder dialog waits for before it answers: the person choosing. */
     choosing: Promise.resolve(),
   };
@@ -78,10 +84,12 @@ function setUp(setup: ComputerDetail["setup"] = null) {
     },
     runner: {
       view: () => view,
-      setUp: async (server, workspace, given, { replacing } = {}) => {
+      setUp: async (server, workspace, given, options) => {
+        const replacing = options?.replacing;
         if (replacing) guards.push(replacing.computer);
         const forgetFirst = replacing ? (replacing.local ? "here" : "everywhere") : "no";
         did.push(`setUp ${server} ${workspace} ${given.computer} ${given.name} forget:${forgetFirst}`);
+        if (!answers.join.ok) return answers.join;
         status = detail(setupFor(server, workspace, "New"));
         return { ok: true };
       },
@@ -90,13 +98,14 @@ function setUp(setup: ComputerDetail["setup"] = null) {
         did.push(options?.local ? "forget --local" : "forget");
         return answers.forget;
       },
-      turnOn: () => void did.push("turnOn"),
+      turnOn: (key) => void did.push(`turnOn ${key}`),
       turnOff: async () => void did.push("turnOff"),
     },
     settings: { get: () => settings, change: (change) => (settings = { ...settings, ...change }) },
     ask: async (page, question) => {
       did.push(`asked on ${page}`);
       questions.push(question);
+      await answers.answering;
       return answers.agree;
     },
     pickFolder: async (page, project) => {
@@ -107,6 +116,8 @@ function setUp(setup: ComputerDetail["setup"] = null) {
     },
     showLog: () => void did.push("showLog"),
     hostName: () => "Studio",
+    usedSince: (page, since) => (used.get(page) ?? -1) > since,
+    now: () => time,
   });
   return {
     computer,
@@ -118,14 +129,16 @@ function setUp(setup: ComputerDetail["setup"] = null) {
     setStatus: (next: ComputerDetail | Error) => (status = next),
     setStatusAfter: (next: ComputerDetail) => (after = next),
     setView: (next: Partial<RunnerView>) => (view = { ...view, ...next }),
+    /** The person clicks in `page`'s window, a moment later. */
+    use: (page: string) => used.set(page, ++time),
+    later: () => ++time,
   };
 }
 
-const setUpRequest = (slug = "acme", workspaceName = "Acme"): ComputerRequest => ({
+const setUpRequest = (slug = "acme"): ComputerRequest => ({
   kind: "setUp",
   workspace: `id-${slug}`,
   slug,
-  workspaceName,
   computer: "r9",
   name: "Studio",
   token: TOKEN,
@@ -258,25 +271,46 @@ describe("Computer, the per-server rule", () => {
   });
 });
 
+const ALLOW: Question = {
+  message: "Let this server run agents on this computer?",
+  detail:
+    "Server:\nhttps://a.example\n\nWorkspace:\nacme\n\n" +
+    "Agents it gives work run as you on this computer, with your files and sign-ins, in the folders you choose, while Quadit is open.",
+  agree: "Allow",
+};
+
 describe("Computer, the app's own question", () => {
-  it("asks before it sets a computer up for a server and workspace, once each, over the asking page", async () => {
+  it("asks before every setup, in fixed words with the server's origin and the slug on lines of their own, and keeps the allowing once the join worked", async () => {
     const made = setUp(null);
     const answer = await made.computer.handle(A, "page-1", setUpRequest());
     expect(answer).toMatchObject({ ok: true, status: { for: "here" } });
-    expect(made.questions).toEqual([
-      {
-        message: "Let Acme on Work run agents on this computer?",
-        detail: "They run as you, in the folders you choose.",
-        agree: "Allow",
-      },
+    expect(made.questions).toEqual([ALLOW]);
+    expect(made.did).toEqual([
+      "asked on page-1",
+      `setUp ${A.origin} acme r9 Studio forget:no`,
+      `turnOn ${A.origin} id-acme r9`,
     ]);
-    expect(made.did).toEqual(["asked on page-1", `setUp ${A.origin} acme r9 Studio forget:no`]);
-    expect(made.settings().agentsAllowed).toEqual([`${A.origin} id-acme`]);
+    expect(made.settings().agentsAllowed).toEqual([`${A.origin} id-acme r9`]);
 
-    // Removed on the server, set up again: forgotten here first, and not asked again.
+    // Removed on the server, set up again (a new computer): asked again, the old one forgotten here first.
     made.setView({ state: "removed" });
     await made.computer.handle(A, "page-1", setUpRequest());
-    expect(made.did.slice(2)).toEqual([`setUp ${A.origin} acme r9 Studio forget:here`]);
+    expect(made.did.slice(3)).toEqual([
+      "asked on page-1",
+      `setUp ${A.origin} acme r9 Studio forget:here`,
+      `turnOn ${A.origin} id-acme r9`,
+    ]);
+  });
+
+  it("keeps no allowing, and turns nothing on, when the join fails", async () => {
+    const made = setUp(null);
+    made.answers.join = { ok: false, code: 1, words: "the server refused the token" };
+    expect(await made.computer.handle(A, "page", setUpRequest())).toEqual({ ok: false, failure: "failed" });
+    made.answers.join = { ok: false, code: 3, words: "a runner serves this computer" };
+    made.use("page");
+    expect(await made.computer.handle(A, "page", setUpRequest())).toEqual({ ok: false, failure: "serving" });
+    expect(made.settings().agentsAllowed).toEqual([]);
+    expect(made.did.some((step) => step.startsWith("turnOn"))).toBe(false);
   });
 
   it("sets nothing up when the person does not allow it", async () => {
@@ -287,20 +321,92 @@ describe("Computer, the app's own question", () => {
     expect(made.settings().agentsAllowed).toEqual([]);
   });
 
-  it("moves a computer of another server or workspace only when the person agrees, in a question naming both, forgetting it there first", async () => {
+  it("asks one question at a time per server, and after a refusal none until the person used the page's window", async () => {
+    const made = setUp(null);
+    let answer = () => {};
+    made.answers.answering = new Promise<void>((done) => (answer = done));
+    made.answers.agree = false;
+    const first = made.computer.handle(A, "page", setUpRequest());
+    await new Promise((done) => setImmediate(done));
+    answer();
+    expect(await first).toEqual({ ok: false, failure: "refused" });
+    // Asked again at once, by a script: refused without a question.
+    expect(await made.computer.handle(A, "page", setUpRequest())).toEqual({ ok: false, failure: "refused" });
+    expect(await made.computer.handle(A, "page", { kind: "turnOn", workspace: "id-acme" })).toMatchObject({
+      ok: false,
+    });
+    expect(made.questions).toHaveLength(1);
+    // A use of the window before the refusal does not count; one after it does.
+    made.use("page");
+    made.answers.agree = true;
+    expect(await made.computer.handle(A, "page", setUpRequest())).toMatchObject({ ok: true });
+    expect(made.questions).toHaveLength(2);
+    // Another server's question is its own.
+    const other = setUp(null);
+    other.answers.agree = false;
+    await other.computer.handle(A, "page", setUpRequest());
+    expect(await other.computer.handle(B, "page", setUpRequest())).toEqual({ ok: false, failure: "refused" });
+    expect(other.questions).toHaveLength(2);
+  });
+
+  it("refuses a second question of a server while one is open, from any page", async () => {
+    const made = setUp(null);
+    let answer = () => {};
+    made.answers.answering = new Promise<void>((done) => (answer = done));
+    const computer = made.computer as unknown as { question(s: typeof A, p: string, q: Question): Promise<boolean> };
+    const first = computer.question(A, "page-1", ALLOW);
+    expect(await computer.question(A, "page-2", ALLOW)).toBe(false);
+    answer();
+    expect(await first).toBe(true);
+    expect(made.questions).toHaveLength(1);
+  });
+
+  it("turns on a setup the person allowed without asking; asks for one they did not (set up in a terminal)", async () => {
     const made = setUp(setupFor(A.origin, "acme", "Acme"));
-    // Allowed before: moving asks all the same.
-    made.settings().agentsAllowed.push(`${B.origin} id-games`);
-    await made.computer.handle(B, "page", setUpRequest("games", "Games"));
+    made.settings().agentsAllowed.push(`${A.origin} id-acme r1`);
+    await made.computer.handle(A, "page", { kind: "turnOn", workspace: "id-acme" });
+    expect(made.did).toEqual([`turnOn ${A.origin} id-acme r1`]);
+    const terminal = setUp(setupFor(A.origin, "acme", "Acme"));
+    await terminal.computer.handle(A, "page", { kind: "turnOn", workspace: "id-acme" });
+    expect(terminal.questions.map((q) => q.agree)).toEqual(["Turn On"]);
+    expect(terminal.questions[0]?.detail).toContain("Server:\nhttps://a.example\n\nWorkspace:\nacme");
+    expect(terminal.settings().agentsAllowed).toEqual([`${A.origin} id-acme r1`]);
+    expect(terminal.did.at(-1)).toBe(`turnOn ${A.origin} id-acme r1`);
+  });
+
+  it("takes the allowing back when the setup is forgotten, and when its server leaves the app", async () => {
+    const made = setUp(setupFor(A.origin, "acme", "Acme"));
+    made.settings().agentsAllowed.push(`${A.origin} id-acme r1`, `${B.origin} id-games r2`);
+    await made.computer.handle(A, "page", { kind: "forget", workspace: "id-acme" });
+    expect(made.settings().agentsAllowed).toEqual([`${B.origin} id-games r2`]);
+
+    const settings = {
+      value: { agentsAllowed: [`${A.origin} w r1`, `${B.origin} w r2`], runnerOn: `${B.origin} w r2` } as AppSettings,
+    };
+    const store = { get: () => settings.value, change: (c: Partial<AppSettings>) => Object.assign(settings.value, c) };
+    expect(forgetServersGone(store, new Set([A.origin, B.origin]))).toBe(false);
+    expect(forgetServersGone(store, new Set([A.origin]))).toBe(true);
+    expect(settings.value).toMatchObject({ agentsAllowed: [`${A.origin} w r1`], runnerOn: "" });
+  });
+
+  it("moves a computer of another server or workspace only when the person agrees, naming both, forgetting it there first", async () => {
+    const made = setUp(setupFor(A.origin, "acme", "Acme"));
+    made.settings().agentsAllowed.push(`${A.origin} id-acme r1`);
+    await made.computer.handle(B, "page", setUpRequest("games"));
     expect(made.questions).toEqual([
       {
-        message: "Move the agents on this computer to Games on Elsewhere?",
+        message: "Move the agents on this computer to this server?",
         detail:
-          "They run for Acme on a.example now, and this computer is removed there. They run as you, in the folders you choose.",
+          "Server:\nhttps://b.example\n\nWorkspace:\ngames\n\n" +
+          "They run for the workspace acme on a.example now, and this computer is removed there.\n\n" +
+          "Agents it gives work run as you on this computer, with your files and sign-ins, in the folders you choose, while Quadit is open.",
         agree: "Move",
       },
     ]);
-    expect(made.did.at(-1)).toBe(`setUp ${B.origin} games r9 Studio forget:everywhere`);
+    expect(made.did.slice(1, 2)).toEqual([`setUp ${B.origin} games r9 Studio forget:everywhere`]);
+    expect(made.guards).toEqual(["r1"]);
+    // The old setup's allowing goes with it.
+    expect(made.settings().agentsAllowed).toEqual([`${B.origin} id-games r9`]);
   });
 
   it("refuses to set up again a computer already serving the asking workspace", async () => {
@@ -353,7 +459,14 @@ describe("Computer, what it does for its own page", () => {
       { kind: "showLog", workspace: "id-acme" },
     ] as ComputerRequest[])
       await made.computer.handle(A, "page", request);
-    expect(made.did).toEqual(["remove p1", "turnOn", "turnOff", "forget --local", "showLog"]);
+    expect(made.did).toEqual([
+      "remove p1",
+      "asked on page",
+      `turnOn ${A.origin} id-acme r1`,
+      "turnOff",
+      "forget --local",
+      "showLog",
+    ]);
     // Each held to the computer the setup was just read as.
     expect(made.guards).toEqual(["r1", "r1"]);
   });
@@ -440,6 +553,6 @@ describe("Computer, what it does for its own page", () => {
     expect(made.did).toEqual(["dialog on page for SVA"]);
     choose();
     await Promise.all([first, second]);
-    expect(made.did).toEqual(["dialog on page for SVA", "chosen", "turnOn"]);
+    expect(made.did).toEqual(["dialog on page for SVA", "chosen", "asked on page", `turnOn ${A.origin} id-acme r1`]);
   });
 });

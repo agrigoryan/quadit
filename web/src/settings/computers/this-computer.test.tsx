@@ -157,7 +157,6 @@ describe("Agents on this computer", () => {
       kind: "setUp",
       workspace: "w",
       slug: "acme",
-      workspaceName: "Acme",
       computer: "r9",
       name: "Studio",
       token: TOKEN,

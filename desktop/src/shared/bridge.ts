@@ -167,9 +167,8 @@ export type ComputerRequest =
   | {
       kind: "setUp";
       workspace: string;
-      /** The workspace's slug, which the quadit command sets the computer up with. */
+      /** The workspace's slug, which the quadit command sets the computer up with, and the app's question names. */
       slug: string;
-      workspaceName: string;
       computer: string;
       name: string;
       token: string;
@@ -521,7 +520,6 @@ export function computerRequestOf(raw: unknown): ComputerRequest | null {
           kind: "setUp",
           workspace,
           slug: shaped(fields.slug, COMPUTER_FIELDS.slug),
-          workspaceName: shown(fields.workspaceName, TITLE_MAX),
           computer: shaped(fields.computer, COMPUTER_FIELDS.id),
           name: oneLine(fields.name),
           token: shaped(fields.token, COMPUTER_FIELDS.token),

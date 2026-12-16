@@ -15,7 +15,7 @@ describe("Settings", () => {
       captureShortcut: true,
       lastCapture: null,
       localPort: null,
-      runnerOn: false,
+      runnerOn: "",
       agentsAllowed: [],
     };
     expect(new Settings(file()).get()).toEqual(defaults);
@@ -49,7 +49,7 @@ describe("Settings", () => {
       captureShortcut: true,
       lastCapture: null,
       localPort: null,
-      runnerOn: false,
+      runnerOn: "",
       agentsAllowed: [],
     });
     settings.change({ localPort: 4780 });

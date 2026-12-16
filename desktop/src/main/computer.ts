@@ -26,11 +26,19 @@
 //     nothing of it; a page of another workspace of the same server (by
 //     its id) learns that workspace's name, and can change nothing of it
 //     either. The one way past is Move it here, which the person agrees to
-//     in the app's own question, naming both.
-//   - Before the app runs agents for a workspace, the person allows it, once,
-//     in a question of the app's own (not the page's): "Let WORKSPACE on
-//     SERVER run agents on this computer?". The answer is remembered per
-//     server and workspace.
+//     in the app's own question.
+//   - Nothing starts agents without the app's own question answered for
+//     that setup: Set up and Move ask every time; Turn on asks unless the
+//     setup was allowed; the start with the app and the starts again start
+//     only a setup that was allowed and is on (runner.ts). The question has
+//     fixed words, with the server's full origin and the workspace's slug
+//     on lines of their own, as checked; nothing a page worded. Cancel is
+//     its default. One question at a time per server; after a refusal, none
+//     until the person has used the asking page's window (a click or a key,
+//     as the system tells the app: a page cannot make one).
+//   - The person's allowing is kept per setup (server, workspace id,
+//     computer id: setupKey, runner.ts), once its join worked; forgetting
+//     the setup, or removing its server from the app, takes it back.
 //   - Each folder is chosen in the system's folder dialog, never named by
 //     the page; the quadit command holds it to its rules. Its refusal is
 //     the one sentence of the command's own a page is given (its tokens
@@ -43,7 +51,7 @@
 //     standard input and nowhere else: it is not kept, logged or shown.
 //   - Requests that change the computer are carried out one at a time.
 
-import type { Runner } from "@/main/runner";
+import { type Runner, setupKey } from "@/main/runner";
 import type { ComputerDetail, Done, RunnerCli } from "@/main/runner-cli";
 import type { Settings } from "@/main/settings";
 import type { ComputerAnswer, ComputerFailure, ComputerRequest, ComputerStatus, ComputerView } from "@/shared/bridge";
@@ -62,6 +70,10 @@ export interface ComputerParts<Page> {
   /** Where the workspaces allowed to run agents here are remembered. */
   settings: Pick<Settings, "get" | "change">;
   ask(page: Page, question: Question): Promise<boolean>;
+  /** Whether the person used `page`'s window (a click, a key: input the system gave it) since `since` (clock.now). */
+  usedSince(page: Page, since: number): boolean;
+  /** The time, in milliseconds. */
+  now(): number;
   /** The system's folder dialog over `page`'s window, for the folder of `project` (its key); null when cancelled. */
   pickFolder(page: Page, project: string): Promise<string | null>;
   /** Shows the runner's log in the system's file manager. */
@@ -70,10 +82,9 @@ export interface ComputerParts<Page> {
   hostName(): string;
 }
 
-/** The server whose page asks: its origin, and the name the person gave it in the app. */
+/** The server whose page asks, by its origin. */
 export interface AskingServer {
   origin: string;
-  name: string;
 }
 
 /** Where the computer's setup is, seen from the asking page's server and workspace. */
@@ -84,6 +95,10 @@ export class Computer<Page> {
   private changing: Promise<unknown> = Promise.resolve();
   /** The last status the quadit command gave: kept for a status asked when it cannot give one, and said to be kept. */
   private lastGood: ComputerDetail | null = null;
+  /** The servers with a question open now. */
+  private asking = new Set<string>();
+  /** When a server's last question was refused: no other is asked until the person used the asking page's window since. */
+  private refusedAt = new Map<string, number>();
 
   constructor(private parts: ComputerParts<Page>) {}
 
@@ -115,27 +130,27 @@ export class Computer<Page> {
     if (request.kind === "setUp") {
       const removed = place === "here" && runner.view().state === "removed";
       if (place === "here" && !removed) return failed("not_this_setup");
-      const key = `${server.origin} ${workspace}`;
       const moving = place === "workspace" || place === "server";
       const from = detail.setup;
-      const agreed =
+      const agreed = await this.question(
+        server,
+        page,
         moving && from
-          ? await this.parts.ask(page, {
-              message: `Move the agents on this computer to ${request.workspaceName} on ${server.name}?`,
+          ? {
+              message: "Move the agents on this computer to this server?",
               detail:
-                `They run for ${from.workspace.name} on ${hostOf(from.server)} now, and this computer is removed there. ` +
-                "They run as you, in the folders you choose.",
+                `${checked(server.origin, request.slug)}\n\n` +
+                `They run for the workspace ${from.workspace.slug} on ${hostOf(from.server)} now, and this computer is removed there.\n\n` +
+                RUN_AS_YOU,
               agree: "Move",
-            })
-          : settings.get().agentsAllowed.includes(key) ||
-            (await this.parts.ask(page, {
-              message: `Let ${request.workspaceName} on ${server.name} run agents on this computer?`,
-              detail: "They run as you, in the folders you choose.",
+            }
+          : {
+              message: "Let this server run agents on this computer?",
+              detail: `${checked(server.origin, request.slug)}\n\n${RUN_AS_YOU}`,
               agree: "Allow",
-            }));
+            },
+      );
       if (!agreed) return failed("refused");
-      const allowed = settings.get().agentsAllowed;
-      if (!allowed.includes(key)) settings.change({ agentsAllowed: [...allowed, key] });
       const { computer, name, token } = request;
       const done = await runner.setUp(
         server.origin,
@@ -143,7 +158,19 @@ export class Computer<Page> {
         { computer, name, token },
         from && (moving || removed) ? { replacing: { computer: from.computer.id, local: removed } } : {},
       );
-      return done.ok ? this.answer(server, workspace) : failed(joinFailure(done));
+      if (!done.ok) return failed(joinFailure(done));
+      // Allowed, kept once the join worked, for this setup only; the old one's taken back.
+      const key = setupKey({
+        server: server.origin,
+        workspace: { id: workspace, slug: "", name: "" },
+        computer: { id: computer, name },
+      });
+      const before = from ? setupKey(from) : "";
+      settings.change({
+        agentsAllowed: [...settings.get().agentsAllowed.filter((k) => k !== key && k !== before), key],
+      });
+      runner.turnOn(key);
+      return this.answer(server, workspace);
     }
     if (place !== "here" || !detail.setup) return failed("not_this_setup");
     // The computer the app means: every command it runs is held to it (runner-cli.ts, guarded).
@@ -164,15 +191,30 @@ export class Computer<Page> {
         if (!done.ok) return failed((await this.stillMeant(meant)) ? "failed" : "not_this_setup");
         break;
       }
-      case "turnOn":
-        runner.turnOn();
+      case "turnOn": {
+        const key = setupKey(detail.setup);
+        const allowed =
+          settings.get().agentsAllowed.includes(key) ||
+          (await this.question(server, page, {
+            message: "Turn on agents on this computer for this server?",
+            detail: `${checked(server.origin, detail.setup.workspace.slug)}\n\n${RUN_AS_YOU}`,
+            agree: "Turn On",
+          }));
+        if (!allowed) return failed("refused");
+        if (!settings.get().agentsAllowed.includes(key))
+          settings.change({ agentsAllowed: [...settings.get().agentsAllowed, key] });
+        runner.turnOn(key);
         break;
+      }
       case "turnOff":
         await runner.turnOff();
         break;
       case "forget": {
+        const key = setupKey(detail.setup);
         const done = await runner.forget(meant, { local: request.local === true });
         if (!done.ok) return failed(await this.forgetFailure(done, meant));
+        // Forgotten: the allowing goes with it.
+        settings.change({ agentsAllowed: settings.get().agentsAllowed.filter((k) => k !== key) });
         break;
       }
       case "showLog":
@@ -180,6 +222,26 @@ export class Computer<Page> {
         break;
     }
     return this.answer(server, workspace);
+  }
+
+  /**
+   * Asks the person `question` over `page`, for `server`: refused without
+   * asking while another question of that server is open, or after one was
+   * refused until the person has used the page's window since.
+   */
+  private async question(server: AskingServer, page: Page, question: Question): Promise<boolean> {
+    const refused = this.refusedAt.get(server.origin);
+    if (this.asking.has(server.origin)) return false;
+    if (refused !== undefined && !this.parts.usedSince(page, refused)) return false;
+    this.asking.add(server.origin);
+    try {
+      const agreed = await this.parts.ask(page, question);
+      if (agreed) this.refusedAt.delete(server.origin);
+      else this.refusedAt.set(server.origin, this.parts.now());
+      return agreed;
+    } finally {
+      this.asking.delete(server.origin);
+    }
   }
 
   /**
@@ -295,6 +357,31 @@ export function viewOf(detail: ComputerDetail): ComputerView {
       why === "stuck" || why === "cannot_tell" || why === "busy" ? [{ folder, task, why }] : [],
     ),
   };
+}
+
+/** What every question says of what it allows. */
+const RUN_AS_YOU =
+  "Agents it gives work run as you on this computer, with your files and sign-ins, in the folders you choose, while Quadit is open.";
+
+/** The server's full origin and the workspace's slug, each on a line of its own: values the app checked, nothing a page worded. */
+function checked(origin: string, slug: string): string {
+  return `Server:\n${origin}\n\nWorkspace:\n${slug}`;
+}
+
+/**
+ * Takes back what the app keeps for servers no longer in it (`origins`
+ * are those that are): their setups' allowing, and the on switch when it
+ * is for one of them. True when the switch was taken back (the runner is
+ * then to be stopped).
+ */
+export function forgetServersGone(settings: Pick<Settings, "get" | "change">, origins: ReadonlySet<string>): boolean {
+  const gone = (key: string) => !origins.has(key.split(" ")[0] ?? "");
+  const { agentsAllowed, runnerOn } = settings.get();
+  const kept = agentsAllowed.filter((key) => !gone(key));
+  const off = runnerOn !== "" && gone(runnerOn);
+  if (kept.length !== agentsAllowed.length || off)
+    settings.change({ agentsAllowed: kept, ...(off ? { runnerOn: "" } : {}) });
+  return off;
 }
 
 /** Why a setup was not done: exit 3, a runner serves this computer; anything else, failed. */

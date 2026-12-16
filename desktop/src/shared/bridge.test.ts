@@ -177,7 +177,6 @@ describe("computerRequestOf", () => {
     kind: "setUp",
     workspace: W,
     slug: "acme",
-    workspaceName: "Acme",
     computer: C,
     name: "Ann's Mac",
     token: TOKEN,

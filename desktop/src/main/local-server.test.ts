@@ -43,7 +43,7 @@ function setUp(
     captureShortcut: true,
     lastCapture: null,
     localPort: options.port ?? null,
-    runnerOn: false,
+    runnerOn: "",
     agentsAllowed: [],
   };
   const addressed: Asked[] = [];

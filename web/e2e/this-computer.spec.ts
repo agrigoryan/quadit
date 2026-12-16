@@ -84,13 +84,8 @@ test("the card sets this computer up, ties a folder and removes it, and the toke
 
   // The page made the computer on the server and handed the app its token, which it shows nowhere.
   const setUp = await page.evaluate(() => window.computerStandIn.asked.find((r) => r.kind === "setUp"));
-  // Its workspace by slug and by name (another test may rename the workspace meanwhile).
-  expect(setUp).toMatchObject({
-    kind: "setUp",
-    slug: WORKSPACE.slug,
-    workspaceName: expect.any(String),
-    name: "Studio",
-  });
+  // Its workspace by slug, which the app's own question names.
+  expect(setUp).toMatchObject({ kind: "setUp", slug: WORKSPACE.slug, name: "Studio" });
   const token = setUp?.kind === "setUp" ? setUp.token : "";
   expect(token.length).toBeGreaterThan(20);
   await expect(page.getByText(token)).toHaveCount(0);

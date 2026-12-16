@@ -5,7 +5,11 @@
 // (local-server.ts):
 //
 //   - It runs only while the app does, started with the app when it was on
-//     when the app last ran. Its standard input is the app's: closing it is
+//     when the app last ran. It is on for one setup (server, workspace id,
+//     computer id: setupKey), and every start (with the app, after a
+//     failure, after another runner stopped) finds the setup on disk to be
+//     that one and allowed in the app's question (computer.ts); any other
+//     setup is off. Its standard input is the app's: closing it is
 //     how the app stops it, on every system, and if the app dies the input
 //     closes and it stops on its own. One that has not stopped in time is
 //     ended outright.
@@ -56,6 +60,21 @@ export interface RunnerParts {
 }
 
 /**
+ * A setup's key: its server's origin, its workspace's id and its computer's
+ * id. The on switch and the person's allowing are kept by it, so neither
+ * holds for any other setup.
+ */
+export function setupKey(setup: NonNullable<ComputerDetail["setup"]>): string {
+  let origin = "";
+  try {
+    origin = new URL(setup.server).origin;
+  } catch {
+    // Not an address: a key no server's origin matches.
+  }
+  return `${origin} ${setup.workspace.id} ${setup.computer.id}`;
+}
+
+/**
  * How long a runner told to stop is given before it is ended outright: its
  * own bound (internal/runner: each program stopped within 16 s, then its
  * last reports and ends sent within 15 s more), and a margin.
@@ -93,7 +112,7 @@ export class Runner {
     return () => this.listeners.delete(listener);
   }
 
-  /** At the app's start: starts the runner when it was on when the app last ran; else learns only the setup, for the panel. */
+  /** At the app's start: starts the runner when it was on when the app last ran (for the setup here: launch checks); else learns only the setup, for the panel. */
   startWithApp() {
     if (this.parts.settings.get().runnerOn) {
       this.start();
@@ -110,21 +129,26 @@ export class Runner {
     );
   }
 
-  /** Turns the agents on this computer on, for this start of the app and the next ones. */
-  turnOn() {
-    this.parts.settings.change({ runnerOn: true });
+  /**
+   * Turns the agents on this computer on for the setup `key` (setupKey),
+   * for this start of the app and the next ones; the person allowed that
+   * setup (computer.ts asks).
+   */
+  turnOn(key: string) {
+    this.parts.settings.change({ runnerOn: key });
     this.start();
   }
 
   /** Turns them off, for this start of the app and the next ones, and waits until the runner has stopped. */
   async turnOff() {
-    this.parts.settings.change({ runnerOn: false });
+    this.parts.settings.change({ runnerOn: "" });
     await this.stop();
   }
 
   /**
    * Sets this computer up as `computer`, which `server` made in the
-   * workspace `workspace` (quadit runner join), and turns it on. With
+   * workspace `workspace` (quadit runner join); turning it on is the
+   * caller's, once it has kept the person's allowing it. With
    * `replacing`, the setup it has (that computer) is forgotten first: on
    * its server too (of another workspace), or here only (`local`: removed
    * on its server already). The token is handed on, never kept.
@@ -140,10 +164,8 @@ export class Runner {
       if (!forgotten.ok) return forgotten;
     }
     // A join is refused while a runner serves this computer.
-    await this.stop();
-    const joined = await this.parts.cli.join(server, workspace, computer);
-    if (joined.ok) this.turnOn();
-    return joined;
+    await this.turnOff();
+    return this.parts.cli.join(server, workspace, computer);
   }
 
   /**
@@ -157,7 +179,7 @@ export class Runner {
     await this.turnOff();
     const done = await this.parts.cli.forget(computer, { local });
     if (!done.ok) {
-      if (wasOn) this.turnOn();
+      if (wasOn) this.turnOn(wasOn);
       return done;
     }
     this.setup = null;
@@ -224,7 +246,14 @@ export class Runner {
       this.setup = setup;
       if (!setup) {
         // Forgotten meanwhile (in a terminal): nothing to serve.
-        this.parts.settings.change({ runnerOn: false });
+        this.parts.settings.change({ runnerOn: "" });
+        this.set({ state: "off" });
+        return;
+      }
+      // On for another setup than the one here (set up again in a terminal), or one not allowed: off.
+      const key = setupKey(setup);
+      const { runnerOn, agentsAllowed } = this.parts.settings.get();
+      if (runnerOn !== key || !agentsAllowed.includes(key)) {
         this.set({ state: "off" });
         return;
       }

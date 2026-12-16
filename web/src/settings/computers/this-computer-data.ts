@@ -9,7 +9,6 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { api, workspacePath } from "@/data/api";
 import { inWorkspace, queryClient } from "@/data/query";
 import { useSlug, useWorkspaceId } from "@/data/selectors";
-import { useStore } from "@/data/store";
 import { t } from "@/lib/i18n";
 import type { ComputerAnswer, ComputerFailure, ComputerRequest, ComputerStatus } from "@/types/desktop";
 import type { Runner } from "@/types/runners";
@@ -126,7 +125,6 @@ export function useComputerActions() {
 export function useSetUpThisComputer() {
   const slug = useSlug();
   const workspace = useWorkspaceId();
-  const workspaceName = useStore((s) => s.workspace?.name ?? slug);
   const asking = useAsk();
   return useMutation({
     mutationFn: async (name: string) => {
@@ -136,7 +134,6 @@ export function useSetUpThisComputer() {
           kind: "setUp",
           workspace,
           slug,
-          workspaceName,
           computer: made.runner.id,
           name: made.runner.name,
           token: made.token,
