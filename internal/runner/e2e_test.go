@@ -299,3 +299,24 @@ func TestE2EARunnerKilledWhileAProgramRunsStopsTheSurvivorOnRestart(t *testing.T
 		t.Fatalf("a reply to the interrupted run: %+v", page.Comments)
 	}
 }
+
+// The same, with the server's limits and the runner's times as they come:
+// nothing raised, nothing shortened.
+func TestE2EAnAssignedTaskIsWorkedAndRepliedToWithEverythingAsItComes(t *testing.T) {
+	e := newE2EOn(t, startServer(t, false), []string{"SVA"}, map[string]string{"builder": "claude"})
+	e.play(steps("Added hello to the readme."))
+	mac := e.computer("Test Mac", "3f9c0a7d5e21b864", "SVA")
+	defaults := defaultTimings()
+	mac.times = &defaults
+	mac.serve()
+	key := e.rs.task("SVA", "Add hello to the readme")
+	e.rs.assign(key, "builder")
+	e.rs.waitFor("the run done", func() bool { return e.rs.runOf(key).State == StateDone })
+	page := e.rs.page(key)
+	if len(page.Runs) != 1 || len(page.Comments) != 1 || page.Comments[0].Body != "Added hello to the readme." || page.Comments[0].AuthorID != page.Task.AssigneeID {
+		t.Fatalf("the run %+v, the reply %+v", page.Runs, page.Comments)
+	}
+	if err := mac.stop(); err != nil {
+		t.Fatal(err)
+	}
+}

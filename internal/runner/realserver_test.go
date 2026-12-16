@@ -38,6 +38,9 @@ type realServer struct {
 	// its handler begins (handled.entered), sees its caller leave or its
 	// own end (noticed) and ends (exited). Under mu.
 	handled *handlerSeen
+	// poll is how often waitFor looks: a server of the default limits is
+	// looked at less often.
+	poll time.Duration
 }
 
 // handlerSeen is what a test sees of the handlers of the requests to the
@@ -95,9 +98,13 @@ func within5(t *testing.T, ch <-chan struct{}, what string) {
 const ws = "/api/v1/w/games"
 
 // startRealServer starts the server and sets the install up.
-func startRealServer(t *testing.T) *realServer {
+func startRealServer(t *testing.T) *realServer { return startServer(t, true) }
+
+// startServer starts the real server, with the API's limit raised for
+// tests that poll, or (raise false) as it comes, its limits its own.
+func startServer(t *testing.T, raise bool) *realServer {
 	t.Helper()
-	rs := &realServer{t: t}
+	rs := &realServer{t: t, poll: 50 * time.Millisecond}
 	dir := t.TempDir()
 	files, err := blob.NewDisk(dir + "/files")
 	if err != nil {
@@ -129,7 +136,11 @@ func startRealServer(t *testing.T) *realServer {
 	rs.do(browser, "", "POST", "/api/v1/auth/setup", map[string]any{"name": "Aram", "email": "owner@example.com",
 		"password": "correct-horse-battery", "workspace_name": "Games"}, 201, nil)
 	rs.do(browser, "", "DELETE", ws+"/samples", nil, 204, nil)
-	rs.do(browser, "", "PUT", "/api/v1/admin/settings/limits.api_per_minute", 1_000_000, 200, nil) // a test polls
+	if raise {
+		rs.do(browser, "", "PUT", "/api/v1/admin/settings/limits.api_per_minute", 1_000_000, 200, nil) // a test polls
+	} else {
+		rs.poll = time.Second // within the default limit, beside the runner's own calls
+	}
 	var tok struct{ Token string }
 	rs.do(browser, "", "POST", ws+"/tokens", map[string]any{"name": "tests"}, 201, &tok)
 	rs.owner = tok.Token

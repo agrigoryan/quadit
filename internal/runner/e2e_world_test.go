@@ -40,11 +40,17 @@ type e2e struct {
 // each) and the agents given (handle: program).
 func newE2E(t *testing.T, projects []string, agents map[string]string) *e2e {
 	t.Helper()
+	return newE2EOn(t, startRealServer(t), projects, agents)
+}
+
+// newE2EOn is newE2E on the real server given.
+func newE2EOn(t *testing.T, rs *realServer, projects []string, agents map[string]string) *e2e {
+	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &e2e{t: t, rs: startRealServer(t), root: root, bin: filepath.Join(root, "bin"), folders: map[string]string{}, ids: map[string]string{},
+	e := &e2e{t: t, rs: rs, root: root, bin: filepath.Join(root, "bin"), folders: map[string]string{}, ids: map[string]string{},
 		scripts: filepath.Join(root, "scripts.json"), record: filepath.Join(root, "record.jsonl"), home: filepath.Join(root, "home")}
 	exe, err := os.Executable()
 	if err != nil {
@@ -365,6 +371,6 @@ func (rs *realServer) waitFor(what string, ok func() bool) {
 		if time.Now().After(deadline) {
 			rs.t.Fatalf("no %s", what)
 		}
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(rs.poll)
 	}
 }
