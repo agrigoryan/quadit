@@ -45,6 +45,16 @@ func newSite(t *testing.T, st store.Store) *site {
 // loopback is this machine's addresses, in IPv4 and IPv6.
 var loopback = []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("::1/128")}
 
+// secondServer starts another server of newSite's install on the same
+// store, as after a restart: it has read nothing yet. It reaches the
+// loopback as newSite's does: the servers of one install share the work
+// waiting in the database, webhook deliveries among it, and either may
+// take a piece of it.
+func secondServer(t *testing.T, st store.Store) *site {
+	t.Helper()
+	return startSite(t, st, nil, func(cfg *server.Config) { cfg.PrivateNetworks = loopback })
+}
+
 // newSiteWithFiles is newSite keeping its files in files.
 func newSiteWithFiles(t *testing.T, st store.Store, files blob.Store) *site {
 	t.Helper()

@@ -19,10 +19,8 @@ import (
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/auth"
-	"github.com/agrigoryan/quadit/internal/blob"
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/id"
-	"github.com/agrigoryan/quadit/internal/server"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
@@ -60,26 +58,6 @@ func (s *site) ownerID(t *testing.T) string {
 	}
 	s.call(t, s.owner, "", "GET", "/api/v1/auth/me", nil, 200, &me)
 	return me.User.ID
-}
-
-// secondServer starts another server on the same store, as after a restart:
-// it has read nothing yet.
-func secondServer(t *testing.T, st store.Store) *site {
-	t.Helper()
-	dir := t.TempDir()
-	files, err := blob.NewDisk(dir + "/files")
-	if err != nil {
-		t.Fatal(err)
-	}
-	sealer, _ := auth.NewSealer([]byte("a test secret, long enough"))
-	hs, base := localhostServer(t)
-	ctx, stop := context.WithCancel(context.Background())
-	srv := server.New(ctx, server.Config{DataDir: dir, BaseURL: base, Version: "test"}, st, files, sealer)
-	hs.Config.Handler = srv.Handler()
-	hs.Start()
-	wait := runServer(ctx, srv)
-	t.Cleanup(func() { stop(); wait(); hs.Close() })
-	return &site{url: base, dir: dir, srv: srv}
 }
 
 func TestSignInIsRefusedWhenAttemptsCannotBeCounted(t *testing.T) {
