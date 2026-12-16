@@ -27,6 +27,7 @@ const api: PagesApi = {
   controlLocalServer: call("controlLocalServer"),
   showLocalServerFiles: call("showLocalServerFiles"),
   summaries: call("summaries"),
+  agentsHere: call("agentsHere"),
   openPath: call("openPath"),
   act: call("act"),
   fitPanel: call("fitPanel"),

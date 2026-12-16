@@ -96,6 +96,14 @@ describe("Runner", () => {
     expect(on.runner.view().state).toBe("serving");
   });
 
+  it("off at the app's start, learns only its setup, for the panel", async () => {
+    const made = setUp({ on: false });
+    made.runner.startWithApp();
+    await made.clock.advance(0);
+    expect(made.runner.view()).toEqual({ state: "off", reason: "", log: [], setup: SETUP });
+    expect(made.said).toEqual([]);
+  });
+
   it("never starts on a computer that is not set up, which serve would set up with a person's login", async () => {
     const made = setUp({ on: true, setUp: false });
     made.runner.startWithApp();

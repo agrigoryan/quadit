@@ -90,9 +90,21 @@ export class Runner {
     return () => this.listeners.delete(listener);
   }
 
-  /** At the app's start: starts the runner when it was on when the app last ran. */
+  /** At the app's start: starts the runner when it was on when the app last ran; else learns only the setup, for the panel. */
   startWithApp() {
-    if (this.parts.settings.get().runnerOn) this.start();
+    if (this.parts.settings.get().runnerOn) {
+      this.start();
+      return;
+    }
+    const generation = this.generation;
+    this.parts.cli.status().then(
+      ({ setup }) => {
+        if (generation !== this.generation) return;
+        this.setup = setup;
+        for (const listener of this.listeners) listener();
+      },
+      () => {},
+    );
   }
 
   /** Turns the agents on this computer on, for this start of the app and the next ones. */

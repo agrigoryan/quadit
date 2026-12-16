@@ -3,7 +3,7 @@
 // capture) may ask of the app, through the preload src/preload/pages.ts. The server's
 // web pages never see this: they get only the bridge of the contract.
 
-import type { DesktopOutcome, DesktopSummary } from "@/shared/bridge";
+import type { ComputerState, DesktopOutcome, DesktopSummary } from "@/shared/bridge";
 
 export interface ServerView {
   id: string;
@@ -126,6 +126,8 @@ export interface PagesApi {
 
   /** The workspaces the server windows show now. */
   summaries(): Promise<SummaryView[]>;
+  /** The agents on this computer, for the panel's line: null when this computer is not set up, or for a server the app does not list. */
+  agentsHere(): Promise<AgentsHereView | null>;
   /** Opens a server's window at `path`, a page of its web app. */
   openPath(serverId: string, path: string): Promise<void>;
   /** The panel's button on a decision waiting on the person, or on a run (Stop): carried out by the workspace's own page. */
@@ -162,6 +164,18 @@ export interface PagesApi {
   closeFind(): Promise<void>;
   /** Calls `listener` with what the app tells the find bar this page is. */
   onFind(listener: (news: FindNews) => void): void;
+}
+
+/**
+ * The agents on this computer as the app's own runner has them
+ * (main/runner.ts): the server and workspace they serve, and its state.
+ */
+export interface AgentsHereView {
+  serverId: string;
+  /** The workspace's slug and name. */
+  slug: string;
+  workspace: string;
+  state: ComputerState;
 }
 
 /**

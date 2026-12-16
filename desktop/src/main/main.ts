@@ -232,7 +232,15 @@ function start() {
   });
   const finds = new FindBars({ pages, windows });
   const capture = new Capture(pages, settings, requests);
-  const panel = new Panel(pages, requests, { openCapture: () => capture.toggle() });
+  const panel = new Panel(pages, requests, {
+    openCapture: () => capture.toggle(),
+    agentsHere: () => {
+      const { state, setup } = runner.view();
+      const server = setup ? store.byOrigin(originOf(setup.server)) : undefined;
+      if (!setup || !server) return null;
+      return { serverId: server.id, slug: setup.workspace.slug, workspace: setup.workspace.name, state };
+    },
+  });
   const setup = new Setup({
     pages,
     settings,
@@ -443,6 +451,15 @@ function bundledQuadit(): string | null {
 /** Where the packaging puts quadit in the app's resources (electron-builder.config.cjs). */
 function packagedQuadit(): string {
   return join(process.resourcesPath, "bin", process.platform === "win32" ? "quadit.exe" : "quadit");
+}
+
+/** The origin of an address; "" for one that is not an address. */
+function originOf(address: string): string {
+  try {
+    return new URL(address).origin;
+  } catch {
+    return "";
+  }
 }
 
 /** Whether to quit all the same, with `working` agents working on this computer. */
