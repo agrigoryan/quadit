@@ -89,8 +89,11 @@ var helpTopics = map[string]string{
   runner remove PROJECT        no folder for PROJECT here any more (the folder itself is left)
   runner serve [--name NAME]   serve until stopped (Ctrl-C): take the runs of agents you gave work,
                                start Claude Code or Codex for each in its project's folder, report
-                               back. Stopping ends each run as interrupted. Exit 3: another runner
-                               serves this computer already
+                               back. Stopping ends each run as interrupted. A program whose run
+                               the server took no renewal of for five minutes is stopped; the
+                               server keeps such a run ten minutes before it gives it up, so that
+                               two programs never work one task. Exit 3: another runner serves
+                               this computer already
   runner status                this computer: online, paused, its folders, the programs found and
                                whether they are signed in, the runs open now
   runner pause | resume        take no new runs (those running go on), and take them again
