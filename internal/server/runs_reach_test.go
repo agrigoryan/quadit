@@ -277,13 +277,34 @@ func TestARunTokenReadsOnlyAMembersRows(t *testing.T) {
 	}
 	refused(f.beaToken, "comment.create", M{"task": f.opsKey, "body": "into OPS"})
 
-	// The run's claim lapses and another claim takes it: the old token is
-	// done, the new one works.
+	// The run's computer goes and another computer claims the run again:
+	// the first claim's token is done, the new one works.
 	old := f.ownerToken
-	s.call(t, nil, f.ownerComputer, "POST", w+"/runner/runs/"+f.ownerRun.Claim.Run.ID+"/end",
-		M{"id": id.New(), "claim_id": f.ownerRun.Claim.Run.ClaimID, "state": "failed", "reason": "usage_limit"}, 200, nil)
+	s.call(t, s.owner, "", "DELETE", w+"/runners/"+s.computers(t, s.owner, "")["Computer 0123"].ID, nil, 200, nil)
+	again := s.claimRun(t, s.readyComputer(t, s.owner, "2222222222222222", "SVA", "OPS"), 0)
+	if again == nil || again.Claim.Run.ID != f.ownerRun.Claim.Run.ID {
+		t.Fatalf("the run claimed again: %+v", again)
+	}
 	if status, _ := s.send(t, nil, old, "GET", w+"/me"); status != 401 && status != 403 {
-		t.Errorf("an ended claim's token still reads: %d", status)
+		t.Errorf("the first claim's token still reads after the run was claimed again: %d", status)
+	}
+	if status, body := s.send(t, nil, again.Claim.Token, "GET", w+"/me"); status != 200 {
+		t.Errorf("the new claim's token: %d %.200s", status, body)
+	}
+}
+
+// TestARunReadsOnlyTheMemoryPagesItMaySee: an agent's memory, read in a
+// run for Bea, holds only the pages she may see.
+func TestARunReadsOnlyTheMemoryPagesItMaySee(t *testing.T) {
+	t.Parallel()
+	f := newRunFixture(t)
+	s := f.s
+	root := s.change(t, s.owner, "", "doc.create", M{"title": "Alpha's memory", "memory_of": "@alpha"})["ref"].(string)
+	s.change(t, s.owner, "", "doc.create", M{"title": "Rotating the hidden keys", "parent": root, "project": "OPS", "markdown": "Rotate them monthly.\n"})
+	s.change(t, s.owner, "", "doc.create", M{"title": "Drawing bosses", "parent": root, "markdown": "Big shapes first.\n"})
+	_, body := s.send(t, nil, f.beaToken, "GET", w+"/memory?agent=@alpha")
+	if strings.Contains(body, "hidden keys") || strings.Contains(body, "monthly") || !strings.Contains(body, "Drawing bosses") {
+		t.Fatalf("an agent's memory read in Bea's run: %.400s", body)
 	}
 }
 

@@ -549,8 +549,8 @@ func (x *c) memoryAgent() (core.Member, error) {
 	return agent, nil
 }
 
-// handleShowAgentMemory returns an agent's notes: every page under its memory root, as
-// Markdown. It is what an agent reads to pick up where it left off.
+// handleShowAgentMemory returns an agent's notes: every page under its
+// memory root that the caller may see, as Markdown. It is what an agent reads to pick up where it left off.
 func (s *Server) handleShowAgentMemory(x *c) error {
 	agent, err := x.memoryAgent()
 	if err != nil {
@@ -578,7 +578,9 @@ func (s *Server) handleShowAgentMemory(x *c) error {
 	}
 	var out []page
 	for _, doc := range pages {
-		if doc.ID == root.ID {
+		// Each page is the caller's to read or not, as anywhere else: one
+		// of a project out of reach, or private, is left out.
+		if doc.ID == root.ID || !x.canSeeDoc(doc) {
 			continue
 		}
 		var blocks []core.Block
