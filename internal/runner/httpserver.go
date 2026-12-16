@@ -5,11 +5,13 @@ package runner
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -48,16 +50,23 @@ func refusedAs(err error, status int, reason string) bool {
 	return errors.As(err, &r) && r.Status == status && r.Reason == reason
 }
 
-func (e *RefusedError) Error() string { return "the server refused it: " + e.Message }
+func (e *RefusedError) Error() string {
+	return fmt.Sprintf("the server refused it (%d): %s", e.Status, e.Message)
+}
+
+// errBadAnswer is a success that is not the answer the route gives (a
+// page of a proxy or of a sign-in, an empty body, a field missing): a
+// passing failure, tried again, never taken for the server's word.
+var errBadAnswer = errors.New("the answer is not the one this route of Quadit gives")
 
 // callWithin is how long a call may take; a long poll (a claim, a watch)
 // that much longer than its wait.
 const callWithin = 30 * time.Second
 
-// call sends body (nil: none) to path, for within at most, and reads the
-// answer into out (nil: not read); judge says what an answer that is not
-// a success means.
-func (s *httpServer) call(ctx context.Context, within time.Duration, method, path string, query url.Values, body, out any) error {
+// call sends body (nil: none) to path, for within at most. A success must
+// be a 200 with a JSON body that take reads as the route's answer; judge
+// says what an answer that is not a success means.
+func (s *httpServer) call(ctx context.Context, within time.Duration, method, path string, query url.Values, body any, take func(raw []byte) error) error {
 	ctx, cancel := context.WithTimeout(ctx, within)
 	defer cancel()
 	var rd io.Reader
@@ -97,10 +106,15 @@ func (s *httpServer) call(ctx context.Context, within time.Duration, method, pat
 		return fmt.Errorf("the server's answer is larger than %d bytes; it was not taken", maxAnswer)
 	}
 	if resp.StatusCode/100 == 2 {
-		if out != nil && resp.StatusCode != http.StatusNoContent && len(bytes.TrimSpace(raw)) > 0 {
-			if err := json.Unmarshal(raw, out); err != nil {
-				return fmt.Errorf("the server's answer could not be read: %w", err)
-			}
+		media, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+		switch {
+		case resp.StatusCode != http.StatusOK:
+			return fmt.Errorf("%w: %s", errBadAnswer, resp.Status)
+		case media != "application/json":
+			return fmt.Errorf("%w: %s, not JSON", errBadAnswer, cmp.Or(media, "no type"))
+		}
+		if err := take(raw); err != nil {
+			return fmt.Errorf("%w: %w", errBadAnswer, err)
 		}
 		return nil
 	}
@@ -111,8 +125,38 @@ func (s *httpServer) call(ctx context.Context, within time.Duration, method, pat
 			Reason  string `json:"reason"`
 		} `json:"error"`
 	}
-	_ = json.Unmarshal(raw, &e) // an answer of another form: its status says enough
+	if json.Unmarshal(raw, &e) != nil || e.Error.Code == "" || e.Error.Message == "" {
+		// An answer of another form: its status says enough, and no reason
+		// is believed from it.
+		return judge(resp.StatusCode, resp.Status, "", "")
+	}
 	return judge(resp.StatusCode, resp.Status, e.Error.Reason, e.Error.Message)
+}
+
+// decodeAnswer reads raw into out: a JSON object, nothing after it.
+func decodeAnswer(raw []byte, out any) error {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if err := dec.Decode(out); err != nil {
+		return err
+	}
+	if dec.More() {
+		return errors.New("more than one value")
+	}
+	return nil
+}
+
+// okAnswer is a report's answer: {"ok":true}.
+func okAnswer(raw []byte) error {
+	var out struct {
+		OK *bool `json:"ok"`
+	}
+	if err := decodeAnswer(raw, &out); err != nil {
+		return err
+	}
+	if out.OK == nil || !*out.OK {
+		return errors.New(`no "ok": true`)
+	}
+	return nil
 }
 
 // maxAnswer is the most bytes of an answer read: a larger one is refused
@@ -132,7 +176,7 @@ func judge(code int, status, reason, message string) error {
 		message = status
 	}
 	switch {
-	case reason == "computer_gone":
+	case reason == "computer_gone" && (code == http.StatusUnauthorized || code == http.StatusForbidden):
 		return fmt.Errorf("%w (%w): %s", ErrComputerGone, ErrNotYours, message)
 	case code == http.StatusConflict && reason == "claim_lost":
 		return fmt.Errorf("%w: %s", ErrNotYours, message)
@@ -151,58 +195,122 @@ func judge(code int, status, reason, message string) error {
 
 func (s *httpServer) Register(ctx context.Context, r Registration) (Computer, error) {
 	var out struct {
-		Runner Computer `json:"runner"`
+		Runner *Computer `json:"runner"`
 	}
-	err := s.call(ctx, s.within, http.MethodPut, "", nil, r, &out)
-	return out.Runner, err
+	err := s.call(ctx, s.within, http.MethodPut, "", nil, r, func(raw []byte) error {
+		if err := decodeAnswer(raw, &out); err != nil {
+			return err
+		}
+		if out.Runner == nil || out.Runner.ID == "" {
+			return errors.New(`no "runner" with its id`)
+		}
+		return nil
+	})
+	if err != nil {
+		return Computer{}, err
+	}
+	return *out.Runner, nil
 }
 
 func (s *httpServer) SetFolder(ctx context.Context, project, label string) (Folder, error) {
 	var out struct {
-		Folder Folder `json:"folder"`
+		Folder *Folder `json:"folder"`
 	}
-	err := s.call(ctx, s.within, http.MethodPut, "/folders/"+url.PathEscape(project), nil, map[string]string{"label": label, "mode": "in_place"}, &out)
-	return out.Folder, err
+	err := s.call(ctx, s.within, http.MethodPut, "/folders/"+url.PathEscape(project), nil, map[string]string{"label": label, "mode": "in_place"}, func(raw []byte) error {
+		if err := decodeAnswer(raw, &out); err != nil {
+			return err
+		}
+		if out.Folder == nil || out.Folder.ProjectID == "" {
+			return errors.New(`no "folder" with its project`)
+		}
+		return nil
+	})
+	if err != nil {
+		return Folder{}, err
+	}
+	return *out.Folder, nil
 }
 
 func (s *httpServer) RemoveFolder(ctx context.Context, project string) error {
-	err := s.call(ctx, s.within, http.MethodDelete, "/folders/"+url.PathEscape(project), nil, nil, nil)
-	return err
+	return s.call(ctx, s.within, http.MethodDelete, "/folders/"+url.PathEscape(project), nil, nil, okAnswer)
 }
 
 func (s *httpServer) Claim(ctx context.Context, wait time.Duration) (*Claim, error) {
-	var out struct {
-		Claim *Claim `json:"claim"`
-	}
+	var claim *Claim
 	// No body: the server notices a caller that left only once the body
 	// was read, and a claim given up would take a run for no one.
-	err := s.call(ctx, wait+s.within, http.MethodPost, "/claim", url.Values{"wait": {seconds(wait)}}, nil, &out)
-	if err != nil || out.Claim == nil || out.Claim.Run.ID == "" {
+	err := s.call(ctx, wait+s.within, http.MethodPost, "/claim", url.Values{"wait": {seconds(wait)}}, nil, func(raw []byte) error {
+		var out map[string]json.RawMessage
+		if err := decodeAnswer(raw, &out); err != nil {
+			return err
+		}
+		field, ok := out["claim"]
+		switch {
+		case !ok:
+			return errors.New(`no "claim"`)
+		case bytes.Equal(bytes.TrimSpace(field), []byte("null")):
+			return nil // nothing to claim
+		}
+		var c Claim
+		if err := decodeAnswer(field, &c); err != nil {
+			return err
+		}
+		if c.Run.ID == "" || c.Run.ClaimID == "" || c.Run.LeaseMS <= 0 || c.Run.AcceptMS <= 0 || c.Agent.Program == "" || c.Task.Key == "" || c.Task.ProjectID == "" {
+			return errors.New("a claim without its run, claim, lease, time to start, program or task")
+		}
+		claim = &c
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
-	return out.Claim, nil
+	return claim, nil
 }
 
 func (s *httpServer) Renew(ctx context.Context, run, claim string) (time.Duration, error) {
 	var out struct {
-		LeaseMS int64 `json:"lease_ms"`
+		ClaimedUntil *int64 `json:"claimed_until"`
+		LeaseMS      *int64 `json:"lease_ms"`
 	}
-	err := s.call(ctx, s.within, http.MethodPost, "/runs/"+url.PathEscape(run)+"/renew", nil, map[string]string{"claim_id": claim}, &out)
-	if err != nil || out.LeaseMS <= 0 {
+	err := s.call(ctx, s.within, http.MethodPost, "/runs/"+url.PathEscape(run)+"/renew", nil, map[string]string{"claim_id": claim}, func(raw []byte) error {
+		if err := decodeAnswer(raw, &out); err != nil {
+			return err
+		}
+		if out.ClaimedUntil == nil || out.LeaseMS == nil || *out.LeaseMS <= 0 {
+			return errors.New(`no "claimed_until" and "lease_ms"`)
+		}
+		return nil
+	})
+	if err != nil {
 		return 0, err
 	}
-	return time.Duration(out.LeaseMS) * time.Millisecond, nil
+	return time.Duration(*out.LeaseMS) * time.Millisecond, nil
 }
 
 func (s *httpServer) Watch(ctx context.Context, run, claim string, wait time.Duration) (Watched, error) {
-	var w Watched
-	err := s.call(ctx, wait+s.within, http.MethodGet, "/runs/"+url.PathEscape(run)+"/watch", url.Values{"claim_id": {claim}, "wait": {seconds(wait)}}, nil, &w)
+	var out struct {
+		State *string `json:"state"`
+		Stop  *bool   `json:"stop"`
+	}
+	err := s.call(ctx, wait+s.within, http.MethodGet, "/runs/"+url.PathEscape(run)+"/watch", url.Values{"claim_id": {claim}, "wait": {seconds(wait)}}, nil, func(raw []byte) error {
+		if err := decodeAnswer(raw, &out); err != nil {
+			return err
+		}
+		if out.State == nil || *out.State == "" || out.Stop == nil {
+			return errors.New(`no "state" and "stop"`)
+		}
+		return nil
+	})
+	if err != nil {
+		return Watched{}, err
+	}
+	w := Watched{State: *out.State, Stop: *out.Stop}
 	switch w.State {
-	case "", "requested", "claimed", "running":
+	case "requested", "claimed", "running":
 	default:
 		w.Ended = true
 	}
-	return w, err
+	return w, nil
 }
 
 func (s *httpServer) Accept(ctx context.Context, run, claim string, a Accepted) error {
@@ -228,8 +336,7 @@ func (s *httpServer) report(ctx context.Context, run, what, claim string, body a
 		return err
 	}
 	fields["claim_id"] = claim
-	err = s.call(ctx, s.within, http.MethodPost, "/runs/"+url.PathEscape(run)+"/"+what, nil, fields, nil)
-	return err
+	return s.call(ctx, s.within, http.MethodPost, "/runs/"+url.PathEscape(run)+"/"+what, nil, fields, okAnswer)
 }
 
 // seconds is a wait as the routes take it: whole seconds.

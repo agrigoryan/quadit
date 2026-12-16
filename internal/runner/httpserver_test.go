@@ -35,7 +35,7 @@ func testHTTP(t *testing.T, answers map[string]func(w http.ResponseWriter)) (Ser
 			answer(w)
 			return
 		}
-		_, _ = io.WriteString(w, `{}`)
+		answer(200, `{"ok":true}`)(w)
 	}))
 	t.Cleanup(ts.Close)
 	return NewHTTPServer(ts.URL+"/", "qrunner_secret", ts.Client()), func() []recorded {
@@ -59,7 +59,7 @@ func TestTheHTTPServerCallsTheComputersOwnRoutes(t *testing.T) {
 		"PUT " + base:                  answer(200, `{"runner":{"id":"c1","name":"Mac","parallel":3,"paused":false,"folders":[{"project_id":"p1","project_key":"SVA","label":"~/game","mode":"in_place"}]}}`),
 		"PUT " + base + "/folders/SVA": answer(200, `{"folder":{"project_id":"p1","project_key":"SVA","label":"~/game","mode":"in_place"}}`),
 		"POST " + base + "/claim": answer(200, `{"claim":{"run":{"id":"r1","attempt":1,"claim_id":"k1","claimed_until":1,"lease_ms":45000,"accept_ms":600000},"token":"qrun_x","agent":{"handle":"builder","program":"claude"},
-			"task":{"key":"SVA-1","project":"SVA"},"folder":"~/game","asked_by":"bea","conversation":{"native_session":"s1","resume":true},"items":[{"id":"i1","seq":4,"type":"comment","author":"bea","text":"go"}]}}`),
+			"task":{"key":"SVA-1","project":"SVA","project_id":"p1"},"folder":"~/game","asked_by":"bea","conversation":{"native_session":"s1","resume":true},"items":[{"id":"i1","seq":4,"type":"comment","author":"bea","text":"go"}]}}`),
 		"GET " + base + "/runs/r1/watch":  answer(200, `{"state":"running","stop":true}`),
 		"POST " + base + "/runs/r1/renew": answer(200, `{"claimed_until":1765900845000,"lease_ms":45000}`),
 	})
@@ -186,6 +186,92 @@ func TestTheHTTPServerTellsTheComputerGoneFromNoLongerYoursFromAwayAndRefused(t 
 	away := NewHTTPServer("http://127.0.0.1:1", "t", nil)
 	if _, err := away.Renew(ctx, "r1", "k"); err == nil || errors.Is(err, ErrNotYours) || refused(err) {
 		t.Fatalf("a server away: %v", err)
+	}
+}
+
+// Every success must be the answer its route gives: anything else (a
+// page, nothing, an empty object, ok false, another type) is a passing
+// failure, never the server's word.
+func TestASuccessThatIsNotTheRoutesAnswerIsAPassingFailure(t *testing.T) {
+	const base = "/api/v1/w/-/runner"
+	bad := map[string]func(http.ResponseWriter){
+		"an HTML page": func(w http.ResponseWriter) {
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = io.WriteString(w, "<html>Sign in to the network</html>")
+		},
+		"nothing":         answer(200, ``),
+		"no content":      func(w http.ResponseWriter) { w.WriteHeader(http.StatusNoContent) },
+		"another success": answer(201, `{"ok":true}`),
+		"an empty object": answer(200, `{}`),
+		"null":            answer(200, `null`),
+		"ok false":        answer(200, `{"ok":false}`),
+		"JSON not said so": func(w http.ResponseWriter) {
+			_, _ = io.WriteString(w, `{"ok":true,"claim":null,"state":"running","stop":false}`)
+		},
+		"broken JSON": answer(200, `{"ok":tru`),
+		"two values":  answer(200, `{"ok":true}{"ok":true}`),
+	}
+	for name, give := range bad {
+		srv, _ := testHTTP(t, map[string]func(http.ResponseWriter){
+			"PUT " + base: give, "PUT " + base + "/folders/p1": give, "DELETE " + base + "/folders/p1": give, "POST " + base + "/claim": give,
+			"POST " + base + "/runs/r1/renew": give, "GET " + base + "/runs/r1/watch": give,
+			"POST " + base + "/runs/r1/accept": give, "POST " + base + "/runs/r1/steps": give, "POST " + base + "/runs/r1/end": give,
+		})
+		ctx := t.Context()
+		calls := map[string]func() error{
+			"register": func() error { _, err := srv.Register(ctx, Registration{}); return err },
+			"folder":   func() error { _, err := srv.SetFolder(ctx, "p1", "~/x"); return err },
+			"remove":   func() error { return srv.RemoveFolder(ctx, "p1") },
+			"claim":    func() error { _, err := srv.Claim(ctx, 0); return err },
+			"renew":    func() error { _, err := srv.Renew(ctx, "r1", "k"); return err },
+			"watch":    func() error { _, err := srv.Watch(ctx, "r1", "k", 0); return err },
+			"accept":   func() error { return srv.Accept(ctx, "r1", "k", Accepted{}) },
+			"steps":    func() error { return srv.Steps(ctx, "r1", "k", StepBatch{}) },
+			"end":      func() error { return srv.End(ctx, "r1", "k", Ended{}) },
+		}
+		for call, do := range calls {
+			if name == "null" && call == "claim" {
+				continue // {"claim":null} is nothing to claim; a bare null is checked below
+			}
+			if err := do(); !errors.Is(err, errBadAnswer) || refused(err) || errors.Is(err, ErrNotYours) {
+				t.Errorf("%s answered to %s: %v", name, call, err)
+			}
+		}
+	}
+	srv, _ := testHTTP(t, map[string]func(http.ResponseWriter){
+		"POST " + base + "/claim":         answer(200, `{"claim":{"run":{"id":"r1"}}}`),
+		"POST " + base + "/runs/r1/renew": answer(200, `{"lease_ms":45000}`),
+		"GET " + base + "/runs/r1/watch":  answer(200, `{"stop":false}`),
+	})
+	if c, err := srv.Claim(t.Context(), 0); c != nil || !errors.Is(err, errBadAnswer) {
+		t.Fatalf("a claim without its fields: %+v, %v", c, err)
+	}
+	if _, err := srv.Renew(t.Context(), "r1", "k"); !errors.Is(err, errBadAnswer) {
+		t.Fatalf("a renewal without claimed_until: %v", err)
+	}
+	if _, err := srv.Watch(t.Context(), "r1", "k", 0); !errors.Is(err, errBadAnswer) {
+		t.Fatalf("a watch without its state: %v", err)
+	}
+}
+
+// computer_gone is believed only on a 401 or a 403 whose whole error
+// envelope was read.
+func TestTheComputerIsGoneOnlyByAWholeRefusalOfItsKey(t *testing.T) {
+	const runs = "/api/v1/w/-/runner/runs/"
+	srv, _ := testHTTP(t, map[string]func(http.ResponseWriter){
+		"POST " + runs + "r1/end": answer(409, `{"error":{"code":"conflict","reason":"computer_gone","message":"gone"}}`),
+		"POST " + runs + "r2/end": answer(500, `{"error":{"code":"internal","reason":"computer_gone","message":"gone"}}`),
+		"POST " + runs + "r3/end": answer(401, `{"error":{"reason":"computer_gone"}}`),
+		"POST " + runs + "r4/end": answer(403, `{"error":{"code":"forbidden","reason":"computer_gone","message":"gone"`),
+		"POST " + runs + "r5/end": answer(401, `{"error":{"code":"unauthorized","reason":"computer_gone","message":"this computer was removed"}}`),
+	})
+	for _, run := range []string{"r1", "r2", "r3", "r4"} {
+		if err := srv.End(t.Context(), run, "k", Ended{}); errors.Is(err, ErrComputerGone) {
+			t.Errorf("%s: %v", run, err)
+		}
+	}
+	if err := srv.End(t.Context(), "r5", "k", Ended{}); !errors.Is(err, ErrComputerGone) {
+		t.Fatalf("a whole refusal of the key: %v", err)
 	}
 }
 
