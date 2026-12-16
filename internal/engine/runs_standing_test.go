@@ -397,3 +397,30 @@ func TestAReplyNamesNobodyForGood(t *testing.T) {
 		}
 	})
 }
+
+// TestARunsReplyStaysAsSaid: a run's reply is not edited, by a later run of
+// the agent or the agent itself; it can still be resolved.
+func TestARunsReplyStaysAsSaid(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		alpha := w.agent("alpha")
+		comp := w.computer(w.owner.ID, "SVA")
+		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
+		w.finish(comp, w.claim(comp), "Drawn.")
+		var reply core.Comment
+		for _, cm := range w.commentsOn(key) {
+			if cm.RunID != "" {
+				reply = cm
+			}
+		}
+		w.do(w.owner.ID, "comment.create", M{"task": key, "body": "@alpha again"})
+		later := w.claim(comp)
+		if _, err := w.asRun(alpha, later.Run.ID, "comment.update", M{"id": reply.ID, "body": "Drawn, and better."}); err == nil {
+			t.Fatalf("a later run edited an earlier run's reply")
+		}
+		w.refused(engine.CodeForbidden, alpha, "comment.update", M{"id": reply.ID, "body": "Drawn, and better."})
+		w.do(w.owner.ID, "comment.update", M{"id": reply.ID, "resolved": true})
+	})
+}
