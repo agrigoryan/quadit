@@ -213,9 +213,9 @@ func TestUpgradesAnInstallFromBeforeGoose(t *testing.T) {
 	s := newTestServer(t)
 	ctx := context.Background()
 	latest := s.latest()
-	const was = 5
+	was := store.OldestSchema
 	if latest <= was {
-		t.Skip("no version after 5")
+		t.Skip("no version after the oldest this binary upgrades")
 	}
 	name := s.installBeforeGoose(was)
 	before := s.column(name, oldVersions)
@@ -265,9 +265,9 @@ func TestNothingChangesWhenTheCopyCannotBeMade(t *testing.T) {
 	s := newTestServer(t)
 	ctx := context.Background()
 	latest := s.latest()
-	const was = 5
+	was := store.OldestSchema
 	if latest <= was {
-		t.Skip("no version after 5")
+		t.Skip("no version after the oldest this binary upgrades")
 	}
 	name := s.installBeforeGoose(was)
 	before := s.column(name, oldVersions)

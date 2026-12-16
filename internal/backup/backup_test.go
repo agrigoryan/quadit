@@ -246,7 +246,7 @@ func TestRestoreOneTask(t *testing.T) {
 // TestRestoreKeepsWhatTheUpgradesRepaired: an archive made at the newest
 // version is not repaired again by a restore: a page under a private page
 // made everyone's on purpose stays everyone's. (An archive older than the
-// repairs, made before OldestSchema, is refused:
+// repairs, made before store.OldestSchema, is refused:
 // TestAnArchiveOfAnOlderQuaditIsRefusedBeforeAnythingIsWritten.)
 func TestRestoreKeepsWhatTheUpgradesRepaired(t *testing.T) {
 	ctx := context.Background()
@@ -482,7 +482,7 @@ func TestAnArchiveOfANewerQuaditIsRefusedBeforeAnythingIsWritten(t *testing.T) {
 }
 
 // TestAnArchiveOfAnOlderQuaditIsRefusedBeforeAnythingIsWritten: a full
-// restore of an archive made at a schema version before OldestSchema, or
+// restore of an archive made at a schema version before store.OldestSchema, or
 // of one that does not say its version, is refused before a row or a file
 // is written, with words that say an older Quadit made it.
 func TestAnArchiveOfAnOlderQuaditIsRefusedBeforeAnythingIsWritten(t *testing.T) {
@@ -500,7 +500,7 @@ func TestAnArchiveOfAnOlderQuaditIsRefusedBeforeAnythingIsWritten(t *testing.T) 
 			schema        int
 			version, says string
 		}{
-			{backup.OldestSchema - 1, "0.12.1", "Quadit 0.12.1"},
+			{store.OldestSchema - 1, "0.12.1", "Quadit 0.12.1"},
 			{7, "0.3.0", "Quadit 0.3.0"},
 			{-1, "", "does not say"},
 		} {
@@ -516,7 +516,7 @@ func TestAnArchiveOfAnOlderQuaditIsRefusedBeforeAnythingIsWritten(t *testing.T) 
 				t.Fatalf("the refused restore stored %d files (%v)", stored, err)
 			}
 		}
-		if _, err := backup.Restore(ctx, st, files, nil, bytes.NewReader(withSchema(t, archive.Bytes(), backup.OldestSchema, "test"))); err != nil {
+		if _, err := backup.Restore(ctx, st, files, nil, bytes.NewReader(withSchema(t, archive.Bytes(), store.OldestSchema, "test"))); err != nil {
 			t.Fatalf("an archive of the oldest schema this Quadit restores: %v", err)
 		}
 	})
@@ -689,7 +689,7 @@ func TestBringingOneItemBackChecksTheArchiveFirst(t *testing.T) {
 			t.Fatalf("the refused restore stored %d files", n-storedBefore)
 		}
 
-		older := withSchema(t, archive.Bytes(), backup.OldestSchema-1, "0.12.1")
+		older := withSchema(t, archive.Bytes(), store.OldestSchema-1, "0.12.1")
 		for _, it := range []backup.Item{task, {Workspace: "games", Kind: "doc", Ref: page}} {
 			_, err := backup.RestoreItem(ctx, e, files, bytes.NewReader(older), it)
 			if !errors.Is(err, backup.ErrOldArchive) || !strings.Contains(err.Error(), "Quadit 0.12.1") {

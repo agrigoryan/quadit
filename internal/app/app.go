@@ -91,7 +91,12 @@ func (o *Options) registerFlags(fs *flag.FlagSet) {
 	fs.StringVar(&o.DB, "db", envOr("QUADIT_DB", ""), "database: a SQLite file path or a postgres:// URL; default is quadit.sqlite in the data directory (QUADIT_DB)")
 }
 
-// Open opens the database and everything beside it.
+// comingFromOld is what to do with the data of Quadit 0.12 or earlier,
+// which this version neither upgrades nor restores (store.OldestSchema).
+const comingFromOld = `start with a fresh data folder and run "quadit import-old" with a backup made by that version`
+
+// Open opens the database and everything beside it. A database of Quadit
+// 0.12 or earlier is refused, saying what to do instead.
 func (o *Options) Open(ctx context.Context) (store.Store, *auth.Sealer, error) {
 	if err := os.MkdirAll(o.Data, 0o750); err != nil {
 		return nil, nil, err
@@ -106,6 +111,9 @@ func (o *Options) Open(ctx context.Context) (store.Store, *auth.Sealer, error) {
 			path = filepath.Join(o.Data, "quadit.sqlite")
 		}
 		st, err = sqlite.Open(ctx, path)
+	}
+	if errors.Is(err, store.ErrOldDatabase) {
+		return nil, nil, fmt.Errorf("%w: %s", err, comingFromOld)
 	}
 	if err != nil {
 		return nil, nil, err

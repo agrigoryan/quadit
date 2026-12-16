@@ -161,9 +161,9 @@ func TestTakesOverAnInstallFromBeforeGoose(t *testing.T) {
 func TestUpgradesAnInstallFromBeforeGoose(t *testing.T) {
 	ctx := context.Background()
 	latest := latestVersion(t)
-	const was = 5
+	was := store.OldestSchema
 	if latest <= was {
-		t.Skip("no version after 5")
+		t.Skip("no version after the oldest this binary upgrades")
 	}
 	path := installBeforeGoose(t, was)
 	before := column(t, path, oldVersions)

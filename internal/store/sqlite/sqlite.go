@@ -21,11 +21,13 @@ import (
 
 	_ "modernc.org/sqlite" // pure-Go driver: the binary needs no C toolchain
 
+	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/store/sqlstore"
 )
 
 // Open opens (and creates if missing) the database file at path and brings
-// its schema up to date.
+// its schema up to date. A database before store.OldestSchema is refused
+// (store.ErrOldDatabase), as it is.
 func Open(ctx context.Context, path string) (*sqlstore.Store, error) { return OpenAt(ctx, path, 0) }
 
 // Before names the copy of the database made before it was upgraded to a
@@ -191,6 +193,10 @@ func OpenAt(ctx context.Context, path string, upTo int) (*sqlstore.Store, error)
 	// A version that cannot be read here is reported by MigrateTo, which
 	// reads it again.
 	if cur, latest, err := st.Pending(ctx); err == nil && cur > 0 && cur < latest {
+		if upTo == 0 && cur < store.OldestSchema {
+			_ = db.Close() // the refusal is what matters
+			return nil, fmt.Errorf("sqlite: %s is at schema version %d: %w", path, cur, store.ErrOldDatabase)
+		}
 		if err := copyBeforeUpgrade(ctx, st, path, cur, latest); err != nil {
 			_ = db.Close() // the error that matters is the copy's
 			return nil, err

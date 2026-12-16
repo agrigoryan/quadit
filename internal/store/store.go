@@ -104,6 +104,18 @@ var ErrConflict = errors.New("conflict")
 // use at a time, where there is nobody else to hear from.
 var ErrNoListen = errors.New("this database does not carry news between servers")
 
+// OldestSchema is the oldest schema version of data this Quadit takes: a
+// database it upgrades, an archive it restores. Version 39 dropped what
+// the agents of before kept (listening, connect codes, helpers, the person
+// who answered for an agent); the data of Quadit 0.12 and earlier comes in
+// through quadit import-old instead.
+const OldestSchema = 39
+
+// ErrOldDatabase is the refusal to open a database at a schema version
+// before OldestSchema, which this Quadit does not upgrade. Nothing in it
+// is changed.
+var ErrOldDatabase = errors.New("this is from Quadit 0.12 or earlier")
+
 // Listener is a store that hears of writes made through other servers.
 type Listener interface {
 	Listen(ctx context.Context, each func(workspaceID string, seq int64)) error

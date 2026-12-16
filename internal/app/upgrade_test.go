@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -27,20 +28,20 @@ import (
 	"github.com/agrigoryan/quadit/internal/store/sqlite"
 )
 
-// releasedVersion is the schema version of the last release, the one
-// installs are upgraded from.
-const releasedVersion = 13
+// releasedVersion is the schema version installs are upgraded from in
+// these tests: the oldest this binary upgrades. An older one is refused
+// (TestADataFolderOfQuadit012IsRefused).
+const releasedVersion = store.OldestSchema
 
-// TestAnInstallOfTheLastReleaseIsUpgradedAndKeepsWorking takes a database
-// as the last release left it, written row by row in that release's
-// columns (a person with a password, a session from before sessions said
-// how they signed in, an invitation from before invitations had a scope, a
-// secret in the vault and a stored file), through "quadit upgrade", and
-// then: the server starts on it and starts again, the session and the
-// invitation still work, the person signs in, the file is served, a backup
-// restores into a new install given the install secret, and "quadit
-// upgrade --undo" puts the database back as it was.
-func TestAnInstallOfTheLastReleaseIsUpgradedAndKeepsWorking(t *testing.T) {
+// TestAnInstallOfAnOlderVersionIsUpgradedAndKeepsWorking takes a database
+// as an older version left it, written row by row in that version's
+// columns (a person with a password, a session, an invitation, a secret in
+// the vault and a stored file), through "quadit upgrade", and then: the
+// server starts on it and starts again, the session and the invitation
+// still work, the person signs in, the file is served, a backup restores
+// into a new install given the install secret, and "quadit upgrade --undo"
+// puts the database back as it was.
+func TestAnInstallOfAnOlderVersionIsUpgradedAndKeepsWorking(t *testing.T) {
 	t.Setenv("QUADIT_SECRET", "")
 	t.Setenv("QUADIT_DATA", "")
 	t.Setenv("QUADIT_DB", "")
@@ -50,6 +51,48 @@ func TestAnInstallOfTheLastReleaseIsUpgradedAndKeepsWorking(t *testing.T) {
 	})
 	t.Run("postgres", func(t *testing.T) {
 		upgradeAndUse(t, t.TempDir(), postgresDatabase(t))
+	})
+}
+
+// TestADataFolderOfQuadit012IsRefused: the server, like every command that
+// opens the data folder, refuses a database of Quadit 0.12 or earlier and
+// says what to do instead, changing nothing; quadit restore says the same
+// of a backup that version made.
+func TestADataFolderOfQuadit012IsRefused(t *testing.T) {
+	t.Setenv("QUADIT_SECRET", "")
+	t.Setenv("QUADIT_DATA", "")
+	t.Setenv("QUADIT_DB", "")
+	ctx := context.Background()
+	const says = `this is from Quadit 0.12 or earlier: start with a fresh data folder and run "quadit import-old" with a backup made by that version`
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "quadit.sqlite")
+	old, err := sqlite.OpenAt(ctx, path, store.OldestSchema-1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old.Close()
+	if st, _, err := (&Options{Data: dir}).Open(ctx); !errors.Is(err, store.ErrOldDatabase) || !strings.Contains(err.Error(), says) {
+		if st != nil {
+			st.Close()
+		}
+		t.Fatalf("opening it: %v", err)
+	}
+	if old, err = sqlite.OpenAt(ctx, path, store.OldestSchema-1); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := old.SchemaVersion(ctx); v != store.OldestSchema-1 {
+		t.Errorf("the refused database is at version %d", v)
+	}
+	old.Close()
+
+	t.Run("restore", func(t *testing.T) {
+		stderr := pipeAsStderr(t)
+		code := Restore([]string{filepath.Join("..", "importold", "testdata", "quadit-0.12.1.tar.gz"), "--data", t.TempDir()}, "test")
+		said := stderr()
+		if code != 1 || !strings.Contains(said, "Quadit 0.12.1 (schema version 38)") || !strings.Contains(said, "This "+says[len("this "):]) {
+			t.Fatalf("exit %d: %s", code, said)
+		}
 	})
 }
 
@@ -111,7 +154,7 @@ func databasesNamed(admin *sql.DB, prefix string) ([]string, error) {
 	return names, rows.Err()
 }
 
-// released is what the test writes as the last release did, and checks
+// released is what the test writes as the older version did, and checks
 // after the upgrade.
 type released struct {
 	ws, owner, ready string
@@ -125,7 +168,7 @@ const (
 )
 
 // writeReleased makes the database at db (a SQLite path or a Postgres
-// URL) as the last release made it, with its rows and files, in the data
+// URL) as the older version made it, with its rows and files, in the data
 // directory dir.
 func writeReleased(t *testing.T, dir, db string) released {
 	t.Helper()
@@ -376,7 +419,7 @@ func upgradeAndUse(t *testing.T, dir, db string) {
 	}
 	st.Close()
 
-	// quadit upgrade --undo puts the database back as the last release had it.
+	// quadit upgrade --undo puts the database back as the older version had it.
 	stdoutOf(t, func() { code = Upgrade([]string{"--undo", "--data", dir, "--db", db}, "test") })
 	if code != 0 {
 		t.Fatalf("quadit upgrade --undo: exit %d", code)

@@ -3,9 +3,11 @@ package postgres
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -13,6 +15,39 @@ import (
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/store"
 )
+
+// TestADatabaseFromBeforeTheOldestSchemaIsRefused: this binary does not
+// upgrade a database of Quadit 0.12 or earlier. It says so and leaves the
+// database as it was, with no copy made beside it.
+func TestADatabaseFromBeforeTheOldestSchemaIsRefused(t *testing.T) {
+	s := newTestServer(t)
+	ctx := context.Background()
+	name := s.database()
+	old, err := OpenAt(ctx, s.url(name), store.OldestSchema-1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := old.Insert(ctx, core.Workspace{ID: id.New(), Slug: "games", Name: "Games", CreatedAt: 1, UpdatedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	old.Close()
+
+	if st, err := Open(ctx, s.url(name)); !errors.Is(err, store.ErrOldDatabase) {
+		if st != nil {
+			st.Close()
+		}
+		t.Fatalf("opened it: %v", err)
+	}
+	if all := s.databases(name); len(all) != 1 {
+		t.Errorf("a copy was made: %v", all)
+	}
+	if got := s.column(name, `SELECT COALESCE(MAX(version), 0)::text FROM schema_migrations`); !slices.Equal(got, []string{fmt.Sprint(store.OldestSchema - 1)}) {
+		t.Errorf("the database is at version %v, want %d", got, store.OldestSchema-1)
+	}
+	if got := s.column(name, `SELECT slug FROM workspaces`); !slices.Equal(got, []string{"games"}) {
+		t.Errorf("its data: %v", got)
+	}
+}
 
 // TestUpgradeAndBack upgrades a database made by an "older binary" (one
 // that stops a schema version short), checks that a copy of it as it was

@@ -72,6 +72,14 @@ type madeBy struct {
 // opens it to know that the secret it has opens the archive's secrets.
 const keyCheck = "quadit install secret"
 
+// sealedWith says whether the archive's stored secrets were sealed with
+// sealer's secret: its key check opens with it. One without a key check
+// does not say, and was not.
+func (made madeBy) sealedWith(sealer *auth.Sealer) bool {
+	opened, err := sealer.Open(made.KeyCheck)
+	return made.KeyCheck != "" && err == nil && opened == keyCheck
+}
+
 // Manifest is the last member of an archive. It lists the others with
 // their checksums, so an archive can be verified without restoring it.
 type Manifest struct {
@@ -94,7 +102,7 @@ type Manifest struct {
 var ErrNewerArchive = errors.New("the archive is newer than this Quadit")
 
 // ErrOldArchive is the refusal of an archive made by a Quadit older than
-// this one can restore (OldestSchema), or of one that does not say which
+// this one can restore (store.OldestSchema), or of one that does not say which
 // schema it was made at. The error says which version made it.
 var ErrOldArchive = errors.New("the archive was made by an older Quadit, and this version cannot restore it")
 
@@ -567,6 +575,32 @@ func tableOf(name string) (string, bool) {
 	return strings.TrimSuffix(strings.TrimPrefix(name, "db/"), ".jsonl"), true
 }
 
+// rowsOf reads the rows of a table from its member, handing them to each
+// as they are loaded: in batches, or all at once for a table whose rows
+// point at each other, parents first. An upload still arriving is set
+// back to its start (startOver). It hands no empty batch.
+func rowsOf(table string, body io.Reader, each func(rows []map[string]any) error) error {
+	batch := 500
+	cols, self := selfRefs[table]
+	if self {
+		batch = 0 // all at once, to order parents first
+	}
+	return lines(body, batch, func(rows []map[string]any) error {
+		if len(rows) == 0 {
+			return nil
+		}
+		if self {
+			rows = parentsFirst(rows, cols)
+		}
+		if table == "files" {
+			for _, row := range rows {
+				startOver(row)
+			}
+		}
+		return each(rows)
+	})
+}
+
 // lines reads JSON lines into rows, calling flush with each batch.
 func lines(body io.Reader, batch int, flush func([]map[string]any) error) error {
 	sc := bufio.NewScanner(body)
@@ -592,28 +626,23 @@ func lines(body io.Reader, batch int, flush func([]map[string]any) error) error 
 	return flush(rows)
 }
 
-// OldestSchema is the oldest schema version of an archive this Quadit
-// restores, whole or one item of it. Version 39 dropped what the agents of
-// before (listening, connect codes, helpers, the person responsible for an
-// agent) kept, which an older archive's rows still carry.
-const OldestSchema = 39
-
 // oldEnough refuses an archive made at a schema version before
-// OldestSchema; 0 is one that does not say.
+// store.OldestSchema, the oldest this Quadit restores, whole or one item of
+// it; 0 is one that does not say.
 func oldEnough(schema int, version string) error {
-	if schema >= OldestSchema {
+	if schema >= store.OldestSchema {
 		return nil
 	}
 	if schema <= 0 {
-		return fmt.Errorf("%w: it does not say which schema version it was made at, so it is older than schema version %d, the oldest this Quadit restores", ErrOldArchive, OldestSchema)
+		return fmt.Errorf("%w: it does not say which schema version it was made at, so it is older than schema version %d, the oldest this Quadit restores", ErrOldArchive, store.OldestSchema)
 	}
 	return fmt.Errorf("%w: it was made by Quadit %s (schema version %d), and this Quadit restores archives of schema version %d or later",
-		ErrOldArchive, cmp.Or(version, "of an unknown version"), schema, OldestSchema)
+		ErrOldArchive, cmp.Or(version, "of an unknown version"), schema, store.OldestSchema)
 }
 
 // readable refuses an archive made at a schema version newer than the
 // database's: this Quadit would drop what it does not know; and one made
-// before OldestSchema.
+// before store.OldestSchema.
 func readable(ctx context.Context, st store.Store, made madeBy) error {
 	if err := oldEnough(made.Schema, made.Version); err != nil {
 		return err
@@ -649,8 +678,8 @@ func readable(ctx context.Context, st store.Store, made madeBy) error {
 // what it sealed opens only if the install's secret is the one that
 // sealed it.
 func Restore(ctx context.Context, st store.Store, files blob.Store, sealer *auth.Sealer, archive io.ReadSeeker) (Manifest, error) {
-	if err := empty(ctx, st); err != nil {
-		return Manifest{}, err
+	if err := Empty(ctx, st); err != nil {
+		return Manifest{}, fmt.Errorf("%w; a full restore goes into an empty one (to bring back one task or page, name it)", err)
 	}
 	keyChecked := false
 	m, err := check(archive, func(made madeBy) error {
@@ -663,7 +692,7 @@ func Restore(ctx context.Context, st store.Store, files blob.Store, sealer *auth
 		if made.KeyCheck == "" {
 			return ErrNoKeyCheck
 		}
-		if opened, err := sealer.Open(made.KeyCheck); err != nil || opened != keyCheck {
+		if !made.sealedWith(sealer) {
 			return ErrOtherSecret
 		}
 		keyChecked = true
@@ -724,9 +753,14 @@ func Restore(ctx context.Context, st store.Store, files blob.Store, sealer *auth
 // the archive's.
 var ownHousekeeping = []string{"jobs", "rate_counters"}
 
-// empty refuses a database that holds anything but ownHousekeeping: what a
-// restore loads would be mixed in with it.
-func empty(ctx context.Context, st store.Store) error {
+// ErrNotEmpty is Empty's refusal of an install that holds data. The error
+// says what it holds.
+var ErrNotEmpty = errors.New("this database already has data")
+
+// Empty refuses a database that holds anything but what a server writes
+// on its own before anyone sets the install up (ownHousekeeping), with
+// ErrNotEmpty: what an archive brings would be mixed in with it.
+func Empty(ctx context.Context, st store.Store) error {
 	for _, t := range store.Tables() {
 		if slices.Contains(ownHousekeeping, t.Name) {
 			continue
@@ -736,7 +770,7 @@ func empty(ctx context.Context, st store.Store) error {
 			return err
 		}
 		if n > 0 {
-			return fmt.Errorf("this database already has data (%d rows of %s); a full restore goes into an empty one (to bring back one task or page, name it)", n, t.Name)
+			return fmt.Errorf("%w (%d rows of %s)", ErrNotEmpty, n, t.Name)
 		}
 	}
 	return nil
@@ -754,21 +788,10 @@ func load(ctx context.Context, l store.Loader, name string, body io.Reader, inte
 	if _, known := store.TableNamed(table); !known {
 		return nil // a table from a newer version: skip what this one cannot hold
 	}
-	batch, now := 500, time.Now().UnixMilli()
-	if _, self := selfRefs[table]; self {
-		batch = 0 // all at once, to order parents first
-	}
-	return lines(body, batch, func(rows []map[string]any) error {
-		if len(rows) == 0 {
-			return nil
-		}
-		if cols, self := selfRefs[table]; self {
-			rows = parentsFirst(rows, cols)
-		}
+	now := time.Now().UnixMilli()
+	return rowsOf(table, body, func(rows []map[string]any) error {
 		for _, row := range rows {
 			switch table {
-			case "files":
-				startOver(row)
 			case "api_tokens":
 				revokeRunToken(row, now)
 			case "runs":

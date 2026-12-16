@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -15,6 +16,44 @@ import (
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/store"
 )
+
+// TestADatabaseFromBeforeTheOldestSchemaIsRefused: this binary does not
+// upgrade a database of Quadit 0.12 or earlier. It says so and leaves the
+// database as it was, with no copy made beside it.
+func TestADatabaseFromBeforeTheOldestSchemaIsRefused(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "quadit.sqlite")
+	old, err := OpenAt(ctx, path, store.OldestSchema-1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, latest, _ := old.Pending(ctx)
+	if err := old.Insert(ctx, core.Workspace{ID: id.New(), Slug: "games", Name: "Games", CreatedAt: 1, UpdatedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	old.Close()
+
+	if st, err := Open(ctx, path); !errors.Is(err, store.ErrOldDatabase) {
+		if st != nil {
+			st.Close()
+		}
+		t.Fatalf("opened it: %v", err)
+	}
+	if _, err := os.Stat(Before(path, latest)); !os.IsNotExist(err) {
+		t.Fatalf("a copy was made: %v", err)
+	}
+	old, err = OpenAt(ctx, path, store.OldestSchema-1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer old.Close()
+	if v, _ := old.SchemaVersion(ctx); v != store.OldestSchema-1 {
+		t.Fatalf("the database is at version %d, want %d", v, store.OldestSchema-1)
+	}
+	if n, err := old.Count(ctx, "workspaces"); err != nil || n != 1 {
+		t.Fatalf("its data: %d workspaces, %v", n, err)
+	}
+}
 
 // TestUpgradeAndBack upgrades a database made by an "older binary" (one
 // that stops a schema version short), checks that a copy of it as it was
@@ -97,7 +136,7 @@ func TestACopyCutShortIsMadeAgain(t *testing.T) {
 	for name, cutShort := range map[string][]byte{"empty": nil, "half written": []byte("SQLite format 3\x00 and then nothing")} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "quadit.sqlite")
-			old, err := OpenAt(ctx, path, 1)
+			old, err := OpenAt(ctx, path, store.OldestSchema)
 			if err != nil {
 				t.Fatal(err)
 			}
