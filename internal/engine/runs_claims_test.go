@@ -662,3 +662,31 @@ func TestAnEndedRunLeavesNothingBehind(t *testing.T) {
 		}
 	})
 }
+
+// TestAClaimThatLapsedAfterItsRunBegunIsNotAskedAgain: a claimed run whose
+// claim lapses after its program made changes with its token ends failed,
+// interrupted, saying it had begun; one that made none is asked again.
+func TestAClaimThatLapsedAfterItsRunBegunIsNotAskedAgain(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		k := w.withClock()
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		alpha := w.agent("alpha")
+		comp := w.computer(w.owner.ID, "SVA")
+		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
+
+		c := w.claim(comp)
+		if _, err := w.asRun(alpha, c.Run.ID, "comment.create", M{"task": key, "body": "Starting on it."}); err != nil {
+			t.Fatal(err)
+		}
+		k.pass(46 * time.Second)
+		if err := w.e.ExpireRuns(w.ctx()); err != nil {
+			t.Fatal(err)
+		}
+		r := w.run(c.Run.ID)
+		if r.State != core.RunFailed || r.Reason != core.RunInterrupted || !strings.Contains(r.Summary, "had begun") || r.Attempt != 1 {
+			t.Fatalf("a lapse after changes: %+v", r)
+		}
+	})
+}

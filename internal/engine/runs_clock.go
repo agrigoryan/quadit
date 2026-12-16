@@ -126,7 +126,12 @@ const (
 	stepUnclaim
 	stepStop
 	stepInterrupt
+	stepBegunLapsed
 )
+
+// begunLapsed is the summary of a claimed run whose claim lapsed after it
+// made changes: its program had begun, so it is not asked again.
+const begunLapsed = "Its program had begun to work (it made changes with the run's token) when its computer stopped renewing the claim, so the run is not asked again: see what it did before asking again."
 
 // clockStep is the step the clock takes on run now, read as stored.
 func (r runReads) clockStep(run core.Run) (int, error) {
@@ -184,6 +189,8 @@ func (r runReads) stepOf(run core.Run, goOn, asking bool) int {
 	switch {
 	case run.State == core.RunRequested && !asking:
 		return stepNoLongerAsked
+	case run.State == core.RunClaimed && lapsed && run.Changes > 0:
+		return stepBegunLapsed
 	case run.State == core.RunClaimed && lapsed && run.Attempt >= attemptsMost:
 		return stepStartFailed
 	case run.State == core.RunClaimed && lapsed:
@@ -275,6 +282,8 @@ func (c *cx) expire(runID string) error {
 		_, err = c.end(&run, []string{core.RunRunning}, ending{state: core.RunStopped})
 	case stepInterrupt:
 		_, err = c.end(&run, []string{core.RunRunning}, ending{state: core.RunFailed, reason: core.RunInterrupted})
+	case stepBegunLapsed:
+		_, err = c.end(&run, []string{core.RunClaimed}, ending{state: core.RunFailed, reason: core.RunInterrupted, summary: begunLapsed})
 	}
 	return err
 }
