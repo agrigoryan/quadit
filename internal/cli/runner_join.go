@@ -74,11 +74,16 @@ func readJoining(in io.Reader) (joining, error) {
 	case err != nil:
 		// The decoder's words name a field or a character, never a value.
 		return j, fmt.Errorf("standard input is not the computer as one JSON object {\"computer\", \"name\", \"token\"}: %w", err)
-	case j.Computer == "" || j.Name == "" || j.Token == "":
+	case j.Computer == "" || strings.TrimSpace(j.Name) == "" || j.Token == "":
 		return j, errors.New(`standard input must give the computer's "computer" (its id), "name" and "token"`)
 	case !auth.IsAPIToken(j.Token):
 		return j, errors.New("the token on standard input is not a Quadit token")
+	case auth.BlankTokens(j.Name) != j.Name || auth.BlankTokens(j.Computer) != j.Computer:
+		// A token given in the wrong field would be shown to the
+		// workspace as the computer's name.
+		return j, errors.New(`the computer's "name" or "computer" on standard input holds a token: nothing was sent`)
 	}
+	j.Name = strings.TrimSpace(j.Name)
 	return j, nil
 }
 
@@ -149,7 +154,8 @@ func (rc *runnerCommand) join(server, slug string) error {
 	computer, err := srv.Register(rc.ctx, reg)
 	switch {
 	case err != nil:
-		return fmt.Errorf("%s did not take this computer in %s (%w): nothing was saved", serverHost(base), slug, err)
+		// The server's words, a token it may have echoed blanked.
+		return fmt.Errorf("%s did not take this computer in %s (%s): nothing was saved", serverHost(base), slug, auth.BlankTokens(err.Error()))
 	case computer.ID != given.Computer:
 		return fmt.Errorf("the token is of another computer than %s: nothing was saved; make the computer again", given.Computer)
 	case computer.Workspace.Slug != slug && computer.Workspace.ID != slug:
@@ -164,6 +170,6 @@ func (rc *runnerCommand) join(server, slug string) error {
 	if err := agentrunner.WriteSetup(rc.dir, s); err != nil {
 		return fmt.Errorf("this computer was registered in %s, but its setup could not be written (%w): remove the computer there, then make it again", s.Workspace.Name, err)
 	}
-	fmt.Fprintf(rc.out, "this computer is now %s in %s\n%s\n", s.Name, s.Workspace.Name, runnerLimits)
+	fmt.Fprintf(rc.out, "this computer is now %s in %s\n%s\n", auth.BlankTokens(s.Name), auth.BlankTokens(s.Workspace.Name), runnerLimits)
 	return nil
 }

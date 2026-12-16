@@ -65,12 +65,17 @@ func TestJoinReadsOneComputerAndNothingElse(t *testing.T) {
 	if j, err := readJoining(strings.NewReader(ok + "\n")); err != nil || j != (joining{Computer: "c1", Name: "Desk", Token: token}) {
 		t.Fatalf("%+v %v", j, err)
 	}
+	if j, err := readJoining(strings.NewReader(`{"computer":"c1","name":" Desk ","token":"` + token + `"}`)); err != nil || j.Name != "Desk" {
+		t.Fatalf("a name with spaces around: %+v %v", j, err)
+	}
 	padded := ok + strings.Repeat(" ", maxJoining-len(ok))
 	if _, err := readJoining(strings.NewReader(padded)); err != nil {
 		t.Fatalf("exactly the most: %v", err)
 	}
 	for _, in := range []string{"", "{}", ok + ok, padded + "x", padded + "{}", `{"computer":"c1","name":"Desk","token":"` + token + `","extra":1}`,
-		`{"computer":"c1","name":"Desk","token":"not-a-token"}`, `["c1","Desk"]`} {
+		`{"computer":"c1","name":"Desk","token":"not-a-token"}`, `["c1","Desk"]`,
+		`{"computer":"c1","name":"  ","token":"` + token + `"}`, `{"computer":"c1","name":"` + token + `","token":"` + token + `"}`,
+		`{"computer":"c1","name":"Desk ` + token + `","token":"` + token + `"}`, `{"computer":"` + token + `","name":"Desk","token":"` + token + `"}`} {
 		if _, err := readJoining(strings.NewReader(in)); err == nil || strings.Contains(err.Error(), token) {
 			t.Errorf("given %q: %v", in, err)
 		}
