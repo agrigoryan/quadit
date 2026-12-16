@@ -25,7 +25,7 @@ func (s *Server) runnerAPIRoutes() []route {
 	return []route{
 		{"PUT " + w, s.computer(s.handleRegisterRunner), "The computer registers itself when its runner starts: {machine_id, name, version, programs: [{program, version, signed_in}]}. Its machine is fixed the first time; a name renames it. Each program found gets its account. Answers the computer as the server holds it, its folders among it. The computer's token only.", "", "computers"},
 		{"PUT " + w + "/folders/{project}", s.computer(s.handleSetRunnerFolder), "Add or replace the computer's folder for a project, by key or id: {label, mode}. The label is what people see (~/devel/game); mode is in_place. The computer's owner must be able to write in the project. The computer's token only.", "", "computers"},
-		{"DELETE " + w + "/folders/{project}", s.computer(s.handleRemoveRunnerFolder), "Remove the computer's folder for a project, by key or id. The computer's token only.", "", "computers"},
+		{"DELETE " + w + "/folders/{project}", s.computer(s.handleRemoveRunnerFolder), "Remove the computer's folder for a project, by key or id. A run to go on in that folder's program session (a continuation after a usage limit or a sign-in) starts afresh instead, on any computer with a folder for the project. The computer's token only.", "", "computers"},
 	}
 }
 

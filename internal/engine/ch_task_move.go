@@ -24,7 +24,9 @@ type taskMoveArgs struct {
 // finds it; its status becomes the nearest one of the same category, and
 // labels, epic and cycle that belong to the old project are dropped. It is
 // refused while the task is given to, waits on or asks a member who cannot
-// read the new project (see personOnTask).
+// read the new project (see personOnTask). Its runs under way stop, as a
+// person's stop asks, and what they carried is asked again in the new
+// project (moveRuns).
 func taskMove(c *cx, a taskMoveArgs) error {
 	t, err := c.task("id", a.ID)
 	if err != nil {
