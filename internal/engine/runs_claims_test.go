@@ -488,7 +488,7 @@ func TestARunKeepsNoTokenAndNoMoreThanItsBounds(t *testing.T) {
 		}
 		now := w.e.Now()
 		if strings.Contains(string(r.Steps), c.Token) || !strings.Contains(kept[0].Text, "qd_[hidden]") {
-			t.Errorf("a token in a step was kept: %q", kept[0].Text)
+			t.Errorf("a token in a step was kept")
 		}
 		if len([]rune(kept[1].Tool)) > 64 || kept[1].At > now+3600_000 || kept[2].At < 0 {
 			t.Errorf("a step out of bounds: tool of %d characters, at %d and %d", len([]rune(kept[1].Tool)), kept[1].At, kept[2].At)
@@ -500,6 +500,35 @@ func TestARunKeepsNoTokenAndNoMoreThanItsBounds(t *testing.T) {
 			if strings.Contains(cm.Body, c.Token) {
 				t.Errorf("a token was posted in the reply")
 			}
+		}
+	})
+}
+
+// TestATokenAcrossTheCutIsBlanked: a last message too long to keep whole
+// is blanked before it is cut, so a token across the cut leaves none of
+// its characters in the reply.
+func TestATokenAcrossTheCutIsBlanked(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		w.agent("alpha")
+		comp := w.computer(w.owner.ID, "SVA")
+		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
+		c := w.claim(comp)
+		w.accept(comp, c)
+		w.finish2(comp, c, strings.Repeat("a", 64<<10-51)+c.Token)
+		replied := false
+		for _, cm := range w.commentsOn(key) {
+			if cm.RunID == c.Run.ID {
+				replied = true
+				if strings.Contains(cm.Body, c.Token[:40]) {
+					t.Errorf("a token across the cut was posted in part")
+				}
+			}
+		}
+		if !replied {
+			t.Fatal("no reply")
 		}
 	})
 }
