@@ -204,12 +204,12 @@ func ReadStatus(ctx context.Context, cfg Config, probe bool) (Status, error) {
 			st.Closed = append(st.Closed, StatusClosed{Why: ClosedCannotTell, Folder: l.Label, Run: l.Run, Task: l.Task, Words: l.State})
 		}
 	}
+	// What keeps a folder closed here, as stuckOver counts it: another
+	// host's record, sharing this home, blocks nothing here and is not
+	// shown.
 	stuck, err := stuckRuns(cfg.Dir)
 	for _, sr := range stuck {
-		switch {
-		case sr.Host != hostName():
-			st.Closed = append(st.Closed, StatusClosed{Why: ClosedStuck, Folder: sr.Label, Run: sr.Run, Task: sr.Task, Words: sr.otherHostWords()})
-		case sr.left():
+		if sr.Host == hostName() && sr.left() {
 			st.Closed = append(st.Closed, StatusClosed{Why: ClosedStuck, Folder: sr.Label, Run: sr.Run, Task: sr.Task, Words: sr.words()})
 		}
 	}

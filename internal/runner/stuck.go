@@ -107,12 +107,6 @@ func (st stuckRun) words() string {
 		st.Label, st.Run, st.Task, st.PID, st.Run)
 }
 
-// otherHostWords say a folder kept closed by another host sharing the
-// home.
-func (st stuckRun) otherHostWords() string {
-	return fmt.Sprintf("%s: kept closed by another computer sharing this folder (%s): left alone", st.Label, st.Host)
-}
-
 // StuckLeft says each folder kept closed on this host by something of a
 // run's program that may still run: what forget, without --force, does
 // not forget.
@@ -127,16 +121,14 @@ func StuckLeft(dir string) ([]string, error) {
 	return out, err
 }
 
-// StuckFolders say each folder kept closed by something of a run's
-// program that may still run (quadit runner status).
+// StuckFolders say each folder kept closed here by something of a run's
+// program that may still run (quadit runner status), as stuckOver counts
+// them: another host's record, sharing this home, blocks nothing here.
 func StuckFolders(dir string) []string {
 	all, err := stuckRuns(dir)
 	out := make([]string, 0, len(all)+1)
 	for _, st := range all {
-		switch {
-		case st.Host != hostName():
-			out = append(out, st.otherHostWords())
-		case st.left():
+		if st.Host == hostName() && st.left() {
 			out = append(out, st.words())
 		}
 	}

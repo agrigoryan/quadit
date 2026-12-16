@@ -100,6 +100,14 @@ func TestAnotherHostsStateIsLeftAlone(t *testing.T) {
 	if err := writeStuck(dir, stuckRun{Host: "elsewhere", Folder: "dev:9", Run: theirs.run, Claim: theirs.claim, PID: 12345, Started: "x"}); err != nil {
 		t.Fatal(err)
 	}
+	// Status shows what keeps a folder closed here alone (stuckOver):
+	// another host's record blocks nothing here.
+	if words := StuckFolders(dir); len(words) != 0 {
+		t.Fatalf("status shows another host's record: %q", words)
+	}
+	if _, closed, err := stuckOver(dir, "dev:9"); closed || err != nil {
+		t.Fatalf("another host's record keeps the folder closed here: %v %v", closed, err)
+	}
 	if err := ClearRun(dir, theirs.run, ""); err == nil || !strings.Contains(err.Error(), "another computer") {
 		t.Fatalf("clear of another host's run: %v", err)
 	}
