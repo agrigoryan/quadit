@@ -23,7 +23,7 @@ import (
 func (s *Server) runnerAPIRoutes() []route {
 	const w = "/api/v1/w/{ws}/runner"
 	return []route{
-		{"PUT " + w, s.computer(s.handleRegisterRunner), "The computer registers itself when its runner starts: {machine_id, name, version, programs: [{program, version, signed_in}]}. Its machine is fixed the first time; a name renames it. Each program found gets its account. Answers {runner, workspace: {id, slug, name}}: the computer as the server holds it, its folders among it, and the workspace it is in. The computer's token only.", "", "computers"},
+		{"PUT " + w, s.computer(s.handleRegisterRunner), "The computer registers itself when its runner starts: {machine_id, name, version, programs: [{program, version, signed_in}], computer}; computer, when given, is the id the token is taken to be for, and a token of another computer is refused (409) before anything is written. Its machine is fixed the first time; a name renames it. Each program found gets its account. Answers {runner, workspace: {id, slug, name}}: the computer as the server holds it, its folders among it, and the workspace it is in. The computer's token only.", "", "computers"},
 		{"DELETE " + w, s.computer(s.handleRemoveItself), "The computer removes itself (quadit runner forget), as its owner's removal does: its token stops working, its open runs end (a claimed one goes back to the queue unless its program already made changes; that one and a running one are interrupted), and its folders and accounts go. The computer's token only.", "", "computers"},
 		{"PUT " + w + "/folders/{project}", s.computer(s.handleSetRunnerFolder), "Add or replace the computer's folder for a project, by key or id: {label, mode}. The label is what people see (~/devel/game); mode is in_place. The computer's owner must be able to write in the project. The computer's token only.", "", "computers"},
 		{"DELETE " + w + "/folders/{project}", s.computer(s.handleRemoveRunnerFolder), "Remove the computer's folder for a project, by key or id. A run to go on in that folder's program session (a continuation after a usage limit or a sign-in) starts afresh instead, on any computer with a folder for the project. The computer's token only.", "", "computers"},
@@ -105,6 +105,10 @@ func (s *Server) handleRegisterRunner(x *c) error {
 		r, _, err := computerFor(x.ctx(), tx, x.token, reg.MachineID, now)
 		if err != nil {
 			return err
+		}
+		if reg.Computer != "" && reg.Computer != r.ID {
+			return &engine.Error{Code: engine.CodeConflict, Field: "computer",
+				Message: "this token is of another computer than the one given: nothing was changed; make the computer again"}
 		}
 		first, err = register(x.ctx(), tx, r, reg, programs, now)
 		return err

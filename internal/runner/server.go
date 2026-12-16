@@ -65,8 +65,9 @@ var ErrComputerGone = errors.New("the server no longer takes this computer: it w
 
 // Registration is what a computer says of itself when it starts serving.
 type Registration struct {
-	MachineID string         `json:"machine_id"`     // 16 lower-case hex, made once (Setup)
-	Name      string         `json:"name,omitempty"` // when given, the computer is renamed
+	MachineID string         `json:"machine_id"`         // 16 lower-case hex, made once (Setup)
+	Computer  string         `json:"computer,omitempty"` // the computer the token is taken to be for (join): another's is refused before any write
+	Name      string         `json:"name,omitempty"`     // when given, the computer is renamed
 	Version   string         `json:"version,omitempty"`
 	Programs  []ProgramFound `json:"programs"`
 }

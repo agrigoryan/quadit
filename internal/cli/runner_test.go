@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -528,5 +529,36 @@ func TestPauseActsOnlyWithALoginOfTheComputersServerAndWorkspace(t *testing.T) {
 	}
 	if code, out := quadit("runner", "pause"); code != 0 || !strings.Contains(out, "paused") {
 		t.Fatalf("pause (exit %d): %s", code, out)
+	}
+}
+
+// A rejoin keeps its workspace: a workspace made again under the same
+// slug is another one, and the setup is not moved to it.
+func TestJoinAgainRefusesAnotherWorkspaceUnderTheSameSlug(t *testing.T) {
+	newToolWorld(t)
+	const computer = "0199cccc-0000-7000-8000-000000000001"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPut || r.URL.Path != "/api/v1/w/acme/runner" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"runner": map[string]any{"id": computer, "name": "Test Mac"},
+			"workspace": map[string]string{"id": "0199ffff-0000-7000-8000-000000000002", "slug": "acme", "name": "Acme"}})
+	}))
+	t.Cleanup(srv.Close)
+	before := agentrunner.Setup{Server: srv.URL, Workspace: agentrunner.SetupWorkspace{ID: acme.ID, Slug: "acme", Name: "Acme"},
+		Computer: computer, Name: "Test Mac", MachineID: "3f9c0a7d5e21b864", Token: computerToken}
+	if err := agentrunner.WriteSetup(testRunnerDir(t), before); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	const token = "qd_abcdefgh_0123456789abcdefghij0123456789abcdefghij"
+	in := strings.NewReader(`{"computer":"` + computer + `","name":"Test Mac","token":"` + token + `"}`)
+	if code := runnerCmd(context.Background(), []string{"join", srv.URL, "--workspace", "acme"}, switches{}, in, &out, &out); code != 1 || !strings.Contains(out.String(), "another workspace") {
+		t.Fatalf("join again in another workspace (exit %d): %s", code, out.String())
+	}
+	if after, err := agentrunner.ReadSetup(testRunnerDir(t)); err != nil || after.Workspace != before.Workspace {
+		t.Fatalf("the setup changed: %+v %v", after, err)
 	}
 }

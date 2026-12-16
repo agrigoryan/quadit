@@ -404,9 +404,13 @@ func (s *Server) handleRemoveRunner(x *c) error {
 // registration is what a computer says of itself when its runner starts.
 type registration struct {
 	MachineID string `json:"machine_id"`
-	Name      string `json:"name"` // when given, the computer is renamed
-	Version   string `json:"version"`
-	Programs  []struct {
+	// Computer, when given, is the computer the caller takes the token to
+	// be for (quadit runner join): a token of another is refused before
+	// anything is written.
+	Computer string `json:"computer"`
+	Name     string `json:"name"` // when given, the computer is renamed
+	Version  string `json:"version"`
+	Programs []struct {
 		Program  string `json:"program"`
 		Version  string `json:"version"`
 		SignedIn bool   `json:"signed_in"`

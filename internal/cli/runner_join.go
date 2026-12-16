@@ -45,7 +45,9 @@ func joinArgs(args []string, sw switches) (server, slug string, ok bool) {
 			return "", "", false
 		}
 	}
-	return server, slug, server != "" && slug != ""
+	// "-" is the token's own workspace elsewhere; join names the one it
+	// means, which the server holds the token to.
+	return server, slug, server != "" && slug != "" && slug != "-" && !strings.HasPrefix(slug, "-")
 }
 
 // readJoining reads the one JSON object of standard input, and refuses
@@ -150,18 +152,23 @@ func (rc *runnerCommand) join(server, slug string) error {
 		machine = agentrunner.NewMachineID()
 	}
 	srv := agentrunner.NewHTTPServerIn(base, slug, given.Token, &http.Client{CheckRedirect: onlyToTheSameServer})
-	reg := agentrunner.Registration{MachineID: machine, Name: given.Name, Version: Version, Programs: agentrunner.FindPrograms(rc.ctx, agentrunner.Config{Quadit: executable(), Programs: programPaths})}
+	reg := agentrunner.Registration{MachineID: machine, Computer: given.Computer, Name: given.Name, Version: Version, Programs: agentrunner.FindPrograms(rc.ctx, agentrunner.Config{Quadit: executable(), Programs: programPaths})}
 	computer, err := srv.Register(rc.ctx, reg)
 	switch {
 	case err != nil:
 		// The server's words, a token it may have echoed blanked.
 		return fmt.Errorf("%s did not take this computer in %s (%s): nothing was saved", serverHost(base), slug, auth.BlankTokens(err.Error()))
 	case computer.ID != given.Computer:
+		// The server refuses that before any write (the registration
+		// names the computer): this is it, said again here.
 		return fmt.Errorf("the token is of another computer than %s: nothing was saved; make the computer again", given.Computer)
-	case computer.Workspace.Slug != slug && computer.Workspace.ID != slug:
+	case computer.Workspace.Slug != slug:
 		// The server refuses a token of another workspace under slug: this
 		// is that, said again here.
-		return fmt.Errorf("the computer is in %s, not %s: nothing was saved", computer.Workspace.Slug, slug)
+		return fmt.Errorf("the computer is in %s, not %s: nothing was saved", auth.BlankTokens(computer.Workspace.Slug), slug)
+	case same && computer.Workspace.ID != s.Workspace.ID:
+		// A workspace made again under the same slug is another one.
+		return fmt.Errorf("%s is another workspace than the one this computer was set up in: nothing was saved; quadit runner forget first", slug)
 	}
 	if !same {
 		s = agentrunner.Setup{}

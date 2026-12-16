@@ -166,6 +166,18 @@ func TestAComputerRegistersAndKeepsItsFolders(t *testing.T) {
 		s.call(t, nil, token, "PUT", w+"/runner", registration("fedcba9876543210"), 409, nil)
 		var other madeComputer
 		s.call(t, bea, "", "POST", w+"/runners", M{"name": "Same machine"}, 201, &other)
+		// The computer the caller takes the token to be for: another's is
+		// refused before anything is written (the machine is not bound).
+		wrong := registration("aaaaaaaaaaaaaaaa")
+		wrong["computer"], wrong["name"] = r.ID, "Not mine"
+		s.call(t, nil, other.Token, "PUT", w+"/runner", wrong, 409, nil)
+		var listed struct{ Runners []computerView }
+		s.call(t, bea, "", "GET", w+"/runners", nil, 200, &listed)
+		for _, c := range listed.Runners {
+			if c.ID == other.Runner.ID && (c.Name != "Same machine" || c.SeenAt != 0) {
+				t.Fatalf("a registration refused for another computer wrote %+v", c)
+			}
+		}
 		s.call(t, nil, other.Token, "PUT", w+"/runner", registration("0123456789abcdef"), 409, nil)
 		for _, bad := range []M{
 			{"machine_id": "not hex"},

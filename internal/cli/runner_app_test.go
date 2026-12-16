@@ -93,6 +93,9 @@ func TestJoinReadsOneComputerAndNothingElse(t *testing.T) {
 		{[]string{"--workspace", "acme"}, switches{}, "", "", false},
 		{[]string{"https://q.example", "--workspace", "b"}, switches{workspace: "acme"}, "", "", false},
 		{[]string{"https://q.example", "https://r.example", "--workspace", "acme"}, switches{}, "", "", false},
+		{[]string{"https://q.example", "--workspace", "-"}, switches{}, "", "", false},
+		{[]string{"https://q.example"}, switches{workspace: "-"}, "", "", false},
+		{[]string{"https://q.example", "--workspace", "--stop"}, switches{}, "", "", false},
 	} {
 		server, slug, ok := joinArgs(c.args, c.sw)
 		if ok != c.ok || ok && (server != c.server || slug != c.slug) {

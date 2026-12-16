@@ -166,6 +166,22 @@ func TestE2EJoinSetsUpAComputerMadeForItWithNoLoginAndReplacesNoOtherSetup(t *te
 		t.Fatalf("join where it belongs (%d): %s", exit, out)
 	}
 
+	// A token of another computer than the one named: the server refuses
+	// it before anything is written (the computer does not register).
+	third, thirdToken := e.rs.computer("Third")
+	mixed := []string{"QUADIT_CONFIG=" + e.settings("mixed")}
+	out, exit = e.quaditIn(joined(desk, "Desk", thirdToken), mixed, "runner", "join", e.rs.url, "--workspace", "games")
+	if exit != 1 || !strings.Contains(out, "another computer") || !strings.Contains(out, "nothing was saved") || e.rs.online(third) {
+		t.Fatalf("join with another computer's token (%d): %s", exit, out)
+	}
+	if _, err := os.Stat(filepath.Join(runnerDirOf(e.settings("mixed")), "runner.json")); !os.IsNotExist(err) {
+		t.Fatalf("a setup was written: %v", err)
+	}
+	// "-" is no workspace for join: a usage error.
+	if out, exit := e.quaditIn(joined(third, "Third", thirdToken), mixed, "runner", "join", e.rs.url, "--workspace", "-"); exit != 2 || e.rs.online(third) {
+		t.Fatalf("join in workspace - (%d): %s", exit, out)
+	}
+
 	// A token the server refuses: nothing written.
 	refused := []string{"QUADIT_CONFIG=" + e.settings("refused")}
 	e.rs.do(nil, e.rs.owner, "DELETE", ws+"/runners/"+other, nil, 200, nil)
