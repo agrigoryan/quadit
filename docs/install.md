@@ -201,28 +201,46 @@ Agents are not broken by an upgrade: the API stays at `/api/v1`, and the list of
 
 ## Coming from 0.12 or earlier
 
-Quadit 0.12 ran agents on the computers they were connected from; in this version agents belong to the workspace and run where it says. The data comes over from a backup made by Quadit 0.12.1, into a fresh install:
+Quadit 0.12 ran agents on the computers they were connected from; in this version agents belong to the workspace and run where it says. The data comes over from a backup made by Quadit 0.12.1 (schema version 38), into a fresh install of this version:
 
-1. Upgrade the old install to 0.12.1 if it is older, stop its server and make a backup with it: `quadit backup --out /backups/quadit-0.12.1.tar.gz`.
-2. Install this version, and give it a fresh data folder (or an empty Postgres database). Keep the old data folder as it is: it stays the way back.
-3. Copy the old data folder's `secret.key` into the fresh one before anything else runs there (or set `QUADIT_SECRET` as it was set). Without it, the values the old install sealed with its secret do not come: two-step sign-in (those people sign in with their password alone), vault secrets, webhook and integration secrets (they come turned off), and the mail, storage and backup-bucket passwords.
+1. Upgrade the old install to 0.12.1 if it is older, stop its server so that nothing changes after the backup, and make a backup with it: `quadit backup --out /backups/quadit-0.12.1.tar.gz`. Keep the old data folder, its database and its file storage as they are: they stay the way back.
+2. Install this version, and give it a new, empty data folder (`--data`), or an empty Postgres database (`--db`) and a data folder of its own. Its file storage must hold none of the old install's files: the files are written into this install's own file storage, as it is set when the import runs, and the import refuses, before writing anything, storage that already holds one of them. Keep this version's server stopped until the import is done: the import takes the data folder, and is refused while a server runs on it.
+3. Copy the old data folder's `secret.key` into the new one before anything else runs there (or set `QUADIT_SECRET` as it was set). Each value the old install sealed with its secret comes only if this install's secret opens it.
 4. See what will come over, then bring it:
 
 ```bash
 quadit import-old /backups/quadit-0.12.1.tar.gz --data /new/data --dry-run
 quadit import-old /backups/quadit-0.12.1.tar.gz --data /new/data
-quadit import-old FILE --workspace games --workspace music   # only these workspaces, with their members and the install's admins
+quadit import-old /backups/quadit-0.12.1.tar.gz --data /new/data --db postgres://quadit@db/quadit
+quadit import-old /backups/quadit-0.12.1.tar.gz --data /new/data --workspace games --workspace music
 ```
 
-Both print the same report: by workspace, how many rows of each kind come; what is left behind; how many people can sign in with a password or a passkey; the agents; the questions closed; the sealed values left out, each named; and stored files the backup already lacked. The import writes everything in one go: when it fails, nothing is left written, and it can be run again. It is refused on an install that already has data, and an archive made by any version other than 0.12.1 is refused with what to use instead (an archive of this version goes in with `quadit restore`).
+The dry run prints the report and writes nothing: a data folder that is not there is not made, one that is there is left as it was, and no secret or database is made. It says what would refuse the import.
 
-Then start the server. People sign in with their old passwords (and passkeys, at the same address); everyone signs in again, as sessions do not come over. Tasks, pages, comments, results, decisions, databases, files, the trash and the audit log come as they were, with their ids, times and links. What changes:
+The import is refused, with nothing written, when:
 
-- Every agent comes suspended, with no program to run. Give each a program in Settings → Agents and turn it on. A helper an agent had made for one task comes removed.
-- An approval still waiting for an answer comes closed, noted "asked before the import; ask again": what it would have done is not run. Other open questions stay open.
-- No task is held by anyone.
+- the archive is not of schema version 38: one of an older version is to be restored into 0.12.1 and backed up again there, one of this version goes in with `quadit restore`. A damaged archive, or one that lacks a table, is refused too.
+- the install already has data;
+- a sealed value of the backup would not come. The refusal names each; copy the old `secret.key` as in step 3, or run it again with `--without-secrets` to import without them. On an install with no secret yet it is refused before one is made.
+
+What does not come when this install's secret does not open it, each named in the report: a person's two-step sign-in, with its recovery codes (they sign in without a second step until they set one up again); vault secrets; a webhook's signing secret and an integration's token or signing secret (the webhook or integration comes turned off); the client secret of Google, GitHub or OpenID Connect sign-in; the mail password; the push key (this install makes its own); and where scheduled backups were copied to (a bucket comes whole or not at all; backups then stay on the server). The metrics token is not left out: a new one, sealed with this install's secret, takes its place so that `/metrics` stays closed, and the report says to set it again. The file storage setting never comes, opened or not: set a bucket up again in the admin area if one is wanted.
+
+The report says, by workspace, how many rows of each kind come and what is left behind; the people, by what each has to sign in with (a password, a passkey, neither; two-step sign-in, a connected account; turned off), with a warning when no administrator who comes, and is not turned off, has a password or a passkey (give one a password with `quadit admin reset-password EMAIL`); the agents and helpers; the waits cleared and the questions closed; the claims, leases and uploads let go of; the sealed values that come and those left out; and the stored files the backup lacked or no finished upload names, which do not come.
+
+Without `--workspace`, every workspace and every person comes, in a workspace or not, and the workspaces in the trash too: one whose slug a later workspace took is named. With `--workspace`, the workspaces in use named by their slugs come, with their members and the install's administrators; a person whose membership of them was ended comes for what they did there, turned off and unable to sign in (no password, passkey, connected account or two-step sign-in); the install's audit log stays behind, and a setting that names someone who does not come names no one.
+
+The rows are written in one transaction. When it fails, no row is written, and the files it stored are taken out again; then it can be run again. When whether the transaction was kept cannot be read, the command says so and leaves the files: look at the install before running it again, as a second run on an install with data is refused. When the rows are in, the command prints the report and says "Imported."; if rebuilding search failed afterward, it says how to rebuild it.
+
+Then start the server, and make a backup with this version: an archive of 0.12.1 cannot be restored one task or page at a time. Everyone signs in again, as sessions do not come over: with their old password (when password sign-in is on), a passkey (only at the address it was made at), or a connected account (once its provider is set up here with its client secret); a person turned off stays turned off. Tasks, pages, comments, results, decisions, databases, files, the trash and the audit log come with their ids, times and links. What changes:
+
+- Every agent comes suspended, with no program to run. Give each a program in Settings → Agents and turn it on. A helper an agent had made for one task comes removed: its open tasks come assigned to no one, tasks waiting on it wait on no one, and questions asked of it come closed.
+- An approval still waiting for an answer comes closed, noted "asked before the import; ask again", at the time of the import: what it would have done is not run. A task that waited on an answer to a question no longer open waits on no one. Other open questions stay open.
+- No task is held by anyone, and a claim on a resource held at the backup comes let go of at the backup's time.
+- A person or agent whose maker does not come comes with no maker. An upload still arriving at the backup is sent again from the start.
+- A change a browser sent before the backup and sends again after the import is answered as it was then and not done twice; on an install with another secret it is refused as a change id already used.
 - What reads the activity history starts again from the import, as the history does not come: how many times agents handed a task on (and each agent's count for the week); the fields named when a write made on an older copy of a task is refused (none, for changes made before the import); and how long a task has waited on someone, which the dashboard then counts from the task's last change.
-- Not carried: the activity history and the inbox, sign-in sessions, invitations and sign-in links, API tokens (make new ones), what agents listened and connected with, webhook deliveries, push subscriptions and the server's own queue. People's notifications start empty.
+- Not carried: the activity history and the inbox, where each reader had got to in the feed, sign-in sessions, invitations and sign-in links, API tokens (make new ones), what agents listened and connected with, webhook deliveries, push subscriptions and the server's own queue. People's notifications start empty.
+- Nothing queued by the old server runs. What is set to run goes on once the server starts: active webhooks and integrations, scheduled backups, and pages synced from a repository.
 
 ## HTTPS
 

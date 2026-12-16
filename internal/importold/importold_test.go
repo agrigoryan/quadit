@@ -466,6 +466,33 @@ func TestWhatIsNotAnOldBackupIsRefused(t *testing.T) {
 			t.Fatalf("got %v", err)
 		}
 	})
+	// What the archive says made it: its schema version decides, not the
+	// version's name.
+	made := func(t *testing.T, schema int, version string) []byte {
+		ms, m := unpack(t, archive)
+		for i, mb := range ms {
+			if mb.name == "schema.json" {
+				var v M
+				if err := json.Unmarshal(mb.body, &v); err != nil {
+					t.Fatal(err)
+				}
+				v["schema"], v["version"] = schema, version
+				ms[i].body, _ = json.Marshal(v)
+			}
+		}
+		return pack(t, ms, m)
+	}
+	t.Run("a backup of an older version", func(t *testing.T) {
+		_, err := importold.Read(bytes.NewReader(made(t, 37, "0.12.0")), sealer, nil)
+		if !errors.Is(err, importold.ErrNotOld) || !strings.Contains(err.Error(), "Restore it into Quadit 0.12.1, make a backup there and import that") {
+			t.Fatalf("got %v", err)
+		}
+	})
+	t.Run("a backup of schema 38 whatever its version says", func(t *testing.T) {
+		if _, err := importold.Read(bytes.NewReader(made(t, 38, "0.12.1-custom")), sealer, nil); err != nil {
+			t.Fatalf("got %v", err)
+		}
+	})
 	t.Run("a damaged file", func(t *testing.T) {
 		bad := append([]byte(nil), archive...)
 		bad[len(bad)/2] ^= 0xff
@@ -1278,6 +1305,14 @@ func TestThePeopleAreCountedByWhatEachHas(t *testing.T) {
 	}
 	if r := im.Report(); !r.NoAdminSignsIn || r.TurnedOff != 1 || !strings.Contains(r.String(), "quadit admin reset-password EMAIL") {
 		t.Errorf("Ada turned off, the report:\n%s", r)
+	}
+	st := testdb.SQLite(t)
+	files, _ := blob.NewDisk(t.TempDir())
+	if written, err := im.Write(context.Background(), st, files); written != importold.Imported || err != nil {
+		t.Fatal(written, err)
+	}
+	if got := get[core.User](t, st, store.Eq("id", ada["id"])); got.DisabledAt == 0 {
+		t.Error("Ada, turned off, came turned on")
 	}
 }
 

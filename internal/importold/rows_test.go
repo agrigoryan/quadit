@@ -230,7 +230,16 @@ func TestEachChangedTableHasItsRule(t *testing.T) {
 		if !settingRow(im, M{"name": "mail", "value": M{"host": "smtp.example.com"}}) {
 			t.Error("a mail setting without a password did not come")
 		}
-		want := []string{"the password of the setting mail", "where the setting backup copies backups to (bucket b), as its keys do not open: backups stay on this server"}
+		google := M{"name": "auth.google", "value": M{"enabled": true, "client_id": "id", "client_secret": sealedV1}}
+		push := M{"name": "push", "value": M{"public_key": "pub", "private_key": sealedV1}}
+		if !settingRow(im, google) || google["value"].(M)["client_secret"] != nil || google["value"].(M)["client_id"] != "id" {
+			t.Errorf("auth.google: %v", google)
+		}
+		if !settingRow(im, push) || push["value"].(M)["private_key"] != nil {
+			t.Errorf("push: %v", push)
+		}
+		want := []string{"the password of the setting mail", "where the setting backup copies backups to (bucket b), as its keys do not open: backups stay on this server",
+			"the client secret of the setting auth.google", "the private key of the setting push"}
 		if !slices.Equal(im.report.LeftOut, want) {
 			t.Errorf("left out:\n%q\nwant\n%q", im.report.LeftOut, want)
 		}
