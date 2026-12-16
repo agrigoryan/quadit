@@ -92,7 +92,23 @@ func serverURL(raw string) (string, error) {
 		(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(raw, "#") {
 		return "", fmt.Errorf("%s is not a server's address: give it as https://quadit.example", raw)
 	}
-	return u.Scheme + "://" + u.Host, nil
+	// One spelling for one server, as sameServer tells them: its host in
+	// small letters, its port only when not the scheme's own.
+	host := strings.ToLower(u.Hostname())
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	if port := u.Port(); port != "" && port != effectivePort(&url.URL{Scheme: u.Scheme}) {
+		host += ":" + port
+	}
+	return u.Scheme + "://" + host, nil
+}
+
+// sameServerURL says whether two addresses are of one server.
+func sameServerURL(a, b string) bool {
+	ua, errA := url.Parse(a)
+	ub, errB := url.Parse(b)
+	return errA == nil && errB == nil && sameServer(ua, ub)
 }
 
 // join sets this computer up as the computer given on standard input:
@@ -118,7 +134,7 @@ func (rc *runnerCommand) join(server, slug string) error {
 	s, err := rc.setup()
 	same := err == nil
 	switch {
-	case same && (s.Server != base || s.Workspace.Slug != slug || s.Computer != given.Computer):
+	case same && (!sameServerURL(s.Server, base) || s.Workspace.Slug != slug || s.Computer != given.Computer):
 		return fmt.Errorf("this computer is set up already as %s in %s on %s: nothing was changed; to set it up again, quadit runner forget first",
 			s.Name, s.Workspace.Name, serverHost(s.Server))
 	case err != nil && !errors.Is(err, errNotSetUp):

@@ -53,6 +53,12 @@ func TestServeTakesItsOptionsInAnyOrderOnce(t *testing.T) {
 	}
 }
 
+func TestJoinTellsOneServerHoweverItIsSpelled(t *testing.T) {
+	if !sameServerURL("https://Q.example:443", "https://q.example") || sameServerURL("http://q.example", "https://q.example") || sameServerURL("https://q.example:8443", "https://q.example") {
+		t.Fatal("one server, or two")
+	}
+}
+
 func TestJoinReadsOneComputerAndNothingElse(t *testing.T) {
 	const token = "qd_abcdefgh_0123456789abcdefghij0123456789abcdefghij"
 	ok := `{"computer":"c1","name":"Desk","token":"` + token + `"}`
@@ -89,7 +95,9 @@ func TestJoinReadsOneComputerAndNothingElse(t *testing.T) {
 		}
 	}
 	for raw, want := range map[string]string{"https://q.example/": "https://q.example", "http://localhost:4790": "http://localhost:4790",
-		"http://q.example": "http://q.example", "https://q.example": "https://q.example",
+		"http://q.example": "http://q.example", "https://q.example": "https://q.example", "https://Q.EXAMPLE": "https://q.example",
+		"https://q.example:443": "https://q.example", "http://q.example:80/": "http://q.example", "https://q.example:8443": "https://q.example:8443",
+		"http://[::1]:4790": "http://[::1]:4790", "HTTPS://q.example": "https://q.example",
 		"q.example": "", "ftp://q.example": "", "https://u:p@q.example": "", "https://q.example/?a=1": "", "https://q.example?": "",
 		"https://q.example/quadit": "", "https://q.example/#x": "", "https://q.example#": "", "https://:443": "", "https://": "", "https:q.example": ""} {
 		if got, err := serverURL(raw); got != want || (err == nil) != (want != "") {
