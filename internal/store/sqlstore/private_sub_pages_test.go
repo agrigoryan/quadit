@@ -136,6 +136,19 @@ var columnsAddedSince = map[int][]string{
 	40: {"members program TEXT", "members model TEXT", "members effort TEXT", "members instructions TEXT", "api_tokens runner_id UUID"},
 }
 
+// tablesAddedSince are the tables today's engine reads or writes on a
+// change a test of an older version makes (removing a member removes their
+// computers), as plainly as that needs: openWritableAt makes those the
+// schema does not have, and upgrade takes them away before the versions
+// that make them.
+var tablesAddedSince = map[int][]string{
+	40: {
+		"runners (id UUID PRIMARY KEY, workspace_id UUID, owner_id UUID, name TEXT, machine_id TEXT, version TEXT, programs TEXT, parallel INTEGER, paused BOOLEAN, seen_at BIGINT, created_at BIGINT, removed_at BIGINT)",
+		"runner_folders (id UUID PRIMARY KEY, workspace_id UUID, runner_id UUID)",
+		"accounts (id UUID PRIMARY KEY, workspace_id UUID, runner_id UUID)",
+	},
+}
+
 // openWritableAt opens an empty database at an older schema version that
 // today's engine can write into (see columnsAddedSince).
 func openWritableAt(t *testing.T, d sqlstore.Dialect, version int) *sqlstore.Store {
@@ -147,6 +160,11 @@ func openWritableAt(t *testing.T, d sqlstore.Dialect, version int) *sqlstore.Sto
 	for _, col := range laterColumns(t, st) {
 		table, def, _ := strings.Cut(col, " ")
 		if err := st.Exec(context.Background(), "ALTER TABLE "+table+" ADD COLUMN "+def); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, table := range laterTables(t, st) {
+		if err := st.Exec(context.Background(), "CREATE TABLE "+table); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -184,6 +202,12 @@ func upgrade(t *testing.T, st *sqlstore.Store) {
 			t.Fatal(err)
 		}
 	}
+	for _, table := range laterTables(t, st) {
+		name, _, _ := strings.Cut(table, " ")
+		if err := st.Exec(ctx, "DROP TABLE "+name); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if standsInForSearch(t, st) {
 		if err := st.Exec(ctx, "DROP TEXT SEARCH CONFIGURATION quadit_text"); err != nil {
 			t.Fatal(err)
@@ -211,6 +235,23 @@ func laterColumns(t *testing.T, st *sqlstore.Store) []string {
 	for version, cols := range columnsAddedSince {
 		if version > at {
 			out = append(out, cols...)
+		}
+	}
+	return out
+}
+
+// laterTables are the tables of tablesAddedSince that the schema st is at
+// does not have.
+func laterTables(t *testing.T, st *sqlstore.Store) []string {
+	t.Helper()
+	at, err := st.SchemaVersion(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for version, tables := range tablesAddedSince {
+		if version > at {
+			out = append(out, tables...)
 		}
 	}
 	return out
