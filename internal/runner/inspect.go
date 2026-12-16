@@ -146,6 +146,9 @@ func ClearRun(dir, run, claim string) error {
 		defer held.Close()
 	}
 	for _, k := range mine {
+		if anotherHosts(dir, k) {
+			return fmt.Errorf("the files of run %s were written by another computer sharing this home folder: left alone; clear it there", run)
+		}
 		if _, err := os.Stat(k.closed(dir)); serving && err != nil {
 			return fmt.Errorf("a runner serves this computer and run %s is not closed: it finishes the run itself", run)
 		}

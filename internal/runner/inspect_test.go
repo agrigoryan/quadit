@@ -89,3 +89,39 @@ func TestStatusStillSaysSomethingOlderHoldsAFolderOnceARunWaitsForIt(t *testing.
 		t.Fatalf("the run holding it is taken for something older: %v", busy)
 	}
 }
+
+// What another host sharing this home wrote is its own: clear refuses it,
+// and forgetting leaves it.
+func TestAnotherHostsStateIsLeftAlone(t *testing.T) {
+	dir := t.TempDir()
+	theirs, ours := runKey{id.New(), id.New()}, runKey{id.New(), id.New()}
+	for _, k := range []runKey{theirs, ours} {
+		if err := os.MkdirAll(k.dir(dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	host := map[runKey]string{theirs: "elsewhere", ours: hostName()}
+	for k, h := range host {
+		if err := writeJSONFile(k.record(dir), runRecord{Format: recordFormat, Machine: "m1", Host: h, Run: k.run, Claim: k.claim}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writeStuck(dir, stuckRun{Host: "elsewhere", Folder: "dev:9", Run: theirs.run, Claim: theirs.claim, PID: 12345, Started: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ClearRun(dir, theirs.run, ""); err == nil || !strings.Contains(err.Error(), "another computer") {
+		t.Fatalf("clear of another host's run: %v", err)
+	}
+	if err := ForgetSetup(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(theirs.dir(dir)); err != nil {
+		t.Fatalf("another host's run was removed: %v", err)
+	}
+	if _, err := os.Stat(ours.dir(dir)); !os.IsNotExist(err) {
+		t.Fatalf("our run was left: %v", err)
+	}
+	if all, _ := stuckRuns(dir); len(all) != 1 {
+		t.Fatalf("another host's stuck record: %+v", all)
+	}
+}

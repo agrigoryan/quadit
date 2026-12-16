@@ -104,10 +104,35 @@ func ForgetSetup(dir string) error {
 	if errors.Is(err, fs.ErrNotExist) {
 		err = nil
 	}
-	for _, sub := range []string{"runs", "sessions.json"} {
-		err = errors.Join(err, os.RemoveAll(filepath.Join(dir, sub)))
+	// The runs of another host sharing this home are its own: left.
+	keys, kerr := openRuns(dir)
+	foreign := kerr != nil
+	for _, k := range keys {
+		if anotherHosts(dir, k) {
+			foreign = true
+			continue
+		}
+		err = errors.Join(err, dropRunFiles(dir, k))
 	}
+	if !foreign {
+		err = errors.Join(err, os.RemoveAll(filepath.Join(dir, "runs")))
+	}
+	err = errors.Join(err, os.RemoveAll(filepath.Join(dir, "sessions.json")))
 	return errors.Join(err, removeFreeLocks(dir))
+}
+
+// anotherHosts is whether the run's files were written by another host
+// sharing this home (its record's, or its end's, host).
+func anotherHosts(dir string, k runKey) bool {
+	var rec runRecord
+	if readJSONFile(k.record(dir), &rec) == nil && rec.Host != "" {
+		return rec.Host != hostName()
+	}
+	var end runEnd
+	if readJSONFile(k.end(dir), &end) == nil && end.Host != "" {
+		return end.Host != hostName()
+	}
+	return false
 }
 
 // removeFreeLocks removes the folders' state but a lock still held: what
@@ -133,6 +158,12 @@ func removeFreeLocks(dir string) error {
 			}
 			f.Close()
 			continue
+		}
+		if strings.HasSuffix(e.Name(), ".stuck") {
+			var st stuckRun
+			if readJSONFile(path, &st) == nil && st.Host != hostName() {
+				continue // another host's, sharing this home: left alone
+			}
 		}
 		_ = os.Remove(path)
 	}

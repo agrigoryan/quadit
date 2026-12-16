@@ -148,7 +148,7 @@ func clearStuck(dir, run, claim string) (bool, error) {
 	}
 	found := false
 	for _, st := range all {
-		if st.Run == run && (claim == "" || st.Claim == claim) {
+		if st.Run == run && (claim == "" || st.Claim == claim) && st.Host == hostName() {
 			found = true
 			if err := os.Remove(stuckPath(dir, st.Folder)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return found, err
