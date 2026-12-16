@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"unicode/utf8"
 
@@ -306,9 +307,37 @@ func untilEnd(ctx context.Context, in io.Reader) (context.Context, context.Cance
 	return ctx, cancel
 }
 
+// dropOnFail writes to w until a write fails, and drops everything after.
+type dropOnFail struct {
+	mu     sync.Mutex
+	w      io.Writer
+	failed bool
+}
+
+func (d *dropOnFail) Write(p []byte) (int, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !d.failed {
+		if _, err := d.w.Write(p); err != nil {
+			d.failed = true
+		}
+	}
+	return len(p), nil
+}
+
 // serve serves the computer until SIGINT or SIGTERM (or, when asked, the
 // end of standard input), setting it up first when it is not.
 func (rc *runnerCommand) serve(ctx context.Context, opts serveOpts) error {
+	if opts.stopOnStdinClose {
+		// Whoever holds standard input holds standard output and error
+		// too, and dies with them: what the runner prints then must never
+		// end it before it stopped its programs and wrote their ends (its
+		// run logs keep what it says). A write to a broken pipe fails
+		// instead of killing the process, and the output is dropped from
+		// then on.
+		signal.Ignore(syscall.SIGPIPE)
+		rc.out = &dropOnFail{w: rc.out}
+	}
 	if _, err := rc.ensureSetup(opts.name); err != nil {
 		return err
 	}

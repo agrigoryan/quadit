@@ -62,7 +62,7 @@ func newE2EOn(t *testing.T, rs *realServer, projects []string, agents map[string
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{"quadit", "claude", "codex"} {
+	for _, name := range []string{"quadit", "quadit-app", "claude", "codex"} {
 		if err := os.Symlink(exe, filepath.Join(e.bin, name)); err != nil {
 			t.Fatal(err)
 		}

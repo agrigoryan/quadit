@@ -12,8 +12,11 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -396,4 +399,60 @@ func appPipe(t *testing.T) (stdin, app *os.File) {
 		w.Close()
 	})
 	return r, w
+}
+
+// The app killed hard while a run works: its end of all three of the
+// runner's pipes goes with it. The runner stops as on SIGTERM, though
+// what it prints then goes nowhere: the program stopped by the ladder,
+// the run's end written and delivered, the runner gone.
+func TestE2EServeStopsWholeWhenTheAppHoldingItsPipesIsKilledHard(t *testing.T) {
+	e := newE2E(t, []string{"SVA"}, map[string]string{"builder": "claude"})
+	e.play(working)
+	e.computer("Test Mac", "3f9c0a7d5e21b864", "SVA")
+	pidFile, said := filepath.Join(e.root, "runner.pid"), filepath.Join(e.root, "said")
+	app := exec.Command(filepath.Join(e.bin, "quadit-app"), "runner", "serve", "--stop-on-stdin-close")
+	app.Env = append(e.env(), "QUADIT_CONFIG="+e.settings("3f9c"), "QUADIT_TEST_APP_PID="+pidFile, "QUADIT_TEST_APP_SAID="+said)
+	if err := app.Start(); err != nil {
+		t.Fatal(err)
+	}
+	appDone := make(chan struct{})
+	go func() {
+		_ = app.Wait()
+		close(appDone)
+	}()
+	t.Cleanup(func() {
+		_ = app.Process.Kill()
+		<-appDone
+	})
+	key := e.rs.task("SVA", "Add hello to the readme")
+	e.rs.assign(key, "builder")
+	e.ready(1)
+	e.rs.waitFor("the run working", func() bool { return e.rs.runOf(key).State == "running" })
+	raw, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(string(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_ = app.Process.Kill() // SIGKILL: the app has no word in it
+	<-appDone
+	e.rs.waitFor("the runner gone", func() bool { return syscall.Kill(pid, 0) == syscall.ESRCH })
+	saidRaw, _ := os.ReadFile(said)
+	if run := e.rs.runOf(key); run.State != StateFailed || run.Reason != ReasonInterrupted {
+		t.Fatalf("the run, as a stop leaves it: %+v\nthe runner said, while the app lived:\n%s", run, saidRaw)
+	}
+	if n := running(t, e.starts()); n != 0 {
+		t.Fatalf("%d programs outlived the runner", n)
+	}
+	logs, _ := filepath.Glob(filepath.Join(runnerDirOf(e.settings("3f9c")), "logs", "*.log"))
+	for _, l := range logs {
+		raw, _ := os.ReadFile(l)
+		saidRaw = append(saidRaw, raw...)
+	}
+	if !strings.Contains(string(saidRaw), "attempt 1 ended") {
+		t.Fatalf("the program's end is not in its run's log:\n%s", saidRaw)
+	}
 }
