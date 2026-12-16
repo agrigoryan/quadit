@@ -195,6 +195,11 @@ func TestARunOfAnotherComputerIsLeftAloneAndSaid(t *testing.T) {
 	if err := writeJSONFile(k.record(w.dir), rec); err != nil {
 		t.Fatal(err)
 	}
+	// Its end, written there too, is neither renewed nor sent from here.
+	other := runEnd{Format: recordFormat, Machine: rec.Machine, Host: hostName(), Run: c.Run.ID, Claim: c.Run.ClaimID, End: Ended{ID: id.New(), State: StateDone}}
+	if err := writeJSONFile(k.end(w.dir), other); err != nil {
+		t.Fatal(err)
+	}
 	run := w.srv.request(w.claim("SVA-13"))
 	w.srv.anyFolder = true
 	w.serve()
@@ -206,6 +211,9 @@ func TestARunOfAnotherComputerIsLeftAloneAndSaid(t *testing.T) {
 	}
 	if _, err := os.Stat(k.record(w.dir)); err != nil || w.srv.run(c.Run.ID).end != nil {
 		t.Fatalf("another computer's run was touched: %v", err)
+	}
+	if calls := w.srv.callsSoFar(); slices.ContainsFunc(calls, func(call string) bool { return strings.HasSuffix(call, " "+c.Run.ID) }) {
+		t.Fatalf("a call for another computer's run: %v", calls)
 	}
 }
 

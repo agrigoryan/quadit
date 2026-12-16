@@ -70,6 +70,9 @@ type fakeServer struct {
 	// renewGate, when set, holds each renewal's answer, taken, until it
 	// is closed: an answer slow on its way back.
 	renewGate chan struct{}
+	// endGate, when set, holds each end as it comes, before anything,
+	// until it is closed: a delivery that hangs.
+	endGate chan struct{}
 	// grantLate, when set, runs as a claim is granted, before its time is
 	// taken: a claim granted late in its long wait (a test moves the
 	// clock there).
@@ -478,8 +481,19 @@ func (f *fakeServer) Steps(_ context.Context, run, claim string, b StepBatch) er
 	return f.answerLocked("steps")
 }
 
-func (f *fakeServer) End(_ context.Context, run, claim string, e Ended) error {
+func (f *fakeServer) End(ctx context.Context, run, claim string, e Ended) error {
 	f.mu.Lock()
+	if gate := f.endGate; gate != nil {
+		f.calls = append(f.calls, "end held "+run)
+		f.changeLocked()
+		f.mu.Unlock()
+		select {
+		case <-gate:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		f.mu.Lock()
+	}
 	defer f.mu.Unlock()
 	if err := f.call("end " + run); err != nil {
 		return err

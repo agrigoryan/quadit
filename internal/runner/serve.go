@@ -102,7 +102,7 @@ type timings struct {
 	probe                time.Duration // the programs probed and the computer registered again
 	probeWithin          time.Duration // one probe at most
 	awayFirst, awayMax   time.Duration // trying again while the server is away
-	endOnStop            time.Duration // the one try of a report while the runner stops
+	endOnStop            time.Duration // the last try of the ends waiting, all of them, while the runner stops
 	lastSends            time.Duration // a run's last accept and steps, before its end, in all
 	syncFolders          time.Duration // the folders made the server's as serve starts, the setup held
 	promptWrite          time.Duration // the prompt written to the program, in all
@@ -591,15 +591,6 @@ func (s *serving) dropRun(k runKey) {
 		s.say("", "the files of run %s could not be removed: %v", k.run, err)
 	}
 	pruneLogs(s.cfg.Dir)
-}
-
-// reportContext is the context a report is sent in: ctx, or, once the
-// runner is stopping, a short one of its own for one last try.
-func (s *serving) reportContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	if ctx.Err() == nil {
-		return ctx, func() {}
-	}
-	return context.WithTimeout(context.WithoutCancel(ctx), s.times.endOnStop)
 }
 
 // jitter is d give or take a fifth, so computers that lost the server

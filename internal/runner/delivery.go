@@ -1,8 +1,9 @@
 // Delivery: the end reports written down in the runs folder, sent by one
 // loop. Nothing of a run that ended stays in memory but what its end file
-// holds: the loop reads each end from disk when it sends it, sends its
-// accept first when the server does not have that yet, and renews its
-// claim meanwhile, so that the claim does not lapse while its end waits.
+// holds: the loop reads each end from disk when it sends it, and sends its
+// accept first when the server does not have that yet. Beside it, the
+// claims of the ends waiting are renewed, a few at once, so that no claim
+// lapses while a delivery is slow.
 
 package runner
 
@@ -13,44 +14,49 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/id"
 )
 
 // deliverEnds sends every end written down, until ctx ends; then each is
-// tried once more, briefly, and what is left stays on disk for the next
-// start. An end whose run still sends its last steps (holdEnd) waits for
-// it. While the server cannot be reached an end is tried again after a
-// while that grows, each on its own.
+// tried once more, all within one short time, and what is left stays on
+// disk for the next start. An end whose run still sends its last steps
+// (holdEnd) waits for it. While the server cannot be reached, or the runs
+// folder cannot be read, an end is tried again after a while that grows,
+// each on its own.
 func (s *serving) deliverEnds(ctx context.Context) {
 	defer close(s.delivered)
+	var renewing sync.WaitGroup
+	renewing.Go(func() { s.renewWaiting(ctx) })
+	defer renewing.Wait()
 	type state struct {
-		next, renewAt time.Time
-		away          time.Duration
+		next time.Time
+		away time.Duration
 	}
 	all := map[runKey]*state{}
+	var listAway time.Duration
 	timer := time.NewTimer(time.Hour)
 	defer timer.Stop()
-	for {
-		stopping := ctx.Err() != nil
+	for ctx.Err() == nil {
 		soonest := time.Now().Add(time.Hour)
+		keys, err := s.endsToSend()
+		if err != nil {
+			s.failing("reading the runs folder", err)
+			listAway = min(max(listAway*2, s.times.awayFirst), s.times.awayMax)
+			soonest = time.Now().Add(jitter(listAway))
+		} else {
+			listAway = 0
+		}
 		seen := map[runKey]bool{}
-		for _, k := range s.endsToSend() {
+		for _, k := range keys {
 			seen[k] = true
-			if stopping {
-				s.sendEndOnce(ctx, k)
-				continue
-			}
 			now := time.Now()
 			st := all[k]
 			if st == nil {
-				st = &state{next: now, renewAt: now}
+				st = &state{next: now}
 				all[k] = st
-			}
-			if !now.Before(st.renewAt) {
-				s.renewFor(ctx, k)
-				st.renewAt = time.Now().Add(s.times.renew)
 			}
 			if !now.Before(st.next) {
 				if !s.sendEndOnce(ctx, k) {
@@ -60,21 +66,77 @@ func (s *serving) deliverEnds(ctx context.Context) {
 				st.away = min(max(st.away*2, s.times.awayFirst), s.times.awayMax)
 				st.next = time.Now().Add(jitter(st.away))
 			}
-			soonest = earliest(soonest, st.next, st.renewAt)
+			soonest = earliest(soonest, st.next)
 		}
 		for k := range all {
 			if !seen[k] {
 				delete(all, k)
 			}
 		}
-		if stopping {
-			return
-		}
 		timer.Reset(max(time.Until(soonest), 0))
 		select {
 		case <-s.endsWake:
 		case <-timer.C:
 		case <-ctx.Done():
+		}
+	}
+	// The runner stops: each end once more, all of them within one time.
+	last, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.times.endOnStop)
+	defer cancel()
+	keys, _ := s.endsToSend() // not read: they stay for the next start
+	for _, k := range keys {
+		s.sendEndOnce(last, k)
+	}
+}
+
+// renewalsAtOnce is the most renewals of waiting ends on their way at once.
+const renewalsAtOnce = 4
+
+// renewWaiting renews the claim of each end waiting, every renewal's
+// time, until ctx ends: beside the deliveries, never held back by one, a
+// few at once, one at a time for each. Only an end this computer wrote is
+// renewed: its file is read, and its computer checked, before any call.
+func (s *serving) renewWaiting(ctx context.Context) {
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	slots := make(chan struct{}, renewalsAtOnce)
+	var mu sync.Mutex
+	flying := map[runKey]bool{}
+	tick := time.NewTicker(s.times.renew)
+	defer tick.Stop()
+	for {
+		keys, _ := s.endsToSend() // not read: the delivery loop says it
+		for _, k := range keys {
+			if _, err := s.readEnd(k); err != nil {
+				continue // not this computer's, or not readable now: not renewed
+			}
+			mu.Lock()
+			if flying[k] {
+				mu.Unlock()
+				continue
+			}
+			select {
+			case slots <- struct{}{}:
+			default:
+				mu.Unlock()
+				continue // as many on their way as may be: at the next tick
+			}
+			flying[k] = true
+			mu.Unlock()
+			wg.Go(func() {
+				defer func() {
+					mu.Lock()
+					delete(flying, k)
+					mu.Unlock()
+					<-slots
+				}()
+				s.renewFor(ctx, k)
+			})
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
 		}
 	}
 }
@@ -97,10 +159,10 @@ func earliest(t time.Time, others ...time.Time) time.Time {
 
 // endsToSend are the runs whose end is written down and not held by its
 // run: the loop's work.
-func (s *serving) endsToSend() []runKey {
+func (s *serving) endsToSend() ([]runKey, error) {
 	keys, err := openRuns(s.cfg.Dir)
 	if err != nil {
-		return nil // said at the start; the next look may read it
+		return nil, err
 	}
 	s.localMu.Lock()
 	defer s.localMu.Unlock()
@@ -111,7 +173,7 @@ func (s *serving) endsToSend() []runKey {
 		}
 		out = append(out, k)
 	}
-	return out
+	return out, nil
 }
 
 // holdEnd keeps the loop off a run's end while its run sends its last
@@ -140,7 +202,8 @@ func (s *serving) wakeDelivery() {
 }
 
 // renewFor renews the claim of a run whose end waits: the server takes an
-// end only while its claim holds. What it answers is the end's to learn.
+// end only while its claim holds. What it answers is the end's to learn;
+// a call is bounded by the server's own deadline.
 func (s *serving) renewFor(ctx context.Context, k runKey) {
 	if _, err := s.srv.Renew(ctx, k.run, k.claim); err != nil && ctx.Err() == nil {
 		s.failing("renewing run "+k.run+" while its end waits", err)
@@ -148,20 +211,23 @@ func (s *serving) renewFor(ctx context.Context, k runKey) {
 }
 
 // readEnd reads a run's end as this runner wrote it: of this format, this
-// run and claim, and this computer.
+// run and claim, and this computer (errNotOurEnd otherwise).
 func (s *serving) readEnd(k runKey) (runEnd, error) {
 	var pending runEnd
 	if err := readJSONFile(k.end(s.cfg.Dir), &pending); err != nil {
 		return pending, err
 	}
 	if pending.Format != recordFormat || pending.Run != k.run || pending.Claim != k.claim || !id.Valid(pending.End.ID) {
-		return pending, errors.New("its end is of another version of Quadit, or names another run")
+		return pending, fmt.Errorf("%w: it is of another version of Quadit, or names another run", errNotOurEnd)
 	}
 	if pending.Machine != s.machine || pending.Host != hostName() {
-		return pending, errors.New("its end was written on another computer")
+		return pending, fmt.Errorf("%w: it was written on another computer", errNotOurEnd)
 	}
 	return pending, nil
 }
+
+// errNotOurEnd is an end this runner did not write: left alone.
+var errNotOurEnd = errors.New("not an end of this runner's")
 
 // plainlyGone is whether what the server said lets a run's files go: it
 // took the report (nil), or said the claim is lost (claim_lost). A run
@@ -194,12 +260,15 @@ func (s *serving) keepAside(k runKey, task, why string) {
 // sent again. It reports whether to try again later.
 func (s *serving) sendEndOnce(ctx context.Context, k runKey) bool {
 	pending, err := s.readEnd(k)
-	if err != nil {
-		return false // recovery said it, and closed it, at the start
+	switch {
+	case errors.Is(err, errNotOurEnd):
+		return false // recovery said it at the start, and left it alone
+	case err != nil:
+		// A file that cannot be read now: again soon, said.
+		s.failing("reading the end of run "+k.run, err)
+		return ctx.Err() == nil
 	}
-	sendCtx, cancel := s.reportContext(ctx)
-	err = s.sendEnd(sendCtx, k, &pending)
-	cancel()
+	err = s.sendEnd(ctx, k, &pending) // ctx: the loop's, or, as the runner stops, the one time of all the last tries
 	switch {
 	case plainlyGone(err):
 		if err != nil {

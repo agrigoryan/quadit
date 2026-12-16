@@ -384,3 +384,84 @@ func TestAProgramThatCannotBeWrittenDownIsLetGoOfUnrun(t *testing.T) {
 		t.Fatalf("the end: %+v; %d starts", end, len(w.starts()))
 	}
 }
+
+// The claims of ends waiting are renewed while a delivery hangs: the
+// renewals never wait on the deliveries.
+func TestTheClaimsOfWaitingEndsAreRenewedWhileADeliveryHangs(t *testing.T) {
+	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
+	gate := make(chan struct{})
+	w.srv.endGate = gate
+	sva := w.srv.request(w.claim("SVA-12"))
+	gam := w.srv.request(w.claim("GAM-1"))
+	w.serve()
+	w.srv.waitFor(t, "a delivery held", func(f *fakeServer) bool {
+		return slices.ContainsFunc(f.calls, func(c string) bool { return strings.HasPrefix(c, "end held ") })
+	})
+	eventually(t, "both ends written", func() bool {
+		ends, _ := filepath.Glob(filepath.Join(w.dir, "runs", "*", "end.json"))
+		return len(ends) == 2
+	})
+	renewals := func(run string) int {
+		return len(slices.DeleteFunc(w.srv.callsSoFar(), func(c string) bool { return c != "renew "+run }))
+	}
+	a, b := renewals(sva), renewals(gam)
+	eventually(t, "both claims renewed while the delivery hangs", func() bool { return renewals(sva) > a+3 && renewals(gam) > b+3 })
+	w.srv.set(func(f *fakeServer) { f.endGate = nil })
+	close(gate)
+	w.srv.waitEnd(t, sva)
+	w.srv.waitEnd(t, gam)
+}
+
+// The runner stopping tries each end once, all within one time, not one
+// time for each.
+func TestStoppingTriesTheEndsWithinOneTimeInAll(t *testing.T) {
+	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
+	w.times.endOnStop = 2 * time.Second
+	gate := make(chan struct{})
+	defer close(gate)
+	w.srv.endGate = gate
+	w.srv.request(w.claim("SVA-12"))
+	w.srv.request(w.claim("GAM-1"))
+	w.serve()
+	eventually(t, "both ends written", func() bool {
+		ends, _ := filepath.Glob(filepath.Join(w.dir, "runs", "*", "end.json"))
+		return len(ends) == 2
+	})
+	began := time.Now()
+	_ = w.stop()
+	if took := time.Since(began); took > 3500*time.Millisecond {
+		t.Fatalf("stopping took %s", took)
+	}
+	if left, err := OpenRuns(w.dir); err != nil || len(left) != 2 {
+		t.Fatalf("the ends left for the next start: %v, %v", left, err)
+	}
+}
+
+// A runs folder that cannot be read for a while is read again soon, not
+// in an hour.
+func TestARunsFolderThatCannotBeReadIsReadAgainSoon(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a folder's mode does not keep its owner out on Windows")
+	}
+	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
+	w.srv.awayFor["end"] = true
+	run := w.srv.request(w.claim("SVA-12"))
+	w.serve()
+	runs := filepath.Join(w.dir, "runs")
+	eventually(t, "the end written", func() bool {
+		ends, _ := filepath.Glob(filepath.Join(runs, "*", "end.json"))
+		return len(ends) == 1
+	})
+	if err := os.Chmod(runs, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(runs, 0o700) })
+	eventually(t, "the failure said", func() bool { return strings.Contains(w.out.String(), "reading the runs folder failed") })
+	if err := os.Chmod(runs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	w.srv.set(func(f *fakeServer) { delete(f.awayFor, "end") })
+	if end := w.srv.waitEnd(t, run); end.State != StateDone {
+		t.Fatalf("the end %+v", end)
+	}
+}
