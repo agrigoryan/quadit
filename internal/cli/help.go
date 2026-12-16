@@ -85,49 +85,71 @@ var helpTopics = map[string]string{
 	"agent": helpAgent,
 	"runner": `quadit runner: this computer runs the agents you give work
   runner add PROJECT FOLDER    the folder an agent works in for PROJECT's tasks; the first add (or
-                               serve) adds this computer to your workspace, with your login
+                               serve) adds this computer to your workspace, with your login; once
+                               it is set up (join among them), with the computer's own token
   runner remove PROJECT        no folder for PROJECT here any more (the folder itself is left)
   runner join SERVER --workspace SLUG
                                set this computer up as a computer already made for it in SLUG on
                                SERVER (the desktop app makes one), with no login needed here:
                                standard input gives it as one JSON object {"computer": ID,
-                               "name": NAME, "token": TOKEN}; the token is never an argument. A
-                               setup of another server, workspace or computer is never replaced
-                               (quadit runner forget first); the same computer again is no error.
-                               Refused while a runner serves this computer (exit 3: stop it first)
+                               "name": NAME, "token": TOKEN}; the token is never an argument.
+                               SERVER is http(s)://host[:port] and nothing more; plain http as
+                               quadit login takes it. A setup of another server, workspace or
+                               computer is never replaced (quadit runner forget first); the same
+                               computer again is set up again, its folders kept, and a join whose
+                               answer was lost is finished by the same join again. Refused while
+                               a runner serves this computer (exit 3: stop it first)
   runner serve [--name NAME] [--stop-on-stdin-close]
                                serve until stopped (Ctrl-C): take the runs of agents you gave work,
                                start Claude Code or Codex for each in its project's folder, report
-                               back. Stopping ends each run as interrupted. One run is never
-                               worked by two programs: the server holds a running run whose
+                               back. A stop ends the runs working as interrupted, their ends sent
+                               then or at the next start. The server holds a running run whose
                                computer stopped renewing it for ten minutes before it gives it up,
-                               and the computer stops its program after five.
+                               and the computer stops its program after five, so that a run is
+                               not worked by two programs: as far as it can (a computer asleep, a
+                               program that cannot be stopped or a process detached from it can
+                               still outlast that).
                                --stop-on-stdin-close: stop as on Ctrl-C once standard input ends
-                               (how the desktop app stops it); without it, standard input is never
-                               read. Exit 0: stopped as asked; 3: another runner serves this
-                               computer already; 4: the computer is no longer set up on the server
-                               (removed, or its token replaced); 1: anything else
+                               or cannot be read (how the desktop app stops it: keep it open while
+                               serve should go on; /dev/null, a closed input or nohup stop it at
+                               once); without it, standard input is never read.
+                               Exit 0: stopped as asked; 1: anything else, a stop that could not
+                               write a run's end or a folder's mark among them; 3: another runner
+                               serves this computer already; 4: the computer is no longer set up
+                               on the server (removed, or its token replaced: quadit runner forget,
+                               no login needed, then set it up again)
   runner status [--json [--probe]]
-                               this computer: online, paused, its folders, the programs found and
-                               whether they are signed in (with a subscription or an API key), the
-                               runs open now. --json: what is on this computer only, with no
-                               server asked and no login needed, as one JSON object (what the
-                               desktop app reads; "setup" is null when it is not set up); the
-                               programs as last probed ("probed_at"), none started unless --probe
-  runner pause | resume        take no new runs (those running go on), and take them again
+                               this computer: its folders, the programs found and whether they are
+                               signed in (with a subscription, an API key, or "unknown" when it
+                               cannot be told), the runs open now, and, with your login for its
+                               server, whether it is online and paused. --json: what is on this
+                               computer only, with no server asked and no login needed, as one
+                               JSON object (what the desktop app reads; "setup" is null when it is
+                               not set up, "serving" whether a runner serves it here, not whether
+                               the server has it online); the programs as last probed
+                               ("probed_at", null and none listed before any probe), none started
+                               unless --probe
+  runner pause | resume        take no new runs (those running go on), and take them again: with
+                               your own login, for this computer's server and workspace
   runner clear RUN [CLAIM]     drop the files of a run left closed (status shows it), once you
-                               looked at it: its folder opens again (CLAIM when it has several)
+                               looked at it: of its one claim here, or of CLAIM when it has
+                               several; an end it had not sent yet goes with them, unsent. A claim
+                               whose program still runs is never cleared. Its folder opens, unless
+                               another run or something else still keeps it closed
   runner forget [--force] [--local]
                                remove this computer from Quadit, with its own token (no login
                                needed), and from here; refused while a runner serves it (exit 3)
                                and while runs are open, unless --force (which stops what is left
                                of them first, and refuses when something could not be stopped or
-                               told). A server not reached, or an answer not read, forgets
-                               nothing (exit 5): --local forgets it here alone, and it stays on
-                               the server until removed in Settings
+                               told). Removed already is no error. A server not reached, or an
+                               answer not read, forgets nothing (exit 5): --local forgets it here
+                               alone, and it stays on the server until removed in Settings; a
+                               setup that is not whole is forgotten with --local alone
   runner --computer ID COMMAND every command but join acts only if this computer is set up as
                                computer ID, and never sets it up: otherwise serve exits 4, the
                                others 1, with nothing done (the desktop app passes it)
+  Every runner command exits 2 on a usage error (an argument it does not take); one ended by a
+  signal it does not handle, or killed, ends by that signal, with no exit code of its own.
 ` + runnerLimits + `
 `,
 	"secrets": `secrets: keys and passwords an agent can use but not read
