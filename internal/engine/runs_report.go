@@ -127,7 +127,10 @@ func (e *Engine) RunSteps(ctx context.Context, workspaceID string, rep Report, s
 		}
 		added[i] = step
 	}
-	return e.report(ctx, workspaceID, rep, "run.steps", added, func(c *cx, run core.Run) error {
+	// The report is what the computer sent, before any time in it is
+	// brought within bounds by the clock: the same report sent again later
+	// is the same.
+	return e.report(ctx, workspaceID, rep, "run.steps", steps, func(c *cx, run core.Run) error {
 		if run.StopRequestedAt != 0 {
 			return stopRequested()
 		}

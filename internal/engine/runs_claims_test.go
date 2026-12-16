@@ -504,6 +504,35 @@ func TestARunKeepsNoTokenAndNoMoreThanItsBounds(t *testing.T) {
 	})
 }
 
+// TestAStepsReportSentAgainIsTheSame: a steps report whose time is out of
+// bounds, sent again later with the same id, is the same report: answered,
+// not refused, and applied once.
+func TestAStepsReportSentAgainIsTheSame(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		k := w.withClock()
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		w.agent("alpha")
+		comp := w.computer(w.owner.ID, "SVA")
+		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
+		c := w.claim(comp)
+		w.accept(comp, c)
+		rep := report(comp, c)
+		steps := []json.RawMessage{json.RawMessage(`{"text":"before time","at":-5}`)}
+		for range 2 {
+			if err := w.e.RunSteps(w.ctx(), w.ws.ID, rep, steps); err != nil {
+				t.Fatal(err)
+			}
+			k.pass(time.Second)
+		}
+		var kept []json.RawMessage
+		if err := json.Unmarshal(w.run(c.Run.ID).Steps, &kept); err != nil || len(kept) != 1 {
+			t.Fatalf("steps kept: %d, %v", len(kept), err)
+		}
+	})
+}
+
 // TestATokenAcrossTheCutIsBlanked: a last message too long to keep whole
 // is blanked before it is cut, so a token across the cut leaves none of
 // its characters in the reply.
