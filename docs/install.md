@@ -272,20 +272,20 @@ Download it from [Releases](https://github.com/agrigoryan/quadit/releases), unde
 - macOS: the app is signed, and Apple checks each build (notarization). A pre-release can be out before Apple has answered, and until then macOS says it could not verify the app. Allow it under System Settings → Privacy & Security, "Open Anyway", or run `xattr -dr com.apple.quarantine /Applications/Quadit.app` once. The warning stops by itself once Apple has accepted that build.
 - Windows: the app is not signed, and SmartScreen says it protected the PC. Choose "More info", then "Run anyway".
 
-The app does the same on Windows as on macOS and Linux: it runs Quadit on the computer, connects agents, and runs Claude Code and Codex for each task. Windows support is new: besides the automated tests on Windows, it has been used on a person's own Windows computer with Codex. Claude Code has not been run there yet.
+The app does the same on Windows as on macOS and Linux: it runs Quadit on the computer, and runs your agents' work there with Claude Code or Codex ([Agents on this computer](#agents-on-this-computer)). Windows support is new: the app is tested on Windows on every change, with a stand-in for the agent programs; agents on this computer have not been run there with Claude Code or Codex yet.
 
 **Inside WSL.** The Windows app finds and runs agents installed for Windows; an agent installed inside WSL is not found. If you work inside WSL, install the Linux `quadit` there (the install script, in the [README](../README.md#on-a-server)) and run everything inside WSL: the server and the agents. A browser on Windows reaches a server in WSL at `http://localhost:4780`. A program inside WSL does not reach a server on Windows' `127.0.0.1` by default: that needs WSL's mirrored networking (Windows 11 22H2 or later).
 
 The app does not update itself: it tells you when a newer version is out, and you download it the same way.
 
-It can also be a server itself, so that downloading it is the whole install: see [A server on this computer](#a-server-on-this-computer).
+It can also be a server itself, so that downloading it is the whole install: see [A server on this computer](#a-server-on-this-computer). And it runs your agents' work on the computer it is on, with no terminal: see [Agents on this computer](#agents-on-this-computer).
 
 What the app adds to the web app:
 
 - **Set up.** At the first start, and again from the app menu (Set Up Quadit…), the app walks through adding a server, signing in, notifications, the quick-capture key and starting at login; each step can be skipped, and each shows where it stands.
 - **Start at login.** On macOS and Windows, "Start Quadit When I Log In" (in Set Up Quadit…, and beside it in the app menu on macOS or the File menu on Windows) starts the app when you log in, without opening a window. The server on this computer and the agents on it run while the app does, so this keeps them running all the time.
 - **Answer from a notification.** On macOS, a question's notification carries its options, and a mention's has a reply field.
-- **The menu-bar icon** (on Windows, in the corner of the taskbar, where its tooltip gives the number) shows how many things wait on you (the questions asked of you and the tasks that wait on you), and so does the Dock. Clicking it opens a panel that lists them, with a question's answer buttons, then the runs open now, with Stop, and what each agent is doing. Unread inbox items are not counted: they stay in the inbox.
+- **The menu-bar icon** (on Windows, in the corner of the taskbar, where its tooltip gives the number) shows how many things wait on you (the questions asked of you and the tasks that wait on you), and so does the Dock. Clicking it opens a panel that lists them, with a question's answer buttons, then the runs open now, with Stop, and what each agent is doing. Unread inbox items are not counted: they stay in the inbox. When this computer runs agents, the panel starts with a line for them (On, Starting…, Off, Served from a terminal, or Needs attention), which opens their card.
 - **Quick capture.** Alt+Cmd+N (Alt+Ctrl+N on Windows and Linux) opens a small window that makes a task or a page from anywhere; the shortcut can be turned off in Set Up Quadit….
 - **Open in desktop app**, in the web app's user menu in a browser, opens the same page in the app.
 
@@ -314,6 +314,19 @@ The app can run Quadit for you on the computer it is on, with no terminal: choos
 - The server list shows whether it is starting, running, stopped or failed (with the reason and the last lines of its log), with Start, Stop and Restart; File → Server on This Computer has the same. If it exits on its own, the app starts it again, up to three times, then shows it as failed.
 - It gets the PATH of your login shell, so the [optional programs](#optional-programs-on-the-server) (`git`, `ffmpeg`, Chrome) are found as they are in a terminal, even when the app was opened from the Dock. On Windows it gets the PATH a terminal opened now would get, read from the registry.
 - `quadit backup` and the other commands work on it as on any server, with `--data` set to that folder. A newer app carries a newer server, which upgrades the database at its first start, copying it first ([Upgrades](#upgrades)).
+
+### Agents on this computer
+
+In the app, a server's Settings → Computers starts with a card, **Agents on this computer**, that sets the computer the app runs on up to run your agents' work, with no terminal, no token to copy and no `quadit` on the PATH. It is shown only inside the app.
+
+- **Set up** makes the computer in the workspace with your sign-in (named after the computer), and the app asks, in a dialog of its own, "Let WORKSPACE on SERVER run agents on this computer? They run as you, in the folders you choose." It asks once for each server and workspace; refused, the computer is removed again. The app then runs the `quadit` it carries: `quadit runner join` with the computer's token on its standard input (never in an argument, the environment, a file of the app's or its log), then `quadit runner serve --stop-on-stdin-close`. The computer's settings are in the default settings folder, the one the `quadit` command in a terminal uses.
+- The card lists the agent programs found (Claude Code, Codex): signed in, with a subscription, or with an API key, billed by use (just "signed in" when the program does not say how). One not found or not signed in says how to fix it: install it, or sign in to it in a terminal (`claude`, or `codex login`); the app has no sign-in of its own for them. Check again looks at them again. Then a folder for each project you may work in (Choose folder opens the system's folder dialog; the [folder rules](agents.md#folder-rules) apply, and a refused folder says why), and what runs now. Pause and Resume are the computer's, as in the list below (the computer takes no new runs while paused); Turn off stops it. Remove this computer removes it from the workspace and from here; when the server cannot be reached, Remove from this computer only removes it from here, and you remove it from the list once the server is back. The computer's row in the list is marked "This computer".
+- It runs while the app does, as the [server on this computer](#a-server-on-this-computer) does: turned on, it starts with the app; turned off, it stays off. Closing the windows leaves it running in the menu bar (the tray on Windows and Linux). Quitting while agents work asks first ("Quit and stop 2 working agents?"); their runs end as interrupted. If the app ends any other way, the runner stops its programs on its own. To have it running all the time, let the app start at login.
+- One workspace of one server at a time. Set up in another workspace, the card offers Move it here, which asks again, naming both, and removes the computer from the first.
+- The app and a terminal share the computer: while `quadit runner serve` runs in a terminal, the card says "Served from a terminal" and changes nothing; once it stops, the app takes over within a minute (when the agents are on in the app).
+- Removed on the server (from the list, by you or an admin), the card says so, with Set up again.
+- If the runner exits on its own, the app starts it again, after 1, 3 and 10 seconds, then shows it as needing attention, with the reason and the last lines of its log, Try again and Show log. Its log is `runner.log` in the app's data folder, rolled at 5 MB as the server's is.
+- It gets the PATH of your login shell (on Windows, the PATH a terminal opened now would get), so the agent programs are found as they are in a terminal.
 
 ## Several servers
 

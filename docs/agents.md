@@ -37,6 +37,8 @@ The other commands, as `quadit help runner` lists them:
 
 Every runner command exits 2 on a usage error (an argument it does not take). One ended by a signal it does not handle, or killed, ends by that signal, with no exit code of its own.
 
+**From the desktop app.** In the [desktop app](install.md#agents-on-this-computer), Settings → Computers has a card, Agents on this computer, that does all of this for the computer the app runs on, with no terminal: Set up, then Choose folder for each project. The Agents page's "Set up this computer" leads there. The app runs the runner while it is open, and it uses the same settings as the `quadit` command, so the two never serve the computer at once.
+
 A folder takes one run at a time. Settings → Computers and the Agents page show the workspace's computers, and Settings → Computers pauses, renames or removes your own (an admin, any).
 
 Every member sees each computer's name, whose it is, whether it is online or when it was last seen, and whether it is paused; why a run waits may name the same to anyone who can read its task. A computer's folders and programs, and whether each program is signed in, are shown only to its owner and to admins.
