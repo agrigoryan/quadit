@@ -223,6 +223,24 @@ func (r *reindex) indexEpics() error {
 	})
 }
 
+// runRecordsKept is how long the record of a computer's report on a run
+// (the replay of a report sent again) is kept: a report is sent again
+// within seconds, and after this long its claim is lost anyway.
+const runRecordsKept = 24 * time.Hour
+
+// PruneRunRecords removes what a run leaves once it has ended: its token,
+// revoked when it ended, and the records of its computer's reports, after
+// runRecordsKept.
+func (e *Engine) PruneRunRecords(ctx context.Context) error {
+	now := e.now().UnixMilli()
+	_, err := e.st.Delete(ctx, "api_tokens", store.Eq("kind", core.TokenRun), store.NotNull("revoked_at"))
+	if err != nil {
+		return err
+	}
+	_, err = e.st.Delete(ctx, "changes", store.In("type", []string{"run.accept", "run.steps", "run.end"}), store.Lt("created_at", now-runRecordsKept.Milliseconds()))
+	return err
+}
+
 // PurgeTrash removes for good what has been in the trash longer than keep.
 // It returns the storage keys of the files it removed, for the caller to
 // delete from file storage. Each workspace is emptied in writes of its
@@ -369,6 +387,20 @@ func (run *purge) tasks() error {
 		var ds []core.Decision
 		if err := tx.List(run.ctx, &ds, store.Where(store.Eq("task_id", t.ID))); err != nil {
 			return err
+		}
+		// Its runs' tokens and the records of their reports go with them.
+		var runs []core.Run
+		if err := tx.List(run.ctx, &runs, store.Where(store.Eq("task_id", t.ID))); err != nil {
+			return err
+		}
+		if len(runs) > 0 {
+			ids := make([]string, len(runs))
+			for i, r := range runs {
+				ids[i] = r.ID
+			}
+			if err := run.delete(rowsOf{"api_tokens", store.In("run_id", ids)}, rowsOf{"changes", store.In("ref", ids)}); err != nil {
+				return err
+			}
 		}
 		var comments []core.Comment
 		if err := tx.List(run.ctx, &comments, store.Where(store.Eq("task_id", t.ID))); err != nil {

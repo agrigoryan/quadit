@@ -503,3 +503,56 @@ func TestARunKeepsNoTokenAndNoMoreThanItsBounds(t *testing.T) {
 		}
 	})
 }
+
+// TestAnEndedRunLeavesNothingBehind: once a run has ended its token goes,
+// and the records of its reports a day later; purging its task takes both.
+func TestAnEndedRunLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		k := w.withClock()
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		w.agent("alpha")
+		comp := w.computer(w.owner.ID, "SVA")
+		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
+		c := w.claim(comp)
+		w.finish(comp, c, "Drawn.")
+		left := func() (tokens, records int) {
+			t.Helper()
+			n, err := w.db().Count(w.ctx(), "api_tokens", store.Eq("run_id", c.Run.ID))
+			if err != nil {
+				t.Fatal(err)
+			}
+			m, err := w.db().Count(w.ctx(), "changes", store.Eq("ref", c.Run.ID))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return n, m
+		}
+		if err := w.e.PruneRunRecords(w.ctx()); err != nil {
+			t.Fatal(err)
+		}
+		if tokens, records := left(); tokens != 0 || records == 0 {
+			t.Fatalf("just after the end: %d tokens, %d records", tokens, records)
+		}
+		k.pass(25 * time.Hour)
+		if err := w.e.PruneRunRecords(w.ctx()); err != nil {
+			t.Fatal(err)
+		}
+		if _, records := left(); records != 0 {
+			t.Fatalf("a day after the end: %d records", records)
+		}
+
+		w.do(w.owner.ID, "comment.create", M{"task": key, "body": "@alpha again"})
+		c = w.claim(comp)
+		w.finish(comp, c, "Again.")
+		w.do(w.owner.ID, "task.delete", M{"id": key})
+		k.pass(31 * 24 * time.Hour)
+		if _, _, err := w.e.PurgeTrash(w.ctx(), 30*24*time.Hour); err != nil {
+			t.Fatal(err)
+		}
+		if tokens, records := left(); tokens+records != 0 {
+			t.Fatalf("after its task was purged: %d tokens, %d records", tokens, records)
+		}
+	})
+}

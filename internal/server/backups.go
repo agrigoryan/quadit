@@ -60,8 +60,8 @@ func (s *Server) jobBackup(ctx context.Context, _ core.Job) error {
 }
 
 // jobPurgeTrash empties the trash of what is over 30 days old, removes the
-// workspaces deleted that long ago, and drops old one-time secrets and
-// ended sessions. The rows go now and their stored files a day later
+// workspaces deleted that long ago, and drops old one-time secrets, ended
+// sessions, and ended runs' tokens and report records. The rows go now and their stored files a day later
 // (removedFileKeep, jobRemoveFiles); a removal that cannot be queued is
 // logged, as nothing would find those files again.
 func (s *Server) jobPurgeTrash(ctx context.Context, _ core.Job) error {
@@ -91,6 +91,9 @@ func (s *Server) jobPurgeTrash(ctx context.Context, _ core.Job) error {
 	}
 	if _, derr := s.st.Delete(ctx, "jobs", store.NotNull("done_at"), store.Lt("done_at", now-jobKeep.Milliseconds())); derr != nil {
 		s.log.Warn("dropping old finished jobs; tried again tomorrow", "err", derr)
+	}
+	if derr := s.eng.PruneRunRecords(ctx); derr != nil {
+		s.log.Warn("dropping ended runs' tokens and report records; tried again tomorrow", "err", derr)
 	}
 	return err
 }
