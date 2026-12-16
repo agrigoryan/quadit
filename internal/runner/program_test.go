@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -472,7 +473,11 @@ func TestAnErrorIsMaskedBeforeItIsCut(t *testing.T) {
 // sessions.
 func TestStateIsReadAsItIsWhatever(t *testing.T) {
 	const session = "0199ffff-0000-7000-8000-00000000c1a2"
-	base := filepath.Join(t.TempDir(), "odd[1]*?")
+	odd := "odd[1]*?"
+	if runtime.GOOS == "windows" {
+		odd = "odd[1]" // a name there takes no * nor ?; [ is a pattern's all the same
+	}
+	base := filepath.Join(t.TempDir(), odd)
 	codexFile := filepath.Join(base, ".codex", "sessions", "2026", "11", "24", "rollout-2026-11-24T10-00-00-"+session+".jsonl")
 	if err := os.MkdirAll(filepath.Dir(codexFile), 0o700); err != nil {
 		t.Fatal(err)
