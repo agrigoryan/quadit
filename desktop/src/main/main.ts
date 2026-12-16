@@ -23,6 +23,7 @@ import { AppPages } from "@/main/app-pages";
 import { Capture } from "@/main/capture";
 import { appendLogLine } from "@/main/child-log";
 import { Computer, forgetServersGone } from "@/main/computer";
+import { stopForExit } from "@/main/exit-stop";
 import { WindowUse } from "@/main/window-use";
 import { systemClock } from "@/main/child-process";
 import { deepLinkInArgs, parseDeepLink, SCHEME } from "@/main/deep-link";
@@ -376,8 +377,17 @@ function start() {
   app.on("activate", () => {
     if (!BrowserWindow.getAllWindows().some((win) => win.isVisible())) reopen();
   });
+  // The one stop for every way the app exits: quitting, the system shutting down, a Windows session ending.
+  const exitStops = stopForExit([() => local.stopWithoutWaiting(), () => runner.stopWithoutWaiting()]);
+  const exiting = () => {
+    quitAgreed = true;
+    exitStops();
+  };
+  powerMonitor.on("shutdown", exiting);
+  // Windows ends a session (a log-off, a shutdown) by window: the app may be gone without a quit.
+  for (const win of BrowserWindow.getAllWindows()) win.on("session-end", exiting);
+  app.on("browser-window-created", (_event, win) => win.on("session-end", exiting));
   // Quitting with agents working asks first, once: the runs they work in end with the app.
-  powerMonitor.on("shutdown", () => (quitAgreed = true));
   app.on("before-quit", (event) => {
     if (!quitAgreed && runner.view().state === "serving") {
       event.preventDefault();
@@ -398,10 +408,7 @@ function start() {
   // have closed: one may still keep the app (a page's beforeunload, during
   // an upload) after before-quit, and the server must not go under it.
   // The runner is told the same: it stops its agents' programs and reports their runs on its own (runner.ts).
-  app.on("will-quit", () => {
-    local.stopWithoutWaiting();
-    runner.stopWithoutWaiting();
-  });
+  app.on("will-quit", exiting);
   // Server windows hide rather than close, so this only runs when quitting
   // or when the server list was the last window on Windows and Linux. With
   // a server on this computer, or agents serving here, the app stays, in
