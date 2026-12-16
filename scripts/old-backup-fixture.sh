@@ -72,7 +72,7 @@ done
 [ -n "$ready" ] || { echo "the old server did not start; see $WORK/server.log" >&2; exit 1; }
 
 JAR=$WORK/jar
-uuid() { uuidgen | tr 'A-Z' 'a-z'; }
+uuid() { uuidgen | tr '[:upper:]' '[:lower:]'; }
 # api METHOD PATH [JSON]: a call as the owner, signed in; prints the answer.
 api() {
 	local out
@@ -142,7 +142,7 @@ change games relation.add '{"task":"SVA-1","type":"blocked_by","other":"SVA-2"}'
 
 # A helper the agent makes for its task, and a listener the agent holds.
 as "$ARTIST" games take SVA-1 >/dev/null
-as "$ARTIST" games do agent.create '{"name":"Artist helper","handle":"artist-helper","task":"SVA-1"}' >/dev/null
+as "$ARTIST" games "do" agent.create '{"name":"Artist helper","handle":"artist-helper","task":"SVA-1"}' >/dev/null
 curl -sf -H "Authorization: Bearer $ARTIST" "$B/api/v1/w/games/listen?wait=0&by=a+chat" >/dev/null
 
 # A thread, a result with evidence, a file on the task.
@@ -214,11 +214,11 @@ change games task.create '{"project":"OPS","title":"Laser sound"}'
 change games task.move '{"id":"OPS-4","project":"SVA"}'
 # A resource: the agent held it and let it go; Bea holds it now.
 change games resource.create '{"name":"staging","description":"The staging server"}'
-as "$ARTIST" games do resource.acquire '{"resource":"staging","task":"SVA-1","note":"deploy"}' >/dev/null
-as "$ARTIST" games do resource.release '{"resource":"staging"}' >/dev/null
+as "$ARTIST" games "do" resource.acquire '{"resource":"staging","task":"SVA-1","note":"deploy"}' >/dev/null
+as "$ARTIST" games "do" resource.release '{"resource":"staging"}' >/dev/null
 bea POST /api/v1/w/games/changes "{\"id\":\"$(uuid)\",\"type\":\"resource.acquire\",\"args\":{\"resource\":\"staging\",\"note\":\"smoke test\"}}" >/dev/null
 # The helper's own open task.
-as "$ARTIST" games do task.create '{"project":"SVA","title":"Debris particles","assignee":"@artist-helper"}' >/dev/null
+as "$ARTIST" games "do" task.create '{"project":"SVA","title":"Debris particles","assignee":"@artist-helper"}' >/dev/null
 # Dee, a member of Games no longer; Eve, who made an account and is in no
 # workspace.
 invite games dee@example.com "Dee" "dee long password"
