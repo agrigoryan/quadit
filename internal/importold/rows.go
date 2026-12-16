@@ -233,7 +233,7 @@ func recoveryCodeRow(im *Import, row map[string]any) bool {
 }
 
 // auditRow: the record of the install comes when the whole of it does.
-func auditRow(im *Import, row map[string]any) bool {
+func auditRow(im *Import, _ map[string]any) bool {
 	if im.some {
 		// Split off, the workspaces leave the install's record behind: it
 		// names people and what they did that do not come.

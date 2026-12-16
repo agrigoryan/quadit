@@ -498,15 +498,15 @@ var ErrStorageNotEmpty = errors.New("this install's file storage already holds f
 type Written int
 
 const (
-	// NotWritten: nothing of the import is in the install. The rows went
+	// NotWritten means nothing of the import is in the install. The rows went
 	// with the transaction, and the files it stored were taken out (an
 	// error says which were left behind).
 	NotWritten Written = iota
-	// Unsure: the transaction was sent to be kept and its answer was an
+	// Unsure means the transaction was sent to be kept and its answer was an
 	// error, and whether it was kept could not be read afterward. The
 	// files it stored are left where they are.
 	Unsure
-	// Imported: the rows and the files are in. The error, if any, is of
+	// Imported means the rows and the files are in. The error, if any, is of
 	// rebuilding search afterward, and says how to rebuild it.
 	Imported
 )

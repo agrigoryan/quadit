@@ -969,7 +969,7 @@ func TestAHelpersOpenWorkIsLeftAsARemovalLeavesIt(t *testing.T) {
 		},
 		"decisions": func(rows []M) []M {
 			return append(rows, M{"id": question, "workspace_id": gs3["workspace_id"], "task_id": gs3["id"], "kind": "choice", "state": "open",
-				"question": "Which colour?", "asked_id": helper, "created_by": gs3["created_by"], "created_at": gs3["created_at"], "rank": "a",
+				"question": "Which color?", "asked_id": helper, "created_by": gs3["created_by"], "created_at": gs3["created_at"], "rank": "a",
 				"updated_at": gs3["created_at"], "created_seq": float64(1), "updated_seq": float64(1)})
 		},
 	})
@@ -990,7 +990,7 @@ func TestAHelpersOpenWorkIsLeftAsARemovalLeavesIt(t *testing.T) {
 		t.Errorf("the report: %v", report.HelperTasks)
 	}
 	if !slices.ContainsFunc(report.Approvals, func(s string) bool {
-		return strings.Contains(s, `"Which colour?"`) && strings.Contains(s, "@artist-helper")
+		return strings.Contains(s, `"Which color?"`) && strings.Contains(s, "@artist-helper")
 	}) {
 		t.Errorf("the report: %v", report.Approvals)
 	}
