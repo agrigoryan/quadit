@@ -82,7 +82,8 @@ export class RunnerCli {
    * environment, not in a log.
    */
   join(server: string, workspace: string, computer: { computer: string; name: string; token: string }): Promise<Done> {
-    return this.change(["runner", "join", server, "--workspace", workspace], JSON.stringify(computer));
+    // One argument: a slug may start with a dash.
+    return this.change(["runner", "join", server, `--workspace=${workspace}`], JSON.stringify(computer));
   }
 
   /** Ties `folder` to the project `project` (its key): `quadit runner add`, which checks the folder by its rules. */

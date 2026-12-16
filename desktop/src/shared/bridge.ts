@@ -417,15 +417,56 @@ export function outcomeOf(raw: unknown): DesktopOutcome | null {
 }
 
 /** `raw` as a request about this computer, as fresh plain data, or null when it is none. */
+/**
+ * The grammar of each field of a request about this computer, as the
+ * server makes them: nothing reaches the quadit command's arguments that
+ * could read as a switch, a second line or another value. A workspace's
+ * slug may start with a dash: it goes as `--workspace=SLUG`.
+ */
+export const COMPUTER_FIELDS = {
+  /** An id the server makes (a UUID): a workspace's, a computer's, a project's. */
+  id: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+  /** A workspace's slug: 2 to 40 lower-case letters, digits and dashes. */
+  slug: /^[a-z0-9-]{2,40}$/,
+  /** A project's key: 2 to 10 upper-case letters or digits, starting with a letter. */
+  project: /^[A-Z][A-Z0-9]{1,9}$/,
+  /** A computer's token, as the server makes it (auth.NewAPIToken). */
+  token: /^qd_[A-Za-z0-9_-]{8}_[A-Za-z0-9_-]{40}$/,
+} as const;
+
+/** The longest name a computer may have, as the server holds it. */
+const COMPUTER_NAME_MAX = 64;
+
+/** A field that must match `pattern`. */
+function shaped(raw: unknown, pattern: RegExp): string {
+  if (typeof raw !== "string" || !pattern.test(raw)) throw refused;
+  return raw;
+}
+
+/** A computer's name: one line, no control or formatting characters, nothing around it, at most 64 characters. */
+function oneLine(raw: unknown): string {
+  if (typeof raw !== "string" || raw.length === 0 || raw.length > COMPUTER_NAME_MAX || raw.trim() !== raw)
+    throw refused;
+  if (/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(raw)) throw refused;
+  return raw;
+}
+
+/** A switch: absent, or true or false; anything else is refused rather than read as false. */
+function flag(raw: unknown): boolean {
+  if (raw === undefined) return false;
+  if (typeof raw !== "boolean") throw refused;
+  return raw;
+}
+
 export function computerRequestOf(raw: unknown): ComputerRequest | null {
   return kept((): ComputerRequest => {
     const fields = record(raw);
-    const workspace = exact(fields.workspace, ID_MAX);
+    const workspace = shaped(fields.workspace, COMPUTER_FIELDS.id);
     switch (fields.kind) {
       case "status":
-        return fields.probe === true ? { kind: "status", workspace, probe: true } : { kind: "status", workspace };
+        return flag(fields.probe) ? { kind: "status", workspace, probe: true } : { kind: "status", workspace };
       case "forget":
-        return fields.local === true ? { kind: "forget", workspace, local: true } : { kind: "forget", workspace };
+        return flag(fields.local) ? { kind: "forget", workspace, local: true } : { kind: "forget", workspace };
       case "turnOn":
       case "turnOff":
       case "showLog":
@@ -434,16 +475,16 @@ export function computerRequestOf(raw: unknown): ComputerRequest | null {
         return {
           kind: "setUp",
           workspace,
-          slug: exact(fields.slug, ID_MAX),
+          slug: shaped(fields.slug, COMPUTER_FIELDS.slug),
           workspaceName: shown(fields.workspaceName, TITLE_MAX),
-          computer: exact(fields.computer, ID_MAX),
-          name: exact(fields.name, ID_MAX),
-          token: exact(fields.token, ID_MAX),
+          computer: shaped(fields.computer, COMPUTER_FIELDS.id),
+          name: oneLine(fields.name),
+          token: shaped(fields.token, COMPUTER_FIELDS.token),
         };
       case "pickFolder":
-        return { kind: "pickFolder", workspace, project: exact(fields.project, ID_MAX) };
+        return { kind: "pickFolder", workspace, project: shaped(fields.project, COMPUTER_FIELDS.project) };
       case "removeFolder":
-        return { kind: "removeFolder", workspace, project_id: exact(fields.project_id, ID_MAX) };
+        return { kind: "removeFolder", workspace, project_id: shaped(fields.project_id, COMPUTER_FIELDS.id) };
       default:
         throw refused;
     }

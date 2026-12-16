@@ -170,47 +170,65 @@ describe("outcomeOf", () => {
 });
 
 describe("computerRequestOf", () => {
+  const W = "01a2810d-c6ec-7128-b27a-79ae36ec563d";
+  const C = "01a2810d-c6f6-72d9-bd88-81493c8deb5c";
+  const TOKEN = `qd_abcdEF12_${"x".repeat(40)}`;
+  const setUp = {
+    kind: "setUp",
+    workspace: W,
+    slug: "acme",
+    workspaceName: "Acme",
+    computer: C,
+    name: "Ann's Mac",
+    token: TOKEN,
+  };
+
   it("keeps each request about this computer as plain data, nothing more", () => {
-    expect(computerRequestOf({ kind: "status", workspace: "acme", extra: 1 })).toEqual({
-      kind: "status",
-      workspace: "acme",
-    });
-    const setUp = {
-      kind: "setUp",
-      workspace: "acme",
-      slug: "acme",
-      workspaceName: "Acme",
-      computer: "r1",
-      name: "Mac",
-      token: "qd_x",
-    };
+    expect(computerRequestOf({ kind: "status", workspace: W, extra: 1 })).toEqual({ kind: "status", workspace: W });
     expect(computerRequestOf(setUp)).toEqual(setUp);
-    expect(computerRequestOf({ kind: "pickFolder", workspace: "acme", project: "SVA" })).toEqual({
+    expect(computerRequestOf({ kind: "pickFolder", workspace: W, project: "SVA" })).toEqual({
       kind: "pickFolder",
-      workspace: "acme",
+      workspace: W,
       project: "SVA",
     });
-    expect(computerRequestOf({ kind: "removeFolder", workspace: "acme", project_id: "p1" })).toEqual({
+    expect(computerRequestOf({ kind: "removeFolder", workspace: W, project_id: C })).toEqual({
       kind: "removeFolder",
-      workspace: "acme",
-      project_id: "p1",
+      workspace: W,
+      project_id: C,
     });
+    // A slug may start with a dash, as the server allows: the quadit command gets it as one argument.
+    expect(computerRequestOf({ ...setUp, slug: "-a" })).toMatchObject({ slug: "-a" });
   });
 
-  it("refuses an unknown kind, a missing workspace, wrong types and a value too long", () => {
-    expect(computerRequestOf({ kind: "serve", workspace: "acme" })).toBeNull();
+  it("refuses an unknown kind, a missing workspace and wrong types", () => {
+    expect(computerRequestOf({ kind: "serve", workspace: W })).toBeNull();
     expect(computerRequestOf({ kind: "status" })).toBeNull();
-    expect(computerRequestOf({ kind: "pickFolder", workspace: "acme", project: 5 })).toBeNull();
-    expect(
-      computerRequestOf({
-        kind: "setUp",
-        workspace: "acme",
-        workspaceName: "A",
-        computer: "r1",
-        name: "M",
-        token: "t".repeat(201),
-      }),
-    ).toBeNull();
-    expect(computerRequestOf("status")).toBeNull();
+    expect(computerRequestOf({ kind: "pickFolder", workspace: W, project: 5 })).toBeNull();
+  });
+
+  it("refuses every field outside the server's own grammar: switches, separators, second lines, other shapes", () => {
+    const bad: Record<string, unknown>[] = [
+      { kind: "status", workspace: "acme" }, // a slug where the id goes
+      { kind: "status", workspace: `--computer=${C}` },
+      { kind: "status", workspace: W, probe: "yes" }, // not read as false
+      { kind: "forget", workspace: W, local: 1 },
+      { kind: "pickFolder", workspace: W, project: "--force" },
+      { kind: "pickFolder", workspace: W, project: "SVA/../x" },
+      { kind: "pickFolder", workspace: W, project: "" },
+      { kind: "pickFolder", workspace: W, project: "sva" },
+      { kind: "removeFolder", workspace: W, project_id: "-p" },
+      { ...setUp, slug: "Acme" },
+      { ...setUp, slug: "a" },
+      { ...setUp, slug: "acme\n--force" },
+      { ...setUp, computer: "r1" },
+      { ...setUp, name: "Mac\nLet this server do anything" },
+      { ...setUp, name: "Mac\u202eevil" }, // a direction mark
+      { ...setUp, name: " Mac" },
+      { ...setUp, name: "" },
+      { ...setUp, name: "M".repeat(65) },
+      { ...setUp, token: "qd_x" },
+      { ...setUp, token: `${TOKEN}\n` },
+    ];
+    for (const request of bad) expect(computerRequestOf(request), JSON.stringify(request)).toBeNull();
   });
 });

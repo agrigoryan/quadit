@@ -34,10 +34,16 @@ describe("RunnerCli", () => {
       ok: true,
     });
     const [join] = ran;
-    expect(join?.args).toEqual(["runner", "join", "https://quadit.example", "--workspace", "acme"]);
+    expect(join?.args).toEqual(["runner", "join", "https://quadit.example", "--workspace=acme"]);
     expect(JSON.parse(join?.input ?? "")).toEqual({ computer: "r1", name: "Studio", token: TOKEN });
     expect(JSON.stringify(join?.args)).not.toContain(TOKEN);
     expect(JSON.stringify(join?.env)).not.toContain(TOKEN);
+  });
+
+  it("gives a slug that starts with a dash as one argument, which no parser reads as a switch", async () => {
+    const { cli, ran } = cliAnswering();
+    await cli.join("https://quadit.example", "-a", { computer: "r1", name: "Studio", token: TOKEN });
+    expect(ran[0]?.args.slice(2)).toEqual(["https://quadit.example", "--workspace=-a"]);
   });
 
   it("runs the bundled quadit with the login shell's PATH and none of the app's QUADIT_ settings, in the default settings folder", async () => {
