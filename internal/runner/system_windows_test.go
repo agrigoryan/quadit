@@ -35,16 +35,20 @@ func alive(pid int) bool {
 // and each grandchild a test starts is checked by its own pid).
 func groupLeft(pid int) bool { return alive(pid) }
 
-// killLeft kills what a failed test left.
-func killLeft(pid int) {
-	if pid == 0 {
+// killLeft kills what a failed test left, when pid is still the process
+// started at start.
+func killLeft(pid int, start string) {
+	if pid <= 1 || start == "" {
 		return
 	}
-	process, err := windows.OpenProcess(windows.PROCESS_TERMINATE, false, uint32(pid))
+	process, err := windows.OpenProcess(windows.PROCESS_TERMINATE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
 	if err != nil {
 		return
 	}
 	defer closeHandle(process)
+	if now, err := creationTime(process); err != nil || now != start {
+		return
+	}
 	_ = windows.TerminateProcess(process, 1) // one already gone has nothing to end
 }
 
@@ -54,14 +58,14 @@ func TestAProgramIsAnExeOrACmdStartedThroughCmdExeWithEveryArgumentQuoted(t *tes
 		_ = os.WriteFile(filepath.Join(dir, name), nil, 0o600)
 	}
 	t.Run("an .exe is started as it is", func(t *testing.T) {
-		cmd, err := ProgramCommand(t.Context(), filepath.Join(dir, "claude.exe"), []string{"-p", "two words"})
+		cmd, err := programCommand(t.Context(), filepath.Join(dir, "claude.exe"), []string{"-p", "two words"})
 		if err != nil || cmd.Path != filepath.Join(dir, "claude.exe") || !slices.Equal(cmd.Args[1:], []string{"-p", "two words"}) || cmd.SysProcAttr != nil {
 			t.Fatalf("%+v %v", cmd, err)
 		}
 	})
 	t.Run("a .cmd goes through cmd.exe, every argument in double quotes", func(t *testing.T) {
 		shim := filepath.Join(dir, "codex.cmd")
-		cmd, err := ProgramCommand(t.Context(), shim, []string{"exec", "a&b", `C:\out\`, ""})
+		cmd, err := programCommand(t.Context(), shim, []string{"exec", "a&b", `C:\out\`, ""})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -73,14 +77,14 @@ func TestAProgramIsAnExeOrACmdStartedThroughCmdExeWithEveryArgumentQuoted(t *tes
 	})
 	t.Run("what cmd.exe reads even inside quotes is refused", func(t *testing.T) {
 		for _, arg := range []string{"50%", `"`, "a\nb", "a\x00b"} {
-			if _, err := ProgramCommand(t.Context(), filepath.Join(dir, "run.bat"), []string{arg}); err == nil {
+			if _, err := programCommand(t.Context(), filepath.Join(dir, "run.bat"), []string{arg}); err == nil {
 				t.Fatalf("%q was let through", arg)
 			}
 		}
 	})
 	t.Run("anything else is not a program", func(t *testing.T) {
 		for _, path := range []string{filepath.Join(dir, "claude.ps1"), filepath.Join(dir, "claude"), dir} {
-			if _, err := ProgramCommand(t.Context(), path, nil); err == nil {
+			if _, err := programCommand(t.Context(), path, nil); err == nil {
 				t.Fatalf("%s taken as a program", path)
 			}
 		}
@@ -98,7 +102,7 @@ func TestAProgramsJobEndsWhatItStartedWhenLetGo(t *testing.T) {
 	}
 	cmd := exec.Command(exe)
 	cmd.Env = append(os.Environ(), "FAKEAGENT=claude", "FAKEAGENT_SCRIPTS="+scripts, "FAKEAGENT_RECORD="+record)
-	group, err := StartInGroup(cmd)
+	group, err := startGroup(cmd)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,11 +116,11 @@ func TestAProgramsJobEndsWhatItStartedWhenLetGo(t *testing.T) {
 			child = max(child, r.Child)
 		}
 	}
-	if !group.Alive() {
+	if !group.alive() {
 		t.Fatal("a group with two processes reads as gone")
 	}
 	// What a runner that dies does: its handle of the job closes.
-	group.Release()
+	group.release()
 	for deadline := time.Now().Add(10 * time.Second); alive(cmd.Process.Pid) || alive(child); time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("the program or its child outlived its job")
@@ -131,11 +135,11 @@ func TestACmdProgramIsNotStartedInANetworkFolder(t *testing.T) {
 		_ = os.WriteFile(f, nil, 0o600)
 	}
 	const refused = "is a .cmd file, and cmd.exe cannot start one in a network folder"
-	if err := CanStartIn(shim, `\\server\share\game`); err == nil || !strings.Contains(err.Error(), refused) {
+	if err := canStartIn(shim, `\\server\share\game`); err == nil || !strings.Contains(err.Error(), refused) {
 		t.Fatalf("a .cmd in a network folder: %v", err)
 	}
 	for _, c := range [][2]string{{exe, `\\server\share\game`}, {shim, `Z:\game`}, {shim, dir}} {
-		if err := CanStartIn(c[0], c[1]); err != nil {
+		if err := canStartIn(c[0], c[1]); err != nil {
 			t.Fatalf("%s in %s: %v", c[0], c[1], err)
 		}
 	}

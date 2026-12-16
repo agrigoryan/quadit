@@ -1,0 +1,612 @@
+// The runner commands (quadit runner …): this computer set up to run the
+// agents a person gives work, its folders, and serving it. The runner
+// itself is internal/runner; these commands read what was typed, ask the
+// person's login for what only a person may do (adding, pausing and
+// removing the computer), and keep the computer's setup.
+
+package cli
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"unicode/utf8"
+
+	agentrunner "github.com/agrigoryan/quadit/internal/runner"
+)
+
+// Version is this quadit's version, which the computer registers with;
+// main sets it.
+var Version = "dev"
+
+// runnerFolderRules are the rules a folder quadit runner add takes is
+// checked by: this computer's. A test's folders, made in the system's
+// temporary folder, take rules of the test's own.
+var runnerFolderRules = systemFolderRules
+
+// programPaths are where the agent programs are, by name; nil: on the
+// PATH. Tests give their own, so that no test ever starts the person's.
+var programPaths map[string]string
+
+// exitAnotherServes is serve's exit code when another runner already
+// serves this computer.
+const exitAnotherServes = 3
+
+// runnerLimits are what a person must know before tying a folder: said
+// in the help and when this computer is set up.
+const runnerLimits = `  An agent works in its folder with your own rights (there is no sandbox yet), so tie only
+  folders you trust. A process that detaches itself from the program can outlive a stop, and
+  a program that closes the files it was given can release its folder early.`
+
+const runnerUsage = `usage: quadit runner COMMAND
+  serve [--name NAME]     serve this computer: run the agents given work by you, until stopped
+  add PROJECT FOLDER      the folder an agent works in for a project's tasks
+  remove PROJECT          no folder for that project any more
+  status                  this computer, its folders, the programs found and the runs open
+  pause | resume          stop taking new runs, and take them again
+  clear RUN [CLAIM]       drop the files of a run left closed, once you looked at it
+  forget [--force]        remove this computer from Quadit and from here`
+
+// runnerDir is the folder the computer's setup and runs are kept in,
+// beside the person's login.
+func runnerDir() (string, error) {
+	// The runner's state is the same wherever a command runs: never read
+	// against the folder it runs in.
+	if p := os.Getenv("QUADIT_CONFIG"); p != "" && !filepath.IsAbs(p) {
+		return "", fmt.Errorf("QUADIT_CONFIG is %s, not an absolute path: quadit runner keeps its state only beside an absolute one", p)
+	}
+	base, err := configPath()
+	if err == nil && !filepath.IsAbs(base) {
+		err = fmt.Errorf("the folder for Quadit's settings (%s) is not an absolute path", base)
+	}
+	return filepath.Join(filepath.Dir(base), "runner"), err
+}
+
+// runnerCmd runs quadit runner ….
+func runnerCmd(ctx context.Context, args []string, sw switches, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprintln(stderr, runnerUsage)
+		return 2
+	}
+	if sw.dry && args[0] != "status" {
+		// Each of them changes something: none pretends to try.
+		fmt.Fprintf(stderr, "quadit runner %s does not take --dry-run: it changes this computer's setup or what the server holds of it\n", args[0])
+		return 2
+	}
+	dir, err := runnerDir()
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	rc := &runnerCommand{ctx: ctx, dir: dir, sw: sw, out: stdout}
+	switch cmd, rest := args[0], args[1:]; {
+	case cmd == "serve" && (len(rest) == 0 || len(rest) == 2 && rest[0] == "--name"):
+		name := ""
+		if len(rest) == 2 {
+			name = rest[1]
+		}
+		err = rc.serve(ctx, name)
+	case cmd == "add" && len(rest) == 2:
+		err = rc.add(rest[0], rest[1])
+	case cmd == "remove" && len(rest) == 1:
+		err = rc.remove(rest[0])
+	case cmd == "status" && len(rest) == 0:
+		err = rc.status()
+	case (cmd == "pause" || cmd == "resume") && len(rest) == 0:
+		err = rc.pause(cmd == "pause")
+	case cmd == "clear" && (len(rest) == 1 || len(rest) == 2):
+		claim := ""
+		if len(rest) == 2 {
+			claim = rest[1]
+		}
+		err = rc.clear(rest[0], claim)
+	case cmd == "forget" && (len(rest) == 0 || len(rest) == 1 && rest[0] == "--force"):
+		err = rc.forget(len(rest) == 1)
+	default:
+		fmt.Fprintln(stderr, runnerUsage)
+		return 2
+	}
+	switch {
+	case errors.Is(err, agentrunner.ErrAnotherServes):
+		fmt.Fprintln(stderr, "another quadit runner serves this computer already; stop it first (quadit runner status says so)")
+		return exitAnotherServes
+	case err != nil:
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	return 0
+}
+
+// runnerCommand is one runner command as it runs.
+type runnerCommand struct {
+	ctx context.Context
+	dir string
+	sw  switches
+	out io.Writer
+	// login is the person's own client, opened when needed (person).
+	login *Client
+}
+
+// setup is the computer's setup; errNotSetUp when there is none.
+func (rc *runnerCommand) setup() (agentrunner.Setup, error) {
+	s, err := agentrunner.ReadSetup(rc.dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return s, errNotSetUp
+	}
+	return s, err
+}
+
+var errNotSetUp = errors.New("this computer is not set up to run agents: quadit runner add PROJECT FOLDER, or quadit runner serve, sets it up")
+
+// person is the person's own login, in the computer's workspace once it
+// is set up (else in the one the command works in).
+func (rc *runnerCommand) person(workspace string) (*Client, error) {
+	if rc.login != nil {
+		return rc.login, nil
+	}
+	c, _, err := openLogin(rc.ctx, cmp.Or(workspace, namedWorkspace(rc.sw)))
+	if err != nil {
+		return nil, err
+	}
+	rc.login = c
+	return c, nil
+}
+
+// ensureSetup is the computer's setup, made when there is none: the
+// person's login adds the computer (POST /runners) and its token is kept
+// here, then the computer registers, binding it to this machine.
+func (rc *runnerCommand) ensureSetup(name string) (agentrunner.Setup, error) {
+	held, err := agentrunner.HoldSetup(rc.dir)
+	if err != nil {
+		return agentrunner.Setup{}, err
+	}
+	defer held.Close()
+	return rc.makeSetup(name)
+}
+
+// makeSetup is ensureSetup with the setup's lock held already.
+func (rc *runnerCommand) makeSetup(name string) (agentrunner.Setup, error) {
+	s, err := rc.setup()
+	if !errors.Is(err, errNotSetUp) {
+		return s, err
+	}
+	c, err := rc.person("")
+	if err != nil {
+		return s, err
+	}
+	ws, err := c.workspace(rc.ctx)
+	if err == nil && ws.ID == "" {
+		err = errNoWorkspaceID
+	}
+	if err != nil {
+		return s, fmt.Errorf("cannot tell which workspace your login is in: %w", err)
+	}
+	if name == "" {
+		name = computerName()
+	}
+	var made struct {
+		Runner struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"runner"`
+		Token string `json:"token"`
+	}
+	if err := c.sendJSON(rc.ctx, http.MethodPost, "/runners", map[string]string{"name": name}, &made); err != nil {
+		return s, fmt.Errorf("cannot add this computer to %s: %w", ws.Name, err)
+	}
+	s = agentrunner.Setup{Server: c.URL, Workspace: agentrunner.SetupWorkspace{ID: ws.ID, Slug: ws.Slug, Name: ws.Name},
+		Computer: made.Runner.ID, Name: made.Runner.Name, MachineID: agentrunner.NewMachineID(), Token: made.Token}
+	if err := agentrunner.WriteSetup(rc.dir, s); err != nil {
+		return s, fmt.Errorf("this computer was added to %s, but its setup could not be written (%w): remove it there, then try again", ws.Name, err)
+	}
+	fmt.Fprintf(rc.out, "this computer is now %s in %s\n%s\n", s.Name, ws.Name, runnerLimits)
+	reg := agentrunner.Registration{MachineID: s.MachineID, Version: Version, Programs: agentrunner.FindPrograms(rc.ctx, agentrunner.Config{Quadit: executable(), Programs: programPaths})}
+	if _, err := rc.computer(s).Register(rc.ctx, reg); err != nil {
+		fmt.Fprintf(rc.out, "it registers when it serves (%v)\n", err)
+	}
+	return s, nil
+}
+
+// computer is the Server the computer's own token calls.
+func (rc *runnerCommand) computer(s agentrunner.Setup) agentrunner.Server {
+	return agentrunner.NewHTTPServer(s.Server, s.Token, &http.Client{CheckRedirect: onlyToTheSameServer})
+}
+
+// computerName is the name a computer gets when none is given: its host
+// name, without .local, cut to what the server takes.
+func computerName() string {
+	name, err := os.Hostname()
+	name = strings.TrimSuffix(strings.TrimSpace(name), ".local")
+	if err != nil || name == "" {
+		return "My computer"
+	}
+	for utf8.RuneCountInString(name) > 64 {
+		_, size := utf8.DecodeLastRuneInString(name)
+		name = name[:len(name)-size]
+	}
+	return name
+}
+
+// executable is this quadit binary, put first on the programs' PATH.
+func executable() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	if target, err := filepath.EvalSymlinks(exe); err == nil {
+		return target
+	}
+	return exe
+}
+
+// serve serves the computer until SIGINT or SIGTERM, setting it up first
+// when it is not.
+func (rc *runnerCommand) serve(ctx context.Context, name string) error {
+	if _, err := rc.ensureSetup(name); err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	// The login is the setup's that Serve reads under its lock: never an
+	// older one read here.
+	err := agentrunner.Serve(ctx, agentrunner.Config{Dir: rc.dir, Connect: rc.computer, Name: name, Version: Version, Quadit: executable(), Out: rc.out, Programs: programPaths})
+	if errors.Is(err, agentrunner.ErrComputerGone) {
+		return fmt.Errorf("%w\nthis computer is no longer set up on the server: quadit runner forget, then quadit runner serve sets it up again", err)
+	}
+	return err
+}
+
+// add sets the folder of a project, setting the computer up first when it
+// is not.
+func (rc *runnerCommand) add(project, folder string) error {
+	rules, err := runnerFolderRules()
+	if err != nil {
+		return err
+	}
+	return rc.addWith(rules, project, folder)
+}
+
+func (rc *runnerCommand) addWith(rules folderRules, project, folder string) error {
+	if abs, err := filepath.Abs(expandHome(folder, rules.home)); err == nil {
+		folder = abs
+	}
+	canon, label, err := rules.check(folder)
+	if err != nil {
+		return errors.New(strings.Replace(err.Error(), "folder= must be", "the folder must be", 1))
+	}
+	held, err := agentrunner.HoldSetup(rc.dir)
+	if err != nil {
+		return err
+	}
+	defer held.Close()
+	s, err := rc.makeSetup("")
+	if err != nil {
+		return err
+	}
+	identity, err := fileIdentity(canon)
+	if err != nil {
+		return err
+	}
+	f, err := rc.computer(s).SetFolder(rc.ctx, project, label)
+	if err != nil {
+		return fmt.Errorf("cannot set the folder of %s: %w", project, err)
+	}
+	if f.ProjectID == "" {
+		return fmt.Errorf("the server did not say which project %s is", project)
+	}
+	key := cmp.Or(f.ProjectKey, strings.ToUpper(project))
+	s.Folders = slices.DeleteFunc(s.Folders, func(l agentrunner.LocalFolder) bool { return l.ProjectID == f.ProjectID })
+	s.Folders = append(s.Folders, agentrunner.LocalFolder{ProjectID: f.ProjectID, Project: key, Path: canon, Label: label, Identity: identity})
+	if err := agentrunner.WriteSetup(rc.dir, s); err != nil {
+		return err
+	}
+	fmt.Fprintf(rc.out, "agents work on %s's tasks in %s on this computer\n", key, label)
+	return nil
+}
+
+// expandHome is path with a leading ~ written out as the home folder.
+func expandHome(path, home string) string {
+	if path == "~" {
+		return home
+	}
+	if rest, ok := strings.CutPrefix(path, "~"+string(filepath.Separator)); ok {
+		return filepath.Join(home, rest)
+	}
+	if rest, ok := strings.CutPrefix(path, "~/"); ok {
+		return filepath.Join(home, rest)
+	}
+	return path
+}
+
+// remove takes a project's folder away.
+func (rc *runnerCommand) remove(project string) error {
+	held, err := agentrunner.HoldSetup(rc.dir)
+	if err != nil {
+		return err
+	}
+	defer held.Close()
+	s, err := rc.setup()
+	if err != nil {
+		return err
+	}
+	// The project as this computer saved it is the one removed, by its id,
+	// here and on the server alike: a key may since name another project.
+	local, ok := s.FolderFor(project)
+	there := project
+	if ok && local.ProjectID != "" {
+		there = local.ProjectID
+	}
+	switch err := rc.computer(s).RemoveFolder(rc.ctx, there); {
+	case errors.Is(err, agentrunner.ErrComputerGone):
+		return fmt.Errorf("this computer is no longer set up on the server (%w): quadit runner forget, then add its folders again", err)
+	case err != nil && !errors.Is(err, agentrunner.ErrNotYours):
+		return fmt.Errorf("cannot remove the folder of %s: %w", project, err)
+	}
+	if !ok {
+		fmt.Fprintf(rc.out, "this computer had no folder for %s\n", project)
+		return nil
+	}
+	s.Folders = slices.DeleteFunc(s.Folders, func(l agentrunner.LocalFolder) bool { return l == local })
+	if err := agentrunner.WriteSetup(rc.dir, s); err != nil {
+		return err
+	}
+	fmt.Fprintf(rc.out, "no folder for %s on this computer any more (%s itself is left as it is)\n", local.Project, local.Label)
+	return nil
+}
+
+// computerView is what GET /runners says of a computer.
+type computerView struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Parallel int    `json:"parallel"`
+	Paused   bool   `json:"paused"`
+	Online   bool   `json:"online"`
+	Folders  []struct {
+		ProjectID string `json:"project_id"`
+		Label     string `json:"label"`
+	} `json:"folders"`
+}
+
+// folderOnServer says, after a folder, when the server holds it otherwise:
+// a run there fails to start until the two agree again (quadit runner add
+// sets it on both).
+func folderOnServer(f agentrunner.LocalFolder, view computerView, asked bool) string {
+	if !asked {
+		return ""
+	}
+	for _, there := range view.Folders {
+		if there.ProjectID == f.ProjectID {
+			if there.Label == f.Label {
+				return ""
+			}
+			return fmt.Sprintf(" (the server has %s: runs there fail to start until quadit runner add %s sets it again)", there.Label, f.Project)
+		}
+	}
+	return fmt.Sprintf(" (not on the server: quadit runner serve sets it, or quadit runner add %s)", f.Project)
+}
+
+// onServer is the computer as the server holds it: found false when the
+// server no longer has it (removed).
+func (rc *runnerCommand) onServer(s agentrunner.Setup) (view computerView, found bool, err error) {
+	c, err := rc.person(s.Workspace.ID)
+	if err != nil {
+		return view, false, err
+	}
+	raw, err := c.JSON(rc.ctx, "/runners", nil)
+	if err != nil {
+		return view, false, err
+	}
+	var list struct {
+		Runners []computerView `json:"runners"`
+	}
+	if err := json.Unmarshal(raw, &list); err != nil {
+		return view, false, err
+	}
+	for _, r := range list.Runners {
+		if r.ID == s.Computer {
+			return r, true, nil
+		}
+	}
+	return view, false, nil
+}
+
+// status says what this computer is, here and on the server.
+func (rc *runnerCommand) status() error {
+	s, err := rc.setup()
+	if err != nil {
+		return err
+	}
+	w := rc.out
+	fmt.Fprintf(w, "computer   %s, in %s (%s)\n", s.Name, s.Workspace.Name, serverHost(s.Server))
+	view, found, err := rc.onServer(s)
+	asked := err == nil && found
+	switch {
+	case err != nil:
+		fmt.Fprintf(w, "server     not asked: %v\n", err)
+	case !found:
+		fmt.Fprintln(w, "server     this computer is no longer set up on the server (it was removed): quadit runner forget, then quadit runner serve")
+	default:
+		state := "offline"
+		if view.Online {
+			state = "online"
+		}
+		taking := "taking work"
+		if view.Paused {
+			taking = "paused"
+		}
+		fmt.Fprintf(w, "server     %s, %s, %d runs at once\n", state, taking, view.Parallel)
+	}
+	serving := "no runner serves it now: quadit runner serve"
+	if held, err := agentrunner.HoldServe(rc.dir); errors.Is(err, agentrunner.ErrAnotherServes) {
+		serving = "a runner serves it now"
+	} else if err == nil {
+		held.Close()
+	}
+	fmt.Fprintf(w, "here       %s\n", serving)
+	if len(s.Folders) == 0 {
+		fmt.Fprintln(w, "folders    none: quadit runner add PROJECT FOLDER")
+	}
+	for i, f := range s.Folders {
+		head := "folders"
+		if i > 0 {
+			head = ""
+		}
+		fmt.Fprintf(w, "%-10s %-8s %s%s\n", head, f.Project, f.Label, folderOnServer(f, view, asked))
+	}
+	found2 := agentrunner.FindPrograms(rc.ctx, agentrunner.Config{Quadit: executable(), Programs: programPaths})
+	if len(found2) == 0 {
+		fmt.Fprintln(w, "programs   none found: Claude Code (claude) or Codex (codex) on the PATH")
+	}
+	for i, p := range found2 {
+		head := "programs"
+		if i > 0 {
+			head = ""
+		}
+		signed := "not signed in"
+		if p.SignedIn {
+			signed = "signed in"
+		}
+		fmt.Fprintf(w, "%-10s %-8s %s, %s\n", head, p.Program, cmp.Or(p.Version, "version unknown"), signed)
+	}
+	for _, words := range agentrunner.StuckFolders(rc.dir) {
+		fmt.Fprintf(w, "closed     %s\n", words)
+	}
+	for _, f := range agentrunner.BusyFolders(rc.dir, s) {
+		fmt.Fprintf(w, "busy       %s: something from an earlier run still works in it; a run there waits until it ends\n", f.Label)
+	}
+	looks, err := agentrunner.LookAtRuns(rc.dir, s.MachineID)
+	switch {
+	case err != nil:
+		fmt.Fprintf(w, "runs open  %v\n", err)
+	case len(looks) == 0:
+		fmt.Fprintln(w, "runs open  none")
+	}
+	for i, l := range looks {
+		head := "runs open"
+		if i > 0 {
+			head = ""
+		}
+		about := strings.TrimSpace(l.Task + " " + l.Label)
+		if about != "" {
+			about = " (" + about + ")"
+		}
+		fmt.Fprintf(w, "%-10s %s%s: %s\n", head, l.Run, about, l.State)
+		if l.Closed {
+			fmt.Fprintf(w, "%-10s   its folder stays closed; once you looked: quadit runner clear %s\n", "", l.Run)
+		}
+	}
+	return nil
+}
+
+// clear drops the files of a run left closed, which the person looked at.
+func (rc *runnerCommand) clear(run, claim string) error {
+	if _, err := rc.setup(); err != nil {
+		return err
+	}
+	if err := agentrunner.ClearRun(rc.dir, run, claim); err != nil {
+		return err
+	}
+	fmt.Fprintf(rc.out, "run %s is cleared from this computer; its folder is open again\n", run)
+	return nil
+}
+
+// pause pauses the computer, or resumes it.
+func (rc *runnerCommand) pause(paused bool) error {
+	s, err := rc.setup()
+	if err != nil {
+		return err
+	}
+	c, err := rc.person(s.Workspace.ID)
+	if err != nil {
+		return err
+	}
+	if err := c.sendJSON(rc.ctx, http.MethodPatch, "/runners/"+s.Computer, map[string]bool{"paused": paused}, nil); err != nil {
+		return err
+	}
+	if paused {
+		fmt.Fprintf(rc.out, "%s is paused: it takes no new runs (those running go on); quadit runner resume\n", s.Name)
+	} else {
+		fmt.Fprintf(rc.out, "%s takes runs again\n", s.Name)
+	}
+	return nil
+}
+
+// forget removes the computer on the server and here. It refuses while a
+// runner serves it, and while runs are open unless forced.
+func (rc *runnerCommand) forget(force bool) error {
+	setupHeld, err := agentrunner.HoldSetup(rc.dir)
+	if err != nil {
+		return err
+	}
+	defer setupHeld.Close()
+	s, err := rc.setup()
+	if err != nil {
+		return err
+	}
+	held, err := agentrunner.HoldServe(rc.dir)
+	if err != nil {
+		return err
+	}
+	defer held.Close()
+	open, err := agentrunner.OpenRuns(rc.dir)
+	if err != nil && !force {
+		return fmt.Errorf("%w: --force forgets the runs unreported", err)
+	}
+	if len(open) > 0 && !force {
+		return fmt.Errorf("%d runs are open on this computer (%s): quadit runner serve finishes them; --force forgets them unreported", len(open), strings.Join(open, ", "))
+	}
+	if force {
+		// What still runs of them, surely theirs, is stopped first; what
+		// could not be stopped, or not told, keeps everything as it is.
+		if left := agentrunner.StopLeftPrograms(rc.dir, s.MachineID); len(left) > 0 {
+			return fmt.Errorf("nothing was forgotten: %s", strings.Join(left, "; "))
+		}
+	}
+	c, err := rc.person(s.Workspace.ID)
+	if err != nil {
+		return err
+	}
+	err = c.sendJSON(rc.ctx, http.MethodDelete, "/runners/"+s.Computer, nil, nil)
+	var ae *APIError
+	switch {
+	case errors.As(err, &ae) && ae.Status == http.StatusNotFound:
+		fmt.Fprintln(rc.out, "the server had no such computer any more")
+	case err != nil:
+		return fmt.Errorf("cannot remove this computer from %s, so nothing was forgotten: %w", s.Workspace.Name, err)
+	}
+	if err := agentrunner.ForgetSetup(rc.dir); err != nil {
+		return err
+	}
+	fmt.Fprintf(rc.out, "%s is removed from %s and forgotten here\n", s.Name, s.Workspace.Name)
+	return nil
+}
+
+// sendJSON sends body (nil: none) as JSON with method to a path in the
+// workspace, and reads the answer into out (nil: not read).
+func (c *Client) sendJSON(ctx context.Context, method, path string, body, out any) error {
+	r := apiRequest{method: method, path: path}
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		r.body, r.contentType = bytes.NewReader(raw), "application/json"
+	}
+	raw, err := c.workspaceRequest(ctx, r)
+	if err != nil || out == nil {
+		return err
+	}
+	return json.Unmarshal(raw, out)
+}

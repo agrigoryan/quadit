@@ -1,0 +1,214 @@
+#!/usr/bin/env bash
+# A hand check of agent runs with the REAL programs: Claude Code and Codex
+# each get one small task through `quadit runner serve`. It SENDS REAL
+# PROMPTS, which cost money on the person's plans, so it is run by hand,
+# never by CI, and asks first:
+#
+#   scripts/agent-run-check.sh [--yes]
+#
+# Everything it makes is in one throwaway folder, ~/.quadit-agent-check.XXXXXX
+# (in the home folder: quadit runner add refuses a project folder under the
+# system's temporary folders): the quadit it builds, the server's data, the
+# settings (login and the computer's runner folder), the project folder,
+# and the logs. The server listens on 127.0.0.1 on a free port (never 4780).
+# Every QUADIT_ variable of the shell is unset first, so nothing of the
+# person's own Quadit is touched.
+#
+# Steps: build quadit; start the server; set up a workspace and its owner;
+# make two agents (one Claude Code, one Codex) and a project; log in with a
+# fresh settings folder, tie the project folder (quadit runner add) and
+# start quadit runner serve; assign one task to each agent ("write the word
+# OK into check.txt and say done"); wait for both runs to end; print each
+# run's state, its steps and the agent's reply; stop the runner and the
+# server; say where the logs are. The folder is kept.
+#
+# The programs run with the person's own sign-in and profile: Claude Code
+# keeps the session it makes under ~/.claude/projects (the folder named
+# after the project folder), Codex under ~/.codex/sessions. The check
+# names them at the end; it deletes nothing there.
+#
+# Settings: AGENT_CHECK_WAIT, the seconds both runs may take (default 900).
+
+set -euo pipefail
+
+yes=""
+case "${1:-}" in
+"") ;;
+--yes) yes=1 ;;
+*)
+	echo "usage: scripts/agent-run-check.sh [--yes]" >&2
+	exit 2
+	;;
+esac
+
+cat <<'EOF'
+================================================================
+  This check sends REAL prompts to Claude Code and to Codex.
+  They cost money: each run spends the plan it is signed in with.
+================================================================
+EOF
+if [ -z "$yes" ]; then
+	read -r -p "Type yes to go on: " answer </dev/tty
+	[ "$answer" = yes ] || {
+		echo "nothing was done"
+		exit 1
+	}
+fi
+
+# Nothing of the person's Quadit reaches this check.
+for v in $(env | sed -n 's/^\(QUADIT_[A-Z_]*\)=.*/\1/p'); do unset "$v"; done
+
+for tool in go curl python3 claude codex; do
+	command -v "$tool" >/dev/null || {
+		echo "$tool is not on PATH" >&2
+		exit 2
+	}
+done
+root=$(cd "$(dirname "$0")/.." && pwd)
+wait_runs=${AGENT_CHECK_WAIT:-900}
+
+W=$(cd "$(mktemp -d "$HOME/.quadit-agent-check.XXXXXX")" && pwd -P)
+chmod 700 "$W"
+data=$W/server
+settings=$W/settings
+project=$W/project
+bin=$W/bin/quadit
+# The server's data and the settings are the check's own, or it does not run.
+for dir in "$data" "$settings"; do
+	case "$dir" in
+	"$W"/*) ;;
+	*)
+		echo "refused: $dir is not under $W" >&2
+		exit 2
+		;;
+	esac
+done
+mkdir -p "$data" "$settings" "$project" "$W/bin"
+export QUADIT_CONFIG=$settings/config.json
+
+server="" runner=""
+stop_all() {
+	if [ -n "$runner" ]; then
+		kill -INT "$runner" 2>/dev/null || :
+		wait "$runner" 2>/dev/null || :
+		runner=""
+	fi
+	if [ -n "$server" ]; then
+		kill "$server" 2>/dev/null || :
+		wait "$server" 2>/dev/null || :
+		server=""
+	fi
+}
+logs() {
+	echo "logs: $W"
+	echo "  the server:     $W/server.log"
+	echo "  the runner:     $W/runner.log"
+	echo "  each run:       $settings/runner/logs"
+	echo "  the project:    $project"
+}
+trap 'stop_all' EXIT
+die() {
+	echo "FAILED: $*" >&2
+	stop_all
+	logs
+	exit 1
+}
+
+echo "building quadit into $bin"
+(cd "$root" && go build -o "$bin" ./cmd/quadit) || die "the build"
+
+port=4780
+while [ "$port" = 4780 ]; do
+	port=$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')
+done
+url="http://127.0.0.1:$port"
+"$bin" serve --data "$data" --listen "127.0.0.1:$port" --url "$url" >"$W/server.log" 2>&1 &
+server=$!
+for _ in $(seq 1 40); do
+	curl -sf "$url/healthz" -o /dev/null && break
+	sleep 0.5
+done
+curl -sf "$url/healthz" -o /dev/null || die "the server did not answer on $url"
+echo "the server answers on $url"
+
+jar=$W/jar
+curl -sf -c "$jar" -H "Origin: $url" -H "Content-Type: application/json" -X POST "$url/api/v1/auth/setup" \
+	-d '{"name":"Check Person","email":"person@example.com","password":"correct-horse-battery","workspace_name":"Check"}' >"$W/setup.json" ||
+	die "the workspace's setup"
+field() {
+	python3 -c 'import json,sys
+v=json.load(sys.stdin)
+for k in sys.argv[1].split("."): v=v[k]
+print(v)' "$1"
+}
+slug=$(field workspace.slug <"$W/setup.json")
+token=$(curl -sf -b "$jar" -H "Origin: $url" -H "Content-Type: application/json" -X POST "$url/api/v1/w/$slug/tokens" \
+	-d '{"user":"me","name":"agent check"}' | field token) || die "the person's token"
+# P runs quadit as the person, with no login file.
+P() { QUADIT_URL=$url QUADIT_TOKEN=$token QUADIT_CONFIG=$W/none.json "$bin" "$@"; }
+
+P "do" project.create '{"key":"CHK","name":"Agent check"}' >/dev/null || die "the project"
+P "do" agent.create '{"name":"Claude check","handle":"claude-check","program":"claude"}' >/dev/null || die "the Claude Code agent"
+P "do" agent.create '{"name":"Codex check","handle":"codex-check","program":"codex"}' >/dev/null || die "the Codex agent"
+printf '# Agent check\n' >"$project/README.md"
+
+printf '%s\n' "$token" | "$bin" login "$url" - >/dev/null || die "the login in $settings"
+"$bin" runner add CHK "$project" >"$W/runner-add.log" 2>&1 || die "quadit runner add: $(cat "$W/runner-add.log")"
+"$bin" runner serve --name "Agent check" >"$W/runner.log" 2>&1 &
+runner=$!
+echo "quadit runner serve is serving $project"
+
+ask="write the word OK into check.txt and say done"
+claude_task=$(P new CHK "Claude: $ask" --json | field key) || die "the task for Claude Code"
+codex_task=$(P new CHK "Codex: $ask" --json | field key) || die "the task for Codex"
+P assign "$claude_task" @claude-check >/dev/null || die "assigning $claude_task"
+P assign "$codex_task" @codex-check >/dev/null || die "assigning $codex_task"
+echo "assigned $claude_task to @claude-check and $codex_task to @codex-check; waiting (at most ${wait_runs}s)"
+
+# report KEY prints the task's last run: done when it ended, else waiting.
+report() {
+	curl -sf -H "Authorization: Bearer $token" "$url/api/v1/w/$slug/tasks/$1?raw=1" | python3 -c '
+import json, sys
+page = json.load(sys.stdin)
+runs = sorted(page.get("runs") or [], key=lambda r: r["id"])
+if not runs:
+    print("waiting no run yet"); sys.exit()
+run = runs[-1]
+state = run["state"] + (" (" + run["reason"] + ")" if run.get("reason") else "")
+reply = [c["body"] for c in page.get("comments") or [] if c.get("run_id") == run["id"]]
+ended = run["state"] not in ("requested", "claimed", "running")
+print(("ended" if ended else "waiting"), "state:", state, "| runs:", len(runs), "| steps:", len(run.get("steps") or []),
+      "| reply:", (reply[-1].replace("\n", " ")[:300] if reply else "none"))
+'
+}
+end=$((SECONDS + wait_runs))
+while :; do
+	c=$(report "$claude_task" || echo "waiting the server did not answer")
+	x=$(report "$codex_task" || echo "waiting the server did not answer")
+	case "$c$x" in
+	ended*ended*) break ;;
+	esac
+	[ $SECONDS -lt "$end" ] || break
+	sleep 5
+done
+
+echo
+echo "Claude Code, $claude_task: ${c#* }"
+echo "Codex,       $codex_task: ${x#* }"
+if [ -f "$project/check.txt" ]; then
+	echo "check.txt:   $(head -c 200 "$project/check.txt")"
+else
+	echo "check.txt:   not there"
+fi
+echo
+stop_all
+logs
+claude_sessions="$HOME/.claude/projects/$(printf '%s' "$project" | sed 's/[^A-Za-z0-9]/-/g')"
+echo "  sessions:       $claude_sessions (Claude Code), ~/.codex/sessions (Codex)"
+case "$c$x" in
+ended*ended*) ;;
+*)
+	echo "a run did not end within ${wait_runs}s"
+	exit 1
+	;;
+esac

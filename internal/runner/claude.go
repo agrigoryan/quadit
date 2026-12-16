@@ -1,7 +1,27 @@
 // Claude Code as a program the runner starts.
 //
-// Checked against `claude --help` of 2.1.331: -p, --output-format
-// stream-json, --verbose, --session-id (a valid UUID), --resume, -n/--name,
+// What the reader takes as evidence, and nothing else:
+//
+//   - accepted: the first assistant line of the agent's own (no
+//     parent_tool_use_id) that carries a message with content and no
+//     "error": the
+//     model answered the turn. A subagent's lines, a system line, a result
+//     alone (a compaction's or a local command's, with no turn) are not.
+//   - done: the program exited 0, and its last result line of the agent's
+//     own is well formed with subtype "success" and is_error false, both
+//     given. A result lacking is_error, of another form, or followed by a
+//     result that cannot be read, is not; nor a subagent's result.
+//   - failed: anything else, told apart (lost session, usage limit, not
+//     signed in, a plain failure) by structured fields first, then by the
+//     program's error words; an "error" of an assistant line, and a
+//     rejected rate_limit_event, count only when they are the agent's own.
+//
+// A run whose program ends done without having accepted (a turn that only
+// compacted) is not done: run.go ends it failed, program_error.
+//
+// Checked against `claude --help` of 2.1.331, and again of 2.1.347: -p,
+// --output-format stream-json, --verbose, --session-id (a valid UUID),
+// --resume, -n/--name, --model, --effort (low, medium, high, xhigh, max),
 // --permission-mode bypassPermissions, --disallowedTools; `claude auth
 // status` exists. The prompt goes on standard input (`claude -p` with no
 // prompt argument reads it). --disallowedTools takes every word after it,
@@ -14,7 +34,9 @@
 // result (success, is_error false, the final text), exit 0; every run
 // carries a rate_limit_event, here with status "allowed_warning", resetsAt
 // in seconds, and "rejected" in other fields (overageStatus, the nested
-// windows), so only rate_limit_info.status "rejected" is a usage limit; a
+// windows), so only rate_limit_info.status "rejected" is a usage limit
+// (the fixtures keep the status alone, as the account's use is its own;
+// claude-fresh.jsonl, written by hand, keeps "rejected" elsewhere); a
 // resume of a session that does not exist prints one result
 // (error_during_execution, is_error true, num_turns 0, errors ["No
 // conversation found with session ID: …"]) and the same words on standard
@@ -42,6 +64,17 @@
 //     Code's own (a compiled program), nor seen on Windows.
 // testdata/programs/claude-{fresh,resume,lost,limit,signedout,error}.jsonl
 // are written by hand in the documented form.
+//
+// Recorded from Claude Code 2.1.347 (2026-12-16, scrubbed in
+// testdata/programs/claude-recorded-*.jsonl): a resume of a session that
+// is not there says so in a field of its result too
+// (startup_failure_reason "resume_target_not_found"), which is read before
+// the words; after a compaction a user line's content is a plain string,
+// not a list of blocks; a subagent the model put in the background keeps
+// the process going past the first result, with a second system/init and
+// a second result: the session is the first init's, the final message the
+// last result's, and the run ends when the process does. A stop (SIGTERM
+// to the group) exits 143 with no result line.
 
 package runner
 
@@ -57,6 +90,7 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf16"
+	"unicode/utf8"
 )
 
 type claudeCode struct{}
@@ -64,17 +98,23 @@ type claudeCode struct{}
 func (claudeCode) Name() string  { return "claude" }
 func (claudeCode) Title() string { return "Claude Code" }
 
-func (claudeCode) Command(spec RunSpec) []string {
+func (claudeCode) Command(spec runSpec) []string {
 	args := []string{"-p", "--output-format", "stream-json", "--verbose"}
 	if spec.Resume != "" {
 		args = append(args, "--resume", spec.Resume)
 	} else {
 		args = append(args, "--session-id", spec.Session, "--name", spec.Title)
 	}
+	if spec.Model != "" {
+		args = append(args, "--model", spec.Model)
+	}
+	if spec.Effort != "" {
+		args = append(args, "--effort", spec.Effort)
+	}
 	return append(args, "--permission-mode", "bypassPermissions", "--disallowedTools", "AskUserQuestion")
 }
 
-func (claudeCode) Reader(spec RunSpec) StreamReader { return &claudeReader{spec: spec} }
+func (claudeCode) Reader(spec runSpec) streamReader { return &claudeReader{spec: spec} }
 
 func (claudeCode) SignedIn() []string { return []string{"auth", "status"} }
 
@@ -142,8 +182,9 @@ var claudeWords = errorWords{
 
 // claudeReader reads Claude Code's stream-json output.
 type claudeReader struct {
-	spec     RunSpec
+	spec     runSpec
 	accepted bool
+	session  bool // the session was said: by the first init, the one a later init repeats
 	// apiError is the kind the last assistant message with an error gave.
 	apiError string
 	// limited is a rejected rate-limit event, with its reset when given.
@@ -155,9 +196,13 @@ type claudeReader struct {
 
 // claudeResult is the result line, the last of a turn.
 type claudeResult struct {
-	IsError bool              `json:"is_error"`
+	Subtype string            `json:"subtype"`
+	IsError *bool             `json:"is_error"` // given, or the result says nothing of how the turn went
 	Result  string            `json:"result"`
 	Errors  []json.RawMessage `json:"errors"`
+	// StartupFailure says why it did not start, in a word: a resumed
+	// session that is not there is "resume_target_not_found".
+	StartupFailure string `json:"startup_failure_reason"`
 }
 
 // claudeBlock is one block of a message's content.
@@ -168,14 +213,30 @@ type claudeBlock struct {
 	Input json.RawMessage `json:"input"`
 }
 
+// claudeContent is a message's content: a list of blocks, or, as a user
+// line after a compaction gives it, a plain string (read as one text block).
+type claudeContent []claudeBlock
+
+func (c *claudeContent) UnmarshalJSON(raw []byte) error {
+	var text string
+	if json.Unmarshal(raw, &text) == nil {
+		*c = claudeContent{{Type: "text", Text: text}}
+		return nil
+	}
+	return json.Unmarshal(raw, (*[]claudeBlock)(c))
+}
+
 // claudeLine is one line of the output, with the fields the reader uses.
 type claudeLine struct {
-	Type      string          `json:"type"`
-	Subtype   string          `json:"subtype"`
-	SessionID string          `json:"session_id"`
-	Error     json.RawMessage `json:"error"`
-	Message   *struct {
-		Content []claudeBlock `json:"content"`
+	Type      string `json:"type"`
+	Subtype   string `json:"subtype"`
+	SessionID string `json:"session_id"`
+	// Subagent is the tool call a subagent's line comes under: "" for the
+	// agent's own lines.
+	Subagent string          `json:"parent_tool_use_id"`
+	Error    json.RawMessage `json:"error"`
+	Message  *struct {
+		Content claudeContent `json:"content"`
 	} `json:"message"`
 	RateLimit *struct {
 		Status   string  `json:"status"`
@@ -186,59 +247,78 @@ type claudeLine struct {
 	} `json:"permission_denials"`
 }
 
-func (r *claudeReader) Line(line []byte) []ProgramEvent {
+func (r *claudeReader) Lost() { r.result = nil }
+
+func (r *claudeReader) Line(line []byte) []programEvent {
 	var l claudeLine
-	if json.Unmarshal(line, &l) != nil {
-		return unreadable(line)
+	if !utf8.Valid(line) || json.Unmarshal(line, &l) != nil {
+		if events := unreadable(line); events != nil {
+			r.Lost()
+			return events
+		}
+		return nil
 	}
 	switch l.Type {
 	case "system":
-		if l.Subtype == "init" && l.SessionID != "" {
-			return []ProgramEvent{{Kind: EvSession, Session: l.SessionID}}
+		if l.Subagent == "" && l.Subtype == "init" && l.SessionID != "" && !r.session {
+			r.session = true
+			return []programEvent{{Kind: evSession, Session: l.SessionID}}
 		}
 	case "assistant":
 		if len(l.Error) > 0 && string(l.Error) != "null" {
-			r.apiError = errorKind(l.Error)
+			if l.Subagent == "" { // a subagent's error is its own, which the agent goes on from
+				r.apiError = errorKind(l.Error)
+			}
 			return nil
 		}
-		if l.Message == nil {
-			return nil
+		if l.Message == nil || len(l.Message.Content) == 0 {
+			return nil // nothing said: not an answer
 		}
-		var events []ProgramEvent
-		if !r.accepted {
+		var events []programEvent
+		if !r.accepted && l.Subagent == "" {
 			r.accepted = true
-			events = append(events, ProgramEvent{Kind: EvAccepted})
+			events = append(events, programEvent{Kind: evAccepted})
 		}
 		for _, block := range l.Message.Content {
 			switch block.Type {
 			case "text":
-				events = append(events, r.words.said(block.Text)...)
+				// A subagent's words are its answer to the agent, which
+				// the agent's own words tell of: not steps.
+				if l.Subagent == "" {
+					events = append(events, r.words.said(r.spec.masked(block.Text))...)
+				}
 			case "tool_use":
 				events = append(events, r.words.acted()...)
-				events = append(events, ProgramEvent{Kind: EvTool}, ProgramEvent{Kind: EvStep, Step: r.step(block.Name, block.Input)})
+				events = append(events, programEvent{Kind: evTool}, programEvent{Kind: evStep, Step: r.step(block.Name, block.Input)})
 			}
 		}
 		return events
 	case "user":
 		// A tool's result: the tool ran, whether or not its call was read.
 		if l.Message != nil && slices.ContainsFunc(l.Message.Content, func(b claudeBlock) bool { return b.Type == "tool_result" }) {
-			return []ProgramEvent{{Kind: EvTool}}
+			return []programEvent{{Kind: evTool}}
 		}
 	case "rate_limit_event":
-		if l.RateLimit != nil && l.RateLimit.Status == "rejected" {
+		if l.Subagent == "" && l.RateLimit != nil && l.RateLimit.Status == "rejected" {
 			r.limited = true
 			if l.RateLimit.ResetsAt > 0 {
 				r.resetsAt = time.Unix(int64(l.RateLimit.ResetsAt), 0)
 			}
 		}
 	case "result":
+		if l.Subagent != "" {
+			return nil
+		}
+		// The last result decides: one that cannot be read takes back what
+		// an earlier one said.
 		var res claudeResult
+		r.result = nil
 		if json.Unmarshal(line, &res) == nil {
 			r.result = &res
 		}
-		var events []ProgramEvent
+		var events []programEvent
 		for _, denial := range l.PermissionDenials {
-			events = append(events, ProgramEvent{Kind: EvStep, Step: Step{Tool: "Refused", Text: stepText(denial.ToolName)}})
+			events = append(events, programEvent{Kind: evStep, Step: Step{Tool: "Refused", Text: stepText(r.spec.masked(denial.ToolName))}})
 		}
 		return events
 	}
@@ -255,17 +335,17 @@ func (r *claudeReader) step(tool string, input json.RawMessage) Step {
 		NotebookPath string `json:"notebook_path"`
 	}
 	_ = json.Unmarshal(input, &in) // an input of another form: the name alone
-	s := Step{Tool: stepText(tool)}
+	s := Step{Tool: stepText(r.spec.masked(tool))}
 	switch tool {
-	case "Bash":
-		s.Text = stepText(in.Description)
+	case "Bash", "Agent", "Task":
+		s.Text = stepText(r.spec.masked(in.Description))
 	case "Edit", "Write", "Read", "MultiEdit", "NotebookEdit":
 		path := in.FilePath
 		if tool == "NotebookEdit" && path == "" {
 			path = in.NotebookPath
 		}
 		if rel, ok := relativeIn(r.spec.Folder, path); ok {
-			s.Text = stepText(rel)
+			s.Text = stepText(r.spec.masked(rel))
 		}
 	}
 	return s
@@ -287,21 +367,19 @@ func errorKind(raw json.RawMessage) string {
 	return "unknown"
 }
 
-func (r *claudeReader) End(exit int, stderr []byte) Outcome {
+func (r *claudeReader) End(exit int, stderr []byte) outcome {
 	switch {
+	case r.result != nil && r.result.StartupFailure == "resume_target_not_found":
+		return outcome{Kind: outcomeLostSession, Detail: "the session to resume is not on this computer"}
 	case r.limited || r.apiError == "rate_limit" || r.apiError == "billing_error":
-		return Outcome{Kind: OutcomeUsageLimit, ResetsAt: r.resetsAt, Detail: "the provider refused the turn: " + r.apiError}
+		return outcome{Kind: outcomeUsageLimit, ResetsAt: r.resetsAt, Detail: "the provider refused the turn: " + r.apiError}
 	case r.apiError == "authentication_failed":
-		return Outcome{Kind: OutcomeNotSignedIn, Detail: "the provider refused the sign-in"}
-	case r.result != nil && !r.result.IsError && exit == 0:
-		final := r.result.Result
-		if len(final) > maxFinal {
-			final = final[:maxFinal]
-		}
-		return Outcome{Kind: OutcomeOK, Final: final}
+		return outcome{Kind: outcomeNotSignedIn, Detail: "the provider refused the sign-in"}
+	case r.result != nil && r.result.Subtype == "success" && r.result.IsError != nil && !*r.result.IsError && exit == 0:
+		return outcome{Kind: outcomeOK, Final: cutText(r.spec.masked(r.result.Result), maxFinal)}
 	}
 	text := []string{string(stderr)}
-	if r.result != nil && r.result.IsError {
+	if r.result != nil && (r.result.IsError == nil || *r.result.IsError) {
 		text = append(text, r.result.Result)
 		for _, e := range r.result.Errors {
 			var s string

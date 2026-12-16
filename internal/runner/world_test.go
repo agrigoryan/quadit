@@ -1,0 +1,245 @@
+package runner
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
+)
+
+// testTimings are the runner's times made short, so no test waits on the
+// real ones; the idle watchdog's limit stays, driven by the test clock.
+func testTimings() *timings {
+	return &timings{
+		claimWait: 200 * time.Millisecond, watchWait: 200 * time.Millisecond, renew: 20 * time.Millisecond, unrenewed: 5 * time.Minute, steps: 10 * time.Millisecond,
+		idle: 30 * time.Minute, watchdogTick: 5 * time.Millisecond,
+		ladders: ladders{stop: []ladderStep{{sigInterrupt, 2 * time.Second}, {sigTerminate, time.Second}, {sigKill, time.Second}},
+			infra: []ladderStep{{sigTerminate, time.Second}, {sigKill, time.Second}}, poll: 2 * time.Millisecond},
+		drain: 300 * time.Millisecond, attemptWaits: []time.Duration{5 * time.Millisecond, 5 * time.Millisecond},
+		sessionQuiet: 5 * time.Minute, sessionCheck: 10 * time.Millisecond, folderPoll: 5 * time.Millisecond,
+		probe: time.Hour, probeWithin: 10 * time.Second, awayFirst: 5 * time.Millisecond, awayMax: 20 * time.Millisecond,
+		endOnStop: time.Second, lastSends: 200 * time.Millisecond, syncFolders: 5 * time.Second, promptWrite: 5 * time.Second,
+	}
+}
+
+// testClock is a clock a test moves: the wall clock is the real one; the
+// time awake is the real one, or, once held, only what advance adds.
+type testClock struct {
+	mu        sync.Mutex
+	start     time.Time
+	held      bool
+	awakeHeld time.Duration
+	ahead     time.Duration // the wall clock moved, as by a sleep
+}
+
+func (c *testClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return time.Now().Add(c.ahead)
+}
+
+// jump moves the wall clock d ahead, as a computer that slept sees it.
+func (c *testClock) jump(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ahead += d
+}
+
+func (c *testClock) Awake() time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.held {
+		return c.awakeHeld
+	}
+	return time.Since(c.start)
+}
+
+// holdAwake stops the time awake where it is; advance moves it.
+func (c *testClock) holdAwake() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.awakeHeld, c.held = time.Since(c.start), true
+}
+
+func (c *testClock) advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.awakeHeld += d
+}
+
+// syncBuffer is what the runner says, read while it says more.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// world is a computer a runner serves: its runner folder and setup, the
+// project folders, the fake server, and one program played by fakeagent.
+type world struct {
+	t       *testing.T
+	dir     string // the runner's folder
+	home    string
+	folders map[string]string // project key → folder
+	srv     *fakeServer
+	program string
+	scripts string
+	record  string
+	quadit  string
+	out     *syncBuffer
+	clock   *testClock
+	times   *timings
+
+	cancel context.CancelFunc
+	done   chan error
+}
+
+// newWorld makes a computer with folders for SVA and GAM, whose program
+// plays scripts, one per start.
+func newWorld(t *testing.T, program string, scripts ...[]fakeagent.Step) *world {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &world{t: t, dir: filepath.Join(root, "config", "runner"), home: filepath.Join(root, "home"), srv: newFakeServer(), program: program,
+		scripts: filepath.Join(root, "scripts.json"), record: filepath.Join(root, "record.jsonl"), quadit: filepath.Join(root, "bin", "quadit"),
+		out: &syncBuffer{}, clock: &testClock{start: time.Now()}, times: testTimings(), folders: map[string]string{}}
+	w.srv.now = w.clock.Now
+	setup := Setup{Server: "https://quadit.test", Workspace: SetupWorkspace{ID: id.New(), Slug: "acme", Name: "Acme"}, Computer: "computer-1",
+		Name: "Test Mac", MachineID: "3f9c0a7d5e21b864", Token: "qrunner_test"}
+	for _, key := range []string{"SVA", "GAM"} {
+		folder := filepath.Join(root, strings.ToLower(key))
+		if err := os.MkdirAll(folder, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		w.folders[key] = folder
+		identity, err := FolderIdentity(folder)
+		if err != nil {
+			t.Fatal(err)
+		}
+		setup.Folders = append(setup.Folders, LocalFolder{ProjectID: "p-" + key, Project: key, Path: folder, Label: "~/" + strings.ToLower(key), Identity: identity})
+	}
+	if err := WriteSetup(w.dir, setup); err != nil {
+		t.Fatal(err)
+	}
+	w.play(scripts...)
+	t.Cleanup(func() {
+		w.stop()
+		killRecorded(w.record)
+	})
+	return w
+}
+
+// play gives the program its scripts, one per start from now on.
+func (w *world) play(scripts ...[]fakeagent.Step) {
+	writeJSON(w.t, w.scripts, scripts)
+	marks, _ := filepath.Glob(w.scripts + ".start-*")
+	for _, m := range marks {
+		_ = os.Remove(m)
+	}
+}
+
+func (w *world) config() Config {
+	exe, err := os.Executable()
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	env := append(os.Environ(), "FAKEAGENT="+w.program, "FAKEAGENT_SCRIPTS="+w.scripts, "FAKEAGENT_RECORD="+w.record,
+		"QUADIT_TOKEN=a-login-of-the-person", "CLAUDECODE=1")
+	return Config{Dir: w.dir, Server: w.srv, Version: "1.0.0-test", Quadit: w.quadit, Out: w.out,
+		Programs: map[string]string{w.program: exe}, Home: w.home, Env: env, clock: w.clock, times: w.times}
+}
+
+// serve starts the runner.
+func (w *world) serve() {
+	w.t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	w.cancel, w.done = cancel, make(chan error, 1)
+	cfg := w.config()
+	go func() { w.done <- Serve(ctx, cfg) }()
+}
+
+// stop stops the runner, as SIGINT to serve does, and gives what Serve
+// returned.
+func (w *world) stop() error {
+	if w.cancel == nil {
+		return nil
+	}
+	w.cancel()
+	w.cancel = nil
+	select {
+	case err := <-w.done:
+		return err
+	case <-time.After(30 * time.Second):
+		w.t.Fatal("the runner did not stop")
+		return nil
+	}
+}
+
+// claim is a run of the world's agent on task key, asked by @bea.
+func (w *world) claim(key string, items ...Item) Claim {
+	var c Claim
+	c.Run.ID = id.New()
+	c.Agent.Handle, c.Agent.Name, c.Agent.Program = "@builder", "Builder", w.program // handles as the real route gives them
+	c.Task.Key, c.Task.Title = key, "A task"
+	c.Task.ProjectKey, _, _ = strings.Cut(key, "-")
+	c.Task.ProjectID = "p-" + c.Task.ProjectKey
+	c.FolderLabel = "~/" + strings.ToLower(c.Task.ProjectKey)
+	c.AskedBy = "@bea"
+	if len(items) == 0 {
+		items = []Item{{ID: id.New(), Seq: 41, Type: "assigned", Author: "@bea", Text: "Please add hello to the readme."}}
+	}
+	c.Items = items
+	return c
+}
+
+// starts are the program's starts so far.
+func (w *world) starts() []fakeagent.Record {
+	var out []fakeagent.Record
+	for _, r := range fakeagent.Records(w.record) {
+		if r.PID != 0 && r.Argv != nil {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// ready waits for the program's handler of a stop to be in place: a stop
+// sent before it would find the system's own.
+func (w *world) ready(t *testing.T) {
+	t.Helper()
+	eventually(t, "the program's handler of a stop", func() bool {
+		return slices.ContainsFunc(fakeagent.Records(w.record), func(r fakeagent.Record) bool { return r.Ready })
+	})
+}
+
+// fixture plays a fixture of the program's output, then exits as its
+// header says.
+func fixture(name string, exit int, stderr string) []fakeagent.Step {
+	path, _ := filepath.Abs(filepath.Join("testdata", "programs", name+".jsonl")) // the program runs in its folder
+	steps := []fakeagent.Step{{LinesFrom: path}}
+	if stderr != "" {
+		steps = append(steps, fakeagent.Step{Err: stderr})
+	}
+	return append(steps, fakeagent.Step{Exit: &exit})
+}

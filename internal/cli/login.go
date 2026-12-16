@@ -20,27 +20,26 @@ import (
 	"strings"
 
 	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/privatefile"
 )
 
 // login checks a server address and a token by asking who they are, and
 // saves them where the tool's commands find them (saveLogin). A token of
 // "-" is read from stdin, so that it is not in the list of running
-// processes. "login --path" prints where the tool's login is kept. "--app
-// PATH" is for the desktop app, making a login for the server it runs:
-// PATH is its executable, which the command starts when that server is not
-// running (appstart.go). A login without it has no such mark, even where
-// the one before had.
+// processes. "login --path" prints where the tool's login is kept (the
+// desktop app asks it).
 func login(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 1 && args[0] == "--path" {
-		fmt.Fprintln(stdout, configPath())
+		path, err := configPath()
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		fmt.Fprintln(stdout, path)
 		return 0
 	}
-	var app *appLogin
-	if len(args) == 4 && args[2] == "--app" {
-		app, args = &appLogin{Path: args[3]}, args[:2]
-	}
 	if len(args) != 2 {
-		fmt.Fprintln(stderr, "usage: quadit login URL TOKEN|- [--app PATH]  or  quadit login --path")
+		fmt.Fprintln(stderr, "usage: quadit login URL TOKEN|-  or  quadit login --path")
 		return 2
 	}
 	token := args[1]
@@ -62,7 +61,7 @@ func login(ctx context.Context, args []string, stdin io.Reader, stdout, stderr i
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	path, more, err := saveLogin(ctx, c, app)
+	path, more, err := saveLogin(ctx, c)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
@@ -84,8 +83,11 @@ func login(ctx context.Context, args []string, stdin io.Reader, stdout, stderr i
 // becomes the tool's first connection, and this one its second, in a file
 // of its own beside it. A tool with connections replaces the token of the
 // one in this login's workspace, or adds one.
-func saveLogin(ctx context.Context, c *Client, app *appLogin) (path, more string, err error) {
-	base := configPath()
+func saveLogin(ctx context.Context, c *Client) (path, more string, err error) {
+	base, err := configPath()
+	if err != nil {
+		return "", "", err
+	}
 	dir := filepath.Dir(base)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", "", err
@@ -95,13 +97,13 @@ func saveLogin(ctx context.Context, c *Client, app *appLogin) (path, more string
 		return "", "", err
 	}
 	tool := idx.toolOf(base)
-	raw, _ := json.MarshalIndent(savedConfig{URL: c.URL, Token: c.Token, App: app}, "", "  ")
+	raw, _ := json.MarshalIndent(savedConfig{URL: c.URL, Token: c.Token}, "", "  ")
 	if len(idx.of(tool)) == 0 {
 		old, err := fileClient(tool)
 		switch {
 		case errors.Is(err, errNotConnected) || err == nil && old.URL == c.URL && old.Token == c.Token:
 			// No login there, or this one again: written as it always was.
-			return tool, "", writePrivate(tool, raw)
+			return tool, "", privatefile.Write(tool, raw)
 		case err != nil:
 			return "", "", fmt.Errorf("this tool's login cannot be read, so nothing was changed: %w\n  when it is a login no longer used, remove the file and log in again", err)
 		}
@@ -120,7 +122,7 @@ func saveLogin(ctx context.Context, c *Client, app *appLogin) (path, more string
 			return "", "", err
 		}
 		if was.Workspace.ID == now.Workspace.ID {
-			return tool, "", writePrivate(tool, raw)
+			return tool, "", privatefile.Write(tool, raw)
 		}
 		idx.Connections = append(idx.Connections, connectionOf(tool, tool, old.URL, was))
 	}
@@ -143,7 +145,7 @@ func saveLogin(ctx context.Context, c *Client, app *appLogin) (path, more string
 		idx.Connections = append(idx.Connections, connectionOf(tool, path, c.URL, now))
 		conns = append(conns, idx.Connections[len(idx.Connections)-1])
 	}
-	if err := writePrivate(path, raw); err != nil {
+	if err := privatefile.Write(path, raw); err != nil {
 		return "", "", err
 	}
 	if err := idx.write(dir); err != nil {
@@ -213,7 +215,10 @@ func logout(ctx context.Context, args []string, named string, dry bool, stdout, 
 
 // logoutWith is logout, once its arguments are read.
 func logoutWith(ctx context.Context, named, revoke string, dry bool, stdout io.Writer) error {
-	base := configPath()
+	base, err := configPath()
+	if err != nil {
+		return err
+	}
 	dir := filepath.Dir(base)
 	idx, err := readIndex(dir)
 	if err != nil {
@@ -303,48 +308,4 @@ func logoutWith(ctx context.Context, named, revoke string, dry bool, stdout io.W
 	}
 	fmt.Fprintf(stdout, "Logged out of %s: %s is removed%s.\n", name, login, revoked)
 	return nil
-}
-
-// writePrivate writes a login file or the index whole: a temporary file
-// beside it, kept to the person running the command (makePrivate) before
-// anything goes into it, then renamed over it. A reader sees the old file
-// or the new one, and a token is never in a file others may read.
-func writePrivate(path string, data []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
-	if err != nil {
-		return err
-	}
-	name := tmp.Name()
-	err = tmp.Close()
-	if err == nil {
-		err = makePrivate(name)
-	}
-	if err == nil {
-		err = writeSynced(name, data)
-	}
-	if err == nil {
-		err = replaceFile(name, path)
-	}
-	if err != nil {
-		_ = os.Remove(name) // the temporary file, when it is still there
-		return err
-	}
-	return syncDir(filepath.Dir(path))
-}
-
-// writeSynced writes data into the file at path, there already, and
-// flushes it to the disk.
-func writeSynced(path string, data []byte) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0)
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(data)
-	if err == nil {
-		err = f.Sync()
-	}
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	return err
 }

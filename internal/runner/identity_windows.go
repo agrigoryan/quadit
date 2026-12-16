@@ -1,0 +1,37 @@
+//go:build windows
+
+// What a runner and the commands need of the file system on Windows:
+// what names a file whatever its spelling.
+
+package runner
+
+import (
+	"fmt"
+	"os"
+
+	"golang.org/x/sys/windows"
+)
+
+// FolderIdentity is what names a file whatever its spelling: its volume's
+// serial number and its file index, following links, as os.SameFile
+// compares files on Windows. Two paths to one folder have one identity,
+// however their case, separators or short names are written.
+func FolderIdentity(path string) (string, error) {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return "", err
+	}
+	// No access asked: the file's information needs none, and nothing
+	// else opening it is kept out.
+	h, err := windows.CreateFile(name, 0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil,
+		windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return "", &os.PathError{Op: "open", Path: path, Err: err}
+	}
+	defer closeHandle(h)
+	var info windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(h, &info); err != nil {
+		return "", &os.PathError{Op: "identify", Path: path, Err: err}
+	}
+	return fmt.Sprintf("%x:%x:%x", info.VolumeSerialNumber, info.FileIndexHigh, info.FileIndexLow), nil
+}

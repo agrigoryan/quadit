@@ -1,0 +1,442 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	agentrunner "github.com/agrigoryan/quadit/internal/runner"
+)
+
+// computerServer is a server with a person's routes for computers and a
+// computer's own, as far as the runner commands use them.
+type computerServer struct {
+	url string
+
+	mu       sync.Mutex
+	requests []string
+	bodies   map[string]map[string]any
+	removed  bool
+	paused   bool
+	// slow makes the calls that set up take a while, as a far server's do.
+	slow time.Duration
+}
+
+const (
+	personToken   = "qd_person"
+	computerToken = "qrunner_computer"
+)
+
+func newComputerServer(t *testing.T) *computerServer {
+	t.Helper()
+	s := &computerServer{bodies: map[string]map[string]any{}}
+	srv := httptest.NewServer(s)
+	t.Cleanup(srv.Close)
+	s.url = srv.URL
+	return s
+}
+
+func (s *computerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	raw, _ := io.ReadAll(r.Body)
+	var body map[string]any
+	_ = json.Unmarshal(raw, &body)
+	route := r.Method + " " + strings.TrimPrefix(r.URL.Path, "/api/v1/w/-")
+	if r.Method != http.MethodGet {
+		time.Sleep(s.slowness())
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	auth := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	s.requests = append(s.requests, route+" as "+map[string]string{personToken: "person", computerToken: "computer"}[auth])
+	s.bodies[route] = body
+	w.Header().Set("Content-Type", "application/json")
+	answer := func(status int, v any) {
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(v)
+	}
+	computer := map[string]any{"id": "0199cccc-0000-7000-8000-000000000001", "name": "Test Mac", "parallel": 2, "paused": s.paused, "online": true,
+		"folders": []any{map[string]any{"project_id": "0199bbbb-0000-7000-8000-000000000001", "project_key": "SVA", "label": "~/elsewhere"}}}
+	switch {
+	case s.removed && auth == computerToken:
+		answer(401, map[string]any{"error": map[string]any{"code": "unauthorized", "reason": "computer_gone", "message": "this computer was removed"}})
+	case route == "GET /me" && auth == personToken:
+		answer(200, map[string]any{"handle": "bea", "kind": "human", "workspace": acme})
+	case route == "POST /runners" && auth == personToken:
+		answer(201, map[string]any{"runner": computer, "token": computerToken})
+	case route == "GET /runners" && auth == personToken:
+		list := []any{computer}
+		if s.removed {
+			list = nil
+		}
+		answer(200, map[string]any{"runners": list})
+	case strings.HasPrefix(route, "PATCH /runners/") && auth == personToken:
+		s.paused = body["paused"] == true
+		answer(200, map[string]any{"runner": computer})
+	case strings.HasPrefix(route, "DELETE /runners/") && auth == personToken:
+		s.removed = true
+		answer(200, map[string]any{"ok": true})
+	case route == "PUT /runner" && auth == computerToken:
+		answer(200, map[string]any{"runner": computer})
+	case route == "PUT /runner/folders/sva" && auth == computerToken:
+		answer(200, map[string]any{"folder": map[string]any{"project_id": "0199bbbb-0000-7000-8000-000000000001", "project_key": "SVA", "label": body["label"], "mode": "in_place"}})
+	case route == "PUT /runner/folders/gam" && auth == computerToken:
+		answer(200, map[string]any{"folder": map[string]any{"project_id": "0199bbbb-0000-7000-8000-000000000002", "project_key": "GAM", "label": body["label"], "mode": "in_place"}})
+	case route == "DELETE /runner/folders/0199bbbb-0000-7000-8000-000000000001" && auth == computerToken:
+		answer(200, map[string]any{"ok": true})
+	default:
+		answer(404, map[string]any{"error": map[string]any{"code": "not_found", "message": route + " is not here"}})
+	}
+}
+
+func (s *computerServer) slowness() time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.slow
+}
+
+func (s *computerServer) sent() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.requests)
+}
+
+func (s *computerServer) body(route string) map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.bodies[route]
+}
+
+// quadit runs the command, giving its exit code and what it printed.
+func quadit(args ...string) (int, string) {
+	var out bytes.Buffer
+	code := Run(args, &out, &out)
+	return code, out.String()
+}
+
+func TestAComputerIsSetUpByItsFirstFolderAndForgotten(t *testing.T) {
+	w := newToolWorld(t)
+	srv := newComputerServer(t)
+	writeJSON(t, w.base, map[string]string{"url": srv.url, "token": personToken})
+	home := filepath.Dir(w.work)
+	game := filepath.Join(w.work, "game")
+	if err := os.MkdirAll(game, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	rc := &runnerCommand{ctx: t.Context(), dir: testRunnerDir(t), out: io.Discard}
+	if err := rc.addWith(folderRules{home: home}, "sva", game); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := srv.sent(), []string{"GET /me as person", "POST /runners as person", "PUT /runner as computer", "PUT /runner/folders/sva as computer"}; !slices.Equal(got, want) {
+		t.Fatalf("sent %v, want %v", got, want)
+	}
+	if b := srv.body("PUT /runner/folders/sva"); b["label"] != filepath.Join("~", "work", "game") || b["mode"] != "in_place" {
+		t.Fatalf("the folder sent: %v", b)
+	}
+	if b := srv.body("PUT /runner"); len(b["machine_id"].(string)) != 16 || b["programs"] == nil {
+		t.Fatalf("the registration: %v", b)
+	}
+	setup, err := agentrunner.ReadSetup(testRunnerDir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if setup.Token != computerToken || setup.Workspace.ID != acme.ID || setup.Server != srv.url ||
+		len(setup.Folders) != 1 || setup.Folders[0].Project != "SVA" || setup.Folders[0].Path != game ||
+		setup.Folders[0].ProjectID != "0199bbbb-0000-7000-8000-000000000001" || setup.Folders[0].Identity == "" {
+		t.Fatalf("the setup %+v", setup)
+	}
+	if st, err := os.Stat(filepath.Join(testRunnerDir(t), "runner.json")); err != nil || runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
+		t.Fatalf("the setup file: %v, %v", st, err)
+	}
+
+	code, out := quadit("runner", "status")
+	for _, want := range []string{"Test Mac, in Acme", "online, taking work, 2 runs at once", "no runner serves it now", "SVA", "runs open  none",
+		"(the server has ~/elsewhere: runs there fail to start until quadit runner add SVA sets it again)"} {
+		if code != 0 || !strings.Contains(out, want) {
+			t.Fatalf("status (exit %d) does not say %q:\n%s", code, want, out)
+		}
+	}
+	if strings.Contains(out, computerToken) {
+		t.Fatalf("status shows the computer's token:\n%s", out)
+	}
+	if code, out := quadit("runner", "pause"); code != 0 || !strings.Contains(out, "paused") || srv.body("PATCH /runners/0199cccc-0000-7000-8000-000000000001")["paused"] != true {
+		t.Fatalf("pause (exit %d): %s", code, out)
+	}
+
+	held, err := agentrunner.HoldServe(testRunnerDir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, out := quadit("runner", "serve"); code != exitAnotherServes || !strings.Contains(out, "another quadit runner serves this computer") {
+		t.Fatalf("a second serve (exit %d): %s", code, out)
+	}
+	if code, out := quadit("runner", "forget"); code != exitAnotherServes || !strings.Contains(out, "another") {
+		t.Fatalf("forget while served (exit %d): %s", code, out)
+	}
+	held.Close()
+
+	// Removed by the project's id on both sides: a key renamed and reused
+	// cannot make them two projects.
+	if code, out := quadit("runner", "remove", "sva"); code != 0 || !strings.Contains(out, "no folder for SVA") ||
+		!slices.Contains(srv.sent(), "DELETE /runner/folders/0199bbbb-0000-7000-8000-000000000001 as computer") {
+		t.Fatalf("remove (exit %d): %s\n%v", code, out, srv.sent())
+	}
+	if err := os.MkdirAll(filepath.Join(testRunnerDir(t), "runs", "0199dddd-0000-7000-8000-000000000001_0199dddd-0000-7000-8000-000000000002"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := quadit("runner", "forget"); code != 1 || !strings.Contains(out, "1 runs are open") {
+		t.Fatalf("forget with a run open (exit %d): %s", code, out)
+	}
+	// A record that cannot be read: whether its program runs cannot be
+	// told, so nothing is forgotten.
+	record := filepath.Join(testRunnerDir(t), "runs", "0199dddd-0000-7000-8000-000000000001_0199dddd-0000-7000-8000-000000000002", "record.json")
+	if err := os.WriteFile(record, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := quadit("runner", "forget", "--force"); code != 1 || !strings.Contains(out, "nothing was forgotten") || !strings.Contains(out, "cannot be told") {
+		t.Fatalf("forget --force with a record unreadable (exit %d): %s", code, out)
+	}
+	if err := os.Remove(record); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := quadit("runner", "forget", "--force"); code != 0 || !strings.Contains(out, "forgotten here") {
+		t.Fatalf("forget --force (exit %d): %s", code, out)
+	}
+	if _, err := os.Stat(filepath.Join(testRunnerDir(t), "runner.json")); !os.IsNotExist(err) {
+		t.Fatalf("the setup is still there: %v", err)
+	}
+	if code, out := quadit("runner", "status"); code != 1 || !strings.Contains(out, "not set up") {
+		t.Fatalf("status once forgotten (exit %d): %s", code, out)
+	}
+}
+
+func TestStatusSaysAComputerRemovedOnTheServer(t *testing.T) {
+	w := newToolWorld(t)
+	srv := newComputerServer(t)
+	writeJSON(t, w.base, map[string]string{"url": srv.url, "token": personToken})
+	srv.removed = true
+	if err := agentrunner.WriteSetup(testRunnerDir(t), agentrunner.Setup{Server: srv.url, Workspace: agentrunner.SetupWorkspace{ID: acme.ID, Name: "Acme"},
+		Computer: "0199cccc-0000-7000-8000-000000000001", Name: "Test Mac", Token: computerToken}); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := quadit("runner", "status"); code != 0 || !strings.Contains(out, "no longer set up on the server") {
+		t.Fatalf("status (exit %d): %s", code, out)
+	}
+	if code, out := quadit("runner", "remove", "SVA"); code != 1 || !strings.Contains(out, "no longer set up on the server") {
+		t.Fatalf("remove (exit %d): %s", code, out)
+	}
+}
+
+func TestAClosedRunIsShownAndClearedOnceThePersonLooked(t *testing.T) {
+	w := newToolWorld(t)
+	srv := newComputerServer(t)
+	writeJSON(t, w.base, map[string]string{"url": srv.url, "token": personToken})
+	if err := agentrunner.WriteSetup(testRunnerDir(t), agentrunner.Setup{Server: srv.url, Workspace: agentrunner.SetupWorkspace{ID: acme.ID, Name: "Acme"},
+		Computer: "0199cccc-0000-7000-8000-000000000001", Name: "Test Mac", MachineID: "3f9c0a7d5e21b864", Token: computerToken}); err != nil {
+		t.Fatal(err)
+	}
+	const run = "0199dddd-0000-7000-8000-000000000001"
+	files := filepath.Join(testRunnerDir(t), "runs", run+"_0199dddd-0000-7000-8000-000000000002")
+	if err := os.MkdirAll(files, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeJSON(t, filepath.Join(files, "record.json"), map[string]any{"format": 1, "machine": "3f9c0a7d5e21b864", "run": run,
+		"claim": "0199dddd-0000-7000-8000-000000000002", "task": "SVA-12", "label": "~/sva", "pid": 1, "start": "x"})
+	writeJSON(t, filepath.Join(files, "closed"), map[string]any{"run": run, "reason": "whether its program (pid 1) still runs cannot be told"})
+	code, out := quadit("runner", "status")
+	if code != 0 || !strings.Contains(out, run+" (SVA-12 ~/sva): closed: whether its program (pid 1) still runs cannot be told") ||
+		!strings.Contains(out, "quadit runner clear "+run) {
+		t.Fatalf("status (exit %d): %s", code, out)
+	}
+	if code, out := quadit("runner", "clear", "0199dddd-0000-7000-8000-00000000000f"); code != 1 || !strings.Contains(out, "no run") {
+		t.Fatalf("clear of no run (exit %d): %s", code, out)
+	}
+	if code, out := quadit("runner", "clear", run); code != 0 || !strings.Contains(out, "cleared") {
+		t.Fatalf("clear (exit %d): %s", code, out)
+	}
+	if code, out := quadit("runner", "status"); code != 0 || !strings.Contains(out, "runs open  none") {
+		t.Fatalf("status once cleared (exit %d): %s", code, out)
+	}
+}
+
+func TestTwoFirstAddsMakeOneComputerAndKeepBothFolders(t *testing.T) {
+	w := newToolWorld(t)
+	srv := newComputerServer(t)
+	srv.slow = 100 * time.Millisecond
+	writeJSON(t, w.base, map[string]string{"url": srv.url, "token": personToken})
+	home := filepath.Dir(w.work)
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	dir := testRunnerDir(t)
+	for i, project := range []string{"sva", "gam"} {
+		folder := filepath.Join(w.work, project)
+		if err := os.MkdirAll(folder, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		wg.Go(func() {
+			rc := &runnerCommand{ctx: t.Context(), dir: dir, out: io.Discard}
+			errs[i] = rc.addWith(folderRules{home: home}, project, folder)
+		})
+	}
+	wg.Wait()
+	if errs[0] != nil || errs[1] != nil {
+		t.Fatal(errs)
+	}
+	made := slices.DeleteFunc(srv.sent(), func(r string) bool { return r != "POST /runners as person" })
+	setup, err := agentrunner.ReadSetup(testRunnerDir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(made) != 1 || len(setup.Folders) != 2 {
+		t.Fatalf("%d computers made, %d folders kept: %+v", len(made), len(setup.Folders), setup.Folders)
+	}
+}
+
+func TestARunnerCommandThatChangesSomethingRefusesADryRun(t *testing.T) {
+	w := newToolWorld(t)
+	writeJSON(t, w.base, map[string]string{"url": "http://127.0.0.1:1", "token": personToken})
+	for _, args := range [][]string{{"runner", "serve"}, {"runner", "add", "SVA", "."}, {"runner", "remove", "SVA"}, {"runner", "pause"},
+		{"runner", "resume"}, {"runner", "clear", "0199dddd-0000-7000-8000-000000000001"}, {"runner", "forget"}} {
+		if code, out := quadit(append([]string{"--dry-run"}, args...)...); code != 2 || !strings.Contains(out, "--dry-run") {
+			t.Fatalf("quadit --dry-run %v (exit %d): %s", args, code, out)
+		}
+	}
+	if _, err := os.Stat(testRunnerDir(t)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the runner's folder: %v", err)
+	}
+}
+
+func TestTheRunnersLimitsAreSaidInItsHelpAndAtTheFirstAdd(t *testing.T) {
+	w := newToolWorld(t)
+	srv := newComputerServer(t)
+	writeJSON(t, w.base, map[string]string{"url": srv.url, "token": personToken})
+	_, help := quadit("help", "runner")
+	game := filepath.Join(w.work, "game")
+	if err := os.MkdirAll(game, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var first, second strings.Builder
+	for _, out := range []*strings.Builder{&first, &second} {
+		rc := &runnerCommand{ctx: t.Context(), dir: testRunnerDir(t), out: out}
+		if err := rc.addWith(folderRules{home: filepath.Dir(w.work)}, "sva", game); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, said := range []string{help, first.String()} {
+		if !strings.Contains(said, "your own rights") || !strings.Contains(said, "folders you trust") || !strings.Contains(said, "can outlive a stop") {
+			t.Fatalf("the limits are not said:\n%s", said)
+		}
+	}
+	if strings.Contains(second.String(), "your own rights") || !strings.Contains(help, "clear RUN") {
+		t.Fatalf("said again, or clear not in the help:\n%s\n%s", second.String(), help)
+	}
+}
+
+func TestNothingOfThePersonsOwnRunsInsideARun(t *testing.T) {
+	for _, inside := range []map[string]string{
+		{"QUADIT_RUN": "0199dddd-0000-7000-8000-000000000001"},
+		{"QUADIT_RUN": "0199dddd-0000-7000-8000-000000000001", "QUADIT_URL": "https://quadit.test", "QUADIT_TOKEN": "qrun_x"},
+	} {
+		w := newToolWorld(t)
+		for k, v := range inside {
+			t.Setenv(k, v)
+		}
+		for _, args := range [][]string{{"login", "https://quadit.test", "qt_x"}, {"logout"}, {"use", "acme"}, {"runner", "add", "SVA", "."},
+			{"runner", "serve"}, {"runner", "status"}, {"runner", "forget", "--force"}, {"skill", "install"}} {
+			if code, out := quadit(args...); code != 2 || !strings.Contains(out, "not available inside a run") {
+				t.Fatalf("quadit %v inside a run (exit %d): %s", args, code, out)
+			}
+		}
+		if entries, err := os.ReadDir(w.dir); err != nil || len(entries) != 0 {
+			t.Fatalf("files written: %v %v", entries, err)
+		}
+	}
+}
+
+func TestRunnerCommandsSayHowTheyAreUsed(t *testing.T) {
+	newToolWorld(t)
+	for _, args := range [][]string{{"runner"}, {"runner", "add", "SVA"}, {"runner", "serve", "--nam"}, {"runner", "forget", "--now"}} {
+		if code, out := quadit(args...); code != 2 || !strings.Contains(out, "usage: quadit runner") {
+			t.Fatalf("%v (exit %d): %s", args, code, out)
+		}
+	}
+	if code, out := quadit("runner", "status"); code != 1 || !strings.Contains(out, "not set up to run agents") {
+		t.Fatalf("status (exit %d): %s", code, out)
+	}
+}
+
+func TestWithNoFolderForItsSettingsNothingIsWrittenHere(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows finds the folder in AppData")
+	}
+	newToolWorld(t)
+	srv := newComputerServer(t)
+	t.Setenv("QUADIT_CONFIG", "")
+	t.Setenv("HOME", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	for _, args := range [][]string{{"runner", "status"}, {"runner", "add", "SVA", "."}, {"login", srv.url, personToken}, {"login", "--path"}} {
+		if code, out := quadit(args...); code == 0 || !strings.Contains(out, "no folder to keep") {
+			t.Fatalf("quadit %v (exit %d): %s", args, code, out)
+		}
+	}
+	if entries, _ := os.ReadDir("."); len(entries) != 0 {
+		t.Fatalf("written here: %v", entries)
+	}
+}
+
+// testRunnerDir is the runner's folder of the test's world.
+func testRunnerDir(t *testing.T) string {
+	t.Helper()
+	dir, err := runnerDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func TestInsideARunNoSavedLoginIsEverRead(t *testing.T) {
+	w := newToolWorld(t)
+	saved := newWorkspaceServer(t, acme, "qt_saved")
+	w.login(w.base, saved)
+	t.Setenv("QUADIT_RUN", "0199dddd-0000-7000-8000-000000000001")
+	for _, missing := range []string{"QUADIT_TOKEN", "QUADIT_URL"} {
+		t.Setenv("QUADIT_URL", saved.url)
+		t.Setenv("QUADIT_TOKEN", "qrun_x")
+		t.Setenv(missing, "")
+		if code, out := quadit("me"); code != 2 || !strings.Contains(out, "QUADIT_URL and QUADIT_TOKEN") || !strings.Contains(out, missing+" is not set") {
+			t.Fatalf("without %s (exit %d): %s", missing, code, out)
+		}
+	}
+	if got := saved.sent(); len(got) != 0 {
+		t.Fatalf("the saved login was used: %v", got)
+	}
+}
+
+func TestAPersonsShellWithALoginInItsEnvironmentKeepsEveryCommand(t *testing.T) {
+	newToolWorld(t)
+	t.Setenv("QUADIT_URL", "https://quadit.test")
+	t.Setenv("QUADIT_TOKEN", "qt_person")
+	for _, args := range [][]string{{"runner", "status"}, {"logout"}, {"use"}} {
+		if _, out := quadit(args...); strings.Contains(out, "inside a run") {
+			t.Fatalf("quadit %v in a person's shell: %s", args, out)
+		}
+	}
+}
+
+func TestTheRunnersSettingsMustBeOfAnAbsolutePath(t *testing.T) {
+	newToolWorld(t)
+	t.Setenv("QUADIT_CONFIG", filepath.Join("quadit", "config.json"))
+	if code, out := quadit("runner", "status"); code != 1 || !strings.Contains(out, "absolute") {
+		t.Fatalf("status (exit %d): %s", code, out)
+	}
+}

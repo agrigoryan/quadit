@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/agrigoryan/quadit/internal/plainjson"
+	"github.com/agrigoryan/quadit/internal/privatefile"
 )
 
 // connectionIndex is index.json. It holds no token: those stay in the
@@ -79,7 +80,7 @@ func (idx connectionIndex) write(dir string) error {
 	var buf bytes.Buffer
 	_ = json.Indent(&buf, plainjson.Marshal(idx), "", "  ") // what Marshal makes is JSON, which indents
 	buf.WriteByte('\n')
-	return writePrivate(indexFile(dir), buf.Bytes())
+	return privatefile.Write(indexFile(dir), buf.Bytes())
 }
 
 // toolOf is the tool a login file belongs to: the tool of the connection

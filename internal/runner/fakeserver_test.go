@@ -1,0 +1,551 @@
+package runner
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/agrigoryan/quadit/internal/auth"
+	"github.com/agrigoryan/quadit/internal/id"
+)
+
+// fakeServer is the server's side of the protocol, as a little state
+// machine: runs requested, claimed, running and ended; claims that lapse;
+// reports refused once a run is no longer the claim's. It keeps what it
+// was told, for the tests to read.
+type fakeServer struct {
+	mu       sync.Mutex
+	changed  chan struct{} // closed and made again on every change
+	computer Computer
+	queue    []*fakeRun // requested, oldest first
+	runs     map[string]*fakeRun
+	calls    []string // every call, in order: "claim", "end <run>", …
+	regs     []Registration
+	away     bool // every call fails as if the server could not be reached
+	gone     bool // the computer was removed
+	// anyFolder hands out a run whatever runs already work in its folder:
+	// the runner's own lock is what keeps them apart then.
+	anyFolder bool
+	// refuse makes the next call of a kind refused as no longer this
+	// computer's ("accept", "end", …).
+	refuse map[string]bool
+	// refuseHard makes the next call of a kind refused outright with the
+	// status given (400, 404, 410…), as the real routes answer it.
+	refuseHard map[string]int
+	// awayFor makes every call of a kind fail as if the server could not
+	// be reached, while set.
+	awayFor map[string]bool
+	// loseAnswer makes the next report of a kind taken, then its answer
+	// lost on the way back ("accept", "steps", "end").
+	loseAnswer map[string]bool
+	// claimID, when set, is the claim id every claim carries.
+	claimID string
+	// token, when not "", is the run token every claim gets ("-": none);
+	// else each gets a new one of Quadit's form.
+	token string
+	// atOnce makes a claim with nothing to hand out answer at once, as a
+	// server that does not wait.
+	atOnce bool
+	// now is the server's clock: the runner's own, when a test moves it.
+	now func() time.Time
+	// lease is how long a claim holds without a renewal, as the claim and
+	// each renewal say (0: 45 s); acceptWithin, how long after the claim
+	// the accept may come (0: 10 minutes). Both are counted by now, as the
+	// real server counts them by its own clock.
+	lease, acceptWithin time.Duration
+	// again are claims handed out once more as they are, the next claims
+	// first: a server that hands out the same claim twice.
+	again []Claim
+	// renewGate, when set, holds each renewal's answer, taken, until it
+	// is closed: an answer slow on its way back.
+	renewGate chan struct{}
+	// grantLate, when set, runs as a claim is granted, before its time is
+	// taken: a claim granted late in its long wait (a test moves the
+	// clock there).
+	grantLate func()
+	// onCall, when set, is told each call as it comes, the fake's lock
+	// held: what a test checks at that very moment.
+	onCall func(name string)
+	// applied are the reports taken, by id: what each was (reportPrint).
+	applied map[string]string
+}
+
+type fakeRun struct {
+	claim Claim
+	// claimedAt and leaseFrom are the server's: when the claim was given,
+	// and when it was last given or renewed.
+	claimedAt, leaseFrom time.Time
+	state                string // requested, claimed, running, done, failed, stopped
+	stop                 bool
+	stopAt               time.Time // by the server's clock
+	accepted             *Accepted
+	accepts              int
+	steps                []Step
+	batches              []StepBatch
+	end                  *Ended
+	ends                 int
+	// stepsAfterStop counts the batches sent after a stop was asked.
+	stepsAfterStop int
+}
+
+func newFakeServer() *fakeServer {
+	return &fakeServer{changed: make(chan struct{}), runs: map[string]*fakeRun{}, refuse: map[string]bool{}, refuseHard: map[string]int{}, applied: map[string]string{}, awayFor: map[string]bool{}, loseAnswer: map[string]bool{},
+		computer: Computer{ID: "computer-1", Name: "Test Mac", Parallel: 2}, now: time.Now}
+}
+
+// changeLocked wakes whoever waits for a change.
+func (f *fakeServer) changeLocked() {
+	close(f.changed)
+	f.changed = make(chan struct{})
+}
+
+// request queues a run as the server would make it.
+func (f *fakeServer) request(c Claim) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if c.Run.ID == "" {
+		c.Run.ID = id.New()
+	}
+	r := &fakeRun{claim: c, state: "requested"}
+	f.runs[c.Run.ID] = r
+	f.queue = append(f.queue, r)
+	f.changeLocked()
+	return c.Run.ID
+}
+
+// claimed puts a run straight in the claimed state, as one a runner took
+// before it stopped.
+func (f *fakeServer) claimed(c Claim) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	now := f.now()
+	f.runs[c.Run.ID] = &fakeRun{claim: c, state: "claimed", claimedAt: now, leaseFrom: now}
+}
+
+func (f *fakeServer) set(change func(f *fakeServer)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	change(f)
+	f.changeLocked()
+}
+
+// lapse lets a run's claim lapse, as the server's clock does when the
+// renewals stop: back to requested, the claim no longer good.
+func (f *fakeServer) lapse(run string) {
+	f.set(func(f *fakeServer) {
+		r := f.runs[run]
+		r.state = "requested"
+		r.claim.Run.ClaimID = ""
+	})
+}
+
+// askStop is a person's stop, as the real route makes it: a run not yet
+// accepted ends stopped at once (its claim lost); a running one is told by
+// its watch, and its steps are refused from then on.
+func (f *fakeServer) askStop(run string) {
+	f.set(func(f *fakeServer) {
+		r := f.runs[run]
+		r.stop, r.stopAt = true, f.now()
+		if r.state == "requested" || r.state == "claimed" {
+			r.state = StateStopped
+		}
+	})
+}
+
+func (f *fakeServer) endByServer(run string) {
+	f.set(func(f *fakeServer) { f.runs[run].state = StateFailed })
+}
+
+func (f *fakeServer) call(name string) error {
+	f.calls = append(f.calls, name)
+	if f.onCall != nil {
+		f.onCall(name)
+	}
+	if f.away {
+		return errors.New("connection refused")
+	}
+	if f.gone {
+		return answered(401, "computer_gone", "this computer was removed")
+	}
+	kind, _, _ := strings.Cut(name, " ")
+	if f.awayFor[kind] {
+		return errors.New("connection refused")
+	}
+	if f.refuse[kind] {
+		delete(f.refuse, kind)
+		return answered(409, "claim_lost", "this run is no longer this claim's; drop it")
+	}
+	if status := f.refuseHard[kind]; status != 0 {
+		delete(f.refuseHard, kind)
+		return answered(status, "", "refused outright")
+	}
+	return nil
+}
+
+// answered is what the HTTP server makes of an answer of the real
+// routes': the fake fails as the real client would.
+func answered(status int, reason, message string) error {
+	return judge(status, fmt.Sprintf("%d %s", status, http.StatusText(status)), reason, message)
+}
+
+// runOf is the run a report names, refused when its claim is not the
+// run's current one or the run ended.
+func (f *fakeServer) runOf(run, claim string) (*fakeRun, error) {
+	r, ok := f.runs[run]
+	if !ok {
+		return nil, answered(404, "", "run not found")
+	}
+	if r.claim.Run.ClaimID == "" || r.claim.Run.ClaimID != claim {
+		return nil, answered(409, "claim_lost", "this run is no longer this claim's; drop it")
+	}
+	if r.state != "claimed" && r.state != "running" {
+		return r, answered(409, "claim_lost", "the run ended")
+	}
+	// A stop not confirmed within two minutes is the server's to make.
+	if r.stop && f.now().Sub(r.stopAt) > 2*time.Minute {
+		return nil, answered(409, "claim_lost", "this run is no longer this claim's; drop it")
+	}
+	// The claim's time, by the server's clock: past its lease, or past the
+	// accept's time while not accepted, it no longer holds.
+	if now := f.now(); now.Sub(r.leaseFrom) > f.leaseOf() || r.state == "claimed" && now.Sub(r.claimedAt) > f.acceptOf() {
+		return nil, answered(409, "claim_lost", "the claim's time is past")
+	}
+	return r, nil
+}
+
+func (f *fakeServer) Register(_ context.Context, reg Registration) (Computer, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.call("register"); err != nil {
+		return Computer{}, err
+	}
+	f.regs = append(f.regs, reg)
+	return f.computer, nil
+}
+
+func (f *fakeServer) SetFolder(_ context.Context, project, label string) (Folder, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	key := strings.TrimPrefix(project, "p-") // by its id (p-KEY) or its key
+	if err := f.call("folder " + key); err != nil {
+		return Folder{}, err
+	}
+	folder := Folder{ProjectID: "p-" + key, ProjectKey: key, Label: label}
+	f.computer.Folders = append(slices.DeleteFunc(f.computer.Folders, func(x Folder) bool { return x.ProjectKey == key }), folder)
+	return folder, nil
+}
+
+func (f *fakeServer) RemoveFolder(_ context.Context, project string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.call("unfolder " + project); err != nil {
+		return err
+	}
+	f.computer.Folders = slices.DeleteFunc(f.computer.Folders, func(x Folder) bool { return x.ProjectID == project || x.ProjectKey == project })
+	return nil
+}
+
+func (f *fakeServer) Claim(ctx context.Context, wait time.Duration) (*Claim, error) {
+	deadline := time.NewTimer(wait)
+	defer deadline.Stop()
+	for {
+		f.mu.Lock()
+		if err := f.call("claim"); err != nil {
+			f.mu.Unlock()
+			return nil, err
+		}
+		if len(f.again) > 0 {
+			c := f.again[0]
+			f.again = f.again[1:]
+			f.mu.Unlock()
+			return &c, nil
+		}
+		if r := f.nextLocked(); r != nil {
+			if f.grantLate != nil {
+				f.grantLate()
+			}
+			r.state = "claimed"
+			r.claim.Run.Attempt++
+			r.claim.Run.ClaimID = id.New()
+			if f.claimID != "" {
+				r.claim.Run.ClaimID = f.claimID
+			}
+			r.claim.Token, _ = auth.NewAPIToken()
+			switch f.token {
+			case "":
+			case "-":
+				r.claim.Token = ""
+			default:
+				r.claim.Token = f.token
+			}
+			now := f.now()
+			r.claimedAt, r.leaseFrom = now, now
+			r.claim.Run.ClaimedUntil = now.Add(f.leaseOf()).UnixMilli()
+			r.claim.Run.LeaseMS, r.claim.Run.AcceptMS = f.leaseOf().Milliseconds(), f.acceptOf().Milliseconds()
+			f.changeLocked()
+			c := r.claim
+			f.mu.Unlock()
+			return &c, nil
+		}
+		changed, atOnce := f.changed, f.atOnce
+		f.mu.Unlock()
+		if atOnce {
+			return nil, nil
+		}
+		select {
+		case <-changed:
+		case <-deadline.C:
+			return nil, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+}
+
+// nextLocked is the next run to hand out: requested, and in a folder no
+// open run works in (unless anyFolder).
+func (f *fakeServer) nextLocked() *fakeRun {
+	if f.computer.Paused {
+		return nil
+	}
+	for _, r := range f.queue {
+		if r.state != "requested" {
+			continue
+		}
+		busy := false
+		for _, other := range f.runs {
+			busy = busy || (!f.anyFolder && (other.state == "claimed" || other.state == "running") && other.claim.Task.ProjectKey == r.claim.Task.ProjectKey)
+		}
+		if !busy {
+			return r
+		}
+	}
+	return nil
+}
+
+func (f *fakeServer) Renew(_ context.Context, run, claim string) (time.Duration, error) {
+	f.mu.Lock()
+	if err := f.call("renew " + run); err != nil {
+		f.mu.Unlock()
+		return 0, err
+	}
+	r, err := f.runOf(run, claim)
+	if err != nil {
+		f.mu.Unlock()
+		return 0, err
+	}
+	r.leaseFrom = f.now()
+	lease, gate := f.leaseOf(), f.renewGate
+	f.changeLocked()
+	f.mu.Unlock()
+	if gate != nil {
+		<-gate
+	}
+	return lease, nil
+}
+
+func (f *fakeServer) leaseOf() time.Duration  { return cmp.Or(f.lease, 45*time.Second) }
+func (f *fakeServer) acceptOf() time.Duration { return cmp.Or(f.acceptWithin, 10*time.Minute) }
+
+func (f *fakeServer) Watch(ctx context.Context, run, claim string, wait time.Duration) (Watched, error) {
+	deadline := time.NewTimer(wait)
+	defer deadline.Stop()
+	for {
+		f.mu.Lock()
+		if err := f.call("watch " + run); err != nil {
+			f.mu.Unlock()
+			return Watched{}, err
+		}
+		r, err := f.runOf(run, claim)
+		if r != nil && err != nil {
+			f.mu.Unlock()
+			return Watched{State: r.state, Stop: r.stop, Ended: true}, nil
+		}
+		if err != nil {
+			f.mu.Unlock()
+			return Watched{}, err
+		}
+		if r.stop {
+			f.mu.Unlock()
+			return Watched{State: r.state, Stop: true}, nil
+		}
+		changed := f.changed
+		f.mu.Unlock()
+		select {
+		case <-changed:
+		case <-deadline.C:
+			return Watched{}, nil
+		case <-ctx.Done():
+			return Watched{}, ctx.Err()
+		}
+	}
+}
+
+func (f *fakeServer) Accept(_ context.Context, run, claim string, a Accepted) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.call("accept " + run); err != nil {
+		return err
+	}
+	if done, err := f.appliedLocked(a.ID, "accept", run, claim, a); done {
+		return err
+	}
+	r, err := f.runOf(run, claim)
+	if err != nil {
+		return err
+	}
+	if r.accepted == nil || r.accepted.ID != a.ID {
+		r.accepts++
+	}
+	f.applyLocked(a.ID, "accept", run, claim, a)
+	r.accepted, r.state = &a, "running"
+	f.changeLocked()
+	return f.answerLocked("accept")
+}
+
+// appliedLocked is what the real routes make of a report whose id was
+// taken already: the same report (its computer's, run's, claim's and
+// arguments) is answered done, whatever became of the claim since;
+// another under that id is refused.
+func (f *fakeServer) appliedLocked(reportID, kind, run, claim string, args any) (bool, error) {
+	prev, ok := f.applied[reportID]
+	switch {
+	case !ok:
+		return false, nil
+	case prev != reportPrint(kind, run, claim, args):
+		return true, answered(409, "", "report id "+reportID+" was already used for a different report; use a new id")
+	}
+	return true, nil
+}
+
+// applyLocked keeps a report taken, by its id.
+func (f *fakeServer) applyLocked(reportID, kind, run, claim string, args any) {
+	f.applied[reportID] = reportPrint(kind, run, claim, args)
+}
+
+func reportPrint(kind, run, claim string, args any) string {
+	raw, _ := json.Marshal(args)
+	return kind + " " + run + " " + claim + " " + string(raw)
+}
+
+// answerLocked is a report's answer once it was taken: lost on the way
+// back when the test asked so.
+func (f *fakeServer) answerLocked(kind string) error {
+	if f.loseAnswer[kind] {
+		delete(f.loseAnswer, kind)
+		return errors.New("connection reset: the answer was lost")
+	}
+	return nil
+}
+
+func (f *fakeServer) Steps(_ context.Context, run, claim string, b StepBatch) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.call("steps " + run); err != nil {
+		return err
+	}
+	if done, err := f.appliedLocked(b.ID, "steps", run, claim, b.Steps); done {
+		return err
+	}
+	r, err := f.runOf(run, claim)
+	if err != nil {
+		return err
+	}
+	if r.stop {
+		r.stepsAfterStop++
+		return answered(409, "stop_requested", "this run was asked to stop: stop the program and end the run stopped")
+	}
+	if len(b.Steps) == 0 || len(b.Steps) > 50 {
+		return answered(400, "", "at most 50 steps at once")
+	}
+	f.applyLocked(b.ID, "steps", run, claim, b.Steps)
+	r.batches = append(r.batches, b)
+	r.steps = append(r.steps, b.Steps...)
+	return f.answerLocked("steps")
+}
+
+func (f *fakeServer) End(_ context.Context, run, claim string, e Ended) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.call("end " + run); err != nil {
+		return err
+	}
+	if done, err := f.appliedLocked(e.ID, "end", run, claim, e); done {
+		return err
+	}
+	r, err := f.runOf(run, claim)
+	if err != nil {
+		return err
+	}
+	switch {
+	case r.stop && e.State == StateDone:
+		return answered(409, "stop_requested", "this run was asked to stop: stop the program and end the run stopped")
+	case e.State == StateStopped && !r.stop:
+		return answered(400, "", "a run is stopped only when a person asked it to stop; one that ended otherwise failed, with its reason")
+	case e.State == StateFailed && !slices.Contains([]string{ReasonStartFailed, ReasonProgramError, ReasonIdle, "time_limit", ReasonInterrupted, ReasonUsageLimit, ReasonNotSignedIn}, e.Reason),
+		e.State != StateDone && e.State != StateStopped && e.State != StateFailed:
+		return answered(400, "", fmt.Sprintf("unknown reason a run failed %q", e.Reason))
+	}
+	f.applyLocked(e.ID, "end", run, claim, e)
+	r.end, r.state = &e, e.State
+	r.ends++
+	f.changeLocked()
+	return f.answerLocked("end")
+}
+
+// run is a run as the server holds it now.
+func (f *fakeServer) run(id string) fakeRun {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return *f.runs[id]
+}
+
+// waitFor waits until ok holds of the server, for ten seconds at most.
+func (f *fakeServer) waitFor(t *testing.T, what string, ok func(f *fakeServer) bool) {
+	t.Helper()
+	deadline := time.NewTimer(10 * time.Second)
+	defer deadline.Stop()
+	for {
+		f.mu.Lock()
+		done := ok(f)
+		changed := f.changed
+		f.mu.Unlock()
+		if done {
+			return
+		}
+		select {
+		case <-changed:
+		case <-time.After(20 * time.Millisecond): // a change of the runner's own files, not the server's
+		case <-deadline.C:
+			t.Fatalf("no %s", what)
+		}
+	}
+}
+
+// waitStopped waits for a run to be stopped on the server: by its end
+// report, or at once, when the stop came before its accept.
+func (f *fakeServer) waitStopped(t *testing.T, run string) {
+	t.Helper()
+	f.waitFor(t, "run "+run+" stopped", func(f *fakeServer) bool { return f.runs[run].state == StateStopped })
+}
+
+// waitEnd waits for a run's end report and gives it.
+func (f *fakeServer) waitEnd(t *testing.T, run string) Ended {
+	t.Helper()
+	f.waitFor(t, "end of run "+run, func(f *fakeServer) bool { return f.runs[run].end != nil })
+	return *f.run(run).end
+}
+
+func (f *fakeServer) callsSoFar() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.calls...)
+}

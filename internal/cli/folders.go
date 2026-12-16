@@ -12,7 +12,13 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+
+	agentrunner "github.com/agrigoryan/quadit/internal/runner"
 )
+
+// fileIdentity is what names a file whatever its spelling, as the runner
+// reads it.
+func fileIdentity(path string) (string, error) { return agentrunner.FolderIdentity(path) }
 
 // folderRules are the rules a folder must pass for a program to run in it
 // with full access: not the home folder nor above it, not a whole drive,

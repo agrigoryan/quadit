@@ -1,0 +1,210 @@
+package runner
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
+)
+
+func TestAClaimThatLapsesBeforeTheAcceptIsDroppedHere(t *testing.T) {
+	// The program works but has said nothing that accepts the run.
+	w := newWorld(t, "claude", []fakeagent.Step{working[0], working[2]})
+	w.srv.set(func(f *fakeServer) { f.awayFor["renew"], f.awayFor["watch"] = true, true; f.computer.Paused = true })
+	run := w.srv.request(w.claim("SVA-12"))
+	w.srv.set(func(f *fakeServer) { f.computer.Paused = false })
+	w.serve()
+	eventually(t, "the program's start", func() bool { return len(w.starts()) == 1 })
+	w.srv.set(func(f *fakeServer) { f.computer.Paused = true }) // not handed out again here
+	w.clock.jump(time.Minute)                                   // a sleep: the lease passed with no renewal taken
+	eventually(t, "the run dropped", func() bool { return len(w.open()) == 0 })
+	if alive(w.starts()[0].PID) || w.srv.run(run).end != nil {
+		t.Fatal("the program runs on, or the run was reported")
+	}
+	if !strings.Contains(w.out.String(), "its claim lapsed") {
+		t.Fatalf("not said:\n%s", w.out.String())
+	}
+}
+
+func TestARunningRunTheServerTookNoRenewalOfIsStopped(t *testing.T) {
+	w := newWorld(t, "claude", working)
+	run := w.srv.request(w.claim("SVA-12"))
+	w.serve()
+	w.srv.waitFor(t, "the accept", func(f *fakeServer) bool { return f.runs[run].accepted != nil })
+	k := w.key(w.srv.run(run).claim)
+	eventually(t, "the accept taken, as the runner knows it", func() bool {
+		var rec runRecord
+		return readJSONFile(k.record(w.dir), &rec) == nil && rec.AcceptSent
+	})
+	w.srv.set(func(f *fakeServer) { f.awayFor["renew"], f.awayFor["watch"] = true, true }) // the server away
+	w.clock.jump(4 * time.Minute)
+	time.Sleep(100 * time.Millisecond)
+	if !alive(w.starts()[0].PID) {
+		t.Fatalf("stopped before five minutes without a renewal:\n%s", w.out.String())
+	}
+	w.clock.jump(2 * time.Minute)
+	eventually(t, "the program stopped", func() bool { return !alive(w.starts()[0].PID) })
+	eventually(t, "it said so", func() bool { return strings.Contains(w.out.String(), "no renewal taken for 5m0s") })
+	// The server, whose claim lapsed long ago, refuses the end as a claim
+	// lost: the runner drops it, and the server ends the run itself.
+	eventually(t, "the run dropped", func() bool { return len(w.open()) == 0 })
+}
+
+func TestAClaimIsCountedByThisComputersClockAlone(t *testing.T) {
+	// The server's clock is a minute behind: its claimed_until is past by
+	// this computer's clock as soon as it is given.
+	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
+	w.srv.now = func() time.Time { return w.clock.Now().Add(-time.Minute) }
+	run := w.srv.request(w.claim("SVA-12"))
+	w.serve()
+	if end := w.srv.waitEnd(t, run); end.State != StateDone {
+		t.Fatalf("the end: %+v", end)
+	}
+}
+
+func TestAClockSetBackDoesNotHideTheTimeAClaimWentUnrenewed(t *testing.T) {
+	w := newWorld(t, "claude", []fakeagent.Step{working[0], working[2]}) // never accepts
+	w.srv.set(func(f *fakeServer) { f.computer.Paused = true })
+	run := w.srv.request(w.claim("SVA-12"))
+	w.srv.set(func(f *fakeServer) { f.computer.Paused = false })
+	w.serve()
+	eventually(t, "the program's start", func() bool { return len(w.starts()) == 1 })
+	w.srv.set(func(f *fakeServer) { f.awayFor["renew"], f.awayFor["watch"] = true, true; f.computer.Paused = true })
+	w.clock.holdAwake()
+	w.clock.jump(-10 * time.Minute) // the clock set back
+	w.clock.advance(50 * time.Second)
+	eventually(t, "the run dropped", func() bool { return len(w.open()) == 0 })
+	if alive(w.starts()[0].PID) || w.srv.run(run).end != nil {
+		t.Fatal("the program runs on, or the run was reported")
+	}
+}
+
+func TestTheLeaseIsTheOneTheServerSays(t *testing.T) {
+	w := newWorld(t, "claude", []fakeagent.Step{working[0], working[2]}) // never accepts
+	w.srv.lease = 2 * time.Minute
+	run := w.srv.request(w.claim("SVA-12"))
+	w.serve()
+	eventually(t, "the program's start", func() bool { return len(w.starts()) == 1 })
+	w.srv.set(func(f *fakeServer) { f.awayFor["renew"], f.awayFor["watch"] = true, true; f.computer.Paused = true })
+	w.clock.jump(time.Minute)
+	time.Sleep(100 * time.Millisecond)
+	if !alive(w.starts()[0].PID) {
+		t.Fatal("dropped within the lease")
+	}
+	w.clock.jump(90 * time.Second)
+	eventually(t, "the run dropped", func() bool { return len(w.open()) == 0 })
+	if w.srv.run(run).end != nil {
+		t.Fatal("the run was reported")
+	}
+}
+
+func TestARenewalOnItsWayIsWaitedForBeforeAClaimIsTakenForLapsed(t *testing.T) {
+	w := newWorld(t, "claude", []fakeagent.Step{working[0], working[2]}) // never accepts
+	run := w.srv.request(w.claim("SVA-12"))
+	w.serve()
+	eventually(t, "the program's start", func() bool { return len(w.starts()) == 1 })
+	w.srv.set(func(f *fakeServer) { f.awayFor["renew"], f.awayFor["watch"] = true, true; f.computer.Paused = true })
+	w.clock.jump(30 * time.Second) // no renewal taken for 30 s
+	gate := make(chan struct{})
+	renewals := func() int {
+		return len(slices.DeleteFunc(w.srv.callsSoFar(), func(c string) bool { return c != "renew "+run }))
+	}
+	before := renewals()
+	w.srv.set(func(f *fakeServer) { f.awayFor["renew"] = false; f.renewGate = gate })
+	eventually(t, "a renewal on its way", func() bool { return renewals() > before })
+	w.clock.jump(25 * time.Second) // 55 s since the last taken, 25 since the one on its way was asked
+	time.Sleep(100 * time.Millisecond)
+	if !alive(w.starts()[0].PID) {
+		t.Fatal("dropped while a renewal was on its way")
+	}
+	w.srv.set(func(f *fakeServer) { f.renewGate = nil })
+	close(gate)
+	time.Sleep(100 * time.Millisecond)
+	if !alive(w.starts()[0].PID) || len(w.open()) != 1 {
+		t.Fatal("dropped though the renewal was taken")
+	}
+}
+
+func TestAProgramIsNotStartedNineMinutesAfterItsClaim(t *testing.T) {
+	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
+	w.srv.lease = time.Hour // renewed all along, as the folder is waited for
+	setup, err := ReadSetup(w.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder, _ := setup.FolderFor("SVA")
+	held, err := folderLock(w.dir, folder.Identity)
+	if err != nil || tryLock(held) != nil {
+		t.Fatalf("the folder's lock: %v", err)
+	}
+	run := w.srv.request(w.claim("SVA-12"))
+	w.serve()
+	eventually(t, "the wait said", func() bool { return strings.Contains(w.out.String(), "waiting for the folder") })
+	w.srv.set(func(f *fakeServer) { f.computer.Paused = true })
+	w.clock.jump(9*time.Minute + time.Second)
+	held.Close()
+	eventually(t, "the run dropped", func() bool { return len(w.open()) == 0 })
+	if len(w.starts()) != 0 || w.srv.run(run).end != nil {
+		t.Fatalf("%d starts; the end %+v", len(w.starts()), w.srv.run(run).end)
+	}
+	if !strings.Contains(w.out.String(), "not started within 9m0s of its claim") {
+		t.Fatalf("not said:\n%s", w.out.String())
+	}
+}
+
+func TestAServerThatAnswersNothingAtOnceIsNotAskedInASpin(t *testing.T) {
+	w := newWorld(t, "claude")
+	w.srv.atOnce = true
+	w.serve()
+	count := func() int {
+		n := 0
+		for _, c := range w.srv.callsSoFar() {
+			if c == "claim" {
+				n++
+			}
+		}
+		return n
+	}
+	// From the first claim on (a start probes the programs first, slowly
+	// under the race detector).
+	eventually(t, "a first claim", func() bool { return count() > 0 })
+	before := count()
+	time.Sleep(300 * time.Millisecond)
+	// The wait grows from 5 ms to 20 ms (testTimings): some tens at most.
+	if claims := count() - before; claims > 60 || claims == 0 {
+		t.Fatalf("%d claims in 300 ms", claims)
+	}
+}
+
+func TestAClaimGrantedLateInItsWaitIsCountedFromItsAnswer(t *testing.T) {
+	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
+	w.srv.set(func(f *fakeServer) {
+		f.awayFor["renew"], f.awayFor["watch"] = true, true // no renewal taken: the claim's own lease alone
+		f.grantLate = func() { w.clock.jump(50 * time.Second) }
+	})
+	run := w.srv.request(w.claim("SVA-12"))
+	w.serve()
+	if end := w.srv.waitEnd(t, run); end.State != StateDone {
+		t.Fatalf("the end: %+v\n%s", end, w.out.String())
+	}
+}
+
+func TestARunRenewsItsClaimFirstAndIsDroppedWhenThatIsRefused(t *testing.T) {
+	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
+	w.srv.set(func(f *fakeServer) { f.refuse["renew"] = true })
+	run := w.srv.request(w.claim("SVA-12"))
+	w.serve()
+	eventually(t, "the drop said", func() bool { return strings.Contains(w.out.String(), "lost before it started") })
+	time.Sleep(100 * time.Millisecond)
+	if len(w.starts()) != 0 || w.srv.run(run).end != nil || len(w.open()) != 0 {
+		t.Fatalf("%d starts, end %+v, open %v", len(w.starts()), w.srv.run(run).end, w.open())
+	}
+	calls := w.srv.callsSoFar()
+	at := slices.Index(calls, "claim")
+	if at < 0 || !slices.ContainsFunc(calls[at+1:], func(c string) bool { return strings.HasPrefix(c, "renew ") }) ||
+		slices.ContainsFunc(calls[at+1:], func(c string) bool { return !strings.HasPrefix(c, "renew ") && !strings.HasPrefix(c, "claim") }) {
+		t.Fatalf("calls: %v", calls)
+	}
+}

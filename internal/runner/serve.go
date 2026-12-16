@@ -1,0 +1,584 @@
+// The runner's loop: one runner per computer; what the last one left
+// recovered first; the programs found; the computer registered and its
+// folders made the server's; then runs claimed and worked, as many at once
+// as the server says, until the runner is asked to stop.
+
+package runner
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"math/rand/v2"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+// Config is what Serve is given.
+type Config struct {
+	// Dir is the runner's folder: runner.json and the runner's own files
+	// (local.go). The person's commands write runner.json first.
+	Dir string
+	// Server is the server to serve; nil, Connect's.
+	Server Server
+	// Connect makes the server of a setup: the one Serve reads while it
+	// holds the serve lock, so no newer setup is served with an older
+	// login. Nil: over HTTP, as NewHTTPServer.
+	Connect func(Setup) Server
+	// Name, when given, renames the computer.
+	Name string
+	// Version is this quadit's, as the computer registers it.
+	Version string
+	// Quadit is the path of this quadit binary: its folder goes first in
+	// each program's PATH.
+	Quadit string
+	// Out takes what the runner says, a line at a time; nil, nothing.
+	Out io.Writer
+	// Programs are the programs' paths by name, for tests; nil, each is
+	// looked for on PATH.
+	Programs map[string]string
+	// Home is the home folder the programs keep their sessions in; "",
+	// the person's.
+	Home string
+	// Env is the environment the programs start from; nil, the runner's.
+	Env []string
+
+	clock clock    // nil: the system's
+	times *timings // nil: defaultTimings
+}
+
+// clock is the runner's time: the wall clock, and the time awake (which
+// stands still while the computer sleeps), which the idle watchdog counts.
+type clock interface {
+	Now() time.Time
+	Awake() time.Duration
+}
+
+// instant is a moment as this computer's two clocks read it: the wall
+// clock, which counts a sleep but can be set back, and the time awake,
+// which is never set back but may stand still while the computer sleeps.
+type instant struct {
+	wall  time.Time
+	awake time.Duration
+}
+
+func (s *serving) now() instant {
+	return instant{wall: s.clock.Now().Round(0), awake: s.clock.Awake()}
+}
+
+// since is how long ago i was: the larger of the two clocks' counts, so
+// that neither a sleep nor a clock set back hides time. Nothing the
+// server says of its own clock is ever compared with these.
+func (s *serving) since(i instant) time.Duration {
+	n := s.now()
+	return max(n.wall.Sub(i.wall), n.awake-i.awake)
+}
+
+type systemClock struct{ start time.Time }
+
+func (c systemClock) Now() time.Time       { return time.Now() }
+func (c systemClock) Awake() time.Duration { return time.Since(c.start) } // the monotonic clock, which stops in sleep
+
+// timings are every waiting time of the runner, in one place.
+type timings struct {
+	claimWait, watchWait time.Duration // a long poll's wait
+	renew                time.Duration // a claim's renewal (the server lets it lapse after 45 s)
+	unrenewed            time.Duration // a running run with no renewal taken this long is stopped (the server gives it up at twice that)
+	steps                time.Duration // a batch of steps
+	idle                 time.Duration // the idle watchdog, in time awake
+	watchdogTick         time.Duration
+	ladders              ladders
+	drain                time.Duration   // the pipes after the program exited
+	attemptWaits         []time.Duration // before the second and third attempt
+	sessionQuiet         time.Duration   // a session written outside the runner more recently is not resumed yet
+	sessionCheck         time.Duration
+	folderPoll           time.Duration
+	probe                time.Duration // the programs probed and the computer registered again
+	probeWithin          time.Duration // one probe at most
+	awayFirst, awayMax   time.Duration // trying again while the server is away
+	endOnStop            time.Duration // the one try of a report while the runner stops
+	lastSends            time.Duration // a run's last accept and steps, before its end, in all
+	syncFolders          time.Duration // the folders made the server's as serve starts, the setup held
+	promptWrite          time.Duration // the prompt written to the program, in all
+}
+
+func defaultTimings() timings {
+	return timings{
+		claimWait: 30 * time.Second, watchWait: 30 * time.Second, renew: 15 * time.Second, unrenewed: 5 * time.Minute, steps: 2 * time.Second,
+		idle: 30 * time.Minute, watchdogTick: 10 * time.Second, ladders: defaultLadders(), drain: 5 * time.Second,
+		attemptWaits: []time.Duration{10 * time.Second, time.Minute}, sessionQuiet: 5 * time.Minute, sessionCheck: 30 * time.Second,
+		folderPoll: time.Second, probe: 10 * time.Minute, probeWithin: 10 * time.Second,
+		awayFirst: time.Second, awayMax: time.Minute, endOnStop: 5 * time.Second, lastSends: 10 * time.Second, syncFolders: 30 * time.Second, promptWrite: time.Minute,
+	}
+}
+
+// serving is one Serve: the runner while it runs.
+type serving struct {
+	cfg   Config
+	times timings
+	clock clock
+	srv   Server
+	env   []string
+	home  string
+	marks *sessionMarks
+
+	outMu sync.Mutex
+
+	mu      sync.Mutex
+	setup   Setup
+	machine string // the setup's machine id, as Serve began: it never changes while it serves
+	found   []ProgramFound
+	reprobe chan struct{}
+
+	// gone ends the serving's work, the server no longer taking the
+	// computer (computerGone).
+	gone     context.CancelCauseFunc
+	goneOnce sync.Once
+	// otherSetup is a setup on disk that names another computer, said.
+	otherSetup bool
+
+	localMu     sync.Mutex
+	closedLocks []*os.File        // folder locks kept while something of a run's program may still run
+	folders     map[string]string // a folder's lock key → the run of this runner holding it
+	active      map[string]*run   // the runs working, by id: one claim of each
+	closedRuns  map[runKey]closedRun
+	// endsHeld are the ends the delivery loop leaves alone: their runs
+	// still send their last steps, or they were given up until the next
+	// start.
+	endsHeld map[runKey]bool
+
+	// endsWake wakes the delivery loop (deliverEnds), which closes
+	// delivered when it is done. A run's slot and its folder are free
+	// while its end goes.
+	endsWake, delivered chan struct{}
+}
+
+// workOn makes r the one claim of its run working here; it gives the
+// claim it replaces, if any, or, same, the very claim already working
+// (then r is not taken).
+func (s *serving) workOn(r *run) (old *run, same bool) {
+	s.localMu.Lock()
+	defer s.localMu.Unlock()
+	if s.active == nil {
+		s.active = map[string]*run{}
+	}
+	old = s.active[r.c.Run.ID]
+	if old != nil && old.key == r.key {
+		return old, true
+	}
+	s.active[r.c.Run.ID] = r
+	return old, false
+}
+
+func (s *serving) doneWith(r *run) {
+	s.localMu.Lock()
+	defer s.localMu.Unlock()
+	if s.active[r.c.Run.ID] == r {
+		delete(s.active, r.c.Run.ID)
+	}
+}
+
+// holdFolder, letFolder and folderHolder keep which run of this runner
+// holds which folder.
+func (s *serving) holdFolder(folder, run string) {
+	s.localMu.Lock()
+	defer s.localMu.Unlock()
+	if s.folders == nil {
+		s.folders = map[string]string{}
+	}
+	s.folders[folder] = run
+}
+
+func (s *serving) letFolder(folder string) {
+	s.localMu.Lock()
+	defer s.localMu.Unlock()
+	delete(s.folders, folder)
+}
+
+func (s *serving) folderHolder(folder string) string {
+	s.localMu.Lock()
+	defer s.localMu.Unlock()
+	return s.folders[folder]
+}
+
+// keepClosed keeps a folder's lock until serving ends: something of a
+// run's program may still run in the folder.
+func (s *serving) keepClosed(lock *os.File) {
+	s.localMu.Lock()
+	defer s.localMu.Unlock()
+	s.closedLocks = append(s.closedLocks, lock)
+}
+
+// computerGone stops serving when err says the server no longer takes
+// the computer: no more claims, and each run's program stopped with the
+// ladder. Any other error is passed over.
+func (s *serving) computerGone(err error) {
+	if !errors.Is(err, ErrComputerGone) || s.gone == nil {
+		return
+	}
+	s.goneOnce.Do(func() {
+		s.say("", "this computer is no longer set up on the server (%v): it stops taking work and stops what runs. To serve again: quadit runner forget, then quadit runner serve", err)
+		s.gone(err)
+	})
+}
+
+// Serve serves the computer until ctx ends: it recovers what an earlier
+// runner left, registers the computer, and claims and works runs. When ctx
+// ends, each run's program is stopped and the run reported interrupted.
+// It returns ErrAnotherServes when another runner serves already, and
+// ErrComputerGone when the server no longer takes the computer.
+func Serve(ctx context.Context, cfg Config) error {
+	if !filepath.IsAbs(cfg.Dir) {
+		return fmt.Errorf("the runner's folder %s is not an absolute path", cfg.Dir)
+	}
+	lock, err := takeServeLock(cfg.Dir)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	setup, err := ReadSetup(cfg.Dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return errors.New("this computer is not set up to run agents yet")
+	}
+	if err != nil {
+		return err
+	}
+	s := &serving{cfg: cfg, clock: cfg.clock, srv: cfg.Server, env: cfg.Env, home: cfg.Home, setup: setup, machine: setup.MachineID, reprobe: make(chan struct{}, 1),
+		marks:    &sessionMarks{path: filepath.Join(cfg.Dir, "sessions.json")},
+		endsWake: make(chan struct{}, 1), delivered: make(chan struct{})}
+	s.times = defaultTimings()
+	if cfg.times != nil {
+		s.times = *cfg.times
+	}
+	if s.clock == nil {
+		s.clock = systemClock{start: time.Now()}
+	}
+	if s.srv == nil && cfg.Connect != nil {
+		s.srv = cfg.Connect(setup)
+	}
+	if s.srv == nil {
+		s.srv = NewHTTPServer(setup.Server, setup.Token, &http.Client{})
+	}
+	if s.env == nil {
+		s.env = os.Environ()
+	}
+	if s.home == "" {
+		s.home, _ = os.UserHomeDir() // no home: no session file is found, so no session_open wait
+	}
+
+	// The delivery loop goes on while the runs end, and stops after them:
+	// each end is then tried once more, briefly.
+	delivery, stopDelivery := context.WithCancel(context.WithoutCancel(ctx))
+	delivering := false
+	defer func() {
+		stopDelivery()
+		if delivering {
+			<-s.delivered
+		}
+	}()
+	ctx, s.gone = context.WithCancelCause(ctx)
+	defer s.gone(nil)
+	defer func() {
+		s.localMu.Lock()
+		defer s.localMu.Unlock()
+		closeFiles(s.closedLocks...)
+	}()
+
+	// What the last runner left is finished before anything new starts.
+	if err := s.recoverLeft(ctx); err != nil {
+		return err
+	}
+	if cause := context.Cause(ctx); errors.Is(cause, ErrComputerGone) {
+		return cause
+	}
+	// The ends on disk, the recovered ones among them, go out beside the
+	// runs.
+	delivering = true
+	go s.deliverEnds(delivery)
+	s.probePrograms(ctx)
+	computer, err := s.register(ctx)
+	if err != nil || ctx.Err() != nil {
+		return goneOr(ctx, err)
+	}
+	s.syncFolders(ctx, computer)
+	s.say("", "serving %s as %s, %d at once", setup.Workspace.Name, computer.Name, max(computer.Parallel, 1))
+	return goneOr(ctx, s.claimRuns(ctx, computer.Parallel))
+}
+
+// goneOr is err, or what ended ctx when that was the computer gone.
+func goneOr(ctx context.Context, err error) error {
+	if cause := context.Cause(ctx); errors.Is(cause, ErrComputerGone) {
+		return cause
+	}
+	return err
+}
+
+// claimRuns claims runs while there is room, and works each beside the
+// others, until ctx ends or the server no longer takes the computer.
+func (s *serving) claimRuns(ctx context.Context, parallel int) error {
+	var wg sync.WaitGroup
+	defer wg.Wait() // after the runs were told to stop, below
+	runs, stopRuns := context.WithCancel(ctx)
+	defer stopRuns()
+	var open atomic.Int32
+	freed := make(chan struct{}, 1)
+	probe := time.NewTimer(s.times.probe)
+	defer probe.Stop()
+	away := s.times.awayFirst
+	for ctx.Err() == nil {
+		select {
+		case <-s.reprobe:
+			parallel = s.refresh(ctx, parallel)
+		case <-probe.C:
+			parallel = s.refresh(ctx, parallel)
+			probe.Reset(s.times.probe)
+		default:
+		}
+		if int(open.Load()) >= max(parallel, 1) {
+			select {
+			case <-freed:
+			case <-s.reprobe:
+				s.probeAgain() // taken above, on the next turn
+			case <-probe.C:
+				probe.Reset(0)
+			case <-ctx.Done():
+			}
+			continue
+		}
+		began := time.Now()
+		c, err := s.srv.Claim(ctx, s.times.claimWait)
+		// A claim's time counts from its answer: it may be granted late in
+		// the wait. Its first renewal, before anything else, checks it.
+		answered := s.now()
+		switch {
+		case errors.Is(err, ErrComputerGone):
+			s.computerGone(err)
+			return err
+		case err != nil:
+			if ctx.Err() == nil {
+				s.say("", "the server could not be reached: %v; trying again in %s", err, away)
+			}
+			sleepCtx(ctx, jitter(away))
+			away = min(away*2, s.times.awayMax)
+			continue
+		case c == nil && time.Since(began) < s.times.claimWait/2:
+			// Nothing, at once: asked again after a while, not in a spin.
+			sleepCtx(ctx, jitter(away))
+			away = min(away*2, s.times.awayMax)
+			continue
+		}
+		away = s.times.awayFirst
+		if c == nil {
+			continue
+		}
+		r, ok := s.reserve(c, answered)
+		if !ok {
+			continue
+		}
+		open.Add(1)
+		wg.Go(func() {
+			defer func() {
+				open.Add(-1)
+				select {
+				case freed <- struct{}{}:
+				default:
+				}
+			}()
+			s.runClaim(runs, r)
+		})
+	}
+	return nil
+}
+
+// refresh probes the programs and registers again: the computer's
+// parallel as the server says it now, or as it was.
+func (s *serving) refresh(ctx context.Context, parallel int) int {
+	s.probePrograms(ctx)
+	callCtx, cancel := context.WithTimeout(ctx, s.times.claimWait)
+	defer cancel()
+	computer, err := s.srv.Register(callCtx, s.registration())
+	if err != nil {
+		s.computerGone(err)
+		return parallel // the next refresh, or the claims, find out more
+	}
+	return computer.Parallel
+}
+
+// probePrograms finds the programs and asks each its version and sign-in.
+func (s *serving) probePrograms(ctx context.Context) {
+	found := findPrograms(ctx, s.cfg.Programs, programEnv(s.env, s.cfg.Quadit, nil), s.times.probeWithin)
+	s.mu.Lock()
+	s.found = found
+	s.mu.Unlock()
+}
+
+// program is the program of name found on this computer.
+func (s *serving) program(name string) (ProgramFound, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range s.found {
+		if p.Program == name {
+			return p, true
+		}
+	}
+	return ProgramFound{}, false
+}
+
+// probeAgain asks for the programs to be probed, and the computer
+// registered, on the next turn of the claims.
+func (s *serving) probeAgain() {
+	select {
+	case s.reprobe <- struct{}{}:
+	default:
+	}
+}
+
+func (s *serving) registration() Registration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return Registration{MachineID: s.machine, Name: s.cfg.Name, Version: s.cfg.Version, Programs: append([]ProgramFound(nil), s.found...)}
+}
+
+// register registers the computer, trying again while the server is away.
+// Ended by ctx, it gives nothing and no error: the runner is stopping.
+func (s *serving) register(ctx context.Context) (Computer, error) {
+	away := s.times.awayFirst
+	for {
+		computer, err := s.srv.Register(ctx, s.registration())
+		switch {
+		case err == nil:
+			return computer, nil
+		case errors.Is(err, ErrComputerGone):
+			s.computerGone(err)
+			return computer, err
+		case refused(err):
+			return computer, err
+		case ctx.Err() != nil:
+			return computer, nil //nolint:nilerr // the runner is stopping: a call it cut short is no failure
+		}
+		s.say("", "the server could not be reached: %v; trying again in %s", err, away)
+		if !sleepCtx(ctx, jitter(away)) {
+			return computer, nil
+		}
+		away = min(away*2, s.times.awayMax)
+	}
+}
+
+// syncFolders makes the server's folders of this computer the local ones.
+// It holds the setup meanwhile, after the serve lock (the order every
+// holder of both takes them in; a command that holds the setup only tries
+// the serve lock), so no folder added or removed meanwhile is undone; and
+// it holds it a bounded while.
+func (s *serving) syncFolders(ctx context.Context, computer Computer) {
+	held, err := holdSetupCtx(ctx, s.cfg.Dir)
+	if err != nil {
+		if ctx.Err() == nil {
+			s.say("", "the folders were not made the server's: the setup could not be held (%v)", err)
+		}
+		return
+	}
+	defer held.Close()
+	ctx, cancel := context.WithTimeout(ctx, s.times.syncFolders)
+	defer cancel()
+	local := s.readSetup().Folders
+	for _, f := range local {
+		same := false
+		for _, there := range computer.Folders {
+			same = same || (there.ProjectID == f.ProjectID && there.Label == f.Label)
+		}
+		if same {
+			continue
+		}
+		if _, err := s.srv.SetFolder(ctx, f.ProjectID, f.Label); err != nil {
+			s.computerGone(err)
+			s.say("", "the folder %s for %s could not be set on the server: %v", f.Label, f.Project, err)
+		}
+	}
+	for _, there := range computer.Folders {
+		kept := false
+		for _, f := range local {
+			kept = kept || there.ProjectID == f.ProjectID
+		}
+		if kept {
+			continue
+		}
+		if err := s.srv.RemoveFolder(ctx, there.ProjectID); err != nil {
+			s.computerGone(err)
+			s.say("", "the folder %s for %s could not be removed on the server: %v", there.Label, there.ProjectKey, err)
+		}
+	}
+}
+
+// readSetup is the setup as it is on disk now (a person may add a folder
+// while the runner serves), or as it was last read. What makes it this
+// computer (the server, the workspace, the computer, the machine and the
+// token) stays the one this Serve started with: a setup on disk that
+// changes them is passed over, and said once.
+func (s *serving) readSetup() Setup {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	setup, err := ReadSetup(s.cfg.Dir)
+	if err != nil {
+		return s.setup
+	}
+	if setup.Server != s.setup.Server || setup.Workspace.ID != s.setup.Workspace.ID || setup.Computer != s.setup.Computer ||
+		setup.MachineID != s.setup.MachineID || setup.Token != s.setup.Token {
+		if !s.otherSetup {
+			s.otherSetup = true
+			s.say("", "the setup in %s now names another computer or server: this runner goes on as it started; restart it to serve that one", s.cfg.Dir)
+		}
+		return s.setup
+	}
+	s.setup = setup
+	return s.setup
+}
+
+// say prints a line of what the runner does, about a task (key) or not.
+func (s *serving) say(key, format string, args ...any) {
+	if s.cfg.Out == nil {
+		return
+	}
+	line := s.clock.Now().Local().Format("15:04:05") + " "
+	if key != "" {
+		line += key + " "
+	}
+	line += fmt.Sprintf(format, args...)
+	s.outMu.Lock()
+	defer s.outMu.Unlock()
+	fmt.Fprintln(s.cfg.Out, line)
+}
+
+func (s *serving) logs() string { return filepath.Join(s.cfg.Dir, "logs") }
+
+// dropRun forgets a run's claim that is over on both sides; its log
+// stays, with the last runs' others.
+func (s *serving) dropRun(k runKey) {
+	if err := dropRunFiles(s.cfg.Dir, k); err != nil {
+		s.say("", "the files of run %s could not be removed: %v", k.run, err)
+	}
+	pruneLogs(s.cfg.Dir)
+}
+
+// reportContext is the context a report is sent in: ctx, or, once the
+// runner is stopping, a short one of its own for one last try.
+func (s *serving) reportContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	if ctx.Err() == nil {
+		return ctx, func() {}
+	}
+	return context.WithTimeout(context.WithoutCancel(ctx), s.times.endOnStop)
+}
+
+// jitter is d give or take a fifth, so computers that lost the server
+// together do not come back together.
+func jitter(d time.Duration) time.Duration {
+	if d <= 0 {
+		return d
+	}
+	return d - d/5 + rand.N(2*d/5+1)
+}

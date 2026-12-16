@@ -9,6 +9,7 @@ package runner
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -23,7 +24,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// ProgramCommand is the command that starts the program at path with
+// programCommand is the command that starts the program at path with
 // args, each given as it is: an .exe (or .com), or a .cmd or .bat, which
 // is what npm installs a program as (claude.cmd, codex.cmd).
 //
@@ -41,7 +42,7 @@ import (
 // runner's own arguments are fixed flags, UUIDs, a task's key and a file
 // path of its own, so only such a character in the person's folder names
 // can refuse a start. The guard applies the same rule to what it starts.
-func ProgramCommand(ctx context.Context, path string, args []string) (*exec.Cmd, error) {
+func programCommand(ctx context.Context, path string, args []string) (*exec.Cmd, error) {
 	st, err := os.Stat(path)
 	if err != nil {
 		return nil, err
@@ -71,13 +72,13 @@ func ProgramCommand(ctx context.Context, path string, args []string) (*exec.Cmd,
 	return cmd, nil
 }
 
-// CanStartIn refuses a .cmd or .bat program in a network folder
+// canStartIn refuses a .cmd or .bat program in a network folder
 // (\\server\share\…): cmd.exe cannot have such a folder as its current
 // one, and starts in the Windows folder instead (Microsoft's KB 156276), so
 // the program would work there, with full access. Its own .exe can start
 // there, and so can a .cmd through a drive letter mapped to the share.
 // folder "." is the current one.
-func CanStartIn(program, folder string) error {
+func canStartIn(program, folder string) error {
 	if ext := strings.ToLower(filepath.Ext(program)); ext != ".cmd" && ext != ".bat" {
 		return nil
 	}
@@ -108,25 +109,51 @@ func systemRoot() string {
 	return `C:\Windows`
 }
 
-// ProcessGroup is a program the runner started, with everything it
+// processGroup is a program the runner started, with everything it
 // started since: the job object it was started in. The job ends what it
 // holds when its last handle closes, so when the runner ends, however it
 // ends, its programs end with it: nothing is left for a later runner to
-// find (LeftGroup is kept for the one process a runner recorded all the
-// same). A group found by LeftGroup has no job: its process alone.
-type ProcessGroup struct {
+// find (leftGroup is kept for the one process a runner recorded all the
+// same). A group found by leftGroup has no job: its process alone,
+// checked to be the one recorded before it is ended.
+type processGroup struct {
 	pid     int
+	start   string
 	process windows.Handle
 	job     windows.Handle
+	held    bool // started suspended: run lets it go
 }
 
-// StartInGroup starts cmd in a job object of its own. It is started
-// suspended and let run only once it is in the job, so nothing it starts
-// can be outside it; and with a console of its own and no window, so a
-// runner with no console of its own (the desktop app's) opens no window
-// for it, and Ctrl-C in the terminal of a runner started by hand reaches
-// the runner, which stops it, not the program.
-func StartInGroup(cmd *exec.Cmd) (*ProcessGroup, error) {
+// startGroup starts cmd in a job object of its own, and lets it run.
+func startGroup(cmd *exec.Cmd) (*processGroup, error) {
+	g, err := startHeld(cmd, nil, "")
+	if err == nil {
+		err = g.run()
+	}
+	if err != nil {
+		if g != nil {
+			g.signal(sigKill)
+			g.release()
+		}
+		return nil, err
+	}
+	return g, nil
+}
+
+// startHeld starts cmd in a job object of its own, suspended: run lets it
+// go, once it is written down. It is put in the job before it runs, so
+// nothing it starts can be outside it; and it has a console of its own and
+// no window, so a runner with no console of its own (the desktop app's)
+// opens no window for it, and Ctrl-C in the terminal of a runner started
+// by hand reaches the runner, which stops it, not the program. On Windows
+// the job, not a lock it inherits, ends what it started: lock is not
+// passed on.
+func startHeld(cmd *exec.Cmd, _ *os.File, identity string) (*processGroup, error) {
+	// The folder (when given), checked once more right before the process
+	// is made in it.
+	if here, err := FolderIdentity(cmd.Dir); identity != "" && (err != nil || here != identity) {
+		return nil, errFolderMoved
+	}
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
 		return nil, fmt.Errorf("a job object: %w", err)
@@ -146,7 +173,7 @@ func StartInGroup(cmd *exec.Cmd) (*ProcessGroup, error) {
 		closeHandle(job)
 		return nil, err
 	}
-	g := &ProcessGroup{pid: cmd.Process.Pid, job: job}
+	g := &processGroup{pid: cmd.Process.Pid, job: job, held: true}
 	// The process cannot go meanwhile: it is suspended, and os/exec holds
 	// a handle of it until it is waited for, so its id names it.
 	g.process, err = windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE|windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.SYNCHRONIZE,
@@ -155,16 +182,32 @@ func StartInGroup(cmd *exec.Cmd) (*ProcessGroup, error) {
 		err = windows.AssignProcessToJobObject(job, g.process)
 	}
 	if err == nil {
-		err = resumeProcess(g.pid)
+		g.start, err = creationTime(g.process)
 	}
 	if err != nil {
 		_ = cmd.Process.Kill() // suspended, it ran nothing
 		_ = cmd.Wait()         // reaped here: the caller has no process to wait for
-		g.Release()
+		g.release()
 		return nil, fmt.Errorf("the program could not be put in a job of its own: %w", err)
 	}
 	return g, nil
 }
+
+// launchSaid is what a launcher said back: on Windows there is none.
+func (g *processGroup) launchSaid() string { return "" }
+
+// run lets a group started held go.
+func (g *processGroup) run() error {
+	if !g.held {
+		return nil
+	}
+	g.held = false
+	return resumeProcess(g.pid)
+}
+
+// Launch is quadit as a launcher: on Windows a program is held suspended
+// instead, so it returns at once.
+func Launch() {}
 
 // resumeProcess lets the threads of a process started suspended run.
 func resumeProcess(pid int) error {
@@ -196,48 +239,114 @@ func resumeProcess(pid int) error {
 	return nil
 }
 
-// LeftGroup is the program a runner recorded before it stopped (its id and
-// its start as ProcessStart gave it), when it still runs: recognized by
-// both, never by name. Its job ended with that runner, and so did what it
+// stuckGroup is the group a stuck record names: on Windows its process
+// alone (its job ended with the runner that held it).
+func stuckGroup(pid int, start string) *processGroup { return leftGroup(pid, start) }
+
+// leftGroup is the program a runner recorded before it stopped: its id
+// and its start. Its job ended with that runner, and so did what it
 // started; it is its process alone.
-func LeftGroup(_ context.Context, id int, started string) (*ProcessGroup, bool) {
-	process, err := windows.OpenProcess(windows.PROCESS_TERMINATE|windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.SYNCHRONIZE, false, uint32(id))
-	if err != nil {
-		return nil, false
-	}
-	if now, err := creationTime(process); err != nil || now != started {
-		closeHandle(process)
-		return nil, false
-	}
-	return &ProcessGroup{pid: id, process: process}, true
+func leftGroup(pid int, start string) *processGroup {
+	return &processGroup{pid: pid, start: start}
 }
 
-// ID is what a runner records of the group, for LeftGroup: its program's
-// process id.
-func (g *ProcessGroup) ID() int { return g.pid }
+// id is what a runner records of the group: its program's process id.
+func (g *processGroup) id() int { return g.pid }
 
-// Signal ends every process of the group outright, whichever signal is
+// started is the program's start, recorded with its id.
+func (g *processGroup) started() string { return g.start }
+
+// check is whose process the group's program is now. A group the runner
+// started holds its job and its process: they name nothing else while
+// held.
+func (g *processGroup) check() processCheck {
+	if g.job != 0 {
+		return processOurs
+	}
+	return checkProcess(g.pid, g.start)
+}
+
+// signal ends every process of the group outright, whichever signal is
 // asked: Windows has no request to stop that a program without a console
 // shared with the runner hears (Claude Code and Codex hear none other), so
-// every step of a ladder is its last. A group that is gone is not an error.
-func (g *ProcessGroup) Signal(GroupSignal) {
+// every step of a ladder is its last. A process left by an earlier runner
+// is opened, checked to be the one recorded and ended through that very
+// handle. It says whether it ended anything.
+func (g *processGroup) signal(groupSignal) bool {
 	if g.job != 0 {
 		_ = windows.TerminateJobObject(g.job, 1) // a job already empty has nothing to end
-		return
+		return true
 	}
-	_ = windows.TerminateProcess(g.process, 1) // a process already gone has nothing to end
+	if g.pid <= 1 || g.start == "" {
+		return false
+	}
+	process, err := windows.OpenProcess(windows.PROCESS_TERMINATE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(g.pid))
+	if err != nil {
+		return false
+	}
+	defer closeHandle(process)
+	if now, err := creationTime(process); err != nil || now != g.start {
+		return false
+	}
+	_ = windows.TerminateProcess(process, 1) // a process already gone has nothing to end
+	return true
 }
 
-// Alive reports whether any process of the group is left.
-func (g *ProcessGroup) Alive() bool {
+// alive reports whether any process of the group is left.
+func (g *processGroup) alive() bool {
 	if g.job != 0 {
 		var accounting jobAccounting
 		err := windows.QueryInformationJobObject(g.job, windows.JobObjectBasicAccountingInformation,
 			uintptr(unsafe.Pointer(&accounting)), uint32(unsafe.Sizeof(accounting)), nil)
 		return err != nil || accounting.ActiveProcesses > 0 // not known: taken as left, so it is ended
 	}
-	event, err := windows.WaitForSingleObject(g.process, 0)
-	return err == nil && event == uint32(windows.WAIT_TIMEOUT)
+	return g.check() == processOurs
+}
+
+// groupLive counts the processes of a group by its id beside its
+// program's: on Windows a group is its job, which ends whole when the
+// runner that held it ends, so none is ever left without its program.
+func groupLive(int) (int, error) { return 0, nil }
+
+// gone reports whether the group surely has nothing left: what a ladder
+// whose signal could not go asks.
+func (g *processGroup) gone() bool {
+	if g.job != 0 {
+		return !g.alive()
+	}
+	return g.check() == processAbsent
+}
+
+// leaderEnded closes once the group's program ended.
+func (g *processGroup) leaderEnded() <-chan struct{} {
+	ended := make(chan struct{})
+	// The waiter has a handle of its own: release, after a ladder that
+	// did not finish, closes the group's while the waiter still waits.
+	var own windows.Handle
+	if g.process != 0 {
+		self := windows.CurrentProcess()
+		if windows.DuplicateHandle(self, g.process, self, &own, windows.SYNCHRONIZE, false, 0) != nil {
+			own = 0
+		}
+	}
+	pid, start := g.pid, g.start
+	go func() {
+		defer close(ended)
+		if own != 0 {
+			defer closeHandle(own)
+			_, _ = windows.WaitForSingleObject(own, windows.INFINITE)
+			return
+		}
+		// No handle of its own: the process is looked at until it is gone.
+		for {
+			now, err := processStart(pid)
+			if errors.Is(err, errNoProcess) || err == nil && now != start {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}()
+	return ended
 }
 
 // jobAccounting is JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, which
@@ -247,9 +356,9 @@ type jobAccounting struct {
 	TotalPageFaultCount, TotalProcesses, ActiveProcesses, TotalTerminatedProcesses     uint32
 }
 
-// Release lets go of the group's handles; what is still in its job ends
+// release lets go of the group's handles; what is still in its job ends
 // with it.
-func (g *ProcessGroup) Release() {
+func (g *processGroup) release() {
 	if g.job != 0 {
 		closeHandle(g.job)
 		g.job = 0
@@ -260,17 +369,26 @@ func (g *ProcessGroup) Release() {
 	}
 }
 
-// ProcessStart is when the process pid started, as the system keeps it:
-// with the process id, what recognizes a program a runner launched before
-// it stopped, whatever its name.
-func ProcessStart(_ context.Context, pid int) (string, error) {
+// processStart is when the process pid started, as the system keeps it;
+// errNoProcess when no process that has not ended has the pid.
+func processStart(pid int) (string, error) {
 	process, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
+		return "", errNoProcess
+	}
 	if err != nil {
 		return "", err
 	}
 	defer closeHandle(process)
+	var code uint32
+	if err := windows.GetExitCodeProcess(process, &code); err == nil && code != stillActive {
+		return "", errNoProcess
+	}
 	return creationTime(process)
 }
+
+// stillActive is the exit code of a process still running (STILL_ACTIVE).
+const stillActive = 259
 
 // creationTime is when a process started, to the 100 ns Windows keeps.
 func creationTime(process windows.Handle) (string, error) {
@@ -285,12 +403,12 @@ func creationTime(process windows.Handle) (string, error) {
 // does not declare.
 var setThreadExecutionState = windows.NewLazySystemDLL("kernel32.dll").NewProc("SetThreadExecutionState")
 
-// KeepAwake keeps the computer from idle sleep until done is called: a
+// keepAwake keeps the computer from idle sleep until done is called: a
 // thread of its own asks the system to stay in the working state, which
 // holds while that thread says so (SetThreadExecutionState); a closed lid
 // or the power button still sleeps. The caller calls done once the
 // program ended.
-func KeepAwake(context.Context, int) (done func()) {
+func keepAwake(context.Context, int) (done func()) {
 	const continuous, systemRequired = 0x80000000, 0x00000001
 	if setThreadExecutionState.Find() != nil {
 		return func() {}

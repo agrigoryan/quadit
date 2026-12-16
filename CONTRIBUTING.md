@@ -89,7 +89,7 @@ QUADIT_TEST_ACME=https://localhost:14000/dir,pebble.minica.pem,quadit.test,127.0
 | `internal/app` | Wiring the server together, and the commands that run on its machine |
 | `internal/mcp` | The MCP server: the API's surface as MCP tools |
 | `internal/cli`, `internal/importer` | The command-line client and the importers |
-| `integrations` | The skill coding agents read (`quadit skill install`), and the Claude Code plugin around it |
+| `integrations` | The skill coding agents read (`quadit skill` prints it), and the Claude Code plugin around it |
 | `web` | The web app (React, TypeScript), built into the binary |
 | `desktop` | The desktop app (Electron, TypeScript): the servers in their own windows and Connect agents; released apart, on `desktop-v` tags (`make desktop` packages it) |
 

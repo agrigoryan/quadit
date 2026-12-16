@@ -1,8 +1,9 @@
-// Which login a command works as. A tool may be an agent in several
-// workspaces, one login file each (connections.go); a command takes the
-// one it is told (--workspace=, or QUADIT_WORKSPACE from a process Quadit
-// started), else the one its folder is tied to, else the only one. Among
-// several it never picks one by itself: it refuses, and lists them.
+// Which login a command works as. A program a run started works with the
+// login its environment gives (QUADIT_URL, QUADIT_TOKEN, QUADIT_WORKSPACE).
+// Otherwise a person may log in to several workspaces, one login file each
+// (connections.go); a command takes the one it is told (--workspace=),
+// else the one its folder is tied to, else the only one. Among several it
+// never picks one by itself: it refuses, and lists them.
 
 package cli
 
@@ -35,7 +36,16 @@ type chosenLogin struct {
 }
 
 // openLogin is the client of the login a command works as, in the
-// workspace named (by id, slug or name; "" for none), chosen so:
+// workspace named (by id, slug or name; "" for none: namedWorkspace).
+//
+// QUADIT_URL and QUADIT_TOKEN, both set, come first: that is how a run's
+// program calls quadit, with its run token. No login file nor the index is
+// read or written then. QUADIT_WORKSPACE, the run's workspace id, is taken
+// as the login's workspace as it is; another workspace named (by
+// --workspace=) is checked against the login's own GET /me, and refused
+// when it is not the login's.
+//
+// Without them, the login files decide:
 //
 //  1. a workspace named, matched against the tool's connections;
 //  2. else the tie of the folder the command runs in (its real path, or
@@ -44,13 +54,26 @@ type chosenLogin struct {
 //     none, as before there were connections;
 //  4. several connections and nothing else: errSeveral, nothing is sent.
 //
-// QUADIT_URL and QUADIT_TOKEN, both set, are used when nothing is named
-// and no tie counts, as they always were; when something is, they must be
-// that login, or the command is refused. A login whose workspace the index
-// does not know (the environment's, or the file of a tool with no
-// connections) is asked for it with its own GET /me.
+// Inside a run (QUADIT_RUN) only the environment counts: without both
+// variables the command fails, and no saved login is read.
+//
+// A login whose workspace the index does not know (the file of a tool
+// with no connections) is asked for it with its own GET /me.
 func openLogin(ctx context.Context, named string) (*Client, chosenLogin, error) {
-	base := configPath()
+	env := envClient()
+	if env == nil && insideRun() {
+		return nil, chosenLogin{}, errRunLogin()
+	}
+	if env != nil {
+		if err := envWorkspace(ctx, env, named, os.Getenv("QUADIT_WORKSPACE")); err != nil {
+			return nil, chosenLogin{}, err
+		}
+		return env, chosenLogin{}, nil
+	}
+	base, err := configPath()
+	if err != nil {
+		return nil, chosenLogin{}, err
+	}
 	dir := filepath.Dir(base)
 	idx, err := readIndex(dir)
 	if err != nil {
@@ -69,7 +92,6 @@ func openLogin(ctx context.Context, named string) (*Client, chosenLogin, error) 
 			chosen.tie = &tie
 		}
 	}
-	env := envClient()
 
 	// What the command wants, if anything, and how to say it.
 	var wanted func(workspaceRef) bool
@@ -83,8 +105,6 @@ func openLogin(ctx context.Context, named string) (*Client, chosenLogin, error) 
 	}
 	if wanted == nil {
 		switch {
-		case env != nil:
-			return env, chosen, nil
 		case len(chosen.conns) > 1:
 			return nil, chosen, errSeveral{conns: chosen.conns, byFolder: true}
 		case len(chosen.conns) == 1:
@@ -106,25 +126,17 @@ func openLogin(ctx context.Context, named string) (*Client, chosenLogin, error) 
 		return nil, chosen, fmt.Errorf("%q names %d workspaces this tool works in; name one by its id:\n%s", named, len(matches), connectionLines(matches, true))
 	case len(matches) == 1:
 		c, err := connectionClient(matches[0])
-		if err != nil {
-			return nil, chosen, err
-		}
-		if env != nil && (env.URL != c.URL || env.Token != c.Token) {
-			return nil, chosen, fmt.Errorf("QUADIT_URL and QUADIT_TOKEN are set for another login than %s's: unset them here", matches[0].WorkspaceName)
-		}
-		return c, chosen, nil
+		return c, chosen, err
 	}
 
-	// None of the tool's connections. The environment's login, or the one
-	// file of a tool that has no connections, may still be in it.
-	c := env
-	if c == nil {
-		if len(chosen.conns) > 0 {
-			return nil, chosen, notConnectedThere(wantedName, named == "", chosen.conns)
-		}
-		if c, err = fileClient(base); err != nil {
-			return nil, chosen, err
-		}
+	// None of the tool's connections. The one file of a tool that has no
+	// connections may still be in it.
+	if len(chosen.conns) > 0 {
+		return nil, chosen, notConnectedThere(wantedName, named == "", chosen.conns)
+	}
+	c, err := fileClient(base)
+	if err != nil {
+		return nil, chosen, err
 	}
 	w, err := c.workspace(ctx)
 	if err == nil && w.ID == "" {
@@ -136,13 +148,34 @@ func openLogin(ctx context.Context, named string) (*Client, chosenLogin, error) 
 	switch {
 	case wanted(w):
 		return c, chosen, nil
-	case env != nil:
-		return nil, chosen, fmt.Errorf("QUADIT_URL and QUADIT_TOKEN are set for a login in %s, not in %s: unset them here", w.Name, wantedName)
 	case named == "":
-		return nil, chosen, fmt.Errorf("this folder is tied to %s, and this tool works in %s only: connect it to %s in the Quadit app, or, when the person names %s for this command, add --workspace=%s",
+		return nil, chosen, fmt.Errorf("this folder is tied to %s, and this tool works in %s only: log in to %s (quadit login URL TOKEN), or, when the person names %s for this command, add --workspace=%s",
 			wantedName, w.Name, wantedName, w.Name, w.Slug)
 	}
 	return nil, chosen, fmt.Errorf("this tool works in %s only, not in %q", w.Name, named)
+}
+
+// envWorkspace settles the workspace of the environment's login: the one
+// QUADIT_WORKSPACE says by its id, unless the command names another, which
+// the login's GET /me must then be in.
+func envWorkspace(ctx context.Context, env *Client, named, fromEnv string) error {
+	if named == "" || named == fromEnv {
+		if id.Valid(fromEnv) {
+			env.ws.ID = fromEnv
+		}
+		return nil
+	}
+	w, err := env.workspace(ctx)
+	if err == nil && w.ID == "" {
+		err = errNoWorkspaceID
+	}
+	if err != nil {
+		return fmt.Errorf("cannot check which workspace the login of QUADIT_URL and QUADIT_TOKEN is in: %w", err)
+	}
+	if !w.named(named) {
+		return fmt.Errorf("QUADIT_URL and QUADIT_TOKEN are set for a login in %s, not in %s: unset them here", w.Name, named)
+	}
+	return nil
 }
 
 // errSeveral refuses a command that names no workspace, in a folder tied
@@ -170,7 +203,7 @@ func (e errSeveral) Error() string {
 // folder's when tied) is none of the tool's connections.
 func notConnectedThere(workspace string, tied bool, conns []connection) error {
 	if tied {
-		return fmt.Errorf("this folder is tied to %s, where this tool is not connected: connect it there in the Quadit app, or, when the person names another workspace for this command, add --workspace=NAME. It works in:\n%s",
+		return fmt.Errorf("this folder is tied to %s, where this tool is not connected: log in there (quadit login URL TOKEN), or, when the person names another workspace for this command, add --workspace=NAME. It works in:\n%s",
 			workspace, connectionLines(conns, false))
 	}
 	return fmt.Errorf("this tool is not connected to a workspace named %q; it works in:\n%s", workspace, connectionLines(conns, false))
@@ -225,12 +258,23 @@ func envClient() *Client {
 	return &Client{URL: strings.TrimRight(u, "/"), Token: token, HTTP: newAPIClient()}
 }
 
+// errRunLogin is a command inside a run without the run's login in its
+// environment.
+func errRunLogin() error {
+	var missing []string
+	for _, v := range []string{"QUADIT_URL", "QUADIT_TOKEN"} {
+		if os.Getenv(v) == "" {
+			missing = append(missing, v)
+		}
+	}
+	return fmt.Errorf("inside a run (QUADIT_RUN) quadit takes its login from QUADIT_URL and QUADIT_TOKEN only, and %s is not set: no saved login is read, nothing was sent", strings.Join(missing, " and "))
+}
+
 // errNotConnected is a command with no login at all.
 var errNotConnected = errors.New("not connected: set QUADIT_URL and QUADIT_TOKEN, or run: quadit login <url> <token>")
 
-// fileClient is the client of the login file at path, which starts the
-// desktop app when the login is one it made and its server is not
-// running. No file is not being connected.
+// fileClient is the client of the login file at path. No file is not
+// being connected.
 func fileClient(path string) (*Client, error) {
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -243,11 +287,7 @@ func fileClient(path string) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &Client{URL: strings.TrimRight(sc.URL, "/"), Token: sc.Token, HTTP: newAPIClient(), login: path}
-	if sc.App != nil {
-		c.app = &appStart{login: *sc.App, dir: filepath.Dir(path), starter: systemStarter{}, within: appStartWithin, stderr: os.Stderr}
-	}
-	return c, nil
+	return &Client{URL: strings.TrimRight(sc.URL, "/"), Token: sc.Token, HTTP: newAPIClient(), login: path}, nil
 }
 
 // connectionClient is the client of a connection's login file, its
@@ -255,12 +295,12 @@ func fileClient(path string) (*Client, error) {
 func connectionClient(conn connection) (*Client, error) {
 	c, err := fileClient(conn.Login)
 	if errors.Is(err, errNotConnected) {
-		return nil, fmt.Errorf("the login file of %s is gone (%s): connect this tool there again, or run: quadit logout --workspace=%s", conn.WorkspaceName, conn.Login, conn.WorkspaceID)
+		return nil, fmt.Errorf("the login file of %s is gone (%s): log in there again, or run: quadit logout --workspace=%s", conn.WorkspaceName, conn.Login, conn.WorkspaceID)
 	}
 	if err != nil {
 		return nil, err
 	}
-	c.ws, c.connection = conn.ref(), true
+	c.ws = conn.ref()
 	return c, nil
 }
 

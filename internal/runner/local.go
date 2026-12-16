@@ -1,0 +1,442 @@
+// The computer's local state, in the runner's folder (Config.Dir, the
+// person's configuration folder's runner/):
+//
+//	runner.json          Setup: the server, the workspace, this computer and its token, its folders
+//	serve.lock           held by the one runner serving
+//	runs/<run>_<claim>/  a run's own files (runfiles.go)
+//	refused/             the last 20 runs whose end the server refused, for a person to look at
+//	logs/<run>.log       what a run's program printed; the last 20 runs' kept
+//	locks/<folder>.lock  held by the run working in a folder
+//	sessions.json        each session's file as the last run left it (the session_open check)
+
+package runner
+
+import (
+	"cmp"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/agrigoryan/quadit/internal/privatefile"
+)
+
+// Setup is this computer as its runner keeps it (runner.json): written by
+// the person's commands (quadit runner add, remove, forget), read by the
+// serving runner, which never writes it.
+type Setup struct {
+	Server    string         `json:"server"` // the server's URL
+	Workspace SetupWorkspace `json:"workspace"`
+	Computer  string         `json:"computer"` // the computer's id on the server
+	Name      string         `json:"name"`
+	MachineID string         `json:"machine_id"` // made once (NewMachineID)
+	// Token is the computer's token: good for the computer's own routes
+	// and nothing else. The file is kept to its owner (privatefile).
+	Token   string        `json:"token"`
+	Folders []LocalFolder `json:"folders"`
+}
+
+// SetupWorkspace is the workspace a computer works in.
+type SetupWorkspace struct {
+	ID   string `json:"id"`
+	Slug string `json:"slug"`
+	Name string `json:"name"`
+}
+
+// LocalFolder is the folder an agent works in for one project, kept by
+// the project's id.
+type LocalFolder struct {
+	ProjectID string `json:"project_id"` // as the server answered
+	Project   string `json:"project"`    // the project's key, as it was then: for people to read
+	Path      string `json:"path"`       // the folder, as the system names it
+	Label     string `json:"label"`      // what people see of it (~/devel/game)
+	// Identity is the folder's (FolderIdentity) when it was added: a run
+	// starts only in that very folder, and its lock is the identity's.
+	Identity string `json:"identity"`
+}
+
+const setupFile = "runner.json"
+
+// ReadSetup reads the runner's folder's setup; an error that is
+// fs.ErrNotExist when this computer was never set up.
+func ReadSetup(dir string) (Setup, error) {
+	var s Setup
+	raw, err := os.ReadFile(filepath.Join(dir, setupFile))
+	if err != nil {
+		return s, err
+	}
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return s, fmt.Errorf("%s is not a runner's setup: %w", filepath.Join(dir, setupFile), err)
+	}
+	return s, nil
+}
+
+// WriteSetup writes the setup whole, kept to its owner: it holds the
+// computer's token.
+func WriteSetup(dir string, s Setup) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	raw, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		return err
+	}
+	return privatefile.Write(filepath.Join(dir, setupFile), append(raw, '\n'))
+}
+
+// ForgetSetup removes the setup and everything the runner kept: the
+// computer is no longer one on this side either.
+func ForgetSetup(dir string) error {
+	err := os.Remove(filepath.Join(dir, setupFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		err = nil
+	}
+	for _, sub := range []string{"runs", "sessions.json"} {
+		err = errors.Join(err, os.RemoveAll(filepath.Join(dir, sub)))
+	}
+	return errors.Join(err, removeFreeLocks(dir))
+}
+
+// removeFreeLocks removes the folders' state but a lock still held: what
+// holds it holds that very file, and a new one beside it would not be
+// held.
+func removeFreeLocks(dir string) error {
+	entries, err := os.ReadDir(filepath.Join(dir, "locks"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		path := filepath.Join(dir, "locks", e.Name())
+		if strings.HasSuffix(e.Name(), ".lock") {
+			f, err := os.OpenFile(path, os.O_RDWR, 0)
+			if err != nil {
+				continue // not to be opened: left as it is
+			}
+			if tryLock(f) == nil {
+				_ = os.Remove(path) // removed while held here: nothing else holds it
+			}
+			f.Close()
+			continue
+		}
+		_ = os.Remove(path)
+	}
+	_ = os.Remove(filepath.Join(dir, "locks")) // not empty: kept
+	return nil
+}
+
+// NewMachineID is a computer's machine id: 16 lower-case hexadecimal
+// characters, made once.
+func NewMachineID() string {
+	var b [8]byte
+	_, _ = rand.Read(b[:]) // crypto/rand does not fail
+	return hex.EncodeToString(b[:])
+}
+
+// folderOf is the setup's folder for the project of id.
+func (s Setup) folderOf(projectID string) (LocalFolder, bool) {
+	for _, f := range s.Folders {
+		if projectID != "" && f.ProjectID == projectID {
+			return f, true
+		}
+	}
+	return LocalFolder{}, false
+}
+
+// FolderFor is the setup's folder for a project, by its key or its id, as
+// a person names it.
+func (s Setup) FolderFor(project string) (LocalFolder, bool) {
+	for _, f := range s.Folders {
+		if f.ProjectID != "" && f.ProjectID == project {
+			return f, true // an id first: it names one project for good
+		}
+	}
+	for _, f := range s.Folders {
+		if strings.EqualFold(f.Project, project) {
+			return f, true
+		}
+	}
+	return LocalFolder{}, false
+}
+
+// OpenRuns are the ids of the runs whose files are still in the runner's
+// folder: running now, or left for the next serve to finish.
+func OpenRuns(dir string) ([]string, error) {
+	keys, err := openRuns(dir)
+	out := make([]string, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, k.run)
+	}
+	return out, err
+}
+
+// errLocked is a lock another holds.
+var errLocked = errors.New("held by another")
+
+// ErrAnotherServes is a second runner asked to serve the computer one
+// already serves.
+var ErrAnotherServes = errors.New("another runner already serves this computer")
+
+// takeServeLock takes serve.lock: one runner per computer and setup.
+func takeServeLock(dir string) (*os.File, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(filepath.Join(dir, "serve.lock"), os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := tryLock(f); err != nil {
+		f.Close()
+		if errors.Is(err, errLocked) {
+			return nil, ErrAnotherServes
+		}
+		return nil, err
+	}
+	return f, nil
+}
+
+// HoldServe takes the lock a serving runner holds, for a command that
+// must not run beside one (quadit runner forget): ErrAnotherServes while
+// a runner serves. Closing the file lets one serve again.
+func HoldServe(dir string) (io.Closer, error) { return takeServeLock(dir) }
+
+// setupWait is how long a command waits for another to be done with the
+// setup.
+const setupWait = time.Minute
+
+// holdSetupCtx is HoldSetup that gives up when ctx ends.
+func holdSetupCtx(ctx context.Context, dir string) (io.Closer, error) {
+	type held struct {
+		c   io.Closer
+		err error
+	}
+	got := make(chan held, 1)
+	go func() {
+		c, err := HoldSetup(dir)
+		got <- held{c, err}
+	}()
+	select {
+	case h := <-got:
+		return h.c, h.err
+	case <-ctx.Done():
+		go func() {
+			if h := <-got; h.err == nil {
+				h.c.Close()
+			}
+		}()
+		return nil, ctx.Err()
+	}
+}
+
+// HoldSetup takes the lock of the setup, for a command that makes it or
+// reads it to write it again (quadit runner add): two at once would make
+// two computers, or one would lose the other's folder. It waits while
+// another command holds it, at most a minute. Closing lets it go.
+func HoldSetup(dir string) (io.Closer, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(filepath.Join(dir, "setup.lock"), os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	for until := time.Now().Add(setupWait); ; {
+		err := tryLock(f)
+		switch {
+		case err == nil:
+			return f, nil
+		case !errors.Is(err, errLocked) || time.Now().After(until):
+			f.Close()
+			if errors.Is(err, errLocked) {
+				return nil, fmt.Errorf("another quadit runner command has changed the setup in %s for a minute now; try again once it is done", dir)
+			}
+			return nil, err
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// hostName is this computer's own name, as its system says it: what
+// tells two computers apart that share one home (and so one setup).
+func hostName() string {
+	h, _ := os.Hostname() // none: "", which is no other computer's either
+	return h
+}
+
+// folderLock is the lock file of a folder, by its identity: one per
+// folder, whatever its project or the path it is named by.
+func folderLock(dir, identity string) (*os.File, error) {
+	if err := os.MkdirAll(filepath.Join(dir, "locks"), 0o700); err != nil {
+		return nil, err
+	}
+	return os.OpenFile(folderState(dir, identity)+".lock", os.O_RDWR|os.O_CREATE, 0o600)
+}
+
+// folderState is where a folder's state is kept, by its identity, but
+// for the ending: its lock (.lock), and what keeps it closed (.stuck).
+func folderState(dir, identity string) string {
+	sum := sha256.Sum256([]byte(identity))
+	return filepath.Join(dir, "locks", hex.EncodeToString(sum[:8]))
+}
+
+// recordFormat is the format of a run's records: a record of another
+// format is not this runner's to read.
+const recordFormat = 1
+
+// runRecord is a run's record.json: written before its program starts and
+// again once it did, so a runner that stops however it stops finds,
+// on its next start, the run and the program it left.
+type runRecord struct {
+	Format   int    `json:"format"`
+	Machine  string `json:"machine"` // the computer's machine id: a record of another is left alone
+	Host     string `json:"host"`    // the host's own name (hostName): a record of another host sharing the home is left alone
+	Run      string `json:"run"`
+	Claim    string `json:"claim"`
+	Task     string `json:"task"`
+	Program  string `json:"program"`
+	Folder   string `json:"folder,omitempty"`    // the folder's path, once known
+	FolderID string `json:"folder_id,omitempty"` // its identity (FolderIdentity): what its lock is by
+	Holding  bool   `json:"holding,omitempty"`   // it holds its folder's lock (until then it waits for it)
+	Label    string `json:"label,omitempty"`
+	Attempt  int    `json:"attempt"`         // the program's start in this run, from 1
+	PID      int    `json:"pid,omitempty"`   // the program's process (its group's) id, once started
+	Started  string `json:"start,omitempty"` // that process's start, as the kernel keeps it (processStart)
+	Session  string `json:"session,omitempty"`
+	// Accepted is the accept report, once made; AcceptSent whether the
+	// server took it.
+	Accepted   *Accepted `json:"accepted,omitempty"`
+	AcceptSent bool      `json:"accept_sent,omitempty"`
+}
+
+// runEnd is a run's end.json: the end report, written before it is sent
+// and kept until the server took it or said the run is no longer this
+// computer's.
+type runEnd struct {
+	Format  int       `json:"format"`
+	Machine string    `json:"machine"`
+	Host    string    `json:"host"`
+	Run     string    `json:"run"`
+	Claim   string    `json:"claim"`
+	Accept  *Accepted `json:"accept,omitempty"` // an accept report not yet delivered, sent first
+	End     Ended     `json:"end"`
+}
+
+func writeJSONFile(path string, v any) error {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return writeFile(path, raw)
+}
+
+// writeFault, for tests, makes a write fail where it says so.
+var writeFault atomic.Pointer[func(path string) bool]
+
+// writeFile writes a file of the runner's whole, its folder made first.
+func writeFile(path string, data []byte) error {
+	if fault := writeFault.Load(); fault != nil && (*fault)(path) {
+		return errors.New("the write failed (a test's fault)")
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return privatefile.Write(path, data)
+}
+
+func readJSONFile(path string, v any) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, v)
+}
+
+// keptLogs is how many runs' logs are kept.
+const keptLogs = 20
+
+// pruneLogs removes the logs of all but the last keptLogs runs.
+func pruneLogs(dir string) {
+	logs := filepath.Join(dir, "logs")
+	entries, err := os.ReadDir(logs)
+	if err != nil {
+		return
+	}
+	type logFile struct {
+		name string
+		at   time.Time
+	}
+	var files []logFile
+	for _, e := range entries {
+		if info, err := e.Info(); err == nil && strings.HasSuffix(e.Name(), ".log") {
+			files = append(files, logFile{e.Name(), info.ModTime()})
+		}
+	}
+	slices.SortFunc(files, func(a, b logFile) int { return b.at.Compare(a.at) })
+	for _, f := range files[min(len(files), keptLogs):] {
+		_ = os.Remove(filepath.Join(logs, f.name)) // a log not removed is removed next time
+	}
+}
+
+// sessionMarks are the session files as the last run left them, by
+// session: a file changed since, and lately, is being written by something
+// else (a person going on with the session in a terminal).
+type sessionMarks struct {
+	mu   sync.Mutex
+	path string
+}
+
+// fileMark is what a session file looked like.
+type fileMark struct {
+	MTime int64 `json:"mtime"` // Unix milliseconds
+	Size  int64 `json:"size"`
+}
+
+func (m *sessionMarks) read() map[string]fileMark {
+	marks := map[string]fileMark{}
+	_ = readJSONFile(m.path, &marks) // none yet, or unreadable: no marks, so no wait
+	return marks
+}
+
+// get is the mark of session, if any.
+func (m *sessionMarks) get(session string) (fileMark, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	mark, ok := m.read()[session]
+	return mark, ok
+}
+
+// set marks the session's file as it is now; a file not there unmarks it.
+func (m *sessionMarks) set(session, file string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	marks := m.read()
+	if st, err := os.Stat(file); err == nil {
+		marks[session] = fileMark{MTime: st.ModTime().UnixMilli(), Size: st.Size()}
+	} else {
+		delete(marks, session)
+	}
+	if len(marks) > 200 {
+		// The oldest go: a session left that long is resumed without the check.
+		keys := slices.SortedFunc(maps.Keys(marks), func(a, b string) int { return cmp.Compare(marks[a].MTime, marks[b].MTime) })
+		for _, k := range keys[:len(marks)-200] {
+			delete(marks, k)
+		}
+	}
+	_ = writeJSONFile(m.path, marks) // a mark not kept: the next run of the session does not wait
+}

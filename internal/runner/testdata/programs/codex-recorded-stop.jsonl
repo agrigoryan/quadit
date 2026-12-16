@@ -1,0 +1,5 @@
+{"accepted":true,"exit":1,"expect":"failed","final":"","fixture":"recorded from Codex 0.177.1 on 2026-12-16, scrubbed by scripts/scrubrecording","session":"11111111-1111-1111-1111-111111111111","stderr":"","steps":[":xxxxxxx `xxxxx 000` xx xxx xxxxxxx xxxxxx; x’xx xxxx xxx xx xx xxxxxx.","shell"]}
+{"thread_id":"11111111-1111-1111-1111-111111111111","type":"thread.started"}
+{"type":"turn.started"}
+{"item":{"id":"item_1","phase":"commentary","text":"xxxxxxx `xxxxx 000` xx xxx xxxxxxx xxxxxx; x’xx xxxx xxx xx xx xxxxxx.","type":"agent_message"},"type":"item.completed"}
+{"item":{"aggregated_output":"","command":"/xxx/xxx -xx 'xxxxx 000'","exit_code":null,"id":"item_2","status":"in_progress","type":"command_execution"},"type":"item.started"}

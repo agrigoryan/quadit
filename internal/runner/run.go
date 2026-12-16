@@ -1,0 +1,690 @@
+// One run, step by step: its record written before anything starts; the
+// folder and the program's session free; the program started, again only
+// before any work; watched beside it for a stop, the run lost, silence;
+// and ended with its end report written down before it is sent.
+
+package runner
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/agrigoryan/quadit/internal/auth"
+	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/id"
+)
+
+// run is one claimed run, from its claim to its end report.
+type run struct {
+	s      *serving
+	c      *Claim
+	key    runKey // its files
+	setup  Setup  // as it was when the run was claimed
+	prog   agentProgram
+	path   string // the program's
+	folder LocalFolder
+	log    *runLog
+	token  string            // the run token, of Quadit's form
+	mask   *strings.Replacer // the run token out of anything written or sent
+
+	stopAsked, lost   chan struct{}
+	done              chan struct{} // closed once the run let go of everything
+	replaces          *run          // the claim of the run this one replaces, until it ended
+	stopOnce, lostOne sync.Once
+	wake              chan struct{} // the reports have something to send now
+
+	recMu      sync.Mutex // held while the record is written: the writes in order
+	mu         sync.Mutex
+	rec        runRecord
+	session    string // the program's session: Claude Code's chosen or resumed one, Codex's said one
+	fresh      bool   // the session is a new one
+	tools      bool   // the program began to work in this attempt: it is not started again
+	accept     *Accepted
+	acceptSent bool
+	// acceptKept is the accept written down in the record: none is sent
+	// before; acceptRefused, the server refused it as it is, so it is
+	// tried again only with the end.
+	acceptKept, acceptRefused bool
+	steps                     []Step     // not sent yet, the oldest first
+	missing                   int        // steps lost (fallen out, or refused) not yet said
+	batch                     *StepBatch // the batch being sent, sent again under its id until taken
+	batchMiss                 int        // the steps the batch's first one says are missing
+	noSteps                   bool       // a stop was asked: the server takes no more steps, so none are sent
+	stuck                     bool       // something of the program may still run: the folder stays closed
+	stuckPID                  int        // then the group's id and its leader's start
+	stuckStart                string
+	lock                      *os.File // the folder's lock, which the program inherits
+	// claimAsked is when the claim's answer came; leaseFrom, then, or
+	// when the last renewal the server took was asked for: the lease
+	// runs from then. renewing is closed when the renewal on its way is
+	// answered (nil: none on its way).
+	claimAsked, leaseFrom instant
+	lease                 time.Duration
+	renewing              chan struct{}
+}
+
+// ending is how a run ends: its end report, or, lost, none at all.
+type ending struct {
+	end  Ended
+	lost bool   // the run is no longer this computer's: nothing more is reported
+	line string // what the runner prints of it
+}
+
+// lapsed is a run whose claim lapsed before the server had its accept: no
+// longer this computer's, and dropped here; the server hands it out again.
+func lapsed() ending {
+	return ending{lost: true, line: "its claim lapsed with no renewal taken: dropped here, the server hands it out again"}
+}
+
+// unrenewed is a run stopped because the server took no renewal of it for
+// a while.
+func (r *run) unrenewed() ending {
+	return failed(ReasonInterrupted, fmt.Sprintf("Quadit on %s could not renew this run for %s, so it stopped it.", r.setup.Name, r.s.times.unrenewed),
+		fmt.Sprintf("no renewal taken for %s: the program was stopped", r.s.times.unrenewed))
+}
+
+func failed(reason, final, line string) ending {
+	return ending{end: Ended{State: StateFailed, Reason: reason, Final: final}, line: "failed: " + line}
+}
+
+// reserve makes a claim the one of its run working here, in the order
+// the claims came, before anything of it starts: a claim already working
+// here is passed over; another claim of the run is lost, and the new one
+// waits for it to end.
+func (s *serving) reserve(c *Claim, asked instant) (*run, bool) {
+	key, err := newRunKey(c.Run.ID, c.Run.ClaimID)
+	if err != nil {
+		s.say(c.Task.Key, "a run passed over: %v", err)
+		return nil, false
+	}
+	r := &run{s: s, c: c, key: key, stopAsked: make(chan struct{}), lost: make(chan struct{}), wake: make(chan struct{}, 1), done: make(chan struct{})}
+	r.claimAsked, r.leaseFrom, r.lease = asked, asked, leaseOr(c.Run.LeaseMS)
+	old, same := s.workOn(r)
+	if same {
+		s.say(c.Task.Key, "run %s: its claim %s already works here: passed over", c.Run.ID, c.Run.ClaimID)
+		return nil, false
+	}
+	// One live claim of a run here: a claim of it still working is no
+	// longer the server's, so it is lost; its files are its own.
+	r.replaces = old
+	if old != nil {
+		old.lose(nil)
+	}
+	return r, true
+}
+
+// runClaim works a claim reserve took to its end. Every path ends in
+// finish, which writes the end down for delivery, or in a run left on
+// disk for the next start to finish.
+func (s *serving) runClaim(ctx context.Context, r *run) {
+	defer close(r.done)
+	defer s.doneWith(r)
+	c, key := r.c, r.key
+	// The claim is renewed first, before anything slow: one the server
+	// no longer holds as this computer's is dropped with nothing done.
+	if err := r.renewOnce(ctx); errors.Is(err, ErrNotYours) {
+		s.computerGone(err)
+		s.say(c.Task.Key, "run %s: its claim was lost before it started (%v): dropped here", c.Run.ID, err)
+		return
+	}
+	// The claim is renewed until the run's end is written down and its
+	// last steps sent; the delivery loop renews it from then on.
+	renewal, stopRenewal := context.WithCancel(ctx)
+	var renewing sync.WaitGroup
+	defer renewing.Wait()
+	defer stopRenewal()
+	renewing.Go(func() { r.renewClaim(renewal) })
+	if r.replaces != nil {
+		// The claim it replaces is let go of first: its program stopped.
+		select {
+		case <-r.replaces.done:
+		case <-ctx.Done():
+		}
+		r.replaces = nil
+	}
+	setup := s.readSetup()
+	r.setup, r.log = setup, openRunLog(s.logs(), c.Run.ID)
+	defer r.log.Close()
+	if auth.IsAPIToken(c.Token) {
+		r.token, r.mask = c.Token, strings.NewReplacer(c.Token, "[run token]")
+	}
+	r.rec = runRecord{Format: recordFormat, Machine: setup.MachineID, Host: hostName(), Run: c.Run.ID, Claim: c.Run.ClaimID, Task: c.Task.Key, Program: c.Agent.Program}
+	if err := r.saveRecord(func(*runRecord) {}); err != nil {
+		// Nothing starts that could not be recovered.
+		r.finish(ctx, failed(ReasonStartFailed, "Quadit could not write down the run on "+setup.Name+": "+err.Error(), err.Error()), nil)
+		return
+	}
+	s.say(c.Task.Key, "run %s for @%s: claimed", c.Run.ID, strings.TrimPrefix(c.AskedBy, "@"))
+	if r.token == "" {
+		// Only a token of Quadit's own form is masked for sure, and given.
+		r.finish(ctx, failed(ReasonStartFailed, "The server gave the run no token of Quadit's form, so Quadit did not start it on "+setup.Name+".", "the claim has no token of Quadit's form"), nil)
+		return
+	}
+	// The agent is held to the server's own rule before anything starts:
+	// its model and effort go on the program's command line.
+	if field, why := core.AgentRunProblem(c.Agent.Model, c.Agent.Effort, c.Agent.Instructions); field != "" {
+		r.finish(ctx, failed(ReasonStartFailed, fmt.Sprintf("The agent's %s is not of a form Quadit starts a program with (%s), so it did not start on %s.", field, why, setup.Name),
+			"the agent's "+field+" is not of a form Quadit starts a program with"), nil)
+		return
+	}
+
+	helpers, stopHelpers := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	wg.Go(func() { r.watch(helpers) })
+	wg.Go(func() { r.sendReports(helpers) })
+	end, lock := r.work(ctx)
+	stopHelpers()
+	wg.Wait()
+	s.holdEnd(key)
+	defer s.giveEnd(key)
+	r.finish(ctx, end, lock)
+	stopRenewal()
+	renewing.Wait()
+}
+
+// work is the run from the folder on: it takes the folder, waits for the
+// session to be quiet, and starts the program, again while no work was
+// done, until the run ends. It gives the end, and the folder's lock for
+// the caller to let go once the end is written down.
+func (r *run) work(ctx context.Context) (ending, *os.File) {
+	s, c := r.s, r.c
+	prog, ok := knownPrograms[c.Agent.Program]
+	found, there := s.program(c.Agent.Program)
+	if !ok || !there {
+		name := c.Agent.Program
+		if ok {
+			name = prog.Title()
+		}
+		return failed(ReasonStartFailed, fmt.Sprintf("%s is not on %s.", name, r.setup.Name), name+" is not on this computer"), nil
+	}
+	r.prog, r.path = prog, found.path
+	// The folder is the project's, by its id; the server's label of it
+	// must be this computer's, and the folder the very one added.
+	folder, ok := r.setup.folderOf(c.Task.ProjectID)
+	if !ok {
+		return failed(ReasonStartFailed, fmt.Sprintf("%s has no folder for project %s.", r.setup.Name, c.Task.ProjectKey),
+			"no folder for "+c.Task.ProjectKey+" (quadit runner add "+c.Task.ProjectKey+" FOLDER)"), nil
+	}
+	if folder.Label != c.FolderLabel {
+		return failed(ReasonStartFailed, fmt.Sprintf("The folders of %s and the server disagree for %s: the server has %s, %s has %s. quadit runner status on %s shows it.",
+			r.setup.Name, c.Task.ProjectKey, c.FolderLabel, r.setup.Name, folder.Label, r.setup.Name),
+			fmt.Sprintf("the server's folder for %s is %s, this computer's %s: quadit runner status shows it", c.Task.ProjectKey, c.FolderLabel, folder.Label)), nil
+	}
+	r.folder = folder
+	err := writeFile(r.key.folder(s.cfg.Dir), []byte(folder.Identity+"\n"+folder.Path))
+	if err == nil {
+		err = r.saveRecord(func(rec *runRecord) { rec.Folder, rec.FolderID, rec.Label = folder.Path, folder.Identity, folder.Label })
+	}
+	if err != nil {
+		return failed(ReasonStartFailed, "Quadit could not write down the run on "+r.setup.Name+": "+err.Error(), err.Error()), nil
+	}
+	if st, err := os.Stat(folder.Path); err != nil || !st.IsDir() {
+		return failed(ReasonStartFailed, fmt.Sprintf("The folder %s for %s is not on %s.", folder.Label, c.Task.ProjectKey, r.setup.Name),
+			"the folder "+folder.Label+" is not there"), nil
+	}
+	if now, err := FolderIdentity(folder.Path); err != nil || folder.Identity == "" || now != folder.Identity {
+		return failed(ReasonStartFailed, fmt.Sprintf("The folder %s on %s is no longer the one added for %s: it was moved or replaced. quadit runner add %s FOLDER on %s sets it again.",
+			folder.Label, r.setup.Name, c.Task.ProjectKey, c.Task.ProjectKey, r.setup.Name),
+			"the folder "+folder.Label+" is no longer the one added"), nil
+	}
+	// Something an earlier run left that could not be stopped keeps the
+	// folder closed, across restarts, until it is gone or cleared.
+	if st, closedNow, err := stuckOver(s.cfg.Dir, folder.Identity); closedNow || err != nil {
+		words := "The folder " + st.words()
+		if err != nil {
+			words = fmt.Sprintf("The folder %s stays closed: %v", folder.Label, err)
+		}
+		return failed(ReasonStartFailed, words+" ("+r.setup.Name+")", "the folder "+folder.Label+" is closed: something of an earlier run may still run in it"), nil
+	}
+	lock, end, ok := r.takeFolder(ctx)
+	if !ok {
+		return end, nil
+	}
+	r.lock = lock
+	if err := r.saveRecord(func(rec *runRecord) { rec.Holding = true }); err != nil {
+		return failed(ReasonStartFailed, "Quadit could not write down the run on "+r.setup.Name+": "+err.Error(), err.Error()), lock
+	}
+	resume := ""
+	if c.Conversation.Resume && id.Valid(c.Conversation.NativeSession) {
+		resume = c.Conversation.NativeSession
+		if end, ok := r.waitForQuietSession(ctx, resume); !ok {
+			return end, lock
+		}
+	}
+	return r.attempts(ctx, resume), lock
+}
+
+// attempts starts the program, again while no work was done, until the
+// run ends.
+func (r *run) attempts(ctx context.Context, resume string) ending {
+	s, c := r.s, r.c
+	t := s.times
+	lostHere := false // the session to resume was not found in this run
+	for attempt := 1; ; attempt++ {
+		if end, ok := r.endedYet(ctx); !ok {
+			return end
+		}
+		// Each attempt its own session: what a failed one said of its own
+		// is not this one's.
+		r.newSession(resume)
+		prompt, err := buildPrompt(promptFacts{Agent: c.Agent.Handle, AskedBy: c.AskedBy, Key: c.Task.Key, Run: c.Run.ID, Machine: r.setup.Name,
+			Folder: r.folder.Label, Program: r.prog.Title(), Items: c.Items, Instructions: c.Agent.Instructions, Resuming: resume != "",
+			Continues: c.ContinuesRun != "", Lost: resume == "" && (lostHere || c.Conversation.NativeSession != ""), Interrupted: c.Interrupted}, nonce())
+		if err != nil {
+			return failed(ReasonStartFailed, err.Error(), err.Error())
+		}
+		spec := runSpec{Resume: resume, Title: c.Task.Key, Model: c.Agent.Model, Effort: c.Agent.Effort, Folder: r.folder.Path, Now: s.clock.Now, Mask: r.masked}
+		if resume == "" && r.prog.Name() == core.ProgramClaude {
+			spec.Session = r.currentSession()
+		}
+		if attempt == 1 || lostHere {
+			s.say(c.Task.Key, "run %s: starting %s, %s", c.Run.ID, r.prog.Title(), sessionWords(resume, spec.Session))
+		}
+		out, how, err := r.attempt(ctx, spec, prompt, attempt)
+		if r.stuck && how != endedLost {
+			// Nothing more starts where something of it may still run.
+			return failed(ReasonInterrupted, fmt.Sprintf("Something of %s may still run in %s on %s after Quadit stopped this run: that folder stays closed until it ended, or after a person looked: quadit runner clear %s.",
+				r.prog.Title(), r.folder.Label, r.setup.Name, c.Run.ID), "something of the program may still run: the folder stays closed")
+		}
+		r.mu.Lock()
+		tools, accepted := r.tools, r.accept != nil
+		r.mu.Unlock()
+		begun := tools || accepted // nothing is tried again once the program began
+		switch {
+		case how == endedNotStarted:
+			return failed(ReasonStartFailed, "Quadit could not write down the run on "+r.setup.Name+".", err.Error())
+		case how == endedLost:
+			return ending{lost: true, line: "no longer this computer's: the program was stopped"}
+		case how == endedLapsed:
+			return lapsed()
+		case how == endedUnrenewed:
+			return r.unrenewed()
+		case how == endedTooLate:
+			return r.tooLate()
+		case how == endedFolderMoved:
+			return r.folderMoved()
+		case how == endedByStop:
+			return ending{end: Ended{State: StateStopped, Final: out.Final}, line: "stopped: a member asked it to stop"}
+		case how == endedInfra:
+			return failed(ReasonInterrupted, "Quadit stopped on "+r.setup.Name+" while this run worked.", "Quadit stopped while this run worked")
+		case out.Kind == outcomeUsageLimit:
+			end := failed(ReasonUsageLimit, "", r.prog.Title()+"'s usage limit")
+			if !out.ResetsAt.IsZero() {
+				end.end.ResetsAt = out.ResetsAt.UnixMilli()
+				end.line += ", until " + out.ResetsAt.Local().Format("15:04")
+			}
+			return end
+		case out.Kind == outcomeNotSignedIn:
+			s.probeAgain()
+			return failed(ReasonNotSignedIn, "", r.prog.Title()+" is not signed in on this computer")
+		case how == endedIdle:
+			return failed(ReasonIdle, out.Final, fmt.Sprintf("%s printed nothing for %s, so Quadit stopped it", r.prog.Title(), t.idle))
+		case out.Kind == outcomeLostSession && !begun && !lostHere && attempt < 3:
+			lostHere, resume = true, ""
+			continue
+		case out.Kind == outcomeLostSession && !begun && lostHere:
+			// The one fresh session was lost too: that is final.
+			end := failed(ReasonStartFailed, r.prog.Title()+" lost its session twice on "+r.setup.Name+".", r.prog.Title()+" lost its session twice")
+			end.end.SessionState = SessionLost
+			return end
+		case out.Kind == outcomeOK && !accepted:
+			// Ended well with nothing taken (a turn that only compacted):
+			// the task was not worked, so the run is not done.
+			return failed(ReasonProgramError, r.prog.Title()+" ended on "+r.setup.Name+" without taking the task on.",
+				r.prog.Title()+" ended without taking the task on")
+		case out.Kind == outcomeOK:
+			return ending{end: Ended{State: StateDone, Final: out.Final}, line: "done"}
+		case begun:
+			end := failed(ReasonProgramError, out.Final, fmt.Sprintf("%s failed after it began to work (%s)", r.prog.Title(), out.Detail))
+			if out.Kind == outcomeLostSession {
+				end.end.SessionState = SessionLost // its session is not one to resume
+			}
+			return end
+		case attempt < 3:
+			wait := t.attemptWaits[min(attempt, len(t.attemptWaits))-1]
+			if end, ok := r.pauseWithin(ctx, wait); !ok {
+				return end
+			}
+		default:
+			return failed(ReasonStartFailed, r.prog.Title()+" did not start on "+r.setup.Name+": "+out.Detail,
+				fmt.Sprintf("%s did not start (%s)", r.prog.Title(), out.Detail))
+		}
+	}
+}
+
+// newSession sets the session the next attempt uses: resume, or a fresh
+// one (Claude Code's chosen here, Codex's said by it).
+func (r *run) newSession(resume string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.session, r.fresh = resume, resume == ""
+	if resume == "" && r.prog.Name() == core.ProgramClaude {
+		r.session = id.New()
+	}
+}
+
+func (r *run) currentSession() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.session
+}
+
+// sessionWords say which session an attempt uses, for the printed line.
+func sessionWords(resume, chosen string) string {
+	switch {
+	case resume != "":
+		return "session " + resume
+	case chosen != "":
+		return "new session " + chosen
+	}
+	return "a new session"
+}
+
+// nonce is the run's mark around the items: words cannot guess it.
+func nonce() string {
+	var b [6]byte
+	_, _ = rand.Read(b[:]) // crypto/rand does not fail
+	return hex.EncodeToString(b[:])
+}
+
+// sawEvents takes what the program's output said.
+func (r *run) sawEvents(events []programEvent) {
+	now := r.s.clock.Now()
+	accepted := false
+	defer func() {
+		if accepted {
+			r.keepAccept() // not written: not sent, until it is
+			select {
+			case r.wake <- struct{}{}:
+			default:
+			}
+		}
+	}()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, ev := range events {
+		switch ev.Kind {
+		case evSession:
+			if r.prog.Name() != core.ProgramClaude && r.session == "" && id.Valid(ev.Session) {
+				r.session = ev.Session
+				r.rec.Session = ev.Session
+			}
+		case evAccepted:
+			if r.accept == nil {
+				r.accept = &Accepted{ID: id.New(), ProgramSession: r.session, Fresh: r.fresh}
+				r.rec.Accepted, r.rec.Session = r.accept, r.session
+				accepted = true
+			}
+		case evTool, evUnreadable:
+			r.tools = true
+		case evStep:
+			step := ev.Step
+			step.Tool, step.Text = r.masked(step.Tool), r.masked(step.Text)
+			step.At = now.UnixMilli()
+			if r.noSteps {
+				break
+			}
+			r.steps = append(r.steps, step)
+			if over := len(r.steps) - keptSteps; over > 0 {
+				r.steps = r.steps[over:]
+				r.missing += over
+			}
+		}
+	}
+}
+
+// keptSteps is how many steps not yet sent are kept: the server keeps no
+// more of a run.
+const keptSteps = 200
+
+// saveRecord changes the run's record and writes it.
+func (r *run) saveRecord(change func(*runRecord)) error {
+	r.recMu.Lock()
+	defer r.recMu.Unlock()
+	r.mu.Lock()
+	change(&r.rec)
+	rec := r.rec
+	r.mu.Unlock()
+	// Written outside mu, which the watchdog takes: a slow disk holds
+	// no lease check back. recMu keeps the writes in order.
+	return writeJSONFile(r.key.record(r.s.cfg.Dir), rec)
+}
+
+// keepAccept writes the record with the accept in it, and says so: an
+// accept not written down is not sent.
+func (r *run) keepAccept() {
+	kept := r.saveRecord(func(*runRecord) {}) == nil
+	r.mu.Lock()
+	r.acceptKept = kept
+	r.mu.Unlock()
+}
+
+// askStop is a member's stop; lose is the run no longer this computer's.
+func (r *run) askStop() { r.stopOnce.Do(func() { close(r.stopAsked) }) }
+
+// lose drops the run, the server having said it is no longer this
+// computer's (err; nil: it was claimed again here); a computer the server
+// no longer takes stops serving.
+func (r *run) lose(err error) {
+	if err != nil {
+		r.s.computerGone(err)
+	}
+	r.lostOne.Do(func() { close(r.lost) })
+}
+
+func (r *run) stopped() bool { return closed(r.stopAsked) }
+
+func closed(ch <-chan struct{}) bool {
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
+	}
+}
+
+// endNow is what ends an attempt about to start, if anything has.
+func (r *run) endNow(ctx context.Context) attemptEnd {
+	switch {
+	case closed(r.lost):
+		return endedLost
+	case r.stopped():
+		return endedByStop
+	case ctx.Err() != nil:
+		return endedInfra
+	}
+	if end := r.leaseEnd(ctx); end != endedItself {
+		return end
+	}
+	r.mu.Lock()
+	late := !r.acceptSent && r.s.since(r.claimAsked) > r.acceptCeiling()
+	r.mu.Unlock()
+	if late {
+		return endedTooLate
+	}
+	return endedItself
+}
+
+// folderMoved is a run whose folder was moved or replaced between its
+// check and its program's start.
+func (r *run) folderMoved() ending {
+	return failed(ReasonStartFailed, fmt.Sprintf("The folder %s on %s is no longer the one added for %s: it was moved or replaced. quadit runner add %s FOLDER on %s sets it again.",
+		r.folder.Label, r.setup.Name, r.c.Task.ProjectKey, r.c.Task.ProjectKey, r.setup.Name), "the folder "+r.folder.Label+" is no longer the one added")
+}
+
+// endedYet is the end of a run that ended before its program started:
+// lost, stopped, or the runner stopping.
+func (r *run) endedYet(ctx context.Context) (ending, bool) {
+	switch r.endNow(ctx) {
+	case endedLost:
+		return ending{lost: true, line: "no longer this computer's"}, false
+	case endedByStop:
+		return ending{end: Ended{State: StateStopped}, line: "stopped before it started"}, false
+	case endedInfra:
+		return failed(ReasonInterrupted, "Quadit stopped on "+r.setup.Name+" before this run started.", "Quadit stopped before this run started"), false
+	case endedLapsed:
+		return lapsed(), false
+	case endedUnrenewed:
+		return r.unrenewed(), false
+	case endedTooLate:
+		return r.tooLate(), false
+	}
+	return ending{}, true
+}
+
+// pauseWithin waits d, unless the run ends first.
+func (r *run) pauseWithin(ctx context.Context, d time.Duration) (ending, bool) {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-r.lost:
+	case <-r.stopAsked:
+	case <-ctx.Done():
+	}
+	return r.endedYet(ctx)
+}
+
+// takeFolder takes the folder's lock, waiting while it is held: by
+// another run of this runner (the server should not have handed this run
+// out, so that is a second line of defense, never a failure), or by
+// something an earlier run started that still works there (the program
+// and everything it starts hold the lock they inherit).
+func (r *run) takeFolder(ctx context.Context) (*os.File, ending, bool) {
+	said := ""
+	for {
+		if c, ok := r.s.closedOver(r.folder.Identity); ok {
+			words := fmt.Sprintf("the folder stays closed: run %s left by an earlier start cannot be finished (%s); once you looked: quadit runner clear %s", c.Run, c.Reason, c.Run)
+			if words != said {
+				said = words
+				r.s.say(r.c.Task.Key, "run %s: waiting: %s", r.c.Run.ID, words)
+			}
+			if end, ok := r.pauseWithin(ctx, r.s.times.folderPoll); !ok {
+				return nil, end, false
+			}
+			continue
+		}
+		lock, err := folderLock(r.s.cfg.Dir, r.folder.Identity)
+		if err == nil {
+			if err = tryLock(lock); err == nil {
+				r.s.holdFolder(r.folder.Identity, r.c.Run.ID)
+				return lock, ending{}, true
+			}
+			lock.Close()
+		}
+		if !errors.Is(err, errLocked) {
+			return nil, failed(ReasonStartFailed, "Quadit could not take the folder "+r.folder.Label+" on "+r.setup.Name+".", "the folder's lock: "+err.Error()), false
+		}
+		words := "something from an earlier run still works in " + r.folder.Label
+		if other := r.s.folderHolder(r.folder.Identity); other != "" {
+			words = "run " + other + " works in " + r.folder.Label
+		}
+		if words != said {
+			said = words
+			r.s.say(r.c.Task.Key, "run %s: waiting for the folder: %s", r.c.Run.ID, words)
+		}
+		if end, ok := r.pauseWithin(ctx, r.s.times.folderPoll); !ok {
+			return nil, end, false
+		}
+	}
+}
+
+// waitForQuietSession waits while the session to resume was written by
+// something else in the last few minutes (a person going on with it in a
+// terminal). Best effort: what starts writing after the run started is
+// not seen.
+func (r *run) waitForQuietSession(ctx context.Context, session string) (ending, bool) {
+	s := r.s
+	mark, marked := s.marks.get(session)
+	path, ok := r.prog.SessionFile(s.home, session, r.folder.Path)
+	if !ok || !marked {
+		return ending{}, true
+	}
+	said := false
+	for {
+		st, err := os.Stat(path)
+		if err != nil || (fileMark{MTime: st.ModTime().UnixMilli(), Size: st.Size()}) == mark || s.clock.Now().Sub(st.ModTime()) >= s.times.sessionQuiet {
+			return ending{}, true
+		}
+		if !said {
+			said = true
+			s.say(r.c.Task.Key, "run %s: waiting, its session was written outside Quadit a moment ago", r.c.Run.ID)
+		}
+		if end, ok := r.pauseWithin(ctx, s.times.sessionCheck); !ok {
+			return end, false
+		}
+	}
+}
+
+// finish ends the run once its program is gone: the end written down
+// first (with the accept, when the server does not have it yet), then the
+// folder let go, then the end handed to delivery, which sends it. An end
+// that cannot be written down is never sent from memory: it is said, and
+// the folder stays closed. A run lost reports nothing.
+func (r *run) finish(ctx context.Context, end ending, lock *os.File) {
+	s, c := r.s, r.c
+	s.say(c.Task.Key, "run %s: %s", c.Run.ID, end.line)
+	session := r.currentSession()
+	if session != "" && r.prog != nil {
+		if file, ok := r.prog.SessionFile(s.home, session, r.folder.Path); ok {
+			s.marks.set(session, file)
+		}
+	}
+	if r.stuck {
+		st := stuckRun{Machine: r.setup.MachineID, Host: hostName(), Folder: r.folder.Identity, Label: r.folder.Label, Run: c.Run.ID, Claim: c.Run.ClaimID,
+			Task: c.Task.Key, PID: r.stuckPID, Started: r.stuckStart}
+		if err := writeStuck(s.cfg.Dir, st); err != nil {
+			s.say(c.Task.Key, "RUN %s: SOMETHING OF ITS PROGRAM MAY STILL RUN IN %s, and that could not be written down (%v): the folder stays closed only until Quadit stops",
+				c.Run.ID, r.folder.Label, err)
+		}
+	}
+	letGo := func() {
+		if lock == nil {
+			return
+		}
+		s.letFolder(r.folder.Identity)
+		if r.stuck {
+			s.keepClosed(lock) // something of the program may still run there
+			return
+		}
+		lock.Close()
+	}
+	if end.lost || closed(r.lost) {
+		letGo()
+		s.dropRun(r.key)
+		return
+	}
+	r.mu.Lock()
+	accept, acceptSent := r.accept, r.acceptSent
+	r.mu.Unlock()
+	e := end.end
+	e.ID = id.New()
+	e.Final = cutText(r.masked(e.Final), maxFinal)
+	if e.SessionState == "" && accept != nil && session != "" {
+		e.SessionState = SessionOK
+	}
+	pending := runEnd{Format: recordFormat, Machine: r.setup.MachineID, Host: hostName(), Run: c.Run.ID, Claim: c.Run.ClaimID, End: e}
+	if accept != nil && !acceptSent {
+		pending.Accept = accept
+	}
+	if err := writeJSONFile(r.key.end(s.cfg.Dir), pending); err != nil {
+		r.log.Line("end", "the end could not be written down: "+err.Error())
+		s.say(c.Task.Key, "run %s: its end could not be written down (%v), so nothing is sent; the folder %s stays closed until Quadit restarts",
+			c.Run.ID, err, r.folder.Label)
+		if lock != nil {
+			s.letFolder(r.folder.Identity)
+			s.keepClosed(lock)
+		}
+		return
+	}
+	letGo()
+	r.lastSends(ctx, &pending)
+	s.wakeDelivery()
+}

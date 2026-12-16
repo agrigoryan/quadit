@@ -18,6 +18,7 @@
 //	files_*.go    what the command needs of each system's file system
 //	link.go, render.go, import.go   the larger commands, one each
 //	masker.go     blanking secrets out of what a command prints
+//	runner.go     quadit runner: this computer set up to run agents, and serving it
 package cli
 
 import (
@@ -30,10 +31,21 @@ import (
 	"maps"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/agrigoryan/quadit/internal/plainjson"
 )
+
+// personsOwn are the commands that change the person's own logins or
+// this computer's setup: never run inside a run (QUADIT_RUN), before any
+// file is read or written.
+var personsOwn = []string{"login", "logout", "use", "runner"}
+
+// insideRun reports whether this quadit works for a run: QUADIT_RUN alone
+// says so. A person's shell with QUADIT_URL and QUADIT_TOKEN exported is
+// not a run.
+func insideRun() bool { return os.Getenv("QUADIT_RUN") != "" }
 
 // Run runs a client command and returns the process exit code. It is the
 // client's main: the context its requests run under starts here.
@@ -45,6 +57,10 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	cmd, rest := rest[0], rest[1:]
+	if (slices.Contains(personsOwn, cmd) || cmd == "skill" && len(rest) > 0) && insideRun() {
+		fmt.Fprintf(stderr, "quadit %s is not available inside a run\n", cmd)
+		return 2
+	}
 	switch cmd {
 	case "login":
 		return login(ctx, rest, os.Stdin, stdout, stderr)
@@ -54,6 +70,8 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return use(ctx, rest, sw, stdout, stderr)
 	case "skill":
 		return skill(rest, stdout, stderr)
+	case "runner":
+		return runnerCmd(ctx, rest, sw, stdout, stderr)
 	}
 	c, chosen, err := openLogin(ctx, namedWorkspace(sw))
 	if err != nil {

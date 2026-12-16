@@ -59,7 +59,11 @@ func useWith(ctx context.Context, rules folderRules, args []string, sw switches,
 			return 1
 		}
 	}
-	base := configPath()
+	base, err := configPath()
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
 	dir := filepath.Dir(base)
 	idx, err := readIndex(dir)
 	if err == nil {

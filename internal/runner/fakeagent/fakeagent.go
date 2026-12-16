@@ -13,8 +13,9 @@
 // The environment it reads:
 //
 //	FAKEAGENT          claude or codex: which program to be; or sleep: a
-//	                   program that sleeps ten minutes (Sleeper), which is
-//	                   what a script's child is
+//	                   program that sleeps ten minutes (sleeper), which is
+//	                   what a script's child is. Unset, a binary started by
+//	                   the name claude or codex (a link to it) is that one
 //	FAKEAGENT_SCRIPTS  a JSON file: a list of scripts, each a list of steps
 //	FAKEAGENT_RECORD   a file each start appends one JSON line to (Record),
 //	                   each grandchild it starts one more ({"child": pid}), and
@@ -34,59 +35,97 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 )
 
-// NewThread is the thread id a fresh Codex session says it is ({thread}).
-const NewThread = "5f0c6a2e-1b7d-4c3e-9a8f-2d4b6e8c0a11"
+// newThread is the thread id a fresh Codex session says it is ({thread}).
+const newThread = "5f0c6a2e-1b7d-4c3e-9a8f-2d4b6e8c0a11"
 
 // Versions are what --version prints.
 const (
-	ClaudeVersion = "2.1.331 (Claude Code)"
-	CodexVersion  = "codex-cli 0.170.0"
+	claudeVersion = "2.1.331 (Claude Code)"
+	codexVersion  = "codex-cli 0.170.0"
 )
 
 // Step is one step of a script; one field is set.
 type Step struct {
-	Out         string   `json:"out,omitempty"`          // a line to standard output; {session} and {thread} filled in
+	Out         string   `json:"out,omitempty"`          // a line to standard output; {session}, {thread}, {token} and {token_escaped} (each character a \u escape) filled in
 	Err         string   `json:"err,omitempty"`          // a line to standard error
 	SleepMS     int      `json:"sleep_ms,omitempty"`     // wait this long
+	For         string   `json:"for,omitempty"`          // claude or codex: the step is played only by that program
+	WaitFor     string   `json:"wait_for,omitempty"`     // wait until this file is there (a minute at most): a test's barrier
 	UntilSignal []string `json:"until_signal,omitempty"` // block until SIGINT or SIGTERM, then print these lines
 	Ignore      string   `json:"ignore,omitempty"`       // "SIGINT": ignore it from now on
-	Child       bool     `json:"child,omitempty"`        // start a child that sleeps ten minutes (Sleeper), holding standard output
+	Child       bool     `json:"child,omitempty"`        // start a child that sleeps ten minutes (sleeper), holding standard input and output
+	Stubborn    bool     `json:"stubborn,omitempty"`     // with Child: the child passes SIGINT and SIGTERM over (only SIGKILL ends it)
 	Touch       string   `json:"touch,omitempty"`        // make or touch this file ({session} filled in)
-	Last        string   `json:"last,omitempty"`         // write this as the last message (Codex -o)
 	LinesFrom   string   `json:"lines_from,omitempty"`   // print every line of this file but its first, as out does
 	Exit        *int     `json:"exit,omitempty"`         // exit now with this status
+	// Quadit runs the quadit command found on PATH with these arguments
+	// ({key} is the task's key, from the prompt), in the program's
+	// environment, and records what it printed and its exit status.
+	Quadit []string `json:"quadit,omitempty"`
+	// LeaveStdin, as the first step, leaves the prompt unread: the child a
+	// later step starts holds standard input as it is.
+	LeaveStdin bool `json:"leave_stdin,omitempty"`
 }
 
 // Record is what one start was given.
 type Record struct {
-	Argv   []string          `json:"argv"`
-	Dir    string            `json:"dir"`
-	Stdin  string            `json:"stdin"`
-	Env    map[string]string `json:"env"` // QUADIT_*, CLAUDECODE, CLAUDE_CODE_*, ELECTRON_*
-	PID    int               `json:"pid"`
-	Start  int               `json:"start"` // which start this was, from 0
-	Child  int               `json:"child,omitempty"`
-	Signal string            `json:"signal,omitempty"` // a signal it caught and passed over`
+	Argv  []string          `json:"argv"`
+	Dir   string            `json:"dir"`
+	Stdin string            `json:"stdin"`
+	Env   map[string]string `json:"env"` // QUADIT_*, CLAUDECODE, CLAUDE_CODE_*, ELECTRON_*
+	PID   int               `json:"pid"`
+	// Started is the kernel's start of the process PID, and ChildStarted
+	// of Child's: a test signals a pid only when it is still that process.
+	Started      string `json:"started,omitempty"`
+	ChildStarted string `json:"child_started,omitempty"`
+	Start        int    `json:"start"` // which start this was, from 0
+	Child        int    `json:"child,omitempty"`
+	Signal       string `json:"signal,omitempty"` // a signal it caught and passed over`
+	Ready        bool   `json:"ready,omitempty"`  // its handler of a stop is in place (UntilSignal): a test's barrier
+	// Ran, Said and Exit are a quadit command a step ran, what it printed
+	// and its exit status.
+	Ran  []string `json:"ran,omitempty"`
+	Said string   `json:"said,omitempty"`
+	Exit int      `json:"exit,omitempty"`
 }
 
-// Sleeper is the FAKEAGENT of a program that sleeps ten minutes and
+// sleeper is the FAKEAGENT of a program that sleeps ten minutes and
 // exits, as a program's child that outlives what it was started for. It
 // is the test binary itself, so it is there on every system.
-const Sleeper = "sleep"
+const sleeper = "sleep"
+
+// stubborn is a sleeper that passes SIGINT and SIGTERM over.
+const stubborn = "stubborn"
+
+// startOf is the kernel's start of a process, as the runner reads it.
+var startOf func(pid int) (string, error)
 
 // Main acts as the program FAKEAGENT names, and exits; it returns false,
-// doing nothing, when FAKEAGENT names none.
-func Main() bool {
-	switch which := os.Getenv("FAKEAGENT"); which {
+// doing nothing, when FAKEAGENT names none. start is the kernel's start
+// of a process, as the runner reads it: each process it records is
+// recorded with it.
+func Main(start func(pid int) (string, error)) bool {
+	startOf = start
+	which := os.Getenv("FAKEAGENT")
+	if base := strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe"); which == "" && (base == "claude" || base == "codex") {
+		which = base
+	}
+	switch which {
 	case "claude", "codex":
 		os.Exit(run(which, os.Args[1:]))
-	case Sleeper:
+	case sleeper:
+		time.Sleep(10 * time.Minute)
+		os.Exit(0)
+	case stubborn:
+		signal.Ignore(os.Interrupt, syscall.SIGTERM)
 		time.Sleep(10 * time.Minute)
 		os.Exit(0)
 	}
@@ -107,7 +146,7 @@ func run(which string, args []string) int {
 				time.Sleep(5 * time.Millisecond)
 			}
 		}
-		fmt.Println(map[string]string{"claude": ClaudeVersion, "codex": CodexVersion}[which])
+		fmt.Println(map[string]string{"claude": claudeVersion, "codex": codexVersion}[which])
 		return 0
 	case len(args) == 2 && (args[0] == "auth" || args[0] == "login") && args[1] == "status":
 		if path := os.Getenv("FAKEAGENT_SIGNIN"); path != "" {
@@ -119,21 +158,46 @@ func run(which string, args []string) int {
 		fmt.Println("Logged in")
 		return 0
 	}
-	session, lastFile := sessionOf(which, args)
-	prompt, _ := io.ReadAll(os.Stdin) // a prompt not read is recorded empty
+	session := sessionOf(which, args)
 	start := claimStart(os.Getenv("FAKEAGENT_SCRIPTS"))
+	steps := script(start)
+	var prompt []byte
+	if len(steps) == 0 || !steps[0].LeaveStdin {
+		prompt, _ = io.ReadAll(os.Stdin) // a prompt not read is recorded empty
+	}
 	dir, _ := os.Getwd()
-	record(Record{Argv: args, Dir: dir, Stdin: string(prompt), Env: seenEnv(), PID: os.Getpid(), Start: start})
-	fill := strings.NewReplacer("{session}", session, "{thread}", NewThread)
+	record(Record{Argv: args, Dir: dir, Stdin: string(prompt), Env: seenEnv(), PID: os.Getpid(), Started: started(os.Getpid()), Start: start})
+	// {token} is the run token the program was given: a test's way to see
+	// it is never logged or reported.
+	token := os.Getenv("QUADIT_TOKEN")
+	var escaped strings.Builder
+	for _, c := range token {
+		fmt.Fprintf(&escaped, `\u%04x`, c)
+	}
+	// What goes into a JSON line goes in as a JSON string's content (a
+	// Windows folder's backslashes escaped); what goes on standard error
+	// or names a file goes in as it is.
+	fill := strings.NewReplacer("{session}", session, "{thread}", newThread, "{token}", token, "{token_escaped}", escaped.String(), "{folder}", dir)
+	fillJSON := strings.NewReplacer("{session}", inJSON(session), "{thread}", inJSON(newThread), "{token}", inJSON(token),
+		"{token_escaped}", escaped.String(), "{folder}", inJSON(dir))
 	ignored := false
-	for _, step := range script(start) {
+	for _, step := range steps {
+		if step.For != "" && step.For != which {
+			continue
+		}
 		switch {
 		case step.Out != "":
-			fmt.Println(fill.Replace(step.Out))
+			fmt.Println(fillJSON.Replace(step.Out))
 		case step.Err != "":
 			fmt.Fprintln(os.Stderr, fill.Replace(step.Err))
 		case step.SleepMS > 0:
 			time.Sleep(time.Duration(step.SleepMS) * time.Millisecond)
+		case step.WaitFor != "":
+			for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+				if _, err := os.Stat(step.WaitFor); err == nil {
+					break
+				}
+			}
 		case step.UntilSignal != nil:
 			signals := []os.Signal{syscall.SIGTERM}
 			if !ignored {
@@ -141,10 +205,11 @@ func run(which string, args []string) int {
 			}
 			ch := make(chan os.Signal, 1)
 			signal.Notify(ch, signals...)
+			record(Record{Ready: true, Start: start})
 			<-ch
 			signal.Stop(ch)
 			for _, line := range step.UntilSignal {
-				fmt.Println(fill.Replace(line))
+				fmt.Println(fillJSON.Replace(line))
 			}
 		case step.Ignore == "SIGINT":
 			// Caught and passed over, not ignored by the system, so each one
@@ -163,10 +228,13 @@ func run(which string, args []string) int {
 				break
 			}
 			child := exec.CommandContext(context.Background(), self) // the fake's own main: nothing above it to end it
-			child.Env = append(os.Environ(), "FAKEAGENT="+Sleeper)
-			child.Stdout = os.Stdout
+			child.Env = append(os.Environ(), "FAKEAGENT="+sleeper)
+			if step.Stubborn {
+				child.Env = append(os.Environ(), "FAKEAGENT="+stubborn)
+			}
+			child.Stdin, child.Stdout = os.Stdin, os.Stdout
 			if child.Start() == nil {
-				record(Record{Child: child.Process.Pid, Start: start})
+				record(Record{Child: child.Process.Pid, ChildStarted: started(child.Process.Pid), Start: start})
 			}
 		case step.Touch != "":
 			path := fill.Replace(step.Touch)
@@ -174,12 +242,24 @@ func run(which string, args []string) int {
 				_, _ = f.WriteString("{}\n") // the file's size changes with each touch
 				f.Close()
 			}
-		case step.Last != "":
-			if lastFile != "" {
-				_ = os.WriteFile(lastFile, []byte(step.Last), 0o600) // no file: Codex wrote none
-			}
 		case step.LinesFrom != "":
-			printLines(step.LinesFrom, fill)
+			printLines(step.LinesFrom, fillJSON)
+		case step.Quadit != nil:
+			args := make([]string, len(step.Quadit))
+			for i, a := range step.Quadit {
+				args[i] = strings.ReplaceAll(a, "{key}", taskKey(string(prompt)))
+			}
+			cmd := exec.CommandContext(context.Background(), "quadit", args...)
+			cmd.Env = withoutFake(os.Environ())
+			said, err := cmd.CombinedOutput()
+			exit := 0
+			if err != nil {
+				exit = -1
+				if cmd.ProcessState != nil {
+					exit = cmd.ProcessState.ExitCode()
+				}
+			}
+			record(Record{Ran: step.Quadit, Said: string(said), Exit: exit, Start: start})
 		case step.Exit != nil:
 			return *step.Exit
 		}
@@ -187,21 +267,35 @@ func run(which string, args []string) int {
 	return 0
 }
 
-// sessionOf is the session a start names (Claude Code's --session-id or
-// --resume, Codex's resumed id) and Codex's last-message file.
-func sessionOf(which string, args []string) (session, lastFile string) {
+// taskKeyIn is the first task key a prompt names.
+var taskKeyIn = regexp.MustCompile(`\b[A-Z][A-Z0-9]{1,9}-[0-9]+\b`)
+
+func taskKey(prompt string) string { return taskKeyIn.FindString(prompt) }
+
+// withoutFake is env without what makes a binary a fake program: the
+// quadit a step runs is the test binary as quadit.
+func withoutFake(env []string) []string {
+	out := make([]string, 0, len(env))
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, "FAKEAGENT=") {
+			out = append(out, kv)
+		}
+	}
+	return out
+}
+
+// sessionOf is the session a start names: Claude Code's --session-id or
+// --resume, Codex's resumed id.
+func sessionOf(which string, args []string) (session string) {
 	for i := range args {
-		switch {
-		case (args[i] == "--session-id" || args[i] == "--resume") && i+1 < len(args):
+		if (args[i] == "--session-id" || args[i] == "--resume") && i+1 < len(args) {
 			session = args[i+1]
-		case args[i] == "-o" && i+1 < len(args):
-			lastFile = args[i+1]
 		}
 	}
 	if which == "codex" && len(args) > 2 && args[1] == "resume" && args[len(args)-1] == "-" {
 		session = args[len(args)-2]
 	}
-	return session, lastFile
+	return session
 }
 
 // claimStart is this start's number: the first n whose mark file it makes.
@@ -248,6 +342,15 @@ func seenEnv() map[string]string {
 }
 
 // record appends one line to FAKEAGENT_RECORD.
+// started is the kernel's start of pid, or nothing.
+func started(pid int) string {
+	if startOf == nil {
+		return ""
+	}
+	s, _ := startOf(pid) // not read: the test kills nothing of it
+	return s
+}
+
 func record(r Record) {
 	path := os.Getenv("FAKEAGENT_RECORD")
 	if path == "" {
@@ -293,4 +396,10 @@ func Records(path string) []Record {
 		}
 	}
 	return out
+}
+
+// inJSON is s as the content of a JSON string.
+func inJSON(s string) string {
+	raw, _ := json.Marshal(s) // a string always marshals
+	return string(raw[1 : len(raw)-1])
 }

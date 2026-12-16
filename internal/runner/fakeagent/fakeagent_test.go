@@ -8,17 +8,17 @@ import (
 
 func TestTheFakeNamesTheSessionEachProgramWasGiven(t *testing.T) {
 	for _, c := range []struct {
-		which         string
-		args          []string
-		session, last string
+		which   string
+		args    []string
+		session string
 	}{
-		{"claude", []string{"-p", "--session-id", "S1", "--name", "K"}, "S1", ""},
-		{"claude", []string{"-p", "--resume", "S2"}, "S2", ""},
-		{"codex", []string{"exec", "--json", "-o", "/l", "-"}, "", "/l"},
-		{"codex", []string{"exec", "resume", "--json", "-o", "/l", "S3", "-"}, "S3", "/l"},
+		{"claude", []string{"-p", "--session-id", "S1", "--name", "K"}, "S1"},
+		{"claude", []string{"-p", "--resume", "S2"}, "S2"},
+		{"codex", []string{"exec", "--json", "-"}, ""},
+		{"codex", []string{"exec", "resume", "--json", "-m", "gpt-x", "S3", "-"}, "S3"},
 	} {
-		if session, last := sessionOf(c.which, c.args); session != c.session || last != c.last {
-			t.Fatalf("%s %v: %q %q", c.which, c.args, session, last)
+		if session := sessionOf(c.which, c.args); session != c.session {
+			t.Fatalf("%s %v: %q", c.which, c.args, session)
 		}
 	}
 }
@@ -31,5 +31,11 @@ func TestEachStartPlaysItsOwnScriptAndTheLastOneAfter(t *testing.T) {
 		if got := script(claimStart(scripts)); len(got) != 1 || got[0].Out != want {
 			t.Fatalf("got %+v, want %s", got, want)
 		}
+	}
+}
+
+func TestAWindowsFolderGoesIntoAJSONLineEscaped(t *testing.T) {
+	if got := inJSON(`C:\work\game "x"`); got != `C:\\work\\game \"x\"` {
+		t.Fatalf("%s", got)
 	}
 }

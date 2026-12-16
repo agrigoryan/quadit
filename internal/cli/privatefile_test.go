@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/agrigoryan/quadit/internal/privatefile"
 )
 
 // TestAPrivateFileIsKeptFromOthers: a file open to others is closed to
@@ -17,7 +19,7 @@ func TestAPrivateFileIsKeptFromOthers(t *testing.T) {
 	if !readableByOthers(t, path) {
 		t.Fatal("the file opened to others is not")
 	}
-	if err := makePrivate(path); err != nil {
+	if err := privatefile.Write(path, []byte("{}")); err != nil {
 		t.Fatal(err)
 	}
 	if readableByOthers(t, path) {

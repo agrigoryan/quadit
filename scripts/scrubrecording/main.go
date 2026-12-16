@@ -1,0 +1,387 @@
+// Command scrubrecording makes a recording of an agent program's output fit
+// to be a test fixture in this public repository: it reads the program's
+// standard output (JSON lines) on standard input and writes a fixture of
+// internal/runner/testdata/programs: a header line, then the output with
+// everything that could say whose it was replaced by neutral stand-ins of
+// the same shape.
+//
+//	go run ./scripts/scrubrecording -folder DIR -from "Codex 0.177.1 on 2026-12-16" \
+//	    -exit 1 [-stderr FILE] -out internal/runner/testdata/programs/codex-recorded-stop.jsonl < stop.stdout.jsonl
+//
+// What it replaces, by what a field holds, never by guessing at its words:
+//
+//   - every UUID: the session's and thread's ids by an all-same-digit
+//     stand-in, one digit for each distinct id in the order they come; the
+//     ids every line carries of itself (uuid, *_uuid) by the all-zero one;
+//   - every other id (a tool call's, a message's, a request's) by its
+//     prefix and a counter, the same id always by the same stand-in;
+//   - every absolute path: the recording's working folder becomes {folder}
+//     (the reader test puts a folder of its own there), anything else a
+//     path of nowhere;
+//   - every text the model wrote or a command printed, and any field not
+//     known to be harmless: each letter becomes x, each digit 0, @ x,
+//     the rest kept, so its length and its lines stay;
+//   - the account's and the machine's: rate-limit and usage numbers (to 0),
+//     a rate limit's fields but its status (left out), every time as a
+//     number (to 0) or as a text (shaped),
+//     credential times, plugins and memory paths (left out), the lists of
+//     tools, skills, plugins, MCP servers and commands of system/init
+//     (emptied), the user's hooks (their lines left out);
+//   - and last, anywhere: the name of the person running it, this
+//     computer's name and the home folder.
+//
+// Standard error is kept as the program wrote it (its words are what a
+// lost session is told by), with the same ids, paths and names replaced.
+// When -out exists already, the expectations in its header (expect, final,
+// steps, …), written by hand, are kept. It refuses to write a fixture that
+// still holds a home folder's path (Windows' too), an e-mail address, what
+// looks like a computer's name, a date and time, a UUID that is not a
+// stand-in, or a tool name not the programs' own, in its text or in any
+// line decoded (internal/fixtureguard, which the test
+// TestNoFixtureSaysWhoseItWas uses too).
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"os/user"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"unicode"
+
+	"github.com/agrigoryan/quadit/internal/fixtureguard"
+)
+
+func main() {
+	folder := flag.String("folder", "", "the folder the program worked in when it was recorded")
+	from := flag.String("from", "", `what made it: "Claude Code 2.1.347 on 2026-12-16"`)
+	exit := flag.Int("exit", 0, "the program's exit status")
+	stderrFile := flag.String("stderr", "", "the file holding the program's standard error")
+	out := flag.String("out", "", "the fixture to write")
+	flag.Parse()
+	if *folder == "" || *from == "" || *out == "" {
+		flag.Usage()
+		os.Exit(2)
+	}
+	if err := run(*folder, *from, *exit, *stderrFile, *out); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func run(folder, from string, exit int, stderrFile, out string) error {
+	s, err := newScrubber(folder)
+	if err != nil {
+		return err
+	}
+	var lines []string
+	scan := bufio.NewScanner(os.Stdin)
+	scan.Buffer(make([]byte, 0, 64<<10), 64<<20)
+	for scan.Scan() {
+		line, keep, err := s.line(scan.Bytes())
+		if err != nil {
+			return err
+		}
+		if keep {
+			lines = append(lines, line)
+		}
+	}
+	if err := scan.Err(); err != nil {
+		return err
+	}
+	stderr := ""
+	if stderrFile != "" {
+		raw, err := os.ReadFile(stderrFile)
+		if err != nil {
+			return err
+		}
+		stderr = s.text(strings.TrimSpace(string(raw)))
+	}
+	head := map[string]any{}
+	if old, err := os.ReadFile(out); err == nil {
+		first, _, _ := bytes.Cut(old, []byte("\n"))
+		_ = json.Unmarshal(first, &head) // an old header not read: written anew
+	}
+	head["fixture"] = "recorded from " + from + ", scrubbed by scripts/scrubrecording"
+	head["exit"] = exit
+	head["stderr"] = stderr
+	raw, err := json.Marshal(head)
+	if err != nil {
+		return err
+	}
+	whole := strings.Join(append([]string{string(raw)}, lines...), "\n") + "\n"
+	if bad := Unfit(whole); bad != "" {
+		return fmt.Errorf("the fixture would still hold %s; nothing was written", bad)
+	}
+	return os.WriteFile(out, []byte(whole), 0o644)
+}
+
+// scrubber replaces what one recording says of whose it was, the same way
+// on each of its lines.
+type scrubber struct {
+	// folders are the working folder as the recording may spell it: on
+	// macOS /tmp is /private/tmp.
+	folders []string
+	// names are the person's name, the computer's and the home folder,
+	// replaced wherever they are.
+	names *strings.Replacer
+	ids   map[string]string // what each id became
+	uuids int               // how many session or thread ids were given a stand-in
+	other int               // how many other ids were
+}
+
+func newScrubber(folder string) (*scrubber, error) {
+	folder, err := filepath.Abs(folder)
+	if err != nil {
+		return nil, err
+	}
+	pairs := []string{}
+	if home, err := os.UserHomeDir(); err == nil {
+		pairs = append(pairs, home, "/nowhere/home")
+	}
+	if u, err := user.Current(); err == nil && len(u.Username) > 2 {
+		pairs = append(pairs, u.Username, "person")
+	}
+	if host, err := os.Hostname(); err == nil && len(host) > 2 {
+		pairs = append(pairs, strings.TrimSuffix(host, ".local"), "computer")
+	}
+	folders := []string{folder}
+	if short, ok := strings.CutPrefix(folder, "/private/"); ok {
+		folders = append(folders, "/"+short)
+	}
+	return &scrubber{folders: folders, names: strings.NewReplacer(pairs...), ids: map[string]string{}}, nil
+}
+
+// line is one line scrubbed, and whether it is kept: a line of the user's
+// hooks is not.
+func (s *scrubber) line(raw []byte) (string, bool, error) {
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return "", false, nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var v map[string]any
+	if err := dec.Decode(&v); err != nil {
+		return "", false, fmt.Errorf("a line that is not a JSON object: %w", err)
+	}
+	if sub, _ := v["subtype"].(string); v["type"] == "system" && strings.HasPrefix(sub, "hook_") {
+		return "", false, nil
+	}
+	out, err := json.Marshal(s.value("", v))
+	if err != nil {
+		return "", false, err
+	}
+	return s.names.Replace(string(out)), true, nil
+}
+
+// Fields by what they hold.
+var (
+	// keptWords hold a word of the program's own vocabulary, kept.
+	keptWords = set("type", "subtype", "role", "status", "phase", "kind", "name", "stop_reason", "startup_failure_reason",
+		"permissionMode", "apiKeySource", "claude_code_version", "output_style", "model", "trigger", "subagent_type",
+		"task_type", "last_tool_name", "tool", "server", "compact_result", "fast_mode_state", "view_mode")
+	// paths hold a file's path.
+	paths = set("cwd", "original_cwd", "file_path", "notebook_path", "path", "output_file")
+	// ids hold an id; the uuid fields the id of the line itself.
+	ids = set("id", "session_id", "thread_id", "tool_use_id", "parent_tool_use_id", "task_id", "agent_id", "message_id",
+		"request_id", "run_id", "hook_id", "sender_thread_id", "receiver_thread_ids")
+	// leftOut hold the account's or the computer's, and nothing a reader needs.
+	leftOut = set("plugins", "memory_paths", "messaging_socket_path", "credential_expires_at", "tool_use_result",
+		"additional_directories", "usageScopes")
+	// emptied are the lists of what is installed or connected.
+	emptied = set("tools", "skills", "slash_commands", "agents", "terminal_slash_commands", "mcp_servers")
+	// zeroed hold counts and money of the account, set to 0 throughout.
+	zeroed = set("usage", "modelUsage", "model_usage_since_last_result", "total_cost_usd", "compact_metadata")
+)
+
+func set(keys ...string) map[string]bool {
+	m := map[string]bool{}
+	for _, k := range keys {
+		m[k] = true
+	}
+	return m
+}
+
+// value is v, the value of field key, scrubbed.
+func (s *scrubber) value(key string, v any) any {
+	switch {
+	case leftOut[key]:
+		return nil
+	case emptied[key]:
+		return []any{}
+	case zeroed[key]:
+		return zero(v)
+	case timeKey.MatchString(key):
+		if _, ok := v.(json.Number); ok {
+			return 0
+		}
+	case key == "rate_limit_info":
+		// Only whether the turn was refused; the plan's use and its
+		// windows are the account's.
+		m, _ := v.(map[string]any)
+		if status, ok := m["status"].(string); ok {
+			return map[string]any{"status": status}
+		}
+		return map[string]any{}
+	}
+	switch v := v.(type) {
+	case map[string]any:
+		out := map[string]any{}
+		for k, child := range v {
+			if scrubbed := s.value(k, child); scrubbed != nil || child == nil {
+				name := k
+				if len(k) > 16 && idKey.MatchString(k) {
+					name = s.id(k) // a map by id (a tool call's inputs, by the call's id)
+				}
+				out[name] = scrubbed
+			}
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, child := range v {
+			out[i] = s.value(key, child)
+		}
+		return out
+	case string:
+		return s.str(key, v)
+	}
+	return v // numbers, booleans and null
+}
+
+// zero is v with every number in it 0 and every string an x-shaped one.
+func zero(v any) any {
+	switch v := v.(type) {
+	case map[string]any:
+		out := map[string]any{}
+		for k, child := range v {
+			out[k] = zero(child)
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, child := range v {
+			out[i] = zero(child)
+		}
+		return out
+	case json.Number:
+		return 0
+	case string:
+		return shape(v)
+	}
+	return v
+}
+
+// timeKey is a field's name that holds a time: start_time, endTime,
+// created_at, resetsAt, timestamp.
+var timeKey = regexp.MustCompile(`(?i)time$|_at$|[a-z]At$|^timestamp`)
+
+// idKey is a field's name that is an id: a UUID, or a prefix and a long
+// run of letters and digits with a digit in it (toolu_01…), which a word
+// of a field's name ("input_transformations") has not.
+var idKey = regexp.MustCompile(`^(?i:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[a-z]+_[a-z0-9]*[0-9][a-z0-9]*)$`)
+
+var uuidForm = regexp.MustCompile(`(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`)
+
+// str is a string field scrubbed by what its field holds.
+func (s *scrubber) str(key, v string) string {
+	switch {
+	case v == "":
+		return v
+	case key == "uuid" || strings.HasSuffix(key, "_uuid") || strings.HasSuffix(key, "_uuids") || key == "uuids":
+		return "00000000-0000-0000-0000-000000000000"
+	case ids[key]:
+		return s.id(v)
+	case paths[key]:
+		return s.path(v)
+	case keptWords[key]:
+		return s.text(v)
+	}
+	return shape(v)
+}
+
+// id is the stand-in of an id: a UUID's all-same-digit one, any other's
+// its prefix and a counter, as long as it was.
+func (s *scrubber) id(v string) string {
+	if made, ok := s.ids[v]; ok {
+		return made
+	}
+	var made string
+	if uuidForm.MatchString(v) && len(v) == 36 {
+		const digits = "123456789abcdef"
+		d := digits[min(s.uuids, len(digits)-1)]
+		s.uuids++
+		made = strings.Repeat(string(d), 8) + "-" + strings.Repeat(string(d), 4) + "-" + strings.Repeat(string(d), 4) + "-" +
+			strings.Repeat(string(d), 4) + "-" + strings.Repeat(string(d), 12)
+	} else {
+		s.other++
+		prefix, _, found := strings.Cut(v, "_")
+		if !found || len(prefix) > 12 {
+			prefix = "id"
+		}
+		count := fmt.Sprintf("%d", s.other)
+		made = prefix + "_" + strings.Repeat("0", max(len(v)-len(prefix)-1-len(count), 0)) + count
+	}
+	s.ids[v] = made
+	return made
+}
+
+// path is a path scrubbed: one in the working folder from {folder}, its
+// name inside it kept; any other absolute path one of nowhere.
+func (s *scrubber) path(v string) string {
+	for _, folder := range s.folders {
+		if rest, ok := strings.CutPrefix(v, folder); ok && (rest == "" || rest[0] == '/') {
+			return "{folder}" + s.text(rest)
+		}
+	}
+	if !filepath.IsAbs(v) {
+		return s.text(v)
+	}
+	return "/nowhere/" + shape(filepath.Base(v))
+}
+
+// text is a text of the program's own, kept, with its ids, the working
+// folder and the names replaced.
+func (s *scrubber) text(v string) string {
+	for _, folder := range s.folders {
+		v = strings.ReplaceAll(v, folder, "{folder}")
+	}
+	v = uuidForm.ReplaceAllStringFunc(v, s.id)
+	return s.names.Replace(v)
+}
+
+// shape is a text with its words taken out: each letter x, each digit 0,
+// @ x, everything else (spaces, line breaks, punctuation) as it was.
+func shape(v string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case unicode.IsLetter(r) || r == '@':
+			return 'x'
+		case unicode.IsDigit(r):
+			return '0'
+		}
+		return r
+	}, v)
+}
+
+// Unfit says what in text, and in each of its lines decoded, says whose
+// it was or when (internal/fixtureguard); "" for nothing.
+func Unfit(text string) string {
+	if bad := fixtureguard.Unfit(text); bad != "" {
+		return bad
+	}
+	for line := range strings.SplitSeq(strings.TrimSpace(text), "\n") {
+		var v any
+		if json.Unmarshal([]byte(line), &v) == nil {
+			if bad := fixtureguard.UnfitValue(v); bad != "" {
+				return bad
+			}
+		}
+	}
+	return ""
+}

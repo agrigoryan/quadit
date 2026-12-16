@@ -118,6 +118,7 @@ func newToolWorld(t *testing.T) *toolWorld {
 	t.Setenv("QUADIT_URL", "")
 	t.Setenv("QUADIT_TOKEN", "")
 	t.Setenv("QUADIT_WORKSPACE", "")
+	t.Setenv("QUADIT_RUN", "")
 	t.Chdir(w.work)
 	return w
 }
@@ -362,35 +363,44 @@ func TestACommandAmongSeveralWorkspacesNeverGuesses(t *testing.T) {
 	})
 }
 
-func TestTheEnvironmentsLoginMustBeTheOneChosen(t *testing.T) {
-	t.Run("with nothing named and no tie, QUADIT_URL and QUADIT_TOKEN win, as they always did", func(t *testing.T) {
+func TestTheEnvironmentsLoginComesFirst(t *testing.T) {
+	t.Run("QUADIT_URL and QUADIT_TOKEN win over the connections and the folder's tie", func(t *testing.T) {
 		w := newToolWorld(t)
 		a, b, c := newWorkspaceServer(t, personal, "qd_a"), newWorkspaceServer(t, acme, "qd_b"), newWorkspaceServer(t, client, "qd_c")
 		w.connected(a, b)
+		w.tie(w.work, acme, "")
 		t.Setenv("QUADIT_URL", c.url)
 		t.Setenv("QUADIT_TOKEN", c.token)
 		got, err := choose(t, "")
 		is(t, got, err, c)
 	})
-	t.Run("a tie or a name that chooses another login is refused", func(t *testing.T) {
+	t.Run("no login file is read: a broken one is not even seen", func(t *testing.T) {
 		w := newToolWorld(t)
-		a, b := newWorkspaceServer(t, personal, "qd_a"), newWorkspaceServer(t, acme, "qd_b")
-		w.connected(a, b)
-		t.Setenv("QUADIT_URL", a.url)
-		t.Setenv("QUADIT_TOKEN", a.token)
-		w.tie(w.work, acme, "")
-		_, err := choose(t, "")
-		if err == nil || err.Error() != "QUADIT_URL and QUADIT_TOKEN are set for another login than Acme's: unset them here" {
-			t.Fatalf("got %v", err)
+		c := newWorkspaceServer(t, client, "qd_c")
+		if err := os.WriteFile(w.base, []byte("{not json"), 0o600); err != nil {
+			t.Fatal(err)
 		}
-		_, err = choose(t, "acme")
-		if err == nil || !strings.HasPrefix(err.Error(), "QUADIT_URL and QUADIT_TOKEN are set for another login than Acme's") {
-			t.Fatalf("got %v", err)
+		if err := os.WriteFile(indexFile(w.dir), []byte("{not json"), 0o600); err != nil {
+			t.Fatal(err)
 		}
-		got, err := choose(t, "personal")
-		is(t, got, err, a)
+		t.Setenv("QUADIT_URL", c.url)
+		t.Setenv("QUADIT_TOKEN", c.token)
+		got, err := choose(t, "")
+		is(t, got, err, c)
 	})
-	t.Run("a login the index does not know is asked its workspace, and must be the one chosen", func(t *testing.T) {
+	t.Run("QUADIT_WORKSPACE is the login's workspace, taken without asking", func(t *testing.T) {
+		newToolWorld(t)
+		c := newWorkspaceServer(t, client, "qd_c")
+		t.Setenv("QUADIT_URL", c.url)
+		t.Setenv("QUADIT_TOKEN", c.token)
+		t.Setenv("QUADIT_WORKSPACE", client.ID)
+		got, err := choose(t, namedWorkspace(switches{}))
+		is(t, got, err, c)
+		if got.ws.ID != client.ID || got.ws.Name != "" {
+			t.Fatalf("the workspace %+v: asked, or not taken", got.ws)
+		}
+	})
+	t.Run("another workspace named must be the login's own", func(t *testing.T) {
 		w := newToolWorld(t)
 		a, b, c := newWorkspaceServer(t, personal, "qd_a"), newWorkspaceServer(t, acme, "qd_b"), newWorkspaceServer(t, client, "qd_c")
 		w.connected(a, b)
@@ -398,8 +408,8 @@ func TestTheEnvironmentsLoginMustBeTheOneChosen(t *testing.T) {
 		t.Setenv("QUADIT_TOKEN", c.token)
 		got, err := choose(t, client.ID)
 		is(t, got, err, c)
-		_, err = choose(t, "nowhere")
-		if err == nil || err.Error() != `QUADIT_URL and QUADIT_TOKEN are set for a login in Client, not in nowhere: unset them here` {
+		_, err = choose(t, "acme")
+		if err == nil || err.Error() != `QUADIT_URL and QUADIT_TOKEN are set for a login in Client, not in acme: unset them here` {
 			t.Fatalf("got %v", err)
 		}
 	})

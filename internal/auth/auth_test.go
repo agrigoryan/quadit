@@ -65,3 +65,16 @@ func TestPasswordsAreHashedAFewAtATime(t *testing.T) {
 		t.Fatalf("a check that waited its while: %v", err)
 	}
 }
+func TestATokenOfNewAPITokensMakingHasItsForm(t *testing.T) {
+	for range 100 {
+		if token, _ := NewAPIToken(); !IsAPIToken(token) {
+			t.Fatalf("%q is not of the form", token)
+		}
+	}
+	token, _ := NewAPIToken()
+	for _, s := range []string{"", "qrun_x", "type", token + " ", " " + token, token + "x", strings.Replace(token, "qd_", "qx_", 1), token[:len(token)-1] + "\""} {
+		if IsAPIToken(s) {
+			t.Fatalf("%q taken for a token", s)
+		}
+	}
+}

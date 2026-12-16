@@ -7,10 +7,10 @@ import (
 	"sync"
 )
 
-// RunLog is a run's log, <dir>/<run id>.log: what its program printed, a
+// runLog is a run's log, <dir>/<run id>.log: what its program printed, a
 // line each, marked with the output it came on. It is the only full record
 // of a program's output, and it stays on the person's computer.
-type RunLog struct {
+type runLog struct {
 	mu      sync.Mutex
 	f       *os.File
 	written int64
@@ -20,16 +20,16 @@ type RunLog struct {
 // the rest is not kept (it is still read).
 const maxRunLog = 16 << 20
 
-// OpenRunLog opens the log of a run in dir, to add to it: a run's log is
+// openRunLog opens the log of a run in dir, to add to it: a run's log is
 // one for all its attempts. A log that cannot be opened is one that keeps
 // nothing; the run works the same.
-func OpenRunLog(dir, run string) *RunLog {
+func openRunLog(dir, run string) *runLog {
 	_ = os.MkdirAll(dir, 0o700) // no folder: the run has no log, and works the same
 	f, err := os.OpenFile(filepath.Join(dir, run+".log"), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
-		return &RunLog{}
+		return &runLog{}
 	}
-	l := &RunLog{f: f}
+	l := &runLog{f: f}
 	if st, err := f.Stat(); err == nil {
 		l.written = st.Size()
 	}
@@ -37,7 +37,7 @@ func OpenRunLog(dir, run string) *RunLog {
 }
 
 // Line adds a line of text, after its mark ("out", "err", "attempt").
-func (l *RunLog) Line(mark, text string) {
+func (l *runLog) Line(mark, text string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.f == nil || l.written > maxRunLog {
@@ -51,7 +51,7 @@ func (l *RunLog) Line(mark, text string) {
 }
 
 // Close closes the log.
-func (l *RunLog) Close() {
+func (l *runLog) Close() {
 	if l.f != nil {
 		l.f.Close()
 	}

@@ -6,7 +6,6 @@ package runner
 
 import (
 	"bytes"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -14,15 +13,16 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/agrigoryan/quadit/internal/core"
 )
 
-// Program is one agent program a runner starts: how to start it for a
+// agentProgram is one agent program a runner starts: how to start it for a
 // run, how to read what it prints, and where it keeps its sessions. A new
 // program is one more value of this interface, one constant in core
 // (core.Programs) and its words in the web app.
-type Program interface {
+type agentProgram interface {
 	// Name is its core.Programs name; Title what a person reads ("Claude Code").
 	Name() string
 	Title() string
@@ -31,9 +31,9 @@ type Program interface {
 	// program chooses) or a resumed one (spec.Resume, a canonical UUID). The
 	// prompt is never an argument: it goes on standard input. Always an
 	// argument list, never a shell's line.
-	Command(spec RunSpec) []string
+	Command(spec runSpec) []string
 	// Reader reads one attempt's standard output, a line at a time.
-	Reader(spec RunSpec) StreamReader
+	Reader(spec runSpec) streamReader
 	// SignedIn is the argument list of its passive sign-in check, and
 	// ReadSignedIn what its exit status and output say: signed in, not, or
 	// an error when the check itself could not tell.
@@ -43,51 +43,70 @@ type Program interface {
 	SessionFile(home, session, folder string) (string, bool)
 }
 
-// Programs are the programs a runner starts, by their core.Programs name.
-var Programs = map[string]Program{
+// knownPrograms are the programs a runner starts, by their core.knownPrograms name.
+var knownPrograms = map[string]agentProgram{
 	core.ProgramClaude: claudeCode{},
 	core.ProgramCodex:  codex{},
 }
 
-// RunSpec is what one attempt is started with.
-type RunSpec struct {
-	Session         string // Claude Code: the UUID to start with
-	Resume          string // the session to resume ("" for a fresh one)
-	Title           string // the session's display name: the task's key only ("SVA-12")
-	LastMessageFile string // where the program writes its last message, when it can (Codex -o)
-	Folder          string // the folder it works in, which the paths of its steps are made relative to
+// runSpec is what one attempt is started with.
+type runSpec struct {
+	Session string // Claude Code: the UUID to start with
+	Resume  string // the session to resume ("" for a fresh one)
+	Title   string // the session's display name: the task's key only ("SVA-12")
+	// Model and Effort are the agent's, "" for the program's own; each a
+	// word the server checked can be read as nothing else.
+	Model, Effort string
+	Folder        string // the folder it works in, which the paths of its steps are made relative to
 	// Now is the clock a reset time said as a time of day is read against.
 	Now func() time.Time
+	// Mask takes the run token out of a text the program wrote, before
+	// any cut (nil: none to take out).
+	Mask func(string) string
 }
 
-// StreamReader turns the program's standard output into events. Lines it
+// masked is text with Mask applied.
+func (s runSpec) masked(text string) string {
+	if s.Mask == nil {
+		return text
+	}
+	return s.Mask(text)
+}
+
+// streamReader turns the program's standard output into events. Lines it
 // does not know are passed over, never fatal; every line on either output
 // counts as output for the idle watchdog (the caller's).
-type StreamReader interface {
-	Line(line []byte) []ProgramEvent
+type streamReader interface {
+	// Line reads a line; one not in UTF-8, or not of the protocol's form,
+	// is unreadable (evUnreadable) and is as a line lost.
+	Line(line []byte) []programEvent
+	// Lost says a line came that could not be read (too long): whatever
+	// it was, it may have been the end's frame, so what an earlier frame
+	// said of the end does not hold unless a later one says it again.
+	Lost()
 	// End is called once the program has exited and its output is drained,
 	// with its exit status (-1: ended by a signal) and its standard error,
 	// and gives the outcome.
-	End(exit int, stderr []byte) Outcome
+	End(exit int, stderr []byte) outcome
 }
 
-// ProgramEvent is one thing the program's output said.
-type ProgramEvent struct {
-	Kind    EventKind
-	Session string // EvSession
-	Step    Step   // EvStep
+// programEvent is one thing the program's output said.
+type programEvent struct {
+	Kind    eventKind
+	Session string // evSession
+	Step    Step   // evStep
 }
 
-// EventKind is what a ProgramEvent says.
-type EventKind int
+// eventKind is what a programEvent says.
+type eventKind int
 
 // The kinds of event a program's output gives.
 const (
-	EvSession    EventKind = iota // the program said its session id
-	EvAccepted                    // the provider took the turn
-	EvTool                        // tool activity began (the work may have had effects); comes with EvStep
-	EvStep                        // a step for the record
-	EvUnreadable                  // a line on the protocol's output that could not be read: it may have been a tool's
+	evSession    eventKind = iota // the program said its session id
+	evAccepted                    // the provider took the turn
+	evTool                        // tool activity began (the work may have had effects); comes with evStep
+	evStep                        // a step for the record
+	evUnreadable                  // a line on the protocol's output that could not be read: it may have been a tool's
 )
 
 // Step is one step of a run as the server keeps it: either a tool's name
@@ -109,68 +128,68 @@ type Step struct {
 type agentWords struct{ held string }
 
 // said takes a message, and gives the one held before it as a step.
-func (w *agentWords) said(text string) []ProgramEvent {
+func (w *agentWords) said(text string) []programEvent {
 	events := w.acted()
 	w.held = stepText(text)
 	return events
 }
 
 // acted is the agent going on: the message held, if any, as a step.
-func (w *agentWords) acted() []ProgramEvent {
+func (w *agentWords) acted() []programEvent {
 	if w.held == "" {
 		return nil
 	}
 	s := Step{Text: w.held}
 	w.held = ""
-	return []ProgramEvent{{Kind: EvStep, Step: s}}
+	return []programEvent{{Kind: evStep, Step: s}}
 }
 
-// Outcome is how an attempt ended, decided once the program exited: from
+// outcome is how an attempt ended, decided once the program exited: from
 // structured error fields first, then from the program's own error output
 // (its standard error, and the error text of its structured error events),
 // never from the model's text.
-type Outcome struct {
-	Kind     OutcomeKind
-	ResetsAt time.Time // OutcomeUsageLimit, when said
-	Final    string    // the final message: Claude Code's successful result text, Codex's last message of this attempt
+type outcome struct {
+	Kind     outcomeKind
+	ResetsAt time.Time // outcomeUsageLimit, when said
+	Final    string    // the final message: Claude Code's last result text, Codex's last final answer
 	Detail   string    // for the log
 }
 
-// OutcomeKind is how an attempt ended.
-type OutcomeKind int
+// outcomeKind is how an attempt ended.
+type outcomeKind int
 
 // The ways an attempt ends.
 const (
-	OutcomeFailed OutcomeKind = iota
-	OutcomeOK
-	OutcomeUsageLimit
-	OutcomeNotSignedIn
-	OutcomeLostSession
+	outcomeFailed outcomeKind = iota
+	outcomeOK
+	outcomeUsageLimit
+	outcomeNotSignedIn
+	outcomeLostSession
 )
 
 // unreadable is what a line of the protocol's output that could not be
 // read says: nothing for a blank line, else that it may have been a
 // tool's (the attempt is not repeated).
-func unreadable(line []byte) []ProgramEvent {
+func unreadable(line []byte) []programEvent {
 	if len(bytes.TrimSpace(line)) == 0 {
 		return nil
 	}
-	return []ProgramEvent{{Kind: EvUnreadable}}
+	return []programEvent{{Kind: evUnreadable}}
 }
 
 // maxFinal is the most of a program's last message read.
 const maxFinal = 64 << 10
 
-// readAtMost is the start of a file, at most n bytes; nothing when it
-// cannot be read.
-func readAtMost(path string, n int64) []byte {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil
+// cutText is s cut to at most most bytes, between two characters.
+func cutText(s string, most int) string {
+	if len(s) <= most {
+		return s
 	}
-	defer f.Close()
-	raw, _ := io.ReadAll(io.LimitReader(f, n)) // what was read is what there is
-	return raw
+	cut := most
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
 }
 
 // maxStepText is the most of a step's text kept; the server cuts longer.
@@ -218,24 +237,24 @@ type errorWords struct {
 // classify reads text (the program's standard error and the text of its
 // error events, never the model's) for what ended an attempt that did not
 // end well.
-func (w errorWords) classify(text string, now time.Time) Outcome {
+func (w errorWords) classify(text string, now time.Time) outcome {
 	detail := strings.TrimSpace(text)
 	if len(detail) > 500 {
 		detail = detail[len(detail)-500:]
 	}
 	switch {
 	case w.lostSession.MatchString(text):
-		return Outcome{Kind: OutcomeLostSession, Detail: detail}
+		return outcome{Kind: outcomeLostSession, Detail: detail}
 	case w.usageLimit.MatchString(text):
-		out := Outcome{Kind: OutcomeUsageLimit, Detail: detail}
+		out := outcome{Kind: outcomeUsageLimit, Detail: detail}
 		if m := w.resetAt.FindStringSubmatch(text); m != nil {
 			out.ResetsAt, _ = nextTimeOfDay(m[w.resetAt.SubexpIndex("time")], m[w.resetAt.SubexpIndex("zone")], now) // a time not read: the back-off decides
 		}
 		return out
 	case w.notSignedIn.MatchString(text):
-		return Outcome{Kind: OutcomeNotSignedIn, Detail: detail}
+		return outcome{Kind: outcomeNotSignedIn, Detail: detail}
 	}
-	return Outcome{Kind: OutcomeFailed, Detail: detail}
+	return outcome{Kind: outcomeFailed, Detail: detail}
 }
 
 // timeOfDay is a time of day as programs say it: 6pm, 6:30 pm, 18:00, 6:30 PM.
@@ -285,9 +304,9 @@ func nextTimeOfDay(text, zone string, now time.Time) (time.Time, bool) {
 // ("2.1.331 (Claude Code)", "codex-cli 0.170.0").
 var versionForm = regexp.MustCompile(`\d+\.\d+(?:\.\d+)?(?:[-+.][0-9A-Za-z.+-]*)?`)
 
-// ProgramVersion is the version in what a program's --version printed, in
+// programVersion is the version in what a program's --version printed, in
 // the form a server takes (at most 32 characters), or "" for none.
-func ProgramVersion(out []byte) string {
+func programVersion(out []byte) string {
 	v := versionForm.FindString(string(out))
 	if len(v) > 32 {
 		v = v[:32]

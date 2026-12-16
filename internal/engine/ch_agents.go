@@ -4,11 +4,8 @@
 package engine
 
 import (
-	"regexp"
 	"slices"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/store"
@@ -93,35 +90,15 @@ func agentCreate(c *cx, a agentCreateArgs) error {
 		Program: a.Program, Model: a.Model, Effort: a.Effort, Instructions: a.Instructions, CreatedAt: c.at})
 }
 
-// What an agent's model, effort and instructions may be. Model and effort
-// are passed to the program as they are, so each is held to a form that
-// cannot be read as anything else on its command line.
-const (
-	modelMost        = 100
-	instructionsMost = 8000
-)
-
-var effortForm = regexp.MustCompile(`^[a-z]{1,16}$`)
-
 // checkAgentRun refuses what a computer could not start an agent as: a
-// program it does not know, a model that is not one short line or that
-// starts with "-" (a program would read it as a switch), an effort that is
-// not a lower-case word, or instructions too long or holding a control
-// character other than a newline or a tab. Empty model, effort and
-// instructions leave the program's own.
+// program it does not know, or a model, effort or instructions not of the
+// forms core.AgentRunProblem gives, which computers hold runs to as well.
 func checkAgentRun(program, model, effort, instructions string) error {
 	if err := checkProgram(program); err != nil {
 		return err
 	}
-	switch {
-	case model != "" && (!PlainText(model, modelMost) || strings.HasPrefix(model, "-")):
-		return invalid("model", "a model is one line of at most %d characters, not starting with -, passed to the program as it is", modelMost)
-	case effort != "" && !effortForm.MatchString(effort):
-		return invalid("effort", "an effort is a word of 1 to 16 lower-case letters (low, medium, high), passed to the program as it is")
-	case utf8.RuneCountInString(instructions) > instructionsMost:
-		return invalid("instructions", "instructions are at most %d characters", instructionsMost)
-	case !utf8.ValidString(instructions) || strings.ContainsFunc(instructions, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' }):
-		return invalid("instructions", "instructions are text: no control character but newlines and tabs")
+	if field, why := core.AgentRunProblem(model, effort, instructions); field != "" {
+		return invalid(field, "%s", why)
 	}
 	return nil
 }

@@ -1130,6 +1130,7 @@ cli result
 cli row
 cli rows
 cli run
+cli runner
 cli search
 cli secrets
 cli show

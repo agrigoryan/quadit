@@ -1,5 +1,5 @@
-{"fixture":"synthetic","note":"written by hand in the documented codex exec --json form","exit":0,"stderr":"","expect":"ok","final":"Added the second line.","session":"0199ffff-0000-7000-8000-00000000c0d1","steps":["docs.search","web search"]}
-{"type":"thread.started","thread_id":"0199ffff-0000-7000-8000-00000000c0d1"}
+{"fixture":"synthetic","note":"written by hand in the documented codex exec --json form","exit":0,"stderr":"","expect":"ok","final":"Added the second line.","session":"44444444-4444-4444-4444-444444444444","steps":["docs.search","web search"]}
+{"type":"thread.started","thread_id":"44444444-4444-4444-4444-444444444444"}
 {"type":"turn.started"}
 {"type":"item.started","item":{"id":"item_4","type":"mcp_tool_call","server":"docs","tool":"search","status":"in_progress"}}
 {"type":"item.started","item":{"id":"item_5","type":"web_search","query":"x"}}

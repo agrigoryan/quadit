@@ -1,9 +1,11 @@
 package runner
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -13,7 +15,7 @@ import (
 // fakeInGroup starts the stand-in program in a group of its own, playing
 // script; exited closes once it is reaped. The test's end kills what is
 // left of it.
-func fakeInGroup(t *testing.T, script []fakeagent.Step) (group *ProcessGroup, cmd *exec.Cmd, exited chan struct{}, record string) {
+func fakeInGroup(t *testing.T, script []fakeagent.Step) (group *processGroup, cmd *exec.Cmd, exited chan struct{}, record string) {
 	t.Helper()
 	dir := t.TempDir()
 	scripts, record := filepath.Join(dir, "scripts.json"), filepath.Join(dir, "record.jsonl")
@@ -24,23 +26,32 @@ func fakeInGroup(t *testing.T, script []fakeagent.Step) (group *ProcessGroup, cm
 	}
 	cmd = exec.Command(exe)
 	cmd.Env = append(os.Environ(), "FAKEAGENT=claude", "FAKEAGENT_SCRIPTS="+scripts, "FAKEAGENT_RECORD="+record)
-	group, err = StartInGroup(cmd)
+	group, err = startGroup(cmd)
 	if err != nil {
 		t.Fatal(err)
 	}
+	pid, start := group.id(), group.started()
 	exited = make(chan struct{})
 	go func() {
 		_ = cmd.Wait() // the test looks at what is left, not at the status
 		close(exited)
 	}()
 	t.Cleanup(func() {
-		for _, r := range fakeagent.Records(record) {
-			killLeft(r.Child)
-		}
-		killLeft(cmd.Process.Pid)
-		group.Release()
+		killRecorded(record)
+		killLeft(pid, start)
+		group.release()
 	})
 	return group, cmd, exited, record
+}
+
+// identityOf is a folder's identity (FolderIdentity).
+func identityOf(t *testing.T, dir string) string {
+	t.Helper()
+	identity, err := FolderIdentity(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return identity
 }
 
 // eventually waits for ok, for ten seconds at most.
@@ -66,12 +77,14 @@ func TestALadderStopsTheWholeGroup(t *testing.T) {
 	// The program passes SIGINT over, starts a child, and waits to be ended.
 	group, cmd, exited, record := fakeInGroup(t, []fakeagent.Step{{Ignore: "SIGINT"}, {Child: true}, {UntilSignal: []string{"{}"}}})
 	eventually(t, "child", func() bool { return child(record) != 0 })
-	if !group.Alive() {
+	if !group.alive() {
 		t.Fatal("a group with two processes reads as gone")
 	}
-	ladders := Ladders{Stop: []LadderStep{{SigInterrupt, 300 * time.Millisecond}, {SigTerminate, 300 * time.Millisecond}, {SigKill, time.Second}},
-		Infra: DefaultLadders().Infra, Poll: 10 * time.Millisecond}
-	ladders.Ladder(group, ladders.Stop, exited, nil)
+	l := ladders{stop: []ladderStep{{sigInterrupt, 300 * time.Millisecond}, {sigTerminate, 300 * time.Millisecond}, {sigKill, time.Second}},
+		infra: defaultLadders().infra, poll: 10 * time.Millisecond}
+	if !l.ladder(group, l.stop, exited, nil) {
+		t.Fatal("the ladder says the group is left")
+	}
 	<-exited
 	if alive(cmd.Process.Pid) || alive(child(record)) || groupLeft(cmd.Process.Pid) {
 		t.Fatal("something of the program's group still runs")
@@ -80,11 +93,11 @@ func TestALadderStopsTheWholeGroup(t *testing.T) {
 
 func TestAHurriedLadderGivesWayToTheQuickOne(t *testing.T) {
 	group, cmd, exited, _ := fakeInGroup(t, []fakeagent.Step{{Ignore: "SIGINT"}, {SleepMS: 60_000}})
-	ladders := Ladders{Stop: []LadderStep{{SigInterrupt, time.Minute}}, Infra: []LadderStep{{SigKill, time.Second}}, Poll: 10 * time.Millisecond}
+	l := ladders{stop: []ladderStep{{sigInterrupt, time.Minute}}, infra: []ladderStep{{sigKill, time.Second}}, poll: 10 * time.Millisecond}
 	hurry := make(chan struct{})
 	close(hurry) // the runner is stopping
 	began := time.Now()
-	ladders.Ladder(group, ladders.Stop, exited, hurry)
+	l.ladder(group, l.stop, exited, hurry)
 	<-exited
 	if took := time.Since(began); took > 10*time.Second || groupLeft(cmd.Process.Pid) {
 		t.Fatalf("the ladder took %s, and the group is left: %v", took, groupLeft(cmd.Process.Pid))
@@ -93,19 +106,204 @@ func TestAHurriedLadderGivesWayToTheQuickOne(t *testing.T) {
 
 func TestAGroupLeftBehindIsRecognizedByItsStartNotItsID(t *testing.T) {
 	group, cmd, exited, _ := fakeInGroup(t, []fakeagent.Step{{SleepMS: 60_000}})
-	started, err := ProcessStart(t.Context(), group.ID())
+	started, err := processStart(group.id())
+	if err != nil || started != group.started() || started == "" {
+		t.Fatalf("the start %q, recorded %q: %v", started, group.started(), err)
+	}
+	other := leftGroup(group.id(), started+"0")
+	if other.check() != processOthers || other.signal(sigKill) || other.alive() {
+		t.Fatal("a program with another start was taken as the one left")
+	}
+	if !alive(cmd.Process.Pid) {
+		t.Fatal("a program with another start was signaled")
+	}
+	left := leftGroup(group.id(), started)
+	if left.check() != processOurs {
+		t.Fatal("the program left was not recognized")
+	}
+	defer left.release()
+	if !left.signal(sigKill) {
+		t.Fatal("the program left was not signaled")
+	}
+	<-exited
+	eventually(t, "end of the group", func() bool { return !left.alive() && !alive(cmd.Process.Pid) })
+	if left.check() != processAbsent {
+		t.Fatalf("a program gone reads as %s", left.check())
+	}
+}
+
+func TestNoPidButAProgramsIsEverTakenForOne(t *testing.T) {
+	self, err := processStart(os.Getpid())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := LeftGroup(t.Context(), group.ID(), started+"0"); ok {
-		t.Fatal("a program with another start was taken as the one left")
+	if checkProcess(os.Getpid(), self) != processOurs {
+		t.Fatal("this very process is not recognized")
 	}
-	left, ok := LeftGroup(t.Context(), group.ID(), started)
-	if !ok {
-		t.Fatal("the program left was not recognized")
+	for _, pid := range []int{0, 1, -1, -os.Getpid()} {
+		if got := checkProcess(pid, self); got != processUnknown {
+			t.Fatalf("pid %d reads as %s", pid, got)
+		}
+		if leftGroup(pid, self).signal(sigKill) {
+			t.Fatalf("pid %d was signaled", pid)
+		}
 	}
-	defer left.Release()
-	left.Signal(SigKill)
+	if got := checkProcess(os.Getpid(), ""); got != processUnknown {
+		t.Fatalf("a record with no start reads as %s", got)
+	}
+}
+
+func TestAGroupIsStoppedWholeAfterItsLeaderEnded(t *testing.T) {
+	// The program starts a child holding its output and ends: the child is
+	// stopped through the group, whose leader is not reaped meanwhile.
+	dir := t.TempDir()
+	scripts, record := filepath.Join(dir, "scripts.json"), filepath.Join(dir, "record.jsonl")
+	writeJSON(t, scripts, [][]fakeagent.Step{{{Child: true}}})
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(exe)
+	cmd.Env = append(os.Environ(), "FAKEAGENT=claude", "FAKEAGENT_SCRIPTS="+scripts, "FAKEAGENT_RECORD="+record)
+	group, err := startGroup(cmd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		killRecorded(record)
+		group.release()
+	})
+	ended := group.leaderEnded()
+	select {
+	case <-ended:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the leader's end was not seen")
+	}
+	kid := child(record)
+	if kid == 0 || !alive(kid) || group.check() != processOurs || !group.alive() {
+		t.Fatalf("child %d alive %v; the group %s, alive %v", kid, alive(kid), group.check(), group.alive())
+	}
+	l := ladders{stop: defaultLadders().infra, infra: defaultLadders().infra, poll: 10 * time.Millisecond}
+	if !l.ladder(group, l.infra, ended, nil) || alive(kid) {
+		t.Fatal("the child outlived its group's ladder")
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAProgramHeldRunsOnlyOnceLetGoAndIsTheProcessRecorded(t *testing.T) {
+	dir := t.TempDir()
+	scripts, record := filepath.Join(dir, "scripts.json"), filepath.Join(dir, "record.jsonl")
+	writeJSON(t, scripts, [][]fakeagent.Step{{{Out: "{}"}}})
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := func() (*processGroup, *exec.Cmd) {
+		cmd := exec.Command(exe, "--print")
+		cmd.Env = append(os.Environ(), "FAKEAGENT=claude", "FAKEAGENT_SCRIPTS="+scripts, "FAKEAGENT_RECORD="+record)
+		cmd.Dir = dir
+		group, err := startHeld(cmd, nil, identityOf(t, dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			killLeft(group.id(), group.started())
+			group.release()
+		})
+		return group, cmd
+	}
+
+	// Let go of without run, as a runner that ends before the record is
+	// written: the program never runs.
+	group, cmd := start()
+	time.Sleep(100 * time.Millisecond)
+	if len(fakeagent.Records(record)) != 0 {
+		t.Fatal("the program ran before it was let go")
+	}
+	group.release()
+	_ = cmd.Wait()
+	if len(fakeagent.Records(record)) != 0 {
+		t.Fatal("the program ran though it was never let go")
+	}
+
+	group, cmd = start()
+	if err := group.run(); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	runs := fakeagent.Records(record)
+	if len(runs) != 1 || runs[0].PID != group.id() || runs[0].Started != group.started() || runs[0].Argv[0] != "--print" {
+		t.Fatalf("ran %+v, recorded pid %d started %q", runs, group.id(), group.started())
+	}
+}
+
+func TestTheFolderStaysLockedWhileAnythingTheProgramStartedLives(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("on Windows the program's job, not an inherited lock, ends what it started")
+	}
+	dir := t.TempDir()
+	scripts, record := filepath.Join(dir, "scripts.json"), filepath.Join(dir, "record.jsonl")
+	writeJSON(t, scripts, [][]fakeagent.Step{{{Child: true}}}) // a child that outlives the program
+	t.Cleanup(func() { killRecorded(record) })
+	lock, err := folderLock(dir, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tryLock(lock); err != nil {
+		t.Fatal(err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(exe)
+	cmd.Env = append(os.Environ(), "FAKEAGENT=claude", "FAKEAGENT_SCRIPTS="+scripts, "FAKEAGENT_RECORD="+record)
+	cmd.Dir = dir
+	group, err := startHeld(cmd, lock, identityOf(t, dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer group.release()
+	if err := group.run(); err != nil {
+		t.Fatal(err)
+	}
+	<-group.leaderEnded()
+	_ = cmd.Wait()
+	lock.Close() // the runner lets go of its own
+	again, err := folderLock(dir, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	if kid := child(record); kid == 0 || !alive(kid) {
+		t.Fatal("no child outlived the program")
+	}
+	if err := tryLock(again); !errors.Is(err, errLocked) {
+		t.Fatalf("the folder's lock with the program's child alive: %v", err)
+	}
+	killRecorded(record)
+	eventually(t, "the folder let go", func() bool { return tryLock(again) == nil })
+}
+
+func TestOnceTheLeaderIsGoneTheLadderGoesByItsGroup(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a job ends whole on Windows")
+	}
+	// The leader ends on SIGTERM and is reaped by another (as after a
+	// runner's crash); its child passes SIGTERM over.
+	group, cmd, exited, record := fakeInGroup(t, []fakeagent.Step{{Child: true, Stubborn: true}, {UntilSignal: []string{"{}"}}})
+	eventually(t, "child", func() bool { return child(record) != 0 })
+	left := leftGroup(group.id(), group.started())
+	l := ladders{infra: []ladderStep{{sigTerminate, 300 * time.Millisecond}, {sigKill, time.Second}}, poll: 10 * time.Millisecond}
+	if !l.ladder(left, l.infra, nil, nil) {
+		t.Fatal("the ladder says the group is left")
+	}
 	<-exited
-	eventually(t, "end of the group", func() bool { return !left.Alive() && !alive(cmd.Process.Pid) })
+	if alive(child(record)) || groupLeft(cmd.Process.Pid) {
+		t.Fatal("the child that passed SIGTERM over still runs")
+	}
 }

@@ -20,6 +20,7 @@ const testCommandMark = "quadit-test-command"
 // own). First of all, the test binary started as the quadit command
 // (testCommandMark) is that.
 func TestMain(m *testing.M) {
+	programPaths = map[string]string{} // no agent program of the person's is ever started, not even to probe it
 	if len(os.Args) > 1 && os.Args[1] == testCommandMark {
 		os.Exit(Run(os.Args[2:], os.Stdout, os.Stderr))
 	}

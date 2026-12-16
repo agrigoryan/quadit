@@ -92,40 +92,33 @@ type Client struct {
 	// Note is what the server had to say beside its last answer (a picture
 	// that stops before the page does, for one).
 	Note string
-	// app starts the desktop app when its server on this computer is not
-	// running; nil for a login the app did not make.
-	app *appStart
 	// login is the file the login was read from; "" for one given in
 	// QUADIT_URL and QUADIT_TOKEN.
 	login string
 	// ws is the workspace of the login, once known (workspace).
 	ws workspaceRef
-	// connection is whether the login is one of the tool's connections in
-	// the index.
-	connection bool
 }
 
-// savedConfig is the file `quadit login` writes. App is there when the
-// desktop app made the login for the server it runs (login --app).
+// savedConfig is the file `quadit login` writes.
 type savedConfig struct {
-	URL   string    `json:"url"`
-	Token string    `json:"token"`
-	App   *appLogin `json:"app,omitempty"`
+	URL   string `json:"url"`
+	Token string `json:"token"`
 }
 
 // configPath is where `quadit login` saves the server and token:
 // QUADIT_CONFIG, or quadit/config.json in the user's config folder. It is
 // absolute and clean, as the index holds the tools' files, so that two
-// spellings of one file are one tool.
-func configPath() string {
+// spellings of one file are one tool. With neither, there is no folder
+// for them: nothing is written, never in the folder the command runs in.
+func configPath() (string, error) {
 	if p := os.Getenv("QUADIT_CONFIG"); p != "" {
-		return absPath(p)
+		return absPath(p), nil
 	}
 	dir, err := os.UserConfigDir()
 	if err != nil {
-		dir = "."
+		return "", fmt.Errorf("no folder to keep Quadit's login and settings in (%w): set QUADIT_CONFIG to the file to keep them in", err)
 	}
-	return filepath.Join(dir, "quadit", "config.json")
+	return filepath.Join(dir, "quadit", "config.json"), nil
 }
 
 // readLogin reads a login file's bytes, read from path: one with no
@@ -136,7 +129,7 @@ func readLogin(raw []byte, path string) (savedConfig, error) {
 		return savedConfig{}, fmt.Errorf("%s: %w", path, err)
 	}
 	if sc.URL == "" || sc.Token == "" {
-		return savedConfig{}, fmt.Errorf("%s holds no server and token: connect the agent again", path)
+		return savedConfig{}, fmt.Errorf("%s holds no server and token: log in again", path)
 	}
 	return sc, nil
 }
@@ -203,10 +196,7 @@ func (c *Client) workspaceRequest(ctx context.Context, r apiRequest) ([]byte, er
 // send sends a request to the server and returns its answer, to be read
 // and closed by the caller; a refusal is returned as an error. It is sent
 // once: a request that cannot be sent again safely is the caller's to try
-// again (postChanges does, under the change's id). The one exception is a
-// request the server could not take because it was not running: it never
-// arrived, so once the desktop app that runs the server is started
-// (appStart), it is sent again.
+// again (postChanges does, under the change's id).
 func (c *Client) send(ctx context.Context, r apiRequest) (*http.Response, error) {
 	u := c.URL + "/api/v1/w/-" + r.path
 	if strings.HasPrefix(r.path, "/api/") || strings.HasPrefix(r.path, "/f/") {
@@ -215,45 +205,26 @@ func (c *Client) send(ctx context.Context, r apiRequest) (*http.Response, error)
 	if len(r.query) > 0 {
 		u += "?" + r.query.Encode()
 	}
-	sendOnce := func() (*http.Response, error) {
-		req, err := http.NewRequestWithContext(ctx, r.method, u, r.body)
-		if err != nil {
-			return nil, err
-		}
-		req.Header.Set("Authorization", "Bearer "+c.Token)
-		if r.contentType != "" {
-			req.Header.Set("Content-Type", r.contentType)
-		}
-		if r.accept != "" {
-			req.Header.Set("Accept", r.accept)
-		}
-		hc := c.HTTP
-		if r.streamed {
-			whole := *c.HTTP
-			whole.Timeout = 0
-			hc = &whole
-		}
-		return hc.Do(req)
+	req, err := http.NewRequestWithContext(ctx, r.method, u, r.body)
+	if err != nil {
+		return nil, fmt.Errorf("cannot reach %s: %w", c.URL, err)
 	}
-	resp, err := sendOnce()
+	req.Header.Set("Authorization", "Bearer "+c.Token)
+	if r.contentType != "" {
+		req.Header.Set("Content-Type", r.contentType)
+	}
+	if r.accept != "" {
+		req.Header.Set("Accept", r.accept)
+	}
+	hc := c.HTTP
+	if r.streamed {
+		whole := *c.HTTP
+		whole.Timeout = 0
+		hc = &whole
+	}
+	resp, err := hc.Do(req)
 	if refused, ok := errors.AsType[*redirectRefused](err); ok {
 		return nil, refused
-	}
-	if err != nil && c.app != nil {
-		// A body that can be read again from its start can be sent again.
-		rewind, again := r.body.(io.Seeker)
-		answers, note := c.app.revive(ctx, c.HTTP, c.URL, err, r.body == nil || again)
-		if note != "" {
-			return nil, fmt.Errorf("cannot reach %s: %w\n  %s", c.URL, err, note)
-		}
-		if answers {
-			if again {
-				if _, err := rewind.Seek(0, io.SeekStart); err != nil {
-					return nil, err
-				}
-			}
-			resp, err = sendOnce()
-		}
 	}
 	if err != nil {
 		return nil, fmt.Errorf("cannot reach %s: %w%s", c.URL, err, keptOffTheNetwork())

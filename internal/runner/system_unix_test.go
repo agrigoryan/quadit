@@ -3,29 +3,87 @@
 package runner
 
 import (
-	"bytes"
+	"io"
+	"os"
 	"os/exec"
-	"strconv"
+	"path/filepath"
 	"syscall"
+	"testing"
 )
 
 // alive reports whether a process lives (a zombie not reaped counts as gone).
 func alive(pid int) bool {
-	if pid == 0 || syscall.Kill(pid, 0) != nil {
+	if pid <= 1 {
 		return false
 	}
-	out, err := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
-	return err == nil && len(bytes.TrimSpace(out)) > 0 && !bytes.HasPrefix(bytes.TrimSpace(out), []byte("Z"))
+	_, zombie, err := processInfo(pid)
+	return err == nil && !zombie
 }
 
-// groupLeft reports whether anything of the process group pid leads is left.
-func groupLeft(pid int) bool { return syscall.Kill(-pid, 0) == nil && alive(pid) }
+// groupLeft reports whether anything of the process group pid leads is
+// left that has not ended.
+func groupLeft(pid int) bool {
+	n, err := groupLive(pid)
+	return err == nil && n > 0
+}
 
-// killLeft kills what a failed test left: a process, and its group.
-func killLeft(pid int) {
-	if pid == 0 {
+// killLeft kills what a failed test left, a process and its group, when
+// pid is still the process started at start.
+func killLeft(pid int, start string) {
+	if checkProcess(pid, start) != processOurs {
 		return
 	}
-	_ = syscall.Kill(-pid, syscall.SIGKILL) // a group left by a failed test
+	_ = syscall.Kill(-pid, syscall.SIGKILL) // the group, when it leads one
 	_ = syscall.Kill(pid, syscall.SIGKILL)
+}
+
+// launch runs this binary as a launcher with args after launchArg, in
+// folder, the gate opened at once; it gives what the launcher said back
+// and whether the program (touch marker) ran.
+func launch(t *testing.T, folder string, args ...string) (said string, ran bool) {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(t.TempDir(), "ran")
+	gateRead, gateWrite, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	backRead, backWrite, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(exe, append(append([]string{launchArg}, args...), "/usr/bin/touch", marker)...)
+	cmd.Dir = folder
+	cmd.ExtraFiles = []*os.File{gateRead, nil, backWrite} // fd 3, (4: no lock), 5
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	gateRead.Close()
+	backWrite.Close()
+	_, _ = gateWrite.Write([]byte{1})
+	gateWrite.Close()
+	back, _ := io.ReadAll(backRead)
+	_ = cmd.Wait()
+	_, err = os.Stat(marker)
+	return string(back), err == nil
+}
+
+func TestTheLauncherStartsNothingInAFolderNotTheOneGivenNorOfAnotherVersion(t *testing.T) {
+	folder := t.TempDir()
+	identity, err := FolderIdentity(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if said, ran := launch(t, folder, launchVersion, identity); !ran || said != "" {
+		t.Fatalf("the very folder: ran %v, said %q", ran, said)
+	}
+	if said, ran := launch(t, folder, launchVersion, identity+"0"); ran || said != launchFolderMoved {
+		t.Fatalf("another folder: ran %v, said %q", ran, said)
+	}
+	if _, ran := launch(t, folder, "0", identity); ran {
+		t.Fatal("a launcher of another version started the program")
+	}
 }

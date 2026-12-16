@@ -10,7 +10,7 @@ import (
 func TestALineTooLongIsSaidDiscarded(t *testing.T) {
 	long := strings.Repeat("x", maxLine+10)
 	var got []bool
-	EachLine(strings.NewReader("ok\n"+long+"\nafter\n"), func(_ []byte, discarded bool) { got = append(got, discarded) })
+	eachLine(strings.NewReader("ok\n"+long+"\nafter\n"), func(_ []byte, discarded bool) { got = append(got, discarded) })
 	if !slices.Equal(got, []bool{false, true, false}) {
 		t.Fatalf("got %v", got)
 	}
@@ -18,7 +18,7 @@ func TestALineTooLongIsSaidDiscarded(t *testing.T) {
 
 func TestLinesAreGivenWithoutTheirBreaks(t *testing.T) {
 	var got []string
-	EachLine(strings.NewReader("one\r\ntwo\n\nlast"), func(line []byte, _ bool) { got = append(got, string(line)) })
+	eachLine(strings.NewReader("one\r\ntwo\n\nlast"), func(line []byte, _ bool) { got = append(got, string(line)) })
 	if !slices.Equal(got, []string{"one", "two", "", "last"}) {
 		t.Fatalf("got %q", got)
 	}

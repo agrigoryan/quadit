@@ -195,7 +195,7 @@ A release that does not change the schema makes no copy. Copies are not removed 
 
 **Going back.** A binary refuses a database that a newer version has upgraded ("database is at version 9, this binary knows 8: use a newer binary"), so an older version cannot simply be started again. To go back: stop the server, run `quadit upgrade --undo` with the newer binary (it puts the copy in its place and keeps the upgraded database beside it as `….after-vN` or `<name>_after_vN`), then install and start the older version. Anything written after the upgrade is in the upgraded database only, not in the copy: an upload that was under way goes on from where it stood at the upgrade, and one started after it is not there. A release that did not change the schema can be undone by installing the older version again.
 
-Agents are not broken by an upgrade: the API stays at `/api/v1`, and the list of changes, their arguments, the MCP tools and the command-line tool's commands only ever gain things within a major version. `GET /api/v1/changes` says which surface version a server speaks. Run `quadit skill install` again on each agent's machine after upgrading the `quadit` command there.
+Agents are not broken by an upgrade: the API stays at `/api/v1`, and the list of changes, their arguments, the MCP tools and the command-line tool's commands only ever gain things within a major version. `GET /api/v1/changes` says which surface version a server speaks. After upgrading the `quadit` command, copy the skill it prints (`quadit skill`) over the one your agent program reads.
 
 ## HTTPS
 

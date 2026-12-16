@@ -1,0 +1,240 @@
+package runner
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// recorded is one request the test server took.
+type recorded struct {
+	method, path, query, auth string
+	body                      map[string]any
+}
+
+// testHTTP is a server answering each route with what answers says, and
+// keeping every request.
+func testHTTP(t *testing.T, answers map[string]func(w http.ResponseWriter)) (Server, func() []recorded) {
+	t.Helper()
+	var mu sync.Mutex
+	var got []recorded
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		rec := recorded{method: r.Method, path: r.URL.Path, query: r.URL.RawQuery, auth: r.Header.Get("Authorization")}
+		_ = json.Unmarshal(raw, &rec.body) // no body: none kept
+		mu.Lock()
+		got = append(got, rec)
+		mu.Unlock()
+		if answer, ok := answers[r.Method+" "+r.URL.Path]; ok {
+			answer(w)
+			return
+		}
+		_, _ = io.WriteString(w, `{}`)
+	}))
+	t.Cleanup(ts.Close)
+	return NewHTTPServer(ts.URL+"/", "qrunner_secret", ts.Client()), func() []recorded {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]recorded(nil), got...)
+	}
+}
+
+func answer(status int, body string) func(w http.ResponseWriter) {
+	return func(w http.ResponseWriter) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, body)
+	}
+}
+
+func TestTheHTTPServerCallsTheComputersOwnRoutes(t *testing.T) {
+	const base = "/api/v1/w/-/runner"
+	srv, requests := testHTTP(t, map[string]func(http.ResponseWriter){
+		"PUT " + base:                  answer(200, `{"runner":{"id":"c1","name":"Mac","parallel":3,"paused":false,"folders":[{"project_id":"p1","project_key":"SVA","label":"~/game","mode":"in_place"}]}}`),
+		"PUT " + base + "/folders/SVA": answer(200, `{"folder":{"project_id":"p1","project_key":"SVA","label":"~/game","mode":"in_place"}}`),
+		"POST " + base + "/claim": answer(200, `{"claim":{"run":{"id":"r1","attempt":1,"claim_id":"k1","claimed_until":1,"lease_ms":45000,"accept_ms":600000},"token":"qrun_x","agent":{"handle":"builder","program":"claude"},
+			"task":{"key":"SVA-1","project":"SVA"},"folder":"~/game","asked_by":"bea","conversation":{"native_session":"s1","resume":true},"items":[{"id":"i1","seq":4,"type":"comment","author":"bea","text":"go"}]}}`),
+		"GET " + base + "/runs/r1/watch":  answer(200, `{"state":"running","stop":true}`),
+		"POST " + base + "/runs/r1/renew": answer(200, `{"claimed_until":1765900845000,"lease_ms":45000}`),
+	})
+	ctx := t.Context()
+	c, err := srv.Register(ctx, Registration{MachineID: "3f9c0a7d5e21b864", Version: "1.0", Programs: []ProgramFound{{Program: "claude", Version: "2.1", SignedIn: true, path: "/secret/path"}}})
+	if err != nil || c.ID != "c1" || c.Parallel != 3 || len(c.Folders) != 1 || c.Folders[0].ProjectKey != "SVA" {
+		t.Fatalf("registered %+v, %v", c, err)
+	}
+	if f, err := srv.SetFolder(ctx, "SVA", "~/game"); err != nil || f.ProjectID != "p1" {
+		t.Fatalf("folder %+v, %v", f, err)
+	}
+	if err := srv.RemoveFolder(ctx, "SVA"); err != nil {
+		t.Fatal(err)
+	}
+	claim, err := srv.Claim(ctx, 25*time.Second)
+	if err != nil || claim == nil || claim.Run.ClaimID != "k1" || claim.Token != "qrun_x" || claim.Task.ProjectKey != "SVA" || claim.FolderLabel != "~/game" || !claim.Conversation.Resume || claim.Items[0].Seq != 4 ||
+		claim.Run.LeaseMS != 45000 || claim.Run.AcceptMS != 600000 {
+		t.Fatalf("claimed %+v, %v", claim, err)
+	}
+	if lease, err := srv.Renew(ctx, "r1", "k1"); err != nil || lease != 45*time.Second {
+		t.Fatalf("renewed for %v: %v", lease, err)
+	}
+	if w, err := srv.Watch(ctx, "r1", "k1", 20*time.Second); err != nil || !w.Stop || w.Ended {
+		t.Fatalf("watched %+v, %v", w, err)
+	}
+	if err := srv.Accept(ctx, "r1", "k1", Accepted{ID: "a1", ProgramSession: "s1", Fresh: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.Steps(ctx, "r1", "k1", StepBatch{ID: "b1", Steps: []Step{{Tool: "Bash", Text: "list", At: 5}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.End(ctx, "r1", "k1", Ended{ID: "e1", State: StateFailed, Reason: ReasonUsageLimit, ResetsAt: 9}); err != nil {
+		t.Fatal(err)
+	}
+	got := requests()
+	want := []string{"PUT " + base, "PUT " + base + "/folders/SVA", "DELETE " + base + "/folders/SVA", "POST " + base + "/claim?wait=25",
+		"POST " + base + "/runs/r1/renew", "GET " + base + "/runs/r1/watch?claim_id=k1&wait=20", "POST " + base + "/runs/r1/accept",
+		"POST " + base + "/runs/r1/steps", "POST " + base + "/runs/r1/end"}
+	if len(got) != len(want) {
+		t.Fatalf("%d requests: %+v", len(got), got)
+	}
+	for i, r := range got {
+		line := r.method + " " + r.path
+		if r.query != "" {
+			line += "?" + r.query
+		}
+		if line != want[i] || r.auth != "Bearer qrunner_secret" {
+			t.Fatalf("request %d: %s (%s), want %s", i, line, r.auth, want[i])
+		}
+	}
+	if p := got[0].body["programs"].([]any)[0].(map[string]any); p["signed_in"] != true || len(p) != 3 {
+		t.Fatalf("a program registered as %v", p)
+	}
+	if got[1].body["mode"] != "in_place" || got[1].body["label"] != "~/game" {
+		t.Fatalf("the folder sent: %v", got[1].body)
+	}
+	for _, r := range got[4:] {
+		if r.method == "POST" && r.body["claim_id"] != "k1" {
+			t.Fatalf("%s without its claim: %v", r.path, r.body)
+		}
+	}
+	if b := got[6].body; b["id"] != "a1" || b["program_session"] != "s1" || b["fresh"] != true {
+		t.Fatalf("accept %v", b)
+	}
+	if b := got[7].body; b["id"] != "b1" || len(b["steps"].([]any)) != 1 {
+		t.Fatalf("steps %v", b)
+	}
+	if b := got[8].body; b["id"] != "e1" || b["state"] != "failed" || b["reason"] != "usage_limit" || b["resets_at"] != 9.0 || b["final"] != nil {
+		t.Fatalf("end %v", b)
+	}
+}
+
+func TestTheHTTPServerTellsTheComputerGoneFromNoLongerYoursFromAwayAndRefused(t *testing.T) {
+	const runs = "/api/v1/w/-/runner/runs/"
+	srv, _ := testHTTP(t, map[string]func(http.ResponseWriter){
+		"POST " + runs + "r1/renew":     answer(409, `{"error":{"code":"conflict","reason":"claim_lost","message":"this run is no longer this claim's; drop it"}}`),
+		"POST " + runs + "r1/accept":    answer(503, `{"error":{"code":"unavailable","message":"restarting"}}`),
+		"POST " + runs + "r1/steps":     answer(400, `{"error":{"code":"invalid","message":"at most 50 steps at once"}}`),
+		"POST " + runs + "r1/end":       answer(409, `{"error":{"code":"conflict","message":"report id e1 was already used for a different report; use a new id"}}`),
+		"POST " + runs + "r2/end":       answer(401, `{"error":{"code":"unauthorized","message":"this computer was removed"}}`),
+		"POST " + runs + "r3/end":       answer(403, `{"error":{"code":"forbidden","reason":"computer_gone","message":"the owner is no longer in the workspace"}}`),
+		"POST " + runs + "r6/end":       answer(403, `{"error":{"code":"forbidden","message":"you may not do that in this project"}}`),
+		"POST " + runs + "r7/end":       answer(410, `{"error":{"code":"gone","message":"the run is gone"}}`),
+		"GET " + runs + "r4/watch":      answer(404, `{"error":{"code":"not_found","message":"run not found"}}`),
+		"GET " + runs + "r5/watch":      answer(200, `{"state":"failed","stop":false}`),
+		"POST /api/v1/w/-/runner/claim": answer(200, `{"claim":null}`),
+	})
+	ctx := t.Context()
+	if _, err := srv.Renew(ctx, "r1", "k"); !errors.Is(err, ErrNotYours) || errors.Is(err, ErrComputerGone) || !strings.Contains(err.Error(), "no longer this claim's") {
+		t.Fatalf("renew: %v", err)
+	}
+	if err := srv.Accept(ctx, "r1", "k", Accepted{}); err == nil || errors.Is(err, ErrNotYours) || refused(err) {
+		t.Fatalf("accept: %v", err)
+	}
+	if err := srv.Steps(ctx, "r1", "k", StepBatch{}); !refused(err) || errors.Is(err, ErrNotYours) {
+		t.Fatalf("steps: %v", err)
+	}
+	if err := srv.End(ctx, "r1", "k", Ended{}); !refused(err) || errors.Is(err, ErrNotYours) {
+		t.Fatalf("an id used twice: %v", err)
+	}
+	if err := srv.End(ctx, "r3", "k", Ended{}); !errors.Is(err, ErrComputerGone) || !errors.Is(err, ErrNotYours) {
+		t.Fatalf("end r3: %v", err)
+	}
+	// A 401 without the agreed reason is not the computer gone: it is tried
+	// again, and said.
+	if err := srv.End(ctx, "r2", "k", Ended{}); err == nil || errors.Is(err, ErrNotYours) || refused(err) || !strings.Contains(err.Error(), "401") {
+		t.Fatalf("end r2: %v", err)
+	}
+	if _, err := srv.Watch(ctx, "r4", "k", time.Second); !errors.Is(err, ErrNotYours) || errors.Is(err, ErrComputerGone) {
+		t.Fatalf("a run not found: %v", err)
+	}
+	if err := srv.End(ctx, "r6", "k", Ended{}); !refused(err) || errors.Is(err, ErrNotYours) {
+		t.Fatalf("a call this computer may not make: %v", err)
+	}
+	if err := srv.End(ctx, "r7", "k", Ended{}); !errors.Is(err, ErrNotYours) || errors.Is(err, ErrComputerGone) {
+		t.Fatalf("a run gone: %v", err)
+	}
+	if w, err := srv.Watch(ctx, "r5", "k", time.Second); err != nil || !w.Ended || w.Stop {
+		t.Fatalf("a run the server ended: %+v, %v", w, err)
+	}
+	if c, err := srv.Claim(ctx, time.Second); c != nil || err != nil {
+		t.Fatalf("claim: %+v, %v", c, err)
+	}
+	away := NewHTTPServer("http://127.0.0.1:1", "t", nil)
+	if _, err := away.Renew(ctx, "r1", "k"); err == nil || errors.Is(err, ErrNotYours) || refused(err) {
+		t.Fatalf("a server away: %v", err)
+	}
+}
+
+func TestEveryCallHasADeadline(t *testing.T) {
+	release := make(chan struct{})
+	ts := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
+	}))
+	t.Cleanup(ts.Close)
+	t.Cleanup(func() { close(release) }) // before the server closes
+	srv := NewHTTPServer(ts.URL, "t", ts.Client()).(*httpServer)
+	srv.within = 100 * time.Millisecond
+	began := time.Now()
+	for _, call := range []func() error{
+		func() error { return srv.Accept(t.Context(), "r1", "k", Accepted{}) },
+		func() error { _, err := srv.Renew(t.Context(), "r1", "k"); return err },
+		func() error { _, err := srv.Register(t.Context(), Registration{}); return err },
+		func() error { _, err := srv.Watch(t.Context(), "r1", "k", 0); return err },
+	} {
+		if err := call(); err == nil || refused(err) || errors.Is(err, ErrNotYours) {
+			t.Fatalf("a call that hangs: %v", err)
+		}
+	}
+	if took := time.Since(began); took > 40*time.Second {
+		t.Fatalf("the calls took %s", took)
+	}
+}
+
+func TestARefusalKeepsItsStatusAndReason(t *testing.T) {
+	err := judge(http.StatusConflict, "409 Conflict", "stop_requested", "a stop was asked")
+	if !refusedAs(err, http.StatusConflict, "stop_requested") || refusedAs(err, http.StatusBadRequest, "invalid") || errors.Is(err, ErrNotYours) {
+		t.Fatalf("%v", err)
+	}
+}
+
+func TestAnAnswerLargerThanTheLimitIsRefusedNotCut(t *testing.T) {
+	big := `{"claim":{"run":{"id":"r1"},"pad":"` + strings.Repeat("x", maxAnswer) + `"}}`
+	srv, _ := testHTTP(t, map[string]func(http.ResponseWriter){
+		"POST /api/v1/w/-/runner/claim":       answer(200, big),
+		"POST /api/v1/w/-/runner/runs/r1/end": answer(409, `{"error":{"code":"conflict","reason":"stop_requested","message":"stop"}}`+strings.Repeat(" ", maxAnswer)),
+	})
+	if c, err := srv.Claim(t.Context(), time.Second); c != nil || err == nil || !strings.Contains(err.Error(), "larger than") {
+		t.Fatalf("an answer too large: %+v, %v", c, err)
+	}
+	// A refusal too large to read is still a refusal by its status.
+	if err := srv.End(t.Context(), "r1", "k", Ended{}); !refused(err) {
+		t.Fatalf("a refusal too large: %v", err)
+	}
+}

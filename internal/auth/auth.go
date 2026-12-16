@@ -193,6 +193,13 @@ func NewAPIToken() (token, prefix string) {
 // making: its prefix, then 8 and 40 characters of base64url.
 var tokenShaped = regexp.MustCompile(`qd_[A-Za-z0-9_-]{8}_[A-Za-z0-9_-]{40}`)
 
+// IsAPIToken reports whether s is a token of NewAPIToken's shape, and
+// nothing else: the run token a computer is given must be one, so what
+// blanks and masks tokens surely finds it.
+func IsAPIToken(s string) bool {
+	return strings.HasPrefix(s, "qd_") && tokenShaped.FindString(s) == s
+}
+
 // HiddenToken is what BlankTokens puts in a token's place.
 const HiddenToken = "qd_[hidden]"
 

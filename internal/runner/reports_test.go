@@ -1,0 +1,346 @@
+package runner
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
+)
+
+// working is a program that says it started and works until stopped.
+var working = []fakeagent.Step{
+	{Out: `{"type":"system","subtype":"init","session_id":"{session}"}`},
+	{Out: `{"type":"assistant","message":{"content":[{"type":"text","text":"Working."}]}}`},
+	{UntilSignal: []string{"{}"}},
+}
+
+func TestAnEndTheServerRefusesIsKeptAsideAndSaid(t *testing.T) {
+	// A done refused 400 is an ordinary refusal, not a stop: kept as it
+	// is. A run not found, or gone, keeps its end too.
+	for _, status := range []int{400, 404, 410, 422} {
+		w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
+		w.srv.refuseHard["end"] = status
+		run := w.srv.request(w.claim("SVA-12"))
+		w.serve()
+		eventually(t, "the refusal said", func() bool { return strings.Contains(w.out.String(), "THE SERVER REFUSED ITS END") })
+		kept, err := filepath.Glob(filepath.Join(w.dir, "refused", run+"_*", "end.json"))
+		if err != nil || len(kept) != 1 || len(w.open()) != 0 || w.srv.run(run).end != nil {
+			t.Fatalf("%d: kept %v (%v), open %v", status, kept, err, w.open())
+		}
+		var e runEnd
+		if err := readJSONFile(kept[0], &e); err != nil || e.End.State != StateDone || w.srv.run(run).ends != 0 {
+			t.Fatalf("%d: the end kept %+v (%v)", status, e, err)
+		}
+		_ = w.stop()
+	}
+}
+
+func TestStepsAnsweredStopRequestedStopTheProgramAtOnce(t *testing.T) {
+	step := func(what string) fakeagent.Step {
+		return fakeagent.Step{Out: `{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"description":"` + what + `"}}]}}`}
+	}
+	w := newWorld(t, "claude", []fakeagent.Step{working[0], step("one"), {SleepMS: 300}, step("two"), {SleepMS: 300}, step("three"), {UntilSignal: []string{"{}"}}})
+	w.srv.awayFor["watch"] = true // the stop is not heard by the watch
+	run := w.srv.request(w.claim("SVA-12"))
+	w.serve()
+	w.srv.waitFor(t, "the accept", func(f *fakeServer) bool { return f.runs[run].accepted != nil })
+	w.srv.askStop(run)
+	if end := w.srv.waitEnd(t, run); end.State != StateStopped {
+		t.Fatalf("the end: %+v", end)
+	}
+	if alive(w.starts()[0].PID) {
+		t.Fatal("the program runs on")
+	}
+}
+
+func TestAnEndNotWrittenDownIsNeverSentAndKeepsItsFolderClosed(t *testing.T) {
+	w := newWorld(t, "claude", append([]fakeagent.Step{{SleepMS: 300}}, fixture("claude-fresh", 0, "")...), fixture("claude-fresh", 0, ""))
+	w.srv.anyFolder = true
+	run := w.srv.request(w.claim("SVA-12"))
+	w.serve()
+	eventually(t, "the program's start", func() bool { return len(w.starts()) == 1 })
+	failWrites(t, func(path string) bool { return filepath.Base(path) == endName }) // a full disk, as the end is written
+	eventually(t, "the end not written said", func() bool { return strings.Contains(w.out.String(), "its end could not be written down") })
+	next := w.srv.request(w.claim("SVA-13"))
+	eventually(t, "the next run claimed", func() bool { return w.srv.run(next).state == "claimed" })
+	if r := w.srv.run(run); r.end != nil || len(w.starts()) != 1 {
+		t.Fatalf("an end sent from memory (%+v), or a start in the folder kept closed (%d)", r.end, len(w.starts()))
+	}
+}
+
+func TestAnAcceptRefusedOnceIsSentAgainOnlyWithTheEnd(t *testing.T) {
+	w := newWorld(t, "claude", append([]fakeagent.Step{working[0], working[1], {SleepMS: 300}}, fixture("claude-fresh", 0, "")...))
+	w.srv.refuseHard["accept"] = 400
+	run := w.srv.request(w.claim("SVA-12"))
+	w.serve()
+	accepts := func(f *fakeServer) int {
+		return len(slices.DeleteFunc(slices.Clone(f.calls), func(c string) bool { return c != "accept "+run }))
+	}
+	w.srv.waitFor(t, "the accept", func(f *fakeServer) bool { return slices.Contains(f.calls, "accept "+run) })
+	time.Sleep(20 * w.times.steps) // not sent again while the run works
+	w.srv.set(func(f *fakeServer) {
+		if n := accepts(f); n != 1 {
+			t.Errorf("the accept was sent %d times", n)
+		}
+	})
+	if end := w.srv.waitEnd(t, run); end.State != StateDone || w.srv.run(run).accepted == nil {
+		t.Fatalf("the end: %+v, accepted %v", end, w.srv.run(run).accepted)
+	}
+}
+
+func TestStepsLostAreSaidInTheNextBatch(t *testing.T) {
+	steps := []fakeagent.Step{{Out: `{"type":"system","subtype":"init","session_id":"{session}"}`}}
+	for range 3 {
+		steps = append(steps, fakeagent.Step{Out: `{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"description":"a step"}}]}}`})
+	}
+	steps = append(steps, fakeagent.Step{SleepMS: 200})
+	steps = append(steps, fakeagent.Step{Out: `{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"description":"the last step"}}]}}`})
+	steps = append(steps, fakeagent.Step{Out: `{"type":"result","subtype":"success","is_error":false,"result":"ok"}`})
+	w := newWorld(t, "claude", steps)
+	w.srv.refuseHard["steps"] = 400
+	run := w.srv.request(w.claim("SVA-12"))
+	w.serve()
+	w.srv.waitEnd(t, run)
+	r := w.srv.run(run)
+	texts := make([]string, len(r.steps))
+	for i, s := range r.steps {
+		texts[i] = s.Text
+	}
+	// The first batch was refused: the next one begins by saying how many
+	// it held, and the rest follow.
+	gap := slices.IndexFunc(texts, func(s string) bool { return strings.HasSuffix(s, " steps of this run were not sent)") })
+	lost := 0
+	if gap >= 0 {
+		_, _ = fmt.Sscanf(texts[gap], "(%d steps", &lost)
+	}
+	if gap != 0 || lost < 1 || len(texts) != 1+3-lost+1 || texts[len(texts)-1] != "the last step" {
+		t.Fatalf("steps %q", texts)
+	}
+}
+
+func TestAnEndBeingSentHoldsNeitherASlotNorAFolder(t *testing.T) {
+	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
+	w.srv.computer.Parallel = 1
+	w.srv.anyFolder = true
+	w.srv.awayFor["end"] = true
+	first := w.srv.request(w.claim("SVA-12"))
+	second := w.srv.request(w.claim("SVA-13"))
+	w.serve()
+	eventually(t, "the second run's start", func() bool { return len(w.starts()) == 2 })
+	w.srv.set(func(f *fakeServer) { delete(f.awayFor, "end") })
+	for _, run := range []string{first, second} {
+		if end := w.srv.waitEnd(t, run); end.State != StateDone {
+			t.Fatalf("the end: %+v", end)
+		}
+	}
+}
+
+func TestARunClaimedAgainIsWorkedByItsNewClaimAlone(t *testing.T) {
+	w := newWorld(t, "claude", working, fixture("claude-fresh", 0, ""))
+	run := w.srv.request(w.claim("SVA-12"))
+	w.serve()
+	eventually(t, "the program's start", func() bool { return len(w.starts()) == 1 })
+	w.srv.lapse(run) // handed out again: to this computer, as the next claim
+	if end := w.srv.waitEnd(t, run); end.State != StateDone {
+		t.Fatalf("the end: %+v", end)
+	}
+	if len(w.starts()) != 2 || alive(w.starts()[0].PID) {
+		t.Fatal("the first claim's program still runs")
+	}
+	eventually(t, "the run's files dropped", func() bool { return len(w.open()) == 0 })
+}
+
+func TestAClaimWhoseIDsAreNotIDsIsPassedOverAndNothingIsWritten(t *testing.T) {
+	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
+	w.srv.claimID = "../../escape"
+	run := w.srv.request(w.claim("SVA-12"))
+	w.serve()
+	eventually(t, "the run passed over", func() bool { return strings.Contains(w.out.String(), "a run passed over") })
+	if len(w.starts()) != 0 || w.srv.run(run).end != nil {
+		t.Fatal("a run of ids not ids was worked")
+	}
+	if _, err := os.Stat(filepath.Join(w.dir, "escape")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("written outside the runs: %v", err)
+	}
+	if left, err := OpenRuns(w.dir); err != nil || len(left) != 0 {
+		t.Fatalf("runs left: %v %v", left, err)
+	}
+}
+
+func TestAnEndDoneThatRacedAStopIsSentAgainStoppedAndStepsAfterTheStopAreDropped(t *testing.T) {
+	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
+	w.srv.set(func(f *fakeServer) { f.awayFor["end"], f.awayFor["steps"] = true, true })
+	run := w.srv.request(w.claim("SVA-12"))
+	w.serve()
+	eventually(t, "the program's end", func() bool {
+		raw, _ := os.ReadFile(filepath.Join(w.dir, "logs", run+".log"))
+		return strings.Contains(string(raw), "1 ended")
+	})
+	w.srv.waitFor(t, "the accept", func(f *fakeServer) bool { return f.runs[run].accepted != nil })
+	w.srv.askStop(run) // after the program ended done, before its end got through
+	w.srv.set(func(f *fakeServer) { f.awayFor["end"], f.awayFor["steps"] = false, false })
+	end := w.srv.waitEnd(t, run)
+	eventually(t, "the end known taken", func() bool {
+		left, err := OpenRuns(w.dir)
+		return err == nil && len(left) == 0
+	})
+	r := w.srv.run(run)
+	if end.State != StateStopped || end.Final != "Added a line saying hello to README." || r.ends != 1 || r.stepsAfterStop != 1 {
+		t.Fatalf("the end %+v, %d ends, %d batches after the stop", end, r.ends, r.stepsAfterStop)
+	}
+	if _, err := os.Stat(filepath.Join(w.dir, "refused")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("kept aside: %v", err)
+	}
+}
+
+// failWrites makes the runner's writes of files fail while fail says so.
+func failWrites(t *testing.T, fail func(path string) bool) {
+	t.Helper()
+	writeFault.Store(&fail)
+	t.Cleanup(func() { writeFault.Store(nil) })
+}
+
+func TestAnAcceptNotWrittenDownIsNotSent(t *testing.T) {
+	w := newWorld(t, "claude", []fakeagent.Step{working[0], {SleepMS: 300}, working[1], working[2]})
+	var failing atomic.Bool
+	failWrites(t, func(path string) bool { return failing.Load() && filepath.Base(path) == recordName })
+	run := w.srv.request(w.claim("SVA-12"))
+	w.serve()
+	eventually(t, "the program's start", func() bool { return len(w.starts()) == 1 })
+	failing.Store(true)
+	time.Sleep(600 * time.Millisecond)
+	if slices.Contains(w.srv.callsSoFar(), "accept "+run) {
+		t.Fatal("an accept not written down was sent")
+	}
+	failing.Store(false)
+	w.srv.waitFor(t, "the accept", func(f *fakeServer) bool { return f.runs[run].accepted != nil })
+}
+
+func TestTheLastStepsLostAreSaidToo(t *testing.T) {
+	step := `{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"description":"a step"}}]}}`
+	w := newWorld(t, "claude", []fakeagent.Step{working[0], working[1], {SleepMS: 200}, {Out: step}, {Out: step}, {Out: `{"type":"result","subtype":"success","is_error":false,"result":"ok"}`}})
+	w.times.steps = time.Hour // all go at the end
+	w.srv.refuseHard["steps"] = 400
+	run := w.srv.request(w.claim("SVA-12"))
+	w.serve()
+	w.srv.waitEnd(t, run)
+	if steps := w.srv.run(run).steps; len(steps) != 1 || steps[0].Text != "(3 steps of this run were not sent)" {
+		t.Fatalf("the steps %+v", steps)
+	}
+}
+
+func TestStepsThatCannotBeSentDoNotHoldTheEndBackAndTheClaimIsRenewedUntilTheEndIsTaken(t *testing.T) {
+	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
+	w.srv.awayFor["steps"], w.srv.awayFor["end"] = true, true
+	run := w.srv.request(w.claim("SVA-12"))
+	w.serve()
+	w.srv.waitFor(t, "the claim", func(f *fakeServer) bool { return f.runs[run].claim.Run.ClaimID != "" })
+	k := w.key(w.srv.run(run).claim)
+	eventually(t, "the end written down", func() bool { _, err := os.Stat(k.end(w.dir)); return err == nil })
+	renewals := func() int {
+		return len(slices.DeleteFunc(w.srv.callsSoFar(), func(c string) bool { return c != "renew "+run }))
+	}
+	before := renewals()
+	time.Sleep(20 * w.times.renew)
+	if renewals() <= before {
+		t.Fatal("the claim was not renewed while its end waited")
+	}
+	w.srv.set(func(f *fakeServer) { f.awayFor["end"] = false }) // the steps stay away
+	if end := w.srv.waitEnd(t, run); end.State != StateDone {
+		t.Fatalf("the end: %+v", end)
+	}
+}
+
+func TestEndsWaitingToBeSentHoldNoGoroutineEach(t *testing.T) {
+	var scripts [][]fakeagent.Step
+	for range 6 {
+		scripts = append(scripts, fixture("claude-fresh", 0, ""))
+	}
+	w := newWorld(t, "claude", scripts...)
+	w.srv.anyFolder, w.srv.computer.Parallel = true, 6
+	w.srv.awayFor["end"] = true
+	var runs []string
+	for i := range 6 {
+		runs = append(runs, w.srv.request(w.claim(fmt.Sprintf("SVA-%d", 12+i))))
+	}
+	w.serve()
+	ended := func() bool {
+		for _, run := range runs {
+			if w.srv.run(run).claim.Run.ClaimID == "" {
+				return false
+			}
+			if _, err := os.Stat(w.key(w.srv.run(run).claim).end(w.dir)); err != nil {
+				return false
+			}
+		}
+		return true
+	}
+	eventually(t, "the ends written down", ended)
+	time.Sleep(200 * time.Millisecond)
+	waiting := runtime.NumGoroutine()
+	w.srv.set(func(f *fakeServer) { f.awayFor["end"] = false })
+	for _, run := range runs {
+		w.srv.waitEnd(t, run)
+	}
+	eventually(t, "the runs' files gone", func() bool { return len(w.open()) == 0 })
+	time.Sleep(200 * time.Millisecond)
+	if delivered := runtime.NumGoroutine(); waiting-delivered >= 4 {
+		t.Fatalf("%d goroutines while 6 ends waited, %d once sent", waiting, delivered)
+	}
+}
+
+func TestTheSameClaimHandedOutTwiceIsWorkedOnce(t *testing.T) {
+	w := newWorld(t, "claude", working, working)
+	run := w.srv.request(w.claim("SVA-12"))
+	w.serve()
+	eventually(t, "the program's start", func() bool { return len(w.starts()) == 1 })
+	w.srv.set(func(f *fakeServer) { f.again = append(f.again, f.runs[run].claim) }) // handed out again, the very same claim
+	eventually(t, "the claim passed over said", func() bool { return strings.Contains(w.out.String(), "already works here") })
+	time.Sleep(100 * time.Millisecond)
+	if len(w.starts()) != 1 || !alive(w.starts()[0].PID) {
+		t.Fatalf("%d starts; the first runs: %v", len(w.starts()), alive(w.starts()[0].PID))
+	}
+}
+
+func TestAStopWhileTheProgramIsWrittenDownLetsNothingRun(t *testing.T) {
+	w := newWorld(t, "claude", working)
+	run := w.srv.request(w.claim("SVA-12"))
+	var writes atomic.Int32
+	failWrites(t, func(path string) bool {
+		if filepath.Base(path) == recordName && writes.Add(1) == 4 { // the program's pid, held
+			w.srv.askStop(run)
+			eventually(t, "the stop heard", func() bool { return slices.Contains(w.srv.callsSoFar(), "watch "+run) })
+			time.Sleep(200 * time.Millisecond)
+		}
+		return false
+	})
+	w.serve()
+	// Not accepted yet, the run ends stopped on the server at once: the
+	// runner drops it.
+	w.srv.waitStopped(t, run)
+	eventually(t, "the run let go of", func() bool { return len(w.open()) == 0 })
+	log, _ := os.ReadFile(filepath.Join(w.dir, "logs", run+".log"))
+	if len(w.starts()) != 0 || strings.Contains(string(log), "ended: exit") {
+		t.Fatalf("the program was let go: %d starts\n%s", len(w.starts()), log)
+	}
+}
+
+func TestAProgramThatCannotBeWrittenDownIsLetGoOfUnrun(t *testing.T) {
+	w := newWorld(t, "claude", working)
+	run := w.srv.request(w.claim("SVA-12"))
+	var writes atomic.Int32
+	failWrites(t, func(path string) bool { return filepath.Base(path) == recordName && writes.Add(1) == 4 })
+	w.serve()
+	end := w.srv.waitEnd(t, run)
+	if end.State != StateFailed || end.Reason != ReasonStartFailed || len(w.starts()) != 0 {
+		t.Fatalf("the end: %+v; %d starts", end, len(w.starts()))
+	}
+}

@@ -1,0 +1,244 @@
+package runner
+
+// The runner's HTTP client against the real routes, in process: what the
+// fake server (fakeserver_test.go) stands in for is held here to what the
+// server really answers.
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/agrigoryan/quadit/internal/auth"
+	"github.com/agrigoryan/quadit/internal/id"
+)
+
+// realComputer is a computer of the owner's on a real server, registered
+// with Claude Code signed in, with a folder for each project given (by
+// its id), and the runner's client for it.
+func realComputer(t *testing.T, rs *realServer, machine string, projects ...string) (string, Server) {
+	t.Helper()
+	computerID, token := rs.computer("Computer " + machine[:4])
+	srv := NewHTTPServer(rs.url, token, &http.Client{})
+	ctx := context.Background()
+	computer, err := srv.Register(ctx, Registration{MachineID: machine, Name: "Computer " + machine[:4], Version: "1.0.0-test",
+		Programs: []ProgramFound{{Program: "claude", Version: "2.1.331", SignedIn: true}, {Program: "codex", Version: "0.170.0", SignedIn: true}}})
+	if err != nil || computer.ID != computerID || !computer.Online {
+		t.Fatalf("registered %+v: %v", computer, err)
+	}
+	for _, project := range projects {
+		if _, err := srv.SetFolder(ctx, project, "~/folder-"+project[len(project)-4:]); err != nil {
+			t.Fatalf("the folder for %s: %v", project, err)
+		}
+	}
+	return computerID, srv
+}
+
+// claimNow claims the run a test just asked for.
+func claimNow(t *testing.T, srv Server) *Claim {
+	t.Helper()
+	c, err := srv.Claim(context.Background(), 5*time.Second)
+	if err != nil || c == nil {
+		t.Fatalf("claimed %+v: %v", c, err)
+	}
+	return c
+}
+
+func TestTheClientHoldsToTheRealRoutesFromClaimToEnd(t *testing.T) {
+	rs := startRealServer(t)
+	project := rs.project("SVA")
+	rs.agent("artist", "claude")
+	_, srv := realComputer(t, rs, "3f9c0a7d5e21b864", project)
+	ctx := context.Background()
+	key := rs.task("SVA", "Draw the boss")
+	rs.assign(key, "artist")
+
+	c := claimNow(t, srv)
+	if c.Run.LeaseMS != 45_000 || c.Run.AcceptMS != 600_000 || c.Task.ProjectID != project || c.Task.Key != key || !auth.IsAPIToken(c.Token) ||
+		c.Agent.Program != "claude" || c.AskedBy != "@aram" || c.Agent.Handle != "@artist" || len(c.Items) != 1 || c.Items[0].Type != "assigned" {
+		t.Fatalf("the claim: %+v", c)
+	}
+	if lease, err := srv.Renew(ctx, c.Run.ID, c.Run.ClaimID); err != nil || lease != 45*time.Second {
+		t.Fatalf("renewed for %s: %v", lease, err)
+	}
+	if w, err := srv.Watch(ctx, c.Run.ID, c.Run.ClaimID, time.Second); err != nil || w.Stop || w.Ended || w.State != "claimed" {
+		t.Fatalf("watched %+v: %v", w, err)
+	}
+	accept := Accepted{ID: id.New(), ProgramSession: id.New(), Fresh: true}
+	if err := srv.Accept(ctx, c.Run.ID, c.Run.ClaimID, accept); err != nil {
+		t.Fatal(err)
+	}
+	batch := StepBatch{ID: id.New(), Steps: []Step{{Tool: "Bash", Text: "go test ./...", At: time.Now().UnixMilli()}}}
+	if err := srv.Steps(ctx, c.Run.ID, c.Run.ClaimID, batch); err != nil {
+		t.Fatal(err)
+	}
+	// A report sent again byte for byte is taken once; another under its
+	// id is refused.
+	if err := srv.Steps(ctx, c.Run.ID, c.Run.ClaimID, batch); err != nil {
+		t.Fatalf("the same steps again: %v", err)
+	}
+	other := StepBatch{ID: batch.ID, Steps: []Step{{Text: "something else", At: time.Now().UnixMilli()}}}
+	if err := srv.Steps(ctx, c.Run.ID, c.Run.ClaimID, other); !refusedAs(err, http.StatusConflict, "") {
+		t.Fatalf("other steps under the same id: %v", err)
+	}
+	end := Ended{ID: id.New(), State: StateDone, Final: "The boss is drawn.", SessionState: SessionOK}
+	if err := srv.End(ctx, c.Run.ID, c.Run.ClaimID, end); err != nil {
+		t.Fatal(err)
+	}
+	page := rs.page(key)
+	if len(page.Runs) != 1 || page.Runs[0].State != StateDone || len(page.Runs[0].Steps) != 1 || page.Runs[0].Summary != end.Final {
+		t.Fatalf("the run: %+v", page.Runs)
+	}
+	if len(page.Comments) != 1 || page.Comments[0].Body != end.Final || page.Comments[0].RunID != c.Run.ID {
+		t.Fatalf("the reply: %+v", page.Comments)
+	}
+	// The end sent again (its answer lost) is answered done, though the
+	// claim holds no more; anything else of the claim is lost.
+	if err := srv.End(ctx, c.Run.ID, c.Run.ClaimID, end); err != nil {
+		t.Fatalf("the end again: %v", err)
+	}
+	if _, err := srv.Renew(ctx, c.Run.ID, c.Run.ClaimID); !errors.Is(err, ErrNotYours) || errors.Is(err, ErrComputerGone) {
+		t.Fatalf("renewed after the end: %v", err)
+	}
+	if err := srv.Steps(ctx, c.Run.ID, c.Run.ClaimID, StepBatch{ID: id.New(), Steps: batch.Steps}); !errors.Is(err, ErrNotYours) {
+		t.Fatalf("steps after the end: %v", err)
+	}
+	if w, err := srv.Watch(ctx, c.Run.ID, c.Run.ClaimID, time.Second); err != nil || !w.Ended {
+		t.Fatalf("watched after the end %+v: %v", w, err)
+	}
+	if _, err := srv.Renew(ctx, id.New(), c.Run.ClaimID); !errors.Is(err, ErrNotYours) {
+		t.Fatalf("renewed a run there is not: %v", err)
+	}
+}
+
+func TestTheClientHoldsToTheRealRoutesOnAStop(t *testing.T) {
+	rs := startRealServer(t)
+	project := rs.project("SVA")
+	rs.agent("artist", "claude")
+	_, srv := realComputer(t, rs, "3f9c0a7d5e21b864", project)
+	ctx := context.Background()
+	key := rs.task("SVA", "Draw the boss")
+	rs.assign(key, "artist")
+	c := claimNow(t, srv)
+	if err := srv.Accept(ctx, c.Run.ID, c.Run.ClaimID, Accepted{ID: id.New(), ProgramSession: id.New(), Fresh: true}); err != nil {
+		t.Fatal(err)
+	}
+	rs.change("run.stop", map[string]any{"id": c.Run.ID})
+	if w, err := srv.Watch(ctx, c.Run.ID, c.Run.ClaimID, 5*time.Second); err != nil || !w.Stop || w.Ended {
+		t.Fatalf("watched %+v: %v", w, err)
+	}
+	// The claim is still renewed, so the program is stopped in good order.
+	if _, err := srv.Renew(ctx, c.Run.ID, c.Run.ClaimID); err != nil {
+		t.Fatalf("renewed after the stop: %v", err)
+	}
+	if err := srv.Steps(ctx, c.Run.ID, c.Run.ClaimID, StepBatch{ID: id.New(), Steps: []Step{{Text: "more", At: 1}}}); !refusedAs(err, http.StatusConflict, "stop_requested") {
+		t.Fatalf("steps after the stop: %v", err)
+	}
+	if err := srv.End(ctx, c.Run.ID, c.Run.ClaimID, Ended{ID: id.New(), State: StateDone, Final: "Done anyway."}); !refusedAs(err, http.StatusConflict, "stop_requested") {
+		t.Fatalf("done after the stop: %v", err)
+	}
+	if err := srv.End(ctx, c.Run.ID, c.Run.ClaimID, Ended{ID: id.New(), State: StateStopped, Final: "Stopped halfway."}); err != nil {
+		t.Fatalf("stopped: %v", err)
+	}
+	page := rs.page(key)
+	if page.Runs[0].State != StateStopped || len(page.Comments) != 0 {
+		t.Fatalf("after the stop: %+v", page)
+	}
+}
+
+func TestTheClientHoldsToTheRealRoutesOnALapseAndAComputerRemoved(t *testing.T) {
+	rs := startRealServer(t)
+	project := rs.project("SVA")
+	rs.agent("artist", "claude")
+	computerID, srv := realComputer(t, rs, "3f9c0a7d5e21b864", project)
+	ctx := context.Background()
+	rs.assign(rs.task("SVA", "Draw the boss"), "artist")
+	c := claimNow(t, srv)
+	rs.advance(46 * time.Second) // no renewal taken within the lease
+	if _, err := srv.Renew(ctx, c.Run.ID, c.Run.ClaimID); !errors.Is(err, ErrNotYours) || errors.Is(err, ErrComputerGone) {
+		t.Fatalf("renewed past the lease: %v", err)
+	}
+	if err := srv.Accept(ctx, c.Run.ID, c.Run.ClaimID, Accepted{ID: id.New(), ProgramSession: id.New()}); !errors.Is(err, ErrNotYours) {
+		t.Fatalf("accepted past the lease: %v", err)
+	}
+	if _, err := srv.Watch(ctx, c.Run.ID, c.Run.ClaimID, time.Second); !errors.Is(err, ErrNotYours) {
+		t.Fatalf("watched past the lease: %v", err)
+	}
+	// The folder goes by the project's id; then the computer itself.
+	if err := srv.RemoveFolder(ctx, project); err != nil {
+		t.Fatal(err)
+	}
+	rs.do(nil, rs.owner, "DELETE", ws+"/runners/"+computerID, nil, 200, nil)
+	if _, err := srv.Claim(ctx, time.Second); !errors.Is(err, ErrComputerGone) {
+		t.Fatalf("claimed by a computer removed: %v", err)
+	}
+	if _, err := srv.Register(ctx, Registration{MachineID: "3f9c0a7d5e21b864", Name: "x", Version: "1"}); !errors.Is(err, ErrComputerGone) {
+		t.Fatalf("registered a computer removed: %v", err)
+	}
+}
+
+func TestAClaimGivenUpClaimsNothing(t *testing.T) {
+	rs := startRealServer(t)
+	project := rs.project("SVA")
+	rs.agent("artist", "claude")
+	_, srv := realComputer(t, rs, "3f9c0a7d5e21b864", project)
+	ctx, cancel := context.WithCancel(context.Background())
+	asked := make(chan error, 1)
+	go func() {
+		_, err := srv.Claim(ctx, 10*time.Second)
+		asked <- err
+	}()
+	time.Sleep(300 * time.Millisecond) // the claim waits on the server
+	cancel()
+	<-asked
+	time.Sleep(300 * time.Millisecond) // the server saw the caller leave
+	key := rs.task("SVA", "Draw the boss")
+	rs.assign(key, "artist")
+	time.Sleep(500 * time.Millisecond)
+	if run := rs.runOf(key); run.State != "requested" {
+		t.Fatalf("a claim given up took the run: %+v", run)
+	}
+}
+
+// The server, not the client: a claim sent with a body the handler never
+// reads goes on waiting after its caller left (net/http notices a closed
+// connection only once the body was read), and claims a run that comes in
+// the meantime for no one, until its lease lapses. The runner sends its
+// claim with no body (TestAClaimGivenUpClaimsNothing); another client
+// would meet it.
+func TestServerAClaimWithABodyGivenUpClaimsNothing(t *testing.T) {
+	t.Skip("server: handleClaimRun does not read the request's body, so a caller that left is not noticed; reported to the lead")
+	rs := startRealServer(t)
+	project := rs.project("SVA")
+	rs.agent("artist", "claude")
+	_, token := rs.computer("Computer")
+	srv := NewHTTPServer(rs.url, token, &http.Client{})
+	if _, err := srv.Register(context.Background(), Registration{MachineID: "3f9c0a7d5e21b864", Name: "Computer", Version: "1",
+		Programs: []ProgramFound{{Program: "claude", Version: "2", SignedIn: true}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srv.SetFolder(context.Background(), project, "~/sva"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, rs.url+ws+"/runner/claim?wait=10", strings.NewReader("{}"))
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	go func() {
+		if resp, err := http.DefaultClient.Do(req); err == nil {
+			resp.Body.Close()
+		}
+	}()
+	time.Sleep(300 * time.Millisecond)
+	cancel()
+	time.Sleep(300 * time.Millisecond)
+	key := rs.task("SVA", "Draw the boss")
+	rs.assign(key, "artist")
+	time.Sleep(500 * time.Millisecond)
+	if run := rs.runOf(key); run.State != "requested" {
+		t.Fatalf("a claim given up took the run: %+v", run)
+	}
+}
