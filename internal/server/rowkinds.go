@@ -245,8 +245,9 @@ func live(order string) store.Q { return store.Q{Where: []store.Cond{store.Live}
 // toEveryone is a query of the starting copy that is the same whoever reads.
 func toEveryone(q store.Q) func(*viewer) store.Q { return func(*viewer) store.Q { return q } }
 
-// The starting copy brings the latest copyLatest notifications and agent
-// sessions the viewer may see, and the sessions of the last copySessionsFor.
+// The starting copy brings the latest copyLatest notifications the viewer
+// may see, and of the runs those of the last copyRunsFor and every open
+// one.
 const (
 	copyLatest  = 300
 	copyRunsFor = 7 * 24 * time.Hour
@@ -303,7 +304,8 @@ var rowKinds = []rowKind{
 		listed("requested_at", store.Ne("state", core.ClaimReleased)).copied(toEveryone(store.Where(store.Ne("state", core.ClaimReleased)))),
 	kindOf("runs", onTask(func(r core.Run) string { return r.TaskID })).
 		listed("-requested_at,id").copied(func(*viewer) store.Q {
-		return store.Q{Where: []store.Cond{store.Gte("requested_at", time.Now().Add(-copyRunsFor).UnixMilli())}, Order: "-requested_at,id", Limit: copyLatest}
+		return store.Q{Where: []store.Cond{store.Either(store.Gte("requested_at", time.Now().Add(-copyRunsFor).UnixMilli()), store.In("state", core.OpenRunStates))},
+			Order: "-requested_at,id", Limit: copyLatest}
 	}),
 	kindOf("notifications", rule[core.Notification](visibleNotifications)).
 		copied(func(who *viewer) store.Q {

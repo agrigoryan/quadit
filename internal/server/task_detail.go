@@ -266,6 +266,10 @@ func (s *Server) handleShowTask(x *c) error {
 	return x.ok(detail)
 }
 
+// taskRunsShown is how many of a task's ended runs its read shows, the
+// newest; its open runs are all shown.
+const taskRunsShown = 50
+
 // taskRows is a task with the rows that hang on it, as stored: what the web
 // app reads. Where the task is mentioned is kept to what the viewer may see.
 func (who *viewer) taskRows(ctx context.Context, t core.Task) (map[string]any, error) {
@@ -282,9 +286,18 @@ func (who *viewer) taskRows(ctx context.Context, t core.Task) (map[string]any, e
 	if err := who.db.List(ctx, &watchers, store.Where(store.Eq("subject_id", t.ID))); err != nil {
 		return nil, err
 	}
-	if err := who.db.List(ctx, &runs, store.Q{Where: []store.Cond{store.Eq("task_id", t.ID)}, Order: "-requested_at,id", Limit: 50}); err != nil {
+	// Its open runs, however many and old (each with its Stop), and the
+	// newest taskRunsShown of those that ended.
+	if err := who.db.List(ctx, &runs, store.Q{Where: []store.Cond{store.Eq("task_id", t.ID), store.In("state", core.OpenRunStates)}, Order: "-requested_at,id"}); err != nil {
 		return nil, err
 	}
+	var ended []core.Run
+	if err := who.db.List(ctx, &ended, store.Q{Where: []store.Cond{store.Eq("task_id", t.ID), store.NotIn("state", core.OpenRunStates)}, Order: "-requested_at,id",
+		Limit: taskRunsShown}); err != nil {
+		return nil, err
+	}
+	runs = append(runs, ended...)
+	slices.SortStableFunc(runs, func(a, b core.Run) int { return cmp.Or(cmp.Compare(b.RequestedAt, a.RequestedAt), cmp.Compare(a.ID, b.ID)) })
 	// Why each queued run waits, worked out now.
 	waits, err := engine.RunsWaitFor(ctx, who.db, runs, time.Now().UnixMilli())
 	if err != nil {

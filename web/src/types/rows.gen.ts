@@ -666,7 +666,6 @@ export interface Run {
   runner_id?: string;
   attempt: number;
   program?: string;
-  program_session?: string;
   changes: number;
   requested_at: number;
   claimed_at?: number;
@@ -676,7 +675,6 @@ export interface Run {
   stop_requested_by?: string;
   resets_at?: number;
   machine_name?: string;
-  folder_label?: string;
   steps?: unknown;
   steps_dropped?: number;
   summary?: string;

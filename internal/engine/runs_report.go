@@ -96,7 +96,7 @@ func (e *Engine) AcceptRun(ctx context.Context, workspaceID string, rep Report, 
 		p := newPatch()
 		p.put("state", run.State, core.RunRunning)
 		p.put("accepted_at", int64(0), c.at)
-		p.put("program_session", run.ProgramSession, programSession)
+		p.set["program_session"] = programSession // the computer's business, not the feed's
 		p.put("generation", run.Generation, generation)
 		if moved, err := c.move(&run, []string{core.RunClaimed}, p); err != nil || !moved {
 			return cmpErr(err, claimLost())

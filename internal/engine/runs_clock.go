@@ -186,7 +186,7 @@ func (c *cx) unclaim(run *core.Run, attempt int) error {
 	p.putRef("runner_id", run.RunnerID, "")
 	p.set["account_id"], p.set["claim_id"], p.set["claimed_until"] = nil, nil, nil
 	p.put("machine_name", run.MachineName, "")
-	p.put("folder_label", run.FolderLabel, "")
+	p.set["folder_label"] = ""
 	if attempt != run.Attempt {
 		p.put("attempt", run.Attempt, attempt)
 	}

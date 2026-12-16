@@ -3,8 +3,13 @@ package server_test
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
+	"strings"
 	"testing"
 
+	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
 
@@ -95,4 +100,75 @@ func TestAComputerThatNoLongerStandsIsToldSo(t *testing.T) {
 		s.call(t, s.owner, "", "PATCH", "/api/v1/admin/users/"+beaID, M{"disabled": true}, 200, nil)
 		gone(t, again.Token, "POST", w+"/runner/claim", nil, 401)
 	})
+}
+
+// TestTheOutlookSaysWhatItMeans: a closed task starts nothing, said so; a
+// program not on the computer reads as not installed, not as "no program".
+func TestTheOutlookSaysWhatItMeans(t *testing.T) {
+	t.Parallel()
+	s := newSite(t, testdb.SQLite(t))
+	s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+	s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
+	var m madeComputer
+	s.call(t, s.owner, "", "POST", w+"/runners", M{"name": "Studio"}, 201, &m)
+	s.call(t, nil, m.Token, "PUT", w+"/runner", M{"machine_id": "2222222222222222", "version": "0.13.0",
+		"programs": []M{{"program": "codex", "version": "0.177.1", "signed_in": true}}}, 200, nil)
+	s.call(t, nil, m.Token, "PUT", w+"/runner/folders/SVA", M{"label": "~/sva", "mode": "in_place"}, 200, nil)
+	s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Draw the boss"})
+	var o struct{ Outlook string }
+	s.call(t, s.owner, "", "GET", w+"/tasks/SVA-1/run-outlook?agent=@artist", nil, 200, &o)
+	if o.Outlook != "not_installed" {
+		t.Errorf("a program not on the computer: %q", o.Outlook)
+	}
+	s.change(t, s.owner, "", "task.update", M{"id": "SVA-1", "status": "done"})
+	s.call(t, s.owner, "", "GET", w+"/tasks/SVA-1/run-outlook?agent=@artist", nil, 200, &o)
+	if o.Outlook != "task_closed" {
+		t.Errorf("a closed task: %q", o.Outlook)
+	}
+}
+
+// TestATaskShowsItsRunsAsPeopleNeedThem: a task's read and the feed show a
+// run's computer by name, never its folder or the program's session; and
+// an open run is in the read however many runs ended after it.
+func TestATaskShowsItsRunsAsPeopleNeedThem(t *testing.T) {
+	t.Parallel()
+	st := testdb.SQLite(t)
+	s := newSite(t, st)
+	s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+	s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
+	laptop := s.readyComputer(t, s.owner, "3333333333333333", "SVA")
+	s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@artist"})
+	c := s.claimRun(t, laptop, 0)
+	runs := w + "/runner/runs/" + c.Claim.Run.ID
+	s.call(t, nil, laptop, "POST", runs+"/accept", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "program_session": id.New()}, 200, nil)
+
+	_, detail := s.send(t, s.owner, "", "GET", w+"/tasks/SVA-1?raw=1")
+	_, feed := s.send(t, s.owner, "", "GET", w+"/events?limit=500")
+	for name, body := range map[string]string{"the task's read": detail, "the feed": feed} {
+		if strings.Contains(body, "folder_label") || strings.Contains(body, "~/sva") || strings.Contains(body, "program_session") {
+			t.Errorf("%s shows the run's folder or session", name)
+		}
+		if !strings.Contains(body, "machine_name") {
+			t.Errorf("%s does not name the run's computer", name)
+		}
+	}
+
+	wsID := siteWorkspaceID(t, st)
+	var open core.Run
+	if err := st.In(wsID).Get(t.Context(), &open, store.Eq("id", c.Claim.Run.ID)); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 60 {
+		ended := open
+		ended.ID, ended.State, ended.Reason = id.New(), core.RunNotStarted, core.RunNoLongerAsked
+		ended.RequestedAt, ended.EndedAt, ended.ClaimID = open.RequestedAt+int64(i+1), open.RequestedAt+int64(i+1), ""
+		if err := st.In(wsID).Insert(t.Context(), ended); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var read struct{ Runs []struct{ ID string } }
+	s.call(t, s.owner, "", "GET", w+"/tasks/SVA-1?raw=1", nil, 200, &read)
+	if !slices.ContainsFunc(read.Runs, func(r struct{ ID string }) bool { return r.ID == open.ID }) {
+		t.Errorf("an open run behind %d ended ones is not in the task's read", len(read.Runs))
+	}
 }

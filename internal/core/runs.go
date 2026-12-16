@@ -52,7 +52,7 @@ const (
 	WaitsPaused      = "paused"        // the computer is paused
 	WaitsNoFolder    = "no_folder"     // no computer of theirs has a folder for the project
 	WaitsFolderBusy  = "folder_busy"   // another run works in that folder
-	WaitsNoProgram   = "no_program"    // the agent's program is not found on the computer
+	WaitsNoProgram   = "not_installed" // the agent's program is not installed on the computer
 	WaitsNotSignedIn = "not_signed_in" // the program is not signed in there
 	WaitsAccountHeld = "account_held"  // the program's account there is held (Until)
 	WaitsBusy        = "busy"          // the computer runs as many runs as it takes at once
@@ -128,26 +128,29 @@ type Run struct {
 	ClaimedUntil int64  `json:"-" db:"claimed_until,null"`
 	Attempt      int    `json:"attempt" db:"attempt"`
 	Program      string `json:"program,omitempty" db:"program"`
-	// ProgramSession is the program's own session id, for the line a
-	// person copies to go on in a terminal.
-	ProgramSession string `json:"program_session,omitempty" db:"program_session"`
+	// ProgramSession is the program's own session id. It is the computer's
+	// business: no read of a task or the feed shows it.
+	ProgramSession string `json:"-" db:"program_session"`
 	// Changes is how many changes were made with its token, its own reply
 	// and the computer's reports apart: 0 is a run that changed nothing.
-	Changes         int             `json:"changes" db:"changes"`
-	RequestedAt     int64           `json:"requested_at" db:"requested_at"`
-	ClaimedAt       int64           `json:"claimed_at,omitempty" db:"claimed_at,null"`
-	AcceptedAt      int64           `json:"accepted_at,omitempty" db:"accepted_at,null"`
-	EndedAt         int64           `json:"ended_at,omitempty" db:"ended_at,null"`
-	StopRequestedAt int64           `json:"stop_requested_at,omitempty" db:"stop_requested_at,null"`
-	StopRequestedBy string          `json:"stop_requested_by,omitempty" db:"stop_requested_by,null"`
-	ResetsAt        int64           `json:"resets_at,omitempty" db:"resets_at,null"` // usage_limit: when the program said its limit resets
-	MachineName     string          `json:"machine_name,omitempty" db:"machine_name"`
-	FolderLabel     string          `json:"folder_label,omitempty" db:"folder_label"`
-	Steps           json.RawMessage `json:"steps,omitempty" db:"steps,json"`
-	StepsDropped    int             `json:"steps_dropped,omitempty" db:"steps_dropped"`
-	Summary         string          `json:"summary,omitempty" db:"summary"`
-	Usage           json.RawMessage `json:"usage,omitempty" db:"usage,json"`
-	UpdatedSeq      int64           `json:"updated_seq" db:"updated_seq"`
+	Changes         int    `json:"changes" db:"changes"`
+	RequestedAt     int64  `json:"requested_at" db:"requested_at"`
+	ClaimedAt       int64  `json:"claimed_at,omitempty" db:"claimed_at,null"`
+	AcceptedAt      int64  `json:"accepted_at,omitempty" db:"accepted_at,null"`
+	EndedAt         int64  `json:"ended_at,omitempty" db:"ended_at,null"`
+	StopRequestedAt int64  `json:"stop_requested_at,omitempty" db:"stop_requested_at,null"`
+	StopRequestedBy string `json:"stop_requested_by,omitempty" db:"stop_requested_by,null"`
+	ResetsAt        int64  `json:"resets_at,omitempty" db:"resets_at,null"` // usage_limit: when the program said its limit resets
+	// MachineName is the computer's name, what "waits for Maya's laptop"
+	// says; the folder's label is its owner's business, shown with the
+	// computer to them, not with the run to the task's readers.
+	MachineName  string          `json:"machine_name,omitempty" db:"machine_name"`
+	FolderLabel  string          `json:"-" db:"folder_label"`
+	Steps        json.RawMessage `json:"steps,omitempty" db:"steps,json"`
+	StepsDropped int             `json:"steps_dropped,omitempty" db:"steps_dropped"`
+	Summary      string          `json:"summary,omitempty" db:"summary"`
+	Usage        json.RawMessage `json:"usage,omitempty" db:"usage,json"`
+	UpdatedSeq   int64           `json:"updated_seq" db:"updated_seq"`
 }
 
 // Open reports whether the run is open: requested, claimed or running.

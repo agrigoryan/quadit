@@ -229,7 +229,7 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 	}
 	p.put("program", run.Program, program)
 	p.put("machine_name", run.MachineName, o.runner.Name)
-	p.put("folder_label", run.FolderLabel, o.folders[run.ProjectID])
+	p.set["folder_label"] = o.folders[run.ProjectID] // the owner's business, not the feed's
 	if moved, err := c.move(run, []string{core.RunRequested}, p); err != nil || !moved {
 		return nil, err
 	}
@@ -584,9 +584,10 @@ type Outlook struct {
 
 // What an outlook says beside the reasons.
 const (
-	OutlookStarts = "starts"
-	OutlookQueued = "queued"
-	OutlookNone   = "none"
+	OutlookStarts     = "starts"
+	OutlookQueued     = "queued"
+	OutlookNone       = "none"
+	OutlookTaskClosed = "task_closed" // the task is closed: addressing the agent starts nothing
 )
 
 // RunOutlook says what would happen at now (ms) if someone addressed
@@ -596,6 +597,13 @@ const (
 func RunOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy string, byAgent bool, t core.Task, now int64) (Outlook, error) {
 	if !agent.Scope.MayRead(t.ProjectID) || t.DeletedAt != 0 {
 		return Outlook{Outlook: OutlookNone}, nil
+	}
+	var status core.Status
+	if err := db.Get(ctx, &status, store.Eq("id", t.StatusID)); err != nil {
+		return Outlook{}, err
+	}
+	if !core.OpenCategory(status.Category) {
+		return Outlook{Outlook: OutlookTaskClosed}, nil
 	}
 	r := runReads{ctx: ctx, db: db, at: now}
 	conv := core.Conversation{TaskID: t.ID, AgentID: agent.UserID, ProjectID: t.ProjectID}
