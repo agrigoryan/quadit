@@ -497,3 +497,51 @@ func TestAnUploadShownWhereARunCannotReadIsNotItsToGoOn(t *testing.T) {
 		t.Fatalf("the file's details, to a run sending its next part: %d %.300s", status, body)
 	}
 }
+
+// TestAnUploadARunSendsOnAfterItEndedIsNotReset: a run's request that
+// finishes an upload whose parts are gone, stalled while its run ends,
+// does not reset the upload: the reset is made in the write that checks
+// the token is still its run's.
+func TestAnUploadARunSendsOnAfterItEndedIsNotReset(t *testing.T) {
+	t.Parallel()
+	st := newFaultyStore(testdb.SQLite(t))
+	s := newSite(t, st)
+	s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+	alpha := s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Alpha", "handle": "alpha", "scope": M{"needs_approval": []string{}}})["ref"].(string)
+	computer := s.readyComputer(t, s.owner, "0123456789abcdef", "SVA")
+	s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
+	run := s.claimRun(t, computer, 0)
+	ws := siteWorkspaceID(t, st)
+	f := core.File{ID: id.New(), WorkspaceID: ws, Name: "late.txt", ContentType: "text/plain", Size: 4, Received: 4, State: core.FileUploading,
+		Parts: []string{ws + "/gone"}, UploadedBy: alpha, CreatedAt: time.Now().UnixMilli()}
+	f.StorageKey = ws + "/" + f.ID
+	if err := st.In(ws).Insert(context.Background(), f); err != nil {
+		t.Fatal(err)
+	}
+	release := make(chan struct{})
+	held := st.faults.arm(fault{op: "get", table: "files", times: 1, hold: release,
+		match: func(_ map[string]any, where []store.Cond) bool { return whereHas(where, "id", f.ID) }})
+	answered := make(chan int, 1)
+	go func() {
+		req, _ := http.NewRequest(http.MethodPatch, s.url+w+"/files/"+f.ID+"?offset=4", nil)
+		req.Header.Set("Authorization", "Bearer "+run.Claim.Token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			answered <- 0
+			return
+		}
+		resp.Body.Close()
+		answered <- resp.StatusCode
+	}()
+	eventually(t, "the request to be under way", func() bool { return held() == 1 })
+	s.call(t, nil, computer, "POST", w+"/runner/runs/"+run.Claim.Run.ID+"/end",
+		M{"id": id.New(), "claim_id": run.Claim.Run.ClaimID, "state": "failed", "reason": "program_error"}, 200, nil)
+	close(release)
+	if status := <-answered; status != 403 {
+		t.Fatalf("a request of a run that ended, finishing an upload, answered %d", status)
+	}
+	var after core.File
+	if err := st.In(ws).Get(context.Background(), &after, store.Eq("id", f.ID)); err != nil || after.Received != 4 || after.StorageKey != f.StorageKey {
+		t.Fatalf("the upload after a run that ended sent on: %+v %v", after, err)
+	}
+}

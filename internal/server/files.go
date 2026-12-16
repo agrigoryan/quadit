@@ -173,7 +173,8 @@ func (s *Server) handleUploadFile(x *c) error {
 	f := core.File{ID: fid, WorkspaceID: x.ws.ID, Name: up.name, ContentType: up.ctype, Size: size, SHA256: sum, State: core.FileUploading,
 		UploadedBy: x.member.UserID, CreatedAt: time.Now().UnixMilli()}
 	f.StorageKey = x.ws.ID + "/" + f.ID
-	if err := x.db.Insert(ctx, f); err != nil {
+	// A run's request reserves nothing once its run has ended (inRun).
+	if err := x.inRun(ctx, func(db store.DB) error { return db.Insert(ctx, f) }); err != nil {
 		if !errors.Is(err, store.ErrConflict) || q.Get("id") == "" {
 			return err
 		}
@@ -462,7 +463,7 @@ func (s *Server) finishUpload(ctx context.Context, x *c, f *core.File) error {
 		if errors.Is(err, blob.ErrNotFound) {
 			// Asking again does not bring a part back that is gone; one that
 			// cannot be read for now may, and is asked for again instead.
-			return s.startUploadOver(ctx, x.db, *f, "a part of this upload is no longer in file storage")
+			return s.startUploadOver(ctx, x, *f, "a part of this upload is no longer in file storage")
 		}
 		if err != nil {
 			return fmt.Errorf("file storage: %w", err)
@@ -474,7 +475,7 @@ func (s *Server) finishUpload(ctx context.Context, x *c, f *core.File) error {
 	if errors.Is(err, fs.ErrNotExist) {
 		// Received whole by another server, or kept on a disk since lost: no
 		// request here can finish it, and the caller cannot pick a server.
-		return s.startUploadOver(ctx, x.db, *f, "this upload's bytes are not kept on this server")
+		return s.startUploadOver(ctx, x, *f, "this upload's bytes are not kept on this server")
 	}
 	if err != nil {
 		return err
@@ -488,9 +489,9 @@ func (s *Server) finishUpload(ctx context.Context, x *c, f *core.File) error {
 	sum := hex.EncodeToString(h.Sum(nil))
 	switch {
 	case n != f.Size:
-		return s.startUploadOver(ctx, x.db, *f, fmt.Sprintf("the bytes kept add up to %d, not the %d the upload was started with", n, f.Size))
+		return s.startUploadOver(ctx, x, *f, fmt.Sprintf("the bytes kept add up to %d, not the %d the upload was started with", n, f.Size))
 	case f.SHA256 != "" && sum != f.SHA256:
-		return s.startUploadOver(ctx, x.db, *f, "the bytes received do not match the sha256 the upload was started with")
+		return s.startUploadOver(ctx, x, *f, "the bytes received do not match the sha256 the upload was started with")
 	}
 	sniffed, err := sniffType(io.NewSectionReader(in, 0, sniffSize))
 	if err != nil {
@@ -544,11 +545,16 @@ func (s *Server) finishUpload(ctx context.Context, x *c, f *core.File) error {
 // file the upload was started as (why says how), and refuses the request
 // with where to continue from: the start. The upload gets a new storage
 // key, which is what tells a request still storing the old start apart
-// from the new one (finishUpload).
-func (s *Server) startUploadOver(ctx context.Context, db store.DB, f core.File, why string) error {
+// from the new one (finishUpload). A run's request resets nothing once its
+// run has ended (inRun).
+func (s *Server) startUploadOver(ctx context.Context, x *c, f core.File, why string) error {
 	fresh := fmt.Sprintf("%s/%s-%s", f.WorkspaceID, f.ID, id.New())
-	changed, err := db.Update(ctx, "files", map[string]any{"received": 0, "parts": nil, "storage_key": fresh},
-		store.Eq("id", f.ID), store.Eq("state", core.FileUploading), store.Eq("storage_key", f.StorageKey), store.Eq("received", f.Received))
+	var changed int64
+	err := x.inRun(ctx, func(db store.DB) (err error) {
+		changed, err = db.Update(ctx, "files", map[string]any{"received": 0, "parts": nil, "storage_key": fresh},
+			store.Eq("id", f.ID), store.Eq("state", core.FileUploading), store.Eq("storage_key", f.StorageKey), store.Eq("received", f.Received))
+		return err
+	})
 	if err != nil {
 		return err
 	}
