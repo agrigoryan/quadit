@@ -84,6 +84,9 @@ type Computer struct {
 	Paused   bool     `json:"paused"`
 	Online   bool     `json:"online"`
 	Folders  []Folder `json:"folders"`
+	// Workspace is the workspace it is in, as a registration's answer
+	// says it beside the computer.
+	Workspace SetupWorkspace `json:"-"`
 }
 
 // Folder is a computer's folder for a project, as the server knows it:

@@ -26,7 +26,7 @@ func realComputer(t *testing.T, rs *realServer, machine string, projects ...stri
 	ctx := context.Background()
 	computer, err := srv.Register(ctx, Registration{MachineID: machine, Name: "Computer " + machine[:4], Version: "1.0.0-test",
 		Programs: []ProgramFound{{Program: "claude", Version: "2.1.331", SignedIn: true}, {Program: "codex", Version: "0.170.0", SignedIn: true}}})
-	if err != nil || computer.ID != computerID || !computer.Online {
+	if err != nil || computer.ID != computerID || !computer.Online || computer.Workspace.Slug != "games" || computer.Workspace.ID == "" {
 		t.Fatalf("registered %+v: %v", computer, err)
 	}
 	for _, project := range projects {

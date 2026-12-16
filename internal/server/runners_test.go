@@ -139,9 +139,17 @@ func TestAComputerRegistersAndKeepsItsFolders(t *testing.T) {
 		s.call(t, bea, "", "POST", w+"/runners", M{"name": "Desk"}, 201, &desk)
 		token := desk.Token
 
-		var reg struct{ Runner computerView }
+		var reg struct {
+			Runner    computerView
+			Workspace struct{ ID, Slug, Name string }
+		}
 		s.call(t, nil, token, "PUT", w+"/runner", registration("0123456789abcdef"), 200, &reg)
 		r := reg.Runner
+		// The workspace a computer's token is in, which it can learn no
+		// other way (quadit runner join writes it down).
+		if ws := reg.Workspace; ws.ID == "" || ws.Slug != "games" || ws.Name != "Games" {
+			t.Fatalf("the computer's workspace: %+v", ws)
+		}
 		if !r.Online || r.SeenAt == 0 || r.Version != "0.13.0" || r.Name != "Desk" || len(r.Programs) != 2 || !r.Programs[0].SignedIn || r.Programs[1].SignedIn {
 			t.Fatalf("the registered computer: %+v", r)
 		}

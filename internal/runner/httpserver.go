@@ -195,20 +195,22 @@ func judge(code int, status, reason, message string) error {
 
 func (s *httpServer) Register(ctx context.Context, r Registration) (Computer, error) {
 	var out struct {
-		Runner *Computer `json:"runner"`
+		Runner    *Computer      `json:"runner"`
+		Workspace SetupWorkspace `json:"workspace"`
 	}
 	err := s.call(ctx, s.within, http.MethodPut, "", nil, r, func(raw []byte) error {
 		if err := decodeAnswer(raw, &out); err != nil {
 			return err
 		}
-		if out.Runner == nil || out.Runner.ID == "" {
-			return errors.New(`no "runner" with its id`)
+		if out.Runner == nil || out.Runner.ID == "" || out.Workspace.ID == "" {
+			return errors.New(`no "runner" with its id, or no "workspace" with its id`)
 		}
 		return nil
 	})
 	if err != nil {
 		return Computer{}, err
 	}
+	out.Runner.Workspace = out.Workspace
 	return *out.Runner, nil
 }
 

@@ -56,7 +56,7 @@ func answer(status int, body string) func(w http.ResponseWriter) {
 func TestTheHTTPServerCallsTheComputersOwnRoutes(t *testing.T) {
 	const base = "/api/v1/w/-/runner"
 	srv, requests := testHTTP(t, map[string]func(http.ResponseWriter){
-		"PUT " + base:                  answer(200, `{"runner":{"id":"c1","name":"Mac","parallel":3,"paused":false,"folders":[{"project_id":"p1","project_key":"SVA","label":"~/game","mode":"in_place"}]}}`),
+		"PUT " + base:                  answer(200, `{"runner":{"id":"c1","name":"Mac","parallel":3,"paused":false,"folders":[{"project_id":"p1","project_key":"SVA","label":"~/game","mode":"in_place"}]},"workspace":{"id":"w1","slug":"acme","name":"Acme"}}`),
 		"PUT " + base + "/folders/SVA": answer(200, `{"folder":{"project_id":"p1","project_key":"SVA","label":"~/game","mode":"in_place"}}`),
 		"POST " + base + "/claim": answer(200, `{"claim":{"run":{"id":"r1","attempt":1,"claim_id":"k1","claimed_until":1,"lease_ms":45000,"accept_ms":600000},"token":"qrun_x","agent":{"handle":"builder","program":"claude"},
 			"task":{"key":"SVA-1","project":"SVA","project_id":"p1"},"folder":"~/game","asked_by":"bea","conversation":{"native_session":"s1","resume":true},"items":[{"id":"i1","seq":4,"type":"comment","author":"bea","text":"go"}],"items_left":3}}`),
@@ -65,7 +65,7 @@ func TestTheHTTPServerCallsTheComputersOwnRoutes(t *testing.T) {
 	})
 	ctx := t.Context()
 	c, err := srv.Register(ctx, Registration{MachineID: "3f9c0a7d5e21b864", Version: "1.0", Programs: []ProgramFound{{Program: "claude", Version: "2.1", SignedIn: true, path: "/secret/path"}}})
-	if err != nil || c.ID != "c1" || c.Parallel != 3 || len(c.Folders) != 1 || c.Folders[0].ProjectKey != "SVA" {
+	if err != nil || c.ID != "c1" || c.Parallel != 3 || len(c.Folders) != 1 || c.Folders[0].ProjectKey != "SVA" || c.Workspace != (SetupWorkspace{ID: "w1", Slug: "acme", Name: "Acme"}) {
 		t.Fatalf("registered %+v, %v", c, err)
 	}
 	if f, err := srv.SetFolder(ctx, "SVA", "~/game"); err != nil || f.ProjectID != "p1" {
