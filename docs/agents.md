@@ -87,7 +87,7 @@ The program finds `quadit` set up for its run. It reaches only what the person t
 - the program's account there is held after a usage limit, until a given time;
 - the computer is running as many runs as it takes at once, or another run works in the folder.
 
-A computer stops a program whose run got no renewal from the server for five minutes. The server keeps such a run ten minutes before it gives it up, so that two programs never work on one task.
+An agent has at most one open run on a task, and a folder on a computer takes one run at a time; two different agents can work on one task at once. A claim holds 45 seconds unless its computer renews it. A run whose program is working is kept ten minutes past its claim before it ends interrupted, while the computer stops a program whose run got no renewal for five minutes: the program has stopped before the run is given up. A run claimed whose program has not started goes back to the queue when its claim lapses, and fails to start after its third claim.
 
 ### What is gone
 
