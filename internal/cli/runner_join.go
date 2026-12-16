@@ -82,14 +82,17 @@ func readJoining(in io.Reader) (joining, error) {
 	return j, nil
 }
 
-// serverURL is the server's address as a setup keeps it: http or https,
-// a host, nothing after the path, no trailing slash.
+// serverURL is the server's address as a setup keeps it: http or https
+// (plain http as quadit login takes it, which checks no more), a real
+// host and nothing else: no user, no path, no query (an empty one among
+// them), no fragment.
 func serverURL(raw string) (string, error) {
-	u, err := url.Parse(strings.TrimRight(raw, "/"))
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || u.Opaque != "" ||
+		(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(raw, "#") {
 		return "", fmt.Errorf("%s is not a server's address: give it as https://quadit.example", raw)
 	}
-	return u.String(), nil
+	return u.Scheme + "://" + u.Host, nil
 }
 
 // join sets this computer up as the computer given on standard input:

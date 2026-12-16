@@ -89,7 +89,9 @@ func TestJoinReadsOneComputerAndNothingElse(t *testing.T) {
 		}
 	}
 	for raw, want := range map[string]string{"https://q.example/": "https://q.example", "http://localhost:4790": "http://localhost:4790",
-		"q.example": "", "ftp://q.example": "", "https://u:p@q.example": "", "https://q.example/?a=1": ""} {
+		"http://q.example": "http://q.example", "https://q.example": "https://q.example",
+		"q.example": "", "ftp://q.example": "", "https://u:p@q.example": "", "https://q.example/?a=1": "", "https://q.example?": "",
+		"https://q.example/quadit": "", "https://q.example/#x": "", "https://q.example#": "", "https://:443": "", "https://": "", "https:q.example": ""} {
 		if got, err := serverURL(raw); got != want || (err == nil) != (want != "") {
 			t.Errorf("server %q: %q %v", raw, got, err)
 		}
