@@ -7,7 +7,9 @@
 //     the row structs of package core (rows.go). The app does not use it:
 //     web/src/types/rows.check.ts holds the hand-written wire types to it;
 //   - web/src/i18n/en/push.gen.ts, what a notification outside the app says
-//     an inbox item is, from core.NoteHeadlines (push.go).
+//     an inbox item is, from core.NoteHeadlines (push.go);
+//   - web/src/types/runs.gen.ts, every word the server can say of a run: its
+//     states, reasons and outlooks (runs.go).
 //
 // Run it after changing a change's arguments or a row:
 //
@@ -35,6 +37,7 @@ var files = map[string]func() string{
 	"web/src/types/changes.gen.ts": changesSource,
 	"web/src/types/rows.gen.ts":    rowsSource,
 	"web/src/i18n/en/push.gen.ts":  pushSource,
+	"web/src/types/runs.gen.ts":    runsSource,
 }
 
 func main() {

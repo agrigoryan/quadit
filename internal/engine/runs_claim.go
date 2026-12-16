@@ -665,6 +665,10 @@ const (
 	OutlookTaskClosed = "task_closed" // the task is closed: addressing the agent starts nothing
 )
 
+// Outlooks are what an outlook says beside the reasons, every one: the web
+// app has words for each (cmd/webtypes writes them out for it).
+var Outlooks = []string{OutlookStarts, OutlookQueued, OutlookNone, OutlookTaskClosed}
+
 // RunOutlook says what would happen at now (ms) if someone addressed
 // agent on task t, for askedBy ("" for nobody: an agent outside any run),
 // an agent asking or not, by the wake rule's rows (decide) and the
