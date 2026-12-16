@@ -27,8 +27,9 @@ The other commands, as `quadit help runner` lists them:
 | --- | --- |
 | `quadit runner add PROJECT FOLDER` | the folder an agent works in for PROJECT's tasks; the first add (or serve) adds this computer to your workspace, with your login |
 | `quadit runner remove PROJECT` | no folder for PROJECT here any more (the folder itself is left) |
-| `quadit runner serve [--name NAME]` | serve until stopped; exit code 3 when another runner serves this computer already |
-| `quadit runner status` | this computer: online, paused, its folders, the programs found and whether they are signed in, the runs open now |
+| `quadit runner join SERVER --workspace SLUG` | set this computer up as a computer already made for it in that workspace (the desktop app makes one), with no login here: it reads `{"computer": ID, "name": NAME, "token": TOKEN}` on standard input, never the token as an argument. It never replaces a setup of another server, workspace or computer (`quadit runner forget` first); the same computer again is no error |
+| `quadit runner serve [--name NAME] [--stop-on-stdin-close]` | serve until stopped. `--stop-on-stdin-close` stops it, as Ctrl-C does, once its standard input ends (how the desktop app stops it); without it standard input is never read. Exit code 0 when stopped as asked, 3 when another runner serves this computer already, 4 when the computer is no longer set up on the server (removed, or its token replaced), 1 for anything else |
+| `quadit runner status [--json]` | this computer: online, paused, its folders, the programs found and whether they are signed in, with a subscription or an API key, the runs open now. `--json` says only what is on this computer, with no server asked and no login needed |
 | `quadit runner pause` / `resume` | take no new runs (those running go on), and take them again |
 | `quadit runner clear RUN [CLAIM]` | drop the files of a run left closed (status shows it), once you looked at it: its folder opens again |
 | `quadit runner forget [--force]` | remove this computer from Quadit and from here; refused while runs are open, unless `--force` |
@@ -78,7 +79,7 @@ The program finds `quadit` set up for its run, with a token of the run's own, no
 
 ### When nothing happens
 
-`quadit runner status` on the computer says whether it is online or paused, its folders, the programs it found and whether each is signed in, and the runs open there. On the task, a queued run's line says why it waits, closest to starting last:
+`quadit runner status` on the computer says whether it is online or paused, its folders, the programs it found and whether each is signed in (with a subscription or an API key), and the runs open there. On the task, a queued run's line says why it waits, closest to starting last:
 
 - the agent is suspended or no longer in the workspace, has no program chosen, or nothing asks it for the run any more, or the person it is for may no longer give it work there (it then ends without starting, when a computer asks for work or the server's clock passes);
 - you have no computer set up, or none of yours has a folder for the project: tie one with `quadit runner add PROJECT FOLDER`;
@@ -88,7 +89,9 @@ The program finds `quadit` set up for its run, with a token of the run's own, no
 - the computer is running as many runs as it takes at once, or another run works in the folder;
 - every computer that could take it is offline: each is named, with when it was last seen.
 
-An agent has at most one open run on a task, and a folder on a computer takes one run at a time; two different agents can work on one task at once. A claim holds 45 seconds unless its computer renews it. A run whose program is working is kept ten minutes past its claim before it ends interrupted, while the computer stops a program whose run got no renewal for five minutes: the program has stopped before the run is given up. A run claimed whose program has not started goes back to the queue when its claim lapses, and fails to start after its third claim.
+An agent has at most one open run on a task, and a folder on a computer takes one run at a time; two different agents can work on one task at once. A claim holds 45 seconds unless its computer renews it (it does every 15 seconds). A run whose program is working is kept ten minutes past its claim before it ends interrupted, while the computer stops a program whose run got no renewal for five minutes: the program has stopped before the run is given up. A run claimed whose program has not taken its prompt goes back to the queue when its claim lapses, or ten minutes after the claim however renewed, and fails to start after its third claim. A run whose computer went silent after its program had already made changes in Quadit (with the run's own token) ends failed, interrupted, and is not started again by itself: a new start would not know what the first one did and could do it a second time, so look at what it did, then ask again.
+
+A run is handed at most 100 of the items that ask it for work: the one that caused it and the latest, each cut to 1,000 characters. The rest stay in the agent's inbox, and the run is told how many it was not handed.
 
 ### What is gone
 
