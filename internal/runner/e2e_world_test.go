@@ -10,6 +10,7 @@ package runner
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -190,7 +191,9 @@ func (c *e2eComputer) ended() error {
 // status.
 func (e *e2e) quadit(env []string, args ...string) (string, int) {
 	e.t.Helper()
-	cmd := exec.Command(filepath.Join(e.bin, "quadit"), args...)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute) // bounded, as no poll can
+	defer cancel()
+	cmd := exec.CommandContext(ctx, filepath.Join(e.bin, "quadit"), args...)
 	cmd.Env = append(e.env(), env...)
 	out, err := cmd.CombinedOutput()
 	if err != nil && cmd.ProcessState == nil {
@@ -266,11 +269,19 @@ func (e *e2e) ready(n int) {
 	})
 }
 
-// running is the programs of the starts given still running.
-func running(starts []fakeagent.Record) int {
+// running is the programs of the starts given still running: an ended
+// one not reaped yet is not; one that cannot be looked at fails the test,
+// never counts as ended.
+func running(t *testing.T, starts []fakeagent.Record) int {
+	t.Helper()
 	n := 0
 	for _, s := range starts {
-		if checkProcess(s.PID, s.Started) == processOurs {
+		start, ended, err := processInfo(s.PID)
+		switch {
+		case errors.Is(err, errNoProcess):
+		case err != nil:
+			t.Fatalf("whether program %d runs cannot be told: %v", s.PID, err)
+		case start == s.Started && !ended:
 			n++
 		}
 	}

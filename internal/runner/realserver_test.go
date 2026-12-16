@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -105,13 +104,10 @@ func startRealServer(t *testing.T) *realServer {
 		t.Fatal(err)
 	}
 	sealer, _ := auth.NewSealer([]byte("a test secret, long enough"))
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The listener the unstarted server made is the one it serves on: its
+	// address is known before the handler is.
 	hs := httptest.NewUnstartedServer(nil)
-	hs.Listener = listener
-	rs.url = "http://" + listener.Addr().String()
+	rs.url = "http://" + hs.Listener.Addr().String()
 	ctx, stop := context.WithCancel(context.Background())
 	srv := server.New(ctx, server.Config{DataDir: dir, BaseURL: rs.url, Version: "test", Clock: rs.now,
 		Log: slog.New(slog.DiscardHandler)}, testdb.SQLite(t), files, sealer)
@@ -167,6 +163,9 @@ func (ownPage) RoundTrip(r *http.Request) (*http.Response, error) {
 	return http.DefaultTransport.RoundTrip(r)
 }
 
+// testCallWithin bounds each call a test makes to the real server.
+const testCallWithin = 30 * time.Second
+
 // do sends a request (with token, or as the client hc is) and decodes the
 // answer, checking its status.
 func (rs *realServer) do(hc *http.Client, token, method, path string, body any, want int, out any) string {
@@ -176,7 +175,11 @@ func (rs *realServer) do(hc *http.Client, token, method, path string, body any, 
 		raw, _ := json.Marshal(body)
 		rd = bytes.NewReader(raw)
 	}
-	req, _ := http.NewRequest(method, rs.url+path, rd)
+	// Each call is bounded on its own: a poll's deadline cannot cut a
+	// call that hangs.
+	ctx, cancel := context.WithTimeout(context.Background(), testCallWithin)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, method, rs.url+path, rd)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

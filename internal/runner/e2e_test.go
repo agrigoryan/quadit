@@ -126,7 +126,7 @@ func TestE2EAStopEndsTheRunStoppedWithNoReplyAndFreesTheFolder(t *testing.T) {
 	if page := e.rs.page(key); len(page.Comments) != 0 || len(page.Runs) != 1 {
 		t.Fatalf("after the stop: %+v", page)
 	}
-	if running(e.starts()) != 0 {
+	if running(t, e.starts()) != 0 {
 		t.Fatal("the program still runs")
 	}
 	other := e.rs.task("SVA", "Test it")
@@ -199,7 +199,7 @@ func TestE2ETwoRunsShareNoFolderButTwoFoldersWorkAtOnce(t *testing.T) {
 	c, d := e.rs.task("SVA", "Three"), e.rs.task("GAM", "Four")
 	e.rs.assign(c, "builder")
 	e.rs.assign(d, "tester")
-	e.rs.waitFor("two programs at once", func() bool { return running(e.starts()) == 2 })
+	e.rs.waitFor("two programs at once", func() bool { return running(t, e.starts()) == 2 })
 	if starts := e.starts()[2:]; starts[0].Dir == starts[1].Dir {
 		t.Fatalf("two programs in %s", starts[0].Dir)
 	}
@@ -220,7 +220,7 @@ func TestE2EAComputerRemovedWhileARunWorksStopsItAndServe(t *testing.T) {
 	if err := mac.ended(); !errors.Is(err, ErrComputerGone) {
 		t.Fatalf("serve ended with %v", err)
 	}
-	if n := running(e.starts()); n != 0 {
+	if n := running(t, e.starts()); n != 0 {
 		t.Fatal("the program still runs")
 	}
 	// The command says what to do.
@@ -246,7 +246,7 @@ func TestE2EATaskMovedWhileItsRunWorksIsTakenAgainOnlyWithAFolderForItsProject(t
 	}
 
 	e.rs.waitFor("the run stopped", func() bool { return e.rs.page(newKey).Runs[0].State == StateStopped })
-	if n := running(e.starts()); n != 0 {
+	if n := running(t, e.starts()); n != 0 {
 		t.Fatal("the program still runs")
 	}
 	time.Sleep(3 * time.Second) // the SVA computer has no folder for GAM
@@ -276,7 +276,7 @@ func TestE2EARunnerKilledWhileAProgramRunsStopsTheSurvivorOnRestart(t *testing.T
 		t.Fatal(err)
 	}
 	first.ended(t)
-	if running(e.starts()) != 1 {
+	if running(t, e.starts()) != 1 {
 		t.Fatal("the program did not outlive its runner")
 	}
 
@@ -285,7 +285,7 @@ func TestE2EARunnerKilledWhileAProgramRunsStopsTheSurvivorOnRestart(t *testing.T
 		run := e.rs.runOf(key)
 		return run.State == StateFailed && run.Reason == ReasonInterrupted
 	})
-	if running(e.starts()[:1]) != 0 {
+	if running(t, e.starts()[:1]) != 0 {
 		t.Fatal("the survivor still runs")
 	}
 	next := e.rs.task("SVA", "Add goodbye to the readme")

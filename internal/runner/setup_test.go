@@ -59,8 +59,9 @@ func TestARunIsMatchedToItsFolderByTheProjectsIDAndOnlyThatVeryFolder(t *testing
 	disagree := w.claim("SVA-13")
 	disagree.FolderLabel = "~/elsewhere"
 	labels := w.srv.request(disagree)
-	// The folder for GAM is replaced by another of the same name.
-	if err := os.Remove(w.folders["GAM"]); err != nil {
+	// The folder for GAM is replaced by another of the same name: the old
+	// one renamed aside, so the new one cannot get its identity back.
+	if err := os.Rename(w.folders["GAM"], w.folders["GAM"]+"-old"); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Mkdir(w.folders["GAM"], 0o700); err != nil {

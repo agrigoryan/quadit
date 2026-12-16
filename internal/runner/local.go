@@ -377,11 +377,11 @@ func writeJSONFile(path string, v any) error {
 }
 
 // writeFault, for tests, makes a write fail where it says so.
-var writeFault atomic.Pointer[func(path string) bool]
+var writeFault atomic.Pointer[func(path string, data []byte) bool]
 
 // writeFile writes a file of the runner's whole, its folder made first.
 func writeFile(path string, data []byte) error {
-	if fault := writeFault.Load(); fault != nil && (*fault)(path) {
+	if fault := writeFault.Load(); fault != nil && (*fault)(path, data) {
 		return errors.New("the write failed (a test's fault)")
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {

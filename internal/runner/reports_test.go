@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -282,8 +284,21 @@ func TestAnEndDoneThatRacedAStopIsSentAgainStoppedAndStepsAfterTheStopAreDropped
 // failWrites makes the runner's writes of files fail while fail says so.
 func failWrites(t *testing.T, fail func(path string) bool) {
 	t.Helper()
+	failWritesOf(t, func(path string, _ []byte) bool { return fail(path) })
+}
+
+// failWritesOf is failWrites, told what is written too.
+func failWritesOf(t *testing.T, fail func(path string, data []byte) bool) {
+	t.Helper()
 	writeFault.Store(&fail)
 	t.Cleanup(func() { writeFault.Store(nil) })
+}
+
+// heldRecord is whether data is a run's record naming its program, held
+// (a positive pid and its start): the write a held launcher waits on.
+func heldRecord(path string, data []byte) bool {
+	var rec runRecord
+	return filepath.Base(path) == recordName && json.Unmarshal(data, &rec) == nil && rec.PID > 1 && rec.Started != ""
 }
 
 func TestAnAcceptNotWrittenDownIsNotSent(t *testing.T) {
@@ -391,12 +406,14 @@ func TestTheSameClaimHandedOutTwiceIsWorkedOnce(t *testing.T) {
 func TestAStopWhileTheProgramIsWrittenDownLetsNothingRun(t *testing.T) {
 	w := newWorld(t, "claude", working)
 	run := w.srv.request(w.claim("SVA-12"))
-	var writes atomic.Int32
-	failWrites(t, func(path string) bool {
-		if filepath.Base(path) == recordName && writes.Add(1) == 4 { // the program's pid, held
-			w.srv.askStop(run)
-			eventually(t, "the stop heard", func() bool { return slices.Contains(w.srv.callsSoFar(), "watch "+run) })
-			time.Sleep(200 * time.Millisecond)
+	var once sync.Once
+	failWritesOf(t, func(path string, data []byte) bool {
+		if heldRecord(path, data) { // the program's pid, held: its launcher exists
+			once.Do(func() {
+				w.srv.askStop(run)
+				eventually(t, "the stop answered", func() bool { return slices.Contains(w.srv.callsSoFar(), "stop answered "+run) })
+				time.Sleep(100 * time.Millisecond) // from the answer to the run's stop asked
+			})
 		}
 		return false
 	})
@@ -414,8 +431,8 @@ func TestAStopWhileTheProgramIsWrittenDownLetsNothingRun(t *testing.T) {
 func TestAProgramThatCannotBeWrittenDownIsLetGoOfUnrun(t *testing.T) {
 	w := newWorld(t, "claude", working)
 	run := w.srv.request(w.claim("SVA-12"))
-	var writes atomic.Int32
-	failWrites(t, func(path string) bool { return filepath.Base(path) == recordName && writes.Add(1) == 4 })
+	var held atomic.Bool
+	failWritesOf(t, func(path string, data []byte) bool { return heldRecord(path, data) && !held.Swap(true) })
 	w.serve()
 	end := w.srv.waitEnd(t, run)
 	if end.State != StateFailed || end.Reason != ReasonStartFailed || len(w.starts()) != 0 {

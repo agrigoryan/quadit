@@ -377,17 +377,24 @@ func (f *fakeServer) Watch(ctx context.Context, run, claim string, wait time.Dur
 			return Watched{}, err
 		}
 		r, err := f.runOf(run, claim)
+		// What is answered is read while the lock is held.
 		if r != nil && err != nil {
+			w := Watched{State: r.state, Stop: r.stop, Ended: true}
+			if r.stop {
+				f.calls = append(f.calls, "stop answered "+run)
+			}
 			f.mu.Unlock()
-			return Watched{State: r.state, Stop: r.stop, Ended: true}, nil
+			return w, nil
 		}
 		if err != nil {
 			f.mu.Unlock()
 			return Watched{}, err
 		}
 		if r.stop {
+			w := Watched{State: r.state, Stop: true}
+			f.calls = append(f.calls, "stop answered "+run)
 			f.mu.Unlock()
-			return Watched{State: r.state, Stop: true}, nil
+			return w, nil
 		}
 		changed := f.changed
 		f.mu.Unlock()

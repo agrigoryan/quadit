@@ -37,6 +37,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -122,14 +123,35 @@ func Main(start func(pid int) (string, error)) bool {
 	case "claude", "codex":
 		os.Exit(run(which, os.Args[1:]))
 	case sleeper:
+		ready()
 		time.Sleep(10 * time.Minute)
 		os.Exit(0)
 	case stubborn:
 		signal.Ignore(os.Interrupt, syscall.SIGTERM)
+		ready() // only once the signals are passed over
 		time.Sleep(10 * time.Minute)
 		os.Exit(0)
 	}
 	return false
+}
+
+// ready tells the program that started a child (fd 3) that the child is
+// set up. On Windows, where no file is passed so, nothing is said.
+func ready() {
+	if runtime.GOOS == "windows" {
+		return
+	}
+	if f := os.NewFile(3, "ready"); f != nil {
+		_, _ = f.Write([]byte{1})
+		f.Close()
+	}
+}
+
+// childReady waits, ten seconds at most, for the child to say it is set up.
+func childReady(r *os.File) {
+	_ = r.SetReadDeadline(time.Now().Add(10 * time.Second))
+	_, _ = r.Read(make([]byte, 1))
+	r.Close()
 }
 
 func run(which string, args []string) int {
@@ -196,9 +218,15 @@ func run(which string, args []string) int {
 		case step.SleepMS > 0:
 			time.Sleep(time.Duration(step.SleepMS) * time.Millisecond)
 		case step.WaitFor != "":
-			for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			// A barrier never reached fails the program loudly: the test
+			// it was for tests nothing past it.
+			for deadline := time.Now().Add(time.Minute); ; time.Sleep(10 * time.Millisecond) {
 				if _, err := os.Stat(step.WaitFor); err == nil {
 					break
+				}
+				if time.Now().After(deadline) {
+					fmt.Fprintln(os.Stderr, "fakeagent: the barrier "+step.WaitFor+" was not reached within a minute")
+					os.Exit(98)
 				}
 			}
 		case step.UntilSignal != nil:
@@ -236,8 +264,25 @@ func run(which string, args []string) int {
 				child.Env = append(os.Environ(), "FAKEAGENT="+stubborn)
 			}
 			child.Stdin, child.Stdout = os.Stdin, os.Stdout
-			if child.Start() == nil {
+			var readyRead *os.File
+			if runtime.GOOS != "windows" { // no file but the three is passed on Windows
+				r, w, err := os.Pipe()
+				if err != nil {
+					break
+				}
+				readyRead, child.ExtraFiles = r, []*os.File{w}
+			}
+			err = child.Start()
+			for _, w := range child.ExtraFiles {
+				w.Close()
+			}
+			if err == nil {
+				if readyRead != nil {
+					childReady(readyRead) // the record says a child set up, not one starting
+				}
 				record(Record{Child: child.Process.Pid, ChildStarted: started(child.Process.Pid), Start: start})
+			} else if readyRead != nil {
+				readyRead.Close()
 			}
 		case step.Touch != "":
 			path := fill.Replace(step.Touch)
@@ -252,9 +297,11 @@ func run(which string, args []string) int {
 			for i, a := range step.Quadit {
 				args[i] = strings.ReplaceAll(a, "{key}", taskKey(string(prompt)))
 			}
-			cmd := exec.CommandContext(context.Background(), "quadit", args...)
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			cmd := exec.CommandContext(ctx, "quadit", args...)
 			cmd.Env = withoutFake(os.Environ())
 			said, err := cmd.CombinedOutput()
+			cancel()
 			exit := 0
 			if err != nil {
 				exit = -1
