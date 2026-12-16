@@ -32,3 +32,26 @@ func TestRestoreMeansTwoThings(t *testing.T) {
 		}
 	}
 }
+
+// Inside a run the install's commands are refused at the top of the
+// binary; a task restored from the trash is the client's, and is not.
+func TestTheInstallSideIsToldApart(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, c := range []struct {
+		args    []string
+		install bool
+	}{
+		{[]string{"serve"}, true},
+		{[]string{"admin", "token"}, true},
+		{[]string{"backup"}, true},
+		{[]string{"upgrade"}, true},
+		{[]string{"restore", "backup.tar.gz"}, true},
+		{[]string{"restore", "SVA-12"}, false},
+		{[]string{"show", "SVA-12"}, false},
+		{[]string{"version"}, false},
+	} {
+		if got := installSide(c.args); got != c.install {
+			t.Errorf("%v: install side = %v, want %v", c.args, got, c.install)
+		}
+	}
+}

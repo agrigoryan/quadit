@@ -19,6 +19,9 @@ import (
 // of it as it was; with --undo it puts that copy back. Starting the server
 // does the first by itself; the command is for doing it as a step of its own.
 func Upgrade(args []string, version string) int {
+	if refusedInRun("upgrade") {
+		return 2
+	}
 	var o Options
 	fs := flag.NewFlagSet("upgrade", flag.ExitOnError)
 	o.registerFlags(fs)

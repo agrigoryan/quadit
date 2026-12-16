@@ -232,6 +232,10 @@ What this run's quadit reaches
     when it ends, a call with its token is refused.
   - Your agent's work and no more: signing in, tokens, computers and administration are closed
     to it, and it sets what is watched for your agent alone.
+  - quadit refuses here the install's commands (serve, admin, backup, restore from a file,
+    upgrade) and the person's own setup (login, logout, use, runner). That guards against an
+    accident, not against you: your program runs as the person, with their rights on this
+    computer.
 
 More: quadit help (every command), quadit skill (the skill, with examples).
 `

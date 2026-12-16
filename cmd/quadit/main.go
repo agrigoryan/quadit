@@ -9,6 +9,7 @@ import (
 
 	"github.com/agrigoryan/quadit/internal/app"
 	"github.com/agrigoryan/quadit/internal/cli"
+	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/runner"
 )
@@ -21,6 +22,10 @@ var version = "dev"
 func main() {
 	runner.Launch() // a program a runner starts, held until it is written down
 	args := os.Args[1:]
+	if len(args) > 0 && core.InsideRun() && installSide(args) {
+		fmt.Fprintln(os.Stderr, core.NotInRun(args[0]))
+		os.Exit(2)
+	}
 	if len(args) > 0 {
 		switch args[0] {
 		case "serve":
@@ -37,6 +42,18 @@ func main() {
 	}
 	cli.Version = version
 	os.Exit(cli.Run(args, os.Stdout, os.Stderr))
+}
+
+// installSide is whether args name a command of the install's (the
+// server, admin, a backup, a restore from a file, an upgrade): refused
+// inside a run, first of all.
+func installSide(args []string) bool {
+	switch args[0] {
+	case "serve", "admin":
+		return true
+	}
+	_, ok := app.Commands[args[0]]
+	return ok && !restoresTask(args)
 }
 
 // taskKey is the shape of a task key (SVA-12).

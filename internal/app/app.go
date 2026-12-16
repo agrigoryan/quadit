@@ -67,6 +67,16 @@ type Options struct {
 	BaseURL string // the address people reach the server at
 }
 
+// refusedInRun refuses an install's command inside a run (core.InsideRun),
+// before anything is read: it says so, and reports it.
+func refusedInRun(cmd string) bool {
+	if !core.InsideRun() {
+		return false
+	}
+	fmt.Fprintln(os.Stderr, core.NotInRun(cmd))
+	return true
+}
+
 // envOr is the environment variable name, or def when it is empty.
 func envOr(name, def string) string {
 	if v := os.Getenv(name); v != "" {
@@ -236,6 +246,9 @@ func (o *Options) ownTempFolder() error {
 
 // Serve runs the server until it is told to stop.
 func Serve(args []string, version string) int {
+	if refusedInRun("serve") {
+		return 2
+	}
 	run := &serveRun{}
 	run.parse(args)
 	o := &run.o
@@ -627,6 +640,9 @@ all take --data and --db like "quadit serve".
 
 // Admin runs a command against the database directly.
 func Admin(args []string, _ string) int {
+	if refusedInRun("admin") {
+		return 2
+	}
 	if len(args) == 0 {
 		fmt.Print(adminHelp)
 		return 0

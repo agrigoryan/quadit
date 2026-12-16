@@ -45,6 +45,9 @@ everything else, and those secrets must then be set again.
 
 // Backup writes an archive of the install, or verifies one.
 func Backup(args []string, version string) int {
+	if refusedInRun("backup") {
+		return 2
+	}
 	if len(args) > 0 && args[0] == "verify" {
 		return verifyBackup(args[1:])
 	}
@@ -199,6 +202,9 @@ func parseRestoreArgs(args []string) restoreArgs {
 // Restore loads an archive: all of it into an empty install, or one task
 // or page into a running one.
 func Restore(args []string, _ string) int {
+	if refusedInRun("restore") {
+		return 2
+	}
 	ra := parseRestoreArgs(args)
 	if ra.file == "" {
 		fmt.Fprint(os.Stderr, backupHelp)

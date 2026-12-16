@@ -34,6 +34,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/plainjson"
 )
 
@@ -42,10 +43,8 @@ import (
 // file is read or written.
 var personsOwn = []string{"login", "logout", "use", "runner"}
 
-// insideRun reports whether this quadit works for a run: QUADIT_RUN alone
-// says so. A person's shell with QUADIT_URL and QUADIT_TOKEN exported is
-// not a run.
-func insideRun() bool { return os.Getenv("QUADIT_RUN") != "" }
+// insideRun reports whether this quadit works for a run (core.InsideRun).
+func insideRun() bool { return core.InsideRun() }
 
 // Run runs a client command and returns the process exit code. It is the
 // client's main: the context its requests run under starts here.
@@ -58,7 +57,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	}
 	cmd, rest := rest[0], rest[1:]
 	if (slices.Contains(personsOwn, cmd) || cmd == "skill" && len(rest) > 0) && insideRun() {
-		fmt.Fprintf(stderr, "quadit %s is not available inside a run\n", cmd)
+		fmt.Fprintln(stderr, core.NotInRun(cmd))
 		return 2
 	}
 	switch cmd {
