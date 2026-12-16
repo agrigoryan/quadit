@@ -18,7 +18,7 @@ func TestACapSaysWhenItLifts(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		w := newWorld(t, st)
-		w.withClock()
+		k := w.withClock()
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		mia := w.person("mia")
 		alpha := w.agent("alpha")
@@ -39,11 +39,11 @@ func TestACapSaysWhenItLifts(t *testing.T) {
 			t.Fatal(err)
 		}
 		r := w.runsOf(beta)
-		if last := r[len(r)-1]; last.Reason != core.RunCapped || last.ResetsAt != now-4000+hour {
-			t.Fatalf("past the cap on the task: %+v, want it to lift at %d", last, now-4000+hour)
+		if last := r[len(r)-1]; last.Reason != core.RunCapped || last.ResetsAt != now-4000+hour+1 {
+			t.Fatalf("past the cap on the task: %+v, want it to lift at %d", last, now-4000+hour+1)
 		}
 		o, err := engine.RunOutlook(w.ctx(), w.db(), w.member(beta), mia, true, w.task("SVA-1"), w.e.Now())
-		if err != nil || o.Outlook != core.RunCapped || o.Until != now-4000+hour {
+		if err != nil || o.Outlook != core.RunCapped || o.Until != now-4000+hour+1 {
 			t.Fatalf("the outlook past the cap: %+v, %v", o, err)
 		}
 
@@ -53,8 +53,21 @@ func TestACapSaysWhenItLifts(t *testing.T) {
 			t.Fatal(err)
 		}
 		r = w.runsOf(gamma)
-		if last := r[len(r)-1]; last.Reason != core.RunCapped || last.ResetsAt != now-12000+hour {
-			t.Fatalf("past the agent's cap: %+v, want it to lift at %d", last, now-12000+hour)
+		if last := r[len(r)-1]; last.Reason != core.RunCapped || last.ResetsAt != now-12000+hour+1 {
+			t.Fatalf("past the agent's cap: %+v, want it to lift at %d", last, now-12000+hour+1)
+		}
+
+		// A millisecond before the time said, the cap on the task still
+		// holds; at the time said, an agent's words start beta.
+		k.pass(time.Duration(now-4000+hour-w.e.Now()) * time.Millisecond)
+		o, err = engine.RunOutlook(w.ctx(), w.db(), w.member(beta), mia, true, w.task("SVA-1"), w.e.Now())
+		if err != nil || o.Outlook != core.RunCapped {
+			t.Fatalf("a millisecond before the cap lifts: %+v, %v", o, err)
+		}
+		k.pass(time.Millisecond)
+		o, err = engine.RunOutlook(w.ctx(), w.db(), w.member(beta), mia, true, w.task("SVA-1"), w.e.Now())
+		if err != nil || o.Outlook == core.RunCapped {
+			t.Fatalf("at the time the cap lifts: %+v, %v", o, err)
 		}
 	})
 }

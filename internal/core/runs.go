@@ -161,7 +161,8 @@ type Run struct {
 	StopRequestedAt int64  `json:"stop_requested_at,omitempty" db:"stop_requested_at,null"`
 	StopRequestedBy string `json:"stop_requested_by,omitempty" db:"stop_requested_by,null"`
 	// ResetsAt is when a limit lifts: for usage_limit, when the program said
-	// its limit resets; for run_cap, when an agent may start it again.
+	// its limit resets; for run_cap, when the hourly cap lifts (no_progress
+	// may still refuse an agent then).
 	ResetsAt int64 `json:"resets_at,omitempty" db:"resets_at,null"`
 	// MachineName is the computer's name, what "waits for Maya's laptop"
 	// says; the folder's label is its owner's business, shown with the

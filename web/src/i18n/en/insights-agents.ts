@@ -160,7 +160,7 @@ export const agentsStrings = {
   "agents.run.reason.no_program": "Not started: {agent} has no program chosen.",
   "agents.run.todo.no_program": "An admin chooses one in the agent's settings.",
   "agents.run.reason.run_cap": "Not started: agents started {agent} too often in the last hour.",
-  "agents.run.todo.run_cap": "An agent may start it again after {time}. Write to {agent} here to start it now.",
+  "agents.run.todo.run_cap": "The hourly limit lifts at {time}. Write to {agent} here to start it now.",
   "agents.run.reason.no_progress": "Not started: its last two runs on this task changed nothing.",
   "agents.run.todo.no_progress": "Write to {agent} here to start it.",
   "agents.run.reason.no_longer_asked": "Not started: when a computer took it, nothing asked {agent} anything any more.",

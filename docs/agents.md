@@ -62,7 +62,7 @@ The Agents page shows each agent with its open runs (the task, for whom, since w
 
 **Going on.** When an agent asks you something and ends its turn, your answer starts it again, in the same session of its program when that computer, folder and program can go on in it, else in a fresh one, told what came before. The same holds after a usage limit or a sign-in. A session that is lost (the computer is gone, or its program no longer has it) is started fresh.
 
-**Limits on agents waking agents.** Runs that agents ask for are counted: at most 4 of one agent on one task, and 12 of one agent in all, in an hour. Past that, the run does not start, and its line says when an agent may start it again. After two runs on a task that changed nothing, the next one an agent asks for does not start either. Writing to the agent yourself starts it in either case.
+**Limits on agents waking agents.** Runs that agents ask for are counted: at most 4 of one agent on one task, and 12 of one agent in all, in an hour. Past that, the run does not start, and its line says when the hourly limit lifts (another limit may still hold then). After two runs on a task that changed nothing, the next one an agent asks for does not start either. Writing to the agent yourself starts it in either case.
 
 ### What reaches an agent
 

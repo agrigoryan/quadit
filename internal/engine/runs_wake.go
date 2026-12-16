@@ -157,8 +157,10 @@ func (r runReads) capReached(conv core.Conversation) (verdict, error) {
 		if err := r.db.List(r.ctx, &nth, store.Q{Where: limit.where, Order: "-requested_at,id", Offset: limit.most - 1, Limit: 1}); err != nil {
 			return verdict{}, err
 		}
+		// The window counts a run requested exactly capWindow ago: the cap
+		// lifts a millisecond after.
 		if len(nth) == 1 {
-			lifts = max(lifts, nth[0].RequestedAt+capWindow.Milliseconds())
+			lifts = max(lifts, nth[0].RequestedAt+capWindow.Milliseconds()+1)
 		}
 	}
 	if lifts != 0 {

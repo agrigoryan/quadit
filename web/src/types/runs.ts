@@ -48,7 +48,7 @@ export type Run = {
   ended_at?: number;
   stop_requested_at?: number;
   stop_requested_by?: string;
-  /** When a limit lifts: for a usage limit, when the program said it resets; for run_cap, when an agent may start it again. */
+  /** When a limit lifts: for a usage limit, when the program said it resets; for run_cap, when the hourly limit lifts. */
   resets_at?: number;
   /** The name of the computer that took it. */
   machine_name?: string;
