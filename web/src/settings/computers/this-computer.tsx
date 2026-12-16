@@ -8,11 +8,13 @@ import { errorMessage } from "@/data/api";
 import { useCan } from "@/data/access";
 import { useMe, useMember, useProjects } from "@/data/selectors";
 import { t } from "@/lib/i18n";
-import { useChangeComputer, useComputers } from "@/settings/computers/data";
+import { useComputers } from "@/settings/computers/data";
 import {
   ComputerError,
   inDesktopApp,
+  useChangingThisComputer,
   useComputerActions,
+  usePauseThisComputer,
   useProbeOnOpen,
   useSetUpThisComputer,
   useThisComputer,
@@ -52,18 +54,23 @@ export function ThisComputerCard() {
   return <ThisComputer />;
 }
 
+/** Runs one of the card's changes, its failure shown on the card; gives the handler for a button. */
+type Doing = (request: () => Promise<unknown>) => () => void;
+
 function ThisComputer() {
   const status = useThisComputer();
-  const [error, setError] = useState("");
+  // The last change's failure: kept here, above the card's branches, so it outlives one that a change or a poll
+  // swaps for another (moved here, removed, set up again).
+  const [failure, setFailure] = useState<unknown>(null);
   useProbeOnOpen();
 
-  /** Runs a request to the app, showing its refusal. */
-  const doing = (request: () => Promise<unknown>) => () => {
-    setError("");
-    request().catch((err: unknown) => setError(errorMessage(err)));
+  const doing: Doing = (request) => () => {
+    setFailure(null);
+    request().catch((err: unknown) => setFailure(err));
   };
 
   const shown = status.data;
+  const oldRemoved = failure instanceof ComputerError && failure.failure === "old_removed";
   return (
     <Card className="flex flex-col gap-3">
       <h3 className="text-sm font-semibold">{t("thisComputer.title")}</h3>
@@ -72,17 +79,28 @@ function ThisComputer() {
       ) : shown.status.for === "here" ? (
         <HereCard status={shown.status} kept={shown.kept} doing={doing} />
       ) : (
-        <NotHere status={shown.status} kept={shown.kept} />
+        <NotHere status={shown.status} kept={shown.kept} doing={doing} again={oldRemoved} />
       )}
-      <FormAlert>{error}</FormAlert>
+      <FormAlert>{failure ? errorMessage(failure) : ""}</FormAlert>
     </Card>
   );
 }
 
-/** Not set up for this workspace: set it up, or move it here from where it is. */
-function NotHere({ status, kept }: { status: Exclude<ComputerStatus, { for: "here" }>; kept: boolean }) {
+/** Not set up for this workspace: set it up (again, after a move that removed the old setup), or move it here. */
+function NotHere({
+  status,
+  kept,
+  doing,
+  again,
+}: {
+  status: Exclude<ComputerStatus, { for: "here" }>;
+  kept: boolean;
+  doing: Doing;
+  again: boolean;
+}) {
   const can = useCan();
   const setUp = useSetUpThisComputer();
+  const busy = useChangingThisComputer();
   const words =
     status.for === "none"
       ? t(can.write ? "thisComputer.none" : "thisComputer.noneReadOnly")
@@ -95,36 +113,28 @@ function NotHere({ status, kept }: { status: Exclude<ComputerStatus, { for: "her
       {kept && <p className="text-sm text-wait">{t("thisComputer.kept")}</p>}
       {can.write && !kept && (
         <div>
-          <Button variant="primary" disabled={setUp.isPending} onClick={() => setUp.mutate(status.name)}>
+          <Button variant="primary" disabled={busy} onClick={doing(() => setUp.mutateAsync(status.name))}>
             {t(
               status.for !== "none"
                 ? "thisComputer.moveHere"
-                : setUp.error instanceof ComputerError && setUp.error.failure === "old_removed"
+                : again
                   ? "thisComputer.setUpAgain"
                   : "thisComputer.setUp",
             )}
           </Button>
         </div>
       )}
-      {setUp.isError && <FormAlert>{errorMessage(setUp.error)}</FormAlert>}
     </>
   );
 }
 
 /** Set up for this workspace: its state, what it can do now, its programs, folders and runs. */
-function HereCard({
-  status,
-  kept,
-  doing,
-}: {
-  status: Here;
-  kept: boolean;
-  doing: (request: () => Promise<unknown>) => () => void;
-}) {
+function HereCard({ status, kept, doing }: { status: Here; kept: boolean; doing: Doing }) {
   const can = useCan();
   const actions = useComputerActions();
   const setUp = useSetUpThisComputer();
-  const change = useChangeComputer();
+  const pause = usePauseThisComputer();
+  const busy = useChangingThisComputer();
   const [removing, setRemoving] = useState(false);
   const [unreachable, setUnreachable] = useState(false);
   const { view } = status;
@@ -138,7 +148,6 @@ function HereCard({
       ? "connecting"
       : status.state;
   const on = state === "serving" || state === "paused" || state === "starting" || state === "connecting";
-  const busy = actions.pending || change.isPending;
   // Who may do what, by the server's row for this computer: its owner all of it; an admin who is not its owner
   // also pauses and resumes it; anyone also turns the agents here off and on, and looks at the log. Not known
   // yet (the list not loaded, or the computer gone from it), only what is this computer's own.
@@ -154,7 +163,7 @@ function HereCard({
   const buttons = (
     <>
       {on && pauses && (
-        <Button disabled={busy} onClick={() => change.mutate({ id: computer.id, paused: !paused })}>
+        <Button disabled={busy} onClick={doing(() => pause.mutateAsync({ id: computer.id, paused: !paused }))}>
           {t(paused ? "thisComputer.resume" : "thisComputer.pause")}
         </Button>
       )}
@@ -179,7 +188,7 @@ function HereCard({
         </>
       )}
       {state === "removed" && can.write && (
-        <Button variant="primary" disabled={setUp.isPending} onClick={() => setUp.mutate(name)}>
+        <Button variant="primary" disabled={busy} onClick={doing(() => setUp.mutateAsync(name))}>
           {t("thisComputer.setUpAgain")}
         </Button>
       )}
@@ -210,11 +219,9 @@ function HereCard({
       )}
       {kept && <p className="text-sm text-wait">{t("thisComputer.kept")}</p>}
       {local && <div className="flex flex-wrap gap-2">{buttons}</div>}
-      {change.isError && <FormAlert>{errorMessage(change.error)}</FormAlert>}
-      {setUp.isError && <FormAlert>{errorMessage(setUp.error)}</FormAlert>}
       {state !== "removed" && (
         <>
-          <Programs view={view} checking={actions.pending} onCheck={doing(actions.probe)} />
+          <Programs view={view} checking={busy} onCheck={doing(actions.probe)} />
           <Folders view={view} write={write && state !== "terminal" && state !== "waiting"} doing={doing} />
           <Runs view={view} />
         </>
@@ -279,17 +286,10 @@ export function programLine(p: ComputerView["programs"][number]): string {
 }
 
 /** A folder for each project the person works in: chosen in the app's folder dialog, changed or removed. */
-function Folders({
-  view,
-  write,
-  doing,
-}: {
-  view: ComputerView;
-  write: boolean;
-  doing: (request: () => Promise<unknown>) => () => void;
-}) {
+function Folders({ view, write, doing }: { view: ComputerView; write: boolean; doing: Doing }) {
   const can = useCan();
   const actions = useComputerActions();
+  const busy = useChangingThisComputer();
   const projects = useProjects().filter((p) => !p.archived_at && can.edit(p.id));
   return (
     <section className="flex flex-col gap-1">
@@ -320,7 +320,7 @@ function Folders({
                     <Button
                       variant="ghost"
                       size="sm"
-                      disabled={actions.pending}
+                      disabled={busy}
                       onClick={doing(() => actions.pickFolder(project.key))}
                     >
                       {t(folder ? "thisComputer.change" : "thisComputer.chooseFolder")}
@@ -329,7 +329,7 @@ function Folders({
                       <Button
                         variant="ghost"
                         size="sm"
-                        disabled={actions.pending}
+                        disabled={busy}
                         onClick={doing(() => actions.removeFolder(project.id))}
                       >
                         {t("thisComputer.removeFolder")}

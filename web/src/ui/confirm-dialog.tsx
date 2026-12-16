@@ -26,6 +26,8 @@ export function ConfirmDialog({ open, onOpenChange, title, body, confirm, safe, 
   const [error, setError] = useState("");
 
   const change = (next: boolean) => {
+    // Not closed while it does what it asked: what it does would go on unseen, its outcome lost.
+    if (!next && busy) return;
     if (!next) setError("");
     onOpenChange(next);
   };
@@ -51,7 +53,9 @@ export function ConfirmDialog({ open, onOpenChange, title, body, confirm, safe, 
       size="sm"
       footer={
         <>
-          <Button onClick={() => change(false)}>{t("common.cancel")}</Button>
+          <Button disabled={busy} onClick={() => change(false)}>
+            {t("common.cancel")}
+          </Button>
           <Button variant={safe ? "primary" : "danger"} disabled={busy} onClick={() => void run()}>
             {confirm}
           </Button>

@@ -5,7 +5,7 @@
 // and hands the app its token once, and pauses or resumes it.
 
 import { useEffect } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery } from "@tanstack/react-query";
 import { api, workspacePath } from "@/data/api";
 import { inWorkspace, queryClient } from "@/data/query";
 import { useSlug, useWorkspaceId } from "@/data/selectors";
@@ -98,10 +98,19 @@ export function useThisComputerId(): string | undefined {
   return status?.for === "here" ? status.view.computer.id : undefined;
 }
 
+/** The key every change of this computer runs under: the card is busy while any does. */
+const changingKey = (slug: string) => [...thisComputerKey(slug), "changing"] as const;
+
+/** Whether any change of this computer runs now: a request to the app, a setup, a pause or resume. */
+export function useChangingThisComputer(): boolean {
+  return useIsMutating({ mutationKey: changingKey(useSlug()) }) > 0;
+}
+
 /** A request to the app that changes the computer, and its answer kept as the card's. */
 function useAsk() {
   const slug = useSlug();
   return useMutation({
+    mutationKey: changingKey(slug),
     mutationFn: ask,
     onSuccess: (fresh) => {
       show(slug, fresh);
@@ -112,6 +121,17 @@ function useAsk() {
 
 /** Each kind of request without its workspace, which is the page's own. */
 type WithoutWorkspace<T> = T extends unknown ? Omit<T, "workspace"> : never;
+
+/** Pauses or resumes this computer on the server, as one of the card's changes. */
+export function usePauseThisComputer() {
+  const slug = useSlug();
+  return useMutation({
+    mutationKey: changingKey(slug),
+    mutationFn: ({ id, paused }: { id: string; paused: boolean }) =>
+      api.patch(workspacePath(slug, `/runners/${id}`), { paused }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: computersKey(slug) }),
+  });
+}
 
 /** The card's requests to the app: each answers with the computer as it stands after. */
 export function useComputerActions() {
@@ -154,6 +174,7 @@ export function useSetUpThisComputer() {
   const slug = useSlug();
   const workspace = useWorkspaceId();
   return useMutation({
+    mutationKey: changingKey(slug),
     mutationFn: async (name: string) => {
       const made = await api.post<{ runner: Runner; token: string }>(workspacePath(slug, "/runners"), { name });
       try {

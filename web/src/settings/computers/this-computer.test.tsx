@@ -482,6 +482,59 @@ describe("Agents on this computer", () => {
     expect(dialog.queryByRole("button", { name: "Remove from this computer only" })).toBeNull();
   });
 
+  it("one change at a time across the card: while Set up again runs, nothing else can start", async () => {
+    let finish: (answer: ComputerAnswer) => void = () => {};
+    const { server } = show(here("removed"), {
+      answer: (r) => (r.kind === "setUp" ? new Promise<ComputerAnswer>((done) => (finish = done)) : undefined),
+    });
+    server.post("/api/v1/w/acme/runners", { runner: { ...studio, id: "r9" }, token: TOKEN });
+    const it = await card();
+    fireEvent.click(await it.findByRole("button", { name: "Set up again" }));
+    await waitFor(() =>
+      expect(it.getByRole<HTMLButtonElement>("button", { name: "Remove this computer" }).disabled).toBe(true),
+    );
+    expect(it.getByRole<HTMLButtonElement>("button", { name: "Set up again" }).disabled).toBe(true);
+    finish({ ok: true, status: here("serving"), kept: false, seq: 1000 });
+  });
+
+  it("a change's failure outlives the card's branch changing under it (a poll, a move)", async () => {
+    let current: ComputerStatus = { for: "workspace", workspace: "Games", name: "Studio" };
+    let seq = 0;
+    const { server } = show(current, {
+      answer: (r) => {
+        if (r.kind === "status") return { ok: true, status: current, kept: false, seq: ++seq };
+        if (r.kind !== "setUp") return undefined;
+        // Meanwhile set up for this workspace (in another window): the card's branch changes.
+        current = here("serving");
+        return { ok: false, failure: "serving" };
+      },
+    });
+    server.post("/api/v1/w/acme/runners", { runner: { ...studio, id: "r9" }, token: TOKEN });
+    server.del("/api/v1/w/acme/runners/r9", {});
+    const it = await card();
+    fireEvent.click(await it.findByRole("button", { name: "Move it here" }));
+    expect(await it.findByText("On")).toBeTruthy();
+    expect(
+      it.getByText("A runner started in a terminal serves this computer. Stop it there, then try again."),
+    ).toBeTruthy();
+  });
+
+  it("the removal's dialog stays while it removes: neither Cancel nor Escape closes it", async () => {
+    let finish: (answer: ComputerAnswer) => void = () => {};
+    show(here("serving"), {
+      answer: (r) => (r.kind === "forget" ? new Promise<ComputerAnswer>((done) => (finish = done)) : undefined),
+    });
+    fireEvent.click(await (await card()).findByRole("button", { name: "Remove this computer" }));
+    const box = await screen.findByRole("dialog");
+    const dialog = within(box);
+    fireEvent.click(dialog.getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Cancel" }).disabled).toBe(true));
+    fireEvent.keyDown(box, { key: "Escape" });
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    finish({ ok: true, status: { for: "none", name: "Studio" }, kept: false, seq: 1000 });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
   it("a member who may only read sees it, and only turns the agents on this computer off and on", async () => {
     show(here("serving"), { readOnly: true });
     const it = await card();
