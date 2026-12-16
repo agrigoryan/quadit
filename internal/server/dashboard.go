@@ -93,7 +93,7 @@ func (who *viewer) dashboard(ctx context.Context, projectRef string) (dashboard,
 	for _, t := range tasks {
 		covered[t.ID] = true
 	}
-	scope := dashboardScope{oneProject: projectRef != "", names: names, now: time.Now(), covers: &covers, tasks: tasks, covered: covered}
+	scope := dashboardScope{oneProject: projectRef != "", names: names, now: who.now(), covers: &covers, tasks: tasks, covered: covered}
 
 	var d dashboard
 	if d.waiting, d.asked, err = who.waitingOnMe(ctx, scope); err != nil {

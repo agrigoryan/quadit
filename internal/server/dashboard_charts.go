@@ -40,6 +40,7 @@ func (s *Server) handleShowCycleChart(x *c) error {
 // date, or the day it was made, to today or its target date, whichever
 // is later.
 func (s *Server) handleShowEpicChart(x *c) error {
+	now := s.now().UTC()
 	epic, err := x.epicByRef(x.ctx(), x.r.PathValue("ref"), x.r.URL.Query().Get("project"))
 	if err != nil {
 		return err
@@ -54,7 +55,7 @@ func (s *Server) handleShowEpicChart(x *c) error {
 			return err
 		}
 	}
-	end := time.Now().UTC().Truncate(24 * time.Hour)
+	end := now.Truncate(24 * time.Hour)
 	if epic.TargetOn != "" {
 		target, err := time.Parse(time.DateOnly, epic.TargetOn)
 		if err != nil {
@@ -91,7 +92,7 @@ func (x *c) chart(what string, row any, tasks []core.Task, start, end time.Time)
 		}
 		total++
 	}
-	return x.ok(map[string]any{what: row, "days": chartDays(tasks, names, start, end, time.Now().UTC()), "total": total, "done": done})
+	return x.ok(map[string]any{what: row, "days": chartDays(tasks, names, start, end, x.s.now().UTC()), "total": total, "done": done})
 }
 
 // chartDay is one day of a progress chart.

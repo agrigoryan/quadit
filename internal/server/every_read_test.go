@@ -26,15 +26,17 @@ import (
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
 
-// readsClock is the queue of runs' clock for the reads' workspace: it
-// starts at now (moved by QUADIT_READS_SHIFT, a duration, to show that the
-// answers do not depend on when they are read) and goes on a millisecond
+// readsClock is the server's clock for the reads' workspace: it starts an
+// hour before now, so that a read that goes by the wall clock instead
+// answers otherwise (QUADIT_READS_SHIFT, a duration, moves it from now
+// instead, to show that the answers do not depend on when they are read),
+// and goes on a millisecond
 // each time it is read, whatever the wall clock does. Whether a computer
 // is online, why a run waits and whether a claim still holds are then the
 // same however slowly the test runs (QUADIT_READS_PAUSE waits that long
 // before the reads, to show it).
 func readsClock(t *testing.T) func() time.Time {
-	shift, err := time.ParseDuration(cmp.Or(os.Getenv("QUADIT_READS_SHIFT"), "0s"))
+	shift, err := time.ParseDuration(cmp.Or(os.Getenv("QUADIT_READS_SHIFT"), "-1h"))
 	if err != nil {
 		t.Fatalf("QUADIT_READS_SHIFT: %v", err)
 	}
