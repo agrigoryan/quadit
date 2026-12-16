@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Makes the backup of Quadit 0.12.1 that "quadit import-old" is tested with
-# (internal/importold/testdata): builds the tag in a throwaway git worktree,
-# runs it on a free port with a data folder of its own, fills it through
+# (internal/importold/testdata): builds the tag from a copy of its files
+# (git archive), runs it on a free port with a data folder of its own, fills it through
 # its command line and its API, stops it and takes "quadit backup". No agent
 # program is started: the agents are rows the old server keeps, and what
 # they do is done with their tokens.
@@ -10,7 +10,8 @@
 #
 # It writes quadit-0.12.1.tar.gz and secret.key (the install secret that
 # sealed the archive's secrets) into internal/importold/testdata, and leaves
-# the old binary and its data in .tmp/old-backup-fixture.* to look at.
+# the old binary, its data and everything it made in
+# .tmp/old-backup-fixture.* to look at; nothing else is written.
 set -euo pipefail
 
 TAG=v0.12.1
@@ -23,10 +24,17 @@ Q=$WORK/quadit
 DATA=$WORK/data
 SERVER=
 
-# Nothing of a real install is touched: no QUADIT_* from this shell, and a
-# home of its own for the old binary (its logins and settings).
-for v in $(env | grep -o '^QUADIT_[A-Z_]*'); do unset "$v"; done
-old() { HOME=$WORK/home QUADIT_CONFIG=$WORK/home/login.json "$Q" "$@"; }
+# Nothing of a real install is touched: no QUADIT_* from this shell, and
+# a home, temporary folder and build cache of its own for all it runs (the
+# old binary's logins and settings, its backup's temporary file). The
+# module cache is shared: it is only read, and filled from the network if
+# a module is missing.
+for v in $(env | grep -o '^QUADIT_[A-Z0-9_]*'); do unset "$v"; done
+export GOMODCACHE=${GOMODCACHE:-$(go env GOMODCACHE)}
+export HOME=$WORK/home TMPDIR=$WORK/tmp GOCACHE=$WORK/gocache GOPATH=$WORK/gopath
+export QUADIT_CONFIG=$WORK/home/login.json
+mkdir -p "$HOME" "$TMPDIR" "$GOCACHE" "$GOPATH"
+old() { "$Q" "$@"; }
 
 stop() {
 	if [ -n "$SERVER" ]; then
@@ -35,15 +43,11 @@ stop() {
 		SERVER=
 	fi
 }
-cleanup() {
-	stop
-	git -C "$ROOT" worktree remove --force "$SRC" 2>/dev/null || true
-}
-trap cleanup EXIT
+trap stop EXIT
 
-git -C "$ROOT" worktree add --detach "$SRC" "$TAG" >/dev/null
+mkdir -p "$SRC" "$DATA"
+git -C "$ROOT" archive "$TAG" | tar -x -C "$SRC"
 (cd "$SRC" && go build -ldflags "-X main.version=${TAG#v}" -o "$Q" ./cmd/quadit)
-mkdir -p "$WORK/home" "$DATA"
 
 PORT=$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')
 [ "$PORT" != 4780 ] || { echo "got port 4780; run it again" >&2; exit 1; }
