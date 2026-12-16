@@ -24,3 +24,6 @@
 
 # The passwords a Compose install is given (docs/install.md)
 deploy/.env
+
+# Scratch space of scripts and long commands (scripts/old-backup-fixture.sh)
+/.tmp/

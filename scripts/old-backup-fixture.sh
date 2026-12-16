@@ -1,0 +1,182 @@
+#!/usr/bin/env bash
+# Makes the backup of Quadit 0.12.1 that "quadit import-old" is tested with
+# (internal/importold/testdata): builds the tag in a throwaway git worktree,
+# runs it on a free port with a data folder of its own, fills it through
+# its command line and its API, stops it and takes "quadit backup". No agent
+# program is started: the agents are rows the old server keeps, and what
+# they do is done with their tokens.
+#
+#   ./scripts/old-backup-fixture.sh
+#
+# It writes quadit-0.12.1.tar.gz and secret.key (the install secret that
+# sealed the archive's secrets) into internal/importold/testdata, and leaves
+# the old binary and its data in .tmp/old-backup-fixture.* to look at.
+set -euo pipefail
+
+TAG=v0.12.1
+ROOT=$(git rev-parse --show-toplevel)
+OUT=$ROOT/internal/importold/testdata
+mkdir -p "$ROOT/.tmp" "$OUT"
+WORK=$(mktemp -d "$ROOT/.tmp/old-backup-fixture.XXXXXX")
+SRC=$WORK/src
+Q=$WORK/quadit
+DATA=$WORK/data
+SERVER=
+
+# Nothing of a real install is touched: no QUADIT_* from this shell, and a
+# home of its own for the old binary (its logins and settings).
+for v in $(env | grep -o '^QUADIT_[A-Z_]*'); do unset "$v"; done
+old() { HOME=$WORK/home QUADIT_CONFIG=$WORK/home/login.json "$Q" "$@"; }
+
+stop() {
+	if [ -n "$SERVER" ]; then
+		kill -TERM "$SERVER" 2>/dev/null || true
+		wait "$SERVER" 2>/dev/null || true
+		SERVER=
+	fi
+}
+cleanup() {
+	stop
+	git -C "$ROOT" worktree remove --force "$SRC" 2>/dev/null || true
+}
+trap cleanup EXIT
+
+git -C "$ROOT" worktree add --detach "$SRC" "$TAG" >/dev/null
+(cd "$SRC" && go build -ldflags "-X main.version=${TAG#v}" -o "$Q" ./cmd/quadit)
+mkdir -p "$WORK/home" "$DATA"
+
+PORT=$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')
+[ "$PORT" != 4780 ] || { echo "got port 4780; run it again" >&2; exit 1; }
+B=http://127.0.0.1:$PORT
+old serve --data "$DATA" --listen "127.0.0.1:$PORT" >"$WORK/server.log" 2>&1 &
+SERVER=$!
+for _ in $(seq 100); do curl -sf "$B/api/v1/auth/config" >/dev/null && break; sleep 0.2; done
+
+JAR=$WORK/jar
+uuid() { uuidgen | tr 'A-Z' 'a-z'; }
+# api METHOD PATH [JSON]: a call as the owner, signed in; prints the answer.
+api() {
+	local out
+	out=$(curl -s -w '\n%{http_code}' -b "$JAR" -H 'Sec-Fetch-Site: same-origin' -H 'Content-Type: application/json' -X "$1" "$B$2" ${3:+-d "$3"})
+	[[ ${out##*$'\n'} == 2* ]] || { echo "failed: $* -> ${out%$'\n'*}" >&2; exit 1; }
+	printf '%s' "${out%$'\n'*}"
+}
+# change WORKSPACE TYPE ARGS: one change as the owner.
+change() { api POST "/api/v1/w/$1/changes" "{\"id\":\"$(uuid)\",\"type\":\"$2\",\"args\":$3}" >/dev/null; }
+# as TOKEN WORKSPACE quadit-args...: the old command line as a member.
+as() { local tok=$1 ws=$2; shift 2; QUADIT_URL=$B QUADIT_TOKEN=$tok old --workspace="$ws" "$@"; }
+token() { api POST "/api/v1/w/$1/tokens" "{\"user\":\"$2\",\"name\":\"fixture\"}" | jq -r .token; }
+png() { python3 -c 'import struct,sys,zlib
+w,h=8,8
+def chunk(t,d): return struct.pack(">I",len(d))+t+d+struct.pack(">I",zlib.crc32(t+d)&0xffffffff)
+rows=b"".join(b"\0"+bytes([200,60,40])*w for _ in range(h))
+sys.stdout.buffer.write(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",w,h,8,2,0,0,0))+chunk(b"IDAT",zlib.compress(rows))+chunk(b"IEND",b""))' >"$1"; }
+
+# People: the owner, who runs the install; Bea, a member of Games; Cy, a
+# member of Music only, which --workspace games leaves out.
+curl -sf -c "$JAR" -H 'Content-Type: application/json' -X POST "$B/api/v1/auth/setup" \
+	-d '{"name":"Ada","email":"ada@example.com","password":"ada long password","workspace_name":"Games"}' >/dev/null
+api POST /api/v1/workspaces '{"name":"Music","slug":"music"}' >/dev/null
+invite() { # WORKSPACE EMAIL NAME PASSWORD
+	local link
+	link=$(api POST "/api/v1/w/$1/invites" "{\"email\":\"$2\",\"role\":\"member\"}" | jq -r '.token // .link')
+	curl -sf -H 'Content-Type: application/json' -X POST "$B/api/v1/auth/invite/${link##*/}" \
+		-d "{\"name\":\"$3\",\"email\":\"$2\",\"password\":\"$4\"}" >/dev/null
+}
+invite games bea@example.com "Bea" "bea long password"
+invite music cy@example.com "Cy" "cy long password"
+
+# Bea signs in with two steps: a code from an app (its secret sealed) and
+# recovery codes. Her session stays signed in for what she does below.
+BEA_JAR=$WORK/bea-jar
+bea() { curl -sf -b "$BEA_JAR" -H 'Sec-Fetch-Site: same-origin' -H 'Content-Type: application/json' -X "$1" "$B$2" ${3:+-d "$3"}; }
+curl -sf -c "$BEA_JAR" -H 'Content-Type: application/json' -X POST "$B/api/v1/auth/login" -d '{"email":"bea@example.com","password":"bea long password"}' >/dev/null
+TOTP=$(bea POST /api/v1/auth/totp/start | jq -r .secret)
+CODE=$(python3 -c 'import base64,hmac,hashlib,struct,sys,time
+s=sys.argv[1]; k=base64.b32decode(s+"="*(-len(s)%8))
+h=hmac.new(k,struct.pack(">Q",int(time.time())//30),hashlib.sha1).digest(); o=h[-1]&15
+print("%06d"%((struct.unpack(">I",h[o:o+4])[0]&0x7fffffff)%1000000))' "$TOTP")
+bea POST /api/v1/auth/totp/enable "{\"code\":\"$CODE\"}" >/dev/null
+
+# The install's mail, its password sealed.
+api PUT /api/v1/admin/settings/mail '{"host":"smtp.example.com","port":587,"username":"quadit","password":"mail-s3cr3t","from":"quadit@example.com"}' >/dev/null
+
+# Games: two projects, labels, an epic.
+change games project.create '{"key":"SVA","name":"Samurai vs Alien"}'
+change games project.create '{"key":"OPS","name":"Operations"}'
+change games label.create '{"name":"art","color":"#ec4899","project":"SVA"}'
+change games epic.create '{"project":"SVA","name":"Boss fight"}'
+
+# An agent Bea answers for, and its token.
+change games agent.create '{"name":"Artist","handle":"artist","responsible":"@bea","description":"Sprites and effects"}'
+ARTIST=$(token games @artist)
+
+# Tasks with sub-tasks and a relation.
+change games task.create '{"project":"SVA","title":"Boss explosion effect","assignee":"@artist","labels":["art"],"epic":"Boss fight","description":"When the boss dies it should feel **big**."}'
+change games task.create '{"project":"SVA","title":"Boss attack patterns","assignee":"@bea"}'
+change games task.create '{"project":"SVA","parent":"SVA-2","title":"Phase 2: laser sweep"}'
+change games task.create '{"project":"SVA","parent":"SVA-2","title":"Phase 3: summon drones","status":"Done"}'
+change games task.create '{"project":"OPS","title":"Set up the build machine"}'
+change games task.create '{"project":"OPS","title":"Old notes"}'
+change games relation.add '{"task":"SVA-1","type":"blocked_by","other":"SVA-2"}'
+
+# A helper the agent makes for its task, and a listener the agent holds.
+as "$ARTIST" games take SVA-1 >/dev/null
+as "$ARTIST" games do agent.create '{"name":"Artist helper","handle":"artist-helper","task":"SVA-1"}' >/dev/null
+curl -sf -H "Authorization: Bearer $ARTIST" "$B/api/v1/w/games/listen?wait=0&by=a+chat" >/dev/null
+
+# A thread, a result with evidence, a file on the task.
+png "$WORK/boss.png"
+as "$ARTIST" games comment SVA-1 "First pass of the explosion is up." >/dev/null
+FIRST=$(api GET "/api/v1/w/games/tasks/SVA-1" | jq -r '[.comments[] | select(.body | startswith("First pass"))][0].id')
+as "$ARTIST" games reply "$FIRST" "Looks right at 1x; trying 2x next." >/dev/null
+as "$ARTIST" games attach SVA-1 "$WORK/boss.png" >/dev/null
+as "$ARTIST" games result SVA-1 "The explosion is in." checked="plays at 1x and 2x" not_verified="on a slow phone" >/dev/null
+
+# Decisions: an answered choice, an open choice, an open approval.
+as "$ARTIST" games ask SVA-1 "Ring or burst?" option="Ring" option="Burst" recommended=2 why="reads best small" ask=@bea >/dev/null
+CHOICE=$(api GET "/api/v1/w/games/tasks/SVA-1" | jq -r '.decisions[] | select(.question == "Ring or burst?")')
+bea POST /api/v1/w/games/changes \
+	"{\"id\":\"$(uuid)\",\"type\":\"decision.pick\",\"args\":{\"id\":\"$(jq -r .id <<<"$CHOICE")\",\"option\":\"$(jq -r '.options[1].id' <<<"$CHOICE")\"}}" >/dev/null
+as "$ARTIST" games ask SVA-2 "Three phases or two?" option="Three" option="Two" ask=@ada >/dev/null
+as "$ARTIST" games approval OPS-1 "Delete the old notes?" action=task.delete args='{"id":"OPS-2"}' ask=@ada >/dev/null
+
+# Pages: a page with a comment on its words, a private page, an agent's
+# memory, a database with a property and a view.
+PAGE=$(uuid)
+change games doc.create "{\"id\":\"$PAGE\",\"title\":\"Boss design\",\"markdown\":\"The boss has three phases and a laser.\"}"
+BLOCK=$(api GET "/api/v1/w/games/docs/$PAGE" | jq -r '.blocks[0].id')
+change games comment.create "{\"doc\":\"$PAGE\",\"block\":\"$BLOCK\",\"quote\":\"three phases\",\"body\":\"Two may be enough.\"}"
+change games doc.create '{"title":"Ada private notes","markdown":"Only for me.","private":true}'
+curl -sf -H "Authorization: Bearer $ARTIST" -H 'Content-Type: application/json' -X POST "$B/api/v1/w/games/memory" \
+	-d '{"title":"Explosions","markdown":"Bea likes bursts.","mode":"append"}' >/dev/null
+DB=$(uuid)
+change games doc.create "{\"id\":\"$DB\",\"title\":\"Sprites\",\"kind\":\"database\"}"
+change games property.create "{\"database\":\"$DB\",\"name\":\"Frames\",\"type\":\"number\"}"
+change games dbview.create "{\"database\":\"$DB\",\"name\":\"Board\",\"type\":\"board\"}"
+
+# A custom emoji, a vault secret, a webhook with its signing secret.
+png "$WORK/party.png"
+as "$ARTIST" games emoji add party "$WORK/party.png" >/dev/null 2>&1 || {
+	FILE=$(curl -sf -b "$JAR" -H 'Sec-Fetch-Site: same-origin' -X POST --data-binary @"$WORK/party.png" "$B/api/v1/w/games/files?name=party.png" | jq -r .id)
+	change games emoji.create "{\"name\":\"party\",\"file\":\"$FILE\"}"
+}
+change games secret.set '{"name":"DEPLOY_TOKEN","value":"s3cr3t","hosts":["api.example.com"]}'
+change games webhook.create '{"name":"Chat","url":"https://hooks.example.com/quadit","secret":"hook-s3cr3t","active":true}'
+
+# The trash: a task and a page.
+change games task.create '{"project":"OPS","title":"A mistake"}'
+change games task.delete '{"id":"OPS-3"}'
+GONE=$(uuid)
+change games doc.create "{\"id\":\"$GONE\",\"title\":\"Scratch\"}"
+change games doc.delete "{\"id\":\"$GONE\"}"
+
+# Music: Cy's own task.
+change music project.create '{"key":"MUS","name":"Soundtrack"}'
+change music task.create '{"project":"MUS","title":"Boss theme"}'
+
+stop
+old backup --data "$DATA" --out "$WORK/quadit-0.12.1.tar.gz" >/dev/null
+cp "$WORK/quadit-0.12.1.tar.gz" "$OUT/quadit-0.12.1.tar.gz"
+cp "$DATA/secret.key" "$OUT/secret.key"
+echo "wrote $OUT/quadit-0.12.1.tar.gz ($(wc -c <"$OUT/quadit-0.12.1.tar.gz") bytes) and its secret.key; the old binary and data are in $WORK"
