@@ -2,8 +2,8 @@
 // person's computer and to read it: the programs behind one interface,
 // their output read as events and an outcome, the process group a program
 // runs in and the ladder that stops it with everything it started, keeping
-// the computer awake meanwhile, and the log of what it printed. Nothing
-// runs a program with it yet; quadit guard borrows its process groups.
+// the computer awake meanwhile, and the log of what it printed. Nothing calls
+// the package yet.
 //
 // It hides each program's command line, output format, error words and
 // session files, and each system's way of grouping and stopping processes:

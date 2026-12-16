@@ -5,8 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
 )
 
 // testCommandMark is the first argument of this test binary started as the
@@ -20,14 +18,10 @@ const testCommandMark = "quadit-test-command"
 // has, and the programs' own folders are never the person's
 // (CLAUDE_CONFIG_DIR and CODEX_HOME are unset; a test gives a home of its
 // own). First of all, the test binary started as the quadit command
-// (testCommandMark) is that, and one started as a stand-in program by the
-// guard's tests (FAKEAGENT) is that program.
+// (testCommandMark) is that.
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == testCommandMark {
 		os.Exit(Run(os.Args[2:], os.Stdout, os.Stderr))
-	}
-	if fakeagent.Main() {
-		return
 	}
 	dir, err := os.MkdirTemp("", "quadit-cli-test")
 	if err != nil {
