@@ -115,7 +115,7 @@ func TestAClientLetInStandsOnlyWhileItsPersonMay(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		s := newSite(t, st)
 		bea, _ := s.invitedPerson(t)
-		s.change(t, s.owner, "", "agent.create", M{"name": "Helper", "handle": "helper"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Helper", "handle": "helper"})
 		offered, finish := consentOptions(t, s, bea)
 		for name := range offered {
 			if strings.Contains(name, "@helper") {
@@ -154,7 +154,7 @@ func TestOnlyAnAdminMakesAnAgentsTokens(t *testing.T) {
 		s := newSite(t, st)
 		bea, _ := s.invitedPerson(t)
 		helper := s.agentToken(t, "helper")
-		s.change(t, s.owner, "", "agent.create", M{"name": "Other", "handle": "other", "role": "admin"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Other", "handle": "other", "role": "admin"})
 		s.call(t, bea, "", "POST", w+"/tokens", M{"user": "@helper", "name": "t"}, 403, nil)
 		s.call(t, nil, helper, "POST", w+"/tokens", M{"user": "@other", "name": "t"}, 403, nil)
 		var made struct {
@@ -183,7 +183,7 @@ func TestWhatAPersonMadeForAgentsEndsWithTheirStanding(t *testing.T) {
 		s := newSite(t, st)
 		bea, beaID := s.invitedPerson(t)
 		s.change(t, s.owner, "", "member.update", M{"id": "@bea", "role": "admin"})
-		s.change(t, s.owner, "", "agent.create", M{"name": "Bea's helper", "handle": "beas-helper"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Bea's helper", "handle": "beas-helper"})
 		mint := func(hc *http.Client, user string) string {
 			var made struct{ Token string }
 			s.call(t, hc, "", "POST", w+"/tokens", M{"user": user, "name": "t"}, 201, &made)

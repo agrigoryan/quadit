@@ -22,7 +22,7 @@ func TestGuardRails(t *testing.T) {
 		w := newWorld(t, st)
 		ctx := context.Background()
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
-		boss := w.do(w.owner.ID, "agent.create", M{"name": "Boss", "handle": "boss", "role": "admin"}).Ref
+		boss := w.do(w.owner.ID, "agent.create", M{"program": "claude", "name": "Boss", "handle": "boss", "role": "admin"}).Ref
 		a, b := w.agent("alpha"), w.agent("beta")
 		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Hot potato"})
 
@@ -191,8 +191,8 @@ func TestNewAgentsAskFirst(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		w := newWorld(t, st)
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
-		careful := w.do(w.owner.ID, "agent.create", M{"name": "Careful", "handle": "careful", "role": "admin"}).Ref
-		trusted := w.do(w.owner.ID, "agent.create", M{"name": "Trusted", "handle": "trusted", "role": "admin", "scope": M{"needs_approval": []string{}}}).Ref
+		careful := w.do(w.owner.ID, "agent.create", M{"program": "claude", "name": "Careful", "handle": "careful", "role": "admin"}).Ref
+		trusted := w.do(w.owner.ID, "agent.create", M{"program": "claude", "name": "Trusted", "handle": "trusted", "role": "admin", "scope": M{"needs_approval": []string{}}}).Ref
 		hook := M{"name": "out", "url": "https://example.com/hook"}
 		if e := w.refused(engine.CodeNeedsApproval, careful, "webhook.create", hook); !strings.Contains(e.Message, "needs approval") {
 			t.Fatalf("a new agent reached outside without asking: %v", e)
@@ -260,7 +260,7 @@ func TestHandoffLimits(t *testing.T) {
 				t.Fatal(err)
 			}
 			w.do(w.owner.ID, "member.add", M{"user": mia.ID, "handle": "mia"})
-			lead := w.do(w.owner.ID, "agent.create", M{"name": "Lead", "handle": "lead", "role": "admin"}).Ref
+			lead := w.do(w.owner.ID, "agent.create", M{"program": "claude", "name": "Lead", "handle": "lead", "role": "admin"}).Ref
 
 			key := w.task(w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Paint the castle", "assignee": "@alpha", "handoff_limit": 2}).Ref).Key
 			// The agent on the task, a member who may edit it, and an admin

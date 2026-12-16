@@ -26,7 +26,7 @@ func oneProjectOnly(t *testing.T, s *site) (narrow string) {
 	s.change(t, s.owner, "", "project.create", M{"key": "OPS", "name": "Operations"})
 	s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Boss design"})
 	s.change(t, s.owner, "", "task.create", M{"project": "OPS", "title": "Rotate keys"})
-	s.change(t, s.owner, "", "agent.create", M{"name": "Narrow", "handle": "narrow", "scope": M{"projects": []string{"SVA"}}})
+	s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Narrow", "handle": "narrow", "scope": M{"projects": []string{"SVA"}}})
 	var tok struct{ Token string }
 	s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@narrow"}, 201, &tok)
 	return tok.Token
@@ -514,7 +514,7 @@ func TestAPageBuiltFromDataShowsEachReaderWhatTheyMayRead(t *testing.T) {
 		callers := limitedToSVA(t, s)
 		do := func(typ string, args M) string { return s.change(t, s.owner, "", typ, args)["ref"].(string) }
 		// Someone else asks, so that the owner may answer.
-		do("agent.create", M{"name": "Asker", "handle": "asker"})
+		do("agent.create", M{"program": "claude", "name": "Asker", "handle": "asker"})
 		var asker struct{ Token string }
 		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@asker"}, 201, &asker)
 		ask := func(args M) string {
@@ -580,7 +580,7 @@ func TestTheDashboardTellsOnlyAdminsOfTheWholeWorkspaceItsHealth(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		s := newSite(t, st)
 		callers := limitedToSVA(t, s)
-		s.change(t, s.owner, "", "agent.create", M{"name": "Plain", "handle": "plain"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Plain", "handle": "plain"})
 		var plain struct{ Token string }
 		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@plain"}, 201, &plain)
 		callers["a member who is no admin"] = plain.Token
@@ -663,7 +663,7 @@ func TestAFileOnACommentOnAPageFollowsThePage(t *testing.T) {
 		callers := limitedToSVA(t, s)
 		// Another admin writes the comments and uploads the files, so that
 		// nobody asked below sees a file because it is their own.
-		s.change(t, s.owner, "", "agent.create", M{"name": "Other", "handle": "other", "role": "admin"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Other", "handle": "other", "role": "admin"})
 		var other struct{ Token string }
 		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@other"}, 201, &other)
 		files := map[string]string{}
@@ -721,7 +721,7 @@ func TestAFileIsServedWithinBothTheMembersAndTheTokensProjects(t *testing.T) {
 		oneProjectOnly(t, s) // SVA and OPS, a task in each
 		s.change(t, s.owner, "", "project.create", M{"key": "ART", "name": "Art"})
 		s.change(t, s.owner, "", "task.create", M{"project": "ART", "title": "Draw"})
-		s.change(t, s.owner, "", "agent.create", M{"name": "Two", "handle": "two", "scope": M{"projects": []string{"SVA", "OPS"}}})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Two", "handle": "two", "scope": M{"projects": []string{"SVA", "OPS"}}})
 		token := func(body M) string {
 			var tok struct{ Token string }
 			s.call(t, s.owner, "", "POST", w+"/tokens", body, 201, &tok)
@@ -772,7 +772,7 @@ func TestAFileGivenWithACommentOnAPageIsAttachedAndFollowsThePage(t *testing.T) 
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		s := newSite(t, st)
 		callers := limitedToSVA(t, s)
-		s.change(t, s.owner, "", "agent.create", M{"name": "Other", "handle": "other", "role": "admin"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Other", "handle": "other", "role": "admin"})
 		var other struct{ Token string }
 		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@other"}, 201, &other)
 		commentWithFile := func(name string, page M) {
@@ -833,7 +833,7 @@ func TestAnAdminsExportHoldsEveryMembersPrivatePages(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		s := newSite(t, st)
-		s.change(t, s.owner, "", "agent.create", M{"name": "Other", "handle": "other"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Other", "handle": "other"})
 		var other struct{ Token string }
 		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@other"}, 201, &other)
 		s.change(t, s.owner, "", "doc.create", M{"title": "Handbook", "markdown": "for everyone\n"})
@@ -874,7 +874,7 @@ func TestAPrivatePagesSubPagesAreNotSeenByOthers(t *testing.T) {
 		s := newSite(t, st)
 		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Boss design"})
-		s.change(t, s.owner, "", "agent.create", M{"name": "Other", "handle": "other", "role": "admin"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Other", "handle": "other", "role": "admin"})
 		var tok struct{ Token string }
 		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@other"}, 201, &tok)
 		other := tok.Token
@@ -977,7 +977,7 @@ func TestTheStartingCopyFillsItsLatestWithWhatTheCallerMaySee(t *testing.T) {
 		s.call(t, s.owner, "", "GET", w+"/bootstrap", nil, 200, &me)
 		ctx := context.Background()
 		db := st.In(me.Workspace.ID)
-		agent := s.change(t, s.owner, "", "agent.create", M{"name": "Busy", "handle": "busy"})["ref"].(string)
+		agent := s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Busy", "handle": "busy"})["ref"].(string)
 		// One of SVA, then more of OPS than the copy brings, each newer.
 		for i, taskID := range append([]string{sva1.Task.ID}, slices.Repeat([]string{ops1.Task.ID}, 301)...) {
 			at := time.Now().UnixMilli() + int64(i)

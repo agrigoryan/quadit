@@ -11,8 +11,10 @@ import {
   type AgentDraft,
   AgentLimitFields,
   AgentProfileFields,
+  AgentRunFields,
   draftOf,
   limitsOf,
+  runOf,
 } from "@/settings/agents/agent-form";
 import { StateBadge } from "@/settings/agents/agents";
 import { type AgentMember } from "@/settings/agents/data";
@@ -24,7 +26,7 @@ import { lastActionWords } from "@/ui/last-action";
 import { When } from "@/ui/when";
 import { ConfirmDialog } from "@/ui/confirm-dialog";
 import { RemoveAgentDialog } from "@/settings/agents/remove-agent";
-import { FormAlert, FormFoot, useFieldErrors, useSubmit } from "@/ui/form";
+import { FormAlert, FormFoot, Note, useFieldErrors, useSubmit } from "@/ui/form";
 import { Card, Page, Section } from "@/ui/page-layout";
 import { Avatar } from "@/ui/avatar";
 import { Badge } from "@/ui/badge";
@@ -70,6 +72,8 @@ function AgentBody({ agent }: { agent: AgentMember }) {
     if (!draft.name.trim()) return errors.set("name", t("s.required"));
     const limits = limitsOf(draft);
     if ("bad" in limits) return errors.set(limits.bad, t("agent.handoffLimitBad"));
+    const runs = runOf(draft);
+    if ("bad" in runs) return errors.set(runs.bad, runs.message);
     const args: Changes["agent.update"] = {
       id: agent.user_id,
       name: draft.name.trim(),
@@ -77,6 +81,7 @@ function AgentBody({ agent }: { agent: AgentMember }) {
       avatar: draft.avatar,
       scope: limits.scope,
       handoff_limit: limits.handoffLimit,
+      ...runs,
     };
     const changes: ChangeSpec[] = [{ type: "agent.update", args }];
     if (draft.role !== agent.role)
@@ -106,6 +111,8 @@ function AgentBody({ agent }: { agent: AgentMember }) {
       }
       actions={<Avatar member={agent} size="lg" />}
     >
+      {!agent.program && <Note tone="wait">{admin ? t("agent.noProgramHint") : t("agent.noProgramAsk")}</Note>}
+
       <Section title={t("agent.status")}>
         <Card className="flex flex-wrap gap-x-6 gap-y-1.5 text-sm">
           <Fact label={t("agent.seen")}>
@@ -122,6 +129,11 @@ function AgentBody({ agent }: { agent: AgentMember }) {
         <Section title={t("agent.profile")}>
           <Card>
             <AgentProfileFields draft={draft} set={set} errors={errors} disabled={!admin} seed={agent.user_id} />
+          </Card>
+        </Section>
+        <Section title={t("agent.run")} lead={t("agent.runLead")}>
+          <Card>
+            <AgentRunFields draft={draft} set={set} errors={errors} disabled={!admin} />
           </Card>
         </Section>
         <Section title={t("agent.limits")} lead={t("agent.limitsLead")}>

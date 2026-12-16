@@ -37,7 +37,7 @@ func TestUpgradeEndsTheFollowsAgentsGotByThemselves(t *testing.T) {
 				return res.Ref
 			}
 			do(owner.ID, "project.create", map[string]any{"key": "OPS", "name": "Operations"})
-			bot := do(owner.ID, "agent.create", map[string]any{"name": "Bot", "handle": "bot"})
+			bot := do(owner.ID, "agent.create", map[string]any{"program": "claude", "name": "Bot", "handle": "bot"})
 			subjects := map[string]string{
 				"task":    do(owner.ID, "task.create", map[string]any{"project": "OPS", "title": "Rotate keys"}),
 				"epic":    do(owner.ID, "epic.create", map[string]any{"project": "OPS", "name": "Hardening"}),

@@ -29,8 +29,8 @@ func TestSpeedAtTenThousandTasks(t *testing.T) {
 		s := newSite(t, st)
 		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		s.change(t, s.owner, "", "project.create", M{"key": "OPS", "name": "Operations"})
-		s.change(t, s.owner, "", "agent.create", M{"name": "Artist", "handle": "artist"})
-		s.change(t, s.owner, "", "agent.create", M{"name": "Narrow", "handle": "narrow", "scope": M{"projects": []string{"SVA"}}})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Narrow", "handle": "narrow", "scope": M{"projects": []string{"SVA"}}})
 		s.change(t, s.owner, "", "label.create", M{"name": "art", "project": "SVA"})
 		statuses := []string{"Backlog", "Todo", "In Progress", "Done", "Canceled"}
 		var changes []M

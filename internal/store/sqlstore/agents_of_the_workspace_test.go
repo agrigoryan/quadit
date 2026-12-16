@@ -43,8 +43,8 @@ func TestUpgradeDropsWhatServedListening(t *testing.T) {
 				return res.Ref
 			}
 			project := do(owner.ID, "project.create", map[string]any{"key": "SVA", "name": "Game"})
-			coder := do(owner.ID, "agent.create", map[string]any{"name": "Coder", "handle": "coder"})
-			scribe := do(owner.ID, "agent.create", map[string]any{"name": "Scribe", "handle": "scribe"})
+			coder := do(owner.ID, "agent.create", map[string]any{"program": "claude", "name": "Coder", "handle": "coder"})
+			scribe := do(owner.ID, "agent.create", map[string]any{"program": "claude", "name": "Scribe", "handle": "scribe"})
 			task := do(owner.ID, "task.create", map[string]any{"project": "SVA", "title": "Boss fight"})
 			now := time.Now().UnixMilli()
 			for _, stmt := range []string{
@@ -134,6 +134,9 @@ func TestUpgradeDropsWhatServedListening(t *testing.T) {
 			var membersAfter []core.Member
 			if err := db.List(ctx, &membersAfter, store.Q{Order: "user_id"}); err != nil || len(membersAfter) != len(membersBefore) {
 				t.Fatalf("after the upgrade the members are %+v (%v), want %+v", membersAfter, err, membersBefore)
+			}
+			for i := range membersBefore {
+				membersBefore[i].Program = "" // version 40 leaves every agent from before with no program
 			}
 			for i := range membersAfter {
 				if after := membersAfter[i]; after.UserID == coder {

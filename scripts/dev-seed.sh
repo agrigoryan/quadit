@@ -48,7 +48,7 @@ curl -sf -c "$JAR" -X POST "$B/api/v1/auth/setup" -d '{"name":"Mia","email":"own
 
 change project.create '{"key":"SVA","name":"Samurai vs Alien","description":"A side-scrolling brawler.","settings":{"cycles":true,"cycle_days":14,"estimates":true}}'
 change project.create '{"key":"OPS","name":"Operations"}'
-for a in '"name":"Coordinator","handle":"coordinator","role":"admin","description":"Plans the work and hands it out"' '"name":"Artist","handle":"artist","description":"Sprites and effects"' '"name":"Coder","handle":"coder","description":"Gameplay code"'; do change agent.create "{$a}"; done
+for a in '"name":"Coordinator","handle":"coordinator","role":"admin","program":"claude","description":"Plans the work and hands it out"' '"name":"Artist","handle":"artist","program":"claude","description":"Sprites and effects"' '"name":"Coder","handle":"coder","program":"codex","description":"Gameplay code"'; do change agent.create "{$a}"; done
 for l in art:#ec4899 code:#3b82f6 audio:#10b981 bug:#ef4444; do change label.create "{\"name\":\"${l%%:*}\",\"color\":\"${l##*:}\",\"project\":\"SVA\"}"; done
 change epic.create '{"project":"SVA","name":"Boss fight","description":"The first boss: an alien mothership pilot.","state":"active","lead":"@coordinator","start_on":"'"$(day -10)"'","target_on":"'"$(day +30)"'"}'
 change epic.create '{"project":"SVA","name":"Level 2: the docks","state":"planned","start_on":"'"$(day +20)"'","target_on":"'"$(day +70)"'"}'

@@ -7,7 +7,7 @@ import { currentRun, fromOwnPage, quadit, WORKSPACE } from "./run";
 
 test("a card's name leads to its agent's settings, and Add an agent makes one", async ({ page, quadit: owner }) => {
   const tag = randomUUID().slice(0, 6);
-  const agent = { name: `Quiet ${tag}`, handle: `quiet-${tag}` };
+  const agent = { name: `Quiet ${tag}`, handle: `quiet-${tag}`, program: "claude" };
   await owner.cli("do", "agent.create", JSON.stringify(agent));
 
   await page.goto(`/${WORKSPACE.slug}/agents`);
@@ -25,7 +25,7 @@ test("a card keeps its runs inside it however long their titles, and says what i
   quadit: owner,
 }) => {
   const handle = `long-${randomUUID().slice(0, 6)}`;
-  await owner.cli("do", "agent.create", JSON.stringify({ name: `Long ${handle}`, handle }));
+  await owner.cli("do", "agent.create", JSON.stringify({ name: `Long ${handle}`, handle, program: "claude" }));
   const made = await page.request.post(`/api/v1/w/${WORKSPACE.slug}/tokens`, {
     data: { user: `@${handle}` },
     headers: fromOwnPage(currentRun().url),

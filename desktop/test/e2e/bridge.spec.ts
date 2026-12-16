@@ -171,7 +171,7 @@ test("an inbox item arriving on the live feed is a native notification and a bad
   await quadit(run, [
     "do",
     "agent.create",
-    JSON.stringify({ name: "Notifier", handle: `notifier-${project.toLowerCase()}` }),
+    JSON.stringify({ name: "Notifier", handle: `notifier-${project.toLowerCase()}`, program: "claude" }),
   ]).catch(() => "");
   const key = (JSON.parse(await quadit(run, ["--json", "new", project, "Renew the certificate"])) as { key: string })
     .key;

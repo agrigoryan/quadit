@@ -34,7 +34,7 @@ func (s *site) quadit(t *testing.T, token string, args ...string) (string, int) 
 // agentToken makes an agent and a token for it.
 func (s *site) agentToken(t *testing.T, handle string) string {
 	t.Helper()
-	s.change(t, s.owner, "", "agent.create", M{"name": handle, "handle": handle})
+	s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": handle, "handle": handle})
 	var tok struct {
 		Token string `json:"token"`
 	}

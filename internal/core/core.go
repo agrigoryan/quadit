@@ -27,6 +27,7 @@
 //	            presence
 //	agents.go   webhooks, rules, jobs, agent sessions, resources,
 //	            integrations, secrets
+//	runners.go  the computers that run agents, their folders and accounts
 //	signin.go   sessions, identities, passkeys, invites, one-time tokens,
 //	            settings, the audit log, push, OAuth clients, backups
 package core
@@ -173,7 +174,16 @@ type Member struct {
 	Scope *Scope `json:"scope,omitempty" db:"scope,json"`
 	// HandoffLimit is how many times an agent may pass work on to another
 	// agent in a week (Monday to Monday, UTC); 0 is no limit.
-	HandoffLimit int    `json:"handoff_limit,omitempty" db:"handoff_limit,null"`
+	HandoffLimit int `json:"handoff_limit,omitempty" db:"handoff_limit,null"`
+	// What a computer starts for an agent: Program is one of Programs, ""
+	// for an agent made before agents had one, which no run starts until an
+	// admin chooses it. Model and Effort are passed to the program as they
+	// are, "" leaving the program's own default. Instructions (Markdown)
+	// are added to the prompt of a fresh session.
+	Program      string `json:"program,omitempty" db:"program"`
+	Model        string `json:"model,omitempty" db:"model"`
+	Effort       string `json:"effort,omitempty" db:"effort"`
+	Instructions string `json:"instructions,omitempty" db:"instructions"`
 	LastSeenAt   int64  `json:"last_seen_at,omitempty" db:"last_seen_at,null"`
 	LastAction   string `json:"last_action,omitempty" db:"last_action"`
 	CreatedAt    int64  `json:"created_at" db:"created_at"`
@@ -187,8 +197,9 @@ type Member struct {
 
 // API token kinds.
 const (
-	TokenAPI   = "token" // made by a member or an admin
-	TokenOAuth = "oauth" // issued to an app through the server's own OAuth
+	TokenAPI    = "token"  // made by a member or an admin
+	TokenOAuth  = "oauth"  // issued to an app through the server's own OAuth
+	TokenRunner = "runner" // a computer's (RunnerID), good for the runner's own routes and nothing else
 )
 
 // APIToken is a credential for the API, held by a member of one workspace.
@@ -200,8 +211,11 @@ type APIToken struct {
 	TokenHash   string `json:"-" db:"token_hash"`
 	Prefix      string `json:"prefix" db:"prefix"`           // the start of the token, to tell it apart
 	Scopes      string `json:"scopes,omitempty" db:"scopes"` // space-separated; empty: all the member may do
-	Kind        string `json:"kind" db:"kind"`               // TokenAPI or TokenOAuth
+	Kind        string `json:"kind" db:"kind"`               // TokenAPI, TokenOAuth or TokenRunner
 	ClientID    string `json:"client_id,omitempty" db:"client_id"`
+	// RunnerID is the computer a TokenRunner is for. Such a token's UserID
+	// is the computer's owner, which names who did what on the record.
+	RunnerID    string `json:"runner_id,omitempty" db:"runner_id,null"`
 	RefreshHash string `json:"-" db:"refresh_hash,null"`
 	CreatedBy   string `json:"created_by" db:"created_by"`
 	CreatedAt   int64  `json:"created_at" db:"created_at"`

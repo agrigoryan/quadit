@@ -36,7 +36,7 @@ func TestUpgradePutsInboxEventsInTheProjectOfWhatTheyAreAbout(t *testing.T) {
 				return res.Ref
 			}
 			ops := do(owner.ID, "project.create", map[string]any{"key": "OPS", "name": "Operations"})
-			bot := do(owner.ID, "agent.create", map[string]any{"name": "Ops bot", "handle": "ops"})
+			bot := do(owner.ID, "agent.create", map[string]any{"program": "claude", "name": "Ops bot", "handle": "ops"})
 			do(bot, "task.create", map[string]any{"project": "OPS", "title": "Rotate keys", "assignee": "@aram"})
 			do(bot, "notify", map[string]any{"user": "@aram", "message": "about nothing in a project"})
 			db := st.In(ws.ID)

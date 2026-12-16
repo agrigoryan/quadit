@@ -1,5 +1,6 @@
-// What Quadit's runner says of itself on each run it starts
-// (session.start), held to its forms.
+// What Quadit's runner says of itself, held to its forms: on each run it
+// starts (session.start), and when it registers its computer and folders
+// (the forms are exported for the server's routes of a computer).
 
 package engine
 
@@ -34,21 +35,61 @@ var folderLabelStart = regexp.MustCompile(`^(/|~|[A-Za-z]:\\|\\\\)`)
 // none may carry a control character.
 func (r *Runner) Check() error {
 	r.MachineName = strings.TrimSpace(r.MachineName)
-	switch {
-	case !machineIDForm.MatchString(r.MachineID):
-		return invalid("machine_id", "machine_id is the runner's machine id: 16 lower-case hexadecimal characters")
-	case !plainText(r.MachineName, 64):
-		return invalid("machine_name", "machine_name is the machine's name: 1 to 64 characters, none of them a control character")
-	case !plainText(r.Folder, 200) || !folderLabelStart.MatchString(r.Folder):
-		return invalid("folder", `folder is the folder's label: 1 to 200 characters starting with /, ~, a drive (C:\) or \\, none of them a control character`)
-	case !slices.Contains(core.Programs, r.Program):
+	if err := CheckMachineID("machine_id", r.MachineID); err != nil {
+		return err
+	}
+	if err := CheckMachineName("machine_name", r.MachineName); err != nil {
+		return err
+	}
+	if err := CheckFolderLabel("folder", r.Folder); err != nil {
+		return err
+	}
+	if !slices.Contains(core.Programs, r.Program) {
 		return oneOf("program", "program", r.Program, core.Programs)
 	}
 	return nil
 }
 
-// plainText reports whether s is 1 to n characters with no control
-// character among them.
-func plainText(s string, n int) bool {
+// CheckMachineID refuses, as the argument field, what is not a machine id:
+// 16 lower-case hexadecimal characters, made once per computer.
+func CheckMachineID(field, machineID string) error {
+	if !machineIDForm.MatchString(machineID) {
+		return invalid(field, "%s is the computer's machine id: 16 lower-case hexadecimal characters", field)
+	}
+	return nil
+}
+
+// CheckMachineName refuses, as the argument field, what is not a name a
+// person calls a computer by: 1 to 64 characters, none of them a control
+// character.
+func CheckMachineName(field, name string) error {
+	if !PlainText(name, 64) {
+		return invalid(field, "%s is the computer's name: 1 to 64 characters, none of them a control character", field)
+	}
+	return nil
+}
+
+// CheckFolderLabel refuses, as the argument field, what is not the label
+// of a folder on a computer: 1 to 200 characters starting with /, ~, a
+// drive (C:\) or \\, none of them a control character.
+func CheckFolderLabel(field, label string) error {
+	if !PlainText(label, 200) || !folderLabelStart.MatchString(label) {
+		return invalid(field, `%s is the folder's label: 1 to 200 characters starting with /, ~, a drive (C:\) or \\, none of them a control character`, field)
+	}
+	return nil
+}
+
+// CheckProgram refuses, as the argument field, a program no computer
+// starts (core.Programs).
+func CheckProgram(field, program string) error {
+	if !slices.Contains(core.Programs, program) {
+		return oneOf(field, "program", program, core.Programs)
+	}
+	return nil
+}
+
+// PlainText reports whether s is 1 to n characters with no control
+// character among them: a value of one line, safe to show anywhere.
+func PlainText(s string, n int) bool {
 	return s != "" && utf8.RuneCountInString(s) <= n && utf8.ValidString(s) && !strings.ContainsFunc(s, unicode.IsControl)
 }

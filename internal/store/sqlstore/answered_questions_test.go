@@ -37,7 +37,7 @@ func TestUpgradeReadsTheItemsOfQuestionsNoLongerOpen(t *testing.T) {
 				return res.Ref
 			}
 			do(owner.ID, "project.create", map[string]any{"key": "SVA", "name": "Game"})
-			coder := do(owner.ID, "agent.create", map[string]any{"name": "Coder", "handle": "coder"})
+			coder := do(owner.ID, "agent.create", map[string]any{"program": "claude", "name": "Coder", "handle": "coder"})
 			task := do(owner.ID, "task.create", map[string]any{"project": "SVA", "title": "Boss fight"})
 			ask := func(question string) string {
 				return do(coder, "decision.open", map[string]any{"task": task, "question": question, "ask": "@aram",

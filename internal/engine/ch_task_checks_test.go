@@ -23,7 +23,7 @@ func TestAMemberWhoCannotReadAProjectIsGivenNoWorkInIt(t *testing.T) {
 		w := newWorld(t, st)
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		w.do(w.owner.ID, "project.create", M{"key": "OPS", "name": "Operations"})
-		narrow := w.do(w.owner.ID, "agent.create", M{"name": "Narrow", "handle": "narrow", "scope": M{"projects": []string{"SVA"}}}).Ref
+		narrow := w.do(w.owner.ID, "agent.create", M{"program": "claude", "name": "Narrow", "handle": "narrow", "scope": M{"projects": []string{"SVA"}}}).Ref
 		w.do(w.owner.ID, "task.create", M{"project": "OPS", "title": "Rotate keys"})
 
 		for _, refused := range []struct {
@@ -67,8 +67,8 @@ func TestATaskIsNotMovedAwayFromWhoseWorkItIs(t *testing.T) {
 		w := newWorld(t, st)
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		w.do(w.owner.ID, "project.create", M{"key": "OPS", "name": "Operations"})
-		w.do(w.owner.ID, "agent.create", M{"name": "Narrow", "handle": "narrow", "scope": M{"projects": []string{"SVA"}}})
-		w.do(w.owner.ID, "agent.create", M{"name": "Asked", "handle": "asked", "scope": M{"projects": []string{"SVA"}}})
+		w.do(w.owner.ID, "agent.create", M{"program": "claude", "name": "Narrow", "handle": "narrow", "scope": M{"projects": []string{"SVA"}}})
+		w.do(w.owner.ID, "agent.create", M{"program": "claude", "name": "Asked", "handle": "asked", "scope": M{"projects": []string{"SVA"}}})
 		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Boss design", "assignee": "@narrow", "waiting_on": "@narrow"})
 		decision := w.do(w.owner.ID, "decision.open", M{"task": "SVA-1", "question": "Which explosion?", "options": []M{{"label": "Ring"}, {"label": "Burst"}}, "ask": "@asked"}).Ref
 

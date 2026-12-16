@@ -23,7 +23,7 @@ func TestATokenForSomeProjectsReadsItsMembersOwnListsOfThoseOnly(t *testing.T) {
 		oneProjectOnly(t, s)
 		var tok struct{ Token string }
 		s.call(t, s.owner, "", "POST", w+"/tokens", M{"name": "SVA only", "projects": []string{"SVA"}}, 201, &tok)
-		s.change(t, s.owner, "", "agent.create", M{"name": "Ops bot", "handle": "ops"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Ops bot", "handle": "ops"})
 		var opsTok struct{ Token string }
 		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@ops"}, 201, &opsTok)
 		s.change(t, s.owner, "", "watch.set", M{"subject": "SVA-1"})
@@ -93,7 +93,7 @@ func TestAnInboxItemOfAProjectAMemberWasKeptOutOfIsNotShown(t *testing.T) {
 		s := newSite(t, st)
 		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		s.change(t, s.owner, "", "project.create", M{"key": "OPS", "name": "Operations"})
-		s.change(t, s.owner, "", "agent.create", M{"name": "Ops bot", "handle": "ops"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Ops bot", "handle": "ops"})
 		var tok struct{ Token string }
 		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@ops"}, 201, &tok)
 		s.change(t, s.owner, "", "task.create", M{"project": "OPS", "title": "Patch the kernel", "waiting_on": "@ops", "assignee": "@ops"})

@@ -26,7 +26,7 @@ func TestUpgradeLetsAPersonHaveNoEmail(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			raw, _ := json.Marshal(map[string]any{"name": "Ops bot", "handle": "ops"})
+			raw, _ := json.Marshal(map[string]any{"program": "claude", "name": "Ops bot", "handle": "ops"})
 			res, err := e.Apply(ctx, ws.ID, engine.Actor{UserID: owner.ID}, engine.Change{ID: id.New(), Type: "agent.create", Args: raw})
 			if err != nil {
 				t.Fatal(err)

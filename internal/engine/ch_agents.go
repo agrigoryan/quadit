@@ -4,8 +4,10 @@
 package engine
 
 import (
+	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/store"
@@ -27,6 +29,12 @@ type agentCreateArgs struct {
 	// HandoffLimit is how many times a week the agent may pass work on to
 	// another agent; 0 is no limit.
 	HandoffLimit int `json:"handoff_limit"`
+	// Program is what a computer starts for the agent (core.Programs);
+	// Model, Effort and Instructions what it is given (checkAgentRun).
+	Program      string `json:"program" quadit:"required,handler"`
+	Model        string `json:"model"`
+	Effort       string `json:"effort"`
+	Instructions string `json:"instructions"`
 }
 
 // AsksFirst are the changes a new agent needs approval for unless told
@@ -71,13 +79,54 @@ func agentCreate(c *cx, a agentCreateArgs) error {
 	if err := checkHandoffLimit(a.HandoffLimit); err != nil {
 		return err
 	}
+	if err := checkAgentRun(a.Program, a.Model, a.Effort, a.Instructions); err != nil {
+		return err
+	}
 	u := core.User{ID: uid, Kind: core.KindAgent, Name: name, Description: a.Description, Avatar: a.Avatar, WorkspaceID: c.ws,
 		CreatedBy: c.actor.UserID, CreatedAt: c.at, UpdatedAt: c.at}
 	if err := c.tx.Insert(c.ctx, u); err != nil {
 		return alreadyInUse(err, "id", uid)
 	}
 	return c.addMember(core.Member{WorkspaceID: c.ws, UserID: uid, Role: role, Handle: handle, Kind: u.Kind, Name: u.Name,
-		Avatar: u.Avatar, Title: a.Description, Scope: scope, HandoffLimit: a.HandoffLimit, CreatedAt: c.at})
+		Avatar: u.Avatar, Title: a.Description, Scope: scope, HandoffLimit: a.HandoffLimit,
+		Program: a.Program, Model: a.Model, Effort: a.Effort, Instructions: a.Instructions, CreatedAt: c.at})
+}
+
+// What an agent's model, effort and instructions may be. Model and effort
+// are passed to the program as they are, so each is held to a form that
+// cannot be read as anything else on its command line.
+const (
+	modelMost        = 100
+	instructionsMost = 8000
+)
+
+var effortForm = regexp.MustCompile(`^[a-z]{1,16}$`)
+
+// checkAgentRun refuses what a computer could not start an agent as: a
+// program it does not know, a model that is not one short line, an effort
+// that is not a lower-case word, or instructions too long. Empty model,
+// effort and instructions leave the program's own.
+func checkAgentRun(program, model, effort, instructions string) error {
+	if err := checkProgram(program); err != nil {
+		return err
+	}
+	switch {
+	case model != "" && !PlainText(model, modelMost):
+		return invalid("model", "a model is one line of at most %d characters, passed to the program as it is", modelMost)
+	case effort != "" && !effortForm.MatchString(effort):
+		return invalid("effort", "an effort is a word of 1 to 16 lower-case letters (low, medium, high), passed to the program as it is")
+	case utf8.RuneCountInString(instructions) > instructionsMost:
+		return invalid("instructions", "instructions are at most %d characters", instructionsMost)
+	}
+	return nil
+}
+
+// checkProgram refuses a program no computer starts.
+func checkProgram(program string) error {
+	if program == "" {
+		return invalid("program", "an agent needs a program: one of %s", strings.Join(core.Programs, ", "))
+	}
+	return CheckProgram("program", program)
 }
 
 // refuseAgent refuses an agent as the maker, editor or remover of an agent,
@@ -149,6 +198,12 @@ type agentUpdateArgs struct {
 	// HandoffLimit is how many times a week the agent may pass work on to
 	// another agent; 0 or null is no limit.
 	HandoffLimit Opt[int] `json:"handoff_limit"`
+	// Program changes what a computer starts for the agent; it is never
+	// taken away. Model, Effort and Instructions: null or "" for none.
+	Program      Opt[string] `json:"program"`
+	Model        Opt[string] `json:"model"`
+	Effort       Opt[string] `json:"effort"`
+	Instructions Opt[string] `json:"instructions"`
 }
 
 // agentUpdate changes an agent: what is shown of it, what it may reach, and
@@ -170,6 +225,9 @@ func agentUpdate(c *cx, a agentUpdateArgs) error {
 		return err
 	}
 	if err := c.agentLimits(p, a, m); err != nil {
+		return err
+	}
+	if err := agentRun(p, a, &m); err != nil {
 		return err
 	}
 	if len(userSet) > 0 {
@@ -201,6 +259,27 @@ func (c *cx) agentProfile(p *patch, a agentUpdateArgs, m *core.Member) (map[stri
 		userSet["avatar"] = m.Avatar
 	}
 	return userSet, nil
+}
+
+// agentRun applies what a computer starts the agent as. An agent made
+// before agents had a program keeps none until one is given.
+func agentRun(p *patch, a agentUpdateArgs, m *core.Member) error {
+	if a.Program.Set {
+		if a.Program.Null {
+			return invalid("program", "an agent's program can be changed, not taken away")
+		}
+		if err := checkProgram(a.Program.V); err != nil {
+			return err
+		}
+	}
+	p.setText("program", a.Program, &m.Program)
+	p.setText("model", a.Model, &m.Model)
+	p.setText("effort", a.Effort, &m.Effort)
+	p.setText("instructions", a.Instructions, &m.Instructions)
+	if a.Program.Set || a.Model.Set || a.Effort.Set || a.Instructions.Set {
+		return checkAgentRun(m.Program, m.Model, m.Effort, m.Instructions)
+	}
+	return nil
 }
 
 // agentLimits applies what an agent may reach, and how often it may pass

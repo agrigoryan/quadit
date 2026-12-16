@@ -117,4 +117,5 @@ export type WordsAgree = [
   Check<SameWords<"Category", Web.Category, Server.Category>>,
   Check<SameWords<"EstimateScale", Web.EstimateScale, Server.EstimateScale>>,
   Check<SameWords<"EpicState", Plan.Epic["state"], Server.EpicState>>,
+  Check<SameWords<"Program", Web.Program, Server.Program>>,
 ];

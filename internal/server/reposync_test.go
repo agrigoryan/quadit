@@ -397,7 +397,7 @@ func TestRepositorySyncDecides(t *testing.T) {
 		{"the commit is the last editor's and names the others", map[string]string{"docs/a.md": "A.\n", "docs/b.md": "B.\n"}, func(t *testing.T, s *site, r *syncedRepo) {
 			source(r, nil)
 			r.syncAnswering(200)
-			s.change(t, s.owner, "", "agent.create", M{"name": "Artist", "handle": "artist"})
+			s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
 			var tok struct{ Token string }
 			s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@artist"}, 201, &tok)
 			s.change(t, s.owner, "", "doc.write", M{"doc": s.pageID(t, "a"), "markdown": "A, by Aram.\n"})
@@ -576,8 +576,8 @@ func TestAnAgentSetsUpASourceOnlyWithAnInstallAdminsApproval(t *testing.T) {
 	s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Docs"})
 	bea, _ := s.invitedPerson(t)
 	s.change(t, s.owner, "", "member.update", M{"id": "@bea", "role": "admin"})
-	s.change(t, s.owner, "", "agent.create", M{"name": "Ops", "handle": "ops", "role": "admin"})
-	s.change(t, s.owner, "", "agent.create", M{"name": "Free", "handle": "free", "role": "admin", "scope": M{"needs_approval": []string{}}})
+	s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Ops", "handle": "ops", "role": "admin"})
+	s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Free", "handle": "free", "role": "admin", "scope": M{"needs_approval": []string{}}})
 	var ops, free struct{ Token string }
 	s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@ops"}, 201, &ops)
 	s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@free"}, 201, &free)

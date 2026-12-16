@@ -192,7 +192,7 @@ func TestMCPWithOAuth(t *testing.T) {
 		// A client works as the person who let it in, never as an agent: no
 		// agent is offered, and one cannot be let in to a workspace the
 		// person is not in.
-		s.change(t, s.owner, "", "agent.create", M{"name": "Coder", "handle": "coder"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Coder", "handle": "coder"})
 		page, _ = s.owner.Get(authURL)
 		html, _ = io.ReadAll(page.Body)
 		page.Body.Close()

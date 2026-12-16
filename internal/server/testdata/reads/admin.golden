@@ -111,8 +111,8 @@ ready
 
 === GET /api/v1/changes?format=text
 200
-agent.create (admin): id, name (required), handle, description, avatar, role, scope, handoff_limit
-agent.update (admin): id (required), name, description, avatar, scope, handoff_limit
+agent.create (admin): id, name (required), handle, description, avatar, role, scope, handoff_limit, program (required), model, effort, instructions
+agent.update (admin): id (required), name, description, avatar, scope, handoff_limit, program, model, effort, instructions
 attachment.add (member): id, file (required), role, caption, task, comment, decision, option, doc
 attachment.remove (member): id (required)
 attachment.restore (member): id (required)
@@ -216,7 +216,7 @@ webhook.delete (admin): id (required)
 webhook.update (admin): id (required), name, url, secret, event_types, project, for, active
 workspace.delete (owner): confirm (required)
 workspace.update (admin): name, icon, settings
-surface: 4.0 (within 4.x nothing is removed or renamed)
+surface: 4.1 (within 4.x nothing is removed or renamed)
 
 === GET /api/v1/version
 200
@@ -226,7 +226,7 @@ surface: 4.0 (within 4.x nothing is removed or renamed)
   "inset": 1
  },
  "name": "quadit",
- "surface": "4.0",
+ "surface": "4.1",
  "version": "test"
 }
 
@@ -10425,6 +10425,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "handoff_limit": 5,
      "kind": "agent",
      "name": "Artist",
+     "program": "claude",
      "role": "member",
      "scope": {
       "needs_approval": [
@@ -10469,6 +10470,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "handle": "ops",
      "kind": "agent",
      "name": "Ops bot",
+     "program": "claude",
      "role": "member",
      "scope": {
       "needs_approval": [
@@ -19488,6 +19490,7 @@ seq: 279
    "last_action": "comment.create SVA-1",
    "last_seen_at": 1700000000000,
    "name": "Artist",
+   "program": "claude",
    "role": "member",
    "scope": {
     "needs_approval": [
@@ -19565,6 +19568,7 @@ seq: 279
    "last_action": "task.update OPS-1",
    "last_seen_at": 1700000000000,
    "name": "Ops bot",
+   "program": "claude",
    "role": "member",
    "scope": {
     "needs_approval": [
@@ -21533,6 +21537,7 @@ seq: 279
    "last_action": "comment.create SVA-1",
    "last_seen_at": 1700000000000,
    "name": "Artist",
+   "program": "claude",
    "role": "member",
    "scope": {
     "needs_approval": [
@@ -21610,6 +21615,7 @@ seq: 279
    "last_action": "task.update OPS-1",
    "last_seen_at": 1700000000000,
    "name": "Ops bot",
+   "program": "claude",
    "role": "member",
    "scope": {
     "needs_approval": [
@@ -24378,6 +24384,7 @@ seq: 279
    "last_action": "comment.create SVA-1",
    "last_seen_at": 1700000000000,
    "name": "Artist",
+   "program": "claude",
    "role": "member",
    "scope": {
     "needs_approval": [
@@ -24458,6 +24465,7 @@ seq: 279
    "last_action": "task.update OPS-1",
    "last_seen_at": 1700000000000,
    "name": "Ops bot",
+   "program": "claude",
    "role": "member",
    "scope": {
     "needs_approval": [
@@ -24519,6 +24527,7 @@ seq: 279
    "last_action": "comment.create SVA-1",
    "last_seen_at": 1700000000000,
    "name": "Artist",
+   "program": "claude",
    "role": "member",
    "scope": {
     "needs_approval": [
@@ -24599,6 +24608,7 @@ seq: 279
    "last_action": "task.update OPS-1",
    "last_seen_at": 1700000000000,
    "name": "Ops bot",
+   "program": "claude",
    "role": "member",
    "scope": {
     "needs_approval": [
@@ -26794,6 +26804,7 @@ nothing
    "last_action": "comment.create SVA-1",
    "last_seen_at": 1700000000000,
    "name": "Artist",
+   "program": "claude",
    "role": "member",
    "scope": {
     "needs_approval": [
@@ -26874,6 +26885,7 @@ nothing
    "last_action": "task.update OPS-1",
    "last_seen_at": 1700000000000,
    "name": "Ops bot",
+   "program": "claude",
    "role": "member",
    "scope": {
     "needs_approval": [
@@ -26926,6 +26938,7 @@ nothing
    "last_action": "comment.create SVA-1",
    "last_seen_at": 1700000000000,
    "name": "Artist",
+   "program": "claude",
    "role": "member",
    "scope": {
     "needs_approval": [
@@ -27006,6 +27019,7 @@ nothing
    "last_action": "task.update OPS-1",
    "last_seen_at": 1700000000000,
    "name": "Ops bot",
+   "program": "claude",
    "role": "member",
    "scope": {
     "needs_approval": [
@@ -33652,10 +33666,10 @@ id: 45
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #232>","data":{"changes":{"removed_at":{"from":0,"to":1700000000000}},"id":"<@dee>"},"entity_id":"<@dee>","entity_type":"member","scope_id":"<id #154>","scope_type":"workspace","seq":45,"type":"member.updated"}
 
 id: 46
-data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #233>","data":{"row":{"created_at":1700000000000,"handle":"artist","handoff_limit":5,"kind":"agent","name":"Artist","role":"member","scope":{"needs_approval":["project.delete","member.remove","member.add","workspace.update","webhook.create","webhook.update","integration.create","integration.update","source.create","source.update","secret.set","secret.delete","secret.send"],"projects":["<project SVA>"]},"tint":4,"updated_seq":46,"user_id":"<@artist>","workspace_id":"<id #154>"}},"entity_id":"<@artist>","entity_type":"member","scope_id":"<id #154>","scope_type":"workspace","seq":46,"type":"member.created"}
+data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #233>","data":{"row":{"created_at":1700000000000,"handle":"artist","handoff_limit":5,"kind":"agent","name":"Artist","program":"claude","role":"member","scope":{"needs_approval":["project.delete","member.remove","member.add","workspace.update","webhook.create","webhook.update","integration.create","integration.update","source.create","source.update","secret.set","secret.delete","secret.send"],"projects":["<project SVA>"]},"tint":4,"updated_seq":46,"user_id":"<@artist>","workspace_id":"<id #154>"}},"entity_id":"<@artist>","entity_type":"member","scope_id":"<id #154>","scope_type":"workspace","seq":46,"type":"member.created"}
 
 id: 47
-data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #234>","data":{"row":{"created_at":1700000000000,"handle":"ops","kind":"agent","name":"Ops bot","role":"member","scope":{"needs_approval":["project.delete","member.remove","member.add","workspace.update","webhook.create","webhook.update","integration.create","integration.update","source.create","source.update","secret.set","secret.delete","secret.send"]},"tint":5,"updated_seq":47,"user_id":"<@ops>","workspace_id":"<id #154>"}},"entity_id":"<@ops>","entity_type":"member","scope_id":"<id #154>","scope_type":"workspace","seq":47,"type":"member.created"}
+data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #234>","data":{"row":{"created_at":1700000000000,"handle":"ops","kind":"agent","name":"Ops bot","program":"claude","role":"member","scope":{"needs_approval":["project.delete","member.remove","member.add","workspace.update","webhook.create","webhook.update","integration.create","integration.update","source.create","source.update","secret.set","secret.delete","secret.send"]},"tint":5,"updated_seq":47,"user_id":"<@ops>","workspace_id":"<id #154>"}},"entity_id":"<@ops>","entity_type":"member","scope_id":"<id #154>","scope_type":"workspace","seq":47,"type":"member.created"}
 
 id: 48
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #235>","data":{"row":{"category":"started","id":"<status Review>","name":"Review","project_id":"<project SVA>","rank":"00000002o","updated_seq":48}},"entity_id":"<status Review>","entity_type":"status","project_id":"<project SVA>","scope_id":"<project SVA>","scope_type":"project","seq":48,"type":"status.created"}
@@ -34432,6 +34446,7 @@ Nothing here needs this product to be read.
   "last_action": "comment.create SVA-1",
   "last_seen_at": 1700000000000,
   "name": "Artist",
+  "program": "claude",
   "role": "member",
   "scope": {
    "needs_approval": [
@@ -34465,6 +34480,7 @@ Nothing here needs this product to be read.
   "last_action": "task.update OPS-1",
   "last_seen_at": 1700000000000,
   "name": "Ops bot",
+  "program": "claude",
   "role": "member",
   "scope": {
    "needs_approval": [
@@ -37769,6 +37785,7 @@ Nothing here needs this product to be read.
     "handoff_limit": 5,
     "kind": "agent",
     "name": "Artist",
+    "program": "claude",
     "role": "member",
     "scope": {
      "needs_approval": [
@@ -37813,6 +37830,7 @@ Nothing here needs this product to be read.
     "handle": "ops",
     "kind": "agent",
     "name": "Ops bot",
+    "program": "claude",
     "role": "member",
     "scope": {
      "needs_approval": [

@@ -128,7 +128,7 @@ func (w *world) member(userID string) core.Member {
 // agent makes an agent and returns its user id.
 func (w *world) agent(handle string) string {
 	w.t.Helper()
-	return w.do(w.owner.ID, "agent.create", M{"name": strings.ToUpper(handle[:1]) + handle[1:], "handle": handle}).Ref
+	return w.do(w.owner.ID, "agent.create", M{"program": "claude", "name": strings.ToUpper(handle[:1]) + handle[1:], "handle": handle}).Ref
 }
 
 // TestReviewLoop is the loop the product exists for: an agent asks, the
@@ -360,11 +360,11 @@ func TestRolesScopesAndWalls(t *testing.T) {
 
 		// A member cannot manage; an agent cannot be an owner.
 		w.refused(engine.CodeForbidden, coder, "project.create", M{"key": "X1", "name": "x"})
-		w.refused(engine.CodeInvalid, w.owner.ID, "agent.create", M{"name": "Boss", "handle": "boss", "role": "owner"})
+		w.refused(engine.CodeInvalid, w.owner.ID, "agent.create", M{"program": "claude", "name": "Boss", "handle": "boss", "role": "owner"})
 
 		// Not even an admin agent makes agents: an admin of the workspace does.
-		lead := w.do(w.owner.ID, "agent.create", M{"name": "Lead", "handle": "lead", "role": "admin"}).Ref
-		w.refused(engine.CodeForbidden, lead, "agent.create", M{"name": "Sub", "handle": "sub"})
+		lead := w.do(w.owner.ID, "agent.create", M{"program": "claude", "name": "Lead", "handle": "lead", "role": "admin"}).Ref
+		w.refused(engine.CodeForbidden, lead, "agent.create", M{"program": "claude", "name": "Sub", "handle": "sub"})
 		sub := w.agent("sub")
 
 		// A scope narrows an agent to its projects.

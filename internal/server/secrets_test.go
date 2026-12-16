@@ -56,8 +56,8 @@ func TestVault(t *testing.T) {
 
 		// Coder is trusted to send with secrets without asking first (a new
 		// agent asks before a request that changes something).
-		s.change(t, s.owner, "", "agent.create", M{"name": "Coder", "handle": "coder", "scope": M{"needs_approval": []string{}}})
-		s.change(t, s.owner, "", "agent.create", M{"name": "Artist", "handle": "artist"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Coder", "handle": "coder", "scope": M{"needs_approval": []string{}}})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
 		var ct, at struct{ Token string }
 		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@coder"}, 201, &ct)
 		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@artist"}, 201, &at)
@@ -167,9 +167,9 @@ func TestAgentsCannotWidenThemselves(t *testing.T) {
 		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		s.change(t, s.owner, "", "project.create", M{"key": "OPS", "name": "Operations"})
 		s.change(t, s.owner, "", "task.create", M{"project": "OPS", "title": "Rotate the keys"})
-		s.change(t, s.owner, "", "agent.create", M{"name": "Lead", "handle": "lead", "role": "admin", "scope": M{"projects": []string{"SVA"}, "needs_approval": []string{"project.delete"}}})
-		s.change(t, s.owner, "", "agent.create", M{"name": "Wide", "handle": "wide", "role": "admin"})
-		s.change(t, s.owner, "", "agent.create", M{"name": "Narrow", "handle": "narrow", "scope": M{"projects": []string{"SVA"}}})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Lead", "handle": "lead", "role": "admin", "scope": M{"projects": []string{"SVA"}, "needs_approval": []string{"project.delete"}}})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Wide", "handle": "wide", "role": "admin"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Narrow", "handle": "narrow", "scope": M{"projects": []string{"SVA"}}})
 		var lead struct{ Token string }
 		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@lead"}, 201, &lead)
 		try := func(typ string, args M, want int) string {
@@ -212,7 +212,7 @@ func TestSmallGuards(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		s := newSite(t, st)
 		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
-		s.change(t, s.owner, "", "agent.create", M{"name": "Coder", "handle": "coder"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Coder", "handle": "coder"})
 		// A view is saved only with a filter that can be read.
 		if out := s.call(t, s.owner, "", "POST", w+"/changes", M{"id": id.New(), "type": "view.create", "args": M{"name": "Art", "query": M{"label": "art"}}}, 400, nil); !strings.Contains(out, "lists") {
 			t.Fatalf("a view with a broken filter: %s", out)
@@ -274,7 +274,7 @@ func TestDeleteWorkspace(t *testing.T) {
 			return out
 		}
 		do("project.create", M{"key": "SP", "name": "Side"})
-		do("agent.create", M{"name": "Helper", "handle": "helper"})
+		do("agent.create", M{"program": "claude", "name": "Helper", "handle": "helper"})
 		do("task.create", M{"project": "SP", "title": "Goes away", "assignee": "@helper"})
 		do("comment.create", M{"task": "SP-1", "body": "words"})
 		do("decision.open", M{"task": "SP-1", "question": "Which?", "options": []M{{"label": "A"}, {"label": "B"}}})
@@ -381,7 +381,7 @@ func TestNamesNotIDs(t *testing.T) {
 		}
 		s.call(t, s.owner, "", "GET", w+"/tasks?priority=hihg", nil, 400, nil)
 		// A decision by its task; with two, by its number. An agent asks, the owner answers.
-		s.change(t, s.owner, "", "agent.create", M{"name": "Artist", "handle": "artist"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
 		var art struct{ Token string }
 		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@artist"}, 201, &art)
 		s.change(t, nil, art.Token, "decision.open", M{"task": "SVA-1", "question": "Which explosion?", "options": []M{{"label": "Ring"}, {"label": "Burst"}}, "ask": "@aram"})
@@ -590,7 +590,7 @@ func TestImportThroughTheAPI(t *testing.T) {
 			t.Fatalf("a second run made %d tasks in all", n.Count)
 		}
 		// Not for members, and not with a file that is something else.
-		s.change(t, s.owner, "", "agent.create", M{"name": "Coder", "handle": "coder"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Coder", "handle": "coder"})
 		var tok struct{ Token string }
 		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@coder"}, 201, &tok)
 		s.call(t, nil, tok.Token, "POST", "/api/v1/w/-/import", M{"kind": "linear", "file": f.ID}, 403, nil)
@@ -725,7 +725,7 @@ func TestSecondAuditFindings(t *testing.T) {
 		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Boss design"})
 		s.change(t, s.owner, "", "task.create", M{"project": "OPS", "title": "Rotate the keys"})
 		for _, h := range []string{"asker", "judge", "narrow"} {
-			s.change(t, s.owner, "", "agent.create", M{"name": h, "handle": h, "role": "admin"})
+			s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": h, "handle": h, "role": "admin"})
 		}
 		tok := func(h string) string {
 			var out struct{ Token string }
@@ -964,7 +964,7 @@ func TestARequestThatChangesSomethingIsHeldAsAChangeIs(t *testing.T) {
 		host := "http://" + strings.TrimPrefix(api.URL, "http://")
 		s.change(t, s.owner, "", "secret.set", M{"name": "DEPLOY_KEY", "value": "sk-held-1234", "hosts": []string{host}})
 		agent := func(handle string, scope M) string {
-			s.change(t, s.owner, "", "agent.create", M{"name": handle, "handle": handle, "scope": scope})
+			s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": handle, "handle": handle, "scope": scope})
 			var out struct{ Token string }
 			s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@" + handle}, 201, &out)
 			return out.Token
@@ -1029,7 +1029,7 @@ func TestASecretAnApprovalIsForIsKeptOnlyAsADigest(t *testing.T) {
 		s := newSite(t, st)
 		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Deploy"})
-		s.change(t, s.owner, "", "agent.create", M{"name": "Ops", "handle": "ops", "role": "admin", "scope": M{"needs_approval": []string{"secret.set", "webhook.create"}}})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Ops", "handle": "ops", "role": "admin", "scope": M{"needs_approval": []string{"secret.set", "webhook.create"}}})
 		var tok struct{ Token string }
 		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@ops"}, 201, &tok)
 		vault := M{"name": "DEPLOY_KEY", "Value": "vault-plain-1234"}
@@ -1118,7 +1118,7 @@ func TestAnApprovedSecretMatchesHoweverItIsSpelled(t *testing.T) {
 	s := newSite(t, testdb.SQLite(t))
 	s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 	s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Deploy"})
-	s.change(t, s.owner, "", "agent.create", M{"name": "Ops", "handle": "ops", "role": "admin", "scope": M{"needs_approval": []string{"secret.set"}}})
+	s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Ops", "handle": "ops", "role": "admin", "scope": M{"needs_approval": []string{"secret.set"}}})
 	var tok struct{ Token string }
 	s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@ops"}, 201, &tok)
 	var opened struct {

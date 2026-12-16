@@ -23,6 +23,10 @@ export interface Changes {
     role?: string;
     scope?: ScopeArgs | null;
     handoff_limit?: number;
+    program: string;
+    model?: string;
+    effort?: string;
+    instructions?: string;
   };
   "agent.update": {
     id: string;
@@ -31,6 +35,10 @@ export interface Changes {
     avatar?: string | null;
     scope?: ScopeArgs | null;
     handoff_limit?: number | null;
+    program?: string | null;
+    model?: string | null;
+    effort?: string | null;
+    instructions?: string | null;
   };
   "attachment.add": {
     id?: string;

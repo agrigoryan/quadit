@@ -16,7 +16,7 @@ func TestUploadsNeedACallerWhoMayWrite(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		s := newSite(t, st)
-		s.change(t, s.owner, "", "agent.create", M{"name": "Reader", "handle": "reader", "scope": M{"read_only": true}})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Reader", "handle": "reader", "scope": M{"read_only": true}})
 		var reader, readOnly struct{ Token string }
 		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@reader"}, 201, &reader)
 		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "me", "read_only": true}, 201, &readOnly)

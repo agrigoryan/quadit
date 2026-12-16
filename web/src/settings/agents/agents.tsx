@@ -76,10 +76,12 @@ export function AgentsPage() {
                     <span className="truncate text-sm font-medium">{a.name}</span>
                     {a.role === "admin" && <Badge>{t("role.admin")}</Badge>}
                     {!!a.suspended_at && <Badge tone="wait">{t("agents.suspended")}</Badge>}
+                    {!a.program && <Badge tone="wait">{t("agents.noProgram")}</Badge>}
                     <StateBadge state={states.data?.[a.user_id]} />
                   </span>
                   <span className="block truncate text-xs text-ink-3">
                     @{a.handle}
+                    {a.program ? ` · ${t(`program.${a.program}`)}` : ""}
                     {a.title ? ` · ${a.title}` : ""}
                   </span>
                 </span>

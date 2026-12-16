@@ -20,7 +20,7 @@ func TestWhoMayAttachAFile(t *testing.T) {
 		ctx := context.Background()
 		w := newWorld(t, st)
 		alice, bob := w.person("alice"), w.person("bob")
-		admin := w.do(w.owner.ID, "agent.create", M{"name": "Importer", "handle": "importer", "role": "admin"}).Ref
+		admin := w.do(w.owner.ID, "agent.create", M{"program": "claude", "name": "Importer", "handle": "importer", "role": "admin"}).Ref
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Boss design"})
 		attachedOn := func(subjectID string) int {
@@ -85,7 +85,7 @@ func TestWhatATaskComesWithNeedsItsOwnApproval(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		w := newWorld(t, st)
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
-		careful := w.do(w.owner.ID, "agent.create", M{"name": "Careful", "handle": "careful", "scope": M{"needs_approval": []string{"link.set"}}}).Ref
+		careful := w.do(w.owner.ID, "agent.create", M{"program": "claude", "name": "Careful", "handle": "careful", "scope": M{"needs_approval": []string{"link.set"}}}).Ref
 		w.refused(engine.CodeNeedsApproval, careful, "task.create", M{"project": "SVA", "title": "Boss design", "links": []M{{"url": "https://example.com/boss"}}})
 		if n, err := w.db().Count(context.Background(), "tasks", store.Eq("title", "Boss design")); err != nil || n != 0 {
 			t.Fatalf("%d tasks were made (%v)", n, err)

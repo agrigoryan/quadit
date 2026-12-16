@@ -29,7 +29,7 @@ func TestMilestoneRestore(t *testing.T) {
 		})
 
 		t.Run("a milestone in another project than one's own stays in the trash", func(t *testing.T) {
-			narrow := w.do(w.owner.ID, "agent.create", M{"name": "Narrow", "handle": "narrow", "scope": M{"projects": []string{"OPS"}}}).Ref
+			narrow := w.do(w.owner.ID, "agent.create", M{"program": "claude", "name": "Narrow", "handle": "narrow", "scope": M{"projects": []string{"OPS"}}}).Ref
 			w.refused(engine.CodeForbidden, narrow, "milestone.restore", M{"id": milestone})
 		})
 

@@ -167,7 +167,7 @@ func TestSamplesAreForPeopleWhoAdministerAndTheThirdForAnAgent(t *testing.T) {
 		}
 
 		t.Run("an agent, even an admin, may not", func(t *testing.T) {
-			bot := w.do(w.owner.ID, "agent.create", M{"name": "Ops", "handle": "ops", "role": "admin"}).Ref
+			bot := w.do(w.owner.ID, "agent.create", M{"program": "claude", "name": "Ops", "handle": "ops", "role": "admin"}).Ref
 			w.refused(engine.CodeForbidden, bot, "samples.add", M{})
 			w.do(w.owner.ID, "samples.add", M{})
 			w.refused(engine.CodeForbidden, bot, "samples.add", M{})

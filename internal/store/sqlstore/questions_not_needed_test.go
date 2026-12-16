@@ -39,7 +39,7 @@ func TestUpgradeSettlesWhatHangsOnClosedTasks(t *testing.T) {
 				return res.Ref
 			}
 			do(owner.ID, "project.create", map[string]any{"key": "SVA", "name": "Game"})
-			coder := do(owner.ID, "agent.create", map[string]any{"name": "Coder", "handle": "coder"})
+			coder := do(owner.ID, "agent.create", map[string]any{"program": "claude", "name": "Coder", "handle": "coder"})
 			done := do(owner.ID, "task.create", map[string]any{"project": "SVA", "title": "Boss fight"})
 			open := do(owner.ID, "task.create", map[string]any{"project": "SVA", "title": "Arena"})
 			ask := func(task string) string {

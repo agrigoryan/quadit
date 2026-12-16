@@ -79,7 +79,7 @@ func TestStreamsEndWithAccess(t *testing.T) {
 		s.change(t, s.owner, "", "project.create", M{"key": "OPS", "name": "Operations"})
 		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Boss design"})
 		for _, h := range []string{"artist", "coder", "writer"} {
-			s.change(t, s.owner, "", "agent.create", M{"name": h, "handle": h})
+			s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": h, "handle": h})
 		}
 		token := func(h string) (tok string, id string) {
 			var out struct {
@@ -181,7 +181,7 @@ func TestHeldReadsCheckAccessAfterReading(t *testing.T) {
 			seq                    int64 // where the feed stood when it came
 		}
 		newAgent := func(handle string) agent {
-			s.change(t, s.owner, "", "agent.create", M{"name": handle, "handle": handle})
+			s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": handle, "handle": handle})
 			var tok struct {
 				Token string
 				Info  struct{ ID string }
@@ -484,7 +484,7 @@ func TestTwoServersOneDatabase(t *testing.T) {
 
 		a.change(t, a.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		a.change(t, a.owner, "", "task.create", M{"project": "SVA", "title": "Boss design"})
-		a.change(t, a.owner, "", "agent.create", M{"name": "Artist", "handle": "artist"})
+		a.change(t, a.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
 		var tok struct{ Token string }
 		a.call(t, a.owner, "", "POST", w+"/tokens", M{"user": "@artist"}, 201, &tok)
 

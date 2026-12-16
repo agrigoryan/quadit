@@ -19,7 +19,7 @@ func TestAMemberWatchesOnlyWhatTheyMaySee(t *testing.T) {
 		w := newWorld(t, st)
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		w.do(w.owner.ID, "project.create", M{"key": "OPS", "name": "Operations"})
-		narrow := w.do(w.owner.ID, "agent.create", M{"name": "Narrow", "handle": "narrow", "scope": M{"projects": []string{"SVA"}}}).Ref
+		narrow := w.do(w.owner.ID, "agent.create", M{"program": "claude", "name": "Narrow", "handle": "narrow", "scope": M{"projects": []string{"SVA"}}}).Ref
 		w.do(w.owner.ID, "task.create", M{"project": "OPS", "title": "Rotate keys"})
 		opsView := w.do(w.owner.ID, "view.create", M{"name": "Ops board", "project": "OPS"}).Ref
 		opsPage := w.do(w.owner.ID, "doc.create", M{"title": "Runbook", "project": "OPS"}).Ref

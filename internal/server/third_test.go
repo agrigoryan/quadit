@@ -26,7 +26,7 @@ func TestThirdAuditFindings(t *testing.T) {
 		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Boss design"})
 		s.change(t, s.owner, "", "task.create", M{"project": "OPS", "title": "Rotate the keys"})
 		for _, h := range []string{"wide", "narrow"} {
-			s.change(t, s.owner, "", "agent.create", M{"name": h, "handle": h})
+			s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": h, "handle": h})
 		}
 		tok := func(h string) string {
 			var out struct{ Token string }
@@ -78,10 +78,10 @@ func TestThirdAuditFindings(t *testing.T) {
 
 		// An agent makes no agent; a suspended one is not "idle".
 		s.change(t, s.owner, "", "agent.update", M{"id": "@narrow", "scope": nil})
-		if out := do(wide, "agent.create", M{"name": "Helper", "handle": "helper"}, 403); !strings.Contains(out, "admin") {
+		if out := do(wide, "agent.create", M{"program": "claude", "name": "Helper", "handle": "helper"}, 403); !strings.Contains(out, "admin") {
 			t.Fatalf("an agent made an agent: %s", out)
 		}
-		s.change(t, s.owner, "", "agent.create", M{"name": "Helper", "handle": "helper"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Helper", "handle": "helper"})
 		s.change(t, s.owner, "", "member.update", M{"id": "@helper", "suspended": true})
 		if out := s.call(t, s.owner, "", "GET", w+"/agents", nil, 200, nil); strings.Contains(out, "@helper") {
 			t.Fatalf("a suspended helper is listed among the agents at work: %s", out)

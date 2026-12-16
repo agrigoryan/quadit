@@ -44,7 +44,7 @@ func TestUpgradeKeepsSessionsCommentsAndInboxItemsAsTheyWere(t *testing.T) {
 				return res.Ref
 			}
 			project := do(owner.ID, "project.create", map[string]any{"key": "SVA", "name": "Game"})
-			coder := do(owner.ID, "agent.create", map[string]any{"name": "Coder", "handle": "coder"})
+			coder := do(owner.ID, "agent.create", map[string]any{"program": "claude", "name": "Coder", "handle": "coder"})
 			task := do(owner.ID, "task.create", map[string]any{"project": "SVA", "title": "Boss fight"})
 			session := do(coder, "session.start", map[string]any{"task": task, "instructions": "Make the boss fight"})
 			do(coder, "session.update", map[string]any{"id": session, "state": core.AgentSessionDone, "summary": "The boss fights"})

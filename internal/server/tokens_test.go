@@ -55,7 +55,7 @@ func TestATokenIsMadeOnlyWithAuthorityHeldWhenItIsStored(t *testing.T) {
 		s := newSite(t, ds)
 		bea, beaID := s.invitedPerson(t)
 		s.change(t, s.owner, "", "member.update", M{"id": "@bea", "role": "admin"})
-		s.change(t, s.owner, "", "agent.create", M{"name": "Helper", "handle": "helper"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Helper", "handle": "helper"})
 		ds.demote = func(ctx context.Context) error {
 			_, err := st.Update(ctx, "members", M{"role": "member"}, store.Eq("user_id", beaID))
 			return err

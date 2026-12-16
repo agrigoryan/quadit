@@ -31,7 +31,7 @@ func newChatWorkspace(t *testing.T, name, slug, folder string) *chatWorkspace {
 	q := startRealQuaditOf(t, testdb.SQLite(t), name, slug)
 	w := &chatWorkspace{q: q, owner: q.token(q.owner, "me"), slug: slug, folder: folder}
 	q.change(w.owner, "project.create", map[string]any{"key": "SVA", "name": "Samurai vs Aliens"})
-	q.change(w.owner, "agent.create", map[string]any{"name": "claude", "handle": "claude"})
+	q.change(w.owner, "agent.create", map[string]any{"program": "claude", "name": "claude", "handle": "claude"})
 	w.agent = q.token(q.owner, "@claude")
 	for n := 1; n <= 12; n++ {
 		args := map[string]any{"project": "SVA", "title": fmt.Sprintf("Task %d", n)}

@@ -25,6 +25,9 @@ export const sharedStrings = {
   "s.anyone": "Anyone",
   "s.adminOnly": "Only workspace admins and owners can change this.",
 
+  "program.claude": "Claude Code",
+  "program.codex": "Codex",
+
   "role.owner": "Owner",
   "role.admin": "Admin",
   "role.member": "Member",

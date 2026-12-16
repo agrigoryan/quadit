@@ -217,7 +217,7 @@ func missingScenario(t *testing.T, st store.Store) *probes {
 
 	// The workspace and who is in it.
 	do("workspace.update", M{"name": "Missing and more"})
-	artist := do("agent.create", M{"name": "Artist", "handle": "artist", "role": "admin", "scope": M{"needs_approval": []string{}}}).Ref
+	artist := do("agent.create", M{"program": "claude", "name": "Artist", "handle": "artist", "role": "admin", "scope": M{"needs_approval": []string{}}}).Ref
 	do("agent.update", M{"id": "@artist", "description": "draws"})
 	do("member.update", M{"id": "@artist", "title": "Painter"})
 	if _, _, err := e.Bootstrap(ctx, engine.BootstrapArgs{OwnerName: "Bea", OwnerEmail: "bea-missing@example.com",

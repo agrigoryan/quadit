@@ -120,7 +120,7 @@ func TestAThreadOnWordsMarksThem(t *testing.T) {
 			}
 		})
 		t.Run("by an agent that may not edit the page", func(t *testing.T) {
-			reviewer := w.do(w.owner.ID, "agent.create", M{"name": "Reviewer", "handle": "reviewer", "scope": M{"needs_approval": []string{"doc.edit", "doc.write"}}}).Ref
+			reviewer := w.do(w.owner.ID, "agent.create", M{"program": "claude", "name": "Reviewer", "handle": "reviewer", "scope": M{"needs_approval": []string{"doc.edit", "doc.write"}}}).Ref
 			w.refused(engine.CodeNeedsApproval, reviewer, "doc.write", M{"doc": page, "markdown": "Gone."})
 			cm := w.do(reviewer, "comment.create", M{"doc": page, "block": first, "quote": "The", "body": "Article?"}).Ref
 			if got := w.markedOn(page, cm); !slices.Equal(got, []string{first + ": The"}) {

@@ -17,7 +17,7 @@ func TestDocs(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		s := newSite(t, st)
 		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
-		s.change(t, s.owner, "", "agent.create", M{"name": "Writer", "handle": "writer"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Writer", "handle": "writer"})
 		var tok struct{ Token string }
 		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@writer"}, 201, &tok)
 		agent := tok.Token
@@ -166,8 +166,8 @@ func TestSharedPagesChipsAndUndo(t *testing.T) {
 		s := newSite(t, st)
 		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Boss design"})
-		s.change(t, s.owner, "", "agent.create", M{"name": "Writer", "handle": "writer"})
-		s.change(t, s.owner, "", "agent.create", M{"name": "Other", "handle": "other"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Writer", "handle": "writer"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Other", "handle": "other"})
 		var wt, ot struct{ Token string }
 		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@writer"}, 201, &wt)
 		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@other"}, 201, &ot)
@@ -312,7 +312,7 @@ func TestOverwrittenEditStaysInHistory(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		s := newSite(t, st)
-		s.change(t, s.owner, "", "agent.create", M{"name": "Writer", "handle": "writer"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Writer", "handle": "writer"})
 		var wt struct{ Token string }
 		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@writer"}, 201, &wt)
 		block := "0192f0c0-0000-7000-8000-0000000000b1"

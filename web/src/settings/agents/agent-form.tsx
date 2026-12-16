@@ -1,7 +1,8 @@
 // The fields of an agent, shared by "New agent" and the agent's own page.
 
-import { t } from "@/lib/i18n";
+import { t, tMaybe } from "@/lib/i18n";
 import { useProjects } from "@/data/selectors";
+import type { Program } from "@/types/core";
 import { ASKS_FIRST, AsksBefore } from "@/settings/agents/asks-before";
 import { type AgentMember, toLimit } from "@/settings/agents/data";
 import { AvatarInput } from "@/settings/ui/avatar-input";
@@ -22,7 +23,24 @@ export interface AgentDraft {
   approval: string[];
   /** How many times a week it may pass work on to another agent, as typed; "" for no limit. */
   handoffLimit: string;
+  /** "" until one is chosen: an agent made before agents had a program has none. */
+  program: Program | "";
+  /** "" for the program's own. */
+  model: string;
+  effort: string;
+  instructions: string;
 }
+
+export const PROGRAMS: Program[] = ["claude", "codex"];
+const EFFORTS = ["low", "medium", "high"];
+/** The longest instructions the server takes, in characters; the count shows from INSTRUCTIONS_NEAR on. */
+const INSTRUCTIONS_MOST = 8000;
+const INSTRUCTIONS_NEAR = 7000;
+const MODEL_MOST = 100;
+
+/** Instructions are counted in code points, as the server counts them (Go's runes), not in UTF-16 units. */
+// oxlint-disable-next-line typescript/no-misused-spread -- code points are what the server counts
+const characters = (text: string) => [...text].length;
 
 export const AGENT_FIELDS = [
   "name",
@@ -33,6 +51,10 @@ export const AGENT_FIELDS = [
   "projects",
   "needs_approval",
   "handoff_limit",
+  "program",
+  "model",
+  "effort",
+  "instructions",
 ];
 
 export function draftOf(agent: AgentMember | undefined): AgentDraft {
@@ -47,7 +69,25 @@ export function draftOf(agent: AgentMember | undefined): AgentDraft {
     // A new agent asks before what cannot be taken back or reaches outside, unless its maker unticks it.
     approval: agent ? (agent.scope?.needs_approval ?? []) : ASKS_FIRST,
     handoffLimit: agent?.handoff_limit ? String(agent.handoff_limit) : "",
+    program: agent?.program ?? "",
+    model: agent?.model ?? "",
+    effort: agent?.effort ?? "",
+    instructions: agent?.instructions ?? "",
   };
+}
+
+/**
+ * What a computer starts the agent as, for agent.create / agent.update, or
+ * the field that is wrong and what to say. Empty model, effort and
+ * instructions are sent as empty: the program's own.
+ */
+export function runOf(
+  d: AgentDraft,
+): { program: Program; model: string; effort: string; instructions: string } | { bad: string; message: string } {
+  if (!d.program) return { bad: "program", message: t("agent.programNeeded") };
+  if (characters(d.instructions) > INSTRUCTIONS_MOST)
+    return { bad: "instructions", message: t("agent.instructionsTooLong", { most: INSTRUCTIONS_MOST }) };
+  return { program: d.program, model: d.model.trim(), effort: d.effort, instructions: d.instructions.trim() };
 }
 
 /**
@@ -147,6 +187,72 @@ export function AgentProfileFields({ draft, set, errors, creating, disabled, see
           />
         </FormField>
       </div>
+    </div>
+  );
+}
+
+/** The program a computer starts for the agent, and what it is given. */
+export function AgentRunFields({ draft, set, errors, disabled }: Props) {
+  const efforts = draft.effort && !EFFORTS.includes(draft.effort) ? [...EFFORTS, draft.effort] : EFFORTS;
+  const count = characters(draft.instructions);
+  return (
+    <div className="flex flex-col gap-3.5">
+      <div className="grid gap-3.5 sm:grid-cols-3">
+        <FormField label={t("agent.program")} htmlFor="agent-program" error={errors.fields.program}>
+          <NativeSelect
+            id="agent-program"
+            value={draft.program}
+            onChange={(v) => set({ program: v as Program })}
+            disabled={disabled}
+            options={[
+              ...(draft.program ? [] : [{ value: "", label: t("agent.programChoose") }]),
+              ...PROGRAMS.map((p) => ({ value: p, label: t(`program.${p}`) })),
+            ]}
+          />
+        </FormField>
+        <FormField label={t("agent.model")} htmlFor="agent-model" error={errors.fields.model}>
+          <Input
+            id="agent-model"
+            value={draft.model}
+            onChange={(e) => set({ model: e.target.value })}
+            disabled={disabled}
+            maxLength={MODEL_MOST}
+            placeholder={t("agent.modelDefault")}
+            autoCapitalize="none"
+            spellCheck={false}
+          />
+        </FormField>
+        <FormField label={t("agent.effort")} htmlFor="agent-effort" error={errors.fields.effort}>
+          <NativeSelect
+            id="agent-effort"
+            value={draft.effort}
+            onChange={(v) => set({ effort: v })}
+            disabled={disabled}
+            options={[
+              { value: "", label: t("agent.effortDefault") },
+              ...efforts.map((e) => ({ value: e, label: tMaybe(`agent.effort.${e}`, e) })),
+            ]}
+          />
+        </FormField>
+      </div>
+      <FormField
+        label={t("agent.instructions")}
+        htmlFor="agent-instructions"
+        hint={
+          count >= INSTRUCTIONS_NEAR
+            ? t("agent.instructionsCount", { n: count, most: INSTRUCTIONS_MOST })
+            : t("agent.instructionsHint")
+        }
+        error={errors.fields.instructions}
+      >
+        <Textarea
+          id="agent-instructions"
+          rows={5}
+          value={draft.instructions}
+          onChange={(e) => set({ instructions: e.target.value })}
+          disabled={disabled}
+        />
+      </FormField>
     </div>
   );
 }

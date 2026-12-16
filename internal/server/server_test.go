@@ -171,7 +171,7 @@ func TestAPI(t *testing.T) {
 		s := newSite(t, st)
 		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		s.change(t, s.owner, "", "project.create", M{"key": "OPS", "name": "Operations"})
-		s.change(t, s.owner, "", "agent.create", M{"name": "Artist", "handle": "artist"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
 		var tok struct {
 			Token string `json:"token"`
 		}
@@ -422,7 +422,7 @@ func TestAnAdminWhoMayOnlyReadStartsNothing(t *testing.T) {
 		s := newSite(t, st)
 		var ro struct{ Token string }
 		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "me", "read_only": true}, 201, &ro)
-		s.change(t, s.owner, "", "agent.create", M{"name": "Reader", "handle": "reader", "role": "admin", "scope": M{"read_only": true, "needs_approval": []string{}}})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Reader", "handle": "reader", "role": "admin", "scope": M{"read_only": true, "needs_approval": []string{}}})
 		var reader struct{ Token string }
 		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@reader"}, 201, &reader)
 		some := id.New()

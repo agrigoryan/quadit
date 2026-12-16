@@ -40,7 +40,7 @@ func TestUpgradeGivesMembersTintsInTheOrderTheyJoined(t *testing.T) {
 			}
 			var agents []string
 			for i := range 9 {
-				agents = append(agents, do("agent.create", map[string]any{"name": fmt.Sprintf("Bot %d", i), "handle": fmt.Sprintf("bot%d", i)}))
+				agents = append(agents, do("agent.create", map[string]any{"program": "claude", "name": fmt.Sprintf("Bot %d", i), "handle": fmt.Sprintf("bot%d", i)}))
 			}
 			do("member.remove", map[string]any{"id": agents[8]})
 			db := st.In(ws.ID)

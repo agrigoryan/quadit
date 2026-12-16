@@ -67,6 +67,9 @@ export interface User {
   disabled_at?: number;
 }
 
+/** A program a computer starts for an agent (core.Programs). */
+export type Program = "claude" | "codex";
+
 export type Member = {
   workspace_id: string;
   user_id: string;
@@ -80,6 +83,13 @@ export type Member = {
   title?: string;
   /** For an agent: how many times a week it may pass work on to another agent; absent is no limit. */
   handoff_limit?: number;
+  /** For an agent: what a computer starts for it; absent for an agent made before agents had a program. */
+  program?: Program;
+  /** For an agent: passed to its program as they are; absent leaves the program's own. */
+  model?: string;
+  effort?: string;
+  /** For an agent: Markdown added to the prompt of a fresh session. */
+  instructions?: string;
   /** `projects`: the member sees only these (ids). `read_only`: it may look but change nothing. */
   scope?: { projects?: string[]; read_only?: boolean };
   last_action?: string;

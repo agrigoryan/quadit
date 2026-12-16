@@ -21,7 +21,7 @@ export const OWNER = {
 export const WORKSPACE = { name: "E2E", slug: "e2e" };
 
 /** An agent member, made after the owner, with a token of its own. */
-export const AGENT = { name: "Coder", handle: "coder" };
+export const AGENT = { name: "Coder", handle: "coder", program: "claude" };
 
 export interface Run {
   /** The server's address, http://127.0.0.1:PORT. */

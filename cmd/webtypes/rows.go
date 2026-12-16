@@ -69,4 +69,5 @@ var valueLists = []struct {
 	{"Category", "A status's type: Status.category (core.Categories).", core.Categories},
 	{"EstimateScale", "What a project estimates in: Project.estimate_scale (core.EstimateScales).", core.EstimateScales},
 	{"EpicState", "Where an epic stands: Epic.state (core.EpicStates).", core.EpicStates},
+	{"Program", "What a computer starts for an agent: Member.program (core.Programs).", core.Programs},
 }

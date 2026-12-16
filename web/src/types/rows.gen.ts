@@ -16,11 +16,23 @@ export interface APIToken {
   scopes?: string;
   kind: string;
   client_id?: string;
+  runner_id?: string;
   created_by: string;
   created_at: number;
   expires_at?: number;
   last_used_at?: number;
   revoked_at?: number;
+}
+
+export interface Account {
+  id: string;
+  kind: string;
+  program: string;
+  runner_id: string;
+  owner_id: string;
+  billing: string;
+  held_until?: number;
+  held_reason?: string;
 }
 
 export interface AgentSession {
@@ -416,6 +428,10 @@ export interface Member {
   title?: string;
   scope?: Scope;
   handoff_limit?: number;
+  program?: string;
+  model?: string;
+  effort?: string;
+  instructions?: string;
   last_seen_at?: number;
   last_action?: string;
   created_at: number;
@@ -641,6 +657,35 @@ export interface RuleMatch {
   outcome?: string;
   to_category?: string;
   label_id?: string;
+}
+
+export interface Runner {
+  id: string;
+  owner_id: string;
+  name: string;
+  version?: string;
+  programs?: RunnerProgram[];
+  parallel: number;
+  paused?: boolean;
+  seen_at?: number;
+  created_at: number;
+  removed_at?: number;
+}
+
+export interface RunnerFolder {
+  id: string;
+  runner_id: string;
+  project_id: string;
+  label: string;
+  mode: string;
+  created_at: number;
+}
+
+export interface RunnerProgram {
+  program: string;
+  version?: string;
+  signed_in: boolean;
+  checked_at: number;
 }
 
 export interface Scope {
@@ -877,3 +922,6 @@ export type EstimateScale = "fibonacci" | "exponential" | "linear" | "tshirt" | 
 
 /** Where an epic stands: Epic.state (core.EpicStates). */
 export type EpicState = "planned" | "active" | "paused" | "done" | "canceled";
+
+/** What a computer starts for an agent: Member.program (core.Programs). */
+export type Program = "claude" | "codex";

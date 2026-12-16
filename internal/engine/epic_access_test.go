@@ -26,7 +26,7 @@ func TestAnEpicIsKeptToItsProject(t *testing.T) {
 		beta := w.do(w.owner.ID, "milestone.create", M{"epic": combat, "name": "Beta"}).Ref
 		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Sword"})
 		w.do(w.owner.ID, "task.create", M{"project": "OPS", "title": "Rotate keys"})
-		ops := w.do(w.owner.ID, "agent.create", M{"name": "Ops", "handle": "ops", "scope": M{"projects": []string{"OPS"}}}).Ref
+		ops := w.do(w.owner.ID, "agent.create", M{"program": "claude", "name": "Ops", "handle": "ops", "scope": M{"projects": []string{"OPS"}}}).Ref
 
 		t.Run("a milestone of another project's epic is not a task's", func(t *testing.T) {
 			w.refused(engine.CodeInvalid, w.owner.ID, "task.create", M{"project": "OPS", "title": "Sneak in", "milestone": beta})

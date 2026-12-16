@@ -203,7 +203,7 @@ func mcpPost(t *testing.T, s *site, token, body string) (*http.Response, string)
 // mcpAgentToken is a token of an agent of the test site.
 func mcpAgentToken(t *testing.T, s *site) string {
 	t.Helper()
-	s.change(t, s.owner, "", "agent.create", M{"name": "Writer", "handle": "writer"})
+	s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Writer", "handle": "writer"})
 	var tok struct{ Token string }
 	s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@writer"}, 201, &tok)
 	return tok.Token

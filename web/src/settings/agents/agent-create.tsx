@@ -10,13 +10,15 @@ import {
   type AgentDraft,
   AgentLimitFields,
   AgentProfileFields,
+  AgentRunFields,
   draftOf,
   limitsOf,
+  runOf,
 } from "@/settings/agents/agent-form";
 import { refuse, useFieldErrors } from "@/ui/form";
 import { FormDialog } from "@/ui/form-dialog";
 
-/** Makes an agent. Answers with its handle, so the page can open it to issue a token. */
+/** Makes an agent. Answers with its handle, so the page can open it. */
 export function CreateAgentDialog({
   onClose,
   onCreated,
@@ -33,12 +35,18 @@ export function CreateAgentDialog({
     if (!draft.name.trim()) refuse("name", t("s.required"));
     const limits = limitsOf(draft, true);
     if ("bad" in limits) refuse(limits.bad, t("agent.handoffLimitBad"));
+    const run = runOf(draft);
+    if ("bad" in run) refuse(run.bad, run.message);
     const args: Changes["agent.create"] = {
       id,
       name: draft.name.trim(),
       description: draft.description.trim(),
       role: draft.role,
+      program: run.program,
     };
+    if (run.model) args.model = run.model;
+    if (run.effort) args.effort = run.effort;
+    if (run.instructions) args.instructions = run.instructions;
     if (draft.handle.trim()) args.handle = draft.handle.trim();
     if (draft.avatar) args.avatar = draft.avatar;
     if (limits.scope) args.scope = limits.scope;
@@ -51,6 +59,11 @@ export function CreateAgentDialog({
   return (
     <FormDialog title={t("agents.new")} submit={t("agent.create")} errors={errors} onSubmit={submit} onClose={onClose}>
       <AgentProfileFields draft={draft} set={set} errors={errors} creating seed={id} />
+      <div className="mt-1.5 border-t border-line pt-4">
+        <h3 className="text-sm font-semibold">{t("agent.run")}</h3>
+        <p className="mb-3 text-sm text-ink-2">{t("agent.runLead")}</p>
+        <AgentRunFields draft={draft} set={set} errors={errors} creating />
+      </div>
       <div className="mt-1.5 border-t border-line pt-4">
         <h3 className="text-sm font-semibold">{t("agent.limits")}</h3>
         <p className="mb-3 text-sm text-ink-2">{t("agent.limitsLead")}</p>

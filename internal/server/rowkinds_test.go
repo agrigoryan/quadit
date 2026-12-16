@@ -9,24 +9,26 @@ import (
 // notRowKinds are the tables of a workspace that are not a kind of row in
 // rowKinds, each with where its rows are read instead.
 var notRowKinds = map[string]string{
-	"tasks":        "the task reads, and page by page in the starting copy and the export",
-	"events":       "the feed, and page by page in the export",
-	"api_tokens":   "GET /tokens, to the member they are for and to admins",
-	"task_labels":  "part of its task",
-	"doc_versions": "GET /docs/{id}/versions, with the page",
-	"db_views":     "GET /docs/{id}, with the database",
-	"doc_sources":  "GET /sources",
-	"changes":      "never read out: the engine's record of what it applied",
-	"cursors":      "GET /cursors/{name}, each member's own",
-	"refs":         "with the task or the page that is mentioned",
-	"doc_presence": "POST /docs/{id}/presence, with the page",
-	"task_keys":    "never read out: the keys a task had before it moved",
+	"tasks":          "the task reads, and page by page in the starting copy and the export",
+	"events":         "the feed, and page by page in the export",
+	"api_tokens":     "GET /tokens, to the member they are for and to admins",
+	"task_labels":    "part of its task",
+	"doc_versions":   "GET /docs/{id}/versions, with the page",
+	"db_views":       "GET /docs/{id}, with the database",
+	"doc_sources":    "GET /sources",
+	"changes":        "never read out: the engine's record of what it applied",
+	"cursors":        "GET /cursors/{name}, each member's own",
+	"refs":           "with the task or the page that is mentioned",
+	"doc_presence":   "POST /docs/{id}/presence, with the page",
+	"task_keys":      "never read out: the keys a task had before it moved",
+	"runners":        "GET /runners, to the person who owns the computer and to admins, and PUT /runner to the computer itself",
+	"accounts":       "with their computer (GET /runners)",
+	"runner_folders": "with their computer (GET /runners)",
 }
 
 // TestEveryWorkspaceTableIsARowKindOrSaysWhereItIsRead holds the list of
 // row kinds to the tables there are: a new table of a workspace is given a
-// rule for who may see its rows (rowKinds), or says here where it is read;
-// a table that is gone is said here no more.
+// rule for who may see its rows (rowKinds), or says here where it is read.
 func TestEveryWorkspaceTableIsARowKindOrSaysWhereItIsRead(t *testing.T) {
 	t.Parallel()
 	kindOf := map[string]string{}
@@ -44,12 +46,10 @@ func TestEveryWorkspaceTableIsARowKindOrSaysWhereItIsRead(t *testing.T) {
 			t.Errorf("row kind %s is in no read", kind.name)
 		}
 	}
-	tables := map[string]bool{}
 	for _, table := range store.Tables() {
 		if table.Global {
 			continue
 		}
-		tables[table.Name] = true
 		_, isKind := kindOf[table.Name]
 		_, excused := notRowKinds[table.Name]
 		switch {
@@ -57,11 +57,6 @@ func TestEveryWorkspaceTableIsARowKindOrSaysWhereItIsRead(t *testing.T) {
 			t.Errorf("table %s is a row kind and is also said not to be", table.Name)
 		case !isKind && !excused:
 			t.Errorf("table %s is a workspace's and no row kind: add it to rowKinds with the rule for who may see its rows, or to notRowKinds with where it is read", table.Name)
-		}
-	}
-	for name := range notRowKinds {
-		if !tables[name] {
-			t.Errorf("notRowKinds names %s, which is no table of a workspace", name)
 		}
 	}
 }

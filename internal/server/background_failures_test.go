@@ -265,7 +265,7 @@ func TestAFileOnAPageThatCannotBeReadIsNotShown(t *testing.T) {
 	s.call(t, s.owner, "", "POST", w+"/files?name=notes.txt", []byte("hello"), 201, &file)
 	page := s.change(t, s.owner, "", "doc.create", M{"title": "Handbook", "markdown": "How we work."})["ref"].(string)
 	s.change(t, s.owner, "", "attachment.add", M{"file": file.ID, "doc": page})
-	s.change(t, s.owner, "", "agent.create", M{"name": "Artist", "handle": "artist"})
+	s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
 	var tok struct{ Token string }
 	s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@artist"}, 201, &tok)
 	s.call(t, nil, tok.Token, "GET", w+"/files/"+file.ID, nil, 200, nil)
@@ -542,7 +542,7 @@ func heldElsewhere(t *testing.T, st store.Store, table, rowID, path string, s *s
 func TestAToolCallWhoseParamsDoNotReadIsToldSo(t *testing.T) {
 	t.Parallel()
 	s := newSite(t, testdb.SQLite(t))
-	s.change(t, s.owner, "", "agent.create", M{"name": "Artist", "handle": "artist"})
+	s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
 	var tok struct{ Token string }
 	s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@artist"}, 201, &tok)
 	var answer struct {

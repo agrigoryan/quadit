@@ -112,7 +112,7 @@ func TestImportFromOrbitAsItAnswers(t *testing.T) {
 		orbit := orbitAsItAnswers(t, &fetched)
 		// The owner is "Aram" here as there; the agent has a longer name
 		// here than the "Claude" it had there.
-		s.change(t, s.owner, "", "agent.create", M{"name": "Claude Helper", "handle": "helper"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Claude Helper", "handle": "helper"})
 		type answer struct {
 			Made            map[string]int `json:"made"`
 			AlreadyThere    int            `json:"already_there"`
@@ -280,7 +280,7 @@ func TestImportIsHistoryNotNews(t *testing.T) {
 			s := newSite(t, st)
 			var fetched int
 			orbit := orbitAsItAnswers(t, &fetched)
-			s.change(t, s.owner, "", "agent.create", M{"name": "Claude Helper", "handle": "helper"})
+			s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Claude Helper", "handle": "helper"})
 			var helper struct{ Token string }
 			s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@helper"}, 201, &helper)
 			// Bea, a second person, follows the whole project.

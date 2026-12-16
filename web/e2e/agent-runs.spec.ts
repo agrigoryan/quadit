@@ -21,7 +21,7 @@ interface Agent {
 /** A new agent, with a token of its own. */
 async function newAgent(page: Page, owner: Quadit): Promise<Agent> {
   const handle = `runs-${randomUUID().slice(0, 6)}`;
-  await owner.cli("do", "agent.create", JSON.stringify({ name: "Runs", handle }));
+  await owner.cli("do", "agent.create", JSON.stringify({ name: "Runs", handle, program: "claude" }));
   const made = await page.request.post(`/api/v1/w/${WORKSPACE.slug}/tokens`, {
     data: { user: `@${handle}` },
     headers: fromOwnPage(currentRun().url),

@@ -70,9 +70,9 @@ func TestTheSkillsEpicAndProjectExamplesWork(t *testing.T) {
 		s := newSite(t, st)
 		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		s.change(t, s.owner, "", "epic.create", M{"project": "SVA", "name": "Boss fight"})
-		s.change(t, s.owner, "", "agent.create", M{"name": "Mia", "handle": "mia"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Mia", "handle": "mia"})
 		page, _ := s.change(t, s.owner, "", "doc.create", M{"title": "Spec"})["ref"].(string)
-		s.change(t, s.owner, "", "agent.create", M{"name": "Coder", "handle": "coder", "role": "admin", "scope": M{"needs_approval": []string{}}})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Coder", "handle": "coder", "role": "admin", "scope": M{"needs_approval": []string{}}})
 		var made struct{ Token string }
 		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@coder"}, 201, &made)
 		agent := made.Token

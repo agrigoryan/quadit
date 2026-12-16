@@ -24,7 +24,7 @@ export const OWNER = {
   password: "correct-horse-battery",
 };
 /** An agent of the workspace, made by the global set-up with a token of its own: someone other than the owner, to ask the owner things. */
-export const AGENT = { name: "Coder", handle: "coder" };
+export const AGENT = { name: "Coder", handle: "coder", program: "claude" };
 export const WORKSPACE = { name: "E2E", slug: "e2e" };
 
 export interface Run {

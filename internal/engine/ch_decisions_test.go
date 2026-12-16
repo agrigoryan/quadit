@@ -40,7 +40,7 @@ func TestAnApprovalIsGivenByOneWhoCouldMakeTheChange(t *testing.T) {
 		}
 		mia := person("mia", "member", nil)
 		ops := person("ops", "admin", M{"projects": []string{"OPS"}})
-		bot := w.do(me, "agent.create", M{"name": "Bot", "handle": "bot", "role": "admin",
+		bot := w.do(me, "agent.create", M{"program": "claude", "name": "Bot", "handle": "bot", "role": "admin",
 			"scope": M{"needs_approval": []string{"webhook.create", "task.delete"}}}).Ref
 		hook := M{"name": "out", "url": "https://example.com/hook"}
 		ask := func(task, action string, args M, of string) string {

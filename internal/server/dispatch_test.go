@@ -116,8 +116,8 @@ func TestWakeUps(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		s := newSite(t, st)
 		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
-		artist := s.change(t, s.owner, "", "agent.create", M{"name": "Artist", "handle": "artist"})["ref"].(string)
-		s.change(t, s.owner, "", "agent.create", M{"name": "Coordinator", "handle": "coordinator"})
+		artist := s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})["ref"].(string)
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Coordinator", "handle": "coordinator"})
 
 		all := newReceiver(t, "s3cret")
 		mine := newReceiver(t, "")
@@ -193,7 +193,7 @@ func TestWatchedView(t *testing.T) {
 		s := newSite(t, st)
 		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		s.change(t, s.owner, "", "label.create", M{"name": "art", "project": "SVA"})
-		s.change(t, s.owner, "", "agent.create", M{"name": "Artist", "handle": "artist"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
 		var tok struct{ Token string }
 		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@artist"}, 201, &tok)
 		// The agent saves a view of unassigned art tasks and watches it.
@@ -224,7 +224,7 @@ func TestAWatchedViewOnTheWaitingTypeStillWatchesTheRest(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		s := newSite(t, st)
 		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
-		s.change(t, s.owner, "", "agent.create", M{"name": "Artist", "handle": "artist"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
 		var tok struct{ Token string }
 		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@artist"}, 201, &tok)
 		view := s.change(t, nil, tok.Token, "view.create", M{"name": "Waiting or done", "query": M{"category": []string{"done"}}})["ref"].(string)

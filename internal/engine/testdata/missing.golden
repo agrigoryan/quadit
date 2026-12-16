@@ -4,6 +4,8 @@ agent.create {}: invalid [name] an agent needs a name
 agent.create -handle: ok
 agent.create -name: invalid [name] an agent needs a name
 agent.create -name others wrong: invalid [id] "zz" is not a valid id: use a lower-case UUID, or leave it out
+agent.create -program: invalid [program] an agent needs a program: one of claude, codex
+agent.create -program others wrong: invalid [id] "zz" is not a valid id: use a lower-case UUID, or leave it out
 agent.create -role: ok
 agent.create -scope: ok
 agent.update {}: not_found [id] member "" does not exist in this workspace

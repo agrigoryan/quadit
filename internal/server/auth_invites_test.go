@@ -31,7 +31,7 @@ func TestAnInvitationIsAllowedAsAddingTheMemberWouldBe(t *testing.T) {
 		s.change(t, s.owner, "", "task.create", M{"project": "OPS", "title": "Rotate the keys"})
 		admin := func(t *testing.T, handle string, scope M) string {
 			t.Helper()
-			s.change(t, s.owner, "", "agent.create", M{"name": handle, "handle": handle, "role": "admin", "scope": scope})
+			s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": handle, "handle": handle, "role": "admin", "scope": scope})
 			var out struct{ Token string }
 			s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@" + handle}, 201, &out)
 			return out.Token

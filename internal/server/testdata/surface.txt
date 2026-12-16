@@ -131,18 +131,26 @@ api PUT /api/v1/w/{workspace}/cursors/{name}
 change agent.create
 change agent.create arg avatar
 change agent.create arg description
+change agent.create arg effort
 change agent.create arg handle
 change agent.create arg handoff_limit
 change agent.create arg id
+change agent.create arg instructions
+change agent.create arg model
 change agent.create arg name
+change agent.create arg program
 change agent.create arg role
 change agent.create arg scope
 change agent.update
 change agent.update arg avatar
 change agent.update arg description
+change agent.update arg effort
 change agent.update arg handoff_limit
 change agent.update arg id
+change agent.update arg instructions
+change agent.update arg model
 change agent.update arg name
+change agent.update arg program
 change agent.update arg scope
 change attachment.add
 change attachment.add arg caption

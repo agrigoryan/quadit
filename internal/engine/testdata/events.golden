@@ -1,6 +1,6 @@
 workspace.updated {"changes":{"name":{"from":"Events","to":"Events and more"}},"id":"#1"}
-member.created {"row":{"workspace_id":"#1","user_id":"#2","role":"admin","handle":"artist","kind":"agent","name":"Artist","tint":2,"created_at":1767603603000,"updated_seq":2}}
-member.updated {"changes":{"title":{"from":null,"to":"draws"}},"id":"#2"}
+member.created {"row":{"workspace_id":"#1","user_id":"#2","role":"admin","handle":"artist","kind":"agent","name":"Artist","tint":2,"program":"claude","created_at":1767603603000,"updated_seq":2}}
+member.updated {"changes":{"model":{"from":null,"to":"opus"},"title":{"from":null,"to":"draws"}},"id":"#2"}
 member.updated {"changes":{"title":{"from":"draws","to":"Painter"}},"id":"#2"}
 member.created {"row":{"workspace_id":"#1","user_id":"#3","role":"member","handle":"bea","kind":"person","name":"Bea","tint":3,"created_at":1767603607000,"updated_seq":5}}
 member.updated {"changes":{"removed_at":{"from":0,"to":1767603608000}},"id":"#3"}

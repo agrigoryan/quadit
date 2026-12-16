@@ -85,7 +85,7 @@ func TestDashboardOfOneProjectAsksOnlyItsQuestions(t *testing.T) {
 	s := newSite(t, testdb.SQLite(t))
 	s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 	s.change(t, s.owner, "", "project.create", M{"key": "OPS", "name": "Operations"})
-	s.change(t, s.owner, "", "agent.create", M{"name": "Artist", "handle": "artist"})
+	s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
 	s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Boss design"})
 	s.change(t, s.owner, "", "task.create", M{"project": "OPS", "title": "Rotate keys"})
 	var tok struct{ Token string }

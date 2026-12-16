@@ -301,7 +301,7 @@ func TestTheLocalOwnerMustBeALivePerson(t *testing.T) {
 		app := theApp(appKey, "")
 		s.call(t, app, "", "POST", "/api/v1/auth/setup", M{"name": "Aram", "workspace_name": "Games"}, 201, &made)
 		owner := s.signedInAs(t, app)
-		bot := s.change(t, owner, "", "agent.create", M{"name": "Ops bot", "handle": "ops"})["ref"].(string)
+		bot := s.change(t, owner, "", "agent.create", M{"program": "claude", "name": "Ops bot", "handle": "ops"})["ref"].(string)
 		ctx := context.Background()
 
 		if _, err := st.Update(ctx, "settings", map[string]any{"value": []byte(`"` + bot + `"`)}, store.Eq("name", "install.local_owner")); err != nil {

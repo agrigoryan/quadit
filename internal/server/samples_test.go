@@ -106,8 +106,8 @@ func TestTheSamplesAreAskedForAndRemoved(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		s := startSite(t, st, nil, nil)
 		s.setUp(t)
-		coder := s.change(t, s.owner, "", "agent.create", M{"name": "Claude Code", "handle": "claude-code"})["ref"].(string)
-		s.change(t, s.owner, "", "agent.create", M{"name": "Codex", "handle": "codex"})
+		coder := s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Claude Code", "handle": "claude-code"})["ref"].(string)
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Codex", "handle": "codex"})
 		// The set-up made them: asking answers with them.
 		var made samplesAnswer
 		s.call(t, s.owner, "", "POST", w+"/samples", M{}, 200, &made)

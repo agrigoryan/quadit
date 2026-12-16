@@ -47,8 +47,8 @@ func TestUpgradeMakesThePagesUnderAPrivatePagePrivate(t *testing.T) {
 				}
 				return res.Ref
 			}
-			other := do(owner.ID, "agent.create", map[string]any{"name": "Other", "handle": "other"})
-			bea := do(owner.ID, "agent.create", map[string]any{"name": "Bea", "handle": "bea"})
+			other := do(owner.ID, "agent.create", map[string]any{"program": "claude", "name": "Other", "handle": "other"})
+			bea := do(owner.ID, "agent.create", map[string]any{"program": "claude", "name": "Bea", "handle": "bea"})
 			root := do(owner.ID, "doc.create", map[string]any{"title": "Plans", "markdown": "quokka\n"})
 			child := do(owner.ID, "doc.create", map[string]any{"parent": root, "title": "Quarter one", "markdown": "quokka\n"})
 			grand := do(owner.ID, "doc.create", map[string]any{"parent": child, "title": "Week one", "markdown": "quokka\n"})
@@ -133,6 +133,7 @@ var columnsAddedSince = map[int][]string{
 	35: {"epics priority INTEGER", "notifications epic_id UUID", "comments epic_id UUID", "task_links epic_id UUID"},
 	37: {"api_tokens granted_at BIGINT", "integrations hook_secret TEXT", "doc_sources set_by TEXT"},
 	38: {"integrations sync_until BIGINT", "doc_sources sync_until BIGINT"},
+	40: {"members program TEXT", "members model TEXT", "members effort TEXT", "members instructions TEXT", "api_tokens runner_id UUID"},
 }
 
 // openWritableAt opens an empty database at an older schema version that

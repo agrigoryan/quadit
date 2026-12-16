@@ -60,7 +60,7 @@ func TestReadsDoNotGiveAFailedCountAsZero(t *testing.T) {
 		fs := newFaultyStore(st)
 		s := newSite(t, fs)
 		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
-		s.change(t, s.owner, "", "agent.create", M{"name": "Writer", "handle": "writer"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Writer", "handle": "writer"})
 		var tok struct{ Token string }
 		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@writer"}, 201, &tok)
 

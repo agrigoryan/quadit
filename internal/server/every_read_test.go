@@ -234,8 +234,8 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 	change(owner, "", "member.update", M{"id": "@bea", "scope": M{"projects": []string{"SVA"}}})
 	change(owner, "", "member.update", M{"id": "@cy", "scope": M{"read_only": true}})
 	change(owner, "", "member.remove", M{"id": "@dee"})
-	do("@artist", "agent.create", M{"name": "Artist", "handle": "artist", "scope": M{"projects": []string{"SVA"}}, "handoff_limit": 5})
-	do("@ops", "agent.create", M{"name": "Ops bot", "handle": "ops"})
+	do("@artist", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist", "scope": M{"projects": []string{"SVA"}}, "handoff_limit": 5})
+	do("@ops", "agent.create", M{"program": "claude", "name": "Ops bot", "handle": "ops"})
 	token := func(body M) string {
 		t.Helper()
 		var tok struct{ Token string }
