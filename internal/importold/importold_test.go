@@ -85,14 +85,10 @@ func serve(t *testing.T, st store.Store, files blob.Store, sealer *auth.Sealer) 
 	srv := server.New(ctx, server.Config{DataDir: t.TempDir(), BaseURL: base, Version: "test"}, st, files, sealer)
 	hs.Config.Handler = srv.Handler()
 	hs.Start()
-	ran := make(chan struct{})
-	go func() {
-		defer close(ran)
-		srv.Run(ctx)
-	}()
+	// Its loops are not run (srv.Run): nothing is purged from the trash
+	// however old the fixture's times grow, and no webhook is delivered.
 	t.Cleanup(func() {
 		cancel()
-		<-ran
 		hs.Close()
 	})
 	return base
