@@ -1222,3 +1222,37 @@ func TestWhereFilesAndBackupsWentIsSetAgain(t *testing.T) {
 		})
 	}
 }
+
+// TestThePeopleAreCountedByWhatEachHas: the report counts what each person
+// has to sign in with, and warns when no administrator who comes, and is
+// not turned off, has a password or a passkey.
+func TestThePeopleAreCountedByWhatEachHas(t *testing.T) {
+	archive, sealer := oldArchive(t)
+	im, err := importold.Read(bytes.NewReader(archive), sealer, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := im.Report()
+	if r.Password != 3 || r.Passkey != 0 || r.Neither != 0 || r.TwoStep != 1 || r.TurnedOff != 0 || r.NoAdminSignsIn {
+		t.Errorf("the counts: %+v", r)
+	}
+	if !strings.Contains(r.String(), "two-step sign-in 1") || strings.Contains(r.String(), "Warning: no administrator") {
+		t.Errorf("the report:\n%s", r)
+	}
+
+	ada := rowOf(t, archive, "users", "email", "ada@example.com")
+	shut := edited(t, archive, map[string]func([]M) []M{"users": func(rows []M) []M {
+		for _, row := range rows {
+			if row["id"] == ada["id"] {
+				row["disabled_at"] = ada["created_at"]
+			}
+		}
+		return rows
+	}})
+	if im, err = importold.Read(bytes.NewReader(shut), sealer, nil); err != nil {
+		t.Fatal(err)
+	}
+	if r := im.Report(); !r.NoAdminSignsIn || r.TurnedOff != 1 || !strings.Contains(r.String(), "quadit admin reset-password EMAIL") {
+		t.Errorf("Ada turned off, the report:\n%s", r)
+	}
+}

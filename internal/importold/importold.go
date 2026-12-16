@@ -87,6 +87,8 @@ type Import struct {
 
 	// What the pass through the rows found, for the report.
 	persons, withPassword, withPasskey map[string]bool
+	withTOTP, withIdentity, turnedOff  map[string]bool
+	admin                              map[string]bool
 	report                             Report
 }
 
@@ -351,6 +353,7 @@ func tableIndex(name string) int {
 // is the report.
 func (im *Import) pass(table func(name string, rows []map[string]any) error, file func(key string, body io.Reader) error) error {
 	im.persons, im.withPassword, im.withPasskey = map[string]bool{}, map[string]bool{}, map[string]bool{}
+	im.withTOTP, im.withIdentity, im.turnedOff, im.admin = map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	im.report = Report{Version: im.archive.Version, MadeAt: im.archive.Manifest.CreatedAt,
 		Rows: map[string]map[string]int{}, NotCarried: map[string]int{}, StoredFiles: map[string]int{}, SlugTaken: slices.Clone(im.slugTaken)}
 	for _, slug := range im.chosen {
@@ -385,19 +388,34 @@ func (im *Import) pass(table func(name string, rows []map[string]any) error, fil
 			im.report.Missing = append(im.report.Missing, key)
 		}
 	}
+	adminCanSignIn := false
 	for id := range im.persons {
+		r := &im.report
 		switch {
 		case im.withPassword[id] && im.withPasskey[id]:
-			im.report.Password++
-			im.report.Passkey++
+			r.Password++
+			r.Passkey++
 		case im.withPassword[id]:
-			im.report.Password++
+			r.Password++
 		case im.withPasskey[id]:
-			im.report.Passkey++
+			r.Passkey++
 		default:
-			im.report.Neither++
+			r.Neither++
+		}
+		if im.withTOTP[id] {
+			r.TwoStep++
+		}
+		if im.withIdentity[id] {
+			r.Connected++
+		}
+		if im.turnedOff[id] {
+			r.TurnedOff++
+		}
+		if im.admin[id] && !im.turnedOff[id] && (im.withPassword[id] || im.withPasskey[id]) {
+			adminCanSignIn = true
 		}
 	}
+	im.report.NoAdminSignsIn = !adminCanSignIn
 	im.report.finish()
 	return nil
 }

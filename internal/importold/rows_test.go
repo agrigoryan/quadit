@@ -41,6 +41,7 @@ func planned(sealed bool) *Import {
 		withoutSecondStep: map[string]bool{}, clearWait: map[string]bool{}, taskKeys: map[string]string{"t-1": "OPS-1"},
 		who:     map[string]string{ada: "Ada (ada@example.com)"},
 		persons: map[string]bool{}, withPassword: map[string]bool{}, withPasskey: map[string]bool{},
+		withTOTP: map[string]bool{}, withIdentity: map[string]bool{}, turnedOff: map[string]bool{}, admin: map[string]bool{},
 		report: Report{NotCarried: map[string]int{}}}
 }
 

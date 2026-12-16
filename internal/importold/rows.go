@@ -61,14 +61,15 @@ func userRow(im *Import, row map[string]any) bool {
 		delete(row, "totp_secret")
 		delete(row, "totp_at")
 		im.report.LeftOut = append(im.report.LeftOut, fmt.Sprintf("the two-step sign-in of %s, with its recovery codes: they sign in without a second step", im.who[id]))
-	default:
+	case str(row, "totp_secret") != "":
 		im.report.Sealed++
 	}
 	if str(row, "kind") == core.KindPerson && row["deleted_at"] == nil {
 		im.persons[id] = true
-		if str(row, "password_hash") != "" {
-			im.withPassword[id] = true
-		}
+		im.withPassword[id] = str(row, "password_hash") != ""
+		im.withTOTP[id] = str(row, "totp_secret") != ""
+		im.turnedOff[id] = row["disabled_at"] != nil
+		im.admin[id] = row["is_admin"] == true
 	}
 	return true
 }
@@ -192,7 +193,11 @@ func commentRow(im *Import, row map[string]any) bool {
 // person, unless they come only for what they did.
 func identityRow(im *Import, row map[string]any) bool {
 	id := str(row, "user_id")
-	return im.people[id] && !im.historyOnly[id]
+	comes := im.people[id] && !im.historyOnly[id]
+	if comes {
+		im.withIdentity[id] = true
+	}
+	return comes
 }
 
 // passkeyRow: a passkey comes with its person. It signs in only at the

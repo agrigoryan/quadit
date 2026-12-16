@@ -29,9 +29,15 @@ type Report struct {
 	StoredFiles map[string]int
 	// NotCarried are the rows that do not come, by table.
 	NotCarried map[string]int
-	// The people who sign in: with a password, with a passkey (some with
-	// both), with neither.
-	Password, Passkey, Neither int
+	// What the people who come have to sign in with, whether or not it
+	// works here (that depends on this install's settings and address): a
+	// password, a passkey (some both), neither; and among them, those with
+	// a two-step sign-in, a connected account, or turned off.
+	Password, Passkey, Neither    int
+	TwoStep, Connected, TurnedOff int
+	// NoAdminSignsIn: no administrator who comes, and is not turned off,
+	// has a password or a passkey.
+	NoAdminSignsIn bool
 
 	// HistoryOnly are the people who come only for what they did in the
 	// workspaces that come, which they are no longer members of: they come
@@ -85,7 +91,11 @@ func (r Report) String() string {
 	if len(r.SlugTaken) > 0 {
 		line("Workspaces in the trash whose slug a workspace took since come too, still in the trash: %s.", strings.Join(r.SlugTaken, ", "))
 	}
-	line("People: %d can sign in with a password, %d with a passkey, %d with neither. Everyone signs in again.", r.Password, r.Passkey, r.Neither)
+	line("People, by what each has to sign in with (whether it works here depends on this install's settings and address): a password %d, a passkey %d, neither %d; two-step sign-in %d, a connected account %d (once its provider is set up here); turned off %d. Everyone signs in again.",
+		r.Password, r.Passkey, r.Neither, r.TwoStep, r.Connected, r.TurnedOff)
+	if r.NoAdminSignsIn {
+		line("Warning: no administrator who comes, and is not turned off, has a password or a passkey. After the import, give one a password with \"quadit admin reset-password EMAIL\".")
+	}
 	if len(r.HistoryOnly) > 0 {
 		line("No longer members of what comes, these come for what they did, unable to sign in (no password, passkey, connected account or two-step sign-in; turned off): %s.", strings.Join(r.HistoryOnly, ", "))
 	}
