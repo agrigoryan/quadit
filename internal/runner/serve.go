@@ -283,6 +283,12 @@ func Serve(ctx context.Context, cfg Config) (err error) {
 		return err
 	}
 	defer lock.Close()
+	// Whether a runner serves is told by this record, never by the lock
+	// (ServingNow): it goes before the lock does.
+	if err := writeServing(cfg.Dir, time.Now()); err != nil {
+		return fmt.Errorf("this runner could not write down that it serves (%w)", err)
+	}
+	defer dropServing(cfg.Dir)
 	setup, err := ReadSetup(cfg.Dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return errors.New("this computer is not set up to run agents yet")

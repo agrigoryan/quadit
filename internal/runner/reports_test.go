@@ -470,8 +470,7 @@ func TestTheClaimsOfWaitingEndsAreRenewedWhileADeliveryHangs(t *testing.T) {
 	w.srv.waitEnd(t, gam)
 }
 
-// A run that ended holds its folder no more, and its record says so: a
-// lock held then is something else's, which BusyFolders tells.
+// A run that ended holds its folder no more, and its record says so.
 func TestARunThatEndedSaysItHoldsItsFolderNoMore(t *testing.T) {
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
 	gate := make(chan struct{})
@@ -489,20 +488,13 @@ func TestARunThatEndedSaysItHoldsItsFolderNoMore(t *testing.T) {
 		paths, _ := filepath.Glob(filepath.Join(w.dir, "runs", "*", "record.json"))
 		return len(paths) == 1 && readJSONFile(paths[0], &rec) == nil && !rec.Holding && rec.FolderID != ""
 	})
-	setup, err := ReadSetup(w.dir)
-	if err != nil {
-		t.Fatal(err)
-	}
 	lock, err := folderLock(w.dir, rec.FolderID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer lock.Close()
-	if err := tryLock(lock); err != nil { // something else holds it now
+	if err := tryLock(lock); err != nil { // nothing of the run holds it
 		t.Fatal(err)
-	}
-	if busy := BusyFolders(w.dir, setup); len(busy) != 1 {
-		t.Fatalf("an ended run hides what holds its folder: %v", busy)
 	}
 }
 

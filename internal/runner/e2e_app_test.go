@@ -9,8 +9,8 @@ package runner
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,7 +21,7 @@ func TestE2EServeStopsWhenItsStandardInputEndsAsOnSIGTERM(t *testing.T) {
 	e := newE2E(t, []string{"SVA"}, map[string]string{"builder": "claude"})
 	e.play(working)
 	e.computer("Test Mac", "3f9c0a7d5e21b864", "SVA")
-	stdin, app := io.Pipe()
+	stdin, app := appPipe(t)
 	cmd := e.serveCLIWith(e.settings("3f9c"), stdin, "--stop-on-stdin-close")
 	key := e.rs.task("SVA", "Add hello to the readme")
 	e.rs.assign(key, "builder")
@@ -209,7 +209,7 @@ func TestE2EJoinThenServeThenStatusWithNoLoginAnywhere(t *testing.T) {
 	if err := WriteSetup(dir, s); err != nil {
 		t.Fatal(err)
 	}
-	stdin, app := io.Pipe()
+	stdin, app := appPipe(t)
 	cmd := e.serveCLIWith(config, stdin, "--stop-on-stdin-close")
 	key := e.rs.task("SVA", "Add hello to the readme")
 	e.rs.assign(key, "builder")
@@ -263,4 +263,120 @@ func TestE2EJoinThenServeThenStatusWithNoLoginAnywhere(t *testing.T) {
 	if strings.Contains(said.String(), token) || !strings.Contains(said.String(), "starting Claude Code") {
 		t.Fatalf("the token is said, or the logs were not read:\n%s", said.String())
 	}
+}
+
+// snapshot is every file under root with what it holds, and every folder.
+func snapshot(t *testing.T, root string) map[string]string {
+	t.Helper()
+	files := map[string]string{}
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			files[path] = "folder " + info.Mode().String()
+			return nil
+		}
+		raw, err := os.ReadFile(path)
+		files[path] = info.Mode().String() + " " + info.ModTime().String() + " " + string(raw)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
+}
+
+// The app polls status while it starts serve, again and again: status
+// takes nothing serve needs and writes nothing, and a runner killed hard
+// is not said to serve.
+func TestE2EStatusTakesNothingAndWritesNothingBesideServe(t *testing.T) {
+	e := newE2E(t, []string{"SVA"}, nil)
+	e.computer("Test Mac", "3f9c0a7d5e21b864", "SVA")
+	config := e.settings("3f9c")
+	env := []string{"QUADIT_CONFIG=" + config}
+	serving := func(args ...string) bool {
+		t.Helper()
+		out, exit := e.quadit(env, append([]string{"runner", "status", "--json"}, args...)...)
+		var st Status
+		if err := json.Unmarshal([]byte(out), &st); exit != 0 || err != nil {
+			t.Fatalf("status --json (%d, %v): %s", exit, err, out)
+		}
+		return st.Serving
+	}
+
+	// Nothing serves: status, both forms, leaves the settings folder as it was.
+	before := snapshot(t, filepath.Dir(config))
+	serving()
+	if out, exit := e.quadit(env, "runner", "status"); exit != 0 || !strings.Contains(out, "no runner serves it now") {
+		t.Fatalf("status (%d): %s", exit, out)
+	}
+	if after := snapshot(t, filepath.Dir(config)); !maps.Equal(before, after) {
+		t.Fatalf("status changed the settings folder:\nbefore %v\nafter  %v", before, after)
+	}
+
+	stop := make(chan struct{})
+	polled := make(chan int)
+	go func() {
+		n := 0
+		defer func() { polled <- n }()
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			out, _ := e.quadit(env, "runner", "status", "--json")
+			if !strings.Contains(out, `"serving"`) {
+				return
+			}
+			n++
+		}
+	}()
+	for i := range 5 {
+		stdin, app := appPipe(t)
+		cmd := e.serveCLIWith(config, stdin, "--stop-on-stdin-close")
+		e.rs.waitFor("serving said", func() bool { return serving() })
+		if i == 4 {
+			// Killed hard, its record left: no runner serves.
+			_ = cmd.cmd.Process.Kill()
+			cmd.ended(t)
+			if serving() {
+				t.Fatal("a runner killed hard is said to serve")
+			}
+			break
+		}
+		app.Close()
+		if exit := cmd.ended(t); exit != 0 {
+			t.Fatalf("serve %d beside status ended %d:\n%s", i, exit, cmd.out.String())
+		}
+		if serving() {
+			t.Fatal("a runner that stopped is said to serve")
+		}
+	}
+	close(stop)
+	if n := <-polled; n < 5 {
+		t.Fatalf("status ran %d times only", n)
+	}
+}
+
+// appPipe is the pipe an app holds the write end of, as serve's standard
+// input: a file of the system's (no copying goroutine to outlive a test
+// that failed early), both ends closed when the test ends, whatever
+// happened.
+func appPipe(t *testing.T) (stdin, app *os.File) {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		r.Close()
+		w.Close()
+	})
+	return r, w
 }

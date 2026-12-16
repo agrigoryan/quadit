@@ -505,10 +505,10 @@ func (rc *runnerCommand) status() error {
 		fmt.Fprintf(w, "server     %s, %s, %d runs at once\n", state, taking, view.Parallel)
 	}
 	serving := "no runner serves it now: quadit runner serve"
-	if held, err := agentrunner.HoldServe(rc.dir); errors.Is(err, agentrunner.ErrAnotherServes) {
+	if now, err := agentrunner.ServingNow(rc.dir); err != nil {
+		serving = "whether a runner serves it cannot be told: " + err.Error()
+	} else if now {
 		serving = "a runner serves it now"
-	} else if err == nil {
-		held.Close()
 	}
 	fmt.Fprintf(w, "here       %s\n", serving)
 	if len(s.Folders) == 0 {
@@ -538,9 +538,6 @@ func (rc *runnerCommand) status() error {
 	}
 	for _, words := range agentrunner.StuckFolders(rc.dir) {
 		fmt.Fprintf(w, "closed     %s\n", words)
-	}
-	for _, f := range agentrunner.BusyFolders(rc.dir, s) {
-		fmt.Fprintf(w, "busy       %s: %s\n", f.Label, agentrunner.BusyWords)
 	}
 	looks, err := agentrunner.LookAtRuns(rc.dir, s.MachineID)
 	switch {

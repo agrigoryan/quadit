@@ -60,33 +60,24 @@ func TestForgettingNeverRemovesALockStillHeld(t *testing.T) {
 	}
 }
 
-func TestStatusStillSaysSomethingOlderHoldsAFolderOnceARunWaitsForIt(t *testing.T) {
+func TestStatusSaysARunWaitsForItsFolder(t *testing.T) {
 	dir := t.TempDir()
 	folder := LocalFolder{Project: "SVA", ProjectID: id.New(), Path: t.TempDir(), Label: "~/sva", Identity: "dev:1"}
-	s := Setup{Folders: []LocalFolder{folder}}
-	held, err := folderLock(dir, folder.Identity) // what an earlier run started, holding it still
-	if err != nil || tryLock(held) != nil {
-		t.Fatalf("the lock: %v", err)
-	}
-	defer held.Close()
 	k := runKey{id.New(), id.New()}
 	rec := runRecord{Format: recordFormat, Machine: "m1", Host: hostName(), Run: k.run, Claim: k.claim, FolderID: folder.Identity, Label: folder.Label}
 	if err := writeJSONFile(k.record(dir), rec); err != nil {
 		t.Fatal(err)
 	}
-	if busy := BusyFolders(dir, s); len(busy) != 1 {
-		t.Fatalf("a run waiting hides what holds the folder: %v", busy)
-	}
 	looks, _ := LookAtRuns(dir, "m1")
-	if len(looks) != 1 || !strings.Contains(looks[0].State, "waiting for its folder") {
+	if len(looks) != 1 || !strings.Contains(looks[0].State, "waiting for its folder") || looks[0].Is != RunWaiting {
 		t.Fatalf("the run waiting: %+v", looks)
 	}
 	rec.Holding = true
 	if err := writeJSONFile(k.record(dir), rec); err != nil {
 		t.Fatal(err)
 	}
-	if busy := BusyFolders(dir, s); len(busy) != 0 {
-		t.Fatalf("the run holding it is taken for something older: %v", busy)
+	if looks, _ := LookAtRuns(dir, "m1"); len(looks) != 1 || looks[0].Is != RunWorking {
+		t.Fatalf("the run holding it: %+v", looks)
 	}
 }
 

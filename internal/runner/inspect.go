@@ -82,38 +82,6 @@ func LookAtRuns(dir, machine string) ([]RunLook, error) {
 	return looks, nil
 }
 
-// BusyWords say why a busy folder (BusyFolders) is closed, after its
-// label.
-const BusyWords = "something from an earlier run still works in it; a run there waits until it ends"
-
-// BusyFolders are the setup's folders whose lock is held while no run
-// whose files are here holds it (one waiting for it does not): something from an earlier run still
-// works there (the program and what it started inherit the lock).
-func BusyFolders(dir string, s Setup) []LocalFolder {
-	keys, _ := openRuns(dir) // an unreadable runs folder is said on its own
-	working := map[string]bool{}
-	for _, k := range keys {
-		if rec, _ := readRecord(dir, k); rec.FolderID != "" && rec.Holding {
-			working[rec.FolderID] = true
-		}
-	}
-	var busy []LocalFolder
-	for _, f := range s.Folders {
-		if f.Identity == "" || working[f.Identity] {
-			continue
-		}
-		lock, err := folderLock(dir, f.Identity)
-		if err != nil {
-			continue
-		}
-		if errors.Is(tryLock(lock), errLocked) {
-			busy = append(busy, f)
-		}
-		lock.Close()
-	}
-	return busy
-}
-
 // ClearRun removes the files of run, which a person looked at, and opens
 // a folder it kept closed: of its one claim here, or of the claim named
 // when it has several (the others' files, a pending end among them, stay

@@ -99,12 +99,11 @@ type StatusRun struct {
 const (
 	ClosedStuck      = "stuck"       // something of a run's program may still run in it
 	ClosedCannotTell = "cannot_tell" // a run there could not be told about: it is left as it is
-	ClosedBusy       = "busy"        // something of an earlier run still works in it; a run there waits
 )
 
 // StatusClosed is a folder no run is started in.
 type StatusClosed struct {
-	Why    string `json:"why"`    // stuck, cannot_tell or busy
+	Why    string `json:"why"`    // stuck or cannot_tell
 	Folder string `json:"folder"` // its label; empty when not known
 	Run    string `json:"run"`    // the run that keeps it closed, when one does: quadit runner clear RUN
 	Task   string `json:"task"`
@@ -140,10 +139,8 @@ func ReadStatus(ctx context.Context, cfg Config) (Status, error) {
 		return st, err
 	}
 	st.Setup = &StatusSetup{Server: s.Server, Workspace: StatusWorkspace(s.Workspace), Computer: StatusComputer{ID: s.Computer, Name: s.Name}}
-	if held, err := HoldServe(cfg.Dir); errors.Is(err, ErrAnotherServes) {
-		st.Serving = true
-	} else if err == nil {
-		held.Close()
+	if st.Serving, err = ServingNow(cfg.Dir); err != nil {
+		return st, err
 	}
 	for _, f := range s.Folders {
 		now, err := FolderIdentity(f.Path)
@@ -170,9 +167,6 @@ func ReadStatus(ctx context.Context, cfg Config) (Status, error) {
 	}
 	if err != nil {
 		st.Closed = append(st.Closed, StatusClosed{Why: ClosedStuck, Words: err.Error()})
-	}
-	for _, f := range BusyFolders(cfg.Dir, s) {
-		st.Closed = append(st.Closed, StatusClosed{Why: ClosedBusy, Folder: f.Label, Words: f.Label + ": " + BusyWords})
 	}
 	return st, nil
 }
