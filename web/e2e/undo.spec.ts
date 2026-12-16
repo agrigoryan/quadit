@@ -3,7 +3,7 @@
 // would be undone.
 
 import type { Page } from "@playwright/test";
-import { expect, test } from "./quadit";
+import { expect, invitedMember, test } from "./quadit";
 
 const undo = (page: Page) => page.keyboard.press("ControlOrMeta+z");
 const redo = (page: Page) => page.keyboard.press("ControlOrMeta+Shift+z");
@@ -149,9 +149,17 @@ test("a task moved to another project comes back under its old key", async ({ pa
   await expect.poll(async () => (await quadit.task(`${other}-1`)).key).toBe(key);
 });
 
-test("an inbox item archived with E comes back with Cmd+Z, unread as it was", async ({ page, project, quadit }) => {
+test("an inbox item archived with E comes back with Cmd+Z, unread as it was", async ({
+  browser,
+  page: ownerPage,
+  project,
+  quadit,
+}) => {
+  // An inbox of its own: J goes to the newest item, and in the owner's an item another test sent meanwhile would be it.
+  const { context } = await invitedMember(browser, ownerPage.request, `Undo ${project.key}`);
   const key = await project.newTask("Review the copy");
-  await quadit.agent("comment", key, "Ready for you @ann-owner");
+  await quadit.agent("comment", key, `Ready for you @undo-${project.key.toLowerCase()}`);
+  const page = await context.newPage();
   await page.goto("/e2e/inbox");
   const item = page.getByRole("link", { name: new RegExp(`${key}`) }).first();
   await expect(item).toBeVisible();
@@ -160,6 +168,7 @@ test("an inbox item archived with E comes back with Cmd+Z, unread as it was", as
   await expect(page.getByRole("link", { name: new RegExp(`${key}`) })).toHaveCount(0);
   await undo(page);
   await expect(page.getByRole("link", { name: new RegExp(`${key}`) }).first()).toBeVisible();
+  await context.close();
 });
 
 test("a mistake undone at once leaves nothing in the other one's inbox", async ({ page, project, quadit }) => {
