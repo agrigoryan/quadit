@@ -16,10 +16,13 @@ import (
 )
 
 // TestUpgradeDropsWhatServedListening: version 39 drops the listeners,
-// the connect codes, the listeners' cursors, what members said of
-// listening, connecting and helpers, and the person responsible for an
-// agent, on a database with rows of each. Every account, membership and
-// other cursor stays as it was, and an agent still needs a workspace.
+// the connect codes, the listeners' cursors (by their exact names), what
+// members said of listening, connecting and helpers, and the person
+// responsible for an agent, on a database with rows of each. It ends the
+// credentials the old model handed out: outstanding OAuth authorization
+// codes, OAuth tokens held as an agent, and a helper's membership and
+// tokens. Every other account, membership, token and cursor stays as it
+// was, and an agent still needs a workspace.
 func TestUpgradeDropsWhatServedListening(t *testing.T) {
 	for _, d := range []sqlstore.Dialect{sqlstore.SQLite, sqlstore.Postgres} {
 		t.Run(d.Name, func(t *testing.T) {
@@ -41,6 +44,7 @@ func TestUpgradeDropsWhatServedListening(t *testing.T) {
 			}
 			project := do(owner.ID, "project.create", map[string]any{"key": "SVA", "name": "Game"})
 			coder := do(owner.ID, "agent.create", map[string]any{"name": "Coder", "handle": "coder"})
+			scribe := do(owner.ID, "agent.create", map[string]any{"name": "Scribe", "handle": "scribe"})
 			task := do(owner.ID, "task.create", map[string]any{"project": "SVA", "title": "Boss fight"})
 			now := time.Now().UnixMilli()
 			for _, stmt := range []string{
@@ -56,7 +60,23 @@ func TestUpgradeDropsWhatServedListening(t *testing.T) {
 				}
 			}
 			db := st.In(ws.ID)
-			for _, name := range []string{"listen", "listen:" + project, "mine"} {
+			token := func(user, kind string) string {
+				t.Helper()
+				tok := core.APIToken{ID: id.New(), WorkspaceID: ws.ID, UserID: user, Name: kind, TokenHash: id.New(), Prefix: "qd_", Kind: kind, CreatedBy: owner.ID, CreatedAt: now}
+				if err := db.Insert(ctx, tok); err != nil {
+					t.Fatal(err)
+				}
+				return tok.ID
+			}
+			ended := map[string]bool{token(coder, core.TokenAPI): true, token(coder, core.TokenOAuth): true, token(scribe, core.TokenOAuth): true}
+			kept := []string{token(scribe, core.TokenAPI), token(owner.ID, core.TokenOAuth), token(owner.ID, core.TokenAPI)}
+			for _, kind := range []string{core.OneTimeOAuthCode, core.OneTimeOAuthConsent} {
+				code := core.OneTimeToken{ID: id.New(), Kind: kind, TokenHash: id.New(), UserID: owner.ID, Data: json.RawMessage(`{"act_as":"` + coder + `"}`), CreatedAt: now, ExpiresAt: now + 300_000}
+				if err := st.Insert(ctx, code); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, name := range []string{"listen", "listen:" + project, "mine", "Listen:" + project, "listening"} {
 				if err := db.Insert(ctx, core.Cursor{WorkspaceID: ws.ID, UserID: coder, Name: name, Seq: 1, UpdatedAt: now}); err != nil {
 					t.Fatal(err)
 				}
@@ -81,8 +101,31 @@ func TestUpgradeDropsWhatServedListening(t *testing.T) {
 				t.Error("users.responsible_id is still there")
 			}
 			var cursors []core.Cursor
-			if err := db.List(ctx, &cursors, store.Q{}); err != nil || len(cursors) != 1 || cursors[0].Name != "mine" {
-				t.Errorf("after the upgrade the cursors are %+v (%v), want only mine", cursors, err)
+			if err := db.List(ctx, &cursors, store.Q{Order: "name"}); err != nil {
+				t.Fatal(err)
+			}
+			var names []string
+			for _, c := range cursors {
+				names = append(names, c.Name)
+			}
+			if want := []string{"Listen:" + project, "listening", "mine"}; !reflect.DeepEqual(names, want) {
+				t.Errorf("after the upgrade the cursors are %q, want %q", names, want)
+			}
+			var tokens []core.APIToken
+			if err := db.List(ctx, &tokens, store.Q{}); err != nil {
+				t.Fatal(err)
+			}
+			for _, tok := range tokens {
+				if gone := tok.RevokedAt != 0; gone != ended[tok.ID] {
+					t.Errorf("the %s token of %s: revoked %v, want %v", tok.Kind, tok.UserID, gone, ended[tok.ID])
+				}
+			}
+			if len(tokens) != len(ended)+len(kept) {
+				t.Errorf("after the upgrade there are %d tokens, want %d", len(tokens), len(ended)+len(kept))
+			}
+			var codes []core.OneTimeToken
+			if err := st.List(ctx, &codes, store.Q{}); err != nil || len(codes) != 1 || codes[0].Kind != core.OneTimeOAuthConsent {
+				t.Errorf("after the upgrade the one-time tokens are %+v (%v), want only the consent", codes, err)
 			}
 			var agent core.User
 			if err := st.Get(ctx, &agent, store.Eq("id", coder)); err != nil || agent.Kind != core.KindAgent || agent.WorkspaceID != ws.ID {
@@ -92,8 +135,16 @@ func TestUpgradeDropsWhatServedListening(t *testing.T) {
 			if err := db.List(ctx, &membersAfter, store.Q{Order: "user_id"}); err != nil || len(membersAfter) != len(membersBefore) {
 				t.Fatalf("after the upgrade the members are %+v (%v), want %+v", membersAfter, err, membersBefore)
 			}
+			for i := range membersAfter {
+				if after := membersAfter[i]; after.UserID == coder {
+					if after.SuspendedAt == 0 {
+						t.Error("the helper is not suspended after the upgrade")
+					}
+					membersAfter[i].SuspendedAt = 0
+				}
+			}
 			if !reflect.DeepEqual(membersAfter, membersBefore) {
-				t.Errorf("after the upgrade the members are %+v, want %+v", membersAfter, membersBefore)
+				t.Errorf("after the upgrade the members are %+v, want %+v (the helper suspended)", membersAfter, membersBefore)
 			}
 			homeless := core.User{ID: id.New(), Kind: core.KindAgent, Name: "Nowhere", CreatedAt: 1, UpdatedAt: 1}
 			if err := st.Insert(ctx, homeless); err == nil {
