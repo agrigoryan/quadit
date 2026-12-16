@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/agrigoryan/quadit/internal/core"
@@ -103,20 +104,24 @@ const (
 var effortForm = regexp.MustCompile(`^[a-z]{1,16}$`)
 
 // checkAgentRun refuses what a computer could not start an agent as: a
-// program it does not know, a model that is not one short line, an effort
-// that is not a lower-case word, or instructions too long. Empty model,
-// effort and instructions leave the program's own.
+// program it does not know, a model that is not one short line or that
+// starts with "-" (a program would read it as a switch), an effort that is
+// not a lower-case word, or instructions too long or holding a control
+// character other than a newline or a tab. Empty model, effort and
+// instructions leave the program's own.
 func checkAgentRun(program, model, effort, instructions string) error {
 	if err := checkProgram(program); err != nil {
 		return err
 	}
 	switch {
-	case model != "" && !PlainText(model, modelMost):
-		return invalid("model", "a model is one line of at most %d characters, passed to the program as it is", modelMost)
+	case model != "" && (!PlainText(model, modelMost) || strings.HasPrefix(model, "-")):
+		return invalid("model", "a model is one line of at most %d characters, not starting with -, passed to the program as it is", modelMost)
 	case effort != "" && !effortForm.MatchString(effort):
 		return invalid("effort", "an effort is a word of 1 to 16 lower-case letters (low, medium, high), passed to the program as it is")
 	case utf8.RuneCountInString(instructions) > instructionsMost:
 		return invalid("instructions", "instructions are at most %d characters", instructionsMost)
+	case !utf8.ValidString(instructions) || strings.ContainsFunc(instructions, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' }):
+		return invalid("instructions", "instructions are text: no control character but newlines and tabs")
 	}
 	return nil
 }

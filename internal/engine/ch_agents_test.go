@@ -80,6 +80,10 @@ func TestAnAgentRunsAsAProgram(t *testing.T) {
 				{"effort", M{"name": "Ink", "handle": "ink", "program": "claude", "effort": "High"}},
 				{"effort", M{"name": "Ink", "handle": "ink", "program": "claude", "effort": strings.Repeat("e", 17)}},
 				{"instructions", M{"name": "Ink", "handle": "ink", "program": "claude", "instructions": strings.Repeat("é", 8001)}},
+				{"model", M{"name": "Ink", "handle": "ink", "program": "claude", "model": "--dangerously-skip-permissions"}},
+				{"effort", M{"name": "Ink", "handle": "ink", "program": "claude", "effort": "-high"}},
+				{"instructions", M{"name": "Ink", "handle": "ink", "program": "claude", "instructions": "Be brief.\x00"}},
+				{"instructions", M{"name": "Ink", "handle": "ink", "program": "claude", "instructions": "Be \x1b[31mbrief"}},
 			} {
 				if e := w.refused(engine.CodeInvalid, w.owner.ID, "agent.create", bad.args); e.Field != bad.field {
 					t.Errorf("%v is refused on %q, want %q: %v", bad.args, e.Field, bad.field, e)
@@ -87,6 +91,8 @@ func TestAnAgentRunsAsAProgram(t *testing.T) {
 			}
 			w.do(w.owner.ID, "agent.create", M{"name": "Long", "handle": "long", "program": "claude", "model": strings.Repeat("m", 100),
 				"effort": strings.Repeat("e", 16), "instructions": strings.Repeat("é", 8000)})
+			w.do(w.owner.ID, "agent.create", M{"name": "Lines", "handle": "lines", "program": "claude", "model": "opus-4",
+				"instructions": "  - first\n\t- second\n"})
 		})
 		t.Run("changed by an admin", func(t *testing.T) {
 			coder := w.agent("changed")
