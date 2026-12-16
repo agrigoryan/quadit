@@ -357,49 +357,49 @@ func (o offer) why(run core.Run, program string, conv core.Conversation, now int
 }
 
 // readOffers reads what each computer offers.
-func (rd runReads) readOffers(runners []core.Runner) ([]offer, error) {
+func (r runReads) readOffers(runners []core.Runner) ([]offer, error) {
 	if len(runners) == 0 {
 		return nil, nil
 	}
 	ids, owners := make([]string, len(runners)), []string{}
-	for i, r := range runners {
-		ids[i] = r.ID
-		if !slices.Contains(owners, r.OwnerID) {
-			owners = append(owners, r.OwnerID)
+	for i, runner := range runners {
+		ids[i] = runner.ID
+		if !slices.Contains(owners, runner.OwnerID) {
+			owners = append(owners, runner.OwnerID)
 		}
 	}
 	var folders []core.RunnerFolder
-	if err := rd.db.List(rd.ctx, &folders, store.Where(store.In("runner_id", ids))); err != nil {
+	if err := r.db.List(r.ctx, &folders, store.Where(store.In("runner_id", ids))); err != nil {
 		return nil, err
 	}
 	var accounts []core.Account
-	if err := rd.db.List(rd.ctx, &accounts, store.Where(store.In("runner_id", ids))); err != nil {
+	if err := r.db.List(r.ctx, &accounts, store.Where(store.In("runner_id", ids))); err != nil {
 		return nil, err
 	}
 	var open []core.Run
-	if err := rd.db.List(rd.ctx, &open, store.Where(store.In("runner_id", ids), store.In("state", []string{core.RunClaimed, core.RunRunning}))); err != nil {
+	if err := r.db.List(r.ctx, &open, store.Where(store.In("runner_id", ids), store.In("state", []string{core.RunClaimed, core.RunRunning}))); err != nil {
 		return nil, err
 	}
 	var members []core.Member
-	if err := rd.db.List(rd.ctx, &members, store.Where(store.In("user_id", owners), store.Null("removed_at"), store.Null("suspended_at"))); err != nil {
+	if err := r.db.List(r.ctx, &members, store.Where(store.In("user_id", owners), store.Null("removed_at"), store.Null("suspended_at"))); err != nil {
 		return nil, err
 	}
 	out := make([]offer, len(runners))
-	for i, r := range runners {
-		o := offer{runner: r, online: RunnerOnline(r.SeenAt, rd.at), folders: map[string]string{}, accounts: map[string]core.Account{}, busy: map[string]bool{}}
-		owner := slices.IndexFunc(members, func(m core.Member) bool { return m.UserID == r.OwnerID })
+	for i, runner := range runners {
+		o := offer{runner: runner, online: RunnerOnline(runner.SeenAt, r.at), folders: map[string]string{}, accounts: map[string]core.Account{}, busy: map[string]bool{}}
+		owner := slices.IndexFunc(members, func(m core.Member) bool { return m.UserID == runner.OwnerID })
 		for _, f := range folders {
-			if f.RunnerID == r.ID && owner >= 0 && mayWorkIn(members[owner], f.ProjectID) {
+			if f.RunnerID == runner.ID && owner >= 0 && mayWorkIn(members[owner], f.ProjectID) {
 				o.folders[f.ProjectID] = f.Label
 			}
 		}
 		for _, a := range accounts {
-			if a.RunnerID == r.ID {
+			if a.RunnerID == runner.ID {
 				o.accounts[a.Program] = a
 			}
 		}
 		for _, run := range open {
-			if run.RunnerID == r.ID {
+			if run.RunnerID == runner.ID {
 				o.open++
 				o.busy[run.ProjectID] = true
 			}
