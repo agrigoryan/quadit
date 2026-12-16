@@ -110,7 +110,7 @@ type Config struct {
 	// Clock is the time the queue of runs goes by: its claims and their
 	// leases, the clock on them, and what the reads say of them (a computer
 	// online, why a run waits). nil is the wall clock; a test pins it.
-	Clock func() time.Time
+	Clock   func() time.Time
 	BaseURL string // where people reach the server, e.g. https://quadit.example.com
 	// LocalURL is where the server reaches itself, for taking pictures of
 	// its own pages. Empty means BaseURL.

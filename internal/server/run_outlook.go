@@ -4,7 +4,6 @@ package server
 // line a composer shows under what is being written.
 
 import (
-
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/store"

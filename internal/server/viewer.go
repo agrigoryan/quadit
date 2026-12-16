@@ -6,8 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
-	"time"
 	"slices"
+	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
