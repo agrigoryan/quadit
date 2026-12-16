@@ -31,6 +31,7 @@ test("an agent's weekly hand-off limit is set when it is made, and taken off on 
   await page.getByRole("button", { name: "New agent" }).click();
   const form = page.getByRole("dialog", { name: "New agent" });
   await form.getByRole("textbox", { name: "Name", exact: true }).fill(name);
+  await form.getByLabel("Program").selectOption("Claude Code");
   await form.getByRole("textbox", { name: "Hand-offs per week" }).fill("3");
   await form.getByRole("button", { name: "Create agent" }).click();
 
