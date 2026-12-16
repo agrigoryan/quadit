@@ -313,6 +313,29 @@ func TestNotSignedInEndsTheRunAndProbesAgain(t *testing.T) {
 	w.srv.waitFor(t, "a second registration", func(f *fakeServer) bool { return len(f.regs) >= 2 })
 }
 
+// A name asked for is sent until the server takes it, and kept here; a
+// rename made on the server since is kept here too, never overwritten.
+func TestTheComputersNameIsTheServersOnceTaken(t *testing.T) {
+	w := newWorld(t, "claude", fixture("claude-signedout", 1, ""))
+	w.serveAs("New Mac")
+	named := func(want string) func() bool {
+		return func() bool { s, err := ReadSetup(w.dir); return err == nil && s.Name == want }
+	}
+	eventually(t, "the name kept here", named("New Mac"))
+	w.srv.mu.Lock()
+	w.srv.computer.Name = "Renamed There"
+	w.srv.mu.Unlock()
+	run := w.srv.request(w.claim("SVA-12")) // signed out: the computer registers again
+	w.srv.waitEnd(t, run)
+	w.srv.waitFor(t, "a second registration", func(f *fakeServer) bool { return len(f.regs) >= 2 })
+	eventually(t, "the server's rename kept here", named("Renamed There"))
+	w.srv.mu.Lock()
+	defer w.srv.mu.Unlock()
+	if w.srv.regs[0].Name != "New Mac" || w.srv.regs[1].Name != "" || w.srv.computer.Name != "Renamed There" {
+		t.Fatalf("the registrations %+v, the server's name %q", w.srv.regs, w.srv.computer.Name)
+	}
+}
+
 func TestAProgramSilentForHalfAnHourAwakeIsStoppedAsIdle(t *testing.T) {
 	w := newWorld(t, "claude", []fakeagent.Step{
 		{Out: `{"type":"system","subtype":"init","session_id":"{session}"}`},

@@ -237,6 +237,9 @@ func (f *fakeServer) Register(_ context.Context, reg Registration) (Computer, er
 		return Computer{}, err
 	}
 	f.regs = append(f.regs, reg)
+	if reg.Name != "" {
+		f.computer.Name = reg.Name
+	}
 	return f.computer, nil
 }
 

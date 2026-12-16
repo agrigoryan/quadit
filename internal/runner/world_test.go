@@ -171,11 +171,15 @@ func (w *world) config() Config {
 }
 
 // serve starts the runner.
-func (w *world) serve() {
+func (w *world) serve() { w.serveAs("") }
+
+// serveAs starts the runner, renaming the computer name when given.
+func (w *world) serveAs(name string) {
 	w.t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	w.cancel, w.done = cancel, make(chan error, 1)
 	cfg := w.config()
+	cfg.Name = name
 	go func() { w.done <- Serve(ctx, cfg) }()
 }
 

@@ -145,6 +145,9 @@ type serving struct {
 	goneOnce sync.Once
 	// otherSetup is a setup on disk that names another computer, said.
 	otherSetup bool
+	// named is that the server took the name asked for (Config.Name): it
+	// is not sent again, so a rename made on the server since stays.
+	named bool
 
 	localMu     sync.Mutex
 	closedLocks []*os.File        // folder locks kept while something of a run's program may still run
@@ -410,6 +413,7 @@ func (s *serving) refresh(ctx context.Context, parallel int) int {
 		s.computerGone(err)
 		return parallel // the next refresh, or the claims, find out more
 	}
+	s.registered(ctx, computer)
 	return computer.Parallel
 }
 
@@ -445,7 +449,48 @@ func (s *serving) probeAgain() {
 func (s *serving) registration() Registration {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return Registration{MachineID: s.machine, Name: s.cfg.Name, Version: s.cfg.Version, Programs: append([]ProgramFound(nil), s.found...)}
+	name := s.cfg.Name
+	if s.named {
+		name = ""
+	}
+	return Registration{MachineID: s.machine, Name: name, Version: s.cfg.Version, Programs: append([]ProgramFound(nil), s.found...)}
+}
+
+// registered is a registration the server took: the name asked for is not
+// sent again, and the computer's name as the server has it (renamed
+// there, or here) is the one this setup keeps.
+func (s *serving) registered(ctx context.Context, computer Computer) {
+	s.mu.Lock()
+	s.named = true
+	s.mu.Unlock()
+	if computer.Name == "" || s.readSetup().Name == computer.Name {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.times.syncFolders)
+	defer cancel()
+	held, err := holdSetupCtx(ctx, s.cfg.Dir)
+	if err != nil {
+		s.failing("keeping the computer's name", err)
+		return
+	}
+	defer held.Close()
+	setup := s.readSetup()
+	if s.otherSetupSeen() {
+		return // the setup on disk is another computer's: not ours to write
+	}
+	setup.Name = computer.Name
+	if err := WriteSetup(s.cfg.Dir, setup); err != nil {
+		s.failing("keeping the computer's name", err)
+		return
+	}
+	s.readSetup()
+}
+
+// otherSetupSeen is whether the setup on disk names another computer.
+func (s *serving) otherSetupSeen() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.otherSetup
 }
 
 // register registers the computer, trying again while the server is away.
@@ -456,6 +501,7 @@ func (s *serving) register(ctx context.Context) (Computer, error) {
 		computer, err := s.srv.Register(ctx, s.registration())
 		switch {
 		case err == nil:
+			s.registered(ctx, computer)
 			return computer, nil
 		case errors.Is(err, ErrComputerGone):
 			s.computerGone(err)
