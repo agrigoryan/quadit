@@ -17,6 +17,7 @@ import type { useComputers } from "@/settings/computers/data";
 import type { Computer } from "@/types/runners";
 import { Badge } from "@/ui/badge";
 import { When } from "@/ui/when";
+import { inDesktopApp } from "@/settings/computers/this-computer-data";
 
 /** One computer, on one line where it fits. */
 function ComputerLine({ computer }: { computer: Computer }) {
@@ -112,7 +113,7 @@ function NoComputer() {
     <>
       {t(mayWrite ? "agents.computers.none" : "agents.computers.noneReadOnly")}{" "}
       <Link to={`${settings}/computers`} className="text-accent-text underline-offset-2 hover:underline">
-        {t("agents.computers.settings")}
+        {t(mayWrite && inDesktopApp() ? "agents.computers.setUpHere" : "agents.computers.settings")}
       </Link>
     </>
   );

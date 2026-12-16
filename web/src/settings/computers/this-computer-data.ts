@@ -1,0 +1,133 @@
+// "Agents on this computer", as the desktop app tells it (window.quaditDesktop.computer,
+// types/desktop.ts): only inside the app. The app does what needs the
+// computer (its runner, its folders, its status); this page does what needs
+// the person's sign-in: it makes the computer on the server (POST /runners)
+// and hands the app its token once, and pauses or resumes it.
+
+import { useEffect } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { api, workspacePath } from "@/data/api";
+import { inWorkspace, queryClient } from "@/data/query";
+import { useSlug } from "@/data/selectors";
+import { useStore } from "@/data/store";
+import type { ComputerAnswer, ComputerRequest, ComputerStatus } from "@/types/desktop";
+import type { Runner } from "@/types/runners";
+
+const thisComputerKey = (slug: string) => [...inWorkspace(slug), "this-computer"] as const;
+const computersKey = (slug: string) => [...inWorkspace(slug), "runners"] as const;
+
+/** How often the app is asked again: its runner's state and runs change on their own. */
+const THIS_COMPUTER_EVERY_MS = 5_000;
+
+/** Whether this page runs inside a desktop app that runs agents on its computer. */
+export const inDesktopApp = () => typeof window !== "undefined" && !!window.quaditDesktop?.computer;
+
+/** Asks the app; its refusal is thrown, in its words. */
+async function ask(request: ComputerRequest): Promise<ComputerStatus> {
+  const desktop = window.quaditDesktop;
+  if (!desktop?.computer) throw new Error("This works only in the Quadit desktop app.");
+  const answer: ComputerAnswer = await desktop.computer(request);
+  if (!answer.ok) throw new Error(answer.message);
+  return answer.status;
+}
+
+/**
+ * This computer as the app tells this workspace's page; nothing outside the
+ * app. Asked again every few seconds, never twice at once; a failed ask
+ * keeps the last answer.
+ */
+export function useThisComputer() {
+  const slug = useSlug();
+  return useQuery({
+    queryKey: thisComputerKey(slug),
+    queryFn: () => ask({ kind: "status", workspace: slug }),
+    enabled: inDesktopApp(),
+    refetchInterval: THIS_COMPUTER_EVERY_MS,
+    // The app answers with no network.
+    networkMode: "always",
+    retry: false,
+  });
+}
+
+/** Looks at the agent programs once when the card opens: the polls read only what was looked at last. */
+export function useProbeOnOpen() {
+  const slug = useSlug();
+  useEffect(() => {
+    if (!inDesktopApp()) return;
+    ask({ kind: "status", workspace: slug, probe: true }).then(
+      (status) => queryClient.setQueryData(thisComputerKey(slug), status),
+      () => {},
+    );
+  }, [slug]);
+}
+
+/** The id of the computer this app runs agents as, in this workspace; undefined for none. */
+export function useThisComputerId(): string | undefined {
+  const status = useThisComputer().data;
+  return status?.for === "here" ? status.detail.setup?.computer.id : undefined;
+}
+
+/** A request to the app that changes the computer, and its answer kept as the card's. */
+function useAsk() {
+  const slug = useSlug();
+  return useMutation({
+    mutationFn: ask,
+    onSuccess: (status) => {
+      queryClient.setQueryData(thisComputerKey(slug), status);
+      void queryClient.invalidateQueries({ queryKey: computersKey(slug) });
+    },
+  });
+}
+
+/** Each kind of request without its workspace, which is the page's own. */
+type WithoutWorkspace<T> = T extends unknown ? Omit<T, "workspace"> : never;
+
+/** The card's requests to the app: each answers with the computer as it stands after. */
+export function useComputerActions() {
+  const slug = useSlug();
+  const asking = useAsk();
+  const send = (request: WithoutWorkspace<ComputerRequest>) => asking.mutateAsync({ ...request, workspace: slug });
+  return {
+    pending: asking.isPending,
+    /** Looks at the agent programs now (slow: up to tens of seconds). */
+    probe: () => send({ kind: "status", probe: true }),
+    pickFolder: (project: string) => send({ kind: "pickFolder", project }),
+    removeFolder: (project_id: string) => send({ kind: "removeFolder", project_id }),
+    turnOn: () => send({ kind: "turnOn" }),
+    turnOff: () => send({ kind: "turnOff" }),
+    forget: (local: boolean) => send({ kind: "forget", local }),
+    showLog: () => send({ kind: "showLog" }),
+  };
+}
+
+/**
+ * Sets this computer up for this workspace: makes it on the server, named
+ * as the app says (`name`), and hands the app its token, which goes no
+ * further than the app's quadit command. The app asks the person first, in
+ * its own question; a computer it did not take is removed again.
+ */
+export function useSetUpThisComputer() {
+  const slug = useSlug();
+  const workspaceName = useStore((s) => s.workspace?.name ?? slug);
+  const asking = useAsk();
+  return useMutation({
+    mutationFn: async (name: string) => {
+      const made = await api.post<{ runner: Runner; token: string }>(workspacePath(slug, "/runners"), { name });
+      try {
+        return await asking.mutateAsync({
+          kind: "setUp",
+          workspace: slug,
+          workspaceName,
+          computer: made.runner.id,
+          name: made.runner.name,
+          token: made.token,
+        });
+      } catch (err) {
+        await api.del(workspacePath(slug, `/runners/${made.runner.id}`)).catch(() => {});
+        throw err;
+      } finally {
+        void queryClient.invalidateQueries({ queryKey: computersKey(slug) });
+      }
+    },
+  });
+}

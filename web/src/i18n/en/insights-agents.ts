@@ -13,6 +13,7 @@ export const agentsStrings = {
   // The computers that start agents' runs.
   "agents.computers.title": "Computers",
   "agents.computers.settings": "Computers in Settings",
+  "agents.computers.setUpHere": "Set up this computer",
   "agents.computers.none":
     "No computer in this workspace runs agents yet. On yours, run quadit runner add PROJECT FOLDER, then quadit runner serve.",
   "agents.computers.noneReadOnly": "No computer in this workspace runs agents yet.",

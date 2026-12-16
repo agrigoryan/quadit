@@ -31,6 +31,7 @@ import { useTaskLink } from "@/nav/task-link";
 import { useSettingsBase } from "@/settings/base";
 import { Avatar } from "@/ui/avatar";
 import { Button } from "@/ui/button";
+import { inDesktopApp } from "@/settings/computers/this-computer-data";
 
 const marks: Record<ShownState, { icon: LucideIcon; tone: string; spins?: boolean }> = {
   requested: { icon: Clock, tone: "text-ink-2" },
@@ -106,7 +107,9 @@ function Waits({ run, waits, agent, now }: { run: Run; waits: WaitsFor; agent: M
       <span className="text-ink-2">{words}</span>
       {fix && (
         <Link to={`${settings}/computers`} className="w-fit text-accent-text underline-offset-2 hover:underline">
-          {t("agents.waits.computers")}
+          {t(
+            waits.reason === "no_computer" && inDesktopApp() ? "agents.computers.setUpHere" : "agents.waits.computers",
+          )}
         </Link>
       )}
     </>

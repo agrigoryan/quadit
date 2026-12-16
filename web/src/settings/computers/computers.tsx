@@ -6,6 +6,8 @@ import { useCan } from "@/data/access";
 import { useMe, useMember } from "@/data/selectors";
 import { useSettingsBase } from "@/settings/base";
 import { useChangeComputer, useComputers, useRemoveComputer } from "@/settings/computers/data";
+import { ThisComputerCard } from "@/settings/computers/this-computer";
+import { useThisComputerId } from "@/settings/computers/this-computer-data";
 import type { Computer } from "@/types/runners";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
@@ -33,10 +35,13 @@ function Seen({ computer }: { computer: Computer }) {
 /** One computer: what it is and what it has, with what its owner or an admin may do to it, when they may write. */
 function ComputerRow({
   computer,
+  here,
   onRename,
   onRemove,
 }: {
   computer: Computer;
+  /** It is the computer this desktop app runs agents as. */
+  here: boolean;
   onRename: () => void;
   onRemove: () => void;
 }) {
@@ -51,6 +56,7 @@ function ComputerRow({
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <Monitor className="size-4 shrink-0 text-ink-3" aria-hidden />
         <span className="min-w-0 truncate text-sm font-medium text-ink">{computer.name}</span>
+        {here && <Badge tone="accent">{t("computers.thisComputer")}</Badge>}
         <Seen computer={computer} />
         {computer.paused && <Badge tone="wait">{t("computers.paused")}</Badge>}
         <span className="flex-1" />
@@ -152,8 +158,9 @@ function RenameDialog({ computer, onClose }: { computer: Computer; onClose: () =
 /**
  * Settings → Computers: the computers that run the person's agents (every
  * one for an admin, each with its owner). A computer adds itself when its
- * owner runs the runner on it, so there is no way to add one here, and its
- * token is never shown.
+ * owner runs the runner on it, or sets it up in the desktop app's card
+ * above the list (this-computer.tsx), so there is no other way to add one
+ * here, and its token is never shown.
  */
 export function ComputersPage() {
   const base = useSettingsBase();
@@ -163,9 +170,11 @@ export function ComputersPage() {
   const remove = useRemoveComputer();
   const [renaming, setRenaming] = useState<Computer | null>(null);
   const [removing, setRemoving] = useState<Computer | null>(null);
+  const hereId = useThisComputerId();
 
   return (
     <Page title={t("computers.title")} lead={admin ? t("computers.leadAdmin") : t("computers.lead")} back={base}>
+      <ThisComputerCard />
       <LoadGate of={list}>
         {(computers) =>
           computers.length === 0 ? (
@@ -173,7 +182,13 @@ export function ComputersPage() {
           ) : (
             <Rows>
               {computers.map((c) => (
-                <ComputerRow key={c.id} computer={c} onRename={() => setRenaming(c)} onRemove={() => setRemoving(c)} />
+                <ComputerRow
+                  key={c.id}
+                  computer={c}
+                  here={c.id === hereId}
+                  onRename={() => setRenaming(c)}
+                  onRemove={() => setRemoving(c)}
+                />
               ))}
             </Rows>
           )
