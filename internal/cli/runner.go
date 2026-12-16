@@ -282,7 +282,7 @@ func (rc *runnerCommand) addWith(rules folderRules, project, folder string) erro
 	if abs, err := filepath.Abs(expandHome(folder, rules.home)); err == nil {
 		folder = abs
 	}
-	canon, label, err := rules.check(folder)
+	canon, label, identity, err := rules.approve(folder)
 	if err != nil {
 		return errors.New(strings.Replace(err.Error(), "folder= must be", "the folder must be", 1))
 	}
@@ -295,10 +295,6 @@ func (rc *runnerCommand) addWith(rules folderRules, project, folder string) erro
 	if err != nil {
 		return err
 	}
-	identity, err := fileIdentity(canon)
-	if err != nil {
-		return err
-	}
 	f, err := rc.computer(s).SetFolder(rc.ctx, project, label)
 	if err != nil {
 		return fmt.Errorf("cannot set the folder of %s: %w", project, err)
@@ -307,6 +303,11 @@ func (rc *runnerCommand) addWith(rules folderRules, project, folder string) erro
 		return fmt.Errorf("the server did not say which project %s is", project)
 	}
 	key := cmp.Or(f.ProjectKey, strings.ToUpper(project))
+	// The folder kept is the one the rules approved: looked at once more
+	// before it is saved.
+	if now, err := fileIdentity(canon); err != nil || now != identity {
+		return fmt.Errorf("%s changed while it was added (moved or replaced): nothing was saved here; add it again", label)
+	}
 	s.Folders = slices.DeleteFunc(s.Folders, func(l agentrunner.LocalFolder) bool { return l.ProjectID == f.ProjectID })
 	s.Folders = append(s.Folders, agentrunner.LocalFolder{ProjectID: f.ProjectID, Project: key, Path: canon, Label: label, Identity: identity})
 	if err := agentrunner.WriteSetup(rc.dir, s); err != nil {

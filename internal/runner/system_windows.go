@@ -150,9 +150,17 @@ func startGroup(cmd *exec.Cmd) (*processGroup, error) {
 // passed on.
 func startHeld(cmd *exec.Cmd, _ *os.File, identity string) (*processGroup, error) {
 	// The folder (when given), checked once more right before the process
-	// is made in it.
-	if here, err := FolderIdentity(cmd.Dir); identity != "" && (err != nil || here != identity) {
-		return nil, errFolderMoved
+	// is made in it, and held so from the check through the start: it can
+	// be neither renamed nor removed meanwhile.
+	if identity != "" {
+		held, here, err := holdFolder(cmd.Dir)
+		if err != nil || here != identity {
+			if err == nil {
+				closeHandle(held)
+			}
+			return nil, errFolderMoved
+		}
+		defer closeHandle(held)
 	}
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {

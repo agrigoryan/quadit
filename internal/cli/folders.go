@@ -51,36 +51,43 @@ func systemRoots() []string {
 // its label for servers (the home folder written ~), or refuses it in the
 // words a person reads.
 func (rules folderRules) check(path string) (canon, label string, err error) {
+	canon, label, _, err = rules.approve(path)
+	return canon, label, err
+}
+
+// approve is check, and the identity of the folder it approved: the one
+// to keep, so that a folder swapped after the check is never the one kept.
+func (rules folderRules) approve(path string) (canon, label, identity string, err error) {
 	path = plainPath(path)
 	if !filepath.IsAbs(path) {
-		return "", "", errors.New("folder= must be an absolute path")
+		return "", "", "", errors.New("folder= must be an absolute path")
 	}
 	path = filepath.Clean(path)
 	shown := rules.shown(path)
 	canon, err = filepath.EvalSymlinks(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return "", "", fmt.Errorf("%s does not exist", shown)
+			return "", "", "", fmt.Errorf("%s does not exist", shown)
 		}
-		return "", "", fmt.Errorf("%s: %w", shown, err)
+		return "", "", "", fmt.Errorf("%s: %w", shown, err)
 	}
 	if st, err := os.Stat(canon); err != nil || !st.IsDir() {
-		return "", "", fmt.Errorf("%s is not a folder", shown)
+		return "", "", "", fmt.Errorf("%s is not a folder", shown)
 	}
 	// Folders are compared by identity, never by spelling: on a volume that
 	// does not tell case apart, /LIBRARY is /Library.
 	self, err := fileIdentity(canon)
 	if err != nil {
-		return "", "", fmt.Errorf("%s: %w", shown, err)
+		return "", "", "", fmt.Errorf("%s: %w", shown, err)
 	}
 	homes := identitiesUp(resolved(rules.home)) // the home folder, then each folder above it
 	switch {
 	case len(homes) > 0 && self == homes[0]:
-		return "", "", fmt.Errorf("%s is your home folder: pick the project's own folder", shown)
+		return "", "", "", fmt.Errorf("%s is your home folder: pick the project's own folder", shown)
 	case slices.Contains(homes, self):
-		return "", "", fmt.Errorf("%s is above your home folder: pick the project's own folder", shown)
+		return "", "", "", fmt.Errorf("%s is above your home folder: pick the project's own folder", shown)
 	case filepath.Dir(canon) == canon:
-		return "", "", fmt.Errorf("%s is a whole drive: pick the project's own folder", shown)
+		return "", "", "", fmt.Errorf("%s is a whole drive: pick the project's own folder", shown)
 	}
 	var roots []string
 	for _, root := range rules.roots {
@@ -90,10 +97,10 @@ func (rules folderRules) check(path string) (canon, label string, err error) {
 	}
 	for _, id := range identitiesUp(canon) {
 		if slices.Contains(roots, id) {
-			return "", "", fmt.Errorf("%s is a system folder: pick the project's own folder", shown)
+			return "", "", "", fmt.Errorf("%s is a system folder: pick the project's own folder", shown)
 		}
 	}
-	return canon, rules.label(canon), nil
+	return canon, rules.label(canon), self, nil
 }
 
 // systemFolderRules are the rules on this computer: its home folder and

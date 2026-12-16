@@ -31,6 +31,8 @@ type computerServer struct {
 	paused   bool
 	// slow makes the calls that set up take a while, as a far server's do.
 	slow time.Duration
+	// onFolder, when set, runs as a folder is set, before the answer.
+	onFolder func()
 }
 
 const (
@@ -89,6 +91,9 @@ func (s *computerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case route == "PUT /runner" && auth == computerToken:
 		answer(200, map[string]any{"runner": computer})
 	case route == "PUT /runner/folders/sva" && auth == computerToken:
+		if s.onFolder != nil {
+			s.onFolder()
+		}
 		answer(200, map[string]any{"folder": map[string]any{"project_id": "0199bbbb-0000-7000-8000-000000000001", "project_key": "SVA", "label": body["label"], "mode": "in_place"}})
 	case route == "PUT /runner/folders/gam" && auth == computerToken:
 		answer(200, map[string]any{"folder": map[string]any{"project_id": "0199bbbb-0000-7000-8000-000000000002", "project_key": "GAM", "label": body["label"], "mode": "in_place"}})
@@ -266,6 +271,33 @@ func TestAClosedRunIsShownAndClearedOnceThePersonLooked(t *testing.T) {
 	}
 	if code, out := quadit("runner", "status"); code != 0 || !strings.Contains(out, "runs open  none") {
 		t.Fatalf("status once cleared (exit %d): %s", code, out)
+	}
+}
+
+// The folder kept is the one the rules approved: one swapped for another
+// while it is added is not saved.
+func TestAFolderSwappedWhileItIsAddedIsNotSaved(t *testing.T) {
+	w := newToolWorld(t)
+	srv := newComputerServer(t)
+	writeJSON(t, w.base, map[string]string{"url": srv.url, "token": personToken})
+	game := filepath.Join(w.work, "game")
+	if err := os.MkdirAll(game, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	srv.onFolder = func() {
+		if err := os.Rename(game, game+"-old"); err != nil {
+			t.Error(err)
+		}
+		if err := os.Mkdir(game, 0o700); err != nil {
+			t.Error(err)
+		}
+	}
+	rc := &runnerCommand{ctx: t.Context(), dir: testRunnerDir(t), out: io.Discard}
+	if err := rc.addWith(folderRules{home: filepath.Dir(w.work)}, "sva", game); err == nil || !strings.Contains(err.Error(), "changed while it was added") {
+		t.Fatalf("a folder swapped: %v", err)
+	}
+	if setup, err := agentrunner.ReadSetup(testRunnerDir(t)); err != nil || len(setup.Folders) != 0 {
+		t.Fatalf("the setup %+v, %v", setup, err)
 	}
 }
 
