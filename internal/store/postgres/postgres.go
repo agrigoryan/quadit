@@ -48,12 +48,17 @@ func OpenAt(ctx context.Context, url string, upTo int) (*sqlstore.Store, error) 
 	// An upgrade that changes the schema first leaves a copy of the whole
 	// database as it was, beside it on the same server. Going back is: stop,
 	// "quadit upgrade --undo", run the old binary. A version that cannot be
-	// read here is reported by MigrateTo, which reads it again.
-	if cur, latest, err := st.Pending(ctx); err == nil && cur > 0 && cur < latest && upTo == 0 {
-		if cur < store.OldestSchema {
-			_ = db.Close() // the refusal is what matters
-			return nil, fmt.Errorf("postgres: the database is at schema version %d: %w", cur, store.ErrOldDatabase)
-		}
+	// read here is refused: the refusal of old data must not be passed by.
+	cur, latest, err := st.Pending(ctx)
+	if err != nil {
+		_ = db.Close() // the error that matters is the one reading the version
+		return nil, fmt.Errorf("postgres: %w", err)
+	}
+	if upTo == 0 && cur > 0 && cur < store.OldestSchema {
+		_ = db.Close() // the refusal is what matters
+		return nil, fmt.Errorf("postgres: the database is at schema version %d: %w", cur, store.ErrOldDatabase)
+	}
+	if cur > 0 && cur < latest && upTo == 0 {
 		// The copy needs the database to itself for a moment. A connection
 		// left open makes the copy fail, which is reported.
 		_ = db.Close()
@@ -70,7 +75,11 @@ func OpenAt(ctx context.Context, url string, upTo int) (*sqlstore.Store, error) 
 		}
 		st = sqlstore.New(db, sqlstore.Postgres)
 	}
-	if err := st.MigrateTo(ctx, upTo); err != nil {
+	migrate := st.Upgrade
+	if upTo > 0 {
+		migrate = func(ctx context.Context) error { return st.MigrateTo(ctx, upTo) }
+	}
+	if err := migrate(ctx); err != nil {
 		_ = db.Close() // the error that matters is the migration's
 		return nil, err
 	}

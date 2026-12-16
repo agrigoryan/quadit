@@ -47,6 +47,19 @@ func TestADatabaseFromBeforeTheOldestSchemaIsRefused(t *testing.T) {
 	if got := s.column(name, `SELECT slug FROM workspaces`); !slices.Equal(got, []string{"games"}) {
 		t.Errorf("its data: %v", got)
 	}
+
+	// The migration itself refuses it, from the version it starts from.
+	old, err = OpenAt(ctx, s.url(name), store.OldestSchema-1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer old.Close()
+	if err := old.Upgrade(ctx); !errors.Is(err, store.ErrOldDatabase) {
+		t.Fatalf("upgrading it: %v", err)
+	}
+	if v, _ := old.SchemaVersion(ctx); v != store.OldestSchema-1 {
+		t.Fatalf("the upgrade moved it to version %d", v)
+	}
 }
 
 // TestUpgradeAndBack upgrades a database made by an "older binary" (one

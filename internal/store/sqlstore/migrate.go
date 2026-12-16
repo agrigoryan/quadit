@@ -22,10 +22,25 @@ func (s *Store) Migrate(ctx context.Context) error { return s.MigrateTo(ctx, 0) 
 
 // MigrateTo brings the schema up to a version, or to the newest when upTo
 // is 0. Stopping short stands in for an older binary, to try an upgrade.
-func (s *Store) MigrateTo(ctx context.Context, upTo int) error {
+// It takes a database of any version: the tests of old upgrades start
+// from one. A database opened to be used goes through Upgrade.
+func (s *Store) MigrateTo(ctx context.Context, upTo int) error { return s.migrate(ctx, upTo, 0) }
+
+// Upgrade brings the schema of a database opened to be used up to the
+// newest. One at a version before store.OldestSchema is refused
+// (store.ErrOldDatabase) from the very version the migration starts from,
+// and nothing in it is changed.
+func (s *Store) Upgrade(ctx context.Context) error { return s.migrate(ctx, 0, store.OldestSchema) }
+
+// migrate is MigrateTo refusing a database at a version before oldest
+// (0: none is refused).
+func (s *Store) migrate(ctx context.Context, upTo, oldest int) error {
 	current, latest, err := s.Pending(ctx)
 	if err != nil {
 		return fmt.Errorf("migrate: %w", err)
+	}
+	if current > 0 && current < oldest {
+		return fmt.Errorf("the database is at schema version %d: %w", current, store.ErrOldDatabase)
 	}
 	target := latest
 	if upTo > 0 && upTo < latest {

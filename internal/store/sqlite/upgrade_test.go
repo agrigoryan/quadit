@@ -53,6 +53,31 @@ func TestADatabaseFromBeforeTheOldestSchemaIsRefused(t *testing.T) {
 	if n, err := old.Count(ctx, "workspaces"); err != nil || n != 1 {
 		t.Fatalf("its data: %d workspaces, %v", n, err)
 	}
+
+	// The migration itself refuses it, from the version it starts from:
+	// an opener that read the version wrong does not get past it.
+	if err := old.Upgrade(ctx); !errors.Is(err, store.ErrOldDatabase) {
+		t.Fatalf("upgrading it: %v", err)
+	}
+	if v, _ := old.SchemaVersion(ctx); v != store.OldestSchema-1 {
+		t.Fatalf("the upgrade moved it to version %d", v)
+	}
+}
+
+// TestAVersionThatCannotBeReadIsNoUpgrade: a database whose schema version
+// cannot be read is refused, not upgraded.
+func TestAVersionThatCannotBeReadIsNoUpgrade(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "quadit.sqlite")
+	if err := os.WriteFile(path, []byte("this is not a database, though named as one"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := Open(context.Background(), path); err == nil {
+		st.Close()
+		t.Fatal("opened it")
+	}
+	if raw, _ := os.ReadFile(path); string(raw) != "this is not a database, though named as one" {
+		t.Fatalf("it was written: %q", raw)
+	}
 }
 
 // TestUpgradeAndBack upgrades a database made by an "older binary" (one

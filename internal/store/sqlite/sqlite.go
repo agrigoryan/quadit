@@ -190,19 +190,26 @@ func OpenAt(ctx context.Context, path string, upTo int) (*sqlstore.Store, error)
 		return nil, fmt.Errorf("sqlite: open %s: %w", path, err)
 	}
 	removeStaleCopies(path)
-	// A version that cannot be read here is reported by MigrateTo, which
-	// reads it again.
-	if cur, latest, err := st.Pending(ctx); err == nil && cur > 0 && cur < latest {
-		if upTo == 0 && cur < store.OldestSchema {
-			_ = db.Close() // the refusal is what matters
-			return nil, fmt.Errorf("sqlite: %s is at schema version %d: %w", path, cur, store.ErrOldDatabase)
-		}
+	cur, latest, err := st.Pending(ctx)
+	if err != nil {
+		_ = db.Close() // the error that matters is the one reading the version
+		return nil, fmt.Errorf("sqlite: %s: %w", path, err)
+	}
+	if upTo == 0 && cur > 0 && cur < store.OldestSchema {
+		_ = db.Close() // the refusal is what matters
+		return nil, fmt.Errorf("sqlite: %s is at schema version %d: %w", path, cur, store.ErrOldDatabase)
+	}
+	if cur > 0 && cur < latest {
 		if err := copyBeforeUpgrade(ctx, st, path, cur, latest); err != nil {
 			_ = db.Close() // the error that matters is the copy's
 			return nil, err
 		}
 	}
-	if err := st.MigrateTo(ctx, upTo); err != nil {
+	migrate := st.Upgrade
+	if upTo > 0 {
+		migrate = func(ctx context.Context) error { return st.MigrateTo(ctx, upTo) }
+	}
+	if err := migrate(ctx); err != nil {
 		_ = db.Close() // the error that matters is the migration's
 		return nil, err
 	}
