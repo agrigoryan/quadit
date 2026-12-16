@@ -66,7 +66,7 @@ func (e *Engine) RenewRun(ctx context.Context, workspaceID string, rep Report) (
 		if err := c.mustGoOn(run); err != nil {
 			return err
 		}
-		until = c.at + claimHold.Milliseconds()
+		until = c.at + ClaimLease.Milliseconds()
 		if _, err := c.tx.Update(c.ctx, "runs", map[string]any{"claimed_until": until}, store.Eq("id", rep.RunID)); err != nil {
 			return err
 		}
@@ -185,8 +185,10 @@ func (e *Engine) EndRun(ctx context.Context, workspaceID string, rep Report, end
 		end.Final = cutBytes(end.Final, finalMost)
 	}
 	return e.report(ctx, workspaceID, rep, "run.end", end, func(c *cx, run core.Run) error {
+		// A done after a stop is not taken, for the stop: the computer ends
+		// the run stopped.
 		if end.State == core.RunDone && run.StopRequestedAt != 0 {
-			return invalid("state", "this run was asked to stop: end it stopped, or failed with its reason")
+			return stopRequested()
 		}
 		// A run that may no longer go on still ends, its last message
 		// kept as its summary, but posts no reply.

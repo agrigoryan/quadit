@@ -42,8 +42,8 @@ import (
 )
 
 const (
-	// claimHold is how long a claim holds without a renewal.
-	claimHold = 45 * time.Second
+	// ClaimLease is how long a claim holds without a renewal.
+	ClaimLease = 45 * time.Second
 	// staleRunning is how long past its claim a running run is still
 	// waited for (a laptop asleep) before it is taken as interrupted.
 	staleRunning = 10 * time.Minute

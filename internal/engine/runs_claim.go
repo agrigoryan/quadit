@@ -30,6 +30,12 @@ type Claim struct {
 		Attempt      int    `json:"attempt"`
 		ClaimID      string `json:"claim_id"`
 		ClaimedUntil int64  `json:"claimed_until"`
+		// LeaseMS is how long the claim holds without a renewal, and
+		// AcceptMS how long after the claim the program has to take the
+		// prompt: a computer counts both from when it sent its request,
+		// never comparing its clock with the server's.
+		LeaseMS  int64 `json:"lease_ms"`
+		AcceptMS int64 `json:"accept_ms"`
 	} `json:"run"`
 	// Token is the run's own token, shown once: it acts as the agent, held
 	// to the person the run is for, until the run ends.
@@ -223,7 +229,7 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 	p.put("claimed_at", run.ClaimedAt, c.at)
 	// The claim's own id, its hold and the account it uses are the
 	// computer's business, not the feed's.
-	p.set["claim_id"], p.set["claimed_until"] = claimID, c.at+claimHold.Milliseconds()
+	p.set["claim_id"], p.set["claimed_until"] = claimID, c.at+ClaimLease.Milliseconds()
 	if a := o.accounts[program].ID; a != "" {
 		p.set["account_id"] = a
 	}
@@ -283,6 +289,7 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 
 	out := &Claim{Token: token, Folder: run.FolderLabel, ContinuesRun: run.ContinuesRun, Items: []ClaimItem{}}
 	out.Run.ID, out.Run.Attempt, out.Run.ClaimID, out.Run.ClaimedUntil = run.ID, run.Attempt, claimID, run.ClaimedUntil
+	out.Run.LeaseMS, out.Run.AcceptMS = ClaimLease.Milliseconds(), acceptWithin.Milliseconds()
 	a := l.agent
 	out.Agent.Handle, out.Agent.Name, out.Agent.Program, out.Agent.Model, out.Agent.Effort, out.Agent.Instructions =
 		"@"+a.Handle, a.Name, a.Program, a.Model, a.Effort, a.Instructions

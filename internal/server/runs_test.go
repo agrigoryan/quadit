@@ -280,3 +280,49 @@ func TestAContinuationWhoseFolderGoesStartsAfresh(t *testing.T) {
 		}
 	})
 }
+
+// TestAComputerIsToldItsWindowsAndWhyADoneIsNotTaken: a claim gives its
+// lease and its time to start as durations, and a renewal its lease, so a
+// computer counts from its own request; a done sent after a stop is
+// refused 409 stop_requested, as steps are, and the computer ends it
+// stopped.
+func TestAComputerIsToldItsWindowsAndWhyADoneIsNotTaken(t *testing.T) {
+	t.Parallel()
+	s := newSite(t, testdb.SQLite(t))
+	s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+	s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
+	laptop := s.readyComputer(t, s.owner, "5555555555555555", "SVA")
+	s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@artist"})
+	var claimed struct {
+		Claim struct {
+			Run struct {
+				ID       string
+				ClaimID  string `json:"claim_id"`
+				LeaseMS  int64  `json:"lease_ms"`
+				AcceptMS int64  `json:"accept_ms"`
+			}
+		}
+	}
+	s.call(t, nil, laptop, "POST", w+"/runner/claim", nil, 200, &claimed)
+	run := claimed.Claim.Run
+	if run.LeaseMS != 45_000 || run.AcceptMS != 600_000 {
+		t.Fatalf("the claim's lease and time to start: %d, %d", run.LeaseMS, run.AcceptMS)
+	}
+	var renewed struct {
+		ClaimedUntil int64 `json:"claimed_until"`
+		LeaseMS      int64 `json:"lease_ms"`
+	}
+	runs := w + "/runner/runs/" + run.ID
+	s.call(t, nil, laptop, "POST", runs+"/renew", M{"claim_id": run.ClaimID}, 200, &renewed)
+	if renewed.LeaseMS != 45_000 || renewed.ClaimedUntil == 0 {
+		t.Fatalf("the renewal: %+v", renewed)
+	}
+	s.call(t, nil, laptop, "POST", runs+"/accept", M{"id": id.New(), "claim_id": run.ClaimID, "program_session": id.New()}, 200, nil)
+	s.change(t, s.owner, "", "run.stop", M{"id": run.ID})
+	var refused struct{ Error struct{ Code, Reason string } }
+	s.call(t, nil, laptop, "POST", runs+"/end", M{"id": id.New(), "claim_id": run.ClaimID, "state": "done", "final": "Drawn."}, 409, &refused)
+	if refused.Error.Reason != "stop_requested" {
+		t.Fatalf("a done after a stop: %+v", refused)
+	}
+	s.call(t, nil, laptop, "POST", runs+"/end", M{"id": id.New(), "claim_id": run.ClaimID, "state": "stopped"}, 200, nil)
+}
