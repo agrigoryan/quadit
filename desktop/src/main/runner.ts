@@ -93,6 +93,8 @@ export function setupKey(setup: NonNullable<ComputerDetail["setup"]>): string {
  * last reports and ends sent within 15 s more), and a margin.
  */
 const STOP_LIMIT_MS = 45_000;
+/** How long the quit check waits to learn whether agents work here; not told by then, it asks as if they may. */
+const QUIT_CHECK_MS = 3_000;
 /** How long a runner ended outright is given to be gone; still there after, it did not stop (not_stopped). */
 const KILL_LIMIT_MS = 5_000;
 /** A runner still up this long after its start is serving: one that cannot serve says so at once. */
@@ -114,6 +116,8 @@ export class Runner {
   private generation = 0;
   private restarts = 0;
   private servingSince: number | null = null;
+  /** The quit check under way (mayQuit). */
+  private quitCheck: Promise<boolean> | null = null;
 
   constructor(private parts: RunnerParts) {}
 
@@ -207,17 +211,25 @@ export class Runner {
 
   /**
    * Whether the app may quit: at once when no agent works here; else as
-   * `ask` answers, told how many runs quitting stops.
+   * `ask` answers, told how many runs quitting stops, or null when that
+   * could not be told in a few seconds (agents may be working). One check
+   * at a time: asked again while one runs, it is that one's answer.
    */
-  async mayQuit(ask: (working: number) => boolean): Promise<boolean> {
+  mayQuit(ask: (working: number | null) => boolean): Promise<boolean> {
+    this.quitCheck ??= this.checkQuit(ask).finally(() => (this.quitCheck = null));
+    return this.quitCheck;
+  }
+
+  private async checkQuit(ask: (working: number | null) => boolean): Promise<boolean> {
     if (this.current.state !== "serving") return true;
-    let working = 0;
-    try {
-      const { runs } = await this.parts.cli.status();
-      working = runs.filter((run) => run.state === "working" || run.state === "waiting").length;
-    } catch {
-      // What runs cannot be told: the quit is not held up for it.
-    }
+    const { cli, clock } = this.parts;
+    const working = await Promise.race([
+      cli.status().then(
+        ({ runs }) => runs.filter((run) => run.state === "working" || run.state === "waiting").length,
+        () => null,
+      ),
+      clock.sleep(QUIT_CHECK_MS).then(() => null),
+    ]);
     return working === 0 || ask(working);
   }
 

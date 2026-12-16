@@ -482,11 +482,16 @@ function originOf(address: string): string {
   }
 }
 
-/** Whether to quit all the same, with `working` agents working on this computer. */
-function askToQuit(working: number): boolean {
+/** Whether to quit all the same, with `working` agents working on this computer (null: it could not be told, they may be). */
+function askToQuit(working: number | null): boolean {
   const response = dialog.showMessageBoxSync({
     type: "warning",
-    message: working === 1 ? "Quit and stop 1 working agent?" : `Quit and stop ${working} working agents?`,
+    message:
+      working === null
+        ? "Quit and stop the agents on this computer? Agents may be working."
+        : working === 1
+          ? "Quit and stop 1 working agent?"
+          : `Quit and stop ${working} working agents?`,
     detail: "Agents on this computer run only while Quadit is open. Their runs end as interrupted.",
     buttons: ["Quit", "Cancel"],
     defaultId: 1,

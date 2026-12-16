@@ -37,6 +37,8 @@ function setUp({
   /** What the app wrote to the runner's log in its own words. */
   const logged: string[] = [];
   let status = detail({ setup: setUp ? SETUP : null });
+  /** A status answer that has not come (or fails), instead of `status`. */
+  let pending: Promise<ComputerDetail> | null = null;
   const answers: { join: Done; forget: Done; ready: Promise<void> } = {
     join: { ok: true },
     forget: { ok: true },
@@ -45,7 +47,7 @@ function setUp({
   const runner = new Runner({
     say: (line) => logged.push(line),
     cli: {
-      status: async () => status,
+      status: async () => pending ?? status,
       serve: async (computer) => {
         guards.push(computer);
         // Getting ready may wait (the login shell's PATH).
@@ -87,6 +89,10 @@ function setUp({
     logFile,
     settings: () => settings,
     setStatus: (next: ComputerDetail) => (status = next),
+    setStatusPending: (next: Promise<ComputerDetail>) => {
+      next.catch(() => {});
+      pending = next;
+    },
   };
 }
 
@@ -305,10 +311,34 @@ describe("Runner", () => {
     expect(made.said).toEqual(["serve"]);
   });
 
+  it("asks once, saying agents may be working, when it cannot tell within a few seconds; one check at a time", async () => {
+    const made = setUp();
+    await serving(made);
+    // A status that never answers.
+    made.setStatusPending(new Promise(() => {}));
+    const asked: (number | null)[] = [];
+    const ask = (working: number | null) => {
+      asked.push(working);
+      return true;
+    };
+    const first = made.runner.mayQuit(ask);
+    const second = made.runner.mayQuit(ask);
+    expect(second).toBe(first);
+    await made.clock.advance(2_999);
+    expect(asked).toEqual([]);
+    await made.clock.advance(1);
+    expect(await first).toBe(true);
+    expect(asked).toEqual([null]);
+    // A status that fails: unsure, asked.
+    made.setStatusPending(Promise.reject(new Error("busy")));
+    expect(await made.runner.mayQuit(ask)).toBe(true);
+    expect(asked).toEqual([null, null]);
+  });
+
   it("lets the app quit at once with no agent working, and asks first with some, saying how many", async () => {
     const made = setUp();
-    const asked: number[] = [];
-    const answering = (answer: boolean) => (working: number) => {
+    const asked: (number | null)[] = [];
+    const answering = (answer: boolean) => (working: number | null) => {
       asked.push(working);
       return answer;
     };
