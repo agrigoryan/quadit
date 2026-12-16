@@ -44,10 +44,7 @@ func (r *Runner) Check() error {
 	if err := CheckFolderLabel("folder", r.Folder); err != nil {
 		return err
 	}
-	if !slices.Contains(core.Programs, r.Program) {
-		return oneOf("program", "program", r.Program, core.Programs)
-	}
-	return nil
+	return CheckProgram("program", r.Program)
 }
 
 // CheckMachineID refuses, as the argument field, what is not a machine id:
