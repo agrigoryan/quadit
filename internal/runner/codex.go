@@ -122,6 +122,26 @@ func (codex) ReadSignedIn(exit int, output []byte) (bool, error) {
 	return false, fmt.Errorf("%s could not check its sign-in", codex{}.Title())
 }
 
+// codexPlan and codexKey are the words of `codex login status` for a
+// ChatGPT sign-in and for an API key ("Logged in using ChatGPT", "API key
+// configured", "Logged in using an API key"). Codex's own check knows
+// only what it keeps: a key in its environment is not said there, nor
+// read here.
+var (
+	codexPlan = regexp.MustCompile(`(?i)logged in using chatgpt`)
+	codexKey  = regexp.MustCompile(`(?i)\bapi key\b`)
+)
+
+func (codex) SignInKind(output []byte) string {
+	switch {
+	case codexPlan.Match(output):
+		return SignInSubscription
+	case codexKey.Match(output):
+		return SignInAPIKey
+	}
+	return SignInUnknown
+}
+
 // codexHome is where Codex keeps its settings and sessions.
 func codexHome(home string) string {
 	if dir := os.Getenv("CODEX_HOME"); dir != "" {

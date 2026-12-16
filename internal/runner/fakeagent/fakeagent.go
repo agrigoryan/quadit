@@ -183,14 +183,7 @@ func run(which string, args []string) int {
 		fmt.Println(map[string]string{"claude": claudeVersion, "codex": codexVersion}[which])
 		return 0
 	case len(args) == 2 && (args[0] == "auth" || args[0] == "login") && args[1] == "status":
-		if path := os.Getenv("FAKEAGENT_SIGNIN"); path != "" {
-			if _, err := os.Stat(path); err != nil {
-				fmt.Println("Not logged in")
-				return 1
-			}
-		}
-		fmt.Println("Logged in")
-		return 0
+		return signInStatus(which)
 	}
 	session := sessionOf(which, args)
 	start := claimStart(os.Getenv("FAKEAGENT_SCRIPTS"))
@@ -464,4 +457,31 @@ func Records(path string) []Record {
 func inJSON(s string) string {
 	raw, _ := json.Marshal(s) // a string always marshals
 	return string(raw[1 : len(raw)-1])
+}
+
+// signInStatus answers `claude auth status` and `codex login status` as
+// the programs do (Claude Code's JSON, Codex's words), with no account in
+// it: signed in to a plan, or with a key in its environment as Claude Code
+// says it (ANTHROPIC_API_KEY); signed out while FAKEAGENT_SIGNIN names a
+// file that is not there.
+func signInStatus(which string) int {
+	if path := os.Getenv("FAKEAGENT_SIGNIN"); path != "" {
+		if _, err := os.Stat(path); err != nil {
+			if which == "claude" {
+				fmt.Println(`{"loggedIn":false,"authMethod":"none","apiProvider":"firstParty"}`)
+			} else {
+				fmt.Println("Not logged in")
+			}
+			return 1
+		}
+	}
+	switch {
+	case which == "codex":
+		fmt.Println("Logged in using ChatGPT")
+	case os.Getenv("ANTHROPIC_API_KEY") != "":
+		fmt.Println(`{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","apiKeySource":"ANTHROPIC_API_KEY"}`)
+	default:
+		fmt.Println(`{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty"}`)
+	}
+	return 0
 }

@@ -39,6 +39,10 @@ type agentProgram interface {
 	// an error when the check itself could not tell.
 	SignedIn() []string
 	ReadSignedIn(exit int, output []byte) (bool, error)
+	// SignInKind is the kind of sign-in that check's output says it
+	// works with (SignInSubscription, SignInAPIKey), SignInUnknown when it
+	// says none or cannot be read.
+	SignInKind(output []byte) string
 	// SessionFile is the file the program keeps that session in, if found.
 	SessionFile(home, session, folder string) (string, bool)
 }

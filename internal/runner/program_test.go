@@ -384,6 +384,59 @@ func TestTheSignInCheckSaysSignedInSignedOutOrNotKnown(t *testing.T) {
 	}
 }
 
+// The kind of sign-in, from what the passive check printed: Claude Code's
+// JSON (its fields as Claude Code 2.1.348 prints them, values neutral),
+// Codex's words (as Codex 0.177.1 prints them); what cannot be told is
+// unknown.
+func TestTheSignInCheckSaysASubscriptionOrAnAPIKey(t *testing.T) {
+	for _, c := range []struct {
+		p      agentProgram
+		output string
+		kind   string
+	}{
+		{claudeCode{}, `{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","email":"someone@example.com","subscriptionType":"max"}`, SignInSubscription},
+		{claudeCode{}, `{"loggedIn":true,"authMethod":"oauth_token","apiProvider":"firstParty"}`, SignInSubscription},
+		{claudeCode{}, `{"loggedIn":true,"authMethod":"api_key","apiProvider":"firstParty","apiKeySource":"ANTHROPIC_API_KEY"}`, SignInAPIKey},
+		// Signed in to a plan, with a key in the environment: the key is
+		// what it uses, and says so.
+		{claudeCode{}, `{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","apiKeySource":"ANTHROPIC_API_KEY","subscriptionType":"max"}`, SignInAPIKey},
+		{claudeCode{}, "a warning first\n" + `{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty"}`, SignInSubscription},
+		{claudeCode{}, `{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"bedrock"}`, SignInUnknown},
+		{claudeCode{}, `{"loggedIn":false,"authMethod":"none","apiProvider":"firstParty"}`, SignInUnknown},
+		{claudeCode{}, "Logged in", SignInUnknown},
+		{codex{}, "Logged in using ChatGPT", SignInSubscription},
+		{codex{}, "API key configured - sk-…\nAuthentication is checked when you send a request.", SignInAPIKey},
+		{codex{}, "Logged in using an API key - sk-…", SignInAPIKey},
+		{codex{}, "Not logged in", SignInUnknown},
+	} {
+		if got := c.p.SignInKind([]byte(c.output)); got != c.kind {
+			t.Errorf("%s %q: %q, want %q", c.p.Name(), c.output, got, c.kind)
+		}
+	}
+}
+
+// The program is asked in the environment the runner starts it with: an
+// API key there is the program's sign-in, as it would be the run's.
+func TestTheSignInKindIsThatOfTheEnvironmentTheProgramIsStartedWith(t *testing.T) {
+	w := newWorld(t, "claude")
+	cfg := w.config()
+	cfg.Env = slices.DeleteFunc(cfg.Env, func(kv string) bool { return strings.HasPrefix(kv, "ANTHROPIC_API_KEY=") })
+	kind := func(cfg Config) string {
+		found := FindPrograms(t.Context(), cfg)
+		if len(found) != 1 || !found[0].SignedIn {
+			t.Fatalf("found %+v", found)
+		}
+		return found[0].SignIn
+	}
+	if got := kind(cfg); got != SignInSubscription {
+		t.Fatalf("with no key: %q", got)
+	}
+	cfg.Env = append(slices.Clone(cfg.Env), "ANTHROPIC_API_KEY=sk-ant-not-a-real-key")
+	if got := kind(cfg); got != SignInAPIKey {
+		t.Fatalf("with a key in its environment: %q", got)
+	}
+}
+
 func TestASessionFileIsFoundWhereEachProgramKeepsIt(t *testing.T) {
 	const session = "0199ffff-0000-7000-8000-00000000c1a1"
 	home := t.TempDir()

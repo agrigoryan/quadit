@@ -36,7 +36,7 @@ func findPrograms(ctx context.Context, paths map[string]string, env []string, wi
 		if v, err := programVersionOf(ctx, path, env, within); err == nil {
 			p.Version = v
 		}
-		p.SignedIn, _ = signedIn(ctx, knownPrograms[name], path, env, within) // a check that could not tell: not signed in
+		p.SignedIn, p.SignIn, _ = signedIn(ctx, knownPrograms[name], path, env, within) // a check that could not tell: not signed in
 		found = append(found, p)
 	}
 	return found
@@ -58,14 +58,28 @@ func programVersionOf(ctx context.Context, path string, env []string, within tim
 	return v, nil
 }
 
-// signedIn asks the program, passively, whether it is signed in: never by
-// starting a session.
-func signedIn(ctx context.Context, p agentProgram, path string, env []string, within time.Duration) (bool, error) {
+// The kinds of sign-in a program works with, as its own sign-in check
+// says: what its work is billed to.
+const (
+	SignInSubscription = "subscription" // the person's plan (Claude's, ChatGPT's)
+	SignInAPIKey       = "api_key"      // an API key, billed by use
+	SignInUnknown      = "unknown"      // not signed in, or not to be told
+)
+
+// signedIn asks the program, passively, whether it is signed in, and with
+// what kind of sign-in: never by starting a session. The program is asked
+// in the environment it is started with, so a key there is seen as the
+// program itself sees it.
+func signedIn(ctx context.Context, p agentProgram, path string, env []string, within time.Duration) (bool, string, error) {
 	exit, out, err := probe(ctx, path, p.SignedIn(), env, within)
 	if err != nil {
-		return false, fmt.Errorf("%s could not check its sign-in: %w", p.Title(), err)
+		return false, SignInUnknown, fmt.Errorf("%s could not check its sign-in: %w", p.Title(), err)
 	}
-	return p.ReadSignedIn(exit, out)
+	in, err := p.ReadSignedIn(exit, out)
+	if !in {
+		return in, SignInUnknown, err
+	}
+	return in, p.SignInKind(out), err
 }
 
 // probeReap is how long a probe killed is waited for.

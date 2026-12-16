@@ -214,7 +214,7 @@ func TestTheComputerRegistersWhatItFoundAndItsFolders(t *testing.T) {
 		return slices.Equal(labels, []string{"~/gam", "~/sva"}) && len(f.regs) > 0
 	})
 	if reg.MachineID != "3f9c0a7d5e21b864" || reg.Version != "1.0.0-test" || len(reg.Programs) != 1 ||
-		reg.Programs[0] != (ProgramFound{Program: "codex", Version: "0.170.0", SignedIn: true, path: reg.Programs[0].path}) {
+		reg.Programs[0] != (ProgramFound{Program: "codex", Version: "0.170.0", SignedIn: true, SignIn: SignInSubscription, path: reg.Programs[0].path}) {
 		t.Fatalf("registered %+v", reg)
 	}
 }

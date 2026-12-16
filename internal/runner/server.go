@@ -73,6 +73,7 @@ type ProgramFound struct {
 	Program  string `json:"program"` // a core.Programs name
 	Version  string `json:"version,omitempty"`
 	SignedIn bool   `json:"signed_in"`
+	SignIn   string `json:"-"` // its kind of sign-in (SignInSubscription…): said here, never sent
 	path     string // where it is: never sent
 }
 

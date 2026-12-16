@@ -129,6 +129,34 @@ func (claudeCode) ReadSignedIn(exit int, _ []byte) (bool, error) {
 	return false, fmt.Errorf("%s could not check its sign-in", claudeCode{}.Title())
 }
 
+// claudeAuth is what `claude auth status` prints (JSON, its default):
+// the fields that say the kind of sign-in. apiKeySource names a key Claude
+// Code uses instead of the plan it is signed in to (a key in its
+// environment: ANTHROPIC_API_KEY), the field a run's system/init line
+// carries too ("none" under a plan, in the recordings).
+type claudeAuth struct {
+	AuthMethod   string `json:"authMethod"`   // claude.ai, oauth_token (a plan's token), api_key, none
+	APIProvider  string `json:"apiProvider"`  // firstParty; another is a cloud's (Bedrock, Vertex), billed there
+	APIKeySource string `json:"apiKeySource"` // the key used, when one is
+}
+
+func (claudeCode) SignInKind(output []byte) string {
+	start, end := bytes.IndexByte(output, '{'), bytes.LastIndexByte(output, '}')
+	var a claudeAuth
+	if start < 0 || end < start || json.Unmarshal(output[start:end+1], &a) != nil {
+		return SignInUnknown
+	}
+	switch {
+	case a.APIProvider != "firstParty":
+		return SignInUnknown
+	case a.APIKeySource != "" && a.APIKeySource != "none", a.AuthMethod == "api_key":
+		return SignInAPIKey
+	case a.AuthMethod == "claude.ai", a.AuthMethod == "oauth_token":
+		return SignInSubscription
+	}
+	return SignInUnknown
+}
+
 // claudeHome is where Claude Code keeps its settings and sessions.
 func claudeHome(home string) string {
 	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
