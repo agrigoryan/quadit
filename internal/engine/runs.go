@@ -254,6 +254,25 @@ func pending(c *cx, conv core.Conversation, askedBy string) ([]core.Notification
 	return items, err
 }
 
+// lineMost is how far back a continuation's line is followed.
+const lineMost = 50
+
+// lineOf is run and the runs it goes on from (ContinuesRun), back to the
+// one that first met a limit: a continuation's whole line, whose items are
+// what it was asked, at most lineMost runs.
+func (r runReads) lineOf(run core.Run) ([]string, error) {
+	line := []string{run.ID}
+	for next := run.ContinuesRun; next != "" && len(line) < lineMost; {
+		var prev core.Run
+		there, err := store.Find(r.ctx, r.db, &prev, store.Eq("id", next))
+		if err != nil || !there {
+			return line, err
+		}
+		line, next = append(line, prev.ID), prev.ContinuesRun
+	}
+	return line, nil
+}
+
 // carry attaches items to a run, those not attached already.
 func (c *cx) carry(items []core.Notification, runID string) error {
 	if len(items) == 0 {

@@ -255,7 +255,14 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(asking) == 0 && run.ContinuesRun == "" {
+	// A continuation goes on while anything its line carried still asks.
+	still := len(asking) > 0
+	if !still && run.ContinuesRun != "" {
+		if still, err = c.reads().asksStill(*run); err != nil {
+			return nil, err
+		}
+	}
+	if !still {
 		_, err := c.end(run, []string{core.RunClaimed}, ending{state: core.RunNotStarted, reason: core.RunNoLongerAsked})
 		return nil, err
 	}
@@ -331,20 +338,24 @@ func resumable(conv core.Conversation, runnerID, folder, program string) bool {
 }
 
 // afresh makes a requested run that was to continue another in its
-// session an ordinary request: it carries what the run it continued
-// carried, and its claim says the last run was cut short. A continuation
+// session an ordinary request: it carries what every run of its line
+// carried (lineOf), back to the first, and its claim says the last run was
+// cut short. A continuation
 // whose session cannot be resumed (its computer removed, the session lost,
 // the program or folder changed) goes on so, never silently and never with
 // nothing to say.
 func (c *cx) afresh(run *core.Run) error {
-	continued := run.ContinuesRun
+	line, err := c.reads().lineOf(*run)
+	if err != nil {
+		return err
+	}
 	p := newPatch()
-	p.putRef("continues_run", continued, "")
+	p.putRef("continues_run", run.ContinuesRun, "")
 	if moved, err := c.move(run, []string{core.RunRequested}, p); err != nil || !moved {
 		return err
 	}
 	run.ContinuesRun = ""
-	_, err := c.tx.Update(c.ctx, "notifications", map[string]any{"run_id": run.ID}, store.Eq("run_id", continued))
+	_, err = c.tx.Update(c.ctx, "notifications", map[string]any{"run_id": run.ID}, store.In("run_id", line[1:]))
 	return err
 }
 

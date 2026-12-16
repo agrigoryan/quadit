@@ -25,9 +25,9 @@ import (
 //     workspace gone, its person or agent no longer standing there) failed,
 //     interrupted, or when it was not claimed, is not started, no longer
 //     asked;
-//   - a requested run whose items no longer ask anything (its task closed,
-//     trashed or given to another, its question answered) is not started,
-//     no longer asked;
+//   - a requested run whose items, or its line's for a continuation, no
+//     longer ask anything (its task closed, trashed or given to another,
+//     its question answered) is not started, no longer asked;
 //   - a claimed run whose claim lapsed goes back to requested, its claim
 //     cleared and its token revoked, one attempt more; after attemptsMost
 //     it failed, start_failed. One whose program has not taken the prompt
@@ -122,7 +122,7 @@ func (r runReads) clockStep(run core.Run) (int, error) {
 	lapsed := run.ClaimedUntil != 0 && run.ClaimedUntil < r.at ||
 		run.State == core.RunClaimed && run.ClaimedAt < r.at-acceptWithin.Milliseconds()
 	switch {
-	case run.State == core.RunRequested && run.ContinuesRun == "":
+	case run.State == core.RunRequested:
 		asking, err := r.asksStill(run)
 		if err != nil || asking {
 			return stepNone, err
@@ -138,11 +138,16 @@ func (r runReads) clockStep(run core.Run) (int, error) {
 	return stepNone, nil
 }
 
-// asksStill says whether a requested run has anything that still asks: of
-// what it carries, or of its person's pending items on its conversation.
+// asksStill says whether a run has anything that still asks: of what it
+// and its line carry (lineOf: a continuation goes on what the runs before
+// it were asked), or of its person's pending items on its conversation.
 func (r runReads) asksStill(run core.Run) (bool, error) {
+	line, err := r.lineOf(run)
+	if err != nil {
+		return false, err
+	}
 	var carried, waiting []core.Notification
-	if err := r.db.List(r.ctx, &carried, store.Where(store.Eq("run_id", run.ID))); err != nil {
+	if err := r.db.List(r.ctx, &carried, store.Where(store.In("run_id", line))); err != nil {
 		return false, err
 	}
 	if err := r.db.List(r.ctx, &waiting, store.Where(store.Eq("user_id", run.AgentID), store.Eq("task_id", run.TaskID), store.Null("run_id"),

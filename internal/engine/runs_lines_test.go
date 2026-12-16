@@ -44,3 +44,67 @@ func TestAContinuationMetByALimitAgainKeepsWhatItTookOn(t *testing.T) {
 		}
 	})
 }
+
+// TestAContinuationStartedAfreshCarriesItsWholeLine: a run that goes on
+// from a continuation, started afresh, carries what every run of its line
+// carried, back to the first.
+func TestAContinuationStartedAfreshCarriesItsWholeLine(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		k := w.withClock()
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		alpha := w.agent("alpha")
+		laptop := w.computer(w.owner.ID, "SVA")
+		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
+		c := w.claim(laptop)
+		w.accept(laptop, c)
+		w.limited(laptop, c)
+		k.pass(5 * time.Hour)
+		w.online(laptop)
+		again := w.claim(laptop)
+		w.accept(laptop, again)
+		w.limited(laptop, again)
+		if _, err := w.db().Update(w.ctx(), "conversations", map[string]any{"session_state": core.SessionLost}, store.Eq("agent_id", alpha)); err != nil {
+			t.Fatal(err)
+		}
+		k.pass(5 * time.Hour)
+		w.online(laptop)
+		fresh := w.claim(laptop)
+		if fresh.ContinuesRun != "" || len(fresh.Items) != 1 || fresh.Items[0].Type != core.NoteAssigned {
+			t.Fatalf("a continuation's continuation started afresh: %s", seen(fresh))
+		}
+	})
+}
+
+// TestAContinuationGoesOnOnlyWhileItsLineStillAsks: a continuation whose
+// line no longer asks anything (its task closed) is not started, by the
+// clock and by a claim alike.
+func TestAContinuationGoesOnOnlyWhileItsLineStillAsks(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		k := w.withClock()
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		alpha := w.agent("alpha")
+		laptop := w.computer(w.owner.ID, "SVA")
+		for _, byClock := range []bool{true, false} {
+			key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
+			c := w.claim(laptop)
+			w.accept(laptop, c)
+			w.limited(laptop, c)
+			next := w.openRun(alpha)
+			w.do(w.owner.ID, "task.update", M{"id": key, "status": "done"})
+			k.pass(5 * time.Hour)
+			w.online(laptop)
+			if byClock {
+				w.expire()
+			} else {
+				w.noClaim(laptop)
+			}
+			if r := w.run(next.ID); r.State != core.RunNotStarted || r.Reason != core.RunNoLongerAsked {
+				t.Fatalf("a continuation of a task closed (by the clock: %v): %+v", byClock, r)
+			}
+		}
+	})
+}
