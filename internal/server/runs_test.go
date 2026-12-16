@@ -1,10 +1,7 @@
 package server_test
 
 import (
-	"encoding/json"
-	"maps"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -226,72 +223,4 @@ func TestRemovingAComputerEndsItsRuns(t *testing.T) {
 		}
 		s.call(t, nil, c.Claim.Token, "GET", w+"/me", nil, 401, nil)
 	})
-}
-
-// runTokenTags are the groups of routes a run's token opens, as the
-// server's description of its routes names them.
-var runTokenTags = []string{"describe", "docs", "files", "find", "follow", "mcp", "orient", "oversight", "secrets", "sync", "write"}
-
-// TestARunTokenOpensOnlyAnAgentsRoutes walks every route the server
-// answers with a run's token. Outside the groups an agent works in each
-// answers with the run token's own refusal, but the few open to anyone;
-// inside them, none refuses it as a run's (what the agent itself may not
-// do is refused as for the agent). A route added later is closed to it
-// unless its group is an agent's.
-func TestARunTokenOpensOnlyAnAgentsRoutes(t *testing.T) {
-	t.Parallel()
-	st := testdb.SQLite(t)
-	s := newSite(t, st)
-	s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
-	s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
-	laptop := s.readyComputer(t, s.owner, "0123456789abcdef", "SVA")
-	s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@artist"})
-	c := s.claimRun(t, laptop, 0)
-	token := c.Claim.Token
-	var spec struct {
-		Paths map[string]map[string]struct{ Tags []string }
-	}
-	s.call(t, nil, "", "GET", "/api/v1/openapi.json", nil, 200, &spec)
-	confined := func(status int, body string) bool {
-		var refusal struct {
-			Error struct{ Code, Message string }
-		}
-		_ = json.Unmarshal([]byte(body), &refusal)
-		return status == 403 && refusal.Error.Code == "forbidden" && refusal.Error.Message == "a run's token works only on the routes an agent works on"
-	}
-	walked, opened := 0, 0
-	for _, path := range slices.Sorted(maps.Keys(spec.Paths)) {
-		for method, op := range spec.Paths[path] {
-			method = strings.ToUpper(method)
-			route := method + " " + path
-			walked++
-			address := pathPart.ReplaceAllString(strings.ReplaceAll(path, "{workspace}", "games"), "x")
-			if route == "GET /api/v1/w/{workspace}/events/stream" {
-				continue // an agent's, and open: the stream stays open, so it never answers whole
-			}
-			status, body := s.send(t, nil, token, method, address)
-			if status == 0 {
-				t.Errorf("%s did not answer: %s", route, body)
-				continue
-			}
-			agents := slices.ContainsFunc(op.Tags, func(tag string) bool { return slices.Contains(runTokenTags, tag) })
-			switch {
-			case agents:
-				opened++
-				if confined(status, body) {
-					t.Errorf("%s, an agent's route, refuses a run's token: %.200s", route, body)
-				}
-			case openToAnyone[route] != "":
-			default:
-				if !confined(status, body) {
-					t.Errorf("%s does not refuse a run's token as one: %d %.200s", route, status, body)
-				}
-			}
-		}
-	}
-	if walked < 120 || opened < 50 {
-		t.Fatalf("walked %d routes, %d of them an agent's", walked, opened)
-	}
-	// The run's token still works: the walk changed nothing of the run.
-	s.call(t, nil, token, "GET", w+"/me", nil, 200, nil)
 }

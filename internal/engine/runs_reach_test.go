@@ -73,7 +73,6 @@ func TestARunIsHeldToItsPerson(t *testing.T) {
 	})
 }
 
-
 // TestARunActsAsAMemberAtMost: a run's role is the lowest of its agent's,
 // its person's and member, whoever asked: an admin agent run for an admin
 // changes nothing of the workspace's and deletes no one else's comment;

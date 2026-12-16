@@ -21,11 +21,23 @@ import (
 // account, tokens, computers, administration and the install stay closed.
 var runTokenTags = []string{"describe", "docs", "files", "find", "follow", "mcp", "orient", "oversight", "secrets", "sync", "write"}
 
+// notARunsRoutes are the routes of those groups a run's token does not
+// open: a picture (its renderer signs in with a credential of its own,
+// which would outlive the run), the samples and a source's sync (an
+// admin's), and the secrets handed to a companion's token.
+var notARunsRoutes = []string{
+	"GET /api/v1/w/{ws}/render",
+	"POST /api/v1/w/{ws}/samples",
+	"DELETE /api/v1/w/{ws}/samples",
+	"POST /api/v1/w/{ws}/sources/{id}/sync",
+	"POST /api/v1/w/{ws}/secrets/env",
+}
+
 // runTokenRoutes are the patterns of the routes a run's token opens.
 func runTokenRoutes(routes []route) map[string]bool {
 	open := map[string]bool{}
 	for _, rt := range routes {
-		if slices.Contains(runTokenTags, rt.tag) {
+		if slices.Contains(runTokenTags, rt.tag) && !slices.Contains(notARunsRoutes, rt.pattern) {
 			open[rt.pattern] = true
 		}
 	}

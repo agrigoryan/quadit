@@ -1,0 +1,291 @@
+package server_test
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"maps"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/testdb"
+)
+
+// runRoute is a route a run's token may reach, with an address on it that
+// names real things, so that the route answers as it does for the agent.
+type runRoute struct{ route, path string }
+
+// runFixture is a workspace with what a run's token is walked against: an
+// admin agent (with nothing needing approval) in a run for the owner, an
+// admin (the widest a run can be), and in a run for Bea, a member limited
+// to SVA; a task, an epic, a cycle, a page and a file in SVA, and a task
+// and a file in OPS, which Bea may not read.
+type runFixture struct {
+	s                    *site
+	key, beaKey, opsKey  string
+	epic, cycle, doc     string
+	file, opsFile        string
+	ownerRun, beaRun     *claimAnswer
+	ownerComputer        string
+	ownerToken, beaToken string
+}
+
+func newRunFixture(t *testing.T) *runFixture {
+	t.Helper()
+	s := newSite(t, testdb.SQLite(t))
+	f := &runFixture{s: s}
+	s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+	s.change(t, s.owner, "", "project.create", M{"key": "OPS", "name": "Operations"})
+	s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Alpha", "handle": "alpha", "role": "admin", "scope": M{"needs_approval": []string{}}})
+	bea, _ := s.invitedPerson(t)
+	s.change(t, s.owner, "", "member.update", M{"id": "@bea", "scope": M{"projects": []string{"SVA"}}})
+	f.key = s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Draw the boss"})["key"].(string)
+	f.opsKey = s.change(t, s.owner, "", "task.create", M{"project": "OPS", "title": "Rotate the hidden keys"})["key"].(string)
+	f.epic = s.change(t, s.owner, "", "epic.create", M{"project": "SVA", "name": "Combat"})["ref"].(string)
+	f.cycle = s.change(t, s.owner, "", "cycle.create", M{"project": "SVA", "name": "Sprint", "starts_on": dayOffset(-1), "ends_on": dayOffset(6)})["ref"].(string)
+	f.doc = s.change(t, s.owner, "", "doc.create", M{"title": "Brief", "markdown": "# Brief\n\nDraw it.\n"})["ref"].(string)
+	upload := func(name, key string) string {
+		var made struct{ ID string }
+		s.call(t, s.owner, "", "POST", w+"/files?name="+name, []byte("for "+key), 201, &made)
+		s.change(t, s.owner, "", "attachment.add", M{"task": key, "file": made.ID})
+		return made.ID
+	}
+	f.file, f.opsFile = upload("notes.txt", f.key), upload("hidden.txt", f.opsKey)
+
+	f.ownerComputer = s.readyComputer(t, s.owner, "0123456789abcdef", "SVA", "OPS")
+	s.change(t, s.owner, "", "task.update", M{"id": f.key, "assignee": "@alpha"})
+	f.ownerRun = s.claimRun(t, f.ownerComputer, 0)
+	f.beaKey = s.change(t, bea, "", "task.create", M{"project": "SVA", "title": "Paint the sky", "assignee": "@alpha"})["key"].(string)
+	f.beaRun = s.claimRun(t, s.readyComputer(t, bea, "1111111111111111", "SVA"), 0)
+	if f.ownerRun == nil || f.beaRun == nil {
+		t.Fatalf("the runs: %+v %+v", f.ownerRun, f.beaRun)
+	}
+	f.ownerToken, f.beaToken = f.ownerRun.Claim.Token, f.beaRun.Claim.Token
+	return f
+}
+
+// opens are the routes a run's token may reach, written out here, apart
+// from the server's own list, by why the agent's program needs each.
+func (f *runFixture) opens() []runRoute {
+	ws := "/api/v1/w/{workspace}"
+	return []runRoute{
+		// Where it stands: who it is, its work, a project's shape, what
+		// addressing another agent would do.
+		{"GET " + ws + "/me", w + "/me"},
+		{"GET " + ws + "/my-work", w + "/my-work"},
+		{"GET " + ws + "/projects/{key}/layout", w + "/projects/SVA/layout"},
+		{"GET " + ws + "/tasks/{ref}/run-outlook", w + "/tasks/" + f.key + "/run-outlook?agent=@alpha"},
+		// Finding things: tasks, decisions, epics, its inbox, search.
+		{"GET " + ws + "/tasks", w + "/tasks"},
+		{"GET " + ws + "/tasks/{ref}", w + "/tasks/" + f.key},
+		{"GET " + ws + "/tasks/{ref}/context", w + "/tasks/" + f.key + "/context"},
+		{"GET " + ws + "/decisions", w + "/decisions"},
+		{"GET " + ws + "/epics/{ref}", w + "/epics/" + f.epic},
+		{"GET " + ws + "/epics/{ref}/activity", w + "/epics/" + f.epic + "/activity"},
+		{"GET " + ws + "/inbox", w + "/inbox"},
+		{"GET " + ws + "/search", w + "/search?q=boss"},
+		// How work goes: the dashboard, the agents, an epic's and a
+		// cycle's chart.
+		{"GET " + ws + "/dashboard", w + "/dashboard"},
+		{"GET " + ws + "/agents", w + "/agents"},
+		{"GET " + ws + "/epics/{ref}/chart", w + "/epics/" + f.epic + "/chart"},
+		{"GET " + ws + "/cycles/{id}/chart", w + "/cycles/" + f.cycle + "/chart"},
+		// The starting copy and the lists of rows (each kind held to the
+		// reader's rule: TestARunTokenReadsOnlyAMembersRows).
+		{"GET " + ws + "/bootstrap", w + "/bootstrap"},
+		{"GET " + ws + "/list/{collection}", w + "/list/labels"},
+		// Following what changes, from where it last read.
+		{"GET " + ws + "/events", w + "/events"},
+		{"GET " + ws + "/events/stream", w + "/events/stream"},
+		{"GET " + ws + "/cursors/{name}", w + "/cursors/main"},
+		{"PUT " + ws + "/cursors/{name}", w + "/cursors/main"},
+		// Pages: reading them, saying it is on one, its own notes, and the
+		// repository sources pages come from (syncing one is an admin's).
+		{"GET " + ws + "/docs", w + "/docs"},
+		{"GET " + ws + "/docs/{id}", w + "/docs/" + f.doc},
+		{"GET " + ws + "/docs/{id}/comments", w + "/docs/" + f.doc + "/comments"},
+		{"GET " + ws + "/docs/{id}/rows", w + "/docs/" + f.doc + "/rows"},
+		{"GET " + ws + "/docs/{id}/versions", w + "/docs/" + f.doc + "/versions"},
+		{"GET " + ws + "/docs/{id}/versions/{version}", w + "/docs/" + f.doc + "/versions/1"},
+		{"POST " + ws + "/docs/{id}/presence", w + "/docs/" + f.doc + "/presence"},
+		{"GET " + ws + "/memory", w + "/memory"},
+		{"POST " + ws + "/memory", w + "/memory"},
+		{"GET " + ws + "/sources", w + "/sources"},
+		// Files: uploading them and reading them.
+		{"POST " + ws + "/files", w + "/files"},
+		{"PATCH " + ws + "/files/{id}", w + "/files/" + f.file},
+		{"GET " + ws + "/files/{id}", w + "/files/" + f.file},
+		{"GET /f/{id}/{name}", "/f/" + f.file + "/notes.txt"},
+		// Secrets it may send but never read.
+		{"GET " + ws + "/secrets", w + "/secrets"},
+		{"POST " + ws + "/secrets/{name}/request", w + "/secrets/NONE/request"},
+		// Its changes, and MCP, whose every call is one of these routes.
+		{"POST " + ws + "/changes", w + "/changes"},
+		{"POST /mcp", "/mcp"},
+	}
+}
+
+// runRefusal says whether an answer is the run token's own refusal.
+func runRefusal(status int, body string) bool {
+	var refusal struct {
+		Error struct{ Code, Message string }
+	}
+	_ = json.Unmarshal([]byte(body), &refusal)
+	return status == 403 && refusal.Error.Code == "forbidden" && refusal.Error.Message == "a run's token works only on the routes an agent works on"
+}
+
+// TestARunTokenOpensOnlyAnAgentsRoutes walks every route the server
+// answers with the token of a run for an admin by an admin agent. Each
+// route not in opens answers with the run token's own refusal, but those
+// open to anyone; each in it answers as for the agent, never 401 or a
+// server error. A route added later is closed to a run's token unless it
+// is written into opens.
+func TestARunTokenOpensOnlyAnAgentsRoutes(t *testing.T) {
+	t.Parallel()
+	f := newRunFixture(t)
+	s := f.s
+	opens := map[string]string{}
+	for _, r := range f.opens() {
+		opens[r.route] = r.path
+	}
+	var spec struct {
+		Paths map[string]map[string]any
+	}
+	s.call(t, nil, "", "GET", "/api/v1/openapi.json", nil, 200, &spec)
+	walked := map[string]bool{}
+	for _, path := range slices.Sorted(maps.Keys(spec.Paths)) {
+		for method := range spec.Paths[path] {
+			route := strings.ToUpper(method) + " " + path
+			walked[route] = true
+			address, open := opens[route]
+			if !open {
+				address = pathPart.ReplaceAllString(strings.ReplaceAll(path, "{workspace}", "games"), "x")
+			}
+			if route == "GET /api/v1/w/{workspace}/events/stream" {
+				status := f.streamStatus(t, address)
+				if status != 200 {
+					t.Errorf("%s answers a run's token %d", route, status)
+				}
+				continue
+			}
+			status, body := s.send(t, nil, f.ownerToken, strings.ToUpper(method), address)
+			switch {
+			case status == 0:
+				t.Errorf("%s did not answer: %s", route, body)
+			case open && (status == 401 || status >= 500 || runRefusal(status, body)):
+				t.Errorf("%s, a run's route, answers its token %d: %.300s", route, status, body)
+			case !open && openToAnyone[route] == "" && !runRefusal(status, body):
+				t.Errorf("%s does not refuse a run's token as one: %d %.300s", route, status, body)
+			}
+		}
+	}
+	for route := range opens {
+		if !walked[route] {
+			t.Errorf("%s is no route of the server's", route)
+		}
+	}
+	// The walk changed nothing of the run: its token still works.
+	s.call(t, nil, f.ownerToken, "GET", w+"/me", nil, 200, nil)
+}
+
+// streamStatus is the status the feed's stream answers a run's token,
+// read without waiting for the stream to end.
+func (f *runFixture) streamStatus(t *testing.T, address string) int {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "GET", f.s.url+address, nil)
+	req.Header.Set("Authorization", "Bearer "+f.ownerToken)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	return resp.StatusCode
+}
+
+// TestARunTokenReadsOnlyAMembersRows: on the routes a run's token opens,
+// it reads and does what a member within its person's reach may. An admin
+// agent's run for an admin lists none of the admins' rows and makes no
+// admin's change, through the API, through MCP, or with a person's cookie
+// beside it; a run for Bea, limited to SVA, finds nothing of OPS (a task,
+// the feed, a file); and a claim's token stops when another claim took the
+// run.
+func TestARunTokenReadsOnlyAMembersRows(t *testing.T) {
+	t.Parallel()
+	f := newRunFixture(t)
+	s := f.s
+	for _, collection := range []string{"rules", "webhooks", "deliveries", "integrations"} {
+		if status, body := s.send(t, nil, f.ownerToken, "GET", w+"/list/"+collection); status != 403 {
+			t.Errorf("an admin's run lists %s: %d %.200s", collection, status, body)
+		}
+		// A person's session beside the token changes nothing: the token
+		// is who asks.
+		if status, body := s.send(t, s.owner, f.ownerToken, "GET", w+"/list/"+collection); status != 403 {
+			t.Errorf("with the owner's cookie beside it, an admin's run lists %s: %d %.200s", collection, status, body)
+		}
+	}
+	if status, body := s.send(t, nil, f.ownerToken, "POST", w+"/sources/"+id.New()+"/sync"); status != 403 {
+		t.Errorf("an admin's run may sync a source: %d %.200s", status, body)
+	}
+	refused := func(token, typ string, args M) {
+		t.Helper()
+		status, body := f.post(t, token, w+"/changes", M{"id": id.New(), "type": typ, "args": args})
+		if status != 403 {
+			t.Errorf("%s in a run: %d %.200s", typ, status, body)
+		}
+	}
+	refused(f.ownerToken, "workspace.update", M{"name": "Renamed"})
+	refused(f.ownerToken, "project.create", M{"key": "NEW", "name": "New"})
+	mcp := func(token string, call M) string {
+		t.Helper()
+		_, body := f.post(t, token, "/mcp", M{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": call})
+		return body
+	}
+	if out := mcp(f.ownerToken, M{"name": "whoami"}); !strings.Contains(out, "@alpha (agent, member)") {
+		t.Errorf("an admin's run, through MCP, is: %.300s", out)
+	}
+	if out := mcp(f.ownerToken, M{"name": "change", "arguments": M{"type": "workspace.update", "args": M{"name": "Renamed"}}}); !strings.Contains(out, "role") {
+		t.Errorf("an admin's run changed the workspace through MCP: %.300s", out)
+	}
+
+	// Bea's run reads nothing of OPS.
+	s.call(t, nil, f.beaToken, "GET", w+"/tasks/"+f.opsKey, nil, 404, nil)
+	s.call(t, nil, f.beaToken, "GET", "/f/"+f.opsFile+"/hidden.txt", nil, 404, nil)
+	s.call(t, nil, f.beaToken, "GET", "/f/"+f.file+"/notes.txt", nil, 200, nil)
+	for _, read := range []string{w + "/events", w + "/search?q=hidden", w + "/bootstrap", w + "/tasks?project=OPS"} {
+		if _, body := s.send(t, nil, f.beaToken, "GET", read); strings.Contains(body, f.opsKey) || strings.Contains(body, "Rotate the hidden keys") {
+			t.Errorf("%s shows OPS to Bea's run: %.300s", read, body)
+		}
+	}
+	refused(f.beaToken, "comment.create", M{"task": f.opsKey, "body": "into OPS"})
+
+	// The run's claim lapses and another claim takes it: the old token is
+	// done, the new one works.
+	old := f.ownerToken
+	s.call(t, nil, f.ownerComputer, "POST", w+"/runner/runs/"+f.ownerRun.Claim.Run.ID+"/end",
+		M{"id": id.New(), "claim_id": f.ownerRun.Claim.Run.ClaimID, "state": "failed", "reason": "usage_limit"}, 200, nil)
+	if status, _ := s.send(t, nil, old, "GET", w+"/me"); status != 401 && status != 403 {
+		t.Errorf("an ended claim's token still reads: %d", status)
+	}
+}
+
+// post sends body as JSON with a token and gives the status and answer.
+func (f *runFixture) post(t *testing.T, token, path string, body any) (int, string) {
+	t.Helper()
+	raw, _ := json.Marshal(body)
+	req, _ := http.NewRequest("POST", f.s.url+path, strings.NewReader(string(raw)))
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	out, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(out)
+}
