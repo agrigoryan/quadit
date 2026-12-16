@@ -237,6 +237,25 @@ func TestARunWithNoFolderOnTheComputerFailsToStartSayingWhich(t *testing.T) {
 	}
 }
 
+// An earlier session the claim says cannot be resumed here (a session
+// begun, no resume) starts fresh and is told so; a conversation that never
+// had one is not.
+func TestAnEarlierSessionNotToBeResumedIsSaidFromTheClaim(t *testing.T) {
+	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""), fixture("claude-fresh", 0, ""))
+	w.srv.anyFolder = true
+	c := w.claim("SVA-12")
+	c.Conversation.Generation = 1 // a session begun, on another computer: no resume
+	earlier := w.srv.request(c)
+	w.serve()
+	w.srv.waitEnd(t, earlier)
+	never := w.srv.request(w.claim("SVA-13"))
+	w.srv.waitEnd(t, never)
+	starts := w.starts()
+	if len(starts) != 2 || !strings.Contains(starts[0].Stdin, "cannot be resumed on this computer, so this one starts fresh") || strings.Contains(starts[1].Stdin, "starts fresh") {
+		t.Fatalf("the prompts:\n%s\n---\n%s", starts[0].Stdin, starts[1].Stdin)
+	}
+}
+
 func TestALostSessionGivesOneFreshStartThatSaysSo(t *testing.T) {
 	w := newWorld(t, "claude", fixture("claude-lost", 1, "No conversation found with session ID: {session}"), fixture("claude-fresh", 0, ""))
 	c := w.claim("SVA-12")

@@ -177,6 +177,46 @@ func TestTheClientHoldsToTheRealRoutesOnAnAcceptRefused(t *testing.T) {
 	}
 }
 
+// What a claim says of the conversation's session: its generation counts
+// the sessions begun, and resume says whether this computer, in this
+// folder, may go on in it. An earlier session not to be resumed is one of
+// generation above zero without resume.
+func TestTheClaimSaysWhetherAnEarlierSessionCanBeResumed(t *testing.T) {
+	rs := startRealServer(t)
+	project := rs.project("SVA")
+	rs.agent("artist", "claude")
+	_, srv := realComputer(t, rs, "3f9c0a7d5e21b864", project)
+	ctx := context.Background()
+	key := rs.task("SVA", "Draw the boss")
+	rs.assign(key, "artist")
+	session := id.New()
+	work := func(fresh bool) *Claim {
+		t.Helper()
+		c := claimNow(t, srv)
+		if err := srv.Accept(ctx, c.Run.ID, c.Run.ClaimID, Accepted{ID: id.New(), ProgramSession: session, Fresh: fresh}); err != nil {
+			t.Fatal(err)
+		}
+		if err := srv.End(ctx, c.Run.ID, c.Run.ClaimID, Ended{ID: id.New(), State: StateDone, Final: "Done.", SessionState: SessionOK}); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	if c := work(true); c.Conversation.Generation != 0 || c.Conversation.Resume || c.Conversation.NativeSession != "" {
+		t.Fatalf("the first claim: %+v", c.Conversation)
+	}
+	rs.change("comment.create", map[string]any{"task": key, "body": "And the hero, please."})
+	if c := work(false); c.Conversation.Generation != 1 || !c.Conversation.Resume || c.Conversation.NativeSession != session {
+		t.Fatalf("a claim that resumes: %+v", c.Conversation)
+	}
+	if _, err := srv.SetFolder(ctx, project, "~/elsewhere"); err != nil {
+		t.Fatal(err)
+	}
+	rs.change("comment.create", map[string]any{"task": key, "body": "And the castle, please."})
+	if c := claimNow(t, srv); c.Conversation.Generation != 1 || c.Conversation.Resume || c.Conversation.NativeSession != "" {
+		t.Fatalf("a claim in another folder: %+v", c.Conversation)
+	}
+}
+
 func TestTheClientHoldsToTheRealRoutesOnALapseAndAComputerRemoved(t *testing.T) {
 	rs := startRealServer(t)
 	project := rs.project("SVA")

@@ -290,11 +290,13 @@ func (r *run) attempts(ctx context.Context, resume string) ending {
 			return r.tooLate()
 		}
 		// Each attempt its own session: what a failed one said of its own
-		// is not this one's.
+		// is not this one's. A conversation that had a session (its
+		// generation counts those begun) and none resumed starts fresh,
+		// and is told so (Lost).
 		r.newSession(resume)
 		prompt, err := buildPrompt(promptFacts{Agent: c.Agent.Handle, AskedBy: c.AskedBy, Key: c.Task.Key, Run: c.Run.ID, Machine: r.setup.Name,
 			Folder: r.folder.Label, Program: r.prog.Title(), Items: c.Items, Instructions: c.Agent.Instructions, Resuming: resume != "",
-			Continues: c.ContinuesRun != "", Lost: resume == "" && (lostHere || c.Conversation.NativeSession != ""), Interrupted: c.Interrupted}, nonce())
+			Continues: c.ContinuesRun != "", Lost: resume == "" && (lostHere || c.Conversation.Generation > 0), Interrupted: c.Interrupted}, nonce())
 		if err != nil {
 			return failed(ReasonStartFailed, err.Error(), err.Error())
 		}
