@@ -6,6 +6,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"net/http/httptrace"
 	"slices"
 	"strconv"
 	"strings"
@@ -334,9 +335,16 @@ func TestAnUploadThatOutlivesItsRunIsRefused(t *testing.T) {
 	pr, pw := io.Pipe()
 	req, _ := http.NewRequest(http.MethodPost, s.url+w+"/files?name=late.txt", pr)
 	req.Header.Set("Authorization", "Bearer "+f.ownerToken)
+	// The server says to go on only once the route reads the body, which
+	// is after it took the token: the run ends after that, not before.
+	req.Header.Set("Expect", "100-continue")
+	taken := make(chan struct{})
+	req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{Got100Continue: func() { close(taken) }}))
+	client := &http.Client{Transport: &http.Transport{ExpectContinueTimeout: time.Minute}}
+	defer client.CloseIdleConnections()
 	answered := make(chan int, 1)
 	go func() {
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := client.Do(req)
 		if err != nil {
 			answered <- 0
 			return
@@ -344,6 +352,13 @@ func TestAnUploadThatOutlivesItsRunIsRefused(t *testing.T) {
 		resp.Body.Close()
 		answered <- resp.StatusCode
 	}()
+	select {
+	case <-taken:
+	case status := <-answered:
+		t.Fatalf("the upload was answered %d before its bytes were asked for", status)
+	case <-time.After(30 * time.Second):
+		t.Fatal("the server did not ask for the upload's bytes")
+	}
 	if _, err := pw.Write([]byte("the first bytes, ")); err != nil {
 		t.Fatal(err)
 	}
