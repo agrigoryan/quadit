@@ -650,25 +650,45 @@ func (c *cx) openContinuation(conv core.Conversation, run core.Run) error {
 	if err := c.openRun(run); err != nil {
 		return err
 	}
-	var folder core.RunnerFolder
-	tied := conv.RunnerID != ""
-	if tied {
-		var err error
-		if tied, err = store.Find(c.ctx, c.tx, &folder, store.Eq("runner_id", conv.RunnerID), store.Eq("project_id", run.ProjectID)); err != nil {
-			return err
-		}
-	}
-	if tied {
-		var r core.Runner
-		var err error
-		if tied, err = store.Find(c.ctx, c.tx, &r, store.Eq("id", conv.RunnerID), store.Null("removed_at")); err != nil {
-			return err
-		}
-	}
-	if tied {
-		return nil
+	tied, err := c.tied(conv, run.ProjectID)
+	if err != nil || tied {
+		return err
 	}
 	return c.afresh(&run)
+}
+
+// tied says whether the computer conversation conv's session is on can
+// still resume it for project projectID: it is not removed and still has
+// its folder for the project.
+func (c *cx) tied(conv core.Conversation, projectID string) (bool, error) {
+	if conv.RunnerID == "" {
+		return false, nil
+	}
+	var folder core.RunnerFolder
+	if tied, err := store.Find(c.ctx, c.tx, &folder, store.Eq("runner_id", conv.RunnerID), store.Eq("project_id", projectID)); err != nil || !tied {
+		return false, err
+	}
+	var r core.Runner
+	return store.Find(c.ctx, c.tx, &r, store.Eq("id", conv.RunnerID), store.Null("removed_at"))
+}
+
+// afreshIfUntied starts afresh (afresh) a requested run that was to go on
+// in a session its computer can no longer resume (tied), as a continuation
+// opened so would be: its claim lapsed after the folder went, and no other
+// computer could take it.
+func (c *cx) afreshIfUntied(run *core.Run) error {
+	if run.ContinuesRun == "" || run.State != core.RunRequested {
+		return nil
+	}
+	var conv core.Conversation
+	if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.ConversationID)); err != nil {
+		return err
+	}
+	tied, err := c.tied(conv, run.ProjectID)
+	if err != nil || tied {
+		return err
+	}
+	return c.afresh(run)
 }
 
 // revokeRunToken revokes a run's token, at once.

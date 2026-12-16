@@ -268,7 +268,9 @@ func (c *cx) expire(runID string) error {
 	case stepStartFailed:
 		_, err = c.end(&run, []string{core.RunClaimed}, ending{state: core.RunFailed, reason: core.RunStartFailed})
 	case stepUnclaim:
-		err = c.unclaim(&run, run.Attempt+1)
+		if err = c.unclaim(&run, run.Attempt+1); err == nil {
+			err = c.afreshIfUntied(&run)
+		}
 	case stepStop:
 		_, err = c.end(&run, []string{core.RunRunning}, ending{state: core.RunStopped})
 	case stepInterrupt:

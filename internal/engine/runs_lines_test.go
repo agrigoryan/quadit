@@ -270,3 +270,50 @@ func TestAContinuationIsNotTiedToAComputerWithoutItsFolder(t *testing.T) {
 		}
 	})
 }
+
+// TestAContinuationWhoseClaimLapsedAfterItsFolderWentStartsAfresh: a
+// continuation claimed on the computer its session is on, whose folder is
+// removed while it is claimed, and whose claim then lapses, goes back to
+// the queue started afresh: another computer with a folder for the project
+// takes it, instead of its waiting for ever for the one without.
+func TestAContinuationWhoseClaimLapsedAfterItsFolderWentStartsAfresh(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		k := w.withClock()
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		w.agent("alpha")
+		laptop := w.computer(w.owner.ID, "SVA")
+		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
+		c := w.claim(laptop)
+		w.accept(laptop, c)
+		w.limited(laptop, c)
+		k.pass(5 * time.Hour)
+		w.online(laptop)
+		again := w.claim(laptop)
+		if again.ContinuesRun == "" {
+			t.Fatalf("the laptop's claim after the limit: %s", seen(again))
+		}
+		var folder core.RunnerFolder
+		if err := w.db().Get(w.ctx(), &folder, store.Eq("runner_id", laptop.ID)); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.st.Write(w.ctx(), w.ws.ID, func(tx store.Tx) error {
+			if _, err := tx.Delete(w.ctx(), "runner_folders", store.Eq("id", folder.ID)); err != nil {
+				return err
+			}
+			return engine.FolderRemoved(w.ctx(), tx, w.ws.ID, laptop.ID, folder.ProjectID, time.UnixMilli(w.e.Now()))
+		}); err != nil {
+			t.Fatal(err)
+		}
+		k.pass(11 * time.Minute)
+		if err := w.e.ExpireRuns(w.ctx()); err != nil {
+			t.Fatal(err)
+		}
+		desk := w.computer(w.owner.ID, "SVA")
+		fresh := w.claim(desk)
+		if fresh.Run.ID != again.Run.ID || fresh.ContinuesRun != "" || fresh.Conversation.Resume {
+			t.Fatalf("the continuation whose claim lapsed with its folder gone: %s", seen(fresh))
+		}
+	})
+}
