@@ -299,6 +299,29 @@ func TestOnlyWhatStillAsksStartsARun(t *testing.T) {
 	})
 }
 
+// TestAnUnclearAnswerAsksOnlyWhileItsQuestionIsOpen: an answer found
+// unclear asks its agent again only while the question is open and asks
+// it; closed as no longer needed, it starts nothing.
+func TestAnUnclearAnswerAsksOnlyWhileItsQuestionIsOpen(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		alpha := w.agent("alpha")
+		comp := w.computer(w.owner.ID, "SVA")
+		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss"}).Key
+		d := w.do(w.owner.ID, "decision.open", M{"task": key, "question": "Ink or pencil?", "ask": "@alpha", "options": []M{{"label": "Ink"}, {"label": "Pencil"}}}).Ref
+		w.do(alpha, "decision.pick", M{"id": d, "option": 1})
+		w.do(w.owner.ID, "decision.unclear", M{"id": d, "note": "Which ink?"})
+		if n := w.lastItem(alpha); n.Type != core.NoteUnclear {
+			t.Fatalf("the agent's last item: %+v", n)
+		}
+		w.do(w.owner.ID, "decision.close", M{"id": d})
+		w.expire()
+		w.noClaim(comp)
+	})
+}
+
 // TestOnlyRecentEmptyRunsHoldAnAgentBack: two empty runs asked by an agent
 // hold back another agent's asking only while they are of the last hour;
 // a run that only read or archived its inbox changed nothing.

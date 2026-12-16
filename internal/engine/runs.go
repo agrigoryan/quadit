@@ -256,7 +256,8 @@ func (c *cx) carry(items []core.Notification, runID string) error {
 // project; an assignment is still the agent's, given by the same person
 // (one given again after it was taken away asks for the one who gave it
 // last), a hand-off still waits on it (a resource's turn asks nothing of
-// the task) and a question is still open and asks it; a comment is not in
+// the task) and a question, or an answer of its found unclear, is still
+// open and asks it; a comment is not in
 // the trash. It is the one place that says so: at a claim, at a run's end
 // and in the reads.
 func (r runReads) stillAsking(items []core.Notification, t core.Task, projectID string) ([]core.Notification, error) {
@@ -275,7 +276,7 @@ func (r runReads) stillAsking(items []core.Notification, t core.Task, projectID 
 		if n.EntityType == "comment" {
 			comments = append(comments, n.EntityID)
 		}
-		if n.Type == core.NoteAsked {
+		if n.Type == core.NoteAsked || n.Type == core.NoteUnclear {
 			decisions = append(decisions, n.EntityID)
 		}
 		if n.AskedBy != "" && !slices.Contains(askers, n.AskedBy) {
@@ -311,7 +312,7 @@ func (r runReads) stillAsking(items []core.Notification, t core.Task, projectID 
 		switch {
 		case !n.Addressed || n.ArchivedAt != 0 || n.TaskID != t.ID || !current[n.AskedBy]:
 		case n.Type == core.NoteAssigned && (t.AssigneeID != n.UserID || t.AskedBy != n.AskedBy):
-		case n.Type == core.NoteAsked && open[n.EntityID] != n.UserID:
+		case (n.Type == core.NoteAsked || n.Type == core.NoteUnclear) && open[n.EntityID] != n.UserID:
 		case n.Type == core.NoteWaitingOn && (n.EntityType == "resource" || t.WaitingOnID != n.UserID):
 		case n.EntityType == "comment" && !live[n.EntityID]:
 		default:
