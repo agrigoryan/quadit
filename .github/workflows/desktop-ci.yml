@@ -11,8 +11,8 @@ name: desktop-ci
 #
 # Besides the app, it runs for the server's and the web app's side of the
 # desktop contract, for the command-line client the app carries
-# (desktop/scripts/cli.mjs) and Connect runs, and for what "Set up on this
-# computer" runs of the server: quadit serve's flags (the app key among
+# (desktop/scripts/cli.mjs), and for what "Set up on this computer" runs of
+# the server: quadit serve's flags (the app key among
 # them), the set-up and the sign-in the app makes with that key (an owner
 # with no email), the web app's first-run and sign-in pages, and its layout
 # in a window without a title bar. The desktop release runs it on the tagged
@@ -24,8 +24,7 @@ name: desktop-ci
 # desktop-onboarding-screens.
 #
 # On Windows the suite's own part for it (test/e2e/windows.spec.ts) runs too:
-# set up on this computer, Connect with a stand-in Claude Code, and a run
-# Quadit starts with it (internal/runner/fakeagent), its pictures kept as
+# set up on this computer, its pictures kept as
 # desktop-onboarding-screens-windows.
 on:
   push:
@@ -42,7 +41,6 @@ on:
       - "internal/settings/settings.go"
       - "internal/app/web.go"
       - "internal/cli/**"
-      - "internal/runner/fakeagent/**"
       - "internal/app/app.go"
       - "web/src/auth/setup.tsx"
       - "web/src/auth/login.tsx"
@@ -56,9 +54,7 @@ on:
       - "web/src/types/desktop.ts"
       - "web/src/shell/desktop-requests.ts"
       - "web/src/shell/desktop-summary.ts"
-      - "web/src/ui/desktop-agents.ts"
       - "website/video/hero-app-poster@2x.webp"
-      - "web/src/insights/agents/agents-page.tsx"
       - "web/public/sw.js"
   pull_request:
     paths: *paths
@@ -168,14 +164,12 @@ jobs:
           cache-dependency-path: |
             web/pnpm-lock.yaml
             desktop/pnpm-lock.yaml
-      # What make build makes (no make here), and the stand-in agent program: the command's test binary, which is
-      # Claude Code or Codex when FAKEAGENT says which (internal/runner/fakeagent).
-      - name: The server, with the web app inside, and the stand-in agent
+      # What make build makes (no make here).
+      - name: The server, with the web app inside
         shell: bash
         run: |
           (cd web && pnpm install --frozen-lockfile && pnpm build)
           go build -tags web -o bin/quadit.exe ./cmd/quadit
-          go test -c -o bin/fake-claude.exe ./internal/cli
       - name: The app
         working-directory: desktop
         run: |
