@@ -67,6 +67,9 @@ type Import struct {
 	taskKeys          map[string]string // task id -> key
 	who               map[string]string // user id -> how the report names them
 
+	// keys are the stored files that come, by storage key.
+	keys []string
+
 	// What the pass through the rows found, for the report.
 	persons, withPassword, withPasskey map[string]bool
 	report                             Report
@@ -93,7 +96,10 @@ func Read(archive io.ReadSeeker, sealer *auth.Sealer, workspaces []string) (*Imp
 	if err := im.plan(workspaces); err != nil {
 		return nil, err
 	}
-	if err := im.pass(func(string, []map[string]any) error { return nil }, func(string, io.Reader) error { return nil }); err != nil {
+	if err := im.pass(func(string, []map[string]any) error { return nil }, func(key string, _ io.Reader) error {
+		im.keys = append(im.keys, key)
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 	return im, nil
@@ -314,15 +320,49 @@ func (im *Import) take(table string, rows []map[string]any) ([]map[string]any, e
 // Report is what the import brings and what it does not.
 func (im *Import) Report() Report { return im.report }
 
+// ErrStorageNotEmpty is the refusal of file storage that already holds a
+// file the import would write: the import would replace it, or take it
+// out again should the import fail.
+var ErrStorageNotEmpty = errors.New("this install's file storage already holds files the import would write")
+
+// Written says how far Write got.
+type Written int
+
+const (
+	// NotWritten: nothing of the import is in the install. The rows went
+	// with the transaction, and the files it stored were taken out (an
+	// error says which were left behind).
+	NotWritten Written = iota
+	// Unsure: the transaction was sent to be kept and its answer was an
+	// error, and whether it was kept could not be read afterward. The
+	// files it stored are left where they are.
+	Unsure
+	// Imported: the rows and the files are in. The error, if any, is of
+	// rebuilding search afterward, and says how to rebuild it.
+	Imported
+)
+
 // Write brings what Read worked out into st and files, as it is in the
 // archive but for the changes of rows.go: every row in one transaction,
-// the stored files meanwhile. When it fails, the database is left empty
-// and the files it stored are taken out, so it can be run again. Search is
-// then rebuilt for each workspace in use; a failure there leaves the rows
-// in, and says which workspace's search to rebuild. The report is made
-// again, of what was written.
-func (im *Import) Write(ctx context.Context, st store.Store, files blob.Store) error {
+// which first checks that the install is empty, the stored files
+// meanwhile. File storage that already holds one of the files is refused
+// before anything is written. When the transaction is not kept, the files
+// it stored are taken out, so it can be run again; when whether it was
+// kept is not known (Unsure), they are left. Search is then rebuilt for
+// each workspace in use. The report is made again, of what was written.
+func (im *Import) Write(ctx context.Context, st store.Store, files blob.Store) (Written, error) {
+	for _, key := range im.keys {
+		r, _, err := files.Open(ctx, key)
+		if err == nil {
+			r.Close()
+			return NotWritten, fmt.Errorf("%w (%s, and maybe more): import into empty file storage", ErrStorageNotEmpty, key)
+		}
+		if !errors.Is(err, blob.ErrNotFound) {
+			return NotWritten, fmt.Errorf("looking in this install's file storage: %w", err)
+		}
+	}
 	var stored []string
+	loaded := false
 	err := st.Restore(ctx, func(l store.Loader) error {
 		// Empty in the very transaction that loads: nothing written since
 		// a check made before it is mixed in.
@@ -332,13 +372,28 @@ func (im *Import) Write(ctx context.Context, st store.Store, files blob.Store) e
 		if err := backup.ClearHousekeeping(ctx, l); err != nil {
 			return err
 		}
-		return im.pass(func(table string, rows []map[string]any) error {
+		err := im.pass(func(table string, rows []map[string]any) error {
 			return l.Load(ctx, table, rows)
 		}, func(key string, body io.Reader) error {
-			stored = append(stored, key)
-			return files.Put(ctx, key, body, "")
+			if err := files.Put(ctx, key, body, ""); err != nil {
+				return err
+			}
+			stored = append(stored, key) // only a file written is the import's to take out
+			return nil
 		})
+		loaded = err == nil
+		return err
 	})
+	if err != nil && loaded {
+		// Everything was loaded and keeping it failed: whether it was kept
+		// is read from the install itself.
+		switch kept := backup.Empty(context.WithoutCancel(ctx), st); {
+		case errors.Is(kept, backup.ErrNotEmpty):
+			err = nil
+		case kept != nil:
+			return Unsure, fmt.Errorf("%w; whether the import was kept could not be read (%w): look at the install before running it again. The %d files it stored are left in its file storage", err, kept, len(stored))
+		}
+	}
 	if err != nil {
 		// The rows are gone with the transaction; the files go too, even
 		// when the import was cut off.
@@ -347,20 +402,20 @@ func (im *Import) Write(ctx context.Context, st store.Store, files blob.Store) e
 				err = errors.Join(err, fmt.Errorf("the stored file %s is left behind: %w", key, derr))
 			}
 		}
-		return err
+		return NotWritten, err
 	}
 	var wss []core.Workspace
 	if err := st.List(ctx, &wss, store.Where(store.Live)); err != nil {
-		return fmt.Errorf("imported, but rebuilding search failed: %w", err)
+		return Imported, fmt.Errorf("rebuilding search failed (%w); rebuild each workspace's with POST /api/v1/admin/workspaces/ID/restore", err)
 	}
 	eng := engine.New(st, nil) // it only reindexes: no secret to seal
 	var failed []error
 	for _, ws := range wss {
 		if err := eng.Reindex(ctx, ws.ID); err != nil {
-			failed = append(failed, fmt.Errorf("imported, but rebuilding the search of %s failed (%w); rebuild it with POST /api/v1/admin/workspaces/%s/restore", ws.Slug, err, ws.ID))
+			failed = append(failed, fmt.Errorf("rebuilding the search of %s failed (%w); rebuild it with POST /api/v1/admin/workspaces/%s/restore", ws.Slug, err, ws.ID))
 		}
 	}
-	return errors.Join(failed...)
+	return Imported, errors.Join(failed...)
 }
 
 // str is a row's text column, or "" when it is not text.

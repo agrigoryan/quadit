@@ -158,17 +158,22 @@ func ImportOld(args []string, _ string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	if err := im.Write(ctx, st, files); err != nil {
-		if backup.Empty(ctx, st) == nil {
-			fmt.Fprintf(os.Stderr, "import failed: %v; nothing was imported.\n", err)
-		} else {
-			fmt.Fprintf(os.Stderr, "imported, but: %v\n", err)
-		}
+	written, err := im.Write(ctx, st, files)
+	switch written {
+	case importold.NotWritten:
+		fmt.Fprintf(os.Stderr, "import failed: %v; nothing was imported.\n", err)
+		return 1
+	case importold.Unsure:
+		fmt.Fprintf(os.Stderr, "import failed: %v\n", err)
 		return 1
 	}
 	shellAudit(ctx, st, shellAction{action: "install.imported_from_old", targetType: "backup", data: map[string]string{"archive": ia.file}})
 	fmt.Print(im.Report())
 	fmt.Println("\nImported.")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Imported, but %v\n", err)
+		return 1
+	}
 	return 0
 }
 

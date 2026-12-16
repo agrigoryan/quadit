@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -66,8 +67,8 @@ func importInto(t *testing.T, st store.Store, files blob.Store, sealer *auth.Sea
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := im.Write(ctx, st, files); err != nil {
-		t.Fatal(err)
+	if written, err := im.Write(ctx, st, files); err != nil || written != importold.Imported {
+		t.Fatal(written, err)
 	}
 	return im.Report()
 }
@@ -432,7 +433,7 @@ func TestReadingWritesNothing(t *testing.T) {
 		t.Errorf("the report: %+v", read)
 	}
 	files, _ := blob.NewDisk(t.TempDir())
-	if err := im.Write(ctx, st, files); err != nil {
+	if _, err := im.Write(ctx, st, files); err != nil {
 		t.Fatal(err)
 	}
 	written := im.Report()
@@ -482,7 +483,7 @@ func TestWhatIsNotAnOldBackupIsRefused(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := im.Write(ctx, st, files); !errors.Is(err, backup.ErrNotEmpty) {
+		if _, err := im.Write(ctx, st, files); !errors.Is(err, backup.ErrNotEmpty) {
 			t.Fatalf("got %v", err)
 		}
 	})
@@ -611,4 +612,173 @@ func TestWhatTheServerQueuedOnItsOwnGivesWay(t *testing.T) {
 	if n, _ := st.Count(ctx, "jobs"); n != 0 {
 		t.Errorf("%d jobs are left", n)
 	}
+}
+
+// faultyFiles is file storage whose write of one key fails.
+type faultyFiles struct {
+	blob.Store
+	failOn string
+}
+
+func (f faultyFiles) Put(ctx context.Context, key string, r io.Reader, contentType string) error {
+	if key == f.failOn {
+		return errors.New("the disk is full")
+	}
+	return f.Store.Put(ctx, key, r, contentType)
+}
+
+// keepFails is a store whose transaction, once everything is loaded,
+// answers that keeping it failed: kept says whether it was kept all the
+// same, and unreadable makes counting rows fail afterward.
+type keepFails struct {
+	store.Store
+	kept, unreadable bool
+	listFails        bool
+}
+
+var errKeep = errors.New("commit: the connection was lost")
+
+func (k *keepFails) Restore(ctx context.Context, fn func(store.Loader) error) error {
+	err := k.Store.Restore(ctx, func(l store.Loader) error {
+		if err := fn(l); err != nil {
+			return err
+		}
+		if !k.kept {
+			return errKeep // rolled back, though fn went through
+		}
+		return nil
+	})
+	if err == nil {
+		err = errKeep
+	}
+	return err
+}
+
+func (k *keepFails) Count(ctx context.Context, table string, where ...store.Cond) (int, error) {
+	if k.unreadable {
+		return 0, errors.New("the database is not there")
+	}
+	return k.Store.Count(ctx, table, where...)
+}
+
+func (k *keepFails) List(ctx context.Context, dst any, q store.Q) error {
+	if k.listFails {
+		return errors.New("the database went away")
+	}
+	return k.Store.List(ctx, dst, q)
+}
+
+// TestAFailedImportTakesOutOnlyWhatItWrote: file storage that already
+// holds a file the import would write is refused before anything is
+// written, and the file stays; a write that fails halfway leaves the
+// install empty and takes out the files it wrote, not the one it failed
+// to write; when keeping the transaction answers an error, the install
+// itself says whether it was kept, and when it cannot, the files stay.
+func TestAFailedImportTakesOutOnlyWhatItWrote(t *testing.T) {
+	ctx := context.Background()
+	archive, sealer := oldArchive(t)
+	read := func(t *testing.T) *importold.Import {
+		im, err := importold.Read(bytes.NewReader(archive), sealer, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return im
+	}
+	var keys []string
+	ms, _ := unpack(t, archive)
+	for _, mb := range ms {
+		if key, ok := strings.CutPrefix(mb.name, "files/"); ok {
+			keys = append(keys, key)
+		}
+	}
+	if len(keys) < 2 {
+		t.Fatalf("the fixture holds %d stored files", len(keys))
+	}
+	stored := func(t *testing.T, files blob.Store) []string {
+		var there []string
+		files.List(ctx, "", func(key string, _ int64) error { there = append(there, key); return nil })
+		return there
+	}
+
+	t.Run("storage holding a file of the import", func(t *testing.T) {
+		st := testdb.SQLite(t)
+		files, _ := blob.NewDisk(t.TempDir())
+		files.Put(ctx, keys[1], strings.NewReader("someone else's"), "")
+		written, err := read(t).Write(ctx, st, files)
+		if written != importold.NotWritten || !errors.Is(err, importold.ErrStorageNotEmpty) {
+			t.Fatalf("%v, %v", written, err)
+		}
+		if there := stored(t, files); !slices.Equal(there, []string{keys[1]}) {
+			t.Errorf("storage holds %v", there)
+		}
+		if err := backup.Empty(ctx, st); err != nil {
+			t.Error(err)
+		}
+	})
+	t.Run("a file that cannot be written", func(t *testing.T) {
+		st := testdb.SQLite(t)
+		disk, _ := blob.NewDisk(t.TempDir())
+		written, err := read(t).Write(ctx, st, faultyFiles{disk, keys[1]})
+		if written != importold.NotWritten || !strings.Contains(fmt.Sprint(err), "the disk is full") {
+			t.Fatalf("%v, %v", written, err)
+		}
+		if there := stored(t, disk); len(there) != 0 {
+			t.Errorf("files left behind: %v", there)
+		}
+		if err := backup.Empty(ctx, st); err != nil {
+			t.Error(err)
+		}
+	})
+	t.Run("kept although keeping answered an error", func(t *testing.T) {
+		st := &keepFails{Store: testdb.SQLite(t), kept: true}
+		files, _ := blob.NewDisk(t.TempDir())
+		written, err := read(t).Write(ctx, st, files)
+		if written != importold.Imported || err != nil {
+			t.Fatalf("%v, %v", written, err)
+		}
+		if there := stored(t, files); len(there) != len(keys) {
+			t.Errorf("storage holds %v", there)
+		}
+	})
+	t.Run("not kept, and keeping answered an error", func(t *testing.T) {
+		st := &keepFails{Store: testdb.SQLite(t)}
+		files, _ := blob.NewDisk(t.TempDir())
+		written, err := read(t).Write(ctx, st, files)
+		if written != importold.NotWritten || !errors.Is(err, errKeep) {
+			t.Fatalf("%v, %v", written, err)
+		}
+		if there := stored(t, files); len(there) != 0 {
+			t.Errorf("files left behind: %v", there)
+		}
+	})
+	t.Run("whether it was kept cannot be read", func(t *testing.T) {
+		st := &keepFails{Store: testdb.SQLite(t), kept: true}
+		files, _ := blob.NewDisk(t.TempDir())
+		// Counting fails only once the transaction is over.
+		written, err := read(t).Write(ctx, &unreadableAfter{st}, files)
+		if written != importold.Unsure || !strings.Contains(fmt.Sprint(err), "look at the install before running it again") {
+			t.Fatalf("%v, %v", written, err)
+		}
+		if there := stored(t, files); len(there) != len(keys) {
+			t.Errorf("the files were taken out: %v", there)
+		}
+	})
+	t.Run("search not rebuilt", func(t *testing.T) {
+		st := &keepFails{Store: testdb.SQLite(t), kept: true, listFails: true}
+		files, _ := blob.NewDisk(t.TempDir())
+		written, err := read(t).Write(ctx, st, files)
+		if written != importold.Imported || !strings.Contains(fmt.Sprint(err), "rebuilding search failed") {
+			t.Fatalf("%v, %v", written, err)
+		}
+	})
+}
+
+// unreadableAfter is keepFails whose rows cannot be counted once its
+// transaction is over.
+type unreadableAfter struct{ *keepFails }
+
+func (u *unreadableAfter) Restore(ctx context.Context, fn func(store.Loader) error) error {
+	err := u.keepFails.Restore(ctx, fn)
+	u.unreadable = true
+	return err
 }
