@@ -72,8 +72,10 @@ desktop:
 
 # The desktop app's end-to-end suite: Playwright drives the app against a
 # server built from this tree, on a port and data directory of its own, with
-# Chromium playing the system browser in the sign-in hand-off.
+# Chromium playing the system browser in the sign-in hand-off, and the
+# stand-in agent program (internal/runner/fakeagent) as Claude Code and Codex.
 desktop-e2e: build
+	go build -o bin/fakeagent ./internal/runner/fakeagent/standin
 	cd desktop && pnpm install --frozen-lockfile && pnpm exec playwright install chromium && pnpm e2e
 
 # A local server on :4780 with data in ./data.

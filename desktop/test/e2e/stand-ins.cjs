@@ -9,6 +9,9 @@
 //   dialog.showMessageBoxSync   button a test asked for (e2e.answers, first in first out)
 //   app.setBadgeCount           records the count (macOS shows a badge only once the app may
 //                               notify, which a test cannot wait for, so the system's own is unreliable)
+//   dialog.showOpenDialog       records its title and answers with the folder a test gave
+//                               (e2e.folders, first in first out), or as cancelled without one
+//   shell.showItemInFolder      records the path instead of opening the file manager
 //
 // An exception the main process does not catch is recorded too, instead of
 // Electron's dialog about it, which would stop the app until someone closes
@@ -21,11 +24,12 @@ const { app, dialog, nativeTheme, Notification, shell } = require("electron");
 // The windows a run opens on the screen are dark, whatever the system's setting.
 nativeTheme.themeSource = "dark";
 
-const recorded = { opened: [], notes: [], dialogs: [], answers: [], badge: 0, errors: [] };
+const recorded = { opened: [], notes: [], dialogs: [], answers: [], folders: [], shown: [], badge: 0, errors: [] };
 globalThis.e2e = recorded;
 process.on("uncaughtException", (err) => recorded.errors.push(String(err?.stack ?? err)));
 
 shell.openExternal = async (url) => void recorded.opened.push(url);
+shell.showItemInFolder = (path) => void recorded.shown.push(path);
 Notification.prototype.show = function show() {
   recorded.notes.push(this);
 };
@@ -42,4 +46,10 @@ dialog.showMessageBoxSync = (...args) => {
   const options = args.at(-1);
   recorded.dialogs.push(`${options.message} ${options.detail ?? ""}`.trim());
   return recorded.answers.shift() ?? options.cancelId ?? 0;
+};
+dialog.showOpenDialog = async (...args) => {
+  const options = args.at(-1);
+  recorded.dialogs.push(options.title ?? "");
+  const folder = recorded.folders.shift();
+  return folder ? { canceled: false, filePaths: [folder] } : { canceled: true, filePaths: [] };
 };

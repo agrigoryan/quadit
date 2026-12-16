@@ -24,8 +24,14 @@ name: desktop-ci
 # desktop-onboarding-screens.
 #
 # On Windows the suite's own part for it (test/e2e/windows.spec.ts) runs too:
-# set up on this computer, its pictures kept as
+# set up on this computer, and the agents on this computer working a task
+# with the stand-in program, its pictures kept as
 # desktop-onboarding-screens-windows.
+#
+# The agents on this computer (test/e2e/agents.spec.ts) run the app's own
+# quadit as their runner, and the stand-in agent program built from
+# internal/runner/fakeagent: never a real one. So it runs for the runner and
+# its routes on the server too, and for the card of the web app.
 on:
   push:
     branches: [main]
@@ -41,6 +47,8 @@ on:
       - "internal/settings/settings.go"
       - "internal/app/web.go"
       - "internal/cli/**"
+      - "internal/runner/**"
+      - "internal/server/runner*.go"
       - "internal/app/app.go"
       - "web/src/auth/setup.tsx"
       - "web/src/auth/login.tsx"
@@ -54,6 +62,7 @@ on:
       - "web/src/types/desktop.ts"
       - "web/src/shell/desktop-requests.ts"
       - "web/src/shell/desktop-summary.ts"
+      - "web/src/settings/computers/this-computer*"
       - "website/video/hero-app-poster@2x.webp"
       - "web/public/sw.js"
   pull_request:
@@ -115,6 +124,8 @@ jobs:
             desktop/pnpm-lock.yaml
       - name: The server, with the web app inside
         run: make build
+      - name: The stand-in agent program (test/e2e/agents.ts)
+        run: go build -o bin/fakeagent ./internal/runner/fakeagent/standin
       # cli.mjs builds the web app into the quadit it packages; make build's is the suite's server, which
       # test/e2e/local-server.spec.ts also runs as the app's own (QUADIT_DESKTOP_QUADIT).
       - name: The app, and the app packaged for this Mac, unsigned
@@ -170,6 +181,18 @@ jobs:
         run: |
           (cd web && pnpm install --frozen-lockfile && pnpm build)
           go build -tags web -o bin/quadit.exe ./cmd/quadit
+      # Windows has no login shell: the app gives its programs the PATH of the registry, so the
+      # stand-in goes there, as claude.exe and codex.exe (test/e2e/windows.spec.ts). A runner of CI's own.
+      - name: The stand-in agent program, on the PATH a program started now gets
+        shell: pwsh
+        run: |
+          go build -o bin/fakeagent.exe ./internal/runner/fakeagent/standin
+          $dir = Join-Path $PWD 'bin\standin'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item bin/fakeagent.exe (Join-Path $dir 'claude.exe')
+          Copy-Item bin/fakeagent.exe (Join-Path $dir 'codex.exe')
+          $user = [Environment]::GetEnvironmentVariable('Path', 'User')
+          [Environment]::SetEnvironmentVariable('Path', "$dir;$user", 'User')
       - name: The app
         working-directory: desktop
         run: |
@@ -177,6 +200,8 @@ jobs:
           pnpm build
       - name: End-to-end, the part for Windows
         working-directory: desktop
+        env:
+          QUADIT_DESKTOP_STANDIN_ON_PATH: "1"
         run: pnpm exec playwright test test/e2e/windows.spec.ts
       - uses: actions/upload-artifact@v7
         if: always()

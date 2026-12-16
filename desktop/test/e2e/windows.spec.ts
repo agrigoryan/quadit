@@ -1,13 +1,18 @@
 // The app on Windows, end to end (the Windows contract): set up on this
-// computer, it runs quadit.exe as its server. Runs on Windows only
-// (desktop-ci's e2e-windows job), on a home folder of the test's own
-// (USERPROFILE, and APPDATA and LOCALAPPDATA in it).
+// computer, it runs quadit.exe as its server; and the agents on this
+// computer, set up from the card, work a task with the stand-in program
+// (agents.ts). Runs on Windows only (desktop-ci's e2e-windows job), on a
+// home folder of the test's own (USERPROFILE, and APPDATA and LOCALAPPDATA
+// in it). Windows has no login shell: the app gives its programs the PATH
+// of the registry, where desktop-ci puts the stand-in's folder first
+// (QUADIT_DESKTOP_STANDIN_ON_PATH says it did).
 
 import { existsSync, mkdirSync, mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { chooseFolder, doneScripts, projectFolder, setUpFromCard } from "./agents";
 import { Desktop, expect, screen, test } from "./desktop";
-import type { Run } from "./run";
+import { AGENT, newTask, quadit, type Run } from "./run";
 
 test.skip(process.platform !== "win32", "the app on Windows");
 
@@ -61,4 +66,32 @@ test("set up on this computer, the app runs quadit.exe as its server, signs its 
   // Quitting closed the server's input: it stops on its own, a moment later.
   expect(origin).not.toBe("");
   await expect.poll(() => answers(origin), { timeout: 15_000 }).toBe(false);
+});
+
+test("the agents on this computer, set up from the card, work a task with the stand-in program", async ({ run }) => {
+  test.skip(
+    process.env.QUADIT_DESKTOP_STANDIN_ON_PATH !== "1",
+    "the stand-in programs on the registry's PATH: desktop-ci puts them there",
+  );
+  test.setTimeout(180_000);
+  const final = "Read the readme and found nothing to change.";
+  const env = windowsEnv(run);
+  const scripts = join(env.USERPROFILE ?? "", "scripts.json");
+  doneScripts(scripts, final);
+  const { project, key } = await newTask(run, "Look over the readme");
+  const desktop = await Desktop.launch(mkdtempSync(join(tmpdir(), "quadit-desktop-app-")), run, [], {
+    env: { ...env, FAKEAGENT_SCRIPTS: scripts },
+  });
+  try {
+    await desktop.addServer(run.server);
+    const card = await setUpFromCard(desktop, await desktop.signedIn(run.server));
+    await chooseFolder(desktop, card, project, projectFolder("game"));
+    await quadit(run, ["do", "task.update", JSON.stringify({ id: key, assignee: `@${AGENT.handle}` })]);
+    await expect
+      .poll(async () => (await quadit(run, ["--json", "show", key])).includes(final), { timeout: 90_000 })
+      .toBe(true);
+    await screen(await desktop.pageOf(run.server), "windows-02-agents-on-this-computer.png");
+  } finally {
+    await desktop.close();
+  }
 });

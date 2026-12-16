@@ -131,6 +131,13 @@ export class Desktop {
     }, index);
   }
 
+  /** Has the app's next folder dialog answered with `folder`, as a person choosing it there. */
+  async chooseNextFolder(folder: string) {
+    await this.app.evaluate((_electron, chosen) => {
+      (globalThis as unknown as { e2e: { folders: string[] } }).e2e.folders.push(chosen);
+    }, folder);
+  }
+
   /** Hands the app a quadit:// link the way macOS does. */
   async openLink(url: string) {
     await this.app.evaluate(({ app }, link) => app.emit("open-url", { preventDefault() {} }, link), url);
