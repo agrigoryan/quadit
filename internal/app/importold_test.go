@@ -135,7 +135,7 @@ func TestImportOldBringsItAndOnlyOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, printed, said := importOld(t, "--data", data, oldBackup)
-	if code != 0 || !strings.Contains(printed, "games: members 4") || !strings.Contains(printed, "Imported.") {
+	if code != 0 || !strings.Contains(printed, "games: members 5") || !strings.Contains(printed, "Imported.") {
 		t.Fatalf("exit %d: %s%s", code, printed, said)
 	}
 	st, _, err := (&Options{Data: data}).Open(ctx)
@@ -161,7 +161,7 @@ func TestImportOldBringsItAndOnlyOnce(t *testing.T) {
 
 	t.Run("a workspace the backup does not have", func(t *testing.T) {
 		code, _, said := importOld(t, oldBackup, "--workspace", "games", "--workspace", "films", "--data", t.TempDir())
-		if code != 1 || !strings.Contains(said, `"films" (its workspaces in use are games, music;`) || !strings.Contains(said, "nothing was imported") {
+		if code != 1 || !strings.Contains(said, `"films" (its workspaces in use are games, music, arcade;`) || !strings.Contains(said, "nothing was imported") {
 			t.Fatalf("exit %d: %s", code, said)
 		}
 	})

@@ -156,3 +156,20 @@ func rowOf(t *testing.T, raw []byte, table, col string, value any) M {
 	t.Fatalf("no row of %s with %s %v", table, col, value)
 	return nil
 }
+
+// rowsWhere are the rows of a table whose col is value.
+func rowsWhere(t *testing.T, raw []byte, table, col string, value any) []M {
+	t.Helper()
+	ms, _ := unpack(t, raw)
+	var out []M
+	for _, mb := range ms {
+		if mb.name == "db/"+table+".jsonl" {
+			for _, row := range rowsIn(t, mb) {
+				if row[col] == value {
+					out = append(out, row)
+				}
+			}
+		}
+	}
+	return out
+}

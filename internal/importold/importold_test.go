@@ -428,7 +428,7 @@ func TestReadingWritesNothing(t *testing.T) {
 		t.Fatalf("reading wrote: %v", err)
 	}
 	read := im.Report()
-	if read.Rows["games"]["tasks"] == 0 || read.Password != 3 {
+	if read.Rows["games"]["tasks"] == 0 || read.Password != 5 {
 		t.Errorf("the report: %+v", read)
 	}
 	files, _ := blob.NewDisk(t.TempDir())
@@ -497,8 +497,15 @@ func TestASettingTurnedOffComesTurnedOff(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		ctx := context.Background()
 		archive, sealer := oldArchive(t)
+		// The fixture turned passkeys off; the others are turned off here.
+		if v := rowOf(t, archive, "settings", "name", "auth.passkeys")["value"]; v != false {
+			t.Fatalf("auth.passkeys in the fixture: %v", v)
+		}
 		archive = edited(t, archive, map[string]func([]M) []M{"settings": func(rows []M) []M {
 			for name, value := range off {
+				if name == "auth.passkeys" {
+					continue
+				}
 				var v any
 				json.Unmarshal([]byte(value), &v)
 				rows = append(rows, M{"name": name, "value": v, "updated_at": float64(1)})
@@ -784,46 +791,52 @@ func (u *unreadableAfter) Restore(ctx context.Context, fn func(store.Loader) err
 }
 
 // TestAWorkspaceInTheTrashWhoseSlugWasTakenComesToo: a workspace deleted
-// and its slug used again by a new one: both come, chosen by id, and the
-// report names the one in the trash; --workspace names the one in use.
+// and its slug used again by a new one (Arcade, in the fixture): both
+// come, chosen by id, and the report names the one in the trash;
+// --workspace names the one in use.
 func TestAWorkspaceInTheTrashWhoseSlugWasTakenComesToo(t *testing.T) {
 	ctx := context.Background()
 	archive, sealer := oldArchive(t)
-	games := rowOf(t, archive, "workspaces", "slug", "games")
-	old := id.New()
-	archive = edited(t, archive, map[string]func([]M) []M{
-		"workspaces": func(rows []M) []M {
-			return append([]M{{"id": old, "slug": "games", "name": "Old games", "seq": float64(3), "dispatched_seq": float64(3),
-				"created_at": games["created_at"], "updated_at": games["created_at"], "deleted_at": games["created_at"]}}, rows...)
-		},
-		"projects": func(rows []M) []M {
-			return append(rows, M{"id": id.New(), "workspace_id": old, "key": "OLD", "name": "Old project", "rank": "a", "created_at": games["created_at"],
-				"created_by": rows[0]["created_by"], "updated_seq": float64(1)})
-		},
-	})
+	var live, trashed M
+	for _, mb := range func() []member { ms, _ := unpack(t, archive); return ms }() {
+		if mb.name != "db/workspaces.jsonl" {
+			continue
+		}
+		for _, row := range rowsIn(t, mb) {
+			switch {
+			case row["slug"] == "arcade" && row["deleted_at"] == nil:
+				live = row
+			case row["slug"] == "arcade":
+				trashed = row
+			}
+		}
+	}
+	if live == nil || trashed == nil {
+		t.Fatal("the fixture has no Arcade in the trash and in use")
+	}
 	files, _ := blob.NewDisk(t.TempDir())
 	st := testdb.SQLite(t)
 	report := importInto(t, st, files, sealer, archive)
-	if n, _ := st.Count(ctx, "workspaces", store.Eq("slug", "games")); n != 2 {
-		t.Fatalf("%d workspaces named games", n)
+	if n, _ := st.Count(ctx, "workspaces", store.Eq("slug", "arcade")); n != 2 {
+		t.Fatalf("%d workspaces named arcade", n)
 	}
-	var trashed core.Workspace
-	if err := st.Get(ctx, &trashed, store.Eq("id", old)); err != nil || trashed.DeletedAt == 0 {
-		t.Fatalf("the one in the trash: %+v, %v", trashed, err)
+	var got core.Workspace
+	if err := st.Get(ctx, &got, store.Eq("id", trashed["id"])); err != nil || got.DeletedAt == 0 {
+		t.Fatalf("the one in the trash: %+v, %v", got, err)
 	}
-	if !slices.Equal(report.SlugTaken, []string{"games (in the trash)"}) || report.Rows["games (in the trash)"]["projects"] != 1 {
+	if !slices.Equal(report.SlugTaken, []string{"arcade (in the trash)"}) || report.Rows["arcade (in the trash)"]["projects"] != 1 {
 		t.Errorf("the report: %v, %v", report.SlugTaken, report.Rows)
 	}
-	if !strings.Contains(report.String(), "come too, still in the trash: games (in the trash)") {
+	if !strings.Contains(report.String(), "come too, still in the trash: arcade (in the trash)") {
 		t.Errorf("the report does not name it:\n%s", report)
 	}
 
 	one := testdb.SQLite(t)
 	other, _ := blob.NewDisk(t.TempDir())
-	importInto(t, one, other, sealer, archive, "games")
+	importInto(t, one, other, sealer, archive, "arcade")
 	var wss []core.Workspace
-	if err := one.List(ctx, &wss, store.Q{}); err != nil || len(wss) != 1 || wss[0].ID != games["id"] {
-		t.Fatalf("--workspace games brought %+v, %v", wss, err)
+	if err := one.List(ctx, &wss, store.Q{}); err != nil || len(wss) != 1 || wss[0].ID != live["id"] {
+		t.Fatalf("--workspace arcade brought %+v, %v", wss, err)
 	}
 }
 
@@ -834,22 +847,21 @@ func TestAWorkspaceInTheTrashWhoseSlugWasTakenComesToo(t *testing.T) {
 func TestEveryoneComesWhenAllWorkspacesDo(t *testing.T) {
 	ctx := context.Background()
 	archive, sealer := oldArchive(t)
-	ada := rowOf(t, archive, "users", "email", "ada@example.com")
-	dee := id.New()
-	archive = edited(t, archive, map[string]func([]M) []M{"users": func(rows []M) []M {
-		return append(rows, M{"id": dee, "kind": "person", "name": "Dee", "email": "dee@example.com", "password_hash": ada["password_hash"], "created_at": ada["created_at"]})
-	}})
+	eve := rowOf(t, archive, "users", "email", "eve@example.com")["id"]
+	if n := len(rowsWhere(t, archive, "members", "user_id", eve)); n != 0 {
+		t.Fatalf("Eve is a member of %d workspaces in the fixture", n)
+	}
 	st := testdb.SQLite(t)
 	files, _ := blob.NewDisk(t.TempDir())
 	importInto(t, st, files, sealer, archive)
-	if dee := get[core.User](t, st, store.Eq("id", dee)); dee.PasswordHash == "" || dee.DisabledAt != 0 {
-		t.Errorf("Dee came without her password or disabled: %+v", dee)
+	if eve := get[core.User](t, st, store.Eq("id", eve)); eve.PasswordHash == "" || eve.DisabledAt != 0 {
+		t.Errorf("Eve came without her password or turned off: %+v", eve)
 	}
 
 	one := testdb.SQLite(t)
 	other, _ := blob.NewDisk(t.TempDir())
 	importInto(t, one, other, sealer, archive, "games")
-	if n, _ := one.Count(ctx, "users", store.Eq("id", dee)); n != 0 {
+	if n, _ := one.Count(ctx, "users", store.Eq("id", eve)); n != 0 {
 		t.Error("with --workspace games, a person in no workspace came")
 	}
 }
@@ -862,39 +874,48 @@ func TestSomeoneNoLongerAMemberComesUnableToSignIn(t *testing.T) {
 	ctx := context.Background()
 	archive, sealer := oldArchive(t)
 	games := rowOf(t, archive, "workspaces", "slug", "games")
-	cy := rowOf(t, archive, "users", "email", "cy@example.com")
+	// Dee was removed from Games in the fixture; she is given here what
+	// the old API cannot make offline: a connected account and a passkey.
+	dee := rowOf(t, archive, "users", "email", "dee@example.com")
+	if m := rowOf(t, archive, "members", "user_id", dee["id"].(string)); m["removed_at"] == nil {
+		t.Fatalf("Dee is still a member in the fixture: %v", m)
+	}
 	archive = edited(t, archive, map[string]func([]M) []M{
-		"members": func(rows []M) []M {
-			return append(rows, M{"workspace_id": games["id"], "user_id": cy["id"], "kind": "person", "handle": "cy", "name": "Cy", "role": "member",
-				"tint": float64(9), "created_at": games["created_at"], "removed_at": games["created_at"]})
-		},
 		"identities": func(rows []M) []M {
-			return append(rows, M{"id": id.New(), "user_id": cy["id"], "provider": "github", "subject": "42", "created_at": games["created_at"]})
+			return append(rows, M{"id": id.New(), "user_id": dee["id"], "provider": "github", "subject": "42", "created_at": games["created_at"]})
 		},
 		"passkeys": func(rows []M) []M {
-			return append(rows, M{"id": id.New(), "user_id": cy["id"], "name": "laptop", "credential_id": "k1", "credential": M{"id": "k1"}, "created_at": games["created_at"]})
+			return append(rows, M{"id": id.New(), "user_id": dee["id"], "name": "laptop", "credential_id": "k1", "credential": M{"id": "k1"}, "created_at": games["created_at"]})
 		},
 	})
 	st := testdb.SQLite(t)
 	files, _ := blob.NewDisk(t.TempDir())
 	report := importInto(t, st, files, sealer, archive, "games")
-	got := get[core.User](t, st, store.Eq("id", cy["id"]))
+	got := get[core.User](t, st, store.Eq("id", dee["id"]))
 	if got.PasswordHash != "" || got.TOTPSecret != "" || got.DisabledAt == 0 {
-		t.Errorf("Cy can sign in: %+v", got)
+		t.Errorf("Dee can sign in: %+v", got)
 	}
 	for _, table := range []string{"identities", "passkeys", "recovery_codes"} {
-		if n, _ := st.Count(ctx, table, store.Eq("user_id", cy["id"])); n != 0 {
-			t.Errorf("%d %s of Cy came", n, table)
+		if n, _ := st.Count(ctx, table, store.Eq("user_id", dee["id"])); n != 0 {
+			t.Errorf("%d %s of Dee came", n, table)
 		}
 	}
-	if m := get[core.Member](t, st.In(games["id"].(string)), store.Eq("user_id", cy["id"])); m.RemovedAt == 0 {
-		t.Error("Cy's membership is no longer ended")
+	if m := get[core.Member](t, st.In(games["id"].(string)), store.Eq("user_id", dee["id"])); m.RemovedAt == 0 {
+		t.Error("Dee's membership is no longer ended")
 	}
-	if !slices.Equal(report.HistoryOnly, []string{"Cy (cy@example.com)"}) || !strings.Contains(report.String(), "unable to sign in") {
+	if !slices.Equal(report.HistoryOnly, []string{"Dee (dee@example.com)"}) || !strings.Contains(report.String(), "unable to sign in") {
 		t.Errorf("the report: %v\n%s", report.HistoryOnly, report)
 	}
 	if report.Password != 2 {
-		t.Errorf("%d can sign in with a password", report.Password)
+		t.Errorf("%d have a password", report.Password)
+	}
+
+	// The whole backup brings her as she was, a person in no workspace.
+	whole := testdb.SQLite(t)
+	other, _ := blob.NewDisk(t.TempDir())
+	importInto(t, whole, other, sealer, archive)
+	if got := get[core.User](t, whole, store.Eq("id", dee["id"])); got.PasswordHash == "" || got.DisabledAt != 0 {
+		t.Errorf("with everything, Dee: %+v", got)
 	}
 }
 
@@ -938,7 +959,7 @@ func TestAHelpersOpenWorkIsLeftAsARemovalLeavesIt(t *testing.T) {
 	if d := get[core.Decision](t, db, store.Eq("id", question)); d.State != core.StateNotNeeded || !strings.Contains(d.OutcomeNote, "helper") {
 		t.Errorf("the question asked of the helper: %s, %q", d.State, d.OutcomeNote)
 	}
-	if !slices.Equal(report.HelperTasks, []string{"GS-1 (assigned to @artist-helper)", "GS-2 (waiting on @artist-helper)"}) {
+	if !slices.Equal(report.HelperTasks, []string{"GS-1 (assigned to @artist-helper)", "GS-2 (waiting on @artist-helper)", "SVA-6 (assigned to @artist-helper)"}) {
 		t.Errorf("the report: %v", report.HelperTasks)
 	}
 	if !slices.ContainsFunc(report.Approvals, func(s string) bool {
@@ -1016,33 +1037,26 @@ func TestSplitOffTheInstallsRecordStaysBehind(t *testing.T) {
 // was; one holding the resource at the backup comes let go of then.
 func TestClaimsOnResourcesComeAsTheirHistory(t *testing.T) {
 	archive, sealer := oldArchive(t)
-	games := rowOf(t, archive, "workspaces", "slug", "games")
-	artist := rowOf(t, archive, "members", "handle", "artist")["user_id"]
+	games := rowOf(t, archive, "workspaces", "slug", "games")["id"].(string)
+	artist := rowOf(t, archive, "members", "handle", "artist")["user_id"].(string)
+	bea := rowOf(t, archive, "users", "email", "bea@example.com")["id"].(string)
+	done, held := rowOf(t, archive, "resource_claims", "user_id", artist), rowOf(t, archive, "resource_claims", "user_id", bea)
+	if done["state"] != "released" || held["state"] != "holding" {
+		t.Fatalf("the fixture's claims: %v, %v", done, held)
+	}
 	_, m := unpack(t, archive)
-	res, done, held := id.New(), id.New(), id.New()
-	at := games["created_at"]
-	archive = edited(t, archive, map[string]func([]M) []M{
-		"resources": func(rows []M) []M {
-			return append(rows, M{"id": res, "workspace_id": games["id"], "name": "staging", "created_at": at, "updated_seq": float64(1)})
-		},
-		"resource_claims": func(rows []M) []M {
-			return append(rows,
-				M{"id": done, "workspace_id": games["id"], "resource_id": res, "user_id": artist, "note": "deploy", "state": "released", "requested_at": at, "acquired_at": at, "released_at": at},
-				M{"id": held, "workspace_id": games["id"], "resource_id": res, "user_id": artist, "state": "holding", "requested_at": at, "acquired_at": at, "lease_until": float64(9e12)})
-		},
-	})
 	st := testdb.SQLite(t)
 	files, _ := blob.NewDisk(t.TempDir())
 	report := importInto(t, st, files, sealer, archive)
-	db := st.In(games["id"].(string))
-	if c := get[core.ResourceClaim](t, db, store.Eq("id", done)); c.State != core.ClaimReleased || c.Note != "deploy" || c.ReleasedAt != int64(at.(float64)) {
+	db := st.In(games)
+	if c := get[core.ResourceClaim](t, db, store.Eq("id", done["id"])); c.State != core.ClaimReleased || c.Note != "deploy" || c.ReleasedAt != int64(done["released_at"].(float64)) {
 		t.Errorf("the claim let go of: %+v", c)
 	}
-	if c := get[core.ResourceClaim](t, db, store.Eq("id", held)); c.State != core.ClaimReleased || c.ReleasedAt != m.CreatedAt || c.LeaseUntil != 0 {
+	if c := get[core.ResourceClaim](t, db, store.Eq("id", held["id"])); c.State != core.ClaimReleased || c.ReleasedAt != m.CreatedAt || c.LeaseUntil != 0 || c.Note != "smoke test" {
 		t.Errorf("the claim held: %+v", c)
 	}
-	if report.ClaimsLetGo != 1 {
-		t.Errorf("the report: %d let go of", report.ClaimsLetGo)
+	if report.ClaimsLetGo != 1 || report.Rows["games"]["resources"] != 1 {
+		t.Errorf("the report: %d let go of, %d resources", report.ClaimsLetGo, report.Rows["games"]["resources"])
 	}
 }
 
@@ -1243,7 +1257,7 @@ func TestThePeopleAreCountedByWhatEachHas(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := im.Report()
-	if r.Password != 3 || r.Passkey != 0 || r.Neither != 0 || r.TwoStep != 1 || r.TurnedOff != 0 || r.NoAdminSignsIn {
+	if r.Password != 5 || r.Passkey != 0 || r.Neither != 0 || r.TwoStep != 1 || r.TurnedOff != 0 || r.NoAdminSignsIn {
 		t.Errorf("the counts: %+v", r)
 	}
 	if !strings.Contains(r.String(), "two-step sign-in 1") || strings.Contains(r.String(), "Warning: no administrator") {
@@ -1293,18 +1307,95 @@ func TestTheReportAccountsForWhatChanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := im.Report()
-	if !slices.Equal(r.PeopleLeft, []string{"Cy (cy@example.com)"}) || r.NotCarried["users"] != 1 {
+	if !slices.Equal(r.PeopleLeft, []string{"Cy (cy@example.com)", "Eve (eve@example.com)"}) || r.NotCarried["users"] != 2 {
 		t.Errorf("people left: %v, %d", r.PeopleLeft, r.NotCarried["users"])
 	}
-	if r.NotCarried["recovery_codes"] != 10 || r.NotCarried["secrets"] != 1 || r.NotCarried["sessions"] != 3 {
+	if r.NotCarried["recovery_codes"] != 10 || r.NotCarried["secrets"] != 1 || r.NotCarried["sessions"] != 4 {
 		t.Errorf("not carried: %v", r.NotCarried)
 	}
 	if !slices.Equal(r.LeasesLetGo, []string{"GS-1", "SVA-1"}) || r.UploadsRestart != 1 {
 		t.Errorf("leases %v, uploads %d", r.LeasesLetGo, r.UploadsRestart)
 	}
-	for _, want := range []string{"do not come: Cy (cy@example.com)", "lease come let go of: GS-1, SVA-1", "set back to their start: 1", "recovery_codes 10"} {
+	for _, want := range []string{"do not come: Cy (cy@example.com), Eve (eve@example.com)", "lease come let go of: GS-1, SVA-1", "set back to their start: 1", "recovery_codes 10"} {
 		if !strings.Contains(r.String(), want) {
 			t.Errorf("the report does not say %q:\n%s", want, r)
 		}
+	}
+}
+
+// TestEachTableTheFixtureHoldsComes: the fixture holds a row of each table
+// the old API made for it, and each comes: a milestone, a cycle, a page's
+// version, a saved view, a task's link, a reference, a template, a
+// preference, a rule, a resource and its claims, and the old key of a
+// moved task, which still finds it.
+func TestEachTableTheFixtureHoldsComes(t *testing.T) {
+	ctx := context.Background()
+	archive, sealer := oldArchive(t)
+	games := rowOf(t, archive, "workspaces", "slug", "games")["id"].(string)
+	st := testdb.SQLite(t)
+	files, _ := blob.NewDisk(t.TempDir())
+	importInto(t, st, files, sealer, archive)
+	for _, table := range []string{"milestones", "cycles", "doc_versions", "views", "task_links", "refs", "templates", "preferences", "rules",
+		"resources", "resource_claims", "task_keys"} {
+		held := len(rowsWhere(t, archive, table, "workspace_id", games))
+		if n, _ := st.In(games).Count(ctx, table); held == 0 || n != held {
+			t.Errorf("%s: the fixture holds %d, %d came", table, held, n)
+		}
+	}
+	base := serve(t, st, files, sealer)
+	ada, _ := signIn(t, base, "ada@example.com", "ada long password")
+	if out := ada.call("GET", "/api/v1/w/games/tasks/OPS-4", nil, http.StatusOK); !strings.Contains(out, `"title":"Laser sound"`) || !strings.Contains(out, `"key":"SVA-`) {
+		t.Errorf("the moved task's old key: %s", out)
+	}
+}
+
+// TestWhatTheOldAPICouldNotMakeOfflineComes: a page synced from a
+// repository, an integration, a passkey and a connected account, which
+// the fixture cannot make without the services they stand for, are given
+// to it here, and come as they were with the old install's secret.
+func TestWhatTheOldAPICouldNotMakeOfflineComes(t *testing.T) {
+	ctx := context.Background()
+	archive, sealer := oldArchive(t)
+	games := rowOf(t, archive, "workspaces", "slug", "games")
+	ada := rowOf(t, archive, "users", "email", "ada@example.com")["id"]
+	page := rowOf(t, archive, "docs", "title", "Boss design")["id"]
+	token, _ := sealer.Seal("ghp_token")
+	hook, _ := sealer.Seal("hook secret")
+	at, seq := games["created_at"], games["seq"]
+	source, integration := id.New(), id.New()
+	archive = edited(t, archive, map[string]func([]M) []M{
+		"doc_sources": func(rows []M) []M {
+			return append(rows, M{"id": source, "workspace_id": games["id"], "root_doc_id": page, "repo": "https://github.com/example/design", "branch": "main",
+				"authority": "repo", "write_mode": "pr", "created_by": ada, "set_by": ada, "created_at": at, "updated_seq": seq})
+		},
+		"integrations": func(rows []M) []M {
+			return append(rows, M{"id": integration, "workspace_id": games["id"], "kind": "github", "name": "repo", "config": M{"repo": "example/game"},
+				"secret": token, "hook_secret": hook, "active": true, "created_by": ada, "created_at": at, "updated_seq": seq})
+		},
+		"passkeys": func(rows []M) []M {
+			return append(rows, M{"id": id.New(), "user_id": ada, "name": "laptop", "credential_id": "k1", "credential": M{"id": "k1"}, "created_at": at})
+		},
+		"identities": func(rows []M) []M {
+			return append(rows, M{"id": id.New(), "user_id": ada, "provider": "github", "subject": "42", "email": "ada@example.com", "created_at": at})
+		},
+	})
+	st := testdb.SQLite(t)
+	files, _ := blob.NewDisk(t.TempDir())
+	report := importInto(t, st, files, sealer, archive)
+	db := st.In(games["id"].(string))
+	if s := get[core.DocSource](t, db, store.Eq("id", source)); s.Repo != "https://github.com/example/design" || s.RootDocID != page {
+		t.Errorf("the page's source: %+v", s)
+	}
+	in := get[core.Integration](t, db, store.Eq("id", integration))
+	if got, err := sealer.Open(in.Secret); err != nil || got != "ghp_token" || !in.Active {
+		t.Errorf("the integration: %+v, %q, %v", in, got, err)
+	}
+	for _, table := range []string{"passkeys", "identities"} {
+		if n, _ := st.Count(ctx, table, store.Eq("user_id", ada)); n != 1 {
+			t.Errorf("%d %s of Ada came", n, table)
+		}
+	}
+	if report.Passkey != 1 || report.Connected != 1 || len(report.LeftOut) != 0 {
+		t.Errorf("the report: passkeys %d, connected %d, left out %v", report.Passkey, report.Connected, report.LeftOut)
 	}
 }

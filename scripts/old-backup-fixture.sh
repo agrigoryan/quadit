@@ -92,7 +92,8 @@ rows=b"".join(b"\0"+bytes([200,60,40])*w for _ in range(h))
 sys.stdout.buffer.write(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",w,h,8,2,0,0,0))+chunk(b"IDAT",zlib.compress(rows))+chunk(b"IEND",b""))' >"$1"; }
 
 # People: the owner, who runs the install; Bea, a member of Games; Cy, a
-# member of Music only, which --workspace games leaves out.
+# member of Music only, which --workspace games leaves out (Dee and Eve
+# come at the end).
 curl -sf -c "$JAR" -H 'Content-Type: application/json' -X POST "$B/api/v1/auth/setup" \
 	-d '{"name":"Ada","email":"ada@example.com","password":"ada long password","workspace_name":"Games"}' >/dev/null
 api POST /api/v1/workspaces '{"name":"Music","slug":"music"}' >/dev/null
@@ -181,7 +182,8 @@ as "$ARTIST" games emoji add party "$WORK/party.png" >/dev/null 2>&1 || {
 	change games emoji.create "{\"name\":\"party\",\"file\":\"$FILE\"}"
 }
 change games secret.set '{"name":"DEPLOY_TOKEN","value":"s3cr3t","hosts":["api.example.com"]}'
-change games webhook.create '{"name":"Chat","url":"https://hooks.example.com/quadit","secret":"hook-s3cr3t","active":true}'
+# Its address does not resolve (.invalid): nothing is ever delivered.
+change games webhook.create '{"name":"Chat","url":"https://hooks.invalid/quadit","secret":"hook-s3cr3t","active":true}'
 
 # The trash: a task and a page.
 change games task.create '{"project":"OPS","title":"A mistake"}'
@@ -193,6 +195,45 @@ change games doc.delete "{\"id\":\"$GONE\"}"
 # Music: Cy's own task.
 change music project.create '{"key":"MUS","name":"Soundtrack"}'
 change music task.create '{"project":"MUS","title":"Boss theme"}'
+
+# One row of each table the old API makes that the lines above do not,
+# after them so that the keys above stay as they are.
+ADA=$(api GET /api/v1/auth/me | jq -r '.user.id // .id')
+change games milestone.create '{"epic":"Boss fight","name":"Alpha","target_on":"2027-01-15"}'
+change games cycle.create '{"project":"SVA","name":"Sprint 1","starts_on":"2026-12-01","ends_on":"2026-12-14"}'
+change games view.create '{"name":"Art board","project":"SVA","layout":"board","query":{}}'
+change games template.create '{"project":"SVA","name":"Bug","title":"Bug: ","description":"Steps to reproduce"}'
+change games preference.create '{"project":"SVA","body":"Bursts read better than rings at small sizes."}'
+change games rule.create "{\"name\":\"Tell Ada of new tasks\",\"match\":{\"event_types\":[\"task.created\"]},\"action\":{\"kind\":\"notify\",\"user_id\":\"$ADA\"}}"
+change games doc.snapshot "{\"doc\":\"$PAGE\",\"label\":\"First draft\"}"
+change games link.set '{"task":"SVA-1","kind":"url","url":"https://example.com/spec","title":"Spec"}'
+# A reference from one task's thread to another.
+as "$ARTIST" games comment SVA-1 "The timing waits on SVA-2." >/dev/null
+# A task moved to another project: its old key still finds it.
+change games task.create '{"project":"OPS","title":"Laser sound"}'
+change games task.move '{"id":"OPS-4","project":"SVA"}'
+# A resource: the agent held it and let it go; Bea holds it now.
+change games resource.create '{"name":"staging","description":"The staging server"}'
+as "$ARTIST" games do resource.acquire '{"resource":"staging","task":"SVA-1","note":"deploy"}' >/dev/null
+as "$ARTIST" games do resource.release '{"resource":"staging"}' >/dev/null
+bea POST /api/v1/w/games/changes "{\"id\":\"$(uuid)\",\"type\":\"resource.acquire\",\"args\":{\"resource\":\"staging\",\"note\":\"smoke test\"}}" >/dev/null
+# The helper's own open task.
+as "$ARTIST" games do task.create '{"project":"SVA","title":"Debris particles","assignee":"@artist-helper"}' >/dev/null
+# Dee, a member of Games no longer; Eve, who made an account and is in no
+# workspace.
+invite games dee@example.com "Dee" "dee long password"
+change games member.remove '{"id":"@dee"}'
+api PUT /api/v1/admin/settings/auth.registration 'true' >/dev/null
+curl -sf -H 'Content-Type: application/json' -X POST "$B/api/v1/auth/register" \
+	-d '{"name":"Eve","email":"eve@example.com","password":"eve long password"}' >/dev/null
+api PUT /api/v1/admin/settings/auth.registration 'false' >/dev/null
+# A setting turned off.
+api PUT /api/v1/admin/settings/auth.passkeys 'false' >/dev/null
+# A workspace in the trash whose slug a workspace took after it.
+api POST /api/v1/workspaces '{"name":"Arcade","slug":"arcade"}' >/dev/null
+change arcade project.create '{"key":"ARC","name":"Cabinet"}'
+change arcade workspace.delete '{"confirm":"arcade"}'
+api POST /api/v1/workspaces '{"name":"Arcade","slug":"arcade"}' >/dev/null
 
 stop
 old backup --data "$DATA" --out "$WORK/quadit-0.12.1.tar.gz" >/dev/null
