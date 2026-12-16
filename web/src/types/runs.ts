@@ -34,8 +34,6 @@ export type Run = {
   runner_id?: string;
   attempt: number;
   program?: string;
-  /** The program's own session id (a UUID): for display and for the line a person copies. */
-  program_session?: string;
   /** How many changes it made, its own reply apart. */
   changes: number;
   requested_at: number;
@@ -49,8 +47,6 @@ export type Run = {
   resets_at?: number;
   /** The name of the computer that took it. */
   machine_name?: string;
-  /** The folder's label ("~/devel/game"): the path stays on the computer. */
-  folder_label?: string;
   /** What it did, in order: {tool, text, at} as its computer recorded each step. */
   steps?: unknown[];
   /** How many of its oldest steps are no longer kept. */
