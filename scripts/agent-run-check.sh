@@ -179,6 +179,7 @@ logs() {
 	echo "  the runner:     $W/runner.log"
 	echo "  each run:       $settings/runner/logs"
 	echo "  the project:    $project"
+	echo "  the launches:   $W/launches.log"
 }
 trap 'stop_all' EXIT
 trap 'echo "interrupted" >&2; exit 130' INT
@@ -189,6 +190,46 @@ die() {
 	logs
 	exit 1
 }
+
+# The runner finds claude and codex on its PATH: there, first, are
+# wrappers of the check's that count the launches. The passive probes
+# (--version, --help, auth status, login status) pass straight through;
+# any other launch is counted in $W/launches, and the third of each
+# program is refused (exit 1, and a line in $W/launches.log): two
+# assignments never become more prompts, whatever retries, continuations
+# or work the agents make for each other.
+wrap=$W/wrap
+launches=$W/launches
+mkdir "$wrap" "$launches" || die "the wrappers' folders"
+for prog in claude codex; do
+	real=$(command -v "$prog")
+	case "$real" in
+	/*) ;;
+	*) die "$prog is not found at an absolute path ($real)" ;;
+	esac
+	{
+		printf '#!/usr/bin/env bash\n'
+		printf 'real=%q prog=%q count=%q log=%q\n' "$real" "$prog" "$launches" "$W/launches.log"
+		cat <<'WRAP'
+case "$#:${1:-}:${2:-}" in
+"1:--version:" | "1:--help:" | "2:auth:status" | "2:login:status") exec "$real" "$@" ;;
+esac
+n=1
+until mkdir "$count/$prog.$n" 2>/dev/null; do
+	n=$((n + 1))
+	[ "$n" -le 100 ] || break
+done
+if [ "$n" -ge 3 ]; then
+	printf '%s: launch %d of %s refused: two at most\n' "$(date '+%F %T')" "$n" "$prog" >>"$log"
+	echo "agent check: launch $n of $prog refused: two at most" >&2
+	exit 1
+fi
+printf '%s: launch %d of %s\n' "$(date '+%F %T')" "$n" "$prog" >>"$log"
+exec "$real" "$@"
+WRAP
+	} >"$wrap/$prog"
+	chmod 700 "$wrap/$prog"
+done
 
 # curl as this check calls it: none of the person's curl settings (-q),
 # no proxy, and every call bounded.
@@ -246,8 +287,8 @@ P "do" agent.create '{"name":"Codex check","handle":"codex-check","program":"cod
 printf '# Agent check\n' >"$project/README.md"
 
 printf '%s\n' "$token" | "$bin" login "$url" - >/dev/null || die "the login in $settings"
-"$bin" runner add CHK "$project" >"$W/runner-add.log" 2>&1 || die "quadit runner add: $(cat "$W/runner-add.log")"
-"$bin" runner serve --name "Agent check" >"$W/runner.log" 2>&1 &
+PATH="$wrap:$PATH" "$bin" runner add CHK "$project" >"$W/runner-add.log" 2>&1 || die "quadit runner add: $(cat "$W/runner-add.log")"
+PATH="$wrap:$PATH" "$bin" runner serve --name "Agent check" >"$W/runner.log" 2>&1 &
 runner=$!
 echo "quadit runner serve is serving $project"
 
