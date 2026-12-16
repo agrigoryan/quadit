@@ -610,13 +610,29 @@ func waitsFor(offers []offer, run core.Run, l look, st standing, asking bool, no
 }
 
 // RunsWaitFor says, of each requested run given, why no computer of its
-// person's has taken it yet at now (ms), by run id. It reads the same in
+// person's has taken it yet at now (ms), by run id. Only a run still
+// requested, and still of the project it was given in, when the reason is
+// worked out gets one: one claimed, ended or moved since it was read is
+// left out, never said to wait on what has changed. It reads the same in
 // any number of runs: a few reads in all.
 func RunsWaitFor(ctx context.Context, db store.DB, runs []core.Run, now int64) (map[string]WaitsFor, error) {
 	out := map[string]WaitsFor{}
-	var requested []core.Run
+	given := map[string]string{} // run id → its project as given
 	for _, run := range runs {
 		if run.State == core.RunRequested {
+			given[run.ID] = run.ProjectID
+		}
+	}
+	if len(given) == 0 {
+		return out, nil
+	}
+	fresh, err := store.ListIn[core.Run](ctx, db, "id", slices.Collect(maps.Keys(given)), store.Eq("state", core.RunRequested))
+	if err != nil {
+		return nil, err
+	}
+	var requested []core.Run
+	for _, run := range fresh {
+		if run.ProjectID == given[run.ID] {
 			requested = append(requested, run)
 		}
 	}

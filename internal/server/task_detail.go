@@ -247,7 +247,7 @@ func (s *Server) handleShowTask(x *c) error {
 		return x.events(eventPage{events: evs, seq: t.ActivitySeq})
 	}
 	if truthyParam(v, "raw") {
-		rows, err := x.taskRows(x.ctx(), t)
+		rows, err := x.checkedTaskRows(x.ctx(), t, x.r.PathValue("ref"))
 		if err != nil {
 			return err
 		}
@@ -264,6 +264,33 @@ func (s *Server) handleShowTask(x *c) error {
 		return x.text(titles.named(text))
 	}
 	return x.ok(detail)
+}
+
+// checkedTaskRows is taskRows for task t, found by ref, read so that what it
+// shows is of the project the viewer was let in by: the task's project is
+// read again once the rows are, and the read is made once more, the
+// viewer's access checked again, if the task moved meanwhile. A task that
+// moved during that read too is answered as not there.
+func (who *viewer) checkedTaskRows(ctx context.Context, t core.Task, ref string) (map[string]any, error) {
+	for again := false; ; again = true {
+		rows, err := who.taskRows(ctx, t)
+		if err != nil {
+			return nil, err
+		}
+		var now core.Task
+		if err := who.db.Get(ctx, &now, store.Eq("id", t.ID)); err != nil {
+			return nil, err
+		}
+		if now.ProjectID == t.ProjectID {
+			return rows, nil
+		}
+		if again {
+			return nil, errNotFound("task " + ref)
+		}
+		if t, err = who.taskByRef(ctx, ref); err != nil {
+			return nil, err
+		}
+	}
 }
 
 // taskRunsShown is how many of a task's ended runs its read shows, the

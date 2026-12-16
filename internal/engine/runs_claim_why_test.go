@@ -250,3 +250,28 @@ func TestWhyARunWaits(t *testing.T) {
 		}
 	})
 }
+
+// TestAReasonIsOnlyForARunStillQueued: a run read as requested, but claimed
+// before its reason is worked out, gets none: it is never said to wait on
+// the folder its own claim now works in.
+func TestAReasonIsOnlyForARunStillQueued(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		mia := w.person("mia")
+		w.do(mia, "task.create", M{"project": "SVA", "title": "Work"})
+		artist := w.agent("artist")
+		laptop := w.computer(mia, "SVA")
+		w.do(mia, "task.update", M{"id": "SVA-1", "assignee": "@artist"})
+		read := w.openRun(artist)
+		w.claim(laptop)
+		waits, err := engine.RunsWaitFor(w.ctx(), w.db(), []core.Run{read}, w.e.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, said := waits[read.ID]; said {
+			t.Fatalf("a run claimed since it was read waits for %+v", got)
+		}
+	})
+}
