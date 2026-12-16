@@ -214,7 +214,9 @@ func (s *Server) ownUpload(x *c, fid string) (core.File, bool, error) {
 	if err != nil || !there {
 		return had, false, err
 	}
-	if had.UploadedBy != x.member.UserID {
+	// One's own upload shown where the caller may not read (put there in a
+	// run for someone else) is told of no more than another's.
+	if had.UploadedBy != x.member.UserID || !x.canSeeFile(x.ctx(), had) {
 		return had, false, &engine.Error{Code: engine.CodeConflict, Message: "that file id is taken", Reason: engine.ReasonInUse}
 	}
 	return had, true, nil
@@ -338,8 +340,10 @@ func (s *Server) handleUploadFilePart(x *c) error {
 	if err := x.db.Get(ctx, &f, store.Eq("id", x.r.PathValue("id")), store.Live); err != nil {
 		return err
 	}
-	// Nothing of the file is answered to anyone but who started it.
-	if f.UploadedBy != x.member.UserID {
+	// Nothing of the file is answered to anyone but who started it, and to
+	// them only while they may see it (canSeeFile: not once it is shown
+	// where they may not read).
+	if f.UploadedBy != x.member.UserID || !x.canSeeFile(ctx, f) {
 		return errForbidden("only the one who started an upload can continue it")
 	}
 	if f.State != core.FileUploading {

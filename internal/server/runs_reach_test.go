@@ -476,3 +476,24 @@ func TestACursorMoveThatOutlivesItsRunIsRefused(t *testing.T) {
 		t.Fatalf("the cursor was moved: %+v %v", cursors, err)
 	}
 }
+
+// TestAnUploadShownWhereARunCannotReadIsNotItsToGoOn: a file the agent
+// uploaded in a run for the owner and put on a task of OPS is not told of
+// to the same agent's run for Bea, who may not read OPS: neither starting
+// it again under its id nor sending its next part answers its details.
+func TestAnUploadShownWhereARunCannotReadIsNotItsToGoOn(t *testing.T) {
+	t.Parallel()
+	f := newRunFixture(t)
+	s := f.s
+	fid := id.New()
+	s.call(t, nil, f.ownerToken, "POST", w+"/files?name=keys.txt&size=4&id="+fid, []byte("keys"), 201, nil)
+	s.change(t, nil, f.ownerToken, "attachment.add", M{"task": f.opsKey, "file": fid})
+	again := s.call(t, nil, f.beaToken, "POST", w+"/files?name=other.txt&size=4&id="+fid, []byte("more"), 409, nil)
+	if strings.Contains(again, "keys.txt") {
+		t.Fatalf("the file's details, to a run starting it again: %.300s", again)
+	}
+	status, body := s.send(t, nil, f.beaToken, "PATCH", w+"/files/"+fid+"?offset=4")
+	if status != 403 || strings.Contains(body, "keys.txt") {
+		t.Fatalf("the file's details, to a run sending its next part: %d %.300s", status, body)
+	}
+}
