@@ -67,3 +67,28 @@ func TestATokenIsMadeOnlyWithAuthorityHeldWhenItIsStored(t *testing.T) {
 		}
 	})
 }
+
+// TestATokenForAnAgentReachesNoFurtherThanItsMaker: an admin limited to
+// one project makes an agent's token that reaches that project alone,
+// whatever the agent itself may reach, and cannot name another project.
+func TestATokenForAnAgentReachesNoFurtherThanItsMaker(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		bea, _ := s.invitedPerson(t)
+		sva := s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})["ref"].(string)
+		s.change(t, s.owner, "", "project.create", M{"key": "OPS", "name": "Operations"})
+		s.change(t, s.owner, "", "member.update", M{"id": "@bea", "role": "admin", "scope": M{"projects": []string{"SVA"}}})
+		s.change(t, s.owner, "", "agent.create", M{"name": "Helper", "handle": "helper"})
+		s.call(t, bea, "", "POST", w+"/tokens", M{"user": "@helper", "projects": []string{"OPS"}}, 403, nil)
+		s.call(t, bea, "", "POST", w+"/tokens", M{"user": "@helper", "projects": []string{"SVA", "OPS"}}, 403, nil)
+		var made struct{ Token string }
+		s.call(t, bea, "", "POST", w+"/tokens", M{"user": "@helper"}, 201, &made)
+		var listed struct{ Tokens []struct{ Scopes string } }
+		s.call(t, s.owner, "", "GET", w+"/tokens", nil, 200, &listed)
+		if len(listed.Tokens) != 1 || listed.Tokens[0].Scopes != "project:"+sva {
+			t.Errorf("the token Bea made for @helper has %+v, want SVA alone (%s)", listed.Tokens, sva)
+		}
+		s.call(t, bea, "", "POST", w+"/tokens", M{"user": "@helper", "projects": []string{"SVA"}}, 201, nil)
+	})
+}

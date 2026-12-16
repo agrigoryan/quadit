@@ -60,7 +60,7 @@ func (s *Server) handleCreateToken(x *c) error {
 			return errForbidden("you may only read here, so a token you make for @%s is read-only: ask for read_only", m.Handle)
 		}
 	}
-	scopes, err := tokenScopes(x, resolver, b)
+	scopes, err := tokenScopes(x, resolver, b, m.UserID != x.member.UserID)
 	if err != nil {
 		return err
 	}
@@ -114,7 +114,7 @@ func (x *c) mayStillMakeToken(self, target core.Member, b tokenBody, scopes []st
 			return errForbidden("you may only read here, so a token you make for @%s is read-only: ask for read_only", target.Handle)
 		}
 	}
-	again, err := tokenScopes(&now, now.resolver(now.ctx()), b)
+	again, err := tokenScopes(&now, now.resolver(now.ctx()), b, target.UserID != self.UserID)
 	if err != nil {
 		return err
 	}
@@ -142,15 +142,25 @@ func mayMakeTokenFor(x *c, m core.Member) error {
 }
 
 // tokenScopes lists what a new token may do: read only, limited to
-// projects, given secrets. A token made with a token keeps its limits.
-func tokenScopes(x *c, resolver *engine.Resolver, b tokenBody) ([]string, error) {
+// projects, given secrets. A token made with a token keeps its limits, and
+// one made for another member (an agent) reaches no further than its maker
+// does: their membership's projects, narrowed by their credential's.
+func tokenScopes(x *c, resolver *engine.Resolver, b tokenBody, forOther bool) ([]string, error) {
 	var scopes []string
-	if b.ReadOnly || x.actor.ReadOnly {
+	var limit []string // the projects the token is held to; none: every one
+	readOnly := x.actor.ReadOnly
+	if x.token != nil {
+		limit = x.actor.Projects
+	}
+	if forOther {
+		reach := engine.Effective(x.member, x.actor)
+		limit, readOnly = reach.Projects, readOnly || reach.ReadOnly
+	}
+	if b.ReadOnly || readOnly {
 		scopes = append(scopes, "read")
 	}
-	// A token made with a token limited to some projects keeps that limit.
-	if len(b.Projects) == 0 && x.token != nil {
-		for _, p := range x.actor.Projects {
+	if len(b.Projects) == 0 {
+		for _, p := range limit {
 			scopes = append(scopes, "project:"+p)
 		}
 	}
@@ -168,8 +178,11 @@ func tokenScopes(x *c, resolver *engine.Resolver, b tokenBody) ([]string, error)
 		if err != nil {
 			return nil, err
 		}
-		if x.token != nil && len(x.actor.Projects) > 0 && !slices.Contains(x.actor.Projects, p.ID) {
-			return nil, errForbidden("this token does not reach project %s, so it cannot make one that does", p.Key)
+		if len(limit) > 0 && !slices.Contains(limit, p.ID) {
+			if !forOther {
+				return nil, errForbidden("this token does not reach project %s, so it cannot make one that does", p.Key)
+			}
+			return nil, errForbidden("you do not reach project %s, so a token you make cannot", p.Key)
 		}
 		scopes = append(scopes, "project:"+p.ID)
 	}
