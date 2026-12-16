@@ -93,7 +93,8 @@ var helpTopics = map[string]string{
                                standard input gives it as one JSON object {"computer": ID,
                                "name": NAME, "token": TOKEN}; the token is never an argument. A
                                setup of another server, workspace or computer is never replaced
-                               (quadit runner forget first); the same computer again is no error
+                               (quadit runner forget first); the same computer again is no error.
+                               Refused while a runner serves this computer (exit 3: stop it first)
   runner serve [--name NAME] [--stop-on-stdin-close]
                                serve until stopped (Ctrl-C): take the runs of agents you gave work,
                                start Claude Code or Codex for each in its project's folder, report

@@ -192,6 +192,14 @@ func TestAComputerIsSetUpByItsFirstFolderAndForgotten(t *testing.T) {
 	if code, out := quadit("runner", "forget"); code != exitAnotherServes || !strings.Contains(out, "another") {
 		t.Fatalf("forget while served (exit %d): %s", code, out)
 	}
+	// join neither: the runner serving holds the setup it would change.
+	var said bytes.Buffer
+	given := strings.NewReader(`{"computer":"0199cccc-0000-7000-8000-000000000001","name":"Test Mac","token":"qd_abcdefgh_0123456789abcdefghij0123456789abcdefghij"}`)
+	sentBefore := len(srv.sent())
+	if code := runnerCmd(context.Background(), []string{"join", srv.url, "--workspace", "acme"}, switches{}, given, &said, &said); code != exitAnotherServes ||
+		!strings.Contains(said.String(), "stop it first") || len(srv.sent()) != sentBefore {
+		t.Fatalf("join while served (exit %d): %s\n%v", code, said.String(), srv.sent()[sentBefore:])
+	}
 	held.Close()
 
 	// Removed by the project's id on both sides: a key renamed and reused

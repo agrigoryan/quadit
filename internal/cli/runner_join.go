@@ -138,6 +138,13 @@ func (rc *runnerCommand) join(server, slug string) error {
 		return err
 	}
 	defer held.Close()
+	// Not under a runner serving this computer: it holds the setup, its
+	// token and its machine, which join would change under it.
+	serving, err := agentrunner.HoldServe(rc.dir)
+	if err != nil {
+		return err
+	}
+	defer serving.Close()
 	s, err := rc.setup()
 	same := err == nil
 	switch {
