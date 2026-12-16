@@ -296,6 +296,12 @@ func takeServeLock(dir string) (*os.File, error) {
 // a runner serves. Closing the file lets one serve again.
 func HoldServe(dir string) (io.Closer, error) { return takeServeLock(dir) }
 
+// HoldSetupUntil is HoldSetup that gives up once ctx ends (a stop asked
+// while it waits).
+func HoldSetupUntil(ctx context.Context, dir string) (io.Closer, error) {
+	return holdSetupCtx(ctx, dir)
+}
+
 // setupWait is how long a command waits for another to be done with the
 // setup.
 const setupWait = time.Minute

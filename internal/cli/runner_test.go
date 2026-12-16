@@ -570,3 +570,33 @@ func TestJoinAgainRefusesAnotherWorkspaceUnderTheSameSlug(t *testing.T) {
 		t.Fatalf("the setup changed: %+v %v", after, err)
 	}
 }
+
+// The stop is listened for from the start: standard input ended while
+// serve still waits to set the computer up ends it then, with nothing
+// made.
+func TestServeStopsWhileItWaitsToSetTheComputerUp(t *testing.T) {
+	w := newToolWorld(t)
+	srv := newComputerServer(t)
+	writeJSON(t, w.base, map[string]string{"url": srv.url, "token": personToken})
+	if err := os.MkdirAll(testRunnerDir(t), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	held, err := agentrunner.HoldSetup(testRunnerDir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	done := make(chan int, 1)
+	var said bytes.Buffer
+	go func() {
+		done <- runnerCmd(context.Background(), []string{"serve", "--stop-on-stdin-close"}, switches{}, strings.NewReader(""), &said, &said)
+	}()
+	select {
+	case code := <-done:
+		if code != 0 || len(srv.sent()) != 0 {
+			t.Fatalf("serve stopped while it waited (exit %d): %s\n%v", code, said.String(), srv.sent())
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("serve did not stop while it waited for the setup")
+	}
+}

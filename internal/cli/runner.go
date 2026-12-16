@@ -210,7 +210,7 @@ func (rc *runnerCommand) person(workspace string) (*Client, error) {
 // person's login adds the computer (POST /runners) and its token is kept
 // here, then the computer registers, binding it to this machine.
 func (rc *runnerCommand) ensureSetup(name string) (agentrunner.Setup, error) {
-	held, err := agentrunner.HoldSetup(rc.dir)
+	held, err := agentrunner.HoldSetupUntil(rc.ctx, rc.dir)
 	if err != nil {
 		return agentrunner.Setup{}, err
 	}
@@ -365,15 +365,22 @@ func (rc *runnerCommand) serve(ctx context.Context, opts serveOpts) error {
 		signal.Ignore(syscall.SIGPIPE)
 		rc.out = &dropOnFail{w: rc.out}
 	}
-	if _, err := rc.ensureSetup(opts.name); err != nil {
-		return err
-	}
+	// The stop is listened for from the start: one asked while the
+	// computer is being set up (the person's login read, the computer made
+	// and registered) ends that too.
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if opts.stopOnStdinClose {
 		var closed context.CancelFunc
 		ctx, closed = untilEnd(ctx, rc.in)
 		defer closed()
+	}
+	rc.ctx = ctx
+	if _, err := rc.ensureSetup(opts.name); err != nil {
+		if ctx.Err() != nil {
+			return nil // stopped while it was set up: nothing to finish
+		}
+		return err
 	}
 	// The login is the setup's that Serve reads under its lock: never an
 	// older one read here.
