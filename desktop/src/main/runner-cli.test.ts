@@ -53,12 +53,12 @@ describe("RunnerCli", () => {
   it("runs the bundled quadit with none of the app's QUADIT_ settings, in the default settings folder; the login shell's PATH only for what finds programs", async () => {
     const { cli, ran, spawned } = cliAnswering({ stdout: JSON.stringify({ version: "1", setup: null, programs: [] }) });
     await cli.status({ probe: true });
-    await cli.serve(7);
+    await cli.serve("r1", 7);
     for (const run of [...ran, ...spawned]) {
       expect(run.binary).toBe("/Applications/Quadit.app/bin/quadit");
       expect(run.env).toEqual({ PATH: "/opt/homebrew/bin:/usr/bin:/bin", HOME: "/home/ann" });
     }
-    expect(spawned[0]?.args).toEqual(["runner", "serve", "--stop-on-stdin-close"]);
+    expect(spawned[0]?.args).toEqual(["runner", "--computer", "r1", "serve", "--stop-on-stdin-close"]);
     // Its output straight to the log: no pipe the app must keep reading.
     expect(spawned[0]?.stdio).toEqual(["pipe", 7, 7]);
   });
@@ -76,7 +76,7 @@ describe("RunnerCli", () => {
   it("gives what the command said when it refuses, and throws with it when status cannot be read", async () => {
     const said = "the folder must be one of your own, not /private/tmp";
     const { cli } = cliAnswering({ code: 1, stderr: `${said}\n` });
-    expect(await cli.add("SVA", "/private/tmp/x")).toEqual({ ok: false, code: 1, words: said });
+    expect(await cli.add("r1", "SVA", "/private/tmp/x")).toEqual({ ok: false, code: 1, words: said });
     await expect(cli.status()).rejects.toThrow(said);
     const { cli: garbled } = cliAnswering({ stdout: "not json" });
     await expect(garbled.status()).rejects.toThrow("cannot read");
@@ -98,30 +98,30 @@ describe("RunnerCli", () => {
     const { cli, ran, shells } = cliAnswering({ stdout: JSON.stringify({ version: "1", setup: null, programs: [] }) });
     await cli.status();
     await cli.join("https://quadit.example", "acme", { computer: "r1", name: "Studio", token: TOKEN });
-    await cli.add("SVA", "/Users/ann/game");
-    await cli.remove("p1");
-    await cli.forget();
+    await cli.add("r1", "SVA", "/Users/ann/game");
+    await cli.remove("r1", "p1");
+    await cli.forget("r1");
     expect(shells).toEqual([]);
     for (const run of ran) expect(run.env).toEqual({ PATH: "/usr/bin", HOME: "/home/ann" });
     await cli.status({ probe: true });
-    await cli.serve(7);
+    await cli.serve("r1", 7);
     await cli.status({ probe: true });
     expect(shells).toHaveLength(1);
     await cli.status({ probe: true, again: true });
     expect(shells).toHaveLength(2);
   });
 
-  it("adds, removes and forgets with their own arguments", async () => {
+  it("adds, removes, forgets and serves as the computer the app means only: the quadit command refuses another setup", async () => {
     const { cli, ran } = cliAnswering();
-    await cli.add("SVA", "/Users/ann/game");
-    await cli.remove("p1");
-    await cli.forget();
-    await cli.forget({ local: true });
+    await cli.add("r1", "SVA", "/Users/ann/game");
+    await cli.remove("r1", "p1");
+    await cli.forget("r1");
+    await cli.forget("r1", { local: true });
     expect(ran.map((run) => run.args)).toEqual([
-      ["runner", "add", "SVA", "/Users/ann/game"],
-      ["runner", "remove", "p1"],
-      ["runner", "forget"],
-      ["runner", "forget", "--local"],
+      ["runner", "--computer", "r1", "add", "SVA", "/Users/ann/game"],
+      ["runner", "--computer", "r1", "remove", "p1"],
+      ["runner", "--computer", "r1", "forget"],
+      ["runner", "--computer", "r1", "forget", "--local"],
     ]);
   });
 

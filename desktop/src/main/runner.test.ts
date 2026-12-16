@@ -24,6 +24,8 @@ function setUp({ on = false, obeys = true, setUp = true }: { on?: boolean; obeys
   const clock = new FakeClock();
   const children: FakeChild[] = [];
   const said: string[] = [];
+  /** The computer each command was held to. */
+  const guards: string[] = [];
   /** What the app wrote to the runner's log in its own words. */
   const logged: string[] = [];
   let status = detail({ setup: setUp ? SETUP : null });
@@ -32,7 +34,8 @@ function setUp({ on = false, obeys = true, setUp = true }: { on?: boolean; obeys
     say: (line) => logged.push(line),
     cli: {
       status: async () => status,
-      serve: async () => {
+      serve: async (computer) => {
+        guards.push(computer);
         said.push("serve");
         const child = new FakeChild(obeys);
         children.push(child);
@@ -43,7 +46,8 @@ function setUp({ on = false, obeys = true, setUp = true }: { on?: boolean; obeys
         if (answers.join.ok) status = detail();
         return answers.join;
       },
-      forget: async (options) => {
+      forget: async (computer, options) => {
+        guards.push(computer);
         said.push(options?.local ? "forget --local" : "forget");
         if (answers.forget.ok) status = detail({ setup: null });
         return answers.forget;
@@ -60,6 +64,7 @@ function setUp({ on = false, obeys = true, setUp = true }: { on?: boolean; obeys
     clock,
     children,
     said,
+    guards,
     logged,
     states,
     answers,
@@ -262,14 +267,16 @@ describe("Runner", () => {
   it("sets the computer up with join and serves it; forgetting first, here or everywhere, when asked", async () => {
     const made = setUp({ setUp: false });
     const computer = { computer: "r1", name: "Studio", token: "qd_secret" };
-    expect(await made.runner.setUp("https://quadit.example", "acme", computer, { forgetFirst: "no" })).toEqual({
+    expect(await made.runner.setUp("https://quadit.example", "acme", computer)).toEqual({
       ok: true,
     });
     await made.clock.advance(2_000);
     expect(made.said).toEqual([`join https://quadit.example acme ${JSON.stringify(computer)}`, "serve"]);
     expect(made.runner.view().state).toBe("serving");
 
-    await made.runner.setUp("https://quadit.example", "other", computer, { forgetFirst: "here" });
+    await made.runner.setUp("https://quadit.example", "other", computer, {
+      replacing: { computer: "r1", local: true },
+    });
     expect(made.said.slice(2, 4)).toEqual([
       "forget --local",
       `join https://quadit.example other ${JSON.stringify(computer)}`,
@@ -283,14 +290,15 @@ describe("Runner", () => {
     const made = setUp();
     await serving(made);
     made.answers.forget = { ok: false, code: 5, words: "quadit.example cannot be reached: nothing was removed" };
-    expect(await made.runner.forget()).toEqual(made.answers.forget);
+    expect(await made.runner.forget("r1")).toEqual(made.answers.forget);
     expect(made.children[0]?.told).toEqual(["input closed"]);
     await made.clock.advance(2_000);
     expect(made.runner.view().state).toBe("serving");
     expect(made.settings().runnerOn).toBe(true);
 
     made.answers.forget = { ok: true };
-    expect(await made.runner.forget({ local: true })).toEqual({ ok: true });
+    expect(await made.runner.forget("r1", { local: true })).toEqual({ ok: true });
+    expect(made.guards).toEqual(["r1", "r1", "r1", "r1"]);
     expect(made.said.at(-1)).toBe("forget --local");
     expect(made.runner.view()).toEqual({ state: "off", setup: null });
     expect(made.settings().runnerOn).toBe(false);

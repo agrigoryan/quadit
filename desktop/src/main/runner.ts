@@ -125,18 +125,18 @@ export class Runner {
   /**
    * Sets this computer up as `computer`, which `server` made in the
    * workspace `workspace` (quadit runner join), and turns it on. With
-   * `forgetFirst`, the setup it has is forgotten first: "everywhere" (of
-   * another workspace: on its server too) or "here" (removed on its server
-   * already). The token is handed on, never kept.
+   * `replacing`, the setup it has (that computer) is forgotten first: on
+   * its server too (of another workspace), or here only (`local`: removed
+   * on its server already). The token is handed on, never kept.
    */
   async setUp(
     server: string,
     workspace: string,
     computer: { computer: string; name: string; token: string },
-    { forgetFirst }: { forgetFirst: "no" | "everywhere" | "here" },
+    { replacing }: { replacing?: { computer: string; local: boolean } } = {},
   ): Promise<Done> {
-    if (forgetFirst !== "no") {
-      const forgotten = await this.forget({ local: forgetFirst === "here" });
+    if (replacing) {
+      const forgotten = await this.forget(replacing.computer, { local: replacing.local });
       if (!forgotten.ok) return forgotten;
     }
     // A join is refused while a runner serves this computer.
@@ -147,14 +147,15 @@ export class Runner {
   }
 
   /**
-   * Stops the runner and forgets this computer (quadit runner forget): on
-   * its server, then here; with `local`, here only. Refused (the server
-   * cannot be reached, say), the runner is as it was.
+   * Stops the runner and forgets this computer, the computer `computer`
+   * only (quadit runner forget): on its server, then here; with `local`,
+   * here only. Refused (the server cannot be reached, say), the runner is
+   * as it was.
    */
-  async forget({ local = false } = {}): Promise<Done> {
+  async forget(computer: string, { local = false } = {}): Promise<Done> {
     const wasOn = this.parts.settings.get().runnerOn;
     await this.turnOff();
-    const done = await this.parts.cli.forget({ local });
+    const done = await this.parts.cli.forget(computer, { local });
     if (!done.ok) {
       if (wasOn) this.turnOn();
       return done;
@@ -229,7 +230,7 @@ export class Runner {
       }
       const log = openLog(logFile);
       try {
-        child = await cli.serve(log);
+        child = await cli.serve(setup.computer.id, log);
       } finally {
         closeSync(log); // the runner has its own copy
       }

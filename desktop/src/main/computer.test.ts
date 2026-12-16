@@ -35,15 +35,20 @@ function detail(setup: ComputerDetail["setup"], extra: Partial<ComputerDetail> =
  */
 function setUp(setup: ComputerDetail["setup"] = null) {
   let status: ComputerDetail | Error = detail(setup);
+  /** What status says from its next read on, once read once more. */
+  let after: ComputerDetail | null = null;
   let view: RunnerView = { state: "off", setup };
   let settings = { agentsAllowed: [] as string[] } as AppSettings;
   const did: string[] = [];
+  /** The computer each command was held to. */
+  const guards: string[] = [];
   const questions: Question[] = [];
   const answers = {
     agree: true,
     folder: "/Users/ann/game" as string | null,
     add: { ok: true } as Done,
     forget: { ok: true } as Done,
+    remove: { ok: true } as Done,
     /** What the folder dialog waits for before it answers: the person choosing. */
     choosing: Promise.resolve(),
   };
@@ -52,26 +57,36 @@ function setUp(setup: ComputerDetail["setup"] = null) {
       available: true,
       status: async (options) => {
         if (options?.probe) did.push("probe");
-        if (status instanceof Error) throw status;
-        return status;
+        const now = status;
+        if (after) {
+          status = after;
+          after = null;
+        }
+        if (now instanceof Error) throw now;
+        return now;
       },
-      add: async (project, folder) => {
+      add: async (computer, project, folder) => {
+        guards.push(computer);
         did.push(`add ${project} ${folder}`);
         return answers.add;
       },
-      remove: async (project) => {
+      remove: async (computer, project) => {
+        guards.push(computer);
         did.push(`remove ${project}`);
-        return { ok: true };
+        return answers.remove;
       },
     },
     runner: {
       view: () => view,
-      setUp: async (server, workspace, given, { forgetFirst }) => {
+      setUp: async (server, workspace, given, { replacing } = {}) => {
+        if (replacing) guards.push(replacing.computer);
+        const forgetFirst = replacing ? (replacing.local ? "here" : "everywhere") : "no";
         did.push(`setUp ${server} ${workspace} ${given.computer} ${given.name} forget:${forgetFirst}`);
         status = detail(setupFor(server, workspace, "New"));
         return { ok: true };
       },
-      forget: async (options) => {
+      forget: async (computer, options) => {
+        guards.push(computer);
         did.push(options?.local ? "forget --local" : "forget");
         return answers.forget;
       },
@@ -96,10 +111,12 @@ function setUp(setup: ComputerDetail["setup"] = null) {
   return {
     computer,
     did,
+    guards,
     questions,
     answers,
     settings: () => settings,
     setStatus: (next: ComputerDetail | Error) => (status = next),
+    setStatusAfter: (next: ComputerDetail) => (after = next),
     setView: (next: Partial<RunnerView>) => (view = { ...view, ...next }),
   };
 }
@@ -337,6 +354,28 @@ describe("Computer, what it does for its own page", () => {
     ] as ComputerRequest[])
       await made.computer.handle(A, "page", request);
     expect(made.did).toEqual(["remove p1", "turnOn", "turnOff", "forget --local", "showLog"]);
+    // Each held to the computer the setup was just read as.
+    expect(made.guards).toEqual(["r1", "r1"]);
+  });
+
+  it("holds every command to the computer it means: refused as another (set up again in a terminal), it says so, and gives no words", async () => {
+    const made = setUp(setupFor(A.origin, "acme", "Acme"));
+    // The command refuses (exit 1) because the setup on disk changed under it.
+    made.answers.add = { ok: false, code: 1, words: "this computer is set up as r7, not r1" };
+    made.answers.remove = { ok: false, code: 1, words: "this computer is set up as r7, not r1" };
+    made.answers.forget = { ok: false, code: 1, words: "this computer is set up as r7, not r1" };
+    const replaced = { ...setupFor(A.origin, "acme", "Acme"), computer: { id: "r7", name: "Studio" } };
+    const requests: ComputerRequest[] = [
+      { kind: "pickFolder", workspace: "id-acme", project: "SVA" },
+      { kind: "removeFolder", workspace: "id-acme", project_id: "p1" },
+      { kind: "forget", workspace: "id-acme" },
+    ];
+    for (const request of requests) {
+      made.setStatus(detail(setupFor(A.origin, "acme", "Acme")));
+      made.setStatusAfter(detail(replaced));
+      expect(await made.computer.handle(A, "page", request)).toEqual({ ok: false, failure: "not_this_setup" });
+    }
+    expect(made.guards).toEqual(["r1", "r1", "r1"]);
   });
 
   it("says a computer the app does not serve, while a runner does, is served elsewhere (a terminal)", async () => {

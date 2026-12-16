@@ -126,36 +126,42 @@ export class RunnerCli {
     return this.change(["runner", "join", server, `--workspace=${workspace}`], JSON.stringify(computer));
   }
 
-  /** Ties `folder` to the project `project` (its key): `quadit runner add`, which checks the folder by its rules. */
-  add(project: string, folder: string): Promise<Done> {
-    return this.change(["runner", "add", project, folder]);
+  /**
+   * Ties `folder` to the project `project` (its key): `quadit runner add`,
+   * which checks the folder by its rules; as the computer `computer` only
+   * (guarded, below).
+   */
+  add(computer: string, project: string, folder: string): Promise<Done> {
+    return this.change(guarded(computer, ["add", project, folder]));
   }
 
-  /** No folder for the project `project` (its id or key) any more: `quadit runner remove`. */
-  remove(project: string): Promise<Done> {
-    return this.change(["runner", "remove", project]);
+  /** No folder for the project `project` (its id or key) any more: `quadit runner remove`, as the computer `computer` only. */
+  remove(computer: string, project: string): Promise<Done> {
+    return this.change(guarded(computer, ["remove", project]));
   }
 
   /**
    * Removes this computer on its server with its own token, then its setup
    * here: `quadit runner forget`, which removes nothing when the server
-   * cannot be reached. With `local`, only the setup here (`--local`). Both
-   * refuse while a runner serves this computer.
+   * cannot be reached (exit 5). With `local`, only the setup here
+   * (`--local`). Both refuse while a runner serves this computer (exit 3),
+   * and as the computer `computer` only.
    */
-  forget({ local = false } = {}): Promise<Done> {
-    return this.change(["runner", "forget", ...(local ? ["--local"] : [])]);
+  forget(computer: string, { local = false } = {}): Promise<Done> {
+    return this.change(guarded(computer, ["forget", ...(local ? ["--local"] : [])]));
   }
 
   /**
    * Starts `quadit runner serve --stop-on-stdin-close`, its output to the
    * file open at `log`: closing its standard input stops it, as Ctrl-C
-   * does, and it stops too if the app is gone. Throws where this build has
-   * no quadit.
+   * does, and it stops too if the app is gone. As the computer `computer`
+   * only: another setup here, it exits 4. Throws where this build has no
+   * quadit.
    */
-  async serve(log: number): Promise<Child> {
+  async serve(computer: string, log: number): Promise<Child> {
     const binary = this.binaryOrThrow();
     const env = await this.env(true);
-    return this.parts.spawn(binary, ["runner", "serve", "--stop-on-stdin-close"], {
+    return this.parts.spawn(binary, guarded(computer, ["serve", "--stop-on-stdin-close"]), {
       env,
       stdio: ["pipe", log, log],
       windowsHide: true,
@@ -165,7 +171,8 @@ export class RunnerCli {
   /**
    * What an exit of serve says (`quadit help runner`): 0 stopped as asked;
    * 2 its arguments were wrong; 3 another runner serves; 4 the computer is
-   * gone; anything else (1, or ended by a signal: null) failed.
+   * gone, or the setup here is not the computer the app means; anything
+   * else (1, or ended by a signal: null) failed.
    */
   static ended(code: number | null): ServeEnd {
     if (code === 0) return "stopped";
@@ -201,6 +208,17 @@ export class RunnerCli {
     if (!this.parts.binary) throw new Error("This copy of the app carries no quadit command to run agents with.");
     return this.parts.binary;
   }
+}
+
+/**
+ * `command` of `quadit runner`, as the computer `computer` only (`quadit
+ * runner --computer ID COMMAND`): the quadit command itself refuses when
+ * the setup on disk is not that computer (set up again in a terminal
+ * meanwhile, say), and never makes a setup. What the app checked a moment
+ * before cannot have changed under it.
+ */
+function guarded(computer: string, command: string[]): string[] {
+  return ["runner", "--computer", computer, ...command];
 }
 
 /**

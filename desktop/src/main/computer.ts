@@ -141,23 +141,27 @@ export class Computer<Page> {
         server.origin,
         request.slug,
         { computer, name, token },
-        { forgetFirst: moving ? "everywhere" : removed ? "here" : "no" },
+        from && (moving || removed) ? { replacing: { computer: from.computer.id, local: removed } } : {},
       );
       return done.ok ? this.answer(server, workspace) : failed(joinFailure(done));
     }
-    if (place !== "here") return failed("not_this_setup");
+    if (place !== "here" || !detail.setup) return failed("not_this_setup");
+    // The computer the app means: every command it runs is held to it (runner-cli.ts, guarded).
+    const meant = detail.setup.computer.id;
     switch (request.kind) {
       case "pickFolder": {
         const folder = await this.parts.pickFolder(page, request.project);
         if (folder === null) break;
-        const done = await cli.add(request.project, folder);
+        const done = await cli.add(meant, request.project, folder);
+        if (done.ok) break;
+        if (done.code !== 1) return failed("failed");
+        if (!(await this.stillMeant(meant))) return failed("not_this_setup");
         // The command's own sentence for the folder: this page's workspace's, about a folder the person chose.
-        if (!done.ok) return done.code === 1 ? failed("folder", done.words) : failed("failed");
-        break;
+        return failed("folder", done.words);
       }
       case "removeFolder": {
-        const done = await cli.remove(request.project_id);
-        if (!done.ok) return failed("failed");
+        const done = await cli.remove(meant, request.project_id);
+        if (!done.ok) return failed((await this.stillMeant(meant)) ? "failed" : "not_this_setup");
         break;
       }
       case "turnOn":
@@ -167,8 +171,8 @@ export class Computer<Page> {
         await runner.turnOff();
         break;
       case "forget": {
-        const done = await runner.forget({ local: request.local === true });
-        if (!done.ok) return failed(await this.forgetFailure(done));
+        const done = await runner.forget(meant, { local: request.local === true });
+        if (!done.ok) return failed(await this.forgetFailure(done, meant));
         break;
       }
       case "showLog":
@@ -178,16 +182,30 @@ export class Computer<Page> {
     return this.answer(server, workspace);
   }
 
-  /** Why a forget was not done: exit 5, its server could not be reached; 3, a runner serves; 1 with runs open here, those. */
-  private async forgetFailure(done: Extract<Done, { ok: false }>): Promise<ComputerFailure> {
+  /**
+   * Why a forget was not done: exit 5, its server could not be reached; 3,
+   * a runner serves; 1, the setup here is no longer `meant`, or runs are
+   * open here, or something else.
+   */
+  private async forgetFailure(done: Extract<Done, { ok: false }>, meant: string): Promise<ComputerFailure> {
     if (done.code === 5) return "unreachable";
     if (done.code === 3) return "serving";
     if (done.code !== 1) return "failed";
     try {
-      const { runs } = await this.parts.cli.status();
+      const { setup, runs } = await this.parts.cli.status();
+      if (setup?.computer.id !== meant) return "not_this_setup";
       return runs.some((run) => run.state === "working" || run.state === "waiting") ? "open_runs" : "failed";
     } catch {
       return "failed";
+    }
+  }
+
+  /** Whether this computer is still set up as `meant`: a command refused with exit 1 may have been refused for not being it. */
+  private async stillMeant(meant: string): Promise<boolean> {
+    try {
+      return (await this.parts.cli.status()).setup?.computer.id === meant;
+    } catch {
+      return false;
     }
   }
 
