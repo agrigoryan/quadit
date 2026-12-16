@@ -21,7 +21,12 @@ function detail(extra: Partial<ComputerDetail> = {}): ComputerDetail {
 }
 
 /** A runner over a stand-in quadit command; what it was asked is noted in `said`, in order. */
-function setUp({ on = false, obeys = true, setUp = true }: { on?: boolean; obeys?: boolean; setUp?: boolean } = {}) {
+function setUp({
+  on = false,
+  obeys = true,
+  dies = true,
+  setUp = true,
+}: { on?: boolean; obeys?: boolean; dies?: boolean; setUp?: boolean } = {}) {
   const logFile = join(mkdtempSync(join(tmpdir(), "quadit-desktop-runner-")), "runner.log");
   let settings = { runnerOn: on ? KEY : "", agentsAllowed: [KEY] } as AppSettings;
   const clock = new FakeClock();
@@ -47,7 +52,7 @@ function setUp({ on = false, obeys = true, setUp = true }: { on?: boolean; obeys
         await answers.ready;
         return () => {
           said.push("serve");
-          const child = new FakeChild(obeys);
+          const child = new FakeChild(obeys, dies);
           children.push(child);
           return child;
         };
@@ -254,6 +259,41 @@ describe("Runner", () => {
     expect(made.said).toEqual([]);
     expect(made.children).toHaveLength(0);
     expect(made.runner.view().state).toBe("off");
+  });
+
+  it("a runner that never exits, not even ended outright, did not stop: nothing starts again on its own until status shows nothing working, or the person tries again", async () => {
+    const made = setUp({ obeys: false, dies: false });
+    await serving(made);
+    const stopped = made.runner.turnOff();
+    await made.clock.advance(45_000);
+    expect(made.children[0]?.told).toEqual(["input closed", "SIGKILL"]);
+    await made.clock.advance(4_999);
+    expect(made.runner.view().state).toBe("serving");
+    await made.clock.advance(1);
+    // The wait after the kill is bounded: the stop returns.
+    await stopped;
+    expect(made.runner.view().state).toBe("not_stopped");
+    expect(made.logged.at(-1)).toContain("did not stop");
+    await made.clock.advance(10 * 60_000);
+    expect(made.children).toHaveLength(1);
+
+    // Status still shows it working: it stays so.
+    const run = { run: "u1", task: "SVA-1", agent: "", words: "", since: "", folder: "" };
+    made.runner.noteStatus({ serving: true, runs: [{ ...run, state: "working" }] });
+    expect(made.runner.view().state).toBe("not_stopped");
+    // Nothing of it serves or works any more: off.
+    made.runner.noteStatus({ serving: false, runs: [{ ...run, state: "closed" }] });
+    expect(made.runner.view().state).toBe("off");
+
+    // Try again (the person's Turn on) starts it even while it is not_stopped.
+    const again = setUp({ obeys: false, dies: false });
+    await serving(again);
+    const stopping = again.runner.turnOff();
+    await again.clock.advance(50_000);
+    await stopping;
+    again.runner.turnOn(KEY);
+    await again.clock.advance(2_000);
+    expect(again.children).toHaveLength(2);
   });
 
   it("at the app's quit, only closes its input, and starts nothing again", async () => {

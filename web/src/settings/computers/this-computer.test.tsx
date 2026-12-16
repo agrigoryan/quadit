@@ -298,6 +298,16 @@ describe("Agents on this computer", () => {
     await waitFor(() => expect(kinds()).toEqual(expect.arrayContaining(["showLog", "turnOn"])));
   });
 
+  it("did not stop: says programs may still run and what Try again does; Try again and Show log", async () => {
+    const { kinds } = show(here("not_stopped"));
+    const it = await card();
+    expect(await it.findByText("Did not stop")).toBeTruthy();
+    expect(it.getByText(/programs they started may still be running\. Try again starts them anew/)).toBeTruthy();
+    fireEvent.click(it.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(kinds()).toContain("turnOn"));
+    expect(it.getByRole("button", { name: "Show log" })).toBeTruthy();
+  });
+
   it("set up for another workspace or server: says which workspace only when it is this server's, and Move it here", async () => {
     show({ for: "workspace", workspace: "Games", name: "Studio" });
     let it = await card();

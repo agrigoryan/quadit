@@ -37,6 +37,7 @@ const tones: Record<Shown, "ok" | "wait" | "neutral" | "danger"> = {
   elsewhere: "neutral",
   removed: "danger",
   failed: "danger",
+  not_stopped: "danger",
 };
 
 /** The card, inside the desktop app only; nothing in a browser. */
@@ -147,7 +148,7 @@ function HereCard({
           {t("thisComputer.turnOn")}
         </Button>
       )}
-      {state === "failed" && (
+      {(state === "failed" || state === "not_stopped") && (
         <>
           <Button variant="primary" disabled={busy} onClick={doing(actions.turnOn)}>
             {t("thisComputer.tryAgain")}

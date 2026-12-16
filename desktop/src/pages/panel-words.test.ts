@@ -23,7 +23,7 @@ describe("the panel's words", () => {
 
   it("says the agents on this computer in a word, with a dot that wants the person only when they are needed", () => {
     expect(
-      (["serving", "starting", "off", "elsewhere", "removed", "failed"] as const).map((state) =>
+      (["serving", "starting", "off", "elsewhere", "removed", "failed", "not_stopped"] as const).map((state) =>
         agentsHereWords(state),
       ),
     ).toEqual([
@@ -31,6 +31,7 @@ describe("the panel's words", () => {
       { word: "Starting…", tone: "" },
       { word: "Off", tone: "" },
       { word: "Served from a terminal", tone: "" },
+      { word: "Needs attention", tone: "warn" },
       { word: "Needs attention", tone: "warn" },
       { word: "Needs attention", tone: "warn" },
     ]);

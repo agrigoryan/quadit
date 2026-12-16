@@ -103,6 +103,7 @@ function setUp(setup: ComputerDetail["setup"] = null) {
       },
       turnOn: (key) => void did.push(`turnOn ${key}`),
       turnOff: async () => void did.push("turnOff"),
+      noteStatus: () => {},
     },
     settings: { get: () => settings, change: (change) => (settings = { ...settings, ...change }) },
     ask: async (page, question) => {

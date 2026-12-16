@@ -116,9 +116,10 @@ export interface ComputerView {
 /**
  * Where the app's agents on this computer stand (main/runner.ts): off (not
  * set up, or turned off), starting, serving, served by another runner (one
- * started in a terminal), removed on the server, or failed.
+ * started in a terminal), removed on the server, failed, or did not stop
+ * when told (not_stopped: programs they started may still run).
  */
-export type ComputerState = "off" | "starting" | "serving" | "elsewhere" | "removed" | "failed";
+export type ComputerState = "off" | "starting" | "serving" | "elsewhere" | "removed" | "failed" | "not_stopped";
 
 /** Why the app's runner failed, in fixed words: it could not be started; it stopped on its own, again and again; it was run wrongly. */
 export type ComputerTrouble = "could_not_start" | "stopped" | "run_wrongly";

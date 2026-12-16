@@ -70,7 +70,7 @@ export interface Question {
 
 export interface ComputerParts<Page> {
   cli: Pick<RunnerCli, "available" | "status" | "add" | "remove">;
-  runner: Pick<Runner, "view" | "setUp" | "forget" | "turnOn" | "turnOff">;
+  runner: Pick<Runner, "view" | "setUp" | "forget" | "turnOn" | "turnOff" | "noteStatus">;
   /** Where the workspaces allowed to run agents here are remembered. */
   settings: Pick<Settings, "get" | "change">;
   /** The app's question over `page`'s window; false, unasked, when it has none. */
@@ -326,6 +326,7 @@ export class Computer<Page> {
     try {
       detail = await this.parts.cli.status(look);
       this.lastGood = detail;
+      this.parts.runner.noteStatus(detail);
     } catch (err) {
       if (!mayKeep || !this.lastGood) throw err;
       detail = this.lastGood;

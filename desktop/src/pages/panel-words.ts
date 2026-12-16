@@ -36,6 +36,7 @@ export function agentsHereWords(state: ComputerState): { word: string; tone: "ok
       return { word: "Served from a terminal", tone: "" };
     case "removed":
     case "failed":
+    case "not_stopped":
       return { word: "Needs attention", tone: "warn" };
   }
 }

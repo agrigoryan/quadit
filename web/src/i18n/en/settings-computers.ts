@@ -43,6 +43,7 @@ export const computerStrings = {
   "thisComputer.state.elsewhere": "Served from a terminal",
   "thisComputer.state.removed": "Removed",
   "thisComputer.state.failed": "Needs attention",
+  "thisComputer.state.not_stopped": "Did not stop",
   "thisComputer.serving": "Agents you give work start here, as {name}.",
   "thisComputer.paused": "Paused: agents take no new work here until you resume.",
   "thisComputer.starting": "Starting the agents on this computer.",
@@ -51,6 +52,8 @@ export const computerStrings = {
     "quadit runner serve runs in a terminal on this computer, and serves it. Stop it there and Quadit takes over.",
   "thisComputer.removed": "This computer was removed from the workspace. Set it up again to run agents here.",
   "thisComputer.failed": "Agents on this computer stopped.",
+  "thisComputer.not_stopped":
+    "Agents on this computer did not stop when told, and programs they started may still be running. Try again starts them anew: first they stop what was left running where they can tell it is their own, and keep any other folder closed until someone looks. While the old runner still runs, they wait for it.",
   "thisComputer.trouble.could_not_start": "Agents on this computer stopped: the app could not start them.",
   "thisComputer.trouble.stopped": "Agents on this computer stopped on their own, again and again.",
   "thisComputer.trouble.run_wrongly": "Agents on this computer stopped: this copy of the app started them wrongly.",

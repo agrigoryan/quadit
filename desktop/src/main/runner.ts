@@ -4,6 +4,16 @@
 // running while the app runs, the way it keeps the server on this computer
 // (local-server.ts):
 //
+//   - Told to stop, it is ended outright when it has not stopped in time,
+//     and given a few seconds more; still there, it did not stop
+//     (not_stopped): programs it started may still run. Nothing starts
+//     it again on its own then: not until status shows nothing of this
+//     computer working (noteStatus), or the person presses Try again. The
+//     next start (internal/runner/recover.go) stops first what an earlier
+//     runner left running, where it can tell the program is surely the one
+//     its record names; a folder where it cannot tell stays closed until a
+//     person looks (stuck.go). While the old runner itself still runs, the
+//     new one finds it serving, and waits for it (elsewhere).
 //   - It runs only while the app does, started with the app when it was on
 //     when the app last ran. It is on for one setup (server, workspace id,
 //     computer id: setupKey), and every start (with the app, after a
@@ -83,6 +93,8 @@ export function setupKey(setup: NonNullable<ComputerDetail["setup"]>): string {
  * last reports and ends sent within 15 s more), and a margin.
  */
 const STOP_LIMIT_MS = 45_000;
+/** How long a runner ended outright is given to be gone; still there after, it did not stop (not_stopped). */
+const KILL_LIMIT_MS = 5_000;
 /** A runner still up this long after its start is serving: one that cannot serve says so at once. */
 const SETTLE_MS = 2_000;
 /** The waits before each start again after it exited on its own; then it is shown as failed. */
@@ -215,7 +227,18 @@ export class Runner {
     this.child?.stdin?.end();
   }
 
-  /** Starts the runner, unless it is starting or serving already. */
+  /**
+   * After a runner that did not stop, what status says now: nothing of this
+   * computer serving or working any more, it is off (and may be started
+   * again). Called with each status the app reads.
+   */
+  noteStatus(detail: Pick<ComputerDetail, "serving" | "runs">) {
+    if (this.current.state !== "not_stopped") return;
+    if (detail.serving || detail.runs.some((run) => run.state === "working" || run.state === "waiting")) return;
+    this.set({ state: "off" });
+  }
+
+  /** Starts the runner, unless it is starting or serving already. A person's Turn on (Try again) starts it after one that did not stop, too. */
   private start() {
     if (this.current.state === "starting" || this.current.state === "serving") return;
     this.restarts = 0;
@@ -225,20 +248,24 @@ export class Runner {
   /** Stops the runner and waits for it: its input closed, then ended outright if it has not exited in time. */
   private async stop() {
     const generation = ++this.generation;
-    if (this.child) await this.terminate(this.child, this.exited);
-    if (generation === this.generation) this.set({ state: "off" });
+    const stopped = this.child ? await this.terminate(this.child, this.exited) : true;
+    if (!stopped) {
+      this.parts.say("It did not stop when told, nor when ended outright: programs it started may still run.");
+      this.child = undefined;
+      this.set({ state: "not_stopped" });
+      return;
+    }
+    if (generation === this.generation && this.current.state !== "not_stopped") this.set({ state: "off" });
   }
 
-  private async terminate(child: Child, exited: Promise<void>) {
+  /** Stops `child`: its input closed, then ended outright when it has not exited in time; false when it is still there after. */
+  private async terminate(child: Child, exited: Promise<void>): Promise<boolean> {
+    const { clock } = this.parts;
     child.stdin?.end();
-    const inTime = await Promise.race([
-      exited.then(() => true),
-      this.parts.clock.sleep(STOP_LIMIT_MS).then(() => false),
-    ]);
-    if (!inTime) {
-      child.kill("SIGKILL");
-      await exited;
-    }
+    const within = (ms: number) => Promise.race([exited.then(() => true), clock.sleep(ms).then(() => false)]);
+    if (await within(STOP_LIMIT_MS)) return true;
+    child.kill("SIGKILL");
+    return within(KILL_LIMIT_MS);
   }
 
   /** One start of the runner, as the start numbered `generation`: whatever goes wrong ends as failed. */

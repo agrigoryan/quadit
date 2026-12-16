@@ -20,13 +20,20 @@ export class FakeChild extends EventEmitter implements Child {
       if (this.obeys) queueMicrotask(() => this.exit(0));
     },
   });
-  /** Whether it exits when its input closes, as a quadit started with --stop-on-stdin-close does. */
-  constructor(private obeys = true) {
+  /**
+   * `obeys`: whether it exits when its input closes, as a quadit started
+   * with --stop-on-stdin-close does. `dies`: whether it exits when killed
+   * (one stuck in the system's kernel does not).
+   */
+  constructor(
+    private obeys = true,
+    private dies = true,
+  ) {
     super();
   }
   kill(signal: "SIGKILL") {
     this.told.push(signal);
-    queueMicrotask(() => this.emit("exit", null, signal));
+    if (this.dies) queueMicrotask(() => this.emit("exit", null, signal));
     return true;
   }
   /** Exits with `code`, as on its own. */
