@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -118,5 +119,30 @@ func TestALauncherThatSaysNothingIsWaitedForABoundedWhile(t *testing.T) {
 	began := time.Now()
 	if said := g.launchSaid(100 * time.Millisecond); said != launchStalled || time.Since(began) > 5*time.Second {
 		t.Fatalf("said %q after %s", said, time.Since(began))
+	}
+}
+
+// A log whose disk does not take what is written holds nothing up: its
+// lines are left out, and its flush and its close are bounded.
+func TestALogThatCannotBeWrittenHoldsNothingUp(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "r1.log")
+	if err := syscall.Mkfifo(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0) // opened, never read
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	l := openRunLog(dir, "r1")
+	began := time.Now()
+	for range 2 * logQueued {
+		l.Line("out", strings.Repeat("x", 4096))
+	}
+	l.flush(100 * time.Millisecond)
+	l.Close()
+	if took := time.Since(began); took > logFlush+3*time.Second {
+		t.Fatalf("the log held the run up for %s", took)
 	}
 }

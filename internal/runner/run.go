@@ -739,6 +739,7 @@ func (r *run) finish(ctx context.Context, end ending, lock *os.File) {
 	if e.SessionState == "" && accept != nil && session != "" {
 		e.SessionState = SessionOK
 	}
+	r.log.flush(logFlush) // its log written before its end, a bounded while
 	pending := runEnd{Format: recordFormat, Machine: r.setup.MachineID, Host: hostName(), Run: c.Run.ID, Claim: c.Run.ClaimID, End: e}
 	if accept != nil && !acceptSent {
 		pending.Accept = accept

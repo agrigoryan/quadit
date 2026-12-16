@@ -143,11 +143,14 @@ func (r *run) attempt(ctx context.Context, spec runSpec, prompt string, n int) (
 	// before it ended is read before the pipe is let go.
 	lines := newLineQueue()
 	acted := make(chan struct{})
+	// abandoned is the attempt having let go of what acts on its lines:
+	// what that still reads after changes nothing of the run.
+	var abandoned atomic.Bool
 	go func() {
 		defer close(acted)
 		for {
 			line, ok := lines.next()
-			if !ok {
+			if !ok || abandoned.Load() {
 				return
 			}
 			if line.discarded {
@@ -236,13 +239,15 @@ watch:
 	}()
 	drainFor := time.NewTimer(t.drain)
 	defer drainFor.Stop()
+	// Output not drained by then is closed by force below: what was still
+	// on its way is not known, so neither is what the program did.
 	cut := false // output was left unread: what it said is not all known
 	select {
 	case <-drained:
 	case <-drainFor.C:
-		cut = lines.full()
+		cut = true
 	case <-ctx.Done():
-		cut = lines.full()
+		cut = true
 	}
 	if chanOpen(exited) || group.alive() {
 		finished = t.ladders.ladder(group, t.ladders.infra, exited, nil) && finished
@@ -263,6 +268,15 @@ watch:
 		stuckReading = !within(joined, t.drain)
 	}
 	cut = cut || lines.lost()
+	if stuckReading {
+		abandoned.Store(true)
+	}
+	if cut || stuckReading {
+		// What it wrote and was not read may have been a tool's call: its
+		// work is not known, so the attempt is never made again.
+		r.sawEvents([]programEvent{{Kind: evUnreadable}})
+		r.log.Line("attempt", fmt.Sprintf("%d: its output was not all read: what it did is not known, so it is not started again", n))
+	}
 	awake()
 	if !finished {
 		// Something of the program may still run: the folder stays closed

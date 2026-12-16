@@ -81,3 +81,18 @@ func TestClearingARunOpensTheFolderItKeptClosed(t *testing.T) {
 		t.Fatalf("still closed: %q", looks)
 	}
 }
+
+// Output closed by force (something it started held it past the drain)
+// may have hidden a tool's call: the attempt is not made again.
+func TestAnAttemptWhoseOutputWasClosedByForceIsNotMadeAgain(t *testing.T) {
+	w := newWorld(t, "claude", []fakeagent.Step{working[0], {Child: true}, {Exit: new(1)}},
+		fixture("claude-fresh", 0, ""))
+	w.times.drain = 100 * time.Millisecond
+	t.Cleanup(func() { killRecorded(w.record) })
+	run := w.srv.request(w.claim("SVA-12"))
+	w.serve()
+	end := w.srv.waitEnd(t, run)
+	if end.State != StateFailed || len(w.starts()) != 1 {
+		t.Fatalf("the end %+v, %d starts", end, len(w.starts()))
+	}
+}

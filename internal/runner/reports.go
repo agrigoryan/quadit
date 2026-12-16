@@ -233,10 +233,14 @@ func (r *run) sendSteps(ctx context.Context, last bool) error {
 		case err != nil && !refused(err):
 			return err // the server away: the same batch again
 		}
+		if err != nil {
+			// Written before mu is taken: the watchdog needs mu, never a
+			// slow disk.
+			r.log.Line("report", "a batch of steps was refused: "+err.Error())
+		}
 		r.mu.Lock()
 		onlyGap := r.batchMiss > 0 && len(batch.Steps) == 1
 		if err != nil {
-			r.log.Line("report", "a batch of steps was refused: "+err.Error())
 			r.missing += r.batchMiss + len(batch.Steps)
 			if r.batchMiss > 0 {
 				r.missing-- // the step that said so
