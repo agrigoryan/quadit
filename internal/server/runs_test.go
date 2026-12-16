@@ -127,7 +127,8 @@ func TestARunGoesThroughTheRoutes(t *testing.T) {
 			t.Fatalf("a computer with no folder claimed run %s", c.Claim.Run.ID)
 		}
 		s.call(t, s.owner, "", "GET", w+"/tasks/"+key+"?raw=1", nil, 200, &detail)
-		if why := detail.WaitsFor[detail.Runs[0].ID]; why.Reason != "no_folder" || why.Computer != "Computer 1111" {
+		// No computer that could take it is named.
+		if why := detail.WaitsFor[detail.Runs[0].ID]; why.Reason != "no_folder" || why.Computer != "" {
 			t.Fatalf("why the run waits: %+v", why)
 		}
 		laptop := s.readyComputer(t, s.owner, "0123456789abcdef", "SVA")
@@ -325,4 +326,38 @@ func TestAComputerIsToldItsWindowsAndWhyADoneIsNotTaken(t *testing.T) {
 		t.Fatalf("a done after a stop: %+v", refused)
 	}
 	s.call(t, nil, laptop, "POST", runs+"/end", M{"id": id.New(), "claim_id": run.ClaimID, "state": "stopped"}, 200, nil)
+}
+
+// TestAReaderWhoMayNotWriteIsToldTheirWordsStartNothing: what addressing an
+// agent would do is said by what the caller may do: with a run of the
+// agent open on the task, the owner hears queued; the owner's read-only
+// token, and a member who may only read, hear that their words give the
+// agent no work.
+func TestAReaderWhoMayNotWriteIsToldTheirWordsStartNothing(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
+		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@artist"})
+		bea, beaID := s.invitedPerson(t)
+		s.change(t, s.owner, "", "member.update", M{"id": beaID, "scope": M{"read_only": true}})
+		var readOnly struct{ Token string }
+		s.call(t, s.owner, "", "POST", w+"/tokens", M{"name": "reader", "read_only": true}, 201, &readOnly)
+
+		outlook := func(hc *http.Client, token string) string {
+			var o struct{ Outlook string }
+			s.call(t, hc, token, "GET", w+"/tasks/SVA-1/run-outlook?agent=@artist", nil, 200, &o)
+			return o.Outlook
+		}
+		if got := outlook(s.owner, ""); got != "queued" {
+			t.Fatalf("the owner's outlook with the agent's run open: %q", got)
+		}
+		if got := outlook(nil, readOnly.Token); got != "no_longer_asked" {
+			t.Errorf("the owner's read-only token's outlook: %q", got)
+		}
+		if got := outlook(bea, ""); got != "no_longer_asked" {
+			t.Errorf("a read-only member's outlook: %q", got)
+		}
+	})
 }
