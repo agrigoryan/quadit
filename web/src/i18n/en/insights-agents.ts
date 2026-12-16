@@ -5,9 +5,19 @@ export const agentsStrings = {
   "agents.workingCount": "{n} working",
   "agents.empty": "No agents yet",
   "agents.emptyHint":
-    "An agent is a member with its own account and token. Add one in Settings, then assign it tasks like anyone else.",
-  "agents.emptyHintMember": "An agent is a member with its own account and token. An admin adds them in Settings.",
+    "An agent is a member you assign tasks and write to like anyone else. Add one, then set up a computer to run it.",
+  "agents.emptyHintMember": "An agent is a member you assign tasks and write to like anyone else. An admin adds them.",
   "agents.add": "Add an agent",
+  "agents.suspendedNote": "Suspended: nothing starts it.",
+
+  // The computers that start agents' runs.
+  "agents.computers.title": "Computers",
+  "agents.computers.settings": "Computers in Settings",
+  "agents.computers.none":
+    "No computer runs agents yet. On yours, run quadit runner add PROJECT FOLDER, then quadit runner serve.",
+  "agents.computers.offline": "Offline, last seen",
+  "agents.computers.signedIn": "{program} signed in",
+  "agents.computers.notSignedIn": "{program} not signed in",
 
   "agents.doing.idle": "Nothing in hand. {n} open task assigned. | Nothing in hand. {n} open tasks assigned.",
   "agents.doing.waiting": "All of its open work waits on {who}.",

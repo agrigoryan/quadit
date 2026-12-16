@@ -1,6 +1,10 @@
-// The live view of agents: one card per agent, then the shared resources
-// they take turns on. States come from the server; everything else is read
-// from the store, so the page moves as the feed does.
+// The live view of agents: one card per agent, the computers that start
+// their runs, then the shared resources they take turns on. States, and why
+// each queued run waits, come from the server, read again as runs and
+// members change and on a beat (a computer coming or going is no event);
+// everything else is read from the store, so the page moves as the feed
+// does. With no computer yet, the computers come first: setting one up is
+// what to do next.
 
 import { useMemo, useState } from "react";
 import { Bot, Plus } from "lucide-react";
@@ -10,21 +14,24 @@ import { t } from "@/lib/i18n";
 import { useCan } from "@/data/access";
 import { useMembers } from "@/data/selectors";
 import type { Dict } from "@/data/store";
-import type { Run } from "@/types/runs";
+import type { Run, WaitsFor } from "@/types/runs";
 import { usePageTitle } from "@/lib/ui-state";
 import { useLive, useNow } from "@/data/live";
 import type { AgentState } from "@/types/dashboard";
 import { PageBar } from "@/insights/ui/panel";
 import { AgentCard } from "@/insights/agents/agent-card";
 import { NO_WORK, useAgentWork, useClaims, useResources } from "@/insights/agents/agent-data";
+import { Computers } from "@/insights/agents/computers";
 import { Resources } from "@/insights/agents/resources";
 import { useRuns } from "@/insights/agents/run-data";
 import { CreateAgentDialog } from "@/settings/agents/agent-create";
 import { useSettingsBase } from "@/settings/base";
+import { useComputers } from "@/settings/computers/data";
 import { Button } from "@/ui/button";
 import { EmptyState } from "@/ui/empty";
 
 const NO_RUNS: Run[] = [];
+const NO_WAITS: Record<string, WaitsFor> = {};
 const everyRun = () => true;
 
 /** Adds an agent, for an admin: the dialog Settings makes one with, then the new agent's page there. */
@@ -61,7 +68,11 @@ export function AgentsPage() {
   const can = useCan();
   const members = useMembers();
   const now = useNow(15_000);
-  const live = useLive<{ agents: AgentState[] }>("/agents");
+  const live = useLive<{ agents: AgentState[]; waits_for?: Record<string, WaitsFor> }>("/agents", {
+    everyMs: 30_000,
+  });
+  const computers = useComputers();
+  const noComputer = computers.data?.length === 0;
   const { runs, error: runsError } = useRuns("limit=300", everyRun);
   const claims = useClaims();
   const resources = useResources();
@@ -111,6 +122,11 @@ export function AgentsPage() {
         <AddAgent />
       </PageBar>
       <div className="@container min-h-0 flex-1 overflow-y-auto bg-canvas pb-10">
+        {noComputer && agents.length > 0 && (
+          <div className="border-b border-line">
+            <Computers computers={computers} />
+          </div>
+        )}
         {agents.length === 0 ? (
           <div className="border-b border-line bg-surface">
             <EmptyState
@@ -138,10 +154,16 @@ export function AgentsPage() {
                 state={states[member.user_id]}
                 work={work[member.user_id] ?? NO_WORK}
                 runs={byAgent[member.user_id] ?? NO_RUNS}
+                waitsFor={live.data?.waits_for ?? NO_WAITS}
                 resourceNames={resourceNames}
                 now={now}
               />
             ))}
+          </div>
+        )}
+        {!noComputer && agents.length > 0 && (
+          <div className="mt-4 border-y border-line">
+            <Computers computers={computers} />
           </div>
         )}
         <div className="mt-4 border-y border-line">

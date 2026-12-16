@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 // The Agents page (insights/agents/agents-page.tsx): one way to add an agent,
 // in its header and, with no agents yet, as the empty state's main action:
-// an admin makes one with Settings' dialog.
+// an admin makes one with Settings' dialog; the computers that start runs,
+// and, with agents but no computer, what to do next, first.
 
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -12,6 +13,7 @@ import { clearStore, loadBootstrap } from "@/data/store";
 import { AgentsPage } from "@/insights/agents/agents-page";
 import { WithQuery } from "@/test/query";
 import type { Member, User, Workspace } from "@/types/core";
+import type { Computer } from "@/types/runners";
 import { TooltipProvider } from "@/ui/tooltip";
 
 const me = { user_id: "u1", role: "owner", name: "Me", kind: "person", handle: "me" } as Member;
@@ -46,9 +48,16 @@ beforeAll(() => {
   };
 });
 
+/** What the server answers: no computer unless given. */
+function answer(computers: Partial<Computer>[] = []) {
+  vi.spyOn(api, "get").mockImplementation((path: string) =>
+    Promise.resolve(path.endsWith("/runners") ? { runners: computers } : { agents: [], runs: [] }),
+  );
+}
+
 beforeEach(() => {
   clearStore();
-  vi.spyOn(api, "get").mockResolvedValue({ agents: [], runs: [] });
+  answer();
 });
 
 afterEach(() => {
@@ -67,5 +76,56 @@ describe("Add an agent", () => {
   it("is not there for a member, who may not make agents", () => {
     show([{ ...me, role: "member" }, bot], { ...me, role: "member" });
     expect(screen.queryByRole("button", { name: add })).toBeNull();
+  });
+});
+
+describe("the computers", () => {
+  it("says what to do next while agents have no computer to run on, first", async () => {
+    show([me, bot]);
+    expect(await screen.findByText(/^No computer runs agents yet\. On yours, run quadit runner add/)).toBeTruthy();
+    // First: before the agents' cards.
+    const panel = screen.getByRole("region", { name: "Computers" });
+    const card = screen.getByRole("article", { name: "Claude Code" });
+    expect(panel.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Computers in Settings" })).toHaveAttribute(
+      "href",
+      "/acme/settings/computers",
+    );
+  });
+
+  it("shows each one: online or when last seen, paused, its programs signed in or not, and whose", async () => {
+    answer([
+      {
+        id: "r1",
+        owner_id: "u1",
+        name: "Studio",
+        online: true,
+        paused: true,
+        programs: [{ program: "claude", signed_in: true, checked_at: 1 }],
+        folders: [],
+        accounts: [],
+      },
+      {
+        id: "r2",
+        owner_id: "u2",
+        name: "Den",
+        online: false,
+        paused: false,
+        seen_at: Date.now() - 3_600_000,
+        programs: [{ program: "codex", signed_in: false, checked_at: 1 }],
+        folders: [],
+        accounts: [],
+      },
+    ]);
+    show([me, { ...me, user_id: "u2", name: "Bea", handle: "bea", role: "member" }, bot]);
+    const studio = await screen.findByRole("listitem", { name: "Studio" });
+    expect(studio.textContent).toContain("Online");
+    expect(studio.textContent).toContain("Paused");
+    expect(studio.textContent).toContain("Claude Code signed in");
+    expect(studio.textContent).not.toContain("Me");
+    const den = screen.getByRole("listitem", { name: "Den" });
+    expect(den.textContent).toContain("Bea");
+    expect(den.textContent).toMatch(/Offline, last seen/);
+    expect(den.textContent).toContain("Codex not signed in");
   });
 });

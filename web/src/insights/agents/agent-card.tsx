@@ -1,6 +1,7 @@
-// One agent, as a card, read in this order: who it is; then, below a line,
-// what it works on, what waits on it, and its recent runs. A small menu has
-// the rest.
+// One agent, as a card, read in this order: who it is, and whether it is
+// suspended; then, below a line, what it works on, what waits on it, and its
+// runs, the open ones first, a queued one saying why it waits. A small menu
+// has the rest.
 
 import { useState } from "react";
 import { MoreHorizontal, Settings2, Trash2 } from "lucide-react";
@@ -8,13 +9,14 @@ import { Link, useNavigate } from "react-router";
 import { t } from "@/lib/i18n";
 import { ago, exact, parseWhen, timeOfDay } from "@/lib/time";
 import type { Member, Task } from "@/types/core";
-import { isOpenRun, type Run } from "@/types/runs";
+import { isOpenRun, type Run, type WaitsFor } from "@/types/runs";
 import { useCan } from "@/data/access";
 import { useLookup, useRowEvenIfGone } from "@/data/selectors";
 import { count } from "@/lib/amounts";
 import type { AgentState } from "@/types/dashboard";
 import type { Claim } from "@/types/agents";
 import { AgentStateChip } from "@/insights/ui/agent-state";
+import { Badge } from "@/ui/badge";
 import type { AgentWork } from "@/insights/agents/agent-data";
 import { RunRow, StopRun } from "@/insights/agents/run-row";
 import { stateWord } from "@/insights/agents/run-words";
@@ -187,6 +189,8 @@ interface Props {
   work: AgentWork;
   /** Its runs, newest first. */
   runs: Run[];
+  /** Why each queued run waits, by run id, as the server last said. */
+  waitsFor: Record<string, WaitsFor>;
   /** Names of the shared resources its claims are on. */
   resourceNames: Record<string, string>;
   now: number;
@@ -197,12 +201,16 @@ function claimLine(claim: Claim, name: string): string {
   return t("agents.claim.waiting", { name });
 }
 
-export function AgentCard({ member, state, work, runs, resourceNames, now }: Props) {
+export function AgentCard({ member, state, work, runs, waitsFor, resourceNames, now }: Props) {
   const [allRuns, setAllRuns] = useState(false);
   const settings = useSettingsBase();
   const running = runs.find(isOpenRun);
   const waits = work.asked.length + work.waiting.length;
-  const shown = allRuns ? runs : runs.slice(0, SHOWN);
+  // Every open run, then the last few that ended.
+  const open = runs.filter(isOpenRun);
+  const ended = runs.filter((run) => !isOpenRun(run));
+  const shown = [...open, ...(allRuns ? ended : ended.slice(0, Math.max(SHOWN - open.length, 0)))];
+  const more = open.length + ended.length - shown.length;
   const seen = parseWhen(state?.last_seen);
   const did = seen > 0 ? lastActionWords(state?.last_action) : "";
   return (
@@ -222,7 +230,10 @@ export function AgentCard({ member, state, work, runs, resourceNames, now }: Pro
             </h3>
             <CardMenu member={member} />
           </div>
-          <p className="text-xs text-ink-3">@{member.handle}</p>
+          <p className="flex items-center gap-2 text-xs text-ink-3">
+            @{member.handle}
+            {!!member.suspended_at && <Badge tone="wait">{t("agents.suspended")}</Badge>}
+          </p>
           {member.title && <p className="truncate text-xs text-ink-2">{member.title}</p>}
         </div>
       </header>
@@ -235,7 +246,11 @@ export function AgentCard({ member, state, work, runs, resourceNames, now }: Pro
           {did && <span className="text-ink-2"> · {did}</span>}
         </span>
       </div>
-      <Doing state={state} work={work} running={running} now={now} />
+      {member.suspended_at ? (
+        <p className="text-sm text-ink-2">{t("agents.suspendedNote")}</p>
+      ) : (
+        <Doing state={state} work={work} running={running} now={now} />
+      )}
       {work.claims.length > 0 && (
         <ul className="-mt-2 text-xs text-ink-2">
           {work.claims.map((c) => (
@@ -260,17 +275,24 @@ export function AgentCard({ member, state, work, runs, resourceNames, now }: Pro
           <ul>
             {shown.map((run) => (
               // The run in hand has its Stop above; any other open run keeps its own here.
-              <RunRow key={run.id} run={run} now={now} showTask noStop={run.id === running?.id} />
+              <RunRow
+                key={run.id}
+                run={run}
+                now={now}
+                waits={waitsFor[run.id]}
+                showTask
+                noStop={run.id === running?.id}
+              />
             ))}
           </ul>
         )}
-        {runs.length > SHOWN && (
+        {(more > 0 || allRuns) && (
           <button
             type="button"
             onClick={() => setAllRuns(!allRuns)}
             className="h-6 text-xs text-accent-text underline-offset-2 hover:underline max-md:h-8"
           >
-            {allRuns ? t("agents.showLess") : t("agents.showMore", { n: runs.length - SHOWN })}
+            {allRuns ? t("agents.showLess") : t("agents.showMore", { n: more })}
           </button>
         )}
       </section>

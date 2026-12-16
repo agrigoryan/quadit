@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 // An agent's card on the Agents page (insights/agents/agent-card.tsx): what
-// it last did, Stop on its open runs, its name leading to its settings, and
-// its menu, by what the viewer may do.
+// it last did, its open runs first with Stop and why a queued one waits,
+// then the last few that ended, whether it is suspended, its name leading
+// to its settings, and its menu, by what the viewer may do.
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
@@ -13,7 +14,7 @@ import { AgentCard } from "@/insights/agents/agent-card";
 import { NO_WORK } from "@/insights/agents/agent-data";
 import { WithQuery } from "@/test/query";
 import type { Member, Task, User, Workspace } from "@/types/core";
-import type { Run } from "@/types/runs";
+import type { Run, RunState, WaitsFor } from "@/types/runs";
 import type { AgentState } from "@/types/dashboard";
 import { TooltipProvider } from "@/ui/tooltip";
 
@@ -34,7 +35,10 @@ const reading = (over: Partial<AgentState> = {}): AgentState => ({
   ...over,
 });
 
-function show(state: AgentState, more: { me?: Member; runs?: Run[] } = {}) {
+function show(
+  state: AgentState,
+  more: { me?: Member; runs?: Run[]; waitsFor?: Record<string, WaitsFor>; agent?: Member } = {},
+) {
   cleanup();
   clearStore();
   loadBootstrap("acme", {
@@ -51,10 +55,11 @@ function show(state: AgentState, more: { me?: Member; runs?: Run[] } = {}) {
       <WithQuery>
         <TooltipProvider>
           <AgentCard
-            member={claude}
+            member={more.agent ?? claude}
             state={state}
             work={NO_WORK}
             runs={more.runs ?? []}
+            waitsFor={more.waitsFor ?? {}}
             resourceNames={{}}
             now={Date.UTC(2026, 10, 24, 12)}
           />
@@ -82,13 +87,13 @@ describe("what it last did", () => {
 });
 
 describe("its runs", () => {
-  const run = (id: string, taskId: string, requested: number): Run => ({
+  const run = (id: string, taskId: string, requested: number, state: RunState = "running"): Run => ({
     id,
     conversation_id: `c-${taskId}`,
     agent_id: "a1",
     task_id: taskId,
     project_id: "p1",
-    state: "running",
+    state,
     reason: "",
     cause_type: "assigned",
     by_agent: false,
@@ -111,6 +116,32 @@ describe("its runs", () => {
     show(reading({ state: "working" }), { runs: [run("s2", "t2", 2), run("s1", "t1", 1)] });
     expect(within(card()).getAllByRole("button", { name: "Stop @claude's run on SVA-2" })).toHaveLength(1);
     expect(within(card()).getAllByRole("button", { name: "Stop @claude's run on SVA-1" })).toHaveLength(1);
+  });
+
+  it("says why a queued run waits, as the server said, for whom it is", () => {
+    show(reading({ state: "has_work" }), {
+      runs: [run("q1", "t1", 1, "requested")],
+      waitsFor: { q1: { reason: "no_folder" } },
+    });
+    expect(within(card()).getByText(/^None of your computers has a folder for this project\./)).toBeTruthy();
+    expect(within(card()).getByText(/Ann assigned it/)).toBeTruthy();
+  });
+
+  it("shows every open run, then the last few that ended", () => {
+    const ended = [1, 2, 3, 4, 5].map((n) => ({ ...run(`e${n}`, "t2", 10 - n, "done"), ended_at: 20 - n }));
+    show(reading(), { runs: [...ended, run("q1", "t1", 1, "requested")] });
+    const rows = within(card()).getAllByRole("button", { name: /^Show the run/ });
+    expect(rows).toHaveLength(4);
+    expect(rows[0]?.textContent).toContain("Queued");
+    expect(within(card()).getByRole("button", { name: "2 more" })).toBeTruthy();
+  });
+});
+
+describe("a suspended agent", () => {
+  it("says so, and that nothing starts it", () => {
+    show(reading(), { agent: { ...claude, suspended_at: 1 } });
+    expect(within(card()).getByText("Suspended")).toBeTruthy();
+    expect(within(card()).getByText("Suspended: nothing starts it.")).toBeTruthy();
   });
 });
 
