@@ -418,7 +418,7 @@ func TestTheServerAwayAndBackGetsEveryReport(t *testing.T) {
 	w.times.lastSends = 10 * time.Second // the last steps wait for the server
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
-	w.srv.waitFor(t, "the claim", func(f *fakeServer) bool { return f.runs[run].state == "claimed" || f.runs[run].state == "running" })
+	eventually(t, "the program's start", func() bool { return len(w.starts()) == 1 }) // on a renewal taken
 	w.srv.set(func(f *fakeServer) { f.away = true })
 	eventually(t, "the program's end", func() bool {
 		raw, _ := os.ReadFile(filepath.Join(w.dir, "logs", run+".log"))

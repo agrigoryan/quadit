@@ -127,11 +127,16 @@ func (s *serving) runClaim(ctx context.Context, r *run) {
 	defer close(r.done)
 	defer s.doneWith(r)
 	c, key := r.c, r.key
-	// The claim is renewed first, before anything slow: one the server
-	// no longer holds as this computer's is dropped with nothing done.
-	if err := r.renewOnce(ctx); errors.Is(err, ErrNotYours) {
-		s.computerGone(err)
-		s.say(c.Task.Key, "run %s: its claim was lost before it started (%v): dropped here", c.Run.ID, err)
+	// The claim is renewed first, before anything slow, until the server
+	// takes a renewal: one it no longer holds as this computer's, or not
+	// confirmed within the time to start, is dropped with nothing done.
+	// The runner stopping meanwhile goes on to an end interrupted.
+	if err := r.confirmClaim(ctx); err != nil && ctx.Err() == nil {
+		why := "its claim was lost before it started"
+		if errors.Is(err, errTooLate) {
+			why = "no renewal of its claim was taken within the time to start"
+		}
+		s.say(c.Task.Key, "run %s: %s (%v): dropped here", c.Run.ID, why, err)
 		return
 	}
 	// The claim is renewed until the run's end is written down and its
@@ -270,6 +275,15 @@ func (r *run) attempts(ctx context.Context, resume string) ending {
 	for attempt := 1; ; attempt++ {
 		if end, ok := r.endedYet(ctx); !ok {
 			return end
+		}
+		// A program is let go of only on a claim confirmed lately: after a
+		// long wait (for the folder, a quiet session, a claim it replaces,
+		// an attempt's pause) with no renewal taken, one is asked first.
+		if !r.claimFresh() && r.confirmClaim(ctx) != nil {
+			if end, ok := r.endedYet(ctx); !ok {
+				return end
+			}
+			return r.tooLate()
 		}
 		// Each attempt its own session: what a failed one said of its own
 		// is not this one's.

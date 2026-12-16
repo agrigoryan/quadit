@@ -5,6 +5,7 @@ package runner
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -83,4 +84,59 @@ func (r *run) leaseNow() (attemptEnd, <-chan struct{}) {
 		end = endedUnrenewed
 	}
 	return end, r.renewing
+}
+
+// errTooLate is a claim whose renewal was not confirmed within the time
+// for its accept.
+var errTooLate = errors.New("no renewal of its claim was taken within the time to start")
+
+// confirmClaim renews the claim until the server takes a renewal: no
+// program is let go of without one. A failure that passes (no answer, a
+// 5xx, a plain 401) is tried again, within the time to start; the claim
+// lost, a stop, the time to start over or the runner stopping end it, as
+// its error.
+func (r *run) confirmClaim(ctx context.Context) error {
+	away := r.s.times.awayFirst
+	for {
+		r.mu.Lock()
+		late := r.s.since(r.claimAsked) > r.acceptCeiling()
+		r.mu.Unlock()
+		switch {
+		case closed(r.lost):
+			return ErrNotYours
+		case r.stopped():
+			return errors.New("a stop was asked")
+		case ctx.Err() != nil:
+			return ctx.Err()
+		case late:
+			return errTooLate
+		}
+		err := r.renewOnce(ctx)
+		switch {
+		case err == nil:
+			return nil
+		case errors.Is(err, ErrNotYours):
+			r.lose(err)
+			return err
+		case ctx.Err() == nil:
+			r.s.failing("renewing run "+r.c.Run.ID+" before its program starts", err)
+		}
+		timer := time.NewTimer(jitter(away))
+		select {
+		case <-timer.C:
+		case <-r.lost:
+		case <-r.stopAsked:
+		case <-ctx.Done():
+		}
+		timer.Stop()
+		away = min(away*2, r.s.times.awayMax)
+	}
+}
+
+// claimFresh is whether a renewal was taken lately enough that the claim
+// counts as confirmed: within two renewals' time.
+func (r *run) claimFresh() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.s.since(r.leaseFrom) < 2*r.s.times.renew
 }

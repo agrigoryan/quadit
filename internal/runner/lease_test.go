@@ -13,13 +13,12 @@ import (
 func TestAClaimThatLapsesBeforeTheAcceptIsDroppedHere(t *testing.T) {
 	// The program works but has said nothing that accepts the run.
 	w := newWorld(t, "claude", []fakeagent.Step{working[0], working[2]})
-	w.srv.set(func(f *fakeServer) { f.awayFor["renew"], f.awayFor["watch"] = true, true; f.computer.Paused = true })
 	run := w.srv.request(w.claim("SVA-12"))
-	w.srv.set(func(f *fakeServer) { f.computer.Paused = false })
 	w.serve()
 	eventually(t, "the program's start", func() bool { return len(w.starts()) == 1 })
-	w.srv.set(func(f *fakeServer) { f.computer.Paused = true }) // not handed out again here
-	w.clock.jump(time.Minute)                                   // a sleep: the lease passed with no renewal taken
+	// No renewal taken from now on; not handed out again here.
+	w.srv.set(func(f *fakeServer) { f.awayFor["renew"], f.awayFor["watch"] = true, true; f.computer.Paused = true })
+	w.clock.jump(time.Minute) // a sleep: the lease passed with no renewal taken
 	eventually(t, "the run dropped", func() bool { return len(w.open()) == 0 })
 	if alive(w.starts()[0].PID) || w.srv.run(run).end != nil {
 		t.Fatal("the program runs on, or the run was reported")
@@ -207,7 +206,16 @@ func TestAServerThatAnswersNothingAtOnceIsNotAskedInASpin(t *testing.T) {
 func TestAClaimGrantedLateInItsWaitIsCountedFromItsAnswer(t *testing.T) {
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
 	w.srv.set(func(f *fakeServer) {
-		f.awayFor["renew"], f.awayFor["watch"] = true, true // no renewal taken: the claim's own lease alone
+		// The first renewal, which confirms the claim, taken; none after:
+		// the lease counted from that one alone.
+		renewed := false
+		f.awayFor["watch"] = true
+		f.onCall = func(name string) {
+			if strings.HasPrefix(name, "renew ") {
+				f.awayFor["renew"] = renewed
+				renewed = true
+			}
+		}
 		f.grantLate = func() { w.clock.jump(50 * time.Second) }
 	})
 	run := w.srv.request(w.claim("SVA-12"))
@@ -232,6 +240,40 @@ func TestARunRenewsItsClaimFirstAndIsDroppedWhenThatIsRefused(t *testing.T) {
 	if at < 0 || !slices.ContainsFunc(calls[at+1:], func(c string) bool { return strings.HasPrefix(c, "renew ") }) ||
 		slices.ContainsFunc(calls[at+1:], func(c string) bool { return !strings.HasPrefix(c, "renew ") && !strings.HasPrefix(c, "claim") }) {
 		t.Fatalf("calls: %v", calls)
+	}
+}
+
+// No program is let go of without a renewal the server took: failures
+// that pass are tried again within the time to start.
+func TestAProgramStartsOnlyOnceARenewalOfItsClaimWasTaken(t *testing.T) {
+	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
+	w.srv.set(func(f *fakeServer) { f.failAs["renew"] = http.StatusBadGateway })
+	run := w.srv.request(w.claim("SVA-12"))
+	w.serve()
+	renewals := func() int {
+		return len(slices.DeleteFunc(w.srv.callsSoFar(), func(c string) bool { return c != "renew "+run }))
+	}
+	eventually(t, "renewals that failed", func() bool { return renewals() > 5 })
+	if len(w.starts()) != 0 {
+		t.Fatal("started on a claim no renewal of was taken")
+	}
+	w.srv.set(func(f *fakeServer) { delete(f.failAs, "renew") })
+	if end := w.srv.waitEnd(t, run); end.State != StateDone || len(w.starts()) != 1 {
+		t.Fatalf("the end %+v, %d starts\n%s", end, len(w.starts()), w.out.String())
+	}
+}
+
+func TestAClaimNoRenewalOfIsTakenWithinTheTimeToStartIsDroppedUnstarted(t *testing.T) {
+	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
+	w.srv.set(func(f *fakeServer) { f.failAs["renew"] = http.StatusServiceUnavailable })
+	run := w.srv.request(w.claim("SVA-12"))
+	w.serve()
+	eventually(t, "a renewal that failed", func() bool { return strings.Contains(w.out.String(), "503") })
+	w.srv.set(func(f *fakeServer) { f.computer.Paused = true })
+	w.clock.jump(9*time.Minute + time.Second)
+	eventually(t, "the drop said", func() bool { return strings.Contains(w.out.String(), "within the time to start") })
+	if len(w.starts()) != 0 || w.srv.run(run).end != nil || len(w.open()) != 0 {
+		t.Fatalf("%d starts, end %+v, open %v", len(w.starts()), w.srv.run(run).end, w.open())
 	}
 }
 
