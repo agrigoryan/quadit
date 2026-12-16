@@ -64,3 +64,26 @@ test("a card keeps its runs inside it however long their titles, and says what i
   await expect(card.getByText(`commented on ${key}`)).toBeVisible();
   await expect(card.getByText("comment.create")).toHaveCount(0);
 });
+
+test("New agent asks which program it runs as, and its settings show it", async ({ page }) => {
+  const tag = randomUUID().slice(0, 6);
+  await page.goto(`/${WORKSPACE.slug}/settings/agents`);
+  await page.getByRole("button", { name: "New agent" }).click();
+  const dialog = page.getByRole("dialog", { name: "New agent" });
+  await dialog.getByLabel("Name").fill(`Reviewer ${tag}`);
+  await dialog.getByLabel("Handle").fill(`reviewer-${tag}`);
+  // No program is chosen for it: Create says so and makes nothing.
+  await dialog.getByRole("button", { name: "Create agent" }).click();
+  await expect(dialog.getByText("Choose the program a computer starts for this agent")).toBeVisible();
+  await dialog.getByLabel("Program").selectOption("Codex");
+  await dialog.getByLabel("Model").fill("gpt-5.5");
+  await dialog.getByLabel("Effort").selectOption("High");
+  await dialog.getByLabel("Instructions").fill("Review **every** change.");
+  await dialog.getByRole("button", { name: "Create agent" }).click();
+
+  await expect(page).toHaveURL(`/${WORKSPACE.slug}/settings/agents/reviewer-${tag}`);
+  await expect(page.getByLabel("Program")).toHaveValue("codex");
+  await expect(page.getByLabel("Model")).toHaveValue("gpt-5.5");
+  await expect(page.getByLabel("Effort")).toHaveValue("high");
+  await expect(page.getByLabel("Instructions")).toHaveValue("Review **every** change.");
+});

@@ -14,6 +14,7 @@ import type * as Agents from "@/types/agents";
 import type * as Automation from "@/types/automation";
 import type * as Docs from "@/types/docs";
 import type * as Plan from "@/types/plan";
+import type * as Runners from "@/types/runners";
 import type * as Server from "@/types/rows.gen";
 
 /** The fields a web type has, or leaves out, on purpose: by row, each field with the reason. */
@@ -98,6 +99,8 @@ export type RowsAgree = [
   Check<Agrees<Drift<"Ref", Docs.DocRef, Server.Ref>>>,
   Check<Agrees<Drift<"DocSource", Docs.DocSource, Server.DocSource>>>,
   Check<Agrees<Drift<"Presence", Docs.PresenceEntry, Server.Presence>>>,
+  Check<Agrees<Drift<"Runner", Runners.Runner, Server.Runner>>>,
+  Check<Agrees<Drift<"RunnerProgram", Runners.RunnerProgram, Server.RunnerProgram>>>,
 ];
 
 /**

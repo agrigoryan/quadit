@@ -10,6 +10,7 @@ import {
   FolderKanban,
   Import,
   KeyRound,
+  Monitor,
   Plug,
   ScrollText,
   ShieldCheck,
@@ -57,6 +58,7 @@ const GROUPS: { title: Key; pages: Listed[] }[] = [
     title: "settings.group.automation",
     pages: [
       { path: "agents", label: "settings.nav.agents", icon: <Bot />, words: "tokens" },
+      { path: "computers", label: "settings.nav.computers", icon: <Monitor />, words: "runner machines folders" },
       { path: "webhooks", label: "settings.nav.webhooks", icon: <Webhook />, admin: true },
       { path: "rules", label: "settings.nav.rules", icon: <Workflow />, admin: true, words: "automation" },
       { path: "integrations", label: "settings.nav.integrations", icon: <Plug />, admin: true },

@@ -4,6 +4,7 @@
 import { authStrings } from "@/i18n/en/auth";
 import { agentStrings } from "@/i18n/en/settings-agents";
 import { automationStrings } from "@/i18n/en/settings-automation";
+import { computerStrings } from "@/i18n/en/settings-computers";
 import { importStrings } from "@/i18n/en/settings-import";
 import { meStrings } from "@/i18n/en/settings-me";
 import { projectStrings } from "@/i18n/en/settings-projects";
@@ -16,6 +17,7 @@ export const settings = {
   ...workspaceStrings,
   ...projectStrings,
   ...agentStrings,
+  ...computerStrings,
   ...automationStrings,
   ...secretStrings,
   ...importStrings,

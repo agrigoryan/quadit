@@ -8,6 +8,7 @@ import { NotFoundPage } from "@/ui/not-found";
 import { AgentPage } from "@/settings/agents/agent";
 import { AgentsPage } from "@/settings/agents/agents";
 import { WorkspaceAuditPage } from "@/settings/audit/audit-page";
+import { ComputersPage } from "@/settings/computers/computers";
 import { IntegrationsPage } from "@/settings/automation/integrations";
 import { RulesPage } from "@/settings/automation/rules";
 import { SourcesPage } from "@/settings/automation/sources";
@@ -75,6 +76,7 @@ export default function SettingsRoutes() {
         <Route path="projects/:key/*" element={<ProjectPage />} />
         <Route path="agents" element={<AgentsPage />} />
         <Route path="agents/:handle" element={<AgentPage />} />
+        <Route path="computers" element={<ComputersPage />} />
         <Route path="webhooks" element={forAdmins(<WebhooksPage />)} />
         <Route path="rules" element={forAdmins(<RulesPage />)} />
         <Route path="integrations" element={forAdmins(<IntegrationsPage />)} />
