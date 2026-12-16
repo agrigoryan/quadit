@@ -63,11 +63,13 @@ function show(
   status: ComputerStatus | null,
   {
     paused = false,
+    online = true,
     readOnly = false,
     kept = false,
     answer,
   }: {
     paused?: boolean;
+    online?: boolean;
     readOnly?: boolean;
     kept?: boolean;
     answer?: (r: ComputerRequest) => ComputerAnswer | Promise<ComputerAnswer> | undefined;
@@ -104,7 +106,7 @@ function show(
       },
     });
   const server = fakeServer();
-  server.get("/api/v1/w/acme/runners", { runners: [{ ...studio, paused }] });
+  server.get("/api/v1/w/acme/runners", { runners: [{ ...studio, paused, online }] });
   render(
     <MemoryRouter>
       <TooltipProvider>
@@ -304,6 +306,15 @@ describe("Agents on this computer", () => {
     expect(
       await (await card()).findByText("Claude Code: not found. Install it on this computer, then check again."),
     ).toBeTruthy();
+  });
+
+  it("On only once the server shows the computer online; until then Connecting…", async () => {
+    show(here("serving"), { online: false });
+    const it = await card();
+    expect(await it.findByText("Connecting…")).toBeTruthy();
+    expect(it.getByText("Started here; waiting for the server to show this computer online.")).toBeTruthy();
+    expect(it.queryByText("On")).toBeNull();
+    expect(it.getByRole("button", { name: "Turn off" })).toBeTruthy();
   });
 
   it("paused: says so, and Resume", async () => {

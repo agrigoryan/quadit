@@ -38,6 +38,7 @@ export const computerStrings = {
   "thisComputer.moveHere": "Move it here",
   "thisComputer.state.serving": "On",
   "thisComputer.state.paused": "Paused",
+  "thisComputer.state.connecting": "Connecting…",
   "thisComputer.state.starting": "Starting…",
   "thisComputer.state.off": "Off",
   "thisComputer.state.terminal": "Served from a terminal",
@@ -47,6 +48,7 @@ export const computerStrings = {
   "thisComputer.state.not_stopped": "Did not stop",
   "thisComputer.serving": "Agents you give work start here, as {name}.",
   "thisComputer.paused": "Paused: agents take no new work here until you resume.",
+  "thisComputer.connecting": "Started here; waiting for the server to show this computer online.",
   "thisComputer.starting": "Starting the agents on this computer.",
   "thisComputer.off": "Off: agents take no work on this computer until you turn it on.",
   "thisComputer.terminal":

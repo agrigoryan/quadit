@@ -26,11 +26,16 @@ import { Card } from "@/ui/page-layout";
 
 type Here = Extract<ComputerStatus, { for: "here" }>;
 
-/** What the card shows of a computer set up here: the app's state, and paused as the server has it. */
-type Shown = Here["state"] | "paused";
+/**
+ * What the card shows of a computer set up here: the app's state, paused
+ * as the server has it, and connecting while the app's runner serves but
+ * the server does not show the computer online yet.
+ */
+type Shown = Here["state"] | "paused" | "connecting";
 
 const tones: Record<Shown, "ok" | "wait" | "neutral" | "danger"> = {
   serving: "ok",
+  connecting: "neutral",
   paused: "wait",
   starting: "neutral",
   off: "neutral",
@@ -126,7 +131,13 @@ function HereCard({
   const computer = view.computer;
   const onServer = useComputers().data?.find((c) => c.id === computer.id);
   const paused = !!onServer?.paused && (status.state === "serving" || status.state === "starting");
-  const state: Shown = paused ? "paused" : status.state;
+  // On: the runner serves here, and the server shows the computer online (GET /runners).
+  const state: Shown = paused
+    ? "paused"
+    : status.state === "serving" && !onServer?.online
+      ? "connecting"
+      : status.state;
+  const on = state === "serving" || state === "paused" || state === "starting" || state === "connecting";
   const busy = actions.pending || change.isPending;
   // What it said last, kept: nothing is offered to change until it answers.
   const write = can.write && !kept;
@@ -134,12 +145,12 @@ function HereCard({
 
   const buttons = (
     <>
-      {(state === "serving" || state === "paused" || state === "starting") && (
+      {on && (
         <Button disabled={busy} onClick={() => change.mutate({ id: computer.id, paused: !paused })}>
           {t(paused ? "thisComputer.resume" : "thisComputer.pause")}
         </Button>
       )}
-      {(state === "serving" || state === "paused" || state === "starting" || state === "waiting") && (
+      {(on || state === "waiting") && (
         <Button disabled={busy} onClick={doing(actions.turnOff)}>
           {t("thisComputer.turnOff")}
         </Button>
