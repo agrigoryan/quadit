@@ -109,11 +109,23 @@ const stubborn = "stubborn"
 // startOf is the kernel's start of a process, as the runner reads it.
 var startOf func(pid int) (string, error)
 
+// Marker is the variable a test's own children are started with (Mark
+// sets it in the test binary's environment): without it, Main does
+// nothing, so a FAKEAGENT left in the shell that runs the tests never
+// makes the test binary a fake program.
+const Marker = "FAKEAGENT_TEST"
+
+// Mark sets Marker in this process's environment, for what it starts.
+func Mark() error { return os.Setenv(Marker, "1") }
+
 // Main acts as the program FAKEAGENT names, and exits; it returns false,
-// doing nothing, when FAKEAGENT names none. start is the kernel's start
-// of a process, as the runner reads it: each process it records is
-// recorded with it.
+// doing nothing, when FAKEAGENT names none or Marker is not set. start is
+// the kernel's start of a process, as the runner reads it: each process
+// it records is recorded with it.
 func Main(start func(pid int) (string, error)) bool {
+	if os.Getenv(Marker) != "1" {
+		return false
+	}
 	startOf = start
 	which := os.Getenv("FAKEAGENT")
 	if base := strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe"); which == "" && (base == "claude" || base == "codex") {

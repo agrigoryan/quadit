@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
@@ -11,7 +12,9 @@ import (
 
 // TestMain makes the test binary a launcher when started as one (as
 // quadit's main does), and the stand-in program a test starts when
-// FAKEAGENT says which; otherwise it runs the tests, with the programs'
+// FAKEAGENT says which (and the test's marker is set: fakeagent.Marker);
+// otherwise it runs the tests, with nothing of the shell that runs them
+// acting: every QUADIT_ and FAKEAGENT variable unset, and the programs'
 // own folders never the person's (CLAUDE_CONFIG_DIR and CODEX_HOME are
 // unset; a test gives a home of its own).
 func TestMain(m *testing.M) {
@@ -22,11 +25,18 @@ func TestMain(m *testing.M) {
 	if fakeagent.Main(processStart) {
 		return
 	}
-	for _, v := range []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME"} {
-		if err := os.Unsetenv(v); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+	for _, kv := range os.Environ() {
+		name, _, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(name, "QUADIT_") && !strings.HasPrefix(name, "QUADIT_TEST_") || strings.HasPrefix(name, "FAKEAGENT") || name == "CLAUDE_CONFIG_DIR" || name == "CODEX_HOME" {
+			if err := os.Unsetenv(name); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
 		}
+	}
+	if err := fakeagent.Mark(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
 	os.Exit(m.Run())
 }

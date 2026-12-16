@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -13,9 +14,8 @@ const testCommandMark = "quadit-test-command"
 
 // TestMain keeps every test of the command away from the login of whoever
 // runs them: what the command reads or writes beside a login (the mark of
-// the app's server) goes to a folder of the run's own, whatever
-// QUADIT_CONFIG, QUADIT_URL or QUADIT_TOKEN the shell running the tests
-// has, and the programs' own folders are never the person's
+// the app's server) goes to a folder of the run's own, whatever QUADIT_
+// variables the shell running the tests has, and the programs' own folders are never the person's
 // (CLAUDE_CONFIG_DIR and CODEX_HOME are unset; a test gives a home of its
 // own). First of all, the test binary started as the quadit command
 // (testCommandMark) is that.
@@ -29,10 +29,16 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	for _, v := range []string{"QUADIT_URL", "QUADIT_TOKEN", "CLAUDE_CONFIG_DIR", "CODEX_HOME"} {
-		if err := os.Unsetenv(v); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+	// Nothing of the shell that runs the tests acts: every QUADIT_
+	// variable (QUADIT_RUN and QUADIT_WORKSPACE among them) but a test's own
+	// (QUADIT_TEST_) is unset.
+	for _, kv := range os.Environ() {
+		name, _, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(name, "QUADIT_") && !strings.HasPrefix(name, "QUADIT_TEST_") || strings.HasPrefix(name, "FAKEAGENT") || name == "CLAUDE_CONFIG_DIR" || name == "CODEX_HOME" {
+			if err := os.Unsetenv(name); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
 		}
 	}
 	if err := os.Setenv("QUADIT_CONFIG", filepath.Join(dir, "config.json")); err != nil {

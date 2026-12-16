@@ -28,6 +28,13 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(Serve(args, "test"))
 	}
+	// A run's variables in the shell that runs the tests never act: the
+	// commands refuse inside a run.
+	for _, v := range []string{"QUADIT_RUN", "QUADIT_WORKSPACE"} {
+		if err := os.Unsetenv(v); err != nil {
+			os.Exit(2)
+		}
+	}
 	os.Exit(m.Run())
 }
 

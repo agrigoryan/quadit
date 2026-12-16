@@ -85,8 +85,8 @@ func (e *e2e) play(scripts ...[]fakeagent.Step) {
 
 // env is the environment of the runner and its programs: the test's,
 // with no QUADIT_ variable, a home of the world's own, the world's bin
-// first on PATH with the system's own folders only after it (no real
-// program is ever found), and the fake's files.
+// alone on PATH (no real program is ever found), the test's marker and
+// the fake's files.
 func (e *e2e) env() []string {
 	var env []string
 	for _, kv := range os.Environ() {
@@ -97,7 +97,9 @@ func (e *e2e) env() []string {
 		}
 		env = append(env, kv)
 	}
-	return append(env, "HOME="+e.home, "PATH="+e.bin+string(os.PathListSeparator)+"/usr/bin"+string(os.PathListSeparator)+"/bin",
+	// The test's own folder alone on PATH: a program not there is not
+	// found, never one of the system's.
+	return append(env, "HOME="+e.home, "PATH="+e.bin, fakeagent.Marker+"=1",
 		"FAKEAGENT_SCRIPTS="+e.scripts, "FAKEAGENT_RECORD="+e.record)
 }
 
