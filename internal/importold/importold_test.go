@@ -1046,3 +1046,22 @@ func TestClaimsOnResourcesComeAsTheirHistory(t *testing.T) {
 		t.Errorf("the report: %d let go of", report.ClaimsLetGo)
 	}
 }
+
+// TestARowAheadOfItsWorkspacesSequenceIsRefused: a row numbered past its
+// workspace's sequence, or with a sequence that is not a whole number, is
+// refused as damaged: the next change would be numbered older than it.
+func TestARowAheadOfItsWorkspacesSequenceIsRefused(t *testing.T) {
+	archive, sealer := oldArchive(t)
+	for name, value := range map[string]any{"ahead": float64(100000), "negative": float64(-1), "not whole": 2.5, "not a number": "7"} {
+		t.Run(name, func(t *testing.T) {
+			bad := edited(t, archive, map[string]func([]M) []M{"tasks": func(rows []M) []M {
+				rows[0]["updated_seq"] = value
+				return rows
+			}})
+			_, err := importold.Read(bytes.NewReader(bad), sealer, nil)
+			if !errors.Is(err, backup.ErrDamaged) || !strings.Contains(err.Error(), "updated_seq") {
+				t.Fatalf("got %v", err)
+			}
+		})
+	}
+}

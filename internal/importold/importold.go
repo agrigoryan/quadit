@@ -62,16 +62,17 @@ type Import struct {
 	// removed and approvals closed at it.
 	now int64
 
-	chosen            map[string]string // workspace id -> slug, of the workspaces that come
-	people            map[string]bool   // ids of the people and agents that come
-	withoutSecondStep map[string]bool   // people whose two-step secret does not come
-	historyOnly       map[string]bool   // people who come for what they did, unable to sign in
-	clearWait         map[string]bool   // tasks waiting on an answer to a question no longer open
-	taskKeys          map[string]string // task id -> key
-	openTask          map[string]bool   // task id -> it is neither done nor canceled, nor in the trash
-	helpers           map[string]bool   // agents made by an agent for one task, which come removed
-	handles           map[string]string // user id -> handle
-	who               map[string]string // user id -> how the report names them
+	chosen            map[string]string  // workspace id -> slug, of the workspaces that come
+	people            map[string]bool    // ids of the people and agents that come
+	withoutSecondStep map[string]bool    // people whose two-step secret does not come
+	historyOnly       map[string]bool    // people who come for what they did, unable to sign in
+	clearWait         map[string]bool    // tasks waiting on an answer to a question no longer open
+	taskKeys          map[string]string  // task id -> key
+	openTask          map[string]bool    // task id -> it is neither done nor canceled, nor in the trash
+	helpers           map[string]bool    // agents made by an agent for one task, which come removed
+	handles           map[string]string  // user id -> handle
+	seq               map[string]float64 // workspace id -> its sequence
+	who               map[string]string  // user id -> how the report names them
 
 	// slugTaken names the workspaces in the trash that come with a slug
 	// another took.
@@ -151,7 +152,7 @@ func whole(a *backup.Archive) error {
 func (im *Import) plan(slugs []string) error {
 	im.chosen, im.people, im.withoutSecondStep, im.clearWait = map[string]string{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	im.taskKeys, im.who, im.historyOnly = map[string]string{}, map[string]string{}, map[string]bool{}
-	im.helpers, im.openTask, im.handles = map[string]bool{}, map[string]bool{}, map[string]string{}
+	im.helpers, im.openTask, im.handles, im.seq = map[string]bool{}, map[string]bool{}, map[string]string{}, map[string]float64{}
 	var all []oldWorkspace // in the archive's order
 	admins, hasTOTP := map[string]bool{}, map[string]bool{}
 	var everyone []string
@@ -167,6 +168,7 @@ func (im *Import) plan(slugs []string) error {
 			switch table {
 			case "workspaces":
 				all = append(all, oldWorkspace{id: id, slug: str(row, "slug"), trashed: row["deleted_at"] != nil})
+				im.seq[id], _ = row["seq"].(float64)
 			case "users":
 				everyone = append(everyone, id)
 				persons[id] = str(row, "kind") == core.KindPerson
@@ -398,6 +400,11 @@ func (im *Import) take(table string, rows []map[string]any) ([]map[string]any, e
 		if ruled && !rule(im, row) || !ruled && im.chosen[ws] == "" {
 			continue
 		}
+		if table != "workspaces" && ws != "" {
+			if err := im.withinSequence(table, ws, row); err != nil {
+				return nil, err
+			}
+		}
 		kept = append(kept, row)
 		where := ""
 		if !global {
@@ -406,6 +413,23 @@ func (im *Import) take(table string, rows []map[string]any) ([]map[string]any, e
 		im.report.Rows[where][table]++
 	}
 	return kept, nil
+}
+
+// withinSequence refuses a row whose sequence numbers are not whole
+// numbers within its workspace's sequence: the next change would be
+// numbered as older than it, and read past by whoever follows the feed.
+// A backup made by Quadit is never so.
+func (im *Import) withinSequence(table, ws string, row map[string]any) error {
+	for col, v := range row {
+		if col != "seq" && !strings.HasSuffix(col, "_seq") {
+			continue
+		}
+		n, ok := v.(float64)
+		if !ok || n < 0 || n != float64(int64(n)) || n > im.seq[ws] {
+			return fmt.Errorf("%w: a row of %s has %s %v, and its workspace's sequence is %v", backup.ErrDamaged, table, col, v, im.seq[ws])
+		}
+	}
+	return nil
 }
 
 // Report is what the import brings and what it does not.
