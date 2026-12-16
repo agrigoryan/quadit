@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
+	"time"
 )
 
 // alive reports whether a process lives (a zombie not reaped counts as gone).
@@ -85,5 +86,23 @@ func TestTheLauncherStartsNothingInAFolderNotTheOneGivenNorOfAnotherVersion(t *t
 	}
 	if _, ran := launch(t, folder, "0", identity); ran {
 		t.Fatal("a launcher of another version started the program")
+	}
+}
+
+// Keeping awake never holds the attempt back: the helper ends when told,
+// though the program it watches still runs.
+func TestKeepingAwakeEndsWhenToldThoughTheProgramRuns(t *testing.T) {
+	sleeper := exec.Command("sleep", "60")
+	if err := sleeper.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = sleeper.Process.Kill(); _ = sleeper.Wait() }()
+	done := keepAwake(t.Context(), sleeper.Process.Pid)
+	ended := make(chan struct{})
+	go func() { done(); close(ended) }()
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Fatal("keeping awake waited on the program")
 	}
 }

@@ -281,7 +281,10 @@ func (g *processGroup) release() {
 
 // keepAwake keeps the computer from idle sleep while pid runs, on macOS
 // (`caffeinate -i -w`, which ends by itself with pid); a closed lid still
-// sleeps. Elsewhere it does nothing. The caller calls done once pid ended.
+// sleeps. Elsewhere it does nothing. The caller calls done once the
+// attempt is over: the helper is ended then, whether or not pid is (a
+// program that survived its stop must not hold the attempt's end back),
+// and reaped.
 func keepAwake(ctx context.Context, pid int) (done func()) {
 	const caffeinate = "/usr/bin/caffeinate"
 	if runtime.GOOS != "darwin" {
@@ -290,9 +293,15 @@ func keepAwake(ctx context.Context, pid int) (done func()) {
 	if _, err := os.Stat(caffeinate); err != nil {
 		return func() {}
 	}
+	ctx, cancel := context.WithCancel(ctx)
 	cmd := exec.CommandContext(ctx, caffeinate, "-i", "-w", strconv.Itoa(pid))
+	cmd.WaitDelay = time.Second
 	if cmd.Start() != nil {
+		cancel()
 		return func() {}
 	}
-	return func() { _ = cmd.Wait() } // it ends with pid; its status says nothing
+	return func() {
+		cancel()       // killed, if pid did not end it already
+		_ = cmd.Wait() // its status says nothing
+	}
 }
