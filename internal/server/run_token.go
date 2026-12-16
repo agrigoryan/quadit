@@ -83,13 +83,14 @@ func (x *c) stillRun() error {
 // run's token, inside one write of the workspace that checks first that
 // the token is still its run's (engine.RunReach), so that a request that
 // stalled while its run ended or was claimed again writes nothing; for any
-// other, with the request's own db.
-func (x *c) inRun(write func(db store.DB) error) error {
+// other, with the request's own db. ctx is the write's: the request's, or
+// one that outlives it.
+func (x *c) inRun(ctx context.Context, write func(db store.DB) error) error {
 	if x.actor.Run == "" {
 		return write(x.db)
 	}
-	return x.s.st.Write(x.ctx(), x.ws.ID, func(tx store.Tx) error {
-		if _, _, err := engine.RunReach(x.ctx(), tx, x.actor.Run, x.user.ID, x.actor.Token, x.s.now().UnixMilli()); err != nil {
+	return x.s.st.Write(ctx, x.ws.ID, func(tx store.Tx) error {
+		if _, _, err := engine.RunReach(ctx, tx, x.actor.Run, x.user.ID, x.actor.Token, x.s.now().UnixMilli()); err != nil {
 			return err
 		}
 		return write(tx)

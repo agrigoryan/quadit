@@ -28,7 +28,7 @@ func TestAContinuationMetByALimitAgainKeepsWhatItTookOn(t *testing.T) {
 		c := w.claim(laptop)
 		w.accept(laptop, c)
 		w.limited(laptop, c)
-		w.do(w.owner.ID, "comment.create", M{"task": key, "body": "@alpha the colours too"})
+		w.do(w.owner.ID, "comment.create", M{"task": key, "body": "@alpha the colors too"})
 		k.pass(5 * time.Hour)
 		w.online(laptop)
 		again := w.claim(laptop)

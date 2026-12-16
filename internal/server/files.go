@@ -298,7 +298,7 @@ func (s *Server) receiveFirstPart(ctx context.Context, x *c, f *core.File, src i
 	}
 	if err == nil {
 		var changed int64
-		err = x.inRun(func(db store.DB) error {
+		err = x.inRun(ctx, func(db store.DB) error {
 			changed, err = db.Update(ctx, "files", set, store.Eq("id", f.ID), store.Eq("state", core.FileUploading), store.Eq("received", 0))
 			return err
 		})
@@ -382,7 +382,7 @@ func (s *Server) handleUploadFilePart(x *c) error {
 		}
 		parts := append(slices.Clip(f.Parts), key)
 		var n int64
-		err = x.inRun(func(db store.DB) (err error) {
+		err = x.inRun(ctx, func(db store.DB) (err error) {
 			n, err = db.Update(ctx, "files", map[string]any{"received": f.Received + body.n, "parts": parts},
 				store.Eq("id", f.ID), store.Eq("state", core.FileUploading), store.Eq("received", f.Received))
 			return err
@@ -511,7 +511,7 @@ func (s *Server) finishUpload(ctx context.Context, x *c, f *core.File) error {
 	// stores, and its row is not marked; what it received and stored is
 	// removed.
 	var changed int64
-	err = x.inRun(func(db store.DB) (err error) {
+	err = x.inRun(ctx, func(db store.DB) (err error) {
 		changed, err = db.Update(ctx, "files", set, store.Eq("id", f.ID), store.Eq("state", core.FileUploading), store.Eq("storage_key", f.StorageKey))
 		return err
 	})

@@ -70,7 +70,7 @@ func TestARunsCommentReadsOnlyItsPersonsItems(t *testing.T) {
 		bea := w.person("bea")
 		comp := w.computer(w.owner.ID, "SVA")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
-		w.do(bea, "comment.create", M{"task": key, "body": "@alpha the colours too"})
+		w.do(bea, "comment.create", M{"task": key, "body": "@alpha the colors too"})
 		c := w.claim(comp)
 		w.accept(comp, c)
 		if _, err := w.asRun(alpha, c.Run.ID, "comment.create", M{"task": key, "body": "On it."}); err != nil {
