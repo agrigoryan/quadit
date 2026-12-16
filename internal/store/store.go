@@ -332,6 +332,9 @@ type Loader interface {
 	Load(ctx context.Context, table string, rows []map[string]any) error
 	// Delete removes the rows that match, before the archive's are loaded.
 	Delete(ctx context.Context, table string, where ...Cond) (int64, error)
+	// Count counts the rows that match, in the same transaction: what is
+	// there before anything is loaded.
+	Count(ctx context.Context, table string, where ...Cond) (int, error)
 	// UpgradeLoaded does to the rows loaded from an archive made at schema
 	// version from what the upgrades since did to stored rows, so they read
 	// as an upgrade would have left them. From 0 does all of it.

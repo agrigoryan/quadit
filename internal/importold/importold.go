@@ -73,20 +73,17 @@ type Import struct {
 }
 
 // Read reads an archive and checks it whole, and works out what of it
-// comes into the install st, which must be empty (backup.ErrNotEmpty):
-// the workspaces named by their slugs, or all of them when none is named,
-// with the people who are members of one of them or run the install. The
-// archive's stored secrets come only if sealer, this install's secret,
-// opens them. It writes nothing.
-func Read(ctx context.Context, st store.Store, sealer *auth.Sealer, archive io.ReadSeeker, workspaces []string) (*Import, error) {
-	if err := backup.Empty(ctx, st); err != nil {
-		return nil, err
-	}
+// comes: the workspaces named by their slugs, or all of them when none is
+// named, with the people who are members of one of them or run the
+// install. The archive's stored secrets come only if sealer, the secret of
+// the install it goes into, opens them; nil is an install with no secret
+// yet. It reads nothing of the install and writes nothing.
+func Read(archive io.ReadSeeker, sealer *auth.Sealer, workspaces []string) (*Import, error) {
 	a, err := backup.Open(archive)
 	if err != nil {
 		return nil, err
 	}
-	if err := fromOld(ctx, st, a); err != nil {
+	if err := fromOld(a); err != nil {
 		return nil, err
 	}
 	if err := whole(a); err != nil {
@@ -104,12 +101,8 @@ func Read(ctx context.Context, st store.Store, sealer *auth.Sealer, archive io.R
 
 // fromOld refuses an archive Quadit 0.12.1 did not make, saying what to do
 // with it instead.
-func fromOld(ctx context.Context, st store.Store, a *backup.Archive) error {
+func fromOld(a *backup.Archive) error {
 	made := cmp.Or(a.Version, "of an unknown version")
-	ours, err := st.SchemaVersion(ctx)
-	if err != nil {
-		return err
-	}
 	switch {
 	case a.Schema == Schema:
 		return nil
@@ -117,10 +110,8 @@ func fromOld(ctx context.Context, st store.Store, a *backup.Archive) error {
 		return fmt.Errorf("%w: it does not say which version made it, so it is older than 0.12.1. Restore it into Quadit 0.12.1, make a backup there and import that", ErrNotOld)
 	case a.Schema < Schema:
 		return fmt.Errorf("%w: Quadit %s made it (schema version %d), before 0.12.1. Restore it into Quadit 0.12.1, make a backup there and import that", ErrNotOld, made, a.Schema)
-	case a.Schema <= ours:
-		return fmt.Errorf("%w: Quadit %s made it (schema version %d), and this version restores it as it is: use quadit restore", ErrNotOld, made, a.Schema)
 	}
-	return fmt.Errorf("%w: Quadit %s made it (schema version %d), which is newer than this one: restore it with Quadit %s or a later version", ErrNotOld, made, a.Schema, made)
+	return fmt.Errorf("%w: Quadit %s made it (schema version %d), after 0.12.1: use quadit restore", ErrNotOld, made, a.Schema)
 }
 
 // whole refuses an archive of 0.12.1 that lacks the rows of one of its

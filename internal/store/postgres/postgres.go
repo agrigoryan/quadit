@@ -27,6 +27,21 @@ import (
 // refused (store.ErrOldDatabase), as it is.
 func Open(ctx context.Context, url string) (*sqlstore.Store, error) { return OpenAt(ctx, url, 0) }
 
+// OpenToRead connects to the database at url to look at it as it is: its
+// schema is not brought up to date, and what it is asked writes nothing.
+func OpenToRead(ctx context.Context, url string) (*sqlstore.Store, error) {
+	db, err := openPool(url)
+	if err != nil {
+		return nil, fmt.Errorf("postgres: %w", err)
+	}
+	st := sqlstore.New(db, sqlstore.Postgres)
+	if err := st.Ping(ctx); err != nil {
+		_ = db.Close() // the error that matters is the one above
+		return nil, fmt.Errorf("postgres: connect: %w", err)
+	}
+	return st, nil
+}
+
 // Before names the copy of a database made before it was upgraded to a
 // schema version.
 func Before(database string, version int) string {

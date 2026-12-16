@@ -162,7 +162,7 @@ var helpTopics = map[string]string{
   quadit backup [--out FILE] | quadit backup verify FILE
   quadit restore FILE [--secret-key FILE | --without-secret-key]
   quadit restore FILE --workspace SLUG (--task KEY | --doc ID)
-  quadit import-old FILE [--workspace SLUG]... [--dry-run]
+  quadit import-old FILE [--workspace SLUG]... [--dry-run] [--without-secrets]
                                bring over a backup made by Quadit 0.12 into a fresh install
 `,
 }

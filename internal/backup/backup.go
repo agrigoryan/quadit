@@ -765,6 +765,12 @@ func Restore(ctx context.Context, st store.Store, files blob.Store, sealer *auth
 // the archive's.
 var ownHousekeeping = []string{"jobs", "rate_counters"}
 
+// Counter counts a table's rows: a store, or a transaction loading one
+// (store.Loader).
+type Counter interface {
+	Count(ctx context.Context, table string, where ...store.Cond) (int, error)
+}
+
 // ErrNotEmpty is Empty's refusal of an install that holds data. The error
 // says what it holds.
 var ErrNotEmpty = errors.New("this database already has data")
@@ -772,7 +778,7 @@ var ErrNotEmpty = errors.New("this database already has data")
 // Empty refuses a database that holds anything but what a server writes
 // on its own before anyone sets the install up (ownHousekeeping), with
 // ErrNotEmpty: what an archive brings would be mixed in with it.
-func Empty(ctx context.Context, st store.Store) error {
+func Empty(ctx context.Context, st Counter) error {
 	for _, t := range store.Tables() {
 		if slices.Contains(ownHousekeeping, t.Name) {
 			continue

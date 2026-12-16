@@ -30,6 +30,26 @@ import (
 // (store.ErrOldDatabase), as it is.
 func Open(ctx context.Context, path string) (*sqlstore.Store, error) { return OpenAt(ctx, path, 0) }
 
+// OpenToRead opens the database file at path to look at it as it is,
+// changing nothing: no file is made or written, not even beside it, and
+// its schema is not brought up to date. What it holds is read as the
+// file holds it (a write a crash left in its journal is not seen).
+func OpenToRead(ctx context.Context, path string) (*sqlstore.Store, error) {
+	if _, err := os.Stat(path); err != nil {
+		return nil, fmt.Errorf("sqlite: %w", err)
+	}
+	db, err := sql.Open("sqlite", fileURI(path, "mode=ro&immutable=1"))
+	if err != nil {
+		return nil, fmt.Errorf("sqlite: %w", err)
+	}
+	st := sqlstore.New(db, sqlstore.SQLite)
+	if err := st.Ping(ctx); err != nil {
+		_ = db.Close() // the error that matters is the one above
+		return nil, fmt.Errorf("sqlite: open %s: %w", path, err)
+	}
+	return st, nil
+}
+
 // Before names the copy of the database made before it was upgraded to a
 // schema version.
 func Before(path string, version int) string { return fmt.Sprintf("%s.before-v%d", path, version) }

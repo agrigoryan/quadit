@@ -62,7 +62,7 @@ func otherSecret(t *testing.T) *auth.Sealer {
 func importInto(t *testing.T, st store.Store, files blob.Store, sealer *auth.Sealer, archive []byte, workspaces ...string) importold.Report {
 	t.Helper()
 	ctx := context.Background()
-	im, err := importold.Read(ctx, st, sealer, bytes.NewReader(archive), workspaces)
+	im, err := importold.Read(bytes.NewReader(archive), sealer, workspaces)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -407,7 +407,7 @@ func TestOneWorkspaceComesWithItsPeople(t *testing.T) {
 	}
 
 	t.Run("a workspace the backup does not have is refused", func(t *testing.T) {
-		_, err := importold.Read(ctx, testdb.SQLite(t), sealer, bytes.NewReader(archive), []string{"films"})
+		_, err := importold.Read(bytes.NewReader(archive), sealer, []string{"films"})
 		if !errors.Is(err, importold.ErrNoWorkspace) || !strings.Contains(err.Error(), "games, music") {
 			t.Fatalf("got %v", err)
 		}
@@ -420,7 +420,7 @@ func TestReadingWritesNothing(t *testing.T) {
 	ctx := context.Background()
 	st := testdb.SQLite(t)
 	archive, sealer := oldArchive(t)
-	im, err := importold.Read(ctx, st, sealer, bytes.NewReader(archive), nil)
+	im, err := importold.Read(bytes.NewReader(archive), sealer, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -461,8 +461,7 @@ func TestWhatIsNotAnOldBackupIsRefused(t *testing.T) {
 		if _, err := backup.Write(ctx, src, files, sealer, "1.0.0", &ours); err != nil {
 			t.Fatal(err)
 		}
-		st := testdb.SQLite(t)
-		_, err := importold.Read(ctx, st, sealer, bytes.NewReader(ours.Bytes()), nil)
+		_, err := importold.Read(bytes.NewReader(ours.Bytes()), sealer, nil)
 		if !errors.Is(err, importold.ErrNotOld) || !strings.Contains(err.Error(), "use quadit restore") {
 			t.Fatalf("got %v", err)
 		}
@@ -470,7 +469,7 @@ func TestWhatIsNotAnOldBackupIsRefused(t *testing.T) {
 	t.Run("a damaged file", func(t *testing.T) {
 		bad := append([]byte(nil), archive...)
 		bad[len(bad)/2] ^= 0xff
-		_, err := importold.Read(ctx, testdb.SQLite(t), sealer, bytes.NewReader(bad), nil)
+		_, err := importold.Read(bytes.NewReader(bad), sealer, nil)
 		if !errors.Is(err, backup.ErrDamaged) {
 			t.Fatalf("got %v", err)
 		}
@@ -479,8 +478,11 @@ func TestWhatIsNotAnOldBackupIsRefused(t *testing.T) {
 		st := testdb.SQLite(t)
 		files, _ := blob.NewDisk(t.TempDir())
 		importInto(t, st, files, sealer, archive)
-		_, err := importold.Read(ctx, st, sealer, bytes.NewReader(archive), nil)
-		if !errors.Is(err, backup.ErrNotEmpty) {
+		im, err := importold.Read(bytes.NewReader(archive), sealer, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := im.Write(ctx, st, files); !errors.Is(err, backup.ErrNotEmpty) {
 			t.Fatalf("got %v", err)
 		}
 	})
@@ -560,7 +562,6 @@ func TestTheTablesCarriedAsTheyAreAreEqualAfterward(t *testing.T) {
 // that is not an object is refused as damaged before anything is read into
 // the install.
 func TestAMalformedArchiveIsRefused(t *testing.T) {
-	ctx := context.Background()
 	archive, sealer := oldArchive(t)
 	ms, m := unpack(t, archive)
 	without := func(name string) []member {
@@ -587,7 +588,7 @@ func TestAMalformedArchiveIsRefused(t *testing.T) {
 		"a row that is not an object": pack(t, withNull, m),
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := importold.Read(ctx, testdb.SQLite(t), sealer, bytes.NewReader(bad), nil)
+			_, err := importold.Read(bytes.NewReader(bad), sealer, nil)
 			if !errors.Is(err, backup.ErrDamaged) {
 				t.Fatalf("got %v", err)
 			}

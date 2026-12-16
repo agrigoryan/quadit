@@ -136,6 +136,20 @@ func (o *Options) Open(ctx context.Context) (store.Store, *auth.Sealer, error) {
 // in the data directory that is made on first run. It encrypts the tokens
 // and passwords of outside services kept in the database.
 func (o *Options) secret() ([]byte, error) {
+	raw, err := o.existingSecret()
+	if raw != nil || err != nil {
+		return raw, err
+	}
+	path := filepath.Join(o.Data, "secret.key")
+	if raw, err = createWhole(path, []byte(auth.Random(32))); err != nil {
+		return nil, fmt.Errorf("write %s: %w", path, err)
+	}
+	return raw, nil
+}
+
+// existingSecret is the install's secret if it has one, nil if not; it
+// makes none.
+func (o *Options) existingSecret() ([]byte, error) {
 	if v := os.Getenv("QUADIT_SECRET"); v != "" {
 		if len(v) < minSecret {
 			return nil, errors.New("QUADIT_SECRET must be at least 16 characters")
@@ -146,9 +160,7 @@ func (o *Options) secret() ([]byte, error) {
 	raw, err := readWritten(path, minSecret) // another start may be writing it
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		if raw, err = createWhole(path, []byte(auth.Random(32))); err != nil {
-			return nil, fmt.Errorf("write %s: %w", path, err)
-		}
+		return nil, nil
 	case err != nil:
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
