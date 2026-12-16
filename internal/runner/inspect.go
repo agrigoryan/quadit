@@ -16,7 +16,12 @@ import (
 type RunLook struct {
 	Run   string
 	Task  string
+	Agent string // the agent's handle, when known
+	Since string // when this computer claimed it (RFC 3339), when known
 	Label string // its folder's, when known
+	// Is is where the run is, in one stable word (RunWorking…); State
+	// says it in words.
+	Is string
 	// State says where the run is: working (or left working by a runner
 	// that stopped), ending (its end not delivered yet), closed (with
 	// why), or another computer's.
@@ -25,6 +30,17 @@ type RunLook struct {
 	// stays closed meanwhile.
 	Closed bool
 }
+
+// Where a run whose files are here is (RunLook.Is).
+const (
+	RunWorking          = "working"           // its program works, or did when a runner stopped
+	RunWaiting          = "waiting"           // for its folder, or did when a runner stopped
+	RunEnding           = "ending"            // its end written, not delivered yet
+	RunProgramEnded     = "program_ended"     // its program ended, its end not written: the next serve ends it
+	RunClosed           = "closed"            // left as it is, its folder closed, until a person clears it
+	RunUnreadable       = "unreadable"        // its record cannot be read
+	RunAnotherComputers = "another_computers" // of another computer, or host, sharing this home: left alone
+)
 
 // LookAtRuns are the runs whose files are in the runner's folder dir, of
 // the computer whose machine id is machine.
@@ -37,34 +53,38 @@ func LookAtRuns(dir, machine string) ([]RunLook, error) {
 	for _, k := range keys {
 		look := RunLook{Run: k.run}
 		rec, recErr := readRecord(dir, k)
-		look.Task, look.Label = rec.Task, cmp.Or(rec.Label, rec.Folder)
+		look.Task, look.Agent, look.Since, look.Label = rec.Task, rec.Agent, rec.Claimed, cmp.Or(rec.Label, rec.Folder)
 		var c closedRun
 		closedErr := readJSONFile(k.closed(dir), &c)
 		_, endErr := os.Stat(k.end(dir))
 		switch {
 		case !errors.Is(closedErr, fs.ErrNotExist):
-			look.Closed = true
+			look.Closed, look.Is = true, RunClosed
 			look.State = "closed: " + c.Reason
 			if closedErr != nil {
 				look.State = "closed: its closed file cannot be read"
 			}
 		case recErr == nil && (rec.Machine != machine || rec.Host != hostName()):
-			look.State = "another computer's: left alone"
+			look.Is, look.State = RunAnotherComputers, "another computer's: left alone"
 		case endErr == nil:
-			look.State = "ending: its end is not delivered yet"
+			look.Is, look.State = RunEnding, "ending: its end is not delivered yet"
 		case recErr != nil:
-			look.State = "its record cannot be read: " + recErr.Error()
+			look.Is, look.State = RunUnreadable, "its record cannot be read: "+recErr.Error()
 		case rec.FolderID != "" && !rec.Holding && rec.PID != 0:
-			look.State = "its program ended and let its folder go; its end is not written down"
+			look.Is, look.State = RunProgramEnded, "its program ended and let its folder go; its end is not written down"
 		case rec.FolderID != "" && !rec.Holding:
-			look.State = "waiting for its folder, or left waiting by a runner that stopped"
+			look.Is, look.State = RunWaiting, "waiting for its folder, or left waiting by a runner that stopped"
 		default:
-			look.State = "working, or left working by a runner that stopped"
+			look.Is, look.State = RunWorking, "working, or left working by a runner that stopped"
 		}
 		looks = append(looks, look)
 	}
 	return looks, nil
 }
+
+// BusyWords say why a busy folder (BusyFolders) is closed, after its
+// label.
+const BusyWords = "something from an earlier run still works in it; a run there waits until it ends"
 
 // BusyFolders are the setup's folders whose lock is held while no run
 // whose files are here holds it (one waiting for it does not): something from an earlier run still

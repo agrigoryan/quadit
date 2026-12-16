@@ -60,7 +60,7 @@ const runnerUsage = `usage: quadit runner COMMAND
                           set this computer up as one made for it there: {"computer", "name", "token"} on standard input
   add PROJECT FOLDER      the folder an agent works in for a project's tasks
   remove PROJECT          no folder for that project any more
-  status                  this computer, its folders, the programs found and the runs open
+  status [--json]         this computer, its folders, the programs found and the runs open
   pause | resume          stop taking new runs, and take them again
   clear RUN [CLAIM]       drop the files of a run left closed, once you looked at it
   forget [--force]        remove this computer from Quadit and from here`
@@ -109,6 +109,8 @@ func runnerCmd(ctx context.Context, args []string, sw switches, stdin io.Reader,
 		err = rc.add(rest[0], rest[1])
 	case cmd == "remove" && len(rest) == 1:
 		err = rc.remove(rest[0])
+	case cmd == "status" && len(rest) == 0 && sw.json:
+		err = rc.statusJSON()
 	case cmd == "status" && len(rest) == 0:
 		err = rc.status()
 	case (cmd == "pause" || cmd == "resume") && len(rest) == 0:
@@ -523,7 +525,7 @@ func (rc *runnerCommand) status() error {
 		}
 		signed := "not signed in"
 		if p.SignedIn {
-			signed = "signed in"
+			signed = "signed in, " + signInWords[p.SignIn]
 		}
 		fmt.Fprintf(w, "%-10s %-8s %s, %s\n", head, p.Program, cmp.Or(p.Version, "version unknown"), signed)
 	}
@@ -531,7 +533,7 @@ func (rc *runnerCommand) status() error {
 		fmt.Fprintf(w, "closed     %s\n", words)
 	}
 	for _, f := range agentrunner.BusyFolders(rc.dir, s) {
-		fmt.Fprintf(w, "busy       %s: something from an earlier run still works in it; a run there waits until it ends\n", f.Label)
+		fmt.Fprintf(w, "busy       %s: %s\n", f.Label, agentrunner.BusyWords)
 	}
 	looks, err := agentrunner.LookAtRuns(rc.dir, s.MachineID)
 	switch {
@@ -555,6 +557,26 @@ func (rc *runnerCommand) status() error {
 		}
 	}
 	return nil
+}
+
+// signInWords say a program's kind of sign-in in status.
+var signInWords = map[string]string{
+	agentrunner.SignInSubscription: "with a subscription",
+	agentrunner.SignInAPIKey:       "with an API key (billed by use)",
+	agentrunner.SignInUnknown:      "how is not known",
+}
+
+// statusJSON prints the runner's status as the desktop app reads it
+// (agentrunner.Status): what is here only, with no server asked and no
+// sign-in needed. A computer not set up is no error: its setup is null.
+func (rc *runnerCommand) statusJSON() error {
+	st, err := agentrunner.ReadStatus(rc.ctx, agentrunner.Config{Dir: rc.dir, Version: Version, Quadit: executable(), Programs: programPaths})
+	if err != nil {
+		return err
+	}
+	enc := json.NewEncoder(rc.out)
+	enc.SetIndent("", "  ")
+	return enc.Encode(st)
 }
 
 // clear drops the files of a run left closed, which the person looked at.

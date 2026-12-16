@@ -1,0 +1,106 @@
+package runner
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
+)
+
+// The desktop app reads these names: they change only with it.
+func TestTheStatusJSONKeepsItsFieldNames(t *testing.T) {
+	st := Status{Version: "1.2.3",
+		Setup:    &StatusSetup{Server: "https://q.example", Workspace: StatusWorkspace{ID: "w1", Slug: "acme", Name: "Acme"}, Computer: StatusComputer{ID: "c1", Name: "Desk"}},
+		Serving:  true,
+		Folders:  []StatusFolder{{ProjectID: "p1", Project: "SVA", Path: "/home/a/game", Label: "~/game", Tied: true}},
+		Programs: []StatusProgram{{Program: "claude", Found: true, Version: "2.1", SignedIn: true, SignIn: SignInSubscription}},
+		Runs:     []StatusRun{{Run: "r1", Task: "SVA-12", Agent: "@builder", State: RunWorking, Words: "working", Since: "2026-12-16T10:00:00Z", Folder: "~/game"}},
+		Closed:   []StatusClosed{{Why: ClosedStuck, Folder: "~/game", Run: "r0", Task: "SVA-11", Words: "stays closed"}},
+	}
+	raw, err := json.Marshal(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = `{"version":"1.2.3",` +
+		`"setup":{"server":"https://q.example","workspace":{"id":"w1","slug":"acme","name":"Acme"},"computer":{"id":"c1","name":"Desk"}},` +
+		`"serving":true,` +
+		`"folders":[{"project_id":"p1","project":"SVA","path":"/home/a/game","label":"~/game","tied":true}],` +
+		`"programs":[{"program":"claude","found":true,"version":"2.1","signed_in":true,"sign_in":"subscription"}],` +
+		`"runs":[{"run":"r1","task":"SVA-12","agent":"@builder","state":"working","words":"working","since":"2026-12-16T10:00:00Z","folder":"~/game"}],` +
+		`"closed":[{"why":"stuck","folder":"~/game","run":"r0","task":"SVA-11","words":"stays closed"}]}`
+	if string(raw) != want {
+		t.Fatalf("status --json is\n%s\nwant\n%s", raw, want)
+	}
+}
+
+func TestTheStatusOfAComputerNotSetUpHasNoSetupAndEmptyLists(t *testing.T) {
+	w := newWorld(t, "claude")
+	cfg := w.config()
+	cfg.Dir = filepath.Join(t.TempDir(), "runner")
+	st, err := ReadStatus(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(st)
+	var back map[string]any
+	_ = json.Unmarshal(raw, &back)
+	if back["setup"] != nil || back["serving"] != false || st.Folders == nil || st.Runs == nil || st.Closed == nil || len(st.Programs) != 2 {
+		t.Fatalf("status: %s", raw)
+	}
+}
+
+func TestTheStatusSaysTheSetupTheRunsAndTheProgramsAsTheyAreHere(t *testing.T) {
+	w := newWorld(t, "claude", []fakeagent.Step{
+		{Out: `{"type":"system","subtype":"init","session_id":"{session}"}`},
+		{Out: `{"type":"assistant","message":{"content":[{"type":"text","text":"Working."}]}}`},
+		{UntilSignal: []string{"{}"}},
+	})
+	run := w.srv.request(w.claim("SVA-12"))
+	before := time.Now().UTC().Add(-time.Second)
+	w.serve()
+	w.srv.waitFor(t, "the accept", func(f *fakeServer) bool { return f.runs[run].accepted != nil })
+	st, err := ReadStatus(t.Context(), w.config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Version != "1.0.0-test" || st.Setup == nil || st.Setup.Computer.ID == "" || !st.Serving || len(st.Folders) == 0 {
+		t.Fatalf("status: %+v", st)
+	}
+	for _, f := range st.Folders {
+		if !f.Tied || f.ProjectID == "" || f.Path == "" {
+			t.Fatalf("a folder: %+v", f)
+		}
+	}
+	if len(st.Programs) != 2 || st.Programs[0] != (StatusProgram{Program: "claude", Found: true, Version: st.Programs[0].Version, SignedIn: true, SignIn: SignInSubscription}) ||
+		st.Programs[0].Version == "" || st.Programs[1] != (StatusProgram{Program: "codex", SignIn: SignInUnknown}) {
+		t.Fatalf("the programs: %+v", st.Programs)
+	}
+	if len(st.Runs) != 1 {
+		t.Fatalf("the runs: %+v", st.Runs)
+	}
+	r := st.Runs[0]
+	since, err := time.Parse(time.RFC3339, r.Since)
+	if r.Run != run || r.Task != "SVA-12" || r.Agent != "@builder" || r.State != RunWorking || r.Folder != "~/sva" || err != nil || since.Before(before) || since.After(time.Now()) {
+		t.Fatalf("the run: %+v", r)
+	}
+	if err := w.stop(); err != nil {
+		t.Fatal(err)
+	}
+
+	// A folder moved is no longer the one tied.
+	if err := os.Rename(w.folders["SVA"], w.folders["SVA"]+"-moved"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(w.folders["SVA"], 0o700); err != nil {
+		t.Fatal(err)
+	}
+	st, _ = ReadStatus(t.Context(), w.config())
+	for _, f := range st.Folders {
+		if f.Project == "SVA" && f.Tied || f.Project != "SVA" && !f.Tied || st.Serving {
+			t.Fatalf("after SVA's folder moved: %+v", st)
+		}
+	}
+}

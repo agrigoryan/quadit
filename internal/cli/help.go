@@ -106,8 +106,11 @@ var helpTopics = map[string]string{
                                read. Exit 0: stopped as asked; 3: another runner serves this
                                computer already; 4: the computer is no longer set up on the server
                                (removed, or its token replaced); 1: anything else
-  runner status                this computer: online, paused, its folders, the programs found and
-                               whether they are signed in, the runs open now
+  runner status [--json]       this computer: online, paused, its folders, the programs found and
+                               whether they are signed in (with a subscription or an API key), the
+                               runs open now. --json: what is on this computer only, with no
+                               server asked and no login needed, as one JSON object (what the
+                               desktop app reads; "setup" is null when it is not set up)
   runner pause | resume        take no new runs (those running go on), and take them again
   runner clear RUN [CLAIM]     drop the files of a run left closed (status shows it), once you
                                looked at it: its folder opens again (CLAIM when it has several)

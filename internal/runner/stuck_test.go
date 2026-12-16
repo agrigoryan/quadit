@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -39,6 +40,11 @@ func TestAProgramThatCannotBeStoppedEndsItsRunAndKeepsItsFolderClosedAcrossResta
 	}
 	if looks := StuckFolders(w.dir); len(looks) != 1 || !strings.Contains(looks[0], run) || !strings.Contains(looks[0], "quadit runner clear") {
 		t.Fatalf("status says %q", looks)
+	}
+	if st, err := ReadStatus(t.Context(), w.config()); err != nil || !slices.ContainsFunc(st.Closed, func(c StatusClosed) bool {
+		return c.Why == ClosedStuck && c.Run == run && c.Folder == "~/sva" && strings.Contains(c.Words, "quadit runner clear")
+	}) {
+		t.Fatalf("status --json says %+v, %v", st.Closed, err)
 	}
 
 	// Restarted, the folder is still closed.

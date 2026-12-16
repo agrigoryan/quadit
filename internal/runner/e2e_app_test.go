@@ -7,8 +7,10 @@ package runner
 // own against the real server in process.
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -175,5 +177,90 @@ func TestE2EJoinSetsUpAComputerMadeForItWithNoLoginAndReplacesNoOtherSetup(t *te
 		if out, exit := e.quaditIn(in, refused, "runner", "join", e.rs.url, "--workspace", "games"); exit != 1 || strings.Contains(out, token) {
 			t.Fatalf("join given %q (%d): %s", in, exit, out)
 		}
+	}
+}
+
+// As the desktop app sets up and runs a computer: join with the token on
+// standard input, serve under it, read status --json; no person's login
+// anywhere, and the computer's token in no output and no log.
+func TestE2EJoinThenServeThenStatusWithNoLoginAnywhere(t *testing.T) {
+	e := newE2E(t, []string{"SVA"}, map[string]string{"builder": "claude"})
+	e.play(working)
+	desk, token := e.rs.computer("Desk")
+	config := e.settings("desk")
+	env := []string{"QUADIT_CONFIG=" + config}
+	said := &strings.Builder{}
+	out, exit := e.quaditIn(joined(desk, "Desk", token), env, "runner", "join", e.rs.url, "--workspace", "games")
+	said.WriteString(out)
+	if exit != 0 {
+		t.Fatalf("join (%d): %s", exit, out)
+	}
+	// Its folder, as quadit runner add (or the app) leaves it.
+	dir := runnerDirOf(config)
+	s, err := ReadSetup(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity, err := FolderIdentity(e.folders["SVA"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Folders = []LocalFolder{{ProjectID: e.ids["SVA"], Project: "SVA", Path: e.folders["SVA"], Label: "~/sva", Identity: identity}}
+	if err := WriteSetup(dir, s); err != nil {
+		t.Fatal(err)
+	}
+	stdin, app := io.Pipe()
+	cmd := e.serveCLIWith(config, stdin, "--stop-on-stdin-close")
+	key := e.rs.task("SVA", "Add hello to the readme")
+	e.rs.assign(key, "builder")
+	e.ready(1)
+
+	status := func() Status {
+		t.Helper()
+		out, exit := e.quadit(env, "runner", "status", "--json")
+		said.WriteString(out)
+		var st Status
+		if err := json.Unmarshal([]byte(out), &st); exit != 0 || err != nil {
+			t.Fatalf("status --json (%d, %v): %s", exit, err, out)
+		}
+		return st
+	}
+	st := status()
+	if st.Setup == nil || *st.Setup != (StatusSetup{Server: e.rs.url, Workspace: StatusWorkspace{ID: e.rs.workspaceID(), Slug: "games", Name: "Games"}, Computer: StatusComputer{ID: desk, Name: "Desk"}}) ||
+		!st.Serving || st.Version == "" {
+		t.Fatalf("status: %+v", st)
+	}
+	if len(st.Folders) != 1 || st.Folders[0] != (StatusFolder{ProjectID: e.ids["SVA"], Project: "SVA", Path: e.folders["SVA"], Label: "~/sva", Tied: true}) {
+		t.Fatalf("the folders: %+v", st.Folders)
+	}
+	if len(st.Programs) != 2 || !st.Programs[0].Found || !st.Programs[0].SignedIn || st.Programs[0].SignIn != SignInSubscription || st.Programs[1].SignIn != SignInSubscription {
+		t.Fatalf("the programs: %+v", st.Programs)
+	}
+	if len(st.Runs) != 1 || st.Runs[0].Task != key || st.Runs[0].Agent != "@builder" || st.Runs[0].State != RunWorking || st.Runs[0].Since == "" || len(st.Closed) != 0 {
+		t.Fatalf("the runs: %+v %+v", st.Runs, st.Closed)
+	}
+
+	app.Close()
+	if exit := cmd.ended(t); exit != 0 {
+		t.Fatalf("serve ended %d:\n%s", exit, cmd.out.String())
+	}
+	said.WriteString(cmd.out.String())
+	if st := status(); st.Serving || len(st.Runs) != 0 {
+		t.Fatalf("after serve ended: %+v", st)
+	}
+	if _, err := os.Stat(config); !os.IsNotExist(err) {
+		t.Fatalf("a login was written: %v", err)
+	}
+	// The token: in runner.json, kept to its owner, and nowhere else.
+	_ = filepath.WalkDir(filepath.Dir(config), func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || path == filepath.Join(dir, "runner.json") {
+			return err
+		}
+		raw, _ := os.ReadFile(path)
+		said.WriteString(string(raw))
+		return nil
+	})
+	if strings.Contains(said.String(), token) || !strings.Contains(said.String(), "starting Claude Code") {
+		t.Fatalf("the token is said, or the logs were not read:\n%s", said.String())
 	}
 }

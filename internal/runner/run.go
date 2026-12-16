@@ -164,7 +164,8 @@ func (s *serving) runClaim(ctx context.Context, r *run) {
 	if auth.IsAPIToken(c.Token) {
 		r.token, r.mask = c.Token, strings.NewReplacer(c.Token, "[run token]")
 	}
-	r.rec = runRecord{Format: recordFormat, Machine: setup.MachineID, Host: hostName(), Run: c.Run.ID, Claim: c.Run.ClaimID, Task: c.Task.Key, Program: c.Agent.Program}
+	r.rec = runRecord{Format: recordFormat, Machine: setup.MachineID, Host: hostName(), Run: c.Run.ID, Claim: c.Run.ClaimID, Task: c.Task.Key, Program: c.Agent.Program,
+		Agent: c.Agent.Handle, Claimed: s.clock.Now().UTC().Format(time.RFC3339)}
 	if err := r.saveRecord(func(*runRecord) {}); err != nil {
 		// Nothing starts that could not be recovered.
 		r.finish(ctx, failed(ReasonStartFailed, "Quadit could not write down the run on "+setup.Name+": "+err.Error(), err.Error()), nil)

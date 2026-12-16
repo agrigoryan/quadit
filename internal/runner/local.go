@@ -334,6 +334,8 @@ type runRecord struct {
 	Claim    string `json:"claim"`
 	Task     string `json:"task"`
 	Program  string `json:"program"`
+	Agent    string `json:"agent,omitempty"`     // the agent's handle
+	Claimed  string `json:"claimed,omitempty"`   // when this computer claimed the run (RFC 3339, its own clock)
 	Folder   string `json:"folder,omitempty"`    // the folder's path, once known
 	FolderID string `json:"folder_id,omitempty"` // its identity (FolderIdentity): what its lock is by
 	Holding  bool   `json:"holding,omitempty"`   // it holds its folder's lock (until then it waits for it)
