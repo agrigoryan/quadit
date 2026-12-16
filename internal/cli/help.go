@@ -88,8 +88,8 @@ var helpTopics = map[string]string{
                                serve) adds this computer to your workspace, with your login
   runner remove PROJECT        no folder for PROJECT here any more (the folder itself is left)
   runner join SERVER --workspace SLUG
-                               set this computer up as a computer made for it in SLUG on SERVER
-                               (by the desktop app, or by an admin in Settings), no login needed:
+                               set this computer up as a computer already made for it in SLUG on
+                               SERVER (the desktop app makes one), with no login needed here:
                                standard input gives it as one JSON object {"computer": ID,
                                "name": NAME, "token": TOKEN}; the token is never an argument. A
                                setup of another server, workspace or computer is never replaced

@@ -1,7 +1,7 @@
 // quadit runner join: this computer set up as a computer the server
 // already made for it (the desktop app makes it with the person's
-// sign-in in the page; an admin may make it in Settings), from its id,
-// name and token. No person's sign-in is needed here.
+// sign-in in the page), from its id, name and token. No person's sign-in
+// is needed here.
 
 package cli
 
@@ -116,13 +116,17 @@ func (rc *runnerCommand) join(server, slug string) error {
 		machine = agentrunner.NewMachineID()
 	}
 	srv := agentrunner.NewHTTPServerIn(base, slug, given.Token, &http.Client{CheckRedirect: onlyToTheSameServer})
-	reg := agentrunner.Registration{MachineID: machine, Version: Version, Programs: agentrunner.FindPrograms(rc.ctx, agentrunner.Config{Quadit: executable(), Programs: programPaths})}
+	reg := agentrunner.Registration{MachineID: machine, Name: given.Name, Version: Version, Programs: agentrunner.FindPrograms(rc.ctx, agentrunner.Config{Quadit: executable(), Programs: programPaths})}
 	computer, err := srv.Register(rc.ctx, reg)
 	switch {
 	case err != nil:
 		return fmt.Errorf("%s did not take this computer in %s (%w): nothing was saved", serverHost(base), slug, err)
 	case computer.ID != given.Computer:
 		return fmt.Errorf("the token is of another computer than %s: nothing was saved; make the computer again", given.Computer)
+	case computer.Workspace.Slug != slug && computer.Workspace.ID != slug:
+		// The server refuses a token of another workspace under slug: this
+		// is that, said again here.
+		return fmt.Errorf("the computer is in %s, not %s: nothing was saved", computer.Workspace.Slug, slug)
 	}
 	if !same {
 		s = agentrunner.Setup{}
