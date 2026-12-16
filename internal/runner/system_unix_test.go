@@ -106,3 +106,17 @@ func TestKeepingAwakeEndsWhenToldThoughTheProgramRuns(t *testing.T) {
 		t.Fatal("keeping awake waited on the program")
 	}
 }
+
+// A launcher that says nothing is waited for a bounded while.
+func TestALauncherThatSaysNothingIsWaitedForABoundedWhile(t *testing.T) {
+	back, keep, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer keep.Close()
+	g := &processGroup{back: back}
+	began := time.Now()
+	if said := g.launchSaid(100 * time.Millisecond); said != launchStalled || time.Since(began) > 5*time.Second {
+		t.Fatalf("said %q after %s", said, time.Since(began))
+	}
+}

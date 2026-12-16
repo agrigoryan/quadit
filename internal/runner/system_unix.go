@@ -127,14 +127,19 @@ func startHeld(cmd *exec.Cmd, lock *os.File, identity string) (*processGroup, er
 
 // launchSaid is what the launcher said back once it was let go: nothing
 // when it became the program (its end of the pipe closes then), else
-// launchFolderMoved. It is asked once the group was let go.
-func (g *processGroup) launchSaid() string {
+// launchFolderMoved. It is asked once the group was let go, and waited
+// for within at most: launchStalled past that.
+func (g *processGroup) launchSaid(within time.Duration) string {
 	if g.back == nil {
 		return ""
 	}
-	said, _ := io.ReadAll(io.LimitReader(g.back, 64))
+	_ = g.back.SetReadDeadline(time.Now().Add(within)) // a pipe of os.Pipe takes one
+	said, err := io.ReadAll(io.LimitReader(g.back, 64))
 	g.back.Close()
 	g.back = nil
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		return launchStalled
+	}
 	return string(said)
 }
 

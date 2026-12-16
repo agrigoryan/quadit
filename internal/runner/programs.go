@@ -68,6 +68,9 @@ func signedIn(ctx context.Context, p agentProgram, path string, env []string, wi
 	return p.ReadSignedIn(exit, out)
 }
 
+// probeReap is how long a probe killed is waited for.
+const probeReap = 5 * time.Second
+
 // maxProbeOutput is the most of a probe's output kept.
 const maxProbeOutput = 64 << 10
 
@@ -89,13 +92,25 @@ func probe(ctx context.Context, path string, args, env []string, within time.Dur
 	if err != nil {
 		return -1, nil, err
 	}
-	defer group.release()
 	select {
 	case <-group.leaderEnded():
 	case <-ctx.Done():
 	}
 	group.signal(sigKill) // what it left behind goes with it
-	err = cmd.Wait()
+	// Reaped within a bound: a probe the kill did not end (a process the
+	// kernel holds) is reaped later, its group released only then, so its
+	// number names nothing else meanwhile.
+	waited := make(chan error, 1)
+	go func() {
+		err := cmd.Wait()
+		group.release()
+		waited <- err
+	}()
+	select {
+	case err = <-waited:
+	case <-time.After(probeReap):
+		return -1, out.bytes(), fmt.Errorf("it did not end within %s of being killed", probeReap)
+	}
 	var exitErr *exec.ExitError
 	if err != nil && !errors.As(err, &exitErr) {
 		return -1, out.bytes(), err

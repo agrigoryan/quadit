@@ -202,7 +202,7 @@ func startHeld(cmd *exec.Cmd, _ *os.File, identity string) (*processGroup, error
 }
 
 // launchSaid is what a launcher said back: on Windows there is none.
-func (g *processGroup) launchSaid() string { return "" }
+func (g *processGroup) launchSaid(time.Duration) string { return "" }
 
 // run lets a group started held go.
 func (g *processGroup) run() error {

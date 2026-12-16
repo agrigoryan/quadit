@@ -22,6 +22,15 @@ import (
 // is not the one it was given: it starts nothing then.
 const launchFolderMoved = "folder"
 
+// launchStalled is a launcher that said nothing within launchWithin: it
+// may have started the program, or may yet, so the attempt goes on as if
+// it did (its watchdog and its stop see to it); launchWithin bounds the
+// wait.
+const (
+	launchStalled = "stalled"
+	launchWithin  = 30 * time.Second
+)
+
 // errFolderMoved is a program not started: its folder is no longer the one
 // added.
 var errFolderMoved = errors.New("the folder is no longer the one added")
@@ -114,9 +123,12 @@ func (r *run) attempt(ctx context.Context, spec runSpec, prompt string, n int) (
 		abandon()
 		return outcome{Kind: outcomeFailed, Detail: err.Error()}, endedNotStarted, fmt.Errorf("the program could not be let go: %w", err)
 	}
-	if group.launchSaid() == launchFolderMoved {
+	switch group.launchSaid(launchWithin) {
+	case launchFolderMoved:
 		_ = cmd.Wait() // the launcher ended, nothing started
 		return outcome{Kind: outcomeFailed, Detail: errFolderMoved.Error()}, endedFolderMoved, nil
+	case launchStalled:
+		r.log.Line("attempt", fmt.Sprintf("%d: the launcher did not say within %s whether it started the program: taken as started", n, launchWithin))
 	}
 	go pipes.give(prompt, t.promptWrite)
 	awake := keepAwake(ctx, group.id())
