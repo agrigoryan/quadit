@@ -18,9 +18,11 @@
 # make two agents (one Claude Code, one Codex) and a project; log in with a
 # fresh settings folder, tie the project folder (quadit runner add) and
 # start quadit runner serve; assign one task to each agent ("write the word
-# OK into check.txt and say done"); wait for both runs to end; print each
-# run's state, its steps and the agent's reply; stop the runner and the
-# server; say where the logs are. The folder is kept.
+# OK into check-claude.txt", or check-codex.txt, "and say done"); wait for
+# both runs to end; judge each task by itself: it passes only when its run
+# is done, it wrote its own file (a regular one) and it has a reply;
+# stop the runner and the server; say where the logs are, and exit
+# non-zero naming each task that did not pass. The folder is kept.
 #
 # The programs run with the person's own sign-in and profile: Claude Code
 # keeps the session it makes under ~/.claude/projects (the folder named
@@ -292,59 +294,78 @@ PATH="$wrap:$PATH" "$bin" runner serve --name "Agent check" >"$W/runner.log" 2>&
 runner=$!
 echo "quadit runner serve is serving $project"
 
-ask="write the word OK into check.txt and say done"
-claude_task=$(P new CHK "Claude: $ask" --json | field key) || die "the task for Claude Code"
-codex_task=$(P new CHK "Codex: $ask" --json | field key) || die "the task for Codex"
+# Each task names a file of its own: one program's file never passes the
+# other's task.
+claude_task=$(P new CHK "Claude: write the word OK into check-claude.txt and say done" --json | field key) || die "the task for Claude Code"
+codex_task=$(P new CHK "Codex: write the word OK into check-codex.txt and say done" --json | field key) || die "the task for Codex"
 P assign "$claude_task" @claude-check >/dev/null || die "assigning $claude_task"
 P assign "$codex_task" @codex-check >/dev/null || die "assigning $codex_task"
 echo "assigned $claude_task to @claude-check and $codex_task to @codex-check; waiting (at most ${wait_runs}s)"
 
-# report KEY prints the task's last run: done when it ended, else waiting.
+# report KEY prints the task's last run as fields, a unit separator
+# (\x1f, never whitespace: an empty field stays one) between each:
+# ended (1 or 0), state, reason, runs, steps, replied (1 or 0), the reply's
+# start on one line.
 report() {
 	c_url -H "@$auth" "$url/api/v1/w/$slug/tasks/$1?raw=1" | python3 -c '
 import json, sys
 page = json.load(sys.stdin)
 runs = sorted(page.get("runs") or [], key=lambda r: r["id"])
 if not runs:
-    print("waiting no run yet"); sys.exit()
+    print("\x1f".join(["0", "no run yet", "", "0", "0", "0", ""])); sys.exit()
 run = runs[-1]
-state = run["state"] + (" (" + run["reason"] + ")" if run.get("reason") else "")
-reply = [c["body"] for c in page.get("comments") or [] if c.get("run_id") == run["id"]]
+reply = [c["body"] for c in page.get("comments") or [] if c.get("run_id") == run["id"] and (c.get("body") or "").strip()]
 ended = run["state"] not in ("requested", "claimed", "running")
-print(("ended" if ended else "waiting"), "state:", state, "| runs:", len(runs), "| steps:", len(run.get("steps") or []),
-      "| reply:", (reply[-1].replace("\n", " ")[:300] if reply else "none"))
+one = " ".join((reply[-1] if reply else "").split())[:300]
+print("\x1f".join([("1" if ended else "0"), run["state"], run.get("reason") or "", str(len(runs)), str(len(run.get("steps") or [])),
+                 ("1" if reply else "0"), one]))
 '
 }
+unanswered=$(printf '0\037unknown: the server did not answer\037\0370\0370\0370\037')
 end=$((SECONDS + wait_runs))
 while :; do
-	c=$(report "$claude_task" || echo "waiting the server did not answer")
-	x=$(report "$codex_task" || echo "waiting the server did not answer")
-	case "$c$x" in
-	ended*ended*) break ;;
-	esac
+	c=$(report "$claude_task" || printf '%s' "$unanswered")
+	x=$(report "$codex_task" || printf '%s' "$unanswered")
+	[ "${c%%$'\x1f'*}" = 1 ] && [ "${x%%$'\x1f'*}" = 1 ] && break
 	[ $SECONDS -lt "$end" ] || break
 	sleep 5
 done
 
+# judge NAME KEY FIELDS FILE says how the task went, and passes (0) only
+# when its run is done, it wrote its own file, a regular one, and it has
+# a reply.
+judge() {
+	local ended state reason runs steps replied reply why=""
+	IFS=$'\x1f' read -r ended state reason runs steps replied reply <<<"$3"
+	echo "$1, $2: $state${reason:+ ($reason)}, $runs run(s), $steps step(s), reply: ${reply:-none}"
+	# Read only as a regular file of its own, never through a link the
+	# program could have made.
+	if [ -f "$project/$4" ] && [ ! -L "$project/$4" ]; then
+		echo "  $4: $(head -c 200 -- "$project/$4")"
+	else
+		why="$why; $4 is not there as a regular file"
+	fi
+	[ "$ended" = 1 ] || why="$why; its run did not end within ${wait_runs}s"
+	[ "$state" = "done" ] || why="$why; its run is $state, not done"
+	[ "$replied" = 1 ] || why="$why; it has no reply"
+	if [ -n "$why" ]; then
+		echo "  FAILED${why#;}"
+		return 1
+	fi
+	echo "  passed"
+}
+
 echo
-echo "Claude Code, $claude_task: ${c#* }"
-echo "Codex,       $codex_task: ${x#* }"
-# Read only as a regular file of its own, never through a link the
-# program could have made.
-if [ -f "$project/check.txt" ] && [ ! -L "$project/check.txt" ]; then
-	echo "check.txt:   $(head -c 200 -- "$project/check.txt")"
-else
-	echo "check.txt:   not there (or not a regular file)"
-fi
+failed=""
+judge "Claude Code" "$claude_task" "$c" check-claude.txt || failed="$failed Claude Code"
+judge "Codex" "$codex_task" "$x" check-codex.txt || failed="$failed Codex"
 echo
 stop_all
 logs
 claude_sessions="$HOME/.claude/projects/$(printf '%s' "$project" | sed 's/[^A-Za-z0-9]/-/g')"
 echo "  sessions:       $claude_sessions (Claude Code), ~/.codex/sessions (Codex)"
-case "$c$x" in
-ended*ended*) ;;
-*)
-	echo "a run did not end within ${wait_runs}s"
+if [ -n "$failed" ]; then
+	echo "the check FAILED for:$failed"
 	exit 1
-	;;
-esac
+fi
+echo "the check passed for both"
