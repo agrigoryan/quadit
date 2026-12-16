@@ -159,7 +159,7 @@ func (c *cx) askAgain(run core.Run) error {
 	if run.ContinuesRun != "" {
 		carried = append(carried, run.ContinuesRun)
 	}
-	_, err := c.tx.Update(c.ctx, "notifications", map[string]any{"run_id": nil}, store.In("run_id", carried))
+	_, err := store.UpdateIn(c.ctx, c.tx, "notifications", map[string]any{"run_id": nil}, "run_id", carried)
 	return err
 }
 

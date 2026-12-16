@@ -217,12 +217,12 @@ func (r runReads) readLooks(runs []core.Run) (map[string]look, error) {
 	for _, run := range runs {
 		agentIDs, convIDs = append(agentIDs, run.AgentID), append(convIDs, run.ConversationID)
 	}
-	var agents []core.Member
-	if err := r.db.List(r.ctx, &agents, store.Where(store.In("user_id", agentIDs))); err != nil {
+	agents, err := store.ListIn[core.Member](r.ctx, r.db, "user_id", agentIDs)
+	if err != nil {
 		return nil, err
 	}
-	var convs []core.Conversation
-	if err := r.db.List(r.ctx, &convs, store.Where(store.In("id", convIDs))); err != nil {
+	convs, err := store.ListIn[core.Conversation](r.ctx, r.db, "id", convIDs)
+	if err != nil {
 		return nil, err
 	}
 	for _, run := range runs {
@@ -341,8 +341,8 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 	for _, n := range asking {
 		handles = append(handles, n.ActorID)
 	}
-	var people []core.Member
-	if err := c.tx.List(c.ctx, &people, store.Where(store.In("user_id", handles))); err != nil {
+	people, err := store.ListIn[core.Member](c.ctx, c.tx, "user_id", handles)
+	if err != nil {
 		return nil, err
 	}
 	handleOf := map[string]string{}
@@ -384,7 +384,7 @@ func (c *cx) afresh(run *core.Run) error {
 		return err
 	}
 	run.ContinuesRun = ""
-	_, err = c.tx.Update(c.ctx, "notifications", map[string]any{"run_id": run.ID}, store.In("run_id", line[1:]))
+	_, err = store.UpdateIn(c.ctx, c.tx, "notifications", map[string]any{"run_id": run.ID}, "run_id", line[1:])
 	return err
 }
 
@@ -460,20 +460,20 @@ func (r runReads) readOffers(runners []core.Runner) ([]offer, error) {
 			owners = append(owners, runner.OwnerID)
 		}
 	}
-	var folders []core.RunnerFolder
-	if err := r.db.List(r.ctx, &folders, store.Where(store.In("runner_id", ids))); err != nil {
+	folders, err := store.ListIn[core.RunnerFolder](r.ctx, r.db, "runner_id", ids)
+	if err != nil {
 		return nil, err
 	}
-	var accounts []core.Account
-	if err := r.db.List(r.ctx, &accounts, store.Where(store.In("runner_id", ids))); err != nil {
+	accounts, err := store.ListIn[core.Account](r.ctx, r.db, "runner_id", ids)
+	if err != nil {
 		return nil, err
 	}
-	var open []core.Run
-	if err := r.db.List(r.ctx, &open, store.Where(store.In("runner_id", ids), store.In("state", []string{core.RunClaimed, core.RunRunning}))); err != nil {
+	open, err := store.ListIn[core.RunHead](r.ctx, r.db, "runner_id", ids, store.In("state", []string{core.RunClaimed, core.RunRunning}))
+	if err != nil {
 		return nil, err
 	}
-	var members []core.Member
-	if err := r.db.List(r.ctx, &members, store.Where(store.In("user_id", owners), store.Null("removed_at"), store.Null("suspended_at"))); err != nil {
+	members, err := store.ListIn[core.Member](r.ctx, r.db, "user_id", owners, store.Null("removed_at"), store.Null("suspended_at"))
+	if err != nil {
 		return nil, err
 	}
 	out := make([]offer, len(runners))

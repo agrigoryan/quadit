@@ -5,8 +5,12 @@ package engine_test
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/agrigoryan/quadit/internal/core"
 
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
@@ -89,6 +93,56 @@ func TestTheQueueReadsAFewTimesWhateverItsLength(t *testing.T) {
 		}
 		if swept > 40 || claimed > 60 {
 			t.Errorf("the clock read %d times and the claim %d, for 201 runs waiting", swept, claimed)
+		}
+	})
+}
+
+// failingStore fails, once armed, the first list of members read outside a
+// write: the clock's first batch of runs.
+type failingStore struct {
+	store.Store
+	armed *atomic.Bool
+}
+
+type failingDB struct {
+	store.DB
+	armed *atomic.Bool
+}
+
+func (s failingStore) In(ws string) store.DB { return failingDB{s.Store.In(ws), s.armed} }
+func (d failingDB) List(ctx context.Context, dst any, q store.Q) error {
+	if _, members := dst.(*[]core.Member); members && d.armed.CompareAndSwap(true, false) {
+		return errors.New("the database did not answer")
+	}
+	return d.DB.List(ctx, dst, q)
+}
+
+// TestTheClockGoesOnPastABatchThatFails: the clock reads the open runs a
+// batch at a time, and a batch it cannot read keeps none of the others
+// from their steps: behind 600 runs no computer takes, a claim that lapsed
+// is still put back.
+func TestTheClockGoesOnPastABatchThatFails(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		armed := &atomic.Bool{}
+		w := newWorld(t, failingStore{st, armed})
+		k := w.withClock()
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		w.do(w.owner.ID, "agent.create", M{"program": "codex", "name": "Codie", "handle": "codie"})
+		w.agent("alpha")
+		laptop := w.computer(w.owner.ID, "SVA")
+		for range 600 {
+			w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Port a level", "assignee": "@codie"})
+		}
+		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
+		c := w.claim(laptop)
+		k.pass(time.Minute)
+		armed.Store(true)
+		if err := w.e.ExpireRuns(w.ctx()); err == nil {
+			t.Fatal("the clock says nothing of the batch it could not read")
+		}
+		if r := w.run(c.Run.ID); r.State != core.RunRequested {
+			t.Fatalf("a lapsed claim behind a batch that failed: %s", r.State)
 		}
 	})
 }

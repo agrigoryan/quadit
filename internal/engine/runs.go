@@ -282,7 +282,7 @@ func (c *cx) carry(items []core.Notification, runID string) error {
 	for i, n := range items {
 		ids[i] = n.ID
 	}
-	_, err := c.tx.Update(c.ctx, "notifications", map[string]any{"run_id": runID}, store.In("id", ids), store.Null("run_id"))
+	_, err := store.UpdateIn(c.ctx, c.tx, "notifications", map[string]any{"run_id": runID}, "id", ids, store.Null("run_id"))
 	return err
 }
 
@@ -339,36 +339,29 @@ func (r runReads) readAskFacts(items []core.Notification, tasks []core.Task) (as
 			askers = append(askers, n.AskedBy)
 		}
 	}
-	if len(statusIDs) > 0 {
-		var statuses []core.Status
-		if err := r.db.List(r.ctx, &statuses, store.Where(store.In("id", statusIDs))); err != nil {
-			return f, err
-		}
-		for _, st := range statuses {
-			f.openStatus[st.ID] = core.OpenCategory(st.Category)
-		}
+	statuses, err := store.ListIn[core.Status](r.ctx, r.db, "id", statusIDs)
+	if err != nil {
+		return f, err
 	}
-	var err error
+	for _, st := range statuses {
+		f.openStatus[st.ID] = core.OpenCategory(st.Category)
+	}
 	if f.current, err = r.currentMembers(askers); err != nil {
 		return f, err
 	}
-	if len(comments) > 0 {
-		var cms []core.Comment
-		if err := r.db.List(r.ctx, &cms, store.Where(store.In("id", comments), store.Live)); err != nil {
-			return f, err
-		}
-		for _, cm := range cms {
-			f.live[cm.ID] = true
-		}
+	cms, err := store.ListIn[core.Comment](r.ctx, r.db, "id", comments, store.Live)
+	if err != nil {
+		return f, err
 	}
-	if len(decisions) > 0 {
-		var ds []core.Decision
-		if err := r.db.List(r.ctx, &ds, store.Where(store.In("id", decisions), store.Eq("state", core.StateOpen), store.Live)); err != nil {
-			return f, err
-		}
-		for _, d := range ds {
-			f.open[d.ID] = d.AskedID
-		}
+	for _, cm := range cms {
+		f.live[cm.ID] = true
+	}
+	ds, err := store.ListIn[core.Decision](r.ctx, r.db, "id", decisions, store.Eq("state", core.StateOpen), store.Live)
+	if err != nil {
+		return f, err
+	}
+	for _, d := range ds {
+		f.open[d.ID] = d.AskedID
 	}
 	return f, nil
 }
@@ -399,22 +392,16 @@ func (f askFacts) asking(items []core.Notification, t core.Task, projectID strin
 // the test every run's person is held to (runReach).
 func (r runReads) currentMembers(userIDs []string) (map[string]bool, error) {
 	current := map[string]bool{}
-	if len(userIDs) == 0 {
-		return current, nil
-	}
-	var members []core.Member
-	if err := r.db.List(r.ctx, &members, store.Where(store.In("user_id", userIDs), store.Null("removed_at"), store.Null("suspended_at"))); err != nil {
+	members, err := store.ListIn[core.Member](r.ctx, r.db, "user_id", userIDs, store.Null("removed_at"), store.Null("suspended_at"))
+	if err != nil {
 		return nil, err
 	}
 	var ids []string
 	for _, m := range members {
 		ids = append(ids, m.UserID)
 	}
-	if len(ids) == 0 {
-		return current, nil
-	}
-	var users []core.User
-	if err := r.db.List(r.ctx, &users, store.Where(store.In("id", ids), store.Null("disabled_at"), store.Live)); err != nil {
+	users, err := store.ListIn[core.User](r.ctx, r.db, "id", ids, store.Null("disabled_at"), store.Live)
+	if err != nil {
 		return nil, err
 	}
 	for _, u := range users {
@@ -465,22 +452,22 @@ func (r runReads) readStanding(runs []core.Run) (standing, error) {
 	if st.wsLive, err = store.Find(r.ctx, r.db, &ws, store.Eq("id", runs[0].WorkspaceID), store.Live); err != nil || !st.wsLive {
 		return st, err
 	}
-	var ps []core.Project
-	if err := r.db.List(r.ctx, &ps, store.Where(store.In("id", projects), store.Live)); err != nil {
+	ps, err := store.ListIn[core.Project](r.ctx, r.db, "id", projects, store.Live)
+	if err != nil {
 		return st, err
 	}
 	for _, p := range ps {
 		st.projects[p.ID] = true
 	}
-	var ts []core.Task
-	if err := r.db.List(r.ctx, &ts, store.Where(store.In("id", tasks), store.Live)); err != nil {
+	ts, err := store.ListIn[core.Task](r.ctx, r.db, "id", tasks, store.Live)
+	if err != nil {
 		return st, err
 	}
 	for _, t := range ts {
 		st.tasks[t.ID] = t
 	}
-	var members []core.Member
-	if err := r.db.List(r.ctx, &members, store.Where(store.In("user_id", people), store.Null("removed_at"))); err != nil {
+	members, err := store.ListIn[core.Member](r.ctx, r.db, "user_id", people, store.Null("removed_at"))
+	if err != nil {
 		return st, err
 	}
 	var standingIDs []string
@@ -490,14 +477,12 @@ func (r runReads) readStanding(runs []core.Run) (standing, error) {
 			standingIDs = append(standingIDs, m.UserID)
 		}
 	}
-	if len(standingIDs) > 0 {
-		var users []core.User
-		if err := r.db.List(r.ctx, &users, store.Where(store.In("id", standingIDs), store.Null("disabled_at"), store.Live)); err != nil {
-			return st, err
-		}
-		for _, u := range users {
-			st.current[u.ID] = true
-		}
+	users, err := store.ListIn[core.User](r.ctx, r.db, "id", standingIDs, store.Null("disabled_at"), store.Live)
+	if err != nil {
+		return st, err
+	}
+	for _, u := range users {
+		st.current[u.ID] = true
 	}
 	return st, nil
 }

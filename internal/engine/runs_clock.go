@@ -56,23 +56,48 @@ func (e *Engine) ExpireRuns(ctx context.Context) error {
 	return errors.Join(failed...)
 }
 
-// expireRunsOf is the clock's round on one workspace's open runs: their
-// heads read in one scan, what decides their steps in a few reads for all
-// of them (clockSteps), and each run that needs a step read again inside
-// its write.
+// expireRunsOf is the clock's round on one workspace's open runs, a batch
+// of clockBatch at a time in the order they were made: each batch's heads
+// read in one scan, what decides their steps in a few reads for all of
+// them (clockSteps), and each run that needs a step read again inside its
+// write. A batch that cannot be read, or a step that fails, keeps no other
+// from its steps: the errors are given back together.
 func (e *Engine) expireRunsOf(ctx context.Context, workspaceID string) error {
 	db := e.st.In(workspaceID)
-	var heads []core.RunHead
-	if err := db.List(ctx, &heads, store.Where(store.In("state", core.OpenRunStates))); err != nil {
-		return err
+	var failed []error
+	for after := ""; ; {
+		where := []store.Cond{store.In("state", core.OpenRunStates)}
+		if after != "" {
+			where = append(where, store.Gt("id", after))
+		}
+		var heads []core.RunHead
+		if err := db.List(ctx, &heads, store.Q{Where: where, Order: "id", Limit: clockBatch}); err != nil {
+			return errors.Join(append(failed, err)...)
+		}
+		if len(heads) == 0 {
+			return errors.Join(failed...)
+		}
+		after = heads[len(heads)-1].ID
+		failed = append(failed, e.expireBatch(ctx, workspaceID, heads)...)
+		if len(heads) < clockBatch {
+			return errors.Join(failed...)
+		}
 	}
+}
+
+// clockBatch is how many open runs the clock looks at together.
+const clockBatch = 500
+
+// expireBatch takes the clock's steps on one batch of open runs, and says
+// what failed.
+func (e *Engine) expireBatch(ctx context.Context, workspaceID string, heads []core.RunHead) []error {
 	open := make([]core.Run, len(heads))
 	for i, h := range heads {
 		open[i] = h.Run()
 	}
-	steps, err := runReads{ctx: ctx, db: db, at: e.now().UnixMilli()}.clockSteps(open)
+	steps, err := runReads{ctx: ctx, db: e.st.In(workspaceID), at: e.now().UnixMilli()}.clockSteps(open)
 	if err != nil {
-		return err
+		return []error{err}
 	}
 	var failed []error
 	for _, run := range open {
@@ -89,7 +114,7 @@ func (e *Engine) expireRunsOf(ctx context.Context, workspaceID string) error {
 			failed = append(failed, err)
 		}
 	}
-	return errors.Join(failed...)
+	return failed
 }
 
 // The steps the clock takes on a run (clockStep).
@@ -185,7 +210,7 @@ func (r runReads) asksStillAll(runs []core.Run) (map[string]bool, error) {
 		return out, nil
 	}
 	lines := map[string][]string{}
-	var lineIDs, agents, taskIDs []string
+	var lineIDs, taskIDs []string
 	for _, run := range runs {
 		line := []string{run.ID}
 		if run.ContinuesRun != "" {
@@ -196,18 +221,21 @@ func (r runReads) asksStillAll(runs []core.Run) (map[string]bool, error) {
 		}
 		lines[run.ID] = line
 		lineIDs = append(lineIDs, line...)
-		agents, taskIDs = append(agents, run.AgentID), append(taskIDs, run.TaskID)
+		taskIDs = append(taskIDs, run.TaskID)
 	}
-	var carried, waiting []core.Notification
-	if err := r.db.List(r.ctx, &carried, store.Where(store.In("run_id", lineIDs))); err != nil {
+	carried, err := store.ListIn[core.Notification](r.ctx, r.db, "run_id", lineIDs)
+	if err != nil {
 		return nil, err
 	}
-	if err := r.db.List(r.ctx, &waiting, store.Where(store.In("user_id", agents), store.In("task_id", taskIDs), store.Null("run_id"),
-		store.NotNull("asked_by"))); err != nil {
+	// The items still pending on the runs' tasks: of agents only (an item
+	// is for a person only when it asks an agent to work), of the runs'
+	// agents kept below.
+	waiting, err := store.ListIn[core.Notification](r.ctx, r.db, "task_id", taskIDs, store.Null("run_id"), store.NotNull("asked_by"))
+	if err != nil {
 		return nil, err
 	}
-	var tasks []core.Task
-	if err := r.db.List(r.ctx, &tasks, store.Where(store.In("id", taskIDs))); err != nil {
+	tasks, err := store.ListIn[core.Task](r.ctx, r.db, "id", taskIDs)
+	if err != nil {
 		return nil, err
 	}
 	facts, err := r.readAskFacts(append(slices.Clone(carried), waiting...), tasks)
@@ -345,8 +373,8 @@ func (c *cx) afreshContinuations(where ...store.Cond) error {
 	for i, cv := range convs {
 		ids[i] = cv.ID
 	}
-	var waiting []core.Run
-	if err := c.tx.List(c.ctx, &waiting, store.Where(store.In("conversation_id", ids), store.Eq("state", core.RunRequested), store.NotNull("continues_run"))); err != nil {
+	waiting, err := store.ListIn[core.Run](c.ctx, c.tx, "conversation_id", ids, store.Eq("state", core.RunRequested), store.NotNull("continues_run"))
+	if err != nil {
 		return err
 	}
 	for _, run := range waiting {
