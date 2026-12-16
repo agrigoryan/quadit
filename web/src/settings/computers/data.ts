@@ -11,7 +11,7 @@ import type { Computer } from "@/types/runners";
 const computersKey = (slug: string) => [...inWorkspace(slug), "runners"] as const;
 
 /** How often the list is read again, so that online and last seen stay true. */
-export const COMPUTERS_EVERY_MS = 30_000;
+const COMPUTERS_EVERY_MS = 30_000;
 
 /** The computers the person may see: their own, every one for an admin. */
 export function useComputers() {
@@ -25,7 +25,7 @@ export function useComputers() {
 }
 
 /** What may be changed of a computer from this page. */
-export type ComputerChange = { name?: string; paused?: boolean };
+type ComputerChange = { name?: string; paused?: boolean };
 
 /** Renames, pauses or resumes a computer; the list is read again either way. */
 export function useChangeComputer() {
