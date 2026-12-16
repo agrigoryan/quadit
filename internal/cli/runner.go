@@ -48,6 +48,7 @@ var programPaths map[string]string
 const (
 	exitAnotherServes = 3 // another runner serves this computer already
 	exitComputerGone  = 4 // the computer is no longer set up on the server (removed, or its token replaced)
+	exitNotReached    = 5 // forget: the server not reached, or its answer not read; nothing was removed
 )
 
 // runnerLimits are what a person must know before tying a folder: said
@@ -148,6 +149,9 @@ func runnerCmd(ctx context.Context, args []string, sw switches, stdin io.Reader,
 	case errors.Is(err, agentrunner.ErrAnotherServes):
 		fmt.Fprintln(stderr, "another quadit runner serves this computer already; stop it first (quadit runner status says so)")
 		return exitAnotherServes
+	case cmd == "forget" && errors.Is(err, errNotReached):
+		fmt.Fprintln(stderr, err)
+		return exitNotReached
 	case cmd == "serve" && (errors.Is(err, agentrunner.ErrComputerGone) || errors.Is(err, agentrunner.ErrNotThatComputer)):
 		fmt.Fprintln(stderr, err)
 		return exitComputerGone
@@ -772,12 +776,15 @@ func (rc *runnerCommand) forget(force, local bool) error {
 	where := serverHost(s.Server)
 	if !local {
 		err := rc.computer(s).Remove(rc.ctx)
+		var refused *agentrunner.RefusedError
 		switch {
 		case errors.Is(err, agentrunner.ErrComputerGone):
 			fmt.Fprintf(rc.out, "%s had this computer removed already\n", where)
+		case err != nil && (errors.As(err, &refused) || errors.Is(err, agentrunner.ErrNotYours)):
+			return fmt.Errorf("%s refused to remove this computer from %s, so nothing was forgotten (%s)", where, s.Workspace.Name, auth.BlankTokens(err.Error()))
 		case err != nil:
-			return fmt.Errorf("cannot remove this computer from %s on %s, so nothing was forgotten (%s); quadit runner forget --local forgets it here alone, and it stays on the server until removed in Settings, Computers",
-				s.Workspace.Name, where, auth.BlankTokens(err.Error()))
+			return fmt.Errorf("%w: %s could not be reached, or its answer could not be read (%s), so nothing was forgotten; quadit runner forget --local forgets it here alone, and it stays on the server until removed in Settings, Computers",
+				errNotReached, where, auth.BlankTokens(err.Error()))
 		}
 	}
 	if err := agentrunner.ForgetSetup(rc.dir); err != nil {
@@ -791,6 +798,10 @@ func (rc *runnerCommand) forget(force, local bool) error {
 	fmt.Fprintf(rc.out, "%s is removed from %s and forgotten here\n", s.Name, s.Workspace.Name)
 	return nil
 }
+
+// errNotReached is forget not reaching the server, or not reading its
+// answer: nothing was removed (exit 5).
+var errNotReached = errors.New("the server was not reached")
 
 // computerArg reads --computer ID (or --computer=ID) before the command:
 // the computer id and the arguments after it; ok false when it is not

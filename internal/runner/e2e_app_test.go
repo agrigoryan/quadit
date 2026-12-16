@@ -563,7 +563,7 @@ func TestE2EForgetRemovesTheComputerWithItsOwnToken(t *testing.T) {
 	if err := WriteSetup(dir, s); err != nil {
 		t.Fatal(err)
 	}
-	if out, exit := e.quadit(env, "runner", "forget"); exit != 1 || !strings.Contains(out, "nothing was forgotten") || !strings.Contains(out, "forget --local") || gone(env) {
+	if out, exit := e.quadit(env, "runner", "forget"); exit != 5 || !strings.Contains(out, "nothing was forgotten") || !strings.Contains(out, "forget --local") || gone(env) {
 		t.Fatalf("forget with the server not reached (%d): %s", exit, out)
 	}
 	if out, exit := e.quadit(env, "runner", "forget", "--local"); exit != 0 || !strings.Contains(out, "forgotten here; it stays in Games") || !gone(env) || !listed(attic) {

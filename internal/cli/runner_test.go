@@ -34,6 +34,10 @@ type computerServer struct {
 	slow time.Duration
 	// onFolder, when set, runs as a folder is set, before the answer.
 	onFolder func()
+	// removal, when set, is how the computer's removal of itself is
+	// answered: a status, its body a refusal's (garbled: not JSON).
+	removal int
+	garbled bool
 }
 
 const (
@@ -48,6 +52,13 @@ func newComputerServer(t *testing.T) *computerServer {
 	t.Cleanup(srv.Close)
 	s.url = srv.URL
 	return s
+}
+
+// set changes the server as it answers.
+func (s *computerServer) set(change func(*computerServer)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	change(s)
 }
 
 func (s *computerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -86,6 +97,11 @@ func (s *computerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(route, "PATCH /runners/") && auth == personToken:
 		s.paused = body["paused"] == true
 		answer(200, map[string]any{"runner": computer})
+	case route == "DELETE /runner" && auth == computerToken && s.garbled:
+		w.WriteHeader(200)
+		_, _ = io.WriteString(w, "<html>a proxy's page</html>")
+	case route == "DELETE /runner" && auth == computerToken && s.removal != 0:
+		answer(s.removal, map[string]any{"error": map[string]any{"code": "forbidden", "message": "not this one"}})
 	case route == "DELETE /runner" && auth == computerToken:
 		s.removed = true
 		answer(200, map[string]any{"ok": true})
@@ -688,5 +704,34 @@ func TestACommandForAComputerActsOnlyOnThatOne(t *testing.T) {
 		if code, out := quadit(args...); code != 2 {
 			t.Fatalf("%v (exit %d): %s", args, code, out)
 		}
+	}
+}
+
+// forget's exits, as the desktop app reads them: 5 when the server was
+// not reached or its answer not read (only then does it offer --local),
+// 1 when it refused, 0 removed; nothing is forgotten but on 0.
+func TestForgetSaysTheServerNotReachedApart(t *testing.T) {
+	newToolWorld(t)
+	srv := newComputerServer(t)
+	setup := agentrunner.Setup{Server: srv.url, Workspace: agentrunner.SetupWorkspace{ID: acme.ID, Name: "Acme"},
+		Computer: "0199cccc-0000-7000-8000-000000000001", Name: "Test Mac", MachineID: "3f9c0a7d5e21b864", Token: computerToken}
+	if err := agentrunner.WriteSetup(testRunnerDir(t), setup); err != nil {
+		t.Fatal(err)
+	}
+	there := func() bool {
+		_, err := os.Stat(filepath.Join(testRunnerDir(t), "runner.json"))
+		return err == nil
+	}
+	srv.set(func(s *computerServer) { s.garbled = true })
+	if code, out := quadit("runner", "forget"); code != exitNotReached || !strings.Contains(out, "forget --local") || !there() {
+		t.Fatalf("forget with an answer not read (exit %d): %s", code, out)
+	}
+	srv.set(func(s *computerServer) { s.garbled, s.removal = false, 403 })
+	if code, out := quadit("runner", "forget"); code != 1 || !strings.Contains(out, "refused") || !there() {
+		t.Fatalf("forget refused (exit %d): %s", code, out)
+	}
+	srv.set(func(s *computerServer) { s.removal = 0 })
+	if code, out := quadit("runner", "forget"); code != 0 || there() {
+		t.Fatalf("forget (exit %d): %s", code, out)
 	}
 }

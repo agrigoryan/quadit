@@ -122,8 +122,9 @@ var helpTopics = map[string]string{
                                needed), and from here; refused while a runner serves it (exit 3)
                                and while runs are open, unless --force (which stops what is left
                                of them first, and refuses when something could not be stopped or
-                               told). A server not reached forgets nothing: --local forgets it
-                               here alone, and it stays on the server until removed in Settings
+                               told). A server not reached, or an answer not read, forgets
+                               nothing (exit 5): --local forgets it here alone, and it stays on
+                               the server until removed in Settings
   runner --computer ID COMMAND every command but join acts only if this computer is set up as
                                computer ID, and never sets it up: otherwise serve exits 4, the
                                others 1, with nothing done (the desktop app passes it)
