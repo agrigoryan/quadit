@@ -9,7 +9,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"reflect"
 	"slices"
@@ -244,13 +243,11 @@ func TestRestoreOneTask(t *testing.T) {
 	})
 }
 
-// TestRestoreKeepsWhatTheUpgradesRepaired: a restore leaves the rows as an
-// upgrade would. An archive made at schema version 7 can hold a page that
-// stayed everyone's under a page made private after it, which version 8
-// repaired; restored now, that page is private the same way, and search
-// keeps it to its readers. An archive made at the newest version is not
-// repaired again: a page under a private page made everyone's on purpose
-// stays everyone's.
+// TestRestoreKeepsWhatTheUpgradesRepaired: an archive made at the newest
+// version is not repaired again by a restore: a page under a private page
+// made everyone's on purpose stays everyone's. (An archive older than the
+// repairs, made before OldestSchema, is refused:
+// TestAnArchiveOfAnOlderQuaditIsRefusedBeforeAnythingIsWritten.)
 func TestRestoreKeepsWhatTheUpgradesRepaired(t *testing.T) {
 	ctx := context.Background()
 	apply := func(t *testing.T, e *engine.Engine, ws core.Workspace, actor, typ string, args M) string {
@@ -294,35 +291,6 @@ func TestRestoreKeepsWhatTheUpgradesRepaired(t *testing.T) {
 		}
 		return doc
 	}
-
-	// The archive from version 7 is one made now, of rows as version 7 left
-	// them, that says it is from version 7: today's engine cannot write
-	// into version 7's schema, whose columns are not today's.
-	t.Run("an archive from version 7", func(t *testing.T) {
-		testdb.Each(t, func(t *testing.T, src store.Store) {
-			e, ws, owner := start(t, src)
-			other := apply(t, e, ws, owner.ID, "agent.create", M{"name": "Other", "handle": "other"})
-			root := apply(t, e, ws, owner.ID, "doc.create", M{"title": "Plans"})
-			child := apply(t, e, ws, owner.ID, "doc.create", M{"parent": root, "title": "Quarter one", "markdown": "quokka\n"})
-			// What making a page private did before version 8: the page alone.
-			if _, err := src.Update(ctx, "docs", map[string]any{"owner_id": owner.ID}, store.Eq("id", root)); err != nil {
-				t.Fatal(err)
-			}
-			files, _ := blob.NewDisk(t.TempDir())
-			var archive bytes.Buffer
-			if _, err := backup.Write(ctx, src, files, nil, "test", &archive); err != nil {
-				t.Fatal(err)
-			}
-			restored(t, withSchema(t, archive.Bytes(), 7, "test"), ws, func(t *testing.T, db store.DB) {
-				if doc := page(t, db, child); doc.OwnerID != owner.ID {
-					t.Errorf("the page under the private page is restored as owned by %q, want the private page's owner", doc.OwnerID)
-				}
-				if hits, err := db.Search(ctx, store.SearchQuery{Text: "quokka", Viewer: other}); err != nil || len(hits) != 0 {
-					t.Errorf("another member finds the page under the private page: %v, %v", hits, err)
-				}
-			})
-		})
-	})
 
 	t.Run("an archive from the newest version", func(t *testing.T) {
 		testdb.Each(t, func(t *testing.T, src store.Store) {
@@ -468,8 +436,7 @@ func withSchema(t *testing.T, archive []byte, schema int, version string) []byte
 // refused, whole or one item of it, before a row or a file is written,
 // with words that say which Quadit can read it. One that says this version
 // is restored. One made before the first member said it is older than
-// every upgrade that changed stored rows, so one task is not brought back
-// from it.
+// this Quadit restores, so one task is not brought back from it.
 func TestAnArchiveOfANewerQuaditIsRefusedBeforeAnythingIsWritten(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		ctx := context.Background()
@@ -504,12 +471,53 @@ func TestAnArchiveOfANewerQuaditIsRefusedBeforeAnythingIsWritten(t *testing.T) {
 		}
 		before := withSchema(t, archive.Bytes(), -1, "")
 		e := engine.New(st, nil)
-		if _, err := backup.RestoreItem(ctx, e, files, bytes.NewReader(before), backup.Item{Workspace: "games", Kind: "task", Ref: "SVA-1"}); !errors.Is(err, backup.ErrOlderArchive) {
+		if _, err := backup.RestoreItem(ctx, e, files, bytes.NewReader(before), backup.Item{Workspace: "games", Kind: "task", Ref: "SVA-1"}); !errors.Is(err, backup.ErrOldArchive) {
 			t.Fatalf("an archive made before the first member said the schema: %v", err)
 		}
 		_, err = backup.RestoreItem(ctx, e, files, bytes.NewReader(newer), backup.Item{Workspace: "games", Kind: "task", Ref: "SVA-1"})
 		if !errors.Is(err, backup.ErrNewerArchive) {
 			t.Fatalf("bringing one task back from a newer archive: %v", err)
+		}
+	})
+}
+
+// TestAnArchiveOfAnOlderQuaditIsRefusedBeforeAnythingIsWritten: a full
+// restore of an archive made at a schema version before OldestSchema, or
+// of one that does not say its version, is refused before a row or a file
+// is written, with words that say an older Quadit made it.
+func TestAnArchiveOfAnOlderQuaditIsRefusedBeforeAnythingIsWritten(t *testing.T) {
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		ctx := context.Background()
+		src := testdb.SQLite(t)
+		srcFiles, _ := blob.NewDisk(t.TempDir())
+		fill(t, src, srcFiles)
+		var archive bytes.Buffer
+		if _, err := backup.Write(ctx, src, srcFiles, nil, "test", &archive); err != nil {
+			t.Fatal(err)
+		}
+		files, _ := blob.NewDisk(t.TempDir())
+		for _, c := range []struct {
+			schema        int
+			version, says string
+		}{
+			{backup.OldestSchema - 1, "0.12.1", "Quadit 0.12.1"},
+			{7, "0.3.0", "Quadit 0.3.0"},
+			{-1, "", "does not say"},
+		} {
+			_, err := backup.Restore(ctx, st, files, nil, bytes.NewReader(withSchema(t, archive.Bytes(), c.schema, c.version)))
+			if !errors.Is(err, backup.ErrOldArchive) || !strings.Contains(err.Error(), "older Quadit") || !strings.Contains(err.Error(), c.says) {
+				t.Fatalf("a full restore of an archive of schema %d: %v", c.schema, err)
+			}
+			if n, err := st.Count(ctx, "users"); err != nil || n != 0 {
+				t.Fatalf("the refused restore wrote %d users (%v)", n, err)
+			}
+			stored := 0
+			if err := files.List(ctx, "", func(string, int64) error { stored++; return nil }); err != nil || stored != 0 {
+				t.Fatalf("the refused restore stored %d files (%v)", stored, err)
+			}
+		}
+		if _, err := backup.Restore(ctx, st, files, nil, bytes.NewReader(withSchema(t, archive.Bytes(), backup.OldestSchema, "test"))); err != nil {
+			t.Fatalf("an archive of the oldest schema this Quadit restores: %v", err)
 		}
 	})
 }
@@ -681,23 +689,15 @@ func TestBringingOneItemBackChecksTheArchiveFirst(t *testing.T) {
 			t.Fatalf("the refused restore stored %d files", n-storedBefore)
 		}
 
-		taskChange, err := st.NewestRowChange([]string{"tasks", "decisions"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		older := withSchema(t, archive.Bytes(), taskChange-1, "old")
-		_, err = backup.RestoreItem(ctx, e, files, bytes.NewReader(older), task)
-		if !errors.Is(err, backup.ErrOlderArchive) || !strings.Contains(err.Error(), fmt.Sprint(taskChange)) {
-			t.Fatalf("a task from an archive older than an upgrade of tasks: %v", err)
+		older := withSchema(t, archive.Bytes(), backup.OldestSchema-1, "0.12.1")
+		for _, it := range []backup.Item{task, {Workspace: "games", Kind: "doc", Ref: page}} {
+			_, err := backup.RestoreItem(ctx, e, files, bytes.NewReader(older), it)
+			if !errors.Is(err, backup.ErrOldArchive) || !strings.Contains(err.Error(), "Quadit 0.12.1") {
+				t.Fatalf("a %s from an archive older than this Quadit restores: %v", it.Kind, err)
+			}
 		}
 		if n, _ := st.In(ws.ID).Count(ctx, "tasks", store.Eq("key", "SVA-1")); n != 0 || stored() != storedBefore {
 			t.Fatal("the refused restore wrote the task or its files")
-		}
-		if docChange, err := st.NewestRowChange([]string{"docs", "doc_blocks"}); err != nil || docChange >= taskChange {
-			t.Fatalf("pages were last changed by an upgrade at %d (%v), not before tasks", docChange, err)
-		}
-		if _, err := backup.RestoreItem(ctx, e, files, bytes.NewReader(older), backup.Item{Workspace: "games", Kind: "doc", Ref: page}); err != nil {
-			t.Fatalf("a page from an archive made after the last upgrade of pages: %v", err)
 		}
 
 		if _, err := backup.RestoreItem(ctx, e, files, bytes.NewReader(archive.Bytes()), task); err != nil {

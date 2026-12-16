@@ -26,6 +26,7 @@ import (
 	"archive/tar"
 	"bufio"
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -91,6 +92,11 @@ type Manifest struct {
 // schema this one does not know: restored, its rows would lose the tables
 // and columns that are new. The error says which version made it.
 var ErrNewerArchive = errors.New("the archive is newer than this Quadit")
+
+// ErrOldArchive is the refusal of an archive made by a Quadit older than
+// this one can restore (OldestSchema), or of one that does not say which
+// schema it was made at. The error says which version made it.
+var ErrOldArchive = errors.New("the archive was made by an older Quadit, and this version cannot restore it")
 
 // ErrDamaged is the refusal of a file that is not a whole, readable
 // archive. The error says what is wrong with it.
@@ -550,9 +556,32 @@ func lines(body io.Reader, batch int, flush func([]map[string]any) error) error 
 	return flush(rows)
 }
 
+// OldestSchema is the oldest schema version of an archive this Quadit
+// restores, whole or one item of it. Version 39 dropped what the agents of
+// before (listening, connect codes, helpers, the person responsible for an
+// agent) kept, which an older archive's rows still carry.
+const OldestSchema = 39
+
+// oldEnough refuses an archive made at a schema version before
+// OldestSchema; 0 is one that does not say.
+func oldEnough(schema int, version string) error {
+	if schema >= OldestSchema {
+		return nil
+	}
+	if schema <= 0 {
+		return fmt.Errorf("%w: it does not say which schema version it was made at, so it is older than schema version %d, the oldest this Quadit restores", ErrOldArchive, OldestSchema)
+	}
+	return fmt.Errorf("%w: it was made by Quadit %s (schema version %d), and this Quadit restores archives of schema version %d or later",
+		ErrOldArchive, cmp.Or(version, "of an unknown version"), schema, OldestSchema)
+}
+
 // readable refuses an archive made at a schema version newer than the
-// database's: this Quadit would drop what it does not know.
+// database's: this Quadit would drop what it does not know; and one made
+// before OldestSchema.
 func readable(ctx context.Context, st store.Store, made madeBy) error {
+	if err := oldEnough(made.Schema, made.Version); err != nil {
+		return err
+	}
 	ours, err := st.SchemaVersion(ctx)
 	if err != nil {
 		return err
@@ -566,7 +595,8 @@ func readable(ctx context.Context, st store.Store, made madeBy) error {
 
 // Restore loads an archive into an empty database and file store. It
 // first reads the whole archive and checks it (Verify, a schema this
-// Quadit knows, and the install secret), so a damaged or unreadable one is
+// Quadit knows and restores, and the install secret), so a damaged,
+// unreadable or too old (ErrOldArchive) one is
 // refused before anything is written; it then loads every row in one
 // transaction and stores the files meanwhile. When anything fails, the
 // database is left empty and the files stored are taken out again, so the
@@ -603,6 +633,9 @@ func Restore(ctx context.Context, st store.Store, files blob.Store, sealer *auth
 		keyChecked = true
 		return nil
 	})
+	if err == nil {
+		err = oldEnough(m.Schema, "") // an archive without a first member to say it
+	}
 	if err == nil && sealer != nil && !keyChecked {
 		err = ErrNoKeyCheck // an archive without a first member to hold one
 	}
@@ -720,12 +753,16 @@ type Item struct {
 // stay. It returns the id of the task or page.
 //
 // The whole archive is read and checked first (Verify, and a schema this
-// Quadit knows), so nothing is written from one that is damaged. One made
+// Quadit knows and restores), so nothing is written from one that is
+// damaged or too old (ErrOldArchive). One made
 // before an upgrade that changed stored rows of the item's kind is refused
 // (ErrOlderArchive): those rows would not read as the upgrade left them.
 func RestoreItem(ctx context.Context, eng *engine.Engine, files blob.Store, r io.ReadSeeker, it Item) (string, error) {
 	st := eng.Store()
 	m, err := check(r, func(made madeBy) error { return readable(ctx, st, made) })
+	if err == nil {
+		err = oldEnough(m.Schema, "") // an archive without a first member to say it
+	}
 	if err != nil {
 		return "", err
 	}

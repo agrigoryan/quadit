@@ -230,25 +230,6 @@ func TestUpgradeMakesWaitingStatusesStarted(t *testing.T) {
 					sameJSON(t, ev.typ, got.Data, want)
 				}
 			})
-			// An archive made before this version still loads, and comes out
-			// with its waiting statuses started.
-			t.Run("an older archive", func(t *testing.T) {
-				old := core.Status{ID: id.New(), WorkspaceID: ws.ID, ProjectID: ops, Name: "On hold", Color: "#c26a00", Category: "waiting", Rank: "000000037s", CreatedAt: 1, UpdatedSeq: 1}
-				if err := st.Load(ctx, "statuses", []map[string]any{{"id": old.ID, "workspace_id": ws.ID, "project_id": ops, "name": old.Name, "color": old.Color,
-					"category": old.Category, "rank": old.Rank, "is_default": false, "created_at": 1, "updated_seq": 1}}); err != nil {
-					t.Fatal(err)
-				}
-				if err := st.UpgradeLoaded(ctx, 32); err != nil {
-					t.Fatal(err)
-				}
-				var now core.Status
-				if err := db.Get(ctx, &now, store.Eq("id", old.ID)); err != nil {
-					t.Fatal(err)
-				}
-				if now.Category != core.CatStarted || now.Name != old.Name {
-					t.Errorf("the archive's status after the upgrade: %+v", now)
-				}
-			})
 		})
 	}
 }

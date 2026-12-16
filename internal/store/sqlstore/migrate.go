@@ -101,11 +101,6 @@ func (s *Store) SchemaVersion(ctx context.Context) (int, error) {
 // own: what a migration does to rows is written once. All of it is one
 // transaction. From 0, for an archive that does not say its version, runs
 // every one.
-//
-// A statement that names a table or a column a later version dropped is
-// passed over (droppedSince): it ran on the schema of its own version, so
-// what it cannot find on the newest one is gone, and what it wrote there
-// with it. Version 39, for one, drops the listeners that 25 filled.
 func (s *Store) UpgradeLoaded(ctx context.Context, from int) error {
 	return s.Restore(ctx, func(l store.Loader) error { return l.UpgradeLoaded(ctx, from) })
 }
@@ -122,38 +117,13 @@ func (c conn) UpgradeLoaded(ctx context.Context, from int) error {
 			if !changesRows(stmt) {
 				continue
 			}
-			// The file's SQL as goose runs it: there are no placeholders to
-			// rebind. Each in a savepoint, so that one passed over leaves the
-			// transaction usable on Postgres.
-			if _, err := c.handle.ExecContext(ctx, "SAVEPOINT upgrade_loaded"); err != nil {
-				return err
-			}
+			// The file's SQL as goose runs it: there are no placeholders to rebind.
 			if _, err := c.handle.ExecContext(ctx, stmt); err != nil {
-				if !droppedSince(err) {
-					return fmt.Errorf("version %d: %w", v.number, err)
-				}
-				if _, err := c.handle.ExecContext(ctx, "ROLLBACK TO SAVEPOINT upgrade_loaded"); err != nil {
-					return err
-				}
-			}
-			if _, err := c.handle.ExecContext(ctx, "RELEASE SAVEPOINT upgrade_loaded"); err != nil {
-				return err
+				return fmt.Errorf("version %d: %w", v.number, err)
 			}
 		}
 	}
 	return nil
-}
-
-// droppedSince reports whether a statement failed for naming a table or a
-// column that is not there, on either database.
-func droppedSince(err error) bool {
-	msg := err.Error()
-	for _, gone := range []string{"no such table", "no such column", "SQLSTATE 42P01", "SQLSTATE 42703"} {
-		if strings.Contains(msg, gone) {
-			return true
-		}
-	}
-	return false
 }
 
 // NewestRowChange is the newest schema version with a statement that

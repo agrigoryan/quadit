@@ -26,8 +26,7 @@ import (
 // plain, for the server to seal when it starts, moving the integration's
 // to a column of its own; it leaves none that is empty, and the rest of an
 // integration's state, as they were. An MCP client's pair is dated as granted when it was
-// made; an API token is not a grant. An archive from before comes out the
-// same.
+// made; an API token is not a grant.
 func TestUpgradeMarksHookSecretsPlainAndDatesGrants(t *testing.T) {
 	for _, d := range []sqlstore.Dialect{sqlstore.SQLite, sqlstore.Postgres} {
 		t.Run(d.Name, func(t *testing.T) {
@@ -117,27 +116,6 @@ func TestUpgradeMarksHookSecretsPlainAndDatesGrants(t *testing.T) {
 			checkIntegrations(t, integrations)
 			checkTokens(t, tokens)
 
-			t.Run("an older archive", func(t *testing.T) {
-				hid, iid, tid := id.New(), id.New(), id.New()
-				load := func(table string, row map[string]any) {
-					t.Helper()
-					if err := st.Load(ctx, table, []map[string]any{row}); err != nil {
-						t.Fatalf("%s: %v", table, err)
-					}
-				}
-				load("webhooks", map[string]any{"id": hid, "workspace_id": ws.ID, "name": "h", "url": "https://example.com/h", "secret": "old", "active": true,
-					"created_by": owner.ID, "created_at": 1, "updated_seq": 1})
-				load("integrations", map[string]any{"id": iid, "workspace_id": ws.ID, "kind": "github", "name": "i", "state": map[string]any{"hook_secret": "older"},
-					"active": true, "created_by": owner.ID, "created_at": 1, "updated_seq": 1})
-				load("api_tokens", map[string]any{"id": tid, "workspace_id": ws.ID, "user_id": owner.ID, "name": "t", "token_hash": id.New(), "prefix": "q",
-					"kind": core.TokenOAuth, "created_by": owner.ID, "created_at": 42})
-				if err := st.UpgradeLoaded(ctx, 36); err != nil {
-					t.Fatal(err)
-				}
-				checkHooks(t, map[string]string{hid: "plain:old"})
-				checkIntegrations(t, map[string][2]string{iid: {`{}`, "plain:older"}})
-				checkTokens(t, map[string]int64{tid: 42})
-			})
 		})
 	}
 }
@@ -163,8 +141,7 @@ func sameJSONAs(t *testing.T, got json.RawMessage, want string) {
 // TestUpgradeEndsTokensWhoseMakerHasLeft: before version 37 a token a
 // person made for an agent went on working when they were removed,
 // suspended or disabled. The upgrade ends those, and leaves the ones whose
-// maker still stands, and a member's own; an archive from before comes out
-// the same.
+// maker still stands, and a member's own.
 func TestUpgradeEndsTokensWhoseMakerHasLeft(t *testing.T) {
 	for _, d := range []sqlstore.Dialect{sqlstore.SQLite, sqlstore.Postgres} {
 		t.Run(d.Name, func(t *testing.T) {
@@ -215,13 +192,6 @@ func TestUpgradeEndsTokensWhoseMakerHasLeft(t *testing.T) {
 			}
 			check(t, ended, kept)
 
-			t.Run("an older archive", func(t *testing.T) {
-				tid := id.New()
-				must(st.Load(ctx, "api_tokens", []map[string]any{{"id": tid, "workspace_id": ws.ID, "user_id": agent, "name": "t", "token_hash": id.New(), "prefix": "q",
-					"kind": core.TokenAPI, "created_by": removed, "created_at": 42}}))
-				must(st.UpgradeLoaded(ctx, 36))
-				check(t, []string{tid}, kept)
-			})
 		})
 	}
 }
@@ -230,8 +200,7 @@ func TestUpgradeEndsTokensWhoseMakerHasLeft(t *testing.T) {
 // kept the secrets of the change it was for, its events carried them, and
 // the audit log kept those whose names were not written in lower case. The
 // upgrade blanks each, in whatever case, and leaves the other arguments,
-// those of other changes and an empty secret as they were; an archive from
-// before comes out the same.
+// those of other changes and an empty secret as they were.
 func TestUpgradeBlanksTheSecretsAnApprovalKept(t *testing.T) {
 	for _, d := range []sqlstore.Dialect{sqlstore.SQLite, sqlstore.Postgres} {
 		t.Run(d.Name, func(t *testing.T) {
@@ -327,15 +296,6 @@ func TestUpgradeBlanksTheSecretsAnApprovalKept(t *testing.T) {
 			}
 			check(t)
 
-			t.Run("an older archive", func(t *testing.T) {
-				did := id.New()
-				must(st.Load(ctx, "decisions", []map[string]any{{"id": did, "workspace_id": ws.ID, "task_id": task, "kind": core.DecisionApproval, "question": "May I?",
-					"action": "secret.set", "action_args": map[string]any{"name": "K", "value": "older"}, "state": core.StateOpen, "rank": "b",
-					"created_by": owner.ID, "created_at": 1, "updated_at": 1}}))
-				must(st.UpgradeLoaded(ctx, 36))
-				decisions[did] = `{"name":"K","value":"•••"}`
-				check(t)
-			})
 		})
 	}
 }
