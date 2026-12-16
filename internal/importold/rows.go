@@ -30,7 +30,7 @@ func workspaceRow(im *Import, row map[string]any) bool {
 
 // userRow: nobody answers for an agent any more. A person keeps their
 // password; their two-step secret comes only if this install can open it,
-// and without it they sign in with their password alone.
+// and without it they sign in without a second step.
 func userRow(im *Import, row map[string]any) bool {
 	id := str(row, "id")
 	if !im.people[id] {
@@ -52,10 +52,17 @@ func userRow(im *Import, row map[string]any) bool {
 		im.report.HistoryOnly = append(im.report.HistoryOnly, im.who[id])
 		return true
 	}
-	if im.withoutSecondStep[id] {
+	switch {
+	case row["totp_at"] == nil:
+		// An enrollment never finished is no two-step sign-in: it starts
+		// again.
+		delete(row, "totp_secret")
+	case im.withoutSecondStep[id]:
 		delete(row, "totp_secret")
 		delete(row, "totp_at")
-		im.report.LeftOut = append(im.report.LeftOut, fmt.Sprintf("the two-step sign-in of %s, who signs in with a password alone", im.who[id]))
+		im.report.LeftOut = append(im.report.LeftOut, fmt.Sprintf("the two-step sign-in of %s, with its recovery codes: they sign in without a second step", im.who[id]))
+	default:
+		im.report.Sealed++
 	}
 	if str(row, "kind") == core.KindPerson && row["deleted_at"] == nil {
 		im.persons[id] = true
@@ -229,17 +236,29 @@ func settingRow(im *Import, row map[string]any) bool {
 			return false // the app's owner does not come: the setting names no one
 		}
 	}
-	if im.sealed {
-		return true
-	}
 	for _, path := range oldSealedSettings[name] {
 		if path == "" {
-			im.report.LeftOut = append(im.report.LeftOut, fmt.Sprintf("the setting %s", name))
-			return false
+			v, _ := row["value"].(string)
+			switch {
+			case v == "" || strings.HasPrefix(v, plainMark):
+			case im.opens(v):
+				im.report.Sealed++
+			default:
+				im.report.LeftOut = append(im.report.LeftOut, fmt.Sprintf("the setting %s", name))
+				return false
+			}
+			continue
 		}
-		if dropField(row["value"], path) {
-			im.report.LeftOut = append(im.report.LeftOut, fmt.Sprintf("the %s of the setting %s", strings.ReplaceAll(path, "_", " "), name))
+		holder, f := fieldOf(row["value"], path)
+		if v, _ := holder[f].(string); v == "" {
+			continue
 		}
+		if im.opens(holder[f]) {
+			im.report.Sealed++
+			continue
+		}
+		delete(holder, f)
+		im.report.LeftOut = append(im.report.LeftOut, fmt.Sprintf("the %s of the setting %s", strings.ReplaceAll(path, "_", " "), name))
 	}
 	return true
 }
@@ -248,21 +267,21 @@ func settingRow(im *Import, row map[string]any) bool {
 // install up for.
 const localOwner = "install.local_owner"
 
-// dropField takes the field at path ("copy_to.bucket.secret_key") out of a
-// setting's value, and says whether it held anything.
-func dropField(value any, path string) bool {
+// fieldOf finds the field at path ("copy_to.bucket.secret_key") in a
+// setting's value: the object holding it, nil if there is none, and its
+// name.
+func fieldOf(value any, path string) (map[string]any, string) {
 	keys := strings.Split(path, ".")
 	obj, _ := value.(map[string]any)
 	for _, key := range keys[:len(keys)-1] {
 		obj, _ = obj[key].(map[string]any)
 	}
-	field := keys[len(keys)-1]
-	if obj == nil || obj[field] == nil || obj[field] == "" {
-		return false
-	}
-	delete(obj, field)
-	return true
+	return obj, keys[len(keys)-1]
 }
+
+// plainMark is put by migration 0037 in front of a secret stored before
+// such secrets were sealed: it is not sealed.
+const plainMark = "plain:"
 
 // webhookRow: a webhook whose signing secret this install cannot open
 // comes without it, turned off, to be given a secret again.
@@ -270,31 +289,40 @@ func webhookRow(im *Import, row map[string]any) bool {
 	if !im.inChosen(row) {
 		return false
 	}
-	if im.sealed || !sealedValue(row["secret"]) {
-		return true
+	switch {
+	case !sealedValue(row["secret"]):
+	case im.opens(row["secret"]):
+		im.report.Sealed++
+	default:
+		row["secret"], row["active"] = "", false
+		im.report.LeftOut = append(im.report.LeftOut, fmt.Sprintf("the signing secret of the webhook %q in %s, which comes turned off", str(row, "name"), im.chosen[str(row, "workspace_id")]))
 	}
-	row["secret"], row["active"] = "", false
-	im.report.LeftOut = append(im.report.LeftOut, fmt.Sprintf("the signing secret of the webhook %q in %s, which comes turned off", str(row, "name"), im.chosen[str(row, "workspace_id")]))
 	return true
 }
 
 // integrationRow: an integration whose token or signing secret this
-// install cannot open comes without them, turned off.
+// install cannot open comes without it, turned off.
 func integrationRow(im *Import, row map[string]any) bool {
 	if !im.inChosen(row) {
 		return false
 	}
-	if im.sealed || !sealedValue(row["secret"]) && !sealedValue(row["hook_secret"]) {
-		return true
-	}
-	for _, col := range []string{"secret", "hook_secret"} {
-		if sealedValue(row[col]) {
-			row[col] = ""
+	var left []string
+	for _, c := range []struct{ col, what string }{{"secret", "token"}, {"hook_secret", "signing secret"}} {
+		switch {
+		case !sealedValue(row[c.col]) && (c.col == "hook_secret" || str(row, c.col) == ""):
+			// Nothing, or a signing secret kept from before it was sealed.
+		case im.opens(row[c.col]):
+			im.report.Sealed++
+		default:
+			row[c.col] = ""
+			left = append(left, c.what)
 		}
 	}
-	row["active"] = false
-	im.report.LeftOut = append(im.report.LeftOut, fmt.Sprintf("the token and signing secret of the %s integration %q in %s, which comes turned off",
-		str(row, "kind"), str(row, "name"), im.chosen[str(row, "workspace_id")]))
+	if len(left) > 0 {
+		row["active"] = false
+		im.report.LeftOut = append(im.report.LeftOut, fmt.Sprintf("the %s of the %s integration %q in %s, which comes turned off",
+			strings.Join(left, " and "), str(row, "kind"), str(row, "name"), im.chosen[str(row, "workspace_id")]))
+	}
 	return true
 }
 
@@ -304,9 +332,12 @@ func secretRow(im *Import, row map[string]any) bool {
 	if !im.inChosen(row) {
 		return false
 	}
-	if !im.sealed {
+	if str(row, "value") != "" && !im.opens(row["value"]) {
 		im.report.LeftOut = append(im.report.LeftOut, fmt.Sprintf("the vault secret %s in %s", str(row, "name"), im.chosen[str(row, "workspace_id")]))
 		return false
+	}
+	if str(row, "value") != "" {
+		im.report.Sealed++
 	}
 	return true
 }
@@ -316,7 +347,7 @@ func secretRow(im *Import, row map[string]any) bool {
 // marked plain (migration 0037), and is not sealed.
 func sealedValue(v any) bool {
 	s, _ := v.(string)
-	return s != "" && !strings.HasPrefix(s, "plain:")
+	return s != "" && !strings.HasPrefix(s, plainMark)
 }
 
 // claimRow: a claim on a resource comes as its history. One that held the

@@ -1,11 +1,13 @@
 package importold
 
 import (
+	"bytes"
 	"maps"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/agrigoryan/quadit/internal/auth"
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/store"
 )
@@ -18,10 +20,23 @@ const (
 	now          = int64(5000)
 )
 
+// oldSealer is the old install's secret, otherSealer another; sealedV1 a
+// value the old one sealed.
+var oldSealer, otherSealer, sealedV1 = func() (*auth.Sealer, *auth.Sealer, string) {
+	old, _ := auth.NewSealer(bytes.Repeat([]byte{1}, 32))
+	other, _ := auth.NewSealer(bytes.Repeat([]byte{2}, 32))
+	v, _ := old.Seal("sealed")
+	return old, other, v
+}()
+
 // planned is an Import that brings games and Ada, as plan would have
-// worked it out, with sealed values carried or not.
+// worked it out, into an install whose secret is the old one's or not.
 func planned(sealed bool) *Import {
-	return &Import{sealed: sealed, now: now,
+	sealer := otherSealer
+	if sealed {
+		sealer = oldSealer
+	}
+	return &Import{sealer: sealer, now: now,
 		chosen: map[string]string{games: "games"}, people: map[string]bool{ada: true},
 		withoutSecondStep: map[string]bool{}, clearWait: map[string]bool{}, taskKeys: map[string]string{"t-1": "OPS-1"},
 		who:     map[string]string{ada: "Ada (ada@example.com)"},
@@ -46,7 +61,7 @@ func TestEachChangedTableHasItsRule(t *testing.T) {
 	t.Run("users", func(t *testing.T) {
 		im := planned(false)
 		im.withoutSecondStep[ada] = true
-		row := M{"id": ada, "kind": "person", "password_hash": "argon2id", "totp_secret": "v1:sealed", "totp_at": float64(1), "created_by": cy}
+		row := M{"id": ada, "kind": "person", "password_hash": "argon2id", "totp_secret": sealedV1, "totp_at": float64(1), "created_by": cy}
 		if !userRow(im, row) {
 			t.Fatal("Ada did not come")
 		}
@@ -178,10 +193,10 @@ func TestEachChangedTableHasItsRule(t *testing.T) {
 
 	t.Run("settings", func(t *testing.T) {
 		mail := func() M {
-			return M{"name": "mail", "value": M{"host": "smtp.example.com", "password": "v1:sealed"}}
+			return M{"name": "mail", "value": M{"host": "smtp.example.com", "password": sealedV1}}
 		}
-		backup := M{"name": "backup", "value": M{"daily": true, "copy_to": M{"bucket": M{"name": "b", "secret_key": "v1:sealed"}}}}
-		metrics := M{"name": "metrics.token", "value": "v1:sealed"}
+		backup := M{"name": "backup", "value": M{"daily": true, "copy_to": M{"bucket": M{"name": "b", "secret_key": sealedV1}}}}
+		metrics := M{"name": "metrics.token", "value": sealedV1}
 		name := M{"name": "install.name", "value": "Games Inc"}
 
 		im := planned(true)
@@ -190,7 +205,7 @@ func TestEachChangedTableHasItsRule(t *testing.T) {
 				t.Errorf("with the secret, %v did not come", row)
 			}
 		}
-		if kept := mail(); !settingRow(im, kept) || kept["value"].(M)["password"] != "v1:sealed" {
+		if kept := mail(); !settingRow(im, kept) || kept["value"].(M)["password"] != sealedV1 {
 			t.Errorf("with the secret, the mail password went: %v", kept)
 		}
 
@@ -218,12 +233,12 @@ func TestEachChangedTableHasItsRule(t *testing.T) {
 	})
 
 	t.Run("webhooks", func(t *testing.T) {
-		with := M{"workspace_id": games, "name": "Chat", "secret": "v1:sealed", "active": true}
-		if !webhookRow(planned(true), with) || with["secret"] != "v1:sealed" || with["active"] != true {
+		with := M{"workspace_id": games, "name": "Chat", "secret": sealedV1, "active": true}
+		if !webhookRow(planned(true), with) || with["secret"] != sealedV1 || with["active"] != true {
 			t.Errorf("with the secret: %v", with)
 		}
 		im := planned(false)
-		sealed := M{"workspace_id": games, "name": "Chat", "secret": "v1:sealed", "active": true}
+		sealed := M{"workspace_id": games, "name": "Chat", "secret": sealedV1, "active": true}
 		plain := M{"workspace_id": games, "name": "Old", "secret": "plain:abc", "active": true}
 		none := M{"workspace_id": games, "name": "Open", "active": true}
 		for _, row := range []M{sealed, plain, none} {
@@ -244,7 +259,7 @@ func TestEachChangedTableHasItsRule(t *testing.T) {
 
 	t.Run("integrations", func(t *testing.T) {
 		im := planned(false)
-		sealed := M{"workspace_id": games, "kind": "github", "name": "repo", "secret": "v1:token", "hook_secret": "plain:hook", "active": true}
+		sealed := M{"workspace_id": games, "kind": "github", "name": "repo", "secret": sealedV1, "hook_secret": "plain:hook", "active": true}
 		public := M{"workspace_id": games, "kind": "github", "name": "public", "active": true}
 		if !integrationRow(im, sealed) || !integrationRow(im, public) {
 			t.Fatal("an integration did not come")
@@ -255,18 +270,48 @@ func TestEachChangedTableHasItsRule(t *testing.T) {
 		if public["active"] != true || len(im.report.LeftOut) != 1 {
 			t.Errorf("the public one: %v; left out %v", public, im.report.LeftOut)
 		}
-		kept := M{"workspace_id": games, "secret": "v1:token", "active": true}
-		if !integrationRow(planned(true), kept) || kept["secret"] != "v1:token" {
+		kept := M{"workspace_id": games, "secret": sealedV1, "active": true}
+		if !integrationRow(planned(true), kept) || kept["secret"] != sealedV1 {
 			t.Errorf("with the secret: %v", kept)
 		}
 	})
 
+	t.Run("each sealed value on its own", func(t *testing.T) {
+		// With the old install's secret, a value it does not open (damaged,
+		// or sealed with yet another) is left out alone, and named.
+		im := planned(true)
+		elsewhere, _ := otherSealer.Seal("hook")
+		repo := M{"workspace_id": games, "kind": "github", "name": "repo", "secret": sealedV1, "hook_secret": elsewhere, "active": true}
+		if !integrationRow(im, repo) || repo["secret"] != sealedV1 || repo["hook_secret"] != "" || repo["active"] != false {
+			t.Errorf("the integration: %v", repo)
+		}
+		if !secretRow(im, M{"workspace_id": games, "name": "A", "value": sealedV1}) || secretRow(im, M{"workspace_id": games, "name": "B", "value": "v1:damaged"}) {
+			t.Error("the vault")
+		}
+		mail := M{"name": "mail", "value": M{"host": "h", "password": "v1:damaged"}}
+		if !settingRow(im, mail) || mail["value"].(M)["password"] != nil {
+			t.Errorf("mail: %v", mail)
+		}
+		want := []string{`the signing secret of the github integration "repo" in games, which comes turned off`, "the vault secret B in games", "the password of the setting mail"}
+		if !slices.Equal(im.report.LeftOut, want) || im.report.Sealed != 2 {
+			t.Errorf("left out:\n%q\nwant\n%q\n%d came", im.report.LeftOut, want, im.report.Sealed)
+		}
+	})
+
+	t.Run("an enrollment never finished", func(t *testing.T) {
+		im := planned(false)
+		row := M{"id": ada, "kind": "person", "password_hash": "argon2id", "totp_secret": sealedV1}
+		if !userRow(im, row) || row["totp_secret"] != nil || len(im.report.LeftOut) != 0 {
+			t.Errorf("Ada: %v; left out %v", row, im.report.LeftOut)
+		}
+	})
+
 	t.Run("the vault", func(t *testing.T) {
-		if !secretRow(planned(true), M{"workspace_id": games, "name": "DEPLOY_TOKEN", "value": "v1:sealed"}) {
+		if !secretRow(planned(true), M{"workspace_id": games, "name": "DEPLOY_TOKEN", "value": sealedV1}) {
 			t.Error("with the secret, the vault secret did not come")
 		}
 		im := planned(false)
-		if secretRow(im, M{"workspace_id": games, "name": "DEPLOY_TOKEN", "value": "v1:sealed"}) || !slices.Equal(im.report.LeftOut, []string{"the vault secret DEPLOY_TOKEN in games"}) {
+		if secretRow(im, M{"workspace_id": games, "name": "DEPLOY_TOKEN", "value": sealedV1}) || !slices.Equal(im.report.LeftOut, []string{"the vault secret DEPLOY_TOKEN in games"}) {
 			t.Errorf("without it: left out %v", im.report.LeftOut)
 		}
 	})

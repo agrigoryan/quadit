@@ -53,9 +53,9 @@ var ErrNoWorkspace = errors.New("the backup has no such workspace")
 // comes into this install: Report says what, Write brings it.
 type Import struct {
 	archive *backup.Archive
-	// sealed: the archive's stored secrets open with this install's
-	// secret, so they come as they are.
-	sealed bool
+	// sealer is this install's secret, nil if it has none yet: a sealed
+	// value of the archive comes only if it opens it.
+	sealer *auth.Sealer
 	// some: only the workspaces named come (--workspace).
 	some bool
 	// now is the moment of the import: agents are suspended, helpers
@@ -88,9 +88,10 @@ type Import struct {
 
 // Read reads an archive and checks it whole, and works out what of it
 // comes: all of it, or the workspaces named by their slugs, with the
-// people who are members of one of them or run the install. The archive's stored secrets come only if sealer, the secret of
-// the install it goes into, opens them; nil is an install with no secret
-// yet. It reads nothing of the install and writes nothing.
+// people who are members of one of them or run the install. Each sealed
+// value of the archive comes only if sealer, the secret of the install it
+// goes into, opens it; nil is an install with no secret yet. It reads
+// nothing of the install and writes nothing.
 func Read(archive io.ReadSeeker, sealer *auth.Sealer, workspaces []string) (*Import, error) {
 	a, err := backup.Open(archive)
 	if err != nil {
@@ -102,7 +103,7 @@ func Read(archive io.ReadSeeker, sealer *auth.Sealer, workspaces []string) (*Imp
 	if err := whole(a); err != nil {
 		return nil, err
 	}
-	im := &Import{archive: a, sealed: sealer != nil && a.SealedWith(sealer), now: time.Now().UnixMilli()}
+	im := &Import{archive: a, sealer: sealer, now: time.Now().UnixMilli()}
 	if err := im.plan(workspaces); err != nil {
 		return nil, err
 	}
@@ -155,8 +156,8 @@ func (im *Import) plan(slugs []string) error {
 	im.taskKeys, im.who, im.historyOnly = map[string]string{}, map[string]string{}, map[string]bool{}
 	im.helpers, im.openTask, im.handles, im.seq = map[string]bool{}, map[string]bool{}, map[string]string{}, map[string]float64{}
 	im.ready = map[string]bool{}
-	var all []oldWorkspace // in the archive's order
-	admins, hasTOTP := map[string]bool{}, map[string]bool{}
+	var all []oldWorkspace                                   // in the archive's order
+	admins, unopened := map[string]bool{}, map[string]bool{} // unopened: a finished two-step sign-in whose secret does not open
 	var everyone []string
 	members := map[string][]string{} // workspace id -> user ids
 	removed := map[[2]string]bool{}  // workspace id, user id -> the membership was ended
@@ -177,7 +178,7 @@ func (im *Import) plan(slugs []string) error {
 				if row["is_admin"] == true && str(row, "kind") == core.KindPerson {
 					admins[id] = true
 				}
-				hasTOTP[id] = str(row, "totp_secret") != ""
+				unopened[id] = row["totp_at"] != nil && !im.opens(row["totp_secret"])
 				im.who[id] = str(row, "name")
 				if email := str(row, "email"); email != "" {
 					im.who[id] += " (" + email + ")"
@@ -249,7 +250,7 @@ func (im *Import) plan(slugs []string) error {
 		}
 	}
 	for id := range im.people {
-		if hasTOTP[id] && !im.sealed {
+		if unopened[id] {
 			im.withoutSecondStep[id] = true
 		}
 	}
@@ -323,6 +324,16 @@ func (im *Import) choose(all []oldWorkspace, slugs []string) error {
 	return nil
 }
 
+// opens says whether v is a value sealed that this install's secret opens.
+func (im *Import) opens(v any) bool {
+	s, _ := v.(string)
+	if s == "" || im.sealer == nil {
+		return false
+	}
+	_, err := im.sealer.Open(s)
+	return err == nil
+}
+
 // tableIndex is a table's place in the order this version loads tables;
 // -1 for a table it does not have.
 func tableIndex(name string) int {
@@ -336,7 +347,7 @@ func tableIndex(name string) int {
 // is the report.
 func (im *Import) pass(table func(name string, rows []map[string]any) error, file func(key string, body io.Reader) error) error {
 	im.persons, im.withPassword, im.withPasskey = map[string]bool{}, map[string]bool{}, map[string]bool{}
-	im.report = Report{Version: im.archive.Version, MadeAt: im.archive.Manifest.CreatedAt, SealedCarried: im.sealed,
+	im.report = Report{Version: im.archive.Version, MadeAt: im.archive.Manifest.CreatedAt,
 		Rows: map[string]map[string]int{}, NotCarried: map[string]int{}, StoredFiles: map[string]int{}, SlugTaken: slices.Clone(im.slugTaken)}
 	for _, slug := range im.chosen {
 		im.report.Rows[slug] = map[string]int{}

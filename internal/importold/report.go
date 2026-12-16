@@ -18,9 +18,9 @@ import (
 type Report struct {
 	Version string // the Quadit that made the archive
 	MadeAt  int64  // when it was made, Unix ms
-	// SealedCarried: the archive's stored secrets come, as this install's
-	// secret opens them. Otherwise LeftOut names them.
-	SealedCarried bool
+	// Sealed is how many of the archive's sealed values come: each that
+	// this install's secret opens. LeftOut names those that do not.
+	Sealed int
 	// Rows are the rows that come, by workspace slug ("" for the install's
 	// own: people, settings, the audit log) and table. Every workspace that
 	// comes is there.
@@ -101,13 +101,11 @@ func (r Report) String() string {
 	if len(r.Approvals) > 0 {
 		line("Approvals still open, and questions asked of helpers, come closed as not needed (to ask again): %s.", strings.Join(r.Approvals, ", "))
 	}
-	switch {
-	case r.SealedCarried:
-		line("Sealed values (two-step sign-in, the vault, tokens, passwords of settings) come: this install's secret opens them.")
-	case len(r.LeftOut) == 0:
-		line("This install's secret does not open the backup's sealed values, but it holds none.")
-	default:
-		line("This install's secret does not open the backup's sealed values, so these do not come:")
+	if r.Sealed > 0 {
+		line("Sealed values (two-step sign-in, the vault, tokens, passwords of settings) that come, as this install's secret opens them: %d.", r.Sealed)
+	}
+	if len(r.LeftOut) > 0 {
+		line("Sealed values this install's secret does not open, which do not come:")
 		for _, v := range r.LeftOut {
 			line("  - %s", v)
 		}

@@ -168,8 +168,8 @@ func TestTheOldBackupComesOverWhole(t *testing.T) {
 		archive, sealer := oldArchive(t)
 		files, _ := blob.NewDisk(t.TempDir())
 		report := importInto(t, st, files, sealer, archive)
-		if !report.SealedCarried || len(report.LeftOut) != 0 {
-			t.Errorf("sealed values: carried %v, left out %v", report.SealedCarried, report.LeftOut)
+		if report.Sealed == 0 || len(report.LeftOut) != 0 {
+			t.Errorf("sealed values: %d came, left out %v", report.Sealed, report.LeftOut)
 		}
 
 		t.Run("what is not carried is not there", func(t *testing.T) {
@@ -353,8 +353,8 @@ func TestWithAnotherSecretTheSealedValuesAreLeftOutAndListed(t *testing.T) {
 		sealer := otherSecret(t)
 		files, _ := blob.NewDisk(t.TempDir())
 		report := importInto(t, st, files, sealer, archive)
-		if report.SealedCarried {
-			t.Fatal("it says the sealed values came")
+		if report.Sealed != 0 {
+			t.Fatalf("it says %d sealed values came", report.Sealed)
 		}
 		left := strings.Join(report.LeftOut, "\n")
 		for _, want := range []string{"two-step sign-in of Bea (bea@example.com)", "vault secret DEPLOY_TOKEN in games", `webhook "Chat" in games`, "password of the setting mail"} {

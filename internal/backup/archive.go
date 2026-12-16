@@ -8,7 +8,6 @@ import (
 	"io"
 	"strings"
 
-	"github.com/agrigoryan/quadit/internal/auth"
 )
 
 // Archive is an archive read whole and checked (Open), to be read again.
@@ -35,11 +34,6 @@ func Open(r io.ReadSeeker) (*Archive, error) {
 	a.Manifest, a.Schema, a.Version = m, a.made.Schema, a.made.Version
 	return a, nil
 }
-
-// SealedWith says whether the archive's stored secrets were sealed with
-// sealer's install secret, so that sealer opens them. An archive that does
-// not say which secret sealed them was not.
-func (a *Archive) SealedWith(sealer *auth.Sealer) bool { return a.made.sealedWith(sealer) }
 
 // Read reads the archive again from its start. It hands table the rows of
 // each table, a table's rows in one call or several, in the order a

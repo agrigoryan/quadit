@@ -41,10 +41,6 @@ func TestAnArchiveIsReadAgainAsARestoreLoadsIt(t *testing.T) {
 	if a.Schema != want || a.Version != "1.2.3" {
 		t.Errorf("made by %q at schema %d, want 1.2.3 at %d", a.Version, a.Schema, want)
 	}
-	other, _ := auth.NewSealer([]byte("another install's secret"))
-	if !a.SealedWith(sealer) || a.SealedWith(other) {
-		t.Errorf("sealed with its own secret: %v; with another: %v", a.SealedWith(sealer), a.SealedWith(other))
-	}
 
 	for range 2 {
 		var tables []string
@@ -95,19 +91,6 @@ func TestAnArchiveIsReadAgainAsARestoreLoadsIt(t *testing.T) {
 		bad[len(bad)/2] ^= 0xff
 		if _, err := backup.Open(bytes.NewReader(bad)); !errors.Is(err, backup.ErrDamaged) {
 			t.Fatalf("got %v, want ErrDamaged", err)
-		}
-	})
-	t.Run("an archive made without the install secret was sealed with none", func(t *testing.T) {
-		var unsealed bytes.Buffer
-		if _, err := backup.Write(ctx, st, files, nil, "1.2.3", &unsealed); err != nil {
-			t.Fatal(err)
-		}
-		a, err := backup.Open(bytes.NewReader(unsealed.Bytes()))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if a.SealedWith(sealer) {
-			t.Fatal("it says the install's secret sealed it")
 		}
 	})
 }

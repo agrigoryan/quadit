@@ -114,7 +114,7 @@ func TestADryRunMakesAndChangesNothing(t *testing.T) {
 	st.Close()
 	before := folder(t, empty)
 	code, printed, said = importOld(t, oldBackup, "--dry-run", "--data", empty)
-	if code != 0 || !strings.Contains(printed, "Sealed values (two-step sign-in, the vault, tokens, passwords of settings) come") || strings.Contains(printed, "refused") {
+	if code != 0 || !strings.Contains(printed, "that come, as this install's secret opens them: 4") || strings.Contains(printed, "refused") {
 		t.Fatalf("exit %d: %s%s", code, printed, said)
 	}
 	if after := folder(t, empty); !maps.Equal(before, after) {
