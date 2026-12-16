@@ -6866,7 +6866,7 @@ How many phases?
 === GET /api/v1/w/games/tasks/OPS-1/run-outlook?agent=@ops
 200
 {
- "outlook": "queued"
+ "outlook": "no_longer_asked"
 }
 
 === GET /api/v1/w/games/tasks/SVA-1/run-outlook?agent=@nobody

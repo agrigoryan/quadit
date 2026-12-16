@@ -739,6 +739,16 @@ func RunOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy str
 		return Outlook{}, err
 	}
 	conv.ProjectID = t.ProjectID
+	run := core.Run{WorkspaceID: t.WorkspaceID, AskedBy: askedBy, AgentID: agent.UserID, TaskID: t.ID, ProjectID: t.ProjectID}
+	st, err := r.readStanding([]core.Run{run})
+	if err != nil {
+		return Outlook{}, err
+	}
+	// Whether the asker may give the agent work comes before anything
+	// that would start or queue.
+	if why := st.why(run); askedBy != "" && why != "" {
+		return Outlook{Outlook: why}, nil
+	}
 	v := verdict{reason: core.RunNoAsker}
 	if askedBy != "" {
 		var err error
@@ -753,11 +763,6 @@ func RunOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy str
 		return Outlook{Outlook: OutlookQueued}, nil
 	}
 	byOwner, err := r.offersOf([]string{askedBy})
-	if err != nil {
-		return Outlook{}, err
-	}
-	run := core.Run{WorkspaceID: t.WorkspaceID, AskedBy: askedBy, AgentID: agent.UserID, TaskID: t.ID, ProjectID: t.ProjectID}
-	st, err := r.readStanding([]core.Run{run})
 	if err != nil {
 		return Outlook{}, err
 	}
