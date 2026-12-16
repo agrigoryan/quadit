@@ -922,8 +922,6 @@ templates: Bug report, Sprite
 {
  "error": {
   "allowed": [
-   "ARC",
-   "OPS",
    "SVA"
   ],
   "code": "not_found",
@@ -937,14 +935,11 @@ templates: Bug report, Sprite
 {
  "error": {
   "allowed": [
-   "ARC",
-   "OPS",
    "SVA"
   ],
   "code": "not_found",
   "field": "project",
-  "message": "project \"NOPE\" does not exist in this workspace",
-  "nearest": "OPS"
+  "message": "project \"NOPE\" does not exist in this workspace"
  }
 }
 
@@ -1249,8 +1244,6 @@ SVA-6  [Review]  waits on @bea  Review me  #art
 {
  "error": {
   "allowed": [
-   "ARC",
-   "OPS",
    "SVA"
   ],
   "code": "not_found",
@@ -1264,14 +1257,11 @@ SVA-6  [Review]  waits on @bea  Review me  #art
 {
  "error": {
   "allowed": [
-   "ARC",
-   "OPS",
    "SVA"
   ],
   "code": "not_found",
   "field": "project",
-  "message": "project \"NOPE\" does not exist in this workspace",
-  "nearest": "OPS"
+  "message": "project \"NOPE\" does not exist in this workspace"
  }
 }
 
@@ -6294,14 +6284,11 @@ SVA-1 "Which explosion?" -> Burst: reads better small
 {
  "error": {
   "allowed": [
-   "ARC",
-   "OPS",
    "SVA"
   ],
   "code": "not_found",
   "field": "project",
-  "message": "project \"NOPE\" does not exist in this workspace",
-  "nearest": "OPS"
+  "message": "project \"NOPE\" does not exist in this workspace"
  }
 }
 
@@ -19668,14 +19655,11 @@ Game docs  (<id #396>)
 {
  "error": {
   "allowed": [
-   "ARC",
-   "OPS",
    "SVA"
   ],
   "code": "not_found",
   "field": "project",
-  "message": "project \"NOPE\" does not exist in this workspace",
-  "nearest": "OPS"
+  "message": "project \"NOPE\" does not exist in this workspace"
  }
 }
 
@@ -22576,14 +22560,11 @@ SVA Done: 1
 {
  "error": {
   "allowed": [
-   "ARC",
-   "OPS",
    "SVA"
   ],
   "code": "not_found",
   "field": "project",
-  "message": "project \"NOPE\" does not exist in this workspace",
-  "nearest": "OPS"
+  "message": "project \"NOPE\" does not exist in this workspace"
  }
 }
 
@@ -23444,23 +23425,22 @@ SVA-2  [Todo]  Explosion effect  @bea
 notes on the boss
 
 === GET /api/v1/w/games/files/<file vault.txt>
-200
+404
 {
- "content_type": "text/plain; charset=utf-8",
- "created_at": 1700000000000,
- "id": "<file vault.txt>",
- "name": "vault.txt",
- "received": 18,
- "sha256": "6d905cddc00035bf57a6834cc102f762f819fde8b1e0bd06d8d11d1ee9fc32be",
- "size": 18,
- "state": "ready",
- "uploaded_by": "<@aram>",
- "url": "http://quadit.test/f/<file vault.txt>/vault.txt"
+ "error": {
+  "code": "not_found",
+  "message": "file not found"
+ }
 }
 
 === GET /f/<file vault.txt>/vault.txt
-200
-the vault's layout
+404
+{
+ "error": {
+  "code": "not_found",
+  "message": "file not found"
+ }
+}
 
 === GET /api/v1/w/games/files/<file ring.txt>
 200
@@ -23482,23 +23462,22 @@ the vault's layout
 a ring
 
 === GET /api/v1/w/games/files/<file nights.txt>
-200
+404
 {
- "content_type": "text/plain; charset=utf-8",
- "created_at": 1700000000000,
- "id": "<file nights.txt>",
- "name": "nights.txt",
- "received": 10,
- "sha256": "4e29c6ca1191ba97037978b2668282a8abf4de3ec19fc8593a40af2ed0ff4865",
- "size": 10,
- "state": "ready",
- "uploaded_by": "<@aram>",
- "url": "http://quadit.test/f/<file nights.txt>/nights.txt"
+ "error": {
+  "code": "not_found",
+  "message": "file not found"
+ }
 }
 
 === GET /f/<file nights.txt>/nights.txt
-200
-the nights
+404
+{
+ "error": {
+  "code": "not_found",
+  "message": "file not found"
+ }
+}
 
 === GET /api/v1/w/games/files/<file gone.txt>
 404
@@ -23594,23 +23573,22 @@ attached to nothing
 the handbook's file
 
 === GET /api/v1/w/games/files/<file runbook.txt>
-200
+404
 {
- "content_type": "text/plain; charset=utf-8",
- "created_at": 1700000000000,
- "id": "<file runbook.txt>",
- "name": "runbook.txt",
- "received": 18,
- "sha256": "4386539aea1c050edc39dfe94916cc347756a6db6d83bcd53f17bcf7b95c9ce7",
- "size": 18,
- "state": "ready",
- "uploaded_by": "<@aram>",
- "url": "http://quadit.test/f/<file runbook.txt>/runbook.txt"
+ "error": {
+  "code": "not_found",
+  "message": "file not found"
+ }
 }
 
 === GET /f/<file runbook.txt>/runbook.txt
-200
-the runbook's file
+404
+{
+ "error": {
+  "code": "not_found",
+  "message": "file not found"
+ }
+}
 
 === GET /api/v1/w/games/files/<file salaries.txt>
 200
@@ -23685,17 +23663,6 @@ the week's plan
    "created_at": 1700000000000,
    "created_by": "<@aram>",
    "id": "<id #443>",
-   "kind": "run",
-   "name": "run on OPS-2",
-   "prefix": "qd_<prefix>",
-   "run_id": "<id #184>",
-   "user_id": "<@ops>",
-   "workspace_id": "<id #149>"
-  },
-  {
-   "created_at": 1700000000000,
-   "created_by": "<@aram>",
-   "id": "<id #444>",
    "kind": "token",
    "last_used_at": 1700000000000,
    "name": "sva only",
@@ -23707,7 +23674,7 @@ the week's plan
   {
    "created_at": 1700000000000,
    "created_by": "<@aram>",
-   "id": "<id #445>",
+   "id": "<id #444>",
    "kind": "token",
    "last_used_at": 1700000000000,
    "name": "ops",
@@ -23718,7 +23685,7 @@ the week's plan
   {
    "created_at": 1700000000000,
    "created_by": "<@aram>",
-   "id": "<id #446>",
+   "id": "<id #445>",
    "kind": "token",
    "last_used_at": 1700000000000,
    "name": "artist",
@@ -23737,7 +23704,7 @@ the week's plan
    "accounts": [],
    "created_at": 1700000000000,
    "folders": [],
-   "id": "<id #447>",
+   "id": "<id #446>",
    "name": "Studio",
    "online": false,
    "owner_id": "<@aram>",
@@ -23748,7 +23715,7 @@ the week's plan
    "accounts": [],
    "created_at": 1700000000000,
    "folders": [],
-   "id": "<id #448>",
+   "id": "<id #447>",
    "name": "Desk",
    "online": false,
    "owner_id": "<@bea>",
@@ -23878,9 +23845,9 @@ DEPLOY_KEY  for the staging box
    "data": {
     "name": "sva only"
    },
-   "id": "<id #484>",
+   "id": "<id #483>",
    "ip": "<loopback>",
-   "target_id": "<id #444>",
+   "target_id": "<id #443>",
    "target_type": "token",
    "user_agent": "Go-http-client/1.1",
    "workspace_id": "<id #149>"
@@ -23890,7 +23857,7 @@ DEPLOY_KEY  for the staging box
    "actor_id": "<@aram>",
    "actor_name": "Aram",
    "at": 1700000000000,
-   "id": "<id #485>",
+   "id": "<id #484>",
    "ip": "<loopback>",
    "target_id": "<id #149>",
    "target_type": "workspace",
@@ -23909,7 +23876,7 @@ DEPLOY_KEY  for the staging box
     "name": "comments",
     "url": "http://receiver.test/comments"
    },
-   "id": "<id #449>",
+   "id": "<id #448>",
    "ip": "<loopback>",
    "target_id": "<webhook comments>",
    "target_type": "webhook",
@@ -23929,7 +23896,7 @@ DEPLOY_KEY  for the staging box
     "name": "DEPLOY_KEY",
     "value": "•••"
    },
-   "id": "<id #450>",
+   "id": "<id #449>",
    "ip": "<loopback>",
    "target_id": "<secret DEPLOY_KEY>",
    "target_type": "secret",
@@ -23948,7 +23915,7 @@ DEPLOY_KEY  for the staging box
     "project": "OPS",
     "secret": "<secret>"
    },
-   "id": "<id #451>",
+   "id": "<id #450>",
    "ip": "<loopback>",
    "target_id": "<integration OPS>",
    "target_type": "integration",
@@ -23956,7 +23923,7 @@ DEPLOY_KEY  for the staging box
    "workspace_id": "<id #149>"
   }
  ],
- "next": "<id #451>"
+ "next": "<id #450>"
 }
 
 === GET /api/v1/w/games/audit?action=workspace.exported
@@ -23968,7 +23935,7 @@ DEPLOY_KEY  for the staging box
    "actor_id": "<@aram>",
    "actor_name": "Aram",
    "at": 1700000000000,
-   "id": "<id #485>",
+   "id": "<id #484>",
    "ip": "<loopback>",
    "target_id": "<id #149>",
    "target_type": "workspace",
