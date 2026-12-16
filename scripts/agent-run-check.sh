@@ -32,14 +32,28 @@
 set -euo pipefail
 
 yes=""
+usage() {
+	echo "usage: scripts/agent-run-check.sh [--yes]" >&2
+	exit 2
+}
+[ $# -le 1 ] || usage
 case "${1:-}" in
 "") ;;
 --yes) yes=1 ;;
-*)
-	echo "usage: scripts/agent-run-check.sh [--yes]" >&2
+*) usage ;;
+esac
+# The wait, in seconds: digits only (1 to 86400), before anything starts.
+wait_runs=${AGENT_CHECK_WAIT:-900}
+case "$wait_runs" in
+"" | *[!0-9]* | 0*)
+	echo "AGENT_CHECK_WAIT must be a whole number of seconds, 1 to 86400" >&2
 	exit 2
 	;;
 esac
+[ "${#wait_runs}" -le 5 ] && [ "$wait_runs" -le 86400 ] || {
+	echo "AGENT_CHECK_WAIT must be a whole number of seconds, 1 to 86400" >&2
+	exit 2
+}
 
 cat <<'EOF'
 ================================================================
@@ -55,8 +69,22 @@ if [ -z "$yes" ]; then
 	}
 fi
 
-# Nothing of the person's Quadit reaches this check.
-for v in $(env | sed -n 's/^\(QUADIT_[A-Z_]*\)=.*/\1/p'); do unset "$v"; done
+# Nothing of the person's Quadit reaches this check: every QUADIT_
+# variable is unset (bash's own list of them, no pipeline to fail
+# unseen), and none is left.
+for v in $(compgen -e); do
+	case "$v" in
+	QUADIT_*) unset "$v" ;;
+	esac
+done
+for v in $(compgen -e); do
+	case "$v" in
+	QUADIT_*)
+		echo "refused: $v is still set" >&2
+		exit 2
+		;;
+	esac
+done
 
 for tool in go curl python3 claude codex; do
 	command -v "$tool" >/dev/null || {
@@ -65,25 +93,38 @@ for tool in go curl python3 claude codex; do
 	}
 done
 root=$(cd "$(dirname "$0")/.." && pwd)
-wait_runs=${AGENT_CHECK_WAIT:-900}
 
-W=$(cd "$(mktemp -d "$HOME/.quadit-agent-check.XXXXXX")" && pwd -P)
+case "${HOME:-}" in
+/?*) ;;
+*)
+	echo "refused: HOME is not an absolute folder" >&2
+	exit 2
+	;;
+esac
+made=$(mktemp -d "$HOME/.quadit-agent-check.XXXXXX")
+[ -n "$made" ] && [ -d "$made" ] && [ ! -L "$made" ] || {
+	echo "refused: mktemp made no folder" >&2
+	exit 2
+}
+W=$(cd "$made" && pwd -P)
+# The folder is a new one, of this user, right under the home folder (its
+# real path, links resolved), and empty.
+[ "$(dirname "$W")" = "$(cd "$HOME" && pwd -P)" ] && [ -O "$W" ] && [ -z "$(ls -A "$W")" ] || {
+	echo "refused: $W is not a new folder of yours in your home folder" >&2
+	exit 2
+}
 chmod 700 "$W"
 data=$W/server
 settings=$W/settings
 project=$W/project
 bin=$W/bin/quadit
-# The server's data and the settings are the check's own, or it does not run.
-for dir in "$data" "$settings"; do
-	case "$dir" in
-	"$W"/*) ;;
-	*)
-		echo "refused: $dir is not under $W" >&2
+# Each made new here, never one already there.
+for dir in "$data" "$settings" "$project" "$W/bin"; do
+	mkdir "$dir" || {
+		echo "refused: $dir could not be made new" >&2
 		exit 2
-		;;
-	esac
+	}
 done
-mkdir -p "$data" "$settings" "$project" "$W/bin"
 export QUADIT_CONFIG=$settings/config.json
 
 server="" runner=""
