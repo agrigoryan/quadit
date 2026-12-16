@@ -490,7 +490,7 @@ func (s *Server) recheckAccess(x *c) (fingerprint string, err error) {
 	// A run's token reads as its run's member: the run must still hold the
 	// token, and what the run's person may read now bounds it.
 	if x.token != nil && x.token.Kind == core.TokenRun {
-		_, asker, err := engine.RunReach(ctx, x.db, x.token.RunID, x.user.ID, x.token.ID, now)
+		_, asker, err := engine.RunReach(ctx, x.db, x.token.RunID, x.user.ID, x.token.ID, s.now().UnixMilli())
 		if ee, refused := errors.AsType[*engine.Error](err); refused && ee.Code == engine.CodeForbidden {
 			return "", errAccessEnded
 		}

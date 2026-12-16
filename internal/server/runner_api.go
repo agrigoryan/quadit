@@ -94,7 +94,7 @@ func (s *Server) handleRegisterRunner(x *c) error {
 	if err := x.body(&reg); err != nil {
 		return err
 	}
-	now := time.Now()
+	now := s.now()
 	programs, err := reg.check(now)
 	if err != nil {
 		return err
@@ -193,7 +193,7 @@ func (s *Server) handleSetRunnerFolder(x *c) error {
 	if b.Mode != core.FolderInPlace {
 		return &engine.Error{Code: engine.CodeInvalid, Field: "mode", Message: "a folder's mode is in_place", Allowed: []string{core.FolderInPlace}}
 	}
-	now := time.Now()
+	now := s.now()
 	var p core.Project
 	folder := core.RunnerFolder{ID: id.New(), RunnerID: x.runner.ID, Label: b.Label, Mode: b.Mode, CreatedAt: now.UnixMilli()}
 	err := s.st.Write(x.ctx(), x.ws.ID, func(tx store.Tx) error {
@@ -227,7 +227,7 @@ func (s *Server) handleRemoveRunnerFolder(x *c) error {
 	ref := x.r.PathValue("project")
 	var gone string
 	err := s.st.Write(x.ctx(), x.ws.ID, func(tx store.Tx) error {
-		r, _, err := computerFor(x.ctx(), tx, x.token, "", time.Now())
+		r, _, err := computerFor(x.ctx(), tx, x.token, "", s.now())
 		if err != nil {
 			return err
 		}

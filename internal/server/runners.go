@@ -84,7 +84,7 @@ func (who *viewer) runnerViews(ctx context.Context, conds ...store.Cond) ([]runn
 	for _, p := range projects {
 		keyOf[p.ID] = p.Key
 	}
-	now := time.Now()
+	now := who.now()
 	for i, r := range runners {
 		out[i] = runnerView{Runner: r, Online: engine.RunnerOnline(r.SeenAt, now.UnixMilli()), Folders: []folderView{}, Accounts: []accountView{}}
 		for _, f := range folders {

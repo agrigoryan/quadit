@@ -74,7 +74,7 @@ type agentWork struct {
 // agentWork reads it, for the open tasks given, in the projects given (or
 // the whole workspace).
 func (who *viewer) agentWork(ctx context.Context, tasks []core.Task, names *nameLookup, projects []string) (*agentWork, error) {
-	w := &agentWork{who: who, ctx: ctx, names: names, now: time.Now(), tasks: tasks, keyOf: map[string]core.Task{}}
+	w := &agentWork{who: who, ctx: ctx, names: names, now: who.now(), tasks: tasks, keyOf: map[string]core.Task{}}
 	// A run a computer has claimed or runs is work under way.
 	if err := who.db.List(ctx, &w.runs, store.Q{Where: []store.Cond{store.In("state", []string{core.RunClaimed, core.RunRunning})}}); err != nil {
 		return nil, err

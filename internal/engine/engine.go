@@ -104,5 +104,10 @@ func (e *Engine) sealIfGiven(plain string) (string, error) {
 // Store returns the store, for reads.
 func (e *Engine) Store() store.Store { return e.st }
 
+// SetClock makes the engine read the time from now: a test that moves it
+// on, or a server whose clock is pinned (server.Config.Clock). Set it
+// before the engine is used.
+func (e *Engine) SetClock(now func() time.Time) { e.now = now }
+
 // Now returns the engine's clock in Unix milliseconds.
 func (e *Engine) Now() int64 { return e.now().UnixMilli() }

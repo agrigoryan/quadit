@@ -9,7 +9,6 @@ package server
 import (
 	"context"
 	"slices"
-	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
@@ -53,7 +52,7 @@ func (x *c) holdToRun(ctx context.Context) error {
 	if x.token == nil || x.token.Kind != core.TokenRun {
 		return nil
 	}
-	_, asker, err := engine.RunReach(ctx, x.db, x.token.RunID, x.user.ID, x.token.ID, time.Now().UnixMilli())
+	_, asker, err := engine.RunReach(ctx, x.db, x.token.RunID, x.user.ID, x.token.ID, x.s.now().UnixMilli())
 	if err != nil {
 		return err
 	}
@@ -74,6 +73,6 @@ func (x *c) stillRun() error {
 	if x.actor.Run == "" {
 		return nil
 	}
-	_, _, err := engine.RunReach(x.ctx(), x.db, x.actor.Run, x.user.ID, x.actor.Token, time.Now().UnixMilli())
+	_, _, err := engine.RunReach(x.ctx(), x.db, x.actor.Run, x.user.ID, x.actor.Token, x.s.now().UnixMilli())
 	return err
 }

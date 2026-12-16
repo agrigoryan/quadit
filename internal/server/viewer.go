@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"time"
 	"slices"
 
 	"github.com/agrigoryan/quadit/internal/core"
@@ -40,6 +41,17 @@ type viewer struct {
 	log     *slog.Logger // for a read that shows less instead of failing
 	// nameCache is the workspace's names, read once (names).
 	nameCache *nameLookup
+	// clock is the time of the queue of runs (Server.now); nil is the
+	// wall clock.
+	clock func() time.Time
+}
+
+// now is the time a read says of runs and computers by (Config.Clock).
+func (who *viewer) now() time.Time {
+	if who.clock == nil {
+		return time.Now()
+	}
+	return who.clock()
 }
 
 // viewerFor returns the viewer a member of a workspace is, with the limits
@@ -49,7 +61,7 @@ type viewer struct {
 // of text a webhook is sent), and not to be asked for what is one member's
 // own, since the feed's filter takes no member to mean every member.
 func (s *Server) viewerFor(ws core.Workspace, member core.Member) *viewer {
-	who := &viewer{ws: ws, member: member, db: s.st.In(ws.ID), st: s.st, baseURL: s.cfg.BaseURL, log: s.log}
+	who := &viewer{ws: ws, member: member, db: s.st.In(ws.ID), st: s.st, baseURL: s.cfg.BaseURL, log: s.log, clock: s.now}
 	if member.Scope != nil {
 		who.projects = member.Scope.Projects
 	}

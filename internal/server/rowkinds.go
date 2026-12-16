@@ -303,8 +303,8 @@ var rowKinds = []rowKind{
 	kindOf("claims", onTask(func(cl core.ResourceClaim) string { return cl.TaskID })).
 		listed("requested_at", store.Ne("state", core.ClaimReleased)).copied(toEveryone(store.Where(store.Ne("state", core.ClaimReleased)))),
 	kindOf("runs", onTask(func(r core.Run) string { return r.TaskID })).
-		listed("-requested_at,id").copied(func(*viewer) store.Q {
-		return store.Q{Where: []store.Cond{store.Either(store.Gte("requested_at", time.Now().Add(-copyRunsFor).UnixMilli()), store.In("state", core.OpenRunStates))},
+		listed("-requested_at,id").copied(func(who *viewer) store.Q {
+		return store.Q{Where: []store.Cond{store.Either(store.Gte("requested_at", who.now().Add(-copyRunsFor).UnixMilli()), store.In("state", core.OpenRunStates))},
 			Order: "-requested_at,id", Limit: copyLatest}
 	}),
 	kindOf("notifications", rule[core.Notification](visibleNotifications)).

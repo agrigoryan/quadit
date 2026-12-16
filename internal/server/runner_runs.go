@@ -41,7 +41,7 @@ func (s *Server) runnerRunRoutes() []route {
 // inside the write: computerFor (the token still the computer's live one,
 // the computer not removed, its owner still standing here).
 func (x *c) runnerStands(tx store.Tx) error {
-	_, _, err := computerFor(x.ctx(), tx, x.token, "", time.Now())
+	_, _, err := computerFor(x.ctx(), tx, x.token, "", x.s.now())
 	return err
 }
 

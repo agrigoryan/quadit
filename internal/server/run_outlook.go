@@ -4,7 +4,6 @@ package server
 // line a composer shows under what is being written.
 
 import (
-	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
@@ -43,7 +42,7 @@ func (s *Server) handleRunOutlook(x *c) error {
 			askedBy = run.AskedBy
 		}
 	}
-	o, err := engine.RunOutlook(x.ctx(), x.db, agent, askedBy, byAgent, t, time.Now().UnixMilli())
+	o, err := engine.RunOutlook(x.ctx(), x.db, agent, askedBy, byAgent, t, s.now().UnixMilli())
 	if err != nil {
 		return err
 	}

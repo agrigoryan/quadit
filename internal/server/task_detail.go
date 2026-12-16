@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"slices"
 	"sort"
-	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
@@ -301,7 +300,7 @@ func (who *viewer) taskRows(ctx context.Context, t core.Task) (map[string]any, e
 		return cmp.Or(cmp.Compare(b.RequestedAt, a.RequestedAt), cmp.Compare(a.ID, b.ID))
 	})
 	// Why each queued run waits, worked out now.
-	waits, err := engine.RunsWaitFor(ctx, who.db, runs, time.Now().UnixMilli())
+	waits, err := engine.RunsWaitFor(ctx, who.db, runs, who.now().UnixMilli())
 	if err != nil {
 		return nil, err
 	}

@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -14,14 +15,33 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/server"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
+
+// readsClock is the queue of runs' clock for the reads' workspace: it
+// starts at now (moved by QUADIT_READS_SHIFT, a duration, to show that the
+// answers do not depend on when they are read) and goes on a millisecond
+// each time it is read, whatever the wall clock does. Whether a computer
+// is online, why a run waits and whether a claim still holds are then the
+// same however slowly the test runs (QUADIT_READS_PAUSE waits that long
+// before the reads, to show it).
+func readsClock(t *testing.T) func() time.Time {
+	shift, err := time.ParseDuration(cmp.Or(os.Getenv("QUADIT_READS_SHIFT"), "0s"))
+	if err != nil {
+		t.Fatalf("QUADIT_READS_SHIFT: %v", err)
+	}
+	start := time.Now().Add(shift)
+	var ticks atomic.Int64
+	return func() time.Time { return start.Add(time.Duration(ticks.Add(1)) * time.Millisecond) }
+}
 
 // TestEveryReadAnswersEachCallerTheSame holds every read the server has to
 // what it answers today, for four callers who may see different things: the
@@ -47,8 +67,11 @@ import (
 func TestEveryReadAnswersEachCallerTheSame(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
-		s := newSite(t, st)
+		s := newSiteWith(t, st, func(cfg *server.Config) { cfg.PrivateNetworks, cfg.Clock = loopback, readsClock(t) })
 		rw := newRichWorkspace(t, s, st)
+		if pause, _ := time.ParseDuration(os.Getenv("QUADIT_READS_PAUSE")); pause > 0 {
+			time.Sleep(pause) // a slow machine, between the workspace and the reads
+		}
 		for _, who := range rw.callers {
 			rec := &recording{rw: rw, who: who}
 			rec.everyRead()

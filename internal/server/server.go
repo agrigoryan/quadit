@@ -107,6 +107,10 @@ import (
 // Config is what a server needs from its surroundings.
 type Config struct {
 	DataDir string // uploads in progress, the install secret, local files
+	// Clock is the time the queue of runs goes by: its claims and their
+	// leases, the clock on them, and what the reads say of them (a computer
+	// online, why a run waits). nil is the wall clock; a test pins it.
+	Clock func() time.Time
 	BaseURL string // where people reach the server, e.g. https://quadit.example.com
 	// LocalURL is where the server reaches itself, for taking pictures of
 	// its own pages. Empty means BaseURL.
@@ -224,6 +228,9 @@ func New(ctx context.Context, cfg Config, st store.Store, files blob.Store, seal
 		previews: newTurns(previewsAtOnce, cmp.Or(cfg.BusyWait, busyWait)), sheets: newTurns(sheetsAtOnce, cmp.Or(cfg.BusyWait, busyWait)),
 		pictures: newTurns(picturesAtOnce, cmp.Or(cfg.BusyWait, busyWait))}
 	s.eng.OnCommit = s.hub.Notify
+	if cfg.Clock != nil {
+		s.eng.SetClock(cfg.Clock)
+	}
 	s.settings = settings.New(st, sealer, cfg.Log, s.settingKinds())
 	var fc blob.Config
 	switch err := s.settings.Checked(ctx, "files", &fc); {
@@ -308,6 +315,9 @@ func computerGone(status int, msg string) error {
 	}
 	return &httpError{Status: status, Code: code, Reason: reasonComputerGone, Message: msg}
 }
+
+// now is the time of the queue of runs (Config.Clock).
+func (s *Server) now() time.Time { return time.UnixMilli(s.eng.Now()) }
 
 // errUnauthorized refuses a caller who is not signed in (401).
 func errUnauthorized(msg string) error {
