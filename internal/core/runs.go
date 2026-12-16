@@ -153,6 +153,46 @@ type Run struct {
 	UpdatedSeq   int64           `json:"updated_seq" db:"updated_seq"`
 }
 
+// RunHead is a run as the queue's scans read it (the clock, a claim): all
+// that says where it stands, none of what it said (its steps, summary and
+// usage), read from the same table in fewer columns.
+type RunHead struct {
+	ID              string `db:"id"`
+	WorkspaceID     string `db:"workspace_id"`
+	ConversationID  string `db:"conversation_id"`
+	AgentID         string `db:"agent_id"`
+	TaskID          string `db:"task_id"`
+	ProjectID       string `db:"project_id"`
+	State           string `db:"state"`
+	Reason          string `db:"reason"`
+	CauseSeq        int64  `db:"cause_seq"`
+	CauseType       string `db:"cause_type"`
+	ByAgent         bool   `db:"by_agent"`
+	AskedBy         string `db:"asked_by,null"`
+	ContinuesRun    string `db:"continues_run,null"`
+	RunnerID        string `db:"runner_id,null"`
+	ClaimID         string `db:"claim_id,null"`
+	ClaimedUntil    int64  `db:"claimed_until,null"`
+	Attempt         int    `db:"attempt"`
+	Program         string `db:"program"`
+	RequestedAt     int64  `db:"requested_at"`
+	ClaimedAt       int64  `db:"claimed_at,null"`
+	AcceptedAt      int64  `db:"accepted_at,null"`
+	StopRequestedAt int64  `db:"stop_requested_at,null"`
+	MachineName     string `db:"machine_name"`
+	FolderLabel     string `db:"folder_label"`
+	UpdatedSeq      int64  `db:"updated_seq"`
+}
+
+// Run is the run h is the head of, with what it said left empty.
+func (h RunHead) Run() Run {
+	return Run{ID: h.ID, WorkspaceID: h.WorkspaceID, ConversationID: h.ConversationID, AgentID: h.AgentID, TaskID: h.TaskID, ProjectID: h.ProjectID,
+		State: h.State, Reason: h.Reason, CauseSeq: h.CauseSeq, CauseType: h.CauseType, ByAgent: h.ByAgent, AskedBy: h.AskedBy, ContinuesRun: h.ContinuesRun,
+		RunnerID: h.RunnerID, ClaimID: h.ClaimID, ClaimedUntil: h.ClaimedUntil, Attempt: h.Attempt, Program: h.Program, RequestedAt: h.RequestedAt,
+		ClaimedAt: h.ClaimedAt, AcceptedAt: h.AcceptedAt, StopRequestedAt: h.StopRequestedAt, MachineName: h.MachineName, FolderLabel: h.FolderLabel,
+		UpdatedSeq: h.UpdatedSeq}
+}
+
 // Open reports whether the run is open: requested, claimed or running.
 func (r Run) Open() bool {
 	return r.State == RunRequested || r.State == RunClaimed || r.State == RunRunning

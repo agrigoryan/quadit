@@ -115,13 +115,24 @@ func table[T any](name, noun string, isGlobal bool) *Table {
 	return &Table{Name: name, Type: reflect.TypeFor[T](), Noun: noun, Global: isGlobal}
 }
 
+// views are row types read from a registered table in fewer of its
+// columns, for a scan that needs only some (a run's standing, not what it
+// said). They are read only: never written, listed in Tables or backed up.
+var views = []*Table{
+	table[core.RunHead]("runs", "run", inWorkspace),
+}
+
 var byType, byName = indexTables()
 
-// indexTables finds the tables by row type and by name.
+// indexTables finds the tables by row type and by name; a view by its row
+// type only.
 func indexTables() (map[reflect.Type]*Table, map[string]*Table) {
 	byType, byName := map[reflect.Type]*Table{}, map[string]*Table{}
 	for _, t := range tables {
 		byType[t.Type], byName[t.Name] = t, t
+	}
+	for _, v := range views {
+		byType[v.Type] = v
 	}
 	return byType, byName
 }

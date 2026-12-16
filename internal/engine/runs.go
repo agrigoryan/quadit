@@ -301,14 +301,33 @@ func (r runReads) stillAsking(items []core.Notification, t core.Task, projectID 
 	if len(items) == 0 || t.DeletedAt != 0 || t.ProjectID != projectID {
 		return nil, nil
 	}
-	var status core.Status
-	if err := r.db.Get(r.ctx, &status, store.Eq("id", t.StatusID)); err != nil {
+	f, err := r.readAskFacts(items, []core.Task{t})
+	if err != nil {
 		return nil, err
 	}
-	if !core.OpenCategory(status.Category) {
-		return nil, nil
+	return f.asking(items, t, projectID), nil
+}
+
+// askFacts is what stillAsking reads besides the items, for any number of
+// items and tasks at once: which statuses are open, which askers are
+// current members, which comments are not in the trash, and which
+// questions are open and whom each asks.
+type askFacts struct {
+	openStatus map[string]bool
+	current    map[string]bool
+	live       map[string]bool
+	open       map[string]string // open decision → whom it asks
+}
+
+// readAskFacts reads the askFacts of items on tasks, in a few reads.
+func (r runReads) readAskFacts(items []core.Notification, tasks []core.Task) (askFacts, error) {
+	f := askFacts{openStatus: map[string]bool{}, live: map[string]bool{}, open: map[string]string{}}
+	var statusIDs, comments, decisions, askers []string
+	for _, t := range tasks {
+		if !slices.Contains(statusIDs, t.StatusID) {
+			statusIDs = append(statusIDs, t.StatusID)
+		}
 	}
-	var comments, decisions, askers []string
 	for _, n := range items {
 		if n.EntityType == "comment" {
 			comments = append(comments, n.EntityID)
@@ -320,43 +339,59 @@ func (r runReads) stillAsking(items []core.Notification, t core.Task, projectID 
 			askers = append(askers, n.AskedBy)
 		}
 	}
-	current, err := r.currentMembers(askers)
-	if err != nil {
-		return nil, err
+	if len(statusIDs) > 0 {
+		var statuses []core.Status
+		if err := r.db.List(r.ctx, &statuses, store.Where(store.In("id", statusIDs))); err != nil {
+			return f, err
+		}
+		for _, st := range statuses {
+			f.openStatus[st.ID] = core.OpenCategory(st.Category)
+		}
 	}
-	live := map[string]bool{}
+	var err error
+	if f.current, err = r.currentMembers(askers); err != nil {
+		return f, err
+	}
 	if len(comments) > 0 {
 		var cms []core.Comment
 		if err := r.db.List(r.ctx, &cms, store.Where(store.In("id", comments), store.Live)); err != nil {
-			return nil, err
+			return f, err
 		}
 		for _, cm := range cms {
-			live[cm.ID] = true
+			f.live[cm.ID] = true
 		}
 	}
-	open := map[string]string{} // open decision → whom it asks
 	if len(decisions) > 0 {
 		var ds []core.Decision
 		if err := r.db.List(r.ctx, &ds, store.Where(store.In("id", decisions), store.Eq("state", core.StateOpen), store.Live)); err != nil {
-			return nil, err
+			return f, err
 		}
 		for _, d := range ds {
-			open[d.ID] = d.AskedID
+			f.open[d.ID] = d.AskedID
 		}
+	}
+	return f, nil
+}
+
+// asking keeps, of items on task t, those that still ask something of the
+// agent for a run in project projectID (stillAsking), by f.
+func (f askFacts) asking(items []core.Notification, t core.Task, projectID string) []core.Notification {
+	if len(items) == 0 || t.DeletedAt != 0 || t.ProjectID != projectID || !f.openStatus[t.StatusID] {
+		return nil
 	}
 	var out []core.Notification
 	for _, n := range items {
 		switch {
-		case !n.Addressed || n.ArchivedAt != 0 || n.TaskID != t.ID || !current[n.AskedBy]:
+		case !n.Addressed || n.ArchivedAt != 0 || n.TaskID != t.ID || !f.current[n.AskedBy]:
 		case n.Type == core.NoteAssigned && (t.AssigneeID != n.UserID || t.AskedBy != n.AskedBy):
-		case (n.Type == core.NoteAsked || n.Type == core.NoteUnclear) && open[n.EntityID] != n.UserID:
+		case (n.Type == core.NoteAsked || n.Type == core.NoteUnclear) && f.open[n.EntityID] != n.UserID:
 		case n.Type == core.NoteWaitingOn && (n.EntityType == "resource" || t.WaitingOnID != n.UserID):
-		case n.EntityType == "comment" && !live[n.EntityID]:
+		case n.EntityType == "comment" && !f.live[n.EntityID]:
 		default:
 			out = append(out, n)
 		}
 	}
-	return out, nil
+	return out
 }
 
 // currentMembers says which of the users are current members now: not
@@ -396,36 +431,85 @@ func (r runReads) currentMembers(userIDs []string) (map[string]bool, error) {
 // on, a report of one but its end is refused as a lost claim, its end posts
 // no reply and starts nothing after it, and the clock ends it, interrupted.
 func (r runReads) goOn(run core.Run) (bool, error) {
+	st, err := r.readStanding([]core.Run{run})
+	return st.goOn(run), err
+}
+
+// standing is what goOn reads, for any number of runs of one workspace at
+// once: whether the workspace is live, which projects and tasks are not in
+// the trash, and the present members among the runs' agents and people.
+type standing struct {
+	wsLive   bool
+	projects map[string]bool
+	tasks    map[string]core.Task
+	current  map[string]bool
+	members  map[string]core.Member
+}
+
+// readStanding reads the standing of runs, in a few reads.
+func (r runReads) readStanding(runs []core.Run) (standing, error) {
+	st := standing{projects: map[string]bool{}, tasks: map[string]core.Task{}, current: map[string]bool{}, members: map[string]core.Member{}}
+	if len(runs) == 0 {
+		return st, nil
+	}
+	var projects, tasks, people []string
+	for _, run := range runs {
+		projects, tasks = append(projects, run.ProjectID), append(tasks, run.TaskID)
+		people = append(people, run.AgentID)
+		if run.AskedBy != "" {
+			people = append(people, run.AskedBy)
+		}
+	}
 	var ws core.Workspace
-	if there, err := store.Find(r.ctx, r.db, &ws, store.Eq("id", run.WorkspaceID), store.Live); err != nil || !there {
-		return false, err
+	var err error
+	if st.wsLive, err = store.Find(r.ctx, r.db, &ws, store.Eq("id", runs[0].WorkspaceID), store.Live); err != nil || !st.wsLive {
+		return st, err
 	}
-	var project core.Project
-	if there, err := store.Find(r.ctx, r.db, &project, store.Eq("id", run.ProjectID), store.Live); err != nil || !there {
-		return false, err
+	var ps []core.Project
+	if err := r.db.List(r.ctx, &ps, store.Where(store.In("id", projects), store.Live)); err != nil {
+		return st, err
 	}
-	var t core.Task
-	if there, err := store.Find(r.ctx, r.db, &t, store.Eq("id", run.TaskID), store.Live); err != nil || !there || t.ProjectID != run.ProjectID {
-		return false, err
+	for _, p := range ps {
+		st.projects[p.ID] = true
 	}
-	current, err := r.currentMembers([]string{run.AgentID, run.AskedBy})
-	if err != nil || !current[run.AgentID] || !current[run.AskedBy] {
-		return false, err
+	var ts []core.Task
+	if err := r.db.List(r.ctx, &ts, store.Where(store.In("id", tasks), store.Live)); err != nil {
+		return st, err
+	}
+	for _, t := range ts {
+		st.tasks[t.ID] = t
 	}
 	var members []core.Member
-	if err := r.db.List(r.ctx, &members, store.Where(store.In("user_id", []string{run.AgentID, run.AskedBy}), store.Null("removed_at"))); err != nil {
-		return false, err
+	if err := r.db.List(r.ctx, &members, store.Where(store.In("user_id", people), store.Null("removed_at"))); err != nil {
+		return st, err
 	}
-	var agent, asker core.Member
+	var standingIDs []string
 	for _, m := range members {
-		if m.UserID == run.AgentID {
-			agent = m
-		}
-		if m.UserID == run.AskedBy {
-			asker = m
+		st.members[m.UserID] = m
+		if m.SuspendedAt == 0 {
+			standingIDs = append(standingIDs, m.UserID)
 		}
 	}
-	return agent.Kind == core.KindAgent && agent.Program != "" && agent.Scope.MayRead(run.ProjectID) && mayWorkIn(asker, run.ProjectID), nil
+	if len(standingIDs) > 0 {
+		var users []core.User
+		if err := r.db.List(r.ctx, &users, store.Where(store.In("id", standingIDs), store.Null("disabled_at"), store.Live)); err != nil {
+			return st, err
+		}
+		for _, u := range users {
+			st.current[u.ID] = true
+		}
+	}
+	return st, nil
+}
+
+// goOn says whether run may go on, by st (runReads.goOn).
+func (st standing) goOn(run core.Run) bool {
+	t, live := st.tasks[run.TaskID]
+	if !st.wsLive || !st.projects[run.ProjectID] || !live || t.ProjectID != run.ProjectID || !st.current[run.AgentID] || !st.current[run.AskedBy] {
+		return false
+	}
+	agent, asker := st.members[run.AgentID], st.members[run.AskedBy]
+	return agent.Kind == core.KindAgent && agent.Program != "" && agent.Scope.MayRead(run.ProjectID) && mayWorkIn(asker, run.ProjectID)
 }
 
 // ending is how a run ends: its state and reason, its summary, when a

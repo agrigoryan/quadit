@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
@@ -55,21 +56,27 @@ func (e *Engine) ExpireRuns(ctx context.Context) error {
 	return errors.Join(failed...)
 }
 
-// expireRunsOf is the clock's round on one workspace's open runs.
+// expireRunsOf is the clock's round on one workspace's open runs: their
+// heads read in one scan, what decides their steps in a few reads for all
+// of them (clockSteps), and each run that needs a step read again inside
+// its write.
 func (e *Engine) expireRunsOf(ctx context.Context, workspaceID string) error {
 	db := e.st.In(workspaceID)
-	var open []core.Run
-	if err := db.List(ctx, &open, store.Where(store.In("state", core.OpenRunStates))); err != nil {
+	var heads []core.RunHead
+	if err := db.List(ctx, &heads, store.Where(store.In("state", core.OpenRunStates))); err != nil {
+		return err
+	}
+	open := make([]core.Run, len(heads))
+	for i, h := range heads {
+		open[i] = h.Run()
+	}
+	steps, err := runReads{ctx: ctx, db: db, at: e.now().UnixMilli()}.clockSteps(open)
+	if err != nil {
 		return err
 	}
 	var failed []error
 	for _, run := range open {
-		step, err := runReads{ctx: ctx, db: db, at: e.now().UnixMilli()}.clockStep(run)
-		if err != nil {
-			failed = append(failed, err)
-			continue
-		}
-		if step == stepNone {
+		if steps[run.ID] == stepNone {
 			continue
 		}
 		err = e.runWrite(ctx, workspaceID, "run.expire", func(c *cx) error {
@@ -98,69 +105,132 @@ const (
 
 // clockStep is the step the clock takes on run now, read as stored.
 func (r runReads) clockStep(run core.Run) (int, error) {
+	steps, err := r.clockSteps([]core.Run{run})
+	return steps[run.ID], err
+}
+
+// clockSteps is the step the clock takes on each of runs now, by run, read
+// as stored in a few reads for all of them.
+func (r runReads) clockSteps(runs []core.Run) (map[string]int, error) {
+	out := map[string]int{}
+	st, err := r.readStanding(runs)
+	if err != nil {
+		return nil, err
+	}
+	var requested []core.Run
+	for _, run := range runs {
+		if run.State == core.RunRequested {
+			requested = append(requested, run)
+		}
+	}
+	asking, err := r.asksStillAll(requested)
+	if err != nil {
+		return nil, err
+	}
+	for _, run := range runs {
+		out[run.ID] = r.stepOf(run, st.goOn(run), asking[run.ID])
+	}
+	return out, nil
+}
+
+// stepOf is the step the clock takes on run now, given whether it may go
+// on (goOn) and, for one requested, whether anything still asks it.
+func (r runReads) stepOf(run core.Run, goOn, asking bool) int {
 	if !run.Open() {
-		return stepNone, nil
+		return stepNone
 	}
 	// An asked stop comes first, whatever else no longer stands: the
 	// computer has stopWithin to say the run stopped; past it, or its claim
 	// lapsed, the clock ends it stopped.
 	if run.State == core.RunRunning && run.StopRequestedAt != 0 {
 		if ClaimHolds(run, r.at) {
-			return stepNone, nil
+			return stepNone
 		}
-		return stepStop, nil
+		return stepStop
 	}
-	goOn, err := r.goOn(run)
 	switch {
-	case err != nil:
-		return stepNone, err
 	case !goOn && run.State == core.RunRequested:
-		return stepNoLongerAsked, nil
+		return stepNoLongerAsked
 	case !goOn:
-		return stepEndGone, nil
+		return stepEndGone
 	}
 	lapsed := run.ClaimedUntil != 0 && run.ClaimedUntil < r.at ||
 		run.State == core.RunClaimed && run.ClaimedAt < r.at-acceptWithin.Milliseconds()
 	switch {
-	case run.State == core.RunRequested:
-		asking, err := r.asksStill(run)
-		if err != nil || asking {
-			return stepNone, err
-		}
-		return stepNoLongerAsked, nil
+	case run.State == core.RunRequested && !asking:
+		return stepNoLongerAsked
 	case run.State == core.RunClaimed && lapsed && run.Attempt >= attemptsMost:
-		return stepStartFailed, nil
+		return stepStartFailed
 	case run.State == core.RunClaimed && lapsed:
-		return stepUnclaim, nil
+		return stepUnclaim
 	case run.State == core.RunRunning && run.ClaimedUntil < r.at-staleRunning.Milliseconds():
-		return stepInterrupt, nil
+		return stepInterrupt
 	}
-	return stepNone, nil
+	return stepNone
 }
 
 // asksStill says whether a run has anything that still asks: of what it
 // and its line carry (lineOf: a continuation goes on what the runs before
 // it were asked), or of its person's pending items on its conversation.
 func (r runReads) asksStill(run core.Run) (bool, error) {
-	line, err := r.lineOf(run)
-	if err != nil {
-		return false, err
+	asking, err := r.asksStillAll([]core.Run{run})
+	return asking[run.ID], err
+}
+
+// asksStillAll is asksStill for each of runs, by run, in a few reads for
+// all of them (and one more for each run of a continuation's line).
+func (r runReads) asksStillAll(runs []core.Run) (map[string]bool, error) {
+	out := map[string]bool{}
+	if len(runs) == 0 {
+		return out, nil
+	}
+	lines := map[string][]string{}
+	var lineIDs, agents, taskIDs []string
+	for _, run := range runs {
+		line := []string{run.ID}
+		if run.ContinuesRun != "" {
+			var err error
+			if line, err = r.lineOf(run); err != nil {
+				return nil, err
+			}
+		}
+		lines[run.ID] = line
+		lineIDs = append(lineIDs, line...)
+		agents, taskIDs = append(agents, run.AgentID), append(taskIDs, run.TaskID)
 	}
 	var carried, waiting []core.Notification
-	if err := r.db.List(r.ctx, &carried, store.Where(store.In("run_id", line))); err != nil {
-		return false, err
+	if err := r.db.List(r.ctx, &carried, store.Where(store.In("run_id", lineIDs))); err != nil {
+		return nil, err
 	}
-	if err := r.db.List(r.ctx, &waiting, store.Where(store.Eq("user_id", run.AgentID), store.Eq("task_id", run.TaskID), store.Null("run_id"),
-		store.Eq("asked_by", run.AskedBy))); err != nil {
-		return false, err
+	if err := r.db.List(r.ctx, &waiting, store.Where(store.In("user_id", agents), store.In("task_id", taskIDs), store.Null("run_id"),
+		store.NotNull("asked_by"))); err != nil {
+		return nil, err
 	}
-	items := append(carried, waiting...)
-	var t core.Task
-	if err := r.db.Get(r.ctx, &t, store.Eq("id", run.TaskID)); err != nil {
-		return false, err
+	var tasks []core.Task
+	if err := r.db.List(r.ctx, &tasks, store.Where(store.In("id", taskIDs))); err != nil {
+		return nil, err
 	}
-	asking, err := r.stillAsking(items, t, run.ProjectID)
-	return len(asking) > 0, err
+	facts, err := r.readAskFacts(append(slices.Clone(carried), waiting...), tasks)
+	if err != nil {
+		return nil, err
+	}
+	for _, run := range runs {
+		var items []core.Notification
+		for _, n := range carried {
+			if slices.Contains(lines[run.ID], n.RunID) {
+				items = append(items, n)
+			}
+		}
+		for _, n := range waiting {
+			if n.UserID == run.AgentID && n.TaskID == run.TaskID && n.AskedBy == run.AskedBy {
+				items = append(items, n)
+			}
+		}
+		if i := slices.IndexFunc(tasks, func(t core.Task) bool { return t.ID == run.TaskID }); i >= 0 {
+			out[run.ID] = len(facts.asking(items, tasks[i], run.ProjectID)) > 0
+		}
+	}
+	return out, nil
 }
 
 // expire does the clock's step for one run, read again inside the write.

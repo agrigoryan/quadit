@@ -18,8 +18,8 @@ import (
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
-// claimCandidates is how many of a person's requested runs one claim
-// looks at, oldest first.
+// claimCandidates is how many of a person's requested runs a claim reads
+// at a time, oldest first.
 const claimCandidates = 200
 
 // Claim is what a computer is given with the run it claimed: everything
@@ -127,53 +127,75 @@ func (e *Engine) ClaimRun(ctx context.Context, workspaceID, runnerID string, sta
 		if len(projects) == 0 {
 			return nil
 		}
-		var candidates []core.Run
-		if err := c.tx.List(c.ctx, &candidates, store.Q{Where: []store.Cond{store.Eq("state", core.RunRequested), store.Eq("asked_by", r.OwnerID),
-			store.In("project_id", projects)}, Order: "requested_at,id", Limit: claimCandidates}); err != nil {
-			return err
-		}
-		looks, err := c.reads().readLooks(candidates)
-		if err != nil {
-			return err
-		}
-		for _, run := range candidates {
-			look := looks[run.ID]
-			// A run that may no longer go on is taken by no computer; the
-			// server's clock ends it.
-			if goOn, err := c.reads().goOn(run); err != nil || !goOn {
-				if err != nil {
-					return err
-				}
-				continue
+		// The requested runs are looked at oldest first, a page at a time,
+		// until one is taken or none is left: however many cannot be taken
+		// here, none hides one behind it that can. Only the run about to be
+		// claimed, or started afresh, is asked whether it may go on.
+		for skip := 0; ; {
+			var heads []core.RunHead
+			if err := c.tx.List(c.ctx, &heads, store.Q{Where: []store.Cond{store.Eq("state", core.RunRequested), store.Eq("asked_by", r.OwnerID),
+				store.In("project_id", projects)}, Order: "requested_at,id", Limit: claimCandidates, Offset: skip}); err != nil {
+				return err
 			}
-			// A continuation that cannot go on in its session here (its
-			// session lost, the agent's program or this folder changed)
-			// starts afresh, as an ordinary request with what it carried.
-			if run.ContinuesRun != "" && look.conv.RunnerID == o.runner.ID && !resumable(look.conv, o.runner.ID, o.folders[run.ProjectID], look.agent.Program) {
-				c.actor = look.agent
-				if err := c.afresh(&run); err != nil {
-					return err
-				}
+			candidates := make([]core.Run, len(heads))
+			for i, h := range heads {
+				candidates[i] = h.Run()
 			}
-			if o.why(run, look.agent.Program, look.conv, c.at) != "" {
-				continue
-			}
-			claimed, err := c.claim(&run, o, look)
+			// The next page starts after this one's, less those that left the
+			// queue on the way (ended carrying nothing, or taken elsewhere).
+			skip += len(heads)
+			looks, err := c.reads().readLooks(candidates)
 			if err != nil {
 				return err
 			}
-			if claimed != nil {
-				claim = claimed
+			for _, run := range candidates {
+				look := looks[run.ID]
+				// A continuation that cannot go on in its session here (its
+				// session lost, the agent's program or this folder changed)
+				// starts afresh, as an ordinary request with what it carried.
+				if run.ContinuesRun != "" && look.conv.RunnerID == o.runner.ID && !resumable(look.conv, o.runner.ID, o.folders[run.ProjectID], look.agent.Program) {
+					if goOn, err := c.reads().goOn(run); err != nil || !goOn {
+						if err != nil {
+							return err
+						}
+						continue
+					}
+					c.actor = look.agent
+					if err := c.afresh(&run); err != nil {
+						return err
+					}
+				}
+				if o.why(run, look.agent.Program, look.conv, c.at) != "" {
+					continue
+				}
+				// A run that may no longer go on is taken by no computer; the
+				// server's clock ends it.
+				if goOn, err := c.reads().goOn(run); err != nil || !goOn {
+					if err != nil {
+						return err
+					}
+					continue
+				}
+				claimed, err := c.claim(&run, o, look)
+				if err != nil {
+					return err
+				}
+				if claimed != nil {
+					claim = claimed
+					return nil
+				}
+				// It ended carrying nothing, or someone else took it: what this
+				// computer has open may have changed.
+				skip--
+				if offers, err = c.reads().readOffers([]core.Runner{r}); err != nil {
+					return err
+				}
+				o = offers[0]
+			}
+			if len(heads) < claimCandidates {
 				return nil
 			}
-			// It ended carrying nothing, or someone else took it: what this
-			// computer has open may have changed.
-			if offers, err = c.reads().readOffers([]core.Runner{r}); err != nil {
-				return err
-			}
-			o = offers[0]
 		}
-		return nil
 	})
 	return claim, err
 }
