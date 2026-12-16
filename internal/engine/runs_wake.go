@@ -138,7 +138,7 @@ func (r runReads) decide(agent core.Member, conv core.Conversation, askedBy stri
 // too many: run_cap past capOnTask runs of the agent on the task, or
 // capOfAgent of it in all, in the last capWindow, counting only runs an
 // agent asked for that were claimed or are open, with when enough of them
-// will have left the window for one more; no_progress when its last two
+// will have left the window for one more (the most-th newest leaves it); no_progress when its last two
 // runs on the task that ended in the last capWindow were both asked by an
 // agent and changed nothing (a person's run between clears it; reading or
 // archiving the inbox is no change).
@@ -150,20 +150,16 @@ func (r runReads) capReached(conv core.Conversation) (verdict, error) {
 		where []store.Cond
 		most  int
 	}{{append(slices.Clip(counted), store.Eq("task_id", conv.TaskID)), capOnTask}, {counted, capOfAgent}} {
-		n, err := r.db.Count(r.ctx, "runs", limit.where...)
-		if err != nil {
+		// The cap holds while its most-th newest run is in the window, and
+		// lifts when that run leaves it: one read, so that runs leaving the
+		// count meanwhile cannot make it say something else.
+		var nth []core.RunHead
+		if err := r.db.List(r.ctx, &nth, store.Q{Where: limit.where, Order: "-requested_at,id", Offset: limit.most - 1, Limit: 1}); err != nil {
 			return verdict{}, err
 		}
-		if n < limit.most {
-			continue
+		if len(nth) == 1 {
+			lifts = max(lifts, nth[0].RequestedAt+capWindow.Milliseconds())
 		}
-		// One more may start once the oldest n-most+1 of them are past the
-		// window.
-		var oldest []core.RunHead
-		if err := r.db.List(r.ctx, &oldest, store.Q{Where: limit.where, Order: "requested_at,id", Limit: n - limit.most + 1}); err != nil {
-			return verdict{}, err
-		}
-		lifts = max(lifts, oldest[len(oldest)-1].RequestedAt+capWindow.Milliseconds())
 	}
 	if lifts != 0 {
 		return verdict{reason: core.RunCapped, lifts: lifts}, nil

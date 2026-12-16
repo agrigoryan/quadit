@@ -58,3 +58,37 @@ func TestACapSaysWhenItLifts(t *testing.T) {
 		}
 	})
 }
+
+// TestACapReadAfterItsRunsStoppedCounting: the cap is read from the runs
+// that count as they are when it is read: runs that stopped counting (never
+// claimed after all) leave no cap and no time, and the read never fails.
+func TestACapReadAfterItsRunsStoppedCounting(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.withClock()
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		mia := w.person("mia")
+		beta := w.agent("beta")
+		w.do(mia, "task.create", M{"project": "SVA", "title": "Port a level"})
+		w.ownRunsOf(beta, "SVA-1", 12, 1)
+		o, err := engine.RunOutlook(w.ctx(), w.db(), w.member(beta), mia, true, w.task("SVA-1"), w.e.Now())
+		if err != nil || o.Outlook != core.RunCapped {
+			t.Fatalf("past both caps: %+v, %v", o, err)
+		}
+		// All but three stop counting: below both caps, nothing is said.
+		var runs []core.Run
+		if err := w.db().List(w.ctx(), &runs, store.Q{Where: []store.Cond{store.Eq("agent_id", beta)}, Order: "requested_at,id"}); err != nil {
+			t.Fatal(err)
+		}
+		for _, run := range runs[:9] {
+			if _, err := w.db().Update(w.ctx(), "runs", map[string]any{"claimed_at": nil, "state": core.RunStopped}, store.Eq("id", run.ID)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		o, err = engine.RunOutlook(w.ctx(), w.db(), w.member(beta), mia, true, w.task("SVA-1"), w.e.Now())
+		if err != nil || o.Outlook == core.RunCapped || o.Until != 0 {
+			t.Fatalf("with three runs counting: %+v, %v", o, err)
+		}
+	})
+}
