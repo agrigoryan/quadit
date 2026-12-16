@@ -13,6 +13,8 @@ import { currentRun, fromOwnPage, WORKSPACE } from "./run";
 interface StandIn {
   asked: ComputerRequest[];
   view: ComputerView | null;
+  /** The number of the stand-in's last answer, as the app numbers its reads. */
+  seq: number;
 }
 
 declare global {
@@ -24,7 +26,7 @@ declare global {
 /** Puts the stand-in app's bridge on the page before it loads. */
 async function inTheApp(page: Page) {
   await page.addInitScript(() => {
-    const standIn: StandIn = { asked: [], view: null };
+    const standIn: StandIn = { asked: [], view: null, seq: 0 };
     window.computerStandIn = standIn;
     const status = (): ComputerStatus =>
       standIn.view ? { for: "here", state: "serving", view: standIn.view } : { for: "none", name: "Studio" };
@@ -63,7 +65,7 @@ async function inTheApp(page: Page) {
             standIn.view = null;
             break;
         }
-        return Promise.resolve({ ok: true, status: status(), kept: false });
+        return Promise.resolve({ ok: true, status: status(), kept: false, seq: ++standIn.seq });
       },
     };
   });

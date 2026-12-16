@@ -101,7 +101,9 @@ export class Computer<Page> {
   /** The changes under way, one after the other. */
   private changing: Promise<unknown> = Promise.resolve();
   /** The last status the quadit command gave: kept for a status asked when it cannot give one, and said to be kept. */
-  private lastGood: ComputerDetail | null = null;
+  private lastGood: { detail: ComputerDetail; seq: number } | null = null;
+  /** Counts the status reads begun: each answer carries its read's number. */
+  private reads = 0;
   /** The programs' probe under way: one at a time. */
   private probing: Promise<ComputerDetail> | null = null;
   /** The servers with a question open now. */
@@ -292,7 +294,7 @@ export class Computer<Page> {
     workspace: string,
     look: { probe: boolean; again: boolean } = { probe: false, again: false },
   ): Promise<ComputerAnswer> {
-    const { place, detail, kept } = await this.where(server, workspace, look, true);
+    const { place, detail, kept, seq } = await this.where(server, workspace, look, true);
     const name = this.parts.hostName();
     const status: ComputerStatus =
       place === "here"
@@ -300,7 +302,7 @@ export class Computer<Page> {
         : place === "workspace"
           ? { for: "workspace", workspace: detail.setup?.workspace.name ?? "", name }
           : { for: place, name };
-    return { ok: true, status, kept };
+    return { ok: true, status, kept, seq };
   }
 
   private here(detail: ComputerDetail): ComputerStatus {
@@ -323,9 +325,10 @@ export class Computer<Page> {
     workspace: string,
     look: { probe: boolean; again: boolean } = { probe: false, again: false },
     mayKeep = false,
-  ): Promise<{ place: Place; detail: ComputerDetail; kept: boolean }> {
+  ): Promise<{ place: Place; detail: ComputerDetail; kept: boolean; seq: number }> {
     let detail: ComputerDetail;
     let kept = false;
+    let seq = ++this.reads;
     try {
       detail = await this.parts.cli.status();
       // The programs are asked (slow, they start) only for a computer not set up, or set up for this page; one probe at a time.
@@ -334,14 +337,17 @@ export class Computer<Page> {
         this.probing ??= this.parts.cli.status(look).finally(() => (this.probing = null));
         detail = await this.probing;
       }
-      this.lastGood = detail;
-      this.parts.runner.noteStatus(detail);
+      // An older read answering late (a slow probe) is not kept over a newer one.
+      if (!this.lastGood || seq > this.lastGood.seq) {
+        this.lastGood = { detail, seq };
+        this.parts.runner.noteStatus(detail);
+      }
     } catch (err) {
       if (!mayKeep || !this.lastGood) throw err;
-      detail = this.lastGood;
+      ({ detail, seq } = this.lastGood);
       kept = true;
     }
-    return { place: placeOf(detail, server, workspace), detail, kept };
+    return { place: placeOf(detail, server, workspace), detail, kept, seq };
   }
 }
 

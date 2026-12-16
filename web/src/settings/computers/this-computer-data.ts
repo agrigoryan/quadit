@@ -22,8 +22,12 @@ const THIS_COMPUTER_EVERY_MS = 5_000;
 /** Whether this page runs inside a desktop app that runs agents on its computer. */
 export const inDesktopApp = () => typeof window !== "undefined" && !!window.quaditDesktop?.computer;
 
-/** This computer as the app last told it: `kept`, the app could not check just now and this is what it said before. */
-export type ThisComputer = { status: ComputerStatus; kept: boolean };
+/**
+ * This computer as the app last told it: `kept`, the app could not check
+ * just now and this is what it said before; `seq`, the number of the app's
+ * read it comes from.
+ */
+export type ThisComputer = { status: ComputerStatus; kept: boolean; seq: number };
 
 /** A request the app did not do, and why, in the card's words for its kind. */
 export class ComputerError extends Error {
@@ -41,7 +45,18 @@ async function ask(request: ComputerRequest): Promise<ThisComputer> {
   if (!desktop?.computer) throw new ComputerError("unavailable");
   const answer: ComputerAnswer = await desktop.computer(request);
   if (!answer.ok) throw new ComputerError(answer.failure, answer.words);
-  return { status: answer.status, kept: answer.kept };
+  return { status: answer.status, kept: answer.kept, seq: answer.seq };
+}
+
+/** `fresh`, unless the card shows a newer answer already (from a read the app began later): then that one. */
+function newest(slug: string, fresh: ThisComputer): ThisComputer {
+  const shown = queryClient.getQueryData<ThisComputer>(thisComputerKey(slug));
+  return shown && shown.seq > fresh.seq ? shown : fresh;
+}
+
+/** Shows `fresh` on the card, unless it shows a newer answer already. */
+function show(slug: string, fresh: ThisComputer) {
+  queryClient.setQueryData(thisComputerKey(slug), newest(slug, fresh));
 }
 
 /**
@@ -54,7 +69,7 @@ export function useThisComputer() {
   const workspace = useWorkspaceId();
   return useQuery({
     queryKey: thisComputerKey(slug),
-    queryFn: () => ask({ kind: "status", workspace }),
+    queryFn: async () => newest(slug, await ask({ kind: "status", workspace })),
     // The app matches the computer's setup by the workspace's id: asked once the copy has it.
     enabled: inDesktopApp() && workspace !== "",
     refetchInterval: THIS_COMPUTER_EVERY_MS,
@@ -71,7 +86,7 @@ export function useProbeOnOpen() {
   useEffect(() => {
     if (!inDesktopApp() || !workspace) return;
     ask({ kind: "status", workspace, probe: true }).then(
-      (shown) => queryClient.setQueryData(thisComputerKey(slug), shown),
+      (fresh) => show(slug, fresh),
       () => {},
     );
   }, [slug, workspace]);
@@ -88,8 +103,8 @@ function useAsk() {
   const slug = useSlug();
   return useMutation({
     mutationFn: ask,
-    onSuccess: (shown) => {
-      queryClient.setQueryData(thisComputerKey(slug), shown);
+    onSuccess: (fresh) => {
+      show(slug, fresh);
       void queryClient.invalidateQueries({ queryKey: computersKey(slug) });
     },
   });

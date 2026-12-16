@@ -213,10 +213,14 @@ export type ComputerFailure =
 /**
  * How a request about this computer went: done, and where the computer
  * stands now (`kept`: the quadit command could not say just now, and this
- * is what it said last); or not done, and why.
+ * is what it said last); or not done, and why. `seq` numbers when the app
+ * began to read the status it gives: a page keeps the answer with the
+ * highest, and drops one older than what it shows (a slow probe begun
+ * before a change, answering after it).
  */
 export type ComputerAnswer =
-  { ok: true; status: ComputerStatus; kept: boolean } | { ok: false; failure: ComputerFailure; words?: string };
+  | { ok: true; status: ComputerStatus; kept: boolean; seq: number }
+  | { ok: false; failure: ComputerFailure; words?: string };
 
 export interface QuaditDesktop {
   /** The app's version, e.g. "0.1.0". */

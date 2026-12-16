@@ -69,7 +69,7 @@ function show(
     paused?: boolean;
     readOnly?: boolean;
     kept?: boolean;
-    answer?: (r: ComputerRequest) => ComputerAnswer | undefined;
+    answer?: (r: ComputerRequest) => ComputerAnswer | Promise<ComputerAnswer> | undefined;
   } = {},
 ) {
   clearStore();
@@ -91,6 +91,7 @@ function show(
     ] as Project[],
   });
   const asked: ComputerRequest[] = [];
+  let seq = 0;
   if (status)
     vi.stubGlobal("quaditDesktop", {
       version: "1.0.0",
@@ -98,7 +99,7 @@ function show(
       setBadge: () => {},
       computer: (request: ComputerRequest) => {
         asked.push(request);
-        return Promise.resolve(answer?.(request) ?? { ok: true, status, kept });
+        return Promise.resolve(answer?.(request) ?? { ok: true, status, kept, seq: ++seq });
       },
     });
   const server = fakeServer();
@@ -140,7 +141,7 @@ describe("Agents on this computer", () => {
         answer: (r) => {
           if (r.kind !== "setUp") return undefined;
           made = true;
-          return { ok: true, status: here("serving"), kept: false };
+          return { ok: true, status: here("serving"), kept: false, seq: 1000 };
         },
       },
     );
@@ -179,9 +180,10 @@ describe("Agents on this computer", () => {
 
   it("the old setup removed and the new one failed: says so, and Set up again", async () => {
     let current: ComputerStatus = { for: "workspace", workspace: "Games", name: "Studio" };
+    let seq = 0;
     const { server } = show(current, {
       answer: (r) => {
-        if (r.kind === "status") return { ok: true, status: current, kept: false };
+        if (r.kind === "status") return { ok: true, status: current, kept: false, seq: ++seq };
         if (r.kind !== "setUp") return undefined;
         current = { for: "none", name: "Studio" };
         return { ok: false, failure: "old_removed" };
@@ -371,6 +373,26 @@ describe("Agents on this computer", () => {
     failure = { ok: false, failure: "failed" };
     fireEvent.click(it.getByRole("button", { name: "Choose folder" }));
     expect(await it.findByText("That did not work. The log on this computer says more.")).toBeTruthy();
+  });
+
+  it("drops an answer older than the one it shows: a slow probe begun before a change", async () => {
+    const { kinds } = show(here("serving"), {
+      answer: (r) => {
+        // The probe as the card opens: answered late, from a read the app began before the change.
+        if (r.kind === "status" && r.probe)
+          return new Promise((done) =>
+            setTimeout(() => done({ ok: true, status: here("serving"), kept: false, seq: 0 }), 300),
+          );
+        if (r.kind === "status") return { ok: true, status: here("serving"), kept: false, seq: 1 };
+        return r.kind === "turnOff" ? { ok: true, status: here("off"), kept: false, seq: 500 } : undefined;
+      },
+    });
+    const it = await card();
+    fireEvent.click(await it.findByRole("button", { name: "Turn off" }));
+    await waitFor(() => expect(kinds()).toContain("turnOff"));
+    expect(await it.findByText("Off")).toBeTruthy();
+    await new Promise((done) => setTimeout(done, 400));
+    expect(it.getByText("Off")).toBeTruthy();
   });
 
   it("a member who may only read sees it, and no way to change it", async () => {

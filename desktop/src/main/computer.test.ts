@@ -163,6 +163,7 @@ describe("Computer, the per-server rule", () => {
     expect(await computer.handle(A, "page", { kind: "status", workspace: "id-acme" })).toEqual({
       ok: true,
       kept: false,
+      seq: 1,
       status: {
         for: "here",
         state: "serving",
@@ -229,13 +230,13 @@ describe("Computer, the per-server rule", () => {
 
   it("tells a page of another workspace of that server only that workspace's name, and one of another server nothing", async () => {
     const { computer } = setUp(setupFor(A.origin, "acme", "Acme"));
-    expect(await computer.handle(A, "page", { kind: "status", workspace: "id-games" })).toEqual({
+    expect(await computer.handle(A, "page", { kind: "status", workspace: "id-games" })).toMatchObject({
       ok: true,
       kept: false,
       status: { for: "workspace", workspace: "Acme", name: "Studio" },
     });
     const other = await computer.handle(B, "page", { kind: "status", workspace: "id-acme" });
-    expect(other).toEqual({ ok: true, kept: false, status: { for: "server", name: "Studio" } });
+    expect(other).toMatchObject({ ok: true, kept: false, status: { for: "server", name: "Studio" } });
     // Not its server's address, its workspace, its folders or its programs.
     for (const secret of ["a.example", "Acme", "~/game", "claude"]) expect(JSON.stringify(other)).not.toContain(secret);
   });
@@ -271,7 +272,7 @@ describe("Computer, the per-server rule", () => {
 
   it("is not set up for anyone before it is set up: a page learns only the name it would get", async () => {
     const { computer } = setUp(null);
-    expect(await computer.handle(A, "page", { kind: "status", workspace: "id-acme" })).toEqual({
+    expect(await computer.handle(A, "page", { kind: "status", workspace: "id-acme" })).toMatchObject({
       ok: true,
       kept: false,
       status: { for: "none", name: "Studio" },
@@ -570,6 +571,22 @@ describe("Computer, what it does for its own page", () => {
     const none = setUp(null);
     await none.computer.handle(B, "page", { kind: "status", workspace: "id-acme", probe: true });
     expect(none.did).toEqual(["probe"]);
+  });
+
+  it("numbers each answer by when its read began: a slow probe begun before a change is older than the change's answer", async () => {
+    const made = setUp(setupFor(A.origin, "acme", "Acme"));
+    let answer = () => {};
+    made.answers.probing = new Promise<void>((done) => (answer = done));
+    const probe = made.computer.handle(A, "page", { kind: "status", workspace: "id-acme", probe: true });
+    await new Promise((done) => setImmediate(done));
+    const change = await made.computer.handle(A, "page", { kind: "turnOff", workspace: "id-acme" });
+    answer();
+    const slow = await probe;
+    expect(slow.ok && change.ok && slow.seq < change.seq).toBe(true);
+    // A kept answer carries the number of the read it keeps.
+    made.setStatus(new Error("busy"));
+    const kept = await made.computer.handle(A, "page", { kind: "status", workspace: "id-acme" });
+    expect(kept).toMatchObject({ kept: true, seq: change.ok ? change.seq : -1 });
   });
 
   it("names why a removal was not done, by the command's exit, and no more", async () => {
