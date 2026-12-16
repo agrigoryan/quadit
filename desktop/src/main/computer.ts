@@ -91,7 +91,11 @@ export class Computer<Page> {
   async handle(server: AskingServer, page: Page, request: ComputerRequest): Promise<ComputerAnswer> {
     if (!this.parts.cli.available) return failed("unavailable");
     try {
-      if (request.kind === "status") return await this.answer(server, request.workspace, request.probe === true);
+      if (request.kind === "status")
+        return await this.answer(server, request.workspace, {
+          probe: request.probe === true,
+          again: request.again === true,
+        });
       const change = this.changing.then(() => this.change(server, page, request));
       this.changing = change.catch(() => {});
       return await change;
@@ -188,8 +192,12 @@ export class Computer<Page> {
   }
 
   /** This computer as the page of `server` showing `workspace` may see it. */
-  private async answer(server: AskingServer, workspace: string, probe = false): Promise<ComputerAnswer> {
-    const { place, detail, kept } = await this.where(server, workspace, probe, true);
+  private async answer(
+    server: AskingServer,
+    workspace: string,
+    look: { probe: boolean; again: boolean } = { probe: false, again: false },
+  ): Promise<ComputerAnswer> {
+    const { place, detail, kept } = await this.where(server, workspace, look, true);
     const name = this.parts.hostName();
     const status: ComputerStatus =
       place === "here"
@@ -217,13 +225,13 @@ export class Computer<Page> {
   private async where(
     server: AskingServer,
     workspace: string,
-    probe = false,
+    look: { probe: boolean; again: boolean } = { probe: false, again: false },
     mayKeep = false,
   ): Promise<{ place: Place; detail: ComputerDetail; kept: boolean }> {
     let detail: ComputerDetail;
     let kept = false;
     try {
-      detail = await this.parts.cli.status({ probe });
+      detail = await this.parts.cli.status(look);
       this.lastGood = detail;
     } catch (err) {
       if (!mayKeep || !this.lastGood) throw err;

@@ -106,8 +106,8 @@ export function useComputerActions() {
   const send = (request: WithoutWorkspace<ComputerRequest>) => asking.mutateAsync({ ...request, workspace });
   return {
     pending: asking.isPending,
-    /** Looks at the agent programs now (slow: up to tens of seconds). */
-    probe: () => send({ kind: "status", probe: true }),
+    /** Looks at the agent programs now (slow: up to tens of seconds), on the login shell's PATH found anew. */
+    probe: () => send({ kind: "status", probe: true, again: true }),
     pickFolder: (project: string) => send({ kind: "pickFolder", project }),
     removeFolder: (project_id: string) => send({ kind: "removeFolder", project_id }),
     turnOn: () => send({ kind: "turnOn" }),

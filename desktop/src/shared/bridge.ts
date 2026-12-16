@@ -153,8 +153,12 @@ export type ComputerStatus =
  * server, pausing it).
  */
 export type ComputerRequest =
-  /** With `probe`, the agent programs are looked at now, which can take a while. */
-  | { kind: "status"; workspace: string; probe?: boolean }
+  /**
+   * With `probe`, the agent programs are looked at now, which can take a
+   * while; with `again` too (Check again), on the login shell's PATH found
+   * anew.
+   */
+  | { kind: "status"; workspace: string; probe?: boolean; again?: boolean }
   /**
    * Sets this computer up as the computer the page just made on its server,
    * after the person allowed it in the app's own question; its token goes
@@ -500,8 +504,12 @@ export function computerRequestOf(raw: unknown): ComputerRequest | null {
     const fields = record(raw);
     const workspace = shaped(fields.workspace, COMPUTER_FIELDS.id);
     switch (fields.kind) {
-      case "status":
-        return flag(fields.probe) ? { kind: "status", workspace, probe: true } : { kind: "status", workspace };
+      case "status": {
+        const request: ComputerRequest = { kind: "status", workspace };
+        if (flag(fields.probe)) request.probe = true;
+        if (flag(fields.again)) request.again = true;
+        return request;
+      }
       case "forget":
         return flag(fields.local) ? { kind: "forget", workspace, local: true } : { kind: "forget", workspace };
       case "turnOn":

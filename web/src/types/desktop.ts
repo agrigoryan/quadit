@@ -149,8 +149,12 @@ export type ComputerStatus =
  * server, pausing it).
  */
 export type ComputerRequest =
-  /** With `probe`, the agent programs are looked at now, which can take a while. */
-  | { kind: "status"; workspace: string; probe?: boolean }
+  /**
+   * With `probe`, the agent programs are looked at now, which can take a
+   * while; with `again` too (Check again), on the login shell's PATH found
+   * anew.
+   */
+  | { kind: "status"; workspace: string; probe?: boolean; again?: boolean }
   /**
    * Sets this computer up as the computer the page just made on its server,
    * after the person allowed it in the app's own question; its token goes

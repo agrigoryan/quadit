@@ -5,8 +5,10 @@
 // never one on the PATH, so the app runs the commands it was built with;
 // always with the settings folder the quadit command uses by default (no
 // QUADIT_CONFIG), so the app and a terminal on this computer are the same
-// computer; and with the login shell's PATH, on which the runner finds
-// Claude Code and Codex. None of the app's QUADIT_ settings reach them.
+// computer. What finds Claude Code and Codex (serve, and status --probe)
+// gets the login shell's PATH, found once and kept until Check again asks
+// for it anew; the other commands need none, and wait for no shell. None
+// of the app's QUADIT_ settings reach them.
 
 import { spawn } from "node:child_process";
 import { withoutQuadit, withPath } from "@/main/child-env";
@@ -83,6 +85,8 @@ const COMMAND_LIMIT_MS = 60_000;
 
 export class RunnerCli {
   readonly available: boolean;
+  /** The login shell's PATH, found once (and again when asked). */
+  private path: Promise<string> | null = null;
 
   constructor(private parts: RunnerCliParts) {
     this.available = parts.binary !== null;
@@ -92,11 +96,13 @@ export class RunnerCli {
    * This computer as `quadit runner status --json` says it: cheap, it
    * starts no program and takes no lock, its programs as they were last
    * looked at. With `probe`, the programs are asked now (their version and
-   * sign-in), which can take tens of seconds. Throws, with a sentence, when
-   * it cannot be read.
+   * sign-in), which can take tens of seconds, on the login shell's PATH;
+   * `again` finds that PATH anew first (a program installed since). Throws,
+   * with a sentence, when it cannot be read.
    */
-  async status({ probe = false } = {}): Promise<ComputerDetail> {
-    const ran = await this.run(["runner", "status", "--json", ...(probe ? ["--probe"] : [])]);
+  async status({ probe = false, again = false } = {}): Promise<ComputerDetail> {
+    if (again) this.path = null;
+    const ran = await this.run(["runner", "status", "--json", ...(probe ? ["--probe"] : [])], "", probe);
     if (ran.code !== 0) throw new Error(said(ran, "This computer's agents could not be looked at"));
     try {
       const detail = JSON.parse(ran.stdout) as ComputerDetail;
@@ -148,7 +154,7 @@ export class RunnerCli {
    */
   async serve(log: number): Promise<Child> {
     const binary = this.binaryOrThrow();
-    const env = await this.env();
+    const env = await this.env(true);
     return this.parts.spawn(binary, ["runner", "serve", "--stop-on-stdin-close"], {
       env,
       stdio: ["pipe", log, log],
@@ -177,14 +183,18 @@ export class RunnerCli {
   }
 
   /** Runs a command to its end; what it printed has every token-shaped string blanked before anything reads it. */
-  private async run(args: string[], input = ""): Promise<Ran> {
+  private async run(args: string[], input = "", findsPrograms = false): Promise<Ran> {
     const binary = this.binaryOrThrow();
-    const ran = await this.parts.runToEnd(binary, args, { env: await this.env(), input });
+    const ran = await this.parts.runToEnd(binary, args, { env: await this.env(findsPrograms), input });
     return { code: ran.code, stdout: blankTokens(ran.stdout), stderr: blankTokens(ran.stderr) };
   }
 
-  private async env(): Promise<NodeJS.ProcessEnv> {
-    return withPath(withoutQuadit(this.parts.env), await this.parts.shellPath());
+  /** The commands' environment: the app's, without its QUADIT_ settings; with the login shell's PATH for one that finds the agent programs. */
+  private async env(findsPrograms: boolean): Promise<NodeJS.ProcessEnv> {
+    const env = withoutQuadit(this.parts.env);
+    if (!findsPrograms) return env;
+    this.path ??= this.parts.shellPath();
+    return withPath(env, await this.path);
   }
 
   private binaryOrThrow(): string {

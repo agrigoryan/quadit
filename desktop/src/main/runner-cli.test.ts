@@ -11,10 +11,14 @@ const TOKEN = "qd_4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9c";
 function cliAnswering(answer: Partial<Ran> = {}, binary: string | null = "/Applications/Quadit.app/bin/quadit") {
   const ran: { binary: string; args: string[]; env: NodeJS.ProcessEnv; input: string }[] = [];
   const spawned: { binary: string; args: string[]; env: NodeJS.ProcessEnv; stdio: unknown[] }[] = [];
+  const shells: string[] = [];
   const cli = new RunnerCli({
     binary,
     env: { PATH: "/usr/bin", HOME: "/home/ann", QUADIT_URL: "https://theirs.example", QUADIT_CONFIG: "/x/cli.json" },
-    shellPath: async () => "/opt/homebrew/bin:/usr/bin:/bin",
+    shellPath: async () => {
+      shells.push("asked");
+      return "/opt/homebrew/bin:/usr/bin:/bin";
+    },
     runToEnd: async (bin, args, { env, input }) => {
       ran.push({ binary: bin, args, env, input });
       return { code: 0, stdout: "", stderr: "", ...answer };
@@ -24,7 +28,7 @@ function cliAnswering(answer: Partial<Ran> = {}, binary: string | null = "/Appli
       return new FakeChild();
     },
   });
-  return { cli, ran, spawned };
+  return { cli, ran, spawned, shells };
 }
 
 describe("RunnerCli", () => {
@@ -46,9 +50,9 @@ describe("RunnerCli", () => {
     expect(ran[0]?.args.slice(2)).toEqual(["https://quadit.example", "--workspace=-a"]);
   });
 
-  it("runs the bundled quadit with the login shell's PATH and none of the app's QUADIT_ settings, in the default settings folder", async () => {
+  it("runs the bundled quadit with none of the app's QUADIT_ settings, in the default settings folder; the login shell's PATH only for what finds programs", async () => {
     const { cli, ran, spawned } = cliAnswering({ stdout: JSON.stringify({ version: "1", setup: null, programs: [] }) });
-    await cli.status();
+    await cli.status({ probe: true });
     await cli.serve(7);
     for (const run of [...ran, ...spawned]) {
       expect(run.binary).toBe("/Applications/Quadit.app/bin/quadit");
@@ -88,6 +92,23 @@ describe("RunnerCli", () => {
       stdout: JSON.stringify({ version: "1", setup: null, programs: [], note: reflected }),
     });
     expect(JSON.stringify(await status.status())).not.toContain(reflected);
+  });
+
+  it("finds the login shell's PATH once and keeps it, anew on Check again; status, join, add, remove and forget wait for no shell", async () => {
+    const { cli, ran, shells } = cliAnswering({ stdout: JSON.stringify({ version: "1", setup: null, programs: [] }) });
+    await cli.status();
+    await cli.join("https://quadit.example", "acme", { computer: "r1", name: "Studio", token: TOKEN });
+    await cli.add("SVA", "/Users/ann/game");
+    await cli.remove("p1");
+    await cli.forget();
+    expect(shells).toEqual([]);
+    for (const run of ran) expect(run.env).toEqual({ PATH: "/usr/bin", HOME: "/home/ann" });
+    await cli.status({ probe: true });
+    await cli.serve(7);
+    await cli.status({ probe: true });
+    expect(shells).toHaveLength(1);
+    await cli.status({ probe: true, again: true });
+    expect(shells).toHaveLength(2);
   });
 
   it("adds, removes and forgets with their own arguments", async () => {
