@@ -691,6 +691,51 @@ func TestAClaimThatLapsedAfterItsRunBegunIsNotAskedAgain(t *testing.T) {
 	})
 }
 
+// TestAClaimedRunThatBegunIsNotAskedAgainWhenItsComputerIsRemoved: a
+// claimed run whose program already made changes with its token ends
+// failed, interrupted, saying it had begun, when its computer is removed,
+// as when its claim lapses; one that made none goes back to the queue.
+func TestAClaimedRunThatBegunIsNotAskedAgainWhenItsComputerIsRemoved(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		alpha := w.agent("alpha")
+		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
+		remove := func(comp core.Runner) {
+			t.Helper()
+			if err := w.st.Write(w.ctx(), w.ws.ID, func(tx store.Tx) error {
+				return engine.EndComputerRuns(w.ctx(), tx, w.ws.ID, comp.ID, time.UnixMilli(w.e.Now()))
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := w.db().Update(w.ctx(), "runners", map[string]any{"removed_at": w.e.Now()}, store.Eq("id", comp.ID)); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		laptop := w.computer(w.owner.ID, "SVA")
+		c := w.claim(laptop)
+		remove(laptop)
+		if r := w.run(c.Run.ID); r.State != core.RunRequested || r.Attempt != c.Run.Attempt {
+			t.Fatalf("a run not begun, its computer removed: %+v", r)
+		}
+
+		desk := w.computer(w.owner.ID, "SVA")
+		again := w.claim(desk)
+		if again.Run.ID != c.Run.ID {
+			t.Fatalf("claimed %s, not %s", again.Run.ID, c.Run.ID)
+		}
+		if _, err := w.asRun(alpha, again.Run.ID, "comment.create", M{"task": key, "body": "Starting on it."}); err != nil {
+			t.Fatal(err)
+		}
+		remove(desk)
+		if r := w.run(c.Run.ID); r.State != core.RunFailed || r.Reason != core.RunInterrupted || !strings.Contains(r.Summary, "had begun") {
+			t.Fatalf("a run begun, its computer removed: %+v", r)
+		}
+	})
+}
+
 // TestAClaimCarriesABoundedNumberOfItemsEachCut: a claim carries the
 // cause and the latest items, at most a hundred, with a count of those
 // left out, and each item's text cut.

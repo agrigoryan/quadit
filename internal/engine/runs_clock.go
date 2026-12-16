@@ -133,6 +133,9 @@ const (
 // made changes: its program had begun, so it is not asked again.
 const begunLapsed = "Its program had begun to work (it made changes with the run's token) when its computer stopped renewing the claim, so the run is not asked again: see what it did before asking again."
 
+// begunRemoved is begunLapsed for a claimed run whose computer was removed.
+const begunRemoved = "Its program had begun to work (it made changes with the run's token) when its computer was removed, so the run is not asked again: see what it did before asking again."
+
 // clockStep is the step the clock takes on run now, read as stored.
 func (r runReads) clockStep(run core.Run) (int, error) {
 	steps, err := r.clockSteps([]core.Run{run})
@@ -317,7 +320,9 @@ func EndComputerRuns(ctx context.Context, tx store.Tx, workspaceID, runnerID str
 // endComputerRuns ends the open runs of a computer being removed, as the
 // engine in the name of each run's agent: one claimed goes back to
 // requested, for another computer (its attempt not counted: it did not
-// fail); one running failed, interrupted; one that was to continue a run
+// fail), unless its program had already made changes with its token: that
+// one failed, interrupted, and is not asked again, as when its claim
+// lapses (begunRemoved); one running failed, interrupted; one that was to continue a run
 // in its session here starts afresh (afresh). It is the one place that does,
 // for a computer its owner removes and for the computers of a member
 // removed (removeComputersOf).
@@ -332,6 +337,12 @@ func (c *cx) endComputerRuns(runnerID string) error {
 	for _, run := range open {
 		if err := c.as(run.AgentID); err != nil {
 			return err
+		}
+		if run.State == core.RunClaimed && run.Changes > 0 {
+			if _, err := c.end(&run, []string{core.RunClaimed}, ending{state: core.RunFailed, reason: core.RunInterrupted, summary: begunRemoved}); err != nil {
+				return err
+			}
+			continue
 		}
 		if run.State == core.RunClaimed {
 			if err := c.unclaim(&run, run.Attempt); err != nil {

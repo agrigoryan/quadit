@@ -139,7 +139,8 @@ func runnerTokenFor(ctx context.Context, tx store.Tx, r core.Runner, madeBy stri
 }
 
 // removeRunner removes computer r: its token stops working, its open runs
-// end (one claimed goes back to the queue, one running is interrupted),
+// end (one claimed goes back to the queue, unless its program already
+// made changes: that one and one running are interrupted),
 // and its folders and accounts go. A computer removed already stays as it
 // was. The caller tells the hub once tx commits.
 func removeRunner(ctx context.Context, tx store.Tx, r core.Runner, now time.Time) error {
