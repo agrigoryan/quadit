@@ -447,3 +447,41 @@ func TestARunsReplyStaysAsSaid(t *testing.T) {
 		w.do(w.owner.ID, "comment.update", M{"id": reply.ID, "resolved": true})
 	})
 }
+
+// TestAnAskedStopComesFirst: a running run asked to stop because its task
+// was trashed is left by the clock to its computer's word for the two
+// minutes a stop has, whatever else no longer stands; it ends stopped,
+// said by the computer or, past them, by the clock.
+func TestAnAskedStopComesFirst(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		k := w.withClock()
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		w.agent("alpha")
+		comp := w.computer(w.owner.ID, "SVA")
+		for _, said := range []bool{true, false} {
+			key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
+			c := w.claim(comp)
+			w.accept(comp, c)
+			w.do(w.owner.ID, "task.delete", M{"id": key})
+			w.expire()
+			if r := w.run(c.Run.ID); r.State != core.RunRunning {
+				t.Fatalf("a run asked to stop, after the clock within its two minutes: %+v", r)
+			}
+			if said {
+				if err := w.e.EndRun(w.ctx(), w.ws.ID, report(comp, c), engine.RunEnd{State: core.RunStopped}); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				w.renew(comp, c)
+				k.pass(2*time.Minute + time.Second)
+				w.expire()
+			}
+			if r := w.run(c.Run.ID); r.State != core.RunStopped {
+				t.Fatalf("a run asked to stop (said by its computer: %v): %+v", said, r)
+			}
+			w.online(comp)
+		}
+	})
+}

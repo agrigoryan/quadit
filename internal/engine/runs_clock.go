@@ -18,6 +18,9 @@ import (
 // workspace (a deleted one is skipped; one that fails is reported and the
 // others are done all the same):
 //
+//   - a running run asked to stop is left to its computer's word for
+//     stopWithin, whatever else no longer stands; past it, or its claim
+//     lapsed, it is stopped;
 //   - an open run that may no longer go on (goOn: its task, project or
 //     workspace gone, its person or agent no longer standing there) failed,
 //     interrupted, or when it was not claimed, is not started, no longer
@@ -29,8 +32,6 @@ import (
 //     cleared and its token revoked, one attempt more; after attemptsMost
 //     it failed, start_failed. One whose program has not taken the prompt
 //     acceptWithin after the claim is taken as lapsed, however renewed;
-//   - a running run asked to stop whose claim lapsed, or whose computer
-//     has not said it stopped stopWithin after the ask, is stopped;
 //   - a running run whose claim lapsed more than staleRunning ago failed,
 //     interrupted: what it carried stays with it, nothing is replayed. In
 //     that wait no report of it is taken (held): the wait only keeps the
@@ -100,6 +101,15 @@ func (r runReads) clockStep(run core.Run) (int, error) {
 	if !run.Open() {
 		return stepNone, nil
 	}
+	// An asked stop comes first, whatever else no longer stands: the
+	// computer has stopWithin to say the run stopped; past it, or its claim
+	// lapsed, the clock ends it stopped.
+	if run.State == core.RunRunning && run.StopRequestedAt != 0 {
+		if ClaimHolds(run, r.at) {
+			return stepNone, nil
+		}
+		return stepStop, nil
+	}
 	goOn, err := r.goOn(run)
 	switch {
 	case err != nil:
@@ -111,7 +121,6 @@ func (r runReads) clockStep(run core.Run) (int, error) {
 	}
 	lapsed := run.ClaimedUntil != 0 && run.ClaimedUntil < r.at ||
 		run.State == core.RunClaimed && run.ClaimedAt < r.at-acceptWithin.Milliseconds()
-	unstopped := run.StopRequestedAt != 0 && run.StopRequestedAt < r.at-stopWithin.Milliseconds()
 	switch {
 	case run.State == core.RunRequested && run.ContinuesRun == "":
 		asking, err := r.asksStill(run)
@@ -123,8 +132,6 @@ func (r runReads) clockStep(run core.Run) (int, error) {
 		return stepStartFailed, nil
 	case run.State == core.RunClaimed && lapsed:
 		return stepUnclaim, nil
-	case run.State == core.RunRunning && (lapsed || unstopped) && run.StopRequestedAt != 0:
-		return stepStop, nil
 	case run.State == core.RunRunning && run.ClaimedUntil < r.at-staleRunning.Milliseconds():
 		return stepInterrupt, nil
 	}

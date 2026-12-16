@@ -313,8 +313,13 @@ func (e *Engine) report(ctx context.Context, workspaceID string, rep Report, typ
 }
 
 // mustGoOn refuses, as a lost claim, a report of a run that may no longer
-// go on (goOn): the computer drops it, and the clock ends it.
+// go on (goOn): the computer drops it, and the clock ends it. A run asked
+// to stop is the exception: its stop comes first, and its computer may
+// renew while it stops the program, to end it stopped.
 func (c *cx) mustGoOn(run core.Run) error {
+	if run.StopRequestedAt != 0 {
+		return nil
+	}
 	goOn, err := c.reads().goOn(run)
 	if err == nil && !goOn {
 		return claimLost()
