@@ -135,7 +135,10 @@ function Runs({ runs, taskId }: { runs: Run[]; taskId: string }) {
   const ongoing = runs.some(isOpenRun);
   const now = useNow(ongoing ? 15_000 : 600_000);
   const open = useOpenDecisions()[taskId];
-  const waits = useRunWaits(taskId);
+  const waits = useRunWaits(
+    taskId,
+    runs.some((run) => run.state === "requested"),
+  );
   const newestRun = useMemo(() => newestRuns(runs), [runs]);
   const ordered = useMemo(() => [...runs.filter(isOpenRun), ...runs.filter((run) => !isOpenRun(run))], [runs]);
   const asked = (run: Run) =>

@@ -131,15 +131,24 @@ const NO_MENTIONS: MentionRef[] = [];
 const NO_REFS: DocRef[] = [];
 const NO_WAITS: Record<string, WaitsFor> = {};
 
-/** `fetch` false only reads what useTaskDetail fetched, so that the other readers of the task ask nothing. */
-const useTaskQuery = (taskId: string | undefined, fetch: boolean) => {
+/**
+ * `fetch` false only reads what useTaskDetail fetched, so that the other
+ * readers of the task ask nothing; `everyMs` reads it again on that beat,
+ * and only on it, for what changes with no event to say so.
+ */
+const useTaskQuery = (taskId: string | undefined, fetch: boolean, everyMs?: number) => {
   const slug = useStore((s) => s.slug);
   return useQuery({
     queryKey: taskKeys.detail(slug, taskId ?? ""),
     queryFn: ({ signal }) => fetchTask(slug, taskId ?? "", signal),
-    enabled: fetch && !!taskId,
+    enabled: (fetch || !!everyMs) && !!taskId,
+    refetchOnMount: fetch,
+    refetchInterval: everyMs ?? false,
   });
 };
+
+/** How often a task with a queued run is read again: its computer coming online, or pausing, is no event. */
+const QUEUED_EVERY_MS = 15_000;
 
 /**
  * Loads a task's contents when it opens (and again whenever the live stream
@@ -169,7 +178,11 @@ export function useMentionsByTask(taskId: string | undefined): DocRef[] {
   return useTaskQuery(taskId, false).data?.mentions ?? NO_REFS;
 }
 
-/** Why each of the task's requested runs waits, by run id. Empty until useTaskDetail has loaded it. */
-export function useRunWaits(taskId: string | undefined): Record<string, WaitsFor> {
-  return useTaskQuery(taskId, false).data?.waitsFor ?? NO_WAITS;
+/**
+ * Why each of the task's requested runs waits, by run id. Empty until
+ * useTaskDetail has loaded it. While `queued` (a run of it is requested)
+ * the task is read again on a beat, so that the reasons keep up.
+ */
+export function useRunWaits(taskId: string | undefined, queued: boolean): Record<string, WaitsFor> {
+  return useTaskQuery(taskId, false, queued ? QUEUED_EVERY_MS : undefined).data?.waitsFor ?? NO_WAITS;
 }

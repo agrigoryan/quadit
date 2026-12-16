@@ -95,7 +95,7 @@ describe("useTaskDetail", () => {
   it("keeps why each queued run waits, and reads the task again when a run of it is queued", async () => {
     server.get(TASK, { ...raw([]), waits_for: { r1: { reason: "no_computer" } } });
     server.get(EVENTS, { events: [] });
-    const { result } = renderHook(() => ({ status: useTaskDetail("t1"), waits: useRunWaits("t1") }), {
+    const { result } = renderHook(() => ({ status: useTaskDetail("t1"), waits: useRunWaits("t1", false) }), {
       wrapper: WithQuery,
     });
     await waitFor(() => expect(result.current.status).toBe("ready"));
@@ -120,6 +120,28 @@ describe("useTaskDetail", () => {
     act(() => applyEvents([run(3, { changes: { state: { from: "claimed", to: "requested" } } })], true));
     await waitFor(() => expect(result.current.waits).toEqual({ r1: { reason: "offline", computer: "Studio" } }));
     expect(server.count(TASK)).toBe(2);
+  });
+
+  it("reads the task again on a beat while a run of it is queued, and stops once none is", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    server.get(TASK, { ...raw([]), waits_for: { r1: { reason: "offline", computer: "Studio" } } });
+    server.get(EVENTS, { events: [] });
+    const { result, rerender } = renderHook(
+      ({ queued }) => ({ status: useTaskDetail("t1"), waits: useRunWaits("t1", queued) }),
+      { wrapper: WithQuery, initialProps: { queued: true } },
+    );
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+    expect(server.count(TASK)).toBe(1);
+    // The computer came back meanwhile, with no event to say so: the next beat reads it.
+    server.get(TASK, { ...raw([]), waits_for: { r1: { reason: "", computer: "Studio" } } });
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    await waitFor(() => expect(result.current.waits).toEqual({ r1: { reason: "", computer: "Studio" } }));
+    expect(server.count(TASK)).toBe(2);
+
+    rerender({ queued: false });
+    await act(() => vi.advanceTimersByTimeAsync(45_000));
+    expect(server.count(TASK)).toBe(2);
+    vi.useRealTimers();
   });
 
   it("keeps saying it loads after a 401: the person is on the way to sign in", async () => {
