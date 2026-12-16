@@ -22,6 +22,7 @@ import { accountName } from "@/main/account-name";
 import { AppPages } from "@/main/app-pages";
 import { Capture } from "@/main/capture";
 import { appendLogLine } from "@/main/child-log";
+import { developmentQuadit } from "@/main/child-env";
 import { Computer, forgetServersGone } from "@/main/computer";
 import { stopForExit } from "@/main/exit-stop";
 import { WindowUse } from "@/main/window-use";
@@ -480,10 +481,11 @@ async function offerToAdd(origin: string): Promise<boolean> {
  * The quadit the app runs, as the server on this computer and as the
  * agents' runner: the one packaged in its resources (built with the web
  * app), or null without one. Run from source, QUADIT_DESKTOP_QUADIT names
- * one (a binary `make build` made), for tests and for trying it out.
+ * one by its absolute path (a binary `make build` made), for tests and for
+ * trying it out.
  */
 function bundledQuadit(): string | null {
-  if (!app.isPackaged) return process.env.QUADIT_DESKTOP_QUADIT || null;
+  if (!app.isPackaged) return developmentQuadit(process.env.QUADIT_DESKTOP_QUADIT);
   const path = packagedQuadit();
   return existsSync(path) ? path : null;
 }

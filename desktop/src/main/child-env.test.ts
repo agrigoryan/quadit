@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { withoutQuadit, withPath } from "@/main/child-env";
+import { developmentQuadit, withoutQuadit, withPath } from "@/main/child-env";
 
 describe("withoutQuadit and withPath", () => {
   it("takes out every Quadit setting, on Windows whatever its case, as Windows reads the names", () => {
@@ -21,5 +21,15 @@ describe("withoutQuadit and withPath", () => {
       Path: "mine",
       PATH: "/usr/bin:/bin",
     });
+  });
+});
+
+describe("developmentQuadit", () => {
+  it("takes only an absolute path, never a bare name the PATH would resolve", () => {
+    expect(developmentQuadit("/Users/ann/quadit/bin/quadit")).toBe("/Users/ann/quadit/bin/quadit");
+    expect(developmentQuadit("quadit")).toBeNull();
+    expect(developmentQuadit("./bin/quadit")).toBeNull();
+    expect(developmentQuadit("")).toBeNull();
+    expect(developmentQuadit(undefined)).toBeNull();
   });
 });

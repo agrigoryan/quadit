@@ -176,6 +176,8 @@ describe("Runner", () => {
     made.children[0]?.exit(4);
     await made.clock.advance(10 * 60_000);
     expect(made.runner.view().state).toBe("removed");
+    // Its switch is cleared: the app's next start starts nothing.
+    expect(made.settings().runnerOn).toBe("");
     expect(made.said).toEqual(["serve"]);
   });
 

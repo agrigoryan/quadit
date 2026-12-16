@@ -2,6 +2,8 @@
 // the agents' runner: runner-cli.ts): none of the app's QUADIT_ settings,
 // and the login shell's PATH, each as the system names its variables.
 
+import { isAbsolute } from "node:path";
+
 /**
  * `env` without any QUADIT_ setting: the person's own servers' address and
  * token never reach what the app runs. On Windows, which matches the names
@@ -26,4 +28,13 @@ export function withPath(
   const kept =
     platform === "win32" ? Object.entries(env).filter(([key]) => key.toUpperCase() !== "PATH") : Object.entries(env);
   return { ...Object.fromEntries(kept), PATH: path };
+}
+
+/**
+ * The quadit a run from source uses (QUADIT_DESKTOP_QUADIT, `named`): only
+ * an absolute path, never a bare name the PATH would resolve to whatever
+ * program is first there; null otherwise.
+ */
+export function developmentQuadit(named: string | undefined): string | null {
+  return named && isAbsolute(named) ? named : null;
 }

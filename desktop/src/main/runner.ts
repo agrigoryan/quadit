@@ -384,6 +384,8 @@ export class Runner {
         this.set({ state: "off" });
         return;
       case "removed":
+        // Gone on the server, or not the computer it means (exit 4): off, and not on for any setup.
+        this.parts.settings.change({ runnerOn: "" });
         this.set({ state: "removed" });
         return;
       case "elsewhere":
