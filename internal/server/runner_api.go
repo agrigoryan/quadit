@@ -121,6 +121,11 @@ func (s *Server) handleRegisterRunner(x *c) error {
 	}
 	view, err := x.runnerView(x.ctx(), x.runner.ID)
 	if err != nil {
+		// Removed between the registration and this read: said as such
+		// (computer_gone), as the next call would.
+		if _, gone := tokensComputer(x.ctx(), s.st, x.token); gone != nil {
+			return gone
+		}
 		return err
 	}
 	// Its workspace too, which a computer's token learns no other way.
