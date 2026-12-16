@@ -39,6 +39,16 @@ func NewResolver(ctx context.Context, db store.DB, actor core.Member, at int64) 
 	return &Resolver{ctx: ctx, db: db, actor: actor, at: at}
 }
 
+// Within keeps what the resolver tells of (the keys it suggests) to the
+// projects given besides the actor's membership: a credential's reach (nil
+// for no limit beyond the membership).
+func (r *Resolver) Within(projects []string) *Resolver {
+	if projects != nil {
+		r.reach = &core.Scope{Projects: projects}
+	}
+	return r
+}
+
 // Project finds a project by its key or id.
 func (r *Resolver) Project(ref string) (core.Project, error) { return r.project(ref) }
 

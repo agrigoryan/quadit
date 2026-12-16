@@ -870,7 +870,8 @@ func (s *Server) handleServeFile(x *c) error {
 // the viewer uploaded them. Beyond
 // that a viewer with no limit sees every file of the workspace, and one
 // limited to some projects sees a file that is its own, or attached to a
-// task of a project it may read, or to a page it may see. A file on a
+// task of a project it may read, or to a page it may see (its own upload
+// only while it is attached to nothing). A file on a
 // comment on a page is the page's (engine.AttachmentPage). When what decides it
 // cannot be read, the answer is no.
 func (who *viewer) canSeeFile(ctx context.Context, f core.File) bool {
@@ -887,7 +888,11 @@ func (who *viewer) canSeeFile(ctx context.Context, f core.File) bool {
 	if f.UploadedBy != me && engine.FileOnHiddenPage(ctx, who.db, atts, me) {
 		return false
 	}
-	if !who.limited() || f.UploadedBy == me {
+	// One's own upload is one's own until it is attached: from then on what
+	// it is attached to decides, for its uploader too, so that a file put
+	// on a task of a project out of reach (by the same agent in a run for
+	// someone else) does not come back through the uploader.
+	if !who.limited() || f.UploadedBy == me && len(atts) == 0 {
 		return true
 	}
 	for _, a := range atts {

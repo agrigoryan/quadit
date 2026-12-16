@@ -140,3 +140,43 @@ func TestOnlyThePresentClaimsTokenActs(t *testing.T) {
 		}
 	})
 }
+
+// TestARunStaysInItsPersonsProjects: a run for Mia, who may read SVA alone,
+// moves no task of OPS into SVA, sends no one a note about a task of OPS,
+// and marks in the agent's inbox only the items asked by Mia herself: an
+// item another person asked stays as it was.
+func TestARunStaysInItsPersonsProjects(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		w.do(w.owner.ID, "project.create", M{"key": "OPS", "name": "Operations"})
+		alpha := w.agent("alpha")
+		w.agent("beta")
+		mia := w.person("mia")
+		w.do(w.owner.ID, "member.update", M{"id": "@mia", "scope": M{"projects": []string{"SVA"}}})
+		ops := w.do(w.owner.ID, "task.create", M{"project": "OPS", "title": "Rotate the keys", "assignee": "@alpha"}).Key
+		key := w.do(mia, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
+		c := w.claim(w.computer(mia, "SVA"))
+
+		if _, err := w.asRun(alpha, c.Run.ID, "task.move", M{"id": ops, "project": "SVA"}); err == nil {
+			t.Errorf("Mia's run moved a task of OPS into SVA")
+		}
+		if _, err := w.asRun(alpha, c.Run.ID, "notify", M{"user": "@beta", "task": ops, "message": "look at this"}); err == nil {
+			t.Errorf("Mia's run sent a note about a task of OPS")
+		}
+		if _, err := w.asRun(alpha, c.Run.ID, "notification.read", M{"all": true, "archive": true}); err != nil {
+			t.Fatal(err)
+		}
+		var items []core.Notification
+		if err := w.db().List(w.ctx(), &items, store.Where(store.Eq("user_id", alpha))); err != nil {
+			t.Fatal(err)
+		}
+		for _, n := range items {
+			mine := n.AskedBy == mia && n.TaskID == w.task(key).ID
+			if archived := n.ArchivedAt != 0; archived != mine {
+				t.Errorf("archive all in Mia's run: item %s of %s on %s archived %v", n.Type, n.AskedBy, n.TaskID, archived)
+			}
+		}
+	})
+}

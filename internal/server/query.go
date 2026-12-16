@@ -181,7 +181,7 @@ func splitList(s string) []string {
 // resolver finds tasks, projects, members and cycles by what the caller
 // calls them, as the caller.
 func (who *viewer) resolver(ctx context.Context) *engine.Resolver {
-	return engine.NewResolver(ctx, who.db, who.member, time.Now().UnixMilli())
+	return engine.NewResolver(ctx, who.db, who.member, time.Now().UnixMilli()).Within(who.projects)
 }
 
 // taskFilter turns a task query into the store's filter as the caller,

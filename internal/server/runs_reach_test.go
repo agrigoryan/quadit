@@ -323,3 +323,21 @@ func TestAnUploadThatOutlivesItsRunIsRefused(t *testing.T) {
 		t.Fatalf("an upload that outlived its run answered %d", status)
 	}
 }
+
+// TestARunFindsNothingOfAProjectOutOfItsReach: a file the agent uploaded
+// and attached to a task of OPS in one run is not Bea's run's to download,
+// though the same agent uploaded it; and a wrong project in a filter names
+// no project of OPS among those it suggests.
+func TestARunFindsNothingOfAProjectOutOfItsReach(t *testing.T) {
+	t.Parallel()
+	f := newRunFixture(t)
+	s := f.s
+	var made struct{ ID string }
+	s.call(t, nil, f.ownerToken, "POST", w+"/files?name=plan.txt", []byte("the OPS plan"), 201, &made)
+	s.change(t, nil, f.ownerToken, "attachment.add", M{"task": f.opsKey, "file": made.ID})
+	s.call(t, nil, f.beaToken, "GET", "/f/"+made.ID+"/plan.txt", nil, 404, nil)
+	s.call(t, nil, f.beaToken, "GET", w+"/files/"+made.ID, nil, 404, nil)
+	if _, body := s.send(t, nil, f.beaToken, "GET", w+"/tasks?project=OPZ"); strings.Contains(body, "OPS") {
+		t.Errorf("a wrong project in Bea's run suggests OPS: %.300s", body)
+	}
+}

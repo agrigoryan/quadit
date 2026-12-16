@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/agrigoryan/quadit/internal/core"
@@ -75,7 +76,45 @@ func notificationRead(c *cx, a notificationReadArgs) error {
 		conds = append(conds, store.Null("read_at"))
 		set = map[string]any{"read_at": c.at}
 	}
+	if c.run != nil {
+		var err error
+		if conds, err = c.runsOwnItems(conds); err != nil || conds == nil {
+			return err
+		}
+	}
 	return c.markInbox(c.actor.UserID, conds, set)
+}
+
+// runsOwnItems narrows conds, which select items of the actor's inbox, to
+// what a run may mark: the items asked by its person, on tasks it may
+// reach; nil when none is. Another person's request stays as it was.
+func (c *cx) runsOwnItems(conds []store.Cond) ([]store.Cond, error) {
+	conds = append(conds, store.Eq("user_id", c.actor.UserID), store.Eq("asked_by", c.run.AskedBy))
+	var rows []core.Notification
+	if err := c.tx.List(c.ctx, &rows, store.Where(conds...)); err != nil {
+		return nil, err
+	}
+	var taskIDs []string
+	for _, n := range rows {
+		taskIDs = append(taskIDs, n.TaskID)
+	}
+	var tasks []core.Task
+	if len(taskIDs) > 0 {
+		if err := c.tx.List(c.ctx, &tasks, store.Where(store.In("id", taskIDs))); err != nil {
+			return nil, err
+		}
+	}
+	var ids []string
+	for _, n := range rows {
+		i := slices.IndexFunc(tasks, func(t core.Task) bool { return t.ID == n.TaskID })
+		if i >= 0 && c.mayWriteIn(tasks[i].ProjectID) == nil {
+			ids = append(ids, n.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	return append(conds, store.In("id", ids)), nil
 }
 
 // markInbox sets set on the inbox items of the member userID that conds
@@ -157,6 +196,9 @@ func notifyMember(c *cx, a notifyArgs) error {
 	if a.Task != "" {
 		t, err := c.task("task", a.Task)
 		if err != nil {
+			return err
+		}
+		if err := c.mayWriteIn(t.ProjectID); err != nil {
 			return err
 		}
 		n.TaskID, n.EntityType, n.EntityID, n.Title, n.Snippet = t.ID, "task", t.ID, t.Key+" "+t.Title, a.Message
