@@ -70,6 +70,19 @@ func TestAComputerThatNoLongerStandsIsToldSo(t *testing.T) {
 		gone(t, m.Token, "POST", w+"/runner/claim", nil, 401)
 	})
 
+	t.Run("computer removed by itself", func(t *testing.T) {
+		m := made(s.owner, "Laptop 04")
+		s.call(t, s.owner, "", "DELETE", w+"/runner", nil, 401, nil) // a person's credential is not the computer's
+		s.call(t, nil, m.Token, "DELETE", w+"/runner", nil, 200, nil)
+		gone(t, m.Token, "POST", w+"/runner/claim", nil, 401)
+		gone(t, m.Token, "DELETE", w+"/runner", nil, 401)
+		var list struct{ Runners []computerView }
+		s.call(t, s.owner, "", "GET", w+"/runners", nil, 200, &list)
+		if slices.ContainsFunc(list.Runners, func(r computerView) bool { return r.ID == m.Runner.ID }) {
+			t.Fatalf("the computer that removed itself is listed: %+v", list.Runners)
+		}
+	})
+
 	bea, beaID := s.invitedPerson(t)
 	beas := made(bea, "Bea's 03")
 	t.Run("not the computer's standing", func(t *testing.T) {

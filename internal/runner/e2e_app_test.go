@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -454,5 +455,58 @@ func TestE2EServeStopsWholeWhenTheAppHoldingItsPipesIsKilledHard(t *testing.T) {
 	}
 	if !strings.Contains(string(saidRaw), "attempt 1 ended") {
 		t.Fatalf("the program's end is not in its run's log:\n%s", saidRaw)
+	}
+}
+
+// A computer set up by join forgets itself with its own token: no login
+// anywhere. Removed already, it is forgotten here all the same; a server
+// not reached forgets nothing, unless asked to forget it here alone.
+func TestE2EForgetRemovesTheComputerWithItsOwnToken(t *testing.T) {
+	e := newE2E(t, nil, nil)
+	join := func(name string) (string, []string) {
+		t.Helper()
+		computer, token := e.rs.computer(name)
+		env := []string{"QUADIT_CONFIG=" + e.settings(strings.ToLower(name))}
+		if out, exit := e.quaditIn(joined(computer, name, token), env, "runner", "join", e.rs.url, "--workspace", "games"); exit != 0 {
+			t.Fatalf("join (%d): %s", exit, out)
+		}
+		return computer, env
+	}
+	gone := func(env []string) bool {
+		_, err := os.Stat(filepath.Join(runnerDirOf(strings.TrimPrefix(env[0], "QUADIT_CONFIG=")), "runner.json"))
+		return os.IsNotExist(err)
+	}
+	listed := func(id string) bool {
+		var list struct{ Runners []struct{ ID string } }
+		e.rs.do(nil, e.rs.owner, "GET", ws+"/runners", nil, 200, &list)
+		return slices.ContainsFunc(list.Runners, func(r struct{ ID string }) bool { return r.ID == id })
+	}
+
+	desk, env := join("Desk")
+	if out, exit := e.quadit(env, "runner", "forget"); exit != 0 || !strings.Contains(out, "removed from Games and forgotten here") || !gone(env) || listed(desk) {
+		t.Fatalf("forget (%d): %s", exit, out)
+	}
+
+	studio, env := join("Studio")
+	e.rs.do(nil, e.rs.owner, "DELETE", ws+"/runners/"+studio, nil, 200, nil)
+	if out, exit := e.quadit(env, "runner", "forget"); exit != 0 || !strings.Contains(out, "removed already") || !gone(env) {
+		t.Fatalf("forget once removed (%d): %s", exit, out)
+	}
+
+	attic, env := join("Attic")
+	dir := runnerDirOf(strings.TrimPrefix(env[0], "QUADIT_CONFIG="))
+	s, err := ReadSetup(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Server = "http://127.0.0.1:1" // a server not reached
+	if err := WriteSetup(dir, s); err != nil {
+		t.Fatal(err)
+	}
+	if out, exit := e.quadit(env, "runner", "forget"); exit != 1 || !strings.Contains(out, "nothing was forgotten") || !strings.Contains(out, "forget --local") || gone(env) {
+		t.Fatalf("forget with the server not reached (%d): %s", exit, out)
+	}
+	if out, exit := e.quadit(env, "runner", "forget", "--local"); exit != 0 || !strings.Contains(out, "forgotten here; it stays in Games") || !gone(env) || !listed(attic) {
+		t.Fatalf("forget --local (%d): %s", exit, out)
 	}
 }

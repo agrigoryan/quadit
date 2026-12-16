@@ -75,7 +75,7 @@ folder is tied to, else it lists them and stops.
 Agents on this computer, for the work you give them:
   runner add PROJECT FOLDER    the folder an agent works in for a project (sets the computer up)
   runner serve [--name NAME]   serve this computer until stopped; runner status | pause | resume
-  runner remove PROJECT | runner forget [--force]
+  runner remove PROJECT | runner forget [--force] [--local]
   quadit help agent            the rules an agent follows when Quadit starts it
   quadit skill                 prints the skill that teaches an agent program the quadit command
 `
@@ -116,9 +116,13 @@ var helpTopics = map[string]string{
   runner pause | resume        take no new runs (those running go on), and take them again
   runner clear RUN [CLAIM]     drop the files of a run left closed (status shows it), once you
                                looked at it: its folder opens again (CLAIM when it has several)
-  runner forget [--force]      remove this computer from Quadit and from here; refused while runs
-                               are open, unless --force (which stops what is left of them first,
-                               and refuses when something could not be stopped or told)
+  runner forget [--force] [--local]
+                               remove this computer from Quadit, with its own token (no login
+                               needed), and from here; refused while a runner serves it (exit 3)
+                               and while runs are open, unless --force (which stops what is left
+                               of them first, and refuses when something could not be stopped or
+                               told). A server not reached forgets nothing: --local forgets it
+                               here alone, and it stays on the server until removed in Settings
 ` + runnerLimits + `
 `,
 	"secrets": `secrets: keys and passwords an agent can use but not read

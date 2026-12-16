@@ -24,6 +24,7 @@ func (s *Server) runnerAPIRoutes() []route {
 	const w = "/api/v1/w/{ws}/runner"
 	return []route{
 		{"PUT " + w, s.computer(s.handleRegisterRunner), "The computer registers itself when its runner starts: {machine_id, name, version, programs: [{program, version, signed_in}]}. Its machine is fixed the first time; a name renames it. Each program found gets its account. Answers {runner, workspace: {id, slug, name}}: the computer as the server holds it, its folders among it, and the workspace it is in. The computer's token only.", "", "computers"},
+		{"DELETE " + w, s.computer(s.handleRemoveItself), "The computer removes itself (quadit runner forget), as its owner's removal does: its token stops working, its open runs end (a claimed one goes back to the queue unless its program already made changes; that one and a running one are interrupted), and its folders and accounts go. The computer's token only.", "", "computers"},
 		{"PUT " + w + "/folders/{project}", s.computer(s.handleSetRunnerFolder), "Add or replace the computer's folder for a project, by key or id: {label, mode}. The label is what people see (~/devel/game); mode is in_place. The computer's owner must be able to write in the project. The computer's token only.", "", "computers"},
 		{"DELETE " + w + "/folders/{project}", s.computer(s.handleRemoveRunnerFolder), "Remove the computer's folder for a project, by key or id. A run to go on in that folder's program session (a continuation after a usage limit or a sign-in) starts afresh instead, on any computer with a folder for the project. The computer's token only.", "", "computers"},
 	}
@@ -120,6 +121,27 @@ func (s *Server) handleRegisterRunner(x *c) error {
 	}
 	// Its workspace too, which a computer's token learns no other way.
 	return x.ok(map[string]any{"runner": view, "workspace": map[string]string{"id": x.ws.ID, "slug": x.ws.Slug, "name": x.ws.Name}})
+}
+
+// handleRemoveItself removes the computer whose token calls, as its
+// owner's removal does (removeRunner). Called again, its token is
+// refused as a removed computer's (computer_gone).
+func (s *Server) handleRemoveItself(x *c) error {
+	var r core.Runner
+	now := s.now()
+	err := s.st.Write(x.ctx(), x.ws.ID, func(tx store.Tx) error {
+		var err error
+		if r, _, err = computerFor(x.ctx(), tx, x.token, "", now); err != nil {
+			return err
+		}
+		return removeRunner(x.ctx(), tx, r, now)
+	})
+	if err != nil {
+		return err
+	}
+	s.accessChanged()
+	s.audit(x.r, x.ws.ID, x.user, "runner.removed", "runner", r.ID, map[string]string{"name": r.Name, "by": "itself"})
+	return x.ok(map[string]any{"ok": true})
 }
 
 // computerFor reads, inside the write tx of a computer's own route, the

@@ -85,6 +85,9 @@ func (s *computerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(route, "PATCH /runners/") && auth == personToken:
 		s.paused = body["paused"] == true
 		answer(200, map[string]any{"runner": computer})
+	case route == "DELETE /runner" && auth == computerToken:
+		s.removed = true
+		answer(200, map[string]any{"ok": true})
 	case strings.HasPrefix(route, "DELETE /runners/") && auth == personToken:
 		s.removed = true
 		answer(200, map[string]any{"ok": true})

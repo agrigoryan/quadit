@@ -266,6 +266,12 @@ func (f *fakeServer) SetFolder(_ context.Context, project, label string) (Folder
 	return folder, nil
 }
 
+func (f *fakeServer) Remove(context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.call("remove")
+}
+
 func (f *fakeServer) RemoveFolder(_ context.Context, project string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

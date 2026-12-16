@@ -45,6 +45,9 @@ type Server interface {
 	Accept(ctx context.Context, run, claim string, a Accepted) error
 	Steps(ctx context.Context, run, claim string, s StepBatch) error
 	End(ctx context.Context, run, claim string, e Ended) error
+	// Remove removes the computer itself (DELETE /runner), as its owner's
+	// removal does; ErrComputerGone when it was removed already.
+	Remove(ctx context.Context) error
 }
 
 // ErrNotYours is the server saying a run, or the computer, is no longer

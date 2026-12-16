@@ -4,6 +4,7 @@ api DELETE /api/v1/auth/passkeys/{id}
 api DELETE /api/v1/auth/sessions/{id}
 api DELETE /api/v1/push/subscriptions
 api DELETE /api/v1/w/{workspace}/invites/{id}
+api DELETE /api/v1/w/{workspace}/runner
 api DELETE /api/v1/w/{workspace}/runner/folders/{project}
 api DELETE /api/v1/w/{workspace}/runners/{id}
 api DELETE /api/v1/w/{workspace}/samples

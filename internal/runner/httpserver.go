@@ -240,6 +240,10 @@ func (s *httpServer) SetFolder(ctx context.Context, project, label string) (Fold
 	return *out.Folder, nil
 }
 
+func (s *httpServer) Remove(ctx context.Context) error {
+	return s.call(ctx, s.within, http.MethodDelete, "", nil, nil, okAnswer)
+}
+
 func (s *httpServer) RemoveFolder(ctx context.Context, project string) error {
 	return s.call(ctx, s.within, http.MethodDelete, "/folders/"+url.PathEscape(project), nil, nil, okAnswer)
 }

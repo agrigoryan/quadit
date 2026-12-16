@@ -25,6 +25,7 @@ import (
 	"syscall"
 	"unicode/utf8"
 
+	"github.com/agrigoryan/quadit/internal/auth"
 	agentrunner "github.com/agrigoryan/quadit/internal/runner"
 )
 
@@ -65,7 +66,8 @@ const runnerUsage = `usage: quadit runner COMMAND
                           this computer, its folders, the programs found and the runs open
   pause | resume          stop taking new runs, and take them again
   clear RUN [CLAIM]       drop the files of a run left closed, once you looked at it
-  forget [--force]        remove this computer from Quadit and from here`
+  forget [--force] [--local]
+                          remove this computer from Quadit (with its own token) and from here`
 
 // runnerDir is the folder the computer's setup and runs are kept in,
 // beside the person's login.
@@ -123,8 +125,8 @@ func runnerCmd(ctx context.Context, args []string, sw switches, stdin io.Reader,
 			claim = rest[1]
 		}
 		err = rc.clear(rest[0], claim)
-	case cmd == "forget" && (len(rest) == 0 || len(rest) == 1 && rest[0] == "--force"):
-		err = rc.forget(len(rest) == 1)
+	case cmd == "forget" && forgetOK(rest):
+		err = rc.forget(slices.Contains(rest, "--force"), slices.Contains(rest, "--local"))
 	default:
 		fmt.Fprintln(stderr, runnerUsage)
 		return 2
@@ -648,9 +650,10 @@ func (rc *runnerCommand) pause(paused bool) error {
 	return nil
 }
 
-// forget removes the computer on the server and here. It refuses while a
-// runner serves it, and while runs are open unless forced.
-func (rc *runnerCommand) forget(force bool) error {
+// forget removes the computer on the server, with its own token, and
+// here; with local, here alone. It refuses while a runner serves it, and
+// while runs are open unless forced.
+func (rc *runnerCommand) forget(force, local bool) error {
 	setupHeld, err := agentrunner.HoldSetup(rc.dir)
 	if err != nil {
 		return err
@@ -690,23 +693,43 @@ func (rc *runnerCommand) forget(force bool) error {
 			return fmt.Errorf("nothing was forgotten: %s", strings.Join(left, "; "))
 		}
 	}
-	c, err := rc.person(s.Workspace.ID)
-	if err != nil {
-		return err
-	}
-	err = c.sendJSON(rc.ctx, http.MethodDelete, "/runners/"+s.Computer, nil, nil)
-	var ae *APIError
-	switch {
-	case errors.As(err, &ae) && ae.Status == http.StatusNotFound:
-		fmt.Fprintln(rc.out, "the server had no such computer any more")
-	case err != nil:
-		return fmt.Errorf("cannot remove this computer from %s, so nothing was forgotten: %w", s.Workspace.Name, err)
+	// The computer removes itself, with its own token: no person's login
+	// is needed, and none is used. Removed already, or no longer set up
+	// there: the same. A server not reached, or an answer not read, leaves
+	// everything as it is.
+	where := serverHost(s.Server)
+	if !local {
+		err := rc.computer(s).Remove(rc.ctx)
+		switch {
+		case errors.Is(err, agentrunner.ErrComputerGone):
+			fmt.Fprintf(rc.out, "%s had this computer removed already\n", where)
+		case err != nil:
+			return fmt.Errorf("cannot remove this computer from %s on %s, so nothing was forgotten (%s); quadit runner forget --local forgets it here alone, and it stays on the server until removed in Settings, Computers",
+				s.Workspace.Name, where, auth.BlankTokens(err.Error()))
+		}
 	}
 	if err := agentrunner.ForgetSetup(rc.dir); err != nil {
 		return err
 	}
+	if local {
+		fmt.Fprintf(rc.out, "%s is forgotten here; it stays in %s on %s until removed there, in Settings, Computers\n", s.Name, s.Workspace.Name, where)
+		return nil
+	}
 	fmt.Fprintf(rc.out, "%s is removed from %s and forgotten here\n", s.Name, s.Workspace.Name)
 	return nil
+}
+
+// forgetOK says whether forget's arguments are --force and --local, each
+// at most once.
+func forgetOK(args []string) bool {
+	seen := map[string]bool{}
+	for _, a := range args {
+		if a != "--force" && a != "--local" || seen[a] {
+			return false
+		}
+		seen[a] = true
+	}
+	return true
 }
 
 // sendJSON sends body (nil: none) as JSON with method to a path in the
