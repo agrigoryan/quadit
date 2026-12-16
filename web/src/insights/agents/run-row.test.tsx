@@ -152,7 +152,7 @@ describe("a run's line", () => {
 
 describe("why a queued run waits", () => {
   it.each([
-    [{ reason: "", computer: "Studio" }, "Studio takes it next."],
+    [{ reason: "", computer: "Studio" }, "It can start on Studio."],
     [
       { reason: "no_computer" },
       "You have no computer set up to run agents. On yours, run quadit runner add SVA FOLDER, then quadit runner serve.",

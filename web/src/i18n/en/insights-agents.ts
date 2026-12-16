@@ -131,7 +131,7 @@ export const agentsStrings = {
   "run.program.codex": "Codex",
 
   // Why a queued run waits (core.Waits*): about the person it is for, "you" when that is me.
-  "agents.waits.next": "{computer} takes it next.",
+  "agents.waits.next": "It can start on {computer}.",
   "agents.waits.agent_off": "{agent} is suspended, so nothing starts it.",
   "agents.waits.no_program": "{agent} has no program chosen. An admin chooses one in its settings.",
   "agents.waits.no_longer_asked": "Nothing asks {agent} for it any more. It ends without starting.",

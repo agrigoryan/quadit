@@ -45,7 +45,7 @@ The folder is made absolute and its links resolved, and so are the home folder a
 
 Assign a task to an agent, mention it in a comment, answer its question, or reply in a thread it wrote in. Each of these asks for a run: one turn of the agent on that task, for you.
 
-- **At once**, the task's Runs list shows a line for it. While you write, the comment box (and a reply's box in a thread) says what sending would do: the agent starts on which computer, reads it in a run already open, waits and why, or starts nothing and why.
+- **At once**, the task's Runs list shows a line for it. While you write, the comment box (and a reply's box in a thread) says what sending would do: which computer the agent can start on, whether it reads it in a run already open, waits and why, or starts nothing and why.
 - **Queued**: no computer has taken it yet. The line says why it waits (see [When nothing happens](#when-nothing-happens)).
 - **Starting**, then **Working**: a computer took it and started the program; the line names the computer, and what the agent writes between its actions shows there as it goes.
 - **Done**: the program's last message is posted on the task as the agent's reply to you. A run that failed, was stopped or did not start says why in words, and what to do.

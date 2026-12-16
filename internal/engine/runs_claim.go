@@ -542,8 +542,8 @@ func RunnerOnline(seenAt, now int64) bool {
 }
 
 // WaitsFor is why a requested run waits: the reason (one of core.Waits*),
-// or "" when a computer will take it at its next call; the computer
-// closest to taking it, until when its account is held (account_held),
+// or "" when a computer can take it at its next call (which one does is
+// the claim's: whichever calls first); the computer closest to taking it, until when its account is held (account_held),
 // and, offline, each of the person's computers that would take it were it
 // online, with when it was last seen.
 type WaitsFor struct {

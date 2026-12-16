@@ -98,7 +98,7 @@ test("a run waits while no computer of its person's has the project's folder, un
 
   // The computer ties a folder for the project: the line says it takes the run, with no reload.
   await den.tie(project.key);
-  await expect(run.getByText(`${computer} takes it next.`)).toBeVisible({ timeout: 30_000 });
+  await expect(run.getByText(`It can start on ${computer}.`)).toBeVisible({ timeout: 30_000 });
   await context.close();
 });
 
@@ -113,7 +113,7 @@ test("a reply's box in a thread says what the reply would start", async ({ page,
   const thread = page.getByRole("article").filter({ hasText: "Which colour for the walls?" });
   await thread.getByRole("button", { name: "Reply" }).click();
   await thread.getByRole("textbox", { name: "Reply…" }).fill(`@${handle} grey, please`);
-  await expect(thread.getByText(`@${handle} starts on ${computer} when you send this.`)).toBeVisible();
+  await expect(thread.getByText(`@${handle} can start on ${computer} when you send this.`)).toBeVisible();
 });
 
 test("a computer takes a run through its states, its reply leads back to it, and Stop stops the next one", async ({
@@ -129,7 +129,7 @@ test("a computer takes a run through its states, its reply leads back to it, and
   await page.goto(`/${WORKSPACE.slug}/task/${key}`);
   const first = runLine(page, `${OWNER.name} assigned it`);
   await expect(first.getByText("Queued", { exact: true })).toBeVisible();
-  await expect(first.getByText(`${computer} takes it next.`)).toBeVisible();
+  await expect(first.getByText(`It can start on ${computer}.`)).toBeVisible();
 
   // The computer takes it, and starts the program.
   const run = await laptop.claim();
@@ -162,7 +162,7 @@ test("a computer takes a run through its states, its reply leads back to it, and
   // Writing to the agent again: the comment box says where it would start, and it does.
   const box = page.getByRole("textbox", { name: "New comment" });
   await box.fill(`@${handle} now make it faster`);
-  await expect(page.getByText(`@${handle} starts on ${computer} when you send this.`)).toBeVisible();
+  await expect(page.getByText(`@${handle} can start on ${computer} when you send this.`)).toBeVisible();
   await page.getByRole("button", { name: "Send", exact: true }).click();
   const second = runLine(page, `${OWNER.name} mentioned it`);
   await expect(second.getByText("Queued", { exact: true })).toBeVisible();

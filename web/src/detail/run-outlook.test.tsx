@@ -123,7 +123,7 @@ describe("the line under the comment box", () => {
   it("says the agent starts, and on which computer", async () => {
     outlook("claude", { outlook: "starts", computer: "Studio" });
     write("@claude go");
-    expect(await screen.findByText("@claude starts on Studio when you send this.")).toBeInTheDocument();
+    expect(await screen.findByText("@claude can start on Studio when you send this.")).toBeInTheDocument();
   });
 
   it("says why the agent won't start yet, in my terms", async () => {
