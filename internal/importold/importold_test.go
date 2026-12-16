@@ -854,3 +854,47 @@ func TestEveryoneComesWhenAllWorkspacesDo(t *testing.T) {
 		t.Error("with --workspace games, a person in no workspace came")
 	}
 }
+
+// TestSomeoneNoLongerAMemberComesUnableToSignIn: with --workspace, a
+// person whose membership of the workspace named was ended comes for what
+// they did there, with no password, passkey, connected account or second
+// step, and turned off; the report names them.
+func TestSomeoneNoLongerAMemberComesUnableToSignIn(t *testing.T) {
+	ctx := context.Background()
+	archive, sealer := oldArchive(t)
+	games := rowOf(t, archive, "workspaces", "slug", "games")
+	cy := rowOf(t, archive, "users", "email", "cy@example.com")
+	archive = edited(t, archive, map[string]func([]M) []M{
+		"members": func(rows []M) []M {
+			return append(rows, M{"workspace_id": games["id"], "user_id": cy["id"], "kind": "person", "handle": "cy", "name": "Cy", "role": "member",
+				"tint": float64(9), "created_at": games["created_at"], "removed_at": games["created_at"]})
+		},
+		"identities": func(rows []M) []M {
+			return append(rows, M{"id": id.New(), "user_id": cy["id"], "provider": "github", "subject": "42", "created_at": games["created_at"]})
+		},
+		"passkeys": func(rows []M) []M {
+			return append(rows, M{"id": id.New(), "user_id": cy["id"], "name": "laptop", "credential_id": "k1", "credential": M{"id": "k1"}, "created_at": games["created_at"]})
+		},
+	})
+	st := testdb.SQLite(t)
+	files, _ := blob.NewDisk(t.TempDir())
+	report := importInto(t, st, files, sealer, archive, "games")
+	got := get[core.User](t, st, store.Eq("id", cy["id"]))
+	if got.PasswordHash != "" || got.TOTPSecret != "" || got.DisabledAt == 0 {
+		t.Errorf("Cy can sign in: %+v", got)
+	}
+	for _, table := range []string{"identities", "passkeys", "recovery_codes"} {
+		if n, _ := st.Count(ctx, table, store.Eq("user_id", cy["id"])); n != 0 {
+			t.Errorf("%d %s of Cy came", n, table)
+		}
+	}
+	if m := get[core.Member](t, st.In(games["id"].(string)), store.Eq("user_id", cy["id"])); m.RemovedAt == 0 {
+		t.Error("Cy's membership is no longer ended")
+	}
+	if !slices.Equal(report.HistoryOnly, []string{"Cy (cy@example.com)"}) || !strings.Contains(report.String(), "unable to sign in") {
+		t.Errorf("the report: %v\n%s", report.HistoryOnly, report)
+	}
+	if report.Password != 2 {
+		t.Errorf("%d can sign in with a password", report.Password)
+	}
+}

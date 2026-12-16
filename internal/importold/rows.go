@@ -39,6 +39,18 @@ func userRow(im *Import, row map[string]any) bool {
 	if !im.people[str(row, "created_by")] {
 		delete(row, "created_by") // the one who made them does not come
 	}
+	if im.historyOnly[id] {
+		// No longer a member of what comes: they come for what they did
+		// there, with no way to sign in.
+		for _, col := range []string{"password_hash", "totp_secret", "totp_at"} {
+			delete(row, col)
+		}
+		if row["disabled_at"] == nil {
+			row["disabled_at"] = im.now
+		}
+		im.report.HistoryOnly = append(im.report.HistoryOnly, im.who[id])
+		return true
+	}
 	if im.withoutSecondStep[id] {
 		delete(row, "totp_secret")
 		delete(row, "totp_at")
@@ -132,23 +144,27 @@ func commentRow(im *Import, row map[string]any) bool {
 }
 
 // identityRow: a connected account (Google, GitHub, OIDC) comes with its
-// person.
-func identityRow(im *Import, row map[string]any) bool { return im.people[str(row, "user_id")] }
+// person, unless they come only for what they did.
+func identityRow(im *Import, row map[string]any) bool {
+	id := str(row, "user_id")
+	return im.people[id] && !im.historyOnly[id]
+}
 
 // passkeyRow: a passkey comes with its person. It signs in only at the
 // address it was made at.
 func passkeyRow(im *Import, row map[string]any) bool {
 	id := str(row, "user_id")
-	if im.people[id] {
+	comes := im.people[id] && !im.historyOnly[id]
+	if comes {
 		im.withPasskey[id] = true
 	}
-	return im.people[id]
+	return comes
 }
 
 // recoveryCodeRow: recovery codes come with a two-step sign-in that comes.
 func recoveryCodeRow(im *Import, row map[string]any) bool {
 	id := str(row, "user_id")
-	return im.people[id] && !im.withoutSecondStep[id]
+	return im.people[id] && !im.historyOnly[id] && !im.withoutSecondStep[id]
 }
 
 // auditRow: the record of the install, and of the workspaces that come.

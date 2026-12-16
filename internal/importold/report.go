@@ -33,17 +33,21 @@ type Report struct {
 	// both), with neither.
 	Password, Passkey, Neither int
 
-	SlugTaken []string // the workspaces in the trash whose slug another took, as the report names them
-	Agents    []string // the agents, which come suspended with no program ("@artist in games")
-	Helpers   []string // the helpers made for one task, which come removed
-	Approvals []string // the approvals still open, which come closed (`OPS-1 "Delete the old notes?" in games`)
-	LeftOut   []string // the sealed values that do not come, each named
-	Missing   []string // the stored files the archive already lacked, by key
+	// HistoryOnly are the people who come only for what they did in the
+	// workspaces that come, which they are no longer members of: they come
+	// unable to sign in.
+	HistoryOnly []string
+	SlugTaken   []string // the workspaces in the trash whose slug another took, as the report names them
+	Agents      []string // the agents, which come suspended with no program ("@artist in games")
+	Helpers     []string // the helpers made for one task, which come removed
+	Approvals   []string // the approvals still open, which come closed (`OPS-1 "Delete the old notes?" in games`)
+	LeftOut     []string // the sealed values that do not come, each named
+	Missing     []string // the stored files the archive already lacked, by key
 }
 
 // finish puts the report's lists in a steady order.
 func (r *Report) finish() {
-	for _, list := range [][]string{r.SlugTaken, r.Agents, r.Helpers, r.Approvals, r.LeftOut, r.Missing} {
+	for _, list := range [][]string{r.HistoryOnly, r.SlugTaken, r.Agents, r.Helpers, r.Approvals, r.LeftOut, r.Missing} {
 		slices.Sort(list)
 	}
 }
@@ -66,6 +70,9 @@ func (r Report) String() string {
 		line("Workspaces in the trash whose slug a workspace took since come too, still in the trash: %s.", strings.Join(r.SlugTaken, ", "))
 	}
 	line("People: %d can sign in with a password, %d with a passkey, %d with neither. Everyone signs in again.", r.Password, r.Passkey, r.Neither)
+	if len(r.HistoryOnly) > 0 {
+		line("No longer members of what comes, these come for what they did, unable to sign in (no password, passkey, connected account or two-step sign-in; turned off): %s.", strings.Join(r.HistoryOnly, ", "))
+	}
 	if len(r.Agents) > 0 {
 		line("Agents come suspended, with no program: %s.", strings.Join(r.Agents, ", "))
 	}

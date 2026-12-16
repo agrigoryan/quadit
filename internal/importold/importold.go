@@ -63,6 +63,7 @@ type Import struct {
 	chosen            map[string]string // workspace id -> slug, of the workspaces that come
 	people            map[string]bool   // ids of the people and agents that come
 	withoutSecondStep map[string]bool   // people whose two-step secret does not come
+	historyOnly       map[string]bool   // people who come for what they did, unable to sign in
 	clearWait         map[string]bool   // tasks waiting on an approval that is closed
 	taskKeys          map[string]string // task id -> key
 	who               map[string]string // user id -> how the report names them
@@ -147,12 +148,14 @@ var errPlanned = errors.New("planned")
 // cannot come, and the waits on approvals that are closed.
 func (im *Import) plan(slugs []string) error {
 	im.chosen, im.people, im.withoutSecondStep, im.clearWait = map[string]string{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
-	im.taskKeys, im.who = map[string]string{}, map[string]string{}
+	im.taskKeys, im.who, im.historyOnly = map[string]string{}, map[string]string{}, map[string]bool{}
 	var all []oldWorkspace // in the archive's order
 	admins, hasTOTP := map[string]bool{}, map[string]bool{}
 	var everyone []string
 	members := map[string][]string{} // workspace id -> user ids
-	waits := map[string][2]string{}  // task id -> whom it waits on, and why
+	removed := map[[2]string]bool{}  // workspace id, user id -> the membership was ended
+	persons := map[string]bool{}
+	waits := map[string][2]string{} // task id -> whom it waits on, and why
 	var approvals []core.Decision
 	last := tableIndex("decisions")
 	err := im.archive.Read(func(table string, rows []map[string]any) error {
@@ -166,6 +169,7 @@ func (im *Import) plan(slugs []string) error {
 				all = append(all, oldWorkspace{id: id, slug: str(row, "slug"), trashed: row["deleted_at"] != nil})
 			case "users":
 				everyone = append(everyone, id)
+				persons[id] = str(row, "kind") == core.KindPerson
 				if row["is_admin"] == true && str(row, "kind") == core.KindPerson {
 					admins[id] = true
 				}
@@ -177,6 +181,7 @@ func (im *Import) plan(slugs []string) error {
 			case "members":
 				ws := str(row, "workspace_id")
 				members[ws] = append(members[ws], str(row, "user_id"))
+				removed[[2]string{ws, str(row, "user_id")}] = row["removed_at"] != nil
 			case "tasks":
 				im.taskKeys[id] = str(row, "key")
 				waits[id] = [2]string{str(row, "waiting_on_id"), str(row, "waiting_on_note")}
@@ -204,6 +209,22 @@ func (im *Import) plan(slugs []string) error {
 	}
 	for id := range admins {
 		im.people[id] = true
+	}
+	for wsID := range im.chosen {
+		for _, id := range members[wsID] {
+			if !removed[[2]string{wsID, id}] {
+				im.people[id] = true
+			}
+		}
+	}
+	// A person whose every membership of the workspaces that come was
+	// ended comes for what they did there, unable to sign in.
+	for wsID := range im.chosen {
+		for _, id := range members[wsID] {
+			if !im.people[id] && persons[id] {
+				im.historyOnly[id] = true
+			}
+		}
 	}
 	for wsID := range im.chosen {
 		for _, id := range members[wsID] {
