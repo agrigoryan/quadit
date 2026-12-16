@@ -84,34 +84,37 @@ export type DesktopRequest =
 export type DesktopOutcome = { ok: true; path?: string } | { ok: false; message: string; path?: string };
 
 /**
- * This computer as `quadit runner status --json` says it: what is on it,
- * with no server asked (internal/runner/status.go, Status, the one
- * definition of this shape). Its token is never in it.
+ * This computer as a page of the server and workspace it is set up for is
+ * told it (main/computer.ts): labels, states and counts, as the server
+ * already has them or as fixed words name them. Never a path, a line of a
+ * log or what the quadit command printed.
  */
-export interface ComputerDetail {
-  version: string;
-  /** Null when this computer is not set up to run agents. */
-  setup: {
-    server: string;
-    workspace: { id: string; slug: string; name: string };
-    computer: { id: string; name: string };
-  } | null;
-  /** Whether a runner serves this computer now, the app's or another. */
+export interface ComputerView {
+  /** The computer as its server knows it. */
+  computer: { id: string; name: string };
+  /** Whether a runner serves this computer now: the app's, or one in a terminal. */
   serving: boolean;
-  folders: { project_id: string; project: string; path: string; label: string; tied: boolean }[];
-  /** The agent programs as they were last looked at (`--probe` looks now). */
+  /** A folder for each project that has one here, by the label the server shows too (~/game); `tied`: still the folder it was. */
+  folders: { project_id: string; project: string; label: string; tied: boolean }[];
+  /** The agent programs as they were last looked at; `checked`: they ever were. */
   programs: {
-    program: string;
+    program: "claude" | "codex";
     found: boolean;
     version: string;
     signed_in: boolean;
     /** How it is signed in; "unknown" often (a key in the environment, a cloud provider). */
     sign_in: "subscription" | "api_key" | "unknown";
-    /** When it was looked at (RFC 3339); absent or empty when it never was. */
-    probed_at?: string;
+    checked: boolean;
   }[];
-  runs: { run: string; task: string; agent: string; state: string; words: string; since: string; folder: string }[];
-  closed: { why: string; folder: string; run: string; task: string; words: string }[];
+  /** The runs working or waiting here now, and nothing else: the task's key and the agent's handle ("" when not known). */
+  runs: { task: string; agent: string; state: "working" | "waiting" }[];
+  /**
+   * The folders no run starts in until someone looks, by label, and why:
+   * something of a run may still run there (stuck), what became of a run
+   * cannot be told (cannot_tell), or an earlier run's program still ends
+   * there (busy).
+   */
+  closed: { folder: string; task: string; why: "stuck" | "cannot_tell" | "busy" }[];
 }
 
 /**
@@ -120,6 +123,9 @@ export interface ComputerDetail {
  * started in a terminal), removed on the server, or failed.
  */
 export type ComputerState = "off" | "starting" | "serving" | "elsewhere" | "removed" | "failed";
+
+/** Why the app's runner failed, in fixed words: it could not be started; it stopped on its own, again and again; it was run wrongly. */
+export type ComputerTrouble = "could_not_start" | "stopped" | "run_wrongly";
 
 /**
  * This computer as a page of a server is told it (main/computer.ts). A
@@ -133,10 +139,9 @@ export type ComputerStatus =
   | {
       for: "here";
       state: ComputerState;
-      detail: ComputerDetail;
-      /** Why it failed, and the last lines of its log; empty otherwise. */
-      reason: string;
-      log: string[];
+      /** Why it failed; set only when `state` is failed. */
+      trouble?: ComputerTrouble;
+      view: ComputerView;
     }
   | { for: "workspace"; workspace: string; name: string }
   | { for: "server"; name: string };
@@ -173,8 +178,40 @@ export type ComputerRequest =
   | { kind: "forget"; workspace: string; local?: boolean }
   | { kind: "showLog"; workspace: string };
 
-/** How a request about this computer went: done, and where the computer stands now; or refused, and why. */
-export type ComputerAnswer = { ok: true; status: ComputerStatus } | { ok: false; message: string };
+/**
+ * Why a request about this computer was not done, as fixed words name it:
+ *   - unavailable: this copy of the app carries no quadit command;
+ *   - unreachable: the computer's server could not be reached, and nothing
+ *     was removed;
+ *   - serving: a runner serves this computer (one in a terminal);
+ *   - open_runs: runs are open here, which removing would leave behind;
+ *   - refused: the person said no in the app's question, or was not asked
+ *     (a question of this server's is open, or one was just refused);
+ *   - not_this_setup: this computer is not set up for this page's
+ *     workspace (any more);
+ *   - folder: the quadit command refused the chosen folder, and `words`
+ *     say why in its own sentence (its tokens blanked);
+ *   - old_removed: the setup it had was removed, and the new one failed;
+ *   - failed: anything else; the runner's log says more (Show log).
+ */
+export type ComputerFailure =
+  | "unavailable"
+  | "unreachable"
+  | "serving"
+  | "open_runs"
+  | "refused"
+  | "not_this_setup"
+  | "folder"
+  | "old_removed"
+  | "failed";
+
+/**
+ * How a request about this computer went: done, and where the computer
+ * stands now (`kept`: the quadit command could not say just now, and this
+ * is what it said last); or not done, and why.
+ */
+export type ComputerAnswer =
+  { ok: true; status: ComputerStatus; kept: boolean } | { ok: false; failure: ComputerFailure; words?: string };
 
 export interface QuaditDesktop {
   /** App version, e.g. "0.1.0". */

@@ -72,7 +72,7 @@ describe("RunnerCli", () => {
   it("gives what the command said when it refuses, and throws with it when status cannot be read", async () => {
     const said = "the folder must be one of your own, not /private/tmp";
     const { cli } = cliAnswering({ code: 1, stderr: `${said}\n` });
-    expect(await cli.add("SVA", "/private/tmp/x")).toEqual({ ok: false, message: said });
+    expect(await cli.add("SVA", "/private/tmp/x")).toEqual({ ok: false, code: 1, words: said });
     await expect(cli.status()).rejects.toThrow(said);
     const { cli: garbled } = cliAnswering({ stdout: "not json" });
     await expect(garbled.status()).rejects.toThrow("cannot read");

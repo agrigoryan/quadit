@@ -4,9 +4,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FakeChild, FakeClock } from "@/main/child-process.fake";
 import { Runner } from "@/main/runner";
-import type { Done } from "@/main/runner-cli";
+import type { ComputerDetail, Done } from "@/main/runner-cli";
 import type { AppSettings } from "@/main/settings";
-import type { ComputerDetail } from "@/shared/bridge";
 
 const SETUP: NonNullable<ComputerDetail["setup"]> = {
   server: "https://quadit.example",
@@ -25,9 +24,12 @@ function setUp({ on = false, obeys = true, setUp = true }: { on?: boolean; obeys
   const clock = new FakeClock();
   const children: FakeChild[] = [];
   const said: string[] = [];
+  /** What the app wrote to the runner's log in its own words. */
+  const logged: string[] = [];
   let status = detail({ setup: setUp ? SETUP : null });
   const answers: { join: Done; forget: Done } = { join: { ok: true }, forget: { ok: true } };
   const runner = new Runner({
+    say: (line) => logged.push(line),
     cli: {
       status: async () => status,
       serve: async () => {
@@ -58,6 +60,7 @@ function setUp({ on = false, obeys = true, setUp = true }: { on?: boolean; obeys
     clock,
     children,
     said,
+    logged,
     states,
     answers,
     logFile,
@@ -78,7 +81,7 @@ describe("Runner", () => {
     const made = setUp();
     made.runner.turnOn();
     await made.clock.advance(0);
-    expect(made.runner.view()).toEqual({ state: "starting", reason: "", log: [], setup: SETUP });
+    expect(made.runner.view()).toEqual({ state: "starting", setup: SETUP });
     await made.clock.advance(2_000);
     expect(made.runner.view().state).toBe("serving");
     expect(made.said).toEqual(["serve"]);
@@ -100,7 +103,7 @@ describe("Runner", () => {
     const made = setUp({ on: false });
     made.runner.startWithApp();
     await made.clock.advance(0);
-    expect(made.runner.view()).toEqual({ state: "off", reason: "", log: [], setup: SETUP });
+    expect(made.runner.view()).toEqual({ state: "off", setup: SETUP });
     expect(made.said).toEqual([]);
   });
 
@@ -147,18 +150,18 @@ describe("Runner", () => {
     expect(made.said).toEqual(["serve"]);
   });
 
-  it("is failed at once, with its log's tail, when it was run wrongly (exit 2)", async () => {
+  it("is failed at once, run wrongly, when it was run wrongly (exit 2); its log stays in the log", async () => {
     const made = setUp();
     made.runner.turnOn();
     await made.clock.advance(0);
-    writeFileSync(made.logFile, "usage: quadit runner COMMAND\n");
     made.children[0]?.exit(2);
     await made.clock.advance(60_000);
-    expect(made.runner.view()).toMatchObject({ state: "failed", log: ["usage: quadit runner COMMAND"] });
+    expect(made.runner.view()).toEqual({ state: "failed", trouble: "run_wrongly", setup: SETUP });
     expect(made.said).toEqual(["serve"]);
+    expect(made.logged).toEqual(["It stopped unexpectedly (exit code 2)."]);
   });
 
-  it("starts again after 1 s, 3 s and 10 s when it fails, then is failed with its log's tail", async () => {
+  it("starts again after 1 s, 3 s and 10 s when it fails, then is failed, in fixed words", async () => {
     const made = setUp();
     made.runner.turnOn();
     for (const wait of [1_000, 3_000, 10_000]) {
@@ -173,12 +176,9 @@ describe("Runner", () => {
     writeFileSync(made.logFile, "Started by the Quadit app\ncannot reach quadit.example\n");
     made.children.at(-1)?.emit("exit", null, "SIGSEGV");
     await made.clock.advance(60_000);
-    expect(made.runner.view()).toEqual({
-      state: "failed",
-      reason: "It stopped unexpectedly (signal SIGSEGV).",
-      log: ["Started by the Quadit app", "cannot reach quadit.example"],
-      setup: SETUP,
-    });
+    expect(made.runner.view()).toEqual({ state: "failed", trouble: "stopped", setup: SETUP });
+    expect(JSON.stringify(made.runner.view())).not.toContain("cannot reach");
+    expect(made.logged.at(-1)).toBe("It stopped unexpectedly (signal SIGSEGV).");
     expect(made.children).toHaveLength(4);
   });
 
@@ -199,10 +199,8 @@ describe("Runner", () => {
     await made.clock.advance(0);
     made.children[0]?.emit("error", new Error("spawn quadit ENOENT"));
     await made.clock.advance(60_000);
-    expect(made.runner.view()).toMatchObject({
-      state: "failed",
-      reason: "It could not be started: spawn quadit ENOENT",
-    });
+    expect(made.runner.view()).toEqual({ state: "failed", trouble: "could_not_start", setup: SETUP });
+    expect(made.logged.at(-1)).toBe("It could not be started: spawn quadit ENOENT");
     expect(made.children).toHaveLength(1);
   });
 
@@ -284,7 +282,7 @@ describe("Runner", () => {
   it("stops before it forgets, and a refused forget leaves it serving as it was", async () => {
     const made = setUp();
     await serving(made);
-    made.answers.forget = { ok: false, message: "quadit.example cannot be reached: nothing was removed" };
+    made.answers.forget = { ok: false, code: 5, words: "quadit.example cannot be reached: nothing was removed" };
     expect(await made.runner.forget()).toEqual(made.answers.forget);
     expect(made.children[0]?.told).toEqual(["input closed"]);
     await made.clock.advance(2_000);
@@ -294,7 +292,7 @@ describe("Runner", () => {
     made.answers.forget = { ok: true };
     expect(await made.runner.forget({ local: true })).toEqual({ ok: true });
     expect(made.said.at(-1)).toBe("forget --local");
-    expect(made.runner.view()).toEqual({ state: "off", reason: "", log: [], setup: null });
+    expect(made.runner.view()).toEqual({ state: "off", setup: null });
     expect(made.settings().runnerOn).toBe(false);
   });
 });

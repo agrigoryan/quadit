@@ -12,8 +12,11 @@
 //   - It never starts on a computer that is not set up: `quadit runner
 //     serve` would set one up with a person's own quadit login.
 //   - Its output goes straight to runner.log in the app's data folder (no
-//     pipe the app must keep reading), rolled as child-log.ts says; when it
-//     fails, the log's last lines say why.
+//     pipe the app must keep reading), rolled as child-log.ts says. When it
+//     fails, the app says so in fixed words (ComputerTrouble); its log, and
+//     what went wrong in the app's words, stay on this computer: the log is
+//     opened in the file manager (Show log), and nothing of it reaches a
+//     page.
 //   - How it ended says what comes next (runner-cli.ts): stopped as asked,
 //     it is off; another runner serves this computer (one started in a
 //     terminal: "elsewhere"), it is tried again every minute and takes over
@@ -26,19 +29,17 @@
 // nothing serves a setup while it changes.
 
 import { closeSync } from "node:fs";
-import { lastLogLines, openLog } from "@/main/child-log";
+import { openLog } from "@/main/child-log";
 import type { Child, Clock } from "@/main/child-process";
-import { type Done, RunnerCli } from "@/main/runner-cli";
+import { type ComputerDetail, type Done, RunnerCli } from "@/main/runner-cli";
 import type { Settings } from "@/main/settings";
-import type { ComputerDetail, ComputerState } from "@/shared/bridge";
+import type { ComputerState, ComputerTrouble } from "@/shared/bridge";
 
 /** Where the agents on this computer stand, and which server and workspace they serve. */
 export interface RunnerView {
   state: ComputerState;
-  /** Why it failed; empty otherwise. */
-  reason: string;
-  /** The last lines of its log when it failed; empty otherwise. */
-  log: string[];
+  /** Why it failed, in fixed words; set only when it failed. */
+  trouble?: ComputerTrouble;
   /** The computer's setup, as it was when the runner last started or was set up; null when not set up or not known yet. */
   setup: ComputerDetail["setup"];
 }
@@ -47,6 +48,8 @@ export interface RunnerParts {
   cli: Pick<RunnerCli, "status" | "serve" | "join" | "forget">;
   /** The runner's log, in the app's data folder. */
   logFile: string;
+  /** Writes a line of the app's own to the runner's log: what went wrong, in the app's words. */
+  say(line: string): void;
   /** Where whether it is on is remembered, for the app's next start. */
   settings: Pick<Settings, "get" | "change">;
   clock: Clock;
@@ -68,7 +71,7 @@ const STEADY_MS = 60_000;
 const ELSEWHERE_RETRY_MS = 60_000;
 
 export class Runner {
-  private current: Omit<RunnerView, "setup"> = { state: "off", reason: "", log: [] };
+  private current: Omit<RunnerView, "setup"> = { state: "off" };
   private setup: RunnerView["setup"] = null;
   private listeners = new Set<() => void>();
   private child: Child | undefined;
@@ -157,7 +160,7 @@ export class Runner {
       return done;
     }
     this.setup = null;
-    this.set({ state: "off", reason: "", log: [] });
+    this.set({ state: "off" });
     return done;
   }
 
@@ -194,7 +197,7 @@ export class Runner {
   private async stop() {
     const generation = ++this.generation;
     if (this.child) await this.terminate(this.child, this.exited);
-    if (generation === this.generation) this.set({ state: "off", reason: "", log: [] });
+    if (generation === this.generation) this.set({ state: "off" });
   }
 
   private async terminate(child: Child, exited: Promise<void>) {
@@ -212,7 +215,7 @@ export class Runner {
   /** One start of the runner, as the start numbered `generation`: whatever goes wrong ends as failed. */
   private async launch(generation: number) {
     const { cli, clock, logFile } = this.parts;
-    this.set({ state: "starting", reason: "", log: [] });
+    this.set({ state: "starting" });
     let child: Child;
     try {
       const { setup } = await cli.status();
@@ -221,7 +224,7 @@ export class Runner {
       if (!setup) {
         // Forgotten meanwhile (in a terminal): nothing to serve.
         this.parts.settings.change({ runnerOn: false });
-        this.set({ state: "off", reason: "", log: [] });
+        this.set({ state: "off" });
         return;
       }
       const log = openLog(logFile);
@@ -231,8 +234,7 @@ export class Runner {
         closeSync(log); // the runner has its own copy
       }
     } catch (err) {
-      if (generation === this.generation)
-        this.fail(`It could not be started: ${err instanceof Error ? err.message : String(err)}`, false);
+      if (generation === this.generation) this.fail("could_not_start", err);
       return;
     }
     // A runner that is gone before it reads its input closes it: ending it fails, and its exit says why.
@@ -245,7 +247,7 @@ export class Runner {
     let ended = false;
     let exitedNow = () => {};
     this.exited = new Promise<void>((done) => (exitedNow = done));
-    // `code` null: it was ended by a signal, or (`why` says) could not be run at all.
+    // `code` null: it was ended by a signal, or (`again` false) could not be run at all.
     const end = (code: number | null, why: string, again: boolean) => {
       if (ended) return;
       ended = true;
@@ -260,46 +262,50 @@ export class Runner {
     await clock.sleep(SETTLE_MS);
     if (generation !== this.generation || ended) return;
     this.servingSince = clock.now();
-    this.set({ state: "serving", reason: "", log: [] });
+    this.set({ state: "serving" });
   }
 
   /** The runner ended without being asked: what its exit says comes next; a failure is started again while it has starts left (`again`). */
   private async exitedOnItsOwn(code: number | null, why: string, again: boolean) {
+    // Said in the log, never to a page.
+    this.parts.say(why);
     const { clock } = this.parts;
     if (this.servingSince !== null && clock.now() - this.servingSince >= STEADY_MS) this.restarts = 0;
     this.servingSince = null;
     const generation = ++this.generation;
     switch (RunnerCli.ended(code)) {
       case "stopped":
-        this.set({ state: "off", reason: "", log: [] });
+        this.set({ state: "off" });
         return;
       case "removed":
-        this.set({ state: "removed", reason: "", log: [] });
+        this.set({ state: "removed" });
         return;
       case "elsewhere":
-        this.set({ state: "elsewhere", reason: "", log: [] });
+        this.set({ state: "elsewhere" });
         await clock.sleep(ELSEWHERE_RETRY_MS);
         if (generation === this.generation) void this.launch(generation);
         return;
       case "unusable":
-        this.fail(why, true);
+        this.fail("run_wrongly");
         return;
       case "failed": {
         const delay = again ? RESTART_DELAYS_MS[this.restarts] : undefined;
         if (delay === undefined) {
-          this.fail(why, true);
+          this.fail(again ? "stopped" : "could_not_start");
           return;
         }
         this.restarts++;
-        this.set({ state: "starting", reason: "", log: [] });
+        this.set({ state: "starting" });
         await clock.sleep(delay);
         if (generation === this.generation) void this.launch(generation);
       }
     }
   }
 
-  private fail(reason: string, withLog: boolean) {
-    this.set({ state: "failed", reason, log: withLog ? lastLogLines(this.parts.logFile) : [] });
+  /** Failed, for `trouble`; what went wrong (`err`) goes to the log, not to a page. */
+  private fail(trouble: ComputerTrouble, err?: unknown) {
+    if (err !== undefined) this.parts.say(`It could not be started: ${err instanceof Error ? err.message : "unknown"}`);
+    this.set({ state: "failed", trouble });
   }
 
   private set(next: Omit<RunnerView, "setup">) {

@@ -12,7 +12,7 @@ import { ComputersPage } from "@/settings/computers/computers";
 import { fakeServer } from "@/test/fake-server";
 import { WithQuery } from "@/test/query";
 import type { Member, Project, User, Workspace } from "@/types/core";
-import type { ComputerAnswer, ComputerDetail, ComputerRequest, ComputerStatus } from "@/types/desktop";
+import type { ComputerAnswer, ComputerRequest, ComputerStatus, ComputerView } from "@/types/desktop";
 import { TooltipProvider } from "@/ui/tooltip";
 
 const TOKEN = "qd_4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9c";
@@ -30,30 +30,28 @@ const studio = {
   accounts: [],
 };
 
-function detail(extra: Partial<ComputerDetail> = {}): ComputerDetail {
+function view(extra: Partial<ComputerView> = {}): ComputerView {
   return {
-    version: "1.0.0",
-    setup: {
-      server: "http://localhost",
-      workspace: { id: "w", slug: "acme", name: "Acme" },
-      computer: { id: "r1", name: "Studio" },
-    },
+    computer: { id: "r1", name: "Studio" },
     serving: true,
-    folders: [{ project_id: "p1", project: "SVA", path: "/Users/ann/game", label: "~/game", tied: true }],
+    folders: [{ project_id: "p1", project: "SVA", label: "~/game", tied: true }],
     programs: [
-      { program: "claude", found: true, version: "2.1", signed_in: true, sign_in: "subscription", probed_at: "x" },
-      { program: "codex", found: true, version: "0.9", signed_in: false, sign_in: "unknown", probed_at: "x" },
+      { program: "claude", found: true, version: "2.1", signed_in: true, sign_in: "subscription", checked: true },
+      { program: "codex", found: true, version: "0.9", signed_in: false, sign_in: "unknown", checked: true },
     ],
-    runs: [
-      { run: "run1", task: "SVA-12", agent: "coder", state: "working", words: "working", since: "", folder: "~/game" },
-    ],
+    runs: [{ task: "SVA-12", agent: "coder", state: "working" }],
     closed: [],
     ...extra,
   };
 }
 
-const here = (state: Extract<ComputerStatus, { for: "here" }>["state"], extra: Partial<ComputerStatus> = {}) =>
-  ({ for: "here", state, detail: detail(), reason: "", log: [], ...extra }) as ComputerStatus;
+type Here = Extract<ComputerStatus, { for: "here" }>;
+const here = (state: Here["state"], extra: Partial<Here> = {}): ComputerStatus => ({
+  for: "here",
+  state,
+  view: view(),
+  ...extra,
+});
 
 /**
  * Shows Settings → Computers in a desktop app whose bridge answers status
@@ -65,8 +63,14 @@ function show(
   {
     paused = false,
     readOnly = false,
+    kept = false,
     answer,
-  }: { paused?: boolean; readOnly?: boolean; answer?: (r: ComputerRequest) => ComputerAnswer | undefined } = {},
+  }: {
+    paused?: boolean;
+    readOnly?: boolean;
+    kept?: boolean;
+    answer?: (r: ComputerRequest) => ComputerAnswer | undefined;
+  } = {},
 ) {
   clearStore();
   loadBootstrap("acme", {
@@ -94,7 +98,7 @@ function show(
       setBadge: () => {},
       computer: (request: ComputerRequest) => {
         asked.push(request);
-        return Promise.resolve(answer?.(request) ?? { ok: true, status });
+        return Promise.resolve(answer?.(request) ?? { ok: true, status, kept });
       },
     });
   const server = fakeServer();
@@ -136,7 +140,7 @@ describe("Agents on this computer", () => {
         answer: (r) => {
           if (r.kind !== "setUp") return undefined;
           made = true;
-          return { ok: true, status: here("serving") };
+          return { ok: true, status: here("serving"), kept: false };
         },
       },
     );
@@ -165,7 +169,7 @@ describe("Agents on this computer", () => {
   it("removes the computer it made when the app does not take it, and says why", async () => {
     const { server } = show(
       { for: "none", name: "Studio" },
-      { answer: (r) => (r.kind === "setUp" ? { ok: false, message: "Not allowed on this computer." } : undefined) },
+      { answer: (r) => (r.kind === "setUp" ? { ok: false, failure: "refused" } : undefined) },
     );
     server.post("/api/v1/w/acme/runners", { runner: { ...studio, id: "r9" }, token: TOKEN });
     server.del("/api/v1/w/acme/runners/r9", {});
@@ -205,21 +209,21 @@ describe("Agents on this computer", () => {
   });
 
   it("says signed in without claiming how when it cannot be told, and billed by use only for an API key", async () => {
-    const programs: ComputerDetail["programs"] = [
-      { program: "claude", found: true, version: "2.1", signed_in: true, sign_in: "unknown", probed_at: "x" },
-      { program: "codex", found: true, version: "", signed_in: true, sign_in: "api_key", probed_at: "x" },
+    const programs: ComputerView["programs"] = [
+      { program: "claude", found: true, version: "2.1", signed_in: true, sign_in: "unknown", checked: true },
+      { program: "codex", found: true, version: "", signed_in: true, sign_in: "api_key", checked: true },
     ];
-    show(here("serving", { detail: detail({ programs }) }));
+    show(here("serving", { view: view({ programs }) }));
     const it = await card();
     expect(await it.findByText("Claude Code 2.1: signed in")).toBeTruthy();
     expect(it.getByText("Codex: signed in with an API key, billed by use")).toBeTruthy();
   });
 
   it("says how to fix a program not found", async () => {
-    const programs: ComputerDetail["programs"] = [
-      { program: "claude", found: false, version: "", signed_in: false, sign_in: "unknown", probed_at: "x" },
+    const programs: ComputerView["programs"] = [
+      { program: "claude", found: false, version: "", signed_in: false, sign_in: "unknown", checked: true },
     ];
-    show(here("serving", { detail: detail({ programs }) }));
+    show(here("serving", { view: view({ programs }) }));
     expect(
       await (await card()).findByText("Claude Code: not found. Install it on this computer, then check again."),
     ).toBeTruthy();
@@ -264,13 +268,10 @@ describe("Agents on this computer", () => {
     expect(it.getByRole("button", { name: "Set up again" })).toBeTruthy();
   });
 
-  it("failed: why, the log's tail, Try again and Show log", async () => {
-    const { kinds } = show(
-      here("failed", { reason: "It stopped unexpectedly (exit code 1).", log: ["cannot reach the server"] }),
-    );
+  it("failed: why, in fixed words, Try again and Show log", async () => {
+    const { kinds } = show(here("failed", { trouble: "stopped" }));
     const it = await card();
-    expect(await it.findByText("Agents on this computer stopped. It stopped unexpectedly (exit code 1).")).toBeTruthy();
-    expect(it.getByText("cannot reach the server")).toBeTruthy();
+    expect(await it.findByText("Agents on this computer stopped on their own, again and again.")).toBeTruthy();
     fireEvent.click(it.getByRole("button", { name: "Show log" }));
     fireEvent.click(it.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(kinds()).toEqual(expect.arrayContaining(["showLog", "turnOn"])));
@@ -296,17 +297,37 @@ describe("Agents on this computer", () => {
 
   it("Remove this computer, refused, offers removing it from this computer only", async () => {
     const { asked } = show(here("serving"), {
-      answer: (r) =>
-        r.kind === "forget" && !r.local
-          ? { ok: false, message: "the server cannot be reached; nothing was removed" }
-          : undefined,
+      answer: (r) => (r.kind === "forget" && !r.local ? { ok: false, failure: "unreachable" } : undefined),
     });
     fireEvent.click((await card()).getByRole("button", { name: "Remove this computer" }));
     const dialog = within(await screen.findByRole("dialog"));
     fireEvent.click(dialog.getByRole("button", { name: "Remove" }));
-    expect(await dialog.findByText("the server cannot be reached; nothing was removed")).toBeTruthy();
+    expect(await dialog.findByText("The server could not be reached. Nothing was removed.")).toBeTruthy();
     fireEvent.click(dialog.getByRole("button", { name: "Remove from this computer only" }));
     await waitFor(() => expect(asked.at(-1)).toEqual({ kind: "forget", workspace: "w", local: true }));
+  });
+
+  it("what it said last, kept: says it could not check, and offers no change", async () => {
+    show(here("serving"), { kept: true });
+    const it = await card();
+    expect(
+      await it.findByText(
+        "Could not check this computer just now. This is what it said last; nothing can be changed until it answers.",
+      ),
+    ).toBeTruthy();
+    for (const name of ["Pause", "Turn off", "Change", "Choose folder", "Remove this computer"])
+      expect(it.queryByRole("button", { name })).toBeNull();
+  });
+
+  it("a folder refused by the quadit command: its sentence; anything else: fixed words, no text of the command", async () => {
+    let failure: ComputerAnswer = { ok: false, failure: "folder", words: "the folder must not be your home folder" };
+    show(here("serving"), { answer: (r) => (r.kind === "pickFolder" ? failure : undefined) });
+    const it = await card();
+    fireEvent.click(await it.findByRole("button", { name: "Choose folder" }));
+    expect(await it.findByText("That folder cannot be used: the folder must not be your home folder")).toBeTruthy();
+    failure = { ok: false, failure: "failed" };
+    fireEvent.click(it.getByRole("button", { name: "Choose folder" }));
+    expect(await it.findByText("That did not work. The log on this computer says more.")).toBeTruthy();
   });
 
   it("a member who may only read sees it, and no way to change it", async () => {

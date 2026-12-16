@@ -11,7 +11,37 @@
 import { spawn } from "node:child_process";
 import { withoutQuadit, withPath } from "@/main/child-env";
 import type { Child, Spawn } from "@/main/child-process";
-import type { ComputerDetail } from "@/shared/bridge";
+
+/**
+ * This computer as `quadit runner status --json` says it: what is on it,
+ * with no server asked (internal/runner/status.go, Status, the one
+ * definition of this shape). Its token is never in it.
+ */
+export interface ComputerDetail {
+  version: string;
+  /** Null when this computer is not set up to run agents. */
+  setup: {
+    server: string;
+    workspace: { id: string; slug: string; name: string };
+    computer: { id: string; name: string };
+  } | null;
+  /** Whether a runner serves this computer now, the app's or another. */
+  serving: boolean;
+  folders: { project_id: string; project: string; path: string; label: string; tied: boolean }[];
+  /** The agent programs as they were last looked at (`--probe` looks now). */
+  programs: {
+    program: string;
+    found: boolean;
+    version: string;
+    signed_in: boolean;
+    /** How it is signed in; "unknown" often (a key in the environment, a cloud provider). */
+    sign_in: "subscription" | "api_key" | "unknown";
+    /** When it was looked at (RFC 3339); absent or empty when it never was. */
+    probed_at?: string;
+  }[];
+  runs: { run: string; task: string; agent: string; state: string; words: string; since: string; folder: string }[];
+  closed: { why: string; folder: string; run: string; task: string; words: string }[];
+}
 
 /** A command run to its end: what it printed, and its exit code (null when it was ended by a signal or never ran). */
 export interface Ran {
@@ -27,8 +57,12 @@ export type RunToEnd = (
   options: { env: NodeJS.ProcessEnv; input: string },
 ) => Promise<Ran>;
 
-/** How a command that changes this computer went: done, or refused in the quadit command's own words. */
-export type Done = { ok: true } | { ok: false; message: string };
+/**
+ * How a command that changes this computer went: done, or not, with its
+ * exit code (null: it was ended, or never ran) and what it said. What it
+ * said stays in the app (main/computer.ts words it for a page).
+ */
+export type Done = { ok: true } | { ok: false; code: number | null; words: string };
 
 /** How `quadit runner serve` ended: what its exit code says ("unusable": it was run wrongly, and would be again). */
 export type ServeEnd = "stopped" | "elsewhere" | "removed" | "unusable" | "failed";
@@ -139,7 +173,7 @@ export class RunnerCli {
     const ran = await this.run(args, input);
     return ran.code === 0
       ? { ok: true }
-      : { ok: false, message: said(ran, `quadit ${args.slice(0, 2).join(" ")} failed`) };
+      : { ok: false, code: ran.code, words: said(ran, `quadit ${args.slice(0, 2).join(" ")} failed`) };
   }
 
   private async run(args: string[], input = ""): Promise<Ran> {

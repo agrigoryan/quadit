@@ -10,7 +10,8 @@ import { api, workspacePath } from "@/data/api";
 import { inWorkspace, queryClient } from "@/data/query";
 import { useSlug, useWorkspaceId } from "@/data/selectors";
 import { useStore } from "@/data/store";
-import type { ComputerAnswer, ComputerRequest, ComputerStatus } from "@/types/desktop";
+import { t } from "@/lib/i18n";
+import type { ComputerAnswer, ComputerFailure, ComputerRequest, ComputerStatus } from "@/types/desktop";
 import type { Runner } from "@/types/runners";
 
 const thisComputerKey = (slug: string) => [...inWorkspace(slug), "this-computer"] as const;
@@ -22,13 +23,26 @@ const THIS_COMPUTER_EVERY_MS = 5_000;
 /** Whether this page runs inside a desktop app that runs agents on its computer. */
 export const inDesktopApp = () => typeof window !== "undefined" && !!window.quaditDesktop?.computer;
 
-/** Asks the app; its refusal is thrown, in its words. */
-async function ask(request: ComputerRequest): Promise<ComputerStatus> {
+/** This computer as the app last told it: `kept`, the app could not check just now and this is what it said before. */
+export type ThisComputer = { status: ComputerStatus; kept: boolean };
+
+/** A request the app did not do, and why, in the card's words for its kind. */
+export class ComputerError extends Error {
+  constructor(
+    readonly failure: ComputerFailure,
+    readonly words = "",
+  ) {
+    super(t(`thisComputer.failure.${failure}`, { words }));
+  }
+}
+
+/** Asks the app; what it did not do is thrown as a ComputerError. */
+async function ask(request: ComputerRequest): Promise<ThisComputer> {
   const desktop = window.quaditDesktop;
-  if (!desktop?.computer) throw new Error("This works only in the Quadit desktop app.");
+  if (!desktop?.computer) throw new ComputerError("unavailable");
   const answer: ComputerAnswer = await desktop.computer(request);
-  if (!answer.ok) throw new Error(answer.message);
-  return answer.status;
+  if (!answer.ok) throw new ComputerError(answer.failure, answer.words);
+  return { status: answer.status, kept: answer.kept };
 }
 
 /**
@@ -58,7 +72,7 @@ export function useProbeOnOpen() {
   useEffect(() => {
     if (!inDesktopApp() || !workspace) return;
     ask({ kind: "status", workspace, probe: true }).then(
-      (status) => queryClient.setQueryData(thisComputerKey(slug), status),
+      (shown) => queryClient.setQueryData(thisComputerKey(slug), shown),
       () => {},
     );
   }, [slug, workspace]);
@@ -66,8 +80,8 @@ export function useProbeOnOpen() {
 
 /** The id of the computer this app runs agents as, in this workspace; undefined for none. */
 export function useThisComputerId(): string | undefined {
-  const status = useThisComputer().data;
-  return status?.for === "here" ? status.detail.setup?.computer.id : undefined;
+  const status = useThisComputer().data?.status;
+  return status?.for === "here" ? status.view.computer.id : undefined;
 }
 
 /** A request to the app that changes the computer, and its answer kept as the card's. */
@@ -75,8 +89,8 @@ function useAsk() {
   const slug = useSlug();
   return useMutation({
     mutationFn: ask,
-    onSuccess: (status) => {
-      queryClient.setQueryData(thisComputerKey(slug), status);
+    onSuccess: (shown) => {
+      queryClient.setQueryData(thisComputerKey(slug), shown);
       void queryClient.invalidateQueries({ queryKey: computersKey(slug) });
     },
   });

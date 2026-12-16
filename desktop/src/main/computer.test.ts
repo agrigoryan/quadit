@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { Computer, type Question } from "@/main/computer";
+import { Computer, type Question, viewOf } from "@/main/computer";
 import type { RunnerView } from "@/main/runner";
-import type { Done } from "@/main/runner-cli";
+import type { ComputerDetail, Done } from "@/main/runner-cli";
 import type { AppSettings } from "@/main/settings";
-import type { ComputerDetail, ComputerRequest } from "@/shared/bridge";
+import type { ComputerRequest } from "@/shared/bridge";
 
 const A = { origin: "https://a.example", name: "Work" };
 const B = { origin: "https://b.example", name: "Elsewhere" };
@@ -35,7 +35,7 @@ function detail(setup: ComputerDetail["setup"], extra: Partial<ComputerDetail> =
  */
 function setUp(setup: ComputerDetail["setup"] = null) {
   let status: ComputerDetail | Error = detail(setup);
-  let view: RunnerView = { state: "off", reason: "", log: [], setup };
+  let view: RunnerView = { state: "off", setup };
   let settings = { agentsAllowed: [] as string[] } as AppSettings;
   const did: string[] = [];
   const questions: Question[] = [];
@@ -43,6 +43,7 @@ function setUp(setup: ComputerDetail["setup"] = null) {
     agree: true,
     folder: "/Users/ann/game" as string | null,
     add: { ok: true } as Done,
+    forget: { ok: true } as Done,
     /** What the folder dialog waits for before it answers: the person choosing. */
     choosing: Promise.resolve(),
   };
@@ -72,7 +73,7 @@ function setUp(setup: ComputerDetail["setup"] = null) {
       },
       forget: async (options) => {
         did.push(options?.local ? "forget --local" : "forget");
-        return { ok: true };
+        return answers.forget;
       },
       turnOn: () => void did.push("turnOn"),
       turnOff: async () => void did.push("turnOff"),
@@ -119,24 +120,80 @@ describe("Computer, the per-server rule", () => {
     setView({ state: "serving" });
     expect(await computer.handle(A, "page", { kind: "status", workspace: "id-acme" })).toEqual({
       ok: true,
+      kept: false,
       status: {
         for: "here",
         state: "serving",
-        detail: detail(setupFor(A.origin, "acme", "Acme")),
-        reason: "",
-        log: [],
+        view: {
+          computer: { id: "r1", name: "Studio" },
+          serving: false,
+          folders: [{ project_id: "p1", project: "SVA", label: "~/game", tied: true }],
+          programs: [
+            {
+              program: "claude",
+              found: true,
+              version: "2.1",
+              signed_in: true,
+              sign_in: "subscription",
+              checked: false,
+            },
+          ],
+          runs: [],
+          closed: [],
+        },
       },
     });
+  });
+
+  it("gives a page no local path, log line or words of the quadit command; runs only while they work or wait", () => {
+    const view = viewOf(
+      detail(setupFor(A.origin, "acme", "Acme"), {
+        runs: [
+          {
+            run: "u1",
+            task: "SVA-1",
+            agent: "ann",
+            state: "working",
+            words: "working since 10:02",
+            since: "",
+            folder: "~/game",
+          },
+          {
+            run: "u2",
+            task: "SVA-2",
+            agent: "ann",
+            state: "closed",
+            words: "closed in /Users/ann/game",
+            since: "",
+            folder: "",
+          },
+          { run: "u3", task: "SVA-3", agent: "", state: "ending", words: "ending", since: "", folder: "" },
+        ],
+        closed: [
+          { why: "cannot_tell", folder: "~/game", run: "u2", task: "SVA-2", words: "/Users/ann/game: pid 12 unknown" },
+        ],
+        programs: [
+          { program: "claude", found: true, version: "2.1", signed_in: true, sign_in: "subscription", probed_at: "x" },
+          { program: "/usr/bin/evil", found: true, version: "", signed_in: false, sign_in: "unknown" },
+        ],
+      }),
+    );
+    expect(view.runs).toEqual([{ task: "SVA-1", agent: "ann", state: "working" }]);
+    expect(view.closed).toEqual([{ folder: "~/game", task: "SVA-2", why: "cannot_tell" }]);
+    expect(view.programs.map((p) => p.program)).toEqual(["claude"]);
+    const said = JSON.stringify(view);
+    for (const secret of ["/Users/ann", "pid", "since", "words", "/usr/bin"]) expect(said).not.toContain(secret);
   });
 
   it("tells a page of another workspace of that server only that workspace's name, and one of another server nothing", async () => {
     const { computer } = setUp(setupFor(A.origin, "acme", "Acme"));
     expect(await computer.handle(A, "page", { kind: "status", workspace: "id-games" })).toEqual({
       ok: true,
+      kept: false,
       status: { for: "workspace", workspace: "Acme", name: "Studio" },
     });
     const other = await computer.handle(B, "page", { kind: "status", workspace: "id-acme" });
-    expect(other).toEqual({ ok: true, status: { for: "server", name: "Studio" } });
+    expect(other).toEqual({ ok: true, kept: false, status: { for: "server", name: "Studio" } });
     // Not its server's address, its workspace, its folders or its programs.
     for (const secret of ["a.example", "Acme", "~/game", "claude"]) expect(JSON.stringify(other)).not.toContain(secret);
   });
@@ -152,13 +209,10 @@ describe("Computer, the per-server rule", () => {
       { kind: "showLog", workspace: "id-acme" },
     ];
     for (const request of changes) {
-      expect(await computer.handle(B, "page", request)).toEqual({
-        ok: false,
-        message: "This computer runs agents for another server.",
-      });
+      expect(await computer.handle(B, "page", request)).toEqual({ ok: false, failure: "not_this_setup" });
       expect(await computer.handle(A, "page", { ...request, workspace: "id-games" })).toEqual({
         ok: false,
-        message: "This computer runs agents for another workspace.",
+        failure: "not_this_setup",
       });
     }
     expect(did).toEqual([]);
@@ -177,11 +231,12 @@ describe("Computer, the per-server rule", () => {
     const { computer } = setUp(null);
     expect(await computer.handle(A, "page", { kind: "status", workspace: "id-acme" })).toEqual({
       ok: true,
+      kept: false,
       status: { for: "none", name: "Studio" },
     });
     expect(await computer.handle(A, "page", { kind: "turnOn", workspace: "id-acme" })).toEqual({
       ok: false,
-      message: "This computer is not set up to run agents.",
+      failure: "not_this_setup",
     });
   });
 });
@@ -210,10 +265,7 @@ describe("Computer, the app's own question", () => {
   it("sets nothing up when the person does not allow it", async () => {
     const made = setUp(null);
     made.answers.agree = false;
-    expect(await made.computer.handle(A, "page", setUpRequest())).toEqual({
-      ok: false,
-      message: "Not allowed on this computer.",
-    });
+    expect(await made.computer.handle(A, "page", setUpRequest())).toEqual({ ok: false, failure: "refused" });
     expect(made.did).toEqual(["asked on page"]);
     expect(made.settings().agentsAllowed).toEqual([]);
   });
@@ -237,10 +289,7 @@ describe("Computer, the app's own question", () => {
   it("refuses to set up again a computer already serving the asking workspace", async () => {
     const made = setUp(setupFor(A.origin, "acme", "Acme"));
     made.setView({ state: "serving" });
-    expect(await made.computer.handle(A, "page", setUpRequest())).toEqual({
-      ok: false,
-      message: "This computer runs agents for this workspace already.",
-    });
+    expect(await made.computer.handle(A, "page", setUpRequest())).toEqual({ ok: false, failure: "not_this_setup" });
     expect(made.did).toEqual([]);
   });
 
@@ -262,17 +311,19 @@ describe("Computer, what it does for its own page", () => {
       ok: true,
     });
     expect(made.did).toEqual(["dialog on page for SVA", "chosen", "add SVA /Users/ann/game"]);
-    made.answers.add = { ok: false, message: "the folder must not be your home folder itself" };
+    made.answers.add = { ok: false, code: 1, words: "the folder must not be your home folder itself" };
     expect(await made.computer.handle(A, "page", { kind: "pickFolder", workspace: "id-acme", project: "SVA" })).toEqual(
-      {
-        ok: false,
-        message: "the folder must not be your home folder itself",
-      },
+      { ok: false, failure: "folder", words: "the folder must not be your home folder itself" },
+    );
+    // Not a refusal of the folder (the command could not run): no words of it.
+    made.answers.add = { ok: false, code: null, words: "spawn /Applications/Quadit.app/quadit ENOENT" };
+    expect(await made.computer.handle(A, "page", { kind: "pickFolder", workspace: "id-acme", project: "SVA" })).toEqual(
+      { ok: false, failure: "failed" },
     );
     // Cancelled: nothing is tied.
     made.answers.folder = null;
     await made.computer.handle(A, "page", { kind: "pickFolder", workspace: "id-acme", project: "SVA" });
-    expect(made.did.filter((step) => step.startsWith("add"))).toHaveLength(2);
+    expect(made.did.filter((step) => step.startsWith("add"))).toHaveLength(3);
   });
 
   it("removes a folder by its project, turns the agents on and off, forgets, here only when asked, and shows the log", async () => {
@@ -300,14 +351,42 @@ describe("Computer, what it does for its own page", () => {
     const made = setUp(setupFor(A.origin, "acme", "Acme"));
     const first = await made.computer.handle(A, "page", { kind: "status", workspace: "id-acme", probe: true });
     expect(made.did).toEqual(["probe"]);
-    made.setStatus(new Error("quadit is busy"));
-    expect(await made.computer.handle(A, "page", { kind: "status", workspace: "id-acme" })).toEqual(first);
+    made.setStatus(new Error("quadit is busy in /Users/ann"));
+    // Kept, and said to be.
+    expect(await made.computer.handle(A, "page", { kind: "status", workspace: "id-acme" })).toEqual({
+      ...first,
+      kept: true,
+    });
+    // A change never acts on a kept word: it fails.
+    expect(await made.computer.handle(A, "page", { kind: "turnOff", workspace: "id-acme" })).toEqual({
+      ok: false,
+      failure: "failed",
+    });
+    expect(made.did).toEqual(["probe"]);
     const fresh = setUp(null);
-    fresh.setStatus(new Error("quadit is busy"));
+    fresh.setStatus(new Error("quadit is busy in /Users/ann"));
     expect(await fresh.computer.handle(A, "page", { kind: "status", workspace: "id-acme" })).toEqual({
       ok: false,
-      message: "quadit is busy",
+      failure: "failed",
     });
+  });
+
+  it("names why a removal was not done, by the command's exit, and no more", async () => {
+    const made = setUp(setupFor(A.origin, "acme", "Acme"));
+    const forget = { kind: "forget", workspace: "id-acme" } as const;
+    made.answers.forget = { ok: false, code: 5, words: "a.example cannot be reached: nothing was removed" };
+    expect(await made.computer.handle(A, "page", forget)).toEqual({ ok: false, failure: "unreachable" });
+    made.answers.forget = { ok: false, code: 3, words: "a runner serves this computer (pid 4242)" };
+    expect(await made.computer.handle(A, "page", forget)).toEqual({ ok: false, failure: "serving" });
+    made.answers.forget = { ok: false, code: 1, words: "SVA-1 is open here in /Users/ann/game" };
+    made.setStatus(
+      detail(setupFor(A.origin, "acme", "Acme"), {
+        runs: [{ run: "u1", task: "SVA-1", agent: "", state: "working", words: "", since: "", folder: "" }],
+      }),
+    );
+    expect(await made.computer.handle(A, "page", forget)).toEqual({ ok: false, failure: "open_runs" });
+    made.setStatus(detail(setupFor(A.origin, "acme", "Acme")));
+    expect(await made.computer.handle(A, "page", forget)).toEqual({ ok: false, failure: "failed" });
   });
 
   it("carries out changes one at a time", async () => {

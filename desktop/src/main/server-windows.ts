@@ -195,9 +195,10 @@ export class ServerWindows {
     // Answered for the server whose own page asks, whatever the page says.
     ipcMain.handle(BRIDGE_COMPUTER, (event, raw: unknown): Promise<ComputerAnswer> | ComputerAnswer => {
       const server = this.bridgeSender(event);
-      if (!server) return { ok: false, message: "Only a server's own page asks about this computer." };
+      // Only a server's own page asks about this computer.
+      if (!server) return { ok: false, failure: "not_this_setup" };
       const request = computerRequestOf(raw);
-      if (!request) return { ok: false, message: "The app does not understand this request." };
+      if (!request) return { ok: false, failure: "failed" };
       return setup.computer(server, event.sender, request);
     });
     // Asked by the preload at every page load, synchronously: the origin whose pages get the bridge in this window.

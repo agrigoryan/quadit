@@ -32,16 +32,21 @@
 //     SERVER run agents on this computer?". The answer is remembered per
 //     server and workspace.
 //   - Each folder is chosen in the system's folder dialog, never named by
-//     the page; the quadit command holds it to its rules and its refusal
-//     comes back as it said it.
+//     the page; the quadit command holds it to its rules. Its refusal is
+//     the one sentence of the command's own a page is given (its tokens
+//     blanked), and only a page of the workspace the computer is set up for.
+//   - A page is told the computer in a shape made for it (ComputerView):
+//     labels, states, counts, fixed reasons (ComputerFailure,
+//     ComputerTrouble). No local path, log line or other text of the
+//     quadit command crosses.
 //   - The computer's token, made by the page, goes to the quadit command's
 //     standard input and nowhere else: it is not kept, logged or shown.
 //   - Requests that change the computer are carried out one at a time.
 
 import type { Runner } from "@/main/runner";
-import type { Done, RunnerCli } from "@/main/runner-cli";
+import type { ComputerDetail, Done, RunnerCli } from "@/main/runner-cli";
 import type { Settings } from "@/main/settings";
-import type { ComputerAnswer, ComputerDetail, ComputerRequest, ComputerStatus } from "@/shared/bridge";
+import type { ComputerAnswer, ComputerFailure, ComputerRequest, ComputerStatus, ComputerView } from "@/shared/bridge";
 
 /** The app's own question, in a dialog over the asking page's window: whether the person agrees. */
 export interface Question {
@@ -77,21 +82,21 @@ type Place = "none" | "here" | "workspace" | "server";
 export class Computer<Page> {
   /** The changes under way, one after the other. */
   private changing: Promise<unknown> = Promise.resolve();
-  /** The last status the quadit command gave: kept for when it cannot give one. */
+  /** The last status the quadit command gave: kept for a status asked when it cannot give one, and said to be kept. */
   private lastGood: ComputerDetail | null = null;
 
   constructor(private parts: ComputerParts<Page>) {}
 
-  /** Answers `request`, which `page` of `server` made. Never throws: what goes wrong is a refusal, in a sentence. */
+  /** Answers `request`, which `page` of `server` made. Never throws: what goes wrong is a failure of a fixed kind. */
   async handle(server: AskingServer, page: Page, request: ComputerRequest): Promise<ComputerAnswer> {
-    if (!this.parts.cli.available) return refused("This copy of the app carries no quadit command to run agents with.");
+    if (!this.parts.cli.available) return failed("unavailable");
     try {
       if (request.kind === "status") return await this.answer(server, request.workspace, request.probe === true);
       const change = this.changing.then(() => this.change(server, page, request));
       this.changing = change.catch(() => {});
       return await change;
-    } catch (err) {
-      return refused(err instanceof Error ? err.message : String(err));
+    } catch {
+      return failed("failed");
     }
   }
 
@@ -105,7 +110,7 @@ export class Computer<Page> {
     const { place, detail } = await this.where(server, workspace);
     if (request.kind === "setUp") {
       const removed = place === "here" && runner.view().state === "removed";
-      if (place === "here" && !removed) return refused("This computer runs agents for this workspace already.");
+      if (place === "here" && !removed) return failed("not_this_setup");
       const key = `${server.origin} ${workspace}`;
       const moving = place === "workspace" || place === "server";
       const from = detail.setup;
@@ -124,39 +129,44 @@ export class Computer<Page> {
               detail: "They run as you, in the folders you choose.",
               agree: "Allow",
             }));
-      if (!agreed) return refused("Not allowed on this computer.");
+      if (!agreed) return failed("refused");
       const allowed = settings.get().agentsAllowed;
       if (!allowed.includes(key)) settings.change({ agentsAllowed: [...allowed, key] });
       const { computer, name, token } = request;
-      return this.after(
-        await runner.setUp(
-          server.origin,
-          request.slug,
-          { computer, name, token },
-          {
-            forgetFirst: moving ? "everywhere" : removed ? "here" : "no",
-          },
-        ),
-        server,
-        workspace,
+      const done = await runner.setUp(
+        server.origin,
+        request.slug,
+        { computer, name, token },
+        { forgetFirst: moving ? "everywhere" : removed ? "here" : "no" },
       );
+      return done.ok ? this.answer(server, workspace) : failed(joinFailure(done));
     }
-    if (place !== "here") return refused(notHere[place]);
+    if (place !== "here") return failed("not_this_setup");
     switch (request.kind) {
       case "pickFolder": {
         const folder = await this.parts.pickFolder(page, request.project);
-        return this.after(folder === null ? { ok: true } : await cli.add(request.project, folder), server, workspace);
+        if (folder === null) break;
+        const done = await cli.add(request.project, folder);
+        // The command's own sentence for the folder: this page's workspace's, about a folder the person chose.
+        if (!done.ok) return done.code === 1 ? failed("folder", done.words) : failed("failed");
+        break;
       }
-      case "removeFolder":
-        return this.after(await cli.remove(request.project_id), server, workspace);
+      case "removeFolder": {
+        const done = await cli.remove(request.project_id);
+        if (!done.ok) return failed("failed");
+        break;
+      }
       case "turnOn":
         runner.turnOn();
         break;
       case "turnOff":
         await runner.turnOff();
         break;
-      case "forget":
-        return this.after(await runner.forget({ local: request.local === true }), server, workspace);
+      case "forget": {
+        const done = await runner.forget({ local: request.local === true });
+        if (!done.ok) return failed(await this.forgetFailure(done));
+        break;
+      }
       case "showLog":
         this.parts.showLog();
         break;
@@ -164,14 +174,22 @@ export class Computer<Page> {
     return this.answer(server, workspace);
   }
 
-  /** The answer after a change that was `done`: the computer as it stands now, or the refusal in the command's words. */
-  private async after(done: Done, server: AskingServer, workspace: string): Promise<ComputerAnswer> {
-    return done.ok ? this.answer(server, workspace) : refused(done.message);
+  /** Why a forget was not done: exit 5, its server could not be reached; 3, a runner serves; 1 with runs open here, those. */
+  private async forgetFailure(done: Extract<Done, { ok: false }>): Promise<ComputerFailure> {
+    if (done.code === 5) return "unreachable";
+    if (done.code === 3) return "serving";
+    if (done.code !== 1) return "failed";
+    try {
+      const { runs } = await this.parts.cli.status();
+      return runs.some((run) => run.state === "working" || run.state === "waiting") ? "open_runs" : "failed";
+    } catch {
+      return "failed";
+    }
   }
 
   /** This computer as the page of `server` showing `workspace` may see it. */
   private async answer(server: AskingServer, workspace: string, probe = false): Promise<ComputerAnswer> {
-    const { place, detail } = await this.where(server, workspace, probe);
+    const { place, detail, kept } = await this.where(server, workspace, probe, true);
     const name = this.parts.hostName();
     const status: ComputerStatus =
       place === "here"
@@ -179,44 +197,87 @@ export class Computer<Page> {
         : place === "workspace"
           ? { for: "workspace", workspace: detail.setup?.workspace.name ?? "", name }
           : { for: place, name };
-    return { ok: true, status };
+    return { ok: true, status, kept };
   }
 
   private here(detail: ComputerDetail): ComputerStatus {
-    const { state, reason, log } = this.parts.runner.view();
+    const { state, trouble } = this.parts.runner.view();
+    const view = viewOf(detail);
     // Off in the app, while a runner serves it: one started in a terminal.
-    return { for: "here", state: state === "off" && detail.serving ? "elsewhere" : state, detail, reason, log };
+    if (state === "off" && detail.serving) return { for: "here", state: "elsewhere", view };
+    return trouble ? { for: "here", state, trouble, view } : { for: "here", state, view };
   }
 
-  /** Where the computer is set up, for `server` and `workspace` (its id), and what the quadit command says of it (its last good word when it cannot say). */
+  /**
+   * Where the computer is set up, for `server` and `workspace` (its id),
+   * and what the quadit command says of it. A change asks it just then and
+   * fails when it cannot say; a status (`mayKeep`) is answered with its last
+   * good word then, said to be kept.
+   */
   private async where(
     server: AskingServer,
     workspace: string,
     probe = false,
-  ): Promise<{ place: Place; detail: ComputerDetail }> {
+    mayKeep = false,
+  ): Promise<{ place: Place; detail: ComputerDetail; kept: boolean }> {
     let detail: ComputerDetail;
+    let kept = false;
     try {
       detail = await this.parts.cli.status({ probe });
       this.lastGood = detail;
     } catch (err) {
-      if (!this.lastGood) throw err;
+      if (!mayKeep || !this.lastGood) throw err;
       detail = this.lastGood;
+      kept = true;
     }
     const { setup } = detail;
-    if (!setup) return { place: "none", detail };
-    if (originOf(setup.server) !== server.origin) return { place: "server", detail };
-    return { place: setup.workspace.id === workspace ? "here" : "workspace", detail };
+    if (!setup) return { place: "none", detail, kept };
+    if (originOf(setup.server) !== server.origin) return { place: "server", detail, kept };
+    return { place: setup.workspace.id === workspace ? "here" : "workspace", detail, kept };
   }
 }
 
-const notHere: Record<Exclude<Place, "here">, string> = {
-  none: "This computer is not set up to run agents.",
-  workspace: "This computer runs agents for another workspace.",
-  server: "This computer runs agents for another server.",
-};
+/**
+ * What a page of the computer's own workspace is told of it: what the
+ * server knows already (its labels, the computer's name), states and
+ * counts. No path, no words of the quadit command; runs only while they
+ * work or wait (ended and closed ones are not listed among them).
+ */
+export function viewOf(detail: ComputerDetail): ComputerView {
+  return {
+    computer: { id: detail.setup?.computer.id ?? "", name: detail.setup?.computer.name ?? "" },
+    serving: detail.serving,
+    folders: detail.folders.map(({ project_id, project, label, tied }) => ({ project_id, project, label, tied })),
+    programs: detail.programs.flatMap((p) =>
+      p.program === "claude" || p.program === "codex"
+        ? [
+            {
+              program: p.program,
+              found: p.found,
+              version: p.version,
+              signed_in: p.signed_in,
+              sign_in: p.sign_in === "subscription" || p.sign_in === "api_key" ? p.sign_in : "unknown",
+              checked: !!p.probed_at,
+            },
+          ]
+        : [],
+    ),
+    runs: detail.runs.flatMap(({ task, agent, state }) =>
+      state === "working" || state === "waiting" ? [{ task, agent, state }] : [],
+    ),
+    closed: detail.closed.flatMap(({ folder, task, why }) =>
+      why === "stuck" || why === "cannot_tell" || why === "busy" ? [{ folder, task, why }] : [],
+    ),
+  };
+}
 
-function refused(message: string): ComputerAnswer {
-  return { ok: false, message };
+/** Why a setup was not done: exit 3, a runner serves this computer; anything else, failed. */
+function joinFailure(done: Extract<Done, { ok: false }>): ComputerFailure {
+  return done.code === 3 ? "serving" : "failed";
+}
+
+function failed(failure: ComputerFailure, words?: string): ComputerAnswer {
+  return words === undefined ? { ok: false, failure } : { ok: false, failure, words };
 }
 
 /** The origin of a server's address as a setup keeps it; "" for one that is not an address. */

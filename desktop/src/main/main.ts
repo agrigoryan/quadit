@@ -21,6 +21,7 @@ import { app, BrowserWindow, dialog, Menu, net, powerMonitor, shell, type WebCon
 import { accountName } from "@/main/account-name";
 import { AppPages } from "@/main/app-pages";
 import { Capture } from "@/main/capture";
+import { appendLogLine } from "@/main/child-log";
 import { Computer } from "@/main/computer";
 import { systemClock } from "@/main/child-process";
 import { deepLinkInArgs, parseDeepLink, SCHEME } from "@/main/deep-link";
@@ -141,7 +142,14 @@ function start() {
     runToEnd,
     spawn: (binary, args, options) => spawn(binary, args, options),
   });
-  const runner = new Runner({ cli, logFile: join(dataDir, "runner.log"), settings, clock: systemClock });
+  const runnerLog = join(dataDir, "runner.log");
+  const runner = new Runner({
+    cli,
+    logFile: runnerLog,
+    say: (line) => appendLogLine(runnerLog, line),
+    settings,
+    clock: systemClock,
+  });
   const computer = new Computer<WebContents>({
     cli,
     runner,
@@ -169,7 +177,7 @@ function start() {
       const picked = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
       return picked.canceled ? null : (picked.filePaths[0] ?? null);
     },
-    showLog: () => shell.showItemInFolder(join(dataDir, "runner.log")),
+    showLog: () => shell.showItemInFolder(runnerLog),
     hostName: () => hostname().replace(/\.local$/, ""),
   });
   const loginItem = loginItemOf(app, process.platform, app.isPackaged);

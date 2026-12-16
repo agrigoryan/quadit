@@ -4,7 +4,7 @@
 // when it has grown past a few megabytes, keeping the one before it beside
 // as FILE.1. When the program fails, its last lines say why.
 
-import { closeSync, mkdirSync, openSync, readSync, renameSync, statSync, writeSync } from "node:fs";
+import { appendFileSync, closeSync, mkdirSync, openSync, readSync, renameSync, statSync, writeSync } from "node:fs";
 import { dirname } from "node:path";
 
 const LOG_LIMIT_BYTES = 5 * 1024 * 1024;
@@ -18,6 +18,16 @@ export function openLog(file: string): number {
   const fd = openSync(file, "a", 0o600);
   writeSync(fd, `Started by the Quadit app at ${new Date().toISOString()}\n`);
   return fd;
+}
+
+/** Appends a line of the app's own to `file` (what went wrong, in its words); nothing when it cannot be written. */
+export function appendLogLine(file: string, line: string) {
+  try {
+    mkdirSync(dirname(file), { recursive: true });
+    appendFileSync(file, `${new Date().toISOString()} ${line}\n`, { mode: 0o600 });
+  } catch {
+    // The log is for looking at; the app goes on without it.
+  }
 }
 
 /** The last lines of `file` that say something; none when it cannot be read. */

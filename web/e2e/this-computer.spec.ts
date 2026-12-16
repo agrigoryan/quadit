@@ -5,14 +5,14 @@
 // it loads, which answers as the app would and keeps what it was asked.
 
 import type { Page } from "@playwright/test";
-import type { ComputerAnswer, ComputerDetail, ComputerRequest, ComputerStatus } from "../src/types/desktop";
+import type { ComputerAnswer, ComputerRequest, ComputerStatus, ComputerView } from "../src/types/desktop";
 import { expect, test } from "./quadit";
 import { currentRun, fromOwnPage, WORKSPACE } from "./run";
 
 /** What the stand-in app keeps: what it was asked, and the computer it is set up as (none at first). */
 interface StandIn {
   asked: ComputerRequest[];
-  detail: ComputerDetail | null;
+  view: ComputerView | null;
 }
 
 declare global {
@@ -24,28 +24,21 @@ declare global {
 /** Puts the stand-in app's bridge on the page before it loads. */
 async function inTheApp(page: Page) {
   await page.addInitScript(() => {
-    const standIn: StandIn = { asked: [], detail: null };
+    const standIn: StandIn = { asked: [], view: null };
     window.computerStandIn = standIn;
     const status = (): ComputerStatus =>
-      standIn.detail
-        ? { for: "here", state: "serving", detail: standIn.detail, reason: "", log: [] }
-        : { for: "none", name: "Studio" };
+      standIn.view ? { for: "here", state: "serving", view: standIn.view } : { for: "none", name: "Studio" };
     window.quaditDesktop = {
       version: "0.1.0",
       notify: () => {},
       setBadge: () => {},
       computer: (request: ComputerRequest): Promise<ComputerAnswer> => {
         standIn.asked.push(request);
-        const detail = standIn.detail;
+        const view = standIn.view;
         switch (request.kind) {
           case "setUp":
-            standIn.detail = {
-              version: "0.1.0",
-              setup: {
-                server: location.origin,
-                workspace: { id: request.workspace, slug: request.slug, name: request.workspaceName },
-                computer: { id: request.computer, name: request.name },
-              },
+            standIn.view = {
+              computer: { id: request.computer, name: request.name },
               serving: true,
               folders: [],
               programs: [
@@ -55,29 +48,22 @@ async function inTheApp(page: Page) {
                   version: "2.1",
                   signed_in: true,
                   sign_in: "subscription",
-                  probed_at: "now",
+                  checked: true,
                 },
-                { program: "codex", found: false, version: "", signed_in: false, sign_in: "unknown", probed_at: "now" },
+                { program: "codex", found: false, version: "", signed_in: false, sign_in: "unknown", checked: true },
               ],
               runs: [],
               closed: [],
             };
             break;
           case "pickFolder":
-            if (detail)
-              detail.folders.push({
-                project_id: "",
-                project: request.project,
-                path: "/Users/ann/game",
-                label: "~/game",
-                tied: true,
-              });
+            view?.folders.push({ project_id: "", project: request.project, label: "~/game", tied: true });
             break;
           case "forget":
-            standIn.detail = null;
+            standIn.view = null;
             break;
         }
-        return Promise.resolve({ ok: true, status: status() });
+        return Promise.resolve({ ok: true, status: status(), kept: false });
       },
     };
   });

@@ -95,7 +95,7 @@ if (typeof origin === "string" && origin && window.location.origin === origin) {
     },
     async computer(request: unknown): Promise<ComputerAnswer> {
       const kept = computerRequestOf(request);
-      if (!kept) return { ok: false, message: "The app does not understand this request." };
+      if (!kept) return { ok: false, failure: "failed" };
       return (await ipcRenderer.invoke(BRIDGE_COMPUTER, kept)) as ComputerAnswer;
     },
   };

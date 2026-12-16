@@ -50,7 +50,22 @@ export const computerStrings = {
   "thisComputer.elsewhere":
     "quadit runner serve runs in a terminal on this computer, and serves it. Stop it there and Quadit takes over.",
   "thisComputer.removed": "This computer was removed from the workspace. Set it up again to run agents here.",
-  "thisComputer.failed": "Agents on this computer stopped. {reason}",
+  "thisComputer.failed": "Agents on this computer stopped.",
+  "thisComputer.trouble.could_not_start": "Agents on this computer stopped: the app could not start them.",
+  "thisComputer.trouble.stopped": "Agents on this computer stopped on their own, again and again.",
+  "thisComputer.trouble.run_wrongly": "Agents on this computer stopped: this copy of the app started them wrongly.",
+  "thisComputer.kept":
+    "Could not check this computer just now. This is what it said last; nothing can be changed until it answers.",
+  "thisComputer.failure.unavailable": "This copy of the app cannot run agents.",
+  "thisComputer.failure.unreachable": "The server could not be reached. Nothing was removed.",
+  "thisComputer.failure.serving": "A runner started in a terminal serves this computer. Stop it there, then try again.",
+  "thisComputer.failure.open_runs": "Agents still have runs open on this computer. Let them end, then try again.",
+  "thisComputer.failure.refused": "Not allowed on this computer.",
+  "thisComputer.failure.not_this_setup": "This computer is not set up for this workspace any more.",
+  "thisComputer.failure.folder": "That folder cannot be used: {words}",
+  "thisComputer.failure.old_removed":
+    "The setup this computer had was removed, but setting it up for this workspace failed. Set it up again.",
+  "thisComputer.failure.failed": "That did not work. The log on this computer says more.",
   "thisComputer.otherWorkspace":
     "This computer runs agents for {workspace}. Move it here to run this workspace's agents instead.",
   "thisComputer.otherServer":
@@ -85,5 +100,9 @@ export const computerStrings = {
   "thisComputer.removeFolder": "Remove",
   "thisComputer.runs": "Working now",
   "thisComputer.noRuns": "Nothing right now.",
-  "thisComputer.closed": "Closed: {folder}. {words}",
+  "thisComputer.closed.stuck": "{folder}: closed. Something an agent started may still run there.",
+  "thisComputer.closed.cannot_tell": "{folder}: closed. What became of an agent's run there cannot be told.",
+  "thisComputer.closed.busy": "{folder}: waiting for an earlier run's program to end.",
+  "thisComputer.runState.working": "working",
+  "thisComputer.runState.waiting": "waiting",
 };
