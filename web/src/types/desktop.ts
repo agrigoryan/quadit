@@ -139,7 +139,7 @@ export type ComputerStatus =
 
 /**
  * What a server's page asks of the app about this computer, for its
- * workspace (`workspace`, its slug). The app does what needs the computer;
+ * workspace (`workspace`, its id: the setup is matched by it). The app does what needs the computer;
  * the page what needs the person's sign-in (making the computer on the
  * server, pausing it).
  */
@@ -151,7 +151,16 @@ export type ComputerRequest =
    * after the person allowed it in the app's own question; its token goes
    * to the quadit command's standard input and is kept nowhere.
    */
-  | { kind: "setUp"; workspace: string; workspaceName: string; computer: string; name: string; token: string }
+  | {
+      kind: "setUp";
+      workspace: string;
+      /** The workspace's slug, which the quadit command sets the computer up with. */
+      slug: string;
+      workspaceName: string;
+      computer: string;
+      name: string;
+      token: string;
+    }
   | { kind: "pickFolder"; workspace: string; project: string }
   | { kind: "removeFolder"; workspace: string; project_id: string }
   | { kind: "turnOn"; workspace: string }

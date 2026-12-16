@@ -43,7 +43,7 @@ async function inTheApp(page: Page) {
               version: "0.1.0",
               setup: {
                 server: location.origin,
-                workspace: { id: "w", slug: request.workspace, name: request.workspaceName },
+                workspace: { id: request.workspace, slug: request.slug, name: request.workspaceName },
                 computer: { id: request.computer, name: request.name },
               },
               serving: true,
@@ -101,7 +101,7 @@ test("the card sets this computer up, ties a folder and removes it, and the toke
   // Its workspace by slug and by name (another test may rename the workspace meanwhile).
   expect(setUp).toMatchObject({
     kind: "setUp",
-    workspace: WORKSPACE.slug,
+    slug: WORKSPACE.slug,
     workspaceName: expect.any(String),
     name: "Studio",
   });
@@ -116,9 +116,8 @@ test("the card sets this computer up, ties a folder and removes it, and the toke
   const line = card.getByRole("listitem").filter({ hasText: project.key });
   await line.getByRole("button", { name: "Choose folder" }).click();
   await expect(line.getByText("~/game")).toBeVisible();
-  expect(await page.evaluate(() => window.computerStandIn.asked.at(-1))).toEqual({
+  expect(await page.evaluate(() => window.computerStandIn.asked.at(-1))).toMatchObject({
     kind: "pickFolder",
-    workspace: WORKSPACE.slug,
     project: project.key,
   });
 

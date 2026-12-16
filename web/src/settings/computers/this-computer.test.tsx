@@ -151,7 +151,8 @@ describe("Agents on this computer", () => {
     await waitFor(() => expect(made).toBe(true));
     expect(asked.find((r) => r.kind === "setUp")).toEqual({
       kind: "setUp",
-      workspace: "acme",
+      workspace: "w",
+      slug: "acme",
       workspaceName: "Acme",
       computer: "r9",
       name: "Studio",
@@ -187,7 +188,7 @@ describe("Agents on this computer", () => {
     expect(it.getByText("SVA-12 · @coder · working")).toBeTruthy();
     // The project with no folder yet.
     fireEvent.click(it.getByRole("button", { name: "Choose folder" }));
-    await waitFor(() => expect(asked.at(-1)).toEqual({ kind: "pickFolder", workspace: "acme", project: "WEB" }));
+    await waitFor(() => expect(asked.at(-1)).toEqual({ kind: "pickFolder", workspace: "w", project: "WEB" }));
     fireEvent.click(it.getByRole("button", { name: "Pause" }));
     await waitFor(() => expect(server.requests).toContain("PATCH /api/v1/w/acme/runners/r1"));
     fireEvent.click(it.getByRole("button", { name: "Turn off" }));
@@ -305,7 +306,7 @@ describe("Agents on this computer", () => {
     fireEvent.click(dialog.getByRole("button", { name: "Remove" }));
     expect(await dialog.findByText("the server cannot be reached; nothing was removed")).toBeTruthy();
     fireEvent.click(dialog.getByRole("button", { name: "Remove from this computer only" }));
-    await waitFor(() => expect(asked.at(-1)).toEqual({ kind: "forget", workspace: "acme", local: true }));
+    await waitFor(() => expect(asked.at(-1)).toEqual({ kind: "forget", workspace: "w", local: true }));
   });
 
   it("a member who may only read sees it, and no way to change it", async () => {

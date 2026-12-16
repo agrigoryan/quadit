@@ -103,9 +103,10 @@ function setUp(setup: ComputerDetail["setup"] = null) {
   };
 }
 
-const setUpRequest = (workspace = "acme", workspaceName = "Acme"): ComputerRequest => ({
+const setUpRequest = (slug = "acme", workspaceName = "Acme"): ComputerRequest => ({
   kind: "setUp",
-  workspace,
+  workspace: `id-${slug}`,
+  slug,
   workspaceName,
   computer: "r9",
   name: "Studio",
@@ -116,7 +117,7 @@ describe("Computer, the per-server rule", () => {
   it("tells the page of the server and workspace it is set up for all of it", async () => {
     const { computer, setView } = setUp(setupFor(A.origin, "acme", "Acme"));
     setView({ state: "serving" });
-    expect(await computer.handle(A, "page", { kind: "status", workspace: "acme" })).toEqual({
+    expect(await computer.handle(A, "page", { kind: "status", workspace: "id-acme" })).toEqual({
       ok: true,
       status: {
         for: "here",
@@ -130,11 +131,11 @@ describe("Computer, the per-server rule", () => {
 
   it("tells a page of another workspace of that server only that workspace's name, and one of another server nothing", async () => {
     const { computer } = setUp(setupFor(A.origin, "acme", "Acme"));
-    expect(await computer.handle(A, "page", { kind: "status", workspace: "games" })).toEqual({
+    expect(await computer.handle(A, "page", { kind: "status", workspace: "id-games" })).toEqual({
       ok: true,
       status: { for: "workspace", workspace: "Acme", name: "Studio" },
     });
-    const other = await computer.handle(B, "page", { kind: "status", workspace: "acme" });
+    const other = await computer.handle(B, "page", { kind: "status", workspace: "id-acme" });
     expect(other).toEqual({ ok: true, status: { for: "server", name: "Studio" } });
     // Not its server's address, its workspace, its folders or its programs.
     for (const secret of ["a.example", "Acme", "~/game", "claude"]) expect(JSON.stringify(other)).not.toContain(secret);
@@ -143,19 +144,19 @@ describe("Computer, the per-server rule", () => {
   it("lets no page of another server or workspace change the computer: nothing is run", async () => {
     const { computer, did } = setUp(setupFor(A.origin, "acme", "Acme"));
     const changes: ComputerRequest[] = [
-      { kind: "pickFolder", workspace: "acme", project: "SVA" },
-      { kind: "removeFolder", workspace: "acme", project_id: "p1" },
-      { kind: "turnOn", workspace: "acme" },
-      { kind: "turnOff", workspace: "acme" },
-      { kind: "forget", workspace: "acme" },
-      { kind: "showLog", workspace: "acme" },
+      { kind: "pickFolder", workspace: "id-acme", project: "SVA" },
+      { kind: "removeFolder", workspace: "id-acme", project_id: "p1" },
+      { kind: "turnOn", workspace: "id-acme" },
+      { kind: "turnOff", workspace: "id-acme" },
+      { kind: "forget", workspace: "id-acme" },
+      { kind: "showLog", workspace: "id-acme" },
     ];
     for (const request of changes) {
       expect(await computer.handle(B, "page", request)).toEqual({
         ok: false,
         message: "This computer runs agents for another server.",
       });
-      expect(await computer.handle(A, "page", { ...request, workspace: "games" })).toEqual({
+      expect(await computer.handle(A, "page", { ...request, workspace: "id-games" })).toEqual({
         ok: false,
         message: "This computer runs agents for another workspace.",
       });
@@ -163,13 +164,22 @@ describe("Computer, the per-server rule", () => {
     expect(did).toEqual([]);
   });
 
+  it("matches the workspace by its id: a page naming the slug in its place is another workspace's", async () => {
+    const { computer, did } = setUp(setupFor(A.origin, "acme", "Acme"));
+    expect(await computer.handle(A, "page", { kind: "status", workspace: "acme" })).toMatchObject({
+      status: { for: "workspace" },
+    });
+    expect(await computer.handle(A, "page", { kind: "forget", workspace: "acme" })).toMatchObject({ ok: false });
+    expect(did).toEqual([]);
+  });
+
   it("is not set up for anyone before it is set up: a page learns only the name it would get", async () => {
     const { computer } = setUp(null);
-    expect(await computer.handle(A, "page", { kind: "status", workspace: "acme" })).toEqual({
+    expect(await computer.handle(A, "page", { kind: "status", workspace: "id-acme" })).toEqual({
       ok: true,
       status: { for: "none", name: "Studio" },
     });
-    expect(await computer.handle(A, "page", { kind: "turnOn", workspace: "acme" })).toEqual({
+    expect(await computer.handle(A, "page", { kind: "turnOn", workspace: "id-acme" })).toEqual({
       ok: false,
       message: "This computer is not set up to run agents.",
     });
@@ -189,7 +199,7 @@ describe("Computer, the app's own question", () => {
       },
     ]);
     expect(made.did).toEqual(["asked on page-1", `setUp ${A.origin} acme r9 Studio forget:no`]);
-    expect(made.settings().agentsAllowed).toEqual([`${A.origin} acme`]);
+    expect(made.settings().agentsAllowed).toEqual([`${A.origin} id-acme`]);
 
     // Removed on the server, set up again: forgotten here first, and not asked again.
     made.setView({ state: "removed" });
@@ -211,7 +221,7 @@ describe("Computer, the app's own question", () => {
   it("moves a computer of another server or workspace only when the person agrees, in a question naming both, forgetting it there first", async () => {
     const made = setUp(setupFor(A.origin, "acme", "Acme"));
     // Allowed before: moving asks all the same.
-    made.settings().agentsAllowed.push(`${B.origin} games`);
+    made.settings().agentsAllowed.push(`${B.origin} id-games`);
     await made.computer.handle(B, "page", setUpRequest("games", "Games"));
     expect(made.questions).toEqual([
       {
@@ -247,30 +257,32 @@ describe("Computer, what it does for its own page", () => {
   it("ties a folder chosen in the system's dialog, and gives the command's refusal as it said it", async () => {
     const made = setUp(setupFor(A.origin, "acme", "Acme"));
     expect(
-      await made.computer.handle(A, "page", { kind: "pickFolder", workspace: "acme", project: "SVA" }),
+      await made.computer.handle(A, "page", { kind: "pickFolder", workspace: "id-acme", project: "SVA" }),
     ).toMatchObject({
       ok: true,
     });
     expect(made.did).toEqual(["dialog on page for SVA", "chosen", "add SVA /Users/ann/game"]);
     made.answers.add = { ok: false, message: "the folder must not be your home folder itself" };
-    expect(await made.computer.handle(A, "page", { kind: "pickFolder", workspace: "acme", project: "SVA" })).toEqual({
-      ok: false,
-      message: "the folder must not be your home folder itself",
-    });
+    expect(await made.computer.handle(A, "page", { kind: "pickFolder", workspace: "id-acme", project: "SVA" })).toEqual(
+      {
+        ok: false,
+        message: "the folder must not be your home folder itself",
+      },
+    );
     // Cancelled: nothing is tied.
     made.answers.folder = null;
-    await made.computer.handle(A, "page", { kind: "pickFolder", workspace: "acme", project: "SVA" });
+    await made.computer.handle(A, "page", { kind: "pickFolder", workspace: "id-acme", project: "SVA" });
     expect(made.did.filter((step) => step.startsWith("add"))).toHaveLength(2);
   });
 
   it("removes a folder by its project, turns the agents on and off, forgets, here only when asked, and shows the log", async () => {
     const made = setUp(setupFor(A.origin, "acme", "Acme"));
     for (const request of [
-      { kind: "removeFolder", workspace: "acme", project_id: "p1" },
-      { kind: "turnOn", workspace: "acme" },
-      { kind: "turnOff", workspace: "acme" },
-      { kind: "forget", workspace: "acme", local: true },
-      { kind: "showLog", workspace: "acme" },
+      { kind: "removeFolder", workspace: "id-acme", project_id: "p1" },
+      { kind: "turnOn", workspace: "id-acme" },
+      { kind: "turnOff", workspace: "id-acme" },
+      { kind: "forget", workspace: "id-acme", local: true },
+      { kind: "showLog", workspace: "id-acme" },
     ] as ComputerRequest[])
       await made.computer.handle(A, "page", request);
     expect(made.did).toEqual(["remove p1", "turnOn", "turnOff", "forget --local", "showLog"]);
@@ -279,20 +291,20 @@ describe("Computer, what it does for its own page", () => {
   it("says a computer the app does not serve, while a runner does, is served elsewhere (a terminal)", async () => {
     const made = setUp(setupFor(A.origin, "acme", "Acme"));
     made.setStatus(detail(setupFor(A.origin, "acme", "Acme"), { serving: true }));
-    expect(await made.computer.handle(A, "page", { kind: "status", workspace: "acme" })).toMatchObject({
+    expect(await made.computer.handle(A, "page", { kind: "status", workspace: "id-acme" })).toMatchObject({
       status: { for: "here", state: "elsewhere" },
     });
   });
 
   it("probes the programs only when asked, and keeps its last good word when the command cannot say", async () => {
     const made = setUp(setupFor(A.origin, "acme", "Acme"));
-    const first = await made.computer.handle(A, "page", { kind: "status", workspace: "acme", probe: true });
+    const first = await made.computer.handle(A, "page", { kind: "status", workspace: "id-acme", probe: true });
     expect(made.did).toEqual(["probe"]);
     made.setStatus(new Error("quadit is busy"));
-    expect(await made.computer.handle(A, "page", { kind: "status", workspace: "acme" })).toEqual(first);
+    expect(await made.computer.handle(A, "page", { kind: "status", workspace: "id-acme" })).toEqual(first);
     const fresh = setUp(null);
     fresh.setStatus(new Error("quadit is busy"));
-    expect(await fresh.computer.handle(A, "page", { kind: "status", workspace: "acme" })).toEqual({
+    expect(await fresh.computer.handle(A, "page", { kind: "status", workspace: "id-acme" })).toEqual({
       ok: false,
       message: "quadit is busy",
     });
@@ -304,8 +316,8 @@ describe("Computer, what it does for its own page", () => {
     made.answers.choosing = new Promise<void>((done) => (choose = done));
     made.answers.folder = null;
     // The first waits in its dialog; the second waits its turn.
-    const first = made.computer.handle(A, "page", { kind: "pickFolder", workspace: "acme", project: "SVA" });
-    const second = made.computer.handle(A, "page", { kind: "turnOn", workspace: "acme" });
+    const first = made.computer.handle(A, "page", { kind: "pickFolder", workspace: "id-acme", project: "SVA" });
+    const second = made.computer.handle(A, "page", { kind: "turnOn", workspace: "id-acme" });
     await new Promise((done) => setImmediate(done));
     expect(made.did).toEqual(["dialog on page for SVA"]);
     choose();

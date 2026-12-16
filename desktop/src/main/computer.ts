@@ -5,15 +5,28 @@
 // what needs the computer (the runner, runner.ts; folders and status, the
 // quadit command, runner-cli.ts).
 //
+// Where the line is. A page is its server's content: the server is what
+// the person added to the app, and what the app's own question lets use
+// this computer. So the wall the app holds is the SERVER, its origin: a
+// hostile server can serve a page that claims any workspace of its own,
+// and nothing in the app can tell. The workspace (matched by its id, as
+// the computer's setup has it) keeps honest pages apart; it is no wall
+// against their server, and what a server knows already (its own
+// workspaces' names) is no leak to it. Against a hostile server, what
+// holds: nothing of another SERVER's setup but that one exists; no start
+// without the app's question; no program but the bundled quadit, with
+// fixed commands; no folder but one chosen in the system's dialog; no
+// local path, log line or raw text of the quadit command.
+//
 // The rules:
 //   - A request is answered for the server whose own page asked (the
 //     window's server, server-windows.ts), never for the one a page names.
 //     This computer runs agents for one workspace of one server. A page of
 //     another server learns only that, without a name, and can change
-//     nothing of it; a page of another workspace of the same server learns
-//     that workspace's name, and can change nothing of it either. The one
-//     way past is Move it here, which the person agrees to in the app's own
-//     question, naming both.
+//     nothing of it; a page of another workspace of the same server (by
+//     its id) learns that workspace's name, and can change nothing of it
+//     either. The one way past is Move it here, which the person agrees to
+//     in the app's own question, naming both.
 //   - Before the app runs agents for a workspace, the person allows it, once,
 //     in a question of the app's own (not the page's): "Let WORKSPACE on
 //     SERVER run agents on this computer?". The answer is remembered per
@@ -118,7 +131,7 @@ export class Computer<Page> {
       return this.after(
         await runner.setUp(
           server.origin,
-          workspace,
+          request.slug,
           { computer, name, token },
           {
             forgetFirst: moving ? "everywhere" : removed ? "here" : "no",
@@ -175,7 +188,7 @@ export class Computer<Page> {
     return { for: "here", state: state === "off" && detail.serving ? "elsewhere" : state, detail, reason, log };
   }
 
-  /** Where the computer is set up, for `server` and `workspace`, and what the quadit command says of it (its last good word when it cannot say). */
+  /** Where the computer is set up, for `server` and `workspace` (its id), and what the quadit command says of it (its last good word when it cannot say). */
   private async where(
     server: AskingServer,
     workspace: string,
@@ -192,7 +205,7 @@ export class Computer<Page> {
     const { setup } = detail;
     if (!setup) return { place: "none", detail };
     if (originOf(setup.server) !== server.origin) return { place: "server", detail };
-    return { place: setup.workspace.slug === workspace ? "here" : "workspace", detail };
+    return { place: setup.workspace.id === workspace ? "here" : "workspace", detail };
   }
 }
 

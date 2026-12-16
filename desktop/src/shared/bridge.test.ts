@@ -178,6 +178,7 @@ describe("computerRequestOf", () => {
     const setUp = {
       kind: "setUp",
       workspace: "acme",
+      slug: "acme",
       workspaceName: "Acme",
       computer: "r1",
       name: "Mac",

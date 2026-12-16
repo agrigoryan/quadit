@@ -8,7 +8,7 @@ import { useEffect } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api, workspacePath } from "@/data/api";
 import { inWorkspace, queryClient } from "@/data/query";
-import { useSlug } from "@/data/selectors";
+import { useSlug, useWorkspaceId } from "@/data/selectors";
 import { useStore } from "@/data/store";
 import type { ComputerAnswer, ComputerRequest, ComputerStatus } from "@/types/desktop";
 import type { Runner } from "@/types/runners";
@@ -38,10 +38,12 @@ async function ask(request: ComputerRequest): Promise<ComputerStatus> {
  */
 export function useThisComputer() {
   const slug = useSlug();
+  const workspace = useWorkspaceId();
   return useQuery({
     queryKey: thisComputerKey(slug),
-    queryFn: () => ask({ kind: "status", workspace: slug }),
-    enabled: inDesktopApp(),
+    queryFn: () => ask({ kind: "status", workspace }),
+    // The app matches the computer's setup by the workspace's id: asked once the copy has it.
+    enabled: inDesktopApp() && workspace !== "",
     refetchInterval: THIS_COMPUTER_EVERY_MS,
     // The app answers with no network.
     networkMode: "always",
@@ -52,13 +54,14 @@ export function useThisComputer() {
 /** Looks at the agent programs once when the card opens: the polls read only what was looked at last. */
 export function useProbeOnOpen() {
   const slug = useSlug();
+  const workspace = useWorkspaceId();
   useEffect(() => {
-    if (!inDesktopApp()) return;
-    ask({ kind: "status", workspace: slug, probe: true }).then(
+    if (!inDesktopApp() || !workspace) return;
+    ask({ kind: "status", workspace, probe: true }).then(
       (status) => queryClient.setQueryData(thisComputerKey(slug), status),
       () => {},
     );
-  }, [slug]);
+  }, [slug, workspace]);
 }
 
 /** The id of the computer this app runs agents as, in this workspace; undefined for none. */
@@ -84,9 +87,9 @@ type WithoutWorkspace<T> = T extends unknown ? Omit<T, "workspace"> : never;
 
 /** The card's requests to the app: each answers with the computer as it stands after. */
 export function useComputerActions() {
-  const slug = useSlug();
+  const workspace = useWorkspaceId();
   const asking = useAsk();
-  const send = (request: WithoutWorkspace<ComputerRequest>) => asking.mutateAsync({ ...request, workspace: slug });
+  const send = (request: WithoutWorkspace<ComputerRequest>) => asking.mutateAsync({ ...request, workspace });
   return {
     pending: asking.isPending,
     /** Looks at the agent programs now (slow: up to tens of seconds). */
@@ -108,6 +111,7 @@ export function useComputerActions() {
  */
 export function useSetUpThisComputer() {
   const slug = useSlug();
+  const workspace = useWorkspaceId();
   const workspaceName = useStore((s) => s.workspace?.name ?? slug);
   const asking = useAsk();
   return useMutation({
@@ -116,7 +120,8 @@ export function useSetUpThisComputer() {
       try {
         return await asking.mutateAsync({
           kind: "setUp",
-          workspace: slug,
+          workspace,
+          slug,
           workspaceName,
           computer: made.runner.id,
           name: made.runner.name,
