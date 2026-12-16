@@ -30,7 +30,7 @@ func groupLeft(pid int) bool {
 // killLeft kills what a failed test left, a process and its group, when
 // pid is still the process started at start.
 func killLeft(pid int, start string) {
-	if checkProcess(pid, start) != processOurs {
+	if pid <= 1 || start == "" || checkProcess(pid, start) != processOurs {
 		return
 	}
 	_ = syscall.Kill(-pid, syscall.SIGKILL) // the group, when it leads one

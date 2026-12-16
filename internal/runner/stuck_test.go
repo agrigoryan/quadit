@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -50,7 +49,11 @@ func TestAProgramThatCannotBeStoppedEndsItsRunAndKeepsItsFolderClosedAcrossResta
 	}
 
 	// Once what was left is gone, the folder opens again.
-	_ = syscall.Kill(child(w.record), syscall.SIGKILL)
+	kid, start := childOf(w.record)
+	if kid <= 1 {
+		t.Fatalf("no child recorded: %d", kid)
+	}
+	killLeft(kid, start)
 	eventually(t, "the child gone", func() bool { return !alive(child(w.record)) })
 	last := w.srv.request(w.claim("SVA-14"))
 	if end := w.srv.waitEnd(t, last); end.State != StateDone {

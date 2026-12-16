@@ -64,13 +64,23 @@ func eventually(t *testing.T, what string, ok func() bool) {
 	}
 }
 
-// child is the pid of the child the program started, once it did.
+// child is the pid of the child the program started, once it did (0
+// before): only to look at. A test that signals it uses childOf, with
+// the start that tells it is still that process.
 func child(record string) int {
-	pid := 0
-	for _, r := range fakeagent.Records(record) {
-		pid = max(pid, r.Child)
-	}
+	pid, _ := childOf(record)
 	return pid
+}
+
+// childOf is the newest child the program started and the kernel's start
+// of it.
+func childOf(record string) (pid int, start string) {
+	for _, r := range fakeagent.Records(record) {
+		if r.Child > 1 && r.ChildStarted != "" {
+			pid, start = r.Child, r.ChildStarted
+		}
+	}
+	return pid, start
 }
 
 func TestALadderStopsTheWholeGroup(t *testing.T) {

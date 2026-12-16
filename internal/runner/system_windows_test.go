@@ -18,7 +18,7 @@ import (
 
 // alive reports whether a process lives.
 func alive(pid int) bool {
-	if pid == 0 {
+	if pid <= 1 {
 		return false
 	}
 	process, err := windows.OpenProcess(windows.SYNCHRONIZE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
@@ -38,7 +38,7 @@ func groupLeft(pid int) bool { return alive(pid) }
 // killLeft kills what a failed test left, when pid is still the process
 // started at start.
 func killLeft(pid int, start string) {
-	if pid <= 1 || start == "" {
+	if pid <= 1 || start == "" { // never 0 (the caller's group) nor 1
 		return
 	}
 	process, err := windows.OpenProcess(windows.PROCESS_TERMINATE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
