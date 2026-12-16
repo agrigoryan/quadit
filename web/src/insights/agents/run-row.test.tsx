@@ -160,7 +160,7 @@ describe("why a queued run waits", () => {
     [{ reason: "offline", computer: "Studio", seen_at: now - 2 * 3_600_000 }, "Studio is offline, last seen 2h."],
     [{ reason: "paused", computer: "Studio" }, "Studio is paused."],
     [{ reason: "folder_busy", computer: "Studio" }, "Another run is working in its folder on Studio."],
-    [{ reason: "no_program", computer: "Studio" }, "Claude Code is not found on Studio."],
+    [{ reason: "not_installed", computer: "Studio" }, "Claude Code isn't installed on Studio."],
     [{ reason: "not_signed_in", computer: "Studio" }, "Claude Code is not signed in on Studio."],
     [{ reason: "busy", computer: "Studio" }, "Studio is running as many agents as it takes at once."],
   ] as const)("%o: %s", (waits, line) => {
@@ -210,7 +210,7 @@ describe("why a run did not start or failed", () => {
     [
       "start_failed",
       "failed",
-      "Failed: Claude Code did not start on Aram's MacBook Pro, three times.",
+      "Failed: Claude Code did not start on Aram's MacBook Pro.",
       "Quadit on Aram's MacBook Pro says why. Write to @claude here to try again.",
     ],
     [
@@ -241,6 +241,11 @@ describe("why a run did not start or failed", () => {
     show(run(state, { reason }));
     expect(screen.getByText(line)).toBeInTheDocument();
     expect(screen.getByText(todo)).toBeInTheDocument();
+  });
+
+  it("says how many times a run that did not start was tried", () => {
+    show(run("failed", { reason: "start_failed", attempt: 3 }));
+    expect(screen.getByText("Failed: Claude Code did not start on Aram's MacBook Pro in 3 tries.")).toBeInTheDocument();
   });
 
   it("says why with nothing to do when nothing asks any more", () => {

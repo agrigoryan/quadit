@@ -130,7 +130,7 @@ export const agentsStrings = {
   "agents.waits.offlineSeen": "{computer} is offline, last seen {time}.",
   "agents.waits.paused": "{computer} is paused.",
   "agents.waits.folder_busy": "Another run is working in its folder on {computer}.",
-  "agents.waits.no_program": "{program} is not found on {computer}.",
+  "agents.waits.not_installed": "{program} isn't installed on {computer}.",
   "agents.waits.not_signed_in": "{program} is not signed in on {computer}.",
   "agents.waits.account_held": "{program} reached its usage limit on {computer}. It resets at {time}.",
   "agents.waits.busy": "{computer} is running as many agents as it takes at once.",
@@ -146,7 +146,8 @@ export const agentsStrings = {
   "agents.run.reason.no_progress": "Not started: its last two runs on this task changed nothing.",
   "agents.run.todo.no_progress": "Write to {agent} here to start it.",
   "agents.run.reason.no_longer_asked": "Not started: when a computer took it, nothing asked {agent} anything any more.",
-  "agents.run.reason.start_failed": "Failed: {program} did not start on {computer}, three times.",
+  "agents.run.reason.start_failed":
+    "Failed: {program} did not start on {computer}. | Failed: {program} did not start on {computer} in {n} tries.",
   "agents.run.todo.start_failed": "Quadit on {computer} says why. Write to {agent} here to try again.",
   "agents.run.reason.program_error": "Failed: {program} stopped with an error.",
   "agents.run.todo.program_error": "Write to {agent} here to go on.",

@@ -71,7 +71,7 @@ export type WaitsReason =
   | "paused"
   | "no_folder"
   | "folder_busy"
-  | "no_program"
+  | "not_installed"
   | "not_signed_in"
   | "account_held"
   | "busy";
@@ -91,12 +91,22 @@ export interface WaitsFor {
 /**
  * What would happen now if I addressed an agent on a task (engine.Outlook):
  * it starts (on `computer`), is queued behind its open run there, starts
- * nothing (`none`: it may not read the task; or no program), or why its run
- * would wait. Reasons only an agent's words meet (no_asker, run_cap,
- * no_progress) never come to a person.
+ * nothing (`none`: it may not read the task; `task_closed`; `no_program`:
+ * the agent has none chosen), or why its run would wait. Reasons only an
+ * agent's words meet (no_asker, run_cap, no_progress) never come to a
+ * person.
  */
 export interface Outlook {
-  outlook: Exclude<WaitsReason, ""> | "starts" | "queued" | "none" | "no_asker" | "run_cap" | "no_progress";
+  outlook:
+    | Exclude<WaitsReason, "">
+    | "starts"
+    | "queued"
+    | "none"
+    | "task_closed"
+    | "no_program"
+    | "no_asker"
+    | "run_cap"
+    | "no_progress";
   computer?: string;
   seen_at?: number;
   until?: number;

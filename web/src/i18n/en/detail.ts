@@ -201,6 +201,7 @@ export const detail = {
   "comment.outlook.queued": "{agent} has a run open here. It reads this in that run or the next.",
   "comment.outlook.none": "{agent} cannot see this project, so this starts nothing.",
   "comment.outlook.no_program": "{agent} has no program chosen, so this starts nothing.",
+  "comment.outlook.task_closed": "This task is closed, so {agent} won't start.",
   "comment.outlook.waits": "{agent} won't start yet.",
   "comment.send": "Send",
   "comment.attach": "Attach files",

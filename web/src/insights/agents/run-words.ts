@@ -69,6 +69,7 @@ export function reasonWords(run: Run, agent: Member | undefined): { why: string;
     computer: run.machine_name || t("agents.run.theComputer"),
     program: programName(run.program || agent?.program),
     time: run.resets_at ? exact(run.resets_at) : "",
+    n: run.attempt,
   };
   return { why: t(why, words), todo: isKey(todo) ? t(todo, words) : "" };
 }

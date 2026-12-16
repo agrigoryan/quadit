@@ -2,7 +2,8 @@
 // agent: for each such agent, what sending it would do now, as the server
 // works it out (GET /tasks/KEY/run-outlook): the agent starts on one of my
 // computers, goes on in the run it has open here, waits and why, or starts
-// nothing and why.
+// nothing and why (it may not see the project, the task is closed, it has
+// no program).
 
 import { Bot } from "lucide-react";
 import { t } from "@/lib/i18n";
@@ -51,6 +52,8 @@ export function outlookWords(outlook: Outlook, agent: Member, now: number): stri
       return t("comment.outlook.none", { agent: name });
     case "no_program":
       return t("comment.outlook.no_program", { agent: name });
+    case "task_closed":
+      return t("comment.outlook.task_closed", { agent: name });
     case "no_asker":
     case "run_cap":
     case "no_progress":

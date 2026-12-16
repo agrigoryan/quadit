@@ -113,6 +113,14 @@ describe("the line under the comment box", () => {
     expect(await screen.findByText("@codex cannot see this project, so this starts nothing.")).toBeInTheDocument();
   });
 
+  it("says a closed task starts nothing, and an agent with no program neither", async () => {
+    outlook("claude", { outlook: "task_closed" });
+    outlook("codex", { outlook: "no_program" });
+    write("@claude @codex");
+    expect(await screen.findByText("This task is closed, so @claude won't start.")).toBeInTheDocument();
+    expect(await screen.findByText("@codex has no program chosen, so this starts nothing.")).toBeInTheDocument();
+  });
+
   it("asks nothing while nothing written addresses an agent", async () => {
     write("@ana have a look");
     await new Promise((r) => setTimeout(r, 10));
