@@ -161,20 +161,23 @@ export class Computer<Page> {
       );
       if (!agreed || !this.parts.stillHere(page)) return failed("refused");
       const { computer, name, token } = request;
-      const done = await runner.setUp(
-        server.origin,
-        request.slug,
-        { computer, name, token },
-        from && (moving || removed) ? { replacing: { computer: from.computer.id, local: removed } } : {},
-      );
-      if (!done.ok) return failed(joinFailure(done));
+      // Every check is behind: only now is the setup it had forgotten, when it is replaced.
+      const replacing = from && (moving || removed) ? { computer: from.computer.id, local: removed } : undefined;
+      const done = await runner.setUp(server.origin, request.slug, { computer, name, token }, { replacing });
+      const before = from ? setupKey(from) : "";
+      if (!done.ok) {
+        if (done.step === "forget") return failed(await this.forgetFailure(done, from?.computer.id ?? ""));
+        if (!replacing) return failed(joinFailure(done));
+        // The old setup is gone, its allowing with it; the new one failed. Nothing more is tried.
+        settings.change({ agentsAllowed: settings.get().agentsAllowed.filter((k) => k !== before) });
+        return failed("old_removed");
+      }
       // Allowed, kept once the join worked, for this setup only; the old one's taken back.
       const key = setupKey({
         server: server.origin,
-        workspace: { id: workspace, slug: "", name: "" },
+        workspace: { id: workspace, slug: request.slug, name: "" },
         computer: { id: computer, name },
       });
-      const before = from ? setupKey(from) : "";
       settings.change({
         agentsAllowed: [...settings.get().agentsAllowed.filter((k) => k !== key && k !== before), key],
       });

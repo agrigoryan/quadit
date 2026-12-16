@@ -140,6 +140,8 @@ export function useSetUpThisComputer() {
         });
       } catch (err) {
         await api.del(workspacePath(slug, `/runners/${made.runner.id}`)).catch(() => {});
+        // A failed setup may have changed it all the same (the old setup removed): asked again at once.
+        void queryClient.invalidateQueries({ queryKey: thisComputerKey(slug) });
         throw err;
       } finally {
         void queryClient.invalidateQueries({ queryKey: computersKey(slug) });

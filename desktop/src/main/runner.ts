@@ -48,6 +48,9 @@ export interface RunnerView {
   setup: ComputerDetail["setup"];
 }
 
+/** How a setup went: done, or not, at its forget or its join. */
+export type SetUpDone = { ok: true } | (Extract<Done, { ok: false }> & { step: "forget" | "join" });
+
 export interface RunnerParts {
   cli: Pick<RunnerCli, "status" | "serve" | "join" | "forget">;
   /** The runner's log, in the app's data folder. */
@@ -151,21 +154,24 @@ export class Runner {
    * caller's, once it has kept the person's allowing it. With
    * `replacing`, the setup it has (that computer) is forgotten first: on
    * its server too (of another workspace), or here only (`local`: removed
-   * on its server already). The token is handed on, never kept.
+   * on its server already). The token is handed on, never kept. Not
+   * done, it says which step was not: the forget (the old setup is as it
+   * was) or the join (after a forget, the old setup is gone).
    */
   async setUp(
     server: string,
     workspace: string,
     computer: { computer: string; name: string; token: string },
     { replacing }: { replacing?: { computer: string; local: boolean } } = {},
-  ): Promise<Done> {
+  ): Promise<SetUpDone> {
     if (replacing) {
       const forgotten = await this.forget(replacing.computer, { local: replacing.local });
-      if (!forgotten.ok) return forgotten;
+      if (!forgotten.ok) return { ...forgotten, step: "forget" };
     }
     // A join is refused while a runner serves this computer.
     await this.turnOff();
-    return this.parts.cli.join(server, workspace, computer);
+    const joined = await this.parts.cli.join(server, workspace, computer);
+    return joined.ok ? joined : { ...joined, step: "join" };
   }
 
   /**

@@ -91,7 +91,8 @@ function setUp(setup: ComputerDetail["setup"] = null) {
         if (replacing) guards.push(replacing.computer);
         const forgetFirst = replacing ? (replacing.local ? "here" : "everywhere") : "no";
         did.push(`setUp ${server} ${workspace} ${given.computer} ${given.name} forget:${forgetFirst}`);
-        if (!answers.join.ok) return answers.join;
+        if (replacing && !answers.forget.ok) return { ...answers.forget, step: "forget" };
+        if (!answers.join.ok) return { ...answers.join, step: "join" };
         status = detail(setupFor(server, workspace, "New"));
         return { ok: true };
       },
@@ -316,6 +317,23 @@ describe("Computer, the app's own question", () => {
     expect(await made.computer.handle(A, "page", setUpRequest())).toEqual({ ok: false, failure: "serving" });
     expect(made.settings().agentsAllowed).toEqual([]);
     expect(made.did.some((step) => step.startsWith("turnOn"))).toBe(false);
+  });
+
+  it("forgets the setup it replaces only after every check; when the join then fails, says the old one was removed, and tries nothing more", async () => {
+    const made = setUp(setupFor(A.origin, "acme", "Acme"));
+    made.settings().agentsAllowed.push(`${A.origin} id-acme r1`);
+    made.answers.join = { ok: false, code: 1, words: "the server refused the token" };
+    expect(await made.computer.handle(B, "page", setUpRequest("games"))).toEqual({ ok: false, failure: "old_removed" });
+    expect(made.did).toEqual(["asked on page", `setUp ${B.origin} games r9 Studio forget:everywhere`]);
+    expect(made.settings().agentsAllowed).toEqual([]);
+
+    // The forget refused (its server cannot be reached): the old setup is as it was, and says why.
+    const unreachable = setUp(setupFor(A.origin, "acme", "Acme"));
+    unreachable.answers.forget = { ok: false, code: 5, words: "a.example cannot be reached" };
+    expect(await unreachable.computer.handle(B, "page", setUpRequest("games"))).toEqual({
+      ok: false,
+      failure: "unreachable",
+    });
   });
 
   it("sets nothing up when the person does not allow it", async () => {

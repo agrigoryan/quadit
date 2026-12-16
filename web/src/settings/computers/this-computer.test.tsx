@@ -177,6 +177,28 @@ describe("Agents on this computer", () => {
     expect(server.requests).toContain("DELETE /api/v1/w/acme/runners/r9");
   });
 
+  it("the old setup removed and the new one failed: says so, and Set up again", async () => {
+    let current: ComputerStatus = { for: "workspace", workspace: "Games", name: "Studio" };
+    const { server } = show(current, {
+      answer: (r) => {
+        if (r.kind === "status") return { ok: true, status: current, kept: false };
+        if (r.kind !== "setUp") return undefined;
+        current = { for: "none", name: "Studio" };
+        return { ok: false, failure: "old_removed" };
+      },
+    });
+    server.post("/api/v1/w/acme/runners", { runner: { ...studio, id: "r9" }, token: TOKEN });
+    server.del("/api/v1/w/acme/runners/r9", {});
+    const it = await card();
+    fireEvent.click(await it.findByRole("button", { name: "Move it here" }));
+    expect(
+      await it.findByText(
+        "The setup this computer had was removed, but setting it up for this workspace failed. Set it up again.",
+      ),
+    ).toBeTruthy();
+    expect(await it.findByRole("button", { name: "Set up again" })).toBeTruthy();
+  });
+
   it("serving: the programs, each folder, what runs now, Pause and Turn off; the list marks this computer", async () => {
     const { server, asked, kinds } = show(here("serving"));
     server.patch("/api/v1/w/acme/runners/r1", {});

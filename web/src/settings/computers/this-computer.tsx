@@ -89,7 +89,13 @@ function NotHere({ status, kept }: { status: Exclude<ComputerStatus, { for: "her
       {can.write && !kept && (
         <div>
           <Button variant="primary" disabled={setUp.isPending} onClick={() => setUp.mutate(status.name)}>
-            {t(status.for === "none" ? "thisComputer.setUp" : "thisComputer.moveHere")}
+            {t(
+              status.for !== "none"
+                ? "thisComputer.moveHere"
+                : setUp.error instanceof ComputerError && setUp.error.failure === "old_removed"
+                  ? "thisComputer.setUpAgain"
+                  : "thisComputer.setUp",
+            )}
           </Button>
         </div>
       )}
