@@ -343,21 +343,17 @@ func (rc *runnerCommand) remove(project string) error {
 		return err
 	}
 	// The project as this computer saved it is the one removed, by its id,
-	// here and on the server alike: a key may since name another project.
+	// here and on the server alike: a key may since name another project,
+	// so a key this computer does not know removes nothing anywhere.
 	local, ok := s.FolderFor(project)
-	there := project
-	if ok && local.ProjectID != "" {
-		there = local.ProjectID
+	if !ok || local.ProjectID == "" {
+		return fmt.Errorf("this computer has no folder for %s: nothing was removed, here or on the server (quadit runner status lists its folders; one the server alone holds is removed from the computer's page in Quadit)", project)
 	}
-	switch err := rc.computer(s).RemoveFolder(rc.ctx, there); {
+	switch err := rc.computer(s).RemoveFolder(rc.ctx, local.ProjectID); {
 	case errors.Is(err, agentrunner.ErrComputerGone):
 		return fmt.Errorf("this computer is no longer set up on the server (%w): quadit runner forget, then add its folders again", err)
 	case err != nil && !errors.Is(err, agentrunner.ErrNotYours):
 		return fmt.Errorf("cannot remove the folder of %s: %w", project, err)
-	}
-	if !ok {
-		fmt.Fprintf(rc.out, "this computer had no folder for %s\n", project)
-		return nil
 	}
 	s.Folders = slices.DeleteFunc(s.Folders, func(l agentrunner.LocalFolder) bool { return l == local })
 	if err := agentrunner.WriteSetup(rc.dir, s); err != nil {

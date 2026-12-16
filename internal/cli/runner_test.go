@@ -196,6 +196,12 @@ func TestAComputerIsSetUpByItsFirstFolderAndForgotten(t *testing.T) {
 		!slices.Contains(srv.sent(), "DELETE /runner/folders/0199bbbb-0000-7000-8000-000000000001 as computer") {
 		t.Fatalf("remove (exit %d): %s\n%v", code, out, srv.sent())
 	}
+	// A key this computer does not know removes nothing, on the server
+	// neither.
+	before := len(srv.sent())
+	if code, out := quadit("runner", "remove", "gam"); code != 1 || !strings.Contains(out, "nothing was removed") || len(srv.sent()) != before {
+		t.Fatalf("remove of an unknown key (exit %d): %s\n%v", code, out, srv.sent()[before:])
+	}
 	if err := os.MkdirAll(filepath.Join(testRunnerDir(t), "runs", "0199dddd-0000-7000-8000-000000000001_0199dddd-0000-7000-8000-000000000002"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +237,8 @@ func TestStatusSaysAComputerRemovedOnTheServer(t *testing.T) {
 	writeJSON(t, w.base, map[string]string{"url": srv.url, "token": personToken})
 	srv.removed = true
 	if err := agentrunner.WriteSetup(testRunnerDir(t), agentrunner.Setup{Server: srv.url, Workspace: agentrunner.SetupWorkspace{ID: acme.ID, Name: "Acme"},
-		Computer: "0199cccc-0000-7000-8000-000000000001", Name: "Test Mac", Token: computerToken}); err != nil {
+		Computer: "0199cccc-0000-7000-8000-000000000001", Name: "Test Mac", Token: computerToken,
+		Folders: []agentrunner.LocalFolder{{ProjectID: "0199bbbb-0000-7000-8000-000000000001", Project: "SVA", Path: w.work, Label: "~/work", Identity: "x"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if code, out := quadit("runner", "status"); code != 0 || !strings.Contains(out, "no longer set up on the server") {
