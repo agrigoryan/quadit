@@ -3,7 +3,7 @@
 
 import { randomUUID } from "node:crypto";
 import { expect, test } from "./quadit";
-import { currentRun, fromOwnPage, quadit, WORKSPACE } from "./run";
+import { currentRun, fromOwnPage, OWNER, quadit, WORKSPACE } from "./run";
 
 test("a card's name leads to its agent's settings, and Add an agent makes one", async ({ page, quadit: owner }) => {
   const tag = randomUUID().slice(0, 6);
@@ -19,7 +19,7 @@ test("a card's name leads to its agent's settings, and Add an agent makes one", 
   await expect(page.getByRole("dialog", { name: "New agent" })).toBeVisible();
 });
 
-test("a card keeps its runs inside it however long their titles, and says what its agent last did in words", async ({
+test("a card keeps its runs inside it, and says what its agent last did in words", async ({
   page,
   project,
   quadit: owner,
@@ -31,15 +31,14 @@ test("a card keeps its runs inside it however long their titles, and says what i
     headers: fromOwnPage(currentRun().url),
   });
   const { token } = (await made.json()) as { token: string };
-  const title =
-    `Check the new level graphics (castle) and add your comments, suggestions and anything else that looks off to you ${"once more ".repeat(12)}`.trim();
+  // Assigned: a run is asked for, and waits for a computer.
   const key = await project.newTask("Castle graphics", `assignee=@${handle}`);
-  await quadit(currentRun(), token, ["do", "session.start", JSON.stringify({ task: key, title })]);
   await quadit(currentRun(), token, ["do", "comment.create", JSON.stringify({ task: key, body: "Looked." })]);
 
   await page.goto(`/${WORKSPACE.slug}/agents`);
   const card = page.getByRole("article", { name: `Long ${handle}` });
-  const run = card.getByRole("listitem").filter({ has: page.getByRole("button", { name: `Show what ${title} did` }) });
+  const title = `${OWNER.name} assigned it`;
+  const run = card.getByRole("listitem").filter({ has: page.getByRole("button", { name: `Show the run: ${title}` }) });
   // On a wide window, and at the narrowest one with the sidebar beside the page.
   for (const width of [1280, 1024, 768]) {
     await page.setViewportSize({ width, height: 900 });
@@ -54,12 +53,12 @@ test("a card keeps its runs inside it however long their titles, and says what i
       const box = await part.boundingBox();
       if (box) expect(box.x + box.width, `${width}px wide`).toBeLessThanOrEqual(right);
     }
-    // And the title keeps some words: a card is never too narrow for its runs.
-    const shown = await run.getByText(title, { exact: true }).boundingBox();
-    expect(shown?.width ?? 0, `${width}px wide`).toBeGreaterThan(160);
+    // And what started the run is there whole: a card is never too narrow for its runs.
+    const shown = run.getByText(title, { exact: true });
+    expect(await shown.evaluate((el) => el.scrollWidth <= el.clientWidth), `${width}px wide`).toBe(true);
   }
-  // The title cut short is there whole on hover.
-  await expect(run.getByRole("button", { name: `Show what ${title} did` })).toHaveAttribute("title", title);
+  await expect(run.getByText("Queued", { exact: true })).toBeVisible();
+  await expect(run.getByRole("link", { name: key })).toBeVisible();
 
   await expect(card.getByText(`commented on ${key}`)).toBeVisible();
   await expect(card.getByText("comment.create")).toHaveCount(0);
