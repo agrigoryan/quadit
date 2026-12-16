@@ -127,17 +127,50 @@ for dir in "$data" "$settings" "$project" "$W/bin"; do
 done
 export QUADIT_CONFIG=$settings/config.json
 
-server="" runner=""
+server="" runner="" stopped=""
+# stop_one PID NAME SECONDS: TERM, a wait of SECONDS at most, then KILL.
+stop_one() {
+	kill -TERM "$1" 2>/dev/null || return 0
+	local i=0
+	while kill -0 "$1" 2>/dev/null && [ "$i" -lt $(($3 * 2)) ]; do
+		sleep 0.5
+		i=$((i + 1))
+	done
+	if kill -0 "$1" 2>/dev/null; then
+		echo "$2 (pid $1) did not stop within $3s: killed" >&2
+		kill -KILL "$1" 2>/dev/null || :
+	fi
+	wait "$1" 2>/dev/null || :
+}
+# stop_all stops the runner (which stops its programs), then the server,
+# and says in a last line what of the check is still alive: the two, and
+# each program group the runner recorded.
 stop_all() {
+	[ -z "$stopped" ] || return 0
+	stopped=1
+	local alive=""
 	if [ -n "$runner" ]; then
-		kill -INT "$runner" 2>/dev/null || :
-		wait "$runner" 2>/dev/null || :
+		stop_one "$runner" "quadit runner serve" 30
+		kill -0 "$runner" 2>/dev/null && alive="$alive runner:$runner"
 		runner=""
 	fi
 	if [ -n "$server" ]; then
-		kill "$server" 2>/dev/null || :
-		wait "$server" 2>/dev/null || :
+		stop_one "$server" "the server" 15
+		kill -0 "$server" 2>/dev/null && alive="$alive server:$server"
 		server=""
+	fi
+	local record pid
+	for record in "$settings"/runner/runs/*/record.json; do
+		[ -f "$record" ] || continue
+		pid=$(python3 -c 'import json,sys; print(int(json.load(open(sys.argv[1])).get("pid") or 0))' "$record" 2>/dev/null || echo 0)
+		if [ "$pid" -gt 1 ] && kill -0 -- "-$pid" 2>/dev/null; then
+			alive="$alive program-group:$pid"
+		fi
+	done
+	if [ -n "$alive" ]; then
+		echo "STILL ALIVE:$alive (stop them by hand)" >&2
+	else
+		echo "nothing of the check is left running"
 	fi
 }
 logs() {
@@ -148,6 +181,8 @@ logs() {
 	echo "  the project:    $project"
 }
 trap 'stop_all' EXIT
+trap 'echo "interrupted" >&2; exit 130' INT
+trap 'echo "terminated" >&2; exit 143' TERM
 die() {
 	echo "FAILED: $*" >&2
 	stop_all
