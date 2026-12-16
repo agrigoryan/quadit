@@ -690,3 +690,27 @@ func TestAClaimThatLapsedAfterItsRunBegunIsNotAskedAgain(t *testing.T) {
 		}
 	})
 }
+
+// TestAClaimCarriesABoundedNumberOfItemsEachCut: a claim carries the
+// cause and the latest items, at most a hundred, with a count of those
+// left out, and each item's text cut.
+func TestAClaimCarriesABoundedNumberOfItemsEachCut(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		w.agent("alpha")
+		comp := w.computer(w.owner.ID, "SVA")
+		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
+		for i := range 120 {
+			w.do(w.owner.ID, "comment.create", M{"task": key, "body": "@alpha and this too, " + strconv.Itoa(i)})
+		}
+		w.do(w.owner.ID, "comment.create", M{"task": key, "body": "@alpha " + strings.Repeat("long ", 600)})
+		c := w.claim(comp)
+		last := c.Items[len(c.Items)-1]
+		if len(c.Items) != 100 || c.ItemsLeft != 22 || c.Items[0].Type != core.NoteAssigned || !strings.HasPrefix(last.Text, "@alpha long") ||
+			len([]rune(last.Text)) > 1000 || !strings.HasSuffix(c.Items[len(c.Items)-2].Text, ", 119") {
+			t.Fatalf("%d items, %d left out, the first %+v, the last %d characters", len(c.Items), c.ItemsLeft, c.Items[0], len([]rune(last.Text)))
+		}
+	})
+}

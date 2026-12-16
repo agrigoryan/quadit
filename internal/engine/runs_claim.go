@@ -71,9 +71,19 @@ type Claim struct {
 	// a missing sign-in); "" for none.
 	ContinuesRun string `json:"continues_run"`
 	// Items are what the run carries, the item that caused it first, then
-	// oldest first.
-	Items []ClaimItem `json:"items"`
+	// oldest first: at most claimItemsMost, the cause and the latest, each
+	// text cut to claimItemText characters; ItemsLeft counts those left
+	// out (all of them are in the agent's inbox).
+	Items     []ClaimItem `json:"items"`
+	ItemsLeft int         `json:"items_left"`
 }
+
+// claimItemsMost is the most items a claim carries; claimItemText, the
+// most characters of an item's text it carries.
+const (
+	claimItemsMost = 100
+	claimItemText  = 1000
+)
 
 // ClaimItem is one item a run carries: its id and feed position, its type,
 // who made it, the words a prompt quotes, and the question it is about
@@ -295,6 +305,12 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 	slices.SortStableFunc(asking, func(a, b core.Notification) int {
 		return cmp.Compare(boolRank(a.Seq != run.CauseSeq), boolRank(b.Seq != run.CauseSeq))
 	})
+	// The cause and the latest, at most claimItemsMost: the rest counted.
+	left := 0
+	if len(asking) > claimItemsMost {
+		left = len(asking) - claimItemsMost
+		asking = append(asking[:1:1], asking[1+left:]...)
+	}
 
 	// Its token, shown once: the one an earlier claim made was revoked when
 	// that claim lapsed.
@@ -307,7 +323,7 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 		return nil, err
 	}
 
-	out := &Claim{Token: token, Folder: run.FolderLabel, ContinuesRun: run.ContinuesRun, Items: []ClaimItem{}}
+	out := &Claim{Token: token, Folder: run.FolderLabel, ContinuesRun: run.ContinuesRun, Items: []ClaimItem{}, ItemsLeft: left}
 	out.Run.ID, out.Run.Attempt, out.Run.ClaimID, out.Run.ClaimedUntil = run.ID, run.Attempt, claimID, run.ClaimedUntil
 	out.Run.LeaseMS, out.Run.AcceptMS = ClaimLease.Milliseconds(), acceptWithin.Milliseconds()
 	a := l.agent
@@ -349,7 +365,7 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 	}
 	out.AskedBy = handleOf[run.AskedBy]
 	for _, n := range asking {
-		item := ClaimItem{ID: n.ID, Seq: n.Seq, Type: n.Type, Author: handleOf[n.ActorID], Text: n.Snippet}
+		item := ClaimItem{ID: n.ID, Seq: n.Seq, Type: n.Type, Author: handleOf[n.ActorID], Text: cutRunes(n.Snippet, claimItemText)}
 		if n.EntityType == "decision" {
 			item.Decision = n.EntityID
 		}
