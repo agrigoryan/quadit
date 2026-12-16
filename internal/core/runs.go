@@ -57,10 +57,10 @@ const (
 	WaitsNotInstalled  = "not_installed"   // the agent's program is not installed on the computer
 	WaitsNotSignedIn   = "not_signed_in"   // the program is not signed in there
 	WaitsPaused        = "paused"          // the computer is paused
-	WaitsOffline       = "offline"         // the computers that would take it are not running (Offline)
 	WaitsAccountHeld   = "account_held"    // the program's account there is held (Until)
 	WaitsBusy          = "busy"            // the computer runs as many runs as it takes at once
 	WaitsFolderBusy    = "folder_busy"     // another run works in that folder
+	WaitsOffline       = "offline"         // the computers that would take it once online are not running (Offline)
 )
 
 // RunStates are every state a run can be in; RunReasons every reason a run
@@ -70,7 +70,7 @@ const (
 var (
 	RunStates    = []string{RunRequested, RunClaimed, RunRunning, RunDone, RunFailed, RunStopped, RunNotStarted}
 	RunReasons   = []string{RunNoAsker, RunNoProgram, RunCapped, RunNoProgress, RunNoLongerAsked, RunStartFailed, RunProgramError, RunIdle, RunTimeLimit, RunInterrupted, RunUsageLimit, RunNotSignedIn}
-	WaitsReasons = []string{WaitsAgentOff, WaitsNoProgram, WaitsNoLongerAsked, WaitsNoComputer, WaitsNoFolder, WaitsNotInstalled, WaitsNotSignedIn, WaitsPaused, WaitsOffline, WaitsAccountHeld, WaitsBusy, WaitsFolderBusy}
+	WaitsReasons = []string{WaitsAgentOff, WaitsNoProgram, WaitsNoLongerAsked, WaitsNoComputer, WaitsNoFolder, WaitsNotInstalled, WaitsNotSignedIn, WaitsPaused, WaitsAccountHeld, WaitsBusy, WaitsFolderBusy, WaitsOffline}
 )
 
 // Conversation session states.

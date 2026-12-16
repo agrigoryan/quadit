@@ -32,10 +32,10 @@ export const waitsReasons = [
   "not_installed",
   "not_signed_in",
   "paused",
-  "offline",
   "account_held",
   "busy",
   "folder_busy",
+  "offline",
 ] as const;
 
 export const outlooks = ["starts", "queued", "none", "task_closed"] as const;

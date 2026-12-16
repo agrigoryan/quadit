@@ -49,6 +49,14 @@ func (w *world) folder(r core.Runner, key string) {
 	}
 }
 
+// hold holds the accounts of computer r for d from now.
+func (w *world) hold(r core.Runner, d time.Duration) {
+	w.t.Helper()
+	if _, err := w.db().Update(w.ctx(), "accounts", map[string]any{"held_until": w.e.Now() + d.Milliseconds()}, store.Eq("runner_id", r.ID)); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
 // TestWhyARunWaits: a requested run says what keeps it, one reason for
 // each thing that can, and when several do, the one closest to being put
 // right; and the computers' claims agree with it: none takes the run
@@ -130,6 +138,17 @@ func TestWhyARunWaits(t *testing.T) {
 		}, want: core.WaitsPaused},
 		{name: "a computer offline comes after one paused", before: func(w *world, s *waitScene) {
 			w.set(s.add(w, "SVA"), map[string]any{"paused": true})
+			w.set(s.add(w, "SVA"), offline)
+		}, want: core.WaitsOffline, offline: []int{1}},
+		{name: "a computer offline whose account is held is held", before: func(w *world, s *waitScene) {
+			r := s.add(w, "SVA")
+			w.set(r, offline)
+			w.hold(r, time.Hour)
+		}, want: core.WaitsAccountHeld, until: true},
+		{name: "a computer offline and held is not named among those that would take it", before: func(w *world, s *waitScene) {
+			r := s.add(w, "SVA")
+			w.set(r, offline)
+			w.hold(r, time.Hour)
 			w.set(s.add(w, "SVA"), offline)
 		}, want: core.WaitsOffline, offline: []int{1}},
 		{name: "a held account comes after a paused computer", before: func(w *world, s *waitScene) {

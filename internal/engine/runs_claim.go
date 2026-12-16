@@ -455,14 +455,16 @@ func (o offer) why(run core.Run, l look, st standing, now int64) string {
 		return core.WaitsNotSignedIn
 	case o.runner.Paused:
 		return core.WaitsPaused
-	case !o.online:
-		return core.WaitsOffline
 	case o.accounts[program].HeldUntil > now:
 		return core.WaitsAccountHeld
 	case o.open >= o.runner.Parallel:
 		return core.WaitsBusy
 	case o.busy[o.folders[run.ProjectID]]:
 		return core.WaitsFolderBusy
+	// Last: offline is said only of a computer that would take the run as
+	// soon as it is online.
+	case !o.online:
+		return core.WaitsOffline
 	}
 	return ""
 }
