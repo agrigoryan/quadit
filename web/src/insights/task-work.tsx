@@ -149,14 +149,7 @@ function Sessions({ sessions, taskId }: { sessions: AgentSession[]; taskId: stri
     <Section title={t("taskwork.sessions")} meta={<span className="text-xs text-ink-3 tnum">{sessions.length}</span>}>
       <ul>
         {ordered.map((s) => (
-          <SessionRow
-            key={s.id}
-            session={s}
-            now={now}
-            showAgent
-            question={asked(s)}
-            newestRun={newestRun.get(s.agent_id) === s.id}
-          />
+          <SessionRow key={s.id} session={s} now={now} showAgent question={asked(s)} />
         ))}
       </ul>
     </Section>

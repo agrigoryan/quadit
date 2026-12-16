@@ -15,10 +15,8 @@ import { useLiveTasks, useLookup, useLookupEvenIfGone, useMe, useMembers, useRow
 import type { Dict } from "@/data/store";
 import { type Category, isOpenCategory, type Member, type Project, type Status, type Task } from "@/types/core";
 import type { Doc } from "@/types/docs";
-import { useListening } from "@/data/listening";
 import { Avatar } from "@/ui/avatar";
 import { StatusIcon } from "@/ui/icons";
-import { ListeningDot } from "@/ui/listening-dot";
 import { docTitle, PageIcon } from "@/ui/page-name";
 
 /** What is asked for: "@" and what follows it, or "[[" and what follows it, in lower case. */
@@ -204,15 +202,13 @@ export function MentionOptions({ id, sections, active, onActive, onPick }: Optio
   });
 }
 
-/** A person or an agent; beside an agent, whether anything is listening for its work right now. */
+/** A person or an agent. */
 function MemberOffer({ member }: { member: Member }) {
-  const on = useListening()(member);
   return (
     <>
       <Avatar member={member} size="sm" />
       <span className="min-w-0 flex-1 truncate">{member.name}</span>
       <span className="text-xs text-ink-3">@{member.handle}</span>
-      {on !== undefined && <ListeningDot on={on} />}
     </>
   );
 }

@@ -1,11 +1,7 @@
 import { type ReactNode, type RefObject, useState } from "react";
 import { CircleSlash } from "lucide-react";
-import { isKey, t, tMaybe } from "@/lib/i18n";
-import { useConnection, useListening } from "@/data/listening";
-import { useRunOutlook } from "@/data/run-outlook";
-import { useMembers } from "@/data/selectors";
+import { t } from "@/lib/i18n";
 import type { Member, Project, Task } from "@/types/core";
-import type { RunOutlook } from "@/types/dashboard";
 import { ProjectGlyph } from "@/ui/project-glyph";
 import { useManageLinks } from "@/tasks/manage";
 import {
@@ -18,7 +14,6 @@ import {
   type RowsPicker,
 } from "@/tasks/properties/property";
 import { Avatar } from "@/ui/avatar";
-import { ListeningDot } from "@/ui/listening-dot";
 import { type PickerItem, PickerList } from "@/ui/picker";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/ui/popover";
 
@@ -38,91 +33,17 @@ export const noneChoice = (label: string, checked: boolean, apply: () => void): 
   apply,
 });
 
-/**
- * Whether something listens for a member's work in the tasks' project
- * (data/listening.ts); no answer, so no mark, for tasks of several
- * projects, where no one answer is true.
- */
-export function useListeningFor(tasks: Task[]): Listening {
-  const first = tasks[0]?.project_id;
-  const one = first && tasks.every((task) => task.project_id === first) ? first : undefined;
-  const listening = useListening(one);
-  return one ? listening : () => undefined;
-}
-
-/** Says whether something is listening for an agent; nothing for a person. From useListening (data/listening.ts). */
-export type Listening = (member: Member | undefined) => boolean | undefined;
-
-/** Says in a few words what picking a member would do; nothing when there is nothing to say. */
-export type Outlook = (member: Member) => string | undefined;
-
-/** The few words of an outlook for assigning a task; none when Quadit would not start the agent for it, or a chat holds it. */
-function assignWords(o: RunOutlook, members: Member[]): string | undefined {
-  if (o.outcome === "none" || o.outcome === "in_chat") return undefined;
-  const key = `assign.run.${o.outcome === "will_not_start" ? o.reason : o.outcome}`;
-  if (!isKey(key)) return undefined;
-  const owner = members.find((m) => `@${m.handle}` === o.owner);
-  return t(key, {
-    machine: o.machine,
-    owner: owner?.name ?? o.owner,
-    project: o.project,
-    program: tMaybe(`run.program.${o.program}`, o.program),
-  });
-}
-
-/**
- * What assigning one task would do, for each agent a computer runs (the
- * run outlook), asked while the picker is open. Nothing for the agent that
- * has the task already (assigning it again makes no item), and nothing for
- * several tasks at once.
- */
-export function useAssignOutlook(tasks: Task[]): Outlook {
-  const one = tasks.length === 1 ? tasks[0] : undefined;
-  const members = useMembers();
-  const connection = useConnection();
-  const other = (m: Member) => m.user_id !== one?.assignee_id;
-  const run = one ? members.filter((m) => other(m) && connection(m, one.project_id)?.runner) : [];
-  const { outlooks } = useRunOutlook(
-    one?.key,
-    run.map((m) => m.handle),
-    "assign",
-  );
-  return (member) => {
-    const o = outlooks[`@${member.handle}`];
-    return o && other(member) ? assignWords(o, members) : undefined;
-  };
-}
-
-/**
- * People and agents as picker rows, "me" first. With `listening`, each
- * agent shows whether anything waits for its work; with `outlook`, what
- * picking it would do.
- */
-export function memberItems(
-  members: Member[],
-  meId: string | undefined,
-  listening?: Listening,
-  outlook?: Outlook,
-): PickerItem[] {
+/** People and agents as picker rows, "me" first. */
+export function memberItems(members: Member[], meId: string | undefined): PickerItem[] {
   return [...members]
     .sort((a, b) => Number(b.user_id === meId) - Number(a.user_id === meId))
-    .map((m) => {
-      const on = listening?.(m);
-      return {
-        id: m.user_id,
-        label: m.name,
-        detail: outlook?.(m),
-        icon: <Avatar member={m} size="xs" />,
-        hint:
-          m.kind === "agent" ? (
-            <span className="flex items-center gap-1.5">
-              {t("common.agent")}
-              {on !== undefined && <ListeningDot on={on} />}
-            </span>
-          ) : undefined,
-        keywords: `@${m.handle}`,
-      };
-    });
+    .map((m) => ({
+      id: m.user_id,
+      label: m.name,
+      icon: <Avatar member={m} size="xs" />,
+      hint: m.kind === "agent" ? t("common.agent") : undefined,
+      keywords: `@${m.handle}`,
+    }));
 }
 
 /**

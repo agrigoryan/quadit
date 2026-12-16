@@ -58,7 +58,6 @@ export const dashboardStrings = {
   "dash.agents.queue": "{n} task waits on it | {n} tasks wait on it",
   "dash.agents.open": "{n} open task, none under way | {n} open tasks, none under way",
   "dash.agents.nothing": "Nothing assigned",
-  "dash.agents.stranded": "{n} cannot be reached",
   "dash.agents.empty": "No agents in this workspace yet. Add one in Settings.",
 
   "dash.decisions": "Recent decisions",

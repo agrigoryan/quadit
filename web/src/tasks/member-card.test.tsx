@@ -8,8 +8,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api } from "@/data/api";
+import { beforeEach, describe, expect, it } from "vitest";
 import { clearStore, loadBootstrap } from "@/data/store";
 import { MentionChip } from "@/docs/editor/chips";
 import { MemberCard } from "@/tasks/member-card";
@@ -21,14 +20,7 @@ import { MemberMention } from "@/ui/member-mention";
 import { TooltipProvider } from "@/ui/tooltip";
 
 const ann = { user_id: "u1", handle: "ann", name: "Ann Owner", kind: "person", role: "owner" } as Member;
-const bot = {
-  user_id: "u2",
-  handle: "bot",
-  name: "Build Bot",
-  kind: "agent",
-  role: "member",
-  responsible_id: "u1",
-} as Member;
+const bot = { user_id: "u2", handle: "bot", name: "Build Bot", kind: "agent", role: "member" } as Member;
 const gone = { user_id: "u3", handle: "cy", name: "Cy Gone", kind: "person", role: "member", removed_at: 5 } as Member;
 
 const task = { id: "t1", key: "SVA-1", project_id: "p1", status_id: "s1", title: "Boss", assignee_id: "u2" } as Task;
@@ -47,25 +39,7 @@ function load(me: Member) {
   });
 }
 
-beforeEach(() => {
-  load(ann);
-  // What every agent is doing, as the Agents page reads it: the bot's program is listening.
-  vi.spyOn(api, "get").mockResolvedValue({
-    agents: [
-      {
-        user_id: "u2",
-        handle: "bot",
-        state: "idle",
-        listening: true,
-        listeners: [{ by: "a chat", live: true }],
-        listening_projects: [],
-        listening_outside_projects: true,
-      },
-    ],
-  });
-});
-
-afterEach(() => vi.restoreAllMocks());
+beforeEach(() => load(ann));
 
 /** Where a link in the card leads. */
 function Address() {
@@ -102,13 +76,11 @@ describe("the card about a member", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("says of an agent who answers for it and whether something is listening for its work", async () => {
+  it("says of an agent that it is one", async () => {
     show(<Markdown text="@bot will do it." />);
     fireEvent.click(screen.getByRole("button", { name: "About Build Bot" }));
     const card = await screen.findByRole("dialog", { name: "Build Bot" });
     expect(within(card).getByText("@bot · Agent")).toBeInTheDocument();
-    expect(within(card).getByText("Ann Owner")).toBeInTheDocument();
-    expect(await within(card).findByText("Listening now")).toBeInTheDocument();
   });
 
   it("closes with Escape and gives the focus back to what opened it", async () => {

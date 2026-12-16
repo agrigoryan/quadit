@@ -146,8 +146,8 @@ export interface Viewer {
   canComment: boolean;
   /**
    * I may say it is no longer needed: it is open or sent back, and I asked
-   * it, was asked it, answer for the agent that asked it, or run the
-   * workspace (the server's rule for decision.close).
+   * it, was asked it, or run the workspace (the server's rule for
+   * decision.close).
    */
   canClose: boolean;
 }
@@ -165,13 +165,8 @@ export function useViewer(decision: Decision): Viewer {
   const askedOther = !!decision.asked_id && decision.asked_id !== me.user_id;
   const forChange = decision.kind === "approval" && !!decision.action;
   const barred = (me.kind === "agent" || forChange) && askedOther;
-  const asker = useMember(decision.created_by);
   const unsettled = open || decision.state === "sent_back";
-  const mayClose =
-    isAsker ||
-    decision.asked_id === me.user_id ||
-    can.administer ||
-    (asker?.kind === "agent" && asker.responsible_id === me.user_id);
+  const mayClose = isAsker || decision.asked_id === me.user_id || can.administer;
   return {
     isAsker,
     mine: open && decision.asked_id === me.user_id,

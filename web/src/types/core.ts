@@ -59,9 +59,8 @@ export interface User {
   totp_at?: number;
   is_admin?: boolean;
   notify?: NotifyPrefs;
-  /** An agent's: the workspace it belongs to, the person who answers for it, and who made it. */
+  /** An agent's: the workspace it belongs to, and who made it. */
   workspace_id?: string;
-  responsible_id?: string;
   created_by?: string;
   created_at: number;
   last_seen_at?: number;
@@ -79,22 +78,14 @@ export type Member = {
   email?: string;
   avatar?: string;
   title?: string;
-  /** For an agent: the person who answers for it. */
-  responsible_id?: string;
   /** For an agent: how many times a week it may pass work on to another agent; absent is no limit. */
   handoff_limit?: number;
   /** `projects`: the member sees only these (ids). `read_only`: it may look but change nothing. */
   scope?: { projects?: string[]; read_only?: boolean };
-  /** A helper agent made for one task: the user id of its maker, and the task. It is suspended when the task closes. */
-  delegated_by?: string;
-  delegated_task?: string;
   last_action?: string;
   last_seen_at?: number;
-  listening_until?: number;
   /** The colour its initials are drawn on, 1 to 8 (ui/avatar.tsx), chosen when it joined and kept. */
   tint?: number;
-  /** When an agent first proved it reached Quadit from inside its tool; missing: not connected yet. */
-  connected_at?: number;
   created_at: number;
   updated_seq: number;
   suspended_at?: number;

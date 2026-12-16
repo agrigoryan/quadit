@@ -22,7 +22,7 @@ import {
   type TaskProperty,
 } from "@/tasks/properties/property";
 import { memberOf, memberWord } from "@/tasks/properties/query-words";
-import { memberFilterItems, memberItems, noneItem, useListeningFor } from "@/tasks/property-picker";
+import { memberFilterItems, memberItems, noneItem } from "@/tasks/property-picker";
 import { Avatar } from "@/ui/avatar";
 import { Button } from "@/ui/button";
 import { Input, Textarea } from "@/ui/input";
@@ -33,8 +33,6 @@ function useItems(tasks: Task[]) {
   // on someone who cannot see it.
   const members = useMembers().filter((m) => tasks.every((task) => mayBeGivenWork(m, task.project_id)));
   const me = useMe();
-  // Asked of the server only while the list is open; of the tasks' project when they share one.
-  const listening = useListeningFor(tasks);
   return {
     items: [
       noneItem(t("prop.nobody")),
@@ -44,7 +42,7 @@ function useItems(tasks: Task[]) {
         icon: <Globe className="size-3.5 text-ink-2" aria-hidden />,
         keywords: t("prop.outside.words"),
       },
-      ...memberItems(members, me.user_id, listening),
+      ...memberItems(members, me.user_id),
     ],
     value: shared(tasks, (task) => (waitsOutside(task) ? OUTSIDE : (task.waiting_on_id ?? NONE))),
   };

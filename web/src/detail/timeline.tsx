@@ -9,7 +9,6 @@ import { useAttachmentsBySubject, useLookup, useMember } from "@/data/selectors"
 import { useTaskEvents } from "@/data/task-detail";
 import type { Task } from "@/types/core";
 import { CommentCard, When } from "@/detail/comment-card";
-import { CommentReach } from "@/detail/comment-reach";
 import { Composer } from "@/detail/composer";
 import { nameOf } from "@/detail/data";
 import { Section } from "@/detail/section";
@@ -107,7 +106,6 @@ export function Timeline({ task, loading, waiting }: Props) {
       {!readOnly && (
         <div className="mt-3">
           <Composer task={task} />
-          <CommentReach task={task} />
         </div>
       )}
     </Section>

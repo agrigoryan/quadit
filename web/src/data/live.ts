@@ -22,7 +22,7 @@ export interface Live<T> {
 }
 
 /** The key a live read of `path` is cached under. */
-export const liveKey = (slug: string, path: string | null) => [...inWorkspace(slug), "live", path] as const;
+const liveKey = (slug: string, path: string | null) => [...inWorkspace(slug), "live", path] as const;
 
 /**
  * GET a path under the workspace (`/dashboard?project=SVA`) and keep the
@@ -55,11 +55,9 @@ export function useLive<T>(
 
 /**
  * Asks again for the reads cached under `keys` whenever the feed moves, at
- * most once every `throttleMs` after the oldest of them was read: what
- * useLive does for its one path, for a read made of several, or of
- * something that is not a path of the server.
+ * most once every `throttleMs` after the oldest of them was read.
  */
-export function useFollowFeed(keys: readonly QueryKey[], opts: { throttleMs?: number; only?: string[] } = {}) {
+function useFollowFeed(keys: readonly QueryKey[], opts: { throttleMs?: number; only?: string[] } = {}) {
   const throttle = opts.throttleMs ?? 2000;
   const only = opts.only?.join(",") ?? "";
   // One string, so the effect starts over only when the set of keys does.

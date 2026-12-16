@@ -193,8 +193,6 @@ export interface Choice {
   /** More words the search should match. */
   words?: string;
   detail?: string;
-  /** Drawn after the detail: whether anything is listening for an agent. */
-  mark?: ReactNode;
   icon: ReactNode;
   checked: boolean;
   apply: () => void;

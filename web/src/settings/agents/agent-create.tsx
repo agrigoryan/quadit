@@ -3,7 +3,7 @@ import { useState } from "react";
 import { t } from "@/lib/i18n";
 import { newId } from "@/lib/ids";
 import { mutate } from "@/data/mutate";
-import { getRow, useMe } from "@/data/selectors";
+import { getRow } from "@/data/selectors";
 import { toast } from "@/lib/toast";
 import {
   AGENT_FIELDS,
@@ -24,9 +24,7 @@ export function CreateAgentDialog({
   onClose: () => void;
   onCreated: (handle: string) => void;
 }) {
-  const me = useMe();
-  // Whoever makes an agent answers for it unless they name someone else.
-  const [draft, setDraft] = useState<AgentDraft>(() => draftOf(undefined, me.user_id));
+  const [draft, setDraft] = useState<AgentDraft>(() => draftOf(undefined));
   const [id] = useState(newId);
   const errors = useFieldErrors(AGENT_FIELDS);
   const set = (patch: Partial<AgentDraft>) => setDraft((d) => ({ ...d, ...patch }));
@@ -43,7 +41,6 @@ export function CreateAgentDialog({
     };
     if (draft.handle.trim()) args.handle = draft.handle.trim();
     if (draft.avatar) args.avatar = draft.avatar;
-    if (draft.responsible) args.responsible = draft.responsible;
     if (limits.scope) args.scope = limits.scope;
     if (limits.handoffLimit) args.handoff_limit = limits.handoffLimit;
     await mutate({ type: "agent.create", args }, undefined, { quiet: true });

@@ -1,22 +1,19 @@
 // A small card about a member, opened from where they are named: a mention
 // in a page or in Markdown, an assignee's avatar that changes nothing when
 // pressed. It says who they are (a person or an agent, their role, whether
-// they were removed or suspended; for an agent, who answers for it and
-// whether something is listening for its work) and leads to the tasks they
-// have, in the project in view.
+// they were removed or suspended) and leads to the tasks they have, in the
+// project in view.
 
 import { type ReactElement, useId } from "react";
 import { Link, useLocation } from "react-router";
 import { t } from "@/lib/i18n";
-import { useListening } from "@/data/listening";
-import { useMember, useSlug } from "@/data/selectors";
+import { useSlug } from "@/data/selectors";
 import type { Member } from "@/types/core";
 import { projectInView } from "@/nav/project-in-view";
 import { emptyFilters } from "@/tasks/filters";
 import { searchFromFilters } from "@/tasks/url-filters";
 import { Avatar } from "@/ui/avatar";
 import { Badge } from "@/ui/badge";
-import { ListeningDot } from "@/ui/listening-dot";
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "@/ui/popover";
 
 /** What a control that opens the card is called: "About Ann Owner". */
@@ -72,34 +69,9 @@ function CardContent({ member, onCloseAutoFocus }: { member: Member; onCloseAuto
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 border-t border-line px-3 py-2.5 text-sm">
         <dt className="text-ink-3">{t("memberCard.role")}</dt>
         <dd>{t(`role.${member.role}`)}</dd>
-        {agent && <AgentFacts member={member} />}
       </dl>
       {!member.removed_at && <TasksLink member={member} />}
     </PopoverContent>
-  );
-}
-
-/** Who answers for an agent, and whether something is listening for its work now (data/listening.ts). */
-function AgentFacts({ member }: { member: Member }) {
-  const responsible = useMember(member.responsible_id);
-  const listening = useListening()(member) === true;
-  return (
-    <>
-      {responsible && (
-        <>
-          <dt className="text-ink-3">{t("memberCard.responsible")}</dt>
-          <dd className="flex min-w-0 items-center gap-1.5">
-            <Avatar member={responsible} size="xs" />
-            <span className="truncate">{responsible.name}</span>
-          </dd>
-        </>
-      )}
-      <dt className="text-ink-3">{t("memberCard.listening")}</dt>
-      <dd className="flex items-center gap-1.5">
-        <ListeningDot on={listening} />
-        <span>{t(listening ? "memberCard.listeningNow" : "memberCard.notListening")}</span>
-      </dd>
-    </>
   );
 }
 

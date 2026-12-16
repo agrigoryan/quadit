@@ -1,44 +1,28 @@
-// What the desktop app's own windows (its menu-bar panel, quick capture,
-// Connect) are told about the workspace this window shows: what waits on me
-// (the questions asked of me with a button per option, the tasks that wait
-// on me, the runs of my agents that failed or did not start), the runs open
-// now with Stop where I may stop them, the agents with the first line of
-// their card, and the projects a task can be made in. Each list is short
-// (at most 10, and how many more). The app counts what waits on me for its
-// menu-bar number, and holds the summary only while this window shows the
-// workspace.
+// What the desktop app's own windows (its menu-bar panel, quick capture)
+// are told about the workspace this window shows: what waits on me (the
+// questions asked of me with a button per option, the tasks that wait on
+// me), the runs open now with Stop where I may stop them, the agents and
+// what each is doing, and the projects a task can be made in. Each list is
+// short (at most 10, and how many more). The app counts what waits on me
+// for its menu-bar number, and holds the summary only while this window
+// shows the workspace.
 
 import { useEffect, useMemo, useRef } from "react";
 import { type Access, can } from "@/data/access";
-import { connectionOf, useAgentStates } from "@/data/listening";
+import { useAgentStates } from "@/data/agent-states";
 import type { AgentState } from "@/types/dashboard";
 import { useLookup, useMe, useOpenDecisions, useProjects, useRows, useSlug } from "@/data/selectors";
 import { useStore } from "@/data/store";
-import { useMinute } from "@/hooks/tick";
-import { isKey, t, tMaybe } from "@/lib/i18n";
-import { exact, parseWhen } from "@/lib/time";
-import { runnerStatus } from "@/insights/agents/agent-reach";
+import { t } from "@/lib/i18n";
 import { taskPath } from "@/nav/task-link";
 import { pickAction } from "@/shell/desktop-requests";
-import {
-  type AgentSession,
-  type Decision,
-  isOpenCategory,
-  isOpenSession,
-  type Member,
-  type Project,
-  type Task,
-} from "@/types/core";
-import type { DesktopAction, DesktopSummary, LocalAgent, SummaryList } from "@/types/desktop";
-import { useLocalAgents } from "@/ui/desktop-agents";
+import { type AgentSession, type Decision, isOpenCategory, isOpenSession, type Task } from "@/types/core";
+import type { DesktopAction, DesktopSummary, SummaryList } from "@/types/desktop";
 
 const LIST_MAX = 10;
 const ACTIONS_MAX = 6;
 const AGENTS_MAX = 50;
 const PROJECTS_MAX = 200;
-/** How long a run that failed or did not start is said to need its agent's person. */
-const RUN_NEEDS_MS = 24 * 60 * 60 * 1000;
-const MINUTE_MS = 60_000;
 
 /**
  * Keeps the desktop app told about this window's workspace, for as long as
@@ -76,13 +60,10 @@ export function useSummary(): DesktopSummary | null {
   const projects = useProjects();
   const sessions = useRows("sessions");
   const states = useAgentStates().data;
-  const local = useLocalAgents();
-  const minute = useMinute();
 
   return useMemo(() => {
     if (!workspace) return null;
     const access = can(me);
-    const now = minute * MINUTE_MS;
     const open = (task: Task | undefined) => !!task && isOpenCategory(statuses[task.status_id]?.category);
     const path = (task: Task) => taskPath(slug, task.key);
 
@@ -112,13 +93,6 @@ export function useSummary(): DesktopSummary | null {
         path: path(task),
       }));
 
-    const runs = runsNeeding(sessions, { me, members, tasks, now }).map(({ session, task }) => ({
-      key: task.key,
-      title: task.title,
-      line: runLine(session, members),
-      path: path(task),
-    }));
-
     const working = runsOpen(sessions, decisions, tasks).map(({ session, task, awaiting }) => {
       const agent = members[session.agent_id];
       return {
@@ -132,14 +106,12 @@ export function useSummary(): DesktopSummary | null {
       };
     });
 
-    // A new member is available to Connect before the throttled activity read catches up.
     const agents = Object.values(members)
       .filter((member) => member.kind === "agent" && !member.suspended_at)
       .sort((a, b) => a.handle.localeCompare(b.handle))
       .slice(0, AGENTS_MAX)
       .map((member) => {
         const state = states?.[member.user_id];
-        const shown = cardLine(member, state, local?.[member.user_id], projects);
         return {
           id: member.user_id,
           handle: member.handle,
@@ -147,18 +119,14 @@ export function useSummary(): DesktopSummary | null {
           state: state?.state ?? "idle",
           detail: state ? detailOf(state) : "",
           path: state?.state === "working" && state.task ? taskPath(slug, state.task) : `/${slug}/agents`,
-          usable: access.administer || member.responsible_id === me.user_id,
-          ...(shown ? { line: shown.line, reach: shown.reach } : {}),
         };
       });
 
     return {
       workspace: { id: workspace.id, slug: workspace.slug, name: workspace.name },
-      me: { name: me.name, canCreateAgents: access.administer },
       waiting,
       waitingMore: Math.max(asked.length - LIST_MAX, 0),
       tasks: listOf(waitsOnMe),
-      runs: listOf(runs),
       working: listOf(working),
       agents,
       projects: projects
@@ -166,46 +134,12 @@ export function useSummary(): DesktopSummary | null {
         .slice(0, PROJECTS_MAX)
         .map((p) => ({ key: p.key, name: p.name })),
     };
-  }, [workspace, slug, me, openDecisions, tasks, statuses, members, projects, sessions, states, local, minute]);
+  }, [workspace, slug, me, openDecisions, tasks, statuses, members, projects, sessions, states]);
 }
 
 /** The first LIST_MAX of `items`, and how many more. */
 function listOf<T>(items: T[]): SummaryList<T> {
   return { items: items.slice(0, LIST_MAX), more: Math.max(items.length - LIST_MAX, 0) };
-}
-
-/**
- * The runs of agents `me` answers for that Quadit's runner could not start
- * or that failed, in the last day, each the newest of its agent on its task
- * (a newer one replaced it otherwise), newest first.
- */
-function runsNeeding(
-  sessions: readonly AgentSession[],
-  {
-    me,
-    members,
-    tasks,
-    now,
-  }: { me: Member; members: Record<string, Member>; tasks: Record<string, Task>; now: number },
-): { session: AgentSession; task: Task }[] {
-  const newest = new Map<string, AgentSession>();
-  for (const session of sessions) {
-    const key = `${session.agent_id}\n${session.task_id ?? ""}`;
-    if ((newest.get(key)?.started_at ?? -1) < session.started_at) newest.set(key, session);
-  }
-  return [...newest.values()]
-    .filter(
-      (s) =>
-        !!s.machine_id &&
-        (s.state === "failed" || s.state === "not_started") &&
-        now - (s.ended_at ?? s.started_at) < RUN_NEEDS_MS &&
-        members[s.agent_id]?.responsible_id === me.user_id,
-    )
-    .sort((a, b) => (b.ended_at ?? b.started_at) - (a.ended_at ?? a.started_at))
-    .flatMap((session) => {
-      const task = session.task_id ? tasks[session.task_id] : undefined;
-      return task ? [{ session, task }] : [];
-    });
 }
 
 /**
@@ -252,69 +186,6 @@ const stopAction = (session: AgentSession): DesktopAction => ({
   label: t("agents.session.stop"),
   request: `stop:${session.id}`,
 });
-
-/** A run's own line on the task's Sessions: why it did not start or failed, and what to do; else its state's word. */
-function runLine(session: AgentSession, members: Record<string, Member>): string {
-  const agent = members[session.agent_id];
-  const owner = agent?.responsible_id ? members[agent.responsible_id] : undefined;
-  const words = {
-    agent: agent ? `@${agent.handle}` : t("common.agent"),
-    owner: owner?.name ?? t("common.someone"),
-    machine: session.machine_name ?? "",
-    program: tMaybe(`run.program.${session.program ?? ""}`, session.program ?? ""),
-    time: session.resets_at ? exact(session.resets_at) : "",
-  };
-  const code = session.reason ?? "";
-  const reason = `agents.run.reason.${code}`;
-  const todo =
-    code === "usage_limit" && !session.resets_at ? "agents.run.todo.usage_limitUnknown" : `agents.run.todo.${code}`;
-  if (!isKey(reason)) return t(`agents.session.${session.state}`);
-  return isKey(todo) ? `${t(reason, words)} ${t(todo, words)}` : t(reason, words);
-}
-
-type Tone = "ok" | "work" | "wait" | "quiet";
-
-/**
- * The first line of an agent's card on the Agents page, in its words and
- * colour (insights/agents/agent-reach.tsx, Hearing), and how far it is
- * heard; none before the server has said what hears it.
- */
-function cardLine(
-  member: Member,
-  state: AgentState | undefined,
-  local: LocalAgent | undefined,
-  projects: readonly Project[],
-): { line: { text: string; tone: Tone }; reach: "not_connected" | "not_listening" | "heard" } | undefined {
-  if (connectionOf(member, state) === "not_connected")
-    return { line: { text: t("agents.card.notConnected"), tone: "quiet" }, reach: "not_connected" };
-  if (!state) return undefined;
-  const heard = (text: string, tone: Tone = "ok") => ({ line: { text, tone }, reach: "heard" as const });
-  const ownProjects = state.listeners.some((l) => l.project_id);
-  for (const l of state.listeners) {
-    const project = l.project ?? "";
-    if (l.runner) {
-      const { runner } = l;
-      if (!l.live)
-        return heard(
-          t("agents.runner.away", { project, machine: runner.machine, time: exact(parseWhen(runner.since)) }),
-          "quiet",
-        );
-      if (!l.project_id || !local?.runs.includes(l.project_id))
-        return heard(t("agents.card.runsElsewhere", { project, machine: runner.machine }));
-      const program = state.tool || local.programName || tMaybe(`run.program.${runner.program}`, runner.program);
-      const status = runnerStatus(runner, l.live, project, program);
-      return heard(`${t("agents.card.runs", { project, folder: runner.folder })} ${status.text}`, status.tone);
-    }
-    if (!l.live) continue;
-    const what = l.project_id
-      ? (projects.find((p) => p.id === l.project_id)?.name ?? project)
-      : t(ownProjects ? "agents.listener.everythingElse" : "agents.listener.everything");
-    return heard(l.by ? t("agents.listener.toFrom", { what, by: l.by }) : t("agents.listener.to", { what }));
-  }
-  if (state.listening_outside_projects) return heard(t("agents.listener.webhook"));
-  if (state.listening) return heard(t("agents.card.listening"));
-  return { line: { text: t("agents.card.notListening"), tone: "wait" }, reach: "not_listening" };
-}
 
 /** One line of plain words for what an agent is doing, as the dashboard says it. */
 function detailOf(agent: AgentState): string {

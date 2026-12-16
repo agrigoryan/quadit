@@ -2,13 +2,13 @@
 // The property picker (tasks/property-picker.tsx), kind by kind: the rows it
 // offers for a task, the one it marks as picked, and the change a pick sends.
 
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { WithQuery } from "@/test/query";
 import { api } from "@/data/api";
 import { clearOutbox } from "@/data/mutate";
-import { applyEvents, clearStore, getState, loadBootstrap } from "@/data/store";
+import { clearStore, getState, loadBootstrap } from "@/data/store";
 import type { Member, Task, User, Workspace } from "@/types/core";
 import { PROPERTIES, type PropertyName } from "@/tasks/properties";
 import { TaskPropertyPicker } from "@/tasks/property-picker";
@@ -228,166 +228,5 @@ describe("TaskPropertyPicker", () => {
     expect(rows()).toEqual(["Game · SVA ✓", "Ops · OPS"]);
     pick(/Ops/);
     expect(await lastSent()).toEqual({ type: "task.move", args: { id: "t1", project: "p2" } });
-  });
-});
-
-describe("whether an agent listens, beside it in a task's people pickers", () => {
-  /** @coder listens to OPS only. */
-  beforeEach(() => {
-    vi.spyOn(api, "get").mockResolvedValue({
-      agents: [
-        {
-          user_id: "u2",
-          handle: "@coder",
-          listening: true,
-          listeners: [{ project_id: "p2", project: "OPS", by: "a chat", live: true }],
-          listening_projects: ["p2"],
-          listening_outside_projects: false,
-        },
-      ],
-    });
-  });
-
-  const coder = () => within(list()).getByRole("option", { name: /Coder/ });
-
-  it("marks whether it listens to the task's project", async () => {
-    open("assignee");
-    expect(await within(coder()).findByRole("img", { name: "Nothing is listening" })).toBeInTheDocument();
-  });
-
-  it("marks nothing for tasks of several projects, where no one answer is true", async () => {
-    open("assignee", [theTask(), task({ id: "t2", project_id: "p2", key: "OPS-1" })]);
-    // The answer is in once the single-project picker would show it.
-    await waitFor(() => expect(vi.mocked(api.get)).toHaveBeenCalled());
-    await act(() => new Promise((done) => setTimeout(done, 0)));
-    expect(within(coder()).queryByRole("img")).toBeNull();
-  });
-});
-
-describe("what assigning a task does, for an agent a computer runs", () => {
-  /** Quadit runs @coder for SVA; the run outlook answers `outcome` for it, and asks are counted. */
-  function serve(outlook: Record<string, string>) {
-    const asked: string[] = [];
-    vi.spyOn(api, "get").mockImplementation((path: string) => {
-      asked.push(path);
-      if (path.includes("/run-outlook"))
-        return Promise.resolve({
-          outlooks: [
-            {
-              agent: "@coder",
-              machine: "Aram's MacBook Pro",
-              folder: "~/devel/game",
-              program: "claude",
-              project: "SVA",
-              owner: "@ann",
-              since: "",
-              until: "",
-              running: "",
-              reason: "",
-              ...outlook,
-            },
-          ],
-        });
-      return Promise.resolve({
-        agents: [
-          {
-            user_id: "u2",
-            handle: "@coder",
-            listening: true,
-            listening_projects: ["p1"],
-            listening_outside_projects: false,
-            listeners: [
-              {
-                project_id: "p1",
-                project: "SVA",
-                live: true,
-                runner: {
-                  machine: "Aram's MacBook Pro",
-                  folder: "~/devel/game",
-                  program: "claude",
-                  program_version: "2",
-                  holding: true,
-                  since: "",
-                },
-              },
-            ],
-          },
-        ],
-      });
-    });
-    return asked;
-  }
-
-  const coder = () => within(list()).getByRole("option", { name: /Coder/ });
-
-  it.each([
-    [{ outcome: "starts_now" }, "Starts now on Aram's MacBook Pro"],
-    [{ outcome: "when_back" }, "Starts when Aram's MacBook Pro is back"],
-    [{ outcome: "queued", running: "SVA-9" }, "Busy on Aram's MacBook Pro: queued"],
-    [{ outcome: "paused", reason: "not_signed_in" }, "Paused on Aram's MacBook Pro"],
-    [{ outcome: "will_not_start", reason: "not_responsible" }, "Will not start: only Ann's words start it"],
-    [{ outcome: "will_not_start", reason: "no_runner_here" }, "Not run by Quadit for SVA"],
-  ])("%o: says it under the agent", async (outlook, words) => {
-    const asked = serve(outlook);
-    open("assignee");
-    expect(await within(coder()).findByText(words)).toBeInTheDocument();
-    expect(asked).toContain(
-      `/api/v1/w/acme/tasks/SVA-1/run-outlook?agents=${encodeURIComponent("@coder")}&cause=assign`,
-    );
-  });
-
-  it("says nothing when assigning would start nothing", async () => {
-    const asked = serve({ outcome: "none" });
-    open("assignee");
-    await waitFor(() => expect(asked.some((path) => path.includes("/run-outlook"))).toBe(true));
-    await act(() => new Promise((done) => setTimeout(done, 0)));
-    expect(within(coder()).queryByText(/^(Starts|Busy|Paused|Will not|Not run)/)).toBeNull();
-  });
-
-  it("says nothing for the agent that has the task already, without asking", async () => {
-    const asked = serve({ outcome: "starts_now" });
-    open("assignee", [task({ assignee_id: "u2" })]);
-    await waitFor(() => expect(asked.length).toBeGreaterThan(0));
-    await act(() => new Promise((done) => setTimeout(done, 0)));
-    expect(asked.some((path) => path.includes("/run-outlook"))).toBe(false);
-    expect(within(coder()).queryByText(/Starts now/)).toBeNull();
-  });
-
-  it("asks again when the task changes, as when someone else assigns it", async () => {
-    const asked = serve({ outcome: "starts_now" });
-    open("assignee");
-    expect(await within(coder()).findByText("Starts now on Aram's MacBook Pro")).toBeInTheDocument();
-    const before = asked.filter((path) => path.includes("/run-outlook")).length;
-    act(() =>
-      applyEvents(
-        [
-          {
-            seq: 2,
-            at: 2,
-            actor_id: "u3",
-            change_id: "c2",
-            type: "task.updated",
-            entity_type: "task",
-            entity_id: "t1",
-            scope_type: "",
-            scope_id: "",
-            data: { changes: { assignee_id: { from: null, to: "u3" } } },
-          },
-        ],
-        true,
-      ),
-    );
-    await waitFor(() => expect(asked.filter((path) => path.includes("/run-outlook")).length).toBeGreaterThan(before), {
-      timeout: 4000,
-    });
-  });
-
-  it("asks nothing for several tasks at once", async () => {
-    const asked = serve({ outcome: "starts_now" });
-    open("assignee", [theTask(), task({ id: "t2", key: "SVA-2" })]);
-    await waitFor(() => expect(asked.length).toBeGreaterThan(0));
-    await act(() => new Promise((done) => setTimeout(done, 0)));
-    expect(asked.some((path) => path.includes("/run-outlook"))).toBe(false);
-    expect(within(coder()).queryByText(/Starts now/)).toBeNull();
   });
 });

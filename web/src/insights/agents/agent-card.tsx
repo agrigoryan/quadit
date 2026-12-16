@@ -1,14 +1,9 @@
-// One agent, as a card, read in this order: who it is and where it lives;
-// whether it is connected, what hears it and what to do about it, in the
-// desktop app's words for the same state (insights/agents/agent-reach.tsx);
-// then, below a line, what it works on, what waits on it, and its recent
-// runs. A small menu has the rest. In the desktop app the card knows what
-// this computer connects (ui/desktop-agents.ts), and what changes files here
-// opens the app's Connect window on the agent; a browser offers what a page
-// can do.
+// One agent, as a card, read in this order: who it is; then, below a line,
+// what it works on, what waits on it, and its recent runs. A small menu has
+// the rest.
 
 import { useState } from "react";
-import { CornerDownRight, MoreHorizontal, Settings2, Trash2, Unplug } from "lucide-react";
+import { MoreHorizontal, Settings2, Trash2 } from "lucide-react";
 import { Link, useNavigate } from "react-router";
 import { t } from "@/lib/i18n";
 import { ago, exact, parseWhen, timeOfDay } from "@/lib/time";
@@ -18,20 +13,14 @@ import { useLookup, useRowEvenIfGone } from "@/data/selectors";
 import { count } from "@/lib/amounts";
 import type { AgentState } from "@/types/dashboard";
 import type { Claim } from "@/types/agents";
-import { AgentStateChip, isStranded, NotListening } from "@/insights/ui/agent-state";
-import { connectionOf } from "@/data/listening";
+import { AgentStateChip } from "@/insights/ui/agent-state";
 import type { AgentWork } from "@/insights/agents/agent-data";
-import { ConnectIt, ConnectionPill, Hearing } from "@/insights/agents/agent-reach";
 import { SessionRow, StopRun } from "@/insights/agents/session-row";
 import { useSettingsBase } from "@/settings/base";
-import { isFinishedHelper } from "@/settings/agents/helper-agents";
 import { RemoveAgentDialog } from "@/settings/agents/remove-agent";
 import { useTaskLink } from "@/nav/task-link";
 import { Avatar } from "@/ui/avatar";
-import { Badge } from "@/ui/badge";
 import { IconButton } from "@/ui/button";
-import type { LocalAgent } from "@/types/desktop";
-import { openConnect } from "@/ui/desktop-agents";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/ui/menu";
 import { DecisionMark, StatusIcon } from "@/ui/icons";
 import { lastActionWords } from "@/ui/last-action";
@@ -167,16 +156,8 @@ function WaitsOnIt({ work, now }: { work: AgentWork; now: number }) {
   );
 }
 
-/** The program it was connected through and, when known, the computer it lives on. */
-function whereItLives(state: AgentState | undefined, local: LocalAgent | undefined): string {
-  const program = state?.tool || local?.programName || "";
-  const computer = state?.listeners.find((l) => l.runner)?.runner?.machine || local?.computer || "";
-  if (!program) return "";
-  return computer ? t("agents.card.where", { program, computer }) : program;
-}
-
-/** The card's menu: the agent's settings; in the app, disconnecting it from this computer; removing it, for an admin. */
-function CardMenu({ member, local }: { member: Member; local: LocalAgent | undefined }) {
+/** The card's menu: the agent's settings; removing it, for an admin. */
+function CardMenu({ member }: { member: Member }) {
   const can = useCan();
   const settings = useSettingsBase();
   const navigate = useNavigate();
@@ -193,11 +174,6 @@ function CardMenu({ member, local }: { member: Member; local: LocalAgent | undef
           <MenuItem icon={<Settings2 />} onSelect={() => void navigate(`${settings}/agents/${member.handle}`)}>
             {t("agents.card.settings")}
           </MenuItem>
-          {local && (
-            <MenuItem icon={<Unplug />} onSelect={() => openConnect(member.user_id, "disconnect", local.program)}>
-              {t("agents.card.disconnect")}
-            </MenuItem>
-          )}
           {can.administer && (
             <MenuItem danger icon={<Trash2 />} onSelect={() => setRemoving(true)}>
               {t("agent.remove")}
@@ -210,45 +186,14 @@ function CardMenu({ member, local }: { member: Member; local: LocalAgent | undef
   );
 }
 
-/** A helper this agent made for one task, shown inside its maker's card. */
-export interface HelperOf {
-  member: Member;
-  state: AgentState | undefined;
-  /** The task it was made for, when the store has it. */
-  task: Task | undefined;
-}
-
-function HelperRow({ helper }: { helper: HelperOf }) {
-  const { member, state, task } = helper;
-  const done = isFinishedHelper(member);
-  return (
-    <li className="flex min-h-7 min-w-0 items-center gap-1.5 max-md:min-h-8">
-      <CornerDownRight className="size-3.5 shrink-0 text-ink-3" aria-hidden />
-      <Avatar member={member} size="sm" className={done ? "opacity-60" : undefined} />
-      <span className={done ? "shrink-0 text-ink-2" : "shrink-0 font-medium"}>{member.name}</span>
-      <span className="flex min-w-0 flex-1 text-ink-2">
-        {task ? <TaskRef task={task} /> : <span className="truncate text-ink-3">{t("agents.helper.oneTask")}</span>}
-      </span>
-      {done ? <Badge>{t("agents.helper.finished")}</Badge> : state ? <AgentStateChip state={state.state} /> : null}
-      {!done && state && isStranded(state) && <NotListening urgent />}
-    </li>
-  );
-}
-
 interface Props {
   member: Member;
   /** From the server; missing until the first answer arrives. */
   state: AgentState | undefined;
-  /** The helpers it made, each for one task. */
-  helpers?: HelperOf[];
-  /** For a helper with a card of its own (a person made it): "Helper for SVA-12". */
-  helperNote?: string;
   work: AgentWork;
   sessions: AgentSession[];
   /** Names of the shared resources its claims are on. */
   resourceNames: Record<string, string>;
-  /** The agents the desktop app on this computer connects; null outside the app (see useLocalAgents). */
-  app: Record<string, LocalAgent> | null;
   now: number;
 }
 
@@ -257,16 +202,12 @@ function claimLine(claim: Claim, name: string): string {
   return t("agents.claim.waiting", { name });
 }
 
-export function AgentCard({ member, state, helpers, helperNote, work, sessions, resourceNames, app, now }: Props) {
-  const local = app?.[member.user_id];
+export function AgentCard({ member, state, work, sessions, resourceNames, now }: Props) {
   const [allSessions, setAllSessions] = useState(false);
   const settings = useSettingsBase();
-  const where = whereItLives(state, local);
   const running = sessions.find(isOpenSession);
   const waits = work.asked.length + work.waiting.length;
   const shown = allSessions ? sessions : sessions.slice(0, SHOWN);
-  const connected = connectionOf(member, state) !== "not_connected";
-  const busy = !!running?.machine_id;
   const seen = parseWhen(state?.last_seen);
   const did = seen > 0 ? lastActionWords(state?.last_action) : "";
   return (
@@ -274,41 +215,22 @@ export function AgentCard({ member, state, helpers, helperNote, work, sessions, 
       aria-label={member.name}
       className="flex min-w-0 flex-col gap-3 border-r border-b border-line bg-surface p-4"
     >
-      {/* Who it is and where it lives; whether it is connected, as the app's card says it. */}
+      {/* Who it is. */}
       <header className="flex min-w-0 items-start gap-3">
         <Avatar member={member} size="lg" className="mt-0.5" />
         <div className="min-w-0 flex-1">
-          {/* The pill and the menu share the name's line, so the line under it has the card's whole width. */}
           <div className="flex min-w-0 items-center gap-2">
             <h3 className="min-w-0 flex-1 truncate text-base leading-5 font-semibold">
               <Link to={`${settings}/agents/${member.handle}`} className="underline-offset-2 hover:underline">
                 {member.name}
               </Link>
             </h3>
-            {isFinishedHelper(member) ? (
-              <Badge>{t("agents.helper.finished")}</Badge>
-            ) : (
-              <ConnectionPill connected={connected} />
-            )}
-            <CardMenu member={member} local={local} />
+            <CardMenu member={member} />
           </div>
-          {/* The computer's name is never cut: it takes a line of its own when it does not fit beside the handle. */}
-          <p className="flex min-w-0 flex-wrap gap-x-2 text-xs text-ink-3">
-            <span>@{member.handle}</span>
-            {where && <span>{where}</span>}
-          </p>
-          {(helperNote || member.title) && (
-            <p className="truncate text-xs text-ink-2">{[helperNote, member.title].filter(Boolean).join(" · ")}</p>
-          )}
+          <p className="text-xs text-ink-3">@{member.handle}</p>
+          {member.title && <p className="truncate text-xs text-ink-2">{member.title}</p>}
         </div>
       </header>
-
-      {/* What hears it, a line each, in the app's words; or the way to connect it. */}
-      {connected ? (
-        state && <Hearing member={member} state={state} local={local} busy={busy} />
-      ) : (
-        <ConnectIt member={member} app={app} />
-      )}
 
       {/* What it works on, below the line. */}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-line pt-3 text-xs text-ink-3">
@@ -325,20 +247,6 @@ export function AgentCard({ member, state, helpers, helperNote, work, sessions, 
             <li key={c.id}>{claimLine(c, resourceNames[c.resource_id] ?? "")}</li>
           ))}
         </ul>
-      )}
-
-      {helpers && helpers.length > 0 && (
-        <section>
-          <h4 className={label}>
-            {t("agents.helpers")}
-            <span className="ml-1.5 font-normal text-ink-3 tnum">{helpers.length}</span>
-          </h4>
-          <ul className="flex flex-col text-sm">
-            {helpers.map((h) => (
-              <HelperRow key={h.member.user_id} helper={h} />
-            ))}
-          </ul>
-        </section>
       )}
 
       <section>

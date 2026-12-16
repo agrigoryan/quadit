@@ -3,10 +3,9 @@
 // them (insights/task-work.tsx): the state first, in words; for a run
 // Quadit's runner started, its computer, why it waits, did not start or
 // failed and what to do; Stop for whoever may change the task while the run
-// is open; the line that continues its session, only for the agent's
-// responsible person on its newest ended run; a run done that waits for
-// the answer to the question its agent asked since; and, opened, who
-// started it and what it did, in words, never as JSON.
+// is open; a run done that waits for the answer to the question its agent
+// asked since; and, opened, who started it and what it did, in words,
+// never as JSON.
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
@@ -25,10 +24,10 @@ const id = "0f8e7d6c-5b4a-4321-9fed-cba987654321";
 
 const ann = { user_id: "u1", handle: "ann", name: "Ann", kind: "person", role: "owner" } as Member;
 const bea = { user_id: "u2", handle: "bea", name: "Bea", kind: "person", role: "member" } as Member;
-const claude = { user_id: "a1", handle: "claude", name: "Claude", kind: "agent", role: "member", responsible_id: "u1" };
+const claude = { user_id: "a1", handle: "claude", name: "Claude", kind: "agent", role: "member" } as Member;
 const task = { id: "t1", key: "SVA-12", project_id: "p1", status_id: "s1", title: "Boss fight" } as Task;
 
-/** The store as `me` sees it (Ann by default, the owner and @claude's responsible person). */
+/** The store as `me` sees it (Ann by default, the owner). */
 function load(me: Member = ann, more: { sessions?: AgentSession[]; decisions?: Decision[] } = {}) {
   cleanup();
   clearStore();
@@ -76,10 +75,10 @@ function wrap(children: React.ReactNode) {
   );
 }
 
-function show(session: AgentSession, props: { newestRun?: boolean } = {}) {
+function show(session: AgentSession) {
   wrap(
     <ul>
-      <SessionRow session={session} now={now} {...props} />
+      <SessionRow session={session} now={now} />
     </ul>,
   );
 }
@@ -222,28 +221,22 @@ describe("why a run waits, did not start or failed", () => {
   it.each([
     ["folder_busy", "waiting", "Waiting for the folder: another run works there.", "It starts when that run ends."],
     [
-      "not_responsible",
-      "not_started",
-      "Not started: only Ann's words, or their agents', start @claude on Aram's MacBook Pro.",
-      "Ask Ann to comment here, or assign the task to an agent of your own.",
-    ],
-    [
       "run_open",
       "not_started",
       "Not started: a run of @claude on this task is still open on another computer.",
-      "Stop that run; then Ann can write to @claude here to start it again.",
+      "Stop that run; then write to @claude here to start it again.",
     ],
     [
       "run_cap",
       "not_started",
       "Not started: other agents started @claude too often in the last hour.",
-      "Ann can write to @claude here to start it again.",
+      "Write to @claude here to start it again.",
     ],
     [
       "no_progress",
       "not_started",
       "Not started: the last two runs changed nothing on this task.",
-      "Ann can write to @claude here to start it again.",
+      "Write to @claude here to start it again.",
     ],
     [
       "start_failed",
@@ -325,47 +318,6 @@ describe("Stop", () => {
     load({ ...bea, scope: { read_only: true } });
     show(run("running"));
     expect(screen.queryByRole("button", { name: /Stop/ })).toBeNull();
-  });
-});
-
-describe("Continue in a terminal", () => {
-  const command = () => screen.queryByText(/&& (claude --resume|codex resume) /);
-
-  it("gives the agent's responsible person the line for the newest ended run, for each program", () => {
-    show(run("done"), { newestRun: true });
-    expand();
-    expect(screen.getByText("Continue in a terminal on Aram's MacBook Pro:")).toBeInTheDocument();
-    expect(command()?.textContent).toBe(`cd ~/'devel/game' && claude --resume ${id}`);
-    expect(screen.getByRole("button", { name: /^Copy/ })).toBeInTheDocument();
-    expect(screen.getByText(/^Quadit waits until the session has been quiet for 5 minutes/)).toBeInTheDocument();
-
-    load();
-    show(run("failed", { program: "codex", reason: "program_error" }), { newestRun: true });
-    expand();
-    expect(command()?.textContent).toBe(`cd ~/'devel/game' && codex resume ${id}`);
-  });
-
-  it("is not there on an open run, on an older run, or for someone else", () => {
-    show(run("running"), { newestRun: true });
-    expand();
-    expect(command()).toBeNull();
-
-    load();
-    show(run("done"));
-    expand();
-    expect(command()).toBeNull();
-
-    load(bea);
-    show(run("done"), { newestRun: true });
-    expand();
-    expect(command()).toBeNull();
-  });
-
-  it("is not there when the session id or the folder is not of its form", () => {
-    show(run("done", { program_session: "not-a-uuid" }), { newestRun: true });
-    expand();
-    expect(command()).toBeNull();
-    expect(screen.queryByText(/Continue in a terminal/)).toBeNull();
   });
 });
 

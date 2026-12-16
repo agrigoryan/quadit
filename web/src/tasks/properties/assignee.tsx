@@ -4,9 +4,8 @@ import { useMemo } from "react";
 import { CircleSlash, UserRound } from "lucide-react";
 import { t } from "@/lib/i18n";
 import { mayBeGivenWork } from "@/data/access";
-import { useConnection, useListening } from "@/data/listening";
 import { useMe, useMember, useMembers } from "@/data/selectors";
-import type { Member, Task } from "@/types/core";
+import type { Task } from "@/types/core";
 import { who } from "@/detail/data";
 import { setAssignee } from "@/tasks/actions";
 import { orNone, Pill, pill } from "@/tasks/properties/create-pill";
@@ -22,10 +21,8 @@ import {
   type TaskProperty,
 } from "@/tasks/properties/property";
 import { memberOf, memberWord } from "@/tasks/properties/query-words";
-import { memberFilterItems, memberItems, noneItem, useAssignOutlook, useListeningFor } from "@/tasks/property-picker";
+import { memberFilterItems, memberItems, noneItem } from "@/tasks/property-picker";
 import { Avatar } from "@/ui/avatar";
-import { ConnectionMark } from "@/ui/connection-mark";
-import { ListeningDot } from "@/ui/listening-dot";
 import { Picker } from "@/ui/picker";
 import { Tooltip } from "@/ui/tooltip";
 
@@ -36,13 +33,7 @@ function AssigneeRow(panel: PanelProps) {
   const name = person ? person.name : t("task.unassigned");
   return (
     <>
-      <PickerRow
-        property={assignee}
-        panel={panel}
-        value={name}
-        empty={!person}
-        after={person?.kind === "agent" && <AgentConnection agent={person} project={panel.task.project_id} />}
-      >
+      <PickerRow property={assignee} panel={panel} value={name} empty={!person}>
         <Avatar member={person} size="xs" />
         <span className="truncate">{name}</span>
       </PickerRow>
@@ -64,23 +55,16 @@ function AssigneeRow(panel: PanelProps) {
   );
 }
 
-/** How far an agent assignee is connected: whether what is written on the task (in `project`) reaches it. */
-function AgentConnection({ agent, project }: { agent: Member; project: string }) {
-  const reach = useConnection()(agent, project);
-  return reach ? <ConnectionMark connection={reach.connection} /> : null;
-}
-
 function AssigneePill({ project, value, onChange }: CreateProps) {
   const members = useMembers().filter((m) => mayBeGivenWork(m, project.id));
   const me = useMe();
-  const listening = useListening(project.id);
   const person = members.find((m) => m.user_id === value.assigneeId);
   return (
     <Picker
       label={t("prop.assignee")}
       placeholder={t("prop.set.assignee")}
       value={value.assigneeId || NONE}
-      items={[noneItem(t("task.unassigned")), ...memberItems(members, me.user_id, listening)]}
+      items={[noneItem(t("task.unassigned")), ...memberItems(members, me.user_id)]}
       onPick={(id) => onChange({ assigneeId: orNone(id) })}
     >
       <button type="button" className={pill}>
@@ -103,7 +87,6 @@ function AssigneePill({ project, value, onChange }: CreateProps) {
 function useChoices(task: Task): Choice[] {
   const members = useMembers();
   const me = useMe();
-  const listening = useListening(task.project_id);
   return [
     {
       id: "nobody",
@@ -119,10 +102,6 @@ function useChoices(task: Task): Choice[] {
         id: m.user_id,
         label: m.name,
         detail: `@${m.handle}`,
-        mark:
-          listening(m) === undefined ? undefined : (
-            <ListeningDot on={listening(m) === true} className="ml-1.5 align-middle" />
-          ),
         icon: <Avatar member={m} size="xs" />,
         checked: m.user_id === task.assignee_id,
         apply: () => setAssignee([task], m.user_id),
@@ -147,12 +126,8 @@ export const assignee = {
       // work they cannot see.
       const members = useMembers().filter((m) => tasks.every((task) => mayBeGivenWork(m, task.project_id)));
       const me = useMe();
-      // Asked of the server only while the list is open; of the tasks' project when they share one.
-      const listening = useListeningFor(tasks);
-      // And what assigning one task would do for each agent a computer runs.
-      const outlook = useAssignOutlook(tasks);
       return {
-        items: [noneItem(t("task.unassigned")), ...memberItems(members, me.user_id, listening, outlook)],
+        items: [noneItem(t("task.unassigned")), ...memberItems(members, me.user_id)],
         value: shared(tasks, (task) => task.assignee_id ?? NONE),
       };
     },

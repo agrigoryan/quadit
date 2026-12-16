@@ -25,14 +25,7 @@ const task = { id: "t1", project_id: "p1", key: "SVA-1", title: "Pick a colour",
 const ann = { user_id: "u1", handle: "ann", name: "Ann", role: "member", kind: "person" } as Member;
 const bea = { user_id: "u2", handle: "bea", name: "Bea", role: "member", kind: "person" } as Member;
 const boss = { user_id: "u3", handle: "boss", name: "Boss", role: "admin", kind: "person" } as Member;
-const coder = {
-  user_id: "a1",
-  handle: "coder",
-  name: "Coder",
-  role: "member",
-  kind: "agent",
-  responsible_id: "u1",
-} as Member;
+const coder = { user_id: "a1", handle: "coder", name: "Coder", role: "member", kind: "agent" } as Member;
 
 const question = (fields: Partial<Decision> = {}): Decision =>
   ({
@@ -99,7 +92,6 @@ afterEach(async () => {
 describe("No longer needed", () => {
   it.each([
     ["the one asked", bea],
-    ["the person answering for the agent that asked", ann],
     ["an admin", boss],
   ])("is offered to %s, on a question open or sent back", (_, me) => {
     show(me, question());
@@ -110,6 +102,8 @@ describe("No longer needed", () => {
 
   it("is not offered to anyone else, nor on a question settled", () => {
     show(bea, question({ asked_id: "u9" }));
+    expect(closeButton()).toBeNull();
+    show(ann, question());
     expect(closeButton()).toBeNull();
     show(bea, question({ state: "picked", picked_option_id: "o1", decided_by: "u2" }));
     expect(closeButton()).toBeNull();

@@ -1,14 +1,12 @@
 // Who works in a project: its lead, everyone an open task of it is given to
-// or waits on, and the agents at work on it or listening to it. An agent
-// shows its state as the agents page does.
+// or waits on, and the agents at work on it. An agent shows its state as
+// the agents page does.
 
 import { useMemo } from "react";
 import { Link } from "react-router";
 import { t } from "@/lib/i18n";
 import { useLiveTasks, useLookup, useSlug } from "@/data/selectors";
-import { mayBeGivenWork } from "@/data/access";
-import { hears, useFreshStates } from "@/data/listening";
-import { AgentStateChip, isStranded, NotListening } from "@/insights/ui/agent-state";
+import { AgentStateChip } from "@/insights/ui/agent-state";
 import { Panel, PanelEmpty } from "@/insights/ui/panel";
 import { isOpenCategory, type Member, type Project } from "@/types/core";
 import type { AgentState } from "@/types/dashboard";
@@ -19,7 +17,7 @@ interface Worker {
   /** The project's open tasks given to them or waiting on them. */
   open: number;
   lead: boolean;
-  /** For an agent: what it is doing in this project, its listening as this project hears it. */
+  /** For an agent: what it is doing in this project. */
   agent?: AgentState;
 }
 
@@ -31,7 +29,6 @@ export function useWorkers(project: Project, agents: AgentState[] | undefined): 
   const tasks = useLiveTasks();
   const statuses = useLookup("statuses");
   const members = useLookup("members");
-  const fresh = useFreshStates();
   return useMemo(() => {
     const open = new Map<string, number>();
     const count = (id: string | undefined) => id && open.set(id, (open.get(id) ?? 0) + 1);
@@ -40,20 +37,10 @@ export function useWorkers(project: Project, agents: AgentState[] | undefined): 
       count(task.assignee_id);
       if (task.waiting_on_id !== task.assignee_id) count(task.waiting_on_id);
     }
-    // An agent's listening is whether something hears this project's work, not anything at all.
-    const states = new Map(
-      (agents ?? []).map((a) => {
-        const state = fresh(a);
-        return [a.user_id, { ...state, listening: hears(state, project.id) }];
-      }),
-    );
+    const states = new Map((agents ?? []).map((a) => [a.user_id, a]));
     const ids = new Set([...(project.lead_id ? [project.lead_id] : []), ...open.keys()]);
-    // An agent with nothing given to it here still works here when it is busy here, or listens here and may work here.
-    for (const state of states.values()) {
-      const member = members[state.user_id];
-      if (state.state !== "idle" || (state.listening && !!member && mayBeGivenWork(member, project.id)))
-        ids.add(state.user_id);
-    }
+    // An agent with nothing given to it here still works here when it is busy here.
+    for (const state of states.values()) if (state.state !== "idle") ids.add(state.user_id);
     const out: Worker[] = [];
     for (const id of ids) {
       const member = members[id];
@@ -63,7 +50,7 @@ export function useWorkers(project: Project, agents: AgentState[] | undefined): 
     return out.sort(
       (a, b) => Number(b.lead) - Number(a.lead) || b.open - a.open || a.member.name.localeCompare(b.member.name),
     );
-  }, [tasks, statuses, members, fresh, agents, project.id, project.lead_id]);
+  }, [tasks, statuses, members, agents, project.id, project.lead_id]);
 }
 
 function Row({ worker }: { worker: Worker }) {
@@ -75,7 +62,6 @@ function Row({ worker }: { worker: Worker }) {
       {worker.lead && <span className="shrink-0 text-xs text-ink-3">{t("project.home.lead")}</span>}
       <span className="flex-1" />
       {agent && <AgentStateChip state={agent.state} />}
-      {agent && (isStranded(agent) || !agent.listening) && <NotListening urgent={isStranded(agent)} />}
       {!agent && (
         <span className="shrink-0 text-xs text-ink-3 tnum">
           {worker.open > 0 ? t("project.home.openTasks", { n: worker.open }) : t("project.home.noOpenTasks")}

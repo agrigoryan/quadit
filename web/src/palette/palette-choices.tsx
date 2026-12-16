@@ -35,16 +35,7 @@ export function ChoicesPage({ property, task, query, run }: Props) {
           key={c.id}
           value={`${name}:${c.id}`}
           icon={c.icon}
-          detail={
-            c.mark ? (
-              <>
-                {c.detail}
-                {c.mark}
-              </>
-            ) : (
-              c.detail
-            )
-          }
+          detail={c.detail}
           checked={c.checked}
           onSelect={() => run(c.apply)}
         >

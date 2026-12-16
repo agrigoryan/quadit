@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // What the desktop app is told about the workspace a window shows
 // (shell/desktop-summary.ts): the questions waiting on me with their
-// options, the agents and which I may connect, the projects I may make a
-// task in; and nothing once the shell goes.
+// options, the agents and what each is doing, the runs open now, the
+// projects I may make a task in; and nothing once the shell goes.
 
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -20,10 +20,6 @@ const agentStates: Record<string, AgentState> = {
     state: "working",
     task: "SVA-5",
     doing: "tuning",
-    listening: true,
-    listeners: [{ live: true, by: "a chat" }],
-    listening_projects: ["p1"],
-    listening_outside_projects: true,
     open_tasks: 1,
     waiting_on_it: 0,
   },
@@ -32,24 +28,11 @@ const agentStates: Record<string, AgentState> = {
     name: "Codex",
     user_id: "a2",
     state: "idle",
-    listening: false,
-    listeners: [],
-    listening_projects: [],
-    listening_outside_projects: false,
     open_tasks: 0,
     waiting_on_it: 0,
   },
 };
-vi.mock("@/data/listening", async (original) => ({
-  ...(await original<typeof import("@/data/listening")>()),
-  useAgentStates: () => ({ data: agentStates, error: "" }),
-}));
-// What the app on this computer runs: Claude for SVA.
-vi.mock("@/ui/desktop-agents", () => ({
-  useLocalAgents: () => ({
-    a1: { agent: "a1", program: "claude", programName: "Claude Code", computer: "Mac", canRun: true, runs: ["p1"] },
-  }),
-}));
+vi.mock("@/data/agent-states", () => ({ useAgentStates: () => ({ data: agentStates, error: "" }) }));
 
 const { useDesktopSummary, useSummary } = await import("@/shell/desktop-summary");
 
@@ -61,8 +44,8 @@ function load(role: Member["role"], scope?: Member["scope"]) {
     workspace: { id: "w", slug: "acme", name: "Acme" } as Workspace,
     members: [
       { user_id: "u1", name: "Ann", handle: "ann", kind: "person" },
-      { user_id: "a1", name: "Claude", handle: "claude", kind: "agent", responsible_id: "u1" },
-      { user_id: "a2", name: "Codex", handle: "codex", kind: "agent", responsible_id: "u2" },
+      { user_id: "a1", name: "Claude", handle: "claude", kind: "agent" },
+      { user_id: "a2", name: "Codex", handle: "codex", kind: "agent" },
     ] as Member[],
     projects: [
       { id: "p1", key: "SVA", name: "Samurai", rank: "a" },
@@ -127,7 +110,7 @@ describe("the summary", () => {
     ]);
   });
 
-  it("lists the agents with what each is doing, usable where I answer for it", () => {
+  it("lists the agents with what each is doing", () => {
     load("member");
     const { result } = renderHook(() => useSummary());
     expect(result.current?.agents).toEqual([
@@ -138,9 +121,6 @@ describe("the summary", () => {
         state: "working",
         detail: "SVA-5 tuning",
         path: "/acme/task/SVA-5",
-        usable: true,
-        line: { text: "Listening to everything, from a chat", tone: "ok" },
-        reach: "heard",
       },
       {
         id: "a2",
@@ -149,34 +129,18 @@ describe("the summary", () => {
         state: "idle",
         detail: "Nothing assigned",
         path: "/acme/agents",
-        usable: false,
-        line: { text: "Not connected", tone: "quiet" },
-        reach: "not_connected",
       },
     ]);
-    expect(result.current?.me).toEqual({ name: "Ann", canCreateAgents: false });
-  });
-
-  it("lets an admin use every agent and make new ones", () => {
-    load("admin");
-    const { result } = renderHook(() => useSummary());
-    expect(result.current?.agents.map((a) => a.usable)).toEqual([true, true]);
-    expect(result.current?.me.canCreateAgents).toBe(true);
   });
 
   it("offers a newly created agent before the next activity read, and drops suspended agents immediately", () => {
     load("member");
     const { result } = renderHook(() => useSummary());
     act(() => {
-      mergeRows("members", [
-        { user_id: "a3", name: "Claude Code", handle: "claude-code", kind: "agent", responsible_id: "u1" } as Member,
-      ]);
+      mergeRows("members", [{ user_id: "a3", name: "Claude Code", handle: "claude-code", kind: "agent" } as Member]);
       patchRow("members", "a1", { suspended_at: 1 });
     });
-    expect(result.current?.agents.map(({ handle, usable }) => [handle, usable])).toEqual([
-      ["claude-code", true],
-      ["codex", false],
-    ]);
+    expect(result.current?.agents.map(({ handle }) => handle)).toEqual(["claude-code", "codex"]);
   });
 
   it("lists the tasks that wait on me with who waits, each said once: a task with a question of mine is said by it", () => {
@@ -204,45 +168,7 @@ describe("the summary", () => {
     expect(result.current?.tasks?.more).toBe(0);
   });
 
-  it("lists my agents' runs that failed or did not start in the last day, each the newest on its task, with its own line", () => {
-    load("member");
-    const now = Date.now();
-    const run = (id: string, extra: Partial<AgentSession>): AgentSession => ({
-      id,
-      agent_id: "a1",
-      task_id: "t1",
-      state: "done",
-      started_at: now - 60_000,
-      updated_seq: 1,
-      machine_id: "m1",
-      program: "codex",
-      ...extra,
-    });
-    act(() =>
-      mergeRows("sessions", [
-        run("r1", { state: "not_started", reason: "not_signed_in", machine_name: "Mac", started_at: now - 30_000 }),
-        run("r0", { state: "failed", reason: "program_error", started_at: now - 90_000 }),
-        // Another's agent, a day old, and one Quadit did not start: none of them.
-        run("r2", { agent_id: "a2", state: "failed", reason: "program_error" }),
-        run("r3", { task_id: "t9", state: "failed", started_at: now - 2 * 24 * 3_600_000 }),
-        run("r4", { agent_id: "a1", task_id: "t5", state: "failed", machine_id: undefined }),
-      ]),
-    );
-    const { result } = renderHook(() => useSummary());
-    expect(result.current?.runs).toEqual({
-      items: [
-        {
-          key: "SVA-5",
-          title: "Jump feels floaty",
-          line: "Failed: Codex is not signed in on Mac. Sign in to Codex there, and it starts again by itself.",
-          path: "/acme/task/SVA-5",
-        },
-      ],
-      more: 0,
-    });
-  });
-
-  it("lists the runs open now, with Stop where I may change the task, and says a runner's line as the card does", () => {
+  it("lists the runs open now, with Stop where I may change the task", () => {
     load("member");
     const now = Date.now();
     act(() =>
@@ -276,40 +202,6 @@ describe("the summary", () => {
     // Asked to stop already: no Stop.
     act(() => patchRow("sessions", "r9", { stop_requested_at: now }));
     expect(result.current?.working?.items[0]).not.toHaveProperty("stop");
-  });
-
-  it("says a project Quadit runs on this computer as the card says it, and one it runs elsewhere", () => {
-    load("member");
-    const runner = {
-      machine: "Mac",
-      folder: "~/devel/game",
-      program: "claude",
-      program_version: "2",
-      holding: true,
-      since: "",
-    };
-    const [claude, codex] = [agentStates.a1, agentStates.a2];
-    if (!claude || !codex) throw new Error("the fixture has both agents");
-    agentStates.a1 = {
-      ...claude,
-      listeners: [{ project_id: "p1", project: "SVA", live: true, by: "Quadit's runner", runner }],
-    };
-    agentStates.a2 = {
-      ...codex,
-      connected_at: "2026-11-24 14:02",
-      listening: true,
-      listeners: [{ project_id: "p2", project: "OPS", live: true, runner: { ...runner, machine: "Bea's iMac" } }],
-    };
-    try {
-      const { result } = renderHook(() => useSummary());
-      expect(result.current?.agents.map((a) => a.line)).toEqual([
-        { text: "Runs SVA in ~/devel/game. Ready.", tone: "ok" },
-        { text: "Quadit runs OPS on Bea's iMac.", tone: "ok" },
-      ]);
-    } finally {
-      agentStates.a1 = claude;
-      agentStates.a2 = codex;
-    }
   });
 
   it("offers only the projects I may make a task in", () => {

@@ -4,7 +4,6 @@
 // (Project.samples), never their "Sample" label, which is for the person.
 
 import { api, workspacePath } from "@/data/api";
-import { getLookupEvenIfGone, getRows } from "@/data/selectors";
 import { getState, type StoreState, useStore } from "@/data/store";
 import type { Dict } from "@/data/store";
 import type { Member, Project, Task } from "@/types/core";
@@ -79,15 +78,4 @@ export function samplesLeft(project: Project, tasks: Dict<Task>, members: Dict<M
     third,
     forAgent: third && agent?.kind === "agent" ? { key: third.key, agent: agent.name } : undefined,
   };
-}
-
-/** The project in the open workspace whose samples are there, with what is left of them; undefined when none is. */
-export function getSamplesProject(): { project: Project; left: SamplesLeft } | undefined {
-  const tasks = getLookupEvenIfGone("tasks");
-  const members = getLookupEvenIfGone("members");
-  for (const project of getRows("projects")) {
-    const left = samplesLeft(project, tasks, members);
-    if (left) return { project, left };
-  }
-  return undefined;
 }

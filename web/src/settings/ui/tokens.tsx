@@ -16,7 +16,7 @@ import { Badge } from "@/ui/badge";
 const tokensKey = (slug: string) => [...inWorkspace(slug), "tokens"] as const;
 
 /** Asks for the token list again, after a token was made or revoked. */
-export const tokensChanged = (slug: string) => queryClient.invalidateQueries({ queryKey: tokensKey(slug) });
+const tokensChanged = (slug: string) => queryClient.invalidateQueries({ queryKey: tokensKey(slug) });
 
 /**
  * The tokens issued to one member of this workspace. The server lists them

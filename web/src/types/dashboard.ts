@@ -67,103 +67,11 @@ export interface AgentState {
   since?: string;
   /** Whom its work waits on, when all of it waits ("@aram"). */
   waits_on?: string;
-  /** When it first proved it reached Quadit from inside its tool, "2026-11-21 14:02" UTC; missing: not connected yet. */
-  connected_at?: string;
-  /** One of its listeners holds its lease (`quadit wait`, `quadit listen`), or a webhook pushes to it. */
-  listening: boolean;
-  /** Its listeners, the one of everything first, then by project key; a project's stays when nothing holds it. */
-  listeners: ListenerShown[];
-  /** The projects (ids) whose items something live is handed now. */
-  listening_projects: string[];
-  /** Whether something live is handed the items of no project. */
-  listening_outside_projects: boolean;
-  /** The tool of the last connect code it gave back ("Codex"), when it has. */
-  tool?: string;
   last_seen?: string;
   last_action?: string;
   open_tasks: number;
   waiting_on_it: number;
 }
-
-/**
- * One of an agent's listeners as pages are told (Go's listenerShown): of a
- * project (its id and key), or, without one, of everything else; `by`, what
- * holds it in its own words ("a chat", "a companion").
- */
-export interface ListenerShown {
-  project_id?: string;
-  project?: string;
-  by?: string;
-  last_heard?: string;
-  live: boolean;
-  /** Set when Quadit's runner on a computer marked it as its own. */
-  runner?: RunnerShown;
-}
-
-/**
- * What Quadit's runner said of itself on a listener it marked (Go's
- * runnerShown). Times are "2026-11-24 14:02", UTC.
- */
-export interface RunnerShown {
-  /** The computer's name, as the runner said it. */
-  machine: string;
-  /** The folder's label ("~/devel/game"): the path stays on the computer. */
-  folder: string;
-  /** core.Programs: "claude", "codex". */
-  program: string;
-  program_version: string;
-  /** The runner holds the lease now; false while a chat holds it, or the runner is away. */
-  holding: boolean;
-  /** When the runner last held it. */
-  since: string;
-  /** Why it holds every item back (core.Pause*). */
-  paused?: string;
-  /** With paused "usage_limit": when it tries again. */
-  paused_until?: string;
-  /** The key of the task its open run is on, in this listener's project. */
-  task?: string;
-}
-
-/** What will happen to a comment or an assignment for one agent (Go's runOutlook): GET /tasks/{ref}/run-outlook. */
-export interface RunOutlook {
-  /** "@claude". */
-  agent: string;
-  outcome: RunOutcome;
-  machine: string;
-  folder: string;
-  program: string;
-  /** The task's project's key. */
-  project: string;
-  /** The handle of the person responsible for the agent, "" without one. */
-  owner: string;
-  /** when_back: when its runner was last heard. */
-  since: string;
-  /** paused for a usage limit: when the runner tries again. */
-  until: string;
-  /** queued: the key of the task of the run open there, "" when items wait. */
-  running: string;
-  /** will_not_start: no_runner_here, not_responsible, no_responsible; paused: the pause (core.Pause*). */
-  reason: string;
-}
-
-/**
- * none: Quadit does not run the agent here, or would not start it for this
- * (what the page said before); in_chat: a chat holds its listener.
- */
-export type RunOutcome = "none" | "will_not_start" | "in_chat" | "when_back" | "paused" | "queued" | "starts_now";
-
-/** How far an agent is connected: GET /agents/connection, the cheap part of GET /agents. */
-export type AgentConnection = Pick<
-  AgentState,
-  | "handle"
-  | "user_id"
-  | "connected_at"
-  | "listening"
-  | "tool"
-  | "listeners"
-  | "listening_projects"
-  | "listening_outside_projects"
->;
 
 export interface StatusCount {
   status: string;

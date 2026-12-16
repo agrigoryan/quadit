@@ -1,7 +1,7 @@
 // The fields of an agent, shared by "New agent" and the agent's own page.
 
 import { t } from "@/lib/i18n";
-import { useMembers, useProjects, useRowEvenIfGone } from "@/data/selectors";
+import { useProjects } from "@/data/selectors";
 import { ASKS_FIRST, AsksBefore } from "@/settings/agents/asks-before";
 import { type AgentMember, toLimit } from "@/settings/agents/data";
 import { AvatarInput } from "@/settings/ui/avatar-input";
@@ -17,8 +17,6 @@ export interface AgentDraft {
   /** A picture's address, an emoji or a letter or two; "" for initials. */
   avatar: string;
   role: "member" | "admin";
-  /** A person's user id, or "" for "leave as it is". */
-  responsible: string;
   projects: string[];
   readOnly: boolean;
   approval: string[];
@@ -32,20 +30,18 @@ export const AGENT_FIELDS = [
   "description",
   "avatar",
   "role",
-  "responsible",
   "projects",
   "needs_approval",
   "handoff_limit",
 ];
 
-export function draftOf(agent: AgentMember | undefined, responsible: string): AgentDraft {
+export function draftOf(agent: AgentMember | undefined): AgentDraft {
   return {
     name: agent?.name ?? "",
     handle: agent?.handle ?? "",
     description: agent?.title ?? "",
     avatar: agent?.avatar ?? "",
     role: agent?.role === "admin" ? "admin" : "member",
-    responsible,
     projects: agent?.scope?.projects ?? [],
     readOnly: agent?.scope?.read_only ?? false,
     // A new agent asks before what cannot be taken back or reaches outside, unless its maker unticks it.
@@ -86,20 +82,6 @@ interface Props {
 }
 
 export function AgentProfileFields({ draft, set, errors, creating, disabled, seed }: Props) {
-  const people = useMembers().filter((m) => m.kind === "person" && !m.suspended_at);
-  // The one responsible now may no longer be among those who can be chosen (suspended, say): still name them.
-  const current = useRowEvenIfGone("members", draft.responsible || undefined);
-  const listed = people.some((p) => p.user_id === draft.responsible);
-  const responsibleChoices = [
-    ...(listed
-      ? []
-      : [
-          current
-            ? { value: current.user_id, label: current.name }
-            : { value: "", label: creating ? t("common.you") : t("agent.responsibleNone") },
-        ]),
-    ...people.map((p) => ({ value: p.user_id, label: p.name })),
-  ];
   return (
     <div className="flex flex-col gap-3.5">
       <FormField label={t("agent.avatar")} error={errors.fields.avatar}>
@@ -162,20 +144,6 @@ export function AgentProfileFields({ draft, set, errors, creating, disabled, see
               { value: "member", label: t("role.member") },
               { value: "admin", label: t("role.admin") },
             ]}
-          />
-        </FormField>
-        <FormField
-          label={t("agent.responsibleField")}
-          htmlFor="agent-responsible"
-          hint={t("agent.responsibleHint")}
-          error={errors.fields.responsible}
-        >
-          <NativeSelect
-            id="agent-responsible"
-            value={draft.responsible}
-            onChange={(v) => set({ responsible: v })}
-            disabled={disabled}
-            options={responsibleChoices}
           />
         </FormField>
       </div>

@@ -4,7 +4,6 @@
 // for by a bridge put on the page before it loads, which keeps what the
 // page tells it and asks the page as the app would.
 
-import { randomUUID } from "node:crypto";
 import type { Browser, BrowserContext, Page } from "@playwright/test";
 import type { DesktopNotification, DesktopOutcome, DesktopRequest, DesktopSummary } from "../src/types/desktop";
 import { expect, invitedMember, test } from "./quadit";
@@ -133,41 +132,12 @@ test("quick capture creates a task, and says where it is", async ({ page, projec
   expect(await quadit.task(`${project.key}-1`)).toMatchObject({ title: "Captured from the app" });
 });
 
-test("a member connects an agent they answer for, and disconnecting revokes its token", async ({
-  browser,
-  page: owner,
-  project,
-  quadit,
-}) => {
-  const { page, userID } = await membersWindow(browser, owner, `Connect ${project.key}`);
-  const agent = randomUUID();
-  await quadit.cli(
-    "do",
-    "agent.create",
-    JSON.stringify({
-      id: agent,
-      name: `Helper ${project.key}`,
-      handle: `helper-${project.key.toLowerCase()}`,
-      responsible: userID,
-    }),
-  );
-  let made: DesktopOutcome | undefined;
-  await expect
-    .poll(async () => {
-      made = await ask(page, { kind: "agent-token", agent, label: "Claude Code" });
-      return made.ok;
-    })
-    .toBe(true);
-  const token = made?.ok && made.token ? made.token.id : "";
-  expect(await ask(page, { kind: "revoke-token", token })).toEqual({ ok: true });
-});
-
-test("a refusal comes back in the server's words", async ({ page }) => {
+test("a refusal comes back in the server's words", async ({ page, project }) => {
   await inTheApp(page);
   await page.goto("/e2e/my-work");
-  await expect.poll(() => summary(page)).not.toBeNull();
-  const outcome = await ask(page, { kind: "revoke-token", token: "no-such-token" });
-  expect(outcome).toMatchObject({ ok: false, message: expect.stringContaining("not found") });
+  await expect.poll(async () => (await summary(page))?.projects.map((p) => p.key)).toContain(project.key);
+  const outcome = await ask(page, { kind: "capture", project: project.key, what: "task", title: "  ", body: "" });
+  expect(outcome).toMatchObject({ ok: false, message: expect.stringContaining("needs a title") });
 });
 
 test("the browser offers to open the page in the app, and the app's window does not", async ({ page }) => {

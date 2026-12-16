@@ -50,6 +50,7 @@ test("an option's pictures go round on its card, and one at a time walks through
     `file=${other}`,
     "option=Star",
     `file=${pixel}`,
+    `ask=@${OWNER.handle}`,
   );
 
   await page.goto(`/e2e/task/${key}`);

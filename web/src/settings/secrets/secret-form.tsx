@@ -6,7 +6,6 @@ import type { Secret } from "@/types/core";
 import { Avatar } from "@/ui/avatar";
 import { Input } from "@/ui/input";
 import { Tooltip } from "@/ui/tooltip";
-import { useListening } from "@/data/listening";
 import { addHosts, setSecret, useSecrets, validName } from "@/settings/secrets/data";
 import { HostInput } from "@/settings/secrets/host-input";
 import { FormField, refuse, SwitchRow, useFieldErrors } from "@/ui/form";
@@ -22,7 +21,6 @@ interface Props {
 /** Makes a secret or changes one. Its value goes in and is never shown again. */
 export function SecretForm({ secret, onClose }: Props) {
   const members = useMembers();
-  const listening = useListening();
   const existing = useSecrets();
   const [name, setName] = useState(secret?.name ?? "");
   const [value, setValue] = useState("");
@@ -43,13 +41,10 @@ export function SecretForm({ secret, onClose }: Props) {
           id: m.user_id,
           label: m.name,
           icon: <Avatar member={m} size="xs" />,
-          hint:
-            listening(m) === undefined
-              ? `@${m.handle}`
-              : `@${m.handle} · ${listening(m) ? t("agents.choice.listening") : t("agents.choice.notListening")}`,
+          hint: `@${m.handle}`,
           keywords: m.handle,
         })),
-    [members, agents, listening],
+    [members, agents],
   );
 
   async function submit() {

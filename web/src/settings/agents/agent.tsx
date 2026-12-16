@@ -16,11 +16,7 @@ import {
 } from "@/settings/agents/agent-form";
 import { StateBadge } from "@/settings/agents/agents";
 import { type AgentMember } from "@/settings/agents/data";
-import { connectionOf, useAgentStates, useFreshStates } from "@/data/listening";
-import { ConnectionMark } from "@/ui/connection-mark";
-import { ListenerLines } from "@/ui/listener-lines";
-import { isFinishedHelper, useHelperLabel } from "@/settings/agents/helper-agents";
-import { AgentConnectCode } from "@/settings/agents/connect-code";
+import { useAgentStates } from "@/data/agent-states";
 import { AgentTokens } from "@/settings/agents/tokens";
 import { useSettingsBase } from "@/settings/base";
 import { Fact } from "@/ui/fact";
@@ -57,27 +53,16 @@ export function AgentPage() {
 
 function AgentBody({ agent }: { agent: AgentMember }) {
   const base = useSettingsBase();
-  const can = useCan();
-  const admin = can.administer;
+  const admin = useCan().administer;
   const navigate = useNavigate();
   const states = useAgentStates();
-  const fresh = useFreshStates();
-  const knownResponsible = agent.responsible_id ?? "";
-  const [draft, setDraft] = useState<AgentDraft>(() => draftOf(agent, knownResponsible));
+  const [draft, setDraft] = useState<AgentDraft>(() => draftOf(agent));
   const [ask, setAsk] = useState<"suspend" | "remove" | null>(null);
   const errors = useFieldErrors(AGENT_FIELDS);
   const { busy, run } = useSubmit(errors);
   const set = (patch: Partial<AgentDraft>) => setDraft((d) => ({ ...d, ...patch }));
   const state = states.data?.[agent.user_id];
   const lastDid = lastActionWords(agent.last_action);
-  const helper = useHelperLabel()(agent);
-
-  // Someone else changed who is responsible while this page was open: follow, unless the person already chose here.
-  const [seenResponsible, setSeenResponsible] = useState(knownResponsible);
-  if (seenResponsible !== knownResponsible) {
-    setSeenResponsible(knownResponsible);
-    if (draft.responsible === seenResponsible) setDraft((d) => ({ ...d, responsible: knownResponsible }));
-  }
 
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -93,7 +78,6 @@ function AgentBody({ agent }: { agent: AgentMember }) {
       scope: limits.scope,
       handoff_limit: limits.handoffLimit,
     };
-    if (draft.responsible && draft.responsible !== knownResponsible) args.responsible = draft.responsible;
     const changes: ChangeSpec[] = [{ type: "agent.update", args }];
     if (draft.role !== agent.role)
       changes.push({ type: "member.update", args: { id: agent.user_id, role: draft.role } });
@@ -117,13 +101,7 @@ function AgentBody({ agent }: { agent: AgentMember }) {
         <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span>@{agent.handle}</span>
           <StateBadge state={state} />
-          {state && <ConnectionMark connection={connectionOf(agent, fresh(state))} withText />}
-          {isFinishedHelper(agent) ? (
-            <Badge>{t("agents.finished")}</Badge>
-          ) : agent.suspended_at ? (
-            <Badge tone="wait">{t("agents.suspended")}</Badge>
-          ) : null}
-          {helper && <span className="text-ink-2">{helper}</span>}
+          {!!agent.suspended_at && <Badge tone="wait">{t("agents.suspended")}</Badge>}
         </span>
       }
       actions={<Avatar member={agent} size="lg" />}
@@ -135,21 +113,10 @@ function AgentBody({ agent }: { agent: AgentMember }) {
           </Fact>
           {lastDid && <Fact label={t("agents.lastAction")}>{lastDid}</Fact>}
           {state?.doing && <Fact label={state.task ?? ""}>{state.doing}</Fact>}
-          {state && (
-            // What it listens to, and a project whose own listener stopped: its items wait for it.
-            <span className="grid basis-full gap-0.5 text-ink-2 empty:hidden">
-              <ListenerLines reading={fresh(state)} idle />
-            </span>
-          )}
-          {state && !agent.delegated_by && !fresh(state).listeners.some((l) => l.runner) && (
-            <p className="basis-full text-ink-3">{t("agents.runner.setUp", { agent: `@${agent.handle}` })}</p>
-          )}
         </Card>
       </Section>
 
-      <AgentConnectCode agent={agent} canMake={can.agentTokens(agent)} />
-
-      <AgentTokens agent={agent} canEdit={can.agentTokens(agent)} />
+      <AgentTokens agent={agent} canEdit={admin} />
 
       <form onSubmit={save} className="flex flex-col gap-8">
         <Section title={t("agent.profile")}>

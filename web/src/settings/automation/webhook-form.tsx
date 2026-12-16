@@ -4,7 +4,6 @@ import { t } from "@/lib/i18n";
 import { newId } from "@/lib/ids";
 import { useMembers, useProjects } from "@/data/selectors";
 import { memberChoiceLabel } from "@/settings/agents/data";
-import { useListening } from "@/data/listening";
 import { Input } from "@/ui/input";
 import { FormField, NativeSelect, refuse, SwitchRow, useFieldErrors } from "@/ui/form";
 import { FormDialog } from "@/ui/form-dialog";
@@ -26,7 +25,6 @@ interface Props {
 export function WebhookForm({ hook, onClose, onSaved }: Props) {
   const projects = useProjects();
   const members = useMembers();
-  const listening = useListening();
   const [name, setName] = useState(hook?.name ?? "");
   const [url, setUrl] = useState(hook?.url ?? "");
   const [events, setEvents] = useState<string[]>(hook?.event_types ?? []);
@@ -136,7 +134,7 @@ export function WebhookForm({ hook, onClose, onSaved }: Props) {
             }}
             options={[
               { value: "", label: t("auto.pickMember") },
-              ...inboxes.map((m) => ({ value: m.user_id, label: memberChoiceLabel(m, listening(m)) })),
+              ...inboxes.map((m) => ({ value: m.user_id, label: memberChoiceLabel(m) })),
             ]}
           />
         </FormField>

@@ -4,9 +4,8 @@
 // into one line), what it produced, and when it started and ended. A run
 // Quadit's runner started on a computer also names the computer, says why
 // it waits, did not start or failed and what to do about it, can be
-// stopped by whoever may change its task, and, once it ended, gives the
-// agent's responsible person the line that continues its session in a
-// terminal. Used on the agents page and in the task panel.
+// stopped by whoever may change its task. Used on the agents page and in
+// the task panel.
 
 import { useState } from "react";
 import { Check, ChevronRight, CircleHelp, Clock, Loader, type LucideIcon, Minus, Square, X } from "lucide-react";
@@ -15,16 +14,14 @@ import { cx } from "@/lib/cx";
 import { isKey, t, tMaybe } from "@/lib/i18n";
 import { useCan } from "@/data/access";
 import { send } from "@/data/mutate";
-import { useMe, useMember, useRowEvenIfGone } from "@/data/selectors";
+import { useMember, useRowEvenIfGone } from "@/data/selectors";
 import { ago, exact, lengthOfHours } from "@/lib/time";
 import { type AgentSession, type Decision, isOpenSession, type Member, type SessionState } from "@/types/core";
 import { revealDecision } from "@/insights/decisions/reveal";
-import { resumeLine } from "@/insights/agents/resume-line";
 import { sessionLink, type StepLine, stepLines, toolKind } from "@/insights/agents/session-data";
 import { useTaskLink } from "@/nav/task-link";
 import { Avatar } from "@/ui/avatar";
 import { Button } from "@/ui/button";
-import { CopyField } from "@/ui/reveal-dialog";
 
 /** What a line shows as its state: the session's own, or, for a run done whose agent asked a question since, that it waits for an answer. */
 type Shown = SessionState | "awaiting";
@@ -79,11 +76,10 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
   );
 }
 
-/** What a run's words name: the agent, the person responsible for it, the computer, the program, a time. */
-function wordsOf(session: AgentSession, agent: Member | undefined, owner: Member | undefined) {
+/** What a run's words name: the agent, the computer, the program, a time. */
+function wordsOf(session: AgentSession, agent: Member | undefined) {
   return {
     agent: agent ? `@${agent.handle}` : t("common.agent"),
-    owner: owner?.name ?? t("common.someone"),
     machine: session.machine_name ?? "",
     program: tMaybe(`run.program.${session.program ?? ""}`, session.program ?? ""),
     time: session.resets_at ? exact(session.resets_at) : "",
@@ -96,13 +92,12 @@ function wordsOf(session: AgentSession, agent: Member | undefined, owner: Member
  * words for.
  */
 function Reason({ session, agent }: { session: AgentSession; agent: Member | undefined }) {
-  const owner = useMember(agent?.responsible_id);
   const code = session.reason ?? "";
   const reason = `agents.run.reason.${code}`;
   const todo =
     code === "usage_limit" && !session.resets_at ? "agents.run.todo.usage_limitUnknown" : `agents.run.todo.${code}`;
   if (!isKey(reason)) return null;
-  const words = wordsOf(session, agent, owner);
+  const words = wordsOf(session, agent);
   return (
     <>
       <span className="text-ink-2">{t(reason, words)}</span>
@@ -203,7 +198,7 @@ function Step({ line }: { line: StepLine }) {
   }
 }
 
-function SessionBody({ session, resume }: { session: AgentSession; resume: string | null }) {
+function SessionBody({ session }: { session: AgentSession }) {
   const steps = stepLines(session.steps ?? []);
   const links = (session.links ?? []).map(sessionLink).filter((link) => link !== null);
   const dropped = session.steps_dropped ?? 0;
@@ -264,12 +259,6 @@ function SessionBody({ session, resume }: { session: AgentSession; resume: strin
           </ul>
         </div>
       )}
-      {resume && (
-        <div className="flex flex-col gap-1">
-          <CopyField label={t("agents.session.resume", { machine: session.machine_name ?? "" })} value={resume} />
-          <p className="text-xs text-ink-3">{t("agents.session.resumeNote")}</p>
-        </div>
-      )}
       <dl className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs">
         <Fact label={t("agents.session.started")}>{exact(session.started_at)}</Fact>
         {!!session.ended_at && <Fact label={t("agents.session.ended")}>{exact(session.ended_at)}</Fact>}
@@ -304,25 +293,17 @@ interface Props {
    * started for that agent there: a run done then waits for its answer.
    */
   question?: Decision;
-  /** It is the newest run Quadit's runner started for its agent on its task: once ended, it may be continued in a terminal. */
-  newestRun?: boolean;
   /** Leave Stop off the line: the page shows it elsewhere (an agent's card, on the run in hand). */
   noStop?: boolean;
 }
 
-export function SessionRow({ session, now, showAgent, showTask, question, newestRun, noStop }: Props) {
+export function SessionRow({ session, now, showAgent, showTask, question, noStop }: Props) {
   const [open, setOpen] = useState(false);
   const agent = useMember(session.agent_id);
-  const me = useMe();
   const task = useRowEvenIfGone("tasks", session.task_id);
   const title = session.title || t("agents.session.untitled");
   const runner = !!session.machine_id;
   const shown: Shown = session.state === "done" && question ? "awaiting" : session.state;
-  // Only the person the agent works for continues its session, on the computer it ran on.
-  const resume =
-    runner && newestRun && !isOpenSession(session) && !!agent && agent.responsible_id === me.user_id
-      ? resumeLine(session)
-      : null;
   const stoppedBy = useMember(session.state === "stopped" ? session.stop_requested_by : undefined);
   const notes = "flex flex-col gap-0.5 pb-1.5 pl-5 text-xs text-ink-3";
   return (
@@ -370,7 +351,7 @@ export function SessionRow({ session, now, showAgent, showTask, question, newest
           <Asked question={question} agent={agent} taskKey={task.key} />
         </p>
       )}
-      {open && <SessionBody session={session} resume={resume} />}
+      {open && <SessionBody session={session} />}
     </li>
   );
 }

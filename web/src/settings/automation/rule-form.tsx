@@ -4,7 +4,6 @@ import { newId } from "@/lib/ids";
 import { useMembers, useProjects } from "@/data/selectors";
 import { CATEGORIES } from "@/types/core";
 import { memberChoiceLabel } from "@/settings/agents/data";
-import { useListening } from "@/data/listening";
 import { Input } from "@/ui/input";
 import { FormField, NativeSelect, refuse, SwitchRow, useFieldErrors } from "@/ui/form";
 import { FormDialog } from "@/ui/form-dialog";
@@ -36,7 +35,6 @@ const FIELDS = [
 export function RuleForm({ rule, hooks, onClose, onSaved }: Props) {
   const projects = useProjects();
   const members = useMembers();
-  const listening = useListening();
   const m = rule?.match ?? {};
   const [name, setName] = useState(rule?.name ?? "");
   const [active, setActive] = useState(rule?.active ?? true);
@@ -85,7 +83,7 @@ export function RuleForm({ rule, hooks, onClose, onSaved }: Props) {
   const any = { value: "", label: t("auto.any") };
   const memberChoices = [
     { value: "", label: t("auto.pickMember") },
-    ...members.map((mb) => ({ value: mb.user_id, label: memberChoiceLabel(mb, listening(mb)) })),
+    ...members.map((mb) => ({ value: mb.user_id, label: memberChoiceLabel(mb) })),
   ];
 
   return (
