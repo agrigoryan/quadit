@@ -213,6 +213,9 @@ export function AgentCard({ member, state, work, runs, waitsFor, resourceNames, 
   const more = open.length + ended.length - shown.length;
   const seen = parseWhen(state?.last_seen);
   const did = seen > 0 ? lastActionWords(state?.last_action) : "";
+  // The run in hand has its Stop above, in what the agent works on, when that is shown.
+  const runTask = useRowEvenIfGone("tasks", running?.task_id);
+  const stopAbove = !member.suspended_at && !!running && !!runTask;
   return (
     <article
       aria-label={member.name}
@@ -241,10 +244,13 @@ export function AgentCard({ member, state, work, runs, waitsFor, resourceNames, 
       {/* What it works on, below the line. */}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-line pt-3 text-xs text-ink-3">
         {state && <AgentStateChip state={state.state} />}
-        <span className="min-w-0 truncate" title={seen ? exact(seen) : undefined}>
-          {seen ? t("agents.lastActed", { when: ago(seen, now) }) : t("agents.neverActed")}
-          {did && <span className="text-ink-2"> · {did}</span>}
-        </span>
+        {/* Said only from the server's reading: none comes for a suspended agent. */}
+        {state && (
+          <span className="min-w-0 truncate" title={seen ? exact(seen) : undefined}>
+            {seen ? t("agents.lastActed", { when: ago(seen, now) }) : t("agents.neverActed")}
+            {did && <span className="text-ink-2"> · {did}</span>}
+          </span>
+        )}
       </div>
       {member.suspended_at ? (
         <p className="text-sm text-ink-2">{t("agents.suspendedNote")}</p>
@@ -274,14 +280,14 @@ export function AgentCard({ member, state, work, runs, waitsFor, resourceNames, 
         ) : (
           <ul>
             {shown.map((run) => (
-              // The run in hand has its Stop above; any other open run keeps its own here.
+              // The run in hand has its Stop above when that is shown; any other open run keeps its own here.
               <RunRow
                 key={run.id}
                 run={run}
                 now={now}
                 waits={waitsFor[run.id]}
                 showTask
-                noStop={run.id === running?.id}
+                noStop={stopAbove && run.id === running?.id}
               />
             ))}
           </ul>

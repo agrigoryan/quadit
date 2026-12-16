@@ -36,7 +36,7 @@ const reading = (over: Partial<AgentState> = {}): AgentState => ({
 });
 
 function show(
-  state: AgentState,
+  state: AgentState | undefined,
   more: { me?: Member; runs?: Run[]; waitsFor?: Record<string, WaitsFor>; agent?: Member } = {},
 ) {
   cleanup();
@@ -142,6 +142,29 @@ describe("a suspended agent", () => {
     show(reading(), { agent: { ...claude, suspended_at: 1 } });
     expect(within(card()).getByText("Suspended")).toBeTruthy();
     expect(within(card()).getByText("Suspended: nothing starts it.")).toBeTruthy();
+  });
+
+  it("keeps Stop on its open run, once, and says nothing of when it last acted, which the server does not read", () => {
+    const open = {
+      id: "s1",
+      conversation_id: "c1",
+      agent_id: "a1",
+      task_id: "t1",
+      project_id: "p1",
+      state: "running",
+      reason: "",
+      cause_type: "assigned",
+      by_agent: false,
+      asked_by: "u1",
+      generation: 1,
+      attempt: 1,
+      changes: 0,
+      requested_at: 1,
+      updated_seq: 1,
+    } as Run;
+    show(undefined, { agent: { ...claude, suspended_at: 1 }, runs: [open] });
+    expect(within(card()).getAllByRole("button", { name: "Stop @claude's run on SVA-1" })).toHaveLength(1);
+    expect(within(card()).queryByText(/acted/i)).toBeNull(); // "Has not acted yet" would be untrue
   });
 });
 
