@@ -27,6 +27,7 @@ type promptFacts struct {
 	Folder         string // the folder's label
 	Program        string // the program's title
 	Items          []Item // the claim's items, the cause first
+	ItemsLeft      int    // the items the server left out, after the cause
 	Instructions   string // the agent's standing instructions: given on a fresh session only
 	Resuming       bool   // the conversation's session is resumed
 	Continues      bool   // the run goes on with one that stopped at a usage limit or a sign-in
@@ -62,11 +63,13 @@ func buildPrompt(f promptFacts, nonce string) (string, error) {
 		return "", errPromptFacts
 	}
 	records := make([]string, 0, min(len(f.Items), maxPromptItems)+1)
+	cut := max(len(f.Items)-maxPromptItems, 0)
+	left := cut + max(f.ItemsLeft, 0) // those the server left out come right after the cause too
 	for i, item := range f.Items {
-		if left := len(f.Items) - maxPromptItems; i > 0 && left > 0 && i <= left {
-			if i == 1 {
-				records = append(records, "("+strconv.Itoa(left)+" items between these are left out here: they are in your inbox on "+f.Key+" (`quadit inbox all=1`))")
-			}
+		if i == 1 && left > 0 {
+			records = append(records, "("+strconv.Itoa(left)+" items between these are left out here: they are in your inbox on "+f.Key+" (`quadit inbox all=1`))")
+		}
+		if i > 0 && i <= cut {
 			continue
 		}
 		records = append(records, item.record(f.Key))

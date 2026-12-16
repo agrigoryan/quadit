@@ -101,6 +101,11 @@ func TestAPromptCarriesTheCauseAndTheLatestItemsAtMost(t *testing.T) {
 		strings.Contains(got, `"item 51"`) || !strings.Contains(got, "50 items between these are left out here: they are in your inbox on SVA-12 (`quadit inbox all=1`)") {
 		t.Fatalf("the prompt:\n%s", got)
 	}
+	// Those the server left out are counted with them.
+	server, err := buildPrompt(promptFacts{Agent: "builder", AskedBy: "bea", Key: "SVA-12", Run: "01a27e00-0000-7000-8000-000000000001", Items: items[:3], ItemsLeft: 22}, "a1b2c3d4e5f6")
+	if err != nil || strings.Count(server, "ITEM #") != 3 || !strings.Contains(server, "\"item 1\"\n(22 items between these are left out here") {
+		t.Fatalf("the prompt: %v\n%s", err, server)
+	}
 	long := promptFacts{Agent: "builder", AskedBy: "bea", Key: "SVA-12", Run: "01a27e00-0000-7000-8000-000000000001", Folder: strings.Repeat("x", maxPrompt)}
 	if _, err := buildPrompt(long, "a1b2c3d4e5f6"); err == nil {
 		t.Fatal("a prompt past its most was built")

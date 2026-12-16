@@ -131,6 +131,7 @@ type Claim struct {
 	Interrupted  bool   `json:"interrupted"`   // the conversation's last run was cut short
 	ContinuesRun string `json:"continues_run"` // the run this one goes on with, after a usage limit or a sign-in
 	Items        []Item `json:"items"`
+	ItemsLeft    int    `json:"items_left"` // the items the server left out of the claim: in the agent's inbox
 }
 
 // Item is one inbox item a run carries: what was asked of the agent.

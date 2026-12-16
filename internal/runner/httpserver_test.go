@@ -59,7 +59,7 @@ func TestTheHTTPServerCallsTheComputersOwnRoutes(t *testing.T) {
 		"PUT " + base:                  answer(200, `{"runner":{"id":"c1","name":"Mac","parallel":3,"paused":false,"folders":[{"project_id":"p1","project_key":"SVA","label":"~/game","mode":"in_place"}]}}`),
 		"PUT " + base + "/folders/SVA": answer(200, `{"folder":{"project_id":"p1","project_key":"SVA","label":"~/game","mode":"in_place"}}`),
 		"POST " + base + "/claim": answer(200, `{"claim":{"run":{"id":"r1","attempt":1,"claim_id":"k1","claimed_until":1,"lease_ms":45000,"accept_ms":600000},"token":"qrun_x","agent":{"handle":"builder","program":"claude"},
-			"task":{"key":"SVA-1","project":"SVA","project_id":"p1"},"folder":"~/game","asked_by":"bea","conversation":{"native_session":"s1","resume":true},"items":[{"id":"i1","seq":4,"type":"comment","author":"bea","text":"go"}]}}`),
+			"task":{"key":"SVA-1","project":"SVA","project_id":"p1"},"folder":"~/game","asked_by":"bea","conversation":{"native_session":"s1","resume":true},"items":[{"id":"i1","seq":4,"type":"comment","author":"bea","text":"go"}],"items_left":3}}`),
 		"GET " + base + "/runs/r1/watch":  answer(200, `{"state":"running","stop":true}`),
 		"POST " + base + "/runs/r1/renew": answer(200, `{"claimed_until":1765900845000,"lease_ms":45000}`),
 	})
@@ -76,7 +76,7 @@ func TestTheHTTPServerCallsTheComputersOwnRoutes(t *testing.T) {
 	}
 	claim, err := srv.Claim(ctx, 25*time.Second)
 	if err != nil || claim == nil || claim.Run.ClaimID != "k1" || claim.Token != "qrun_x" || claim.Task.ProjectKey != "SVA" || claim.FolderLabel != "~/game" || !claim.Conversation.Resume || claim.Items[0].Seq != 4 ||
-		claim.Run.LeaseMS != 45000 || claim.Run.AcceptMS != 600000 {
+		claim.Run.LeaseMS != 45000 || claim.Run.AcceptMS != 600000 || claim.ItemsLeft != 3 {
 		t.Fatalf("claimed %+v, %v", claim, err)
 	}
 	if lease, err := srv.Renew(ctx, "r1", "k1"); err != nil || lease != 45*time.Second {
