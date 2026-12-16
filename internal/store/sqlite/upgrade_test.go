@@ -32,6 +32,12 @@ func TestADatabaseFromBeforeTheOldestSchemaIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	old.Close()
+	// A working file of a copy that a stop left: an install this binary
+	// refuses keeps it as it is.
+	stale := Before(path, latest) + ".tmp"
+	if err := os.WriteFile(stale, []byte("cut short"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	if st, err := Open(ctx, path); !errors.Is(err, store.ErrOldDatabase) {
 		if st != nil {
@@ -41,6 +47,9 @@ func TestADatabaseFromBeforeTheOldestSchemaIsRefused(t *testing.T) {
 	}
 	if _, err := os.Stat(Before(path, latest)); !os.IsNotExist(err) {
 		t.Fatalf("a copy was made: %v", err)
+	}
+	if _, err := os.Stat(stale); err != nil {
+		t.Fatalf("the refusal cleared the folder first: %v", err)
 	}
 	old, err = OpenAt(ctx, path, store.OldestSchema-1)
 	if err != nil {

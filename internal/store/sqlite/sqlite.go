@@ -189,7 +189,6 @@ func OpenAt(ctx context.Context, path string, upTo int) (*sqlstore.Store, error)
 		_ = db.Close() // the error that matters is the one above
 		return nil, fmt.Errorf("sqlite: open %s: %w", path, err)
 	}
-	removeStaleCopies(path)
 	cur, latest, err := st.Pending(ctx)
 	if err != nil {
 		_ = db.Close() // the error that matters is the one reading the version
@@ -199,6 +198,8 @@ func OpenAt(ctx context.Context, path string, upTo int) (*sqlstore.Store, error)
 		_ = db.Close() // the refusal is what matters
 		return nil, fmt.Errorf("sqlite: %s is at schema version %d: %w", path, cur, store.ErrOldDatabase)
 	}
+	// Only a database this binary takes has its stale copies cleared.
+	removeStaleCopies(path)
 	if cur > 0 && cur < latest {
 		if err := copyBeforeUpgrade(ctx, st, path, cur, latest); err != nil {
 			_ = db.Close() // the error that matters is the copy's
