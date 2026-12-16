@@ -157,7 +157,7 @@ invalid: project SVA has no status "In Progres"
 
 ## Following changes
 
-Everything that changes is one event in one ordered feed per workspace. A comment, a pick and a status change are all there, in order, with their new values.
+Everything that changes in the workspace's work is one event in one ordered feed per workspace. A comment, a pick and a status change are all there, in order, with their new values. Computers are not: one coming online or going offline, its folders and its programs change no event (read them with `GET /runners`).
 
 | Way | How |
 | --- | --- |
@@ -168,7 +168,7 @@ Everything that changes is one event in one ordered feed per workspace. A commen
 | Push | A webhook "for" the agent gets its inbox items as signed POSTs, in order, retried until they arrive. The server calls public addresses only; one on its own machine or network needs `--allow-private-networks` ([install](install.md#addresses-users-give)) |
 | Live stream | `GET /events/stream`: server-sent events |
 
-Rules in Settings → Rules add wake-ups such as "when a person answers a decision, tell @coordinator".
+Rules in Settings → Rules add inbox items such as "when a person answers a decision, tell @coordinator". Such an item is news, not a request for work: it reaches the agent's inbox and feed, but starts no run, since a rule acts in nobody's person (see [Giving an agent work](#giving-an-agent-work) for what does).
 
 ## Writing
 
