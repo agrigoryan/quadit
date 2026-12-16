@@ -16,6 +16,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -166,6 +167,30 @@ func (rc *runnerCommand) setup() (agentrunner.Setup, error) {
 }
 
 var errNotSetUp = errors.New("this computer is not set up to run agents: quadit runner add PROJECT FOLDER, or quadit runner serve, sets it up")
+
+// personFor is the person's own login for the computer of setup s: of
+// its very server (the same origin) and its workspace, or none. A login of
+// another install that happens to name a workspace alike never acts for
+// this computer.
+func (rc *runnerCommand) personFor(s agentrunner.Setup) (*Client, error) {
+	c, err := rc.person(s.Workspace.ID)
+	if err != nil {
+		return nil, err
+	}
+	login, lerr := url.Parse(c.URL)
+	setup, serr := url.Parse(s.Server)
+	if lerr != nil || serr != nil || !sameServer(login, setup) {
+		return nil, fmt.Errorf("your login is for %s, and this computer is set up on %s: log in there (quadit login %s TOKEN)", serverHost(c.URL), serverHost(s.Server), s.Server)
+	}
+	ws, err := c.workspace(rc.ctx)
+	if err != nil {
+		return nil, err
+	}
+	if ws.ID != s.Workspace.ID {
+		return nil, fmt.Errorf("your login is for %s, and this computer is set up in %s: log in to %s", ws.Name, s.Workspace.Name, s.Workspace.Name)
+	}
+	return c, nil
+}
 
 // person is the person's own login, in the computer's workspace once it
 // is set up (else in the one the command works in).
@@ -488,7 +513,7 @@ func folderOnServer(f agentrunner.LocalFolder, view computerView, asked bool) st
 // onServer is the computer as the server holds it: found false when the
 // server no longer has it (removed).
 func (rc *runnerCommand) onServer(s agentrunner.Setup) (view computerView, found bool, err error) {
-	c, err := rc.person(s.Workspace.ID)
+	c, err := rc.personFor(s)
 	if err != nil {
 		return view, false, err
 	}
@@ -635,7 +660,7 @@ func (rc *runnerCommand) pause(paused bool) error {
 	if err != nil {
 		return err
 	}
-	c, err := rc.person(s.Workspace.ID)
+	c, err := rc.personFor(s)
 	if err != nil {
 		return err
 	}

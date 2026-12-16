@@ -497,3 +497,36 @@ func TestTheRunnersSettingsMustBeOfAnAbsolutePath(t *testing.T) {
 		t.Fatalf("status (exit %d): %s", code, out)
 	}
 }
+
+// pause and resume act with the person's login only when it is of the
+// computer's very server and workspace: a login of another install never
+// acts for this computer.
+func TestPauseActsOnlyWithALoginOfTheComputersServerAndWorkspace(t *testing.T) {
+	w := newToolWorld(t)
+	srv := newComputerServer(t)
+	writeJSON(t, w.base, map[string]string{"url": srv.url, "token": personToken})
+	setup := agentrunner.Setup{Server: "https://elsewhere.example", Workspace: agentrunner.SetupWorkspace{ID: acme.ID, Name: "Acme"},
+		Computer: "0199cccc-0000-7000-8000-000000000001", Name: "Test Mac", MachineID: "3f9c0a7d5e21b864", Token: computerToken}
+	if err := agentrunner.WriteSetup(testRunnerDir(t), setup); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := quadit("runner", "pause"); code != 1 || !strings.Contains(out, "this computer is set up on elsewhere.example") ||
+		slices.ContainsFunc(srv.sent(), func(s string) bool { return strings.HasPrefix(s, "PATCH") }) {
+		t.Fatalf("pause with a login of another server (exit %d): %s\n%v", code, out, srv.sent())
+	}
+	setup.Server, setup.Workspace = srv.url, agentrunner.SetupWorkspace{ID: "0199eeee-0000-7000-8000-000000000001", Name: "Other"}
+	if err := agentrunner.WriteSetup(testRunnerDir(t), setup); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := quadit("runner", "pause"); code != 1 || !strings.Contains(out, "0199eeee-0000-7000-8000-000000000001") ||
+		slices.ContainsFunc(srv.sent(), func(s string) bool { return strings.HasPrefix(s, "PATCH") }) {
+		t.Fatalf("pause with a login of another workspace (exit %d): %s\n%v", code, out, srv.sent())
+	}
+	setup.Workspace = agentrunner.SetupWorkspace{ID: acme.ID, Name: "Acme"}
+	if err := agentrunner.WriteSetup(testRunnerDir(t), setup); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := quadit("runner", "pause"); code != 0 || !strings.Contains(out, "paused") {
+		t.Fatalf("pause (exit %d): %s", code, out)
+	}
+}
