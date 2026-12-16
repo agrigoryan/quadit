@@ -298,9 +298,9 @@ func Serve(ctx context.Context, cfg Config) error {
 
 	// What the last runner left is finished before anything new starts.
 	if err := s.recoverLeft(ctx); err != nil {
-		return err
+		return goneOr(ctx, err)
 	}
-	if cause := context.Cause(ctx); errors.Is(cause, ErrComputerGone) {
+	if cause := context.Cause(ctx); errors.Is(cause, ErrComputerGone) || errors.Is(cause, ErrNotKeptClosed) {
 		return cause
 	}
 	// The ends on disk, the recovered ones among them, go out beside the
@@ -317,12 +317,23 @@ func Serve(ctx context.Context, cfg Config) error {
 	return goneOr(ctx, s.claimRuns(ctx, computer.Parallel))
 }
 
-// goneOr is err, or what ended ctx when that was the computer gone.
+// goneOr is err, or what ended ctx when that was the computer gone or a
+// folder not kept closed.
 func goneOr(ctx context.Context, err error) error {
-	if cause := context.Cause(ctx); errors.Is(cause, ErrComputerGone) {
+	if cause := context.Cause(ctx); errors.Is(cause, ErrComputerGone) || errors.Is(cause, ErrNotKeptClosed) {
 		return cause
 	}
 	return err
+}
+
+// notKeptClosed stops serving: a folder something may still run in could
+// not be written down as closed (err says what and why).
+func (s *serving) notKeptClosed(err error) {
+	err = fmt.Errorf("%w: %w", ErrNotKeptClosed, err)
+	s.say("", "QUADIT STOPS SERVING THIS COMPUTER: %v. Free the disk, look at the folder, then start quadit runner serve again", err)
+	if s.gone != nil {
+		s.gone(err)
+	}
 }
 
 // claimRuns claims runs while there is room, and works each beside the

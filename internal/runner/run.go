@@ -509,6 +509,13 @@ func (r *run) letFolderGo() {
 	}
 }
 
+// recordNow is the run's record as it is now.
+func (r *run) recordNow() runRecord {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.rec
+}
+
 // keepAccept writes the record with the accept in it, and says so: an
 // accept not written down is not sent.
 func (r *run) keepAccept() {
@@ -701,8 +708,11 @@ func (r *run) finish(ctx context.Context, end ending, lock *os.File) {
 		st := stuckRun{Machine: r.setup.MachineID, Host: hostName(), Folder: r.folder.Identity, Label: r.folder.Label, Run: c.Run.ID, Claim: c.Run.ClaimID,
 			Task: c.Task.Key, PID: r.stuckPID, Started: r.stuckStart}
 		if err := writeStuck(s.cfg.Dir, st); err != nil {
-			s.say(c.Task.Key, "RUN %s: SOMETHING OF ITS PROGRAM MAY STILL RUN IN %s, and that could not be written down (%v): the folder stays closed only until Quadit stops",
-				c.Run.ID, r.folder.Label, err)
+			// Then its run is closed: its files, its record among them,
+			// stay, and the next start finds them so. When that cannot be
+			// written either, serving stops.
+			s.say(c.Task.Key, "run %s: something of its program may still run in %s, and its stuck mark could not be written down (%v)", c.Run.ID, r.folder.Label, err)
+			s.closeRun(r.key, r.recordNow(), fmt.Sprintf("something of its program (group %d) may still run in it, and its stuck mark could not be written down (%v)", r.stuckPID, err))
 		}
 	}
 	letGo := func() {

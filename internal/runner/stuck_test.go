@@ -3,6 +3,7 @@
 package runner
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -176,5 +177,62 @@ func TestAGroupWhoseLeaderIsGoneIsNeverTakenForTheProgramsUnlooked(t *testing.T)
 	}
 	if w.srv.run(c.Run.ID).end != nil {
 		t.Fatal("the run was ended as if nothing were left")
+	}
+}
+
+// A stuck mark that cannot be written closes its run instead, its files
+// kept and its end not sent; when neither can be written, serving stops.
+func TestAStuckMarkNotWrittenClosesTheRunOrStopsServing(t *testing.T) {
+	for _, both := range []bool{false, true} {
+		t.Run(fmt.Sprint("both=", both), func(t *testing.T) {
+			barrier := filepath.Join(t.TempDir(), "go")
+			w := newWorld(t, "claude", []fakeagent.Step{working[0], {Child: true, Stubborn: true}, {WaitFor: barrier}, {Exit: new(1)}})
+			w.times.ladders = ladders{stop: []ladderStep{{sigInterrupt, 100 * time.Millisecond}, {sigTerminate, 100 * time.Millisecond}},
+				infra: []ladderStep{{sigTerminate, 100 * time.Millisecond}}, poll: 10 * time.Millisecond}
+			w.times.drain = 100 * time.Millisecond
+			t.Cleanup(func() { killRecorded(w.record) })
+			c := w.claim("SVA-12")
+			run := w.srv.request(c)
+			w.serve()
+			eventually(t, "the program started", func() bool { return len(w.starts()) == 1 })
+			locks := filepath.Join(w.dir, "locks")
+			if err := os.Chmod(locks, 0o500); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(locks, 0o700) })
+			dirs, _ := filepath.Glob(filepath.Join(w.dir, "runs", "*_*"))
+			if len(dirs) != 1 {
+				t.Fatalf("run folders %v", dirs)
+			}
+			if both {
+				if err := os.Chmod(dirs[0], 0o500); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = os.Chmod(dirs[0], 0o700) })
+			}
+			if err := os.WriteFile(barrier, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if both {
+				select {
+				case err := <-w.done:
+					w.cancel = nil
+					if !errors.Is(err, ErrNotKeptClosed) {
+						t.Fatalf("serving ended with %v", err)
+					}
+				case <-time.After(20 * time.Second):
+					t.Fatalf("serving did not stop:\n%s", w.out.String())
+				}
+				return
+			}
+			eventually(t, "the run closed", func() bool { return fileThere(filepath.Join(dirs[0], closedName)) })
+			time.Sleep(200 * time.Millisecond)
+			if w.srv.run(run).end != nil {
+				t.Fatal("the end of a run closed was sent")
+			}
+			if _, err := os.Stat(filepath.Join(dirs[0], recordName)); err != nil {
+				t.Fatalf("its record: %v", err)
+			}
+		})
 	}
 }

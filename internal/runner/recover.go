@@ -202,13 +202,15 @@ func (s *serving) closeRun(k runKey, rec runRecord, reason string) {
 	s.closedRuns[k] = c
 	s.localMu.Unlock()
 	if err := writeJSONFile(k.closed(s.cfg.Dir), c); err != nil {
+		// Kept closed in this runner only: the next start would not know.
 		reason += "; and this could not be written down: " + err.Error()
+		defer s.notKeptClosed(fmt.Errorf("run %s: %w", k.run, err))
 	}
 	where := "its folder is not known (one something of it still works in stays locked all the same)"
 	if c.Label != "" {
 		where = "the folder " + c.Label + " stays closed"
 	}
-	s.say(c.Task, "run %s left by an earlier start cannot be finished: %s. Its files stay in %s and %s; once you looked: quadit runner clear %s",
+	s.say(c.Task, "run %s cannot be finished: %s. Its files stay in %s and %s; once you looked: quadit runner clear %s",
 		k.run, reason, k.dir(s.cfg.Dir), where, k.run)
 }
 

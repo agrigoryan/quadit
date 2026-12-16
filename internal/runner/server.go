@@ -51,6 +51,11 @@ type Server interface {
 // this runner's to work on or report for.
 var ErrNotYours = errors.New("no longer this computer's")
 
+// ErrNotKeptClosed is a runner that stopped serving because it could not
+// write down that a folder stays closed (something of a program may still
+// run there): serving on would open it at the next start.
+var ErrNotKeptClosed = errors.New("a folder that must stay closed could not be written down as closed")
+
 // ErrComputerGone is the server refusing the computer itself. An error
 // that is it is ErrNotYours too: every run it held is no longer its.
 var ErrComputerGone = errors.New("the server no longer takes this computer: it was removed, its token was replaced, or its owner left the workspace")

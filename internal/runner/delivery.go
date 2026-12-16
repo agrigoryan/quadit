@@ -168,7 +168,8 @@ func (s *serving) endsToSend() ([]runKey, error) {
 	defer s.localMu.Unlock()
 	var out []runKey
 	for _, k := range keys {
-		if s.endsHeld[k] || !fileThere(k.end(s.cfg.Dir)) || fileThere(k.closed(s.cfg.Dir)) {
+		// A run closed here counts, written down or not.
+		if _, closedHere := s.closedRuns[k]; closedHere || s.endsHeld[k] || !fileThere(k.end(s.cfg.Dir)) || fileThere(k.closed(s.cfg.Dir)) {
 			continue
 		}
 		out = append(out, k)
