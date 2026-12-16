@@ -382,6 +382,9 @@ func read(r io.Reader, each func(name string, body io.Reader) error) (Manifest, 
 			return m, fmt.Errorf("%w: %w", ErrDamaged, err)
 		}
 		if h.Name == "manifest.json" {
+			if found {
+				return m, fmt.Errorf("%w: it has two manifests", ErrDamaged)
+			}
 			if err := json.NewDecoder(tr).Decode(&m); err != nil {
 				return m, fmt.Errorf("%w: its manifest does not read: %w", ErrDamaged, err)
 			}
@@ -417,6 +420,12 @@ func check(r io.Reader, first func(madeBy) error) (Manifest, error) {
 	sums := map[string]Entry{}
 	rows := &consistency{seq: map[string]int64{}, lastEvent: map[string]int64{}, named: map[string]bool{}}
 	m, err := read(r, func(name string, body io.Reader) error {
+		if _, twice := sums[name]; twice {
+			return fmt.Errorf("%w: it holds %s twice", ErrDamaged, name)
+		}
+		if name == schemaMember && len(sums) > 0 {
+			return fmt.Errorf("%w: its %s is not its first member", ErrDamaged, schemaMember)
+		}
 		h := sha256.New()
 		counted := &countingWriter{w: h}
 		body = io.TeeReader(body, counted)

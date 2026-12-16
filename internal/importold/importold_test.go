@@ -554,3 +554,36 @@ func TestTheTablesCarriedAsTheyAreAreEqualAfterward(t *testing.T) {
 		}
 	})
 }
+
+// TestAMalformedArchiveIsRefused: a member held twice, a second manifest,
+// a first member that comes later, or a table of 0.12.1 missing is refused
+// as damaged before anything is read into the install.
+func TestAMalformedArchiveIsRefused(t *testing.T) {
+	ctx := context.Background()
+	archive, sealer := oldArchive(t)
+	ms, m := unpack(t, archive)
+	without := func(name string) []member {
+		var out []member
+		for _, mb := range ms {
+			if mb.name != name {
+				out = append(out, mb)
+			}
+		}
+		return out
+	}
+	manifest, _ := json.Marshal(m)
+	for name, bad := range map[string][]byte{
+		"a member twice":            pack(t, append(slices.Clone(ms), ms[5]), m),
+		"two manifests":             pack(t, append(slices.Clone(ms), member{"manifest.json", manifest}), m),
+		"schema.json not first":     pack(t, append(without("schema.json"), ms[0]), m),
+		"a table of 0.12.1 missing": pack(t, without("db/rules.jsonl"), m),
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := importold.Read(ctx, testdb.SQLite(t), sealer, bytes.NewReader(bad), nil)
+			if !errors.Is(err, backup.ErrDamaged) {
+				t.Fatalf("got %v", err)
+			}
+			t.Log(err)
+		})
+	}
+}

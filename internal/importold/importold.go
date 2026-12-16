@@ -25,6 +25,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -88,6 +89,9 @@ func Read(ctx context.Context, st store.Store, sealer *auth.Sealer, archive io.R
 	if err := fromOld(ctx, st, a); err != nil {
 		return nil, err
 	}
+	if err := whole(a); err != nil {
+		return nil, err
+	}
 	im := &Import{archive: a, sealed: sealer != nil && a.SealedWith(sealer), now: time.Now().UnixMilli()}
 	if err := im.plan(workspaces); err != nil {
 		return nil, err
@@ -117,6 +121,23 @@ func fromOld(ctx context.Context, st store.Store, a *backup.Archive) error {
 		return fmt.Errorf("%w: Quadit %s made it (schema version %d), and this version restores it as it is: use quadit restore", ErrNotOld, made, a.Schema)
 	}
 	return fmt.Errorf("%w: Quadit %s made it (schema version %d), which is newer than this one: restore it with Quadit %s or a later version", ErrNotOld, made, a.Schema, made)
+}
+
+// whole refuses an archive of 0.12.1 that lacks the rows of one of its
+// tables: every backup it made holds each, empty or not.
+func whole(a *backup.Archive) error {
+	held := map[string]bool{}
+	for _, e := range a.Manifest.Entries {
+		held[e.Name] = true
+	}
+	for _, list := range [][]string{asTheyAre, slices.Collect(maps.Keys(rules)), notCarried} {
+		for _, table := range list {
+			if !held["db/"+table+".jsonl"] {
+				return fmt.Errorf("%w: it has no member for the table %s, which every backup of Quadit 0.12.1 holds", backup.ErrDamaged, table)
+			}
+		}
+	}
+	return nil
 }
 
 // errPlanned stops plan's reading once it has read what it needs.
