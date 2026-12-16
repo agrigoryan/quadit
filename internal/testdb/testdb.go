@@ -57,7 +57,10 @@ func postgresAt(t *testing.T, version int) store.Store {
 	}
 	giveBack := postgresTurn.take(topLevel(t))
 	t.Cleanup(giveBack) // after the cleanup below: the last to run
-	schema := fmt.Sprintf("t%d", time.Now().UnixNano())
+	// The process is in the name: test binaries of several packages make
+	// schemas at once, and a clock that counts microseconds gives two of
+	// them the same time.
+	schema := fmt.Sprintf("t%d_%d", time.Now().UnixNano(), os.Getpid())
 	ctx := context.Background()
 	admin, err := sql.Open("pgx", url)
 	if err != nil {
