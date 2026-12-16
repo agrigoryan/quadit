@@ -1,16 +1,17 @@
 // What a task carries only once it is opened: its description, comments,
-// links, files and watchers (merged into the store, which owns them), and
-// its history, what mentions it and what it mentions (which only the panel
-// reads: they are the query's own data, and live events are added to the
-// history as they come).
+// links, files, watchers and agents' runs (merged into the store, which
+// owns them), and its history, what mentions it, what it mentions and why
+// its queued runs wait (which only the panel reads: they are the query's
+// own data, and live events are added to the history as they come).
 // Also the keys a task's reads are cached under (taskKeys).
 
 import { useQuery } from "@tanstack/react-query";
 import { api, workspacePath } from "@/data/api";
 import { inWorkspace, queryClient, readError } from "@/data/query";
 import { getState, markOpened, mergeRows, onEvents, removeRow, useStore } from "@/data/store";
-import type { AgentSession, Attachment, Comment, FeedEvent, Task, TaskLink, Watcher } from "@/types/core";
+import type { Attachment, Comment, FeedEvent, Task, TaskLink, Watcher } from "@/types/core";
 import type { DocRef } from "@/types/docs";
+import type { Run, WaitsFor } from "@/types/runs";
 
 /** One place that names the task or one of its questions, as the server sends it (detail/mentions.tsx reads these). */
 export interface MentionRef {
@@ -34,7 +35,10 @@ interface RawTask {
   links: TaskLink[];
   watchers: Watcher[];
   attachments: Attachment[];
-  sessions: AgentSession[];
+  /** Its newest runs, newest first. */
+  runs: Run[];
+  /** Why each of its requested runs waits, worked out when it was read: by run id. */
+  waits_for?: Record<string, WaitsFor>;
 }
 
 export const taskKeys = {
@@ -49,6 +53,7 @@ interface Opened {
   events: FeedEvent[];
   mentionedIn: MentionRef[];
   mentions: DocRef[];
+  waitsFor: Record<string, WaitsFor>;
 }
 
 /** Fetches everything in a task, merges it into the store and answers what the store does not hold. */
@@ -62,6 +67,7 @@ async function fetchTask(slug: string, taskId: string, signal: AbortSignal): Pro
     events: mergeEvents(had, feed.events),
     mentionedIn: raw.mentioned_in ?? [],
     mentions: raw.mentions ?? [],
+    waitsFor: raw.waits_for ?? {},
   };
   // The copy was replaced while this was on its way: the rows are for the old one.
   if (getState().slug !== slug) return opened;
@@ -82,7 +88,7 @@ async function fetchTask(slug: string, taskId: string, signal: AbortSignal): Pro
   mergeRows("links", raw.links);
   mergeRows("watchers", raw.watchers);
   mergeRows("attachments", raw.attachments);
-  mergeRows("sessions", raw.sessions);
+  mergeRows("runs", raw.runs);
   markOpened(taskId);
   return opened;
 }
@@ -94,22 +100,36 @@ function mergeEvents(have: FeedEvent[], more: FeedEvent[]): FeedEvent[] {
   return [...bySeq.values()].sort((a, b) => a.seq - b.seq);
 }
 
-// Live events join the history of any task that has been opened.
+/** Whether an event puts a run in the queue: made requested, or back to requested after its claim lapsed. */
+const queuesRun = (ev: FeedEvent) =>
+  ev.entity_type === "run" && (ev.data.row?.state === "requested" || ev.data.changes?.state?.to === "requested");
+
+// Live events join the history of any task that has been opened. A run
+// newly queued on one is read again with its task: only the server can say
+// why it waits.
 onEvents((events) => {
   const slug = getState().slug;
   const touched: Record<string, FeedEvent[]> = {};
-  for (const ev of events) if (ev.scope_type === "task") (touched[ev.scope_id] ??= []).push(ev);
+  const queued = new Set<string>();
+  for (const ev of events) {
+    if (ev.scope_type !== "task") continue;
+    (touched[ev.scope_id] ??= []).push(ev);
+    if (queuesRun(ev)) queued.add(ev.scope_id);
+  }
   for (const [id, more] of Object.entries(touched)) {
     queryClient.setQueryData<Opened>(
       taskKeys.detail(slug, id),
       (have) => have && { ...have, events: mergeEvents(have.events, more) },
     );
   }
+  // Not awaited: a listener cannot wait, and a failed read shows on the panel.
+  for (const id of queued) void queryClient.invalidateQueries({ queryKey: taskKeys.detail(slug, id), exact: true });
 });
 
 const NO_EVENTS: FeedEvent[] = [];
 const NO_MENTIONS: MentionRef[] = [];
 const NO_REFS: DocRef[] = [];
+const NO_WAITS: Record<string, WaitsFor> = {};
 
 /** `fetch` false only reads what useTaskDetail fetched, so that the other readers of the task ask nothing. */
 const useTaskQuery = (taskId: string | undefined, fetch: boolean) => {
@@ -147,4 +167,9 @@ export function useTaskMentions(taskId: string | undefined): MentionRef[] {
 /** What the task names, in its text and comments, and the pages linked to it. Empty until useTaskDetail has loaded it. */
 export function useMentionsByTask(taskId: string | undefined): DocRef[] {
   return useTaskQuery(taskId, false).data?.mentions ?? NO_REFS;
+}
+
+/** Why each of the task's requested runs waits, by run id. Empty until useTaskDetail has loaded it. */
+export function useRunWaits(taskId: string | undefined): Record<string, WaitsFor> {
+  return useTaskQuery(taskId, false).data?.waitsFor ?? NO_WAITS;
 }

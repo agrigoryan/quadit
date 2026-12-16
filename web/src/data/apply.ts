@@ -115,7 +115,7 @@ export function applyEvent(
 
 /**
  * Applies an event that appends items to the end of a row's lists (a run's
- * steps and links), with its changes. The event carries only what is new,
+ * steps), with its changes. The event carries only what is new,
  * so it is applied only to a row older than it, whole or not at all:
  * applied twice, or over a copy of the row fetched after it, it changes
  * nothing. When the server's cap dropped steps from the front (the event's

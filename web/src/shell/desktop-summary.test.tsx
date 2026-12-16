@@ -8,7 +8,8 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentState } from "@/types/dashboard";
 import { clearStore, loadBootstrap, mergeRows, patchRow } from "@/data/store";
-import type { AgentSession, Member, Task, User, Workspace } from "@/types/core";
+import type { Member, Task, User, Workspace } from "@/types/core";
+import type { Run } from "@/types/runs";
 import type { QuaditDesktop } from "@/types/desktop";
 
 // As GET /agents gives them: the handle with its "@".
@@ -172,17 +173,17 @@ describe("the summary", () => {
     load("member");
     const now = Date.now();
     act(() =>
-      mergeRows("sessions", [
+      mergeRows("runs", [
         {
           id: "r9",
           agent_id: "a1",
           task_id: "t1",
           state: "running",
-          started_at: now - 180_000,
+          requested_at: now - 200_000,
+          accepted_at: now - 180_000,
           updated_seq: 1,
-          machine_id: "m1",
         },
-      ] as AgentSession[]),
+      ] as Run[]),
     );
     const { result } = renderHook(() => useSummary());
     expect(result.current?.working).toEqual({
@@ -200,7 +201,7 @@ describe("the summary", () => {
       more: 0,
     });
     // Asked to stop already: no Stop.
-    act(() => patchRow("sessions", "r9", { stop_requested_at: now }));
+    act(() => patchRow("runs", "r9", { stop_requested_at: now }));
     expect(result.current?.working?.items[0]).not.toHaveProperty("stop");
   });
 

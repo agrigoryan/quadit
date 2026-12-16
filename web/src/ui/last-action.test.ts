@@ -15,9 +15,8 @@ describe("a member's last action in words", () => {
   });
 
   it("says no more than the change did", () => {
-    // A run may be recorded as one that did not start; a stop is asked for; a resource may only be queued for.
-    expect(lastActionWords("session.start")).toBe("recorded a run");
-    expect(lastActionWords("session.stop")).toBe("asked to stop a run");
+    // A stop is asked for: a working run stops when its computer has stopped the program; a resource may only be queued for.
+    expect(lastActionWords("run.stop")).toBe("asked an agent's run to stop");
     expect(lastActionWords("resource.acquire holding")).toBe("asked for a shared resource");
     // An update to a comment also resolves its thread or opens it again.
     expect(lastActionWords("comment.update SVA-3")).toBe("updated a comment on SVA-3");
@@ -25,7 +24,6 @@ describe("a member's last action in words", () => {
   });
 
   it("says what was done when the change names no task", () => {
-    expect(lastActionWords("session.update")).toBe("updated a run");
     expect(lastActionWords("doc.edit")).toBe("edited a page");
     // A comment on a page carries no task's key.
     expect(lastActionWords("comment.create")).toBe("commented");

@@ -48,7 +48,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   clearStore();
-  vi.spyOn(api, "get").mockResolvedValue({ agents: [], sessions: [] });
+  vi.spyOn(api, "get").mockResolvedValue({ agents: [], runs: [] });
 });
 
 afterEach(() => {

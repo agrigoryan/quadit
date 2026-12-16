@@ -288,28 +288,28 @@ describe("the tabs of one workspace", () => {
       agent_id: "a1",
       state: "running",
       steps: [],
-      started_at: 1,
+      requested_at: 1,
       updated_seq: 10,
     };
-    const session = (seq: number, data: FeedEvent["data"]): FeedEvent => ({
+    const runEvent = (seq: number, data: FeedEvent["data"]): FeedEvent => ({
       ...retitle(seq, "s1", ""),
-      type: "session.updated",
-      entity_type: "session",
+      type: "run.updated",
+      entity_type: "run",
       data,
     });
-    server.get(OPEN_PART, copy({ sessions: [run] }));
+    server.get(OPEN_PART, copy({ runs: [run] }));
     const step = { tool: "Bash", text: "Run the tests" };
-    server.get(`${W}/list/sessions?task=t1`, {
-      sessions: [{ ...run, steps: [step], stop_requested_at: 5, updated_seq: 12 }],
+    server.get(`${W}/list/runs?task=t1`, {
+      runs: [{ ...run, steps: [step], stop_requested_at: 5, updated_seq: 12 }],
     });
     const a = await openLeader();
     server.post(CHANGES, {
-      results: [{ events: [session(12, { changes: { stop_requested_at: { from: null, to: 5 } } })] }],
+      results: [{ events: [runEvent(12, { changes: { stop_requested_at: { from: null, to: 5 } } })] }],
     });
-    await a.mutate({ type: "session.stop", args: { id: "s1" } });
-    a.stream.events(session(11, { appended: { steps: [step] } }));
+    await a.mutate({ type: "run.stop", args: { id: "s1" } });
+    a.stream.events(runEvent(11, { appended: { steps: [step] } }));
     await settle();
-    expect(a.state().collections.sessions.s1).toMatchObject({ steps: [step], stop_requested_at: 5 });
+    expect(a.state().collections.runs.s1).toMatchObject({ steps: [step], stop_requested_at: 5 });
   });
 
   it("lets a run it could not read again wait for the next event about it, whether refused or unreachable", async () => {
@@ -319,33 +319,33 @@ describe("the tabs of one workspace", () => {
       agent_id: "a1",
       state: "running",
       steps: [],
-      started_at: 1,
+      requested_at: 1,
       updated_seq: 10,
     };
-    const session = (seq: number, data: FeedEvent["data"]): FeedEvent => ({
+    const runEvent = (seq: number, data: FeedEvent["data"]): FeedEvent => ({
       ...retitle(seq, "s1", ""),
-      type: "session.updated",
-      entity_type: "session",
+      type: "run.updated",
+      entity_type: "run",
       data,
     });
-    server.get(OPEN_PART, copy({ sessions: [run] }));
-    server.get(`${W}/list/sessions?task=t1`, refuse(500, "the server broke"));
+    server.get(OPEN_PART, copy({ runs: [run] }));
+    server.get(`${W}/list/runs?task=t1`, refuse(500, "the server broke"));
     const a = await openLeader();
     const stamped = (seq: number) => ({
-      results: [{ events: [session(seq, { changes: { stop_requested_at: { from: null, to: 5 } } })] }],
+      results: [{ events: [runEvent(seq, { changes: { stop_requested_at: { from: null, to: 5 } } })] }],
     });
     server.post(CHANGES, stamped(12));
-    await a.mutate({ type: "session.stop", args: { id: "s1" } });
-    a.stream.events(session(11, { appended: { steps: [{ tool: "Bash", text: "one" }] } }));
+    await a.mutate({ type: "run.stop", args: { id: "s1" } });
+    a.stream.events(runEvent(11, { appended: { steps: [{ tool: "Bash", text: "one" }] } }));
     await settle();
-    expect(a.state().collections.sessions.s1).toMatchObject({ stop_requested_at: 5 });
+    expect(a.state().collections.runs.s1).toMatchObject({ stop_requested_at: 5 });
     server.post(CHANGES, stamped(14));
-    await a.mutate({ type: "session.stop", args: { id: "s1" } });
+    await a.mutate({ type: "run.stop", args: { id: "s1" } });
     server.down = true;
-    a.stream.events(session(13, { appended: { steps: [{ tool: "Bash", text: "two" }] } }));
+    a.stream.events(runEvent(13, { appended: { steps: [{ tool: "Bash", text: "two" }] } }));
     await settle();
     server.down = false;
-    expect(a.state().collections.sessions.s1).toMatchObject({ stop_requested_at: 5 });
+    expect(a.state().collections.runs.s1).toMatchObject({ stop_requested_at: 5 });
   });
 
   it("reads a run again up to three times while the server fails for a moment, and never after a refusal", async () => {
@@ -355,48 +355,48 @@ describe("the tabs of one workspace", () => {
       agent_id: "a1",
       state: "running",
       steps: [],
-      started_at: 1,
+      requested_at: 1,
       updated_seq: 10,
     };
-    const session = (seq: number, data: FeedEvent["data"]): FeedEvent => ({
+    const runEvent = (seq: number, data: FeedEvent["data"]): FeedEvent => ({
       ...retitle(seq, "s1", ""),
-      type: "session.updated",
-      entity_type: "session",
+      type: "run.updated",
+      entity_type: "run",
       data,
     });
-    const LIST = `${W}/list/sessions?task=t1`;
+    const LIST = `${W}/list/runs?task=t1`;
     const step = { tool: "Bash", text: "the last step" };
     let failures = 2;
-    server.get(OPEN_PART, copy({ sessions: [run] }));
+    server.get(OPEN_PART, copy({ runs: [run] }));
     server.get(LIST, () =>
       failures-- > 0
         ? refuse(503, "busy")
-        : { sessions: [{ ...run, steps: [step], stop_requested_at: 5, updated_seq: 12 }] },
+        : { runs: [{ ...run, steps: [step], stop_requested_at: 5, updated_seq: 12 }] },
     );
     const a = await openLeader();
     const stopAt = (seq: number) => {
       server.post(CHANGES, {
-        results: [{ events: [session(seq, { changes: { stop_requested_at: { from: null, to: 5 } } })] }],
+        results: [{ events: [runEvent(seq, { changes: { stop_requested_at: { from: null, to: 5 } } })] }],
       });
-      return a.mutate({ type: "session.stop", args: { id: "s1" } });
+      return a.mutate({ type: "run.stop", args: { id: "s1" } });
     };
     await stopAt(12);
-    a.stream.events(session(11, { appended: { steps: [step] } }));
+    a.stream.events(runEvent(11, { appended: { steps: [step] } }));
     await vi.advanceTimersByTimeAsync(60_000);
     expect(server.count(LIST)).toBe(3);
-    expect(a.state().collections.sessions.s1).toMatchObject({ steps: [step] });
+    expect(a.state().collections.runs.s1).toMatchObject({ steps: [step] });
 
     // Refused: asked once.
     server.get(LIST, refuse(403, "not yours"));
     await stopAt(14);
-    a.stream.events(session(13, { appended: { steps: [step] } }));
+    a.stream.events(runEvent(13, { appended: { steps: [step] } }));
     await vi.advanceTimersByTimeAsync(60_000);
     expect(server.count(LIST)).toBe(4);
 
     // Failing for good: three tries, then it waits for the next event.
     server.get(LIST, refuse(502, "the proxy broke"));
     await stopAt(16);
-    a.stream.events(session(15, { appended: { steps: [step] } }));
+    a.stream.events(runEvent(15, { appended: { steps: [step] } }));
     await vi.advanceTimersByTimeAsync(60_000);
     expect(server.count(LIST)).toBe(7);
   });

@@ -236,56 +236,51 @@ describe("applyEvent on steps appended to a run", () => {
     ...over,
   });
   const appended = (seq: number, data: FeedEvent["data"]) =>
-    event(seq, { type: "session.updated", entity_type: "session", entity_id: "s1", data });
+    event(seq, { type: "run.updated", entity_type: "run", entity_id: "s1", data });
 
-  it("adds the new steps and links to the end of the run's lists, and stamps the row with the event's seq", () => {
-    const next = apply(
-      withRows({ sessions: [run()] }),
-      appended(11, { appended: { steps: [{ tool: "Bash" }], links: ["https://example.com/pr/1"] } }),
-    );
-    expect(next.sessions.s1).toEqual(
-      run({ steps: [{ tool: "Read" }, { tool: "Bash" }], links: ["https://example.com/pr/1"], updated_seq: 11 }),
-    );
+  it("adds the new steps to the end of the run's, and stamps the row with the event's seq", () => {
+    const next = apply(withRows({ runs: [run()] }), appended(11, { appended: { steps: [{ tool: "Bash" }] } }));
+    expect(next.runs.s1).toEqual(run({ steps: [{ tool: "Read" }, { tool: "Bash" }], updated_seq: 11 }));
   });
 
   it("changes nothing more when the same event is applied twice", () => {
     const ev = appended(11, {
       appended: { steps: [{ tool: "Bash" }] },
-      changes: { state: { from: "waiting", to: "running" } },
+      changes: { state: { from: "claimed", to: "running" } },
     });
-    const once = apply(withRows({ sessions: [run()] }), ev);
-    expect(apply(once, ev).sessions.s1).toEqual(once.sessions.s1);
-    expect((once.sessions.s1 as AnyRow).steps).toEqual([{ tool: "Read" }, { tool: "Bash" }]);
+    const once = apply(withRows({ runs: [run()] }), ev);
+    expect(apply(once, ev).runs.s1).toEqual(once.runs.s1);
+    expect((once.runs.s1 as AnyRow).steps).toEqual([{ tool: "Read" }, { tool: "Bash" }]);
   });
 
   it("changes nothing at all with an event no newer than the row, not even its other fields, and says the row is behind it", () => {
-    const c = withRows({ sessions: [run({ steps: [{ tool: "C" }], steps_dropped: 6, updated_seq: 12 })] });
+    const c = withRows({ runs: [run({ steps: [{ tool: "C" }], steps_dropped: 6, updated_seq: 12 })] });
     const d = new CopyOnWrite(c);
     const behind = applyEvent(
       d,
       appended(11, { appended: { steps: [{ tool: "D" }] }, changes: { steps_dropped: { from: 4, to: 5 } } }),
     );
-    expect(d.done().sessions.s1).toEqual(c.sessions.s1);
+    expect(d.done().runs.s1).toEqual(c.runs.s1);
     expect(behind).toEqual(["s1"]);
   });
 
   it("says no row is behind an event it applied, or one for a row it does not hold", () => {
-    const d = new CopyOnWrite(withRows({ sessions: [run()] }));
+    const d = new CopyOnWrite(withRows({ runs: [run()] }));
     expect(applyEvent(d, appended(11, { appended: { steps: [{ tool: "Bash" }] } }))).toEqual([]);
     expect(applyEvent(new CopyOnWrite(emptyCollections()), appended(11, { appended: { steps: [] } }))).toEqual([]);
   });
 
   it("ignores an event no newer than the row, which already holds what it added", () => {
-    const c = withRows({ sessions: [run({ steps: [{ tool: "Read" }, { tool: "Bash" }], updated_seq: 12 })] });
-    expect(apply(c, appended(11, { appended: { steps: [{ tool: "Bash" }] } })).sessions.s1).toEqual(c.sessions.s1);
+    const c = withRows({ runs: [run({ steps: [{ tool: "Read" }, { tool: "Bash" }], updated_seq: 12 })] });
+    expect(apply(c, appended(11, { appended: { steps: [{ tool: "Bash" }] } })).runs.s1).toEqual(c.runs.s1);
   });
 
   it("ignores an event for a run the copy does not hold", () => {
-    expect(apply(emptyCollections(), appended(11, { appended: { steps: [{ tool: "Bash" }] } })).sessions).toEqual({});
+    expect(apply(emptyCollections(), appended(11, { appended: { steps: [{ tool: "Bash" }] } })).runs).toEqual({});
   });
 
   it("drops from the front as many steps as the cap dropped", () => {
-    const c = withRows({ sessions: [run({ steps: [{ tool: "A" }, { tool: "B" }, { tool: "C" }], steps_dropped: 4 })] });
+    const c = withRows({ runs: [run({ steps: [{ tool: "A" }, { tool: "B" }, { tool: "C" }], steps_dropped: 4 })] });
     const next = apply(
       c,
       appended(11, {
@@ -293,22 +288,14 @@ describe("applyEvent on steps appended to a run", () => {
         changes: { steps_dropped: { from: 4, to: 6 } },
       }),
     );
-    expect(next.sessions.s1).toMatchObject({ steps: [{ tool: "C" }, { tool: "D" }, { tool: "E" }], steps_dropped: 6 });
+    expect(next.runs.s1).toMatchObject({ steps: [{ tool: "C" }, { tool: "D" }, { tool: "E" }], steps_dropped: 6 });
   });
 
   it("starts a list the row did not have", () => {
     const next = apply(
-      withRows({ sessions: [run({ steps: undefined })] }),
-      appended(11, { appended: { steps: ["Read the code"] } }),
+      withRows({ runs: [run({ steps: undefined })] }),
+      appended(11, { appended: { steps: [{ text: "Read the code" }] } }),
     );
-    expect((next.sessions.s1 as AnyRow).steps).toEqual(["Read the code"]);
-  });
-
-  it("keeps applying an older event that carries the whole list in its changes", () => {
-    const next = apply(
-      withRows({ sessions: [run()] }),
-      appended(11, { changes: { steps: { from: [{ tool: "Read" }], to: [{ tool: "Read" }, "Ran the tests"] } } }),
-    );
-    expect((next.sessions.s1 as AnyRow).steps).toEqual([{ tool: "Read" }, "Ran the tests"]);
+    expect((next.runs.s1 as AnyRow).steps).toEqual([{ text: "Read the code" }]);
   });
 });

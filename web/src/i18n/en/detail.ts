@@ -192,11 +192,9 @@ export const detail = {
   "comment.editLabel": "Edit your comment",
   "comment.delete": "Delete comment",
   "comment.placeholder": "Leave a comment… @ mentions someone",
-  "comment.fromRun": "From the run's last message",
-  "comment.fromRunHint":
-    "{agent} wrote nothing on the task during this run, so Quadit posted what {program} said last.",
-  "comment.fromRunHintNoProgram":
-    "{agent} wrote nothing on the task during this run, so Quadit posted what its program said last.",
+  "comment.fromRun": "Run's reply",
+  "comment.fromRunHint": "What {program} said last when {agent}'s run ended. Shows the run.",
+  "comment.fromRunHintNoProgram": "What {agent} said last when its run ended.",
   "comment.label": "New comment",
   "comment.send": "Send",
   "comment.attach": "Attach files",

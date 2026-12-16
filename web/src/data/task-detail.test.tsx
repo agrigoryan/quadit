@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
-// An opened task (data/task-detail.ts): its rows go to the store, its history
-// and what mentions it are kept beside it (the history grows with live
-// events), a failure says why, and the task is fetched again when the live
-// stream comes back.
+// An opened task (data/task-detail.ts): its rows go to the store, its history,
+// what mentions it and why its queued runs wait are kept beside it (the
+// history grows with live events), a failure says why, and the task is
+// fetched again when the live stream comes back, and when a run of it is
+// queued.
 
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getRowEvenIfGone } from "@/data/selectors";
 import { applyEvents, clearStore, loadBootstrap, useStore } from "@/data/store";
-import { useTaskDetail, useTaskEvents, useTaskMentions } from "@/data/task-detail";
+import { useRunWaits, useTaskDetail, useTaskEvents, useTaskMentions } from "@/data/task-detail";
 import type { FeedEvent, Member, User, Workspace } from "@/types/core";
 import { type FakeServer, fakeServer, refuse } from "@/test/fake-server";
 import { WithQuery } from "@/test/query";
@@ -22,7 +23,7 @@ const raw = (comments: { id: string; body: string }[]) => ({
   links: [],
   watchers: [],
   attachments: [],
-  sessions: [],
+  runs: [],
   mentioned_in: [{ from_scope_type: "doc", from_scope_id: "d1", to_type: "task", to_id: "t1", title: "Plan" }],
 });
 
@@ -89,6 +90,36 @@ describe("useTaskDetail", () => {
     expect(server.count(TASK)).toBe(0);
     act(() => useStore.setState({ stream: "live" }));
     await waitFor(() => expect(result.current.status).toBe("ready"));
+  });
+
+  it("keeps why each queued run waits, and reads the task again when a run of it is queued", async () => {
+    server.get(TASK, { ...raw([]), waits_for: { r1: { reason: "no_computer" } } });
+    server.get(EVENTS, { events: [] });
+    const { result } = renderHook(() => ({ status: useTaskDetail("t1"), waits: useRunWaits("t1") }), {
+      wrapper: WithQuery,
+    });
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+    expect(result.current.waits).toEqual({ r1: { reason: "no_computer" } });
+
+    const run = (seq: number, data: FeedEvent["data"]) =>
+      ({
+        seq,
+        type: "run.updated",
+        scope_type: "task",
+        scope_id: "t1",
+        entity_type: "run",
+        entity_id: "r1",
+        data,
+      }) as FeedEvent;
+    // A step changes nothing about why runs wait: no read.
+    act(() => applyEvents([run(2, { appended: { steps: [{ tool: "Bash" }] } })], true));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(server.count(TASK)).toBe(1);
+    // A run back in the queue: read again, with why it waits now.
+    server.get(TASK, { ...raw([]), waits_for: { r1: { reason: "offline", computer: "Studio" } } });
+    act(() => applyEvents([run(3, { changes: { state: { from: "claimed", to: "requested" } } })], true));
+    await waitFor(() => expect(result.current.waits).toEqual({ r1: { reason: "offline", computer: "Studio" } }));
+    expect(server.count(TASK)).toBe(2);
   });
 
   it("keeps saying it loads after a 401: the person is on the way to sign in", async () => {

@@ -12,7 +12,8 @@ import { clearStore, loadBootstrap } from "@/data/store";
 import { AgentCard } from "@/insights/agents/agent-card";
 import { NO_WORK } from "@/insights/agents/agent-data";
 import { WithQuery } from "@/test/query";
-import type { AgentSession, Member, Task, User, Workspace } from "@/types/core";
+import type { Member, Task, User, Workspace } from "@/types/core";
+import type { Run } from "@/types/runs";
 import type { AgentState } from "@/types/dashboard";
 import { TooltipProvider } from "@/ui/tooltip";
 
@@ -33,7 +34,7 @@ const reading = (over: Partial<AgentState> = {}): AgentState => ({
   ...over,
 });
 
-function show(state: AgentState, more: { me?: Member; sessions?: AgentSession[] } = {}) {
+function show(state: AgentState, more: { me?: Member; runs?: Run[] } = {}) {
   cleanup();
   clearStore();
   loadBootstrap("acme", {
@@ -53,7 +54,7 @@ function show(state: AgentState, more: { me?: Member; sessions?: AgentSession[] 
             member={claude}
             state={state}
             work={NO_WORK}
-            sessions={more.sessions ?? []}
+            runs={more.runs ?? []}
             resourceNames={{}}
             now={Date.UTC(2026, 10, 24, 12)}
           />
@@ -81,26 +82,33 @@ describe("what it last did", () => {
 });
 
 describe("its runs", () => {
-  const run = (id: string, taskId: string, started: number): AgentSession => ({
+  const run = (id: string, taskId: string, requested: number): Run => ({
     id,
+    conversation_id: `c-${taskId}`,
     agent_id: "a1",
     task_id: taskId,
-    title: "",
+    project_id: "p1",
     state: "running",
-    machine_id: "0123456789abcdef",
+    reason: "",
+    cause_type: "assigned",
+    by_agent: false,
+    asked_by: "u1",
+    generation: 1,
+    attempt: 1,
+    changes: 0,
     machine_name: "Aram's Mac",
-    started_at: started,
+    requested_at: requested,
     updated_seq: 1,
   });
 
   it("offers Stop on the run in hand, once", () => {
-    show(reading({ state: "working", task: "SVA-1" }), { sessions: [run("s1", "t1", 1)] });
+    show(reading({ state: "working", task: "SVA-1" }), { runs: [run("s1", "t1", 1)] });
     expect(within(card()).getAllByRole("button", { name: "Stop @claude's run on SVA-1" })).toHaveLength(1);
   });
 
   it("offers Stop on each open run: the one in hand above, any other on its own row", () => {
     // Newest first, as the server gives them: the card has SVA-2's in hand, and SVA-1's is still open.
-    show(reading({ state: "working" }), { sessions: [run("s2", "t2", 2), run("s1", "t1", 1)] });
+    show(reading({ state: "working" }), { runs: [run("s2", "t2", 2), run("s1", "t1", 1)] });
     expect(within(card()).getAllByRole("button", { name: "Stop @claude's run on SVA-2" })).toHaveLength(1);
     expect(within(card()).getAllByRole("button", { name: "Stop @claude's run on SVA-1" })).toHaveLength(1);
   });

@@ -52,18 +52,18 @@ describe("applyEvents", () => {
       agent_id: "a1",
       state: "running",
       steps: [],
-      started_at: 1,
+      requested_at: 1,
       updated_seq: 10,
     };
     const step = event(11, {
-      type: "session.updated",
-      entity_type: "session",
+      type: "run.updated",
+      entity_type: "run",
       entity_id: "s1",
       data: { appended: { steps: [{ tool: "Bash" }] } },
     });
     const stop = event(12, {
-      type: "session.updated",
-      entity_type: "session",
+      type: "run.updated",
+      entity_type: "run",
       entity_id: "s1",
       data: { changes: { stop_requested_at: { from: null, to: 5 } } },
     });
@@ -71,17 +71,17 @@ describe("applyEvents", () => {
     const off = onRowsBehind((name, keys) => told.push([name, keys]));
 
     // The stream first: the step is added, and nothing is behind.
-    loadBootstrap("acme", boot({ sessions: [run] }));
+    loadBootstrap("acme", boot({ runs: [run] }));
     applyEvents([step, stop], true);
-    expect(getState().collections.sessions.s1?.steps).toEqual([{ tool: "Bash" }]);
+    expect(getState().collections.runs.s1?.steps).toEqual([{ tool: "Bash" }]);
     expect(told).toEqual([]);
 
     // The Stop's own answer first: the step that comes after it cannot be added, and the run is said to be behind.
-    loadBootstrap("acme", boot({ sessions: [run] }), { fresh: true });
+    loadBootstrap("acme", boot({ runs: [run] }), { fresh: true });
     applyEvents([stop], false);
     applyEvents([step], true);
-    expect(getState().collections.sessions.s1?.steps).toEqual([]);
-    expect(told).toEqual([["sessions", ["s1"]]]);
+    expect(getState().collections.runs.s1?.steps).toEqual([]);
+    expect(told).toEqual([["runs", ["s1"]]]);
     off();
   });
 

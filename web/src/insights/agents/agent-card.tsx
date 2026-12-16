@@ -7,7 +7,8 @@ import { MoreHorizontal, Settings2, Trash2 } from "lucide-react";
 import { Link, useNavigate } from "react-router";
 import { t } from "@/lib/i18n";
 import { ago, exact, parseWhen, timeOfDay } from "@/lib/time";
-import { isOpenSession, type AgentSession, type Member, type Task } from "@/types/core";
+import type { Member, Task } from "@/types/core";
+import { isOpenRun, type Run } from "@/types/runs";
 import { useCan } from "@/data/access";
 import { useLookup, useRowEvenIfGone } from "@/data/selectors";
 import { count } from "@/lib/amounts";
@@ -15,7 +16,8 @@ import type { AgentState } from "@/types/dashboard";
 import type { Claim } from "@/types/agents";
 import { AgentStateChip } from "@/insights/ui/agent-state";
 import type { AgentWork } from "@/insights/agents/agent-data";
-import { SessionRow, StopRun } from "@/insights/agents/session-row";
+import { RunRow, StopRun } from "@/insights/agents/run-row";
+import { stateWord } from "@/insights/agents/run-words";
 import { useSettingsBase } from "@/settings/base";
 import { RemoveAgentDialog } from "@/settings/agents/remove-agent";
 import { useTaskLink } from "@/nav/task-link";
@@ -39,7 +41,7 @@ function TaskRef({ task, text }: { task: Pick<Task, "key" | "title">; text?: str
   );
 }
 
-/** What the agent has in hand: a running session, a task it holds, or why it has neither. */
+/** What the agent has in hand: an open run, a task it holds, or why it has neither. */
 function Doing({
   state,
   work,
@@ -48,34 +50,26 @@ function Doing({
 }: {
   state: AgentState | undefined;
   work: AgentWork;
-  running: AgentSession | undefined;
+  running: Run | undefined;
   now: number;
 }) {
   const held = work.held.filter((task) => (task.lease_until ?? 0) > now);
-  // The task a running session is on is named even if it has since been archived or trashed.
-  const sessionTask = useRowEvenIfGone("tasks", running?.task_id);
+  // The task an open run is on is named even if it has since been archived or trashed.
+  const runTask = useRowEvenIfGone("tasks", running?.task_id);
   const lines: React.ReactNode[] = [];
-  if (running) {
+  if (running && runTask) {
     lines.push(
       <p key="run" className="flex min-w-0 items-baseline gap-1.5">
-        <span className="min-w-0 truncate font-medium">{running.title || t("agents.session.untitled")}</span>
-        <span className="shrink-0 text-xs text-ink-3 tnum" title={exact(running.started_at)}>
-          {t("agents.session.startedAgo", { time: ago(running.started_at, now) })}
-        </span>
+        <span className="shrink-0 text-xs font-medium text-ink-2">{stateWord(running.state)}</span>
+        <TaskRef task={runTask} />
         <span className="ml-auto shrink-0 self-center">
-          <StopRun session={running} />
+          <StopRun run={running} />
         </span>
       </p>,
     );
-    if (sessionTask && !held.some((h) => h.id === sessionTask.id)) {
-      lines.push(
-        <p key="on" className="flex min-w-0 text-ink-2">
-          <TaskRef task={sessionTask} />
-        </p>,
-      );
-    }
   }
   for (const task of held) {
+    if (task.id === runTask?.id) continue;
     lines.push(
       <p key={task.id} className="flex min-w-0 items-baseline gap-1.5">
         <TaskRef task={task} />
@@ -191,7 +185,8 @@ interface Props {
   /** From the server; missing until the first answer arrives. */
   state: AgentState | undefined;
   work: AgentWork;
-  sessions: AgentSession[];
+  /** Its runs, newest first. */
+  runs: Run[];
   /** Names of the shared resources its claims are on. */
   resourceNames: Record<string, string>;
   now: number;
@@ -202,12 +197,12 @@ function claimLine(claim: Claim, name: string): string {
   return t("agents.claim.waiting", { name });
 }
 
-export function AgentCard({ member, state, work, sessions, resourceNames, now }: Props) {
-  const [allSessions, setAllSessions] = useState(false);
+export function AgentCard({ member, state, work, runs, resourceNames, now }: Props) {
+  const [allRuns, setAllRuns] = useState(false);
   const settings = useSettingsBase();
-  const running = sessions.find(isOpenSession);
+  const running = runs.find(isOpenRun);
   const waits = work.asked.length + work.waiting.length;
-  const shown = allSessions ? sessions : sessions.slice(0, SHOWN);
+  const shown = allRuns ? runs : runs.slice(0, SHOWN);
   const seen = parseWhen(state?.last_seen);
   const did = seen > 0 ? lastActionWords(state?.last_action) : "";
   return (
@@ -258,24 +253,24 @@ export function AgentCard({ member, state, work, sessions, resourceNames, now }:
       </section>
 
       <section>
-        <h4 className={label}>{t("agents.sessions")}</h4>
-        {sessions.length === 0 ? (
-          <p className="text-sm text-ink-3">{t("agents.sessions.none")}</p>
+        <h4 className={label}>{t("agents.runs")}</h4>
+        {runs.length === 0 ? (
+          <p className="text-sm text-ink-3">{t("agents.runs.none")}</p>
         ) : (
           <ul>
-            {shown.map((s) => (
+            {shown.map((run) => (
               // The run in hand has its Stop above; any other open run keeps its own here.
-              <SessionRow key={s.id} session={s} now={now} showTask noStop={s.id === running?.id} />
+              <RunRow key={run.id} run={run} now={now} showTask noStop={run.id === running?.id} />
             ))}
           </ul>
         )}
-        {sessions.length > SHOWN && (
+        {runs.length > SHOWN && (
           <button
             type="button"
-            onClick={() => setAllSessions(!allSessions)}
+            onClick={() => setAllRuns(!allRuns)}
             className="h-6 text-xs text-accent-text underline-offset-2 hover:underline max-md:h-8"
           >
-            {allSessions ? t("agents.showLess") : t("agents.showMore", { n: sessions.length - SHOWN })}
+            {allRuns ? t("agents.showLess") : t("agents.showMore", { n: runs.length - SHOWN })}
           </button>
         )}
       </section>

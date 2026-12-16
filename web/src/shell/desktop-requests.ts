@@ -18,7 +18,8 @@ import { taskPath } from "@/nav/task-link";
 import { reading, replyPlace } from "@/pages/inbox-actions";
 import { createTask } from "@/tasks/actions";
 import type { Changes } from "@/types/changes.gen";
-import { type Decision, type DecisionOption, isOpenSession, type Notification } from "@/types/core";
+import type { Decision, DecisionOption, Notification } from "@/types/core";
+import { isOpenRun } from "@/types/runs";
 import type { DesktopAction, DesktopNotification, DesktopOutcome, DesktopRequest } from "@/types/desktop";
 
 // The buttons the page hands the app, and the reply box; act() reads their requests back.
@@ -97,11 +98,11 @@ async function act(request: string, text: string | undefined): Promise<DesktopOu
   }
   if (verb === "stop") {
     // Asked of the run as the task page's Stop asks it, by whoever may change its task.
-    const session = getRow("sessions", id);
-    const task = session?.task_id ? getRow("tasks", session.task_id) : undefined;
-    if (!session?.machine_id || !isOpenSession(session) || !task) return refused(t("desktop.gone"));
+    const run = getRow("runs", id);
+    const task = run ? getRow("tasks", run.task_id) : undefined;
+    if (!run || !isOpenRun(run) || !task) return refused(t("desktop.gone"));
     if (!can(getState().me).editTask(task)) return refused(t("desktop.mayNotStop"));
-    await mutate({ type: "session.stop", args: { id } }, undefined, { quiet: true });
+    await mutate({ type: "run.stop", args: { id } }, undefined, { quiet: true });
     return { ok: true };
   }
   const item = getRow("notifications", id);

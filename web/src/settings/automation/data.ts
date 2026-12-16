@@ -129,7 +129,7 @@ export const EVENT_GROUPS: { id: string; types: string[] }[] = [
   { id: "decision", types: ["decision.opened", "decision.picked", "decision.unclear"] },
   { id: "comment", types: ["comment.created", "comment.updated"] },
   { id: "link", types: ["attachment.created", "link.created", "link.updated"] },
-  { id: "session", types: ["session.created", "session.updated"] },
+  { id: "run", types: ["run.created", "run.updated"] },
   { id: "doc", types: ["doc.created", "doc.edited"] },
 ];
 

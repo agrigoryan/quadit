@@ -6,7 +6,7 @@ import { memo, useState } from "react";
 import { MoreHorizontal, Pencil, Reply, Trash2 } from "lucide-react";
 import { useCan } from "@/data/access";
 import { MOD } from "@/hooks/hotkeys";
-import { t, tMaybe } from "@/lib/i18n";
+import { t } from "@/lib/i18n";
 import { useMe, useMember, useRowEvenIfGone } from "@/data/selectors";
 import type { Dict } from "@/data/store";
 import { exact } from "@/lib/time";
@@ -14,6 +14,8 @@ import type { Attached, Comment, Member } from "@/types/core";
 import { caretToEnd } from "@/detail/caret-to-end";
 import { type CommentOn, createComment, deleteComment, projectOf, updateComment } from "@/detail/comment-actions";
 import type { Earlier } from "@/detail/timeline-model";
+import { revealRun } from "@/insights/agents/run-row";
+import { programName } from "@/insights/agents/run-words";
 import { Avatar } from "@/ui/avatar";
 import { Badge } from "@/ui/badge";
 import { Button, IconButton } from "@/ui/button";
@@ -122,25 +124,37 @@ function Edited({ earlier }: { earlier: Earlier[] }) {
 }
 
 /**
- * Marks a comment Quadit posted for a run: what the run's program said
- * last, since the agent wrote nothing on the task during the run.
+ * Marks a run's reply: what the agent's program said last when its run
+ * ended, posted for the person the run was for. It leads to the run's line
+ * in the task's runs while the copy holds the run (its last week, and the
+ * task's newest when it was opened); past that it only says what it is.
  */
-function FromRun({ sessionId, author }: { sessionId: string; author: Member | undefined }) {
-  // The run is in the copy for a week; past that its program is not named.
-  const program = useRowEvenIfGone("sessions", sessionId)?.program;
+function RunReply({ runId, author }: { runId: string; author: Member | undefined }) {
+  const run = useRowEvenIfGone("runs", runId);
   const agent = author ? `@${author.handle}` : t("common.agent");
-  const hint = program
-    ? t("comment.fromRunHint", { agent, program: tMaybe(`run.program.${program}`, program) })
+  const hint = run?.program
+    ? t("comment.fromRunHint", { agent, program: programName(run.program) })
     : t("comment.fromRunHintNoProgram", { agent });
+  const look = "min-w-0 shrink truncate text-xs text-ink-3";
   return (
     <Tooltip label={hint} side="top">
-      <span
-        // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- focusable so the keyboard can show the tooltip that says why Quadit posted it
-        tabIndex={0}
-        className="min-w-0 shrink truncate text-xs text-ink-3"
-      >
-        {t("comment.fromRun")}
-      </span>
+      {run ? (
+        <button
+          type="button"
+          onClick={(e) => revealRun(e.currentTarget, runId)}
+          className={`${look} rounded-sm underline decoration-dotted underline-offset-2 hover:text-ink`}
+        >
+          {t("comment.fromRun")}
+        </button>
+      ) : (
+        <span
+          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- focusable so the keyboard can show the tooltip that says what it is
+          tabIndex={0}
+          className={look}
+        >
+          {t("comment.fromRun")}
+        </span>
+      )}
     </Tooltip>
   );
 }
@@ -173,7 +187,7 @@ function Entry({ comment, files, earlier, projectId, readOnly, onReply }: EntryP
         <Avatar member={author} size="sm" />
         <span className="min-w-0 truncate text-sm font-medium">{author?.name ?? t("common.someone")}</span>
         {comment.kind === "result" && <Badge tone="ok">{t("comment.result")}</Badge>}
-        {comment.session_id && <FromRun sessionId={comment.session_id} author={author} />}
+        {comment.run_id && <RunReply runId={comment.run_id} author={author} />}
         <When at={comment.created_at} />
         {/* An edit by someone else arrives as an event that changes only the text: the history then says it was edited. */}
         {(!!comment.edited_at || earlier.length > 0) && <Edited earlier={earlier} />}

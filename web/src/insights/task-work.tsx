@@ -1,6 +1,5 @@
-// What agents did on a task, shown in the task panel: their recorded
-// sessions and the runs Quadit started on a computer (who, in what state,
-// what they did step by step), and the
+// What agents did on a task, shown in the task panel: their runs (who, in
+// what state, why one waits or failed, what they did step by step), and the
 // branches, commits and pull requests the work lives in, each with its state
 // and whether its checks pass.
 
@@ -21,12 +20,15 @@ import {
 import { t, tMaybe } from "@/lib/i18n";
 import { useCan } from "@/data/access";
 import { useOpenDecisions, useRows } from "@/data/selectors";
-import { isOpenSession, type AgentSession, type Decision, type Task, type TaskLink } from "@/types/core";
+import type { Decision, Task, TaskLink } from "@/types/core";
+import { isOpenRun, type Run } from "@/types/runs";
 import { BranchCommits } from "@/detail/branch-commits";
 import { linkName, useTaskLinks } from "@/detail/data";
 import { Section } from "@/detail/section";
 import { useNow } from "@/data/live";
-import { SessionRow } from "@/insights/agents/session-row";
+import { useRunWaits } from "@/data/task-detail";
+import { newestFirst } from "@/insights/agents/run-data";
+import { RunRow } from "@/insights/agents/run-row";
 import { removeLink } from "@/tasks/actions";
 import { Badge } from "@/ui/badge";
 import { IconButton } from "@/ui/button";
@@ -115,55 +117,49 @@ function CodeLink({ link, readOnly }: { link: TaskLink; readOnly: boolean }) {
   );
 }
 
-/** Each agent's newest run on the task that Quadit's runner started, by agent; `sessions` come newest first. */
-function newestRuns(sessions: AgentSession[]) {
+/** Each agent's newest run on the task, by agent; `runs` come newest first. */
+function newestRuns(runs: Run[]) {
   const newest = new Map<string, string>();
-  for (const s of sessions) if (s.machine_id && !newest.has(s.agent_id)) newest.set(s.agent_id, s.id);
+  for (const run of runs) if (!newest.has(run.agent_id)) newest.set(run.agent_id, run.id);
   return newest;
 }
 
 /**
- * The task's sessions, open ones first, each newest first. A run is shown
+ * The task's runs, open ones first, each newest first. A run is shown
  * waiting for an answer (never stored: it is read from the task's questions
- * here) when it is the newest run Quadit started for its agent on the
- * task (a session the agent recorded itself does not count), it is done,
- * and that agent has asked a question on the task that is still open.
+ * here) when it is its agent's newest on the task, it is done, and that
+ * agent has asked a question on the task that is still open.
  */
-function Sessions({ sessions, taskId }: { sessions: AgentSession[]; taskId: string }) {
-  // The clock only has to run while a session is open.
-  const ongoing = sessions.some(isOpenSession);
+function Runs({ runs, taskId }: { runs: Run[]; taskId: string }) {
+  // The clock only has to run while a run is open.
+  const ongoing = runs.some(isOpenRun);
   const now = useNow(ongoing ? 15_000 : 600_000);
   const open = useOpenDecisions()[taskId];
-  const newestRun = useMemo(() => newestRuns(sessions), [sessions]);
-  const ordered = useMemo(
-    () => [...sessions.filter(isOpenSession), ...sessions.filter((s) => !isOpenSession(s))],
-    [sessions],
-  );
-  const asked = (s: AgentSession) =>
-    newestRun.get(s.agent_id) === s.id && s.state === "done"
+  const waits = useRunWaits(taskId);
+  const newestRun = useMemo(() => newestRuns(runs), [runs]);
+  const ordered = useMemo(() => [...runs.filter(isOpenRun), ...runs.filter((run) => !isOpenRun(run))], [runs]);
+  const asked = (run: Run) =>
+    newestRun.get(run.agent_id) === run.id && run.state === "done"
       ? open
-          ?.filter((d) => d.created_by === s.agent_id)
+          ?.filter((d) => d.created_by === run.agent_id)
           .reduce<Decision | undefined>((last, d) => (last && last.created_at > d.created_at ? last : d), undefined)
       : undefined;
   return (
-    <Section title={t("taskwork.sessions")} meta={<span className="text-xs text-ink-3 tnum">{sessions.length}</span>}>
+    <Section title={t("taskwork.runs")} meta={<span className="text-xs text-ink-3 tnum">{runs.length}</span>}>
       <ul>
-        {ordered.map((s) => (
-          <SessionRow key={s.id} session={s} now={now} showAgent question={asked(s)} />
+        {ordered.map((run) => (
+          <RunRow key={run.id} run={run} now={now} waits={waits[run.id]} showAgent question={asked(run)} />
         ))}
       </ul>
     </Section>
   );
 }
 
-/** Agent sessions and code links of a task. Draws nothing when the task has neither. */
+/** Agents' runs and code links of a task. Draws nothing when the task has neither. */
 export function TaskWork({ task }: { task: Task }) {
-  const all = useRows("sessions");
+  const all = useRows("runs");
   const readOnly = !useCan().editTask(task);
-  const sessions = useMemo(
-    () => all.filter((s) => s.task_id === task.id).sort((a, b) => b.started_at - a.started_at),
-    [all, task.id],
-  );
+  const runs = useMemo(() => all.filter((run) => run.task_id === task.id).sort(newestFirst), [all, task.id]);
   const links = useTaskLinks(task.id);
   const code = useMemo(() => links.filter((l) => l.kind !== "url" && l.kind !== "doc"), [links]);
 
@@ -178,7 +174,7 @@ export function TaskWork({ task }: { task: Task }) {
           </ul>
         </Section>
       )}
-      {sessions.length > 0 && <Sessions sessions={sessions} taskId={task.id} />}
+      {runs.length > 0 && <Runs runs={runs} taskId={task.id} />}
     </>
   );
 }

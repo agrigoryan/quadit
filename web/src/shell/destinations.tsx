@@ -164,7 +164,7 @@ export const DESTINATIONS: Destination[] = [
     path: "dashboard",
     words: "overview charts home",
   },
-  { id: "agents", group: "more", key: "a", label: "nav.agents", icon: <Bot />, path: "agents", words: "sessions" },
+  { id: "agents", group: "more", key: "a", label: "nav.agents", icon: <Bot />, path: "agents", words: "runs" },
   {
     id: "decisions",
     group: "more",

@@ -3,7 +3,6 @@
 // row is filed under. data/store.ts holds the copy; data/apply.ts changes it.
 
 import type {
-  AgentSession,
   Attachment,
   Comment,
   CustomEmoji,
@@ -28,6 +27,7 @@ import type { Claim, Resource } from "@/types/agents";
 import type { Integration, Rule, Webhook } from "@/types/automation";
 import type { BlockRow, DBProperty, DBView, Doc } from "@/types/docs";
 import type { Preference } from "@/types/plan";
+import type { Run } from "@/types/runs";
 
 export type Dict<T> = Record<string, T>;
 
@@ -60,7 +60,7 @@ export interface Collections {
   links: Dict<TaskLink>;
   notifications: Dict<Notification>;
   watchers: Dict<Watcher>;
-  sessions: Dict<AgentSession>;
+  runs: Dict<Run>;
   resources: Dict<Resource>;
   claims: Dict<Claim>;
   docs: Dict<Doc>;
@@ -98,7 +98,7 @@ export const COLLECTION_OF: Record<string, CollectionName> = {
   link: "links",
   notification: "notifications",
   watcher: "watchers",
-  session: "sessions",
+  run: "runs",
   resource: "resources",
   claim: "claims",
   doc: "docs",

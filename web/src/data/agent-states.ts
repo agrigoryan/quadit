@@ -8,7 +8,7 @@ import type { AgentState } from "@/types/dashboard";
 /** What every agent is doing right now, by user id: the reading the Agents page and the dashboard show. */
 export function useAgentStates(): { data: Record<string, AgentState> | undefined; error: string } {
   const live = useLive<{ agents: AgentState[] }>("/agents", {
-    only: ["member", "task", "session", "webhook", "decision"],
+    only: ["member", "task", "run", "webhook", "decision"],
   });
   const data = useMemo(() => {
     if (!live.data) return undefined;

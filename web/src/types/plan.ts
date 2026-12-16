@@ -133,6 +133,9 @@ export type Notification = {
   archived_at?: number;
   /** The change that made it was for this member itself, not one it only hears as a follower. */
   addressed?: boolean;
+  /** On an agent's item that asks it to work: the person it is for, and the run that took it or said why none did. */
+  asked_by?: string;
+  run_id?: string;
 };
 
 export type TaskLink = {

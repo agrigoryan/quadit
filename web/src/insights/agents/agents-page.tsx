@@ -10,7 +10,7 @@ import { t } from "@/lib/i18n";
 import { useCan } from "@/data/access";
 import { useMembers } from "@/data/selectors";
 import type { Dict } from "@/data/store";
-import type { AgentSession } from "@/types/core";
+import type { Run } from "@/types/runs";
 import { usePageTitle } from "@/lib/ui-state";
 import { useLive, useNow } from "@/data/live";
 import type { AgentState } from "@/types/dashboard";
@@ -18,14 +18,14 @@ import { PageBar } from "@/insights/ui/panel";
 import { AgentCard } from "@/insights/agents/agent-card";
 import { NO_WORK, useAgentWork, useClaims, useResources } from "@/insights/agents/agent-data";
 import { Resources } from "@/insights/agents/resources";
-import { useSessions } from "@/insights/agents/session-data";
+import { useRuns } from "@/insights/agents/run-data";
 import { CreateAgentDialog } from "@/settings/agents/agent-create";
 import { useSettingsBase } from "@/settings/base";
 import { Button } from "@/ui/button";
 import { EmptyState } from "@/ui/empty";
 
-const NO_SESSIONS: AgentSession[] = [];
-const everySession = () => true;
+const NO_RUNS: Run[] = [];
+const everyRun = () => true;
 
 /** Adds an agent, for an admin: the dialog Settings makes one with, then the new agent's page there. */
 function AddAgent({ main }: { main?: boolean }) {
@@ -62,7 +62,7 @@ export function AgentsPage() {
   const members = useMembers();
   const now = useNow(15_000);
   const live = useLive<{ agents: AgentState[] }>("/agents");
-  const { sessions, error: sessionsError } = useSessions("limit=300", everySession);
+  const { runs, error: runsError } = useRuns("limit=300", everyRun);
   const claims = useClaims();
   const resources = useResources();
   const work = useAgentWork(claims);
@@ -86,10 +86,10 @@ export function AgentsPage() {
   );
 
   const byAgent = useMemo(() => {
-    const out: Dict<AgentSession[]> = {};
-    for (const s of sessions) (out[s.agent_id] ??= []).push(s);
+    const out: Dict<Run[]> = {};
+    for (const run of runs) (out[run.agent_id] ??= []).push(run);
     return out;
-  }, [sessions]);
+  }, [runs]);
 
   const resourceNames = useMemo(() => Object.fromEntries(resources.map((r) => [r.id, r.name])), [resources]);
   const working = agents.filter((a) => states[a.user_id]?.state === "working").length;
@@ -103,9 +103,9 @@ export function AgentsPage() {
             <span className="text-ink-3">, {t("agents.workingCount", { n: working })}</span>
           )}
         </p>
-        {(live.error || sessionsError) && (
+        {(live.error || runsError) && (
           <p role="alert" className="text-xs text-danger">
-            {t("ins.loadFailed", { why: live.error || sessionsError })}
+            {t("ins.loadFailed", { why: live.error || runsError })}
           </p>
         )}
         <AddAgent />
@@ -137,7 +137,7 @@ export function AgentsPage() {
                 member={member}
                 state={states[member.user_id]}
                 work={work[member.user_id] ?? NO_WORK}
-                sessions={byAgent[member.user_id] ?? NO_SESSIONS}
+                runs={byAgent[member.user_id] ?? NO_RUNS}
                 resourceNames={resourceNames}
                 now={now}
               />

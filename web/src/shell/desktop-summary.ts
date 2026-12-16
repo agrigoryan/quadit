@@ -16,7 +16,9 @@ import { useStore } from "@/data/store";
 import { t } from "@/lib/i18n";
 import { taskPath } from "@/nav/task-link";
 import { pickAction } from "@/shell/desktop-requests";
-import { type AgentSession, type Decision, isOpenCategory, isOpenSession, type Task } from "@/types/core";
+import { type Decision, isOpenCategory, type Task } from "@/types/core";
+import { isOpenRun, type Run } from "@/types/runs";
+import { stateWord } from "@/insights/agents/run-words";
 import type { DesktopAction, DesktopSummary, SummaryList } from "@/types/desktop";
 
 const LIST_MAX = 10;
@@ -58,7 +60,7 @@ export function useSummary(): DesktopSummary | null {
   const statuses = useLookup("statuses");
   const members = useLookup("members");
   const projects = useProjects();
-  const sessions = useRows("sessions");
+  const runs = useRows("runs");
   const states = useAgentStates().data;
 
   return useMemo(() => {
@@ -93,16 +95,16 @@ export function useSummary(): DesktopSummary | null {
         path: path(task),
       }));
 
-    const working = runsOpen(sessions, decisions, tasks).map(({ session, task, awaiting }) => {
-      const agent = members[session.agent_id];
+    const working = runsOpen(runs, decisions, tasks).map(({ run, task, awaiting }) => {
+      const agent = members[run.agent_id];
       return {
         agent: agent ? `@${agent.handle}` : t("common.agent"),
         key: task.key,
         title: task.title,
-        state: t(`agents.session.${awaiting ? "awaiting" : session.state}`),
-        since: session.started_at,
+        state: stateWord(awaiting ? "awaiting" : run.state),
+        since: run.accepted_at ?? run.requested_at,
         path: path(task),
-        ...(mayStop(session, task, access) ? { stop: stopAction(session) } : {}),
+        ...(mayStop(run, task, access) ? { stop: stopAction(run) } : {}),
       };
     });
 
@@ -134,7 +136,7 @@ export function useSummary(): DesktopSummary | null {
         .slice(0, PROJECTS_MAX)
         .map((p) => ({ key: p.key, name: p.name })),
     };
-  }, [workspace, slug, me, openDecisions, tasks, statuses, members, projects, sessions, states]);
+  }, [workspace, slug, me, openDecisions, tasks, statuses, members, projects, runs, states]);
 }
 
 /** The first LIST_MAX of `items`, and how many more. */
@@ -143,48 +145,43 @@ function listOf<T>(items: T[]): SummaryList<T> {
 }
 
 /**
- * The runs open now, longest running first: waiting or working, and a run
- * done whose agent asked a question on its task since, which waits for an
- * answer (as the task's Sessions say it).
+ * The runs open now, oldest first: queued, starting or working, and an
+ * agent's newest run on a task, done, when the agent asked a question on
+ * the task since, which waits for an answer (as the task's runs say it).
  */
 function runsOpen(
-  sessions: readonly AgentSession[],
+  runs: readonly Run[],
   decisions: readonly Decision[],
   tasks: Record<string, Task>,
-): { session: AgentSession; task: Task; awaiting: boolean }[] {
-  const newestDone = new Map<string, AgentSession>();
-  for (const session of sessions) {
-    if (session.state !== "done" || !session.machine_id) continue;
-    const key = `${session.agent_id}\n${session.task_id ?? ""}`;
-    if ((newestDone.get(key)?.started_at ?? -1) < session.started_at) newestDone.set(key, session);
+): { run: Run; task: Task; awaiting: boolean }[] {
+  const newest = new Map<string, Run>();
+  for (const run of runs) {
+    const key = `${run.agent_id}\n${run.task_id}`;
+    if ((newest.get(key)?.requested_at ?? -1) < run.requested_at) newest.set(key, run);
   }
   const asking = new Set(decisions.map((d) => `${d.created_by}\n${d.task_id}`));
   return [
-    ...sessions.filter(isOpenSession).map((session) => ({ session, awaiting: false })),
-    ...[...newestDone]
-      .filter(([key]) => asking.has(key))
-      .filter(
-        ([, done]) =>
-          !sessions.some((s) => isOpenSession(s) && s.agent_id === done.agent_id && s.task_id === done.task_id),
-      )
-      .map(([, session]) => ({ session, awaiting: true })),
+    ...runs.filter(isOpenRun).map((run) => ({ run, awaiting: false })),
+    ...[...newest]
+      .filter(([key, run]) => run.state === "done" && asking.has(key))
+      .map(([, run]) => ({ run, awaiting: true })),
   ]
-    .sort((a, b) => a.session.started_at - b.session.started_at)
-    .flatMap(({ session, awaiting }) => {
-      const task = session.task_id ? tasks[session.task_id] : undefined;
-      return task ? [{ session, task, awaiting }] : [];
+    .sort((a, b) => a.run.requested_at - b.run.requested_at)
+    .flatMap(({ run, awaiting }) => {
+      const task = tasks[run.task_id];
+      return task ? [{ run, task, awaiting }] : [];
     });
 }
 
-/** Whether `me` may stop a run: the rule of the task page's Stop (StopRun), a runner's open run on a task they may change. */
-function mayStop(session: AgentSession, task: Task, access: Access): boolean {
-  return !!session.machine_id && isOpenSession(session) && !session.stop_requested_at && access.editTask(task);
+/** Whether `me` may stop a run: the rule of the task page's Stop (StopRun), an open run on a task they may change. */
+function mayStop(run: Run, task: Task, access: Access): boolean {
+  return isOpenRun(run) && !run.stop_requested_at && access.editTask(task);
 }
 
 /** The button that asks a run to stop; the page carries it out (desktop-requests.ts, act). */
-const stopAction = (session: AgentSession): DesktopAction => ({
-  label: t("agents.session.stop"),
-  request: `stop:${session.id}`,
+const stopAction = (run: Run): DesktopAction => ({
+  label: t("agents.run.stop"),
+  request: `stop:${run.id}`,
 });
 
 /** One line of plain words for what an agent is doing, as the dashboard says it. */

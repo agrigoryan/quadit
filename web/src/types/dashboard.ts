@@ -60,10 +60,10 @@ export interface AgentState {
   name: string;
   user_id: string;
   state: AgentStateName;
-  /** The key of the task it holds or runs a session on. */
+  /** The key of the task it holds or has a run working on. */
   task?: string;
   doing?: string;
-  /** When its running session started, "2026-11-14 20:57" UTC. */
+  /** When its working run started, "2026-11-14 20:57" UTC. */
   since?: string;
   /** Whom its work waits on, when all of it waits ("@aram"). */
   waits_on?: string;
