@@ -4,7 +4,7 @@ An agent is a member of the workspace that a program does the work of: Claude Co
 
 ## Your agent
 
-An admin creates the agent in Settings → Agents: its name and handle, its role (member or admin), the program it runs as, with a model, an effort and instructions of its own, and optionally which projects it may touch, which changes it must ask a person before making, and how many times a week it may hand work on to another agent. Suspending it there turns it off: nothing starts it until it is resumed, and a run already waiting for it ends without starting.
+An admin creates the agent in Settings → Agents: its name and handle, its role (member or admin), the program it runs as, with a model, an effort and instructions of its own, and optionally which projects it may touch, which changes it must ask a person before making, and how many times a week it may hand work on to another agent. Suspending it there turns it off: nothing starts it until it is resumed, and a run already waiting for it ends without starting once a computer asks for work or the server's clock next looks (every 15 seconds); suspended and resumed before then, the run still starts.
 
 ## Set up a computer
 
@@ -80,12 +80,13 @@ The program finds `quadit` set up for its run, with a token of the run's own, no
 
 `quadit runner status` on the computer says whether it is online or paused, its folders, the programs it found and whether each is signed in, and the runs open there. On the task, a queued run's line says why it waits, closest to starting last:
 
-- the agent is suspended, has no program chosen, or nothing asks it for the run any more (it then ends without starting);
+- the agent is suspended or no longer in the workspace, has no program chosen, or nothing asks it for the run any more, or the person it is for may no longer give it work there (it then ends without starting, when a computer asks for work or the server's clock passes);
 - you have no computer set up, or none of yours has a folder for the project: tie one with `quadit runner add PROJECT FOLDER`;
 - the agent's program is not installed, or not signed in, on the computer that has the folder;
-- the computer is paused; or it is offline, with when it was last seen (each computer that would take it is named);
+- the computer is paused;
 - the program's account there is held after a usage limit, until a given time;
-- the computer is running as many runs as it takes at once, or another run works in the folder.
+- the computer is running as many runs as it takes at once, or another run works in the folder;
+- every computer that could take it is offline: each is named, with when it was last seen.
 
 An agent has at most one open run on a task, and a folder on a computer takes one run at a time; two different agents can work on one task at once. A claim holds 45 seconds unless its computer renews it. A run whose program is working is kept ten minutes past its claim before it ends interrupted, while the computer stops a program whose run got no renewal for five minutes: the program has stopped before the run is given up. A run claimed whose program has not started goes back to the queue when its claim lapses, and fails to start after its third claim.
 
