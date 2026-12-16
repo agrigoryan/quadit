@@ -466,7 +466,11 @@ func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error)
 	}
 	// A continuation that met the limit again before its program took the
 	// prompt continues the same run: that session is the one to go on in.
+	// What it took on is let go, for the next to carry.
 	if goesOn && !accepted && run.ContinuesRun != "" {
+		if _, err := c.tx.Update(c.ctx, "notifications", map[string]any{"run_id": nil}, store.Eq("run_id", run.ID)); err != nil {
+			return true, err
+		}
 		next := c.newRun(conv, run.AskedBy, run.ByAgent, 0, run.CauseType, "")
 		next.ContinuesRun = run.ContinuesRun
 		return true, c.openRun(next)
