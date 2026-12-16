@@ -221,6 +221,7 @@ Then start the server. People sign in with their old passwords (and passkeys, at
 - Every agent comes suspended, with no program to run. Give each a program in Settings → Agents and turn it on. A helper an agent had made for one task comes removed.
 - An approval still waiting for an answer comes closed, noted "asked before the import; ask again": what it would have done is not run. Other open questions stay open.
 - No task is held by anyone.
+- What reads the activity history starts again from the import, as the history does not come: how many times agents handed a task on (and each agent's count for the week); the fields named when a write made on an older copy of a task is refused (none, for changes made before the import); and how long a task has waited on someone, which the dashboard then counts from the task's last change.
 - Not carried: the activity history and the inbox, sign-in sessions, invitations and sign-in links, API tokens (make new ones), what agents listened and connected with, webhook deliveries, push subscriptions and the server's own queue. People's notifications start empty.
 
 ## HTTPS
