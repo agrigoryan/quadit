@@ -409,7 +409,11 @@ type fileMark struct {
 
 func (m *sessionMarks) read() map[string]fileMark {
 	marks := map[string]fileMark{}
-	_ = readJSONFile(m.path, &marks) // none yet, or unreadable: no marks, so no wait
+	// None yet, or unreadable: no marks, so no wait; a file holding null
+	// leaves none too, never a map that cannot be written.
+	if readJSONFile(m.path, &marks) != nil || marks == nil {
+		marks = map[string]fileMark{}
+	}
 	return marks
 }
 

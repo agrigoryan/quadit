@@ -78,7 +78,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"unicode/utf8"
+
+	"github.com/agrigoryan/quadit/internal/id"
 )
 
 type codex struct{}
@@ -127,12 +130,37 @@ func codexHome(home string) string {
 	return filepath.Join(home, ".codex")
 }
 
+// SessionFile is Codex's file of session: sessions/YYYY/MM/DD/rollout-…-
+// <session>.jsonl, looked for by listing each folder, never by a pattern,
+// so a home whose path holds [ or * is read as it is.
 func (codex) SessionFile(home, session, _ string) (string, bool) {
-	matches, err := filepath.Glob(filepath.Join(codexHome(home), "sessions", "*", "*", "*", "rollout-*-"+session+".jsonl"))
-	if err != nil || len(matches) == 0 {
+	if !id.Valid(session) {
 		return "", false
 	}
-	return matches[0], true
+	suffix := "-" + session + ".jsonl"
+	dirs := func(path string) []string {
+		entries, _ := os.ReadDir(path) // not there, or not readable: nothing in it
+		var out []string
+		for _, e := range entries {
+			if e.IsDir() {
+				out = append(out, filepath.Join(path, e.Name()))
+			}
+		}
+		return out
+	}
+	for _, year := range dirs(filepath.Join(codexHome(home), "sessions")) {
+		for _, month := range dirs(year) {
+			for _, day := range dirs(month) {
+				entries, _ := os.ReadDir(day)
+				for _, e := range entries {
+					if name := e.Name(); !e.IsDir() && strings.HasPrefix(name, "rollout-") && strings.HasSuffix(name, suffix) {
+						return filepath.Join(day, name), true
+					}
+				}
+			}
+		}
+	}
+	return "", false
 }
 
 // codexWords are Codex's error words.

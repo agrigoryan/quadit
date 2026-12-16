@@ -13,6 +13,7 @@ import (
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/fixtureguard"
+	"github.com/agrigoryan/quadit/internal/id"
 )
 
 // fixtureHeader is the first line of a fixture of a program's output: how
@@ -463,5 +464,41 @@ func TestAnErrorIsMaskedBeforeItIsCut(t *testing.T) {
 		if strings.Contains(out.Detail, token[len(token)-10:]) {
 			t.Errorf("%s: %q", p.Name(), out.Detail)
 		}
+	}
+}
+
+// A home whose path holds pattern characters is read as it is: the
+// session marks of a file holding null, the stuck records and Codex's
+// sessions.
+func TestStateIsReadAsItIsWhatever(t *testing.T) {
+	const session = "0199ffff-0000-7000-8000-00000000c1a2"
+	base := filepath.Join(t.TempDir(), "odd[1]*?")
+	codexFile := filepath.Join(base, ".codex", "sessions", "2026", "11", "24", "rollout-2026-11-24T10-00-00-"+session+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(codexFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(codexFile, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := (codex{}).SessionFile(base, session, ""); !ok || got != codexFile {
+		t.Fatalf("Codex's session under %s: %q %v", base, got, ok)
+	}
+	st := stuckRun{Machine: "m", Host: hostName(), Folder: "f1", Run: id.New(), PID: 12345, Started: "x"}
+	if err := os.MkdirAll(filepath.Join(base, "locks"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeStuck(base, st); err != nil {
+		t.Fatal(err)
+	}
+	if all, err := stuckRuns(base); err != nil || len(all) != 1 || all[0].Run != st.Run {
+		t.Fatalf("the stuck records under %s: %+v, %v", base, all, err)
+	}
+	marks := &sessionMarks{path: filepath.Join(base, "sessions.json")}
+	if err := os.WriteFile(marks.path, []byte("null"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	marks.set(session, codexFile) // no panic on a file holding null
+	if _, ok := marks.get(session); !ok {
+		t.Fatal("the mark was not kept")
 	}
 }

@@ -42,12 +42,21 @@ func writeStuck(dir string, st stuckRun) error {
 // stuckRuns are the stuck records in dir; one that cannot be read keeps
 // its folder closed all the same, by the name it has.
 func stuckRuns(dir string) ([]stuckRun, error) {
-	paths, err := filepath.Glob(filepath.Join(dir, "locks", "*.stuck"))
-	if err != nil {
-		return nil, err
+	// Listed, never matched as a pattern: a folder whose name holds [ or *
+	// is read as it is, and a folder that cannot be read says so.
+	entries, err := os.ReadDir(filepath.Join(dir, "locks"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
 	}
-	out := make([]stuckRun, 0, len(paths))
-	for _, p := range paths {
+	if err != nil {
+		return nil, fmt.Errorf("the locks folder cannot be read: %w", err)
+	}
+	out := make([]stuckRun, 0, len(entries))
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".stuck") {
+			continue
+		}
+		p := filepath.Join(dir, "locks", e.Name())
 		var st stuckRun
 		if err := readJSONFile(p, &st); err != nil {
 			return out, fmt.Errorf("the stuck record %s cannot be read: %w", p, err)
