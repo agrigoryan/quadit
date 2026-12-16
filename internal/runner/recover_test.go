@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -380,5 +381,20 @@ func TestTheRunnersFolderMustBeAbsolute(t *testing.T) {
 	cfg.Dir = filepath.Join("config", "runner")
 	if err := Serve(t.Context(), cfg); err == nil || !strings.Contains(err.Error(), "absolute") {
 		t.Fatalf("serve: %v", err)
+	}
+}
+
+// A stop asked while serving starts, recovering what an earlier runner
+// left, is a stop as asked: no error.
+func TestAStopWhileRecoveringIsAStopAsAsked(t *testing.T) {
+	w := newWorld(t, "claude")
+	c := w.claim("SVA-12")
+	c.Run.ClaimID = id.New()
+	w.srv.claimed(c)
+	w.leave(c, 0, "")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := Serve(ctx, w.config()); err != nil {
+		t.Fatalf("serve stopped while recovering: %v", err)
 	}
 }

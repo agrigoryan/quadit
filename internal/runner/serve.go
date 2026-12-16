@@ -264,8 +264,17 @@ func (s *serving) computerGone(err error) {
 // runner left, registers the computer, and claims and works runs. When ctx
 // ends, each run's program is stopped and the run reported interrupted.
 // It returns ErrAnotherServes when another runner serves already, and
-// ErrComputerGone when the server no longer takes the computer.
-func Serve(ctx context.Context, cfg Config) error {
+// ErrComputerGone when the server no longer takes the computer; nil when
+// it stopped as asked, whatever it was doing then.
+func Serve(ctx context.Context, cfg Config) (err error) {
+	asked := ctx
+	defer func() {
+		// A stop asked cuts short what was under way (a recovery, a call):
+		// that is the stop, not a failure.
+		if asked.Err() != nil && errors.Is(err, context.Canceled) {
+			err = nil
+		}
+	}()
 	if !filepath.IsAbs(cfg.Dir) {
 		return fmt.Errorf("the runner's folder %s is not an absolute path", cfg.Dir)
 	}
