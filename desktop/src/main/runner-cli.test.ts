@@ -78,6 +78,18 @@ describe("RunnerCli", () => {
     await expect(garbled.status()).rejects.toThrow("cannot read");
   });
 
+  it("blanks every token-shaped string in what the command printed, a token reflected by a server among them", async () => {
+    const reflected = `qd_abcdEF12_${"y".repeat(40)}`;
+    const { cli } = cliAnswering({ code: 1, stderr: `join refused: the server said "bad token ${reflected}"\n` });
+    const done = await cli.join("https://quadit.example", "acme", { computer: "r1", name: "Studio", token: TOKEN });
+    expect(JSON.stringify(done)).not.toContain(reflected);
+    expect(done).toMatchObject({ ok: false, words: 'join refused: the server said "bad token qd_…"' });
+    const { cli: status } = cliAnswering({
+      stdout: JSON.stringify({ version: "1", setup: null, programs: [], note: reflected }),
+    });
+    expect(JSON.stringify(await status.status())).not.toContain(reflected);
+  });
+
   it("adds, removes and forgets with their own arguments", async () => {
     const { cli, ran } = cliAnswering();
     await cli.add("SVA", "/Users/ann/game");

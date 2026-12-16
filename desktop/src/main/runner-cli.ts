@@ -176,9 +176,11 @@ export class RunnerCli {
       : { ok: false, code: ran.code, words: said(ran, `quadit ${args.slice(0, 2).join(" ")} failed`) };
   }
 
+  /** Runs a command to its end; what it printed has every token-shaped string blanked before anything reads it. */
   private async run(args: string[], input = ""): Promise<Ran> {
     const binary = this.binaryOrThrow();
-    return this.parts.runToEnd(binary, args, { env: await this.env(), input });
+    const ran = await this.parts.runToEnd(binary, args, { env: await this.env(), input });
+    return { code: ran.code, stdout: blankTokens(ran.stdout), stderr: blankTokens(ran.stderr) };
   }
 
   private async env(): Promise<NodeJS.ProcessEnv> {
@@ -189,6 +191,18 @@ export class RunnerCli {
     if (!this.parts.binary) throw new Error("This copy of the app carries no quadit command to run agents with.");
     return this.parts.binary;
   }
+}
+
+/**
+ * What has the shape of a token the server makes (auth.NewAPIToken: qd_,
+ * 8 characters, _, 40 more; a little looser, so a cut or longer one is
+ * caught too).
+ */
+const TOKEN_SHAPED = /qd_[A-Za-z0-9_-]{8}_[A-Za-z0-9_-]{8,}/g;
+
+/** `text` with every token-shaped string blanked: a server that reflects a token back gets it nowhere. */
+export function blankTokens(text: string): string {
+  return text.replace(TOKEN_SHAPED, "qd_…");
 }
 
 /** What a command that failed said, in its own words (its last lines on standard error), or `otherwise`. */
