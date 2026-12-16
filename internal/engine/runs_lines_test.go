@@ -232,3 +232,41 @@ func TestAContinuationStartedAfreshGivesUpItsSession(t *testing.T) {
 		}
 	})
 }
+
+// TestAContinuationIsNotTiedToAComputerWithoutItsFolder: a run whose
+// computer's folder was removed while it ran, met by a usage limit, goes
+// on afresh, for any computer with a folder for the project, not tied to
+// the one that has none.
+func TestAContinuationIsNotTiedToAComputerWithoutItsFolder(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		k := w.withClock()
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		w.agent("alpha")
+		laptop := w.computer(w.owner.ID, "SVA")
+		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
+		c := w.claim(laptop)
+		w.accept(laptop, c)
+		var folder core.RunnerFolder
+		if err := w.db().Get(w.ctx(), &folder, store.Eq("runner_id", laptop.ID)); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.st.Write(w.ctx(), w.ws.ID, func(tx store.Tx) error {
+			if _, err := tx.Delete(w.ctx(), "runner_folders", store.Eq("id", folder.ID)); err != nil {
+				return err
+			}
+			return engine.FolderRemoved(w.ctx(), tx, w.ws.ID, laptop.ID, folder.ProjectID, time.UnixMilli(w.e.Now()))
+		}); err != nil {
+			t.Fatal(err)
+		}
+		w.limited(laptop, c)
+		desk := w.computer(w.owner.ID, "SVA")
+		k.pass(5 * time.Hour)
+		w.online(desk)
+		fresh := w.claim(desk)
+		if fresh.ContinuesRun != "" || fresh.Conversation.Resume || len(fresh.Items) != 1 {
+			t.Fatalf("a continuation whose computer had no folder for it: %s", seen(fresh))
+		}
+	})
+}

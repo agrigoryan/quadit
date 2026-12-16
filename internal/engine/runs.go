@@ -596,7 +596,7 @@ func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error)
 		}
 		next := c.newRun(conv, run.AskedBy, run.ByAgent, 0, run.CauseType, "")
 		next.ContinuesRun, next.Line = run.ContinuesRun, core.LineOf(*run)
-		return true, c.openRun(next)
+		return true, c.openContinuation(conv, next)
 	}
 	switch {
 	case goesOn && !accepted:
@@ -615,12 +615,42 @@ func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error)
 	if goesOn && accepted {
 		next := c.newRun(conv, run.AskedBy, run.ByAgent, 0, run.CauseType, "")
 		next.ContinuesRun, next.Line = run.ID, core.LineOf(*run)
-		return true, c.openRun(next)
+		return true, c.openContinuation(conv, next)
 	}
 	if e.askedAgain {
 		return true, nil
 	}
 	return true, c.startNext(conv, *run)
+}
+
+// openContinuation opens run, which goes on in conversation conv's
+// session. Only the computer the session is on can resume it, and only
+// while that computer still has its folder for the project: one whose
+// folder was removed (or a computer removed) leaves it to start afresh at
+// once, for any computer with a folder for the project (afresh).
+func (c *cx) openContinuation(conv core.Conversation, run core.Run) error {
+	if err := c.openRun(run); err != nil {
+		return err
+	}
+	var folder core.RunnerFolder
+	tied := conv.RunnerID != ""
+	if tied {
+		var err error
+		if tied, err = store.Find(c.ctx, c.tx, &folder, store.Eq("runner_id", conv.RunnerID), store.Eq("project_id", run.ProjectID)); err != nil {
+			return err
+		}
+	}
+	if tied {
+		var r core.Runner
+		var err error
+		if tied, err = store.Find(c.ctx, c.tx, &r, store.Eq("id", conv.RunnerID), store.Null("removed_at")); err != nil {
+			return err
+		}
+	}
+	if tied {
+		return nil
+	}
+	return c.afresh(&run)
 }
 
 // revokeRunToken revokes a run's token, at once.
