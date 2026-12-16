@@ -12,10 +12,23 @@ import (
 // ends, as the desktop app stops it.
 func TestServeStopsOnceItsStandardInputEnds(t *testing.T) {
 	r, w := io.Pipe()
+	t.Cleanup(func() { r.Close() }) // a write still blocked ends, whatever failed
 	ctx, cancel := untilEnd(context.Background(), r)
 	defer cancel()
-	if _, err := w.Write([]byte("anything written is read and dropped\n")); err != nil {
-		t.Fatal(err)
+	// The write is read, never left blocked: bounded, as is every wait
+	// here.
+	wrote := make(chan error, 1)
+	go func() {
+		_, err := w.Write([]byte("anything written is read and dropped\n"))
+		wrote <- err
+	}()
+	select {
+	case err := <-wrote:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("what was written to standard input is not read")
 	}
 	select {
 	case <-ctx.Done():
