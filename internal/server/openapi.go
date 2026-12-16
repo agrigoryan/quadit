@@ -68,6 +68,7 @@ var pathParamWords = map[string]string{
 	"key":        "A project's key, such as SVA.",
 	"ref":        "A task's key (SVA-12) or id.",
 	"version":    "The id of one of the page's kept versions.",
+	"project":    "A project's key (SVA) or id.",
 }
 
 // pathParams describes the {name} parts of a path.

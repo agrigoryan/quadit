@@ -66,6 +66,8 @@ func (s *Server) allRoutes() []route {
 		s.oauthServerRoutes(),    // oauth_server.go
 		s.desktopRoutes(),        // desktop.go
 		s.appKeyRoutes(),         // app_key.go
+		s.runnerRoutes(),         // runners.go
+		s.runnerAPIRoutes(),      // runner_api.go
 		s.openAPIRoutes(),        // openapi.go
 	)
 }

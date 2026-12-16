@@ -251,6 +251,11 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 		{name: "token-one-project", token: token(M{"name": "sva only", "projects": []string{"SVA"}})},
 		{name: "member-read-only", hc: cy},
 	}
+	// A computer each for the owner and Bea: each member sees their own, an
+	// admin both. (Folders come with a computer's registration, which makes
+	// it online for a minute: runners_test.go reads them.)
+	s.call(t, owner, "", "POST", w+"/runners", M{"name": "Studio"}, 201, nil)
+	s.call(t, bea, "", "POST", w+"/runners", M{"name": "Desk"}, 201, nil)
 
 	// What projects have: statuses, labels, epics, milestones, cycles,
 	// templates and standing preferences; one of each also deleted.
@@ -751,6 +756,7 @@ func (rw *richWorkspace) reads() []read {
 	add(inWS("/files/{id}", "/files/"+id("project SVA"))...)
 	add(read{route: "GET /f/{id}/{name...}", path: "/f/" + id("project SVA") + "/x.txt"})
 	add(inWS("/tokens", "/tokens")...)
+	add(inWS("/runners", "/runners")...)
 	add(inWS("/secrets", "/secrets", "/secrets?format=text")...)
 	add(inWS("/invites", "/invites")...)
 	add(inWS("/integrations/{id}/webhook", "/integrations/"+id("integration github")+"/webhook", "/integrations/"+id("integration OPS")+"/webhook", "/integrations/"+id("project SVA")+"/webhook")...)

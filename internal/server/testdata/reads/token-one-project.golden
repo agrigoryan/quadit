@@ -23072,6 +23072,35 @@ the week's plan
  ]
 }
 
+=== GET /api/v1/w/games/runners
+200
+{
+ "runners": [
+  {
+   "accounts": [],
+   "created_at": 1700000000000,
+   "folders": [],
+   "id": "<id #441>",
+   "name": "Studio",
+   "online": false,
+   "owner_id": "<@aram>",
+   "parallel": 2,
+   "paused": false
+  },
+  {
+   "accounts": [],
+   "created_at": 1700000000000,
+   "folders": [],
+   "id": "<id #442>",
+   "name": "Desk",
+   "online": false,
+   "owner_id": "<@bea>",
+   "parallel": 2,
+   "paused": false
+  }
+ ]
+}
+
 === GET /api/v1/w/games/secrets
 200
 {
@@ -23151,7 +23180,7 @@ DEPLOY_KEY  for the staging box
    "data": {
     "name": "sva only"
    },
-   "id": "<id #475>",
+   "id": "<id #477>",
    "ip": "<loopback>",
    "target_id": "<id #438>",
    "target_type": "token",
@@ -23163,7 +23192,7 @@ DEPLOY_KEY  for the staging box
    "actor_id": "<@aram>",
    "actor_name": "Aram",
    "at": 1700000000000,
-   "id": "<id #476>",
+   "id": "<id #478>",
    "ip": "<loopback>",
    "target_id": "<id #154>",
    "target_type": "workspace",
@@ -23182,7 +23211,7 @@ DEPLOY_KEY  for the staging box
     "name": "comments",
     "url": "http://receiver.test/comments"
    },
-   "id": "<id #441>",
+   "id": "<id #443>",
    "ip": "<loopback>",
    "target_id": "<webhook comments>",
    "target_type": "webhook",
@@ -23202,7 +23231,7 @@ DEPLOY_KEY  for the staging box
     "name": "DEPLOY_KEY",
     "value": "•••"
    },
-   "id": "<id #442>",
+   "id": "<id #444>",
    "ip": "<loopback>",
    "target_id": "<secret DEPLOY_KEY>",
    "target_type": "secret",
@@ -23221,7 +23250,7 @@ DEPLOY_KEY  for the staging box
     "project": "OPS",
     "secret": "<secret>"
    },
-   "id": "<id #443>",
+   "id": "<id #445>",
    "ip": "<loopback>",
    "target_id": "<integration OPS>",
    "target_type": "integration",
@@ -23229,7 +23258,7 @@ DEPLOY_KEY  for the staging box
    "workspace_id": "<id #154>"
   }
  ],
- "next": "<id #443>"
+ "next": "<id #445>"
 }
 
 === GET /api/v1/w/games/audit?action=workspace.exported
@@ -23241,7 +23270,7 @@ DEPLOY_KEY  for the staging box
    "actor_id": "<@aram>",
    "actor_name": "Aram",
    "at": 1700000000000,
-   "id": "<id #476>",
+   "id": "<id #478>",
    "ip": "<loopback>",
    "target_id": "<id #154>",
    "target_type": "workspace",

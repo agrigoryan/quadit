@@ -666,7 +666,7 @@ export interface Runner {
   version?: string;
   programs?: RunnerProgram[];
   parallel: number;
-  paused?: boolean;
+  paused: boolean;
   seen_at?: number;
   created_at: number;
   removed_at?: number;

@@ -58,7 +58,7 @@ ready
    "created_at": 1700000000000,
    "current": true,
    "expires_at": 1700000000000,
-   "id": "<id #477>",
+   "id": "<id #479>",
    "ip": "<loopback>",
    "last_seen_at": 1700000000000,
    "stage": "full",
@@ -521,7 +521,7 @@ rule: Write short.
    "at": "<minute>",
    "by": "@ops",
    "by_agent": true,
-   "id": "<id #472>",
+   "id": "<id #474>",
    "seq": 273,
    "snippet": "in your view \"Ops infra\"",
    "task": "OPS-1",
@@ -533,7 +533,7 @@ rule: Write short.
    "by": "@ops",
    "by_agent": true,
    "comment": "<comment OPS-1 ops>",
-   "id": "<id #460>",
+   "id": "<id #462>",
    "seq": 163,
    "snippet": "Rotated the first ten.",
    "task": "OPS-1",
@@ -545,7 +545,7 @@ rule: Write short.
    "at": "<minute>",
    "by": "@aram",
    "comment": "<comment OPS-1 owner>",
-   "id": "<id #459>",
+   "id": "<id #461>",
    "seq": 160,
    "snippet": "@cy check the vault first.",
    "task": "OPS-1",
@@ -558,7 +558,7 @@ rule: Write short.
    "by": "@ops",
    "by_agent": true,
    "decision": "<decision OPS-1 window>",
-   "id": "<id #456>",
+   "id": "<id #458>",
    "seq": 145,
    "snippet": "Which night?",
    "task": "OPS-1",
@@ -568,7 +568,7 @@ rule: Write short.
   {
    "at": "<minute>",
    "by": "@aram",
-   "id": "<id #451>",
+   "id": "<id #453>",
    "seq": 95,
    "task": "OPS-5",
    "title": "OPS-5 Patch the kernel",
@@ -577,7 +577,7 @@ rule: Write short.
   {
    "at": "<minute>",
    "by": "@aram",
-   "id": "<id #449>",
+   "id": "<id #451>",
    "seq": 87,
    "task": "OPS-2",
    "title": "OPS-2 Back up nightly",
@@ -645,7 +645,7 @@ seq: 279
    "at": "<minute>",
    "by": "@ops",
    "by_agent": true,
-   "id": "<id #472>",
+   "id": "<id #474>",
    "seq": 273,
    "snippet": "in your view \"Ops infra\"",
    "task": "OPS-1",
@@ -657,7 +657,7 @@ seq: 279
    "by": "@ops",
    "by_agent": true,
    "comment": "<comment OPS-1 ops>",
-   "id": "<id #460>",
+   "id": "<id #462>",
    "seq": 163,
    "snippet": "Rotated the first ten.",
    "task": "OPS-1",
@@ -669,7 +669,7 @@ seq: 279
    "at": "<minute>",
    "by": "@aram",
    "comment": "<comment OPS-1 owner>",
-   "id": "<id #459>",
+   "id": "<id #461>",
    "seq": 160,
    "snippet": "@cy check the vault first.",
    "task": "OPS-1",
@@ -682,7 +682,7 @@ seq: 279
    "by": "@ops",
    "by_agent": true,
    "decision": "<decision OPS-1 window>",
-   "id": "<id #456>",
+   "id": "<id #458>",
    "seq": 145,
    "snippet": "Which night?",
    "task": "OPS-1",
@@ -692,7 +692,7 @@ seq: 279
   {
    "at": "<minute>",
    "by": "@aram",
-   "id": "<id #451>",
+   "id": "<id #453>",
    "seq": 95,
    "task": "OPS-5",
    "title": "OPS-5 Patch the kernel",
@@ -701,7 +701,7 @@ seq: 279
   {
    "at": "<minute>",
    "by": "@aram",
-   "id": "<id #449>",
+   "id": "<id #451>",
    "seq": 87,
    "task": "OPS-2",
    "title": "OPS-2 Back up nightly",
@@ -718,7 +718,7 @@ seq: 279
    "at": "<minute>",
    "by": "@ops",
    "by_agent": true,
-   "id": "<id #472>",
+   "id": "<id #474>",
    "seq": 273,
    "snippet": "in your view \"Ops infra\"",
    "task": "OPS-1",
@@ -730,7 +730,7 @@ seq: 279
    "by": "@ops",
    "by_agent": true,
    "comment": "<comment OPS-1 ops>",
-   "id": "<id #460>",
+   "id": "<id #462>",
    "seq": 163,
    "snippet": "Rotated the first ten.",
    "task": "OPS-1",
@@ -742,7 +742,7 @@ seq: 279
    "at": "<minute>",
    "by": "@aram",
    "comment": "<comment OPS-1 owner>",
-   "id": "<id #459>",
+   "id": "<id #461>",
    "seq": 160,
    "snippet": "@cy check the vault first.",
    "task": "OPS-1",
@@ -755,7 +755,7 @@ seq: 279
    "by": "@ops",
    "by_agent": true,
    "decision": "<decision OPS-1 window>",
-   "id": "<id #456>",
+   "id": "<id #458>",
    "seq": 145,
    "snippet": "Which night?",
    "task": "OPS-1",
@@ -765,7 +765,7 @@ seq: 279
   {
    "at": "<minute>",
    "by": "@aram",
-   "id": "<id #451>",
+   "id": "<id #453>",
    "seq": 95,
    "task": "OPS-5",
    "title": "OPS-5 Patch the kernel",
@@ -774,7 +774,7 @@ seq: 279
   {
    "at": "<minute>",
    "by": "@aram",
-   "id": "<id #449>",
+   "id": "<id #451>",
    "seq": 87,
    "task": "OPS-2",
    "title": "OPS-2 Back up nightly",
@@ -800,7 +800,7 @@ seq: 279
    "at": "<minute>",
    "by": "@ops",
    "by_agent": true,
-   "id": "<id #472>",
+   "id": "<id #474>",
    "seq": 273,
    "snippet": "in your view \"Ops infra\"",
    "task": "OPS-1",
@@ -812,7 +812,7 @@ seq: 279
    "by": "@ops",
    "by_agent": true,
    "comment": "<comment OPS-1 ops>",
-   "id": "<id #460>",
+   "id": "<id #462>",
    "seq": 163,
    "snippet": "Rotated the first ten.",
    "task": "OPS-1",
@@ -10941,7 +10941,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "created_at": 1700000000000,
      "entity_id": "<task OPS-2>",
      "entity_type": "task",
-     "id": "<id #449>",
+     "id": "<id #451>",
      "seq": 87,
      "task_id": "<task OPS-2>",
      "title": "OPS-2 Back up nightly",
@@ -10949,7 +10949,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "user_id": "<@cy>"
     }
    },
-   "entity_id": "<id #449>",
+   "entity_id": "<id #451>",
    "entity_type": "notification",
    "project_id": "<project OPS>",
    "scope_id": "<task OPS-2>",
@@ -11152,7 +11152,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "created_at": 1700000000000,
      "entity_id": "<task OPS-5>",
      "entity_type": "task",
-     "id": "<id #451>",
+     "id": "<id #453>",
      "seq": 95,
      "task_id": "<task OPS-5>",
      "title": "OPS-5 Patch the kernel",
@@ -11160,7 +11160,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "user_id": "<@cy>"
     }
    },
-   "entity_id": "<id #451>",
+   "entity_id": "<id #453>",
    "entity_type": "notification",
    "project_id": "<project OPS>",
    "scope_id": "<task OPS-5>",
@@ -12295,7 +12295,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "created_at": 1700000000000,
      "entity_id": "<decision OPS-1 window>",
      "entity_type": "decision",
-     "id": "<id #456>",
+     "id": "<id #458>",
      "seq": 145,
      "snippet": "Which night?",
      "task_id": "<task OPS-1>",
@@ -12304,7 +12304,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "user_id": "<@cy>"
     }
    },
-   "entity_id": "<id #456>",
+   "entity_id": "<id #458>",
    "entity_type": "notification",
    "project_id": "<project OPS>",
    "scope_id": "<task OPS-1>",
@@ -12609,7 +12609,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "created_at": 1700000000000,
      "entity_id": "<comment OPS-1 owner>",
      "entity_type": "comment",
-     "id": "<id #459>",
+     "id": "<id #461>",
      "seq": 160,
      "snippet": "@cy check the vault first.",
      "task_id": "<task OPS-1>",
@@ -12618,7 +12618,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "user_id": "<@cy>"
     }
    },
-   "entity_id": "<id #459>",
+   "entity_id": "<id #461>",
    "entity_type": "notification",
    "project_id": "<project OPS>",
    "scope_id": "<task OPS-1>",
@@ -12664,7 +12664,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "created_at": 1700000000000,
      "entity_id": "<comment OPS-1 ops>",
      "entity_type": "comment",
-     "id": "<id #460>",
+     "id": "<id #462>",
      "seq": 163,
      "snippet": "Rotated the first ten.",
      "task_id": "<task OPS-1>",
@@ -12673,7 +12673,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "user_id": "<@cy>"
     }
    },
-   "entity_id": "<id #460>",
+   "entity_id": "<id #462>",
    "entity_type": "notification",
    "project_id": "<project OPS>",
    "scope_id": "<task OPS-1>",
@@ -15207,7 +15207,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
    "actor_id": "<@aram>",
    "at": 1700000000000,
    "audience_id": "<@cy>",
-   "change_id": "<id #465>",
+   "change_id": "<id #467>",
    "data": {
     "row": {
      "created_at": 1700000000000,
@@ -15456,7 +15456,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
    "actor_id": "<@aram>",
    "at": 1700000000000,
    "audience_id": "<@cy>",
-   "change_id": "<id #468>",
+   "change_id": "<id #470>",
    "data": {
     "row": {
      "created_at": 1700000000000,
@@ -15523,7 +15523,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
    "actor_id": "<@ops>",
    "at": 1700000000000,
    "audience_id": "<@cy>",
-   "change_id": "<id #471>",
+   "change_id": "<id #473>",
    "data": {
     "row": {
      "actor_id": "<@ops>",
@@ -15531,7 +15531,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "created_at": 1700000000000,
      "entity_id": "<task OPS-1>",
      "entity_type": "task",
-     "id": "<id #472>",
+     "id": "<id #474>",
      "seq": 273,
      "snippet": "in your view \"Ops infra\"",
      "task_id": "<task OPS-1>",
@@ -15540,7 +15540,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "user_id": "<@cy>"
     }
    },
-   "entity_id": "<id #472>",
+   "entity_id": "<id #474>",
    "entity_type": "notification",
    "project_id": "<project OPS>",
    "scope_id": "<task OPS-1>",
@@ -16292,7 +16292,7 @@ seq: 279
      "created_at": 1700000000000,
      "entity_id": "<task OPS-2>",
      "entity_type": "task",
-     "id": "<id #449>",
+     "id": "<id #451>",
      "seq": 87,
      "task_id": "<task OPS-2>",
      "title": "OPS-2 Back up nightly",
@@ -16300,7 +16300,7 @@ seq: 279
      "user_id": "<@cy>"
     }
    },
-   "entity_id": "<id #449>",
+   "entity_id": "<id #451>",
    "entity_type": "notification",
    "project_id": "<project OPS>",
    "scope_id": "<task OPS-2>",
@@ -16320,7 +16320,7 @@ seq: 279
      "created_at": 1700000000000,
      "entity_id": "<task OPS-5>",
      "entity_type": "task",
-     "id": "<id #451>",
+     "id": "<id #453>",
      "seq": 95,
      "task_id": "<task OPS-5>",
      "title": "OPS-5 Patch the kernel",
@@ -16328,7 +16328,7 @@ seq: 279
      "user_id": "<@cy>"
     }
    },
-   "entity_id": "<id #451>",
+   "entity_id": "<id #453>",
    "entity_type": "notification",
    "project_id": "<project OPS>",
    "scope_id": "<task OPS-5>",
@@ -16348,7 +16348,7 @@ seq: 279
      "created_at": 1700000000000,
      "entity_id": "<decision OPS-1 window>",
      "entity_type": "decision",
-     "id": "<id #456>",
+     "id": "<id #458>",
      "seq": 145,
      "snippet": "Which night?",
      "task_id": "<task OPS-1>",
@@ -16357,7 +16357,7 @@ seq: 279
      "user_id": "<@cy>"
     }
    },
-   "entity_id": "<id #456>",
+   "entity_id": "<id #458>",
    "entity_type": "notification",
    "project_id": "<project OPS>",
    "scope_id": "<task OPS-1>",
@@ -16377,7 +16377,7 @@ seq: 279
      "created_at": 1700000000000,
      "entity_id": "<comment OPS-1 owner>",
      "entity_type": "comment",
-     "id": "<id #459>",
+     "id": "<id #461>",
      "seq": 160,
      "snippet": "@cy check the vault first.",
      "task_id": "<task OPS-1>",
@@ -16386,7 +16386,7 @@ seq: 279
      "user_id": "<@cy>"
     }
    },
-   "entity_id": "<id #459>",
+   "entity_id": "<id #461>",
    "entity_type": "notification",
    "project_id": "<project OPS>",
    "scope_id": "<task OPS-1>",
@@ -16405,7 +16405,7 @@ seq: 279
      "created_at": 1700000000000,
      "entity_id": "<comment OPS-1 ops>",
      "entity_type": "comment",
-     "id": "<id #460>",
+     "id": "<id #462>",
      "seq": 163,
      "snippet": "Rotated the first ten.",
      "task_id": "<task OPS-1>",
@@ -16414,7 +16414,7 @@ seq: 279
      "user_id": "<@cy>"
     }
    },
-   "entity_id": "<id #460>",
+   "entity_id": "<id #462>",
    "entity_type": "notification",
    "project_id": "<project OPS>",
    "scope_id": "<task OPS-1>",
@@ -16426,7 +16426,7 @@ seq: 279
    "actor_id": "<@aram>",
    "at": 1700000000000,
    "audience_id": "<@cy>",
-   "change_id": "<id #465>",
+   "change_id": "<id #467>",
    "data": {
     "row": {
      "created_at": 1700000000000,
@@ -16447,7 +16447,7 @@ seq: 279
    "actor_id": "<@aram>",
    "at": 1700000000000,
    "audience_id": "<@cy>",
-   "change_id": "<id #468>",
+   "change_id": "<id #470>",
    "data": {
     "row": {
      "created_at": 1700000000000,
@@ -16468,7 +16468,7 @@ seq: 279
    "actor_id": "<@ops>",
    "at": 1700000000000,
    "audience_id": "<@cy>",
-   "change_id": "<id #471>",
+   "change_id": "<id #473>",
    "data": {
     "row": {
      "actor_id": "<@ops>",
@@ -16476,7 +16476,7 @@ seq: 279
      "created_at": 1700000000000,
      "entity_id": "<task OPS-1>",
      "entity_type": "task",
-     "id": "<id #472>",
+     "id": "<id #474>",
      "seq": 273,
      "snippet": "in your view \"Ops infra\"",
      "task_id": "<task OPS-1>",
@@ -16485,7 +16485,7 @@ seq: 279
      "user_id": "<@cy>"
     }
    },
-   "entity_id": "<id #472>",
+   "entity_id": "<id #474>",
    "entity_type": "notification",
    "project_id": "<project OPS>",
    "scope_id": "<task OPS-1>",
@@ -18277,7 +18277,7 @@ seq: 279
    "created_at": 1700000000000,
    "entity_id": "<task OPS-1>",
    "entity_type": "task",
-   "id": "<id #472>",
+   "id": "<id #474>",
    "seq": 273,
    "snippet": "in your view \"Ops infra\"",
    "task_id": "<task OPS-1>",
@@ -18290,7 +18290,7 @@ seq: 279
    "created_at": 1700000000000,
    "entity_id": "<comment OPS-1 ops>",
    "entity_type": "comment",
-   "id": "<id #460>",
+   "id": "<id #462>",
    "seq": 163,
    "snippet": "Rotated the first ten.",
    "task_id": "<task OPS-1>",
@@ -18304,7 +18304,7 @@ seq: 279
    "created_at": 1700000000000,
    "entity_id": "<comment OPS-1 owner>",
    "entity_type": "comment",
-   "id": "<id #459>",
+   "id": "<id #461>",
    "seq": 160,
    "snippet": "@cy check the vault first.",
    "task_id": "<task OPS-1>",
@@ -18318,7 +18318,7 @@ seq: 279
    "created_at": 1700000000000,
    "entity_id": "<decision OPS-1 window>",
    "entity_type": "decision",
-   "id": "<id #456>",
+   "id": "<id #458>",
    "seq": 145,
    "snippet": "Which night?",
    "task_id": "<task OPS-1>",
@@ -18332,7 +18332,7 @@ seq: 279
    "created_at": 1700000000000,
    "entity_id": "<task OPS-5>",
    "entity_type": "task",
-   "id": "<id #451>",
+   "id": "<id #453>",
    "seq": 95,
    "task_id": "<task OPS-5>",
    "title": "OPS-5 Patch the kernel",
@@ -18345,7 +18345,7 @@ seq: 279
    "created_at": 1700000000000,
    "entity_id": "<task OPS-2>",
    "entity_type": "task",
-   "id": "<id #449>",
+   "id": "<id #451>",
    "seq": 87,
    "task_id": "<task OPS-2>",
    "title": "OPS-2 Back up nightly",
@@ -19940,7 +19940,7 @@ seq: 279
    "created_at": 1700000000000,
    "entity_id": "<task OPS-1>",
    "entity_type": "task",
-   "id": "<id #472>",
+   "id": "<id #474>",
    "seq": 273,
    "snippet": "in your view \"Ops infra\"",
    "task_id": "<task OPS-1>",
@@ -19953,7 +19953,7 @@ seq: 279
    "created_at": 1700000000000,
    "entity_id": "<comment OPS-1 ops>",
    "entity_type": "comment",
-   "id": "<id #460>",
+   "id": "<id #462>",
    "seq": 163,
    "snippet": "Rotated the first ten.",
    "task_id": "<task OPS-1>",
@@ -19967,7 +19967,7 @@ seq: 279
    "created_at": 1700000000000,
    "entity_id": "<comment OPS-1 owner>",
    "entity_type": "comment",
-   "id": "<id #459>",
+   "id": "<id #461>",
    "seq": 160,
    "snippet": "@cy check the vault first.",
    "task_id": "<task OPS-1>",
@@ -19981,7 +19981,7 @@ seq: 279
    "created_at": 1700000000000,
    "entity_id": "<decision OPS-1 window>",
    "entity_type": "decision",
-   "id": "<id #456>",
+   "id": "<id #458>",
    "seq": 145,
    "snippet": "Which night?",
    "task_id": "<task OPS-1>",
@@ -19995,7 +19995,7 @@ seq: 279
    "created_at": 1700000000000,
    "entity_id": "<task OPS-5>",
    "entity_type": "task",
-   "id": "<id #451>",
+   "id": "<id #453>",
    "seq": 95,
    "task_id": "<task OPS-5>",
    "title": "OPS-5 Patch the kernel",
@@ -20008,7 +20008,7 @@ seq: 279
    "created_at": 1700000000000,
    "entity_id": "<task OPS-2>",
    "entity_type": "task",
-   "id": "<id #449>",
+   "id": "<id #451>",
    "seq": 87,
    "task_id": "<task OPS-2>",
    "title": "OPS-2 Back up nightly",
@@ -21047,27 +21047,27 @@ seq: 279
  ],
  "notifications": [
   {
-   "id": "<id #472>",
+   "id": "<id #474>",
    "title": "OPS-1 Rotate keys"
   },
   {
-   "id": "<id #460>",
+   "id": "<id #462>",
    "title": "OPS-1 Rotate keys"
   },
   {
-   "id": "<id #459>",
+   "id": "<id #461>",
    "title": "OPS-1 Rotate keys"
   },
   {
-   "id": "<id #456>",
+   "id": "<id #458>",
    "title": "OPS-1 Rotate keys"
   },
   {
-   "id": "<id #451>",
+   "id": "<id #453>",
    "title": "OPS-5 Patch the kernel"
   },
   {
-   "id": "<id #449>",
+   "id": "<id #451>",
    "title": "OPS-2 Back up nightly"
   }
  ],
@@ -21634,7 +21634,7 @@ seq: 279
    "created_at": 1700000000000,
    "entity_id": "<task OPS-1>",
    "entity_type": "task",
-   "id": "<id #472>",
+   "id": "<id #474>",
    "seq": 273,
    "snippet": "in your view \"Ops infra\"",
    "task_id": "<task OPS-1>",
@@ -30163,6 +30163,12 @@ the runbook's file
  "tokens": []
 }
 
+=== GET /api/v1/w/games/runners
+200
+{
+ "runners": []
+}
+
 === GET /api/v1/w/games/secrets
 200
 {
@@ -30604,7 +30610,7 @@ id: 86
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #271>","data":{"row":{"activity_seq":86,"asked_by":"<@aram>","assignee_id":"<@ops>","created_at":1700000000000,"created_by":"<@aram>","created_seq":86,"epic_id":"<epic Hardening>","id":"<task OPS-2>","key":"OPS-2","number":2,"parent_id":"<task OPS-1>","priority":0,"project_id":"<project OPS>","rank":"00000001kw","status_id":"<id #166>","title":"Back up nightly","updated_at":1700000000000,"updated_seq":86,"waiting_on_id":"<@cy>"}},"entity_id":"<task OPS-2>","entity_type":"task","project_id":"<project OPS>","scope_id":"<task OPS-2>","scope_type":"task","seq":86,"type":"task.created"}
 
 id: 87
-data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@cy>","change_id":"<id #271>","data":{"row":{"actor_id":"<@aram>","addressed":true,"created_at":1700000000000,"entity_id":"<task OPS-2>","entity_type":"task","id":"<id #449>","seq":87,"task_id":"<task OPS-2>","title":"OPS-2 Back up nightly","type":"waiting_on","user_id":"<@cy>"}},"entity_id":"<id #449>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<task OPS-2>","scope_type":"task","seq":87,"type":"notification.created"}
+data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@cy>","change_id":"<id #271>","data":{"row":{"actor_id":"<@aram>","addressed":true,"created_at":1700000000000,"entity_id":"<task OPS-2>","entity_type":"task","id":"<id #451>","seq":87,"task_id":"<task OPS-2>","title":"OPS-2 Back up nightly","type":"waiting_on","user_id":"<@cy>"}},"entity_id":"<id #451>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<task OPS-2>","scope_type":"task","seq":87,"type":"notification.created"}
 
 id: 89
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #272>","data":{"row":{"activity_seq":89,"created_at":1700000000000,"created_by":"<@aram>","created_seq":89,"epic_id":"<epic Boss fight>","estimate":2,"id":"<task SVA-3>","key":"SVA-3","number":3,"priority":0,"project_id":"<project SVA>","rank":"00000002dc","status_id":"<id #167>","title":"Boss music","updated_at":1700000000000,"updated_seq":89}},"entity_id":"<task SVA-3>","entity_type":"task","project_id":"<project SVA>","scope_id":"<task SVA-3>","scope_type":"task","seq":89,"type":"task.created"}
@@ -30625,7 +30631,7 @@ id: 94
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #277>","data":{"row":{"activity_seq":94,"created_at":1700000000000,"created_by":"<@aram>","created_seq":94,"id":"<task OPS-5>","key":"OPS-5","number":5,"priority":0,"project_id":"<project OPS>","rank":"00000003y8","status_id":"<id #166>","title":"Patch the kernel","updated_at":1700000000000,"updated_seq":94,"waiting_on_id":"<@cy>"}},"entity_id":"<task OPS-5>","entity_type":"task","project_id":"<project OPS>","scope_id":"<task OPS-5>","scope_type":"task","seq":94,"type":"task.created"}
 
 id: 95
-data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@cy>","change_id":"<id #277>","data":{"row":{"actor_id":"<@aram>","addressed":true,"created_at":1700000000000,"entity_id":"<task OPS-5>","entity_type":"task","id":"<id #451>","seq":95,"task_id":"<task OPS-5>","title":"OPS-5 Patch the kernel","type":"waiting_on","user_id":"<@cy>"}},"entity_id":"<id #451>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<task OPS-5>","scope_type":"task","seq":95,"type":"notification.created"}
+data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@cy>","change_id":"<id #277>","data":{"row":{"actor_id":"<@aram>","addressed":true,"created_at":1700000000000,"entity_id":"<task OPS-5>","entity_type":"task","id":"<id #453>","seq":95,"task_id":"<task OPS-5>","title":"OPS-5 Patch the kernel","type":"waiting_on","user_id":"<@cy>"}},"entity_id":"<id #453>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<task OPS-5>","scope_type":"task","seq":95,"type":"notification.created"}
 
 id: 96
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #278>","data":{"row":{"activity_seq":96,"created_at":1700000000000,"created_by":"<@aram>","created_seq":96,"id":"<task SVA-6>","key":"SVA-6","number":6,"priority":0,"project_id":"<project SVA>","rank":"00000004qo","started_at":1700000000000,"status_id":"<status Review>","title":"Review me","updated_at":1700000000000,"updated_seq":96,"waiting_on_id":"<@bea>","waiting_on_note":"needs a look"}},"entity_id":"<task SVA-6>","entity_type":"task","project_id":"<project SVA>","scope_id":"<task SVA-6>","scope_type":"task","seq":96,"type":"task.created"}
@@ -30748,7 +30754,7 @@ id: 144
 data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #305>","data":{"key":"OPS-1","row":{"asked_id":"<@cy>","created_at":1700000000000,"created_by":"<@ops>","id":"<decision OPS-1 window>","kind":"choice","options":[{"decision_id":"<decision OPS-1 window>","id":"<id #177>","label":"Monday","rank":"00000000sg"},{"decision_id":"<decision OPS-1 window>","id":"<id #178>","label":"Friday","rank":"00000001kw"}],"question":"Which night?","rank":"00000001kw","state":"open","task_id":"<task OPS-1>","updated_at":1700000000000,"updated_seq":144}},"entity_id":"<decision OPS-1 window>","entity_type":"decision","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":144,"type":"decision.opened"}
 
 id: 145
-data: {"actor_id":"<@ops>","at":1700000000000,"audience_id":"<@cy>","change_id":"<id #305>","data":{"row":{"actor_id":"<@ops>","addressed":true,"created_at":1700000000000,"entity_id":"<decision OPS-1 window>","entity_type":"decision","id":"<id #456>","seq":145,"snippet":"Which night?","task_id":"<task OPS-1>","title":"OPS-1 Rotate keys","type":"decision_asked","user_id":"<@cy>"}},"entity_id":"<id #456>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":145,"type":"notification.created"}
+data: {"actor_id":"<@ops>","at":1700000000000,"audience_id":"<@cy>","change_id":"<id #305>","data":{"row":{"actor_id":"<@ops>","addressed":true,"created_at":1700000000000,"entity_id":"<decision OPS-1 window>","entity_type":"decision","id":"<id #458>","seq":145,"snippet":"Which night?","task_id":"<task OPS-1>","title":"OPS-1 Rotate keys","type":"decision_asked","user_id":"<@cy>"}},"entity_id":"<id #458>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":145,"type":"notification.created"}
 
 id: 146
 data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #305>","data":{"changes":{"waiting_on_id":{"from":"<@ops>","to":"<@cy>"},"waiting_on_note":{"from":"answered: Ours","to":"answer: Which night?"}},"id":"<task OPS-1>","key":"OPS-1"},"entity_id":"<task OPS-1>","entity_type":"task","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":146,"type":"task.updated"}
@@ -30778,13 +30784,13 @@ id: 159
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #310>","data":{"key":"OPS-1","row":{"author_id":"<@aram>","body":"@cy check the vault first.","created_at":1700000000000,"created_seq":159,"id":"<comment OPS-1 owner>","kind":"comment","subject_id":"<task OPS-1>","subject_type":"task","task_id":"<task OPS-1>","updated_seq":159}},"entity_id":"<comment OPS-1 owner>","entity_type":"comment","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":159,"type":"comment.created"}
 
 id: 160
-data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@cy>","change_id":"<id #310>","data":{"row":{"actor_id":"<@aram>","addressed":true,"created_at":1700000000000,"entity_id":"<comment OPS-1 owner>","entity_type":"comment","id":"<id #459>","seq":160,"snippet":"@cy check the vault first.","task_id":"<task OPS-1>","title":"OPS-1 Rotate keys","type":"mentioned","user_id":"<@cy>"}},"entity_id":"<id #459>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":160,"type":"notification.created"}
+data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@cy>","change_id":"<id #310>","data":{"row":{"actor_id":"<@aram>","addressed":true,"created_at":1700000000000,"entity_id":"<comment OPS-1 owner>","entity_type":"comment","id":"<id #461>","seq":160,"snippet":"@cy check the vault first.","task_id":"<task OPS-1>","title":"OPS-1 Rotate keys","type":"mentioned","user_id":"<@cy>"}},"entity_id":"<id #461>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":160,"type":"notification.created"}
 
 id: 161
 data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #311>","data":{"key":"OPS-1","row":{"author_id":"<@ops>","body":"Rotated the first ten.","created_at":1700000000000,"created_seq":161,"id":"<comment OPS-1 ops>","kind":"comment","subject_id":"<id #175>","subject_type":"decision_option","task_id":"<task OPS-1>","updated_seq":161}},"entity_id":"<comment OPS-1 ops>","entity_type":"comment","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":161,"type":"comment.created"}
 
 id: 163
-data: {"actor_id":"<@ops>","at":1700000000000,"audience_id":"<@cy>","change_id":"<id #311>","data":{"row":{"actor_id":"<@ops>","created_at":1700000000000,"entity_id":"<comment OPS-1 ops>","entity_type":"comment","id":"<id #460>","seq":163,"snippet":"Rotated the first ten.","task_id":"<task OPS-1>","title":"OPS-1 Rotate keys","type":"comment","user_id":"<@cy>"}},"entity_id":"<id #460>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":163,"type":"notification.created"}
+data: {"actor_id":"<@ops>","at":1700000000000,"audience_id":"<@cy>","change_id":"<id #311>","data":{"row":{"actor_id":"<@ops>","created_at":1700000000000,"entity_id":"<comment OPS-1 ops>","entity_type":"comment","id":"<id #462>","seq":163,"snippet":"Rotated the first ten.","task_id":"<task OPS-1>","title":"OPS-1 Rotate keys","type":"comment","user_id":"<@cy>"}},"entity_id":"<id #462>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":163,"type":"notification.created"}
 
 id: 165
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #183>","data":{"key":"SVA-1","row":{"author_id":"<@aram>","body":"Said by mistake.","created_at":1700000000000,"created_seq":165,"id":"<comment removed>","kind":"comment","subject_id":"<task SVA-1>","subject_type":"task","task_id":"<task SVA-1>","updated_seq":165}},"entity_id":"<comment removed>","entity_type":"comment","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":165,"type":"comment.created"}
@@ -31027,7 +31033,7 @@ id: 254
 data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #191>","data":{"changes":{"lease_holder_id":{"from":null,"to":"<@artist>"},"lease_until":{"from":0,"to":1700000000000},"started_at":{"from":0,"to":1700000000000},"status_id":{"from":"<id #167>","to":"<id #165>"}},"id":"<task SVA-1>","key":"SVA-1"},"entity_id":"<task SVA-1>","entity_type":"task","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":254,"type":"task.updated"}
 
 id: 255
-data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@cy>","change_id":"<id #465>","data":{"row":{"created_at":1700000000000,"subject_id":"<task OPS-2>","subject_type":"task","user_id":"<@cy>"}},"entity_id":"<task OPS-2>","entity_type":"watcher","project_id":"<project OPS>","scope_id":"<task OPS-2>","scope_type":"task","seq":255,"type":"watcher.created"}
+data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@cy>","change_id":"<id #467>","data":{"row":{"created_at":1700000000000,"subject_id":"<task OPS-2>","subject_type":"task","user_id":"<@cy>"}},"entity_id":"<task OPS-2>","entity_type":"watcher","project_id":"<project OPS>","scope_id":"<task OPS-2>","scope_type":"task","seq":255,"type":"watcher.created"}
 
 id: 256
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #410>","data":{"row":{"action":{"kind":"notify","user_id":"<@aram>"},"active":false,"created_at":1700000000000,"created_by":"<@aram>","id":"<rule notify>","match":{"event_types":["task.created"],"project_id":"<project OPS>"},"name":"tell the owner","updated_seq":256}},"entity_id":"<rule notify>","entity_type":"rule","scope_id":"<id #154>","scope_type":"workspace","seq":256,"type":"rule.created"}
@@ -31057,7 +31063,7 @@ id: 264
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #418>","data":{"row":{"agents":["<@ops>"],"created_at":1700000000000,"created_by":"<@aram>","description":"for the staging box","env":false,"id":"<secret DEPLOY_KEY>","name":"DEPLOY_KEY","updated_at":1700000000000,"updated_seq":264}},"entity_id":"<secret DEPLOY_KEY>","entity_type":"secret","scope_id":"<id #154>","scope_type":"workspace","seq":264,"type":"secret.created"}
 
 id: 268
-data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@cy>","change_id":"<id #468>","data":{"row":{"created_at":1700000000000,"subject_id":"<view Ops infra>","subject_type":"view","user_id":"<@cy>"}},"entity_id":"<view Ops infra>","entity_type":"watcher","project_id":"<project OPS>","scope_id":"<project OPS>","scope_type":"project","seq":268,"type":"watcher.created"}
+data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@cy>","change_id":"<id #470>","data":{"row":{"created_at":1700000000000,"subject_id":"<view Ops infra>","subject_type":"view","user_id":"<@cy>"}},"entity_id":"<view Ops infra>","entity_type":"watcher","project_id":"<project OPS>","scope_id":"<project OPS>","scope_type":"project","seq":268,"type":"watcher.created"}
 
 id: 269
 data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #420>","data":{"changes":{"label_ids":{"from":null,"to":["<label art>"]}},"id":"<task SVA-6>","key":"SVA-6"},"entity_id":"<task SVA-6>","entity_type":"task","project_id":"<project SVA>","scope_id":"<task SVA-6>","scope_type":"task","seq":269,"type":"task.updated"}
@@ -31066,7 +31072,7 @@ id: 272
 data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #422>","data":{"changes":{"priority":{"from":1,"to":2}},"id":"<task OPS-1>","key":"OPS-1"},"entity_id":"<task OPS-1>","entity_type":"task","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":272,"type":"task.updated"}
 
 id: 273
-data: {"actor_id":"<@ops>","at":1700000000000,"audience_id":"<@cy>","change_id":"<id #471>","data":{"row":{"actor_id":"<@ops>","addressed":true,"created_at":1700000000000,"entity_id":"<task OPS-1>","entity_type":"task","id":"<id #472>","seq":273,"snippet":"in your view \"Ops infra\"","task_id":"<task OPS-1>","title":"OPS-1 Rotate keys","type":"waiting_on","user_id":"<@cy>"}},"entity_id":"<id #472>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":273,"type":"notification.created"}
+data: {"actor_id":"<@ops>","at":1700000000000,"audience_id":"<@cy>","change_id":"<id #473>","data":{"row":{"actor_id":"<@ops>","addressed":true,"created_at":1700000000000,"entity_id":"<task OPS-1>","entity_type":"task","id":"<id #474>","seq":273,"snippet":"in your view \"Ops infra\"","task_id":"<task OPS-1>","title":"OPS-1 Rotate keys","type":"waiting_on","user_id":"<@cy>"}},"entity_id":"<id #474>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":273,"type":"notification.created"}
 
 id: 274
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #423>","data":{"row":{"active":true,"created_at":1700000000000,"created_by":"<@aram>","event_types":["comment.created"],"failures":0,"id":"<webhook comments>","name":"comments","updated_seq":274,"url":"http://receiver.test/comments"}},"entity_id":"<webhook comments>","entity_type":"webhook","scope_id":"<id #154>","scope_type":"workspace","seq":274,"type":"webhook.created"}

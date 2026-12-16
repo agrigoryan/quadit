@@ -33247,6 +33247,35 @@ the week's plan
  ]
 }
 
+=== GET /api/v1/w/games/runners
+200
+{
+ "runners": [
+  {
+   "accounts": [],
+   "created_at": 1700000000000,
+   "folders": [],
+   "id": "<id #441>",
+   "name": "Studio",
+   "online": false,
+   "owner_id": "<@aram>",
+   "parallel": 2,
+   "paused": false
+  },
+  {
+   "accounts": [],
+   "created_at": 1700000000000,
+   "folders": [],
+   "id": "<id #442>",
+   "name": "Desk",
+   "online": false,
+   "owner_id": "<@bea>",
+   "parallel": 2,
+   "paused": false
+  }
+ ]
+}
+
 === GET /api/v1/w/games/secrets
 200
 {
@@ -33330,7 +33359,7 @@ DEPLOY_KEY  for the staging box
     "name": "comments",
     "url": "http://receiver.test/comments"
    },
-   "id": "<id #441>",
+   "id": "<id #443>",
    "ip": "<loopback>",
    "target_id": "<webhook comments>",
    "target_type": "webhook",
@@ -33350,7 +33379,7 @@ DEPLOY_KEY  for the staging box
     "name": "DEPLOY_KEY",
     "value": "•••"
    },
-   "id": "<id #442>",
+   "id": "<id #444>",
    "ip": "<loopback>",
    "target_id": "<secret DEPLOY_KEY>",
    "target_type": "secret",
@@ -33369,7 +33398,7 @@ DEPLOY_KEY  for the staging box
     "project": "OPS",
     "secret": "<secret>"
    },
-   "id": "<id #443>",
+   "id": "<id #445>",
    "ip": "<loopback>",
    "target_id": "<integration OPS>",
    "target_type": "integration",
@@ -33388,7 +33417,7 @@ DEPLOY_KEY  for the staging box
     "project": "SVA",
     "secret": "<secret>"
    },
-   "id": "<id #444>",
+   "id": "<id #446>",
    "ip": "<loopback>",
    "target_id": "<integration github>",
    "target_type": "integration",
@@ -33403,7 +33432,7 @@ DEPLOY_KEY  for the staging box
    "data": {
     "id": "<webhook gone>"
    },
-   "id": "<id #445>",
+   "id": "<id #447>",
    "ip": "<loopback>",
    "target_id": "<webhook gone>",
    "target_type": "webhook",
@@ -33411,7 +33440,7 @@ DEPLOY_KEY  for the staging box
    "workspace_id": "<id #154>"
   }
  ],
- "next": "<id #445>"
+ "next": "<id #447>"
 }
 
 === GET /api/v1/w/games/audit?action=workspace.exported
@@ -35988,7 +36017,7 @@ Nothing here needs this product to be read.
   "created_by": "<@bea>",
   "created_seq": 182,
   "doc_id": "<doc Bea's own>",
-  "id": "<id #446>",
+  "id": "<id #448>",
   "rank": "00000000sg",
   "type": "paragraph",
   "updated_by": "<@bea>",
@@ -38641,7 +38670,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<task SVA-1>",
     "entity_type": "task",
-    "id": "<id #447>",
+    "id": "<id #449>",
     "seq": 82,
     "task_id": "<task SVA-1>",
     "title": "SVA-1 Boss design",
@@ -38649,7 +38678,7 @@ Nothing here needs this product to be read.
     "user_id": "<@artist>"
    }
   },
-  "entity_id": "<id #447>",
+  "entity_id": "<id #449>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-1>",
@@ -38743,7 +38772,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<task SVA-2>",
     "entity_type": "task",
-    "id": "<id #448>",
+    "id": "<id #450>",
     "seq": 85,
     "task_id": "<task SVA-2>",
     "title": "SVA-2 Explosion effect",
@@ -38751,7 +38780,7 @@ Nothing here needs this product to be read.
     "user_id": "<@bea>"
    }
   },
-  "entity_id": "<id #448>",
+  "entity_id": "<id #450>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-2>",
@@ -38806,7 +38835,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<task OPS-2>",
     "entity_type": "task",
-    "id": "<id #449>",
+    "id": "<id #451>",
     "seq": 87,
     "task_id": "<task OPS-2>",
     "title": "OPS-2 Back up nightly",
@@ -38814,7 +38843,7 @@ Nothing here needs this product to be read.
     "user_id": "<@cy>"
    }
   },
-  "entity_id": "<id #449>",
+  "entity_id": "<id #451>",
   "entity_type": "notification",
   "project_id": "<project OPS>",
   "scope_id": "<task OPS-2>",
@@ -38834,7 +38863,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<task OPS-2>",
     "entity_type": "task",
-    "id": "<id #450>",
+    "id": "<id #452>",
     "seq": 88,
     "task_id": "<task OPS-2>",
     "title": "OPS-2 Back up nightly",
@@ -38842,7 +38871,7 @@ Nothing here needs this product to be read.
     "user_id": "<@ops>"
    }
   },
-  "entity_id": "<id #450>",
+  "entity_id": "<id #452>",
   "entity_type": "notification",
   "project_id": "<project OPS>",
   "scope_id": "<task OPS-2>",
@@ -39045,7 +39074,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<task OPS-5>",
     "entity_type": "task",
-    "id": "<id #451>",
+    "id": "<id #453>",
     "seq": 95,
     "task_id": "<task OPS-5>",
     "title": "OPS-5 Patch the kernel",
@@ -39053,7 +39082,7 @@ Nothing here needs this product to be read.
     "user_id": "<@cy>"
    }
   },
-  "entity_id": "<id #451>",
+  "entity_id": "<id #453>",
   "entity_type": "notification",
   "project_id": "<project OPS>",
   "scope_id": "<task OPS-5>",
@@ -39106,7 +39135,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<task SVA-6>",
     "entity_type": "task",
-    "id": "<id #452>",
+    "id": "<id #454>",
     "seq": 97,
     "snippet": "needs a look",
     "task_id": "<task SVA-6>",
@@ -39115,7 +39144,7 @@ Nothing here needs this product to be read.
     "user_id": "<@bea>"
    }
   },
-  "entity_id": "<id #452>",
+  "entity_id": "<id #454>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-6>",
@@ -39925,7 +39954,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<decision SVA-1 explosion>",
     "entity_type": "decision",
-    "id": "<id #453>",
+    "id": "<id #455>",
     "seq": 129,
     "snippet": "Burst: reads better small",
     "task_id": "<task SVA-1>",
@@ -39934,7 +39963,7 @@ Nothing here needs this product to be read.
     "user_id": "<@artist>"
    }
   },
-  "entity_id": "<id #453>",
+  "entity_id": "<id #455>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-1>",
@@ -40119,7 +40148,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<decision SVA-2 color>",
     "entity_type": "decision",
-    "id": "<id #454>",
+    "id": "<id #456>",
     "seq": 135,
     "snippet": "Which color?",
     "task_id": "<task SVA-2>",
@@ -40128,7 +40157,7 @@ Nothing here needs this product to be read.
     "user_id": "<@bea>"
    }
   },
-  "entity_id": "<id #454>",
+  "entity_id": "<id #456>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-2>",
@@ -40340,7 +40369,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<decision OPS-1 vault>",
     "entity_type": "decision",
-    "id": "<id #455>",
+    "id": "<id #457>",
     "seq": 142,
     "snippet": "Ours",
     "task_id": "<task OPS-1>",
@@ -40349,7 +40378,7 @@ Nothing here needs this product to be read.
     "user_id": "<@ops>"
    }
   },
-  "entity_id": "<id #455>",
+  "entity_id": "<id #457>",
   "entity_type": "notification",
   "project_id": "<project OPS>",
   "scope_id": "<task OPS-1>",
@@ -40437,7 +40466,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<decision OPS-1 window>",
     "entity_type": "decision",
-    "id": "<id #456>",
+    "id": "<id #458>",
     "seq": 145,
     "snippet": "Which night?",
     "task_id": "<task OPS-1>",
@@ -40446,7 +40475,7 @@ Nothing here needs this product to be read.
     "user_id": "<@cy>"
    }
   },
-  "entity_id": "<id #456>",
+  "entity_id": "<id #458>",
   "entity_type": "notification",
   "project_id": "<project OPS>",
   "scope_id": "<task OPS-1>",
@@ -40645,7 +40674,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<comment SVA-1 owner>",
     "entity_type": "comment",
-    "id": "<id #457>",
+    "id": "<id #459>",
     "seq": 152,
     "snippet": "@bea no rings please.",
     "task_id": "<task SVA-1>",
@@ -40654,7 +40683,7 @@ Nothing here needs this product to be read.
     "user_id": "<@bea>"
    }
   },
-  "entity_id": "<id #457>",
+  "entity_id": "<id #459>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-1>",
@@ -40804,7 +40833,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<comment SVA-1 result>",
     "entity_type": "comment",
-    "id": "<id #458>",
+    "id": "<id #460>",
     "seq": 157,
     "snippet": "Drew the burst.",
     "task_id": "<task SVA-1>",
@@ -40813,7 +40842,7 @@ Nothing here needs this product to be read.
     "user_id": "<@bea>"
    }
   },
-  "entity_id": "<id #458>",
+  "entity_id": "<id #460>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-1>",
@@ -40834,11 +40863,11 @@ Nothing here needs this product to be read.
     }
    },
    "ids": [
-    "<id #447>",
-    "<id #453>"
+    "<id #449>",
+    "<id #455>"
    ]
   },
-  "entity_id": "<id #447>",
+  "entity_id": "<id #449>",
   "entity_type": "notification",
   "scope_id": "<id #154>",
   "scope_type": "workspace",
@@ -40884,7 +40913,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<comment OPS-1 owner>",
     "entity_type": "comment",
-    "id": "<id #459>",
+    "id": "<id #461>",
     "seq": 160,
     "snippet": "@cy check the vault first.",
     "task_id": "<task OPS-1>",
@@ -40893,7 +40922,7 @@ Nothing here needs this product to be read.
     "user_id": "<@cy>"
    }
   },
-  "entity_id": "<id #459>",
+  "entity_id": "<id #461>",
   "entity_type": "notification",
   "project_id": "<project OPS>",
   "scope_id": "<task OPS-1>",
@@ -40967,7 +40996,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<comment OPS-1 ops>",
     "entity_type": "comment",
-    "id": "<id #460>",
+    "id": "<id #462>",
     "seq": 163,
     "snippet": "Rotated the first ten.",
     "task_id": "<task OPS-1>",
@@ -40976,7 +41005,7 @@ Nothing here needs this product to be read.
     "user_id": "<@cy>"
    }
   },
-  "entity_id": "<id #460>",
+  "entity_id": "<id #462>",
   "entity_type": "notification",
   "project_id": "<project OPS>",
   "scope_id": "<task OPS-1>",
@@ -40997,10 +41026,10 @@ Nothing here needs this product to be read.
     }
    },
    "ids": [
-    "<id #455>"
+    "<id #457>"
    ]
   },
-  "entity_id": "<id #455>",
+  "entity_id": "<id #457>",
   "entity_type": "notification",
   "scope_id": "<id #154>",
   "scope_type": "workspace",
@@ -41046,7 +41075,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<comment removed>",
     "entity_type": "comment",
-    "id": "<id #461>",
+    "id": "<id #463>",
     "seq": 166,
     "snippet": "Said by mistake.",
     "task_id": "<task SVA-1>",
@@ -41055,7 +41084,7 @@ Nothing here needs this product to be read.
     "user_id": "<@artist>"
    }
   },
-  "entity_id": "<id #461>",
+  "entity_id": "<id #463>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-1>",
@@ -41074,7 +41103,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<comment removed>",
     "entity_type": "comment",
-    "id": "<id #462>",
+    "id": "<id #464>",
     "seq": 167,
     "snippet": "Said by mistake.",
     "task_id": "<task SVA-1>",
@@ -41083,7 +41112,7 @@ Nothing here needs this product to be read.
     "user_id": "<@bea>"
    }
   },
-  "entity_id": "<id #462>",
+  "entity_id": "<id #464>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-1>",
@@ -41640,7 +41669,7 @@ Nothing here needs this product to be read.
   "actor_id": "<@bea>",
   "at": 1700000000000,
   "audience_id": "<@bea>",
-  "change_id": "<id #463>",
+  "change_id": "<id #465>",
   "data": {
    "blocks": [
     {
@@ -41653,7 +41682,7 @@ Nothing here needs this product to be read.
      "created_by": "<@bea>",
      "created_seq": 182,
      "doc_id": "<doc Bea's own>",
-     "id": "<id #446>",
+     "id": "<id #448>",
      "rank": "00000000sg",
      "type": "paragraph",
      "updated_by": "<@bea>",
@@ -43371,7 +43400,7 @@ Nothing here needs this product to be read.
   "actor_id": "<@bea>",
   "at": 1700000000000,
   "audience_id": "<@bea>",
-  "change_id": "<id #464>",
+  "change_id": "<id #466>",
   "data": {
    "row": {
     "created_at": 1700000000000,
@@ -43898,7 +43927,7 @@ Nothing here needs this product to be read.
   "actor_id": "<@aram>",
   "at": 1700000000000,
   "audience_id": "<@cy>",
-  "change_id": "<id #465>",
+  "change_id": "<id #467>",
   "data": {
    "row": {
     "created_at": 1700000000000,
@@ -44168,7 +44197,7 @@ Nothing here needs this product to be read.
   "actor_id": "<@bea>",
   "at": 1700000000000,
   "audience_id": "<@bea>",
-  "change_id": "<id #466>",
+  "change_id": "<id #468>",
   "data": {
    "row": {
     "created_at": 1700000000000,
@@ -44189,7 +44218,7 @@ Nothing here needs this product to be read.
   "actor_id": "<@bea>",
   "at": 1700000000000,
   "audience_id": "<@bea>",
-  "change_id": "<id #467>",
+  "change_id": "<id #469>",
   "data": {
    "row": {
     "created_at": 1700000000000,
@@ -44210,7 +44239,7 @@ Nothing here needs this product to be read.
   "actor_id": "<@aram>",
   "at": 1700000000000,
   "audience_id": "<@cy>",
-  "change_id": "<id #468>",
+  "change_id": "<id #470>",
   "data": {
    "row": {
     "created_at": 1700000000000,
@@ -44284,7 +44313,7 @@ Nothing here needs this product to be read.
   "actor_id": "<@artist>",
   "at": 1700000000000,
   "audience_id": "<@bea>",
-  "change_id": "<id #469>",
+  "change_id": "<id #471>",
   "data": {
    "row": {
     "actor_id": "<@artist>",
@@ -44292,7 +44321,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<task SVA-6>",
     "entity_type": "task",
-    "id": "<id #470>",
+    "id": "<id #472>",
     "seq": 271,
     "snippet": "in your view \"Art bugs\"",
     "task_id": "<task SVA-6>",
@@ -44301,7 +44330,7 @@ Nothing here needs this product to be read.
     "user_id": "<@bea>"
    }
   },
-  "entity_id": "<id #470>",
+  "entity_id": "<id #472>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-6>",
@@ -44335,7 +44364,7 @@ Nothing here needs this product to be read.
   "actor_id": "<@ops>",
   "at": 1700000000000,
   "audience_id": "<@cy>",
-  "change_id": "<id #471>",
+  "change_id": "<id #473>",
   "data": {
    "row": {
     "actor_id": "<@ops>",
@@ -44343,7 +44372,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<task OPS-1>",
     "entity_type": "task",
-    "id": "<id #472>",
+    "id": "<id #474>",
     "seq": 273,
     "snippet": "in your view \"Ops infra\"",
     "task_id": "<task OPS-1>",
@@ -44352,7 +44381,7 @@ Nothing here needs this product to be read.
     "user_id": "<@cy>"
    }
   },
-  "entity_id": "<id #472>",
+  "entity_id": "<id #474>",
   "entity_type": "notification",
   "project_id": "<project OPS>",
   "scope_id": "<task OPS-1>",
@@ -44452,7 +44481,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<comment SVA-1 for the webhook>",
     "entity_type": "comment",
-    "id": "<id #473>",
+    "id": "<id #475>",
     "seq": 277,
     "snippet": "Phase three is drawn.",
     "task_id": "<task SVA-1>",
@@ -44461,7 +44490,7 @@ Nothing here needs this product to be read.
     "user_id": "<@bea>"
    }
   },
-  "entity_id": "<id #473>",
+  "entity_id": "<id #475>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-1>",
@@ -44482,10 +44511,10 @@ Nothing here needs this product to be read.
     }
    },
    "ids": [
-    "<id #461>"
+    "<id #463>"
    ]
   },
-  "entity_id": "<id #461>",
+  "entity_id": "<id #463>",
   "entity_type": "notification",
   "scope_id": "<id #154>",
   "scope_type": "workspace",

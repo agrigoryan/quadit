@@ -343,6 +343,11 @@ type c struct {
 	// (signedIn, settingUpSecondStep, firstStepPassed); identify holds the
 	// session to it.
 	needs signInNeeds
+	// forComputer marks a computer's own route (computer): identify lets
+	// a computer's token in there and nowhere else, and nothing else in.
+	forComputer bool
+	// runner is the computer calling, on its own routes (computer).
+	runner *core.Runner
 }
 
 // signInNeeds is how far a session's sign-in must have come for a route to
@@ -729,12 +734,19 @@ func (s *Server) signedInFor(needs signInNeeds, h handler) http.HandlerFunc {
 // projects the caller may read and a database bound to the workspace.
 // Last, the URL's number, yes/no and date parameters are checked
 // (checkParams).
-func (s *Server) workspaceMember(h handler) http.HandlerFunc {
+func (s *Server) workspaceMember(h handler) http.HandlerFunc { return s.inWorkspace(false, h) }
+
+// inWorkspace is workspaceMember, or for a computer's own route when
+// forComputer is set, with the computer calling in x.runner (computer).
+func (s *Server) inWorkspace(forComputer bool, h handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		x := &c{s: s, w: w, r: r}
+		x := &c{s: s, w: w, r: r, forComputer: forComputer}
 		err := s.identify(r.Context(), x)
 		if err == nil {
 			err = s.enterWorkspace(r.Context(), x, r.PathValue("ws"))
+		}
+		if err == nil && forComputer {
+			x.runner, err = tokensComputer(r.Context(), x.db, x.token)
 		}
 		if err == nil {
 			err = checkParams(r.URL.Query())
@@ -753,11 +765,16 @@ const sessionCookie = "quadit_session"
 // identify finds who is asking: a token in the Authorization header, or a
 // session cookie, which it holds to x.needs. It fills in x.user and
 // x.token or x.sess, and counts the request against the caller's rate
-// limit unless it is made inside another request (inProcess).
+// limit unless it is made inside another request (inProcess). A
+// computer's own route takes the computer's token and nothing else
+// (identifyByToken).
 func (s *Server) identify(ctx context.Context, x *c) error {
 	now := time.Now().UnixMilli()
 	if h := x.r.Header.Get("Authorization"); h != "" {
 		return s.identifyByToken(ctx, x, h, now)
+	}
+	if x.forComputer {
+		return errUnauthorized("this is a computer's own route: send the computer's token")
 	}
 	return s.identifyBySession(ctx, x, now)
 }
@@ -780,6 +797,16 @@ func (s *Server) identifyByToken(ctx context.Context, x *c, header string, now i
 	}
 	if t.ExpiresAt != 0 && t.ExpiresAt < now {
 		return errUnauthorized("this token has expired")
+	}
+	// A computer's token runs agents' work on a person's machine, and may do
+	// nothing else: it opens the computer's own routes and no other, and
+	// those take no other token. Decided here, where every token is
+	// resolved, so that a route is closed to it unless it is one of them.
+	switch isComputers := t.Kind == core.TokenRunner; {
+	case isComputers && !x.forComputer:
+		return errForbidden("a computer's token works only on the computer's own routes (/runner)")
+	case !isComputers && x.forComputer:
+		return errForbidden("this is a computer's own route: send the computer's token")
 	}
 	if err := s.loadAccount(ctx, x, t.UserID, "this token's account is disabled"); err != nil {
 		return err
@@ -917,7 +944,10 @@ func (s *Server) enter(ctx context.Context, x *c, ws core.Workspace) error {
 	x.actor = engine.Actor{UserID: x.user.ID, ReadOnly: slices.Contains(strings.Fields(scopes), "read"), Projects: scopeProjects(scopes),
 		InstallAdmin: x.isInstallAdmin()}
 	x.limitTo(x.actor.Projects)
-	s.touchPresence(ctx, x, "")
+	// A computer calling is not its owner being here.
+	if !x.forComputer {
+		s.touchPresence(ctx, x, "")
+	}
 	return nil
 }
 

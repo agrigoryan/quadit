@@ -27,7 +27,7 @@ type Runner struct {
 	Version   string          `json:"version,omitempty" db:"version"` // of the runner, as it said when it last registered
 	Programs  []RunnerProgram `json:"programs,omitempty" db:"programs,json"`
 	Parallel  int             `json:"parallel" db:"parallel"` // how many runs it takes at once, 1 to RunnerParallelMost
-	Paused    bool            `json:"paused,omitempty" db:"paused"`
+	Paused    bool            `json:"paused" db:"paused"`
 	SeenAt    int64           `json:"seen_at,omitempty" db:"seen_at,null"` // when it last called; written without an event
 	CreatedAt int64           `json:"created_at" db:"created_at"`
 	RemovedAt int64           `json:"removed_at,omitempty" db:"removed_at,null"`
