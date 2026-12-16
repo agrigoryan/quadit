@@ -222,15 +222,16 @@ func (r runReads) readLooks(runs []core.Run) (map[string]look, error) {
 	if err != nil {
 		return nil, err
 	}
+	agentOf := make(map[string]core.Member, len(agents))
+	for _, m := range agents {
+		agentOf[m.UserID] = m
+	}
+	convOf := make(map[string]core.Conversation, len(convs))
+	for _, cv := range convs {
+		convOf[cv.ID] = cv
+	}
 	for _, run := range runs {
-		var l look
-		if i := slices.IndexFunc(agents, func(m core.Member) bool { return m.UserID == run.AgentID }); i >= 0 {
-			l.agent = agents[i]
-		}
-		if i := slices.IndexFunc(convs, func(cv core.Conversation) bool { return cv.ID == run.ConversationID }); i >= 0 {
-			l.conv = convs[i]
-		}
-		out[run.ID] = l
+		out[run.ID] = look{agent: agentOf[run.AgentID], conv: convOf[run.ConversationID]}
 	}
 	return out, nil
 }
@@ -474,12 +475,9 @@ func (r runReads) readOffers(runners []core.Runner) ([]offer, error) {
 	if len(runners) == 0 {
 		return nil, nil
 	}
-	ids, owners := make([]string, len(runners)), []string{}
+	ids, owners := make([]string, len(runners)), make([]string, len(runners))
 	for i, runner := range runners {
-		ids[i] = runner.ID
-		if !slices.Contains(owners, runner.OwnerID) {
-			owners = append(owners, runner.OwnerID)
-		}
+		ids[i], owners[i] = runner.ID, runner.OwnerID
 	}
 	folders, err := store.ListIn[core.RunnerFolder](r.ctx, r.db, "runner_id", ids)
 	if err != nil {
@@ -497,25 +495,37 @@ func (r runReads) readOffers(runners []core.Runner) ([]offer, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Each computer's own, by its id.
+	ownerOf := make(map[string]core.Member, len(members))
+	for _, m := range members {
+		ownerOf[m.UserID] = m
+	}
+	foldersOf, accountsOf, openOf := map[string][]core.RunnerFolder{}, map[string][]core.Account{}, map[string][]core.RunHead{}
+	for _, f := range folders {
+		foldersOf[f.RunnerID] = append(foldersOf[f.RunnerID], f)
+	}
+	for _, a := range accounts {
+		accountsOf[a.RunnerID] = append(accountsOf[a.RunnerID], a)
+	}
+	for _, run := range open {
+		openOf[run.RunnerID] = append(openOf[run.RunnerID], run)
+	}
 	out := make([]offer, len(runners))
 	for i, runner := range runners {
 		o := offer{runner: runner, online: RunnerOnline(runner.SeenAt, r.at), folders: map[string]string{}, accounts: map[string]core.Account{}, busy: map[string]bool{}}
-		owner := slices.IndexFunc(members, func(m core.Member) bool { return m.UserID == runner.OwnerID })
-		for _, f := range folders {
-			if f.RunnerID == runner.ID && owner >= 0 && mayWorkIn(members[owner], f.ProjectID) {
-				o.folders[f.ProjectID] = f.Label
+		if owner, stands := ownerOf[runner.OwnerID]; stands {
+			for _, f := range foldersOf[runner.ID] {
+				if mayWorkIn(owner, f.ProjectID) {
+					o.folders[f.ProjectID] = f.Label
+				}
 			}
 		}
-		for _, a := range accounts {
-			if a.RunnerID == runner.ID {
-				o.accounts[a.Program] = a
-			}
+		for _, a := range accountsOf[runner.ID] {
+			o.accounts[a.Program] = a
 		}
-		for _, run := range open {
-			if run.RunnerID == runner.ID {
-				o.open++
-				o.busy[run.FolderLabel] = true
-			}
+		for _, run := range openOf[runner.ID] {
+			o.open++
+			o.busy[run.FolderLabel] = true
 		}
 		out[i] = o
 	}
@@ -641,12 +651,17 @@ func RunsWaitFor(ctx context.Context, db store.DB, runs []core.Run, now int64) (
 	return out, nil
 }
 
-// offersOf reads the live computers of the people given, by person.
+// offersOf reads the live computers of the people given (a chunk of
+// distinct people at a time), by person, each person's in the order they
+// were made.
 func (r runReads) offersOf(people []string) (map[string][]offer, error) {
-	var runners []core.Runner
-	if err := r.db.List(r.ctx, &runners, store.Q{Where: []store.Cond{store.In("owner_id", people), store.Null("removed_at")}, Order: "created_at,id"}); err != nil {
+	runners, err := store.ListIn[core.Runner](r.ctx, r.db, "owner_id", people, store.Null("removed_at"))
+	if err != nil {
 		return nil, err
 	}
+	slices.SortFunc(runners, func(a, b core.Runner) int {
+		return cmp.Or(cmp.Compare(a.CreatedAt, b.CreatedAt), cmp.Compare(a.ID, b.ID))
+	})
 	offers, err := r.readOffers(runners)
 	if err != nil {
 		return nil, err
