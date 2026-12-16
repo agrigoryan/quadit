@@ -131,21 +131,33 @@ export function useComputerActions() {
   };
 }
 
+/** Failures after which the app surely did not set this computer up as the one the page just made. */
+const NOT_SET_UP: readonly ComputerFailure[] = [
+  "unavailable",
+  "unreachable",
+  "serving",
+  "open_runs",
+  "refused",
+  "not_this_setup",
+  "old_removed",
+];
+
 /**
  * Sets this computer up for this workspace: makes it on the server, named
  * as the app says (`name`), and hands the app its token, which goes no
- * further than the app's quadit command. The app asks the person first, in
- * its own question; a computer it did not take is removed again.
+ * further than the app's quadit command: it is in no mutation's
+ * variables, nowhere the page keeps. The app asks the person first, in its
+ * own question. A computer the app surely did not take is removed again;
+ * when that cannot be told, the app is asked, and one it set up is kept.
  */
 export function useSetUpThisComputer() {
   const slug = useSlug();
   const workspace = useWorkspaceId();
-  const asking = useAsk();
   return useMutation({
     mutationFn: async (name: string) => {
       const made = await api.post<{ runner: Runner; token: string }>(workspacePath(slug, "/runners"), { name });
       try {
-        return await asking.mutateAsync({
+        const shown = await ask({
           kind: "setUp",
           workspace,
           slug,
@@ -153,8 +165,11 @@ export function useSetUpThisComputer() {
           name: made.runner.name,
           token: made.token,
         });
+        show(slug, shown);
+        return shown;
       } catch (err) {
-        await api.del(workspacePath(slug, `/runners/${made.runner.id}`)).catch(() => {});
+        if (!(await setUpAs(workspace, made.runner.id, err)))
+          await api.del(workspacePath(slug, `/runners/${made.runner.id}`)).catch(() => {});
         // A failed setup may have changed it all the same (the old setup removed): asked again at once.
         void queryClient.invalidateQueries({ queryKey: thisComputerKey(slug) });
         throw err;
@@ -163,4 +178,20 @@ export function useSetUpThisComputer() {
       }
     },
   });
+}
+
+/**
+ * Whether this computer may be set up as `computer` after a setup that
+ * failed with `err`: surely not after a failure that says so; otherwise as
+ * the app says now, and yes when it cannot say (a computer is kept rather
+ * than removed under a setup that holds it).
+ */
+async function setUpAs(workspace: string, computer: string, err: unknown): Promise<boolean> {
+  if (err instanceof ComputerError && NOT_SET_UP.includes(err.failure)) return false;
+  try {
+    const { status, kept } = await ask({ kind: "status", workspace });
+    return kept || (status.for === "here" && status.view.computer.id === computer);
+  } catch {
+    return true;
+  }
 }

@@ -7,6 +7,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { queryClient } from "@/data/query";
 import { clearStore, loadBootstrap } from "@/data/store";
 import { ComputersPage } from "@/settings/computers/computers";
 import { fakeServer } from "@/test/fake-server";
@@ -176,6 +177,59 @@ describe("Agents on this computer", () => {
     fireEvent.click((await card()).getByRole("button", { name: "Set up" }));
     expect(await screen.findByText("Not allowed on this computer.")).toBeTruthy();
     expect(server.requests).toContain("DELETE /api/v1/w/acme/runners/r9");
+  });
+
+  it("keeps the token out of everything the page keeps: no mutation holds it", async () => {
+    const { server } = show(
+      { for: "none", name: "Studio" },
+      {
+        answer: (r) => (r.kind === "setUp" ? { ok: true, status: here("serving"), kept: false, seq: 1000 } : undefined),
+      },
+    );
+    server.post("/api/v1/w/acme/runners", { runner: { ...studio, id: "r9" }, token: TOKEN });
+    fireEvent.click((await card()).getByRole("button", { name: "Set up" }));
+    expect(await screen.findByText("On")).toBeTruthy();
+    const kept = JSON.stringify(
+      queryClient
+        .getMutationCache()
+        .getAll()
+        .map((m) => m.state),
+    );
+    expect(kept).not.toContain(TOKEN);
+  });
+
+  it("after a failure that does not say whether it was set up, keeps the computer the app set up", async () => {
+    let now: ComputerStatus = { for: "none", name: "Studio" };
+    const { server } = show(
+      { for: "none", name: "Studio" },
+      {
+        answer: (r) =>
+          r.kind === "setUp"
+            ? { ok: false, failure: "failed" }
+            : r.kind === "status" && !r.probe
+              ? { ok: true, status: now, kept: false, seq: 1 }
+              : undefined,
+      },
+    );
+    server.post("/api/v1/w/acme/runners", { runner: { ...studio, id: "r9" }, token: TOKEN });
+    server.del("/api/v1/w/acme/runners/r9", {});
+    const it = await card();
+    const setUp = await it.findByRole("button", { name: "Set up" });
+    now = here("serving", { view: view({ computer: { id: "r9", name: "Studio" } }) });
+    fireEvent.click(setUp);
+    expect(await screen.findByText("That did not work. The log on this computer says more.")).toBeTruthy();
+    expect(server.requests).not.toContain("DELETE /api/v1/w/acme/runners/r9");
+  });
+
+  it("after such a failure, removes the computer when the app says it is not set up as it", async () => {
+    const { server } = show(
+      { for: "none", name: "Studio" },
+      { answer: (r) => (r.kind === "setUp" ? { ok: false, failure: "failed" } : undefined) },
+    );
+    server.post("/api/v1/w/acme/runners", { runner: { ...studio, id: "r9" }, token: TOKEN });
+    server.del("/api/v1/w/acme/runners/r9", {});
+    fireEvent.click(await (await card()).findByRole("button", { name: "Set up" }));
+    await waitFor(() => expect(server.requests).toContain("DELETE /api/v1/w/acme/runners/r9"));
   });
 
   it("the old setup removed and the new one failed: says so, and Set up again", async () => {
