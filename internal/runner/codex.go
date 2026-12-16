@@ -122,24 +122,40 @@ func (codex) ReadSignedIn(exit int, output []byte) (bool, error) {
 	return false, fmt.Errorf("%s could not check its sign-in", codex{}.Title())
 }
 
-// codexPlan and codexKey are the words of `codex login status` for a
-// ChatGPT sign-in and for an API key ("Logged in using ChatGPT", "API key
-// configured", "Logged in using an API key"). Codex's own check knows
-// only what it keeps: a key in its environment is not said there, nor
-// read here.
-var (
-	codexPlan = regexp.MustCompile(`(?i)logged in using chatgpt`)
-	codexKey  = regexp.MustCompile(`(?i)\bapi key\b`)
-)
+// codexKey is the whole of what `codex login status` says of a key it
+// keeps: "Logged in using an API key - sk-…", or (Codex 0.177.1) "API
+// key configured - sk-…" and "Authentication is checked when you send a
+// request.".
+var codexKey = regexp.MustCompile(`\A(Logged in using an API key - [^\n]*|API key configured - [^\n]*(\nAuthentication is checked when you send a request\.)?)\z`)
 
+// SignInKind says a subscription only on Codex's whole line for one,
+// "Logged in using ChatGPT", and an API key on its whole lines for one;
+// anything else, a warning beside them among it, cannot be told. Codex's
+// check says only what it keeps: a key in its environment is KeyInEnv's.
 func (codex) SignInKind(output []byte) string {
+	out := strings.ReplaceAll(strings.TrimSpace(string(output)), "\r\n", "\n")
 	switch {
-	case codexPlan.Match(output):
+	case out == "Logged in using ChatGPT":
 		return SignInSubscription
-	case codexKey.Match(output):
+	case codexKey.MatchString(out):
 		return SignInAPIKey
 	}
 	return SignInUnknown
+}
+
+// KeyInEnv says what the environment a run starts with makes of Codex's
+// sign-in: `codex exec` takes CODEX_API_KEY before the login it keeps
+// ("Not logged in. Run `codex login` or set CODEX_API_KEY."); what it
+// does with OPENAI_API_KEY or a token given so (CODEX_ACCESS_TOKEN) is
+// not known here.
+func (codex) KeyInEnv(env []string) (string, bool) {
+	switch {
+	case envSet(env, "OPENAI_API_KEY", "CODEX_ACCESS_TOKEN", "OPENAI_BASE_URL"):
+		return SignInUnknown, true
+	case envSet(env, "CODEX_API_KEY"):
+		return SignInAPIKey, true
+	}
+	return "", false
 }
 
 // codexHome is where Codex keeps its settings and sessions.

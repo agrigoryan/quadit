@@ -43,6 +43,11 @@ type agentProgram interface {
 	// works with (SignInSubscription, SignInAPIKey), SignInUnknown when it
 	// says none or cannot be read.
 	SignInKind(output []byte) string
+	// KeyInEnv is the kind of sign-in the environment a run starts with
+	// decides instead of the program's own check (a key the program takes
+	// before its login, or a provider billed by rules not known here),
+	// and whether it decides one.
+	KeyInEnv(env []string) (string, bool)
 	// SessionFile is the file the program keeps that session in, if found.
 	SessionFile(home, session, folder string) (string, bool)
 }

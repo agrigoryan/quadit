@@ -384,29 +384,46 @@ func TestTheSignInCheckSaysSignedInSignedOutOrNotKnown(t *testing.T) {
 	}
 }
 
-// The kind of sign-in, from what the passive check printed: Claude Code's
-// JSON (its fields as Claude Code 2.1.348 prints them, values neutral),
-// Codex's words (as Codex 0.177.1 prints them); what cannot be told is
-// unknown.
-func TestTheSignInCheckSaysASubscriptionOrAnAPIKey(t *testing.T) {
+// The kind of sign-in, from what the passive check printed: a
+// subscription only on the whole form each program prints for one, with
+// nothing against it (Claude Code 2.1.348's JSON, Codex 0.177.1's
+// lines; values neutral); anything else unknown.
+func TestTheSignInCheckSaysASubscriptionOnlyOnItsWholeForm(t *testing.T) {
+	plan := `{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","email":"someone@example.com","subscriptionType":"max"}`
 	for _, c := range []struct {
 		p      agentProgram
 		output string
 		kind   string
 	}{
-		{claudeCode{}, `{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","email":"someone@example.com","subscriptionType":"max"}`, SignInSubscription},
+		{claudeCode{}, plan, SignInSubscription},
+		{claudeCode{}, plan + "\n", SignInSubscription},
 		{claudeCode{}, `{"loggedIn":true,"authMethod":"oauth_token","apiProvider":"firstParty"}`, SignInSubscription},
+		{claudeCode{}, `{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","apiKeySource":"none"}`, SignInSubscription},
 		{claudeCode{}, `{"loggedIn":true,"authMethod":"api_key","apiProvider":"firstParty","apiKeySource":"ANTHROPIC_API_KEY"}`, SignInAPIKey},
-		// Signed in to a plan, with a key in the environment: the key is
-		// what it uses, and says so.
-		{claudeCode{}, `{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","apiKeySource":"ANTHROPIC_API_KEY","subscriptionType":"max"}`, SignInAPIKey},
-		{claudeCode{}, "a warning first\n" + `{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty"}`, SignInSubscription},
+		{claudeCode{}, `{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","apiKeySource":"ANTHROPIC_API_KEY"}`, SignInAPIKey},
+		{claudeCode{}, `{"loggedIn":true,"authMethod":"api_key","apiProvider":"firstParty","apiKeySource":"apiKeyHelper"}`, SignInAPIKey},
+		// Against it, or not whole: not known.
+		{claudeCode{}, `{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","apiKeySource":"some new source"}`, SignInUnknown},
+		{claudeCode{}, `{"loggedIn":true,"authMethod":"api_key","apiProvider":"firstParty"}`, SignInUnknown},
+		{claudeCode{}, `{"loggedIn":true,"authMethod":"some new method","apiProvider":"firstParty"}`, SignInUnknown},
+		{claudeCode{}, `{"loggedIn":false,"authMethod":"claude.ai","apiProvider":"firstParty"}`, SignInUnknown},
+		{claudeCode{}, `{"authMethod":"claude.ai","apiProvider":"firstParty"}`, SignInUnknown},
 		{claudeCode{}, `{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"bedrock"}`, SignInUnknown},
-		{claudeCode{}, `{"loggedIn":false,"authMethod":"none","apiProvider":"firstParty"}`, SignInUnknown},
+		{claudeCode{}, `{"loggedIn":true,"authMethod":"claude.ai"}`, SignInUnknown},
+		{claudeCode{}, "a warning first\n" + plan, SignInUnknown},
+		{claudeCode{}, plan + "\n" + `{"loggedIn":false}`, SignInUnknown},
+		{claudeCode{}, plan[:40], SignInUnknown},
 		{claudeCode{}, "Logged in", SignInUnknown},
 		{codex{}, "Logged in using ChatGPT", SignInSubscription},
+		{codex{}, "Logged in using ChatGPT\n", SignInSubscription},
 		{codex{}, "API key configured - sk-…\nAuthentication is checked when you send a request.", SignInAPIKey},
+		{codex{}, "API key configured - sk-…", SignInAPIKey},
 		{codex{}, "Logged in using an API key - sk-…", SignInAPIKey},
+		{codex{}, "Not logged in using ChatGPT", SignInUnknown},
+		{codex{}, "Logged in using ChatGPT\nAPI key configured - sk-…", SignInUnknown},
+		{codex{}, "warning: config.toml has an unknown field\nLogged in using ChatGPT", SignInUnknown},
+		{codex{}, "Logged in using ChatG", SignInUnknown},
+		{codex{}, "logged in using chatgpt", SignInUnknown},
 		{codex{}, "Not logged in", SignInUnknown},
 	} {
 		if got := c.p.SignInKind([]byte(c.output)); got != c.kind {
@@ -415,12 +432,51 @@ func TestTheSignInCheckSaysASubscriptionOrAnAPIKey(t *testing.T) {
 	}
 }
 
+// The environment a run starts with decides before the program's own
+// check where the program's rule is known (a key it takes first), and
+// says not known where it is not: never a subscription.
+func TestAKeyOrAProviderInTheRunsEnvironmentIsNeverASubscription(t *testing.T) {
+	for _, c := range []struct {
+		p       agentProgram
+		env     []string
+		kind    string
+		decided bool
+	}{
+		{claudeCode{}, nil, "", false},
+		{claudeCode{}, []string{"ANTHROPIC_API_KEY="}, "", false},
+		{claudeCode{}, []string{"ANTHROPIC_API_KEY=sk-ant-x"}, SignInAPIKey, true},
+		{claudeCode{}, []string{"ANTHROPIC_AUTH_TOKEN=x"}, SignInUnknown, true},
+		{claudeCode{}, []string{"ANTHROPIC_BASE_URL=https://gateway.example"}, SignInUnknown, true},
+		{claudeCode{}, []string{"ANTHROPIC_API_KEY=sk-ant-x", "CLAUDE_CODE_USE_BEDROCK=1"}, SignInUnknown, true},
+		{claudeCode{}, []string{"CLAUDE_CODE_USE_VERTEX=1"}, SignInUnknown, true},
+		{claudeCode{}, []string{"CLAUDE_CODE_USE_FOUNDRY=1"}, SignInUnknown, true},
+		{claudeCode{}, []string{"CODEX_API_KEY=x", "OPENAI_API_KEY=x"}, "", false},
+		{codex{}, nil, "", false},
+		{codex{}, []string{"CODEX_API_KEY=sk-x"}, SignInAPIKey, true},
+		{codex{}, []string{"OPENAI_API_KEY=sk-x"}, SignInUnknown, true},
+		{codex{}, []string{"CODEX_API_KEY=sk-x", "OPENAI_API_KEY=sk-x"}, SignInUnknown, true},
+		{codex{}, []string{"CODEX_ACCESS_TOKEN=x"}, SignInUnknown, true},
+		{codex{}, []string{"OPENAI_BASE_URL=https://proxy.example"}, SignInUnknown, true},
+		{codex{}, []string{"ANTHROPIC_API_KEY=x"}, "", false},
+	} {
+		if kind, decided := c.p.KeyInEnv(c.env); kind != c.kind || decided != c.decided {
+			t.Errorf("%s %q: %q %v", c.p.Name(), c.env, kind, decided)
+		}
+	}
+	// The provider chosen stays in the run's environment; another Claude
+	// Code session's variables do not.
+	env := programEnv([]string{"PATH=/usr/bin", "CLAUDE_CODE_USE_BEDROCK=1", "CLAUDE_CODE_SKIP_BEDROCK_AUTH=1", "CLAUDE_CODE_OAUTH_TOKEN=t", "CLAUDE_CODE_ENTRYPOINT=cli", "CLAUDE_CODE_SSE_PORT=1", "CLAUDECODE=1"}, "", nil)
+	if want := []string{"PATH=/usr/bin", "CLAUDE_CODE_USE_BEDROCK=1", "CLAUDE_CODE_SKIP_BEDROCK_AUTH=1", "CLAUDE_CODE_OAUTH_TOKEN=t"}; !slices.Equal(env, want) {
+		t.Fatalf("the run's environment: %q", env)
+	}
+}
+
 // The program is asked in the environment the runner starts it with: an
-// API key there is the program's sign-in, as it would be the run's.
+// API key there is the program's sign-in, as it would be the run's, and
+// a provider chosen there is not known.
 func TestTheSignInKindIsThatOfTheEnvironmentTheProgramIsStartedWith(t *testing.T) {
 	w := newWorld(t, "claude")
 	cfg := w.config()
-	cfg.Env = slices.DeleteFunc(cfg.Env, func(kv string) bool { return strings.HasPrefix(kv, "ANTHROPIC_API_KEY=") })
 	kind := func(cfg Config) string {
 		found := FindPrograms(t.Context(), cfg)
 		if len(found) != 1 || !found[0].SignedIn {
@@ -431,9 +487,15 @@ func TestTheSignInKindIsThatOfTheEnvironmentTheProgramIsStartedWith(t *testing.T
 	if got := kind(cfg); got != SignInSubscription {
 		t.Fatalf("with no key: %q", got)
 	}
-	cfg.Env = append(slices.Clone(cfg.Env), "ANTHROPIC_API_KEY=sk-ant-not-a-real-key")
-	if got := kind(cfg); got != SignInAPIKey {
+	keyed := cfg
+	keyed.Env = append(slices.Clone(cfg.Env), "ANTHROPIC_API_KEY=sk-ant-not-a-real-key")
+	if got := kind(keyed); got != SignInAPIKey {
 		t.Fatalf("with a key in its environment: %q", got)
+	}
+	bedrock := cfg
+	bedrock.Env = append(slices.Clone(cfg.Env), "CLAUDE_CODE_USE_BEDROCK=1")
+	if got := kind(bedrock); got != SignInUnknown {
+		t.Fatalf("with Bedrock chosen: %q", got)
 	}
 }
 

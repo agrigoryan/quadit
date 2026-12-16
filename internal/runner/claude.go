@@ -131,30 +131,56 @@ func (claudeCode) ReadSignedIn(exit int, _ []byte) (bool, error) {
 
 // claudeAuth is what `claude auth status` prints (JSON, its default):
 // the fields that say the kind of sign-in. apiKeySource names a key Claude
-// Code uses instead of the plan it is signed in to (a key in its
-// environment: ANTHROPIC_API_KEY), the field a run's system/init line
-// carries too ("none" under a plan, in the recordings).
+// Code uses instead of the plan it is signed in to (ANTHROPIC_API_KEY in
+// its environment, or an apiKeyHelper in its settings); under a plan it
+// is not there (Claude Code 2.1.348), or "none" (as a run's system/init
+// line says it in the recordings).
 type claudeAuth struct {
-	AuthMethod   string `json:"authMethod"`   // claude.ai, oauth_token (a plan's token), api_key, none
-	APIProvider  string `json:"apiProvider"`  // firstParty; another is a cloud's (Bedrock, Vertex), billed there
-	APIKeySource string `json:"apiKeySource"` // the key used, when one is
+	LoggedIn     *bool   `json:"loggedIn"`
+	AuthMethod   string  `json:"authMethod"`   // claude.ai, oauth_token (a plan's token), api_key, none
+	APIProvider  string  `json:"apiProvider"`  // firstParty; another is a cloud's (Bedrock, Vertex), billed there
+	APIKeySource *string `json:"apiKeySource"` // the key used, when one is
 }
 
+// SignInKind says a subscription only on the whole form Claude Code
+// prints for one, with nothing against it: signed in, to Anthropic
+// itself, by a plan's method, with no key. A key it names is an API key;
+// anything else, or anything not read whole, cannot be told.
 func (claudeCode) SignInKind(output []byte) string {
-	start, end := bytes.IndexByte(output, '{'), bytes.LastIndexByte(output, '}')
 	var a claudeAuth
-	if start < 0 || end < start || json.Unmarshal(output[start:end+1], &a) != nil {
+	dec := json.NewDecoder(bytes.NewReader(bytes.TrimSpace(output)))
+	if dec.Decode(&a) != nil || dec.More() || a.LoggedIn == nil || !*a.LoggedIn || a.APIProvider != "firstParty" {
 		return SignInUnknown
 	}
+	key := "none"
+	if a.APIKeySource != nil {
+		key = *a.APIKeySource
+	}
 	switch {
-	case a.APIProvider != "firstParty":
-		return SignInUnknown
-	case a.APIKeySource != "" && a.APIKeySource != "none", a.AuthMethod == "api_key":
-		return SignInAPIKey
-	case a.AuthMethod == "claude.ai", a.AuthMethod == "oauth_token":
+	case key == "ANTHROPIC_API_KEY" || key == "apiKeyHelper":
+		if a.AuthMethod == "api_key" || a.AuthMethod == "claude.ai" || a.AuthMethod == "oauth_token" {
+			return SignInAPIKey
+		}
+	case key == "none" && (a.AuthMethod == "claude.ai" || a.AuthMethod == "oauth_token"):
 		return SignInSubscription
 	}
 	return SignInUnknown
+}
+
+// KeyInEnv says what the environment a run starts with makes of Claude
+// Code's sign-in: ANTHROPIC_API_KEY is used instead of a plan by `claude
+// -p` (its help: "Anthropic auth is strictly ANTHROPIC_API_KEY or
+// apiKeyHelper"); another provider chosen (Bedrock, Vertex, Foundry), a
+// token of a gateway (ANTHROPIC_AUTH_TOKEN) or another address
+// (ANTHROPIC_BASE_URL) is billed by rules not known here.
+func (claudeCode) KeyInEnv(env []string) (string, bool) {
+	switch {
+	case envSet(env, "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"):
+		return SignInUnknown, true
+	case envSet(env, "ANTHROPIC_API_KEY"):
+		return SignInAPIKey, true
+	}
+	return "", false
 }
 
 // claudeHome is where Claude Code keeps its settings and sessions.

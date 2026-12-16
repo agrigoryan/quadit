@@ -488,7 +488,7 @@ func signInStatus(which string) int {
 	case os.Getenv("ANTHROPIC_API_KEY") != "":
 		fmt.Println(`{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","apiKeySource":"ANTHROPIC_API_KEY"}`)
 	default:
-		fmt.Println(`{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty"}`)
+		fmt.Println(`{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","subscriptionType":"max"}`)
 	}
 	return 0
 }

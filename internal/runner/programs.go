@@ -79,7 +79,21 @@ func signedIn(ctx context.Context, p agentProgram, path string, env []string, wi
 	if !in {
 		return in, SignInUnknown, err
 	}
+	if kind, decided := p.KeyInEnv(env); decided {
+		return in, kind, err // never a subscription: a key, or not known
+	}
 	return in, p.SignInKind(out), err
+}
+
+// envSet says whether any of names is set, not empty, in env.
+func envSet(env []string, names ...string) bool {
+	for _, kv := range env {
+		name, value, _ := strings.Cut(kv, "=")
+		if value != "" && slices.Contains(names, envName(name)) {
+			return true
+		}
+	}
+	return false
 }
 
 // probeReap is how long a probe killed is waited for.
@@ -164,9 +178,17 @@ type runVars struct {
 	URL, Workspace, Token, Run string
 }
 
+// claudeKept are the CLAUDE_CODE_ variables a run keeps: the person's
+// choice of provider and its sign-in, and their own token of a plan. The
+// others are of the Claude Code session the runner may have been started
+// from (CLAUDE_CODE_ENTRYPOINT, CLAUDE_CODE_SSE_PORT, …): a run is a
+// session of its own, never a child of that one.
+var claudeKept = []string{"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+	"CLAUDE_CODE_SKIP_BEDROCK_AUTH", "CLAUDE_CODE_SKIP_VERTEX_AUTH", "CLAUDE_CODE_SKIP_FOUNDRY_AUTH", "CLAUDE_CODE_OAUTH_TOKEN"}
+
 // programEnv is the environment of a program the runner starts: the
-// runner's own, without the variables of another Claude Code session, of
-// any Quadit login, or of Electron; then the run's own (vars); and the
+// runner's own, without the variables of another Claude Code session
+// (but claudeKept), of any Quadit login, or of Electron; then the run's own (vars); and the
 // folder of this quadit binary first in PATH, so that the quadit a
 // program's shell runs is this one. Nothing else is removed: the
 // programs' own sign-in and network settings come through the
@@ -179,7 +201,7 @@ func programEnv(base []string, quadit string, vars *runVars) []string {
 		name, value, _ := strings.Cut(kv, "=")
 		upper := envName(name)
 		switch {
-		case upper == "CLAUDECODE" || strings.HasPrefix(upper, "CLAUDE_CODE_") || strings.HasPrefix(upper, "QUADIT_") || strings.HasPrefix(upper, "ELECTRON_"):
+		case upper == "CLAUDECODE" || strings.HasPrefix(upper, "CLAUDE_CODE_") && !slices.Contains(claudeKept, upper) || strings.HasPrefix(upper, "QUADIT_") || strings.HasPrefix(upper, "ELECTRON_"):
 			continue
 		case upper == "PATH" && quadit != "" && !pathSet:
 			pathSet = true
