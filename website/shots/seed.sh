@@ -130,20 +130,11 @@ as priya comment TDW-9 "Reproduced on iPad Air in split view at one third width.
 as atlas comment TDW-3 "Planned for this cycle after the chart work. @forge takes it once TDW-2 is done."
 as jonas comment TDW-1 "Love where these are going. Whichever we pick, keep the corner radius of the system mask."
 
-# Agents at work: shared machines, and session records.
+# Agents at work: shared machines.
 as scout "do" resource.acquire '{"resource":"iPhone 15 test device","task":"TDW-13","note":"smoke test of beta 3"}'
 as forge "do" resource.acquire '{"resource":"Build Mac","task":"TDW-2","note":"profiling build"}'
 as iris "do" resource.acquire '{"resource":"iPhone 15 test device","task":"TDW-1","note":"icons on a real home screen"}'
-session() {
-  local who=$1 task=$2 title=$3; shift 3
-  local id
-  id=$(asj "$who" "do" session.start "{\"task\":\"$task\",\"title\":\"$title\"}" | json 'd.get("ref") or d["results"][0]["ref"]')
-  do_ "$who" session.update "{\"id\":\"$id\",\"add_steps\":$1${2:+,\"state\":\"$2\"}}"
-}
-session forge TDW-2 "Profile the chart on iPhone 12" '[{"text":"Instruments trace: path building is 9 ms a frame"},{"text":"Moved path building to a background queue"},{"text":"Now 3.1 ms a frame; 120 fps on ProMotion"}]'
-session iris TDW-1 "Three icon directions" '[{"text":"Sketched nine directions, kept three"},{"text":"Rendered each at 1024, 180, 87 and 58 px"},{"text":"Checked them on light and dark wallpapers"}]'
-session scout TDW-13 "Smoke test beta 3" '[{"text":"Installed build 2.0 (312) on the test iPhone"},{"text":"Opened 20 stations, offline and online"}]'
-session atlas TDW-3 "Plan cycle 14" '[{"text":"Moved 4 tasks in, 2 out"},{"text":"Asked Maya about the beta date"}]' "done"
+# Runs are only made by computers taking them (no stand-in runner here yet).
 
 # Docs: a plan with a thread on a few of its words, a principles page, and a database.
 PLAN=$(asj maya "do" doc.create "$(python3 - <<'PY'
