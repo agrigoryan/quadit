@@ -136,9 +136,15 @@ type scrubber struct {
 }
 
 func newScrubber(folder string) (*scrubber, error) {
-	folder, err := filepath.Abs(folder)
-	if err != nil {
-		return nil, err
+	// A folder given with a leading / is taken as it is, on any system: a
+	// recording's paths are spelled so on macOS and Linux, and Windows
+	// would put its own drive before it.
+	if !isAbs(folder) {
+		abs, err := filepath.Abs(folder)
+		if err != nil {
+			return nil, err
+		}
+		folder = abs
 	}
 	pairs := []string{}
 	if home, err := os.UserHomeDir(); err == nil {
@@ -335,15 +341,19 @@ func (s *scrubber) id(v string) string {
 // name inside it kept; any other absolute path one of nowhere.
 func (s *scrubber) path(v string) string {
 	for _, folder := range s.folders {
-		if rest, ok := strings.CutPrefix(v, folder); ok && (rest == "" || rest[0] == '/') {
+		if rest, ok := strings.CutPrefix(v, folder); ok && (rest == "" || rest[0] == '/' || rest[0] == filepath.Separator) {
 			return "{folder}" + s.text(rest)
 		}
 	}
-	if !filepath.IsAbs(v) {
+	if !isAbs(v) {
 		return s.text(v)
 	}
 	return "/nowhere/" + shape(filepath.Base(v))
 }
+
+// isAbs reports whether a path is absolute as macOS and Linux spell it,
+// or as the system running this does.
+func isAbs(p string) bool { return strings.HasPrefix(p, "/") || filepath.IsAbs(p) }
 
 // text is a text of the program's own, kept, with its ids, the working
 // folder and the names replaced.
