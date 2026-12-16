@@ -124,16 +124,13 @@ var columnsAddedSince = map[int][]string{
 	13: {"comments quote TEXT", "comments detached_at BIGINT"},
 	21: {"projects samples TEXT"},
 	23: {"members tint INTEGER"},
-	27: {"agent_sessions program TEXT", "agent_sessions program_session TEXT", "agent_sessions machine_id TEXT", "agent_sessions machine_name TEXT",
-		"agent_sessions folder TEXT", "agent_sessions reason TEXT", "agent_sessions resets_at BIGINT", "agent_sessions item_seq BIGINT",
-		"agent_sessions items_through BIGINT", "agent_sessions accepted_at BIGINT", "agent_sessions stop_requested_at BIGINT",
-		"agent_sessions stop_requested_by UUID", "agent_sessions steps_dropped INTEGER", "comments session_id UUID",
-		"notifications addressed BOOLEAN"},
+	27: {"notifications addressed BOOLEAN"},
 	34: {"webhooks created_seq BIGINT", "rules created_seq BIGINT"},
 	35: {"epics priority INTEGER", "notifications epic_id UUID", "comments epic_id UUID", "task_links epic_id UUID"},
 	37: {"api_tokens granted_at BIGINT", "integrations hook_secret TEXT", "doc_sources set_by TEXT"},
 	38: {"integrations sync_until BIGINT", "doc_sources sync_until BIGINT"},
 	40: {"members program TEXT", "members model TEXT", "members effort TEXT", "members instructions TEXT", "api_tokens runner_id UUID"},
+	41: {"notifications asked_by UUID", "notifications run_id UUID", "comments run_id UUID", "api_tokens run_id UUID"},
 }
 
 // tablesAddedSince are the tables today's engine reads or writes on a
@@ -146,6 +143,16 @@ var tablesAddedSince = map[int][]string{
 		"runners (id UUID PRIMARY KEY, workspace_id UUID, owner_id UUID, name TEXT, machine_id TEXT, version TEXT, programs TEXT, parallel INTEGER, paused BOOLEAN, seen_at BIGINT, created_at BIGINT, removed_at BIGINT)",
 		"runner_folders (id UUID PRIMARY KEY, workspace_id UUID, runner_id UUID)",
 		"accounts (id UUID PRIMARY KEY, workspace_id UUID, runner_id UUID)",
+	},
+	// An agent's inbox item may start a run (the wake rule).
+	41: {
+		"conversations (id UUID PRIMARY KEY, workspace_id UUID, kind TEXT, task_id UUID, agent_id UUID, project_id UUID, program TEXT, native_session TEXT, " +
+			"session_state TEXT, runner_id UUID, folder_label TEXT, generation INTEGER, created_at BIGINT, updated_seq BIGINT)",
+		"runs (id UUID PRIMARY KEY, workspace_id UUID, conversation_id UUID, agent_id UUID, task_id UUID, project_id UUID, state TEXT, reason TEXT, " +
+			"cause_seq BIGINT, cause_type TEXT, by_agent BOOLEAN, asked_by UUID, continues_run UUID, generation INTEGER, runner_id UUID, account_id UUID, " +
+			"claim_id UUID, claimed_until BIGINT, attempt INTEGER, program TEXT, program_session TEXT, changes INTEGER, requested_at BIGINT, claimed_at BIGINT, " +
+			"accepted_at BIGINT, ended_at BIGINT, stop_requested_at BIGINT, stop_requested_by UUID, resets_at BIGINT, machine_name TEXT, folder_label TEXT, " +
+			"steps TEXT, steps_dropped INTEGER, summary TEXT, usage TEXT, updated_seq BIGINT)",
 	},
 }
 

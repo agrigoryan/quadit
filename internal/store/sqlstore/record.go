@@ -112,7 +112,7 @@ func metaOf(t reflect.Type) (*meta, error) {
 // id is 16 hex digits it chose itself.
 var textIDs = map[string]bool{
 	"oauth_clients.id": true, "audit_log.target_id": true, "api_tokens.client_id": true,
-	"agent_sessions.machine_id": true, "runners.machine_id": true,
+	"runners.machine_id": true,
 }
 
 // metaNamed returns the meta of a registered table, by its name.

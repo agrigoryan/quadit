@@ -1,0 +1,51 @@
+package server
+
+// What would happen if the caller addressed an agent on a task now: the
+// line a composer shows under what is being written.
+
+import (
+	"time"
+
+	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/engine"
+	"github.com/agrigoryan/quadit/internal/store"
+)
+
+func (s *Server) runOutlookRoutes() []route {
+	const w = "/api/v1/w/{ws}"
+	return []route{
+		{"GET " + w + "/tasks/{ref}/run-outlook", s.workspaceMember(s.handleRunOutlook), "What would happen now if you addressed an agent on this task: {outlook, computer, seen_at, until}. outlook is starts (on computer), queued (behind its run there), none (it may not read the task), no_asker (an agent's words outside a run start nothing), no_program, run_cap, no_progress, or why a run would wait: no_computer, no_folder, no_program, not_signed_in, offline (computer, seen_at), paused, account_held (until), busy, folder_busy.", "agent: @handle or id", "orient"},
+	}
+}
+
+// handleRunOutlook answers the outlook for the agent agent= names.
+func (s *Server) handleRunOutlook(x *c) error {
+	t, err := x.taskByRef(x.ctx(), x.r.PathValue("ref"))
+	if err != nil {
+		return err
+	}
+	agent, err := x.resolver(x.ctx()).Member("agent", x.r.URL.Query().Get("agent"))
+	if err != nil {
+		return err
+	}
+	if agent.Kind != core.KindAgent || agent.SuspendedAt != 0 {
+		return &engine.Error{Code: engine.CodeInvalid, Field: "agent", Message: "agent names an agent of this workspace"}
+	}
+	// Whom the words would be for: the caller, or in a run, its person.
+	askedBy, byAgent := x.member.UserID, x.member.Kind == core.KindAgent
+	if byAgent {
+		askedBy = ""
+		if x.actor.Run != "" {
+			var run core.Run
+			if err := x.db.Get(x.ctx(), &run, store.Eq("id", x.actor.Run)); err != nil {
+				return err
+			}
+			askedBy = run.AskedBy
+		}
+	}
+	o, err := engine.RunOutlook(x.ctx(), x.db, agent, askedBy, byAgent, t, time.Now().UnixMilli())
+	if err != nil {
+		return err
+	}
+	return x.ok(o)
+}

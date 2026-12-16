@@ -397,6 +397,7 @@ func (run *purge) tasks() error {
 		if err := run.delete(rowsOf{"decisions", store.Eq("task_id", t.ID)}, rowsOf{"comments", store.Eq("task_id", t.ID)},
 			rowsOf{"task_labels", store.Eq("task_id", t.ID)}, rowsOf{"task_relations", store.Eq("task_id", t.ID)}, rowsOf{"task_relations", store.Eq("related_task_id", t.ID)},
 			rowsOf{"task_links", store.Eq("task_id", t.ID)}, rowsOf{"watchers", store.Eq("subject_id", t.ID)}, rowsOf{"notifications", store.Eq("task_id", t.ID)},
+			rowsOf{"runs", store.Eq("task_id", t.ID)}, rowsOf{"conversations", store.Eq("task_id", t.ID)},
 			rowsOf{"refs", store.Eq("from_scope_id", t.ID)}, rowsOf{"refs", store.Eq("to_id", t.ID)}, rowsOf{"tasks", store.Eq("id", t.ID)}); err != nil {
 			return err
 		}

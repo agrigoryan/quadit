@@ -223,15 +223,9 @@ notify -user others wrong: not_found [user] member "" does not exist in this wor
 notification.read {}: invalid [ids] say which items: ids, task, or all
 notification.read -all: invalid [ids] say which items: ids, task, or all
 notification.read -all others wrong: ok
-session.start {}: ok
-session.start -title: ok
-session.update {}: invalid [id] id is required
-session.update -id: invalid [id] id is required
-session.update -id others wrong: invalid [id] id is required
-session.update -summary: ok
-session.stop {}: invalid [id] id is required
-session.stop -id: invalid [id] id is required
-session.stop -id others wrong: invalid [id] id is required
+run.stop {}: invalid [id] id is required
+run.stop -id: invalid [id] id is required
+run.stop -id others wrong: invalid [id] id is required
 task.move {}: invalid [id] a task is required: give its key (SVA-12) or id
 task.move -id: invalid [id] a task is required: give its key (SVA-12) or id
 task.move -id others wrong: invalid [id] a task is required: give its key (SVA-12) or id

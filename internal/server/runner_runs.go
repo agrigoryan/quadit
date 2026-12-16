@@ -1,0 +1,187 @@
+package server
+
+// A computer's routes for runs (/runner/claim, /runner/runs/{id}/...),
+// which it calls with its own token: it claims the next run of its
+// owner's it may take, waiting for one; it renews its claim, watches for
+// a stop, and reports the run's start, steps and end. The engine decides
+// everything (engine.ClaimRun and the reports); these routes read the
+// request and wait.
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+
+	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/engine"
+	"github.com/agrigoryan/quadit/internal/store"
+)
+
+// A claim or a watch waits at most maxRunnerWait seconds; while it waits it
+// looks again at least every runnerRecheck, for what changes without an
+// event (an account's hold running out, a computer resumed).
+const (
+	maxRunnerWait = 55
+	runnerRecheck = 15 * time.Second
+)
+
+func (s *Server) runnerRunRoutes() []route {
+	const w = "/api/v1/w/{ws}/runner"
+	return []route{
+		{"POST " + w + "/claim", s.computer(s.handleClaimRun), "Claim the oldest run of the owner's this computer may take now, waiting up to wait= seconds (at most 55) for one. Answers {claim: null} when none came, else {claim: {run: {id, attempt, claim_id, claimed_until}, token, agent: {handle, name, program, model, effort, instructions}, task: {key, title, project}, folder, asked_by, conversation: {native_session, generation, resume}, interrupted, continues_run, items: [{id, seq, type, author, text, decision}]}}. The token is the run's own, shown once; renew the claim within 45 seconds. The computer's token only.", "wait: seconds, up to 55", "computers"},
+		{"POST " + w + "/runs/{id}/renew", s.computer(s.handleRenewRun), "Hold the claim on a run for 45 seconds more: {claim_id}. Answers {claimed_until}. Refused 409 claim_lost when the run is no longer this claim's (it ended, was stopped, or the claim lapsed): drop the run. The computer's token only.", "", "computers"},
+		{"GET " + w + "/runs/{id}/watch", s.computer(s.handleWatchRun), "Wait up to wait= seconds (at most 55) for a stop to be asked or the run to end: claim_id= names the claim. Answers {state, stop}: stop is true once a person asked the run to stop. Refused 409 claim_lost when the run is no longer this claim's. The computer's token only.", "claim_id: the claim; wait: seconds, up to 55", "computers"},
+		{"POST " + w + "/runs/{id}/accept", s.computer(s.handleAcceptRun), "The program took the prompt: {id, claim_id, program_session, fresh}. id is the report's own (a UUID; sending it again is safe); program_session the program's session id; fresh true when it started afresh. The run is running. The computer's token only.", "", "computers"},
+		{"POST " + w + "/runs/{id}/steps", s.computer(s.handleRunSteps), "Add steps to a run's record: {id, claim_id, steps: [{tool, text, at}]}, at most 50 at once; the newest 200 are kept, each text cut to 300 characters. The computer's token only.", "", "computers"},
+		{"POST " + w + "/runs/{id}/end", s.computer(s.handleEndRun), "End a run: {id, claim_id, state, reason, final, session_state, resets_at}. state is done, stopped (only after a stop was asked) or failed with a reason: start_failed, program_error, idle, time_limit, interrupted, usage_limit (resets_at when the program said) or not_signed_in. final is the program's last message: for a run done, it is posted as the agent's reply. session_state lost says the program's session could not be found. The computer's token only.", "", "computers"},
+	}
+}
+
+// runnerStands is what every write of a computer's for a run checks first,
+// inside the write: computerFor (the token still the computer's live one,
+// the computer not removed, its owner still standing here).
+func (x *c) runnerStands(tx store.Tx) error {
+	_, _, err := computerFor(x.ctx(), tx, x.token, "", time.Now())
+	return err
+}
+
+// handleClaimRun claims a run, waiting for one when wait= asks. A claim
+// is looked for again whenever the workspace's feed moves, and at least
+// every runnerRecheck.
+func (s *Server) handleClaimRun(x *c) error {
+	ctx := x.ctx()
+	deadline := time.Now().Add(time.Duration(min(max(x.intParam("wait", 0), 0), maxRunnerWait)) * time.Second)
+	for {
+		seq, pokes := s.hub.Seq(x.ws.ID), s.hub.Pokes(x.ws.ID)
+		claim, err := s.eng.ClaimRun(ctx, x.ws.ID, x.runner.ID, x.runnerStands)
+		if err != nil {
+			return err
+		}
+		if claim != nil || !s.waitAWhile(ctx, x.ws.ID, seq, pokes, deadline) {
+			return x.ok(map[string]any{"claim": claim})
+		}
+	}
+}
+
+// waitAWhile waits for the workspace's feed to move past seq or a poke
+// past pokes, or runnerRecheck, or until deadline, and says whether to
+// look again: not when the deadline passed, the server is stopping or the
+// caller left.
+func (s *Server) waitAWhile(ctx context.Context, ws string, seq int64, pokes int, deadline time.Time) bool {
+	if !time.Now().Before(deadline) {
+		return false
+	}
+	until := time.Now().Add(runnerRecheck)
+	if deadline.Before(until) {
+		until = deadline
+	}
+	wctx, cancel := context.WithDeadline(ctx, until)
+	hctx, release := s.keptOpenContext(wctx)
+	s.hub.WaitSince(hctx, ws, seq, pokes)
+	release()
+	cancel()
+	select {
+	case <-s.quit:
+		return false
+	default:
+	}
+	return ctx.Err() == nil
+}
+
+// runReport is what every report on a run carries.
+type runReport struct {
+	ID      string `json:"id"`
+	ClaimID string `json:"claim_id"`
+}
+
+// report is the engine's Report for the run the path names.
+func (x *c) report(b runReport) engine.Report {
+	return engine.Report{ID: b.ID, RunID: x.r.PathValue("id"), ClaimID: b.ClaimID, RunnerID: x.runner.ID, Stands: x.runnerStands}
+}
+
+// handleRenewRun moves the claim's hold.
+func (s *Server) handleRenewRun(x *c) error {
+	var b runReport
+	if err := x.body(&b); err != nil {
+		return err
+	}
+	until, err := s.eng.RenewRun(x.ctx(), x.ws.ID, x.report(b))
+	if err != nil {
+		return err
+	}
+	return x.ok(map[string]any{"claimed_until": until})
+}
+
+// handleWatchRun answers when a stop was asked or the run ended, or when
+// wait= runs out.
+func (s *Server) handleWatchRun(x *c) error {
+	ctx := x.ctx()
+	deadline := time.Now().Add(time.Duration(min(max(x.intParam("wait", 0), 0), maxRunnerWait)) * time.Second)
+	claimID := x.r.URL.Query().Get("claim_id")
+	for {
+		seq, pokes := s.hub.Seq(x.ws.ID), s.hub.Pokes(x.ws.ID)
+		var run core.Run
+		there, err := store.Find(ctx, x.db, &run, store.Eq("id", x.r.PathValue("id")), store.Eq("runner_id", x.runner.ID))
+		if err != nil {
+			return err
+		}
+		if !there {
+			return errNotFound("run")
+		}
+		// An ended run is answered as ended to the claim that held it last;
+		// a claim that lapsed, or another's, is told it lost the run.
+		if run.ClaimID != claimID || claimID == "" {
+			return &engine.Error{Code: engine.CodeConflict, Reason: engine.ReasonClaimLost, Message: "this run is no longer this claim's; drop it"}
+		}
+		stop := run.StopRequestedAt != 0
+		if stop || !run.Open() || !s.waitAWhile(ctx, x.ws.ID, seq, pokes, deadline) {
+			return x.ok(map[string]any{"state": run.State, "stop": stop})
+		}
+	}
+}
+
+// handleAcceptRun records that the program took the prompt.
+func (s *Server) handleAcceptRun(x *c) error {
+	var b struct {
+		runReport
+		ProgramSession string `json:"program_session"`
+		Fresh          bool   `json:"fresh"`
+	}
+	if err := x.body(&b); err != nil {
+		return err
+	}
+	if err := s.eng.AcceptRun(x.ctx(), x.ws.ID, x.report(b.runReport), b.ProgramSession, b.Fresh); err != nil {
+		return err
+	}
+	return x.ok(map[string]any{"ok": true})
+}
+
+// handleRunSteps adds steps to the run's record.
+func (s *Server) handleRunSteps(x *c) error {
+	var b struct {
+		runReport
+		Steps []json.RawMessage `json:"steps"`
+	}
+	if err := x.body(&b); err != nil {
+		return err
+	}
+	if err := s.eng.RunSteps(x.ctx(), x.ws.ID, x.report(b.runReport), b.Steps); err != nil {
+		return err
+	}
+	return x.ok(map[string]any{"ok": true})
+}
+
+// handleEndRun ends the run.
+func (s *Server) handleEndRun(x *c) error {
+	var b struct {
+		runReport
+		engine.RunEnd
+	}
+	if err := x.body(&b); err != nil {
+		return err
+	}
+	if err := s.eng.EndRun(x.ctx(), x.ws.ID, x.report(b.runReport), b.RunEnd); err != nil {
+		return err
+	}
+	return x.ok(map[string]any{"ok": true})
+}

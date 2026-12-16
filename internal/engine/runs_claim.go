@@ -1,0 +1,577 @@
+// A computer claims a run, and why a requested run waits. Both ask one
+// question of a computer and a run, offer.why: what keeps this computer
+// from taking this run now. A claim takes the oldest run nothing keeps
+// it from; a read says, of the person's computers, what keeps the one
+// closest to taking it.
+
+package engine
+
+import (
+	"cmp"
+	"context"
+	"slices"
+
+	"github.com/agrigoryan/quadit/internal/auth"
+	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/store"
+)
+
+// claimCandidates is how many of a person's requested runs one claim
+// looks at, oldest first.
+const claimCandidates = 200
+
+// Claim is what a computer is given with the run it claimed: everything
+// it needs to start the agent's program for it and to report on it.
+type Claim struct {
+	Run struct {
+		ID           string `json:"id"`
+		Attempt      int    `json:"attempt"`
+		ClaimID      string `json:"claim_id"`
+		ClaimedUntil int64  `json:"claimed_until"`
+	} `json:"run"`
+	// Token is the run's own token, shown once: it acts as the agent, held
+	// to the person the run is for, until the run ends.
+	Token string `json:"token"`
+	Agent struct {
+		Handle       string `json:"handle"`
+		Name         string `json:"name"`
+		Program      string `json:"program"`
+		Model        string `json:"model"`
+		Effort       string `json:"effort"`
+		Instructions string `json:"instructions"`
+	} `json:"agent"`
+	Task struct {
+		Key     string `json:"key"`
+		Title   string `json:"title"`
+		Project string `json:"project"`
+	} `json:"task"`
+	Folder  string `json:"folder"`   // the label of the computer's folder for the task's project
+	AskedBy string `json:"asked_by"` // the handle of the person the run is for
+	// Conversation is the program's session to go on in: resume is true
+	// only when it can be resumed here, on this computer, in this folder,
+	// with this program; else the program starts afresh.
+	Conversation struct {
+		NativeSession string `json:"native_session"`
+		Generation    int    `json:"generation"`
+		Resume        bool   `json:"resume"`
+	} `json:"conversation"`
+	// Interrupted says the conversation's previous run was cut short.
+	Interrupted bool `json:"interrupted"`
+	// ContinuesRun is the run this one goes on from (after a usage limit or
+	// a missing sign-in); "" for none.
+	ContinuesRun string `json:"continues_run"`
+	// Items are what the run carries, the item that caused it first, then
+	// oldest first.
+	Items []ClaimItem `json:"items"`
+}
+
+// ClaimItem is one item a run carries: its id and feed position, its type,
+// who made it, the words a prompt quotes, and the question it is about
+// when it answers or asks one.
+type ClaimItem struct {
+	ID       string `json:"id"`
+	Seq      int64  `json:"seq"`
+	Type     string `json:"type"`
+	Author   string `json:"author"`
+	Text     string `json:"text"`
+	Decision string `json:"decision,omitempty"`
+}
+
+// ClaimRun gives computer runnerID the oldest run of its owner's that it
+// may take now, claimed (see offer.why), with a new token for it; nil when
+// there is none. stands, when given, is the route's check that the
+// computer and its credential still stand, made first inside the write.
+// The computer's seen_at moves.
+//
+// A run claimed is fixed: its owner's pending items on the conversation
+// are attached to it, and those that still ask something are handed out.
+// A run that carries nothing that still asks (and continues none) ends
+// not_started, no_longer_asked, and the next is looked at.
+func (e *Engine) ClaimRun(ctx context.Context, workspaceID, runnerID string, stands func(store.Tx) error) (*Claim, error) {
+	var claim *Claim
+	err := e.runWrite(ctx, workspaceID, "run.claim", func(c *cx) error {
+		if stands != nil {
+			if err := stands(c.tx); err != nil {
+				return err
+			}
+		}
+		var r core.Runner
+		if err := c.tx.Get(c.ctx, &r, store.Eq("id", runnerID), store.Null("removed_at")); err != nil {
+			return err
+		}
+		if _, err := c.tx.Update(c.ctx, "runners", map[string]any{"seen_at": c.at}, store.Eq("id", r.ID)); err != nil {
+			return err
+		}
+		r.SeenAt = c.at
+		if r.Paused {
+			return nil
+		}
+		offers, err := c.reads().readOffers([]core.Runner{r})
+		if err != nil || len(offers) == 0 {
+			return err
+		}
+		o := offers[0]
+		var candidates []core.Run
+		if err := c.tx.List(c.ctx, &candidates, store.Q{Where: []store.Cond{store.Eq("state", core.RunRequested), store.Eq("asked_by", r.OwnerID)},
+			Order: "requested_at,id", Limit: claimCandidates}); err != nil {
+			return err
+		}
+		looks, err := c.reads().readLooks(candidates)
+		if err != nil {
+			return err
+		}
+		for _, run := range candidates {
+			look := looks[run.ID]
+			// An agent suspended or removed since takes no run; the server's
+			// clock ends its open ones.
+			if look.agent.UserID == "" || look.agent.RemovedAt != 0 || look.agent.SuspendedAt != 0 {
+				continue
+			}
+			if o.why(run, look.agent.Program, look.conv, c.at) != "" {
+				continue
+			}
+			claimed, err := c.claim(&run, o, look)
+			if err != nil {
+				return err
+			}
+			if claimed != nil {
+				claim = claimed
+				return nil
+			}
+			// It ended carrying nothing, or someone else took it: what this
+			// computer has open may have changed.
+			if offers, err = c.reads().readOffers([]core.Runner{r}); err != nil {
+				return err
+			}
+			o = offers[0]
+		}
+		return nil
+	})
+	return claim, err
+}
+
+// look is what a claim and a read need besides the run: its agent as it
+// is now and its conversation.
+type look struct {
+	agent core.Member
+	conv  core.Conversation
+}
+
+// readLooks reads the agents and conversations of runs, by run.
+func (r runReads) readLooks(runs []core.Run) (map[string]look, error) {
+	out := map[string]look{}
+	if len(runs) == 0 {
+		return out, nil
+	}
+	var agentIDs, convIDs []string
+	for _, run := range runs {
+		agentIDs, convIDs = append(agentIDs, run.AgentID), append(convIDs, run.ConversationID)
+	}
+	var agents []core.Member
+	if err := r.db.List(r.ctx, &agents, store.Where(store.In("user_id", agentIDs))); err != nil {
+		return nil, err
+	}
+	var convs []core.Conversation
+	if err := r.db.List(r.ctx, &convs, store.Where(store.In("id", convIDs))); err != nil {
+		return nil, err
+	}
+	for _, run := range runs {
+		var l look
+		if i := slices.IndexFunc(agents, func(m core.Member) bool { return m.UserID == run.AgentID }); i >= 0 {
+			l.agent = agents[i]
+		}
+		if i := slices.IndexFunc(convs, func(cv core.Conversation) bool { return cv.ID == run.ConversationID }); i >= 0 {
+			l.conv = convs[i]
+		}
+		out[run.ID] = l
+	}
+	return out, nil
+}
+
+// claim claims run for the computer of offer o, fixes what it carries and
+// makes its token. It answers nil when the run was no longer requested, or
+// carried nothing that still asks and so ended.
+func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
+	program := l.agent.Program
+	claimID := id.New()
+	c.actor = l.agent
+	p := newPatch()
+	p.put("state", run.State, core.RunClaimed)
+	p.put("runner_id", run.RunnerID, o.runner.ID)
+	p.put("claimed_at", run.ClaimedAt, c.at)
+	// The claim's own id, its hold and the account it uses are the
+	// computer's business, not the feed's.
+	p.set["claim_id"], p.set["claimed_until"] = claimID, c.at+claimHold.Milliseconds()
+	if a := o.accounts[program].ID; a != "" {
+		p.set["account_id"] = a
+	}
+	p.put("program", run.Program, program)
+	p.put("machine_name", run.MachineName, o.runner.Name)
+	p.put("folder_label", run.FolderLabel, o.folders[run.ProjectID])
+	if moved, err := c.move(run, []string{core.RunRequested}, p); err != nil || !moved {
+		return nil, err
+	}
+
+	// What it carries: what an earlier claim of it fixed, and its person's
+	// pending items, those that still ask handed out.
+	mine, err := pending(c, l.conv, run.AskedBy)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.carry(mine, run.ID); err != nil {
+		return nil, err
+	}
+	var items []core.Notification
+	if err := c.tx.List(c.ctx, &items, store.Q{Where: []store.Cond{store.Eq("run_id", run.ID)}, Order: "seq"}); err != nil {
+		return nil, err
+	}
+	var t core.Task
+	if err := c.tx.Get(c.ctx, &t, store.Eq("id", run.TaskID)); err != nil {
+		return nil, err
+	}
+	asking, err := c.reads().stillAsking(items, t, run.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	if len(asking) == 0 && run.ContinuesRun == "" {
+		_, err := c.end(run, []string{core.RunClaimed}, ending{state: core.RunNotStarted, reason: core.RunNoLongerAsked})
+		return nil, err
+	}
+	slices.SortStableFunc(asking, func(a, b core.Notification) int {
+		return cmp.Compare(boolRank(a.Seq != run.CauseSeq), boolRank(b.Seq != run.CauseSeq))
+	})
+
+	// Its token, shown once: the one an earlier claim made was revoked when
+	// that claim lapsed.
+	if err := c.revokeRunToken(run.ID); err != nil {
+		return nil, err
+	}
+	token, prefix := auth.NewAPIToken()
+	if err := c.tx.Insert(c.ctx, core.APIToken{ID: id.New(), UserID: run.AgentID, Name: "run on " + t.Key, TokenHash: auth.Hash(token), Prefix: prefix,
+		Kind: core.TokenRun, RunID: run.ID, CreatedBy: o.runner.OwnerID, CreatedAt: c.at}); err != nil {
+		return nil, err
+	}
+
+	out := &Claim{Token: token, Folder: run.FolderLabel, ContinuesRun: run.ContinuesRun, Items: []ClaimItem{}}
+	out.Run.ID, out.Run.Attempt, out.Run.ClaimID, out.Run.ClaimedUntil = run.ID, run.Attempt, claimID, run.ClaimedUntil
+	a := l.agent
+	out.Agent.Handle, out.Agent.Name, out.Agent.Program, out.Agent.Model, out.Agent.Effort, out.Agent.Instructions =
+		"@"+a.Handle, a.Name, a.Program, a.Model, a.Effort, a.Instructions
+	var project core.Project
+	if err := c.tx.Get(c.ctx, &project, store.Eq("id", t.ProjectID)); err != nil {
+		return nil, err
+	}
+	out.Task.Key, out.Task.Title, out.Task.Project = t.Key, t.Title, project.Key
+	conv := l.conv
+	out.Conversation.NativeSession, out.Conversation.Generation = conv.NativeSession, conv.Generation
+	out.Conversation.Resume = conv.SessionState == core.SessionOK && conv.RunnerID == o.runner.ID && conv.FolderLabel == run.FolderLabel && conv.Program == program
+	var before []core.Run
+	if err := c.tx.List(c.ctx, &before, store.Q{Where: []store.Cond{store.Eq("conversation_id", conv.ID), store.In("state", core.EndedRunStates)},
+		Order: "-ended_at,id", Limit: 1}); err != nil {
+		return nil, err
+	}
+	out.Interrupted = len(before) == 1 && before[0].Reason == core.RunInterrupted
+
+	handles := []string{run.AskedBy}
+	for _, n := range asking {
+		handles = append(handles, n.ActorID)
+	}
+	var people []core.Member
+	if err := c.tx.List(c.ctx, &people, store.Where(store.In("user_id", handles))); err != nil {
+		return nil, err
+	}
+	handleOf := map[string]string{}
+	for _, m := range people {
+		handleOf[m.UserID] = "@" + m.Handle
+	}
+	out.AskedBy = handleOf[run.AskedBy]
+	for _, n := range asking {
+		item := ClaimItem{ID: n.ID, Seq: n.Seq, Type: n.Type, Author: handleOf[n.ActorID], Text: n.Snippet}
+		if n.EntityType == "decision" {
+			item.Decision = n.EntityID
+		}
+		out.Items = append(out.Items, item)
+	}
+	return out, nil
+}
+
+// boolRank orders false before true.
+func boolRank(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// offer is one computer as a claim or a read looks at it: whether it is
+// online, its folders (of the projects its owner may write in now: a
+// folder outlives the access it was added with), its accounts by program,
+// how many runs it has open and in which projects.
+type offer struct {
+	runner   core.Runner
+	online   bool
+	folders  map[string]string       // project id → the folder's label
+	accounts map[string]core.Account // program → its account here
+	open     int
+	busy     map[string]bool // projects one of its open runs works in
+}
+
+// The reasons a computer gives for not taking a run, in the order it is
+// asked them: a later one is closer to taking it. A run that continues
+// another is no business of any computer but the one its session is on.
+var waitsInOrder = []string{core.WaitsNoComputer, core.WaitsNoFolder, core.WaitsNoProgram, core.WaitsNotSignedIn, core.WaitsOffline,
+	core.WaitsPaused, core.WaitsAccountHeld, core.WaitsBusy, core.WaitsFolderBusy}
+
+// why is what keeps the computer of o from taking run, of an agent whose
+// program is program, on conversation conv, at now; "" when nothing does.
+// It is the one place that says which runs a computer takes.
+func (o offer) why(run core.Run, program string, conv core.Conversation, now int64) string {
+	signedIn, found := false, false
+	for _, p := range o.runner.Programs {
+		if p.Program == program {
+			found, signedIn = true, p.SignedIn
+		}
+	}
+	switch {
+	case run.ContinuesRun != "" && conv.RunnerID != o.runner.ID:
+		return core.WaitsNoComputer
+	case o.folders[run.ProjectID] == "":
+		return core.WaitsNoFolder
+	case !found:
+		return core.WaitsNoProgram
+	case !signedIn:
+		return core.WaitsNotSignedIn
+	case !o.online:
+		return core.WaitsOffline
+	case o.runner.Paused:
+		return core.WaitsPaused
+	case o.accounts[program].HeldUntil > now:
+		return core.WaitsAccountHeld
+	case o.open >= o.runner.Parallel:
+		return core.WaitsBusy
+	case o.busy[run.ProjectID]:
+		return core.WaitsFolderBusy
+	}
+	return ""
+}
+
+// readOffers reads what each computer offers.
+func (rd runReads) readOffers(runners []core.Runner) ([]offer, error) {
+	if len(runners) == 0 {
+		return nil, nil
+	}
+	ids, owners := make([]string, len(runners)), []string{}
+	for i, r := range runners {
+		ids[i] = r.ID
+		if !slices.Contains(owners, r.OwnerID) {
+			owners = append(owners, r.OwnerID)
+		}
+	}
+	var folders []core.RunnerFolder
+	if err := rd.db.List(rd.ctx, &folders, store.Where(store.In("runner_id", ids))); err != nil {
+		return nil, err
+	}
+	var accounts []core.Account
+	if err := rd.db.List(rd.ctx, &accounts, store.Where(store.In("runner_id", ids))); err != nil {
+		return nil, err
+	}
+	var open []core.Run
+	if err := rd.db.List(rd.ctx, &open, store.Where(store.In("runner_id", ids), store.In("state", []string{core.RunClaimed, core.RunRunning}))); err != nil {
+		return nil, err
+	}
+	var members []core.Member
+	if err := rd.db.List(rd.ctx, &members, store.Where(store.In("user_id", owners), store.Null("removed_at"), store.Null("suspended_at"))); err != nil {
+		return nil, err
+	}
+	out := make([]offer, len(runners))
+	for i, r := range runners {
+		o := offer{runner: r, online: RunnerOnline(r.SeenAt, rd.at), folders: map[string]string{}, accounts: map[string]core.Account{}, busy: map[string]bool{}}
+		owner := slices.IndexFunc(members, func(m core.Member) bool { return m.UserID == r.OwnerID })
+		for _, f := range folders {
+			if f.RunnerID == r.ID && owner >= 0 && mayWorkIn(members[owner], f.ProjectID) {
+				o.folders[f.ProjectID] = f.Label
+			}
+		}
+		for _, a := range accounts {
+			if a.RunnerID == r.ID {
+				o.accounts[a.Program] = a
+			}
+		}
+		for _, run := range open {
+			if run.RunnerID == r.ID {
+				o.open++
+				o.busy[run.ProjectID] = true
+			}
+		}
+		out[i] = o
+	}
+	return out, nil
+}
+
+// mayWorkIn reports whether a member may write in a project now: their
+// role and their membership's reach.
+func mayWorkIn(m core.Member, projectID string) bool {
+	if !m.Role.AtLeast(core.RoleMember) || m.Scope != nil && m.Scope.ReadOnly {
+		return false
+	}
+	return m.Scope.MayRead(projectID)
+}
+
+// runnerOnlineWithin is how recently a computer must have called to be
+// online. It calls far more often while it runs or waits for a run.
+const runnerOnlineWithin = 60_000 // ms
+
+// RunnerOnline reports whether a computer last seen at seenAt is online at
+// now (both ms). Every read that says so asks this.
+func RunnerOnline(seenAt, now int64) bool {
+	return seenAt != 0 && now-seenAt < runnerOnlineWithin
+}
+
+// WaitsFor is why a requested run waits: the reason (one of core.Waits*),
+// or "" when a computer will take it at its next call; the computer
+// closest to taking it, when it was last seen (offline), and until when
+// its account is held (account_held).
+type WaitsFor struct {
+	Reason   string `json:"reason"`
+	Computer string `json:"computer,omitempty"`
+	SeenAt   int64  `json:"seen_at,omitempty"`
+	Until    int64  `json:"until,omitempty"`
+}
+
+// waitsFor says, for a run of agent on conversation conv, what keeps each
+// of offers from taking it, and gives the one closest to taking it.
+func waitsFor(offers []offer, run core.Run, agent core.Member, conv core.Conversation, now int64) WaitsFor {
+	best, rank := WaitsFor{Reason: core.WaitsNoComputer}, 0
+	for _, o := range offers {
+		why := o.why(run, agent.Program, conv, now)
+		r := len(waitsInOrder)
+		if why != "" {
+			r = slices.Index(waitsInOrder, why)
+		}
+		if r <= rank && why != "" {
+			continue
+		}
+		rank, best = r, WaitsFor{Reason: why, Computer: o.runner.Name}
+		switch why {
+		case core.WaitsOffline:
+			best.SeenAt = o.runner.SeenAt
+		case core.WaitsAccountHeld:
+			best.Until = o.accounts[agent.Program].HeldUntil
+		}
+		if why == "" {
+			break
+		}
+	}
+	return best
+}
+
+// RunsWaitFor says, of each requested run given, why no computer of its
+// person's has taken it yet at now (ms), by run id. It reads the same in
+// any number of runs: a few reads in all.
+func RunsWaitFor(ctx context.Context, db store.DB, runs []core.Run, now int64) (map[string]WaitsFor, error) {
+	out := map[string]WaitsFor{}
+	var requested []core.Run
+	for _, run := range runs {
+		if run.State == core.RunRequested {
+			requested = append(requested, run)
+		}
+	}
+	if len(requested) == 0 {
+		return out, nil
+	}
+	r := runReads{ctx: ctx, db: db, at: now}
+	var owners []string
+	for _, run := range requested {
+		owners = append(owners, run.AskedBy)
+	}
+	byOwner, err := r.offersOf(owners)
+	if err != nil {
+		return nil, err
+	}
+	looks, err := r.readLooks(requested)
+	if err != nil {
+		return nil, err
+	}
+	for _, run := range requested {
+		l := looks[run.ID]
+		out[run.ID] = waitsFor(byOwner[run.AskedBy], run, l.agent, l.conv, r.at)
+	}
+	return out, nil
+}
+
+// offersOf reads the live computers of the people given, by person.
+func (r runReads) offersOf(people []string) (map[string][]offer, error) {
+	var runners []core.Runner
+	if err := r.db.List(r.ctx, &runners, store.Q{Where: []store.Cond{store.In("owner_id", people), store.Null("removed_at")}, Order: "created_at,id"}); err != nil {
+		return nil, err
+	}
+	offers, err := r.readOffers(runners)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]offer{}
+	for _, o := range offers {
+		out[o.runner.OwnerID] = append(out[o.runner.OwnerID], o)
+	}
+	return out, nil
+}
+
+// Outlook is what would happen now if a person addressed an agent on a
+// task: "starts" (on Computer), "queued" behind the conversation's open
+// run, "none" when the item would ask the agent nothing (it may not read
+// the task's project), or why it would wait or not start: no_asker for an
+// agent asking outside any run, no_program, or a reason a requested run
+// waits (WaitsFor).
+type Outlook struct {
+	Outlook  string `json:"outlook"`
+	Computer string `json:"computer,omitempty"`
+	SeenAt   int64  `json:"seen_at,omitempty"`
+	Until    int64  `json:"until,omitempty"`
+}
+
+// What an outlook says beside the reasons.
+const (
+	OutlookStarts = "starts"
+	OutlookQueued = "queued"
+	OutlookNone   = "none"
+)
+
+// RunOutlook says what would happen at now (ms) if someone addressed
+// agent on task t, for askedBy ("" for nobody: an agent outside any run),
+// an agent asking or not, by the wake rule's rows (decide) and the
+// computers of askedBy (offer.why).
+func RunOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy string, byAgent bool, t core.Task, now int64) (Outlook, error) {
+	if !agent.Scope.MayRead(t.ProjectID) || t.DeletedAt != 0 {
+		return Outlook{Outlook: OutlookNone}, nil
+	}
+	r := runReads{ctx: ctx, db: db, at: now}
+	conv := core.Conversation{TaskID: t.ID, AgentID: agent.UserID, ProjectID: t.ProjectID}
+	if _, err := store.Find(ctx, db, &conv, store.Eq("task_id", t.ID), store.Eq("agent_id", agent.UserID)); err != nil {
+		return Outlook{}, err
+	}
+	conv.ProjectID = t.ProjectID
+	reason, open := core.RunNoAsker, false
+	if askedBy != "" {
+		var err error
+		if reason, open, err = r.decide(agent, conv, askedBy, byAgent); err != nil {
+			return Outlook{}, err
+		}
+	}
+	switch {
+	case reason != "":
+		return Outlook{Outlook: reason}, nil
+	case open:
+		return Outlook{Outlook: OutlookQueued}, nil
+	}
+	byOwner, err := r.offersOf([]string{askedBy})
+	if err != nil {
+		return Outlook{}, err
+	}
+	w := waitsFor(byOwner[askedBy], core.Run{AskedBy: askedBy, AgentID: agent.UserID, ProjectID: t.ProjectID}, agent, conv, r.at)
+	o := Outlook{Outlook: w.Reason, Computer: w.Computer, SeenAt: w.SeenAt, Until: w.Until}
+	if w.Reason == "" {
+		o.Outlook = OutlookStarts
+	}
+	return o, nil
+}

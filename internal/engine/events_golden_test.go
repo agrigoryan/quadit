@@ -249,19 +249,15 @@ func eventScenario(t *testing.T, st store.Store, quiet bool) (evs []core.Event, 
 	as(artist, "decision.close", M{"id": moot, "note": "settled in the comments"})
 	do("notify", M{"user": "@artist", "task": "SVA-1", "message": "have a look"})
 	as(artist, "notification.read", M{"all": true})
-	do("session.start", M{"task": "SVA-1", "title": "Drawing"})
-	sess := do("session.start", M{"title": "Thinking"}).Ref
-	do("session.update", M{"id": sess, "add_steps": []any{"read the brief", M{"any": "form"}}})
-	do("session.update", M{"id": sess, "summary": "thought", "state": "done"})
-	// A run Quadit's runner starts for the artist: its steps are appended,
-	// it posts the program's last message, and a member asks it to stop.
-	run := as(artist, "session.start", M{"task": "SVA-1", "state": "waiting", "reason": "folder_busy", "program": "claude", "machine_id": "3f9c0a7d5e21b864",
-		"machine_name": "Studio", "folder": "~/game", "item_seq": 1, "instructions": "#1 comment"}).Ref
-	as(artist, "session.update", M{"id": run, "state": "running", "items_through": 1, "program_session": id.New(),
-		"add_steps": []M{{"tool": "Bash", "text": "Run the tests", "at": 1767603600000}}})
-	as(artist, "comment.create", M{"task": "SVA-1", "body": "It explodes now.", "session": run})
-	do("session.stop", M{"id": run})
-	as(artist, "session.update", M{"id": run, "state": "stopped", "summary": "It explodes now."})
+	// The artist's queue. Quiet changes ask no one to work: there is no
+	// run then to stop.
+	if quiet {
+		if _, err := try(Change{Type: "run.stop", Args: json.RawMessage(`{"id":"` + id.New() + `"}`)}, owner.ID); err == nil {
+			t.Fatal("a run that does not exist was stopped")
+		}
+	} else {
+		eventRuns(t, e, st, ws.ID, owner.ID, artist, do)
+	}
 	do("task.move", M{"id": "SVA-3", "project": "OPS"})
 	do("task.delete", M{"id": "SVA-2"})
 	do("task.restore", M{"id": "SVA-2"})
@@ -467,3 +463,49 @@ type openSecrets struct{}
 
 func (openSecrets) Seal(plain string) (string, error) { return plain, nil }
 func (openSecrets) Digest(plain string) string        { return "d(" + plain + ")" }
+
+// eventRuns is the scenario's part on the queue of work: the owner's
+// computer claims the artist's run the owner's words on SVA-1 asked for;
+// it starts, takes a step and ends with a reply. The owner's next words
+// make another run, which is stopped.
+func eventRuns(t *testing.T, e *Engine, st store.Store, ws, owner, artist string, do func(typ string, args any) *Result) {
+	t.Helper()
+	ctx := context.Background()
+	type M = map[string]any
+	var sva core.Project
+	if err := st.In(ws).Get(ctx, &sva, store.Eq("key", "SVA")); err != nil {
+		t.Fatal(err)
+	}
+	studio := core.Runner{ID: id.New(), WorkspaceID: ws, OwnerID: owner, Name: "Studio", Parallel: 2,
+		Programs: []core.RunnerProgram{{Program: core.ProgramClaude, SignedIn: true}}, SeenAt: e.Now(), CreatedAt: e.Now()}
+	if err := st.Write(ctx, ws, func(tx store.Tx) error {
+		if err := tx.Insert(ctx, studio); err != nil {
+			return err
+		}
+		return tx.Insert(ctx, core.RunnerFolder{ID: id.New(), WorkspaceID: ws, RunnerID: studio.ID, ProjectID: sva.ID, Label: "~/game", Mode: core.FolderInPlace, CreatedAt: e.Now()})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	claim, err := e.ClaimRun(ctx, ws, studio.ID, nil)
+	if err != nil || claim == nil {
+		t.Fatalf("claim: %v, %v", claim, err)
+	}
+	report := func() Report {
+		return Report{ID: id.New(), RunID: claim.Run.ID, ClaimID: claim.Run.ClaimID, RunnerID: studio.ID}
+	}
+	if err := e.AcceptRun(ctx, ws, report(), id.New(), false); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.RunSteps(ctx, ws, report(), []json.RawMessage{json.RawMessage(`{"tool":"Bash","text":"Run the tests","at":1767603600000}`)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.EndRun(ctx, ws, report(), RunEnd{State: core.RunDone, Final: "It explodes now."}); err != nil {
+		t.Fatal(err)
+	}
+	do("comment.create", M{"task": "SVA-1", "body": "@artist louder, please"})
+	var next core.Run
+	if err := st.In(ws).Get(ctx, &next, store.Eq("agent_id", artist), store.In("state", core.OpenRunStates)); err != nil {
+		t.Fatal(err)
+	}
+	do("run.stop", M{"id": next.ID})
+}

@@ -161,6 +161,10 @@ type batch struct {
 	now    int64
 	// installAdmin is the actor's Actor.InstallAdmin.
 	installAdmin bool
+	// run is the run whose token the actor acts with, and asker the person
+	// it is for (RunReach); nil for any other credential.
+	run   *core.Run
+	asker core.Member
 }
 
 // startBatch starts a run in tx: it checks that the actor may write to the
@@ -179,6 +183,13 @@ func (e *Engine) startBatch(ctx context.Context, tx store.Tx, actor Actor) (*bat
 	}
 	b.scope = Effective(b.member, actor)
 	b.installAdmin = actor.InstallAdmin
+	if actor.Run != "" {
+		run, asker, err := RunReach(ctx, tx, actor.Run, actor.UserID)
+		if err != nil {
+			return nil, err
+		}
+		b.run, b.asker = &run, asker
+	}
 	b.now = e.now().UnixMilli()
 	// The actor's membership is read once, here: a change in the batch that
 	// suspends the actor (closing the task a helper was made for) does not
@@ -268,6 +279,13 @@ func (b *batch) apply(ch Change) (*Result, error) {
 	if err := h.fn(c); err != nil {
 		return nil, err
 	}
+	// What a run's token changes counts on the run: a run that changed
+	// nothing is one the caps call no progress.
+	if b.run != nil && len(c.events) > 0 {
+		if _, err := b.tx.Incr(b.ctx, "runs", "changes", 1, store.Eq("id", b.run.ID)); err != nil {
+			return nil, err
+		}
+	}
 	return b.remember(c, ch, hash)
 }
 
@@ -286,11 +304,16 @@ func (b *batch) authorize(ch Change, h handler) (*cx, error) {
 	if err != nil {
 		return nil, err
 	}
+	if b.run != nil {
+		if err := holdToRun(b.asker, ch.Type, h, &scope); err != nil {
+			return nil, err
+		}
+	}
 	if scope.ReadOnly {
 		return nil, forbidden("this credential is read-only")
 	}
 	c := &cx{Resolver: b.resolver(), e: b.e, tx: b.tx, ws: b.tx.WorkspaceID(), scope: scope, installAdmin: b.installAdmin,
-		change: ch, notified: map[string]bool{}, asker: askerID, askerOK: map[string]bool{}, quiet: ch.Quiet}
+		change: ch, notified: map[string]bool{}, asker: askerID, run: b.run, quiet: ch.Quiet}
 	c.reach = &c.scope
 	if name := namedTwice(ch.Args); name != "" {
 		return nil, invalid(name, "%s names %q twice, in different cases; send each argument once", ch.Type, name)

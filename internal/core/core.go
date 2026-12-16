@@ -213,11 +213,14 @@ type APIToken struct {
 	TokenHash   string `json:"-" db:"token_hash"`
 	Prefix      string `json:"prefix" db:"prefix"`           // the start of the token, to tell it apart
 	Scopes      string `json:"scopes,omitempty" db:"scopes"` // space-separated; empty: all the member may do
-	Kind        string `json:"kind" db:"kind"`               // TokenAPI, TokenOAuth or TokenRunner
+	Kind        string `json:"kind" db:"kind"`               // TokenAPI, TokenOAuth, TokenRunner or TokenRun
 	ClientID    string `json:"client_id,omitempty" db:"client_id"`
 	// RunnerID is the computer a TokenRunner is for. Such a token's UserID
 	// is the computer's owner, which names who did what on the record.
-	RunnerID    string `json:"runner_id,omitempty" db:"runner_id,null"`
+	RunnerID string `json:"runner_id,omitempty" db:"runner_id,null"`
+	// RunID is the run a TokenRun is for. Such a token's UserID is the
+	// run's agent.
+	RunID       string `json:"run_id,omitempty" db:"run_id,null"`
 	RefreshHash string `json:"-" db:"refresh_hash,null"`
 	CreatedBy   string `json:"created_by" db:"created_by"`
 	CreatedAt   int64  `json:"created_at" db:"created_at"`
@@ -413,9 +416,9 @@ type Comment struct {
 	// brings the marker back (an undo) puts it on its words again.
 	Quote      string `json:"quote,omitempty" db:"quote,null"`
 	DetachedAt int64  `json:"detached_at,omitempty" db:"detached_at,null"`
-	// SessionID is the run whose program's final message this comment is,
-	// posted by the runner when the agent wrote nothing on the task itself.
-	SessionID  string `json:"session_id,omitempty" db:"session_id,null"`
+	// RunID is the run whose reply this comment is: its program's last
+	// message, posted by the server when the run ended done.
+	RunID      string `json:"run_id,omitempty" db:"run_id,null"`
 	CreatedAt  int64  `json:"created_at" db:"created_at"`
 	EditedAt   int64  `json:"edited_at,omitempty" db:"edited_at,null"`
 	CreatedSeq int64  `json:"created_seq" db:"created_seq"`

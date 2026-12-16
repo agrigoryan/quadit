@@ -69,6 +69,8 @@ func (s *Server) allRoutes() []route {
 		s.agentSettingsRoutes(),  // agent_settings.go
 		s.runnerRoutes(),         // runners.go
 		s.runnerAPIRoutes(),      // runner_api.go
+		s.runnerRunRoutes(),      // runner_runs.go
+		s.runOutlookRoutes(),     // run_outlook.go
 		s.openAPIRoutes(),        // openapi.go
 	)
 }
@@ -77,10 +79,12 @@ func (s *Server) allRoutes() []route {
 // pattern panic here, when the server is made.
 func (s *Server) routes() {
 	m := http.NewServeMux()
-	for _, rt := range s.allRoutes() {
+	routes := s.allRoutes()
+	for _, rt := range routes {
 		m.HandleFunc(rt.pattern, rt.handler)
 	}
 	s.mux = m
+	s.runRoutes = runTokenRoutes(routes)
 }
 
 // taskFilters are the query parameters that narrow a list of tasks, and
@@ -135,7 +139,7 @@ func (s *Server) coreRoutes() []route {
 		{"GET " + w + "/search", s.workspaceMember(s.handleSearch), "Full-text search across tasks, decisions, comments and docs.", "q: text; kind: task, comment, decision, doc; limit", "find"},
 		{"GET " + w + "/decisions", s.workspaceMember(s.handleListDecisions), "The decision log.", "state: answered (any but open), open, picked, sent_back, not_needed, all; project; q; asked; trash: true for deleted ones; limit; offset", "find"},
 		{"GET " + w + "/projects/{key}/layout", s.workspaceMember(s.handleShowProjectLayout), "A project's statuses, labels, members, epics, cycles and templates, by name, and the estimates it takes.", "", "orient"},
-		{"GET " + w + "/list/{collection}", s.workspaceMember(s.handleListCollection), "Rows of one kind as stored: members, projects, statuses, labels, epics, milestones, cycles, views, templates, preferences, resources, secrets, claims, sessions, relations, attachments, links, webhooks, deliveries, rules, integrations.", "project; task; trash: true; limit; offset", "sync"},
+		{"GET " + w + "/list/{collection}", s.workspaceMember(s.handleListCollection), "Rows of one kind as stored: members, projects, statuses, labels, epics, milestones, cycles, views, templates, preferences, resources, secrets, claims, runs, relations, attachments, links, webhooks, deliveries, rules, integrations.", "project; task; trash: true; limit; offset", "sync"},
 		// Tokens and files.
 		{"GET " + w + "/tokens", s.workspaceMember(s.handleListTokens), "API tokens one may revoke: one's own; all of them for admins.", "", "admin"},
 		{"POST " + w + "/tokens", s.workspaceMember(s.handleCreateToken), "Issue a token: {user, name, read_only, projects, expires_days}. One's own, or, by an admin, an agent's. The token is in the answer once.", "", "admin"},

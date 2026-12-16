@@ -90,4 +90,11 @@ type Notification struct {
 	// was on a task that is its own, or it asked in the thread), not heard only
 	// because it follows the task. Items from before it was kept read false.
 	Addressed bool `json:"addressed,omitempty" db:"addressed"`
+	// AskedBy is set on an agent's item that asks it to work (the wake
+	// rule, internal/engine/runs_wake.go): the person its words are for.
+	// RunID is the run it ended up attached to: the one that carried it,
+	// or one that says why nothing started. An item with AskedBy and no
+	// RunID is pending: the next run for that person carries it.
+	AskedBy string `json:"asked_by,omitempty" db:"asked_by,null"`
+	RunID   string `json:"run_id,omitempty" db:"run_id,null"`
 }

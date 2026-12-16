@@ -138,10 +138,15 @@ func runnerTokenFor(ctx context.Context, tx store.Tx, r core.Runner, madeBy stri
 	return token, tx.Insert(ctx, row)
 }
 
-// removeRunner removes computer r: its token stops working, and its
-// folders and accounts go. A computer removed already stays as it was.
+// removeRunner removes computer r: its token stops working, its open runs
+// end (one claimed goes back to the queue, one running is interrupted),
+// and its folders and accounts go. A computer removed already stays as it
+// was. The caller tells the hub once tx commits.
 func removeRunner(ctx context.Context, tx store.Tx, r core.Runner, now time.Time) error {
 	if n, err := tx.Update(ctx, "runners", map[string]any{"removed_at": now.UnixMilli()}, store.Eq("id", r.ID), store.Null("removed_at")); err != nil || n == 0 {
+		return err
+	}
+	if err := engine.EndComputerRuns(ctx, tx, r.WorkspaceID, r.ID, now); err != nil {
 		return err
 	}
 	if _, err := tx.Update(ctx, "api_tokens", map[string]any{"revoked_at": now.UnixMilli()}, store.Eq("runner_id", r.ID), store.Null("revoked_at")); err != nil {

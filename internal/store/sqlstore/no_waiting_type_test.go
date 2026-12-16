@@ -127,7 +127,7 @@ func TestUpgradeMakesWaitingStatusesStarted(t *testing.T) {
 				{"status.created", "status", `{"row":{"id":"` + blocked.ID + `","name":"Blocked","category":"waiting"}}`, `{"row":{"id":"` + blocked.ID + `","name":"Blocked","category":"started"}}`},
 				{"status.updated", "status", `{"id":"` + blocked.ID + `","changes":{"category":{"from":"started","to":"waiting"}}}`, `{"id":"` + blocked.ID + `","changes":{"category":{"from":"started","to":"started"}}}`},
 				{"status.updated", "status", `{"id":"` + blocked.ID + `","changes":{"category":{"from":"waiting","to":"done"}}}`, `{"id":"` + blocked.ID + `","changes":{"category":{"from":"started","to":"done"}}}`},
-				{"session.created", "session", `{"row":{"id":"x","state":"waiting","category":"waiting"}}`, ""},
+				{"claim.created", "claim", `{"row":{"id":"x","state":"waiting","category":"waiting"}}`, ""},
 				{"status.updated", "status", `{"changes":{"category":"waiting"}}`, ""},
 				{"status.updated", "status", `{"row":null}`, ""},
 				{"status.updated", "status", `null`, ""},

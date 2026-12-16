@@ -155,9 +155,10 @@ type Server struct {
 	sealer  *auth.Sealer   // encrypts secrets kept in the database
 	// passwords hashes and checks passwords a few at a time (auth.go).
 	passwords *auth.Passwords
-	log       *slog.Logger   // cfg.Log, with each request's id (requestlog.go)
-	mux       *http.ServeMux // the API's routes, made by routes()
-	web       http.Handler   // the web app, when built in
+	log       *slog.Logger    // cfg.Log, with each request's id (requestlog.go)
+	mux       *http.ServeMux  // the API's routes, made by routes()
+	runRoutes map[string]bool // the patterns a run's token opens (runTokenRoutes)
+	web       http.Handler    // the web app, when built in
 
 	seenMu   sync.Mutex         // guards seen
 	seen     map[string]int64   // user id + workspace id -> last time presence was written
@@ -807,6 +808,8 @@ func (s *Server) identifyByToken(ctx context.Context, x *c, header string, now i
 		return errForbidden("a computer's token works only on the computer's own routes (/runner)")
 	case !isComputers && x.forComputer:
 		return errForbidden("this is a computer's own route: send the computer's token")
+	case t.Kind == core.TokenRun && !s.runRoutes[x.r.Pattern]:
+		return errForbidden("a run's token works only on the routes an agent works on")
 	}
 	if err := s.loadAccount(ctx, x, t.UserID, "this token's account is disabled"); err != nil {
 		return err
@@ -944,6 +947,9 @@ func (s *Server) enter(ctx context.Context, x *c, ws core.Workspace) error {
 	x.actor = engine.Actor{UserID: x.user.ID, ReadOnly: slices.Contains(strings.Fields(scopes), "read"), Projects: scopeProjects(scopes),
 		InstallAdmin: x.isInstallAdmin()}
 	x.limitTo(x.actor.Projects)
+	if err := x.holdToRun(ctx); err != nil {
+		return err
+	}
 	// A computer calling is not its owner being here.
 	if !x.forComputer {
 		s.touchPresence(ctx, x, "")

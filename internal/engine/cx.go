@@ -52,8 +52,8 @@ type cx struct {
 	noNews bool
 	// asker is the member named with "for": the one this change is made for.
 	asker string
-	// askerOK remembers the tasks whose asker was already checked.
-	askerOK map[string]bool
+	// run is the run the change is made for: by its token, or its reply.
+	run *core.Run
 	// warnings are what the change did that its caller may not have meant
 	// (Result.Warnings).
 	warnings []string
@@ -162,11 +162,6 @@ func (c *cx) mayWriteIn(projectID string) error {
 func (c *cx) emit(e event) error {
 	if err := c.mayWriteIn(e.place.projectID); err != nil {
 		return err
-	}
-	if e.place.scopeType == "task" {
-		if err := c.checkAsker(e.place.scopeID); err != nil {
-			return err
-		}
 	}
 	// Every event says which rule caused it, whether it was only brought in, and which change it takes back.
 	e.data.Rule, e.data.Quiet, e.data.Undoes = c.origin, c.quiet, c.change.Undoes

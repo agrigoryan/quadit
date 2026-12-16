@@ -19,7 +19,8 @@ import (
 // one item per change and subject: callers notify the most specific reason
 // first. A quiet change (history being imported) notifies nobody, and a
 // member is not told of a task, a page or an epic of a project they may not
-// read, nor of a private page not shared with them.
+// read, nor of a private page not shared with them. An agent's item may
+// ask it to work: the wake rule decides then (wakeFor).
 func (c *cx) notify(userID, typ string, n core.Notification) error {
 	if userID == "" || (userID == c.actor.UserID && !c.selfNotify) || c.quiet || c.noNews {
 		return nil
@@ -36,9 +37,9 @@ func (c *cx) notify(userID, typ string, n core.Notification) error {
 	// epic it is about, so that a feed kept to other projects (a token made
 	// for them) leaves it out.
 	where := inWorkspace(c.ws)
+	var t core.Task
 	switch {
 	case n.TaskID != "":
-		var t core.Task
 		if err := c.tx.Get(c.ctx, &t, store.Eq("id", n.TaskID)); err != nil {
 			return err
 		}
@@ -66,17 +67,27 @@ func (c *cx) notify(userID, typ string, n core.Notification) error {
 	seq := c.tx.NextSeq()
 	n.ID, n.WorkspaceID, n.UserID, n.Seq, n.Type, n.ActorID, n.CreatedAt = id.New(), c.ws, userID, seq, typ, c.actor.UserID, c.at
 	n.Snippet = snippet(n.Snippet, 200)
+	// What the item asks of an agent is decided now, by the wake rule.
+	var start *core.Run
+	if m.Kind == core.KindAgent {
+		var err error
+		if start, err = c.wakeFor(m, &n, t); err != nil {
+			return err
+		}
+	}
 	if err := c.tx.Insert(c.ctx, n); err != nil {
 		return err
 	}
 	// Telling someone is not a write to the task or the page: the actor's
 	// own limits are not asked of it (resource.release tells the next in
 	// line, whose task may be of a project the actor does not have).
-	was := c.system
-	c.system = true
-	err := c.emit(event{seq: seq, typ: "notification.created", entity: "notification", entityID: n.ID, place: where, audience: userID, data: core.EventData{Row: n}})
-	c.system = was
-	return err
+	err := c.asEngine(func() error {
+		return c.emit(event{seq: seq, typ: "notification.created", entity: "notification", entityID: n.ID, place: where, audience: userID, data: core.EventData{Row: n}})
+	})
+	if err != nil || start == nil {
+		return err
+	}
+	return c.openRun(*start)
 }
 
 // undoWindow is how long after a change its undo still takes its news back.

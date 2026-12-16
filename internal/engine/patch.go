@@ -50,6 +50,15 @@ func (p *patch) put(col string, from, to any) {
 	p.changes[col] = core.FieldChange{From: nullIfEmpty(from), To: nullIfEmpty(to)}
 }
 
+// putRef records one change of a reference column that may be empty: one
+// cleared is written as null, as an id column holds no empty text.
+func (p *patch) putRef(col, from, to string) {
+	p.put(col, from, to)
+	if _, ok := p.set[col]; ok && to == "" {
+		p.set[col] = nil
+	}
+}
+
 // nullIfEmpty shows an unset reference as null in events.
 func nullIfEmpty(v any) any {
 	if s, ok := v.(string); ok && s == "" {

@@ -1,0 +1,505 @@
+// Runs: the queue of agents' work. An agent's inbox item that asks it to
+// work (a waking item) is for one person and ends up attached to exactly
+// one run row: the run that carried it to the agent's program, or a row
+// that says why nothing started. An item for a person with no run yet is
+// pending; the pending items are the queue, and nothing else is kept of
+// it. A conversation (one agent on one task) has at most one open run; a
+// computer of the run's person claims it, starts the program and reports.
+//
+// The parts, by what each knows:
+//
+//	runs.go         how a run moves (move, openRun), the conversation, the
+//	                pending items and whether one still asks anything
+//	                (stillAsking), and the end of a run, which starts the
+//	                next one (end, startNext)
+//	runs_wake.go    the wake rule: what an item starts, said once (decide)
+//	runs_claim.go   a computer claims a run; why a requested run waits and
+//	                what addressing an agent would do now (offer.why)
+//	runs_report.go  what a computer reports of the run it holds
+//	runs_clock.go   the server's clock: lapsed claims, stale runs, people
+//	                gone, a computer removed
+//	ch_runs.go      run.stop
+//
+// Every move of a run is one conditional write whose condition is the
+// state it expects; one that finds another state writes nothing and is
+// answered as not the caller's. Nothing here keeps state in memory: several
+// servers may share one database.
+
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/store"
+)
+
+const (
+	// claimHold is how long a claim holds without a renewal.
+	claimHold = 45 * time.Second
+	// staleRunning is how long past its claim a running run is still
+	// waited for (a laptop asleep) before it is taken as interrupted.
+	staleRunning = 10 * time.Minute
+	// attemptsMost is how many claims a run gets before it failed to start.
+	attemptsMost = 3
+	// The caps on runs an agent asks for: in capWindow, at most capOnTask
+	// on one task and capOfAgent in all.
+	capWindow  = time.Hour
+	capOnTask  = 4
+	capOfAgent = 12
+	// A usage limit holds the account until it resets, or when the program
+	// did not say, firstHold, doubling with each limit in a row, up to
+	// longestHold.
+	firstHold   = 30 * time.Minute
+	longestHold = 4 * time.Hour
+	// summaryMost is how many characters of a run's last message its row
+	// keeps as its summary.
+	summaryMost = 500
+)
+
+// FinalMost is the most of a program's last message a run's end carries,
+// in bytes; more is cut.
+const FinalMost = 64 << 10
+
+// What a run's record keeps of its steps: the newest runStepsKept, each
+// text cut to runStepText characters, at most runStepsPerReport at once.
+const (
+	runStepsKept      = 200
+	runStepsPerReport = 50
+	runStepText       = 300
+)
+
+// claimLost is the answer to a report on a run that is no longer the
+// reporting claim's: it ended, was stopped, its claim lapsed or went to
+// another computer. A computer drops the run then.
+func claimLost() *Error {
+	return &Error{Code: CodeConflict, Reason: ReasonClaimLost,
+		Message: "this run is no longer this claim's: it ended, was stopped, or its claim lapsed; drop it"}
+}
+
+// runPlace is where a run's events belong: its task, as it is now.
+func (c *cx) runPlace(run core.Run) (place, error) {
+	var t core.Task
+	there, err := store.Find(c.ctx, c.tx, &t, store.Eq("id", run.TaskID))
+	if err != nil || !there {
+		return place{scopeType: "task", scopeID: run.TaskID, projectID: run.ProjectID}, err
+	}
+	return inTask(t), nil
+}
+
+// move writes p to the run while it is in one of the states from, tells
+// the feed, and reads the run back into run. When the run is in another
+// state nothing is written and moved is false.
+func (c *cx) move(run *core.Run, from []string, p *patch) (moved bool, err error) {
+	// The event's position is the next one, taken only once the write
+	// found the run where it was expected: a move that finds nothing
+	// leaves no hole in the feed.
+	next := c.tx.Seq() + 1
+	p.set["updated_seq"] = next
+	n, err := c.tx.Update(c.ctx, "runs", p.set, store.Eq("id", run.ID), store.In("state", from))
+	if err != nil || n == 0 {
+		return false, err
+	}
+	seq := c.tx.NextSeq()
+	where, err := c.runPlace(*run)
+	if err != nil {
+		return false, err
+	}
+	data := core.EventData{ID: run.ID, Changes: p.changes}
+	if len(p.appended) > 0 {
+		data.Appended = p.appended
+	}
+	if err := c.asEngine(func() error {
+		return c.emit(event{seq: seq, typ: "run.updated", entity: "run", entityID: run.ID, place: where, data: data})
+	}); err != nil {
+		return false, err
+	}
+	return true, c.tx.Get(c.ctx, run, store.Eq("id", run.ID))
+}
+
+// asEngine runs fn with the actor's own limits set aside: what follows
+// from a change (a run made, moved or ended) is the engine's doing, not a
+// write of the actor's to the task.
+func (c *cx) asEngine(fn func() error) error {
+	was := c.system
+	c.system = true
+	err := fn()
+	c.system = was
+	return err
+}
+
+// openRun writes a new run (requested, or not_started with its reason)
+// and tells the feed.
+func (c *cx) openRun(run core.Run) error {
+	seq := c.tx.NextSeq()
+	run.UpdatedSeq = seq
+	if err := c.tx.Insert(c.ctx, run); err != nil {
+		return err
+	}
+	where, err := c.runPlace(run)
+	if err != nil {
+		return err
+	}
+	return c.asEngine(func() error {
+		return c.emit(event{seq: seq, typ: "run.created", entity: "run", entityID: run.ID, place: where, data: core.EventData{Row: run}})
+	})
+}
+
+// newRun is a run of a conversation for askedBy, caused by an item of
+// type causeType at causeSeq: requested, or with a reason not_started
+// (ended as it is made).
+func (c *cx) newRun(conv core.Conversation, askedBy string, byAgent bool, causeSeq int64, causeType, reason string) core.Run {
+	run := core.Run{ID: id.New(), WorkspaceID: c.ws, ConversationID: conv.ID, AgentID: conv.AgentID, TaskID: conv.TaskID, ProjectID: conv.ProjectID,
+		State: core.RunRequested, CauseSeq: causeSeq, CauseType: causeType, ByAgent: byAgent, AskedBy: askedBy, Attempt: 1, RequestedAt: c.at}
+	if reason != "" {
+		run.State, run.Reason, run.EndedAt = core.RunNotStarted, reason, c.at
+	}
+	return run
+}
+
+// conversation is the agent's conversation on task t, made when it has
+// none. It follows the task to another project: its next run is made
+// there.
+func (c *cx) conversation(agentID string, t core.Task) (core.Conversation, error) {
+	var conv core.Conversation
+	there, err := store.Find(c.ctx, c.tx, &conv, store.Eq("task_id", t.ID), store.Eq("agent_id", agentID))
+	if err != nil {
+		return conv, err
+	}
+	if !there {
+		conv = core.Conversation{ID: id.New(), WorkspaceID: c.ws, Kind: core.ConversationTask, TaskID: t.ID, AgentID: agentID, ProjectID: t.ProjectID,
+			SessionState: core.SessionNone, CreatedAt: c.at, UpdatedSeq: c.tx.Seq()}
+		return conv, c.tx.Insert(c.ctx, conv)
+	}
+	if conv.ProjectID != t.ProjectID {
+		conv.ProjectID = t.ProjectID
+		_, err = c.tx.Update(c.ctx, "conversations", map[string]any{"project_id": t.ProjectID, "updated_seq": c.tx.Seq()}, store.Eq("id", conv.ID))
+	}
+	return conv, err
+}
+
+// runReads is what the queue's reads need, inside a change or outside
+// one (a page's read of why a run waits): they write nothing.
+type runReads struct {
+	ctx context.Context
+	db  store.DB
+	at  int64 // now, in ms
+}
+
+// reads gives the change's transaction to the queue's reads.
+func (c *cx) reads() runReads { return runReads{ctx: c.ctx, db: c.tx, at: c.at} }
+
+// openRunOf is the conversation's open run, if it has one.
+func (r runReads) openRunOf(convID string) (core.Run, bool, error) {
+	var run core.Run
+	there, err := store.Find(r.ctx, r.db, &run, store.Eq("conversation_id", convID), store.In("state", core.OpenRunStates))
+	return run, there, err
+}
+
+// pending is the conversation's pending items, oldest first, of askedBy
+// alone when it is given.
+func pending(c *cx, conv core.Conversation, askedBy string) ([]core.Notification, error) {
+	conds := []store.Cond{store.Eq("user_id", conv.AgentID), store.Eq("task_id", conv.TaskID), store.Null("run_id"), store.NotNull("asked_by")}
+	if askedBy != "" {
+		conds = append(conds, store.Eq("asked_by", askedBy))
+	}
+	var items []core.Notification
+	err := c.tx.List(c.ctx, &items, store.Q{Where: conds, Order: "seq"})
+	return items, err
+}
+
+// carry attaches items to a run, those not attached already.
+func (c *cx) carry(items []core.Notification, runID string) error {
+	if len(items) == 0 {
+		return nil
+	}
+	ids := make([]string, len(items))
+	for i, n := range items {
+		ids[i] = n.ID
+	}
+	_, err := c.tx.Update(c.ctx, "notifications", map[string]any{"run_id": runID}, store.In("id", ids), store.Null("run_id"))
+	return err
+}
+
+// stillAsking keeps, of an agent's items on task t, those that still ask
+// something of it, read as stored now, for a run in project projectID: the
+// item is addressed to the agent and not archived, its person is still a
+// current member, the task is open, not in the trash and still in that
+// project; an assignment is still the agent's and a hand-off still waits
+// on it (a resource's turn asks nothing of the task); a comment is not in
+// the trash. It is the one place that says so: at a claim, at a run's end
+// and in the reads.
+func (r runReads) stillAsking(items []core.Notification, t core.Task, projectID string) ([]core.Notification, error) {
+	if len(items) == 0 || t.DeletedAt != 0 || t.ProjectID != projectID {
+		return nil, nil
+	}
+	var status core.Status
+	if err := r.db.Get(r.ctx, &status, store.Eq("id", t.StatusID)); err != nil {
+		return nil, err
+	}
+	if !core.OpenCategory(status.Category) {
+		return nil, nil
+	}
+	var comments, askers []string
+	for _, n := range items {
+		if n.EntityType == "comment" {
+			comments = append(comments, n.EntityID)
+		}
+		if n.AskedBy != "" && !slices.Contains(askers, n.AskedBy) {
+			askers = append(askers, n.AskedBy)
+		}
+	}
+	current, err := r.currentMembers(askers)
+	if err != nil {
+		return nil, err
+	}
+	live := map[string]bool{}
+	if len(comments) > 0 {
+		var cms []core.Comment
+		if err := r.db.List(r.ctx, &cms, store.Where(store.In("id", comments), store.Live)); err != nil {
+			return nil, err
+		}
+		for _, cm := range cms {
+			live[cm.ID] = true
+		}
+	}
+	var out []core.Notification
+	for _, n := range items {
+		switch {
+		case !n.Addressed || n.ArchivedAt != 0 || n.TaskID != t.ID || !current[n.AskedBy]:
+		case n.Type == core.NoteAssigned && t.AssigneeID != n.UserID:
+		case n.Type == core.NoteWaitingOn && (n.EntityType == "resource" || t.WaitingOnID != n.UserID):
+		case n.EntityType == "comment" && !live[n.EntityID]:
+		default:
+			out = append(out, n)
+		}
+	}
+	return out, nil
+}
+
+// currentMembers says which of the users are current members now: not
+// removed, not suspended, their account neither disabled nor gone. It is
+// the test every run's person is held to (runReach).
+func (r runReads) currentMembers(userIDs []string) (map[string]bool, error) {
+	current := map[string]bool{}
+	if len(userIDs) == 0 {
+		return current, nil
+	}
+	var members []core.Member
+	if err := r.db.List(r.ctx, &members, store.Where(store.In("user_id", userIDs), store.Null("removed_at"), store.Null("suspended_at"))); err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, m := range members {
+		ids = append(ids, m.UserID)
+	}
+	if len(ids) == 0 {
+		return current, nil
+	}
+	var users []core.User
+	if err := r.db.List(r.ctx, &users, store.Where(store.In("id", ids), store.Null("disabled_at"), store.Live)); err != nil {
+		return nil, err
+	}
+	for _, u := range users {
+		current[u.ID] = true
+	}
+	return current, nil
+}
+
+// ending is how a run ends: its state and reason, its summary, when a
+// usage limit resets, and who stopped it.
+type ending struct {
+	state, reason string
+	summary       string
+	resetsAt      int64
+	stoppedBy     string
+}
+
+// end ends a run that is in one of the states from: it writes the ending,
+// revokes the run's token, settles its items and starts what comes next
+// on its conversation. ended is false, and nothing is written, when the
+// run is in another state.
+//
+// What the run carried was attached to it when it was claimed. A run that
+// ended before its program took the prompt keeps them, except after a
+// usage limit or a missing sign-in, when they are let go to be carried by
+// the next run; a run that never was claimed takes its person's pending
+// items, as it was going to carry them (a stop settles them first:
+// runStop). A run whose program took the prompt and met a usage limit or
+// a missing sign-in goes on in a new run, on the same computer, once that
+// clears.
+func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error) {
+	wasClaimed := run.State != core.RunRequested
+	accepted := run.AcceptedAt != 0
+	p := newPatch()
+	p.put("state", run.State, e.state)
+	p.put("reason", run.Reason, e.reason)
+	p.put("ended_at", int64(0), c.at)
+	p.put("summary", run.Summary, e.summary)
+	if e.resetsAt != 0 {
+		p.put("resets_at", run.ResetsAt, e.resetsAt)
+	}
+	if e.stoppedBy != "" {
+		p.put("stop_requested_at", run.StopRequestedAt, c.at)
+		p.put("stop_requested_by", run.StopRequestedBy, e.stoppedBy)
+	}
+	if ended, err = c.move(run, from, p); err != nil || !ended {
+		return ended, err
+	}
+	if err := c.revokeRunToken(run.ID); err != nil {
+		return true, err
+	}
+	var conv core.Conversation
+	if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.ConversationID)); err != nil {
+		return true, err
+	}
+	goesOn := e.reason == core.RunUsageLimit || e.reason == core.RunNotSignedIn
+	switch {
+	case goesOn && !accepted:
+		if _, err := c.tx.Update(c.ctx, "notifications", map[string]any{"run_id": nil}, store.Eq("run_id", run.ID)); err != nil {
+			return true, err
+		}
+	case !wasClaimed:
+		mine, err := pending(c, conv, run.AskedBy)
+		if err != nil {
+			return true, err
+		}
+		if err := c.carry(mine, run.ID); err != nil {
+			return true, err
+		}
+	}
+	if goesOn && accepted {
+		next := c.newRun(conv, run.AskedBy, run.ByAgent, 0, run.CauseType, "")
+		next.ContinuesRun = run.ID
+		return true, c.openRun(next)
+	}
+	return true, c.startNext(conv, *run)
+}
+
+// revokeRunToken revokes a run's token, at once.
+func (c *cx) revokeRunToken(runID string) error {
+	_, err := c.tx.Update(c.ctx, "api_tokens", map[string]any{"revoked_at": c.at}, store.Eq("run_id", runID), store.Null("revoked_at"))
+	return err
+}
+
+// startNext starts what the conversation's pending items ask for, when its
+// run ended: the oldest item that still asks decides who the
+// next run is for, whether an agent asked, and what caused it, through the
+// wake rule's last rows (decide). An item that makes no run gets its own
+// not_started row, and the next oldest is looked at, until a run opens or
+// nothing is pending. An item that no longer asks anything (in the ended
+// run's project: a task moved since asks afresh) is settled by the run
+// that ended.
+func (c *cx) startNext(conv core.Conversation, ended core.Run) error {
+	var agent core.Member
+	present, err := store.Find(c.ctx, c.tx, &agent, store.Eq("user_id", conv.AgentID), store.Null("removed_at"), store.Null("suspended_at"))
+	if err != nil {
+		return err
+	}
+	var t core.Task
+	if err := c.tx.Get(c.ctx, &t, store.Eq("id", conv.TaskID)); err != nil {
+		return err
+	}
+	for {
+		items, err := pending(c, conv, "")
+		if err != nil || len(items) == 0 {
+			return err
+		}
+		var asking []core.Notification
+		if present {
+			if asking, err = c.reads().stillAsking(items, t, ended.ProjectID); err != nil {
+				return err
+			}
+		}
+		settled := slices.DeleteFunc(items, func(n core.Notification) bool {
+			return slices.ContainsFunc(asking, func(a core.Notification) bool { return a.ID == n.ID })
+		})
+		if err := c.carry(settled, ended.ID); err != nil {
+			return err
+		}
+		if len(asking) == 0 {
+			return nil
+		}
+		head := asking[0]
+		byAgent, err := c.isAgent(head.ActorID)
+		if err != nil {
+			return err
+		}
+		if conv, err = c.conversation(conv.AgentID, t); err != nil {
+			return err
+		}
+		reason, open, err := c.reads().decide(agent, conv, head.AskedBy, byAgent)
+		if err != nil || open {
+			return err
+		}
+		run := c.newRun(conv, head.AskedBy, byAgent, head.Seq, head.Type, reason)
+		if err := c.openRun(run); err != nil {
+			return err
+		}
+		if reason == "" {
+			return nil
+		}
+		if err := c.carry([]core.Notification{head}, run.ID); err != nil {
+			return err
+		}
+	}
+}
+
+// cutRunes is s cut to at most n characters, an ellipsis marking the cut.
+func cutRunes(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	return string([]rune(s)[:n-1]) + "…"
+}
+
+// summaryOf is the summary a run's row keeps of its program's last
+// message.
+func summaryOf(final string) string {
+	return cutRunes(strings.TrimSpace(final), summaryMost)
+}
+
+// runStep is one step of a run as it is kept: the tool and what the
+// program said the call does, or with no tool the agent's own words on
+// the way; the text cut to runStepText characters; and when.
+func runStep(raw json.RawMessage) (json.RawMessage, *Error) {
+	var step struct {
+		Tool string `json:"tool,omitempty"`
+		Text string `json:"text,omitempty"`
+		At   int64  `json:"at,omitempty"`
+	}
+	if err := json.Unmarshal(raw, &step); err != nil || strings.TrimSpace(step.Tool+step.Text) == "" {
+		return nil, invalid("steps", "a step of a run is an object {tool, text, at}, with the tool's name, or with no tool the agent's words in text")
+	}
+	step.Text = cutRunes(step.Text, runStepText)
+	out, err := json.Marshal(step)
+	if err != nil {
+		return nil, invalid("steps", "%v", err)
+	}
+	return out, nil
+}
+
+// appendJSON adds items to the end of a JSON list kept in a row and, with
+// keep above 0, drops its oldest past keep, saying how many it dropped.
+func appendJSON(cur json.RawMessage, add []json.RawMessage, keep int) (json.RawMessage, int, error) {
+	var list []json.RawMessage
+	if len(cur) > 0 {
+		if err := json.Unmarshal(cur, &list); err != nil {
+			return nil, 0, err
+		}
+	}
+	list = append(list, add...)
+	dropped := 0
+	if keep > 0 && len(list) > keep {
+		dropped = len(list) - keep
+		list = list[dropped:]
+	}
+	all, err := json.Marshal(list)
+	return all, dropped, err
+}

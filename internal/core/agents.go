@@ -1,5 +1,5 @@
 // Wake-ups, oversight and integrations: webhooks and their deliveries,
-// rules, jobs, agent sessions, resources, integrations and secrets.
+// rules, jobs, resources, integrations and secrets.
 
 package core
 
@@ -17,35 +17,6 @@ const (
 	ClaimWaiting  = "waiting"  // in the queue for the resource
 	ClaimHolding  = "holding"  // has it, until its lease ends
 	ClaimReleased = "released" // let go of it, or its lease ran out
-)
-
-// Agent session states. waiting and running are open; every other ends the session.
-const (
-	AgentSessionWaiting    = "waiting" // a runner received it; the program has not taken the prompt yet
-	AgentSessionRunning    = "running" // working: the program took the prompt (shown "Working")
-	AgentSessionDone       = "done"
-	AgentSessionFailed     = "failed"      // Reason says why
-	AgentSessionStopped    = "stopped"     // a member asked it to stop (StopRequestedBy)
-	AgentSessionNotStarted = "not_started" // a runner received it and will not start the program for it; Reason says why
-)
-
-// Why a run waits, did not start, or failed (AgentSession.Reason).
-const (
-	// waiting
-	RunFolderBusy  = "folder_busy"  // another run works in the same folder on the machine
-	RunSessionOpen = "session_open" // its program session was written outside the runner a moment ago
-	// not_started
-	RunCapped        = "run_cap"     // an automatic-run cap was reached (G3, G11)
-	RunNoProgress    = "no_progress" // two runs in a row changed nothing on the task (G4)
-	RunOpenElsewhere = "run_open"    // another run of this agent on this task is still open, on another machine
-	// failed
-	RunStartFailed  = "start_failed"  // three attempts failed before any work (G6)
-	RunProgramError = "program_error" // it failed after it began to work
-	RunIdle         = "idle"          // no output for the idle limit, awake time (G2)
-	RunTimeLimit    = "time_limit"    // past the entry's optional wall-clock cap
-	RunInterrupted  = "interrupted"   // the runner stopped, or lost the project to another session, while it worked
-	RunUsageLimit   = "usage_limit"   // the program's usage limit (G5); ResetsAt when known
-	RunNotSignedIn  = "not_signed_in" // the program is not signed in
 )
 
 // The programs a runner starts. A third is one more constant here, one
@@ -155,38 +126,6 @@ type Job struct {
 	CreatedAt    int64           `json:"created_at" db:"created_at"`
 	DoneAt       int64           `json:"done_at,omitempty" db:"done_at,null"`
 	Error        string          `json:"error,omitempty" db:"error"`
-}
-
-// AgentSession is the record of one agent run.
-type AgentSession struct {
-	ID           string          `json:"id" db:"id"`
-	WorkspaceID  string          `json:"-" db:"workspace_id"`
-	AgentID      string          `json:"agent_id" db:"agent_id"`
-	TaskID       string          `json:"task_id,omitempty" db:"task_id,null"`
-	Title        string          `json:"title,omitempty" db:"title"`
-	State        string          `json:"state" db:"state"` // one of the AgentSession* states
-	Summary      string          `json:"summary,omitempty" db:"summary"`
-	Instructions string          `json:"instructions,omitempty" db:"instructions"`
-	Steps        json.RawMessage `json:"steps,omitempty" db:"steps,json"`
-	Links        json.RawMessage `json:"links,omitempty" db:"links,json"`
-	StartedAt    int64           `json:"started_at" db:"started_at"`
-	EndedAt      int64           `json:"ended_at,omitempty" db:"ended_at,null"`
-	UpdatedSeq   int64           `json:"updated_seq" db:"updated_seq"`
-
-	// What a runner adds to a run it started (agent-runs-contract.md §2.1).
-	Program         string `json:"program,omitempty" db:"program"`                 // core.ProgramClaude, core.ProgramCodex; "" for a session an agent recorded itself
-	ProgramSession  string `json:"program_session,omitempty" db:"program_session"` // the program's own session id (a UUID): for display and for the line a person copies, never read back by a runner
-	MachineID       string `json:"machine_id,omitempty" db:"machine_id"`           // the runner's machine id (16 lower-case hex)
-	MachineName     string `json:"machine_name,omitempty" db:"machine_name"`       // the machine's name, as the runner said it
-	Folder          string `json:"folder,omitempty" db:"folder"`                   // the folder's display label ("~/devel/game")
-	Reason          string `json:"reason,omitempty" db:"reason"`                   // why it waits, did not start or failed: one of the core.Run* reasons
-	ResetsAt        int64  `json:"resets_at,omitempty" db:"resets_at,null"`        // usage_limit: when the program said its limit resets (ms)
-	ItemSeq         int64  `json:"item_seq,omitempty" db:"item_seq"`               // the feed position of its head item
-	ItemsThrough    int64  `json:"items_through,omitempty" db:"items_through"`     // the last item its program took; written with the move to running, 0 before
-	AcceptedAt      int64  `json:"accepted_at,omitempty" db:"accepted_at,null"`    // when the program took the prompt (set by the server with the move to running)
-	StopRequestedAt int64  `json:"stop_requested_at,omitempty" db:"stop_requested_at,null"`
-	StopRequestedBy string `json:"stop_requested_by,omitempty" db:"stop_requested_by,null"`
-	StepsDropped    int    `json:"steps_dropped,omitempty" db:"steps_dropped"` // older steps not kept (the cap)
 }
 
 // Resource is something only one member may use at a time (a device, a

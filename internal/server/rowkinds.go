@@ -248,8 +248,8 @@ func toEveryone(q store.Q) func(*viewer) store.Q { return func(*viewer) store.Q 
 // The starting copy brings the latest copyLatest notifications and agent
 // sessions the viewer may see, and the sessions of the last copySessionsFor.
 const (
-	copyLatest      = 300
-	copySessionsFor = 7 * 24 * time.Hour
+	copyLatest  = 300
+	copyRunsFor = 7 * 24 * time.Hour
 )
 
 // rowKinds are the kinds of row, in the order data/ of an export holds
@@ -301,9 +301,9 @@ var rowKinds = []rowKind{
 		listed("name").copied(toEveryone(live(""))),
 	kindOf("claims", onTask(func(cl core.ResourceClaim) string { return cl.TaskID })).
 		listed("requested_at", store.Ne("state", core.ClaimReleased)).copied(toEveryone(store.Where(store.Ne("state", core.ClaimReleased)))),
-	kindOf("sessions", onTask(func(s core.AgentSession) string { return s.TaskID })).
-		listed("-started_at,id").copied(func(*viewer) store.Q {
-		return store.Q{Where: []store.Cond{store.Gte("started_at", time.Now().Add(-copySessionsFor).UnixMilli())}, Order: "-started_at,id", Limit: copyLatest}
+	kindOf("runs", onTask(func(r core.Run) string { return r.TaskID })).
+		listed("-requested_at,id").copied(func(*viewer) store.Q {
+		return store.Q{Where: []store.Cond{store.Gte("requested_at", time.Now().Add(-copyRunsFor).UnixMilli())}, Order: "-requested_at,id", Limit: copyLatest}
 	}),
 	kindOf("notifications", rule[core.Notification](visibleNotifications)).
 		copied(func(who *viewer) store.Q {

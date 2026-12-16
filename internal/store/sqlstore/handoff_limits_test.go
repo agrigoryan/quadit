@@ -121,10 +121,6 @@ func TestUpgradeKeepsHandoffLimitsAndDropsWhatAgentsSpent(t *testing.T) {
 						t.Errorf("%s is still there", column)
 					}
 				}
-				var run core.AgentSession
-				if err := db.Get(ctx, &run, store.Eq("id", session)); err != nil || run.Title != "Drawing" || run.TaskID != limited {
-					t.Errorf("the session is %+v (%v), want it kept as it was", run, err)
-				}
 				var notes []core.Notification
 				if err := db.List(ctx, &notes, store.Q{}); err != nil {
 					t.Fatal(err)
@@ -156,7 +152,6 @@ func TestUpgradeKeepsHandoffLimitsAndDropsWhatAgentsSpent(t *testing.T) {
 					`task.created {"row":{"id":"SVA-2","title":"Paint the sky"}}`,
 					`task.updated {"changes":{"handoff_limit":{"from":0,"to":2},"title":{"from":"Boss","to":"Draw the boss"}},"id":"SVA-1"}`,
 					`member.updated {"changes":{"handoff_limit":{"from":1,"to":3}},"id":"artist"}`,
-					`session.updated {"changes":{"state":{"from":"running","to":"done"}},"id":"session"}`,
 				}
 				if strings.Join(got, "\n") != strings.Join(want, "\n") {
 					t.Errorf("the feed after the upgrade:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

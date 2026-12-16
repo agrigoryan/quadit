@@ -54,18 +54,18 @@ func (who *viewer) agentStates(ctx context.Context, tasks []core.Task, names *na
 }
 
 // agentWork is what agentStates reads once and then looks at for each
-// agent: the open tasks, the sessions that are open, and the open
-// questions. It is one run of work, made and used up
-// inside viewer.agentStates, which is why it holds a ctx.
+// agent: the open tasks, the runs under way, and the open questions. It is
+// one run of work, made and used up inside viewer.agentStates, which is
+// why it holds a ctx.
 type agentWork struct {
-	who      *viewer
-	ctx      context.Context
-	names    *nameLookup
-	now      time.Time
-	tasks    []core.Task
-	keyOf    map[string]core.Task // the same tasks, by id
-	sessions []core.AgentSession
-	asked    []core.Decision
+	who   *viewer
+	ctx   context.Context
+	names *nameLookup
+	now   time.Time
+	tasks []core.Task
+	keyOf map[string]core.Task // the same tasks, by id
+	runs  []core.Run
+	asked []core.Decision
 	// keys are the keys of the projects the agents are seen in; nil when
 	// that is the whole workspace.
 	keys map[string]bool
@@ -75,32 +75,20 @@ type agentWork struct {
 // the whole workspace).
 func (who *viewer) agentWork(ctx context.Context, tasks []core.Task, names *nameLookup, projects []string) (*agentWork, error) {
 	w := &agentWork{who: who, ctx: ctx, names: names, now: time.Now(), tasks: tasks, keyOf: map[string]core.Task{}}
-	// A session an agent recorded by hand counts as work for twelve hours at
-	// most: it may never say it ended. A run Quadit's runner has open
-	// (waiting or running) counts while it is open: the runner ends it.
-	var byHand, runs []core.AgentSession
-	if err := who.db.List(ctx, &byHand, store.Q{Where: []store.Cond{store.Eq("state", core.AgentSessionRunning), store.Eq("machine_id", ""),
-		store.Gte("started_at", w.now.Add(-12*time.Hour).UnixMilli())}}); err != nil {
+	// A run a computer has claimed or runs is work under way.
+	if err := who.db.List(ctx, &w.runs, store.Q{Where: []store.Cond{store.In("state", []string{core.RunClaimed, core.RunRunning})}}); err != nil {
 		return nil, err
 	}
-	if err := who.db.List(ctx, &runs, store.Q{Where: []store.Cond{store.In("state", []string{core.AgentSessionWaiting, core.AgentSessionRunning}),
-		store.Ne("machine_id", "")}}); err != nil {
-		return nil, err
-	}
-	w.sessions = append(byHand, runs...)
-	slices.SortFunc(w.sessions, func(a, b core.AgentSession) int {
-		return cmp.Or(cmp.Compare(b.StartedAt, a.StartedAt), cmp.Compare(a.ID, b.ID))
+	slices.SortFunc(w.runs, func(a, b core.Run) int {
+		return cmp.Or(cmp.Compare(b.ClaimedAt, a.ClaimedAt), cmp.Compare(a.ID, b.ID))
 	})
-	w.sessions = onTask(func(session core.AgentSession) string { return session.TaskID })(ctx, who, w.sessions)
+	w.runs = onTask(func(run core.Run) string { return run.TaskID })(ctx, who, w.runs)
 	if len(projects) > 0 {
 		w.keys = map[string]bool{}
 		for _, projectID := range projects {
 			w.keys[names.projects[projectID].Key] = true
 		}
-		var err error
-		if w.sessions, err = who.sessionsIn(ctx, w.sessions, projects); err != nil {
-			return nil, err
-		}
+		w.runs = keep(w.runs, func(run core.Run) bool { return slices.Contains(projects, run.ProjectID) })
 	}
 	for _, t := range tasks {
 		w.keyOf[t.ID] = t
@@ -111,28 +99,6 @@ func (who *viewer) agentWork(ctx context.Context, tasks []core.Task, names *name
 		return nil, err
 	}
 	return w, nil
-}
-
-// sessionsIn keeps the sessions on tasks of the projects.
-func (who *viewer) sessionsIn(ctx context.Context, sessions []core.AgentSession, projects []string) ([]core.AgentSession, error) {
-	var ids []string
-	for _, session := range sessions {
-		if session.TaskID != "" {
-			ids = append(ids, session.TaskID)
-		}
-	}
-	if len(ids) == 0 {
-		return nil, nil
-	}
-	tasks, err := who.db.Tasks(ctx, store.TaskFilter{IDs: ids, ProjectIDs: projects, Archived: true, Limit: maxTasksByID})
-	if err != nil {
-		return nil, err
-	}
-	inProjects := map[string]bool{}
-	for _, t := range tasks {
-		inProjects[t.ID] = true
-	}
-	return keep(sessions, func(session core.AgentSession) bool { return inProjects[session.TaskID] }), nil
 }
 
 // actsIn reports whether a last action ("comment.create SVA-12") was on a
@@ -147,8 +113,8 @@ func actsIn(action string, keys map[string]bool) bool {
 	return len(found) > 0
 }
 
-// stateOf says what one agent is doing: working (it holds a task, or runs a
-// session), has_work (something waits on it), waiting (all its open work
+// stateOf says what one agent is doing: working (it holds a task, or a run of
+// it is under way), has_work (something waits on it), waiting (all its open work
 // waits on others), or idle.
 func (w *agentWork) stateOf(m core.Member) agentState {
 	a := agentState{Handle: "@" + m.Handle, Name: m.Name, UserID: m.UserID, State: "idle", LastSeen: formatTime(m.LastSeenAt), LastDid: w.lastAction(m)}
@@ -185,12 +151,12 @@ func (w *agentWork) stateOf(m core.Member) agentState {
 		}
 	}
 
-	// A running session makes it working, on the session's task.
-	for _, session := range w.sessions {
-		if session.AgentID == m.UserID {
-			a.State, a.Doing, a.Since = "working", firstNonEmpty(session.Title, a.Doing), formatTime(session.StartedAt)
-			if t, ok := w.keyOf[session.TaskID]; ok {
-				a.Task = t.Key
+	// A run under way makes it working, on the run's task.
+	for _, run := range w.runs {
+		if run.AgentID == m.UserID {
+			a.State, a.Since = "working", formatTime(run.ClaimedAt)
+			if t, ok := w.keyOf[run.TaskID]; ok {
+				a.Task, a.Doing = t.Key, t.Title
 			}
 			break
 		}

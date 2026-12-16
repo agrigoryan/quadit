@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
@@ -270,7 +272,7 @@ func (who *viewer) taskRows(ctx context.Context, t core.Task) (map[string]any, e
 	var comments []core.Comment
 	var links []core.TaskLink
 	var watchers []core.Watcher
-	var sessions []core.AgentSession
+	var runs []core.Run
 	if err := who.db.List(ctx, &comments, store.Q{Where: []store.Cond{store.Eq("task_id", t.ID), store.Live}, Order: "created_seq"}); err != nil {
 		return nil, err
 	}
@@ -280,7 +282,12 @@ func (who *viewer) taskRows(ctx context.Context, t core.Task) (map[string]any, e
 	if err := who.db.List(ctx, &watchers, store.Where(store.Eq("subject_id", t.ID))); err != nil {
 		return nil, err
 	}
-	if err := who.db.List(ctx, &sessions, store.Q{Where: []store.Cond{store.Eq("task_id", t.ID)}, Order: "-started_at,id", Limit: 50}); err != nil {
+	if err := who.db.List(ctx, &runs, store.Q{Where: []store.Cond{store.Eq("task_id", t.ID)}, Order: "-requested_at,id", Limit: 50}); err != nil {
+		return nil, err
+	}
+	// Why each queued run waits, worked out now.
+	waits, err := engine.RunsWaitFor(ctx, who.db, runs, time.Now().UnixMilli())
+	if err != nil {
 		return nil, err
 	}
 	_, atts, err := who.attachments(ctx, store.Eq("task_id", t.ID))
@@ -317,6 +324,6 @@ func (who *viewer) taskRows(ctx context.Context, t core.Task) (map[string]any, e
 	if err := who.db.List(ctx, &incoming, store.Where(store.Eq("related_task_id", t.ID))); err != nil {
 		return nil, err
 	}
-	return map[string]any{"task": t, "comments": comments, "links": visibleLinks(ctx, who, links), "watchers": watchers, "attachments": atts, "sessions": sessions,
+	return map[string]any{"task": t, "comments": comments, "links": visibleLinks(ctx, who, links), "watchers": watchers, "attachments": atts, "runs": runs, "waits_for": waits,
 		"mentioned_in": mentioned, "mentions": who.seenMentioned(ctx, mentions), "relations": visibleRelations(ctx, who, append(outgoing, incoming...))}, nil
 }

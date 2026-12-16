@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/agrigoryan/quadit/internal/core"
-	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
@@ -47,11 +46,6 @@ type commentCreateArgs struct {
 	// no waiting_on goes back to whoever answered the last decision.
 	WaitingOn     Opt[string] `json:"waiting_on"`
 	WaitingOnNote string      `json:"waiting_on_note"`
-	// Session is the run of the actor's on the same task whose program's
-	// last message this is: Quadit's runner posts it when the agent wrote
-	// nothing on the task itself. It only informs: the @handles in it make
-	// no mentions.
-	Session string `json:"session"`
 }
 
 // commentCreate adds a comment: to a page or one of its blocks, to an
@@ -78,34 +72,9 @@ func commentCreate(c *cx, a commentCreateArgs) error {
 		return c.epicComment(cm, a)
 	}
 	if a.Doc != "" || (a.Block != "" && a.Task == "") {
-		if a.Session != "" {
-			return invalid("session", "a run's last message is posted on the run's task")
-		}
 		return c.docComment(cm, a)
 	}
 	return c.taskComment(cm, a)
-}
-
-// fromRun marks a comment as the last message of the run named, which must
-// be a run Quadit's runner started for the actor on the comment's task t.
-func (c *cx) fromRun(cm *core.Comment, run string, t core.Task) error {
-	if run == "" {
-		return nil
-	}
-	refused := invalid("session", "session names a run of your own on %s", t.Key)
-	if !id.Valid(run) {
-		return refused
-	}
-	var s core.AgentSession
-	ok, err := store.Find(c.ctx, c.tx, &s, store.Eq("id", run), store.Eq("agent_id", c.actor.UserID), store.Eq("task_id", t.ID), store.Ne("machine_id", ""))
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return refused
-	}
-	cm.SessionID = s.ID
-	return nil
 }
 
 // commentKind is the kind of a new comment: the one given, or else a result
@@ -184,9 +153,6 @@ func (c *cx) taskComment(cm core.Comment, a commentCreateArgs) error {
 	if err := inThread(thread, t.ID, "", ""); err != nil {
 		return err
 	}
-	if err := c.fromRun(&cm, a.Session, t); err != nil {
-		return err
-	}
 	seq := c.tx.NextSeq()
 	cm.CreatedSeq, cm.UpdatedSeq = seq, seq
 	if err := c.tx.Insert(c.ctx, cm); err != nil {
@@ -226,6 +192,12 @@ func (c *cx) taskComment(cm core.Comment, a commentCreateArgs) error {
 	// when the comment is for it (notFor). An agent's reaches only its
 	// followers, and whom it mentions or hands the task to.
 	what := about{entity: "comment", id: cm.ID, text: cm.Body}
+	// A run's reply is for the person the run was for.
+	if cm.RunID != "" && c.run != nil {
+		if err := c.notifyTask(c.run.AskedBy, note, t, what); err != nil {
+			return err
+		}
+	}
 	if c.actor.Kind != core.KindAgent {
 		for _, with := range []string{t.AssigneeID, t.WaitingOnID} {
 			skip, err := c.notFor(with, mentioned)
@@ -306,7 +278,7 @@ func (c *cx) commentReaches(cm core.Comment, t core.Task) ([]core.Member, error)
 	if err != nil {
 		return nil, err
 	}
-	if cm.SessionID != "" {
+	if cm.RunID != "" {
 		mentioned = nil
 	}
 	for _, m := range mentioned {
@@ -599,7 +571,7 @@ func (c *cx) epicComment(cm core.Comment, a commentCreateArgs) error {
 	if a.Task != "" || a.Doc != "" {
 		return invalid("epic", "a comment is on one thing: give task, doc or epic")
 	}
-	if cm.Kind != core.CommentPlain || a.WaitingOn.Set || a.Session != "" || a.Decision != "" || a.Option != "" ||
+	if cm.Kind != core.CommentPlain || a.WaitingOn.Set || a.Decision != "" || a.Option != "" ||
 		a.Block != "" || a.Quote != "" || a.Start.Set || a.Occurrence != 0 {
 		return invalid("epic", "a comment on an epic is text and files; results, hand-offs, questions and threads on words are on tasks and pages")
 	}

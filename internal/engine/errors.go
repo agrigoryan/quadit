@@ -34,8 +34,9 @@ const (
 	// ReasonNumberTaken: the task number asked for is another task's, or
 	// was one's before it moved.
 	ReasonNumberTaken = "number_taken"
-	// ReasonRunOpen: the agent already has a run open on that task.
-	ReasonRunOpen = "run_open"
+	// ReasonClaimLost: a computer reported on a run that is no longer its
+	// claim's (it ended, was stopped, or its claim lapsed); it drops it.
+	ReasonClaimLost = "claim_lost"
 )
 
 // Error is a refusal that tells the caller how to fix the change.

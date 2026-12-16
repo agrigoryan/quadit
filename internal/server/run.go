@@ -159,6 +159,28 @@ var runners = []func(s *Server, ctx context.Context){
 	(*Server).runSchedule, // backups.go: backups and emptying the trash, on schedule
 	(*Server).runGitHub,   // github.go: GitHub integrations, on their timer
 	func(s *Server, ctx context.Context) { s.repos.Run(ctx) }, // package reposync: repository sources, on their timer
+	(*Server).runRunsClock, // below: lapsed claims and stale runs
+}
+
+// runsClockEvery is how often the server's clock looks at runs.
+const runsClockEvery = 15 * time.Second
+
+// runRunsClock is the server's clock on runs (engine.ExpireRuns), every
+// runsClockEvery, on every server: each of its steps is a conditional
+// write, so servers sharing a database do no harm.
+func (s *Server) runRunsClock(ctx context.Context) {
+	tick := time.NewTicker(runsClockEvery)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			if err := recovered(func() error { return s.eng.ExpireRuns(ctx) }); err != nil && ctx.Err() == nil {
+				s.log.Error("the runs' clock", "err", err)
+			}
+		}
+	}
 }
 
 // jobKinds maps a kind of job to what runs it (jobs.go runs them).
