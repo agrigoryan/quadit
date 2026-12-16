@@ -53,6 +53,7 @@
 import {
   BrowserWindow,
   type IpcMainEvent,
+  type IpcMainInvokeEvent,
   ipcMain,
   Notification,
   type Session,
@@ -75,12 +76,16 @@ import type { Requests } from "@/main/requests";
 import { newServerId, type Server, type ServerStore } from "@/main/servers";
 import { FIRST_RUN_SPEAKS, type Frame, frameFor } from "@/main/window-frame";
 import {
+  BRIDGE_COMPUTER,
   BRIDGE_LISTENING,
   BRIDGE_NOTIFY,
   BRIDGE_OPEN_IN_BROWSER,
   BRIDGE_ORIGIN,
   BRIDGE_OUTCOME,
   BRIDGE_PUBLISH,
+  type ComputerAnswer,
+  type ComputerRequest,
+  computerRequestOf,
   type DesktopRequest,
   summaryOf,
   VERSION_SWITCH,
@@ -139,6 +144,8 @@ export interface WindowsSetup {
    * (quit.ts). Not let go, it stays, as a browser's page does.
    */
   letUnload(contents: WebContents): boolean;
+  /** Answers what a server's page (`page`) asks about this computer (computer.ts), for that server. */
+  computer(server: Server, page: WebContents, request: ComputerRequest): Promise<ComputerAnswer>;
 }
 
 export class ServerWindows {
@@ -184,6 +191,14 @@ export class ServerWindows {
     });
     ipcMain.on(BRIDGE_OUTCOME, (event, raw: unknown) => {
       if (this.bridgeSender(event)) setup.requests.answer(event.sender.id, raw);
+    });
+    // Answered for the server whose own page asks, whatever the page says.
+    ipcMain.handle(BRIDGE_COMPUTER, (event, raw: unknown): Promise<ComputerAnswer> | ComputerAnswer => {
+      const server = this.bridgeSender(event);
+      if (!server) return { ok: false, message: "Only a server's own page asks about this computer." };
+      const request = computerRequestOf(raw);
+      if (!request) return { ok: false, message: "The app does not understand this request." };
+      return setup.computer(server, event.sender, request);
     });
     // Asked by the preload at every page load, synchronously: the origin whose pages get the bridge in this window.
     ipcMain.on(BRIDGE_ORIGIN, (event) => {
@@ -778,7 +793,7 @@ export class ServerWindows {
   }
 
   /** The server a bridge message came from, or undefined when its sender is not that server's own page. */
-  private bridgeSender(event: Pick<IpcMainEvent, "sender" | "senderFrame">): Server | undefined {
+  private bridgeSender(event: Pick<IpcMainEvent | IpcMainInvokeEvent, "sender" | "senderFrame">): Server | undefined {
     const serverId = this.owners.get(event.sender.id);
     const server = serverId ? this.store.get(serverId) : undefined;
     const frame = event.senderFrame;

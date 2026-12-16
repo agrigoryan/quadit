@@ -6,13 +6,14 @@
 // (app-pages.ts: the server list, setup, the menu-bar panel, quick capture,
 // the find bar: find-bar.ts), the browser sign-in
 // (handoff.ts), the menu-bar icon and its number (menu-bar.ts), the menu (menu.ts), the
-// update notice (updates.ts) and the server on this computer
-// (local-server.ts), which runs while the app does. Started at login
-// (login-item.ts), it opens no window.
+// update notice (updates.ts), the server on this computer
+// (local-server.ts) and the agents on this computer (runner.ts, which the
+// server's pages ask about: computer.ts), both of which run while the app
+// does. Started at login (login-item.ts), it opens no window.
 
 import { execFile, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { userInfo } from "node:os";
+import { hostname, userInfo } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
@@ -20,6 +21,8 @@ import { app, BrowserWindow, dialog, Menu, net, powerMonitor, shell, type WebCon
 import { accountName } from "@/main/account-name";
 import { AppPages } from "@/main/app-pages";
 import { Capture } from "@/main/capture";
+import { Computer } from "@/main/computer";
+import { systemClock } from "@/main/child-process";
 import { deepLinkInArgs, parseDeepLink, SCHEME } from "@/main/deep-link";
 import { FindBars } from "@/main/find-bar";
 import { FirstRun } from "@/main/first-run";
@@ -33,6 +36,8 @@ import { MenuBar } from "@/main/menu-bar";
 import { Panel } from "@/main/panel";
 import { QuitGuard } from "@/main/quit";
 import { Requests } from "@/main/requests";
+import { Runner } from "@/main/runner";
+import { RunnerCli, runToEnd } from "@/main/runner-cli";
 import { ServerChecks } from "@/main/server-checks";
 import { ServerList } from "@/main/server-list";
 import { ServerWindows } from "@/main/server-windows";
@@ -91,6 +96,8 @@ function start() {
   // Started at login, the app opens no window: it is there for its server, its agents and its notifications.
   const showWindows = !startedAtLogin(app, process.platform, process.argv);
 
+  // Set once the person agreed to quit with agents working (or the system shuts down): the quit is not asked again.
+  let quitAgreed = false;
   // Quitting while a page uploads asks the person once (quit.ts).
   const watchingUpdates = app.isPackaged || !!process.env.QUADIT_DESKTOP_CHECK_UPDATES;
   const quitting = new QuitGuard<WebContents>({
@@ -108,6 +115,7 @@ function start() {
       return answer === 1 ? "quit" : "stay";
     },
     stayed: () => {
+      quitAgreed = false;
       windows.stayOpen();
       if (watchingUpdates) updates.start();
     },
@@ -116,15 +124,53 @@ function start() {
   const fetcher = (url: string, init?: RequestInit) => net.fetch(url, init);
   const checks = new ServerChecks(store, fetcher, (words) => void warn(words));
   const local = new LocalServer({
-    binary: localServerBinary(),
+    binary: bundledQuadit(),
     dataDir: join(dataDir, "server"),
     settings,
     spawn: (binary, args, options) => spawn(binary, args, options),
-    clock: { now: () => Date.now(), sleep: (ms) => new Promise((done) => setTimeout(done, ms)) },
+    clock: systemClock,
     fetch: fetcher,
     ports: loopbackPorts,
     env: process.env,
     shellPath: loginShellPath,
+  });
+  const cli = new RunnerCli({
+    binary: bundledQuadit(),
+    env: process.env,
+    shellPath: loginShellPath,
+    runToEnd,
+    spawn: (binary, args, options) => spawn(binary, args, options),
+  });
+  const runner = new Runner({ cli, logFile: join(dataDir, "runner.log"), settings, clock: systemClock });
+  const computer = new Computer<WebContents>({
+    cli,
+    runner,
+    settings,
+    ask: async (page, question) => {
+      const options = {
+        type: "question" as const,
+        message: question.message,
+        detail: question.detail,
+        buttons: [question.agree, "Cancel"],
+        defaultId: 0,
+        cancelId: 1,
+      };
+      const win = BrowserWindow.fromWebContents(page);
+      const { response } = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
+      return response === 0;
+    },
+    pickFolder: async (page, project) => {
+      const options = {
+        title: `The folder agents work in for ${project}`,
+        buttonLabel: "Choose",
+        properties: ["openDirectory" as const, "createDirectory" as const],
+      };
+      const win = BrowserWindow.fromWebContents(page);
+      const picked = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+      return picked.canceled ? null : (picked.filePaths[0] ?? null);
+    },
+    showLog: () => shell.showItemInFolder(join(dataDir, "runner.log")),
+    hostName: () => hostname().replace(/\.local$/, ""),
   });
   const loginItem = loginItemOf(app, process.platform, app.isPackaged);
   // Every way to start the browser sign-in (the bar, the server list, the
@@ -176,6 +222,7 @@ function start() {
     letUnload: (contents) => quitting.letGo(contents),
     isSignedIn: (serverId, fetch) =>
       serverId === list.localServer()?.id ? local.isSignedIn(fetch) : Promise.resolve(false),
+    computer: (server, page, request) => computer.handle({ origin: server.origin, name: server.name }, page, request),
   });
   const list = new ServerList(store, windows, pages, requests, {
     fetcher,
@@ -305,7 +352,18 @@ function start() {
   app.on("activate", () => {
     if (!BrowserWindow.getAllWindows().some((win) => win.isVisible())) reopen();
   });
-  app.on("before-quit", () => {
+  // Quitting with agents working asks first, once: the runs they work in end with the app.
+  powerMonitor.on("shutdown", () => (quitAgreed = true));
+  app.on("before-quit", (event) => {
+    if (!quitAgreed && runner.view().state === "serving") {
+      event.preventDefault();
+      void runner.mayQuit(askToQuit).then((quit) => {
+        if (!quit) return;
+        quitAgreed = true;
+        app.quit();
+      });
+      return;
+    }
     quitting.quitBegan();
     windows.quit();
     updates.stop();
@@ -315,14 +373,21 @@ function start() {
   // and finishes on its own (local-server.ts). Only now that the windows
   // have closed: one may still keep the app (a page's beforeunload, during
   // an upload) after before-quit, and the server must not go under it.
-  app.on("will-quit", () => local.stopWithoutWaiting());
+  // The runner is told the same: it stops its agents' programs and reports their runs on its own (runner.ts).
+  app.on("will-quit", () => {
+    local.stopWithoutWaiting();
+    runner.stopWithoutWaiting();
+  });
   // Server windows hide rather than close, so this only runs when quitting
   // or when the server list was the last window on Windows and Linux. With
-  // a server on this computer the app stays, in the menu bar or the tray,
-  // since the server runs only while the app does.
+  // a server on this computer, or agents serving here, the app stays, in
+  // the menu bar or the tray, since they run only while the app does.
   app.on("window-all-closed", () => {
-    if (process.platform !== "darwin" && !list.localServer()) app.quit();
+    const agents = runner.view().state;
+    if (process.platform !== "darwin" && !list.localServer() && agents !== "serving" && agents !== "starting")
+      app.quit();
   });
+  runner.onChange(() => pages.changed());
 
   // Asleep, a page's connections died quietly; awake, they are checked at once.
   powerMonitor.on("resume", () => windows.wake());
@@ -330,6 +395,7 @@ function start() {
   capture.applyShortcut();
   // Started before the windows are made, so that its window waits for it (whenReachable).
   if (list.localServer()) local.start();
+  runner.startWithApp();
   const shown = windows.restore({ show: showWindows });
   // At login nothing is shown; a first run owed is shown at the next start.
   if (showWindows) {
@@ -363,12 +429,12 @@ async function offerToAdd(origin: string): Promise<boolean> {
 }
 
 /**
- * The quadit the app runs as the server on this computer: the one packaged
- * in its resources (built with the web app), or null without one. Run from
- * source, QUADIT_DESKTOP_QUADIT names one (a binary `make build` made), for
- * tests and for trying it out.
+ * The quadit the app runs, as the server on this computer and as the
+ * agents' runner: the one packaged in its resources (built with the web
+ * app), or null without one. Run from source, QUADIT_DESKTOP_QUADIT names
+ * one (a binary `make build` made), for tests and for trying it out.
  */
-function localServerBinary(): string | null {
+function bundledQuadit(): string | null {
   if (!app.isPackaged) return process.env.QUADIT_DESKTOP_QUADIT || null;
   const path = packagedQuadit();
   return existsSync(path) ? path : null;
@@ -377,6 +443,19 @@ function localServerBinary(): string | null {
 /** Where the packaging puts quadit in the app's resources (electron-builder.config.cjs). */
 function packagedQuadit(): string {
   return join(process.resourcesPath, "bin", process.platform === "win32" ? "quadit.exe" : "quadit");
+}
+
+/** Whether to quit all the same, with `working` agents working on this computer. */
+function askToQuit(working: number): boolean {
+  const response = dialog.showMessageBoxSync({
+    type: "warning",
+    message: working === 1 ? "Quit and stop 1 working agent?" : `Quit and stop ${working} working agents?`,
+    detail: "Agents on this computer run only while Quadit is open. Their runs end as interrupted.",
+    buttons: ["Quit", "Cancel"],
+    defaultId: 1,
+    cancelId: 1,
+  });
+  return response === 0;
 }
 
 /** Tells the person something that went wrong or needs them, in a dialog of its own. */
