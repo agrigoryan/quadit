@@ -3,6 +3,7 @@ package runner
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -24,8 +25,9 @@ var working = []fakeagent.Step{
 
 func TestAnEndTheServerRefusesIsKeptAsideAndSaid(t *testing.T) {
 	// A done refused 400 is an ordinary refusal, not a stop: kept as it
-	// is. A run not found, or gone, keeps its end too.
-	for _, status := range []int{400, 404, 410, 422} {
+	// is. A run not found, or gone, keeps its end too, as does a 409 whose
+	// reason could not be read.
+	for _, status := range []int{400, 404, 409, 410, 422} {
 		w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
 		w.srv.refuseHard["end"] = status
 		run := w.srv.request(w.claim("SVA-12"))
@@ -40,6 +42,44 @@ func TestAnEndTheServerRefusesIsKeptAsideAndSaid(t *testing.T) {
 			t.Fatalf("%d: the end kept %+v (%v)", status, e, err)
 		}
 		_ = w.stop()
+	}
+}
+
+// A run the server no longer knows (404) while it works is stopped, and
+// its files kept aside, not deleted: only a claim_lost lets them go.
+func TestARunNotFoundWhileItWorksIsKeptAsideNotDeleted(t *testing.T) {
+	w := newWorld(t, "claude", working)
+	run := w.srv.request(w.claim("SVA-12"))
+	w.serve()
+	w.srv.waitFor(t, "the accept", func(f *fakeServer) bool { return f.runs[run].accepted != nil })
+	w.srv.set(func(f *fakeServer) { f.refuseHard["watch"] = http.StatusNotFound })
+	eventually(t, "the program stopped", func() bool { return !alive(w.starts()[0].PID) })
+	eventually(t, "kept aside", func() bool {
+		kept, _ := filepath.Glob(filepath.Join(w.dir, "refused", run+"_*", "record.json"))
+		return len(kept) == 1
+	})
+	if len(w.open()) != 0 || !strings.Contains(w.out.String(), "its files are kept in") {
+		t.Fatalf("open %v\n%s", w.open(), w.out.String())
+	}
+}
+
+// An end waiting when the server says the computer is gone is kept aside.
+func TestAnEndWaitingWhenTheComputerIsGoneIsKeptAside(t *testing.T) {
+	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
+	w.srv.awayFor["end"] = true
+	run := w.srv.request(w.claim("SVA-12"))
+	w.serve()
+	eventually(t, "the end written", func() bool {
+		ends, _ := filepath.Glob(filepath.Join(w.dir, "runs", run+"_*", "end.json"))
+		return len(ends) == 1
+	})
+	w.srv.set(func(f *fakeServer) { delete(f.awayFor, "end"); f.gone = true })
+	eventually(t, "kept aside", func() bool {
+		kept, _ := filepath.Glob(filepath.Join(w.dir, "refused", run+"_*", "end.json"))
+		return len(kept) == 1
+	})
+	if w.srv.run(run).end != nil {
+		t.Fatal("reported")
 	}
 }
 

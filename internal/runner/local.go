@@ -4,7 +4,7 @@
 //	runner.json          Setup: the server, the workspace, this computer and its token, its folders
 //	serve.lock           held by the one runner serving
 //	runs/<run>_<claim>/  a run's own files (runfiles.go)
-//	refused/             the last 20 runs whose end the server refused, for a person to look at
+//	refused/             the last 20 runs the server refused or no longer knew, kept for a person to look at
 //	logs/<run>.log       what a run's program printed; the last 20 runs' kept
 //	locks/<folder>.lock  held by the run working in a folder
 //	sessions.json        each session's file as the last run left it (the session_open check)

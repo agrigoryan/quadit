@@ -149,6 +149,10 @@ func (s *serving) endLeft(ctx context.Context, left leftRun) bool {
 	cancel()
 	if errors.Is(err, ErrNotYours) || (err == nil && w.Ended) {
 		s.computerGone(err)
+		if !plainlyGone(err) {
+			s.keepAside(k, rec.Task, fmt.Sprintf("left by an earlier start, the server no longer knows it as this computer's (%v)", err))
+			return false
+		}
 		s.say(rec.Task, "run %s left by an earlier start is no longer this computer's: dropped", k.run)
 		s.dropRun(k)
 		return false

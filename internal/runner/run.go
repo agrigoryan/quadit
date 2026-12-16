@@ -38,6 +38,7 @@ type run struct {
 	done              chan struct{} // closed once the run let go of everything
 	replaces          *run          // the claim of the run this one replaces, until it ended
 	stopOnce, lostOne sync.Once
+	lostWhy           error         // what the server said as the run was lost (nil: it ended it, or it was claimed again here)
 	wake              chan struct{} // the reports have something to send now
 
 	recMu      sync.Mutex // held while the record is written: the writes in order
@@ -490,7 +491,12 @@ func (r *run) lose(err error) {
 	if err != nil {
 		r.s.computerGone(err)
 	}
-	r.lostOne.Do(func() { close(r.lost) })
+	r.lostOne.Do(func() {
+		r.mu.Lock()
+		r.lostWhy = err
+		r.mu.Unlock()
+		close(r.lost)
+	})
 }
 
 func (r *run) stopped() bool { return closed(r.stopAsked) }
@@ -673,14 +679,22 @@ func (r *run) finish(ctx context.Context, end ending, lock *os.File) {
 		}
 		lock.Close()
 	}
+	r.mu.Lock()
+	accept, acceptSent, lostWhy := r.accept, r.acceptSent, r.lostWhy
+	r.mu.Unlock()
 	if end.lost || closed(r.lost) {
 		letGo()
-		s.dropRun(r.key)
+		switch {
+		case closed(r.lost) && !plainlyGone(lostWhy):
+			s.keepAside(r.key, c.Task.Key, "the server no longer knows it as this computer's ("+lostWhy.Error()+")")
+		case !closed(r.lost) && accept != nil && !acceptSent:
+			// Dropped here with work begun that the server never heard of.
+			s.keepAside(r.key, c.Task.Key, "it was dropped here after its program took the task on, and the server never had that")
+		default:
+			s.dropRun(r.key)
+		}
 		return
 	}
-	r.mu.Lock()
-	accept, acceptSent := r.accept, r.acceptSent
-	r.mu.Unlock()
 	e := end.end
 	e.ID = id.New()
 	e.Final = cutText(r.masked(e.Final), maxFinal)

@@ -9,6 +9,7 @@ package runner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -162,10 +163,32 @@ func (s *serving) readEnd(k runKey) (runEnd, error) {
 	return pending, nil
 }
 
+// plainlyGone is whether what the server said lets a run's files go: it
+// took the report (nil), or said the claim is lost (claim_lost). A run
+// not found or gone (404, 410), a refusal it could not be read why, or
+// the computer gone, is not plain: the files are kept aside.
+func plainlyGone(err error) bool {
+	return err == nil || (errors.Is(err, ErrNotYours) && !refused(err) && !errors.Is(err, ErrComputerGone))
+}
+
+// keepAside moves a run's files that hold what the server does not have
+// to refused/, and says so loudly; where they cannot be moved, they stay
+// and are not sent again by this runner.
+func (s *serving) keepAside(k runKey, task, why string) {
+	if err := keepRefused(s.cfg.Dir, k); err != nil {
+		s.say(task, "RUN %s: %s, and its files could not be kept aside (%v); they stay in %s", k.run, why, err, k.dir(s.cfg.Dir))
+		s.holdEnd(k) // not sent again here: the next start tries it once more
+		return
+	}
+	s.say(task, "RUN %s: %s; its files are kept in %s", k.run, why, filepath.Join(s.cfg.Dir, "refused", k.name()))
+	pruneLogs(s.cfg.Dir)
+}
+
 // sendEndOnce tries a run's end once: its accept first, when the server
 // does not have it, then the end. The run's files go once the server took
 // the end, or said its claim is lost (claim_lost); every other refusal (a
-// run not found or gone too) keeps them in refused/, said loudly. A done
+// run not found or gone, the computer gone) keeps them in refused/, said
+// loudly. A done
 // that the server answers stop_requested was ended by a stop as the
 // program finished: it is written down again stopped, under a new id, and
 // sent again. It reports whether to try again later.
@@ -178,12 +201,15 @@ func (s *serving) sendEndOnce(ctx context.Context, k runKey) bool {
 	err = s.sendEnd(sendCtx, k, &pending)
 	cancel()
 	switch {
-	case err == nil, errors.Is(err, ErrNotYours) && !refused(err):
-		s.computerGone(err)
+	case plainlyGone(err):
 		if err != nil {
 			s.say("", "run %s is no longer this computer's (%v): its end is not sent", k.run, err)
 		}
 		s.dropRun(k)
+		return false
+	case errors.Is(err, ErrComputerGone):
+		s.computerGone(err)
+		s.keepAside(k, "", fmt.Sprintf("ITS END WAS NOT SENT: the server no longer takes this computer (%v)", err))
 		return false
 	case refusedAs(err, http.StatusConflict, "stop_requested") && pending.End.State == StateDone:
 		pending.End.State, pending.End.ID = StateStopped, id.New()
@@ -195,13 +221,7 @@ func (s *serving) sendEndOnce(ctx context.Context, k runKey) bool {
 		s.say("", "run %s: a stop was asked as it ended: it ends stopped", k.run)
 		return s.sendEndOnce(ctx, k)
 	case refused(err):
-		if keepErr := keepRefused(s.cfg.Dir, k); keepErr != nil {
-			s.say("", "RUN %s: THE SERVER REFUSED ITS END (%v), and its files could not be kept aside (%v); they stay in %s",
-				k.run, err, keepErr, k.dir(s.cfg.Dir))
-			s.holdEnd(k) // not sent again here: the next start tries it once more
-			return false
-		}
-		s.say("", "RUN %s: THE SERVER REFUSED ITS END (%v); its files are kept in %s", k.run, err, filepath.Join(s.cfg.Dir, "refused", k.name()))
+		s.keepAside(k, "", fmt.Sprintf("THE SERVER REFUSED ITS END (%v)", err))
 		return false
 	}
 	if ctx.Err() == nil {
