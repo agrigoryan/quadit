@@ -288,6 +288,20 @@ func running(t *testing.T, starts []fakeagent.Record) int {
 	return n
 }
 
+// claimCycle waits for one whole claim of a computer's, asked from now on
+// and answered: what the server would hand out by then, it handed out.
+func (e *e2e) claimCycle() {
+	e.t.Helper()
+	seen := e.rs.see("/runner/claim")
+	for _, ch := range []chan struct{}{seen.entered, seen.exited} {
+		select {
+		case <-ch:
+		case <-time.After(15 * time.Second):
+			e.t.Fatal("no whole claim")
+		}
+	}
+}
+
 // touch makes a file: the barrier a program's wait_for step waits on.
 func touch(t *testing.T, path string) {
 	t.Helper()

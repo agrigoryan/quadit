@@ -52,14 +52,14 @@ func TestE2EAQuaditCallFromTheProgramIsTheAgentsAndEndsWithTheRun(t *testing.T) 
 	e.rs.assign(key, "builder")
 
 	e.rs.waitFor("the run done", func() bool { return e.rs.runOf(key).State == StateDone })
-	var call fakeagent.Record
+	var calls []fakeagent.Record
 	for _, r := range e.records() {
 		if r.Ran != nil {
-			call = r
+			calls = append(calls, r)
 		}
 	}
-	if call.Exit != 0 {
-		t.Fatalf("the call (%d): %s", call.Exit, call.Said)
+	if len(calls) != 1 || !slices.Equal(calls[0].Ran, []string{"comment", "{key}", "A comment from the run."}) || calls[0].Exit != 0 {
+		t.Fatalf("the calls: %+v", calls)
 	}
 	page := e.rs.page(key)
 	run := e.rs.runOf(key)
@@ -96,7 +96,7 @@ func TestE2EACommentWhileTheRunWorksStartsOneNextRunInItsSession(t *testing.T) {
 		runs := e.rs.page(key).Runs
 		return len(runs) == 2 && runs[0].State == StateDone && runs[1].State == StateDone
 	})
-	time.Sleep(time.Second) // no third run comes
+	e.claimCycle() // no third run comes: a whole claim since handed out none
 	page := e.rs.page(key)
 	starts := e.starts()
 	if len(page.Runs) != 2 || len(starts) != 2 || len(page.Comments) != 3 {
@@ -173,18 +173,22 @@ func TestE2EAUsageLimitEndsTheRunUntilItsResetAndTheContinuationGoesOn(t *testin
 }
 
 func TestE2ETwoRunsShareNoFolderButTwoFoldersWorkAtOnce(t *testing.T) {
-	e := newE2E(t, []string{"SVA", "GAM"}, map[string]string{"builder": "claude", "tester": "codex"})
+	e := newE2E(t, []string{"SVA", "GAM", "TOY"}, map[string]string{"builder": "claude", "tester": "codex"})
 	barrier := filepath.Join(e.root, "go")
 	e.play(waiting(barrier, "One."), waiting(barrier, "Two."), waiting(barrier, "Three."), waiting(barrier, "Four."))
-	mac := e.computer("Test Mac", "3f9c0a7d5e21b864", "SVA", "GAM")
+	// One folder under two labels (~/sva, ~/toy): the server, which keeps
+	// one run to a label, hands out both; this computer's lock keeps them
+	// apart.
+	e.folders["TOY"] = e.folders["SVA"]
+	mac := e.computer("Test Mac", "3f9c0a7d5e21b864", "SVA", "GAM", "TOY")
 	mac.serve()
-	// One folder: the second waits for the first.
-	a, b := e.rs.task("SVA", "One"), e.rs.task("SVA", "Two")
+	a, b := e.rs.task("SVA", "One"), e.rs.task("TOY", "Two")
 	e.rs.assign(a, "builder")
 	e.rs.assign(b, "tester")
-	e.rs.waitFor("one program", func() bool { return len(e.starts()) == 1 })
-	time.Sleep(3 * time.Second)
-	if n := len(e.starts()); n != 1 {
+	e.rs.waitFor("one program, the other waiting for its folder", func() bool {
+		return len(e.starts()) == 1 && strings.Contains(mac.out.String(), "waiting for the folder: run ")
+	})
+	if n := running(t, e.starts()); n != 1 {
 		t.Fatalf("%d programs in one folder at once", n)
 	}
 	touch(t, barrier)
@@ -249,7 +253,7 @@ func TestE2EATaskMovedWhileItsRunWorksIsTakenAgainOnlyWithAFolderForItsProject(t
 	if n := running(t, e.starts()); n != 0 {
 		t.Fatal("the program still runs")
 	}
-	time.Sleep(3 * time.Second) // the SVA computer has no folder for GAM
+	e.claimCycle() // the SVA computer has no folder for GAM: a whole claim since took nothing
 	runs := e.rs.page(newKey).Runs
 	if len(runs) != 2 || runs[1].State != "requested" || len(e.starts()) != 1 {
 		t.Fatalf("after the move: %+v, %d starts", runs, len(e.starts()))
