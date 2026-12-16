@@ -71,9 +71,11 @@ func TestWhyARunWaits(t *testing.T) {
 		before, after func(w *world, s *waitScene)
 		want          string
 		// offline are the computers named as offline, by their place in
-		// the scene; until, that the hold's end is said.
-		offline []int
-		until   bool
+		// the scene; until, that the hold's end is said; computer, the
+		// computer named, by its place, when it matters.
+		offline  []int
+		until    bool
+		computer *int
 	}{
 		{name: "a computer takes it", before: func(w *world, s *waitScene) { s.add(w, "SVA") }},
 		{name: "no computer", want: core.WaitsNoComputer},
@@ -151,6 +153,10 @@ func TestWhyARunWaits(t *testing.T) {
 			w.hold(r, time.Hour)
 			w.set(s.add(w, "SVA"), offline)
 		}, want: core.WaitsOffline, offline: []int{1}},
+		{name: "of two held accounts, the one freed sooner is said", before: func(w *world, s *waitScene) {
+			w.hold(s.add(w, "SVA"), 4*time.Hour)
+			w.hold(s.add(w, "SVA"), 5*time.Minute)
+		}, want: core.WaitsAccountHeld, until: true, computer: new(1)},
 		{name: "a held account comes after a paused computer", before: func(w *world, s *waitScene) {
 			w.set(s.add(w, "SVA"), map[string]any{"paused": true})
 			r := s.add(w, "SVA")
@@ -199,6 +205,16 @@ func TestWhyARunWaits(t *testing.T) {
 				}
 				if got.Reason != tc.want || !slices.Equal(names, want) || (got.Until != 0) != tc.until {
 					t.Fatalf("why it waits: %+v; want %q, offline %v, until said %v", got, tc.want, want, tc.until)
+				}
+				if tc.computer != nil {
+					named := s.computers[*tc.computer]
+					var held core.Account
+					if err := w.db().Get(w.ctx(), &held, store.Eq("runner_id", named.ID), store.Eq("program", core.ProgramClaude)); err != nil {
+						t.Fatal(err)
+					}
+					if got.Computer != named.Name || got.Until != held.HeldUntil {
+						t.Fatalf("why it waits: %+v; want %s, held until %d", got, named.Name, held.HeldUntil)
+					}
 				}
 
 				// Each of Mia's computers calls in turn, online as it calls: none

@@ -583,7 +583,9 @@ func waitsFor(offers []offer, run core.Run, l look, st standing, asking bool, no
 		if why != "" {
 			r = slices.Index(core.WaitsReasons, why)
 		}
-		if r <= rank {
+		// Of two held accounts, the one held the shorter is the closer.
+		sooner := why == core.WaitsAccountHeld && r == rank && o.accounts[l.agent.Program].HeldUntil < best.Until
+		if r < rank || r == rank && !sooner {
 			continue
 		}
 		rank, best = r, WaitsFor{Reason: why, Computer: o.runner.Name}
