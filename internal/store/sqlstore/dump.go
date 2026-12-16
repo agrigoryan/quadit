@@ -78,12 +78,21 @@ func loadArgs(m *meta, table string, row map[string]any) ([]any, error) {
 		f := &m.fields[i]
 		zero := reflect.Zero(m.table.Type.Field(f.idx).Type).Interface()
 		val, ok := row[f.col]
+		if f.json {
+			// A JSON column is NULL only when the row has no value in it:
+			// false, 0 and "" are values (a sign-in method turned off).
+			args[i] = nil
+			if ok && val != nil {
+				raw, err := json.Marshal(val)
+				if err != nil {
+					return nil, fmt.Errorf("%s.%s: %w", table, f.col, err)
+				}
+				args[i] = string(raw)
+			}
+			continue
+		}
 		if !ok || val == nil {
 			val = zero
-		}
-		if f.json {
-			args[i] = jsonArg(val)
-			continue
 		}
 		arg, err := toDB(f, reflect.ValueOf(val))
 		if err != nil {
@@ -95,17 +104,6 @@ func loadArgs(m *meta, table string, row map[string]any) ([]any, error) {
 		args[i] = arg
 	}
 	return args, nil
-}
-
-// jsonArg is the value of a JSON column from an archive row. The value came
-// through JSON, so it is written back as JSON; an empty one, or one that
-// cannot be (it was just read from JSON), is NULL.
-func jsonArg(val any) any {
-	b, err := json.Marshal(val)
-	if err != nil || string(b) == "null" || reflect.ValueOf(val).IsZero() {
-		return nil
-	}
-	return string(b)
 }
 
 // Restore runs fn in one transaction whose Loader loads an archive's rows

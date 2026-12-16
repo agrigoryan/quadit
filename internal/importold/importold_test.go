@@ -485,3 +485,72 @@ func TestWhatIsNotAnOldBackupIsRefused(t *testing.T) {
 		}
 	})
 }
+
+// TestASettingTurnedOffComesTurnedOff: password and passkey sign-in turned
+// off, and workspaces only admins make, come as they were on either
+// database: false is a value, not the absence of one.
+func TestASettingTurnedOffComesTurnedOff(t *testing.T) {
+	off := map[string]string{"auth.password": "false", "auth.passkeys": "false", "workspaces.anyone_can_create": "false"}
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		ctx := context.Background()
+		archive, sealer := oldArchive(t)
+		archive = edited(t, archive, map[string]func([]M) []M{"settings": func(rows []M) []M {
+			for name, value := range off {
+				var v any
+				json.Unmarshal([]byte(value), &v)
+				rows = append(rows, M{"name": name, "value": v, "updated_at": float64(1)})
+			}
+			return rows
+		}})
+		files, _ := blob.NewDisk(t.TempDir())
+		importInto(t, st, files, sealer, archive)
+		for name, value := range off {
+			var s core.Setting
+			if err := st.Get(ctx, &s, store.Eq("name", name)); err != nil || string(s.Value) != value {
+				t.Errorf("%s: %q, %v; want %s", name, s.Value, err, value)
+			}
+		}
+	})
+}
+
+// TestTheTablesCarriedAsTheyAreAreEqualAfterward: every row of a table
+// whose rows come as they are reads back from either database as the
+// archive holds it, JSON values of every kind included.
+func TestTheTablesCarriedAsTheyAreAreEqualAfterward(t *testing.T) {
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		ctx := context.Background()
+		archive, sealer := oldArchive(t)
+		files, _ := blob.NewDisk(t.TempDir())
+		importInto(t, st, files, sealer, archive)
+		canonical := func(row M) string {
+			raw, _ := json.Marshal(row)
+			var v any
+			json.Unmarshal(raw, &v)
+			raw, _ = json.Marshal(v)
+			return string(raw)
+		}
+		ms, _ := unpack(t, archive)
+		for _, table := range importold.AsTheyAre() {
+			var want []string
+			for _, mb := range ms {
+				if mb.name == "db/"+table+".jsonl" {
+					for _, row := range rowsIn(t, mb) {
+						want = append(want, canonical(row))
+					}
+				}
+			}
+			var got []string
+			err := st.Snapshot(ctx, func(s store.Snapshot) error {
+				return s.Dump(ctx, table, func(row map[string]any) error { got = append(got, canonical(row)); return nil })
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			slices.Sort(want)
+			slices.Sort(got)
+			if !slices.Equal(want, got) {
+				t.Errorf("%s:\narchive  %v\ndatabase %v", table, want, got)
+			}
+		}
+	})
+}

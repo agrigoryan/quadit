@@ -893,3 +893,98 @@ func TestAPageBroughtBackTakesNoAttachmentOfATaskWithTheSameId(t *testing.T) {
 		}
 	})
 }
+
+// dumpAll is every row of every table, each as JSON, sorted: what a
+// round trip through an archive must give back as it was.
+func dumpAll(t *testing.T, st store.Store) map[string][]string {
+	t.Helper()
+	out := map[string][]string{}
+	err := st.Snapshot(context.Background(), func(s store.Snapshot) error {
+		for _, tb := range store.Tables() {
+			if err := s.Dump(context.Background(), tb.Name, func(row map[string]any) error {
+				// Through JSON and back, so that JSON held as text compares
+				// by what it says, not by the order of its keys.
+				raw, err := json.Marshal(row)
+				if err != nil {
+					return err
+				}
+				var same any
+				if err := json.Unmarshal(raw, &same); err != nil {
+					return err
+				}
+				raw, err = json.Marshal(same)
+				out[tb.Name] = append(out[tb.Name], string(raw))
+				return err
+			}); err != nil {
+				return err
+			}
+			slices.Sort(out[tb.Name])
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// TestASettingTurnedOffStaysOffThroughARestore: a JSON value of false, 0
+// or "" is a value, not the absence of one. Password and passkey sign-in
+// turned off, and workspaces only admins make, stay so after a restore
+// onto either database; every other row comes back as it was.
+func TestASettingTurnedOffStaysOffThroughARestore(t *testing.T) {
+	testdb.Each(t, func(t *testing.T, src store.Store) {
+		ctx := context.Background()
+		srcFiles, _ := blob.NewDisk(t.TempDir())
+		fill(t, src, srcFiles)
+		off := map[string]string{"auth.password": "false", "auth.passkeys": "false", "workspaces.anyone_can_create": "false", "test.zero": "0", "test.empty": `""`}
+		for name, value := range off {
+			if err := src.Insert(ctx, core.Setting{Name: name, Value: json.RawMessage(value), UpdatedAt: 1}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var archive bytes.Buffer
+		if _, err := backup.Write(ctx, src, srcFiles, nil, "test", &archive); err != nil {
+			t.Fatal(err)
+		}
+		before := dumpAll(t, src)
+		testdb.Each(t, func(t *testing.T, dst store.Store) {
+			dstFiles, _ := blob.NewDisk(t.TempDir())
+			if _, err := backup.Restore(ctx, dst, dstFiles, nil, bytes.NewReader(archive.Bytes())); err != nil {
+				t.Fatal(err)
+			}
+			for name, value := range off {
+				var s core.Setting
+				if err := dst.Get(ctx, &s, store.Eq("name", name)); err != nil || string(s.Value) != value {
+					t.Errorf("%s after restore: %q, %v; want %s", name, s.Value, err, value)
+				}
+			}
+			after := dumpAll(t, dst)
+			for _, tb := range store.Tables() {
+				if tb.Name == "runs" || tb.Name == "notifications" {
+					continue // a run open at the backup comes back interrupted, its inbox item settled
+				}
+				if gone, came := differ(before[tb.Name], after[tb.Name]); gone != "" || came != "" {
+					t.Errorf("%s: before\n%s\nafter\n%s", tb.Name, gone, came)
+				}
+			}
+		})
+	})
+}
+
+// differ gives the first row of a that b lacks, and of b that a lacks.
+func differ(a, b []string) (onlyA, onlyB string) {
+	for _, r := range a {
+		if !slices.Contains(b, r) {
+			onlyA = r
+			break
+		}
+	}
+	for _, r := range b {
+		if !slices.Contains(a, r) {
+			onlyB = r
+			break
+		}
+	}
+	return onlyA, onlyB
+}
