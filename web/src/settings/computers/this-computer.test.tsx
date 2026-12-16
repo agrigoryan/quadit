@@ -64,12 +64,16 @@ function show(
   {
     paused = false,
     online = true,
+    owner = "u1",
+    admin = false,
     readOnly = false,
     kept = false,
     answer,
   }: {
     paused?: boolean;
     online?: boolean;
+    owner?: string;
+    admin?: boolean;
     readOnly?: boolean;
     kept?: boolean;
     answer?: (r: ComputerRequest) => ComputerAnswer | Promise<ComputerAnswer> | undefined;
@@ -80,12 +84,13 @@ function show(
     seq: 1,
     me: {
       user_id: "u1",
-      role: "member",
+      role: admin ? "admin" : "member",
       name: "Me",
       kind: "person",
       handle: "me",
       ...(readOnly ? { scope: { read_only: true } } : {}),
     } as Member,
+    members: [{ user_id: "u2", role: "member", name: "Lou", kind: "person", handle: "lou" }],
     user: { id: "u1" } as User,
     workspace: { id: "w", slug: "acme", name: "Acme" } as Workspace,
     projects: [
@@ -106,7 +111,7 @@ function show(
       },
     });
   const server = fakeServer();
-  server.get("/api/v1/w/acme/runners", { runners: [{ ...studio, paused, online }] });
+  server.get("/api/v1/w/acme/runners", { runners: [{ ...studio, paused, online, owner_id: owner }] });
   render(
     <MemoryRouter>
       <TooltipProvider>
@@ -477,11 +482,29 @@ describe("Agents on this computer", () => {
     expect(dialog.queryByRole("button", { name: "Remove from this computer only" })).toBeNull();
   });
 
-  it("a member who may only read sees it, and no way to change it", async () => {
+  it("a member who may only read sees it, and only turns the agents on this computer off and on", async () => {
     show(here("serving"), { readOnly: true });
     const it = await card();
     expect(await it.findByText("On")).toBeTruthy();
-    for (const name of ["Pause", "Turn off", "Change", "Choose folder", "Remove this computer"])
+    expect(it.getByRole("button", { name: "Turn off" })).toBeTruthy();
+    for (const name of ["Pause", "Change", "Choose folder", "Remove this computer"])
+      expect(it.queryByRole("button", { name })).toBeNull();
+  });
+
+  it("set up by someone else: says by whom; an admin pauses and resumes it, anyone turns it off and on; only its owner changes the rest", async () => {
+    show(here("serving"), { owner: "u2" });
+    let it = await card();
+    expect(await it.findByText("Set up by Lou.")).toBeTruthy();
+    expect(it.getByRole("button", { name: "Turn off" })).toBeTruthy();
+    for (const name of ["Pause", "Change", "Choose folder", "Remove this computer"])
+      expect(it.queryByRole("button", { name })).toBeNull();
+    vi.unstubAllGlobals();
+    document.body.innerHTML = "";
+    show(here("serving"), { owner: "u2", admin: true });
+    it = await card();
+    expect(await it.findByRole("button", { name: "Pause" })).toBeTruthy();
+    expect(it.getByRole("button", { name: "Turn off" })).toBeTruthy();
+    for (const name of ["Change", "Choose folder", "Remove this computer"])
       expect(it.queryByRole("button", { name })).toBeNull();
   });
 });

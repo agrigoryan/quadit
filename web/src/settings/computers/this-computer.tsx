@@ -6,7 +6,7 @@
 import { useState } from "react";
 import { errorMessage } from "@/data/api";
 import { useCan } from "@/data/access";
-import { useProjects } from "@/data/selectors";
+import { useMe, useMember, useProjects } from "@/data/selectors";
 import { t } from "@/lib/i18n";
 import { useChangeComputer, useComputers } from "@/settings/computers/data";
 import {
@@ -139,13 +139,21 @@ function HereCard({
       : status.state;
   const on = state === "serving" || state === "paused" || state === "starting" || state === "connecting";
   const busy = actions.pending || change.isPending;
+  // Who may do what, by the server's row for this computer: its owner all of it; an admin who is not its owner
+  // also pauses and resumes it; anyone also turns the agents here off and on, and looks at the log. Not known
+  // yet (the list not loaded, or the computer gone from it), only what is this computer's own.
+  const me = useMe();
+  const owner = useMember(onServer?.owner_id ?? "");
+  const mine = !!onServer && onServer.owner_id === me.user_id && can.write;
+  const pauses = !!onServer && can.write && (mine || can.administer);
   // What it said last, kept: nothing is offered to change until it answers.
-  const write = can.write && !kept;
+  const local = !kept;
+  const write = mine && !kept;
   const name = computer.name;
 
   const buttons = (
     <>
-      {on && (
+      {on && pauses && (
         <Button disabled={busy} onClick={() => change.mutate({ id: computer.id, paused: !paused })}>
           {t(paused ? "thisComputer.resume" : "thisComputer.pause")}
         </Button>
@@ -170,12 +178,12 @@ function HereCard({
           </Button>
         </>
       )}
-      {state === "removed" && (
+      {state === "removed" && can.write && (
         <Button variant="primary" disabled={setUp.isPending} onClick={() => setUp.mutate(name)}>
           {t("thisComputer.setUpAgain")}
         </Button>
       )}
-      {state !== "terminal" && state !== "waiting" && (
+      {mine && state !== "terminal" && state !== "waiting" && (
         <Button variant="ghost" disabled={busy} onClick={() => setRemoving(true)}>
           {t("thisComputer.remove")}
         </Button>
@@ -195,8 +203,13 @@ function HereCard({
               : t(`thisComputer.${state}`)}
         </span>
       </div>
+      {onServer && !mine && (
+        <p className="text-sm text-ink-3">
+          {t("thisComputer.setUpBy", { owner: owner?.name ?? t("computers.ownerGone") })}
+        </p>
+      )}
       {kept && <p className="text-sm text-wait">{t("thisComputer.kept")}</p>}
-      {write && <div className="flex flex-wrap gap-2">{buttons}</div>}
+      {local && <div className="flex flex-wrap gap-2">{buttons}</div>}
       {change.isError && <FormAlert>{errorMessage(change.error)}</FormAlert>}
       {setUp.isError && <FormAlert>{errorMessage(setUp.error)}</FormAlert>}
       {state !== "removed" && (

@@ -79,6 +79,7 @@ export const computerStrings = {
     "This computer runs agents for {workspace}. Move it here to run this workspace's agents instead.",
   "thisComputer.otherServer":
     "This computer runs agents for another server. Move it here to run this workspace's agents instead.",
+  "thisComputer.setUpBy": "Set up by {owner}.",
   "thisComputer.pause": "Pause",
   "thisComputer.resume": "Resume",
   "thisComputer.turnOff": "Turn off",
