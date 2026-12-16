@@ -6,6 +6,7 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -54,9 +55,18 @@ func readJoining(in io.Reader) (joining, error) {
 	if in == nil {
 		return j, errors.New("quadit runner join reads the computer on standard input: {\"computer\": ID, \"name\": NAME, \"token\": TOKEN}")
 	}
-	dec := json.NewDecoder(io.LimitReader(in, maxJoining))
+	// One byte more than the most read: what is longer is refused, never
+	// cut where the limit falls.
+	raw, err := io.ReadAll(io.LimitReader(in, maxJoining+1))
+	if err == nil && len(raw) > maxJoining {
+		return j, fmt.Errorf("standard input is longer than %d bytes: not the computer as one JSON object", maxJoining)
+	}
+	if err != nil {
+		return j, fmt.Errorf("standard input cannot be read: %w", err)
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
-	err := dec.Decode(&j)
+	err = dec.Decode(&j)
 	if err == nil && dec.Decode(&struct{}{}) != io.EOF {
 		err = errors.New("more than one JSON object")
 	}

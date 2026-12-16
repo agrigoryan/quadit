@@ -59,7 +59,11 @@ func TestJoinReadsOneComputerAndNothingElse(t *testing.T) {
 	if j, err := readJoining(strings.NewReader(ok + "\n")); err != nil || j != (joining{Computer: "c1", Name: "Desk", Token: token}) {
 		t.Fatalf("%+v %v", j, err)
 	}
-	for _, in := range []string{"", "{}", ok + ok, `{"computer":"c1","name":"Desk","token":"` + token + `","extra":1}`,
+	padded := ok + strings.Repeat(" ", maxJoining-len(ok))
+	if _, err := readJoining(strings.NewReader(padded)); err != nil {
+		t.Fatalf("exactly the most: %v", err)
+	}
+	for _, in := range []string{"", "{}", ok + ok, padded + "x", padded + "{}", `{"computer":"c1","name":"Desk","token":"` + token + `","extra":1}`,
 		`{"computer":"c1","name":"Desk","token":"not-a-token"}`, `["c1","Desk"]`} {
 		if _, err := readJoining(strings.NewReader(in)); err == nil || strings.Contains(err.Error(), token) {
 			t.Errorf("given %q: %v", in, err)
