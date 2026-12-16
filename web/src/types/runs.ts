@@ -25,7 +25,7 @@ export type Run = {
   project_id: string;
   state: RunState;
   /** Why it did not start or failed (core.Run* reasons); "" otherwise. */
-  reason: string;
+  reason: RunReason | "";
   /** The feed position and type of the inbox item that caused it (the type of the run it goes on from, for one that does). */
   cause_seq?: number;
   cause_type?: NotificationType;

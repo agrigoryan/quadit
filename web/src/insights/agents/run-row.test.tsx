@@ -291,7 +291,8 @@ describe("why a run did not start or failed", () => {
   });
 
   it("says nothing for a reason it has no words for", () => {
-    show(run("failed", { reason: "something_new" }));
+    // A reason a newer server sends, outside the generated list.
+    show(run("failed", { reason: "something_new" as Run["reason"] }));
     expect(screen.queryByText(/something_new/)).toBeNull();
   });
 
