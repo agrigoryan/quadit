@@ -69,12 +69,23 @@ func processInfo(pid int) (start string, ended bool, err error) {
 }
 
 // groupLive counts the processes of the group pgid that have not ended.
+// The kernel is asked first whether the group has any process at all; only
+// then is /proc read, where a process that cannot be read is passed over
+// unless no live member was seen (it may be the one): "not known" then,
+// never a reason to take every other group for not known.
 func groupLive(pgid int) (int, error) {
+	if pgid <= 1 {
+		return 0, fmt.Errorf("no group %d to look at", pgid)
+	}
+	if err := syscall.Kill(-pgid, 0); errors.Is(err, syscall.ESRCH) {
+		return 0, nil // no process in it, ended or not
+	}
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
 		return 0, err
 	}
 	n := 0
+	var unread error
 	for _, e := range entries {
 		pid, err := strconv.Atoi(e.Name())
 		if err != nil {
@@ -85,11 +96,15 @@ func groupLive(pgid int) (int, error) {
 			continue // it ended meanwhile
 		}
 		if err != nil {
-			return 0, err // a process that cannot be read may be of the group: not known
+			unread = err
+			continue
 		}
 		if st.pgrp == pgid && st.state != 'Z' && st.state != 'X' {
 			n++
 		}
+	}
+	if n == 0 && unread != nil {
+		return 0, fmt.Errorf("group %d has a process, and one that cannot be read may be it: %w", pgid, unread)
 	}
 	return n, nil
 }
