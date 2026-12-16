@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -84,5 +85,21 @@ func TestTheDesktopAppBundlesWhatItsCodeImports(t *testing.T) {
 	}
 	if want := []string{"@scope/parser 1.2.0 MIT 1", "diff 9.0.0 BSD-3-Clause 1", "tiny 2.0.1 ISC 0"}; !slices.Equal(said, want) {
 		t.Fatalf("bundled: %q, want %q", said, want)
+	}
+}
+
+// TestTheDesktopNoticesSayWhatIsBundled: the desktop app's notices name
+// the packages its code bundles under a heading, and when it bundles none
+// say so in a sentence, with no empty list.
+func TestTheDesktopNoticesSayWhatIsBundled(t *testing.T) {
+	none := renderDesktop(nil)
+	if !strings.Contains(none, "Its own code\nbundles no one else's packages.") || strings.Contains(none, "which follow") || strings.Contains(none, "PACKAGES BUNDLED") {
+		t.Errorf("with nothing bundled the notices say:\n%s", none)
+	}
+	some := renderDesktop([]dependency{{name: "diff", version: "9.0.0", license: "BSD-3-Clause", texts: []licenseFile{{name: "LICENSE", text: "Redistribution"}}}})
+	for _, want := range []string{"bundles the work of others, under their own licenses, which follow", "PACKAGES BUNDLED INTO THE APP'S CODE", "diff 9.0.0: BSD-3-Clause", "Redistribution"} {
+		if !strings.Contains(some, want) {
+			t.Errorf("with diff bundled the notices do not say %q:\n%s", want, some)
+		}
 	}
 }

@@ -285,19 +285,25 @@ func bundledPackages(dir string) ([]dependency, error) {
 var importFrom = regexp.MustCompile(`(?m)^(?:import|export)\s+(type\s+)?(?:[^;"]*?\sfrom\s+)?"((?:@[^/"@]+/)?[^./@"][^"]*)"`)
 
 // renderDesktop writes the desktop app's notices: the packages its code
-// bundles, with every license text once.
+// bundles, with every license text once, or that it bundles none.
 func renderDesktop(bundled []dependency) string {
+	ours := "bundles the work of others, under their own licenses, which follow."
+	if len(bundled) == 0 {
+		ours = "bundles no one else's packages."
+	}
 	var b bytes.Buffer
 	b.WriteString(`THIRD-PARTY NOTICES FOR THE QUADIT DESKTOP APP
 
 The Quadit desktop app is under the MIT License (LICENSE). It is built on
 Electron, whose licenses (and Chromium's) are beside the app. Its own code
-bundles the work of others, under their own licenses, which follow.
+` + ours + `
 
 This file is made by go run ./scripts/notices; do not edit it by hand.
-
 `)
-	section(&b, "PACKAGES BUNDLED INTO THE APP'S CODE", bundled)
+	if len(bundled) > 0 {
+		b.WriteString("\n")
+		section(&b, "PACKAGES BUNDLED INTO THE APP'S CODE", bundled)
+	}
 	return b.String()
 }
 
