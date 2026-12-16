@@ -149,14 +149,7 @@ func removeFreeLocks(dir string) error {
 	for _, e := range entries {
 		path := filepath.Join(dir, "locks", e.Name())
 		if strings.HasSuffix(e.Name(), ".lock") {
-			f, err := os.OpenFile(path, os.O_RDWR, 0)
-			if err != nil {
-				continue // not to be opened: left as it is
-			}
-			if tryLock(f) == nil {
-				_ = os.Remove(path) // removed while held here: nothing else holds it
-			}
-			f.Close()
+			removeFreeLock(path)
 			continue
 		}
 		if strings.HasSuffix(e.Name(), ".stuck") {

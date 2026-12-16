@@ -24,3 +24,9 @@ func tryLock(f *os.File) error {
 	}
 	return err
 }
+
+// removeFreeLock removes the lock file at path unless something holds it.
+// A file open anywhere cannot be removed on Windows (every opener here
+// opens it without FILE_SHARE_DELETE), and whatever holds its lock holds
+// it open: the removal fails then, and the file stays.
+func removeFreeLock(path string) { _ = os.Remove(path) }
