@@ -159,7 +159,7 @@ func TestTwoFirstRegistrationsBindOneMachine(t *testing.T) {
 		for i, machine := range machines {
 			wg.Go(func() {
 				raw, _ := json.Marshal(registration(machine))
-				req, _ := http.NewRequest("PUT", s.url+w+"/runner", bytes.NewReader(raw))
+				req, _ := http.NewRequest(http.MethodPut, s.url+w+"/runner", bytes.NewReader(raw))
 				req.Header.Set("Authorization", "Bearer "+laptop.Token)
 				resp, err := http.DefaultClient.Do(req)
 				if err != nil {

@@ -308,7 +308,7 @@ var openToAnyone = map[string]string{
 	"GET /metrics":                                  "monitoring: counters, guarded by the network, not by a credential",
 	"GET /licenses":                                 "the licenses, for anyone",
 	"GET /api/v1/version":                           "what this server is, asked before signing in",
-	"GET /api/v1/changes":                           "the catalogue of changes, the same for everyone",
+	"GET /api/v1/changes":                           "the catalog of changes, the same for everyone",
 	"GET /api/v1/events/types":                      "the list of event types, the same for everyone",
 	"GET /api/v1/openapi.json":                      "this description",
 	"GET /api/v1/auth/config":                       "how to sign in, asked before signing in",
