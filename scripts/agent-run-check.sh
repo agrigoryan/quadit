@@ -61,6 +61,8 @@ cat <<'EOF'
 ================================================================
   This check sends REAL prompts to Claude Code and to Codex.
   They cost money: each run spends the plan it is signed in with.
+  The programs run with your own sign-in, settings, hooks and
+  connected tools, in the throwaway project folder.
 ================================================================
 EOF
 if [ -z "$yes" ]; then
