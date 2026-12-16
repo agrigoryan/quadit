@@ -155,6 +155,10 @@ die() {
 	exit 1
 }
 
+# curl as this check calls it: none of the person's curl settings (-q),
+# no proxy, and every call bounded.
+c_url() { curl -q --noproxy '*' --connect-timeout 5 --max-time 30 -sf "$@"; }
+
 echo "building quadit into $bin"
 (cd "$root" && go build -o "$bin" ./cmd/quadit) || die "the build"
 
@@ -166,14 +170,14 @@ url="http://127.0.0.1:$port"
 "$bin" serve --data "$data" --listen "127.0.0.1:$port" --url "$url" >"$W/server.log" 2>&1 &
 server=$!
 for _ in $(seq 1 40); do
-	curl -sf "$url/healthz" -o /dev/null && break
+	c_url "$url/healthz" -o /dev/null && break
 	sleep 0.5
 done
-curl -sf "$url/healthz" -o /dev/null || die "the server did not answer on $url"
+c_url "$url/healthz" -o /dev/null || die "the server did not answer on $url"
 echo "the server answers on $url"
 
 jar=$W/jar
-curl -sf -c "$jar" -H "Origin: $url" -H "Content-Type: application/json" -X POST "$url/api/v1/auth/setup" \
+c_url -c "$jar" -H "Origin: $url" -H "Content-Type: application/json" -X POST "$url/api/v1/auth/setup" \
 	-d '{"name":"Check Person","email":"person@example.com","password":"correct-horse-battery","workspace_name":"Check"}' >"$W/setup.json" ||
 	die "the workspace's setup"
 field() {
@@ -183,8 +187,15 @@ for k in sys.argv[1].split("."): v=v[k]
 print(v)' "$1"
 }
 slug=$(field workspace.slug <"$W/setup.json")
-token=$(curl -sf -b "$jar" -H "Origin: $url" -H "Content-Type: application/json" -X POST "$url/api/v1/w/$slug/tokens" \
+token=$(c_url -b "$jar" -H "Origin: $url" -H "Content-Type: application/json" -X POST "$url/api/v1/w/$slug/tokens" \
 	-d '{"user":"me","name":"agent check"}' | field token) || die "the person's token"
+# The token goes to curl in a file of the check's own, never in its
+# arguments.
+auth=$W/auth.header
+(
+	umask 077
+	printf 'Authorization: Bearer %s\n' "$token" >"$auth"
+)
 # P runs quadit as the person, with no login file.
 P() { QUADIT_URL=$url QUADIT_TOKEN=$token QUADIT_CONFIG=$W/none.json "$bin" "$@"; }
 
@@ -208,7 +219,7 @@ echo "assigned $claude_task to @claude-check and $codex_task to @codex-check; wa
 
 # report KEY prints the task's last run: done when it ended, else waiting.
 report() {
-	curl -sf -H "Authorization: Bearer $token" "$url/api/v1/w/$slug/tasks/$1?raw=1" | python3 -c '
+	c_url -H "@$auth" "$url/api/v1/w/$slug/tasks/$1?raw=1" | python3 -c '
 import json, sys
 page = json.load(sys.stdin)
 runs = sorted(page.get("runs") or [], key=lambda r: r["id"])
@@ -236,10 +247,12 @@ done
 echo
 echo "Claude Code, $claude_task: ${c#* }"
 echo "Codex,       $codex_task: ${x#* }"
-if [ -f "$project/check.txt" ]; then
-	echo "check.txt:   $(head -c 200 "$project/check.txt")"
+# Read only as a regular file of its own, never through a link the
+# program could have made.
+if [ -f "$project/check.txt" ] && [ ! -L "$project/check.txt" ]; then
+	echo "check.txt:   $(head -c 200 -- "$project/check.txt")"
 else
-	echo "check.txt:   not there"
+	echo "check.txt:   not there (or not a regular file)"
 fi
 echo
 stop_all
