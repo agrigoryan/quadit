@@ -157,8 +157,9 @@ func TestAPromptTheProgramNeverReadsHoldsNothingUp(t *testing.T) {
 	if !done && !failedSo {
 		t.Fatalf("the end: %+v; the prompt cut: %v", end, cut)
 	}
-	if kid := child(w.record); kid == 0 || alive(kid) {
-		t.Fatalf("the child %d outlived the run", kid)
+	kid := child(w.record)
+	if took, gone := endsWithin(kid, 5*time.Second); kid == 0 || !gone {
+		t.Fatalf("the child %d outlived the run by %s:%s", kid, took, w.said())
 	}
 }
 

@@ -3,6 +3,7 @@
 package runner
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -145,4 +146,12 @@ func TestALogThatCannotBeWrittenHoldsNothingUp(t *testing.T) {
 	if took := time.Since(began); took > logFlush+3*time.Second {
 		t.Fatalf("the log held the run up for %s", took)
 	}
+}
+
+// groupSays is what the system says of a child and its program's group,
+// for a failure's message.
+func groupSays(g *processGroup, pid int) string {
+	pgid, err := syscall.Getpgid(pid)
+	live, liveErr := groupLive(g.pgid)
+	return fmt.Sprintf("child %d in group %d (%v), the program's %d with %d live (%v)", pid, pgid, err, g.pgid, live, liveErr)
 }

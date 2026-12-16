@@ -3,6 +3,7 @@
 package runner
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 
@@ -28,6 +30,32 @@ func alive(pid int) bool {
 	defer closeHandle(process)
 	event, err := windows.WaitForSingleObject(process, 0)
 	return err == nil && event == uint32(windows.WAIT_TIMEOUT)
+}
+
+// isProcessInJob is kernel32's, which golang.org/x/sys/windows does not
+// declare.
+var isProcessInJob = windows.NewLazySystemDLL("kernel32.dll").NewProc("IsProcessInJob")
+
+// groupSays is what the system says of a child and its program's job,
+// for a failure's message: whether the child is in the job, and how many
+// processes the job counts.
+func groupSays(g *processGroup, pid int) string {
+	var in string
+	if process, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid)); err != nil {
+		in = "not known: " + err.Error()
+	} else {
+		var result int32
+		if ok, _, err := isProcessInJob.Call(uintptr(process), uintptr(g.job), uintptr(unsafe.Pointer(&result))); ok == 0 {
+			in = "not known: " + err.Error()
+		} else {
+			in = fmt.Sprint(result != 0)
+		}
+		closeHandle(process)
+	}
+	var accounting jobAccounting
+	err := windows.QueryInformationJobObject(g.job, windows.JobObjectBasicAccountingInformation,
+		uintptr(unsafe.Pointer(&accounting)), uint32(unsafe.Sizeof(accounting)), nil)
+	return fmt.Sprintf("child %d in the job: %s; the job counts %d active of %d (%v)", pid, in, accounting.ActiveProcesses, accounting.TotalProcesses, err)
 }
 
 // groupLeft reports whether anything of the group of the program pid is

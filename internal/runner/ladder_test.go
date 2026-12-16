@@ -72,6 +72,21 @@ func child(record string) int {
 	return pid
 }
 
+// endsWithin waits, d at most, for the process pid to be gone, and says
+// how long it took. On Windows a job counts a process ended once its last
+// thread exits, a moment before the process itself is: a child ended
+// with its group may still be seen a moment after the ladder.
+func endsWithin(pid int, d time.Duration) (time.Duration, bool) {
+	began := time.Now()
+	for alive(pid) {
+		if time.Since(began) > d {
+			return time.Since(began), false
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	return time.Since(began), true
+}
+
 // childOf is the newest child the program started and the kernel's start
 // of it.
 func childOf(record string) (pid int, start string) {
@@ -193,9 +208,13 @@ func TestAGroupIsStoppedWholeAfterItsLeaderEnded(t *testing.T) {
 	if kid == 0 || !alive(kid) || group.check() != processOurs || !group.alive() {
 		t.Fatalf("child %d alive %v; the group %s, alive %v", kid, alive(kid), group.check(), group.alive())
 	}
+	before := groupSays(group, kid)
 	l := ladders{stop: defaultLadders().infra, infra: defaultLadders().infra, poll: 10 * time.Millisecond}
-	if !l.ladder(group, l.infra, ended, nil) || alive(kid) {
-		t.Fatal("the child outlived its group's ladder")
+	if !l.ladder(group, l.infra, ended, nil) {
+		t.Fatalf("the ladder says the group is left: before it %s; after %s", before, groupSays(group, kid))
+	}
+	if took, gone := endsWithin(kid, 5*time.Second); !gone {
+		t.Fatalf("the child outlived its group's ladder by %s: before it %s; after %s", took, before, groupSays(group, kid))
 	}
 	if err := cmd.Wait(); err != nil {
 		t.Fatal(err)
