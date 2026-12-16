@@ -12,7 +12,7 @@ import (
 func (s *Server) runOutlookRoutes() []route {
 	const w = "/api/v1/w/{ws}"
 	return []route{
-		{"GET " + w + "/tasks/{ref}/run-outlook", s.workspaceMember(s.handleRunOutlook), "What would happen now if you addressed an agent on this task: {outlook, computer, seen_at, until}. outlook is starts (on computer), queued (behind its run there), none (it may not read the task), task_closed (the task is closed), no_asker (an agent's words outside a run start nothing), no_program (the agent has none chosen), run_cap, no_progress, or why a run would wait: no_computer, no_folder, not_installed (its program is not on the computer), not_signed_in, offline (computer, seen_at), paused, account_held (until), busy, folder_busy.", "agent: @handle or id", "orient"},
+		{"GET " + w + "/tasks/{ref}/run-outlook", s.workspaceMember(s.handleRunOutlook), "What would happen now if you addressed an agent on this task: {outlook, computer, until, offline}. outlook is starts (on computer), queued (behind its run there), none (it may not read the task), task_closed (the task is closed), no_asker (an agent's words outside a run start nothing), no_program (the agent has none chosen), run_cap, no_progress, or why a run would wait: no_computer, no_folder, not_installed (its program is not on the computer), not_signed_in, offline (offline: [{name, seen_at}], each computer that would take it), paused, account_held (until), busy, folder_busy.", "agent: @handle or id", "orient"},
 	}
 }
 

@@ -1,8 +1,8 @@
 // A computer claims a run, and why a requested run waits. Both ask one
 // question of a computer and a run, offer.why: what keeps this computer
-// from taking this run now. A claim takes the oldest run nothing keeps
-// it from; a read says, of the person's computers, what keeps the one
-// closest to taking it.
+// from taking this run now, the run's own standing first. A claim takes
+// the oldest run nothing keeps it from; a read says, of the person's
+// computers, what keeps the one closest to taking it.
 
 package engine
 
@@ -149,16 +149,17 @@ func (e *Engine) ClaimRun(ctx context.Context, workspaceID, runnerID string, sta
 			if err != nil {
 				return err
 			}
+			st, err := c.reads().readStanding(candidates)
+			if err != nil {
+				return err
+			}
 			for _, run := range candidates {
 				look := looks[run.ID]
 				// A continuation that cannot go on in its session here (its
 				// session lost, the agent's program or this folder changed)
 				// starts afresh, as an ordinary request with what it carried.
 				if run.ContinuesRun != "" && look.conv.RunnerID == o.runner.ID && !resumable(look.conv, o.runner.ID, o.folders[run.ProjectID], look.agent.Program) {
-					if goOn, err := c.reads().goOn(run); err != nil || !goOn {
-						if err != nil {
-							return err
-						}
+					if !st.goOn(run) {
 						continue
 					}
 					c.actor = look.agent
@@ -169,15 +170,7 @@ func (e *Engine) ClaimRun(ctx context.Context, workspaceID, runnerID string, sta
 						return err
 					}
 				}
-				if o.why(run, look.agent.Program, look.conv, c.at) != "" {
-					continue
-				}
-				// A run that may no longer go on is taken by no computer; the
-				// server's clock ends it.
-				if goOn, err := c.reads().goOn(run); err != nil || !goOn {
-					if err != nil {
-						return err
-					}
+				if o.why(run, look, st, c.at) != "" {
 					continue
 				}
 				claimed, err := c.claim(&run, o, look)
@@ -433,16 +426,18 @@ type offer struct {
 	busy     map[string]bool // the labels of the folders its open runs work in
 }
 
-// The reasons a computer gives for not taking a run, in the order it is
-// asked them: a later one is closer to taking it. A run that continues
-// another is no business of any computer but the one its session is on.
-var waitsInOrder = []string{core.WaitsNoComputer, core.WaitsNoFolder, core.WaitsNoProgram, core.WaitsNotSignedIn, core.WaitsOffline,
-	core.WaitsPaused, core.WaitsAccountHeld, core.WaitsBusy, core.WaitsFolderBusy}
-
-// why is what keeps the computer of o from taking run, of an agent whose
-// program is program, on conversation conv, at now; "" when nothing does.
-// It is the one place that says which runs a computer takes.
-func (o offer) why(run core.Run, program string, conv core.Conversation, now int64) string {
+// why is what keeps the computer of o from taking run, whose agent and
+// conversation are l and whose standing st says, at now; "" when nothing
+// does. It is the one place that says which runs a computer takes: what
+// keeps every computer from the run (standing.why) first, then this
+// computer's reasons, in the order of core.WaitsReasons. A run that
+// continues another is no business of any computer but the one its
+// session is on.
+func (o offer) why(run core.Run, l look, st standing, now int64) string {
+	if why := st.why(run); why != "" {
+		return why
+	}
+	program := l.agent.Program
 	signedIn, found := false, false
 	for _, p := range o.runner.Programs {
 		if p.Program == program {
@@ -450,18 +445,18 @@ func (o offer) why(run core.Run, program string, conv core.Conversation, now int
 		}
 	}
 	switch {
-	case run.ContinuesRun != "" && conv.RunnerID != o.runner.ID:
+	case run.ContinuesRun != "" && l.conv.RunnerID != o.runner.ID:
 		return core.WaitsNoComputer
 	case o.folders[run.ProjectID] == "":
 		return core.WaitsNoFolder
 	case !found:
-		return core.WaitsNoProgram
+		return core.WaitsNotInstalled
 	case !signedIn:
 		return core.WaitsNotSignedIn
-	case !o.online:
-		return core.WaitsOffline
 	case o.runner.Paused:
 		return core.WaitsPaused
+	case !o.online:
+		return core.WaitsOffline
 	case o.accounts[program].HeldUntil > now:
 		return core.WaitsAccountHeld
 	case o.open >= o.runner.Parallel:
@@ -546,38 +541,51 @@ func RunnerOnline(seenAt, now int64) bool {
 
 // WaitsFor is why a requested run waits: the reason (one of core.Waits*),
 // or "" when a computer will take it at its next call; the computer
-// closest to taking it, when it was last seen (offline), and until when
-// its account is held (account_held).
+// closest to taking it, until when its account is held (account_held),
+// and, offline, each of the person's computers that would take it were it
+// online, with when it was last seen.
 type WaitsFor struct {
-	Reason   string `json:"reason"`
-	Computer string `json:"computer,omitempty"`
-	SeenAt   int64  `json:"seen_at,omitempty"`
-	Until    int64  `json:"until,omitempty"`
+	Reason   string         `json:"reason"`
+	Computer string         `json:"computer,omitempty"`
+	Until    int64          `json:"until,omitempty"`
+	Offline  []ComputerSeen `json:"offline,omitempty"`
 }
 
-// waitsFor says, for a run of agent on conversation conv, what keeps each
-// of offers from taking it, and gives the one closest to taking it.
-func waitsFor(offers []offer, run core.Run, agent core.Member, conv core.Conversation, now int64) WaitsFor {
-	best, rank := WaitsFor{Reason: core.WaitsNoComputer}, 0
+// ComputerSeen is a computer by its name, with when it last called (0 for
+// never).
+type ComputerSeen struct {
+	Name   string `json:"name"`
+	SeenAt int64  `json:"seen_at,omitempty"`
+}
+
+// waitsFor says, for run (its agent and conversation l, its standing st),
+// what keeps each of offers from taking it, and gives the one closest to
+// taking it: what keeps every computer from it comes before any computer.
+func waitsFor(offers []offer, run core.Run, l look, st standing, now int64) WaitsFor {
+	if why := st.why(run); why != "" {
+		return WaitsFor{Reason: why}
+	}
+	best, rank := WaitsFor{Reason: core.WaitsNoComputer}, slices.Index(core.WaitsReasons, core.WaitsNoComputer)
+	var offline []ComputerSeen
 	for _, o := range offers {
-		why := o.why(run, agent.Program, conv, now)
-		r := len(waitsInOrder)
-		if why != "" {
-			r = slices.Index(waitsInOrder, why)
+		why := o.why(run, l, st, now)
+		if why == core.WaitsOffline {
+			offline = append(offline, ComputerSeen{Name: o.runner.Name, SeenAt: o.runner.SeenAt})
 		}
-		if r <= rank && why != "" {
+		r := len(core.WaitsReasons)
+		if why != "" {
+			r = slices.Index(core.WaitsReasons, why)
+		}
+		if r <= rank {
 			continue
 		}
 		rank, best = r, WaitsFor{Reason: why, Computer: o.runner.Name}
-		switch why {
-		case core.WaitsOffline:
-			best.SeenAt = o.runner.SeenAt
-		case core.WaitsAccountHeld:
-			best.Until = o.accounts[agent.Program].HeldUntil
+		if why == core.WaitsAccountHeld {
+			best.Until = o.accounts[l.agent.Program].HeldUntil
 		}
-		if why == "" {
-			break
-		}
+	}
+	if best.Reason == core.WaitsOffline {
+		best.Offline = offline
 	}
 	return best
 }
@@ -609,9 +617,12 @@ func RunsWaitFor(ctx context.Context, db store.DB, runs []core.Run, now int64) (
 	if err != nil {
 		return nil, err
 	}
+	st, err := r.readStanding(requested)
+	if err != nil {
+		return nil, err
+	}
 	for _, run := range requested {
-		l := looks[run.ID]
-		out[run.ID] = waitsFor(byOwner[run.AskedBy], run, l.agent, l.conv, r.at)
+		out[run.ID] = waitsFor(byOwner[run.AskedBy], run, looks[run.ID], st, r.at)
 	}
 	return out, nil
 }
@@ -638,12 +649,12 @@ func (r runReads) offersOf(people []string) (map[string][]offer, error) {
 // run, "none" when the item would ask the agent nothing (it may not read
 // the task's project), or why it would wait or not start: no_asker for an
 // agent asking outside any run, no_program, or a reason a requested run
-// waits (WaitsFor).
+// waits, with its facts (WaitsFor).
 type Outlook struct {
-	Outlook  string `json:"outlook"`
-	Computer string `json:"computer,omitempty"`
-	SeenAt   int64  `json:"seen_at,omitempty"`
-	Until    int64  `json:"until,omitempty"`
+	Outlook  string         `json:"outlook"`
+	Computer string         `json:"computer,omitempty"`
+	Until    int64          `json:"until,omitempty"`
+	Offline  []ComputerSeen `json:"offline,omitempty"`
 }
 
 // What an outlook says beside the reasons.
@@ -692,8 +703,13 @@ func RunOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy str
 	if err != nil {
 		return Outlook{}, err
 	}
-	w := waitsFor(byOwner[askedBy], core.Run{AskedBy: askedBy, AgentID: agent.UserID, ProjectID: t.ProjectID}, agent, conv, r.at)
-	o := Outlook{Outlook: w.Reason, Computer: w.Computer, SeenAt: w.SeenAt, Until: w.Until}
+	run := core.Run{WorkspaceID: t.WorkspaceID, AskedBy: askedBy, AgentID: agent.UserID, TaskID: t.ID, ProjectID: t.ProjectID}
+	st, err := r.readStanding([]core.Run{run})
+	if err != nil {
+		return Outlook{}, err
+	}
+	w := waitsFor(byOwner[askedBy], run, look{agent: agent, conv: conv}, st, r.at)
+	o := Outlook{Outlook: w.Reason, Computer: w.Computer, Until: w.Until, Offline: w.Offline}
 	if w.Reason == "" {
 		o.Outlook = OutlookStarts
 	}

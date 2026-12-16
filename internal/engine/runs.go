@@ -519,6 +519,24 @@ func (r runReads) readStanding(runs []core.Run) (standing, error) {
 	return st, nil
 }
 
+// why is what keeps every computer from taking run, by st: "" when it may
+// go on (goOn); agent_off when its agent is suspended or gone, no_program
+// when it has none, else no_longer_asked: its task, project or person no
+// longer stands, and the clock ends it.
+func (st standing) why(run core.Run) string {
+	switch {
+	case st.goOn(run):
+		return ""
+	case !st.wsLive:
+		return core.WaitsNoLongerAsked
+	case !st.current[run.AgentID]:
+		return core.WaitsAgentOff
+	case st.members[run.AgentID].Program == "":
+		return core.WaitsNoProgram
+	}
+	return core.WaitsNoLongerAsked
+}
+
 // goOn says whether run may go on, by st (runReads.goOn).
 func (st standing) goOn(run core.Run) bool {
 	t, live := st.tasks[run.TaskID]

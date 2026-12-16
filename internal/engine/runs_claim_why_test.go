@@ -1,0 +1,213 @@
+package engine_test
+
+// Why a requested run waits, and that a computer's claim agrees with it:
+// a computer takes a run exactly when the reason says nothing keeps it.
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/engine"
+	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/store"
+	"github.com/agrigoryan/quadit/internal/testdb"
+)
+
+// waitScene is a run's world as a case of the table sets it: Mia's
+// computers, in the order they are made, and her run under test.
+type waitScene struct {
+	mia       string
+	computers []core.Runner
+	run       core.Run
+}
+
+// add makes a computer of Mia's (online, Claude Code signed in, a folder
+// for each project given) and keeps it in the scene.
+func (s *waitScene) add(w *world, projects ...string) core.Runner {
+	r := w.computer(s.mia, projects...)
+	s.computers = append(s.computers, r)
+	return r
+}
+
+// set changes a computer's row.
+func (w *world) set(r core.Runner, fields map[string]any) {
+	w.t.Helper()
+	if _, err := w.db().Update(w.ctx(), "runners", fields, store.Eq("id", r.ID)); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// folder gives computer r a folder for the project with key.
+func (w *world) folder(r core.Runner, key string) {
+	w.t.Helper()
+	p := w.task(key + "-1").ProjectID
+	if err := w.db().Insert(w.ctx(), core.RunnerFolder{ID: id.New(), WorkspaceID: w.ws.ID, RunnerID: r.ID, ProjectID: p, Label: "~/" + key,
+		Mode: core.FolderInPlace, CreatedAt: w.e.Now()}); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// TestWhyARunWaits: a requested run says what keeps it, one reason for
+// each thing that can, and when several do, the one closest to being put
+// right; and the computers' claims agree with it: none takes the run
+// while something keeps it, and one does once nothing does.
+func TestWhyARunWaits(t *testing.T) {
+	t.Parallel()
+	offline := map[string]any{"seen_at": time.Now().Add(-time.Hour).UnixMilli()}
+	cases := []struct {
+		name string
+		// before sets the scene before Mia assigns SVA-1 to @artist; after,
+		// once the run is requested.
+		before, after func(w *world, s *waitScene)
+		want          string
+		// offline are the computers named as offline, by their place in
+		// the scene; until, that the hold's end is said.
+		offline []int
+		until   bool
+	}{
+		{name: "a computer takes it", before: func(w *world, s *waitScene) { s.add(w, "SVA") }},
+		{name: "no computer", want: core.WaitsNoComputer},
+		{name: "no folder for the project", before: func(w *world, s *waitScene) { s.add(w, "OPS") }, want: core.WaitsNoFolder},
+		{name: "the program is not installed", before: func(w *world, s *waitScene) {
+			w.set(s.add(w, "SVA"), map[string]any{"programs": []core.RunnerProgram{{Program: core.ProgramCodex, SignedIn: true}}})
+		}, want: core.WaitsNotInstalled},
+		{name: "the program is not signed in", before: func(w *world, s *waitScene) {
+			w.set(s.add(w, "SVA"), map[string]any{"programs": []core.RunnerProgram{{Program: core.ProgramClaude}}})
+		}, want: core.WaitsNotSignedIn},
+		{name: "offline", before: func(w *world, s *waitScene) { w.set(s.add(w, "SVA"), offline) }, want: core.WaitsOffline, offline: []int{0}},
+		{name: "paused", before: func(w *world, s *waitScene) { w.set(s.add(w, "SVA"), map[string]any{"paused": true}) }, want: core.WaitsPaused},
+		{name: "the account is held", before: func(w *world, s *waitScene) {
+			r := s.add(w, "SVA")
+			if _, err := w.db().Update(w.ctx(), "accounts", map[string]any{"held_until": w.e.Now() + time.Hour.Milliseconds()}, store.Eq("runner_id", r.ID)); err != nil {
+				w.t.Fatal(err)
+			}
+		}, want: core.WaitsAccountHeld, until: true},
+		{name: "the computer runs all it takes at once", before: func(w *world, s *waitScene) {
+			r := s.add(w, "OPS")
+			w.set(r, map[string]any{"parallel": 1})
+			w.do(s.mia, "task.update", M{"id": "OPS-1", "assignee": "@coder"})
+			w.claim(r)
+			w.folder(r, "SVA")
+		}, want: core.WaitsBusy},
+		{name: "another run works in the folder", before: func(w *world, s *waitScene) {
+			r := s.add(w)
+			w.do(s.mia, "task.update", M{"id": "SVA-2", "assignee": "@coder"})
+			w.folder(r, "SVA")
+			w.claim(r)
+		}, want: core.WaitsFolderBusy},
+		{name: "the agent is suspended", before: func(w *world, s *waitScene) { s.add(w, "SVA") }, after: func(w *world, s *waitScene) {
+			w.do(w.owner.ID, "member.update", M{"id": "@artist", "suspended": true})
+		}, want: core.WaitsAgentOff},
+		{name: "the agent has no program", before: func(w *world, s *waitScene) { s.add(w, "SVA") }, after: func(w *world, s *waitScene) {
+			if _, err := w.db().Update(w.ctx(), "members", map[string]any{"program": ""}, store.Eq("user_id", s.run.AgentID)); err != nil {
+				w.t.Fatal(err)
+			}
+		}, want: core.WaitsNoProgram},
+		{name: "its person is suspended", before: func(w *world, s *waitScene) { s.add(w, "SVA") }, after: func(w *world, s *waitScene) {
+			w.do(w.owner.ID, "member.update", M{"id": "@mia", "suspended": true})
+		}, want: core.WaitsNoLongerAsked},
+
+		// Two at once: the one closest to being put right is said.
+		{name: "a suspended agent comes before no computer", after: func(w *world, s *waitScene) {
+			w.do(w.owner.ID, "member.update", M{"id": "@artist", "suspended": true})
+		}, want: core.WaitsAgentOff},
+		{name: "a computer offline with the folder comes before one online without it", before: func(w *world, s *waitScene) {
+			s.add(w, "OPS")
+			w.set(s.add(w, "SVA"), offline)
+		}, want: core.WaitsOffline, offline: []int{1}},
+		{name: "every computer offline with the folder is named, not one without it", before: func(w *world, s *waitScene) {
+			w.set(s.add(w, "SVA"), offline)
+			w.set(s.add(w, "OPS"), offline)
+			w.set(s.add(w, "SVA"), offline)
+		}, want: core.WaitsOffline, offline: []int{0, 2}},
+		{name: "a computer offline and paused is paused", before: func(w *world, s *waitScene) {
+			w.set(s.add(w, "SVA"), map[string]any{"seen_at": offline["seen_at"], "paused": true})
+		}, want: core.WaitsPaused},
+		{name: "a computer offline comes after one paused", before: func(w *world, s *waitScene) {
+			w.set(s.add(w, "SVA"), map[string]any{"paused": true})
+			w.set(s.add(w, "SVA"), offline)
+		}, want: core.WaitsOffline, offline: []int{1}},
+		{name: "a held account comes after a paused computer", before: func(w *world, s *waitScene) {
+			w.set(s.add(w, "SVA"), map[string]any{"paused": true})
+			r := s.add(w, "SVA")
+			if _, err := w.db().Update(w.ctx(), "accounts", map[string]any{"held_until": w.e.Now() + time.Hour.Milliseconds()}, store.Eq("runner_id", r.ID)); err != nil {
+				w.t.Fatal(err)
+			}
+		}, want: core.WaitsAccountHeld, until: true},
+		{name: "a computer that takes it comes before one that does not", before: func(w *world, s *waitScene) {
+			w.set(s.add(w, "SVA"), map[string]any{"programs": []core.RunnerProgram{{Program: core.ProgramClaude}}})
+			s.add(w, "SVA")
+		}},
+	}
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				w := newWorld(t, st)
+				w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+				w.do(w.owner.ID, "project.create", M{"key": "OPS", "name": "Operations"})
+				s := &waitScene{mia: w.person("mia")}
+				for _, key := range []string{"SVA", "SVA", "OPS"} {
+					w.do(s.mia, "task.create", M{"project": key, "title": "Work"})
+				}
+				artist := w.agent("artist")
+				w.agent("coder")
+				if tc.before != nil {
+					tc.before(w, s)
+				}
+				w.do(s.mia, "task.update", M{"id": "SVA-1", "assignee": "@artist"})
+				s.run = w.openRun(artist)
+				if tc.after != nil {
+					tc.after(w, s)
+				}
+
+				waits, err := engine.RunsWaitFor(w.ctx(), w.db(), []core.Run{w.run(s.run.ID)}, w.e.Now())
+				if err != nil {
+					t.Fatal(err)
+				}
+				got := waits[s.run.ID]
+				var names []string
+				for _, c := range got.Offline {
+					names = append(names, c.Name)
+				}
+				var want []string
+				for _, i := range tc.offline {
+					want = append(want, s.computers[i].Name)
+				}
+				if got.Reason != tc.want || !slices.Equal(names, want) || (got.Until != 0) != tc.until {
+					t.Fatalf("why it waits: %+v; want %q, offline %v, until said %v", got, tc.want, want, tc.until)
+				}
+
+				// Each of Mia's computers calls in turn, online as it calls: none
+				// takes the run while, read as it calls, something keeps it, and
+				// once nothing does, one has taken it.
+				waitsNow := func() string {
+					waits, err := engine.RunsWaitFor(w.ctx(), w.db(), []core.Run{w.run(s.run.ID)}, w.e.Now())
+					if err != nil {
+						t.Fatal(err)
+					}
+					return waits[s.run.ID].Reason
+				}
+				taken := false
+				for _, r := range s.computers {
+					w.online(r)
+					why := waitsNow()
+					c, err := w.e.ClaimRun(w.ctx(), w.ws.ID, r.ID, nil)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if taken = c != nil && c.Run.ID == s.run.ID; taken {
+						if why != "" {
+							t.Fatalf("%s took a run that waited for %s", r.Name, why)
+						}
+						break
+					}
+				}
+				if !taken && waitsNow() == "" {
+					t.Fatal("no computer took a run nothing keeps")
+				}
+			})
+		}
+	})
+}

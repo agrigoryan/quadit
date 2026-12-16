@@ -31,7 +31,7 @@ const (
 	// not_started
 	RunNoAsker       = "no_asker"        // the item was made by an agent outside any run: nobody it is for
 	RunNoProgram     = "no_program"      // the agent has no program chosen
-	RunCapped        = "run_cap"         // too many runs an agent asked for in the last hour
+	RunCapped        = "run_cap"         // too many runs an agent asked for in the last hour (ResetsAt)
 	RunNoProgress    = "no_progress"     // the agent's last two runs on the task changed nothing
 	RunNoLongerAsked = "no_longer_asked" // when a computer took it, nothing it carried still asked anything
 	// failed
@@ -45,17 +45,32 @@ const (
 )
 
 // Why a requested run waits: no computer of the person it is for has taken
-// it yet, and the one closest to taking it says why (WaitsFor.Reason).
+// it yet, and the one closest to taking it says why (WaitsFor.Reason). The
+// first three keep every computer from it, whatever each has; the rest are
+// a computer's, each closer to taking it than the one before.
 const (
-	WaitsNoComputer  = "no_computer"   // the person has no computer that runs agents
-	WaitsOffline     = "offline"       // the computer is not running (Computer, SeenAt)
-	WaitsPaused      = "paused"        // the computer is paused
-	WaitsNoFolder    = "no_folder"     // no computer of theirs has a folder for the project
-	WaitsFolderBusy  = "folder_busy"   // another run works in that folder
-	WaitsNoProgram   = "not_installed" // the agent's program is not installed on the computer
-	WaitsNotSignedIn = "not_signed_in" // the program is not signed in there
-	WaitsAccountHeld = "account_held"  // the program's account there is held (Until)
-	WaitsBusy        = "busy"          // the computer runs as many runs as it takes at once
+	WaitsAgentOff      = "agent_off"       // its agent is suspended or no longer a member
+	WaitsNoProgram     = "no_program"      // its agent has no program chosen
+	WaitsNoLongerAsked = "no_longer_asked" // its task, project or person no longer stands: the server's clock ends it
+	WaitsNoComputer    = "no_computer"     // the person has no computer that runs agents
+	WaitsNoFolder      = "no_folder"       // no computer of theirs has a folder for the project
+	WaitsNotInstalled  = "not_installed"   // the agent's program is not installed on the computer
+	WaitsNotSignedIn   = "not_signed_in"   // the program is not signed in there
+	WaitsPaused        = "paused"          // the computer is paused
+	WaitsOffline       = "offline"         // the computers that would take it are not running (Offline)
+	WaitsAccountHeld   = "account_held"    // the program's account there is held (Until)
+	WaitsBusy          = "busy"            // the computer runs as many runs as it takes at once
+	WaitsFolderBusy    = "folder_busy"     // another run works in that folder
+)
+
+// RunStates are every state a run can be in; RunReasons every reason a run
+// did not start or failed; WaitsReasons every reason a requested run waits,
+// in the order above (the engine ranks a computer's reasons by it). The web
+// app has words for each: cmd/webtypes writes them out for it.
+var (
+	RunStates    = []string{RunRequested, RunClaimed, RunRunning, RunDone, RunFailed, RunStopped, RunNotStarted}
+	RunReasons   = []string{RunNoAsker, RunNoProgram, RunCapped, RunNoProgress, RunNoLongerAsked, RunStartFailed, RunProgramError, RunIdle, RunTimeLimit, RunInterrupted, RunUsageLimit, RunNotSignedIn}
+	WaitsReasons = []string{WaitsAgentOff, WaitsNoProgram, WaitsNoLongerAsked, WaitsNoComputer, WaitsNoFolder, WaitsNotInstalled, WaitsNotSignedIn, WaitsPaused, WaitsOffline, WaitsAccountHeld, WaitsBusy, WaitsFolderBusy}
 )
 
 // Conversation session states.
@@ -145,7 +160,9 @@ type Run struct {
 	EndedAt         int64  `json:"ended_at,omitempty" db:"ended_at,null"`
 	StopRequestedAt int64  `json:"stop_requested_at,omitempty" db:"stop_requested_at,null"`
 	StopRequestedBy string `json:"stop_requested_by,omitempty" db:"stop_requested_by,null"`
-	ResetsAt        int64  `json:"resets_at,omitempty" db:"resets_at,null"` // usage_limit: when the program said its limit resets
+	// ResetsAt is when a limit lifts: for usage_limit, when the program said
+	// its limit resets; for run_cap, when an agent may start it again.
+	ResetsAt int64 `json:"resets_at,omitempty" db:"resets_at,null"`
 	// MachineName is the computer's name, what "waits for Maya's laptop"
 	// says; the folder's label is its owner's business, shown with the
 	// computer to them, not with the run to the task's readers.
