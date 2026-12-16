@@ -851,7 +851,9 @@ func (s *Server) identifyByToken(ctx context.Context, x *c, header string, now i
 		return errForbidden("this is a computer's own route: send the computer's token")
 	}
 	if err := s.loadAccount(ctx, x, t.UserID, "this token's account is disabled"); err != nil {
-		if t.Kind == core.TokenRunner {
+		// Only an account found gone or disabled is the computer's owner
+		// gone; a lookup that failed is the server's failure.
+		if he := (*httpError)(nil); t.Kind == core.TokenRunner && errors.As(err, &he) && he.Status == 401 {
 			return computerGone(403, "the computer's owner may no longer act in this workspace")
 		}
 		return err

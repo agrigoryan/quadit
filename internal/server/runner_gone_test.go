@@ -223,3 +223,21 @@ func TestAWatchSaysWhenTheClaimOrTheComputerIsGone(t *testing.T) {
 		t.Fatalf("a watch while its owner was suspended: %d after %s: %.200s", got.status, got.took, got.body)
 	}
 }
+
+// TestAComputerIsNotGoneWhenTheDatabaseFails: a lookup of the computer's
+// account that fails is the server's failure, answered as one, never as
+// the computer gone, which would make it stop asking for good.
+func TestAComputerIsNotGoneWhenTheDatabaseFails(t *testing.T) {
+	t.Parallel()
+	st := newFaultyStore(testdb.SQLite(t))
+	s := newSite(t, st)
+	var m madeComputer
+	s.call(t, s.owner, "", "POST", w+"/runners", M{"name": "Laptop 09"}, 201, &m)
+	st.faults.set("get users", "list users")
+	status, body := s.send(t, nil, m.Token, "POST", w+"/runner/claim")
+	st.faults.clear()
+	if status < 500 || strings.Contains(body, computerGone) {
+		t.Fatalf("a computer whose account could not be read: %d %.200s", status, body)
+	}
+	s.call(t, nil, m.Token, "POST", w+"/runner/claim", nil, 200, nil)
+}
