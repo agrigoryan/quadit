@@ -686,17 +686,17 @@ func RunOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy str
 		return Outlook{}, err
 	}
 	conv.ProjectID = t.ProjectID
-	reason, open := core.RunNoAsker, false
+	v := verdict{reason: core.RunNoAsker}
 	if askedBy != "" {
 		var err error
-		if reason, open, err = r.decide(agent, conv, askedBy, byAgent); err != nil {
+		if v, err = r.decide(agent, conv, askedBy, byAgent); err != nil {
 			return Outlook{}, err
 		}
 	}
 	switch {
-	case reason != "":
-		return Outlook{Outlook: reason}, nil
-	case open:
+	case v.reason != "":
+		return Outlook{Outlook: v.reason, Until: v.lifts}, nil
+	case v.open:
 		return Outlook{Outlook: OutlookQueued}, nil
 	}
 	byOwner, err := r.offersOf([]string{askedBy})

@@ -59,12 +59,12 @@ func (c *cx) wakeFor(agent core.Member, n *core.Notification, t core.Task) (*cor
 	if err != nil {
 		return nil, err
 	}
-	reason, open, err := c.reads().decide(agent, conv, askedBy, byAgent)
-	if err != nil || open {
+	v, err := c.reads().decide(agent, conv, askedBy, byAgent)
+	if err != nil || v.open {
 		return nil, err
 	}
-	run := c.newRun(conv, askedBy, byAgent, n.Seq, n.Type, reason)
-	if reason != "" {
+	run := c.newRun(conv, askedBy, byAgent, n.Seq, n.Type, v)
+	if v.reason != "" {
 		n.RunID = run.ID
 	}
 	return &run, nil
@@ -106,57 +106,75 @@ func (c *cx) waking(agent core.Member, n core.Notification, t core.Task, inPerso
 	return f.asks(n, agent.UserID, t), nil
 }
 
-// decide is rows 6 to 10 for a waking item of conversation conv, for
-// askedBy, an agent asking or not: the reason a run does not start, or
-// open when the conversation has an open run (the item waits for it), or
-// neither when a run is requested.
-func (r runReads) decide(agent core.Member, conv core.Conversation, askedBy string, byAgent bool) (reason string, open bool, err error) {
-	switch {
-	case askedBy == "":
-		return core.RunNoAsker, false, nil
-	case agent.Program == "":
-		return core.RunNoProgram, false, nil
-	}
-	if byAgent {
-		if reason, err := r.capReached(conv); err != nil || reason != "" {
-			return reason, false, err
-		}
-	}
-	_, open, err = r.openRunOf(conv.ID)
-	return "", open, err
+// verdict is what rows 6 to 10 say of a waking item: the reason a run
+// does not start (with, for run_cap, when the cap lifts), or open when the
+// conversation has an open run (the item waits for it), or neither when a
+// run is requested.
+type verdict struct {
+	reason string
+	lifts  int64 // ms
+	open   bool
 }
 
-// capReached is row 8's reason, when an agent's asking would make one run
+// decide is rows 6 to 10 for a waking item of conversation conv, for
+// askedBy, an agent asking or not.
+func (r runReads) decide(agent core.Member, conv core.Conversation, askedBy string, byAgent bool) (verdict, error) {
+	switch {
+	case askedBy == "":
+		return verdict{reason: core.RunNoAsker}, nil
+	case agent.Program == "":
+		return verdict{reason: core.RunNoProgram}, nil
+	}
+	if byAgent {
+		if v, err := r.capReached(conv); err != nil || v.reason != "" {
+			return v, err
+		}
+	}
+	_, open, err := r.openRunOf(conv.ID)
+	return verdict{open: open}, err
+}
+
+// capReached is row 8's verdict, when an agent's asking would make one run
 // too many: run_cap past capOnTask runs of the agent on the task, or
 // capOfAgent of it in all, in the last capWindow, counting only runs an
-// agent asked for that were claimed or are open; no_progress when its last
-// two runs on the task that ended in the last capWindow were both asked by
-// an agent and changed nothing (a person's run between clears it; reading
-// or archiving the inbox is no change).
-func (r runReads) capReached(conv core.Conversation) (string, error) {
+// agent asked for that were claimed or are open, with when enough of them
+// will have left the window for one more; no_progress when its last two
+// runs on the task that ended in the last capWindow were both asked by an
+// agent and changed nothing (a person's run between clears it; reading or
+// archiving the inbox is no change).
+func (r runReads) capReached(conv core.Conversation) (verdict, error) {
 	counted := []store.Cond{store.Eq("agent_id", conv.AgentID), store.Eq("by_agent", true), store.Gte("requested_at", r.at-capWindow.Milliseconds()),
 		store.Either(store.NotNull("claimed_at"), store.In("state", core.OpenRunStates))}
-	onTask, err := r.db.Count(r.ctx, "runs", append(counted, store.Eq("task_id", conv.TaskID))...)
-	if err != nil {
-		return "", err
+	var lifts int64
+	for _, cap := range []struct {
+		where []store.Cond
+		most  int
+	}{{append(slices.Clip(counted), store.Eq("task_id", conv.TaskID)), capOnTask}, {counted, capOfAgent}} {
+		n, err := r.db.Count(r.ctx, "runs", cap.where...)
+		if err != nil || n < cap.most {
+			if err != nil {
+				return verdict{}, err
+			}
+			continue
+		}
+		// One more may start once the oldest n-most+1 of them are past the
+		// window.
+		var oldest []core.RunHead
+		if err := r.db.List(r.ctx, &oldest, store.Q{Where: cap.where, Order: "requested_at,id", Limit: n - cap.most + 1}); err != nil {
+			return verdict{}, err
+		}
+		lifts = max(lifts, oldest[len(oldest)-1].RequestedAt+capWindow.Milliseconds())
 	}
-	if onTask >= capOnTask {
-		return core.RunCapped, nil
-	}
-	all, err := r.db.Count(r.ctx, "runs", counted...)
-	if err != nil {
-		return "", err
-	}
-	if all >= capOfAgent {
-		return core.RunCapped, nil
+	if lifts != 0 {
+		return verdict{reason: core.RunCapped, lifts: lifts}, nil
 	}
 	var last []core.Run
 	if err := r.db.List(r.ctx, &last, store.Q{Where: []store.Cond{store.Eq("agent_id", conv.AgentID), store.Eq("task_id", conv.TaskID),
 		store.In("state", core.EndedRunStates), store.Gte("ended_at", r.at-capWindow.Milliseconds())}, Order: "-ended_at,id", Limit: 2}); err != nil {
-		return "", err
+		return verdict{}, err
 	}
 	if len(last) == 2 && !slices.ContainsFunc(last, func(r core.Run) bool { return !r.ByAgent || r.Changes > 0 }) {
-		return core.RunNoProgress, nil
+		return verdict{reason: core.RunNoProgress}, nil
 	}
-	return "", nil
+	return verdict{}, nil
 }

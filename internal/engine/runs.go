@@ -194,14 +194,14 @@ func (c *cx) openRun(run core.Run) error {
 }
 
 // newRun is a run of a conversation for askedBy, caused by an item of
-// type causeType at causeSeq: requested, or with a reason not_started
-// (ended as it is made).
-func (c *cx) newRun(conv core.Conversation, askedBy string, byAgent bool, causeSeq int64, causeType, reason string) core.Run {
+// type causeType at causeSeq, as the wake rule's verdict v says: requested,
+// or not_started with its reason (ended as it is made).
+func (c *cx) newRun(conv core.Conversation, askedBy string, byAgent bool, causeSeq int64, causeType string, v verdict) core.Run {
 	run := core.Run{ID: id.New(), WorkspaceID: c.ws, ConversationID: conv.ID, AgentID: conv.AgentID, TaskID: conv.TaskID, ProjectID: conv.ProjectID,
 		State: core.RunRequested, CauseSeq: causeSeq, CauseType: causeType, ByAgent: byAgent, AskedBy: askedBy, Attempt: 1, RequestedAt: c.at}
 	run.Line = run.ID
-	if reason != "" {
-		run.State, run.Reason, run.EndedAt = core.RunNotStarted, reason, c.at
+	if v.reason != "" {
+		run.State, run.Reason, run.EndedAt, run.ResetsAt = core.RunNotStarted, v.reason, c.at, v.lifts
 	}
 	return run
 }
@@ -612,7 +612,7 @@ func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error)
 		if _, err := c.tx.Update(c.ctx, "notifications", map[string]any{"run_id": nil}, store.Eq("run_id", run.ID)); err != nil {
 			return true, err
 		}
-		next := c.newRun(conv, run.AskedBy, run.ByAgent, 0, run.CauseType, "")
+		next := c.newRun(conv, run.AskedBy, run.ByAgent, 0, run.CauseType, verdict{})
 		next.ContinuesRun, next.Line = run.ContinuesRun, core.LineOf(*run)
 		return true, c.openContinuation(conv, next)
 	}
@@ -631,7 +631,7 @@ func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error)
 		}
 	}
 	if goesOn && accepted {
-		next := c.newRun(conv, run.AskedBy, run.ByAgent, 0, run.CauseType, "")
+		next := c.newRun(conv, run.AskedBy, run.ByAgent, 0, run.CauseType, verdict{})
 		next.ContinuesRun, next.Line = run.ID, core.LineOf(*run)
 		return true, c.openContinuation(conv, next)
 	}
@@ -722,15 +722,15 @@ func (c *cx) startNext(conv core.Conversation, ended core.Run) error {
 		if conv, err = c.conversation(conv.AgentID, t); err != nil {
 			return err
 		}
-		reason, open, err := c.reads().decide(agent, conv, head.AskedBy, byAgent)
-		if err != nil || open {
+		v, err := c.reads().decide(agent, conv, head.AskedBy, byAgent)
+		if err != nil || v.open {
 			return err
 		}
-		run := c.newRun(conv, head.AskedBy, byAgent, head.Seq, head.Type, reason)
+		run := c.newRun(conv, head.AskedBy, byAgent, head.Seq, head.Type, v)
 		if err := c.openRun(run); err != nil {
 			return err
 		}
-		if reason == "" {
+		if v.reason == "" {
 			return nil
 		}
 		if err := c.carry([]core.Notification{head}, run.ID); err != nil {
