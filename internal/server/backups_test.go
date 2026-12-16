@@ -20,7 +20,8 @@ import (
 
 // TestABackupOfANewerQuaditIsRefusedInWords: bringing a task back from a
 // backup a newer Quadit made is refused, with words that say which Quadit
-// can read it, and not as a task that is not found.
+// can read it, and not as a task that is not found; one of Quadit 0.12.1
+// is refused saying it comes over only whole, with quadit import-old.
 func TestABackupOfANewerQuaditIsRefusedInWords(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -62,6 +63,19 @@ func TestABackupOfANewerQuaditIsRefusedInWords(t *testing.T) {
 		out := s.call(t, s.owner, "", "POST", "/api/v1/admin/backups/"+bid+"/restore-item", M{"workspace": "games", "task": "SVA-1"}, 409, nil)
 		if !strings.Contains(out, "Quadit 9.9.9") {
 			t.Fatalf("the refusal does not say which Quadit can read the backup: %s", out)
+		}
+
+		// The archive of Quadit 0.12.1, which comes over only whole.
+		old, err := os.ReadFile(filepath.Join("..", "importold", "testdata", "quadit-0.12.1.tar.gz"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(b.Location, old, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		out = s.call(t, s.owner, "", "POST", "/api/v1/admin/backups/"+bid+"/restore-item", M{"workspace": "games", "task": "SVA-1"}, 409, nil)
+		if !strings.Contains(out, "Quadit 0.12.1") || !strings.Contains(out, "quadit import-old") {
+			t.Fatalf("the refusal of an archive of 0.12.1 does not say what to do: %s", out)
 		}
 	})
 }

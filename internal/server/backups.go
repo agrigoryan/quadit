@@ -492,6 +492,10 @@ func (s *Server) finishedBackup(ctx context.Context, backupID string) (core.Back
 	return b, nil
 }
 
+// oldArchiveWords say what becomes of an archive of Quadit 0.12 or earlier,
+// of which nothing can be brought back one item at a time.
+const oldArchiveWords = "This is from Quadit 0.12 or earlier: it comes over only whole, into a fresh install, with quadit import-old"
+
 // handleRestoreItemFromBackup brings one task or one page back from a backup, as it
 // was then, into the install as it is now. Body: {workspace: slug, task:
 // key or id} or {workspace, doc: page id}.
@@ -537,6 +541,8 @@ func (s *Server) handleRestoreItemFromBackup(x *c) error {
 	switch {
 	case errors.Is(err, backup.ErrNotInArchive):
 		return &engine.Error{Code: engine.CodeNotFound, Message: err.Error()}
+	case errors.Is(err, backup.ErrOldArchive):
+		return &engine.Error{Code: engine.CodeConflict, Message: err.Error() + ". " + oldArchiveWords}
 	case errors.Is(err, backup.ErrNewerArchive), errors.Is(err, backup.ErrOlderArchive), errors.Is(err, backup.ErrDamaged):
 		return &engine.Error{Code: engine.CodeConflict, Message: err.Error()}
 	case err != nil:

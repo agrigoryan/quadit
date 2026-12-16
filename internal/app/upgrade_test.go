@@ -86,6 +86,14 @@ func TestADataFolderOfQuadit012IsRefused(t *testing.T) {
 	}
 	old.Close()
 
+	t.Run("restore one task", func(t *testing.T) {
+		stderr := pipeAsStderr(t)
+		code := Restore([]string{filepath.Join("..", "importold", "testdata", "quadit-0.12.1.tar.gz"), "--workspace", "games", "--task", "SVA-1", "--data", t.TempDir()}, "test")
+		said := stderr()
+		if code != 1 || !strings.Contains(said, "Quadit 0.12.1 (schema version 38)") || !strings.Contains(said, "one task or page at a time") || !strings.Contains(said, "quadit import-old") {
+			t.Fatalf("exit %d: %s", code, said)
+		}
+	})
 	t.Run("restore", func(t *testing.T) {
 		stderr := pipeAsStderr(t)
 		code := Restore([]string{filepath.Join("..", "importold", "testdata", "quadit-0.12.1.tar.gz"), "--data", t.TempDir()}, "test")

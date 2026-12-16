@@ -247,7 +247,11 @@ func restoreItem(ctx context.Context, st store.Store, files blob.Store, archive 
 	}
 	eng := engine.New(st, nil) // it only restores and announces: no secret to seal
 	rid, err := backup.RestoreItem(ctx, eng, files, archive, it)
-	if err != nil {
+	switch {
+	case errors.Is(err, backup.ErrOldArchive):
+		fmt.Fprintf(os.Stderr, "restore failed: %v; nothing was restored.\nThis is from Quadit 0.12 or earlier: nothing of it is brought back one task or page at a time; %s.\n", err, comingFromOld)
+		return 1
+	case err != nil:
 		fmt.Fprintln(os.Stderr, "restore failed:", err)
 		return 1
 	}
