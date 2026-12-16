@@ -66,7 +66,11 @@ test("a new install opens on its sample tasks, and an agent connected later is g
   // What the desktop app does at the end of its first run, through the page: the tool connected becomes an
   // agent, and the samples' third task is handed to it.
   const made = await page.request.post(`/api/v1/w/${WORKSPACE.slug}/changes`, {
-    data: { id: randomUUID(), type: "agent.create", args: { name: "Claude Code", handle: "claude-code", program: "claude" } },
+    data: {
+      id: randomUUID(),
+      type: "agent.create",
+      args: { name: "Claude Code", handle: "claude-code", program: "claude" },
+    },
     headers: fromOwnPage(server.url),
   });
   expect(made.ok()).toBe(true);
