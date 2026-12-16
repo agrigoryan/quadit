@@ -53,9 +53,10 @@ import (
 // Commands are the commands run on the server's machine besides serve and
 // admin, by name.
 var Commands = map[string]func(args []string, version string) int{
-	"backup":  Backup,  // backup.go
-	"restore": Restore, // backup.go
-	"upgrade": Upgrade, // upgrade.go
+	"backup":     Backup,    // backup.go
+	"restore":    Restore,   // backup.go
+	"import-old": ImportOld, // importold.go
+	"upgrade":    Upgrade,   // upgrade.go
 }
 
 // Options say where the data lives. Each can come from a flag or from the

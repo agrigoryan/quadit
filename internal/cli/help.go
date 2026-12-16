@@ -56,7 +56,7 @@ secrets   secrets                    the keys I may use (names only; values are 
           quadit help docs           pages, databases, memory
           quadit help code           git links, pictures of pages
           quadit help import         bring work in from other tools
-          quadit help server         serve, admin, backup, restore
+          quadit help server         serve, admin, backup, restore, import-old
           quadit help runner         agents on this computer: quadit runner
 
 Every command takes --json for full data and --dry-run to check a write
@@ -162,6 +162,8 @@ var helpTopics = map[string]string{
   quadit backup [--out FILE] | quadit backup verify FILE
   quadit restore FILE [--secret-key FILE | --without-secret-key]
   quadit restore FILE --workspace SLUG (--task KEY | --doc ID)
+  quadit import-old FILE [--workspace SLUG]... [--dry-run]
+                               bring over a backup made by Quadit 0.12 into a fresh install
 `,
 }
 
