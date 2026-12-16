@@ -25,7 +25,7 @@ name: desktop-ci
 #
 # On Windows the suite's own part for it (test/e2e/windows.spec.ts) runs too:
 # set up on this computer, Connect with a stand-in Claude Code, and a run
-# Quadit starts with it (internal/fakeagent), its pictures kept as
+# Quadit starts with it (internal/runner/fakeagent), its pictures kept as
 # desktop-onboarding-screens-windows.
 on:
   push:
@@ -42,7 +42,7 @@ on:
       - "internal/settings/settings.go"
       - "internal/app/web.go"
       - "internal/cli/**"
-      - "internal/fakeagent/**"
+      - "internal/runner/fakeagent/**"
       - "internal/app/app.go"
       - "web/src/auth/setup.tsx"
       - "web/src/auth/login.tsx"
@@ -169,7 +169,7 @@ jobs:
             web/pnpm-lock.yaml
             desktop/pnpm-lock.yaml
       # What make build makes (no make here), and the stand-in agent program: the command's test binary, which is
-      # Claude Code or Codex when FAKEAGENT says which (internal/fakeagent).
+      # Claude Code or Codex when FAKEAGENT says which (internal/runner/fakeagent).
       - name: The server, with the web app inside, and the stand-in agent
         shell: bash
         run: |
