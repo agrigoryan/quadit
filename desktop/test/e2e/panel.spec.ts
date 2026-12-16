@@ -59,8 +59,12 @@ test("the panel says first what waits on the person: a task that waits on them, 
   await desktop.signedIn(run.server);
   await desktop.chooseMenuItem("panel");
   const panel = await desktop.appPage("panel.html");
-  const task = panel.getByRole("listitem").filter({ hasText: `${key} Check the new level graphics` });
-  await expect(task.getByText(`@${AGENT.handle} waits on you`)).toBeVisible({ timeout: 20_000 });
+  // The task is the agent's, so its run is listed lower down too: this is the item that waits.
+  const task = panel
+    .getByRole("listitem")
+    .filter({ hasText: `${key} Check the new level graphics` })
+    .filter({ hasText: `@${AGENT.handle} waits on you` });
+  await expect(task).toBeVisible({ timeout: 20_000 });
   // It is the first thing under the workspace's name.
   await expect(panel.getByRole("heading", { level: 3 }).first()).toHaveText("Waiting on you");
   await expect(panel.getByText("Nothing waits on you.")).toBeHidden();
