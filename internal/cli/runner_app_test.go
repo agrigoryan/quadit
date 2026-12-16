@@ -45,6 +45,8 @@ func TestServeTakesItsOptionsInAnyOrderOnce(t *testing.T) {
 		{[]string{"--name", "A", "--name", "B"}, serveOpts{}, false},
 		{[]string{"--stop-on-stdin-close", "--stop-on-stdin-close"}, serveOpts{}, false},
 		{[]string{"Desk"}, serveOpts{}, false},
+		{[]string{"--name", "--stop-on-stdin-close"}, serveOpts{}, false},
+		{[]string{"--name", "--name"}, serveOpts{}, false},
 	} {
 		got, ok := serveOptions(c.args)
 		if ok != c.ok || ok && got != c.want {

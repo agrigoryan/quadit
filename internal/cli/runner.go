@@ -310,7 +310,8 @@ func serveOptions(args []string) (serveOpts, bool) {
 	named := false
 	for i := 0; i < len(args); i++ {
 		switch {
-		case args[i] == "--name" && i+1 < len(args) && !named:
+		case args[i] == "--name" && i+1 < len(args) && !named && !strings.HasPrefix(args[i+1], "--"):
+			// A flag after --name is a name left out, never the name.
 			o.name, named = args[i+1], true
 			i++
 		case args[i] == "--stop-on-stdin-close" && !o.stopOnStdinClose:
