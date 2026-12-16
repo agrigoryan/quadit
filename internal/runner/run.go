@@ -161,6 +161,9 @@ func (s *serving) runClaim(ctx context.Context, r *run) {
 	setup := s.readSetup()
 	r.setup, r.log = setup, openRunLog(s.logs(), c.Run.ID)
 	defer r.log.Close()
+	// One log for the run, its claims one after another: each says which
+	// it is, as its program's starts (attempt 1, 2…) count from 1 again.
+	r.log.Line("claim", fmt.Sprintf("%s, the server's attempt %d; the program's starts for it below count from 1", c.Run.ClaimID, c.Run.Attempt))
 	if auth.IsAPIToken(c.Token) {
 		r.token, r.mask = c.Token, strings.NewReplacer(c.Token, "[run token]")
 	}
