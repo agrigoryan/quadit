@@ -502,3 +502,41 @@ func TestStateIsReadAsItIsWhatever(t *testing.T) {
 		t.Fatal("the mark was not kept")
 	}
 }
+
+// Nothing said takes no task on: a message of "", null or empty blocks;
+// nor anything after a Codex turn that failed, until another starts.
+func TestNothingSaidTakesNoTaskOn(t *testing.T) {
+	accepts := func(r streamReader, lines ...string) bool {
+		for _, l := range lines {
+			for _, ev := range r.Line([]byte(l)) {
+				if ev.Kind == evAccepted {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	for _, l := range []string{
+		`{"type":"assistant","message":{"content":""}}`,
+		`{"type":"assistant","message":{"content":null}}`,
+		`{"type":"assistant","message":{"content":[]}}`,
+		`{"type":"assistant","message":{"content":[{}]}}`,
+		`{"type":"assistant","message":{"content":[{"type":"text","text":"  "}]}}`,
+		`{"type":"assistant","message":{"content":[{"type":"tool_use","name":""}]}}`,
+	} {
+		if accepts((claudeCode{}).Reader(runSpec{Now: time.Now}), l) {
+			t.Errorf("Claude Code: %s took the task on", l)
+		}
+	}
+	if !accepts((claudeCode{}).Reader(runSpec{Now: time.Now}), `{"type":"assistant","message":{"content":[{"type":"thinking","thinking":""}]}}`) {
+		t.Error("Claude Code: its thinking did not take the task on")
+	}
+	failed := []string{`{"type":"turn.started"}`, `{"type":"turn.failed","error":{"message":"model refused"}}`,
+		`{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"late"}}`}
+	if accepts((codex{}).Reader(runSpec{Now: time.Now}), failed...) {
+		t.Error("Codex: an item after a failed turn took the task on")
+	}
+	if !accepts((codex{}).Reader(runSpec{Now: time.Now}), append(failed, `{"type":"turn.started"}`, failed[2])...) {
+		t.Error("Codex: an item of a new turn did not take the task on")
+	}
+}

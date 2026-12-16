@@ -263,7 +263,9 @@ func (r *codexReader) Line(line []byte) []programEvent {
 	case "turn.completed":
 		r.completed = true
 	case "turn.failed":
-		r.completed = false
+		// The turn is over, failed: nothing after it takes the task on
+		// until another turn starts.
+		r.started, r.completed = false, false
 		if l.Error != nil {
 			r.errors.add([]byte(r.spec.masked(l.Error.Message)))
 		}

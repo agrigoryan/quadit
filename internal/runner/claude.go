@@ -79,6 +79,7 @@
 package runner
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -218,6 +219,10 @@ type claudeBlock struct {
 type claudeContent []claudeBlock
 
 func (c *claudeContent) UnmarshalJSON(raw []byte) error {
+	if string(bytes.TrimSpace(raw)) == "null" {
+		*c = nil // no content
+		return nil
+	}
 	var text string
 	if json.Unmarshal(raw, &text) == nil {
 		*c = claudeContent{{Type: "text", Text: text}}
@@ -249,6 +254,21 @@ type claudeLine struct {
 
 func (r *claudeReader) Lost() { r.result = nil }
 
+// saysSomething is whether a block of a message is the model's answer: a
+// text with words in it, a tool's call by its name, or its thinking
+// (whose words a recording may withhold).
+func saysSomething(b claudeBlock) bool {
+	switch b.Type {
+	case "text":
+		return strings.TrimSpace(b.Text) != ""
+	case "tool_use":
+		return b.Name != ""
+	case "thinking", "redacted_thinking":
+		return true
+	}
+	return false
+}
+
 func (r *claudeReader) Line(line []byte) []programEvent {
 	var l claudeLine
 	if !utf8.Valid(line) || json.Unmarshal(line, &l) != nil {
@@ -271,8 +291,8 @@ func (r *claudeReader) Line(line []byte) []programEvent {
 			}
 			return nil
 		}
-		if l.Message == nil || len(l.Message.Content) == 0 {
-			return nil // nothing said: not an answer
+		if l.Message == nil || !slices.ContainsFunc(l.Message.Content, saysSomething) {
+			return nil // nothing said (no content, "", null, empty blocks): not an answer
 		}
 		var events []programEvent
 		if !r.accepted && l.Subagent == "" {
