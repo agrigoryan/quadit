@@ -46,6 +46,12 @@ const (
 	// staleRunning is how long past its claim a running run is still
 	// waited for (a laptop asleep) before it is taken as interrupted.
 	staleRunning = 10 * time.Minute
+	// acceptWithin is how long after its claim a run's program must have
+	// taken the prompt (accept); renewing the claim does not stretch it.
+	acceptWithin = 10 * time.Minute
+	// stopWithin is how long after a person asked a running run to stop its
+	// computer has to say it stopped, before the clock ends it stopped.
+	stopWithin = 2 * time.Minute
 	// attemptsMost is how many claims a run gets before it failed to start.
 	attemptsMost = 3
 	// The caps on runs an agent asks for: in capWindow, at most capOnTask
@@ -81,6 +87,14 @@ const (
 func claimLost() *Error {
 	return &Error{Code: CodeConflict, Reason: ReasonClaimLost,
 		Message: "this run is no longer this claim's: it ended, was stopped, or its claim lapsed; drop it"}
+}
+
+// stopRequested is the answer to a report other than the end on a run a
+// person asked to stop: the computer stops the program and ends the run
+// stopped (or failed, with its reason).
+func stopRequested() *Error {
+	return &Error{Code: CodeConflict, Reason: ReasonStopRequested,
+		Message: "this run was asked to stop: stop the program and end the run stopped"}
 }
 
 // runPlace is where a run's events belong: its task, as it is now.
@@ -359,7 +373,8 @@ func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error)
 	if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.ConversationID)); err != nil {
 		return true, err
 	}
-	goesOn := e.reason == core.RunUsageLimit || e.reason == core.RunNotSignedIn
+	// A run a person asked to stop goes on in nothing.
+	goesOn := (e.reason == core.RunUsageLimit || e.reason == core.RunNotSignedIn) && run.StopRequestedAt == 0
 	switch {
 	case goesOn && !accepted:
 		if _, err := c.tx.Update(c.ctx, "notifications", map[string]any{"run_id": nil}, store.Eq("run_id", run.ID)); err != nil {

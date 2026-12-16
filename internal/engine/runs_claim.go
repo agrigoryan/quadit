@@ -9,6 +9,7 @@ package engine
 import (
 	"cmp"
 	"context"
+	"maps"
 	"slices"
 
 	"github.com/agrigoryan/quadit/internal/auth"
@@ -112,9 +113,16 @@ func (e *Engine) ClaimRun(ctx context.Context, workspaceID, runnerID string, sta
 			return err
 		}
 		o := offers[0]
+		// Only runs of the projects this computer has a folder for (and its
+		// owner may write in) are looked at: those of other projects, however
+		// many, hide none of them.
+		projects := slices.Sorted(maps.Keys(o.folders))
+		if len(projects) == 0 {
+			return nil
+		}
 		var candidates []core.Run
-		if err := c.tx.List(c.ctx, &candidates, store.Q{Where: []store.Cond{store.Eq("state", core.RunRequested), store.Eq("asked_by", r.OwnerID)},
-			Order: "requested_at,id", Limit: claimCandidates}); err != nil {
+		if err := c.tx.List(c.ctx, &candidates, store.Q{Where: []store.Cond{store.Eq("state", core.RunRequested), store.Eq("asked_by", r.OwnerID),
+			store.In("project_id", projects)}, Order: "requested_at,id", Limit: claimCandidates}); err != nil {
 			return err
 		}
 		looks, err := c.reads().readLooks(candidates)
@@ -314,7 +322,7 @@ type offer struct {
 	folders  map[string]string       // project id → the folder's label
 	accounts map[string]core.Account // program → its account here
 	open     int
-	busy     map[string]bool // projects one of its open runs works in
+	busy     map[string]bool // the labels of the folders its open runs work in
 }
 
 // The reasons a computer gives for not taking a run, in the order it is
@@ -350,7 +358,7 @@ func (o offer) why(run core.Run, program string, conv core.Conversation, now int
 		return core.WaitsAccountHeld
 	case o.open >= o.runner.Parallel:
 		return core.WaitsBusy
-	case o.busy[run.ProjectID]:
+	case o.busy[o.folders[run.ProjectID]]:
 		return core.WaitsFolderBusy
 	}
 	return ""
@@ -401,7 +409,7 @@ func (r runReads) readOffers(runners []core.Runner) ([]offer, error) {
 		for _, run := range open {
 			if run.RunnerID == runner.ID {
 				o.open++
-				o.busy[run.ProjectID] = true
+				o.busy[run.FolderLabel] = true
 			}
 		}
 		out[i] = o

@@ -122,6 +122,9 @@ func (e *Engine) RunSteps(ctx context.Context, workspaceID string, rep Report, s
 		added[i] = step
 	}
 	return e.report(ctx, workspaceID, rep, "run.steps", added, func(c *cx, run core.Run) error {
+		if run.StopRequestedAt != 0 {
+			return stopRequested()
+		}
 		all, dropped, err := appendJSON(run.Steps, added, runStepsKept)
 		if err != nil {
 			return err
@@ -169,6 +172,9 @@ func (e *Engine) EndRun(ctx context.Context, workspaceID string, rep Report, end
 		end.Final = cutBytes(end.Final, FinalMost)
 	}
 	return e.report(ctx, workspaceID, rep, "run.end", end, func(c *cx, run core.Run) error {
+		if end.State == core.RunDone && run.StopRequestedAt != 0 {
+			return invalid("state", "this run was asked to stop: end it stopped, or failed with its reason")
+		}
 		from := []string{core.RunClaimed, core.RunRunning}
 		switch {
 		case end.State == core.RunDone:
@@ -176,7 +182,6 @@ func (e *Engine) EndRun(ctx context.Context, workspaceID string, rep Report, end
 		case end.State == core.RunStopped && run.StopRequestedAt == 0:
 			return invalid("state", "a run is stopped only when a person asked it to stop; one that ended otherwise failed, with its reason")
 		}
-		accepted := run.AcceptedAt != 0
 		ended, err := c.end(&run, from, ending{state: end.State, reason: end.Reason, summary: summaryOf(end.Final), resetsAt: end.ResetsAt})
 		if err != nil || !ended {
 			if err == nil && run.State == core.RunClaimed && end.State == core.RunDone {
@@ -201,13 +206,17 @@ func (e *Engine) EndRun(ctx context.Context, workspaceID string, rep Report, end
 		case core.RunNotSignedIn:
 			return c.signedOut(run)
 		}
-		_ = accepted // what follows a usage limit or a sign-in depends on it, and end decided that
 		return nil
 	})
 }
 
 // held reads the run a report names, refusing it as claimLost when the
-// run is no longer held under the report's claim by its computer.
+// run is no longer held under the report's claim by its computer: it ended,
+// went to another claim, its claim's time is past (whether or not the
+// clock has gone round since), or it is still claimed acceptWithin after
+// its claim (a program that never took the prompt). A running run whose
+// claim lapsed is waited for staleRunning by the clock, but no report of
+// it is taken in that wait (see ExpireRuns).
 func (c *cx) held(rep Report) (core.Run, error) {
 	if rep.Stands != nil {
 		if err := rep.Stands(c.tx); err != nil {
@@ -226,6 +235,10 @@ func (c *cx) held(rep Report) (core.Run, error) {
 		return run, notFound("run", rep.RunID)
 	case run.ClaimID == "" || run.ClaimID != rep.ClaimID || run.RunnerID != rep.RunnerID || !run.Open():
 		return run, claimLost()
+	case run.ClaimedUntil < c.at:
+		return run, claimLost()
+	case run.State == core.RunClaimed && run.ClaimedAt+acceptWithin.Milliseconds() < c.at:
+		return run, claimLost()
 	}
 	return run, nil
 }
@@ -238,13 +251,23 @@ func (e *Engine) report(ctx context.Context, workspaceID string, rep Report, typ
 	if !id.Valid(rep.ID) {
 		return invalid("id", "a report needs an id of the computer's making (a lower-case UUID); sending it again with the same id is then safe")
 	}
-	raw, err := json.Marshal(args)
+	// A report's id is its computer's, run's and claim's: the same id sent
+	// for another of them is another report, refused.
+	raw, err := json.Marshal(map[string]any{"computer": rep.RunnerID, "run": rep.RunID, "claim": rep.ClaimID, "args": args})
 	if err != nil {
 		return err
 	}
 	hash := e.keyedHash(argsHash(Change{Type: typ, Args: raw}))
 	return e.runWrite(ctx, workspaceID, typ, func(c *cx) error {
 		c.change.ID = rep.ID
+		// The computer must stand before anything is answered, a report
+		// sent again too.
+		if rep.Stands != nil {
+			if err := rep.Stands(c.tx); err != nil {
+				return err
+			}
+			rep.Stands = nil
+		}
 		var prev core.AppliedChange
 		if done, err := store.Find(c.ctx, c.tx, &prev, store.Eq("id", rep.ID)); err != nil || done {
 			if err == nil && (prev.Type != typ || prev.ArgsHash != hash) {
