@@ -444,11 +444,13 @@ func answerText(d core.Decision) string {
 	return text
 }
 
-// waitSetBy is the wait the last write of question d left on its task, as
+// WaitSetBy is the wait the last write of question d left on its task, as
 // that write set it: on the one asked while it is open (asked, or found
 // unclear), on the asker once an answer sent it back. A wait that is not
-// that one, whom and note alike, another write set.
-func waitSetBy(d core.Decision) (userID, note string) {
+// that one, whom and note alike, another write set. Closing the question
+// takes that wait away with it (decision.close, and quadit import-old for
+// the approvals it closes).
+func WaitSetBy(d core.Decision) (userID, note string) {
 	switch {
 	case d.State == core.StateOpen && d.UnclearNote != "":
 		return d.AskedID, "unclear: " + snippet(d.UnclearNote, 80)
@@ -656,7 +658,7 @@ func decisionClose(c *cx, a decisionCloseArgs) error {
 	case core.StatePicked:
 		return conflictErr("this decision was already answered; it stays as it was")
 	}
-	waitedOn, waitNote := waitSetBy(d)
+	waitedOn, waitNote := WaitSetBy(d)
 	if err := c.closeQuestion(&d, t, strings.TrimSpace(a.Note)); err != nil {
 		return err
 	}

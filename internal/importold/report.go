@@ -1,0 +1,114 @@
+// The report of an import: what comes and what does not, printed before
+// anything is written (quadit import-old --dry-run) and again after.
+
+package importold
+
+import (
+	"cmp"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/agrigoryan/quadit/internal/store"
+)
+
+// Report is what an import brings and what it does not.
+type Report struct {
+	Version string // the Quadit that made the archive
+	MadeAt  int64  // when it was made, Unix ms
+	// SealedCarried: the archive's stored secrets come, as this install's
+	// secret opens them. Otherwise LeftOut names them.
+	SealedCarried bool
+	// Rows are the rows that come, by workspace slug ("" for the install's
+	// own: people, settings, the audit log) and table. Every workspace that
+	// comes is there.
+	Rows map[string]map[string]int
+	// StoredFiles are the stored files that come, by workspace slug.
+	StoredFiles map[string]int
+	// NotCarried are the rows that do not come, by table.
+	NotCarried map[string]int
+	// The people who sign in: with a password, with a passkey (some with
+	// both), with neither.
+	Password, Passkey, Neither int
+
+	Agents    []string // the agents, which come suspended with no program ("@artist in games")
+	Helpers   []string // the helpers made for one task, which come removed
+	Approvals []string // the approvals still open, which come closed (`OPS-1 "Delete the old notes?" in games`)
+	LeftOut   []string // the sealed values that do not come, each named
+	Missing   []string // the stored files the archive already lacked, by key
+}
+
+// finish puts the report's lists in a steady order.
+func (r *Report) finish() {
+	for _, list := range [][]string{r.Agents, r.Helpers, r.Approvals, r.LeftOut, r.Missing} {
+		slices.Sort(list)
+	}
+}
+
+// String is the report as a person reads it, ending with what to do next.
+func (r Report) String() string {
+	var b strings.Builder
+	line := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
+	line("A backup made by Quadit %s on %s.", r.Version, time.UnixMilli(r.MadeAt).UTC().Format("2006-01-02 15:04 UTC"))
+	line("")
+	line("What comes:")
+	for _, slug := range slices.Sorted(maps.Keys(r.Rows)) {
+		if slug == "" {
+			continue
+		}
+		line("  %s: %s, stored files %d", slug, counts(r.Rows[slug]), r.StoredFiles[slug])
+	}
+	line("  the install: %s", counts(r.Rows[""]))
+	line("People: %d can sign in with a password, %d with a passkey, %d with neither. Everyone signs in again.", r.Password, r.Passkey, r.Neither)
+	if len(r.Agents) > 0 {
+		line("Agents come suspended, with no program: %s.", strings.Join(r.Agents, ", "))
+	}
+	if len(r.Helpers) > 0 {
+		line("Helpers made for one task come removed: %s.", strings.Join(r.Helpers, ", "))
+	}
+	if len(r.Approvals) > 0 {
+		line("Approvals still open come closed as not needed (%q): %s.", approvalClosedNote, strings.Join(r.Approvals, ", "))
+	}
+	switch {
+	case r.SealedCarried:
+		line("Sealed values (two-step sign-in, the vault, tokens, passwords of settings) come: this install's secret opens them.")
+	case len(r.LeftOut) == 0:
+		line("This install's secret does not open the backup's sealed values, but it holds none.")
+	default:
+		line("This install's secret does not open the backup's sealed values, so these do not come:")
+		for _, v := range r.LeftOut {
+			line("  - %s", v)
+		}
+		line("To bring them, start again with a fresh data folder holding the old install's secret.key (or QUADIT_SECRET set as it was).")
+	}
+	if len(r.Missing) > 0 {
+		line("Stored files the backup already lacked, which do not come: %s.", strings.Join(r.Missing, ", "))
+	}
+	line("Not carried: %s.", cmp.Or(counts(r.NotCarried), "nothing"))
+	line("  (the activity history, the inbox, sign-in sessions, invitations, API tokens, and what agents listened and connected with)")
+	line("")
+	line("Next: start the server and sign in with your old password. Agents have no program: give each one a program in Settings, Agents, and turn it on.")
+	return b.String()
+}
+
+// counts is "table rows" for each table with rows, in the order tables
+// load, and the tables this version no longer has last.
+func counts(rows map[string]int) string {
+	place := func(table string) int {
+		if i := tableIndex(table); i >= 0 {
+			return i
+		}
+		return len(store.Tables())
+	}
+	tables := slices.Collect(maps.Keys(rows))
+	slices.SortFunc(tables, func(a, b string) int { return cmp.Or(cmp.Compare(place(a), place(b)), strings.Compare(a, b)) })
+	var out []string
+	for _, t := range tables {
+		if rows[t] > 0 {
+			out = append(out, fmt.Sprintf("%s %d", t, rows[t]))
+		}
+	}
+	return strings.Join(out, ", ")
+}

@@ -1,0 +1,487 @@
+package importold_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/agrigoryan/quadit/internal/auth"
+	"github.com/agrigoryan/quadit/internal/backup"
+	"github.com/agrigoryan/quadit/internal/blob"
+	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/importold"
+	"github.com/agrigoryan/quadit/internal/server"
+	"github.com/agrigoryan/quadit/internal/store"
+	"github.com/agrigoryan/quadit/internal/testdb"
+)
+
+type M = map[string]any
+
+// oldArchive is the backup Quadit 0.12.1 made (testdata/README.md), and
+// the install secret that sealed it.
+func oldArchive(t *testing.T) ([]byte, *auth.Sealer) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("testdata", "quadit-0.12.1.tar.gz"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret, err := os.ReadFile(filepath.Join("testdata", "secret.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealer, err := auth.NewSealer(secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw, sealer
+}
+
+// otherSecret is the secret of an install that is not the old one.
+func otherSecret(t *testing.T) *auth.Sealer {
+	t.Helper()
+	sealer, err := auth.NewSealer([]byte("a fresh install's own secret"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sealer
+}
+
+// importInto reads the archive and writes it into st and files, and gives
+// the report.
+func importInto(t *testing.T, st store.Store, files blob.Store, sealer *auth.Sealer, archive []byte, workspaces ...string) importold.Report {
+	t.Helper()
+	ctx := context.Background()
+	im, err := importold.Read(ctx, st, sealer, bytes.NewReader(archive), workspaces)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := im.Write(ctx, st, files); err != nil {
+		t.Fatal(err)
+	}
+	return im.Report()
+}
+
+// serve starts a server on the install and gives its address.
+func serve(t *testing.T, st store.Store, files blob.Store, sealer *auth.Sealer) string {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	hs := httptest.NewUnstartedServer(nil)
+	base := "http://" + hs.Listener.Addr().String()
+	srv := server.New(ctx, server.Config{DataDir: t.TempDir(), BaseURL: base, Version: "test"}, st, files, sealer)
+	hs.Config.Handler = srv.Handler()
+	hs.Start()
+	ran := make(chan struct{})
+	go func() {
+		defer close(ran)
+		srv.Run(ctx)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-ran
+		hs.Close()
+	})
+	return base
+}
+
+// person is someone signed in to a server, calling it as the web app does.
+type person struct {
+	t    *testing.T
+	base string
+	hc   *http.Client
+}
+
+// signIn signs in with an email and a password, and gives the person and
+// what the server answered.
+func signIn(t *testing.T, base, email, password string) (*person, string) {
+	t.Helper()
+	jar, _ := cookiejar.New(nil)
+	p := &person{t: t, base: base, hc: &http.Client{Jar: jar}}
+	return p, p.call("POST", "/api/v1/auth/login", M{"email": email, "password": password}, http.StatusOK)
+}
+
+// call sends a request and checks the answer's status; it gives the body.
+func (p *person) call(method, path string, body any, want int) string {
+	p.t.Helper()
+	var in io.Reader
+	if body != nil {
+		raw, _ := json.Marshal(body)
+		in = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequest(method, p.base+path, in)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := p.hc.Do(req)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	out, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != want {
+		p.t.Fatalf("%s %s: %d, want %d: %s", method, path, resp.StatusCode, want, out)
+	}
+	return string(out)
+}
+
+// change applies one change in a workspace and gives the answer.
+func (p *person) change(ws, typ string, args M) string {
+	p.t.Helper()
+	return p.call("POST", "/api/v1/w/"+ws+"/changes", M{"id": id.New(), "type": typ, "args": args}, http.StatusOK)
+}
+
+// get loads the row of a table matching where, through the store.
+func get[T any](t *testing.T, db store.DB, where ...store.Cond) T {
+	t.Helper()
+	var row T
+	if err := db.Get(context.Background(), &row, where...); err != nil {
+		t.Fatal(err)
+	}
+	return row
+}
+
+// TestTheOldBackupComesOverWhole imports the backup of 0.12.1 into each
+// kind of database with the secret that sealed it, and reads the result
+// through a server: the owner signs in with her old password; the tasks,
+// their threads, results and questions, the pages with their comment
+// marks, the database and its view, the stored files are there as they
+// were; the agents are suspended with no program and can be given one,
+// helpers are removed, nothing is queued to run; the feed goes on from
+// the old sequence; and what is not carried is not there.
+func TestTheOldBackupComesOverWhole(t *testing.T) {
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		ctx := context.Background()
+		archive, sealer := oldArchive(t)
+		files, _ := blob.NewDisk(t.TempDir())
+		report := importInto(t, st, files, sealer, archive)
+		if !report.SealedCarried || len(report.LeftOut) != 0 {
+			t.Errorf("sealed values: carried %v, left out %v", report.SealedCarried, report.LeftOut)
+		}
+
+		t.Run("what is not carried is not there", func(t *testing.T) {
+			for _, table := range []string{"api_tokens", "sessions", "invites", "cursors", "webhook_deliveries"} {
+				if n, _ := st.Count(ctx, table); n != 0 {
+					t.Errorf("%d rows of %s", n, table)
+				}
+			}
+			if report.NotCarried["events"] == 0 || report.NotCarried["listeners"] != 1 || report.NotCarried["api_tokens"] != 1 {
+				t.Errorf("the report of what is not carried: %v", report.NotCarried)
+			}
+		})
+
+		games := get[core.Workspace](t, st, store.Eq("slug", "games"))
+		db := st.In(games.ID)
+		if games.DispatchedSeq != games.Seq || games.Seq == 0 {
+			t.Errorf("games: sequence %d, sent up to %d", games.Seq, games.DispatchedSeq)
+		}
+		base := serve(t, st, files, sealer)
+		ada, _ := signIn(t, base, "ada@example.com", "ada long password")
+
+		t.Run("tasks, threads, results and questions", func(t *testing.T) {
+			out := ada.call("GET", "/api/v1/w/games/tasks/SVA-1", nil, http.StatusOK)
+			for _, want := range []string{"Boss explosion effect", "First pass of the explosion is up.", "Looks right at 1x; trying 2x next.",
+				"plays at 1x and 2x", "Ring or burst?", "boss.png"} {
+				if !strings.Contains(out, want) {
+					t.Errorf("SVA-1 does not show %q: %s", want, out)
+				}
+			}
+			sub := get[core.Task](t, db, store.Eq("key", "SVA-3"))
+			parent := get[core.Task](t, db, store.Eq("key", "SVA-2"))
+			if sub.ParentID != parent.ID {
+				t.Errorf("SVA-3 is under %q, want SVA-2", sub.ParentID)
+			}
+			if n, _ := db.Count(ctx, "task_relations"); n != 1 {
+				t.Errorf("%d relations", n)
+			}
+			taken := get[core.Task](t, db, store.Eq("key", "SVA-1"))
+			if taken.LeaseHolderID != "" || taken.LeaseUntil != 0 {
+				t.Errorf("SVA-1 is still held: %q until %d", taken.LeaseHolderID, taken.LeaseUntil)
+			}
+		})
+
+		t.Run("an open approval is closed, its wait with it, and other questions stay", func(t *testing.T) {
+			approval := get[core.Decision](t, db, store.Eq("question", "Delete the old notes?"))
+			if approval.State != core.StateNotNeeded || approval.OutcomeNote != "asked before the import; ask again" || approval.DecidedAt == 0 {
+				t.Errorf("the approval: %s, %q", approval.State, approval.OutcomeNote)
+			}
+			if ops1 := get[core.Task](t, db, store.Eq("key", "OPS-1")); ops1.WaitingOnID != "" {
+				t.Errorf("OPS-1 still waits on %s: %s", ops1.WaitingOnID, ops1.WaitingOnNote)
+			}
+			if open := get[core.Decision](t, db, store.Eq("question", "Three phases or two?")); open.State != core.StateOpen {
+				t.Errorf("the open choice is %s", open.State)
+			}
+			if sva2 := get[core.Task](t, db, store.Eq("key", "SVA-2")); sva2.WaitingOnNote != "answer: Three phases or two?" {
+				t.Errorf("SVA-2 no longer waits on its open question: %q", sva2.WaitingOnNote)
+			}
+			if answered := get[core.Decision](t, db, store.Eq("question", "Ring or burst?")); answered.State != core.StatePicked {
+				t.Errorf("the answered choice is %s", answered.State)
+			}
+		})
+
+		t.Run("pages, comment marks, the database and its view", func(t *testing.T) {
+			page := get[core.Doc](t, db, store.Eq("title", "Boss design"))
+			mark := get[core.Comment](t, db, store.Eq("doc_id", page.ID))
+			out := ada.call("GET", "/api/v1/w/games/docs/"+page.ID, nil, http.StatusOK)
+			if !strings.Contains(out, `"comment":"`+mark.ID+`"`) || !strings.Contains(out, "three phases") {
+				t.Errorf("the page lost its comment mark: %s", out)
+			}
+			sprites := get[core.Doc](t, db, store.Eq("title", "Sprites"))
+			if view := get[core.DBView](t, db, store.Eq("database_id", sprites.ID)); view.Name != "Board" {
+				t.Errorf("the database's view is %q", view.Name)
+			}
+			ada.call("GET", "/api/v1/w/games/docs/"+sprites.ID, nil, http.StatusOK)
+			private := get[core.Doc](t, db, store.Eq("title", "Ada private notes"))
+			if private.OwnerID == "" {
+				t.Error("Ada's private page is no longer private")
+			}
+			if memory := get[core.Doc](t, db, store.Eq("title", "Explosions")); memory.MemoryOf == "" {
+				t.Error("the agent's memory is no longer its memory")
+			}
+			if gone := get[core.Doc](t, db, store.Eq("title", "Scratch")); gone.DeletedAt == 0 {
+				t.Error("the page in the trash came out of it")
+			}
+			if gone := get[core.Task](t, db, store.Eq("key", "OPS-3")); gone.DeletedAt == 0 {
+				t.Error("the task in the trash came out of it")
+			}
+		})
+
+		t.Run("stored files and emoji", func(t *testing.T) {
+			pic := get[core.File](t, db, store.Eq("name", "boss.png"))
+			if got := ada.call("GET", "/f/"+pic.ID+"/boss.png", nil, http.StatusOK); !strings.HasPrefix(got, "\x89PNG") || int64(len(got)) != pic.Size {
+				t.Errorf("the picture's bytes: %d of %d", len(got), pic.Size)
+			}
+			if emoji := get[core.CustomEmoji](t, db, store.Eq("name", "party")); emoji.FileID == "" {
+				t.Error("the custom emoji has no picture")
+			}
+		})
+
+		t.Run("agents come suspended with no program, and helpers removed", func(t *testing.T) {
+			artist := get[core.Member](t, db, store.Eq("handle", "artist"))
+			if artist.SuspendedAt == 0 || artist.Program != "" || artist.RemovedAt != 0 {
+				t.Errorf("the agent: suspended %d, program %q, removed %d", artist.SuspendedAt, artist.Program, artist.RemovedAt)
+			}
+			var listed struct{ Members []core.Member }
+			if err := json.Unmarshal([]byte(ada.call("GET", "/api/v1/w/games/list/members", nil, http.StatusOK)), &listed); err != nil {
+				t.Fatal(err)
+			}
+			if i := slices.IndexFunc(listed.Members, func(m core.Member) bool { return m.Handle == "artist" }); i < 0 || listed.Members[i].SuspendedAt == 0 || listed.Members[i].Program != "" {
+				t.Errorf("the members listed: %+v", listed.Members)
+			}
+			if helper := get[core.Member](t, db, store.Eq("handle", "artist-helper")); helper.RemovedAt == 0 {
+				t.Error("the helper is not removed")
+			}
+			ada.change("games", "agent.update", M{"id": artist.UserID, "program": core.ProgramClaude})
+			if given := get[core.Member](t, db, store.Eq("user_id", artist.UserID)); given.Program != core.ProgramClaude {
+				t.Errorf("the agent's program is %q", given.Program)
+			}
+			if !strings.Contains(strings.Join(report.Agents, " "), "@artist in games") || !strings.Contains(strings.Join(report.Helpers, " "), "@artist-helper in games") {
+				t.Errorf("the report: agents %v, helpers %v", report.Agents, report.Helpers)
+			}
+		})
+
+		t.Run("the feed goes on from the old sequence, and nothing is queued", func(t *testing.T) {
+			was := get[core.Workspace](t, st, store.Eq("id", games.ID)).Seq
+			ada.change("games", "comment.create", M{"task": "SVA-1", "body": "Welcome back, @artist."})
+			now := get[core.Workspace](t, st, store.Eq("id", games.ID))
+			if now.Seq <= was {
+				t.Fatalf("the sequence went from %d to %d", was, now.Seq)
+			}
+			out := ada.call("GET", "/api/v1/w/games/events?after="+itoa(was), nil, http.StatusOK)
+			if !strings.Contains(out, "Welcome back") {
+				t.Errorf("the feed after %d does not carry the new comment: %s", was, out)
+			}
+			for _, table := range []string{"runs", "conversations"} {
+				if n, _ := st.Count(ctx, table); n != 0 {
+					t.Errorf("%d %s", n, table)
+				}
+			}
+			if n, _ := st.Count(ctx, "notifications", store.NotNull("asked_by")); n != 0 {
+				t.Errorf("%d items wait for an agent to work", n)
+			}
+		})
+
+		t.Run("sealed values open and two steps are asked", func(t *testing.T) {
+			sec := get[core.Secret](t, db, store.Eq("name", "DEPLOY_TOKEN"))
+			if plain, err := sealer.Open(sec.Value); err != nil || plain != "s3cr3t" {
+				t.Errorf("the vault secret opens as %q, %v", plain, err)
+			}
+			if hook := get[core.Webhook](t, db, store.Eq("name", "Chat")); !hook.Active || hook.Secret == "" {
+				t.Errorf("the webhook: active %v, secret %q", hook.Active, hook.Secret)
+			}
+			if _, said := signIn(t, base, "bea@example.com", "bea long password"); !strings.Contains(said, "second_step") {
+				t.Errorf("Bea signs in without her second step: %s", said)
+			}
+			if n, _ := st.Count(ctx, "recovery_codes"); n != 10 {
+				t.Errorf("%d recovery codes", n)
+			}
+		})
+
+		t.Run("search is rebuilt", func(t *testing.T) {
+			ada := get[core.User](t, st, store.Eq("email", "ada@example.com"))
+			if hits, err := db.Search(ctx, store.SearchQuery{Text: "explosion", Viewer: ada.ID}); err != nil || len(hits) == 0 {
+				t.Errorf("searching: %d hits, %v", len(hits), err)
+			}
+		})
+	})
+}
+
+func itoa(n int64) string { raw, _ := json.Marshal(n); return string(raw) }
+
+// TestWithAnotherSecretTheSealedValuesAreLeftOutAndListed: an install whose
+// secret did not seal the archive gets everything but the sealed values,
+// and the report names each: Bea signs in with her password alone, the
+// vault secret is not there, the webhook comes turned off without its
+// secret, the mail setting without its password.
+func TestWithAnotherSecretTheSealedValuesAreLeftOutAndListed(t *testing.T) {
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		ctx := context.Background()
+		archive, _ := oldArchive(t)
+		sealer := otherSecret(t)
+		files, _ := blob.NewDisk(t.TempDir())
+		report := importInto(t, st, files, sealer, archive)
+		if report.SealedCarried {
+			t.Fatal("it says the sealed values came")
+		}
+		left := strings.Join(report.LeftOut, "\n")
+		for _, want := range []string{"two-step sign-in of Bea (bea@example.com)", "vault secret DEPLOY_TOKEN in games", `webhook "Chat" in games`, "password of the setting mail"} {
+			if !strings.Contains(left, want) {
+				t.Errorf("the report does not name %q:\n%s", want, left)
+			}
+		}
+		games := get[core.Workspace](t, st, store.Eq("slug", "games"))
+		db := st.In(games.ID)
+		if n, _ := db.Count(ctx, "secrets"); n != 0 {
+			t.Errorf("%d vault secrets came", n)
+		}
+		if hook := get[core.Webhook](t, db, store.Eq("name", "Chat")); hook.Active || hook.Secret != "" {
+			t.Errorf("the webhook: active %v, secret %q", hook.Active, hook.Secret)
+		}
+		var mail core.Setting
+		if err := st.Get(ctx, &mail, store.Eq("name", "mail")); err != nil || strings.Contains(string(mail.Value), "password") || !strings.Contains(string(mail.Value), "smtp.example.com") {
+			t.Errorf("the mail setting: %s, %v", mail.Value, err)
+		}
+		if n, _ := st.Count(ctx, "recovery_codes"); n != 0 {
+			t.Errorf("%d recovery codes came without their second step", n)
+		}
+		base := serve(t, st, files, sealer)
+		if _, said := signIn(t, base, "bea@example.com", "bea long password"); strings.Contains(said, "second_step") {
+			t.Errorf("Bea is asked a second step she no longer has: %s", said)
+		}
+	})
+}
+
+// TestOneWorkspaceComesWithItsPeople: with --workspace, only the workspaces
+// named come, with their members and the people who run the install.
+func TestOneWorkspaceComesWithItsPeople(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.SQLite(t)
+	archive, sealer := oldArchive(t)
+	files, _ := blob.NewDisk(t.TempDir())
+	report := importInto(t, st, files, sealer, archive, "games")
+	var wss []core.Workspace
+	if err := st.List(ctx, &wss, store.Q{}); err != nil || len(wss) != 1 || wss[0].Slug != "games" {
+		t.Fatalf("workspaces: %+v, %v", wss, err)
+	}
+	for email, comes := range map[string]bool{"ada@example.com": true, "bea@example.com": true, "cy@example.com": false} {
+		if n, _ := st.Count(ctx, "users", store.Eq("email", email)); (n == 1) != comes {
+			t.Errorf("%s: %d rows, want them to come: %v", email, n, comes)
+		}
+	}
+	if n, _ := st.Count(ctx, "tasks", store.Eq("key", "MUS-1")); n != 0 {
+		t.Error("a task of music came")
+	}
+	if _, ok := report.Rows["music"]; ok {
+		t.Errorf("the report counts music: %v", report.Rows)
+	}
+
+	t.Run("a workspace the backup does not have is refused", func(t *testing.T) {
+		_, err := importold.Read(ctx, testdb.SQLite(t), sealer, bytes.NewReader(archive), []string{"films"})
+		if !errors.Is(err, importold.ErrNoWorkspace) || !strings.Contains(err.Error(), "games, music") {
+			t.Fatalf("got %v", err)
+		}
+	})
+}
+
+// TestReadingWritesNothing: what --dry-run does, reading and reporting,
+// leaves the install empty, and says what Write would bring.
+func TestReadingWritesNothing(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.SQLite(t)
+	archive, sealer := oldArchive(t)
+	im, err := importold.Read(ctx, st, sealer, bytes.NewReader(archive), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := backup.Empty(ctx, st); err != nil {
+		t.Fatalf("reading wrote: %v", err)
+	}
+	read := im.Report()
+	if read.Rows["games"]["tasks"] == 0 || read.Password != 3 {
+		t.Errorf("the report: %+v", read)
+	}
+	files, _ := blob.NewDisk(t.TempDir())
+	if err := im.Write(ctx, st, files); err != nil {
+		t.Fatal(err)
+	}
+	written := im.Report()
+	if read.String() != written.String() {
+		t.Errorf("the report before writing:\n%s\nafter:\n%s", read, written)
+	}
+	for table, n := range written.Rows["games"] {
+		if got, _ := st.In(get[core.Workspace](t, st, store.Eq("slug", "games")).ID).Count(ctx, table); got != n {
+			t.Errorf("%s: the report says %d, the database holds %d", table, n, got)
+		}
+	}
+}
+
+// TestWhatIsNotAnOldBackupIsRefused: a backup of this version, a damaged
+// file, and an install that is not empty are each refused with what to do
+// instead, and nothing is written.
+func TestWhatIsNotAnOldBackupIsRefused(t *testing.T) {
+	ctx := context.Background()
+	archive, sealer := oldArchive(t)
+
+	t.Run("a backup of this version", func(t *testing.T) {
+		src := testdb.SQLite(t)
+		files, _ := blob.NewDisk(t.TempDir())
+		importInto(t, src, files, sealer, archive)
+		var ours bytes.Buffer
+		if _, err := backup.Write(ctx, src, files, sealer, "1.0.0", &ours); err != nil {
+			t.Fatal(err)
+		}
+		st := testdb.SQLite(t)
+		_, err := importold.Read(ctx, st, sealer, bytes.NewReader(ours.Bytes()), nil)
+		if !errors.Is(err, importold.ErrNotOld) || !strings.Contains(err.Error(), "use quadit restore") {
+			t.Fatalf("got %v", err)
+		}
+	})
+	t.Run("a damaged file", func(t *testing.T) {
+		bad := append([]byte(nil), archive...)
+		bad[len(bad)/2] ^= 0xff
+		_, err := importold.Read(ctx, testdb.SQLite(t), sealer, bytes.NewReader(bad), nil)
+		if !errors.Is(err, backup.ErrDamaged) {
+			t.Fatalf("got %v", err)
+		}
+	})
+	t.Run("an install that is not empty", func(t *testing.T) {
+		st := testdb.SQLite(t)
+		files, _ := blob.NewDisk(t.TempDir())
+		importInto(t, st, files, sealer, archive)
+		_, err := importold.Read(ctx, st, sealer, bytes.NewReader(archive), nil)
+		if !errors.Is(err, backup.ErrNotEmpty) {
+			t.Fatalf("got %v", err)
+		}
+	})
+}

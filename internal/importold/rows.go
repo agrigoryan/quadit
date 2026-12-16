@@ -1,0 +1,248 @@
+// The rule of each table whose rows are looked at one by one (rules in
+// tables.go): whether a row comes, and what changes in it, from Quadit
+// 0.12.1's form to this version's. A column this version does not have is
+// dropped by name, though loading would leave it out anyway: the rule says
+// what became of it.
+
+package importold
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/agrigoryan/quadit/internal/core"
+)
+
+// inChosen says whether a row of a workspace's table is of a workspace
+// that comes.
+func (im *Import) inChosen(row map[string]any) bool { return im.chosen[str(row, "workspace_id")] != "" }
+
+// workspaceRow: a workspace keeps its sequence, and every event up to it
+// counts as sent, so that nothing is sent again (none is carried).
+func workspaceRow(im *Import, row map[string]any) bool {
+	if im.chosen[str(row, "id")] == "" {
+		return false
+	}
+	row["dispatched_seq"] = row["seq"]
+	return true
+}
+
+// userRow: nobody answers for an agent any more. A person keeps their
+// password; their two-step secret comes only if this install can open it,
+// and without it they sign in with their password alone.
+func userRow(im *Import, row map[string]any) bool {
+	id := str(row, "id")
+	if !im.people[id] {
+		return false
+	}
+	delete(row, "responsible_id")
+	if !im.people[str(row, "created_by")] {
+		delete(row, "created_by") // the one who made them does not come
+	}
+	if im.withoutSecondStep[id] {
+		delete(row, "totp_secret")
+		delete(row, "totp_at")
+		im.report.LeftOut = append(im.report.LeftOut, fmt.Sprintf("the two-step sign-in of %s, who signs in with a password alone", im.who[id]))
+	}
+	if str(row, "kind") == core.KindPerson && row["deleted_at"] == nil {
+		im.persons[id] = true
+		if str(row, "password_hash") != "" {
+			im.withPassword[id] = true
+		}
+	}
+	return true
+}
+
+// memberRow: what served listening, connecting and helping goes. Every
+// agent comes suspended, with no program, so nothing starts it; a helper,
+// which was made for one task, comes removed.
+func memberRow(im *Import, row map[string]any) bool {
+	if !im.inChosen(row) {
+		return false
+	}
+	helper := str(row, "delegated_by") != ""
+	for _, col := range []string{"listening_until", "connected_at", "delegated_by", "delegated_task"} {
+		delete(row, col)
+	}
+	if str(row, "kind") != core.KindAgent {
+		return true
+	}
+	if row["suspended_at"] == nil {
+		row["suspended_at"] = im.now
+	}
+	if row["removed_at"] != nil {
+		return true
+	}
+	agent := fmt.Sprintf("@%s in %s", str(row, "handle"), im.chosen[str(row, "workspace_id")])
+	if helper {
+		row["removed_at"] = im.now
+		im.report.Helpers = append(im.report.Helpers, agent)
+	} else {
+		im.report.Agents = append(im.report.Agents, agent)
+	}
+	return true
+}
+
+// taskRow: no lease on a task is held. A task that waited on an approval
+// the import closes waits no more (decisionRow).
+func taskRow(im *Import, row map[string]any) bool {
+	if !im.inChosen(row) {
+		return false
+	}
+	delete(row, "lease_holder_id")
+	delete(row, "lease_until")
+	if im.clearWait[str(row, "id")] {
+		delete(row, "waiting_on_id")
+		delete(row, "waiting_on_note")
+	}
+	return true
+}
+
+// approvalClosedNote is what an approval still open in the archive says
+// once the import closed it.
+const approvalClosedNote = "asked before the import; ask again"
+
+// decisionRow: an approval still open is closed as not needed. What it
+// would have done on approval was a change of the old version, perhaps by
+// an agent that no longer runs, so it is asked again rather than run.
+// Other open questions stay open.
+func decisionRow(im *Import, row map[string]any) bool {
+	if !im.inChosen(row) {
+		return false
+	}
+	if str(row, "kind") != core.DecisionApproval || str(row, "state") != core.StateOpen {
+		return true
+	}
+	row["state"], row["outcome_note"], row["decided_at"], row["updated_at"] = core.StateNotNeeded, approvalClosedNote, im.now, im.now
+	for _, col := range []string{"outcome", "decided_by", "unclear_note"} {
+		delete(row, col)
+	}
+	im.report.Approvals = append(im.report.Approvals, fmt.Sprintf("%s %q in %s", im.taskKeys[str(row, "task_id")], str(row, "question"), im.chosen[str(row, "workspace_id")]))
+	return true
+}
+
+// commentRow: a comment no longer names the session of the old runner it
+// was posted from.
+func commentRow(im *Import, row map[string]any) bool {
+	if !im.inChosen(row) {
+		return false
+	}
+	delete(row, "session_id")
+	return true
+}
+
+// identityRow: a connected account (Google, GitHub, OIDC) comes with its
+// person.
+func identityRow(im *Import, row map[string]any) bool { return im.people[str(row, "user_id")] }
+
+// passkeyRow: a passkey comes with its person. It signs in only at the
+// address it was made at.
+func passkeyRow(im *Import, row map[string]any) bool {
+	id := str(row, "user_id")
+	if im.people[id] {
+		im.withPasskey[id] = true
+	}
+	return im.people[id]
+}
+
+// recoveryCodeRow: recovery codes come with a two-step sign-in that comes.
+func recoveryCodeRow(im *Import, row map[string]any) bool {
+	id := str(row, "user_id")
+	return im.people[id] && !im.withoutSecondStep[id]
+}
+
+// auditRow: the record of the install, and of the workspaces that come.
+func auditRow(im *Import, row map[string]any) bool {
+	return str(row, "workspace_id") == "" || im.inChosen(row)
+}
+
+// settingRow: a setting comes as it is, but for its sealed fields when
+// this install cannot open them; a setting that is a secret as a whole
+// does not come then.
+func settingRow(im *Import, row map[string]any) bool {
+	name := str(row, "name")
+	if im.sealed {
+		return true
+	}
+	for _, path := range oldSealedSettings[name] {
+		if path == "" {
+			im.report.LeftOut = append(im.report.LeftOut, fmt.Sprintf("the setting %s", name))
+			return false
+		}
+		if dropField(row["value"], path) {
+			im.report.LeftOut = append(im.report.LeftOut, fmt.Sprintf("the %s of the setting %s", strings.ReplaceAll(path, "_", " "), name))
+		}
+	}
+	return true
+}
+
+// dropField takes the field at path ("copy_to.bucket.secret_key") out of a
+// setting's value, and says whether it held anything.
+func dropField(value any, path string) bool {
+	keys := strings.Split(path, ".")
+	obj, _ := value.(map[string]any)
+	for _, key := range keys[:len(keys)-1] {
+		obj, _ = obj[key].(map[string]any)
+	}
+	field := keys[len(keys)-1]
+	if obj == nil || obj[field] == nil || obj[field] == "" {
+		return false
+	}
+	delete(obj, field)
+	return true
+}
+
+// webhookRow: a webhook whose signing secret this install cannot open
+// comes without it, turned off, to be given a secret again.
+func webhookRow(im *Import, row map[string]any) bool {
+	if !im.inChosen(row) {
+		return false
+	}
+	if im.sealed || !sealedValue(row["secret"]) {
+		return true
+	}
+	row["secret"], row["active"] = "", false
+	im.report.LeftOut = append(im.report.LeftOut, fmt.Sprintf("the signing secret of the webhook %q in %s, which comes turned off", str(row, "name"), im.chosen[str(row, "workspace_id")]))
+	return true
+}
+
+// integrationRow: an integration whose token or signing secret this
+// install cannot open comes without them, turned off.
+func integrationRow(im *Import, row map[string]any) bool {
+	if !im.inChosen(row) {
+		return false
+	}
+	if im.sealed || !sealedValue(row["secret"]) && !sealedValue(row["hook_secret"]) {
+		return true
+	}
+	for _, col := range []string{"secret", "hook_secret"} {
+		if sealedValue(row[col]) {
+			row[col] = ""
+		}
+	}
+	row["active"] = false
+	im.report.LeftOut = append(im.report.LeftOut, fmt.Sprintf("the token and signing secret of the %s integration %q in %s, which comes turned off",
+		str(row, "kind"), str(row, "name"), im.chosen[str(row, "workspace_id")]))
+	return true
+}
+
+// secretRow: a secret of the vault is nothing but its sealed value, so it
+// comes only if this install can open it.
+func secretRow(im *Import, row map[string]any) bool {
+	if !im.inChosen(row) {
+		return false
+	}
+	if !im.sealed {
+		im.report.LeftOut = append(im.report.LeftOut, fmt.Sprintf("the vault secret %s in %s", str(row, "name"), im.chosen[str(row, "workspace_id")]))
+		return false
+	}
+	return true
+}
+
+// sealedValue says whether a column holds a value sealed with the old
+// install's secret. A hook secret kept from before secrets were sealed is
+// marked plain (migration 0037), and is not sealed.
+func sealedValue(v any) bool {
+	s, _ := v.(string)
+	return s != "" && !strings.HasPrefix(s, "plain:")
+}

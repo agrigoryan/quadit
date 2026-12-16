@@ -1,0 +1,350 @@
+// Package importold brings the data of Quadit 0.12.1, the last release
+// before agents became the workspace's (schema version 38), into a fresh
+// install of this version, from the backup archive that version makes.
+//
+// An old archive goes in; the rows of this version come out, written as
+// they are stored with their old ids, times and sequence numbers, in one
+// transaction with the stored files; and a report says what came and what
+// did not. Nothing goes through the engine's changes: the feed is told
+// nothing, no inbox item is written (in this version an agent's pending
+// item is work waiting to run), and nothing starts. Search is rebuilt at
+// the end.
+//
+// It hides the form of 0.12.1's rows and how each table differs from this
+// version's, which of its settings held secrets, and what can be carried
+// when the secret that sealed them is not this install's.
+//
+// The files: importold.go reads an archive (Read) and writes it (Write);
+// tables.go says what becomes of each table; rows.go holds the rule of
+// each table whose rows are looked at one by one; report.go the report.
+package importold
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/agrigoryan/quadit/internal/auth"
+	"github.com/agrigoryan/quadit/internal/backup"
+	"github.com/agrigoryan/quadit/internal/blob"
+	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/engine"
+	"github.com/agrigoryan/quadit/internal/store"
+)
+
+// Schema is the schema version of the archives Read takes: Quadit 0.12.1's.
+const Schema = 38
+
+// ErrNotOld is the refusal of an archive Quadit 0.12.1 did not make. The
+// error says what made it and what to do with it instead.
+var ErrNotOld = errors.New("this is not a backup made by Quadit 0.12.1")
+
+// ErrNoWorkspace is the refusal of a workspace asked for that the archive
+// does not hold. The error names the ones it holds.
+var ErrNoWorkspace = errors.New("the backup has no such workspace")
+
+// Import is an archive of Quadit 0.12.1 read and checked, and what of it
+// comes into this install: Report says what, Write brings it.
+type Import struct {
+	archive *backup.Archive
+	// sealed: the archive's stored secrets open with this install's
+	// secret, so they come as they are.
+	sealed bool
+	// now is the moment of the import: agents are suspended, helpers
+	// removed and approvals closed at it.
+	now int64
+
+	chosen            map[string]string // workspace id -> slug, of the workspaces that come
+	people            map[string]bool   // ids of the people and agents that come
+	withoutSecondStep map[string]bool   // people whose two-step secret does not come
+	clearWait         map[string]bool   // tasks waiting on an approval that is closed
+	taskKeys          map[string]string // task id -> key
+	who               map[string]string // user id -> how the report names them
+
+	// What the pass through the rows found, for the report.
+	persons, withPassword, withPasskey map[string]bool
+	report                             Report
+}
+
+// Read reads an archive and checks it whole, and works out what of it
+// comes into the install st, which must be empty (backup.ErrNotEmpty):
+// the workspaces named by their slugs, or all of them when none is named,
+// with the people who are members of one of them or run the install. The
+// archive's stored secrets come only if sealer, this install's secret,
+// opens them. It writes nothing.
+func Read(ctx context.Context, st store.Store, sealer *auth.Sealer, archive io.ReadSeeker, workspaces []string) (*Import, error) {
+	if err := backup.Empty(ctx, st); err != nil {
+		return nil, err
+	}
+	a, err := backup.Open(archive)
+	if err != nil {
+		return nil, err
+	}
+	if err := fromOld(ctx, st, a); err != nil {
+		return nil, err
+	}
+	im := &Import{archive: a, sealed: sealer != nil && a.SealedWith(sealer), now: time.Now().UnixMilli()}
+	if err := im.plan(workspaces); err != nil {
+		return nil, err
+	}
+	if err := im.pass(func(string, []map[string]any) error { return nil }, func(string, io.Reader) error { return nil }); err != nil {
+		return nil, err
+	}
+	return im, nil
+}
+
+// fromOld refuses an archive Quadit 0.12.1 did not make, saying what to do
+// with it instead.
+func fromOld(ctx context.Context, st store.Store, a *backup.Archive) error {
+	made := cmp.Or(a.Version, "of an unknown version")
+	ours, err := st.SchemaVersion(ctx)
+	if err != nil {
+		return err
+	}
+	switch {
+	case a.Schema == Schema:
+		return nil
+	case a.Schema <= 0:
+		return fmt.Errorf("%w: it does not say which version made it, so it is older than 0.12.1. Restore it into Quadit 0.12.1, make a backup there and import that", ErrNotOld)
+	case a.Schema < Schema:
+		return fmt.Errorf("%w: Quadit %s made it (schema version %d), before 0.12.1. Restore it into Quadit 0.12.1, make a backup there and import that", ErrNotOld, made, a.Schema)
+	case a.Schema <= ours:
+		return fmt.Errorf("%w: Quadit %s made it (schema version %d), and this version restores it as it is: use quadit restore", ErrNotOld, made, a.Schema)
+	}
+	return fmt.Errorf("%w: Quadit %s made it (schema version %d), which is newer than this one: restore it with Quadit %s or a later version", ErrNotOld, made, a.Schema, made)
+}
+
+// errPlanned stops plan's reading once it has read what it needs.
+var errPlanned = errors.New("planned")
+
+// plan reads the archive as far as its decisions and works out what comes:
+// the workspaces (slugs, or all), the people, the two-step secrets that
+// cannot come, and the waits on approvals that are closed.
+func (im *Import) plan(slugs []string) error {
+	im.chosen, im.people, im.withoutSecondStep, im.clearWait = map[string]string{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
+	im.taskKeys, im.who = map[string]string{}, map[string]string{}
+	var all []string // slugs, in the archive's order
+	bySlug := map[string]string{}
+	admins, hasTOTP := map[string]bool{}, map[string]bool{}
+	members := map[string][]string{} // workspace id -> user ids
+	waits := map[string][2]string{}  // task id -> whom it waits on, and why
+	var approvals []core.Decision
+	last := tableIndex("decisions")
+	err := im.archive.Read(func(table string, rows []map[string]any) error {
+		if tableIndex(table) > last {
+			return errPlanned
+		}
+		for _, row := range rows {
+			id := str(row, "id")
+			switch table {
+			case "workspaces":
+				all, bySlug[str(row, "slug")] = append(all, str(row, "slug")), id
+			case "users":
+				if row["is_admin"] == true && str(row, "kind") == core.KindPerson {
+					admins[id] = true
+				}
+				hasTOTP[id] = str(row, "totp_secret") != ""
+				im.who[id] = str(row, "name")
+				if email := str(row, "email"); email != "" {
+					im.who[id] += " (" + email + ")"
+				}
+			case "members":
+				ws := str(row, "workspace_id")
+				members[ws] = append(members[ws], str(row, "user_id"))
+			case "tasks":
+				im.taskKeys[id] = str(row, "key")
+				waits[id] = [2]string{str(row, "waiting_on_id"), str(row, "waiting_on_note")}
+			case "decisions":
+				if str(row, "kind") == core.DecisionApproval && str(row, "state") == core.StateOpen {
+					approvals = append(approvals, core.Decision{ID: id, WorkspaceID: str(row, "workspace_id"), TaskID: str(row, "task_id"),
+						State: core.StateOpen, AskedID: str(row, "asked_id"), Question: str(row, "question"), UnclearNote: str(row, "unclear_note")})
+				}
+			}
+		}
+		return nil
+	}, func(string, io.Reader) error { return nil })
+	if err != nil && !errors.Is(err, errPlanned) {
+		return err
+	}
+
+	if len(slugs) == 0 {
+		slugs = all
+	}
+	for _, slug := range slugs {
+		wsID, ok := bySlug[slug]
+		if !ok {
+			return fmt.Errorf("%w: %q (it has %s)", ErrNoWorkspace, slug, strings.Join(all, ", "))
+		}
+		im.chosen[wsID] = slug
+	}
+	for id := range admins {
+		im.people[id] = true
+	}
+	for wsID := range im.chosen {
+		for _, id := range members[wsID] {
+			im.people[id] = true
+		}
+	}
+	for id := range im.people {
+		if hasTOTP[id] && !im.sealed {
+			im.withoutSecondStep[id] = true
+		}
+	}
+	for _, d := range approvals {
+		if im.chosen[d.WorkspaceID] == "" {
+			continue
+		}
+		if on, note := engine.WaitSetBy(d); waits[d.TaskID] == [2]string{on, note} {
+			im.clearWait[d.TaskID] = true
+		}
+	}
+	return nil
+}
+
+// tableIndex is a table's place in the order this version loads tables;
+// -1 for a table it does not have.
+func tableIndex(name string) int {
+	return slices.IndexFunc(store.Tables(), func(t *store.Table) bool { return t.Name == name })
+}
+
+// pass goes through the whole archive once, from a fresh report: each
+// table's rows that come, changed to this version's form, go to table, and
+// the stored files of the workspaces that come go to file. What it found
+// is the report.
+func (im *Import) pass(table func(name string, rows []map[string]any) error, file func(key string, body io.Reader) error) error {
+	im.persons, im.withPassword, im.withPasskey = map[string]bool{}, map[string]bool{}, map[string]bool{}
+	im.report = Report{Version: im.archive.Version, MadeAt: im.archive.Manifest.CreatedAt, SealedCarried: im.sealed,
+		Rows: map[string]map[string]int{}, NotCarried: map[string]int{}, StoredFiles: map[string]int{}}
+	for _, slug := range im.chosen {
+		im.report.Rows[slug] = map[string]int{}
+	}
+	im.report.Rows[""] = map[string]int{}
+	err := im.archive.Read(func(name string, rows []map[string]any) error {
+		kept, err := im.take(name, rows)
+		if err != nil || len(kept) == 0 {
+			return err
+		}
+		return table(name, kept)
+	}, func(key string, body io.Reader) error {
+		wsID, _, _ := strings.Cut(key, "/")
+		slug := im.chosen[wsID]
+		if slug == "" {
+			return nil
+		}
+		im.report.StoredFiles[slug]++
+		return file(key, body)
+	})
+	if err != nil {
+		return err
+	}
+	for _, key := range im.archive.Manifest.Missing {
+		if wsID, _, _ := strings.Cut(key, "/"); im.chosen[wsID] != "" {
+			im.report.Missing = append(im.report.Missing, key)
+		}
+	}
+	for id := range im.persons {
+		switch {
+		case im.withPassword[id] && im.withPasskey[id]:
+			im.report.Password++
+			im.report.Passkey++
+		case im.withPassword[id]:
+			im.report.Password++
+		case im.withPasskey[id]:
+			im.report.Passkey++
+		default:
+			im.report.Neither++
+		}
+	}
+	im.report.finish()
+	return nil
+}
+
+// take gives the rows of a table that come, each changed to this version's
+// form, and counts them (and those that do not) in the report.
+func (im *Import) take(table string, rows []map[string]any) ([]map[string]any, error) {
+	rule, ruled := rules[table]
+	switch {
+	case slices.Contains(notCarried, table):
+		for _, row := range rows {
+			if ws := str(row, "workspace_id"); ws == "" || im.chosen[ws] != "" {
+				im.report.NotCarried[table]++
+			}
+		}
+		return nil, nil
+	case !ruled && !slices.Contains(asTheyAre, table):
+		return nil, fmt.Errorf("%w: it holds rows of %s, a table Quadit 0.12.1 did not have", ErrNotOld, table)
+	}
+	global := true
+	if t, ok := store.TableNamed(table); ok {
+		global = t.Global
+	}
+	var kept []map[string]any
+	for _, row := range rows {
+		ws := str(row, "workspace_id")
+		if ruled && !rule(im, row) || !ruled && im.chosen[ws] == "" {
+			continue
+		}
+		kept = append(kept, row)
+		where := ""
+		if !global {
+			where = im.chosen[ws]
+		}
+		im.report.Rows[where][table]++
+	}
+	return kept, nil
+}
+
+// Report is what the import brings and what it does not.
+func (im *Import) Report() Report { return im.report }
+
+// Write brings what Read worked out into st and files, as it is in the
+// archive but for the changes of rows.go: every row in one transaction,
+// the stored files meanwhile. When it fails, the database is left empty
+// and the files it stored are taken out, so it can be run again. Search is
+// then rebuilt for each workspace in use; a failure there leaves the rows
+// in, and says which workspace's search to rebuild. The report is made
+// again, of what was written.
+func (im *Import) Write(ctx context.Context, st store.Store, files blob.Store) error {
+	if err := backup.Empty(ctx, st); err != nil {
+		return err
+	}
+	var stored []string
+	err := st.Restore(ctx, func(l store.Loader) error {
+		return im.pass(func(table string, rows []map[string]any) error {
+			return l.Load(ctx, table, rows)
+		}, func(key string, body io.Reader) error {
+			stored = append(stored, key)
+			return files.Put(ctx, key, body, "")
+		})
+	})
+	if err != nil {
+		// The rows are gone with the transaction; the files go too, even
+		// when the import was cut off.
+		for _, key := range stored {
+			if derr := files.Delete(context.WithoutCancel(ctx), key); derr != nil {
+				err = errors.Join(err, fmt.Errorf("the stored file %s is left behind: %w", key, derr))
+			}
+		}
+		return err
+	}
+	var wss []core.Workspace
+	if err := st.List(ctx, &wss, store.Where(store.Live)); err != nil {
+		return fmt.Errorf("imported, but rebuilding search failed: %w", err)
+	}
+	eng := engine.New(st, nil) // it only reindexes: no secret to seal
+	var failed []error
+	for _, ws := range wss {
+		if err := eng.Reindex(ctx, ws.ID); err != nil {
+			failed = append(failed, fmt.Errorf("imported, but rebuilding the search of %s failed (%w); rebuild it with POST /api/v1/admin/workspaces/%s/restore", ws.Slug, err, ws.ID))
+		}
+	}
+	return errors.Join(failed...)
+}
+
+// str is a row's text column, or "" when it is not text.
+func str(row map[string]any, col string) string { s, _ := row[col].(string); return s }

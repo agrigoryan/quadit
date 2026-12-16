@@ -1,0 +1,298 @@
+package importold
+
+import (
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/store"
+)
+
+type M = map[string]any
+
+const (
+	games, music = "ws-games", "ws-music" // workspace ids: games comes, music does not
+	ada, cy      = "u-ada", "u-cy"        // people: Ada comes, Cy does not
+	now          = int64(5000)
+)
+
+// planned is an Import that brings games and Ada, as plan would have
+// worked it out, with sealed values carried or not.
+func planned(sealed bool) *Import {
+	return &Import{sealed: sealed, now: now,
+		chosen: map[string]string{games: "games"}, people: map[string]bool{ada: true},
+		withoutSecondStep: map[string]bool{}, clearWait: map[string]bool{}, taskKeys: map[string]string{"t-1": "OPS-1"},
+		who:     map[string]string{ada: "Ada (ada@example.com)"},
+		persons: map[string]bool{}, withPassword: map[string]bool{}, withPasskey: map[string]bool{}}
+}
+
+// TestEachChangedTableHasItsRule holds each rule of rows.go to what it
+// does to rows synthesized in Quadit 0.12.1's form.
+func TestEachChangedTableHasItsRule(t *testing.T) {
+	t.Run("workspaces", func(t *testing.T) {
+		im := planned(true)
+		row := M{"id": games, "seq": float64(78), "dispatched_seq": float64(70)}
+		if !workspaceRow(im, row) || row["dispatched_seq"] != float64(78) {
+			t.Errorf("games: %v", row)
+		}
+		if workspaceRow(im, M{"id": music, "seq": float64(8)}) {
+			t.Error("music came")
+		}
+	})
+
+	t.Run("users", func(t *testing.T) {
+		im := planned(false)
+		im.withoutSecondStep[ada] = true
+		row := M{"id": ada, "kind": "person", "password_hash": "argon2id", "totp_secret": "v1:sealed", "totp_at": float64(1), "created_by": cy}
+		if !userRow(im, row) {
+			t.Fatal("Ada did not come")
+		}
+		for _, col := range []string{"totp_secret", "totp_at", "created_by"} {
+			if _, ok := row[col]; ok {
+				t.Errorf("%s came: %v", col, row)
+			}
+		}
+		if row["password_hash"] != "argon2id" || !im.withPassword[ada] {
+			t.Errorf("her password did not come: %v", row)
+		}
+		agent := M{"id": "u-artist", "kind": "agent", "workspace_id": games, "responsible_id": ada}
+		im.people["u-artist"] = true
+		if !userRow(im, agent) || agent["responsible_id"] != nil {
+			t.Errorf("the agent: %v", agent)
+		}
+		if userRow(im, M{"id": cy, "kind": "person"}) {
+			t.Error("Cy came")
+		}
+		if len(im.report.LeftOut) != 1 || !strings.Contains(im.report.LeftOut[0], "Ada (ada@example.com)") {
+			t.Errorf("left out: %v", im.report.LeftOut)
+		}
+	})
+
+	t.Run("members", func(t *testing.T) {
+		im := planned(true)
+		person := M{"workspace_id": games, "user_id": ada, "kind": "person", "handle": "ada"}
+		agent := M{"workspace_id": games, "user_id": "u-artist", "kind": "agent", "handle": "artist", "listening_until": float64(9), "connected_at": float64(2)}
+		helper := M{"workspace_id": games, "user_id": "u-helper", "kind": "agent", "handle": "helper", "delegated_by": "u-artist", "delegated_task": "t-1"}
+		gone := M{"workspace_id": games, "user_id": "u-gone", "kind": "agent", "handle": "gone", "removed_at": float64(3), "suspended_at": float64(2)}
+		for _, row := range []M{person, agent, helper, gone} {
+			if !memberRow(im, row) {
+				t.Fatalf("did not come: %v", row)
+			}
+		}
+		if person["suspended_at"] != nil {
+			t.Errorf("a person was suspended: %v", person)
+		}
+		if agent["suspended_at"] != now || agent["removed_at"] != nil || agent["listening_until"] != nil || agent["connected_at"] != nil {
+			t.Errorf("the agent: %v", agent)
+		}
+		if helper["removed_at"] != now || helper["suspended_at"] != now || helper["delegated_by"] != nil || helper["delegated_task"] != nil {
+			t.Errorf("the helper: %v", helper)
+		}
+		if gone["removed_at"] != float64(3) || gone["suspended_at"] != float64(2) {
+			t.Errorf("an agent removed before: %v", gone)
+		}
+		if !slices.Equal(im.report.Agents, []string{"@artist in games"}) || !slices.Equal(im.report.Helpers, []string{"@helper in games"}) {
+			t.Errorf("agents %v, helpers %v", im.report.Agents, im.report.Helpers)
+		}
+		if memberRow(im, M{"workspace_id": music, "user_id": cy, "kind": "person"}) {
+			t.Error("a member of music came")
+		}
+	})
+
+	t.Run("tasks", func(t *testing.T) {
+		im := planned(true)
+		im.clearWait["t-1"] = true
+		held := M{"id": "t-1", "workspace_id": games, "lease_holder_id": "u-artist", "lease_until": float64(9), "waiting_on_id": ada, "waiting_on_note": "answer: Delete?"}
+		waits := M{"id": "t-2", "workspace_id": games, "waiting_on_id": ada, "waiting_on_note": "answer: Which?"}
+		if !taskRow(im, held) || !taskRow(im, waits) {
+			t.Fatal("a task did not come")
+		}
+		for _, col := range []string{"lease_holder_id", "lease_until", "waiting_on_id", "waiting_on_note"} {
+			if held[col] != nil {
+				t.Errorf("%s stayed: %v", col, held)
+			}
+		}
+		if waits["waiting_on_id"] != ada {
+			t.Errorf("a wait on an open question went: %v", waits)
+		}
+	})
+
+	t.Run("decisions", func(t *testing.T) {
+		im := planned(true)
+		approval := M{"id": "d-1", "workspace_id": games, "task_id": "t-1", "kind": "approval", "state": "open", "question": "Delete?", "unclear_note": "which one?", "action": "task.delete"}
+		choice := M{"id": "d-2", "workspace_id": games, "task_id": "t-1", "kind": "choice", "state": "open"}
+		answered := M{"id": "d-3", "workspace_id": games, "task_id": "t-1", "kind": "approval", "state": "picked", "outcome": "approved"}
+		for _, row := range []M{approval, choice, answered} {
+			if !decisionRow(im, row) {
+				t.Fatalf("did not come: %v", row)
+			}
+		}
+		if approval["state"] != core.StateNotNeeded || approval["outcome_note"] != approvalClosedNote || approval["decided_at"] != now || approval["unclear_note"] != nil || approval["action"] != "task.delete" {
+			t.Errorf("the open approval: %v", approval)
+		}
+		if choice["state"] != "open" || answered["state"] != "picked" || answered["outcome"] != "approved" {
+			t.Errorf("the others changed: %v, %v", choice, answered)
+		}
+		if !slices.Equal(im.report.Approvals, []string{`OPS-1 "Delete?" in games`}) {
+			t.Errorf("approvals: %v", im.report.Approvals)
+		}
+	})
+
+	t.Run("comments", func(t *testing.T) {
+		row := M{"id": "c-1", "workspace_id": games, "session_id": "s-1", "body": "done"}
+		if !commentRow(planned(true), row) || row["session_id"] != nil || row["body"] != "done" {
+			t.Errorf("the comment: %v", row)
+		}
+	})
+
+	t.Run("connected accounts, passkeys and recovery codes come with their person", func(t *testing.T) {
+		im := planned(false)
+		if !identityRow(im, M{"user_id": ada, "provider": "github"}) || identityRow(im, M{"user_id": cy}) {
+			t.Error("connected accounts")
+		}
+		if !passkeyRow(im, M{"user_id": ada, "credential_id": "k"}) || passkeyRow(im, M{"user_id": cy}) || !im.withPasskey[ada] || im.withPasskey[cy] {
+			t.Error("passkeys")
+		}
+		if !recoveryCodeRow(im, M{"user_id": ada}) || recoveryCodeRow(im, M{"user_id": cy}) {
+			t.Error("recovery codes")
+		}
+		im.withoutSecondStep[ada] = true
+		if recoveryCodeRow(im, M{"user_id": ada}) {
+			t.Error("recovery codes came without their second step")
+		}
+	})
+
+	t.Run("the audit log", func(t *testing.T) {
+		im := planned(true)
+		if !auditRow(im, M{"action": "install.set_up"}) || !auditRow(im, M{"workspace_id": games}) || auditRow(im, M{"workspace_id": music}) {
+			t.Error("the audit log")
+		}
+	})
+
+	t.Run("settings", func(t *testing.T) {
+		mail := func() M {
+			return M{"name": "mail", "value": M{"host": "smtp.example.com", "password": "v1:sealed"}}
+		}
+		backup := M{"name": "backup", "value": M{"daily": true, "copy_to": M{"bucket": M{"name": "b", "secret_key": "v1:sealed"}}}}
+		metrics := M{"name": "metrics.token", "value": "v1:sealed"}
+		name := M{"name": "install.name", "value": "Games Inc"}
+
+		im := planned(true)
+		for _, row := range []M{mail(), metrics, name} {
+			if !settingRow(im, row) {
+				t.Errorf("with the secret, %v did not come", row)
+			}
+		}
+		if kept := mail(); !settingRow(im, kept) || kept["value"].(M)["password"] != "v1:sealed" {
+			t.Errorf("with the secret, the mail password went: %v", kept)
+		}
+
+		im = planned(false)
+		left := mail()
+		if !settingRow(im, left) || left["value"].(M)["password"] != nil || left["value"].(M)["host"] != "smtp.example.com" {
+			t.Errorf("mail: %v", left)
+		}
+		if !settingRow(im, backup) || backup["value"].(M)["copy_to"].(M)["bucket"].(M)["secret_key"] != nil || backup["value"].(M)["copy_to"].(M)["bucket"].(M)["name"] != "b" {
+			t.Errorf("backup: %v", backup)
+		}
+		if settingRow(im, metrics) {
+			t.Error("a setting that is a secret as a whole came")
+		}
+		if !settingRow(im, name) {
+			t.Error("a setting without a secret did not come")
+		}
+		if !settingRow(im, M{"name": "mail", "value": M{"host": "smtp.example.com"}}) {
+			t.Error("a mail setting without a password did not come")
+		}
+		want := []string{"the password of the setting mail", "the copy to.bucket.secret key of the setting backup", "the setting metrics.token"}
+		if !slices.Equal(im.report.LeftOut, want) {
+			t.Errorf("left out:\n%q\nwant\n%q", im.report.LeftOut, want)
+		}
+	})
+
+	t.Run("webhooks", func(t *testing.T) {
+		with := M{"workspace_id": games, "name": "Chat", "secret": "v1:sealed", "active": true}
+		if !webhookRow(planned(true), with) || with["secret"] != "v1:sealed" || with["active"] != true {
+			t.Errorf("with the secret: %v", with)
+		}
+		im := planned(false)
+		sealed := M{"workspace_id": games, "name": "Chat", "secret": "v1:sealed", "active": true}
+		plain := M{"workspace_id": games, "name": "Old", "secret": "plain:abc", "active": true}
+		none := M{"workspace_id": games, "name": "Open", "active": true}
+		for _, row := range []M{sealed, plain, none} {
+			if !webhookRow(im, row) {
+				t.Fatalf("did not come: %v", row)
+			}
+		}
+		if sealed["secret"] != "" || sealed["active"] != false {
+			t.Errorf("the sealed one: %v", sealed)
+		}
+		if plain["secret"] != "plain:abc" || plain["active"] != true || none["active"] != true {
+			t.Errorf("one with nothing sealed changed: %v, %v", plain, none)
+		}
+		if len(im.report.LeftOut) != 1 || webhookRow(im, M{"workspace_id": music}) {
+			t.Errorf("left out %v", im.report.LeftOut)
+		}
+	})
+
+	t.Run("integrations", func(t *testing.T) {
+		im := planned(false)
+		sealed := M{"workspace_id": games, "kind": "github", "name": "repo", "secret": "v1:token", "hook_secret": "plain:hook", "active": true}
+		public := M{"workspace_id": games, "kind": "github", "name": "public", "active": true}
+		if !integrationRow(im, sealed) || !integrationRow(im, public) {
+			t.Fatal("an integration did not come")
+		}
+		if sealed["secret"] != "" || sealed["hook_secret"] != "plain:hook" || sealed["active"] != false {
+			t.Errorf("the sealed one: %v", sealed)
+		}
+		if public["active"] != true || len(im.report.LeftOut) != 1 {
+			t.Errorf("the public one: %v; left out %v", public, im.report.LeftOut)
+		}
+		kept := M{"workspace_id": games, "secret": "v1:token", "active": true}
+		if !integrationRow(planned(true), kept) || kept["secret"] != "v1:token" {
+			t.Errorf("with the secret: %v", kept)
+		}
+	})
+
+	t.Run("the vault", func(t *testing.T) {
+		if !secretRow(planned(true), M{"workspace_id": games, "name": "DEPLOY_TOKEN", "value": "v1:sealed"}) {
+			t.Error("with the secret, the vault secret did not come")
+		}
+		im := planned(false)
+		if secretRow(im, M{"workspace_id": games, "name": "DEPLOY_TOKEN", "value": "v1:sealed"}) || !slices.Equal(im.report.LeftOut, []string{"the vault secret DEPLOY_TOKEN in games"}) {
+			t.Errorf("without it: left out %v", im.report.LeftOut)
+		}
+	})
+}
+
+// TestEveryTableIsNamed: each table the store registers is named once, as
+// carried as it is, with a rule, not carried, or new since 0.12.1, so that
+// a table added later cannot be left out unnoticed. Every name is a table
+// this version has, or one only 0.12.1 had and that is not carried.
+func TestEveryTableIsNamed(t *testing.T) {
+	lists := map[string][]string{"asTheyAre": asTheyAre, "rules": slices.Sorted(maps.Keys(rules)), "notCarried": notCarried, "newSinceOld": newSinceOld}
+	named := map[string][]string{}
+	for list, tables := range lists {
+		for _, table := range tables {
+			named[table] = append(named[table], list)
+		}
+	}
+	for _, tb := range store.Tables() {
+		if len(named[tb.Name]) != 1 {
+			t.Errorf("%s is named in %v: name it once", tb.Name, named[tb.Name])
+		}
+	}
+	onlyOld := []string{"connect_codes", "listeners", "agent_sessions"}
+	for table, in := range named {
+		if _, ok := store.TableNamed(table); !ok && (!slices.Contains(onlyOld, table) || !slices.Equal(in, []string{"notCarried"})) {
+			t.Errorf("%s (in %v) is no table of this version's", table, in)
+		}
+	}
+	for _, table := range asTheyAre {
+		if tb, ok := store.TableNamed(table); ok && tb.Global {
+			t.Errorf("%s is the install's, not a workspace's: it needs a rule for whose rows come", table)
+		}
+	}
+}
