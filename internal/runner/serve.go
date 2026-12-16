@@ -154,6 +154,10 @@ type serving struct {
 	folders     map[string]string     // a folder's lock key → the run of this runner holding it
 	active      map[string]*run       // the runs working, by id: one claim of each
 	closedRuns  map[runKey]closedRun
+	// unkept are what could not be written down while serving (a run's
+	// end, a folder's closed or stuck mark): whatever stopped serving, it
+	// returns an error for them (ErrNotKept), the stop asked among them.
+	unkept []error
 	// endsHeld are the ends the delivery loop leaves alone: their runs
 	// still send their last steps, or they were given up until the next
 	// start.
@@ -271,7 +275,7 @@ func Serve(ctx context.Context, cfg Config) (err error) {
 	defer func() {
 		// A stop asked cuts short what was under way (a recovery, a call):
 		// that is the stop, not a failure.
-		if asked.Err() != nil && errors.Is(err, context.Canceled) {
+		if asked.Err() != nil && errors.Is(err, context.Canceled) && !errors.Is(err, ErrNotKept) {
 			err = nil
 		}
 	}()
@@ -318,6 +322,20 @@ func Serve(ctx context.Context, cfg Config) (err error) {
 	if s.home == "" {
 		s.home, _ = os.UserHomeDir() // no home: no session file is found, so no session_open wait
 	}
+	// Run last, once every run and delivery is done: what could not be
+	// written down is never a clean stop.
+	defer func() {
+		unkept := s.unkeptErr()
+		switch {
+		case unkept == nil:
+		case errors.Is(err, ErrComputerGone):
+			err = errors.Join(err, unkept) // still the computer gone (exit 4), with this said
+		case err == nil, errors.Is(err, context.Canceled), errors.Is(err, ErrNotKeptClosed):
+			err = unkept // the stop asked, or what unkept says already
+		default:
+			err = errors.Join(unkept, err)
+		}
+	}()
 
 	// The delivery loop goes on while the runs end, and stops after them:
 	// each end is then tried once more, briefly.
@@ -369,10 +387,34 @@ func goneOr(ctx context.Context, err error) error {
 	return err
 }
 
+// ErrNotKept is a runner that stopped with something it could not write
+// down: a run's end, or a folder's closed or stuck mark.
+var ErrNotKept = errors.New("what this runner had to write down could not all be written")
+
+// notKept remembers that err could not be written down: serving then
+// ends with ErrNotKept, however it stops.
+func (s *serving) notKept(err error) {
+	s.localMu.Lock()
+	defer s.localMu.Unlock()
+	s.unkept = append(s.unkept, err)
+}
+
+// unkeptErr is ErrNotKept with what could not be written down; nil when
+// everything was.
+func (s *serving) unkeptErr() error {
+	s.localMu.Lock()
+	defer s.localMu.Unlock()
+	if len(s.unkept) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%w: %w; start quadit runner serve again once the disk is free, and look at quadit runner status", ErrNotKept, errors.Join(s.unkept...))
+}
+
 // notKeptClosed stops serving: a folder something may still run in could
 // not be written down as closed (err says what and why).
 func (s *serving) notKeptClosed(err error) {
 	err = fmt.Errorf("%w: %w", ErrNotKeptClosed, err)
+	s.notKept(err)
 	s.say("", "QUADIT STOPS SERVING THIS COMPUTER: %v. Free the disk, look at the folder, then start quadit runner serve again", err)
 	if s.gone != nil {
 		s.gone(err)

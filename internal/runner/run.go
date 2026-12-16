@@ -712,6 +712,7 @@ func (r *run) finish(ctx context.Context, end ending, lock *os.File) {
 		st := stuckRun{Machine: r.setup.MachineID, Host: hostName(), Folder: r.folder.Identity, Label: r.folder.Label, Run: c.Run.ID, Claim: c.Run.ClaimID,
 			Task: c.Task.Key, PID: r.stuckPID, Started: r.stuckStart}
 		if err := writeStuck(s.cfg.Dir, st); err != nil {
+			s.notKept(fmt.Errorf("run %s: its stuck mark: %w", c.Run.ID, err))
 			// Then its run is closed: its files, its record among them,
 			// stay, and the next start finds them so. When that cannot be
 			// written either, serving stops.
@@ -760,6 +761,7 @@ func (r *run) finish(ctx context.Context, end ending, lock *os.File) {
 	}
 	if err := writeJSONFile(r.key.end(s.cfg.Dir), pending); err != nil {
 		r.log.Line("end", "the end could not be written down: "+err.Error())
+		s.notKept(fmt.Errorf("run %s: its end: %w", c.Run.ID, err))
 		s.say(c.Task.Key, "run %s: its end could not be written down (%v), so nothing is sent; the folder %s stays closed until Quadit restarts",
 			c.Run.ID, err, r.folder.Label)
 		if lock != nil {

@@ -118,6 +118,24 @@ func TestAnEndNotWrittenDownIsNeverSentAndKeepsItsFolderClosed(t *testing.T) {
 	}
 }
 
+// A stop during which a run's end could not be written down is no clean
+// stop: Serve says so (quadit runner serve exits 1 with it), though the
+// stop was asked.
+func TestAStopThatCouldNotWriteAnEndIsNoCleanStop(t *testing.T) {
+	w := newWorld(t, "claude", working)
+	run := w.srv.request(w.claim("SVA-12"))
+	w.serve()
+	w.srv.waitFor(t, "the accept", func(f *fakeServer) bool { return f.runs[run].accepted != nil })
+	failWrites(t, func(path string) bool { return filepath.Base(path) == endName }) // a full disk, as the end is written
+	err := w.stop()
+	if !errors.Is(err, ErrNotKept) || !strings.Contains(err.Error(), run) || !strings.Contains(err.Error(), "its end") {
+		t.Fatalf("the stop returned %v", err)
+	}
+	if w.srv.run(run).end != nil {
+		t.Fatal("an end sent from memory")
+	}
+}
+
 func TestAnAcceptRefusedOnceIsSentAgainOnlyWithTheEnd(t *testing.T) {
 	w := newWorld(t, "claude", append([]fakeagent.Step{working[0], working[1], {SleepMS: 300}}, fixture("claude-fresh", 0, "")...))
 	w.srv.refuseHard["accept"] = 400
