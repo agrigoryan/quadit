@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
@@ -213,7 +214,22 @@ func (s *Server) handleListAgents(x *c) error {
 			return line + fmt.Sprintf("  open=%d queue=%d", a.Open, a.Queue)
 		}, "no agents"))
 	}
-	return x.ok(map[string]any{"agents": agents})
+	waits, err := x.runsWaiting(x.ctx())
+	if err != nil {
+		return err
+	}
+	return x.ok(map[string]any{"agents": agents, "waits_for": waits})
+}
+
+// runsWaiting says why each queued run the viewer may see waits, by run
+// id, worked out now: what the Agents page says under each.
+func (who *viewer) runsWaiting(ctx context.Context) (map[string]engine.WaitsFor, error) {
+	var runs []core.Run
+	if err := who.db.List(ctx, &runs, store.Where(store.Eq("state", core.RunRequested))); err != nil {
+		return nil, err
+	}
+	runs = onTask(func(run core.Run) string { return run.TaskID })(ctx, who, runs)
+	return engine.RunsWaitFor(ctx, who.db, runs, who.now().UnixMilli())
 }
 
 // dashboardAgents is what every agent is doing, from the open tasks the

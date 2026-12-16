@@ -33610,7 +33610,13 @@ OPS-2  [Todo]  Back up nightly  @ops
    "user_id": "<@ops>",
    "waiting_on_it": 0
   }
- ]
+ ],
+ "waits_for": {
+  "<id #179>": {
+   "computer": "Computer 3f9c",
+   "reason": "folder_busy"
+  }
+ }
 }
 
 === GET /api/v1/w/games/agents?format=text

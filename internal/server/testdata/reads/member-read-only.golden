@@ -6860,7 +6860,7 @@ How many phases?
 === GET /api/v1/w/games/tasks/SVA-1/run-outlook?agent=@artist
 200
 {
- "outlook": "no_computer"
+ "outlook": "no_longer_asked"
 }
 
 === GET /api/v1/w/games/tasks/OPS-1/run-outlook?agent=@ops
@@ -30375,7 +30375,13 @@ OPS-2  [Todo]  Back up nightly  @ops
    "user_id": "<@ops>",
    "waiting_on_it": 0
   }
- ]
+ ],
+ "waits_for": {
+  "<id #179>": {
+   "computer": "Computer 3f9c",
+   "reason": "folder_busy"
+  }
+ }
 }
 
 === GET /api/v1/w/games/agents?format=text

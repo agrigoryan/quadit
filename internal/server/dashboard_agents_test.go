@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"net/http"
 	"strings"
 	"testing"
 
@@ -63,6 +64,43 @@ func TestARunUnderWayCountsAsWork(t *testing.T) {
 		r.call(t, nil, laptop, "POST", runs+"/end", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "state": "failed", "reason": "program_error"}, 200, nil)
 		if got := working()["@claude"]; strings.HasPrefix(got, "working") {
 			t.Fatalf("an ended run counts as work: %s", got)
+		}
+	})
+}
+
+// TestTheAgentsReadSaysWhyEachQueuedRunWaits: /agents says why each queued
+// run waits, to whoever may read its task: the computers of the person it
+// is for, named; a member who may not read the task is told nothing of it.
+func TestTheAgentsReadSaysWhyEachQueuedRunWaits(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		bea, beaID := s.invitedPerson(t)
+		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		s.change(t, s.owner, "", "project.create", M{"key": "OPS", "name": "Operations"})
+		s.change(t, s.owner, "", "member.update", M{"id": beaID, "scope": M{"projects": []string{"OPS"}}})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
+		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@artist"})
+		s.readyComputer(t, s.owner, "1111111111111111", "OPS")
+
+		waits := func(hc *http.Client) map[string]struct{ Reason, Computer string } {
+			var out struct {
+				WaitsFor map[string]struct{ Reason, Computer string } `json:"waits_for"`
+			}
+			s.call(t, hc, "", "GET", w+"/agents", nil, 200, &out)
+			return out.WaitsFor
+		}
+		got := waits(s.owner)
+		if len(got) != 1 {
+			t.Fatalf("the owner's read: %+v, want the one queued run", got)
+		}
+		for _, why := range got {
+			if why.Reason != "no_folder" || why.Computer != "Computer 1111" {
+				t.Fatalf("why the run waits: %+v", why)
+			}
+		}
+		if got := waits(bea); len(got) != 0 {
+			t.Fatalf("a member who may not read the task is told of its run: %+v", got)
 		}
 	})
 }

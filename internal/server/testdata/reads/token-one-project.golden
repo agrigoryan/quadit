@@ -23317,7 +23317,8 @@ SVA-2  [Todo]  Explosion effect  @bea
    "user_id": "<@ops>",
    "waiting_on_it": 0
   }
- ]
+ ],
+ "waits_for": {}
 }
 
 === GET /api/v1/w/games/agents?format=text

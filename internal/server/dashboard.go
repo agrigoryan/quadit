@@ -17,7 +17,7 @@ func (s *Server) dashboardRoutes() []route {
 	return []route{
 		{"GET /api/v1/w/{ws}/dashboard", s.workspaceMember(s.handleShowDashboard), "Where everything stands: waiting on me, epics with progress, flow, agents, recent decisions, and for an admin of the whole workspace its health.", "project: key", "oversight"},
 		{"GET /api/v1/w/{ws}/cycles/{id}/chart", s.workspaceMember(s.handleShowCycleChart), "A cycle's scope against done, day by day.", "", "oversight"},                          // dashboard_charts.go
-		{"GET /api/v1/w/{ws}/agents", s.workspaceMember(s.handleListAgents), "What every agent is doing now: working, waiting, has work or idle, on which task.", "", "oversight"}, // dashboard_agents.go
+		{"GET /api/v1/w/{ws}/agents", s.workspaceMember(s.handleListAgents), "What every agent is doing now: working, waiting, has work or idle, on which task; and, in waits_for by run id, why each queued run you may see waits ({reason, computer, until, offline}, as a task's page says).", "", "oversight"}, // dashboard_agents.go
 	}
 }
 
