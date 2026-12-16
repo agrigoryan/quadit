@@ -166,6 +166,9 @@ func (s *Server) handleSendRequestWithSecret(x *c) error {
 	if err := s.permitSending(x, sec, req.Method, b); err != nil {
 		return err
 	}
+	if err := x.stillRun(); err != nil {
+		return err
+	}
 	started := time.Now()
 	ctx, cancel := context.WithTimeout(x.ctx(), secretRequestTimeout)
 	defer cancel()

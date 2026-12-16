@@ -191,6 +191,9 @@ func (s *Server) handleUploadFile(x *c) error {
 	if err != nil {
 		return err
 	}
+	if err := x.stillRun(); err != nil {
+		return err // the upload is not finished: a run that ended keeps nothing it was still sending
+	}
 	if !kept {
 		return x.ok(s.fileOut(x, f))
 	}
@@ -367,6 +370,10 @@ func (s *Server) handleUploadFilePart(x *c) error {
 			// is, so a first request still arriving keeps its place.
 			s.dropParts(ctx, key)
 			return x.ok(s.fileOut(x, f))
+		}
+		if err := x.stillRun(); err != nil {
+			s.dropParts(ctx, key)
+			return err
 		}
 		parts := append(slices.Clip(f.Parts), key)
 		n, err := x.db.Update(ctx, "files", map[string]any{"received": f.Received + body.n, "parts": parts},

@@ -289,3 +289,37 @@ func (f *runFixture) post(t *testing.T, token, path string, body any) (int, stri
 	out, _ := io.ReadAll(resp.Body)
 	return resp.StatusCode, string(out)
 }
+
+// TestAnUploadThatOutlivesItsRunIsRefused: a run's token starts an upload,
+// and its run ends while the bytes still come: the file is not made ready,
+// and the request is refused once they have come.
+func TestAnUploadThatOutlivesItsRunIsRefused(t *testing.T) {
+	t.Parallel()
+	f := newRunFixture(t)
+	s := f.s
+	pr, pw := io.Pipe()
+	req, _ := http.NewRequest("POST", s.url+w+"/files?name=late.txt", pr)
+	req.Header.Set("Authorization", "Bearer "+f.ownerToken)
+	answered := make(chan int, 1)
+	go func() {
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			answered <- 0
+			return
+		}
+		resp.Body.Close()
+		answered <- resp.StatusCode
+	}()
+	if _, err := pw.Write([]byte("the first bytes, ")); err != nil {
+		t.Fatal(err)
+	}
+	s.call(t, nil, f.ownerComputer, "POST", w+"/runner/runs/"+f.ownerRun.Claim.Run.ID+"/end",
+		M{"id": id.New(), "claim_id": f.ownerRun.Claim.Run.ClaimID, "state": "failed", "reason": "program_error"}, 200, nil)
+	if _, err := pw.Write([]byte("and the last")); err != nil {
+		t.Fatal(err)
+	}
+	pw.Close()
+	if status := <-answered; status != 403 {
+		t.Fatalf("an upload that outlived its run answered %d", status)
+	}
+}

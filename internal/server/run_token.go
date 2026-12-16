@@ -64,3 +64,16 @@ func (x *c) holdToRun(ctx context.Context) error {
 	x.actor.ReadOnly = x.actor.ReadOnly || as.Scope.ReadOnly
 	return nil
 }
+
+// stillRun checks again, just before a request made with a run's token
+// acts outside a write of the engine's (an upload kept, a request sent
+// with a secret), that the token is still its run's (engine.RunReach): a
+// request that stalled while its run ended or was claimed again does not
+// act.
+func (x *c) stillRun() error {
+	if x.actor.Run == "" {
+		return nil
+	}
+	_, _, err := engine.RunReach(x.ctx(), x.db, x.actor.Run, x.user.ID, x.actor.Token, time.Now().UnixMilli())
+	return err
+}
