@@ -149,8 +149,9 @@ func (r runReads) decide(agent core.Member, conv core.Conversation, askedBy stri
 // too many: run_cap past capOnTask runs of the agent on the task, or
 // capOfAgent of it in all, in the last capWindow, counting only runs an
 // agent asked for that were claimed or are open; no_progress when its last
-// two ended runs on the task were both asked by an agent and changed
-// nothing (a person's run between clears it).
+// two runs on the task that ended in the last capWindow were both asked by
+// an agent and changed nothing (a person's run between clears it; reading
+// or archiving the inbox is no change).
 func (r runReads) capReached(conv core.Conversation) (string, error) {
 	counted := []store.Cond{store.Eq("agent_id", conv.AgentID), store.Eq("by_agent", true), store.Gte("requested_at", r.at-capWindow.Milliseconds()),
 		store.Either(store.NotNull("claimed_at"), store.In("state", core.OpenRunStates))}
@@ -170,7 +171,7 @@ func (r runReads) capReached(conv core.Conversation) (string, error) {
 	}
 	var last []core.Run
 	if err := r.db.List(r.ctx, &last, store.Q{Where: []store.Cond{store.Eq("agent_id", conv.AgentID), store.Eq("task_id", conv.TaskID),
-		store.In("state", core.EndedRunStates)}, Order: "-ended_at,id", Limit: 2}); err != nil {
+		store.In("state", core.EndedRunStates), store.Gte("ended_at", r.at-capWindow.Milliseconds())}, Order: "-ended_at,id", Limit: 2}); err != nil {
 		return "", err
 	}
 	if len(last) == 2 && !slices.ContainsFunc(last, func(r core.Run) bool { return !r.ByAgent || r.Changes > 0 }) {

@@ -154,6 +154,12 @@ func (c *cx) askedOf(a decisionOpenArgs, kind string, t core.Task) (string, erro
 		if asked, err = c.personOnTask("ask", a.Ask, t); err != nil {
 			return "", err
 		}
+	} else if c.actor.Kind == core.KindAgent && c.run != nil {
+		// In a run, nobody named is the person the run is for.
+		var err error
+		if asked, err = c.personOnTask("ask", c.run.AskedBy, t); err != nil {
+			return "", err
+		}
 	} else if c.actor.Kind == core.KindAgent {
 		if t.AskedBy == "" {
 			return "", invalid("ask", "nobody gave %s to an agent, so there is no one to ask by default: name who to ask with ask", t.Key)

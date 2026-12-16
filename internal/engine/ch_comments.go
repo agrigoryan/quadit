@@ -279,7 +279,12 @@ func (c *cx) commentReaches(cm core.Comment, t core.Task) ([]core.Member, error)
 		return nil, err
 	}
 	if cm.RunID != "" {
+		// Nor does it leave a mention behind: a reply in its thread by one
+		// it named does not answer the agent and wake it.
 		mentioned = nil
+		if _, err := c.tx.Delete(c.ctx, "refs", store.Eq("from_id", cm.ID), store.Eq("to_type", "member")); err != nil {
+			return nil, err
+		}
 	}
 	for _, m := range mentioned {
 		if err := c.watch(m.UserID, "task", t.ID); err != nil {

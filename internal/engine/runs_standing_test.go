@@ -298,3 +298,102 @@ func TestOnlyWhatStillAsksStartsARun(t *testing.T) {
 		_ = id.New
 	})
 }
+
+// TestOnlyRecentEmptyRunsHoldAnAgentBack: two empty runs asked by an agent
+// hold back another agent's asking only while they are of the last hour;
+// a run that only read or archived its inbox changed nothing.
+func TestOnlyRecentEmptyRunsHoldAnAgentBack(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		k := w.withClock()
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		alpha, delta := w.agent("alpha"), w.agent("delta")
+		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
+		w.ownRunsOf(delta, key, 2, 0)
+		k.pass(2 * time.Hour)
+		comp := w.computer(w.owner.ID, "SVA")
+		c := w.claim(comp)
+		if _, err := w.asRun(alpha, c.Run.ID, "notification.read", M{"all": true}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.asRun(alpha, c.Run.ID, "comment.create", M{"task": key, "body": "@delta your turn"}); err != nil {
+			t.Fatal(err)
+		}
+		if r := w.runsOf(delta); r[len(r)-1].State != core.RunRequested {
+			t.Fatalf("held back by empty runs of hours ago: %+v", r[len(r)-1].Reason)
+		}
+		if r := w.run(c.Run.ID); r.Changes != 1 {
+			t.Fatalf("a run that read its inbox and commented counts %d changes", r.Changes)
+		}
+	})
+}
+
+// TestARunAsksItsOwnPerson: a question asked in a run with nobody named
+// asks the person the run is for, not whoever gave the task first.
+func TestARunAsksItsOwnPerson(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		alpha := w.agent("alpha")
+		bea := w.person("bea")
+		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
+		mine := w.computer(w.owner.ID, "SVA")
+		w.finish(mine, w.claim(mine), "Drawn.")
+		w.do(bea, "comment.create", M{"task": key, "body": "@alpha which sword?"})
+		var beas core.Run
+		for _, r := range w.runsOf(alpha) {
+			if r.AskedBy == bea {
+				beas = r
+			}
+		}
+		if beas.ID == "" {
+			t.Fatalf("no run for Bea")
+		}
+		w.claim(w.computer(bea, "SVA"))
+		d, err := w.asRun(alpha, beas.ID, "decision.open", M{"task": key, "question": "Katana or wakizashi?", "options": []M{{"label": "Katana"}, {"label": "Wakizashi"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var asked core.Decision
+		if err := w.db().Get(w.ctx(), &asked, store.Eq("id", d.Ref)); err != nil {
+			t.Fatal(err)
+		}
+		if asked.AskedID != bea {
+			t.Fatalf("a run for Bea asked %s", asked.AskedID)
+		}
+	})
+}
+
+// TestAReplyNamesNobodyForGood: a run's reply that names another leaves
+// no mention behind, so that one's answer in its thread does not wake the
+// agent.
+func TestAReplyNamesNobodyForGood(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		alpha := w.agent("alpha")
+		w.agent("beta")
+		comp := w.computer(w.owner.ID, "SVA")
+		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
+		c := w.claim(comp)
+		w.finish(comp, c, "Drawn; @beta can colour it.")
+		var reply core.Comment
+		for _, cm := range w.commentsOn(key) {
+			if cm.RunID == c.Run.ID {
+				reply = cm
+			}
+		}
+		if n, err := w.db().Count(w.ctx(), "refs", store.Eq("from_id", reply.ID), store.Eq("to_type", "member")); err != nil || n != 0 {
+			t.Fatalf("a run's reply left %d mentions (%v)", n, err)
+		}
+		w.do(w.owner.ID, "comment.create", M{"task": key, "body": "@beta go ahead", "parent": reply.ID})
+		for _, r := range w.runsOf(alpha) {
+			if r.Open() {
+				t.Fatalf("the agent woke for a reply in its reply's thread: %+v", r.CauseType)
+			}
+		}
+	})
+}
