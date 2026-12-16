@@ -147,7 +147,7 @@ An archive is the install at one moment, taken while it runs: every table as it 
 
 An archive that does not say which secret it was made with cannot be checked, and a full restore refuses it. `--without-secret-key` restores it unchecked: its encrypted values open only if this install's secret (its `secret.key`, or `QUADIT_SECRET`) is the one they were sealed with, and must be set up again otherwise.
 
-A full restore goes into an empty install. It reads the whole archive first and refuses a damaged one before writing anything, and one made by Quadit 0.12 or earlier (schema version 38 or before), which this version cannot restore, whole or one item of it; then it loads every row in one transaction. When it fails, the database is left empty and the files it stored are taken out again, so it can simply be run again. An archive holds no part of an upload that was still arriving: after a restore, such an upload is sent again from the start.
+A full restore goes into an empty install. It reads the whole archive first and refuses a damaged one before writing anything, and one made by Quadit 0.12 or earlier (schema version 38 or before), which this version cannot restore, whole or one item of it (bring it in with `quadit import-old`: see [Coming from 0.12 or earlier](#coming-from-012-or-earlier)); then it loads every row in one transaction. When it fails, the database is left empty and the files it stored are taken out again, so it can simply be run again. An archive holds no part of an upload that was still arriving: after a restore, such an upload is sent again from the start.
 
 Scheduled backups are a switch in the admin area. Each one is read back and checked before it counts; the last one shows in the health panel. Deleted tasks, pages and files stay in the trash for 30 days first, and a file's bytes a day longer.
 
@@ -195,7 +195,33 @@ A release that does not change the schema makes no copy. Copies are not removed 
 
 **Going back.** A binary refuses a database that a newer version has upgraded ("database is at version 9, this binary knows 8: use a newer binary"), so an older version cannot simply be started again. To go back: stop the server, run `quadit upgrade --undo` with the newer binary (it puts the copy in its place and keeps the upgraded database beside it as `….after-vN` or `<name>_after_vN`), then install and start the older version. Anything written after the upgrade is in the upgraded database only, not in the copy: an upload that was under way goes on from where it stood at the upgrade, and one started after it is not there. A release that did not change the schema can be undone by installing the older version again.
 
+A data folder or database of Quadit 0.12 or earlier is not upgraded: the server and `quadit upgrade` refuse it, changing nothing, and say to bring it in with `quadit import-old` (next section).
+
 Agents are not broken by an upgrade: the API stays at `/api/v1`, and the list of changes, their arguments, the MCP tools and the command-line tool's commands only ever gain things within a major version. `GET /api/v1/changes` says which surface version a server speaks. After upgrading the `quadit` command, copy the skill it prints (`quadit skill`) over the one your agent program reads.
+
+## Coming from 0.12 or earlier
+
+Quadit 0.12 ran agents on the computers they were connected from; in this version agents belong to the workspace and run where it says. The data comes over from a backup made by Quadit 0.12.1, into a fresh install:
+
+1. Upgrade the old install to 0.12.1 if it is older, stop its server and make a backup with it: `quadit backup --out /backups/quadit-0.12.1.tar.gz`.
+2. Install this version, and give it a fresh data folder (or an empty Postgres database). Keep the old data folder as it is: it stays the way back.
+3. Copy the old data folder's `secret.key` into the fresh one before anything else runs there (or set `QUADIT_SECRET` as it was set). Without it, the values the old install sealed with its secret do not come: two-step sign-in (those people sign in with their password alone), vault secrets, webhook and integration secrets (they come turned off), and the mail, storage and backup-bucket passwords.
+4. See what will come over, then bring it:
+
+```bash
+quadit import-old /backups/quadit-0.12.1.tar.gz --data /new/data --dry-run
+quadit import-old /backups/quadit-0.12.1.tar.gz --data /new/data
+quadit import-old FILE --workspace games --workspace music   # only these workspaces, with their members and the install's admins
+```
+
+Both print the same report: by workspace, how many rows of each kind come; what is left behind; how many people can sign in with a password or a passkey; the agents; the questions closed; the sealed values left out, each named; and stored files the backup already lacked. The import writes everything in one go: when it fails, nothing is left written, and it can be run again. It is refused on an install that already has data, and an archive made by any version other than 0.12.1 is refused with what to use instead (an archive of this version goes in with `quadit restore`).
+
+Then start the server. People sign in with their old passwords (and passkeys, at the same address); everyone signs in again, as sessions do not come over. Tasks, pages, comments, results, decisions, databases, files, the trash and the audit log come as they were, with their ids, times and links. What changes:
+
+- Every agent comes suspended, with no program to run. Give each a program in Settings → Agents and turn it on. A helper an agent had made for one task comes removed.
+- An approval still waiting for an answer comes closed, noted "asked before the import; ask again": what it would have done is not run. Other open questions stay open.
+- No task is held by anyone.
+- Not carried: the activity history and the inbox, sign-in sessions, invitations and sign-in links, API tokens (make new ones), what agents listened and connected with, webhook deliveries, push subscriptions and the server's own queue. People's notifications start empty.
 
 ## HTTPS
 
