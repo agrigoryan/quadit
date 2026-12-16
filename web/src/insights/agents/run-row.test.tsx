@@ -36,7 +36,7 @@ const claude = {
 const task = { id: "t1", key: "SVA-12", project_id: "p1", status_id: "s1", title: "Boss fight" } as Task;
 
 /** The store as `me` sees it (Ann by default, the owner). */
-function load(me: Member = ann, more: { runs?: Run[]; decisions?: Decision[] } = {}) {
+function load(me: Member = ann, more: { runs?: Run[]; decisions?: Decision[]; tasks?: Task[] } = {}) {
   cleanup();
   clearStore();
   loadBootstrap("acme", {
@@ -49,7 +49,7 @@ function load(me: Member = ann, more: { runs?: Run[]; decisions?: Decision[] } =
       { id: "p2", key: "GS", name: "Other", rank: "b" },
     ],
     members: [ann, bea, claude],
-    tasks: [task],
+    tasks: more.tasks ?? [task],
     runs: more.runs ?? [],
     decisions: more.decisions ?? [],
   });
@@ -77,7 +77,6 @@ const run = (state: RunState, over: Partial<Run> = {}): Run => ({
     : {
         program: "claude",
         machine_name: "Aram's MacBook Pro",
-        folder_label: "~/devel/game",
         claimed_at: now - 4 * 60_000,
       }),
   ...(state === "running" || state === "done" ? { accepted_at: now - 3 * 60_000 } : {}),
@@ -342,13 +341,13 @@ describe("what a run did", () => {
     expect(document.body.textContent).not.toContain("{");
   });
 
-  it("shows its last message, whom it was for and on which computer and folder", () => {
+  it("shows its last message, whom it was for and on which computer", () => {
     show(run("done", { summary: "The boss is harder now." }));
     expand();
     expect(screen.getByRole("heading", { name: "Its last message" })).toBeInTheDocument();
     expect(screen.getByText("The boss is harder now.")).toBeInTheDocument();
     expect(screen.getByText("Ann")).toBeInTheDocument();
-    expect(screen.getByText("Aram's MacBook Pro · ~/devel/game")).toBeInTheDocument();
+    expect(screen.getByText("Aram's MacBook Pro", { selector: "dd" })).toBeInTheDocument();
   });
 });
 
@@ -372,6 +371,12 @@ describe("Stop", () => {
   it("is not there on an ended run", () => {
     show(run("done"));
     expect(screen.queryByRole("button", { name: /Stop/ })).toBeNull();
+  });
+
+  it("stops a run on a task in the trash too", () => {
+    load(ann, { tasks: [{ ...task, deleted_at: now - 60_000 }] });
+    show(run("running"));
+    expect(stopButton()).toBeInTheDocument();
   });
 
   it("is not there for a member who may only read the task's project", () => {

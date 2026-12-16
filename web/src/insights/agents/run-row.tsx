@@ -126,7 +126,8 @@ function Asked({ question, agent, taskKey }: { question: Decision; agent: Member
 }
 
 /**
- * Asks an open run to stop, for whoever may change its task; nothing for
+ * Asks an open run to stop, for whoever may write its task's project, a
+ * task in the trash too (its agent may still be at work); nothing for
  * anyone else or for a run that ended. A queued or starting run stops at
  * once; a working one when its computer has stopped the program, and until
  * then the button says it is stopping. Used on the run's line and on its
@@ -136,7 +137,7 @@ export function StopRun({ run }: { run: Run }) {
   const agent = useMember(run.agent_id);
   const task = useRowEvenIfGone("tasks", run.task_id);
   const can = useCan();
-  if (!isOpenRun(run) || !task || !can.editTask(task)) return null;
+  if (!isOpenRun(run) || !task || !can.edit(task.project_id)) return null;
   const stopping = !!run.stop_requested_at;
   return (
     <Button
@@ -244,11 +245,7 @@ function RunBody({ run }: { run: Run }) {
       </div>
       <dl className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs">
         {person && <Fact label={t("agents.run.for")}>{person.name}</Fact>}
-        {run.machine_name && (
-          <Fact label={t("agents.run.computer")}>
-            {run.folder_label ? `${run.machine_name} · ${run.folder_label}` : run.machine_name}
-          </Fact>
-        )}
+        {run.machine_name && <Fact label={t("agents.run.computer")}>{run.machine_name}</Fact>}
         <Fact label={t("agents.run.queued")}>{exact(run.requested_at)}</Fact>
         {!!run.accepted_at && <Fact label={t("agents.run.started")}>{exact(run.accepted_at)}</Fact>}
         {!!run.ended_at && <Fact label={t("agents.run.ended")}>{exact(run.ended_at)}</Fact>}
@@ -314,10 +311,7 @@ export function RunRow({ run, now, waits, showAgent, showTask, question, noStop 
         </button>
         {/* Shrinks far faster than the title: the computer's name gives way before the title's words do. */}
         {run.machine_name && (
-          <span
-            className="max-w-40 min-w-0 shrink-[50] truncate text-xs text-ink-3 max-md:hidden"
-            title={run.folder_label}
-          >
+          <span className="max-w-40 min-w-0 shrink-[50] truncate text-xs text-ink-3 max-md:hidden">
             {run.machine_name}
           </span>
         )}
