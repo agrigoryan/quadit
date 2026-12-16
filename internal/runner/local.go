@@ -164,6 +164,62 @@ func removeFreeLocks(dir string) error {
 	return nil
 }
 
+// joiningFile is the machine id a join uses, written down before it
+// registers and removed once the setup is written: a join whose answer
+// was lost may have bound the computer to it on the server, and the next
+// join of the same computer must register as the same machine. It holds
+// no token.
+const joiningFile = "joining.json"
+
+type joiningRecord struct {
+	Format    int    `json:"format"`
+	Server    string `json:"server"`
+	Workspace string `json:"workspace"`
+	Computer  string `json:"computer"`
+	MachineID string `json:"machine_id"`
+}
+
+// JoiningMachine is the machine id a join of computer, in workspace on
+// server, registers with: that of an earlier join of the same that did
+// not finish, else a new one, written down before it is used.
+func JoiningMachine(dir, server, workspace, computer string) (string, error) {
+	var was joiningRecord
+	if readJSONFile(filepath.Join(dir, joiningFile), &was) == nil && was.Format == 1 &&
+		was.Server == server && was.Workspace == workspace && was.Computer == computer && checkMachineID(was.MachineID) {
+		return was.MachineID, nil
+	}
+	rec := joiningRecord{Format: 1, Server: server, Workspace: workspace, Computer: computer, MachineID: NewMachineID()}
+	raw, err := json.Marshal(rec)
+	if err == nil {
+		err = os.MkdirAll(dir, 0o700)
+	}
+	if err == nil {
+		err = privatefile.Write(filepath.Join(dir, joiningFile), append(raw, '\n'))
+	}
+	if err != nil {
+		return "", fmt.Errorf("cannot write down the machine id this join uses (%w): nothing was sent", err)
+	}
+	return rec.MachineID, nil
+}
+
+// JoinDone removes what a finished join wrote down (JoiningMachine).
+func JoinDone(dir string) error {
+	err := os.Remove(filepath.Join(dir, joiningFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+// checkMachineID says whether id is a machine id's form (NewMachineID).
+func checkMachineID(id string) bool {
+	if len(id) != 16 {
+		return false
+	}
+	_, err := hex.DecodeString(id)
+	return err == nil && strings.ToLower(id) == id
+}
+
 // NewMachineID is a computer's machine id: 16 lower-case hexadecimal
 // characters, made once.
 func NewMachineID() string {

@@ -149,15 +149,25 @@ func (rc *runnerCommand) join(server, slug string) error {
 	}
 	machine := s.MachineID
 	if !same {
-		machine = agentrunner.NewMachineID()
+		// Written down before it is sent: a join whose answer is lost
+		// joins again as the same machine.
+		if machine, err = agentrunner.JoiningMachine(rc.dir, base, slug, given.Computer); err != nil {
+			return err
+		}
 	}
 	srv := agentrunner.NewHTTPServerIn(base, slug, given.Token, &http.Client{CheckRedirect: onlyToTheSameServer})
 	reg := agentrunner.Registration{MachineID: machine, Computer: given.Computer, Name: given.Name, Version: Version, Programs: agentrunner.FindPrograms(rc.ctx, agentrunner.Config{Quadit: executable(), Programs: programPaths})}
 	computer, err := srv.Register(rc.ctx, reg)
+	var refused *agentrunner.RefusedError
 	switch {
-	case err != nil:
+	case err != nil && (errors.As(err, &refused) || errors.Is(err, agentrunner.ErrNotYours)):
 		// The server's words, a token it may have echoed blanked.
 		return fmt.Errorf("%s did not take this computer in %s (%s): nothing was saved", serverHost(base), slug, auth.BlankTokens(err.Error()))
+	case err != nil:
+		// No answer read: the server may have taken it. The machine id is
+		// kept, so the same join again finishes it.
+		return fmt.Errorf("no answer from %s could be read (%s): it may have taken this computer, and nothing was saved here; the same join again finishes it",
+			serverHost(base), auth.BlankTokens(err.Error()))
 	case computer.ID != given.Computer:
 		// The server refuses that before any write (the registration
 		// names the computer): this is it, said again here.
@@ -176,6 +186,9 @@ func (rc *runnerCommand) join(server, slug string) error {
 	s.Server, s.Workspace, s.Computer, s.Name, s.MachineID, s.Token = base, computer.Workspace, computer.ID, computer.Name, machine, given.Token
 	if err := agentrunner.WriteSetup(rc.dir, s); err != nil {
 		return fmt.Errorf("this computer was registered in %s, but its setup could not be written (%w): remove the computer there, then make it again", s.Workspace.Name, err)
+	}
+	if err := agentrunner.JoinDone(rc.dir); err != nil {
+		fmt.Fprintf(rc.out, "the machine id this join wrote down could not be removed (%v): it is harmless\n", err)
 	}
 	fmt.Fprintf(rc.out, "this computer is now %s in %s\n%s\n", auth.BlankTokens(s.Name), auth.BlankTokens(s.Workspace.Name), runnerLimits)
 	return nil

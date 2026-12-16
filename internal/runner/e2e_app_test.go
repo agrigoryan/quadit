@@ -11,12 +11,17 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 )
@@ -524,5 +529,69 @@ func TestE2EForgetRemovesTheComputerWithItsOwnToken(t *testing.T) {
 	}
 	if out, exit := e.quadit(env, "runner", "forget", "--local"); exit != 0 || !strings.Contains(out, "forgotten here; it stays in Games") || !gone(env) || !listed(attic) {
 		t.Fatalf("forget --local (%d): %s", exit, out)
+	}
+}
+
+// A join whose answer is lost after the server took it joins again as the
+// same machine: the machine id was written down before it was sent, so
+// the computer bound to it on the server is set up here on the next try.
+func TestE2EJoinAgainAfterALostAnswerIsTheSameMachine(t *testing.T) {
+	e := newE2E(t, nil, nil)
+	target, err := url.Parse(e.rs.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lose atomic.Bool
+	lose.Store(true)
+	forward := httputil.NewSingleHostReverseProxy(target)
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/runner") && lose.Load() {
+			// The server takes it; its answer never comes back.
+			rec := httptest.NewRecorder()
+			forward.ServeHTTP(rec, r)
+			conn, _, err := w.(http.Hijacker).Hijack()
+			if err == nil {
+				conn.Close()
+			}
+			return
+		}
+		forward.ServeHTTP(w, r)
+	}))
+	t.Cleanup(proxy.Close)
+
+	desk, token := e.rs.computer("Desk")
+	config := e.settings("desk")
+	env := []string{"QUADIT_CONFIG=" + config}
+	out, exit := e.quaditIn(joined(desk, "Desk", token), env, "runner", "join", proxy.URL, "--workspace", "games")
+	if exit != 1 || !strings.Contains(out, "may have taken this computer") || !strings.Contains(out, "the same join again finishes it") || strings.Contains(out, token) {
+		t.Fatalf("join with its answer lost (%d): %s", exit, out)
+	}
+	if !e.rs.online(desk) {
+		t.Fatal("the server did not take the first join")
+	}
+	if _, err := os.Stat(filepath.Join(runnerDirOf(config), "runner.json")); !os.IsNotExist(err) {
+		t.Fatalf("a setup was written: %v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(runnerDirOf(config), "joining.json"))
+	if err != nil || strings.Contains(string(raw), token) {
+		t.Fatalf("the machine id written down: %s %v", raw, err)
+	}
+	var first struct {
+		MachineID string `json:"machine_id"`
+	}
+	if err := json.Unmarshal(raw, &first); err != nil || len(first.MachineID) != 16 {
+		t.Fatalf("the machine id written down: %s %v", raw, err)
+	}
+
+	lose.Store(false)
+	if out, exit := e.quaditIn(joined(desk, "Desk", token), env, "runner", "join", proxy.URL, "--workspace", "games"); exit != 0 {
+		t.Fatalf("join again (%d): %s", exit, out)
+	}
+	s, err := ReadSetup(runnerDirOf(config))
+	if err != nil || s.MachineID != first.MachineID || s.Computer != desk {
+		t.Fatalf("joined again as %+v (%v), the first time as %s", s, err, first.MachineID)
+	}
+	if _, err := os.Stat(filepath.Join(runnerDirOf(config), "joining.json")); !os.IsNotExist(err) {
+		t.Fatalf("what the join wrote down is still there: %v", err)
 	}
 }
