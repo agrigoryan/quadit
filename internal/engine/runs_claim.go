@@ -558,12 +558,17 @@ type ComputerSeen struct {
 	SeenAt int64  `json:"seen_at,omitempty"`
 }
 
-// waitsFor says, for run (its agent and conversation l, its standing st),
-// what keeps each of offers from taking it, and gives the one closest to
-// taking it: what keeps every computer from it comes before any computer.
-func waitsFor(offers []offer, run core.Run, l look, st standing, now int64) WaitsFor {
+// waitsFor says, for run (its agent and conversation l, its standing st,
+// whether anything still asks it), what keeps each of offers from taking
+// it, and gives the one closest to taking it: what keeps every computer
+// from it comes before any computer. A run nothing asks any more is ended
+// by the claim that finds it, or by the clock: no computer takes it.
+func waitsFor(offers []offer, run core.Run, l look, st standing, asking bool, now int64) WaitsFor {
 	if why := st.why(run); why != "" {
 		return WaitsFor{Reason: why}
+	}
+	if !asking {
+		return WaitsFor{Reason: core.WaitsNoLongerAsked}
 	}
 	best, rank := WaitsFor{Reason: core.WaitsNoComputer}, slices.Index(core.WaitsReasons, core.WaitsNoComputer)
 	var offline []ComputerSeen
@@ -621,8 +626,13 @@ func RunsWaitFor(ctx context.Context, db store.DB, runs []core.Run, now int64) (
 	if err != nil {
 		return nil, err
 	}
+	// Whether anything still asks each, as the clock and the claim ask it.
+	asking, err := r.asksStillAll(requested)
+	if err != nil {
+		return nil, err
+	}
 	for _, run := range requested {
-		out[run.ID] = waitsFor(byOwner[run.AskedBy], run, looks[run.ID], st, r.at)
+		out[run.ID] = waitsFor(byOwner[run.AskedBy], run, looks[run.ID], st, asking[run.ID], r.at)
 	}
 	return out, nil
 }
@@ -712,7 +722,8 @@ func RunOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy str
 	if err != nil {
 		return Outlook{}, err
 	}
-	w := waitsFor(byOwner[askedBy], run, look{agent: agent, conv: conv}, st, r.at)
+	// What would be written asks, by the time it is sent.
+	w := waitsFor(byOwner[askedBy], run, look{agent: agent, conv: conv}, st, true, r.at)
 	o := Outlook{Outlook: w.Reason, Computer: w.Computer, Until: w.Until, Offline: w.Offline}
 	if w.Reason == "" {
 		o.Outlook = OutlookStarts

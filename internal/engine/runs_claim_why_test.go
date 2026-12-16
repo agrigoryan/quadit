@@ -108,6 +108,9 @@ func TestWhyARunWaits(t *testing.T) {
 		{name: "its person is suspended", before: func(w *world, s *waitScene) { s.add(w, "SVA") }, after: func(w *world, s *waitScene) {
 			w.do(w.owner.ID, "member.update", M{"id": "@mia", "suspended": true})
 		}, want: core.WaitsNoLongerAsked},
+		{name: "the request is withdrawn", before: func(w *world, s *waitScene) { s.add(w, "SVA") }, after: func(w *world, s *waitScene) {
+			w.do(s.mia, "task.update", M{"id": "SVA-1", "assignee": nil})
+		}, want: core.WaitsNoLongerAsked},
 
 		// Two at once: the one closest to being put right is said.
 		{name: "a suspended agent comes before no computer", after: func(w *world, s *waitScene) {
@@ -204,7 +207,8 @@ func TestWhyARunWaits(t *testing.T) {
 						break
 					}
 				}
-				if !taken && waitsNow() == "" {
+				// A run the claim found nothing asks for is ended, not taken.
+				if !taken && w.run(s.run.ID).State == core.RunRequested && waitsNow() == "" {
 					t.Fatal("no computer took a run nothing keeps")
 				}
 			})
