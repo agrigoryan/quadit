@@ -43,9 +43,10 @@ type Claim struct {
 		Instructions string `json:"instructions"`
 	} `json:"agent"`
 	Task struct {
-		Key     string `json:"key"`
-		Title   string `json:"title"`
-		Project string `json:"project"`
+		Key       string `json:"key"`
+		Title     string `json:"title"`
+		Project   string `json:"project"`    // its project's key
+		ProjectID string `json:"project_id"` // and id, as the computer's folders name it
 	} `json:"task"`
 	Folder  string `json:"folder"`   // the label of the computer's folder for the task's project
 	AskedBy string `json:"asked_by"` // the handle of the person the run is for
@@ -270,7 +271,7 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 	if err := c.tx.Get(c.ctx, &project, store.Eq("id", t.ProjectID)); err != nil {
 		return nil, err
 	}
-	out.Task.Key, out.Task.Title, out.Task.Project = t.Key, t.Title, project.Key
+	out.Task.Key, out.Task.Title, out.Task.Project, out.Task.ProjectID = t.Key, t.Title, project.Key, project.ID
 	conv := l.conv
 	out.Conversation.NativeSession, out.Conversation.Generation = conv.NativeSession, conv.Generation
 	out.Conversation.Resume = conv.SessionState == core.SessionOK && conv.RunnerID == o.runner.ID && conv.FolderLabel == run.FolderLabel && conv.Program == program

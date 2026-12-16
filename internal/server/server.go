@@ -287,9 +287,27 @@ type httpError struct {
 	Code       string // what a client compares: "unauthorized", "rate_limited", …
 	Message    string // what a person reads
 	RetryAfter int    // seconds to wait, sent as Retry-After when not 0
+	Reason     string // what a program acts on, when there is more to say than the code (reasonComputerGone)
 }
 
 func (e *httpError) Error() string { return e.Code + ": " + e.Message }
+
+// reasonComputerGone is the reason of every refusal on a computer's own
+// route that comes of the computer's own standing: its token was revoked or
+// replaced, the computer was removed, or its owner no longer stands in the
+// workspace. A computer told it stops asking with that token; no other
+// refusal carries it.
+const reasonComputerGone = "computer_gone"
+
+// computerGone refuses a computer that no longer stands (reasonComputerGone),
+// with status 401 or 403.
+func computerGone(status int, msg string) error {
+	code := "unauthorized"
+	if status == 403 {
+		code = engine.CodeForbidden
+	}
+	return &httpError{Status: status, Code: code, Reason: reasonComputerGone, Message: msg}
+}
 
 // errUnauthorized refuses a caller who is not signed in (401).
 func errUnauthorized(msg string) error {
@@ -607,6 +625,9 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.As(err, &he):
 		status = he.Status
 		body = map[string]any{"code": he.Code, "message": he.Message}
+		if he.Reason != "" {
+			body["reason"] = he.Reason
+		}
 		if he.RetryAfter > 0 {
 			w.Header().Set("Retry-After", strconv.Itoa(he.RetryAfter))
 			body["retry_after"] = he.RetryAfter
@@ -745,6 +766,9 @@ func (s *Server) inWorkspace(forComputer bool, h handler) http.HandlerFunc {
 		err := s.identify(r.Context(), x)
 		if err == nil {
 			err = s.enterWorkspace(r.Context(), x, r.PathValue("ws"))
+			if err != nil && forComputer {
+				err = s.ownerStands(r.Context(), x.token, err)
+			}
 		}
 		if err == nil && forComputer {
 			x.runner, err = tokensComputer(r.Context(), x.db, x.token)
@@ -789,6 +813,11 @@ func (s *Server) identifyByToken(ctx context.Context, x *c, header string, now i
 	if err != nil {
 		return err
 	}
+	if !there && x.forComputer {
+		if revoked, err := s.revokedComputerToken(ctx, tok); err != nil || revoked {
+			return cmp.Or(err, computerGone(401, "this computer's token was revoked: the computer was given a new one, or removed"))
+		}
+	}
 	if !there {
 		// Guesses are counted by where they come from.
 		if lerr := s.limits.check("bad:"+s.clientIP(x.r), limitBadTokens); lerr != nil && x.r.RemoteAddr != selfCallAddr {
@@ -812,6 +841,9 @@ func (s *Server) identifyByToken(ctx context.Context, x *c, header string, now i
 		return errForbidden("this is a computer's own route: send the computer's token")
 	}
 	if err := s.loadAccount(ctx, x, t.UserID, "this token's account is disabled"); err != nil {
+		if t.Kind == core.TokenRunner {
+			return computerGone(403, "the computer's owner may no longer act in this workspace")
+		}
 		return err
 	}
 	x.token = &t

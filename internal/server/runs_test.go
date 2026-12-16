@@ -25,7 +25,10 @@ type claimAnswer struct {
 		Agent struct {
 			Handle, Name, Program, Model, Effort, Instructions string
 		}
-		Task         struct{ Key, Title, Project string }
+		Task struct {
+			Key, Title, Project string
+			ProjectID           string `json:"project_id"`
+		}
 		Folder       string
 		AskedBy      string `json:"asked_by"`
 		Conversation struct {
@@ -121,8 +124,23 @@ func TestARunGoesThroughTheRoutes(t *testing.T) {
 			len(c.Claim.Items) != 1 || c.Claim.Items[0].Type != "assigned" || c.Claim.Token == "" || c.Claim.Conversation.Resume {
 			t.Fatalf("the claim: %+v", c)
 		}
+		var sva struct {
+			Folder struct {
+				ProjectID string `json:"project_id"`
+			}
+		}
+		s.call(t, nil, laptop, "PUT", w+"/runner/folders/SVA", M{"label": "~/sva", "mode": "in_place"}, 200, &sva)
+		if c.Claim.Task.Project != "SVA" || c.Claim.Task.ProjectID != sva.Folder.ProjectID || sva.Folder.ProjectID == "" {
+			t.Fatalf("the claim's project: %q, %q", c.Claim.Task.Project, c.Claim.Task.ProjectID)
+		}
 		run, claim := c.Claim.Run.ID, c.Claim.Run.ClaimID
 		runs := w + "/runner/runs/" + run
+		// Watching a run that is not this computer's is a lost claim.
+		var notOurs struct{ Error struct{ Reason string } }
+		s.call(t, nil, laptop, "GET", w+"/runner/runs/"+id.New()+"/watch?claim_id="+claim, nil, 409, &notOurs)
+		if notOurs.Error.Reason != "claim_lost" {
+			t.Fatalf("watching a run not the computer's: %+v", notOurs)
+		}
 		var renewed struct {
 			ClaimedUntil int64 `json:"claimed_until"`
 		}

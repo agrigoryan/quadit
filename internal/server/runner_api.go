@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agrigoryan/quadit/internal/auth"
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/id"
@@ -43,9 +44,47 @@ func tokensComputer(ctx context.Context, db store.DB, token *core.APIToken) (*co
 		return nil, err
 	}
 	if !there {
-		return nil, errUnauthorized("this computer was removed")
+		return nil, computerGone(401, "this computer was removed")
 	}
 	return &r, nil
+}
+
+// revokedComputerToken says whether tok is a computer's token that was
+// revoked (a new one was made, or the computer removed); any other token
+// not found is refused as an unknown token is.
+func (s *Server) revokedComputerToken(ctx context.Context, tok string) (bool, error) {
+	var t core.APIToken
+	there, err := store.Find(ctx, s.st, &t, store.Eq("token_hash", auth.Hash(tok)), store.NotNull("revoked_at"))
+	return there && t.Kind == core.TokenRunner, err
+}
+
+// ownerStands turns a computer's failure to enter its workspace into
+// computerGone when the reason is its owner's standing there (the
+// workspace is gone, or the owner was removed, suspended or disabled), and
+// leaves any other as it is.
+func (s *Server) ownerStands(ctx context.Context, token *core.APIToken, failed error) error {
+	if token == nil || token.Kind != core.TokenRunner {
+		return failed
+	}
+	var ws core.Workspace
+	there, err := store.Find(ctx, s.st, &ws, store.Eq("id", token.WorkspaceID), store.Live)
+	if err != nil {
+		return err
+	}
+	stands := false
+	if there {
+		err = s.st.Write(ctx, ws.ID, func(tx store.Tx) error {
+			_, stands, err = standsIn(ctx, tx, token.UserID)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+	}
+	if !stands {
+		return computerGone(403, "the computer's owner may no longer act in this workspace")
+	}
+	return failed
 }
 
 // handleRegisterRunner records what the computer says of itself, and
@@ -98,7 +137,7 @@ func computerFor(ctx context.Context, tx store.Tx, token *core.APIToken, machine
 		return core.Runner{}, core.Member{}, err
 	}
 	if !there || t.Kind != core.TokenRunner || t.RunnerID == "" || (t.ExpiresAt != 0 && t.ExpiresAt < now.UnixMilli()) {
-		return core.Runner{}, core.Member{}, errUnauthorized("this computer's token was revoked: the computer was given a new one, or removed")
+		return core.Runner{}, core.Member{}, computerGone(401, "this computer's token was revoked: the computer was given a new one, or removed")
 	}
 	var r core.Runner
 	there, err = store.Find(ctx, tx, &r, store.Eq("id", t.RunnerID), store.Null("removed_at"))
@@ -106,11 +145,11 @@ func computerFor(ctx context.Context, tx store.Tx, token *core.APIToken, machine
 		return r, core.Member{}, err
 	}
 	if !there {
-		return r, core.Member{}, errUnauthorized("this computer was removed")
+		return r, core.Member{}, computerGone(401, "this computer was removed")
 	}
 	owner, stands, err := standsIn(ctx, tx, r.OwnerID)
 	if err != nil || !stands {
-		return r, owner, cmp.Or(err, errForbidden("the computer's owner may no longer act in this workspace"))
+		return r, owner, cmp.Or(err, computerGone(403, "the computer's owner may no longer act in this workspace"))
 	}
 	if machineID != "" && r.MachineID != "" && r.MachineID != machineID {
 		return r, owner, &engine.Error{Code: engine.CodeConflict, Field: "machine_id",
