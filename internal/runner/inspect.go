@@ -121,18 +121,19 @@ func ClearRun(dir, run, claim string) error {
 		}
 		return fmt.Errorf("run %s has %d claims here (%s): name the one to clear: quadit runner clear %s CLAIM", run, len(all), strings.Join(claims, ", "), run)
 	}
-	if claim != "" && len(mine) == 0 {
-		return fmt.Errorf("run %s has no claim %s on this computer", run, claim)
-	}
-	// A folder the run kept closed, something of its program perhaps
-	// still running there, opens: the person looked.
-	stuck, err := clearStuck(dir, run)
-	if err != nil {
-		return err
-	}
 	if len(mine) == 0 {
-		if stuck {
+		// A folder the run kept closed, of the claim named if one is,
+		// something of its program perhaps still running there, opens: the
+		// person looked.
+		stuck, err := clearStuck(dir, run, claim)
+		if err != nil {
+			return err
+		}
+		switch {
+		case stuck:
 			return nil
+		case claim != "":
+			return fmt.Errorf("run %s has no claim %s on this computer", run, claim)
 		}
 		return fmt.Errorf("no run %s has files on this computer", run)
 	}
@@ -154,6 +155,10 @@ func ClearRun(dir, run, claim string) error {
 		}
 	}
 	for _, k := range mine {
+		// Its folder kept closed opens only once its files may go.
+		if _, err := clearStuck(dir, run, k.claim); err != nil {
+			return err
+		}
 		if err := dropRunFiles(dir, k); err != nil {
 			return err
 		}

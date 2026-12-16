@@ -202,6 +202,21 @@ func TestAComputerIsSetUpByItsFirstFolderAndForgotten(t *testing.T) {
 	if code, out := quadit("runner", "remove", "gam"); code != 1 || !strings.Contains(out, "nothing was removed") || len(srv.sent()) != before {
 		t.Fatalf("remove of an unknown key (exit %d): %s\n%v", code, out, srv.sent()[before:])
 	}
+	// A folder kept closed, with no run's files left: not forgotten
+	// without --force.
+	stuck := filepath.Join(testRunnerDir(t), "locks", "dev-1.stuck")
+	if err := os.MkdirAll(filepath.Dir(stuck), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(stuck, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := quadit("runner", "forget"); code != 1 || !strings.Contains(out, "--force forgets it") {
+		t.Fatalf("forget with a folder kept closed (exit %d): %s", code, out)
+	}
+	if err := os.Remove(stuck); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll(filepath.Join(testRunnerDir(t), "runs", "0199dddd-0000-7000-8000-000000000001_0199dddd-0000-7000-8000-000000000002"), 0o700); err != nil {
 		t.Fatal(err)
 	}

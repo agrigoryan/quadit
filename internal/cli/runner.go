@@ -564,6 +564,17 @@ func (rc *runnerCommand) forget(force bool) error {
 	if len(open) > 0 && !force {
 		return fmt.Errorf("%d runs are open on this computer (%s): quadit runner serve finishes them; --force forgets them unreported", len(open), strings.Join(open, ", "))
 	}
+	if !force {
+		// A folder kept closed, by a run whose files are gone, is open
+		// state too.
+		stuck, err := agentrunner.StuckLeft(rc.dir)
+		if err != nil {
+			return fmt.Errorf("%w: --force forgets it", err)
+		}
+		if len(stuck) > 0 {
+			return fmt.Errorf("nothing was forgotten: %s; --force stops what it can and forgets it", strings.Join(stuck, "; "))
+		}
+	}
 	if force {
 		// What still runs of them, surely theirs, is stopped first; what
 		// could not be stopped, or not told, keeps everything as it is.

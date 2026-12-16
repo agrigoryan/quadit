@@ -3,6 +3,7 @@
 package runner
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -94,5 +95,29 @@ func TestAnAttemptWhoseOutputWasClosedByForceIsNotMadeAgain(t *testing.T) {
 	end := w.srv.waitEnd(t, run)
 	if end.State != StateFailed || len(w.starts()) != 1 {
 		t.Fatalf("the end %+v, %d starts", end, len(w.starts()))
+	}
+}
+
+// Clearing a claim opens only the folder that claim kept closed; a
+// computer with a folder kept closed is not forgotten without --force.
+func TestClearingAClaimOpensOnlyItsOwnFolder(t *testing.T) {
+	dir := t.TempDir()
+	run := "0199dddd-0000-7000-8000-000000000001"
+	for i, claim := range []string{"0199eeee-0000-7000-8000-000000000001", "0199eeee-0000-7000-8000-000000000002"} {
+		st := stuckRun{Host: hostName(), Folder: fmt.Sprintf("dev:%d", i), Label: "~/game", Run: run, Claim: claim, Task: "SVA-12", PID: os.Getpid()}
+		st.Started, _ = processStart(os.Getpid()) // this very process: surely left
+		if err := writeStuck(dir, st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if left, err := StuckLeft(dir); err != nil || len(left) != 2 {
+		t.Fatalf("left %q, %v", left, err)
+	}
+	if err := ClearRun(dir, run, "0199eeee-0000-7000-8000-000000000002"); err != nil {
+		t.Fatal(err)
+	}
+	all, _ := stuckRuns(dir)
+	if len(all) != 1 || all[0].Claim != "0199eeee-0000-7000-8000-000000000001" {
+		t.Fatalf("left %+v", all)
 	}
 }

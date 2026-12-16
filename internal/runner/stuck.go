@@ -106,6 +106,20 @@ func (st stuckRun) words() string {
 		st.Label, st.Run, st.Task, st.PID, st.Run)
 }
 
+// StuckLeft says each folder kept closed on this host by something of a
+// run's program that may still run: what forget, without --force, does
+// not forget.
+func StuckLeft(dir string) ([]string, error) {
+	all, err := stuckRuns(dir)
+	var out []string
+	for _, st := range all {
+		if st.Host == hostName() && st.left() {
+			out = append(out, st.words())
+		}
+	}
+	return out, err
+}
+
 // StuckFolders say each folder kept closed by something of a run's
 // program that may still run (quadit runner status).
 func StuckFolders(dir string) []string {
@@ -125,16 +139,16 @@ func StuckFolders(dir string) []string {
 	return out
 }
 
-// clearStuck removes the stuck records naming run; it says whether there
-// was any.
-func clearStuck(dir, run string) (bool, error) {
+// clearStuck removes the stuck records naming run, and claim when given;
+// it says whether there was any.
+func clearStuck(dir, run, claim string) (bool, error) {
 	all, err := stuckRuns(dir)
 	if err != nil {
 		return false, err
 	}
 	found := false
 	for _, st := range all {
-		if st.Run == run {
+		if st.Run == run && (claim == "" || st.Claim == claim) {
 			found = true
 			if err := os.Remove(stuckPath(dir, st.Folder)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return found, err
