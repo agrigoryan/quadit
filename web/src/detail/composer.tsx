@@ -1,8 +1,9 @@
 // The comment box at the end of the timeline. Files can be attached by
 // button, paste or drop, and the task can be handed to someone in the same
-// send. The draft survives closing the panel until it is sent. Escape
-// leaves the box with the draft kept, so the next key is the task's (Escape
-// again closes it); Ctrl+M comes back to it (detail/comment-box.ts).
+// send. While what is written addresses an agent, a line says what sending
+// it would do. The draft survives closing the panel until it is sent.
+// Escape leaves the box with the draft kept, so the next key is the task's
+// (Escape again closes it); Ctrl+M comes back to it (detail/comment-box.ts).
 
 import { useRef } from "react";
 import { CircleSlash, CornerDownRight } from "lucide-react";
@@ -14,6 +15,7 @@ import { readyFiles } from "@/data/comment-files";
 import type { Task } from "@/types/core";
 import { addDraftFiles, createComment, editDraft, EMPTY_DRAFT, useDrafts } from "@/detail/comment-actions";
 import { nameOf } from "@/detail/data";
+import { RunOutlooks } from "@/detail/run-outlook";
 import { memberItems } from "@/tasks/property-picker";
 import { Avatar } from "@/ui/avatar";
 import { Button } from "@/ui/button";
@@ -73,6 +75,8 @@ export function Composer({ task }: { task: Task }) {
         onRemove={(key) => editDraft(task.id, (d) => ({ ...d, files: d.files.filter((f) => f.key !== key) }))}
         className="px-3 pb-1.5"
       />
+
+      <RunOutlooks task={task} body={draft.body} handTo={draft.handTo ?? null} />
 
       <div className="flex items-center gap-0.5 px-1.5 pb-1.5">
         <Picker

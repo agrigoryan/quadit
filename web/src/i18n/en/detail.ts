@@ -196,6 +196,12 @@ export const detail = {
   "comment.fromRunHint": "What {program} said last when {agent}'s run ended. Shows the run.",
   "comment.fromRunHintNoProgram": "What {agent} said last when its run ended.",
   "comment.label": "New comment",
+  // What sending a comment that addresses an agent would do (detail/run-outlook.tsx).
+  "comment.outlook.starts": "{agent} starts on {computer} when you send this.",
+  "comment.outlook.queued": "{agent} has a run open here. It reads this in that run or the next.",
+  "comment.outlook.none": "{agent} cannot see this project, so this starts nothing.",
+  "comment.outlook.no_program": "{agent} has no program chosen, so this starts nothing.",
+  "comment.outlook.waits": "{agent} won't start yet.",
   "comment.send": "Send",
   "comment.attach": "Attach files",
   "comment.removeFile": "Remove {name}",
