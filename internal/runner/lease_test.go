@@ -175,7 +175,7 @@ func TestAProgramIsNotStartedNineMinutesAfterItsClaim(t *testing.T) {
 	if len(w.starts()) != 0 || w.srv.run(run).end != nil {
 		t.Fatalf("%d starts; the end %+v", len(w.starts()), w.srv.run(run).end)
 	}
-	if !strings.Contains(w.out.String(), "not started within 9m0s of its claim") {
+	if !strings.Contains(w.out.String(), "not started, or its accept not taken, within 9m0s of its claim") {
 		t.Fatalf("not said:\n%s", w.out.String())
 	}
 }
@@ -232,6 +232,23 @@ func TestARunRenewsItsClaimFirstAndIsDroppedWhenThatIsRefused(t *testing.T) {
 	if at < 0 || !slices.ContainsFunc(calls[at+1:], func(c string) bool { return strings.HasPrefix(c, "renew ") }) ||
 		slices.ContainsFunc(calls[at+1:], func(c string) bool { return !strings.HasPrefix(c, "renew ") && !strings.HasPrefix(c, "claim") }) {
 		t.Fatalf("calls: %v", calls)
+	}
+}
+
+// The time for the accept holds while the program runs too: one that
+// did not take the task on in time is stopped and the run dropped.
+func TestAProgramThatDoesNotAcceptInTimeIsStoppedWhileItRuns(t *testing.T) {
+	w := newWorld(t, "claude", []fakeagent.Step{working[0], working[2]}) // never accepts
+	run := w.srv.request(w.claim("SVA-12"))
+	w.srv.lease = time.Hour
+	w.serve()
+	eventually(t, "the program's start", func() bool { return len(w.starts()) == 1 })
+	w.srv.set(func(f *fakeServer) { f.computer.Paused = true })
+	w.clock.jump(9*time.Minute + time.Second)
+	eventually(t, "the program stopped", func() bool { return !alive(w.starts()[0].PID) })
+	eventually(t, "the run dropped", func() bool { return len(w.open()) == 0 })
+	if w.srv.run(run).end != nil || !strings.Contains(w.out.String(), "its accept not taken, within 9m0s") {
+		t.Fatalf("the end %+v\n%s", w.srv.run(run).end, w.out.String())
 	}
 }
 

@@ -500,16 +500,7 @@ func (r *run) endNow(ctx context.Context) attemptEnd {
 	if end := r.leaseEnd(ctx); end != endedItself {
 		return end
 	}
-	if end := r.endedOtherwise(ctx); end != endedItself {
-		return end
-	}
-	r.mu.Lock()
-	late := !r.acceptSent && r.s.since(r.claimAsked) > r.acceptCeiling()
-	r.mu.Unlock()
-	if late {
-		return endedTooLate
-	}
-	return endedItself
+	return r.endedOtherwise(ctx)
 }
 
 func (r *run) endedOtherwise(ctx context.Context) attemptEnd {

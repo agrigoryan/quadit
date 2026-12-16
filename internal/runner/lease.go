@@ -31,17 +31,19 @@ func (r *run) acceptCeiling() time.Duration {
 	return within - time.Minute
 }
 
-// tooLate is a run whose program could not start in time: dropped here,
-// the server hands it out again.
+// tooLate is a run whose accept the server did not have within its time
+// (a program not started by then, or one that did not take the task on
+// in time): dropped here, the server hands it out again.
 func (r *run) tooLate() ending {
-	return ending{lost: true, line: fmt.Sprintf("not started within %s of its claim: dropped here, the server hands it out again", r.acceptCeiling())}
+	return ending{lost: true, line: fmt.Sprintf("not started, or its accept not taken, within %s of its claim: dropped here, the server hands it out again", r.acceptCeiling())}
 }
 
 // leaseEnd is the end the claim's lease calls for, counted on this
 // computer's clocks alone from when a request was sent (since): while the
 // server does not have the accept, a claim past its lease with no renewal
 // taken is no longer this computer's (the server hands the run out
-// again); once the server has the accept, a run it took no renewal of for a while is stopped (the
+// again), nor is one past the time for its accept; once the server has
+// the accept, a run it took no renewal of for a while is stopped (the
 // server gives a running run up after twice as long). A lapse is judged
 // only after the one renewal on its way, if any, was waited for, within
 // its own deadline: a stop, the claim lost or the runner stopping cut the
@@ -75,6 +77,8 @@ func (r *run) leaseNow() (attemptEnd, <-chan struct{}) {
 	switch {
 	case !r.acceptSent && since > r.lease:
 		end = endedLapsed
+	case !r.acceptSent && r.s.since(r.claimAsked) > r.acceptCeiling():
+		end = endedTooLate
 	case r.acceptSent && since >= r.s.times.unrenewed:
 		end = endedUnrenewed
 	}
