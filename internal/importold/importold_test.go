@@ -1012,3 +1012,37 @@ func TestSplitOffTheInstallsRecordStaysBehind(t *testing.T) {
 		t.Error("the whole import left the audit log behind")
 	}
 }
+
+// TestClaimsOnResourcesComeAsTheirHistory: a claim let go of comes as it
+// was; one holding the resource at the backup comes let go of then.
+func TestClaimsOnResourcesComeAsTheirHistory(t *testing.T) {
+	archive, sealer := oldArchive(t)
+	games := rowOf(t, archive, "workspaces", "slug", "games")
+	artist := rowOf(t, archive, "members", "handle", "artist")["user_id"]
+	_, m := unpack(t, archive)
+	res, done, held := id.New(), id.New(), id.New()
+	at := games["created_at"]
+	archive = edited(t, archive, map[string]func([]M) []M{
+		"resources": func(rows []M) []M {
+			return append(rows, M{"id": res, "workspace_id": games["id"], "name": "staging", "created_at": at, "updated_seq": float64(1)})
+		},
+		"resource_claims": func(rows []M) []M {
+			return append(rows,
+				M{"id": done, "workspace_id": games["id"], "resource_id": res, "user_id": artist, "note": "deploy", "state": "released", "requested_at": at, "acquired_at": at, "released_at": at},
+				M{"id": held, "workspace_id": games["id"], "resource_id": res, "user_id": artist, "state": "holding", "requested_at": at, "acquired_at": at, "lease_until": float64(9e12)})
+		},
+	})
+	st := testdb.SQLite(t)
+	files, _ := blob.NewDisk(t.TempDir())
+	report := importInto(t, st, files, sealer, archive)
+	db := st.In(games["id"].(string))
+	if c := get[core.ResourceClaim](t, db, store.Eq("id", done)); c.State != core.ClaimReleased || c.Note != "deploy" || c.ReleasedAt != int64(at.(float64)) {
+		t.Errorf("the claim let go of: %+v", c)
+	}
+	if c := get[core.ResourceClaim](t, db, store.Eq("id", held)); c.State != core.ClaimReleased || c.ReleasedAt != m.CreatedAt || c.LeaseUntil != 0 {
+		t.Errorf("the claim held: %+v", c)
+	}
+	if report.ClaimsLetGo != 1 {
+		t.Errorf("the report: %d let go of", report.ClaimsLetGo)
+	}
+}

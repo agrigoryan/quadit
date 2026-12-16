@@ -318,3 +318,18 @@ func sealedValue(v any) bool {
 	s, _ := v.(string)
 	return s != "" && !strings.HasPrefix(s, "plain:")
 }
+
+// claimRow: a claim on a resource comes as its history. One that held the
+// resource, or waited for it, at the backup comes let go of then: nothing
+// holds a resource until an agent runs again.
+func claimRow(im *Import, row map[string]any) bool {
+	if !im.inChosen(row) {
+		return false
+	}
+	if str(row, "state") != core.ClaimReleased {
+		row["state"], row["released_at"] = core.ClaimReleased, im.archive.Manifest.CreatedAt
+		delete(row, "lease_until")
+		im.report.ClaimsLetGo++
+	}
+	return true
+}

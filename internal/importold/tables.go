@@ -17,20 +17,21 @@ var asTheyAre = []string{
 // this version's form, or left out (rows.go). A rule says whether the row
 // comes, and changes it in place.
 var rules = map[string]func(im *Import, row map[string]any) bool{
-	"workspaces":     workspaceRow,
-	"users":          userRow,
-	"members":        memberRow,
-	"tasks":          taskRow,
-	"decisions":      decisionRow,
-	"comments":       commentRow,
-	"identities":     identityRow,
-	"passkeys":       passkeyRow,
-	"recovery_codes": recoveryCodeRow,
-	"settings":       settingRow,
-	"audit_log":      auditRow,
-	"webhooks":       webhookRow,
-	"integrations":   integrationRow,
-	"secrets":        secretRow,
+	"workspaces":      workspaceRow,
+	"users":           userRow,
+	"members":         memberRow,
+	"tasks":           taskRow,
+	"decisions":       decisionRow,
+	"comments":        commentRow,
+	"identities":      identityRow,
+	"passkeys":        passkeyRow,
+	"recovery_codes":  recoveryCodeRow,
+	"settings":        settingRow,
+	"audit_log":       auditRow,
+	"webhooks":        webhookRow,
+	"integrations":    integrationRow,
+	"secrets":         secretRow,
+	"resource_claims": claimRow,
 }
 
 // notCarried are the tables of Quadit 0.12.1 whose rows do not come: the
@@ -41,7 +42,7 @@ var rules = map[string]func(im *Import, row map[string]any) bool{
 var notCarried = []string{
 	"events", "changes", "notifications", "cursors", "api_tokens", "connect_codes", "listeners",
 	"agent_sessions", "sessions", "one_time_tokens", "invites", "rate_counters", "push_subscriptions",
-	"oauth_clients", "jobs", "doc_presence", "backups", "webhook_deliveries", "resource_claims",
+	"oauth_clients", "jobs", "doc_presence", "backups", "webhook_deliveries",
 }
 
 // newSinceOld are the tables this version has that Quadit 0.12.1 did not:

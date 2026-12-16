@@ -44,6 +44,9 @@ type Report struct {
 	// HelperTasks are the open tasks a helper had or that waited on one,
 	// which come no one's and waiting on no one ("SVA-5 (assigned to @helper)").
 	HelperTasks []string
+	// ClaimsLetGo is how many claims on resources held or waited for one
+	// at the backup, and come let go of then.
+	ClaimsLetGo int
 	// WaitsCleared are the tasks that waited on an answer to a question no
 	// longer open after the import, which come waiting on no one.
 	WaitsCleared []string
@@ -87,6 +90,9 @@ func (r Report) String() string {
 	}
 	if len(r.HelperTasks) > 0 {
 		line("Their open tasks come as a removal leaves them, no one's and waiting on no one: %s.", strings.Join(r.HelperTasks, ", "))
+	}
+	if r.ClaimsLetGo > 0 {
+		line("Claims on resources held or waiting at the backup come let go of then: %d.", r.ClaimsLetGo)
 	}
 	if len(r.WaitsCleared) > 0 {
 		line("Tasks that waited on an answer to a question no longer open come waiting on no one: %s.", strings.Join(r.WaitsCleared, ", "))
