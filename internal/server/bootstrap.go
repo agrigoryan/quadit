@@ -68,6 +68,13 @@ func (who *viewer) startingCopy(ctx context.Context, part string) (map[string]an
 		if err != nil {
 			return nil, err
 		}
+		if kind.copyAlways != nil {
+			always, err := kind.read(ctx, who, kind.copyAlways(who))
+			if err != nil {
+				return nil, err
+			}
+			list = kind.mergeCopy(always, list)
+		}
 		rows[kind.name] = list
 	}
 

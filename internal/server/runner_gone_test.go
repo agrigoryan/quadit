@@ -161,7 +161,7 @@ func TestATaskShowsItsRunsAsPeopleNeedThem(t *testing.T) {
 	if err := st.In(wsID).Get(t.Context(), &open, store.Eq("id", c.Claim.Run.ID)); err != nil {
 		t.Fatal(err)
 	}
-	for i := range 60 {
+	for i := range 301 {
 		ended := open
 		ended.ID, ended.State, ended.Reason = id.New(), core.RunNotStarted, core.RunNoLongerAsked
 		ended.RequestedAt, ended.EndedAt, ended.ClaimID = open.RequestedAt+int64(i+1), open.RequestedAt+int64(i+1), ""
@@ -173,6 +173,60 @@ func TestATaskShowsItsRunsAsPeopleNeedThem(t *testing.T) {
 	s.call(t, s.owner, "", "GET", w+"/tasks/SVA-1?raw=1", nil, 200, &read)
 	if !slices.ContainsFunc(read.Runs, func(r struct{ ID string }) bool { return r.ID == open.ID }) {
 		t.Errorf("an open run behind %d ended ones is not in the task's read", len(read.Runs))
+	}
+	var copied struct{ Runs []struct{ ID string } }
+	s.call(t, s.owner, "", "GET", w+"/bootstrap", nil, 200, &copied)
+	if !slices.ContainsFunc(copied.Runs, func(r struct{ ID string }) bool { return r.ID == open.ID }) {
+		t.Errorf("an open run behind %d newer ended ones is not in the starting copy", len(copied.Runs))
+	}
+}
+
+// TestATasksReadHoldsEachRunOnce: a run that ends between the task read's
+// look at the open runs and its look at those that ended is in it once,
+// as it ended.
+func TestATasksReadHoldsEachRunOnce(t *testing.T) {
+	t.Parallel()
+	st := newFaultyStore(testdb.SQLite(t))
+	s := newSite(t, st)
+	s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+	s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
+	laptop := s.readyComputer(t, s.owner, "4444444444444444", "SVA")
+	s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@artist"})
+	c := s.claimRun(t, laptop, 0)
+	runs := w + "/runner/runs/" + c.Claim.Run.ID
+	s.call(t, nil, laptop, "POST", runs+"/accept", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "program_session": id.New()}, 200, nil)
+
+	release := make(chan struct{})
+	held := st.faults.arm(fault{op: "list", table: "runs", times: 1, hold: release, match: func(_ map[string]any, where []store.Cond) bool {
+		return slices.ContainsFunc(where, func(c store.Cond) bool { return c.Col == "state" && c.Op == "notin" })
+	}})
+	type answer struct {
+		Runs []struct{ ID, State string }
+	}
+	read := make(chan answer, 1)
+	go func() {
+		var got answer
+		_, body := s.send(t, s.owner, "", "GET", w+"/tasks/SVA-1?raw=1")
+		_ = json.Unmarshal([]byte(body), &got)
+		read <- got
+	}()
+	for held() == 0 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	s.call(t, nil, laptop, "POST", runs+"/end", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "state": "done", "final": "Drawn."}, 200, nil)
+	close(release)
+	got := <-read
+	seen := 0
+	for _, r := range got.Runs {
+		if r.ID == c.Claim.Run.ID {
+			seen++
+			if r.State != core.RunDone {
+				t.Errorf("the run is read as %s", r.State)
+			}
+		}
+	}
+	if seen != 1 {
+		t.Fatalf("the run is in the task's read %d times", seen)
 	}
 }
 

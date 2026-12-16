@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 
@@ -295,10 +296,7 @@ func (who *viewer) taskRows(ctx context.Context, t core.Task) (map[string]any, e
 		Limit: taskRunsShown}); err != nil {
 		return nil, err
 	}
-	runs = append(runs, ended...)
-	slices.SortStableFunc(runs, func(a, b core.Run) int {
-		return cmp.Or(cmp.Compare(b.RequestedAt, a.RequestedAt), cmp.Compare(a.ID, b.ID))
-	})
+	runs = mergeRuns(runs, ended)
 	// Why each queued run waits, worked out now.
 	waits, err := engine.RunsWaitFor(ctx, who.db, runs, who.now().UnixMilli())
 	if err != nil {
@@ -340,4 +338,21 @@ func (who *viewer) taskRows(ctx context.Context, t core.Task) (map[string]any, e
 	}
 	return map[string]any{"task": t, "comments": comments, "links": visibleLinks(ctx, who, links), "watchers": watchers, "attachments": atts, "runs": runs, "waits_for": waits,
 		"mentioned_in": mentioned, "mentions": who.seenMentioned(ctx, mentions), "relations": visibleRelations(ctx, who, append(outgoing, incoming...))}, nil
+}
+
+// mergeRuns is the runs of two reads, newest first, each run once: one that
+// ended between the reads is in both, and is kept as it was read last (the
+// greater updated_seq).
+func mergeRuns(a, b []core.Run) []core.Run {
+	byID := map[string]core.Run{}
+	for _, r := range slices.Concat(a, b) {
+		if had, ok := byID[r.ID]; !ok || r.UpdatedSeq > had.UpdatedSeq {
+			byID[r.ID] = r
+		}
+	}
+	out := slices.Collect(maps.Values(byID))
+	slices.SortFunc(out, func(a, b core.Run) int {
+		return cmp.Or(cmp.Compare(b.RequestedAt, a.RequestedAt), cmp.Compare(a.ID, b.ID))
+	})
+	return out
 }

@@ -40,6 +40,10 @@ type rowKind struct {
 	list *listing
 	// copyQuery selects the rows the starting copy brings; nil when it brings none.
 	copyQuery func(who *viewer) store.Q
+	// copyAlways, when set, selects rows the starting copy brings besides,
+	// whatever copyQuery's limit leaves out, merged in by mergeCopy.
+	copyAlways func(who *viewer) store.Q
+	mergeCopy  func(always, rest any) any
 	// exportQuery selects the rows data/ of an export holds; nil when it holds none.
 	exportQuery *store.Q
 }
@@ -164,6 +168,14 @@ func (k rowKind) adminsOnly() rowKind {
 // copied is the kind as the starting copy brings it: the rows q selects.
 func (k rowKind) copied(q func(who *viewer) store.Q) rowKind {
 	k.copyQuery = q
+	return k
+}
+
+// copiedAlways adds to the kind's starting copy the rows q selects, with
+// no limit, merged with the others by merge.
+func copiedAlways[T any](k rowKind, q func(who *viewer) store.Q, merge func(always, rest []T) []T) rowKind {
+	k.copyAlways = q
+	k.mergeCopy = func(always, rest any) any { return merge(always.([]T), rest.([]T)) }
 	return k
 }
 
@@ -302,11 +314,13 @@ var rowKinds = []rowKind{
 		listed("name").copied(toEveryone(live(""))),
 	kindOf("claims", onTask(func(cl core.ResourceClaim) string { return cl.TaskID })).
 		listed("requested_at", store.Ne("state", core.ClaimReleased)).copied(toEveryone(store.Where(store.Ne("state", core.ClaimReleased)))),
-	kindOf("runs", onTask(func(r core.Run) string { return r.TaskID })).
+	copiedAlways(kindOf("runs", onTask(func(r core.Run) string { return r.TaskID })).
 		listed("-requested_at,id").copied(func(who *viewer) store.Q {
-		return store.Q{Where: []store.Cond{store.Either(store.Gte("requested_at", who.now().Add(-copyRunsFor).UnixMilli()), store.In("state", core.OpenRunStates))},
+		return store.Q{Where: []store.Cond{store.Gte("requested_at", who.now().Add(-copyRunsFor).UnixMilli()), store.NotIn("state", core.OpenRunStates)},
 			Order: "-requested_at,id", Limit: copyLatest}
-	}),
+	}), func(*viewer) store.Q {
+		return store.Q{Where: []store.Cond{store.In("state", core.OpenRunStates)}, Order: "-requested_at,id"}
+	}, mergeRuns),
 	kindOf("notifications", rule[core.Notification](visibleNotifications)).
 		copied(func(who *viewer) store.Q {
 			return store.Q{Where: []store.Cond{store.Eq("user_id", who.member.UserID), store.Null("archived_at")}, Order: "-seq", Limit: copyLatest}
