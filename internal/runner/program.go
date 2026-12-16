@@ -235,8 +235,8 @@ type errorWords struct {
 }
 
 // classify reads text (the program's standard error and the text of its
-// error events, never the model's) for what ended an attempt that did not
-// end well.
+// error events, never the model's), masked already, for what ended an
+// attempt that did not end well; its detail is the text's last 500 bytes.
 func (w errorWords) classify(text string, now time.Time) outcome {
 	detail := strings.TrimSpace(text)
 	if len(detail) > 500 {

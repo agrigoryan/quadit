@@ -329,5 +329,6 @@ func (r *codexReader) End(exit int, stderr []byte) outcome {
 	if r.completed && exit == 0 {
 		return outcome{Kind: outcomeOK, Final: cutText(r.spec.masked(r.final), maxFinal)}
 	}
-	return codexWords.classify(string(stderr)+"\n"+string(r.errors.bytes()), r.spec.Now())
+	// Masked before classify cuts it: a cut could leave part of the token.
+	return codexWords.classify(r.spec.masked(string(stderr)+"\n"+string(r.errors.bytes())), r.spec.Now())
 }

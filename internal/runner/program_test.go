@@ -449,3 +449,19 @@ func TestAPromptIsGivenWithinItsTimeOrSaidNotGiven(t *testing.T) {
 		})
 	}
 }
+
+// An error's text is masked before it is cut: no cut leaves a part of the
+// token in the detail.
+func TestAnErrorIsMaskedBeforeItIsCut(t *testing.T) {
+	const token = "qd_0123456789abcdef0123456789abcdef"
+	mask := strings.NewReplacer(token, "[run token]")
+	for _, p := range []agentProgram{claudeCode{}, codex{}} {
+		reader := p.Reader(runSpec{Now: time.Now, Mask: mask.Replace})
+		// The cut keeps the last 500 bytes: it falls inside the token.
+		text := token + strings.Repeat("x", 500-10)
+		out := reader.End(1, []byte(text))
+		if strings.Contains(out.Detail, token[len(token)-10:]) {
+			t.Errorf("%s: %q", p.Name(), out.Detail)
+		}
+	}
+}

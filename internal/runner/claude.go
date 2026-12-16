@@ -389,5 +389,6 @@ func (r *claudeReader) End(exit int, stderr []byte) outcome {
 			text = append(text, s)
 		}
 	}
-	return claudeWords.classify(strings.Join(text, "\n"), r.spec.Now())
+	// Masked before classify cuts it: a cut could leave part of the token.
+	return claudeWords.classify(r.spec.masked(strings.Join(text, "\n")), r.spec.Now())
 }

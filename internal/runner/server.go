@@ -103,7 +103,10 @@ type Claim struct {
 		AcceptMS int64 `json:"accept_ms"`
 	} `json:"run"`
 	// Token is the run token: what the program's quadit commands act with,
-	// for this run only. It is never written down, logged or shown.
+	// for this run only. It goes to the program in its environment alone:
+	// never in its arguments, nor in the run's records, reports or logs,
+	// where it is masked. A process of the person's can read a program's
+	// environment.
 	Token string `json:"token"`
 	Agent struct {
 		Handle       string `json:"handle"`

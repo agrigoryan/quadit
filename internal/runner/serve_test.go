@@ -343,8 +343,12 @@ func TestTheRunTokenIsNeverInTheLogTheStepsOrTheReply(t *testing.T) {
 		// withheld from the log.
 		{Out: `{"type":"assistant","n":1e999,"message":{"content":[{"type":"text","text":"Odd: {token_escaped}."}]}}`},
 		{Out: `{"type":"assistant","message":{"content":[{"type":"tool_use","name":"{token}","input":{"description":"echo {token}"}}]}}`},
+		// Escaped twice: one reading of the escapes (JSON's) leaves them
+		// escaped once, in the step as in the log.
+		{Out: `{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"description":"Twice: {token_escaped_twice}"}}]}}`},
 		{Err: "token {token}"},
 		{Err: "escaped {token_escaped}"},
+		{Err: "escaped twice {token_escaped_twice}"},
 		{Out: `{"type":"result","subtype":"success","is_error":false,"result":"` + strings.Repeat("b", maxFinal-20) + `{token}"}`},
 	})
 	run := w.srv.request(w.claim("SVA-12"))
@@ -366,11 +370,12 @@ func TestTheRunTokenIsNeverInTheLogTheStepsOrTheReply(t *testing.T) {
 	for _, c := range token[:8] {
 		fmt.Fprintf(&escaped, `\u%04x`, c)
 	}
-	if token == "" || strings.Contains(everything, token[:len("qd_")+8]) || strings.Contains(everything, escaped.String()) {
+	if token == "" || strings.Contains(everything, token[:len("qd_")+8]) || strings.Contains(everything, escaped.String()) || hidesToken(everything, token) {
 		t.Fatalf("the run token is out:\n%s", everything)
 	}
 	if !strings.Contains(string(log), "[run token]") || !strings.Contains(string(log), lineWithheld) || !strings.HasPrefix(end.Final, "bbb") ||
-		!slices.ContainsFunc(r.steps, func(s Step) bool { return s.Text == "Odd: [run token]." }) {
+		!slices.ContainsFunc(r.steps, func(s Step) bool { return s.Text == "Odd: [run token]." }) ||
+		!slices.ContainsFunc(r.steps, func(s Step) bool { return s.Text == textWithheld }) || strings.Count(string(log), lineWithheld) < 3 {
 		t.Fatalf("the token was not masked where it was: %d steps\n%s", len(r.steps), log)
 	}
 }
