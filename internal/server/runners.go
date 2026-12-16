@@ -25,16 +25,6 @@ import (
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
-// runnerOnlineWithin is how recently a computer must have called to be
-// online. It calls far more often while it runs.
-const runnerOnlineWithin = 60 * time.Second
-
-// runnerOnline reports whether a computer last seen at seenAt (ms) is
-// online at now. Every read that says so asks this.
-func runnerOnline(seenAt int64, now time.Time) bool {
-	return seenAt != 0 && now.Sub(time.UnixMilli(seenAt)) < runnerOnlineWithin
-}
-
 // runnerView is a computer as it is shown, to people and to the computer
 // itself: the row, whether it is online, its folders and its accounts.
 type runnerView struct {
@@ -96,7 +86,7 @@ func (who *viewer) runnerViews(ctx context.Context, conds ...store.Cond) ([]runn
 	}
 	now := time.Now()
 	for i, r := range runners {
-		out[i] = runnerView{Runner: r, Online: runnerOnline(r.SeenAt, now), Folders: []folderView{}, Accounts: []accountView{}}
+		out[i] = runnerView{Runner: r, Online: engine.RunnerOnline(r.SeenAt, now.UnixMilli()), Folders: []folderView{}, Accounts: []accountView{}}
 		for _, f := range folders {
 			if f.RunnerID == r.ID && who.canProject(f.ProjectID) {
 				out[i].Folders = append(out[i].Folders, folderView{ProjectID: f.ProjectID, ProjectKey: keyOf[f.ProjectID], Label: f.Label, Mode: f.Mode})
