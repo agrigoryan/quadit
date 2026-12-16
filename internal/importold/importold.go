@@ -79,9 +79,8 @@ type Import struct {
 }
 
 // Read reads an archive and checks it whole, and works out what of it
-// comes: the workspaces named by their slugs, or all of them when none is
-// named, with the people who are members of one of them or run the
-// install. The archive's stored secrets come only if sealer, the secret of
+// comes: all of it, or the workspaces named by their slugs, with the
+// people who are members of one of them or run the install. The archive's stored secrets come only if sealer, the secret of
 // the install it goes into, opens them; nil is an install with no secret
 // yet. It reads nothing of the install and writes nothing.
 func Read(archive io.ReadSeeker, sealer *auth.Sealer, workspaces []string) (*Import, error) {
@@ -151,6 +150,7 @@ func (im *Import) plan(slugs []string) error {
 	im.taskKeys, im.who = map[string]string{}, map[string]string{}
 	var all []oldWorkspace // in the archive's order
 	admins, hasTOTP := map[string]bool{}, map[string]bool{}
+	var everyone []string
 	members := map[string][]string{} // workspace id -> user ids
 	waits := map[string][2]string{}  // task id -> whom it waits on, and why
 	var approvals []core.Decision
@@ -165,6 +165,7 @@ func (im *Import) plan(slugs []string) error {
 			case "workspaces":
 				all = append(all, oldWorkspace{id: id, slug: str(row, "slug"), trashed: row["deleted_at"] != nil})
 			case "users":
+				everyone = append(everyone, id)
 				if row["is_admin"] == true && str(row, "kind") == core.KindPerson {
 					admins[id] = true
 				}
@@ -194,6 +195,12 @@ func (im *Import) plan(slugs []string) error {
 
 	if err := im.choose(all, slugs); err != nil {
 		return err
+	}
+	if len(slugs) == 0 {
+		// Everyone comes, in a workspace or not.
+		for _, id := range everyone {
+			im.people[id] = true
+		}
 	}
 	for id := range admins {
 		im.people[id] = true

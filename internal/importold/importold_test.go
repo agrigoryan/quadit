@@ -827,3 +827,30 @@ func TestAWorkspaceInTheTrashWhoseSlugWasTakenComesToo(t *testing.T) {
 		t.Fatalf("--workspace games brought %+v, %v", wss, err)
 	}
 }
+
+// TestEveryoneComesWhenAllWorkspacesDo: a person in no workspace comes,
+// with their password, when the whole backup is imported; with
+// --workspace, only the people of the workspaces named and the install's
+// admins come.
+func TestEveryoneComesWhenAllWorkspacesDo(t *testing.T) {
+	ctx := context.Background()
+	archive, sealer := oldArchive(t)
+	ada := rowOf(t, archive, "users", "email", "ada@example.com")
+	dee := id.New()
+	archive = edited(t, archive, map[string]func([]M) []M{"users": func(rows []M) []M {
+		return append(rows, M{"id": dee, "kind": "person", "name": "Dee", "email": "dee@example.com", "password_hash": ada["password_hash"], "created_at": ada["created_at"]})
+	}})
+	st := testdb.SQLite(t)
+	files, _ := blob.NewDisk(t.TempDir())
+	importInto(t, st, files, sealer, archive)
+	if dee := get[core.User](t, st, store.Eq("id", dee)); dee.PasswordHash == "" || dee.DisabledAt != 0 {
+		t.Errorf("Dee came without her password or disabled: %+v", dee)
+	}
+
+	one := testdb.SQLite(t)
+	other, _ := blob.NewDisk(t.TempDir())
+	importInto(t, one, other, sealer, archive, "games")
+	if n, _ := one.Count(ctx, "users", store.Eq("id", dee)); n != 0 {
+		t.Error("with --workspace games, a person in no workspace came")
+	}
+}
