@@ -55,7 +55,7 @@ func intersectProjects(a, b []string) []string {
 func NoProjects() []string { return []string{"none"} }
 
 // RunReach is what a run's token acts with: the run, while its claim
-// holds at now (ms; claimHolds, as for its computer's reports), not asked
+// holds at now (ms; ClaimHolds, as for its computer's reports), not asked
 // to stop, and is the agent's (agentID); the token itself (tokenID), not
 // revoked and made for the run's present claim (a token of a claim that
 // lapsed, when another claim took the run since, acts no more); and the
@@ -70,7 +70,7 @@ func RunReach(ctx context.Context, db store.DB, runID, agentID, tokenID string, 
 	if err != nil {
 		return run, asker, err
 	}
-	if there = there && claimHolds(run, now); there {
+	if there = there && ClaimHolds(run, now); there {
 		var tok core.APIToken
 		if there, err = store.Find(ctx, db, &tok, store.Eq("id", tokenID), store.Eq("run_id", run.ID), store.Null("revoked_at"), store.Gte("created_at", run.ClaimedAt)); err != nil {
 			return run, asker, err

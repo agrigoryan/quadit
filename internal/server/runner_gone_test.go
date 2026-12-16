@@ -5,10 +5,13 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/server"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
@@ -170,5 +173,53 @@ func TestATaskShowsItsRunsAsPeopleNeedThem(t *testing.T) {
 	s.call(t, s.owner, "", "GET", w+"/tasks/SVA-1?raw=1", nil, 200, &read)
 	if !slices.ContainsFunc(read.Runs, func(r struct{ ID string }) bool { return r.ID == open.ID }) {
 		t.Errorf("an open run behind %d ended ones is not in the task's read", len(read.Runs))
+	}
+}
+
+// TestAWatchSaysWhenTheClaimOrTheComputerIsGone: a watch of a run whose
+// claim's time is past is told the claim is lost; one that waits while
+// the computer's owner is suspended is told the computer is gone, then
+// and there, not at the end of its wait.
+func TestAWatchSaysWhenTheClaimOrTheComputerIsGone(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	at := time.Now()
+	now := func() time.Time { mu.Lock(); defer mu.Unlock(); return at }
+	pass := func(d time.Duration) { mu.Lock(); at = at.Add(d); mu.Unlock() }
+	s := newSiteWith(t, testdb.SQLite(t), func(cfg *server.Config) { cfg.Clock = now })
+	s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+	s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Alpha", "handle": "alpha"})
+	bea, _ := s.invitedPerson(t)
+	beas := s.readyComputer(t, bea, "3333333333333333", "SVA")
+	s.change(t, bea, "", "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
+	c := s.claimRun(t, beas, 0)
+	s.call(t, nil, beas, "POST", w+"/runner/runs/"+c.Claim.Run.ID+"/accept", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "program_session": id.New()}, 200, nil)
+	watch := w + "/runner/runs/" + c.Claim.Run.ID + "/watch?claim_id=" + c.Claim.Run.ClaimID
+
+	pass(46 * time.Second)
+	var lost refusalOf
+	s.call(t, nil, beas, "GET", watch, nil, 409, &lost)
+	if lost.Error.Reason != "claim_lost" {
+		t.Fatalf("a watch past the claim's time: %+v", lost)
+	}
+	pass(-46 * time.Second)
+	s.call(t, nil, beas, "POST", w+"/runner/runs/"+c.Claim.Run.ID+"/renew", M{"claim_id": c.Claim.Run.ClaimID}, 200, nil)
+
+	type answer struct {
+		status int
+		body   string
+		took   time.Duration
+	}
+	answered := make(chan answer, 1)
+	go func() {
+		began := time.Now()
+		status, body := s.send(t, nil, beas, "GET", watch+"&wait=20")
+		answered <- answer{status, body, time.Since(began)}
+	}()
+	time.Sleep(300 * time.Millisecond)
+	s.change(t, s.owner, "", "member.update", M{"id": "@bea", "suspended": true})
+	got := <-answered
+	if got.status != 403 || !strings.Contains(got.body, computerGone) || got.took > 10*time.Second {
+		t.Fatalf("a watch while its owner was suspended: %d after %s: %.200s", got.status, got.took, got.body)
 	}
 }

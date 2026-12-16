@@ -97,13 +97,13 @@ func claimLost() *Error {
 		Message: "this run is no longer this claim's: it ended, was stopped, or its claim lapsed; drop it"}
 }
 
-// claimHolds says whether run's claim still holds at now: the run is
+// ClaimHolds says whether run's claim still holds at now: the run is
 // claimed or running, its claim's time is not past, its program took the
 // prompt within acceptWithin of the claim, and a stop asked of it is not
 // older than stopWithin. It is the one place that says so: a report
 // (held) and the run's token (RunReach) ask it alike, so that neither
 // waits for the clock.
-func claimHolds(run core.Run, now int64) bool {
+func ClaimHolds(run core.Run, now int64) bool {
 	switch {
 	case run.State != core.RunClaimed && run.State != core.RunRunning || run.ClaimID == "":
 	case run.ClaimedUntil < now:

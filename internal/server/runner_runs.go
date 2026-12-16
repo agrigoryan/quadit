@@ -30,7 +30,7 @@ func (s *Server) runnerRunRoutes() []route {
 	return []route{
 		{"POST " + w + "/claim", s.computer(s.handleClaimRun), "Claim the oldest run of the owner's this computer may take now, waiting up to wait= seconds (at most 55) for one. Answers {claim: null} when none came, else {claim: {run: {id, attempt, claim_id, claimed_until}, token, agent: {handle, name, program, model, effort, instructions}, task: {key, title, project, project_id}, folder, asked_by, conversation: {native_session, generation, resume}, interrupted, continues_run, items: [{id, seq, type, author, text, decision}]}}. The token is the run's own, shown once; renew the claim within 45 seconds, and say the program took the prompt (accept) within 10 minutes of the claim, or the claim is lost. A refusal with reason computer_gone (on this route or any /runner route) says the computer no longer stands: its token was revoked or replaced, it was removed, or its owner no longer acts in the workspace. The computer's token only.", "wait: seconds, up to 55", "computers"},
 		{"POST " + w + "/runs/{id}/renew", s.computer(s.handleRenewRun), "Hold the claim on a run for 45 seconds more: {claim_id}. Answers {claimed_until}. Refused 409 claim_lost when the run is no longer this claim's (it ended, was stopped, the claim's time is past, or it was not accepted within 10 minutes of the claim): drop the run. Still answered after a stop was asked, so the program can be stopped in good order. The computer's token only.", "", "computers"},
-		{"GET " + w + "/runs/{id}/watch", s.computer(s.handleWatchRun), "Wait up to wait= seconds (at most 55) for a stop to be asked or the run to end: claim_id= names the claim. Answers {state, stop}: stop is true once a person asked the run to stop. Refused 409 claim_lost when the run is no longer this claim's, or not this computer's. A stop not confirmed (end stopped or failed) within 2 minutes is made by the server. The computer's token only.", "claim_id: the claim; wait: seconds, up to 55", "computers"},
+		{"GET " + w + "/runs/{id}/watch", s.computer(s.handleWatchRun), "Wait up to wait= seconds (at most 55) for a stop to be asked or the run to end: claim_id= names the claim. Answers {state, stop}: stop is true once a person asked the run to stop. Refused 409 claim_lost when the run is no longer this claim's, or not this computer's. A stop not confirmed (end stopped or failed) within 2 minutes is made by the server: from then on every report of the run is refused claim_lost. Refused computer_gone as soon as the computer no longer stands, while it waits too. The computer's token only.", "claim_id: the claim; wait: seconds, up to 55", "computers"},
 		{"POST " + w + "/runs/{id}/accept", s.computer(s.handleAcceptRun), "The program took the prompt: {id, claim_id, program_session, fresh}. id is the report's own (a UUID; sending it again is safe); program_session the program's session id; fresh true when it started afresh. The run is running. The computer's token only.", "", "computers"},
 		{"POST " + w + "/runs/{id}/steps", s.computer(s.handleRunSteps), "Add steps to a run's record: {id, claim_id, steps: [{tool, text, at}]}, at most 50 at once; the newest 200 are kept, tool at most 64 characters, each text cut to 300. Refused 409 stop_requested once a person asked the run to stop: stop the program and end the run. The computer's token only.", "", "computers"},
 		{"POST " + w + "/runs/{id}/end", s.computer(s.handleEndRun), "End a run: {id, claim_id, state, reason, final, session_state, resets_at}. state is done (not after a stop was asked), stopped (only after a stop was asked) or failed with a reason: start_failed, program_error, idle, time_limit, interrupted, usage_limit (resets_at when the program said) or not_signed_in. final is the program's last message, at most 64 KiB: for a run done, it is posted as the agent's reply; nothing goes on after a run asked to stop. session_state lost says the program's session could not be found. The computer's token only.", "", "computers"},
@@ -120,6 +120,10 @@ func (s *Server) handleWatchRun(x *c) error {
 	claimID := x.r.URL.Query().Get("claim_id")
 	for {
 		seq, pokes := s.hub.Seq(x.ws.ID), s.hub.Pokes(x.ws.ID)
+		// The computer must still stand at each look, as at its first.
+		if err := s.st.Write(ctx, x.ws.ID, x.runnerStands); err != nil {
+			return err
+		}
 		var run core.Run
 		there, err := store.Find(ctx, x.db, &run, store.Eq("id", x.r.PathValue("id")), store.Eq("runner_id", x.runner.ID))
 		if err != nil {
@@ -131,8 +135,9 @@ func (s *Server) handleWatchRun(x *c) error {
 			return &engine.Error{Code: engine.CodeConflict, Reason: engine.ReasonClaimLost, Message: "this computer holds no such run; drop it"}
 		}
 		// An ended run is answered as ended to the claim that held it last;
-		// a claim that lapsed, or another's, is told it lost the run.
-		if run.ClaimID != claimID || claimID == "" {
+		// a claim that no longer holds (its time past, never taken up, a
+		// stop asked too long ago), or another's, is told it lost the run.
+		if run.ClaimID != claimID || claimID == "" || run.Open() && !engine.ClaimHolds(run, s.now().UnixMilli()) {
 			return &engine.Error{Code: engine.CodeConflict, Reason: engine.ReasonClaimLost, Message: "this run is no longer this claim's; drop it"}
 		}
 		stop := run.StopRequestedAt != 0
