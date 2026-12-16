@@ -408,7 +408,15 @@ func TestARunnerTokenOpensOnlyTheRunnerRoutes(t *testing.T) {
 			walked++
 			for _, slug := range []string{"games", "elsewhere"} {
 				address := pathPart.ReplaceAllString(strings.ReplaceAll(path, "{workspace}", slug), "x")
-				status, body := s.send(t, nil, laptop.Token, method, address)
+				token := laptop.Token
+				if route == "DELETE "+own {
+					// The computer removing itself: one of its own, so that
+					// the laptop walks on.
+					var spare madeComputer
+					s.call(t, s.owner, "", "POST", w+"/runners", M{"name": "Spare " + slug}, 201, &spare)
+					token = spare.Token
+				}
+				status, body := s.send(t, nil, token, method, address)
 				if !answered(method, address, status, body) {
 					continue
 				}
@@ -459,7 +467,7 @@ func TestARunnerTokenOpensOnlyTheRunnerRoutes(t *testing.T) {
 			t.Errorf("%s is said to be open to anyone, and is no route", route)
 		}
 	}
-	if walked < 120 || opened != 9 {
+	if walked < 120 || opened != 10 {
 		t.Fatalf("walked %d routes, %d of them the computer's own", walked, opened)
 	}
 }
