@@ -175,32 +175,57 @@ func (x *c) asPerson() error {
 	return nil
 }
 
-// mayChangeRunner refuses a caller who is neither the computer's owner nor
-// an admin, or who may only read.
-func (x *c) mayChangeRunner(r core.Runner) error {
-	if r.OwnerID != x.member.UserID {
-		if err := x.admin(); err != nil {
-			return errForbidden("a computer is changed by its owner or an admin")
-		}
+// mayManageRunners refuses what may not make or change a computer: an
+// agent, a credential that is narrowed (read-only, kept to some projects,
+// an OAuth client's), since a computer serves every project its owner
+// works in, and a caller who may only read.
+func (x *c) mayManageRunners() error {
+	if err := x.asPerson(); err != nil {
+		return err
+	}
+	if !x.hasFullAccess() {
+		return errForbidden("a computer is made and changed signed in, or with a token of your own that may do all you may")
 	}
 	return x.mayWrite()
 }
 
-// mayMakeRunnerToken refuses a credential that may not make a computer's
-// token: one that is narrowed (read-only, kept to some projects, an OAuth
-// client's), since the computer would take runs beyond what it reaches.
-func (x *c) mayMakeRunnerToken() error {
-	if !x.hasFullAccess() {
-		return errForbidden("a computer's token is made signed in, or with a token of your own that may do all you may")
+// mayChangeRunner refuses a caller who may not change computer r: one who
+// may not manage computers, or is neither its owner nor an admin. ownerOnly
+// keeps the change to its owner: a computer's token acts with its owner's
+// reach, so nobody else makes one.
+func (x *c) mayChangeRunner(r core.Runner, ownerOnly bool) error {
+	if err := x.mayManageRunners(); err != nil {
+		return err
+	}
+	switch {
+	case r.OwnerID == x.member.UserID:
+		return nil
+	case ownerOnly:
+		return errForbidden("only a computer's owner makes its token: the computer acts with its owner's reach")
+	case x.admin() != nil:
+		return errForbidden("a computer is changed by its owner or an admin")
 	}
 	return nil
 }
 
-// liveRunner reads a computer of the workspace that is not removed.
-func (x *c) liveRunner() (core.Runner, error) {
+// changingRunner reads, inside the write tx that changes it, the computer
+// the path names and the caller's membership as it is now, and refuses
+// unless the caller, as they are now, may still change it (mayChangeRunner):
+// a demotion, a removal or a change to read-only that came while the
+// request was on its way is not missed. A removed computer is returned as
+// it is; the handler decides what that means.
+func (x *c) changingRunner(tx store.Tx, ownerOnly bool) (core.Runner, error) {
+	self, stands, err := standsIn(x.ctx(), tx, x.member.UserID)
+	if err != nil || !stands {
+		return core.Runner{}, cmp.Or(err, errForbidden("you may no longer act in this workspace"))
+	}
+	now := *x
+	now.member = self
 	var r core.Runner
-	err := x.db.Get(x.ctx(), &r, store.Eq("id", x.r.PathValue("id")), store.Null("removed_at"))
-	return r, err
+	if err := tx.Get(x.ctx(), &r, store.Eq("id", x.r.PathValue("id"))); err != nil {
+		return r, err
+	}
+	return r, now.mayChangeRunner(r, ownerOnly)
 }
 
 // handleListRunners lists the computers the caller may see: their own, and
@@ -234,13 +259,7 @@ func (s *Server) handleCreateRunner(x *c) error {
 	if err := x.body(&b); err != nil {
 		return err
 	}
-	if err := x.asPerson(); err != nil {
-		return err
-	}
-	if err := x.mayWrite(); err != nil {
-		return err
-	}
-	if err := x.mayMakeRunnerToken(); err != nil {
+	if err := x.mayManageRunners(); err != nil {
 		return err
 	}
 	name, err := runnerName(b.Name)
@@ -250,11 +269,18 @@ func (s *Server) handleCreateRunner(x *c) error {
 	now := time.Now()
 	r := core.Runner{ID: id.New(), WorkspaceID: x.ws.ID, OwnerID: x.member.UserID, Name: name, Parallel: core.RunnerParallelDefault, CreatedAt: now.UnixMilli()}
 	var token string
-	// Made only while its owner still stands, in a write a removal or a
-	// suspension waits for, or that waits for it.
+	// Made only while its owner still stands and may still make it, in a
+	// write a removal, suspension or change to read-only waits for, or that
+	// waits for it.
 	err = s.st.Write(x.ctx(), x.ws.ID, func(tx store.Tx) error {
-		if _, stands, err := standsIn(x.ctx(), tx, x.member.UserID); err != nil || !stands {
+		self, stands, err := standsIn(x.ctx(), tx, x.member.UserID)
+		if err != nil || !stands {
 			return cmp.Or(err, errForbidden("you may no longer act in this workspace"))
+		}
+		asNow := *x
+		asNow.member = self
+		if err := asNow.mayManageRunners(); err != nil {
+			return err
 		}
 		if err := tx.Insert(x.ctx(), r); err != nil {
 			return err
@@ -284,16 +310,6 @@ func (s *Server) handleUpdateRunner(x *c) error {
 	if err := x.body(&b); err != nil {
 		return err
 	}
-	if err := x.asPerson(); err != nil {
-		return err
-	}
-	r, err := x.liveRunner()
-	if err != nil {
-		return err
-	}
-	if err := x.mayChangeRunner(r); err != nil {
-		return err
-	}
 	set := map[string]any{}
 	if b.Name != nil {
 		name, err := runnerName(*b.Name)
@@ -311,10 +327,22 @@ func (s *Server) handleUpdateRunner(x *c) error {
 		}
 		set["parallel"] = *b.Parallel
 	}
-	if len(set) > 0 {
-		if _, err := x.db.Update(x.ctx(), "runners", set, store.Eq("id", r.ID), store.Null("removed_at")); err != nil {
+	var r core.Runner
+	err := s.st.Write(x.ctx(), x.ws.ID, func(tx store.Tx) error {
+		var err error
+		if r, err = x.changingRunner(tx, false); err != nil {
 			return err
 		}
+		if r.RemovedAt != 0 {
+			return errNotFound("computer")
+		}
+		_, err = tx.Update(x.ctx(), "runners", set, store.Eq("id", r.ID))
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	if len(set) > 0 {
 		s.audit(x.r, x.ws.ID, x.user, "runner.updated", "runner", r.ID, set)
 	}
 	view, err := x.runnerView(x.ctx(), r.ID)
@@ -327,34 +355,18 @@ func (s *Server) handleUpdateRunner(x *c) error {
 // handleMakeRunnerToken gives a computer a new token; the one it had stops
 // working.
 func (s *Server) handleMakeRunnerToken(x *c) error {
-	if err := x.asPerson(); err != nil {
-		return err
-	}
-	r, err := x.liveRunner()
-	if err != nil {
-		return err
-	}
-	if err := x.mayChangeRunner(r); err != nil {
-		return err
-	}
-	if err := x.mayMakeRunnerToken(); err != nil {
-		return err
-	}
+	var r core.Runner
 	var token string
-	// Made only while both the caller and the computer's owner still stand,
-	// and the computer is still there.
-	err = s.st.Write(x.ctx(), x.ws.ID, func(tx store.Tx) error {
-		if _, stands, err := standsIn(x.ctx(), tx, x.member.UserID); err != nil || !stands {
-			return cmp.Or(err, errForbidden("you may no longer act in this workspace"))
-		}
-		if _, stands, err := standsIn(x.ctx(), tx, r.OwnerID); err != nil || !stands {
-			return cmp.Or(err, errForbidden("the computer's owner no longer works in this workspace"))
-		}
-		var now core.Runner
-		if err := tx.Get(x.ctx(), &now, store.Eq("id", r.ID), store.Null("removed_at")); err != nil {
+	// Made only by its owner as they are now, while the computer is there.
+	err := s.st.Write(x.ctx(), x.ws.ID, func(tx store.Tx) error {
+		var err error
+		if r, err = x.changingRunner(tx, true); err != nil {
 			return err
 		}
-		token, err = runnerTokenFor(x.ctx(), tx, now, x.user.ID, time.Now())
+		if r.RemovedAt != 0 {
+			return errNotFound("computer")
+		}
+		token, err = runnerTokenFor(x.ctx(), tx, r, x.user.ID, time.Now())
 		return err
 	})
 	if err != nil {
@@ -368,21 +380,19 @@ func (s *Server) handleMakeRunnerToken(x *c) error {
 // handleRemoveRunner removes a computer. Removing one removed already is
 // done.
 func (s *Server) handleRemoveRunner(x *c) error {
-	if err := x.asPerson(); err != nil {
-		return err
-	}
 	var r core.Runner
-	if err := x.db.Get(x.ctx(), &r, store.Eq("id", x.r.PathValue("id"))); err != nil {
-		return err
-	}
-	if err := x.mayChangeRunner(r); err != nil {
+	err := s.st.Write(x.ctx(), x.ws.ID, func(tx store.Tx) error {
+		var err error
+		if r, err = x.changingRunner(tx, false); err != nil || r.RemovedAt != 0 {
+			return err
+		}
+		return removeRunner(x.ctx(), tx, r, time.Now())
+	})
+	if err != nil {
 		return err
 	}
 	if r.RemovedAt != 0 {
 		return x.ok(map[string]any{"ok": true})
-	}
-	if err := s.st.Write(x.ctx(), x.ws.ID, func(tx store.Tx) error { return removeRunner(x.ctx(), tx, r, time.Now()) }); err != nil {
-		return err
 	}
 	s.accessChanged()
 	s.audit(x.r, x.ws.ID, x.user, "runner.removed", "runner", r.ID, map[string]string{"name": r.Name})
@@ -440,20 +450,17 @@ const versionMost = 64
 // (fixed the first time), its name when given, its version, the programs it
 // found, and that it was just seen. Each program found gets its account on
 // the computer, kept from then on. It reports whether this was the
-// computer's first registration.
+// computer's first registration. r is the computer as computerFor read it
+// in tx, which refused another machine.
 func register(ctx context.Context, tx store.Tx, r core.Runner, reg registration, programs []core.RunnerProgram, now time.Time) (first bool, err error) {
-	switch {
-	case r.MachineID == "":
-		first = true
-	case r.MachineID != reg.MachineID:
-		return false, &engine.Error{Code: engine.CodeConflict, Field: "machine_id",
-			Message: "this computer's token belongs to another machine; make the computer again on this one"}
-	}
+	first = r.MachineID == ""
 	set := map[string]any{"machine_id": reg.MachineID, "version": reg.Version, "programs": programs, "seen_at": now.UnixMilli()}
 	if reg.Name != "" {
 		set["name"] = reg.Name
 	}
-	if _, err := tx.Update(ctx, "runners", set, store.Eq("id", r.ID)); err != nil {
+	// The machine it is bound to is the one read in this write (computerFor):
+	// set only while it still is.
+	if _, err := tx.Update(ctx, "runners", set, store.Eq("id", r.ID), store.Eq("machine_id", r.MachineID)); err != nil {
 		if first && errors.Is(err, store.ErrConflict) {
 			return false, &engine.Error{Code: engine.CodeConflict, Field: "machine_id",
 				Message: "this machine is another computer of this workspace already; remove that one first"}

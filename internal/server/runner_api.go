@@ -6,8 +6,11 @@ package server
 // decides both, as it resolves every token (TestARunnerTokenOpensOnlyTheRunnerRoutes).
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
@@ -59,7 +62,11 @@ func (s *Server) handleRegisterRunner(x *c) error {
 	}
 	var first bool
 	err = s.st.Write(x.ctx(), x.ws.ID, func(tx store.Tx) error {
-		first, err = register(x.ctx(), tx, *x.runner, reg, programs, now)
+		r, _, err := computerFor(x.ctx(), tx, x.token, reg.MachineID, now)
+		if err != nil {
+			return err
+		}
+		first, err = register(x.ctx(), tx, r, reg, programs, now)
 		return err
 	})
 	if err != nil {
@@ -75,17 +82,60 @@ func (s *Server) handleRegisterRunner(x *c) error {
 	return x.ok(map[string]any{"runner": view})
 }
 
-// folderProject is the project the path names, which the computer's owner
-// must be able to write in now.
-func (x *c) folderProject() (core.Project, error) {
-	p, err := x.resolver(x.ctx()).Project(x.r.PathValue("project"))
+// computerFor reads, inside the write tx of a computer's own route, the
+// computer token stands for and its owner's membership, both as they are
+// now, and refuses a call that may no longer change anything: the token is
+// no longer the computer's live token (a new one was made, or it was
+// revoked or expired), the computer was removed, its owner no longer stands
+// in the workspace, or machineID is given and the computer is bound to
+// another machine (a computer not yet bound is bound by its registration).
+// Every write of a computer's own route calls it first in its write, so
+// that nothing begun before a removal or a new token writes anything.
+func computerFor(ctx context.Context, tx store.Tx, token *core.APIToken, machineID string, now time.Time) (core.Runner, core.Member, error) {
+	var t core.APIToken
+	there, err := store.Find(ctx, tx, &t, store.Eq("id", token.ID), store.Null("revoked_at"))
+	if err != nil {
+		return core.Runner{}, core.Member{}, err
+	}
+	if !there || t.Kind != core.TokenRunner || t.RunnerID == "" || (t.ExpiresAt != 0 && t.ExpiresAt < now.UnixMilli()) {
+		return core.Runner{}, core.Member{}, errUnauthorized("this computer's token was revoked: the computer was given a new one, or removed")
+	}
+	var r core.Runner
+	there, err = store.Find(ctx, tx, &r, store.Eq("id", t.RunnerID), store.Null("removed_at"))
+	if err != nil {
+		return r, core.Member{}, err
+	}
+	if !there {
+		return r, core.Member{}, errUnauthorized("this computer was removed")
+	}
+	owner, stands, err := standsIn(ctx, tx, r.OwnerID)
+	if err != nil || !stands {
+		return r, owner, cmp.Or(err, errForbidden("the computer's owner may no longer act in this workspace"))
+	}
+	if machineID != "" && r.MachineID != "" && r.MachineID != machineID {
+		return r, owner, &engine.Error{Code: engine.CodeConflict, Field: "machine_id",
+			Message: "this computer's token belongs to another machine; make the computer again on this one"}
+	}
+	return r, owner, nil
+}
+
+// folderProject is the project ref names, as owner may work in it now: one
+// they may not read is not found, as one that is not there is, and one
+// they may only read is refused.
+func folderProject(ctx context.Context, tx store.Tx, owner core.Member, ref string, now time.Time) (core.Project, error) {
+	scope := engine.Effective(owner, engine.Actor{})
+	p, err := engine.NewResolver(ctx, tx, owner, now.UnixMilli()).Project(ref)
+	var e *engine.Error
+	if (errors.As(err, &e) && e.Code == engine.CodeNotFound) || (err == nil && !scope.MayRead(p.ID)) {
+		return p, &engine.Error{Code: engine.CodeNotFound, Field: "project", Message: "no project " + ref + " the computer's owner may work in"}
+	}
 	if err != nil {
 		return p, err
 	}
-	if !x.canProject(p.ID) {
-		return p, errForbidden("the computer's owner may not work in project %s", p.Key)
+	if scope.ReadOnly {
+		return p, errForbidden("the computer's owner may only read in this workspace")
 	}
-	return p, x.mayWrite()
+	return p, nil
 }
 
 // handleSetRunnerFolder adds the computer's folder for a project, or
@@ -104,12 +154,18 @@ func (s *Server) handleSetRunnerFolder(x *c) error {
 	if b.Mode != core.FolderInPlace {
 		return &engine.Error{Code: engine.CodeInvalid, Field: "mode", Message: "a folder's mode is in_place", Allowed: []string{core.FolderInPlace}}
 	}
-	p, err := x.folderProject()
-	if err != nil {
-		return err
-	}
-	folder := core.RunnerFolder{ID: id.New(), RunnerID: x.runner.ID, ProjectID: p.ID, Label: b.Label, Mode: b.Mode, CreatedAt: time.Now().UnixMilli()}
-	err = s.st.Write(x.ctx(), x.ws.ID, func(tx store.Tx) error {
+	now := time.Now()
+	var p core.Project
+	folder := core.RunnerFolder{ID: id.New(), RunnerID: x.runner.ID, Label: b.Label, Mode: b.Mode, CreatedAt: now.UnixMilli()}
+	err := s.st.Write(x.ctx(), x.ws.ID, func(tx store.Tx) error {
+		_, owner, err := computerFor(x.ctx(), tx, x.token, "", now)
+		if err != nil {
+			return err
+		}
+		if p, err = folderProject(x.ctx(), tx, owner, x.r.PathValue("project"), now); err != nil {
+			return err
+		}
+		folder.ProjectID = p.ID
 		if _, err := tx.Delete(x.ctx(), "runner_folders", store.Eq("runner_id", x.runner.ID), store.Eq("project_id", p.ID)); err != nil {
 			return err
 		}
@@ -118,23 +174,56 @@ func (s *Server) handleSetRunnerFolder(x *c) error {
 	if err != nil {
 		return err
 	}
-	s.audit(x.r, x.ws.ID, x.user, "runner.folder.set", "runner", x.runner.ID, map[string]string{"project": p.Key, "label": b.Label})
+	// The label and the project's key stay off the record, which admins
+	// kept to other projects read.
+	s.audit(x.r, x.ws.ID, x.user, "runner.folder.set", "runner", x.runner.ID, map[string]string{"project_id": p.ID})
 	return x.ok(map[string]any{"folder": folderView{ProjectID: p.ID, ProjectKey: p.Key, Label: folder.Label, Mode: folder.Mode}})
 }
 
-// handleRemoveRunnerFolder removes the computer's folder for a project.
+// handleRemoveRunnerFolder removes the computer's folder for a project,
+// found among its own folders by the project's id or key: whatever its
+// owner may do in the project now, and whatever became of the project.
 // Removing one it does not have is done.
 func (s *Server) handleRemoveRunnerFolder(x *c) error {
-	p, err := x.resolver(x.ctx()).Project(x.r.PathValue("project"))
+	ref := x.r.PathValue("project")
+	var gone string
+	err := s.st.Write(x.ctx(), x.ws.ID, func(tx store.Tx) error {
+		r, _, err := computerFor(x.ctx(), tx, x.token, "", time.Now())
+		if err != nil {
+			return err
+		}
+		var folders []core.RunnerFolder
+		if err := tx.List(x.ctx(), &folders, store.Where(store.Eq("runner_id", r.ID))); err != nil {
+			return err
+		}
+		ids := make([]string, len(folders))
+		for i, f := range folders {
+			ids[i] = f.ProjectID
+		}
+		var projects []core.Project
+		if len(ids) > 0 {
+			if err := tx.List(x.ctx(), &projects, store.Where(store.In("id", ids))); err != nil {
+				return err
+			}
+		}
+		for _, f := range folders {
+			named := f.ProjectID == ref
+			for _, p := range projects {
+				named = named || (p.ID == f.ProjectID && strings.EqualFold(p.Key, ref))
+			}
+			if named {
+				gone = f.ProjectID
+				_, err := tx.Delete(x.ctx(), "runner_folders", store.Eq("id", f.ID))
+				return err
+			}
+		}
+		return nil
+	})
 	if err != nil {
 		return err
 	}
-	n, err := x.db.Delete(x.ctx(), "runner_folders", store.Eq("runner_id", x.runner.ID), store.Eq("project_id", p.ID))
-	if err != nil {
-		return err
-	}
-	if n > 0 {
-		s.audit(x.r, x.ws.ID, x.user, "runner.folder.removed", "runner", x.runner.ID, map[string]string{"project": p.Key})
+	if gone != "" {
+		s.audit(x.r, x.ws.ID, x.user, "runner.folder.removed", "runner", x.runner.ID, map[string]string{"project_id": gone})
 	}
 	return x.ok(map[string]any{"ok": true})
 }

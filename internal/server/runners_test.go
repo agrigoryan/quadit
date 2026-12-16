@@ -170,7 +170,7 @@ func TestAComputerRegistersAndKeepsItsFolders(t *testing.T) {
 		}
 		s.call(t, nil, token, "PUT", w+"/runner/folders/SVA", M{"label": "~/devel/game", "mode": "in_place"}, 200, &set)
 		s.call(t, nil, token, "PUT", w+"/runner/folders/"+project, M{"label": "~/devel/game2", "mode": "in_place"}, 200, nil)
-		s.call(t, nil, token, "PUT", w+"/runner/folders/OPS", M{"label": "~/devel/ops", "mode": "in_place"}, 403, nil)
+		s.call(t, nil, token, "PUT", w+"/runner/folders/OPS", M{"label": "~/devel/ops", "mode": "in_place"}, 404, nil)
 		s.call(t, nil, token, "PUT", w+"/runner/folders/NOPE", M{"label": "~/devel/nope", "mode": "in_place"}, 404, nil)
 		s.call(t, nil, token, "PUT", w+"/runner/folders/SVA", M{"label": "~/devel/game", "mode": "worktree"}, 400, nil)
 		s.call(t, nil, token, "PUT", w+"/runner/folders/SVA", M{"label": "devel/game", "mode": "in_place"}, 400, nil)
