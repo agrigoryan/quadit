@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -12,10 +13,12 @@ import (
 
 // The desktop app reads these names: they change only with it.
 func TestTheStatusJSONKeepsItsFieldNames(t *testing.T) {
+	probed := "2026-12-16T09:59:00Z"
 	st := Status{Version: "1.2.3",
 		Setup:    &StatusSetup{Server: "https://q.example", Workspace: StatusWorkspace{ID: "w1", Slug: "acme", Name: "Acme"}, Computer: StatusComputer{ID: "c1", Name: "Desk"}},
 		Serving:  true,
 		Folders:  []StatusFolder{{ProjectID: "p1", Project: "SVA", Path: "/home/a/game", Label: "~/game", Tied: true}},
+		ProbedAt: &probed,
 		Programs: []StatusProgram{{Program: "claude", Found: true, Version: "2.1", SignedIn: true, SignIn: SignInSubscription}},
 		Runs:     []StatusRun{{Run: "r1", Task: "SVA-12", Agent: "@builder", State: RunWorking, Words: "working", Since: "2026-12-16T10:00:00Z", Folder: "~/game"}},
 		Closed:   []StatusClosed{{Why: ClosedStuck, Folder: "~/game", Run: "r0", Task: "SVA-11", Words: "stays closed"}},
@@ -28,6 +31,7 @@ func TestTheStatusJSONKeepsItsFieldNames(t *testing.T) {
 		`"setup":{"server":"https://q.example","workspace":{"id":"w1","slug":"acme","name":"Acme"},"computer":{"id":"c1","name":"Desk"}},` +
 		`"serving":true,` +
 		`"folders":[{"project_id":"p1","project":"SVA","path":"/home/a/game","label":"~/game","tied":true}],` +
+		`"probed_at":"2026-12-16T09:59:00Z",` +
 		`"programs":[{"program":"claude","found":true,"version":"2.1","signed_in":true,"sign_in":"subscription"}],` +
 		`"runs":[{"run":"r1","task":"SVA-12","agent":"@builder","state":"working","words":"working","since":"2026-12-16T10:00:00Z","folder":"~/game"}],` +
 		`"closed":[{"why":"stuck","folder":"~/game","run":"r0","task":"SVA-11","words":"stays closed"}]}`
@@ -40,15 +44,30 @@ func TestTheStatusOfAComputerNotSetUpHasNoSetupAndEmptyLists(t *testing.T) {
 	w := newWorld(t, "claude")
 	cfg := w.config()
 	cfg.Dir = filepath.Join(t.TempDir(), "runner")
-	st, err := ReadStatus(t.Context(), cfg)
+	st, err := ReadStatus(t.Context(), cfg, false)
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Never probed: no time, no programs; nothing made.
 	raw, _ := json.Marshal(st)
-	var back map[string]any
-	_ = json.Unmarshal(raw, &back)
-	if back["setup"] != nil || back["serving"] != false || st.Folders == nil || st.Runs == nil || st.Closed == nil || len(st.Programs) != 2 {
-		t.Fatalf("status: %s", raw)
+	if want := `{"version":"1.0.0-test","setup":null,"serving":false,"folders":[],"probed_at":null,"programs":[],"runs":[],"closed":[]}`; string(raw) != want {
+		t.Fatalf("status: %s\nwant   %s", raw, want)
+	}
+	if _, err := os.Stat(cfg.Dir); !os.IsNotExist(err) {
+		t.Fatalf("status made the runner's folder: %v", err)
+	}
+	// Probed when asked, and written down for the next status.
+	before := time.Now().UTC().Add(-time.Second)
+	st, err = ReadStatus(t.Context(), cfg, true)
+	if err != nil || st.ProbedAt == nil || len(st.Programs) != 2 || st.Programs[0].Program != "claude" || !st.Programs[0].Found || st.Programs[1].Found {
+		t.Fatalf("status --probe: %+v %v", st, err)
+	}
+	if at, err := time.Parse(time.RFC3339, *st.ProbedAt); err != nil || at.Before(before) {
+		t.Fatalf("probed at %s: %v", *st.ProbedAt, err)
+	}
+	again, err := ReadStatus(t.Context(), cfg, false)
+	if err != nil || again.ProbedAt == nil || *again.ProbedAt != *st.ProbedAt || !slices.Equal(again.Programs, st.Programs) {
+		t.Fatalf("status after the probe: %+v %v", again, err)
 	}
 }
 
@@ -62,7 +81,7 @@ func TestTheStatusSaysTheSetupTheRunsAndTheProgramsAsTheyAreHere(t *testing.T) {
 	before := time.Now().UTC().Add(-time.Second)
 	w.serve()
 	w.srv.waitFor(t, "the accept", func(f *fakeServer) bool { return f.runs[run].accepted != nil })
-	st, err := ReadStatus(t.Context(), w.config())
+	st, err := ReadStatus(t.Context(), w.config(), false) // the programs as serve probed them
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +116,7 @@ func TestTheStatusSaysTheSetupTheRunsAndTheProgramsAsTheyAreHere(t *testing.T) {
 	if err := os.Mkdir(w.folders["SVA"], 0o700); err != nil {
 		t.Fatal(err)
 	}
-	st, _ = ReadStatus(t.Context(), w.config())
+	st, _ = ReadStatus(t.Context(), w.config(), false)
 	for _, f := range st.Folders {
 		if f.Project == "SVA" && f.Tied || f.Project != "SVA" && !f.Tied || st.Serving {
 			t.Fatalf("after SVA's folder moved: %+v", st)

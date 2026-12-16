@@ -309,14 +309,31 @@ func TestE2EStatusTakesNothingAndWritesNothingBesideServe(t *testing.T) {
 		return st.Serving
 	}
 
-	// Nothing serves: status, both forms, leaves the settings folder as it was.
+	// Nothing serves: status, both forms, leaves the settings folder as it
+	// was, and status --json starts no program.
+	probed := filepath.Join(e.root, "probed")
 	before := snapshot(t, filepath.Dir(config))
-	serving()
+	if out, exit := e.quadit(append(env, "FAKEAGENT_PROBED="+probed), "runner", "status", "--json"); exit != 0 || !strings.Contains(out, `"probed_at": null`) {
+		t.Fatalf("status --json (%d): %s", exit, out)
+	}
+	if _, err := os.Stat(probed); !os.IsNotExist(err) {
+		t.Fatalf("status --json started a program: %v", err)
+	}
 	if out, exit := e.quadit(env, "runner", "status"); exit != 0 || !strings.Contains(out, "no runner serves it now") {
 		t.Fatalf("status (%d): %s", exit, out)
 	}
 	if after := snapshot(t, filepath.Dir(config)); !maps.Equal(before, after) {
 		t.Fatalf("status changed the settings folder:\nbefore %v\nafter  %v", before, after)
+	}
+	// --probe probes them, and the next status says them as probed.
+	if out, exit := e.quadit(append(env, "FAKEAGENT_PROBED="+probed), "runner", "status", "--json", "--probe"); exit != 0 || !strings.Contains(out, `"found": true`) {
+		t.Fatalf("status --json --probe (%d): %s", exit, out)
+	}
+	if raw, _ := os.ReadFile(probed); !strings.Contains(string(raw), "claude auth status") || !strings.Contains(string(raw), "codex login status") {
+		t.Fatalf("probed: %q", raw)
+	}
+	if out, _ := e.quadit(env, "runner", "status", "--json"); strings.Contains(out, `"probed_at": null`) || !strings.Contains(out, `"found": true`) {
+		t.Fatalf("status --json after a probe: %s", out)
 	}
 
 	stop := make(chan struct{})

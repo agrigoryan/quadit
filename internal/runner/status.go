@@ -8,9 +8,12 @@ package runner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"maps"
+	"path/filepath"
 	"slices"
+	"time"
 )
 
 // Status is this computer's runner, as quadit runner status --json prints
@@ -25,8 +28,13 @@ type Status struct {
 	Serving bool `json:"serving"`
 	// Folders are the setup's folders.
 	Folders []StatusFolder `json:"folders"`
+	// ProbedAt is when the programs were last probed (RFC 3339): by serve,
+	// when it registers and whenever it probes again, or by status --json
+	// --probe. Null when they never were: Programs is empty then.
+	ProbedAt *string `json:"probed_at"`
 	// Programs are the agent programs a runner knows (Claude Code, Codex),
-	// found here or not, as a runner would find and start them.
+	// found here or not, as a runner found them when it last probed them:
+	// reading the status starts none.
 	Programs []StatusProgram `json:"programs"`
 	// Runs are the runs whose files are here: those working now, and
 	// those left by a runner that stopped.
@@ -110,18 +118,25 @@ type StatusClosed struct {
 	Words  string `json:"words"`
 }
 
-// ReadStatus is the runner's status from what is here: cfg's Dir (the
-// runner's folder), Version, and the programs as Serve finds them
-// (Programs, Quadit, Env). Nothing is asked of the server; the programs
-// are asked only their version and sign-in, passively.
-func ReadStatus(ctx context.Context, cfg Config) (Status, error) {
-	st := Status{Version: cfg.Version, Folders: []StatusFolder{}, Programs: []StatusProgram{}, Runs: []StatusRun{}, Closed: []StatusClosed{}}
-	found := map[string]ProgramFound{}
-	for _, p := range FindPrograms(ctx, cfg) {
-		found[p.Program] = p
+// programsFile is the record of the programs as last probed.
+const programsFile = "programs.json"
+
+// programsRecord is that record.
+type programsRecord struct {
+	Format   int             `json:"format"`
+	ProbedAt string          `json:"probed_at"`
+	Programs []StatusProgram `json:"programs"`
+}
+
+// statusPrograms are the programs a runner knows, as found.
+func statusPrograms(found []ProgramFound) []StatusProgram {
+	byName := map[string]ProgramFound{}
+	for _, p := range found {
+		byName[p.Program] = p
 	}
+	out := []StatusProgram{}
 	for _, name := range slices.Sorted(maps.Keys(knownPrograms)) {
-		p, ok := found[name]
+		p, ok := byName[name]
 		sp := StatusProgram{Program: name, Found: ok, SignIn: SignInUnknown}
 		if ok {
 			sp.Version, sp.SignedIn = p.Version, p.SignedIn
@@ -129,7 +144,40 @@ func ReadStatus(ctx context.Context, cfg Config) (Status, error) {
 				sp.SignIn = p.SignIn
 			}
 		}
-		st.Programs = append(st.Programs, sp)
+		out = append(out, sp)
+	}
+	return out
+}
+
+// writePrograms writes down the programs as just probed.
+func writePrograms(dir string, now time.Time, found []ProgramFound) error {
+	return writeJSONFile(filepath.Join(dir, programsFile), programsRecord{Format: recordFormat, ProbedAt: now.UTC().Format(time.RFC3339), Programs: statusPrograms(found)})
+}
+
+// ReadStatus is the runner's status from what is here: cfg's Dir (the
+// runner's folder) and Version, and the programs as last probed. Nothing
+// is asked of the server, no program is started, nothing is taken or
+// written. With probe, the programs are probed now as Serve finds them
+// (Programs, Quadit, Env: passively, their version and sign-in), and
+// written down.
+func ReadStatus(ctx context.Context, cfg Config, probe bool) (Status, error) {
+	st := Status{Version: cfg.Version, Folders: []StatusFolder{}, Programs: []StatusProgram{}, Runs: []StatusRun{}, Closed: []StatusClosed{}}
+	var rec programsRecord
+	if probe {
+		now := time.Now()
+		found := FindPrograms(ctx, cfg)
+		if err := writePrograms(cfg.Dir, now, found); err != nil {
+			return st, err
+		}
+		rec = programsRecord{ProbedAt: now.UTC().Format(time.RFC3339), Programs: statusPrograms(found)}
+	} else if err := readJSONFile(filepath.Join(cfg.Dir, programsFile), &rec); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return st, fmt.Errorf("the programs as last probed cannot be read: %w", err)
+	}
+	if rec.ProbedAt != "" {
+		st.ProbedAt, st.Programs = &rec.ProbedAt, rec.Programs
+		if st.Programs == nil {
+			st.Programs = []StatusProgram{}
+		}
 	}
 	s, err := ReadSetup(cfg.Dir)
 	if errors.Is(err, fs.ErrNotExist) {

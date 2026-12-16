@@ -167,6 +167,13 @@ func childReady(r *os.File) {
 }
 
 func run(which string, args []string) int {
+	if path := os.Getenv("FAKEAGENT_PROBED"); path != "" && (len(args) == 1 && args[0] == "--version" || len(args) == 2 && args[1] == "status") {
+		// A test that must know whether the program was probed.
+		if f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600); err == nil {
+			_, _ = fmt.Fprintln(f, which, strings.Join(args, " "))
+			f.Close()
+		}
+	}
 	switch {
 	case len(args) == 1 && args[0] == "--version":
 		if gate := os.Getenv("FAKEAGENT_VERSION_GATE"); gate != "" {

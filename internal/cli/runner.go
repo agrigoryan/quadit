@@ -60,7 +60,8 @@ const runnerUsage = `usage: quadit runner COMMAND
                           set this computer up as one made for it there: {"computer", "name", "token"} on standard input
   add PROJECT FOLDER      the folder an agent works in for a project's tasks
   remove PROJECT          no folder for that project any more
-  status [--json]         this computer, its folders, the programs found and the runs open
+  status [--json [--probe]]
+                          this computer, its folders, the programs found and the runs open
   pause | resume          stop taking new runs, and take them again
   clear RUN [CLAIM]       drop the files of a run left closed, once you looked at it
   forget [--force]        remove this computer from Quadit and from here`
@@ -109,8 +110,8 @@ func runnerCmd(ctx context.Context, args []string, sw switches, stdin io.Reader,
 		err = rc.add(rest[0], rest[1])
 	case cmd == "remove" && len(rest) == 1:
 		err = rc.remove(rest[0])
-	case cmd == "status" && len(rest) == 0 && sw.json:
-		err = rc.statusJSON()
+	case cmd == "status" && sw.json && (len(rest) == 0 || len(rest) == 1 && rest[0] == "--probe"):
+		err = rc.statusJSON(len(rest) == 1)
 	case cmd == "status" && len(rest) == 0:
 		err = rc.status()
 	case (cmd == "pause" || cmd == "resume") && len(rest) == 0:
@@ -572,9 +573,11 @@ var signInWords = map[string]string{
 
 // statusJSON prints the runner's status as the desktop app reads it
 // (agentrunner.Status): what is here only, with no server asked and no
-// sign-in needed. A computer not set up is no error: its setup is null.
-func (rc *runnerCommand) statusJSON() error {
-	st, err := agentrunner.ReadStatus(rc.ctx, agentrunner.Config{Dir: rc.dir, Version: Version, Quadit: executable(), Programs: programPaths})
+// sign-in needed, the programs as last probed; with probe (--probe) they
+// are probed now, and written down. A computer not set up is no error:
+// its setup is null.
+func (rc *runnerCommand) statusJSON(probe bool) error {
+	st, err := agentrunner.ReadStatus(rc.ctx, agentrunner.Config{Dir: rc.dir, Version: Version, Quadit: executable(), Programs: programPaths}, probe)
 	if err != nil {
 		return err
 	}

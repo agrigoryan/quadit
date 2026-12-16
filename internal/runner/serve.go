@@ -477,6 +477,10 @@ func (s *serving) probePrograms(ctx context.Context) {
 	s.mu.Lock()
 	s.found = found
 	s.mu.Unlock()
+	// What status says of them, without starting them itself.
+	if err := writePrograms(s.cfg.Dir, s.clock.Now(), found); err != nil {
+		s.say("", "the programs found could not be written down for quadit runner status (%v)", err)
+	}
 }
 
 // program is the program of name found on this computer.

@@ -165,7 +165,7 @@ func TestARunThatCannotBeToldAboutIsLeftAsItIsWithItsFolderClosed(t *testing.T) 
 			if err != nil || !slices.ContainsFunc(looks, func(l RunLook) bool { return l.Run == c.Run.ID && l.Closed }) {
 				t.Fatalf("status: %+v %v", looks, err)
 			}
-			if st, err := ReadStatus(t.Context(), w.config()); err != nil || !slices.ContainsFunc(st.Closed, func(cl StatusClosed) bool {
+			if st, err := ReadStatus(t.Context(), w.config(), false); err != nil || !slices.ContainsFunc(st.Closed, func(cl StatusClosed) bool {
 				return cl.Why == ClosedCannotTell && cl.Run == c.Run.ID && cl.Words != ""
 			}) || !slices.ContainsFunc(st.Runs, func(r StatusRun) bool { return r.Run == c.Run.ID && r.State == RunClosed }) {
 				t.Fatalf("status --json says %+v, %v", st, err)
