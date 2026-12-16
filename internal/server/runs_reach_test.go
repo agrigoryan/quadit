@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +29,7 @@ type runFixture struct {
 	s                    *site
 	key, beaKey, opsKey  string
 	epic, cycle, doc     string
+	database, version    string
 	file, opsFile        string
 	ownerRun, beaRun     *claimAnswer
 	ownerComputer        string
@@ -48,6 +50,11 @@ func newRunFixture(t *testing.T) *runFixture {
 	f.epic = s.change(t, s.owner, "", "epic.create", M{"project": "SVA", "name": "Combat"})["ref"].(string)
 	f.cycle = s.change(t, s.owner, "", "cycle.create", M{"project": "SVA", "name": "Sprint", "starts_on": dayOffset(-1), "ends_on": dayOffset(6)})["ref"].(string)
 	f.doc = s.change(t, s.owner, "", "doc.create", M{"title": "Brief", "markdown": "# Brief\n\nDraw it.\n"})["ref"].(string)
+	s.change(t, s.owner, "", "doc.snapshot", M{"doc": f.doc, "label": "v1"})
+	var saved struct{ Versions []struct{ ID string } }
+	s.call(t, s.owner, "", "GET", w+"/docs/"+f.doc+"/versions", nil, 200, &saved)
+	f.version = saved.Versions[0].ID
+	f.database = s.change(t, s.owner, "", "doc.create", M{"title": "Assets", "kind": "database"})["ref"].(string)
 	upload := func(name, key string) string {
 		var made struct{ ID string }
 		s.call(t, s.owner, "", "POST", w+"/files?name="+name, []byte("for "+key), 201, &made)
@@ -108,9 +115,9 @@ func (f *runFixture) opens() []runRoute {
 		{"GET " + ws + "/docs", w + "/docs"},
 		{"GET " + ws + "/docs/{id}", w + "/docs/" + f.doc},
 		{"GET " + ws + "/docs/{id}/comments", w + "/docs/" + f.doc + "/comments"},
-		{"GET " + ws + "/docs/{id}/rows", w + "/docs/" + f.doc + "/rows"},
+		{"GET " + ws + "/docs/{id}/rows", w + "/docs/" + f.database + "/rows"},
 		{"GET " + ws + "/docs/{id}/versions", w + "/docs/" + f.doc + "/versions"},
-		{"GET " + ws + "/docs/{id}/versions/{version}", w + "/docs/" + f.doc + "/versions/1"},
+		{"GET " + ws + "/docs/{id}/versions/{version}", w + "/docs/" + f.doc + "/versions/" + f.version},
 		{"POST " + ws + "/docs/{id}/presence", w + "/docs/" + f.doc + "/presence"},
 		{"GET " + ws + "/memory", w + "/memory"},
 		{"POST " + ws + "/memory", w + "/memory"},
@@ -178,6 +185,8 @@ func TestARunTokenOpensOnlyAnAgentsRoutes(t *testing.T) {
 				t.Errorf("%s did not answer: %s", route, body)
 			case open && (status == 401 || status >= 500 || runRefusal(status, body)):
 				t.Errorf("%s, a run's route, answers its token %d: %.300s", route, status, body)
+			case open && method == "get" && status != 200:
+				t.Errorf("%s, a run's read, answers its token %d: %.300s", route, status, body)
 			case !open && openToAnyone[route] == "" && !runRefusal(status, body):
 				t.Errorf("%s does not refuse a run's token as one: %d %.300s", route, status, body)
 			}
@@ -339,5 +348,28 @@ func TestARunFindsNothingOfAProjectOutOfItsReach(t *testing.T) {
 	s.call(t, nil, f.beaToken, "GET", w+"/files/"+made.ID, nil, 404, nil)
 	if _, body := s.send(t, nil, f.beaToken, "GET", w+"/tasks?project=OPZ"); strings.Contains(body, "OPS") {
 		t.Errorf("a wrong project in Bea's run suggests OPS: %.300s", body)
+	}
+}
+
+// TestAHeldFeedEndsWhenTheRunsPersonLosesAProject: a run's request to the
+// feed held open ends once the person the run is for may read less than
+// when it was opened, as it would for the agent itself.
+func TestAHeldFeedEndsWhenTheRunsPersonLosesAProject(t *testing.T) {
+	t.Parallel()
+	f := newRunFixture(t)
+	s := f.s
+	s.change(t, s.owner, "", "member.update", M{"id": "@bea", "scope": M{"projects": []string{"SVA", "OPS"}}})
+	var seq struct{ Seq int64 }
+	s.call(t, nil, f.beaToken, "GET", w+"/events?limit=500", nil, 200, &seq)
+	answered := make(chan int, 1)
+	go func() {
+		status, _ := s.send(t, nil, f.beaToken, "GET", w+"/events?wait=8&after="+strconv.FormatInt(seq.Seq, 10))
+		answered <- status
+	}()
+	time.Sleep(300 * time.Millisecond)
+	s.change(t, s.owner, "", "member.update", M{"id": "@bea", "scope": M{"projects": []string{"SVA"}}})
+	s.change(t, s.owner, "", "comment.create", M{"task": f.opsKey, "body": "said in OPS after Bea lost it"})
+	if status := <-answered; status != 409 {
+		t.Fatalf("a held feed of a run whose person lost a project answered %d", status)
 	}
 }
