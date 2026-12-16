@@ -54,9 +54,9 @@ func intersectProjects(a, b []string) []string {
 // matches none, because an empty limit lets in every project.
 func NoProjects() []string { return []string{"none"} }
 
-// RunReach is what a run's token acts with: the run, while it is claimed
-// or running under a claim that has not lapsed at now (ms), not asked to
-// stop, and is the agent's (agentID); the token itself (tokenID), not
+// RunReach is what a run's token acts with: the run, while its claim
+// holds at now (ms; claimHolds, as for its computer's reports), not asked
+// to stop, and is the agent's (agentID); the token itself (tokenID), not
 // revoked and made for the run's present claim (a token of a claim that
 // lapsed, when another claim took the run since, acts no more); and the
 // person it is for, a current member (not removed or suspended, their
@@ -66,12 +66,11 @@ func NoProjects() []string { return []string{"none"} }
 func RunReach(ctx context.Context, db store.DB, runID, agentID, tokenID string, now int64) (core.Run, core.Member, error) {
 	var run core.Run
 	var asker core.Member
-	there, err := store.Find(ctx, db, &run, store.Eq("id", runID), store.In("state", []string{core.RunClaimed, core.RunRunning}), store.Eq("agent_id", agentID),
-		store.Null("stop_requested_at"), store.Gte("claimed_until", now))
+	there, err := store.Find(ctx, db, &run, store.Eq("id", runID), store.Eq("agent_id", agentID), store.Null("stop_requested_at"))
 	if err != nil {
 		return run, asker, err
 	}
-	if there {
+	if there = there && claimHolds(run, now); there {
 		var tok core.APIToken
 		if there, err = store.Find(ctx, db, &tok, store.Eq("id", tokenID), store.Eq("run_id", run.ID), store.Null("revoked_at"), store.Gte("created_at", run.ClaimedAt)); err != nil {
 			return run, asker, err

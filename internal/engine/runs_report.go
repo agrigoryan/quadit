@@ -230,9 +230,9 @@ func (e *Engine) EndRun(ctx context.Context, workspaceID string, rep Report, end
 
 // held reads the run a report names, refusing it as claimLost when the
 // run is no longer held under the report's claim by its computer: it ended,
-// went to another claim, its claim's time is past (whether or not the
-// clock has gone round since), or it is still claimed acceptWithin after
-// its claim (a program that never took the prompt). A running run whose
+// went to another claim, or its claim no longer holds (claimHolds: its time
+// past, never taken up, a stop asked too long ago), whether or not the
+// clock has gone round since. A running run whose
 // claim lapsed is waited for staleRunning by the clock, but no report of
 // it is taken in that wait (see ExpireRuns).
 func (c *cx) held(rep Report) (core.Run, error) {
@@ -251,11 +251,7 @@ func (c *cx) held(rep Report) (core.Run, error) {
 		return run, err
 	case !there:
 		return run, notFound("run", rep.RunID)
-	case run.ClaimID == "" || run.ClaimID != rep.ClaimID || run.RunnerID != rep.RunnerID || !run.Open():
-		return run, claimLost()
-	case run.ClaimedUntil < c.at:
-		return run, claimLost()
-	case run.State == core.RunClaimed && run.ClaimedAt+acceptWithin.Milliseconds() < c.at:
+	case run.ClaimID != rep.ClaimID || run.RunnerID != rep.RunnerID || !claimHolds(run, c.at):
 		return run, claimLost()
 	}
 	return run, nil

@@ -292,7 +292,7 @@ func TestAClaimMustBeTakenUpInTime(t *testing.T) {
 		w := newWorld(t, st)
 		k := w.withClock()
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
-		w.agent("alpha")
+		alpha := w.agent("alpha")
 		comp := w.computer(w.owner.ID, "SVA")
 		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
 		c := w.claim(comp)
@@ -303,6 +303,10 @@ func TestAClaimMustBeTakenUpInTime(t *testing.T) {
 		k.pass(30 * time.Second)
 		_, err := w.e.RenewRun(w.ctx(), w.ws.ID, report(comp, c))
 		claimLost(t, err)
+		// Its token knows the same deadline.
+		if _, err := w.asRun(alpha, c.Run.ID, "comment.create", M{"task": "SVA-1", "body": "Late."}); err == nil {
+			t.Fatal("a claim's token acted past the time its program had to take the prompt")
+		}
 		w.expire()
 		if r := w.run(c.Run.ID); r.State != core.RunRequested || r.Attempt != 2 {
 			t.Fatalf("a claim never taken up, after the clock: %+v", r)
@@ -313,8 +317,8 @@ func TestAClaimMustBeTakenUpInTime(t *testing.T) {
 // TestStopIsObeyed: once a person asks a running run to stop, its computer
 // may still renew (to stop the program in good order) but adds no steps,
 // ends it only stopped or failed, posts no reply and starts nothing after
-// it (a usage limit is no reason to go on); a stop the computer does not confirm in two minutes is made by the
-// clock, and later reports are refused.
+// it (a usage limit is no reason to go on); past two minutes after the
+// ask every report is a lost claim, and the clock ends the run stopped.
 func TestStopIsObeyed(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -353,10 +357,17 @@ func TestStopIsObeyed(t *testing.T) {
 		c = w.claim(comp)
 		w.accept(comp, c)
 		w.do(w.owner.ID, "run.stop", M{"id": c.Run.ID})
-		for range 5 {
+		for range 4 {
 			k.pass(30 * time.Second)
 			w.renew(comp, c)
 		}
+		// Past the two minutes, the claim is lost before the clock comes:
+		// neither a renewal nor an end is taken.
+		k.pass(30 * time.Second)
+		_, err = w.e.RenewRun(w.ctx(), w.ws.ID, report(comp, c))
+		claimLost(t, err)
+		claimLost(t, w.e.EndRun(w.ctx(), w.ws.ID, report(comp, c), engine.RunEnd{State: core.RunFailed, Reason: core.RunProgramError}))
+		claimLost(t, w.e.EndRun(w.ctx(), w.ws.ID, report(comp, c), engine.RunEnd{State: core.RunStopped}))
 		w.expire()
 		if r := w.run(c.Run.ID); r.State != core.RunStopped {
 			t.Fatalf("a stop not confirmed in two minutes: %+v", r)
