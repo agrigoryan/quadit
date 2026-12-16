@@ -536,6 +536,9 @@ type ending struct {
 	summary       string
 	resetsAt      int64
 	stoppedBy     string
+	// askedAgain is a run whose work its caller asks again (a task moved):
+	// it takes no pending items as it ends and starts nothing after it.
+	askedAgain bool
 }
 
 // end ends a run that is in one of the states from: it writes the ending,
@@ -600,7 +603,7 @@ func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error)
 		if _, err := c.tx.Update(c.ctx, "notifications", map[string]any{"run_id": nil}, store.Eq("run_id", run.ID)); err != nil {
 			return true, err
 		}
-	case !wasClaimed:
+	case !wasClaimed && !e.askedAgain:
 		mine, err := pending(c, conv, run.AskedBy)
 		if err != nil {
 			return true, err
@@ -613,6 +616,9 @@ func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error)
 		next := c.newRun(conv, run.AskedBy, run.ByAgent, 0, run.CauseType, "")
 		next.ContinuesRun, next.Line = run.ID, core.LineOf(*run)
 		return true, c.openRun(next)
+	}
+	if e.askedAgain {
+		return true, nil
 	}
 	return true, c.startNext(conv, *run)
 }

@@ -91,10 +91,14 @@ func taskMove(c *cx, a taskMoveArgs) error {
 // running is stopped by its computer, or the clock, and its token stops at
 // once), and its own row keeps the project it ran in; one requested is
 // not started, no longer asked. The task's conversations follow it and
-// give up their program sessions, made in the old project's folder. What
-// the runs carried is asked again in t's project, where a computer with a
-// folder for it takes it, afresh: at once for a run that ended, once it
-// ends for one running.
+// give up their program sessions, made in the old project's folder.
+//
+// Everything the runs' lines were asked is let go first, then the next
+// run of each conversation is chosen once, by the oldest item that still
+// asks (startNext), in t's project, where a computer with a folder for it
+// takes it afresh: at once for a run that ended, once it ends for one
+// running. What a run a person asked to stop carried stays settled with
+// it, as the stop left it; so does what an earlier move let go.
 func (c *cx) moveRuns(t core.Task) error {
 	if _, err := c.tx.Update(c.ctx, "conversations", map[string]any{"project_id": t.ProjectID, "updated_seq": c.tx.Seq()}, store.Eq("task_id", t.ID)); err != nil {
 		return err
@@ -106,15 +110,30 @@ func (c *cx) moveRuns(t core.Task) error {
 	if err := c.tx.List(c.ctx, &open, store.Where(store.Eq("task_id", t.ID), store.In("state", core.OpenRunStates))); err != nil {
 		return err
 	}
+	var lines []string
 	for _, run := range open {
-		switch run.State {
-		case core.RunRunning:
-			if err := c.askAgain(run); err != nil {
-				return err
-			}
-			if run.StopRequestedAt != 0 {
-				continue
-			}
+		if run.StopRequestedAt == 0 {
+			lines = append(lines, core.LineOf(run))
+		}
+	}
+	carried, err := c.reads().lineItems(lines)
+	if err != nil {
+		return err
+	}
+	var ids []string
+	for _, items := range carried {
+		for _, n := range items {
+			ids = append(ids, n.ID)
+		}
+	}
+	if _, err := store.UpdateIn(c.ctx, c.tx, "notifications", map[string]any{"run_id": nil}, "id", ids); err != nil {
+		return err
+	}
+	var ended []core.Run
+	for _, run := range open {
+		switch {
+		case run.StopRequestedAt != 0:
+		case run.State == core.RunRunning:
 			p := newPatch()
 			p.put("stop_requested_at", int64(0), c.at)
 			p.put("stop_requested_by", "", c.actor.UserID)
@@ -124,45 +143,28 @@ func (c *cx) moveRuns(t core.Task) error {
 			if err := c.revokeRunToken(run.ID); err != nil {
 				return err
 			}
-		case core.RunClaimed:
-			if err := c.askAgain(run); err != nil {
-				return err
-			}
-			if _, err := c.end(&run, []string{core.RunClaimed}, ending{state: core.RunStopped, stoppedBy: c.actor.UserID}); err != nil {
-				return err
-			}
 		default:
-			// A run never claimed takes its person's pending items as it
-			// ends (end): they are let go after it.
-			ended, err := c.end(&run, []string{run.State}, ending{state: core.RunNotStarted, reason: core.RunNoLongerAsked,
-				summary: "the task moved to " + t.Key + "; asked again there"})
-			if err != nil || !ended {
-				return err
+			e := ending{state: core.RunNotStarted, reason: core.RunNoLongerAsked, summary: "the task moved to " + t.Key + "; asked again there", askedAgain: true}
+			if run.State == core.RunClaimed {
+				e = ending{state: core.RunStopped, stoppedBy: c.actor.UserID, askedAgain: true}
 			}
-			if err := c.askAgain(run); err != nil {
+			if done, err := c.end(&run, []string{run.State}, e); err != nil {
 				return err
-			}
-			var conv core.Conversation
-			if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.ConversationID)); err != nil {
-				return err
-			}
-			if err := c.startNext(conv, run); err != nil {
-				return err
+			} else if done {
+				ended = append(ended, run)
 			}
 		}
 	}
-	return nil
-}
-
-// askAgain lets go what run carried, and what the run it was to continue
-// carried: pending again, they are asked again by the next run.
-func (c *cx) askAgain(run core.Run) error {
-	carried := []string{run.ID}
-	if run.ContinuesRun != "" {
-		carried = append(carried, run.ContinuesRun)
+	for _, run := range ended {
+		var conv core.Conversation
+		if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.ConversationID)); err != nil {
+			return err
+		}
+		if err := c.startNext(conv, run); err != nil {
+			return err
+		}
 	}
-	_, err := store.UpdateIn(c.ctx, c.tx, "notifications", map[string]any{"run_id": nil}, "run_id", carried)
-	return err
+	return nil
 }
 
 // takeNumberIn is the number a task moving to project to takes there. A
