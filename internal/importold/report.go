@@ -52,11 +52,12 @@ type Report struct {
 	WaitsCleared []string
 	LeftOut      []string // the sealed values that do not come, each named
 	Missing      []string // the stored files the archive already lacked, by key
+	Strays       []string // the stored files no ready file row names, which do not come, by key
 }
 
 // finish puts the report's lists in a steady order.
 func (r *Report) finish() {
-	for _, list := range [][]string{r.HistoryOnly, r.SlugTaken, r.Agents, r.Helpers, r.HelperTasks, r.WaitsCleared, r.Approvals, r.LeftOut, r.Missing} {
+	for _, list := range [][]string{r.HistoryOnly, r.SlugTaken, r.Agents, r.Helpers, r.HelperTasks, r.WaitsCleared, r.Approvals, r.LeftOut, r.Missing, r.Strays} {
 		slices.Sort(list)
 	}
 }
@@ -114,6 +115,9 @@ func (r Report) String() string {
 	}
 	if len(r.Missing) > 0 {
 		line("Stored files the backup already lacked, which do not come: %s.", strings.Join(r.Missing, ", "))
+	}
+	if len(r.Strays) > 0 {
+		line("Stored files no finished upload names, which do not come: %s.", strings.Join(r.Strays, ", "))
 	}
 	line("Not carried: %s.", cmp.Or(counts(r.NotCarried), "nothing"))
 	if r.NotCarried["audit_log"] > 0 {

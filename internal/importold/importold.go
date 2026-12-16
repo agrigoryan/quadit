@@ -73,6 +73,7 @@ type Import struct {
 	handles           map[string]string  // user id -> handle
 	seq               map[string]float64 // workspace id -> its sequence
 	who               map[string]string  // user id -> how the report names them
+	ready             map[string]bool    // storage keys of the files all of which was stored
 
 	// slugTaken names the workspaces in the trash that come with a slug
 	// another took.
@@ -153,6 +154,7 @@ func (im *Import) plan(slugs []string) error {
 	im.chosen, im.people, im.withoutSecondStep, im.clearWait = map[string]string{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	im.taskKeys, im.who, im.historyOnly = map[string]string{}, map[string]string{}, map[string]bool{}
 	im.helpers, im.openTask, im.handles, im.seq = map[string]bool{}, map[string]bool{}, map[string]string{}, map[string]float64{}
+	im.ready = map[string]bool{}
 	var all []oldWorkspace // in the archive's order
 	admins, hasTOTP := map[string]bool{}, map[string]bool{}
 	var everyone []string
@@ -190,6 +192,10 @@ func (im *Import) plan(slugs []string) error {
 				}
 			case "statuses":
 				closedCategory[id] = str(row, "category") == core.CatDone || str(row, "category") == core.CatCanceled
+			case "files":
+				if str(row, "state") == core.FileReady {
+					im.ready[str(row, "storage_key")] = true
+				}
 			case "tasks":
 				im.taskKeys[id] = str(row, "key")
 				im.openTask[id] = !closedCategory[str(row, "status_id")] && row["deleted_at"] == nil
@@ -325,7 +331,8 @@ func tableIndex(name string) int {
 
 // pass goes through the whole archive once, from a fresh report: each
 // table's rows that come, changed to this version's form, go to table, and
-// the stored files of the workspaces that come go to file. What it found
+// the stored files of the workspaces that come go to file, those a ready
+// file row names. What it found
 // is the report.
 func (im *Import) pass(table func(name string, rows []map[string]any) error, file func(key string, body io.Reader) error) error {
 	im.persons, im.withPassword, im.withPasskey = map[string]bool{}, map[string]bool{}, map[string]bool{}
@@ -345,6 +352,11 @@ func (im *Import) pass(table func(name string, rows []map[string]any) error, fil
 		wsID, _, _ := strings.Cut(key, "/")
 		slug := im.chosen[wsID]
 		if slug == "" {
+			return nil
+		}
+		if !im.ready[key] {
+			// No file row says all of it was stored: nothing would show it.
+			im.report.Strays = append(im.report.Strays, key)
 			return nil
 		}
 		im.report.StoredFiles[slug]++

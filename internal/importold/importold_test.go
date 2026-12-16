@@ -1118,3 +1118,24 @@ func TestAChangeSentAgainIsAnsweredAsItWasThen(t *testing.T) {
 		})
 	}
 }
+
+// TestOnlyTheFilesOfFinishedUploadsAreWritten: a stored file that no ready
+// file row names (an upload still arriving, or none at all) is not
+// written; the report names it.
+func TestOnlyTheFilesOfFinishedUploadsAreWritten(t *testing.T) {
+	ctx := context.Background()
+	archive, sealer := oldArchive(t)
+	games := rowOf(t, archive, "workspaces", "slug", "games")["id"].(string)
+	members, m := unpack(t, archive)
+	stray := games + "/" + id.New()
+	archive = pack(t, append(members, member{"files/" + stray, []byte("not named")}), m)
+	st := testdb.SQLite(t)
+	files, _ := blob.NewDisk(t.TempDir())
+	report := importInto(t, st, files, sealer, archive)
+	if _, _, err := files.Open(ctx, stray); !errors.Is(err, blob.ErrNotFound) {
+		t.Errorf("the stray file was written: %v", err)
+	}
+	if !slices.Equal(report.Strays, []string{stray}) || !strings.Contains(report.String(), stray) {
+		t.Errorf("the report: %v", report.Strays)
+	}
+}
