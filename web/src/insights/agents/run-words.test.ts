@@ -18,9 +18,24 @@ describe("the words for every run the server can send", () => {
     expect(isKey(`agents.run.${state}`)).toBe(true);
   });
 
-  it.each(runReasons)("says why for the reason %s", (reason) => {
-    const run = { id: "r1", agent_id: "a1", state: "failed", reason, attempt: 1, program: "claude" } as Run;
-    expect(reasonWords(run, agent)?.why).toBeTruthy();
+  it.each(runReasons)("says why for the reason %s, in whole sentences with a time or without", (reason) => {
+    for (const resets_at of [undefined, Date.UTC(2026, 10, 24, 12)]) {
+      const run = {
+        id: "r1",
+        agent_id: "a1",
+        state: "failed",
+        reason,
+        attempt: 1,
+        program: "claude",
+        resets_at,
+      } as Run;
+      const words = reasonWords(run, agent);
+      expect(words?.why).toBeTruthy();
+      // Nothing left blank: no {name} unfilled, no word missing before a full stop.
+      for (const text of [words?.why ?? "", words?.todo ?? ""]) {
+        expect(text).not.toMatch(/[{}]|\s\.|\b(at|after)\s*\./);
+      }
+    }
   });
 
   it.each(["", ...waitsReasons] as const)("says why a queued run waits for %s", (reason) => {

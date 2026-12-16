@@ -83,10 +83,9 @@ export function waitsWords(waits: WaitsFor, about: RunAbout, now: number): strin
 export function reasonWords(run: Run, agent: Member | undefined): { why: string; todo: string } | null {
   const why = `agents.run.reason.${run.reason}`;
   if (!run.reason || !isKey(why)) return null;
-  const todo =
-    run.reason === "usage_limit" && !run.resets_at
-      ? "agents.run.todo.usage_limitUnknown"
-      : `agents.run.todo.${run.reason}`;
+  // A limit whose time is not known (an older row, a program that did not say) has words without one.
+  const untimed = (run.reason === "usage_limit" || run.reason === "run_cap") && !run.resets_at;
+  const todo = `agents.run.todo.${run.reason}${untimed ? "Unknown" : ""}`;
   const words = {
     agent: agent ? `@${agent.handle}` : t("common.agent"),
     computer: run.machine_name || t("agents.run.theComputer"),

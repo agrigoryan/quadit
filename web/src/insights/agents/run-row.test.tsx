@@ -268,6 +268,11 @@ describe("why a run did not start or failed", () => {
     ).toBeInTheDocument();
   });
 
+  it("says what to do after a cap whose time is not known", () => {
+    show(run("not_started", { reason: "run_cap", by_agent: true }));
+    expect(screen.getByText("Write to @claude here to start it now.")).toBeInTheDocument();
+  });
+
   it("says when the hourly limit lifts after a cap", () => {
     show(run("not_started", { reason: "run_cap", by_agent: true, resets_at: now + 3_600_000 }));
     expect(screen.getByText("Not started: agents started @claude too often in the last hour.")).toBeInTheDocument();
