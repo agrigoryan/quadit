@@ -133,6 +133,7 @@ func startGroup(cmd *exec.Cmd) (*processGroup, error) {
 	if err != nil {
 		if g != nil {
 			g.signal(sigKill)
+			_ = cmd.Wait() // reaped here: the caller has no process to wait for
 			g.release()
 		}
 		return nil, err
@@ -217,7 +218,9 @@ func (g *processGroup) run() error {
 // instead, so it returns at once.
 func Launch() {}
 
-// resumeProcess lets the threads of a process started suspended run.
+// resumeProcess lets the first thread of a process started suspended run:
+// the one it was made with, the only one there is (a thread another
+// process put in it since is not let go by this).
 func resumeProcess(pid int) error {
 	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPTHREAD, 0)
 	if err != nil {
@@ -240,6 +243,7 @@ func resumeProcess(pid int) error {
 			return err
 		}
 		resumed = true
+		break
 	}
 	if !resumed {
 		return fmt.Errorf("process %d has no thread", pid)
@@ -380,7 +384,7 @@ func (g *processGroup) release() {
 // processStart is when the process pid started, as the system keeps it;
 // errNoProcess when no process that has not ended has the pid.
 func processStart(pid int) (string, error) {
-	process, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	process, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.SYNCHRONIZE, false, uint32(pid))
 	if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
 		return "", errNoProcess
 	}
@@ -388,15 +392,16 @@ func processStart(pid int) (string, error) {
 		return "", err
 	}
 	defer closeHandle(process)
-	var code uint32
-	if err := windows.GetExitCodeProcess(process, &code); err == nil && code != stillActive {
+	// Ended or not by its handle, never by its exit code: a process may
+	// end with 259 (STILL_ACTIVE) itself.
+	switch event, err := windows.WaitForSingleObject(process, 0); {
+	case err != nil:
+		return "", err
+	case event == windows.WAIT_OBJECT_0:
 		return "", errNoProcess
 	}
 	return creationTime(process)
 }
-
-// stillActive is the exit code of a process still running (STILL_ACTIVE).
-const stillActive = 259
 
 // creationTime is when a process started, to the 100 ns Windows keeps.
 func creationTime(process windows.Handle) (string, error) {
