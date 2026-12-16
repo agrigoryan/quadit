@@ -31,6 +31,7 @@ func TestThePromptsAreTheirGoldenTexts(t *testing.T) {
 			p.Items, p.Resuming, p.Instructions = []Item{later}, true, "Not given on a resumed session."
 		},
 		"later-interrupted":    func(p *promptFacts) { p.Items, p.Resuming, p.Interrupted = []Item{later}, true, true },
+		"first-again":          func(p *promptFacts) { p.Items, p.Again = []Item{comment}, true },
 		"answer":               func(p *promptFacts) { p.Items, p.Resuming = []Item{picked, later}, true },
 		"unclear":              func(p *promptFacts) { p.Items, p.Resuming = []Item{unclear}, true },
 		"continuation":         func(p *promptFacts) { p.Resuming, p.Continues = true, true },

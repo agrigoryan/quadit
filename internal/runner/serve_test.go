@@ -256,6 +256,20 @@ func TestAnEarlierSessionNotToBeResumedIsSaidFromTheClaim(t *testing.T) {
 	}
 }
 
+// A run handed out again (its attempt above 1) is told an earlier start
+// may have begun.
+func TestARunHandedOutAgainIsToldAnEarlierStartMayHaveBegun(t *testing.T) {
+	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
+	c := w.claim("SVA-12")
+	c.Run.Attempt = 2
+	run := w.srv.request(c)
+	w.serve()
+	w.srv.waitEnd(t, run)
+	if starts := w.starts(); len(starts) != 1 || !strings.Contains(starts[0].Stdin, "An earlier start of this same request may have begun") {
+		t.Fatalf("the prompt: %+v", starts)
+	}
+}
+
 func TestALostSessionGivesOneFreshStartThatSaysSo(t *testing.T) {
 	w := newWorld(t, "claude", fixture("claude-lost", 1, "No conversation found with session ID: {session}"), fixture("claude-fresh", 0, ""))
 	c := w.claim("SVA-12")

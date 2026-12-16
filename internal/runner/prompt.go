@@ -32,6 +32,7 @@ type promptFacts struct {
 	Continues      bool   // the run goes on with one that stopped at a usage limit or a sign-in
 	Lost           bool   // the conversation had a session this one cannot resume: it starts fresh
 	Interrupted    bool   // the conversation's last run was cut short
+	Again          bool   // an earlier start of this same run was handed out before (its attempt above 1)
 }
 
 var (
@@ -106,6 +107,9 @@ func buildPrompt(f promptFacts, nonce string) (string, error) {
 	if f.Interrupted {
 		interrupted = promptInterrupted + " "
 	}
+	if f.Again {
+		interrupted += promptAgain + " "
+	}
 	parts := strings.NewReplacer("{reply}", promptReply, "{rules}", promptRules, "{interrupted}", interrupted)
 	fill := strings.NewReplacer(
 		"{agent}", "@"+agent, "{asker}", "@"+asker, "{key}", f.Key, "{run}", f.Run, "{machine}", f.Machine, "{folder}", f.Folder,
@@ -162,6 +166,8 @@ const (
 	promptRules = "Follow `quadit help agent` (run it if you have not read it in this session). Above all: read the task first (`quadit show {key}`); when only a person can decide, ask with `quadit ask` and end your turn, never wait in a loop; never put a secret, a token or a file's contents in a comment, a step or your reply; work on {key} only, and never change who you work as or which server `quadit` uses."
 
 	promptInterrupted = "Your last run on {key} was cut short before it ended: see what it did (`quadit show {key}`) before you go on."
+
+	promptAgain = "An earlier start of this same request may have begun and left work in {folder} or on {key}: look at both before you do anything again."
 
 	promptInstructions    = "Standing instructions for you, @{agent}, from this workspace (they hold for every task):"
 	promptInstructionsEnd = "(End of the standing instructions.)"
