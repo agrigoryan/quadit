@@ -494,6 +494,11 @@ func TestARunsFolderThatCannotBeReadIsReadAgainSoon(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(runs, 0o700) })
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Log(w.out.String())
+		}
+	})
 	eventually(t, "the failure said", func() bool { return strings.Contains(w.out.String(), "reading the runs folder failed") })
 	if err := os.Chmod(runs, 0o700); err != nil {
 		t.Fatal(err)

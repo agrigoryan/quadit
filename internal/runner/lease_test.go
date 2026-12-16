@@ -263,6 +263,35 @@ func TestAProgramStartsOnlyOnceARenewalOfItsClaimWasTaken(t *testing.T) {
 	}
 }
 
+// After a long wait for its folder, a program starts only once a renewal
+// of its claim was taken again.
+func TestAfterALongWaitForTheFolderTheClaimIsConfirmedAgain(t *testing.T) {
+	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
+	setup, err := ReadSetup(w.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder, _ := setup.FolderFor("SVA")
+	held, err := folderLock(w.dir, folder.Identity)
+	if err != nil || tryLock(held) != nil {
+		t.Fatalf("the folder's lock: %v", err)
+	}
+	run := w.srv.request(w.claim("SVA-12"))
+	w.serve()
+	eventually(t, "the wait said", func() bool { return strings.Contains(w.out.String(), "waiting for the folder") })
+	w.srv.set(func(f *fakeServer) { f.failAs["renew"] = http.StatusServiceUnavailable })
+	w.clock.jump(20 * time.Second) // a third of the lease past the last renewal taken
+	held.Close()
+	eventually(t, "the renewal before the start failed", func() bool { return strings.Contains(w.out.String(), "before its program starts failed") })
+	if len(w.starts()) != 0 {
+		t.Fatal("started after a long wait on a claim not confirmed again")
+	}
+	w.srv.set(func(f *fakeServer) { delete(f.failAs, "renew") })
+	if end := w.srv.waitEnd(t, run); end.State != StateDone || len(w.starts()) != 1 {
+		t.Fatalf("the end %+v, %d starts", end, len(w.starts()))
+	}
+}
+
 func TestAClaimNoRenewalOfIsTakenWithinTheTimeToStartIsDroppedUnstarted(t *testing.T) {
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
 	w.srv.set(func(f *fakeServer) { f.failAs["renew"] = http.StatusServiceUnavailable })

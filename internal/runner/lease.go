@@ -134,9 +134,11 @@ func (r *run) confirmClaim(ctx context.Context) error {
 }
 
 // claimFresh is whether a renewal was taken lately enough that the claim
-// counts as confirmed: within two renewals' time.
+// counts as confirmed: within a third of its lease. One older says a long
+// wait (for the folder, a quiet session, a claim it replaces) or renewals
+// that failed meanwhile.
 func (r *run) claimFresh() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.s.since(r.leaseFrom) < 2*r.s.times.renew
+	return r.s.since(r.leaseFrom) < r.lease/3
 }
