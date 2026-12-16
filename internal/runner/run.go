@@ -494,6 +494,21 @@ func (r *run) saveRecord(change func(*runRecord)) error {
 	return writeJSONFile(r.key.record(r.s.cfg.Dir), rec)
 }
 
+// letFolderGo writes down that the run holds its folder's lock no more
+// (the runner keeps it, or nothing does): a lock held then is not this
+// run's, and says so to whoever looks.
+func (r *run) letFolderGo() {
+	r.mu.Lock()
+	holding := r.rec.Holding
+	r.mu.Unlock()
+	if !holding {
+		return
+	}
+	if err := r.saveRecord(func(rec *runRecord) { rec.Holding = false }); err != nil {
+		r.log.Line("end", "that the run holds its folder no more could not be written down: "+err.Error())
+	}
+}
+
 // keepAccept writes the record with the accept in it, and says so: an
 // accept not written down is not sent.
 func (r *run) keepAccept() {
@@ -697,9 +712,10 @@ func (r *run) finish(ctx context.Context, end ending, lock *os.File) {
 		s.letFolder(r.folder.Identity)
 		if r.stuck {
 			s.keepClosed(lock) // something of the program may still run there
-			return
+		} else {
+			lock.Close()
 		}
-		lock.Close()
+		r.letFolderGo()
 	}
 	r.mu.Lock()
 	accept, acceptSent, lostWhy := r.accept, r.acceptSent, r.lostWhy
@@ -734,6 +750,7 @@ func (r *run) finish(ctx context.Context, end ending, lock *os.File) {
 		if lock != nil {
 			s.letFolder(r.folder.Identity)
 			s.keepClosed(lock)
+			r.letFolderGo()
 		}
 		return
 	}

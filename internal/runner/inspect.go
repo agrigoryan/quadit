@@ -54,6 +54,8 @@ func LookAtRuns(dir, machine string) ([]RunLook, error) {
 			look.State = "ending: its end is not delivered yet"
 		case recErr != nil:
 			look.State = "its record cannot be read: " + recErr.Error()
+		case rec.FolderID != "" && !rec.Holding && rec.PID != 0:
+			look.State = "its program ended and let its folder go; its end is not written down"
 		case rec.FolderID != "" && !rec.Holding:
 			look.State = "waiting for its folder, or left waiting by a runner that stopped"
 		default:
