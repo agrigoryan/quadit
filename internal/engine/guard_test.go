@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"context"
+	"fmt"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -280,5 +281,45 @@ func TestHandoffLimits(t *testing.T) {
 			// Saying the limit it already has changes nothing, and is no one's to refuse.
 			w.do(mia.ID, "task.update", M{"id": key, "handoff_limit": 0, "title": "Paint the castle walls"})
 		})
+	})
+}
+
+// TestAnAskerWhoLeftOrWasDisabledStandsForNoWork: a task given to an agent
+// by a person who was then removed from the workspace, or whose account was
+// disabled, is worked for nobody: the agent's writes to it are refused as
+// they are for a suspended asker.
+func TestAnAskerWhoLeftOrWasDisabledStandsForNoWork(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		ctx := context.Background()
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		alpha := w.agent("alpha")
+		for i, end := range []func(user string){
+			func(user string) { w.do(w.owner.ID, "member.remove", M{"id": user}) },
+			func(user string) {
+				if _, err := st.Update(ctx, "users", M{"disabled_at": int64(1)}, store.Eq("id", user)); err != nil {
+					t.Fatal(err)
+				}
+			},
+		} {
+			handle := fmt.Sprintf("asker%d", i)
+			asker := core.User{ID: id.New(), Kind: core.KindPerson, Name: handle, Email: handle + "-" + id.New() + "@example.com", CreatedAt: 1, UpdatedAt: 1}
+			if err := st.Insert(ctx, asker); err != nil {
+				t.Fatal(err)
+			}
+			w.do(w.owner.ID, "member.add", M{"user": asker.ID, "handle": handle})
+			key := w.do(asker.ID, "task.create", M{"project": "SVA", "title": "Work for " + handle, "assignee": "@alpha"}).Key
+			w.do(alpha, "comment.create", M{"task": key, "body": "On it."})
+			end(asker.ID)
+			for typ, args := range map[string]M{
+				"comment.create": {"task": key, "body": "Still here."},
+				"task.update":    {"id": key, "title": "Changed"},
+			} {
+				if e := w.refused(engine.CodeForbidden, alpha, typ, args); !strings.Contains(e.Message, "no longer has access") {
+					t.Errorf("%s for the asker of %s after case %d: %v", typ, key, i, e)
+				}
+			}
+		}
 	})
 }

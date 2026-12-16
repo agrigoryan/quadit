@@ -66,7 +66,13 @@ func (c *cx) checkAsker(taskID string) error {
 	if err != nil {
 		return err
 	}
-	if !ok || m.SuspendedAt != 0 {
+	var u core.User
+	if ok && m.SuspendedAt == 0 && m.RemovedAt == 0 {
+		if ok, err = store.Find(c.ctx, c.tx, &u, store.Eq("id", t.AskedBy)); err != nil {
+			return err
+		}
+	}
+	if !ok || m.SuspendedAt != 0 || m.RemovedAt != 0 || u.DisabledAt != 0 || u.DeletedAt != 0 {
 		return forbidden("%s was given to an agent by someone who no longer has access here; a person has to assign it again", t.Key)
 	}
 	least := handlers[c.change.Type].min
