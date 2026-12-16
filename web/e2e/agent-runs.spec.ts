@@ -21,13 +21,11 @@ async function newAgent(owner: Quadit): Promise<string> {
 
 /** A run's line on the task's page, by what started it. */
 const runLine = (page: Page, title: string) =>
-  page
-    .getByRole("listitem")
-    .filter({
-      has: page
-        .getByRole("button", { name: `Show the run: ${title}` })
-        .or(page.getByRole("button", { name: `Hide the run: ${title}` })),
-    });
+  page.getByRole("listitem").filter({
+    has: page
+      .getByRole("button", { name: `Show the run: ${title}` })
+      .or(page.getByRole("button", { name: `Hide the run: ${title}` })),
+  });
 
 /**
  * A computer of the signed-in person's, made and registered as the app on
