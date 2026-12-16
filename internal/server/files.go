@@ -334,11 +334,12 @@ func (s *Server) handleUploadFilePart(x *c) error {
 	if err := x.db.Get(ctx, &f, store.Eq("id", x.r.PathValue("id")), store.Live); err != nil {
 		return err
 	}
-	if f.State != core.FileUploading {
-		return x.ok(s.fileOut(x, f))
-	}
+	// Nothing of the file is answered to anyone but who started it.
 	if f.UploadedBy != x.member.UserID {
 		return errForbidden("only the one who started an upload can continue it")
+	}
+	if f.State != core.FileUploading {
+		return x.ok(s.fileOut(x, f))
 	}
 	offset := int64(x.intParam("offset", -1))
 	if offset != f.Received {

@@ -86,3 +86,45 @@ func TestARunsCommentReadsOnlyItsPersonsItems(t *testing.T) {
 		}
 	})
 }
+
+// TestARunShowsNoFileFromWhereItCannotRead: a run attaches the agent's
+// upload only while it is shown nowhere yet, or shown where the run may
+// read; one the agent put on a task out of the run's reach is not there
+// for it.
+func TestARunShowsNoFileFromWhereItCannotRead(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		w.do(w.owner.ID, "project.create", M{"key": "OPS", "name": "Operations"})
+		alpha := w.agent("alpha")
+		bea := w.person("bea")
+		w.do(w.owner.ID, "member.update", M{"id": "@bea", "scope": M{"projects": []string{"SVA"}}})
+		ops := w.do(w.owner.ID, "task.create", M{"project": "OPS", "title": "Rotate the keys", "assignee": "@alpha"}).Key
+		mine := w.computer(w.owner.ID, "OPS")
+		c := w.claim(mine)
+		w.accept(mine, c)
+		hidden := w.uploaded(alpha, "keys.png", "image/png", 3)
+		if _, err := w.asRun(alpha, c.Run.ID, "attachment.add", M{"file": hidden, "task": ops}); err != nil {
+			t.Fatal(err)
+		}
+		w.finish2(mine, c, "Rotated.")
+
+		sva := w.do(bea, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
+		beas := w.computer(bea, "SVA")
+		b := w.claim(beas)
+		w.accept(beas, b)
+		_, err := w.asRun(alpha, b.Run.ID, "attachment.add", M{"file": hidden, "task": sva})
+		var ee *engine.Error
+		if !errors.As(err, &ee) || ee.Code != engine.CodeNotFound {
+			t.Fatalf("a run attached a file shown only out of its reach: %v", err)
+		}
+		fresh := w.uploaded(alpha, "boss.png", "image/png", 3)
+		if _, err := w.asRun(alpha, b.Run.ID, "attachment.add", M{"file": fresh, "task": sva}); err != nil {
+			t.Fatalf("a run's fresh upload: %v", err)
+		}
+		if _, err := w.asRun(alpha, b.Run.ID, "attachment.add", M{"file": fresh, "task": sva, "role": "after"}); err != nil {
+			t.Fatalf("a run's upload shown where it reads: %v", err)
+		}
+	})
+}

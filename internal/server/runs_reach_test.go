@@ -404,3 +404,15 @@ func TestARunsTokenIsNoTokenOfTheList(t *testing.T) {
 	s.call(t, s.owner, "", "DELETE", w+"/tokens/"+stored.ID, nil, 403, nil)
 	s.call(t, nil, f.ownerToken, "GET", w+"/me", nil, 200, nil)
 }
+
+// TestAnUploadsPartIsItsUploadersOnly: the next part of an upload is
+// refused to anyone but who started it, before anything of the file is
+// answered, a ready file's details too.
+func TestAnUploadsPartIsItsUploadersOnly(t *testing.T) {
+	t.Parallel()
+	f := newRunFixture(t)
+	status, body := f.s.send(t, nil, f.beaToken, "PATCH", w+"/files/"+f.opsFile+"?offset=0")
+	if status != 403 || strings.Contains(body, "hidden.txt") {
+		t.Fatalf("another's ready file, through the next part of an upload: %d %.300s", status, body)
+	}
+}

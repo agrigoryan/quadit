@@ -44,7 +44,13 @@ func (c *cx) attachable(ref string) (core.File, error) {
 	if err != nil {
 		return f, err
 	}
-	may := c.system || f.UploadedBy == c.actor.UserID || c.templateFiles[f.ID]
+	own := f.UploadedBy == c.actor.UserID
+	if own && c.run != nil && !c.system {
+		if own, err = c.runMayShow(f.ID); err != nil {
+			return f, err
+		}
+	}
+	may := c.system || own || c.templateFiles[f.ID]
 	if !may && c.actor.Role.AtLeast(core.RoleAdmin) && c.scope.Projects == nil {
 		var atts []core.Attachment
 		if err := c.tx.List(c.ctx, &atts, store.Where(store.Eq("file_id", f.ID))); err != nil {
@@ -167,6 +173,42 @@ func attachmentAdd(c *cx, a attachArgs) error {
 		return err
 	}
 	return c.emit(event{seq: seq, typ: "attachment.created", entity: "attachment", entityID: at.ID, place: where, audience: audience, data: core.EventData{Row: at}})
+}
+
+// runMayShow says whether a run may show its agent's upload fileID
+// somewhere new: while it is shown nowhere yet, or once it is shown (or
+// was) on a task or a page the run may read. The agent's upload in a run
+// for someone else, shown out of this run's reach, is not this run's to
+// pass on.
+func (c *cx) runMayShow(fileID string) (bool, error) {
+	var atts []core.Attachment
+	if err := c.tx.List(c.ctx, &atts, store.Where(store.Eq("file_id", fileID))); err != nil {
+		return false, err
+	}
+	if len(atts) == 0 {
+		return true, nil
+	}
+	for _, a := range atts {
+		if a.TaskID != "" {
+			var t core.Task
+			there, err := store.Find(c.ctx, c.tx, &t, store.Eq("id", a.TaskID))
+			if err != nil {
+				return false, err
+			}
+			if there && c.reach.MayRead(t.ProjectID) {
+				return true, nil
+			}
+			continue
+		}
+		d, there, err := AttachmentPage(c.ctx, c.tx, a)
+		if err != nil {
+			return false, err
+		}
+		if there && d.ProjectID != "" && c.reach.MayRead(d.ProjectID) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // placeOf is where the events of an attachment on no task belong: the epic
