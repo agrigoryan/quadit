@@ -35,6 +35,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/agrigoryan/quadit/internal/auth"
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/store"
@@ -69,16 +70,23 @@ const (
 	summaryMost = 500
 )
 
-// FinalMost is the most of a program's last message a run's end carries,
+// runStepAhead is how far past the server's now a step's time may be.
+const runStepAhead = time.Hour
+
+// finalMost is the most of a program's last message a run's end carries,
 // in bytes; more is cut.
-const FinalMost = 64 << 10
+const finalMost = 64 << 10
 
 // What a run's record keeps of its steps: the newest runStepsKept, each
-// text cut to runStepText characters, at most runStepsPerReport at once.
+// tool's name cut to runStepTool characters and text to runStepText, at
+// most runStepsPerReport at once; with the summary (summaryMost) that is
+// all a run keeps of what its computer sends, the last message aside
+// (finalMost), which goes to the reply.
 const (
 	runStepsKept      = 200
 	runStepsPerReport = 50
 	runStepText       = 300
+	runStepTool       = 64
 )
 
 // claimLost is the answer to a report on a run that is no longer the
@@ -545,13 +553,13 @@ func cutRunes(s string, n int) string {
 // summaryOf is the summary a run's row keeps of its program's last
 // message.
 func summaryOf(final string) string {
-	return cutRunes(strings.TrimSpace(final), summaryMost)
+	return cutRunes(strings.TrimSpace(auth.BlankTokens(final)), summaryMost)
 }
 
 // runStep is one step of a run as it is kept: the tool and what the
 // program said the call does, or with no tool the agent's own words on
 // the way; the text cut to runStepText characters; and when.
-func runStep(raw json.RawMessage) (json.RawMessage, *Error) {
+func runStep(raw json.RawMessage, now int64) (json.RawMessage, *Error) {
 	var step struct {
 		Tool string `json:"tool,omitempty"`
 		Text string `json:"text,omitempty"`
@@ -560,7 +568,13 @@ func runStep(raw json.RawMessage) (json.RawMessage, *Error) {
 	if err := json.Unmarshal(raw, &step); err != nil || strings.TrimSpace(step.Tool+step.Text) == "" {
 		return nil, invalid("steps", "a step of a run is an object {tool, text, at}, with the tool's name, or with no tool the agent's words in text")
 	}
-	step.Text = cutRunes(step.Text, runStepText)
+	step.Tool = cutRunes(auth.BlankTokens(step.Tool), runStepTool)
+	step.Text = cutRunes(auth.BlankTokens(step.Text), runStepText)
+	// When it was taken, as the computer says: never before the epoch or
+	// later than a little past now (its clock may be off); else now.
+	if step.At < 0 || step.At > now+runStepAhead.Milliseconds() {
+		step.At = now
+	}
 	out, err := json.Marshal(step)
 	if err != nil {
 		return nil, invalid("steps", "%v", err)

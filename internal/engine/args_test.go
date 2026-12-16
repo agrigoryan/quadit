@@ -164,7 +164,7 @@ func runProbe(t *testing.T, e *engine.Engine, st store.Store, ws, owner string) 
 	}
 	claim, err := e.ClaimRun(ctx, ws, computer.ID, nil)
 	if err != nil || claim == nil {
-		t.Fatalf("the probe's claim: %+v, %v", claim, err)
+		t.Fatalf("the probe's claim: %s, %v", seen(claim), err)
 	}
 	var token core.APIToken
 	if err := st.In(ws).Get(ctx, &token, store.Eq("run_id", claim.Run.ID)); err != nil {

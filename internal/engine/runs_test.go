@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -95,7 +96,7 @@ func (w *world) claim(r core.Runner) *engine.Claim {
 	w.t.Helper()
 	c, err := w.e.ClaimRun(w.ctx(), w.ws.ID, r.ID, nil)
 	if err != nil || c == nil {
-		w.t.Fatalf("claim on %s: %v, %v", r.Name, c, err)
+		w.t.Fatalf("claim on %s: %s, %v", r.Name, seen(c), err)
 	}
 	return c
 }
@@ -104,8 +105,17 @@ func (w *world) claim(r core.Runner) *engine.Claim {
 func (w *world) noClaim(r core.Runner) {
 	w.t.Helper()
 	if c, err := w.e.ClaimRun(w.ctx(), w.ws.ID, r.ID, nil); err != nil || c != nil {
-		w.t.Fatalf("claim on %s: want none, got %+v, %v", r.Name, c, err)
+		w.t.Fatalf("claim on %s: want none, got %s, %v", r.Name, seen(c), err)
 	}
+}
+
+// seen is what a failing test prints of a claim: chosen fields, never its
+// token.
+func seen(c *engine.Claim) string {
+	if c == nil {
+		return "no claim"
+	}
+	return fmt.Sprintf("run %s (attempt %d) of %s for %s, %d items, continues %q", c.Run.ID, c.Run.Attempt, c.Task.Key, c.AskedBy, len(c.Items), c.ContinuesRun)
 }
 
 // report is a new report on a claimed run.

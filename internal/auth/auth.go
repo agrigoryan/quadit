@@ -17,6 +17,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -186,6 +187,23 @@ func Hash(token string) string {
 func NewAPIToken() (token, prefix string) {
 	prefix = "qd_" + Random(6)
 	return prefix + "_" + Random(30), prefix
+}
+
+// tokenShaped matches what has the shape of a token of NewAPIToken's
+// making: its prefix, then 8 and 40 characters of base64url.
+var tokenShaped = regexp.MustCompile(`qd_[A-Za-z0-9_-]{8}_[A-Za-z0-9_-]{40}`)
+
+// HiddenToken is what BlankTokens puts in a token's place.
+const HiddenToken = "qd_[hidden]"
+
+// BlankTokens is s with everything shaped like a Quadit token blanked:
+// words a program wrote (a step, its last message) that are kept and
+// shown may hold one it printed.
+func BlankTokens(s string) string {
+	if !strings.Contains(s, "qd_") {
+		return s
+	}
+	return tokenShaped.ReplaceAllString(s, HiddenToken)
 }
 
 // Sealer encrypts secrets kept in the database (integration tokens, mail

@@ -18,6 +18,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/agrigoryan/quadit/internal/auth"
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/store"
@@ -37,7 +38,7 @@ type Report struct {
 
 // RunEnd is how a computer says a run ended: done; stopped (only once a
 // person asked); or failed, with a reason (one of the failed reasons). The
-// program's last message (Final, cut to FinalMost) is the run's summary,
+// program's last message (Final, cut to finalMost) is the run's summary,
 // and for a run done its reply on the task. SessionState "lost" says the
 // program could not find its session; ResetsAt goes with usage_limit.
 type RunEnd struct {
@@ -118,8 +119,9 @@ func (e *Engine) RunSteps(ctx context.Context, workspaceID string, rep Report, s
 		return invalid("steps", "at most %d steps at once", runStepsPerReport)
 	}
 	added := make([]json.RawMessage, len(steps))
+	now := e.now().UnixMilli()
 	for i, raw := range steps {
-		step, err := runStep(raw)
+		step, err := runStep(raw, now)
 		if err != nil {
 			return withIndex(i, err)
 		}
@@ -172,9 +174,11 @@ func (e *Engine) EndRun(ctx context.Context, workspaceID string, rep Report, end
 	if end.ResetsAt != 0 && end.Reason != core.RunUsageLimit {
 		return invalid("resets_at", "resets_at goes with the reason usage_limit")
 	}
-	if len(end.Final) > FinalMost {
-		end.Final = cutBytes(end.Final, FinalMost)
+	if len(end.Final) > finalMost {
+		end.Final = cutBytes(end.Final, finalMost)
 	}
+	// A token the program printed is not kept, nor posted.
+	end.Final = auth.BlankTokens(end.Final)
 	return e.report(ctx, workspaceID, rep, "run.end", end, func(c *cx, run core.Run) error {
 		if end.State == core.RunDone && run.StopRequestedAt != 0 {
 			return invalid("state", "this run was asked to stop: end it stopped, or failed with its reason")

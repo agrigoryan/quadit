@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -40,6 +41,17 @@ type claimAnswer struct {
 		ContinuesRun string `json:"continues_run"`
 		Items        []struct{ ID, Type, Author, Text, Decision string }
 	}
+}
+
+// seen is what a failing test prints of a claim: chosen fields, never its
+// token.
+func (c *claimAnswer) seen() string {
+	if c == nil || c.Claim == nil {
+		return "no claim"
+	}
+	k := c.Claim
+	return fmt.Sprintf("run %s of %s (%s) for %s in %q, agent %s, %d items, resume %v", k.Run.ID, k.Task.Key, k.Task.Project, k.AskedBy, k.Folder,
+		k.Agent.Handle, len(k.Items), k.Conversation.Resume)
 }
 
 // readyComputer makes a computer of the caller's (hc), registered with
@@ -112,7 +124,7 @@ func TestARunGoesThroughTheRoutes(t *testing.T) {
 		// the page says why; one with the folder takes it.
 		bare := s.readyComputer(t, s.owner, "1111111111111111")
 		if c := s.claimRun(t, bare, 0); c != nil {
-			t.Fatalf("a computer with no folder claimed: %+v", c)
+			t.Fatalf("a computer with no folder claimed run %s", c.Claim.Run.ID)
 		}
 		s.call(t, s.owner, "", "GET", w+"/tasks/"+key+"?raw=1", nil, 200, &detail)
 		if why := detail.WaitsFor[detail.Runs[0].ID]; why.Reason != "no_folder" || why.Computer != "Computer 1111" {
@@ -122,7 +134,7 @@ func TestARunGoesThroughTheRoutes(t *testing.T) {
 		c := s.claimRun(t, laptop, 0)
 		if c == nil || c.Claim.Agent.Instructions != "Draw in ink." || c.Claim.Task.Key != key || c.Claim.Folder != "~/sva" || c.Claim.AskedBy != "@aram" ||
 			len(c.Claim.Items) != 1 || c.Claim.Items[0].Type != "assigned" || c.Claim.Token == "" || c.Claim.Conversation.Resume {
-			t.Fatalf("the claim: %+v", c)
+			t.Fatalf("the claim: %s", c.seen())
 		}
 		var sva struct {
 			Folder struct {
@@ -198,7 +210,7 @@ func TestAClaimWaitsForARun(t *testing.T) {
 	laptop := s.readyComputer(t, s.owner, "0123456789abcdef", "SVA")
 	start := time.Now()
 	if c := s.claimRun(t, laptop, 1); c != nil || time.Since(start) < time.Second {
-		t.Fatalf("a claim with nothing to take: %+v after %s", c, time.Since(start))
+		t.Fatalf("a claim with nothing to take: %s after %s", c.seen(), time.Since(start))
 	}
 	got := make(chan *claimAnswer, 1)
 	go func() { got <- s.claimRun(t, laptop, 20) }()

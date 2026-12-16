@@ -7,6 +7,8 @@ package engine_test
 import (
 	"encoding/json"
 	"errors"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -123,7 +125,7 @@ func TestClaimsLapseAndLateReportsAreRefused(t *testing.T) {
 		w.online(comp)
 		second := w.claim(comp)
 		if second.Run.ID != first.Run.ID || second.Run.ClaimID == first.Run.ClaimID || len(second.Items) != 1 || second.Run.Attempt != 2 {
-			t.Fatalf("the second claim: %+v", second)
+			t.Fatalf("the second claim: %s", seen(second))
 		}
 		k.pass(46 * time.Second)
 		if err := w.e.ExpireRuns(w.ctx()); err != nil {
@@ -448,6 +450,56 @@ func TestAReportIDIsItsRunsAndClaims(t *testing.T) {
 		rep.Stands = func(store.Tx) error { return gone }
 		if err := w.e.RunSteps(w.ctx(), w.ws.ID, rep, step); !errors.Is(err, gone) {
 			t.Fatalf("a report sent again by a computer that is gone: %v", err)
+		}
+	})
+}
+
+// TestARunKeepsNoTokenAndNoMoreThanItsBounds: a token the program printed
+// is blanked in the steps, the summary and the reply; a step's tool is cut
+// to 64 characters and its time kept between the epoch and a little past
+// now.
+func TestARunKeepsNoTokenAndNoMoreThanItsBounds(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		w.agent("alpha")
+		comp := w.computer(w.owner.ID, "SVA")
+		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
+		c := w.claim(comp)
+		w.accept(comp, c)
+		printed := "export QUADIT_TOKEN=" + c.Token
+		steps := []json.RawMessage{
+			json.RawMessage(`{"tool":"Bash","text":` + strconv.Quote(printed) + `}`),
+			json.RawMessage(`{"tool":"` + strings.Repeat("x", 500) + `","at":` + strconv.FormatInt(w.e.Now()+10*24*3600_000, 10) + `}`),
+			json.RawMessage(`{"text":"before time","at":-5}`),
+		}
+		if err := w.e.RunSteps(w.ctx(), w.ws.ID, report(comp, c), steps); err != nil {
+			t.Fatal(err)
+		}
+		w.finish2(comp, c, "Drawn. "+printed)
+		r := w.run(c.Run.ID)
+		var kept []struct {
+			Tool, Text string
+			At         int64
+		}
+		if err := json.Unmarshal(r.Steps, &kept); err != nil {
+			t.Fatal(err)
+		}
+		now := w.e.Now()
+		if strings.Contains(string(r.Steps), c.Token) || !strings.Contains(kept[0].Text, "qd_[hidden]") {
+			t.Errorf("a token in a step was kept: %q", kept[0].Text)
+		}
+		if len([]rune(kept[1].Tool)) > 64 || kept[1].At > now+3600_000 || kept[2].At < 0 {
+			t.Errorf("a step out of bounds: tool of %d characters, at %d and %d", len([]rune(kept[1].Tool)), kept[1].At, kept[2].At)
+		}
+		if strings.Contains(r.Summary, c.Token) {
+			t.Errorf("a token in the summary was kept")
+		}
+		for _, cm := range w.commentsOn(key) {
+			if strings.Contains(cm.Body, c.Token) {
+				t.Errorf("a token was posted in the reply")
+			}
 		}
 	})
 }
