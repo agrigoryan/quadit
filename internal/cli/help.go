@@ -194,8 +194,10 @@ Your work
   - Keep the task current: quadit update KEY status="In Progress" when you start.
 
 What you write
-  - Your last message is posted for you on the task, as your reply to the person the run is for.
-    Do not post it as a comment yourself; once posted it is not edited (comment again instead).
+  - When the run ends done, your last message is posted for you on the task, as your reply to the
+    person the run is for. It is not posted when the run failed or was stopped, when it is empty,
+    or when that person may no longer comment on the task (its summary keeps it then). Do not post
+    it as a comment yourself; once posted it is not edited (comment again instead).
   - A result with evidence: quadit result KEY "what was done" checked="what you ran or looked at"
     not_verified="what you could not check" [file=PATH ...]. Say only what you confirmed.
   - A comment only when it matters to a person now: quadit comment KEY "…" [file=PATH ...].
@@ -207,7 +209,9 @@ When only a person can decide
   - quadit ask KEY "question" option="A" option="B" recommended=1 why="…" (a file= after an option
     belongs to it), or quadit approval KEY "…" for a yes or no. Either goes to the person the run
     is for unless ask=@WHO names another. Ask every open question at once, one decision each,
-    then end your turn: the answer starts you again, in this same session.
+    then end your turn: the answer starts you again, in this same session when this computer,
+    folder and program can go on in it; else in a fresh one, and your prompt says so. A run that
+    stopped at a usage limit or a sign-in goes on the same way.
   - Never wait in a loop, and never use your program's own question tool.
   - An answer that does not settle it: quadit unclear DECISION_ID "what is unclear", and end your turn.
 
