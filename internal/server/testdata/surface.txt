@@ -139,73 +139,123 @@ api PUT /api/v1/w/{workspace}/runner
 api PUT /api/v1/w/{workspace}/runner/folders/{project}
 change agent.create
 change agent.create arg avatar
+change agent.create arg avatar optional
 change agent.create arg description
+change agent.create arg description optional
 change agent.create arg effort
+change agent.create arg effort optional
 change agent.create arg handle
+change agent.create arg handle optional
 change agent.create arg handoff_limit
+change agent.create arg handoff_limit optional
 change agent.create arg id
+change agent.create arg id optional
 change agent.create arg instructions
+change agent.create arg instructions optional
 change agent.create arg model
+change agent.create arg model optional
 change agent.create arg name
 change agent.create arg program
 change agent.create arg role
+change agent.create arg role optional
 change agent.create arg scope
+change agent.create arg scope optional
 change agent.update
 change agent.update arg avatar
+change agent.update arg avatar optional
 change agent.update arg description
+change agent.update arg description optional
 change agent.update arg effort
+change agent.update arg effort optional
 change agent.update arg handoff_limit
+change agent.update arg handoff_limit optional
 change agent.update arg id
 change agent.update arg instructions
+change agent.update arg instructions optional
 change agent.update arg model
+change agent.update arg model optional
 change agent.update arg name
+change agent.update arg name optional
 change agent.update arg program
+change agent.update arg program optional
 change agent.update arg scope
+change agent.update arg scope optional
 change attachment.add
 change attachment.add arg caption
+change attachment.add arg caption optional
 change attachment.add arg comment
+change attachment.add arg comment optional
 change attachment.add arg decision
+change attachment.add arg decision optional
 change attachment.add arg doc
+change attachment.add arg doc optional
 change attachment.add arg file
 change attachment.add arg id
+change attachment.add arg id optional
 change attachment.add arg option
+change attachment.add arg option optional
 change attachment.add arg role
+change attachment.add arg role optional
 change attachment.add arg task
+change attachment.add arg task optional
 change attachment.remove
 change attachment.remove arg id
 change attachment.restore
 change attachment.restore arg id
 change comment.create
 change comment.create arg attachments
+change comment.create arg attachments optional
 change comment.create arg block
+change comment.create arg block optional
 change comment.create arg body
 change comment.create arg decision
+change comment.create arg decision optional
 change comment.create arg doc
+change comment.create arg doc optional
 change comment.create arg end
+change comment.create arg end optional
 change comment.create arg end_block
+change comment.create arg end_block optional
 change comment.create arg epic
+change comment.create arg epic optional
 change comment.create arg evidence
+change comment.create arg evidence optional
 change comment.create arg id
+change comment.create arg id optional
 change comment.create arg kind
+change comment.create arg kind optional
 change comment.create arg occurrence
+change comment.create arg occurrence optional
 change comment.create arg option
+change comment.create arg option optional
 change comment.create arg parent
+change comment.create arg parent optional
 change comment.create arg quote
+change comment.create arg quote optional
 change comment.create arg session
+change comment.create arg session optional
 change comment.create arg start
+change comment.create arg start optional
 change comment.create arg task
+change comment.create arg task optional
 change comment.create arg waiting_on
+change comment.create arg waiting_on optional
 change comment.create arg waiting_on_note
+change comment.create arg waiting_on_note optional
 change comment.delete
 change comment.delete arg id
 change comment.update
 change comment.update arg body
+change comment.update arg body optional
 change comment.update arg id
 change comment.update arg resolved
+change comment.update arg resolved optional
 change cycle.create
 change cycle.create arg ends_on
 change cycle.create arg id
+change cycle.create arg id optional
 change cycle.create arg name
+change cycle.create arg name optional
 change cycle.create arg project
 change cycle.create arg starts_on
 change cycle.delete
@@ -214,47 +264,75 @@ change cycle.restore
 change cycle.restore arg id
 change cycle.update
 change cycle.update arg ends_on
+change cycle.update arg ends_on optional
 change cycle.update arg id
 change cycle.update arg name
+change cycle.update arg name optional
 change cycle.update arg starts_on
+change cycle.update arg starts_on optional
 change dbview.create
 change dbview.create arg config
+change dbview.create arg config optional
 change dbview.create arg database
+change dbview.create arg database optional
 change dbview.create arg id
+change dbview.create arg id optional
 change dbview.create arg name
+change dbview.create arg name optional
 change dbview.create arg rank
+change dbview.create arg rank optional
 change dbview.create arg type
+change dbview.create arg type optional
 change dbview.delete
 change dbview.delete arg id
 change dbview.update
 change dbview.update arg config
+change dbview.update arg config optional
 change dbview.update arg database
+change dbview.update arg database optional
 change dbview.update arg id
+change dbview.update arg id optional
 change dbview.update arg name
+change dbview.update arg name optional
 change dbview.update arg rank
+change dbview.update arg rank optional
 change dbview.update arg type
+change dbview.update arg type optional
 change decision.close
 change decision.close arg id
 change decision.close arg note
+change decision.close arg note optional
 change decision.delete
 change decision.delete arg id
 change decision.open
 change decision.open arg action
+change decision.open arg action optional
 change decision.open arg args
+change decision.open arg args optional
 change decision.open arg ask
+change decision.open arg ask optional
 change decision.open arg details
+change decision.open arg details optional
 change decision.open arg id
+change decision.open arg id optional
 change decision.open arg kind
+change decision.open arg kind optional
 change decision.open arg options
+change decision.open arg options optional
 change decision.open arg question
 change decision.open arg recommendation
+change decision.open arg recommendation optional
 change decision.open arg recommended
+change decision.open arg recommended optional
 change decision.open arg task
 change decision.pick
 change decision.pick arg id
 change decision.pick arg note
+change decision.pick arg note optional
 change decision.pick arg option
+change decision.pick arg option optional
 change decision.pick arg outcome
+change decision.pick arg outcome optional
 change decision.restore
 change decision.restore arg id
 change decision.unclear
@@ -262,25 +340,43 @@ change decision.unclear arg id
 change decision.unclear arg note
 change decision.update
 change decision.update arg details
+change decision.update arg details optional
 change decision.update arg id
 change decision.update arg question
+change decision.update arg question optional
 change decision.update arg recommendation
+change decision.update arg recommendation optional
 change decision.update arg recommended
+change decision.update arg recommended optional
 change doc.create
 change doc.create arg blocks
+change doc.create arg blocks optional
 change doc.create arg generated
+change doc.create arg generated optional
 change doc.create arg icon
+change doc.create arg icon optional
 change doc.create arg id
+change doc.create arg id optional
 change doc.create arg kind
+change doc.create arg kind optional
 change doc.create arg markdown
+change doc.create arg markdown optional
 change doc.create arg memory_of
+change doc.create arg memory_of optional
 change doc.create arg parent
+change doc.create arg parent optional
 change doc.create arg private
+change doc.create arg private optional
 change doc.create arg project
+change doc.create arg project optional
 change doc.create arg props
+change doc.create arg props optional
 change doc.create arg rank
+change doc.create arg rank optional
 change doc.create arg shared_with
+change doc.create arg shared_with optional
 change doc.create arg title
+change doc.create arg title optional
 change doc.delete
 change doc.delete arg id
 change doc.edit
@@ -294,25 +390,39 @@ change doc.revert arg version
 change doc.snapshot
 change doc.snapshot arg doc
 change doc.snapshot arg label
+change doc.snapshot arg label optional
 change doc.update
 change doc.update arg archived
+change doc.update arg archived optional
 change doc.update arg cover
+change doc.update arg cover optional
 change doc.update arg icon
+change doc.update arg icon optional
 change doc.update arg id
 change doc.update arg parent
+change doc.update arg parent optional
 change doc.update arg private
+change doc.update arg private optional
 change doc.update arg project
+change doc.update arg project optional
 change doc.update arg props
+change doc.update arg props optional
 change doc.update arg rank
+change doc.update arg rank optional
 change doc.update arg shared_with
+change doc.update arg shared_with optional
 change doc.update arg title
+change doc.update arg title optional
 change doc.write
 change doc.write arg doc
 change doc.write arg markdown
+change doc.write arg markdown optional
 change doc.write arg mode
+change doc.write arg mode optional
 change emoji.create
 change emoji.create arg file
 change emoji.create arg id
+change emoji.create arg id optional
 change emoji.create arg name
 change emoji.delete
 change emoji.delete arg id
@@ -320,319 +430,532 @@ change emoji.restore
 change emoji.restore arg id
 change epic.create
 change epic.create arg color
+change epic.create arg color optional
 change epic.create arg description
+change epic.create arg description optional
 change epic.create arg icon
+change epic.create arg icon optional
 change epic.create arg id
+change epic.create arg id optional
 change epic.create arg lead
+change epic.create arg lead optional
 change epic.create arg name
 change epic.create arg priority
+change epic.create arg priority optional
 change epic.create arg project
 change epic.create arg rank
+change epic.create arg rank optional
 change epic.create arg start_on
+change epic.create arg start_on optional
 change epic.create arg state
+change epic.create arg state optional
 change epic.create arg target_on
+change epic.create arg target_on optional
 change epic.delete
 change epic.delete arg id
 change epic.restore
 change epic.restore arg id
 change epic.update
 change epic.update arg color
+change epic.update arg color optional
 change epic.update arg description
+change epic.update arg description optional
 change epic.update arg icon
+change epic.update arg icon optional
 change epic.update arg id
 change epic.update arg lead
+change epic.update arg lead optional
 change epic.update arg name
+change epic.update arg name optional
 change epic.update arg priority
+change epic.update arg priority optional
 change epic.update arg rank
+change epic.update arg rank optional
 change epic.update arg start_on
+change epic.update arg start_on optional
 change epic.update arg state
+change epic.update arg state optional
 change epic.update arg target_on
+change epic.update arg target_on optional
 change integration.create
 change integration.create arg active
+change integration.create arg active optional
 change integration.create arg config
+change integration.create arg config optional
 change integration.create arg id
+change integration.create arg id optional
 change integration.create arg kind
+change integration.create arg kind optional
 change integration.create arg name
+change integration.create arg name optional
 change integration.create arg project
+change integration.create arg project optional
 change integration.create arg secret
+change integration.create arg secret optional
 change integration.delete
 change integration.delete arg id
 change integration.update
 change integration.update arg active
+change integration.update arg active optional
 change integration.update arg config
+change integration.update arg config optional
 change integration.update arg id
+change integration.update arg id optional
 change integration.update arg kind
+change integration.update arg kind optional
 change integration.update arg name
+change integration.update arg name optional
 change integration.update arg project
+change integration.update arg project optional
 change integration.update arg secret
+change integration.update arg secret optional
 change label.create
 change label.create arg color
+change label.create arg color optional
 change label.create arg description
+change label.create arg description optional
 change label.create arg id
+change label.create arg id optional
 change label.create arg name
 change label.create arg project
+change label.create arg project optional
 change label.delete
 change label.delete arg id
 change label.update
 change label.update arg color
+change label.update arg color optional
 change label.update arg description
+change label.update arg description optional
 change label.update arg id
 change label.update arg name
+change label.update arg name optional
 change link.remove
 change link.remove arg id
 change link.set
 change link.set arg checks
+change link.set arg checks optional
 change link.set arg data
+change link.set arg data optional
 change link.set arg epic
+change link.set arg epic optional
 change link.set arg id
+change link.set arg id optional
 change link.set arg kind
 change link.set arg ref
+change link.set arg ref optional
 change link.set arg repo
+change link.set arg repo optional
 change link.set arg state
+change link.set arg state optional
 change link.set arg task
+change link.set arg task optional
 change link.set arg title
+change link.set arg title optional
 change link.set arg url
+change link.set arg url optional
 change member.add
 change member.add arg handle
+change member.add arg handle optional
 change member.add arg role
+change member.add arg role optional
 change member.add arg scope
+change member.add arg scope optional
 change member.add arg title
+change member.add arg title optional
 change member.add arg user
 change member.remove
 change member.remove arg id
 change member.update
 change member.update arg handle
+change member.update arg handle optional
 change member.update arg id
 change member.update arg role
+change member.update arg role optional
 change member.update arg scope
+change member.update arg scope optional
 change member.update arg suspended
+change member.update arg suspended optional
 change member.update arg title
+change member.update arg title optional
 change milestone.create
 change milestone.create arg description
+change milestone.create arg description optional
 change milestone.create arg epic
 change milestone.create arg id
+change milestone.create arg id optional
 change milestone.create arg name
 change milestone.create arg rank
+change milestone.create arg rank optional
 change milestone.create arg target_on
+change milestone.create arg target_on optional
 change milestone.delete
 change milestone.delete arg id
 change milestone.restore
 change milestone.restore arg id
 change milestone.update
 change milestone.update arg description
+change milestone.update arg description optional
 change milestone.update arg id
 change milestone.update arg name
+change milestone.update arg name optional
 change milestone.update arg rank
+change milestone.update arg rank optional
 change milestone.update arg target_on
+change milestone.update arg target_on optional
 change notification.read
 change notification.read arg addressed
+change notification.read arg addressed optional
 change notification.read arg all
+change notification.read arg all optional
 change notification.read arg archive
+change notification.read arg archive optional
 change notification.read arg ids
+change notification.read arg ids optional
 change notification.read arg task
+change notification.read arg task optional
 change notification.read arg unarchive
+change notification.read arg unarchive optional
 change notification.read arg unread
+change notification.read arg unread optional
 change notification.read arg up_to
+change notification.read arg up_to optional
 change notify
 change notify arg message
 change notify arg task
+change notify arg task optional
 change notify arg user
 change preference.create
 change preference.create arg body
 change preference.create arg decision
+change preference.create arg decision optional
 change preference.create arg id
+change preference.create arg id optional
 change preference.create arg labels
+change preference.create arg labels optional
 change preference.create arg project
+change preference.create arg project optional
 change preference.delete
 change preference.delete arg id
 change preference.update
 change preference.update arg body
+change preference.update arg body optional
 change preference.update arg id
 change preference.update arg retired
+change preference.update arg retired optional
 change project.create
 change project.create arg color
+change project.create arg color optional
 change project.create arg description
+change project.create arg description optional
 change project.create arg icon
+change project.create arg icon optional
 change project.create arg id
+change project.create arg id optional
 change project.create arg key
 change project.create arg lead
+change project.create arg lead optional
 change project.create arg name
 change project.create arg settings
+change project.create arg settings optional
 change project.delete
 change project.delete arg id
 change project.update
 change project.update arg archived
+change project.update arg archived optional
 change project.update arg color
+change project.update arg color optional
 change project.update arg description
+change project.update arg description optional
 change project.update arg icon
+change project.update arg icon optional
 change project.update arg id
 change project.update arg key
+change project.update arg key optional
 change project.update arg lead
+change project.update arg lead optional
 change project.update arg name
+change project.update arg name optional
 change project.update arg rank
+change project.update arg rank optional
 change project.update arg settings
+change project.update arg settings optional
 change property.create
 change property.create arg config
+change property.create arg config optional
 change property.create arg database
+change property.create arg database optional
 change property.create arg id
+change property.create arg id optional
 change property.create arg name
+change property.create arg name optional
 change property.create arg rank
+change property.create arg rank optional
 change property.create arg rename_option
+change property.create arg rename_option optional
 change property.create arg type
+change property.create arg type optional
 change property.delete
 change property.delete arg id
 change property.update
 change property.update arg config
+change property.update arg config optional
 change property.update arg database
+change property.update arg database optional
 change property.update arg id
+change property.update arg id optional
 change property.update arg name
+change property.update arg name optional
 change property.update arg rank
+change property.update arg rank optional
 change property.update arg rename_option
+change property.update arg rename_option optional
 change property.update arg type
+change property.update arg type optional
 change relation.add
 change relation.add arg id
+change relation.add arg id optional
 change relation.add arg other
 change relation.add arg task
 change relation.add arg type
+change relation.add arg type optional
 change relation.remove
 change relation.remove arg id
 change resource.acquire
 change resource.acquire arg id
+change resource.acquire arg id optional
 change resource.acquire arg minutes
+change resource.acquire arg minutes optional
 change resource.acquire arg note
+change resource.acquire arg note optional
 change resource.acquire arg resource
 change resource.acquire arg task
+change resource.acquire arg task optional
 change resource.create
 change resource.create arg description
+change resource.create arg description optional
 change resource.create arg id
+change resource.create arg id optional
 change resource.create arg name
 change resource.delete
 change resource.delete arg id
 change resource.release
 change resource.release arg resource
 change resource.release arg user
+change resource.release arg user optional
 change rule.create
 change rule.create arg action
+change rule.create arg action optional
 change rule.create arg active
+change rule.create arg active optional
 change rule.create arg id
+change rule.create arg id optional
 change rule.create arg match
+change rule.create arg match optional
 change rule.create arg name
+change rule.create arg name optional
 change rule.delete
 change rule.delete arg id
 change rule.update
 change rule.update arg action
+change rule.update arg action optional
 change rule.update arg active
+change rule.update arg active optional
 change rule.update arg id
+change rule.update arg id optional
 change rule.update arg match
+change rule.update arg match optional
 change rule.update arg name
+change rule.update arg name optional
 change samples.add
 change samples.add arg agent
+change samples.add arg agent optional
 change samples.remove
 change secret.delete
 change secret.delete arg id
 change secret.send
 change secret.send arg body
+change secret.send arg body optional
 change secret.send arg body_base64
+change secret.send arg body_base64 optional
 change secret.send arg headers
+change secret.send arg headers optional
 change secret.send arg method
+change secret.send arg method optional
 change secret.send arg name
 change secret.send arg url
+change secret.send arg url optional
 change secret.set
 change secret.set arg agents
+change secret.set arg agents optional
 change secret.set arg description
+change secret.set arg description optional
 change secret.set arg env
+change secret.set arg env optional
 change secret.set arg hosts
+change secret.set arg hosts optional
 change secret.set arg id
+change secret.set arg id optional
 change secret.set arg name
 change secret.set arg value
+change secret.set arg value optional
 change session.start
 change session.start arg folder
+change session.start arg folder optional
 change session.start arg id
+change session.start arg id optional
 change session.start arg instructions
+change session.start arg instructions optional
 change session.start arg item_seq
+change session.start arg item_seq optional
 change session.start arg machine_id
+change session.start arg machine_id optional
 change session.start arg machine_name
+change session.start arg machine_name optional
 change session.start arg program
+change session.start arg program optional
 change session.start arg program_session
+change session.start arg program_session optional
 change session.start arg reason
+change session.start arg reason optional
 change session.start arg state
+change session.start arg state optional
 change session.start arg task
+change session.start arg task optional
 change session.start arg title
+change session.start arg title optional
 change session.stop
 change session.stop arg id
 change session.update
 change session.update arg add_links
+change session.update arg add_links optional
 change session.update arg add_steps
+change session.update arg add_steps optional
 change session.update arg fresh
+change session.update arg fresh optional
 change session.update arg id
 change session.update arg items_through
+change session.update arg items_through optional
 change session.update arg program_session
+change session.update arg program_session optional
 change session.update arg reason
+change session.update arg reason optional
 change session.update arg resets_at
+change session.update arg resets_at optional
 change session.update arg state
+change session.update arg state optional
 change session.update arg summary
+change session.update arg summary optional
 change session.update arg title
+change session.update arg title optional
 change source.create
 change source.create arg authority
+change source.create arg authority optional
 change source.create arg branch
+change source.create arg branch optional
 change source.create arg id
+change source.create arg id optional
 change source.create arg repo
+change source.create arg repo optional
 change source.create arg root
+change source.create arg root optional
 change source.create arg subdir
+change source.create arg subdir optional
 change source.create arg title
+change source.create arg title optional
 change source.create arg write_mode
+change source.create arg write_mode optional
 change source.delete
 change source.delete arg id
 change source.update
 change source.update arg authority
+change source.update arg authority optional
 change source.update arg branch
+change source.update arg branch optional
 change source.update arg id
+change source.update arg id optional
 change source.update arg repo
+change source.update arg repo optional
 change source.update arg root
+change source.update arg root optional
 change source.update arg subdir
+change source.update arg subdir optional
 change source.update arg title
+change source.update arg title optional
 change source.update arg write_mode
+change source.update arg write_mode optional
 change status.create
 change status.create arg category
 change status.create arg color
+change status.create arg color optional
 change status.create arg id
+change status.create arg id optional
 change status.create arg name
 change status.create arg project
 change status.create arg rank
+change status.create arg rank optional
 change status.delete
 change status.delete arg id
 change status.delete arg move_to
+change status.delete arg move_to optional
 change status.update
 change status.update arg category
+change status.update arg category optional
 change status.update arg color
+change status.update arg color optional
 change status.update arg id
 change status.update arg is_default
+change status.update arg is_default optional
 change status.update arg name
+change status.update arg name optional
 change status.update arg rank
+change status.update arg rank optional
 change task.create
 change task.create arg assignee
+change task.create arg assignee optional
 change task.create arg attachments
+change task.create arg attachments optional
 change task.create arg cycle
+change task.create arg cycle optional
 change task.create arg description
+change task.create arg description optional
 change task.create arg due_on
+change task.create arg due_on optional
 change task.create arg epic
+change task.create arg epic optional
 change task.create arg estimate
+change task.create arg estimate optional
 change task.create arg handoff_limit
+change task.create arg handoff_limit optional
 change task.create arg id
+change task.create arg id optional
 change task.create arg keep_estimate
+change task.create arg keep_estimate optional
 change task.create arg labels
+change task.create arg labels optional
 change task.create arg links
+change task.create arg links optional
 change task.create arg milestone
+change task.create arg milestone optional
 change task.create arg number
+change task.create arg number optional
 change task.create arg parent
+change task.create arg parent optional
 change task.create arg priority
+change task.create arg priority optional
 change task.create arg project
+change task.create arg project optional
 change task.create arg rank
+change task.create arg rank optional
 change task.create arg status
+change task.create arg status optional
 change task.create arg template
+change task.create arg template optional
 change task.create arg title
+change task.create arg title optional
 change task.create arg waiting_on
+change task.create arg waiting_on optional
 change task.create arg waiting_on_note
+change task.create arg waiting_on_note optional
 change task.delete
 change task.delete arg id
 change task.move
@@ -645,97 +968,164 @@ change task.restore arg id
 change task.take
 change task.take arg id
 change task.take arg minutes
+change task.take arg minutes optional
 change task.update
 change task.update arg add_labels
+change task.update arg add_labels optional
 change task.update arg archived
+change task.update arg archived optional
 change task.update arg assignee
+change task.update arg assignee optional
 change task.update arg base_seq
+change task.update arg base_seq optional
 change task.update arg cycle
+change task.update arg cycle optional
 change task.update arg description
+change task.update arg description optional
 change task.update arg due_on
+change task.update arg due_on optional
 change task.update arg epic
+change task.update arg epic optional
 change task.update arg estimate
+change task.update arg estimate optional
 change task.update arg handoff_limit
+change task.update arg handoff_limit optional
 change task.update arg id
 change task.update arg labels
+change task.update arg labels optional
 change task.update arg milestone
+change task.update arg milestone optional
 change task.update arg parent
+change task.update arg parent optional
 change task.update arg priority
+change task.update arg priority optional
 change task.update arg rank
+change task.update arg rank optional
 change task.update arg remove_labels
+change task.update arg remove_labels optional
 change task.update arg status
+change task.update arg status optional
 change task.update arg title
+change task.update arg title optional
 change task.update arg waiting_on
+change task.update arg waiting_on optional
 change task.update arg waiting_on_note
+change task.update arg waiting_on_note optional
 change template.create
 change template.create arg description
+change template.create arg description optional
 change template.create arg id
+change template.create arg id optional
 change template.create arg name
 change template.create arg preset
+change template.create arg preset optional
 change template.create arg project
+change template.create arg project optional
 change template.create arg title
+change template.create arg title optional
 change template.delete
 change template.delete arg id
 change template.update
 change template.update arg description
+change template.update arg description optional
 change template.update arg id
 change template.update arg name
+change template.update arg name optional
 change template.update arg preset
+change template.update arg preset optional
 change template.update arg title
+change template.update arg title optional
 change view.create
 change view.create arg description
+change view.create arg description optional
 change view.create arg display
+change view.create arg display optional
 change view.create arg icon
+change view.create arg icon optional
 change view.create arg id
+change view.create arg id optional
 change view.create arg layout
+change view.create arg layout optional
 change view.create arg name
 change view.create arg project
+change view.create arg project optional
 change view.create arg query
+change view.create arg query optional
 change view.create arg rank
+change view.create arg rank optional
 change view.create arg shared
+change view.create arg shared optional
 change view.delete
 change view.delete arg id
 change view.update
 change view.update arg description
+change view.update arg description optional
 change view.update arg display
+change view.update arg display optional
 change view.update arg icon
+change view.update arg icon optional
 change view.update arg id
 change view.update arg layout
+change view.update arg layout optional
 change view.update arg name
+change view.update arg name optional
 change view.update arg query
+change view.update arg query optional
 change view.update arg rank
+change view.update arg rank optional
 change view.update arg shared
+change view.update arg shared optional
 change watch.set
 change watch.set arg subject
 change watch.set arg type
+change watch.set arg type optional
 change watch.set arg user
+change watch.set arg user optional
 change watch.set arg watching
+change watch.set arg watching optional
 change webhook.create
 change webhook.create arg active
+change webhook.create arg active optional
 change webhook.create arg event_types
+change webhook.create arg event_types optional
 change webhook.create arg for
+change webhook.create arg for optional
 change webhook.create arg id
+change webhook.create arg id optional
 change webhook.create arg name
+change webhook.create arg name optional
 change webhook.create arg project
+change webhook.create arg project optional
 change webhook.create arg secret
+change webhook.create arg secret optional
 change webhook.create arg url
 change webhook.delete
 change webhook.delete arg id
 change webhook.update
 change webhook.update arg active
+change webhook.update arg active optional
 change webhook.update arg event_types
+change webhook.update arg event_types optional
 change webhook.update arg for
+change webhook.update arg for optional
 change webhook.update arg id
 change webhook.update arg name
+change webhook.update arg name optional
 change webhook.update arg project
+change webhook.update arg project optional
 change webhook.update arg secret
+change webhook.update arg secret optional
 change webhook.update arg url
+change webhook.update arg url optional
 change workspace.delete
 change workspace.delete arg confirm
 change workspace.update
 change workspace.update arg icon
+change workspace.update arg icon optional
 change workspace.update arg name
+change workspace.update arg name optional
 change workspace.update arg settings
+change workspace.update arg settings optional
 cli ack
 cli agents
 cli approval

@@ -439,14 +439,23 @@ func TestRestoreAFile(t *testing.T) {
 // has fails the test. Something new is added to the file by running the
 // test with QUADIT_UPDATE_SURFACE=1, which never removes a line: taking one
 // out is a breaking change, made by hand together with a new major version
-// of engine.Surface.
+// of engine.Surface. A change's argument that may be left out is written
+// "optional" too, so one made required loses its line; and an argument
+// added to a change already there must be optional, or calls that worked
+// before are refused.
 func TestSurfaceOnlyGrows(t *testing.T) {
 	t.Parallel()
-	var now []string
+	var now, newArgs []string
+	optional := map[string]bool{}
 	for _, ci := range engine.Catalog() {
 		now = append(now, "change "+ci.Type)
 		for _, a := range ci.Args {
-			now = append(now, "change "+ci.Type+" arg "+a.Name)
+			line := "change " + ci.Type + " arg " + a.Name
+			now = append(now, line)
+			if !a.Required {
+				now = append(now, line+" optional")
+				optional[line] = true
+			}
 		}
 	}
 	s := newSite(t, testdb.SQLite(t))
@@ -534,6 +543,13 @@ func TestSurfaceOnlyGrows(t *testing.T) {
 		if !known[l] {
 			added = append(added, l)
 		}
+		if change, _, isArg := strings.Cut(l, " arg "); isArg && !strings.HasSuffix(l, " optional") &&
+			!known[l] && known[change] && !optional[l] {
+			newArgs = append(newArgs, l)
+		}
+	}
+	if len(newArgs) > 0 {
+		t.Fatalf("%d arguments added to changes agents already call are required, so the calls they make now are refused:\n  %s\nMake them optional, or make it a new major version on purpose.", len(newArgs), strings.Join(newArgs, "\n  "))
 	}
 	if len(added) == 0 {
 		return
