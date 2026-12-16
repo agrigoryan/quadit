@@ -429,8 +429,11 @@ func (im *Import) take(table string, rows []map[string]any) ([]map[string]any, e
 	rule, ruled := rules[table]
 	switch {
 	case slices.Contains(notCarried, table):
+		// Counted when of what comes: a workspace that comes, or the
+		// install and someone who comes.
 		for _, row := range rows {
-			if ws := str(row, "workspace_id"); ws == "" || im.chosen[ws] != "" {
+			ws, user := str(row, "workspace_id"), str(row, "user_id")
+			if ws != "" && im.chosen[ws] != "" || ws == "" && (user == "" || im.people[user]) {
 				im.report.NotCarried[table]++
 			}
 		}
@@ -452,6 +455,9 @@ func (im *Import) take(table string, rows []map[string]any) ([]map[string]any, e
 			if err := im.withinSequence(table, ws, row); err != nil {
 				return nil, err
 			}
+		}
+		if table == "files" && str(row, "state") != core.FileReady {
+			im.report.UploadsRestart++ // the archive sets it back to its start
 		}
 		kept = append(kept, row)
 		where := ""

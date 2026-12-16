@@ -1270,3 +1270,45 @@ func TestThePeopleAreCountedByWhatEachHas(t *testing.T) {
 		t.Errorf("Ada turned off, the report:\n%s", r)
 	}
 }
+
+// TestTheReportAccountsForWhatChanged: the report names the people who do
+// not come, counts the recovery codes and vault secrets left out and the
+// sessions only of those who come, and names the leases let go of and
+// counts the uploads set back to their start.
+func TestTheReportAccountsForWhatChanged(t *testing.T) {
+	archive, _ := oldArchive(t)
+	ada := rowOf(t, archive, "users", "email", "ada@example.com")["id"]
+	archive = edited(t, archive, map[string]func([]M) []M{
+		"tasks": func(rows []M) []M {
+			for _, row := range rows {
+				if row["key"] == "GS-1" {
+					row["lease_holder_id"], row["lease_until"] = ada, float64(9e12)
+				}
+			}
+			return rows
+		},
+		"files": func(rows []M) []M {
+			rows[0]["state"], rows[0]["received"] = "uploading", float64(10)
+			return rows
+		},
+	})
+	im, err := importold.Read(bytes.NewReader(archive), otherSecret(t), []string{"games"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := im.Report()
+	if !slices.Equal(r.PeopleLeft, []string{"Cy (cy@example.com)"}) || r.NotCarried["users"] != 1 {
+		t.Errorf("people left: %v, %d", r.PeopleLeft, r.NotCarried["users"])
+	}
+	if r.NotCarried["recovery_codes"] != 10 || r.NotCarried["secrets"] != 1 || r.NotCarried["sessions"] != 3 {
+		t.Errorf("not carried: %v", r.NotCarried)
+	}
+	if !slices.Equal(r.LeasesLetGo, []string{"GS-1", "SVA-1"}) || r.UploadsRestart != 1 {
+		t.Errorf("leases %v, uploads %d", r.LeasesLetGo, r.UploadsRestart)
+	}
+	for _, want := range []string{"do not come: Cy (cy@example.com)", "lease come let go of: GS-1, SVA-1", "set back to their start: 1", "recovery_codes 10"} {
+		if !strings.Contains(r.String(), want) {
+			t.Errorf("the report does not say %q:\n%s", want, r)
+		}
+	}
+}

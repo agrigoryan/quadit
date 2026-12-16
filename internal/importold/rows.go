@@ -34,11 +34,16 @@ func workspaceRow(im *Import, row map[string]any) bool {
 func userRow(im *Import, row map[string]any) bool {
 	id := str(row, "id")
 	if !im.people[id] {
+		im.report.NotCarried["users"]++
+		if str(row, "kind") == core.KindPerson && row["deleted_at"] == nil {
+			im.report.PeopleLeft = append(im.report.PeopleLeft, im.who[id])
+		}
 		return false
 	}
 	delete(row, "responsible_id")
-	if !im.people[str(row, "created_by")] {
+	if by := str(row, "created_by"); by != "" && !im.people[by] {
 		delete(row, "created_by") // the one who made them does not come
+		im.report.MakerLeft++
 	}
 	if im.historyOnly[id] {
 		// No longer a member of what comes: they come for what they did
@@ -111,9 +116,12 @@ func taskRow(im *Import, row map[string]any) bool {
 	if !im.inChosen(row) {
 		return false
 	}
+	id := str(row, "id")
+	if str(row, "lease_holder_id") != "" {
+		im.report.LeasesLetGo = append(im.report.LeasesLetGo, im.taskKeys[id])
+	}
 	delete(row, "lease_holder_id")
 	delete(row, "lease_until")
-	id := str(row, "id")
 	if im.clearWait[id] {
 		im.report.WaitsCleared = append(im.report.WaitsCleared, fmt.Sprintf("%s (waited on %s: %q)", im.taskKeys[id], im.handle(str(row, "waiting_on_id")), str(row, "waiting_on_note")))
 		delete(row, "waiting_on_id")
@@ -214,7 +222,14 @@ func passkeyRow(im *Import, row map[string]any) bool {
 // recoveryCodeRow: recovery codes come with a two-step sign-in that comes.
 func recoveryCodeRow(im *Import, row map[string]any) bool {
 	id := str(row, "user_id")
-	return im.people[id] && !im.historyOnly[id] && !im.withoutSecondStep[id]
+	if !im.people[id] {
+		return false
+	}
+	if im.historyOnly[id] || im.withoutSecondStep[id] {
+		im.report.NotCarried["recovery_codes"]++
+		return false
+	}
+	return true
 }
 
 // auditRow: the record of the install comes when the whole of it does.
@@ -238,6 +253,7 @@ func settingRow(im *Import, row map[string]any) bool {
 	}
 	if name == localOwner {
 		if owner, _ := row["value"].(string); !im.people[owner] {
+			im.report.NotCarried["settings"]++
 			return false // the app's owner does not come: the setting names no one
 		}
 	}
@@ -286,6 +302,7 @@ func settingRow(im *Import, row map[string]any) bool {
 				}
 				row["value"] = sealed
 			default:
+				im.report.NotCarried["settings"]++
 				im.report.LeftOut = append(im.report.LeftOut, fmt.Sprintf("the setting %s", name))
 				return false
 			}
@@ -378,6 +395,7 @@ func secretRow(im *Import, row map[string]any) bool {
 		return false
 	}
 	if str(row, "value") != "" && !im.opens(row["value"]) {
+		im.report.NotCarried["secrets"]++
 		im.report.LeftOut = append(im.report.LeftOut, fmt.Sprintf("the vault secret %s in %s", str(row, "name"), im.chosen[str(row, "workspace_id")]))
 		return false
 	}

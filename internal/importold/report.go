@@ -27,8 +27,21 @@ type Report struct {
 	Rows map[string]map[string]int
 	// StoredFiles are the stored files that come, by workspace slug.
 	StoredFiles map[string]int
-	// NotCarried are the rows that do not come, by table.
+	// NotCarried are the rows of what comes that do not come, by table:
+	// the tables not carried, and the rows named below (people of no
+	// workspace that comes, recovery codes and vault secrets left out,
+	// settings that do not come).
 	NotCarried map[string]int
+	// PeopleLeft are the people who do not come, in no workspace that does.
+	PeopleLeft []string
+	// MakerLeft is how many people and agents come without who made them,
+	// who does not come.
+	MakerLeft int
+	// LeasesLetGo are the tasks whose lease comes let go of.
+	LeasesLetGo []string
+	// UploadsRestart is how many uploads still arriving at the backup come
+	// set back to their start.
+	UploadsRestart int
 	// What the people who come have to sign in with, whether or not it
 	// works here (that depends on this install's settings and address): a
 	// password, a passkey (some both), neither; and among them, those with
@@ -69,7 +82,7 @@ type Report struct {
 
 // finish puts the report's lists in a steady order.
 func (r *Report) finish() {
-	for _, list := range [][]string{r.HistoryOnly, r.SlugTaken, r.Agents, r.Helpers, r.HelperTasks, r.WaitsCleared, r.Approvals, r.LeftOut, r.Missing, r.Strays} {
+	for _, list := range [][]string{r.PeopleLeft, r.LeasesLetGo, r.HistoryOnly, r.SlugTaken, r.Agents, r.Helpers, r.HelperTasks, r.WaitsCleared, r.Approvals, r.LeftOut, r.Missing, r.Strays} {
 		slices.Sort(list)
 	}
 }
@@ -96,6 +109,12 @@ func (r Report) String() string {
 	if r.NoAdminSignsIn {
 		line("Warning: no administrator who comes, and is not turned off, has a password or a passkey. After the import, give one a password with \"quadit admin reset-password EMAIL\".")
 	}
+	if len(r.PeopleLeft) > 0 {
+		line("People in no workspace that comes do not come: %s.", strings.Join(r.PeopleLeft, ", "))
+	}
+	if r.MakerLeft > 0 {
+		line("People and agents whose maker does not come come with no maker: %d.", r.MakerLeft)
+	}
 	if len(r.HistoryOnly) > 0 {
 		line("No longer members of what comes, these come for what they did, unable to sign in (no password, passkey, connected account or two-step sign-in; turned off): %s.", strings.Join(r.HistoryOnly, ", "))
 	}
@@ -107,6 +126,12 @@ func (r Report) String() string {
 	}
 	if len(r.HelperTasks) > 0 {
 		line("Their open tasks come as a removal leaves them, no one's and waiting on no one: %s.", strings.Join(r.HelperTasks, ", "))
+	}
+	if len(r.LeasesLetGo) > 0 {
+		line("Tasks held under a lease come let go of: %s.", strings.Join(r.LeasesLetGo, ", "))
+	}
+	if r.UploadsRestart > 0 {
+		line("Uploads still arriving at the backup come set back to their start: %d.", r.UploadsRestart)
 	}
 	if r.ClaimsLetGo > 0 {
 		line("Claims on resources held or waiting at the backup come let go of then: %d.", r.ClaimsLetGo)
@@ -143,7 +168,7 @@ func (r Report) String() string {
 	if r.NotCarried["audit_log"] > 0 {
 		line("  (with --workspace the install's audit log stays behind: it names people and what they did that do not come)")
 	}
-	line("  (the activity history, the inbox, sign-in sessions, invitations, API tokens, and what agents listened and connected with)")
+	line("  (the activity history, the inbox, sign-in sessions, invitations, API tokens, and what agents listened and connected with; and the rows named above)")
 	line("")
 	line("Next: start the server and sign in with your old password. Agents have no program: give each one a program in Settings, Agents, and turn it on.")
 	return b.String()
