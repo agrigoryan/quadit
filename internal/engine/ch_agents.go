@@ -280,7 +280,13 @@ func agentRun(p *patch, a agentUpdateArgs, m *core.Member) error {
 	p.setText("program", a.Program, &m.Program)
 	p.setText("model", a.Model, &m.Model)
 	p.setText("effort", a.Effort, &m.Effort)
-	p.setText("instructions", a.Instructions, &m.Instructions)
+	if a.Instructions.Set && a.Instructions.V != m.Instructions {
+		// Instructions are for admins alone (core.Member): the event says
+		// they changed, and neither what they were nor what they are.
+		m.Instructions = a.Instructions.V
+		p.set["instructions"] = m.Instructions
+		p.changes["instructions"] = core.FieldChange{To: "(changed)"}
+	}
 	if a.Program.Set || a.Model.Set || a.Effort.Set || a.Instructions.Set {
 		return checkAgentRun(m.Program, m.Model, m.Effort, m.Instructions)
 	}

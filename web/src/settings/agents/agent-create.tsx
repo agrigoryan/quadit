@@ -37,6 +37,7 @@ export function CreateAgentDialog({
     if ("bad" in limits) refuse(limits.bad, t("agent.handoffLimitBad"));
     const run = runOf(draft);
     if ("bad" in run) refuse(run.bad, run.message);
+    if (!run.program) refuse("program", t("agent.programNeeded"));
     const args: Changes["agent.create"] = {
       id,
       name: draft.name.trim(),

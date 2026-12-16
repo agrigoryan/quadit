@@ -179,11 +179,13 @@ type Member struct {
 	// for an agent made before agents had one, which no run starts until an
 	// admin chooses it. Model and Effort are passed to the program as they
 	// are, "" leaving the program's own default. Instructions (Markdown)
-	// are added to the prompt of a fresh session.
+	// are added to the prompt of a fresh session; they are for admins and
+	// the computer alone, so never in the row as it is sent (JSON) nor in
+	// an event: an admin reads them with GET /agents/{id}/settings.
 	Program      string `json:"program,omitempty" db:"program"`
 	Model        string `json:"model,omitempty" db:"model"`
 	Effort       string `json:"effort,omitempty" db:"effort"`
-	Instructions string `json:"instructions,omitempty" db:"instructions"`
+	Instructions string `json:"-" db:"instructions"`
 	LastSeenAt   int64  `json:"last_seen_at,omitempty" db:"last_seen_at,null"`
 	LastAction   string `json:"last_action,omitempty" db:"last_action"`
 	CreatedAt    int64  `json:"created_at" db:"created_at"`

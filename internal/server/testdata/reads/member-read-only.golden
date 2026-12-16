@@ -29906,6 +29906,42 @@ OPS-2  [Todo]  Back up nightly  @ops
 @artist  working on SVA-1  open=1 queue=0
 @ops  working on OPS-2  open=1 queue=0
 
+=== GET /api/v1/w/games/agents/@ops/settings
+403
+{
+ "error": {
+  "code": "forbidden",
+  "message": "this needs the admin role; you are a member"
+ }
+}
+
+=== GET /api/v1/w/games/agents/@artist/settings
+403
+{
+ "error": {
+  "code": "forbidden",
+  "message": "this needs the admin role; you are a member"
+ }
+}
+
+=== GET /api/v1/w/games/agents/<@ops>/settings
+403
+{
+ "error": {
+  "code": "forbidden",
+  "message": "this needs the admin role; you are a member"
+ }
+}
+
+=== GET /api/v1/w/games/agents/@nobody/settings
+403
+{
+ "error": {
+  "code": "forbidden",
+  "message": "this needs the admin role; you are a member"
+ }
+}
+
 === GET /api/v1/w/games/files/<file notes.txt>
 200
 {

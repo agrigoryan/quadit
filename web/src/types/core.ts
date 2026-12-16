@@ -88,8 +88,6 @@ export type Member = {
   /** For an agent: passed to its program as they are; absent leaves the program's own. */
   model?: string;
   effort?: string;
-  /** For an agent: Markdown added to the prompt of a fresh session. */
-  instructions?: string;
   /** `projects`: the member sees only these (ids). `read_only`: it may look but change nothing. */
   scope?: { projects?: string[]; read_only?: boolean };
   last_action?: string;

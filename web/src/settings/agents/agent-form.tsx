@@ -28,10 +28,11 @@ export interface AgentDraft {
   /** "" for the program's own. */
   model: string;
   effort: string;
+  /** Markdown, as typed: an admin reads it with the agent's settings (useAgentSettings); "" for none. */
   instructions: string;
 }
 
-export const PROGRAMS: Program[] = ["claude", "codex"];
+const PROGRAMS: Program[] = ["claude", "codex"];
 const EFFORTS = ["low", "medium", "high"];
 /** The longest instructions the server takes, in characters; the count shows from INSTRUCTIONS_NEAR on. */
 const INSTRUCTIONS_MOST = 8000;
@@ -57,7 +58,8 @@ export const AGENT_FIELDS = [
   "instructions",
 ];
 
-export function draftOf(agent: AgentMember | undefined): AgentDraft {
+/** The draft of an agent as it is, with its instructions as its settings give them (they are in no member row). */
+export function draftOf(agent: AgentMember | undefined, instructions = ""): AgentDraft {
   return {
     name: agent?.name ?? "",
     handle: agent?.handle ?? "",
@@ -72,22 +74,39 @@ export function draftOf(agent: AgentMember | undefined): AgentDraft {
     program: agent?.program ?? "",
     model: agent?.model ?? "",
     effort: agent?.effort ?? "",
-    instructions: agent?.instructions ?? "",
+    instructions,
   };
 }
 
+/** What a computer starts an agent as, in agent.create / agent.update's words; a field left out is not changed. */
+interface RunArgs {
+  program?: Program;
+  model?: string;
+  effort?: string;
+  instructions?: string;
+}
+
 /**
- * What a computer starts the agent as, for agent.create / agent.update, or
- * the field that is wrong and what to say. Empty model, effort and
- * instructions are sent as empty: the program's own.
+ * What a computer starts the agent as, for agent.create (no `before`: every
+ * field) or agent.update (only the fields changed since `before`), or the
+ * field that is wrong and what to say. A program is needed for a new agent
+ * and for any change to how one runs; an agent from before programs keeps
+ * none while nothing of how it runs changes. Empty model, effort and
+ * instructions are the program's own. Instructions are Markdown, sent as
+ * typed.
  */
-export function runOf(
-  d: AgentDraft,
-): { program: Program; model: string; effort: string; instructions: string } | { bad: string; message: string } {
-  if (!d.program) return { bad: "program", message: t("agent.programNeeded") };
+export function runOf(d: AgentDraft, before?: AgentDraft): RunArgs | { bad: string; message: string } {
+  const model = d.model.trim();
+  const run: RunArgs = {};
+  if (!before || d.program !== before.program) run.program = d.program || undefined;
+  if (!before || model !== before.model.trim()) run.model = model;
+  if (!before || d.effort !== before.effort) run.effort = d.effort;
+  if (!before || d.instructions !== before.instructions) run.instructions = d.instructions;
+  if (!d.program && (!before || Object.keys(run).length > 0))
+    return { bad: "program", message: t("agent.programNeeded") };
   if (characters(d.instructions) > INSTRUCTIONS_MOST)
     return { bad: "instructions", message: t("agent.instructionsTooLong", { most: INSTRUCTIONS_MOST }) };
-  return { program: d.program, model: d.model.trim(), effort: d.effort, instructions: d.instructions.trim() };
+  return run;
 }
 
 /**
@@ -119,6 +138,8 @@ interface Props {
   disabled?: boolean;
   /** The agent's user id (its own, or the one it will get): its initials are tinted by it. */
   seed?: string;
+  /** Whether the instructions are shown: to admins alone, who read them with the agent's settings. */
+  instructions?: boolean;
 }
 
 export function AgentProfileFields({ draft, set, errors, creating, disabled, seed }: Props) {
@@ -192,7 +213,7 @@ export function AgentProfileFields({ draft, set, errors, creating, disabled, see
 }
 
 /** The program a computer starts for the agent, and what it is given. */
-export function AgentRunFields({ draft, set, errors, disabled }: Props) {
+export function AgentRunFields({ draft, set, errors, disabled, instructions = true }: Props) {
   const efforts = draft.effort && !EFFORTS.includes(draft.effort) ? [...EFFORTS, draft.effort] : EFFORTS;
   const count = characters(draft.instructions);
   return (
@@ -235,24 +256,26 @@ export function AgentRunFields({ draft, set, errors, disabled }: Props) {
           />
         </FormField>
       </div>
-      <FormField
-        label={t("agent.instructions")}
-        htmlFor="agent-instructions"
-        hint={
-          count >= INSTRUCTIONS_NEAR
-            ? t("agent.instructionsCount", { n: count, most: INSTRUCTIONS_MOST })
-            : t("agent.instructionsHint")
-        }
-        error={errors.fields.instructions}
-      >
-        <Textarea
-          id="agent-instructions"
-          rows={5}
-          value={draft.instructions}
-          onChange={(e) => set({ instructions: e.target.value })}
-          disabled={disabled}
-        />
-      </FormField>
+      {instructions && (
+        <FormField
+          label={t("agent.instructions")}
+          htmlFor="agent-instructions"
+          hint={
+            count >= INSTRUCTIONS_NEAR
+              ? t("agent.instructionsCount", { n: count, most: INSTRUCTIONS_MOST })
+              : t("agent.instructionsHint")
+          }
+          error={errors.fields.instructions}
+        >
+          <Textarea
+            id="agent-instructions"
+            rows={5}
+            value={draft.instructions}
+            onChange={(e) => set({ instructions: e.target.value })}
+            disabled={disabled}
+          />
+        </FormField>
+      )}
     </div>
   );
 }

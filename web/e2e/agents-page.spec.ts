@@ -86,4 +86,11 @@ test("New agent asks which program it runs as, and its settings show it", async 
   await expect(page.getByLabel("Model")).toHaveValue("gpt-5.5");
   await expect(page.getByLabel("Effort")).toHaveValue("high");
   await expect(page.getByLabel("Instructions")).toHaveValue("Review **every** change.");
+
+  // Instructions are kept as typed, and read again from the agent's settings.
+  await page.getByLabel("Instructions").fill("\t- Review **every** change.\n");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Saved")).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Instructions")).toHaveValue("\t- Review **every** change.\n");
 });

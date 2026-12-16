@@ -745,6 +745,7 @@ func (rw *richWorkspace) reads() []read {
 	add(inWS("/epics/{ref}/activity", "/epics/"+id("epic Boss fight")+"/activity", "/epics/"+id("epic Hardening")+"/activity?limit=1", "/epics/"+id("epic Scrapped")+"/activity")...)
 	add(inWS("/epics/{ref}/chart", "/epics/"+id("epic Boss fight")+"/chart", "/epics/"+id("epic Hardening")+"/chart", "/epics/"+id("project SVA")+"/chart")...)
 	add(inWS("/agents", "/agents", "/agents?format=text")...)
+	add(inWS("/agents/{id}/settings", "/agents/@ops/settings", "/agents/@artist/settings", "/agents/"+id("@ops")+"/settings", "/agents/@nobody/settings")...)
 
 	// Files, tokens, secrets and the rest.
 	for _, name := range []string{"file notes.txt", "file vault.txt", "file ring.txt", "file nights.txt", "file gone.txt", "file ops-gone.txt", "file burst.txt", "file loose.txt",

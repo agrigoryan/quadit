@@ -431,7 +431,6 @@ export interface Member {
   program?: string;
   model?: string;
   effort?: string;
-  instructions?: string;
   last_seen_at?: number;
   last_action?: string;
   created_at: number;

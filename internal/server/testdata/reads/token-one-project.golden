@@ -22778,6 +22778,56 @@ SVA-2  [Todo]  Explosion effect  @bea
 @artist  working on SVA-1  open=1 queue=0
 @ops  working  open=0 queue=0
 
+=== GET /api/v1/w/games/agents/@ops/settings
+200
+{
+ "effort": "",
+ "handle": "ops",
+ "id": "<@ops>",
+ "instructions": "",
+ "model": "",
+ "program": "claude"
+}
+
+=== GET /api/v1/w/games/agents/@artist/settings
+200
+{
+ "effort": "",
+ "handle": "artist",
+ "id": "<@artist>",
+ "instructions": "",
+ "model": "",
+ "program": "claude"
+}
+
+=== GET /api/v1/w/games/agents/<@ops>/settings
+200
+{
+ "effort": "",
+ "handle": "ops",
+ "id": "<@ops>",
+ "instructions": "",
+ "model": "",
+ "program": "claude"
+}
+
+=== GET /api/v1/w/games/agents/@nobody/settings
+404
+{
+ "error": {
+  "allowed": [
+   "@aram",
+   "@artist",
+   "@bea",
+   "@cy",
+   "@ops"
+  ],
+  "code": "not_found",
+  "field": "id",
+  "message": "member \"@nobody\" does not exist in this workspace"
+ }
+}
+
 === GET /api/v1/w/games/files/<file notes.txt>
 200
 {

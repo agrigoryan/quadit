@@ -1,10 +1,13 @@
 import type { Changes } from "@/types/changes.gen";
+import { useQuery } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useCan } from "@/data/access";
 import { t } from "@/lib/i18n";
 import { type ChangeSpec, mutate, send } from "@/data/mutate";
-import { useMembers } from "@/data/selectors";
+import { api, workspacePath } from "@/data/api";
+import { inWorkspace } from "@/data/query";
+import { useMembers, useSlug } from "@/data/selectors";
 import { toast } from "@/lib/toast";
 import {
   AGENT_FIELDS,
@@ -32,12 +35,32 @@ import { Avatar } from "@/ui/avatar";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import { EmptyState } from "@/ui/empty";
+import { LoadGate } from "@/ui/load-gate";
+
+/**
+ * An agent's instructions, which are in no member row: admins read them
+ * with the agent's settings, asked for once each time the page opens.
+ */
+function useAgentInstructions(agentId: string, admin: boolean) {
+  const slug = useSlug();
+  return useQuery({
+    queryKey: [...inWorkspace(slug), "agent-settings", agentId],
+    queryFn: ({ signal }) =>
+      api.get<{ instructions?: string }>(workspacePath(slug, `/agents/${agentId}/settings`), signal),
+    select: (out) => out.instructions ?? "",
+    enabled: admin,
+    staleTime: 0,
+    gcTime: 0,
+  });
+}
 
 /** One agent: what it is, what it may do, its tokens, and the way to stop it. */
 export function AgentPage() {
   const { handle = "" } = useParams();
   const base = useSettingsBase();
+  const admin = useCan().administer;
   const agent = useMembers().find((m) => m.kind === "agent" && m.handle === handle);
+  const instructions = useAgentInstructions(agent?.user_id ?? "", admin && !!agent);
   if (!agent) {
     return (
       <EmptyState
@@ -50,15 +73,22 @@ export function AgentPage() {
       />
     );
   }
-  return <AgentBody key={agent.user_id} agent={agent} />;
+  if (!admin) return <AgentBody key={agent.user_id} agent={agent} />;
+  return (
+    <LoadGate of={instructions}>
+      {(text) => <AgentBody key={agent.user_id} agent={agent} instructions={text} />}
+    </LoadGate>
+  );
 }
 
-function AgentBody({ agent }: { agent: AgentMember }) {
+function AgentBody({ agent, instructions }: { agent: AgentMember; instructions?: string }) {
   const base = useSettingsBase();
   const admin = useCan().administer;
   const navigate = useNavigate();
   const states = useAgentStates();
-  const [draft, setDraft] = useState<AgentDraft>(() => draftOf(agent));
+  const [draft, setDraft] = useState<AgentDraft>(() => draftOf(agent, instructions));
+  // The run fields as last saved: only those changed since are sent.
+  const [saved, setSaved] = useState<AgentDraft>(draft);
   const [ask, setAsk] = useState<"suspend" | "remove" | null>(null);
   const errors = useFieldErrors(AGENT_FIELDS);
   const { busy, run } = useSubmit(errors);
@@ -72,7 +102,7 @@ function AgentBody({ agent }: { agent: AgentMember }) {
     if (!draft.name.trim()) return errors.set("name", t("s.required"));
     const limits = limitsOf(draft);
     if ("bad" in limits) return errors.set(limits.bad, t("agent.handoffLimitBad"));
-    const runs = runOf(draft);
+    const runs = runOf(draft, saved);
     if ("bad" in runs) return errors.set(runs.bad, runs.message);
     const args: Changes["agent.update"] = {
       id: agent.user_id,
@@ -86,8 +116,10 @@ function AgentBody({ agent }: { agent: AgentMember }) {
     const changes: ChangeSpec[] = [{ type: "agent.update", args }];
     if (draft.role !== agent.role)
       changes.push({ type: "member.update", args: { id: agent.user_id, role: draft.role } });
+    const sent = draft;
     await run(async () => {
       await mutate(changes, undefined, { quiet: true });
+      setSaved(sent);
       toast.info(t("s.saved"));
     });
   }
@@ -133,7 +165,7 @@ function AgentBody({ agent }: { agent: AgentMember }) {
         </Section>
         <Section title={t("agent.run")} lead={t("agent.runLead")}>
           <Card>
-            <AgentRunFields draft={draft} set={set} errors={errors} disabled={!admin} />
+            <AgentRunFields draft={draft} set={set} errors={errors} disabled={!admin} instructions={admin} />
           </Card>
         </Section>
         <Section title={t("agent.limits")} lead={t("agent.limitsLead")}>
