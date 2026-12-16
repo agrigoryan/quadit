@@ -89,7 +89,7 @@ test("New agent asks which program it runs as, and its settings show it", async 
   // Instructions are kept as typed, and read again from the agent's settings.
   await page.getByLabel("Instructions").fill("\t- Review **every** change.\n");
   await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.getByText("Saved")).toBeVisible();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByLabel("Instructions")).toHaveValue("\t- Review **every** change.\n");
 });
