@@ -621,6 +621,9 @@ func lines(body io.Reader, batch int, flush func([]map[string]any) error) error 
 		if err := dec.Decode(&row); err != nil {
 			return fmt.Errorf("%w: a row does not read: %w", ErrDamaged, err)
 		}
+		if row == nil {
+			return fmt.Errorf("%w: a row is not an object: %.40s", ErrDamaged, sc.Text())
+		}
 		rows = append(rows, row)
 		if batch > 0 && len(rows) >= batch {
 			if err := flush(rows); err != nil {

@@ -556,8 +556,9 @@ func TestTheTablesCarriedAsTheyAreAreEqualAfterward(t *testing.T) {
 }
 
 // TestAMalformedArchiveIsRefused: a member held twice, a second manifest,
-// a first member that comes later, or a table of 0.12.1 missing is refused
-// as damaged before anything is read into the install.
+// a first member that comes later, a table of 0.12.1 missing, or a row
+// that is not an object is refused as damaged before anything is read into
+// the install.
 func TestAMalformedArchiveIsRefused(t *testing.T) {
 	ctx := context.Background()
 	archive, sealer := oldArchive(t)
@@ -572,11 +573,18 @@ func TestAMalformedArchiveIsRefused(t *testing.T) {
 		return out
 	}
 	manifest, _ := json.Marshal(m)
+	withNull := slices.Clone(ms)
+	for i, mb := range withNull {
+		if mb.name == "db/files.jsonl" {
+			withNull[i] = member{mb.name, append(slices.Clone(mb.body), "null\n"...)}
+		}
+	}
 	for name, bad := range map[string][]byte{
-		"a member twice":            pack(t, append(slices.Clone(ms), ms[5]), m),
-		"two manifests":             pack(t, append(slices.Clone(ms), member{"manifest.json", manifest}), m),
-		"schema.json not first":     pack(t, append(without("schema.json"), ms[0]), m),
-		"a table of 0.12.1 missing": pack(t, without("db/rules.jsonl"), m),
+		"a member twice":              pack(t, append(slices.Clone(ms), ms[5]), m),
+		"two manifests":               pack(t, append(slices.Clone(ms), member{"manifest.json", manifest}), m),
+		"schema.json not first":       pack(t, append(without("schema.json"), ms[0]), m),
+		"a table of 0.12.1 missing":   pack(t, without("db/rules.jsonl"), m),
+		"a row that is not an object": pack(t, withNull, m),
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := importold.Read(ctx, testdb.SQLite(t), sealer, bytes.NewReader(bad), nil)
