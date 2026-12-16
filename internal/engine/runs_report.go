@@ -12,6 +12,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -322,17 +323,36 @@ func (c *cx) mustGoOn(run core.Run) error {
 }
 
 // reply posts a run's last message as its reply: a comment on its task by
-// the agent, marked as the run's, for the person the run was for. A task
-// in the trash, or gone, gets none.
+// the agent, marked as the run's, for the person the run was for, made by
+// the ordinary comment path as the run acts (RunMember, within its reach):
+// comment.create's role, read-only, approvals and the task's project all
+// hold. One that path refuses is not posted, and the run's last message
+// stays on it as its summary. A task in the trash, or gone, gets none.
 func (c *cx) reply(run core.Run, final string) error {
 	var t core.Task
 	there, err := store.Find(c.ctx, c.tx, &t, store.Eq("id", run.TaskID), store.Live)
 	if err != nil || !there {
 		return err
 	}
-	c.run = &run
+	var asker core.Member
+	if err := c.tx.Get(c.ctx, &asker, store.Eq("user_id", run.AskedBy)); err != nil {
+		return err
+	}
+	as := RunMember(c.actor, asker)
+	b := &batch{ctx: c.ctx, e: c.e, tx: c.tx, member: as, scope: Effective(as, Actor{}), now: c.at, run: &run}
+	ch := Change{ID: id.New(), Type: "comment.create"}
+	rc, err := b.authorize(ch, handlers[ch.Type])
+	if err == nil {
+		err = rc.mayWriteIn(t.ProjectID)
+	}
+	if refused := (*Error)(nil); errors.As(err, &refused) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
 	cm := core.Comment{ID: id.New(), WorkspaceID: c.ws, Kind: core.CommentPlain, AuthorID: run.AgentID, Body: final, CreatedAt: c.at, RunID: run.ID}
-	return c.taskComment(cm, commentCreateArgs{Task: t.ID, Body: final})
+	return rc.taskComment(cm, commentCreateArgs{Task: t.ID, Body: final})
 }
 
 // holdAccount holds the account a run used after a usage limit: until the

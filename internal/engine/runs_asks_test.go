@@ -128,3 +128,47 @@ func TestARunShowsNoFileFromWhereItCannotRead(t *testing.T) {
 		}
 	})
 }
+
+// TestARunsTokenAndReplyKeepToWhatTheRunMay: a run's token acts only while
+// its run may go on, so an agent moved out of the run's project does
+// nothing anywhere else with it; a reply is posted as any comment of the
+// agent's within the run's reach would be, and an agent that may only
+// read, or must ask before it comments, posts none: the run ends done, its
+// last message kept on it.
+func TestARunsTokenAndReplyKeepToWhatTheRunMay(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		w.do(w.owner.ID, "project.create", M{"key": "OPS", "name": "Operations"})
+		alpha := w.agent("alpha")
+		comp := w.computer(w.owner.ID, "SVA")
+		ops := w.do(w.owner.ID, "task.create", M{"project": "OPS", "title": "Rotate the keys"}).Key
+		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
+		c := w.claim(comp)
+		w.accept(comp, c)
+		w.do(w.owner.ID, "agent.update", M{"id": "@alpha", "scope": M{"projects": []string{"OPS"}}})
+		if _, err := w.asRun(alpha, c.Run.ID, "comment.create", M{"task": ops, "body": "Elsewhere."}); err == nil {
+			t.Fatal("a run that may no longer go on acted elsewhere with its token")
+		}
+		w.do(w.owner.ID, "agent.update", M{"id": "@alpha", "scope": nil})
+		w.finish2(comp, c, "Drawn.")
+
+		for i, scope := range []M{{"read_only": true}, {"needs_approval": []string{"comment.create"}}} {
+			key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Paint the sky", "assignee": "@alpha"}).Key
+			c = w.claim(comp)
+			w.accept(comp, c)
+			w.do(w.owner.ID, "agent.update", M{"id": "@alpha", "scope": scope})
+			w.finish2(comp, c, "Painted.")
+			if r := w.run(c.Run.ID); r.State != core.RunDone || r.Summary != "Painted." {
+				t.Fatalf("%d: the run whose reply may not be posted: %+v", i, r)
+			}
+			for _, cm := range w.commentsOn(key) {
+				if cm.RunID != "" {
+					t.Fatalf("%d: a reply past the agent's scope %v: %q", i, scope, cm.Body)
+				}
+			}
+			w.do(w.owner.ID, "agent.update", M{"id": "@alpha", "scope": nil})
+		}
+	})
+}

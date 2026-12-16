@@ -60,7 +60,8 @@ func NoProjects() []string { return []string{"none"} }
 // revoked and made for the run's present claim (a token of a claim that
 // lapsed, when another claim took the run since, acts no more); and the
 // person it is for, a current member (not removed or suspended, their
-// account neither disabled nor gone). Anything else is refused: the run's
+// account neither disabled nor gone); and the run may still go on (goOn).
+// Anything else is refused: the run's
 // writes and reads are that person's to allow, and a person no longer here
 // allows none. What the token then acts as is RunMember.
 func RunReach(ctx context.Context, db store.DB, runID, agentID, tokenID string, now int64) (core.Run, core.Member, error) {
@@ -91,6 +92,10 @@ func RunReach(ctx context.Context, db store.DB, runID, agentID, tokenID string, 
 	}
 	if !present {
 		return run, asker, forbidden("this run is for someone who no longer has access here; a person has to ask again")
+	}
+	// A run that may no longer go on (goOn) does nothing, here or elsewhere.
+	if goOn, err := (runReads{ctx: ctx, db: db, at: now}).goOn(run); err != nil || !goOn {
+		return run, asker, cmpErr(err, forbidden("this run may no longer go on: its task, its project or its agent's reach there changed"))
 	}
 	return run, asker, nil
 }
