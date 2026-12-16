@@ -241,6 +241,29 @@ func TestAnEndBeingSentHoldsNeitherASlotNorAFolder(t *testing.T) {
 	}
 }
 
+// The computer gone, heard while renewing the claim of a run whose end
+// waits, stops serving as it does anywhere else.
+func TestTheComputerGoneHeardWhileAnEndWaitsStopsServing(t *testing.T) {
+	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
+	w.srv.awayFor["end"] = true
+	run := w.srv.request(w.claim("SVA-12"))
+	w.serve()
+	eventually(t, "the end written and waiting", func() bool {
+		ends, _ := filepath.Glob(filepath.Join(w.dir, "runs", run+"_*", endName))
+		return len(ends) == 1 && len(w.starts()) == 1 && !alive(w.starts()[0].PID)
+	})
+	w.srv.set(func(f *fakeServer) { f.goneFor["renew"] = true })
+	select {
+	case err := <-w.done:
+		w.cancel = nil
+		if !errors.Is(err, ErrComputerGone) {
+			t.Fatalf("serving ended with %v", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("serving goes on with the computer gone")
+	}
+}
+
 // The first claim's program says nothing, so it is never accepted: the
 // server hands a run out again only while it was not (a lapse of an
 // accepted run cannot happen, and the fake refuses to make one).

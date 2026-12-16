@@ -203,10 +203,16 @@ func (s *serving) wakeDelivery() {
 }
 
 // renewFor renews the claim of a run whose end waits: the server takes an
-// end only while its claim holds. What it answers is the end's to learn;
-// a call is bounded by the server's own deadline.
+// end only while its claim holds. What it answers is the end's to learn,
+// but the computer gone, which stops serving as anywhere else; a call is
+// bounded by the server's own deadline.
 func (s *serving) renewFor(ctx context.Context, k runKey) {
-	if _, err := s.srv.Renew(ctx, k.run, k.claim); err != nil && ctx.Err() == nil {
+	_, err := s.srv.Renew(ctx, k.run, k.claim)
+	switch {
+	case err == nil || ctx.Err() != nil:
+	case errors.Is(err, ErrComputerGone):
+		s.computerGone(err)
+	default:
 		s.failing("renewing run "+k.run+" while its end waits", err)
 	}
 }

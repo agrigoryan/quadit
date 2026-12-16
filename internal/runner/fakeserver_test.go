@@ -43,6 +43,8 @@ type fakeServer struct {
 	// awayFor makes every call of a kind fail as if the server could not
 	// be reached, while set.
 	awayFor map[string]bool
+	// goneFor are the kinds of call answered as to a computer removed.
+	goneFor map[string]bool
 	// said, when set, is what the test's runner said and logged: given
 	// with a wait that failed.
 	said func() string
@@ -106,7 +108,7 @@ type fakeRun struct {
 }
 
 func newFakeServer() *fakeServer {
-	return &fakeServer{changed: make(chan struct{}), runs: map[string]*fakeRun{}, refuse: map[string]bool{}, refuseHard: map[string]int{}, failAs: map[string]int{}, applied: map[string]string{}, awayFor: map[string]bool{}, loseAnswer: map[string]bool{},
+	return &fakeServer{changed: make(chan struct{}), runs: map[string]*fakeRun{}, refuse: map[string]bool{}, refuseHard: map[string]int{}, failAs: map[string]int{}, applied: map[string]string{}, awayFor: map[string]bool{}, goneFor: map[string]bool{}, loseAnswer: map[string]bool{},
 		computer: Computer{ID: "computer-1", Name: "Test Mac", Parallel: 2}, now: time.Now}
 }
 
@@ -195,6 +197,9 @@ func (f *fakeServer) call(name string) error {
 	kind, _, _ := strings.Cut(name, " ")
 	if f.awayFor[kind] {
 		return errors.New("connection refused")
+	}
+	if f.goneFor[kind] {
+		return answered(401, "computer_gone", "this computer was removed")
 	}
 	if status := f.failAs[kind]; status != 0 {
 		return answered(status, "", "the server is unwell")
