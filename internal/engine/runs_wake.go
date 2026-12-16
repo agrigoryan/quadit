@@ -21,6 +21,10 @@
 //  9. the conversation has an open run: the item stays pending
 //  10. otherwise: a requested run
 //
+// Rows 3 and 4 are what the clock and a claim ask of an item too: one
+// place says them, for every kind of item (askFacts.asks); an item that was
+// not for the agent itself (heard as a follower) asks nothing either.
+//
 // Rows 1 to 5 say whether an item is a waking item (waking); rows 6 to 10
 // what a waking item starts (decide), which is also what decides the next
 // run when one ends and what the outlook says.
@@ -46,10 +50,11 @@ var wakingTypes = []string{core.NoteAssigned, core.NoteMentioned, core.NoteWaiti
 // when the item asks nothing or stays pending.
 func (c *cx) wakeFor(agent core.Member, n *core.Notification, t core.Task) (*core.Run, error) {
 	askedBy, byAgent, inPerson := c.asking()
+	n.AskedBy = askedBy
 	if waking, err := c.waking(agent, *n, t, inPerson); err != nil || !waking {
+		n.AskedBy = ""
 		return nil, err
 	}
-	n.AskedBy = askedBy
 	conv, err := c.conversation(agent.UserID, t)
 	if err != nil {
 		return nil, err
@@ -85,44 +90,20 @@ func (c *cx) asking() (askedBy string, byAgent, inPerson bool) {
 }
 
 // waking is rows 1 to 5: whether item n, for agent, on task t, asks it to
-// work.
+// work: what it is about still stands, as a claim asks it (askFacts.asks),
+// and it was made in person.
 func (c *cx) waking(agent core.Member, n core.Notification, t core.Task, inPerson bool) (bool, error) {
 	switch {
 	case n.TaskID == "" || t.ID != n.TaskID:
 		return false, nil
-	case t.DeletedAt != 0 || !agent.Scope.MayRead(t.ProjectID):
-		return false, nil
-	case n.ActorID == agent.UserID:
-		return false, nil
-	case n.Type == core.NoteStatus:
-		return false, nil
-	case n.Type == core.NoteWaitingOn && n.EntityType == "resource":
-		return false, nil
-	case n.Type == core.NoteAsked || n.Type == core.NoteUnclear:
-		var d core.Decision
-		open, err := store.Find(c.ctx, c.tx, &d, store.Eq("id", n.EntityID), store.Live, store.Eq("state", core.StateOpen), store.Eq("asked_id", agent.UserID))
-		if err != nil || !open {
-			return false, err
-		}
-	case n.Type == core.NotePicked:
-		// An answer to a question closed since as no longer needed (or put
-		// in the trash) is about something that no longer stands.
-		var d core.Decision
-		stands, err := store.Find(c.ctx, c.tx, &d, store.Eq("id", n.EntityID), store.Live, store.Ne("state", core.StateNotNeeded))
-		if err != nil || !stands {
-			return false, err
-		}
-	case n.Type == core.NoteNotNeeded && !n.Addressed:
-		// A question closed as no longer needed asks nothing of its asker;
-		// only a note of whoever closed it, which makes the item
-		// addressed, may.
-		return false, nil
-	case (n.Type == core.NoteComment || n.Type == core.NoteResult) && !n.Addressed:
-		return false, nil
-	case !slices.Contains(wakingTypes, n.Type):
+	case t.DeletedAt != 0 || !agent.Scope.MayRead(t.ProjectID) || !inPerson:
 		return false, nil
 	}
-	return inPerson, nil
+	f, err := c.reads().readAskFacts([]core.Notification{n}, []core.Task{t})
+	if err != nil {
+		return false, err
+	}
+	return f.asks(n, agent.UserID, t), nil
 }
 
 // decide is rows 6 to 10 for a waking item of conversation conv, for

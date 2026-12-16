@@ -142,3 +142,50 @@ func TestALongLineStillAsksWhatItsFirstRunCarried(t *testing.T) {
 		}
 	})
 }
+
+// TestAnAnswerSettledSinceIsNotDeliveredAgain: an answer sent back to the
+// agent that a run carried and that was settled since (its question no
+// longer needed) asks nothing: a continuation started afresh does not
+// deliver it again, and with nothing else to say is not started.
+func TestAnAnswerSettledSinceIsNotDeliveredAgain(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		k := w.withClock()
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		alpha := w.agent("alpha")
+		laptop := w.computer(w.owner.ID, "SVA")
+		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
+		first := w.claim(laptop)
+		w.accept(laptop, first)
+		res, err := w.asRun(alpha, first.Run.ID, "decision.open", M{"task": key, "question": "Which boss?", "ask": "@aram",
+			"options": []M{{"label": "Big"}, {"label": "Small"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.finish2(laptop, first, "Asked.")
+		w.do(w.owner.ID, "decision.pick", M{"id": res.Ref, "option": 1})
+		answered := w.claim(laptop)
+		if len(answered.Items) != 1 || answered.Items[0].Type != core.NotePicked {
+			t.Fatalf("the claim of the answer: %s", seen(answered))
+		}
+		w.accept(laptop, answered)
+		w.limited(laptop, answered)
+		k.pass(5 * time.Hour)
+		w.online(laptop)
+		again := w.claim(laptop)
+		w.accept(laptop, again)
+		w.limited(laptop, again)
+		if _, err := w.db().Update(w.ctx(), "decisions", map[string]any{"state": core.StateNotNeeded}, store.Eq("id", res.Ref)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.db().Update(w.ctx(), "conversations", map[string]any{"session_state": core.SessionLost}, store.Eq("agent_id", alpha)); err != nil {
+			t.Fatal(err)
+		}
+		k.pass(5 * time.Hour)
+		w.online(laptop)
+		if c, err := w.e.ClaimRun(w.ctx(), w.ws.ID, laptop.ID, nil); err != nil || c != nil {
+			t.Fatalf("a settled answer started afresh: %s, %v", seen(c), err)
+		}
+	})
+}

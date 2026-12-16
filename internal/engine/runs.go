@@ -299,16 +299,10 @@ func (c *cx) carry(items []core.Notification, runID string) error {
 }
 
 // stillAsking keeps, of an agent's items on task t, those that still ask
-// something of it, read as stored now, for a run in project projectID: the
-// item is addressed to the agent and not archived, its person is still a
-// current member, the task is open, not in the trash and still in that
-// project; an assignment is still the agent's, given by the same person
-// (one given again after it was taken away asks for the one who gave it
-// last), a hand-off still waits on it (a resource's turn asks nothing of
-// the task) and a question, or an answer of its found unclear, is still
-// open and asks it; a comment is not in
-// the trash. It is the one place that says so: at a claim, at a run's end
-// and in the reads.
+// something of it for a run in project projectID, read as stored now: each
+// item asks (askFacts.asks), its person is still a current member, and
+// the task is open (asking). It is used at a claim, at a run's end and in
+// the reads.
 func (r runReads) stillAsking(items []core.Notification, t core.Task, projectID string) ([]core.Notification, error) {
 	if len(items) == 0 || t.DeletedAt != 0 || t.ProjectID != projectID {
 		return nil, nil
@@ -320,36 +314,34 @@ func (r runReads) stillAsking(items []core.Notification, t core.Task, projectID 
 	return f.asking(items, t, projectID), nil
 }
 
-// askFacts is what stillAsking reads besides the items, for any number of
-// items and tasks at once: which statuses are open, which askers are
-// current members, which comments are not in the trash, and which
-// questions are open and whom each asks.
+// askFacts is what deciding whether items ask reads besides the items, for
+// any number of items and tasks at once: which statuses are open, which
+// askers are current members, which comments are not in the trash, which
+// questions are open and whom each asks, and which still stand (not in
+// the trash, not closed as no longer needed).
 type askFacts struct {
 	openStatus map[string]bool
 	current    map[string]bool
 	live       map[string]bool
 	open       map[string]string // open decision → whom it asks
+	stands     map[string]bool
 }
 
 // readAskFacts reads the askFacts of items on tasks, in a few reads.
 func (r runReads) readAskFacts(items []core.Notification, tasks []core.Task) (askFacts, error) {
-	f := askFacts{openStatus: map[string]bool{}, live: map[string]bool{}, open: map[string]string{}}
+	f := askFacts{openStatus: map[string]bool{}, live: map[string]bool{}, open: map[string]string{}, stands: map[string]bool{}}
 	var statusIDs, comments, decisions, askers []string
 	for _, t := range tasks {
-		if !slices.Contains(statusIDs, t.StatusID) {
-			statusIDs = append(statusIDs, t.StatusID)
-		}
+		statusIDs = append(statusIDs, t.StatusID)
 	}
 	for _, n := range items {
 		if n.EntityType == "comment" {
 			comments = append(comments, n.EntityID)
 		}
-		if n.Type == core.NoteAsked || n.Type == core.NoteUnclear {
+		if n.EntityType == "decision" {
 			decisions = append(decisions, n.EntityID)
 		}
-		if n.AskedBy != "" && !slices.Contains(askers, n.AskedBy) {
-			askers = append(askers, n.AskedBy)
-		}
+		askers = append(askers, n.AskedBy)
 	}
 	statuses, err := store.ListIn[core.Status](r.ctx, r.db, "id", statusIDs)
 	if err != nil {
@@ -368,31 +360,59 @@ func (r runReads) readAskFacts(items []core.Notification, tasks []core.Task) (as
 	for _, cm := range cms {
 		f.live[cm.ID] = true
 	}
-	ds, err := store.ListIn[core.Decision](r.ctx, r.db, "id", decisions, store.Eq("state", core.StateOpen), store.Live)
+	ds, err := store.ListIn[core.Decision](r.ctx, r.db, "id", decisions, store.Live)
 	if err != nil {
 		return f, err
 	}
 	for _, d := range ds {
-		f.open[d.ID] = d.AskedID
+		if d.State == core.StateOpen {
+			f.open[d.ID] = d.AskedID
+		}
+		f.stands[d.ID] = d.State != core.StateNotNeeded
 	}
 	return f, nil
 }
 
+// asks is the one place that says whether item n, in the inbox of agent
+// agentID, still asks it to work on task t, by its kind, read as f says:
+// the wake rule as an item is written (waking), the clock, a claim and
+// what a claim hands out all ask it. The item is about t; it is not
+// archived and not the agent's own doing; it is of a type that may ask and
+// was for the agent itself, not heard as a follower (Addressed); and what
+// it is about still stands: an assignment is still the agent's, given by
+// the same person (one given again after it was taken away asks for the
+// one who gave it last), a hand-off still waits on it (a resource's turn
+// asks nothing of the task), a question, or an answer of its found
+// unclear, is still open and asks it, an answer it was sent back is to a
+// question neither in the trash nor closed as no longer needed, and a
+// comment is not in the trash. Whether the task is open is asked of the
+// run, not of the item (asking): a task closed and opened again asks again.
+func (f askFacts) asks(n core.Notification, agentID string, t core.Task) bool {
+	switch {
+	case n.TaskID != t.ID || n.ArchivedAt != 0 || n.ActorID == agentID:
+	case !slices.Contains(wakingTypes, n.Type) || !n.Addressed:
+	case n.Type == core.NoteAssigned && (t.AssigneeID != agentID || t.AskedBy != n.AskedBy):
+	case (n.Type == core.NoteAsked || n.Type == core.NoteUnclear) && f.open[n.EntityID] != agentID:
+	case n.Type == core.NotePicked && !f.stands[n.EntityID]:
+	case n.Type == core.NoteWaitingOn && (n.EntityType == "resource" || t.WaitingOnID != agentID):
+	case n.EntityType == "comment" && !f.live[n.EntityID]:
+	default:
+		return true
+	}
+	return false
+}
+
 // asking keeps, of items on task t, those that still ask something of the
-// agent for a run in project projectID (stillAsking), by f.
+// agent for a run in project projectID (stillAsking), by f: the task is in
+// that project, open and not in the trash, each item asks (asks) and its
+// person is still a current member.
 func (f askFacts) asking(items []core.Notification, t core.Task, projectID string) []core.Notification {
-	if len(items) == 0 || t.DeletedAt != 0 || t.ProjectID != projectID || !f.openStatus[t.StatusID] {
+	if t.DeletedAt != 0 || t.ProjectID != projectID || !f.openStatus[t.StatusID] {
 		return nil
 	}
 	var out []core.Notification
 	for _, n := range items {
-		switch {
-		case !n.Addressed || n.ArchivedAt != 0 || n.TaskID != t.ID || !f.current[n.AskedBy]:
-		case n.Type == core.NoteAssigned && (t.AssigneeID != n.UserID || t.AskedBy != n.AskedBy):
-		case (n.Type == core.NoteAsked || n.Type == core.NoteUnclear) && f.open[n.EntityID] != n.UserID:
-		case n.Type == core.NoteWaitingOn && (n.EntityType == "resource" || t.WaitingOnID != n.UserID):
-		case n.EntityType == "comment" && !f.live[n.EntityID]:
-		default:
+		if f.current[n.AskedBy] && f.asks(n, n.UserID, t) {
 			out = append(out, n)
 		}
 	}
