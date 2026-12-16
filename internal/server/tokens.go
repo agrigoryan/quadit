@@ -224,10 +224,11 @@ func (s *Server) handleRevokeToken(x *c) error {
 
 // tokenKeeper says which tokens of the workspace the caller sees and may
 // revoke: every one for an admin, otherwise their own. A computer's token is
-// none of them: it is its computer's, made and ended with it (runners.go).
+// none of them: it is its computer's, made and ended with it (runners.go);
+// nor is a run's, made and ended with its run (engine.ClaimRun).
 func tokenKeeper(x *c) func(core.APIToken) bool {
 	admin := x.member.Role.AtLeast(core.RoleAdmin)
 	return func(t core.APIToken) bool {
-		return t.Kind != core.TokenRunner && (admin || t.UserID == x.member.UserID)
+		return t.Kind != core.TokenRunner && t.Kind != core.TokenRun && (admin || t.UserID == x.member.UserID)
 	}
 }

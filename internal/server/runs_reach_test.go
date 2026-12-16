@@ -12,7 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
 
@@ -26,6 +28,7 @@ type runRoute struct{ route, path string }
 // to SVA; a task, an epic, a cycle, a page and a file in SVA, and a task
 // and a file in OPS, which Bea may not read.
 type runFixture struct {
+	st                   store.Store
 	s                    *site
 	key, beaKey, opsKey  string
 	epic, cycle, doc     string
@@ -38,8 +41,9 @@ type runFixture struct {
 
 func newRunFixture(t *testing.T) *runFixture {
 	t.Helper()
-	s := newSite(t, testdb.SQLite(t))
-	f := &runFixture{s: s}
+	st := testdb.SQLite(t)
+	s := newSite(t, st)
+	f := &runFixture{s: s, st: st}
 	s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 	s.change(t, s.owner, "", "project.create", M{"key": "OPS", "name": "Operations"})
 	s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Alpha", "handle": "alpha", "role": "admin", "scope": M{"needs_approval": []string{}}})
@@ -372,4 +376,31 @@ func TestAHeldFeedEndsWhenTheRunsPersonLosesAProject(t *testing.T) {
 	if status := <-answered; status != 409 {
 		t.Fatalf("a held feed of a run whose person lost a project answered %d", status)
 	}
+}
+
+// TestARunsTokenIsNoTokenOfTheList: a run's token is its run's, made and
+// ended with it: it is in no one's list of tokens, no one revokes it there,
+// and its name says no task.
+func TestARunsTokenIsNoTokenOfTheList(t *testing.T) {
+	t.Parallel()
+	f := newRunFixture(t)
+	s := f.s
+	var listed struct {
+		Tokens []struct{ ID, Kind, Name string }
+	}
+	s.call(t, s.owner, "", "GET", w+"/tokens", nil, 200, &listed)
+	for _, tok := range listed.Tokens {
+		if tok.Kind == core.TokenRun {
+			t.Errorf("a run's token is listed: %+v", tok)
+		}
+	}
+	var stored core.APIToken
+	if err := f.st.In(siteWorkspaceID(t, f.st)).Get(t.Context(), &stored, store.Eq("run_id", f.ownerRun.Claim.Run.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(stored.Name, f.key) || strings.Contains(stored.Name, "SVA") {
+		t.Errorf("a run's token is named after its task: %q", stored.Name)
+	}
+	s.call(t, s.owner, "", "DELETE", w+"/tokens/"+stored.ID, nil, 403, nil)
+	s.call(t, nil, f.ownerToken, "GET", w+"/me", nil, 200, nil)
 }

@@ -248,7 +248,7 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 		return nil, err
 	}
 	token, prefix := auth.NewAPIToken()
-	if err := c.tx.Insert(c.ctx, core.APIToken{ID: id.New(), UserID: run.AgentID, Name: "run on " + t.Key, TokenHash: auth.Hash(token), Prefix: prefix,
+	if err := c.tx.Insert(c.ctx, core.APIToken{ID: id.New(), UserID: run.AgentID, Name: "a run's token", TokenHash: auth.Hash(token), Prefix: prefix,
 		Kind: core.TokenRun, RunID: run.ID, CreatedBy: o.runner.OwnerID, CreatedAt: c.at}); err != nil {
 		return nil, err
 	}
