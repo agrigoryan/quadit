@@ -167,13 +167,18 @@ func TestFieldsInOrderKeepsTheOrderTyped(t *testing.T) {
 	}
 }
 
-// TestTheSwitchesOfACommandToRunAreItsOwn: after --exec or --, a switch is
-// the command's: listen --workspace=acme --exec npm run job
-// --workspace=frontend listens in acme and runs npm with its own.
+// TestTheSwitchesOfACommandToRunAreItsOwn: after --, a switch is the
+// command's: run --secret K --workspace=acme -- npm run job
+// --workspace=frontend works in acme and runs npm with its own. --exec is
+// no such boundary: a switch after it is quadit's.
 func TestTheSwitchesOfACommandToRunAreItsOwn(t *testing.T) {
-	sw, rest := takeSwitches([]string{"listen", "--workspace=acme", "--exec", "npm", "run", "job", "--workspace=frontend", "--json"})
-	if sw != (switches{workspace: "acme"}) || !reflect.DeepEqual(rest, []string{"listen", "--exec", "npm", "run", "job", "--workspace=frontend", "--json"}) {
+	sw, rest := takeSwitches([]string{"run", "--secret", "K", "--workspace=acme", "--", "npm", "run", "job", "--workspace=frontend", "--json"})
+	if sw != (switches{workspace: "acme"}) || !reflect.DeepEqual(rest, []string{"run", "--secret", "K", "--", "npm", "run", "job", "--workspace=frontend", "--json"}) {
 		t.Fatalf("switches %+v, rest %q", sw, rest)
+	}
+	sw, rest = takeSwitches([]string{"comment", "SVA-1", "--exec", "--dry-run"})
+	if sw != (switches{dry: true}) || !reflect.DeepEqual(rest, []string{"comment", "SVA-1", "--exec"}) {
+		t.Fatalf("after --exec: switches %+v, rest %q", sw, rest)
 	}
 }
 
