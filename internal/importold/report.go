@@ -44,13 +44,16 @@ type Report struct {
 	// HelperTasks are the open tasks a helper had or that waited on one,
 	// which come no one's and waiting on no one ("SVA-5 (assigned to @helper)").
 	HelperTasks []string
-	LeftOut     []string // the sealed values that do not come, each named
-	Missing     []string // the stored files the archive already lacked, by key
+	// WaitsCleared are the tasks that waited on an answer to a question no
+	// longer open after the import, which come waiting on no one.
+	WaitsCleared []string
+	LeftOut      []string // the sealed values that do not come, each named
+	Missing      []string // the stored files the archive already lacked, by key
 }
 
 // finish puts the report's lists in a steady order.
 func (r *Report) finish() {
-	for _, list := range [][]string{r.HistoryOnly, r.SlugTaken, r.Agents, r.Helpers, r.HelperTasks, r.Approvals, r.LeftOut, r.Missing} {
+	for _, list := range [][]string{r.HistoryOnly, r.SlugTaken, r.Agents, r.Helpers, r.HelperTasks, r.WaitsCleared, r.Approvals, r.LeftOut, r.Missing} {
 		slices.Sort(list)
 	}
 }
@@ -84,6 +87,9 @@ func (r Report) String() string {
 	}
 	if len(r.HelperTasks) > 0 {
 		line("Their open tasks come as a removal leaves them, no one's and waiting on no one: %s.", strings.Join(r.HelperTasks, ", "))
+	}
+	if len(r.WaitsCleared) > 0 {
+		line("Tasks that waited on an answer to a question no longer open come waiting on no one: %s.", strings.Join(r.WaitsCleared, ", "))
 	}
 	if len(r.Approvals) > 0 {
 		line("Approvals still open, and questions asked of helpers, come closed as not needed (to ask again): %s.", strings.Join(r.Approvals, ", "))

@@ -942,7 +942,38 @@ func TestAHelpersOpenWorkIsLeftAsARemovalLeavesIt(t *testing.T) {
 	if !slices.Equal(report.HelperTasks, []string{"GS-1 (assigned to @artist-helper)", "GS-2 (waiting on @artist-helper)"}) {
 		t.Errorf("the report: %v", report.HelperTasks)
 	}
-	if !slices.ContainsFunc(report.Approvals, func(s string) bool { return strings.Contains(s, `"Which colour?"`) && strings.Contains(s, "@artist-helper") }) {
+	if !slices.ContainsFunc(report.Approvals, func(s string) bool {
+		return strings.Contains(s, `"Which colour?"`) && strings.Contains(s, "@artist-helper")
+	}) {
 		t.Errorf("the report: %v", report.Approvals)
+	}
+}
+
+// TestAWaitOnAQuestionNoLongerOpenGoes: an approval whose question was
+// edited after its task began to wait on it is closed, and the wait goes
+// with it all the same; a wait on a question still open stays; the report
+// names the waits that went.
+func TestAWaitOnAQuestionNoLongerOpenGoes(t *testing.T) {
+	archive, sealer := oldArchive(t)
+	archive = edited(t, archive, map[string]func([]M) []M{"decisions": func(rows []M) []M {
+		for _, row := range rows {
+			if row["question"] == "Delete the old notes?" {
+				row["question"] = "Delete the old notes, all of them?"
+			}
+		}
+		return rows
+	}})
+	st := testdb.SQLite(t)
+	files, _ := blob.NewDisk(t.TempDir())
+	report := importInto(t, st, files, sealer, archive)
+	ops1 := get[core.Task](t, st, store.Eq("key", "OPS-1"))
+	if ops1.WaitingOnID != "" {
+		t.Errorf("OPS-1 still waits: %q", ops1.WaitingOnNote)
+	}
+	if sva2 := get[core.Task](t, st, store.Eq("key", "SVA-2")); sva2.WaitingOnNote != "answer: Three phases or two?" {
+		t.Errorf("SVA-2's wait on its open question went: %q", sva2.WaitingOnNote)
+	}
+	if !slices.Equal(report.WaitsCleared, []string{`OPS-1 (waited on @ada: "answer: Delete the old notes?")`}) {
+		t.Errorf("the report: %v", report.WaitsCleared)
 	}
 }

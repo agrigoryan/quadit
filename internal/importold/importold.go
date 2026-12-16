@@ -64,7 +64,7 @@ type Import struct {
 	people            map[string]bool   // ids of the people and agents that come
 	withoutSecondStep map[string]bool   // people whose two-step secret does not come
 	historyOnly       map[string]bool   // people who come for what they did, unable to sign in
-	clearWait         map[string]bool   // tasks waiting on an approval that is closed
+	clearWait         map[string]bool   // tasks waiting on an answer to a question no longer open
 	taskKeys          map[string]string // task id -> key
 	openTask          map[string]bool   // task id -> it is neither done nor canceled, nor in the trash
 	helpers           map[string]bool   // agents made by an agent for one task, which come removed
@@ -145,7 +145,7 @@ func whole(a *backup.Archive) error {
 
 // plan reads the archive and works out what comes:
 // the workspaces (slugs, or all), the people, the two-step secrets that
-// cannot come, and the waits on approvals that are closed.
+// cannot come, and the waits on questions no longer open.
 func (im *Import) plan(slugs []string) error {
 	im.chosen, im.people, im.withoutSecondStep, im.clearWait = map[string]string{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	im.taskKeys, im.who, im.historyOnly = map[string]string{}, map[string]string{}, map[string]bool{}
@@ -158,7 +158,7 @@ func (im *Import) plan(slugs []string) error {
 	persons := map[string]bool{}
 	waits := map[string][2]string{} // task id -> whom it waits on, and why
 	closedCategory := map[string]bool{}
-	var approvals []core.Decision
+	openAfter := map[[2]string]bool{} // task id, user id -> a question on the task asked of them stays open
 	err := im.archive.Read(func(table string, rows []map[string]any) error {
 		for _, row := range rows {
 			id := str(row, "id")
@@ -191,9 +191,10 @@ func (im *Import) plan(slugs []string) error {
 				im.openTask[id] = !closedCategory[str(row, "status_id")] && row["deleted_at"] == nil
 				waits[id] = [2]string{str(row, "waiting_on_id"), str(row, "waiting_on_note")}
 			case "decisions":
-				if str(row, "kind") == core.DecisionApproval && str(row, "state") == core.StateOpen {
-					approvals = append(approvals, core.Decision{ID: id, WorkspaceID: str(row, "workspace_id"), TaskID: str(row, "task_id"),
-						State: core.StateOpen, AskedID: str(row, "asked_id"), Question: str(row, "question"), UnclearNote: str(row, "unclear_note")})
+				// Open after the import: not an approval (closed), nor asked of
+				// a helper (members come before decisions).
+				if str(row, "state") == core.StateOpen && str(row, "kind") != core.DecisionApproval && !im.helpers[str(row, "asked_id")] {
+					openAfter[[2]string{str(row, "task_id"), str(row, "asked_id")}] = true
 				}
 			}
 		}
@@ -241,15 +242,23 @@ func (im *Import) plan(slugs []string) error {
 			im.withoutSecondStep[id] = true
 		}
 	}
-	for _, d := range approvals {
-		if im.chosen[d.WorkspaceID] == "" {
-			continue
-		}
-		if on, note := engine.WaitSetBy(d); waits[d.TaskID] == [2]string{on, note} {
-			im.clearWait[d.TaskID] = true
+	// A task that waits on someone's answer to a question, and has no
+	// question open after the import asked of them (an approval or a
+	// helper's closed, or one already gone), waits no more: the wait is
+	// what the question left. Waits on a helper go with it (taskRow).
+	for task, wait := range waits {
+		on, note := wait[0], wait[1]
+		if on != "" && !im.helpers[on] && !openAfter[[2]string{task, on}] && isQuestionWait(note) {
+			im.clearWait[task] = true
 		}
 	}
 	return nil
+}
+
+// isQuestionWait says whether a task's wait note is one a question leaves
+// on the one it asks, as 0.12.1 and this version write it.
+func isQuestionWait(note string) bool {
+	return strings.HasPrefix(note, "answer: ") || strings.HasPrefix(note, "unclear: ")
 }
 
 // oldWorkspace is what choosing workspaces needs to know of one.

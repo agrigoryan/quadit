@@ -96,8 +96,9 @@ func memberRow(im *Import, row map[string]any) bool {
 	return true
 }
 
-// taskRow: no lease on a task is held. A task that waited on an approval
-// the import closes waits no more (decisionRow).
+// taskRow: no lease on a task is held. A task that waited on an answer to
+// a question no longer open after the import (an approval it closes, for
+// one: decisionRow) waits no more.
 func taskRow(im *Import, row map[string]any) bool {
 	if !im.inChosen(row) {
 		return false
@@ -106,6 +107,7 @@ func taskRow(im *Import, row map[string]any) bool {
 	delete(row, "lease_until")
 	id := str(row, "id")
 	if im.clearWait[id] {
+		im.report.WaitsCleared = append(im.report.WaitsCleared, fmt.Sprintf("%s (waited on %s: %q)", im.taskKeys[id], im.handle(str(row, "waiting_on_id")), str(row, "waiting_on_note")))
 		delete(row, "waiting_on_id")
 		delete(row, "waiting_on_note")
 	}
