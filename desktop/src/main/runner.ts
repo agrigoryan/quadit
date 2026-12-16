@@ -23,6 +23,9 @@
 //     how the app stops it, on every system, and if the app dies the input
 //     closes and it stops on its own. One that has not stopped in time is
 //     ended outright.
+//   - Set up for the server the app runs on this computer (local-server.ts),
+//     it starts only once that server is proven running, and stops when it
+//     stops (serverDown), to start again when it is back (serverUp).
 //   - It never starts on a computer that is not set up: `quadit runner
 //     serve` would set one up with a person's own quadit login.
 //   - Its output goes straight to runner.log in the app's data folder (no
@@ -65,6 +68,12 @@ export interface RunnerParts {
   cli: Pick<RunnerCli, "status" | "serve" | "join" | "forget">;
   /** The runner's log, in the app's data folder. */
   logFile: string;
+  /**
+   * Whether the server `server` (a setup's address) can be served now: for
+   * the server the app runs on this computer, once it is proven running
+   * (false when it failed or is stopped); for any other, at once.
+   */
+  serverReady(server: string): Promise<boolean>;
   /** Writes a line of the app's own to the runner's log: what went wrong, in the app's words. */
   say(line: string): void;
   /** Where whether it is on is remembered, for the app's next start. */
@@ -78,13 +87,16 @@ export interface RunnerParts {
  * holds for any other setup.
  */
 export function setupKey(setup: NonNullable<ComputerDetail["setup"]>): string {
-  let origin = "";
+  return `${originOf(setup.server)} ${setup.workspace.id} ${setup.computer.id}`;
+}
+
+/** The origin of an address; "" for one that is not one (which no server's origin matches). */
+function originOf(address: string): string {
   try {
-    origin = new URL(setup.server).origin;
+    return new URL(address).origin;
   } catch {
-    // Not an address: a key no server's origin matches.
+    return "";
   }
-  return `${origin} ${setup.workspace.id} ${setup.computer.id}`;
 }
 
 /**
@@ -239,6 +251,19 @@ export class Runner {
     this.child?.stdin?.end();
   }
 
+  /** The server at `origin` (the one the app runs on this computer) stopped or failed: a runner serving it stops too, its switch kept. */
+  async serverDown(origin: string) {
+    if (!this.setup || originOf(this.setup.server) !== origin) return;
+    if (this.current.state === "off" || this.current.state === "not_stopped") return;
+    await this.stop();
+  }
+
+  /** That server is running again: the runner starts again when it is on. */
+  serverUp(origin: string) {
+    if (!this.setup || originOf(this.setup.server) !== origin || !this.parts.settings.get().runnerOn) return;
+    if (this.current.state === "off") this.start();
+  }
+
   /**
    * After a runner that did not stop, what status says now: nothing of this
    * computer serving or working any more, it is off (and may be started
@@ -299,6 +324,13 @@ export class Runner {
       const key = setupKey(setup);
       const { runnerOn, agentsAllowed } = this.parts.settings.get();
       if (runnerOn !== key || !agentsAllowed.includes(key)) {
+        this.set({ state: "off" });
+        return;
+      }
+      // The server on this computer, not running: off until it is (serverUp).
+      const ready = await this.parts.serverReady(setup.server);
+      if (generation !== this.generation) return;
+      if (!ready) {
         this.set({ state: "off" });
         return;
       }

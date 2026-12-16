@@ -152,6 +152,11 @@ function start() {
     cli,
     logFile: runnerLog,
     say: (line) => appendLogLine(runnerLog, line),
+    // The server on this computer: served once it is proven running.
+    serverReady: async (server) => {
+      const here = list.localServer();
+      return !here || originOf(server) !== here.origin || (await local.whenRunning()).ok;
+    },
     settings,
     clock: systemClock,
   });
@@ -419,6 +424,14 @@ function start() {
       app.quit();
   });
   runner.onChange(() => pages.changed());
+  // The agents of the server on this computer stop with it, and start again with it.
+  local.onChange(() => {
+    const here = list.localServer();
+    if (!here) return;
+    const { kind } = local.state();
+    if (kind === "running") runner.serverUp(here.origin);
+    else if (kind !== "starting") void runner.serverDown(here.origin);
+  });
   // A server removed from the app takes its setups' allowing with it, and the agents' on switch when it is its.
   store.onChange(() => {
     if (forgetServersGone(settings, new Set(store.list().map((server) => server.origin)))) void runner.turnOff();

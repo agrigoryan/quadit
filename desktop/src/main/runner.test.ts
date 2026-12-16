@@ -39,13 +39,15 @@ function setUp({
   let status = detail({ setup: setUp ? SETUP : null });
   /** A status answer that has not come (or fails), instead of `status`. */
   let pending: Promise<ComputerDetail> | null = null;
-  const answers: { join: Done; forget: Done; ready: Promise<void> } = {
+  const answers: { join: Done; forget: Done; ready: Promise<void>; serverReady: Promise<boolean> } = {
     join: { ok: true },
     forget: { ok: true },
     ready: Promise.resolve(),
+    serverReady: Promise.resolve(true),
   };
   const runner = new Runner({
     say: (line) => logged.push(line),
+    serverReady: () => answers.serverReady,
     cli: {
       status: async () => pending ?? status,
       serve: async (computer) => {
@@ -300,6 +302,42 @@ describe("Runner", () => {
     again.runner.turnOn(KEY);
     await again.clock.advance(2_000);
     expect(again.children).toHaveLength(2);
+  });
+
+  it("serves the server on this computer only once it is proven running, stops with it, and starts again with it", async () => {
+    const made = setUp();
+    let ready: (proven: boolean) => void = () => {};
+    made.answers.serverReady = new Promise<boolean>((done) => (ready = done));
+    made.runner.turnOn(KEY);
+    await made.clock.advance(10_000);
+    expect(made.said).toEqual([]);
+    expect(made.runner.view().state).toBe("starting");
+    ready(true);
+    await made.clock.advance(2_000);
+    expect(made.runner.view().state).toBe("serving");
+
+    // It stops: so do the agents, their switch kept.
+    await made.runner.serverDown("https://quadit.example");
+    expect(made.children[0]?.told).toEqual(["input closed"]);
+    expect(made.runner.view().state).toBe("off");
+    expect(made.settings().runnerOn).toBe(KEY);
+    // Another server's stop is not theirs.
+    made.runner.serverUp("https://other.example");
+    await made.clock.advance(2_000);
+    expect(made.children).toHaveLength(1);
+    // Back: they start again.
+    made.runner.serverUp("https://quadit.example");
+    await made.clock.advance(2_000);
+    expect(made.runner.view().state).toBe("serving");
+    expect(made.children).toHaveLength(2);
+
+    // Failed to start: nothing is served.
+    const failed = setUp();
+    failed.answers.serverReady = Promise.resolve(false);
+    failed.runner.turnOn(KEY);
+    await failed.clock.advance(60_000);
+    expect(failed.said).toEqual([]);
+    expect(failed.runner.view().state).toBe("off");
   });
 
   it("at the app's quit, only closes its input, and starts nothing again", async () => {
