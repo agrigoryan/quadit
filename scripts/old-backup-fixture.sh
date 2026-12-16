@@ -40,6 +40,10 @@ stop() {
 	if [ -n "$SERVER" ]; then
 		kill -TERM "$SERVER" 2>/dev/null || true
 		wait "$SERVER" 2>/dev/null || true
+		if kill -0 "$SERVER" 2>/dev/null; then
+			echo "the old server ($SERVER) did not stop" >&2
+			exit 1
+		fi
 		SERVER=
 	fi
 }
@@ -52,9 +56,20 @@ git -C "$ROOT" archive "$TAG" | tar -x -C "$SRC"
 PORT=$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')
 [ "$PORT" != 4780 ] || { echo "got port 4780; run it again" >&2; exit 1; }
 B=http://127.0.0.1:$PORT
-old serve --data "$DATA" --listen "127.0.0.1:$PORT" >"$WORK/server.log" 2>&1 &
+# The binary itself runs in the background, so that $! is its own id: it
+# is what stop signals and waits for.
+"$Q" serve --data "$DATA" --listen "127.0.0.1:$PORT" >"$WORK/server.log" 2>&1 &
 SERVER=$!
-for _ in $(seq 100); do curl -sf "$B/api/v1/auth/config" >/dev/null && break; sleep 0.2; done
+ready=
+for _ in $(seq 100); do
+	kill -0 "$SERVER" 2>/dev/null || break
+	if curl -sf "$B/api/v1/auth/config" >/dev/null; then
+		ready=1
+		break
+	fi
+	sleep 0.2
+done
+[ -n "$ready" ] || { echo "the old server did not start; see $WORK/server.log" >&2; exit 1; }
 
 JAR=$WORK/jar
 uuid() { uuidgen | tr 'A-Z' 'a-z'; }
