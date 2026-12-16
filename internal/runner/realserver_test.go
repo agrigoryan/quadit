@@ -35,6 +35,61 @@ type realServer struct {
 	owner string // the owner's token
 	mu    sync.Mutex
 	ahead time.Duration // the server's clock, moved on by a test
+	// handled, when set, is told of each request to a path ending so as
+	// its handler begins (handled.entered), sees its caller leave or its
+	// own end (noticed) and ends (exited). Under mu.
+	handled *handlerSeen
+}
+
+// handlerSeen is what a test sees of the handlers of the requests to the
+// path ending in suffix, by closed channels: the first such request's.
+type handlerSeen struct {
+	suffix                   string
+	entered, noticed, exited chan struct{}
+	once                     sync.Once
+}
+
+// see makes the next request to a path ending in suffix seen.
+func (rs *realServer) see(suffix string) *handlerSeen {
+	h := &handlerSeen{suffix: suffix, entered: make(chan struct{}), noticed: make(chan struct{}), exited: make(chan struct{})}
+	rs.mu.Lock()
+	rs.handled = h
+	rs.mu.Unlock()
+	return h
+}
+
+// seeing wraps the server's handler with what see asks for.
+func (rs *realServer) seeing(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rs.mu.Lock()
+		h := rs.handled
+		rs.mu.Unlock()
+		first := false
+		if h != nil && strings.HasSuffix(r.URL.Path, h.suffix) {
+			h.once.Do(func() { first = true })
+		}
+		if !first {
+			next.ServeHTTP(w, r)
+			return
+		}
+		close(h.entered)
+		go func() {
+			<-r.Context().Done()
+			close(h.noticed)
+		}()
+		defer close(h.exited)
+		next.ServeHTTP(w, r)
+	})
+}
+
+// within5 waits for ch to close, for five seconds at most.
+func within5(t *testing.T, ch <-chan struct{}, what string) {
+	t.Helper()
+	select {
+	case <-ch:
+	case <-time.After(5 * time.Second):
+		t.Fatal(what)
+	}
 }
 
 // ws is where the workspace's routes are.
@@ -60,7 +115,7 @@ func startRealServer(t *testing.T) *realServer {
 	ctx, stop := context.WithCancel(context.Background())
 	srv := server.New(ctx, server.Config{DataDir: dir, BaseURL: rs.url, Version: "test", Clock: rs.now,
 		Log: slog.New(slog.DiscardHandler)}, testdb.SQLite(t), files, sealer)
-	hs.Config.Handler = srv.Handler()
+	hs.Config.Handler = rs.seeing(srv.Handler())
 	hs.Start()
 	ran := make(chan struct{})
 	go func() {

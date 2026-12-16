@@ -255,30 +255,28 @@ func TestAClaimGivenUpClaimsNothing(t *testing.T) {
 	_, srv := realComputer(t, rs, "3f9c0a7d5e21b864", project)
 	ctx, cancel := context.WithCancel(context.Background())
 	asked := make(chan error, 1)
+	seen := rs.see("/runner/claim")
 	go func() {
 		_, err := srv.Claim(ctx, 10*time.Second)
 		asked <- err
 	}()
-	time.Sleep(300 * time.Millisecond) // the claim waits on the server
+	within5(t, seen.entered, "the claim never came")
 	cancel()
 	<-asked
-	time.Sleep(300 * time.Millisecond) // the server saw the caller leave
+	within5(t, seen.noticed, "the server did not notice the caller left")
 	key := rs.task("SVA", "Draw the boss")
 	rs.assign(key, "artist")
-	time.Sleep(500 * time.Millisecond)
+	within5(t, seen.exited, "the claim's handler went on")
 	if run := rs.runOf(key); run.State != "requested" {
 		t.Fatalf("a claim given up took the run: %+v", run)
 	}
 }
 
-// The server, not the client: a claim sent with a body the handler never
-// reads goes on waiting after its caller left (net/http notices a closed
-// connection only once the body was read), and claims a run that comes in
-// the meantime for no one, until its lease lapses. The runner sends its
-// claim with no body (TestAClaimGivenUpClaimsNothing); another client
-// would meet it.
-func TestServerAClaimWithABodyGivenUpClaimsNothing(t *testing.T) {
-	t.Skip("server: handleClaimRun does not read the request's body, so a caller that left is not noticed; reported to the lead")
+// A claim sent with a body (net/http notices a closed connection only once
+// the body was read) is noticed when its caller leaves all the same: the
+// server reads a waiting request's body first, and claims nothing for no
+// one.
+func TestAClaimWithABodyGivenUpClaimsNothing(t *testing.T) {
 	rs := startRealServer(t)
 	project := rs.project("SVA")
 	rs.agent("artist", "claude")
@@ -295,17 +293,18 @@ func TestServerAClaimWithABodyGivenUpClaimsNothing(t *testing.T) {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, rs.url+ws+"/runner/claim?wait=10", strings.NewReader("{}"))
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
+	seen := rs.see("/runner/claim")
 	go func() {
 		if resp, err := http.DefaultClient.Do(req); err == nil {
 			resp.Body.Close()
 		}
 	}()
-	time.Sleep(300 * time.Millisecond)
+	within5(t, seen.entered, "the claim never came")
 	cancel()
-	time.Sleep(300 * time.Millisecond)
+	within5(t, seen.noticed, "the server did not notice the caller left")
 	key := rs.task("SVA", "Draw the boss")
 	rs.assign(key, "artist")
-	time.Sleep(500 * time.Millisecond)
+	within5(t, seen.exited, "the claim's handler went on")
 	if run := rs.runOf(key); run.State != "requested" {
 		t.Fatalf("a claim given up took the run: %+v", run)
 	}
