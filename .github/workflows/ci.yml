@@ -23,7 +23,9 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:17-alpine
+        # The official image from Amazon's public mirror: Docker Hub refuses
+        # the runners' pulls at times (429 on its token).
+        image: public.ecr.aws/docker/library/postgres:17-alpine
         env:
           POSTGRES_PASSWORD: quadit
           POSTGRES_DB: quadit
