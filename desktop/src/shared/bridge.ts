@@ -83,6 +83,90 @@ export type DesktopRequest =
 /** How a request went: done, with the page it made or that shows it when there is one; or refused, and why. */
 export type DesktopOutcome = { ok: true; path?: string } | { ok: false; message: string; path?: string };
 
+/**
+ * This computer as `quadit runner status --json` says it: what is on it,
+ * with no server asked (internal/runner/status.go, Status, the one
+ * definition of this shape). Its token is never in it.
+ */
+export interface ComputerDetail {
+  version: string;
+  /** Null when this computer is not set up to run agents. */
+  setup: {
+    server: string;
+    workspace: { id: string; slug: string; name: string };
+    computer: { id: string; name: string };
+  } | null;
+  /** Whether a runner serves this computer now, the app's or another. */
+  serving: boolean;
+  folders: { project_id: string; project: string; path: string; label: string; tied: boolean }[];
+  /** The agent programs as they were last looked at (`--probe` looks now). */
+  programs: {
+    program: string;
+    found: boolean;
+    version: string;
+    signed_in: boolean;
+    /** How it is signed in; "unknown" often (a key in the environment, a cloud provider). */
+    sign_in: "subscription" | "api_key" | "unknown";
+    /** When it was looked at (RFC 3339); absent or empty when it never was. */
+    probed_at?: string;
+  }[];
+  runs: { run: string; task: string; agent: string; state: string; words: string; since: string; folder: string }[];
+  closed: { why: string; folder: string; run: string; task: string; words: string }[];
+}
+
+/**
+ * Where the app's agents on this computer stand (main/runner.ts): off (not
+ * set up, or turned off), starting, serving, served by another runner (one
+ * started in a terminal), removed on the server, or failed.
+ */
+export type ComputerState = "off" | "starting" | "serving" | "elsewhere" | "removed" | "failed";
+
+/**
+ * This computer as a page of a server is told it (main/computer.ts). A
+ * page learns the computer's details only when it is set up for that
+ * page's server and workspace; set up for another workspace of the same
+ * server, only that workspace's name; for another server, nothing but that.
+ * `name` is the name a computer set up here gets (its host name).
+ */
+export type ComputerStatus =
+  | { for: "none"; name: string }
+  | {
+      for: "here";
+      state: ComputerState;
+      detail: ComputerDetail;
+      /** Why it failed, and the last lines of its log; empty otherwise. */
+      reason: string;
+      log: string[];
+    }
+  | { for: "workspace"; workspace: string; name: string }
+  | { for: "server"; name: string };
+
+/**
+ * What a server's page asks of the app about this computer, for its
+ * workspace (`workspace`, its slug). The app does what needs the computer;
+ * the page what needs the person's sign-in (making the computer on the
+ * server, pausing it).
+ */
+export type ComputerRequest =
+  /** With `probe`, the agent programs are looked at now, which can take a while. */
+  | { kind: "status"; workspace: string; probe?: boolean }
+  /**
+   * Sets this computer up as the computer the page just made on its server,
+   * after the person allowed it in the app's own question; its token goes
+   * to the quadit command's standard input and is kept nowhere.
+   */
+  | { kind: "setUp"; workspace: string; workspaceName: string; computer: string; name: string; token: string }
+  | { kind: "pickFolder"; workspace: string; project: string }
+  | { kind: "removeFolder"; workspace: string; project_id: string }
+  | { kind: "turnOn"; workspace: string }
+  | { kind: "turnOff"; workspace: string }
+  /** Removes this computer from its server and from here; with `local`, from here only (the server cannot be reached). */
+  | { kind: "forget"; workspace: string; local?: boolean }
+  | { kind: "showLog"; workspace: string };
+
+/** How a request about this computer went: done, and where the computer stands now; or refused, and why. */
+export type ComputerAnswer = { ok: true; status: ComputerStatus } | { ok: false; message: string };
+
 export interface QuaditDesktop {
   /** App version, e.g. "0.1.0". */
   version: string;
@@ -104,6 +188,8 @@ export interface QuaditDesktop {
    * account with a provider, whose page opens in the browser) is done there.
    */
   openInBrowser?(path: string): void;
+  /** Asks the app about this computer, which runs agents for one workspace of one server. */
+  computer?(request: ComputerRequest): Promise<ComputerAnswer>;
 }
 
 export const BRIDGE_NOTIFY = "bridge:notify";
@@ -117,6 +203,8 @@ export const BRIDGE_OUTCOME = "bridge:outcome";
 export const BRIDGE_LISTENING = "bridge:listening";
 /** Page to app: a path of the web app on the page's own server, to open in the browser (appPage). */
 export const BRIDGE_OPEN_IN_BROWSER = "bridge:open-in-browser";
+/** Page to app, answered: a ComputerRequest, its answer a ComputerAnswer. */
+export const BRIDGE_COMPUTER = "bridge:computer";
 /**
  * The preload to the app, synchronously: the origin of the server whose
  * window it runs in ("" when none). Asked at each page load, so a window made
@@ -316,6 +404,39 @@ export function outcomeOf(raw: unknown): DesktopOutcome | null {
     if (ok === false) return defined({ ok, message: shown(message, MESSAGE_MAX), path: where });
     if (ok !== true) throw refused;
     return defined({ ok, path: where });
+  });
+}
+
+/** `raw` as a request about this computer, as fresh plain data, or null when it is none. */
+export function computerRequestOf(raw: unknown): ComputerRequest | null {
+  return kept((): ComputerRequest => {
+    const fields = record(raw);
+    const workspace = exact(fields.workspace, ID_MAX);
+    switch (fields.kind) {
+      case "status":
+        return fields.probe === true ? { kind: "status", workspace, probe: true } : { kind: "status", workspace };
+      case "forget":
+        return fields.local === true ? { kind: "forget", workspace, local: true } : { kind: "forget", workspace };
+      case "turnOn":
+      case "turnOff":
+      case "showLog":
+        return { kind: fields.kind, workspace };
+      case "setUp":
+        return {
+          kind: "setUp",
+          workspace,
+          workspaceName: shown(fields.workspaceName, TITLE_MAX),
+          computer: exact(fields.computer, ID_MAX),
+          name: exact(fields.name, ID_MAX),
+          token: exact(fields.token, ID_MAX),
+        };
+      case "pickFolder":
+        return { kind: "pickFolder", workspace, project: exact(fields.project, ID_MAX) };
+      case "removeFolder":
+        return { kind: "removeFolder", workspace, project_id: exact(fields.project_id, ID_MAX) };
+      default:
+        throw refused;
+    }
   });
 }
 

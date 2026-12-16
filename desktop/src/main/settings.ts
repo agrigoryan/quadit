@@ -18,6 +18,14 @@ export interface AppSettings {
    * that server's identity. Null until then.
    */
   localPort: number | null;
+  /** Whether the agents on this computer are on (runner.ts): started with the app when they were when it last ran. */
+  runnerOn: boolean;
+  /**
+   * The workspaces whose servers the person allowed to run agents on this
+   * computer, in the app's own question (computer.ts): each as its server's
+   * origin and its slug, a space between.
+   */
+  agentsAllowed: string[];
 }
 
 export class Settings {
@@ -62,10 +70,15 @@ function readSettings(file: string): AppSettings {
     typeof raw.localPort === "number" && Number.isInteger(raw.localPort) && raw.localPort > 0 && raw.localPort < 65536
       ? raw.localPort
       : null;
+  const agentsAllowed = Array.isArray(raw.agentsAllowed)
+    ? raw.agentsAllowed.filter((key): key is string => typeof key === "string")
+    : [];
   return {
     setupDone: raw.setupDone === true,
     captureShortcut: raw.captureShortcut !== false,
     lastCapture,
     localPort,
+    runnerOn: raw.runnerOn === true,
+    agentsAllowed,
   };
 }

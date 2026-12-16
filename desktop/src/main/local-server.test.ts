@@ -1,78 +1,13 @@
 import { createHmac } from "node:crypto";
-import { EventEmitter } from "node:events";
 import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import {
-  type Clock,
-  LocalServer,
-  type LocalServerParts,
-  loopbackPorts,
-  type Ports,
-  type ServerProcess,
-} from "@/main/local-server";
+import { FakeChild, FakeClock } from "@/main/child-process.fake";
+import { LocalServer, type LocalServerParts, loopbackPorts, type Ports } from "@/main/local-server";
 import type { Fetch } from "@/main/probe";
 import type { AppSettings } from "@/main/settings";
-
-/** A quadit serve as the app sees it: given its input, told to stop, and made to exit by the test. */
-class FakeProcess extends EventEmitter implements ServerProcess {
-  /** How it was told to stop, in order: its input closed ("input closed"), or ended outright ("SIGKILL"). */
-  told: string[] = [];
-  /** What the app wrote to its standard input. */
-  input: string[] = [];
-  stdin = Object.assign(new EventEmitter(), {
-    write: (data: string) => {
-      this.input.push(data);
-      return true;
-    },
-    end: () => {
-      this.told.push("input closed");
-      if (this.obeys) queueMicrotask(() => this.emit("exit", 0, null));
-    },
-  });
-  /** Whether it exits when its input closes, as a quadit serve --stop-on-stdin-close does. */
-  constructor(private obeys = true) {
-    super();
-  }
-  kill(signal: "SIGKILL") {
-    this.told.push(signal);
-    queueMicrotask(() => this.emit("exit", null, signal));
-    return true;
-  }
-}
-
-/** Time that moves only when the test says. */
-class FakeClock implements Clock {
-  private at = 0;
-  private waiting: { until: number; done: () => void }[] = [];
-  now() {
-    return this.at;
-  }
-  sleep(ms: number) {
-    return new Promise<void>((done) => this.waiting.push({ until: this.at + ms, done }));
-  }
-  /** Moves time on by `ms`, waking each sleeper due, and lets what they started run. */
-  async advance(ms: number) {
-    const end = this.at + ms;
-    for (;;) {
-      await settle();
-      const next = this.waiting.filter((w) => w.until <= end).sort((a, b) => a.until - b.until)[0];
-      if (!next) break;
-      this.at = next.until;
-      this.waiting = this.waiting.filter((w) => w !== next);
-      next.done();
-    }
-    this.at = end;
-    await settle();
-  }
-}
-
-/** Lets promises and I/O callbacks run. */
-async function settle() {
-  for (let i = 0; i < 10; i++) await new Promise((done) => setImmediate(done));
-}
 
 /** A request the app made of the server, as the server saw it. */
 interface Asked {
@@ -108,9 +43,11 @@ function setUp(
     captureShortcut: true,
     lastCapture: null,
     localPort: options.port ?? null,
+    runnerOn: false,
+    agentsAllowed: [],
   };
   const addressed: Asked[] = [];
-  const spawned: { binary: string; args: string[]; env: NodeJS.ProcessEnv; stdio: unknown[]; process: FakeProcess }[] =
+  const spawned: { binary: string; args: string[]; env: NodeJS.ProcessEnv; stdio: unknown[]; process: FakeChild }[] =
     [];
   const clock = new FakeClock();
   const taken = new Set(options.taken ?? []);
@@ -124,7 +61,7 @@ function setUp(
     settings: { get: () => settings, change: (change) => (settings = { ...settings, ...change }) },
     spawn: (binary, args, spawnOptions) => {
       if (options.spawn) options.spawn();
-      const process = new FakeProcess(options.obeys);
+      const process = new FakeChild(options.obeys);
       spawned.push({ binary, args, env: spawnOptions.env, stdio: spawnOptions.stdio, process });
       return process;
     },

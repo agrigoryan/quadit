@@ -1,0 +1,178 @@
+// The bundled quadit's runner commands, as the app runs them for the
+// agents on this computer (`quadit help runner`, internal/cli/runner*.go):
+// the one place that knows their arguments, what each reads and prints,
+// and what serve's exit codes mean. Always the quadit the app carries,
+// never one on the PATH, so the app runs the commands it was built with;
+// always with the settings folder the quadit command uses by default (no
+// QUADIT_CONFIG), so the app and a terminal on this computer are the same
+// computer; and with the login shell's PATH, on which the runner finds
+// Claude Code and Codex. None of the app's QUADIT_ settings reach them.
+
+import { spawn } from "node:child_process";
+import { withoutQuadit, withPath } from "@/main/child-env";
+import type { Child, Spawn } from "@/main/child-process";
+import type { ComputerDetail } from "@/shared/bridge";
+
+/** A command run to its end: what it printed, and its exit code (null when it was ended by a signal or never ran). */
+export interface Ran {
+  code: number | null;
+  stdout: string;
+  stderr: string;
+}
+
+/** Runs a program to its end, `input` written to its standard input (Node's child_process.spawn, by default). */
+export type RunToEnd = (
+  binary: string,
+  args: string[],
+  options: { env: NodeJS.ProcessEnv; input: string },
+) => Promise<Ran>;
+
+/** How a command that changes this computer went: done, or refused in the quadit command's own words. */
+export type Done = { ok: true } | { ok: false; message: string };
+
+/** How `quadit runner serve` ended: what its exit code says ("unusable": it was run wrongly, and would be again). */
+export type ServeEnd = "stopped" | "elsewhere" | "removed" | "unusable" | "failed";
+
+export interface RunnerCliParts {
+  /** The bundled quadit; null where this build has none (a run from source). */
+  binary: string | null;
+  /** The app's environment, which the commands get without its QUADIT_ settings. */
+  env: NodeJS.ProcessEnv;
+  /** The PATH of the person's login shell (login-shell.ts). */
+  shellPath(): Promise<string>;
+  runToEnd: RunToEnd;
+  spawn: Spawn;
+}
+
+/** The longest a command is waited for: status asks each agent program for its version and sign-in. */
+const COMMAND_LIMIT_MS = 60_000;
+
+export class RunnerCli {
+  readonly available: boolean;
+
+  constructor(private parts: RunnerCliParts) {
+    this.available = parts.binary !== null;
+  }
+
+  /**
+   * This computer as `quadit runner status --json` says it: cheap, it
+   * starts no program and takes no lock, its programs as they were last
+   * looked at. With `probe`, the programs are asked now (their version and
+   * sign-in), which can take tens of seconds. Throws, with a sentence, when
+   * it cannot be read.
+   */
+  async status({ probe = false } = {}): Promise<ComputerDetail> {
+    const ran = await this.run(["runner", "status", "--json", ...(probe ? ["--probe"] : [])]);
+    if (ran.code !== 0) throw new Error(said(ran, "This computer's agents could not be looked at"));
+    try {
+      const detail = JSON.parse(ran.stdout) as ComputerDetail;
+      if (typeof detail === "object" && detail !== null && Array.isArray(detail.programs)) return detail;
+    } catch {
+      // Said below.
+    }
+    throw new Error("The quadit command said something about this computer's agents that the app cannot read.");
+  }
+
+  /**
+   * Sets this computer up as the computer `computer` (its id, name and
+   * token) that `server` made in the workspace `workspace` (its slug):
+   * `quadit runner join`, the computer on its standard input; refused while
+   * a runner serves this computer. The token
+   * goes there and nowhere else: not in an argument, not in the
+   * environment, not in a log.
+   */
+  join(server: string, workspace: string, computer: { computer: string; name: string; token: string }): Promise<Done> {
+    return this.change(["runner", "join", server, "--workspace", workspace], JSON.stringify(computer));
+  }
+
+  /** Ties `folder` to the project `project` (its key): `quadit runner add`, which checks the folder by its rules. */
+  add(project: string, folder: string): Promise<Done> {
+    return this.change(["runner", "add", project, folder]);
+  }
+
+  /** No folder for the project `project` (its id or key) any more: `quadit runner remove`. */
+  remove(project: string): Promise<Done> {
+    return this.change(["runner", "remove", project]);
+  }
+
+  /**
+   * Removes this computer on its server with its own token, then its setup
+   * here: `quadit runner forget`, which removes nothing when the server
+   * cannot be reached. With `local`, only the setup here (`--local`). Both
+   * refuse while a runner serves this computer.
+   */
+  forget({ local = false } = {}): Promise<Done> {
+    return this.change(["runner", "forget", ...(local ? ["--local"] : [])]);
+  }
+
+  /**
+   * Starts `quadit runner serve --stop-on-stdin-close`, its output to the
+   * file open at `log`: closing its standard input stops it, as Ctrl-C
+   * does, and it stops too if the app is gone. Throws where this build has
+   * no quadit.
+   */
+  async serve(log: number): Promise<Child> {
+    const binary = this.binaryOrThrow();
+    const env = await this.env();
+    return this.parts.spawn(binary, ["runner", "serve", "--stop-on-stdin-close"], {
+      env,
+      stdio: ["pipe", log, log],
+      windowsHide: true,
+    });
+  }
+
+  /**
+   * What an exit of serve says (`quadit help runner`): 0 stopped as asked;
+   * 2 its arguments were wrong; 3 another runner serves; 4 the computer is
+   * gone; anything else (1, or ended by a signal: null) failed.
+   */
+  static ended(code: number | null): ServeEnd {
+    if (code === 0) return "stopped";
+    if (code === 2) return "unusable";
+    if (code === 3) return "elsewhere";
+    if (code === 4) return "removed";
+    return "failed";
+  }
+
+  private async change(args: string[], input = ""): Promise<Done> {
+    const ran = await this.run(args, input);
+    return ran.code === 0
+      ? { ok: true }
+      : { ok: false, message: said(ran, `quadit ${args.slice(0, 2).join(" ")} failed`) };
+  }
+
+  private async run(args: string[], input = ""): Promise<Ran> {
+    const binary = this.binaryOrThrow();
+    return this.parts.runToEnd(binary, args, { env: await this.env(), input });
+  }
+
+  private async env(): Promise<NodeJS.ProcessEnv> {
+    return withPath(withoutQuadit(this.parts.env), await this.parts.shellPath());
+  }
+
+  private binaryOrThrow(): string {
+    if (!this.parts.binary) throw new Error("This copy of the app carries no quadit command to run agents with.");
+    return this.parts.binary;
+  }
+}
+
+/** What a command that failed said, in its own words (its last lines on standard error), or `otherwise`. */
+function said(ran: Ran, otherwise: string): string {
+  const words = ran.stderr.trim() || ran.stdout.trim();
+  return words || `${otherwise} (${ran.code === null ? "it was stopped" : `exit code ${ran.code}`}).`;
+}
+
+/** Runs a program to its end with Node's spawn, ended after a minute. */
+export const runToEnd: RunToEnd = (binary, args, { env, input }) =>
+  new Promise((done) => {
+    const child = spawn(binary, args, { env, windowsHide: true, timeout: COMMAND_LIMIT_MS });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString()));
+    child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
+    child.once("error", (err) => done({ code: null, stdout, stderr: stderr || err.message }));
+    child.once("close", (code) => done({ code, stdout, stderr }));
+    // A program that is gone before it read its input closes it: the write fails, and its exit says why.
+    child.stdin.on("error", () => {});
+    child.stdin.end(input);
+  });

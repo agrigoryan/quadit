@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { notificationOf, outcomeOf, summaryOf, waitsOnYou } from "@/shared/bridge";
+import { computerRequestOf, notificationOf, outcomeOf, summaryOf, waitsOnYou } from "@/shared/bridge";
 
 const action = (extra: Record<string, unknown> = {}) => ({ label: "Ship it", request: "pick:d1:o1", ...extra });
 
@@ -166,5 +166,50 @@ describe("outcomeOf", () => {
     expect(outcomeOf({ ok: "yes" })).toBeNull();
     expect(outcomeOf({ ok: false })).toBeNull();
     expect(outcomeOf({ ok: true, path: "/" + "p".repeat(3000) })).toBeNull();
+  });
+});
+
+describe("computerRequestOf", () => {
+  it("keeps each request about this computer as plain data, nothing more", () => {
+    expect(computerRequestOf({ kind: "status", workspace: "acme", extra: 1 })).toEqual({
+      kind: "status",
+      workspace: "acme",
+    });
+    const setUp = {
+      kind: "setUp",
+      workspace: "acme",
+      workspaceName: "Acme",
+      computer: "r1",
+      name: "Mac",
+      token: "qd_x",
+    };
+    expect(computerRequestOf(setUp)).toEqual(setUp);
+    expect(computerRequestOf({ kind: "pickFolder", workspace: "acme", project: "SVA" })).toEqual({
+      kind: "pickFolder",
+      workspace: "acme",
+      project: "SVA",
+    });
+    expect(computerRequestOf({ kind: "removeFolder", workspace: "acme", project_id: "p1" })).toEqual({
+      kind: "removeFolder",
+      workspace: "acme",
+      project_id: "p1",
+    });
+  });
+
+  it("refuses an unknown kind, a missing workspace, wrong types and a value too long", () => {
+    expect(computerRequestOf({ kind: "serve", workspace: "acme" })).toBeNull();
+    expect(computerRequestOf({ kind: "status" })).toBeNull();
+    expect(computerRequestOf({ kind: "pickFolder", workspace: "acme", project: 5 })).toBeNull();
+    expect(
+      computerRequestOf({
+        kind: "setUp",
+        workspace: "acme",
+        workspaceName: "A",
+        computer: "r1",
+        name: "M",
+        token: "t".repeat(201),
+      }),
+    ).toBeNull();
+    expect(computerRequestOf("status")).toBeNull();
   });
 });

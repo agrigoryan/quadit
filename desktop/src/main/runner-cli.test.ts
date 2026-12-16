@@ -1,0 +1,120 @@
+import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { FakeChild } from "@/main/child-process.fake";
+import { type Ran, RunnerCli, runToEnd } from "@/main/runner-cli";
+
+const TOKEN = "qd_4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9c";
+
+/** A RunnerCli over a stand-in quadit that answers `answer`; each run is noted with its arguments, environment and input. */
+function cliAnswering(answer: Partial<Ran> = {}, binary: string | null = "/Applications/Quadit.app/bin/quadit") {
+  const ran: { binary: string; args: string[]; env: NodeJS.ProcessEnv; input: string }[] = [];
+  const spawned: { binary: string; args: string[]; env: NodeJS.ProcessEnv; stdio: unknown[] }[] = [];
+  const cli = new RunnerCli({
+    binary,
+    env: { PATH: "/usr/bin", HOME: "/home/ann", QUADIT_URL: "https://theirs.example", QUADIT_CONFIG: "/x/cli.json" },
+    shellPath: async () => "/opt/homebrew/bin:/usr/bin:/bin",
+    runToEnd: async (bin, args, { env, input }) => {
+      ran.push({ binary: bin, args, env, input });
+      return { code: 0, stdout: "", stderr: "", ...answer };
+    },
+    spawn: (bin, args, options) => {
+      spawned.push({ binary: bin, args, env: options.env, stdio: options.stdio });
+      return new FakeChild();
+    },
+  });
+  return { cli, ran, spawned };
+}
+
+describe("RunnerCli", () => {
+  it("joins with the computer's token on standard input only: never in an argument or the environment", async () => {
+    const { cli, ran } = cliAnswering();
+    expect(await cli.join("https://quadit.example", "acme", { computer: "r1", name: "Studio", token: TOKEN })).toEqual({
+      ok: true,
+    });
+    const [join] = ran;
+    expect(join?.args).toEqual(["runner", "join", "https://quadit.example", "--workspace", "acme"]);
+    expect(JSON.parse(join?.input ?? "")).toEqual({ computer: "r1", name: "Studio", token: TOKEN });
+    expect(JSON.stringify(join?.args)).not.toContain(TOKEN);
+    expect(JSON.stringify(join?.env)).not.toContain(TOKEN);
+  });
+
+  it("runs the bundled quadit with the login shell's PATH and none of the app's QUADIT_ settings, in the default settings folder", async () => {
+    const { cli, ran, spawned } = cliAnswering({ stdout: JSON.stringify({ version: "1", setup: null, programs: [] }) });
+    await cli.status();
+    await cli.serve(7);
+    for (const run of [...ran, ...spawned]) {
+      expect(run.binary).toBe("/Applications/Quadit.app/bin/quadit");
+      expect(run.env).toEqual({ PATH: "/opt/homebrew/bin:/usr/bin:/bin", HOME: "/home/ann" });
+    }
+    expect(spawned[0]?.args).toEqual(["runner", "serve", "--stop-on-stdin-close"]);
+    // Its output straight to the log: no pipe the app must keep reading.
+    expect(spawned[0]?.stdio).toEqual(["pipe", 7, 7]);
+  });
+
+  it("reads status cheaply, and probes the programs only when asked", async () => {
+    const { cli, ran } = cliAnswering({ stdout: JSON.stringify({ version: "1", setup: null, programs: [] }) });
+    expect(await cli.status()).toMatchObject({ version: "1", setup: null });
+    await cli.status({ probe: true });
+    expect(ran.map((run) => run.args)).toEqual([
+      ["runner", "status", "--json"],
+      ["runner", "status", "--json", "--probe"],
+    ]);
+  });
+
+  it("gives what the command said when it refuses, and throws with it when status cannot be read", async () => {
+    const said = "the folder must be one of your own, not /private/tmp";
+    const { cli } = cliAnswering({ code: 1, stderr: `${said}\n` });
+    expect(await cli.add("SVA", "/private/tmp/x")).toEqual({ ok: false, message: said });
+    await expect(cli.status()).rejects.toThrow(said);
+    const { cli: garbled } = cliAnswering({ stdout: "not json" });
+    await expect(garbled.status()).rejects.toThrow("cannot read");
+  });
+
+  it("adds, removes and forgets with their own arguments", async () => {
+    const { cli, ran } = cliAnswering();
+    await cli.add("SVA", "/Users/ann/game");
+    await cli.remove("p1");
+    await cli.forget();
+    await cli.forget({ local: true });
+    expect(ran.map((run) => run.args)).toEqual([
+      ["runner", "add", "SVA", "/Users/ann/game"],
+      ["runner", "remove", "p1"],
+      ["runner", "forget"],
+      ["runner", "forget", "--local"],
+    ]);
+  });
+
+  it("says no quadit where this build has none", async () => {
+    const { cli } = cliAnswering({}, null);
+    expect(cli.available).toBe(false);
+    await expect(cli.status()).rejects.toThrow("carries no quadit command");
+  });
+
+  it("reads serve's exit codes as quadit help runner says them", () => {
+    expect([0, 1, 2, 3, 4, null].map((code) => RunnerCli.ended(code))).toEqual([
+      "stopped",
+      "failed",
+      "unusable",
+      "elsewhere",
+      "removed",
+      "failed",
+    ]);
+  });
+});
+
+describe.skipIf(process.platform === "win32")("runToEnd", () => {
+  it("hands the program its input on standard input, and gives what it printed and its exit code", async () => {
+    const program = join(mkdtempSync(join(tmpdir(), "quadit-desktop-run-")), "quadit");
+    writeFileSync(program, '#!/bin/sh\necho "args: $*"\ncat\necho "said" >&2\nexit 3\n');
+    chmodSync(program, 0o755);
+    expect(
+      await runToEnd(program, ["runner", "join"], { env: { PATH: "/usr/bin:/bin" }, input: `{"token":"${TOKEN}"}` }),
+    ).toEqual({
+      code: 3,
+      stdout: `args: runner join\n{"token":"${TOKEN}"}`,
+      stderr: "said\n",
+    });
+  });
+});

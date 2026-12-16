@@ -1,0 +1,292 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { FakeChild, FakeClock } from "@/main/child-process.fake";
+import { Runner } from "@/main/runner";
+import type { Done } from "@/main/runner-cli";
+import type { AppSettings } from "@/main/settings";
+import type { ComputerDetail } from "@/shared/bridge";
+
+const SETUP: NonNullable<ComputerDetail["setup"]> = {
+  server: "https://quadit.example",
+  workspace: { id: "w1", slug: "acme", name: "Acme" },
+  computer: { id: "r1", name: "Studio" },
+};
+
+function detail(extra: Partial<ComputerDetail> = {}): ComputerDetail {
+  return { version: "1.0.0", setup: SETUP, serving: false, folders: [], programs: [], runs: [], closed: [], ...extra };
+}
+
+/** A runner over a stand-in quadit command; what it was asked is noted in `said`, in order. */
+function setUp({ on = false, obeys = true, setUp = true }: { on?: boolean; obeys?: boolean; setUp?: boolean } = {}) {
+  const logFile = join(mkdtempSync(join(tmpdir(), "quadit-desktop-runner-")), "runner.log");
+  let settings = { runnerOn: on } as AppSettings;
+  const clock = new FakeClock();
+  const children: FakeChild[] = [];
+  const said: string[] = [];
+  let status = detail({ setup: setUp ? SETUP : null });
+  const answers: { join: Done; forget: Done } = { join: { ok: true }, forget: { ok: true } };
+  const runner = new Runner({
+    cli: {
+      status: async () => status,
+      serve: async () => {
+        said.push("serve");
+        const child = new FakeChild(obeys);
+        children.push(child);
+        return child;
+      },
+      join: async (server, workspace, computer) => {
+        said.push(`join ${server} ${workspace} ${JSON.stringify(computer)}`);
+        if (answers.join.ok) status = detail();
+        return answers.join;
+      },
+      forget: async (options) => {
+        said.push(options?.local ? "forget --local" : "forget");
+        if (answers.forget.ok) status = detail({ setup: null });
+        return answers.forget;
+      },
+    },
+    logFile,
+    settings: { get: () => settings, change: (change) => (settings = { ...settings, ...change }) },
+    clock,
+  });
+  const states: string[] = [];
+  runner.onChange(() => states.push(runner.view().state));
+  return {
+    runner,
+    clock,
+    children,
+    said,
+    states,
+    answers,
+    logFile,
+    settings: () => settings,
+    setStatus: (next: ComputerDetail) => (status = next),
+  };
+}
+
+/** Lets the runner start and settle as serving. */
+async function serving(made: ReturnType<typeof setUp>) {
+  made.runner.turnOn();
+  await made.clock.advance(2_000);
+  expect(made.runner.view().state).toBe("serving");
+}
+
+describe("Runner", () => {
+  it("starts quadit runner serve when turned on, serving once it stays up, and remembers it is on", async () => {
+    const made = setUp();
+    made.runner.turnOn();
+    await made.clock.advance(0);
+    expect(made.runner.view()).toEqual({ state: "starting", reason: "", log: [], setup: SETUP });
+    await made.clock.advance(2_000);
+    expect(made.runner.view().state).toBe("serving");
+    expect(made.said).toEqual(["serve"]);
+    expect(made.settings().runnerOn).toBe(true);
+  });
+
+  it("starts with the app only when it was on when the app last ran", async () => {
+    const off = setUp({ on: false });
+    off.runner.startWithApp();
+    await off.clock.advance(5_000);
+    expect(off.said).toEqual([]);
+    const on = setUp({ on: true });
+    on.runner.startWithApp();
+    await on.clock.advance(2_000);
+    expect(on.runner.view().state).toBe("serving");
+  });
+
+  it("never starts on a computer that is not set up, which serve would set up with a person's login", async () => {
+    const made = setUp({ on: true, setUp: false });
+    made.runner.startWithApp();
+    await made.clock.advance(60_000);
+    expect(made.said).toEqual([]);
+    expect(made.runner.view().state).toBe("off");
+    expect(made.settings().runnerOn).toBe(false);
+  });
+
+  it("is off when it exits 0, stopped as asked by someone else, and is not started again", async () => {
+    const made = setUp();
+    await serving(made);
+    made.children[0]?.exit(0);
+    await made.clock.advance(60_000);
+    expect(made.runner.view().state).toBe("off");
+    expect(made.said).toEqual(["serve"]);
+  });
+
+  it("is elsewhere when another runner serves this computer (exit 3), and tries again every minute", async () => {
+    const made = setUp();
+    made.runner.turnOn();
+    await made.clock.advance(0);
+    made.children[0]?.exit(3);
+    await made.clock.advance(0);
+    expect(made.runner.view().state).toBe("elsewhere");
+    await made.clock.advance(59_000);
+    expect(made.said).toEqual(["serve"]);
+    await made.clock.advance(1_000);
+    expect(made.said).toEqual(["serve", "serve"]);
+    // The terminal's runner stopped: this one serves.
+    await made.clock.advance(2_000);
+    expect(made.runner.view().state).toBe("serving");
+  });
+
+  it("is removed when the server no longer has the computer (exit 4), and stays so", async () => {
+    const made = setUp();
+    await serving(made);
+    made.children[0]?.exit(4);
+    await made.clock.advance(10 * 60_000);
+    expect(made.runner.view().state).toBe("removed");
+    expect(made.said).toEqual(["serve"]);
+  });
+
+  it("is failed at once, with its log's tail, when it was run wrongly (exit 2)", async () => {
+    const made = setUp();
+    made.runner.turnOn();
+    await made.clock.advance(0);
+    writeFileSync(made.logFile, "usage: quadit runner COMMAND\n");
+    made.children[0]?.exit(2);
+    await made.clock.advance(60_000);
+    expect(made.runner.view()).toMatchObject({ state: "failed", log: ["usage: quadit runner COMMAND"] });
+    expect(made.said).toEqual(["serve"]);
+  });
+
+  it("starts again after 1 s, 3 s and 10 s when it fails, then is failed with its log's tail", async () => {
+    const made = setUp();
+    made.runner.turnOn();
+    for (const wait of [1_000, 3_000, 10_000]) {
+      await made.clock.advance(0);
+      made.children.at(-1)?.exit(1);
+      await made.clock.advance(wait - 1);
+      const before = made.children.length;
+      await made.clock.advance(1);
+      expect(made.children.length).toBe(before + 1);
+    }
+    await made.clock.advance(0);
+    writeFileSync(made.logFile, "Started by the Quadit app\ncannot reach quadit.example\n");
+    made.children.at(-1)?.emit("exit", null, "SIGSEGV");
+    await made.clock.advance(60_000);
+    expect(made.runner.view()).toEqual({
+      state: "failed",
+      reason: "It stopped unexpectedly (signal SIGSEGV).",
+      log: ["Started by the Quadit app", "cannot reach quadit.example"],
+      setup: SETUP,
+    });
+    expect(made.children).toHaveLength(4);
+  });
+
+  it("gets its starts again after serving steadily for a minute", async () => {
+    const made = setUp();
+    await serving(made);
+    for (let i = 0; i < 5; i++) {
+      await made.clock.advance(60_000);
+      made.children.at(-1)?.exit(1);
+      await made.clock.advance(1_000 + 2_000);
+      expect(made.runner.view().state).toBe("serving");
+    }
+  });
+
+  it("is failed at once, without starts again, when it cannot be run at all", async () => {
+    const made = setUp();
+    made.runner.turnOn();
+    await made.clock.advance(0);
+    made.children[0]?.emit("error", new Error("spawn quadit ENOENT"));
+    await made.clock.advance(60_000);
+    expect(made.runner.view()).toMatchObject({
+      state: "failed",
+      reason: "It could not be started: spawn quadit ENOENT",
+    });
+    expect(made.children).toHaveLength(1);
+  });
+
+  it("stops by closing its input, and turned off is off for the next start of the app too", async () => {
+    const made = setUp();
+    await serving(made);
+    await made.runner.turnOff();
+    expect(made.children[0]?.told).toEqual(["input closed"]);
+    expect(made.runner.view().state).toBe("off");
+    expect(made.settings().runnerOn).toBe(false);
+  });
+
+  it("ends a runner outright that has not stopped 45 s after its input closed", async () => {
+    const made = setUp({ obeys: false });
+    await serving(made);
+    const stopped = made.runner.turnOff();
+    await made.clock.advance(44_999);
+    expect(made.children[0]?.told).toEqual(["input closed"]);
+    await made.clock.advance(1);
+    await stopped;
+    expect(made.children[0]?.told).toEqual(["input closed", "SIGKILL"]);
+    expect(made.runner.view().state).toBe("off");
+  });
+
+  it("at the app's quit, only closes its input, and starts nothing again", async () => {
+    const made = setUp();
+    await serving(made);
+    made.runner.stopWithoutWaiting();
+    await made.clock.advance(60_000);
+    expect(made.children[0]?.told).toEqual(["input closed"]);
+    expect(made.said).toEqual(["serve"]);
+  });
+
+  it("lets the app quit at once with no agent working, and asks first with some, saying how many", async () => {
+    const made = setUp();
+    const asked: number[] = [];
+    const answering = (answer: boolean) => (working: number) => {
+      asked.push(working);
+      return answer;
+    };
+    expect(await made.runner.mayQuit(answering(false))).toBe(true);
+    await serving(made);
+    expect(await made.runner.mayQuit(answering(false))).toBe(true);
+    const run = { run: "r", task: "SVA-1", agent: "coder", since: "", folder: "", words: "" };
+    made.setStatus(
+      detail({
+        runs: [
+          { ...run, state: "working" },
+          { ...run, state: "waiting" },
+          { ...run, state: "ending" },
+        ],
+      }),
+    );
+    expect(await made.runner.mayQuit(answering(false))).toBe(false);
+    expect(await made.runner.mayQuit(answering(true))).toBe(true);
+    expect(asked).toEqual([2, 2]);
+  });
+
+  it("sets the computer up with join and serves it; forgetting first, here or everywhere, when asked", async () => {
+    const made = setUp({ setUp: false });
+    const computer = { computer: "r1", name: "Studio", token: "qd_secret" };
+    expect(await made.runner.setUp("https://quadit.example", "acme", computer, { forgetFirst: "no" })).toEqual({
+      ok: true,
+    });
+    await made.clock.advance(2_000);
+    expect(made.said).toEqual([`join https://quadit.example acme ${JSON.stringify(computer)}`, "serve"]);
+    expect(made.runner.view().state).toBe("serving");
+
+    await made.runner.setUp("https://quadit.example", "other", computer, { forgetFirst: "here" });
+    expect(made.said.slice(2, 4)).toEqual([
+      "forget --local",
+      `join https://quadit.example other ${JSON.stringify(computer)}`,
+    ]);
+    // The token was handed on, and is nowhere in what the runner keeps or shows.
+    expect(JSON.stringify(made.runner.view())).not.toContain("qd_secret");
+    expect(JSON.stringify(made.settings())).not.toContain("qd_secret");
+  });
+
+  it("stops before it forgets, and a refused forget leaves it serving as it was", async () => {
+    const made = setUp();
+    await serving(made);
+    made.answers.forget = { ok: false, message: "quadit.example cannot be reached: nothing was removed" };
+    expect(await made.runner.forget()).toEqual(made.answers.forget);
+    expect(made.children[0]?.told).toEqual(["input closed"]);
+    await made.clock.advance(2_000);
+    expect(made.runner.view().state).toBe("serving");
+    expect(made.settings().runnerOn).toBe(true);
+
+    made.answers.forget = { ok: true };
+    expect(await made.runner.forget({ local: true })).toEqual({ ok: true });
+    expect(made.said.at(-1)).toBe("forget --local");
+    expect(made.runner.view()).toEqual({ state: "off", reason: "", log: [], setup: null });
+    expect(made.settings().runnerOn).toBe(false);
+  });
+});

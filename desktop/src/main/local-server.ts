@@ -13,9 +13,8 @@
 //     app never deletes; a folder with a database is simply used again.
 //   - It gets the login shell's PATH (login-shell.ts): an app
 //     opened from the Dock has a short one, without git, ffmpeg or Chrome.
-//   - Its output goes to server.log in that folder. The log is started anew
-//     at a start when it has grown past a few megabytes, keeping the one
-//     before it beside as server.log.1.
+//   - Its output goes to server.log in that folder, rolled as child-log.ts
+//     says.
 //   - The app holds its standard input, and it runs with
 //     --stop-on-stdin-close: if the app dies without stopping it, the input
 //     closes and the server shuts down, so it never outlives the app. That
@@ -44,41 +43,15 @@
 //     later each time, then shown as failed with the last lines of its log.
 
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { closeSync, mkdirSync, openSync, readSync, renameSync, statSync, writeSync } from "node:fs";
+import { closeSync } from "node:fs";
 import { createConnection, createServer } from "node:net";
 import { join } from "node:path";
 import { withoutQuadit, withPath } from "@/main/child-env";
+import { lastLogLines, openLog } from "@/main/child-log";
+import type { Child, Clock, Spawn } from "@/main/child-process";
 import type { Fetch } from "@/main/probe";
 import type { Settings } from "@/main/settings";
 import type { LocalState } from "@/shared/pages-api";
-
-/** What the app needs of a started quadit serve (Node's ChildProcess has it). */
-export interface ServerProcess {
-  /** Its standard input; null only when it was not started with a pipe there. Ended, it tells the server to stop. */
-  stdin: {
-    write(data: string): boolean;
-    end(): unknown;
-    on(event: "error", listener: (err: Error) => void): unknown;
-  } | null;
-  /** Ends it outright. */
-  kill(signal: "SIGKILL"): boolean;
-  /** "exit" when it ended; "error" when it could not be run at all. */
-  once(event: "exit", listener: (code: number | null, signal: NodeJS.Signals | null) => void): this;
-  once(event: "error", listener: (err: Error) => void): this;
-}
-
-/** Starts a program (Node's child_process.spawn). */
-export type Spawn = (
-  binary: string,
-  args: string[],
-  options: { env: NodeJS.ProcessEnv; stdio: ["pipe", number, number]; windowsHide: true },
-) => ServerProcess;
-
-/** The time, and waiting for it to pass. */
-export interface Clock {
-  now(): number;
-  sleep(ms: number): Promise<void>;
-}
 
 /** Which ports of 127.0.0.1 are free. */
 export interface Ports {
@@ -118,8 +91,6 @@ const PORT_WAIT_MS = 8_000;
 const RESTART_DELAYS_MS = [1_000, 3_000, 10_000];
 /** A server that ran this long before it exited gets its starts again back. */
 const STEADY_MS = 60_000;
-const LOG_LIMIT_BYTES = 5 * 1024 * 1024;
-const LOG_LINES = 20;
 /** The header that says a request is the app that runs the server: the app key. */
 const APP_KEY_HEADER = "X-Quadit-App-Key";
 /** The bytes of randomness in an app key (the server refuses fewer than 32), and in a proof's nonce. */
@@ -135,7 +106,7 @@ export class LocalServer {
   private current: LocalState = { kind: "stopped" };
   private listeners = new Set<() => void>();
   private settledWaiters: (() => void)[] = [];
-  private child: ServerProcess | undefined;
+  private child: Child | undefined;
   /** The app key of the server started last, while it runs. */
   private key: string | null = null;
   private exited: Promise<void> = Promise.resolve();
@@ -396,7 +367,7 @@ export class LocalServer {
   }
 
   /** Closes the server's input, then ends it outright when it has not exited in time; resolves once it has. */
-  private async terminate(child: ServerProcess, exited: Promise<void>) {
+  private async terminate(child: Child, exited: Promise<void>) {
     child.stdin?.end();
     const inTime = await Promise.race([
       exited.then(() => true),
@@ -442,9 +413,9 @@ export class LocalServer {
     const path = await this.parts.shellPath();
     if (generation !== this.generation) return;
 
-    const log = this.openLog();
+    const log = openLog(this.logFile);
     const origin = originOf(port);
-    let child: ServerProcess;
+    let child: Child;
     try {
       child = spawn(
         binary,
@@ -464,7 +435,6 @@ export class LocalServer {
           // Set after the person's own QUADIT_ settings are taken out, on purpose.
           env: { ...withPath(withoutQuadit(this.parts.env), path), QUADIT_SETTING_AUTH_PASSKEYS: "false" },
           stdio: ["pipe", log, log],
-          // No console window: the app is a window program, and the server would get one of its own.
           windowsHide: true,
         },
       );
@@ -551,7 +521,7 @@ export class LocalServer {
   }
 
   private fail(reason: string, withLog: boolean) {
-    this.set({ kind: "failed", reason, log: withLog ? this.lastLogLines() : [] });
+    this.set({ kind: "failed", reason, log: withLog ? lastLogLines(this.logFile) : [] });
   }
 
   private set(state: LocalState) {
@@ -559,39 +529,6 @@ export class LocalServer {
     this.current = state;
     for (const listener of this.listeners) listener();
     if (state.kind !== "starting") for (const done of this.settledWaiters.splice(0)) done();
-  }
-
-  /** Opens the log for the server to append to, starting a new one when it has grown large. */
-  private openLog(): number {
-    mkdirSync(this.dataDir, { recursive: true });
-    const size = sizeOf(this.logFile);
-    if (size !== null && size > LOG_LIMIT_BYTES) renameSync(this.logFile, `${this.logFile}.1`);
-    const fd = openSync(this.logFile, "a", 0o600);
-    writeSync(fd, `Started by the Quadit app at ${new Date().toISOString()}\n`);
-    return fd;
-  }
-
-  /** The log's last lines; none when it cannot be read. */
-  private lastLogLines(): string[] {
-    const size = sizeOf(this.logFile);
-    if (!size) return [];
-    const length = Math.min(size, 16 * 1024);
-    const buffer = Buffer.alloc(length);
-    try {
-      const fd = openSync(this.logFile, "r");
-      try {
-        readSync(fd, buffer, 0, length, size - length);
-      } finally {
-        closeSync(fd);
-      }
-    } catch {
-      return [];
-    }
-    return buffer
-      .toString("utf8")
-      .split("\n")
-      .filter((line) => line.trim())
-      .slice(-LOG_LINES);
   }
 }
 
@@ -606,14 +543,6 @@ async function refusal(response: Response): Promise<string> {
   return typeof message === "string" && message
     ? `The server on this computer answered: ${message}.`
     : `The server on this computer answered with status ${response.status}.`;
-}
-
-function sizeOf(file: string): number | null {
-  try {
-    return statSync(file).size;
-  } catch {
-    return null;
-  }
 }
 
 /** The ports of 127.0.0.1, as the system has them. */

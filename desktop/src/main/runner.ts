@@ -1,0 +1,298 @@
+// The agents on this computer: the bundled quadit's runner (`quadit runner
+// serve`, through runner-cli.ts), which takes the runs of agents the person
+// gives work and starts Claude Code or Codex for each. The app keeps it
+// running while the app runs, the way it keeps the server on this computer
+// (local-server.ts):
+//
+//   - It runs only while the app does, started with the app when it was on
+//     when the app last ran. Its standard input is the app's: closing it is
+//     how the app stops it, on every system, and if the app dies the input
+//     closes and it stops on its own. One that has not stopped in time is
+//     ended outright.
+//   - It never starts on a computer that is not set up: `quadit runner
+//     serve` would set one up with a person's own quadit login.
+//   - Its output goes straight to runner.log in the app's data folder (no
+//     pipe the app must keep reading), rolled as child-log.ts says; when it
+//     fails, the log's last lines say why.
+//   - How it ended says what comes next (runner-cli.ts): stopped as asked,
+//     it is off; another runner serves this computer (one started in a
+//     terminal: "elsewhere"), it is tried again every minute and takes over
+//     once that one stops; the computer was removed on the server, it stays
+//     removed until it is set up again; run wrongly (a usage error), it is
+//     failed at once; anything else, it is started again a few times, a
+//     little later each time, then shown as failed.
+//
+// Setting the computer up and forgetting it go through here too, so that
+// nothing serves a setup while it changes.
+
+import { closeSync } from "node:fs";
+import { lastLogLines, openLog } from "@/main/child-log";
+import type { Child, Clock } from "@/main/child-process";
+import { type Done, RunnerCli } from "@/main/runner-cli";
+import type { Settings } from "@/main/settings";
+import type { ComputerDetail, ComputerState } from "@/shared/bridge";
+
+/** Where the agents on this computer stand, and which server and workspace they serve. */
+export interface RunnerView {
+  state: ComputerState;
+  /** Why it failed; empty otherwise. */
+  reason: string;
+  /** The last lines of its log when it failed; empty otherwise. */
+  log: string[];
+  /** The computer's setup, as it was when the runner last started or was set up; null when not set up or not known yet. */
+  setup: ComputerDetail["setup"];
+}
+
+export interface RunnerParts {
+  cli: Pick<RunnerCli, "status" | "serve" | "join" | "forget">;
+  /** The runner's log, in the app's data folder. */
+  logFile: string;
+  /** Where whether it is on is remembered, for the app's next start. */
+  settings: Pick<Settings, "get" | "change">;
+  clock: Clock;
+}
+
+/**
+ * How long a runner told to stop is given before it is ended outright: its
+ * own bound (internal/runner: each program stopped within 16 s, then its
+ * last reports and ends sent within 15 s more), and a margin.
+ */
+const STOP_LIMIT_MS = 45_000;
+/** A runner still up this long after its start is serving: one that cannot serve says so at once. */
+const SETTLE_MS = 2_000;
+/** The waits before each start again after it exited on its own; then it is shown as failed. */
+const RESTART_DELAYS_MS = [1_000, 3_000, 10_000];
+/** A runner that served this long before it exited gets its starts again back. */
+const STEADY_MS = 60_000;
+/** How often the app tries again while another runner serves this computer. */
+const ELSEWHERE_RETRY_MS = 60_000;
+
+export class Runner {
+  private current: Omit<RunnerView, "setup"> = { state: "off", reason: "", log: [] };
+  private setup: RunnerView["setup"] = null;
+  private listeners = new Set<() => void>();
+  private child: Child | undefined;
+  private exited: Promise<void> = Promise.resolve();
+  /** Counts each start and stop: a step of an older one finds it changed and does nothing more. */
+  private generation = 0;
+  private restarts = 0;
+  private servingSince: number | null = null;
+
+  constructor(private parts: RunnerParts) {}
+
+  view(): RunnerView {
+    return { ...this.current, setup: this.setup };
+  }
+
+  /** Calls `listener` after every change; gives the function that stops it. */
+  onChange(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  /** At the app's start: starts the runner when it was on when the app last ran. */
+  startWithApp() {
+    if (this.parts.settings.get().runnerOn) this.start();
+  }
+
+  /** Turns the agents on this computer on, for this start of the app and the next ones. */
+  turnOn() {
+    this.parts.settings.change({ runnerOn: true });
+    this.start();
+  }
+
+  /** Turns them off, for this start of the app and the next ones, and waits until the runner has stopped. */
+  async turnOff() {
+    this.parts.settings.change({ runnerOn: false });
+    await this.stop();
+  }
+
+  /**
+   * Sets this computer up as `computer`, which `server` made in the
+   * workspace `workspace` (quadit runner join), and turns it on. With
+   * `forgetFirst`, the setup it has is forgotten first: "everywhere" (of
+   * another workspace: on its server too) or "here" (removed on its server
+   * already). The token is handed on, never kept.
+   */
+  async setUp(
+    server: string,
+    workspace: string,
+    computer: { computer: string; name: string; token: string },
+    { forgetFirst }: { forgetFirst: "no" | "everywhere" | "here" },
+  ): Promise<Done> {
+    if (forgetFirst !== "no") {
+      const forgotten = await this.forget({ local: forgetFirst === "here" });
+      if (!forgotten.ok) return forgotten;
+    }
+    // A join is refused while a runner serves this computer.
+    await this.stop();
+    const joined = await this.parts.cli.join(server, workspace, computer);
+    if (joined.ok) this.turnOn();
+    return joined;
+  }
+
+  /**
+   * Stops the runner and forgets this computer (quadit runner forget): on
+   * its server, then here; with `local`, here only. Refused (the server
+   * cannot be reached, say), the runner is as it was.
+   */
+  async forget({ local = false } = {}): Promise<Done> {
+    const wasOn = this.parts.settings.get().runnerOn;
+    await this.turnOff();
+    const done = await this.parts.cli.forget({ local });
+    if (!done.ok) {
+      if (wasOn) this.turnOn();
+      return done;
+    }
+    this.setup = null;
+    this.set({ state: "off", reason: "", log: [] });
+    return done;
+  }
+
+  /**
+   * Whether the app may quit: at once when no agent works here; else as
+   * `ask` answers, told how many runs quitting stops.
+   */
+  async mayQuit(ask: (working: number) => boolean): Promise<boolean> {
+    if (this.current.state !== "serving") return true;
+    let working = 0;
+    try {
+      const { runs } = await this.parts.cli.status();
+      working = runs.filter((run) => run.state === "working" || run.state === "waiting").length;
+    } catch {
+      // What runs cannot be told: the quit is not held up for it.
+    }
+    return working === 0 || ask(working);
+  }
+
+  /** Tells the runner to stop (its input closed) and does not wait: for the app's quitting, which must not be held up. */
+  stopWithoutWaiting() {
+    this.generation++;
+    this.child?.stdin?.end();
+  }
+
+  /** Starts the runner, unless it is starting or serving already. */
+  private start() {
+    if (this.current.state === "starting" || this.current.state === "serving") return;
+    this.restarts = 0;
+    void this.launch(++this.generation);
+  }
+
+  /** Stops the runner and waits for it: its input closed, then ended outright if it has not exited in time. */
+  private async stop() {
+    const generation = ++this.generation;
+    if (this.child) await this.terminate(this.child, this.exited);
+    if (generation === this.generation) this.set({ state: "off", reason: "", log: [] });
+  }
+
+  private async terminate(child: Child, exited: Promise<void>) {
+    child.stdin?.end();
+    const inTime = await Promise.race([
+      exited.then(() => true),
+      this.parts.clock.sleep(STOP_LIMIT_MS).then(() => false),
+    ]);
+    if (!inTime) {
+      child.kill("SIGKILL");
+      await exited;
+    }
+  }
+
+  /** One start of the runner, as the start numbered `generation`: whatever goes wrong ends as failed. */
+  private async launch(generation: number) {
+    const { cli, clock, logFile } = this.parts;
+    this.set({ state: "starting", reason: "", log: [] });
+    let child: Child;
+    try {
+      const { setup } = await cli.status();
+      if (generation !== this.generation) return;
+      this.setup = setup;
+      if (!setup) {
+        // Forgotten meanwhile (in a terminal): nothing to serve.
+        this.parts.settings.change({ runnerOn: false });
+        this.set({ state: "off", reason: "", log: [] });
+        return;
+      }
+      const log = openLog(logFile);
+      try {
+        child = await cli.serve(log);
+      } finally {
+        closeSync(log); // the runner has its own copy
+      }
+    } catch (err) {
+      if (generation === this.generation)
+        this.fail(`It could not be started: ${err instanceof Error ? err.message : String(err)}`, false);
+      return;
+    }
+    // A runner that is gone before it reads its input closes it: ending it fails, and its exit says why.
+    child.stdin?.on("error", () => {});
+    if (generation !== this.generation) {
+      child.stdin?.end();
+      return;
+    }
+    this.child = child;
+    let ended = false;
+    let exitedNow = () => {};
+    this.exited = new Promise<void>((done) => (exitedNow = done));
+    // `code` null: it was ended by a signal, or (`why` says) could not be run at all.
+    const end = (code: number | null, why: string, again: boolean) => {
+      if (ended) return;
+      ended = true;
+      if (this.child === child) this.child = undefined;
+      exitedNow();
+      if (generation === this.generation) void this.exitedOnItsOwn(code, why, again);
+    };
+    child.once("exit", (code, signal) =>
+      end(code, `It stopped unexpectedly (${code !== null ? `exit code ${code}` : `signal ${signal}`}).`, true),
+    );
+    child.once("error", (err) => end(null, `It could not be started: ${err.message}`, false));
+    await clock.sleep(SETTLE_MS);
+    if (generation !== this.generation || ended) return;
+    this.servingSince = clock.now();
+    this.set({ state: "serving", reason: "", log: [] });
+  }
+
+  /** The runner ended without being asked: what its exit says comes next; a failure is started again while it has starts left (`again`). */
+  private async exitedOnItsOwn(code: number | null, why: string, again: boolean) {
+    const { clock } = this.parts;
+    if (this.servingSince !== null && clock.now() - this.servingSince >= STEADY_MS) this.restarts = 0;
+    this.servingSince = null;
+    const generation = ++this.generation;
+    switch (RunnerCli.ended(code)) {
+      case "stopped":
+        this.set({ state: "off", reason: "", log: [] });
+        return;
+      case "removed":
+        this.set({ state: "removed", reason: "", log: [] });
+        return;
+      case "elsewhere":
+        this.set({ state: "elsewhere", reason: "", log: [] });
+        await clock.sleep(ELSEWHERE_RETRY_MS);
+        if (generation === this.generation) void this.launch(generation);
+        return;
+      case "unusable":
+        this.fail(why, true);
+        return;
+      case "failed": {
+        const delay = again ? RESTART_DELAYS_MS[this.restarts] : undefined;
+        if (delay === undefined) {
+          this.fail(why, true);
+          return;
+        }
+        this.restarts++;
+        this.set({ state: "starting", reason: "", log: [] });
+        await clock.sleep(delay);
+        if (generation === this.generation) void this.launch(generation);
+      }
+    }
+  }
+
+  private fail(reason: string, withLog: boolean) {
+    this.set({ state: "failed", reason, log: withLog ? lastLogLines(this.parts.logFile) : [] });
+  }
+
+  private set(next: Omit<RunnerView, "setup">) {
+    if (JSON.stringify(next) === JSON.stringify(this.current)) return;
+    this.current = next;
+    for (const listener of this.listeners) listener();
+  }
+}

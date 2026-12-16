@@ -15,6 +15,8 @@ describe("Settings", () => {
       captureShortcut: true,
       lastCapture: null,
       localPort: null,
+      runnerOn: false,
+      agentsAllowed: [],
     };
     expect(new Settings(file()).get()).toEqual(defaults);
     const damaged = file();
@@ -42,7 +44,14 @@ describe("Settings", () => {
     const path = file();
     writeFileSync(path, JSON.stringify({ setupDone: true, pendingFirstRun: { serverId: "abc" } }));
     const settings = new Settings(path);
-    expect(settings.get()).toEqual({ setupDone: true, captureShortcut: true, lastCapture: null, localPort: null });
+    expect(settings.get()).toEqual({
+      setupDone: true,
+      captureShortcut: true,
+      lastCapture: null,
+      localPort: null,
+      runnerOn: false,
+      agentsAllowed: [],
+    });
     settings.change({ localPort: 4780 });
     expect(JSON.parse(readFileSync(path, "utf8"))).not.toHaveProperty("pendingFirstRun");
   });
