@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -223,22 +224,60 @@ func (r *reindex) indexEpics() error {
 	})
 }
 
-// runRecordsKept is how long the record of a computer's report on a run
-// (the replay of a report sent again) is kept: a report is sent again
-// within seconds, and after this long its claim is lost anyway.
+// runRecordsKept is how long after its run ended the record of a
+// computer's report on it (the replay of a report sent again) is kept: a
+// report is sent again within seconds, and once the run has ended its
+// claim is lost anyway. An open run's records are all kept.
 const runRecordsKept = 24 * time.Hour
 
+// pruneBatch is how many report records one look of PruneRunRecords takes.
+const pruneBatch = 500
+
 // PruneRunRecords removes what a run leaves once it has ended: its token,
-// revoked when it ended, and the records of its computer's reports, after
-// runRecordsKept.
+// revoked when it ended, and the records of its computer's reports,
+// runRecordsKept after its end.
 func (e *Engine) PruneRunRecords(ctx context.Context) error {
-	now := e.now().UnixMilli()
-	_, err := e.st.Delete(ctx, "api_tokens", store.Eq("kind", core.TokenRun), store.NotNull("revoked_at"))
-	if err != nil {
+	cutoff := e.now().Add(-runRecordsKept).UnixMilli()
+	if _, err := e.st.Delete(ctx, "api_tokens", store.Eq("kind", core.TokenRun), store.NotNull("revoked_at")); err != nil {
 		return err
 	}
-	_, err = e.st.Delete(ctx, "changes", store.In("type", []string{"run.accept", "run.steps", "run.end"}), store.Lt("created_at", now-runRecordsKept.Milliseconds()))
-	return err
+	reports := []string{"run.accept", "run.steps", "run.end"}
+	for skip := 0; ; {
+		var recs []core.AppliedChange
+		if err := e.st.List(ctx, &recs, store.Q{Where: []store.Cond{store.In("type", reports), store.Lt("created_at", cutoff)},
+			Order: "created_at,id", Limit: pruneBatch, Offset: skip}); err != nil {
+			return err
+		}
+		var refs []string
+		for _, r := range recs {
+			if !slices.Contains(refs, r.Ref) {
+				refs = append(refs, r.Ref)
+			}
+		}
+		var ended []core.Run
+		if len(refs) > 0 {
+			if err := e.st.List(ctx, &ended, store.Where(store.In("id", refs), store.In("state", core.EndedRunStates), store.Lt("ended_at", cutoff))); err != nil {
+				return err
+			}
+		}
+		gone := map[string]bool{}
+		for _, r := range ended {
+			gone[r.ID] = true
+		}
+		if len(gone) > 0 {
+			if _, err := e.st.Delete(ctx, "changes", store.In("type", reports), store.In("ref", slices.Collect(maps.Keys(gone)))); err != nil {
+				return err
+			}
+		}
+		for _, r := range recs {
+			if !gone[r.Ref] {
+				skip++
+			}
+		}
+		if len(recs) < pruneBatch {
+			return nil
+		}
+	}
 }
 
 // PurgeTrash removes for good what has been in the trash longer than keep.

@@ -573,6 +573,43 @@ func TestATokenAcrossTheCutIsBlanked(t *testing.T) {
 	})
 }
 
+// TestAnOpenRunKeepsItsReportRecords: the records of an open run's reports
+// are kept however old, so that a report sent again a day later is still
+// answered and not applied twice.
+func TestAnOpenRunKeepsItsReportRecords(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		k := w.withClock()
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		w.agent("alpha")
+		comp := w.computer(w.owner.ID, "SVA")
+		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
+		c := w.claim(comp)
+		w.accept(comp, c)
+		rep := report(comp, c)
+		steps := []json.RawMessage{json.RawMessage(`{"text":"sketching"}`)}
+		if err := w.e.RunSteps(w.ctx(), w.ws.ID, rep, steps); err != nil {
+			t.Fatal(err)
+		}
+		k.pass(25 * time.Hour)
+		// A day of renewals, in one.
+		if _, err := w.db().Update(w.ctx(), "runs", map[string]any{"claimed_until": w.e.Now() + 45_000}, store.Eq("id", c.Run.ID)); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.e.PruneRunRecords(w.ctx()); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.e.RunSteps(w.ctx(), w.ws.ID, rep, steps); err != nil {
+			t.Fatal(err)
+		}
+		var kept []json.RawMessage
+		if err := json.Unmarshal(w.run(c.Run.ID).Steps, &kept); err != nil || len(kept) != 1 {
+			t.Fatalf("a day-old report sent again was applied again: %d steps, %v", len(kept), err)
+		}
+	})
+}
+
 // TestAnEndedRunLeavesNothingBehind: once a run has ended its token goes,
 // and the records of its reports a day later; purging its task takes both.
 func TestAnEndedRunLeavesNothingBehind(t *testing.T) {
