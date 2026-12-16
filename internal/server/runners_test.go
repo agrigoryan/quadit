@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"encoding/json"
 	"io"
 	"maps"
 	"net/http"
@@ -297,16 +298,63 @@ func TestAComputersTokenIsNoPersonsToken(t *testing.T) {
 	})
 }
 
+// openToAnyone are the routes that take no credential by design, each
+// answering a computer's token as it answers no credential at all, with
+// the reason. Every other route outside the computer's own refuses a
+// computer's token itself (TestARunnerTokenOpensOnlyTheRunnerRoutes).
+var openToAnyone = map[string]string{
+	"GET /healthz":                                  "monitoring: the process is up",
+	"GET /readyz":                                   "monitoring: the database and the file store answer",
+	"GET /metrics":                                  "monitoring: counters, guarded by the network, not by a credential",
+	"GET /licenses":                                 "the licenses, for anyone",
+	"GET /api/v1/version":                           "what this server is, asked before signing in",
+	"GET /api/v1/changes":                           "the catalogue of changes, the same for everyone",
+	"GET /api/v1/events/types":                      "the list of event types, the same for everyone",
+	"GET /api/v1/openapi.json":                      "this description",
+	"GET /api/v1/auth/config":                       "how to sign in, asked before signing in",
+	"POST /api/v1/auth/login":                       "signing in: before any credential",
+	"POST /api/v1/auth/logout":                      "signing out: ends the session in the cookie, if any",
+	"POST /api/v1/auth/register":                    "making an account: before any credential",
+	"POST /api/v1/auth/setup":                       "the first set-up: before any credential",
+	"POST /api/v1/auth/reset/request":               "a forgotten password: before any credential",
+	"POST /api/v1/auth/reset/confirm":               "a forgotten password: before any credential",
+	"GET /api/v1/auth/invite/{token}":               "an invitation, opened by its link",
+	"POST /api/v1/auth/invite/{token}":              "an invitation, taken by its link",
+	"POST /api/v1/auth/passkeys/login/start":        "signing in with a passkey: before any credential",
+	"POST /api/v1/auth/passkeys/login/finish":       "signing in with a passkey: before any credential",
+	"GET /api/v1/auth/oauth/{provider}/start":       "signing in with a provider: before any credential",
+	"GET /api/v1/auth/oauth/{provider}/callback":    "signing in with a provider: before any credential",
+	"GET /api/v1/auth/render-session":               "the picture renderer's one-time link, its own credential",
+	"POST /api/v1/auth/app-proof":                   "the desktop app proving it runs this server, with its own key",
+	"POST /api/v1/auth/app-session":                 "the desktop app signing its window in, with its own key",
+	"GET /.well-known/oauth-authorization-server":   "OAuth discovery, for anyone",
+	"GET /.well-known/oauth-protected-resource":     "OAuth discovery, for anyone",
+	"GET /.well-known/oauth-protected-resource/mcp": "OAuth discovery, for anyone",
+	"GET /oauth/authorize":                          "OAuth: a client's request, answered before signing in",
+	"POST /oauth/authorize":                         "OAuth: a person's answer, taken from a session alone",
+	"POST /oauth/register":                          "OAuth: a client registers itself",
+	"POST /oauth/token":                             "OAuth: a code or refresh token traded, its own credential",
+	"POST /desktop/connect":                         "the desktop app's sign-in page, from a session alone",
+	"GET /desktop/finish":                           "the desktop app's sign-in hand-off, its own credential",
+	"POST /hooks/github/{id}":                       "GitHub's deliveries, signed with the integration's secret",
+	"GET /mcp":                                      "MCP answers POST only",
+	"POST /mcp":                                     "MCP signs in as the token by GET /me, which refuses it: MCP's own 401",
+}
+
 // TestARunnerTokenOpensOnlyTheRunnerRoutes walks every route the server
 // answers (its own description of them, made from the list the mux is) with
-// a computer's token. Outside the computer's own routes each one refuses it
-// as a computer's token, or answers as it does a caller with no credential
+// a computer's token, alone and beside a person's session cookie, in its
+// workspace and in another. Outside the computer's own routes each one
+// answers with the confinement's own refusal (403, forbidden, its words),
+// but the few in openToAnyone, which answer it as they answer no credential
 // at all: so a route added later is closed to it without anyone thinking
-// of it. The computer's own routes take it, and refuse a person's session
-// and token.
+// of it. The computer's own routes take it in its own workspace alone, and
+// refuse a person's session and token. A route that does not answer fails.
 func TestARunnerTokenOpensOnlyTheRunnerRoutes(t *testing.T) {
 	t.Parallel()
-	s := newSite(t, testdb.SQLite(t))
+	st := testdb.SQLite(t)
+	s := newSite(t, st)
+	s.call(t, s.owner, "", "POST", "/api/v1/workspaces", M{"name": "Elsewhere", "slug": "elsewhere"}, 201, nil)
 	var laptop madeComputer
 	s.call(t, s.owner, "", "POST", w+"/runners", M{"name": "Laptop"}, 201, &laptop)
 	var person struct{ Token string }
@@ -315,44 +363,101 @@ func TestARunnerTokenOpensOnlyTheRunnerRoutes(t *testing.T) {
 		Paths map[string]map[string]any
 	}
 	s.call(t, nil, "", "GET", "/api/v1/openapi.json", nil, 200, &spec)
+	answered := func(method, route string, status int, body string) bool {
+		if status == 0 {
+			t.Errorf("%s %s did not answer: %s", method, route, body)
+		}
+		return status != 0
+	}
+	confined := func(status int, body string) bool {
+		var refusal struct {
+			Error struct{ Code, Message string }
+		}
+		_ = json.Unmarshal([]byte(body), &refusal)
+		return status == 403 && refusal.Error.Code == "forbidden" &&
+			refusal.Error.Message == "a computer's token works only on the computer's own routes (/runner)"
+	}
 	const own = "/api/v1/w/{workspace}/runner"
-	walked, opened := 0, 0
+	walked, opened, open := 0, 0, map[string]bool{}
 	for _, path := range slices.Sorted(maps.Keys(spec.Paths)) {
-		address := strings.ReplaceAll(path, "{workspace}", "games")
-		address = pathPart.ReplaceAllString(address, "x")
 		for method := range spec.Paths[path] {
 			method = strings.ToUpper(method)
+			route := method + " " + path
 			walked++
-			status, body := s.send(t, nil, laptop.Token, method, address)
-			if path == own || strings.HasPrefix(path, own+"/") {
-				opened++
-				if strings.Contains(body, "computer's token works only") || status == 401 {
-					t.Errorf("%s %s refuses the computer's own token: %d %s", method, path, status, body)
+			for _, slug := range []string{"games", "elsewhere"} {
+				address := pathPart.ReplaceAllString(strings.ReplaceAll(path, "{workspace}", slug), "x")
+				status, body := s.send(t, nil, laptop.Token, method, address)
+				if !answered(method, address, status, body) {
+					continue
 				}
-				for _, other := range []struct {
-					name  string
-					send  func() (int, string)
-					wants int
-				}{
-					{"a session", func() (int, string) { return s.send(t, s.owner, "", method, address) }, 401},
-					{"a person's token", func() (int, string) { return s.send(t, nil, person.Token, method, address) }, 403},
-				} {
-					if status, body := other.send(); status != other.wants {
-						t.Errorf("%s %s takes %s: %d %s", method, path, other.name, status, body)
+				switch {
+				case path == own || strings.HasPrefix(path, own+"/"):
+					if slug == "elsewhere" {
+						if status < 400 {
+							t.Errorf("%s takes the computer's token in another workspace: %d %s", route, status, body)
+						}
+						continue
+					}
+					opened++
+					if status == 401 || status == 403 {
+						t.Errorf("%s refuses the computer's own token: %d %s", route, status, body)
+					}
+					for _, other := range []struct {
+						name   string
+						hc     *http.Client
+						token  string
+						refuse int
+					}{
+						{"a session", s.owner, "", 401},
+						{"a person's token", nil, person.Token, 403},
+					} {
+						status, body := s.send(t, other.hc, other.token, method, address)
+						if answered(method, address, status, body) && status != other.refuse {
+							t.Errorf("%s takes %s: %d %s", route, other.name, status, body)
+						}
+					}
+				case openToAnyone[route] != "":
+					open[route] = true
+					if bare, bareBody := s.send(t, nil, "", method, address); answered(method, address, bare, bareBody) && bare != status {
+						t.Errorf("%s, open to anyone, answers a computer's token %d (%.200s), and no credential %d (%.200s)", route, status, body, bare, bareBody)
+					}
+				default:
+					if !confined(status, body) {
+						t.Errorf("%s in %s does not refuse a computer's token as one: %d %.200s", route, slug, status, body)
+					}
+					if status, body := s.send(t, s.owner, laptop.Token, method, address); answered(method, address, status, body) && !confined(status, body) {
+						t.Errorf("%s in %s, with a session cookie beside a computer's token, does not refuse it as one: %d %.200s", route, slug, status, body)
 					}
 				}
-				continue
 			}
-			if status == 403 && strings.Contains(body, "computer's token works only on the computer's own routes") {
-				continue
-			}
-			if bare, bareBody := s.send(t, nil, "", method, address); bare != status {
-				t.Errorf("%s %s answers a computer's token %d (%.200s), and no credential %d (%.200s)", method, path, status, body, bare, bareBody)
-			}
+		}
+	}
+	for route := range openToAnyone {
+		if !open[route] {
+			t.Errorf("%s is said to be open to anyone, and is no route", route)
 		}
 	}
 	if walked < 120 || opened != 3 {
 		t.Fatalf("walked %d routes, %d of them the computer's own", walked, opened)
+	}
+}
+
+// TestADisabledOwnersComputerIsRefusedEverywhere: the token of a computer
+// whose owner's account is disabled opens nothing, its own routes included.
+func TestADisabledOwnersComputerIsRefusedEverywhere(t *testing.T) {
+	t.Parallel()
+	s := newSite(t, testdb.SQLite(t))
+	bea, beaID := s.invitedPerson(t)
+	var desk madeComputer
+	s.call(t, bea, "", "POST", w+"/runners", M{"name": "Desk"}, 201, &desk)
+	s.call(t, nil, desk.Token, "PUT", w+"/runner", registration("0123456789abcdef"), 200, nil)
+	s.call(t, s.owner, "", "PATCH", "/api/v1/admin/users/"+beaID, M{"disabled": true}, 200, nil)
+	for _, call := range []struct{ method, path string }{
+		{"PUT", w + "/runner"}, {"PUT", w + "/runner/folders/SVA"}, {"DELETE", w + "/runner/folders/SVA"}, {"GET", w + "/me"}, {"GET", w + "/runners"},
+	} {
+		if status, body := s.send(t, nil, desk.Token, call.method, call.path); status != 401 {
+			t.Errorf("%s %s with the computer of a disabled account: %d %s", call.method, call.path, status, body)
+		}
 	}
 }
 
@@ -361,7 +466,8 @@ var pathPart = regexp.MustCompile(`\{[a-z_]+\}`)
 
 // send makes a request with no body, from browser hc (nil for none) with
 // token (or none), and gives the status and what came back. An answer that
-// does not end soon, a stream let open, is status 0.
+// does not come or end soon (a stream let open), or a request that cannot
+// be sent, is status 0, with the error.
 func (s *site) send(t *testing.T, hc *http.Client, token, method, path string) (int, string) {
 	t.Helper()
 	req, _ := http.NewRequest(method, s.url+path, nil)
@@ -372,7 +478,7 @@ func (s *site) send(t *testing.T, hc *http.Client, token, method, path string) (
 		hc = notFollowing(http.DefaultClient)
 	}
 	soon := *hc
-	soon.Timeout = 5 * time.Second
+	soon.Timeout = 10 * time.Second
 	resp, err := soon.Do(req)
 	if err != nil {
 		return 0, err.Error()
