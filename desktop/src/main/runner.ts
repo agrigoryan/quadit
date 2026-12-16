@@ -13,7 +13,7 @@
 //     runner left running, where it can tell the program is surely the one
 //     its record names; a folder where it cannot tell stays closed until a
 //     person looks (stuck.go). While the old runner itself still runs, the
-//     new one finds it serving, and waits for it (elsewhere).
+//     new one finds it serving, and waits for it (waiting).
 //   - It runs only while the app does, started with the app when it was on
 //     when the app last ran. It is on for one setup (server, workspace id,
 //     computer id: setupKey), and every start (with the app, after a
@@ -36,8 +36,8 @@
 //     page.
 //   - How it ended says what comes next (runner-cli.ts): stopped as asked,
 //     it is off; another runner serves this computer (one started in a
-//     terminal: "elsewhere"), it is tried again every minute and takes over
-//     once that one stops; the computer was removed on the server, it stays
+//     terminal), it waits ("waiting"), tried again about once a minute, and
+//     takes over once that one stops; the computer was removed on the server, it stays
 //     removed until it is set up again; run wrongly (a usage error), it is
 //     failed at once; anything else, it is started again a few times, a
 //     little later each time, then shown as failed.
@@ -128,12 +128,16 @@ export class Runner {
   private generation = 0;
   private restarts = 0;
   private servingSince: number | null = null;
+  /** Whether a runner serves this computer, as the status the app read last said: one of a terminal, while this one is off. */
+  private servedElsewhere = false;
   /** The quit check under way (mayQuit). */
   private quitCheck: Promise<boolean> | null = null;
 
   constructor(private parts: RunnerParts) {}
 
+  /** Where it stands; off while a runner of a terminal serves this computer (as status last said), "terminal". */
   view(): RunnerView {
+    if (this.current.state === "off" && this.servedElsewhere) return { state: "terminal", setup: this.setup };
     return { ...this.current, setup: this.setup };
   }
 
@@ -151,10 +155,8 @@ export class Runner {
     }
     const generation = this.generation;
     this.parts.cli.status().then(
-      ({ setup }) => {
-        if (generation !== this.generation) return;
-        this.setup = setup;
-        for (const listener of this.listeners) listener();
+      (detail) => {
+        if (generation === this.generation) this.noteStatus(detail);
       },
       () => {},
     );
@@ -216,7 +218,7 @@ export class Runner {
       if (wasOn) this.turnOn(wasOn);
       return done;
     }
-    this.setup = null;
+    this.learn(null, false);
     this.set({ state: "off" });
     return done;
   }
@@ -269,10 +271,20 @@ export class Runner {
    * computer serving or working any more, it is off (and may be started
    * again). Called with each status the app reads.
    */
-  noteStatus(detail: Pick<ComputerDetail, "serving" | "runs">) {
+  noteStatus(detail: Pick<ComputerDetail, "setup" | "serving" | "runs">) {
+    // What the panel shows follows: the setup, and whether a terminal serves it.
+    this.learn(detail.setup, detail.serving);
     if (this.current.state !== "not_stopped") return;
     if (detail.serving || detail.runs.some((run) => run.state === "working" || run.state === "waiting")) return;
     this.set({ state: "off" });
+  }
+
+  /** Keeps the setup, and whether a runner serves this computer; a change is told, whatever the state. */
+  private learn(setup: RunnerView["setup"], served = this.servedElsewhere) {
+    if (JSON.stringify(setup) === JSON.stringify(this.setup) && served === this.servedElsewhere) return;
+    this.setup = setup;
+    this.servedElsewhere = served;
+    this.notify();
   }
 
   /** Starts the runner, unless it is starting or serving already. A person's Turn on (Try again) starts it after one that did not stop, too. */
@@ -313,7 +325,7 @@ export class Runner {
     try {
       const { setup } = await cli.status();
       if (generation !== this.generation) return;
-      this.setup = setup;
+      this.learn(setup);
       if (!setup) {
         // Forgotten meanwhile (in a terminal): nothing to serve.
         this.parts.settings.change({ runnerOn: "" });
@@ -388,8 +400,8 @@ export class Runner {
         this.parts.settings.change({ runnerOn: "" });
         this.set({ state: "removed" });
         return;
-      case "elsewhere":
-        this.set({ state: "elsewhere" });
+      case "served":
+        this.set({ state: "waiting" });
         await clock.sleep(ELSEWHERE_RETRY_MS);
         if (generation === this.generation) void this.launch(generation);
         return;
@@ -419,6 +431,12 @@ export class Runner {
   private set(next: Omit<RunnerView, "setup">) {
     if (JSON.stringify(next) === JSON.stringify(this.current)) return;
     this.current = next;
+    // Serving itself, it is the one that serves.
+    if (next.state === "serving") this.servedElsewhere = false;
+    this.notify();
+  }
+
+  private notify() {
     for (const listener of this.listeners) listener();
   }
 }

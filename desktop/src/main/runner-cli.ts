@@ -66,8 +66,8 @@ export type RunToEnd = (
  */
 export type Done = { ok: true } | { ok: false; code: number | null; words: string };
 
-/** How `quadit runner serve` ended: what its exit code says ("unusable": it was run wrongly, and would be again). */
-export type ServeEnd = "stopped" | "elsewhere" | "removed" | "unusable" | "failed";
+/** How `quadit runner serve` ended: what its exit code says ("served": another runner serves this computer; "unusable": it was run wrongly, and would be again). */
+export type ServeEnd = "stopped" | "served" | "removed" | "unusable" | "failed";
 
 export interface RunnerCliParts {
   /** The bundled quadit; null where this build has none (a run from source). */
@@ -180,7 +180,7 @@ export class RunnerCli {
   static ended(code: number | null): ServeEnd {
     if (code === 0) return "stopped";
     if (code === 2) return "unusable";
-    if (code === 3) return "elsewhere";
+    if (code === 3) return "served";
     if (code === 4) return "removed";
     return "failed";
   }

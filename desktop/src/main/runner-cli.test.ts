@@ -136,7 +136,7 @@ describe("RunnerCli", () => {
       "stopped",
       "failed",
       "unusable",
-      "elsewhere",
+      "served",
       "removed",
       "failed",
     ]);

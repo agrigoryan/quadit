@@ -40,17 +40,21 @@ export const computerStrings = {
   "thisComputer.state.paused": "Paused",
   "thisComputer.state.starting": "Starting…",
   "thisComputer.state.off": "Off",
-  "thisComputer.state.elsewhere": "Served from a terminal",
-  "thisComputer.state.removed": "Removed",
+  "thisComputer.state.terminal": "Served from a terminal",
+  "thisComputer.state.waiting": "Waiting for the terminal",
+  "thisComputer.state.removed": "Not accepted",
   "thisComputer.state.failed": "Needs attention",
   "thisComputer.state.not_stopped": "Did not stop",
   "thisComputer.serving": "Agents you give work start here, as {name}.",
   "thisComputer.paused": "Paused: agents take no new work here until you resume.",
   "thisComputer.starting": "Starting the agents on this computer.",
   "thisComputer.off": "Off: agents take no work on this computer until you turn it on.",
-  "thisComputer.elsewhere":
-    "quadit runner serve runs in a terminal on this computer, and serves it. Stop it there and Quadit takes over.",
-  "thisComputer.removed": "This computer was removed from the workspace. Set it up again to run agents here.",
+  "thisComputer.terminal":
+    "A runner started in a terminal serves this computer, and agents are off in Quadit. Turn them on, and Quadit takes over once that runner stops.",
+  "thisComputer.waiting":
+    "A runner started in a terminal serves this computer. Quadit tries again about once a minute, and takes over once that runner stops.",
+  "thisComputer.removed":
+    "The server no longer accepts this computer: it was removed from the workspace, or set up again elsewhere. Set it up again to run agents here.",
   "thisComputer.failed": "Agents on this computer stopped.",
   "thisComputer.not_stopped":
     "Agents on this computer did not stop when told, and programs they started may still be running. Try again starts them anew: first they stop what was left running where they can tell it is their own, and keep any other folder closed until someone looks. While the old runner still runs, they wait for it.",

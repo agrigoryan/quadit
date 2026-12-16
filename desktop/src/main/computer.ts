@@ -304,8 +304,9 @@ export class Computer<Page> {
   private here(detail: ComputerDetail): ComputerStatus {
     const { state, trouble } = this.parts.runner.view();
     const view = viewOf(detail);
-    // Off in the app, while a runner serves it: one started in a terminal.
-    if (state === "off" && detail.serving) return { for: "here", state: "elsewhere", view };
+    // Off in the app, while a runner serves it: one started in a terminal, and nothing pending.
+    if ((state === "off" || state === "terminal") && detail.serving) return { for: "here", state: "terminal", view };
+    if (state === "terminal") return { for: "here", state: "off", view };
     return trouble ? { for: "here", state, trouble, view } : { for: "here", state, view };
   }
 

@@ -34,7 +34,8 @@ const tones: Record<Shown, "ok" | "wait" | "neutral" | "danger"> = {
   paused: "wait",
   starting: "neutral",
   off: "neutral",
-  elsewhere: "neutral",
+  terminal: "neutral",
+  waiting: "neutral",
   removed: "danger",
   failed: "danger",
   not_stopped: "danger",
@@ -138,12 +139,12 @@ function HereCard({
           {t(paused ? "thisComputer.resume" : "thisComputer.pause")}
         </Button>
       )}
-      {(state === "serving" || state === "paused" || state === "starting") && (
+      {(state === "serving" || state === "paused" || state === "starting" || state === "waiting") && (
         <Button disabled={busy} onClick={doing(actions.turnOff)}>
           {t("thisComputer.turnOff")}
         </Button>
       )}
-      {state === "off" && (
+      {(state === "off" || state === "terminal") && (
         <Button variant="primary" disabled={busy} onClick={doing(actions.turnOn)}>
           {t("thisComputer.turnOn")}
         </Button>
@@ -163,7 +164,7 @@ function HereCard({
           {t("thisComputer.setUpAgain")}
         </Button>
       )}
-      {state !== "elsewhere" && (
+      {state !== "terminal" && state !== "waiting" && (
         <Button variant="ghost" disabled={busy} onClick={() => setRemoving(true)}>
           {t("thisComputer.remove")}
         </Button>
@@ -190,7 +191,7 @@ function HereCard({
       {state !== "removed" && (
         <>
           <Programs view={view} checking={actions.pending} onCheck={doing(actions.probe)} />
-          <Folders view={view} write={write && state !== "elsewhere"} doing={doing} />
+          <Folders view={view} write={write && state !== "terminal" && state !== "waiting"} doing={doing} />
           <Runs view={view} />
         </>
       )}

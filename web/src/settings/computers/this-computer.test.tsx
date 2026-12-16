@@ -267,16 +267,26 @@ describe("Agents on this computer", () => {
     await waitFor(() => expect(kinds()).toContain("turnOn"));
   });
 
-  it("served from a terminal: says so, and changes nothing", async () => {
-    show(here("elsewhere"));
+  it("off while a terminal serves it: says so, and Turn on to take over once it stops; nothing else changes", async () => {
+    const { kinds } = show(here("terminal"));
     const it = await card();
     expect(await it.findByText("Served from a terminal")).toBeTruthy();
     expect(
-      it.getByText(
-        "quadit runner serve runs in a terminal on this computer, and serves it. Stop it there and Quadit takes over.",
-      ),
+      it.getByText(/agents are off in Quadit\. Turn them on, and Quadit takes over once that runner stops/),
     ).toBeTruthy();
-    for (const name of ["Turn off", "Turn on", "Pause", "Choose folder", "Change", "Remove this computer"])
+    for (const name of ["Turn off", "Pause", "Choose folder", "Change", "Remove this computer"])
+      expect(it.queryByRole("button", { name })).toBeNull();
+    fireEvent.click(it.getByRole("button", { name: "Turn on" }));
+    await waitFor(() => expect(kinds()).toContain("turnOn"));
+  });
+
+  it("on, while a terminal serves it: waiting, tried again about once a minute; Turn off", async () => {
+    show(here("waiting"));
+    const it = await card();
+    expect(await it.findByText("Waiting for the terminal")).toBeTruthy();
+    expect(it.getByText(/Quadit tries again about once a minute, and takes over once that runner stops/)).toBeTruthy();
+    expect(it.getByRole("button", { name: "Turn off" })).toBeTruthy();
+    for (const name of ["Turn on", "Choose folder", "Remove this computer"])
       expect(it.queryByRole("button", { name })).toBeNull();
   });
 
@@ -284,7 +294,9 @@ describe("Agents on this computer", () => {
     show(here("removed"));
     const it = await card();
     expect(
-      await it.findByText("This computer was removed from the workspace. Set it up again to run agents here."),
+      await it.findByText(
+        "The server no longer accepts this computer: it was removed from the workspace, or set up again elsewhere. Set it up again to run agents here.",
+      ),
     ).toBeTruthy();
     expect(it.getByRole("button", { name: "Set up again" })).toBeTruthy();
   });

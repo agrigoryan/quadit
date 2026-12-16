@@ -515,11 +515,11 @@ describe("Computer, what it does for its own page", () => {
     expect(made.guards).toEqual(["r1", "r1", "r1"]);
   });
 
-  it("says a computer the app does not serve, while a runner does, is served elsewhere (a terminal)", async () => {
+  it("says a computer the app has off, while a runner serves it, is served from a terminal", async () => {
     const made = setUp(setupFor(A.origin, "acme", "Acme"));
     made.setStatus(detail(setupFor(A.origin, "acme", "Acme"), { serving: true }));
     expect(await made.computer.handle(A, "page", { kind: "status", workspace: "id-acme" })).toMatchObject({
-      status: { for: "here", state: "elsewhere" },
+      status: { for: "here", state: "terminal" },
     });
   });
 

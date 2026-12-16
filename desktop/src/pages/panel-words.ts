@@ -32,8 +32,10 @@ export function agentsHereWords(state: ComputerState): { word: string; tone: "ok
       return { word: "Starting…", tone: "" };
     case "off":
       return { word: "Off", tone: "" };
-    case "elsewhere":
+    case "terminal":
       return { word: "Served from a terminal", tone: "" };
+    case "waiting":
+      return { word: "Waiting for the terminal", tone: "" };
     case "removed":
     case "failed":
     case "not_stopped":

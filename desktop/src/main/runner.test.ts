@@ -154,13 +154,13 @@ describe("Runner", () => {
     expect(made.said).toEqual(["serve"]);
   });
 
-  it("is elsewhere when another runner serves this computer (exit 3), and tries again every minute", async () => {
+  it("waits when another runner serves this computer (exit 3), and tries again every minute", async () => {
     const made = setUp();
     made.runner.turnOn(KEY);
     await made.clock.advance(0);
     made.children[0]?.exit(3);
     await made.clock.advance(0);
-    expect(made.runner.view().state).toBe("elsewhere");
+    expect(made.runner.view().state).toBe("waiting");
     await made.clock.advance(59_000);
     expect(made.said).toEqual(["serve"]);
     await made.clock.advance(1_000);
@@ -289,10 +289,10 @@ describe("Runner", () => {
 
     // Status still shows it working: it stays so.
     const run = { run: "u1", task: "SVA-1", agent: "", words: "", since: "", folder: "" };
-    made.runner.noteStatus({ serving: true, runs: [{ ...run, state: "working" }] });
+    made.runner.noteStatus({ setup: SETUP, serving: true, runs: [{ ...run, state: "working" }] });
     expect(made.runner.view().state).toBe("not_stopped");
     // Nothing of it serves or works any more: off.
-    made.runner.noteStatus({ serving: false, runs: [{ ...run, state: "closed" }] });
+    made.runner.noteStatus({ setup: SETUP, serving: false, runs: [{ ...run, state: "closed" }] });
     expect(made.runner.view().state).toBe("off");
 
     // Try again (the person's Turn on) starts it even while it is not_stopped.
@@ -340,6 +340,23 @@ describe("Runner", () => {
     await failed.clock.advance(60_000);
     expect(failed.said).toEqual([]);
     expect(failed.runner.view().state).toBe("off");
+  });
+
+  it("off while a terminal serves this computer: says so, and tells each change of the setup, whatever the state", async () => {
+    const made = setUp({ on: false });
+    made.setStatus(detail({ serving: true }));
+    made.runner.startWithApp();
+    await made.clock.advance(0);
+    expect(made.runner.view()).toEqual({ state: "terminal", setup: SETUP });
+    const told = made.states.length;
+    // The terminal's runner stopped: off, and told.
+    made.runner.noteStatus(detail({ serving: false }));
+    expect(made.runner.view().state).toBe("off");
+    expect(made.states.length).toBe(told + 1);
+    // Forgotten while off: the setup's going is told though the state stays off.
+    await made.runner.forget("r1");
+    expect(made.runner.view()).toEqual({ state: "off", setup: null });
+    expect(made.states.length).toBe(told + 2);
   });
 
   it("at the app's quit, only closes its input, and starts nothing again", async () => {
