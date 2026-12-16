@@ -102,6 +102,8 @@ export class Computer<Page> {
   private changing: Promise<unknown> = Promise.resolve();
   /** The last status the quadit command gave: kept for a status asked when it cannot give one, and said to be kept. */
   private lastGood: ComputerDetail | null = null;
+  /** The programs' probe under way: one at a time. */
+  private probing: Promise<ComputerDetail> | null = null;
   /** The servers with a question open now. */
   private asking = new Set<string>();
   /** When a server's last question was refused: no other is asked until the person used the asking page's window since. */
@@ -325,7 +327,13 @@ export class Computer<Page> {
     let detail: ComputerDetail;
     let kept = false;
     try {
-      detail = await this.parts.cli.status(look);
+      detail = await this.parts.cli.status();
+      // The programs are asked (slow, they start) only for a computer not set up, or set up for this page; one probe at a time.
+      const mine = placeOf(detail, server, workspace);
+      if (look.probe && (mine === "none" || mine === "here")) {
+        this.probing ??= this.parts.cli.status(look).finally(() => (this.probing = null));
+        detail = await this.probing;
+      }
       this.lastGood = detail;
       this.parts.runner.noteStatus(detail);
     } catch (err) {
@@ -333,11 +341,16 @@ export class Computer<Page> {
       detail = this.lastGood;
       kept = true;
     }
-    const { setup } = detail;
-    if (!setup) return { place: "none", detail, kept };
-    if (originOf(setup.server) !== server.origin) return { place: "server", detail, kept };
-    return { place: setup.workspace.id === workspace ? "here" : "workspace", detail, kept };
+    return { place: placeOf(detail, server, workspace), detail, kept };
   }
+}
+
+/** Where `detail`'s setup is, for a page of `server` showing `workspace` (its id). */
+function placeOf(detail: ComputerDetail, server: AskingServer, workspace: string): Place {
+  const { setup } = detail;
+  if (!setup) return "none";
+  if (originOf(setup.server) !== server.origin) return "server";
+  return setup.workspace.id === workspace ? "here" : "workspace";
 }
 
 /**

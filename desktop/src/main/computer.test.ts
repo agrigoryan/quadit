@@ -55,6 +55,8 @@ function setUp(setup: ComputerDetail["setup"] = null) {
     forget: { ok: true } as Done,
     remove: { ok: true } as Done,
     join: { ok: true } as Done,
+    /** What a probe waits for before it answers. */
+    probing: Promise.resolve(),
     /** What the app's question waits for before it is answered: the person answering. */
     answering: Promise.resolve(),
     /** What the folder dialog waits for before it answers: the person choosing. */
@@ -64,7 +66,10 @@ function setUp(setup: ComputerDetail["setup"] = null) {
     cli: {
       available: true,
       status: async (options) => {
-        if (options?.probe) did.push("probe");
+        if (options?.probe) {
+          did.push("probe");
+          await answers.probing;
+        }
         const now = status;
         if (after) {
           status = after;
@@ -545,6 +550,26 @@ describe("Computer, what it does for its own page", () => {
       ok: false,
       failure: "failed",
     });
+  });
+
+  it("probes the programs only for a computer not set up, or set up for the asking page; one probe at a time", async () => {
+    const made = setUp(setupFor(A.origin, "acme", "Acme"));
+    // Another server's page, another workspace's: no probe.
+    await made.computer.handle(B, "page", { kind: "status", workspace: "id-acme", probe: true });
+    await made.computer.handle(A, "page", { kind: "status", workspace: "id-games", probe: true });
+    expect(made.did).toEqual([]);
+    // Two at once: one probe.
+    let answer = () => {};
+    made.answers.probing = new Promise<void>((done) => (answer = done));
+    const first = made.computer.handle(A, "page", { kind: "status", workspace: "id-acme", probe: true });
+    const second = made.computer.handle(A, "page", { kind: "status", workspace: "id-acme", probe: true });
+    await new Promise((done) => setImmediate(done));
+    answer();
+    await Promise.all([first, second]);
+    expect(made.did).toEqual(["probe"]);
+    const none = setUp(null);
+    await none.computer.handle(B, "page", { kind: "status", workspace: "id-acme", probe: true });
+    expect(none.did).toEqual(["probe"]);
   });
 
   it("names why a removal was not done, by the command's exit, and no more", async () => {
