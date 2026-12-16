@@ -70,7 +70,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	case "skill":
 		return skill(rest, stdout, stderr)
 	case "runner":
-		return runnerCmd(ctx, rest, sw, stdout, stderr)
+		return runnerCmd(ctx, rest, sw, os.Stdin, stdout, stderr)
 	}
 	c, chosen, err := openLogin(ctx, namedWorkspace(sw))
 	if err != nil {

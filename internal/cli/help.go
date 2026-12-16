@@ -87,13 +87,18 @@ var helpTopics = map[string]string{
   runner add PROJECT FOLDER    the folder an agent works in for PROJECT's tasks; the first add (or
                                serve) adds this computer to your workspace, with your login
   runner remove PROJECT        no folder for PROJECT here any more (the folder itself is left)
-  runner serve [--name NAME]   serve until stopped (Ctrl-C): take the runs of agents you gave work,
+  runner serve [--name NAME] [--stop-on-stdin-close]
+                               serve until stopped (Ctrl-C): take the runs of agents you gave work,
                                start Claude Code or Codex for each in its project's folder, report
                                back. Stopping ends each run as interrupted. One run is never
                                worked by two programs: the server holds a running run whose
                                computer stopped renewing it for ten minutes before it gives it up,
-                               and the computer stops its program after five. Exit 3: another
-                               runner serves this computer already
+                               and the computer stops its program after five.
+                               --stop-on-stdin-close: stop as on Ctrl-C once standard input ends
+                               (how the desktop app stops it); without it, standard input is never
+                               read. Exit 0: stopped as asked; 3: another runner serves this
+                               computer already; 4: the computer is no longer set up on the server
+                               (removed, or its token replaced); 1: anything else
   runner status                this computer: online, paused, its folders, the programs found and
                                whether they are signed in, the runs open now
   runner pause | resume        take no new runs (those running go on), and take them again

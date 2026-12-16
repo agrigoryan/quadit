@@ -40,9 +40,12 @@ var runnerFolderRules = systemFolderRules
 // PATH. Tests give their own, so that no test ever starts the person's.
 var programPaths map[string]string
 
-// exitAnotherServes is serve's exit code when another runner already
-// serves this computer.
-const exitAnotherServes = 3
+// serve's exit codes past 0 (stopped as asked) and 1 (anything else),
+// stable: the desktop app reads them.
+const (
+	exitAnotherServes = 3 // another runner serves this computer already
+	exitComputerGone  = 4 // the computer is no longer set up on the server (removed, or its token replaced)
+)
 
 // runnerLimits are what a person must know before tying a folder: said
 // in the help and when this computer is set up.
@@ -51,7 +54,8 @@ const runnerLimits = `  An agent works in its folder with your own rights (there
   a program that closes the files it was given can release its folder early.`
 
 const runnerUsage = `usage: quadit runner COMMAND
-  serve [--name NAME]     serve this computer: run the agents given work by you, until stopped
+  serve [--name NAME] [--stop-on-stdin-close]
+                          serve this computer: run the agents given work by you, until stopped
   add PROJECT FOLDER      the folder an agent works in for a project's tasks
   remove PROJECT          no folder for that project any more
   status                  this computer, its folders, the programs found and the runs open
@@ -75,7 +79,7 @@ func runnerDir() (string, error) {
 }
 
 // runnerCmd runs quadit runner ….
-func runnerCmd(ctx context.Context, args []string, sw switches, stdout, stderr io.Writer) int {
+func runnerCmd(ctx context.Context, args []string, sw switches, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, runnerUsage)
 		return 2
@@ -90,14 +94,11 @@ func runnerCmd(ctx context.Context, args []string, sw switches, stdout, stderr i
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	rc := &runnerCommand{ctx: ctx, dir: dir, sw: sw, out: stdout}
-	switch cmd, rest := args[0], args[1:]; {
-	case cmd == "serve" && (len(rest) == 0 || len(rest) == 2 && rest[0] == "--name"):
-		name := ""
-		if len(rest) == 2 {
-			name = rest[1]
-		}
-		err = rc.serve(ctx, name)
+	rc := &runnerCommand{ctx: ctx, dir: dir, sw: sw, in: stdin, out: stdout}
+	cmd, rest := args[0], args[1:]
+	switch opts, serveOK := serveOptions(rest); {
+	case cmd == "serve" && serveOK:
+		err = rc.serve(ctx, opts)
 	case cmd == "add" && len(rest) == 2:
 		err = rc.add(rest[0], rest[1])
 	case cmd == "remove" && len(rest) == 1:
@@ -122,6 +123,9 @@ func runnerCmd(ctx context.Context, args []string, sw switches, stdout, stderr i
 	case errors.Is(err, agentrunner.ErrAnotherServes):
 		fmt.Fprintln(stderr, "another quadit runner serves this computer already; stop it first (quadit runner status says so)")
 		return exitAnotherServes
+	case cmd == "serve" && errors.Is(err, agentrunner.ErrComputerGone):
+		fmt.Fprintln(stderr, err)
+		return exitComputerGone
 	case err != nil:
 		fmt.Fprintln(stderr, err)
 		return 1
@@ -134,6 +138,7 @@ type runnerCommand struct {
 	ctx context.Context
 	dir string
 	sw  switches
+	in  io.Reader // what serve --stop-on-stdin-close reads to its end
 	out io.Writer
 	// login is the person's own client, opened when needed (person).
 	login *Client
@@ -251,17 +256,56 @@ func executable() string {
 	return exe
 }
 
-// serve serves the computer until SIGINT or SIGTERM, setting it up first
-// when it is not.
-func (rc *runnerCommand) serve(ctx context.Context, name string) error {
-	if _, err := rc.ensureSetup(name); err != nil {
+// serveOpts are what quadit runner serve was given.
+type serveOpts struct {
+	name string
+	// stopOnStdinClose stops serving, as SIGTERM does, once standard
+	// input reaches its end: how the desktop app stops the runner it
+	// started, on every system, and how the runner never outlives it.
+	// Without it standard input is never read.
+	stopOnStdinClose bool
+}
+
+// serveOptions reads serve's arguments: --name NAME and
+// --stop-on-stdin-close, each at most once, in any order.
+func serveOptions(args []string) (serveOpts, bool) {
+	var o serveOpts
+	named := false
+	for i := 0; i < len(args); i++ {
+		switch {
+		case args[i] == "--name" && i+1 < len(args) && !named:
+			o.name, named = args[i+1], true
+			i++
+		case args[i] == "--stop-on-stdin-close" && !o.stopOnStdinClose:
+			o.stopOnStdinClose = true
+		default:
+			return o, false
+		}
+	}
+	return o, true
+}
+
+// serve serves the computer until SIGINT or SIGTERM (or, when asked, the
+// end of standard input), setting it up first when it is not.
+func (rc *runnerCommand) serve(ctx context.Context, opts serveOpts) error {
+	if _, err := rc.ensureSetup(opts.name); err != nil {
 		return err
 	}
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if opts.stopOnStdinClose {
+		// The stop SIGTERM makes, the signals still heard meanwhile.
+		var closed context.CancelFunc
+		ctx, closed = context.WithCancel(ctx)
+		defer closed()
+		go func() {
+			_, _ = io.Copy(io.Discard, rc.in) // its end, or an error reading it: whoever started it is gone
+			closed()
+		}()
+	}
 	// The login is the setup's that Serve reads under its lock: never an
 	// older one read here.
-	err := agentrunner.Serve(ctx, agentrunner.Config{Dir: rc.dir, Connect: rc.computer, Name: name, Version: Version, Quadit: executable(), Out: rc.out, Programs: programPaths})
+	err := agentrunner.Serve(ctx, agentrunner.Config{Dir: rc.dir, Connect: rc.computer, Name: opts.name, Version: Version, Quadit: executable(), Out: rc.out, Programs: programPaths})
 	if errors.Is(err, agentrunner.ErrComputerGone) {
 		return fmt.Errorf("%w\nthis computer is no longer set up on the server: quadit runner forget, then quadit runner serve sets it up again", err)
 	}

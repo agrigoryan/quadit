@@ -75,7 +75,7 @@ func TestE2EAComputerAddedFromAFreshSettingsFolderIsListedWithItsFoldersAndProgr
 	var said lockedBuffer
 	go func() {
 		defer close(served)
-		code = runnerCmd(ctx, []string{"serve", "--name", "Fresh Mac"}, switches{}, &said, &said)
+		code = runnerCmd(ctx, []string{"serve", "--name", "Fresh Mac"}, switches{}, nil, &said, &said)
 	}()
 	t.Cleanup(func() {
 		stop()

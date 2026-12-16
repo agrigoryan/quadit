@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -227,9 +228,16 @@ type cli struct {
 // serveCLI starts `quadit runner serve --name NAME` with config.
 func (e *e2e) serveCLI(config, name string) *cli {
 	e.t.Helper()
-	c := &cli{cmd: exec.Command(filepath.Join(e.bin, "quadit"), "runner", "serve", "--name", name), out: &syncBuffer{}, done: make(chan struct{})}
+	return e.serveCLIWith(config, nil, "--name", name)
+}
+
+// serveCLIWith starts `quadit runner serve ARGS…` with config and stdin
+// (nil: none, so its end at once).
+func (e *e2e) serveCLIWith(config string, stdin io.Reader, args ...string) *cli {
+	e.t.Helper()
+	c := &cli{cmd: exec.Command(filepath.Join(e.bin, "quadit"), append([]string{"runner", "serve"}, args...)...), out: &syncBuffer{}, done: make(chan struct{})}
 	c.cmd.Env = append(e.env(), "QUADIT_CONFIG="+config)
-	c.cmd.Stdout, c.cmd.Stderr = c.out, c.out
+	c.cmd.Stdin, c.cmd.Stdout, c.cmd.Stderr = stdin, c.out, c.out
 	if err := c.cmd.Start(); err != nil {
 		e.t.Fatal(err)
 	}
