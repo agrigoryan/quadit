@@ -200,10 +200,17 @@ func (c *e2eComputer) ended() error {
 // status.
 func (e *e2e) quadit(env []string, args ...string) (string, int) {
 	e.t.Helper()
+	return e.quaditIn("", env, args...)
+}
+
+// quaditIn is quadit with stdin given on its standard input.
+func (e *e2e) quaditIn(stdin string, env []string, args ...string) (string, int) {
+	e.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute) // bounded, as no poll can
 	defer cancel()
 	cmd := exec.CommandContext(ctx, filepath.Join(e.bin, "quadit"), args...)
 	cmd.Env = append(e.env(), env...)
+	cmd.Stdin = strings.NewReader(stdin)
 	out, err := cmd.CombinedOutput()
 	if err != nil && cmd.ProcessState == nil {
 		e.t.Fatal(err)

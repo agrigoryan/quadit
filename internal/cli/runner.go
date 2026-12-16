@@ -56,6 +56,8 @@ const runnerLimits = `  An agent works in its folder with your own rights (there
 const runnerUsage = `usage: quadit runner COMMAND
   serve [--name NAME] [--stop-on-stdin-close]
                           serve this computer: run the agents given work by you, until stopped
+  join SERVER --workspace SLUG
+                          set this computer up as one made for it there: {"computer", "name", "token"} on standard input
   add PROJECT FOLDER      the folder an agent works in for a project's tasks
   remove PROJECT          no folder for that project any more
   status                  this computer, its folders, the programs found and the runs open
@@ -96,9 +98,13 @@ func runnerCmd(ctx context.Context, args []string, sw switches, stdin io.Reader,
 	}
 	rc := &runnerCommand{ctx: ctx, dir: dir, sw: sw, in: stdin, out: stdout}
 	cmd, rest := args[0], args[1:]
-	switch opts, serveOK := serveOptions(rest); {
+	opts, serveOK := serveOptions(rest)
+	server, slug, joinOK := joinArgs(rest, sw)
+	switch {
 	case cmd == "serve" && serveOK:
 		err = rc.serve(ctx, opts)
+	case cmd == "join" && joinOK:
+		err = rc.join(server, slug)
 	case cmd == "add" && len(rest) == 2:
 		err = rc.add(rest[0], rest[1])
 	case cmd == "remove" && len(rest) == 1:

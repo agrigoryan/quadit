@@ -87,6 +87,13 @@ var helpTopics = map[string]string{
   runner add PROJECT FOLDER    the folder an agent works in for PROJECT's tasks; the first add (or
                                serve) adds this computer to your workspace, with your login
   runner remove PROJECT        no folder for PROJECT here any more (the folder itself is left)
+  runner join SERVER --workspace SLUG
+                               set this computer up as a computer made for it in SLUG on SERVER
+                               (by the desktop app, or by an admin in Settings), no login needed:
+                               standard input gives it as one JSON object {"computer": ID,
+                               "name": NAME, "token": TOKEN}; the token is never an argument. A
+                               setup of another server, workspace or computer is never replaced
+                               (quadit runner forget first); the same computer again is no error
   runner serve [--name NAME] [--stop-on-stdin-close]
                                serve until stopped (Ctrl-C): take the runs of agents you gave work,
                                start Claude Code or Codex for each in its project's folder, report

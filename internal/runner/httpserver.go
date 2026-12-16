@@ -22,10 +22,17 @@ import (
 // NewHTTPServer is the Server at base (https://quadit.example), called
 // with the computer's token. The workspace is the token's own ("-").
 func NewHTTPServer(base, token string, client *http.Client) Server {
+	return NewHTTPServerIn(base, "-", token, client)
+}
+
+// NewHTTPServerIn is NewHTTPServer under the workspace of slug: the
+// server refuses there a token of another workspace, before the call does
+// anything ("-" is the token's own).
+func NewHTTPServerIn(base, slug, token string, client *http.Client) Server {
 	if client == nil {
 		client = &http.Client{}
 	}
-	return &httpServer{base: strings.TrimRight(base, "/") + "/api/v1/w/-/runner", token: token, client: client, within: callWithin}
+	return &httpServer{base: strings.TrimRight(base, "/") + "/api/v1/w/" + url.PathEscape(slug) + "/runner", token: token, client: client, within: callWithin}
 }
 
 type httpServer struct {

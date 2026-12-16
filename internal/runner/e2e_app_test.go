@@ -7,6 +7,7 @@ package runner
 // own against the real server in process.
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -96,4 +97,83 @@ func (rs *realServer) online(id string) bool {
 		}
 	}
 	return false
+}
+
+// joined is the computer quadit runner join is given on standard input.
+func joined(computer, name, token string) string {
+	return fmt.Sprintf(`{"computer":%q,"name":%q,"token":%q}`, computer, name, token)
+}
+
+// runnerDirOf is the runner's folder beside a settings file.
+func runnerDirOf(config string) string { return filepath.Join(filepath.Dir(config), "runner") }
+
+func TestE2EJoinSetsUpAComputerMadeForItWithNoLoginAndReplacesNoOtherSetup(t *testing.T) {
+	e := newE2E(t, nil, nil)
+	desk, token := e.rs.computer("Desk")
+	config := e.settings("desk")
+	env := []string{"QUADIT_CONFIG=" + config}
+	out, exit := e.quaditIn(joined(desk, "Desk", token), env, "runner", "join", e.rs.url, "--workspace", "games")
+	if exit != 0 || !strings.Contains(out, "this computer is now Desk in Games") || strings.Contains(out, token) {
+		t.Fatalf("join (%d): %s", exit, out)
+	}
+	s, err := ReadSetup(runnerDirOf(config))
+	if err != nil || s.Server != e.rs.url || s.Workspace.Slug != "games" || s.Workspace.Name != "Games" || s.Workspace.ID != e.rs.workspaceID() ||
+		s.Computer != desk || s.Name != "Desk" || s.Token != token || len(s.MachineID) != 16 {
+		t.Fatalf("the setup: %+v, %v", s, err)
+	}
+	if !e.rs.online(desk) {
+		t.Fatal("the computer did not register")
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(config), "config.json")); !os.IsNotExist(err) {
+		t.Fatalf("a login was written: %v", err)
+	}
+
+	// The same computer again is no error: its machine kept.
+	if out, exit := e.quaditIn(joined(desk, "Desk", token), env, "runner", "join", e.rs.url, "--workspace=games"); exit != 0 {
+		t.Fatalf("join again (%d): %s", exit, out)
+	}
+	if again, _ := ReadSetup(runnerDirOf(config)); again.MachineID != s.MachineID {
+		t.Fatalf("joined again as another machine: %+v", again)
+	}
+
+	// Another computer over it is refused, and nothing changes.
+	other, otherToken := e.rs.computer("Other")
+	out, exit = e.quaditIn(joined(other, "Other", otherToken), env, "runner", "join", e.rs.url, "--workspace", "games")
+	if exit != 1 || !strings.Contains(out, "set up already as Desk in Games") || !strings.Contains(out, "quadit runner forget") || strings.Contains(out, otherToken) {
+		t.Fatalf("join over another setup (%d): %s", exit, out)
+	}
+	if now, _ := ReadSetup(runnerDirOf(config)); now.Computer != desk || now.Token != token {
+		t.Fatalf("the setup changed: %+v", now)
+	}
+
+	// In a workspace its token is not of, nothing is written, nor bound
+	// on the server: it joins where it belongs after.
+	fresh := []string{"QUADIT_CONFIG=" + e.settings("other")}
+	out, exit = e.quaditIn(joined(other, "Other", otherToken), fresh, "runner", "join", e.rs.url, "--workspace", "elsewhere")
+	if exit != 1 || !strings.Contains(out, "nothing was saved") || strings.Contains(out, otherToken) {
+		t.Fatalf("join in another workspace (%d): %s", exit, out)
+	}
+	if _, err := os.Stat(filepath.Join(runnerDirOf(e.settings("other")), "runner.json")); !os.IsNotExist(err) {
+		t.Fatalf("a setup was written: %v", err)
+	}
+	if out, exit := e.quaditIn(joined(other, "Other", otherToken), fresh, "runner", "join", e.rs.url, "--workspace", "games"); exit != 0 {
+		t.Fatalf("join where it belongs (%d): %s", exit, out)
+	}
+
+	// A token the server refuses: nothing written.
+	refused := []string{"QUADIT_CONFIG=" + e.settings("refused")}
+	e.rs.do(nil, e.rs.owner, "DELETE", ws+"/runners/"+other, nil, 200, nil)
+	out, exit = e.quaditIn(joined(other, "Other", otherToken), refused, "runner", "join", e.rs.url, "--workspace", "games")
+	if exit != 1 || !strings.Contains(out, "nothing was saved") {
+		t.Fatalf("join with a refused token (%d): %s", exit, out)
+	}
+	if _, err := os.Stat(filepath.Join(runnerDirOf(e.settings("refused")), "runner.json")); !os.IsNotExist(err) {
+		t.Fatalf("a setup was written: %v", err)
+	}
+	// What is not one JSON object of the three is refused before anything.
+	for _, in := range []string{"", "{}", joined(desk, "Desk", "not-a-token"), joined(desk, "Desk", token) + "{}", `{"computer":"x","name":"y","token":"z","extra":1}`} {
+		if out, exit := e.quaditIn(in, refused, "runner", "join", e.rs.url, "--workspace", "games"); exit != 1 || strings.Contains(out, token) {
+			t.Fatalf("join given %q (%d): %s", in, exit, out)
+		}
+	}
 }
