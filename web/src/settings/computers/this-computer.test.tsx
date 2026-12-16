@@ -460,6 +460,23 @@ describe("Agents on this computer", () => {
     expect(it.getByText("Off")).toBeTruthy();
   });
 
+  it("Remove this computer refused while a terminal serves it, or with runs open: says which, and offers no removal here only", async () => {
+    let failure: ComputerAnswer = { ok: false, failure: "serving" };
+    show(here("serving"), { answer: (r) => (r.kind === "forget" ? failure : undefined) });
+    fireEvent.click(await (await card()).findByRole("button", { name: "Remove this computer" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.click(dialog.getByRole("button", { name: "Remove" }));
+    expect(
+      await dialog.findByText("A runner started in a terminal serves this computer. Stop it there, then try again."),
+    ).toBeTruthy();
+    failure = { ok: false, failure: "open_runs" };
+    fireEvent.click(dialog.getByRole("button", { name: "Remove" }));
+    expect(
+      await dialog.findByText("Agents still have runs open on this computer. Let them end, then try again."),
+    ).toBeTruthy();
+    expect(dialog.queryByRole("button", { name: "Remove from this computer only" })).toBeNull();
+  });
+
   it("a member who may only read sees it, and no way to change it", async () => {
     show(here("serving"), { readOnly: true });
     const it = await card();
