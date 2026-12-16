@@ -106,6 +106,81 @@ func TestRequiredArgumentsAreTheOnesRefused(t *testing.T) {
 	})
 }
 
+// TestARunMakesOnlyAMembersChanges lists the change types a run's token
+// is let make when its agent and the person it is for are both admins (the
+// widest a run can be), each tried as the scenario first sends it, as
+// testdata/run-changes.golden. It is read by eye: no change that
+// administers the workspace, its members, agents, projects or settings may
+// be in it, since a run acts as a member at most (engine.RunMember). Run
+// with QUADIT_UPDATE_MISSING=1 to write the file again.
+func TestARunMakesOnlyAMembersChanges(t *testing.T) {
+	t.Parallel()
+	got := missingScenario(t, testdb.SQLite(t)).byRun
+	const file = "testdata/run-changes.golden"
+	if os.Getenv("QUADIT_UPDATE_MISSING") != "" {
+		if err := os.WriteFile(file, []byte(strings.Join(got, "\n")+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := strings.TrimSuffix(string(raw), "\n"); strings.Join(got, "\n") != want {
+		t.Fatalf("the changes a run is let make differ from %s:\n got  %s\n want %s", file, strings.Join(got, " "), strings.ReplaceAll(want, "\n", " "))
+	}
+}
+
+// runProbe sets up, in workspace ws, a run of an admin agent's (with no
+// change needing approval) for the owner, claimed by a computer of the
+// owner's, and gives a function that says whether that run's token would
+// be let make a change, as a dry run (its claim renewed first, so that a
+// slow machine does not lapse it).
+func runProbe(t *testing.T, e *engine.Engine, st store.Store, ws, owner string) func(typ string, args map[string]any) bool {
+	t.Helper()
+	ctx := context.Background()
+	apply := func(typ string, args M) *engine.Result {
+		raw, _ := json.Marshal(args)
+		res, err := e.Apply(ctx, ws, engine.Actor{UserID: owner}, engine.Change{ID: id.New(), Type: typ, Args: raw})
+		if err != nil {
+			t.Fatalf("%s: %v", typ, err)
+		}
+		return res
+	}
+	agent := apply("agent.create", M{"program": "claude", "name": "Runner", "handle": "runner", "role": "admin", "scope": M{"needs_approval": []string{}}}).Ref
+	project := apply("project.create", M{"key": "RUN", "name": "Runs"}).Ref
+	apply("task.create", M{"project": "RUN", "title": "Work in a run", "assignee": "@runner"})
+	now := e.Now()
+	computer := core.Runner{ID: id.New(), WorkspaceID: ws, OwnerID: owner, Name: "Probe", Parallel: 1,
+		Programs: []core.RunnerProgram{{Program: core.ProgramClaude, SignedIn: true}}, SeenAt: now, CreatedAt: now}
+	if err := st.Write(ctx, ws, func(tx store.Tx) error {
+		if err := tx.Insert(ctx, computer); err != nil {
+			return err
+		}
+		return tx.Insert(ctx, core.RunnerFolder{ID: id.New(), WorkspaceID: ws, RunnerID: computer.ID, ProjectID: project, Label: "~/run", Mode: core.FolderInPlace, CreatedAt: now})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	claim, err := e.ClaimRun(ctx, ws, computer.ID, nil)
+	if err != nil || claim == nil {
+		t.Fatalf("the probe's claim: %+v, %v", claim, err)
+	}
+	var token core.APIToken
+	if err := st.In(ws).Get(ctx, &token, store.Eq("run_id", claim.Run.ID)); err != nil {
+		t.Fatal(err)
+	}
+	held := engine.Report{RunID: claim.Run.ID, ClaimID: claim.Run.ClaimID, RunnerID: computer.ID}
+	return func(typ string, args map[string]any) bool {
+		if _, err := e.RenewRun(ctx, ws, held); err != nil {
+			t.Fatalf("the probe's run: %v", err)
+		}
+		raw, _ := json.Marshal(args)
+		_, err := e.Batch(ctx, ws, engine.Actor{UserID: agent, Run: claim.Run.ID, Token: token.ID}, []engine.Change{{ID: id.New(), Type: typ, Args: raw}}, true)
+		return err == nil
+	}
+}
+
 func lineOf(lines []string, i int) string {
 	if i < len(lines) {
 		return lines[i]
@@ -118,6 +193,7 @@ func lineOf(lines []string, i int) string {
 // without.
 type probes struct {
 	lines   []string
+	byRun   []string                   // the change types a run's token was let make, as tried (runProbe)
 	sent    map[string][]string        // change type -> the arguments of its accepted request
 	refused map[string]map[string]bool // change type -> argument -> refused when left out
 }
@@ -138,6 +214,7 @@ func missingScenario(t *testing.T, st store.Store) *probes {
 	for _, ci := range engine.Catalog() {
 		catalog[ci.Type] = ci.Args
 	}
+	byRun := runProbe(t, e, st, ws.ID, owner.ID)
 	refusal := func(actor, typ string, args map[string]any) string {
 		raw, _ := json.Marshal(args)
 		_, err := e.Batch(ctx, ws.ID, engine.Actor{UserID: actor, InstallAdmin: true}, []engine.Change{{ID: id.New(), Type: typ, Args: raw}}, true)
@@ -153,6 +230,9 @@ func missingScenario(t *testing.T, st store.Store) *probes {
 	as := func(actor, typ string, args map[string]any) *engine.Result {
 		t.Helper()
 		if _, done := p.sent[typ]; !done {
+			if byRun(typ, args) {
+				p.byRun = append(p.byRun, typ)
+			}
 			p.sent[typ] = slices.Sorted(maps.Keys(args))
 			p.refused[typ] = map[string]bool{}
 			p.lines = append(p.lines, typ+" {}: "+refusal(actor, typ, map[string]any{}))

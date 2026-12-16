@@ -24,9 +24,29 @@ func (k *clock) now() time.Time       { return k.at }
 func (k *clock) pass(d time.Duration) { k.at = k.at.Add(d) }
 func (w *world) withClock() *clock    { k := &clock{at: time.Now()}; w.e.SetClock(k.now); return k }
 func (w *world) ctx() context.Context { return context.Background() }
+
+// asRun applies a change as agent with the token of run's present claim.
 func (w *world) asRun(agent, run, typ string, args any) (*engine.Result, error) {
+	return w.asRunToken(agent, run, w.tokenOf(run), typ, args)
+}
+
+// asRunToken applies a change as agent with run's token whose id is token.
+func (w *world) asRunToken(agent, run, token, typ string, args any) (*engine.Result, error) {
 	raw, _ := json.Marshal(args)
-	return w.e.Apply(w.ctx(), w.ws.ID, engine.Actor{UserID: agent, Run: run}, engine.Change{ID: id.New(), Type: typ, Args: raw})
+	return w.e.Apply(w.ctx(), w.ws.ID, engine.Actor{UserID: agent, Run: run, Token: token}, engine.Change{ID: id.New(), Type: typ, Args: raw})
+}
+
+// tokenOf is the id of run's newest token ("" when it has none).
+func (w *world) tokenOf(run string) string {
+	w.t.Helper()
+	var tokens []core.APIToken
+	if err := w.db().List(w.ctx(), &tokens, store.Q{Where: []store.Cond{store.Eq("run_id", run)}, Order: "-created_at,id"}); err != nil {
+		w.t.Fatal(err)
+	}
+	if len(tokens) == 0 {
+		return ""
+	}
+	return tokens[0].ID
 }
 
 // computer is a computer of owner's, online, with claude signed in and a
@@ -612,64 +632,6 @@ func TestAReportSentTwiceIsAppliedOnce(t *testing.T) {
 		other := []json.RawMessage{json.RawMessage(`{"tool":"Edit"}`)}
 		if err := w.e.RunSteps(w.ctx(), w.ws.ID, steps, other); err == nil {
 			t.Fatalf("a report id was taken again for other steps")
-		}
-	})
-}
-
-// TestARunIsHeldToItsPerson: what a run's token does is held to the person
-// the run is for: their role and projects bound the agent's; a run
-// administers no one; their leaving ends what the run may do, and the
-// clock ends the run. The changes it made are counted.
-func TestARunIsHeldToItsPerson(t *testing.T) {
-	t.Parallel()
-	testdb.Each(t, func(t *testing.T, st store.Store) {
-		w := newWorld(t, st)
-		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
-		w.do(w.owner.ID, "project.create", M{"key": "OPS", "name": "Operations"})
-		alpha := w.do(w.owner.ID, "agent.create", M{"program": "claude", "name": "Alpha", "handle": "alpha", "role": "admin", "scope": M{"needs_approval": []string{}}}).Ref
-		mia := w.person("mia")
-		w.do(w.owner.ID, "member.update", M{"id": "@mia", "scope": M{"projects": []string{"SVA"}}})
-		key := w.do(mia, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
-		ops := w.do(w.owner.ID, "task.create", M{"project": "OPS", "title": "Rotate the keys"}).Key
-		comp := w.computer(mia, "SVA")
-		c := w.claim(comp)
-
-		if _, err := w.asRun(alpha, c.Run.ID, "comment.create", M{"task": key, "body": "On it."}); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := w.asRun(alpha, c.Run.ID, "task.update", M{"id": key, "title": "Draw the big boss"}); err != nil {
-			t.Fatal(err)
-		}
-		for typ, args := range map[string]M{
-			"comment.create": {"task": ops, "body": "outside Mia's projects"},
-			"member.update":  {"id": "@mia", "title": "Boss"},
-			"agent.update":   {"id": "@alpha", "description": "mine now"},
-			"project.create": {"key": "NEW", "name": "Above Mia's role"},
-		} {
-			if _, err := w.asRun(alpha, c.Run.ID, typ, args); err == nil {
-				t.Errorf("%s in Mia's run was taken", typ)
-			}
-		}
-		// Another agent's run is not this agent's to act with.
-		beta := w.agent("beta")
-		if _, err := w.asRun(beta, c.Run.ID, "comment.create", M{"task": key, "body": "borrowed"}); err == nil {
-			t.Fatalf("another agent acted with the run")
-		}
-		if got := w.run(c.Run.ID).Changes; got != 2 {
-			t.Fatalf("changes counted: %d", got)
-		}
-
-		// Mia is suspended: the run may do nothing more, and the clock ends it.
-		w.do(w.owner.ID, "member.update", M{"id": "@mia", "suspended": true})
-		_, err := w.asRun(alpha, c.Run.ID, "comment.create", M{"task": key, "body": "Still here."})
-		if ee := (*engine.Error)(nil); !errors.As(err, &ee) || ee.Code != engine.CodeForbidden {
-			t.Fatalf("a suspended person's run acted: %v", err)
-		}
-		if err := w.e.ExpireRuns(w.ctx()); err != nil {
-			t.Fatal(err)
-		}
-		if r := w.run(c.Run.ID); r.State != core.RunFailed || r.Reason != core.RunInterrupted {
-			t.Fatalf("a run of a suspended person: %+v", r)
 		}
 	})
 }

@@ -27,6 +27,9 @@ type Actor struct {
 	// then held to the person the run is for (RunReach, holdToRun), and
 	// counted on the run.
 	Run string
+	// Token is the id of the run's token the change is made with: only
+	// that token, unrevoked and of the run's present claim, acts (RunReach).
+	Token string
 }
 
 // intersectProjects returns the project ids allowed by both lists; an empty list
@@ -52,21 +55,30 @@ func intersectProjects(a, b []string) []string {
 func NoProjects() []string { return []string{"none"} }
 
 // RunReach is what a run's token acts with: the run, while it is claimed
-// or running, not asked to stop, and is the agent's (agentID), and the
-// person it is for, a
-// current member (not removed or suspended, their account neither disabled
-// nor gone). Anything else is refused: the run's writes and reads are that
-// person's to allow, and a person no longer here allows none.
-func RunReach(ctx context.Context, db store.DB, runID, agentID string) (core.Run, core.Member, error) {
+// or running under a claim that has not lapsed at now (ms), not asked to
+// stop, and is the agent's (agentID); the token itself (tokenID), not
+// revoked and made for the run's present claim (a token of a claim that
+// lapsed, when another claim took the run since, acts no more); and the
+// person it is for, a current member (not removed or suspended, their
+// account neither disabled nor gone). Anything else is refused: the run's
+// writes and reads are that person's to allow, and a person no longer here
+// allows none. What the token then acts as is RunMember.
+func RunReach(ctx context.Context, db store.DB, runID, agentID, tokenID string, now int64) (core.Run, core.Member, error) {
 	var run core.Run
 	var asker core.Member
 	there, err := store.Find(ctx, db, &run, store.Eq("id", runID), store.In("state", []string{core.RunClaimed, core.RunRunning}), store.Eq("agent_id", agentID),
-		store.Null("stop_requested_at"))
+		store.Null("stop_requested_at"), store.Gte("claimed_until", now))
 	if err != nil {
 		return run, asker, err
 	}
+	if there {
+		var tok core.APIToken
+		if there, err = store.Find(ctx, db, &tok, store.Eq("id", tokenID), store.Eq("run_id", run.ID), store.Null("revoked_at"), store.Gte("created_at", run.ClaimedAt)); err != nil {
+			return run, asker, err
+		}
+	}
 	if !there {
-		return run, asker, forbidden("this run's token works only while its run is under way, and it has ended or was stopped")
+		return run, asker, forbidden("this run's token works only while its run is under way, and it has ended, was stopped or was claimed again")
 	}
 	present, err := store.Find(ctx, db, &asker, store.Eq("user_id", run.AskedBy), store.Null("removed_at"), store.Null("suspended_at"))
 	if err != nil {
@@ -84,25 +96,41 @@ func RunReach(ctx context.Context, db store.DB, runID, agentID string) (core.Run
 	return run, asker, nil
 }
 
-// holdToRun holds a change of type typ, made with a run's token, to the
-// person the run is for (asker): their role must allow it, they must be
-// able to write, and their projects bound the agent's. A run administers
-// no one: it changes no member or agent.
-func holdToRun(asker core.Member, typ string, h handler, scope *core.Scope) error {
+// RunMember is the member a run acts as, for what it reads and what it
+// changes alike: its agent, with the lowest of the agent's role, its
+// person's (asker) and member, so that a run never acts as an admin
+// whoever asked; and its person's reach within the agent's: the projects
+// both may read, read-only when either is. It is the one place that says
+// so: the engine holds a run's changes to it, the server its reads.
+func RunMember(agent, asker core.Member) core.Member {
+	m := agent
+	for _, r := range []core.Role{asker.Role, core.RoleMember} {
+		if !r.AtLeast(m.Role) {
+			m.Role = r
+		}
+	}
+	var scope core.Scope
+	if agent.Scope != nil {
+		scope = *agent.Scope
+		scope.Projects = slices.Clone(agent.Scope.Projects)
+		scope.NeedsApproval = slices.Clone(agent.Scope.NeedsApproval)
+	}
+	if asker.Scope != nil {
+		scope.ReadOnly = scope.ReadOnly || asker.Scope.ReadOnly
+		if len(asker.Scope.Projects) > 0 {
+			scope.Projects = intersectProjects(scope.Projects, asker.Scope.Projects)
+		}
+	}
+	m.Scope = &scope
+	return m
+}
+
+// holdToRun refuses a change of type typ made with a run's token that no
+// run makes: a run administers no one, so it changes no member or agent.
+// Its role and reach are RunMember's.
+func holdToRun(typ string) error {
 	if strings.HasPrefix(typ, "member.") || strings.HasPrefix(typ, "agent.") {
 		return forbidden("%s is not a run's to make: a run's token administers no member or agent", typ)
-	}
-	if !asker.Role.AtLeast(h.min) {
-		return forbidden("%s needs the %s role; @%s, whom this run is for, is a %s", typ, h.min, asker.Handle, asker.Role)
-	}
-	if asker.Scope == nil {
-		return nil
-	}
-	if asker.Scope.ReadOnly {
-		return forbidden("@%s, whom this run is for, may only read", asker.Handle)
-	}
-	if len(asker.Scope.Projects) > 0 {
-		scope.Projects = intersectProjects(scope.Projects, asker.Scope.Projects)
 	}
 	return nil
 }

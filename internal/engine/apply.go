@@ -161,10 +161,10 @@ type batch struct {
 	now    int64
 	// installAdmin is the actor's Actor.InstallAdmin.
 	installAdmin bool
-	// run is the run whose token the actor acts with, and asker the person
-	// it is for (RunReach); nil for any other credential.
-	run   *core.Run
-	asker core.Member
+	// run is the run whose token the actor acts with (RunReach), nil for
+	// any other credential; member is then what the run acts as
+	// (RunMember).
+	run *core.Run
 }
 
 // startBatch starts a run in tx: it checks that the actor may write to the
@@ -181,16 +181,17 @@ func (e *Engine) startBatch(ctx context.Context, tx store.Tx, actor Actor) (*bat
 	if b.member.SuspendedAt != 0 {
 		return nil, forbidden("your membership is suspended")
 	}
-	b.scope = Effective(b.member, actor)
+	b.now = e.now().UnixMilli()
 	b.installAdmin = actor.InstallAdmin
 	if actor.Run != "" {
-		run, asker, err := RunReach(ctx, tx, actor.Run, actor.UserID)
+		run, asker, err := RunReach(ctx, tx, actor.Run, actor.UserID, actor.Token, b.now)
 		if err != nil {
 			return nil, err
 		}
-		b.run, b.asker = &run, asker
+		b.run = &run
+		b.member = RunMember(b.member, asker)
 	}
-	b.now = e.now().UnixMilli()
+	b.scope = Effective(b.member, actor)
 	// The actor's membership is read once, here: a change in the batch that
 	// suspends the actor (closing the task a helper was made for) does not
 	// stop the batch's later changes. Left as it is (review of 2026-12-01):
@@ -305,7 +306,7 @@ func (b *batch) authorize(ch Change, h handler) (*cx, error) {
 		return nil, err
 	}
 	if b.run != nil {
-		if err := holdToRun(b.asker, ch.Type, h, &scope); err != nil {
+		if err := holdToRun(ch.Type); err != nil {
 			return nil, err
 		}
 	}

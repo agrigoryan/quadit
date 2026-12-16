@@ -9,6 +9,7 @@ package server
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
@@ -32,21 +33,22 @@ func runTokenRoutes(routes []route) map[string]bool {
 }
 
 // holdToRun holds a request made with a run's token to its run: the run
-// must be under way and the person it is for a current member; changes
-// are held to that person (x.actor.Run) and so are reads (their projects
-// bound the agent's).
+// must be under way under the claim the token was made for, and the person
+// it is for a current member (engine.RunReach). The request then reads and
+// changes as engine.RunMember: never more than a member, within that
+// person's reach.
 func (x *c) holdToRun(ctx context.Context) error {
 	if x.token == nil || x.token.Kind != core.TokenRun {
 		return nil
 	}
-	_, asker, err := engine.RunReach(ctx, x.db, x.token.RunID, x.user.ID)
+	_, asker, err := engine.RunReach(ctx, x.db, x.token.RunID, x.user.ID, x.token.ID, time.Now().UnixMilli())
 	if err != nil {
 		return err
 	}
-	x.actor.Run = x.token.RunID
-	if asker.Scope != nil {
-		x.actor.ReadOnly = x.actor.ReadOnly || asker.Scope.ReadOnly
-		x.limitTo(asker.Scope.Projects)
-	}
+	x.actor.Run, x.actor.Token = x.token.RunID, x.token.ID
+	as := engine.RunMember(x.member, asker)
+	x.viewer = *x.s.viewerFor(x.ws, as)
+	x.limitTo(x.actor.Projects)
+	x.actor.ReadOnly = x.actor.ReadOnly || as.Scope.ReadOnly
 	return nil
 }
