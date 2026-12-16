@@ -631,3 +631,62 @@ func TestASetupNotWholeIsAnErrorThatForgetLocalRemoves(t *testing.T) {
 		}
 	}
 }
+
+// --computer ID: a command acts only on a computer set up as that one,
+// and never makes a setup, a person's login there or not. serve exits 4
+// otherwise, the others 1.
+func TestACommandForAComputerActsOnlyOnThatOne(t *testing.T) {
+	w := newToolWorld(t)
+	srv := newComputerServer(t)
+	writeJSON(t, w.base, map[string]string{"url": srv.url, "token": personToken}) // a login, which must not be used to make one
+	const mine, other = "0199cccc-0000-7000-8000-000000000001", "0199cccc-0000-7000-8000-000000000009"
+	game := filepath.Join(w.work, "game")
+	if err := os.MkdirAll(game, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	savedRules := runnerFolderRules
+	runnerFolderRules = func() (folderRules, error) { return folderRules{home: filepath.Dir(w.work)}, nil } // the test's folders are in the system's temporary folder
+	t.Cleanup(func() { runnerFolderRules = savedRules })
+	commands := [][]string{{"serve"}, {"add", "SVA", game}, {"remove", "SVA"}, {"forget"}, {"status"}, {"status", "--json"}, {"clear", "0199dddd-0000-7000-8000-000000000001"}, {"pause"}}
+	refused := func(why string) {
+		t.Helper()
+		for _, args := range commands {
+			code, out := quadit(append([]string{"runner", "--computer", mine}, args...)...)
+			want := 1
+			if args[0] == "serve" {
+				want = exitComputerGone
+			}
+			if code != want || !strings.Contains(out, "not set up as the computer given") || len(srv.sent()) != 0 {
+				t.Fatalf("%v %s (exit %d): %s\n%v", args, why, code, out, srv.sent())
+			}
+		}
+	}
+	refused("with no setup")
+	if _, err := os.Stat(filepath.Join(testRunnerDir(t), "runner.json")); !os.IsNotExist(err) {
+		t.Fatalf("a setup was made: %v", err)
+	}
+	setup := agentrunner.Setup{Server: srv.url, Workspace: agentrunner.SetupWorkspace{ID: acme.ID, Name: "Acme"},
+		Computer: other, Name: "Another Mac", MachineID: "3f9c0a7d5e21b864", Token: computerToken}
+	if err := agentrunner.WriteSetup(testRunnerDir(t), setup); err != nil {
+		t.Fatal(err)
+	}
+	refused("with another computer's setup")
+	if now, err := agentrunner.ReadSetup(testRunnerDir(t)); err != nil || now.Computer != other {
+		t.Fatalf("the setup changed: %+v %v", now, err)
+	}
+	setup.Computer = mine
+	if err := agentrunner.WriteSetup(testRunnerDir(t), setup); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := quadit("runner", "--computer", mine, "status", "--json"); code != 0 || !strings.Contains(out, mine) {
+		t.Fatalf("status --json of the computer given (exit %d): %s", code, out)
+	}
+	if code, out := quadit("runner", "--computer="+mine, "pause"); code != 0 || !strings.Contains(out, "paused") {
+		t.Fatalf("pause of the computer given (exit %d): %s", code, out)
+	}
+	for _, args := range [][]string{{"runner", "--computer"}, {"runner", "--computer", "serve"}, {"runner", "--computer", mine}, {"runner", "--computer", mine, "join", srv.url, "--workspace", "acme"}} {
+		if code, out := quadit(args...); code != 2 {
+			t.Fatalf("%v (exit %d): %s", args, code, out)
+		}
+	}
+}

@@ -56,7 +56,8 @@ const runnerLimits = `  An agent works in its folder with your own rights (there
   folders you trust. A process that detaches itself from the program can outlive a stop, and
   a program that closes the files it was given can release its folder early.`
 
-const runnerUsage = `usage: quadit runner COMMAND
+const runnerUsage = `usage: quadit runner [--computer ID] COMMAND
+  --computer ID           act only if this computer is set up as computer ID (never set it up)
   serve [--name NAME] [--stop-on-stdin-close]
                           serve this computer: run the agents given work by you, until stopped
   join SERVER --workspace SLUG
@@ -91,17 +92,28 @@ func runnerCmd(ctx context.Context, args []string, sw switches, stdin io.Reader,
 		fmt.Fprintln(stderr, runnerUsage)
 		return 2
 	}
-	if sw.dry && args[0] != "status" {
-		// Each of them changes something: none pretends to try.
-		fmt.Fprintf(stderr, "quadit runner %s does not take --dry-run: it changes this computer's setup or what the server holds of it\n", args[0])
-		return 2
-	}
 	dir, err := runnerDir()
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
 	rc := &runnerCommand{ctx: ctx, dir: dir, sw: sw, in: stdin, out: stdout}
+	// --computer ID before the command: the computer it is for.
+	if expect, more, ok := computerArg(args); ok {
+		rc.expect, args = expect, more
+	} else if len(args) > 0 && strings.HasPrefix(args[0], "--computer") {
+		fmt.Fprintln(stderr, runnerUsage)
+		return 2
+	}
+	if len(args) == 0 || rc.expect != "" && args[0] == "join" {
+		fmt.Fprintln(stderr, runnerUsage) // join makes a setup: it is for no computer yet
+		return 2
+	}
+	if sw.dry && args[0] != "status" {
+		// Each of them changes something: none pretends to try.
+		fmt.Fprintf(stderr, "quadit runner %s does not take --dry-run: it changes this computer's setup or what the server holds of it\n", args[0])
+		return 2
+	}
 	cmd, rest := args[0], args[1:]
 	opts, serveOK := serveOptions(rest)
 	server, slug, joinOK := joinArgs(rest, sw)
@@ -136,7 +148,7 @@ func runnerCmd(ctx context.Context, args []string, sw switches, stdin io.Reader,
 	case errors.Is(err, agentrunner.ErrAnotherServes):
 		fmt.Fprintln(stderr, "another quadit runner serves this computer already; stop it first (quadit runner status says so)")
 		return exitAnotherServes
-	case cmd == "serve" && errors.Is(err, agentrunner.ErrComputerGone):
+	case cmd == "serve" && (errors.Is(err, agentrunner.ErrComputerGone) || errors.Is(err, agentrunner.ErrNotThatComputer)):
 		fmt.Fprintln(stderr, err)
 		return exitComputerGone
 	case err != nil:
@@ -155,13 +167,26 @@ type runnerCommand struct {
 	out io.Writer
 	// login is the person's own client, opened when needed (person).
 	login *Client
+	// expect is the computer the command is for (--computer ID): any other
+	// setup, or none, is ErrNotThatComputer, and none is ever made.
+	expect string
 }
 
 // setup is the computer's setup; errNotSetUp when there is none.
 func (rc *runnerCommand) setup() (agentrunner.Setup, error) {
 	s, err := agentrunner.ReadSetup(rc.dir)
 	if errors.Is(err, fs.ErrNotExist) {
-		return s, errNotSetUp
+		err = errNotSetUp
+	}
+	// The computer the command is for (--computer): read where the
+	// command reads its setup, under its lock when it takes it, and never
+	// made when it is not there.
+	switch {
+	case rc.expect == "":
+	case errors.Is(err, errNotSetUp):
+		return s, fmt.Errorf("%w (computer %s): it is not set up at all; nothing was done", agentrunner.ErrNotThatComputer, rc.expect)
+	case (err == nil || errors.Is(err, agentrunner.ErrIncompleteSetup)) && s.Computer != rc.expect:
+		return s, fmt.Errorf("%w (computer %s): it is set up as %s (%s); nothing was done", agentrunner.ErrNotThatComputer, rc.expect, cmp.Or(s.Name, "another"), cmp.Or(s.Computer, "no id"))
 	}
 	return s, err
 }
@@ -385,7 +410,7 @@ func (rc *runnerCommand) serve(ctx context.Context, opts serveOpts) error {
 	}
 	// The login is the setup's that Serve reads under its lock: never an
 	// older one read here.
-	err := agentrunner.Serve(ctx, agentrunner.Config{Dir: rc.dir, Connect: rc.computer, Name: opts.name, Version: Version, Quadit: executable(), Out: rc.out, Programs: programPaths})
+	err := agentrunner.Serve(ctx, agentrunner.Config{Dir: rc.dir, Connect: rc.computer, Name: opts.name, Computer: rc.expect, Version: Version, Quadit: executable(), Out: rc.out, Programs: programPaths})
 	if errors.Is(err, agentrunner.ErrComputerGone) {
 		return fmt.Errorf("%w\nthis computer is no longer set up on the server: quadit runner forget, then quadit runner serve sets it up again", err)
 	}
@@ -641,9 +666,17 @@ var signInWords = map[string]string{
 // are probed now, and written down. A computer not set up is no error:
 // its setup is null.
 func (rc *runnerCommand) statusJSON(probe bool) error {
+	if rc.expect != "" {
+		if _, err := rc.setup(); err != nil {
+			return err
+		}
+	}
 	st, err := agentrunner.ReadStatus(rc.ctx, agentrunner.Config{Dir: rc.dir, Version: Version, Quadit: executable(), Programs: programPaths}, probe)
 	if err != nil {
 		return err
+	}
+	if rc.expect != "" && (st.Setup == nil || st.Setup.Computer.ID != rc.expect) {
+		return fmt.Errorf("%w (computer %s): its setup changed while it was read; nothing was done", agentrunner.ErrNotThatComputer, rc.expect)
 	}
 	enc := json.NewEncoder(rc.out)
 	enc.SetIndent("", "  ")
@@ -757,6 +790,19 @@ func (rc *runnerCommand) forget(force, local bool) error {
 	}
 	fmt.Fprintf(rc.out, "%s is removed from %s and forgotten here\n", s.Name, s.Workspace.Name)
 	return nil
+}
+
+// computerArg reads --computer ID (or --computer=ID) before the command:
+// the computer id and the arguments after it; ok false when it is not
+// there, or has no id.
+func computerArg(args []string) (id string, rest []string, ok bool) {
+	switch {
+	case len(args) >= 2 && args[0] == "--computer" && args[1] != "" && !strings.HasPrefix(args[1], "-"):
+		return args[1], args[2:], true
+	case len(args) >= 1 && strings.HasPrefix(args[0], "--computer=") && len(args[0]) > len("--computer="):
+		return strings.TrimPrefix(args[0], "--computer="), args[1:], true
+	}
+	return "", args, false
 }
 
 // forgetOK says whether forget's arguments are --force and --local, each

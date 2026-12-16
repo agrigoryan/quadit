@@ -87,6 +87,11 @@ func ReadSetup(dir string) (Setup, error) {
 	return s, nil
 }
 
+// ErrNotThatComputer is a command given the computer it is for (quadit
+// runner --computer ID) on a computer not set up as that one: nothing is
+// done, and no setup is made.
+var ErrNotThatComputer = errors.New("this computer is not set up as the computer given")
+
 // ErrIncompleteSetup is a setup without a field it must have (missing):
 // read as it is, for quadit runner forget --local alone.
 var ErrIncompleteSetup = errors.New("this computer's setup is not whole")

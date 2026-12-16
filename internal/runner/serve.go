@@ -33,6 +33,10 @@ type Config struct {
 	Connect func(Setup) Server
 	// Name, when given, renames the computer.
 	Name string
+	// Computer, when given, is the only computer this runner serves as
+	// (quadit runner --computer ID serve): a setup of another, or none,
+	// is ErrNotThatComputer.
+	Computer string
 	// Version is this quadit's, as the computer registers it.
 	Version string
 	// Quadit is the path of this quadit binary: its folder goes first in
@@ -294,11 +298,15 @@ func Serve(ctx context.Context, cfg Config) (err error) {
 	}
 	defer dropServing(cfg.Dir)
 	setup, err := ReadSetup(cfg.Dir)
-	if errors.Is(err, fs.ErrNotExist) {
+	switch {
+	case cfg.Computer != "" && errors.Is(err, fs.ErrNotExist):
+		return fmt.Errorf("%w: it is not set up at all", ErrNotThatComputer)
+	case errors.Is(err, fs.ErrNotExist):
 		return errors.New("this computer is not set up to run agents yet")
-	}
-	if err != nil {
+	case err != nil:
 		return err
+	case cfg.Computer != "" && setup.Computer != cfg.Computer:
+		return fmt.Errorf("%w: it is set up as %s (%s) now", ErrNotThatComputer, setup.Name, setup.Computer)
 	}
 	s := &serving{cfg: cfg, clock: cfg.clock, srv: cfg.Server, env: cfg.Env, home: cfg.Home, setup: setup, machine: setup.MachineID, reprobe: make(chan struct{}, 1),
 		marks:    &sessionMarks{path: filepath.Join(cfg.Dir, "sessions.json")},

@@ -677,3 +677,19 @@ func TestAPromptLargerThanAPipeHoldsArrivesWhole(t *testing.T) {
 		t.Fatalf("the program was given %d bytes", len(got))
 	}
 }
+
+// Serve given the computer it serves as (quadit runner --computer ID
+// serve) serves no other: the setup it reads under its lock is checked.
+func TestServeGivenAComputerServesNoOther(t *testing.T) {
+	w := newWorld(t, "claude", working)
+	cfg := w.config()
+	cfg.Computer = "0199cccc-0000-7000-8000-00000000000f"
+	if err := Serve(t.Context(), cfg); !errors.Is(err, ErrNotThatComputer) {
+		t.Fatalf("Serve as another computer: %v", err)
+	}
+	w.srv.set(func(f *fakeServer) {
+		if len(f.calls) != 0 {
+			t.Errorf("it called the server: %v", f.calls)
+		}
+	})
+}

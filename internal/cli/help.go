@@ -124,6 +124,9 @@ var helpTopics = map[string]string{
                                of them first, and refuses when something could not be stopped or
                                told). A server not reached forgets nothing: --local forgets it
                                here alone, and it stays on the server until removed in Settings
+  runner --computer ID COMMAND every command but join acts only if this computer is set up as
+                               computer ID, and never sets it up: otherwise serve exits 4, the
+                               others 1, with nothing done (the desktop app passes it)
 ` + runnerLimits + `
 `,
 	"secrets": `secrets: keys and passwords an agent can use but not read
