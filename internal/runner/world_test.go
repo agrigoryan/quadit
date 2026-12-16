@@ -125,6 +125,7 @@ func newWorld(t *testing.T, program string, scripts ...[]fakeagent.Step) *world 
 		scripts: filepath.Join(root, "scripts.json"), record: filepath.Join(root, "record.jsonl"), quadit: filepath.Join(root, "bin", "quadit"),
 		out: &syncBuffer{}, clock: &testClock{start: time.Now()}, times: testTimings(), folders: map[string]string{}}
 	w.srv.now = w.clock.Now
+	w.srv.said = w.said
 	setup := Setup{Server: "https://quadit.test", Workspace: SetupWorkspace{ID: id.New(), Slug: "acme", Name: "Acme"}, Computer: "computer-1",
 		Name: "Test Mac", MachineID: "3f9c0a7d5e21b864", Token: "qrunner_test"}
 	for _, key := range []string{"SVA", "GAM"} {
@@ -148,6 +149,19 @@ func newWorld(t *testing.T, program string, scripts ...[]fakeagent.Step) *world 
 		killRecorded(w.record)
 	})
 	return w
+}
+
+// said is what the runner said and each run's log, for a failure's
+// message.
+func (w *world) said() string {
+	var b strings.Builder
+	b.WriteString("\nthe runner said:\n" + w.out.String())
+	logs, _ := os.ReadDir(filepath.Join(w.dir, "logs"))
+	for _, l := range logs {
+		raw, _ := os.ReadFile(filepath.Join(w.dir, "logs", l.Name()))
+		b.WriteString("\n" + l.Name() + ":\n" + string(raw))
+	}
+	return b.String()
 }
 
 // play gives the program its scripts, one per start from now on.

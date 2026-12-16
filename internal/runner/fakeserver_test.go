@@ -43,6 +43,9 @@ type fakeServer struct {
 	// awayFor makes every call of a kind fail as if the server could not
 	// be reached, while set.
 	awayFor map[string]bool
+	// said, when set, is what the test's runner said and logged: given
+	// with a wait that failed.
+	said func() string
 	// failAs makes every call of a kind answered with that status (503,
 	// 502…), a failure that passes, while set.
 	failAs map[string]int
@@ -564,7 +567,11 @@ func (f *fakeServer) waitFor(t *testing.T, what string, ok func(f *fakeServer) b
 		case <-changed:
 		case <-time.After(20 * time.Millisecond): // a change of the runner's own files, not the server's
 		case <-deadline.C:
-			t.Fatalf("no %s", what)
+			said := ""
+			if f.said != nil {
+				said = f.said()
+			}
+			t.Fatalf("no %s%s", what, said)
 		}
 	}
 }
