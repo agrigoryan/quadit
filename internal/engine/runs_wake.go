@@ -146,21 +146,21 @@ func (r runReads) capReached(conv core.Conversation) (verdict, error) {
 	counted := []store.Cond{store.Eq("agent_id", conv.AgentID), store.Eq("by_agent", true), store.Gte("requested_at", r.at-capWindow.Milliseconds()),
 		store.Either(store.NotNull("claimed_at"), store.In("state", core.OpenRunStates))}
 	var lifts int64
-	for _, cap := range []struct {
+	for _, limit := range []struct {
 		where []store.Cond
 		most  int
 	}{{append(slices.Clip(counted), store.Eq("task_id", conv.TaskID)), capOnTask}, {counted, capOfAgent}} {
-		n, err := r.db.Count(r.ctx, "runs", cap.where...)
-		if err != nil || n < cap.most {
-			if err != nil {
-				return verdict{}, err
-			}
+		n, err := r.db.Count(r.ctx, "runs", limit.where...)
+		if err != nil {
+			return verdict{}, err
+		}
+		if n < limit.most {
 			continue
 		}
 		// One more may start once the oldest n-most+1 of them are past the
 		// window.
 		var oldest []core.RunHead
-		if err := r.db.List(r.ctx, &oldest, store.Q{Where: cap.where, Order: "requested_at,id", Limit: n - cap.most + 1}); err != nil {
+		if err := r.db.List(r.ctx, &oldest, store.Q{Where: limit.where, Order: "requested_at,id", Limit: n - limit.most + 1}); err != nil {
 			return verdict{}, err
 		}
 		lifts = max(lifts, oldest[len(oldest)-1].RequestedAt+capWindow.Milliseconds())
