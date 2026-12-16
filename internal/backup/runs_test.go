@@ -75,12 +75,18 @@ func withRuns(t *testing.T, st store.Store, files blob.Store) (core.Workspace, c
 
 // TestARestoreBringsBackNoRunUnderWay: a full restore holds no run open and
 // no run's token live; one task brought back after its runs were purged
-// keeps its reply as a comment, linked to no run.
+// keeps its reply as a comment, linked to no run. What waited on a run
+// interrupted is settled with it.
 func TestARestoreBringsBackNoRunUnderWay(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, src store.Store) {
 		ctx := context.Background()
 		files, _ := blob.NewDisk(t.TempDir())
 		ws, owner, e := withRuns(t, src, files)
+		// Work waits behind the run under way.
+		said, _ := json.Marshal(M{"task": "SVA-2", "body": "@artist and its colours"})
+		if _, err := e.Apply(ctx, ws.ID, engine.Actor{UserID: owner.ID}, engine.Change{ID: id.New(), Type: "comment.create", Args: said}); err != nil {
+			t.Fatal(err)
+		}
 		var archive bytes.Buffer
 		if _, err := backup.Write(ctx, src, files, nil, "test", &archive); err != nil {
 			t.Fatal(err)
@@ -96,6 +102,11 @@ func TestARestoreBringsBackNoRunUnderWay(t *testing.T) {
 			}
 			if n, err := db.Count(ctx, "api_tokens", store.Eq("kind", core.TokenRun), store.Null("revoked_at")); err != nil || n != 0 {
 				t.Errorf("live run tokens after a full restore: %d (%v)", n, err)
+			}
+			// What waited on the runs interrupted is settled with them, not
+			// left pending for a later run to deliver.
+			if n, err := db.Count(ctx, "notifications", store.Null("run_id"), store.NotNull("asked_by")); err != nil || n != 0 {
+				t.Errorf("pending items after a full restore: %d (%v)", n, err)
 			}
 		})
 

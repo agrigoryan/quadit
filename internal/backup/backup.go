@@ -270,14 +270,30 @@ func revokeRunToken(row map[string]any, now int64) {
 }
 
 // interrupt ends, at now, a run an archive holds open, as failed,
-// interrupted: no computer holds it on the restored install, whose clock
-// would otherwise wait on a claim nobody renews. What it carried stays
-// with it, as with any run interrupted.
-func interrupt(row map[string]any, now int64) {
+// interrupted, and says whether it did: no computer holds it on the
+// restored install, whose clock would otherwise wait on a claim nobody
+// renews. What it carried stays with it, as with any run interrupted, and
+// what waited on its conversation is settled with it (settle).
+func interrupt(row map[string]any, now int64) bool {
 	switch str(row, "state") {
 	case core.RunRequested, core.RunClaimed, core.RunRunning:
 		row["state"], row["reason"], row["ended_at"] = core.RunFailed, core.RunInterrupted, now
 		row["claim_id"], row["claimed_until"] = nil, nil
+		return true
+	}
+	return false
+}
+
+// settle attaches an inbox item that was pending on a conversation whose
+// open run was interrupted (interrupt) to that run: the work it asked for
+// was cut short with it, and is not delivered later by a run nobody asked
+// for it, nor left waiting on none.
+func settle(row map[string]any, interrupted map[string]string) {
+	if str(row, "run_id") != "" || str(row, "asked_by") == "" {
+		return
+	}
+	if run, ok := interrupted[str(row, "user_id")+"/"+str(row, "task_id")]; ok {
+		row["run_id"] = run
 	}
 }
 
@@ -666,6 +682,7 @@ func Restore(ctx context.Context, st store.Store, files blob.Store, sealer *auth
 		return m, err
 	}
 	var stored []string
+	interrupted := map[string]string{}
 	err = st.Restore(ctx, func(l store.Loader) error {
 		// What the server wrote on its own gives way to the archive's.
 		for _, table := range ownHousekeeping {
@@ -678,7 +695,7 @@ func Restore(ctx context.Context, st store.Store, files blob.Store, sealer *auth
 				stored = append(stored, key)
 				return files.Put(ctx, key, body, "")
 			}
-			return load(ctx, l, name, body)
+			return load(ctx, l, name, body, interrupted)
 		}); err != nil {
 			return err
 		}
@@ -726,7 +743,10 @@ func empty(ctx context.Context, st store.Store) error {
 }
 
 // load loads one member of an archive that holds a table's rows.
-func load(ctx context.Context, l store.Loader, name string, body io.Reader) error {
+// interrupted holds, by conversation (its agent and task), the run that
+// was open there and is loaded interrupted: runs load before the inbox, so
+// an item that waited on its conversation is settled with that run.
+func load(ctx context.Context, l store.Loader, name string, body io.Reader, interrupted map[string]string) error {
 	table, ok := tableOf(name)
 	if !ok {
 		return nil
@@ -752,7 +772,11 @@ func load(ctx context.Context, l store.Loader, name string, body io.Reader) erro
 			case "api_tokens":
 				revokeRunToken(row, now)
 			case "runs":
-				interrupt(row, now)
+				if interrupt(row, now) {
+					interrupted[str(row, "agent_id")+"/"+str(row, "task_id")] = str(row, "id")
+				}
+			case "notifications":
+				settle(row, interrupted)
 			}
 		}
 		return l.Load(ctx, table, rows)
