@@ -158,8 +158,13 @@ func (c *cx) readWrittenOn(taskID string, upTo int64) error {
 	if c.system || c.quiet {
 		return nil
 	}
-	return c.markInbox(c.actor.UserID, []store.Cond{store.Eq("task_id", taskID), store.Lte("seq", upTo), store.Null("read_at")},
-		map[string]any{"read_at": c.at})
+	conds := []store.Cond{store.Eq("task_id", taskID), store.Lte("seq", upTo), store.Null("read_at")}
+	// A run reads only what its person asked (runsOwnItems): another
+	// person's request stays unread.
+	if c.run != nil {
+		conds = append(conds, store.Eq("asked_by", c.run.AskedBy))
+	}
+	return c.markInbox(c.actor.UserID, conds, map[string]any{"read_at": c.at})
 }
 
 // readQuestion marks read the unread inbox items that asked the member it

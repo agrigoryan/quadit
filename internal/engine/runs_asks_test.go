@@ -57,3 +57,32 @@ func TestARunWorksForItsOwnPersonOnly(t *testing.T) {
 		}
 	})
 }
+
+// TestARunsCommentReadsOnlyItsPersonsItems: a comment made through a run
+// marks read the agent's items on the task that its person asked, and
+// leaves another person's request unread.
+func TestARunsCommentReadsOnlyItsPersonsItems(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		alpha := w.agent("alpha")
+		bea := w.person("bea")
+		comp := w.computer(w.owner.ID, "SVA")
+		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
+		w.do(bea, "comment.create", M{"task": key, "body": "@alpha the colours too"})
+		c := w.claim(comp)
+		w.accept(comp, c)
+		if _, err := w.asRun(alpha, c.Run.ID, "comment.create", M{"task": key, "body": "On it."}); err != nil {
+			t.Fatal(err)
+		}
+		for _, n := range w.inbox(alpha) {
+			if n.AskedBy == bea && n.ReadAt != 0 {
+				t.Fatalf("another person's request was marked read by a run: %+v", n)
+			}
+			if n.AskedBy == w.owner.ID && n.ReadAt == 0 {
+				t.Fatalf("the run's own person's item stayed unread: %+v", n)
+			}
+		}
+	})
+}
