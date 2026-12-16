@@ -4,7 +4,18 @@
 // when it has grown past a few megabytes, keeping the one before it beside
 // as FILE.1. When the program fails, its last lines say why.
 
-import { appendFileSync, closeSync, mkdirSync, openSync, readSync, renameSync, statSync, writeSync } from "node:fs";
+import {
+  appendFileSync,
+  chmodSync,
+  closeSync,
+  fchmodSync,
+  mkdirSync,
+  openSync,
+  readSync,
+  renameSync,
+  statSync,
+  writeSync,
+} from "node:fs";
 import { dirname } from "node:path";
 
 const LOG_LIMIT_BYTES = 5 * 1024 * 1024;
@@ -16,6 +27,8 @@ export function openLog(file: string): number {
   const size = sizeOf(file);
   if (size !== null && size > LOG_LIMIT_BYTES) renameSync(file, `${file}.1`);
   const fd = openSync(file, "a", 0o600);
+  // The mode above is for a new file; one made earlier, or by an older version, is made the owner's alone too.
+  fchmodSync(fd, 0o600);
   writeSync(fd, `Started by the Quadit app at ${new Date().toISOString()}\n`);
   return fd;
 }
@@ -25,6 +38,7 @@ export function appendLogLine(file: string, line: string) {
   try {
     mkdirSync(dirname(file), { recursive: true });
     appendFileSync(file, `${new Date().toISOString()} ${line}\n`, { mode: 0o600 });
+    chmodSync(file, 0o600);
   } catch {
     // The log is for looking at; the app goes on without it.
   }
