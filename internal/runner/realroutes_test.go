@@ -149,6 +149,34 @@ func TestTheClientHoldsToTheRealRoutesOnAStop(t *testing.T) {
 	}
 }
 
+// An accept without its session is refused for good; the run, still
+// claimed, then ends failed with program_error, which the server takes,
+// as it refuses a done.
+func TestTheClientHoldsToTheRealRoutesOnAnAcceptRefused(t *testing.T) {
+	rs := startRealServer(t)
+	project := rs.project("SVA")
+	rs.agent("artist", "codex")
+	_, srv := realComputer(t, rs, "3f9c0a7d5e21b864", project)
+	ctx := context.Background()
+	key := rs.task("SVA", "Draw the boss")
+	rs.assign(key, "artist")
+	c := claimNow(t, srv)
+	if err := srv.Accept(ctx, c.Run.ID, c.Run.ClaimID, Accepted{ID: id.New(), Fresh: true}); !refused(err) || errors.Is(err, ErrNotYours) {
+		t.Fatalf("an accept without its session: %v", err)
+	}
+	if err := srv.End(ctx, c.Run.ID, c.Run.ClaimID, Ended{ID: id.New(), State: StateDone, Final: "Drawn."}); !refusedAs(err, http.StatusBadRequest, "") {
+		t.Fatalf("done without an accept: %v", err)
+	}
+	e := Ended{ID: id.New(), State: StateDone, Final: "Drawn."}
+	notDone(&e, "refused")
+	if err := srv.End(ctx, c.Run.ID, c.Run.ClaimID, e); err != nil {
+		t.Fatalf("failed, program_error, on a claimed run: %v", err)
+	}
+	if page := rs.page(key); page.Runs[0].State != StateFailed || page.Runs[0].Reason != ReasonProgramError || len(page.Comments) != 0 {
+		t.Fatalf("the run: %+v", page)
+	}
+}
+
 func TestTheClientHoldsToTheRealRoutesOnALapseAndAComputerRemoved(t *testing.T) {
 	rs := startRealServer(t)
 	project := rs.project("SVA")

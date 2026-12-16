@@ -299,6 +299,20 @@ func (s *serving) sendEndOnce(ctx context.Context, k runKey) bool {
 	return ctx.Err() == nil // the server away: again later, or at the next start
 }
 
+// notDone makes a done whose accept the server refused for good (as the
+// run worked, and again with its end) a failure: a run is done only once
+// its accept was taken.
+func notDone(e *Ended, why string) {
+	if e.State != StateDone {
+		return
+	}
+	final := "The server refused the report that the program took the task on (" + why + "), so the run is not done."
+	if e.Final != "" {
+		final += "\n\n" + e.Final
+	}
+	e.State, e.Reason, e.Final = StateFailed, ReasonProgramError, final
+}
+
 // sendEnd sends the accept the server does not have, then the end. An
 // accept the server refuses as it is is said and left out: the end goes
 // without it.
@@ -310,6 +324,10 @@ func (s *serving) sendEnd(ctx context.Context, k runKey, pending *runEnd) error 
 			return err
 		case err != nil:
 			s.say("", "run %s: the server refused its accept report (%v): its end goes without it", k.run, err)
+			if pending.End.State == StateDone {
+				notDone(&pending.End, err.Error())
+				pending.End.ID = id.New()
+			}
 		}
 		pending.Accept = nil
 		_ = writeJSONFile(k.end(s.cfg.Dir), *pending) // not written: the accept is sent again, under its id

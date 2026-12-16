@@ -136,6 +136,44 @@ func TestAnAcceptRefusedOnceIsSentAgainOnlyWithTheEnd(t *testing.T) {
 	}
 }
 
+// An accept the server refuses for good makes the run fail, never done.
+func TestAnAcceptRefusedForGoodEndsTheRunFailed(t *testing.T) {
+	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
+	w.srv.failAs["accept"] = http.StatusBadRequest
+	run := w.srv.request(w.claim("SVA-12"))
+	w.serve()
+	end := w.srv.waitEnd(t, run)
+	if end.State != StateFailed || end.Reason != ReasonProgramError || !strings.Contains(end.Final, "refused the report that the program took the task on") {
+		t.Fatalf("the end: %+v", end)
+	}
+}
+
+// Codex's accept names its session: one it takes the task on before it
+// says its thread waits for it; never said, the run fails.
+func TestCodexsAcceptWaitsForItsSession(t *testing.T) {
+	const thread = "55555555-5555-4555-8555-555555555555"
+	late := []fakeagent.Step{
+		{Out: `{"type":"turn.started"}`},
+		{Out: `{"type":"item.completed","item":{"id":"item_0","type":"reasoning","text":"Reading."}}`},
+		{Out: `{"type":"thread.started","thread_id":"` + thread + `"}`},
+		{Out: `{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"Done."}}`},
+		{Out: `{"type":"turn.completed"}`},
+	}
+	never := []fakeagent.Step{late[0], late[1], late[3], late[4]}
+	w := newWorld(t, "codex", late, never)
+	w.srv.anyFolder = true
+	first := w.srv.request(w.claim("SVA-12"))
+	w.serve()
+	if end := w.srv.waitEnd(t, first); end.State != StateDone || w.srv.run(first).accepted == nil || w.srv.run(first).accepted.ProgramSession != thread {
+		t.Fatalf("the end %+v, accepted %+v", end, w.srv.run(first).accepted)
+	}
+	second := w.srv.request(w.claim("SVA-13"))
+	end := w.srv.waitEnd(t, second)
+	if end.State != StateFailed || end.Reason != ReasonProgramError || w.srv.run(second).accepted != nil || len(w.starts()) != 2 {
+		t.Fatalf("the end %+v, accepted %+v, %d starts", end, w.srv.run(second).accepted, len(w.starts()))
+	}
+}
+
 func TestStepsLostAreSaidInTheNextBatch(t *testing.T) {
 	steps := []fakeagent.Step{{Out: `{"type":"system","subtype":"init","session_id":"{session}"}`}}
 	for range 3 {

@@ -53,15 +53,18 @@ type run struct {
 	// before; acceptRefused, the server refused it as it is, so it is
 	// tried again only with the end.
 	acceptKept, acceptRefused bool
-	steps                     []Step     // not sent yet, the oldest first
-	missing                   int        // steps lost (fallen out, or refused) not yet said
-	batch                     *StepBatch // the batch being sent, sent again under its id until taken
-	batchMiss                 int        // the steps the batch's first one says are missing
-	noSteps                   bool       // a stop was asked: the server takes no more steps, so none are sent
-	stuck                     bool       // something of the program may still run: the folder stays closed
-	stuckPID                  int        // then the group's id and its leader's start
-	stuckStart                string
-	lock                      *os.File // the folder's lock, which the program inherits
+	// acceptWanted is a program that took the task on before it said its
+	// session (Codex's thread): the accept is made once it says it.
+	acceptWanted bool
+	steps        []Step     // not sent yet, the oldest first
+	missing      int        // steps lost (fallen out, or refused) not yet said
+	batch        *StepBatch // the batch being sent, sent again under its id until taken
+	batchMiss    int        // the steps the batch's first one says are missing
+	noSteps      bool       // a stop was asked: the server takes no more steps, so none are sent
+	stuck        bool       // something of the program may still run: the folder stays closed
+	stuckPID     int        // then the group's id and its leader's start
+	stuckStart   string
+	lock         *os.File // the folder's lock, which the program inherits
 	// claimAsked is when the claim's answer came; leaseFrom, then, or
 	// when the last renewal the server took was asked for: the lease
 	// runs from then. renewing is closed when the renewal on its way is
@@ -309,9 +312,9 @@ func (r *run) attempts(ctx context.Context, resume string) ending {
 				r.prog.Title(), r.folder.Label, r.setup.Name, c.Run.ID), "something of the program may still run: the folder stays closed")
 		}
 		r.mu.Lock()
-		tools, accepted := r.tools, r.accept != nil
+		tools, accepted, wanted := r.tools, r.accept != nil, r.acceptWanted
 		r.mu.Unlock()
-		begun := tools || accepted // nothing is tried again once the program began
+		begun := tools || accepted || wanted // nothing is tried again once the program began
 		switch {
 		case how == endedNotStarted:
 			return failed(ReasonStartFailed, "Quadit could not write down the run on "+r.setup.Name+".", err.Error())
@@ -349,6 +352,11 @@ func (r *run) attempts(ctx context.Context, resume string) ending {
 			end := failed(ReasonStartFailed, r.prog.Title()+" lost its session twice on "+r.setup.Name+".", r.prog.Title()+" lost its session twice")
 			end.end.SessionState = SessionLost
 			return end
+		case wanted && !accepted:
+			// It took the task on, and never said its session: no accept
+			// the server takes can be made of that.
+			return failed(ReasonProgramError, fmt.Sprintf("%s took the task on on %s but never said its session, so Quadit could not report its start (%s).", r.prog.Title(), r.setup.Name, out.Detail),
+				r.prog.Title()+" took the task on but never said its session")
 		case out.Kind == outcomeOK && !accepted:
 			// Ended well with nothing taken (a turn that only compacted):
 			// the task was not worked, so the run is not done.
@@ -430,12 +438,17 @@ func (r *run) sawEvents(events []programEvent) {
 			if r.prog.Name() != core.ProgramClaude && r.session == "" && id.Valid(ev.Session) {
 				r.session = ev.Session
 				r.rec.Session = ev.Session
+				if r.acceptWanted && r.accept == nil {
+					accepted = r.makeAccept()
+				}
 			}
 		case evAccepted:
-			if r.accept == nil {
-				r.accept = &Accepted{ID: id.New(), ProgramSession: r.session, Fresh: r.fresh}
-				r.rec.Accepted, r.rec.Session = r.accept, r.session
-				accepted = true
+			// An accept names the session, as every one the server takes:
+			// one taken before its session was said waits for it.
+			if r.accept == nil && r.session == "" {
+				r.acceptWanted = true
+			} else if r.accept == nil {
+				accepted = r.makeAccept()
 			}
 		case evTool, evUnreadable:
 			r.tools = true
@@ -453,6 +466,13 @@ func (r *run) sawEvents(events []programEvent) {
 			}
 		}
 	}
+}
+
+// makeAccept makes the accept, of the session known; r.mu held.
+func (r *run) makeAccept() bool {
+	r.accept = &Accepted{ID: id.New(), ProgramSession: r.session, Fresh: r.fresh}
+	r.rec.Accepted, r.rec.Session = r.accept, r.session
+	return true
 }
 
 // keptSteps is how many steps not yet sent are kept: the server keeps no
