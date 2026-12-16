@@ -11,6 +11,9 @@ var asTheyAre = []string{
 	"decision_options", "docs", "doc_blocks", "doc_versions", "db_properties", "db_views", "doc_sources",
 	"views", "watchers", "task_links", "refs", "templates", "preferences", "files", "attachments",
 	"custom_emoji", "rules", "resources", "task_keys",
+	// What answers a change sent again: a browser that sent one just before
+	// the backup and never heard back sends it again after.
+	"changes",
 }
 
 // rules are the tables whose rows are looked at one by one: changed to
@@ -40,7 +43,7 @@ var rules = map[string]func(im *Import, row map[string]any) bool{
 // one (everyone signs in again), API tokens, what agents listened and
 // connected with, and what the server kept for itself.
 var notCarried = []string{
-	"events", "changes", "notifications", "cursors", "api_tokens", "connect_codes", "listeners",
+	"events", "notifications", "cursors", "api_tokens", "connect_codes", "listeners",
 	"agent_sessions", "sessions", "one_time_tokens", "invites", "rate_counters", "push_subscriptions",
 	"oauth_clients", "jobs", "doc_presence", "backups", "webhook_deliveries",
 }

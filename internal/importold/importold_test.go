@@ -20,6 +20,7 @@ import (
 	"github.com/agrigoryan/quadit/internal/backup"
 	"github.com/agrigoryan/quadit/internal/blob"
 	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/importold"
 	"github.com/agrigoryan/quadit/internal/server"
@@ -1061,6 +1062,58 @@ func TestARowAheadOfItsWorkspacesSequenceIsRefused(t *testing.T) {
 			_, err := importold.Read(bytes.NewReader(bad), sealer, nil)
 			if !errors.Is(err, backup.ErrDamaged) || !strings.Contains(err.Error(), "updated_seq") {
 				t.Fatalf("got %v", err)
+			}
+		})
+	}
+}
+
+// TestAChangeSentAgainIsAnsweredAsItWasThen: what answers a change sent
+// again comes. A browser that sent a change just before the backup, and
+// sends it again after the import, is told what it did then and nothing is
+// done twice; with another install secret, which keyed what it remembers,
+// it is refused as a change id already used, and still nothing is done
+// twice.
+func TestAChangeSentAgainIsAnsweredAsItWasThen(t *testing.T) {
+	ctx := context.Background()
+	archive, sealer := oldArchive(t)
+	games := rowOf(t, archive, "workspaces", "slug", "games")
+	ada := rowOf(t, archive, "users", "email", "ada@example.com")["id"].(string)
+	change := engine.Change{ID: id.New(), Type: "project.create", Args: json.RawMessage(`{"key":"NEW","name":"Sent twice"}`)}
+
+	// What the old install remembered of it, as its secret keyed it.
+	scratch := testdb.SQLite(t)
+	e := engine.New(scratch, sealer)
+	ws, owner, err := e.Bootstrap(ctx, engine.BootstrapArgs{OwnerName: "Ada", OwnerEmail: "a@example.com", WorkspaceSlug: "scratch", WorkspaceName: "Scratch"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Apply(ctx, ws.ID, engine.Actor{UserID: owner.ID}, change); err != nil {
+		t.Fatal(err)
+	}
+	var remembered core.AppliedChange
+	if err := scratch.In(ws.ID).Get(ctx, &remembered, store.Eq("id", change.ID)); err != nil {
+		t.Fatal(err)
+	}
+	seq := games["seq"]
+	archive = edited(t, archive, map[string]func([]M) []M{"changes": func(rows []M) []M {
+		return append(rows, M{"workspace_id": games["id"], "id": change.ID, "actor_id": ada, "type": change.Type, "args_hash": remembered.ArgsHash,
+			"first_seq": seq, "last_seq": seq, "created_at": games["created_at"], "ref": "NEW"})
+	}})
+
+	for name, secret := range map[string]*auth.Sealer{"the same secret": sealer, "another secret": otherSecret(t)} {
+		t.Run(name, func(t *testing.T) {
+			st := testdb.SQLite(t)
+			files, _ := blob.NewDisk(t.TempDir())
+			importInto(t, st, files, secret, archive)
+			res, err := engine.New(st, secret).Apply(ctx, games["id"].(string), engine.Actor{UserID: ada}, change)
+			if secret == sealer && (err != nil || !res.Duplicate || res.Ref != "NEW") {
+				t.Fatalf("sent again: %+v, %v", res, err)
+			}
+			if secret != sealer && (err == nil || !strings.Contains(err.Error(), "already used")) {
+				t.Fatalf("sent again: %+v, %v", res, err)
+			}
+			if n, _ := st.In(games["id"].(string)).Count(ctx, "projects", store.Eq("key", "NEW")); n != 0 {
+				t.Errorf("the change was done again: %d projects", n)
 			}
 		})
 	}
