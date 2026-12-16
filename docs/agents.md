@@ -56,13 +56,13 @@ Write to the agent while it works and it reads your comment in that run when it 
 
 The Agents page shows each agent with its open runs (the task, for whom, since when, on which computer, and why a queued one waits) and its last few runs, how each ended, in words; and the computers you may see, each online or when it was last seen, paused or not, and its programs signed in or not.
 
-**Usage limits.** When the program hits its usage limit, the run ends saying so, and when the limit resets if the program said. That program's account on that computer is then held: new runs for it wait, saying until when, and the run goes on by itself after the reset.
+**Usage limits.** When the program hits its usage limit, the run ends saying so, and when the limit resets if the program said. That program's account on that computer is then held (until the reset the program said, or a time the server guesses when it said none): new runs for it wait, saying until when, and the run goes on by itself once the hold ends.
 
 **Missing sign-in.** A program that is not signed in ends its run saying so. Sign in to it on that computer and the run goes on by itself.
 
-**Going on.** When an agent asks you something and ends its turn, your answer starts it again, in the same session of its program when that computer, folder and program can go on in it, else in a fresh one, told what came before. The same holds after a usage limit or a sign-in. A session that is lost (the computer is gone, or its program no longer has it) is started fresh.
+**Going on.** When an agent asks you something and ends its turn, your answer starts it again, in the same session of its program when that computer, folder and program can go on in it, else in a fresh one, told what came before. A run stopped at a usage limit or a sign-in goes on the same way, by itself, if its program had taken the prompt, nobody asked it to stop, and the agent, you and the task still stand (you may still give it work there); else it goes on only when asked again. A session that is lost (the computer is gone, or its program no longer has it) is started fresh.
 
-**Limits on agents waking agents.** Runs that agents ask for are counted: at most 4 of one agent on one task, and 12 of one agent in all, in an hour. Past that, the run does not start, and its line says when the hourly limit lifts (another limit may still hold then). After two runs on a task that changed nothing, the next one an agent asks for does not start either. Writing to the agent yourself starts it in either case.
+**Limits on agents waking agents.** Runs that agents ask for (an agent's words, or a run's) are counted while open or once a computer claimed them: at most 4 of one agent on one task, and 12 of one agent in all, in the last hour. Past that, the run does not start, and its line says when the hourly limit lifts (another limit may still hold then). When the last two runs of the agent on the task that ended in the last hour were both asked for by agents and changed nothing, the next one an agent asks for does not start either. Writing to the agent yourself starts it in either case.
 
 ### What reaches an agent
 
