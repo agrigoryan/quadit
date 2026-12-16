@@ -211,7 +211,7 @@ func (f *runFixture) streamStatus(t *testing.T, address string) int {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, "GET", f.s.url+address, nil)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, f.s.url+address, nil)
 	req.Header.Set("Authorization", "Bearer "+f.ownerToken)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -291,7 +291,7 @@ func TestARunTokenReadsOnlyAMembersRows(t *testing.T) {
 func (f *runFixture) post(t *testing.T, token, path string, body any) (int, string) {
 	t.Helper()
 	raw, _ := json.Marshal(body)
-	req, _ := http.NewRequest("POST", f.s.url+path, strings.NewReader(string(raw)))
+	req, _ := http.NewRequest(http.MethodPost, f.s.url+path, strings.NewReader(string(raw)))
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := http.DefaultClient.Do(req)
@@ -311,7 +311,7 @@ func TestAnUploadThatOutlivesItsRunIsRefused(t *testing.T) {
 	f := newRunFixture(t)
 	s := f.s
 	pr, pw := io.Pipe()
-	req, _ := http.NewRequest("POST", s.url+w+"/files?name=late.txt", pr)
+	req, _ := http.NewRequest(http.MethodPost, s.url+w+"/files?name=late.txt", pr)
 	req.Header.Set("Authorization", "Bearer "+f.ownerToken)
 	answered := make(chan int, 1)
 	go func() {

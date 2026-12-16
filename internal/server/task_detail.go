@@ -297,7 +297,9 @@ func (who *viewer) taskRows(ctx context.Context, t core.Task) (map[string]any, e
 		return nil, err
 	}
 	runs = append(runs, ended...)
-	slices.SortStableFunc(runs, func(a, b core.Run) int { return cmp.Or(cmp.Compare(b.RequestedAt, a.RequestedAt), cmp.Compare(a.ID, b.ID)) })
+	slices.SortStableFunc(runs, func(a, b core.Run) int {
+		return cmp.Or(cmp.Compare(b.RequestedAt, a.RequestedAt), cmp.Compare(a.ID, b.ID))
+	})
 	// Why each queued run waits, worked out now.
 	waits, err := engine.RunsWaitFor(ctx, who.db, runs, time.Now().UnixMilli())
 	if err != nil {

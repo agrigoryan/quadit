@@ -379,7 +379,7 @@ func TestAReplyNamesNobodyForGood(t *testing.T) {
 		comp := w.computer(w.owner.ID, "SVA")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 		c := w.claim(comp)
-		w.finish(comp, c, "Drawn; @beta can colour it.")
+		w.finish(comp, c, "Drawn; @beta can ink it.")
 		var reply core.Comment
 		for _, cm := range w.commentsOn(key) {
 			if cm.RunID == c.Run.ID {

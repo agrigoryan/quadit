@@ -325,7 +325,7 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 }
 
 // resumable says whether conversation conv's session can be resumed by
-// the computer runnerID, in its folder labelled folder, with program.
+// the computer runnerID, in its folder whose label is folder, with program.
 func resumable(conv core.Conversation, runnerID, folder, program string) bool {
 	return conv.SessionState == core.SessionOK && conv.NativeSession != "" && conv.RunnerID == runnerID && conv.FolderLabel == folder && conv.Program == program
 }
