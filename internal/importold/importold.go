@@ -22,6 +22,7 @@ package importold
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -56,6 +57,9 @@ type Import struct {
 	// sealer is this install's secret, nil if it has none yet: a sealed
 	// value of the archive comes only if it opens it.
 	sealer *auth.Sealer
+	// newMetricsToken takes the place of a metrics token that does not
+	// open.
+	newMetricsToken string
 	// some: only the workspaces named come (--workspace).
 	some bool
 	// now is the moment of the import: agents are suspended, helpers
@@ -103,7 +107,7 @@ func Read(archive io.ReadSeeker, sealer *auth.Sealer, workspaces []string) (*Imp
 	if err := whole(a); err != nil {
 		return nil, err
 	}
-	im := &Import{archive: a, sealer: sealer, now: time.Now().UnixMilli()}
+	im := &Import{archive: a, sealer: sealer, now: time.Now().UnixMilli(), newMetricsToken: rand.Text()}
 	if err := im.plan(workspaces); err != nil {
 		return nil, err
 	}
@@ -489,6 +493,9 @@ const (
 // kept is not known (Unsure), they are left. Search is then rebuilt for
 // each workspace in use. The report is made again, of what was written.
 func (im *Import) Write(ctx context.Context, st store.Store, files blob.Store) (Written, error) {
+	if im.sealer == nil {
+		return NotWritten, errors.New("this install has no secret yet: read the backup again with the secret it makes")
+	}
 	for _, key := range im.keys {
 		r, _, err := files.Open(ctx, key)
 		if err == nil {

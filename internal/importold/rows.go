@@ -243,6 +243,18 @@ func settingRow(im *Import, row map[string]any) bool {
 			case v == "" || strings.HasPrefix(v, plainMark):
 			case im.opens(v):
 				im.report.Sealed++
+			case name == metricsToken:
+				// Without its token /metrics would be open to anyone: a new
+				// one, sealed with this install's secret, takes its place.
+				im.report.MetricsTokenNew = true
+				if im.sealer == nil {
+					return false // only read, never written: Write needs the install's secret
+				}
+				sealed, err := im.sealer.Seal(im.newMetricsToken)
+				if err != nil {
+					return false
+				}
+				row["value"] = sealed
 			default:
 				im.report.LeftOut = append(im.report.LeftOut, fmt.Sprintf("the setting %s", name))
 				return false
@@ -262,6 +274,9 @@ func settingRow(im *Import, row map[string]any) bool {
 	}
 	return true
 }
+
+// metricsToken is the setting holding the token /metrics asks for.
+const metricsToken = "metrics.token"
 
 // localOwner is the setting naming the person the desktop app set the
 // install up for.

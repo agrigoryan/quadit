@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -24,6 +25,7 @@ import (
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/importold"
 	"github.com/agrigoryan/quadit/internal/server"
+	"github.com/agrigoryan/quadit/internal/settings"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
@@ -1137,5 +1139,45 @@ func TestOnlyTheFilesOfFinishedUploadsAreWritten(t *testing.T) {
 	}
 	if !slices.Equal(report.Strays, []string{stray}) || !strings.Contains(report.String(), stray) {
 		t.Errorf("the report: %v", report.Strays)
+	}
+}
+
+// TestAMetricsTokenThatDoesNotOpenIsReplaced: a metrics token sealed with
+// another secret does not leave /metrics open: a new one, sealed with this
+// install's secret, takes its place, and the report says so.
+func TestAMetricsTokenThatDoesNotOpenIsReplaced(t *testing.T) {
+	ctx := context.Background()
+	archive, old := oldArchive(t)
+	token, err := old.Seal("old token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive = edited(t, archive, map[string]func([]M) []M{"settings": func(rows []M) []M {
+		return append(rows, M{"name": "metrics.token", "value": token, "updated_at": float64(1)})
+	}})
+	sealer := otherSecret(t)
+	im, err := importold.Read(bytes.NewReader(archive), sealer, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := im.Report(); !r.MetricsTokenNew || slices.ContainsFunc(r.LeftOut, func(s string) bool { return strings.Contains(s, "metrics") }) ||
+		!strings.Contains(r.String(), "a new one takes its place") {
+		t.Errorf("the report: %v\n%s", r.MetricsTokenNew, r)
+	}
+	st := testdb.SQLite(t)
+	files, _ := blob.NewDisk(t.TempDir())
+	if written, err := im.Write(ctx, st, files); written != importold.Imported || err != nil {
+		t.Fatal(written, err)
+	}
+	var tok string
+	if err := settings.New(st, sealer, slog.New(slog.DiscardHandler), settings.Table{"metrics.token": {Shape: func() any { return new(string) }, Secret: true}}).Checked(ctx, "metrics.token", &tok); err != nil || len(tok) < 20 || tok == "old token" {
+		t.Errorf("the token: %q, %v", tok, err)
+	}
+
+	// With the old install's secret, it comes as it was.
+	same := testdb.SQLite(t)
+	other, _ := blob.NewDisk(t.TempDir())
+	if r := importInto(t, same, other, old, archive); r.MetricsTokenNew {
+		t.Error("the token that opens was replaced")
 	}
 }

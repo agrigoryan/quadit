@@ -51,8 +51,11 @@ type Report struct {
 	// longer open after the import, which come waiting on no one.
 	WaitsCleared []string
 	LeftOut      []string // the sealed values that do not come, each named
-	Missing      []string // the stored files the archive already lacked, by key
-	Strays       []string // the stored files no ready file row names, which do not come, by key
+	// MetricsTokenNew: the metrics token did not open, and a new one takes
+	// its place.
+	MetricsTokenNew bool
+	Missing         []string // the stored files the archive already lacked, by key
+	Strays          []string // the stored files no ready file row names, which do not come, by key
 }
 
 // finish puts the report's lists in a steady order.
@@ -103,6 +106,9 @@ func (r Report) String() string {
 	}
 	if r.Sealed > 0 {
 		line("Sealed values (two-step sign-in, the vault, tokens, passwords of settings) that come, as this install's secret opens them: %d.", r.Sealed)
+	}
+	if r.MetricsTokenNew {
+		line("The metrics token does not open with this install's secret: a new one takes its place, so /metrics stays closed. Set metrics.token again in the admin area for whatever reads /metrics.")
 	}
 	if len(r.LeftOut) > 0 {
 		line("Sealed values this install's secret does not open, which do not come:")

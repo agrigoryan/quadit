@@ -36,7 +36,7 @@ func planned(sealed bool) *Import {
 	if sealed {
 		sealer = oldSealer
 	}
-	return &Import{sealer: sealer, now: now,
+	return &Import{sealer: sealer, now: now, newMetricsToken: "fresh",
 		chosen: map[string]string{games: "games"}, people: map[string]bool{ada: true},
 		withoutSecondStep: map[string]bool{}, clearWait: map[string]bool{}, taskKeys: map[string]string{"t-1": "OPS-1"},
 		who:     map[string]string{ada: "Ada (ada@example.com)"},
@@ -217,8 +217,11 @@ func TestEachChangedTableHasItsRule(t *testing.T) {
 		if !settingRow(im, backup) || backup["value"].(M)["copy_to"].(M)["bucket"].(M)["secret_key"] != nil || backup["value"].(M)["copy_to"].(M)["bucket"].(M)["name"] != "b" {
 			t.Errorf("backup: %v", backup)
 		}
-		if settingRow(im, metrics) {
-			t.Error("a setting that is a secret as a whole came")
+		if !settingRow(im, metrics) || !im.report.MetricsTokenNew {
+			t.Error("the metrics token was not replaced")
+		}
+		if tok, err := otherSealer.Open(metrics["value"].(string)); err != nil || tok != "fresh" {
+			t.Errorf("the new metrics token: %q, %v", tok, err)
 		}
 		if !settingRow(im, name) {
 			t.Error("a setting without a secret did not come")
@@ -226,7 +229,7 @@ func TestEachChangedTableHasItsRule(t *testing.T) {
 		if !settingRow(im, M{"name": "mail", "value": M{"host": "smtp.example.com"}}) {
 			t.Error("a mail setting without a password did not come")
 		}
-		want := []string{"the password of the setting mail", "the copy to.bucket.secret key of the setting backup", "the setting metrics.token"}
+		want := []string{"the password of the setting mail", "the copy to.bucket.secret key of the setting backup"}
 		if !slices.Equal(im.report.LeftOut, want) {
 			t.Errorf("left out:\n%q\nwant\n%q", im.report.LeftOut, want)
 		}
