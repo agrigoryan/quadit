@@ -425,7 +425,7 @@ func (r *claudeReader) Line(line []byte) []programEvent {
 		return nil
 	}
 	var d claudeDetail
-	_ = json.Unmarshal(line, &d) // of another form: no detail, the evidence read all the same
+	_ = json.Unmarshal(line, &d)     // of another form: no detail, the evidence read all the same
 	l.Subagent = toolKey(l.Subagent) // as its call's id is kept
 	if r.calls == nil {
 		r.calls = map[string]claudeCall{}

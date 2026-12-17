@@ -24,13 +24,13 @@ import (
 // fixtureHeader is the first line of a fixture of a program's output: how
 // it was made, and what the reader must make of the lines after it.
 type fixtureHeader struct {
-	Fixture  string   `json:"fixture"` // synthetic, or recorded
-	Exit     int      `json:"exit"`
-	Stderr   string   `json:"stderr"`
-	Expect   string   `json:"expect"`
-	Final    string   `json:"final"`
-	ResetsAt string   `json:"resets_at"`
-	Session  string   `json:"session"`
+	Fixture  string `json:"fixture"` // synthetic, or recorded
+	Exit     int    `json:"exit"`
+	Stderr   string `json:"stderr"`
+	Expect   string `json:"expect"`
+	Final    string `json:"final"`
+	ResetsAt string `json:"resets_at"`
+	Session  string `json:"session"`
 	// Items are the transcript the output makes, an item a line
 	// (itemLine); Usage what it says was used. Left out: not checked.
 	Items []string `json:"items"`
