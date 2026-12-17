@@ -742,7 +742,7 @@ seq: 337
    "comment": "<id #170>",
    "id": "<id #169>",
    "read": true,
-   "seq": 323,
+   "seq": 322,
    "snippet": "The night sky is the artist's.",
    "task": "OPS-6",
    "thread": "<id #170>",
@@ -756,7 +756,7 @@ seq: 337
    "decision": "<decision chat OPS>",
    "id": "<id #171>",
    "read": true,
-   "seq": 320,
+   "seq": 319,
    "snippet": "Night or day?",
    "task": "OPS-6",
    "title": "OPS-6 Nightshift zqopstitle",
@@ -870,8 +870,8 @@ seq: 337
 
 === GET /api/v1/w/games/inbox?format=text&all=1
 200
-#323 <minute> @ops comment: OPS-6 Nightshift zqopstitle — The night sky is the artist's.  (comment <id #170>, thread <id #170>)
-#320 <minute> @ops decision_asked: OPS-6 Nightshift zqopstitle — Night or day?
+#322 <minute> @ops comment: OPS-6 Nightshift zqopstitle — The night sky is the artist's.  (comment <id #170>, thread <id #170>)
+#319 <minute> @ops decision_asked: OPS-6 Nightshift zqopstitle — Night or day?
 #288 <minute> @artist comment: SVA-1 Boss design — Phase three is drawn.  (comment <comment SVA-1 for the webhook>, thread <comment SVA-1 for the webhook>)
 #282 <minute> @artist waiting_on: SVA-6 Review me — in your view "Art bugs"
 #257 <minute> @artist comment: SVA-1 Boss design — Two phases drawn.  (comment <id #167>, thread <id #167>)
@@ -1362,9 +1362,9 @@ templates: Bug report, Runbook
    "title": "Second boss: the arena"
   },
   {
-   "assignee": "@artist",
+   "assignee": "@bea",
    "key": "SVA-9",
-   "seq": 334,
+   "seq": 333,
    "status": "Done",
    "title": "Second boss: the night sky"
   }
@@ -1383,7 +1383,7 @@ SVA-6  [Review]  waits on @bea  Review me  #art
 ARC-1  [Todo]  In an archived project
 DEL-1  [Todo]  In a deleted project
 SVA-8  [Done]  @bea  Second boss: the arena
-SVA-9  [Done]  @artist  Second boss: the night sky
+SVA-9  [Done]  @bea  Second boss: the night sky
 
 === GET /api/v1/w/games/tasks?raw=1
 200
@@ -1607,9 +1607,8 @@ SVA-9  [Done]  @artist  Second boss: the night sky
    "updated_seq": 305
   },
   {
-   "activity_seq": 334,
-   "asked_by": "<@aram>",
-   "assignee_id": "<@artist>",
+   "activity_seq": 333,
+   "assignee_id": "<@bea>",
    "completed_at": 1700000000000,
    "created_at": 1700000000000,
    "created_by": "<@ops>",
@@ -1624,7 +1623,7 @@ SVA-9  [Done]  @artist  Second boss: the night sky
    "status_id": "<id #179>",
    "title": "Second boss: the night sky",
    "updated_at": 1700000000000,
-   "updated_seq": 334
+   "updated_seq": 333
   }
  ]
 }
@@ -1765,9 +1764,9 @@ SVA-9  [Done]  @artist  Second boss: the night sky
    "title": "Second boss: the arena"
   },
   {
-   "assignee": "@artist",
+   "assignee": "@bea",
    "key": "SVA-9",
-   "seq": 334,
+   "seq": 333,
    "status": "Done",
    "title": "Second boss: the night sky"
   }
@@ -1896,9 +1895,9 @@ OPS-5  [Done]  Patch the kernel
    "title": "Second boss: the arena"
   },
   {
-   "assignee": "@artist",
+   "assignee": "@bea",
    "key": "SVA-9",
-   "seq": 334,
+   "seq": 333,
    "status": "Done",
    "title": "Second boss: the night sky"
   }
@@ -2020,13 +2019,6 @@ OPS-5  [Done]  Patch the kernel
    "seq": 101,
    "status": "Todo",
    "title": "In a deleted project"
-  },
-  {
-   "assignee": "@artist",
-   "key": "SVA-9",
-   "seq": 334,
-   "status": "Done",
-   "title": "Second boss: the night sky"
   }
  ]
 }
@@ -2297,9 +2289,9 @@ OPS-5  [Done]  Patch the kernel
    "title": "Second boss: the arena"
   },
   {
-   "assignee": "@artist",
+   "assignee": "@bea",
    "key": "SVA-9",
-   "seq": 334,
+   "seq": 333,
    "status": "Done",
    "title": "Second boss: the night sky"
   }
@@ -2476,9 +2468,9 @@ OPS-5  [Done]  Patch the kernel
    "title": "Second boss: the arena"
   },
   {
-   "assignee": "@artist",
+   "assignee": "@bea",
    "key": "SVA-9",
-   "seq": 334,
+   "seq": 333,
    "status": "Done",
    "title": "Second boss: the night sky"
   }
@@ -2716,9 +2708,9 @@ OPS-5  [Done]  Patch the kernel
    "title": "Second boss: the arena"
   },
   {
-   "assignee": "@artist",
+   "assignee": "@bea",
    "key": "SVA-9",
-   "seq": 334,
+   "seq": 333,
    "status": "Done",
    "title": "Second boss: the night sky"
   }
@@ -2846,9 +2838,9 @@ OPS-5  [Done]  Patch the kernel
    "title": "Second boss: the arena"
   },
   {
-   "assignee": "@artist",
+   "assignee": "@bea",
    "key": "SVA-9",
-   "seq": 334,
+   "seq": 333,
    "status": "Done",
    "title": "Second boss: the night sky"
   }
@@ -3366,9 +3358,9 @@ OPS-5  [Done]  Patch the kernel
    "title": "Second boss: the arena"
   },
   {
-   "assignee": "@artist",
+   "assignee": "@bea",
    "key": "SVA-9",
-   "seq": 334,
+   "seq": 333,
    "status": "Done",
    "title": "Second boss: the night sky"
   }
@@ -3463,9 +3455,9 @@ OPS-5  [Done]  Patch the kernel
    "title": "Second boss: the arena"
   },
   {
-   "assignee": "@artist",
+   "assignee": "@bea",
    "key": "SVA-9",
-   "seq": 334,
+   "seq": 333,
    "status": "Done",
    "title": "Second boss: the night sky"
   }
@@ -3551,9 +3543,9 @@ OPS-5  [Done]  Patch the kernel
    "title": "Second boss: the arena"
   },
   {
-   "assignee": "@artist",
+   "assignee": "@bea",
    "key": "SVA-9",
-   "seq": 334,
+   "seq": 333,
    "status": "Done",
    "title": "Second boss: the night sky"
   }
@@ -3668,9 +3660,9 @@ OPS-5  [Done]  Patch the kernel
    "title": "Second boss: the arena"
   },
   {
-   "assignee": "@artist",
+   "assignee": "@bea",
    "key": "SVA-9",
-   "seq": 334,
+   "seq": 333,
    "status": "Done",
    "title": "Second boss: the night sky"
   }
@@ -3710,9 +3702,9 @@ OPS-5  [Done]  Patch the kernel
    "title": "Second boss: the arena"
   },
   {
-   "assignee": "@artist",
+   "assignee": "@bea",
    "key": "SVA-9",
-   "seq": 334,
+   "seq": 333,
    "status": "Done",
    "title": "Second boss: the night sky"
   }
@@ -3938,9 +3930,9 @@ OPS-5  [Done]  Patch the kernel
    "title": "Second boss: the arena"
   },
   {
-   "assignee": "@artist",
+   "assignee": "@bea",
    "key": "SVA-9",
-   "seq": 334,
+   "seq": 333,
    "status": "Done",
    "title": "Second boss: the night sky"
   }
@@ -4002,9 +3994,9 @@ OPS-5  [Done]  Patch the kernel
    "title": "Second boss: the arena"
   },
   {
-   "assignee": "@artist",
+   "assignee": "@bea",
    "key": "SVA-9",
-   "seq": 334,
+   "seq": 333,
    "status": "Done",
    "title": "Second boss: the night sky"
   },
@@ -4055,9 +4047,9 @@ OPS-5  [Done]  Patch the kernel
 {
  "tasks": [
   {
-   "assignee": "@artist",
+   "assignee": "@bea",
    "key": "SVA-9",
-   "seq": 334,
+   "seq": 333,
    "status": "Done",
    "title": "Second boss: the night sky"
   },
@@ -7888,7 +7880,7 @@ How many phases?
   "key": "SVA-7",
   "kind": "chat",
   "project": "SVA",
-  "seq": 325,
+  "seq": 324,
   "status": "",
   "title": "Plan the second boss; split it up.",
   "updated_seq": 290
@@ -7972,7 +7964,7 @@ answer: as_is by @bea at <minute>
   "key": "SVA-7",
   "kind": "chat",
   "project": "SVA",
-  "seq": 325,
+  "seq": 324,
   "status": "",
   "title": "Plan the second boss; split it up.",
   "updated_seq": 290
@@ -9216,13 +9208,13 @@ OPS runbook  (doc <doc OPS runbook>)
 {
  "chats": [
   {
-   "activity_seq": 335,
+   "activity_seq": 334,
    "agent": "@ops",
    "id": "<chat OPS>",
    "key": "OPS-6",
    "last": {
     "author": "@ops",
-    "seq": 322,
+    "seq": 321,
     "text": "The night sky is the artist's."
    },
    "person": "@aram",
@@ -9231,7 +9223,7 @@ OPS runbook  (doc <doc OPS runbook>)
    "title": "Nightshift zqopstitle"
   },
   {
-   "activity_seq": 325,
+   "activity_seq": 324,
    "agent": "@artist",
    "id": "<chat>",
    "key": "SVA-7",
@@ -9260,13 +9252,13 @@ SVA-7  Plan the second boss; split it up.  @artist with @bea  [queued]
 {
  "chats": [
   {
-   "activity_seq": 335,
+   "activity_seq": 334,
    "agent": "@ops",
    "id": "<chat OPS>",
    "key": "OPS-6",
    "last": {
     "author": "@ops",
-    "seq": 322,
+    "seq": 321,
     "text": "The night sky is the artist's."
    },
    "person": "@aram",
@@ -9282,13 +9274,13 @@ SVA-7  Plan the second boss; split it up.  @artist with @bea  [queued]
 {
  "chats": [
   {
-   "activity_seq": 335,
+   "activity_seq": 334,
    "agent": "@ops",
    "id": "<chat OPS>",
    "key": "OPS-6",
    "last": {
     "author": "@ops",
-    "seq": 322,
+    "seq": 321,
     "text": "The night sky is the artist's."
    },
    "person": "@aram",
@@ -19194,8 +19186,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
    "data": {
     "row": {
      "activity_seq": 315,
-     "asked_by": "<@aram>",
-     "assignee_id": "<@artist>",
+     "assignee_id": "<@bea>",
      "created_at": 1700000000000,
      "created_by": "<@ops>",
      "created_seq": 315,
@@ -19247,39 +19238,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
   {
    "actor_id": "<@ops>",
    "at": 1700000000000,
-   "change_id": "<id #467>",
-   "data": {
-    "row": {
-     "agent_id": "<@artist>",
-     "asked_by": "<@aram>",
-     "attempt": 1,
-     "by_agent": true,
-     "cause_seq": 317,
-     "cause_type": "assigned",
-     "changes": 0,
-     "conversation_id": "<id #470>",
-     "generation": 0,
-     "id": "<id #469>",
-     "project_id": "<project SVA>",
-     "reason": "",
-     "requested_at": 1700000000000,
-     "state": "requested",
-     "task_id": "<task handed across>",
-     "updated_seq": 318
-    }
-   },
-   "entity_id": "<id #469>",
-   "entity_type": "run",
-   "project_id": "<project SVA>",
-   "scope_id": "<task handed across>",
-   "scope_type": "task",
-   "seq": 318,
-   "type": "run.created"
-  },
-  {
-   "actor_id": "<@ops>",
-   "at": 1700000000000,
-   "change_id": "<id #471>",
+   "change_id": "<id #469>",
    "data": {
     "key": "OPS-6",
     "row": {
@@ -19307,7 +19266,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "state": "open",
      "task_id": "<chat OPS>",
      "updated_at": 1700000000000,
-     "updated_seq": 319
+     "updated_seq": 318
     }
    },
    "entity_id": "<decision chat OPS>",
@@ -19315,14 +19274,14 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
    "project_id": "<project OPS>",
    "scope_id": "<chat OPS>",
    "scope_type": "task",
-   "seq": 319,
+   "seq": 318,
    "type": "decision.opened"
   },
   {
    "actor_id": "<@ops>",
    "at": 1700000000000,
    "audience_id": "<@aram>",
-   "change_id": "<id #471>",
+   "change_id": "<id #469>",
    "data": {
     "row": {
      "actor_id": "<@ops>",
@@ -19331,7 +19290,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "entity_id": "<decision chat OPS>",
      "entity_type": "decision",
      "id": "<id #171>",
-     "seq": 320,
+     "seq": 319,
      "snippet": "Night or day?",
      "task_id": "<chat OPS>",
      "title": "OPS-6 Nightshift zqopstitle",
@@ -19344,13 +19303,13 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
    "project_id": "<project OPS>",
    "scope_id": "<chat OPS>",
    "scope_type": "task",
-   "seq": 320,
+   "seq": 319,
    "type": "notification.created"
   },
   {
    "actor_id": "<@ops>",
    "at": 1700000000000,
-   "change_id": "<id #472>",
+   "change_id": "<id #470>",
    "data": {
     "changes": {
      "ended_at": {
@@ -19373,27 +19332,27 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
    "project_id": "<project OPS>",
    "scope_id": "<chat OPS>",
    "scope_type": "task",
-   "seq": 321,
+   "seq": 320,
    "type": "run.updated"
   },
   {
    "actor_id": "<@ops>",
    "at": 1700000000000,
-   "change_id": "<id #473>",
+   "change_id": "<id #471>",
    "data": {
     "key": "OPS-6",
     "row": {
      "author_id": "<@ops>",
      "body": "The night sky is the artist's.",
      "created_at": 1700000000000,
-     "created_seq": 322,
+     "created_seq": 321,
      "id": "<id #170>",
      "kind": "comment",
      "run_id": "<id #462>",
      "subject_id": "<chat OPS>",
      "subject_type": "task",
      "task_id": "<chat OPS>",
-     "updated_seq": 322
+     "updated_seq": 321
     }
    },
    "entity_id": "<id #170>",
@@ -19401,14 +19360,14 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
    "project_id": "<project OPS>",
    "scope_id": "<chat OPS>",
    "scope_type": "task",
-   "seq": 322,
+   "seq": 321,
    "type": "comment.created"
   },
   {
    "actor_id": "<@ops>",
    "at": 1700000000000,
    "audience_id": "<@aram>",
-   "change_id": "<id #473>",
+   "change_id": "<id #471>",
    "data": {
     "row": {
      "actor_id": "<@ops>",
@@ -19417,7 +19376,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "entity_id": "<id #170>",
      "entity_type": "comment",
      "id": "<id #169>",
-     "seq": 323,
+     "seq": 322,
      "snippet": "The night sky is the artist's.",
      "task_id": "<chat OPS>",
      "title": "OPS-6 Nightshift zqopstitle",
@@ -19430,13 +19389,13 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
    "project_id": "<project OPS>",
    "scope_id": "<chat OPS>",
    "scope_type": "task",
-   "seq": 323,
+   "seq": 322,
    "type": "notification.created"
   },
   {
    "actor_id": "<@bea>",
    "at": 1700000000000,
-   "change_id": "<id #474>",
+   "change_id": "<id #472>",
    "data": {
     "key": "SVA-7",
     "row": {
@@ -19468,7 +19427,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "state": "picked",
      "task_id": "<chat>",
      "updated_at": 1700000000000,
-     "updated_seq": 325
+     "updated_seq": 324
     }
    },
    "entity_id": "<decision chat>",
@@ -19476,13 +19435,13 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
    "project_id": "<project SVA>",
    "scope_id": "<chat>",
    "scope_type": "task",
-   "seq": 325,
+   "seq": 324,
    "type": "decision.picked"
   },
   {
    "actor_id": "<@aram>",
    "at": 1700000000000,
-   "change_id": "<id #475>",
+   "change_id": "<id #473>",
    "data": {
     "key": "OPS-6",
     "row": {
@@ -19514,7 +19473,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "state": "picked",
      "task_id": "<chat OPS>",
      "updated_at": 1700000000000,
-     "updated_seq": 329
+     "updated_seq": 328
     }
    },
    "entity_id": "<decision chat OPS>",
@@ -19522,14 +19481,14 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
    "project_id": "<project OPS>",
    "scope_id": "<chat OPS>",
    "scope_type": "task",
-   "seq": 329,
+   "seq": 328,
    "type": "decision.picked"
   },
   {
    "actor_id": "<@aram>",
    "at": 1700000000000,
    "audience_id": "<@aram>",
-   "change_id": "<id #475>",
+   "change_id": "<id #473>",
    "data": {
     "changes": {
      "read_at": {
@@ -19545,14 +19504,14 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
    "entity_type": "notification",
    "scope_id": "<id #160>",
    "scope_type": "workspace",
-   "seq": 330,
+   "seq": 329,
    "type": "notification.updated"
   },
   {
    "actor_id": "<@aram>",
    "at": 1700000000000,
    "audience_id": "<@aram>",
-   "change_id": "<id #475>",
+   "change_id": "<id #473>",
    "data": {
     "changes": {
      "read_at": {
@@ -19568,45 +19527,45 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
    "entity_type": "notification",
    "scope_id": "<id #160>",
    "scope_type": "workspace",
-   "seq": 331,
+   "seq": 330,
    "type": "notification.updated"
   },
   {
    "actor_id": "<@aram>",
    "at": 1700000000000,
-   "change_id": "<id #475>",
+   "change_id": "<id #473>",
    "data": {
     "row": {
      "agent_id": "<@ops>",
      "asked_by": "<@aram>",
      "attempt": 1,
      "by_agent": false,
-     "cause_seq": 332,
+     "cause_seq": 331,
      "cause_type": "picked",
      "changes": 0,
      "conversation_id": "<id #463>",
      "generation": 0,
-     "id": "<id #476>",
+     "id": "<id #474>",
      "project_id": "<project OPS>",
      "reason": "",
      "requested_at": 1700000000000,
      "state": "requested",
      "task_id": "<chat OPS>",
-     "updated_seq": 333
+     "updated_seq": 332
     }
    },
-   "entity_id": "<id #476>",
+   "entity_id": "<id #474>",
    "entity_type": "run",
    "project_id": "<project OPS>",
    "scope_id": "<chat OPS>",
    "scope_type": "task",
-   "seq": 333,
+   "seq": 332,
    "type": "run.created"
   },
   {
    "actor_id": "<@aram>",
    "at": 1700000000000,
-   "change_id": "<id #477>",
+   "change_id": "<id #475>",
    "data": {
     "changes": {
      "completed_at": {
@@ -19630,17 +19589,17 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
    "project_id": "<project SVA>",
    "scope_id": "<task handed across>",
    "scope_type": "task",
-   "seq": 334,
+   "seq": 333,
    "type": "task.updated"
   },
   {
    "actor_id": "<@aram>",
    "at": 1700000000000,
-   "change_id": "<id #477>",
+   "change_id": "<id #475>",
    "data": {
     "key": "OPS-6",
     "outcome": {
-     "assignee": "<@artist>",
+     "assignee": "<@bea>",
      "by": "<@aram>",
      "outcome": "done",
      "task": "SVA-9",
@@ -19658,7 +19617,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
       "done"
      ],
      "told_at": 1700000000000,
-     "updated_seq": 335
+     "updated_seq": 334
     }
    },
    "entity_id": "<id #468>",
@@ -19666,13 +19625,13 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
    "project_id": "<project OPS>",
    "scope_id": "<chat OPS>",
    "scope_type": "task",
-   "seq": 335,
+   "seq": 334,
    "type": "handoff.updated"
   },
   {
    "actor_id": "<@aram>",
    "at": 1700000000000,
-   "change_id": "<id #478>",
+   "change_id": "<id #476>",
    "data": {
     "row": {
      "id": "<label last>",
@@ -19972,21 +19931,20 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
 #312 <minute> @aram run.created
 #313 <minute> @ops run.updated claimed_at: 0 -> 1700000000000; machine_name: none -> Computer 5a0c; place: none -> mode in_place; program: none -> claude; runner: none -> <id #465>; state: requested -> claimed
 #314 <minute> @ops run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running
-#315 <minute> @ops task.created SVA-9 "Second boss: the night sky" [Todo] @artist
+#315 <minute> @ops task.created SVA-9 "Second boss: the night sky" [Todo] @bea
 #316 <minute> @ops handoff.created OPS-6 handed off SVA-9
-#318 <minute> @ops run.created
-#319 <minute> @ops decision.opened OPS-6 "Night or day?" [1) Night  2) Day] asked @aram  (id=<decision chat OPS>)
-#320 <minute> @ops inbox decision_asked: OPS-6 Nightshift zqopstitle — Night or day?
-#321 <minute> @ops run.updated ended_at: 0 -> 1700000000000; state: running -> done; summary: none -> The night sky is the artist's.
-#322 <minute> @ops comment OPS-6: The night sky is the artist's.  (id=<id #170>)
-#323 <minute> @ops inbox comment: OPS-6 Nightshift zqopstitle — The night sky is the artist's.  (comment <id #170>, thread <id #170>)
-#325 <minute> @bea decision.picked SVA-7 "One boss or two?" -> 2) Two (as_is)  (id=<decision chat>)
-#329 <minute> @aram decision.picked OPS-6 "Night or day?" -> 1) Night (as_is)  (id=<decision chat OPS>)
+#318 <minute> @ops decision.opened OPS-6 "Night or day?" [1) Night  2) Day] asked @aram  (id=<decision chat OPS>)
+#319 <minute> @ops inbox decision_asked: OPS-6 Nightshift zqopstitle — Night or day?
+#320 <minute> @ops run.updated ended_at: 0 -> 1700000000000; state: running -> done; summary: none -> The night sky is the artist's.
+#321 <minute> @ops comment OPS-6: The night sky is the artist's.  (id=<id #170>)
+#322 <minute> @ops inbox comment: OPS-6 Nightshift zqopstitle — The night sky is the artist's.  (comment <id #170>, thread <id #170>)
+#324 <minute> @bea decision.picked SVA-7 "One boss or two?" -> 2) Two (as_is)  (id=<decision chat>)
+#328 <minute> @aram decision.picked OPS-6 "Night or day?" -> 1) Night (as_is)  (id=<decision chat OPS>)
+#329 <minute> @aram notification.updated read_at: none -> 1700000000000
 #330 <minute> @aram notification.updated read_at: none -> 1700000000000
-#331 <minute> @aram notification.updated read_at: none -> 1700000000000
-#333 <minute> @aram run.created
-#334 <minute> @aram task.updated SVA-9 status: Todo -> Done
-#335 <minute> @aram OPS-6: SVA-9 was closed by @aram
+#332 <minute> @aram run.created
+#333 <minute> @aram task.updated SVA-9 status: Todo -> Done
+#334 <minute> @aram OPS-6: SVA-9 was closed by @aram
 #337 <minute> @aram label.created "last"
 seq: 337
 
@@ -20272,21 +20230,20 @@ seq: 337
   "#312 <minute> @aram run.created",
   "#313 <minute> @ops run.updated claimed_at: 0 -> 1700000000000; machine_name: none -> Computer 5a0c; place: none -> mode in_place; program: none -> claude; runner: none -> <id #465>; state: requested -> claimed",
   "#314 <minute> @ops run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running",
-  "#315 <minute> @ops task.created SVA-9 \"Second boss: the night sky\" [Todo] @artist",
+  "#315 <minute> @ops task.created SVA-9 \"Second boss: the night sky\" [Todo] @bea",
   "#316 <minute> @ops handoff.created OPS-6 handed off SVA-9",
-  "#318 <minute> @ops run.created",
-  "#319 <minute> @ops decision.opened OPS-6 \"Night or day?\" [1) Night  2) Day] asked @aram  (id=<decision chat OPS>)",
-  "#320 <minute> @ops inbox decision_asked: OPS-6 Nightshift zqopstitle — Night or day?",
-  "#321 <minute> @ops run.updated ended_at: 0 -> 1700000000000; state: running -> done; summary: none -> The night sky is the artist's.",
-  "#322 <minute> @ops comment OPS-6: The night sky is the artist's.  (id=<id #170>)",
-  "#323 <minute> @ops inbox comment: OPS-6 Nightshift zqopstitle — The night sky is the artist's.  (comment <id #170>, thread <id #170>)",
-  "#325 <minute> @bea decision.picked SVA-7 \"One boss or two?\" -> 2) Two (as_is)  (id=<decision chat>)",
-  "#329 <minute> @aram decision.picked OPS-6 \"Night or day?\" -> 1) Night (as_is)  (id=<decision chat OPS>)",
+  "#318 <minute> @ops decision.opened OPS-6 \"Night or day?\" [1) Night  2) Day] asked @aram  (id=<decision chat OPS>)",
+  "#319 <minute> @ops inbox decision_asked: OPS-6 Nightshift zqopstitle — Night or day?",
+  "#320 <minute> @ops run.updated ended_at: 0 -> 1700000000000; state: running -> done; summary: none -> The night sky is the artist's.",
+  "#321 <minute> @ops comment OPS-6: The night sky is the artist's.  (id=<id #170>)",
+  "#322 <minute> @ops inbox comment: OPS-6 Nightshift zqopstitle — The night sky is the artist's.  (comment <id #170>, thread <id #170>)",
+  "#324 <minute> @bea decision.picked SVA-7 \"One boss or two?\" -> 2) Two (as_is)  (id=<decision chat>)",
+  "#328 <minute> @aram decision.picked OPS-6 \"Night or day?\" -> 1) Night (as_is)  (id=<decision chat OPS>)",
+  "#329 <minute> @aram notification.updated read_at: none -> 1700000000000",
   "#330 <minute> @aram notification.updated read_at: none -> 1700000000000",
-  "#331 <minute> @aram notification.updated read_at: none -> 1700000000000",
-  "#333 <minute> @aram run.created",
-  "#334 <minute> @aram task.updated SVA-9 status: Todo -> Done",
-  "#335 <minute> @aram OPS-6: SVA-9 was closed by @aram",
+  "#332 <minute> @aram run.created",
+  "#333 <minute> @aram task.updated SVA-9 status: Todo -> Done",
+  "#334 <minute> @aram OPS-6: SVA-9 was closed by @aram",
   "#337 <minute> @aram label.created \"last\""
  ],
  "more": false,
@@ -21010,7 +20967,7 @@ seq: 337
    "actor_id": "<@ops>",
    "at": 1700000000000,
    "audience_id": "<@aram>",
-   "change_id": "<id #471>",
+   "change_id": "<id #469>",
    "data": {
     "row": {
      "actor_id": "<@ops>",
@@ -21019,7 +20976,7 @@ seq: 337
      "entity_id": "<decision chat OPS>",
      "entity_type": "decision",
      "id": "<id #171>",
-     "seq": 320,
+     "seq": 319,
      "snippet": "Night or day?",
      "task_id": "<chat OPS>",
      "title": "OPS-6 Nightshift zqopstitle",
@@ -21032,14 +20989,14 @@ seq: 337
    "project_id": "<project OPS>",
    "scope_id": "<chat OPS>",
    "scope_type": "task",
-   "seq": 320,
+   "seq": 319,
    "type": "notification.created"
   },
   {
    "actor_id": "<@ops>",
    "at": 1700000000000,
    "audience_id": "<@aram>",
-   "change_id": "<id #473>",
+   "change_id": "<id #471>",
    "data": {
     "row": {
      "actor_id": "<@ops>",
@@ -21048,7 +21005,7 @@ seq: 337
      "entity_id": "<id #170>",
      "entity_type": "comment",
      "id": "<id #169>",
-     "seq": 323,
+     "seq": 322,
      "snippet": "The night sky is the artist's.",
      "task_id": "<chat OPS>",
      "title": "OPS-6 Nightshift zqopstitle",
@@ -21061,14 +21018,14 @@ seq: 337
    "project_id": "<project OPS>",
    "scope_id": "<chat OPS>",
    "scope_type": "task",
-   "seq": 323,
+   "seq": 322,
    "type": "notification.created"
   },
   {
    "actor_id": "<@aram>",
    "at": 1700000000000,
    "audience_id": "<@aram>",
-   "change_id": "<id #475>",
+   "change_id": "<id #473>",
    "data": {
     "changes": {
      "read_at": {
@@ -21084,14 +21041,14 @@ seq: 337
    "entity_type": "notification",
    "scope_id": "<id #160>",
    "scope_type": "workspace",
-   "seq": 330,
+   "seq": 329,
    "type": "notification.updated"
   },
   {
    "actor_id": "<@aram>",
    "at": 1700000000000,
    "audience_id": "<@aram>",
-   "change_id": "<id #475>",
+   "change_id": "<id #473>",
    "data": {
     "changes": {
      "read_at": {
@@ -21107,7 +21064,7 @@ seq: 337
    "entity_type": "notification",
    "scope_id": "<id #160>",
    "scope_type": "workspace",
-   "seq": 331,
+   "seq": 330,
    "type": "notification.updated"
   }
  ],
@@ -21135,10 +21092,10 @@ seq: 337
 #277 <minute> @aram watcher.created
 #282 <minute> @artist inbox waiting_on: SVA-6 Review me — in your view "Art bugs"
 #288 <minute> @artist inbox comment: SVA-1 Boss design — Phase three is drawn.  (comment <comment SVA-1 for the webhook>, thread <comment SVA-1 for the webhook>)
-#320 <minute> @ops inbox decision_asked: OPS-6 Nightshift zqopstitle — Night or day?
-#323 <minute> @ops inbox comment: OPS-6 Nightshift zqopstitle — The night sky is the artist's.  (comment <id #170>, thread <id #170>)
+#319 <minute> @ops inbox decision_asked: OPS-6 Nightshift zqopstitle — Night or day?
+#322 <minute> @ops inbox comment: OPS-6 Nightshift zqopstitle — The night sky is the artist's.  (comment <id #170>, thread <id #170>)
+#329 <minute> @aram notification.updated read_at: none -> 1700000000000
 #330 <minute> @aram notification.updated read_at: none -> 1700000000000
-#331 <minute> @aram notification.updated read_at: none -> 1700000000000
 seq: 337
 
 === GET /api/v1/w/games/events?after=0&types=comment.created,decision.opened&compact=1
@@ -21166,8 +21123,8 @@ seq: 337
   "#299 <minute> @artist decision.opened SVA-7 \"One boss or two?\" [1) One  2) Two] asked @bea  (id=<decision chat>)",
   "#302 <minute> @artist comment SVA-7: Split in two: the arena is handed to Bea; one question is yours.  (id=<id #218>)",
   "#310 <minute> @aram comment OPS-6: Watch the zqopswords at night.  (id=<id #461>)",
-  "#319 <minute> @ops decision.opened OPS-6 \"Night or day?\" [1) Night  2) Day] asked @aram  (id=<decision chat OPS>)",
-  "#322 <minute> @ops comment OPS-6: The night sky is the artist's.  (id=<id #170>)"
+  "#318 <minute> @ops decision.opened OPS-6 \"Night or day?\" [1) Night  2) Day] asked @aram  (id=<decision chat OPS>)",
+  "#321 <minute> @ops comment OPS-6: The night sky is the artist's.  (id=<id #170>)"
  ],
  "more": false,
  "seq": 337
@@ -21827,9 +21784,8 @@ seq: 337
   "#288 <minute> @artist inbox comment: SVA-1 Boss design — Phase three is drawn.  (comment <comment SVA-1 for the webhook>, thread <comment SVA-1 for the webhook>)",
   "#296 <minute> @artist task.created SVA-8 \"Second boss: the arena\" [Todo] @bea",
   "#305 <minute> @bea task.updated SVA-8 status: Todo -> Done",
-  "#315 <minute> @ops task.created SVA-9 \"Second boss: the night sky\" [Todo] @artist",
-  "#318 <minute> @ops run.created",
-  "#334 <minute> @aram task.updated SVA-9 status: Todo -> Done"
+  "#315 <minute> @ops task.created SVA-9 \"Second boss: the night sky\" [Todo] @bea",
+  "#333 <minute> @aram task.updated SVA-9 status: Todo -> Done"
  ],
  "more": false,
  "seq": 337
@@ -22369,7 +22325,7 @@ seq: 337
  ],
  "chats": [
   {
-   "activity_seq": 325,
+   "activity_seq": 324,
    "asked_by": "<@bea>",
    "assignee_id": "<@artist>",
    "created_at": 1700000000000,
@@ -22388,7 +22344,7 @@ seq: 337
    "updated_seq": 290
   },
   {
-   "activity_seq": 335,
+   "activity_seq": 334,
    "asked_by": "<@aram>",
    "assignee_id": "<@ops>",
    "created_at": 1700000000000,
@@ -22646,7 +22602,7 @@ seq: 337
    "state": "picked",
    "task_id": "<chat>",
    "updated_at": 1700000000000,
-   "updated_seq": 325
+   "updated_seq": 324
   },
   {
    "asked_id": "<@aram>",
@@ -22677,7 +22633,7 @@ seq: 337
    "state": "picked",
    "task_id": "<chat OPS>",
    "updated_at": 1700000000000,
-   "updated_seq": 329
+   "updated_seq": 328
   }
  ],
  "docs": [
@@ -23152,7 +23108,7 @@ seq: 337
     "done"
    ],
    "told_at": 1700000000000,
-   "updated_seq": 335
+   "updated_seq": 334
   }
  ],
  "labels": [
@@ -23352,7 +23308,7 @@ seq: 337
    "entity_type": "comment",
    "id": "<id #169>",
    "read_at": 1700000000000,
-   "seq": 323,
+   "seq": 322,
    "snippet": "The night sky is the artist's.",
    "task_id": "<chat OPS>",
    "title": "OPS-6 Nightshift zqopstitle",
@@ -23367,7 +23323,7 @@ seq: 337
    "entity_type": "decision",
    "id": "<id #171>",
    "read_at": 1700000000000,
-   "seq": 320,
+   "seq": 319,
    "snippet": "Night or day?",
    "task_id": "<chat OPS>",
    "title": "OPS-6 Nightshift zqopstitle",
@@ -23619,36 +23575,18 @@ seq: 337
    "asked_by": "<@aram>",
    "attempt": 1,
    "by_agent": false,
-   "cause_seq": 332,
+   "cause_seq": 331,
    "cause_type": "picked",
    "changes": 0,
    "conversation_id": "<id #463>",
    "generation": 0,
-   "id": "<id #476>",
+   "id": "<id #474>",
    "project_id": "<project OPS>",
    "reason": "",
    "requested_at": 1700000000000,
    "state": "requested",
    "task_id": "<chat OPS>",
-   "updated_seq": 333
-  },
-  {
-   "agent_id": "<@artist>",
-   "asked_by": "<@aram>",
-   "attempt": 1,
-   "by_agent": true,
-   "cause_seq": 317,
-   "cause_type": "assigned",
-   "changes": 0,
-   "conversation_id": "<id #470>",
-   "generation": 0,
-   "id": "<id #469>",
-   "project_id": "<project SVA>",
-   "reason": "",
-   "requested_at": 1700000000000,
-   "state": "requested",
-   "task_id": "<task handed across>",
-   "updated_seq": 318
+   "updated_seq": 332
   },
   {
    "accepted_at": 1700000000000,
@@ -23676,7 +23614,7 @@ seq: 337
    "state": "done",
    "summary": "The night sky is the artist's.",
    "task_id": "<chat OPS>",
-   "updated_seq": 321
+   "updated_seq": 320
   },
   {
    "agent_id": "<@artist>",
@@ -24307,9 +24245,8 @@ seq: 337
    "updated_seq": 305
   },
   {
-   "activity_seq": 334,
-   "asked_by": "<@aram>",
-   "assignee_id": "<@artist>",
+   "activity_seq": 333,
+   "assignee_id": "<@bea>",
    "completed_at": 1700000000000,
    "created_at": 1700000000000,
    "created_by": "<@ops>",
@@ -24324,7 +24261,7 @@ seq: 337
    "status_id": "<id #179>",
    "title": "Second boss: the night sky",
    "updated_at": 1700000000000,
-   "updated_seq": 334
+   "updated_seq": 333
   }
  ],
  "templates": [
@@ -24818,7 +24755,7 @@ seq: 337
  ],
  "chats": [
   {
-   "activity_seq": 325,
+   "activity_seq": 324,
    "asked_by": "<@bea>",
    "assignee_id": "<@artist>",
    "created_at": 1700000000000,
@@ -24837,7 +24774,7 @@ seq: 337
    "updated_seq": 290
   },
   {
-   "activity_seq": 335,
+   "activity_seq": 334,
    "asked_by": "<@aram>",
    "assignee_id": "<@ops>",
    "created_at": 1700000000000,
@@ -25095,7 +25032,7 @@ seq: 337
    "state": "picked",
    "task_id": "<chat>",
    "updated_at": 1700000000000,
-   "updated_seq": 325
+   "updated_seq": 324
   },
   {
    "asked_id": "<@aram>",
@@ -25126,7 +25063,7 @@ seq: 337
    "state": "picked",
    "task_id": "<chat OPS>",
    "updated_at": 1700000000000,
-   "updated_seq": 329
+   "updated_seq": 328
   }
  ],
  "docs": [
@@ -25601,7 +25538,7 @@ seq: 337
     "done"
    ],
    "told_at": 1700000000000,
-   "updated_seq": 335
+   "updated_seq": 334
   }
  ],
  "labels": [
@@ -25801,7 +25738,7 @@ seq: 337
    "entity_type": "comment",
    "id": "<id #169>",
    "read_at": 1700000000000,
-   "seq": 323,
+   "seq": 322,
    "snippet": "The night sky is the artist's.",
    "task_id": "<chat OPS>",
    "title": "OPS-6 Nightshift zqopstitle",
@@ -25816,7 +25753,7 @@ seq: 337
    "entity_type": "decision",
    "id": "<id #171>",
    "read_at": 1700000000000,
-   "seq": 320,
+   "seq": 319,
    "snippet": "Night or day?",
    "task_id": "<chat OPS>",
    "title": "OPS-6 Nightshift zqopstitle",
@@ -26070,36 +26007,18 @@ seq: 337
    "asked_by": "<@aram>",
    "attempt": 1,
    "by_agent": false,
-   "cause_seq": 332,
+   "cause_seq": 331,
    "cause_type": "picked",
    "changes": 0,
    "conversation_id": "<id #463>",
    "generation": 0,
-   "id": "<id #476>",
+   "id": "<id #474>",
    "project_id": "<project OPS>",
    "reason": "",
    "requested_at": 1700000000000,
    "state": "requested",
    "task_id": "<chat OPS>",
-   "updated_seq": 333
-  },
-  {
-   "agent_id": "<@artist>",
-   "asked_by": "<@aram>",
-   "attempt": 1,
-   "by_agent": true,
-   "cause_seq": 317,
-   "cause_type": "assigned",
-   "changes": 0,
-   "conversation_id": "<id #470>",
-   "generation": 0,
-   "id": "<id #469>",
-   "project_id": "<project SVA>",
-   "reason": "",
-   "requested_at": 1700000000000,
-   "state": "requested",
-   "task_id": "<task handed across>",
-   "updated_seq": 318
+   "updated_seq": 332
   },
   {
    "accepted_at": 1700000000000,
@@ -26127,7 +26046,7 @@ seq: 337
    "state": "done",
    "summary": "The night sky is the artist's.",
    "task_id": "<chat OPS>",
-   "updated_seq": 321
+   "updated_seq": 320
   },
   {
    "agent_id": "<@artist>",
@@ -27217,9 +27136,8 @@ seq: 337
    "updated_seq": 305
   },
   {
-   "activity_seq": 334,
-   "asked_by": "<@aram>",
-   "assignee_id": "<@artist>",
+   "activity_seq": 333,
+   "assignee_id": "<@bea>",
    "completed_at": 1700000000000,
    "created_at": 1700000000000,
    "created_by": "<@ops>",
@@ -27234,7 +27152,7 @@ seq: 337
    "status_id": "<id #179>",
    "title": "Second boss: the night sky",
    "updated_at": 1700000000000,
-   "updated_seq": 334
+   "updated_seq": 333
   }
  ]
 }
@@ -27615,10 +27533,7 @@ seq: 337
  ],
  "runs": [
   {
-   "id": "<id #476>"
-  },
-  {
-   "id": "<id #469>"
+   "id": "<id #474>"
   },
   {
    "id": "<id #462>"
@@ -27975,7 +27890,7 @@ seq: 337
  ],
  "chats": [
   {
-   "activity_seq": 325,
+   "activity_seq": 324,
    "asked_by": "<@bea>",
    "assignee_id": "<@artist>",
    "created_at": 1700000000000,
@@ -27994,7 +27909,7 @@ seq: 337
    "updated_seq": 290
   },
   {
-   "activity_seq": 335,
+   "activity_seq": 334,
    "asked_by": "<@aram>",
    "assignee_id": "<@ops>",
    "created_at": 1700000000000,
@@ -28076,7 +27991,7 @@ seq: 337
    "state": "picked",
    "task_id": "<chat>",
    "updated_at": 1700000000000,
-   "updated_seq": 325
+   "updated_seq": 324
   },
   {
    "asked_id": "<@aram>",
@@ -28107,7 +28022,7 @@ seq: 337
    "state": "picked",
    "task_id": "<chat OPS>",
    "updated_at": 1700000000000,
-   "updated_seq": 329
+   "updated_seq": 328
   }
  ],
  "docs": [
@@ -28367,7 +28282,7 @@ seq: 337
     "done"
    ],
    "told_at": 1700000000000,
-   "updated_seq": 335
+   "updated_seq": 334
   }
  ],
  "labels": [
@@ -28401,7 +28316,7 @@ seq: 337
    "entity_type": "comment",
    "id": "<id #169>",
    "read_at": 1700000000000,
-   "seq": 323,
+   "seq": 322,
    "snippet": "The night sky is the artist's.",
    "task_id": "<chat OPS>",
    "title": "OPS-6 Nightshift zqopstitle",
@@ -28416,7 +28331,7 @@ seq: 337
    "entity_type": "decision",
    "id": "<id #171>",
    "read_at": 1700000000000,
-   "seq": 320,
+   "seq": 319,
    "snippet": "Night or day?",
    "task_id": "<chat OPS>",
    "title": "OPS-6 Nightshift zqopstitle",
@@ -28522,36 +28437,18 @@ seq: 337
    "asked_by": "<@aram>",
    "attempt": 1,
    "by_agent": false,
-   "cause_seq": 332,
+   "cause_seq": 331,
    "cause_type": "picked",
    "changes": 0,
    "conversation_id": "<id #463>",
    "generation": 0,
-   "id": "<id #476>",
+   "id": "<id #474>",
    "project_id": "<project OPS>",
    "reason": "",
    "requested_at": 1700000000000,
    "state": "requested",
    "task_id": "<chat OPS>",
-   "updated_seq": 333
-  },
-  {
-   "agent_id": "<@artist>",
-   "asked_by": "<@aram>",
-   "attempt": 1,
-   "by_agent": true,
-   "cause_seq": 317,
-   "cause_type": "assigned",
-   "changes": 0,
-   "conversation_id": "<id #470>",
-   "generation": 0,
-   "id": "<id #469>",
-   "project_id": "<project SVA>",
-   "reason": "",
-   "requested_at": 1700000000000,
-   "state": "requested",
-   "task_id": "<task handed across>",
-   "updated_seq": 318
+   "updated_seq": 332
   },
   {
    "accepted_at": 1700000000000,
@@ -28579,7 +28476,7 @@ seq: 337
    "state": "done",
    "summary": "The night sky is the artist's.",
    "task_id": "<chat OPS>",
-   "updated_seq": 321
+   "updated_seq": 320
   },
   {
    "agent_id": "<@artist>",
@@ -28804,9 +28701,8 @@ seq: 337
    "updated_seq": 305
   },
   {
-   "activity_seq": 334,
-   "asked_by": "<@aram>",
-   "assignee_id": "<@artist>",
+   "activity_seq": 333,
+   "assignee_id": "<@bea>",
    "completed_at": 1700000000000,
    "created_at": 1700000000000,
    "created_by": "<@ops>",
@@ -28821,7 +28717,7 @@ seq: 337
    "status_id": "<id #179>",
    "title": "Second boss: the night sky",
    "updated_at": 1700000000000,
-   "updated_seq": 334
+   "updated_seq": 333
   }
  ],
  "templates": [],
@@ -30389,36 +30285,18 @@ waiting  task=<task OPS-2>  resource=<resource gpu>  user=<@ops>  id=<claim gpu 
    "asked_by": "<@aram>",
    "attempt": 1,
    "by_agent": false,
-   "cause_seq": 332,
+   "cause_seq": 331,
    "cause_type": "picked",
    "changes": 0,
    "conversation_id": "<id #463>",
    "generation": 0,
-   "id": "<id #476>",
+   "id": "<id #474>",
    "project_id": "<project OPS>",
    "reason": "",
    "requested_at": 1700000000000,
    "state": "requested",
    "task_id": "<chat OPS>",
-   "updated_seq": 333
-  },
-  {
-   "agent_id": "<@artist>",
-   "asked_by": "<@aram>",
-   "attempt": 1,
-   "by_agent": true,
-   "cause_seq": 317,
-   "cause_type": "assigned",
-   "changes": 0,
-   "conversation_id": "<id #470>",
-   "generation": 0,
-   "id": "<id #469>",
-   "project_id": "<project SVA>",
-   "reason": "",
-   "requested_at": 1700000000000,
-   "state": "requested",
-   "task_id": "<task handed across>",
-   "updated_seq": 318
+   "updated_seq": 332
   },
   {
    "accepted_at": 1700000000000,
@@ -30446,7 +30324,7 @@ waiting  task=<task OPS-2>  resource=<resource gpu>  user=<@ops>  id=<claim gpu 
    "state": "done",
    "summary": "The night sky is the artist's.",
    "task_id": "<chat OPS>",
-   "updated_seq": 321
+   "updated_seq": 320
   },
   {
    "agent_id": "<@artist>",
@@ -30589,8 +30467,7 @@ waiting  task=<task OPS-2>  resource=<resource gpu>  user=<@ops>  id=<claim gpu 
 
 === GET /api/v1/w/games/list/runs?format=text
 200
-requested  task=<chat OPS>  id=<id #476>
-requested  task=<task handed across>  id=<id #469>
+requested  task=<chat OPS>  id=<id #474>
 done  task=<chat OPS>  id=<id #462>
 requested  task=<chat>  id=<id #459>
 done  task=<chat>  id=<run chat>
@@ -30607,36 +30484,18 @@ done  task=<task SVA-1>  id=<run done>
    "asked_by": "<@aram>",
    "attempt": 1,
    "by_agent": false,
-   "cause_seq": 332,
+   "cause_seq": 331,
    "cause_type": "picked",
    "changes": 0,
    "conversation_id": "<id #463>",
    "generation": 0,
-   "id": "<id #476>",
+   "id": "<id #474>",
    "project_id": "<project OPS>",
    "reason": "",
    "requested_at": 1700000000000,
    "state": "requested",
    "task_id": "<chat OPS>",
-   "updated_seq": 333
-  },
-  {
-   "agent_id": "<@artist>",
-   "asked_by": "<@aram>",
-   "attempt": 1,
-   "by_agent": true,
-   "cause_seq": 317,
-   "cause_type": "assigned",
-   "changes": 0,
-   "conversation_id": "<id #470>",
-   "generation": 0,
-   "id": "<id #469>",
-   "project_id": "<project SVA>",
-   "reason": "",
-   "requested_at": 1700000000000,
-   "state": "requested",
-   "task_id": "<task handed across>",
-   "updated_seq": 318
+   "updated_seq": 332
   },
   {
    "accepted_at": 1700000000000,
@@ -30664,7 +30523,7 @@ done  task=<task SVA-1>  id=<run done>
    "state": "done",
    "summary": "The night sky is the artist's.",
    "task_id": "<chat OPS>",
-   "updated_seq": 321
+   "updated_seq": 320
   },
   {
    "agent_id": "<@artist>",
@@ -31418,7 +31277,7 @@ ops events  http://receiver.test/ops  id=<webhook OPS>
    "created_at": 1700000000000,
    "done_at": 1700000000000,
    "event_type": "comment.created",
-   "id": "<id #479>",
+   "id": "<id #477>",
    "next_at": 1700000000000,
    "seq": 287,
    "state": "ok",
@@ -31430,7 +31289,7 @@ ops events  http://receiver.test/ops  id=<webhook OPS>
 
 === GET /api/v1/w/games/list/deliveries?format=text
 200
-ok  id=<id #479>
+ok  id=<id #477>
 
 === GET /api/v1/w/games/list/deliveries?trash=1
 200
@@ -31441,7 +31300,7 @@ ok  id=<id #479>
    "created_at": 1700000000000,
    "done_at": 1700000000000,
    "event_type": "comment.created",
-   "id": "<id #479>",
+   "id": "<id #477>",
    "next_at": 1700000000000,
    "seq": 287,
    "state": "ok",
@@ -33004,7 +32863,7 @@ last  id=<label last>
    "created_at": 1700000000000,
    "done_at": 1700000000000,
    "event_type": "comment.created",
-   "id": "<id #479>",
+   "id": "<id #477>",
    "next_at": 1700000000000,
    "seq": 287,
    "state": "ok",
@@ -33023,18 +32882,18 @@ last  id=<label last>
    "asked_by": "<@aram>",
    "attempt": 1,
    "by_agent": false,
-   "cause_seq": 332,
+   "cause_seq": 331,
    "cause_type": "picked",
    "changes": 0,
    "conversation_id": "<id #463>",
    "generation": 0,
-   "id": "<id #476>",
+   "id": "<id #474>",
    "project_id": "<project OPS>",
    "reason": "",
    "requested_at": 1700000000000,
    "state": "requested",
    "task_id": "<chat OPS>",
-   "updated_seq": 333
+   "updated_seq": 332
   },
   {
    "accepted_at": 1700000000000,
@@ -33062,7 +32921,7 @@ last  id=<label last>
    "state": "done",
    "summary": "The night sky is the artist's.",
    "task_id": "<chat OPS>",
-   "updated_seq": 321
+   "updated_seq": 320
   },
   {
    "accepted_at": 1700000000000,
@@ -34947,7 +34806,7 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Decision log>",
-   "id": "<id #480>",
+   "id": "<id #478>",
    "props": {
     "level": 2
    },
@@ -34984,7 +34843,7 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Decision log>",
-   "id": "<id #481>",
+   "id": "<id #479>",
    "rank": "00000001kw",
    "type": "bulletListItem",
    "updated_by": "<@aram>",
@@ -35000,8 +34859,8 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Decision log>",
-   "id": "<id #482>",
-   "parent_id": "<id #481>",
+   "id": "<id #480>",
+   "parent_id": "<id #479>",
    "rank": "00000000sg",
    "type": "bulletListItem",
    "updated_by": "<@aram>",
@@ -35017,8 +34876,8 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Decision log>",
-   "id": "<id #483>",
-   "parent_id": "<id #481>",
+   "id": "<id #481>",
+   "parent_id": "<id #479>",
    "rank": "00000001kw",
    "type": "bulletListItem",
    "updated_by": "<@aram>",
@@ -35052,7 +34911,7 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Decision log>",
-   "id": "<id #484>",
+   "id": "<id #482>",
    "rank": "00000002dc",
    "type": "bulletListItem",
    "updated_by": "<@aram>",
@@ -35068,8 +34927,8 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Decision log>",
-   "id": "<id #485>",
-   "parent_id": "<id #484>",
+   "id": "<id #483>",
+   "parent_id": "<id #482>",
    "rank": "00000000sg",
    "type": "bulletListItem",
    "updated_by": "<@aram>",
@@ -35085,8 +34944,8 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Decision log>",
-   "id": "<id #486>",
-   "parent_id": "<id #484>",
+   "id": "<id #484>",
+   "parent_id": "<id #482>",
    "rank": "00000001kw",
    "type": "bulletListItem",
    "updated_by": "<@aram>",
@@ -35166,7 +35025,7 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Open questions>",
-   "id": "<id #487>",
+   "id": "<id #485>",
    "rank": "00000000sg",
    "type": "bulletListItem",
    "updated_by": "<@aram>",
@@ -35182,8 +35041,8 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Open questions>",
-   "id": "<id #488>",
-   "parent_id": "<id #487>",
+   "id": "<id #486>",
+   "parent_id": "<id #485>",
    "rank": "00000000sg",
    "type": "bulletListItem",
    "updated_by": "<@aram>",
@@ -35199,8 +35058,8 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Open questions>",
-   "id": "<id #489>",
-   "parent_id": "<id #487>",
+   "id": "<id #487>",
+   "parent_id": "<id #485>",
    "rank": "00000001kw",
    "type": "bulletListItem",
    "updated_by": "<@aram>",
@@ -35264,7 +35123,7 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Changelog>",
-   "id": "<id #490>",
+   "id": "<id #488>",
    "props": {
     "level": 2
    },
@@ -35276,14 +35135,14 @@ Wind up, then strike.
   {
    "content": [
     {
-     "text": "SVA-9 Second boss: the night sky (@artist)",
+     "text": "SVA-9 Second boss: the night sky (@bea)",
      "type": "text"
     }
    ],
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Changelog>",
-   "id": "<id #491>",
+   "id": "<id #489>",
    "rank": "00000001kw",
    "type": "bulletListItem",
    "updated_by": "<@aram>",
@@ -35299,7 +35158,7 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Changelog>",
-   "id": "<id #492>",
+   "id": "<id #490>",
    "rank": "00000002dc",
    "type": "bulletListItem",
    "updated_by": "<@aram>",
@@ -35315,7 +35174,7 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Changelog>",
-   "id": "<id #493>",
+   "id": "<id #491>",
    "rank": "000000035s",
    "type": "bulletListItem",
    "updated_by": "<@aram>",
@@ -35347,7 +35206,7 @@ Wind up, then strike.
 200
 ## <week>
 
-- SVA-9 Second boss: the night sky (@artist)
+- SVA-9 Second boss: the night sky (@bea)
 - SVA-8 Second boss: the arena (@bea)
 - SVA-3 Boss music
 
@@ -35358,7 +35217,7 @@ Wind up, then strike.
 
 ## <week>
 
-- SVA-9 Second boss: the night sky (@artist)
+- SVA-9 Second boss: the night sky (@bea)
 - SVA-8 Second boss: the arena (@bea)
 - SVA-3 Boss music
 
@@ -38468,10 +38327,7 @@ OPS-2  [Todo]  Back up nightly  @ops
    "computer": "Computer 7d1e",
    "reason": ""
   },
-  "<id #469>": {
-   "reason": "no_longer_asked"
-  },
-  "<id #476>": {
+  "<id #474>": {
    "computer": "Computer 3f9c",
    "reason": ""
   }
@@ -38793,7 +38649,7 @@ the week's plan
   {
    "created_at": 1700000000000,
    "created_by": "<@aram>",
-   "id": "<id #494>",
+   "id": "<id #492>",
    "kind": "token",
    "name": "sva only",
    "prefix": "qd_<prefix>",
@@ -38804,7 +38660,7 @@ the week's plan
   {
    "created_at": 1700000000000,
    "created_by": "<@aram>",
-   "id": "<id #495>",
+   "id": "<id #493>",
    "kind": "token",
    "last_used_at": 1700000000000,
    "name": "ops",
@@ -38815,7 +38671,7 @@ the week's plan
   {
    "created_at": 1700000000000,
    "created_by": "<@aram>",
-   "id": "<id #496>",
+   "id": "<id #494>",
    "kind": "token",
    "last_used_at": 1700000000000,
    "name": "artist",
@@ -38833,7 +38689,7 @@ the week's plan
   {
    "created_at": 1700000000000,
    "details": true,
-   "id": "<id #497>",
+   "id": "<id #495>",
    "name": "Studio",
    "online": false,
    "owner_id": "<@aram>",
@@ -38843,7 +38699,7 @@ the week's plan
   {
    "created_at": 1700000000000,
    "details": true,
-   "id": "<id #498>",
+   "id": "<id #496>",
    "name": "Desk",
    "online": false,
    "owner_id": "<@bea>",
@@ -38889,7 +38745,7 @@ the week's plan
          "agent_id": "<@artist>",
          "generation": 0,
          "program": "claude",
-         "session": "<id #499>"
+         "session": "<id #497>"
         }
        ],
        "task_id": "<task SVA-1>",
@@ -38927,7 +38783,7 @@ the week's plan
          "agent_id": "<@ops>",
          "generation": 0,
          "program": "claude",
-         "session": "<id #500>"
+         "session": "<id #498>"
         }
        ],
        "task_id": "<task OPS-1>",
@@ -39127,9 +38983,9 @@ DEPLOY_KEY  for the staging box
    "data": {
     "name": "a run's token"
    },
-   "id": "<id #501>",
+   "id": "<id #499>",
    "ip": "<loopback>",
-   "target_id": "<id #502>",
+   "target_id": "<id #500>",
    "target_type": "token",
    "user_agent": "Go-http-client/1.1",
    "workspace_id": "<id #160>"
@@ -39142,7 +38998,7 @@ DEPLOY_KEY  for the staging box
    "data": {
     "project_id": "<project OPS>"
    },
-   "id": "<id #503>",
+   "id": "<id #501>",
    "ip": "<loopback>",
    "target_id": "<id #465>",
    "target_type": "runner",
@@ -39157,7 +39013,7 @@ DEPLOY_KEY  for the staging box
    "data": {
     "machine_id": "5a0c3e8b1d7f2946"
    },
-   "id": "<id #504>",
+   "id": "<id #502>",
    "ip": "<loopback>",
    "target_id": "<id #465>",
    "target_type": "runner",
@@ -39172,9 +39028,9 @@ DEPLOY_KEY  for the staging box
    "data": {
     "name": "Computer 5a0c"
    },
-   "id": "<id #505>",
+   "id": "<id #503>",
    "ip": "<loopback>",
-   "target_id": "<id #506>",
+   "target_id": "<id #504>",
    "target_type": "token",
    "user_agent": "Go-http-client/1.1",
    "workspace_id": "<id #160>"
@@ -39187,7 +39043,7 @@ DEPLOY_KEY  for the staging box
    "data": {
     "name": "Computer 5a0c"
    },
-   "id": "<id #507>",
+   "id": "<id #505>",
    "ip": "<loopback>",
    "target_id": "<id #465>",
    "target_type": "runner",
@@ -39195,7 +39051,7 @@ DEPLOY_KEY  for the staging box
    "workspace_id": "<id #160>"
   }
  ],
- "next": "<id #507>"
+ "next": "<id #505>"
 }
 
 === GET /api/v1/w/games/audit?action=workspace.exported
@@ -39269,9 +39125,9 @@ DEPLOY_KEY  for the staging box
    "title": "Second boss: the arena"
   },
   {
-   "assignee": "@artist",
+   "assignee": "@bea",
    "key": "SVA-9",
-   "seq": 334,
+   "seq": 333,
    "status": "Done",
    "title": "Second boss: the night sky"
   },
@@ -40163,52 +40019,49 @@ id: 314
 data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #466>","data":{"changes":{"accepted_at":{"from":0,"to":1700000000000},"state":{"from":"claimed","to":"running"}},"id":"<id #462>"},"entity_id":"<id #462>","entity_type":"run","project_id":"<project OPS>","scope_id":"<chat OPS>","scope_type":"task","seq":314,"type":"run.updated"}
 
 id: 315
-data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #467>","data":{"row":{"activity_seq":315,"asked_by":"<@aram>","assignee_id":"<@artist>","created_at":1700000000000,"created_by":"<@ops>","created_seq":315,"id":"<task handed across>","key":"SVA-9","number":9,"priority":0,"project_id":"<project SVA>","rank":"0000000741","status_id":"<id #178>","title":"Second boss: the night sky","updated_at":1700000000000,"updated_seq":315}},"entity_id":"<task handed across>","entity_type":"task","project_id":"<project SVA>","scope_id":"<task handed across>","scope_type":"task","seq":315,"type":"task.created"}
+data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #467>","data":{"row":{"activity_seq":315,"assignee_id":"<@bea>","created_at":1700000000000,"created_by":"<@ops>","created_seq":315,"id":"<task handed across>","key":"SVA-9","number":9,"priority":0,"project_id":"<project SVA>","rank":"0000000741","status_id":"<id #178>","title":"Second boss: the night sky","updated_at":1700000000000,"updated_seq":315}},"entity_id":"<task handed across>","entity_type":"task","project_id":"<project SVA>","scope_id":"<task handed across>","scope_type":"task","seq":315,"type":"task.created"}
 
 id: 316
 data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #467>","data":{"key":"OPS-6","other_key":"SVA-9","row":{"chat_id":"<chat OPS>","created_at":1700000000000,"how":"created","id":"<id #468>","run_id":"<id #462>","task_id":"<task handed across>","updated_seq":316}},"entity_id":"<id #468>","entity_type":"handoff","project_id":"<project OPS>","scope_id":"<chat OPS>","scope_type":"task","seq":316,"type":"handoff.created"}
 
 id: 318
-data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #467>","data":{"row":{"agent_id":"<@artist>","asked_by":"<@aram>","attempt":1,"by_agent":true,"cause_seq":317,"cause_type":"assigned","changes":0,"conversation_id":"<id #470>","generation":0,"id":"<id #469>","project_id":"<project SVA>","reason":"","requested_at":1700000000000,"state":"requested","task_id":"<task handed across>","updated_seq":318}},"entity_id":"<id #469>","entity_type":"run","project_id":"<project SVA>","scope_id":"<task handed across>","scope_type":"task","seq":318,"type":"run.created"}
+data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #469>","data":{"key":"OPS-6","row":{"asked_id":"<@aram>","created_at":1700000000000,"created_by":"<@ops>","id":"<decision chat OPS>","kind":"choice","options":[{"decision_id":"<decision chat OPS>","id":"<id #221>","label":"Night","rank":"00000000sg"},{"decision_id":"<decision chat OPS>","id":"<id #222>","label":"Day","rank":"00000001kw"}],"question":"Night or day?","rank":"00000000sg","state":"open","task_id":"<chat OPS>","updated_at":1700000000000,"updated_seq":318}},"entity_id":"<decision chat OPS>","entity_type":"decision","project_id":"<project OPS>","scope_id":"<chat OPS>","scope_type":"task","seq":318,"type":"decision.opened"}
 
 id: 319
-data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #471>","data":{"key":"OPS-6","row":{"asked_id":"<@aram>","created_at":1700000000000,"created_by":"<@ops>","id":"<decision chat OPS>","kind":"choice","options":[{"decision_id":"<decision chat OPS>","id":"<id #221>","label":"Night","rank":"00000000sg"},{"decision_id":"<decision chat OPS>","id":"<id #222>","label":"Day","rank":"00000001kw"}],"question":"Night or day?","rank":"00000000sg","state":"open","task_id":"<chat OPS>","updated_at":1700000000000,"updated_seq":319}},"entity_id":"<decision chat OPS>","entity_type":"decision","project_id":"<project OPS>","scope_id":"<chat OPS>","scope_type":"task","seq":319,"type":"decision.opened"}
+data: {"actor_id":"<@ops>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #469>","data":{"row":{"actor_id":"<@ops>","addressed":true,"created_at":1700000000000,"entity_id":"<decision chat OPS>","entity_type":"decision","id":"<id #171>","seq":319,"snippet":"Night or day?","task_id":"<chat OPS>","title":"OPS-6 Nightshift zqopstitle","type":"decision_asked","user_id":"<@aram>"}},"entity_id":"<id #171>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<chat OPS>","scope_type":"task","seq":319,"type":"notification.created"}
 
 id: 320
-data: {"actor_id":"<@ops>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #471>","data":{"row":{"actor_id":"<@ops>","addressed":true,"created_at":1700000000000,"entity_id":"<decision chat OPS>","entity_type":"decision","id":"<id #171>","seq":320,"snippet":"Night or day?","task_id":"<chat OPS>","title":"OPS-6 Nightshift zqopstitle","type":"decision_asked","user_id":"<@aram>"}},"entity_id":"<id #171>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<chat OPS>","scope_type":"task","seq":320,"type":"notification.created"}
+data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #470>","data":{"changes":{"ended_at":{"from":0,"to":1700000000000},"state":{"from":"running","to":"done"},"summary":{"from":null,"to":"The night sky is the artist's."}},"id":"<id #462>"},"entity_id":"<id #462>","entity_type":"run","project_id":"<project OPS>","scope_id":"<chat OPS>","scope_type":"task","seq":320,"type":"run.updated"}
 
 id: 321
-data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #472>","data":{"changes":{"ended_at":{"from":0,"to":1700000000000},"state":{"from":"running","to":"done"},"summary":{"from":null,"to":"The night sky is the artist's."}},"id":"<id #462>"},"entity_id":"<id #462>","entity_type":"run","project_id":"<project OPS>","scope_id":"<chat OPS>","scope_type":"task","seq":321,"type":"run.updated"}
+data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #471>","data":{"key":"OPS-6","row":{"author_id":"<@ops>","body":"The night sky is the artist's.","created_at":1700000000000,"created_seq":321,"id":"<id #170>","kind":"comment","run_id":"<id #462>","subject_id":"<chat OPS>","subject_type":"task","task_id":"<chat OPS>","updated_seq":321}},"entity_id":"<id #170>","entity_type":"comment","project_id":"<project OPS>","scope_id":"<chat OPS>","scope_type":"task","seq":321,"type":"comment.created"}
 
 id: 322
-data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #473>","data":{"key":"OPS-6","row":{"author_id":"<@ops>","body":"The night sky is the artist's.","created_at":1700000000000,"created_seq":322,"id":"<id #170>","kind":"comment","run_id":"<id #462>","subject_id":"<chat OPS>","subject_type":"task","task_id":"<chat OPS>","updated_seq":322}},"entity_id":"<id #170>","entity_type":"comment","project_id":"<project OPS>","scope_id":"<chat OPS>","scope_type":"task","seq":322,"type":"comment.created"}
+data: {"actor_id":"<@ops>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #471>","data":{"row":{"actor_id":"<@ops>","addressed":true,"created_at":1700000000000,"entity_id":"<id #170>","entity_type":"comment","id":"<id #169>","seq":322,"snippet":"The night sky is the artist's.","task_id":"<chat OPS>","title":"OPS-6 Nightshift zqopstitle","type":"comment","user_id":"<@aram>"}},"entity_id":"<id #169>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<chat OPS>","scope_type":"task","seq":322,"type":"notification.created"}
 
-id: 323
-data: {"actor_id":"<@ops>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #473>","data":{"row":{"actor_id":"<@ops>","addressed":true,"created_at":1700000000000,"entity_id":"<id #170>","entity_type":"comment","id":"<id #169>","seq":323,"snippet":"The night sky is the artist's.","task_id":"<chat OPS>","title":"OPS-6 Nightshift zqopstitle","type":"comment","user_id":"<@aram>"}},"entity_id":"<id #169>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<chat OPS>","scope_type":"task","seq":323,"type":"notification.created"}
+id: 324
+data: {"actor_id":"<@bea>","at":1700000000000,"change_id":"<id #472>","data":{"key":"SVA-7","row":{"asked_id":"<@bea>","created_at":1700000000000,"created_by":"<@artist>","decided_at":1700000000000,"decided_by":"<@bea>","id":"<decision chat>","kind":"choice","options":[{"decision_id":"<decision chat>","id":"<id #215>","label":"One","rank":"00000000sg"},{"decision_id":"<decision chat>","id":"<id #216>","label":"Two","rank":"00000001kw"}],"outcome":"as_is","picked_option_id":"<id #216>","question":"One boss or two?","rank":"00000000sg","state":"picked","task_id":"<chat>","updated_at":1700000000000,"updated_seq":324}},"entity_id":"<decision chat>","entity_type":"decision","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"task","seq":324,"type":"decision.picked"}
 
-id: 325
-data: {"actor_id":"<@bea>","at":1700000000000,"change_id":"<id #474>","data":{"key":"SVA-7","row":{"asked_id":"<@bea>","created_at":1700000000000,"created_by":"<@artist>","decided_at":1700000000000,"decided_by":"<@bea>","id":"<decision chat>","kind":"choice","options":[{"decision_id":"<decision chat>","id":"<id #215>","label":"One","rank":"00000000sg"},{"decision_id":"<decision chat>","id":"<id #216>","label":"Two","rank":"00000001kw"}],"outcome":"as_is","picked_option_id":"<id #216>","question":"One boss or two?","rank":"00000000sg","state":"picked","task_id":"<chat>","updated_at":1700000000000,"updated_seq":325}},"entity_id":"<decision chat>","entity_type":"decision","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"task","seq":325,"type":"decision.picked"}
+id: 328
+data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #473>","data":{"key":"OPS-6","row":{"asked_id":"<@aram>","created_at":1700000000000,"created_by":"<@ops>","decided_at":1700000000000,"decided_by":"<@aram>","id":"<decision chat OPS>","kind":"choice","options":[{"decision_id":"<decision chat OPS>","id":"<id #221>","label":"Night","rank":"00000000sg"},{"decision_id":"<decision chat OPS>","id":"<id #222>","label":"Day","rank":"00000001kw"}],"outcome":"as_is","picked_option_id":"<id #221>","question":"Night or day?","rank":"00000000sg","state":"picked","task_id":"<chat OPS>","updated_at":1700000000000,"updated_seq":328}},"entity_id":"<decision chat OPS>","entity_type":"decision","project_id":"<project OPS>","scope_id":"<chat OPS>","scope_type":"task","seq":328,"type":"decision.picked"}
 
 id: 329
-data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #475>","data":{"key":"OPS-6","row":{"asked_id":"<@aram>","created_at":1700000000000,"created_by":"<@ops>","decided_at":1700000000000,"decided_by":"<@aram>","id":"<decision chat OPS>","kind":"choice","options":[{"decision_id":"<decision chat OPS>","id":"<id #221>","label":"Night","rank":"00000000sg"},{"decision_id":"<decision chat OPS>","id":"<id #222>","label":"Day","rank":"00000001kw"}],"outcome":"as_is","picked_option_id":"<id #221>","question":"Night or day?","rank":"00000000sg","state":"picked","task_id":"<chat OPS>","updated_at":1700000000000,"updated_seq":329}},"entity_id":"<decision chat OPS>","entity_type":"decision","project_id":"<project OPS>","scope_id":"<chat OPS>","scope_type":"task","seq":329,"type":"decision.picked"}
+data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #473>","data":{"changes":{"read_at":{"from":null,"to":1700000000000}},"ids":["<id #171>"]},"entity_id":"<id #171>","entity_type":"notification","scope_id":"<id #160>","scope_type":"workspace","seq":329,"type":"notification.updated"}
 
 id: 330
-data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #475>","data":{"changes":{"read_at":{"from":null,"to":1700000000000}},"ids":["<id #171>"]},"entity_id":"<id #171>","entity_type":"notification","scope_id":"<id #160>","scope_type":"workspace","seq":330,"type":"notification.updated"}
+data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #473>","data":{"changes":{"read_at":{"from":null,"to":1700000000000}},"ids":["<id #169>"]},"entity_id":"<id #169>","entity_type":"notification","scope_id":"<id #160>","scope_type":"workspace","seq":330,"type":"notification.updated"}
 
-id: 331
-data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #475>","data":{"changes":{"read_at":{"from":null,"to":1700000000000}},"ids":["<id #169>"]},"entity_id":"<id #169>","entity_type":"notification","scope_id":"<id #160>","scope_type":"workspace","seq":331,"type":"notification.updated"}
+id: 332
+data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #473>","data":{"row":{"agent_id":"<@ops>","asked_by":"<@aram>","attempt":1,"by_agent":false,"cause_seq":331,"cause_type":"picked","changes":0,"conversation_id":"<id #463>","generation":0,"id":"<id #474>","project_id":"<project OPS>","reason":"","requested_at":1700000000000,"state":"requested","task_id":"<chat OPS>","updated_seq":332}},"entity_id":"<id #474>","entity_type":"run","project_id":"<project OPS>","scope_id":"<chat OPS>","scope_type":"task","seq":332,"type":"run.created"}
 
 id: 333
-data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #475>","data":{"row":{"agent_id":"<@ops>","asked_by":"<@aram>","attempt":1,"by_agent":false,"cause_seq":332,"cause_type":"picked","changes":0,"conversation_id":"<id #463>","generation":0,"id":"<id #476>","project_id":"<project OPS>","reason":"","requested_at":1700000000000,"state":"requested","task_id":"<chat OPS>","updated_seq":333}},"entity_id":"<id #476>","entity_type":"run","project_id":"<project OPS>","scope_id":"<chat OPS>","scope_type":"task","seq":333,"type":"run.created"}
+data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #475>","data":{"changes":{"completed_at":{"from":0,"to":1700000000000},"started_at":{"from":0,"to":1700000000000},"status_id":{"from":"<id #178>","to":"<id #179>"}},"id":"<task handed across>","key":"SVA-9"},"entity_id":"<task handed across>","entity_type":"task","project_id":"<project SVA>","scope_id":"<task handed across>","scope_type":"task","seq":333,"type":"task.updated"}
 
 id: 334
-data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #477>","data":{"changes":{"completed_at":{"from":0,"to":1700000000000},"started_at":{"from":0,"to":1700000000000},"status_id":{"from":"<id #178>","to":"<id #179>"}},"id":"<task handed across>","key":"SVA-9"},"entity_id":"<task handed across>","entity_type":"task","project_id":"<project SVA>","scope_id":"<task handed across>","scope_type":"task","seq":334,"type":"task.updated"}
-
-id: 335
-data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #477>","data":{"key":"OPS-6","outcome":{"assignee":"<@artist>","by":"<@aram>","outcome":"done","task":"SVA-9","title":"Second boss: the night sky"},"row":{"chat_id":"<chat OPS>","created_at":1700000000000,"how":"created","id":"<id #468>","outcome":"done","run_id":"<id #462>","task_id":"<task handed across>","told":["done"],"told_at":1700000000000,"updated_seq":335}},"entity_id":"<id #468>","entity_type":"handoff","project_id":"<project OPS>","scope_id":"<chat OPS>","scope_type":"task","seq":335,"type":"handoff.updated"}
+data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #475>","data":{"key":"OPS-6","outcome":{"assignee":"<@bea>","by":"<@aram>","outcome":"done","task":"SVA-9","title":"Second boss: the night sky"},"row":{"chat_id":"<chat OPS>","created_at":1700000000000,"how":"created","id":"<id #468>","outcome":"done","run_id":"<id #462>","task_id":"<task handed across>","told":["done"],"told_at":1700000000000,"updated_seq":334}},"entity_id":"<id #468>","entity_type":"handoff","project_id":"<project OPS>","scope_id":"<chat OPS>","scope_type":"task","seq":334,"type":"handoff.updated"}
 
 id: 337
-data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #478>","data":{"row":{"id":"<label last>","name":"last","updated_seq":337}},"entity_id":"<label last>","entity_type":"label","scope_id":"<id #160>","scope_type":"workspace","seq":337,"type":"label.created"}
+data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #476>","data":{"row":{"id":"<label last>","name":"last","updated_seq":337}},"entity_id":"<label last>","entity_type":"label","scope_id":"<id #160>","scope_type":"workspace","seq":337,"type":"label.created"}
 
 
 
@@ -40945,7 +40798,7 @@ Nothing here needs this product to be read.
   "state": "picked",
   "task_id": "<chat>",
   "updated_at": 1700000000000,
-  "updated_seq": 325
+  "updated_seq": 324
  },
  {
   "asked_id": "<@aram>",
@@ -40962,7 +40815,7 @@ Nothing here needs this product to be read.
   "state": "picked",
   "task_id": "<chat OPS>",
   "updated_at": 1700000000000,
-  "updated_seq": 329
+  "updated_seq": 328
  }
 ]
 
@@ -41238,14 +41091,14 @@ Nothing here needs this product to be read.
   "author_id": "<@ops>",
   "body": "The night sky is the artist's.",
   "created_at": 1700000000000,
-  "created_seq": 322,
+  "created_seq": 321,
   "id": "<id #170>",
   "kind": "comment",
   "run_id": "<id #462>",
   "subject_id": "<chat OPS>",
   "subject_type": "task",
   "task_id": "<chat OPS>",
-  "updated_seq": 322
+  "updated_seq": 321
  }
 ]
 
@@ -42074,7 +41927,7 @@ Nothing here needs this product to be read.
   "created_by": "<@bea>",
   "created_seq": 185,
   "doc_id": "<doc Bea's own>",
-  "id": "<id #508>",
+  "id": "<id #506>",
   "rank": "00000000sg",
   "type": "paragraph",
   "updated_by": "<@bea>",
@@ -42569,7 +42422,7 @@ Nothing here needs this product to be read.
    "done"
   ],
   "told_at": 1700000000000,
-  "updated_seq": 335
+  "updated_seq": 334
  }
 ]
 
@@ -42713,9 +42566,8 @@ Nothing here needs this product to be read.
   "updated_seq": 305
  },
  {
-  "activity_seq": 334,
-  "asked_by": "<@aram>",
-  "assignee_id": "<@artist>",
+  "activity_seq": 333,
+  "assignee_id": "<@bea>",
   "completed_at": 1700000000000,
   "created_at": 1700000000000,
   "created_by": "<@ops>",
@@ -42730,7 +42582,7 @@ Nothing here needs this product to be read.
   "status_id": "<id #179>",
   "title": "Second boss: the night sky",
   "updated_at": 1700000000000,
-  "updated_seq": 334
+  "updated_seq": 333
  },
  {
   "activity_seq": 284,
@@ -42852,7 +42704,7 @@ Nothing here needs this product to be read.
 200
 [
  {
-  "activity_seq": 325,
+  "activity_seq": 324,
   "asked_by": "<@bea>",
   "assignee_id": "<@artist>",
   "created_at": 1700000000000,
@@ -42871,7 +42723,7 @@ Nothing here needs this product to be read.
   "updated_seq": 290
  },
  {
-  "activity_seq": 335,
+  "activity_seq": 334,
   "asked_by": "<@aram>",
   "assignee_id": "<@ops>",
   "created_at": 1700000000000,
@@ -44843,7 +44695,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<task SVA-1>",
     "entity_type": "task",
-    "id": "<id #509>",
+    "id": "<id #507>",
     "seq": 82,
     "task_id": "<task SVA-1>",
     "title": "SVA-1 Boss design",
@@ -44851,7 +44703,7 @@ Nothing here needs this product to be read.
     "user_id": "<@artist>"
    }
   },
-  "entity_id": "<id #509>",
+  "entity_id": "<id #507>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-1>",
@@ -44977,7 +44829,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<task SVA-2>",
     "entity_type": "task",
-    "id": "<id #510>",
+    "id": "<id #508>",
     "seq": 86,
     "task_id": "<task SVA-2>",
     "title": "SVA-2 Explosion effect",
@@ -44985,7 +44837,7 @@ Nothing here needs this product to be read.
     "user_id": "<@bea>"
    }
   },
-  "entity_id": "<id #510>",
+  "entity_id": "<id #508>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-2>",
@@ -45040,7 +44892,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<task OPS-2>",
     "entity_type": "task",
-    "id": "<id #511>",
+    "id": "<id #509>",
     "seq": 88,
     "task_id": "<task OPS-2>",
     "title": "OPS-2 Back up nightly",
@@ -45048,7 +44900,7 @@ Nothing here needs this product to be read.
     "user_id": "<@cy>"
    }
   },
-  "entity_id": "<id #511>",
+  "entity_id": "<id #509>",
   "entity_type": "notification",
   "project_id": "<project OPS>",
   "scope_id": "<task OPS-2>",
@@ -45069,7 +44921,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<task OPS-2>",
     "entity_type": "task",
-    "id": "<id #512>",
+    "id": "<id #510>",
     "seq": 89,
     "task_id": "<task OPS-2>",
     "title": "OPS-2 Back up nightly",
@@ -45077,7 +44929,7 @@ Nothing here needs this product to be read.
     "user_id": "<@ops>"
    }
   },
-  "entity_id": "<id #512>",
+  "entity_id": "<id #510>",
   "entity_type": "notification",
   "project_id": "<project OPS>",
   "scope_id": "<task OPS-2>",
@@ -45312,7 +45164,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<task OPS-5>",
     "entity_type": "task",
-    "id": "<id #513>",
+    "id": "<id #511>",
     "seq": 97,
     "task_id": "<task OPS-5>",
     "title": "OPS-5 Patch the kernel",
@@ -45320,7 +45172,7 @@ Nothing here needs this product to be read.
     "user_id": "<@cy>"
    }
   },
-  "entity_id": "<id #513>",
+  "entity_id": "<id #511>",
   "entity_type": "notification",
   "project_id": "<project OPS>",
   "scope_id": "<task OPS-5>",
@@ -45373,7 +45225,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<task SVA-6>",
     "entity_type": "task",
-    "id": "<id #514>",
+    "id": "<id #512>",
     "seq": 99,
     "snippet": "needs a look",
     "task_id": "<task SVA-6>",
@@ -45382,7 +45234,7 @@ Nothing here needs this product to be read.
     "user_id": "<@bea>"
    }
   },
-  "entity_id": "<id #514>",
+  "entity_id": "<id #512>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-6>",
@@ -46193,7 +46045,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<decision SVA-1 explosion>",
     "entity_type": "decision",
-    "id": "<id #515>",
+    "id": "<id #513>",
     "seq": 131,
     "snippet": "Burst: reads better small",
     "task_id": "<task SVA-1>",
@@ -46202,7 +46054,7 @@ Nothing here needs this product to be read.
     "user_id": "<@artist>"
    }
   },
-  "entity_id": "<id #515>",
+  "entity_id": "<id #513>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-1>",
@@ -46387,7 +46239,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<decision SVA-2 color>",
     "entity_type": "decision",
-    "id": "<id #516>",
+    "id": "<id #514>",
     "seq": 137,
     "snippet": "Which color?",
     "task_id": "<task SVA-2>",
@@ -46396,7 +46248,7 @@ Nothing here needs this product to be read.
     "user_id": "<@bea>"
    }
   },
-  "entity_id": "<id #516>",
+  "entity_id": "<id #514>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-2>",
@@ -46609,7 +46461,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<decision OPS-1 vault>",
     "entity_type": "decision",
-    "id": "<id #517>",
+    "id": "<id #515>",
     "seq": 144,
     "snippet": "Ours",
     "task_id": "<task OPS-1>",
@@ -46618,7 +46470,7 @@ Nothing here needs this product to be read.
     "user_id": "<@ops>"
    }
   },
-  "entity_id": "<id #517>",
+  "entity_id": "<id #515>",
   "entity_type": "notification",
   "project_id": "<project OPS>",
   "scope_id": "<task OPS-1>",
@@ -46738,7 +46590,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<decision OPS-1 window>",
     "entity_type": "decision",
-    "id": "<id #518>",
+    "id": "<id #516>",
     "seq": 148,
     "snippet": "Which night?",
     "task_id": "<task OPS-1>",
@@ -46747,7 +46599,7 @@ Nothing here needs this product to be read.
     "user_id": "<@cy>"
    }
   },
-  "entity_id": "<id #518>",
+  "entity_id": "<id #516>",
   "entity_type": "notification",
   "project_id": "<project OPS>",
   "scope_id": "<task OPS-1>",
@@ -46946,7 +46798,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<comment SVA-1 owner>",
     "entity_type": "comment",
-    "id": "<id #519>",
+    "id": "<id #517>",
     "seq": 155,
     "snippet": "@bea no rings please.",
     "task_id": "<task SVA-1>",
@@ -46955,7 +46807,7 @@ Nothing here needs this product to be read.
     "user_id": "<@bea>"
    }
   },
-  "entity_id": "<id #519>",
+  "entity_id": "<id #517>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-1>",
@@ -47105,7 +46957,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<comment SVA-1 result>",
     "entity_type": "comment",
-    "id": "<id #520>",
+    "id": "<id #518>",
     "seq": 160,
     "snippet": "Drew the burst.",
     "task_id": "<task SVA-1>",
@@ -47114,7 +46966,7 @@ Nothing here needs this product to be read.
     "user_id": "<@bea>"
    }
   },
-  "entity_id": "<id #520>",
+  "entity_id": "<id #518>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-1>",
@@ -47135,11 +46987,11 @@ Nothing here needs this product to be read.
     }
    },
    "ids": [
-    "<id #509>",
-    "<id #515>"
+    "<id #507>",
+    "<id #513>"
    ]
   },
-  "entity_id": "<id #509>",
+  "entity_id": "<id #507>",
   "entity_type": "notification",
   "scope_id": "<id #160>",
   "scope_type": "workspace",
@@ -47185,7 +47037,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<comment OPS-1 owner>",
     "entity_type": "comment",
-    "id": "<id #521>",
+    "id": "<id #519>",
     "seq": 163,
     "snippet": "@cy check the vault first.",
     "task_id": "<task OPS-1>",
@@ -47194,7 +47046,7 @@ Nothing here needs this product to be read.
     "user_id": "<@cy>"
    }
   },
-  "entity_id": "<id #521>",
+  "entity_id": "<id #519>",
   "entity_type": "notification",
   "project_id": "<project OPS>",
   "scope_id": "<task OPS-1>",
@@ -47268,7 +47120,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<comment OPS-1 ops>",
     "entity_type": "comment",
-    "id": "<id #522>",
+    "id": "<id #520>",
     "seq": 166,
     "snippet": "Rotated the first ten.",
     "task_id": "<task OPS-1>",
@@ -47277,7 +47129,7 @@ Nothing here needs this product to be read.
     "user_id": "<@cy>"
    }
   },
-  "entity_id": "<id #522>",
+  "entity_id": "<id #520>",
   "entity_type": "notification",
   "project_id": "<project OPS>",
   "scope_id": "<task OPS-1>",
@@ -47298,10 +47150,10 @@ Nothing here needs this product to be read.
     }
    },
    "ids": [
-    "<id #517>"
+    "<id #515>"
    ]
   },
-  "entity_id": "<id #517>",
+  "entity_id": "<id #515>",
   "entity_type": "notification",
   "scope_id": "<id #160>",
   "scope_type": "workspace",
@@ -47348,7 +47200,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<comment removed>",
     "entity_type": "comment",
-    "id": "<id #523>",
+    "id": "<id #521>",
     "seq": 169,
     "snippet": "Said by mistake.",
     "task_id": "<task SVA-1>",
@@ -47357,7 +47209,7 @@ Nothing here needs this product to be read.
     "user_id": "<@artist>"
    }
   },
-  "entity_id": "<id #523>",
+  "entity_id": "<id #521>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-1>",
@@ -47376,7 +47228,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<comment removed>",
     "entity_type": "comment",
-    "id": "<id #524>",
+    "id": "<id #522>",
     "seq": 170,
     "snippet": "Said by mistake.",
     "task_id": "<task SVA-1>",
@@ -47385,7 +47237,7 @@ Nothing here needs this product to be read.
     "user_id": "<@bea>"
    }
   },
-  "entity_id": "<id #524>",
+  "entity_id": "<id #522>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-1>",
@@ -47942,7 +47794,7 @@ Nothing here needs this product to be read.
   "actor_id": "<@bea>",
   "at": 1700000000000,
   "audience_id": "<@bea>",
-  "change_id": "<id #525>",
+  "change_id": "<id #523>",
   "data": {
    "blocks": [
     {
@@ -47955,7 +47807,7 @@ Nothing here needs this product to be read.
      "created_by": "<@bea>",
      "created_seq": 185,
      "doc_id": "<doc Bea's own>",
-     "id": "<id #508>",
+     "id": "<id #506>",
      "rank": "00000000sg",
      "type": "paragraph",
      "updated_by": "<@bea>",
@@ -49673,7 +49525,7 @@ Nothing here needs this product to be read.
   "actor_id": "<@bea>",
   "at": 1700000000000,
   "audience_id": "<@bea>",
-  "change_id": "<id #526>",
+  "change_id": "<id #524>",
   "data": {
    "row": {
     "created_at": 1700000000000,
@@ -50274,7 +50126,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<id #167>",
     "entity_type": "comment",
-    "id": "<id #527>",
+    "id": "<id #525>",
     "seq": 258,
     "snippet": "Two phases drawn.",
     "task_id": "<task SVA-1>",
@@ -50283,7 +50135,7 @@ Nothing here needs this product to be read.
     "user_id": "<@bea>"
    }
   },
-  "entity_id": "<id #527>",
+  "entity_id": "<id #525>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-1>",
@@ -50304,10 +50156,10 @@ Nothing here needs this product to be read.
     }
    },
    "ids": [
-    "<id #523>"
+    "<id #521>"
    ]
   },
-  "entity_id": "<id #523>",
+  "entity_id": "<id #521>",
   "entity_type": "notification",
   "scope_id": "<id #160>",
   "scope_type": "workspace",
@@ -50561,7 +50413,7 @@ Nothing here needs this product to be read.
   "actor_id": "<@aram>",
   "at": 1700000000000,
   "audience_id": "<@cy>",
-  "change_id": "<id #528>",
+  "change_id": "<id #526>",
   "data": {
    "row": {
     "created_at": 1700000000000,
@@ -50831,7 +50683,7 @@ Nothing here needs this product to be read.
   "actor_id": "<@bea>",
   "at": 1700000000000,
   "audience_id": "<@bea>",
-  "change_id": "<id #529>",
+  "change_id": "<id #527>",
   "data": {
    "row": {
     "created_at": 1700000000000,
@@ -50852,7 +50704,7 @@ Nothing here needs this product to be read.
   "actor_id": "<@bea>",
   "at": 1700000000000,
   "audience_id": "<@bea>",
-  "change_id": "<id #530>",
+  "change_id": "<id #528>",
   "data": {
    "row": {
     "created_at": 1700000000000,
@@ -50873,7 +50725,7 @@ Nothing here needs this product to be read.
   "actor_id": "<@aram>",
   "at": 1700000000000,
   "audience_id": "<@cy>",
-  "change_id": "<id #531>",
+  "change_id": "<id #529>",
   "data": {
    "row": {
     "created_at": 1700000000000,
@@ -50947,7 +50799,7 @@ Nothing here needs this product to be read.
   "actor_id": "<@artist>",
   "at": 1700000000000,
   "audience_id": "<@bea>",
-  "change_id": "<id #532>",
+  "change_id": "<id #530>",
   "data": {
    "row": {
     "actor_id": "<@artist>",
@@ -50955,7 +50807,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<task SVA-6>",
     "entity_type": "task",
-    "id": "<id #533>",
+    "id": "<id #531>",
     "seq": 283,
     "snippet": "in your view \"Art bugs\"",
     "task_id": "<task SVA-6>",
@@ -50964,7 +50816,7 @@ Nothing here needs this product to be read.
     "user_id": "<@bea>"
    }
   },
-  "entity_id": "<id #533>",
+  "entity_id": "<id #531>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-6>",
@@ -50998,7 +50850,7 @@ Nothing here needs this product to be read.
   "actor_id": "<@ops>",
   "at": 1700000000000,
   "audience_id": "<@cy>",
-  "change_id": "<id #534>",
+  "change_id": "<id #532>",
   "data": {
    "row": {
     "actor_id": "<@ops>",
@@ -51006,7 +50858,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<task OPS-1>",
     "entity_type": "task",
-    "id": "<id #535>",
+    "id": "<id #533>",
     "seq": 285,
     "snippet": "in your view \"Ops infra\"",
     "task_id": "<task OPS-1>",
@@ -51015,7 +50867,7 @@ Nothing here needs this product to be read.
     "user_id": "<@cy>"
    }
   },
-  "entity_id": "<id #535>",
+  "entity_id": "<id #533>",
   "entity_type": "notification",
   "project_id": "<project OPS>",
   "scope_id": "<task OPS-1>",
@@ -51115,7 +50967,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<comment SVA-1 for the webhook>",
     "entity_type": "comment",
-    "id": "<id #536>",
+    "id": "<id #534>",
     "seq": 289,
     "snippet": "Phase three is drawn.",
     "task_id": "<task SVA-1>",
@@ -51124,7 +50976,7 @@ Nothing here needs this product to be read.
     "user_id": "<@bea>"
    }
   },
-  "entity_id": "<id #536>",
+  "entity_id": "<id #534>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-1>",
@@ -51205,7 +51057,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<id #217>",
     "entity_type": "comment",
-    "id": "<id #537>",
+    "id": "<id #535>",
     "seq": 292,
     "snippet": "Plan the second boss; split it up.",
     "task_id": "<chat>",
@@ -51214,7 +51066,7 @@ Nothing here needs this product to be read.
     "user_id": "<@artist>"
    }
   },
-  "entity_id": "<id #537>",
+  "entity_id": "<id #535>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<chat>",
@@ -51390,7 +51242,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<task handed off>",
     "entity_type": "task",
-    "id": "<id #538>",
+    "id": "<id #536>",
     "seq": 298,
     "task_id": "<task handed off>",
     "title": "SVA-8 Second boss: the arena",
@@ -51398,7 +51250,7 @@ Nothing here needs this product to be read.
     "user_id": "<@bea>"
    }
   },
-  "entity_id": "<id #538>",
+  "entity_id": "<id #536>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task handed off>",
@@ -51460,7 +51312,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<decision chat>",
     "entity_type": "decision",
-    "id": "<id #539>",
+    "id": "<id #537>",
     "seq": 300,
     "snippet": "One boss or two?",
     "task_id": "<chat>",
@@ -51469,7 +51321,7 @@ Nothing here needs this product to be read.
     "user_id": "<@bea>"
    }
   },
-  "entity_id": "<id #539>",
+  "entity_id": "<id #537>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<chat>",
@@ -51546,7 +51398,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<id #218>",
     "entity_type": "comment",
-    "id": "<id #540>",
+    "id": "<id #538>",
     "seq": 303,
     "snippet": "Split in two: the arena is handed to Bea; one question is yours.",
     "task_id": "<chat>",
@@ -51555,7 +51407,7 @@ Nothing here needs this product to be read.
     "user_id": "<@bea>"
    }
   },
-  "entity_id": "<id #540>",
+  "entity_id": "<id #538>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<chat>",
@@ -51576,10 +51428,10 @@ Nothing here needs this product to be read.
     }
    },
    "ids": [
-    "<id #537>"
+    "<id #535>"
    ]
   },
-  "entity_id": "<id #537>",
+  "entity_id": "<id #535>",
   "entity_type": "notification",
   "scope_id": "<id #160>",
   "scope_type": "workspace",
@@ -51665,7 +51517,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<id #454>",
     "entity_type": "handoff",
-    "id": "<id #541>",
+    "id": "<id #539>",
     "seq": 307,
     "snippet": "SVA-8 Second boss: the arena: done",
     "task_id": "<chat>",
@@ -51674,7 +51526,7 @@ Nothing here needs this product to be read.
     "user_id": "<@artist>"
    }
   },
-  "entity_id": "<id #541>",
+  "entity_id": "<id #539>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<chat>",
@@ -51787,7 +51639,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<id #461>",
     "entity_type": "comment",
-    "id": "<id #542>",
+    "id": "<id #540>",
     "seq": 311,
     "snippet": "Watch the zqopswords at night.",
     "task_id": "<chat OPS>",
@@ -51796,7 +51648,7 @@ Nothing here needs this product to be read.
     "user_id": "<@ops>"
    }
   },
-  "entity_id": "<id #542>",
+  "entity_id": "<id #540>",
   "entity_type": "notification",
   "project_id": "<project OPS>",
   "scope_id": "<chat OPS>",
@@ -51911,8 +51763,7 @@ Nothing here needs this product to be read.
   "data": {
    "row": {
     "activity_seq": 315,
-    "asked_by": "<@aram>",
-    "assignee_id": "<@artist>",
+    "assignee_id": "<@bea>",
     "created_at": 1700000000000,
     "created_by": "<@ops>",
     "created_seq": 315,
@@ -51964,25 +51815,24 @@ Nothing here needs this product to be read.
  {
   "actor_id": "<@ops>",
   "at": 1700000000000,
-  "audience_id": "<@artist>",
+  "audience_id": "<@bea>",
   "change_id": "<id #467>",
   "data": {
    "row": {
     "actor_id": "<@ops>",
     "addressed": true,
-    "asked_by": "<@aram>",
     "created_at": 1700000000000,
     "entity_id": "<task handed across>",
     "entity_type": "task",
-    "id": "<id #543>",
+    "id": "<id #541>",
     "seq": 317,
     "task_id": "<task handed across>",
     "title": "SVA-9 Second boss: the night sky",
     "type": "assigned",
-    "user_id": "<@artist>"
+    "user_id": "<@bea>"
    }
   },
-  "entity_id": "<id #543>",
+  "entity_id": "<id #541>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task handed across>",
@@ -51993,39 +51843,7 @@ Nothing here needs this product to be read.
  {
   "actor_id": "<@ops>",
   "at": 1700000000000,
-  "change_id": "<id #467>",
-  "data": {
-   "row": {
-    "agent_id": "<@artist>",
-    "asked_by": "<@aram>",
-    "attempt": 1,
-    "by_agent": true,
-    "cause_seq": 317,
-    "cause_type": "assigned",
-    "changes": 0,
-    "conversation_id": "<id #470>",
-    "generation": 0,
-    "id": "<id #469>",
-    "project_id": "<project SVA>",
-    "reason": "",
-    "requested_at": 1700000000000,
-    "state": "requested",
-    "task_id": "<task handed across>",
-    "updated_seq": 318
-   }
-  },
-  "entity_id": "<id #469>",
-  "entity_type": "run",
-  "project_id": "<project SVA>",
-  "scope_id": "<task handed across>",
-  "scope_type": "task",
-  "seq": 318,
-  "type": "run.created"
- },
- {
-  "actor_id": "<@ops>",
-  "at": 1700000000000,
-  "change_id": "<id #471>",
+  "change_id": "<id #469>",
   "data": {
    "key": "OPS-6",
    "row": {
@@ -52053,7 +51871,7 @@ Nothing here needs this product to be read.
     "state": "open",
     "task_id": "<chat OPS>",
     "updated_at": 1700000000000,
-    "updated_seq": 319
+    "updated_seq": 318
    }
   },
   "entity_id": "<decision chat OPS>",
@@ -52061,14 +51879,14 @@ Nothing here needs this product to be read.
   "project_id": "<project OPS>",
   "scope_id": "<chat OPS>",
   "scope_type": "task",
-  "seq": 319,
+  "seq": 318,
   "type": "decision.opened"
  },
  {
   "actor_id": "<@ops>",
   "at": 1700000000000,
   "audience_id": "<@aram>",
-  "change_id": "<id #471>",
+  "change_id": "<id #469>",
   "data": {
    "row": {
     "actor_id": "<@ops>",
@@ -52077,7 +51895,7 @@ Nothing here needs this product to be read.
     "entity_id": "<decision chat OPS>",
     "entity_type": "decision",
     "id": "<id #171>",
-    "seq": 320,
+    "seq": 319,
     "snippet": "Night or day?",
     "task_id": "<chat OPS>",
     "title": "OPS-6 Nightshift zqopstitle",
@@ -52090,13 +51908,13 @@ Nothing here needs this product to be read.
   "project_id": "<project OPS>",
   "scope_id": "<chat OPS>",
   "scope_type": "task",
-  "seq": 320,
+  "seq": 319,
   "type": "notification.created"
  },
  {
   "actor_id": "<@ops>",
   "at": 1700000000000,
-  "change_id": "<id #472>",
+  "change_id": "<id #470>",
   "data": {
    "changes": {
     "ended_at": {
@@ -52119,27 +51937,27 @@ Nothing here needs this product to be read.
   "project_id": "<project OPS>",
   "scope_id": "<chat OPS>",
   "scope_type": "task",
-  "seq": 321,
+  "seq": 320,
   "type": "run.updated"
  },
  {
   "actor_id": "<@ops>",
   "at": 1700000000000,
-  "change_id": "<id #473>",
+  "change_id": "<id #471>",
   "data": {
    "key": "OPS-6",
    "row": {
     "author_id": "<@ops>",
     "body": "The night sky is the artist's.",
     "created_at": 1700000000000,
-    "created_seq": 322,
+    "created_seq": 321,
     "id": "<id #170>",
     "kind": "comment",
     "run_id": "<id #462>",
     "subject_id": "<chat OPS>",
     "subject_type": "task",
     "task_id": "<chat OPS>",
-    "updated_seq": 322
+    "updated_seq": 321
    }
   },
   "entity_id": "<id #170>",
@@ -52147,14 +51965,14 @@ Nothing here needs this product to be read.
   "project_id": "<project OPS>",
   "scope_id": "<chat OPS>",
   "scope_type": "task",
-  "seq": 322,
+  "seq": 321,
   "type": "comment.created"
  },
  {
   "actor_id": "<@ops>",
   "at": 1700000000000,
   "audience_id": "<@aram>",
-  "change_id": "<id #473>",
+  "change_id": "<id #471>",
   "data": {
    "row": {
     "actor_id": "<@ops>",
@@ -52163,7 +51981,7 @@ Nothing here needs this product to be read.
     "entity_id": "<id #170>",
     "entity_type": "comment",
     "id": "<id #169>",
-    "seq": 323,
+    "seq": 322,
     "snippet": "The night sky is the artist's.",
     "task_id": "<chat OPS>",
     "title": "OPS-6 Nightshift zqopstitle",
@@ -52176,14 +51994,14 @@ Nothing here needs this product to be read.
   "project_id": "<project OPS>",
   "scope_id": "<chat OPS>",
   "scope_type": "task",
-  "seq": 323,
+  "seq": 322,
   "type": "notification.created"
  },
  {
   "actor_id": "<@ops>",
   "at": 1700000000000,
   "audience_id": "<@ops>",
-  "change_id": "<id #473>",
+  "change_id": "<id #471>",
   "data": {
    "changes": {
     "read_at": {
@@ -52192,20 +52010,20 @@ Nothing here needs this product to be read.
     }
    },
    "ids": [
-    "<id #542>"
+    "<id #540>"
    ]
   },
-  "entity_id": "<id #542>",
+  "entity_id": "<id #540>",
   "entity_type": "notification",
   "scope_id": "<id #160>",
   "scope_type": "workspace",
-  "seq": 324,
+  "seq": 323,
   "type": "notification.updated"
  },
  {
   "actor_id": "<@bea>",
   "at": 1700000000000,
-  "change_id": "<id #474>",
+  "change_id": "<id #472>",
   "data": {
    "key": "SVA-7",
    "row": {
@@ -52237,7 +52055,7 @@ Nothing here needs this product to be read.
     "state": "picked",
     "task_id": "<chat>",
     "updated_at": 1700000000000,
-    "updated_seq": 325
+    "updated_seq": 324
    }
   },
   "entity_id": "<decision chat>",
@@ -52245,14 +52063,14 @@ Nothing here needs this product to be read.
   "project_id": "<project SVA>",
   "scope_id": "<chat>",
   "scope_type": "task",
-  "seq": 325,
+  "seq": 324,
   "type": "decision.picked"
  },
  {
   "actor_id": "<@bea>",
   "at": 1700000000000,
   "audience_id": "<@bea>",
-  "change_id": "<id #474>",
+  "change_id": "<id #472>",
   "data": {
    "changes": {
     "read_at": {
@@ -52261,10 +52079,33 @@ Nothing here needs this product to be read.
     }
    },
    "ids": [
-    "<id #539>"
+    "<id #537>"
    ]
   },
-  "entity_id": "<id #539>",
+  "entity_id": "<id #537>",
+  "entity_type": "notification",
+  "scope_id": "<id #160>",
+  "scope_type": "workspace",
+  "seq": 325,
+  "type": "notification.updated"
+ },
+ {
+  "actor_id": "<@bea>",
+  "at": 1700000000000,
+  "audience_id": "<@bea>",
+  "change_id": "<id #472>",
+  "data": {
+   "changes": {
+    "read_at": {
+     "from": null,
+     "to": 1700000000000
+    }
+   },
+   "ids": [
+    "<id #538>"
+   ]
+  },
+  "entity_id": "<id #538>",
   "entity_type": "notification",
   "scope_id": "<id #160>",
   "scope_type": "workspace",
@@ -52274,31 +52115,8 @@ Nothing here needs this product to be read.
  {
   "actor_id": "<@bea>",
   "at": 1700000000000,
-  "audience_id": "<@bea>",
-  "change_id": "<id #474>",
-  "data": {
-   "changes": {
-    "read_at": {
-     "from": null,
-     "to": 1700000000000
-    }
-   },
-   "ids": [
-    "<id #540>"
-   ]
-  },
-  "entity_id": "<id #540>",
-  "entity_type": "notification",
-  "scope_id": "<id #160>",
-  "scope_type": "workspace",
-  "seq": 327,
-  "type": "notification.updated"
- },
- {
-  "actor_id": "<@bea>",
-  "at": 1700000000000,
   "audience_id": "<@artist>",
-  "change_id": "<id #474>",
+  "change_id": "<id #472>",
   "data": {
    "row": {
     "actor_id": "<@bea>",
@@ -52307,8 +52125,8 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<decision chat>",
     "entity_type": "decision",
-    "id": "<id #544>",
-    "seq": 328,
+    "id": "<id #542>",
+    "seq": 327,
     "snippet": "Two",
     "task_id": "<chat>",
     "title": "SVA-7 Plan the second boss; split it up.",
@@ -52316,18 +52134,18 @@ Nothing here needs this product to be read.
     "user_id": "<@artist>"
    }
   },
-  "entity_id": "<id #544>",
+  "entity_id": "<id #542>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<chat>",
   "scope_type": "task",
-  "seq": 328,
+  "seq": 327,
   "type": "notification.created"
  },
  {
   "actor_id": "<@aram>",
   "at": 1700000000000,
-  "change_id": "<id #475>",
+  "change_id": "<id #473>",
   "data": {
    "key": "OPS-6",
    "row": {
@@ -52359,7 +52177,7 @@ Nothing here needs this product to be read.
     "state": "picked",
     "task_id": "<chat OPS>",
     "updated_at": 1700000000000,
-    "updated_seq": 329
+    "updated_seq": 328
    }
   },
   "entity_id": "<decision chat OPS>",
@@ -52367,14 +52185,14 @@ Nothing here needs this product to be read.
   "project_id": "<project OPS>",
   "scope_id": "<chat OPS>",
   "scope_type": "task",
-  "seq": 329,
+  "seq": 328,
   "type": "decision.picked"
  },
  {
   "actor_id": "<@aram>",
   "at": 1700000000000,
   "audience_id": "<@aram>",
-  "change_id": "<id #475>",
+  "change_id": "<id #473>",
   "data": {
    "changes": {
     "read_at": {
@@ -52390,14 +52208,14 @@ Nothing here needs this product to be read.
   "entity_type": "notification",
   "scope_id": "<id #160>",
   "scope_type": "workspace",
-  "seq": 330,
+  "seq": 329,
   "type": "notification.updated"
  },
  {
   "actor_id": "<@aram>",
   "at": 1700000000000,
   "audience_id": "<@aram>",
-  "change_id": "<id #475>",
+  "change_id": "<id #473>",
   "data": {
    "changes": {
     "read_at": {
@@ -52413,14 +52231,14 @@ Nothing here needs this product to be read.
   "entity_type": "notification",
   "scope_id": "<id #160>",
   "scope_type": "workspace",
-  "seq": 331,
+  "seq": 330,
   "type": "notification.updated"
  },
  {
   "actor_id": "<@aram>",
   "at": 1700000000000,
   "audience_id": "<@ops>",
-  "change_id": "<id #475>",
+  "change_id": "<id #473>",
   "data": {
    "row": {
     "actor_id": "<@aram>",
@@ -52429,8 +52247,8 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<decision chat OPS>",
     "entity_type": "decision",
-    "id": "<id #545>",
-    "seq": 332,
+    "id": "<id #543>",
+    "seq": 331,
     "snippet": "Night",
     "task_id": "<chat OPS>",
     "title": "OPS-6 Nightshift zqopstitle",
@@ -52438,50 +52256,50 @@ Nothing here needs this product to be read.
     "user_id": "<@ops>"
    }
   },
-  "entity_id": "<id #545>",
+  "entity_id": "<id #543>",
   "entity_type": "notification",
   "project_id": "<project OPS>",
   "scope_id": "<chat OPS>",
   "scope_type": "task",
-  "seq": 332,
+  "seq": 331,
   "type": "notification.created"
  },
  {
   "actor_id": "<@aram>",
   "at": 1700000000000,
-  "change_id": "<id #475>",
+  "change_id": "<id #473>",
   "data": {
    "row": {
     "agent_id": "<@ops>",
     "asked_by": "<@aram>",
     "attempt": 1,
     "by_agent": false,
-    "cause_seq": 332,
+    "cause_seq": 331,
     "cause_type": "picked",
     "changes": 0,
     "conversation_id": "<id #463>",
     "generation": 0,
-    "id": "<id #476>",
+    "id": "<id #474>",
     "project_id": "<project OPS>",
     "reason": "",
     "requested_at": 1700000000000,
     "state": "requested",
     "task_id": "<chat OPS>",
-    "updated_seq": 333
+    "updated_seq": 332
    }
   },
-  "entity_id": "<id #476>",
+  "entity_id": "<id #474>",
   "entity_type": "run",
   "project_id": "<project OPS>",
   "scope_id": "<chat OPS>",
   "scope_type": "task",
-  "seq": 333,
+  "seq": 332,
   "type": "run.created"
  },
  {
   "actor_id": "<@aram>",
   "at": 1700000000000,
-  "change_id": "<id #477>",
+  "change_id": "<id #475>",
   "data": {
    "changes": {
     "completed_at": {
@@ -52505,17 +52323,17 @@ Nothing here needs this product to be read.
   "project_id": "<project SVA>",
   "scope_id": "<task handed across>",
   "scope_type": "task",
-  "seq": 334,
+  "seq": 333,
   "type": "task.updated"
  },
  {
   "actor_id": "<@aram>",
   "at": 1700000000000,
-  "change_id": "<id #477>",
+  "change_id": "<id #475>",
   "data": {
    "key": "OPS-6",
    "outcome": {
-    "assignee": "<@artist>",
+    "assignee": "<@bea>",
     "by": "<@aram>",
     "outcome": "done",
     "task": "SVA-9",
@@ -52533,7 +52351,7 @@ Nothing here needs this product to be read.
      "done"
     ],
     "told_at": 1700000000000,
-    "updated_seq": 335
+    "updated_seq": 334
    }
   },
   "entity_id": "<id #468>",
@@ -52541,14 +52359,14 @@ Nothing here needs this product to be read.
   "project_id": "<project OPS>",
   "scope_id": "<chat OPS>",
   "scope_type": "task",
-  "seq": 335,
+  "seq": 334,
   "type": "handoff.updated"
  },
  {
   "actor_id": "<@aram>",
   "at": 1700000000000,
   "audience_id": "<@ops>",
-  "change_id": "<id #477>",
+  "change_id": "<id #475>",
   "data": {
    "row": {
     "actor_id": "<@aram>",
@@ -52557,8 +52375,8 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<id #468>",
     "entity_type": "handoff",
-    "id": "<id #546>",
-    "seq": 336,
+    "id": "<id #544>",
+    "seq": 335,
     "snippet": "SVA-9 Second boss: the night sky: done",
     "task_id": "<chat OPS>",
     "title": "OPS-6 Nightshift zqopstitle",
@@ -52566,10 +52384,38 @@ Nothing here needs this product to be read.
     "user_id": "<@ops>"
    }
   },
-  "entity_id": "<id #546>",
+  "entity_id": "<id #544>",
   "entity_type": "notification",
   "project_id": "<project OPS>",
   "scope_id": "<chat OPS>",
+  "scope_type": "task",
+  "seq": 335,
+  "type": "notification.created"
+ },
+ {
+  "actor_id": "<@aram>",
+  "at": 1700000000000,
+  "audience_id": "<@bea>",
+  "change_id": "<id #475>",
+  "data": {
+   "row": {
+    "actor_id": "<@aram>",
+    "created_at": 1700000000000,
+    "entity_id": "<task handed across>",
+    "entity_type": "task",
+    "id": "<id #545>",
+    "seq": 336,
+    "snippet": "moved to Done",
+    "task_id": "<task handed across>",
+    "title": "SVA-9 Second boss: the night sky",
+    "type": "status",
+    "user_id": "<@bea>"
+   }
+  },
+  "entity_id": "<id #545>",
+  "entity_type": "notification",
+  "project_id": "<project SVA>",
+  "scope_id": "<task handed across>",
   "scope_type": "task",
   "seq": 336,
   "type": "notification.created"
@@ -52577,7 +52423,7 @@ Nothing here needs this product to be read.
  {
   "actor_id": "<@aram>",
   "at": 1700000000000,
-  "change_id": "<id #478>",
+  "change_id": "<id #476>",
   "data": {
    "row": {
     "id": "<label last>",
@@ -52753,7 +52599,7 @@ completed: <time>
 key: SVA-9
 title: "Second boss: the night sky"
 status: "Done"
-assignee: "@artist"
+assignee: "@bea"
 created: <time>
 created_by: "@ops"
 completed: <time>
@@ -52994,7 +52840,7 @@ cellar-1,A
 200
 ## <week>
 
-- SVA-9 Second boss: the night sky (@artist)
+- SVA-9 Second boss: the night sky (@bea)
 - SVA-8 Second boss: the arena (@bea)
 - SVA-3 Boss music
 
@@ -53021,7 +52867,7 @@ Where we go next.
 === GET (webhook delivery 1 of 1)
 200
 {
- "delivery": "<id #479>",
+ "delivery": "<id #477>",
  "event": {
   "actor_id": "<@artist>",
   "at": 1700000000000,

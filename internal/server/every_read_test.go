@@ -649,8 +649,9 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 	change(bea, "", "task.update", M{"id": rw.id("task handed off"), "status": "Done"})
 	rw.settle()
 	// A chat of the owner's with @ops about OPS, which Bea and the SVA
-	// token may not read: its run hands a task of SVA to @artist, a
-	// hand-off across projects, and asks the owner on the chat. Its title
+	// token may not read: its run hands a task of SVA to Bea, a hand-off
+	// across projects (to a person: a run of an agent's there would end
+	// by the clock, when it will), and asks the owner on the chat. Its title
 	// and words are markers the guard looks for (chatMarks). Then each
 	// chat's question is answered.
 	studio := s.readyComputer(t, owner, "5a0c3e8b1d7f2946", "OPS")
@@ -662,7 +663,7 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 	if c := s.claimRun(t, studio, 0); c != nil && c.Claim.Task.Key == rw.ids["chat OPS key"] {
 		runs := w + "/runner/runs/" + c.Claim.Run.ID
 		s.call(t, nil, studio, "POST", runs+"/accept", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "program_session": id.New()}, 200, nil)
-		as(c.Claim.Token, "task handed across", "task.create", M{"project": "SVA", "title": "Second boss: the night sky", "assignee": "@artist"})
+		as(c.Claim.Token, "task handed across", "task.create", M{"project": "SVA", "title": "Second boss: the night sky", "assignee": "@bea"})
 		as(c.Claim.Token, "decision chat OPS", "decision.open", M{"task": rw.id("chat OPS"), "question": "Night or day?", "ask": "@aram",
 			"options": []M{{"label": "Night"}, {"label": "Day"}}})
 		s.call(t, nil, studio, "POST", runs+"/end", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "state": "done",
