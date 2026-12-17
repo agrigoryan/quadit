@@ -7,11 +7,11 @@
 // task's going each to its own page; "From the chat" at a task's side; the
 // composer in a chat handing to no one; a new chat; all chats.
 
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/data/api";
-import { clearStore, loadBootstrap } from "@/data/store";
+import { applyEvents, clearStore, loadBootstrap } from "@/data/store";
 import { ChatPage } from "@/chats/chat-page";
 import { ChatsPage } from "@/chats/chats-page";
 import { NewChatPage } from "@/chats/new-chat";
@@ -20,14 +20,22 @@ import userEvent from "@testing-library/user-event";
 import { FromTheChat } from "@/chats/chat-tasks";
 import { SidebarChats } from "@/chats/sidebar-chats";
 import { Composer } from "@/detail/composer";
+import { TaskView } from "@/detail/task-view";
+import { RunStop } from "@/detail/transcript/run-stop";
 import { WithQuery } from "@/test/query";
-import type { Decision, FeedEvent, Member, Notification, Task, User, Workspace } from "@/types/core";
+import type { Comment, Decision, FeedEvent, Member, Notification, Task, User, Workspace } from "@/types/core";
 import type { Handoff } from "@/types/chats";
 import type { Run } from "@/types/runs";
 import { TooltipProvider } from "@/ui/tooltip";
 
 beforeAll(() => {
   Element.prototype.scrollIntoView = vi.fn();
+  // The pickers' lists measure themselves.
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
 });
 
 const mia = { user_id: "u1", role: "member", name: "Mia", kind: "person", handle: "mia" } as Member;
@@ -78,6 +86,7 @@ interface Seed {
   runs?: Run[];
   notifications?: Notification[];
   decisions?: Decision[];
+  comments?: Partial<Comment>[];
 }
 
 function load(seed: Seed = {}) {
@@ -97,13 +106,14 @@ function load(seed: Seed = {}) {
     runs: seed.runs ?? [],
     notifications: seed.notifications ?? [],
     decisions: seed.decisions ?? [],
+    comments: seed.comments ?? [],
   });
 }
 
 /** Where the page went. */
 function Where() {
   const location = useLocation();
-  return <output data-testid="where">{location.pathname}</output>;
+  return <output data-testid="where">{location.pathname + location.hash}</output>;
 }
 
 function at(path: string, element: React.ReactNode, route = "*") {
@@ -135,6 +145,17 @@ const outcome = (seq: number, taskId: string, o: Record<string, unknown>): FeedE
   data: { row: handoff(taskId), outcome: o },
 });
 
+/** The changes sent, as the server is asked for them. */
+function posts() {
+  const sent: { type: string; args: Record<string, unknown> }[] = [];
+  vi.spyOn(api, "post").mockImplementation((_path: string, body?: unknown) => {
+    const { changes } = body as { changes: { type: string; args: Record<string, unknown> }[] };
+    sent.push(...changes.map(({ type, args }) => ({ type, args })));
+    return Promise.resolve({ results: changes.map(() => ({})) });
+  });
+  return sent;
+}
+
 beforeEach(() => load());
 afterEach(async () => {
   await clearOutbox();
@@ -147,11 +168,11 @@ describe("the sidebar's Chats", () => {
     const mine = Array.from({ length: 10 }, (_, i) => chat(i + 1));
     load({
       chats: [...mine, chat(20, { created_by: "u9" })],
-      runs: [{ id: "r1", task_id: "c9", state: "running" } as Run],
+      runs: [{ id: "r1", task_id: "c9", agent_id: "a1", state: "running" } as Run],
     });
     at("/acme/my-work", <SidebarChats slug="acme" collapsed={false} />);
     const links = screen.getAllByRole("link");
-    expect(links.map((l) => l.textContent?.replace("New in this chat", "").trim())).toEqual([
+    expect(links.map((l) => l.textContent?.replace("@ada is working", "").trim())).toEqual([
       "Chat 10",
       "Chat 9",
       "Chat 8",
@@ -163,11 +184,86 @@ describe("the sidebar's Chats", () => {
       "New chat",
       "All chats",
     ]);
-    // Its agent at work: a dot.
-    expect(within(links[1] as HTMLElement).getByRole("img", { name: "New in this chat" })).toBeTruthy();
+    // Its agent at work: a dot, said in words.
+    expect(within(links[1] as HTMLElement).getByRole("img", { name: "@ada is working" })).toBeTruthy();
     expect(within(links[0] as HTMLElement).queryByRole("img")).toBeNull();
     expect(screen.getByRole("link", { name: "New chat" }).getAttribute("href")).toBe("/acme/chats/new");
     expect(screen.getByRole("link", { name: "All chats" }).getAttribute("href")).toBe("/acme/chats");
+  });
+
+  it("marks a chat whose newest message is its agent's and unread, not one where a person wrote after it", () => {
+    const item = (id: string, taskId: string, seq: number, over: Partial<Notification> = {}) =>
+      ({
+        id,
+        user_id: "u1",
+        seq,
+        type: "comment",
+        actor_id: "a1",
+        task_id: taskId,
+        entity_type: "comment",
+        entity_id: `m-${id}`,
+        created_at: seq,
+        ...over,
+      }) as Notification;
+    load({
+      chats: [chat(1), chat(2), chat(3), chat(4)],
+      notifications: [
+        item("n1", "c1", 5),
+        item("n2", "c2", 5, { read_at: 6 }),
+        item("n3", "c3", 5),
+        // A question asked in it is no reply.
+        item("n4", "c4", 5, { entity_type: "decision" }),
+      ],
+      comments: [
+        { id: "m1", task_id: "c1", author_id: "a1", created_seq: 5 },
+        { id: "m3", task_id: "c3", author_id: "a1", created_seq: 5 },
+        { id: "m3b", task_id: "c3", author_id: "u1", created_seq: 7 },
+      ],
+    });
+    at("/acme/my-work", <SidebarChats slug="acme" collapsed={false} />);
+    const dot = (name: string) => within(screen.getByRole("link", { name: new RegExp(name) })).queryByRole("img");
+    expect(dot("Chat 1")?.getAttribute("aria-label")).toBe("New reply");
+    expect(dot("Chat 2")).toBeNull();
+    expect(dot("Chat 3")).toBeNull();
+    expect(dot("Chat 4")).toBeNull();
+  });
+
+  it("offers an agent no New chat", () => {
+    load({ me: cody, chats: [chat(1, { created_by: "a2" })] });
+    at("/acme/my-work", <SidebarChats slug="acme" collapsed={false} />);
+    expect(screen.queryByRole("link", { name: "New chat" })).toBeNull();
+    expect(screen.getByRole("link", { name: "All chats" })).toBeTruthy();
+  });
+
+  it("moves a chat up when a message arrives in it", () => {
+    load({ chats: [chat(1), chat(2)] });
+    at("/acme/my-work", <SidebarChats slug="acme" collapsed={false} />);
+    const order = () =>
+      screen
+        .getAllByRole("link")
+        .map((l) => l.textContent)
+        .slice(0, 2);
+    expect(order()).toEqual(["Chat 2", "Chat 1"]);
+    act(() =>
+      applyEvents(
+        [
+          {
+            seq: 11,
+            at: 11_000,
+            actor_id: "a1",
+            change_id: "ch11",
+            type: "comment.created",
+            entity_type: "comment",
+            entity_id: "m9",
+            scope_type: "task",
+            scope_id: "c1",
+            data: { row: { id: "m9", task_id: "c1", author_id: "a1", created_seq: 11 } },
+          },
+        ],
+        true,
+      ),
+    );
+    expect(order()).toEqual(["Chat 1", "Chat 2"]);
   });
 });
 
@@ -220,10 +316,143 @@ describe("a chat's page", () => {
     expect(screen.getByRole("button", { name: "Take out of archive" })).toBeTruthy();
   });
 
-  it("sends a task's key to the task's page", async () => {
+  it("sends a task's key to the task's page, at the same place", async () => {
     load({ tasks: [task(4)] });
-    at("/acme/chat/SVA-4", <ChatPage />, "/acme/chat/:key");
-    await waitFor(() => expect(screen.getAllByTestId("where")[0]?.textContent).toBe("/acme/task/SVA-4"));
+    at("/acme/chat/SVA-4#comment-m1", <ChatPage />, "/acme/chat/:key");
+    await waitFor(() => expect(screen.getAllByTestId("where")[0]?.textContent).toBe("/acme/task/SVA-4#comment-m1"));
+  });
+
+  it("lets its person answer an approval and a question with options asked of them", async () => {
+    const sent = posts();
+    const approval = {
+      id: "d1",
+      task_id: "c1",
+      kind: "approval",
+      question: "Make the two tasks?",
+      state: "open",
+      asked_id: "u1",
+      created_by: "a1",
+      rank: "a",
+      created_at: 5,
+      updated_seq: 5,
+    } as Decision;
+    const options = {
+      ...approval,
+      id: "d2",
+      kind: "choice",
+      question: "Round or square?",
+      rank: "b",
+      options: [
+        { id: "o1", decision_id: "d2", label: "Round", rank: "a" },
+        { id: "o2", decision_id: "d2", label: "Square", rank: "b" },
+      ],
+    } as Decision;
+    open({ chats: [chat(1)], decisions: [approval, options] });
+    await userEvent.click(await screen.findByRole("button", { name: "Approve" }));
+    await waitFor(() =>
+      expect(sent).toContainEqual({ type: "decision.pick", args: expect.objectContaining({ id: "d1" }) }),
+    );
+    const square = await screen.findByLabelText("Square");
+    await userEvent.click(within(square).getByRole("button", { name: "This one" }));
+    await waitFor(() =>
+      expect(sent).toContainEqual({
+        type: "decision.pick",
+        args: expect.objectContaining({ id: "d2", option: "o2" }),
+      }),
+    );
+  });
+
+  it("archives it with the button, and moves it to the trash and back", async () => {
+    const sent = posts();
+    open({ chats: [chat(1)] });
+    await userEvent.click(screen.getByRole("button", { name: "Archive" }));
+    await waitFor(() => expect(sent).toContainEqual({ type: "task.update", args: { id: "c1", archived: true } }));
+    await userEvent.click(screen.getByRole("button", { name: "Take out of archive" }));
+    await userEvent.click(screen.getByRole("button", { name: "Chat actions" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Move to trash" }));
+    await waitFor(() => expect(sent).toContainEqual({ type: "task.delete", args: { id: "c1" } }));
+    expect(await screen.findByText("This chat is in the trash.")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Restore" }));
+    await waitFor(() => expect(sent).toContainEqual({ type: "task.restore", args: { id: "c1" } }));
+  });
+
+  it("shows the trash and the way back as the feed tells them", async () => {
+    open({ chats: [chat(1)] });
+    const change = (seq: number, type: string, to: number | null) =>
+      ({
+        seq,
+        at: seq * 1000,
+        actor_id: "u1",
+        change_id: `ch${seq}`,
+        type,
+        entity_type: "chat",
+        entity_id: "c1",
+        scope_type: "task",
+        scope_id: "c1",
+        data: { changes: { deleted_at: { from: to ? null : 5, to } } },
+      }) as FeedEvent;
+    act(() => applyEvents([change(11, "chat.deleted", 11_000)], true));
+    expect(await screen.findByText("This chat is in the trash.")).toBeTruthy();
+    act(() => applyEvents([change(12, "chat.restored", null)], true));
+    await waitFor(() => expect(screen.queryByText("This chat is in the trash.")).toBeNull());
+  });
+
+  it("drops what a task came to once the reader no longer reaches the task", async () => {
+    open({ chats: [chat(1)], tasks: [task(3)], handoffs: [handoff("t3")] }, [
+      outcome(8, "t3", { task: "SVA-3", title: "Task 3", outcome: "done", by: "u1" }),
+    ]);
+    expect(await screen.findByText(/was closed by Mia/)).toBeTruthy();
+    act(() =>
+      applyEvents(
+        [
+          {
+            seq: 11,
+            at: 11_000,
+            actor_id: "u1",
+            change_id: "ch11",
+            type: "task.moved_out",
+            entity_type: "task",
+            entity_id: "t3",
+            project_id: "p1",
+            scope_type: "task",
+            scope_id: "t3",
+            data: { id: "t3", gone: true, key: "SVA-3" },
+          },
+        ],
+        true,
+      ),
+    );
+    await waitFor(() => expect(screen.queryByText(/was closed by Mia/)).toBeNull());
+  });
+});
+
+describe("a chat's key at a task's address", () => {
+  it("goes to the chat's page, at the same place", async () => {
+    load({ chats: [chat(1)] });
+    render(
+      <MemoryRouter initialEntries={["/acme/task/SVA-1#decision-d1"]}>
+        <WithQuery>
+          <TooltipProvider>
+            <Routes>
+              <Route path="/acme/task/:key" element={<TaskView taskKey="SVA-1" layout="page" onClose={() => {}} />} />
+              <Route path="*" element={<Where />} />
+            </Routes>
+          </TooltipProvider>
+        </WithQuery>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("/acme/chat/SVA-1#decision-d1"));
+  });
+});
+
+describe("a run in a chat", () => {
+  it("can be stopped by the chat's person", async () => {
+    const sent = posts();
+    const run = { id: "r1", task_id: "c1", agent_id: "a1", state: "running", requested_at: 1 } as Run;
+    load({ chats: [chat(1)], runs: [run] });
+    render(<RunStop run={run} />);
+    await userEvent.click(screen.getByRole("button", { name: /Stop @ada/ }));
+    await waitFor(() => expect(sent).toContainEqual({ type: "run.stop", args: { id: "r1" } }));
   });
 });
 
@@ -267,14 +496,75 @@ describe("a new chat", () => {
       return Promise.resolve({ results: changes.map(() => ({ key: "SVA-5" })) });
     });
     at("/acme/chats/new", <NewChatPage />, "/acme/chats/new");
-    // The agent with a program, Ada (Cody has none).
-    expect(screen.getByRole("button", { name: /With @ada/ })).toBeTruthy();
+    // The pickers say what they pick and what is picked: the agent with a program, Ada (Cody has none).
+    expect(screen.getByRole("button", { name: "Project: Samurai vs Aliens" })).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Agent: @ada" }));
+    expect(await screen.findByRole("option", { name: /Ada/ })).toBeTruthy();
+    expect(screen.queryByRole("option", { name: /Cody/ })).toBeNull();
+    await userEvent.keyboard("{Escape}");
     expect(await screen.findByText(/no computer/i, { selector: "p" })).toBeTruthy();
     const box = screen.getByRole("textbox");
     await userEvent.type(box, "Plan the arena{Enter}");
     await waitFor(() => expect(sent.map((c) => c.type)).toEqual(["chat.create"]));
     expect(sent[0]?.args).toEqual(expect.objectContaining({ project: "p1", agent: "a1", message: "Plan the arena" }));
     await waitFor(() => expect(screen.getAllByTestId("where")[0]?.textContent).toBe("/acme/chat/SVA-5"));
+  });
+});
+
+describe("a new chat, being written", () => {
+  function write() {
+    load();
+    vi.spyOn(api, "get").mockResolvedValue({ outlook: "ok" });
+    const sent = posts();
+    at("/acme/chats/new", <NewChatPage />, "/acme/chats/new");
+    return sent;
+  }
+
+  it("sends nothing on the Enter that ends an input method's word", async () => {
+    const sent = write();
+    const box = screen.getByRole("textbox");
+    await userEvent.type(box, "Plan");
+    fireEvent.keyDown(box, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(box, { key: "Enter", metaKey: true, isComposing: true });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(sent).toEqual([]);
+  });
+
+  it("does not send to another agent when the one it was for can no longer be given work", async () => {
+    const sent = write();
+    const box = screen.getByRole("textbox");
+    await userEvent.type(box, "Plan the arena");
+    // Ada loses her program while the message is written.
+    act(() =>
+      applyEvents(
+        [
+          {
+            seq: 11,
+            at: 11_000,
+            actor_id: "u1",
+            change_id: "ch11",
+            type: "member.updated",
+            entity_type: "member",
+            entity_id: "a1",
+            scope_type: "",
+            scope_id: "",
+            data: { row: { ...ada, program: "" } },
+          },
+        ],
+        true,
+      ),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("@ada can no longer be given work in this project");
+    await userEvent.type(box, "{Enter}");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(sent).toEqual([]);
+  });
+
+  it("is not offered to an agent", () => {
+    load({ me: cody });
+    at("/acme/chats/new", <NewChatPage />, "/acme/chats/new");
+    expect(screen.getByText(/an agent cannot start one/)).toBeTruthy();
+    expect(screen.queryByRole("textbox")).toBeNull();
   });
 });
 
@@ -294,7 +584,7 @@ describe("all chats", () => {
     const get = vi
       .spyOn(api, "get")
       .mockImplementation(async (path: string) =>
-        path.endsWith("/chats?archived=1")
+        path.endsWith("/chats?limit=50&archived=1")
           ? { chats: [view(2, { archived_at: 4 }), view(1)] }
           : { chats: [view(1, { run: "working", last: { author: "@ada", text: "Two tasks made.", seq: 3 } })] },
       );
@@ -304,7 +594,36 @@ describe("all chats", () => {
     expect(screen.queryByRole("link", { name: "Chat 2" })).toBeNull();
     await userEvent.click(screen.getByRole("switch", { name: "Show archived" }));
     expect(await screen.findByRole("link", { name: "Chat 2" })).toBeTruthy();
-    expect(get).toHaveBeenCalledWith(expect.stringMatching(/\/chats\?archived=1$/), expect.anything());
+    expect(get).toHaveBeenCalledWith(expect.stringMatching(/\/chats\?limit=50&archived=1$/), expect.anything());
+  });
+
+  it("says a chat waits on the reader, and loads fifty more at a time", async () => {
+    load({
+      decisions: [
+        { id: "d1", task_id: "c3", kind: "approval", question: "Go?", state: "open", asked_id: "u1" } as Decision,
+      ],
+    });
+    const view = (n: number) => ({
+      id: `c${n}`,
+      key: `SVA-${n}`,
+      title: `Chat ${n}`,
+      project: "SVA",
+      agent: "@ada",
+      person: "@mia",
+    });
+    const get = vi.spyOn(api, "get").mockImplementation(async (path: string) => {
+      const limit = Number(/limit=(\d+)/.exec(path)?.[1]);
+      return { chats: Array.from({ length: Math.min(limit, 70) }, (_, i) => view(i + 1)) };
+    });
+    at("/acme/chats", <ChatsPage />, "/acme/chats");
+    const row = (await screen.findByRole("link", { name: "Chat 3" })).closest("li") as HTMLElement;
+    expect(row).toHaveTextContent("Waiting on you");
+    expect(screen.getAllByRole("listitem")).toHaveLength(50);
+    await userEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(70));
+    expect(get).toHaveBeenCalledWith(expect.stringMatching(/\/chats\?limit=100$/), expect.anything());
+    // All there: no more to load.
+    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
   });
 
   it("says what a chat is for when there is none", async () => {

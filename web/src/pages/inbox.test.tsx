@@ -7,6 +7,7 @@
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
+import { WithQuery } from "@/test/query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/data/api";
 import { clearOutbox } from "@/data/mutate";
@@ -49,9 +50,11 @@ function show(notifications: Notification[], docs: Doc[] = [], epics: Epic[] = [
   });
   render(
     <MemoryRouter>
-      <TooltipProvider>
-        <InboxPage />
-      </TooltipProvider>
+      <WithQuery>
+        <TooltipProvider>
+          <InboxPage />
+        </TooltipProvider>
+      </WithQuery>
     </MemoryRouter>,
   );
 }
