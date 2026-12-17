@@ -176,3 +176,60 @@ func TestAddTakesItsModeAndBaseOnce(t *testing.T) {
 		}
 	}
 }
+
+// The runner's own folder inside the checkout of a subfolder added for
+// worktrees is refused: its worktrees would be made in the checkout.
+func TestARunnerFolderInsideTheCheckoutIsRefusedForWorktrees(t *testing.T) {
+	w := newToolWorld(t)
+	srv := newComputerServer(t)
+	repo := filepath.Join(w.work, "repo")
+	gitRepoAt(t, repo)
+	web := filepath.Join(repo, "web")
+	if err := os.MkdirAll(web, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	base := filepath.Join(repo, ".quadit", "claude.json")
+	if err := os.MkdirAll(filepath.Dir(base), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("QUADIT_CONFIG", base)
+	writeJSON(t, base, map[string]string{"url": srv.url, "token": personToken})
+	rc := &runnerCommand{ctx: t.Context(), dir: testRunnerDir(t), out: io.Discard}
+	if err := rc.addWith(folderRules{home: filepath.Dir(w.work)}, adding{project: "sva", folder: web}); err == nil || !strings.Contains(err.Error(), "lies inside the checkout") {
+		t.Fatalf("added: %v", err)
+	}
+	if err := rc.addWith(folderRules{home: filepath.Dir(w.work)}, adding{project: "sva", folder: web, mode: "in_place"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A project's own folder is told by its id: a key this computer knows
+// that names another project now exempts nothing.
+func TestAFolderOfAKeyThatNamesAnotherProjectNowIsAnothers(t *testing.T) {
+	w := newToolWorld(t)
+	srv := newComputerServer(t)
+	writeJSON(t, w.base, map[string]string{"url": srv.url, "token": personToken})
+	a := filepath.Join(w.work, "a")
+	if err := os.MkdirAll(filepath.Join(a, "inner"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	rules := folderRules{home: filepath.Dir(w.work)}
+	rc := &runnerCommand{ctx: t.Context(), dir: testRunnerDir(t), out: io.Discard}
+	if err := rc.addWith(rules, adding{project: "gam", folder: a}); err != nil {
+		t.Fatal(err)
+	}
+	setup, err := agentrunner.ReadSetup(rc.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setup.Folders[0].Project = "SVA" // GAM's key when it was added; SVA names another project now
+	if err := agentrunner.WriteSetup(rc.dir, setup); err != nil {
+		t.Fatal(err)
+	}
+	if err := rc.addWith(rules, adding{project: "sva", folder: filepath.Join(a, "inner")}); err == nil || !strings.Contains(err.Error(), "lies inside") {
+		t.Fatalf("added: %v", err)
+	}
+	if setup, _ := agentrunner.ReadSetup(rc.dir); len(setup.Folders) != 1 {
+		t.Fatalf("kept %+v", setup.Folders)
+	}
+}

@@ -6,11 +6,14 @@
 package runner
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -47,6 +50,9 @@ type worktreeRecord struct {
 	Label      string `json:"label"`          // its path as a label
 	Slot       int    `json:"slot"`           // QUADIT_SLOT, for its life
 	Made       string `json:"made,omitempty"` // when, RFC 3339
+	// Making is a worktree being made: written before its checkout, so a
+	// half tree an earlier start left is told from one made.
+	Making bool `json:"making,omitempty"`
 }
 
 // setupState is whether a worktree's setup ran: <path>.setup.json.
@@ -242,11 +248,55 @@ func findBase(ctx context.Context, g gitCall, asked string) (base, error) {
 // fetchWithin bounds a fetch of the base.
 const fetchWithin = time.Minute
 
-// fetchOrigin fetches origin, bounded, its tags and submodules left alone.
-func fetchOrigin(ctx context.Context, g gitCall) error {
+// fetchBase fetches the base branch name of origin into its own
+// remote-tracking branch, bounded, and nothing else: the repository's
+// configured refspecs are not followed (--refmap=), nothing is pruned, no
+// tag, submodule or FETCH_HEAD is written, no maintenance runs after.
+func fetchBase(ctx context.Context, g gitCall, name string) error {
+	if !validBase(name) {
+		return fmt.Errorf("%q is not a branch name Quadit takes", name)
+	}
 	g.network, g.within = true, fetchWithin
-	_, err := g.run(ctx, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "origin")
+	_, err := g.run(ctx, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--no-prune", "--no-write-fetch-head", "--no-auto-maintenance",
+		"--refmap=", "origin", "+refs/heads/"+name+":refs/remotes/origin/"+name)
 	return err
+}
+
+// pushedNow is whether origin, asked now (ls-remote, bounded), has a
+// branch that holds head: one whose remote-tracking branch here holds it
+// and whose commit there is still that one, or one that has head in its
+// history. No answer is not pushed; why is said.
+func pushedNow(ctx context.Context, g gitCall, head string) (bool, string) {
+	if !hasOrigin(ctx, g) {
+		return false, "the repository has no remote"
+	}
+	cached, err := g.run(ctx, "for-each-ref", "--contains", head, "--format=%(objectname) %(refname)", "refs/remotes/origin/")
+	if err != nil {
+		return false, gitWords(err)
+	}
+	asked := g
+	asked.network, asked.within = true, fetchWithin
+	out, err := asked.run(ctx, "ls-remote", "--heads", "origin")
+	if err != nil {
+		return false, "origin could not be asked: " + gitWords(err)
+	}
+	there := map[string]string{} // a branch of origin → its commit there
+	for line := range strings.Lines(string(out)) {
+		if commit, ref, ok := strings.Cut(strings.TrimSpace(line), "\t"); ok {
+			if name, ok := strings.CutPrefix(ref, "refs/heads/"); ok {
+				there[name] = commit
+			}
+		}
+	}
+	for line := range strings.Lines(string(cached)) {
+		commit, ref, _ := strings.Cut(strings.TrimSpace(line), " ")
+		name := strings.TrimPrefix(ref, "refs/remotes/origin/")
+		now, ok := there[name]
+		if ok && (now == commit || g.ok(ctx, "merge-base", "--is-ancestor", head, now)) {
+			return true, ""
+		}
+	}
+	return false, "no branch of origin holds it now"
 }
 
 // urlSecrets are the user and password of a URL as git may say it.
@@ -300,11 +350,119 @@ func branchThere(ctx context.Context, g gitCall, branch string) bool {
 	return g.ok(ctx, "rev-parse", "--verify", "-q", "refs/heads/"+branch+"^{commit}")
 }
 
-// letGoOfGone makes git forget a worktree whose folder is gone: unlocked
-// first, as git keeps a locked one however gone it is.
-func letGoOfGone(ctx context.Context, g gitCall, path string) {
-	_, _ = g.run(ctx, "worktree", "unlock", path)
-	_, _ = g.run(ctx, "worktree", "prune")
+// gitWorktree is a worktree as the repository has it (git worktree list
+// --porcelain): its path, and the branch its HEAD is on ("" when on none).
+type gitWorktree struct {
+	path, branch string
+}
+
+// listWorktrees are the repository's worktrees, its main checkout first.
+func listWorktrees(ctx context.Context, g gitCall) ([]gitWorktree, error) {
+	out, err := g.run(ctx, "worktree", "list", "--porcelain")
+	if err != nil {
+		return nil, err
+	}
+	var all []gitWorktree
+	for line := range strings.Lines(string(out)) {
+		line = strings.TrimRight(line, "\r\n")
+		if path, ok := strings.CutPrefix(line, "worktree "); ok {
+			all = append(all, gitWorktree{path: path})
+		} else if ref, ok := strings.CutPrefix(line, "branch "); ok && len(all) > 0 {
+			all[len(all)-1].branch = strings.TrimPrefix(ref, "refs/heads/")
+		}
+	}
+	return all, nil
+}
+
+// samePath is whether a and b are one path, their symlinks resolved as
+// far as they are there.
+func samePath(a, b string) bool { return resolved(a) == resolved(b) }
+
+// resolved is path with the symlinks of the longest part of it that is
+// there resolved.
+func resolved(path string) string {
+	path = filepath.Clean(path)
+	if p, err := filepath.EvalSymlinks(path); err == nil {
+		return p
+	}
+	parent := filepath.Dir(path)
+	if parent == path {
+		return path
+	}
+	return filepath.Join(resolved(parent), filepath.Base(path))
+}
+
+// errNotRegistered is a path the repository has no worktree at.
+var errNotRegistered = errors.New("the repository has no worktree there")
+
+// registration is the repository's own worktree at path, which must be on
+// branch, with branch checked out nowhere else: errNotRegistered when it
+// has none there; an offBranch when it has one there on another branch or
+// none, or branch is checked out elsewhere too. What else a worktree at
+// the path is, git alone says.
+func registration(ctx context.Context, g gitCall, path, branch string) error {
+	all, err := listWorktrees(ctx, g)
+	if err != nil {
+		return err
+	}
+	var at *gitWorktree
+	for i, w := range all {
+		switch {
+		case samePath(w.path, path):
+			at = &all[i]
+		case w.branch == branch:
+			return offBranch(fmt.Sprintf("its branch %s is checked out at %s too", branch, w.path))
+		}
+	}
+	switch {
+	case at == nil:
+		return errNotRegistered
+	case at.branch == "":
+		return offBranch("git has it on no branch (a detached HEAD), not on its branch " + branch)
+	case at.branch != branch:
+		return offBranch(fmt.Sprintf("git has it on the branch %s, not on its branch %s", at.branch, branch))
+	}
+	return nil
+}
+
+// offBranch is a worktree that is not as it was made: its HEAD off its
+// branch, git doing something in it, or its branch checked out elsewhere
+// too. It is kept, and nothing of it is reused or removed but by a person.
+type offBranch string
+
+func (o offBranch) Error() string { return string(o) }
+
+// gitBusyFiles are what git leaves in a worktree's git folder while a
+// rebase, merge, cherry-pick, revert, bisect or am goes on there.
+var gitBusyFiles = []struct{ file, words string }{
+	{"rebase-merge", "a rebase"}, {"rebase-apply", "a rebase or am"}, {"MERGE_HEAD", "a merge"},
+	{"CHERRY_PICK_HEAD", "a cherry-pick"}, {"REVERT_HEAD", "a revert"}, {"BISECT_LOG", "a bisect"},
+}
+
+// gitBusy is what git is in the middle of in the worktree at g.dir ("":
+// nothing). One whose files cannot be looked at is taken as busy.
+func gitBusy(ctx context.Context, g gitCall) (string, error) {
+	args := []string{"rev-parse"}
+	for _, b := range gitBusyFiles {
+		args = append(args, "--git-path", b.file)
+	}
+	out, err := g.run(ctx, args...)
+	if err != nil {
+		return "", err
+	}
+	paths := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
+	if len(paths) != len(gitBusyFiles) {
+		return "", errors.New("git did not say where its files are")
+	}
+	for i, p := range paths {
+		if !filepath.IsAbs(p) {
+			p = filepath.Join(g.dir, p)
+		}
+		if _, err := os.Lstat(p); err == nil || !isGone(err) {
+			return gitBusyFiles[i].words + " is in progress in it", nil
+		}
+	}
+	return "", nil
 }
 
 // freeSlot is the smallest whole number from 1 no other worktree of the
@@ -323,25 +481,18 @@ func freeSlot(dir, identity, path string) int {
 	return slot
 }
 
-// readTree is what a worktree holds (W9): rev (HEAD in the worktree at
-// g.dir, or a branch when its folder is gone) against the base; dirty
-// counted only in a worktree there.
-func readTree(ctx context.Context, g gitCall, rev, baseRef string, inTree bool) (Tree, error) {
+// readTree is what the worktree's branch holds against its base (W9):
+// its commit, ahead and behind, merged, and pushed as of the last fetch;
+// dirty is counted in the worktree at g.dir when inTree. What it read
+// before an error is given with it: a base that cannot be read leaves
+// ahead, behind and merged unknown.
+func readTree(ctx context.Context, g gitCall, branch, baseRef string, inTree bool) (Tree, error) {
 	var t Tree
-	head, err := g.line(ctx, "rev-parse", "--verify", "-q", rev+"^{commit}")
+	head, err := g.line(ctx, "rev-parse", "--verify", "-q", "refs/heads/"+branch+"^{commit}")
 	if err != nil {
-		return t, err
+		return t, fmt.Errorf("its branch %s cannot be read: %w", branch, err)
 	}
 	t.Head = head
-	counts, err := g.line(ctx, "rev-list", "--left-right", "--count", baseRef+"..."+head)
-	if err != nil {
-		return t, err
-	}
-	if f := strings.Fields(counts); len(f) == 2 {
-		t.Behind, _ = strconv.Atoi(f[0])
-		t.Ahead, _ = strconv.Atoi(f[1])
-	}
-	t.Merged = g.ok(ctx, "merge-base", "--is-ancestor", head, baseRef)
 	remote, err := g.line(ctx, "for-each-ref", "--count=1", "--contains", head, "--format=%(refname)", "refs/remotes/")
 	t.Pushed = err == nil && remote != ""
 	if inTree {
@@ -349,42 +500,145 @@ func readTree(ctx context.Context, g gitCall, rev, baseRef string, inTree bool) 
 		if err != nil {
 			return t, err
 		}
-		t.Dirty = statusEntries(out)
+		t.Dirty = len(statusEntries(out, ""))
 	}
+	counts, err := g.line(ctx, "rev-list", "--left-right", "--count", baseRef+"..."+head)
+	if err != nil {
+		return t, fmt.Errorf("its base %s cannot be read: %w", strings.TrimPrefix(baseRef, "refs/remotes/"), err)
+	}
+	if f := strings.Fields(counts); len(f) == 2 {
+		t.Behind, _ = strconv.Atoi(f[0])
+		t.Ahead, _ = strconv.Atoi(f[1])
+	}
+	t.Merged = g.ok(ctx, "merge-base", "--is-ancestor", head, baseRef)
 	return t, nil
 }
 
-// statusEntries counts the files `git status --porcelain -z` names: a
-// rename or copy names two paths, counted once.
-func statusEntries(out []byte) int {
-	n := 0
+// statusEntries are the paths `git status --porcelain -z` names, those of
+// the status kind only when kind is given ("!!": ignored): a rename or
+// copy names two paths, counted once.
+func statusEntries(out []byte, kind string) []string {
+	var paths []string
 	fields := strings.Split(string(out), "\x00")
 	for i := 0; i < len(fields); i++ {
 		f := fields[i]
 		if len(f) < 4 {
 			continue
 		}
-		n++
+		if kind == "" || f[:2] == kind {
+			paths = append(paths, f[3:])
+		}
 		if f[0] == 'R' || f[0] == 'C' {
 			i++ // the path it came from
 		}
 	}
-	return n
+	return paths
 }
 
-// keptFor is why a worktree is kept with tree t, of a task closed or not:
-// what exists only there (W10); "": nothing.
-func keptFor(t Tree) string {
+// worktreeLook is a look at a worktree: what its branch holds, and why it
+// is kept whatever that is.
+type worktreeLook struct {
+	tree Tree
+	gone bool // its folder is not there: what its branch holds is told
+	// off is why it is not as it was made (offBranch): kept, and removed
+	// only by a person's --discard.
+	off    string
+	unread error // what could not be read; tree has what could
+	// Its size, and the files in it git ignores and their size, when sizes
+	// were asked.
+	bytes, ignoredBytes int64
+	ignored             int
+}
+
+// lookAt looks at a worktree: its folder (only a folder that is not there
+// at all is gone; one that cannot be looked at is not read), the
+// repository's own worktree at its path (registration), what git is in
+// the middle of there, and what its branch holds; with sizes, its size
+// and what git ignores there (never under a removal's locks: slow).
+func lookAt(ctx context.Context, env []string, w worktreeRecord, sizes bool) worktreeLook {
+	var l worktreeLook
+	_, err := os.Lstat(w.Path)
 	switch {
-	case t.Dirty > 0:
+	case isGone(err):
+		l.gone = true
+	case err != nil:
+		l.unread = err
+		return l
+	}
+	g := gitCall{dir: w.Repo, env: env}
+	err = registration(ctx, g, w.Path, w.Branch)
+	var off offBranch
+	switch {
+	case errors.As(err, &off):
+		l.off = string(off)
+	case errors.Is(err, errNotRegistered):
+		if !l.gone {
+			l.off = "git has no worktree of this repository at its path"
+		}
+	case err != nil:
+		l.unread = err
+		return l
+	}
+	ours := !l.gone && err == nil
+	if ours && !isWorktreeOf(ctx, env, w.Path, w.Repo) {
+		l.off, ours = "it is no worktree of the repository it was made from", false
+	}
+	in := gitCall{dir: w.Path, env: env}
+	if ours {
+		busy, err := gitBusy(ctx, in)
+		if err != nil {
+			l.unread = err
+			return l
+		}
+		l.off = busy
+	}
+	switch {
+	case branchThere(ctx, g, w.Branch) && ours:
+		l.tree, l.unread = readTree(ctx, in, w.Branch, w.BaseRef, true)
+	case branchThere(ctx, g, w.Branch):
+		l.tree, l.unread = readTree(ctx, g, w.Branch, w.BaseRef, false)
+	case l.gone:
+		l.tree = Tree{Merged: true} // nothing of it is left anywhere
+	case l.off == "":
+		l.off = "its branch " + w.Branch + " is gone"
+	}
+	if sizes && !l.gone {
+		until := time.Now().Add(10 * time.Second)
+		_, l.bytes = treeSize(w.Path, until)
+		if ours {
+			l.ignored, l.ignoredBytes = ignoredIn(ctx, in, until)
+		}
+	}
+	return l
+}
+
+// kept is why the look keeps the worktree, runs aside (keptNow): not as
+// made, or not read, or what exists only there (W10); "": nothing.
+func (l worktreeLook) kept() string {
+	switch {
+	case l.unread != nil || l.off != "" || l.tree.Dirty > 0:
 		return KeptNotCommitted
-	case !t.Merged && !t.Pushed:
+	case !l.tree.Merged && !l.tree.Pushed:
 		return KeptNotPushed
 	}
 	return ""
 }
 
-// keptWords say a tree's state in words: what exists only there.
+// words say what the look found, in words.
+func (l worktreeLook) words() string {
+	switch {
+	case l.unread != nil && l.off != "":
+		return l.off + "; not all read: " + gitWords(l.unread)
+	case l.unread != nil:
+		return "not read: " + gitWords(l.unread)
+	case l.off != "":
+		return l.off + ", " + keptWords(l.tree)
+	}
+	return keptWords(l.tree)
+}
+
+// keptWords say a tree's state in words: what exists only there. Pushed
+// is as of the last fetch.
 func keptWords(t Tree) string {
 	var parts []string
 	if t.Dirty > 0 {
@@ -393,7 +647,7 @@ func keptWords(t Tree) string {
 	if t.Ahead > 0 && !t.Merged {
 		w := plural(t.Ahead, "commit", "commits")
 		if t.Pushed {
-			parts = append(parts, w+", pushed")
+			parts = append(parts, w+", pushed as last fetched")
 		} else {
 			parts = append(parts, w+" not pushed")
 		}
@@ -402,9 +656,28 @@ func keptWords(t Tree) string {
 		if t.Merged {
 			return "clean, in its base"
 		}
-		return "clean, pushed"
+		return "clean, pushed as last fetched"
 	}
 	return strings.Join(parts, ", ")
+}
+
+// ignoredWords say what git ignores in a worktree, which goes with it.
+func ignoredWords(files int, bytes int64) string {
+	return fmt.Sprintf("%s git ignores (%s)", plural(files, "file", "files"), SizeWords(bytes))
+}
+
+// SizeWords say a size in bytes as a person reads it.
+func SizeWords(n int64) string {
+	const unit = 1024
+	if n < unit {
+		return fmt.Sprintf("%d B", n)
+	}
+	div, exp := int64(unit), 0
+	for m := n / unit; m >= unit; m /= unit {
+		div *= unit
+		exp++
+	}
+	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
 }
 
 func plural(n int, one, many string) string {
@@ -414,60 +687,90 @@ func plural(n int, one, many string) string {
 	return strconv.Itoa(n) + " " + many
 }
 
-// treeSize is the bytes of the files under path, its symlinks not
-// followed, counted for at most within.
-func treeSize(path string, within time.Duration) int64 {
-	var n int64
-	until := time.Now().Add(within)
+// ignoredIn counts the files git ignores in the worktree at g.dir, and
+// their bytes, walked until until.
+func ignoredIn(ctx context.Context, g gitCall, until time.Time) (files int, bytes int64) {
+	out, err := g.run(ctx, "status", "--porcelain", "-z", "--ignored=matching", "--untracked-files=normal", "--ignore-submodules=all")
+	if err != nil {
+		return 0, 0
+	}
+	for _, rel := range statusEntries(out, "!!") {
+		n, b := treeSize(filepath.Join(g.dir, filepath.FromSlash(strings.TrimSuffix(rel, "/"))), until)
+		files, bytes = files+n, bytes+b
+	}
+	return files, bytes
+}
+
+// treeSize is the files under path (or path itself) and their bytes, its
+// symlinks not followed, counted until until.
+func treeSize(path string, until time.Time) (files int, bytes int64) {
 	_ = filepath.WalkDir(path, func(_ string, d fs.DirEntry, err error) error {
 		switch {
 		case time.Now().After(until):
 			return filepath.SkipAll
 		case err == nil && d.Type().IsRegular():
 			if info, err := d.Info(); err == nil {
-				n += info.Size()
+				files, bytes = files+1, bytes+info.Size()
 			}
 		}
 		return nil // what cannot be read counts nothing
 	})
-	return n
+	return files, bytes
 }
 
-// The bounds of .worktreeinclude: its size, and the paths copied by it.
+// The bounds of .worktreeinclude: its own size, the paths its patterns
+// match, and what it copies in all, files and bytes (a node_modules of a
+// few hundred megabytes fits; a runaway pattern does not run away). What
+// is past them is left out, and said.
 const (
 	maxIncludeFile  = 64 << 10
 	maxIncludePaths = 1000
+	maxIncludeFiles = 10_000
+	maxIncludeBytes = 1 << 30
 )
 
 // included is what .worktreeinclude copied, and what it left out, why.
 type included struct {
 	copied  int
+	bytes   int64
 	leftOut []string
 }
 
-// copyIncluded copies into the worktree the paths of the main checkout's
-// .worktreeinclude (W6): globs relative to the repository's root, only
-// paths git ignores, nothing outside the checkout, no symlink followed
-// out; what is in the worktree already stays.
-func copyIncluded(ctx context.Context, g gitCall, repo, worktree string) (included, error) {
+// includeEntry is a file or symlink .worktreeinclude names, relative to
+// the repository's root, with /.
+type includeEntry struct {
+	rel  string
+	info fs.FileInfo
+}
+
+// copyIncluded copies into the worktree what the main checkout's
+// .worktreeinclude names (W6): globs relative to the repository's root;
+// only files git ignores in the main checkout and in the worktree too (one
+// git would see in the worktree, where the agent commits what it sees, is
+// not copied); both trees opened as roots (os.Root), so no path leaves
+// either, whatever symlink lies on the way, and nothing is taken through a
+// symlinked folder; a symlink made again only when it points, relatively,
+// inside; each file opened without waiting (a pipe is no file), checked
+// to be the very file looked at, and copied whole or not at all, never
+// over what the worktree has already; bounded (most files, at most
+// maxIncludeFiles; maxIncludeBytes), and stopped once ctx ends.
+func copyIncluded(ctx context.Context, env []string, repo, worktree string, most int) (included, error) {
 	var res included
-	file := filepath.Join(repo, ".worktreeinclude")
-	st, err := os.Lstat(file)
-	if errors.Is(err, fs.ErrNotExist) {
-		return res, nil
-	}
+	src, err := os.OpenRoot(repo)
 	if err != nil {
 		return res, err
 	}
-	if !st.Mode().IsRegular() || st.Size() > maxIncludeFile {
-		return res, errors.New(".worktreeinclude is not a file of at most 64 KiB")
+	defer func() { _ = src.Close() }()
+	raw, err := readInclude(src)
+	if raw == nil || err != nil {
+		return res, err
 	}
-	raw, err := os.ReadFile(file)
+	dst, err := os.OpenRoot(worktree)
 	if err != nil {
 		return res, err
 	}
-	root := realPath(repo)
-	var candidates []string // relative to the root, with /
+	defer func() { _ = dst.Close() }()
+	var tops []string
 	seen := map[string]bool{}
 	for line := range strings.Lines(string(raw)) {
 		pat := strings.TrimSpace(line)
@@ -479,143 +782,280 @@ func copyIncluded(ctx context.Context, g gitCall, repo, worktree string) (includ
 			res.leftOut = append(res.leftOut, oneLine(pat, 80)+" (outside the checkout)")
 			continue
 		}
-		matches, err := filepath.Glob(filepath.Join(root, filepath.FromSlash(pat)))
+		matches, err := fs.Glob(src.FS(), pat)
 		if err != nil {
 			res.leftOut = append(res.leftOut, oneLine(pat, 80)+" (not a pattern)")
 			continue
 		}
 		for _, m := range matches {
-			rel, err := filepath.Rel(root, m)
-			if err != nil || rel == "." || !filepath.IsLocal(rel) {
-				continue
-			}
-			rel = filepath.ToSlash(rel)
-			if rel == ".git" || strings.HasPrefix(rel, ".git/") {
-				continue
-			}
-			if !seen[rel] && len(candidates) < maxIncludePaths {
-				seen[rel] = true
-				candidates = append(candidates, rel)
+			if m != "." && m != ".git" && !strings.HasPrefix(m, ".git/") && !seen[m] && len(tops) < maxIncludePaths {
+				seen[m] = true
+				tops = append(tops, m)
 			}
 		}
 	}
-	slices.Sort(candidates)
-	ignored := map[string]bool{}
-	for chunk := range slices.Chunk(candidates, 100) {
-		out, err := g.run(ctx, append([]string{"check-ignore", "--"}, chunk...)...)
-		var ge *gitError
-		if err != nil && (!errors.As(err, &ge) || strings.TrimSpace(ge.said) != "") {
-			return res, err // 1 with nothing said is none ignored
-		}
-		for l := range strings.Lines(string(out)) {
-			ignored[strings.TrimRight(l, "\r\n")] = true
-		}
+	slices.Sort(tops)
+	files, links, past, err := includeEntries(ctx, src, tops, most)
+	if err != nil {
+		return res, err
 	}
-	for _, rel := range candidates {
+	rels := make([]string, 0, len(files)+len(links))
+	for _, e := range slices.Concat(files, links) {
+		rels = append(rels, e.rel)
+	}
+	inMain, err := ignoredOf(ctx, gitCall{dir: repo, env: env}, rels)
+	if err != nil {
+		return res, err
+	}
+	inTree, err := ignoredOf(ctx, gitCall{dir: worktree, env: env}, rels)
+	if err != nil {
+		return res, err
+	}
+	var unread, outside int
+	var notIgnored, seenThere []string
+	for _, e := range slices.Concat(files, links) {
 		if err := ctx.Err(); err != nil {
 			return res, err
 		}
 		switch {
-		case !ignored[rel]:
-			res.leftOut = append(res.leftOut, rel+" (not ignored by git)")
-		case symlinkOnTheWay(root, rel):
-			res.leftOut = append(res.leftOut, rel+" (through a symlink)")
+		case !inMain[e.rel]:
+			notIgnored = append(notIgnored, e.rel)
+		case !inTree[e.rel]:
+			seenThere = append(seenThere, e.rel)
+		case e.info.Mode()&fs.ModeSymlink != 0:
+			switch made, err := linkIn(src, dst, e.rel); {
+			case errors.Is(err, errLinkOutside):
+				outside++
+			case made:
+				res.copied++
+			}
+		case res.bytes+e.info.Size() > maxIncludeBytes:
+			past++
 		default:
-			n, out := copyInto(filepath.Join(root, filepath.FromSlash(rel)), filepath.Join(worktree, filepath.FromSlash(rel)), root)
-			res.copied += n
-			if out > 0 {
-				res.leftOut = append(res.leftOut, fmt.Sprintf("%s (%s pointing outside)", rel, plural(out, "symlink", "symlinks")))
+			n, err := copyFileIn(ctx, src, dst, e)
+			switch {
+			case ctx.Err() != nil:
+				return res, ctx.Err()
+			case err == nil:
+				res.copied, res.bytes = res.copied+1, res.bytes+n
+			case !errors.Is(err, fs.ErrExist):
+				unread++
 			}
 		}
+	}
+	if len(notIgnored) > 0 {
+		res.leftOut = append(res.leftOut, fewPaths(notIgnored)+" (not ignored by git)")
+	}
+	if len(seenThere) > 0 {
+		res.leftOut = append(res.leftOut, fewPaths(seenThere)+" (git would see it in the worktree)")
+	}
+	if outside > 0 {
+		res.leftOut = append(res.leftOut, plural(outside, "symlink", "symlinks")+" pointing outside")
+	}
+	if unread > 0 {
+		res.leftOut = append(res.leftOut, plural(unread, "file", "files")+" that changed or could not be copied")
+	}
+	if past > 0 {
+		res.leftOut = append(res.leftOut, fmt.Sprintf("%s past the bounds (%d files, %s in all)", plural(past, "file", "files"), most, SizeWords(maxIncludeBytes)))
 	}
 	return res, nil
 }
 
-// symlinkOnTheWay is whether a folder on the way from root to rel is a
-// symlink: what lies under it lies elsewhere.
-func symlinkOnTheWay(root, rel string) bool {
+// fewPaths names the first five paths, and how many more.
+func fewPaths(paths []string) string {
+	words := strings.Join(paths[:min(len(paths), 5)], ", ")
+	if len(paths) > 5 {
+		words += fmt.Sprintf(" and %d more", len(paths)-5)
+	}
+	return words
+}
+
+// readInclude reads .worktreeinclude from the root of the main checkout:
+// nil when there is none.
+func readInclude(src *os.Root) ([]byte, error) {
+	st, err := src.Lstat(".worktreeinclude")
+	if isGone(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() || st.Size() > maxIncludeFile {
+		return nil, errors.New(".worktreeinclude is not a file of at most 64 KiB")
+	}
+	f, err := src.OpenFile(".worktreeinclude", os.O_RDONLY|openNoWait, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if now, err := f.Stat(); err != nil || !os.SameFile(now, st) {
+		return nil, errors.New(".worktreeinclude changed while it was read")
+	}
+	return io.ReadAll(io.LimitReader(f, maxIncludeFile))
+}
+
+// includeEntries are the files and symlinks under the paths tops of src,
+// in order, at most most files; past counts those left out by that bound.
+// A path under a symlinked folder is passed over.
+func includeEntries(ctx context.Context, src *os.Root, tops []string, most int) (files, links []includeEntry, past int, err error) {
+	for _, top := range tops {
+		if throughLink(src, top) {
+			continue
+		}
+		if st, err := src.Lstat(top); err == nil && st.Mode()&fs.ModeSymlink != 0 {
+			links = append(links, includeEntry{top, st})
+			continue
+		}
+		werr := fs.WalkDir(src.FS(), top, func(p string, d fs.DirEntry, walkErr error) error {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if walkErr == nil && !d.IsDir() { // what cannot be read is not copied
+				files, links, past = takeEntry(src, p, most, files, links, past)
+			}
+			return nil
+		})
+		if werr != nil {
+			return nil, nil, 0, werr
+		}
+	}
+	return files, links, past, nil
+}
+
+// takeEntry takes the entry p of src among files or links, or counts it
+// past the bound most; what cannot be looked at, or is neither, is left.
+func takeEntry(src *os.Root, p string, most int, files, links []includeEntry, past int) ([]includeEntry, []includeEntry, int) {
+	info, err := src.Lstat(p)
+	switch {
+	case err != nil:
+	case info.Mode()&fs.ModeSymlink != 0:
+		links = append(links, includeEntry{p, info})
+	case !info.Mode().IsRegular():
+	case len(files) >= most:
+		past++
+	default:
+		files = append(files, includeEntry{p, info})
+	}
+	return files, links, past
+}
+
+// throughLink is whether a path is reached through a symlinked folder,
+// or cannot be told: a symlink itself is made again (linkIn), never
+// followed.
+func throughLink(src *os.Root, rel string) bool {
 	parts := strings.Split(rel, "/")
-	p := root
-	for _, part := range parts[:len(parts)-1] {
-		p = filepath.Join(p, part)
-		if st, err := os.Lstat(p); err != nil || st.Mode()&fs.ModeSymlink != 0 {
+	for i := range parts[:len(parts)-1] {
+		st, err := src.Lstat(strings.Join(parts[:i+1], "/"))
+		if err != nil || st.Mode()&fs.ModeSymlink != 0 {
 			return true
 		}
 	}
 	return false
 }
 
-// copyInto copies the file or folder from to to, what is at to already
-// kept; a symlink is made again only when it points, relatively, inside
-// root. It gives the files copied and the symlinks left out.
-func copyInto(from, to, root string) (copied, leftOut int) {
-	_ = filepath.WalkDir(from, func(p string, d fs.DirEntry, walkErr error) error {
-		var info fs.FileInfo
-		err := walkErr
-		if err == nil {
-			info, err = d.Info()
-		}
-		if rel, relErr := filepath.Rel(from, p); err == nil && relErr == nil {
-			c, out := copyOne(p, filepath.Join(to, rel), root, d, info)
-			copied, leftOut = copied+c, leftOut+out
-		}
-		return nil // what cannot be read is not copied
-	})
-	return copied, leftOut
-}
-
-// copyOne copies one entry of copyInto: a folder made, a file copied, a
-// symlink made again when it points, relatively, inside root. It gives
-// the files copied (0 or 1) and the symlinks left out.
-func copyOne(p, dest, root string, d fs.DirEntry, info fs.FileInfo) (copied, leftOut int) {
-	switch {
-	case d.IsDir():
-		_ = os.MkdirAll(dest, info.Mode().Perm()|0o700)
-	case d.Type()&fs.ModeSymlink != 0:
-		target, err := os.Readlink(p)
-		if err != nil || filepath.IsAbs(target) || !withinRoot(root, filepath.Join(filepath.Dir(p), target)) {
-			return 0, 1
-		}
-		if _, err := os.Lstat(dest); err == nil {
-			return 0, 0
-		}
-		_ = os.MkdirAll(filepath.Dir(dest), 0o700)
-		if os.Symlink(target, dest) == nil {
-			return 1, 0
-		}
-	case d.Type().IsRegular():
-		if _, err := os.Lstat(dest); err == nil {
-			return 0, 0
-		}
-		_ = os.MkdirAll(filepath.Dir(dest), 0o700)
-		if copyFile(p, dest, info.Mode().Perm()) == nil {
-			return 1, 0
+// ignoredOf is which of rels git ignores in the checkout at g.dir, asked
+// of git at once, paths with NUL between them.
+func ignoredOf(ctx context.Context, g gitCall, rels []string) (map[string]bool, error) {
+	ignored := map[string]bool{}
+	if len(rels) == 0 {
+		return ignored, nil
+	}
+	g.stdin = []byte(strings.Join(rels, "\x00") + "\x00")
+	out, err := g.run(ctx, "check-ignore", "-z", "--stdin")
+	var ge *gitError
+	if err != nil && (!errors.As(err, &ge) || strings.TrimSpace(ge.said) != "") {
+		return nil, err // 1 with nothing said is none ignored
+	}
+	for p := range strings.SplitSeq(string(out), "\x00") {
+		if p != "" {
+			ignored[p] = true
 		}
 	}
-	return 0, 0
+	return ignored, nil
 }
 
-// withinRoot is whether path, cleaned, lies inside root.
-func withinRoot(root, path string) bool {
-	rel, err := filepath.Rel(root, filepath.Clean(path))
-	return err == nil && filepath.IsLocal(rel)
-}
+// errLinkOutside is a symlink that points outside its tree.
+var errLinkOutside = errors.New("it points outside")
 
-func copyFile(from, to string, perm fs.FileMode) error {
-	in, err := os.Open(from)
+// linkIn makes the symlink rel of src again in dst, when it points,
+// relatively, inside; one dst has there already stays. It says whether it
+// made it.
+func linkIn(src, dst *os.Root, rel string) (bool, error) {
+	target, err := src.Readlink(rel)
 	if err != nil {
-		return err
+		return false, err
+	}
+	if filepath.IsAbs(target) || filepath.VolumeName(target) != "" || !filepath.IsLocal(filepath.Join(filepath.Dir(rel), target)) {
+		return false, errLinkOutside
+	}
+	if _, err := dst.Lstat(rel); !isGone(err) {
+		return false, err
+	}
+	if dir := filepath.Dir(rel); dir != "." {
+		if err := dst.MkdirAll(dir, 0o755); err != nil {
+			return false, err
+		}
+	}
+	return dst.Symlink(target, rel) == nil, nil
+}
+
+// copyFileIn copies the file e of src into dst, whole or not at all:
+// opened without waiting and checked to be the regular file looked at,
+// written beside under a name of its own, then given its own;
+// fs.ErrExist when dst has something there already, which stays.
+func copyFileIn(ctx context.Context, src, dst *os.Root, e includeEntry) (int64, error) {
+	in, err := src.OpenFile(e.rel, os.O_RDONLY|openNoWait, 0)
+	if err != nil {
+		return 0, err
 	}
 	defer in.Close()
-	out, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+	if st, err := in.Stat(); err != nil || !st.Mode().IsRegular() || !os.SameFile(st, e.info) {
+		return 0, errors.New("it changed while it was copied")
+	}
+	if dir := filepath.Dir(e.rel); dir != "." {
+		if err := dst.MkdirAll(dir, 0o755); err != nil {
+			return 0, err
+		}
+	}
+	if _, err := dst.Lstat(e.rel); !isGone(err) {
+		return 0, cmp.Or(err, fs.ErrExist)
+	}
+	part := e.rel + ".quadit-copy"
+	_ = dst.Remove(part) // one an earlier start left
+	out, err := dst.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_EXCL, e.info.Mode().Perm())
 	if err != nil {
-		return err
+		return 0, err
 	}
-	if _, err := out.ReadFrom(in); err != nil {
-		out.Close()
-		return err
+	n, err := io.Copy(out, ctxReader{ctx, in})
+	if cerr := out.Close(); err == nil {
+		err = cerr
 	}
-	return out.Close()
+	if err == nil {
+		if _, lerr := dst.Lstat(e.rel); !isGone(lerr) {
+			err = cmp.Or(lerr, fs.ErrExist)
+		}
+	}
+	if err == nil {
+		err = dst.Rename(part, e.rel)
+	}
+	if err != nil {
+		_ = dst.Remove(part)
+		return 0, err
+	}
+	return n, nil
+}
+
+// ctxReader reads r until ctx ends.
+type ctxReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (c ctxReader) Read(p []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return c.r.Read(p)
 }
 
 // homeLabel is path as a label: the home folder written ~.
@@ -646,22 +1086,30 @@ type RepoFolder struct {
 var ErrNoRepository = errors.New("it is in no git repository with a commit")
 
 // FolderRepo is the git repository the folder is in, with git as the
-// runner runs it: ErrNoRepository when it is in none that has a commit.
+// runner runs it: ErrNoRepository only when git says it is in none, or
+// its HEAD has no commit; any other failure (git's time, a repository git
+// refuses as another's, a broken HEAD) is an error with git's words.
 func FolderRepo(ctx context.Context, folder string) (RepoFolder, error) {
 	env := os.Environ()
 	g := gitCall{dir: folder, env: env}
 	top, err := g.line(ctx, "rev-parse", "--show-toplevel")
-	if err != nil || top == "" {
-		var ge *gitError
-		if errors.As(err, &ge) || err == nil {
-			return RepoFolder{}, ErrNoRepository
-		}
+	var ge *gitError
+	switch {
+	case errors.As(err, &ge) && strings.Contains(ge.said, "not a git repository"):
+		return RepoFolder{}, ErrNoRepository
+	case err != nil:
 		return RepoFolder{}, err
+	case top == "":
+		return RepoFolder{}, errors.New("git says no checkout for it (a bare repository?)")
 	}
 	root := realPath(top)
 	g.dir = root
-	if !g.ok(ctx, "rev-parse", "--verify", "-q", "HEAD^{commit}") {
-		return RepoFolder{}, ErrNoRepository
+	if _, err := g.run(ctx, "rev-parse", "--verify", "-q", "HEAD^{commit}"); err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &ge) && strings.TrimSpace(ge.said) == "" && errors.As(err, &exit) && exit.ExitCode() == 1 {
+			return RepoFolder{}, ErrNoRepository // no commit yet: git says nothing
+		}
+		return RepoFolder{}, err
 	}
 	common, err := commonDir(ctx, g)
 	if err != nil {
@@ -685,4 +1133,10 @@ func CheckGit(ctx context.Context) error { return checkGit(ctx, os.Environ()) }
 func CheckBase(ctx context.Context, root, name string) error {
 	_, err := findBase(ctx, gitCall{dir: root, env: os.Environ()}, name)
 	return err
+}
+
+// withinRoot is whether path, cleaned, is root or lies inside it.
+func withinRoot(root, path string) bool {
+	rel, err := filepath.Rel(root, filepath.Clean(path))
+	return err == nil && filepath.IsLocal(rel)
 }

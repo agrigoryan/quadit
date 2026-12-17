@@ -462,3 +462,14 @@ func fileBusy(err error) bool {
 // file (os.Lstat named it one: Windows has no pipe in a folder to wait
 // on).
 func openRegular(path string) (*os.File, error) { return os.Open(path) }
+
+// gitGroup: on Windows git is stopped by itself when its time is up.
+func gitGroup(*exec.Cmd) {}
+
+// openNoWait: Windows has no pipe or device to wait on in a folder.
+const openNoWait = 0
+
+// setupStartWords say more of a setup that could not be started: Windows
+// starts no script by its #! line, so a .quadit/setup is not run on
+// Windows yet.
+const setupStartWords = " (Windows starts no script by its #! line: a .quadit/setup is not run on Windows yet)"

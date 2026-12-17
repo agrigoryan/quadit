@@ -112,7 +112,7 @@ type timings struct {
 	lastSends            time.Duration // a run's last accept and transcript, before its end, in all
 	syncFolders          time.Duration // the folders made the server's as serve starts, the setup held
 	promptWrite          time.Duration // the prompt written to the program, in all
-	setupWithin          time.Duration // a worktree's .quadit/setup, at most
+	setupWithin          time.Duration // a worktree's .quadit/setup, at most: within the time to start (acceptCeiling, 9 min), which ends it too
 	sweepEvery           time.Duration // the worktrees looked at, told and removed, this often
 	fetchEvery           time.Duration // a repository fetched by the sweep, at most this often
 }
@@ -124,7 +124,7 @@ func defaultTimings() timings {
 		attemptWaits: []time.Duration{10 * time.Second, time.Minute}, sessionQuiet: 5 * time.Minute, sessionCheck: 30 * time.Second,
 		folderPoll: time.Second, probe: 10 * time.Minute, probeWithin: 10 * time.Second,
 		awayFirst: time.Second, awayMax: time.Minute, endOnStop: 5 * time.Second, lastSends: 10 * time.Second, syncFolders: 30 * time.Second, promptWrite: time.Minute,
-		setupWithin: 10 * time.Minute, sweepEvery: 10 * time.Minute, fetchEvery: 10 * time.Minute,
+		setupWithin: 8 * time.Minute, sweepEvery: 10 * time.Minute, fetchEvery: 10 * time.Minute,
 	}
 }
 
@@ -144,9 +144,11 @@ type serving struct {
 	failMu   sync.Mutex
 	failSaid map[string]time.Time // a kind of call that keeps failing → when that was last said
 
-	// gitOnce checks the git worktrees are made with once (gitErr).
+	// gitOnce checks the git worktrees are made with once (gitErr), and
+	// makes the runner's empty hooks folder (hooks).
 	gitOnce sync.Once
 	gitErr  error
+	hooks   string
 
 	mu      sync.Mutex
 	setup   Setup
@@ -169,7 +171,8 @@ type serving struct {
 	folders     map[string]string     // a folder's lock key → the run of this runner holding it
 	active      map[string]*run       // the runs working, by id: one claim of each
 	closedRuns  map[runKey]closedRun
-	fetchedAt   map[string]time.Time // a repository → when it was last fetched
+	fetchedAt   map[string]time.Time // a repository and base → when it was last fetched
+	refusedSaid map[string]string    // a task → why the server refused its worktree's entry, once said
 	// unkept are what could not be written down while serving (a run's
 	// end, a folder's closed or stuck mark): whatever stopped serving, it
 	// returns an error for them (ErrNotKept), the stop asked among them.

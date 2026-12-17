@@ -17,28 +17,41 @@ import (
 type WorktreeState struct {
 	Key, Project, Branch, Base string
 	Label                      string // its path, the home folder written ~
-	Tree                       Tree
+	Tree                       Tree   // what its branch holds; pushed as last fetched
 	Bytes                      int64
-	Gone                       bool // its folder is not there (deleted by hand): the next run makes it again
-	InUse                      bool // a run works in it
-	Stuck                      bool // something of an earlier run may still run in it
+	Ignored                    int   // the files in it git ignores, which go with it when it is removed
+	IgnoredBytes               int64 // their size
+	Gone                       bool  // its folder is not there (deleted by hand): the next run makes it again
+	InUse                      bool  // a run works in it
+	Stuck                      bool  // something of an earlier run may still run in it
+	Off                        string
 	Unread                     string
 }
 
 // Words say the worktree's state: in use, what exists only there, or
-// that it is clean.
+// that it is clean; and what git ignores in it, which goes with it.
 func (w WorktreeState) Words() string {
+	var words string
 	switch {
+	case w.Unread != "" && w.Off != "":
+		words = w.Off + "; not all read: " + w.Unread
 	case w.Unread != "":
-		return "not read: " + w.Unread
+		words = "not read: " + w.Unread
 	case w.Stuck:
-		return "closed: something of an earlier run may still run in it"
+		words = "closed: something of an earlier run may still run in it"
+	case w.Off != "":
+		words = "kept: " + w.Off + ", " + keptWords(w.Tree)
 	case w.InUse:
-		return "in use, " + keptWords(w.Tree)
+		words = "in use, " + keptWords(w.Tree)
 	case w.Gone:
-		return "its folder is gone, " + keptWords(w.Tree)
+		words = "its folder is gone, " + keptWords(w.Tree)
+	default:
+		words = keptWords(w.Tree)
 	}
-	return keptWords(w.Tree)
+	if w.Ignored > 0 {
+		words += "; " + ignoredWords(w.Ignored, w.IgnoredBytes) + " go with it when it is removed"
+	}
+	return words
 }
 
 // Worktrees are the worktrees of this computer (machine) in the runner's
@@ -49,36 +62,24 @@ func Worktrees(ctx context.Context, dir, machine string) []WorktreeState {
 		if w.Machine != machine {
 			continue
 		}
-		out = append(out, lookAtWorktree(ctx, dir, w))
+		out = append(out, lookAtWorktree(dir, w, lookAt(ctx, os.Environ(), w, true), false))
 	}
 	slices.SortFunc(out, func(a, b WorktreeState) int { return strings.Compare(a.Key, b.Key) })
 	return out
 }
 
-// lookAtWorktree is a worktree's state now.
-func lookAtWorktree(ctx context.Context, dir string, w worktreeRecord) WorktreeState {
-	st := WorktreeState{Key: w.Key, Project: w.Project, Branch: w.Branch, Base: w.Base, Label: w.Label}
-	env := os.Environ()
-	var err error
-	if _, statErr := os.Lstat(w.Path); statErr == nil {
-		st.Tree, err = readTree(ctx, gitCall{dir: w.Path, env: env}, "HEAD", w.BaseRef, true)
-		st.Bytes = treeSize(w.Path, 10*time.Second)
-	} else {
-		st.Gone = true
-		g := gitCall{dir: w.Repo, env: env}
-		if branchThere(ctx, g, w.Branch) {
-			st.Tree, err = readTree(ctx, g, "refs/heads/"+w.Branch, w.BaseRef, false)
-		} else {
-			st.Tree = Tree{Merged: true}
-		}
-	}
-	if err != nil {
-		st.Unread = gitWords(err)
+// lookAtWorktree is a worktree's state now, from the look l; lockHeld is
+// the caller holding its lock (not in use for that).
+func lookAtWorktree(dir string, w worktreeRecord, l worktreeLook, lockHeld bool) WorktreeState {
+	st := WorktreeState{Key: w.Key, Project: w.Project, Branch: w.Branch, Base: w.Base, Label: w.Label, Tree: l.tree, Bytes: l.bytes,
+		Ignored: l.ignored, IgnoredBytes: l.ignoredBytes, Gone: l.gone, Off: l.off}
+	if l.unread != nil {
+		st.Unread = gitWords(l.unread)
 	}
 	key := worktreeLockKey(w.Path)
 	_, st.Stuck, _ = stuckOver(dir, key)
 	st.Stuck = st.Stuck || closedOn(dir, key)
-	st.InUse = lockBusy(dir, key)
+	st.InUse = !lockHeld && lockBusy(dir, key)
 	return st
 }
 
@@ -94,15 +95,19 @@ func closedOn(dir, key string) bool {
 	return false
 }
 
-// ErrWorktreeHolds is a worktree that holds what exists nowhere else: it
-// is removed only with --discard.
+// ErrWorktreeHolds is a worktree that holds what exists nowhere else, or
+// is not as it was made: it is removed only with --discard.
 var ErrWorktreeHolds = errors.New("it holds what exists nowhere else")
 
 // RemoveWorktree removes the worktree of task key and its branch, as a
 // person asks: refused while a run works in it, or something of one may
-// still run there; refused, without discard, when it holds what exists
-// nowhere else (say tells what first, with discard). The server learns it
-// with the next sweep.
+// still run there; refused for a worktree git does not have as Quadit
+// made it, also with discard. Without discard it is refused when it holds
+// what exists nowhere else (W10, pushed confirmed with origin now); with
+// discard, say tells all that goes with it first. What git ignores there
+// goes with it either way, and is said. Its record is read again under
+// its locks; sizes are of the look before. The server learns it with the
+// next sweep.
 func RemoveWorktree(ctx context.Context, dir, machine, key string, discard bool, say func(string)) error {
 	var found []worktreeRecord
 	for _, w := range worktreeRecords(dir) {
@@ -118,6 +123,12 @@ func RemoveWorktree(ctx context.Context, dir, machine, key string, discard bool,
 		return fmt.Errorf("this computer holds %d worktrees of %s, in more than one project: remove them in git", len(found), key)
 	}
 	w := found[0]
+	env := os.Environ()
+	before := lookAt(ctx, env, w, true)
+	hooks, err := noHooksDir(dir)
+	if err != nil {
+		return err
+	}
 	lock, err := takeLock(dir, worktreeLockKey(w.Path))
 	if errors.Is(err, errLocked) {
 		return fmt.Errorf("a run works in the worktree of %s now: nothing was removed", w.Key)
@@ -131,27 +142,41 @@ func RemoveWorktree(ctx context.Context, dir, machine, key string, discard bool,
 		return fmt.Errorf("the repository of %s is busy (%w): nothing was removed", w.Key, err)
 	}
 	defer repo.Close()
-	st := lookAtWorktree(ctx, dir, w)
-	switch {
-	case st.Stuck:
+	if now, err := readWorktree(w.Path); err != nil || now != w {
+		return fmt.Errorf("the record of the worktree of %s changed meanwhile: nothing was removed; look again", w.Key)
+	}
+	l := lookAt(ctx, env, w, false)
+	st := lookAtWorktree(dir, w, l, true)
+	if st.Stuck {
 		return fmt.Errorf("something of an earlier run may still run in the worktree of %s (quadit runner status says what): nothing was removed", w.Key)
-	case st.Unread != "":
-		return fmt.Errorf("the worktree of %s cannot be read (%s): nothing was removed", w.Key, st.Unread)
 	}
-	if kept := keptFor(st.Tree); kept != "" {
-		if !discard {
-			return fmt.Errorf("%w: the worktree of %s has %s. quadit runner worktree remove %s --discard removes it all the same", ErrWorktreeHolds, w.Key, keptWords(st.Tree), w.Key)
+	if !discard {
+		if kept := l.kept(); kept != "" {
+			return fmt.Errorf("%w: the worktree of %s is %s. quadit runner worktree remove %s --discard removes it all the same", ErrWorktreeHolds, w.Key, l.words(), w.Key)
 		}
-		say(fmt.Sprintf("lost with the worktree of %s: %s, on %s", w.Key, keptWords(st.Tree), w.Branch))
+		if !l.tree.Merged {
+			if ok, why := pushedNow(ctx, gitCall{dir: w.Repo, env: env}, l.tree.Head); !ok {
+				return fmt.Errorf("%w: the worktree of %s has %s, not confirmed pushed now (%s). quadit runner worktree remove %s --discard removes it all the same",
+					ErrWorktreeHolds, w.Key, keptWords(l.tree), why, w.Key)
+			}
+		}
+	} else {
+		// Nothing but the repository's own worktree of its branch is
+		// removed, also with --discard: refused before anything is said.
+		if err := registration(ctx, gitCall{dir: w.Repo, env: env}, w.Path, w.Branch); err != nil && (!errors.Is(err, errNotRegistered) || !l.gone) {
+			if errors.Is(err, errNotRegistered) {
+				err = errors.New("git has no worktree of this repository there")
+			}
+			return fmt.Errorf("the worktree of %s is not as Quadit made it (%s): nothing was removed, also with --discard; put it back, or remove it with git", w.Key, gitWords(err))
+		}
+		say(discardWords(w, l, before))
 	}
-	branchKept, err := removeWorktree(ctx, os.Environ(), w, discard)
+	branchKept, err := removeWorktree(ctx, env, hooks, dir, w, discard)
 	if err != nil {
 		return fmt.Errorf("git did not remove the worktree of %s: %s", w.Key, gitWords(err))
 	}
-	if w.Task != "" {
-		if err := addRemoved(ctx, dir, []string{w.Task}); err != nil {
-			say("the server could not be told of it later: " + err.Error())
-		}
+	if before.ignored > 0 && !discard {
+		say(fmt.Sprintf("with the worktree of %s went %s", w.Key, ignoredWords(before.ignored, before.ignoredBytes)))
 	}
 	if branchKept != "" {
 		say(fmt.Sprintf("removed the worktree of %s; its branch %s stays: git keeps a branch not merged into what the main checkout is on", w.Key, branchKept))
@@ -159,4 +184,37 @@ func RemoveWorktree(ctx context.Context, dir, machine, key string, discard bool,
 	}
 	say(fmt.Sprintf("removed the worktree of %s and its branch %s", w.Key, w.Branch))
 	return nil
+}
+
+// discardWords say all a discard removes: the worktree's files not
+// committed, what git ignores there, and what its branch holds beyond its
+// base; and what of that could not be read.
+func discardWords(w worktreeRecord, l, before worktreeLook) string {
+	var parts []string
+	if l.off != "" {
+		parts = append(parts, l.off)
+	}
+	if l.tree.Dirty > 0 {
+		parts = append(parts, plural(l.tree.Dirty, "file", "files")+" not committed")
+	}
+	if before.ignored > 0 {
+		parts = append(parts, ignoredWords(before.ignored, before.ignoredBytes))
+	}
+	switch {
+	case l.tree.Head == "" && l.unread != nil:
+		parts = append(parts, fmt.Sprintf("its branch %s, which could not be read (%s)", w.Branch, gitWords(l.unread)))
+	case l.tree.Head == "":
+		parts = append(parts, "its branch "+w.Branch+", which is gone already")
+	case l.unread != nil:
+		parts = append(parts, fmt.Sprintf("its branch %s at %s, whose commits beyond its base are not known (%s)", w.Branch, shortCommit(l.tree.Head), gitWords(l.unread)))
+	case l.tree.Merged:
+		parts = append(parts, fmt.Sprintf("its branch %s, all of it in its base", w.Branch))
+	default:
+		pushed := "not pushed"
+		if l.tree.Pushed {
+			pushed = "pushed as last fetched"
+		}
+		parts = append(parts, fmt.Sprintf("its branch %s with %s not in its base, %s", w.Branch, plural(l.tree.Ahead, "commit", "commits"), pushed))
+	}
+	return fmt.Sprintf("removing the worktree of %s at %s, and with it: %s", w.Key, w.Label, strings.Join(parts, "; "))
 }

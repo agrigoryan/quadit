@@ -54,7 +54,7 @@ type Server interface {
 	// Worktrees tells the server the worktrees this computer holds and
 	// those it removed (POST /runner/worktrees), and answers which of the
 	// tasks held are closed.
-	Worktrees(ctx context.Context, w WorktreesReport) ([]string, error)
+	Worktrees(ctx context.Context, w WorktreesReport) (WorktreesAnswer, error)
 }
 
 // ErrNotYours is the server saying a run, or the computer, is no longer
@@ -256,6 +256,20 @@ type Tree struct {
 type WorktreesReport struct {
 	Held    []HeldWorktree `json:"held"`
 	Removed []string       `json:"removed"`
+}
+
+// WorktreesAnswer is the server's answer to the sweep: of the tasks held,
+// those closed (W10), and the entries it refused, with why: a worktree
+// refused is never removed on that answer.
+type WorktreesAnswer struct {
+	Closed  []string      `json:"closed"`
+	Refused []RefusedHeld `json:"refused,omitempty"`
+}
+
+// RefusedHeld is an entry of the sweep's report the server did not take.
+type RefusedHeld struct {
+	Task string `json:"task"`
+	Why  string `json:"why"`
 }
 
 // HeldWorktree is a worktree as the sweep tells it: its tree, its size,

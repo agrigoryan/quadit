@@ -167,7 +167,7 @@ func ForgetSetup(dir string) error {
 		err = errors.Join(err, os.RemoveAll(filepath.Join(dir, "runs")))
 	}
 	err = errors.Join(err, os.RemoveAll(filepath.Join(dir, "sessions.json")), os.RemoveAll(filepath.Join(dir, "plans.json")))
-	return errors.Join(err, removeFreeLocks(dir))
+	return errors.Join(err, removeFolderState(dir))
 }
 
 // anotherHosts is whether the run's files were written by another host
@@ -184,10 +184,10 @@ func anotherHosts(dir string, k runKey) bool {
 	return false
 }
 
-// removeFreeLocks removes the folders' state but a lock still held: what
-// holds it holds that very file, and a new one beside it would not be
-// held.
-func removeFreeLocks(dir string) error {
+// removeFolderState removes the folders' state but their locks: a lock file
+// is never removed, free or not, as what waits for it, or holds it, holds
+// that very file, and a new one beside it would be another lock.
+func removeFolderState(dir string) error {
 	entries, err := os.ReadDir(filepath.Join(dir, "locks"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -198,7 +198,6 @@ func removeFreeLocks(dir string) error {
 	for _, e := range entries {
 		path := filepath.Join(dir, "locks", e.Name())
 		if strings.HasSuffix(e.Name(), ".lock") {
-			removeFreeLock(path)
 			continue
 		}
 		if strings.HasSuffix(e.Name(), ".stuck") {
