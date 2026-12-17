@@ -683,6 +683,33 @@ describe("as it is said", () => {
     expect(within(block()).getAllByText(/I'll look at/)).toHaveLength(1);
   });
 
+  it("draws a block in progress past 8 KiB again at most once a second, and whole at once when said", async () => {
+    vi.useFakeTimers({ now });
+    try {
+      const list = (n: number) =>
+        "Steps:\n\n" + Array.from({ length: n }, (_, i) => `- step ${i + 1} of the long list, said in full`).join("\n");
+      show(run("running"));
+      await vi.waitFor(() => expect(server.streams).toHaveLength(1));
+      tick([said(list(200))]);
+      await vi.waitFor(() => expect(within(block()).getByText(/^step 200 of/)).toBeInTheDocument());
+      tick([said(list(210), "running", 2)]);
+      await act(() => vi.advanceTimersByTimeAsync(300));
+      expect(within(block()).queryByText(/^step 210 of/)).toBeNull();
+      tick([said(list(220), "running", 3)]);
+      await act(() => vi.advanceTimersByTimeAsync(300));
+      expect(within(block()).queryByText(/^step 220 of/)).toBeNull();
+      // A second after the last drawing: the newest words.
+      await act(() => vi.advanceTimersByTimeAsync(500));
+      expect(within(block()).getByText(/^step 220 of/)).toBeInTheDocument();
+      tick([said(list(230), "ok", 4)]);
+      await act(() => vi.advanceTimersByTimeAsync(20));
+      expect(within(block()).getByText(/^step 230 of/)).toBeInTheDocument();
+      expect(within(block()).queryByText("Writing…")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("says a text still being said when its run ended is as far as it went", async () => {
     show(run("stopped"), { reply: undefined });
     fireEvent.click(screen.getByRole("button", { name: "Show what it did" }));

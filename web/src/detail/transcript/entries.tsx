@@ -9,7 +9,7 @@
 // in the agent's words are links: the page loads nothing from a host the
 // agent named.
 
-import { memo, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   Bot,
   Brain,
@@ -373,14 +373,42 @@ function Notice({ item, unknown }: { item: TranscriptItem; unknown?: boolean }) 
   );
 }
 
+/** A block being written longer than this is drawn again at most once a second: reading it costs more than a frame. */
+const OVERSIZED = 8 * 1024;
+const OVERSIZED_EVERY_MS = 1000;
+
 /**
  * The agent's words while it says them: its finished blocks, each read once,
  * and the one it is in, tidied so it does not jump (growing.ts); a quiet
  * line under it says it is still being written. Not read aloud as it grows.
+ * A block in progress past OVERSIZED (a long list or fence) is drawn again
+ * at most once a second, the newest words then; once said, the text is
+ * drawn whole at once (TextEntry).
  */
 function GrowingText({ body }: { body: string }) {
-  const { done, tail } = splitGrowing(body);
-  const shown = settleTail(tail);
+  const grown = useMemo(() => splitGrowing(body), [body]);
+  const oversized = grown.tail.length > OVERSIZED;
+  const [drawn, setDrawn] = useState(body);
+  if (!oversized && drawn !== body) setDrawn(body);
+  const latest = useRef(body);
+  const drawnAt = useRef(0);
+  useEffect(() => {
+    latest.current = body;
+  });
+  useEffect(() => {
+    drawnAt.current = Date.now();
+  }, [drawn]);
+  const behind = oversized && drawn !== body;
+  useEffect(() => {
+    if (!behind) return;
+    const id = setTimeout(
+      () => setDrawn(latest.current),
+      Math.max(0, drawnAt.current + OVERSIZED_EVERY_MS - Date.now()),
+    );
+    return () => clearTimeout(id);
+  }, [behind]);
+  const { done, tail } = useMemo(() => (oversized ? splitGrowing(drawn) : grown), [oversized, drawn, grown]);
+  const shown = useMemo(() => settleTail(tail), [tail]);
   return (
     <div aria-busy="true" className="flex flex-col gap-1">
       <MarkdownParts parts={shown.trim() ? [...done, shown] : done} tight imagesAsLinks />
