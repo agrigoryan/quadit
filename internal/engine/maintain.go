@@ -715,7 +715,7 @@ func (e *Engine) RestoreFromBackup(ctx context.Context, workspaceID, kind, id st
 			if err := tx.Get(ctx, &t, store.Eq("id", id)); err != nil {
 				return err
 			}
-			if err := sys.c.emit(event{seq: tx.NextSeq(), typ: "task.restored", entity: "task", entityID: t.ID, place: inTask(t),
+			if err := sys.c.emit(event{seq: tx.NextSeq(), typ: taskEntity(t) + ".restored", entity: taskEntity(t), entityID: t.ID, place: inTask(t),
 				data: core.EventData{Row: t, Key: &t.Key, FromBackup: true}}); err != nil {
 				return err
 			}

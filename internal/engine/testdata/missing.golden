@@ -234,6 +234,13 @@ conversation.fresh -agent: invalid [agent] agent is required
 conversation.fresh -agent others wrong: invalid [agent] agent is required
 conversation.fresh -task: invalid [task] task is required
 conversation.fresh -task others wrong: invalid [task] task is required
+chat.create {}: invalid [message] a chat starts with a message
+chat.create -agent: not_found [agent] member "" does not exist in this workspace
+chat.create -agent others wrong: invalid [id] "zz" is not a valid id: use a lower-case UUID, or leave it out
+chat.create -message: invalid [message] a chat starts with a message
+chat.create -message others wrong: invalid [id] "zz" is not a valid id: use a lower-case UUID, or leave it out
+chat.create -project: invalid [project] a project is required: give its key (SVA) or id
+chat.create -project others wrong: invalid [id] "zz" is not a valid id: use a lower-case UUID, or leave it out
 task.move {}: invalid [id] a task is required: give its key (SVA-12) or id
 task.move -id: invalid [id] a task is required: give its key (SVA-12) or id
 task.move -id others wrong: invalid [id] a task is required: give its key (SVA-12) or id

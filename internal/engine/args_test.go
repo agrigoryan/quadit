@@ -383,6 +383,7 @@ func missingScenario(t *testing.T, st store.Store) *probes {
 	again := do("run.retry", M{"id": run.ID}).Ref
 	do("run.stop", M{"id": again})
 	do("conversation.fresh", M{"task": "SVA-1", "agent": "@artist"})
+	do("chat.create", M{"project": "SVA", "agent": "@artist", "message": "Plan the boss fight"})
 	do("task.move", M{"id": "SVA-3", "project": "OPS"})
 	do("task.delete", M{"id": "SVA-2"})
 	do("task.restore", M{"id": "SVA-2"})

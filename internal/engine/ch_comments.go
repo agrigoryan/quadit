@@ -150,6 +150,11 @@ func (c *cx) taskComment(cm core.Comment, a commentCreateArgs) error {
 	if err != nil {
 		return err
 	}
+	if a.WaitingOn.Set {
+		if err := notAChat(t, "waiting_on"); err != nil {
+			return err
+		}
+	}
 	if err := inThread(thread, t.ID, "", ""); err != nil {
 		return err
 	}

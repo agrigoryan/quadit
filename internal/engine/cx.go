@@ -66,6 +66,9 @@ type cx struct {
 	// while its decision is opened: the template holds them, so whoever
 	// uses it may attach them (attachable).
 	templateFiles map[string]bool
+	// chats are the tasks this change found to be chats or not, by id
+	// (isChat).
+	chats map[string]bool
 }
 
 // warn tells the caller, with the change's answer, of something the change

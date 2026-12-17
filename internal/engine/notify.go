@@ -477,5 +477,11 @@ func (l *linker) save(old []core.Ref) error {
 
 // index puts text in the full-text index.
 func (c *cx) index(entry store.SearchDoc) error {
+	// A chat is not searched for, nor what is said in it.
+	if entry.ScopeType == "task" {
+		if chat, err := c.isChat(entry.ScopeID); err != nil || chat {
+			return err
+		}
+	}
 	return c.tx.Index(c.ctx, entry)
 }

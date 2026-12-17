@@ -34,6 +34,9 @@ func taskMove(c *cx, a taskMoveArgs) error {
 	if err != nil {
 		return err
 	}
+	if err := notAChat(t, "id"); err != nil {
+		return err
+	}
 	// The task must be the actor's to reach where it is, not only where it
 	// goes: a task of a project out of reach moves nowhere.
 	if err := c.mayWriteIn(t.ProjectID); err != nil {

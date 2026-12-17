@@ -82,6 +82,9 @@ func taskCreate(c *cx, a taskCreateArgs) error {
 		if parent, err = c.task("parent", a.Parent); err != nil {
 			return err
 		}
+		if err := notAChat(parent, "parent"); err != nil {
+			return err
+		}
 		if a.Project == "" {
 			a.Project = parent.ProjectID
 		}
@@ -324,6 +327,9 @@ func (c *cx) newTaskNumber(project core.Project, asked int) (int, error) {
 func taskDelete(c *cx, a idArgs) error {
 	t, err := c.task("id", a.ID)
 	if err != nil {
+		return err
+	}
+	if err := c.chatIsPersons(t, "delete"); err != nil {
 		return err
 	}
 	p := newPatch()

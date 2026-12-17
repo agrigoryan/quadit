@@ -50,6 +50,9 @@ func taskUpdate(c *cx, a taskUpdateArgs) error {
 	if a.BaseSeq > 0 && t.UpdatedSeq > a.BaseSeq {
 		return c.staleError(t, a.BaseSeq)
 	}
+	if err := c.chatTakes(t, a); err != nil {
+		return err
+	}
 	u := &taskEdit{c: c, a: a, before: t, t: t, p: newPatch()}
 	if err := c.tx.Get(c.ctx, &u.pr, store.Eq("id", t.ProjectID)); err != nil {
 		return err
@@ -224,6 +227,9 @@ func (u *taskEdit) parent() error {
 	if ref := refOf(u.a.Parent); ref != "" {
 		parent, err := u.c.task("parent", ref)
 		if err != nil {
+			return err
+		}
+		if err := notAChat(parent, "parent"); err != nil {
 			return err
 		}
 		if err := u.c.checkParent(u.t, parent.ID); err != nil {

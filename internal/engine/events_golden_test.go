@@ -423,6 +423,11 @@ func eventScenario(t *testing.T, st store.Store, quiet bool) (evs []core.Event, 
 	do("doc.edit", M{"doc": notes, "ops": []M{{"op": "update", "id": words.ID, "content": words.Content}}})
 	do("comment.delete", M{"id": onWords})
 
+	// A chat: its own row travels as a chat's, what is said in it as a
+	// task's comments.
+	chat := do("chat.create", M{"project": "SVA", "agent": "@artist", "message": "Plan the boss fight\nin two parts"})
+	do("task.update", M{"id": chat.Ref, "title": "The boss fight"})
+
 	do("workspace.delete", M{"confirm": "events"})
 
 	for _, typ := range ChangeTypes() {
