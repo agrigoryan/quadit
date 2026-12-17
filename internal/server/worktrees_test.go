@@ -84,10 +84,18 @@ func TestAWorktreeRunGoesThroughTheRoutes(t *testing.T) {
 		}
 		runs := w + "/runner/runs/" + c.Claim.Run.ID
 		const branch = "quadit/SVA-1-draw-the-boss"
-		s.call(t, nil, laptop, "POST", runs+"/accept", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "program_session": id.New(),
+		session := id.New()
+		s.call(t, nil, laptop, "POST", runs+"/accept", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "program_session": session,
 			"place": M{"mode": "worktree", "branch": branch, "base": "main", "base_commit": "1a2b3c4d", "path": "~/.quadit/worktrees/SVA/SVA-1"}}, 200, nil)
 		s.call(t, nil, laptop, "POST", runs+"/end", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "state": "done", "final": "Drawn.",
 			"tree": M{"head": "5e6f7a8b", "ahead": 3, "behind": 1, "dirty": 2, "pushed": false, "merged": false}}, 200, nil)
+
+		// Its run ended, another would start in its own worktree.
+		var starts map[string]any
+		s.call(t, nil, s.personToken(t), "GET", w+"/tasks/SVA-1/run-outlook?agent=@artist", nil, 200, &starts)
+		if starts["outlook"] != "starts" || starts["mode"] != "worktree" {
+			t.Fatalf("the outlook of a run free to start: %v", starts)
+		}
 
 		// The row, to readers of SVA, without its path.
 		list := func(token string) []map[string]any {
@@ -121,6 +129,10 @@ func TestAWorktreeRunGoesThroughTheRoutes(t *testing.T) {
 		if len(folders) != 1 || folders[0].Mode != "worktree" || folders[0].Base != "main" || len(folders[0].Worktrees) != 1 ||
 			folders[0].Worktrees[0].Path != "~/.quadit/worktrees/SVA/SVA-1" || folders[0].Worktrees[0].TaskKey != "SVA-1" || folders[0].Worktrees[0].Ahead != 3 {
 			t.Fatalf("the computer's folders: %+v", folders)
+		}
+		// With the agent's session made there, to resume it by hand.
+		if got := folders[0].Worktrees[0].Sessions; len(got) != 1 || got[0].Session != session || got[0].Program != "claude" || got[0].AgentID == "" {
+			t.Fatalf("the sessions in the worktree: %+v", got)
 		}
 		if folders := s.computers(t, nil, opsOnly)["Computer 0123"].Folders; len(folders) != 0 {
 			t.Fatalf("a token for OPS sees the computer's folders: %+v", folders)

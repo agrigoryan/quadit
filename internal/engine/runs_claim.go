@@ -802,6 +802,9 @@ type WaitsFor struct {
 	Until       int64          `json:"until,omitempty"`
 	Offline     []ComputerSeen `json:"offline,omitempty"`
 	taskProject string
+	// mode is the folder's mode on the computer that would take it, when
+	// one would now (Reason ""): the outlook says where it would start.
+	mode string
 }
 
 // TaskProject is the project of the task Task names, "" for none.
@@ -854,6 +857,9 @@ func waitsFor(offers []offer, run core.Run, l look, st standing, asking bool, no
 			continue
 		}
 		rank, best = r, WaitsFor{Reason: why, Computer: o.runner.Name}
+		if why == "" {
+			best.mode = cmp.Or(o.modes[run.ProjectID], core.FolderInPlace)
+		}
 		if why == core.WaitsAccountHeld {
 			best.Until = o.accounts[l.agent.Program].HeldUntil
 		}
@@ -959,12 +965,15 @@ func (r runReads) offersOf(people []string) (map[string][]offer, error) {
 // waits, with its facts (WaitsFor, the blocking task's key and computer
 // among them, for that task's project's readers alone: TaskProject).
 type Outlook struct {
-	Outlook     string         `json:"outlook"`
-	Task        string         `json:"task,omitempty"`
-	Cause       string         `json:"cause,omitempty"`
-	Computer    string         `json:"computer,omitempty"`
-	Until       int64          `json:"until,omitempty"`
-	Offline     []ComputerSeen `json:"offline,omitempty"`
+	Outlook  string         `json:"outlook"`
+	Task     string         `json:"task,omitempty"`
+	Cause    string         `json:"cause,omitempty"`
+	Computer string         `json:"computer,omitempty"`
+	Until    int64          `json:"until,omitempty"`
+	Offline  []ComputerSeen `json:"offline,omitempty"`
+	// Mode is, when it starts, the mode of the folder it would start in
+	// on that computer: in place, or in the task's own worktree.
+	Mode        string `json:"mode,omitempty"`
 	taskProject string
 }
 
@@ -1075,7 +1084,7 @@ func runOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy str
 	w = waitsFor(byOwner[askedBy], run, look{agent: agent, conv: conv}, st, true, r.at)
 	o := Outlook{Outlook: w.Reason, Task: w.Task, Cause: w.Cause, Computer: w.Computer, Until: w.Until, Offline: w.Offline, taskProject: w.taskProject}
 	if w.Reason == "" {
-		o.Outlook = OutlookStarts
+		o.Outlook, o.Mode = OutlookStarts, w.mode
 	}
 	return o, nil
 }

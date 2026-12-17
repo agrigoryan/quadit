@@ -40,8 +40,13 @@ type computerView struct {
 		Base       string
 		Worktrees  []struct {
 			core.Worktree
-			Path    string
-			TaskKey string `json:"task_key"`
+			Path     string
+			TaskKey  string `json:"task_key"`
+			Sessions []struct {
+				AgentID string `json:"agent_id"`
+				Program string
+				Session string
+			}
 		}
 	}
 	Accounts []struct {

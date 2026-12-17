@@ -198,7 +198,7 @@ func TestARunGoesThroughTheRoutes(t *testing.T) {
 		if last.Body != "The boss is drawn." || last.RunID != run || after.Runs[0].State != "done" || after.Runs[0].Summary != "The boss is drawn." {
 			t.Fatalf("after the run: %+v", after)
 		}
-		if o := outlook(); o["outlook"] != "starts" || o["computer"] != "Computer 0123" {
+		if o := outlook(); o["outlook"] != "starts" || o["computer"] != "Computer 0123" || o["mode"] != "in_place" {
 			t.Fatalf("the outlook with a computer free: %v", o)
 		}
 	})
