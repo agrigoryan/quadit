@@ -704,10 +704,8 @@ func TestStateIsReadAsItIsWhatever(t *testing.T) {
 func TestNothingSaidTakesNoTaskOn(t *testing.T) {
 	accepts := func(r streamReader, lines ...string) bool {
 		for _, l := range lines {
-			for _, ev := range r.Line([]byte(l)) {
-				if ev == programEvent(turnTaken{}) {
-					return true
-				}
+			if slices.Contains(r.Line([]byte(l)), programEvent(turnTaken{})) {
+				return true
 			}
 		}
 		return false
