@@ -11,6 +11,7 @@ import { NavItem, NavSection } from "@/ui/nav-item";
 import { WorkspaceSwitcher } from "@/shell/workspace-switcher";
 import { IconButton } from "@/ui/button";
 import { SidebarProject } from "@/shell/sidebar-project";
+import { SidebarChats } from "@/chats/sidebar-chats";
 
 // What the sidebar lists is the table in shell/destinations.tsx; this file only lays it out.
 
@@ -95,6 +96,8 @@ function SidebarBody({ collapsed }: { collapsed: boolean }) {
         <div className={cx("flex flex-col gap-px", collapsed && "items-center")}>
           <Places group="top" slug={slug} collapsed={collapsed} />
         </div>
+
+        <SidebarChats slug={slug} collapsed={collapsed} />
 
         <NavSection title={t("nav.projects")} collapsed={collapsed}>
           {projects.map((p) => (

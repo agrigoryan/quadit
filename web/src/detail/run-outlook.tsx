@@ -26,7 +26,7 @@ const mentioned = (text: string) => [...text.matchAll(mention)].map((m) => m[2] 
 interface Written {
   /** What is being written. */
   body: string;
-  task: Pick<Task, "assignee_id" | "waiting_on_id">;
+  task: Pick<Task, "assignee_id" | "waiting_on_id" | "kind">;
   /** Whom the comment hands the task to, if anyone. */
   handTo: string | null;
   /** For a reply, the comments of its thread before it, the first one first. */
@@ -49,9 +49,13 @@ interface Written {
  * reply that names someone else, those in the thread who asked me there by
  * mention, by the mentions the server stored where they are known, so that
  * a handle renamed or reused since misleads nothing (a run's reply asks no
- * one). Agents that are suspended are told nothing.
+ * one). Agents that are suspended are told nothing. In a chat, its agent
+ * alone, whatever the text names.
  */
 export function addressedAgents({ body, task, handTo, thread = [], mentionsMe, members, me }: Written): Member[] {
+  // In a chat every person's message is for its agent, whoever it mentions; another agent named there starts nothing.
+  if (task.kind === "chat")
+    return members.filter((m) => m.user_id === task.assignee_id && m.kind === "agent" && !m.suspended_at);
   const byHandle = new Map(members.map((m) => [m.handle, m]));
   const named = mentioned(body).flatMap((handle) => byHandle.get(handle) ?? []);
   const ids = new Set(named.map((m) => m.user_id));

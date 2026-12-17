@@ -11,6 +11,7 @@ import { t } from "@/lib/i18n";
 import type { Dict } from "@/data/store";
 import type { Attachment, Comment, Decision, FeedEvent, Relation, TaskLink } from "@/types/core";
 import { isOpenRun, type Run } from "@/types/runs";
+import type { Handoff, HandoffOutcome } from "@/types/chats";
 import { type Known, knownRows, type StoredRows } from "@/detail/timeline-known";
 import {
   askedPhrase,
@@ -78,7 +79,17 @@ export interface FreshItem {
   agentId: string;
 }
 
-export type TimelineItem = LineItem | CommentItem | RunBlockItem | QuestionItem | FreshItem;
+/** What a chat was told of a task it handed off (handoff.updated): one sentence, the task a link. */
+export interface OutcomeItem {
+  kind: "outcome";
+  id: string;
+  at: number;
+  /** The handed-off task's id. */
+  taskId: string;
+  outcome: HandoffOutcome;
+}
+
+export type TimelineItem = LineItem | CommentItem | RunBlockItem | QuestionItem | FreshItem | OutcomeItem;
 
 /** What a task's timeline is made from. */
 export interface TimelineSources {
@@ -117,7 +128,8 @@ type Card =
   /** `tie` orders runs at one place (one comment asked two agents): by when each was made, then by id. */
   | { kind: "run"; at: number; seq: number; tie: string; item: RunBlockItem }
   | { kind: "question"; at: number; seq: number; decision: Decision }
-  | { kind: "fresh"; at: number; seq: number; actorId: string; agentId: string };
+  | { kind: "fresh"; at: number; seq: number; actorId: string; agentId: string }
+  | { kind: "outcome"; at: number; seq: number; taskId: string; outcome: HandoffOutcome };
 
 /** A step on the way to an item: field changes and files are merged before they are put into words. */
 type Atom =
@@ -127,7 +139,11 @@ type Atom =
   | Card;
 
 const isCard = (atom: Atom): atom is Card =>
-  atom.kind === "comment" || atom.kind === "run" || atom.kind === "question" || atom.kind === "fresh";
+  atom.kind === "comment" ||
+  atom.kind === "run" ||
+  atom.kind === "question" ||
+  atom.kind === "fresh" ||
+  atom.kind === "outcome";
 
 const row = <T>(ev: FeedEvent) => ev.data.row as T | undefined;
 
@@ -187,8 +203,11 @@ function atomsOf(
   switch (ev.type) {
     case "task.created":
       return ev.entity_id === taskId ? line(t("timeline.created")) : [];
+    // A chat's own row changes as a task's does: its title, the archive, the trash.
     case "task.updated":
-    case "task.deleted": {
+    case "task.deleted":
+    case "chat.updated":
+    case "chat.deleted": {
       if (ev.entity_id !== taskId || !ev.data.changes) return [];
       const changes = { ...ev.data.changes };
       // A question already says who it is asked of; do not say it twice.
@@ -249,6 +268,14 @@ function atomsOf(
     }
     case "link.deleted":
       return line(linkRemovedPhrase(known.links[ev.entity_id]), { joins: true, quiet: true });
+    case "handoff.updated": {
+      // Told only when it carries the facts: an outcome cleared silently says nothing.
+      const outcome = ev.data.outcome as HandoffOutcome | undefined;
+      const handoff = row<Handoff>(ev);
+      return outcome?.outcome && handoff
+        ? [{ kind: "outcome", at: ev.at, seq: ev.seq, taskId: handoff.task_id, outcome }]
+        : [];
+    }
     case "conversation.fresh":
       return ev.data.agent_id
         ? [{ kind: "fresh", at: ev.at, seq: ev.seq, actorId: ev.actor_id, agentId: ev.data.agent_id }]
@@ -478,6 +505,16 @@ export function buildTimeline(taskId: string, sources: TimelineSources): Timelin
     }
     if (atom.kind === "fresh") {
       items.push({ kind: "fresh", id: `fresh-${atom.seq}`, at: atom.at, actorId: atom.actorId, agentId: atom.agentId });
+      continue;
+    }
+    if (atom.kind === "outcome") {
+      items.push({
+        kind: "outcome",
+        id: `outcome-${atom.seq}`,
+        at: atom.at,
+        taskId: atom.taskId,
+        outcome: atom.outcome,
+      });
       continue;
     }
     const phrases =

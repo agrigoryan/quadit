@@ -26,7 +26,7 @@ import { showOrHideSidebar, Sidebar } from "@/shell/sidebar";
 import { TopBar } from "@/shell/topbar";
 import { UndoKeys } from "@/shell/undo-keys";
 import { UploadsIndicator } from "@/shell/uploads";
-import { canGoBack, isTaskPath, type Peek, PeekContext, taskPath } from "@/nav/task-link";
+import { canGoBack, chatPath, isTaskPath, type Peek, PeekContext, taskPath } from "@/nav/task-link";
 import { leaveForPage } from "@/nav/task-queue";
 import type { Member } from "@/types/core";
 import { MemberCard } from "@/tasks/member-card";
@@ -42,6 +42,9 @@ const SettingsRoutes = lazy(() => import("@/settings/routes"));
 const InsightRoutes = lazy(() => import("@/insights/routes"));
 const EpicsPage = lazy(() => import("@/insights/plan/epics-page").then((m) => ({ default: m.EpicsPage })));
 const CyclesPage = lazy(() => import("@/insights/plan/cycles-page").then((m) => ({ default: m.CyclesPage })));
+const ChatsPage = lazy(() => import("@/chats/chats-page").then((m) => ({ default: m.ChatsPage })));
+const NewChatPage = lazy(() => import("@/chats/new-chat").then((m) => ({ default: m.NewChatPage })));
+const ChatPage = lazy(() => import("@/chats/chat-page").then((m) => ({ default: m.ChatPage })));
 const ProjectSettingsPage = lazy(() =>
   import("@/settings/projects/project").then((m) => ({ default: m.ProjectSettingsInProject })),
 );
@@ -71,6 +74,8 @@ function Later({ children }: { children: ReactNode }) {
 function linkInView(slug: string, location: Location, pagePath: string): string | undefined {
   const taskKey = matchPath("/:ws/task/:key", location.pathname)?.params.key;
   if (taskKey) return taskPath(slug, taskKey.toUpperCase());
+  const chatKey = matchPath("/:ws/chat/:key", location.pathname)?.params.key;
+  if (chatKey) return chatPath(slug, chatKey.toUpperCase());
   const docId = (matchPath("/:ws/docs/:id", pagePath) ?? matchPath("/:ws/p/:key/docs/:id", pagePath))?.params.id;
   if (docId) return docPath(slug, docId);
   return matchPath("/:ws/p/:key/epics/:id", pagePath)?.pathnameBase;
@@ -269,6 +274,30 @@ export function Shell() {
                     />
                   ))}
                   <Route path="trash" element={<TrashPage />} />
+                  <Route
+                    path="chats"
+                    element={
+                      <Later>
+                        <ChatsPage />
+                      </Later>
+                    }
+                  />
+                  <Route
+                    path="chats/new"
+                    element={
+                      <Later>
+                        <NewChatPage />
+                      </Later>
+                    }
+                  />
+                  <Route
+                    path="chat/:key"
+                    element={
+                      <Later>
+                        <ChatPage />
+                      </Later>
+                    }
+                  />
                   <Route
                     path="task/:key"
                     element={

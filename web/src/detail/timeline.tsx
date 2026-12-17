@@ -39,6 +39,7 @@ import { useAnswerKey } from "@/decisions/answer-key";
 import { useTaskDecisions } from "@/decisions/data";
 import { DecisionBlock } from "@/decisions/decision-block";
 import { Avatar } from "@/ui/avatar";
+import { OutcomeLine } from "@/chats/outcome-line";
 import { Loading } from "@/ui/spinner";
 
 interface LineProps {
@@ -133,6 +134,10 @@ interface Props {
    * that never ends, and under whatever of the task the page already holds (a comment that came live).
    */
   waiting?: boolean;
+  /** Opens at the newest entry even before any run: a chat's. */
+  openAtEnd?: boolean;
+  /** The section's title; "Activity" when not given. */
+  title?: string;
 }
 
 /** "Show earlier activity": reads the page of the task's history before what is shown. */
@@ -156,7 +161,7 @@ function ShowEarlier({ taskId }: { taskId: string }) {
   );
 }
 
-export function Timeline({ task, loading, waiting }: Props) {
+export function Timeline({ task, loading, waiting, openAtEnd, title }: Props) {
   const events = useTaskEvents(task.id);
   const earlier = useEarlierHistory(task.id);
   const comments = useLookup("comments");
@@ -189,11 +194,11 @@ export function Timeline({ task, loading, waiting }: Props) {
   const { said, news } = useTimelineNews(items, ready, useQueuedFor(task.id), events[0]?.seq ?? 0);
   const runIds = useMemo(() => runs.map((run) => run.id), [runs]);
   // A conversation opens at its newest; a task opened at an anchor goes there instead (detail/reveal-hash.ts).
-  const atEnd = runs.length > 0 && !window.location.hash;
+  const atEnd = (openAtEnd || runs.length > 0) && !window.location.hash;
   const { attach, behind, toBottom } = useFollowBottom(ready, news, runIds, useTranscriptShows(), atEnd);
 
   return (
-    <Section title={t("timeline.title")} action={<ShowsMenu />} className="pb-6">
+    <Section title={title ?? t("timeline.title")} action={<ShowsMenu />} className="pb-6">
       {/* There from the first paint, list or not: following hangs on it (follow.ts). */}
       <div ref={attach}>
         {earlier && <ShowEarlier taskId={task.id} />}
@@ -248,6 +253,8 @@ export function Timeline({ task, loading, waiting }: Props) {
                   );
                 case "fresh":
                   return <FreshDivider key={item.id} item={item} />;
+                case "outcome":
+                  return <OutcomeLine key={item.id} taskId={item.taskId} outcome={item.outcome} at={item.at} />;
                 case "question":
                   return (
                     <li key={item.id} className="py-1">

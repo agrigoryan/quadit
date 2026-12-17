@@ -7,6 +7,7 @@
 import { useRef, useState } from "react";
 import { FileText, GitFork, Link2, ListTree, Paperclip } from "lucide-react";
 import { AskQuestion } from "@/decisions/ask-question";
+import { FromTheChat } from "@/chats/chat-tasks";
 import { useCan } from "@/data/access";
 import { useHotkeys } from "@/hooks/hotkeys";
 import { cx } from "@/lib/cx";
@@ -138,6 +139,7 @@ export function TaskBody({ task, status, layout }: Props) {
               page && "lg:sticky lg:top-0 lg:max-h-[calc(100dvh-5.5rem)] lg:overflow-y-auto lg:overscroll-contain",
             )}
           >
+            <FromTheChat task={task} />
             <Properties task={task} side={page} />
             {page && <RunsAside taskId={task.id} />}
           </div>

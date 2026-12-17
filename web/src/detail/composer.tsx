@@ -1,6 +1,6 @@
 // The comment box at the end of the timeline. Files can be attached by
 // button, paste or drop, and the task can be handed to someone in the same
-// send. While what is written addresses an agent, a line says what sending
+// send (not a chat: every message there is for its agent). While what is written addresses an agent, a line says what sending
 // it would do. Its menu starts an agent's conversation on the task afresh
 // (detail/transcript/new-session.tsx). The draft survives closing the
 // panel until it is sent.
@@ -44,12 +44,14 @@ export function Composer({ task }: { task: Task }) {
   const [freshing, setFreshing] = useState<string | null>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
 
+  const chat = task.kind === "chat";
+  const chatAgent = useMember(chat ? task.assignee_id : undefined);
   const { files, uploading } = readyFiles(draft.files);
   const canSend = draft.body.trim() !== "" && !uploading;
 
   function submit() {
     if (!canSend) return;
-    createComment({ on: { task }, body: draft.body.trim(), files, handTo: draft.handTo });
+    createComment({ on: { task }, body: draft.body.trim(), files, handTo: chat ? null : draft.handTo });
     editDraft(task.id, () => EMPTY_DRAFT);
   }
 
@@ -64,8 +66,12 @@ export function Composer({ task }: { task: Task }) {
       <MentionTextarea
         ref={box}
         bare
-        aria-label={t("comment.label")}
-        placeholder={t("comment.placeholder")}
+        aria-label={chat ? t("chats.messageLabel") : t("comment.label")}
+        placeholder={
+          chat
+            ? t("chats.message", { agent: chatAgent ? `@${chatAgent.handle}` : t("common.agent") })
+            : t("comment.placeholder")
+        }
         value={draft.body}
         projectId={task.project_id}
         onChange={(body) => editDraft(task.id, (d) => ({ ...d, body }))}
@@ -84,34 +90,39 @@ export function Composer({ task }: { task: Task }) {
         className="px-3 pb-1.5"
       />
 
-      <RunOutlooks task={task} body={draft.body} handTo={draft.handTo ?? null} className="px-3 pb-1" />
+      <RunOutlooks task={task} body={draft.body} handTo={chat ? null : (draft.handTo ?? null)} className="px-3 pb-1" />
 
       <div className="flex items-center gap-0.5 px-1.5 pb-1.5">
-        <Picker
-          label={t("comment.handTo")}
-          placeholder={t("comment.handTo")}
-          value={draft.handTo ?? NOBODY}
-          items={[
-            {
-              id: NOBODY,
-              label: t("comment.handToNobody"),
-              icon: <CircleSlash className="size-3.5 text-ink-3" aria-hidden />,
-            },
-            ...memberItems(members, me.user_id),
-          ]}
-          onPick={(id) => editDraft(task.id, (d) => ({ ...d, handTo: id === NOBODY ? null : id }))}
-        >
-          <Button variant="ghost" size="sm" className={cx("mr-auto min-w-0 max-md:h-9", handTo && "text-ink")}>
-            {handTo ? <Avatar member={handTo} size="xs" /> : <CornerDownRight className="size-3.5" aria-hidden />}
-            <span className="truncate">
-              {!handTo
-                ? t("comment.handTo")
-                : handTo.user_id === me.user_id
-                  ? t("comment.willWaitOnYou")
-                  : t("comment.willWaitOn", { name: nameOf(handTo) })}
-            </span>
-          </Button>
-        </Picker>
+        {/* A chat's messages are all for its agent: it is handed to no one. */}
+        {chat ? (
+          <span className="mr-auto" />
+        ) : (
+          <Picker
+            label={t("comment.handTo")}
+            placeholder={t("comment.handTo")}
+            value={draft.handTo ?? NOBODY}
+            items={[
+              {
+                id: NOBODY,
+                label: t("comment.handToNobody"),
+                icon: <CircleSlash className="size-3.5 text-ink-3" aria-hidden />,
+              },
+              ...memberItems(members, me.user_id),
+            ]}
+            onPick={(id) => editDraft(task.id, (d) => ({ ...d, handTo: id === NOBODY ? null : id }))}
+          >
+            <Button variant="ghost" size="sm" className={cx("mr-auto min-w-0 max-md:h-9", handTo && "text-ink")}>
+              {handTo ? <Avatar member={handTo} size="xs" /> : <CornerDownRight className="size-3.5" aria-hidden />}
+              <span className="truncate">
+                {!handTo
+                  ? t("comment.handTo")
+                  : handTo.user_id === me.user_id
+                    ? t("comment.willWaitOnYou")
+                    : t("comment.willWaitOn", { name: nameOf(handTo) })}
+              </span>
+            </Button>
+          </Picker>
+        )}
         {fresh.length > 0 && (
           <Menu>
             <MenuTrigger asChild>

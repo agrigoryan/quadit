@@ -86,7 +86,9 @@ const said = (items: TimelineItem[]) =>
           ? `question:${item.decision.id}`
           : item.kind === "fresh"
             ? `fresh:${item.agentId}`
-            : item.phrases.join(", "),
+            : item.kind === "outcome"
+              ? `outcome:${item.outcome.task}:${item.outcome.outcome}`
+              : item.phrases.join(", "),
   );
 
 beforeEach(() => {

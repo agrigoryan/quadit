@@ -3,6 +3,7 @@
 
 import { admin } from "@/i18n/en/admin";
 import { changeWords } from "@/i18n/en/change-words";
+import { chats } from "@/i18n/en/chats";
 import { common } from "@/i18n/en/common";
 import { decisions } from "@/i18n/en/decisions";
 import { detail } from "@/i18n/en/detail";
@@ -19,6 +20,7 @@ export const en = {
   ...tasks,
   ...detail,
   ...transcript,
+  ...chats,
   ...decisions,
   ...pages,
   ...settings,

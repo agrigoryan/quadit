@@ -62,8 +62,12 @@ export function useAgentsFor(projectId: string | undefined): Member[] {
   );
 }
 
-/** What making the task for the agent would do now, in words; nothing while the server has not said. */
-function OutlookLine({ project, agent }: { project: Project; agent: Member }) {
+/**
+ * What making the task for the agent would do now, in words; nothing while
+ * the server has not said. For a chat (`chat`), which runs in the folder's
+ * main checkout whatever its mode, a start is said without the worktree.
+ */
+export function OutlookLine({ project, agent, chat }: { project: Project; agent: Member; chat?: boolean }) {
   const now = useNow();
   // Read again as runs and members change, and on a beat: a computer coming or going is no event.
   const { data } = useLive<Outlook>(`/projects/${project.key}/run-outlook?agent=@${agent.handle}`, {
@@ -75,7 +79,7 @@ function OutlookLine({ project, agent }: { project: Project; agent: Member }) {
     ? ""
     : data.outlook === "task_closed"
       ? t("prompt.outlookClosed", { agent: `@${agent.handle}`, project: project.key })
-      : outlookWords(data, agent, project.key, now);
+      : outlookWords(chat && data.mode === "worktree" ? { ...data, mode: "in_place" } : data, agent, project.key, now);
   if (!words) return null;
   return (
     <p className="flex items-start gap-1.5">
