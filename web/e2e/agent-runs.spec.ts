@@ -228,7 +228,7 @@ test.fixme("a working run's transcript shows live in its block, folded per stret
   ]);
   // A failed call shows without a click; the rest is folded into one line that opens.
   await expect(block.getByText("vet: boss.go:3")).toBeVisible();
-  await block.getByRole("button", { name: "Ran 2 commands and edited a file" }).click();
+  await block.getByRole("button", { name: /^Ran 2 commands and edited a file/ }).click();
   await block.getByRole("button", { name: /boss\.go/ }).click();
   await expect(block.getByLabel("Changes to boss.go").getByText("+hp := 20")).toBeVisible();
 
@@ -254,8 +254,11 @@ test.fixme("a working run's transcript shows live in its block, folded per stret
   await page.getByRole("textbox", { name: "New comment" }).fill(`@${handle} once more`);
   await page.getByRole("button", { name: "Send", exact: true }).click();
   const second = runBlock(page, handle, `${OWNER.name} mentioned it`);
+  // The server made the run before the computer asks for it: a claim asked sooner may find none.
+  await expect(second.getByText("Queued", { exact: true })).toBeVisible();
   const next = await laptop.claim();
   await next.accept();
+  await expect(second.getByText("Working", { exact: true })).toBeVisible();
   await second.getByRole("button", { name: `Stop @${handle}'s run on ${key}` }).click();
   await second.getByRole("button", { name: "Force stop" }).click();
   await page
