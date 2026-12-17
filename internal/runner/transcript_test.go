@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -24,7 +25,7 @@ func TestEachToolsItemCarriesWhatItsKindOfWorkCallsFor(t *testing.T) {
 		toolBegun{ID: "c", Call: toolCall{Tool: "Bash", Class: toolCommand, Command: "go test ./...\n  -run X qd_secret"}},
 		toolEnded{ID: "c", Result: toolResult{Failed: true, Output: long, Exit: &exit}},
 		toolBegun{ID: "e", Call: toolCall{Tool: "Edit", Class: toolEdit, Path: "/home/p/game/src/a.go"}},
-		toolEnded{ID: "e", Result: toolResult{Diff: "@@ -1,2 +1,2 @@\n-old\n+new\n+more\n" + strings.Repeat("+x\n", maxDiffBody)}},
+		toolEnded{ID: "e", Result: diffResult("@@ -1,2 +1,2 @@\n-old\n+new\n+more\n" + strings.Repeat("+x\n", maxDiffBody))},
 		toolBegun{ID: "r", Call: toolCall{Tool: "Read", Class: toolRead, Path: "/etc/hosts"}},
 		toolEnded{ID: "r", Result: toolResult{Output: "the file's text"}},
 		toolBegun{ID: "s", Call: toolCall{Tool: "Grep", Class: toolSearch, Pattern: "func main"}},
@@ -262,7 +263,7 @@ func TestWhatIsSentFitsTheServersBounds(t *testing.T) {
 		textSaid{Text: strings.Repeat("a", maxTextBody-1) + "\x00"},
 		textSaid{Text: "bad \xff byte"},
 		toolBegun{ID: "e", Call: toolCall{Tool: "Edit", Class: toolEdit, Path: "/home/p/game/" + strings.Repeat("&<", maxMetaPath)}},
-		toolEnded{ID: "e", Result: toolResult{Diff: "+a\n", Exit: &huge}},
+		toolEnded{ID: "e", Result: toolResult{Diff: "+a", Added: 1, Exit: &huge}},
 		thought{MS: -5},
 	})
 	items := transcriptOf(tr)
@@ -377,9 +378,32 @@ func TestAnItemsEndChangesNoMetaATakenWriteHolds(t *testing.T) {
 		}
 	}()
 	exit := 1
-	tr.said([]programEvent{toolEnded{ID: "e", Result: toolResult{Diff: "+a\n-b\n", Exit: &exit}}})
+	tr.said([]programEvent{toolEnded{ID: "e", Result: toolResult{Diff: "+a\n-b", Added: 1, Removed: 1, Exit: &exit}}})
 	<-done
 	if m := w.Items[0].Meta; m.Exit != nil || m.Added != nil {
 		t.Fatalf("the taken write's meta changed: %+v", m)
+	}
+}
+
+// diffResult is an edit's result of diff, as a reader makes it.
+func diffResult(diff string) toolResult {
+	d := &diffWriter{}
+	for line := range strings.SplitSeq(strings.TrimSuffix(diff, "\n"), "\n") {
+		d.line(line)
+	}
+	var res toolResult
+	d.told(&res)
+	return res
+}
+
+// An edit's diff is kept only as far as an item carries it, its lines
+// all counted; its input is not held while it runs.
+func TestAnEditsDiffIsKeptAsFarAsSentAndItsLinesAllCounted(t *testing.T) {
+	big := strings.Repeat("new line\n", 1<<20)
+	d := inputDiff("Write", []byte(`{"content":`+strconv.Quote(big)+`}`))
+	var res toolResult
+	d.told(&res)
+	if len(res.Diff) > 2*maxDiffBody || !res.DiffCut || res.Added != 1<<20 || res.Removed != 0 {
+		t.Fatalf("a diff of %d bytes, cut %v, +%d -%d", len(res.Diff), res.DiffCut, res.Added, res.Removed)
 	}
 }

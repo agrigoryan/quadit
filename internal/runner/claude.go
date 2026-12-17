@@ -270,7 +270,9 @@ type claudeCall struct {
 	// background is a subagent put in the background: its call's result
 	// comes at once, and its end with its task's notification.
 	background bool
-	input      json.RawMessage
+	// inputDiff is an edit's change as its input says it, made when it
+	// began: the input itself is not held.
+	inputDiff *diffWriter
 }
 
 // claudeUsage is what Claude Code told of its use so far: the sums of the
@@ -596,7 +598,7 @@ func (r *claudeReader) call(parent string, block claudeBlock) programEvent {
 	}
 	call := claudeCall{name: block.Name, class: c.Class}
 	if c.Class == toolEdit {
-		call.input = block.Input
+		call.inputDiff = inputDiff(block.Name, block.Input)
 	}
 	r.keep(id, call)
 	return toolBegun{ID: id, Parent: parent, Call: c, Timed: true}
@@ -658,20 +660,20 @@ func (r *claudeReader) ended(block claudeBlock, kept json.RawMessage) []programE
 			}
 		}
 	case toolEdit:
-		var diff strings.Builder
+		diff := &diffWriter{}
 		for _, h := range structured.Patch {
-			fmt.Fprintf(&diff, "@@ -%d,%d +%d,%d @@\n", h.OldStart, h.OldLines, h.NewStart, h.NewLines)
+			diff.line(fmt.Sprintf("@@ -%d,%d +%d,%d @@", h.OldStart, h.OldLines, h.NewStart, h.NewLines))
 			for _, line := range h.Lines {
-				diff.WriteString(line + "\n")
+				diff.line(line)
 			}
 		}
-		if diff.Len() == 0 && structured.Type == "create" {
-			diff.WriteString(addedHunk(structured.Content))
+		if diff.empty() && structured.Type == "create" {
+			diff = addedHunk(structured.Content)
 		}
-		if diff.Len() == 0 && !block.IsError {
-			diff.WriteString(inputDiff(call.name, call.input))
+		if diff.empty() && !block.IsError && call.inputDiff != nil {
+			diff = call.inputDiff
 		}
-		res.Diff = strings.TrimSuffix(diff.String(), "\n")
+		diff.told(&res)
 	case toolSearch:
 		res.Found = max(structured.NumFiles, len(structured.Filenames), len(structured.Matches))
 	}
@@ -702,7 +704,7 @@ func resultText(raw json.RawMessage) string {
 // inputDiff is an edit's change as its call's input says it, the lines
 // removed and added without where: what Claude Code's own patch would
 // say, when it gives none (a subagent's edits).
-func inputDiff(tool string, input json.RawMessage) string {
+func inputDiff(tool string, input json.RawMessage) *diffWriter {
 	var in struct {
 		OldString string `json:"old_string"`
 		NewString string `json:"new_string"`
@@ -724,32 +726,65 @@ func inputDiff(tool string, input json.RawMessage) string {
 		OldString string `json:"old_string"`
 		NewString string `json:"new_string"`
 	}{{in.OldString, in.NewString}}, in.Edits...)
-	var b strings.Builder
+	d := &diffWriter{}
 	for _, e := range edits {
 		for _, pair := range []struct{ mark, text string }{{"-", e.OldString}, {"+", e.NewString}} {
 			if pair.text == "" {
 				continue
 			}
 			for line := range strings.SplitSeq(strings.TrimSuffix(pair.text, "\n"), "\n") {
-				b.WriteString(pair.mark + line + "\n")
+				d.line(pair.mark + line)
 			}
 		}
 	}
-	return b.String()
+	return d
 }
 
 // addedHunk is a new file's text as a diff's hunk: every line added.
-func addedHunk(text string) string {
+func addedHunk(text string) *diffWriter {
+	d := &diffWriter{}
 	if text == "" {
-		return ""
+		return d
 	}
-	lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
-	var b strings.Builder
-	fmt.Fprintf(&b, "@@ -0,0 +1,%d @@\n", len(lines))
-	for _, line := range lines {
-		b.WriteString("+" + line + "\n")
+	text = strings.TrimSuffix(text, "\n")
+	d.line(fmt.Sprintf("@@ -0,0 +1,%d @@", strings.Count(text, "\n")+1))
+	for line := range strings.SplitSeq(text, "\n") {
+		d.line("+" + line)
 	}
-	return b.String()
+	return d
+}
+
+// diffWriter makes an edit's diff line by line, counting the lines it
+// adds and removes, and keeping at most twice what an item carries of it
+// (the rest counted, not kept): the transcript masks it, then cuts it.
+type diffWriter struct {
+	b              strings.Builder
+	added, removed int
+	cut            bool
+}
+
+func (d *diffWriter) line(s string) {
+	switch {
+	case strings.HasPrefix(s, "+"):
+		d.added++
+	case strings.HasPrefix(s, "-"):
+		d.removed++
+	}
+	if d.cut || d.b.Len()+len(s)+1 > 2*maxDiffBody {
+		d.cut = true
+		return
+	}
+	if d.b.Len() > 0 {
+		d.b.WriteByte('\n')
+	}
+	d.b.WriteString(s)
+}
+
+func (d *diffWriter) empty() bool { return d.b.Len() == 0 && !d.cut }
+
+// told puts the diff in a tool's result.
+func (d *diffWriter) told(res *toolResult) {
+	res.Diff, res.Added, res.Removed, res.DiffCut = d.b.String(), d.added, d.removed, d.cut
 }
 
 // counted counts a message's usage once (its blocks each carry it again),

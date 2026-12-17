@@ -385,9 +385,10 @@ func (t *transcript) toolResult(item *RunItem, class toolClass, res toolResult) 
 	}
 	switch {
 	case class == toolEdit && res.Diff != "":
-		added, removed := diffLines(res.Diff)
+		added, removed := res.Added, res.Removed
 		meta.Added, meta.Removed = &added, &removed
 		item.Body, meta.Cut = cutHead(t.text(res.Diff), maxDiffBody)
+		meta.Cut = meta.Cut || res.DiffCut
 	case class == toolRead || class == toolEdit:
 	case class == toolSearch:
 		if res.Found > 0 {
@@ -690,19 +691,6 @@ func mergeMeta(a, b *Meta) *Meta {
 		m.Exit = b.Exit
 	}
 	return &m
-}
-
-// diffLines counts the lines a diff's hunks add and remove.
-func diffLines(diff string) (added, removed int) {
-	for line := range strings.SplitSeq(diff, "\n") {
-		switch {
-		case strings.HasPrefix(line, "+"):
-			added++
-		case strings.HasPrefix(line, "-"):
-			removed++
-		}
-	}
-	return added, removed
 }
 
 // firstLine is the first line of s that holds anything.

@@ -205,9 +205,12 @@ type toolResult struct {
 	Output string
 	Exit   *int // a command's exit status, when told
 	// Diff is an edit's change as a unified diff's hunks ("@@ … @@" and
-	// the lines after), without file headers.
-	Diff  string
-	Found int // a search's results, when told
+	// the lines after), without file headers: its start, DiffCut when
+	// there was more. Added and Removed count its lines, all of them.
+	Diff           string
+	DiffCut        bool
+	Added, Removed int
+	Found          int // a search's results, when told
 }
 
 // outcome is how an attempt ended, decided once the program exited: from
