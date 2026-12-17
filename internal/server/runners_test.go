@@ -43,9 +43,10 @@ type computerView struct {
 			Path     string
 			TaskKey  string `json:"task_key"`
 			Sessions []struct {
-				AgentID string `json:"agent_id"`
-				Program string
-				Session string
+				AgentID    string `json:"agent_id"`
+				Program    string
+				Session    string
+				Generation int
 			}
 		}
 	}

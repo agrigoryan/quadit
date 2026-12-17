@@ -788,7 +788,8 @@ func RunnerOnline(seenAt, now int64) bool {
 // or "" when a computer can take it at its next call (which one does is
 // the claim's: whichever calls first); blocked, the key of the task that
 // blocks its task, why it does (Cause, one of core.BlockedCauses) and for
-// not_merged the computer whose worktree or run of it is waited for; the
+// a closed one the computer whose worktree or run of it is waited for (its
+// name, and its id in ComputerID); the
 // computer closest to taking it, until when its account is held
 // (account_held), and, offline, each of the person's computers that would
 // take it were it online, with when it was last seen. The blocking task's
@@ -799,6 +800,7 @@ type WaitsFor struct {
 	Task        string         `json:"task,omitempty"`
 	Cause       string         `json:"cause,omitempty"`
 	Computer    string         `json:"computer,omitempty"`
+	ComputerID  string         `json:"computer_id,omitempty"`
 	Until       int64          `json:"until,omitempty"`
 	Offline     []ComputerSeen `json:"offline,omitempty"`
 	taskProject string
@@ -816,7 +818,7 @@ func (st standing) waitsOn(run core.Run) WaitsFor {
 	w := WaitsFor{Reason: st.why(run)}
 	if w.Reason == core.WaitsBlocked {
 		b := st.blocks[run.TaskID]
-		w.Task, w.Cause, w.Computer, w.taskProject = b.key, b.cause, b.computer, b.projectID
+		w.Task, w.Cause, w.Computer, w.ComputerID, w.taskProject = b.key, b.cause, b.computer, b.computerID, b.projectID
 	}
 	return w
 }
@@ -965,12 +967,14 @@ func (r runReads) offersOf(people []string) (map[string][]offer, error) {
 // waits, with its facts (WaitsFor, the blocking task's key and computer
 // among them, for that task's project's readers alone: TaskProject).
 type Outlook struct {
-	Outlook  string         `json:"outlook"`
-	Task     string         `json:"task,omitempty"`
-	Cause    string         `json:"cause,omitempty"`
-	Computer string         `json:"computer,omitempty"`
-	Until    int64          `json:"until,omitempty"`
-	Offline  []ComputerSeen `json:"offline,omitempty"`
+	Outlook  string `json:"outlook"`
+	Task     string `json:"task,omitempty"`
+	Cause    string `json:"cause,omitempty"`
+	Computer string `json:"computer,omitempty"`
+	// ComputerID is, blocked, the id of the computer Computer names.
+	ComputerID string         `json:"computer_id,omitempty"`
+	Until      int64          `json:"until,omitempty"`
+	Offline    []ComputerSeen `json:"offline,omitempty"`
 	// Mode is, when it starts, the mode of the folder it would start in
 	// on that computer: in place, or in the task's own worktree.
 	Mode        string `json:"mode,omitempty"`
@@ -1072,7 +1076,7 @@ func runOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy str
 	case v.reason != "":
 		return Outlook{Outlook: v.reason, Until: v.lifts}, nil
 	case w.Reason == core.WaitsBlocked:
-		return Outlook{Outlook: w.Reason, Task: w.Task, Cause: w.Cause, Computer: w.Computer, taskProject: w.taskProject}, nil
+		return Outlook{Outlook: w.Reason, Task: w.Task, Cause: w.Cause, Computer: w.Computer, ComputerID: w.ComputerID, taskProject: w.taskProject}, nil
 	case v.open:
 		return Outlook{Outlook: OutlookQueued}, nil
 	}
@@ -1082,7 +1086,7 @@ func runOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy str
 	}
 	// What would be written asks, by the time it is sent.
 	w = waitsFor(byOwner[askedBy], run, look{agent: agent, conv: conv}, st, true, r.at)
-	o := Outlook{Outlook: w.Reason, Task: w.Task, Cause: w.Cause, Computer: w.Computer, Until: w.Until, Offline: w.Offline, taskProject: w.taskProject}
+	o := Outlook{Outlook: w.Reason, Task: w.Task, Cause: w.Cause, Computer: w.Computer, ComputerID: w.ComputerID, Until: w.Until, Offline: w.Offline, taskProject: w.taskProject}
 	if w.Reason == "" {
 		o.Outlook, o.Mode = OutlookStarts, w.mode
 	}

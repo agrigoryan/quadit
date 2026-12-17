@@ -35364,6 +35364,7 @@ the week's plan
        "sessions": [
         {
          "agent_id": "<@artist>",
+         "generation": 0,
          "program": "claude",
          "session": "<id #451>"
         }
@@ -35401,6 +35402,7 @@ the week's plan
        "sessions": [
         {
          "agent_id": "<@ops>",
+         "generation": 0,
          "program": "claude",
          "session": "<id #452>"
         }

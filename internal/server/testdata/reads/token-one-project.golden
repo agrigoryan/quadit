@@ -24648,6 +24648,7 @@ the week's plan
        "sessions": [
         {
          "agent_id": "<@artist>",
+         "generation": 0,
          "program": "claude",
          "session": "<id #451>"
         }

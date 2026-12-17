@@ -369,15 +369,15 @@ func TestABlockerWaitsUntilItsWorkIsKnown(t *testing.T) {
 		waits(core.BlockedOpen)
 		// The agent closes its task as it works, before it is accepted.
 		w.do(mia, "task.update", M{"id": "SVA-1", "status": "done"})
-		waits(core.BlockedNotMerged)
+		waits(core.BlockedWorking)
 		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(laptop, c), id.New(), false,
 			&engine.AcceptPlace{Mode: core.FolderWorktree, Branch: "quadit/SVA-1-engine", Path: "~/w/SVA-1"}); err != nil {
 			t.Fatal(err)
 		}
-		waits(core.BlockedNotMerged)
+		waits(core.BlockedWorking)
 		// Its end tells nothing of the worktree: not known is not 0 ahead.
 		w.finish2(laptop, c, "Done.")
-		waits(core.BlockedNotMerged)
+		waits(core.BlockedNotKnown)
 		if trees := w.worktreesOf("SVA-1"); len(trees) != 1 || trees[0].Known() || trees[0].Ahead != 0 {
 			t.Fatalf("the blocker's worktree: %+v", trees)
 		}
@@ -386,6 +386,47 @@ func TestABlockerWaitsUntilItsWorkIsKnown(t *testing.T) {
 			t.Fatal(err)
 		}
 		waits("")
+	})
+}
+
+// TestARunTakesAKeptWorktreeAsItIs (E4): why a closed task's worktree was
+// kept no longer holds once a run takes it: its accept and its end clear
+// it, for the next sweep to say again.
+func TestARunTakesAKeptWorktreeAsItIs(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		mia := w.person("mia")
+		w.do(mia, "task.create", M{"project": "SVA", "title": "Engine"})
+		laptop := w.computer(mia, "SVA")
+		w.worktrees(laptop, "SVA")
+		w.tree(laptop, "SVA-1", 1, false, false)
+		kept := func(reason string) {
+			t.Helper()
+			if _, err := w.db().Update(w.ctx(), "worktrees", map[string]any{"kept": reason}, store.Eq("task_id", w.task("SVA-1").ID)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		keeps := func(want string) {
+			t.Helper()
+			if trees := w.worktreesOf("SVA-1"); len(trees) != 1 || trees[0].Kept != want {
+				t.Fatalf("the worktree: %+v, want kept %q", trees, want)
+			}
+		}
+		kept(core.KeptNotPushed)
+		w.do(mia, "task.update", M{"id": "SVA-1", "assignee": w.agent("coder")})
+		c := w.claim(laptop)
+		place := &engine.AcceptPlace{Mode: core.FolderWorktree, Branch: "quadit/SVA-1", Base: "main", BaseCommit: "1a2b3c4d", Path: "~/w/SVA-1"}
+		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(laptop, c), id.New(), false, place); err != nil {
+			t.Fatal(err)
+		}
+		keeps("")
+		kept(core.KeptInUse)
+		if err := w.e.EndRun(w.ctx(), w.ws.ID, report(laptop, c), engine.RunEnd{State: core.RunDone, Final: "Done.", Tree: &engine.RunTree{Ahead: 1}}); err != nil {
+			t.Fatal(err)
+		}
+		keeps("")
 	})
 }
 

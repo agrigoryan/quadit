@@ -239,7 +239,7 @@ func (who *viewer) runsWaiting(ctx context.Context) (map[string]engine.WaitsFor,
 func (who *viewer) seenWaits(waits map[string]engine.WaitsFor) map[string]engine.WaitsFor {
 	for runID, w := range waits {
 		if w.Reason == core.WaitsBlocked && !who.canProject(w.TaskProject()) {
-			w.Task, w.Computer = "", ""
+			w.Task, w.Computer, w.ComputerID = "", "", ""
 			waits[runID] = w
 		}
 	}

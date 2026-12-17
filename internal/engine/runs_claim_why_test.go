@@ -104,7 +104,7 @@ func TestWhyARunWaits(t *testing.T) {
 		until    bool
 		computer *int
 		// cause is why a task blocks it (blocked: open when not said), and
-		// blockedOn the computer named for not_merged, by its place.
+		// blockedOn the computer named (and its id) for a closed one, by its place.
 		cause     string
 		blockedOn *int
 	}{
@@ -190,7 +190,7 @@ func TestWhyARunWaits(t *testing.T) {
 			if _, err := w.db().Update(w.ctx(), "worktrees", map[string]any{"told_at": nil}, store.Eq("task_id", w.task("SVA-2").ID)); err != nil {
 				w.t.Fatal(err)
 			}
-		}, want: core.WaitsBlocked, cause: core.BlockedNotMerged, blockedOn: new(0)},
+		}, want: core.WaitsBlocked, cause: core.BlockedNotKnown, blockedOn: new(0)},
 		{name: "a task that blocks it is done, a run of it at work", before: func(w *world, s *waitScene) {
 			r := s.add(w, "SVA")
 			w.worktrees(r, "SVA")
@@ -198,7 +198,7 @@ func TestWhyARunWaits(t *testing.T) {
 			w.do(s.mia, "task.update", M{"id": "SVA-2", "assignee": "@coder"})
 			w.claim(r)
 			w.do(s.mia, "task.update", M{"id": "SVA-2", "status": "done"})
-		}, want: core.WaitsBlocked, cause: core.BlockedNotMerged, blockedOn: new(0)},
+		}, want: core.WaitsBlocked, cause: core.BlockedWorking, blockedOn: new(0)},
 		{name: "blocks in a circle keep none of its tasks", before: func(w *world, s *waitScene) {
 			s.add(w, "SVA")
 			w.do(s.mia, "relation.add", M{"task": "SVA-2", "type": "blocks", "other": "SVA-1"})
@@ -335,11 +335,11 @@ func TestWhyARunWaits(t *testing.T) {
 					t.Fatalf("a run waiting for %q names the task %q of the project %q", got.Reason, got.Task, got.TaskProject())
 				}
 				if got.Reason == core.WaitsBlocked {
-					var on string
+					var on, onID string
 					if tc.blockedOn != nil {
-						on = s.computers[*tc.blockedOn].Name
+						on, onID = s.computers[*tc.blockedOn].Name, s.computers[*tc.blockedOn].ID
 					}
-					if want := cmp.Or(tc.cause, core.BlockedOpen); got.Cause != want || got.Computer != on {
+					if want := cmp.Or(tc.cause, core.BlockedOpen); got.Cause != want || got.Computer != on || got.ComputerID != onID {
 						t.Fatalf("blocked: %+v; want cause %s on %q", got, want, on)
 					}
 				}

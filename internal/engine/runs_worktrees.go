@@ -334,7 +334,8 @@ func (c *cx) acceptPlace(run core.Run, place *AcceptPlace, p *patch) (string, er
 	if !there || w.Branch != place.Branch || w.RemovedAt != 0 {
 		forgetHeld(&w)
 	}
-	w.Branch, w.ProjectID, w.Path, w.Base, w.BaseCommit, w.ToldAt, w.RemovedAt = place.Branch, run.ProjectID, place.Path, place.Base, place.BaseCommit, 0, 0
+	// A run takes it: why it was kept, once its task was closed, no longer holds.
+	w.Branch, w.ProjectID, w.Path, w.Base, w.BaseCommit, w.Kept, w.ToldAt, w.RemovedAt = place.Branch, run.ProjectID, place.Path, place.Base, place.BaseCommit, "", 0, 0
 	return place.Mode, c.saveWorktree(was, w, there, t)
 }
 
@@ -476,7 +477,9 @@ func (c *cx) endTree(run core.Run, tree *RunTree) error {
 			return err
 		}
 	}
-	w.Head, w.Ahead, w.Behind, w.Dirty, w.Pushed, w.Merged, w.ToldAt, w.RemovedAt = tree.Head, tree.Ahead, tree.Behind, tree.Dirty, tree.Pushed, tree.Merged, c.at, 0
+	// Why it was kept is the sweep's, of a closed task: a run's end holds
+	// what it holds now, and the next sweep says again why it is kept.
+	w.Head, w.Ahead, w.Behind, w.Dirty, w.Pushed, w.Merged, w.Kept, w.ToldAt, w.RemovedAt = tree.Head, tree.Ahead, tree.Behind, tree.Dirty, tree.Pushed, tree.Merged, "", c.at, 0
 	if err := c.saveWorktree(was, w, true, t); err != nil {
 		return err
 	}

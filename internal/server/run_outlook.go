@@ -40,7 +40,7 @@ func (s *Server) handleRunOutlook(x *c) error {
 	// The task that blocks this one, and the computer its work is waited
 	// on, are named only to its project's readers.
 	if o.Outlook == core.WaitsBlocked && !x.canProject(o.TaskProject()) {
-		o.Task, o.Computer = "", ""
+		o.Task, o.Computer, o.ComputerID = "", "", ""
 	}
 	return x.ok(o)
 }

@@ -63,17 +63,20 @@ const (
 )
 
 // Why a task that blocks a run's task keeps it waiting (WaitsFor.Cause):
-// it is open; or it is closed and its work may not be in its base yet (a
-// run of it is open, or a computer's worktree of it holds commits not in
-// its base, or has not told what it holds since a run took it).
+// it is open; or it is closed and its work may not be in its base yet: a
+// run of it is at work (working), a computer's worktree of it holds commits
+// not in its base (not_merged), or has not told what it holds since a run
+// took it (not_known).
 const (
 	BlockedOpen      = "open"
+	BlockedWorking   = "working"
 	BlockedNotMerged = "not_merged"
+	BlockedNotKnown  = "not_known"
 )
 
 // BlockedCauses are every cause of a blocked wait: the web app has words
 // for each (cmd/webtypes writes them out for it).
-var BlockedCauses = []string{BlockedOpen, BlockedNotMerged}
+var BlockedCauses = []string{BlockedOpen, BlockedWorking, BlockedNotMerged, BlockedNotKnown}
 
 // RunStates are every state a run can be in; RunReasons every reason a run
 // did not start or failed; WaitsReasons every reason a requested run waits,

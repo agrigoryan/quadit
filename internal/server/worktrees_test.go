@@ -43,7 +43,10 @@ func TestAWorktreeRunGoesThroughTheRoutes(t *testing.T) {
 		if c := s.claimRun(t, laptop, 0); c != nil {
 			t.Fatalf("a blocked run was claimed: %s", c.seen())
 		}
-		type wait struct{ Reason, Task, Cause, Computer string }
+		type wait struct {
+			Reason, Task, Cause, Computer string
+			ComputerID                    string `json:"computer_id"`
+		}
 		waits := func(token, key string) map[string]wait {
 			var detail struct {
 				WaitsFor map[string]wait `json:"waits_for"`
@@ -112,7 +115,8 @@ func TestAWorktreeRunGoesThroughTheRoutes(t *testing.T) {
 		}
 		var run struct {
 			Runs []struct {
-				Place *core.RunPlace
+				Place      *core.RunPlace
+				Generation int
 			}
 		}
 		s.call(t, nil, svaOnly, "GET", w+"/list/runs", nil, 200, &run)
@@ -131,8 +135,22 @@ func TestAWorktreeRunGoesThroughTheRoutes(t *testing.T) {
 			t.Fatalf("the computer's folders: %+v", folders)
 		}
 		// With the agent's session made there, to resume it by hand.
-		if got := folders[0].Worktrees[0].Sessions; len(got) != 1 || got[0].Session != session || got[0].Program != "claude" || got[0].AgentID == "" {
-			t.Fatalf("the sessions in the worktree: %+v", got)
+		if got := folders[0].Worktrees[0].Sessions; len(got) != 1 || got[0].Session != session || got[0].Program != "claude" || got[0].AgentID == "" ||
+			got[0].Generation != run.Runs[0].Generation {
+			t.Fatalf("the sessions in the worktree: %+v, the run's generation %d", got, run.Runs[0].Generation)
+		}
+		// Not to the computer itself: its registration's answer has none.
+		var registered struct{ Runner computerView }
+		s.call(t, nil, laptop, "PUT", w+"/runner", registration("0123456789abcdef"), 200, &registered)
+		for _, f := range registered.Runner.Folders {
+			for _, tree := range f.Worktrees {
+				if len(tree.Sessions) != 0 {
+					t.Fatalf("a computer's registration is told the sessions: %+v", tree.Sessions)
+				}
+			}
+		}
+		if len(registered.Runner.Folders) == 0 || len(registered.Runner.Folders[0].Worktrees) != 1 {
+			t.Fatalf("the registration's answer: %+v", registered.Runner.Folders)
 		}
 		if folders := s.computers(t, nil, opsOnly)["Computer 0123"].Folders; len(folders) != 0 {
 			t.Fatalf("a token for OPS sees the computer's folders: %+v", folders)
@@ -145,7 +163,8 @@ func TestAWorktreeRunGoesThroughTheRoutes(t *testing.T) {
 		s.change(t, s.owner, "", "task.update", M{"id": "SVA-1", "status": "done"})
 		s.change(t, s.owner, "", "relation.add", M{"task": "SVA-1", "type": "blocks", "other": "OPS-2"})
 		s.change(t, s.owner, "", "task.update", M{"id": "OPS-2", "assignee": "@artist"})
-		waitsFor(s.personToken(t), "OPS-2", wait{Reason: "blocked", Task: "SVA-1", Cause: "not_merged", Computer: "Computer 0123"})
+		laptopID := s.computers(t, s.owner, "")["Computer 0123"].ID
+		waitsFor(s.personToken(t), "OPS-2", wait{Reason: "blocked", Task: "SVA-1", Cause: "not_merged", Computer: "Computer 0123", ComputerID: laptopID})
 		waitsFor(opsOnly, "OPS-2", wait{Reason: "blocked", Cause: "not_merged"})
 		task := c.Claim.Task.ID
 		if rows[0]["task_id"] != task {
