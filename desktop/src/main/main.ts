@@ -182,11 +182,12 @@ function start() {
     stillHere: (page) => page.stillHere(),
     usedSince: (page, since) => used.since(page.contents, since),
     now: () => Date.now(),
-    pickFolder: async (page, project) => {
+    pickFolder: async (page, project, how) => {
       const win = page.contents.isDestroyed() ? null : BrowserWindow.fromWebContents(page.contents);
       if (!win) return null;
       const picked = await dialog.showOpenDialog(win, {
         title: `The folder agents work in for ${project}`,
+        message: `The folder agents work in for ${project}: ${how}`,
         buttonLabel: "Choose",
         properties: ["openDirectory", "createDirectory"],
       });

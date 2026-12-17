@@ -41,13 +41,20 @@
 //     the setup, or removing its server from the app, takes it back.
 //   - Each folder is chosen in the system's folder dialog, never named by
 //     the page; the quadit command holds it to its rules. A page names only
-//     a folder's mode and base, and a task's worktree to remove by the
-//     task's key, each held to its form (shared/bridge.ts); a folder whose
-//     mode changes is the one the command already has. Its refusal of a
-//     folder or of a worktree's removal, and what such a removal would
-//     lose, are the only sentences of the command's own a page is given
-//     (its tokens blanked), and only a page of the workspace the computer
-//     is set up for.
+//     a folder's mode and base (said in the folder dialog's own words), and
+//     a task's worktree to remove by the task's id, each held to its form
+//     (shared/bridge.ts). A folder whose mode or base changes is the one
+//     the command already has, still the folder it was (else refused:
+//     moved), and only once the person agreed in the app's own question,
+//     which says what the change lets agents do. A worktree that holds work
+//     found nowhere else is removed all the same only once the person
+//     agreed in the app's own question, which says what is lost in the
+//     command's own words, got by the app itself (the removal tried first
+//     without --discard), never a page's. The command's refusal of a
+//     folder or of a worktree's removal, what such a removal would lose,
+//     and what a removal did, are the only sentences of the command's own
+//     a page is given (its tokens blanked), and only a page of the
+//     workspace the computer is set up for.
 //   - A page is told the computer in a shape made for it (ComputerView):
 //     labels, states, counts, fixed reasons (ComputerFailure,
 //     ComputerTrouble). No local path, log line or other text of the
@@ -61,9 +68,16 @@
 //     dialog is shown over the asking page's window, and not without it.
 
 import { type Runner, setupKey } from "@/main/runner";
-import type { ComputerDetail, Done, RunnerCli } from "@/main/runner-cli";
+import { type ComputerDetail, type Done, type RunnerCli, WORKTREE_HOLDS } from "@/main/runner-cli";
 import type { Settings } from "@/main/settings";
-import type { ComputerAnswer, ComputerFailure, ComputerRequest, ComputerStatus, ComputerView } from "@/shared/bridge";
+import type {
+  ComputerAnswer,
+  ComputerFailure,
+  ComputerRequest,
+  ComputerStatus,
+  ComputerView,
+  FolderMode,
+} from "@/shared/bridge";
 
 /** The app's own question, in a dialog over the asking page's window: whether the person agrees. */
 export interface Question {
@@ -86,8 +100,12 @@ export interface ComputerParts<Page> {
   usedSince(page: Page, since: number): boolean;
   /** The time, in milliseconds. */
   now(): number;
-  /** The system's folder dialog over `page`'s window, for the folder of `project` (its key); null when cancelled, or when it has no window. */
-  pickFolder(page: Page, project: string): Promise<string | null>;
+  /**
+   * The system's folder dialog over `page`'s window, for the folder of
+   * `project` (its key), saying `how` agents will work in it; null when
+   * cancelled, or when it has no window.
+   */
+  pickFolder(page: Page, project: string, how: string): Promise<string | null>;
   /** Shows the runner's log in the system's file manager. */
   showLog(): void;
   /** This computer's host name: the name it gets on a server when it is set up. */
@@ -198,7 +216,7 @@ export class Computer<Page> {
     const meant = detail.setup.computer.id;
     switch (request.kind) {
       case "pickFolder": {
-        const folder = await this.parts.pickFolder(page, request.project);
+        const folder = await this.parts.pickFolder(page, request.project, howWords(request.mode, request.base));
         if (folder === null) break;
         if (!this.parts.stillHere(page)) return failed("refused");
         const done = await cli.add(meant, request.project, folder, { mode: request.mode, base: request.base });
@@ -217,21 +235,63 @@ export class Computer<Page> {
         // The folder it has, as the quadit command said it a moment ago: tied again as it is, in the mode asked.
         const folder = detail.folders.find((f) => f.project_id === request.project_id);
         if (!folder) return failed("failed");
-        const done = await cli.add(meant, folder.project, folder.path, { mode: request.mode, base: request.base });
+        // Moved or replaced since it was chosen: chosen again in the folder dialog, never tied again as it is now.
+        if (!folder.tied) return failed("moved");
+        const agreed = await this.question(server, page, {
+          message: "Change how agents work in this folder?",
+          detail:
+            `${checked(server.origin, detail.setup.workspace.slug)}
+
+` +
+            `Project:
+${folder.project}
+
+Folder:
+${folder.label}
+
+` +
+            `${howWords(request.mode, request.base)}.
+
+${MODE_WORDS[request.mode]}
+
+` +
+            "A session does not resume across modes: each task's next run starts a new one.",
+          agree: "Change",
+        });
+        if (!agreed || !this.parts.stillHere(page)) return failed("refused");
+        // By the project's id: a key the folder was tied with may name another project since.
+        const done = await cli.add(meant, folder.project_id, folder.path, { mode: request.mode, base: request.base });
         if (done.ok) break;
         if (done.code !== 1) return failed("failed");
         if (!(await this.stillMeant(meant))) return failed("not_this_setup");
         return failed("folder", done.words);
       }
       case "removeWorktree": {
-        const done = await cli.removeWorktree(meant, request.task, { discard: request.discard === true });
-        if (done.ok) break;
-        if (done.code !== 1) return failed("failed");
+        // Always first without --discard: what it holds is the command's to say, never the page's.
+        const done = await cli.removeWorktree(meant, request.task_id);
+        if (done.ok) return { ...(await this.answer(server, workspace)), ...(done.words ? { said: done.words } : {}) };
         if (!(await this.stillMeant(meant))) return failed("not_this_setup");
-        // The command's own words: what removing it all the same loses, or why it was not removed.
-        return done.words.startsWith(HOLDS)
-          ? failed("worktree_holds", lostWords(done.words))
-          : failed("worktree", done.words);
+        if (done.code !== WORKTREE_HOLDS) return done.code === 1 ? failed("worktree", done.words) : failed("failed");
+        const lost = lostWords(done.words);
+        if (request.discard !== true) return failed("worktree_holds", lost);
+        // Removed all the same only once the person agreed, in the app's own question, to lose what the command said.
+        const agreed = await this.question(server, page, {
+          message: "Remove this worktree and the work in it?",
+          detail:
+            `${checked(server.origin, detail.setup.workspace.slug)}
+
+` +
+            `It holds work found nowhere else, and it is lost:
+${lost}
+
+This cannot be undone.`,
+          agree: "Remove",
+        });
+        if (!agreed || !this.parts.stillHere(page)) return failed("refused");
+        const gone = await cli.removeWorktree(meant, request.task_id, { discard: true });
+        if (gone.ok) return { ...(await this.answer(server, workspace)), ...(gone.words ? { said: gone.words } : {}) };
+        if (!(await this.stillMeant(meant))) return failed("not_this_setup");
+        return gone.code === 1 ? failed("worktree", gone.words) : failed("failed");
       }
       case "turnOn": {
         const key = setupKey(detail.setup);
@@ -420,16 +480,31 @@ export function viewOf(detail: ComputerDetail): ComputerView {
 
 /**
  * How `quadit runner worktree remove` begins its refusal of a worktree that
- * holds work found nowhere else (internal/runner, ErrWorktreeHolds): it
- * has no exit code of its own.
+ * holds work found nowhere else (internal/runner, ErrWorktreeHolds). The
+ * refusal is known by its exit code (WORKTREE_HOLDS); its words are only
+ * shown.
  */
 const HOLDS = "it holds what exists nowhere else: ";
 
-/** What such a refusal says is lost, without its first words and the command it suggests (the page offers it as a button). */
+/** What such a refusal says is lost, without its first words and the command it suggests (the page and the app offer it as a button). */
 export function lostWords(words: string): string {
-  const said = words.slice(HOLDS.length);
+  const said = words.startsWith(HOLDS) ? words.slice(HOLDS.length) : words;
   const suggested = said.indexOf(" quadit runner worktree remove ");
   return (suggested >= 0 ? said.slice(0, suggested) : said).trim();
+}
+
+/** What each mode lets agents do, as the app's question says it. */
+const MODE_WORDS: Record<FolderMode, string> = {
+  worktree: "Each task gets its own worktree and branch beside the folder; the folder itself is not changed.",
+  in_place: "Agents will work in the folder itself, on the files you work on, one run at a time.",
+};
+
+/** How agents work in a folder, in the app's own words: its mode and base, as checked (shared/bridge.ts). */
+function howWords(mode: FolderMode | undefined, base: string | undefined): string {
+  if (mode === "in_place") return "In the folder itself";
+  if (mode === "worktree")
+    return `Each task in its own worktree, made from ${base ?? "the default branch (origin's, or the checkout's own when there is no remote)"}`;
+  return base ? `Decided by the folder; worktrees made from ${base}` : "Decided by the folder";
 }
 
 /** What every question says of what it allows. */

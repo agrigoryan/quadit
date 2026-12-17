@@ -43,6 +43,8 @@ function setUp(setup: ComputerDetail["setup"] = null) {
   /** The computer each command was held to. */
   const guards: string[] = [];
   const questions: Question[] = [];
+  /** What each folder dialog said of how agents will work in the folder. */
+  const hows: string[] = [];
   /** When each page's window was last used (a click, a key), and the time now. */
   const used = new Map<string, number>();
   let time = 1;
@@ -55,6 +57,7 @@ function setUp(setup: ComputerDetail["setup"] = null) {
     forget: { ok: true } as Done,
     remove: { ok: true } as Done,
     removeWorktree: { ok: true } as Done,
+    discard: { ok: true } as Done,
     join: { ok: true } as Done,
     /** What a probe waits for before it answers. */
     probing: Promise.resolve(),
@@ -88,7 +91,7 @@ function setUp(setup: ComputerDetail["setup"] = null) {
       removeWorktree: async (computer, task, options) => {
         guards.push(computer);
         did.push(`worktree remove ${task}${options?.discard ? " --discard" : ""}`);
-        return answers.removeWorktree;
+        return options?.discard ? answers.discard : answers.removeWorktree;
       },
       remove: async (computer, project) => {
         guards.push(computer);
@@ -124,8 +127,9 @@ function setUp(setup: ComputerDetail["setup"] = null) {
       await answers.answering;
       return answers.agree;
     },
-    pickFolder: async (page, project) => {
+    pickFolder: async (page, project, how) => {
       did.push(`dialog on ${page} for ${project}`);
+      hows.push(how);
       await answers.choosing;
       did.push("chosen");
       return answers.folder;
@@ -141,6 +145,7 @@ function setUp(setup: ComputerDetail["setup"] = null) {
     did,
     guards,
     questions,
+    hows,
     answers,
     settings: () => settings,
     setStatus: (next: ComputerDetail | Error) => (status = next),
@@ -486,7 +491,7 @@ describe("Computer, what it does for its own page", () => {
     expect(made.did.filter((step) => step.startsWith("add"))).toHaveLength(3);
   });
 
-  it("ties a chosen folder in the mode and from the base the page asked", async () => {
+  it("ties a chosen folder in the mode and from the base the page asked, the folder dialog saying so", async () => {
     const made = setUp(setupFor(A.origin, "acme", "Acme"));
     await made.computer.handle(A, "page", {
       kind: "pickFolder",
@@ -500,13 +505,44 @@ describe("Computer, what it does for its own page", () => {
       "chosen",
       "add SVA /Users/ann/game --mode worktree --base=main",
     ]);
+    await made.computer.handle(A, "page", {
+      kind: "pickFolder",
+      workspace: "id-acme",
+      project: "SVA",
+      mode: "in_place",
+    });
+    await made.computer.handle(A, "page", { kind: "pickFolder", workspace: "id-acme", project: "SVA" });
+    expect(made.hows).toEqual([
+      "Each task in its own worktree, made from main",
+      "In the folder itself",
+      "Decided by the folder",
+    ]);
   });
 
-  it("ties the folder a project has here again in another mode, never one the page names, and gives the refusal", async () => {
+  const MP = "01a2810d-c6ec-7128-b27a-79ae36ec563d";
+  const TASK = "01a2810d-c6f6-72d9-bd88-81493c8deb5c";
+
+  it("changes a folder's mode only once the person agrees in the app's question, by the project's id; cancel changes nothing", async () => {
     const made = setUp(setupFor(A.origin, "acme", "Acme"));
-    const setMode = { kind: "setMode", workspace: "id-acme", project_id: "p1", mode: "in_place" } as const;
+    made.setStatus(
+      detail(setupFor(A.origin, "acme", "Acme"), {
+        folders: [{ project_id: MP, project: "SVA", path: "/Users/ann/game", label: "~/game", tied: true }],
+      }),
+    );
+    const setMode = { kind: "setMode", workspace: "id-acme", project_id: MP, mode: "in_place" } as const;
+    made.answers.agree = false;
+    expect(await made.computer.handle(A, "page", setMode)).toEqual({ ok: false, failure: "refused" });
+    expect(made.did).toEqual(["asked on page"]);
+    const asked = made.questions[0];
+    expect(asked?.agree).toBe("Change");
+    expect(asked?.detail).toContain("Server:\nhttps://a.example\n\nWorkspace:\nacme");
+    expect(asked?.detail).toContain("Project:\nSVA\n\nFolder:\n~/game");
+    expect(asked?.detail).toContain("Agents will work in the folder itself, on the files you work on");
+    expect(asked?.detail).toContain("A session does not resume across modes");
+    made.answers.agree = true;
+    made.use("page");
     expect(await made.computer.handle(A, "page", setMode)).toMatchObject({ ok: true });
-    expect(made.did).toEqual(["add SVA /Users/ann/game --mode in_place"]);
+    expect(made.did.at(-1)).toBe(`add ${MP} /Users/ann/game --mode in_place`);
     expect(made.guards).toEqual(["r1"]);
     made.answers.add = { ok: false, code: 1, words: "~/game cannot work in worktrees: it is in no git repository" };
     expect(await made.computer.handle(A, "page", { ...setMode, mode: "worktree" })).toEqual({
@@ -514,48 +550,122 @@ describe("Computer, what it does for its own page", () => {
       failure: "folder",
       words: "~/game cannot work in worktrees: it is in no git repository",
     });
-    // A project with no folder here: nothing is tied.
-    expect(await made.computer.handle(A, "page", { ...setMode, project_id: "p9" })).toEqual({
+    // A project with no folder here: nothing is asked or tied.
+    const before = made.did.length;
+    expect(await made.computer.handle(A, "page", { ...setMode, project_id: TASK })).toEqual({
       ok: false,
       failure: "failed",
     });
-    expect(made.did).toHaveLength(2);
+    expect(made.did).toHaveLength(before);
   });
 
-  it("removes a task's worktree; one that holds work found nowhere else, only with discard, saying first what is lost", async () => {
+  it("refuses to change a folder that is no longer the one it was, asking nothing", async () => {
     const made = setUp(setupFor(A.origin, "acme", "Acme"));
-    const remove = { kind: "removeWorktree", workspace: "id-acme", task: "SVA-12" } as const;
-    expect(await made.computer.handle(A, "page", remove)).toMatchObject({ ok: true });
+    made.setStatus(
+      detail(setupFor(A.origin, "acme", "Acme"), {
+        folders: [{ project_id: MP, project: "SVA", path: "/Users/ann/game", label: "~/game", tied: false }],
+      }),
+    );
+    expect(
+      await made.computer.handle(A, "page", {
+        kind: "setMode",
+        workspace: "id-acme",
+        project_id: MP,
+        mode: "in_place",
+      }),
+    ).toEqual({ ok: false, failure: "moved" });
+    expect(made.did).toEqual([]);
+    expect(made.questions).toEqual([]);
+  });
+
+  const HOLDS_WORDS =
+    "it holds what exists nowhere else: the worktree of SVA-12 is 2 files not committed. quadit runner worktree remove SVA-12 --discard removes it all the same";
+
+  it("removes a task's worktree by its id, and says what the command did", async () => {
+    const made = setUp(setupFor(A.origin, "acme", "Acme"));
+    made.answers.removeWorktree = {
+      ok: true,
+      words: "removed the worktree of SVA-12 and its branch quadit/SVA-12-boss",
+    };
+    const remove = { kind: "removeWorktree", workspace: "id-acme", task_id: TASK } as const;
+    expect(await made.computer.handle(A, "page", remove)).toMatchObject({
+      ok: true,
+      said: "removed the worktree of SVA-12 and its branch quadit/SVA-12-boss",
+    });
+    expect(made.did).toEqual([`worktree remove ${TASK}`]);
+    expect(made.guards).toEqual(["r1"]);
+    // Refused for another reason (exit 1): its words, never a discard.
     made.answers.removeWorktree = {
       ok: false,
       code: 1,
-      words:
-        "it holds what exists nowhere else: the worktree of SVA-12 is 2 files not committed. quadit runner worktree remove SVA-12 --discard removes it all the same",
+      words: "a run works in the worktree of SVA-12 now: nothing was removed",
     };
+    expect(await made.computer.handle(A, "page", { ...remove, discard: true })).toEqual({
+      ok: false,
+      failure: "worktree",
+      words: "a run works in the worktree of SVA-12 now: nothing was removed",
+    });
+    expect(made.did.filter((d) => d.endsWith("--discard"))).toEqual([]);
+    expect(made.questions).toEqual([]);
+  });
+
+  it("one that holds work found nowhere else (exit 3): says what is lost; discard asked directly runs nothing until the app's question agrees", async () => {
+    const made = setUp(setupFor(A.origin, "acme", "Acme"));
+    made.answers.removeWorktree = { ok: false, code: 3, words: HOLDS_WORDS };
+    const remove = { kind: "removeWorktree", workspace: "id-acme", task_id: TASK } as const;
     expect(await made.computer.handle(A, "page", remove)).toEqual({
       ok: false,
       failure: "worktree_holds",
       words: "the worktree of SVA-12 is 2 files not committed.",
     });
-    made.answers.removeWorktree = {
+    expect(made.questions).toEqual([]);
+    // A page asking for the discard straight away: the app asks; Cancel runs nothing more.
+    made.answers.agree = false;
+    expect(await made.computer.handle(A, "page", { ...remove, discard: true })).toEqual({
       ok: false,
-      code: 1,
-      words: "a run works in the worktree of SVA-12 now: nothing was removed",
-    };
-    expect(await made.computer.handle(A, "page", remove)).toEqual({
-      ok: false,
-      failure: "worktree",
-      words: "a run works in the worktree of SVA-12 now: nothing was removed",
+      failure: "refused",
     });
-    made.answers.removeWorktree = { ok: true };
-    await made.computer.handle(A, "page", { ...remove, discard: true });
-    expect(made.did).toEqual([
-      "worktree remove SVA-12",
-      "worktree remove SVA-12",
-      "worktree remove SVA-12",
-      "worktree remove SVA-12 --discard",
+    expect(made.did).toEqual([`worktree remove ${TASK}`, `worktree remove ${TASK}`, "asked on page"]);
+    expect(made.questions[0]).toEqual({
+      message: "Remove this worktree and the work in it?",
+      detail:
+        "Server:\nhttps://a.example\n\nWorkspace:\nacme\n\nIt holds work found nowhere else, and it is lost:\nthe worktree of SVA-12 is 2 files not committed.\n\nThis cannot be undone.",
+      agree: "Remove",
+    });
+    // Agreed: removed all the same, and what it did is said.
+    made.answers.agree = true;
+    made.use("page");
+    made.answers.discard = {
+      ok: true,
+      words: "removing the worktree of SVA-12 at ~/game, and with it: 2 files not committed",
+    };
+    expect(await made.computer.handle(A, "page", { ...remove, discard: true })).toMatchObject({
+      ok: true,
+      said: "removing the worktree of SVA-12 at ~/game, and with it: 2 files not committed",
+    });
+    expect(made.did.slice(3)).toEqual([
+      `worktree remove ${TASK}`,
+      "asked on page",
+      `worktree remove ${TASK} --discard`,
     ]);
-    expect(new Set(made.guards)).toEqual(new Set(["r1"]));
+  });
+
+  it("removes nothing once the asking page is gone while the app asks", async () => {
+    const made = setUp(setupFor(A.origin, "acme", "Acme"));
+    made.answers.removeWorktree = { ok: false, code: 3, words: HOLDS_WORDS };
+    let answer = () => {};
+    made.answers.answering = new Promise<void>((done) => (answer = done));
+    const asked = made.computer.handle(A, "page", {
+      kind: "removeWorktree",
+      workspace: "id-acme",
+      task_id: TASK,
+      discard: true,
+    });
+    await new Promise((done) => setTimeout(done, 0));
+    made.leave("page");
+    answer();
+    expect(await asked).toEqual({ ok: false, failure: "refused" });
+    expect(made.did.filter((d) => d.endsWith("--discard"))).toEqual([]);
   });
 
   it("removes nothing of a page of another workspace", async () => {
@@ -564,7 +674,7 @@ describe("Computer, what it does for its own page", () => {
       await made.computer.handle(A, "page", {
         kind: "removeWorktree",
         workspace: "id-acme",
-        task: "SVA-12",
+        task_id: TASK,
         discard: true,
       }),
     ).toEqual({ ok: false, failure: "not_this_setup" });

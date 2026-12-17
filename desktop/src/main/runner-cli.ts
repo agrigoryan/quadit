@@ -66,7 +66,10 @@ export type RunToEnd = (
  * exit code (null: it was ended, or never ran) and what it said. What it
  * said stays in the app (main/computer.ts words it for a page).
  */
-export type Done = { ok: true } | { ok: false; code: number | null; words: string };
+export type Done = { ok: true; words?: string } | { ok: false; code: number | null; words: string };
+
+/** How `quadit runner worktree remove` exits when it refuses a worktree that holds work found nowhere else. */
+export const WORKTREE_HOLDS = 3;
 
 /** How `quadit runner serve` ended: what its exit code says ("served": another runner serves this computer; "unusable": it was run wrongly, and would be again). */
 export type ServeEnd = "stopped" | "served" | "removed" | "unusable" | "failed";
@@ -90,7 +93,7 @@ export interface FolderPlace {
 
 /** The forms of what reaches a command's arguments (the bridge holds a page's request to the same: shared/bridge.ts, COMPUTER_FIELDS). */
 const PROJECT_KEY = COMPUTER_FIELDS.project;
-const TASK_KEY = COMPUTER_FIELDS.task;
+const ID = COMPUTER_FIELDS.id;
 const BASE_BRANCH = COMPUTER_FIELDS.base;
 
 /** The longest a command is waited for: status asks each agent program for its version and sign-in. */
@@ -140,7 +143,7 @@ export class RunnerCli {
   }
 
   /**
-   * Ties `folder` (an absolute path) to the project `project` (its key):
+   * Ties `folder` (an absolute path) to the project `project` (its key, or its id):
    * `quadit runner add`, which checks the folder by its rules; with `mode`
    * (worktree or in place; absent, the command decides by the folder) and
    * `base` (the branch worktrees are made from; one argument, so no parser
@@ -149,7 +152,8 @@ export class RunnerCli {
    * form.
    */
   add(computer: string, project: string, folder: string, place: FolderPlace = {}): Promise<Done> {
-    if (!PROJECT_KEY.test(project) || !isAbsolute(folder)) throw new Error("not a project's key and a folder");
+    if (!(PROJECT_KEY.test(project) || ID.test(project)) || !isAbsolute(folder))
+      throw new Error("not a project's key and a folder");
     const { mode, base } = place;
     if (mode !== undefined && mode !== "worktree" && mode !== "in_place") throw new Error("not a folder's mode");
     if (base !== undefined && !BASE_BRANCH.test(base)) throw new Error("not a branch's name");
@@ -165,15 +169,17 @@ export class RunnerCli {
   }
 
   /**
-   * Removes the worktree of the task `task` (its key) here and its branch:
+   * Removes the worktree of the task `task` (its id) here and its branch:
    * `quadit runner worktree remove`, which refuses one that holds work
-   * found nowhere else unless `discard` (`--discard`, which says first
-   * what is lost); as the computer `computer` only. Throws, running
-   * nothing, for a key not of its form.
+   * found nowhere else (exit WORKTREE_HOLDS, saying what) unless `discard`
+   * (`--discard`, which says first what is lost); as the computer
+   * `computer` only. Done, its words are what it said it did (what went
+   * with it, whether its branch stays). Throws, running nothing, for an id
+   * not of its form.
    */
   removeWorktree(computer: string, task: string, { discard = false } = {}): Promise<Done> {
-    if (!TASK_KEY.test(task)) throw new Error("not a task's key");
-    return this.change(guarded(computer, ["worktree", "remove", task, ...(discard ? ["--discard"] : [])]));
+    if (!ID.test(task)) throw new Error("not a task's id");
+    return this.change(guarded(computer, ["worktree", "remove", task, ...(discard ? ["--discard"] : [])]), "", true);
   }
 
   /** No folder for the project `project` (its id or key) any more: `quadit runner remove`, as the computer `computer` only. */
@@ -226,11 +232,11 @@ export class RunnerCli {
     return "failed";
   }
 
-  private async change(args: string[], input = ""): Promise<Done> {
+  /** Runs a command that changes this computer; `telling`, what it printed is kept when it is done too. */
+  private async change(args: string[], input = "", telling = false): Promise<Done> {
     const ran = await this.run(args, input);
-    return ran.code === 0
-      ? { ok: true }
-      : { ok: false, code: ran.code, words: said(ran, `quadit ${args.slice(0, 2).join(" ")} failed`) };
+    if (ran.code === 0) return telling && ran.stdout.trim() ? { ok: true, words: ran.stdout.trim() } : { ok: true };
+    return { ok: false, code: ran.code, words: said(ran, `quadit ${args.slice(0, 2).join(" ")} failed`) };
   }
 
   /** Runs a command to its end; what it printed has every token-shaped string blanked before anything reads it. */

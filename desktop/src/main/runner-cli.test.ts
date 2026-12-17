@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FakeChild } from "@/main/child-process.fake";
-import { type Ran, RunnerCli, runToEnd } from "@/main/runner-cli";
+import { type Ran, RunnerCli, runToEnd, WORKTREE_HOLDS } from "@/main/runner-cli";
 
 const TOKEN = "qd_4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9c";
 
@@ -137,31 +137,38 @@ describe("RunnerCli", () => {
     ]);
   });
 
-  it("removes a task's worktree, with --discard only when asked, as the computer the app means", async () => {
-    const { cli, ran } = cliAnswering();
-    expect(await cli.removeWorktree("r1", "SVA-12")).toEqual({ ok: true });
-    await cli.removeWorktree("r1", "SVA-12", { discard: true });
+  const TASK = "01a2810d-c6f6-72d9-bd88-81493c8deb5c";
+
+  it("removes a task's worktree by its id, with --discard only when asked, and gives what it said it did", async () => {
+    const { cli, ran } = cliAnswering({ stdout: "removed the worktree of SVA-12 and its branch quadit/SVA-12-x\n" });
+    expect(await cli.removeWorktree("r1", TASK)).toEqual({
+      ok: true,
+      words: "removed the worktree of SVA-12 and its branch quadit/SVA-12-x",
+    });
+    await cli.removeWorktree("r1", TASK, { discard: true });
     expect(ran.map((run) => run.args)).toEqual([
-      ["runner", "--computer", "r1", "worktree", "remove", "SVA-12"],
-      ["runner", "--computer", "r1", "worktree", "remove", "SVA-12", "--discard"],
+      ["runner", "--computer", "r1", "worktree", "remove", TASK],
+      ["runner", "--computer", "r1", "worktree", "remove", TASK, "--discard"],
     ]);
   });
 
-  it("gives the command's own words when it keeps a worktree that holds work found nowhere else", async () => {
+  it("gives the exit code and the command's own words when it keeps a worktree that holds work found nowhere else", async () => {
     const said =
       "it holds what exists nowhere else: the worktree of SVA-12 is 2 files not committed. quadit runner worktree remove SVA-12 --discard removes it all the same";
-    const { cli } = cliAnswering({
-      code: 1,
-      stderr: `${said}
-`,
-    });
-    expect(await cli.removeWorktree("r1", "SVA-12")).toEqual({ ok: false, code: 1, words: said });
+    const { cli } = cliAnswering({ code: WORKTREE_HOLDS, stderr: `${said}\n` });
+    expect(await cli.removeWorktree("r1", TASK)).toEqual({ ok: false, code: 3, words: said });
   });
 
-  it("runs nothing for a task's key, folder, mode or base not of its form", () => {
+  it("ties a folder again by its project's id", async () => {
     const { cli, ran } = cliAnswering();
-    for (const key of ["--discard", "SVA-12 --discard", "sva-12", "SVA-0", "SVA-12\nx", "../SVA-12"])
-      expect(() => cli.removeWorktree("r1", key)).toThrow();
+    await cli.add("r1", TASK, "/Users/ann/game", { mode: "in_place" });
+    expect(ran[0]?.args.slice(3)).toEqual(["add", TASK, "/Users/ann/game", "--mode", "in_place"]);
+  });
+
+  it("runs nothing for a task's id, folder, mode or base not of its form", () => {
+    const { cli, ran } = cliAnswering();
+    for (const task of ["--discard", `${TASK} --discard`, "SVA-12", TASK.toUpperCase(), `${TASK}\nx`, "../x"])
+      expect(() => cli.removeWorktree("r1", task)).toThrow();
     expect(() => cli.add("r1", "--force", "/Users/ann/game")).toThrow();
     expect(() => cli.add("r1", "SVA", "game")).toThrow();
     expect(() => cli.add("r1", "SVA", "/Users/ann/game", { mode: "bare" as "worktree" })).toThrow();

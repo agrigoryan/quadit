@@ -204,15 +204,15 @@ describe("computerRequestOf", () => {
       project_id: C,
       mode: "in_place",
     });
-    expect(computerRequestOf({ kind: "removeWorktree", workspace: W, task: "SVA-12" })).toEqual({
+    expect(computerRequestOf({ kind: "removeWorktree", workspace: W, task_id: C, task: "SVA-12" })).toEqual({
       kind: "removeWorktree",
       workspace: W,
-      task: "SVA-12",
+      task_id: C,
     });
-    expect(computerRequestOf({ kind: "removeWorktree", workspace: W, task: "SVA-12", discard: true })).toEqual({
+    expect(computerRequestOf({ kind: "removeWorktree", workspace: W, task_id: C, discard: true })).toEqual({
       kind: "removeWorktree",
       workspace: W,
-      task: "SVA-12",
+      task_id: C,
       discard: true,
     });
     // A slug may start with a dash, as the server allows: the quadit command gets it as one argument.
@@ -246,11 +246,11 @@ describe("computerRequestOf", () => {
       { kind: "setMode", workspace: W, project_id: C },
       { kind: "setMode", workspace: W, project_id: "SVA", mode: "worktree" },
       { kind: "setMode", workspace: W, project_id: C, mode: "in_place", base: "main" },
-      { kind: "removeWorktree", workspace: W, task: "--discard" },
-      { kind: "removeWorktree", workspace: W, task: "sva-12" },
-      { kind: "removeWorktree", workspace: W, task: "SVA-12 --discard" },
-      { kind: "removeWorktree", workspace: W, task: "SVA" },
-      { kind: "removeWorktree", workspace: W, task: "SVA-12", discard: "yes" },
+      { kind: "removeWorktree", workspace: W, task: "SVA-12" }, // a key, not the task's id
+      { kind: "removeWorktree", workspace: W, task_id: "--discard" },
+      { kind: "removeWorktree", workspace: W, task_id: "SVA-12" },
+      { kind: "removeWorktree", workspace: W, task_id: `${C} --discard` },
+      { kind: "removeWorktree", workspace: W, task_id: C, discard: "yes" },
       { ...setUp, slug: "Acme" },
       { ...setUp, slug: "a" },
       { ...setUp, slug: "acme\n--force" },

@@ -190,14 +190,21 @@ export type ComputerRequest =
    */
   | { kind: "pickFolder"; workspace: string; project: string; mode?: FolderMode; base?: string }
   | { kind: "removeFolder"; workspace: string; project_id: string }
-  /** Ties the folder the project (its id) has here again, in `mode` (and from `base`): its sessions do not resume across modes. */
+  /**
+   * Ties the folder the project (its id) has here again, in `mode` (and
+   * from `base`), once the person agreed in the app's own question: its
+   * sessions do not resume across modes. A folder no longer the one it was
+   * is refused (moved).
+   */
   | { kind: "setMode"; workspace: string; project_id: string; mode: FolderMode; base?: string }
   /**
-   * Removes the worktree of the task `task` (its key) here; refused when it
-   * holds work found nowhere else (worktree_holds, with what would be lost),
-   * unless `discard`.
+   * Removes the worktree of the task `task_id` (its id) here; refused when
+   * it holds work found nowhere else (worktree_holds, with what would be
+   * lost), unless `discard`: then the app finds out itself what would be
+   * lost, and removes it all the same only once the person agreed in its
+   * own question.
    */
-  | { kind: "removeWorktree"; workspace: string; task: string; discard?: boolean }
+  | { kind: "removeWorktree"; workspace: string; task_id: string; discard?: boolean }
   | { kind: "turnOn"; workspace: string }
   | { kind: "turnOff"; workspace: string }
   /** Removes this computer from its server and from here; with `local`, from here only (the server cannot be reached). */
@@ -218,6 +225,8 @@ export type ComputerRequest =
  *   - folder: the quadit command refused the chosen folder, and `words`
  *     say why in its own sentence (its tokens blanked);
  *   - old_removed: the setup it had was removed, and the new one failed;
+ *   - moved: the project's folder here is no longer the one it was (moved
+ *     or replaced): it is chosen again, not changed;
  *   - worktree: the quadit command did not remove a task's worktree, and
  *     `words` say why in its own sentence (a run works in it, it is not as
  *     Quadit made it);
@@ -235,6 +244,7 @@ export type ComputerFailure =
   | "not_this_setup"
   | "folder"
   | "old_removed"
+  | "moved"
   | "worktree"
   | "worktree_holds"
   | "failed";
@@ -245,10 +255,12 @@ export type ComputerFailure =
  * is what it said last); or not done, and why. `seq` numbers when the app
  * began to read the status it gives: a page keeps the answer with the
  * highest, and drops one older than what it shows (a slow probe begun
- * before a change, answering after it).
+ * before a change, answering after it). `said` is, for a worktree's
+ * removal, what the quadit command said it did (what went with it, whether
+ * its branch stays), its tokens blanked.
  */
 export type ComputerAnswer =
-  | { ok: true; status: ComputerStatus; kept: boolean; seq: number }
+  | { ok: true; status: ComputerStatus; kept: boolean; seq: number; said?: string }
   | { ok: false; failure: ComputerFailure; words?: string };
 
 export interface QuaditDesktop {
@@ -507,8 +519,6 @@ export const COMPUTER_FIELDS = {
   project: /^[A-Z][A-Z0-9]{1,9}$/,
   /** A computer's token, as the server makes it (auth.NewAPIToken). */
   token: /^qd_[A-Za-z0-9_-]{8}_[A-Za-z0-9_-]{40}$/,
-  /** A task's key: its project's key, a dash, its number. */
-  task: /^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$/,
   /**
    * A base branch: at most 200 of letters, digits and . _ / -, starting
    * with a letter or digit; none of git's forbidden runs (.., //, a
@@ -606,10 +616,12 @@ export function computerRequestOf(raw: unknown): ComputerRequest | null {
           base,
         });
       }
-      case "removeWorktree":
+      case "removeWorktree": {
+        const task_id = shaped(fields.task_id, COMPUTER_FIELDS.id);
         return flag(fields.discard)
-          ? { kind: "removeWorktree", workspace, task: shaped(fields.task, COMPUTER_FIELDS.task), discard: true }
-          : { kind: "removeWorktree", workspace, task: shaped(fields.task, COMPUTER_FIELDS.task) };
+          ? { kind: "removeWorktree", workspace, task_id, discard: true }
+          : { kind: "removeWorktree", workspace, task_id };
+      }
       default:
         throw refused;
     }
