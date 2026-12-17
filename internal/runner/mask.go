@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // secretWords are what a variable's name holds when its value is a
@@ -141,3 +143,35 @@ func unescaped(s string) string {
 	}
 	return b.String()
 }
+
+// heldBack is a text still being said without its end when that end may
+// be the first letters of a secret: shown when what follows says it is
+// not one, masked when it is. An end of fewer than heldMost letters is
+// taken for one only where a word begins (the s of "tests" is not).
+func heldBack(s string, secrets ...string) string {
+	for changed := true; changed; {
+		changed = false
+		for _, secret := range secrets {
+			for k := min(len(secret)-1, len(s)); k > 0; k-- {
+				if strings.HasSuffix(s, secret[:k]) && (k >= heldMost || !wordGoesOn(s[:len(s)-k])) {
+					s, changed = s[:len(s)-k], true
+					break
+				}
+			}
+		}
+	}
+	return s
+}
+
+// heldMost is how long an end must be to be held back inside a word.
+const heldMost = 6
+
+// wordGoesOn is whether s ends in a letter or a digit: what follows it
+// is the same word's.
+func wordGoesOn(s string) bool {
+	r, _ := utf8.DecodeLastRuneInString(s)
+	return s != "" && (unicode.IsLetter(r) || unicode.IsDigit(r))
+}
+
+// unfinished is a masked text still being said, as heldBack shows it.
+func (r *run) unfinished(text string) string { return heldBack(text, r.secrets...) }

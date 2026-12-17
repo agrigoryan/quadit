@@ -114,6 +114,8 @@ func (codex) Command(spec runSpec) []string {
 	return append(append([]string{"exec"}, flags...), "-")
 }
 
+func (codex) Env() []string { return nil }
+
 func (codex) Reader(spec runSpec) streamReader { return &codexReader{spec: spec} }
 
 func (codex) SignedIn() []string { return []string{"login", "status"} }

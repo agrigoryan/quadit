@@ -122,8 +122,9 @@ func readFixtures(t *testing.T, p agentProgram) {
 	now := time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC)
 	files, _ := filepath.Glob(filepath.Join("testdata", "programs", p.Name()+"-*.jsonl"))
 	recorded := map[string][]string{
-		"claude": {"recorded-tools", "recorded-subagent", "recorded-background-subagent", "recorded-compaction", "recorded-lost", "recorded-stop"},
-		"codex":  {"recorded-text", "recorded-commands", "recorded-files", "recorded-subagent", "recorded-stop", "recorded-bad-model", "recorded-lost"},
+		"claude": {"recorded-tools", "recorded-subagent", "recorded-background-subagent", "recorded-compaction", "recorded-lost", "recorded-stop",
+			"recorded-partial", "recorded-partial-tools", "recorded-partial-subagent", "recorded-plan", "recorded-stop-int"},
+		"codex": {"recorded-text", "recorded-commands", "recorded-files", "recorded-subagent", "recorded-stop", "recorded-bad-model", "recorded-lost"},
 	}
 	for _, want := range append([]string{"fresh", "resume", "lost", "limit", "signedout", "error", "real-fresh", "real-resume", "real-lost", "real-tools"}, recorded[p.Name()]...) {
 		if !slices.Contains(files, filepath.Join("testdata", "programs", p.Name()+"-"+want+".jsonl")) {
@@ -144,7 +145,7 @@ func readFixtures(t *testing.T, p agentProgram) {
 			}
 			clock := func() time.Time { return now }
 			reader := p.Reader(runSpec{Folder: folder, Now: clock})
-			tr := newTranscript(1, func(s string) string { return s }, clock)
+			tr := newTranscript(1, func(s string) string { return s }, func(s string) string { return s }, clock)
 			tr.workIn(folder, true)
 			var session string
 			accepted := false
@@ -335,9 +336,9 @@ func TestTheCommandsAreArgumentLists(t *testing.T) {
 		spec runSpec
 		want string
 	}{
-		{claudeCode{}, runSpec{Session: session, Title: "SVA-12"}, "-p --output-format stream-json --verbose --session-id " + session + " --name SVA-12 --permission-mode bypassPermissions --disallowedTools AskUserQuestion"},
-		{claudeCode{}, runSpec{Resume: session}, "-p --output-format stream-json --verbose --resume " + session + " --permission-mode bypassPermissions --disallowedTools AskUserQuestion"},
-		{claudeCode{}, runSpec{Resume: session, Model: "opus", Effort: "high"}, "-p --output-format stream-json --verbose --resume " + session +
+		{claudeCode{}, runSpec{Session: session, Title: "SVA-12"}, "-p --output-format stream-json --verbose --include-partial-messages --session-id " + session + " --name SVA-12 --permission-mode bypassPermissions --disallowedTools AskUserQuestion"},
+		{claudeCode{}, runSpec{Resume: session}, "-p --output-format stream-json --verbose --include-partial-messages --resume " + session + " --permission-mode bypassPermissions --disallowedTools AskUserQuestion"},
+		{claudeCode{}, runSpec{Resume: session, Model: "opus", Effort: "high"}, "-p --output-format stream-json --verbose --include-partial-messages --resume " + session +
 			" --model opus --effort high --permission-mode bypassPermissions --disallowedTools AskUserQuestion"},
 		{codex{}, runSpec{}, "exec --json --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check -"},
 		{codex{}, runSpec{Resume: session}, "exec resume --json --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check " + session + " -"},

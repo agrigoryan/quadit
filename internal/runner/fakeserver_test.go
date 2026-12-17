@@ -560,7 +560,7 @@ func (f *fakeServer) Items(_ context.Context, run, claim string, w ItemsWrite) (
 	}
 	for _, it := range w.Items {
 		switch {
-		case it.Ordinal < 1 || it.Ordinal > 10_000_000 || !slices.Contains([]string{ItemText, ItemTool, ItemSubagent, ItemThinking, ItemNotice}, it.Kind) ||
+		case it.Ordinal < 1 || it.Ordinal > 10_000_000 || !slices.Contains([]string{ItemText, ItemTool, ItemSubagent, ItemThinking, ItemNotice, ItemPlan}, it.Kind) ||
 			!slices.Contains([]string{ItemRunning, ItemOK, ItemFailed}, it.State):
 			return ItemsTaken{}, answered(400, "", fmt.Sprintf("item %d is not of the form", it.Ordinal))
 		case it.Parent != 0 && (!subagents[it.Parent] || it.Parent >= it.Ordinal):

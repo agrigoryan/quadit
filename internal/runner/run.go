@@ -110,7 +110,7 @@ func (s *serving) reserve(c *Claim, asked instant) (*run, bool) {
 		return nil, false
 	}
 	r := &run{s: s, c: c, key: key, stopAsked: make(chan struct{}), forceAsked: make(chan struct{}), lost: make(chan struct{}), wake: make(chan struct{}, 1), done: make(chan struct{})}
-	r.transcript = newTranscript(c.NextOrdinal, r.masked, s.clock.Now)
+	r.transcript = newTranscript(c.NextOrdinal, r.masked, r.unfinished, s.clock.Now)
 	r.claimAsked, r.leaseFrom, r.lease = asked, asked, leaseOr(c.Run.LeaseMS)
 	old, same := s.workOn(r)
 	if same {

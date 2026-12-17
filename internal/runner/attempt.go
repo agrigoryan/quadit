@@ -75,7 +75,7 @@ func (r *run) attempt(ctx context.Context, spec runSpec, prompt string, n int) (
 	}
 	defer pipes.close()
 	cmd.Dir = r.folder.Path
-	cmd.Env = programEnv(s.env, s.cfg.Quadit, &runVars{URL: r.setup.Server, Workspace: r.setup.Workspace.ID, Token: r.c.Token, Run: r.c.Run.ID})
+	cmd.Env = append(programEnv(s.env, s.cfg.Quadit, &runVars{URL: r.setup.Server, Workspace: r.setup.Workspace.ID, Token: r.c.Token, Run: r.c.Run.ID}), r.prog.Env()...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = pipes.inRead, pipes.outWrite, pipes.errWrite
 
 	// The start is written down before it happens; a start that cannot be

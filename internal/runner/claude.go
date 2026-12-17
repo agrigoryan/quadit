@@ -4,8 +4,8 @@
 //
 //   - accepted: the first assistant line of the agent's own (no
 //     parent_tool_use_id) that carries a message with content and no
-//     "error": the
-//     model answered the turn. A subagent's lines, a system line, a result
+//     "error", or the first letters of a text of the agent's own as it is
+//     said (a stream_event's text_delta): the model answered the turn. A subagent's lines, a system line, a result
 //     alone (a compaction's or a local command's, with no turn) are not.
 //   - done: the program exited 0, and its last result line of the agent's
 //     own is well formed with subtype "success" and is_error false, both
@@ -28,6 +28,13 @@
 // compact_boundary's tokens; each message's usage counted once (a message
 // is a line per block), replaced at a result by its modelUsage, the
 // process's sums; an allowed_warning rate limit; permission denials.
+// With --include-partial-messages, a text block's words as they are said
+// (stream_event: content_block_start of a text, then its text_delta),
+// ended by the block's whole assistant line; a message's usage at its
+// start (message_start, counted once with its blocks) and at its end
+// (message_delta: what it adds). The task tools (TaskCreate, TaskUpdate,
+// TaskGet, TaskList, behind CLAUDE_CODE_ENABLE_TODO_TOOLS=1) make the
+// plan, not tool items, unless they fail.
 //
 // Checked against `claude --help` of 2.1.331, and again of 2.1.347: -p,
 // --output-format stream-json, --verbose, --session-id (a valid UUID),
@@ -85,6 +92,17 @@
 // a second result: the session is the first init's, the final message the
 // last result's, and the run ends when the process does. A stop (SIGTERM
 // to the group) exits 143 with no result line.
+//
+// Recorded from Claude Code 2.1.348 (2026-12-16, claude-recorded-partial*,
+// -plan, -stop-int): with --include-partial-messages each block's whole
+// assistant line still comes, after its deltas and before its
+// content_block_stop; message_start carries the usage the assistant
+// lines carry again, message_delta the message's whole output tokens; a
+// subagent's lines come whole, never as stream_events. TaskCreate's
+// result keeps {task: {id, subject}}, TaskUpdate's {success, statusChange:
+// {from, to}} and its input {taskId, status}; statuses seen: pending,
+// completed. A SIGINT while a command runs ends the turn with a result
+// error_during_execution, exit 0.
 
 package runner
 
@@ -111,7 +129,7 @@ func (claudeCode) Name() string  { return "claude" }
 func (claudeCode) Title() string { return "Claude Code" }
 
 func (claudeCode) Command(spec runSpec) []string {
-	args := []string{"-p", "--output-format", "stream-json", "--verbose"}
+	args := []string{"-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"}
 	if spec.Resume != "" {
 		args = append(args, "--resume", spec.Resume)
 	} else {
@@ -125,6 +143,9 @@ func (claudeCode) Command(spec runSpec) []string {
 	}
 	return append(args, "--permission-mode", "bypassPermissions", "--disallowedTools", "AskUserQuestion")
 }
+
+// Env turns the task tools on (TaskCreate, TaskUpdate, …): the plan.
+func (claudeCode) Env() []string { return []string{"CLAUDE_CODE_ENABLE_TODO_TOOLS=1"} }
 
 func (claudeCode) Reader(spec runSpec) streamReader { return &claudeReader{spec: spec} }
 
@@ -260,7 +281,47 @@ type claudeReader struct {
 	// calls are the tool calls begun and not yet ended, by their id.
 	calls map[string]claudeCall
 	usage claudeUsage
+	// streaming is the message each subagent ("" the agent) is saying,
+	// as its stream_events tell it.
+	streaming map[string]claudeStream
+	// plan is the agent's to-do list as its task tools made it.
+	plan []claudeTask
 }
+
+// claudeStream is a message being said: its id, and the text block whose
+// words come (its index; -1 none).
+type claudeStream struct {
+	message string
+	text    int
+}
+
+// key names the text block being said, as its whole names it again.
+func (s claudeStream) key() string { return toolKey(s.message + "#" + strconv.Itoa(s.text)) }
+
+// claudeID is a task's id, a text or a number as it is given.
+type claudeID string
+
+func (c *claudeID) UnmarshalJSON(raw []byte) error {
+	var text string
+	if json.Unmarshal(raw, &text) == nil {
+		*c = claudeID(text)
+		return nil
+	}
+	var n json.Number
+	if err := json.Unmarshal(raw, &n); err != nil {
+		return err
+	}
+	*c = claudeID(n)
+	return nil
+}
+
+// claudeTask is an entry of the to-do list: its id, its subject and its
+// status, as the task tools tell them.
+type claudeTask struct{ id, subject, status string }
+
+// maxSubject is the most of a task's subject kept: a plan's line shows
+// less.
+const maxSubject = 4 * maxTitle
 
 // claudeCall is a tool call begun: what kind of work it is, and, of an
 // edit, its input (its diff, when Claude Code gives none of its own).
@@ -274,6 +335,18 @@ type claudeCall struct {
 	// inputDiff is an edit's change as its input says it, made when it
 	// began: the input itself is not held.
 	inputDiff *diffWriter
+	// task is a task tool's call: an item only when it fails.
+	task *claudeTaskCall
+}
+
+// claudeTaskCall is a task tool's call: its input, and its item if it
+// fails.
+type claudeTaskCall struct {
+	parent  string
+	call    toolCall
+	id      string  // the entry it changes (taskId)
+	subject *string // the subject it gives, if it gives one
+	status  string
 }
 
 // claudeUsage is what Claude Code told of its use so far: the sums of the
@@ -287,8 +360,9 @@ type claudeUsage struct {
 	// it is of ("" the agent's): each of a message's blocks is a line of
 	// its own, carrying the message's usage again.
 	lastMessage map[string]string
-	window      map[string]int64 // each model's context window, as a result says it
-	context     int64            // the tokens of the agent's last message
+	lastTokens  map[string]claudeTokens // the last message's usage as counted, by subagent
+	window      map[string]int64        // each model's context window, as a result says it
+	context     int64                   // the tokens of the agent's last message
 }
 
 // now is the usage as told so far.
@@ -401,6 +475,29 @@ type claudeDetail struct {
 	} `json:"modelUsage"`
 	Cost  float64 `json:"total_cost_usd"`
 	Turns int     `json:"num_turns"`
+	// A stream_event's: the API's own event, and the message it is of.
+	Event      *claudeEvent `json:"event"`
+	APIMessage string       `json:"api_message_id"`
+}
+
+// claudeEvent is one of the API's events of a message being said, as a
+// stream_event carries it (--include-partial-messages).
+type claudeEvent struct {
+	Type    string `json:"type"`
+	Index   int    `json:"index"`
+	Message *struct {
+		ID    string        `json:"id"`
+		Model string        `json:"model"`
+		Usage *claudeTokens `json:"usage"`
+	} `json:"message"` // message_start's
+	ContentBlock *struct {
+		Type string `json:"type"`
+	} `json:"content_block"` // content_block_start's
+	Delta *struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	} `json:"delta"` // content_block_delta's
+	Usage *claudeTokens `json:"usage"` // message_delta's
 }
 
 // claudeTokens is a message's usage.
@@ -441,11 +538,13 @@ func (r *claudeReader) Line(line []byte) []programEvent {
 	_ = json.Unmarshal(line, &d)     // of another form: no detail, the evidence read all the same
 	l.Subagent = toolKey(l.Subagent) // as its call's id is kept
 	if r.calls == nil {
-		r.calls = map[string]claudeCall{}
+		r.calls, r.streaming = map[string]claudeCall{}, map[string]claudeStream{}
 	}
 	switch l.Type {
 	case "system":
 		return r.system(l, d)
+	case "stream_event":
+		return r.streamed(l.Subagent, d)
 	case "assistant":
 		if len(l.Error) > 0 && string(l.Error) != "null" {
 			if l.Subagent == "" { // a subagent's error is its own, which the agent goes on from
@@ -464,11 +563,20 @@ func (r *claudeReader) Line(line []byte) []programEvent {
 		for _, block := range l.Message.Content {
 			switch block.Type {
 			case "text":
-				events = append(events, textSaid{Parent: l.Subagent, Text: block.Text})
+				// The whole of the text being said, which it ends.
+				id := ""
+				if s := r.streaming[l.Subagent]; s.text >= 0 && s.message != "" && d.Message != nil && s.message == d.Message.ID {
+					id = s.key()
+					s.text = -1
+					r.streaming[l.Subagent] = s
+				}
+				events = append(events, textSaid{ID: id, Parent: l.Subagent, Text: block.Text})
 			case "thinking", "redacted_thinking":
 				events = append(events, thought{Parent: l.Subagent, MS: max(d.ThinkingMS, 0)})
 			case "tool_use":
-				events = append(events, r.call(l.Subagent, block))
+				if ev := r.call(l.Subagent, block); ev != nil {
+					events = append(events, ev)
+				}
 			}
 		}
 		if d.Message != nil && d.Message.Usage != nil {
@@ -524,6 +632,55 @@ func (r *claudeReader) Line(line []byte) []programEvent {
 	return nil
 }
 
+// streamed reads a stream_event: a text's words as they are said, a
+// message's usage at its start and at its end. Its other events (a tool's
+// input, thinking, a signature) make nothing: their blocks' whole lines
+// do.
+func (r *claudeReader) streamed(parent string, d claudeDetail) []programEvent {
+	e := d.Event
+	if e == nil {
+		return nil
+	}
+	s, ok := r.streaming[parent]
+	switch e.Type {
+	case "message_start":
+		if e.Message == nil {
+			return nil
+		}
+		if len(r.streaming) >= maxOpen {
+			clear(r.streaming)
+		}
+		s = claudeStream{message: cmp.Or(d.APIMessage, e.Message.ID), text: -1}
+		r.streaming[parent] = s
+		if e.Message.Usage != nil {
+			return []programEvent{r.counted(parent, s.message, e.Message.Model, *e.Message.Usage)}
+		}
+	case "content_block_start":
+		if ok {
+			s.text = -1
+			if e.ContentBlock != nil && e.ContentBlock.Type == "text" {
+				s.text = e.Index
+			}
+			r.streaming[parent] = s
+		}
+	case "content_block_delta":
+		if !ok || s.text < 0 || s.text != e.Index || e.Delta == nil || e.Delta.Type != "text_delta" || e.Delta.Text == "" {
+			return nil
+		}
+		var events []programEvent
+		if !r.accepted && parent == "" && strings.TrimSpace(e.Delta.Text) != "" {
+			r.accepted = true
+			events = append(events, turnTaken{})
+		}
+		return append(events, textGrew{ID: s.key(), Parent: parent, Text: e.Delta.Text})
+	case "message_delta":
+		if ok && e.Usage != nil {
+			return r.recounted(parent, s.message, *e.Usage)
+		}
+	}
+	return nil
+}
+
 // system reads a system line: the session, the model, a compaction, a
 // subagent's task.
 func (r *claudeReader) system(l claudeLine, d claudeDetail) []programEvent {
@@ -565,7 +722,7 @@ func (r *claudeReader) system(l claudeLine, d claudeDetail) []programEvent {
 }
 
 // call is a tool's call begun: a subagent (Agent, Task) or a tool, as the
-// kind of work each of Claude Code's tools does.
+// kind of work each of Claude Code's tools does; nil for a task tool's.
 func (r *claudeReader) call(parent string, block claudeBlock) programEvent {
 	var in struct {
 		Command      string `json:"command"`
@@ -582,6 +739,17 @@ func (r *claudeReader) call(parent string, block claudeBlock) programEvent {
 	case "Agent", "Task":
 		r.keep(id, claudeCall{name: block.Name, subagent: true})
 		return subagentBegun{ID: id, Parent: parent, Tool: block.Name, Task: in.Description, Timed: true}
+	case "TaskCreate", "TaskUpdate", "TaskGet", "TaskList":
+		// The plan: an item only if it fails, made at its end.
+		var task struct {
+			TaskID  claudeID `json:"taskId"`
+			Subject *string  `json:"subject"`
+			Status  string   `json:"status"`
+		}
+		_ = json.Unmarshal(block.Input, &task) // of another form: changes nothing
+		c.Input = firstWords(block.Input)
+		r.keep(id, claudeCall{name: block.Name, task: &claudeTaskCall{parent: parent, call: c, id: string(task.TaskID), subject: task.Subject, status: task.Status}})
+		return nil
 	case "Bash":
 		c.Class, c.Command = toolCommand, in.Command
 	case "Edit", "MultiEdit", "Write":
@@ -627,6 +795,12 @@ func (r *claudeReader) ended(block claudeBlock, kept json.RawMessage) []programE
 	}
 	delete(r.calls, id)
 	text := resultText(block.Content)
+	if call.task != nil {
+		if block.IsError {
+			return []programEvent{toolBegun{ID: id, Parent: call.task.parent, Call: call.task.call}, toolEnded{ID: id, Result: toolResult{Failed: true, Output: text}}}
+		}
+		return r.planned(call.name, *call.task, kept)
+	}
 	if call.subagent {
 		// Its answer as Claude Code keeps it; what the model was given
 		// wraps it in Claude Code's own words.
@@ -687,6 +861,61 @@ func (r *claudeReader) ended(block claudeBlock, kept json.RawMessage) []programE
 		res.Found = max(structured.NumFiles, len(structured.Filenames), len(structured.Matches))
 	}
 	return []programEvent{toolEnded{ID: id, Result: res}}
+}
+
+// planned is the plan as a task tool's call that succeeded changed it:
+// TaskCreate adds an entry, pending; TaskUpdate changes one's status or
+// subject, or deletes it. TaskGet and TaskList change nothing.
+func (r *claudeReader) planned(tool string, call claudeTaskCall, kept json.RawMessage) []programEvent {
+	var res struct {
+		Task *struct {
+			ID      claudeID `json:"id"`
+			Subject string   `json:"subject"`
+		} `json:"task"`
+		Success      *bool `json:"success"`
+		StatusChange *struct {
+			To string `json:"to"`
+		} `json:"statusChange"`
+	}
+	_ = json.Unmarshal(kept, &res) // of another form: what the input says
+	switch tool {
+	case "TaskCreate":
+		task := claudeTask{status: planPending}
+		if call.subject != nil {
+			task.subject = *call.subject
+		}
+		if res.Task != nil {
+			task.id, task.subject = string(res.Task.ID), cmp.Or(res.Task.Subject, task.subject)
+		}
+		task.subject = cutText(task.subject, maxSubject)
+		r.plan = append(r.plan, task)
+	case "TaskUpdate":
+		i := slices.IndexFunc(r.plan, func(t claudeTask) bool { return t.id != "" && t.id == call.id })
+		if i < 0 || (res.Success != nil && !*res.Success) {
+			return nil
+		}
+		status := call.status
+		if res.StatusChange != nil {
+			status = cmp.Or(status, res.StatusChange.To)
+		}
+		if status == "deleted" {
+			r.plan = slices.Delete(r.plan, i, i+1)
+			break
+		}
+		if status != "" {
+			r.plan[i].status = status
+		}
+		if call.subject != nil && *call.subject != "" {
+			r.plan[i].subject = cutText(*call.subject, maxSubject)
+		}
+	default:
+		return nil
+	}
+	entries := make([]planEntry, len(r.plan))
+	for i, t := range r.plan {
+		entries[i] = planEntry{Subject: t.subject, Status: t.status}
+	}
+	return []programEvent{planSaid{Entries: entries}}
 }
 
 // claudeExit is how a failed command's result begins: "Exit code 2".
@@ -806,8 +1035,12 @@ func (r *claudeReader) counted(subagent, message, model string, t claudeTokens) 
 	if message == "" || u.lastMessage[subagent] != message {
 		if len(u.lastMessage) >= maxOpen {
 			clear(u.lastMessage)
+			clear(u.lastTokens)
 		}
-		u.lastMessage[subagent] = message
+		if u.lastTokens == nil {
+			u.lastTokens = map[string]claudeTokens{}
+		}
+		u.lastMessage[subagent], u.lastTokens[subagent] = message, t
 		u.since.InputTokens += t.Input
 		u.since.OutputTokens += t.Output
 		u.since.CacheReadTokens += t.CacheRead
@@ -820,6 +1053,32 @@ func (r *claudeReader) counted(subagent, message, model string, t claudeTokens) 
 		}
 	}
 	return usageSaid{Usage: u.now()}
+}
+
+// recounted takes a message's usage as its end tells it (message_delta):
+// what it adds to what was counted of it, a count never taken back. A
+// message not the last counted (a result took its place) adds nothing.
+func (r *claudeReader) recounted(subagent, message string, t claudeTokens) []programEvent {
+	u := &r.usage
+	if message == "" || u.lastMessage[subagent] != message {
+		return nil
+	}
+	was := u.lastTokens[subagent]
+	more := func(sum *int64, now int64, then *int64) {
+		if now > *then {
+			*sum += now - *then
+			*then = now
+		}
+	}
+	more(&u.since.InputTokens, t.Input, &was.Input)
+	more(&u.since.OutputTokens, t.Output, &was.Output)
+	more(&u.since.CacheReadTokens, t.CacheRead, &was.CacheRead)
+	more(&u.since.CacheWriteTokens, t.CacheWrite, &was.CacheWrite)
+	u.lastTokens[subagent] = was
+	if subagent == "" {
+		u.context = was.Input + was.CacheRead + was.CacheWrite
+	}
+	return []programEvent{usageSaid{Usage: u.now()}}
 }
 
 // resulted takes what a result tells: its turns (this turn's), the
@@ -847,6 +1106,7 @@ func (r *claudeReader) resulted(d claudeDetail) programEvent {
 		}
 		u.since = Usage{}
 		clear(u.lastMessage)
+		clear(u.lastTokens)
 	}
 	return usageSaid{Usage: u.now()}
 }

@@ -12,7 +12,7 @@ import (
 
 func newTestTranscript() *transcript {
 	now := time.UnixMilli(1_800_000_000_000)
-	tr := newTranscript(1, func(s string) string { return strings.ReplaceAll(s, "qd_secret", "[run token]") }, func() time.Time { return now })
+	tr := newTranscript(1, func(s string) string { return strings.ReplaceAll(s, "qd_secret", "[run token]") }, func(s string) string { return s }, func() time.Time { return now })
 	tr.workIn("/home/p/game", false)
 	return tr
 }
@@ -293,7 +293,7 @@ func TestWhatIsSentFitsTheServersBounds(t *testing.T) {
 // and nothing is kept past it.
 func TestATranscriptPastTheLastOrdinalSaysSoAndKeepsNoMore(t *testing.T) {
 	now := time.UnixMilli(1_800_000_000_000)
-	tr := newTranscript(maxOrdinal-1, func(s string) string { return s }, func() time.Time { return now })
+	tr := newTranscript(maxOrdinal-1, func(s string) string { return s }, func(s string) string { return s }, func() time.Time { return now })
 	tr.said([]programEvent{textSaid{Text: "a"}, textSaid{Text: "b"}, toolBegun{ID: "c", Call: toolCall{Tool: "Bash"}}, subagentBegun{ID: "s"}, textSaid{Parent: "s", Text: "c"}})
 	items := transcriptOf(tr)
 	if len(items) != 2 || items[1].Ordinal != maxOrdinal || items[1].Kind != ItemNotice || len(tr.open) != 0 || len(tr.parents) != 0 {
@@ -354,7 +354,7 @@ func TestWhatIsLetGoOfIsCountedWithWhatHappenedInsideIt(t *testing.T) {
 // happened (Codex tells both at the end).
 func TestHowLongAToolTookIsToldOnlyWhenMeasured(t *testing.T) {
 	at := time.UnixMilli(1_800_000_000_000)
-	tr := newTranscript(1, func(s string) string { return s }, func() time.Time { return at })
+	tr := newTranscript(1, func(s string) string { return s }, func(s string) string { return s }, func() time.Time { return at })
 	tr.said([]programEvent{toolBegun{ID: "a", Call: toolCall{Tool: "Bash"}, Timed: true}, toolBegun{ID: "b", Call: toolCall{Tool: "shell"}}})
 	at = at.Add(3 * time.Second)
 	tr.said([]programEvent{toolEnded{ID: "a"}, toolEnded{ID: "b"}})

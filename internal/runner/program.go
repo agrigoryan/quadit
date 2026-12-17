@@ -33,6 +33,9 @@ type agentProgram interface {
 	// prompt is never an argument: it goes on standard input. Always an
 	// argument list, never a shell's line.
 	Command(spec runSpec) []string
+	// Env is what a run's environment adds for the program: switches its
+	// reader reads the output of.
+	Env() []string
 	// Reader reads one attempt's standard output, a line at a time.
 	Reader(spec runSpec) streamReader
 	// SignedIn is the argument list of its passive sign-in check, and
@@ -115,8 +118,16 @@ type (
 	// unreadableLine is a line on the protocol's output that could not be
 	// read: it may have been a tool's.
 	unreadableLine struct{}
-	// textSaid is the agent's words: a whole block of them.
-	textSaid struct{ Parent, Text string }
+	// textSaid is the agent's words: a whole block of them. ID names the
+	// block when its words came as they were said (textGrew): the whole
+	// ends the same item.
+	textSaid struct{ ID, Parent, Text string }
+	// textGrew is a block's words as they are said: Text comes after what
+	// came before under the same ID.
+	textGrew struct{ ID, Parent, Text string }
+	// planSaid is the agent's to-do list as it is now, whole, in its
+	// order: what its task tools made of it.
+	planSaid struct{ Entries []planEntry }
 	// toolBegun is a tool's call begun, ID the program's id of it: its
 	// effects may follow. toolEnded is its end, by the same id. Timed:
 	// the program tells its begin as it happens, so the time to its end
@@ -164,6 +175,8 @@ func (sessionSaid) isEvent()    {}
 func (turnTaken) isEvent()      {}
 func (unreadableLine) isEvent() {}
 func (textSaid) isEvent()       {}
+func (textGrew) isEvent()       {}
+func (planSaid) isEvent()       {}
 func (toolBegun) isEvent()      {}
 func (toolEnded) isEvent()      {}
 func (subagentBegun) isEvent()  {}
@@ -173,6 +186,17 @@ func (compacted) isEvent()      {}
 func (usageSaid) isEvent()      {}
 func (limitNear) isEvent()      {}
 func (noticed) isEvent()        {}
+
+// planEntry is one entry of the agent's to-do list, and its status as
+// the program says it: planPending, planDoing, planDone (any other read
+// as pending).
+type planEntry struct{ Subject, Status string }
+
+const (
+	planPending = "pending"
+	planDoing   = "in_progress"
+	planDone    = "completed"
+)
 
 // toolCall is a tool's call as its program said it, made general: what
 // kind of work it is and what it works on, for its title.

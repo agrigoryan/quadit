@@ -46,6 +46,9 @@ const (
 	// it the ones kept are forgotten (their ends not known here), and are
 	// held no longer than the server takes them.
 	maxOpen = 1024
+	// maxGrowing is the most of a text still being said that is kept as
+	// it came, before it is masked and cut to maxTextBody.
+	maxGrowing = 2 * maxTextBody
 )
 
 // transcript makes a run's items of its program's events and holds what
@@ -53,7 +56,10 @@ const (
 // sender at once.
 type transcript struct {
 	mask func(string) string // the run token out of a text, before any cut
-	now  func() time.Time
+	// unfinished is a masked text still being said without an end that
+	// may be the first letters of a secret (heldBack).
+	unfinished func(string) string
+	now        func() time.Time
 
 	mu     sync.Mutex
 	folder string // the paths in it are made relative to
@@ -61,8 +67,12 @@ type transcript struct {
 	// open are the items of the tool calls and subagents still running,
 	// by the program's id of them; parents the subagents' items by the
 	// program's id of their call, which what they do names.
-	open      map[string]openItem
-	parents   map[string]int
+	open    map[string]openItem
+	parents map[string]int
+	// growing are the texts still being said, by the program's id of
+	// their block: each take puts what came of them in their items.
+	growing   map[string]*growingText
+	plan      int               // the plan's item: 0 until the agent's first entry
 	held      map[int]*heldItem // what the server does not have as it is, and what still runs
 	heldBytes int
 	lost      int  // items let go of before they were sent as they are, not said yet
@@ -77,6 +87,7 @@ type transcript struct {
 	stageChanged bool
 	billedByKey  bool   // the program's cost is told: it is billed by its key, not a plan
 	lastWords    string // the agent's last words at the top, masked
+	lastWordsAt  int    // the ordinal of the item they are of
 	limitSaid    bool
 }
 
@@ -85,6 +96,16 @@ type openItem struct {
 	ordinal int
 	class   toolClass
 	timed   bool // its begin and its end were told apart in time: its ms is how long it took
+}
+
+// growingText is a text still being said: what came of it so far, and
+// its item, made once its first letters came.
+type growingText struct {
+	ordinal int
+	top     bool // the agent's words, not a subagent's
+	said    strings.Builder
+	cut     bool // more came than maxGrowing
+	changed bool // what came is not in its item yet
 }
 
 // heldItem is an item as it is now, and whether the server has it so.
@@ -107,8 +128,8 @@ func (h *heldItem) gone() int {
 
 // newTranscript is the transcript of a run that goes on from ordinal
 // next (an earlier claim of it wrote those before).
-func newTranscript(next int, mask func(string) string, now func() time.Time) *transcript {
-	return &transcript{mask: mask, now: now, next: max(next, 1), writeMost: maxItemsWrite, open: map[string]openItem{}, parents: map[string]int{}, held: map[int]*heldItem{}}
+func newTranscript(next int, mask, unfinished func(string) string, now func() time.Time) *transcript {
+	return &transcript{mask: mask, unfinished: unfinished, now: now, next: max(next, 1), writeMost: maxItemsWrite, open: map[string]openItem{}, parents: map[string]int{}, growing: map[string]*growingText{}, held: map[int]*heldItem{}}
 }
 
 // workIn says the folder the program works in, which the paths of its
@@ -153,14 +174,25 @@ func (t *transcript) said(events []programEvent) {
 	for _, ev := range events {
 		switch ev := ev.(type) {
 		case textSaid:
+			if g := t.growing[ev.ID]; g != nil && ev.ID != "" {
+				delete(t.growing, ev.ID)
+				if t.held[g.ordinal] != nil {
+					t.endText(g, ev.Text, now)
+					continue
+				}
+			}
 			text, cut := cutHead(t.text(ev.Text), maxTextBody)
 			if strings.TrimSpace(text) == "" {
 				continue
 			}
+			ordinal := t.add(RunItem{Kind: ItemText, Parent: t.parents[ev.Parent], State: ItemOK, Body: text, Meta: cutMeta(cut), StartedAt: now.UnixMilli(), EndedAt: now.UnixMilli()})
 			if ev.Parent == "" {
-				t.lastWords = text
+				t.saidLast(ordinal, text)
 			}
-			t.add(RunItem{Kind: ItemText, Parent: t.parents[ev.Parent], State: ItemOK, Body: text, Meta: cutMeta(cut), StartedAt: now.UnixMilli(), EndedAt: now.UnixMilli()})
+		case textGrew:
+			t.grew(ev, now)
+		case planSaid:
+			t.planned(ev.Entries, now)
 		case toolBegun:
 			item := RunItem{Kind: ItemTool, Parent: t.parents[ev.Parent], State: ItemRunning, Tool: t.title(ev.Call.Tool), Title: t.toolTitle(ev.Call), StartedAt: now.UnixMilli()}
 			if ev.Call.Class == toolEdit {
@@ -232,20 +264,177 @@ func (t *transcript) said(events []programEvent) {
 	}
 }
 
-// endOpen ends, failed, what still runs as the run ends: its end will
-// not come.
+// endOpen ends what still runs as the run ends: a tool or a subagent
+// failed, its end will not come; a text still being said ok, with what
+// came of it, its words true as far as they go; the plan ok.
 func (t *transcript) endOpen() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.endGrowing()
 	now := t.now().UnixMilli()
 	for _, h := range t.held {
 		if h.item.State == ItemRunning {
 			h.item.State, h.item.EndedAt, h.open = ItemFailed, now, false
+			if h.item.Kind == ItemPlan {
+				h.item.State = ItemOK
+			}
 			h.version++
 		}
 	}
 	clear(t.open)
 	t.letGoOver()
+}
+
+// grew takes a block's words as they are said: its item is made at its
+// first letters, and changed at each take, never by the words alone.
+func (t *transcript) grew(ev textGrew, now time.Time) {
+	if ev.ID == "" {
+		return
+	}
+	g := t.growing[ev.ID]
+	if g == nil {
+		if len(t.growing) >= maxOpen {
+			t.endGrowing() // their wholes, if they come, are items of their own
+		}
+		g = &growingText{top: ev.Parent == ""}
+		t.growing[ev.ID] = g
+	}
+	text := ev.Text
+	if room := maxGrowing - g.said.Len(); len(text) > room {
+		text, g.cut = cutText(text, room), true
+	}
+	if text == "" {
+		return
+	}
+	g.said.WriteString(text)
+	g.changed = true
+	if g.ordinal == 0 && strings.TrimSpace(text) != "" {
+		g.ordinal = t.add(RunItem{Kind: ItemText, Parent: t.parents[ev.Parent], State: ItemRunning, StartedAt: now.UnixMilli()})
+		if h := t.held[g.ordinal]; h != nil {
+			h.open = true
+		}
+	}
+}
+
+// shown puts what came of a text still being said in its item.
+func (t *transcript) shown(g *growingText) {
+	h := t.held[g.ordinal]
+	if !g.changed || h == nil {
+		return
+	}
+	g.changed = false
+	body, cut := cutHead(t.text(g.said.String()), maxTextBody)
+	if !cut {
+		body = t.unfinished(body)
+	}
+	if body == h.item.Body {
+		return
+	}
+	t.heldBytes -= itemBytes(h.item)
+	h.item.Body, h.item.Meta = body, cutMeta(cut || g.cut)
+	h.version++
+	t.heldBytes += itemBytes(h.item)
+	if g.top {
+		t.saidLast(g.ordinal, body)
+	}
+}
+
+// endText ends a text said as it grew, ok, with its whole words (with
+// what came of it when the whole says nothing).
+func (t *transcript) endText(g *growingText, text string, now time.Time) {
+	h := t.held[g.ordinal]
+	body, cut := cutHead(t.text(text), maxTextBody)
+	if strings.TrimSpace(body) == "" {
+		g.changed = true
+		t.shown(g)
+		body, cut = h.item.Body, h.item.Meta != nil && h.item.Meta.Cut
+	}
+	t.heldBytes -= itemBytes(h.item)
+	h.item.Body, h.item.Meta = body, cutMeta(cut)
+	h.item.State, h.item.EndedAt, h.open = ItemOK, now.UnixMilli(), false
+	h.version++
+	t.heldBytes += itemBytes(h.item)
+	if g.top {
+		t.saidLast(g.ordinal, h.item.Body)
+	}
+	t.letGoOver()
+}
+
+// endGrowing ends every text still being said, ok, with what came of it.
+func (t *transcript) endGrowing() {
+	now := t.now().UnixMilli()
+	for _, g := range t.growing {
+		if h := t.held[g.ordinal]; h != nil {
+			t.shown(g)
+			h.item.State, h.item.EndedAt, h.open = ItemOK, now, false
+			h.version++
+		}
+	}
+	clear(t.growing)
+	t.letGoOver()
+}
+
+// saidLast keeps the agent's words at the top as its last, unless words
+// of a later item are.
+func (t *transcript) saidLast(ordinal int, text string) {
+	if ordinal == 0 {
+		ordinal = maxOrdinal // past the last ordinal: the latest
+	}
+	if ordinal >= t.lastWordsAt {
+		t.lastWords, t.lastWordsAt = text, ordinal
+	}
+}
+
+// planned takes the agent's to-do list as it is now: one item a run,
+// made at its first entry and changed as the list does, running until
+// the run ends.
+func (t *transcript) planned(entries []planEntry, now time.Time) {
+	body, done := t.planBody(entries)
+	title := fmt.Sprintf("%d of %d done", done, len(entries))
+	if t.plan == 0 {
+		t.plan = t.add(RunItem{Kind: ItemPlan, State: ItemRunning, Title: title, Body: body, StartedAt: now.UnixMilli()})
+		if h := t.held[t.plan]; h != nil {
+			h.open = true
+		}
+		return
+	}
+	h := t.held[t.plan]
+	if h == nil || h.item.Kind != ItemPlan || (h.item.Title == title && h.item.Body == body) {
+		return
+	}
+	t.heldBytes -= itemBytes(h.item)
+	h.item.Title, h.item.Body = title, body
+	h.version++
+	t.heldBytes += itemBytes(h.item)
+	t.letGoOver()
+}
+
+// planMarks are how an entry's status reads: any other as pending.
+var planMarks = map[string]string{planPending: "[ ] ", planDoing: "[~] ", planDone: "[x] "}
+
+// planBody is the plan's body, an entry a line, and how many are done:
+// past maxTextBody the last line says how many more there are.
+func (t *transcript) planBody(entries []planEntry) (string, int) {
+	done := 0
+	for _, e := range entries {
+		if e.Status == planDone {
+			done++
+		}
+	}
+	const room = len("… and 9999999999 more") // kept for the last line
+	lines := []string{}
+	size := 0
+	for i, e := range entries {
+		line := cmp.Or(planMarks[e.Status], planMarks[planPending]) + t.title(e.Subject)
+		last := i == len(entries)-1
+		if size+len(line) > maxTextBody || (!last && size+len(line)+1+room > maxTextBody) {
+			lines = append(lines, fmt.Sprintf("… and %d more", len(entries)-i))
+			break
+		}
+		lines = append(lines, line)
+		size += len(line) + 1
+	}
+	return strings.Join(lines, "\n"), done
 }
 
 // opened keeps a running item by the program's id of it. An id already
@@ -457,6 +646,9 @@ func (t *transcript) path(path string) string {
 func (t *transcript) lastText() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	for _, g := range t.growing {
+		t.shown(g)
+	}
 	return t.lastWords
 }
 
@@ -480,7 +672,8 @@ type itemsWrite struct {
 // take is the next write to send: the items the server does not have as
 // they are, oldest first, at most writeMost and maxWriteBytes as JSON,
 // with the usage and the stage when they changed (a notice first when
-// items were let go of). While a refused write is cut in halves, the
+// items were let go of); a text still being said as what came of it by
+// now. While a refused write is cut in halves, the
 // usage and the stage go in a write of their own. False when there is
 // nothing to send.
 func (t *transcript) take() (itemsWrite, bool) {
@@ -489,6 +682,9 @@ func (t *transcript) take() (itemsWrite, bool) {
 	if lost := t.lost; lost > 0 {
 		t.lost = 0 // first: the notice may let go of more, said next
 		t.noticeLocked(fmt.Sprintf("%d items of this run could not be sent", lost), nil)
+	}
+	for _, g := range t.growing {
+		t.shown(g)
 	}
 	w := itemsWrite{ItemsWrite: ItemsWrite{Items: []RunItem{}}, versions: map[int]int{}}
 	if t.usageChanged {

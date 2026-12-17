@@ -263,3 +263,11 @@ func fixture(name string, exit int, stderr string) []fakeagent.Step {
 	}
 	return append(steps, fakeagent.Step{Exit: &exit})
 }
+
+// pacedFixture is a recorded fixture played at the pace it was recorded
+// at: its lines as far apart as they came.
+func pacedFixture(name string, exit int) []fakeagent.Step {
+	steps := fixture(name, exit, "")
+	steps[0].Paced = true
+	return steps
+}
