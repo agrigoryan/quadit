@@ -5,6 +5,7 @@
 // each can hold are generated from the server (types/runs.gen.ts).
 
 import type { NotificationType } from "@/types/plan";
+import type { FolderMode } from "@/types/runners";
 import type { outlooks, runReasons, runStates, waitsReasons } from "@/types/runs.gen";
 
 /**
@@ -54,6 +55,8 @@ export type Run = {
   resets_at?: number;
   /** The name of the computer that took it. */
   machine_name?: string;
+  /** Where it works in that computer's folder: the folder's mode when claimed, and in a worktree the task's branch and its base once the computer said. */
+  place?: RunPlace;
   /** The program's last message, whatever the end. */
   summary?: string;
   /** The model the program ran, as its computer said at the end. */
@@ -69,6 +72,13 @@ export type Run = {
   stop_confirmed?: boolean;
   updated_seq: number;
 };
+
+/** Where a run works in its computer's folder (core.RunPlace): in place, or in its task's worktree on `branch`, made from `base`. */
+export interface RunPlace {
+  mode: FolderMode;
+  branch?: string;
+  base?: string;
+}
 
 /** What a run spent (core.RunUsage); a count not told is absent. */
 export interface RunUsage {
@@ -105,10 +115,13 @@ export interface ComputerSeen {
  * Why no computer of its person's has taken a requested run yet
  * (engine.WaitsFor): the computer closest to taking it, until when its
  * account is held (account_held), and, offline, each computer that would
- * take it were it online.
+ * take it were it online; blocked, the task that blocks it (for its
+ * project's readers).
  */
 export interface WaitsFor {
   reason: WaitsReason;
+  /** blocked: the key of the task that blocks its task, given only to a reader of that task's project. */
+  task?: string;
   computer?: string;
   until?: number;
   offline?: readonly ComputerSeen[];
@@ -125,6 +138,8 @@ export interface WaitsFor {
 export interface Outlook {
   outlook:
     (typeof outlooks)[number] | Exclude<WaitsReason, ""> | Extract<RunReason, "no_asker" | "run_cap" | "no_progress">;
+  /** blocked: the key of the task that blocks it, given only to a reader of that task's project. */
+  task?: string;
   computer?: string;
   until?: number;
   offline?: readonly ComputerSeen[];

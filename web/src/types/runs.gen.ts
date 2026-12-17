@@ -27,6 +27,7 @@ export const waitsReasons = [
   "agent_off",
   "no_program",
   "no_longer_asked",
+  "blocked",
   "no_computer",
   "no_folder",
   "not_installed",

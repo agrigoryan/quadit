@@ -72,6 +72,7 @@ export type RowsAgree = [
   Check<Agrees<Drift<"File", Web.FileRow, Server.File>>>,
   Check<Agrees<Drift<"Attachment", Web.Attachment, Server.Attachment>>>,
   Check<Agrees<Drift<"Run", Runs.Run, Server.Run>>>,
+  Check<Agrees<Drift<"RunPlace", Runs.RunPlace, Server.RunPlace>>>,
   Check<Agrees<Drift<"Secret", Web.Secret, Server.Secret>>>,
   Check<Agrees<Drift<"Event", Web.FeedEvent, Server.Event>>>,
   Check<Agrees<Drift<"Result", Web.ChangeResult, Server.Result>>>,
@@ -102,6 +103,7 @@ export type RowsAgree = [
   Check<Agrees<Drift<"Presence", Docs.PresenceEntry, Server.Presence>>>,
   Check<Agrees<Drift<"Runner", Runners.Runner, Server.Runner>>>,
   Check<Agrees<Drift<"RunnerProgram", Runners.RunnerProgram, Server.RunnerProgram>>>,
+  Check<Agrees<Drift<"Worktree", Runners.Worktree, Server.Worktree>>>,
 ];
 
 /**
@@ -122,4 +124,6 @@ export type WordsAgree = [
   Check<SameWords<"EstimateScale", Web.EstimateScale, Server.EstimateScale>>,
   Check<SameWords<"EpicState", Plan.Epic["state"], Server.EpicState>>,
   Check<SameWords<"Program", Web.Program, Server.Program>>,
+  Check<SameWords<"FolderMode", Runners.FolderMode, Server.FolderMode>>,
+  Check<SameWords<"KeptReason", Runners.KeptReason, Server.KeptReason>>,
 ];

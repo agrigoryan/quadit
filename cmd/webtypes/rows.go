@@ -71,4 +71,6 @@ var valueLists = []struct {
 	{"EstimateScale", "What a project estimates in: Project.estimate_scale (core.EstimateScales).", core.EstimateScales},
 	{"EpicState", "Where an epic stands: Epic.state (core.EpicStates).", core.EpicStates},
 	{"Program", "What a computer starts for an agent: Member.program (core.Programs).", core.Programs},
+	{"FolderMode", "How a computer works in a folder: RunnerFolder.mode, RunPlace.mode (core.FolderModes).", core.FolderModes},
+	{"KeptReason", "Why a computer keeps a worktree: Worktree.kept (core.KeptReasons).", core.KeptReasons},
 }

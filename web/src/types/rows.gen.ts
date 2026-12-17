@@ -141,6 +141,7 @@ export interface Conversation {
   session_state: string;
   runner_id?: string;
   folder_label?: string;
+  folder_mode?: string;
   generation: number;
   created_at: number;
   updated_seq: number;
@@ -677,6 +678,7 @@ export interface Run {
   stop_requested_by?: string;
   resets_at?: number;
   machine_name?: string;
+  place?: RunPlace;
   summary?: string;
   model?: string;
   usage?: RunUsage;
@@ -718,6 +720,12 @@ export interface RunItemMeta {
   after?: number;
 }
 
+export interface RunPlace {
+  mode: string;
+  branch?: string;
+  base?: string;
+}
+
 export interface RunTranscript {
   run_id: string;
   rev: number;
@@ -757,6 +765,7 @@ export interface RunnerFolder {
   project_id: string;
   label: string;
   mode: string;
+  base?: string;
   created_at: number;
 }
 
@@ -991,6 +1000,28 @@ export interface Workspace {
   created_at: number;
 }
 
+export interface Worktree {
+  id: string;
+  runner_id: string;
+  project_id: string;
+  task_id: string;
+  branch: string;
+  base?: string;
+  base_commit?: string;
+  head?: string;
+  ahead: number;
+  behind: number;
+  dirty: number;
+  pushed: boolean;
+  merged: boolean;
+  bytes?: number;
+  kept?: string;
+  told_at?: number;
+  created_at: number;
+  removed_at?: number;
+  updated_seq: number;
+}
+
 /** What a task link may point at: TaskLink.kind (core.LinkKinds). */
 export type LinkKind = "branch" | "commit" | "pr" | "issue" | "url" | "doc";
 
@@ -1005,3 +1036,9 @@ export type EpicState = "planned" | "active" | "paused" | "done" | "canceled";
 
 /** What a computer starts for an agent: Member.program (core.Programs). */
 export type Program = "claude" | "codex";
+
+/** How a computer works in a folder: RunnerFolder.mode, RunPlace.mode (core.FolderModes). */
+export type FolderMode = "in_place" | "worktree";
+
+/** Why a computer keeps a worktree: Worktree.kept (core.KeptReasons). */
+export type KeptReason = "not_committed" | "not_pushed" | "in_use" | "stuck";

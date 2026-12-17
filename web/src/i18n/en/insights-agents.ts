@@ -145,6 +145,7 @@ export const agentsStrings = {
   "agents.waits.offlineMany": "{computers} are offline.",
   "agents.waits.lastSeen": "{computer} (last seen {time})",
   "agents.waits.paused": "{computer} is paused.",
+  "agents.waits.blocked": "It waits for a task that blocks this one to be done, with its work in its base branch.",
   "agents.waits.folder_busy": "Another run is working in its folder on {computer}.",
   "agents.waits.not_installed": "{program} isn't installed on {computer}.",
   "agents.waits.not_signed_in": "{program} is not signed in on {computer}.",
