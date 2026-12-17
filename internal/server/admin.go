@@ -291,7 +291,7 @@ func (s *Server) handleListWorkspaces(x *c) error {
 		if out[i].Members, err = s.st.Count(ctx, "members", store.Eq("workspace_id", ws.ID), store.Null("removed_at")); err != nil {
 			return err
 		}
-		if out[i].Tasks, err = s.st.Count(ctx, "tasks", store.Eq("workspace_id", ws.ID), store.Live); err != nil {
+		if out[i].Tasks, err = s.st.Count(ctx, "tasks", store.Eq("workspace_id", ws.ID), store.Live, store.Ne("kind", string(core.TaskChat))); err != nil {
 			return err
 		}
 	}
