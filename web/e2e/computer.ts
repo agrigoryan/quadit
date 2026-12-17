@@ -31,6 +31,8 @@ export interface ReportedUsage {
 
 /** What the end of a run may carry beside its state. */
 export interface EndReport {
+  /** Why a run failed or did not start (core.Run*): program_error, start_failed… */
+  reason?: string;
   final?: string;
   usage?: ReportedUsage;
   model?: string;
