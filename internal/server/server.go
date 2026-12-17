@@ -148,15 +148,18 @@ type Config struct {
 // web (SetWeb), the file store after a "files" setting (useFiles), the
 // caches, which fill as requests come, and the limiter's factor (applyLimits).
 type Server struct {
-	cfg     Config         // as given to New, with Log filled in
-	origin  string         // cfg.BaseURL's origin: the pages a browser's write may come from (origin.go)
-	st      store.Store    // the database
-	eng     *engine.Engine // applies every change
-	hub     *hub.Hub       // wakes the requests waiting for the feed to move
-	filesMu sync.RWMutex   // guards files, which useFiles replaces
-	files   blob.Store     // where files go now
-	disk    blob.Store     // the local store, always there
-	sealer  *auth.Sealer   // encrypts secrets kept in the database
+	cfg    Config         // as given to New, with Log filled in
+	origin string         // cfg.BaseURL's origin: the pages a browser's write may come from (origin.go)
+	st     store.Store    // the database
+	eng    *engine.Engine // applies every change
+	hub    *hub.Hub       // wakes the requests waiting for the feed to move
+	// transcripts wakes the live streams of a run's transcript when it
+	// moves (transcripts.go).
+	transcripts *hub.Transcripts
+	filesMu     sync.RWMutex // guards files, which useFiles replaces
+	files       blob.Store   // where files go now
+	disk        blob.Store   // the local store, always there
+	sealer      *auth.Sealer // encrypts secrets kept in the database
 	// passwords hashes and checks passwords a few at a time (auth.go).
 	passwords *auth.Passwords
 	log       *slog.Logger    // cfg.Log, with each request's id (requestlog.go)
@@ -222,12 +225,13 @@ func New(ctx context.Context, cfg Config, st store.Store, files blob.Store, seal
 	if cfg.TakePicture == nil {
 		cfg.TakePicture = picture.Take
 	}
-	s := &Server{cfg: cfg, st: st, eng: engine.New(st, sealer), hub: hub.New(), files: files, disk: files, sealer: sealer, log: slog.New(requestIDs{cfg.Log.Handler()}),
+	s := &Server{cfg: cfg, st: st, eng: engine.New(st, sealer), hub: hub.New(), transcripts: hub.NewTranscripts(), files: files, disk: files, sealer: sealer, log: slog.New(requestIDs{cfg.Log.Handler()}),
 		passwords: auth.NewPasswords(passwordsAtOnce, cmp.Or(cfg.BusyWait, busyWait)), seen: map[string]int64{}, limits: newLimiter(), quit: make(chan struct{}),
 		outbound: outbound.Client(cfg.PrivateNetworks), origin: originOf(cfg.BaseURL),
 		previews: newTurns(previewsAtOnce, cmp.Or(cfg.BusyWait, busyWait)), sheets: newTurns(sheetsAtOnce, cmp.Or(cfg.BusyWait, busyWait)),
 		pictures: newTurns(picturesAtOnce, cmp.Or(cfg.BusyWait, busyWait))}
 	s.eng.OnCommit = s.hub.Notify
+	s.eng.OnTranscript = s.transcripts.Moved
 	if cfg.Clock != nil {
 		s.eng.SetClock(cfg.Clock)
 	}

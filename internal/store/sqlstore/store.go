@@ -44,7 +44,7 @@ type Store struct {
 	writer sync.Mutex
 	// listen hears of writes made through other servers; nil when the
 	// database cannot tell.
-	listen func(ctx context.Context, each func(workspaceID string, seq int64)) error
+	listen func(ctx context.Context, feed func(workspaceID string, seq int64), transcript func(runID string)) error
 }
 
 var _ store.Store = (*Store)(nil)
@@ -93,18 +93,23 @@ type querier interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
-// FeedChannel is the Postgres notification channel on which a write says
-// "this workspace's feed is now at N".
-const FeedChannel = "quadit_feed"
+// The Postgres notification channels: on FeedChannel a write says "this
+// workspace's feed is now at N", on TranscriptChannel "this run's
+// transcript moved".
+const (
+	FeedChannel       = "quadit_feed"
+	TranscriptChannel = "quadit_transcript"
+)
 
-// Listen calls each with every workspace whose feed moved, on whichever
-// server the write happened, until ctx ends. Only a database that can tell
-// other servers has one; the Postgres opener sets it.
-func (s *Store) Listen(ctx context.Context, each func(workspaceID string, seq int64)) error {
+// Listen calls feed with every workspace whose feed moved, and transcript
+// with every run whose transcript moved, on whichever server the write
+// happened, until ctx ends. Only a database that can tell other servers
+// has one; the Postgres opener sets it.
+func (s *Store) Listen(ctx context.Context, feed func(workspaceID string, seq int64), transcript func(runID string)) error {
 	if s.listen == nil {
 		return store.ErrNoListen
 	}
-	return s.listen(ctx, each)
+	return s.listen(ctx, feed, transcript)
 }
 
 // Poke tells every server sharing the database to wake its waiters with no
@@ -117,7 +122,7 @@ func (s *Store) Poke(ctx context.Context) error {
 }
 
 // SetListen gives the store its way to hear of other servers' writes.
-func (s *Store) SetListen(fn func(ctx context.Context, each func(workspaceID string, seq int64)) error) {
+func (s *Store) SetListen(fn func(ctx context.Context, feed func(workspaceID string, seq int64), transcript func(runID string)) error) {
 	s.listen = fn
 }
 
@@ -196,6 +201,23 @@ func (s *Store) inTx(ctx context.Context, fn func(runner) error) (err error) {
 // Atomic runs fn in one transaction outside any workspace's sequence.
 func (s *Store) Atomic(ctx context.Context, fn func(store.DB) error) error {
 	return s.inTx(ctx, func(r runner) error { return fn(conn{runner: r}) })
+}
+
+// WriteTranscript runs fn in one transaction bound to the workspace but
+// outside its sequence: no workspace lock, no event numbers (see
+// store.Store). The notice that the transcript moved goes out inside the
+// transaction, so the database delivers it when, and only if, it commits.
+func (s *Store) WriteTranscript(ctx context.Context, workspaceID, runID string, fn func(store.DB) (bool, error)) error {
+	if !looksUUID(workspaceID) {
+		return fmt.Errorf("workspace %q: %w", workspaceID, store.ErrNotFound)
+	}
+	return s.inTx(ctx, func(r runner) error {
+		moved, err := fn(conn{runner: r, workspaceID: workspaceID})
+		if err != nil || !moved || s.d.notify == nil {
+			return err
+		}
+		return s.d.notify.transcriptMoved(ctx, r, runID)
+	})
 }
 
 // writeTx is the store.Tx of one write to one workspace: a conn bound to

@@ -172,13 +172,136 @@ type Run struct {
 	Steps        json.RawMessage `json:"steps,omitempty" db:"steps,json"`
 	StepsDropped int             `json:"steps_dropped,omitempty" db:"steps_dropped"`
 	Summary      string          `json:"summary,omitempty" db:"summary"`
-	Usage        json.RawMessage `json:"usage,omitempty" db:"usage,json"`
-	UpdatedSeq   int64           `json:"updated_seq" db:"updated_seq"`
+	// What its computer said of it: the model its program used (at accept
+	// or at the end), the usage at the end, and the files that changed in
+	// its folder while it ran, the first 200 of them, FilesMore
+	// counting the rest.
+	Model     string    `json:"model,omitempty" db:"model"`
+	Usage     *RunUsage `json:"usage,omitempty" db:"usage,json"`
+	Files     []RunFile `json:"files,omitempty" db:"files,json"`
+	FilesMore int       `json:"files_more,omitempty" db:"files_more"`
+	// Forced says a person asked the run killed at once (a force stop),
+	// ForcedAt when, which the server's clock counts from; StopConfirmed
+	// says its computer reported the end itself after a stop, where the
+	// server ending it says nothing of whether the program is gone.
+	Forced        bool  `json:"forced,omitempty" db:"forced"`
+	ForcedAt      int64 `json:"-" db:"forced_at,null"`
+	StopConfirmed bool  `json:"stop_confirmed,omitempty" db:"stop_confirmed"`
+	UpdatedSeq    int64 `json:"updated_seq" db:"updated_seq"`
+}
+
+// RunUsage is what a run's program told of what it used. Every field is
+// optional: one left out (or zero) was not told.
+type RunUsage struct {
+	Model            string  `json:"model,omitempty"`
+	InputTokens      int64   `json:"input_tokens,omitempty"`
+	OutputTokens     int64   `json:"output_tokens,omitempty"`
+	CacheReadTokens  int64   `json:"cache_read_tokens,omitempty"`
+	CacheWriteTokens int64   `json:"cache_write_tokens,omitempty"`
+	ContextTokens    int64   `json:"context_tokens,omitempty"` // of the context window, in use: the meter
+	ContextWindow    int64   `json:"context_window,omitempty"` // the meter's whole
+	CostUSD          float64 `json:"cost_usd,omitempty"`       // only when the program tells it
+	Turns            int     `json:"turns,omitempty"`
+}
+
+// RunFile is a file that changed in a run's folder while it ran, with the
+// lines added and removed.
+type RunFile struct {
+	Path    string `json:"path"`
+	Added   int    `json:"added"`
+	Removed int    `json:"removed"`
+}
+
+// Kinds of a run's transcript item (RunItem.Kind).
+const (
+	ItemText     = "text"     // the agent's words, Markdown
+	ItemTool     = "tool"     // a tool call and its result
+	ItemSubagent = "subagent" // a subagent the agent started; its items name it as parent
+	ItemThinking = "thinking" // the agent thought (no text: programs do not tell it)
+	ItemNotice   = "notice"   // the computer's own line: a stage, a retry, a compaction, a warning
+)
+
+// States of a transcript item (RunItem.State).
+const (
+	ItemRunning = "running"
+	ItemOK      = "ok"
+	ItemFailed  = "failed"
+)
+
+// Stages of a running run, as its computer tells them (RunTranscript.Stage).
+const (
+	StagePreparing = "preparing" // the folder and its lock
+	StageResuming  = "resuming"  // the program started on its session, nothing from it yet
+	StageStarting  = "starting"  // the program started afresh, nothing from it yet
+	StageWorking   = "working"   // its first event came
+)
+
+// RunItemKinds, RunItemStates and RunStages are every kind, state and
+// stage above.
+var (
+	RunItemKinds  = []string{ItemText, ItemTool, ItemSubagent, ItemThinking, ItemNotice}
+	RunItemStates = []string{ItemRunning, ItemOK, ItemFailed}
+	RunStages     = []string{StagePreparing, StageResuming, StageStarting, StageWorking}
+)
+
+// RunItem is one thing a run's program did, in its transcript: kept beside
+// the workspace's feed, written by the computer holding the run, which may
+// write it again as it goes on (a tool call that ended, text that grew).
+// Ordinal is the computer's, in the order things began; Rev is the run's
+// rev at the item's last write (RunTranscript.Rev).
+type RunItem struct {
+	WorkspaceID string `json:"-" db:"workspace_id"`
+	RunID       string `json:"-" db:"run_id"`
+	Ordinal     int64  `json:"ordinal" db:"ordinal"`
+	Rev         int64  `json:"rev" db:"rev"`
+	Kind        string `json:"kind" db:"kind"` // one of RunItemKinds
+	// Parent is the ordinal of the subagent item this happened inside; 0
+	// (left out) at the top.
+	Parent    int64        `json:"parent,omitempty" db:"parent,null"`
+	State     string       `json:"state" db:"state"`              // one of RunItemStates
+	Tool      string       `json:"tool,omitempty" db:"tool"`      // the program's name for the tool: tool and subagent items only
+	Title     string       `json:"title,omitempty" db:"title"`    // one line: what it is
+	Body      string       `json:"body,omitempty" db:"body"`      // the words, the end of a tool's output or an edit's diff, a subagent's result
+	Meta      *RunItemMeta `json:"meta,omitempty" db:"meta,json"` // small facts, all optional
+	StartedAt int64        `json:"started_at,omitempty" db:"started_at,null"`
+	EndedAt   int64        `json:"ended_at,omitempty" db:"ended_at,null"`
+}
+
+// RunItemMeta is the small facts of a transcript item, every one optional.
+type RunItemMeta struct {
+	Path    string `json:"path,omitempty"`    // the file an edit or a read is of
+	Added   int    `json:"added,omitempty"`   // an edit's lines added
+	Removed int    `json:"removed,omitempty"` // and removed
+	Exit    *int   `json:"exit,omitempty"`    // a command's exit code: 0 is told
+	Cut     bool   `json:"cut,omitempty"`     // the body is a part of what was said
+	MS      int64  `json:"ms,omitempty"`      // how long it took
+	Before  int64  `json:"before,omitempty"`  // a compaction's tokens before
+	After   int64  `json:"after,omitempty"`   // and after
+}
+
+// RunItemHead is a transcript item as a write's checks read it: where it
+// is and what kind, none of what it says.
+type RunItemHead struct {
+	RunID   string `db:"run_id"`
+	Ordinal int64  `db:"ordinal"`
+	Kind    string `db:"kind"`
+}
+
+// RunTranscript is the head of a run's transcript: its rev (each write to
+// the transcript takes the next), the latest usage and stage its computer
+// told, and when it was last written.
+type RunTranscript struct {
+	RunID       string    `json:"run_id" db:"run_id"`
+	WorkspaceID string    `json:"-" db:"workspace_id"`
+	Rev         int64     `json:"rev" db:"rev"`
+	Usage       *RunUsage `json:"usage,omitempty" db:"usage,json"`
+	Stage       string    `json:"stage,omitempty" db:"stage"` // one of RunStages
+	UpdatedAt   int64     `json:"updated_at" db:"updated_at"`
 }
 
 // RunHead is a run as the queue's scans read it (the clock, a claim): all
-// that says where it stands, none of what it said (its steps, summary and
-// usage), read from the same table in fewer columns.
+// that says where it stands, none of what it said (its steps, summary,
+// usage and files), read from the same table in fewer columns.
 type RunHead struct {
 	ID              string `db:"id"`
 	WorkspaceID     string `db:"workspace_id"`
@@ -203,6 +326,7 @@ type RunHead struct {
 	ClaimedAt       int64  `db:"claimed_at,null"`
 	AcceptedAt      int64  `db:"accepted_at,null"`
 	StopRequestedAt int64  `db:"stop_requested_at,null"`
+	ForcedAt        int64  `db:"forced_at,null"`
 	MachineName     string `db:"machine_name"`
 	FolderLabel     string `db:"folder_label"`
 	UpdatedSeq      int64  `db:"updated_seq"`
@@ -213,7 +337,7 @@ func (h RunHead) Run() Run {
 	return Run{ID: h.ID, WorkspaceID: h.WorkspaceID, ConversationID: h.ConversationID, AgentID: h.AgentID, TaskID: h.TaskID, ProjectID: h.ProjectID,
 		State: h.State, Reason: h.Reason, CauseSeq: h.CauseSeq, CauseType: h.CauseType, ByAgent: h.ByAgent, AskedBy: h.AskedBy, ContinuesRun: h.ContinuesRun, Line: h.Line,
 		RunnerID: h.RunnerID, ClaimID: h.ClaimID, ClaimedUntil: h.ClaimedUntil, Attempt: h.Attempt, Program: h.Program, RequestedAt: h.RequestedAt,
-		ClaimedAt: h.ClaimedAt, AcceptedAt: h.AcceptedAt, StopRequestedAt: h.StopRequestedAt, MachineName: h.MachineName, FolderLabel: h.FolderLabel,
+		ClaimedAt: h.ClaimedAt, AcceptedAt: h.AcceptedAt, StopRequestedAt: h.StopRequestedAt, Forced: h.ForcedAt != 0, ForcedAt: h.ForcedAt, MachineName: h.MachineName, FolderLabel: h.FolderLabel,
 		UpdatedSeq: h.UpdatedSeq}
 }
 
