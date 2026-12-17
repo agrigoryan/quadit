@@ -365,6 +365,10 @@ func refusals(t *testing.T, srv Server, c *Claim) {
 	}
 	subagent := RunItem{Ordinal: 3, Kind: ItemSubagent, State: ItemRunning, Tool: "Agent", StartedAt: 1}
 	child.Parent = 3
+	if _, err := srv.Items(ctx, run, claim, ItemsWrite{Items: []RunItem{child, subagent}}); !refusedAs(err, http.StatusBadRequest, "") {
+		t.Fatalf("a subagent's child made before it: %v", err)
+	}
+	child.Ordinal = 4
 	if _, err := srv.Items(ctx, run, claim, ItemsWrite{Items: []RunItem{child, subagent}}); err != nil {
 		t.Fatalf("a subagent's child, the subagent in the same write: %v", err)
 	}

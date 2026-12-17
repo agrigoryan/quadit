@@ -544,11 +544,11 @@ func (f *fakeServer) Items(_ context.Context, run, claim string, w ItemsWrite) (
 	}
 	for _, it := range w.Items {
 		switch {
-		case it.Ordinal < 1 || !slices.Contains([]string{ItemText, ItemTool, ItemSubagent, ItemThinking, ItemNotice}, it.Kind) ||
+		case it.Ordinal < 1 || it.Ordinal > 10_000_000 || !slices.Contains([]string{ItemText, ItemTool, ItemSubagent, ItemThinking, ItemNotice}, it.Kind) ||
 			!slices.Contains([]string{ItemRunning, ItemOK, ItemFailed}, it.State):
 			return ItemsTaken{}, answered(400, "", fmt.Sprintf("item %d is not of the form", it.Ordinal))
-		case it.Parent != 0 && !subagents[it.Parent]:
-			return ItemsTaken{}, answered(400, "", fmt.Sprintf("item %d's parent is no subagent", it.Ordinal))
+		case it.Parent != 0 && (!subagents[it.Parent] || it.Parent >= it.Ordinal):
+			return ItemsTaken{}, answered(400, "", fmt.Sprintf("item %d's parent is no subagent made before it", it.Ordinal))
 		case len(it.Body) > 64<<10 || len([]rune(it.Title)) > maxTitle:
 			return ItemsTaken{}, answered(413, "", fmt.Sprintf("item %d is too large", it.Ordinal))
 		}
