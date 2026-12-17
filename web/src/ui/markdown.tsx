@@ -192,3 +192,43 @@ export const Markdown = memo(function Markdown({ text, tight, className, onTick,
     </div>
   );
 });
+
+/** One part of a text drawn in parts: no frame of its own, so that the parts read as one text in MarkdownParts' frame. */
+const Part = memo(function Part({ text, imagesAsLinks }: { text: string; imagesAsLinks?: boolean }) {
+  return (
+    <ReactMarkdown
+      remarkPlugins={[remarkGfm, remarkRefs]}
+      urlTransform={allowRefs}
+      components={imagesAsLinks ? withImageLinks : components}
+    >
+      {text}
+    </ReactMarkdown>
+  );
+});
+
+/**
+ * A text drawn in parts, each a whole Markdown block or run of blocks, in
+ * one frame, as Markdown draws the whole: a part that does not change is
+ * not read again (detail/transcript/growing.ts cuts a text being written).
+ */
+export function MarkdownParts({
+  parts,
+  tight,
+  className,
+  imagesAsLinks,
+}: {
+  parts: readonly string[];
+  tight?: boolean;
+  className?: string;
+  imagesAsLinks?: boolean;
+}) {
+  return (
+    <div className={cx("md", tight && "md-tight", className)}>
+      {parts.map((text, i) => (
+        // By place: a part keeps its place as the text grows, and the one being written becomes the next finished one.
+        // oxlint-disable-next-line react/no-array-index-key -- see above
+        <Part key={i} text={text} imagesAsLinks={imagesAsLinks} />
+      ))}
+    </div>
+  );
+}
