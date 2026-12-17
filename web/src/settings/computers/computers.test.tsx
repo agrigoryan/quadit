@@ -140,9 +140,23 @@ describe("ComputersPage", () => {
     expect(within(trees).queryByText(/--resume/)).toBeNull();
   });
 
-  it("gives the computer's owner each agent's current session in a worktree, and says a run works in one", async () => {
+  it("gives the computer's owner each agent's current session in a worktree, but not where a run works", async () => {
     const S1 = "0b9a77c2-1111-4222-8333-444455556666";
     const S2 = "1c0b88d3-1111-4222-8333-444455556666";
+    const S3 = "2d1c99e4-1111-4222-8333-444455556666";
+    const tree = {
+      runner_id: "r1",
+      project_id: "p1",
+      base: "main",
+      ahead: 1,
+      behind: 0,
+      dirty: 0,
+      pushed: false,
+      merged: false,
+      told_at: Date.now(),
+      created_at: 1,
+      updated_seq: 1,
+    };
     show(
       {},
       {
@@ -155,26 +169,25 @@ describe("ComputersPage", () => {
             mode: "worktree",
             worktrees: [
               {
+                ...tree,
                 id: "w1",
-                runner_id: "r1",
-                project_id: "p1",
                 task_id: "t1",
                 task_key: "SVA-12",
                 path: "~/.quadit/worktrees/SVA/SVA-12",
                 branch: "quadit/SVA-12-boss-fight",
-                base: "main",
-                ahead: 1,
-                behind: 0,
-                dirty: 0,
-                pushed: false,
-                merged: false,
-                told_at: Date.now(),
-                created_at: 1,
-                updated_seq: 1,
                 sessions: [
                   { agent_id: "a1", program: "claude", session: S1, generation: 1 },
                   { agent_id: "a1", program: "claude", session: S2, generation: 2 },
                 ],
+              },
+              {
+                ...tree,
+                id: "w2",
+                task_id: "t2",
+                task_key: "SVA-13",
+                path: "~/.quadit/worktrees/SVA/SVA-13",
+                branch: "quadit/SVA-13-menu",
+                sessions: [{ agent_id: "a1", program: "claude", session: S3, generation: 1 }],
               },
             ],
           },
@@ -182,13 +195,15 @@ describe("ComputersPage", () => {
       },
       {
         members: [{ user_id: "a1", handle: "ada", name: "Ada", kind: "agent", role: "member" }],
-        runs: [{ id: "x1", task_id: "t1", runner_id: "r1", state: "running" }] as never,
+        runs: [{ id: "x1", task_id: "t2", runner_id: "r1", state: "running" }] as never,
       },
     );
     expect(await screen.findByText("To go on with @ada's session in a terminal")).toBeTruthy();
     expect(screen.getByText(`cd -- ~/'.quadit/worktrees/SVA/SVA-12' && claude --resume ${S2}`)).toBeTruthy();
     expect(screen.queryByText(new RegExp(S1))).toBeNull();
+    // Its agent is using that session: no line to take it over.
     expect(screen.getByText(/^a run is working in it/)).toBeTruthy();
+    expect(screen.queryByText(new RegExp(S3))).toBeNull();
   });
 
   it("says why a removal was refused, and keeps the computer", async () => {

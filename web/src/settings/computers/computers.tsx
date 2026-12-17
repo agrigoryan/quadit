@@ -93,13 +93,13 @@ function ComputerRow({
         {computer.details && (
           <>
             <dt className="text-ink-3">{t("computers.folders")}</dt>
-            <dd className="text-ink-2">
+            <dd className="min-w-0 text-ink-2">
               {!computer.folders?.length ? (
                 <span className="text-ink-3">{t("computers.noFolders")}</span>
               ) : (
                 <ul className="flex flex-col gap-1">
                   {computer.folders.map((f) => (
-                    <li key={f.project_id} className="flex flex-col gap-0.5">
+                    <li key={f.project_id} className="flex min-w-0 flex-col gap-0.5">
                       <span>
                         <span className="font-medium">{f.project_key}</span>{" "}
                         <span className="font-mono">{f.label}</span>{" "}

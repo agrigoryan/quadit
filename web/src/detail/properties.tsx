@@ -61,10 +61,7 @@ export function Properties({ task, side }: Props) {
   return (
     <section
       aria-label={t("detail.properties")}
-      className={cx(
-        "border-t border-line px-4 py-2.5 md:px-6",
-        side && "lg:sticky lg:top-0 lg:border-t-0 lg:px-5 lg:pt-6",
-      )}
+      className={cx("border-t border-line px-4 py-2.5 md:px-6", side && "lg:border-t-0 lg:px-5 lg:pt-6")}
     >
       <dl
         className={cx(

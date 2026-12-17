@@ -132,8 +132,15 @@ export function TaskBody({ task, status, layout }: Props) {
         </div>
 
         <div className={cx(page && "lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:border-l lg:border-line")}>
-          <Properties task={task} side={page} />
-          {page && <RunsAside taskId={task.id} />}
+          {/* The side stays in view as one piece (the properties alone would lie over the runs' part), scrolling in itself when taller than the page. */}
+          <div
+            className={cx(
+              page && "lg:sticky lg:top-0 lg:max-h-[calc(100dvh-5.5rem)] lg:overflow-y-auto lg:overscroll-contain",
+            )}
+          >
+            <Properties task={task} side={page} />
+            {page && <RunsAside taskId={task.id} />}
+          </div>
         </div>
 
         <div className={cx(page && "lg:col-start-1 lg:px-4")}>

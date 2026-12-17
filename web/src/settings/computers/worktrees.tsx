@@ -7,7 +7,7 @@
 // the words a run's block uses (insights/agents/worktree-words.ts), its
 // size, why it is kept, and when its computer last told, when that is long
 // ago; and, to the computer's owner, the line that goes on with each
-// agent's current session there in a terminal. "Agents on this computer"
+// agent's current session there in a terminal (not while a run works there). "Agents on this computer"
 // adds Remove to each.
 
 import { Link } from "react-router";
@@ -108,10 +108,11 @@ function WorktreeRow({
           </Button>
         )}
       </div>
-      {/* Given to the computer's owner alone (GET /runners). */}
-      {currentSessions(tree.sessions).map((session) => (
-        <SessionLine key={session.agent_id} tree={tree} session={session} />
-      ))}
+      {/* Given to the computer's owner alone (GET /runners); not while a run works there: its agent is using the session. */}
+      {!working &&
+        currentSessions(tree.sessions).map((session) => (
+          <SessionLine key={session.agent_id} tree={tree} session={session} />
+        ))}
     </li>
   );
 }
