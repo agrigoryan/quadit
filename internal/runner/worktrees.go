@@ -128,7 +128,7 @@ func RemoveWorktree(ctx context.Context, dir, machine, key string, discard bool,
 	defer lock.Close()
 	repo, err := waitRepoLock(ctx, dir, w.Repo, 30*time.Second)
 	if err != nil {
-		return fmt.Errorf("the repository of %s is busy (%v): nothing was removed", w.Key, err)
+		return fmt.Errorf("the repository of %s is busy (%w): nothing was removed", w.Key, err)
 	}
 	defer repo.Close()
 	st := lookAtWorktree(ctx, dir, w)
@@ -149,7 +149,7 @@ func RemoveWorktree(ctx context.Context, dir, machine, key string, discard bool,
 		return fmt.Errorf("git did not remove the worktree of %s: %s", w.Key, gitWords(err))
 	}
 	if w.Task != "" {
-		if err := addRemoved(dir, []string{w.Task}); err != nil {
+		if err := addRemoved(ctx, dir, []string{w.Task}); err != nil {
 			say("the server could not be told of it later: " + err.Error())
 		}
 	}

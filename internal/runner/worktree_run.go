@@ -110,7 +110,7 @@ func (r *run) findOrMake(ctx context.Context) (worktreeRecord, bool, error) {
 	rec, err := readWorktree(path)
 	have := err == nil
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return rec, false, fmt.Errorf("its record cannot be read (%v): quadit runner worktree remove %s --discard removes it", err, c.Task.Key)
+		return rec, false, fmt.Errorf("its record cannot be read (%w): quadit runner worktree remove %s --discard removes it", err, c.Task.Key)
 	}
 	if have && (rec.Machine != r.setup.MachineID || realPath(rec.Repo) != realPath(repo)) {
 		return rec, false, fmt.Errorf("%s was made from another repository or on another computer: quadit runner worktree remove %s --discard removes it", rec.Label, c.Task.Key)
@@ -139,7 +139,7 @@ func (r *run) findOrMake(ctx context.Context) (worktreeRecord, bool, error) {
 		if err := writeJSONFile(recordOf(path), rec); err != nil {
 			return rec, false, err
 		}
-		r.transcript.notice(fmt.Sprintf("Found its worktree again on %s", branch), nil)
+		r.transcript.notice(fmt.Sprintf("Found its worktree again on %s", branch))
 		return rec, false, nil
 	}
 	if !errors.Is(statErr, fs.ErrNotExist) {
@@ -162,7 +162,7 @@ func (r *run) findOrMake(ctx context.Context) (worktreeRecord, bool, error) {
 				if ctx.Err() != nil {
 					return rec, false, err
 				}
-				r.transcript.notice("Could not fetch origin, so the base is as it was last fetched: "+r.masked(gitWords(err)), nil)
+				r.transcript.notice("Could not fetch origin, so the base is as it was last fetched: " + r.masked(gitWords(err)))
 			} else {
 				s.fetched(repo)
 			}
@@ -185,19 +185,19 @@ func (r *run) findOrMake(ctx context.Context) (worktreeRecord, bool, error) {
 	from := baseWords(b)
 	switch {
 	case have && fromBranch:
-		r.transcript.notice(fmt.Sprintf("Its worktree was gone: made it again on %s, which keeps its commits", branch), nil)
+		r.transcript.notice(fmt.Sprintf("Its worktree was gone: made it again on %s, which keeps its commits", branch))
 	case have:
 		rec.BaseCommit = b.commit
-		r.transcript.notice(fmt.Sprintf("Its worktree and its branch were gone: made them again, %s from %s at %s", branch, from, shortCommit(b.commit)), nil)
+		r.transcript.notice(fmt.Sprintf("Its worktree and its branch were gone: made them again, %s from %s at %s", branch, from, shortCommit(b.commit)))
 	case fromBranch:
 		if mb, err := g.line(ctx, "merge-base", b.commit, "refs/heads/"+branch); err == nil {
 			b.commit = mb
 		}
 		rec = r.newWorktreeRecord(branch, b)
-		r.transcript.notice(fmt.Sprintf("Made a worktree on %s, a branch of this task from before", branch), nil)
+		r.transcript.notice(fmt.Sprintf("Made a worktree on %s, a branch of this task from before", branch))
 	default:
 		rec = r.newWorktreeRecord(branch, b)
-		r.transcript.notice(fmt.Sprintf("Made a worktree on %s from %s at %s", branch, from, shortCommit(b.commit)), nil)
+		r.transcript.notice(fmt.Sprintf("Made a worktree on %s from %s at %s", branch, from, shortCommit(b.commit)))
 	}
 	if err := writeJSONFile(recordOf(path), rec); err != nil {
 		return rec, true, err
@@ -207,8 +207,8 @@ func (r *run) findOrMake(ctx context.Context) (worktreeRecord, bool, error) {
 
 // baseWords say where a base is read from: origin/main, or main.
 func baseWords(b base) string {
-	if strings.HasPrefix(b.ref, "refs/remotes/") {
-		return strings.TrimPrefix(b.ref, "refs/remotes/")
+	if remote, ok := strings.CutPrefix(b.ref, "refs/remotes/"); ok {
+		return remote
 	}
 	return b.name
 }
@@ -234,13 +234,13 @@ func (r *run) setUp(ctx context.Context, rec worktreeRecord) (ending, bool) {
 	inc, err := copyIncluded(ctx, gitCall{dir: rec.Repo, env: s.env}, rec.Repo, rec.Path)
 	switch {
 	case err != nil && ctx.Err() == nil:
-		r.transcript.notice("Could not copy what .worktreeinclude names: "+r.masked(oneLine(err.Error(), 200)), nil)
+		r.transcript.notice("Could not copy what .worktreeinclude names: " + r.masked(oneLine(err.Error(), 200)))
 	case inc.copied > 0 || len(inc.leftOut) > 0:
 		words := fmt.Sprintf("Copied %s of .worktreeinclude from the main checkout", plural(inc.copied, "file", "files"))
 		if len(inc.leftOut) > 0 {
 			words += "; left out: " + strings.Join(inc.leftOut, ", ")
 		}
-		r.transcript.notice(r.masked(words), nil)
+		r.transcript.notice(r.masked(words))
 	}
 	if !(gitCall{dir: rec.Path, env: s.env}).ok(ctx, "cat-file", "-e", rec.BaseCommit+":.quadit/setup") {
 		if err := writeJSONFile(setupOf(rec.Path), setupState{State: setupDone, At: s.clock.Now().UTC().Format(time.RFC3339)}); err != nil {
@@ -269,10 +269,10 @@ func (r *run) setUp(ctx context.Context, rec worktreeRecord) (ending, bool) {
 		if lines = r.masked(lines); lines != "" {
 			final += " Its last lines:\n" + lines
 		}
-		r.transcript.notice(".quadit/setup failed: "+words, nil)
+		r.transcript.notice(".quadit/setup failed: " + words)
 		return failed(ReasonStartFailed, final, ".quadit/setup failed: "+words), false
 	}
-	r.transcript.notice(fmt.Sprintf("Ran .quadit/setup in %s", secondsWords(took)), nil)
+	r.transcript.notice(fmt.Sprintf("Ran .quadit/setup in %s", secondsWords(took)))
 	return ending{}, true
 }
 
@@ -292,7 +292,8 @@ const (
 // most setupWithin; it gives the last lines it printed.
 func (r *run) runSetup(ctx context.Context, rec worktreeRecord) (string, error) {
 	s := r.s
-	cmd := exec.Command(filepath.Join(rec.Path, ".quadit", "setup"))
+	// Its stop is the ladder's below, its whole group's: not the context's.
+	cmd := exec.CommandContext(context.WithoutCancel(ctx), filepath.Join(rec.Path, ".quadit", "setup"))
 	cmd.Dir = rec.Path
 	cmd.Env = append(r.programEnv(), "QUADIT_TASK="+rec.Key, "QUADIT_SLOT="+strconv.Itoa(rec.Slot), "QUADIT_WORKTREE="+rec.Path, "QUADIT_MAIN_CHECKOUT="+rec.Repo)
 	out := &tailBuffer{most: 16 << 10}
@@ -300,7 +301,7 @@ func (r *run) runSetup(ctx context.Context, rec worktreeRecord) (string, error) 
 	cmd.WaitDelay = 2 * time.Second // what it left holding its output does not hold the run
 	group, err := startGroup(cmd)
 	if err != nil {
-		return "", fmt.Errorf("it could not be started: %v", err)
+		return "", fmt.Errorf("it could not be started: %w", err)
 	}
 	defer group.release()
 	ended := make(chan struct{})

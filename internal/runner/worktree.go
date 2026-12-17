@@ -49,15 +49,6 @@ type worktreeRecord struct {
 	Made       string `json:"made,omitempty"` // when, RFC 3339
 }
 
-// start is the folder the program starts in: the same subfolder of the
-// worktree as the folder added is of its repository.
-func (w worktreeRecord) start() string {
-	if w.Sub == "" {
-		return w.Path
-	}
-	return filepath.Join(w.Path, filepath.FromSlash(w.Sub))
-}
-
 // setupState is whether a worktree's setup ran: <path>.setup.json.
 type setupState struct {
 	State   string `json:"state"` // setupDone or setupFailed
@@ -429,18 +420,15 @@ func treeSize(path string, within time.Duration) int64 {
 	var n int64
 	until := time.Now().Add(within)
 	_ = filepath.WalkDir(path, func(_ string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if time.Now().After(until) {
+		switch {
+		case time.Now().After(until):
 			return filepath.SkipAll
-		}
-		if d.Type().IsRegular() {
+		case err == nil && d.Type().IsRegular():
 			if info, err := d.Info(); err == nil {
 				n += info.Size()
 			}
 		}
-		return nil
+		return nil // what cannot be read counts nothing
 	})
 	return n
 }
@@ -516,7 +504,7 @@ func copyIncluded(ctx context.Context, g gitCall, repo, worktree string) (includ
 	for chunk := range slices.Chunk(candidates, 100) {
 		out, err := g.run(ctx, append([]string{"check-ignore", "--"}, chunk...)...)
 		var ge *gitError
-		if err != nil && !(errors.As(err, &ge) && strings.TrimSpace(ge.said) == "") {
+		if err != nil && (!errors.As(err, &ge) || strings.TrimSpace(ge.said) != "") {
 			return res, err // 1 with nothing said is none ignored
 		}
 		for l := range strings.Lines(string(out)) {
@@ -561,45 +549,50 @@ func symlinkOnTheWay(root, rel string) bool {
 // kept; a symlink is made again only when it points, relatively, inside
 // root. It gives the files copied and the symlinks left out.
 func copyInto(from, to, root string) (copied, leftOut int) {
-	_ = filepath.WalkDir(from, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
+	_ = filepath.WalkDir(from, func(p string, d fs.DirEntry, walkErr error) error {
+		var info fs.FileInfo
+		err := walkErr
+		if err == nil {
+			info, err = d.Info()
 		}
-		rel, _ := filepath.Rel(from, p)
-		dest := filepath.Join(to, rel)
-		info, err := d.Info()
-		if err != nil {
-			return nil
+		if rel, relErr := filepath.Rel(from, p); err == nil && relErr == nil {
+			c, out := copyOne(p, filepath.Join(to, rel), root, d, info)
+			copied, leftOut = copied+c, leftOut+out
 		}
-		switch {
-		case d.IsDir():
-			_ = os.MkdirAll(dest, info.Mode().Perm()|0o700)
-		case d.Type()&fs.ModeSymlink != 0:
-			target, err := os.Readlink(p)
-			inside := err == nil && !filepath.IsAbs(target) && withinRoot(root, filepath.Join(filepath.Dir(p), target))
-			if !inside {
-				leftOut++
-				return nil
-			}
-			if _, err := os.Lstat(dest); err == nil {
-				return nil
-			}
-			_ = os.MkdirAll(filepath.Dir(dest), 0o700)
-			if os.Symlink(target, dest) == nil {
-				copied++
-			}
-		case d.Type().IsRegular():
-			if _, err := os.Lstat(dest); err == nil {
-				return nil
-			}
-			_ = os.MkdirAll(filepath.Dir(dest), 0o700)
-			if copyFile(p, dest, info.Mode().Perm()) == nil {
-				copied++
-			}
-		}
-		return nil
+		return nil // what cannot be read is not copied
 	})
 	return copied, leftOut
+}
+
+// copyOne copies one entry of copyInto: a folder made, a file copied, a
+// symlink made again when it points, relatively, inside root. It gives
+// the files copied (0 or 1) and the symlinks left out.
+func copyOne(p, dest, root string, d fs.DirEntry, info fs.FileInfo) (copied, leftOut int) {
+	switch {
+	case d.IsDir():
+		_ = os.MkdirAll(dest, info.Mode().Perm()|0o700)
+	case d.Type()&fs.ModeSymlink != 0:
+		target, err := os.Readlink(p)
+		if err != nil || filepath.IsAbs(target) || !withinRoot(root, filepath.Join(filepath.Dir(p), target)) {
+			return 0, 1
+		}
+		if _, err := os.Lstat(dest); err == nil {
+			return 0, 0
+		}
+		_ = os.MkdirAll(filepath.Dir(dest), 0o700)
+		if os.Symlink(target, dest) == nil {
+			return 1, 0
+		}
+	case d.Type().IsRegular():
+		if _, err := os.Lstat(dest); err == nil {
+			return 0, 0
+		}
+		_ = os.MkdirAll(filepath.Dir(dest), 0o700)
+		if copyFile(p, dest, info.Mode().Perm()) == nil {
+			return 1, 0
+		}
+	}
+	return 0, 0
 }
 
 // withinRoot is whether path, cleaned, lies inside root.

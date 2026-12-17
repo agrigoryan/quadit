@@ -439,7 +439,7 @@ func (r *run) attempts(ctx context.Context, resume string) ending {
 			return failed(ReasonIdle, r.lastWords(out), fmt.Sprintf("%s printed nothing for %s, so Quadit stopped it", r.prog.Title(), t.idle))
 		case out.Kind == outcomeLostSession && !begun && !lostHere && attempt < 3:
 			lostHere, resume = true, ""
-			r.transcript.notice(r.prog.Title()+"'s session was not on this computer: starting a new one", nil)
+			r.transcript.notice(r.prog.Title() + "'s session was not on this computer: starting a new one")
 			continue
 		case out.Kind == outcomeLostSession && !begun && lostHere:
 			// The one fresh session was lost too: that is final.
@@ -469,7 +469,7 @@ func (r *run) attempts(ctx context.Context, resume string) ending {
 			if end, ok := r.pauseWithin(ctx, wait); !ok {
 				return end
 			}
-			r.transcript.notice(r.prog.Title()+" ended before it began: starting it again", nil)
+			r.transcript.notice(r.prog.Title() + " ended before it began: starting it again")
 		default:
 			return failed(ReasonStartFailed, r.prog.Title()+" did not start on "+r.setup.Name+": "+out.Detail,
 				fmt.Sprintf("%s did not start (%s)", r.prog.Title(), out.Detail))

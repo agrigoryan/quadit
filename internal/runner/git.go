@@ -192,7 +192,7 @@ var ErrOldGit = fmt.Errorf("worktrees need git %d.%d or later", gitLeast[0], git
 func checkGit(ctx context.Context, env []string) error {
 	v, err := gitCall{env: env}.line(ctx, "version")
 	if err != nil {
-		return fmt.Errorf("%w: git could not be run (%v)", ErrOldGit, err)
+		return fmt.Errorf("%w: git could not be run (%w)", ErrOldGit, err)
 	}
 	return gitVersionOK(v)
 }

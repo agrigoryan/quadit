@@ -328,9 +328,11 @@ func run(which string, args []string) int {
 			record(Record{Ran: step.Quadit, Said: string(said), Exit: exit, Start: start})
 		case step.Git != nil:
 			args := append([]string{"-c", "user.name=Agent", "-c", "user.email=agent@example.invalid", "-c", "commit.gpgsign=false"}, step.Git...)
-			cmd := exec.Command("git", args...)
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			cmd := exec.CommandContext(ctx, "git", args...)
 			cmd.Env = append(withoutFake(os.Environ()), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
 			said, err := cmd.CombinedOutput()
+			cancel()
 			exit := 0
 			if err != nil {
 				exit = -1

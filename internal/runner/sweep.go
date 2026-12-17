@@ -122,7 +122,7 @@ func (s *serving) sweep(ctx context.Context) {
 			closed[id] = true
 		}
 		if i == 0 && len(pending) > 0 {
-			s.takeRemoved(pending)
+			s.takeRemoved(ctx, pending)
 		}
 	}
 	var removed []string
@@ -147,14 +147,14 @@ func (s *serving) sweep(ctx context.Context) {
 	if len(removed) == 0 {
 		return
 	}
-	if err := addRemoved(s.cfg.Dir, removed); err != nil {
+	if err := addRemoved(ctx, s.cfg.Dir, removed); err != nil {
 		s.say("", "the worktrees removed could not be written down for the server: %v", err)
 	}
 	if _, err := s.srv.Worktrees(ctx, WorktreesReport{Removed: removed}); err != nil {
 		s.computerGone(err)
 		return // told with the next sweep
 	}
-	s.takeRemoved(removed)
+	s.takeRemoved(ctx, removed)
 }
 
 // keptSaid says why a worktree is kept.
@@ -356,9 +356,10 @@ func readRemoved(dir string) []string {
 	return ids
 }
 
-// changeRemoved changes the list under its lock.
-func changeRemoved(dir string, change func([]string) []string) error {
-	lock, err := waitRepoLock(context.Background(), dir, "removed", 5*time.Second)
+// changeRemoved changes the list under its lock; a stop asked meanwhile
+// does not cut it short.
+func changeRemoved(ctx context.Context, dir string, change func([]string) []string) error {
+	lock, err := waitRepoLock(context.WithoutCancel(ctx), dir, "removed", 5*time.Second)
 	if err != nil {
 		return err
 	}
@@ -373,8 +374,8 @@ func changeRemoved(dir string, change func([]string) []string) error {
 	return writeJSONFile(removedFile(dir), ids)
 }
 
-func addRemoved(dir string, ids []string) error {
-	return changeRemoved(dir, func(have []string) []string {
+func addRemoved(ctx context.Context, dir string, ids []string) error {
+	return changeRemoved(ctx, dir, func(have []string) []string {
 		for _, id := range ids {
 			if id != "" && !slices.Contains(have, id) {
 				have = append(have, id)
@@ -385,8 +386,8 @@ func addRemoved(dir string, ids []string) error {
 }
 
 // takeRemoved drops the ids the server took.
-func (s *serving) takeRemoved(ids []string) {
-	if err := changeRemoved(s.cfg.Dir, func(have []string) []string {
+func (s *serving) takeRemoved(ctx context.Context, ids []string) {
+	if err := changeRemoved(ctx, s.cfg.Dir, func(have []string) []string {
 		return slices.DeleteFunc(have, func(id string) bool { return slices.Contains(ids, id) })
 	}); err != nil {
 		s.say("", "the worktrees removed could not be written down as told: %v", err)
