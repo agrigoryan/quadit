@@ -3,9 +3,13 @@
 // counts it ("Ran 6 commands, edited 3 files, and read 12 files"). A
 // subagent is one row of its stretch that opens to its own words and work,
 // folded the same way. A failed call, and one still running, stand outside
-// the fold. How much shows follows the person's setting: everything; the
-// counts only, with what failed or runs (`quiet`); or only the words and
-// what failed (`messages`).
+// the fold; a subagent with a failure inside it stands as failed, so that
+// the failure is one click away in every setting. A call still running when
+// its run ended did not finish, and says so. How much shows follows the
+// person's setting: everything; the counts only, with what failed or runs
+// (`quiet`); or only the words and what failed, the runner's failed notices
+// among it (`messages`). An item of a kind this page does not know is a
+// neutral line, never counted as work.
 
 import { joinPhrases, t } from "@/lib/i18n";
 import { lengthOfMs } from "@/lib/time";
@@ -16,52 +20,65 @@ export type WorkKind =
   "command" | "edit" | "read" | "search" | "webSearch" | "fetch" | "subagent" | "thinking" | "other";
 
 /** The tools a person knows by another word, by the names Claude Code and Codex give them. */
-const toolKinds: Record<string, WorkKind | undefined> = {
-  Bash: "command",
-  BashOutput: "command",
-  KillShell: "command",
-  shell: "command",
-  local_shell: "command",
-  exec_command: "command",
-  command_execution: "command",
-  Edit: "edit",
-  MultiEdit: "edit",
-  Write: "edit",
-  NotebookEdit: "edit",
-  edit: "edit",
-  write: "edit",
-  apply_patch: "edit",
-  file_change: "edit",
-  Read: "read",
-  NotebookRead: "read",
-  read: "read",
-  read_file: "read",
-  view: "read",
-  Grep: "search",
-  Glob: "search",
-  LS: "search",
-  grep: "search",
-  glob: "search",
-  list_dir: "search",
-  file_search: "search",
-  WebSearch: "webSearch",
-  web_search: "webSearch",
-  "web search": "webSearch",
-  WebFetch: "fetch",
-  web_fetch: "fetch",
-};
+const toolKinds = new Map<string, WorkKind>(
+  Object.entries({
+    Bash: "command",
+    BashOutput: "command",
+    KillShell: "command",
+    shell: "command",
+    local_shell: "command",
+    exec_command: "command",
+    command_execution: "command",
+    Edit: "edit",
+    MultiEdit: "edit",
+    Write: "edit",
+    NotebookEdit: "edit",
+    edit: "edit",
+    write: "edit",
+    apply_patch: "edit",
+    file_change: "edit",
+    Read: "read",
+    NotebookRead: "read",
+    read: "read",
+    read_file: "read",
+    view: "read",
+    Grep: "search",
+    Glob: "search",
+    LS: "search",
+    grep: "search",
+    glob: "search",
+    list_dir: "search",
+    file_search: "search",
+    WebSearch: "webSearch",
+    web_search: "webSearch",
+    "web search": "webSearch",
+    WebFetch: "fetch",
+    web_fetch: "fetch",
+  }) as [string, WorkKind][],
+);
 
 export function workKind(item: TranscriptItem): WorkKind {
   if (item.kind === "subagent") return "subagent";
   if (item.kind === "thinking") return "thinking";
-  return toolKinds[item.tool ?? ""] ?? "other";
+  // A map, not an object: a tool named "constructor" is a tool like any other.
+  return toolKinds.get(item.tool ?? "") ?? "other";
+}
+
+/** What every row knows of itself beside its item. */
+interface RowFacts {
+  /** It failed, or (a subagent) something inside it did. */
+  failed: boolean;
+  /** It was still running when its run ended. */
+  unfinished: boolean;
 }
 
 /** One piece of work in a stretch. A subagent carries its own entries. */
-export type WorkRow =
-  | { kind: "tool"; item: TranscriptItem; work: WorkKind }
-  | { kind: "subagent"; item: TranscriptItem; entries: Entry[] }
-  | { kind: "thinking"; item: TranscriptItem };
+export type WorkRow = RowFacts &
+  (
+    | { kind: "tool"; item: TranscriptItem; work: WorkKind }
+    | { kind: "subagent"; item: TranscriptItem; entries: Entry[] }
+    | { kind: "thinking"; item: TranscriptItem }
+  );
 
 /** What a stretch did, counted by kind; edits and reads count files, the rest calls. */
 export interface WorkCount {
@@ -82,7 +99,7 @@ export interface Stretch {
   count: WorkCount | null;
   /** Every row, in order, for when it is opened; empty where the setting does not open it. */
   rows: WorkRow[];
-  /** The rows shown while it is folded: what failed, and (outside `messages`) what still runs. */
+  /** The rows shown while it is folded: what failed, and (outside `messages`) what still runs or did not finish. */
   standing: WorkRow[];
 }
 
@@ -90,7 +107,15 @@ export type Entry =
   | { kind: "text"; key: string; item: TranscriptItem }
   /** The runner's own line: a compaction, a retry, a warning. */
   | { kind: "notice"; key: string; item: TranscriptItem }
+  /** An item of a kind this page does not know (a newer server's): a neutral line. */
+  | { kind: "unknown"; key: string; item: TranscriptItem }
   | Stretch;
+
+const KINDS = new Set<string>(["text", "tool", "subagent", "thinking", "notice"]);
+
+/** Whether an item changes what the setting shows: in `messages`, only words and failures do. */
+export const shownIn = (item: TranscriptItem, shows: TranscriptShows) =>
+  shows !== "messages" || item.kind === "text" || item.state === "failed";
 
 /** Ordinal of the subagent each item happened in; an item whose parent is not a subagent of the run stands at the top. */
 function byParent(items: readonly TranscriptItem[]): Map<number | null, TranscriptItem[]> {
@@ -115,10 +140,10 @@ function countOf(rows: WorkRow[]): WorkCount {
   let running = false;
   for (const row of rows) {
     const { item } = row;
-    if (item.state === "failed") failed++;
-    if (item.state === "running") running = true;
+    if (row.failed) failed++;
+    if (item.state === "running" && !row.unfinished) running = true;
     if (row.kind === "thinking") {
-      thoughtMs += item.meta?.ms ?? 0;
+      thoughtMs += Math.max(0, item.meta?.ms ?? 0);
       counts.thinking = (counts.thinking ?? 0) + 1;
       continue;
     }
@@ -138,13 +163,23 @@ function countOf(rows: WorkRow[]): WorkCount {
 
 /**
  * A run's items, or a subagent's, as entries: texts and notices each on
- * their own, the work between them as stretches.
+ * their own, the work between them as stretches. `ended`: the run ended,
+ * and what still runs in it did not finish.
  */
-export function entriesOf(items: readonly TranscriptItem[], shows: TranscriptShows): Entry[] {
-  return fold(byParent(items), null, shows);
+export function entriesOf(items: readonly TranscriptItem[], shows: TranscriptShows, ended = false): Entry[] {
+  return fold(byParent(items), null, shows, ended);
 }
 
-function fold(tree: Map<number | null, TranscriptItem[]>, parent: number | null, shows: TranscriptShows): Entry[] {
+/** Whether a subagent's entries hold a failure, at any depth. */
+const failedIn = (entries: Entry[]): boolean =>
+  entries.some((entry) => entry.kind === "work" && entry.standing.some((row) => row.failed));
+
+function fold(
+  tree: Map<number | null, TranscriptItem[]>,
+  parent: number | null,
+  shows: TranscriptShows,
+  ended: boolean,
+): Entry[] {
   const out: Entry[] = [];
   let work: WorkRow[] = [];
   const close = () => {
@@ -154,18 +189,24 @@ function fold(tree: Map<number | null, TranscriptItem[]>, parent: number | null,
     work = [];
   };
   for (const item of tree.get(parent) ?? []) {
+    const facts = { failed: item.state === "failed", unfinished: ended && item.state === "running" };
     if (item.kind === "text") {
       close();
       if (item.body?.trim()) out.push({ kind: "text", key: `t${item.ordinal}`, item });
     } else if (item.kind === "notice") {
       close();
-      if (shows !== "messages") out.push({ kind: "notice", key: `n${item.ordinal}`, item });
+      if (shows !== "messages" || item.state === "failed") out.push({ kind: "notice", key: `n${item.ordinal}`, item });
+    } else if (!KINDS.has(item.kind)) {
+      close();
+      if (shows !== "messages" || item.state === "failed") out.push({ kind: "unknown", key: `u${item.ordinal}`, item });
     } else if (item.kind === "subagent") {
-      work.push({ kind: "subagent", item, entries: fold(tree, item.ordinal, shows) });
+      // A failure inside stands in every setting (each stretch's standing rows hold its failures): so does the subagent.
+      const entries = fold(tree, item.ordinal, shows, ended);
+      work.push({ ...facts, failed: facts.failed || failedIn(entries), kind: "subagent", item, entries });
     } else if (item.kind === "thinking") {
-      work.push({ kind: "thinking", item });
+      work.push({ ...facts, kind: "thinking", item });
     } else {
-      work.push({ kind: "tool", item, work: workKind(item) });
+      work.push({ ...facts, kind: "tool", item, work: workKind(item) });
     }
   }
   close();
@@ -174,10 +215,10 @@ function fold(tree: Map<number | null, TranscriptItem[]>, parent: number | null,
 
 function stretchOf(rows: WorkRow[], shows: TranscriptShows): Stretch | null {
   const key = `w${rows[0]?.item.ordinal ?? 0}`;
-  const failed = rows.filter((row) => row.item.state === "failed");
+  const failed = rows.filter((row) => row.failed);
   if (shows === "messages")
     return failed.length ? { kind: "work", key, count: null, rows: [], standing: failed } : null;
-  const standing = rows.filter((row) => row.item.state !== "ok");
+  const standing = rows.filter((row) => row.failed || row.item.state !== "ok");
   return { kind: "work", key, count: countOf(rows), rows: shows === "all" ? rows : [], standing };
 }
 
@@ -201,7 +242,7 @@ export function countWords(count: WorkCount): string {
     );
   }
   if (parts.length === 0)
-    return count.thoughtMs
+    return count.thoughtMs > 0
       ? t("transcript.work.thoughtFor", { time: lengthOfMs(count.thoughtMs) })
       : t("transcript.work.thought");
   return upperFirst(joinPhrases(parts));

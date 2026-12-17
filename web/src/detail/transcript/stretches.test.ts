@@ -132,6 +132,62 @@ describe("workKind", () => {
   });
 });
 
+describe("what must not hide", () => {
+  const subagentWithFailure = () => {
+    next = 0;
+    const sub = item({ kind: "subagent", tool: "Task", title: "Run the tests" });
+    return [text("Asking."), sub, bash("go test", { parent: sub.ordinal, state: "failed", body: "FAIL" })];
+  };
+
+  it.each(["all", "quiet", "messages"] as const)(
+    "stands a subagent with a failure inside for it in %s, its failure standing inside it",
+    (shows) => {
+      const [stretch] = stretches(entriesOf(subagentWithFailure(), shows));
+      const [row] = stretch?.standing ?? [];
+      expect(row).toMatchObject({ kind: "subagent", failed: true });
+      if (row?.kind !== "subagent") throw new Error("not a subagent");
+      expect(stretches(row.entries)[0]?.standing.map((r) => r.item.body)).toEqual(["FAIL"]);
+      if (shows !== "messages") expect(stretch?.count?.failed).toBe(1);
+    },
+  );
+
+  it("keeps the runner's failed notices in messages only, and leaves the rest out", () => {
+    next = 0;
+    const items = [
+      item({ kind: "notice", title: "Retrying" }),
+      item({ kind: "notice", state: "failed", title: "The program crashed" }),
+    ];
+    expect(entriesOf(items, "messages").map((e) => (e.kind === "notice" ? e.item.title : e.kind))).toEqual([
+      "The program crashed",
+    ]);
+  });
+
+  it("says a call still running when its run ended did not finish, and counts nothing as running", () => {
+    next = 0;
+    const items = [bash("go test", { state: "running" })];
+    const [live] = stretches(entriesOf(items, "all"));
+    expect(live?.count?.running).toBe(true);
+    expect(live?.standing[0]?.unfinished).toBe(false);
+    const [ended] = stretches(entriesOf(items, "all", true));
+    expect(ended?.count?.running).toBe(false);
+    expect(ended?.standing[0]?.unfinished).toBe(true);
+  });
+
+  it("shows an item of a kind it does not know as a neutral line, never as work", () => {
+    next = 0;
+    const items = [bash("ls"), item({ kind: "plan" as TranscriptItem["kind"], title: "A plan" }), bash("pwd")];
+    const entries = entriesOf(items, "all");
+    expect(kinds(entries)).toEqual(["work", "unknown", "work"]);
+    expect(stretches(entries).map((st) => st.count?.counts)).toEqual([{ command: 1 }, { command: 1 }]);
+  });
+
+  it("takes a tool named like an object's own property for another tool", () => {
+    next = 0;
+    expect(workKind(item({ tool: "constructor" }))).toBe("other");
+    expect(workKind(item({ tool: "toString" }))).toBe("other");
+  });
+});
+
 describe("countWords", () => {
   const words = (items: TranscriptItem[]) => {
     const count = stretches(entriesOf(items, "all"))[0]?.count;
@@ -152,7 +208,11 @@ describe("countWords", () => {
   it("names another tool when there is one, and counts several", () => {
     next = 0;
     expect(words([item({ tool: "figma" }), item({ tool: "figma" })])).toBe("Used figma 2 times");
-    expect(words([item({ tool: "figma" }), item({ tool: "linear" })])).toBe("Used 2 other tools");
+    expect(words([item({ tool: "figma" }), item({ tool: "linear" })])).toBe("Made 2 other tool calls");
+    // Three calls of two tools are three calls, not three tools.
+    expect(words([item({ tool: "figma" }), item({ tool: "figma" }), item({ tool: "linear" })])).toBe(
+      "Made 3 other tool calls",
+    );
   });
 
   it("says how long it thought when that is all it did", () => {
