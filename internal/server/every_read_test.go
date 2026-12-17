@@ -791,6 +791,7 @@ func (rw *richWorkspace) reads() []read {
 		"/tasks/OPS-5/context", "/tasks/SVA-999/context")...)
 
 	// Decisions and search.
+	add(inWS("/chats", "/chats", "/chats?format=text", "/chats?mine=1", "/chats?archived=1&limit=1")...)
 	add(inWS("/decisions", "/decisions", "/decisions?format=text", "/decisions?state=all", "/decisions?state=open", "/decisions?state=picked", "/decisions?state=nope",
 		"/decisions?trash=1", "/decisions?project=SVA", "/decisions?project=OPS", "/decisions?project=NOPE", "/decisions?asked=me", "/decisions?asked=@cy", "/decisions?q=vault",
 		"/decisions?since=0&state=all", "/decisions?limit=1&offset=1&state=all")...)
@@ -885,6 +886,7 @@ var chatShows = map[string]string{
 	"GET /api/v1/w/{ws}/bootstrap": "the starting copy: chats come in their own collection, and their runs and decisions name them",
 	"GET /api/v1/w/{ws}/inbox":     "an item on a chat (a message, a decision asked) opens the chat",
 	"GET /api/v1/w/{ws}/decisions": "a decision asked in a chat is a person's to answer, wherever decisions are listed",
+	"GET /api/v1/w/{ws}/chats":     "the chats' own list",
 }
 
 // chatLists are the lists of /list/{collection} that may name a chat, and why.

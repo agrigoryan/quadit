@@ -6693,6 +6693,61 @@ SVA-1 "Which explosion?" -> Burst: reads better small
  }
 }
 
+=== GET /api/v1/w/games/chats
+200
+{
+ "chats": [
+  {
+   "activity_seq": 307,
+   "agent": "@artist",
+   "id": "<chat>",
+   "key": "SVA-7",
+   "last": {
+    "author": "@artist",
+    "seq": 303,
+    "text": "Split in two: the arena is handed to Bea; one question is yours."
+   },
+   "person": "@bea",
+   "project": "SVA",
+   "run": "queued",
+   "title": "Plan the second boss; split it up."
+  }
+ ]
+}
+
+=== GET /api/v1/w/games/chats?format=text
+200
+SVA-7  Plan the second boss; split it up.  @artist with @bea  [queued]
+    @artist: Split in two: the arena is handed to Bea; one question is yours.
+
+=== GET /api/v1/w/games/chats?mine=1
+200
+{
+ "chats": []
+}
+
+=== GET /api/v1/w/games/chats?archived=1&limit=1
+200
+{
+ "chats": [
+  {
+   "activity_seq": 307,
+   "agent": "@artist",
+   "id": "<chat>",
+   "key": "SVA-7",
+   "last": {
+    "author": "@artist",
+    "seq": 303,
+    "text": "Split in two: the arena is handed to Bea; one question is yours."
+   },
+   "person": "@bea",
+   "project": "SVA",
+   "run": "queued",
+   "title": "Plan the second boss; split it up."
+  }
+ ]
+}
+
 === GET /api/v1/w/games/decisions
 200
 {
