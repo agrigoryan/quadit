@@ -271,4 +271,40 @@ describe("a task's history past one read", () => {
     expect(result.current.events).toHaveLength(500);
     expect(result.current.earlier).toBe(true);
   });
+
+  it("drops an earlier page that answers after the history was started over", async () => {
+    server.get(TASK, raw([]));
+    server.get(EVENTS, { events: seqs(501, 1000), more: true });
+    const { result } = openPaged();
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+    const held = server.hold("/api/v1/w/acme/events?task=t1&before=501&limit=500");
+    const reading = readEarlier("t1");
+    await waitFor(() => expect(held.calls).toHaveLength(1));
+    // Meanwhile the task is read again past a gap: the history starts over at 2001.
+    server.get(EVENTS, { events: seqs(2001, 2500), more: true });
+    act(() => useStore.setState({ stream: "down" }));
+    act(() => useStore.setState({ stream: "live" }));
+    await waitFor(() => expect(result.current.events[0]?.seq).toBe(2001));
+    held.calls[0]?.answer({ events: seqs(1, 500), more: false });
+    expect(await reading).toBe(false);
+    expect(result.current.events[0]?.seq).toBe(2001);
+    expect(result.current.earlier).toBe(true);
+  });
+
+  it("reads the runs a page names that the task's read left out, older ones with the page that made them", async () => {
+    const made = (seq: number, id: string) =>
+      ({ ...event(seq), type: "run.created", entity_type: "run", entity_id: id, data: {} }) as FeedEvent;
+    const theRun = (id: string) => ({ id, task_id: "t1", agent_id: "a1", conversation_id: "c", state: "done" });
+    server.get(TASK, { ...raw([]), runs: [theRun("r-new")] });
+    server.get(EVENTS, { events: [made(900, "r-new"), made(901, "r-mid")], more: true });
+    server.get("/api/v1/w/acme/tasks/t1/runs?ids=r-mid", { runs: [theRun("r-mid")] });
+    const { result } = openPaged();
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+    expect(getRowEvenIfGone("runs", "r-mid")).toBeDefined();
+    expect(server.count(/\/runs\?ids=/)).toBe(1);
+    server.get("/api/v1/w/acme/events?task=t1&before=900&limit=500", { events: [made(5, "r-old")], more: false });
+    server.get("/api/v1/w/acme/tasks/t1/runs?ids=r-old", { runs: [theRun("r-old")] });
+    await act(() => readEarlier("t1"));
+    expect(getRowEvenIfGone("runs", "r-old")).toBeDefined();
+  });
 });

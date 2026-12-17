@@ -80,6 +80,28 @@ interface HistoryPage {
 const readHistory = (slug: string, taskId: string, before: number, signal?: AbortSignal) =>
   api.get<HistoryPage>(workspacePath(slug, `/events?task=${taskId}&before=${before}&limit=${HISTORY_PAGE}`), signal);
 
+/** How many runs one read of a task's runs by id gives (the server's limit). */
+const RUNS_BY_ID = 100;
+
+/**
+ * Reads the runs a page of the task's history names (run.created) that the
+ * copy does not hold: the task's read gives only its newest ended runs, so
+ * an older run's block (and its reply, which would else stand as a plain
+ * comment) comes with the page that made it.
+ */
+async function readRunsNamed(slug: string, taskId: string, events: FeedEvent[], signal?: AbortSignal) {
+  const held = getState().collections.runs;
+  const ids = [
+    ...new Set(events.filter((ev) => ev.type === "run.created" && !held[ev.entity_id]).map((ev) => ev.entity_id)),
+  ];
+  for (let at = 0; at < ids.length; at += RUNS_BY_ID) {
+    const some = ids.slice(at, at + RUNS_BY_ID).join(",");
+    const { runs } = await api.get<{ runs: Run[] }>(workspacePath(slug, `/tasks/${taskId}/runs?ids=${some}`), signal);
+    if (getState().slug !== slug) return;
+    mergeRows("runs", runs);
+  }
+}
+
 /**
  * The history held joined with its newest page, read again. Where they
  * meet, the earlier events held stay, with whether more remain before
@@ -140,6 +162,7 @@ async function fetchTask(slug: string, taskId: string, signal: AbortSignal): Pro
   mergeRows("watchers", raw.watchers);
   mergeRows("attachments", raw.attachments);
   mergeRows("runs", raw.runs);
+  await readRunsNamed(slug, taskId, opened.events, signal);
   markOpened(taskId);
   return opened;
 }
@@ -169,17 +192,33 @@ const somethingWaits = (taskId: string) =>
   Object.values(getState().collections.runs).some((run) => run.task_id === taskId && isOpenRun(run)) ||
   Object.keys(queryClient.getQueryData<Opened>(taskKeys.detail(getState().slug, taskId))?.queuedFor ?? {}).length > 0;
 
-/** Reads the page of a task's history before what is held, and adds it at the start. */
-export async function readEarlier(taskId: string): Promise<void> {
+/**
+ * Reads the page of a task's history before what is held, with the runs it
+ * names, and adds it at the start. The answer joins the history only if
+ * the history still starts where it did when it was asked (a read of the
+ * task again meanwhile may have started it over, past a gap): a late answer
+ * is dropped, and says so (false).
+ */
+export async function readEarlier(taskId: string): Promise<boolean> {
   const slug = getState().slug;
   const key = taskKeys.detail(slug, taskId);
   const first = queryClient.getQueryData<Opened>(key)?.events[0];
-  if (!first) return;
+  if (!first) return false;
   const page = await readHistory(slug, taskId, first.seq);
+  const still = () => getState().slug === slug && queryClient.getQueryData<Opened>(key)?.events[0]?.seq === first.seq;
+  if (!still()) return false;
+  await readRunsNamed(slug, taskId, page.events);
+  if (!still()) return false;
   queryClient.setQueryData<Opened>(
     key,
     (have) => have && { ...have, events: mergeEvents(page.events, have.events), earlier: page.more },
   );
+  return true;
+}
+
+/** The history of a task held now, and whether earlier events remain: undefined until the task was read. */
+export function heldHistory(taskId: string): Pick<Opened, "events" | "earlier"> | undefined {
+  return queryClient.getQueryData<Opened>(taskKeys.detail(getState().slug, taskId));
 }
 
 /** Reads the task again, with what only the server can say of it (a run refused to be asked again: why). */
