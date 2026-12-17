@@ -75,8 +75,12 @@ func (s *Store) SetMaxIdleConns(n int) {
 // the schema changed, Postgres refuses a statement prepared before whose
 // rows would now come out differently ("cached plan must not change
 // result type"), and pgx keeps each statement it ran prepared on its
-// connection. New connections are opened as they are needed.
+// connection. New connections are opened as they are needed. Postgres
+// only: an in-memory SQLite database is gone with its last connection.
 func (s *Store) forgetStatements() {
+	if s.d.Name != Postgres.Name {
+		return
+	}
 	s.db.SetMaxIdleConns(0)
 	s.db.SetMaxIdleConns(s.idle)
 }
