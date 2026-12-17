@@ -254,7 +254,11 @@ func (r *run) work(ctx context.Context) (ending, *os.File) {
 		return failed(ReasonStartFailed, fmt.Sprintf("The server did not say how the folder of %s is worked in, and %s works in it in worktrees: a Quadit server of this version says it.", c.Task.ProjectKey, r.setup.Name),
 			"the claim says no mode for a folder of worktree mode"), nil
 	}
-	if c.Place.Mode == ModeWorktree && c.Place.Base != folder.Base {
+	// The base is compared only for a task the server knows no worktree of
+	// (no branch in the claim): for one it knows, the claim's base is the
+	// one that worktree was made from, which a folder with no base of its
+	// own never says.
+	if c.Place.Mode == ModeWorktree && c.Place.Branch == "" && c.Place.Base != folder.Base {
 		return failed(ReasonStartFailed, fmt.Sprintf("The server and %s disagree on the base of the folder of %s: the server has %q, %s has %q. quadit runner add %s FOLDER on %s sets it again.",
 			r.setup.Name, c.Task.ProjectKey, c.Place.Base, r.setup.Name, folder.Base, c.Task.ProjectKey, r.setup.Name),
 			fmt.Sprintf("the server's base for %s is %q, this computer's %q", c.Task.ProjectKey, c.Place.Base, folder.Base)), nil
