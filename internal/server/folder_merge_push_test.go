@@ -9,10 +9,12 @@ import (
 
 // TestAWorktreeFolderMergesAndPushes: a worktree folder's computer tells
 // whether a chat's agent merges by itself or asks (merge: auto | ask) and
-// whether it then pushes (push: after_merge | never); missing or empty
-// they are auto and after_merge, the defaults. A folder in place has
-// neither, and any other value is refused. The folder shows them where
-// it is listed and in the answer.
+// whether it then pushes (push: after_merge | never). As the folder is
+// made, or becomes a worktree folder, missing or empty they are auto and
+// after_merge, the defaults; a worktree folder told again keeps what is
+// not given, so a person's ask or never never goes back to the defaults
+// by an omission. A folder in place has neither, and any other value is
+// refused. The folder shows them where it is listed and in the answer.
 func TestAWorktreeFolderMergesAndPushes(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -41,11 +43,24 @@ func TestAWorktreeFolderMergesAndPushes(t *testing.T) {
 		if got := put(M{"label": "~/game", "mode": "worktree", "merge": "ask", "push": "never"}); got != (folder{"worktree", "ask", "never"}) {
 			t.Fatalf("asked and never: %+v", got)
 		}
-		if got := put(M{"label": "~/game", "mode": "worktree", "push": "never"}); got != (folder{"worktree", "auto", "never"}) {
+		if got := put(M{"label": "~/game", "mode": "worktree"}); got != (folder{"worktree", "ask", "never"}) {
+			t.Fatalf("told again without them: %+v", got)
+		}
+		if got := put(M{"label": "~/Game 2", "mode": "worktree", "base": "develop", "merge": "", "push": ""}); got != (folder{"worktree", "ask", "never"}) {
+			t.Fatalf("moved, empty: %+v", got)
+		}
+		if got := put(M{"label": "~/game", "mode": "worktree", "push": "after_merge"}); got != (folder{"worktree", "ask", "after_merge"}) {
 			t.Fatalf("pushing only: %+v", got)
 		}
+		if got := put(M{"label": "~/game", "mode": "worktree", "merge": "auto"}); got != (folder{"worktree", "auto", "after_merge"}) {
+			t.Fatalf("merging only: %+v", got)
+		}
+		put(M{"label": "~/game", "mode": "worktree", "merge": "ask", "push": "never"})
 		if got := put(M{"label": "~/game", "mode": "in_place"}); got != (folder{"in_place", "", ""}) {
 			t.Fatalf("in place: %+v", got)
+		}
+		if got := put(M{"label": "~/game", "mode": "worktree"}); got != (folder{"worktree", "auto", "after_merge"}) {
+			t.Fatalf("a worktree folder again: %+v", got)
 		}
 		for _, bad := range []M{
 			{"label": "~/game", "mode": "worktree", "merge": "always"},

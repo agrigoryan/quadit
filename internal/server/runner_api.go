@@ -276,6 +276,11 @@ func (s *Server) handleSetRunnerFolder(x *c) error {
 			return err
 		}
 		folder.ProjectID = p.ID
+		var old []core.RunnerFolder
+		if err := tx.List(x.ctx(), &old, store.Where(store.Eq("runner_id", x.runner.ID), store.Eq("project_id", p.ID))); err != nil {
+			return err
+		}
+		keepSettings(&folder, old)
 		if _, err := tx.Delete(x.ctx(), "runner_folders", store.Eq("runner_id", x.runner.ID), store.Eq("project_id", p.ID)); err != nil {
 			return err
 		}
@@ -294,8 +299,8 @@ func (s *Server) handleSetRunnerFolder(x *c) error {
 }
 
 // mergeAndPush checks a folder's merge and push settings as its computer
-// tells them: a worktree folder's, missing or empty the defaults (auto,
-// after_merge); a folder in place has neither.
+// tells them: a worktree folder's, each either missing (empty) or one of
+// its values; a folder in place has neither.
 func mergeAndPush(mode string, merge, push *string) error {
 	if mode != core.FolderWorktree {
 		if *merge != "" || *push != "" {
@@ -307,14 +312,29 @@ func mergeAndPush(mode string, merge, push *string) error {
 		}
 		return nil
 	}
-	*merge, *push = cmp.Or(*merge, core.MergeAuto), cmp.Or(*push, core.PushAfterMerge)
-	if !slices.Contains(core.MergeModes, *merge) {
+	if *merge != "" && !slices.Contains(core.MergeModes, *merge) {
 		return &engine.Error{Code: engine.CodeInvalid, Field: "merge", Message: "a folder's merge is auto (it merges by itself) or ask (it asks first)", Allowed: core.MergeModes}
 	}
-	if !slices.Contains(core.PushModes, *push) {
+	if *push != "" && !slices.Contains(core.PushModes, *push) {
 		return &engine.Error{Code: engine.CodeInvalid, Field: "push", Message: "a folder's push is after_merge (it pushes after it merges) or never", Allowed: core.PushModes}
 	}
 	return nil
+}
+
+// keepSettings fills a worktree folder's missing merge and push: from the
+// worktree folder it replaces, so that a person's ask or never never goes
+// back to the defaults by an omission; else, as the folder is made or
+// becomes a worktree folder, the defaults (auto, after_merge).
+func keepSettings(f *core.RunnerFolder, old []core.RunnerFolder) {
+	if f.Mode != core.FolderWorktree {
+		return
+	}
+	for _, o := range old {
+		if o.Mode == core.FolderWorktree {
+			f.Merge, f.Push = cmp.Or(f.Merge, o.Merge), cmp.Or(f.Push, o.Push)
+		}
+	}
+	f.Merge, f.Push = cmp.Or(f.Merge, core.MergeAuto), cmp.Or(f.Push, core.PushAfterMerge)
 }
 
 // handleRemoveRunnerFolder removes the computer's folder for a project,
