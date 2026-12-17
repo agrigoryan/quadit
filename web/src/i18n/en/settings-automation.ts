@@ -51,6 +51,7 @@ export const automationStrings = {
   "auto.eventGroup.notification": "Inbox",
   "auto.event.task.created": "a task is created",
   "auto.event.task.updated": "a task changes",
+  "auto.event.task.moved_out": "a task moves out to another project",
   "auto.event.task.restored": "a task is brought back from the trash",
   "auto.event.decision.opened": "a question is asked",
   "auto.event.decision.picked": "a question is answered",

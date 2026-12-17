@@ -226,3 +226,23 @@ describe("applyEvent on a restore from the trash", () => {
     expect(Object.keys(next.docs).sort()).toEqual(["d1", "d2"]);
   });
 });
+
+describe("applyEvent on a task moved to another project", () => {
+  const out = event(7, { type: "task.moved_out", data: { id: "t1", gone: true, key: "SVA-1" } });
+  const moved = event(8, {
+    data: { id: "t1", from_project_id: "p1", row: { id: "t1", project_id: "p2", key: "OPS-1", title: "Boss" } },
+  });
+  const held = withRows({ tasks: [{ id: "t1", project_id: "p1", key: "SVA-1", title: "Boss" }] });
+
+  it("drops it for a reader of the old project alone, whose links to it would lead nowhere", () => {
+    expect(apply(held, out).tasks.t1).toBeUndefined();
+  });
+
+  it("keeps it, where it went, for a reader of both", () => {
+    expect(apply(held, out, moved).tasks.t1).toMatchObject({ project_id: "p2", key: "OPS-1" });
+  });
+
+  it("adds it for a reader of the new project alone", () => {
+    expect(apply(withRows({}), moved).tasks.t1).toMatchObject({ key: "OPS-1" });
+  });
+});
