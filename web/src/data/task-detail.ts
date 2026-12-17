@@ -1,9 +1,11 @@
 // What a task carries only once it is opened: its description, comments,
 // links, files, watchers and agents' runs (merged into the store, which
-// owns them), and its history, what mentions it, what it mentions and why
-// its queued runs wait (which only the panel reads: they are the query's
-// own data, and live events are added to the history as they come).
-// Also the keys a task's reads are cached under (taskKeys).
+// owns them), and its history, what mentions it, what it mentions, why its
+// queued runs wait, which comments wait for an agent's run to take them and
+// which runs the reader may ask again (which only the panel reads: they are
+// the query's own data, worked out by the server as it is read, and live
+// events are added to the history as they come). Also the keys a task's
+// reads are cached under (taskKeys).
 
 import { useQuery } from "@tanstack/react-query";
 import { api, workspacePath } from "@/data/api";
@@ -11,7 +13,7 @@ import { inWorkspace, queryClient, readError } from "@/data/query";
 import { getState, markOpened, mergeRows, onEvents, removeRow, useStore } from "@/data/store";
 import type { Attachment, Comment, FeedEvent, Task, TaskLink, Watcher } from "@/types/core";
 import type { DocRef } from "@/types/docs";
-import type { Run, WaitsFor } from "@/types/runs";
+import { isOpenRun, type Run, type WaitsFor } from "@/types/runs";
 
 /** One place that names the task or one of its questions, as the server sends it (detail/mentions.tsx reads these). */
 export interface MentionRef {
@@ -31,7 +33,8 @@ interface RawTask {
   mentioned_in?: MentionRef[];
   /** What the task's text and comments name, and the pages linked to it, of what the reader may see. */
   mentions?: DocRef[];
-  comments: Comment[];
+  /** Each with the agents it waits for (`queued_for`, by @handle) while no run has taken it. */
+  comments: (Comment & { queued_for?: string[] })[];
   links: TaskLink[];
   watchers: Watcher[];
   attachments: Attachment[];
@@ -39,6 +42,8 @@ interface RawTask {
   runs: Run[];
   /** Why each of its requested runs waits, worked out when it was read: by run id. */
   waits_for?: Record<string, WaitsFor>;
+  /** The runs the reader may ask again (run.retry), by id. */
+  retryable?: string[];
 }
 
 export const taskKeys = {
@@ -54,6 +59,9 @@ interface Opened {
   mentionedIn: MentionRef[];
   mentions: DocRef[];
   waitsFor: Record<string, WaitsFor>;
+  /** The agents each comment waits for, by @handle, by comment id: only those that wait. */
+  queuedFor: Record<string, string[]>;
+  retryable: ReadonlySet<string>;
 }
 
 /** Fetches everything in a task, merges it into the store and answers what the store does not hold. */
@@ -68,6 +76,10 @@ async function fetchTask(slug: string, taskId: string, signal: AbortSignal): Pro
     mentionedIn: raw.mentioned_in ?? [],
     mentions: raw.mentions ?? [],
     waitsFor: raw.waits_for ?? {},
+    queuedFor: Object.fromEntries(
+      raw.comments.flatMap(({ id, queued_for }) => (queued_for?.length ? [[id, queued_for]] : [])),
+    ),
+    retryable: new Set(raw.retryable ?? []),
   };
   // The copy was replaced while this was on its way: the rows are for the old one.
   if (getState().slug !== slug) return opened;
@@ -84,7 +96,15 @@ async function fetchTask(slug: string, taskId: string, signal: AbortSignal): Pro
     }
   }
   mergeRows("tasks", [raw.task]);
-  mergeRows("comments", raw.comments);
+  // What a comment waits for is the read's, not the row's: the row stays as the feed has it.
+  mergeRows(
+    "comments",
+    raw.comments.map((row) => {
+      const comment = { ...row };
+      delete comment.queued_for;
+      return comment;
+    }),
+  );
   mergeRows("links", raw.links);
   mergeRows("watchers", raw.watchers);
   mergeRows("attachments", raw.attachments);
@@ -100,13 +120,23 @@ function mergeEvents(have: FeedEvent[], more: FeedEvent[]): FeedEvent[] {
   return [...bySeq.values()].sort((a, b) => a.seq - b.seq);
 }
 
-/** Whether an event puts a run in the queue: made requested, or back to requested after its claim lapsed. */
-const queuesRun = (ev: FeedEvent) =>
-  ev.entity_type === "run" && (ev.data.row?.state === "requested" || ev.data.changes?.state?.to === "requested");
+/**
+ * Whether an event changes what only the server can say of the task's runs
+ * and comments: a run made or moved from one state to another (why a queued
+ * run waits; a claim takes the comments that waited for it; which runs may
+ * be asked again), or a comment written, edited or deleted while one of the
+ * task's runs is open (it may wait for that run, or stop waiting).
+ */
+function readAgain(ev: FeedEvent, openRun: (taskId: string) => boolean): boolean {
+  if (ev.entity_type === "run") return !!ev.data.row || !!ev.data.changes?.state;
+  return ev.entity_type === "comment" && openRun(ev.scope_id);
+}
 
-// Live events join the history of any task that has been opened. A run
-// newly queued on one is read again with its task: only the server can say
-// why it waits.
+const hasOpenRun = (taskId: string) =>
+  Object.values(getState().collections.runs).some((run) => run.task_id === taskId && isOpenRun(run));
+
+// Live events join the history of any task that has been opened. What only
+// the server can say of it (readAgain) is read again with the task.
 onEvents((events) => {
   const slug = getState().slug;
   const touched: Record<string, FeedEvent[]> = {};
@@ -114,7 +144,7 @@ onEvents((events) => {
   for (const ev of events) {
     if (ev.scope_type !== "task") continue;
     (touched[ev.scope_id] ??= []).push(ev);
-    if (queuesRun(ev)) queued.add(ev.scope_id);
+    if (readAgain(ev, hasOpenRun)) queued.add(ev.scope_id);
   }
   for (const [id, more] of Object.entries(touched)) {
     queryClient.setQueryData<Opened>(
@@ -130,6 +160,8 @@ const NO_EVENTS: FeedEvent[] = [];
 const NO_MENTIONS: MentionRef[] = [];
 const NO_REFS: DocRef[] = [];
 const NO_WAITS: Record<string, WaitsFor> = {};
+const NO_QUEUED: Record<string, string[]> = {};
+const NO_RETRIES: ReadonlySet<string> = new Set();
 
 /**
  * `fetch` false only reads what useTaskDetail fetched, so that the other
@@ -196,4 +228,18 @@ export function useCommentMentions(taskId: string | undefined): { refs: DocRef[]
  */
 export function useRunWaits(taskId: string | undefined, queued: boolean): Record<string, WaitsFor> {
   return useTaskQuery(taskId, false, queued ? QUEUED_EVERY_MS : undefined).data?.waitsFor ?? NO_WAITS;
+}
+
+/**
+ * The agents each of the task's comments waits for, by @handle, by comment
+ * id, until a run takes it: as the server worked it out when the task was
+ * last read. Empty until useTaskDetail has loaded it.
+ */
+export function useQueuedFor(taskId: string | undefined): Record<string, string[]> {
+  return useTaskQuery(taskId, false).data?.queuedFor ?? NO_QUEUED;
+}
+
+/** The task's runs the reader may ask again (run.retry), as the server said when the task was last read. */
+export function useRetryable(taskId: string | undefined): ReadonlySet<string> {
+  return useTaskQuery(taskId, false).data?.retryable ?? NO_RETRIES;
 }

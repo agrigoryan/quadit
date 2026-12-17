@@ -2,14 +2,23 @@
 // An opened task (data/task-detail.ts): its rows go to the store, its history,
 // what mentions it and why its queued runs wait are kept beside it (the
 // history grows with live events), a failure says why, and the task is
-// fetched again when the live stream comes back, and when a run of it is
-// queued.
+// fetched again when the live stream comes back, when a run of it is
+// queued or changes state, and when a comment is written on it while one of
+// its runs is open; which comments wait for an agent's run, and which runs
+// the reader may ask again, are the server's, read with it.
 
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getRowEvenIfGone } from "@/data/selectors";
 import { applyEvents, clearStore, loadBootstrap, useStore } from "@/data/store";
-import { useRunWaits, useTaskDetail, useTaskEvents, useTaskMentions } from "@/data/task-detail";
+import {
+  useQueuedFor,
+  useRetryable,
+  useRunWaits,
+  useTaskDetail,
+  useTaskEvents,
+  useTaskMentions,
+} from "@/data/task-detail";
 import type { FeedEvent, Member, User, Workspace } from "@/types/core";
 import { type FakeServer, fakeServer, refuse } from "@/test/fake-server";
 import { WithQuery } from "@/test/query";
@@ -142,6 +151,68 @@ describe("useTaskDetail", () => {
     await act(() => vi.advanceTimersByTimeAsync(45_000));
     expect(server.count(TASK)).toBe(2);
     vi.useRealTimers();
+  });
+
+  it("keeps which comments wait for an agent and which runs may be asked again, read again as runs move", async () => {
+    server.get(TASK, {
+      ...raw([
+        { id: "c1", body: "and red" },
+        { id: "c2", body: "thanks" },
+      ]),
+      comments: [
+        { id: "c1", task_id: "t1", body: "and red", queued_for: ["@ada"] },
+        { id: "c2", task_id: "t1", body: "thanks" },
+      ],
+      runs: [{ id: "r1", task_id: "t1", agent_id: "a1", conversation_id: "v1", state: "running", requested_at: 1 }],
+      retryable: ["r0"],
+    });
+    server.get(EVENTS, { events: [] });
+    const { result } = renderHook(
+      () => ({ status: useTaskDetail("t1"), queued: useQueuedFor("t1"), retry: useRetryable("t1") }),
+      { wrapper: WithQuery },
+    );
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+    expect(result.current.queued).toEqual({ c1: ["@ada"] });
+    expect([...result.current.retry]).toEqual(["r0"]);
+    // What a comment waits for is not the row's.
+    expect(getRowEvenIfGone("comments", "c1")).not.toHaveProperty("queued_for");
+
+    // A comment written while a run is open may wait for it: read again.
+    server.get(TASK, {
+      ...raw([]),
+      comments: [
+        { id: "c1", task_id: "t1", body: "and red", queued_for: ["@ada"] },
+        { id: "c3", task_id: "t1", body: "and blue", queued_for: ["@ada"] },
+      ],
+      runs: [{ id: "r1", task_id: "t1", agent_id: "a1", conversation_id: "v1", state: "running", requested_at: 1 }],
+    });
+    act(() =>
+      applyEvents(
+        [{ ...event(2), entity_id: "c3", data: { row: { id: "c3", task_id: "t1", body: "and blue" } } }],
+        true,
+      ),
+    );
+    await waitFor(() => expect(result.current.queued).toEqual({ c1: ["@ada"], c3: ["@ada"] }));
+    expect(result.current.retry.size).toBe(0);
+
+    // The run ends and the next takes both: read again, nothing waits.
+    server.get(TASK, { ...raw([]), runs: [] });
+    act(() =>
+      applyEvents(
+        [
+          {
+            ...event(3),
+            type: "run.updated",
+            entity_type: "run",
+            entity_id: "r1",
+            data: { changes: { state: { from: "running", to: "done" } } },
+          },
+        ],
+        true,
+      ),
+    );
+    await waitFor(() => expect(result.current.queued).toEqual({}));
+    expect(server.count(TASK)).toBe(3);
   });
 
   it("keeps saying it loads after a 401: the person is on the way to sign in", async () => {

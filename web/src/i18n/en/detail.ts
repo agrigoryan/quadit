@@ -104,6 +104,8 @@ export const detail = {
   "timeline.title": "Activity",
   "timeline.noConnection": "Waiting for a connection. The rest loads by itself as soon as the server can be reached.",
   "timeline.created": "created this task",
+  // Where a person asked an agent's conversation to start afresh (conversation.fresh).
+  "timeline.fresh": "New session of {agent} from here, asked by {name}",
   "timeline.status": "moved this from {from} to {to}",
   "timeline.statusTo": "moved this to {to}",
   "timeline.assigned": "assigned this to {name}",
@@ -191,6 +193,9 @@ export const detail = {
   "comment.actions": "Comment options",
   "comment.editLabel": "Edit your comment",
   "comment.delete": "Delete comment",
+  "comment.deleteShort": "Delete",
+  // A comment no run has taken yet: the agents' next runs are handed it as it is then.
+  "comment.queuedFor": "Queued for {agents}",
   "comment.placeholder": "Leave a comment… @ mentions someone",
   "comment.fromRun": "Run's reply",
   "comment.fromRunHint": "What {agent} said last when its run ended.",
@@ -204,6 +209,7 @@ export const detail = {
   "comment.outlook.no_longer_asked": "You cannot give {agent} work in this project, so this starts nothing.",
   "comment.outlook.waits": "{agent} won't start yet.",
   "comment.send": "Send",
+  "comment.more": "More options",
   "comment.attach": "Attach files",
   "comment.removeFile": "Remove {name}",
   "comment.mention": "Mention a person, task or page",

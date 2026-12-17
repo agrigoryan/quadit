@@ -2,12 +2,17 @@
 // A comment in the timeline (detail/comment-card.tsx): a run's reply shown
 // on its own, whose run is older than the copy keeps, says so beside its
 // author and what that is when asked; inside its run's block it needs no
-// mark.
+// mark. A comment that waits for an agent's run says for whom, with Edit
+// and Delete, until a run takes it.
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "@/data/api";
+import { clearOutbox } from "@/data/mutate";
+import { queryClient } from "@/data/query";
 import { clearStore, loadBootstrap } from "@/data/store";
+import { taskKeys } from "@/data/task-detail";
 import { CommentCard } from "@/detail/comment-card";
 import { WithQuery } from "@/test/query";
 import type { Comment, Member, Task, User, Workspace } from "@/types/core";
@@ -50,6 +55,54 @@ beforeEach(() => {
     projects: [{ id: "p1", key: "SVA", name: "Game", rank: "a" }],
     members: [ann, claude],
     tasks: [task],
+  });
+});
+
+afterEach(async () => {
+  await clearOutbox();
+  vi.restoreAllMocks();
+});
+
+/** The task as read, with what each comment waits for. */
+const queued = (queuedFor: Record<string, string[]>) =>
+  queryClient.setQueryData(taskKeys.detail("acme", "t1"), {
+    events: [],
+    mentionedIn: [],
+    mentions: [],
+    waitsFor: {},
+    queuedFor,
+    retryable: new Set(),
+  });
+
+describe("a queued message", () => {
+  it("says whom it waits for, with Edit and Delete for its author", async () => {
+    const post = vi.spyOn(api, "post").mockResolvedValue({ results: [{}] });
+    queued({ c1: ["@claude", "@ink"] });
+    show({ author_id: "u1", body: "And red." });
+    expect(screen.getByText("Queued for @claude and @ink")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.getByRole("textbox", { name: "Edit your comment" })).toHaveValue("And red.");
+    expect(screen.queryByText(/Queued for/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await vi.waitFor(() =>
+      expect(post.mock.calls.map(([, body]) => (body as { changes: unknown[] }).changes[0])).toMatchObject([
+        { type: "comment.delete", args: { id: "c1" } },
+      ]),
+    );
+  });
+
+  it("says nothing once no agent waits for it, and offers someone else's no Edit", () => {
+    queued({});
+    show({ author_id: "u1", body: "Taken." });
+    expect(screen.queryByText(/Queued for/)).toBeNull();
+    cleanup();
+    queued({ c1: ["@claude"] });
+    show({ author_id: "a1", body: "Not mine." });
+    expect(screen.getByText("Queued for @claude")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    // The owner may still delete it.
+    expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
   });
 });
 

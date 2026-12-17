@@ -1,12 +1,15 @@
 // One comment thread in a task's timeline or on an epic's page: the comment,
 // its replies one level deep, and a place to reply, which on a task says
-// what the reply would start. Your own comments can be edited and deleted.
+// what the reply would start. Your own comments can be edited and deleted;
+// one that waits for an agent's run to take it says so, with Edit and
+// Delete at hand until a run takes it (a run is handed it as it is then).
 
 import { memo, useState } from "react";
-import { MoreHorizontal, Pencil, Reply, Trash2 } from "lucide-react";
+import { Clock, MoreHorizontal, Pencil, Reply, Trash2 } from "lucide-react";
 import { useCan } from "@/data/access";
+import { useQueuedFor } from "@/data/task-detail";
 import { MOD } from "@/hooks/hotkeys";
-import { t } from "@/lib/i18n";
+import { joinPhrases, t } from "@/lib/i18n";
 import { useMe, useMember } from "@/data/selectors";
 import { cx } from "@/lib/cx";
 import type { Dict } from "@/data/store";
@@ -158,10 +161,12 @@ interface EntryProps {
   onReply?: () => void;
   /** Shown inside its run's block, which says whose run it is. */
   inRun?: boolean;
+  /** The agents it waits for, by @handle, until a run takes it. */
+  queuedFor?: string[];
 }
 
 /** One comment or reply: who, when, what they wrote, and what they attached. */
-function Entry({ comment, files, earlier, projectId, readOnly, onReply, inRun }: EntryProps) {
+function Entry({ comment, files, earlier, projectId, readOnly, onReply, inRun, queuedFor }: EntryProps) {
   const me = useMe();
   const can = useCan();
   const author = useMember(comment.author_id);
@@ -235,6 +240,27 @@ function Entry({ comment, files, earlier, projectId, readOnly, onReply, inRun }:
           </dl>
         )}
         <FileGrid files={files} small className="mt-2" />
+        {!!queuedFor?.length && !editing && (
+          <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-2">
+            <Clock className="size-3.5 shrink-0 text-ink-3" aria-hidden />
+            <span>{t("comment.queuedFor", { agents: joinPhrases(queuedFor) })}</span>
+            {!readOnly && mine && (
+              <Button variant="ghost" size="sm" className="h-6 px-1.5 max-md:h-9" onClick={() => setEditing(true)}>
+                {t("common.edit")}
+              </Button>
+            )}
+            {!readOnly && canDelete && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-6 px-1.5 text-danger max-md:h-9"
+                onClick={() => deleteComment(comment)}
+              >
+                {t("comment.deleteShort")}
+              </Button>
+            )}
+          </p>
+        )}
       </div>
     </div>
   );
@@ -261,6 +287,7 @@ const NO_EDITS: Earlier[] = [];
 export const CommentCard = memo(function CommentCard({ on, readOnly, comment, replies, files, history, inRun }: Props) {
   const [replying, setReplying] = useState(false);
   const projectId = projectOf(on);
+  const queued = useQueuedFor("task" in on ? on.task.id : undefined);
   return (
     <article className={cx(!inRun && "rounded-lg border border-line")}>
       <Entry
@@ -271,6 +298,7 @@ export const CommentCard = memo(function CommentCard({ on, readOnly, comment, re
         projectId={projectId}
         readOnly={readOnly}
         onReply={() => setReplying(true)}
+        queuedFor={queued[comment.id]}
       />
       {replies.map((reply) => (
         <div key={reply.id} className="ml-7 border-t border-line">
@@ -280,6 +308,7 @@ export const CommentCard = memo(function CommentCard({ on, readOnly, comment, re
             earlier={history?.[reply.id] ?? NO_EDITS}
             projectId={projectId}
             readOnly={readOnly}
+            queuedFor={queued[reply.id]}
           />
         </div>
       ))}
