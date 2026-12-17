@@ -614,6 +614,15 @@ func (r *run) promptPlace() *promptWorktree {
 	return &promptWorktree{Branch: r.wt.Branch, Base: baseWords(base{name: r.wt.Base, ref: r.wt.BaseRef}), Siblings: r.c.Place.Siblings}
 }
 
+// promptChat is what the prompt says of a chat; nil for a task.
+func (r *run) promptChat() *promptChat {
+	c := r.c
+	if c.Task.Kind != KindChat {
+		return nil
+	}
+	return &promptChat{Project: c.Task.ProjectKey, Main: r.inMain, Work: c.Work, WorkMore: c.WorkMore, History: c.History, HistoryMore: c.HistoryMore}
+}
+
 // place is the run's worktree as its accept tells it, or the main
 // checkout's mode alone; nil in place.
 func (r *run) place() *Place {

@@ -1,0 +1,8 @@
+Quadit started you again on SVA-30 in this same session, on Test Mac in ~/devel/game. This is run 01a27e00-0000-7000-8000-000000000001. You work for @bea now. Your last message is posted in the chat as your reply to @bea, so do not post it as a comment yourself. ~/devel/game is in the main checkout of the repository, the person's own: read it and plan from it, but change no file in it and commit nothing there. The work goes into tasks, and each task's agent works in a worktree of its own. @bea answered your question (decision 01a27e00-0000-7000-8000-0000000000d1); the answer and anything else new are between the two QUADIT-ITEMS lines:
+QUADIT-ITEMS-a1b2c3d4e5f6
+ITEM #60 picked SVA-30 from @bea:
+> Use the short form.
+decision 01a27e00-0000-7000-8000-0000000000d1
+QUADIT-ITEMS-a1b2c3d4e5f6
+
+Go on from where you stopped, acting on that answer. If it does not settle the question, say what is unclear with `quadit unclear 01a27e00-0000-7000-8000-0000000000d1 "…"` and end your turn. Follow `quadit help agent` (run it if you have not read it in this session), its "In a chat" part above all. Never put a secret or a token in anything you write or run, nor a file's contents in a comment or your reply; work on project SVA only, and never change who you work as or which server `quadit` uses.

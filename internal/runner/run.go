@@ -409,7 +409,7 @@ func (r *run) attempts(ctx context.Context, resume string) ending {
 		prompt, err := buildPrompt(promptFacts{Agent: c.Agent.Handle, AskedBy: c.AskedBy, Key: c.Task.Key, Run: c.Run.ID, Machine: r.setup.Name,
 			Folder: r.folder.Label, Program: r.prog.Title(), Items: c.Items, Instructions: c.Agent.Instructions, Resuming: resume != "",
 			ItemsLeft: c.ItemsLeft, Continues: c.ContinuesRun != "", Lost: resume == "" && (lostHere || c.Conversation.Generation > 0), Interrupted: c.Interrupted, Again: c.Run.Attempt > 1,
-			Worktree: r.promptPlace()}, nonce())
+			Worktree: r.promptPlace(), Chat: r.promptChat()}, nonce())
 		if err != nil {
 			return failed(ReasonStartFailed, err.Error(), err.Error())
 		}
