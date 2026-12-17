@@ -504,7 +504,7 @@ func (rc *runnerCommand) addWith(rules folderRules, a adding) error {
 	if err != nil {
 		return err
 	}
-	if err := rc.apart(s, project, canon, label, identity, place); err != nil {
+	if err := rc.apart(s, project, "", canon, label, identity, place); err != nil {
 		return err
 	}
 	f, err := rc.computer(s).SetFolder(rc.ctx, project, agentrunner.FolderSpec{Label: label, Mode: place.mode, Base: a.base})
@@ -515,6 +515,11 @@ func (rc *runnerCommand) addWith(rules folderRules, a adding) error {
 		return fmt.Errorf("the server did not say which project %s is", project)
 	}
 	key := cmp.Or(f.ProjectKey, strings.ToUpper(project))
+	// The project's own folder is the one of its id: a key this computer
+	// knows may name another project since.
+	if err := rc.apart(s, "", f.ProjectID, canon, label, identity, place); err != nil {
+		return fmt.Errorf("%w. The server has %s for %s already: its runs fail to start until this computer agrees", err, label, key)
+	}
 	// The folder kept is the one the rules approved: looked at once more
 	// before it is saved.
 	if now, err := fileIdentity(canon); err != nil || now != identity {
@@ -562,6 +567,14 @@ func (rc *runnerCommand) placeOf(a adding, canon, label string) (folderPlace, er
 	}
 	asked := a.mode == agentrunner.ModeWorktree || a.base != ""
 	repo, err := agentrunner.FolderRepo(rc.ctx, canon)
+	switch {
+	case errors.Is(err, agentrunner.ErrNoRepository) && !asked:
+		return folderPlace{mode: agentrunner.ModeInPlace}, nil
+	case err != nil && !errors.Is(err, agentrunner.ErrNoRepository):
+		// Only git saying it is no repository works in place: what else
+		// went wrong is said, and nothing is added.
+		return folderPlace{}, fmt.Errorf("git could not look at %s (%w): nothing was added; quadit runner add %s %s --mode in_place adds it to work in place", label, err, a.project, a.folder)
+	}
 	if err == nil {
 		err = agentrunner.CheckGit(rc.ctx)
 	}
@@ -573,23 +586,29 @@ func (rc *runnerCommand) placeOf(a adding, canon, label string) (folderPlace, er
 		return folderPlace{mode: agentrunner.ModeWorktree, repo: repo}, nil
 	case asked:
 		return folderPlace{}, fmt.Errorf("%s cannot work in worktrees: %w", label, err)
-	case errors.Is(err, agentrunner.ErrNoRepository):
-		return folderPlace{mode: agentrunner.ModeInPlace}, nil
 	}
 	return folderPlace{mode: agentrunner.ModeInPlace, why: err.Error()}, nil
 }
 
 // apart refuses a folder that is, holds or lies inside another folder of
 // this computer, or the runner's own, or one repository through two
-// folders of worktree mode (W2). The project's own folder, replaced, is
-// no other.
-func (rc *runnerCommand) apart(s agentrunner.Setup, project, canon, label, identity string, place folderPlace) error {
+// folders of worktree mode, or whose checkout holds the runner's own
+// folder, where its worktrees would be made (W2). The project's own
+// folder, replaced, is no other: by its key (project) before the server
+// said its id, by its id (projectID) after.
+func (rc *runnerCommand) apart(s agentrunner.Setup, project, projectID, canon, label, identity string, place folderPlace) error {
 	up := identitiesUp(canon)
-	if own, err := fileIdentity(rc.dir); err == nil && (slices.Contains(up, own) || slices.Contains(identitiesUp(rc.dir), identity)) {
+	ownUp := identitiesUp(realDir(rc.dir))
+	if own, err := fileIdentity(rc.dir); err == nil && (slices.Contains(up, own) || slices.Contains(ownUp, identity)) {
 		return fmt.Errorf("%s is, holds or lies inside Quadit's own runner folder: pick the project's own folder", label)
 	}
+	if place.mode == agentrunner.ModeWorktree {
+		if root, err := fileIdentity(place.repo.Root); err != nil || slices.Contains(ownUp, root) {
+			return fmt.Errorf("the runner's own folder %s lies inside the checkout %s, where its worktrees would be made: pick another runner folder, or add %s with --mode in_place", rc.dir, place.repo.Root, label)
+		}
+	}
 	for _, f := range s.Folders {
-		if strings.EqualFold(f.Project, project) || f.ProjectID == project {
+		if project != "" && strings.EqualFold(f.Project, project) || f.ProjectID != "" && (f.ProjectID == project || f.ProjectID == projectID) {
 			continue
 		}
 		switch {
@@ -603,11 +622,35 @@ func (rc *runnerCommand) apart(s agentrunner.Setup, project, canon, label, ident
 		if place.mode != agentrunner.ModeWorktree || f.Mode != agentrunner.ModeWorktree {
 			continue
 		}
-		if other, err := agentrunner.FolderRepo(rc.ctx, f.Path); err == nil && other.Common == place.repo.Common {
+		other, err := agentrunner.FolderRepo(rc.ctx, f.Path)
+		switch {
+		case errors.Is(err, agentrunner.ErrNoRepository):
+			continue
+		case err != nil:
+			return fmt.Errorf("the repository of %s, the folder of %s, cannot be looked at (%w): whether it is the same as %s's is not known, so nothing was added", f.Label, f.Project, err, label)
+		}
+		if a, err := fileIdentity(other.Common); err == nil && a == mustIdentity(place.repo.Common) {
 			return fmt.Errorf("%s is in the same repository as %s, the folder of %s, and both work in worktrees: one repository works for one project", label, f.Label, f.Project)
 		}
 	}
 	return nil
+}
+
+// realDir is dir with its symlinks resolved, or dir when it cannot be.
+func realDir(dir string) string {
+	if p, err := filepath.EvalSymlinks(dir); err == nil {
+		return p
+	}
+	return dir
+}
+
+// mustIdentity is a folder's identity, or one no folder has when it cannot
+// be read.
+func mustIdentity(path string) string {
+	if id, err := fileIdentity(path); err == nil {
+		return id
+	}
+	return "\x00unread"
 }
 
 // expandHome is path with a leading ~ written out as the home folder.
@@ -666,6 +709,8 @@ type computerView struct {
 	Folders  []struct {
 		ProjectID string `json:"project_id"`
 		Label     string `json:"label"`
+		Mode      string `json:"mode"`
+		Base      string `json:"base"`
 	} `json:"folders"`
 }
 
@@ -678,10 +723,15 @@ func folderOnServer(f agentrunner.LocalFolder, view computerView, asked bool) st
 	}
 	for _, there := range view.Folders {
 		if there.ProjectID == f.ProjectID {
-			if there.Label == f.Label {
-				return ""
+			switch {
+			case there.Label != f.Label:
+				return fmt.Sprintf(" (the server has %s: runs there fail to start until quadit runner add %s sets it again)", there.Label, f.Project)
+			case there.Mode != "" && there.Mode != cmp.Or(f.Mode, agentrunner.ModeInPlace):
+				return fmt.Sprintf(" (the server has it %s, this computer %s: runs there fail to start until quadit runner add %s sets it again)", there.Mode, cmp.Or(f.Mode, agentrunner.ModeInPlace), f.Project)
+			case there.Mode == agentrunner.ModeWorktree && there.Base != f.Base:
+				return fmt.Sprintf(" (the server has its base %q, this computer %q: runs there fail to start until quadit runner add %s sets it again)", there.Base, f.Base, f.Project)
 			}
-			return fmt.Sprintf(" (the server has %s: runs there fail to start until quadit runner add %s sets it again)", there.Label, f.Project)
+			return ""
 		}
 	}
 	return fmt.Sprintf(" (not on the server: quadit runner serve sets it, or quadit runner add %s)", f.Project)
@@ -753,7 +803,11 @@ func (rc *runnerCommand) status() error {
 		if i > 0 {
 			head = ""
 		}
-		fmt.Fprintf(w, "%-10s %-8s %s%s\n", head, f.Project, f.Label, folderOnServer(f, view, asked))
+		mode := cmp.Or(f.Mode, agentrunner.ModeInPlace)
+		if f.Base != "" {
+			mode += ", base " + f.Base
+		}
+		fmt.Fprintf(w, "%-10s %-8s %s (%s)%s\n", head, f.Project, f.Label, mode, folderOnServer(f, view, asked))
 	}
 	found2 := agentrunner.FindPrograms(rc.ctx, agentrunner.Config{Quadit: executable(), Programs: programPaths})
 	if len(found2) == 0 {
