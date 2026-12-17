@@ -1,4 +1,5 @@
-// Reads the live stream (/events/stream, server-sent events) over fetch.
+// Reads server-sent events over fetch: the workspace's live stream
+// (/events/stream) and a run's transcript (/runs/{id}/items/stream).
 //
 // The browser's own EventSource cannot tell a quiet stream from a dead one:
 // a connection that dies without an error (a sleeping laptop, a proxy that
@@ -10,7 +11,7 @@
 // instead of a bare "error".
 //
 // This only reads one connection. Opening it again (from the last position
-// applied) is the caller's business: data/sync.ts.
+// applied) is the caller's business: data/sync.ts, data/run-items.ts.
 
 import type { FeedEvent } from "@/types/core";
 
@@ -23,13 +24,17 @@ const QUIET_MS = 60_000;
  */
 const OPEN_MS = 15_000;
 
-export interface EventStreamHandlers {
+/** One message of a stream: its `event:` name ("" for none) and its `data:` lines joined. */
+export interface ServerEvent {
+  name: string;
+  data: string;
+}
+
+export interface ServerEventHandlers {
   /** The server accepted the stream. */
   onOpen(): void;
-  /** Feed events, in order. Those that arrive together are given together. */
-  onEvents(events: FeedEvent[]): void;
-  /** A named message: "reset" (start over) or "gone" (leave). */
-  onSignal(name: string): void;
+  /** Messages, in order; those that arrive together are given together. Heartbeats are not messages. */
+  onMessages(messages: ServerEvent[]): void;
   /**
    * The stream ended, went silent, or could not be opened. `status` is the
    * HTTP status when the server answered with a refusal, else null. Not
@@ -42,49 +47,45 @@ export interface EventStream {
   close(): void;
 }
 
-export function openEventStream(url: string, handlers: EventStreamHandlers): EventStream {
+/** Opens one stream of server-sent events and reads it until it ends or is closed. */
+export function openServerEvents(url: string, handlers: ServerEventHandlers): EventStream {
   const abort = new AbortController();
   let closed = false;
   let heard = Date.now();
   let watch: ReturnType<typeof setInterval> | undefined;
   const opening = setTimeout(() => end(null), OPEN_MS);
 
-  const end = (status: number | null) => {
-    if (closed) return;
+  const stop = () => {
     closed = true;
     clearTimeout(opening);
     clearInterval(watch);
     abort.abort();
+  };
+  const end = (status: number | null) => {
+    if (closed) return;
+    stop();
     handlers.onClose(status);
   };
 
   /** Handles the complete messages in `text`; returns what is left of an unfinished one. */
   const read = (text: string): string => {
-    const events: FeedEvent[] = [];
+    const messages: ServerEvent[] = [];
     let rest = text;
-    for (let at = rest.indexOf("\n\n"); at >= 0 && !closed; at = rest.indexOf("\n\n")) {
+    for (let at = rest.indexOf("\n\n"); at >= 0; at = rest.indexOf("\n\n")) {
       const block = rest.slice(0, at);
       rest = rest.slice(at + 2);
       let name = "";
       let data = "";
+      let said = false;
       for (const line of block.split("\n")) {
-        if (line.startsWith("event:")) name = line.slice(6).trim();
-        else if (line.startsWith("data:")) data += (data ? "\n" : "") + line.slice(5).replace(/^ /, "");
-        // "id:", "retry:" and comments (the heartbeat) carry nothing we need.
+        if (line.startsWith("event:")) [name, said] = [line.slice(6).trim(), true];
+        else if (line.startsWith("data:"))
+          [data, said] = [(data ? `${data}\n` : "") + line.slice(5).replace(/^ /, ""), true];
+        // "id:", "retry:" and comments (the heartbeat) carry nothing a reader needs.
       }
-      if (name) {
-        // What came before a signal is applied before it.
-        if (events.length) handlers.onEvents(events.splice(0));
-        handlers.onSignal(name);
-      } else if (data) {
-        try {
-          events.push(JSON.parse(data) as FeedEvent);
-        } catch {
-          // Not an event: skip it.
-        }
-      }
+      if (said) messages.push({ name, data });
     }
-    if (events.length && !closed) handlers.onEvents(events);
+    if (messages.length && !closed) handlers.onMessages(messages);
     return rest;
   };
 
@@ -127,11 +128,54 @@ export function openEventStream(url: string, handlers: EventStreamHandlers): Eve
 
   return {
     close() {
-      if (closed) return;
+      if (!closed) stop();
+    },
+  };
+}
+
+export interface EventStreamHandlers {
+  /** The server accepted the stream. */
+  onOpen(): void;
+  /** Feed events, in order. Those that arrive together are given together. */
+  onEvents(events: FeedEvent[]): void;
+  /** A named message: "reset" (start over) or "gone" (leave). */
+  onSignal(name: string): void;
+  /** As ServerEventHandlers.onClose. */
+  onClose(status: number | null): void;
+}
+
+/**
+ * Opens the workspace's live stream: its unnamed messages are feed events,
+ * its named ones signals. What came before a signal is given before it, and
+ * nothing is given once a handler has closed the stream.
+ */
+export function openEventStream(url: string, handlers: EventStreamHandlers): EventStream {
+  let closed = false;
+  const stream = openServerEvents(url, {
+    onOpen: () => handlers.onOpen(),
+    onClose: (status) => handlers.onClose(status),
+    onMessages(messages) {
+      const events: FeedEvent[] = [];
+      for (const { name, data } of messages) {
+        if (closed) return;
+        if (name) {
+          if (events.length) handlers.onEvents(events.splice(0));
+          if (!closed) handlers.onSignal(name);
+        } else if (data) {
+          try {
+            events.push(JSON.parse(data) as FeedEvent);
+          } catch {
+            // Not an event: skip it.
+          }
+        }
+      }
+      if (events.length && !closed) handlers.onEvents(events);
+    },
+  });
+  return {
+    close() {
       closed = true;
-      clearTimeout(opening);
-      clearInterval(watch);
-      abort.abort();
+      stream.close();
     },
   };
 }
