@@ -104,11 +104,18 @@ export async function setUpFromCard(desktop: Desktop, page: Page): Promise<Locat
 /** How long setUpFromCard may take in all. */
 export const SET_UP_MS = 45_000;
 
-/** Chooses `folder` for the project `key` in the card, through the app's folder dialog. */
+/**
+ * Chooses `folder` for the project `key` in the card: how agents work in
+ * it left as the page offers it (decided by the folder), then the app's
+ * folder dialog.
+ */
 export async function chooseFolder(desktop: Desktop, card: Locator, key: string, folder: string) {
   await desktop.chooseNextFolder(folder);
   const line = card.getByRole("listitem").filter({ hasText: key });
   await line.getByRole("button", { name: `Choose folder for ${key}` }).click();
+  const how = card.page().getByRole("dialog", { name: `A folder for ${key}` });
+  await how.getByRole("button", { name: "Choose folder…" }).click();
+  await expect(how).toBeHidden();
   await expect(line.getByRole("button", { name: `Change folder for ${key}` })).toBeVisible();
 }
 
