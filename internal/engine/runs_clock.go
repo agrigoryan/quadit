@@ -20,8 +20,9 @@ import (
 // others are done all the same):
 //
 //   - a running run asked to stop is left to its computer's word for
-//     stopWithin, whatever else no longer stands; past it, or its claim
-//     lapsed, it is stopped;
+//     stopWithin (forceWithin once a person asked it killed), whatever
+//     else no longer stands; past it, or its claim lapsed, it is stopped,
+//     its stop not confirmed;
 //   - an open run that may no longer go on (goOn: its task, project or
 //     workspace gone, its person or agent no longer standing there) failed,
 //     interrupted, or when it was not claimed, is not started, no longer
@@ -173,8 +174,8 @@ func (r runReads) stepOf(run core.Run, goOn, asking bool) int {
 		return stepNone
 	}
 	// An asked stop comes first, whatever else no longer stands: the
-	// computer has stopWithin to say the run stopped; past it, or its claim
-	// lapsed, the clock ends it stopped.
+	// computer has stopWithin to say the run stopped (forceWithin once
+	// forced); past it, or its claim lapsed, the clock ends it stopped.
 	if run.State == core.RunRunning && run.StopRequestedAt != 0 {
 		if ClaimHolds(run, r.at) {
 			return stepNone

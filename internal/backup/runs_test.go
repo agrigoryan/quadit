@@ -62,6 +62,13 @@ func withRuns(t *testing.T, st store.Store, files blob.Store) (core.Workspace, c
 			t.Fatal(err)
 		}
 		rep.ID = id.New()
+		// Each writes two items of its transcript.
+		if _, err := e.WriteTranscript(ctx, ws.ID, rep, engine.TranscriptWrite{Items: []core.RunItem{
+			{Ordinal: 1, Kind: core.ItemText, State: core.ItemOK, Body: "Looking."},
+			{Ordinal: 2, Kind: core.ItemTool, State: core.ItemOK, Tool: "Bash", Title: "ls"},
+		}, Usage: &core.RunUsage{InputTokens: 10}}); err != nil {
+			t.Fatal(err)
+		}
 		return rep
 	}
 	do("task.create", M{"project": "SVA", "title": "Explosion effect", "assignee": "@artist"})
@@ -74,9 +81,10 @@ func withRuns(t *testing.T, st store.Store, files blob.Store) (core.Workspace, c
 }
 
 // TestARestoreBringsBackNoRunUnderWay: a full restore holds no run open and
-// no run's token live; one task brought back after its runs were purged
-// keeps its reply as a comment, linked to no run. What waited on a run
-// interrupted is settled with it.
+// no run's token live, and brings back every run's transcript; one task
+// brought back after its runs were purged keeps its reply as a comment,
+// linked to no run, and the purge took the runs' transcripts with them.
+// What waited on a run interrupted is settled with it.
 func TestARestoreBringsBackNoRunUnderWay(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, src store.Store) {
 		ctx := context.Background()
@@ -108,6 +116,7 @@ func TestARestoreBringsBackNoRunUnderWay(t *testing.T) {
 			if n, err := db.Count(ctx, "notifications", store.Null("run_id"), store.NotNull("asked_by")); err != nil || n != 0 {
 				t.Errorf("pending items after a full restore: %d (%v)", n, err)
 			}
+			transcripts(t, db, 4, 2)
 		})
 
 		raw, _ := json.Marshal(M{"id": "SVA-1"})
@@ -117,6 +126,7 @@ func TestARestoreBringsBackNoRunUnderWay(t *testing.T) {
 		if _, _, err := e.PurgeTrash(ctx, -time.Hour); err != nil {
 			t.Fatal(err)
 		}
+		transcripts(t, src.In(ws.ID), 2, 1)
 		rid, err := backup.RestoreItem(ctx, e, files, bytes.NewReader(archive.Bytes()), backup.Item{Workspace: "games", Kind: "task", Ref: "SVA-1"})
 		if err != nil {
 			t.Fatal(err)
@@ -129,4 +139,21 @@ func TestARestoreBringsBackNoRunUnderWay(t *testing.T) {
 			t.Fatalf("the reply of a run purged, brought back: %d comments, run %q", len(cms), cms[0].RunID)
 		}
 	})
+}
+
+// transcripts checks how many transcript items and heads a workspace has.
+func transcripts(t *testing.T, db store.DB, items, heads int) {
+	t.Helper()
+	ctx := context.Background()
+	gotItems, err := db.Count(ctx, "run_items")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotHeads, err := db.Count(ctx, "run_transcripts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotItems != items || gotHeads != heads {
+		t.Errorf("transcripts: %d items and %d heads, want %d and %d", gotItems, gotHeads, items, heads)
+	}
 }

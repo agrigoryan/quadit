@@ -1,0 +1,361 @@
+package engine_test
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/agrigoryan/quadit/internal/auth"
+	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/engine"
+	"github.com/agrigoryan/quadit/internal/store"
+	"github.com/agrigoryan/quadit/internal/testdb"
+)
+
+// transcriptOf is a run's items, in rev order, and its head.
+func (w *world) transcriptOf(runID string) ([]core.RunItem, core.RunTranscript) {
+	w.t.Helper()
+	var items []core.RunItem
+	if err := w.db().List(w.ctx(), &items, store.Q{Where: []store.Cond{store.Eq("run_id", runID)}, Order: "rev"}); err != nil {
+		w.t.Fatal(err)
+	}
+	var head core.RunTranscript
+	if _, err := store.Find(w.ctx(), w.db(), &head, store.Eq("run_id", runID)); err != nil {
+		w.t.Fatal(err)
+	}
+	return items, head
+}
+
+// write writes a run's transcript under claim c of computer r.
+func (w *world) write(r core.Runner, c *engine.Claim, tw engine.TranscriptWrite) (engine.TranscriptAnswer, error) {
+	return w.e.WriteTranscript(w.ctx(), w.ws.ID, report(r, c), tw)
+}
+
+// refused checks that err is a refusal of field.
+func refused(t *testing.T, what string, err error, field string) {
+	t.Helper()
+	var ee *engine.Error
+	if !errors.As(err, &ee) || ee.Code != engine.CodeInvalid || ee.Field != field {
+		t.Fatalf("%s: want %s refused, got %v", what, field, err)
+	}
+}
+
+// TestATranscriptIsWrittenItemByItem: the computer holding a run writes
+// its transcript; each item takes one rev, one written again takes a new
+// one and replaces what was stored, usage and stage alone take one, and a
+// write of nothing takes none. What is wrong in itself is refused, long
+// text is cut and tokens are blanked. None of it reaches the workspace's
+// feed: no event, no change record, no wake of those who wait on it.
+func TestATranscriptIsWrittenItemByItem(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		w.agent("alpha")
+		comp := w.computer(w.owner.ID, "SVA")
+		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
+		c := w.claim(comp)
+		if c.NextOrdinal != 1 {
+			t.Fatalf("a run with no transcript goes on at %d", c.NextOrdinal)
+		}
+		w.accept(comp, c)
+		var commits, moves []string
+		w.e.OnCommit = func(ws string, _ int64) { commits = append(commits, ws) }
+		w.e.OnTranscript = func(runID string) { moves = append(moves, runID) }
+		var before core.Workspace
+		if err := st.Get(w.ctx(), &before, store.Eq("id", w.ws.ID)); err != nil {
+			t.Fatal(err)
+		}
+		changesBefore, _ := w.db().Count(w.ctx(), "changes")
+
+		t.Run("items take revs in the order sent", func(t *testing.T) {
+			a, err := w.write(comp, c, engine.TranscriptWrite{Items: []core.RunItem{
+				{Ordinal: 1, Kind: core.ItemText, State: core.ItemOK, Body: "Looking at the boss."},
+				{Ordinal: 2, Kind: core.ItemTool, State: core.ItemRunning, Tool: "Bash", Title: "go test ./..."},
+			}, Usage: &core.RunUsage{Model: "opus", InputTokens: 100}, Stage: core.StageWorking})
+			if err != nil || a.Rev != 2 || a.Stop || a.Force {
+				t.Fatalf("the first write: %+v, %v", a, err)
+			}
+			exit := 1
+			if a, err = w.write(comp, c, engine.TranscriptWrite{Items: []core.RunItem{
+				{Ordinal: 2, Kind: core.ItemTool, State: core.ItemFailed, Tool: "Bash", Title: "go test ./...", Body: "FAIL", Meta: &core.RunItemMeta{Exit: &exit}},
+			}}); err != nil || a.Rev != 3 {
+				t.Fatalf("an item written again: %+v, %v", a, err)
+			}
+			items, head := w.transcriptOf(c.Run.ID)
+			if len(items) != 2 || items[0].Ordinal != 1 || items[0].Rev != 1 || items[1].Ordinal != 2 || items[1].Rev != 3 || items[1].State != core.ItemFailed ||
+				items[1].Body != "FAIL" || items[1].Meta == nil || *items[1].Meta.Exit != 1 {
+				t.Fatalf("the items: %+v", items)
+			}
+			if head.Rev != 3 || head.Stage != core.StageWorking || head.Usage == nil || head.Usage.InputTokens != 100 {
+				t.Fatalf("the head: %+v", head)
+			}
+			// Usage alone takes a rev; nothing at all takes none, and answers.
+			if a, err = w.write(comp, c, engine.TranscriptWrite{Usage: &core.RunUsage{InputTokens: 200, ContextTokens: 9000, ContextWindow: 200000}}); err != nil || a.Rev != 4 {
+				t.Fatalf("usage alone: %+v, %v", a, err)
+			}
+			if a, err = w.write(comp, c, engine.TranscriptWrite{}); err != nil || a.Rev != 4 {
+				t.Fatalf("nothing: %+v, %v", a, err)
+			}
+			if _, head = w.transcriptOf(c.Run.ID); head.Stage != core.StageWorking || head.Usage.InputTokens != 200 {
+				t.Fatalf("a stage not sent was lost, or the usage not replaced: %+v", head)
+			}
+		})
+
+		t.Run("subagents and their items", func(t *testing.T) {
+			if _, err := w.write(comp, c, engine.TranscriptWrite{Items: []core.RunItem{
+				{Ordinal: 4, Kind: core.ItemTool, State: core.ItemOK, Tool: "Read", Parent: 3},
+				{Ordinal: 3, Kind: core.ItemSubagent, State: core.ItemRunning, Tool: "Task", Title: "Check the palette"},
+			}}); err != nil {
+				t.Fatalf("a subagent sent with its item, after it: %v", err)
+			}
+			if _, err := w.write(comp, c, engine.TranscriptWrite{Items: []core.RunItem{{Ordinal: 5, Kind: core.ItemText, State: core.ItemOK, Parent: 3}}}); err != nil {
+				t.Fatalf("an item of a subagent stored before: %v", err)
+			}
+			_, err := w.write(comp, c, engine.TranscriptWrite{Items: []core.RunItem{{Ordinal: 6, Kind: core.ItemText, State: core.ItemOK, Parent: 1}}})
+			refused(t, "a parent that is no subagent", err, "parent")
+			_, err = w.write(comp, c, engine.TranscriptWrite{Items: []core.RunItem{{Ordinal: 6, Kind: core.ItemText, State: core.ItemOK, Parent: 99}}})
+			refused(t, "a parent not there", err, "parent")
+			_, err = w.write(comp, c, engine.TranscriptWrite{Items: []core.RunItem{{Ordinal: 1, Kind: core.ItemTool, State: core.ItemOK}}})
+			refused(t, "an item's kind changed", err, "kind")
+		})
+
+		t.Run("what is wrong in itself is refused", func(t *testing.T) {
+			many := make([]core.RunItem, 101)
+			for i := range many {
+				many[i] = core.RunItem{Ordinal: int64(10 + i), Kind: core.ItemText, State: core.ItemOK}
+			}
+			for _, bad := range []struct {
+				what  string
+				write engine.TranscriptWrite
+				field string
+			}{
+				{"too many items", engine.TranscriptWrite{Items: many}, "items"},
+				{"no ordinal", engine.TranscriptWrite{Items: []core.RunItem{{Kind: core.ItemText, State: core.ItemOK}}}, "ordinal"},
+				{"an ordinal twice", engine.TranscriptWrite{Items: []core.RunItem{{Ordinal: 9, Kind: core.ItemText, State: core.ItemOK}, {Ordinal: 9, Kind: core.ItemText, State: core.ItemOK}}}, "ordinal"},
+				{"an unknown kind", engine.TranscriptWrite{Items: []core.RunItem{{Ordinal: 9, Kind: "plan", State: core.ItemOK}}}, "kind"},
+				{"an unknown state", engine.TranscriptWrite{Items: []core.RunItem{{Ordinal: 9, Kind: core.ItemText, State: "done"}}}, "state"},
+				{"a tool on text", engine.TranscriptWrite{Items: []core.RunItem{{Ordinal: 9, Kind: core.ItemText, State: core.ItemOK, Tool: "Bash"}}}, "tool"},
+				{"a body past 64 KiB", engine.TranscriptWrite{Items: []core.RunItem{{Ordinal: 9, Kind: core.ItemText, State: core.ItemOK, Body: strings.Repeat("a", 64<<10+1)}}}, "body"},
+				{"meta past 4 KiB", engine.TranscriptWrite{Items: []core.RunItem{{Ordinal: 9, Kind: core.ItemTool, State: core.ItemOK, Meta: &core.RunItemMeta{Path: strings.Repeat("a", 4<<10)}}}}, "meta"},
+				{"an unknown stage", engine.TranscriptWrite{Stage: "thinking"}, "stage"},
+			} {
+				_, err := w.write(comp, c, bad.write)
+				refused(t, bad.what, err, bad.field)
+			}
+		})
+
+		t.Run("tokens are blanked, text cut and times kept within bounds", func(t *testing.T) {
+			token, _ := auth.NewAPIToken()
+			now := w.e.Now()
+			if _, err := w.write(comp, c, engine.TranscriptWrite{Items: []core.RunItem{{Ordinal: 20, Kind: core.ItemTool, State: core.ItemOK, Tool: "Bash",
+				Title: strings.Repeat("t", 300), Body: "export QUADIT_TOKEN=" + token, Meta: &core.RunItemMeta{Path: token},
+				StartedAt: now + 2*time.Hour.Milliseconds(), EndedAt: -5}}}); err != nil {
+				t.Fatal(err)
+			}
+			items, _ := w.transcriptOf(c.Run.ID)
+			got := items[len(items)-1]
+			if strings.Contains(got.Body+got.Meta.Path, token) || !strings.Contains(got.Body, auth.HiddenToken) {
+				t.Fatalf("a token was kept: %+v", got)
+			}
+			if n := len([]rune(got.Title)); n != 200 {
+				t.Fatalf("a title of %d characters", n)
+			}
+			if got.StartedAt < now || got.StartedAt > now+time.Minute.Milliseconds() || got.EndedAt < now {
+				t.Fatalf("times out of bounds kept: %d, %d", got.StartedAt, got.EndedAt)
+			}
+		})
+
+		t.Run("the workspace's feed hears nothing of it", func(t *testing.T) {
+			var after core.Workspace
+			if err := st.Get(w.ctx(), &after, store.Eq("id", w.ws.ID)); err != nil {
+				t.Fatal(err)
+			}
+			changesAfter, _ := w.db().Count(w.ctx(), "changes")
+			if after.Seq != before.Seq || changesAfter != changesBefore || len(commits) != 0 {
+				t.Fatalf("a transcript reached the workspace: feed %d to %d, changes %d to %d, %d commits told", before.Seq, after.Seq, changesBefore, changesAfter, len(commits))
+			}
+			if len(moves) == 0 || moves[0] != c.Run.ID {
+				t.Fatalf("the run's followers were not told: %v", moves)
+			}
+		})
+	})
+}
+
+// TestATranscriptIsTakenWhileTheClaimHolds: a transcript is written only
+// under the claim that holds the run; after a stop it is still taken, as
+// long as a renewal is, and its answer says stop; once the run ended
+// nothing more is taken. A run claimed again goes on after what its earlier
+// claim wrote.
+func TestATranscriptIsTakenWhileTheClaimHolds(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		k := w.withClock()
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		w.agent("alpha")
+		comp, other := w.computer(w.owner.ID, "SVA"), w.computer(w.owner.ID, "SVA")
+		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
+		text := func(n int64) engine.TranscriptWrite {
+			return engine.TranscriptWrite{Items: []core.RunItem{{Ordinal: n, Kind: core.ItemText, State: core.ItemOK, Body: "words"}}}
+		}
+
+		// A claim that lapsed before its program took the prompt: the run is
+		// claimed again, and its transcript goes on.
+		c := w.claim(comp)
+		for n := range int64(3) {
+			if _, err := w.write(comp, c, text(c.NextOrdinal+n)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		k.pass(time.Minute)
+		_, err := w.write(comp, c, text(4))
+		claimLost(t, err)
+		w.expire()
+		w.online(other)
+		again := w.claim(other)
+		if again.Run.ID != c.Run.ID || again.NextOrdinal != 4 {
+			t.Fatalf("claimed again: %s, next ordinal %d", seen(again), again.NextOrdinal)
+		}
+		_, err = w.write(comp, c, text(4))
+		claimLost(t, err)
+		w.accept(other, again)
+
+		// After a stop: taken, and told.
+		w.do(w.owner.ID, "run.stop", M{"id": again.Run.ID})
+		a, err := w.write(other, again, text(4))
+		if err != nil || !a.Stop || a.Force || a.Rev != 4 {
+			t.Fatalf("a write after a stop: %+v, %v", a, err)
+		}
+		if err := w.e.EndRun(w.ctx(), w.ws.ID, report(other, again), engine.RunEnd{State: core.RunStopped, Final: "Stopped halfway."}); err != nil {
+			t.Fatal(err)
+		}
+		_, err = w.write(other, again, text(5))
+		claimLost(t, err)
+		if items, _ := w.transcriptOf(again.Run.ID); len(items) != 4 {
+			t.Fatalf("the transcript after the end: %+v", items)
+		}
+		if r := w.run(again.Run.ID); r.Summary != "Stopped halfway." || !r.StopConfirmed || r.Forced {
+			t.Fatalf("a stopped run's end: %+v", r)
+		}
+		_ = key
+	})
+}
+
+// TestAForceStopKillsAtOnce: a person asks a run killed at once, before or
+// after asking it to stop. Its computer hears it (the transcript's answer
+// says force) and has forceWithin to end it, which confirms the stop;
+// past that the claim is lost and the clock ends it, stopped but not
+// confirmed. A run not yet under way ends at once; asking twice does
+// nothing more.
+func TestAForceStopKillsAtOnce(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		k := w.withClock()
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		alpha := w.agent("alpha")
+		comp := w.computer(w.owner.ID, "SVA")
+		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
+		next := func() *engine.Claim {
+			t.Helper()
+			w.do(w.owner.ID, "comment.create", M{"task": key, "body": "@alpha again"})
+			w.online(comp)
+			return w.claim(comp)
+		}
+
+		t.Run("a running run, confirmed", func(t *testing.T) {
+			c := w.claim(comp)
+			w.accept(comp, c)
+			w.do(w.owner.ID, "run.stop", M{"id": c.Run.ID, "force": true})
+			w.do(w.owner.ID, "run.stop", M{"id": c.Run.ID, "force": true})
+			a, err := w.write(comp, c, engine.TranscriptWrite{Stage: core.StageWorking})
+			if err != nil || !a.Stop || !a.Force {
+				t.Fatalf("the answer after a force: %+v, %v", a, err)
+			}
+			k.pass(20 * time.Second)
+			if err := w.e.EndRun(w.ctx(), w.ws.ID, report(comp, c), engine.RunEnd{State: core.RunStopped}); err != nil {
+				t.Fatal(err)
+			}
+			if r := w.run(c.Run.ID); r.State != core.RunStopped || !r.Forced || !r.StopConfirmed || r.StopRequestedBy != w.owner.ID {
+				t.Fatalf("a forced run its computer ended: %+v", r)
+			}
+		})
+
+		t.Run("after a stop, not confirmed", func(t *testing.T) {
+			c := next()
+			w.accept(comp, c)
+			w.do(w.owner.ID, "run.stop", M{"id": c.Run.ID})
+			for range 2 {
+				k.pass(30 * time.Second)
+				w.renew(comp, c)
+			}
+			if r := w.run(c.Run.ID); r.Forced {
+				t.Fatalf("a plain stop is forced: %+v", r)
+			}
+			w.do(w.owner.ID, "run.stop", M{"id": c.Run.ID, "force": true})
+			// The 30 seconds count from the force, not from the stop.
+			k.pass(25 * time.Second)
+			w.renew(comp, c)
+			w.expire()
+			if r := w.run(c.Run.ID); !r.Open() {
+				t.Fatalf("ended before 30 seconds after the force: %+v", r)
+			}
+			k.pass(10 * time.Second)
+			_, err := w.write(comp, c, engine.TranscriptWrite{Stage: core.StageWorking})
+			claimLost(t, err)
+			w.expire()
+			if r := w.run(c.Run.ID); r.State != core.RunStopped || !r.Forced || r.StopConfirmed {
+				t.Fatalf("a forced run its computer never ended: %+v", r)
+			}
+		})
+
+		t.Run("a claimed run ends at once", func(t *testing.T) {
+			c := next()
+			w.do(w.owner.ID, "run.stop", M{"id": c.Run.ID, "force": true})
+			if r := w.run(c.Run.ID); r.State != core.RunStopped || !r.Forced || r.StopConfirmed {
+				t.Fatalf("a claimed run forced: %+v", r)
+			}
+		})
+
+		t.Run("a requested run is stopped plainly", func(t *testing.T) {
+			w.do(w.owner.ID, "comment.create", M{"task": key, "body": "@alpha once more"})
+			r := w.openRun(alpha)
+			w.do(w.owner.ID, "run.stop", M{"id": r.ID, "force": true})
+			if r = w.run(r.ID); r.State != core.RunStopped || r.Forced {
+				t.Fatalf("a requested run forced: %+v", r)
+			}
+		})
+	})
+}
+
+// TestARunsEndKeepsWhatItsComputerSaid: the end's model, usage and files
+// are kept on the run, the first 200 files with the rest counted, and the
+// last message is the summary whatever the end.
+func TestARunsEndKeepsWhatItsComputerSaid(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		w.agent("alpha")
+		comp := w.computer(w.owner.ID, "SVA")
+		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
+		c := w.claim(comp)
+		w.accept(comp, c)
+		files := make([]core.RunFile, 203)
+		for i := range files {
+			files[i] = core.RunFile{Path: "art/" + strings.Repeat("x", i%7) + ".png", Added: i, Removed: 1}
+		}
+		err := w.e.EndRun(w.ctx(), w.ws.ID, report(comp, c), engine.RunEnd{State: core.RunFailed, Reason: core.RunProgramError, Final: "It broke here.",
+			Model: "opus", Usage: &core.RunUsage{Model: "opus", InputTokens: 10, OutputTokens: 5, CostUSD: 0.25, Turns: 2}, Files: files, FilesMore: 7})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := w.run(c.Run.ID)
+		if r.Model != "opus" || r.Usage == nil || r.Usage.CostUSD != 0.25 || len(r.Files) != 200 || r.FilesMore != 10 || r.Files[199].Added != 199 ||
+			r.Summary != "It broke here." || r.StopConfirmed {
+			t.Fatalf("the run as it ended: model %q, usage %+v, %d files and %d more, summary %q", r.Model, r.Usage, len(r.Files), r.FilesMore, r.Summary)
+		}
+	})
+}
