@@ -53,12 +53,12 @@ The folder is made absolute and its links resolved, and so are the home folder a
 
 Assign a task to an agent, mention it in a comment, answer its question, or reply in a thread it wrote in. Each of these asks the agent for work on that task, for you. With no run of the agent open on the task, it asks for a run: one turn of the agent on that task. With one open, what you wrote waits for the agent, who reads it in that run or the next; the next run is for whoever asked first among those still waiting.
 
-- **At once**, a new run shows a line in the task's Runs list. While you write, the comment box (and a reply's box in a thread) says what sending would do: which computer the agent can start on, whether it reads it in a run already open, waits and why, or starts nothing and why.
-- **Queued**: no computer has taken it yet. The line says why it waits (see [When nothing happens](#when-nothing-happens)).
-- **Starting**, then **Working**: a computer took it and started the program; the line names the computer, and what the agent writes between its actions shows there as it goes.
-- **Done**: the program's last message is posted on the task as the agent's reply to you, unless it is empty or you may no longer comment on the task (the run's summary keeps it then). A run that failed, was stopped or did not start says why in words, and what to do.
+- **At once**, a new run shows as a block in the task's timeline, right after what asked for it. While you write, the comment box (and a reply's box in a thread) says what sending would do: which computer the agent can start on, whether it reads it in a run already open, waits and why, or starts nothing and why.
+- **Queued**: no computer has taken it yet. The block says why it waits (see [When nothing happens](#when-nothing-happens)).
+- **Starting**, then **Working**: a computer took it and started the program; the block names the computer. As the agent works, its words show in the block as it says them, and its work (commands, edits, reads, searches) is folded into one line per stretch, such as "Ran 6 commands and edited 3 files", that opens to each call, a command's output and an edit's changes. What failed or still runs shows without a click. How much shows is yours to choose, in the timeline's menu or Account settings: everything, quiet (the lines are counts that do not open) or the agent's messages only.
+- **Done**: the program's last message is posted on the task as the agent's reply to you, unless it is empty or you may no longer comment on the task (the run's summary keeps it then); it shows as the last message in the run's block. An ended run shows its line and reply; "Show what it did" opens the rest. A run that failed, was stopped or did not start says why in words, and what to do. Details on the block's line say the model, how full its context is, the tokens and the cost, each where its program tells it; the files it changed show under it.
 
-Write to the agent while it works and it reads your comment in that run when it can, or else in the next one. A person who may change the task stops a run with Stop on its line (on the task or the Agents page); the computer stops the program, and the line says who stopped it. Only people stop runs.
+Write to the agent while it works and it reads your comment in that run when it can, or else in the next one. A person who may change the task stops a run with Stop on its block (or its line on the Agents page); the computer stops the program, and the block says who stopped it. While it stops, Force stop (asked to confirm) has the computer kill the program at once. If the computer does not answer, the server ends the run itself and the block says so: the program may still be running there. Only people stop runs.
 
 The Agents page shows each agent with its open runs (the task, for whom, since when, on which computer, and why a queued one waits) and its last few runs, how each ended, in words; and the computers you may see, each online or when it was last seen, paused or not, and its programs signed in or not.
 
@@ -68,7 +68,7 @@ The Agents page shows each agent with its open runs (the task, for whom, since w
 
 **Going on.** When an agent asks you something and ends its turn, your answer starts it again, in the same session of its program when that computer, folder and program can go on in it, else in a fresh one, told what came before. A run stopped at a usage limit or a sign-in goes on the same way, by itself, if its program had taken the prompt, nobody asked it to stop, and the agent, you and the task still stand (you may still give it work there); else it goes on only when asked again. A session that is lost (the computer is gone, or its program no longer has it) is started fresh.
 
-**Limits on agents waking agents.** Runs that agents ask for (an agent's words, or a run's) are counted while open or once a computer claimed them: at most 4 of one agent on one task, and 12 of one agent in all, in the last hour. Past that, the run does not start, and its line says when the hourly limit lifts (another limit may still hold then). When the last two runs of the agent on the task that ended in the last hour were both asked for by agents and changed nothing, the next one an agent asks for does not start either. Writing to the agent yourself starts it in either case.
+**Limits on agents waking agents.** Runs that agents ask for (an agent's words, or a run's) are counted while open or once a computer claimed them: at most 4 of one agent on one task, and 12 of one agent in all, in the last hour. Past that, the run does not start, and its block says when the hourly limit lifts (another limit may still hold then). When the last two runs of the agent on the task that ended in the last hour were both asked for by agents and changed nothing, the next one an agent asks for does not start either. Writing to the agent yourself starts it in either case.
 
 ### What reaches an agent
 
@@ -84,7 +84,7 @@ The program finds `quadit` set up for its run, with a token of the run's own, no
 
 ### When nothing happens
 
-`quadit runner status` on the computer says its folders, the programs it found and whether each is signed in (with a subscription, an API key, or `unknown`), the runs open there, and, with your login for its server, whether it is online or paused. On the task, a queued run's line says why it waits, closest to starting last:
+`quadit runner status` on the computer says its folders, the programs it found and whether each is signed in (with a subscription, an API key, or `unknown`), the runs open there, and, with your login for its server, whether it is online or paused. On the task, a queued run's block says why it waits, closest to starting last:
 
 - the agent is suspended or no longer in the workspace, has no program chosen, or nothing asks it for the run any more, or the person it is for may no longer give it work there (it then ends without starting, when a computer asks for work or the server's clock passes);
 - you have no computer set up, or none of yours has a folder for the project: tie one with `quadit runner add PROJECT FOLDER`;

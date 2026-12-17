@@ -86,7 +86,7 @@ test("a question answered from the app's panel shows as answered", async ({
   expect(await ask(page, { kind: "action", request: green })).toEqual({ ok: true });
 
   await page.goto(waiting?.path ?? "");
-  const question = page.getByRole("region", { name: "Decisions" }).getByRole("article", { name: "Which colour?" });
+  const question = page.getByRole("region", { name: "Activity" }).getByRole("article", { name: "Which colour?" });
   await expect(question.getByRole("article", { name: "Green" }).getByText("Picked")).toBeVisible();
   await expect.poll(async () => (await summary(page))?.waiting.some((w) => w.title === "Which colour?")).toBe(false);
   await page.context().close();
