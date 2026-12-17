@@ -431,3 +431,142 @@ func TestAnInheritedHandoffIsTheEngines(t *testing.T) {
 		}
 	})
 }
+
+// TestAChatsOutcomesKeepToTheCapsAndWait: an outcome's run counts against
+// its agent's own cap of 12 an hour too: past it the outcome waits,
+// pending. An outcome whose run was asked, its person then suspended, is
+// not spent when the clock ends that run: it waits, and starts once they
+// are back.
+func TestAChatsOutcomesKeepToTheCapsAndWait(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		o := newOutcomeWorld(t, st)
+		w := o.world
+
+		// Its agent's own cap: twelve runs it asked of itself elsewhere.
+		w.do(o.mia, "task.create", M{"project": "SVA", "title": "Elsewhere"})
+		w.ownRunsOf(o.alpha, "SVA-4", 12, 1)
+		before := len(w.runsOf(o.alpha))
+		w.do(o.mia, "task.update", M{"id": "SVA-2", "status": "Done"})
+		told := o.told()
+		if len(told) != 1 || told[0].RunID != "" || len(w.runsOf(o.alpha)) != before {
+			t.Fatalf("past the agent's cap: %+v, runs %d then %d", told, before, len(w.runsOf(o.alpha)))
+		}
+		if _, err := w.db().Delete(w.ctx(), "runs", store.Eq("task_id", w.task("SVA-4").ID)); err != nil {
+			t.Fatal(err)
+		}
+		w.expire()
+		run := w.openRun(o.alpha)
+		if run.CauseType != core.NoteHandoff {
+			t.Fatalf("the cap gone, the clock starts the outcome: %+v", run)
+		}
+
+		// Its person suspended before the claim: the run ends, the outcome
+		// waits; back, it starts again.
+		w.do(w.owner.ID, "member.update", M{"id": o.mia, "suspended": true})
+		w.expire()
+		if got := w.run(run.ID); got.State != core.RunNotStarted {
+			t.Fatalf("the run for a suspended person: %+v", got)
+		}
+		if items := o.told(); items[len(items)-1].RunID != "" {
+			t.Fatalf("the outcome was spent on a run that never started: %+v", items)
+		}
+		w.do(w.owner.ID, "member.update", M{"id": o.mia, "suspended": false})
+		w.expire()
+		c := o.claimOf(o.chat)
+		if len(c.Items) != 1 || c.Items[0].Outcome == nil || c.Items[0].Outcome.Outcome != core.OutcomeDone {
+			t.Fatalf("the outcome after its person came back: %+v", c.Items)
+		}
+	})
+}
+
+// TestAChatGoesOnInItsSessionAfterALimit: a chat's run in the main
+// checkout that meets a usage limit goes on in the same session.
+func TestAChatGoesOnInItsSessionAfterALimit(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		k := w.withClock()
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		mia := w.person("mia")
+		w.agent("alpha")
+		w.do(mia, "task.create", M{"project": "SVA", "title": "A task"})
+		r := w.computer(mia, "SVA")
+		w.worktrees(r, "SVA")
+		w.chat(mia, "@alpha", "Plan it")
+		c := w.claim(r)
+		if c.Place.Mode != core.PlaceMain {
+			t.Fatalf("the chat's place: %+v", c.Place)
+		}
+		w.accept(r, c)
+		w.limited(r, c)
+		k.pass(5 * time.Hour)
+		w.online(r)
+		again := w.claim(r)
+		if !again.Conversation.Resume || again.ContinuesRun != c.Run.ID {
+			t.Fatalf("after the limit: resume %v, continues %q", again.Conversation.Resume, again.ContinuesRun)
+		}
+	})
+}
+
+// TestAChatsTextStaysItsOwn: a token in a handed-off task's title reaches
+// neither the outcome nor the work a claim hands; a move into a project
+// where the task's status is closed tells the chat it is; a search index
+// rebuilt holds no chat.
+func TestAChatsTextStaysItsOwn(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		o := newOutcomeWorld(t, st)
+		w := o.world
+		secret := "qd_a1b2c3d4_" + strings.Repeat("a1", 20)
+		w.do(o.mia, "task.update", M{"id": "SVA-2", "title": "The arena " + secret})
+		w.do(o.mia, "task.update", M{"id": "SVA-2", "status": "Done"})
+		c := o.claimOf(o.chat)
+		raw := strings.Join(func() []string {
+			var out []string
+			for _, i := range c.Items {
+				if i.Outcome != nil {
+					out = append(out, i.Outcome.Title)
+				}
+				out = append(out, i.Text)
+			}
+			for _, wi := range c.Work {
+				out = append(out, wi.Title)
+			}
+			return out
+		}(), "\n")
+		if strings.Contains(raw, secret) || !strings.Contains(raw, "The arena") {
+			t.Fatalf("a token in a claim: %s", raw)
+		}
+		w.finish(o.r, c, "Done.")
+
+		// Moved where the same status name is closed: told closed.
+		w.do(w.owner.ID, "project.create", M{"key": "OPS", "name": "Operations"})
+		ops := w.task(w.do(w.owner.ID, "task.create", M{"project": "OPS", "title": "x"}).Key).ProjectID
+		var opsTodo core.Status
+		if err := w.db().Get(w.ctx(), &opsTodo, store.Eq("project_id", ops), store.Eq("name", "Todo")); err != nil {
+			t.Fatal(err)
+		}
+		w.do(w.owner.ID, "status.update", M{"id": opsTodo.ID, "category": core.CatDone})
+		before := len(o.told())
+		w.do(w.owner.ID, "task.update", M{"id": "SVA-3", "assignee": nil})
+		w.do(w.owner.ID, "task.move", M{"id": "SVA-3", "project": "OPS"})
+		if out := o.lastOutcome(); len(o.told()) != before+1 || out.Outcome != core.OutcomeDone {
+			t.Fatalf("moved into a closed status: %d told, %+v", len(o.told())-before, out)
+		}
+
+		// The index rebuilt: the chat's words are not in it.
+		if err := w.e.Reindex(w.ctx(), w.ws.ID); err != nil {
+			t.Fatal(err)
+		}
+		hits, err := w.db().Search(w.ctx(), store.SearchQuery{Text: "boss", Viewer: o.mia})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, h := range hits {
+			if h.ScopeID == w.task(o.chat).ID {
+				t.Fatalf("a chat in the rebuilt index: %+v", h)
+			}
+		}
+	})
+}

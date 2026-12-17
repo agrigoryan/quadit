@@ -228,7 +228,7 @@ func (w *world) expire() {
 // accept says the program took the run's prompt.
 func (w *world) accept(r core.Runner, c *engine.Claim) {
 	w.t.Helper()
-	if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(r, c), id.New(), false, nil); err != nil {
+	if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(r, c), id.New(), false, mainPlace(c)); err != nil {
 		w.t.Fatal(err)
 	}
 }
