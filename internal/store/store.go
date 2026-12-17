@@ -356,7 +356,10 @@ type Loader interface {
 }
 
 // TaskFilter selects tasks. Conditions combine with AND; inside a list, OR.
+// A chat (core.TaskChat) is never among the tasks: Chats selects chats
+// alone instead.
 type TaskFilter struct {
+	Chats       bool
 	IDs         []string
 	Keys        []string
 	ProjectIDs  []string

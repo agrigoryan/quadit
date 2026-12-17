@@ -402,12 +402,13 @@ const (
 	HandoffAssigned = "assigned"
 )
 
-// Outcomes of a handed-off task the chat is told of (Handoff.Outcome).
+// Outcomes of a handed-off task the chat is told of (Handoff.Outcome),
+// in words a prompt shows as they are ("_" read as a space).
 const (
-	OutcomeDone     = "done"
-	OutcomeCanceled = "canceled"
-	OutcomeWaiting  = "waiting"  // waits on a person, or asked one a decision
-	OutcomeNotDone  = "not_done" // two runs in a row ended not done
+	OutcomeDone      = "done"
+	OutcomeCancelled = "cancelled"
+	OutcomeWaiting   = "waiting_on_person" // waits on a person, or asked one a decision
+	OutcomeFailed    = "failed_twice"      // two runs in a row ended not done
 )
 
 // Handoff is a task handed off by a chat: made, or assigned to someone, by

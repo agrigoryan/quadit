@@ -98,6 +98,12 @@ func (who *viewer) startingCopy(ctx context.Context, part string) (map[string]an
 	for _, t := range tasks {
 		brought[t.ID] = true
 	}
+	// A chat's decisions, and the files on them, come with it.
+	if chats, ok := rows["chats"].([]core.Task); ok {
+		for _, t := range chats {
+			brought[t.ID] = true
+		}
+	}
 	rows["tasks"] = tasks
 
 	// The files on the decisions of those tasks and on their options, so a

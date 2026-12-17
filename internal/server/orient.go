@@ -165,6 +165,7 @@ type inboxItem struct {
 	// answered, found unclear.
 	Decision string `json:"decision,omitempty"`
 	noteRefs
+	taskID string // the task it is on, "" for none
 }
 
 // line is the item on one line of text.
@@ -210,6 +211,7 @@ func (who *viewer) inboxItem(ctx context.Context, note core.Notification, names 
 		Title: note.Title, Snippet: note.Snippet, At: formatTime(note.CreatedAt), Read: note.ReadAt != 0, noteRefs: who.refsOf(ctx, note)}
 	if note.TaskID != "" {
 		item.Task, _, _ = strings.Cut(note.Title, " ") // a task's notification is titled with its key first
+		item.taskID = note.TaskID
 	}
 	if note.EntityType == "decision" {
 		item.Decision = note.EntityID
@@ -309,6 +311,21 @@ func (s *Server) handleShowMyWork(x *c) error {
 	if err != nil {
 		return err
 	}
+	// What is said and asked in a chat is the inbox's, not work: a chat
+	// is not a task.
+	onIDs := make([]string, 0, len(asked)+len(inbox))
+	for _, d := range asked {
+		onIDs = append(onIDs, d.TaskID)
+	}
+	for _, item := range inbox {
+		onIDs = append(onIDs, item.taskID)
+	}
+	chats, err := x.chatsAmong(ctx, onIDs)
+	if err != nil {
+		return err
+	}
+	askedViews = keep(askedViews, func(d decisionView) bool { return !chats[d.TaskID] })
+	inbox = keep(inbox, func(item inboxItem) bool { return !chats[item.taskID] })
 	var ws core.Workspace
 	if err := s.st.Get(ctx, &ws, store.Eq("id", x.ws.ID)); err != nil {
 		return err

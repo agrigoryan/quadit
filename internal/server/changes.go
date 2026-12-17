@@ -87,7 +87,11 @@ func (s *Server) handleApplyChanges(x *c) error {
 	}
 	if !dry && len(res) > 0 {
 		last := res[len(res)-1]
-		s.touchPresence(x.ctx(), x, strings.TrimSpace(last.Type+" "+last.Key))
+		action := strings.TrimSpace(last.Type + " " + last.Key)
+		if last.Chat {
+			action = last.Type // a chat is not named where a member's doings are shown
+		}
+		s.touchPresence(x.ctx(), x, action)
 	}
 	out := map[string]any{"results": res, "seq": seq}
 	if dry {

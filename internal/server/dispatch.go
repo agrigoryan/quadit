@@ -93,6 +93,9 @@ func (s *Server) dispatch(ctx context.Context, ws core.Workspace) (int64, error)
 	if err := db.List(ctx, &l.viewWatchers, store.Where(store.Eq("subject_type", "view"))); err != nil {
 		return 0, err
 	}
+	if l.chats, err = chatsOf(ctx, db, evs); err != nil {
+		return 0, err
+	}
 	// Webhooks mirror the feed, history too: its payload says quiet. The
 	// batch's deliveries are queued in one write: one each would be a
 	// commit for every event a webhook wants, which on a slow disk holds
@@ -114,7 +117,7 @@ func (s *Server) dispatch(ctx context.Context, ws core.Workspace) (int64, error)
 				}
 				err := recovered(func() error {
 					for _, h := range l.hooks {
-						if hookWants(h, ev) {
+						if hookWants(h, ev) && !l.inChat(ev) {
 							if err := s.queueDelivery(ctx, tx, h, ev); err != nil {
 								return err
 							}
@@ -170,6 +173,26 @@ type listeners struct {
 	hooks        []core.Webhook
 	rules        []core.Rule
 	viewWatchers []core.Watcher // saved views someone watches: a task that comes into one is news for them
+	// chats are the chats the batch's events are in, by id: a chat's
+	// events go to no webhook and set off no rule.
+	chats map[string]bool
+}
+
+// inChat reports whether an event is a chat's own or in one.
+func (l listeners) inChat(ev core.Event) bool {
+	return ev.EntityType == "chat" || ev.ScopeType == "task" && l.chats[ev.ScopeID]
+}
+
+// chatsOf reads which tasks the events are in are chats.
+func chatsOf(ctx context.Context, db store.DB, evs []core.Event) (map[string]bool, error) {
+	var ids []string
+	for _, ev := range evs {
+		if ev.ScopeType == "task" {
+			ids = append(ids, ev.ScopeID)
+		}
+	}
+	who := &viewer{db: db}
+	return who.chatsAmong(ctx, ids)
 }
 
 // isNews says whether an event is something happening now, which rules,
@@ -199,7 +222,7 @@ func (s *Server) reactToNews(ctx context.Context, l listeners, ev core.Event) er
 		}
 	}
 	d, _ := ev.Payload() // data that does not read names no rule and no inbox item
-	if len(l.rules) > 0 && ev.AudienceID == "" && d.Rule == "" {
+	if len(l.rules) > 0 && ev.AudienceID == "" && d.Rule == "" && !l.inChat(ev) {
 		for _, r := range l.rules {
 			if err := s.runRule(ctx, l, r, ev); err != nil {
 				s.log.Error("rule", "rule", r.Name, "seq", ev.Seq, "err", err)

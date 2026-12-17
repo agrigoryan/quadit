@@ -619,6 +619,30 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 		s.call(t, owner, "", "GET", w+"/list/deliveries", nil, 200, &out)
 		return len(out.Deliveries) == 1 && out.Deliveries[0].State == core.DeliveryOK
 	})
+	// A chat: Bea's, with @artist, about SVA. Her computer's folder works
+	// in worktrees, so the chat's run works in the main checkout; it hands
+	// a task off, asks Bea a decision on the chat and answers. None of it
+	// is a task: TestAChatShowsOnlyAsAChat reads every answer for it.
+	desk := s.readyComputer(t, bea, "7d1e5c9a2b4f6083", "SVA")
+	s.call(t, nil, desk, "PUT", w+"/runner/folders/SVA", M{"label": "~/sva", "mode": "in_place"}, 200, nil)
+	chat := change(bea, "", "chat.create", M{"project": "SVA", "agent": "@artist", "message": "Plan the second boss; split it up."})
+	made("chat", chat)
+	rw.ids["chat key"], _ = chat["key"].(string)
+	if c := s.claimRun(t, desk, 0); c != nil {
+		rw.ids["run chat"] = c.Claim.Run.ID
+		rw.n.name(c.Claim.Run.ID, "run chat")
+		runs := w + "/runner/runs/" + c.Claim.Run.ID
+		s.call(t, nil, desk, "POST", runs+"/accept", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "program_session": id.New(), "place": M{"mode": "in_place"}}, 200, nil)
+		as(c.Claim.Token, "task handed off", "task.create", M{"project": "SVA", "title": "Second boss: the arena", "assignee": "@bea"})
+		as(c.Claim.Token, "decision chat", "decision.open", M{"task": rw.id("chat"), "question": "One boss or two?", "ask": "@bea",
+			"options": []M{{"label": "One"}, {"label": "Two"}}})
+		s.call(t, nil, desk, "POST", runs+"/end", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "state": "done",
+			"final": "Split in two: the arena is handed to Bea; one question is yours."}, 200, nil)
+	} else {
+		t.Fatal("Bea's computer did not claim the chat's run")
+	}
+	rw.settle()
+
 	// The last event: one every caller may see, so a reader of the live
 	// stream knows where to stop.
 	do("label last", "label.create", M{"name": "last"})
@@ -749,6 +773,10 @@ func (rw *richWorkspace) reads() []read {
 	add(inWS("/tasks/{ref}", "/tasks/"+id("task SVA-1"), "/tasks/"+id("task OPS-1"), "/tasks/SVA-1?since=150", "/tasks/OPS-1?since=0&compact=1", "/tasks/SVA-1?since=0&format=text",
 		"/tasks/SVA-1?max_chars=10", "/tasks/SVA-1?full=1&format=text", "/tasks/NOPE-1", "/tasks/SVA-999", "/tasks/nonsense")...)
 	add(inWS("/tasks/{ref}/runs", "/tasks/SVA-1/runs?ids=nope", "/tasks/OPS-1/runs?ids=nope", "/tasks/NOPE-1/runs?ids=nope")...)
+	// The chat's own page is the task's: asked for by its key, it says it is a chat.
+	chat := id("chat key")
+	add(inWS("/tasks/{ref}", "/tasks/"+chat, "/tasks/"+chat+"?format=text", "/tasks/"+id("chat"))...)
+	add(inWS("/tasks/{ref}/runs", "/tasks/"+chat+"/runs?ids="+id("run chat"))...)
 	add(inWS("/tasks/{ref}/run-outlook", "/tasks/SVA-1/run-outlook?agent=@artist", "/tasks/OPS-1/run-outlook?agent=@ops", "/tasks/SVA-1/run-outlook?agent=@nobody")...)
 	add(inWS("/projects/{key}/run-outlook", "/projects/SVA/run-outlook?agent=@artist", "/projects/OPS/run-outlook?agent=@ops", "/projects/NOPE/run-outlook?agent=@artist")...)
 	// A run's transcript, whole and in pages; its live stream ends with the run.
@@ -845,6 +873,44 @@ func (rw *richWorkspace) reads() []read {
 	return all
 }
 
+// chatShows are the reads that may name a chat, and why: none of them
+// shows it as a task. Every other read is held to never name one, by its
+// key or its id (aChatShowsOnlyAsAChat). The task routes name it only when
+// it is asked for by name: its own page.
+var chatShows = map[string]string{
+	"GET /api/v1/w/{ws}/events":    "the feed: a copy follows a chat's events as it does a task's",
+	"GET /api/v1/w/{ws}/bootstrap": "the starting copy: chats come in their own collection, and their runs and decisions name them",
+	"GET /api/v1/w/{ws}/inbox":     "an item on a chat (a message, a decision asked) opens the chat",
+	"GET /api/v1/w/{ws}/decisions": "a decision asked in a chat is a person's to answer, wherever decisions are listed",
+}
+
+// chatLists are the lists of /list/{collection} that may name a chat, and why.
+var chatLists = map[string]string{
+	"/list/runs": "a chat's runs are runs, each of its task",
+}
+
+// chatOwn are the routes of one task, which name a chat when it is the one asked for.
+var chatOwn = map[string]bool{"GET /api/v1/w/{ws}/tasks/{ref}": true, "GET /api/v1/w/{ws}/tasks/{ref}/runs": true,
+	"GET /api/v1/w/{ws}/tasks/{ref}/run-outlook": true, "GET /api/v1/w/{ws}/tasks/{ref}/context": true}
+
+// aChatShowsOnlyAsAChat fails a read that names the chat (its key or its
+// id) where it may not (chatShows, chatOwn): a chat never shows as a task.
+func (rw *richWorkspace) aChatShowsOnlyAsAChat(who, route, path string, raw []byte) {
+	rw.t.Helper()
+	key, chatID := rw.ids["chat key"], rw.ids["chat"]
+	named := regexp.MustCompile(`\b` + regexp.QuoteMeta(key) + `\b|` + chatID)
+	if !named.Match(raw) {
+		return
+	}
+	if chatShows[route] != "" || chatOwn[route] && (strings.Contains(path, "/tasks/"+key) || strings.Contains(path, "/tasks/"+chatID)) {
+		return
+	}
+	if list, _, _ := strings.Cut(strings.TrimPrefix(path, w), "?"); route == "GET /api/v1/w/{ws}/list/{collection}" && chatLists[list] != "" {
+		return
+	}
+	rw.t.Errorf("as %s, %s names the chat %s: a chat never shows as a task (add a reason to chatShows only if it is not one)", who, rw.n.text(path), key)
+}
+
 // notRecorded are the GET routes the recording does not ask, and why.
 var notRecorded = map[string]string{
 	"GET /api/v1/w/{ws}/render":        "takes a picture with a browser, which a test run does not have; what it may show is decided by taskByRef and docByID, which the task and page reads record",
@@ -934,6 +1000,7 @@ func (rec *recording) everyRead() {
 	for _, r := range rw.reads() {
 		rw.called[r.route] = true
 		status, _, raw := rec.get(r.path)
+		rw.aChatShowsOnlyAsAChat(rec.who.name, r.route, r.path, raw)
 		body := ""
 		if !r.statusOnly {
 			body = rw.n.body(raw)
@@ -951,6 +1018,7 @@ func (rec *recording) taskPages() {
 	path := w + "/tasks?sort=key&limit=4"
 	for page := 1; page <= 6; page++ {
 		status, _, raw := rec.get(path)
+		rec.rw.aChatShowsOnlyAsAChat(rec.who.name, "GET /api/v1/w/{ws}/tasks", path, raw)
 		rec.write(fmt.Sprintf("%s/tasks?sort=key&limit=4 (page %d by cursor)", w, page), status, rec.rw.n.body(raw))
 		var out struct {
 			Next string `json:"next_cursor"`
@@ -1054,6 +1122,8 @@ func (rec *recording) outside() {
 	defer rw.hook.mu.Unlock()
 	for i, payload := range rw.hook.got {
 		raw, _ := json.Marshal(payload)
+		// A chat's events are not sent out.
+		rw.aChatShowsOnlyAsAChat(rec.who.name, "webhook", "(webhook delivery)", raw)
 		rec.write(fmt.Sprintf("(webhook delivery %d of %d)", i+1, len(rw.hook.got)), 200, rw.n.body(raw))
 	}
 }

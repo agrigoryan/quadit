@@ -58,8 +58,11 @@ type Result struct {
 	Duplicate bool `json:"duplicate,omitempty"`
 	// Ref is the id of the main thing the change made or touched, and Key
 	// its short name when it has one (SVA-12).
-	Ref    string       `json:"ref,omitempty"`
-	Key    string       `json:"key,omitempty"`
+	Ref string `json:"ref,omitempty"`
+	Key string `json:"key,omitempty"`
+	// Chat says Key is a chat's: what was done was done in a chat, which
+	// is not shown as what a member last did to a task.
+	Chat   bool         `json:"chat,omitempty"`
 	Events []core.Event `json:"events,omitempty"`
 	// Warnings say what the change did that the caller may not have meant:
 	// a page's edit that took away the words a comment thread was on.
@@ -416,6 +419,14 @@ func holdTo(m core.Member, part, typ string, h handler, scope *core.Scope) error
 // events, so that sending it again is answered and not applied twice.
 func (b *batch) remember(c *cx, ch Change, hash string) (*Result, error) {
 	res := &Result{ChangeID: ch.ID, Type: ch.Type, Events: c.events, Ref: c.ref, Key: c.key, Warnings: c.warnings}
+	if c.key != "" {
+		var t core.Task
+		there, err := store.Find(c.ctx, c.tx, &t, store.Eq("key", c.key), store.Eq("kind", string(core.TaskChat)))
+		if err != nil {
+			return nil, err
+		}
+		res.Chat = there
+	}
 	applied := core.AppliedChange{WorkspaceID: c.ws, ID: ch.ID, ActorID: b.member.UserID, Type: ch.Type, ArgsHash: hash, CreatedAt: b.now, Ref: c.ref, Key: c.key}
 	if len(c.events) > 0 {
 		applied.FirstSeq = c.events[0].Seq

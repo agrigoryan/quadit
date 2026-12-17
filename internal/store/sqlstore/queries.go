@@ -50,6 +50,12 @@ func (c conn) taskWhere(filter store.TaskFilter) *clause {
 			where.add(`t.archived_at IS NULL`)
 		}
 	}
+	// Tasks, or with Chats only chats: a chat is never one of the tasks.
+	if filter.Chats {
+		where.add(`t.kind = 'chat'`)
+	} else {
+		where.add(`t.kind <> 'chat'`)
+	}
 	// Which tasks: by id, by key, by project.
 	if len(filter.IDs) > 0 {
 		where.inIDs(`t.id`, filter.IDs)

@@ -28,18 +28,20 @@ var priorityNames = []string{"", "urgent", "high", "medium", "low"}
 
 // taskView is a task the way it is listed.
 type taskView struct {
-	Key           string   `json:"key"`
-	Title         string   `json:"title"`
-	Status        string   `json:"status"`
-	Category      string   `json:"category,omitempty"`
-	Priority      string   `json:"priority,omitempty"`
-	Assignee      string   `json:"assignee,omitempty"`
-	WaitingOn     string   `json:"waiting_on,omitempty"`
-	WaitingOnNote string   `json:"waiting_on_note,omitempty"`
-	HeldBy        string   `json:"held_by,omitempty"`
-	Labels        []string `json:"labels,omitempty"`
-	Epic          string   `json:"epic,omitempty"`
-	Milestone     string   `json:"milestone,omitempty"`
+	// Kind is said only of a chat ("chat"), whose page is the task's.
+	Kind          core.TaskKind `json:"kind,omitzero"`
+	Key           string        `json:"key"`
+	Title         string        `json:"title"`
+	Status        string        `json:"status"`
+	Category      string        `json:"category,omitempty"`
+	Priority      string        `json:"priority,omitempty"`
+	Assignee      string        `json:"assignee,omitempty"`
+	WaitingOn     string        `json:"waiting_on,omitempty"`
+	WaitingOnNote string        `json:"waiting_on_note,omitempty"`
+	HeldBy        string        `json:"held_by,omitempty"`
+	Labels        []string      `json:"labels,omitempty"`
+	Epic          string        `json:"epic,omitempty"`
+	Milestone     string        `json:"milestone,omitempty"`
 	// HandoffLimit is how many times the task may pass from agent to agent.
 	HandoffLimit int    `json:"handoff_limit,omitempty"`
 	Cycle        int    `json:"cycle,omitempty"`
@@ -119,7 +121,7 @@ func (who *viewer) taskViews(ctx context.Context, tasks []core.Task) ([]taskView
 	out := make([]taskView, len(tasks))
 	for i, t := range tasks {
 		status := names.statuses[t.StatusID]
-		v := taskView{Key: t.Key, Title: t.Title, Status: status.Name, Category: status.Category, Assignee: names.handle(t.AssigneeID),
+		v := taskView{Kind: t.Kind, Key: t.Key, Title: t.Title, Status: status.Name, Category: status.Category, Assignee: names.handle(t.AssigneeID),
 			WaitingOn: waitsOn(names, t), WaitingOnNote: t.WaitingOnNote, Labels: names.labelNames(t.LabelIDs),
 			Epic: names.epics[t.EpicID].Name, Milestone: names.milestones[t.MilestoneID], HandoffLimit: t.HandoffLimit, Cycle: names.cycles[t.CycleID].Number, Parent: parentKey[t.ParentID], DueOn: t.DueOn,
 			Estimate: t.Estimate, Seq: t.ActivitySeq, UpdatedSeq: t.UpdatedSeq, Trashed: t.DeletedAt != 0, Archived: t.ArchivedAt != 0}

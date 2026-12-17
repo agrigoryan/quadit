@@ -52,14 +52,19 @@ func (e *exporter) load() (*exportRows, error) {
 	r.atts, r.files = byName["attachments"].([]core.Attachment), byName["files"].([]core.File)
 	r.docs, r.blocks = byName["docs"].([]core.Doc), byName["blocks"].([]core.Block)
 	var err error
-	if r.tasks, err = e.everyTaskByKey(); err != nil {
+	if r.tasks, err = e.everyTaskByKey(store.TaskFilter{}); err != nil {
+		return nil, err
+	}
+	// The chats, apart: a file of tasks never holds one.
+	chats, err := e.everyTaskByKey(store.TaskFilter{Chats: true})
+	if err != nil {
 		return nil, err
 	}
 	evs, err := e.everyEvent()
 	if err != nil {
 		return nil, err
 	}
-	r.tables = append(r.tables, exportTable{"tasks", r.tasks}, exportTable{"events", evs})
+	r.tables = append(r.tables, exportTable{"tasks", r.tasks}, exportTable{"chats", chats}, exportTable{"events", evs})
 	return r, nil
 }
 
@@ -88,11 +93,13 @@ func (e *exporter) dump(name string, rows any) error {
 // in the order of their numbers: the order the archive holds them in. That
 // is why it does not read them with everyTask, which gives them in the
 // order they were made.
-func (e *exporter) everyTaskByKey() ([]core.Task, error) {
+func (e *exporter) everyTaskByKey(f store.TaskFilter) ([]core.Task, error) {
 	who, ctx := e.who, e.ctx
-	tasks, err := who.db.Tasks(ctx, store.TaskFilter{Archived: true, Limit: 5000, Sort: "key"})
+	f.Archived, f.Limit, f.Sort = true, 5000, "key"
+	tasks, err := who.db.Tasks(ctx, f)
 	for more := tasks; err == nil && len(more) == 5000; {
-		more, err = who.db.Tasks(ctx, store.TaskFilter{Archived: true, Limit: 5000, Offset: len(tasks), Sort: "key"})
+		f.Offset = len(tasks)
+		more, err = who.db.Tasks(ctx, f)
 		tasks = append(tasks, more...)
 	}
 	return tasks, err

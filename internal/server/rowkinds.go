@@ -323,6 +323,12 @@ var rowKinds = []rowKind{
 	}, mergeRuns),
 	kindOf("worktrees", rule[core.Worktree](visibleWorktrees)).
 		listed("created_at,id").copied(toEveryone(store.Where(store.Null("removed_at")))),
+	// A chat is a task's row of kind chat, in a collection of its own: no
+	// list of tasks holds one. Its runs, decisions and files are in theirs.
+	kindOf("chats", ofProject(func(t core.Task) string { return t.ProjectID })).
+		copied(toEveryone(store.Q{Where: []store.Cond{store.Eq("kind", string(core.TaskChat)), store.Live}, Order: "created_seq"})),
+	kindOf("handoffs", rule[core.Handoff](visibleHandoffs)).
+		copied(toEveryone(store.Q{Order: "created_at,id"})).exported(store.Q{Order: "created_at,id"}),
 	kindOf("notifications", rule[core.Notification](visibleNotifications)).
 		copied(func(who *viewer) store.Q {
 			return store.Q{Where: []store.Cond{store.Eq("user_id", who.member.UserID), store.Null("archived_at")}, Order: "-seq", Limit: copyLatest}
@@ -349,6 +355,20 @@ func rowKindNamed(name string) (rowKind, bool) {
 		}
 	}
 	return rowKind{}, false
+}
+
+// visibleHandoffs is the rule of hand-offs: one is seen by whoever may
+// read both its chat and its task.
+func visibleHandoffs(ctx context.Context, who *viewer, rows []core.Handoff) []core.Handoff {
+	if !who.limited() {
+		return rows
+	}
+	ids := make([]string, 0, 2*len(rows))
+	for _, h := range rows {
+		ids = append(ids, h.ChatID, h.TaskID)
+	}
+	mayRead := who.readableTasks(ctx, ids)
+	return keep(rows, func(h core.Handoff) bool { return mayRead(h.ChatID) && mayRead(h.TaskID) })
 }
 
 // Members.
