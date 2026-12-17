@@ -48,13 +48,19 @@ test("a card keeps its runs inside it, and says what its agent last did in words
       page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Agents", exact: true }),
     ).toBeVisible();
     await expect(run).toBeVisible();
-    const cardBox = await card.boundingBox();
-    const right = (cardBox?.x ?? 0) + (cardBox?.width ?? 0);
-    // Every part of the line, the task's key and the time among them, stays inside the card.
-    for (const part of await run.locator("*").all()) {
-      const box = await part.boundingBox();
-      if (box) expect(box.x + box.width, `${width}px wide`).toBeLessThanOrEqual(right);
-    }
+    // Every part of the line, the task's key and the time among them, stays inside the card. Measured in one
+    // go, card and line together: the cards change places when the agents' states come (working first), and a
+    // card measured before that and its line after would be two layouts.
+    const outside = await run.evaluate((line) => {
+      const right = line.closest("article")?.getBoundingClientRect().right ?? 0;
+      return [...line.querySelectorAll("*")]
+        .filter((part) => part.getBoundingClientRect().right > right + 0.5)
+        .map(
+          (part) =>
+            `${part.tagName} ${part.textContent?.slice(0, 40)}: ${part.getBoundingClientRect().right} > ${right}`,
+        );
+    });
+    expect(outside, `${width}px wide`).toEqual([]);
     // And what started the run is there whole: a card is never too narrow for its runs.
     const shown = run.getByText(title, { exact: true });
     expect(await shown.evaluate((el) => el.scrollWidth <= el.clientWidth), `${width}px wide`).toBe(true);
