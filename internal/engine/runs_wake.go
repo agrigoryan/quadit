@@ -130,7 +130,7 @@ func (r runReads) decide(agent core.Member, conv core.Conversation, askedBy stri
 			return v, err
 		}
 	}
-	_, open, err := r.openRunOf(conv.ID)
+	open, err := r.hasOpenRun(conv.ID)
 	return verdict{open: open}, err
 }
 

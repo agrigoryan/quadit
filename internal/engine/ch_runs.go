@@ -212,7 +212,7 @@ func (r runReads) retryWhy(run core.Run, asker core.Member) (string, core.Notifi
 	if len(latest) == 1 && latest[0].ID != run.ID {
 		return "a later run of the agent on this task came after it: ask again from there", cause, nil
 	}
-	if _, open, err := r.openRunOf(run.ConversationID); err != nil || open {
+	if open, err := r.hasOpenRun(run.ConversationID); err != nil || open {
 		return "the agent has a run open on this task", cause, err
 	}
 	again := run
@@ -316,7 +316,7 @@ func conversationFresh(c *cx, a conversationFreshArgs) error {
 		return err
 	}
 	c.ref = conv.ID
-	if _, open, err := c.reads().openRunOf(conv.ID); err != nil || open {
+	if open, err := c.reads().hasOpenRun(conv.ID); err != nil || open {
 		return cmpErr(err, conflictErr("@%s has a run open on %s: stop it first, then start a new session", agent.Handle, t.Key))
 	}
 	if err := c.giveUpSession(store.Eq("id", conv.ID)); err != nil {

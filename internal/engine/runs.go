@@ -243,11 +243,10 @@ type runReads struct {
 // reads gives the change's transaction to the queue's reads.
 func (c *cx) reads() runReads { return runReads{ctx: c.ctx, db: c.tx, at: c.at} }
 
-// openRunOf is the conversation's open run, if it has one.
-func (r runReads) openRunOf(convID string) (core.Run, bool, error) {
+// hasOpenRun says whether the conversation has an open run.
+func (r runReads) hasOpenRun(convID string) (bool, error) {
 	var run core.Run
-	there, err := store.Find(r.ctx, r.db, &run, store.Eq("conversation_id", convID), store.In("state", core.OpenRunStates))
-	return run, there, err
+	return store.Find(r.ctx, r.db, &run, store.Eq("conversation_id", convID), store.In("state", core.OpenRunStates))
 }
 
 // pending is the conversation's pending items, oldest first, of askedBy
