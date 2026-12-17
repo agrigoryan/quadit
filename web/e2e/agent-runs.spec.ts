@@ -6,8 +6,8 @@
 // routes a real one calls (claim, accept, items, end, watch): the block
 // follows it in words, the reply it ends with is the block's last message,
 // the comment box, and a reply's box in a thread, say where the next one
-// would start, and Stop stops one that works. With a server that keeps no
-// transcript the block shows its line, state and reply, and no error.
+// would start, and Stop stops one that works. Its transcript shows live,
+// through a reload, and once ended is read again in pages.
 
 import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
@@ -168,8 +168,7 @@ test("a computer takes a run through its states, its reply is the block's last m
   await expect(second.getByRole("button", { name: /^Stop/ })).toHaveCount(0);
 });
 
-// Waits for batch 2.1 (the items route, its read and its stream on the server).
-test.fixme("a working run's transcript shows live in its block, folded per stretch, and Force stop ends the next one", async ({
+test("a working run's transcript shows live in its block, folded per stretch, read in pages once ended, and Force stop ends the next one", async ({
   page,
   project,
   quadit: owner,
@@ -193,6 +192,11 @@ test.fixme("a working run's transcript shows live in its block, folded per stret
     { stage: "working", usage: { context_tokens: 48_000, context_window: 200_000 } },
   );
   // The agent's words as it says them; the command that runs stands out of the fold.
+  await expect(block.getByText("tests", { exact: true })).toBeVisible();
+  await expect(block.getByText("go test ./...")).toBeVisible();
+
+  // Loaded again while it works, the page reads it from the start and follows on.
+  await page.reload();
   await expect(block.getByText("tests", { exact: true })).toBeVisible();
   await expect(block.getByText("go test ./...")).toBeVisible();
 
@@ -224,13 +228,24 @@ test.fixme("a working run's transcript shows live in its block, folded per stret
       body: "vet: boss.go:3",
       meta: { exit: 1 },
     },
-    { ordinal: 5, kind: "text", state: "ok", body: "The boss hits harder now." },
   ]);
-  // A failed call shows without a click; the rest is folded into one line that opens.
+  // A failed call shows without a click; the rest is folded into one line that opens. The command
+  // sent again by its ordinal, now ended well, is one of the two folded, no longer standing as running.
   await expect(block.getByText("vet: boss.go:3")).toBeVisible();
   await block.getByRole("button", { name: /^Ran 2 commands and edited a file/ }).click();
   await block.getByRole("button", { name: /boss\.go/ }).click();
   await expect(block.getByLabel("Changes to boss.go").getByText("+hp := 20")).toBeVisible();
+
+  // More than a page of it: 240 notes, sent 100 at a time as a computer may, then its last words.
+  const notes = Array.from({ length: 240 }, (_, i) => ({
+    ordinal: 5 + i,
+    kind: "text" as const,
+    state: "ok" as const,
+    body: `Note ${5 + i}.`,
+  }));
+  for (let at = 0; at < notes.length; at += 100) await run.items(notes.slice(at, at + 100));
+  await run.items([{ ordinal: 245, kind: "text", state: "ok", body: "The boss hits harder now." }]);
+  await expect(block.getByText("Note 244.", { exact: true })).toBeVisible();
 
   await run.end("done", {
     final: "The boss hits harder now.",
@@ -245,10 +260,19 @@ test.fixme("a working run's transcript shows live in its block, folded per stret
   await expect(block.getByText("claude-sonnet-4-5")).toBeVisible();
   await expect(block.getByRole("meter", { name: "Context" })).toBeVisible();
 
-  // Opened again later, an ended run's transcript is read once and folded the same way.
+  // Opened again later, an ended run's transcript is read once, in two pages (200 items each at most),
+  // newest first; the earliest words come with "Show earlier", folded the same way.
   await page.reload();
+  const secondPage = page.waitForResponse((res) => /\/items\?after=[1-9]/.test(res.url()));
   await block.getByRole("button", { name: "Show what it did" }).click();
+  expect(((await (await secondPage).json()) as { more: boolean }).more).toBe(false);
+  await expect(block.getByText("Note 244.", { exact: true })).toBeVisible();
+  await expect(page.getByText("The boss hits harder now.")).toHaveCount(1);
+  const earlier = block.getByRole("button", { name: /^Show earlier/ });
+  while (await earlier.count()) await earlier.click();
   await expect(block.getByText("tests", { exact: true })).toBeVisible();
+  await expect(block.getByText("Note 5.", { exact: true })).toBeVisible();
+  await expect(block.getByText("vet: boss.go:3")).toBeVisible();
 
   // The next run: Stop, then Force stop with its confirm; the computer hears force and ends it.
   await page.getByRole("textbox", { name: "New comment" }).fill(`@${handle} once more`);
@@ -260,6 +284,8 @@ test.fixme("a working run's transcript shows live in its block, folded per stret
   await next.accept();
   await expect(second.getByText("Working", { exact: true })).toBeVisible();
   await second.getByRole("button", { name: `Stop @${handle}'s run on ${key}` }).click();
+  await expect(second.getByRole("button", { name: "Stopping…" })).toBeDisabled();
+  expect(await next.watch()).toMatchObject({ stop: true });
   await second.getByRole("button", { name: "Force stop" }).click();
   await page
     .getByRole("dialog", { name: `Force stop @${handle}?` })
