@@ -36,12 +36,24 @@ type runnerView struct {
 	Accounts []accountView `json:"accounts,omitempty"`
 }
 
-// folderView is a folder of a computer, with its project's key.
+// folderView is a folder of a computer, with its project's key, and in a
+// worktree folder its live worktrees.
 type folderView struct {
-	ProjectID  string `json:"project_id"`
-	ProjectKey string `json:"project_key"`
-	Label      string `json:"label"`
-	Mode       string `json:"mode"`
+	ProjectID  string         `json:"project_id"`
+	ProjectKey string         `json:"project_key"`
+	Label      string         `json:"label"`
+	Mode       string         `json:"mode"`
+	Base       string         `json:"base,omitempty"`
+	Worktrees  []worktreeView `json:"worktrees,omitempty"`
+}
+
+// worktreeView is a task's worktree as its computer's folder shows it:
+// the row, with where it is on the computer (its owner's business, as the
+// folder's label is) and the task's key now.
+type worktreeView struct {
+	core.Worktree
+	Path    string `json:"path"`
+	TaskKey string `json:"task_key"`
 }
 
 // accountView is what is shown of an account: its program, and the hold on
@@ -79,6 +91,20 @@ func (who *viewer) runnerViews(ctx context.Context, conds ...store.Cond) ([]runn
 	if err := who.db.List(ctx, &accounts, store.Q{Where: []store.Cond{store.In("runner_id", ids)}, Order: "program"}); err != nil {
 		return nil, err
 	}
+	var trees []core.Worktree
+	if err := who.db.List(ctx, &trees, store.Q{Where: []store.Cond{store.In("runner_id", ids), store.Null("removed_at")}, Order: "created_at,id"}); err != nil {
+		return nil, err
+	}
+	// A worktree tells its task's key and branch: only to who may read the
+	// task, as it is now (it may have moved since).
+	treeTasks, err := store.ListIn[core.Task](ctx, who.db, "id", taskIDsOf(trees))
+	if err != nil {
+		return nil, err
+	}
+	taskOf := map[string]core.Task{}
+	for _, t := range treeTasks {
+		taskOf[t.ID] = t
+	}
 	// A folder may be of a project since archived or put in the trash: it
 	// keeps its key.
 	var projects []core.Project
@@ -98,9 +124,16 @@ func (who *viewer) runnerViews(ctx context.Context, conds ...store.Cond) ([]runn
 			continue
 		}
 		for _, f := range folders {
-			if f.RunnerID == r.ID && who.canProject(f.ProjectID) {
-				out[i].Folders = append(out[i].Folders, folderView{ProjectID: f.ProjectID, ProjectKey: keyOf[f.ProjectID], Label: f.Label, Mode: f.Mode})
+			if f.RunnerID != r.ID || !who.canProject(f.ProjectID) {
+				continue
 			}
+			view := folderView{ProjectID: f.ProjectID, ProjectKey: keyOf[f.ProjectID], Label: f.Label, Mode: f.Mode, Base: f.Base}
+			for _, w := range trees {
+				if t, there := taskOf[w.TaskID]; there && w.RunnerID == r.ID && w.ProjectID == f.ProjectID && who.canProject(t.ProjectID) {
+					view.Worktrees = append(view.Worktrees, worktreeView{Worktree: w, Path: w.Path, TaskKey: t.Key})
+				}
+			}
+			out[i].Folders = append(out[i].Folders, view)
 		}
 		for _, a := range accounts {
 			if a.RunnerID == r.ID {
@@ -109,6 +142,15 @@ func (who *viewer) runnerViews(ctx context.Context, conds ...store.Cond) ([]runn
 		}
 	}
 	return out, nil
+}
+
+// taskIDsOf is the tasks of worktrees.
+func taskIDsOf(trees []core.Worktree) []string {
+	ids := make([]string, len(trees))
+	for i, w := range trees {
+		ids[i] = w.TaskID
+	}
+	return ids
 }
 
 // runnerView reads one live computer as it is shown.
@@ -165,7 +207,7 @@ func removeRunner(ctx context.Context, tx store.Tx, r core.Runner, now time.Time
 func (s *Server) runnerRoutes() []route {
 	const w = "/api/v1/w/{ws}"
 	return []route{
-		{"GET " + w + "/runners", s.workspaceMember(s.handleListRunners), "The workspace's computers that run agents. Each with its owner, whether it is online, when it was last seen, whether it is paused, and how many runs it takes at once; for its owner and admins (details: true), also its folders (project, label, mode), programs, version, accounts and their holds.", "", "computers"},
+		{"GET " + w + "/runners", s.workspaceMember(s.handleListRunners), "The workspace's computers that run agents. Each with its owner, whether it is online, when it was last seen, whether it is paused, and how many runs it takes at once; for its owner and admins (details: true), also its folders (project, label, mode, base; under a worktree folder its live worktrees, of tasks the reader may read: task, task_key, path, branch, base, what each holds and why it is kept), programs, version, accounts and their holds.", "", "computers"},
 		{"POST " + w + "/runners", s.workspaceMember(s.handleCreateRunner), "Make a computer of one's own that runs agents: {name}. The computer's token is in the answer once; it is good for the computer's own routes (/runner) and nothing else. A person's credential with all they may do.", "", "computers"},
 		{"PATCH " + w + "/runners/{id}", s.workspaceMember(s.handleUpdateRunner), "Rename a computer, pause or resume it, or set how many runs it takes at once (1 to 8): {name, paused, parallel}. Its owner or an admin.", "", "computers"},
 		{"POST " + w + "/runners/{id}/token", s.workspaceMember(s.handleMakeRunnerToken), "A new token for a computer, shown once; the one it had stops working. Its owner or an admin, with all they may do.", "", "computers"},

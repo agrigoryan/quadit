@@ -341,6 +341,7 @@ func (who *viewer) taskRows(ctx context.Context, t core.Task) (map[string]any, e
 	if err != nil {
 		return nil, err
 	}
+	waits = who.seenWaits(waits)
 	// Which of them the viewer may ask again (run.retry): the page asks
 	// rather than guesses. A credential that may only read asks nothing.
 	retry := map[string]bool{}

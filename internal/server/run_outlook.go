@@ -15,7 +15,7 @@ import (
 func (s *Server) runOutlookRoutes() []route {
 	const w = "/api/v1/w/{ws}"
 	return []route{
-		{"GET " + w + "/tasks/{ref}/run-outlook", s.workspaceMember(s.handleRunOutlook), "What would happen now if you addressed an agent on this task: {outlook, computer, until, offline}. outlook is starts (on computer), queued (behind its run there), none (it may not read the task), task_closed (the task is closed), no_longer_asked (you may not give it work here: you or your credential may only read, or the agent's work would be for no one who may), no_asker (an agent's words outside a run start nothing), no_program (the agent has none chosen), run_cap, no_progress, or why a run would wait: no_computer, no_folder, not_installed (its program is not on the computer), not_signed_in, offline (offline: [{name, seen_at}], each computer that would take it), paused, account_held (until), busy, folder_busy.", "agent: @handle or id", "orient"},
+		{"GET " + w + "/tasks/{ref}/run-outlook", s.workspaceMember(s.handleRunOutlook), "What would happen now if you addressed an agent on this task: {outlook, task, computer, until, offline}. outlook is starts (on computer), queued (behind its run there), none (it may not read the task), task_closed (the task is closed), no_longer_asked (you may not give it work here: you or your credential may only read, or the agent's work would be for no one who may), no_asker (an agent's words outside a run start nothing), no_program (the agent has none chosen), run_cap, no_progress, or why a run would wait: blocked (task: the key of a task that blocks this one, not closed or its work not yet in its base; left out when you may not read it), no_computer, no_folder, not_installed (its program is not on the computer), not_signed_in, offline (offline: [{name, seen_at}], each computer that would take it), paused, account_held (until), busy, folder_busy.", "agent: @handle or id", "orient"},
 		{"GET " + w + "/projects/{key}/run-outlook", s.workspaceMember(s.handleNewTaskOutlook), "What would happen now if you made a task in this project for an agent: the task run-outlook's answer, {outlook, computer, until, offline}, for a task not yet made: task_closed when the project is archived or its first status is not open. For people: an agent asks a task's.", "agent: @handle or id", "orient"},
 	}
 }
@@ -36,6 +36,10 @@ func (s *Server) handleRunOutlook(x *c) error {
 	o, err := engine.RunOutlook(x.ctx(), x.db, agent, askedBy, byAgent, t, s.now().UnixMilli())
 	if err != nil {
 		return err
+	}
+	// The task that blocks this one is named only to its project's readers.
+	if o.Task != "" && !x.canProject(o.TaskProject()) {
+		o.Task = ""
 	}
 	return x.ok(o)
 }

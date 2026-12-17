@@ -321,6 +321,8 @@ var rowKinds = []rowKind{
 	}), func(*viewer) store.Q {
 		return store.Q{Where: []store.Cond{store.In("state", core.OpenRunStates)}, Order: "-requested_at,id"}
 	}, mergeRuns),
+	kindOf("worktrees", rule[core.Worktree](visibleWorktrees)).
+		listed("created_at,id").copied(toEveryone(store.Where(store.Null("removed_at")))),
 	kindOf("notifications", rule[core.Notification](visibleNotifications)).
 		copied(func(who *viewer) store.Q {
 			return store.Q{Where: []store.Cond{store.Eq("user_id", who.member.UserID), store.Null("archived_at")}, Order: "-seq", Limit: copyLatest}
@@ -573,6 +575,16 @@ func (who *viewer) seesLink(ctx context.Context, linkID string) bool {
 		return false
 	}
 	return !there || len(visibleLinks(ctx, who, []core.TaskLink{l})) == 1
+}
+
+// Worktrees.
+
+// visibleWorktrees is the rule of worktrees: one tells its task's key and
+// branch, so it is seen by whoever may read its task's project as it is
+// now; one of a task gone, by nobody.
+func visibleWorktrees(ctx context.Context, who *viewer, trees []core.Worktree) []core.Worktree {
+	mayRead := who.readableTasks(ctx, taskIDsOf(trees))
+	return keep(trees, func(w core.Worktree) bool { return mayRead(w.TaskID) })
 }
 
 // Attachments.

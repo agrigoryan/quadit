@@ -229,7 +229,20 @@ func (who *viewer) runsWaiting(ctx context.Context) (map[string]engine.WaitsFor,
 		return nil, err
 	}
 	runs = onTask(func(run core.Run) string { return run.TaskID })(ctx, who, runs)
-	return engine.RunsWaitFor(ctx, who.db, runs, who.now().UnixMilli())
+	waits, err := engine.RunsWaitFor(ctx, who.db, runs, who.now().UnixMilli())
+	return who.seenWaits(waits), err
+}
+
+// seenWaits is waits as the viewer may see them: the key of a task that
+// blocks one's task only for who may read that task's project.
+func (who *viewer) seenWaits(waits map[string]engine.WaitsFor) map[string]engine.WaitsFor {
+	for runID, w := range waits {
+		if w.Task != "" && !who.canProject(w.TaskProject()) {
+			w.Task = ""
+			waits[runID] = w
+		}
+	}
+	return waits
 }
 
 // dashboardAgents is what every agent is doing, from the open tasks the

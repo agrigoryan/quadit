@@ -27,10 +27,14 @@ type claimAnswer struct {
 			Handle, Name, Program, Model, Effort, Instructions string
 		}
 		Task struct {
-			Key, Title, Project string
-			ProjectID           string `json:"project_id"`
+			ID, Key, Title, Project string
+			ProjectID               string `json:"project_id"`
 		}
-		Folder       string
+		Folder string
+		Place  struct {
+			Mode, Branch, Base string
+			Siblings           []struct{ Key, Title, Agent, Branch string }
+		}
 		AskedBy      string `json:"asked_by"`
 		Conversation struct {
 			NativeSession string `json:"native_session"`

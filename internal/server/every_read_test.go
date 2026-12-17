@@ -558,6 +558,17 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 		transcript("run running", c, M{"ordinal": 1, "kind": "thinking", "state": "ok", "meta": M{"ms": 900}},
 			M{"ordinal": 2, "kind": "tool", "state": "running", "tool": "Bash", "title": "go test ./..."})
 	}
+	// The laptop tells of the worktrees it holds: SVA-1's, and OPS-1's,
+	// which a reader of SVA alone does not see.
+	s.call(t, nil, laptop, "POST", w+"/runner/worktrees", M{"held": []M{
+		{"task": rw.id("task SVA-1"), "key": "SVA-1", "branch": "quadit/SVA-1-boss", "base": "main", "head": "1a2b3c4d", "ahead": 2, "dirty": 1, "bytes": 2048},
+		{"task": rw.id("task OPS-1"), "key": "OPS-1", "branch": "quadit/OPS-1-deploy", "base": "main", "head": "5e6f7a8b", "pushed": true, "kept": "in_use"},
+	}}, 200, nil)
+	var trees struct{ Worktrees []core.Worktree }
+	s.call(t, owner, "", "GET", w+"/list/worktrees", nil, 200, &trees)
+	for _, tree := range trees.Worktrees {
+		rw.n.name(tree.ID, "worktree "+tree.Branch)
+	}
 	change(nil, rw.artist, "task.take", M{"id": "SVA-1", "minutes": 24 * 60})
 	change(owner, "", "watch.set", M{"subject": "OPS-1"})
 	change(bea, "", "watch.set", M{"subject": "SVA-1"})
@@ -768,7 +779,7 @@ func (rw *richWorkspace) reads() []read {
 	for _, name := range []string{"statuses", "labels", "epics", "cycles", "templates", "preferences", "webhooks", "integrations", "views", "members"} {
 		add(inWS("/list/{collection}", "/list/"+name+"?project=SVA", "/list/"+name+"?project=OPS")...)
 	}
-	for _, name := range []string{"claims", "runs", "relations", "attachments", "links", "labels"} {
+	for _, name := range []string{"claims", "runs", "worktrees", "relations", "attachments", "links", "labels"} {
 		add(inWS("/list/{collection}", "/list/"+name+"?task=SVA-1", "/list/"+name+"?task=OPS-1")...)
 	}
 	add(inWS("/list/{collection}", "/list/nope", "/list/milestones?epic="+id("epic Boss fight"), "/list/milestones?epic="+id("epic Hardening"), "/list/milestones?epic="+id("epic Scrapped"),
@@ -841,7 +852,7 @@ var notRecorded = map[string]string{
 // collectionNames are the lists /list/{collection} has, in the order they
 // are asked; everyGetRouteWasCalled holds them to the ones the server has.
 var collectionNames = []string{"members", "projects", "statuses", "labels", "epics", "milestones", "cycles", "templates", "preferences", "resources", "secrets", "claims",
-	"runs", "relations", "attachments", "links", "webhooks", "deliveries", "rules", "integrations", "views", "emoji"}
+	"runs", "worktrees", "relations", "attachments", "links", "webhooks", "deliveries", "rules", "integrations", "views", "emoji"}
 
 func dayOffset(n int) string { return time.Now().UTC().AddDate(0, 0, n).Format("2006-01-02") }
 

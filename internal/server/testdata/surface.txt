@@ -130,6 +130,7 @@ api POST /api/v1/w/{workspace}/runner/runs/{id}/accept
 api POST /api/v1/w/{workspace}/runner/runs/{id}/end
 api POST /api/v1/w/{workspace}/runner/runs/{id}/items
 api POST /api/v1/w/{workspace}/runner/runs/{id}/renew
+api POST /api/v1/w/{workspace}/runner/worktrees
 api POST /api/v1/w/{workspace}/runners
 api POST /api/v1/w/{workspace}/runners/{id}/token
 api POST /api/v1/w/{workspace}/samples

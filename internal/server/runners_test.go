@@ -37,6 +37,12 @@ type computerView struct {
 		ProjectKey string `json:"project_key"`
 		Label      string
 		Mode       string
+		Base       string
+		Worktrees  []struct {
+			core.Worktree
+			Path    string
+			TaskKey string `json:"task_key"`
+		}
 	}
 	Accounts []struct {
 		Program    string
@@ -195,12 +201,31 @@ func TestAComputerRegistersAndKeepsItsFolders(t *testing.T) {
 		s.call(t, nil, token, "PUT", w+"/runner/folders/"+project, M{"label": "~/devel/game2", "mode": "in_place"}, 200, nil)
 		s.call(t, nil, token, "PUT", w+"/runner/folders/OPS", M{"label": "~/devel/ops", "mode": "in_place"}, 404, nil)
 		s.call(t, nil, token, "PUT", w+"/runner/folders/NOPE", M{"label": "~/devel/nope", "mode": "in_place"}, 404, nil)
-		s.call(t, nil, token, "PUT", w+"/runner/folders/SVA", M{"label": "~/devel/game", "mode": "worktree"}, 400, nil)
-		s.call(t, nil, token, "PUT", w+"/runner/folders/SVA", M{"label": "devel/game", "mode": "in_place"}, 400, nil)
+		for _, bad := range []M{
+			{"label": "~/devel/game", "mode": "sideways"},
+			{"label": "~/devel/game", "mode": ""},
+			{"label": "~/devel/game", "mode": "in_place", "base": "main"},
+			{"label": "~/devel/game", "mode": "worktree", "base": "two words"},
+			{"label": "~/devel/game", "mode": "worktree", "base": "-x"},
+			{"label": "devel/game", "mode": "in_place"},
+		} {
+			s.call(t, nil, token, "PUT", w+"/runner/folders/SVA", bad, 400, nil)
+		}
 		folders := s.computers(t, bea, "")["Bea's desk"].Folders
 		if len(folders) != 1 || folders[0].ProjectKey != "SVA" || folders[0].ProjectID != project || folders[0].Label != "~/devel/game2" || folders[0].Mode != "in_place" {
 			t.Fatalf("the computer's folders: %+v", folders)
 		}
+		// A worktree folder, with its base and without; added again, a
+		// folder takes the mode it is given.
+		s.call(t, nil, token, "PUT", w+"/runner/folders/SVA", M{"label": "~/devel/game", "mode": "worktree", "base": "release/1.2"}, 200, nil)
+		if f := s.computers(t, bea, "")["Bea's desk"].Folders; len(f) != 1 || f[0].Mode != "worktree" || f[0].Base != "release/1.2" {
+			t.Fatalf("a worktree folder is kept as %+v", f)
+		}
+		s.call(t, nil, token, "PUT", w+"/runner/folders/SVA", M{"label": "~/devel/game", "mode": "worktree"}, 200, nil)
+		if f := s.computers(t, bea, "")["Bea's desk"].Folders; len(f) != 1 || f[0].Mode != "worktree" || f[0].Base != "" {
+			t.Fatalf("a worktree folder added again without its base is kept as %+v", f)
+		}
+		s.call(t, nil, token, "PUT", w+"/runner/folders/SVA", M{"label": "~/devel/game2", "mode": "in_place"}, 200, nil)
 		var studio madeComputer
 		s.call(t, s.owner, "", "POST", w+"/runners", M{"name": "Studio"}, 201, &studio)
 		s.call(t, nil, studio.Token, "PUT", w+"/runner", registration("00000000000000aa"), 200, nil)
@@ -467,7 +492,7 @@ func TestARunnerTokenOpensOnlyTheRunnerRoutes(t *testing.T) {
 			t.Errorf("%s is said to be open to anyone, and is no route", route)
 		}
 	}
-	if walked < 120 || opened != 10 {
+	if walked < 120 || opened != 11 {
 		t.Fatalf("walked %d routes, %d of them the computer's own", walked, opened)
 	}
 }
