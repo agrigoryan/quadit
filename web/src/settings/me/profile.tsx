@@ -232,7 +232,7 @@ function TranscriptSection() {
       <Segmented
         label={t("transcript.shows")}
         value={shows}
-        onChange={setTranscriptShows}
+        onChange={(value) => void setTranscriptShows(value)}
         options={transcriptShows.map((value) => ({ value, label: t(`transcript.shows.${value}`) }))}
       />
     </Section>

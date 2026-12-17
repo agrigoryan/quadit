@@ -2,7 +2,8 @@
 // Me → Profile (settings/me/profile.tsx): an account with no sign-in
 // address (an install's owner the desktop app made) is told what one is
 // for, and adds one with nothing to confirm when it has no password; and
-// how much of agents' work a task shows is chosen there, on this device.
+// how much of agents' work a task shows is chosen there, kept by the
+// account.
 
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -55,8 +56,9 @@ describe("ProfilePage", () => {
     await vi.waitFor(() => expect(patch).toHaveBeenCalledWith("/api/v1/auth/me", { email: "aram@example.com" }));
   });
 
-  it("chooses how much of agents' work a task shows, kept on this device", async () => {
+  it("chooses how much of agents' work a task shows, kept by the account", async () => {
     fakeServer().get("/api/v1/auth/me", { user: owner, has_password: true, passkeys: 0, workspaces: [] });
+    const patch = vi.spyOn(api, "patch").mockResolvedValue({ user: { ...owner, transcript: "quiet" } });
     let shows = "";
     function Read() {
       shows = useTranscriptShows();
@@ -72,6 +74,7 @@ describe("ProfilePage", () => {
     const choice = await screen.findByRole("radiogroup", { name: "Agents' work" });
     await userEvent.click(within(choice).getByRole("radio", { name: "Quiet" }));
     expect(shows).toBe("quiet");
-    expect(localStorage.getItem("quadit.transcript")).toContain("quiet");
+    expect(patch).toHaveBeenCalledWith("/api/v1/auth/me", { transcript: "quiet" });
+    expect(localStorage.getItem("quadit.transcript")).toBeNull();
   });
 });

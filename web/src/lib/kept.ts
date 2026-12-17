@@ -25,3 +25,12 @@ export function keep(key: string, value: unknown) {
     // Refused: the choice lasts for this visit.
   }
 }
+
+/** Forgets what is kept under `key`, when the browser lets it. */
+export function forget(key: string) {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // Refused: nothing was kept, or it stays and is read as before.
+  }
+}

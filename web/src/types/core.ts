@@ -12,6 +12,8 @@
 // server adds or changes fails the type check until it is written here.
 // Nothing here imports from outside this folder.
 
+import type { TranscriptShows } from "@/types/transcript";
+
 export type Category = "backlog" | "unstarted" | "started" | "done" | "canceled";
 export const CATEGORIES: Category[] = ["backlog", "unstarted", "started", "done", "canceled"];
 export const isOpenCategory = (c: Category | undefined) => c !== "done" && c !== "canceled";
@@ -55,6 +57,8 @@ export interface User {
   timezone?: string;
   theme?: string;
   locale?: string;
+  /** A person's: how much of agents' work timelines show; missing until they choose (all). */
+  transcript?: TranscriptShows;
   /** When two-step sign-in was turned on; missing when it is off. */
   totp_at?: number;
   is_admin?: boolean;

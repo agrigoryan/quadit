@@ -21,7 +21,12 @@ export function ShowsMenu() {
       </MenuTrigger>
       <MenuContent align="end" className="w-64">
         <MenuLabel>{t("transcript.shows")}</MenuLabel>
-        <MenuRadioGroup value={shows} onValueChange={(value) => isShows(value) && setTranscriptShows(value)}>
+        <MenuRadioGroup
+          value={shows}
+          onValueChange={(value) => {
+            if (isShows(value)) void setTranscriptShows(value);
+          }}
+        >
           {transcriptShows.map((choice) => (
             <MenuRadioItem key={choice} value={choice}>
               {t(`transcript.shows.${choice}`)}
