@@ -262,6 +262,30 @@ func pending(c *cx, conv core.Conversation, askedBy string) ([]core.Notification
 	return items, err
 }
 
+// QueuedFor says, of the comments on task t, which wait for an agent: by
+// comment id, the agents (user ids, oldest item first) for whom the
+// comment is a pending item no run was handed yet and that still asks
+// (stillAsking). A run's claim hands it out as the comment is then, so an
+// edit until then is what the agent reads; deleting it, it asks nothing.
+func QueuedFor(ctx context.Context, db store.DB, t core.Task, now int64) (map[string][]string, error) {
+	var items []core.Notification
+	if err := db.List(ctx, &items, store.Q{Where: []store.Cond{store.Eq("task_id", t.ID), store.Null("run_id"), store.NotNull("asked_by"),
+		store.Eq("entity_type", "comment")}, Order: "seq"}); err != nil {
+		return nil, err
+	}
+	asking, err := runReads{ctx: ctx, db: db, at: now}.stillAsking(items, t, t.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]string{}
+	for _, n := range asking {
+		if !slices.Contains(out[n.EntityID], n.UserID) {
+			out[n.EntityID] = append(out[n.EntityID], n.UserID)
+		}
+	}
+	return out, nil
+}
+
 // lineItems is the items of the runs of each line given (core.LineOf),
 // by line: what the line was asked, in two reads however long it grew.
 func (r runReads) lineItems(lines []string) (map[string][]core.Notification, error) {

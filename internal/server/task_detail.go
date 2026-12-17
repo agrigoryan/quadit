@@ -329,6 +329,10 @@ func (who *viewer) taskRows(ctx context.Context, t core.Task) (map[string]any, e
 	if err != nil {
 		return nil, err
 	}
+	rows, err := who.queuedComments(ctx, t, comments)
+	if err != nil {
+		return nil, err
+	}
 	_, atts, err := who.attachments(ctx, store.Eq("task_id", t.ID))
 	if err != nil {
 		return nil, err
@@ -363,8 +367,45 @@ func (who *viewer) taskRows(ctx context.Context, t core.Task) (map[string]any, e
 	if err := who.db.List(ctx, &incoming, store.Where(store.Eq("related_task_id", t.ID))); err != nil {
 		return nil, err
 	}
-	return map[string]any{"task": t, "comments": comments, "links": visibleLinks(ctx, who, links), "watchers": watchers, "attachments": atts, "runs": runs, "waits_for": waits,
+	return map[string]any{"task": t, "comments": rows, "links": visibleLinks(ctx, who, links), "watchers": watchers, "attachments": atts, "runs": runs, "waits_for": waits,
 		"mentioned_in": mentioned, "mentions": who.seenMentioned(ctx, mentions), "relations": visibleRelations(ctx, who, append(outgoing, incoming...))}, nil
+}
+
+// commentRow is a comment as the task's rows give it: with the agents it
+// waits for, by handle (engine.QueuedFor), worked out as it is read. The
+// page learns that a run took it from the feed: the claim is a
+// run.updated on the task, which it reads the task again for.
+type commentRow struct {
+	core.Comment
+	QueuedFor []string `json:"queued_for,omitempty"`
+}
+
+// queuedComments is the task's comments as its rows give them.
+func (who *viewer) queuedComments(ctx context.Context, t core.Task, comments []core.Comment) ([]commentRow, error) {
+	queued, err := engine.QueuedFor(ctx, who.db, t, who.now().UnixMilli())
+	if err != nil {
+		return nil, err
+	}
+	var agentIDs []string
+	for _, ids := range queued {
+		agentIDs = append(agentIDs, ids...)
+	}
+	agents, err := store.ListIn[core.Member](ctx, who.db, "user_id", agentIDs)
+	if err != nil {
+		return nil, err
+	}
+	handleOf := map[string]string{}
+	for _, m := range agents {
+		handleOf[m.UserID] = "@" + m.Handle
+	}
+	rows := make([]commentRow, len(comments))
+	for i, cm := range comments {
+		rows[i].Comment = cm
+		for _, agentID := range queued[cm.ID] {
+			rows[i].QueuedFor = append(rows[i].QueuedFor, handleOf[agentID])
+		}
+	}
+	return rows, nil
 }
 
 // mergeRuns is the runs of two reads, newest first, each run once: one that
