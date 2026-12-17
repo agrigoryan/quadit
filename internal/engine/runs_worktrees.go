@@ -12,10 +12,15 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"maps"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
+	"github.com/agrigoryan/quadit/internal/auth"
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/store"
@@ -48,13 +53,12 @@ func (c *cx) claimPlace(run core.Run, o offer, t core.Task) (ClaimPlace, error) 
 }
 
 // siblings are the other open tasks of run's project that others work on
-// now (Sibling): those with a live worktree on the computer runnerID's
-// folder for the project, and those with an open run, the latest active
-// first, at most siblingsMost.
+// now (Sibling): those with a live worktree of the project on any
+// computer, and those with an open run, the latest active first, at most
+// siblingsMost, each title cut to siblingTitleMost letters.
 func (c *cx) siblings(run core.Run, runnerID string) ([]Sibling, error) {
-	var here []core.Worktree
-	if err := c.tx.List(c.ctx, &here, store.Where(store.Eq("runner_id", runnerID), store.Eq("project_id", run.ProjectID), store.Null("removed_at"),
-		store.Ne("task_id", run.TaskID))); err != nil {
+	var live []core.Worktree
+	if err := c.tx.List(c.ctx, &live, store.Where(store.Eq("project_id", run.ProjectID), store.Null("removed_at"), store.Ne("task_id", run.TaskID))); err != nil {
 		return nil, err
 	}
 	var open []core.RunHead
@@ -63,7 +67,7 @@ func (c *cx) siblings(run core.Run, runnerID string) ([]Sibling, error) {
 		return nil, err
 	}
 	ids := map[string]bool{}
-	for _, w := range here {
+	for _, w := range live {
 		ids[w.TaskID] = true
 	}
 	agentOf := map[string]string{} // task → the agent its latest open run is of
@@ -76,6 +80,7 @@ func (c *cx) siblings(run core.Run, runnerID string) ([]Sibling, error) {
 	if len(ids) == 0 {
 		return []Sibling{}, nil
 	}
+	// Those of the project now: a task moved away is not a sibling.
 	tasks, err := store.ListIn[core.Task](c.ctx, c.tx, "id", sortedKeys(ids), store.Eq("project_id", run.ProjectID), store.Live)
 	if err != nil {
 		return nil, err
@@ -94,28 +99,23 @@ func (c *cx) siblings(run core.Run, runnerID string) ([]Sibling, error) {
 	})
 	tasks = tasks[:min(len(tasks), siblingsMost)]
 
-	// Each one's branch: its worktree's here, else its newest elsewhere.
-	taskIDs := make([]string, len(tasks))
+	// Each one's branch, of a worktree of this project: this computer's,
+	// else the newest elsewhere.
+	slices.SortFunc(live, func(a, b core.Worktree) int {
+		return cmp.Or(cmp.Compare(boolRank(a.RunnerID != runnerID), boolRank(b.RunnerID != runnerID)), cmp.Compare(b.CreatedAt, a.CreatedAt), cmp.Compare(a.ID, b.ID))
+	})
+	branchOf := map[string]string{}
+	for _, w := range live {
+		if branchOf[w.TaskID] == "" {
+			branchOf[w.TaskID] = w.Branch
+		}
+	}
 	var people []string
-	for i, t := range tasks {
-		taskIDs[i] = t.ID
+	for _, t := range tasks {
 		if agentOf[t.ID] == "" && t.AssigneeID != "" {
 			agentOf[t.ID] = t.AssigneeID
 		}
 		people = append(people, agentOf[t.ID])
-	}
-	trees, err := store.ListIn[core.Worktree](c.ctx, c.tx, "task_id", taskIDs, store.Null("removed_at"))
-	if err != nil {
-		return nil, err
-	}
-	slices.SortFunc(trees, func(a, b core.Worktree) int {
-		return cmp.Or(cmp.Compare(boolRank(a.RunnerID != runnerID), boolRank(b.RunnerID != runnerID)), cmp.Compare(b.CreatedAt, a.CreatedAt))
-	})
-	branchOf := map[string]string{}
-	for _, w := range trees {
-		if branchOf[w.TaskID] == "" {
-			branchOf[w.TaskID] = w.Branch
-		}
 	}
 	members, err := store.ListIn[core.Member](c.ctx, c.tx, "user_id", people)
 	if err != nil {
@@ -129,10 +129,13 @@ func (c *cx) siblings(run core.Run, runnerID string) ([]Sibling, error) {
 	}
 	out := make([]Sibling, len(tasks))
 	for i, t := range tasks {
-		out[i] = Sibling{Key: t.Key, Title: t.Title, Agent: handleOf[agentOf[t.ID]], Branch: branchOf[t.ID]}
+		out[i] = Sibling{Key: t.Key, Title: cutRunes(t.Title, siblingTitleMost), Agent: handleOf[agentOf[t.ID]], Branch: branchOf[t.ID]}
 	}
 	return out, nil
 }
+
+// siblingTitleMost is how many letters of a sibling's title a claim says.
+const siblingTitleMost = 200
 
 // sortedKeys is the keys of a set, sorted.
 func sortedKeys(set map[string]bool) []string {
@@ -167,7 +170,7 @@ func (p AcceptPlace) check() error {
 		}
 		return nil
 	}
-	if err := CheckBranch("place.branch", p.Branch); err != nil {
+	if err := CheckWorktreeBranch("place.branch", p.Branch); err != nil {
 		return err
 	}
 	if p.Base != "" {
@@ -184,25 +187,113 @@ func (p AcceptPlace) check() error {
 // commitHash is a commit's id, whole or abbreviated.
 var commitHash = regexp.MustCompile(`^[0-9a-f]{4,64}$`)
 
-// CheckBranch refuses, as the argument field, what is not a git branch's
-// name as a computer gives one: 1 to 255 characters of one line, no space,
-// not starting with "-", without "..".
+// branchMost is the most bytes of a branch's name.
+const branchMost = 200
+
+// worktreeBranch is how every task's branch in a worktree begins, as its
+// computer makes it (quadit/<KEY>-<slug of its title>).
+const worktreeBranch = "quadit/"
+
+// CheckBranch refuses, as the argument field, what is not a branch's name
+// as git takes one (git check-ref-format --branch), or is longer than
+// branchMost bytes; nor one with a space or a character that is not seen
+// (control, formatting).
 func CheckBranch(field, name string) *Error {
-	if !PlainText(name, 255) || strings.ContainsAny(name, " \t") || strings.HasPrefix(name, "-") || strings.Contains(name, "..") {
-		return invalid(field, "%s is a branch's name: 1 to 255 characters, no space or control character, not starting with -, without ..", field)
+	if !validBranch(name) {
+		return invalid(field, "%s is a branch's name as git takes one: 1 to %d bytes; no space, control character or any of ~ ^ : ? * [ \\; "+
+			"no part (between /) empty, starting with . or ending with .lock; not starting with -, not ending with .; without .. or @{; not @ or HEAD", field, branchMost)
 	}
 	return nil
+}
+
+// CheckWorktreeBranch refuses, as the argument field, what is not a
+// task's branch in a worktree: a branch's name (CheckBranch) of the form
+// its computer makes, quadit/ and the rest.
+func CheckWorktreeBranch(field, name string) *Error {
+	if err := CheckBranch(field, name); err != nil {
+		return err
+	}
+	if rest, ok := strings.CutPrefix(name, worktreeBranch); !ok || rest == "" {
+		return invalid(field, "%s is a task's branch as its computer makes it: %s and the task's key (%sSVA-12-boss-fight)", field, worktreeBranch, worktreeBranch)
+	}
+	return nil
+}
+
+// validBranch is CheckBranch's rule.
+func validBranch(name string) bool {
+	if name == "" || len(name) > branchMost || !utf8.ValidString(name) || name == "@" || name == "HEAD" || strings.HasPrefix(name, "-") ||
+		strings.HasSuffix(name, ".") || strings.Contains(name, "..") || strings.Contains(name, "@{") {
+		return false
+	}
+	if strings.ContainsFunc(name, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || strings.ContainsRune("~^:?*[\\", r)
+	}) {
+		return false
+	}
+	for part := range strings.SplitSeq(name, "/") {
+		if part == "" || strings.HasPrefix(part, ".") || strings.HasSuffix(part, ".lock") {
+			return false
+		}
+	}
+	return true
+}
+
+// ownerReaches says whether the owner of computer runnerID may reach
+// project projectID now: a present member who may read it. A computer's
+// reports write nothing of a task otherwise, and its worktree of the task
+// is retired (retire).
+func (c *cx) ownerReaches(runnerID, projectID string) (bool, error) {
+	var r core.Runner
+	if there, err := store.Find(c.ctx, c.tx, &r, store.Eq("id", runnerID)); err != nil || !there {
+		return false, err
+	}
+	var owner core.Member
+	there, err := store.Find(c.ctx, c.tx, &owner, store.Eq("user_id", r.OwnerID), store.Null("removed_at"))
+	return there && owner.Scope.MayRead(projectID), err
+}
+
+// worktreesOf reads computer runnerID's worktrees of the tasks taskIDs,
+// removed ones too, by task: the live one first, then the newest.
+func (c *cx) worktreesOf(runnerID string, taskIDs []string) (map[string][]core.Worktree, error) {
+	rows, err := store.ListIn[core.Worktree](c.ctx, c.tx, "task_id", taskIDs, store.Eq("runner_id", runnerID))
+	if err != nil {
+		return nil, err
+	}
+	slices.SortFunc(rows, func(a, b core.Worktree) int {
+		return cmp.Or(cmp.Compare(boolRank(a.RemovedAt != 0), boolRank(b.RemovedAt != 0)), cmp.Compare(b.CreatedAt, a.CreatedAt), cmp.Compare(a.ID, b.ID))
+	})
+	out := map[string][]core.Worktree{}
+	for _, w := range rows {
+		out[w.TaskID] = append(out[w.TaskID], w)
+	}
+	return out, nil
+}
+
+// forgetHeld clears what w holds as its computer told it: a worktree made
+// again, or on another branch, holds what its next report tells.
+func forgetHeld(w *core.Worktree) {
+	w.Head, w.Ahead, w.Behind, w.Dirty, w.Pushed, w.Merged, w.Bytes, w.Kept, w.ToldAt = "", 0, 0, 0, false, false, 0, "", 0
 }
 
 // acceptPlace records where run, which its computer accepted, works: its
 // place on the run, the conversation's folder mode (written with the
 // session by the caller), and in a worktree the task's worktree on that
-// computer, made or found again (by its branch: a removed one is live
-// again). An accept that gives no place (a computer older than worktree
-// folders) works where the claim said.
+// computer, one a computer and task: the one on that branch, else the one
+// there moved to it, else a new one, live and not known (what it holds is
+// told by the run's end or the computer's next sweep). The place's mode
+// is the claim's, and a run claimed in a worktree folder gives its place;
+// one claimed in place may give none (a computer older than worktree
+// folders). A computer whose owner may no longer read the task's project
+// records no worktree of it, and its own is retired.
 func (c *cx) acceptPlace(run core.Run, place *AcceptPlace, p *patch) (string, error) {
-	if place == nil {
-		return core.ModeOf(run.Place), nil
+	claimed := core.ModeOf(run.Place)
+	switch {
+	case place == nil && claimed == core.FolderWorktree:
+		return "", invalid("place", "the run was claimed in a worktree folder: its accept gives where it works, {mode: worktree, branch, base, base_commit, path}")
+	case place == nil:
+		return claimed, nil
+	case place.Mode != claimed:
+		return "", invalid("place.mode", "the run was claimed in a folder of mode %s: its accept gives that mode", claimed)
 	}
 	p.put("place", run.Place, &core.RunPlace{Mode: place.Mode, Branch: place.Branch, Base: place.Base})
 	if place.Mode != core.FolderWorktree {
@@ -212,43 +303,94 @@ func (c *cx) acceptPlace(run core.Run, place *AcceptPlace, p *patch) (string, er
 	if err := c.tx.Get(c.ctx, &t, store.Eq("id", run.TaskID)); err != nil {
 		return "", err
 	}
-	w, there, err := c.worktree(run.RunnerID, run.TaskID, place.Branch)
+	reaches, err := c.ownerReaches(run.RunnerID, t.ProjectID)
 	if err != nil {
 		return "", err
 	}
-	if !there {
-		w = core.Worktree{ID: id.New(), WorkspaceID: c.ws, RunnerID: run.RunnerID, TaskID: run.TaskID, Branch: place.Branch, CreatedAt: c.at}
+	rows, err := c.worktreesOf(run.RunnerID, []string{t.ID})
+	if err != nil {
+		return "", err
+	}
+	mine := rows[t.ID]
+	if !reaches {
+		return place.Mode, c.retireAll(mine, t, true)
+	}
+	i := slices.IndexFunc(mine, func(w core.Worktree) bool { return w.Branch == place.Branch })
+	if i < 0 && len(mine) > 0 {
+		i = 0
+	}
+	w, there := core.Worktree{ID: id.New(), WorkspaceID: c.ws, RunnerID: run.RunnerID, TaskID: run.TaskID, CreatedAt: c.at}, i >= 0
+	if there {
+		w = mine[i]
+	}
+	for j, other := range mine {
+		if j != i {
+			if err := c.retire(other, t, true); err != nil {
+				return "", err
+			}
+		}
 	}
 	was := w
-	w.ProjectID, w.Path, w.Base, w.BaseCommit, w.RemovedAt = run.ProjectID, place.Path, place.Base, place.BaseCommit, 0
+	if !there || w.Branch != place.Branch || w.RemovedAt != 0 {
+		forgetHeld(&w)
+	}
+	w.Branch, w.ProjectID, w.Path, w.Base, w.BaseCommit, w.ToldAt, w.RemovedAt = place.Branch, run.ProjectID, place.Path, place.Base, place.BaseCommit, 0, 0
 	return place.Mode, c.saveWorktree(was, w, there, t)
 }
 
-// worktree reads the worktree of a task on a computer on a branch.
-func (c *cx) worktree(runnerID, taskID, branch string) (core.Worktree, bool, error) {
-	var w core.Worktree
-	there, err := store.Find(c.ctx, c.tx, &w, store.Eq("runner_id", runnerID), store.Eq("task_id", taskID), store.Eq("branch", branch))
-	return w, there, err
-}
-
 // saveWorktree writes worktree w, which was was (there: stored already),
-// and tells task t's readers when it changed.
+// and tells task t's readers when it changed: a change of the time it was
+// told alone, known before and after, is kept without telling anyone.
 func (c *cx) saveWorktree(was, w core.Worktree, there bool, t core.Task) error {
-	if there && was == w {
-		return nil
+	if there {
+		quiet := was
+		quiet.ToldAt = w.ToldAt
+		if quiet == w && was.Known() == w.Known() {
+			if was.ToldAt == w.ToldAt {
+				return nil
+			}
+			_, err := c.tx.Update(c.ctx, "worktrees", map[string]any{"told_at": nullStamp(w.ToldAt)}, store.Eq("id", w.ID))
+			return err
+		}
 	}
 	seq := c.tx.NextSeq()
 	w.UpdatedSeq = seq
 	if there {
-		if _, err := c.tx.Update(c.ctx, "worktrees", map[string]any{"project_id": w.ProjectID, "path": w.Path, "base": w.Base, "base_commit": w.BaseCommit,
-			"head": w.Head, "ahead": w.Ahead, "behind": w.Behind, "dirty": w.Dirty, "pushed": w.Pushed, "merged": w.Merged, "bytes": w.Bytes, "kept": w.Kept,
-			"told_at": nullStamp(w.ToldAt), "removed_at": nullStamp(w.RemovedAt), "updated_seq": seq}, store.Eq("id", w.ID)); err != nil {
+		if _, err := c.tx.Update(c.ctx, "worktrees", map[string]any{"project_id": w.ProjectID, "path": w.Path, "branch": w.Branch, "base": w.Base,
+			"base_commit": w.BaseCommit, "head": w.Head, "ahead": w.Ahead, "behind": w.Behind, "dirty": w.Dirty, "pushed": w.Pushed, "merged": w.Merged,
+			"bytes": w.Bytes, "kept": w.Kept, "told_at": nullStamp(w.ToldAt), "removed_at": nullStamp(w.RemovedAt), "updated_seq": seq}, store.Eq("id", w.ID)); err != nil {
 			return err
 		}
 	} else if err := c.tx.Insert(c.ctx, w); err != nil {
 		return err
 	}
 	return c.emit(event{seq: seq, typ: "worktree.updated", entity: "worktree", entityID: w.ID, place: inTask(t), data: core.EventData{Row: w, Key: &t.Key}})
+}
+
+// retire marks worktree w removed, as a removed computer's are: it keeps
+// no task waiting (W15). Its task's readers are told, when it is there
+// (live: not gone).
+func (c *cx) retire(w core.Worktree, t core.Task, live bool) error {
+	if w.RemovedAt != 0 {
+		return nil
+	}
+	if !live {
+		_, err := c.tx.Update(c.ctx, "worktrees", map[string]any{"removed_at": c.at}, store.Eq("id", w.ID))
+		return err
+	}
+	was := w
+	w.RemovedAt = c.at
+	return c.saveWorktree(was, w, true, t)
+}
+
+// retireAll retires each of trees, of task t (live: not gone).
+func (c *cx) retireAll(trees []core.Worktree, t core.Task, live bool) error {
+	for _, w := range trees {
+		if err := c.retire(w, t, live); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // nullStamp is a time that may be unset, as a column that holds null for
@@ -289,37 +431,64 @@ func (tr RunTree) check(field string) *Error {
 const treeCountMost = 1<<31 - 1
 
 // endTree records what run's worktree holds at its end (tree): on the
-// task's worktree on its computer, found by the branch its accept gave,
-// and on the task's branch link. A run that gave no worktree at its
-// accept, or no tree at its end, changes neither.
+// task's worktree on its computer on the branch its accept gave (one
+// removed since is back), and on the task's branch link, made when there
+// is none. A run that gave no worktree at its accept changes neither; one
+// that gives no tree, or one wrong in itself, leaves what the worktree
+// holds not known, for the computer's next sweep to tell: the end itself
+// is never refused for its tree. A computer whose owner may no longer
+// read the task's project records nothing of it, and its own is retired.
 func (c *cx) endTree(run core.Run, tree *RunTree) error {
-	if tree == nil || core.ModeOf(run.Place) != core.FolderWorktree || run.Place.Branch == "" {
+	if core.ModeOf(run.Place) != core.FolderWorktree || run.Place.Branch == "" {
 		return nil
-	}
-	w, there, err := c.worktree(run.RunnerID, run.TaskID, run.Place.Branch)
-	if err != nil || !there {
-		return err
 	}
 	var t core.Task
 	if err := c.tx.Get(c.ctx, &t, store.Eq("id", run.TaskID)); err != nil {
 		return err
 	}
+	reaches, err := c.ownerReaches(run.RunnerID, t.ProjectID)
+	if err != nil {
+		return err
+	}
+	rows, err := c.worktreesOf(run.RunnerID, []string{t.ID})
+	if err != nil {
+		return err
+	}
+	mine := rows[t.ID]
+	if !reaches {
+		return c.retireAll(mine, t, true)
+	}
+	if tree == nil || tree.check("tree") != nil {
+		return nil
+	}
+	i := slices.IndexFunc(mine, func(w core.Worktree) bool { return w.Branch == run.Place.Branch })
+	if i < 0 {
+		return nil // moved to another branch since, by a later run's accept
+	}
+	w := mine[i]
 	was := w
-	w.Head, w.Ahead, w.Behind, w.Dirty, w.Pushed, w.Merged, w.ToldAt = tree.Head, tree.Ahead, tree.Behind, tree.Dirty, tree.Pushed, tree.Merged, c.at
+	if w.RemovedAt != 0 {
+		forgetHeld(&w)
+		if err := c.retireAll(slices.Delete(slices.Clone(mine), i, i+1), t, true); err != nil {
+			return err
+		}
+	}
+	w.Head, w.Ahead, w.Behind, w.Dirty, w.Pushed, w.Merged, w.ToldAt, w.RemovedAt = tree.Head, tree.Ahead, tree.Behind, tree.Dirty, tree.Pushed, tree.Merged, c.at, 0
 	if err := c.saveWorktree(was, w, true, t); err != nil {
 		return err
 	}
-	return c.branchLink(w, t, true)
+	return c.branchLink(w, t)
 }
 
 // branchLink makes task t's branch link follow its worktree w, as
 // `quadit link` makes one (W9): the branch by its name, open or merged,
 // with its commits ahead and its base while it is open (once merged, what
-// it said while open stays). It is one link a branch, found by its name
-// whatever repository it was linked with: the runner's reports name none.
-// create says to make it when there is none; else only one there follows.
-// It is written in the name of the write's actor, as their own change.
-func (c *cx) branchLink(w core.Worktree, t core.Task, create bool) error {
+// it said while open stays). The link is the worktree's own, marked so in
+// its data (worktree: the row's id), and only that one is changed, what
+// else its data holds kept; it is made when there is none, not again once
+// a person took it away. It is written in the name of the write's actor,
+// as their own change.
+func (c *cx) branchLink(w core.Worktree, t core.Task) error {
 	if t.DeletedAt != 0 {
 		return nil
 	}
@@ -327,26 +496,19 @@ func (c *cx) branchLink(w core.Worktree, t core.Task, create bool) error {
 	if w.Merged {
 		state = "merged"
 	}
-	var data json.RawMessage
-	if !w.Merged {
-		raw, err := json.Marshal(map[string]any{"ahead": w.Ahead, "base": w.Base})
+	var links []core.TaskLink
+	if err := c.tx.List(c.ctx, &links, store.Where(store.Eq("task_id", t.ID), store.Eq("kind", core.LinkBranch), store.Eq("ref", w.Branch))); err != nil {
+		return err
+	}
+	i := slices.IndexFunc(links, func(l core.TaskLink) bool { return linkWorktree(l.Data) == w.ID })
+	place, key := inTask(t), &t.Key
+	if i < 0 {
+		data, err := json.Marshal(map[string]any{"ahead": w.Ahead, "base": w.Base, "worktree": w.ID})
 		if err != nil {
 			return err
 		}
-		data = raw
-	}
-	var l core.TaskLink
-	there, err := store.Find(c.ctx, c.tx, &l, store.Eq("task_id", t.ID), store.Eq("kind", core.LinkBranch), store.Eq("ref", w.Branch), store.Live)
-	if err != nil {
-		return err
-	}
-	place, key := inTask(t), &t.Key
-	if !there {
-		if !create {
-			return nil
-		}
 		seq := c.tx.NextSeq()
-		l = core.TaskLink{ID: id.New(), WorkspaceID: c.ws, TaskID: t.ID, Kind: core.LinkBranch, Title: w.Branch, Ref: w.Branch, State: state, Data: data,
+		l := core.TaskLink{ID: id.New(), WorkspaceID: c.ws, TaskID: t.ID, Kind: core.LinkBranch, Title: w.Branch, Ref: w.Branch, State: state, Data: data,
 			CreatedBy: c.actor.UserID, CreatedAt: c.at, UpdatedAt: c.at, UpdatedSeq: seq}
 		if err := c.tx.Insert(c.ctx, l); err != nil {
 			return err
@@ -356,11 +518,31 @@ func (c *cx) branchLink(w core.Worktree, t core.Task, create bool) error {
 		}
 		return c.emit(event{seq: seq, typ: "link.created", entity: "link", entityID: l.ID, place: place, data: core.EventData{Row: l, Key: key}})
 	}
+	l := links[i]
+	if l.DeletedAt != 0 {
+		return nil
+	}
+	// Compared as values: a database may give the data back spelled
+	// otherwise than it was written.
+	was := map[string]any{}
+	_ = json.Unmarshal(l.Data, &was)
+	if was == nil {
+		was = map[string]any{}
+	}
+	next := maps.Clone(was)
+	if !w.Merged {
+		next["ahead"], next["base"] = float64(w.Ahead), w.Base
+	}
+	next["worktree"] = w.ID
 	p := newPatch()
 	p.put("state", l.State, state)
-	if data != nil && string(data) != string(l.Data) {
-		p.set["data"] = data
-		p.changes["data"] = core.FieldChange{To: data}
+	if !reflect.DeepEqual(was, next) {
+		data, err := json.Marshal(next)
+		if err != nil {
+			return err
+		}
+		p.set["data"] = json.RawMessage(data)
+		p.changes["data"] = core.FieldChange{To: json.RawMessage(data)}
 	}
 	if p.empty() {
 		return nil
@@ -370,6 +552,16 @@ func (c *cx) branchLink(w core.Worktree, t core.Task, create bool) error {
 		return err
 	}
 	return c.touchTask(t.ID, c.tx.Seq())
+}
+
+// linkWorktree is the worktree a branch link's data marks it the link of,
+// "" for none.
+func linkWorktree(data json.RawMessage) string {
+	var mark struct {
+		Worktree string `json:"worktree"`
+	}
+	_ = json.Unmarshal(data, &mark)
+	return mark.Worktree
 }
 
 // HeldWorktree is one worktree a computer holds, as it tells when it
@@ -386,6 +578,31 @@ type HeldWorktree struct {
 	Kept  string `json:"kept"`
 }
 
+// check refuses a held worktree that is wrong in itself.
+func (h HeldWorktree) check() *Error {
+	if !id.Valid(h.Task) {
+		return invalid("held.task", "a held worktree's task is the task's id")
+	}
+	if err := CheckWorktreeBranch("held.branch", h.Branch); err != nil {
+		return err
+	}
+	if h.Base != "" {
+		if err := CheckBranch("held.base", h.Base); err != nil {
+			return err
+		}
+	}
+	if err := h.RunTree.check("held"); err != nil {
+		return err
+	}
+	if !counts(h.Bytes) {
+		return invalid("held.bytes", "held.bytes is the worktree's size on disk: 0 to 2^53")
+	}
+	if h.Kept != "" && !slices.Contains(core.KeptReasons, h.Kept) {
+		return oneOf("held.kept", "reason a worktree is kept", h.Kept, core.KeptReasons)
+	}
+	return nil
+}
+
 // Sweep is what a computer tells of its worktrees: those it holds, at most
 // SweepMost, and the tasks whose worktrees it removed since it last told.
 type Sweep struct {
@@ -396,61 +613,85 @@ type Sweep struct {
 // SweepMost is the most worktrees one sweep tells of, held or removed.
 const SweepMost = 500
 
-// check refuses a sweep that is wrong in itself.
-func (s Sweep) check() error {
-	if len(s.Held) > SweepMost || len(s.Removed) > SweepMost {
-		return invalid("held", "a sweep tells of at most %d worktrees held and %d removed: send the rest in another", SweepMost, SweepMost)
-	}
-	for i, h := range s.Held {
-		if !id.Valid(h.Task) {
-			return withIndex(i, invalid("held", "a held worktree's task is the task's id"))
-		}
-		if err := CheckBranch("held.branch", h.Branch); err != nil {
-			return withIndex(i, err)
-		}
-		if h.Base != "" {
-			if err := CheckBranch("held.base", h.Base); err != nil {
-				return withIndex(i, err)
-			}
-		}
-		if err := h.RunTree.check("held"); err != nil {
-			return withIndex(i, err)
-		}
-		if !counts(h.Bytes) {
-			return withIndex(i, invalid("held.bytes", "held.bytes is the worktree's size on disk: 0 to 2^53"))
-		}
-		if h.Kept != "" && !slices.Contains(core.KeptReasons, h.Kept) {
-			return withIndex(i, oneOf("held.kept", "reason a worktree is kept", h.Kept, core.KeptReasons))
-		}
-	}
-	for i, t := range s.Removed {
-		if !id.Valid(t) {
-			return withIndex(i, invalid("removed", "a removed worktree is named by its task's id"))
-		}
-	}
-	return nil
+// SweepAnswer is what a sweep is answered: of the tasks held, those that
+// are closed (W10: a done or canceled status, or the task in the trash or
+// gone), for the computer to remove what it may; and the entries not
+// taken, each with why.
+type SweepAnswer struct {
+	Closed  []string       `json:"closed"`
+	Refused []SweepRefusal `json:"refused"`
+}
+
+// SweepRefusal is an entry of a sweep not taken: its task as given, and
+// why.
+type SweepRefusal struct {
+	Task string `json:"task"`
+	Why  string `json:"why"`
 }
 
 // SweepWorktrees records what the computer runnerID tells of its
-// worktrees (W11), in the name of its owner, and answers which of the
-// tasks it holds worktrees of are closed (W10: a done or canceled
-// status, or the task in the trash or gone), for it to remove what it may.
+// worktrees (W11), in the name of its owner, an entry at a time: each one
+// taken, or refused with why (SweepAnswer); one refused changes nothing
+// and is never answered closed. Only a sweep of more than SweepMost of
+// either is refused whole.
 //
-// A held worktree is found by its task and branch among this computer's
-// own and takes what it holds; one the server did not know (its run never
-// accepted: its setup failed) is made, of its task's project, when the
-// computer's owner may read the task, and is not answered otherwise. A
-// task removed marks this computer's worktrees of the task that it does
-// not hold on another branch removed. The branch link of a task follows
-// its worktree, when it has one. A computer knows only its own worktrees.
-// stands, when given, is the route's check that the computer and its
-// credential still stand, made first inside the write.
-func (e *Engine) SweepWorktrees(ctx context.Context, workspaceID, runnerID string, stands func(store.Tx) error, sweep Sweep) (closed []string, err error) {
-	if err := sweep.check(); err != nil {
-		return nil, err
+// A task named twice in one sweep is refused. A held worktree takes what
+// it holds on this computer's worktree of its task on that branch, and
+// the task's branch link follows it (made when there is none). One the
+// server does not know, or knows removed, is made, or back, only when a
+// run of its task was claimed on this computer in a worktree folder; one
+// on another branch than this computer's live worktree of the task is
+// refused (a run's accept moves a worktree to another branch). A task
+// removed marks this computer's worktree of it removed. A task whose
+// project the computer's owner may no longer read is refused, and its
+// worktree here retired; one gone is answered closed. A computer knows
+// only its own worktrees, and the sweep reads only those of the tasks it
+// names. stands, when given, is the route's check that the computer and
+// its credential still stand, made first inside the write.
+func (e *Engine) SweepWorktrees(ctx context.Context, workspaceID, runnerID string, stands func(store.Tx) error, sweep Sweep) (SweepAnswer, error) {
+	if len(sweep.Held) > SweepMost || len(sweep.Removed) > SweepMost {
+		return SweepAnswer{}, invalid("held", "a sweep tells of at most %d worktrees held and %d removed: send the rest in another", SweepMost, SweepMost)
 	}
-	closed = []string{}
-	err = e.runWrite(ctx, workspaceID, "worktree.sweep", func(c *cx) error {
+	var early []SweepRefusal
+	refuse := func(out *[]SweepRefusal, task, why string) {
+		*out = append(*out, SweepRefusal{Task: cutRunes(auth.BlankTokens(task), oneOfSaidMost), Why: why})
+	}
+	named := map[string]int{}
+	for _, h := range sweep.Held {
+		named[h.Task]++
+	}
+	for _, t := range sweep.Removed {
+		named[t]++
+	}
+	const twice = "the task is named more than once in this sweep: tell of each worktree once"
+	var held []HeldWorktree
+	for _, h := range sweep.Held {
+		switch err := h.check(); {
+		case named[h.Task] > 1:
+			refuse(&early, h.Task, twice)
+		case err != nil:
+			refuse(&early, h.Task, err.Message)
+		default:
+			held = append(held, h)
+		}
+	}
+	var removed []string
+	for _, t := range sweep.Removed {
+		switch {
+		case named[t] > 1:
+			refuse(&early, t, twice)
+		case !id.Valid(t):
+			refuse(&early, t, "a removed worktree is named by its task's id")
+		default:
+			removed = append(removed, t)
+		}
+	}
+	var ans SweepAnswer
+	err := e.runWrite(ctx, workspaceID, "worktree.sweep", func(c *cx) error {
+		ans = SweepAnswer{Closed: []string{}, Refused: slices.Clone(early)}
+		if ans.Refused == nil {
+			ans.Refused = []SweepRefusal{}
+		}
 		if stands != nil {
 			if err := stands(c.tx); err != nil {
 				return err
@@ -463,23 +704,13 @@ func (e *Engine) SweepWorktrees(ctx context.Context, workspaceID, runnerID strin
 		if err := c.as(r.OwnerID); err != nil {
 			return err
 		}
-		var owner core.Member
-		if err := c.tx.Get(c.ctx, &owner, store.Eq("user_id", r.OwnerID)); err != nil {
-			return err
-		}
-		var mine []core.Worktree
-		if err := c.tx.List(c.ctx, &mine, store.Where(store.Eq("runner_id", r.ID))); err != nil {
-			return err
-		}
-		taskIDs := map[string]bool{}
-		for _, h := range sweep.Held {
-			taskIDs[h.Task] = true
-		}
-		for _, t := range sweep.Removed {
-			taskIDs[t] = true
+		owner := c.actor
+		taskIDs := slices.Clone(removed)
+		for _, h := range held {
+			taskIDs = append(taskIDs, h.Task)
 		}
 		// Their tasks, those in the trash too; a task gone is not there.
-		tasks, err := store.ListIn[core.Task](c.ctx, c.tx, "id", sortedKeys(taskIDs))
+		tasks, err := store.ListIn[core.Task](c.ctx, c.tx, "id", taskIDs)
 		if err != nil {
 			return err
 		}
@@ -497,78 +728,86 @@ func (e *Engine) SweepWorktrees(ctx context.Context, workspaceID, runnerID strin
 		for _, s := range statuses {
 			openStatus[s.ID] = core.OpenCategory(s.Category)
 		}
-		find := func(task, branch string) (core.Worktree, bool) {
-			i := slices.IndexFunc(mine, func(w core.Worktree) bool { return w.TaskID == task && w.Branch == branch })
-			if i < 0 {
-				return core.Worktree{}, false
-			}
-			return mine[i], true
+		rows, err := c.worktreesOf(r.ID, taskIDs)
+		if err != nil {
+			return err
+		}
+		// Whether a run of each task was claimed here in a worktree folder:
+		// what lets a worktree the server does not know be taken.
+		var runs []core.RunHead
+		if err := c.tx.List(c.ctx, &runs, store.Where(store.Eq("runner_id", r.ID), store.In("task_id", taskIDs))); err != nil {
+			return err
+		}
+		claimedHere := map[string]bool{}
+		for _, run := range runs {
+			claimedHere[run.TaskID] = claimedHere[run.TaskID] || core.ModeOf(run.Place) == core.FolderWorktree
 		}
 
-		answered := map[string]bool{}
-		for _, h := range sweep.Held {
+		for _, h := range held {
 			t, live := taskOf[h.Task]
-			w, there := find(h.Task, h.Branch)
-			switch {
-			case there && !live:
-				// Its task is gone: nothing to tell its readers, and it is
-				// closed.
-			case there:
-				was := w
-				w.Base = cmp.Or(h.Base, w.Base)
-				w.Head, w.Ahead, w.Behind, w.Dirty, w.Pushed, w.Merged = h.Head, h.Ahead, h.Behind, h.Dirty, h.Pushed, h.Merged
-				w.Bytes, w.Kept, w.ToldAt, w.RemovedAt = h.Bytes, h.Kept, c.at, 0
-				if err := c.saveWorktree(was, w, true, t); err != nil {
+			mine := rows[h.Task]
+			if !live {
+				if err := c.retireAll(mine, t, false); err != nil {
 					return err
 				}
-				if err := c.branchLink(w, t, false); err != nil {
-					return err
-				}
-			case live && owner.Scope.MayRead(t.ProjectID):
-				w = core.Worktree{ID: id.New(), WorkspaceID: c.ws, RunnerID: r.ID, ProjectID: t.ProjectID, TaskID: t.ID, Branch: h.Branch, Base: h.Base,
-					Head: h.Head, Ahead: h.Ahead, Behind: h.Behind, Dirty: h.Dirty, Pushed: h.Pushed, Merged: h.Merged, Bytes: h.Bytes, Kept: h.Kept,
-					ToldAt: c.at, CreatedAt: c.at}
-				if err := c.saveWorktree(w, w, false, t); err != nil {
-					return err
-				}
-				mine = append(mine, w)
-			default:
-				continue // not this computer's to know
+				ans.Closed = append(ans.Closed, h.Task)
+				continue
 			}
-			if !answered[h.Task] && (!live || t.DeletedAt != 0 || !openStatus[t.StatusID]) {
-				answered[h.Task] = true
-				closed = append(closed, h.Task)
+			if owner.RemovedAt != 0 || !owner.Scope.MayRead(t.ProjectID) {
+				if err := c.retireAll(mine, t, true); err != nil {
+					return err
+				}
+				refuse(&ans.Refused, h.Task, "its task is in a project this computer's owner may not read")
+				continue
+			}
+			on := slices.IndexFunc(mine, func(w core.Worktree) bool { return w.Branch == h.Branch })
+			liveOne := slices.IndexFunc(mine, func(w core.Worktree) bool { return w.RemovedAt == 0 })
+			w, there := core.Worktree{ID: id.New(), WorkspaceID: c.ws, RunnerID: r.ID, ProjectID: t.ProjectID, TaskID: t.ID, CreatedAt: c.at}, false
+			switch {
+			case on >= 0 && mine[on].RemovedAt == 0:
+				w, there = mine[on], true
+			case liveOne >= 0:
+				refuse(&ans.Refused, h.Task, "this computer's worktree of the task is on the branch "+mine[liveOne].Branch+": a run's accept moves it to another")
+				continue
+			case !claimedHere[h.Task]:
+				refuse(&ans.Refused, h.Task, "the server knows no worktree of the task on this computer, and no run of it was claimed here in a worktree folder")
+				continue
+			case on >= 0:
+				w, there = mine[on], true // back
+			case len(mine) > 0:
+				w, there = mine[0], true // back, on this branch
+			}
+			was := w
+			if !there || w.RemovedAt != 0 {
+				forgetHeld(&w)
+			}
+			w.Branch, w.Base = h.Branch, cmp.Or(h.Base, w.Base)
+			w.Head, w.Ahead, w.Behind, w.Dirty, w.Pushed, w.Merged = h.Head, h.Ahead, h.Behind, h.Dirty, h.Pushed, h.Merged
+			w.Bytes, w.Kept, w.ToldAt, w.RemovedAt = h.Bytes, h.Kept, c.at, 0
+			if err := c.saveWorktree(was, w, there, t); err != nil {
+				return err
+			}
+			if err := c.branchLink(w, t); err != nil {
+				return err
+			}
+			if t.DeletedAt != 0 || !openStatus[t.StatusID] {
+				ans.Closed = append(ans.Closed, h.Task)
 			}
 		}
-
-		for _, task := range sweep.Removed {
-			for _, w := range mine {
-				if w.TaskID != task || w.RemovedAt != 0 || slices.ContainsFunc(sweep.Held, func(h HeldWorktree) bool { return h.Task == task && h.Branch == w.Branch }) {
-					continue
-				}
-				t, live := taskOf[task]
-				if !live {
-					// Its task is gone, and with it every reader of the row.
-					if _, err := c.tx.Update(c.ctx, "worktrees", map[string]any{"removed_at": c.at}, store.Eq("id", w.ID)); err != nil {
-						return err
-					}
-					continue
-				}
-				was := w
-				w.RemovedAt = c.at
-				if err := c.saveWorktree(was, w, true, t); err != nil {
-					return err
-				}
+		for _, task := range removed {
+			t, live := taskOf[task]
+			if err := c.retireAll(rows[task], t, live); err != nil {
+				return err
 			}
 		}
 		return nil
 	})
-	return closed, err
+	return ans, err
 }
 
-// forgetWorktrees marks the live worktrees of the computer runnerID,
-// being removed, removed: no computer tells of them any more, and none
-// keeps a task waiting (W15).
+// forgetWorktrees retires the live worktrees of the computer runnerID,
+// being removed: no computer tells of them any more, and none keeps a task
+// waiting (W15).
 func (c *cx) forgetWorktrees(runnerID string) error {
 	var live []core.Worktree
 	if err := c.tx.List(c.ctx, &live, store.Where(store.Eq("runner_id", runnerID), store.Null("removed_at"))); err != nil {
@@ -591,15 +830,7 @@ func (c *cx) forgetWorktrees(runnerID string) error {
 	}
 	for _, w := range live {
 		t, there := taskOf[w.TaskID]
-		if !there {
-			if _, err := c.tx.Update(c.ctx, "worktrees", map[string]any{"removed_at": c.at}, store.Eq("id", w.ID)); err != nil {
-				return err
-			}
-			continue
-		}
-		was := w
-		w.RemovedAt = c.at
-		if err := c.saveWorktree(was, w, true, t); err != nil {
+		if err := c.retire(w, t, there); err != nil {
 			return err
 		}
 	}

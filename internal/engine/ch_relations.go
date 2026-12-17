@@ -59,6 +59,11 @@ func relationAdd(c *cx, a relationArgs) error {
 		c.ref = there.ID // already there: the answer is the one there
 		return nil
 	}
+	if typ == core.RelBlocks {
+		if err := c.closesNoCircle(t, o); err != nil {
+			return err
+		}
+	}
 	r := core.Relation{ID: rid, WorkspaceID: c.ws, TaskID: t.ID, RelatedTaskID: o.ID, Type: typ, CreatedBy: c.actor.UserID, CreatedAt: c.at}
 	if err := c.tx.Insert(c.ctx, r); err != nil {
 		return alreadyInUse(err, "id", rid)
@@ -74,6 +79,23 @@ func relationAdd(c *cx, a relationArgs) error {
 		return err
 	}
 	return c.related(o, t, r, false)
+}
+
+// closesNoCircle refuses t blocks o when o already blocks t, itself or
+// through other tasks (whatever their projects): each would wait for the
+// other for ever. The walk from o reaches blockWalkMost tasks at most; one
+// that goes further is refused too, as it cannot be told safe.
+func (c *cx) closesNoCircle(t, o core.Task) error {
+	reached, whole, err := blocksReached(c.ctx, c.tx, []string{o.ID}, t.ID)
+	switch {
+	case err != nil:
+		return err
+	case reached[o.ID][t.ID]:
+		return conflictErr("%s already blocks %s, itself or through other tasks: with %s blocking %s too, neither could ever start", o.Key, t.Key, t.Key, o.Key)
+	case !whole:
+		return conflictErr("%s blocks more than %d tasks, itself or through others: too many to tell that %s blocking it closes no circle", o.Key, blockWalkMost, t.Key)
+	}
+	return nil
 }
 
 // related tells those who follow the other end of a relation. The relation's

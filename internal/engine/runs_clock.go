@@ -293,7 +293,8 @@ func (c *cx) expire(runID string) error {
 }
 
 // unclaim puts a claimed run back to requested, at attempt: its claim
-// cleared, its token revoked. What its claim fixed stays with it.
+// cleared, its token revoked, and its place, the folder's that claimed
+// it. What its claim fixed stays with it.
 func (c *cx) unclaim(run *core.Run, attempt int) error {
 	p := newPatch()
 	p.put("state", run.State, core.RunRequested)
@@ -301,6 +302,10 @@ func (c *cx) unclaim(run *core.Run, attempt int) error {
 	p.set["account_id"], p.set["claim_id"], p.set["claimed_until"] = nil, nil, nil
 	p.put("machine_name", run.MachineName, "")
 	p.set["folder_label"] = ""
+	if run.Place != nil {
+		p.set["place"] = nil
+		p.changes["place"] = core.FieldChange{From: run.Place}
+	}
 	if attempt != run.Attempt {
 		p.put("attempt", run.Attempt, attempt)
 	}
@@ -388,6 +393,41 @@ func (c *cx) endComputerRuns(runnerID string) error {
 // resume it now, and any with a folder for the project takes it afresh.
 func FolderRemoved(ctx context.Context, tx store.Tx, workspaceID, runnerID, projectID string, now time.Time) error {
 	return engineCx(ctx, tx, workspaceID, "run.expire", now).afreshContinuations(store.Eq("runner_id", runnerID), store.Eq("project_id", projectID))
+}
+
+// FolderReplaced starts afresh, in the write (tx) that replaces computer
+// runnerID's folder for project projectID, at now, each requested run
+// that was to go on in a session made there that the folder can no longer
+// resume (tied: another label or mode): any computer with a folder for
+// the project takes it afresh, as it would were the folder removed.
+func FolderReplaced(ctx context.Context, tx store.Tx, workspaceID, runnerID, projectID string, now time.Time) error {
+	c := engineCx(ctx, tx, workspaceID, "run.expire", now)
+	var waiting []core.RunHead
+	if err := c.tx.List(c.ctx, &waiting, store.Where(store.Eq("project_id", projectID), store.Eq("state", core.RunRequested), store.NotNull("continues_run"))); err != nil {
+		return err
+	}
+	var convIDs []string
+	for _, run := range waiting {
+		convIDs = append(convIDs, run.ConversationID)
+	}
+	convs, err := store.ListIn[core.Conversation](c.ctx, c.tx, "id", convIDs, store.Eq("runner_id", runnerID))
+	if err != nil {
+		return err
+	}
+	var untied []string
+	for _, conv := range convs {
+		tied, err := c.tied(conv, projectID)
+		if err != nil {
+			return err
+		}
+		if !tied {
+			untied = append(untied, conv.ID)
+		}
+	}
+	if len(untied) == 0 {
+		return nil
+	}
+	return c.afreshContinuations(store.In("id", untied))
 }
 
 // afreshContinuations starts afresh (afresh) the requested runs that were

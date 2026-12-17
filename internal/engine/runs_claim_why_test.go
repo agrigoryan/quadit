@@ -4,7 +4,9 @@ package engine_test
 // a computer takes a run exactly when the reason says nothing keeps it.
 
 import (
+	"cmp"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -60,12 +62,12 @@ func (w *world) worktrees(r core.Runner, key string) {
 }
 
 // tree stores a worktree of the task with key on computer r, as its
-// reports would leave it.
+// reports would leave it: what it holds told.
 func (w *world) tree(r core.Runner, key string, ahead int, merged bool, removed bool) {
 	w.t.Helper()
 	t := w.task(key)
 	tree := core.Worktree{ID: id.New(), WorkspaceID: w.ws.ID, RunnerID: r.ID, ProjectID: t.ProjectID, TaskID: t.ID, Branch: "quadit/" + key,
-		Ahead: ahead, Merged: merged, CreatedAt: w.e.Now()}
+		Ahead: ahead, Merged: merged, ToldAt: w.e.Now(), CreatedAt: w.e.Now()}
 	if removed {
 		tree.RemovedAt = w.e.Now()
 	}
@@ -101,6 +103,10 @@ func TestWhyARunWaits(t *testing.T) {
 		offline  []int
 		until    bool
 		computer *int
+		// cause is why a task blocks it (blocked: open when not said), and
+		// blockedOn the computer named for not_merged, by its place.
+		cause     string
+		blockedOn *int
 	}{
 		{name: "a computer takes it", before: func(w *world, s *waitScene) { s.add(w, "SVA") }},
 		{name: "no computer", want: core.WaitsNoComputer},
@@ -176,7 +182,33 @@ func TestWhyARunWaits(t *testing.T) {
 			w.do(s.mia, "relation.add", M{"task": "SVA-2", "type": "blocks", "other": "SVA-1"})
 			w.do(s.mia, "task.update", M{"id": "SVA-2", "status": "done"})
 			w.tree(s.add(w, "SVA"), "SVA-2", 2, false, false)
-		}, want: core.WaitsBlocked},
+		}, want: core.WaitsBlocked, cause: core.BlockedNotMerged, blockedOn: new(0)},
+		{name: "a task that blocks it is done, what its worktree holds not told since a run took it", before: func(w *world, s *waitScene) {
+			w.do(s.mia, "relation.add", M{"task": "SVA-2", "type": "blocks", "other": "SVA-1"})
+			w.do(s.mia, "task.update", M{"id": "SVA-2", "status": "done"})
+			w.tree(s.add(w, "SVA"), "SVA-2", 0, false, false)
+			if _, err := w.db().Update(w.ctx(), "worktrees", map[string]any{"told_at": nil}, store.Eq("task_id", w.task("SVA-2").ID)); err != nil {
+				w.t.Fatal(err)
+			}
+		}, want: core.WaitsBlocked, cause: core.BlockedNotMerged, blockedOn: new(0)},
+		{name: "a task that blocks it is done, a run of it at work", before: func(w *world, s *waitScene) {
+			r := s.add(w, "SVA")
+			w.worktrees(r, "SVA")
+			w.do(s.mia, "relation.add", M{"task": "SVA-2", "type": "blocks", "other": "SVA-1"})
+			w.do(s.mia, "task.update", M{"id": "SVA-2", "assignee": "@coder"})
+			w.claim(r)
+			w.do(s.mia, "task.update", M{"id": "SVA-2", "status": "done"})
+		}, want: core.WaitsBlocked, cause: core.BlockedNotMerged, blockedOn: new(0)},
+		{name: "blocks in a circle keep none of its tasks", before: func(w *world, s *waitScene) {
+			s.add(w, "SVA")
+			w.do(s.mia, "relation.add", M{"task": "SVA-2", "type": "blocks", "other": "SVA-1"})
+			w.do(s.mia, "relation.add", M{"task": "OPS-1", "type": "blocks", "other": "SVA-2"})
+			// As data from before relation.add refused to close a circle.
+			if err := w.db().Insert(w.ctx(), core.Relation{ID: id.New(), WorkspaceID: w.ws.ID, TaskID: w.task("SVA-1").ID, RelatedTaskID: w.task("OPS-1").ID,
+				Type: core.RelBlocks, CreatedBy: s.mia, CreatedAt: w.e.Now()}); err != nil {
+				w.t.Fatal(err)
+			}
+		}},
 		{name: "a task that blocks it is done, its worktree merged", before: func(w *world, s *waitScene) {
 			w.do(s.mia, "relation.add", M{"task": "SVA-2", "type": "blocks", "other": "SVA-1"})
 			w.do(s.mia, "task.update", M{"id": "SVA-2", "status": "done"})
@@ -196,7 +228,7 @@ func TestWhyARunWaits(t *testing.T) {
 			w.do(s.mia, "relation.add", M{"task": "SVA-2", "type": "blocks", "other": "SVA-1"})
 			w.tree(s.add(w, "SVA"), "SVA-2", 2, false, false)
 			w.do(s.mia, "task.delete", M{"id": "SVA-2"})
-		}, want: core.WaitsBlocked},
+		}, want: core.WaitsBlocked, cause: core.BlockedNotMerged, blockedOn: new(0)},
 		{name: "blocked comes before every computer's reason", before: func(w *world, s *waitScene) {
 			w.do(s.mia, "relation.add", M{"task": "OPS-1", "type": "blocks", "other": "SVA-1"})
 		}, want: core.WaitsBlocked},
@@ -302,6 +334,15 @@ func TestWhyARunWaits(t *testing.T) {
 				if blocked := got.Reason == core.WaitsBlocked; blocked != (got.Task != "") || blocked && w.task(got.Task).ProjectID != got.TaskProject() {
 					t.Fatalf("a run waiting for %q names the task %q of the project %q", got.Reason, got.Task, got.TaskProject())
 				}
+				if got.Reason == core.WaitsBlocked {
+					var on string
+					if tc.blockedOn != nil {
+						on = s.computers[*tc.blockedOn].Name
+					}
+					if want := cmp.Or(tc.cause, core.BlockedOpen); got.Cause != want || got.Computer != on {
+						t.Fatalf("blocked: %+v; want cause %s on %q", got, want, on)
+					}
+				}
 				if tc.computer != nil {
 					named := s.computers[*tc.computer]
 					var held core.Account
@@ -368,6 +409,41 @@ func TestAReasonIsOnlyForARunStillQueued(t *testing.T) {
 		}
 		if got, said := waits[read.ID]; said {
 			t.Fatalf("a run claimed since it was read waits for %+v", got)
+		}
+	})
+}
+
+// TestABlockThatClosesACircleIsRefused (C3): relation.add refuses a task
+// blocking one that already blocks it, itself or through others, whatever
+// side adds it; and the outlook says why a blocked run would wait.
+func TestABlockThatClosesACircleIsRefused(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		w.do(w.owner.ID, "project.create", M{"key": "OPS", "name": "Operations"})
+		for _, key := range []string{"SVA", "SVA", "OPS"} {
+			w.do(w.owner.ID, "task.create", M{"project": key, "title": "Work"})
+		}
+		w.do(w.owner.ID, "relation.add", M{"task": "SVA-1", "type": "blocks", "other": "OPS-1"})
+		w.do(w.owner.ID, "relation.add", M{"task": "OPS-1", "type": "blocks", "other": "SVA-2"})
+		for _, args := range []M{
+			{"task": "SVA-2", "type": "blocks", "other": "SVA-1"},
+			{"task": "SVA-1", "type": "blocked_by", "other": "SVA-2"},
+			{"task": "OPS-1", "type": "blocks", "other": "SVA-1"},
+		} {
+			if e := w.refused(engine.CodeConflict, w.owner.ID, "relation.add", args); !strings.Contains(e.Message, "already blocks") {
+				t.Errorf("%v: %s", args, e.Message)
+			}
+		}
+		// Neither way round is a circle of blocks.
+		w.do(w.owner.ID, "relation.add", M{"task": "SVA-2", "type": "relates", "other": "SVA-1"})
+		w.do(w.owner.ID, "relation.add", M{"task": "SVA-1", "type": "blocks", "other": "SVA-2"})
+
+		artist := w.agent("artist")
+		o, err := engine.RunOutlook(w.ctx(), w.db(), w.member(artist), w.owner.ID, false, w.task("SVA-2"), w.e.Now())
+		if err != nil || o.Outlook != core.WaitsBlocked || o.Task == "" || o.Cause != core.BlockedOpen {
+			t.Fatalf("the outlook of a blocked task: %+v, %v", o, err)
 		}
 	})
 }

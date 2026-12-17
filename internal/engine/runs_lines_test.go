@@ -246,6 +246,50 @@ func TestAContinuationStartedAfreshGivesUpItsSession(t *testing.T) {
 	})
 }
 
+// TestAContinuationIsUntiedOnceItsFolderChangesMode (C2): a continuation
+// waiting for its session's computer starts afresh once that folder is
+// replaced by one of another mode, which cannot resume the session: any
+// computer with a folder for the project takes it.
+func TestAContinuationIsUntiedOnceItsFolderChangesMode(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		k := w.withClock()
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		alpha := w.agent("alpha")
+		laptop := w.computer(w.owner.ID, "SVA")
+		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
+		c := w.claim(laptop)
+		w.accept(laptop, c)
+		w.limited(laptop, c)
+		replace := func(mode string) {
+			t.Helper()
+			if err := w.st.Write(w.ctx(), w.ws.ID, func(tx store.Tx) error {
+				if _, err := tx.Update(w.ctx(), "runner_folders", map[string]any{"mode": mode}, store.Eq("runner_id", laptop.ID)); err != nil {
+					return err
+				}
+				return engine.FolderReplaced(w.ctx(), tx, w.ws.ID, laptop.ID, c.Task.ProjectID, time.UnixMilli(w.e.Now()))
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		replace(core.FolderInPlace)
+		if next := w.openRun(alpha); next.ContinuesRun != c.Run.ID {
+			t.Fatalf("a continuation whose folder was set again as it was: %+v", next)
+		}
+		replace(core.FolderWorktree)
+		if next := w.openRun(alpha); next.ContinuesRun != "" {
+			t.Fatalf("a continuation whose folder changed mode is still tied: %+v", next)
+		}
+		desk := w.computer(w.owner.ID, "SVA")
+		k.pass(5 * time.Hour)
+		w.online(desk)
+		if fresh := w.claim(desk); fresh.ContinuesRun != "" || fresh.Conversation.Resume {
+			t.Fatalf("a continuation untied, claimed elsewhere: %s", seen(fresh))
+		}
+	})
+}
+
 // TestAContinuationIsNotTiedToAComputerWithoutItsFolder: a run whose
 // computer's folder was removed while it ran, met by a usage limit, goes
 // on afresh, for any computer with a folder for the project, not tied to

@@ -111,7 +111,7 @@ func TestClaimsLapseAndLateReportsAreRefused(t *testing.T) {
 			t.Fatal(err)
 		}
 		r := w.run(first.Run.ID)
-		if r.State != core.RunRequested || r.Attempt != 2 || r.RunnerID != "" {
+		if r.State != core.RunRequested || r.Attempt != 2 || r.RunnerID != "" || r.Place != nil {
 			t.Fatalf("after a lapse: %+v", r)
 		}
 		if _, err := w.asRun(alpha, r.ID, "comment.create", M{"task": key, "body": "late"}); err == nil {

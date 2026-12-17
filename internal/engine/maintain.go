@@ -235,10 +235,14 @@ const pruneBatch = 500
 
 // PruneRunRecords removes what a run leaves once it has ended: its token,
 // revoked when it ended, and the records of its computer's reports,
-// runRecordsKept after its end.
+// runRecordsKept after its end; and the worktrees removed longer ago than
+// core.WorktreeRemovedKept.
 func (e *Engine) PruneRunRecords(ctx context.Context) error {
 	cutoff := e.now().Add(-runRecordsKept).UnixMilli()
 	if _, err := e.st.Delete(ctx, "api_tokens", store.Eq("kind", core.TokenRun), store.NotNull("revoked_at")); err != nil {
+		return err
+	}
+	if _, err := e.st.Delete(ctx, "worktrees", store.NotNull("removed_at"), store.Lt("removed_at", e.now().Add(-core.WorktreeRemovedKept).UnixMilli())); err != nil {
 		return err
 	}
 	reports := []string{"run.accept", "run.end"}
@@ -470,7 +474,7 @@ func (run *purge) tasks() error {
 		if err := run.delete(rowsOf{"decisions", store.Eq("task_id", t.ID)}, rowsOf{"comments", store.Eq("task_id", t.ID)},
 			rowsOf{"task_labels", store.Eq("task_id", t.ID)}, rowsOf{"task_relations", store.Eq("task_id", t.ID)}, rowsOf{"task_relations", store.Eq("related_task_id", t.ID)},
 			rowsOf{"task_links", store.Eq("task_id", t.ID)}, rowsOf{"watchers", store.Eq("subject_id", t.ID)}, rowsOf{"notifications", store.Eq("task_id", t.ID)},
-			rowsOf{"runs", store.Eq("task_id", t.ID)}, rowsOf{"conversations", store.Eq("task_id", t.ID)},
+			rowsOf{"runs", store.Eq("task_id", t.ID)}, rowsOf{"conversations", store.Eq("task_id", t.ID)}, rowsOf{"worktrees", store.Eq("task_id", t.ID)},
 			rowsOf{"refs", store.Eq("from_scope_id", t.ID)}, rowsOf{"refs", store.Eq("to_id", t.ID)}, rowsOf{"tasks", store.Eq("id", t.ID)}); err != nil {
 			return err
 		}
