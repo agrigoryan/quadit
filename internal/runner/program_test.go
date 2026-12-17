@@ -396,6 +396,24 @@ func TestAToolIsBegunOnceAndEndedOnEitherEdge(t *testing.T) {
 		got[0].(toolEnded).ID != "t" {
 		t.Fatalf("a tool's result read as %#v", got)
 	}
+	// A file change's files: by the change's id and each path, one begun
+	// at completion only begun then, a completion told twice ended once,
+	// what it does to the file said when it adds or deletes it.
+	changes := events((codex{}).Reader(spec), `{"type":"item.started","item":{"id":"p","type":"file_change","changes":[{"path":"/f/a","kind":"update"}]}}`,
+		`{"type":"item.completed","item":{"id":"p","type":"file_change","status":"completed","changes":[{"path":"/f/a","kind":"update"},{"path":"/f/b","kind":"add"}]}}`,
+		`{"type":"item.completed","item":{"id":"p","type":"file_change","status":"completed","changes":[{"path":"/f/a","kind":"update"},{"path":"/f/b","kind":"add"}]}}`)
+	var said []string
+	for _, ev := range changes {
+		switch ev := ev.(type) {
+		case toolBegun:
+			said = append(said, "begun "+ev.Call.Path+" "+ev.Call.Change)
+		case toolEnded:
+			said = append(said, "ended")
+		}
+	}
+	if !slices.Equal(said, []string{"begun /f/a ", "ended", "begun /f/b added", "ended"}) {
+		t.Fatalf("a file change read as %q", said)
+	}
 }
 
 func TestOnlyARejectedRateLimitIsAUsageLimit(t *testing.T) {

@@ -409,6 +409,9 @@ func (t *transcript) toolTitle(c toolCall) string {
 	case c.Class == toolCommand && c.Command != "":
 		return t.title(c.Command)
 	case (c.Class == toolEdit || c.Class == toolRead) && c.Path != "":
+		if c.Change != "" {
+			return t.title(t.path(c.Path) + " (" + c.Change + ")")
+		}
 		return t.title(t.path(c.Path))
 	case c.Class == toolSearch && c.Pattern != "":
 		return t.title(c.Pattern)

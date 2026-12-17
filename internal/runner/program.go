@@ -183,6 +183,9 @@ type toolCall struct {
 	// in the folder; Pattern what a search looks for; Input, for any
 	// other tool, the first words of its input.
 	Command, Path, Pattern, Input string
+	// Change is what an edit does to its file when the program tells it
+	// and it is not a change of its text: "added", "deleted".
+	Change string
 }
 
 // toolClass is what kind of work a tool does: the transcript titles and

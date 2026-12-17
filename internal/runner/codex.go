@@ -224,12 +224,20 @@ type codexReader struct {
 	completed bool            // the last turn frame was turn.completed
 	errors    tail            // the messages of turn.failed and error lines, their last keptStderr bytes
 	begun     map[string]bool // the items begun and not completed, by id: each is begun once, on either edge
+	// changes are a file change's files, by its id and the file's path:
+	// true while begun, false once ended (a completion told again ends
+	// nothing more).
+	changes map[string]bool
 	// final is the last final answer (an agent_message of phase
 	// final_answer, or of no phase, as a Codex before phases gave them);
 	// finalSure says it had the phase, so a tool after it leaves it.
 	final     string
 	finalSure bool
 }
+
+// codexChanges are the file changes Codex tells that are no change of a
+// file's text, as an item says them.
+var codexChanges = map[string]string{"add": "added", "delete": "deleted"}
 
 // toolKey is a tool call's id as a reader keeps and tells it: a long one
 // by its hash, so no id holds more than 64 bytes.
@@ -387,19 +395,26 @@ func (r *codexReader) item(started bool, it codexItem) []programEvent {
 	case "web_search":
 		return tool(toolCall{Tool: "web_search", Class: toolSearch, Pattern: it.Query}, toolResult{Failed: failed})
 	case "file_change":
-		// One item of the transcript for each file: Codex gives no diff.
+		// One item of the transcript for each file, by the change's id and
+		// the file's path, begun on whichever edge first names the file:
+		// Codex gives no diff.
 		if !r.finalSure {
 			r.final = ""
 		}
-		first := begin()
 		var events []programEvent
-		for i, change := range it.Changes {
-			id := fmt.Sprintf("%s#%d", id, i)
-			if first {
-				events = append(events, toolBegun{ID: id, Call: toolCall{Tool: "apply_patch", Class: toolEdit, Path: change.Path}})
+		for _, change := range it.Changes {
+			key := toolKey(it.ID + "#" + change.Path)
+			running, seen := r.changes[key]
+			if !seen {
+				if r.changes == nil || len(r.changes) >= maxOpen {
+					r.changes = map[string]bool{}
+				}
+				r.changes[key], running = true, true
+				events = append(events, toolBegun{ID: key, Call: toolCall{Tool: "apply_patch", Class: toolEdit, Path: change.Path, Change: codexChanges[change.Kind]}})
 			}
-			if !started {
-				events = append(events, toolEnded{ID: id, Result: toolResult{Failed: failed}})
+			if !started && running {
+				r.changes[key] = false
+				events = append(events, toolEnded{ID: key, Result: toolResult{Failed: failed}})
 			}
 		}
 		return events
