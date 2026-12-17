@@ -108,6 +108,18 @@ beforeEach(() => {
 });
 
 describe("buildTimeline", () => {
+  it("tells of a chat's own row only its title, archive and trash, not the status its runs move", () => {
+    const events = [
+      ev(10, "chat.updated", { data: { changes: { status_id: { from: "s1", to: "s2" } } } }),
+      ev(11, "chat.updated", {
+        data: { changes: { waiting_on_id: { from: null, to: "u1" }, title: { from: "Boss", to: "The boss" } } },
+      }),
+      ev(12, "chat.updated", { data: { changes: { archived_at: { from: null, to: 12_000 } } } }),
+    ];
+    // The status and the wait are left out; the rename and the archive are said.
+    expect(said(timeline({ events }))).toEqual(["renamed this from “Boss” to “The boss”, archived this"]);
+  });
+
   it("puts a run's block just after the comment that asked it, before what came next", () => {
     const events = [
       ev(10, "comment.created", { entity_id: "c1" }),

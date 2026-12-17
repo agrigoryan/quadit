@@ -7,8 +7,9 @@
 // still while the reader holds the pointer down or a selection in the
 // timeline, and after they open a row, until they scroll back to the bottom.
 // A task that is a conversation (it has a run) opens at its newest, the
-// bottom, following from the start; any other at its top, as does one
-// opened at an anchor (#decision-…), which goes there.
+// bottom, following from the start (unless the reader scrolled or typed
+// before it arrived); any other at its top, as does one opened at an
+// anchor (#decision-…), which goes there.
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { onTranscriptGrew } from "@/data/run-items";
@@ -58,6 +59,7 @@ export function useFollowBottom(
   const following = useRef(false);
   const paused = useRef(false);
   const holding = useRef(false);
+  const touched = useRef(false);
   const latest = useRef({ ready, runs, shows });
   useLayoutEffect(() => {
     latest.current = { ready, runs, shows };
@@ -84,6 +86,14 @@ export function useFollowBottom(
         setBehind(false);
       }
     };
+    // The reader acting before what the page opened on has arrived (a wheel, a touch, a key, words typed into
+    // its composer): the page does not then take them to its end under their hands.
+    const page = scroller.closest<HTMLElement>("[data-task-page]") ?? scroller;
+    const acted = () => {
+      if (!latest.current.ready) touched.current = true;
+    };
+    const acts = ["wheel", "touchmove", "keydown", "input"] as const;
+    for (const type of acts) page.addEventListener(type, acted, { passive: true });
     const down = () => void (holding.current = true);
     const up = () => void (holding.current = false);
     // Opening a row moves what is under the reader's eye: it stays there until they go back to the bottom.
@@ -109,6 +119,7 @@ export function useFollowBottom(
     resized?.observe(box);
     return () => {
       scroller.removeEventListener("scroll", look);
+      for (const type of acts) page.removeEventListener(type, acted);
       box.removeEventListener("pointerdown", down);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
@@ -125,7 +136,7 @@ export function useFollowBottom(
   useLayoutEffect(() => {
     const scroller = scrollerOf(box);
     if (!ready || !scroller) return;
-    if (atEnd && !opened.current) scroller.scrollTop = scroller.scrollHeight;
+    if (atEnd && !opened.current && !touched.current) scroller.scrollTop = scroller.scrollHeight;
     opened.current = true;
     following.current = atBottom(scroller);
   }, [ready, box, atEnd]);

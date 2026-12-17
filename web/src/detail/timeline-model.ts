@@ -29,6 +29,9 @@ import {
 } from "@/detail/timeline-phrases";
 import type { Changes } from "@/tasks/properties/property";
 
+/** The changes to a chat's own row that its timeline tells. */
+const CHAT_CHANGES = new Set(["title", "archived_at", "deleted_at"]);
+
 export interface LineItem {
   kind: "line";
   id: string;
@@ -203,13 +206,18 @@ function atomsOf(
   switch (ev.type) {
     case "task.created":
       return ev.entity_id === taskId ? line(t("timeline.created")) : [];
-    // A chat's own row changes as a task's does: its title, the archive, the trash.
     case "task.updated":
     case "task.deleted":
     case "chat.updated":
     case "chat.deleted": {
       if (ev.entity_id !== taskId || !ev.data.changes) return [];
       const changes = { ...ev.data.changes };
+      // A chat's own row says only what its person did to it: its title, the archive, the trash. Its status and
+      // whom it waits on move with every run and question; those are said by the runs and the questions.
+      if (ev.type.startsWith("chat.")) {
+        for (const field of Object.keys(changes)) if (!CHAT_CHANGES.has(field)) delete changes[field];
+        if (Object.keys(changes).length === 0) return [];
+      }
       // A question already says who it is asked of; do not say it twice.
       if (withDecision.has(ev.change_id)) {
         delete changes.waiting_on_id;
