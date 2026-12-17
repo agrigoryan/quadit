@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
-// Me → Profile, the sign-in address (settings/me/profile.tsx): an account
-// with no address (an install's owner the desktop app made) is told what
-// one is for, and adds one with nothing to confirm when it has no password.
+// Me → Profile (settings/me/profile.tsx): an account with no sign-in
+// address (an install's owner the desktop app made) is told what one is
+// for, and adds one with nothing to confirm when it has no password; and
+// how much of agents' work a task shows is chosen there, on this device.
 
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/data/api";
+import { useTranscriptShows } from "@/detail/transcript/shows";
 import { clearStore, loadBootstrap } from "@/data/store";
 import { ProfilePage } from "@/settings/me/profile";
 import { fakeServer } from "@/test/fake-server";
@@ -27,6 +29,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  localStorage.clear();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -50,5 +53,25 @@ describe("ProfilePage", () => {
     await userEvent.type(screen.getByLabelText("New address"), "aram@example.com");
     await userEvent.click(screen.getByRole("button", { name: "Change address" }));
     await vi.waitFor(() => expect(patch).toHaveBeenCalledWith("/api/v1/auth/me", { email: "aram@example.com" }));
+  });
+
+  it("chooses how much of agents' work a task shows, kept on this device", async () => {
+    fakeServer().get("/api/v1/auth/me", { user: owner, has_password: true, passkeys: 0, workspaces: [] });
+    let shows = "";
+    function Read() {
+      shows = useTranscriptShows();
+      return null;
+    }
+    render(
+      <MemoryRouter>
+        <ProfilePage />
+        <Read />
+      </MemoryRouter>,
+      { wrapper: WithQuery },
+    );
+    const choice = await screen.findByRole("radiogroup", { name: "Agents' work" });
+    await userEvent.click(within(choice).getByRole("radio", { name: "Quiet" }));
+    expect(shows).toBe("quiet");
+    expect(localStorage.getItem("quadit.transcript")).toContain("quiet");
   });
 });
