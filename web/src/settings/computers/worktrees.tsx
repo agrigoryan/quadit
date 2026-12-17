@@ -1,6 +1,7 @@
 // A computer's folder as its owner and admins see it, on Settings →
 // Computers and in "Agents on this computer": how agents work in it, the
-// branch its new worktrees are made from, and under a worktree folder its
+// branch its new worktrees are made from, for a worktree folder whether a
+// chat's agent merges by itself and whether it pushes, and under it its
 // worktrees, each with its task (a link), its branch and the base it was
 // made from (which may differ from the folder's: the folder's may have
 // changed since, or be empty, origin's default branch), what it holds in
@@ -19,7 +20,7 @@ import { t } from "@/lib/i18n";
 import { ago, dayAndMonth } from "@/lib/time";
 import { baseWords, keptWords, worktreeState } from "@/insights/agents/worktree-words";
 import { useTaskLink } from "@/nav/task-link";
-import type { ComputerFolder, ComputerWorktree, WorktreeSession } from "@/types/runners";
+import type { ComputerFolder, ComputerWorktree, MergeMode, PushMode, WorktreeSession } from "@/types/runners";
 import { Button } from "@/ui/button";
 
 /** Past this, when its computer last told of a worktree is said: its look runs every 10 minutes while it serves. */
@@ -31,6 +32,66 @@ export function folderModeWords(folder: Pick<ComputerFolder, "mode" | "base">): 
   const mode = t(`computers.mode.${folder.mode}`);
   if (folder.mode !== "worktree") return mode;
   return `${mode}, ${folder.base ? t("computers.fromBase", { base: folder.base }) : t("computers.fromDefault")}`;
+}
+
+/** A worktree folder's merge as the server has it: auto when its computer has not said. */
+const mergeOf = (folder: Pick<ComputerFolder, "merge">): MergeMode => folder.merge ?? "auto";
+
+/** A worktree folder's push as the server has it: after_merge when its computer has not said. */
+const pushOf = (folder: Pick<ComputerFolder, "push">): PushMode => folder.push ?? "after_merge";
+
+/**
+ * What a chat's agent does with a worktree folder's finished branches, in
+ * two plain lines: whether it merges by itself or asks first, and whether
+ * it then pushes; each with the command that changes it on the computer,
+ * and, where `onChange` is given (the desktop app, for the computer it
+ * runs on), a button that changes it through the app, which asks first.
+ * Nothing for a folder in place.
+ */
+export function FolderMergePush({
+  folder,
+  onChange,
+}: {
+  folder: ComputerFolder;
+  onChange?: (merge: MergeMode, push: PushMode) => void;
+}) {
+  if (folder.mode !== "worktree") return null;
+  const merge = mergeOf(folder);
+  const push = pushOf(folder);
+  const otherMerge: MergeMode = merge === "auto" ? "ask" : "auto";
+  const otherPush: PushMode = push === "after_merge" ? "never" : "after_merge";
+  const command = (flag: string) => `quadit runner add ${folder.project_key} ${folder.label} ${flag}`;
+  const line = (words: string, flag: string, button: string, label: string, change: () => void) => (
+    <p className="flex flex-wrap items-baseline gap-x-2 text-xs text-ink-2">
+      <span>{words}</span>
+      <span className="text-ink-3">
+        {t("computers.changeWith")} <code className="font-mono select-all">{command(flag)}</code>
+      </span>
+      {onChange && (
+        <Button variant="ghost" size="sm" aria-label={label} onClick={change}>
+          {button}
+        </Button>
+      )}
+    </p>
+  );
+  return (
+    <div className="flex flex-col gap-0.5">
+      {line(
+        t(`computers.merge.${merge}`),
+        `--merge ${otherMerge}`,
+        t(`computers.mergeTo.${otherMerge}`),
+        t("computers.mergeToFor", { action: t(`computers.mergeTo.${otherMerge}`), project: folder.project_key }),
+        () => onChange?.(otherMerge, push),
+      )}
+      {line(
+        t(`computers.push.${push}`),
+        `--push ${otherPush}`,
+        t(`computers.pushTo.${otherPush}`),
+        t("computers.mergeToFor", { action: t(`computers.pushTo.${otherPush}`), project: folder.project_key }),
+        () => onChange?.(merge, otherPush),
+      )}
+    </div>
+  );
 }
 
 /** When a worktree's computer last told what it holds, when that is long ago; "" otherwise. */

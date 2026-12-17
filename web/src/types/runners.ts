@@ -3,7 +3,12 @@
 // shown with each). They are not synced rows: a page reads them.
 
 import type { Program } from "@/types/core";
-import type { FolderMode as FolderModeWord, KeptReason as KeptReasonWord } from "@/types/rows.gen";
+import type {
+  FolderMode as FolderModeWord,
+  KeptReason as KeptReasonWord,
+  MergeMode as MergeModeWord,
+  PushMode as PushModeWord,
+} from "@/types/rows.gen";
 
 /** A computer that runs agents for its owner (core.Runner). */
 export type Runner = {
@@ -45,6 +50,10 @@ export type Computer = Runner & {
 
 /** How a computer works in a folder (core.FolderModes): in the folder itself, or in a worktree for each task. */
 export type FolderMode = FolderModeWord;
+/** A worktree folder's merge: a chat's agent merges its tasks' finished branches by itself (auto) or asks first. */
+export type MergeMode = MergeModeWord;
+/** A worktree folder's push: it then pushes the base (after_merge) or never. */
+export type PushMode = PushModeWord;
 
 /** Why a computer keeps a worktree whose task is closed (core.KeptReasons). */
 export type KeptReason = KeptReasonWord;
@@ -60,6 +69,9 @@ export interface ComputerFolder {
   label: string;
   mode: FolderMode;
   base?: string;
+  /** A worktree folder's (missing on one in place). */
+  merge?: MergeMode;
+  push?: PushMode;
   worktrees?: ComputerWorktree[];
 }
 

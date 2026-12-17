@@ -151,6 +151,12 @@ export type ComputerStatus =
 /** How a folder of this computer works: each task in a worktree of its own, or in the folder itself. */
 export type FolderMode = "worktree" | "in_place";
 
+/** Whether a chat's agent merges a worktree folder's finished branches into its base by itself, or asks first. */
+export type FolderMerge = "auto" | "ask";
+
+/** Whether it then pushes the base to origin, or leaves that to the person. */
+export type FolderPush = "after_merge" | "never";
+
 /**
  * What a server's page asks of the app about this computer, for its
  * workspace (`workspace`, its id: the setup is matched by it). The app does what needs the computer;
@@ -193,6 +199,13 @@ export type ComputerRequest =
    * is refused (moved).
    */
   | { kind: "setMode"; workspace: string; project_id: string; mode: FolderMode; base?: string }
+  /**
+   * Ties the worktree folder the project (its id) has here again, from
+   * `base`, with `merge` and `push`: what a chat's agent does with its tasks'
+   * finished branches. Only once the person agreed in the app's own
+   * question; a folder no longer the one it was is refused (moved).
+   */
+  | { kind: "setMerging"; workspace: string; project_id: string; base?: string; merge: FolderMerge; push: FolderPush }
   /**
    * Removes the worktree of the task `task_id` (its id) here; refused when
    * it holds work found nowhere else (worktree_holds, with what would be

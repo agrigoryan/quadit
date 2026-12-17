@@ -116,7 +116,15 @@ describe("ComputersPage", () => {
             ],
           },
           { project_id: "p2", project_key: "OPS", label: "~/ops", mode: "in_place" },
-          { project_id: "p3", project_key: "WEB", label: "~/web", mode: "worktree", base: "develop" },
+          {
+            project_id: "p3",
+            project_key: "WEB",
+            label: "~/web",
+            mode: "worktree",
+            base: "develop",
+            merge: "ask",
+            push: "never",
+          },
         ],
       },
     );
@@ -127,6 +135,15 @@ describe("ComputersPage", () => {
     ).toBeTruthy();
     expect(screen.getByText("In the folder itself")).toBeTruthy();
     expect(screen.getByText("Each task in its own worktree, made from develop")).toBeTruthy();
+    // A worktree folder's merging and pushing: the defaults where its computer has not said, and what it set.
+    expect(screen.getAllByText("Merging: merges by itself")).toHaveLength(1);
+    expect(screen.getAllByText("Pushing: pushes after it merges")).toHaveLength(1);
+    expect(screen.getByText("Merging: asks you first")).toBeTruthy();
+    expect(screen.getByText("Pushing: never pushes; you do")).toBeTruthy();
+    expect(screen.getByText("quadit runner add WEB ~/web --merge auto")).toBeTruthy();
+    expect(screen.getByText("quadit runner add WEB ~/web --push after_merge")).toBeTruthy();
+    // The page changes neither: that is the computer's, or the desktop app's.
+    expect(screen.queryByRole("button", { name: /Ask first|Never push/ })).toBeNull();
     const trees = screen.getByRole("list", { name: "Worktrees of SVA" });
     expect(within(trees).getByRole("link", { name: "SVA-12" })).toBeTruthy();
     // Each worktree says the base it was made from, which may not be the folder's.

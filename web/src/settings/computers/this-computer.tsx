@@ -23,8 +23,8 @@ import {
   useThisComputer,
 } from "@/settings/computers/this-computer-data";
 import type { ComputerStatus, ComputerView, FolderMode } from "@/types/desktop";
-import type { Computer, ComputerFolder, ComputerWorktree } from "@/types/runners";
-import { FolderWorktrees, folderModeWords } from "@/settings/computers/worktrees";
+import type { Computer, ComputerFolder, ComputerWorktree, MergeMode, PushMode } from "@/types/runners";
+import { FolderMergePush, FolderWorktrees, folderModeWords } from "@/settings/computers/worktrees";
 import { FormField, refuse, useFieldErrors } from "@/ui/form";
 import { FormDialog } from "@/ui/form-dialog";
 import { Input } from "@/ui/input";
@@ -433,6 +433,17 @@ function Folders({
                     </span>
                   )}
                 </div>
+                {held && (
+                  <FolderMergePush
+                    folder={held}
+                    onChange={
+                      write && folder?.tied && !busy
+                        ? (merge: MergeMode, push: PushMode) =>
+                            doing(() => actions.setMerging(held.project_id, merge, push, held.base))()
+                        : undefined
+                    }
+                  />
+                )}
                 {held && <FolderWorktrees folder={held} onRemove={write ? removeTree : undefined} removed={removed} />}
               </li>
             );

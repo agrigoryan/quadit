@@ -780,6 +780,8 @@ export interface RunnerFolder {
   label: string;
   mode: string;
   base?: string;
+  merge?: string;
+  push?: string;
   created_at: number;
 }
 
@@ -1057,3 +1059,9 @@ export type FolderMode = "in_place" | "worktree";
 
 /** Why a computer keeps a worktree: Worktree.kept (core.KeptReasons). */
 export type KeptReason = "not_committed" | "not_pushed" | "in_use" | "stuck";
+
+/** Whether a chat's agent merges a worktree folder's finished branches by itself or asks first: RunnerFolder.merge (core.MergeModes). */
+export type MergeMode = "auto" | "ask";
+
+/** Whether it then pushes the base to origin: RunnerFolder.push (core.PushModes). */
+export type PushMode = "after_merge" | "never";

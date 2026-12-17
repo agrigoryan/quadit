@@ -7,7 +7,7 @@ import { useMe, useMember } from "@/data/selectors";
 import { useSettingsBase } from "@/settings/base";
 import { useChangeComputer, useComputers, useRemoveComputer } from "@/settings/computers/data";
 import { ThisComputerCard } from "@/settings/computers/this-computer";
-import { FolderWorktrees, folderModeWords } from "@/settings/computers/worktrees";
+import { FolderMergePush, FolderWorktrees, folderModeWords } from "@/settings/computers/worktrees";
 import { inDesktopApp, useThisComputerId } from "@/settings/computers/this-computer-data";
 import type { Computer } from "@/types/runners";
 import { Badge } from "@/ui/badge";
@@ -105,6 +105,7 @@ function ComputerRow({
                         <span className="font-mono">{f.label}</span>{" "}
                         <span className="text-ink-3">{folderModeWords(f)}</span>
                       </span>
+                      <FolderMergePush folder={f} />
                       <FolderWorktrees folder={f} />
                     </li>
                   ))}

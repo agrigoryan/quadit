@@ -73,4 +73,6 @@ var valueLists = []struct {
 	{"Program", "What a computer starts for an agent: Member.program (core.Programs).", core.Programs},
 	{"FolderMode", "How a computer works in a folder: RunnerFolder.mode (core.FolderModes); a run's RunPlace.mode is one of them, or main for a chat's run in a worktree folder.", core.FolderModes},
 	{"KeptReason", "Why a computer keeps a worktree: Worktree.kept (core.KeptReasons).", core.KeptReasons},
+	{"MergeMode", "Whether a chat's agent merges a worktree folder's finished branches by itself or asks first: RunnerFolder.merge (core.MergeModes).", core.MergeModes},
+	{"PushMode", "Whether it then pushes the base to origin: RunnerFolder.push (core.PushModes).", core.PushModes},
 }

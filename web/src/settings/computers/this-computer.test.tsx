@@ -591,6 +591,28 @@ describe("Agents on this computer", () => {
     );
   });
 
+  it("says how a chat's agent merges and pushes in a worktree folder, and changes each through the app", async () => {
+    const { asked } = show(here("serving"), { folders: [worktreeFolder()] });
+    const it = await card();
+    expect(await it.findByText("Merging: merges by itself")).toBeTruthy();
+    expect(it.getByText("Pushing: pushes after it merges")).toBeTruthy();
+    expect(it.getByText("quadit runner add SVA ~/game --merge ask")).toBeTruthy();
+    // No page confirm: the app asks its own question before it changes anything.
+    fireEvent.click(it.getByRole("button", { name: "Ask first in SVA's folder" }));
+    await waitFor(() =>
+      expect(asked.at(-1)).toEqual({
+        kind: "setMerging",
+        workspace: "w",
+        project_id: "p1",
+        base: "main",
+        merge: "ask",
+        push: "after_merge",
+      }),
+    );
+    fireEvent.click(it.getByRole("button", { name: "Never push in SVA's folder" }));
+    await waitFor(() => expect(asked.at(-1)).toMatchObject({ kind: "setMerging", merge: "auto", push: "never" }));
+  });
+
   it("says a folder moved since it was chosen is chosen again, not changed", async () => {
     show(here("serving"), {
       folders: [worktreeFolder()],

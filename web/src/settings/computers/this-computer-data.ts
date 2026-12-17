@@ -12,7 +12,7 @@ import { useSlug, useWorkspaceId } from "@/data/selectors";
 import { computersKey } from "@/settings/computers/data";
 import { t } from "@/lib/i18n";
 import type { ComputerAnswer, ComputerFailure, ComputerRequest, ComputerStatus, FolderMode } from "@/types/desktop";
-import type { Runner } from "@/types/runners";
+import type { MergeMode, PushMode, Runner } from "@/types/runners";
 
 const thisComputerKey = (slug: string) => [...inWorkspace(slug), "this-computer"] as const;
 
@@ -177,6 +177,14 @@ export function useComputerActions() {
     /** Ties the project's folder here again in `mode`, once the person agrees in the app's question: its sessions start afresh. */
     setMode: (project_id: string, mode: FolderMode, base?: string) =>
       send(base ? { kind: "setMode", project_id, mode, base } : { kind: "setMode", project_id, mode }),
+    /**
+     * Ties the project's worktree folder here again (from `base`) with `merge` and `push`, once the person agrees
+     * in the app's question: a page may not turn on merging or pushing by itself.
+     */
+    setMerging: (project_id: string, merge: MergeMode, push: PushMode, base?: string) =>
+      send(
+        base ? { kind: "setMerging", project_id, base, merge, push } : { kind: "setMerging", project_id, merge, push },
+      ),
     /**
      * Removes the worktree of the task `task_id` here; with `discard`, also
      * what it holds that exists nowhere else, once the person agrees in the

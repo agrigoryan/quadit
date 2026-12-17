@@ -362,6 +362,58 @@ describe("a chat's page", () => {
     );
   });
 
+  it("says, to the owner of the computer its agent runs on, how it merges and pushes there", async () => {
+    const run = {
+      id: "r1",
+      task_id: "c1",
+      agent_id: "a1",
+      runner_id: "m1",
+      asked_by: "u1",
+      state: "done",
+      requested_at: 1,
+      ended_at: 2,
+      place: { mode: "main" },
+    } as Run;
+    const computer = (owner: string, merge: string) => ({
+      runners: [
+        {
+          id: "m1",
+          owner_id: owner,
+          name: "Laptop",
+          folders: [
+            { project_id: "p1", project_key: "SVA", label: "~/game", mode: "worktree", merge, push: "after_merge" },
+          ],
+        },
+      ],
+    });
+    const draw = (owner: string, merge: string) => {
+      load({ chats: [chat(1)], runs: [run] });
+      return vi.spyOn(api, "get").mockImplementation(async (path: string) => {
+        if (path.endsWith("/runners")) return computer(owner, merge);
+        if (path.includes("/events?")) return { events: [], more: false };
+        if (path.includes("/tasks/c1?raw=1"))
+          return { task: chat(1), comments: [], links: [], watchers: [], attachments: [], runs: [] };
+        throw new Error(`unexpected ${path}`);
+      });
+    };
+    const drawn = (owner: string, merge: string) => {
+      const get = draw(owner, merge);
+      at("/acme/chat/SVA-1", <ChatPage />, "/acme/chat/:key");
+      return get;
+    };
+    drawn("u1", "ask");
+    expect(await screen.findByText("Merges after you approve, then pushes")).toBeTruthy();
+    vi.restoreAllMocks();
+    drawn("u1", "auto");
+    expect(await screen.findByText("Merges by itself, then pushes")).toBeTruthy();
+    vi.restoreAllMocks();
+    // Another's computer: nothing said.
+    const get = drawn("u9", "auto");
+    await waitFor(() => expect(get).toHaveBeenCalledWith(expect.stringMatching(/\/runners$/), expect.anything()));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText(/Merges/)).toBeNull();
+  });
+
   it("renames it with Enter, and Escape leaves the title as it was", async () => {
     const sent = posts();
     open({ chats: [chat(1)] });
