@@ -557,3 +557,54 @@ func TestTheRealServerTakesATextAsItGrows(t *testing.T) {
 		t.Fatalf("the text at last %+v", whole)
 	}
 }
+
+// The plan (a recording of Claude Code keeping a to-do list) is one item
+// the real server takes: running as the list changes, ok at the run's end.
+func TestTheRealServerTakesThePlan(t *testing.T) {
+	rs := startRealServer(t)
+	project := rs.project("SVA")
+	rs.agent("artist", "claude")
+	_, srv := realComputer(t, rs, "3f9c0a7d5e21b864", project)
+	key := rs.task("SVA", "Draw the boss")
+	rs.assign(key, "artist")
+	c := claimNow(t, srv)
+	if err := srv.Accept(context.Background(), c.Run.ID, c.Run.ClaimID, Accepted{ID: id.New(), ProgramSession: id.New(), Fresh: true}); err != nil {
+		t.Fatal(err)
+	}
+	tr := newTranscript(c.NextOrdinal, func(s string) string { return s }, func(s string) string { return s }, time.Now)
+	tr.workIn("/home/p/game", true)
+	reader := claudeCode{}.Reader(runSpec{Now: time.Now})
+	var titles []string // the plan as the server had it, each time it changed
+	plan := func() RunItem {
+		var plans []RunItem
+		for _, it := range rs.items(c.Run.ID).Items {
+			if it.Kind == ItemPlan {
+				plans = append(plans, it)
+			}
+		}
+		if len(plans) > 1 {
+			t.Fatalf("%d plans", len(plans))
+		}
+		if len(plans) == 0 {
+			return RunItem{}
+		}
+		return plans[0]
+	}
+	for _, line := range recordedLines(t, "claude-recorded-plan") {
+		tr.said(reader.Line([]byte(line)))
+		if _, refusals := sendAll(t, srv, c, tr); refusals > 0 {
+			t.Fatalf("a write refused after %s", line)
+		}
+		if p := plan(); p.Title != "" && (len(titles) == 0 || titles[len(titles)-1] != p.State+" "+p.Title) {
+			titles = append(titles, p.State+" "+p.Title)
+		}
+	}
+	tr.endOpen()
+	sendAll(t, srv, c, tr)
+	p := plan()
+	titles = append(titles, p.State+" "+p.Title)
+	want := []string{"running 0 of 1 done", "running 0 of 2 done", "running 0 of 3 done", "running 1 of 3 done", "running 2 of 3 done", "running 3 of 3 done", "ok 3 of 3 done"}
+	if !slices.Equal(titles, want) || p.Body != "[x] xxx\n[x] xxx\n[x] xxxxx" {
+		t.Fatalf("the plan written as %q, at last %+v", titles, p)
+	}
+}

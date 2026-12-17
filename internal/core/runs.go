@@ -221,6 +221,7 @@ const (
 	ItemSubagent = "subagent" // a subagent the agent started; its items name it as parent
 	ItemThinking = "thinking" // the agent thought (no text: programs do not tell it)
 	ItemNotice   = "notice"   // the computer's own line: a stage, a retry, a compaction, a warning
+	ItemPlan     = "plan"     // the agent's to-do list: an entry a line ([ ], [~], [x]), titled "N of M done"
 )
 
 // States of a transcript item (RunItem.State).
@@ -241,7 +242,7 @@ const (
 // RunItemKinds, RunItemStates and RunStages are every kind, state and
 // stage above.
 var (
-	RunItemKinds  = []string{ItemText, ItemTool, ItemSubagent, ItemThinking, ItemNotice}
+	RunItemKinds  = []string{ItemText, ItemTool, ItemSubagent, ItemThinking, ItemNotice, ItemPlan}
 	RunItemStates = []string{ItemRunning, ItemOK, ItemFailed}
 	RunStages     = []string{StagePreparing, StageResuming, StageStarting, StageWorking}
 )
