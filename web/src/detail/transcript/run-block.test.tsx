@@ -11,14 +11,15 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api } from "@/data/api";
+import { api, NetworkError } from "@/data/api";
 import { clearOutbox } from "@/data/mutate";
-import { clearStore, loadBootstrap } from "@/data/store";
+import { useRowEvenIfGone } from "@/data/selectors";
+import { clearStore, loadBootstrap, mergeRows } from "@/data/store";
 import { fakeTranscripts, page } from "@/test/fake-transcript";
 import { WithQuery } from "@/test/query";
 import type { Comment, Decision, Member, Task, User, Workspace } from "@/types/core";
-import type { RunState, WaitsFor } from "@/types/runs";
-import type { TranscriptItem, TranscriptRun } from "@/types/transcript";
+import type { Run, RunState, WaitsFor } from "@/types/runs";
+import { type TranscriptItem, type TranscriptRun, transcriptRun } from "@/types/transcript";
 import { RunBlock } from "@/detail/transcript/run-block";
 import { setTranscriptShows } from "@/detail/transcript/shows";
 import { TooltipProvider } from "@/ui/tooltip";
@@ -31,7 +32,7 @@ const bea = { user_id: "u2", handle: "bea", name: "Bea", kind: "person", role: "
 const ada = { user_id: "a1", handle: "ada", name: "Ada", kind: "agent", role: "member", program: "claude" } as Member;
 const task = { id: "t1", key: "SVA-12", project_id: "p1", status_id: "s1", title: "Boss fight" } as Task;
 
-function load(me: Member = ann) {
+function load(me: Member = ann, runs: TranscriptRun[] = []) {
   cleanup();
   clearStore();
   loadBootstrap("acme", {
@@ -42,6 +43,7 @@ function load(me: Member = ann) {
     projects: [{ id: "p1", key: "SVA", name: "Game", rank: "a" }],
     members: [ann, bea, ada],
     tasks: [task],
+    runs: runs as Run[],
   });
 }
 
@@ -166,7 +168,11 @@ describe("a run's line", () => {
     const question = { id: "d1", task_id: "t1", question: "Bye or ciao?", state: "open", created_by: "a1" } as Decision;
     show(run("done"), { question });
     expect(within(block()).getByText("Waiting for an answer")).toBeInTheDocument();
-    expect(within(block()).getByRole("link", { name: "@ada asked: “Bye or ciao?”" })).toBeInTheDocument();
+    // Its own address: opened in another tab, the task opens at the question.
+    expect(within(block()).getByRole("link", { name: "@ada asked: “Bye or ciao?”" })).toHaveAttribute(
+      "href",
+      "/acme/task/SVA-12#decision-d1",
+    );
   });
 
   it("says why a queued run waits", () => {
@@ -379,9 +385,24 @@ describe("an ended run", () => {
     show(run("done", { files, files_more: 3 }));
     const list = screen.getByRole("region", { name: "Changed 9 files" });
     expect(within(list).getAllByRole("listitem")).toHaveLength(5);
-    fireEvent.click(within(list).getByRole("button", { name: "Show all 6" }));
+    // The lines of six files are not those of nine: no totals, and "all" says it is all of the listed.
+    expect(within(list).queryByText("+21")).toBeNull();
+    fireEvent.click(within(list).getByRole("button", { name: "Show all 6 listed" }));
     expect(within(list).getAllByRole("listitem")).toHaveLength(6);
     expect(within(list).getByText("and 3 more")).toBeInTheDocument();
+  });
+
+  it("totals the lines of the files it changed when every one is listed", () => {
+    show(
+      run("done", {
+        files: [
+          { path: "a.go", added: 3, removed: 1 },
+          { path: "b.go", added: 2, removed: 4 },
+        ],
+      }),
+    );
+    const heading = screen.getByRole("heading", { name: /Changed 2 files/ });
+    expect(heading).toHaveTextContent("+5 −5");
   });
 
   it("opens a long run at its newest entries, the earlier ones on asking", async () => {
@@ -442,32 +463,94 @@ describe("its facts", () => {
 });
 
 describe("Stop", () => {
-  const sent = () => {
+  /** The block of the run as the store holds it, so that what Stop shows at once and what the server sends both reach it. */
+  function Stored() {
+    const r = useRowEvenIfGone("runs", "r1");
+    return r ? (
+      <RunBlock
+        run={transcriptRun(r)}
+        newSession={false}
+        now={now}
+        on={{ task }}
+        readOnly={false}
+        files={{}}
+        history={{}}
+      />
+    ) : null;
+  }
+  const showStored = (r: TranscriptRun) => {
+    load(ann, [r]);
+    render(
+      <MemoryRouter>
+        <WithQuery>
+          <TooltipProvider>
+            <Stored />
+          </TooltipProvider>
+        </WithQuery>
+      </MemoryRouter>,
+    );
+  };
+  const posts = () => {
     const post = vi.spyOn(api, "post").mockResolvedValue({ results: [{}] });
-    return () => post.mock.calls.map(([, body]) => (body as { changes: { type: string; args: unknown }[] }).changes[0]);
+    return {
+      post,
+      changes: () =>
+        post.mock.calls.map(([, body]) => (body as { changes: { type: string; args: unknown }[] }).changes[0]),
+    };
   };
 
-  it("asks a working run to stop", async () => {
-    const changes = sent();
-    show(run("running"));
-    fireEvent.click(screen.getByRole("button", { name: "Stop @ada's run on SVA-12" }));
+  it("shows Stopping… at once, keeps the cursor on it, and sends one stop for two presses", async () => {
+    const { changes } = posts();
+    showStored(run("running"));
+    const button = screen.getByRole("button", { name: "Stop @ada's run on SVA-12" });
+    button.focus();
+    fireEvent.click(button);
+    fireEvent.click(button);
+    const stopping = screen.getByRole("button", { name: "Stopping…" });
+    expect(stopping).toHaveAttribute("aria-disabled", "true");
+    expect(stopping).toBe(document.activeElement);
     await waitFor(() => expect(changes()).toMatchObject([{ type: "run.stop", args: { id: "r1" } }]));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(changes()).toHaveLength(1);
   });
 
-  it("offers Force stop while it stops, and asks before it kills the program", async () => {
-    const changes = sent();
-    show(run("running", { stop_requested_at: now - 1000, stop_requested_by: "u1" }));
-    expect(screen.getByRole("button", { name: "Stopping…" })).toBeDisabled();
+  it("offers Force stop while it stops, says what it cannot promise, and sends it once, now", async () => {
+    const { changes } = posts();
+    showStored(run("running", { stop_requested_at: now - 1000, stop_requested_by: "u1" }));
     fireEvent.click(screen.getByRole("button", { name: "Force stop" }));
     const dialog = screen.getByRole("dialog", { name: "Force stop @ada?" });
-    expect(within(dialog).getByText(/killed on Studio at once/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Studio is asked to kill the program at once/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/the program may still be running there/)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Force stop" }));
     await waitFor(() => expect(changes()).toMatchObject([{ type: "run.stop", args: { id: "r1", force: true } }]));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  it("says Force stopping… once a force stop is asked", () => {
-    show(run("running", { stop_requested_at: now - 1000, stop_requested_by: "u1", forced: true }));
-    expect(screen.getByRole("button", { name: "Force stopping…" })).toBeDisabled();
+  it("says offline that the force stop was not sent, lets the confirm close, and never sends it later", async () => {
+    const post = vi.spyOn(api, "post").mockRejectedValue(new NetworkError());
+    showStored(run("running", { stop_requested_at: now - 1000, stop_requested_by: "u1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Force stop" }));
+    const dialog = screen.getByRole("dialog", { name: "Force stop @ada?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Force stop" }));
+    expect(await within(dialog).findByText(/the force stop was not sent/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await new Promise((r) => setTimeout(r, 1200));
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes an open confirm once someone else forced the run, and says Force stopping…", async () => {
+    posts();
+    showStored(run("running", { stop_requested_at: now - 1000, stop_requested_by: "u1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Force stop" }));
+    expect(screen.getByRole("dialog", { name: "Force stop @ada?" })).toBeInTheDocument();
+    act(() =>
+      mergeRows("runs", [
+        run("running", { stop_requested_at: now - 1000, stop_requested_by: "u2", forced: true, updated_seq: 2 }),
+      ]),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByRole("button", { name: "Force stopping…" })).toHaveAttribute("aria-disabled", "true");
     expect(screen.queryByRole("button", { name: "Force stop" })).toBeNull();
   });
 
@@ -485,14 +568,30 @@ describe("Stop", () => {
     expect(screen.queryByRole("button", { name: /Stop/ })).toBeNull();
   });
 
-  it.each([
-    [{}, "Stopped by Ann.", false],
-    [{ forced: true }, "Force stopped by Ann.", false],
-    [{ forced: true, stop_confirmed: false }, "Force stopped by Ann.", true],
-  ] as const)("reads a stopped run as it was stopped", (over, words, unconfirmed) => {
-    show(run("stopped", { stop_requested_at: now - 2000, stop_requested_by: "u1", ...over }));
-    expect(screen.getByText(words)).toBeInTheDocument();
-    expect(!!screen.queryByText(/The server ended it: the computer did not answer/)).toBe(unconfirmed);
+  it("reads a run as it ends stopped, forced, or ended by the server, the last saying so first", async () => {
+    posts();
+    showStored(run("running", { stop_requested_at: now - 1000, stop_requested_by: "u1" }));
+    const block = screen.getByRole("article");
+    const ends = (over: Partial<TranscriptRun>) =>
+      act(() =>
+        mergeRows("runs", [run("stopped", { stop_requested_at: now - 1000, stop_requested_by: "u1", ...over })]),
+      );
+    ends({ updated_seq: 2 });
+    expect(within(block).getByText("Stopped by Ann.")).toBeInTheDocument();
+    ends({ forced: true, updated_seq: 3 });
+    expect(within(block).getByText("Force stopped by Ann.")).toBeInTheDocument();
+    expect(within(block).queryByText(/The server ended it/)).toBeNull();
+    ends({ forced: true, stop_confirmed: false, updated_seq: 4 });
+    const notes = [...within(block).getByText("Force stopped by Ann.").parentElement!.children].map(
+      (n) => n.textContent,
+    );
+    expect(notes[0]).toMatch(/^The server ended it: the computer did not answer/);
+    expect(notes[1]).toBe("Force stopped by Ann.");
+  });
+
+  it("says the server ended it even when it does not know who asked", () => {
+    show(run("stopped", { forced: true, stop_confirmed: false }));
+    expect(screen.getByText(/The server ended it: the computer did not answer/)).toBeInTheDocument();
   });
 });
 
@@ -529,6 +628,186 @@ describe("how much shows", () => {
   });
 });
 
+describe("what the block keeps in view", () => {
+  const sendLive = async (...pages: ReturnType<typeof page>[]) => {
+    await waitFor(() => expect(server.streams).toHaveLength(1));
+    for (const p of pages) act(() => server.streams[0]?.send("items", p));
+  };
+
+  it("opens a command that fails while watched, and leaves it closed once the reader closes it", async () => {
+    show(run("running"));
+    const go = (state: TranscriptItem["state"], rev: number, body?: string) =>
+      page([{ ordinal: 1, rev, kind: "tool", tool: "Bash", title: "go test", state, body }], { ended: false });
+    await sendLive(go("running", 1));
+    expect(await screen.findByText("go test")).toBeInTheDocument();
+    act(() => server.streams[0]?.send("items", go("failed", 2, "FAIL boss_test.go")));
+    expect(await screen.findByText("FAIL boss_test.go")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /go test/ }));
+    expect(screen.queryByText("FAIL boss_test.go")).toBeNull();
+    act(() => server.streams[0]?.send("items", go("failed", 3, "FAIL boss_test.go again")));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /go test/ })).toHaveAttribute("aria-expanded", "false"),
+    );
+  });
+
+  it("keeps the transcript's last words when they are not the reply's", async () => {
+    server.read(`${ITEMS}?after=0`, page([text("Halfway: tests pass."), text("Done: hp is 20 now.")]));
+    show(run("done"), { reply: replyComment("All done.") });
+    fireEvent.click(screen.getByRole("button", { name: "Show what it did" }));
+    expect(await screen.findByText("Done: hp is 20 now.")).toBeInTheDocument();
+    expect(screen.getByText("All done.")).toBeInTheDocument();
+  });
+
+  it("leaves out the last words the reply says, the same once trimmed, or cut to 64 KiB", async () => {
+    server.read(`${ITEMS}?after=0`, page([text("Looking."), text("  All done.\n")]));
+    show(run("done"), { reply: replyComment("All done.") });
+    fireEvent.click(screen.getByRole("button", { name: "Show what it did" }));
+    expect(await screen.findByText("Looking.")).toBeInTheDocument();
+    expect(screen.getAllByText("All done.")).toHaveLength(1);
+
+    cleanup();
+    // Lets the transcript of the block just gone go with it.
+    await new Promise((r) => setTimeout(r, 0));
+    ordinal = 0;
+    const long = `${"a".repeat(70_000)} END`;
+    server.read(`${ITEMS}?after=0`, page([text("Looking again."), text(long)]));
+    show(run("done"), { reply: replyComment(long.slice(0, 65_536)) });
+    fireEvent.click(screen.getByRole("button", { name: "Show what it did" }));
+    expect(await screen.findByText("Looking again.")).toBeInTheDocument();
+    expect(screen.queryByText(/END$/)).toBeNull();
+  });
+
+  it("shows a failed run's summary when its transcript holds no words, watched as it ended", async () => {
+    server.read(`${ITEMS}/stream?after=0`, 404);
+    server.read(`${ITEMS}?after=0`, 404);
+    const view = show(run("running"));
+    await waitFor(() => expect(server.requests).toContain(`${ITEMS}?after=0`));
+    view.rerender(run("failed", { reason: "program_error", summary: "Gave up: the build is broken." }));
+    expect(await screen.findByText("Gave up: the build is broken.")).toBeInTheDocument();
+  });
+
+  it("says a call still running when its run ended did not finish", async () => {
+    server.read(`${ITEMS}?after=0`, page([item({ tool: "Bash", title: "go test", state: "running" })]));
+    show(run("stopped", { stop_requested_by: "u1", stop_requested_at: now - 2000 }));
+    fireEvent.click(screen.getByRole("button", { name: "Show what it did" }));
+    expect(await screen.findByText("Did not finish")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Running")).toBeNull();
+  });
+
+  it("names a call with no title, and shows a long command whole when opened", async () => {
+    show(run("running"));
+    const command = `go test ./... -run ${"TestBoss".repeat(10)}`;
+    await sendLive(
+      page(
+        [
+          item({ tool: "", title: "", body: "something" }),
+          item({ tool: "Bash", title: command, state: "failed", body: "FAIL" }),
+        ],
+        { ended: false },
+      ),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /Ran a command/ }));
+    expect(screen.getByText("A call with no name")).toBeInTheDocument();
+    expect(screen.getAllByText(command).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("lets the keyboard reach a command's output, whose arrows scroll it and do not reach the page", async () => {
+    show(run("running"));
+    await sendLive(page([item({ tool: "Bash", title: "ls", state: "failed", body: "a\nb\nc" })], { ended: false }));
+    const output = await screen.findByLabelText("Output of ls");
+    expect(output).toHaveAttribute("tabindex", "0");
+    const page_ = vi.fn();
+    window.addEventListener("keydown", page_);
+    fireEvent.keyDown(output, { key: "ArrowDown" });
+    window.removeEventListener("keydown", page_);
+    expect(page_).not.toHaveBeenCalled();
+  });
+
+  it("shows an image in the agent's words as a link, loading nothing", async () => {
+    show(run("running"));
+    await sendLive(page([text("Here: ![the boss](https://example.com/boss.png)")], { ended: false }));
+    const link = await screen.findByRole("link", { name: "the boss" });
+    expect(link).toHaveAttribute("href", "https://example.com/boss.png");
+    expect(document.querySelector("img")).toBeNull();
+  });
+
+  it("gives the cursor to the entries once the last earlier ones are shown", async () => {
+    server.read(`${ITEMS}?after=0`, page(Array.from({ length: 40 }, (_, i) => text(`Words ${i + 1}`))));
+    show(run("done"));
+    fireEvent.click(screen.getByRole("button", { name: "Show what it did" }));
+    const earlier = await screen.findByRole("button", { name: "Show earlier (10)" });
+    earlier.focus();
+    fireEvent.click(earlier);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByText("Words 1").closest("[tabindex='-1']")));
+  });
+
+  it("shows the newest messages after the setting changes what the list holds", async () => {
+    const items = Array.from({ length: 90 }, (_, i) =>
+      i % 3 === 0 ? text(`Words ${i}`) : item({ tool: "Bash", title: `cmd ${i}` }),
+    );
+    server.read(`${ITEMS}?after=0`, page(items));
+    show(run("done"));
+    fireEvent.click(screen.getByRole("button", { name: "Show what it did" }));
+    expect(await screen.findByRole("button", { name: /^Show earlier/ })).toBeInTheDocument();
+    act(() => setTranscriptShows("messages"));
+    expect(screen.getByText("Words 87")).toBeInTheDocument();
+  });
+});
+
+describe("where a starting run is", () => {
+  it("keeps the stage told until another is told", async () => {
+    show(run("claimed"));
+    await waitFor(() => expect(server.streams).toHaveLength(1));
+    act(() => server.streams[0]?.send("items", page([], { stage: "preparing", ended: false })));
+    expect(await screen.findByText("Preparing its folder on Studio.")).toBeInTheDocument();
+    act(() => server.streams[0]?.send("items", page([], { rev: 1, stage: "", ended: false })));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.getByText("Preparing its folder on Studio.")).toBeInTheDocument();
+  });
+
+  it("says Working, and no longer how it starts, once it works", async () => {
+    const view = show(run("claimed"));
+    await waitFor(() => expect(server.streams).toHaveLength(1));
+    act(() => server.streams[0]?.send("items", page([], { stage: "working", ended: false })));
+    await waitFor(() => expect(screen.queryByText(/^Starting Claude Code/)).toBeNull());
+    expect(within(block()).getByText("Working", { exact: true })).toBeInTheDocument();
+    act(() => server.streams[0]?.send("items", page([], { rev: 1, stage: "resuming", ended: false })));
+    view.rerender(run("running"));
+    act(() => server.streams[0]?.send("items", page([text("On it.")], { ended: false })));
+    expect(await screen.findByText("On it.")).toBeInTheDocument();
+    expect(within(block()).getByText("Working", { exact: true })).toBeInTheDocument();
+    expect(within(block()).queryByText("Resuming", { exact: true })).toBeNull();
+  });
+});
+
+describe("its facts at their edges", () => {
+  it("shows the meter at nothing used, and holds its value to the window past it", () => {
+    show(run("done", { usage: { context_tokens: 0, context_window: 200_000 } }));
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(screen.getByRole("meter", { name: "Context" })).toHaveAttribute("aria-valuenow", "0");
+    cleanup();
+    show(run("done", { usage: { context_tokens: 250_000, context_window: 200_000 } }));
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    const meter = screen.getByRole("meter", { name: "Context" });
+    expect(meter).toHaveAttribute("aria-valuenow", "200000");
+    expect(meter).toHaveAttribute("aria-valuetext", "250K of 200K (100%)");
+  });
+
+  it("shows what was written to the cache, a cost under a cent, and no length for a clock that went back", () => {
+    show(
+      run("done", {
+        usage: { input_tokens: 10, cache_write_tokens: 4000, cost_usd: 0.001 },
+        accepted_at: now - 60_000,
+        ended_at: now - 120_000,
+      }),
+    );
+    expect(within(block()).queryByText(/^took/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(screen.getByText("10 in · 4K written to cache")).toBeInTheDocument();
+    expect(screen.getByText("under $0.01")).toBeInTheDocument();
+  });
+});
+
 describe("a run of 2,000 items", () => {
   /** A long run as the programs make one: the agent's words, then reads, commands, an edit and a search, over and over. */
   const long = () => {
@@ -552,19 +831,30 @@ describe("a run of 2,000 items", () => {
     });
   };
 
-  it("opens at its newest entries, in a bounded number of nodes", async () => {
-    server.read(`${ITEMS}?after=0`, page(long()));
+  /** The read of a run as the server gives a long one: pages of 20, each saying the transcript's head, the last without more. */
+  const inPages = (items: TranscriptItem[]) => {
+    for (let at = 0; at < items.length; at += 20)
+      server.read(
+        `${ITEMS}?after=${at}`,
+        page(items.slice(at, at + 20), { rev: items.length, more: at + 20 < items.length }),
+      );
+  };
+
+  it("opens at its newest entries, in a bounded number of nodes, read in pages of 20", async () => {
+    inPages(long());
     show(run("done"));
     const before = document.body.querySelectorAll("*").length;
     const started = performance.now();
     fireEvent.click(screen.getByRole("button", { name: "Show what it did" }));
-    await screen.findByRole("button", { name: /^Show earlier/ });
+    expect(await screen.findByText(/^Step 1999:/, {}, { timeout: 5000 })).toBeInTheDocument();
+    await waitFor(() => expect(server.requests).toHaveLength(100));
     const took = performance.now() - started;
     const nodes = document.body.querySelectorAll("*").length - before;
     // Measured for the report (contract 4: what a 2,000-item run costs to open); bounds catch a regression.
     // oxlint-disable-next-line no-console -- the measure is this test's output
-    console.info(`2,000-item run opened: ${took.toFixed(0)} ms (read, fold and draw, jsdom), ${nodes} nodes`);
+    console.info(`2,000-item run opened: ${took.toFixed(0)} ms (100 reads, fold and draw, jsdom), ${nodes} nodes`);
     expect(nodes).toBeLessThan(1500);
+    expect(screen.queryByText(/^Step 1:/)).toBeNull();
 
     // Everything shown, every earlier entry asked for: what a reader who wants it all pays.
     const asked = performance.now();
@@ -577,5 +867,22 @@ describe("a run of 2,000 items", () => {
     // oxlint-disable-next-line no-console -- the measure is this test's output
     console.info(`all of it shown: ${all.toFixed(0)} ms more, ${allNodes} nodes`);
     expect(screen.getByText(/^Step 1:/)).toBeInTheDocument();
+  });
+
+  it("opens a working run that has done 2,000 things at its newest, its stream catching up in pages of 20", async () => {
+    const items = long();
+    show(run("running"));
+    const before = document.body.querySelectorAll("*").length;
+    await waitFor(() => expect(server.streams).toHaveLength(1));
+    for (let at = 0; at < items.length; at += 20)
+      act(() =>
+        server.streams[0]?.send(
+          "items",
+          page(items.slice(at, at + 20), { rev: items.length, more: at + 20 < items.length, ended: false }),
+        ),
+      );
+    expect(await screen.findByText(/^Step 1999:/)).toBeInTheDocument();
+    expect(document.body.querySelectorAll("*").length - before).toBeLessThan(1500);
+    expect(screen.queryByText(/^Step 1:/)).toBeNull();
   });
 });

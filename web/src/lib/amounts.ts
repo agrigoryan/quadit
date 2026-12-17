@@ -12,5 +12,5 @@ export const shortCount = (n: number) => compact.format(n);
 
 const usd = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 2 });
 
-/** An amount in US dollars, as a program tells what a run cost: "$0.42". */
+/** An amount in US dollars, as a program tells what a run cost: "$0.42". Under a cent, see run-facts. */
 export const dollars = (n: number) => usd.format(n);

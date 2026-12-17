@@ -154,6 +154,18 @@ function TaskBox({ node: _node, ...rest }: ComponentProps<"input"> & ExtraProps)
 
 const components = { a: RefLink, li: ListItem, input: TaskBox };
 
+/** An image as a link to it, with its words: nothing is loaded from where it points until the reader follows it. */
+function ImageLink({ src, alt }: ComponentProps<"img"> & ExtraProps) {
+  if (typeof src !== "string" || !src) return <>{alt}</>;
+  return (
+    <a href={src} target="_blank" rel="noreferrer noopener">
+      {alt || src}
+    </a>
+  );
+}
+
+const withImageLinks = { ...components, img: ImageLink };
+
 interface Props {
   text: string;
   /** Smaller type, for comments and cards. */
@@ -161,13 +173,19 @@ interface Props {
   className?: string;
   /** Given, a task list's boxes can be ticked: it is handed the text with the box changed, to save. */
   onTick?: (next: string) => void;
+  /** Images shown as links to them, not loaded: for words an agent wrote, which may point anywhere. */
+  imagesAsLinks?: boolean;
 }
 
-export const Markdown = memo(function Markdown({ text, tight, className, onTick }: Props) {
+export const Markdown = memo(function Markdown({ text, tight, className, onTick, imagesAsLinks }: Props) {
   return (
     <div className={cx("md", tight && "md-tight", className)}>
       <Tick value={onTick ? (offset) => onTick(flipBox(text, offset)) : null}>
-        <ReactMarkdown remarkPlugins={[remarkGfm, remarkRefs]} urlTransform={allowRefs} components={components}>
+        <ReactMarkdown
+          remarkPlugins={[remarkGfm, remarkRefs]}
+          urlTransform={allowRefs}
+          components={imagesAsLinks ? withImageLinks : components}
+        >
           {text}
         </ReactMarkdown>
       </Tick>

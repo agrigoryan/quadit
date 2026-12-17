@@ -7,12 +7,13 @@
 // (detail/transcript/entries.tsx); an ended run is its line and its reply
 // until opened, and is read when opened or scrolled to. The reply (the
 // agent's comment made from the run's final message) is the block's last
-// message; a failed or stopped run shows its last words instead. The files
-// it changed close it.
+// message, and the transcript's last words are left out only when they are
+// the reply's; a run with no reply shows its last words, or its summary
+// when its transcript has none. The files it changed close it.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, Info } from "lucide-react";
-import { type Transcript, retryTranscript, type TranscriptWant, useTranscript } from "@/data/run-items";
+import { retryTranscript, type TranscriptWant, useTranscript } from "@/data/run-items";
 import { useMember, useRowEvenIfGone } from "@/data/selectors";
 import type { Dict } from "@/data/store";
 import { cx } from "@/lib/cx";
@@ -20,7 +21,7 @@ import { t } from "@/lib/i18n";
 import { ago, exact, lengthOfMs } from "@/lib/time";
 import type { Attached, Comment, Decision } from "@/types/core";
 import { isOpenRun, type WaitsFor } from "@/types/runs";
-import type { TranscriptRun } from "@/types/transcript";
+import type { RunStage, TranscriptRun } from "@/types/transcript";
 import { CommentCard, When } from "@/detail/comment-card";
 import type { CommentOn } from "@/detail/comment-actions";
 import type { Earlier } from "@/detail/timeline-model";
@@ -28,6 +29,7 @@ import { Entries } from "@/detail/transcript/entries";
 import { RunFacts, RunFiles } from "@/detail/transcript/run-facts";
 import { RunStop, StoppedNote } from "@/detail/transcript/run-stop";
 import { useTranscriptShows } from "@/detail/transcript/shows";
+import { stageOf } from "@/detail/transcript/stage";
 import { type Entry, entriesOf } from "@/detail/transcript/stretches";
 import { Asked, StateMark, Waits } from "@/insights/agents/run-row";
 import { programName, reasonWords, runTitle, type ShownState } from "@/insights/agents/run-words";
@@ -50,10 +52,27 @@ function useSeen(ref: React.RefObject<HTMLElement | null>, wanted: boolean): boo
   return seen;
 }
 
-/** The state word of a run that is starting or working, by where it is. */
-function stageWord(run: TranscriptRun, transcript: Transcript): string | undefined {
-  if (run.state !== "claimed" && run.state !== "running") return undefined;
-  return transcript.stage ? t(`transcript.stage.${transcript.stage}`) : undefined;
+/** The note under a starting run's line, by its stage; none once it works. */
+function startingNote(stage: RunStage | undefined) {
+  if (stage === "working") return null;
+  if (stage === "preparing") return "transcript.preparing" as const;
+  if (stage === "resuming") return "transcript.resuming" as const;
+  return "agents.run.starting" as const;
+}
+
+/** Bytes past which a run's final message was cut for its reply (the server keeps 64 KiB of it). */
+const REPLY_MOST = 64 * 1024;
+
+/**
+ * Whether the transcript's last words are the reply's: the same once
+ * trimmed, or the reply their start because it was cut. Only then are they
+ * left out of the block, the reply saying them.
+ */
+function sameWords(last: string, reply: string): boolean {
+  const a = last.trim();
+  const b = reply.trim();
+  if (a === b) return true;
+  return !!b && a.startsWith(b) && new TextEncoder().encode(a).length > REPLY_MOST;
 }
 
 /** How long a run has worked or worked: from when its program took the prompt (or it was claimed) to its end or now. */
@@ -62,6 +81,8 @@ function worked(run: TranscriptRun, now: number): string | null {
   if (!since) return null;
   const until = run.ended_at ?? now;
   if (!run.ended_at && until - since < 60_000) return t("agents.run.workingJustNow");
+  // A clock that went back tells no length.
+  if (until - since <= 0) return null;
   return t(run.ended_at ? "transcript.took" : "agents.run.working", { duration: lengthOfMs(until - since) });
 }
 
@@ -103,16 +124,21 @@ export function RunBlock({ run, reply, newSession, question, waits, now, on, rea
     if (!live) setOpened(true);
   }
   const seen = useSeen(block, !open);
+  // Followed while it works, on screen or not: the pill and the side box hear its rows (data/run-items.ts).
   const want: TranscriptWant = live ? "live" : !open && (opened || seen) ? "once" : "none";
   const transcript = useTranscript(run.id, want);
-  const all = useMemo(() => entriesOf(transcript.items, shows), [transcript.items, shows]);
-  // A done run's last words are its reply: shown once, as the reply.
+  const all = useMemo(() => entriesOf(transcript.items, shows, !open), [transcript.items, shows, open]);
   const replied = run.state === "done" && !!reply;
+  const replyWords = reply?.comment.body ?? "";
+  // The reply says the run's last words: they are not said twice.
   const entries = useMemo(() => {
     const last = replied ? lastWords(all) : undefined;
-    return last ? all.filter((entry) => entry !== last) : all;
-  }, [all, replied]);
+    return last?.kind === "text" && sameWords(last.item.body ?? "", replyWords)
+      ? all.filter((entry) => entry !== last)
+      : all;
+  }, [all, replied, replyWords]);
   const expanded = live || opened;
+  const stage = stageOf(run, transcript);
 
   const handle = agent ? `@${agent.handle}` : t("common.agent");
   const title = runTitle(run, askedBy);
@@ -128,8 +154,10 @@ export function RunBlock({ run, reply, newSession, question, waits, now, on, rea
     transcript.state !== "none" &&
     !(transcript.state === "ready" && transcript.ended && entries.length === 0);
   const ended = !open;
-  const words = !replied && ended && !expanded ? lastWords(all) : undefined;
-  const notes = "flex flex-col gap-0.5 text-xs text-ink-3";
+  const last = lastWords(all);
+  const words = !replied && ended && !expanded ? last : undefined;
+  const notes = "flex flex-col gap-0.5 text-xs text-ink-2";
+  const note = run.state === "claimed" ? startingNote(stage) : null;
 
   return (
     <div className="flex flex-col gap-2.5">
@@ -148,11 +176,11 @@ export function RunBlock({ run, reply, newSession, question, waits, now, on, rea
         <div className="flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1 px-3 pt-2.5">
           <Avatar member={agent} size="sm" />
           <span className="min-w-0 truncate text-sm font-medium">{agent?.name ?? t("common.agent")}</span>
-          <StateMark shown={shown} word={stageWord(run, transcript)} />
-          <span className="min-w-0 flex-1 basis-24 truncate text-xs text-ink-3" title={title}>
+          <StateMark shown={shown} word={stage ? t(`transcript.stage.${stage}`) : undefined} />
+          <span className="min-w-0 flex-1 basis-24 truncate text-xs text-ink-2" title={title}>
             {title}
           </span>
-          <span className="flex shrink-0 items-center gap-2 text-xs text-ink-3 tnum">
+          <span className="flex shrink-0 items-center gap-2 text-xs text-ink-2 tnum">
             {run.machine_name && <span className="max-w-32 truncate max-md:hidden">{run.machine_name}</span>}
             {run.state === "requested" ? (
               <span title={exact(run.requested_at)}>
@@ -176,22 +204,10 @@ export function RunBlock({ run, reply, newSession, question, waits, now, on, rea
         </div>
 
         <div className="flex flex-col gap-2.5 pt-1 pr-3 pb-3 pl-10">
-          {(waits ||
-            run.state === "claimed" ||
-            reason ||
-            run.state === "stopped" ||
-            (shown === "awaiting" && question)) && (
+          {(waits || note || reason || run.state === "stopped" || (shown === "awaiting" && question)) && (
             <p className={notes}>
               {run.state === "requested" && waits && <Waits run={run} waits={waits} agent={agent} now={now} />}
-              {run.state === "claimed" &&
-                t(
-                  transcript.stage === "preparing"
-                    ? "transcript.preparing"
-                    : transcript.stage === "resuming"
-                      ? "transcript.resuming"
-                      : "agents.run.starting",
-                  { program, computer },
-                )}
+              {note && t(note, { program, computer })}
               {reason && (
                 <>
                   <span className="text-ink-2">{reason.why}</span>
@@ -218,7 +234,7 @@ export function RunBlock({ run, reply, newSession, question, waits, now, on, rea
               type="button"
               aria-expanded={opened}
               onClick={() => setOpened(!opened)}
-              className="-ml-1 flex w-fit items-center gap-1 rounded-sm px-1 text-xs text-ink-3 hover:bg-hover hover:text-ink max-md:min-h-9"
+              className="-ml-1 flex w-fit items-center gap-1 rounded-sm px-1 text-xs text-ink-2 hover:bg-hover hover:text-ink max-md:min-h-9"
             >
               <ChevronRight className={cx("size-3 shrink-0 transition-transform", opened && "rotate-90")} aria-hidden />
               {t(opened ? "transcript.hideWork" : "transcript.showWork")}
@@ -226,20 +242,21 @@ export function RunBlock({ run, reply, newSession, question, waits, now, on, rea
           )}
 
           {expanded && transcript.state === "loading" && transcript.items.length === 0 && !live && (
-            <p className="text-xs text-ink-3">{t("transcript.reading")}</p>
+            <p className="text-xs text-ink-2">{t("transcript.reading")}</p>
           )}
           {expanded && transcript.state === "failed" && (
-            <p className="flex flex-wrap items-center gap-2 text-xs text-ink-3">
+            <p className="flex flex-wrap items-center gap-2 text-xs text-ink-2">
               {t("transcript.readFailed", { why: transcript.error })}
               <Button size="sm" onClick={() => retryTranscript(run.id)}>
                 {t("common.tryAgain")}
               </Button>
             </p>
           )}
-          {expanded && entries.length > 0 && <Entries entries={entries} />}
+          {expanded && entries.length > 0 && <Entries entries={entries} settled={transcript.caughtUp} />}
 
-          {words?.kind === "text" && <Markdown text={words.item.body ?? ""} tight />}
-          {!replied && ended && !expanded && !words && run.summary && <Markdown text={run.summary} tight />}
+          {words?.kind === "text" && <Markdown text={words.item.body ?? ""} tight imagesAsLinks />}
+          {/* Its summary is all there is of its last words while its transcript holds none: shown, opened or not. */}
+          {!replied && ended && !last && run.summary && <Markdown text={run.summary} tight />}
 
           <RunFiles run={run} />
         </div>

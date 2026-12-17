@@ -46,6 +46,7 @@ export const transcript = {
   "transcript.untitled": "A call with no name",
   "transcript.exit": "exit {n}",
   "transcript.outputCut": "Only the end of its output is kept.",
+  "transcript.outputOf": "Output of {title}",
   "transcript.diffOf": "Changes to {path}",
   "transcript.subagent": "Subagent",
   "transcript.subagentResult": "What it found",
@@ -74,7 +75,8 @@ export const transcript = {
   "transcript.forceStopTitle": "Force stop {agent}?",
   "transcript.forceStopBody":
     "{computer} is asked to kill the program at once, without letting it finish what it is doing: changes it was in the middle of may be left half made. If the computer does not answer within 30 seconds, the server ends the run, and the program may still be running there.",
-  "transcript.forceUnreachable": "The server could not be reached, so the force stop was not sent. Try again when you are back online.",
+  "transcript.forceUnreachable":
+    "The server could not be reached, so the force stop was not sent. Try again when you are back online.",
   "transcript.forceStoppedBy": "Force stopped by {name}.",
   "transcript.stopUnconfirmed":
     "The server ended it: the computer did not answer. The program may still be running there.",
