@@ -26,6 +26,7 @@ var working = []fakeagent.Step{
 }
 
 func TestAnEndTheServerRefusesIsKeptAsideAndSaid(t *testing.T) {
+	t.Parallel()
 	// A done refused 400 is an ordinary refusal, not a stop: kept as it
 	// is. A run not found, or gone, keeps its end too, as does a 409 whose
 	// reason could not be read.
@@ -50,6 +51,7 @@ func TestAnEndTheServerRefusesIsKeptAsideAndSaid(t *testing.T) {
 // A run the server no longer knows (404) while it works is stopped, and
 // its files kept aside, not deleted: only a claim_lost lets them go.
 func TestARunNotFoundWhileItWorksIsKeptAsideNotDeleted(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", working)
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
@@ -67,6 +69,7 @@ func TestARunNotFoundWhileItWorksIsKeptAsideNotDeleted(t *testing.T) {
 
 // An end waiting when the server says the computer is gone is kept aside.
 func TestAnEndWaitingWhenTheComputerIsGoneIsKeptAside(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
 	w.srv.awayFor["end"] = true
 	run := w.srv.request(w.claim("SVA-12"))
@@ -86,6 +89,7 @@ func TestAnEndWaitingWhenTheComputerIsGoneIsKeptAside(t *testing.T) {
 }
 
 func TestStepsAnsweredStopRequestedStopTheProgramAtOnce(t *testing.T) {
+	t.Parallel()
 	step := func(what string) fakeagent.Step {
 		return fakeagent.Step{Out: `{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"description":"` + what + `"}}]}}`}
 	}
@@ -137,6 +141,7 @@ func TestAStopThatCouldNotWriteAnEndIsNoCleanStop(t *testing.T) {
 }
 
 func TestAnAcceptRefusedOnceIsSentAgainOnlyWithTheEnd(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", append([]fakeagent.Step{working[0], working[1], {SleepMS: 300}}, fixture("claude-fresh", 0, "")...))
 	w.srv.refuseHard["accept"] = 400
 	run := w.srv.request(w.claim("SVA-12"))
@@ -158,6 +163,7 @@ func TestAnAcceptRefusedOnceIsSentAgainOnlyWithTheEnd(t *testing.T) {
 
 // An accept the server refuses for good makes the run fail, never done.
 func TestAnAcceptRefusedForGoodEndsTheRunFailed(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
 	w.srv.failAs["accept"] = http.StatusBadRequest
 	run := w.srv.request(w.claim("SVA-12"))
@@ -171,6 +177,7 @@ func TestAnAcceptRefusedForGoodEndsTheRunFailed(t *testing.T) {
 // Codex's accept names its session: one it takes the task on before it
 // says its thread waits for it; never said, the run fails.
 func TestCodexsAcceptWaitsForItsSession(t *testing.T) {
+	t.Parallel()
 	const thread = "55555555-5555-4555-8555-555555555555"
 	late := []fakeagent.Step{
 		{Out: `{"type":"turn.started"}`},
@@ -209,6 +216,7 @@ func lostNotice(items []RunItem) (RunItem, int) {
 // An item the server refuses is let go of alone: its neighbors in the
 // write are sent, and a notice says one was not.
 func TestAnItemRefusedIsSaidAndItsNeighborsAreSent(t *testing.T) {
+	t.Parallel()
 	steps := []fakeagent.Step{{Out: `{"type":"system","subtype":"init","session_id":"{session}"}`}}
 	for i := range 3 {
 		steps = append(steps, fakeagent.Step{Out: fmt.Sprintf(`{"type":"assistant","message":{"content":[{"type":"text","text":"Saying %d."}]}}`, i)})
@@ -231,6 +239,7 @@ func TestAnItemRefusedIsSaidAndItsNeighborsAreSent(t *testing.T) {
 }
 
 func TestAnEndBeingSentHoldsNeitherASlotNorAFolder(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
 	w.srv.computer.Parallel = 1
 	w.srv.anyFolder = true
@@ -250,6 +259,7 @@ func TestAnEndBeingSentHoldsNeitherASlotNorAFolder(t *testing.T) {
 // The computer gone, heard while renewing the claim of a run whose end
 // waits, stops serving as it does anywhere else.
 func TestTheComputerGoneHeardWhileAnEndWaitsStopsServing(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
 	w.srv.awayFor["end"] = true
 	run := w.srv.request(w.claim("SVA-12"))
@@ -274,6 +284,7 @@ func TestTheComputerGoneHeardWhileAnEndWaitsStopsServing(t *testing.T) {
 // server hands a run out again only while it was not (a lapse of an
 // accepted run cannot happen, and the fake refuses to make one).
 func TestARunClaimedAgainIsWorkedByItsNewClaimAlone(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", []fakeagent.Step{{UntilSignal: []string{"{}"}}}, fixture("claude-fresh", 0, ""))
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
@@ -289,6 +300,7 @@ func TestARunClaimedAgainIsWorkedByItsNewClaimAlone(t *testing.T) {
 }
 
 func TestAClaimWhoseIDsAreNotIDsIsPassedOverAndNothingIsWritten(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
 	w.srv.claimID = "../../escape"
 	run := w.srv.request(w.claim("SVA-12"))
@@ -306,6 +318,7 @@ func TestAClaimWhoseIDsAreNotIDsIsPassedOverAndNothingIsWritten(t *testing.T) {
 }
 
 func TestAnEndDoneThatRacedAStopIsSentAgainStoppedAndItsTranscriptIsStillTaken(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
 	w.srv.set(func(f *fakeServer) { f.awayFor["end"], f.awayFor["items"] = true, true })
 	run := w.srv.request(w.claim("SVA-12"))
@@ -370,6 +383,7 @@ func TestAnAcceptNotWrittenDownIsNotSent(t *testing.T) {
 // Items refused in the last writes, at the run's end, are said too: the
 // server refuses the writes that hold them, and the notice comes after.
 func TestTheLastItemsRefusedAreSaidToo(t *testing.T) {
+	t.Parallel()
 	text := `{"type":"assistant","message":{"content":[{"type":"text","text":"Done."}]}}`
 	w := newWorld(t, "claude", []fakeagent.Step{working[0], {SleepMS: 200}, {Out: text}, {Out: text}, {Out: `{"type":"result","subtype":"success","is_error":false,"result":"ok"}`}})
 	w.times.items = time.Hour
@@ -396,6 +410,7 @@ func TestTheLastItemsRefusedAreSaidToo(t *testing.T) {
 }
 
 func TestATranscriptThatCannotBeSentDoesNotHoldTheEndBackAndTheClaimIsRenewedUntilTheEndIsTaken(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
 	w.srv.awayFor["items"], w.srv.awayFor["end"] = true, true
 	run := w.srv.request(w.claim("SVA-12"))
@@ -456,6 +471,7 @@ func TestEndsWaitingToBeSentHoldNoGoroutineEach(t *testing.T) {
 }
 
 func TestTheSameClaimHandedOutTwiceIsWorkedOnce(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", working, working)
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
@@ -508,6 +524,7 @@ func TestAProgramThatCannotBeWrittenDownIsLetGoOfUnrun(t *testing.T) {
 // The claims of ends waiting are renewed while a delivery hangs: the
 // renewals never wait on the deliveries.
 func TestTheClaimsOfWaitingEndsAreRenewedWhileADeliveryHangs(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
 	gate := make(chan struct{})
 	w.srv.endGate = gate
@@ -534,6 +551,7 @@ func TestTheClaimsOfWaitingEndsAreRenewedWhileADeliveryHangs(t *testing.T) {
 
 // A run that ended holds its folder no more, and its record says so.
 func TestARunThatEndedSaysItHoldsItsFolderNoMore(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
 	gate := make(chan struct{})
 	defer close(gate)
@@ -588,6 +606,7 @@ func TestStoppingTriesTheEndsWithinOneTimeInAll(t *testing.T) {
 // A runs folder that cannot be read for a while is read again soon, not
 // in an hour.
 func TestARunsFolderThatCannotBeReadIsReadAgainSoon(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("a folder's mode does not keep its owner out on Windows")
 	}
@@ -622,6 +641,7 @@ func TestARunsFolderThatCannotBeReadIsReadAgainSoon(t *testing.T) {
 // A run the server no longer takes as this claim's, said in answer to its
 // last items, sends nothing more: no other write, and not its end.
 func TestARunLostInItsLastItemsSendsNothingMore(t *testing.T) {
+	t.Parallel()
 	text := `{"type":"assistant","message":{"content":[{"type":"text","text":"Done."}]}}`
 	w := newWorld(t, "claude", []fakeagent.Step{working[0], {SleepMS: 300}, {Out: text}, {Out: `{"type":"result","subtype":"success","is_error":false,"result":"ok"}`}})
 	w.times.items = time.Hour // the words go in the last writes

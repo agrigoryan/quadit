@@ -28,6 +28,7 @@ import (
 )
 
 func TestE2EServeStopsWhenItsStandardInputEndsAsOnSIGTERM(t *testing.T) {
+	t.Parallel()
 	e := newE2E(t, []string{"SVA"}, map[string]string{"builder": "claude"})
 	e.play(working)
 	e.computer("Test Mac", "3f9c0a7d5e21b864", "SVA")
@@ -51,6 +52,7 @@ func TestE2EServeStopsWhenItsStandardInputEndsAsOnSIGTERM(t *testing.T) {
 }
 
 func TestE2EServeWithoutTheFlagNeverReadsItsStandardInput(t *testing.T) {
+	t.Parallel()
 	e := newE2E(t, []string{"SVA"}, map[string]string{"builder": "claude"})
 	e.play(steps("Added hello to the readme."))
 	e.computer("Test Mac", "3f9c0a7d5e21b864", "SVA")
@@ -86,6 +88,7 @@ func TestE2EServeWithoutTheFlagNeverReadsItsStandardInput(t *testing.T) {
 }
 
 func TestE2EServeExits3WhileAnotherServesThisComputer(t *testing.T) {
+	t.Parallel()
 	e := newE2E(t, nil, nil)
 	mac := e.computer("Test Mac", "3f9c0a7d5e21b864")
 	held, err := HoldServe(mac.dir)
@@ -100,6 +103,7 @@ func TestE2EServeExits3WhileAnotherServesThisComputer(t *testing.T) {
 }
 
 func TestE2EServeExits4OnceTheServerRemovedTheComputer(t *testing.T) {
+	t.Parallel()
 	e := newE2E(t, nil, nil)
 	mac := e.computer("Test Mac", "3f9c0a7d5e21b864")
 	config := e.settings("3f9c")
@@ -145,6 +149,7 @@ func joined(computer, name, token string) string {
 func runnerDirOf(config string) string { return filepath.Join(filepath.Dir(config), "runner") }
 
 func TestE2EJoinSetsUpAComputerMadeForItWithNoLoginAndReplacesNoOtherSetup(t *testing.T) {
+	t.Parallel()
 	e := newE2E(t, nil, nil)
 	desk, token := e.rs.computer("Desk")
 	config := e.settings("desk")
@@ -235,6 +240,7 @@ func TestE2EJoinSetsUpAComputerMadeForItWithNoLoginAndReplacesNoOtherSetup(t *te
 // standard input, serve under it, read status --json; no person's login
 // anywhere, and the computer's token in no output and no log.
 func TestE2EJoinThenServeThenStatusWithNoLoginAnywhere(t *testing.T) {
+	t.Parallel()
 	e := newE2E(t, []string{"SVA"}, map[string]string{"builder": "claude"})
 	e.play(working)
 	desk, token := e.rs.computer("Desk")
@@ -359,6 +365,7 @@ func snapshot(t *testing.T, root string) map[string]string {
 // takes nothing serve needs and writes nothing, and a runner killed hard
 // is not said to serve.
 func TestE2EStatusTakesNothingAndWritesNothingBesideServe(t *testing.T) {
+	t.Parallel()
 	e := newE2E(t, []string{"SVA"}, nil)
 	e.computer("Test Mac", "3f9c0a7d5e21b864", "SVA")
 	config := e.settings("3f9c")
@@ -467,6 +474,7 @@ func appPipe(t *testing.T) (stdin, app *os.File) {
 // what it prints then goes nowhere: the program stopped by the ladder,
 // the run's end written and delivered, the runner gone.
 func TestE2EServeStopsWholeWhenTheAppHoldingItsPipesIsKilledHard(t *testing.T) {
+	t.Parallel()
 	e := newE2E(t, []string{"SVA"}, map[string]string{"builder": "claude"})
 	e.play(working)
 	e.computer("Test Mac", "3f9c0a7d5e21b864", "SVA")
@@ -522,6 +530,7 @@ func TestE2EServeStopsWholeWhenTheAppHoldingItsPipesIsKilledHard(t *testing.T) {
 // anywhere. Removed already, it is forgotten here all the same; a server
 // not reached forgets nothing, unless asked to forget it here alone.
 func TestE2EForgetRemovesTheComputerWithItsOwnToken(t *testing.T) {
+	t.Parallel()
 	e := newE2E(t, nil, nil)
 	join := func(name string) (string, []string) {
 		t.Helper()
@@ -575,6 +584,7 @@ func TestE2EForgetRemovesTheComputerWithItsOwnToken(t *testing.T) {
 // same machine: the machine id was written down before it was sent, so
 // the computer bound to it on the server is set up here on the next try.
 func TestE2EJoinAgainAfterALostAnswerIsTheSameMachine(t *testing.T) {
+	t.Parallel()
 	e := newE2E(t, nil, nil)
 	target, err := url.Parse(e.rs.url)
 	if err != nil {

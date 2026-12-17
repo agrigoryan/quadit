@@ -18,6 +18,7 @@ func newTestTranscript() *transcript {
 }
 
 func TestEachToolsItemCarriesWhatItsKindOfWorkCallsFor(t *testing.T) {
+	t.Parallel()
 	tr := newTestTranscript()
 	exit := 2
 	long := strings.Repeat("é", maxOutputBody) + "the end"
@@ -58,6 +59,7 @@ func TestEachToolsItemCarriesWhatItsKindOfWorkCallsFor(t *testing.T) {
 }
 
 func TestEachItemIsSentAsItIsNowAndAgainOnlyWhenItChanged(t *testing.T) {
+	t.Parallel()
 	tr := newTestTranscript()
 	tr.setStage(StagePreparing)
 	tr.setStage(StageStarting)
@@ -88,6 +90,7 @@ func TestEachItemIsSentAsItIsNowAndAgainOnlyWhenItChanged(t *testing.T) {
 }
 
 func TestWhatIsHeldIsBoundedAndWhatWasLetGoOfIsSaid(t *testing.T) {
+	t.Parallel()
 	tr := newTestTranscript()
 	tr.said([]programEvent{toolBegun{ID: "keep", Call: toolCall{Tool: "Bash", Class: toolCommand, Command: "sleep"}}})
 	text := strings.Repeat("x", maxTextBody)
@@ -105,6 +108,7 @@ func TestWhatIsHeldIsBoundedAndWhatWasLetGoOfIsSaid(t *testing.T) {
 }
 
 func TestASubagentsWorkIsItsChildrenAndItsAnswerItsBody(t *testing.T) {
+	t.Parallel()
 	tr := newTestTranscript()
 	tr.said([]programEvent{
 		subagentBegun{ID: "s", Tool: "Agent", Task: "Look around"},
@@ -125,6 +129,7 @@ func TestASubagentsWorkIsItsChildrenAndItsAnswerItsBody(t *testing.T) {
 }
 
 func TestNoticesSayACompactionAndALimitNearOnce(t *testing.T) {
+	t.Parallel()
 	tr := newTestTranscript()
 	resets := time.Date(2026, 12, 17, 15, 4, 0, 0, time.Local)
 	tr.said([]programEvent{compacted{Before: 152_000, After: 31_000}, limitNear{ResetsAt: resets}, limitNear{ResetsAt: resets}, noticed{Text: "Not allowed: Bash"}})
@@ -136,6 +141,7 @@ func TestNoticesSayACompactionAndALimitNearOnce(t *testing.T) {
 }
 
 func TestACostIsToldOnlyOfAProgramBilledByItsKey(t *testing.T) {
+	t.Parallel()
 	tr := newTestTranscript()
 	tr.said([]programEvent{usageSaid{Usage: Usage{Model: "m", OutputTokens: 5, CostUSD: 0.25}}})
 	if u := tr.usageNow(); u.CostUSD != 0 || u.OutputTokens != 5 {
@@ -151,6 +157,7 @@ func TestACostIsToldOnlyOfAProgramBilledByItsKey(t *testing.T) {
 // Tools past maxOpen running at once are forgotten here: they stay as
 // the server has them, running, until the run's end ends them failed.
 func TestToolsWhoseEndsAreForgottenEndFailedWithTheRun(t *testing.T) {
+	t.Parallel()
 	tr := newTestTranscript()
 	for i := range 3 * maxOpen {
 		tr.said([]programEvent{toolBegun{ID: fmt.Sprint(i), Call: toolCall{Tool: "Bash", Class: toolCommand, Command: "sleep"}}})
@@ -174,6 +181,7 @@ func TestToolsWhoseEndsAreForgottenEndFailedWithTheRun(t *testing.T) {
 }
 
 func TestAUsageOutOfRangeIsNotTold(t *testing.T) {
+	t.Parallel()
 	tr := newTestTranscript()
 	tr.workIn("/home/p/game", true)
 	tr.said([]programEvent{usageSaid{Usage: Usage{InputTokens: -5, OutputTokens: 1 << 60, CacheReadTokens: 7, CostUSD: math.Inf(1), Turns: -1}}})
@@ -193,6 +201,7 @@ func TestAUsageOutOfRangeIsNotTold(t *testing.T) {
 }
 
 func TestWhatStillRunsAtTheEndEndsFailed(t *testing.T) {
+	t.Parallel()
 	tr := newTestTranscript()
 	tr.said([]programEvent{toolBegun{ID: "a", Call: toolCall{Tool: "Bash", Class: toolCommand, Command: "make"}}})
 	tr.endOpen()
@@ -228,6 +237,7 @@ func send(tr *transcript, refuse func(RunItem) bool, badExtras bool) (map[int]Ru
 // others, and the usage and the stage, are sent; a notice says one was
 // not, and is said once.
 func TestARefusedWriteLosesOnlyTheItemRefusedAlone(t *testing.T) {
+	t.Parallel()
 	tr := newTestTranscript()
 	tr.setStage(StageWorking)
 	for i := range 250 {
@@ -257,6 +267,7 @@ func TestARefusedWriteLosesOnlyTheItemRefusedAlone(t *testing.T) {
 // JSON, its counts are in range, and a write weighs at most what the
 // server reads.
 func TestWhatIsSentFitsTheServersBounds(t *testing.T) {
+	t.Parallel()
 	tr := newTestTranscript()
 	huge := 1 << 60
 	tr.said([]programEvent{
@@ -292,6 +303,7 @@ func TestWhatIsSentFitsTheServersBounds(t *testing.T) {
 // The ordinals the server takes end: the last is a notice that says so,
 // and nothing is kept past it.
 func TestATranscriptPastTheLastOrdinalSaysSoAndKeepsNoMore(t *testing.T) {
+	t.Parallel()
 	now := time.UnixMilli(1_800_000_000_000)
 	tr := newTranscript(maxOrdinal-1, func(s string) string { return s }, func(s string) string { return s }, func() time.Time { return now })
 	tr.said([]programEvent{textSaid{Text: "a"}, textSaid{Text: "b"}, toolBegun{ID: "c", Call: toolCall{Tool: "Bash"}}, subagentBegun{ID: "s"}, textSaid{Parent: "s", Text: "c"}})
@@ -304,6 +316,7 @@ func TestATranscriptPastTheLastOrdinalSaysSoAndKeepsNoMore(t *testing.T) {
 // An id the program begins again ends the item it named, failed; a
 // subagent of no id leaves what comes after it at the top.
 func TestARepeatedIdEndsTheItemItNamedAndAnEmptyOneParentsNothing(t *testing.T) {
+	t.Parallel()
 	tr := newTestTranscript()
 	tr.said([]programEvent{
 		toolBegun{ID: "c", Call: toolCall{Tool: "Bash", Class: toolCommand, Command: "one"}},
@@ -322,6 +335,7 @@ func TestARepeatedIdEndsTheItemItNamedAndAnEmptyOneParentsNothing(t *testing.T) 
 // running whose end is let go of, and a subagent never sent, with what
 // happened inside it; a notice let go of is not counted.
 func TestWhatIsLetGoOfIsCountedWithWhatHappenedInsideIt(t *testing.T) {
+	t.Parallel()
 	tr := newTestTranscript()
 	tr.said([]programEvent{toolBegun{ID: "c", Call: toolCall{Tool: "Bash", Class: toolCommand, Command: "make"}}})
 	w, _ := tr.take()
@@ -353,6 +367,7 @@ func TestWhatIsLetGoOfIsCountedWithWhatHappenedInsideIt(t *testing.T) {
 // How long a tool took is told only when its begin was told as it
 // happened (Codex tells both at the end).
 func TestHowLongAToolTookIsToldOnlyWhenMeasured(t *testing.T) {
+	t.Parallel()
 	at := time.UnixMilli(1_800_000_000_000)
 	tr := newTranscript(1, func(s string) string { return s }, func(s string) string { return s }, func() time.Time { return at })
 	tr.said([]programEvent{toolBegun{ID: "a", Call: toolCall{Tool: "Bash"}, Timed: true}, toolBegun{ID: "b", Call: toolCall{Tool: "shell"}}})
@@ -367,6 +382,7 @@ func TestHowLongAToolTookIsToldOnlyWhenMeasured(t *testing.T) {
 // An item's end changes no meta a write taken before still holds: the
 // sender may be encoding it.
 func TestAnItemsEndChangesNoMetaATakenWriteHolds(t *testing.T) {
+	t.Parallel()
 	tr := newTestTranscript()
 	tr.said([]programEvent{toolBegun{ID: "e", Call: toolCall{Tool: "Edit", Class: toolEdit, Path: "/home/p/game/a.go"}}})
 	w, _ := tr.take()
@@ -399,6 +415,7 @@ func diffResult(diff string) toolResult {
 // An edit's diff is kept only as far as an item carries it, its lines
 // all counted; its input is not held while it runs.
 func TestAnEditsDiffIsKeptAsFarAsSentAndItsLinesAllCounted(t *testing.T) {
+	t.Parallel()
 	big := strings.Repeat("new line\n", 1<<20)
 	d := inputDiff("Write", []byte(`{"content":`+strconv.Quote(big)+`}`))
 	var res toolResult
@@ -411,6 +428,7 @@ func TestAnEditsDiffIsKeptAsFarAsSentAndItsLinesAllCounted(t *testing.T) {
 // The run token, the computer's token and the secrets of the program's
 // environment are masked, the longest first; their escaped forms found.
 func TestTheRunsSecretsAreMaskedAndTheirEscapedFormsFound(t *testing.T) {
+	t.Parallel()
 	mask, secrets := newMask("qd_runtoken123", "qrunner_computer", []string{"A_KEY=key-0123456789", "LONG_KEY=key-0123456789-more", "PATH=/usr/bin/long/enough", "X_TOKEN=qd_runtoken123"})
 	got := mask.Replace("qd_runtoken123 qrunner_computer key-0123456789-more key-0123456789 /usr/bin/long/enough")
 	if got != "[run token] [secret] [secret] [secret] /usr/bin/long/enough" || len(secrets) != 4 || secrets[0] != "qd_runtoken123" {

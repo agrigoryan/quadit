@@ -64,6 +64,7 @@ func wantSaid(t *testing.T, said, want []string) {
 // succeeds makes no tool item; one that fails does, failed, whether its
 // result says so as an error or as success false.
 func TestTheTaskToolsMakeOnePlan(t *testing.T) {
+	t.Parallel()
 	said, tr := planOf(t, runSpec{},
 		[]string{`{"type":"assistant","message":{"content":[{"type":"text","text":"A plan."}]}}`},
 		taskCreated("1", "1", "Read the code"), taskCreated("2", "2", "Write the test"), taskCreated("3", "3", "Gone soon"), taskCreated("4", "4", "Ship it"),
@@ -95,6 +96,7 @@ func TestTheTaskToolsMakeOnePlan(t *testing.T) {
 // other, under it. A subject is masked whole before it is cut. A list
 // past maxPlan entries counts the rest.
 func TestThePlanIsTheMainThreadsMaskedAndBounded(t *testing.T) {
+	t.Parallel()
 	sub := func(line string) string {
 		return strings.Replace(line, `{"type":"assistant",`, `{"type":"assistant","parent_tool_use_id":"toolu_a",`, 1)
 	}
@@ -128,6 +130,7 @@ func TestThePlanIsTheMainThreadsMaskedAndBounded(t *testing.T) {
 // change; a run that only reads it shows no plan; TaskList's list takes
 // its place; an update of an entry not known is passed over.
 func TestAResumedSessionGoesOnWithItsList(t *testing.T) {
+	t.Parallel()
 	kept := []planTask{{ID: "1", Subject: "Read", Status: planDone}, {ID: "2", Subject: "Write", Status: planPending}}
 	said, _ := planOf(t, runSpec{Plan: kept}, taskUpdated("1", `{"taskId":"2","status":"in_progress"}`))
 	wantSaid(t, said, []string{"plan running  1 of 2 done | [x] Read / [~] Write"})
@@ -146,6 +149,7 @@ func TestAResumedSessionGoesOnWithItsList(t *testing.T) {
 // reads of the program is left out here, so only what was kept says it).
 // A new session starts from nothing.
 func TestTheRunsOfASessionShareTheirList(t *testing.T) {
+	t.Parallel()
 	second := []fakeagent.Step{}
 	for _, line := range recordedLines(t, "claude-recorded-plan-resume-2") {
 		if !strings.Contains(line, `"TaskList"`) && !strings.Contains(line, `"tasks":[`) {
@@ -201,6 +205,7 @@ func TestTheRunsOfASessionShareTheirList(t *testing.T) {
 // A plan past the body's bound ends in a line that says how many more
 // entries it has.
 func TestAPlanPastItsBoundSaysHowManyMore(t *testing.T) {
+	t.Parallel()
 	tr := newPlainTranscript()
 	tasks := make([]planTask, 2000)
 	for i := range tasks {
@@ -219,6 +224,7 @@ func TestAPlanPastItsBoundSaysHowManyMore(t *testing.T) {
 // The lists kept beside the sessions are bounded: the newest 200, and
 // maxPlansBytes of entries; the list just written always stays.
 func TestTheListsKeptAreBounded(t *testing.T) {
+	t.Parallel()
 	plans := &sessionPlans{path: filepath.Join(t.TempDir(), "plans.json")}
 	start := time.Now()
 	for i := range 210 {

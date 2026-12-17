@@ -8,6 +8,7 @@ import (
 )
 
 func TestARunsLogIsOneForAllItsAttemptsAndStopsWhenFull(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "runs")
 	first := openRunLog(dir, "r1")
 	first.Line("attempt", "1")
@@ -29,6 +30,7 @@ func TestARunsLogIsOneForAllItsAttemptsAndStopsWhenFull(t *testing.T) {
 }
 
 func TestARunWhoseLogCannotBeOpenedLogsNothing(t *testing.T) {
+	t.Parallel()
 	blocked := filepath.Join(t.TempDir(), "file")
 	_ = os.WriteFile(blocked, nil, 0o600)
 	l := openRunLog(blocked, "r1") // a file where the folder should be

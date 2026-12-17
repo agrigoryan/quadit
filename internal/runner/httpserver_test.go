@@ -55,6 +55,7 @@ func answer(status int, body string) func(w http.ResponseWriter) {
 }
 
 func TestTheHTTPServerCallsTheComputersOwnRoutes(t *testing.T) {
+	t.Parallel()
 	const base = "/api/v1/w/-/runner"
 	srv, requests := testHTTP(t, map[string]func(http.ResponseWriter){
 		"PUT " + base:                  answer(200, `{"runner":{"id":"c1","name":"Mac","parallel":3,"paused":false,"folders":[{"project_id":"p1","project_key":"SVA","label":"~/game","mode":"in_place"}]},"workspace":{"id":"w1","slug":"acme","name":"Acme"}}`),
@@ -147,6 +148,7 @@ func TestTheHTTPServerCallsTheComputersOwnRoutes(t *testing.T) {
 }
 
 func TestTheHTTPServerTellsTheComputerGoneFromNoLongerYoursFromAwayAndRefused(t *testing.T) {
+	t.Parallel()
 	const runs = "/api/v1/w/-/runner/runs/"
 	srv, _ := testHTTP(t, map[string]func(http.ResponseWriter){
 		"POST " + runs + "r1/renew":     answer(409, `{"error":{"code":"conflict","reason":"claim_lost","message":"this run is no longer this claim's; drop it"}}`),
@@ -207,6 +209,7 @@ func TestTheHTTPServerTellsTheComputerGoneFromNoLongerYoursFromAwayAndRefused(t 
 // page, nothing, an empty object, ok false, another type) is a passing
 // failure, never the server's word.
 func TestASuccessThatIsNotTheRoutesAnswerIsAPassingFailure(t *testing.T) {
+	t.Parallel()
 	const base = "/api/v1/w/-/runner"
 	bad := map[string]func(http.ResponseWriter){
 		"an HTML page": func(w http.ResponseWriter) {
@@ -271,6 +274,7 @@ func TestASuccessThatIsNotTheRoutesAnswerIsAPassingFailure(t *testing.T) {
 // computer_gone is believed only on a 401 or a 403 whose whole error
 // envelope was read.
 func TestTheComputerIsGoneOnlyByAWholeRefusalOfItsKey(t *testing.T) {
+	t.Parallel()
 	const runs = "/api/v1/w/-/runner/runs/"
 	srv, _ := testHTTP(t, map[string]func(http.ResponseWriter){
 		"POST " + runs + "r1/end": answer(409, `{"error":{"code":"conflict","reason":"computer_gone","message":"gone"}}`),
@@ -318,6 +322,7 @@ func TestEveryCallHasADeadline(t *testing.T) {
 }
 
 func TestARefusalKeepsItsStatusAndReason(t *testing.T) {
+	t.Parallel()
 	err := judge(http.StatusConflict, "409 Conflict", "stop_requested", "a stop was asked")
 	if !refusedAs(err, http.StatusConflict, "stop_requested") || refusedAs(err, http.StatusBadRequest, "invalid") || errors.Is(err, ErrNotYours) {
 		t.Fatalf("%v", err)
@@ -325,6 +330,7 @@ func TestARefusalKeepsItsStatusAndReason(t *testing.T) {
 }
 
 func TestAnAnswerLargerThanTheLimitIsRefusedNotCut(t *testing.T) {
+	t.Parallel()
 	big := `{"claim":{"run":{"id":"r1"},"pad":"` + strings.Repeat("x", maxAnswer) + `"}}`
 	srv, _ := testHTTP(t, map[string]func(http.ResponseWriter){
 		"POST /api/v1/w/-/runner/claim":       answer(200, big),

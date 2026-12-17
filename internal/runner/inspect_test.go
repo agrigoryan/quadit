@@ -10,6 +10,7 @@ import (
 )
 
 func TestClearNamesTheClaimOfARunWithSeveralAndSparesTheOthersEnd(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	run := id.New()
 	closedOne, pending := runKey{run, id.New()}, runKey{run, id.New()}
@@ -35,6 +36,7 @@ func TestClearNamesTheClaimOfARunWithSeveralAndSparesTheOthersEnd(t *testing.T) 
 }
 
 func TestForgettingNeverRemovesALockStillHeld(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	held, err := folderLock(dir, "dev:1")
 	if err != nil || tryLock(held) != nil {
@@ -61,6 +63,7 @@ func TestForgettingNeverRemovesALockStillHeld(t *testing.T) {
 }
 
 func TestStatusSaysARunWaitsForItsFolder(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	folder := LocalFolder{Project: "SVA", ProjectID: id.New(), Path: t.TempDir(), Label: "~/sva", Identity: "dev:1"}
 	k := runKey{id.New(), id.New()}
@@ -84,6 +87,7 @@ func TestStatusSaysARunWaitsForItsFolder(t *testing.T) {
 // What another host sharing this home wrote is its own: clear refuses it,
 // and forgetting leaves it.
 func TestAnotherHostsStateIsLeftAlone(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	theirs, ours := runKey{id.New(), id.New()}, runKey{id.New(), id.New()}
 	for _, k := range []runKey{theirs, ours} {

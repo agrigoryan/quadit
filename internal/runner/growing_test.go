@@ -33,6 +33,7 @@ func newPlainTranscript() *transcript {
 // never on a word alone, then ended ok by its whole under the same
 // ordinal. The other deltas (a tool's input, thinking) make nothing.
 func TestATextIsOneItemRunningAsItIsSaidThenEndedByItsWhole(t *testing.T) {
+	t.Parallel()
 	reader := claudeCode{}.Reader(runSpec{Now: time.Now})
 	tr := newPlainTranscript()
 	tr.workIn("/home/p/game", true)
@@ -88,6 +89,7 @@ func TestATextIsOneItemRunningAsItIsSaidThenEndedByItsWhole(t *testing.T) {
 // once, at its start, with what its end adds (message_delta), as the
 // result's sums then say.
 func TestATextStillSaidAtTheEndIsOKAndTheLastWords(t *testing.T) {
+	t.Parallel()
 	lines := recordedLines(t, "claude-recorded-partial-tools")
 	reader := claudeCode{}.Reader(runSpec{Now: time.Now})
 	tr := newPlainTranscript()
@@ -137,6 +139,7 @@ func TestATextStillSaidAtTheEndIsOKAndTheLastWords(t *testing.T) {
 // A text being said never shows the first letters of a secret before the
 // rest says whether it is one: held back, then masked whole.
 func TestATextBeingSaidHoldsBackWhatMayBeginASecret(t *testing.T) {
+	t.Parallel()
 	const secret = "qd_0123456789abcdef"
 	tr := newTranscript(1, func(s string) string { return strings.ReplaceAll(s, secret, "[run token]") },
 		func(s string) string { return heldBack(s, secret) }, time.Now)
@@ -165,6 +168,7 @@ func TestATextBeingSaidHoldsBackWhatMayBeginASecret(t *testing.T) {
 // A stop while a text is being said ends the run stopped, its final
 // message what came of the text, the item ended ok.
 func TestARunStoppedMidTextEndsWithWhatWasSaid(t *testing.T) {
+	t.Parallel()
 	stream := func(event string) fakeagent.Step {
 		return fakeagent.Step{Out: `{"type":"stream_event","api_message_id":"msg_1","parent_tool_use_id":null,"event":` + event + `}`}
 	}
@@ -194,6 +198,7 @@ func TestARunStoppedMidTextEndsWithWhatWasSaid(t *testing.T) {
 // may already hold what a beat would have brought, so a beat may write
 // nothing: two to four writes, each running one longer than the last.
 func TestARecordingPlayedAtItsPaceShowsItsTextGrowing(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", pacedFixture("claude-recorded-partial-tools", 0))
 	beat := make(chan time.Time)
 	w.times.itemsBeat = beat

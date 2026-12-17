@@ -20,6 +20,7 @@ import (
 )
 
 func TestAProgramThatCannotBeStoppedEndsItsRunAndKeepsItsFolderClosedAcrossRestarts(t *testing.T) {
+	t.Parallel()
 	// The program starts a child that passes SIGINT and SIGTERM over, and
 	// fails before it took the task on; the ladders have no SIGKILL.
 	w := newWorld(t, "claude", []fakeagent.Step{working[0], {Child: true, Stubborn: true}, {Exit: new(1)}},
@@ -77,6 +78,7 @@ func TestAProgramThatCannotBeStoppedEndsItsRunAndKeepsItsFolderClosedAcrossResta
 }
 
 func TestClearingARunOpensTheFolderItKeptClosed(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	st := stuckRun{Host: hostName(), Folder: "dev:1", Label: "~/game", Run: "0199dddd-0000-7000-8000-000000000001", Task: "SVA-12", PID: os.Getpid()}
 	st.Started, _ = processStart(os.Getpid()) // this very process: surely left
@@ -97,6 +99,7 @@ func TestClearingARunOpensTheFolderItKeptClosed(t *testing.T) {
 // Output closed by force (something it started held it past the drain)
 // may have hidden a tool's call: the attempt is not made again.
 func TestAnAttemptWhoseOutputWasClosedByForceIsNotMadeAgain(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", []fakeagent.Step{working[0], {Child: true}, {Exit: new(1)}},
 		fixture("claude-fresh", 0, ""))
 	w.times.drain = 100 * time.Millisecond
@@ -112,6 +115,7 @@ func TestAnAttemptWhoseOutputWasClosedByForceIsNotMadeAgain(t *testing.T) {
 // Clearing a claim opens only the folder that claim kept closed; a
 // computer with a folder kept closed is not forgotten without --force.
 func TestClearingAClaimOpensOnlyItsOwnFolder(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	run := "0199dddd-0000-7000-8000-000000000001"
 	for i, claim := range []string{"0199eeee-0000-7000-8000-000000000001", "0199eeee-0000-7000-8000-000000000002"} {
@@ -137,6 +141,7 @@ func TestClearingAClaimOpensOnlyItsOwnFolder(t *testing.T) {
 // with members left, it cannot be told to be the program's, so its run is
 // closed with their pids said, and nothing is signaled.
 func TestAGroupWhoseLeaderIsGoneIsNeverTakenForTheProgramsUnlooked(t *testing.T) {
+	t.Parallel()
 	otherBoot := map[string]string{"darwin": "darwin:1.000000", "linux": "linux:00000000-0000-0000-0000-000000000000:pid:[1]:1"}[runtime.GOOS]
 	if otherBoot == "" {
 		t.Skip("no start of another boot to write here")
@@ -189,6 +194,7 @@ func TestAGroupWhoseLeaderIsGoneIsNeverTakenForTheProgramsUnlooked(t *testing.T)
 // A stuck mark that cannot be written closes its run instead, its files
 // kept and its end not sent; when neither can be written, serving stops.
 func TestAStuckMarkNotWrittenClosesTheRunOrStopsServing(t *testing.T) {
+	t.Parallel()
 	for _, both := range []bool{false, true} {
 		t.Run(fmt.Sprint("both=", both), func(t *testing.T) {
 			barrier := filepath.Join(t.TempDir(), "go")
@@ -246,6 +252,7 @@ func TestAStuckMarkNotWrittenClosesTheRunOrStopsServing(t *testing.T) {
 // A folder this runner kept closed opens, while it serves on, once what
 // was left there is gone: its lock is let go then, not when serving ends.
 func TestAFolderKeptClosedOpensOnceWhatWasLeftIsGone(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", []fakeagent.Step{working[0], {Child: true, Stubborn: true}, {Exit: new(1)}},
 		fixture("claude-fresh", 0, ""))
 	w.times.ladders = ladders{stop: []ladderStep{{sigInterrupt, 100 * time.Millisecond}, {sigTerminate, 100 * time.Millisecond}},
