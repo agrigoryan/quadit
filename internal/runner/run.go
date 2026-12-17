@@ -221,10 +221,12 @@ func (s *serving) runClaim(ctx context.Context, r *run) {
 	stopRenewal()
 	renewing.Wait()
 	// A run in the main checkout may have merged its tasks' branches
-	// there (C8a): the server hears of their worktrees at once, not at the
-	// next sweep, so the tasks that wait on them go on.
+	// there (C8a): once its end is given to delivery, the server hears of
+	// their worktrees at once, not at the next sweep, so the tasks that
+	// wait on them go on.
 	if r.inMain && ctx.Err() == nil {
-		s.sweep(ctx, r.main.Identity)
+		s.giveEnd(key)
+		s.tellFolder(ctx, r.main.Identity)
 	}
 }
 

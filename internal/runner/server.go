@@ -220,6 +220,7 @@ type Outcome struct {
 	Pushed   *bool  `json:"pushed"`
 	Merged   *bool  `json:"merged"`
 	Decision string `json:"decision"`
+	On       string `json:"on"` // the person it waits on; older servers say none
 	Reason   string `json:"reason"`
 	// Result is whether the run that left the task open posted a result.
 	Result bool `json:"result"`

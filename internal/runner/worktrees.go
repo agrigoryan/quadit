@@ -173,12 +173,17 @@ func RemoveWorktree(ctx context.Context, dir, machine, task string, discard bool
 	} else {
 		say(discardWords(w, l, before))
 	}
-	branchKept, err := removeWorktree(ctx, env, hooks, dir, w, discard)
+	keep := !discard && branchUntilPushed(ctx, gitCall{dir: w.Repo, env: env}, l)
+	branchKept, err := removeWorktree(ctx, env, hooks, dir, w, discard, keep)
 	if err != nil {
 		return fmt.Errorf("git did not remove the worktree of %s: %s", w.Key, gitWords(err))
 	}
 	if before.ignored > 0 && !discard {
 		say(fmt.Sprintf("with the worktree of %s went %s", w.Key, ignoredWords(before.ignored, before.ignoredBytes)))
+	}
+	if keep {
+		say(fmt.Sprintf("removed the worktree of %s; %s", w.Key, untilPushedWords(w)))
+		return nil
 	}
 	if branchKept != "" {
 		say(fmt.Sprintf("removed the worktree of %s; its branch %s stays: git keeps a branch not merged into what the main checkout is on", w.Key, branchKept))
@@ -209,10 +214,10 @@ func discardWords(w worktreeRecord, l, before worktreeLook) string {
 		parts = append(parts, "its branch "+w.Branch+", which is gone already")
 	case l.unread != nil:
 		parts = append(parts, fmt.Sprintf("its branch %s at %s, whose commits beyond its base are not known (%s)", w.Branch, shortCommit(l.tree.Head), gitWords(l.unread)))
-	case l.tree.Merged && l.localAhead > 0:
+	case l.tree.Merged && l.base.ahead > 0:
 		// Its commits stay in the local base; they are on this computer
 		// only until it is pushed.
-		parts = append(parts, fmt.Sprintf("its branch %s, all of it in its base, your local %s, %s ahead of origin's and on this computer only until it is pushed", w.Branch, w.Base, plural(l.localAhead, "commit", "commits")))
+		parts = append(parts, fmt.Sprintf("its branch %s, all of it in its base, your local %s, %s ahead of origin's and on this computer only until it is pushed", w.Branch, w.Base, plural(l.base.ahead, "commit", "commits")))
 	case l.tree.Merged:
 		parts = append(parts, fmt.Sprintf("its branch %s, all of it in its base", w.Branch))
 	default:

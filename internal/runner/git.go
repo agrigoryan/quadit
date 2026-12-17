@@ -108,6 +108,12 @@ func (g gitCall) line(ctx context.Context, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
+// lineOK is line, and whether git ended well with a line to give.
+func (g gitCall) lineOK(ctx context.Context, args ...string) (string, bool) {
+	out, err := g.line(ctx, args...)
+	return out, err == nil && out != ""
+}
+
 // ok is whether git with args ended well (a question git answers by its
 // status: an ancestor, a ref that is there).
 func (g gitCall) ok(ctx context.Context, args ...string) bool {

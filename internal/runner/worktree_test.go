@@ -521,18 +521,21 @@ func TestTheLocalBaseIsReadWhenItHoldsOrigins(t *testing.T) {
 			!w.hasNotice(run, "from your local main, 1 commit ahead of origin's, at "+local[:7]) {
 			t.Fatalf("the accept: %+v, notices %q", acc, w.notices(run))
 		}
+		if p := w.startOf(t, run).Stdin; !strings.Contains(p, "on branch quadit/SVA-1-a-task, made from your local main, 1 commit ahead of origin's. Commit") {
+			t.Fatalf("the prompt says not where it was cut from:\n%s", p)
+		}
 		gitT(t, repo, "merge", "-q", "--no-edit", "quadit/SVA-1-a-task")
 		rec, err := readWorktree(w.worktree("SVA-1"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		l := lookAt(t.Context(), w.env, rec, false)
-		if !l.tree.Merged || l.localAhead != 2 || l.kept() != "" ||
+		if !l.tree.Merged || l.base.ahead != 2 || l.kept() != "" ||
 			!strings.Contains(discardWords(rec, l, l), "all of it in its base, your local main, 2 commits ahead of origin's and on this computer only until it is pushed") {
 			t.Fatalf("merged into the local main: %+v, %q", l, discardWords(rec, l, l))
 		}
 		gitT(t, repo, "push", "-q", "origin", "main")
-		if l := lookAt(t.Context(), w.env, rec, false); !l.tree.Merged || l.localAhead != 0 || strings.Contains(discardWords(rec, l, l), "local") {
+		if l := lookAt(t.Context(), w.env, rec, false); !l.tree.Merged || l.base.ahead != 0 || strings.Contains(discardWords(rec, l, l), "local") {
 			t.Fatalf("after the push: %+v", l)
 		}
 	})
@@ -558,20 +561,94 @@ func TestTheLocalBaseIsReadWhenItHoldsOrigins(t *testing.T) {
 			if err != nil || b.commit != newer || b.ahead != 0 || b.ref != "refs/remotes/origin/main" {
 				t.Fatalf("the base: %+v, %v", b, err)
 			}
-			if from, _ := baseReadFrom(t.Context(), g, b.ref); from != b.ref {
-				t.Fatalf("read from %s", from)
+			if read, err := readBase(t.Context(), g, b.ref); err != nil || read.ref != b.ref || read.commit != newer {
+				t.Fatalf("read %+v, %v", read, err)
 			}
-			tree, err := readTree(t.Context(), g, "topic", b.ref, false)
+			tree, _, err := readTree(t.Context(), g, "topic", b.ref, false)
 			if err != nil || tree.Merged != (local == "behind") || tree.Behind != 1 {
 				t.Fatalf("topic, merged into the local main alone: %+v, %v", tree, err)
 			}
 			gitT(t, repo, "merge", "-q", "--no-edit", "refs/remotes/origin/main")
 			gitT(t, repo, "push", "-q", "origin", "main")
-			if tree, err := readTree(t.Context(), g, "topic", b.ref, false); err != nil || !tree.Merged {
+			if tree, _, err := readTree(t.Context(), g, "topic", b.ref, false); err != nil || !tree.Merged {
 				t.Fatalf("after the push: %+v, %v", tree, err)
 			}
 		})
 	}
+}
+
+// W10: a branch merged into the local base alone, ahead of origin's, is
+// kept when its worktree goes, until origin holds it: the sweep and a
+// removal by hand keep it and say why, and the sweep after a push
+// deletes it. With no remote nothing is kept.
+func TestABranchMergedIntoTheLocalBaseAloneIsKeptUntilPushed(t *testing.T) {
+	t.Parallel()
+	merged := func(t *testing.T, remote bool) (*world, string, worktreeRecord) {
+		w, repo := worktreeWorld(t, remote)
+		w.play(fresh(commitOf("one")))
+		w.serve()
+		w.srv.waitEnd(t, w.srv.request(w.claim("SVA-1")))
+		if err := w.stop(); err != nil {
+			t.Fatal(err)
+		}
+		rec, err := readWorktree(w.worktree("SVA-1"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		gitT(t, repo, "merge", "-q", "--no-edit", "--no-overwrite-ignore", "refs/heads/quadit/SVA-1-a-task")
+		w.srv.set(func(f *fakeServer) { f.closed["t-SVA-1"] = true })
+		return w, repo, rec
+	}
+	branch := func(repo string) bool {
+		return strings.Contains(gitT(t, repo, "branch", "--format=%(refname:short)"), "quadit/SVA-1-a-task")
+	}
+	t.Run("the sweep", func(t *testing.T) {
+		t.Parallel()
+		w, repo, _ := merged(t, true)
+		w.serve() // the sweep at the start
+		w.srv.waitWithin(t, longWait, "the removal told", func(f *fakeServer) bool { return len(f.sweeps) == 2 })
+		if err := w.stop(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(w.worktree("SVA-1")); !errors.Is(err, os.ErrNotExist) || !branch(repo) ||
+			!strings.Contains(w.out.String(), "its branch quadit/SVA-1-a-task stays until main is pushed: it is merged into your local main alone") {
+			t.Fatalf("the worktree %v, the branch there %v:%s", err, branch(repo), w.said())
+		}
+		gitT(t, repo, "push", "-q", "origin", "main")
+		w.serve()
+		eventually(t, "the branch deleted once origin holds it", func() bool {
+			_, err := os.Stat(branchesKeptFile(w.dir))
+			return !branch(repo) && errors.Is(err, os.ErrNotExist)
+		})
+		if !strings.Contains(w.out.String(), "the branch quadit/SVA-1-a-task went: origin holds it now") {
+			t.Fatalf("not said:%s", w.said())
+		}
+	})
+	t.Run("by hand", func(t *testing.T) {
+		t.Parallel()
+		w, repo, rec := merged(t, true)
+		var said []string
+		if err := RemoveWorktree(t.Context(), w.dir, rec.Machine, "SVA-1", false, func(s string) { said = append(said, s) }); err != nil {
+			t.Fatal(err)
+		}
+		if !branch(repo) || !slices.ContainsFunc(said, func(s string) bool {
+			return strings.Contains(s, "its branch quadit/SVA-1-a-task stays until main is pushed")
+		}) {
+			t.Fatalf("the branch there %v, said %q", branch(repo), said)
+		}
+		if kept := readList[keptBranch](branchesKeptFile(w.dir)); len(kept) != 1 || kept[0].Branch != "quadit/SVA-1-a-task" {
+			t.Fatalf("kept %+v", kept)
+		}
+	})
+	t.Run("no remote", func(t *testing.T) {
+		t.Parallel()
+		w, repo, _ := merged(t, false)
+		w.serve()
+		w.srv.waitWithin(t, longWait, "the removal told", func(f *fakeServer) bool { return len(f.sweeps) == 2 })
+		if _, err := os.Stat(branchesKeptFile(w.dir)); branch(repo) || !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("the branch there %v, kept %v:%s", branch(repo), err, w.said())
+		}
+	})
 }
 
 // The sweep tells each worktree with what keeps it, and removes those of

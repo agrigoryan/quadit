@@ -50,7 +50,7 @@ func TestAChatWorksInTheMainCheckoutBesideAWorktreeRun(t *testing.T) {
 		t.Fatalf("a worktree for the chat: %v, notices %q", err, w.notices(chat))
 	}
 	p := w.startOf(t, chat).Stdin
-	for _, words := range []string{"for the chat SVA-30 with @bea about project SVA", "is in the main checkout of the repository, the person's own", "merging your tasks' branches into main once @bea approved it",
+	for _, words := range []string{"for the chat SVA-30 with @bea about project SVA", "is in the main checkout of the repository, the person's own", "merging your tasks' branches into main, each with `git merge --no-edit --no-overwrite-ignore refs/heads/BRANCH`",
 		"SVA-1  @builder  working  quadit/SVA-1-a-task  \"A task\" (from this chat)", "How you plan:"} {
 		if !strings.Contains(p, words) {
 			t.Fatalf("the chat's prompt has no %q:\n%s", words, p)
@@ -59,16 +59,22 @@ func TestAChatWorksInTheMainCheckoutBesideAWorktreeRun(t *testing.T) {
 }
 
 // C8a: a chat that merged a task's branch in the main checkout has the
-// server told the worktree merged as its run ends, not at the next sweep
-// (an hour away here).
+// server told the worktree merged as its run ends, once its end is told,
+// not at the next sweep (an hour away here); told only, nothing removed.
 func TestAChatsMergeInTheMainCheckoutIsToldAsItsRunEnds(t *testing.T) {
 	t.Parallel()
 	w, _ := worktreeWorld(t, false)
-	w.play(fresh(commitOf("one")), fresh(fakeagent.Step{Git: []string{"merge", "-q", "--no-edit", "quadit/SVA-1-a-task"}}))
+	w.play(fresh(commitOf("one")), fresh(fakeagent.Step{Git: []string{"merge", "-q", "--no-edit", "--no-overwrite-ignore", "refs/heads/quadit/SVA-1-a-task"}}))
 	task := w.srv.request(w.claim("SVA-1"))
 	w.serve()
 	if end := w.srv.waitEnd(t, task); end.State != StateDone || end.Tree == nil || end.Tree.Merged || end.Tree.Ahead != 1 {
 		t.Fatalf("the task's end: %+v", end)
+	}
+	// Closed meanwhile, and a removal by hand not told yet: the look after
+	// the chat tells, and leaves both to the clock's sweep.
+	w.srv.set(func(f *fakeServer) { f.closed["t-SVA-1"] = true })
+	if err := addRemoved(t.Context(), w.dir, []string{"t-SVA-9"}); err != nil {
+		t.Fatal(err)
 	}
 	chat := w.srv.request(w.chat("SVA-30"))
 	if end := w.srv.waitEnd(t, chat); end.State != StateDone {
@@ -84,8 +90,21 @@ func TestAChatsMergeInTheMainCheckoutIsToldAsItsRunEnds(t *testing.T) {
 		}
 		return false
 	})
-	if _, err := os.Stat(w.worktree("SVA-1")); err != nil {
-		t.Fatalf("the worktree of an open task: %v", err)
+	var calls []string
+	var sweeps []WorktreesReport
+	w.srv.set(func(f *fakeServer) { calls, sweeps = slices.Clone(f.calls), slices.Clone(f.sweeps) })
+	// The chat's end is told before the folder is looked at: a look that
+	// takes long never costs the run its end.
+	if end, look := slices.Index(calls, "end "+chat), slices.Index(calls, "worktrees"); end < 0 || look < end {
+		t.Fatalf("the calls: %q", calls)
+	}
+	for _, report := range sweeps {
+		if len(report.Removed) != 0 {
+			t.Fatalf("a removal told after the chat: %+v", report)
+		}
+	}
+	if _, err := os.Stat(w.worktree("SVA-1")); err != nil || !slices.Equal(readRemoved(w.dir), []string{"t-SVA-9"}) {
+		t.Fatalf("the worktree of a task closed: %v; the removals not told %q", err, readRemoved(w.dir))
 	}
 }
 

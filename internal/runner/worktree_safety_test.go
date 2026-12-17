@@ -112,7 +112,7 @@ func TestAWorktreeThatCannotBeLookedAtIsNotGone(t *testing.T) {
 	if l := lookAt(t.Context(), w.env, rec, false); l.gone || l.unread == nil || l.kept() == "" {
 		t.Fatalf("the look: gone %v, unread %v, kept %q", l.gone, l.unread, l.kept())
 	}
-	if _, err := removeWorktree(t.Context(), w.env, "", w.dir, rec, true); err == nil || !strings.Contains(err.Error(), "cannot be looked at") {
+	if _, err := removeWorktree(t.Context(), w.env, "", w.dir, rec, true, false); err == nil || !strings.Contains(err.Error(), "cannot be looked at") {
 		t.Fatalf("removed: %v", err)
 	}
 }

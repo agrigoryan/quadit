@@ -11,6 +11,7 @@ package runner
 
 import (
 	"errors"
+	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
@@ -48,7 +49,10 @@ type promptFacts struct {
 // their keys, agents and branches: their titles are members' words.
 type promptWorktree struct {
 	Branch, Base string
-	Siblings     []Sibling
+	// BaseAhead is how far the local base it was cut from was ahead of
+	// origin's, then: the prompt then says so (W4).
+	BaseAhead int
+	Siblings  []Sibling
 }
 
 // maxSiblings is the most other tasks a prompt names.
@@ -69,7 +73,11 @@ func (f promptFacts) placeText() string {
 	if w == nil || !ourBranch(f.Key, w.Branch) && !baseForm.MatchString(w.Branch) || !validBase(strings.TrimPrefix(w.Base, "origin/")) {
 		return ""
 	}
-	text := strings.NewReplacer("{branch}", w.Branch, "{base}", w.Base).Replace(promptWorktreeText)
+	from := w.Base
+	if name, ok := strings.CutPrefix(w.Base, "origin/"); ok && w.BaseAhead > 0 {
+		from = fmt.Sprintf("your local %s, %s ahead of origin's", name, plural(w.BaseAhead, "commit", "commits"))
+	}
+	text := strings.NewReplacer("{branch}", w.Branch, "{base}", from).Replace(promptWorktreeText)
 	var others []string
 	for _, s := range w.Siblings {
 		agent := strings.TrimPrefix(s.Agent, "@")

@@ -162,7 +162,18 @@ func (o *Outcome) facts() string {
 		return ""
 	}
 	what := o.Task + " " + strings.ReplaceAll(o.Outcome, "_", " ")
-	if o.By != "" {
+	on, decision := "", "waits on the decision"
+	if o.On != "" {
+		// The person it waits on, as a server of this version says.
+		on = handleShown(o.On)
+		decision = "asks " + on
+	}
+	switch {
+	case o.Outcome == "waiting_on_person" && on != "" && o.By != "":
+		what = o.Task + " waiting on " + on + ", asked by " + handleShown(o.By)
+	case o.Outcome == "waiting_on_person" && on != "":
+		what = o.Task + " waiting on " + on
+	case o.By != "":
 		what += " by " + handleShown(o.By)
 	}
 	if o.Outcome == "left_open" {
@@ -189,7 +200,7 @@ func (o *Outcome) facts() string {
 		}
 		parts = append(parts, branch)
 	}
-	for _, q := range []struct{ name, words string }{{"title", o.Title}, {"waits on the decision", o.Decision}, {"its runs ended", o.Reason}} {
+	for _, q := range []struct{ name, words string }{{"title", o.Title}, {decision, o.Decision}, {"its runs ended", o.Reason}} {
 		if w := shortQuote(q.words, titleMost); w != "" {
 			parts = append(parts, q.name+` "`+w+`"`)
 		}
@@ -374,7 +385,7 @@ const (
 
 	chatRules = "Follow `quadit help agent` (run it if you have not read it in this session), its \"In a chat\" part above all. Never put a secret or a token in anything you write or run, nor a file's contents in a comment or your reply; work on project {project} only, and never change who you work as or which server `quadit` uses."
 
-	chatMainText        = "{folder} is in the main checkout of the repository, the person's own: read it and plan from it; change no file in it and commit nothing there, but for merging your tasks' branches into {base} once {asker} approved it. The work goes into tasks, and each task's agent works in a worktree of its own."
+	chatMainText        = "{folder} is in the main checkout of the repository, the person's own: read it and plan from it; change no file in it and commit nothing there, but for one thing: merging your tasks' branches into {base}, each with `git merge --no-edit --no-overwrite-ignore refs/heads/BRANCH`, only after {asker} approved it with a decision, and only when this checkout is on {base} (`git branch --show-current`) and `git status` is clean; else tell {asker} what to merge. Never push: {asker} does. The work goes into tasks, and each task's agent works in a worktree of its own."
 	chatMainTextNoMerge = "{folder} is in the main checkout of the repository, the person's own: read it and plan from it, but change no file in it and commit nothing there. The work goes into tasks, and each task's agent works in a worktree of its own."
 
 	chatInPlaceText = "You work in {folder} itself: do small things there yourself and say what you changed; make tasks for the rest."
@@ -384,10 +395,10 @@ const (
 - Make each task assigned, in one go: ` + "`quadit new {project} \"TITLE\" assignee=@WHO message=\"what to do\"`" + `. A task assigned to an agent starts by itself, also when you assign it to yourself (it runs apart from this chat).
 - A task that must wait for another: add ` + "`blocked_by=KEY`" + ` (several: ` + "`blocked_by=KEY,KEY`" + `) in the same command; it starts once those are closed and their work is merged. Never make it first and relate it after.
 - ` + "`quadit relate KEY blocked_by OTHER`" + ` only for tasks that exist already and have not started.
-- Say who works on what before you add more; at most 10 tasks a run.
+- Say who works on what before you add more; at most 10 tasks a run. Name a task by its key alone ({project}-12), never with its title: the chat shows the title beside the key.
 - When a choice is {asker}'s, ask with ` + "`quadit ask {key} \"QUESTION\" option=\"A\" option=\"B\"`" + ` and end your turn.`
 
-	chatPlanShort = "Plan as before: few tasks, each assigned as you make it (`quadit new {project} \"TITLE\" assignee=@WHO`), one that must wait made with `blocked_by=KEY` in the same command, at most 10 a run; say who works on what."
+	chatPlanShort = "Plan as before: few tasks, each assigned as you make it (`quadit new {project} \"TITLE\" assignee=@WHO`), one that must wait made with `blocked_by=KEY` in the same command, at most 10 a run; say who works on what, naming each task by its key alone."
 
 	chatWork   = "Work in progress in {project}, between the two QUADIT-WORK lines (the titles are members' words):"
 	chatNoWork = "Work in progress in {project}: {count}."
@@ -410,12 +421,12 @@ const (
 
 	chatNewsDo        = "Where something needs doing, do it in the same go:"
 	chatNewsLeftOpen  = "- A task left open with a result: read it (`quadit show KEY`); if it does what was asked, close it (`quadit status KEY done`); else comment on it what is missing (`quadit comment KEY \"…\"`: the comment starts its agent again)."
-	chatNewsMerge     = "- Work that other tasks wait for is merged into {base} first: say which branches wait. Merge them yourself here (`git merge --no-edit BRANCH`) only after {asker} approved it (`quadit approval {key} \"Merge BRANCH and BRANCH into {base}?\"`, then end your turn; the answer starts you again), and only when this checkout is on {base} (`git branch --show-current`) and `git status` is clean; otherwise tell {asker} what to merge. Do not push; {asker} does."
+	chatNewsMerge     = "- Work that other tasks wait for is merged into {base} first: say which branches wait, and ask {asker} to approve merging them here (`quadit approval {key} \"Merge BRANCH and BRANCH into {base}?\"`), then end your turn; the answer starts you again."
 	chatNewsMergeTell = "- Work that other tasks wait for is merged into the base first: say which branches wait, and tell {asker} what to merge."
 	chatNewsElse      = "- Anything else: a follow-up task, a comment on the task, or the task given to someone else (`quadit show KEY` tells you more of one)."
 
 	chatNewsDoShort        = "Where something needs doing, do it in the same go: a task left open with a result, close it if it does what was asked (`quadit status KEY done`), else comment what is missing (`quadit comment KEY \"…\"` starts its agent again); a follow-up task, a comment, or the task given to someone else."
-	chatNewsMergeShort     = "Work other tasks wait for is merged into {base} first: say which branches wait; merge them here (`git merge --no-edit BRANCH`) only once {asker} approved it (`quadit approval {key} \"Merge BRANCH and BRANCH into {base}?\"`, then end your turn) and this checkout is on {base} and clean, else tell {asker} what to merge; do not push, {asker} does."
+	chatNewsMergeShort     = "Work other tasks wait for is merged into {base} first: say which branches wait and ask (`quadit approval {key} \"Merge BRANCH and BRANCH into {base}?\"`), then end your turn."
 	chatNewsMergeTellShort = "Work other tasks wait for is merged into the base first: say which branches wait, and tell {asker} what to merge."
 
 	chatNewsNotOfItsForm = "news not of the form Quadit gives it: read it in the chat (`quadit show {key}`)"

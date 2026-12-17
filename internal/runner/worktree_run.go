@@ -251,8 +251,8 @@ func (r *run) findOrMake(ctx context.Context) (worktreeRecord, bool, error) {
 		if err != nil {
 			return rec, false, err
 		}
-		if mb, err := g.line(ctx, "merge-base", b.commit, "refs/heads/"+branch); err == nil {
-			b.commit = mb
+		if mb, err := g.line(ctx, "merge-base", b.commit, "refs/heads/"+branch); err == nil && mb != b.commit {
+			b.commit, b.ahead = mb, 0 // an earlier commit: how it stood to origin's is not known
 		}
 		rec = r.newWorktreeRecord(branch, b)
 		if err := writeJSONFile(recordOf(path), rec); err != nil {
@@ -286,10 +286,10 @@ func (r *run) findOrMake(ctx context.Context) (worktreeRecord, bool, error) {
 	switch {
 	case have && fromBranch:
 	case have:
-		rec.Base, rec.BaseRef, rec.BaseCommit = b.name, b.ref, b.commit
+		rec.Base, rec.BaseRef, rec.BaseCommit, rec.BaseAhead = b.name, b.ref, b.commit, b.ahead
 	case fromBranch:
-		if mb, err := g.line(ctx, "merge-base", b.commit, "refs/heads/"+branch); err == nil {
-			b.commit = mb
+		if mb, err := g.line(ctx, "merge-base", b.commit, "refs/heads/"+branch); err == nil && mb != b.commit {
+			b.commit, b.ahead = mb, 0 // an earlier commit: how it stood to origin's is not known
 		}
 		rec = r.newWorktreeRecord(branch, b)
 	default:
@@ -325,6 +325,9 @@ func (r *run) findOrMake(ctx context.Context) (worktreeRecord, bool, error) {
 		return rec, false, err
 	}
 	from := baseWords(b)
+	if b.ahead > 0 {
+		from += "," // from your local main, 1 commit ahead of origin's, at abc1234
+	}
 	switch {
 	case have && fromBranch:
 		r.transcript.notice(fmt.Sprintf("Its worktree was gone: made it again on %s, which keeps its commits", branch))
@@ -397,7 +400,7 @@ func (r *run) baseOfMain(ctx context.Context) string {
 // ahead of it, or main.
 func baseWords(b base) string {
 	if b.ahead > 0 {
-		return fmt.Sprintf("your local %s, %s ahead of origin's,", b.name, plural(b.ahead, "commit", "commits"))
+		return fmt.Sprintf("your local %s, %s ahead of origin's", b.name, plural(b.ahead, "commit", "commits"))
 	}
 	if remote, ok := strings.CutPrefix(b.ref, "refs/remotes/"); ok {
 		return remote
@@ -409,7 +412,7 @@ func baseWords(b base) string {
 func (r *run) newWorktreeRecord(branch string, b base) worktreeRecord {
 	c := r.c
 	return worktreeRecord{Format: worktreeFormat, Machine: r.setup.MachineID, ProjectID: c.Task.ProjectID, Project: c.Task.ProjectKey, Task: c.Task.ID, Key: c.Task.Key,
-		Branch: branch, Base: b.name, BaseRef: b.ref, BaseCommit: b.commit, Path: r.wtPath, Repo: r.main.Repo, Sub: r.main.Sub, Folder: r.main.Identity,
+		Branch: branch, Base: b.name, BaseRef: b.ref, BaseCommit: b.commit, BaseAhead: b.ahead, Path: r.wtPath, Repo: r.main.Repo, Sub: r.main.Sub, Folder: r.main.Identity,
 		Label: homeLabel(r.s.home, r.wtPath), Slot: freeSlot(r.s.cfg.Dir, r.main.Identity, r.wtPath), Made: r.s.clock.Now().UTC().Format(time.RFC3339)}
 }
 
@@ -629,7 +632,7 @@ func (r *run) promptPlace() *promptWorktree {
 	if r.wt == nil {
 		return nil
 	}
-	return &promptWorktree{Branch: r.wt.Branch, Base: baseWords(base{name: r.wt.Base, ref: r.wt.BaseRef}), Siblings: r.c.Place.Siblings}
+	return &promptWorktree{Branch: r.wt.Branch, Base: baseWords(base{name: r.wt.Base, ref: r.wt.BaseRef}), BaseAhead: r.wt.BaseAhead, Siblings: r.c.Place.Siblings}
 }
 
 // promptChat is what the prompt says of a chat; nil for a task.
@@ -662,7 +665,7 @@ func (r *run) tree(ctx context.Context) *Tree {
 	if wt == nil {
 		return nil
 	}
-	t, err := readTree(ctx, gitCall{dir: wt.Path, env: r.s.env}, wt.Branch, wt.BaseRef, true)
+	t, _, err := readTree(ctx, gitCall{dir: wt.Path, env: r.s.env}, wt.Branch, wt.BaseRef, true)
 	if err != nil {
 		r.log.Line("end", "its worktree could not be read: "+err.Error())
 		return nil
