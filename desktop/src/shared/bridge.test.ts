@@ -195,6 +195,26 @@ describe("computerRequestOf", () => {
       workspace: W,
       project_id: C,
     });
+    expect(
+      computerRequestOf({ kind: "pickFolder", workspace: W, project: "SVA", mode: "worktree", base: "release/2.0" }),
+    ).toEqual({ kind: "pickFolder", workspace: W, project: "SVA", mode: "worktree", base: "release/2.0" });
+    expect(computerRequestOf({ kind: "setMode", workspace: W, project_id: C, mode: "in_place" })).toEqual({
+      kind: "setMode",
+      workspace: W,
+      project_id: C,
+      mode: "in_place",
+    });
+    expect(computerRequestOf({ kind: "removeWorktree", workspace: W, task: "SVA-12" })).toEqual({
+      kind: "removeWorktree",
+      workspace: W,
+      task: "SVA-12",
+    });
+    expect(computerRequestOf({ kind: "removeWorktree", workspace: W, task: "SVA-12", discard: true })).toEqual({
+      kind: "removeWorktree",
+      workspace: W,
+      task: "SVA-12",
+      discard: true,
+    });
     // A slug may start with a dash, as the server allows: the quadit command gets it as one argument.
     expect(computerRequestOf({ ...setUp, slug: "-a" })).toMatchObject({ slug: "-a" });
   });
@@ -216,6 +236,21 @@ describe("computerRequestOf", () => {
       { kind: "pickFolder", workspace: W, project: "" },
       { kind: "pickFolder", workspace: W, project: "sva" },
       { kind: "removeFolder", workspace: W, project_id: "-p" },
+      { kind: "pickFolder", workspace: W, project: "SVA", mode: "bare" },
+      { kind: "pickFolder", workspace: W, project: "SVA", base: "--upload-pack=x" },
+      { kind: "pickFolder", workspace: W, project: "SVA", base: "-main" },
+      { kind: "pickFolder", workspace: W, project: "SVA", base: "a..b" },
+      { kind: "pickFolder", workspace: W, project: "SVA", base: "main\n--force" },
+      { kind: "pickFolder", workspace: W, project: "SVA", base: "x".repeat(201) },
+      { kind: "pickFolder", workspace: W, project: "SVA", mode: "in_place", base: "main" }, // a base is a worktree's
+      { kind: "setMode", workspace: W, project_id: C },
+      { kind: "setMode", workspace: W, project_id: "SVA", mode: "worktree" },
+      { kind: "setMode", workspace: W, project_id: C, mode: "in_place", base: "main" },
+      { kind: "removeWorktree", workspace: W, task: "--discard" },
+      { kind: "removeWorktree", workspace: W, task: "sva-12" },
+      { kind: "removeWorktree", workspace: W, task: "SVA-12 --discard" },
+      { kind: "removeWorktree", workspace: W, task: "SVA" },
+      { kind: "removeWorktree", workspace: W, task: "SVA-12", discard: "yes" },
       { ...setUp, slug: "Acme" },
       { ...setUp, slug: "a" },
       { ...setUp, slug: "acme\n--force" },

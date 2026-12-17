@@ -40,9 +40,14 @@
 //     computer id: setupKey, runner.ts), once its join worked; forgetting
 //     the setup, or removing its server from the app, takes it back.
 //   - Each folder is chosen in the system's folder dialog, never named by
-//     the page; the quadit command holds it to its rules. Its refusal is
-//     the one sentence of the command's own a page is given (its tokens
-//     blanked), and only a page of the workspace the computer is set up for.
+//     the page; the quadit command holds it to its rules. A page names only
+//     a folder's mode and base, and a task's worktree to remove by the
+//     task's key, each held to its form (shared/bridge.ts); a folder whose
+//     mode changes is the one the command already has. Its refusal of a
+//     folder or of a worktree's removal, and what such a removal would
+//     lose, are the only sentences of the command's own a page is given
+//     (its tokens blanked), and only a page of the workspace the computer
+//     is set up for.
 //   - A page is told the computer in a shape made for it (ComputerView):
 //     labels, states, counts, fixed reasons (ComputerFailure,
 //     ComputerTrouble). No local path, log line or other text of the
@@ -69,7 +74,7 @@ export interface Question {
 }
 
 export interface ComputerParts<Page> {
-  cli: Pick<RunnerCli, "available" | "status" | "add" | "remove">;
+  cli: Pick<RunnerCli, "available" | "status" | "add" | "remove" | "removeWorktree">;
   runner: Pick<Runner, "view" | "setUp" | "forget" | "turnOn" | "turnOff" | "noteStatus">;
   /** Where the workspaces allowed to run agents here are remembered. */
   settings: Pick<Settings, "get" | "change">;
@@ -196,7 +201,7 @@ export class Computer<Page> {
         const folder = await this.parts.pickFolder(page, request.project);
         if (folder === null) break;
         if (!this.parts.stillHere(page)) return failed("refused");
-        const done = await cli.add(meant, request.project, folder);
+        const done = await cli.add(meant, request.project, folder, { mode: request.mode, base: request.base });
         if (done.ok) break;
         if (done.code !== 1) return failed("failed");
         if (!(await this.stillMeant(meant))) return failed("not_this_setup");
@@ -207,6 +212,26 @@ export class Computer<Page> {
         const done = await cli.remove(meant, request.project_id);
         if (!done.ok) return failed((await this.stillMeant(meant)) ? "failed" : "not_this_setup");
         break;
+      }
+      case "setMode": {
+        // The folder it has, as the quadit command said it a moment ago: tied again as it is, in the mode asked.
+        const folder = detail.folders.find((f) => f.project_id === request.project_id);
+        if (!folder) return failed("failed");
+        const done = await cli.add(meant, folder.project, folder.path, { mode: request.mode, base: request.base });
+        if (done.ok) break;
+        if (done.code !== 1) return failed("failed");
+        if (!(await this.stillMeant(meant))) return failed("not_this_setup");
+        return failed("folder", done.words);
+      }
+      case "removeWorktree": {
+        const done = await cli.removeWorktree(meant, request.task, { discard: request.discard === true });
+        if (done.ok) break;
+        if (done.code !== 1) return failed("failed");
+        if (!(await this.stillMeant(meant))) return failed("not_this_setup");
+        // The command's own words: what removing it all the same loses, or why it was not removed.
+        return done.words.startsWith(HOLDS)
+          ? failed("worktree_holds", lostWords(done.words))
+          : failed("worktree", done.words);
       }
       case "turnOn": {
         const key = setupKey(detail.setup);
@@ -391,6 +416,20 @@ export function viewOf(detail: ComputerDetail): ComputerView {
       why === "stuck" || why === "cannot_tell" || why === "busy" ? [{ folder, task, why }] : [],
     ),
   };
+}
+
+/**
+ * How `quadit runner worktree remove` begins its refusal of a worktree that
+ * holds work found nowhere else (internal/runner, ErrWorktreeHolds): it
+ * has no exit code of its own.
+ */
+const HOLDS = "it holds what exists nowhere else: ";
+
+/** What such a refusal says is lost, without its first words and the command it suggests (the page offers it as a button). */
+export function lostWords(words: string): string {
+  const said = words.slice(HOLDS.length);
+  const suggested = said.indexOf(" quadit runner worktree remove ");
+  return (suggested >= 0 ? said.slice(0, suggested) : said).trim();
 }
 
 /** What every question says of what it allows. */

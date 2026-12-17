@@ -158,6 +158,9 @@ export type ComputerStatus =
  * the page what needs the person's sign-in (making the computer on the
  * server, pausing it).
  */
+/** How a folder of this computer works: each task in a worktree of its own, or in the folder itself. */
+export type FolderMode = "worktree" | "in_place";
+
 export type ComputerRequest =
   /**
    * With `probe`, the agent programs are looked at now, which can take a
@@ -179,8 +182,22 @@ export type ComputerRequest =
       name: string;
       token: string;
     }
-  | { kind: "pickFolder"; workspace: string; project: string }
+  /**
+   * Ties a folder chosen in the system's dialog to the project `project`
+   * (its key): with `mode`, worktree or in place (absent: the quadit command
+   * decides by the folder), and with `base`, the branch each task's worktree
+   * is made from (absent: origin's default branch).
+   */
+  | { kind: "pickFolder"; workspace: string; project: string; mode?: FolderMode; base?: string }
   | { kind: "removeFolder"; workspace: string; project_id: string }
+  /** Ties the folder the project (its id) has here again, in `mode` (and from `base`): its sessions do not resume across modes. */
+  | { kind: "setMode"; workspace: string; project_id: string; mode: FolderMode; base?: string }
+  /**
+   * Removes the worktree of the task `task` (its key) here; refused when it
+   * holds work found nowhere else (worktree_holds, with what would be lost),
+   * unless `discard`.
+   */
+  | { kind: "removeWorktree"; workspace: string; task: string; discard?: boolean }
   | { kind: "turnOn"; workspace: string }
   | { kind: "turnOff"; workspace: string }
   /** Removes this computer from its server and from here; with `local`, from here only (the server cannot be reached). */
@@ -201,6 +218,12 @@ export type ComputerRequest =
  *   - folder: the quadit command refused the chosen folder, and `words`
  *     say why in its own sentence (its tokens blanked);
  *   - old_removed: the setup it had was removed, and the new one failed;
+ *   - worktree: the quadit command did not remove a task's worktree, and
+ *     `words` say why in its own sentence (a run works in it, it is not as
+ *     Quadit made it);
+ *   - worktree_holds: it did not, because the worktree holds work found
+ *     nowhere else, and `words` say what, as the command said it: what
+ *     removing it all the same (`discard`) loses;
  *   - failed: anything else; the runner's log says more (Show log).
  */
 export type ComputerFailure =
@@ -212,6 +235,8 @@ export type ComputerFailure =
   | "not_this_setup"
   | "folder"
   | "old_removed"
+  | "worktree"
+  | "worktree_holds"
   | "failed";
 
 /**
@@ -482,7 +507,27 @@ export const COMPUTER_FIELDS = {
   project: /^[A-Z][A-Z0-9]{1,9}$/,
   /** A computer's token, as the server makes it (auth.NewAPIToken). */
   token: /^qd_[A-Za-z0-9_-]{8}_[A-Za-z0-9_-]{40}$/,
+  /** A task's key: its project's key, a dash, its number. */
+  task: /^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$/,
+  /**
+   * A base branch: at most 200 of letters, digits and . _ / -, starting
+   * with a letter or digit; none of git's forbidden runs (.., //, a
+   * part that starts with a dot or ends with .lock, a trailing / or .).
+   * The server holds it to all of git's rules besides.
+   */
+  base: /^(?!.*(?:\.\.|\/\/|\/\.|\.lock(?:\/|$)|[/.]$))[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/,
 } as const;
+
+/** A folder's mode, exactly. */
+function modeOf(raw: unknown): FolderMode {
+  if (raw !== "worktree" && raw !== "in_place") throw refused;
+  return raw;
+}
+
+/** A field that may be absent, else must be as `read` makes it. */
+function absentOr<T>(raw: unknown, read: (v: unknown) => T): T | undefined {
+  return raw === undefined ? undefined : read(raw);
+}
 
 /** The longest name a computer may have, as the server holds it. */
 const COMPUTER_NAME_MAX = 64;
@@ -534,10 +579,37 @@ export function computerRequestOf(raw: unknown): ComputerRequest | null {
           name: oneLine(fields.name),
           token: shaped(fields.token, COMPUTER_FIELDS.token),
         };
-      case "pickFolder":
-        return { kind: "pickFolder", workspace, project: shaped(fields.project, COMPUTER_FIELDS.project) };
+      case "pickFolder": {
+        const mode = absentOr(fields.mode, modeOf);
+        const base = absentOr(fields.base, (v) => shaped(v, COMPUTER_FIELDS.base));
+        // A base is a worktree's: the quadit command refuses one in place.
+        if (base !== undefined && mode === "in_place") throw refused;
+        return defined({
+          kind: "pickFolder",
+          workspace,
+          project: shaped(fields.project, COMPUTER_FIELDS.project),
+          mode,
+          base,
+        });
+      }
       case "removeFolder":
         return { kind: "removeFolder", workspace, project_id: shaped(fields.project_id, COMPUTER_FIELDS.id) };
+      case "setMode": {
+        const mode = modeOf(fields.mode);
+        const base = absentOr(fields.base, (v) => shaped(v, COMPUTER_FIELDS.base));
+        if (base !== undefined && mode === "in_place") throw refused;
+        return defined({
+          kind: "setMode",
+          workspace,
+          project_id: shaped(fields.project_id, COMPUTER_FIELDS.id),
+          mode,
+          base,
+        });
+      }
+      case "removeWorktree":
+        return flag(fields.discard)
+          ? { kind: "removeWorktree", workspace, task: shaped(fields.task, COMPUTER_FIELDS.task), discard: true }
+          : { kind: "removeWorktree", workspace, task: shaped(fields.task, COMPUTER_FIELDS.task) };
       default:
         throw refused;
     }

@@ -11,8 +11,10 @@
 // of the app's QUADIT_ settings reach them.
 
 import { spawn } from "node:child_process";
+import { isAbsolute } from "node:path";
 import { withoutQuadit, withPath } from "@/main/child-env";
 import type { Child, Spawn } from "@/main/child-process";
+import { COMPUTER_FIELDS } from "@/shared/bridge";
 
 /**
  * This computer as `quadit runner status --json` says it: what is on it,
@@ -80,6 +82,17 @@ export interface RunnerCliParts {
   spawn: Spawn;
 }
 
+/** How a folder is tied: its mode, and the branch its worktrees are made from. */
+export interface FolderPlace {
+  mode?: "worktree" | "in_place";
+  base?: string;
+}
+
+/** The forms of what reaches a command's arguments (the bridge holds a page's request to the same: shared/bridge.ts, COMPUTER_FIELDS). */
+const PROJECT_KEY = COMPUTER_FIELDS.project;
+const TASK_KEY = COMPUTER_FIELDS.task;
+const BASE_BRANCH = COMPUTER_FIELDS.base;
+
 /** The longest a command is waited for: status asks each agent program for its version and sign-in. */
 const COMMAND_LIMIT_MS = 60_000;
 
@@ -127,12 +140,40 @@ export class RunnerCli {
   }
 
   /**
-   * Ties `folder` to the project `project` (its key): `quadit runner add`,
-   * which checks the folder by its rules; as the computer `computer` only
-   * (guarded, below).
+   * Ties `folder` (an absolute path) to the project `project` (its key):
+   * `quadit runner add`, which checks the folder by its rules; with `mode`
+   * (worktree or in place; absent, the command decides by the folder) and
+   * `base` (the branch worktrees are made from; one argument, so no parser
+   * reads it as a switch). As the computer `computer` only (guarded, below).
+   * Throws, running nothing, for a key, folder, mode or base not of their
+   * form.
    */
-  add(computer: string, project: string, folder: string): Promise<Done> {
-    return this.change(guarded(computer, ["add", project, folder]));
+  add(computer: string, project: string, folder: string, place: FolderPlace = {}): Promise<Done> {
+    if (!PROJECT_KEY.test(project) || !isAbsolute(folder)) throw new Error("not a project's key and a folder");
+    const { mode, base } = place;
+    if (mode !== undefined && mode !== "worktree" && mode !== "in_place") throw new Error("not a folder's mode");
+    if (base !== undefined && !BASE_BRANCH.test(base)) throw new Error("not a branch's name");
+    return this.change(
+      guarded(computer, [
+        "add",
+        project,
+        folder,
+        ...(mode ? ["--mode", mode] : []),
+        ...(base !== undefined ? [`--base=${base}`] : []),
+      ]),
+    );
+  }
+
+  /**
+   * Removes the worktree of the task `task` (its key) here and its branch:
+   * `quadit runner worktree remove`, which refuses one that holds work
+   * found nowhere else unless `discard` (`--discard`, which says first
+   * what is lost); as the computer `computer` only. Throws, running
+   * nothing, for a key not of its form.
+   */
+  removeWorktree(computer: string, task: string, { discard = false } = {}): Promise<Done> {
+    if (!TASK_KEY.test(task)) throw new Error("not a task's key");
+    return this.change(guarded(computer, ["worktree", "remove", task, ...(discard ? ["--discard"] : [])]));
   }
 
   /** No folder for the project `project` (its id or key) any more: `quadit runner remove`, as the computer `computer` only. */

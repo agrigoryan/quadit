@@ -54,6 +54,7 @@ function setUp(setup: ComputerDetail["setup"] = null) {
     add: { ok: true } as Done,
     forget: { ok: true } as Done,
     remove: { ok: true } as Done,
+    removeWorktree: { ok: true } as Done,
     join: { ok: true } as Done,
     /** What a probe waits for before it answers. */
     probing: Promise.resolve(),
@@ -78,10 +79,16 @@ function setUp(setup: ComputerDetail["setup"] = null) {
         if (now instanceof Error) throw now;
         return now;
       },
-      add: async (computer, project, folder) => {
+      add: async (computer, project, folder, place) => {
         guards.push(computer);
-        did.push(`add ${project} ${folder}`);
+        const how = [place?.mode && `--mode ${place.mode}`, place?.base && `--base=${place.base}`].filter(Boolean);
+        did.push([`add ${project} ${folder}`, ...how].join(" "));
         return answers.add;
+      },
+      removeWorktree: async (computer, task, options) => {
+        guards.push(computer);
+        did.push(`worktree remove ${task}${options?.discard ? " --discard" : ""}`);
+        return answers.removeWorktree;
       },
       remove: async (computer, project) => {
         guards.push(computer);
@@ -477,6 +484,91 @@ describe("Computer, what it does for its own page", () => {
     made.answers.folder = null;
     await made.computer.handle(A, "page", { kind: "pickFolder", workspace: "id-acme", project: "SVA" });
     expect(made.did.filter((step) => step.startsWith("add"))).toHaveLength(3);
+  });
+
+  it("ties a chosen folder in the mode and from the base the page asked", async () => {
+    const made = setUp(setupFor(A.origin, "acme", "Acme"));
+    await made.computer.handle(A, "page", {
+      kind: "pickFolder",
+      workspace: "id-acme",
+      project: "SVA",
+      mode: "worktree",
+      base: "main",
+    });
+    expect(made.did).toEqual([
+      "dialog on page for SVA",
+      "chosen",
+      "add SVA /Users/ann/game --mode worktree --base=main",
+    ]);
+  });
+
+  it("ties the folder a project has here again in another mode, never one the page names, and gives the refusal", async () => {
+    const made = setUp(setupFor(A.origin, "acme", "Acme"));
+    const setMode = { kind: "setMode", workspace: "id-acme", project_id: "p1", mode: "in_place" } as const;
+    expect(await made.computer.handle(A, "page", setMode)).toMatchObject({ ok: true });
+    expect(made.did).toEqual(["add SVA /Users/ann/game --mode in_place"]);
+    expect(made.guards).toEqual(["r1"]);
+    made.answers.add = { ok: false, code: 1, words: "~/game cannot work in worktrees: it is in no git repository" };
+    expect(await made.computer.handle(A, "page", { ...setMode, mode: "worktree" })).toEqual({
+      ok: false,
+      failure: "folder",
+      words: "~/game cannot work in worktrees: it is in no git repository",
+    });
+    // A project with no folder here: nothing is tied.
+    expect(await made.computer.handle(A, "page", { ...setMode, project_id: "p9" })).toEqual({
+      ok: false,
+      failure: "failed",
+    });
+    expect(made.did).toHaveLength(2);
+  });
+
+  it("removes a task's worktree; one that holds work found nowhere else, only with discard, saying first what is lost", async () => {
+    const made = setUp(setupFor(A.origin, "acme", "Acme"));
+    const remove = { kind: "removeWorktree", workspace: "id-acme", task: "SVA-12" } as const;
+    expect(await made.computer.handle(A, "page", remove)).toMatchObject({ ok: true });
+    made.answers.removeWorktree = {
+      ok: false,
+      code: 1,
+      words:
+        "it holds what exists nowhere else: the worktree of SVA-12 is 2 files not committed. quadit runner worktree remove SVA-12 --discard removes it all the same",
+    };
+    expect(await made.computer.handle(A, "page", remove)).toEqual({
+      ok: false,
+      failure: "worktree_holds",
+      words: "the worktree of SVA-12 is 2 files not committed.",
+    });
+    made.answers.removeWorktree = {
+      ok: false,
+      code: 1,
+      words: "a run works in the worktree of SVA-12 now: nothing was removed",
+    };
+    expect(await made.computer.handle(A, "page", remove)).toEqual({
+      ok: false,
+      failure: "worktree",
+      words: "a run works in the worktree of SVA-12 now: nothing was removed",
+    });
+    made.answers.removeWorktree = { ok: true };
+    await made.computer.handle(A, "page", { ...remove, discard: true });
+    expect(made.did).toEqual([
+      "worktree remove SVA-12",
+      "worktree remove SVA-12",
+      "worktree remove SVA-12",
+      "worktree remove SVA-12 --discard",
+    ]);
+    expect(new Set(made.guards)).toEqual(new Set(["r1"]));
+  });
+
+  it("removes nothing of a page of another workspace", async () => {
+    const made = setUp(setupFor(A.origin, "other", "Other"));
+    expect(
+      await made.computer.handle(A, "page", {
+        kind: "removeWorktree",
+        workspace: "id-acme",
+        task: "SVA-12",
+        discard: true,
+      }),
+    ).toEqual({ ok: false, failure: "not_this_setup" });
+    expect(made.did).toEqual([]);
   });
 
   it("removes a folder by its project, turns the agents on and off, forgets, here only when asked, and shows the log", async () => {

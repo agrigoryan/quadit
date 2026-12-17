@@ -125,6 +125,51 @@ describe("RunnerCli", () => {
     ]);
   });
 
+  it("adds a folder in the mode and from the base asked, the base as one argument; with neither, as before", async () => {
+    const { cli, ran } = cliAnswering();
+    await cli.add("r1", "SVA", "/Users/ann/game", { mode: "worktree", base: "release/2.0" });
+    await cli.add("r1", "SVA", "/Users/ann/game", { mode: "in_place" });
+    await cli.add("r1", "SVA", "/Users/ann/game", {});
+    expect(ran.map((run) => run.args.slice(3))).toEqual([
+      ["add", "SVA", "/Users/ann/game", "--mode", "worktree", "--base=release/2.0"],
+      ["add", "SVA", "/Users/ann/game", "--mode", "in_place"],
+      ["add", "SVA", "/Users/ann/game"],
+    ]);
+  });
+
+  it("removes a task's worktree, with --discard only when asked, as the computer the app means", async () => {
+    const { cli, ran } = cliAnswering();
+    expect(await cli.removeWorktree("r1", "SVA-12")).toEqual({ ok: true });
+    await cli.removeWorktree("r1", "SVA-12", { discard: true });
+    expect(ran.map((run) => run.args)).toEqual([
+      ["runner", "--computer", "r1", "worktree", "remove", "SVA-12"],
+      ["runner", "--computer", "r1", "worktree", "remove", "SVA-12", "--discard"],
+    ]);
+  });
+
+  it("gives the command's own words when it keeps a worktree that holds work found nowhere else", async () => {
+    const said =
+      "it holds what exists nowhere else: the worktree of SVA-12 is 2 files not committed. quadit runner worktree remove SVA-12 --discard removes it all the same";
+    const { cli } = cliAnswering({
+      code: 1,
+      stderr: `${said}
+`,
+    });
+    expect(await cli.removeWorktree("r1", "SVA-12")).toEqual({ ok: false, code: 1, words: said });
+  });
+
+  it("runs nothing for a task's key, folder, mode or base not of its form", () => {
+    const { cli, ran } = cliAnswering();
+    for (const key of ["--discard", "SVA-12 --discard", "sva-12", "SVA-0", "SVA-12\nx", "../SVA-12"])
+      expect(() => cli.removeWorktree("r1", key)).toThrow();
+    expect(() => cli.add("r1", "--force", "/Users/ann/game")).toThrow();
+    expect(() => cli.add("r1", "SVA", "game")).toThrow();
+    expect(() => cli.add("r1", "SVA", "/Users/ann/game", { mode: "bare" as "worktree" })).toThrow();
+    for (const base of ["-main", "a..b", "main/", "x.lock", "a b", "", "a\nb"])
+      expect(() => cli.add("r1", "SVA", "/Users/ann/game", { base })).toThrow();
+    expect(ran).toEqual([]);
+  });
+
   it("says no quadit where this build has none", async () => {
     const { cli } = cliAnswering({}, null);
     expect(cli.available).toBe(false);
