@@ -18,8 +18,8 @@ import (
 func (o *outcomeWorld) lastOutcome() *core.HandoffOutcome {
 	o.t.Helper()
 	line := o.eventsOf("handoff.updated")
-	for i := len(line) - 1; i >= 0; i-- {
-		data, _ := line[i].Payload()
+	for _, ev := range slices.Backward(line) {
+		data, _ := ev.Payload()
 		if data.Outcome != nil {
 			return data.Outcome
 		}

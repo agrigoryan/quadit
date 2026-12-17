@@ -211,7 +211,7 @@ func (c *cx) taskComment(cm core.Comment, a commentCreateArgs) error {
 			}
 			// In a chat every person's message is for its agent, whoever
 			// it mentions.
-			if skip && !(t.IsChat() && with == t.AssigneeID) {
+			if skip && (!t.IsChat() || with != t.AssigneeID) {
 				continue
 			}
 			if err := c.notifyTask(with, note, t, what); err != nil {
