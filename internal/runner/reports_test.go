@@ -625,7 +625,9 @@ func TestARunLostInItsLastItemsSendsNothingMore(t *testing.T) {
 	text := `{"type":"assistant","message":{"content":[{"type":"text","text":"Done."}]}}`
 	w := newWorld(t, "claude", []fakeagent.Step{working[0], {SleepMS: 300}, {Out: text}, {Out: `{"type":"result","subtype":"success","is_error":false,"result":"ok"}`}})
 	w.times.items = time.Hour // the words go in the last writes
-	w.srv.set(func(f *fakeServer) { f.refuseItem, f.itemLoses = func(it RunItem) bool { return it.Body == "Done." }, true })
+	w.srv.set(func(f *fakeServer) {
+		f.refuseItem, f.itemLoses = func(it RunItem) bool { return it.Body == "Done." }, true
+	})
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
 	w.srv.waitFor(t, "the refused write", func(f *fakeServer) bool { return len(f.refused) > 0 })

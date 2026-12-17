@@ -108,6 +108,7 @@ type world struct {
 	out     *syncBuffer
 	clock   *testClock
 	times   *timings
+	env     []string // more of the runner's environment
 
 	cancel context.CancelFunc
 	done   chan error
@@ -180,6 +181,7 @@ func (w *world) config() Config {
 	}
 	env := append(os.Environ(), "FAKEAGENT="+w.program, "FAKEAGENT_SCRIPTS="+w.scripts, "FAKEAGENT_RECORD="+w.record,
 		"QUADIT_TOKEN=a-login-of-the-person", "CLAUDECODE=1")
+	env = append(env, w.env...)
 	return Config{Dir: w.dir, Server: w.srv, Version: "1.0.0-test", Quadit: w.quadit, Out: w.out,
 		Programs: map[string]string{w.program: exe}, Home: w.home, Env: env, clock: w.clock, times: w.times}
 }

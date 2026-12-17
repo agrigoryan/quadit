@@ -24,16 +24,17 @@ import (
 
 // run is one claimed run, from its claim to its end report.
 type run struct {
-	s      *serving
-	c      *Claim
-	key    runKey // its files
-	setup  Setup  // as it was when the run was claimed
-	prog   agentProgram
-	path   string // the program's
-	folder LocalFolder
-	log    *runLog
-	token  string            // the run token, of Quadit's form
-	mask   *strings.Replacer // the run token out of anything written or sent
+	s       *serving
+	c       *Claim
+	key     runKey // its files
+	setup   Setup  // as it was when the run was claimed
+	prog    agentProgram
+	path    string // the program's
+	folder  LocalFolder
+	log     *runLog
+	token   string            // the run token, of Quadit's form
+	mask    *strings.Replacer // the run's secrets out of anything written or sent (newMask)
+	secrets []string          // those secrets, the run token first
 
 	// stopAsked is a member's stop; forceAsked a force stop, which asks
 	// the stop too.
@@ -166,7 +167,8 @@ func (s *serving) runClaim(ctx context.Context, r *run) {
 	// it is, as its program's starts (attempt 1, 2…) count from 1 again.
 	r.log.Line("claim", fmt.Sprintf("%s, the server's attempt %d; the program's starts for it below count from 1", c.Run.ClaimID, c.Run.Attempt))
 	if auth.IsAPIToken(c.Token) {
-		r.token, r.mask = c.Token, strings.NewReplacer(c.Token, "[run token]")
+		r.token = c.Token
+		r.mask, r.secrets = newMask(c.Token, setup.Token, programEnv(s.env, "", nil))
 	}
 	r.rec = runRecord{Format: recordFormat, Machine: setup.MachineID, Host: hostName(), Run: c.Run.ID, Claim: c.Run.ClaimID, Task: c.Task.Key, Program: c.Agent.Program,
 		Agent: c.Agent.Handle, Claimed: s.clock.Now().UTC().Format(time.RFC3339)}

@@ -407,3 +407,16 @@ func TestAnEditsDiffIsKeptAsFarAsSentAndItsLinesAllCounted(t *testing.T) {
 		t.Fatalf("a diff of %d bytes, cut %v, +%d -%d", len(res.Diff), res.DiffCut, res.Added, res.Removed)
 	}
 }
+
+// The run token, the computer's token and the secrets of the program's
+// environment are masked, the longest first; their escaped forms found.
+func TestTheRunsSecretsAreMaskedAndTheirEscapedFormsFound(t *testing.T) {
+	mask, secrets := newMask("qd_runtoken123", "qrunner_computer", []string{"A_KEY=key-0123456789", "LONG_KEY=key-0123456789-more", "PATH=/usr/bin/long/enough", "X_TOKEN=qd_runtoken123"})
+	got := mask.Replace("qd_runtoken123 qrunner_computer key-0123456789-more key-0123456789 /usr/bin/long/enough")
+	if got != "[run token] [secret] [secret] [secret] /usr/bin/long/enough" || len(secrets) != 4 || secrets[0] != "qd_runtoken123" {
+		t.Fatalf("masked %q; secrets %q", got, secrets)
+	}
+	if !hides(`\u0071runner_computer`, secrets...) || hides(`\u0071uiet`, secrets...) {
+		t.Fatal("an escaped secret not found, or one found that is not there")
+	}
+}

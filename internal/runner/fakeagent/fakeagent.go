@@ -55,7 +55,7 @@ const (
 
 // Step is one step of a script; one field is set.
 type Step struct {
-	Out         string   `json:"out,omitempty"`          // a line to standard output; {session}, {thread}, {token}, {token_escaped} (each character a \u escape) and {token_escaped_twice} (each escape's backslash escaped again) filled in
+	Out         string   `json:"out,omitempty"`          // a line to standard output; {session}, {thread}, {token}, {token_escaped} (each character a \u escape) and {token_escaped_twice} (each escape's backslash escaped again) and {env} (its environment, a variable a line) filled in
 	Err         string   `json:"err,omitempty"`          // a line to standard error
 	SleepMS     int      `json:"sleep_ms,omitempty"`     // wait this long
 	For         string   `json:"for,omitempty"`          // claude or codex: the step is played only by that program
@@ -216,7 +216,7 @@ func run(which string, args []string) int {
 	twice := strings.ReplaceAll(escaped.String(), `\`, `\\`)
 	fill := strings.NewReplacer("{session}", session, "{thread}", newThread, "{token}", token, "{token_escaped_twice}", twice, "{token_escaped}", escaped.String(), "{folder}", dir)
 	fillJSON := strings.NewReplacer("{session}", inJSON(session), "{thread}", inJSON(newThread), "{token}", inJSON(token),
-		"{token_escaped_twice}", twice, "{token_escaped}", escaped.String(), "{folder}", inJSON(dir))
+		"{token_escaped_twice}", twice, "{token_escaped}", escaped.String(), "{folder}", inJSON(dir), "{env}", inJSON(strings.Join(os.Environ(), "\n")))
 	ignored := false
 	for _, step := range steps {
 		if step.For != "" && step.For != which {

@@ -421,7 +421,7 @@ func TestTheRunTokenIsNeverInTheLogTheTranscriptOrTheReply(t *testing.T) {
 	for _, c := range token[:8] {
 		fmt.Fprintf(&escaped, `\u%04x`, c)
 	}
-	if token == "" || strings.Contains(everything, token[:len("qd_")+8]) || strings.Contains(everything, escaped.String()) || hidesToken(everything, token) {
+	if token == "" || strings.Contains(everything, token[:len("qd_")+8]) || strings.Contains(everything, escaped.String()) || hides(everything, token) {
 		t.Fatalf("the run token is out:\n%s", everything)
 	}
 	if !strings.Contains(string(log), "[run token]") || !strings.Contains(string(log), lineWithheld) || !strings.HasPrefix(end.Final, "bbb") ||
@@ -716,4 +716,39 @@ func TestServeGivenAComputerServesNoOther(t *testing.T) {
 			t.Errorf("it called the server: %v", f.calls)
 		}
 	})
+}
+
+// A tool that prints its environment gives away none of the secrets the
+// runner knows of: a provider's key, a password, the run token, in the
+// transcript, the log or the reply; a short value, and one of a name that
+// says no secret, are left as they are.
+func TestASecretOfTheProgramsEnvironmentIsMaskedWhereverItGoes(t *testing.T) {
+	w := newWorld(t, "claude", []fakeagent.Step{
+		{Out: `{"type":"system","subtype":"init","session_id":"{session}"}`},
+		{Out: `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"env"}}]}}`},
+		{Out: `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"{env}"}]}}`},
+		{Err: "{env}"},
+		{Out: `{"type":"result","subtype":"success","is_error":false,"result":"the key is sk-provider-0123456789"}`},
+	})
+	w.env = []string{"SOME_PROVIDER_API_KEY=sk-provider-0123456789", "Db_Password=correct-horse-battery", "SHORT_TOKEN=abc", "GREETING=hello-there-everyone"}
+	run := w.srv.request(w.claim("SVA-12"))
+	w.serve()
+	end := w.srv.waitEnd(t, run)
+	log, err := os.ReadFile(filepath.Join(w.dir, "logs", run+".log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	everything := string(log) + end.Final
+	for _, it := range w.srv.transcript(run) {
+		everything += it.Title + "\n" + it.Body + "\n"
+	}
+	for _, secret := range []string{"sk-provider-0123456789", "correct-horse-battery", w.srv.run(run).claim.Token} {
+		if strings.Contains(everything, secret) {
+			t.Fatalf("%q is out:\n%s", secret, everything)
+		}
+	}
+	if end.Final != "the key is [secret]" || !strings.Contains(everything, "SHORT_TOKEN=abc") || !strings.Contains(everything, "GREETING=hello-there-everyone") ||
+		!strings.Contains(everything, "QUADIT_TOKEN=[run token]") {
+		t.Fatalf("masked otherwise:\n%s", everything)
+	}
 }
