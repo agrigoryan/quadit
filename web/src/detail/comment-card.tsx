@@ -187,7 +187,8 @@ function Entry({ on, comment, files, earlier, projectId, readOnly, onReply, inRu
   const evidence = evidenceFields.filter(([field]) => comment.evidence?.[field]);
 
   return (
-    <div className="px-3 py-2.5">
+    // Its id is the address of it: a link to the task at #comment-<id> scrolls here (detail/reveal-hash.ts).
+    <div id={`comment-${comment.id}`} className="scroll-mt-3 px-3 py-2.5">
       <div className="flex h-6 items-center gap-2">
         <Avatar member={author} size="sm" />
         <span className="min-w-0 truncate text-sm font-medium">{author?.name ?? t("common.someone")}</span>
