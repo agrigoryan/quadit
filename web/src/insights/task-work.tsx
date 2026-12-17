@@ -23,6 +23,7 @@ import type { Task, TaskLink } from "@/types/core";
 import { BranchCommits } from "@/detail/branch-commits";
 import { linkName, useTaskLinks } from "@/detail/data";
 import { Section } from "@/detail/section";
+import { useKeptTrees, WorktreesKept } from "@/detail/worktree-kept";
 import { removeLink } from "@/tasks/actions";
 import { Badge } from "@/ui/badge";
 import { IconButton } from "@/ui/button";
@@ -116,15 +117,19 @@ export function TaskWork({ task }: { task: Task }) {
   const readOnly = !useCan().editTask(task);
   const links = useTaskLinks(task.id);
   const code = useMemo(() => links.filter((l) => l.kind !== "url" && l.kind !== "doc"), [links]);
+  const kept = useKeptTrees(task);
 
-  if (code.length === 0) return null;
+  if (code.length === 0 && kept.length === 0) return null;
   return (
     <Section title={t("taskwork.code")} meta={<span className="text-xs text-ink-3 tnum">{code.length}</span>}>
-      <ul>
-        {code.map((link) => (
-          <CodeLink key={link.id} link={link} readOnly={readOnly} />
-        ))}
-      </ul>
+      {code.length > 0 && (
+        <ul>
+          {code.map((link) => (
+            <CodeLink key={link.id} link={link} readOnly={readOnly} />
+          ))}
+        </ul>
+      )}
+      {kept.length > 0 && <WorktreesKept trees={kept} />}
     </Section>
   );
 }

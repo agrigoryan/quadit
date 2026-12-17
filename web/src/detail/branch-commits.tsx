@@ -44,6 +44,8 @@ export function BranchCommits({ link }: { link: TaskLink }) {
 
   const { commits } = data;
   const count = data.ahead ?? commits.length;
+  // Merged with nothing counted (a computer's link, its commits now in its base): the state says it all.
+  if (link.state === "merged" && count === 0 && commits.length === 0) return null;
   const folded = commits.length > SHOWN && !all;
   const shown = folded ? commits.slice(0, SHOWN) : commits;
   // Once merged nothing is ahead any more; the commits listed are the ones that went in.
