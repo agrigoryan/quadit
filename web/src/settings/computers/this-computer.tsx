@@ -336,6 +336,7 @@ function Folders({
   doing: Doing;
 }) {
   const can = useCan();
+  const me = useMe();
   const actions = useComputerActions();
   const busy = useChangingThisComputer();
   const projects = useProjects().filter((p) => !p.archived_at && can.edit(p.id));
@@ -436,10 +437,11 @@ function Folders({
                 {held && (
                   <FolderMergePush
                     folder={held}
+                    own={onServer?.owner_id === me.user_id}
                     onChange={
                       write && folder?.tied && !busy
                         ? (merge: MergeMode, push: PushMode) =>
-                            doing(() => actions.setMerging(held.project_id, merge, push, held.base))()
+                            doing(() => actions.setMerging(held.project_id, merge, push))()
                         : undefined
                     }
                   />

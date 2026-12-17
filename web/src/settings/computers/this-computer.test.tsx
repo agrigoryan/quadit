@@ -513,7 +513,7 @@ describe("Agents on this computer", () => {
     fireEvent.click(within(dialog).getByRole("radio", { name: "Each task in its own worktree" }));
     expect(
       within(dialog).getByText(
-        "Each task gets its own worktree and branch, side by side; the folder you work in is never touched. It needs a git repository with a commit.",
+        "Each task gets its own worktree and branch, side by side. A chat's agent then merges finished work into the base in this folder and pushes it to origin; you can change that here after. It needs a git repository with a commit.",
       ),
     ).toBeTruthy();
     expect(
@@ -595,8 +595,10 @@ describe("Agents on this computer", () => {
     const { asked } = show(here("serving"), { folders: [worktreeFolder()] });
     const it = await card();
     expect(await it.findByText("Merging: merges by itself")).toBeTruthy();
-    expect(it.getByText("Pushing: pushes after it merges")).toBeTruthy();
-    expect(it.getByText("quadit runner add SVA ~/game --merge ask")).toBeTruthy();
+    expect(
+      it.getByText("Pushing: after it merges, pushes to origin if only the tasks' work would go"),
+    ).toBeTruthy();
+    expect(it.getByText("quadit runner add SVA '~/game' --merge ask")).toBeTruthy();
     // No page confirm: the app asks its own question before it changes anything.
     fireEvent.click(it.getByRole("button", { name: "Ask first in SVA's folder" }));
     await waitFor(() =>
@@ -604,7 +606,6 @@ describe("Agents on this computer", () => {
         kind: "setMerging",
         workspace: "w",
         project_id: "p1",
-        base: "main",
         merge: "ask",
         push: "after_merge",
       }),

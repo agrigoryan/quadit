@@ -105,7 +105,7 @@ function ComputerRow({
                         <span className="font-mono">{f.label}</span>{" "}
                         <span className="text-ink-3">{folderModeWords(f)}</span>
                       </span>
-                      <FolderMergePush folder={f} />
+                      <FolderMergePush folder={f} own={computer.owner_id === me.user_id} />
                       <FolderWorktrees folder={f} />
                     </li>
                   ))}

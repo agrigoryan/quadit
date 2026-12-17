@@ -178,13 +178,12 @@ export function useComputerActions() {
     setMode: (project_id: string, mode: FolderMode, base?: string) =>
       send(base ? { kind: "setMode", project_id, mode, base } : { kind: "setMode", project_id, mode }),
     /**
-     * Ties the project's worktree folder here again (from `base`) with `merge` and `push`, once the person agrees
-     * in the app's question: a page may not turn on merging or pushing by itself.
+     * Ties the project's worktree folder here again, in its mode and from its base as the computer has them, with
+     * `merge` and `push`, once the person agrees in the app's question: a page may not turn on merging or pushing
+     * by itself.
      */
-    setMerging: (project_id: string, merge: MergeMode, push: PushMode, base?: string) =>
-      send(
-        base ? { kind: "setMerging", project_id, base, merge, push } : { kind: "setMerging", project_id, merge, push },
-      ),
+    setMerging: (project_id: string, merge: MergeMode, push: PushMode) =>
+      send({ kind: "setMerging", project_id, merge, push }),
     /**
      * Removes the worktree of the task `task_id` here; with `discard`, also
      * what it holds that exists nowhere else, once the person agrees in the

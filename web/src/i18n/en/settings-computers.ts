@@ -124,10 +124,15 @@ export const computerStrings = {
   "computers.mode.worktree": "Each task in its own worktree",
   "computers.mode.in_place": "In the folder itself",
   "computers.fromBase": "made from {base}",
+  // To the computer's owner; the Others words to anyone else who sees its folders (an admin).
   "computers.merge.auto": "Merging: merges by itself",
   "computers.merge.ask": "Merging: asks you first",
-  "computers.push.after_merge": "Pushing: pushes after it merges",
+  "computers.mergeOthers.auto": "Merging: merges by itself",
+  "computers.mergeOthers.ask": "Merging: asks its owner first",
+  "computers.push.after_merge": "Pushing: after it merges, pushes to origin if only the tasks' work would go",
   "computers.push.never": "Pushing: never pushes; you do",
+  "computers.pushOthers.after_merge": "Pushing: after it merges, pushes to origin if only the tasks' work would go",
+  "computers.pushOthers.never": "Pushing: never pushes; its owner does",
   "computers.changeWith": "To change it:",
   "computers.mergeTo.ask": "Ask first",
   "computers.mergeTo.auto": "Merge by itself",
@@ -149,7 +154,7 @@ export const computerStrings = {
   "thisComputer.mode.autoHint":
     "In a git repository with a commit, each task gets its own worktree; anywhere else, agents work in the folder itself.",
   "thisComputer.mode.worktreeHint":
-    "Each task gets its own worktree and branch, side by side; the folder you work in is never touched. It needs a git repository with a commit.",
+    "Each task gets its own worktree and branch, side by side. A chat's agent then merges finished work into the base in this folder and pushes it to origin; you can change that here after. It needs a git repository with a commit.",
   "thisComputer.mode.in_placeHint": "Agents work in the folder itself, one run at a time.",
   "thisComputer.base": "Base branch",
   "thisComputer.baseHint":

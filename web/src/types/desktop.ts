@@ -200,12 +200,14 @@ export type ComputerRequest =
    */
   | { kind: "setMode"; workspace: string; project_id: string; mode: FolderMode; base?: string }
   /**
-   * Ties the worktree folder the project (its id) has here again, from
-   * `base`, with `merge` and `push`: what a chat's agent does with its tasks'
-   * finished branches. Only once the person agreed in the app's own
-   * question; a folder no longer the one it was is refused (moved).
+   * Ties the worktree folder the project (its id) has here again, in its
+   * mode and from its base as this computer has them, with `merge` and
+   * `push`: what a chat's agent does with its tasks' finished branches.
+   * Only once the person agreed in the app's own question, which names the
+   * base; a folder no longer the one it was is refused (moved), and one
+   * not of worktree mode too.
    */
-  | { kind: "setMerging"; workspace: string; project_id: string; base?: string; merge: FolderMerge; push: FolderPush }
+  | { kind: "setMerging"; workspace: string; project_id: string; merge: FolderMerge; push: FolderPush }
   /**
    * Removes the worktree of the task `task_id` (its id) here; refused when
    * it holds work found nowhere else (worktree_holds, with what would be

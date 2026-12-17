@@ -66,6 +66,31 @@ describe("ComputersPage", () => {
     expect(await screen.findByText("this credential is read-only")).toBeTruthy();
   });
 
+  it("says to an admin who does not own the computer that its owner is asked and pushes, the folder quoted for the shell", async () => {
+    show(
+      { role: "admin" },
+      {
+        ...laptop,
+        owner_id: "u2",
+        folders: [
+          {
+            project_id: "p3",
+            project_key: "WEB",
+            label: "~/Bea's Game",
+            mode: "worktree",
+            merge: "ask",
+            push: "never",
+          },
+        ],
+      },
+    );
+    expect(await screen.findByText("Merging: asks its owner first")).toBeTruthy();
+    expect(screen.getByText("Pushing: never pushes; its owner does")).toBeTruthy();
+    expect(screen.queryByText(/^(Merging|Pushing):.*\byou/)).toBeNull();
+    expect(screen.getByText("quadit runner add WEB '~/Bea'\\''s Game' --merge auto")).toBeTruthy();
+    expect(screen.getByText("quadit runner add WEB '~/Bea'\\''s Game' --push after_merge")).toBeTruthy();
+  });
+
   it("shows each folder's mode and base, and under a worktree folder its worktrees in words", async () => {
     const now = Date.now();
     const tree = (over: Partial<ComputerWorktree>): ComputerWorktree => ({
@@ -137,11 +162,14 @@ describe("ComputersPage", () => {
     expect(screen.getByText("Each task in its own worktree, made from develop")).toBeTruthy();
     // A worktree folder's merging and pushing: the defaults where its computer has not said, and what it set.
     expect(screen.getAllByText("Merging: merges by itself")).toHaveLength(1);
-    expect(screen.getAllByText("Pushing: pushes after it merges")).toHaveLength(1);
+    expect(
+      screen.getAllByText("Pushing: after it merges, pushes to origin if only the tasks' work would go"),
+    ).toHaveLength(1);
     expect(screen.getByText("Merging: asks you first")).toBeTruthy();
     expect(screen.getByText("Pushing: never pushes; you do")).toBeTruthy();
-    expect(screen.getByText("quadit runner add WEB ~/web --merge auto")).toBeTruthy();
-    expect(screen.getByText("quadit runner add WEB ~/web --push after_merge")).toBeTruthy();
+    // The one flag changed (the command keeps the rest), the folder one argument for the shell.
+    expect(screen.getByText("quadit runner add WEB '~/web' --merge auto")).toBeTruthy();
+    expect(screen.getByText("quadit runner add WEB '~/web' --push after_merge")).toBeTruthy();
     // The page changes neither: that is the computer's, or the desktop app's.
     expect(screen.queryByRole("button", { name: /Ask first|Never push/ })).toBeNull();
     const trees = screen.getByRole("list", { name: "Worktrees of SVA" });

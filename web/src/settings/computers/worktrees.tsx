@@ -46,13 +46,16 @@ const pushOf = (folder: Pick<ComputerFolder, "push">): PushMode => folder.push ?
  * it then pushes; each with the command that changes it on the computer,
  * and, where `onChange` is given (the desktop app, for the computer it
  * runs on), a button that changes it through the app, which asks first.
- * Nothing for a folder in place.
+ * `own`: the reader is the computer's owner, the one asked and the one who
+ * pushes; else the words say its owner. Nothing for a folder in place.
  */
 export function FolderMergePush({
   folder,
+  own,
   onChange,
 }: {
   folder: ComputerFolder;
+  own: boolean;
   onChange?: (merge: MergeMode, push: PushMode) => void;
 }) {
   if (folder.mode !== "worktree") return null;
@@ -60,7 +63,9 @@ export function FolderMergePush({
   const push = pushOf(folder);
   const otherMerge: MergeMode = merge === "auto" ? "ask" : "auto";
   const otherPush: PushMode = push === "after_merge" ? "never" : "after_merge";
-  const command = (flag: string) => `quadit runner add ${folder.project_key} ${folder.label} ${flag}`;
+  // The one flag changed: the command keeps the folder's other settings.
+  const command = (flag: string) => `quadit runner add ${folder.project_key} ${shellQuoted(folder.label)} ${flag}`;
+  const whose = own ? "" : "Others";
   const line = (words: string, flag: string, button: string, label: string, change: () => void) => (
     <p className="flex flex-wrap items-baseline gap-x-2 text-xs text-ink-2">
       <span>{words}</span>
@@ -77,14 +82,14 @@ export function FolderMergePush({
   return (
     <div className="flex flex-col gap-0.5">
       {line(
-        t(`computers.merge.${merge}`),
+        t(`computers.merge${whose}.${merge}`),
         `--merge ${otherMerge}`,
         t(`computers.mergeTo.${otherMerge}`),
         t("computers.mergeToFor", { action: t(`computers.mergeTo.${otherMerge}`), project: folder.project_key }),
         () => onChange?.(otherMerge, push),
       )}
       {line(
-        t(`computers.push.${push}`),
+        t(`computers.push${whose}.${push}`),
         `--push ${otherPush}`,
         t(`computers.pushTo.${otherPush}`),
         t("computers.mergeToFor", { action: t(`computers.pushTo.${otherPush}`), project: folder.project_key }),
@@ -92,6 +97,11 @@ export function FolderMergePush({
       )}
     </div>
   );
+}
+
+/** A word for a POSIX shell, in single quotes: a label with spaces or ' is one argument (quadit expands a leading ~/ itself). */
+export function shellQuoted(word: string): string {
+  return `'${word.replaceAll("'", `'\\''`)}'`;
 }
 
 /** When a worktree's computer last told what it holds, when that is long ago; "" otherwise. */
