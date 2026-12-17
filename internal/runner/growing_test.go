@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -186,15 +187,25 @@ func TestARunStoppedMidTextEndsWithWhatWasSaid(t *testing.T) {
 	}
 }
 
-// A recording played at its pace shows its text as it grows: the server
-// is written the text running, longer, then ok, under one ordinal.
+// A recording played at its pace shows its text as it grows, on a beat
+// the test gives: the server is written the text running at the accept
+// (its first letters) and at each beat, longer each time, then ok, under
+// one ordinal; nothing else writes it.
 func TestARecordingPlayedAtItsPaceShowsItsTextGrowing(t *testing.T) {
 	w := newWorld(t, "claude", pacedFixture("claude-recorded-partial-tools", 0))
+	beat := make(chan time.Time)
+	w.times.itemsBeat = beat
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
-	if end := w.srv.waitEnd(t, run); end.State != StateDone {
-		t.Fatalf("the end %+v", end)
+	deltas := func() int {
+		raw, _ := os.ReadFile(filepath.Join(w.dir, "logs", run+".log"))
+		return strings.Count(string(raw), `"text_delta"`)
 	}
+	for _, after := range []int{10, 30} {
+		eventually(t, fmt.Sprintf("%d words said", after), func() bool { return deltas() >= after })
+		beat <- time.Now()
+	}
+	end := w.srv.waitEnd(t, run)
 	var bodies []string
 	for _, write := range w.srv.run(run).writes {
 		for _, it := range write.Items {
@@ -206,12 +217,13 @@ func TestARecordingPlayedAtItsPaceShowsItsTextGrowing(t *testing.T) {
 			}
 		}
 	}
-	whole := bodies[len(bodies)-1]
-	if len(bodies) < 3 || !strings.HasPrefix(bodies[0], ItemRunning+" ") || !strings.HasPrefix(whole, ItemOK+" ") {
-		t.Fatalf("item 2 written as %q", bodies)
+	if end.State != StateDone || len(bodies) != 4 || !strings.HasPrefix(bodies[3], ItemOK+" ") {
+		t.Fatalf("ended %s; item 2 written as %q", end.State, bodies)
 	}
-	for _, b := range bodies[:len(bodies)-1] {
-		if !strings.HasPrefix(b, ItemRunning+" ") || !strings.HasPrefix(strings.TrimPrefix(whole, ItemOK+" "), strings.TrimPrefix(b, ItemRunning+" ")) {
+	whole := strings.TrimPrefix(bodies[3], ItemOK+" ")
+	for i, b := range bodies[:3] {
+		said, running := strings.CutPrefix(b, ItemRunning+" ")
+		if !running || !strings.HasPrefix(whole, said) || i > 0 && len(b) <= len(bodies[i-1]) {
 			t.Fatalf("item 2 written as %q", bodies)
 		}
 	}

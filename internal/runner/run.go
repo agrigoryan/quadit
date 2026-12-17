@@ -89,9 +89,10 @@ func lapsed() ending {
 }
 
 // unrenewed is a run stopped because the server took no renewal of it for
-// a while.
+// a while: its last message the agent's last words, if it said any, else
+// why it stopped (always in the log).
 func (r *run) unrenewed() ending {
-	return failed(ReasonInterrupted, fmt.Sprintf("Quadit on %s could not renew this run for %s, so it stopped it.", r.setup.Name, r.s.times.unrenewed),
+	return failed(ReasonInterrupted, cmp.Or(r.transcript.lastText(), fmt.Sprintf("Quadit on %s could not renew this run for %s, so it stopped it.", r.setup.Name, r.s.times.unrenewed)),
 		fmt.Sprintf("no renewal taken for %s: the program was stopped", r.s.times.unrenewed))
 }
 
@@ -168,7 +169,11 @@ func (s *serving) runClaim(ctx context.Context, r *run) {
 	r.log.Line("claim", fmt.Sprintf("%s, the server's attempt %d; the program's starts for it below count from 1", c.Run.ClaimID, c.Run.Attempt))
 	if auth.IsAPIToken(c.Token) {
 		r.token = c.Token
-		r.mask, r.secrets = newMask(c.Token, setup.Token, programEnv(s.env, "", nil))
+		env := programEnv(s.env, "", nil)
+		if prog, ok := knownPrograms[c.Agent.Program]; ok {
+			env = append(env, prog.Env()...) // what the program is given, all of it
+		}
+		r.mask, r.secrets = newMask(c.Token, setup.Token, env)
 	}
 	r.rec = runRecord{Format: recordFormat, Machine: setup.MachineID, Host: hostName(), Run: c.Run.ID, Claim: c.Run.ClaimID, Task: c.Task.Key, Program: c.Agent.Program,
 		Agent: c.Agent.Handle, Claimed: s.clock.Now().UTC().Format(time.RFC3339)}
@@ -345,6 +350,9 @@ func (r *run) attempts(ctx context.Context, resume string) ending {
 			return failed(ReasonStartFailed, err.Error(), err.Error())
 		}
 		spec := runSpec{Resume: resume, Title: c.Task.Key, Model: c.Agent.Model, Effort: c.Agent.Effort, Folder: r.folder.Path, Now: s.clock.Now, Mask: r.masked}
+		if resume != "" {
+			spec.Plan = s.plans.get(resume) // the program's list goes on in its session
+		}
 		if resume == "" && r.prog.Name() == core.ProgramClaude {
 			spec.Session = r.currentSession()
 		}
@@ -377,7 +385,8 @@ func (r *run) attempts(ctx context.Context, resume string) ending {
 		case how == endedByStop:
 			return ending{end: Ended{State: StateStopped, Final: r.lastWords(out)}, line: "stopped: a member asked it to stop"}
 		case how == endedInfra:
-			return failed(ReasonInterrupted, "Quadit stopped on "+r.setup.Name+" while this run worked.", "Quadit stopped while this run worked")
+			// The agent's last words, if it said any, else why it stopped.
+			return failed(ReasonInterrupted, cmp.Or(r.lastWords(out), "Quadit stopped on "+r.setup.Name+" while this run worked."), "Quadit stopped while this run worked")
 		case out.Kind == outcomeUsageLimit:
 			end := failed(ReasonUsageLimit, r.lastWords(out), r.prog.Title()+"'s usage limit")
 			if !out.ResetsAt.IsZero() {
@@ -491,6 +500,8 @@ func (r *run) sawEvents(events []programEvent) {
 			}
 		case unreadableLine, toolBegun, toolEnded, subagentBegun, subagentEnded:
 			r.tools = true // the work may have had effects: not started again
+		case planSaid:
+			r.s.plans.set(r.session, ev.Tasks, r.s.clock.Now())
 		}
 	}
 	r.mu.Unlock()

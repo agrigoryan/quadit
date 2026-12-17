@@ -130,8 +130,12 @@ func (r *run) watch(ctx context.Context) {
 // of the transcript a write at a time, while the run works; while the
 // server cannot be reached, after a while that grows.
 func (r *run) sendReports(ctx context.Context) {
-	tick := time.NewTicker(r.s.times.items)
-	defer tick.Stop()
+	beat := r.s.times.itemsBeat
+	if beat == nil {
+		tick := time.NewTicker(r.s.times.items)
+		defer tick.Stop()
+		beat = tick.C
+	}
 	// The accept and the transcript each wait their own while after a
 	// failure: one failing does not hold the other back.
 	accept, items := &retry{}, &retry{}
@@ -139,7 +143,7 @@ func (r *run) sendReports(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-tick.C:
+		case <-beat:
 		case <-r.wake:
 		}
 		if accept.due() {

@@ -116,6 +116,8 @@ func (codex) Command(spec runSpec) []string {
 
 func (codex) Env() []string { return nil }
 
+func (codex) Logged(line []byte) []byte { return line }
+
 func (codex) Reader(spec runSpec) streamReader { return &codexReader{spec: spec} }
 
 func (codex) SignedIn() []string { return []string{"login", "status"} }

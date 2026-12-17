@@ -123,7 +123,7 @@ func readFixtures(t *testing.T, p agentProgram) {
 	files, _ := filepath.Glob(filepath.Join("testdata", "programs", p.Name()+"-*.jsonl"))
 	recorded := map[string][]string{
 		"claude": {"recorded-tools", "recorded-subagent", "recorded-background-subagent", "recorded-compaction", "recorded-lost", "recorded-stop",
-			"recorded-partial", "recorded-partial-tools", "recorded-partial-subagent", "recorded-plan", "recorded-stop-int"},
+			"recorded-partial", "recorded-partial-tools", "recorded-partial-subagent", "recorded-plan", "recorded-plan-resume-1", "recorded-plan-resume-2", "recorded-stop-int"},
 		"codex": {"recorded-text", "recorded-commands", "recorded-files", "recorded-subagent", "recorded-stop", "recorded-bad-model", "recorded-lost"},
 	}
 	for _, want := range append([]string{"fresh", "resume", "lost", "limit", "signedout", "error", "real-fresh", "real-resume", "real-lost", "real-tools"}, recorded[p.Name()]...) {

@@ -91,12 +91,13 @@ func (c systemClock) Awake() time.Duration { return time.Since(c.start) } // the
 
 // timings are every waiting time of the runner, in one place.
 type timings struct {
-	claimWait, watchWait time.Duration // a long poll's wait
-	renew                time.Duration // a claim's renewal (the server lets it lapse after 45 s)
-	unrenewed            time.Duration // a running run with no renewal taken this long is stopped (the server gives it up at twice that)
-	items                time.Duration // a write of a run's transcript, at most this often
-	forceWatch           time.Duration // a run asked to stop asks again, this often, whether to stop at once
-	idle                 time.Duration // the idle watchdog, in time awake
+	claimWait, watchWait time.Duration    // a long poll's wait
+	renew                time.Duration    // a claim's renewal (the server lets it lapse after 45 s)
+	unrenewed            time.Duration    // a running run with no renewal taken this long is stopped (the server gives it up at twice that)
+	items                time.Duration    // a write of a run's transcript, at most this often
+	itemsBeat            <-chan time.Time // a test's own beat in place of items
+	forceWatch           time.Duration    // a run asked to stop asks again, this often, whether to stop at once
+	idle                 time.Duration    // the idle watchdog, in time awake
 	watchdogTick         time.Duration
 	ladders              ladders
 	drain                time.Duration   // the pipes after the program exited
@@ -132,6 +133,7 @@ type serving struct {
 	env   []string
 	home  string
 	marks *sessionMarks
+	plans *sessionPlans // the sessions' to-do lists
 
 	outMu sync.Mutex
 
@@ -310,7 +312,7 @@ func Serve(ctx context.Context, cfg Config) (err error) {
 		return fmt.Errorf("%w: it is set up as %s (%s) now", ErrNotThatComputer, setup.Name, setup.Computer)
 	}
 	s := &serving{cfg: cfg, clock: cfg.clock, srv: cfg.Server, env: cfg.Env, home: cfg.Home, setup: setup, machine: setup.MachineID, reprobe: make(chan struct{}, 1),
-		marks:    &sessionMarks{path: filepath.Join(cfg.Dir, "sessions.json")},
+		marks: &sessionMarks{path: filepath.Join(cfg.Dir, "sessions.json")}, plans: &sessionPlans{path: filepath.Join(cfg.Dir, "plans.json")},
 		endsWake: make(chan struct{}, 1), delivered: make(chan struct{})}
 	s.times = defaultTimings()
 	if cfg.times != nil {
