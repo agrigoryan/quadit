@@ -389,10 +389,17 @@ func changeRemoved(ctx context.Context, dir string, change func([]string) []stri
 	defer lock.Close()
 	ids := change(readRemoved(dir))
 	if len(ids) == 0 {
-		if err := os.Remove(removedFile(dir)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
+		// Windows removes no file another has open (quadit runner
+		// worktrees reading the list): tried again for a moment, or the
+		// removals would be told once more with the next look.
+		var err error
+		for range 20 {
+			if err = os.Remove(removedFile(dir)); err == nil || errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			time.Sleep(50 * time.Millisecond)
 		}
-		return nil
+		return err
 	}
 	return writeJSONFile(removedFile(dir), ids)
 }
