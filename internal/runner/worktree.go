@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -337,12 +338,12 @@ func isWorktreeOf(ctx context.Context, env []string, path, repo string) bool {
 	}
 	g := gitCall{dir: path, env: env}
 	top, err := g.line(ctx, "rev-parse", "--show-toplevel")
-	if err != nil || realPath(top) != realPath(path) {
+	if err != nil || !samePath(top, path) {
 		return false
 	}
 	here, err := commonDir(ctx, g)
 	there, err2 := commonDir(ctx, gitCall{dir: repo, env: env})
-	return err == nil && err2 == nil && here == there
+	return err == nil && err2 == nil && samePath(here, there)
 }
 
 // branchThere is whether the repository has the branch.
@@ -375,8 +376,12 @@ func listWorktrees(ctx context.Context, g gitCall) ([]gitWorktree, error) {
 }
 
 // samePath is whether a and b are one path, their symlinks resolved as
-// far as they are there.
-func samePath(a, b string) bool { return resolved(a) == resolved(b) }
+// far as they are there: in one form whichever separator git printed (/
+// on Windows too), without case on Windows, whose folders have none.
+func samePath(a, b string) bool {
+	ra, rb := resolved(a), resolved(b)
+	return ra == rb || runtime.GOOS == "windows" && strings.EqualFold(ra, rb)
+}
 
 // resolved is path with the symlinks of the longest part of it that is
 // there resolved.

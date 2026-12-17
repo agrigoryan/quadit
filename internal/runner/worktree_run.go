@@ -188,7 +188,7 @@ func (r *run) findOrMake(ctx context.Context) (worktreeRecord, bool, error) {
 	if err != nil && !isGone(err) {
 		return rec, false, fmt.Errorf("its record cannot be read (%w): quadit runner worktree remove %s --discard removes it", err, c.Task.Key)
 	}
-	if have && (rec.Machine != r.setup.MachineID || realPath(rec.Repo) != realPath(repo)) {
+	if have && (rec.Machine != r.setup.MachineID || !samePath(rec.Repo, repo)) {
 		return rec, false, fmt.Errorf("%s was made from another repository or on another computer: quadit runner worktree remove %s --discard removes it", rec.Label, c.Task.Key)
 	}
 	_, statErr := os.Lstat(path)
