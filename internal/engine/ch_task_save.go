@@ -167,10 +167,9 @@ func (c *cx) saveTask(t core.Task, p *patch, extra core.EventData) error {
 	}
 	data := extra
 	data.ID, data.Key, data.Changes = t.ID, &t.Key, p.changes
-	if data.Restored || data.FromProjectID != "" {
-		// A task brought back from the trash, or moved in from a project
-		// the reader may not read, is not in the copies of those who did
-		// not hold it (the trash is not copied): it comes whole.
+	if data.Restored {
+		// A task brought back from the trash is not in the copies of those
+		// who did not hold it (the trash is not copied): it comes whole.
 		var now core.Task
 		if err := c.tx.Get(c.ctx, &now, store.Eq("id", t.ID)); err != nil {
 			return err

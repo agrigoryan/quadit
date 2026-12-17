@@ -152,7 +152,8 @@ func TestATaskTimelineReadsBackFromItsNewest(t *testing.T) {
 
 // TestATaskMovedOutOfReachIsGoneFromItsOldProjectsFeed: a reader of the old
 // project only is told the task is gone, by its old key, and not where it
-// went; a reader of the new project only gets its whole row.
+// went, after the move; a reader of the new project only is told the move
+// (its changes: it sees the task after a reload) and not that it is gone.
 func TestATaskMovedOutOfReachIsGoneFromItsOldProjectsFeed(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -184,8 +185,13 @@ func TestATaskMovedOutOfReachIsGoneFromItsOldProjectsFeed(t *testing.T) {
 			}
 		}
 		got = feed(next)
-		if strings.Contains(got, "task.moved_out") || !strings.Contains(got, `"row":{`) || !strings.Contains(got, `"title":"Secret boss"`) {
-			t.Fatalf("the new project's reader does not get the whole task:\n%s", got)
+		if strings.Contains(got, "task.moved_out") || !strings.Contains(got, `"from_project_id"`) || strings.Contains(got, `"title":"Secret boss"`) {
+			t.Fatalf("the new project's reader is not told the move alone:\n%s", got)
+		}
+		var both struct{ Events []struct{ Type string } }
+		s.call(t, s.owner, "", "GET", fmt.Sprintf("%s/events?after=%d&types=task.updated,task.moved_out", w, at.Seq), nil, 200, &both)
+		if len(both.Events) != 2 || both.Events[0].Type != "task.updated" || both.Events[1].Type != "task.moved_out" {
+			t.Fatalf("a reader of both is told %+v, want the move, then that it is gone from the old project", both.Events)
 		}
 	})
 }

@@ -228,10 +228,14 @@ describe("applyEvent on a restore from the trash", () => {
 });
 
 describe("applyEvent on a task moved to another project", () => {
-  const out = event(7, { type: "task.moved_out", data: { id: "t1", gone: true, key: "SVA-1" } });
-  const moved = event(8, {
-    data: { id: "t1", from_project_id: "p1", row: { id: "t1", project_id: "p2", key: "OPS-1", title: "Boss" } },
+  const moved = event(7, {
+    data: {
+      id: "t1",
+      from_project_id: "p1",
+      changes: { project_id: { from: "p1", to: "p2" }, key: { from: "SVA-1", to: "OPS-1" } },
+    },
   });
+  const out = event(8, { type: "task.moved_out", project_id: "p1", data: { id: "t1", gone: true, key: "SVA-1" } });
   const held = withRows({ tasks: [{ id: "t1", project_id: "p1", key: "SVA-1", title: "Boss" }] });
 
   it("drops it for a reader of the old project alone, whose links to it would lead nowhere", () => {
@@ -239,10 +243,10 @@ describe("applyEvent on a task moved to another project", () => {
   });
 
   it("keeps it, where it went, for a reader of both", () => {
-    expect(apply(held, out, moved).tasks.t1).toMatchObject({ project_id: "p2", key: "OPS-1" });
+    expect(apply(held, moved, out).tasks.t1).toMatchObject({ project_id: "p2", key: "OPS-1" });
   });
 
-  it("adds it for a reader of the new project alone", () => {
-    expect(apply(withRows({}), moved).tasks.t1).toMatchObject({ key: "OPS-1" });
+  it("brings nothing to a reader of the new project alone, who sees it after a reload", () => {
+    expect(apply(withRows({}), moved, out).tasks.t1).toBeUndefined();
   });
 });

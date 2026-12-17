@@ -28,8 +28,7 @@ type taskMoveArgs struct {
 // person's stop asks, and what they carried is asked again in the new
 // project (moveRuns). A reader of the old project who may not read the new
 // one is told the task is gone from there (task.moved_out, which says
-// nothing of where it went), before the move itself, whose event brings
-// the whole row to whoever reads the new project.
+// nothing of where it went).
 func taskMove(c *cx, a taskMoveArgs) error {
 	t, err := c.task("id", a.ID)
 	if err != nil {
@@ -78,11 +77,17 @@ func taskMove(c *cx, a taskMoveArgs) error {
 	if err := c.setLabels(p, &t, keep); err != nil {
 		return err
 	}
-	if err := c.emit(event{seq: c.tx.NextSeq(), typ: "task.moved_out", entity: "task", entityID: t.ID, place: inProject(oldProject), data: core.EventData{ID: t.ID, Gone: true, Key: &oldKey}}); err != nil {
-		return err
-	}
 	t.ProjectID, t.Number, t.Key = to.ID, n, to.Key+"-"+strconv.Itoa(n)
 	if err := c.saveTask(t, p, core.EventData{MovedFrom: oldKey, FromProjectID: oldProject}); err != nil {
+		return err
+	}
+	// The old project is told after the move: a reader of both projects
+	// already has the task where it went and keeps it (a copy drops the
+	// task only while it holds it in the project it moved out of: the
+	// web's data/apply.ts). A reader of only the new project does not hold
+	// the task, and the move's update carries its changes only: they see
+	// it after a reload.
+	if err := c.emit(event{seq: c.tx.NextSeq(), typ: "task.moved_out", entity: "task", entityID: t.ID, place: inProject(oldProject), data: core.EventData{ID: t.ID, Gone: true, Key: &oldKey}}); err != nil {
 		return err
 	}
 	if err := c.moveRuns(t); err != nil {
