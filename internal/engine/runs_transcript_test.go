@@ -138,7 +138,7 @@ func TestATranscriptIsWrittenItemByItem(t *testing.T) {
 				{"too many items", engine.TranscriptWrite{Items: many}, "items"},
 				{"no ordinal", engine.TranscriptWrite{Items: []core.RunItem{{Kind: core.ItemText, State: core.ItemOK}}}, "ordinal"},
 				{"an ordinal twice", engine.TranscriptWrite{Items: []core.RunItem{{Ordinal: 9, Kind: core.ItemText, State: core.ItemOK}, {Ordinal: 9, Kind: core.ItemText, State: core.ItemOK}}}, "ordinal"},
-				{"an unknown kind", engine.TranscriptWrite{Items: []core.RunItem{{Ordinal: 9, Kind: "plan", State: core.ItemOK}}}, "kind"},
+				{"an unknown kind", engine.TranscriptWrite{Items: []core.RunItem{{Ordinal: 9, Kind: "bogus", State: core.ItemOK}}}, "kind"},
 				{"an unknown state", engine.TranscriptWrite{Items: []core.RunItem{{Ordinal: 9, Kind: core.ItemText, State: "done"}}}, "state"},
 				{"a tool on text", engine.TranscriptWrite{Items: []core.RunItem{{Ordinal: 9, Kind: core.ItemText, State: core.ItemOK, Tool: "Bash"}}}, "tool"},
 				{"a body past 64 KiB", engine.TranscriptWrite{Items: []core.RunItem{{Ordinal: 9, Kind: core.ItemText, State: core.ItemOK, Body: strings.Repeat("a", 64<<10+1)}}}, "body"},

@@ -111,9 +111,10 @@ func TestALadderStopsTheWholeGroup(t *testing.T) {
 		t.Fatal("the ladder says the group is left")
 	}
 	<-exited
-	if alive(cmd.Process.Pid) || alive(child(record)) || groupLeft(cmd.Process.Pid) {
-		t.Fatal("something of the program's group still runs")
-	}
+	// A process just ended can read as alive for an instant more (seen on Windows).
+	eventually(t, "nothing of the program's group running", func() bool {
+		return !alive(cmd.Process.Pid) && !alive(child(record)) && !groupLeft(cmd.Process.Pid)
+	})
 }
 
 func TestACutLadderGivesWayToTheQuickOne(t *testing.T) {

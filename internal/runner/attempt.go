@@ -75,7 +75,7 @@ func (r *run) attempt(ctx context.Context, spec runSpec, prompt string, n int) (
 	}
 	defer pipes.close()
 	cmd.Dir = r.folder.Path
-	cmd.Env = programEnv(s.env, s.cfg.Quadit, &runVars{URL: r.setup.Server, Workspace: r.setup.Workspace.ID, Token: r.c.Token, Run: r.c.Run.ID})
+	cmd.Env = append(programEnv(s.env, s.cfg.Quadit, &runVars{URL: r.setup.Server, Workspace: r.setup.Workspace.ID, Token: r.c.Token, Run: r.c.Run.ID}), r.prog.Env()...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = pipes.inRead, pipes.outWrite, pipes.errWrite
 
 	// The start is written down before it happens; a start that cannot be
@@ -168,7 +168,7 @@ func (r *run) attempt(ctx context.Context, spec runSpec, prompt string, n int) (
 			}
 			// The token goes before anything reads the line: what it leads
 			// to (an item, a tool's name, the reply) is cut only after.
-			r.log.Line("out", r.loggable(line.text))
+			r.log.Line("out", r.loggable(r.prog.Logged(line.text)))
 			r.sawEvents(reader.Line(line.text))
 		}
 	}()

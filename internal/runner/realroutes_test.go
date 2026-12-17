@@ -401,12 +401,18 @@ func TestTheFakeAndTheRealRoutesRefuseAlike(t *testing.T) {
 }
 
 // sendAll sends every write a transcript makes to a real server, as the
-// runner does: a write refused is cut in halves until its bad item is let
-// go of. It fails the test on any error but a refusal.
+// runner does, the claim renewed before each: a write refused is cut in
+// halves until its bad item is let go of. It fails the test on any error
+// but a refusal.
 func sendAll(t *testing.T, srv Server, c *Claim, tr *transcript) (writes, refusals int) {
 	t.Helper()
 	for w, ok := tr.take(); ok; w, ok = tr.take() {
 		writes++
+		// Renewed before each write, as a serving runner does on its own
+		// timer: a slow machine does not let the claim lapse.
+		if _, err := srv.Renew(context.Background(), c.Run.ID, c.Run.ClaimID); err != nil {
+			t.Fatalf("the renewal before write %d: %v", writes, err)
+		}
 		_, err := srv.Items(context.Background(), c.Run.ID, c.Run.ClaimID, w.ItemsWrite)
 		switch {
 		case err == nil:
@@ -440,7 +446,7 @@ func TestTheTranscriptFitsTheRealServersBounds(t *testing.T) {
 	if err := srv.Accept(context.Background(), c.Run.ID, c.Run.ClaimID, Accepted{ID: id.New(), ProgramSession: id.New(), Fresh: true}); err != nil {
 		t.Fatal(err)
 	}
-	tr := newTranscript(c.NextOrdinal, func(s string) string { return s }, time.Now)
+	tr := newTranscript(c.NextOrdinal, func(s string) string { return s }, func(s string) string { return s }, time.Now)
 	tr.workIn("/home/p/game", true)
 	huge := 1 << 60
 	events := []programEvent{
@@ -511,5 +517,100 @@ func TestTheRealServerEndsAForcedClaimedRunAndSaysItWasForced(t *testing.T) {
 	r.watch(context.Background())
 	if !closed(r.forceAsked) || !closed(r.lost) {
 		t.Fatalf("the watch heard: force %v, lost %v", closed(r.forceAsked), closed(r.lost))
+	}
+}
+
+// A text said as it grows (a recording of Claude Code with partial
+// messages) is written running, longer, then ok, under one ordinal, and
+// the real server takes each write as it is.
+func TestTheRealServerTakesATextAsItGrows(t *testing.T) {
+	rs := startRealServer(t)
+	project := rs.project("SVA")
+	rs.agent("artist", "claude")
+	_, srv := realComputer(t, rs, "3f9c0a7d5e21b864", project)
+	key := rs.task("SVA", "Draw the boss")
+	rs.assign(key, "artist")
+	c := claimNow(t, srv)
+	if err := srv.Accept(context.Background(), c.Run.ID, c.Run.ClaimID, Accepted{ID: id.New(), ProgramSession: id.New(), Fresh: true}); err != nil {
+		t.Fatal(err)
+	}
+	tr := newTranscript(c.NextOrdinal, func(s string) string { return s }, func(s string) string { return s }, time.Now)
+	tr.workIn("/home/p/game", true)
+	reader := claudeCode{}.Reader(runSpec{Now: time.Now})
+	var written []RunItem // the first text as the server has it, each time it changed
+	for _, line := range recordedLines(t, "claude-recorded-partial-tools") {
+		tr.said(reader.Line([]byte(line)))
+		if _, refusals := sendAll(t, srv, c, tr); refusals > 0 {
+			t.Fatalf("a write refused after %s", line)
+		}
+		for _, it := range rs.items(c.Run.ID).Items {
+			if it.Kind == ItemText && (len(written) == 0 || it.Ordinal == written[0].Ordinal && it.Body+it.State != written[len(written)-1].Body+written[len(written)-1].State) {
+				written = append(written, it)
+				break
+			}
+		}
+	}
+	if len(written) < 3 {
+		t.Fatalf("the text written %d times", len(written))
+	}
+	whole := written[len(written)-1]
+	for i, it := range written[:len(written)-1] {
+		if it.State != ItemRunning || !strings.HasPrefix(whole.Body, it.Body) || i > 0 && len(it.Body) <= len(written[i-1].Body) {
+			t.Fatalf("written %d: %+v, then %+v", i, it, whole)
+		}
+	}
+	if whole.State != ItemOK || whole.EndedAt == 0 {
+		t.Fatalf("the text at last %+v", whole)
+	}
+}
+
+// The plan (a recording of Claude Code keeping a to-do list) is one item
+// the real server takes: running as the list changes, ok at the run's end.
+func TestTheRealServerTakesThePlan(t *testing.T) {
+	rs := startRealServer(t)
+	project := rs.project("SVA")
+	rs.agent("artist", "claude")
+	_, srv := realComputer(t, rs, "3f9c0a7d5e21b864", project)
+	key := rs.task("SVA", "Draw the boss")
+	rs.assign(key, "artist")
+	c := claimNow(t, srv)
+	if err := srv.Accept(context.Background(), c.Run.ID, c.Run.ClaimID, Accepted{ID: id.New(), ProgramSession: id.New(), Fresh: true}); err != nil {
+		t.Fatal(err)
+	}
+	tr := newTranscript(c.NextOrdinal, func(s string) string { return s }, func(s string) string { return s }, time.Now)
+	tr.workIn("/home/p/game", true)
+	reader := claudeCode{}.Reader(runSpec{Now: time.Now})
+	var titles []string // the plan as the server had it, each time it changed
+	plan := func() RunItem {
+		var plans []RunItem
+		for _, it := range rs.items(c.Run.ID).Items {
+			if it.Kind == ItemPlan {
+				plans = append(plans, it)
+			}
+		}
+		if len(plans) > 1 {
+			t.Fatalf("%d plans", len(plans))
+		}
+		if len(plans) == 0 {
+			return RunItem{}
+		}
+		return plans[0]
+	}
+	for _, line := range recordedLines(t, "claude-recorded-plan") {
+		tr.said(reader.Line([]byte(line)))
+		if _, refusals := sendAll(t, srv, c, tr); refusals > 0 {
+			t.Fatalf("a write refused after %s", line)
+		}
+		if p := plan(); p.Title != "" && (len(titles) == 0 || titles[len(titles)-1] != p.State+" "+p.Title) {
+			titles = append(titles, p.State+" "+p.Title)
+		}
+	}
+	tr.endOpen()
+	sendAll(t, srv, c, tr)
+	p := plan()
+	titles = append(titles, p.State+" "+p.Title)
+	want := []string{"running 0 of 1 done", "running 0 of 2 done", "running 0 of 3 done", "running 1 of 3 done", "running 2 of 3 done", "running 3 of 3 done", "ok 3 of 3 done"}
+	if !slices.Equal(titles, want) || p.Body != "[x] xxx\n[x] xxx\n[x] xxxxx" {
+		t.Fatalf("the plan written as %q, at last %+v", titles, p)
 	}
 }

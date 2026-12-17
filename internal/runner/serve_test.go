@@ -40,9 +40,10 @@ func TestARunIsClaimedAcceptedReportedAndEndsDone(t *testing.T) {
 		t.Fatalf("started in %s", start.Dir)
 	}
 	// The program's environment: the run's own Quadit, nothing of the
-	// person's login or of another Claude Code session.
+	// person's login or of another Claude Code session; Claude Code's
+	// task tools on, for the plan.
 	if start.Env["QUADIT_URL"] != "https://quadit.test" || start.Env["QUADIT_TOKEN"] != r.claim.Token || !id.Valid(start.Env["QUADIT_WORKSPACE"]) ||
-		start.Env["QUADIT_RUN"] != run || start.Env["CLAUDECODE"] != "" || len(start.Env) != 4 {
+		start.Env["QUADIT_RUN"] != run || start.Env["CLAUDECODE"] != "" || start.Env["CLAUDE_CODE_ENABLE_TODO_TOOLS"] != "1" || len(start.Env) != 5 {
 		t.Fatalf("the environment: %v", start.Env)
 	}
 	for _, want := range []string{"Quadit started you, @builder, on Test Mac in ~/sva, for task SVA-12.", "This is run " + run,
@@ -143,10 +144,11 @@ func TestAStopEndsTheRunStoppedWithTheProgramGone(t *testing.T) {
 	w.ready(t)
 	w.srv.askStop(run)
 	end := w.srv.waitEnd(t, run)
-	// On Windows a stop ends the job at once: the program has no last word.
+	// On Windows a stop ends the job at once: the program says nothing more,
+	// and its last words are what it had said.
 	want := "Stopped halfway."
 	if runtime.GOOS == "windows" {
-		want = ""
+		want = "Working."
 	}
 	if end.State != StateStopped || end.Final != want {
 		t.Fatalf("the end: %+v", end)

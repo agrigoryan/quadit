@@ -270,6 +270,7 @@ const (
 	ItemSubagent = "subagent" // a subagent the agent started; what it did names it as parent
 	ItemThinking = "thinking" // that it thought, and for how long: never its words
 	ItemNotice   = "notice"   // the runner's own line
+	ItemPlan     = "plan"     // the agent's to-do list, one a run: a line an entry, its title how many are done
 
 	ItemRunning = "running"
 	ItemOK      = "ok"

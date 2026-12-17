@@ -33,6 +33,11 @@ type agentProgram interface {
 	// prompt is never an argument: it goes on standard input. Always an
 	// argument list, never a shell's line.
 	Command(spec runSpec) []string
+	// Env is what a run's environment adds for the program: switches its
+	// reader reads the output of.
+	Env() []string
+	// Logged is what the run's log keeps of a line of its output.
+	Logged(line []byte) []byte
 	// Reader reads one attempt's standard output, a line at a time.
 	Reader(spec runSpec) streamReader
 	// SignedIn is the argument list of its passive sign-in check, and
@@ -73,6 +78,9 @@ type runSpec struct {
 	// Mask takes the run token out of a text the program wrote, before
 	// any cut (nil: none to take out).
 	Mask func(string) string
+	// Plan is the to-do list the resumed session kept, as its last run
+	// left it.
+	Plan []planTask
 }
 
 // masked is text with Mask applied.
@@ -115,8 +123,22 @@ type (
 	// unreadableLine is a line on the protocol's output that could not be
 	// read: it may have been a tool's.
 	unreadableLine struct{}
-	// textSaid is the agent's words: a whole block of them.
-	textSaid struct{ Parent, Text string }
+	// textSaid is the agent's words: a whole block of them. ID names the
+	// block when its words came as they were said (textGrew): the whole
+	// ends the same item.
+	textSaid struct{ ID, Parent, Text string }
+	// textGrew is a block's words as they are said: Text comes after what
+	// came before under the same ID.
+	textGrew struct{ ID, Parent, Text string }
+	// planSaid is the agent's to-do list as it is now, whole, in its
+	// order: what its task tools made of it, with More entries past those
+	// kept. Changed: the run changed it (a read of it changes nothing
+	// shown until the run changes it).
+	planSaid struct {
+		Tasks   []planTask
+		More    int
+		Changed bool
+	}
 	// toolBegun is a tool's call begun, ID the program's id of it: its
 	// effects may follow. toolEnded is its end, by the same id. Timed:
 	// the program tells its begin as it happens, so the time to its end
@@ -143,10 +165,18 @@ type (
 	}
 	// thought is the agent having thought, for MS milliseconds when told.
 	// Its words are never read: the programs withhold them.
+	// ID names the block when its start was told (thoughtBegun): this
+	// ends the same item.
 	thought struct {
-		Parent string
-		MS     int64
+		ID, Parent string
+		MS         int64
 	}
+	// thoughtBegun is the agent beginning to think, its block named by
+	// ID: an item running until its thought.
+	thoughtBegun struct{ ID, Parent string }
+	// blockLeft is a block being said (a text, a thinking) whose whole
+	// will not come: the program went on to another. It ends as it is.
+	blockLeft struct{ ID string }
 	// compacted is the conversation compacted, from Before tokens to
 	// After when told.
 	compacted struct{ Before, After int64 }
@@ -164,6 +194,10 @@ func (sessionSaid) isEvent()    {}
 func (turnTaken) isEvent()      {}
 func (unreadableLine) isEvent() {}
 func (textSaid) isEvent()       {}
+func (textGrew) isEvent()       {}
+func (thoughtBegun) isEvent()   {}
+func (blockLeft) isEvent()      {}
+func (planSaid) isEvent()       {}
 func (toolBegun) isEvent()      {}
 func (toolEnded) isEvent()      {}
 func (subagentBegun) isEvent()  {}
@@ -173,6 +207,29 @@ func (compacted) isEvent()      {}
 func (usageSaid) isEvent()      {}
 func (limitNear) isEvent()      {}
 func (noticed) isEvent()        {}
+
+// planTask is one entry of the agent's to-do list: the program's id of
+// it, its subject (masked), and its status as the program says it:
+// planPending, planDoing, planDone (any other read as pending). A
+// session's list is kept as these (sessionPlans).
+type planTask struct {
+	ID      string `json:"id"`
+	Subject string `json:"subject"`
+	Status  string `json:"status"`
+}
+
+// maxPlan is the most entries of a list kept; maxSubject the most of an
+// entry's subject (a plan's line shows less).
+const (
+	maxPlan    = 1000
+	maxSubject = 4 * maxTitle
+)
+
+const (
+	planPending = "pending"
+	planDoing   = "in_progress"
+	planDone    = "completed"
+)
 
 // toolCall is a tool's call as its program said it, made general: what
 // kind of work it is and what it works on, for its title.

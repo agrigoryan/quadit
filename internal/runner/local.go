@@ -8,6 +8,7 @@
 //	logs/<run>.log       what a run's program printed; the last 20 runs' kept
 //	locks/<folder>.lock  held by the run working in a folder
 //	sessions.json        each session's file as the last run left it (the session_open check)
+//	plans.json           each session's to-do list as its last run left it (a resumed one goes on from it)
 
 package runner
 
@@ -143,7 +144,7 @@ func ForgetSetup(dir string) error {
 	if !foreign {
 		err = errors.Join(err, os.RemoveAll(filepath.Join(dir, "runs")))
 	}
-	err = errors.Join(err, os.RemoveAll(filepath.Join(dir, "sessions.json")))
+	err = errors.Join(err, os.RemoveAll(filepath.Join(dir, "sessions.json")), os.RemoveAll(filepath.Join(dir, "plans.json")))
 	return errors.Join(err, removeFreeLocks(dir))
 }
 
@@ -586,4 +587,59 @@ func (m *sessionMarks) set(session, file string) {
 		}
 	}
 	_ = writeJSONFile(m.path, marks) // a mark not kept: the next run of the session does not wait
+}
+
+// sessionPlans are the agents' to-do lists by session, as each session's
+// last run left it: the program keeps its list in its session, so a
+// resumed one goes on from it. The lists written last are kept, 200 at
+// most and maxPlansBytes of their entries at most.
+type sessionPlans struct {
+	mu   sync.Mutex
+	path string
+}
+
+// maxPlansBytes bounds the lists kept: one list at its bound is smaller.
+const maxPlansBytes = 4 << 20
+
+// keptPlan is a session's list, and when it was written.
+type keptPlan struct {
+	At    int64      `json:"at"` // Unix milliseconds
+	Tasks []planTask `json:"tasks"`
+}
+
+func (p *sessionPlans) read() map[string]keptPlan {
+	plans := map[string]keptPlan{}
+	if readJSONFile(p.path, &plans) != nil || plans == nil {
+		plans = map[string]keptPlan{} // none yet, or unreadable: a resumed session's list starts empty
+	}
+	return plans
+}
+
+// get is the list session's last run left, at most maxPlan entries.
+func (p *sessionPlans) get(session string) []planTask {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	tasks := p.read()[session].Tasks
+	return tasks[:min(len(tasks), maxPlan)]
+}
+
+// set keeps session's list as it is now.
+func (p *sessionPlans) set(session string, tasks []planTask, now time.Time) {
+	if session == "" {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	plans := p.read()
+	plans[session] = keptPlan{At: now.UnixMilli(), Tasks: tasks[:min(len(tasks), maxPlan)]}
+	size := 0
+	for i, k := range slices.SortedFunc(maps.Keys(plans), func(a, b string) int { return cmp.Compare(plans[b].At, plans[a].At) }) {
+		for _, task := range plans[k].Tasks {
+			size += len(task.ID) + len(task.Subject) + len(task.Status) + 48 // its JSON's own
+		}
+		if k != session && (i >= 200 || size > maxPlansBytes) {
+			delete(plans, k) // newest first: what is let go of is older
+		}
+	}
+	_ = writeJSONFile(p.path, plans) // a list not kept: the session's next run starts from what it reads of it
 }
