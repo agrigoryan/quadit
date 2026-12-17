@@ -126,12 +126,21 @@ func report(r core.Runner, c *engine.Claim) engine.Report {
 // finish accepts a claimed run and ends it done with final.
 func (w *world) finish(r core.Runner, c *engine.Claim, final string) {
 	w.t.Helper()
-	if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(r, c), id.New(), false, nil); err != nil {
+	if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(r, c), id.New(), false, mainPlace(c)); err != nil {
 		w.t.Fatal(err)
 	}
 	if err := w.e.EndRun(w.ctx(), w.ws.ID, report(r, c), engine.RunEnd{State: core.RunDone, Final: final}); err != nil {
 		w.t.Fatal(err)
 	}
+}
+
+// mainPlace is the place an accept of claim c gives: {mode: main} for a
+// chat's run in a worktree folder's main checkout, else none.
+func mainPlace(c *engine.Claim) *engine.AcceptPlace {
+	if c.Place.Mode == core.PlaceMain {
+		return &engine.AcceptPlace{Mode: core.PlaceMain}
+	}
+	return nil
 }
 
 // runsOf is an agent's runs, oldest first.

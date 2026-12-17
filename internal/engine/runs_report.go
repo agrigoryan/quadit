@@ -177,6 +177,9 @@ func (e *Engine) AcceptRun(ctx context.Context, workspaceID string, rep Report, 
 		if moved, err := c.move(&run, []string{core.RunClaimed}, p); err != nil || !moved {
 			return cmpErr(err, claimLost())
 		}
+		if err := c.outcomeRunStarts(run); err != nil {
+			return err
+		}
 		_, err = c.tx.Update(c.ctx, "conversations", map[string]any{"native_session": programSession, "session_state": core.SessionOK,
 			"runner_id": run.RunnerID, "folder_label": run.FolderLabel, "folder_mode": mode, "program": run.Program, "generation": generation,
 			"updated_seq": c.tx.Seq()}, store.Eq("id", conv.ID))
@@ -244,7 +247,7 @@ func (e *Engine) EndRun(ctx context.Context, workspaceID string, rep Report, end
 			return invalid("state", "a run is stopped only when a person asked it to stop; one that ended otherwise failed, with its reason")
 		}
 		ended, err := c.end(&run, from, ending{state: end.State, reason: end.Reason, summary: summaryOf(end.Final), resetsAt: end.ResetsAt,
-			model: end.Model, usage: end.Usage, files: []core.RunFile(end.Files), filesMore: end.FilesMore, confirmed: true})
+			model: end.Model, usage: end.Usage, files: []core.RunFile(end.Files), filesMore: end.FilesMore, confirmed: true, tellLater: true})
 		if err != nil || !ended {
 			if err == nil && run.State == core.RunClaimed && end.State == core.RunDone {
 				return invalid("state", "a run is done only once its program took the prompt (accept)")
@@ -258,6 +261,10 @@ func (e *Engine) EndRun(ctx context.Context, workspaceID string, rep Report, end
 			if err := c.reply(run, end.Final); err != nil {
 				return err
 			}
+		}
+		// What the run leaves is told once its tree is stored.
+		if err := c.outcomeOfRun(run); err != nil {
+			return err
 		}
 		if end.SessionState == core.SessionLost {
 			if _, err := c.tx.Update(c.ctx, "conversations", map[string]any{"session_state": core.SessionLost, "updated_seq": c.tx.Seq()},

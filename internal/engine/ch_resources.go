@@ -193,6 +193,9 @@ func resourceAcquire(c *cx, a resourceAcquireArgs) error {
 		if err != nil {
 			return err
 		}
+		if err := c.notAChat(t, "task"); err != nil {
+			return err
+		}
 		cl.TaskID = t.ID
 	}
 	held := false

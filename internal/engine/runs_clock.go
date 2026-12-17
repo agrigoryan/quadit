@@ -39,7 +39,10 @@ import (
 //     that wait no report of it is taken (held): the wait only keeps the
 //     conversation from starting another run while the program may still
 //     be at work in the folder of a computer asleep, which drops the run
-//     once it wakes and hears its claim is lost.
+//     once it wakes and hears its claim is lost;
+//   - a chat's outcomes held pending (a cap reached, its person not a
+//     current member) start their run once that no longer holds
+//     (reconsiderOutcomes).
 //
 // What a run needs is read first, and only a run that needs a step is
 // written, read again inside its write.
@@ -52,6 +55,9 @@ func (e *Engine) ExpireRuns(ctx context.Context) error {
 	for _, ws := range wss {
 		if err := e.expireRunsOf(ctx, ws.ID); err != nil {
 			failed = append(failed, fmt.Errorf("the clock on the runs of %s: %w", ws.Slug, err))
+		}
+		if err := e.reconsiderOutcomes(ctx, ws.ID); err != nil {
+			failed = append(failed, fmt.Errorf("the clock on the held outcomes of %s: %w", ws.Slug, err))
 		}
 	}
 	return errors.Join(failed...)
@@ -460,4 +466,71 @@ func (c *cx) afreshContinuations(where ...store.Cond) error {
 		}
 	}
 	return nil
+}
+
+// reconsiderOutcomes is the clock's look at a workspace's chats whose
+// outcomes are held, pending with no run: once nothing holds them any
+// more (decideOutcome: the cap's hour lifted, the chat's person can be
+// asked for again, no run open), what is pending on the chat starts as
+// when its last run ended (startNext). Each chat is read first, and
+// written only when it would start something.
+func (e *Engine) reconsiderOutcomes(ctx context.Context, workspaceID string) error {
+	db := e.st.In(workspaceID)
+	var items []core.Notification
+	if err := db.List(ctx, &items, store.Q{Where: []store.Cond{store.Eq("type", core.NoteHandoff), store.Null("run_id"), store.NotNull("asked_by")},
+		Order: "seq"}); err != nil {
+		return err
+	}
+	r := runReads{ctx: ctx, db: db, at: e.now().UnixMilli()}
+	seen := map[string]bool{}
+	var failed []error
+	for _, n := range items {
+		if seen[n.UserID+"|"+n.TaskID] {
+			continue
+		}
+		seen[n.UserID+"|"+n.TaskID] = true
+		var conv core.Conversation
+		if found, err := store.Find(ctx, db, &conv, store.Eq("agent_id", n.UserID), store.Eq("task_id", n.TaskID)); err != nil || !found {
+			failed = append(failed, err)
+			continue
+		}
+		var agent core.Member
+		if found, err := store.Find(ctx, db, &agent, store.Eq("user_id", n.UserID), store.Null("removed_at"), store.Null("suspended_at")); err != nil || !found {
+			failed = append(failed, err)
+			continue
+		}
+		if _, wait, err := r.decideOutcome(agent, conv, n.AskedBy); err != nil || wait {
+			failed = append(failed, err)
+			continue
+		}
+		failed = append(failed, e.runWrite(ctx, workspaceID, "run.expire", func(c *cx) error {
+			if err := c.as(n.UserID); err != nil {
+				return err
+			}
+			return c.reconsider(conv.ID)
+		}))
+	}
+	return errors.Join(failed...)
+}
+
+// reconsider starts what conversation convID's pending items ask, as its
+// last run's end would have (startNext), unless it has a run open.
+func (c *cx) reconsider(convID string) error {
+	var conv core.Conversation
+	if err := c.tx.Get(c.ctx, &conv, store.Eq("id", convID)); err != nil {
+		return err
+	}
+	if open, err := c.reads().hasOpenRun(conv.ID); err != nil || open {
+		return err
+	}
+	var last []core.Run
+	if err := c.tx.List(c.ctx, &last, store.Q{Where: []store.Cond{store.Eq("conversation_id", conv.ID), store.In("state", core.EndedRunStates)},
+		Order: "-ended_at,id", Limit: 1}); err != nil {
+		return err
+	}
+	var ended core.Run
+	if len(last) == 1 {
+		ended = last[0]
+	}
+	return c.startNext(conv, ended)
 }

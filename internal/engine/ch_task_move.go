@@ -34,7 +34,7 @@ func taskMove(c *cx, a taskMoveArgs) error {
 	if err != nil {
 		return err
 	}
-	if err := notAChat(t, "id"); err != nil {
+	if err := c.notAChat(t, "id"); err != nil {
 		return err
 	}
 	// The task must be the actor's to reach where it is, not only where it

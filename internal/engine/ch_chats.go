@@ -68,6 +68,9 @@ func chatCreate(c *cx, a chatCreateArgs) error {
 	if !agent.Scope.MayRead(project.ID) {
 		return invalid("agent", "@%s's access does not include project %s, so it cannot chat about it", agent.Handle, project.Key)
 	}
+	if agent.SuspendedAt != 0 {
+		return invalid("agent", "@%s is suspended: it answers no chat until it is resumed", agent.Handle)
+	}
 	if agent.Program == "" {
 		return invalid("agent", "@%s has no program to run: give it one in its settings first", agent.Handle)
 	}
@@ -145,10 +148,14 @@ func (c *cx) firstOpenStatus(project core.Project) (core.Status, error) {
 }
 
 // notAChat refuses a change a chat does not take, of field when it is one
-// field of it.
-func notAChat(t core.Task, field string) error {
+// field of it. A caller who may not reach the chat's project is told
+// that, as of any task there, before anything that says it is a chat.
+func (c *cx) notAChat(t core.Task, field string) error {
 	if !t.IsChat() {
 		return nil
+	}
+	if err := c.mayWriteIn(t.ProjectID); err != nil {
+		return err
 	}
 	e := &Error{Code: CodeConflict, Field: field, Reason: ReasonChat,
 		Message: t.Key + " is a chat: on a chat only its title, archiving, the trash, comments, decisions, files, reactions and links change"}
@@ -191,10 +198,14 @@ func taskEntity(t core.Task) string {
 }
 
 // chatTakes refuses a task.update of a chat that changes more than its
-// title and whether it is archived, and an agent's archiving of one.
+// title and whether it is archived, and an agent's renaming or archiving
+// of one; a caller who may not reach its project is told that first.
 func (c *cx) chatTakes(t core.Task, a taskUpdateArgs) error {
 	if !t.IsChat() {
 		return nil
+	}
+	if err := c.mayWriteIn(t.ProjectID); err != nil {
+		return err
 	}
 	for _, f := range []struct {
 		name string
@@ -204,7 +215,12 @@ func (c *cx) chatTakes(t core.Task, a taskUpdateArgs) error {
 		{"cycle", a.Cycle.Set}, {"estimate", a.Estimate.Set}, {"due_on", a.DueOn.Set}, {"rank", a.Rank.Set},
 		{"labels", a.Labels.Set || len(a.AddLabels) > 0 || len(a.RemoveLabels) > 0}, {"handoff_limit", a.HandoffLimit.Set}} {
 		if f.set {
-			return notAChat(t, f.name)
+			return c.notAChat(t, f.name)
+		}
+	}
+	if a.Title.Set {
+		if err := c.chatIsPersons(t, "rename"); err != nil {
+			return err
 		}
 	}
 	if a.Archived.Set {
@@ -213,10 +229,17 @@ func (c *cx) chatTakes(t core.Task, a taskUpdateArgs) error {
 	return nil
 }
 
-// chatIsPersons refuses an agent's archiving or deleting of a chat: that
-// is for people.
+// chatIsPersons refuses an agent's (a run's) renaming, archiving,
+// deleting or restoring of a chat: that is for people. A caller who may
+// not reach the chat's project is told that first.
 func (c *cx) chatIsPersons(t core.Task, what string) error {
-	if t.IsChat() && (c.run != nil || c.actor.Kind == core.KindAgent) {
+	if !t.IsChat() {
+		return nil
+	}
+	if err := c.mayWriteIn(t.ProjectID); err != nil {
+		return err
+	}
+	if c.run != nil || c.actor.Kind == core.KindAgent {
 		return forbidden("agents do not %s a chat: that is for its person", what)
 	}
 	return nil

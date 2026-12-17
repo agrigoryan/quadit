@@ -47,11 +47,11 @@ func taskUpdate(c *cx, a taskUpdateArgs) error {
 	if err != nil {
 		return err
 	}
-	if a.BaseSeq > 0 && t.UpdatedSeq > a.BaseSeq {
-		return c.staleError(t, a.BaseSeq)
-	}
 	if err := c.chatTakes(t, a); err != nil {
 		return err
+	}
+	if a.BaseSeq > 0 && t.UpdatedSeq > a.BaseSeq {
+		return c.staleError(t, a.BaseSeq)
 	}
 	u := &taskEdit{c: c, a: a, before: t, t: t, p: newPatch()}
 	if err := c.tx.Get(c.ctx, &u.pr, store.Eq("id", t.ProjectID)); err != nil {
@@ -229,7 +229,7 @@ func (u *taskEdit) parent() error {
 		if err != nil {
 			return err
 		}
-		if err := notAChat(parent, "parent"); err != nil {
+		if err := u.c.notAChat(parent, "parent"); err != nil {
 			return err
 		}
 		if err := u.c.checkParent(u.t, parent.ID); err != nil {
@@ -356,6 +356,13 @@ func (u *taskEdit) labels() error {
 // new next mover, those mentioned, and the watchers when the task closes.
 func (u *taskEdit) notifyConcerned() error {
 	c, t, before := u.c, u.t, u.before
+	if t.IsChat() && u.a.Archived.Set && u.a.Archived.V && before.ArchivedAt == 0 {
+		// An archived chat starts nothing: its open runs are asked to stop,
+		// what they were to carry settled with them.
+		if err := c.stopOpenRuns(t); err != nil {
+			return err
+		}
+	}
 	newAssignee, newWaiting := "", ""
 	if t.AssigneeID != before.AssigneeID {
 		newAssignee = t.AssigneeID

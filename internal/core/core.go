@@ -409,14 +409,16 @@ const (
 	OutcomeDone      = "done"
 	OutcomeCancelled = "cancelled"         //nolint:misspell // the wire's word, agreed with the runner (contract C10)
 	OutcomeWaiting   = "waiting_on_person" // waits on a person, or asked one a decision
-	OutcomeFailed    = "failed_twice"      // two runs in a row ended not done
+	OutcomeFailed    = "failed_twice"      // two runs in a row ended failed
+	OutcomeLeftOpen  = "left_open"         // a run ended done and left the task open, waiting on no person
 )
 
 // HandoffOutcome is what a chat is told of a task it handed off, facts
 // only: the task's key and title, the outcome and who caused it (a user
 // id; "" for the server), its assignee (a user id), its branch and what
 // its worktree holds when it has one, the question for a decision asked
-// of a person, the last run's reason for two runs not done.
+// of a person, the last run's reason for two runs failed; for a task left
+// open, whether that run posted a result.
 type HandoffOutcome struct {
 	Task     string `json:"task"`
 	Title    string `json:"title"`
@@ -429,24 +431,28 @@ type HandoffOutcome struct {
 	Merged   *bool  `json:"merged,omitempty"`
 	Decision string `json:"decision,omitempty"`
 	Reason   string `json:"reason,omitempty"`
+	Result   bool   `json:"result,omitempty"`
 }
 
 // Handoff is a task handed off by a chat: made, or assigned to someone, by
 // a run of the chat, or made by a run of a task the chat handed off (one
 // level down: a grandchild is the chat's too). The chat is told how it
-// turns out, once an outcome: Outcome is the last one told, and ToldAt
-// when (a task reopened and closed again is told again).
+// turns out, once a condition while it stands: Told is the conditions
+// told that still stand, each cleared by itself when it ends (a task
+// reopened and closed again is told again); Outcome is the last one
+// told, and ToldAt when.
 type Handoff struct {
-	ID          string `json:"id" db:"id"`
-	WorkspaceID string `json:"-" db:"workspace_id"`
-	ChatID      string `json:"chat_id" db:"chat_id"`
-	TaskID      string `json:"task_id" db:"task_id"`
-	RunID       string `json:"run_id,omitempty" db:"run_id,null"`
-	How         string `json:"how" db:"how"`
-	Outcome     string `json:"outcome,omitempty" db:"outcome"`
-	ToldAt      int64  `json:"told_at,omitempty" db:"told_at,null"`
-	CreatedAt   int64  `json:"created_at" db:"created_at"`
-	UpdatedSeq  int64  `json:"updated_seq" db:"updated_seq"`
+	ID          string   `json:"id" db:"id"`
+	WorkspaceID string   `json:"-" db:"workspace_id"`
+	ChatID      string   `json:"chat_id" db:"chat_id"`
+	TaskID      string   `json:"task_id" db:"task_id"`
+	RunID       string   `json:"run_id,omitempty" db:"run_id,null"`
+	How         string   `json:"how" db:"how"`
+	Outcome     string   `json:"outcome,omitempty" db:"outcome"`
+	Told        []string `json:"told,omitempty" db:"told,json"`
+	ToldAt      int64    `json:"told_at,omitempty" db:"told_at,null"`
+	CreatedAt   int64    `json:"created_at" db:"created_at"`
+	UpdatedSeq  int64    `json:"updated_seq" db:"updated_seq"`
 }
 
 // Relation types. One row per pair; the reverse name is derived when read.

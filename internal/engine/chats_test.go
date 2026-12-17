@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
@@ -178,6 +179,9 @@ func TestAChatWorksInTheMainCheckout(t *testing.T) {
 		}
 		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(r, c), session, false, &engine.AcceptPlace{Mode: core.PlaceMain, Path: "~/w"}); err == nil {
 			t.Fatal("a main place accepted with a path")
+		}
+		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(r, c), session, false, nil); err == nil {
+			t.Fatal("a run claimed in main accepted with no place")
 		}
 		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(r, c), session, false, &engine.AcceptPlace{Mode: core.PlaceMain}); err != nil {
 			t.Fatal(err)
@@ -491,10 +495,18 @@ func TestAnAgentAssigningItselfStartsWork(t *testing.T) {
 			t.Fatal(err)
 		}
 		music := w.task(capped.Key)
+		cappedRuns := 0
 		for _, run := range w.runsOf(builder) {
-			if run.TaskID == music.ID && (run.State != core.RunNotStarted || run.Reason != core.RunCapped) {
+			if run.TaskID != music.ID {
+				continue
+			}
+			if run.State != core.RunNotStarted || run.Reason != core.RunCapped {
 				t.Fatalf("past the caps: %+v", run)
 			}
+			cappedRuns++
+		}
+		if cappedRuns != 1 {
+			t.Fatalf("past the caps: %d not_started run_cap runs, want 1", cappedRuns)
 		}
 		kept := false
 		for _, n := range w.inbox(builder) {
@@ -671,13 +683,14 @@ func TestAChatIsToldHowItsTasksTurnOut(t *testing.T) {
 // TestAChatIsToldNothingItCannotHear: an archived chat is told nothing;
 // a task moved where the chat's person may not read is told nothing more;
 // a task deleted tells nothing; with the chat's person removed, outcomes
-// wait with no run; past the chat's cap they wait for its next run, and
-// are never dropped.
+// wait with no run, and the clock starts them once that person is back
+// and the chat's cap lifted; with the person removed nothing is told.
 func TestAChatIsToldNothingItCannotHear(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		o := newOutcomeWorld(t, st)
 		w := o.world
+		k := w.withClock()
 		w.do(w.owner.ID, "project.create", M{"key": "OPS", "name": "Operations"})
 
 		// Archived: nothing.
@@ -720,18 +733,49 @@ func TestAChatIsToldNothingItCannotHear(t *testing.T) {
 		}
 		w.finish(o.r, c, "Canceled, I see.")
 
-		// The chat's person removed: the outcome waits, no run.
-		w.do(w.owner.ID, "member.remove", M{"id": o.mia})
+		// The chat's person suspended: the outcome waits, no run; the clock
+		// starts nothing for it until they are back.
+		w.do(w.owner.ID, "member.update", M{"id": o.mia, "suspended": true})
 		w.do(w.owner.ID, "task.update", M{"id": "SVA-2", "status": "Done"})
 		told = o.told()
 		last := told[len(told)-1]
 		if len(told) != 2 || last.RunID != "" || last.AskedBy != o.mia {
-			t.Fatalf("the person removed: %+v", told)
+			t.Fatalf("the person suspended: %+v", told)
 		}
-		for _, run := range w.runsOf(o.alpha) {
-			if run.State == core.RunRequested {
-				t.Fatalf("a run for a removed person: %+v", run)
+		requested := func() int {
+			n := 0
+			for _, run := range w.runsOf(o.alpha) {
+				if run.State == core.RunRequested {
+					n++
+				}
 			}
+			return n
+		}
+		if err := w.e.ExpireRuns(w.ctx()); err != nil || requested() != 0 {
+			t.Fatalf("a run for a suspended person: %v, %d requested", err, requested())
+		}
+		// Back, but the chat's cap still holds; once its hour lifts, the
+		// clock starts the held outcome.
+		w.do(w.owner.ID, "member.update", M{"id": o.mia, "suspended": false})
+		if err := w.e.ExpireRuns(w.ctx()); err != nil || requested() != 0 {
+			t.Fatalf("the person back, under the cap: %v, %d requested", err, requested())
+		}
+		k.pass(time.Hour)
+		if err := w.e.ExpireRuns(w.ctx()); err != nil || requested() != 1 {
+			t.Fatalf("the cap lifted, the clock starts the held outcome: %v, %d requested", err, requested())
+		}
+		c = o.claimOf(o.chat)
+		if len(c.Items) != 1 || c.Items[0].Outcome == nil || c.Items[0].Outcome.Outcome != core.OutcomeDone {
+			t.Fatalf("the held outcome: %+v", c.Items)
+		}
+		w.finish(o.r, c, "Done, I see.")
+
+		// The chat's person removed: nothing of the task reaches the chat.
+		w.do(w.owner.ID, "member.remove", M{"id": o.mia})
+		w.do(w.owner.ID, "task.update", M{"id": "SVA-2", "status": "Todo"})
+		w.do(w.owner.ID, "task.update", M{"id": "SVA-2", "status": "Done"})
+		if got := len(o.told()); got != 2 {
+			t.Fatalf("the person removed: %d told", got)
 		}
 	})
 }

@@ -74,6 +74,9 @@ func (c *cx) watchSubject(subjectType, ref string, watcher core.Member) (string,
 	switch subjectType {
 	case "task":
 		t, err := c.task("subject", ref)
+		if err == nil {
+			err = c.notAChat(t, "subject")
+		}
 		return t.ID, inTask(t), watcher.Scope.MayRead(t.ProjectID), err
 	case "epic":
 		e, err := loadLive[core.Epic](c, "epic", "subject", ref)

@@ -37,7 +37,7 @@ func taskTake(c *cx, a taskTakeArgs) error {
 	if err != nil {
 		return err
 	}
-	if err := notAChat(t, "id"); err != nil {
+	if err := c.notAChat(t, "id"); err != nil {
 		return err
 	}
 	if a.Minutes <= 0 {
@@ -125,7 +125,7 @@ func taskRelease(c *cx, a idArgs) error {
 	if err != nil {
 		return err
 	}
-	if err := notAChat(t, "id"); err != nil {
+	if err := c.notAChat(t, "id"); err != nil {
 		return err
 	}
 	if t.LeaseHolderID == "" {

@@ -153,6 +153,9 @@ func (r *reindex) indexComments() error {
 		for _, cm := range comments {
 			var sd store.SearchDoc
 			if t, ok := tasks[cm.TaskID]; ok {
+				if t.IsChat() {
+					continue // a chat is not searched for, nor what is said in it
+				}
 				sd = taskCommentEntry(t, cm)
 			} else if d, ok := docs[cm.DocID]; ok {
 				sd = docCommentEntry(d, cm)
@@ -201,7 +204,7 @@ func (r *reindex) indexDecisions() error {
 		}
 		for _, decision := range decisions {
 			t, ok := tasks[decision.TaskID]
-			if !ok {
+			if !ok || t.IsChat() {
 				continue
 			}
 			if err := tx.Index(r.ctx, store.SearchDoc{Kind: "decision", EntityID: decision.ID, ScopeType: "task", ScopeID: t.ID, ProjectID: t.ProjectID,
@@ -417,10 +420,51 @@ func (run *purge) attachments(cond store.Cond) error {
 	return nil
 }
 
-// tasks removes tasks trashed before the cutoff with everything on them.
+// tasks removes tasks and chats trashed before the cutoff with everything
+// on them, the hand-offs of either among it.
 func (run *purge) tasks() error {
+	for _, chats := range []bool{false, true} {
+		err := run.tasksOf(store.TaskFilter{InTrash: true, Chats: chats})
+		if errors.Is(err, errBatchFull) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// handoffs removes the hand-offs task t is either end of, and the inbox
+// items they made, saying so on their chats.
+func (run *purge) handoffs(t core.Task) error {
 	tx := run.c.tx
-	err := run.c.eachTask(store.TaskFilter{InTrash: true}, func(t core.Task) error {
+	var rows []core.Handoff
+	if err := tx.List(run.ctx, &rows, store.Where(store.Either(store.Eq("chat_id", t.ID), store.Eq("task_id", t.ID)))); err != nil {
+		return err
+	}
+	for _, h := range rows {
+		if err := run.delete(rowsOf{"notifications", store.Eq("entity_id", h.ID)}, rowsOf{"handoffs", store.Eq("id", h.ID)}); err != nil {
+			return err
+		}
+		var chat core.Task
+		if found, err := store.Find(run.ctx, tx, &chat, store.Eq("id", h.ChatID)); err != nil || !found {
+			if err != nil {
+				return err
+			}
+			continue
+		}
+		if err := run.c.emitDeleted("handoff", h.ID, inTask(chat)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// tasksOf removes the tasks f selects, trashed before the cutoff.
+func (run *purge) tasksOf(f store.TaskFilter) error {
+	tx := run.c.tx
+	return run.c.eachTask(f, func(t core.Task) error {
 		if t.DeletedAt > run.cutoff {
 			return nil
 		}
@@ -471,6 +515,9 @@ func (run *purge) tasks() error {
 		if err := run.attachments(store.Eq("task_id", t.ID)); err != nil {
 			return err
 		}
+		if err := run.handoffs(t); err != nil {
+			return err
+		}
 		if err := run.delete(rowsOf{"decisions", store.Eq("task_id", t.ID)}, rowsOf{"comments", store.Eq("task_id", t.ID)},
 			rowsOf{"task_labels", store.Eq("task_id", t.ID)}, rowsOf{"task_relations", store.Eq("task_id", t.ID)}, rowsOf{"task_relations", store.Eq("related_task_id", t.ID)},
 			rowsOf{"task_links", store.Eq("task_id", t.ID)}, rowsOf{"watchers", store.Eq("subject_id", t.ID)}, rowsOf{"notifications", store.Eq("task_id", t.ID)},
@@ -478,16 +525,12 @@ func (run *purge) tasks() error {
 			rowsOf{"refs", store.Eq("from_scope_id", t.ID)}, rowsOf{"refs", store.Eq("to_id", t.ID)}, rowsOf{"tasks", store.Eq("id", t.ID)}); err != nil {
 			return err
 		}
-		if err := run.c.emitDeleted("task", t.ID, inTask(t)); err != nil {
+		if err := run.c.emitDeleted(taskEntity(t), t.ID, inTask(t)); err != nil {
 			return err
 		}
 		run.removed()
 		return nil
 	})
-	if errors.Is(err, errBatchFull) {
-		return nil
-	}
-	return err
 }
 
 // docs removes pages trashed before the cutoff with everything in them.

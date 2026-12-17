@@ -207,6 +207,9 @@ func (c *cx) saveOther(t core.Task, p *patch, extra core.EventData) error {
 // setWaitingOutside makes a task wait on an outside event, as part of
 // another change.
 func (c *cx) setWaitingOutside(t core.Task, note string) error {
+	if t.IsChat() {
+		return nil // a chat waits on no one
+	}
 	p := newPatch()
 	p.put("waiting_on_id", t.WaitingOnID, "")
 	p.put("waiting_on_note", t.WaitingOnNote, note)
@@ -220,6 +223,9 @@ func (c *cx) setWaitingOutside(t core.Task, note string) error {
 // setWaitingOn hands a task to userID ("" = nobody) as part of another
 // change, and says so in the feed.
 func (c *cx) setWaitingOn(t core.Task, userID, note string) error {
+	if t.IsChat() {
+		return nil // a chat waits on no one: its questions are told all the same
+	}
 	// A closed task waits on nobody: a hand-off on one (an answer, a
 	// result handing it back) changes nothing.
 	if userID != "" {

@@ -168,7 +168,7 @@ var tablesAddedSince = map[int][]string{
 	},
 	// A question asked on a task tells the chats that handed it off.
 	49: {
-		"handoffs (id UUID PRIMARY KEY, workspace_id UUID, chat_id UUID, task_id UUID, run_id UUID, how TEXT, outcome TEXT, told_at BIGINT, " +
+		"handoffs (id UUID PRIMARY KEY, workspace_id UUID, chat_id UUID, task_id UUID, run_id UUID, how TEXT, outcome TEXT, told TEXT, told_at BIGINT, " +
 			"created_at BIGINT, updated_seq BIGINT)",
 	},
 }

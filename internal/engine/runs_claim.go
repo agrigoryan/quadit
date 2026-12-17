@@ -230,7 +230,7 @@ func (e *Engine) ClaimRun(ctx context.Context, workspaceID, runnerID string, sta
 				// session lost, the agent's program or this folder changed)
 				// starts afresh, as an ordinary request with what it carried.
 				if run.ContinuesRun != "" && look.conv.RunnerID == o.runner.ID &&
-					!resumable(look.conv, o.runner.ID, o.folders[run.ProjectID], o.modes[run.ProjectID], look.agent.Program) {
+					!resumable(look.conv, o.runner.ID, o.folders[run.ProjectID], placeMode(look.conv, o.modes[run.ProjectID]), look.agent.Program) {
 					if !st.goOn(run) {
 						continue
 					}
@@ -349,6 +349,11 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 	}
 	asking, err := c.reads().stillAsking(slices.Concat(given, mine), t, run.ProjectID)
 	if err != nil {
+		return nil, err
+	}
+	// An outcome of a task the run may not read is told it nothing: it is
+	// settled with the run, unseen.
+	if asking, err = c.heardOutcomes(asking, l.agent, run.AskedBy); err != nil {
 		return nil, err
 	}
 	// A continuation goes on while anything its line carried still asks.
@@ -1105,7 +1110,7 @@ func NewTaskOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy
 	if err != nil || !core.OpenCategory(first.Category) {
 		return Outlook{Outlook: OutlookTaskClosed}, err
 	}
-	t := core.Task{ID: id.New(), WorkspaceID: p.WorkspaceID, ProjectID: p.ID, StatusID: first.ID}
+	t := core.Task{ID: id.New(), WorkspaceID: p.WorkspaceID, Kind: core.TaskOrdinary, ProjectID: p.ID, StatusID: first.ID}
 	return runOutlook(ctx, db, agent, askedBy, byAgent, t, false, now)
 }
 

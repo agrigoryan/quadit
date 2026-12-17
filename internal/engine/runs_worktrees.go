@@ -292,6 +292,8 @@ func (c *cx) acceptPlace(run core.Run, place *AcceptPlace, p *patch) (string, er
 	switch {
 	case place == nil && claimed == core.FolderWorktree:
 		return "", invalid("place", "the run was claimed in a worktree folder: its accept gives where it works, {mode: worktree, branch, base, base_commit, path}")
+	case place == nil && claimed == core.PlaceMain:
+		return "", invalid("place", "the run was claimed in a worktree folder's main checkout: its accept gives {mode: main}")
 	case place == nil:
 		return claimed, nil
 	case place.Mode != claimed:

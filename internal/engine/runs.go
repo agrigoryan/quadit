@@ -459,7 +459,7 @@ func (f askFacts) asks(n core.Notification, agentID string, t core.Task) bool {
 // that project, open and not in the trash, each item asks (asks) and its
 // person is still a current member.
 func (f askFacts) asking(items []core.Notification, t core.Task, projectID string) []core.Notification {
-	if t.DeletedAt != 0 || t.ProjectID != projectID || !f.openStatus[t.StatusID] {
+	if t.DeletedAt != 0 || t.ProjectID != projectID || !f.isOpen(t) {
 		return nil
 	}
 	var out []core.Notification
@@ -469,6 +469,15 @@ func (f askFacts) asking(items []core.Notification, t core.Task, projectID strin
 		}
 	}
 	return out
+}
+
+// isOpen says whether task t is open, by f: a task by its status's
+// category; a chat, whose status is never shown, while it is not archived.
+func (f askFacts) isOpen(t core.Task) bool {
+	if t.IsChat() {
+		return t.ArchivedAt == 0
+	}
+	return f.openStatus[t.StatusID]
 }
 
 // currentMembers says which of the users are current members now: not
@@ -599,7 +608,8 @@ func (st standing) why(run core.Run) string {
 // goOn says whether run may go on, by st (runReads.goOn).
 func (st standing) goOn(run core.Run) bool {
 	t, live := st.tasks[run.TaskID]
-	if !st.wsLive || !st.projects[run.ProjectID] || !live || t.ProjectID != run.ProjectID || !st.current[run.AgentID] || !st.current[run.AskedBy] {
+	if !st.wsLive || !st.projects[run.ProjectID] || !live || t.ProjectID != run.ProjectID || !st.current[run.AgentID] || !st.current[run.AskedBy] ||
+		t.IsChat() && t.ArchivedAt != 0 {
 		return false
 	}
 	agent, asker := st.members[run.AgentID], st.members[run.AskedBy]
@@ -625,6 +635,9 @@ type ending struct {
 	// askedAgain is a run whose work its caller asks again (a task moved):
 	// it takes no pending items as it ends and starts nothing after it.
 	askedAgain bool
+	// tellLater leaves what the run's end tells the chats that handed its
+	// task off (outcomeOfRun) to the caller, once it stored the run's tree.
+	tellLater bool
 }
 
 // end ends a run that is in one of the states from: it writes the ending,
@@ -675,8 +688,10 @@ func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error)
 	if ended, err = c.move(run, from, p); err != nil || !ended {
 		return ended, err
 	}
-	if err := c.outcomeOfRun(*run); err != nil {
-		return true, err
+	if !e.tellLater {
+		if err := c.outcomeOfRun(*run); err != nil {
+			return true, err
+		}
 	}
 	if wasClaimed {
 		if err := c.closeTranscript(run.ID); err != nil {
@@ -719,6 +734,12 @@ func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error)
 		if err != nil {
 			return true, err
 		}
+		// Outcomes for a person who is not a member now wait for them.
+		waiting, err := c.reads().waitingOutcomes(mine)
+		if err != nil {
+			return true, err
+		}
+		mine = slices.DeleteFunc(mine, func(n core.Notification) bool { return waiting[n.ID] })
 		if err := c.carry(mine, run.ID); err != nil {
 			return true, err
 		}
@@ -783,7 +804,7 @@ func (c *cx) tied(conv core.Conversation, projectID string) (bool, error) {
 	if tied, err := store.Find(c.ctx, c.tx, &agent, store.Eq("user_id", conv.AgentID)); err != nil || !tied {
 		return false, err
 	}
-	if !resumable(conv, conv.RunnerID, folder.Label, cmp.Or(folder.Mode, core.FolderInPlace), agent.Program) {
+	if !resumable(conv, conv.RunnerID, folder.Label, placeMode(conv, folder.Mode), agent.Program) {
 		return false, nil
 	}
 	var r core.Runner

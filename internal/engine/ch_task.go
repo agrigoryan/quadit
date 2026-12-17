@@ -87,7 +87,7 @@ func taskCreate(c *cx, a taskCreateArgs) error {
 		if parent, err = c.task("parent", a.Parent); err != nil {
 			return err
 		}
-		if err := notAChat(parent, "parent"); err != nil {
+		if err := c.notAChat(parent, "parent"); err != nil {
 			return err
 		}
 		if a.Project == "" {
@@ -152,7 +152,7 @@ func taskCreate(c *cx, a taskCreateArgs) error {
 	if err != nil {
 		return err
 	}
-	t := core.Task{ID: tid, WorkspaceID: c.ws, ProjectID: project.ID, Title: title, Description: a.Description, StatusID: st.ID,
+	t := core.Task{ID: tid, WorkspaceID: c.ws, Kind: core.TaskOrdinary, ProjectID: project.ID, Title: title, Description: a.Description, StatusID: st.ID,
 		Priority: a.Priority, WaitingOnNote: a.WaitingOnNote, ParentID: parent.ID, Estimate: estimate, DueOn: a.DueOn,
 		HandoffLimit: a.HandoffLimit, CreatedBy: c.actor.UserID, CreatedAt: c.at, UpdatedAt: c.at}
 
@@ -358,6 +358,14 @@ func taskDelete(c *cx, a idArgs) error {
 		return err
 	}
 	// Its open runs are asked to stop: there is nothing to work on.
+	if err := c.stopOpenRuns(t); err != nil {
+		return err
+	}
+	return c.tx.Unindex(c.ctx, t.ID)
+}
+
+// stopOpenRuns asks task t's open runs to stop, as a person's stop does.
+func (c *cx) stopOpenRuns(t core.Task) error {
 	var open []core.Run
 	if err := c.tx.List(c.ctx, &open, store.Where(store.Eq("task_id", t.ID), store.In("state", core.OpenRunStates))); err != nil {
 		return err
@@ -367,12 +375,15 @@ func taskDelete(c *cx, a idArgs) error {
 			return err
 		}
 	}
-	return c.tx.Unindex(c.ctx, t.ID)
+	return nil
 }
 
 func taskRestore(c *cx, a idArgs) error {
 	t, err := c.anyTask("id", a.ID)
 	if err != nil {
+		return err
+	}
+	if err := c.chatIsPersons(t, "restore"); err != nil {
 		return err
 	}
 	if t.DeletedAt == 0 {

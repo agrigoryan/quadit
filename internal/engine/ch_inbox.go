@@ -206,6 +206,9 @@ func notifyMember(c *cx, a notifyArgs) error {
 		if err := c.mayWriteIn(t.ProjectID); err != nil {
 			return err
 		}
+		if err := c.notAChat(t, "task"); err != nil {
+			return err
+		}
 		n.TaskID, n.EntityType, n.EntityID, n.Title, n.Snippet = t.ID, "task", t.ID, t.Key+" "+t.Title, a.Message
 	}
 	if c.system {

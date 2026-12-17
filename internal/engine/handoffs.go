@@ -78,7 +78,11 @@ func (c *cx) handOff(t core.Task, how string) error {
 		if err := c.tx.Insert(c.ctx, h); err != nil {
 			return err
 		}
-		if err := c.emit(event{seq: seq, typ: "handoff.created", entity: "handoff", entityID: h.ID, place: inTask(ch), data: core.EventData{Row: h, Key: &ch.Key, OtherKey: t.Key}}); err != nil {
+		// The row is the engine's bookkeeping, written whatever the run
+		// reaches: a worker in another project hands on the chat's row.
+		if err := c.asEngine(func() error {
+			return c.emit(event{seq: seq, typ: "handoff.created", entity: "handoff", entityID: h.ID, place: inTask(ch), data: core.EventData{Row: h, Key: &ch.Key, OtherKey: t.Key}})
+		}); err != nil {
 			return err
 		}
 	}

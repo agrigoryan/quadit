@@ -151,7 +151,7 @@ func (c *cx) taskComment(cm core.Comment, a commentCreateArgs) error {
 		return err
 	}
 	if a.WaitingOn.Set {
-		if err := notAChat(t, "waiting_on"); err != nil {
+		if err := c.notAChat(t, "waiting_on"); err != nil {
 			return err
 		}
 	}
@@ -209,7 +209,9 @@ func (c *cx) taskComment(cm core.Comment, a commentCreateArgs) error {
 			if err != nil {
 				return err
 			}
-			if skip {
+			// In a chat every person's message is for its agent, whoever
+			// it mentions.
+			if skip && !(t.IsChat() && with == t.AssigneeID) {
 				continue
 			}
 			if err := c.notifyTask(with, note, t, what); err != nil {
@@ -291,6 +293,11 @@ func (c *cx) commentReaches(cm core.Comment, t core.Task) ([]core.Member, error)
 			return nil, err
 		}
 	}
+	// In a chat only its own agent answers: another agent named there is
+	// neither told nor made a follower, so nothing starts for it.
+	if t.IsChat() {
+		mentioned = slices.DeleteFunc(mentioned, func(m core.Member) bool { return m.Kind == core.KindAgent && m.UserID != t.AssigneeID })
+	}
 	for _, m := range mentioned {
 		if err := c.watch(m.UserID, "task", t.ID); err != nil {
 			return nil, err
@@ -304,6 +311,14 @@ func (c *cx) commentReaches(cm core.Comment, t core.Task) ([]core.Member, error)
 		return nil, err
 	}
 	for _, p := range people {
+		if t.IsChat() && p != t.AssigneeID {
+			if agent, err := c.isAgent(p); err != nil || agent {
+				if err != nil {
+					return nil, err
+				}
+				continue // in a chat only its own agent answers
+			}
+		}
 		if err := c.notifyTask(p, core.NoteReplied, t, about{entity: "comment", id: cm.ID, text: cm.Body}); err != nil {
 			return nil, err
 		}
