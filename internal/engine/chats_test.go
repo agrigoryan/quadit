@@ -767,3 +767,72 @@ func (w *world) eventsOf(typ string) []core.Event {
 	}
 	return evs
 }
+
+// TestAChatsClaimCarriesItsWorkAndItsHistory: a chat's claim says its
+// kind and carries its project's work in progress, what the chat handed
+// off first; a claim that starts a fresh session carries the chat's
+// history too, never a message that is also an item; one that resumes
+// carries none. A task's claim carries neither.
+func TestAChatsClaimCarriesItsWorkAndItsHistory(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		o := newOutcomeWorld(t, st)
+		w := o.world
+		w.agent("gamma")
+		w.do(o.mia, "task.create", M{"project": "SVA", "title": "Sound", "assignee": "@gamma"}) // SVA-4, no chat's
+		w.do(o.mia, "task.create", M{"project": "SVA", "title": "Nobody's"})                    // SVA-5, not an agent's
+
+		task := o.claimOf("SVA-4")
+		if task.Task.Kind != string(core.TaskOrdinary) || task.Work != nil || task.History != nil {
+			t.Fatalf("a task's claim: kind %q, work %+v, history %+v", task.Task.Kind, task.Work, task.History)
+		}
+		w.finish(o.r, task, "Sounds.")
+
+		// Resumed: the work, no history.
+		w.do(o.mia, "comment.create", M{"task": o.chat, "body": "Where are we?"})
+		c := o.claimOf(o.chat)
+		if c.Task.Kind != string(core.TaskChat) || !c.Conversation.Resume || c.History != nil {
+			t.Fatalf("a resumed chat's claim: kind %q, resume %v, history %+v", c.Task.Kind, c.Conversation.Resume, c.History)
+		}
+		var keys []string
+		for _, wi := range c.Work {
+			keys = append(keys, wi.Key)
+			if wi.FromChat != (wi.Key == "SVA-2" || wi.Key == "SVA-3") {
+				t.Fatalf("from the chat: %+v", wi)
+			}
+		}
+		if !slices.Equal(keys, []string{"SVA-3", "SVA-2", "SVA-4"}) || c.WorkMore {
+			t.Fatalf("the work: %+v (more %v)", c.Work, c.WorkMore)
+		}
+		if c.Work[2].Assignee != "@gamma" || c.Work[2].State != engine.WorkOpen || c.Work[0].State != engine.WorkOpen {
+			t.Fatalf("a task of the project: %+v", c.Work[2])
+		}
+		w.finish(o.r, c, "Three tasks.")
+
+		// A new session: the history, oldest first, the item left out.
+		w.do(o.mia, "conversation.fresh", M{"task": o.chat, "agent": "@alpha"})
+		w.do(o.mia, "comment.create", M{"task": o.chat, "body": "Start over"})
+		c = o.claimOf(o.chat)
+		var said []string
+		for _, h := range c.History {
+			said = append(said, h.Author+": "+h.Text)
+		}
+		want := []string{"@mia: Plan the boss fight", "@alpha: The arena is beta's, the lights yours.", "@mia: Where are we?", "@alpha: Three tasks."}
+		if c.Conversation.Resume || !slices.Equal(said, want) || c.HistoryMore {
+			t.Fatalf("a fresh session's history: %q (more %v), resume %v", said, c.HistoryMore, c.Conversation.Resume)
+		}
+		w.finish(o.r, c, "Starting over.")
+
+		// Past 40 messages, the latest 40, and more said.
+		for i := range 40 {
+			w.do(o.mia, "comment.create", M{"task": o.chat, "body": "Note " + strconv.Itoa(i)})
+		}
+		w.finish(o.r, o.claimOf(o.chat), "Noted.")
+		w.do(o.mia, "conversation.fresh", M{"task": o.chat, "agent": "@alpha"})
+		w.do(o.mia, "comment.create", M{"task": o.chat, "body": "Again"})
+		c = o.claimOf(o.chat)
+		if len(c.History) != 40 || !c.HistoryMore || c.History[39].Text == "Again" {
+			t.Fatalf("a long history: %d messages, more %v", len(c.History), c.HistoryMore)
+		}
+	})
+}

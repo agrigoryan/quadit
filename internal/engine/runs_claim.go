@@ -51,7 +51,9 @@ type Claim struct {
 		Instructions string `json:"instructions"`
 	} `json:"agent"`
 	Task struct {
-		ID        string `json:"id"` // what the computer tells its worktrees by
+		ID string `json:"id"` // what the computer tells its worktrees by
+		// Kind is task, or chat for a chat's run (WorkItem, HistoryItem).
+		Kind      string `json:"kind"`
 		Key       string `json:"key"`
 		Title     string `json:"title"`
 		Project   string `json:"project"`    // its project's key
@@ -80,6 +82,15 @@ type Claim struct {
 	// pending for the next run (all of them are in the agent's inbox).
 	Items     []ClaimItem `json:"items"`
 	ItemsLeft int         `json:"items_left"`
+	// Work is, for a chat's run, its project's work in progress (WorkItem),
+	// at most claimWorkMost; WorkMore says more was left out.
+	Work     []WorkItem `json:"work,omitempty"`
+	WorkMore bool       `json:"work_more,omitempty"`
+	// History is, for a chat's run that starts a fresh session (no
+	// resume), the chat's messages oldest first, at most claimHistoryMost,
+	// none of them also in Items; HistoryMore says older ones exist.
+	History     []HistoryItem `json:"history,omitempty"`
+	HistoryMore bool          `json:"history_more,omitempty"`
 	// NextOrdinal is the ordinal the run's transcript goes on at: 1 for a
 	// run with none yet, else one past the highest an earlier claim wrote.
 	NextOrdinal int64 `json:"next_ordinal"`
@@ -441,6 +452,7 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 		return nil, err
 	}
 	out.Task.ID, out.Task.Key, out.Task.Title, out.Task.Project, out.Task.ProjectID = t.ID, t.Key, t.Title, project.Key, project.ID
+	out.Task.Kind = cmp.Or(string(t.Kind), string(core.TaskOrdinary))
 	if out.NextOrdinal, err = nextOrdinal(c.ctx, c.tx, run.ID); err != nil {
 		return nil, err
 	}
@@ -467,6 +479,14 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 	}
 	out.AskedBy = "@" + asker.Handle
 	out.Items = items
+	if t.IsChat() {
+		handed := slices.DeleteFunc(slices.Clone(asking), func(n core.Notification) bool {
+			return !slices.ContainsFunc(items, func(i ClaimItem) bool { return i.ID == n.ID })
+		})
+		if err := c.chatClaim(out, *run, t, handed); err != nil {
+			return nil, err
+		}
+	}
 	return out, nil
 }
 
