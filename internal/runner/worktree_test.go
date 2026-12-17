@@ -649,6 +649,33 @@ func TestABranchMergedIntoTheLocalBaseAloneIsKeptUntilPushed(t *testing.T) {
 			t.Fatalf("the branch there %v, kept %v:%s", branch(repo), err, w.said())
 		}
 	})
+	// A branch git could not be asked of stays kept: a stop that ended
+	// the git asked lost the branch's record, and the branch stayed for
+	// good (the sweep above, on Linux and Windows CI). One gone, or of a
+	// repository gone, is let go; one origin holds is deleted.
+	t.Run("asked once more", func(t *testing.T) {
+		t.Parallel()
+		w, repo, rec := merged(t, true)
+		if err := RemoveWorktree(t.Context(), w.dir, rec.Machine, "SVA-1", false, func(string) {}); err != nil {
+			t.Fatal(err)
+		}
+		gitT(t, repo, "push", "-q", "origin", "main")
+		notRepo, gone := t.TempDir(), filepath.Join(t.TempDir(), "gone")
+		keep := []keptBranch{
+			{Machine: rec.Machine, Repo: rec.Repo, Branch: "quadit/SVA-1-a-task", Base: "main"},
+			{Machine: rec.Machine, Repo: rec.Repo, Branch: "quadit/SVA-9-not-there", Base: "main"},
+			{Machine: rec.Machine, Repo: notRepo, Branch: "quadit/SVA-2-a-task", Base: "main"},
+			{Machine: rec.Machine, Repo: gone, Branch: "quadit/SVA-3-a-task", Base: "main"},
+		}
+		if err := writeJSONFile(branchesKeptFile(w.dir), keep); err != nil {
+			t.Fatal(err)
+		}
+		s := &serving{cfg: Config{Dir: w.dir}, machine: rec.Machine, env: w.env}
+		s.dropBranchesKept(t.Context())
+		if kept := readList[keptBranch](branchesKeptFile(w.dir)); branch(repo) || len(kept) != 1 || kept[0] != keep[2] {
+			t.Fatalf("the branch there %v, kept %+v", branch(repo), kept)
+		}
+	})
 }
 
 // The sweep tells each worktree with what keeps it, and removes those of

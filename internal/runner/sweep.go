@@ -521,7 +521,8 @@ func untilPushedWords(w worktreeRecord) string {
 
 // dropBranchesKept deletes the branches kept until pushed that origin
 // holds now (asked now), and lets go of those gone or in a worktree
-// again; the rest stay for the next sweep.
+// again; the rest stay for the next sweep, also those git could not be
+// asked of (a stop meanwhile ends the git asked).
 func (s *serving) dropBranchesKept(ctx context.Context) {
 	kept := s.branchesKept()
 	if len(kept) == 0 || ctx.Err() != nil {
@@ -533,11 +534,16 @@ func (s *serving) dropBranchesKept(ctx context.Context) {
 	}
 	var done []keptBranch
 	for _, k := range kept {
+		if ctx.Err() != nil {
+			break
+		}
 		g := gitCall{dir: k.Repo, env: s.env, hooks: s.hooks}
-		head, err := g.line(ctx, "rev-parse", "--verify", "-q", "refs/heads/"+k.Branch+"^{commit}")
+		head, known := keptHead(ctx, g, k)
 		switch {
-		case inUse[[2]string{k.Repo, k.Branch}] || err != nil || head == "":
+		case inUse[[2]string{k.Repo, k.Branch}] || known && head == "":
 			done = append(done, k) // a worktree has it again, or it is gone
+			continue
+		case !known:
 			continue
 		}
 		if ok, _ := pushedNow(ctx, g, head); !ok {
@@ -559,6 +565,27 @@ func (s *serving) dropBranchesKept(ctx context.Context) {
 	}); err != nil {
 		s.say("", "the branches kept until pushed could not be written down: %v", err)
 	}
+}
+
+// keptHead is the commit of a branch kept until pushed, "" when it is
+// gone (or its repository is), and whether that is known: only git's
+// answer that the repository has no such branch says it is gone, never a
+// git that failed or was stopped.
+func keptHead(ctx context.Context, g gitCall, k keptBranch) (head string, known bool) {
+	if _, err := os.Stat(k.Repo); errors.Is(err, fs.ErrNotExist) {
+		return "", true
+	}
+	ref := "refs/heads/" + k.Branch
+	out, err := g.run(ctx, "for-each-ref", "--format=%(objectname) %(refname)", ref)
+	if err != nil {
+		return "", false
+	}
+	for line := range strings.Lines(string(out)) {
+		if commit, name, _ := strings.Cut(strings.TrimSpace(line), " "); name == ref {
+			return commit, true
+		}
+	}
+	return "", true
 }
 
 func addRemoved(ctx context.Context, dir string, ids []string) error {
