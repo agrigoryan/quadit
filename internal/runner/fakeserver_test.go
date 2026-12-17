@@ -116,6 +116,9 @@ type fakeRun struct {
 	stopAt, forceAt      time.Time // by the server's clock
 	accepted             *Accepted
 	accepts              int
+	// placed is whether the test said the claim's place itself; else the
+	// server places it on every claim, as the folder is then.
+	placed bool
 	// items are the transcript as stored, by ordinal; writes every write
 	// taken, in order; stages every stage told, in order; usage the last.
 	items  map[int]RunItem
@@ -146,7 +149,7 @@ func (f *fakeServer) request(c Claim) string {
 	if c.Run.ID == "" {
 		c.Run.ID = id.New()
 	}
-	r := &fakeRun{claim: c, state: "requested", items: map[int]RunItem{}}
+	r := &fakeRun{claim: c, state: "requested", items: map[int]RunItem{}, placed: c.Place.Mode != ""}
 	f.runs[c.Run.ID] = r
 	f.queue = append(f.queue, r)
 	f.changeLocked()
@@ -159,7 +162,7 @@ func (f *fakeServer) claimed(c Claim) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	now := f.now()
-	f.runs[c.Run.ID] = &fakeRun{claim: c, state: "claimed", claimedAt: now, leaseFrom: now, items: map[int]RunItem{}}
+	f.runs[c.Run.ID] = &fakeRun{claim: c, state: "claimed", claimedAt: now, leaseFrom: now, items: map[int]RunItem{}, placed: c.Place.Mode != ""}
 }
 
 func (f *fakeServer) set(change func(f *fakeServer)) {
@@ -365,10 +368,13 @@ func (f *fakeServer) Claim(ctx context.Context, wait time.Duration) (*Claim, err
 				r.claim.NextOrdinal = max(r.claim.NextOrdinal, ordinal+1)
 			}
 			r.claim.Run.LeaseMS, r.claim.Run.AcceptMS = f.leaseOf().Milliseconds(), f.acceptOf().Milliseconds()
-			if folder, ok := f.folderLocked(r.claim.Task.ProjectID); ok && r.claim.Place.Mode == "" {
-				r.claim.Place.Mode, r.claim.Place.Base = cmp.Or(folder.Mode, ModeInPlace), folder.Base
-				if f.inMainLocked(r) { // as the real server: a chat on a folder of worktree mode works in its main checkout
-					r.claim.Place.Mode, r.claim.Place.Base = ModeMain, ""
+			// As the real server: the place is the folder's as it is at
+			// each claim, a chat on a folder of worktree mode in its main
+			// checkout.
+			if folder, ok := f.folderLocked(r.claim.Task.ProjectID); ok && !r.placed {
+				r.claim.Place = ClaimPlace{Mode: f.modeLocked(r), Base: folder.Base}
+				if r.claim.Place.Mode != ModeWorktree {
+					r.claim.Place.Base = ""
 				}
 			}
 			if r.claim.Place.Mode == ModeWorktree {
@@ -410,14 +416,23 @@ func (f *fakeServer) nextLocked() *fakeRun {
 		}
 		// One run a place: a folder in place, a task's worktree, the main
 		// checkout of a folder of worktree mode (its chats).
-		folder, _ := f.folderLocked(r.claim.Task.ProjectID)
+		// The other runs are compared by the folder and the place their
+		// claims gave them, which the folder's mode now need not be.
+		mode := f.modeLocked(r)
 		busy := false
 		for _, other := range f.runs {
-			same := other.claim.Task.ProjectKey == r.claim.Task.ProjectKey
-			if folder.Mode == ModeWorktree {
-				same = other.claim.Task.Key == r.claim.Task.Key || same && f.inMainLocked(r) && f.inMainLocked(other)
+			if f.anyFolder || other.state != "claimed" && other.state != "running" || other == r {
+				continue
 			}
-			busy = busy || (!f.anyFolder && (other.state == "claimed" || other.state == "running") && same)
+			sameFolder := other.claim.Task.ProjectKey == r.claim.Task.ProjectKey || other.claim.FolderLabel != "" && other.claim.FolderLabel == r.claim.FolderLabel
+			theirs := other.claim.Place.Mode
+			switch {
+			case !sameFolder:
+			case other.claim.Task.Key == r.claim.Task.Key,
+				mode == ModeInPlace || theirs == ModeInPlace || theirs == "",
+				mode == ModeMain && theirs == ModeMain:
+				busy = true
+			}
 		}
 		if !busy {
 			return r
@@ -512,6 +527,14 @@ func (f *fakeServer) Accept(_ context.Context, run, claim string, a Accepted) er
 	}
 	if r.accepted != nil {
 		return answered(409, "claim_lost", "this run is no longer this claim's: it ended, was stopped, or its claim lapsed; drop it")
+	}
+	// As the real route: the accepted place is the claim's, a worktree's
+	// with its branch.
+	switch mode := r.claim.Place.Mode; {
+	case mode == ModeWorktree && (a.Place == nil || a.Place.Mode != ModeWorktree || a.Place.Branch == "" || a.Place.Path == ""),
+		mode == ModeMain && (a.Place == nil || *a.Place != Place{Mode: ModeMain}),
+		mode != ModeWorktree && mode != ModeMain && a.Place != nil:
+		return answered(400, "", fmt.Sprintf("place: the claim's is %q, the accept's %+v", mode, a.Place))
 	}
 	r.accepts++
 	if a.Place != nil && a.Place.Branch != "" {
@@ -679,11 +702,14 @@ func (f *fakeServer) End(ctx context.Context, run, claim string, e Ended) error 
 	return f.answerLocked("end")
 }
 
-// inMainLocked is whether a run is a chat's on a folder of worktree mode:
-// one that works in the folder's main checkout.
-func (f *fakeServer) inMainLocked(r *fakeRun) bool {
+// modeLocked is the place a run works in: the one its claim says, else the
+// one the folder's mode and its task's kind make.
+func (f *fakeServer) modeLocked(r *fakeRun) string {
+	if r.placed {
+		return r.claim.Place.Mode
+	}
 	folder, _ := f.folderLocked(r.claim.Task.ProjectID)
-	return r.claim.Task.Kind == KindChat && folder.Mode == ModeWorktree
+	return placeFor(cmp.Or(folder.Mode, ModeInPlace), r.claim.Task.Kind)
 }
 
 // folderLocked is the computer's folder for a project, by its id or key.
