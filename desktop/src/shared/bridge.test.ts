@@ -205,8 +205,9 @@ describe("computerRequestOf", () => {
       mode: "in_place",
     });
     expect(
+      // A base is never the page's: the app reads the folder's own.
       computerRequestOf({ kind: "setMerging", workspace: W, project_id: C, base: "main", merge: "ask", push: "never" }),
-    ).toEqual({ kind: "setMerging", workspace: W, project_id: C, base: "main", merge: "ask", push: "never" });
+    ).toEqual({ kind: "setMerging", workspace: W, project_id: C, merge: "ask", push: "never" });
     expect(
       computerRequestOf({ kind: "setMerging", workspace: W, project_id: C, merge: "auto", push: "after_merge", x: 1 }),
     ).toEqual({ kind: "setMerging", workspace: W, project_id: C, merge: "auto", push: "after_merge" });
@@ -257,7 +258,6 @@ describe("computerRequestOf", () => {
       { kind: "setMerging", workspace: W, project_id: C, merge: "always", push: "never" },
       { kind: "setMerging", workspace: W, project_id: C, merge: "auto", push: "--force" },
       { kind: "setMerging", workspace: W, project_id: "SVA", merge: "auto", push: "never" },
-      { kind: "setMerging", workspace: W, project_id: C, base: "-main", merge: "auto", push: "never" },
       { kind: "removeWorktree", workspace: W, task: "SVA-12" }, // a key, not the task's id
       { kind: "removeWorktree", workspace: W, task_id: "--discard" },
       { kind: "removeWorktree", workspace: W, task_id: "SVA-12" },

@@ -46,7 +46,10 @@
 //     (shared/bridge.ts). A folder whose mode or base changes is the one
 //     the command already has, still the folder it was (else refused:
 //     moved), and only once the person agreed in the app's own question,
-//     which says what the change lets agents do. A worktree that holds work
+//     which says what the change lets agents do (worktree mode: merging
+//     and pushing, said in the folder dialog too). Merging and pushing
+//     change the same way, in the mode and from the base the command has,
+//     never a page's: the question names the base. A worktree that holds work
 //     found nowhere else is removed all the same only once the person
 //     agreed in the app's own question, which says what is lost in the
 //     command's own words, got by the app itself (the removal tried first
@@ -70,15 +73,16 @@
 import { type Runner, setupKey } from "@/main/runner";
 import { type ComputerDetail, type Done, type RunnerCli, WORKTREE_HOLDS } from "@/main/runner-cli";
 import type { Settings } from "@/main/settings";
-import type {
-  ComputerAnswer,
-  ComputerFailure,
-  ComputerRequest,
-  ComputerStatus,
-  ComputerView,
-  FolderMerge,
-  FolderMode,
-  FolderPush,
+import {
+  COMPUTER_FIELDS,
+  type ComputerAnswer,
+  type ComputerFailure,
+  type ComputerRequest,
+  type ComputerStatus,
+  type ComputerView,
+  type FolderMerge,
+  type FolderMode,
+  type FolderPush,
 } from "@/shared/bridge";
 
 /** The app's own question, in a dialog over the asking page's window: whether the person agrees. */
@@ -218,7 +222,8 @@ export class Computer<Page> {
     const meant = detail.setup.computer.id;
     switch (request.kind) {
       case "pickFolder": {
-        const folder = await this.parts.pickFolder(page, request.project, howWords(request.mode, request.base));
+        // Worktree mode turns on merging and pushing: the folder dialog says so before a folder is chosen.
+        const folder = await this.parts.pickFolder(page, request.project, pickWords(request.mode, request.base));
         if (folder === null) break;
         if (!this.parts.stillHere(page)) return failed("refused");
         const done = await cli.add(meant, request.project, folder, { mode: request.mode, base: request.base });
@@ -235,7 +240,7 @@ export class Computer<Page> {
       }
       case "setMode": {
         // The folder it has, as the quadit command said it a moment ago: tied again as it is, in the mode asked.
-        const folder = detail.folders.find((f) => f.project_id === request.project_id);
+        const folder = folderOf(detail, request.project_id);
         if (!folder) return failed("failed");
         // Moved or replaced since it was chosen: chosen again in the folder dialog, never tied again as it is now.
         if (!folder.tied) return failed("moved");
@@ -257,21 +262,34 @@ ${folder.label}
 ${MODE_WORDS[request.mode]}
 
 ` +
+            (request.mode === "worktree"
+              ? // A worktree folder tied again keeps its merging and pushing; one becoming one gets the defaults.
+                `${folder.mode === "worktree" ? "Merging and pushing stay as they are in this folder." : turnsOn(request.base)}
+
+`
+              : "") +
             "A session does not resume across modes: each task's next run starts a new one.",
           agree: "Change",
         });
         if (!agreed || !this.parts.stillHere(page)) return failed("refused");
         // By the project's id: a key the folder was tied with may name another project since.
-        const done = await cli.add(meant, folder.project_id, folder.path, { mode: request.mode, base: request.base });
+        // The base the question named: "" is the default branch, never the one the folder had.
+        const done = await cli.add(meant, folder.project_id, folder.path, {
+          mode: request.mode,
+          base: request.mode === "worktree" ? (request.base ?? "") : undefined,
+        });
         if (done.ok) break;
         if (done.code !== 1) return failed("failed");
         if (!(await this.stillMeant(meant))) return failed("not_this_setup");
         return failed("folder", done.words);
       }
       case "setMerging": {
-        const folder = detail.folders.find((f) => f.project_id === request.project_id);
-        if (!folder) return failed("failed");
+        // Its mode and base as this computer has them, never a page's: a worktree folder only, tied again as it is.
+        const folder = folderOf(detail, request.project_id);
+        if (!folder || folder.mode !== "worktree") return failed("failed");
         if (!folder.tied) return failed("moved");
+        const base = folder.base || undefined;
+        // Its base exactly as this computer has it ("": the default branch).
         // The page is the server's: pushing to origin, or merging without asking, is agreed to here, in the app.
         const agreed = await this.question(server, page, {
           message: "Change how agents merge and push in this folder?",
@@ -285,6 +303,9 @@ ${folder.project}
 Folder:
 ${folder.label}
 
+Base:
+${base ?? "the default branch (origin's, or the checkout's own when there is no remote)"}
+
 ` +
             `${MERGE_WORDS[request.merge]}
 
@@ -294,7 +315,7 @@ ${PUSH_WORDS[request.push]}`,
         if (!agreed || !this.parts.stillHere(page)) return failed("refused");
         const done = await cli.add(meant, folder.project_id, folder.path, {
           mode: "worktree",
-          base: request.base,
+          base: base ?? "",
           merge: request.merge,
           push: request.push,
         });
@@ -532,7 +553,7 @@ export function lostWords(words: string): string {
 
 /** What each mode lets agents do, as the app's question says it. */
 const MODE_WORDS: Record<FolderMode, string> = {
-  worktree: "Each task gets its own worktree and branch beside the folder; the folder itself is not changed.",
+  worktree: "Each task gets its own worktree and branch beside the folder.",
   in_place: "Agents will work in the folder itself, on the files you work on, one run at a time.",
 };
 
@@ -548,6 +569,33 @@ const PUSH_WORDS: Record<FolderPush, string> = {
     "Pushing: after it merges, it pushes the base to origin, never forced and no other branch, when the base held nothing of yours that origin lacks.",
   never: "Pushing: it never pushes; you push the base yourself.",
 };
+
+/** What making a folder a worktree folder turns on, in the app's own words: its base as checked (shared/bridge.ts). */
+function turnsOn(base: string | undefined, where?: string): string {
+  const agents = where ? `${where}, agents` : "Agents";
+  return `${agents} will merge finished work into ${base ?? "the default branch"} in this folder and push it to origin. You can change that in Settings → Computers.`;
+}
+
+/** What the folder dialog says of a folder chosen in `mode`: how agents work in it, and what worktree mode turns on. */
+function pickWords(mode: FolderMode | undefined, base: string | undefined): string {
+  const how = howWords(mode, base);
+  if (mode === "in_place") return how;
+  return `${how}. ${turnsOn(base, mode === "worktree" ? undefined : "In a git repository with a commit")}`;
+}
+
+/**
+ * The project's folder as the quadit command said it, its project's id and
+ * key, its mode and base held to their forms once more here (the command
+ * saved what a server said): null when it has none, or one not of them.
+ */
+function folderOf(detail: ComputerDetail, project_id: string): ComputerDetail["folders"][number] | null {
+  const folder = detail.folders.find((f) => f.project_id === project_id);
+  if (!folder || !COMPUTER_FIELDS.id.test(folder.project_id) || !COMPUTER_FIELDS.project.test(folder.project))
+    return null;
+  if (folder.mode !== undefined && folder.mode !== "worktree" && folder.mode !== "in_place") return null;
+  if (folder.base && !COMPUTER_FIELDS.base.test(folder.base)) return null;
+  return folder;
+}
 
 /** How agents work in a folder, in the app's own words: its mode and base, as checked (shared/bridge.ts). */
 function howWords(mode: FolderMode | undefined, base: string | undefined): string {

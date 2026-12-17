@@ -31,7 +31,20 @@ export interface ComputerDetail {
   } | null;
   /** Whether a runner serves this computer now, the app's or another. */
   serving: boolean;
-  folders: { project_id: string; project: string; path: string; label: string; tied: boolean }[];
+  folders: {
+    project_id: string;
+    project: string;
+    path: string;
+    label: string;
+    tied: boolean;
+    /** How it is worked in; absent from a quadit that does not say it. */
+    mode?: "worktree" | "in_place";
+    /** In worktree mode, the branch its worktrees are made from; absent or empty: origin's default. */
+    base?: string;
+    /** In worktree mode, how a chat's agent merges its tasks' branches, and whether it pushes after. */
+    merge?: "auto" | "ask";
+    push?: "after_merge" | "never";
+  }[];
   /** The agent programs as they were last looked at (`--probe` looks now). */
   programs: {
     program: string;
@@ -150,8 +163,9 @@ export class RunnerCli {
    * Ties `folder` (an absolute path) to the project `project` (its key, or its id):
    * `quadit runner add`, which checks the folder by its rules; with `mode`
    * (worktree or in place; absent, the command decides by the folder),
-   * `base` (the branch worktrees are made from; one argument, so no parser
-   * reads it as a switch), and a worktree folder's `merge` and `push`. As the computer `computer` only (guarded, below).
+   * `base` (the branch worktrees are made from, "" origin's default; one
+   * argument, so no parser reads it as a switch; absent, the folder's own
+   * is kept), and a worktree folder's `merge` and `push`. As the computer `computer` only (guarded, below).
    * Throws, running nothing, for a key, folder, mode or base not of their
    * form.
    */
@@ -160,7 +174,7 @@ export class RunnerCli {
       throw new Error("not a project's key and a folder");
     const { mode, base, merge, push } = place;
     if (mode !== undefined && mode !== "worktree" && mode !== "in_place") throw new Error("not a folder's mode");
-    if (base !== undefined && !BASE_BRANCH.test(base)) throw new Error("not a branch's name");
+    if (base !== undefined && base !== "" && !BASE_BRANCH.test(base)) throw new Error("not a branch's name");
     if (merge !== undefined && merge !== "auto" && merge !== "ask") throw new Error("not a folder's merge");
     if (push !== undefined && push !== "after_merge" && push !== "never") throw new Error("not a folder's push");
     return this.change(

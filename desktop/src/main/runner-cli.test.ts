@@ -131,11 +131,14 @@ describe("RunnerCli", () => {
     await cli.add("r1", "SVA", "/Users/ann/game", { mode: "in_place" });
     await cli.add("r1", "SVA", "/Users/ann/game", {});
     await cli.add("r1", "SVA", "/Users/ann/game", { mode: "worktree", merge: "ask", push: "never" });
+    await cli.add("r1", "SVA", "/Users/ann/game", { mode: "worktree", base: "" });
     expect(ran.map((run) => run.args.slice(3))).toEqual([
       ["add", "SVA", "/Users/ann/game", "--mode", "worktree", "--base=release/2.0"],
       ["add", "SVA", "/Users/ann/game", "--mode", "in_place"],
       ["add", "SVA", "/Users/ann/game"],
       ["add", "SVA", "/Users/ann/game", "--mode", "worktree", "--merge", "ask", "--push", "never"],
+      // The default branch again, said: never the base the folder had.
+      ["add", "SVA", "/Users/ann/game", "--mode", "worktree", "--base="],
     ]);
   });
 
@@ -181,7 +184,7 @@ describe("RunnerCli", () => {
     expect(() => cli.add("r1", "--force", "/Users/ann/game")).toThrow();
     expect(() => cli.add("r1", "SVA", "game")).toThrow();
     expect(() => cli.add("r1", "SVA", "/Users/ann/game", { mode: "bare" as "worktree" })).toThrow();
-    for (const base of ["-main", "a..b", "main/", "x.lock", "a b", "", "a\nb"])
+    for (const base of ["-main", "a..b", "main/", "x.lock", "a b", "a\nb"])
       expect(() => cli.add("r1", "SVA", "/Users/ann/game", { base })).toThrow();
     expect(ran).toEqual([]);
   });

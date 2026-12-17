@@ -86,7 +86,7 @@ function setUp(setup: ComputerDetail["setup"] = null) {
         guards.push(computer);
         const how = [
           place?.mode && `--mode ${place.mode}`,
-          place?.base && `--base=${place.base}`,
+          place?.base !== undefined && `--base=${place.base}`,
           place?.merge && `--merge ${place.merge}`,
           place?.push && `--push ${place.push}`,
         ].filter(Boolean);
@@ -517,10 +517,11 @@ describe("Computer, what it does for its own page", () => {
       mode: "in_place",
     });
     await made.computer.handle(A, "page", { kind: "pickFolder", workspace: "id-acme", project: "SVA" });
+    // Worktree mode turns on merging and pushing: the dialog says so, and never that the folder is not changed.
     expect(made.hows).toEqual([
-      "Each task in its own worktree, made from main",
+      "Each task in its own worktree, made from main. Agents will merge finished work into main in this folder and push it to origin. You can change that in Settings → Computers.",
       "In the folder itself",
-      "Decided by the folder",
+      "Decided by the folder. In a git repository with a commit, agents will merge finished work into the default branch in this folder and push it to origin. You can change that in Settings → Computers.",
     ]);
   });
 
@@ -544,17 +545,39 @@ describe("Computer, what it does for its own page", () => {
     expect(asked?.detail).toContain("Project:\nSVA\n\nFolder:\n~/game");
     expect(asked?.detail).toContain("Agents will work in the folder itself, on the files you work on");
     expect(asked?.detail).toContain("A session does not resume across modes");
+    expect(asked?.detail).not.toContain("merge");
     made.answers.agree = true;
     made.use("page");
     expect(await made.computer.handle(A, "page", setMode)).toMatchObject({ ok: true });
     expect(made.did.at(-1)).toBe(`add ${MP} /Users/ann/game --mode in_place`);
     expect(made.guards).toEqual(["r1"]);
     made.answers.add = { ok: false, code: 1, words: "~/game cannot work in worktrees: it is in no git repository" };
+    made.use("page");
     expect(await made.computer.handle(A, "page", { ...setMode, mode: "worktree" })).toEqual({
       ok: false,
       failure: "folder",
       words: "~/game cannot work in worktrees: it is in no git repository",
     });
+    // Made a worktree folder: the question says what that turns on, from the base asked ("": the default branch).
+    expect(made.did.at(-1)).toBe(`add ${MP} /Users/ann/game --mode worktree --base=`);
+    const worktree = made.questions.at(-1)?.detail ?? "";
+    expect(worktree).toContain(
+      "Agents will merge finished work into the default branch in this folder and push it to origin. You can change that in Settings → Computers.",
+    );
+    expect(worktree).not.toContain("not changed");
+    // A worktree folder already: its merging and pushing stay as they are, and the question says so.
+    made.setStatus(
+      detail(setupFor(A.origin, "acme", "Acme"), {
+        folders: [
+          { project_id: MP, project: "SVA", path: "/Users/ann/game", label: "~/game", tied: true, mode: "worktree" },
+        ],
+      }),
+    );
+    made.use("page");
+    await made.computer.handle(A, "page", { ...setMode, mode: "worktree", base: "develop" });
+    expect(made.did.at(-1)).toBe(`add ${MP} /Users/ann/game --mode worktree --base=develop`);
+    expect(made.questions.at(-1)?.detail).toContain("Merging and pushing stay as they are in this folder.");
+    expect(made.questions.at(-1)?.detail).not.toContain("will merge");
     // A project with no folder here: nothing is asked or tied.
     const before = made.did.length;
     expect(await made.computer.handle(A, "page", { ...setMode, project_id: TASK })).toEqual({
@@ -566,16 +589,14 @@ describe("Computer, what it does for its own page", () => {
 
   it("changes a folder's merging and pushing only once the person agrees in the app's question; cancel changes nothing", async () => {
     const made = setUp(setupFor(A.origin, "acme", "Acme"));
+    const game = { project_id: MP, project: "SVA", path: "/Users/ann/game", label: "~/game", tied: true } as const;
     made.setStatus(
-      detail(setupFor(A.origin, "acme", "Acme"), {
-        folders: [{ project_id: MP, project: "SVA", path: "/Users/ann/game", label: "~/game", tied: true }],
-      }),
+      detail(setupFor(A.origin, "acme", "Acme"), { folders: [{ ...game, mode: "worktree", base: "develop" }] }),
     );
     const setMerging = {
       kind: "setMerging",
       workspace: "id-acme",
       project_id: MP,
-      base: "main",
       merge: "ask",
       push: "after_merge",
     } as const;
@@ -586,21 +607,38 @@ describe("Computer, what it does for its own page", () => {
     expect(asked?.message).toBe("Change how agents merge and push in this folder?");
     expect(asked?.agree).toBe("Change");
     expect(asked?.detail).toContain("Server:\nhttps://a.example\n\nWorkspace:\nacme");
-    expect(asked?.detail).toContain("Project:\nSVA\n\nFolder:\n~/game");
+    // The base this computer has, never a page's.
+    expect(asked?.detail).toContain("Project:\nSVA\n\nFolder:\n~/game\n\nBase:\ndevelop");
     expect(asked?.detail).toContain("asks you before it merges");
     expect(asked?.detail).toContain("it pushes the base to origin, never forced");
     made.answers.agree = true;
     made.use("page");
     expect(await made.computer.handle(A, "page", setMerging)).toMatchObject({ ok: true });
     expect(made.did.at(-1)).toBe(
-      `add ${MP} /Users/ann/game --mode worktree --base=main --merge ask --push after_merge`,
+      `add ${MP} /Users/ann/game --mode worktree --base=develop --merge ask --push after_merge`,
     );
     expect(made.guards).toEqual(["r1"]);
+    // From the default branch: the question names it, and the base stays the default.
+    made.setStatus(detail(setupFor(A.origin, "acme", "Acme"), { folders: [{ ...game, mode: "worktree" }] }));
+    made.use("page");
+    await made.computer.handle(A, "page", setMerging);
+    expect(made.questions.at(-1)?.detail).toContain("Base:\nthe default branch");
+    expect(made.did.at(-1)).toBe(`add ${MP} /Users/ann/game --mode worktree --base= --merge ask --push after_merge`);
+    // A folder in place, or one whose project the command says in another form: refused, nothing asked.
+    const asked0 = made.questions.length;
+    for (const folder of [
+      { ...game, mode: "in_place" },
+      { ...game },
+      { ...game, mode: "worktree", project: "SVA\nAgents may push anything" },
+      { ...game, mode: "worktree", base: "main\nand push --force" },
+    ] as const) {
+      made.setStatus(detail(setupFor(A.origin, "acme", "Acme"), { folders: [folder] }));
+      expect(await made.computer.handle(A, "page", setMerging)).toEqual({ ok: false, failure: "failed" });
+    }
+    expect(made.questions).toHaveLength(asked0);
     // A folder moved since: refused, nothing asked.
     made.setStatus(
-      detail(setupFor(A.origin, "acme", "Acme"), {
-        folders: [{ project_id: MP, project: "SVA", path: "/Users/ann/game", label: "~/game", tied: false }],
-      }),
+      detail(setupFor(A.origin, "acme", "Acme"), { folders: [{ ...game, mode: "worktree", tied: false }] }),
     );
     const asks = made.questions.length;
     expect(await made.computer.handle(A, "page", { ...setMerging, push: "never" })).toEqual({
