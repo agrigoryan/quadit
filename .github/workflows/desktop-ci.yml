@@ -31,7 +31,8 @@ name: desktop-ci
 # The agents on this computer (test/e2e/agents.spec.ts) run the app's own
 # quadit as their runner, and the stand-in agent program built from
 # internal/runner/fakeagent: never a real one. So it runs for the runner and
-# its routes on the server too, and for the card of the web app.
+# its routes on the server too, for the engine's runners and runs, for the
+# card of the web app with its words, the Agents page, and the Makefile.
 on:
   push:
     branches: [main]
@@ -62,7 +63,16 @@ on:
       - "web/src/types/desktop.ts"
       - "web/src/shell/desktop-requests.ts"
       - "web/src/shell/desktop-summary.ts"
-      - "web/src/settings/computers/this-computer*"
+      - "web/src/settings/computers/**"
+      - "web/src/i18n/**/settings-computers.ts"
+      - "web/src/i18n/**/insights-agents.ts"
+      - "web/src/insights/agents/**"
+      - "web/src/detail/run-outlook.tsx"
+      - "web/src/ui/confirm-dialog.tsx"
+      - "internal/engine/runner*.go"
+      - "internal/engine/runs*.go"
+      - "internal/engine/ch_runs.go"
+      - "Makefile"
       - "website/video/hero-app-poster@2x.webp"
       - "web/public/sw.js"
   pull_request:
