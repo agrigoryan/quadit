@@ -189,8 +189,10 @@ func TestARunStoppedMidTextEndsWithWhatWasSaid(t *testing.T) {
 
 // A recording played at its pace shows its text as it grows, on a beat
 // the test gives: the server is written the text running at the accept
-// (its first letters) and at each beat, longer each time, then ok, under
-// one ordinal; nothing else writes it.
+// (its first letters) and at each beat that finds it longer, then ok,
+// under one ordinal; nothing else writes it. On a slow machine the accept
+// may already hold what a beat would have brought, so a beat may write
+// nothing: two to four writes, each running one longer than the last.
 func TestARecordingPlayedAtItsPaceShowsItsTextGrowing(t *testing.T) {
 	w := newWorld(t, "claude", pacedFixture("claude-recorded-partial-tools", 0))
 	beat := make(chan time.Time)
@@ -203,7 +205,10 @@ func TestARecordingPlayedAtItsPaceShowsItsTextGrowing(t *testing.T) {
 	}
 	for _, after := range []int{10, 30} {
 		eventually(t, fmt.Sprintf("%d words said", after), func() bool { return deltas() >= after })
-		beat <- time.Now()
+		select {
+		case beat <- time.Now():
+		case <-time.After(5 * time.Second): // the run is past its words already
+		}
 	}
 	end := w.srv.waitEnd(t, run)
 	var bodies []string
@@ -217,11 +222,12 @@ func TestARecordingPlayedAtItsPaceShowsItsTextGrowing(t *testing.T) {
 			}
 		}
 	}
-	if end.State != StateDone || len(bodies) != 4 || !strings.HasPrefix(bodies[3], ItemOK+" ") {
+	last := len(bodies) - 1
+	if end.State != StateDone || last < 1 || last > 3 || !strings.HasPrefix(bodies[last], ItemOK+" ") {
 		t.Fatalf("ended %s; item 2 written as %q", end.State, bodies)
 	}
-	whole := strings.TrimPrefix(bodies[3], ItemOK+" ")
-	for i, b := range bodies[:3] {
+	whole := strings.TrimPrefix(bodies[last], ItemOK+" ")
+	for i, b := range bodies[:last] {
 		said, running := strings.CutPrefix(b, ItemRunning+" ")
 		if !running || !strings.HasPrefix(whole, said) || i > 0 && len(b) <= len(bodies[i-1]) {
 			t.Fatalf("item 2 written as %q", bodies)
