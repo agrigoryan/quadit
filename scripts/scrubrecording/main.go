@@ -14,7 +14,10 @@
 //     stand-in, one digit for each distinct id in the order they come; the
 //     ids every line carries of itself (uuid, *_uuid) by the all-zero one;
 //   - every other id (a tool call's, a message's, a request's) by its
-//     prefix and a counter, the same id always by the same stand-in;
+//     prefix and a counter, the same id always by the same stand-in; a
+//     number of six digits at most (a task's) is kept, given as a number
+//     or a text alike;
+//   - a task's statuses kept (statusChange), as the program's own words;
 //   - every absolute path: the recording's working folder becomes {folder}
 //     (the reader test puts a folder of its own there), anything else a
 //     path of nowhere;
@@ -236,6 +239,10 @@ var (
 	keptWords = set("type", "subtype", "role", "status", "phase", "kind", "name", "stop_reason", "startup_failure_reason",
 		"permissionMode", "apiKeySource", "claude_code_version", "output_style", "model", "trigger", "subagent_type",
 		"task_type", "last_tool_name", "tool_name", "tool", "server", "compact_result", "fast_mode_state", "view_mode")
+	// taskStatuses are the statuses of Claude Code's task tools.
+	taskStatuses = set("pending", "in_progress", "completed", "deleted")
+	// digitsOnly is an id that is a number.
+	digitsOnly = regexp.MustCompile(`\A[0-9]+\z`)
 	// paths hold a file's path.
 	paths = set("cwd", "original_cwd", "file_path", "notebook_path", "path", "output_file", "outputFile", "filePath", "persistedOutputPath")
 	// ids hold an id; the uuid fields the id of the line itself.
@@ -267,6 +274,18 @@ func (s *scrubber) value(key string, v any) any {
 		if _, ok := v.(json.Number); ok {
 			return 0
 		}
+	case key == "statusChange":
+		// A task's statuses, words of the program's own.
+		m, _ := v.(map[string]any)
+		out := map[string]any{}
+		for k, child := range m {
+			if word, ok := child.(string); ok && taskStatuses[word] {
+				out[k] = word
+			} else {
+				out[k] = s.value(k, child)
+			}
+		}
+		return out
 	case key == "rate_limit_info":
 		// Only whether the turn was refused; the plan's use and its
 		// windows are the account's.
@@ -297,13 +316,17 @@ func (s *scrubber) value(key string, v any) any {
 		return out
 	case string:
 		return s.str(key, v)
+	case json.Number:
+		if ids[key] && digitsOnly.MatchString(v.String()) {
+			return json.Number(s.id(v.String())) // as the same id given as a text
+		}
 	}
 	return v // numbers, booleans and null
 }
 
 // timeKey is a field's name that holds a time: start_time, endTime,
 // created_at, resetsAt, timestamp.
-var timeKey = regexp.MustCompile(`(?i)time$|_at$|[a-z]At$|^timestamp`)
+var timeKey = regexp.MustCompile(`(?i)time$|_at$|[a-z]At$|^timestamp|^time_`)
 
 // idKey is a field's name that is an id: a UUID, or a prefix and a long
 // run of letters and digits with a digit in it (toolu_01…), which a word
@@ -329,20 +352,29 @@ func (s *scrubber) str(key, v string) string {
 	return shape(v)
 }
 
-// id is the stand-in of an id: a UUID's all-same-digit one, any other's
-// its prefix and a counter, as long as it was.
+// id is the stand-in of an id: a UUID's all-same-digit one; a number's,
+// given as a number or a text, itself when it has six digits at most (a
+// counter, as a task's), else digits as many; any other's its prefix and
+// a counter, as long as it was.
 func (s *scrubber) id(v string) string {
 	if made, ok := s.ids[v]; ok {
 		return made
 	}
 	var made string
-	if uuidForm.MatchString(v) && len(v) == 36 {
+	switch {
+	case digitsOnly.MatchString(v) && len(v) <= 6:
+		made = v // a counter (a task's number) says nothing of whose it was
+	case digitsOnly.MatchString(v):
+		s.other++
+		count := fmt.Sprintf("%d", s.other)
+		made = "9" + strings.Repeat("0", max(len(v)-1-len(count), 0)) + count
+	case uuidForm.MatchString(v) && len(v) == 36:
 		const digits = "123456789abcdef"
 		d := digits[min(s.uuids, len(digits)-1)]
 		s.uuids++
 		made = strings.Repeat(string(d), 8) + "-" + strings.Repeat(string(d), 4) + "-" + strings.Repeat(string(d), 4) + "-" +
 			strings.Repeat(string(d), 4) + "-" + strings.Repeat(string(d), 12)
-	} else {
+	default:
 		s.other++
 		prefix, _, found := strings.Cut(v, "_")
 		if !found || len(prefix) > 12 {

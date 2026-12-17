@@ -90,3 +90,21 @@ func TestAFixtureKeepsItsLinesTimes(t *testing.T) {
 		t.Fatalf("the fixture:\n%s", raw)
 	}
 }
+
+// An id given as a number and the same as a text keep matching; a task's
+// change of status keeps its words.
+func TestIdsMatchAsNumbersAndTexts(t *testing.T) {
+	s, err := newScrubber("/work/game")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := s.line([]byte(`{"type":"user","task_id":12345678,"tool_use_result":{"task":{"id":"3"},"taskId":3,"statusChange":{"from":"pending","to":"completed"}},"agent_id":"12345678","time_origin_ms":1797498244065.18}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"task_id":90000001`, `"agent_id":"90000001"`, `"id":"3"`, `"taskId":3`, `"statusChange":{"from":"pending","to":"completed"}`, `"time_origin_ms":0`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %s in %s", want, got)
+		}
+	}
+}
