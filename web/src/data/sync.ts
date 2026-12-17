@@ -36,23 +36,18 @@ import {
   whenReachable,
   workspacePath,
 } from "@/data/api";
-import type { AnyRow } from "@/data/collections";
 import { openEventStream } from "@/data/event-stream";
 import { restoreQueue } from "@/data/mutate";
 import {
   applyEvents,
   type BootstrapData,
   clearStore,
-  type CollectionName,
-  type Collections,
-  type Dict,
   getState,
   loadBootstrap,
   mergeRest,
   mergeRows,
   onEvents,
   onOwnEvents,
-  onRowsBehind,
   type RestData,
   type StreamState,
   useStore,
@@ -422,17 +417,9 @@ function listen(s: Session) {
     if (s.leads) reconnectNow(s);
     else s.tabs?.post({ t: "poke" });
   });
-  // A row an event could not bring up to date (a run whose step came after the answer to a Stop) is read
-  // again, with the rows of its kind on its task.
-  const stopReadingBehind = onRowsBehind((collection, keys) => {
-    const rows: Dict<AnyRow> = getState().collections[collection];
-    const tasks = new Set(keys.map((key) => rows[key]?.task_id).filter((id) => typeof id === "string"));
-    for (const task of tasks) run(readAgain(s, collection, task));
-  });
   signal.addEventListener("abort", () => {
     stopPassingOwn();
     stopHearingBack();
-    stopReadingBehind();
   });
   if (typeof window === "undefined") return;
 
@@ -480,36 +467,6 @@ function listen(s: Session) {
     },
     { signal },
   );
-}
-
-/** How many times a task's rows are read again while the server fails for a moment (readAgain). */
-const READ_AGAIN_TRIES = 3;
-
-/**
- * Reads again a task's rows of one kind, and puts them in the copy where they
- * are newer than its own. A read the server could not answer for a moment
- * (unreachable, or failing with a 5xx) is tried again, three times in all, a
- * little later each time: a stopped run may bring no other event to ask
- * again. A read refused, or failing each time, is left: the rows stay as the
- * events made them, and the next event they cannot follow asks again.
- */
-async function readAgain<K extends CollectionName>(s: Session, collection: K, taskId: string) {
-  let out: Partial<Record<K, Collections[K][string][]>>;
-  for (let attempt = 0; ; attempt++) {
-    try {
-      out = await api.get(
-        workspacePath(s.slug, `/list/${collection}?task=${encodeURIComponent(taskId)}`),
-        s.ending.signal,
-      );
-      break;
-    } catch (err) {
-      if (!(err instanceof ApiError) && !(err instanceof NetworkError)) throw err;
-      const forAMoment = err instanceof NetworkError || err.status >= 500;
-      if (!forAMoment || attempt + 1 >= READ_AGAIN_TRIES) return;
-      await whenReachable(attempt, s.ending.signal);
-    }
-  }
-  if (getState().slug === s.slug) mergeRows(collection, out[collection] ?? []);
 }
 
 // ---- the stream (held by the tab that leads) ----

@@ -54,10 +54,6 @@ export type Run = {
   resets_at?: number;
   /** The name of the computer that took it. */
   machine_name?: string;
-  /** What it did, in order: {tool, text, at} as its computer recorded each step. */
-  steps?: unknown[];
-  /** How many of its oldest steps are no longer kept. */
-  steps_dropped?: number;
   /** The program's last message, whatever the end. */
   summary?: string;
   /** The model the program ran, as its computer said at the end. */

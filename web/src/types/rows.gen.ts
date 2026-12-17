@@ -677,8 +677,6 @@ export interface Run {
   stop_requested_by?: string;
   resets_at?: number;
   machine_name?: string;
-  steps?: unknown;
-  steps_dropped?: number;
   summary?: string;
   model?: string;
   usage?: RunUsage;

@@ -3,8 +3,8 @@
 // may change its task while it is open. Under the line, always: why a
 // queued run waits, which computer starts it, why one did not start or
 // failed and what to do about it, who stopped one, and the question its
-// agent asked since. Opened: its last message, what it did step by step,
-// whom it was for and when. Used on the agents page; its state mark, the
+// agent asked since. Opened: its last message, whom it was for and when,
+// and the way to its task, whose timeline shows what it did. Used on the agents page; its state mark, the
 // waits and the question asked are used by a run's block in the task's
 // timeline too (detail/transcript/run-block.tsx).
 
@@ -19,7 +19,6 @@ import type { Decision, Member } from "@/types/core";
 import { isOpenRun, type Run, type WaitsFor } from "@/types/runs";
 import { RunStop, StoppedNote } from "@/detail/transcript/run-stop";
 import { revealDecision } from "@/insights/decisions/reveal";
-import { type StepLine, stepLines, toolKind } from "@/insights/agents/run-data";
 import {
   programName,
   reasonWords,
@@ -164,54 +163,19 @@ export function StopRun({ run }: { run: Run }) {
   return <RunStop run={run} className="relative z-[1]" />;
 }
 
-/** A tool as a person reads it: its plain name when it has one ("Command" for shell and Bash), else as the program names it. */
-function toolName(tool: string): string {
-  const kind = toolKind(tool);
-  return kind ? t(`agents.step.tool.${kind}`) : tool;
-}
-
-/** Words with their `code` spans set as code, the way both programs mark a file or a command's name. */
-function Words({ text }: { text: string }) {
-  return text.split(/`([^`]+)`/).map((part, i) =>
-    i % 2 ? (
-      <code key={i} className="rounded-xs bg-sunken px-0.5 text-[0.92em]">
-        {part}
-      </code>
-    ) : (
-      part
-    ),
+/** The way to what a run did: its task, whose timeline shows it as a block. */
+function WorkLink({ taskKey }: { taskKey: string }) {
+  const link = useTaskLink({ key: taskKey });
+  return (
+    <Link {...link} className="w-fit text-xs text-accent-text underline-offset-2 hover:underline">
+      {t("agents.run.work", { key: taskKey })}
+    </Link>
   );
-}
-
-/** One line of what a run did. */
-function Step({ line }: { line: StepLine }) {
-  switch (line.kind) {
-    case "words":
-      return <Words text={line.text} />;
-    case "tool":
-      return (
-        <span className="text-ink-2">
-          <Words text={line.text} />
-          <span className="ml-1.5 rounded-xs bg-sunken px-1 py-px text-xs">{toolName(line.tool)}</span>
-        </span>
-      );
-    case "fold": {
-      const kind = toolKind(line.tool);
-      return (
-        <span className="text-ink-2">
-          {kind === "command" || kind === "webSearch"
-            ? t(`agents.step.fold.${kind}`, { n: line.n })
-            : t("agents.step.fold.other", { tool: toolName(line.tool), n: line.n })}
-        </span>
-      );
-    }
-  }
 }
 
 function RunBody({ run }: { run: Run }) {
   const person = useMember(run.asked_by);
-  const steps = stepLines(run.steps ?? []);
-  const dropped = run.steps_dropped ?? 0;
+  const task = useRowEvenIfGone("tasks", run.task_id);
   const heading = "mb-0.5 text-xs font-medium text-ink-2";
   return (
     <div className="flex flex-col gap-2.5 pt-1 pr-2 pb-3 pl-7 text-sm">
@@ -221,21 +185,6 @@ function RunBody({ run }: { run: Run }) {
           <p className="whitespace-pre-wrap text-ink">{run.summary}</p>
         </div>
       )}
-      {/* Steps are what a run of before the transcript kept: a run with none says nothing of them (its work is on its task). */}
-      {(steps.length > 0 || dropped > 0) && (
-        <div>
-          <h4 className={heading}>{t("agents.run.steps")}</h4>
-          {dropped > 0 && <p className="text-xs text-ink-3">{t("agents.run.stepsDropped", { n: dropped })}</p>}
-          <ol className="flex flex-col gap-1">
-            {steps.map((line, i) => (
-              // Plain lines with no state of their own: their place is key enough.
-              <li key={i} className="min-w-0 break-words">
-                <Step line={line} />
-              </li>
-            ))}
-          </ol>
-        </div>
-      )}
       <dl className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs">
         {person && <Fact label={t("agents.run.for")}>{person.name}</Fact>}
         {run.machine_name && <Fact label={t("agents.run.computer")}>{run.machine_name}</Fact>}
@@ -243,6 +192,7 @@ function RunBody({ run }: { run: Run }) {
         {!!run.accepted_at && <Fact label={t("agents.run.started")}>{exact(run.accepted_at)}</Fact>}
         {!!run.ended_at && <Fact label={t("agents.run.ended")}>{exact(run.ended_at)}</Fact>}
       </dl>
+      {task && <WorkLink taskKey={task.key} />}
     </div>
   );
 }

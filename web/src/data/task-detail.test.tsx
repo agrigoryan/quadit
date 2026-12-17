@@ -120,8 +120,8 @@ describe("useTaskDetail", () => {
         entity_id: "r1",
         data,
       }) as FeedEvent;
-    // A step changes nothing about why runs wait: no read.
-    act(() => applyEvents([run(2, { appended: { steps: [{ tool: "Bash" }] } })], true));
+    // A change that leaves its state changes nothing about why runs wait: no read.
+    act(() => applyEvents([run(2, { changes: { model: { from: null, to: "opus" } } })], true));
     await new Promise((r) => setTimeout(r, 10));
     expect(server.count(TASK)).toBe(1);
     // A run back in the queue: read again, with why it waits now.

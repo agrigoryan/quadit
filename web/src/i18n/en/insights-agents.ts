@@ -82,8 +82,8 @@ export const agentsStrings = {
   "agents.run.expand": "Show the run: {title}",
   "agents.run.collapse": "Hide the run: {title}",
   "agents.run.summary": "Its last message",
-  "agents.run.steps": "What it did",
-  "agents.run.stepsDropped": "{n} earlier step is no longer kept. | {n} earlier steps are no longer kept.",
+  // The way from a run's line to its task, whose timeline shows what the run did.
+  "agents.run.work": "What it did, on {key}",
   "agents.run.for": "For",
   "agents.run.computer": "Computer",
   "agents.run.queued": "Queued",
@@ -91,13 +91,6 @@ export const agentsStrings = {
   "agents.run.ended": "Ended",
   "agents.run.theComputer": "its computer",
   "agents.run.itsProgram": "its program",
-  // A run's steps (run-data.ts stepLines): a tool by its plain name, and tool steps in a row folded into one line.
-  "agents.step.tool.command": "Command",
-  "agents.step.tool.edit": "Edit",
-  "agents.step.tool.webSearch": "Web search",
-  "agents.step.fold.command": "Ran a command | Ran {n} commands",
-  "agents.step.fold.webSearch": "Searched the web | Searched the web {n} times",
-  "agents.step.fold.other": "Used {tool} | Used {tool} {n} times",
 
   "agents.res.title": "Shared resources",
   "agents.res.lead": "Machines and devices agents take turns on.",

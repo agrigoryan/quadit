@@ -1,7 +1,7 @@
 // A stand-in for a computer that runs agents, for the specs: made and
 // registered as the app on it would, with Claude Code found and signed in,
-// it calls the routes a real one calls (folders, claim, accept, steps,
-// items, end, watch) with its own token. No program is ever started.
+// it calls the routes a real one calls (folders, claim, accept, items,
+// end, watch) with its own token. No program is ever started.
 
 import { randomUUID } from "node:crypto";
 import { type APIRequestContext, expect } from "@playwright/test";
@@ -81,7 +81,6 @@ export async function standInComputer(request: APIRequestContext, name: string, 
         call("POST", `${runs}/${what}`, { id: randomUUID(), claim_id, ...more });
       return {
         accept: () => report("accept", { program_session: randomUUID() }),
-        steps: (...steps: { tool?: string; text?: string }[]) => report("steps", { steps }),
         /** Sends items made or changed, with the usage and stage when given: an upsert, so it carries no id. */
         items: (items: ReportedItem[], more: { usage?: ReportedUsage; stage?: string } = {}) =>
           call("POST", `${runs}/items`, { claim_id, items, ...more }),
