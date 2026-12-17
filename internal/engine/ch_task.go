@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/rank"
 	"github.com/agrigoryan/quadit/internal/store"
 )
@@ -53,6 +54,10 @@ type taskCreateArgs struct {
 	// makes it, in the same change, so one refused refuses the task.
 	Attachments []attachArgs   `json:"attachments"`
 	Links       []taskLinkArgs `json:"links"`
+	// Message is a first comment on the task, by its creator, made in the
+	// same change: what the assignee is given the task with (an agent's run
+	// is handed it whole), or without an assignee just the first comment.
+	Message string `json:"message"`
 }
 
 // taskLinkArgs is a web address a new task links to, under a title of its
@@ -217,7 +222,18 @@ func taskCreate(c *cx, a taskCreateArgs) error {
 		return err
 	}
 	c.key = t.Key
-	if err := c.afterTaskPeople(t, t.AssigneeID, t.WaitingOnID); err != nil {
+	// A first message is what the assignee is given the task with: their
+	// item, made after it, is about it, and is the one they get of it.
+	given := about{entity: "task", id: t.ID}
+	if strings.TrimSpace(a.Message) != "" {
+		given = about{entity: "comment", id: id.New(), text: a.Message}
+		if err := c.toldLater(t, []string{t.AssigneeID, t.WaitingOnID}, func() error {
+			return c.applyNested("comment.create", map[string]any{"id": given.id, "task": t.ID, "body": a.Message})
+		}); err != nil {
+			return err
+		}
+	}
+	if err := c.afterTaskPeople(t, t.AssigneeID, t.WaitingOnID, given); err != nil {
 		return err
 	}
 	if err := c.afterTaskText(t); err != nil {

@@ -379,6 +379,10 @@ func missingScenario(t *testing.T, st store.Store) *probes {
 		t.Fatal(err)
 	}
 	do("run.stop", M{"id": run.ID})
+	// Asked again, stopped again, and the conversation starts afresh.
+	again := do("run.retry", M{"id": run.ID}).Ref
+	do("run.stop", M{"id": again})
+	do("conversation.fresh", M{"task": "SVA-1", "agent": "@artist"})
 	do("task.move", M{"id": "SVA-3", "project": "OPS"})
 	do("task.delete", M{"id": "SVA-2"})
 	do("task.restore", M{"id": "SVA-2"})

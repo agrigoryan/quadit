@@ -162,7 +162,8 @@ func apiValue(key, v string) any {
 
 // argsFrom turns the field=value arguments into a change's arguments,
 // leaving out the fields a command reads itself. Of a field given twice,
-// the last value counts; description=- and body=- are read from stdin.
+// the last value counts; description=-, body=- and message=- are read
+// from stdin.
 func argsFrom(fields map[string][]string, skip ...string) (map[string]any, error) {
 	out := map[string]any{}
 	for k, vs := range fields {
@@ -170,7 +171,7 @@ func argsFrom(fields map[string][]string, skip ...string) (map[string]any, error
 			continue
 		}
 		v := vs[len(vs)-1]
-		if v == "-" && (k == "description" || k == "body") {
+		if v == "-" && (k == "description" || k == "body" || k == "message") {
 			var err error
 			if v, err = readStdin(); err != nil {
 				return nil, fmt.Errorf("%s=-: %w", k, err)

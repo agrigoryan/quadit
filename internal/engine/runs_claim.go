@@ -786,16 +786,38 @@ func RunOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy str
 	if !core.OpenCategory(status.Category) {
 		return Outlook{Outlook: OutlookTaskClosed}, nil
 	}
+	return runOutlook(ctx, db, agent, askedBy, byAgent, t, true, now)
+}
+
+// NewTaskOutlook says what would happen at now (ms) if a task were made in
+// project p for agent, for askedBy as RunOutlook has it: RunOutlook's
+// answer for a task not yet made, which has no conversation and is open.
+func NewTaskOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy string, byAgent bool, p core.Project, now int64) (Outlook, error) {
+	if !agent.Scope.MayRead(p.ID) || p.DeletedAt != 0 {
+		return Outlook{Outlook: OutlookNone}, nil
+	}
+	t := core.Task{ID: id.New(), WorkspaceID: p.WorkspaceID, ProjectID: p.ID}
+	return runOutlook(ctx, db, agent, askedBy, byAgent, t, false, now)
+}
+
+// runOutlook is RunOutlook past the task's own state; t is made or not.
+func runOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy string, byAgent bool, t core.Task, made bool, now int64) (Outlook, error) {
 	r := runReads{ctx: ctx, db: db, at: now}
 	conv := core.Conversation{TaskID: t.ID, AgentID: agent.UserID, ProjectID: t.ProjectID}
-	if _, err := store.Find(ctx, db, &conv, store.Eq("task_id", t.ID), store.Eq("agent_id", agent.UserID)); err != nil {
-		return Outlook{}, err
+	if made {
+		if _, err := store.Find(ctx, db, &conv, store.Eq("task_id", t.ID), store.Eq("agent_id", agent.UserID)); err != nil {
+			return Outlook{}, err
+		}
 	}
 	conv.ProjectID = t.ProjectID
 	run := core.Run{WorkspaceID: t.WorkspaceID, AskedBy: askedBy, AgentID: agent.UserID, TaskID: t.ID, ProjectID: t.ProjectID}
 	st, err := r.readStanding([]core.Run{run})
 	if err != nil {
 		return Outlook{}, err
+	}
+	if !made {
+		// The task would stand as it is made.
+		st.tasks[t.ID] = t
 	}
 	// Whether the asker may give the agent work comes before anything
 	// that would start or queue.

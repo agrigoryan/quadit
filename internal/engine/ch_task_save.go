@@ -10,8 +10,10 @@ import (
 )
 
 // afterTaskPeople has the people new on a task follow it and hears of it:
-// its creator, a new assignee, and a new one it waits on.
-func (c *cx) afterTaskPeople(t core.Task, newAssignee, newWaitingOn string) error {
+// its creator, a new assignee, and a new one it waits on. The assignee's
+// item is about given: the task, or the first message it was made with,
+// which an agent's run is then handed.
+func (c *cx) afterTaskPeople(t core.Task, newAssignee, newWaitingOn string, given about) error {
 	if err := c.watch(t.CreatedBy, "task", t.ID); err != nil {
 		return err
 	}
@@ -24,7 +26,7 @@ func (c *cx) afterTaskPeople(t core.Task, newAssignee, newWaitingOn string) erro
 		if err := c.watch(newAssignee, "task", t.ID); err != nil {
 			return err
 		}
-		if err := c.notifyTask(newAssignee, core.NoteAssigned, t, about{entity: "task", id: t.ID, text: ""}); err != nil {
+		if err := c.notifyTask(newAssignee, core.NoteAssigned, t, given); err != nil {
 			return err
 		}
 	}

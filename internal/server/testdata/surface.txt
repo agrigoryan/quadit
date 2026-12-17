@@ -63,6 +63,7 @@ api GET /api/v1/w/{workspace}/me
 api GET /api/v1/w/{workspace}/memory
 api GET /api/v1/w/{workspace}/my-work
 api GET /api/v1/w/{workspace}/projects/{key}/layout
+api GET /api/v1/w/{workspace}/projects/{key}/run-outlook
 api GET /api/v1/w/{workspace}/render
 api GET /api/v1/w/{workspace}/runner/runs/{id}/watch
 api GET /api/v1/w/{workspace}/runners
@@ -259,6 +260,9 @@ change comment.update arg body optional
 change comment.update arg id
 change comment.update arg resolved
 change comment.update arg resolved optional
+change conversation.fresh
+change conversation.fresh arg agent
+change conversation.fresh arg task
 change cycle.create
 change cycle.create arg ends_on
 change cycle.create arg id
@@ -775,6 +779,8 @@ change rule.update arg match
 change rule.update arg match optional
 change rule.update arg name
 change rule.update arg name optional
+change run.retry
+change run.retry arg id
 change run.stop
 change run.stop arg force
 change run.stop arg force optional
@@ -898,6 +904,8 @@ change task.create arg labels
 change task.create arg labels optional
 change task.create arg links
 change task.create arg links optional
+change task.create arg message
+change task.create arg message optional
 change task.create arg milestone
 change task.create arg milestone optional
 change task.create arg number

@@ -109,7 +109,7 @@ var tools = []tool{
 		Props: map[string]arg{"!title": text("page title"), "!markdown": text("the note"), "mode": text("replace (default) or append"), "dry_run": flag("true checks the note without saving it")},
 		Run:   toolRemember},
 	{Name: "changes", Desc: "Every change type with its arguments. Read once to learn what change can do.", Read: "/api/v1/changes"},
-	{Name: "change", Desc: "Make one change. Common types: task.create {project, title, description, assignee, labels, parent}; task.update {id, status, assignee, waiting_on, priority, estimate, add_labels} (an estimate is points or a T-shirt size, on the project's scale; null clears it); " +
+	{Name: "change", Desc: "Make one change. Common types: task.create {project, title, description, assignee, labels, parent, message} (message: a first comment, what the assignee is given the task with); task.update {id, status, assignee, waiting_on, priority, estimate, add_labels} (an estimate is points or a T-shirt size, on the project's scale; null clears it); " +
 		"task.take {id}; comment.create {task, body, waiting_on} (add evidence {checked, measured, not_verified} to post a result, and attachments:[{file}] with ids from upload to show what you made: a picture, a screenshot, a clip); " +
 		"comment.create {doc, block, quote, body} on words of a page (quote: the exact words of the block; occurrence: N picks one when they are there more than once), without quote on a block, without block on the page, {parent, body} to reply in a comment's thread; comment.update {id, resolved}; " +
 		"decision.open {task, question, options:[{label, description, attachments:[{file}]}], recommended, recommendation, ask} (the ask tool does this, with files, in one call); decision.pick {id, option, note}; " +

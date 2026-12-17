@@ -91,6 +91,7 @@ func (f *runFixture) opens() []runRoute {
 		{"GET " + ws + "/my-work", w + "/my-work"},
 		{"GET " + ws + "/projects/{key}/layout", w + "/projects/SVA/layout"},
 		{"GET " + ws + "/tasks/{ref}/run-outlook", w + "/tasks/" + f.key + "/run-outlook?agent=@alpha"},
+		{"GET " + ws + "/projects/{key}/run-outlook", w + "/projects/SVA/run-outlook?agent=@alpha"},
 		// Finding things: tasks, decisions, epics, its inbox, search.
 		{"GET " + ws + "/tasks", w + "/tasks"},
 		{"GET " + ws + "/tasks/{ref}", w + "/tasks/" + f.key},

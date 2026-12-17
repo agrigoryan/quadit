@@ -255,6 +255,10 @@ func eventScenario(t *testing.T, st store.Store, quiet bool) (evs []core.Event, 
 		if _, err := try(Change{Type: "run.stop", Args: json.RawMessage(`{"id":"` + id.New() + `"}`)}, owner.ID); err == nil {
 			t.Fatal("a run that does not exist was stopped")
 		}
+		if _, err := try(Change{Type: "run.retry", Args: json.RawMessage(`{"id":"` + id.New() + `"}`)}, owner.ID); err == nil {
+			t.Fatal("a run that does not exist was asked again")
+		}
+		do("conversation.fresh", M{"task": "SVA-1", "agent": "@artist"})
 	} else {
 		eventRuns(t, e, st, ws.ID, owner.ID, artist, do)
 	}
@@ -508,4 +512,21 @@ func eventRuns(t *testing.T, e *Engine, st store.Store, ws, owner, artist string
 		t.Fatal(err)
 	}
 	do("run.stop", M{"id": next.ID})
+	// The latest run on SVA-1 is asked again and stopped; then the
+	// conversation starts afresh.
+	var sva1 core.Task
+	if err := st.In(ws).Get(ctx, &sva1, store.Eq("key", "SVA-1")); err != nil {
+		t.Fatal(err)
+	}
+	var latest []core.Run
+	if err := st.In(ws).List(ctx, &latest, store.Q{Where: []store.Cond{store.Eq("agent_id", artist), store.Eq("task_id", sva1.ID)},
+		Order: "-requested_at,-id", Limit: 1}); err != nil || len(latest) != 1 {
+		t.Fatalf("the latest run on SVA-1: %v, %v", latest, err)
+	}
+	if latest[0].Open() {
+		do("run.stop", M{"id": latest[0].ID})
+	}
+	again := do("run.retry", M{"id": latest[0].ID}).Ref
+	do("run.stop", M{"id": again})
+	do("conversation.fresh", M{"task": "SVA-1", "agent": "@artist"})
 }

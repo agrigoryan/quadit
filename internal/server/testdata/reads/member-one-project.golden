@@ -118,6 +118,7 @@ attachment.restore (member): id (required)
 comment.create (member): id, task, doc, epic, body (required), decision, option, block, parent, quote, start, end, end_block, occurrence, kind, evidence, attachments, waiting_on, waiting_on_note
 comment.delete (member): id (required)
 comment.update (member): id (required), body, resolved
+conversation.fresh (member): task (required), agent (required)
 cycle.create (member): id, project (required), name, starts_on (required), ends_on (required)
 cycle.delete (member): id (required)
 cycle.restore (member): id (required)
@@ -182,6 +183,7 @@ resource.release (member): resource (required), user
 rule.create (admin): id, name, active, match, action
 rule.delete (admin): id (required)
 rule.update (admin): id, name, active, match, action
+run.retry (member): id (required)
 run.stop (member): id (required), force
 samples.add (admin): agent
 samples.remove (admin): 
@@ -194,7 +196,7 @@ source.update (admin): id, root, title, repo, branch, subdir, authority, write_m
 status.create (admin): id, project (required), name (required), category (required), color, rank
 status.delete (admin): id (required), move_to
 status.update (admin): id (required), name, category, color, rank, is_default
-task.create (member): id, project, title, description, status, priority, assignee, waiting_on, waiting_on_note, parent, epic, milestone, cycle, estimate, keep_estimate, labels, due_on, rank, template, handoff_limit, number, attachments, links
+task.create (member): id, project, title, description, status, priority, assignee, waiting_on, waiting_on_note, parent, epic, milestone, cycle, estimate, keep_estimate, labels, due_on, rank, template, handoff_limit, number, attachments, links, message
 task.delete (member): id (required)
 task.move (member): id (required), project (required)
 task.release (member): id (required)
@@ -306,6 +308,7 @@ surface: 5.0 (within 5.x nothing is removed or renamed)
   "dbview.deleted",
   "run.created",
   "run.updated",
+  "conversation.fresh",
   "resource.created",
   "resource.deleted",
   "claim.created",
@@ -3622,6 +3625,7 @@ How many phases?
    "type": "blocks"
   }
  ],
+ "retryable": [],
  "runs": [
   {
    "accepted_at": 1700000000000,
@@ -3858,6 +3862,7 @@ Which color?
    "type": "blocks"
   }
  ],
+ "retryable": [],
  "runs": [],
  "task": {
   "activity_seq": 138,
@@ -3964,6 +3969,7 @@ seq: 284
  "mentioned_in": [],
  "mentions": [],
  "relations": [],
+ "retryable": [],
  "runs": [],
  "task": {
   "activity_seq": 104,
@@ -4057,6 +4063,7 @@ seq: 284
  "mentioned_in": [],
  "mentions": [],
  "relations": [],
+ "retryable": [],
  "runs": [],
  "task": {
   "activity_seq": 106,
@@ -5422,6 +5429,34 @@ How many phases?
   "code": "not_found",
   "field": "agent",
   "message": "member \"@nobody\" does not exist in this workspace"
+ }
+}
+
+=== GET /api/v1/w/games/projects/SVA/run-outlook?agent=@artist
+200
+{
+ "outlook": "no_folder"
+}
+
+=== GET /api/v1/w/games/projects/OPS/run-outlook?agent=@ops
+404
+{
+ "error": {
+  "code": "not_found",
+  "message": "project OPS not found"
+ }
+}
+
+=== GET /api/v1/w/games/projects/NOPE/run-outlook?agent=@artist
+404
+{
+ "error": {
+  "allowed": [
+   "SVA"
+  ],
+  "code": "not_found",
+  "field": "project",
+  "message": "project \"NOPE\" does not exist in this workspace"
  }
 }
 

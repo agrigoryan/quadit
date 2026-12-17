@@ -24,6 +24,8 @@ const (
 	administers = "it administers the workspace, its people, agents, projects or settings: a run acts as a member at most"
 	ownsIt      = "it is the workspace owner's alone"
 	stopsRuns   = "an agent does not stop runs: a person who may write the task does"
+	retriesRuns = "an agent does not ask a run again: a person who may write the task does"
+	freshens    = "an agent does not start a new session: a person who may write the task does"
 )
 
 // refusedFor is what a run's token is told for each reason: the refusal
@@ -32,6 +34,8 @@ var refusedFor = map[string]string{
 	administers: "forbidden [] %s needs the admin role; you are a member",
 	ownsIt:      "forbidden [] %s needs the owner role; you are a member",
 	stopsRuns:   "forbidden [] an agent cannot stop a run; a person who may write the task can",
+	retriesRuns: "forbidden [] an agent cannot retry a run; a person who may write the task can",
+	freshens:    "forbidden [] an agent cannot start a new session; a person who may write the task can",
 }
 
 // runClasses classes every registered change type for runs: "" says a run
@@ -41,7 +45,8 @@ var runClasses = map[string]string{
 	"agent.create": administers, "agent.update": administers,
 	"attachment.add": "", "attachment.remove": "", "attachment.restore": "",
 	"comment.create": "", "comment.delete": "", "comment.update": "",
-	"cycle.create": "", "cycle.delete": "", "cycle.restore": "", "cycle.update": "",
+	"conversation.fresh": freshens,
+	"cycle.create":       "", "cycle.delete": "", "cycle.restore": "", "cycle.update": "",
 	"dbview.create": "", "dbview.delete": "", "dbview.update": "",
 	"decision.close": "", "decision.delete": "", "decision.open": "", "decision.pick": "", "decision.restore": "", "decision.unclear": "", "decision.update": "",
 	"doc.create": "", "doc.delete": "", "doc.edit": "", "doc.restore": "", "doc.revert": "", "doc.snapshot": "", "doc.update": "", "doc.write": "",
@@ -59,6 +64,7 @@ var runClasses = map[string]string{
 	"relation.add": "", "relation.remove": "",
 	"resource.acquire": "", "resource.create": administers, "resource.delete": administers, "resource.release": "",
 	"rule.create": administers, "rule.delete": administers, "rule.update": administers,
+	"run.retry":   retriesRuns,
 	"run.stop":    stopsRuns,
 	"samples.add": administers, "samples.remove": administers,
 	"secret.delete": administers, "secret.send": "", "secret.set": administers,

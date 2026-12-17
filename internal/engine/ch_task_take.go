@@ -80,7 +80,7 @@ func taskTake(c *cx, a taskTakeArgs) error {
 	if err := c.saveTask(t, p, core.EventData{}); err != nil {
 		return err
 	}
-	return c.afterTaskPeople(t, newAssignee, "")
+	return c.afterTaskPeople(t, newAssignee, "", about{entity: "task", id: t.ID})
 }
 
 // refuseHeld refuses to take a task someone else holds a live lease on,

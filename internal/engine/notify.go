@@ -25,7 +25,7 @@ func (c *cx) notify(userID, typ string, n core.Notification) error {
 	if userID == "" || (userID == c.actor.UserID && !c.selfNotify) || c.quiet || c.noNews {
 		return nil
 	}
-	key := userID + "|" + n.TaskID + n.DocID + n.EpicID
+	key := noteKey(userID, n)
 	if c.notified[key] {
 		return nil
 	}
@@ -88,6 +88,29 @@ func (c *cx) notify(userID, typ string, n core.Notification) error {
 		return err
 	}
 	return c.openRun(*start)
+}
+
+// noteKey is what notify keeps a member to one item by in a change: the
+// member and what the item is in.
+func noteKey(userID string, n core.Notification) string {
+	return userID + "|" + n.TaskID + n.DocID + n.EpicID
+}
+
+// toldLater runs fn with the members given told nothing of task t by it:
+// each is told of t by an item of their own the caller makes after.
+func (c *cx) toldLater(t core.Task, userIDs []string, fn func() error) error {
+	var held []string
+	for _, userID := range userIDs {
+		if key := noteKey(userID, core.Notification{TaskID: t.ID}); userID != "" && !c.notified[key] {
+			c.notified[key] = true
+			held = append(held, key)
+		}
+	}
+	err := fn()
+	for _, key := range held {
+		delete(c.notified, key)
+	}
+	return err
 }
 
 // undoWindow is how long after a change its undo still takes its news back.

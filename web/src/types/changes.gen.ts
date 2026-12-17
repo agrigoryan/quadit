@@ -86,6 +86,10 @@ export interface Changes {
     body?: string | null;
     resolved?: boolean | null;
   };
+  "conversation.fresh": {
+    task: string;
+    agent: string;
+  };
   "cycle.create": {
     id?: string;
     project: string;
@@ -473,6 +477,9 @@ export interface Changes {
     match?: RuleMatch | null;
     action?: RuleAction | null;
   };
+  "run.retry": {
+    id: string;
+  };
   "run.stop": {
     id: string;
     force?: boolean;
@@ -568,6 +575,7 @@ export interface Changes {
     number?: number;
     attachments?: AttachArgs[];
     links?: TaskLinkArgs[];
+    message?: string;
   };
   "task.delete": {
     id: string;

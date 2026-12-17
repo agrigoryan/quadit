@@ -3,6 +3,7 @@ package engine_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/agrigoryan/quadit/internal/core"
@@ -147,5 +148,46 @@ func TestATaskIsMadeWithItsFilesAndLinks(t *testing.T) {
 				t.Errorf("%d tasks were made", n)
 			}
 		})
+	})
+}
+
+// TestATaskMadeWithAMessage: task.create's message is a first comment by
+// the creator, in the same change. The assignee is given the task with
+// it: their one item is the assignment, about the message, and an agent's
+// run is handed the message whole. Without an assignee it is just the
+// first comment.
+func TestATaskMadeWithAMessage(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		alpha := w.agent("alpha")
+		mia := w.person("mia")
+		comp := w.computer(w.owner.ID, "SVA")
+		message := "Draw the boss\n\nBig, **red**, with a sword. " + strings.Repeat("More detail. ", 40)
+		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha", "message": message}).Key
+		cms := w.commentsOn(key)
+		if len(cms) != 1 || cms[0].Body != message || cms[0].AuthorID != w.owner.ID {
+			t.Fatalf("the first comment: %+v", cms)
+		}
+		if in := w.inbox(alpha); len(in) != 1 || in[0].Type != core.NoteAssigned || in[0].EntityType != "comment" || in[0].EntityID != cms[0].ID {
+			t.Fatalf("the agent's items: %+v", in)
+		}
+		c := w.claim(comp)
+		if len(c.Items) != 1 || c.Items[0].Type != core.NoteAssigned || c.Items[0].Text != message {
+			t.Fatalf("the run is handed %+v", c.Items)
+		}
+
+		given := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Ink it", "assignee": "@mia", "message": "Ink the boss."}).Key
+		if in := w.inbox(mia); len(in) != 1 || in[0].Type != core.NoteAssigned || in[0].Snippet != "Ink the boss." {
+			t.Fatalf("the person's items: %+v", in)
+		}
+		plain := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Notes", "message": "Just notes."}).Key
+		if cms := w.commentsOn(plain); len(cms) != 1 || cms[0].Body != "Just notes." || len(w.commentsOn(given)) != 1 {
+			t.Fatalf("the first comment without an assignee: %+v", cms)
+		}
+		if n := len(w.runsOf(alpha)); n != 1 {
+			t.Fatalf("%d runs of the agent", n)
+		}
 	})
 }

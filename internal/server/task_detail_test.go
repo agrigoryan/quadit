@@ -12,7 +12,8 @@ import (
 // TestAQueuedCommentSaysWhoItWaitsFor: the task's rows say, of each
 // comment, the agents it waits for until a run takes it: a comment sent
 // while the agent works waits for it, one the run took does not, one that
-// mentions no agent waits for none.
+// mentions no agent waits for none. They say too which runs the reader may
+// ask again.
 func TestAQueuedCommentSaysWhoItWaitsFor(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -67,6 +68,21 @@ func TestAQueuedCommentSaysWhoItWaitsFor(t *testing.T) {
 		}
 		if got := queued(); len(got) != 0 {
 			t.Fatalf("still queued once the runs took them: %v", got)
+		}
+
+		// The inker's run that did not start is the one the owner may ask
+		// again; the artist's, open, is not.
+		var rows struct {
+			Retryable []string `json:"retryable"`
+		}
+		s.call(t, s.owner, "", "GET", w+"/tasks/"+key+"?raw=1", nil, 200, &rows)
+		if !slices.Equal(rows.Retryable, []string{inker.Claim.Run.ID}) {
+			t.Fatalf("the runs to retry: %v, want the inker's %s", rows.Retryable, inker.Claim.Run.ID)
+		}
+		s.change(t, s.owner, "", "run.retry", M{"id": inker.Claim.Run.ID})
+		s.call(t, s.owner, "", "GET", w+"/tasks/"+key+"?raw=1", nil, 200, &rows)
+		if rows.Retryable == nil || len(rows.Retryable) != 0 {
+			t.Fatalf("the runs to retry once it is asked again: %v", rows.Retryable)
 		}
 	})
 }

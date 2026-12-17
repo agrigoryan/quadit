@@ -1,7 +1,8 @@
 package server
 
-// What would happen if the caller addressed an agent on a task now: the
-// line a composer shows under what is being written.
+// What would happen if the caller addressed an agent on a task now, or
+// made a task for it: the line a composer shows under what is being
+// written.
 
 import (
 	"github.com/agrigoryan/quadit/internal/core"
@@ -13,6 +14,7 @@ func (s *Server) runOutlookRoutes() []route {
 	const w = "/api/v1/w/{ws}"
 	return []route{
 		{"GET " + w + "/tasks/{ref}/run-outlook", s.workspaceMember(s.handleRunOutlook), "What would happen now if you addressed an agent on this task: {outlook, computer, until, offline}. outlook is starts (on computer), queued (behind its run there), none (it may not read the task), task_closed (the task is closed), no_longer_asked (you may not give it work here: you or your credential may only read, or the agent's work would be for no one who may), no_asker (an agent's words outside a run start nothing), no_program (the agent has none chosen), run_cap, no_progress, or why a run would wait: no_computer, no_folder, not_installed (its program is not on the computer), not_signed_in, offline (offline: [{name, seen_at}], each computer that would take it), paused, account_held (until), busy, folder_busy.", "agent: @handle or id", "orient"},
+		{"GET " + w + "/projects/{key}/run-outlook", s.workspaceMember(s.handleNewTaskOutlook), "What would happen now if you made a task in this project for an agent: the task run-outlook's answer, {outlook, computer, until, offline}, for a task not yet made (it would be open; task_closed is never said).", "agent: @handle or id", "orient"},
 	}
 }
 
@@ -22,33 +24,69 @@ func (s *Server) handleRunOutlook(x *c) error {
 	if err != nil {
 		return err
 	}
-	agent, err := x.resolver(x.ctx()).Member("agent", x.r.URL.Query().Get("agent"))
+	agent, askedBy, byAgent, asks, err := x.outlookAsker(t.ProjectID)
 	if err != nil {
 		return err
 	}
-	if agent.Kind != core.KindAgent || agent.SuspendedAt != 0 {
-		return &engine.Error{Code: engine.CodeInvalid, Field: "agent", Message: "agent names an agent of this workspace"}
-	}
-	// A caller who may only read here, by their membership or by the
-	// credential used, asks the agent for nothing.
-	if eff := engine.Effective(x.member, x.actor); eff.ReadOnly || !eff.MayRead(t.ProjectID) || !x.member.Role.AtLeast(core.RoleMember) {
+	if !asks {
 		return x.ok(engine.Outlook{Outlook: core.WaitsNoLongerAsked})
-	}
-	// Whom the words would be for: the caller, or in a run, its person.
-	askedBy, byAgent := x.member.UserID, x.member.Kind == core.KindAgent
-	if byAgent {
-		askedBy = ""
-		if x.actor.Run != "" {
-			var run core.Run
-			if err := x.db.Get(x.ctx(), &run, store.Eq("id", x.actor.Run)); err != nil {
-				return err
-			}
-			askedBy = run.AskedBy
-		}
 	}
 	o, err := engine.RunOutlook(x.ctx(), x.db, agent, askedBy, byAgent, t, s.now().UnixMilli())
 	if err != nil {
 		return err
 	}
 	return x.ok(o)
+}
+
+// handleNewTaskOutlook answers the outlook of a task made in the project
+// for the agent agent= names.
+func (s *Server) handleNewTaskOutlook(x *c) error {
+	project, err := x.resolver(x.ctx()).Project(x.r.PathValue("key"))
+	if err != nil {
+		return err
+	}
+	if !x.canProject(project.ID) {
+		return errNotFound("project " + project.Key)
+	}
+	agent, askedBy, byAgent, asks, err := x.outlookAsker(project.ID)
+	if err != nil {
+		return err
+	}
+	if !asks {
+		return x.ok(engine.Outlook{Outlook: core.WaitsNoLongerAsked})
+	}
+	o, err := engine.NewTaskOutlook(x.ctx(), x.db, agent, askedBy, byAgent, project, s.now().UnixMilli())
+	if err != nil {
+		return err
+	}
+	return x.ok(o)
+}
+
+// outlookAsker reads the agent agent= names and whom words to it in
+// project would be for: the caller, or in a run, its person. asks is false
+// when the caller may only read there, by their membership or by the
+// credential used: they ask the agent for nothing.
+func (x *c) outlookAsker(projectID string) (agent core.Member, askedBy string, byAgent, asks bool, err error) {
+	agent, err = x.resolver(x.ctx()).Member("agent", x.r.URL.Query().Get("agent"))
+	if err != nil {
+		return agent, "", false, false, err
+	}
+	if agent.Kind != core.KindAgent || agent.SuspendedAt != 0 {
+		return agent, "", false, false, &engine.Error{Code: engine.CodeInvalid, Field: "agent", Message: "agent names an agent of this workspace"}
+	}
+	if eff := engine.Effective(x.member, x.actor); eff.ReadOnly || !eff.MayRead(projectID) || !x.member.Role.AtLeast(core.RoleMember) {
+		return agent, "", false, false, nil
+	}
+	askedBy, byAgent = x.member.UserID, x.member.Kind == core.KindAgent
+	if byAgent {
+		askedBy = ""
+		if x.actor.Run != "" {
+			var run core.Run
+			if err := x.db.Get(x.ctx(), &run, store.Eq("id", x.actor.Run)); err != nil {
+				return agent, "", false, false, err
+			}
+			askedBy = run.AskedBy
+		}
+	}
+	return agent, askedBy, byAgent, true, nil
 }

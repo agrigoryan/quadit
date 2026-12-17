@@ -329,6 +329,13 @@ func (who *viewer) taskRows(ctx context.Context, t core.Task) (map[string]any, e
 	if err != nil {
 		return nil, err
 	}
+	// Which of them the viewer may ask again (run.retry): the page asks
+	// rather than guesses.
+	retry, err := engine.RunsToRetry(ctx, who.db, who.member, runs, who.now().UnixMilli())
+	if err != nil {
+		return nil, err
+	}
+	retryable := append([]string{}, slices.Sorted(maps.Keys(retry))...)
 	rows, err := who.queuedComments(ctx, t, comments)
 	if err != nil {
 		return nil, err
@@ -368,6 +375,7 @@ func (who *viewer) taskRows(ctx context.Context, t core.Task) (map[string]any, e
 		return nil, err
 	}
 	return map[string]any{"task": t, "comments": rows, "links": visibleLinks(ctx, who, links), "watchers": watchers, "attachments": atts, "runs": runs, "waits_for": waits,
+		"retryable":    retryable,
 		"mentioned_in": mentioned, "mentions": who.seenMentioned(ctx, mentions), "relations": visibleRelations(ctx, who, append(outgoing, incoming...))}, nil
 }
 

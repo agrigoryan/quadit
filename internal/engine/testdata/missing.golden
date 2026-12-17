@@ -226,6 +226,14 @@ notification.read -all others wrong: ok
 run.stop {}: invalid [id] id is required
 run.stop -id: invalid [id] id is required
 run.stop -id others wrong: invalid [id] id is required
+run.retry {}: invalid [id] id is required
+run.retry -id: invalid [id] id is required
+run.retry -id others wrong: invalid [id] id is required
+conversation.fresh {}: invalid [task] task is required
+conversation.fresh -agent: invalid [agent] agent is required
+conversation.fresh -agent others wrong: invalid [agent] agent is required
+conversation.fresh -task: invalid [task] task is required
+conversation.fresh -task others wrong: invalid [task] task is required
 task.move {}: invalid [id] a task is required: give its key (SVA-12) or id
 task.move -id: invalid [id] a task is required: give its key (SVA-12) or id
 task.move -id others wrong: invalid [id] a task is required: give its key (SVA-12) or id
