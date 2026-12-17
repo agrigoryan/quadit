@@ -637,3 +637,40 @@ func TestAnInboxItemIsToldOnceWhateverReadsItsEvent(t *testing.T) {
 		}
 	})
 }
+
+// TestARuleSendsAWebhookOnlyWhatIsWithinItsLimits: a rule of the whole
+// workspace that sends to a webhook made for one project, or for a member
+// who reads one project, sends it nothing of another project.
+func TestARuleSendsAWebhookOnlyWhatIsWithinItsLimits(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		s.change(t, s.owner, "", "project.create", M{"key": "OPS", "name": "Operations"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Narrow", "handle": "narrow"})
+		s.change(t, s.owner, "", "agent.update", M{"id": "@narrow", "scope": M{"projects": []string{"SVA"}}})
+		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Boss"})
+		s.change(t, s.owner, "", "task.create", M{"project": "OPS", "title": "Secret"})
+		project, member := newReceiver(t, ""), newReceiver(t, "")
+		for _, hook := range []M{
+			{"name": "SVA only", "url": project.srv.URL, "project": "SVA", "event_types": []string{"never.matches"}},
+			{"name": "narrow's", "url": member.srv.URL, "for": "@narrow"},
+		} {
+			ref := s.change(t, s.owner, "", "webhook.create", hook)["ref"]
+			s.change(t, s.owner, "", "rule.create", M{"name": "comments to " + hook["name"].(string), "match": M{"event_types": []string{"comment.created"}},
+				"action": M{"kind": "webhook", "webhook_id": ref}})
+		}
+		// Of another project first: a webhook hears in order, so had it been sent, it would come before.
+		s.change(t, s.owner, "", "comment.create", M{"task": "OPS-1", "body": "the secret plan"})
+		s.change(t, s.owner, "", "comment.create", M{"task": "SVA-1", "body": "the boss fight"})
+		for name, r := range map[string]*receiver{"the project's": project, "the member's": member} {
+			eventually(t, name+" webhook to hear the SVA comment", func() bool { return strings.Contains(r.types(), "comment.created") })
+			if got := r.types(); got != "comment.created" {
+				t.Fatalf("%s webhook heard %q, want the SVA comment alone", name, got)
+			}
+			if text, _ := r.last()["text"].(string); !strings.Contains(text, "boss fight") {
+				t.Fatalf("%s webhook heard %q, want the SVA comment", name, text)
+			}
+		}
+	})
+}
