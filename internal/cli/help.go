@@ -91,7 +91,8 @@ var helpTopics = map[string]string{
                                the folder an agent works in for PROJECT's tasks; the first add (or
                                serve) adds this computer to your workspace, with your login; once
                                it is set up (join among them), with the computer's own token.
-                               Added again, it is changed.
+                               Added again at the same path, a flag left out keeps what the
+                               folder has (--base= is origin's default again).
                                In a git repository each task works in a worktree of its own, on
                                a branch quadit/KEY-title made from BRANCH (origin's default), so
                                tasks run side by side; the agent commits there. A chat's agent

@@ -115,6 +115,87 @@ func TestAFolderInARepositoryIsAddedForWorktrees(t *testing.T) {
 	}
 }
 
+// Added again at the same path, a folder keeps what is not asked again:
+// a flag left out never turns pushing on again, nor its base or mode
+// back. The same project at another path takes the defaults.
+func TestAFolderAddedAgainKeepsWhatIsNotAsked(t *testing.T) {
+	w := newToolWorld(t)
+	srv := newComputerServer(t)
+	writeJSON(t, w.base, map[string]string{"url": srv.url, "token": personToken})
+	game, other := filepath.Join(w.work, "game"), filepath.Join(w.work, "other")
+	gitRepoAt(t, game)
+	gitRepoAt(t, other)
+	gitT := func(args ...string) {
+		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"}, args...)...)
+		cmd.Dir, cmd.Env = game, append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	gitT("branch", "dev")
+	var said bytes.Buffer
+	rc := &runnerCommand{ctx: t.Context(), dir: testRunnerDir(t), out: &said}
+	rules := folderRules{home: filepath.Dir(w.work)}
+	add := func(args string) map[string]any {
+		t.Helper()
+		a, ok := addArgs(strings.Fields(args))
+		if !ok {
+			t.Fatalf("%q not taken", args)
+		}
+		said.Reset()
+		if err := rc.addWith(rules, a); err != nil {
+			t.Fatalf("%s: %v", args, err)
+		}
+		return srv.body("PUT /runner/folders/sva")
+	}
+	kept := func() agentrunner.LocalFolder {
+		t.Helper()
+		setup, err := agentrunner.ReadSetup(testRunnerDir(t))
+		if err != nil || len(setup.Folders) != 1 {
+			t.Fatalf("the folders kept: %+v, %v", setup.Folders, err)
+		}
+		return setup.Folders[0]
+	}
+	if b := add("sva " + game + " --base dev --push never"); b["base"] != "dev" || b["merge"] != "auto" || b["push"] != "never" {
+		t.Fatalf("the folder sent: %v", b)
+	}
+	// Only --merge ask, as the Computers page shows it: pushing stays off.
+	if b := add("sva " + game + " --merge ask"); b["mode"] != "worktree" || b["base"] != "dev" || b["merge"] != "ask" || b["push"] != "never" {
+		t.Fatalf("the folder sent: %v", b)
+	}
+	if f := kept(); f.Base != "dev" || f.Merge != "ask" || f.Push != "never" {
+		t.Fatalf("the folder kept: %+v", f)
+	}
+	if !strings.Contains(said.String(), "made from dev; a chat's agent merges a task's branch into the base in your checkout once you approve it and never pushes (--merge, --push change it); pushing kept as it was: never pushes; the base dev kept as it was (--base= for origin's default)") {
+		t.Fatalf("add said: %s", said.String())
+	}
+	// Nothing asked: all kept, and said so.
+	if b := add("sva " + game); b["base"] != "dev" || b["merge"] != "ask" || b["push"] != "never" ||
+		!strings.Contains(said.String(), "; merging and pushing kept as they were: asks first, never pushes; the base dev kept") {
+		t.Fatalf("the folder sent: %v; add said: %s", b, said.String())
+	}
+	// Asked back to the defaults, by saying them.
+	if b := add("sva " + game + " --merge auto --push after_merge --base="); b["base"] != nil || b["merge"] != "auto" || b["push"] != "after_merge" {
+		t.Fatalf("the folder sent: %v", b)
+	}
+	if f := kept(); f.Base != "" || f.Merge != "auto" || f.Push != "after_merge" || strings.Contains(said.String(), "kept as") {
+		t.Fatalf("the folder kept: %+v; add said: %s", f, said.String())
+	}
+	// In place, kept in place when added again with nothing asked.
+	add("sva " + game + " --mode in_place")
+	if b := add("sva " + game); b["mode"] != "in_place" || !strings.Contains(said.String(), "in place kept as it was: --mode worktree changes it") {
+		t.Fatalf("the folder sent: %v; add said: %s", b, said.String())
+	}
+	add("sva " + game + " --push never")
+	// The same project at another path: the defaults.
+	if b := add("sva " + other); b["mode"] != "worktree" || b["base"] != nil || b["merge"] != "auto" || b["push"] != "after_merge" || strings.Contains(said.String(), "kept as") {
+		t.Fatalf("the folder sent: %v; add said: %s", b, said.String())
+	}
+	if f := kept(); f.Merge != "" || f.Push != "" {
+		t.Fatalf("the folder kept: %+v", f)
+	}
+}
+
 // A folder in no repository works in place; worktree mode is refused for
 // it, saying why.
 func TestAFolderInNoRepositoryWorksInPlace(t *testing.T) {
@@ -188,9 +269,10 @@ func TestAddTakesItsModeBaseMergeAndPushOnce(t *testing.T) {
 	t.Parallel()
 	for args, want := range map[string]adding{
 		"sva ~/x":                                 {project: "sva", folder: "~/x"},
-		"sva ~/x --mode worktree --base main":     {project: "sva", folder: "~/x", mode: "worktree", base: "main"},
+		"sva ~/x --mode worktree --base main":     {project: "sva", folder: "~/x", mode: "worktree", base: "main", baseSet: true},
 		"--mode=in_place sva ~/x":                 {project: "sva", folder: "~/x", mode: "in_place"},
-		"sva ~/x --base=release/2":                {project: "sva", folder: "~/x", base: "release/2"},
+		"sva ~/x --base=release/2":                {project: "sva", folder: "~/x", base: "release/2", baseSet: true},
+		"sva ~/x --base=":                         {project: "sva", folder: "~/x", baseSet: true},
 		"sva ~/x --merge ask --push=never":        {project: "sva", folder: "~/x", merge: "ask", push: "never"},
 		"--merge=auto sva --push after_merge ~/x": {project: "sva", folder: "~/x", merge: "auto", push: "after_merge"},
 	} {
@@ -198,7 +280,7 @@ func TestAddTakesItsModeBaseMergeAndPushOnce(t *testing.T) {
 			t.Errorf("%q: %+v, %v", args, got, ok)
 		}
 	}
-	for _, args := range []string{"sva", "sva ~/x --mode", "sva ~/x --mode bogus", "sva ~/x --base a --base b", "sva ~/x more", "sva ~/x --base=",
+	for _, args := range []string{"sva", "sva ~/x --mode", "sva ~/x --mode bogus", "sva ~/x --base a --base b", "sva ~/x more", "sva ~/x --base= --base=",
 		"sva ~/x --merge", "sva ~/x --merge always", "sva ~/x --push now", "sva ~/x --merge ask --merge auto", "sva ~/x --push="} {
 		if _, ok := addArgs(strings.Fields(args)); ok {
 			t.Errorf("%q taken", args)

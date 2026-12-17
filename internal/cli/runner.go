@@ -68,9 +68,11 @@ const runnerUsage = `usage: quadit runner [--computer ID] COMMAND
                           the folder an agent works in for a project's tasks: in a git repository,
                           each task in a worktree of its own made from BRANCH (origin's default);
                           elsewhere, or with --mode in_place, in the folder itself, one run at a time.
-                          Added again, it is changed. In worktree mode a chat's agent merges a finished
-                          task's branch into BRANCH in your checkout without asking (--merge ask: once
-                          you approve), then pushes BRANCH to origin (--push never: you push)
+                          In worktree mode a chat's agent merges a finished task's branch into
+                          BRANCH in your checkout without asking (--merge ask: once you approve),
+                          then pushes BRANCH to origin (--push never: you push). Added again at
+                          the same path, a flag left out keeps what the folder has (--base= is
+                          origin's default again)
   remove PROJECT          no folder for that project any more
   worktrees               the tasks' worktrees on this computer: branch, state and size
   worktree remove TASK [--discard]
@@ -444,13 +446,17 @@ func (rc *runnerCommand) serve(ctx context.Context, opts serveOpts) error {
 // and the mode and base when given.
 type adding struct {
 	project, folder, mode, base, merge, push string
+	// baseSet is whether --base was given: --base= asks for origin's
+	// default again, where a base not given is kept.
+	baseSet bool
 }
 
 // addArgs reads add's arguments: PROJECT FOLDER, then --mode, --base,
-// --merge and --push, each at most once.
+// --merge and --push, each at most once; only --base may be empty.
 func addArgs(args []string) (adding, bool) {
 	var a adding
 	var plain []string
+	seen := map[string]bool{}
 	for i := 0; i < len(args); i++ {
 		name, value, eq := strings.Cut(args[i], "=")
 		target := map[string]*string{"--mode": &a.mode, "--base": &a.base, "--merge": &a.merge, "--push": &a.push}[name]
@@ -465,11 +471,12 @@ func addArgs(args []string) (adding, bool) {
 			i++
 			value = args[i]
 		}
-		if *target != "" || value == "" {
+		if seen[name] || value == "" && name != "--base" {
 			return a, false
 		}
-		*target = value
+		seen[name], *target = true, value
 	}
+	a.baseSet = seen["--base"]
 	if len(plain) != 2 || a.mode != "" && a.mode != agentrunner.ModeWorktree && a.mode != agentrunner.ModeInPlace ||
 		a.merge != "" && a.merge != agentrunner.MergeAuto && a.merge != agentrunner.MergeAsk ||
 		a.push != "" && a.push != agentrunner.PushAfterMerge && a.push != agentrunner.PushNever {
@@ -498,6 +505,7 @@ func (rc *runnerCommand) addWith(rules folderRules, a adding) error {
 	if err != nil {
 		return errors.New(strings.Replace(err.Error(), "folder= must be", "the folder must be", 1))
 	}
+	a, kept := rc.keeping(a, canon)
 	place, err := rc.placeOf(a, canon, label)
 	if err != nil {
 		return err
@@ -514,8 +522,8 @@ func (rc *runnerCommand) addWith(rules folderRules, a adding) error {
 	if err := rc.apart(s, project, "", canon, label, identity, place); err != nil {
 		return err
 	}
-	kept := agentrunner.LocalFolder{Label: label, Mode: place.mode, Base: a.base, Merge: a.merge, Push: a.push}
-	f, err := rc.computer(s).SetFolder(rc.ctx, project, kept.Spec())
+	told := agentrunner.LocalFolder{Label: label, Mode: place.mode, Base: a.base, Merge: a.merge, Push: a.push}
+	f, err := rc.computer(s).SetFolder(rc.ctx, project, told.Spec())
 	if err != nil {
 		return fmt.Errorf("cannot set the folder of %s: %w", project, err)
 	}
@@ -545,13 +553,89 @@ func (rc *runnerCommand) addWith(rules folderRules, a adding) error {
 		if a.base != "" {
 			from = a.base
 		}
-		fmt.Fprintf(rc.out, "agents work on %s's tasks from %s on this computer, each task in a worktree of its own made from %s; %s\n", key, label, from, settingsWords(kept))
+		fmt.Fprintf(rc.out, "agents work on %s's tasks from %s on this computer, each task in a worktree of its own made from %s; %s%s\n", key, label, from, settingsWords(told), kept.words(told))
+	case kept.mode:
+		fmt.Fprintf(rc.out, "agents work on %s's tasks in %s on this computer, one run at a time (in place kept as it was: --mode worktree changes it)\n", key, label)
 	case place.why != "":
 		fmt.Fprintf(rc.out, "agents work on %s's tasks in %s on this computer, one run at a time (%s)\n", key, label, place.why)
 	default:
 		fmt.Fprintf(rc.out, "agents work on %s's tasks in %s on this computer, one run at a time\n", key, label)
 	}
 	return nil
+}
+
+// keptSettings are what an add kept of the folder it changes, as it was:
+// what was not asked again.
+type keptSettings struct {
+	mode, base, merge, push bool
+}
+
+// keeping is the add with what it does not ask kept as the folder has it,
+// when the project's folder is that same folder already: its mode (unless
+// a worktree flag is given), base, merge and push, so a flag left out
+// never turns pushing on again. A new folder, or one at another path,
+// takes the defaults.
+func (rc *runnerCommand) keeping(a adding, canon string) (adding, keptSettings) {
+	var k keptSettings
+	s, err := agentrunner.ReadSetup(rc.dir)
+	if err != nil {
+		return a, k
+	}
+	i := slices.IndexFunc(s.Folders, func(f agentrunner.LocalFolder) bool {
+		return (strings.EqualFold(f.Project, a.project) || f.ProjectID == a.project) && samePath(f.Path, canon)
+	})
+	if i < 0 {
+		return a, k
+	}
+	// A worktree flag given asks for worktree mode, as on a new folder.
+	was := s.Folders[i]
+	a.baseSet = a.baseSet || a.base != ""
+	if a.mode == "" && !a.baseSet && a.merge == "" && a.push == "" {
+		a.mode, k.mode = cmp.Or(was.Mode, agentrunner.ModeInPlace), true
+	}
+	if a.mode == agentrunner.ModeInPlace {
+		return a, k
+	}
+	if !a.baseSet && was.Base != "" {
+		a.base, k.base = was.Base, true
+	}
+	// Kept only from a folder of worktree mode: one in place had none.
+	if cmp.Or(was.Mode, agentrunner.ModeInPlace) == agentrunner.ModeWorktree {
+		if a.merge == "" {
+			a.merge, k.merge = was.Merge, true
+		}
+		if a.push == "" {
+			a.push, k.push = was.Push, true
+		}
+	}
+	return a, k
+}
+
+// words say what an add kept, after the folder's settings: "" when it
+// kept nothing a person would not see.
+func (k keptSettings) words(f agentrunner.LocalFolder) string {
+	spec := f.Spec()
+	merge := "merges without asking"
+	if spec.Merge == agentrunner.MergeAsk {
+		merge = "asks first"
+	}
+	push := "pushes after"
+	if spec.Push == agentrunner.PushNever {
+		push = "never pushes"
+	}
+	var out string
+	switch {
+	case k.merge && k.push:
+		out = "; merging and pushing kept as they were: " + merge + ", " + push
+	case k.merge:
+		out = "; merging kept as it was: " + merge
+	case k.push:
+		out = "; pushing kept as it was: " + push
+	}
+	if k.base {
+		out += "; the base " + f.Base + " kept as it was (--base= for origin's default)"
+	}
+	return out
 }
 
 // settingsWords say how a chat merges and pushes in a folder of worktree
