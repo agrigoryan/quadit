@@ -1,5 +1,6 @@
 // A project's own page, where its name in the sidebar leads: what it is and
-// who leads it, then where it stands, from the dashboard's panels kept to
+// who leads it, a box that makes a task for an agent from a prompt
+// (tasks/prompt-task.tsx), then where it stands, from the dashboard's panels kept to
 // this project. On a wide window the work (epics, the cycle, what moved)
 // is the main column and the people, what waits and the pages are beside
 // it; on a phone they are one column.
@@ -23,6 +24,7 @@ import { CyclePanel } from "@/insights/project/cycle-panel";
 import { DocsPanel } from "@/insights/project/docs-panel";
 import { PeoplePanel, useWorkers } from "@/insights/project/people-panel";
 import { PageBar } from "@/insights/ui/panel";
+import { PromptTaskBox } from "@/tasks/prompt-task";
 import type { Project } from "@/types/core";
 import type { Changes } from "@/types/changes.gen";
 import type { Dashboard } from "@/types/dashboard";
@@ -66,6 +68,9 @@ function ProjectHome({ project }: { project: Project }) {
       <div className="min-h-0 flex-1 overflow-y-auto bg-canvas">
         {/* Keyed: a description begun on one project's page is dropped when another's opens in its place. */}
         <Header key={project.id} project={project} />
+        <div className="bg-surface px-4 pb-4 empty:hidden md:px-6">
+          <PromptTaskBox key={project.id} project={project} />
+        </div>
         <div className="grid grid-cols-1 gap-px border-y border-line bg-line lg:grid-cols-12">
           <div className={`${column} lg:col-span-7`}>
             {loading && !data ? (

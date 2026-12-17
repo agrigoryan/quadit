@@ -477,6 +477,8 @@ export interface NewTask {
   fileIds?: string[];
   /** Web addresses it links to, set in the same change that makes it. */
   links?: { url: string; title?: string }[];
+  /** Its first comment, by its maker, made with it: what the assignee is given the task with. */
+  message?: string;
 }
 
 /** Where new tasks of a project go: the next number, and the rank of the last task there. */
@@ -530,6 +532,7 @@ function creation(input: NewTask, number: number, rank: string): Creation | null
   if (input.rank) args.rank = input.rank;
   if (input.fileIds?.length) args.attachments = input.fileIds.map((file) => ({ file }));
   if (input.links?.length) args.links = input.links;
+  if (input.message?.trim()) args.message = input.message;
   const now = Date.now();
   const row: Fields = {
     id,

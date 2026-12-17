@@ -2,7 +2,7 @@
 // The "new task" dialog (tasks/create-task.tsx, tasks/multi-create.tsx): one
 // task closes the dialog at once and is sent behind it, with the files and
 // links given; several are sent as one batch with the button off, and a
-// refusal keeps the dialog open.
+// refusal keeps the dialog open; for an agent, it is the prompt box.
 
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -11,7 +11,7 @@ import { type Location, MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError } from "@/data/api";
 import { clearOutbox } from "@/data/mutate";
-import { clearStore, loadBootstrap } from "@/data/store";
+import { clearStore, loadBootstrap, mergeRows } from "@/data/store";
 import type { FileRow, Member, Project, Template, User, Workspace } from "@/types/core";
 import { formatDay } from "@/lib/time";
 import { useToasts } from "@/lib/toast";
@@ -618,3 +618,26 @@ describe("CreateTaskDialog, for a read-only member", () => {
     expect(api.post).not.toHaveBeenCalled();
   });
 });
+
+describe("CreateTaskDialog, for an agent", () => {
+  it("turns into the prompt box for the project picked, and back", async () => {
+    fakeAgent();
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "For an agent" }));
+    expect(await screen.findByRole("textbox", { name: "New task for @ada" })).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "New task" }));
+    expect(screen.getByLabelText("Task title")).toBeInTheDocument();
+  });
+
+  it("says there is no agent to make it for", () => {
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "For an agent" }));
+    expect(screen.getByText(/There is no agent that may work in this project/)).toBeInTheDocument();
+  });
+});
+
+/** An agent in the workspace, and the outlook of a task for it, which the prompt box asks. */
+function fakeAgent() {
+  mergeRows("members", [{ user_id: "a1", handle: "ada", name: "Ada", kind: "agent", program: "claude" } as Member]);
+  vi.spyOn(api, "get").mockResolvedValue({ outlook: "starts", computer: "Studio" });
+}

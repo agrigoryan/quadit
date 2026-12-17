@@ -212,6 +212,15 @@ export const tasks = {
   "board.drag.cancel": "{task} put back in {column}.",
 
   "create.title": "New task",
+  // A new task from a prompt, for an agent (tasks/prompt-task.tsx): the first line is its title, the whole text its first message.
+  "prompt.open": "For an agent",
+  "prompt.title": "New task for an agent",
+  "prompt.label": "New task for {agent}",
+  "prompt.placeholder": "New task for {agent}: what should it do? The first line is the title.",
+  "prompt.agent": "Agent",
+  "prompt.for": "For {agent}",
+  "prompt.send": "Create task",
+  "prompt.noAgents": "There is no agent that may work in this project. An admin can add one under Settings, Agents.",
   "create.titlePlaceholder": "Task title",
   "create.descPlaceholder": "Add a description… Markdown works.",
   "create.submit": "Create task",

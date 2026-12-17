@@ -1,5 +1,6 @@
 // The "new task" dialog (C): one task with its title, description and
-// properties, or, on request, several at once (tasks/multi-create.tsx).
+// properties, or, on request, several at once (tasks/multi-create.tsx), or
+// one for an agent from a prompt (tasks/prompt-task.tsx).
 // Files (by the paperclip, a paste or a drop on the description) upload at
 // once and links are added by their own form; the task is made with both.
 // Like the title and description, they are the dialog's own: closing it
@@ -25,6 +26,7 @@ import { CreateFields } from "@/tasks/create-fields";
 import type { TaskFields } from "@/tasks/properties/property";
 import type { NewTaskDraft } from "@/tasks/draft";
 import { MultiCreateDialog } from "@/tasks/multi-create";
+import { PromptTaskBox, useAgentsFor } from "@/tasks/prompt-task";
 import { ProjectSelect } from "@/tasks/project-select";
 import { presetOf } from "@/tasks/template-preset";
 import { useTaskFields } from "@/tasks/use-task-fields";
@@ -38,18 +40,40 @@ import { Radio, RadioGroup } from "@/ui/radio-group";
 
 const NO_LINK = { url: "", title: "" };
 
-/** The "new task" dialog (C), for one task or, on request, for several at once. */
+/** The "new task" dialog (C), for one task or, on request, for several at once or for an agent from a prompt. */
 export function CreateTaskDialog({ draft }: { draft: NewTaskDraft }) {
-  const [many, setMany] = useState(!!draft.many);
-  return many ? (
-    <MultiCreateDialog draft={draft} onSingle={() => setMany(false)} />
-  ) : (
-    <SingleDialog draft={draft} onMany={() => setMany(true)} />
+  const [mode, setMode] = useState<"one" | "many" | "prompt">(draft.many ? "many" : "one");
+  if (mode === "many") return <MultiCreateDialog draft={draft} onSingle={() => setMode("one")} />;
+  if (mode === "prompt") return <PromptDialog draft={draft} onSingle={() => setMode("one")} />;
+  return <SingleDialog draft={draft} onMany={() => setMode("many")} onPrompt={() => setMode("prompt")} />;
+}
+
+/** A task for an agent from a prompt, in the project picked. */
+function PromptDialog({ draft, onSingle }: { draft: NewTaskDraft; onSingle: () => void }) {
+  const { projectId, project, changeProject } = useTaskFields(draft);
+  const agents = useAgentsFor(project?.id);
+  return (
+    <Dialog open onOpenChange={(open) => !open && ui.closeNewTask()} title={t("prompt.title")} hideTitle size="md">
+      <div className="flex flex-col gap-2.5">
+        <div className="flex items-center gap-2">
+          <ProjectSelect value={projectId} onPick={changeProject} />
+          <span className="text-xs text-ink-3 max-sm:hidden">{t("prompt.title")}</span>
+          <Button variant="ghost" size="sm" className="ml-auto" onClick={onSingle}>
+            {t("create.title")}
+          </Button>
+        </div>
+        {agents.length === 0 ? (
+          <p className="text-sm text-ink-2">{t("prompt.noAgents")}</p>
+        ) : (
+          <PromptTaskBox project={project} autoFocus onMade={ui.closeNewTask} />
+        )}
+      </div>
+    </Dialog>
   );
 }
 
 /** One task. Cmd/Ctrl-Enter creates; "Create more" keeps it open for the next one. */
-function SingleDialog({ draft, onMany }: { draft: NewTaskDraft; onMany: () => void }) {
+function SingleDialog({ draft, onMany, onPrompt }: { draft: NewTaskDraft; onMany: () => void; onPrompt: () => void }) {
   const nav = useTaskNav();
   // Opened by someone who may change nothing, the dialog offers nothing to create.
   const readOnly = !useCan().write;
@@ -212,7 +236,10 @@ function SingleDialog({ draft, onMany }: { draft: NewTaskDraft; onMany: () => vo
             }}
           />
           <span className="text-xs text-ink-3 max-sm:hidden">{t("create.title")}</span>
-          <Button variant="ghost" size="sm" className="ml-auto" onClick={onMany} aria-label={t("multi.open")}>
+          <Button variant="ghost" size="sm" className="ml-auto" onClick={onPrompt}>
+            {t("prompt.open")}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={onMany} aria-label={t("multi.open")}>
             <span className="max-sm:hidden">{t("multi.open")}</span>
             <span className="sm:hidden">{t("multi.openShort")}</span>
           </Button>
