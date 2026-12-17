@@ -303,7 +303,7 @@ In a chat
   - Say who works on what before making more. A run makes at most 10 tasks: then ask the person.
   - A choice that is the person's: a decision on the chat (quadit ask KEY …), one each.
   - Your prompt lists the work in progress, and how the tasks you handed off turned out (done,
-    cancelled, waiting on a person, failed twice). Reply once; make a follow-up task, a comment or
+    canceled, waiting on a person, failed twice). Reply once; make a follow-up task, a comment or
     a reassignment only where one is needed. quadit show KEY says the rest.
 
 Never

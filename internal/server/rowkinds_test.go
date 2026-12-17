@@ -29,6 +29,12 @@ var notRowKinds = map[string]string{
 	"run_transcripts": "GET /runs/{id}/items and its stream, with the run's items",
 }
 
+// kindsOfPartOfATable are the row kinds of some of a table's rows, which
+// say nothing of where the rest are read.
+var kindsOfPartOfATable = map[string]string{
+	"chats": "the tasks of kind chat: tasks are read as tasks (notRowKinds)",
+}
+
 // TestEveryWorkspaceTableIsARowKindOrSaysWhereItIsRead holds the list of
 // row kinds to the tables there are: a new table of a workspace is given a
 // rule for who may see its rows (rowKinds), or says here where it is read.
@@ -44,7 +50,9 @@ func TestEveryWorkspaceTableIsARowKindOrSaysWhereItIsRead(t *testing.T) {
 			t.Errorf("row kind %s is of a type that is no table", kind.name)
 			continue
 		}
-		kindOf[table.Name] = kind.name
+		if _, part := kindsOfPartOfATable[kind.name]; !part {
+			kindOf[table.Name] = kind.name
+		}
 		if kind.list == nil && kind.copyQuery == nil && kind.exportQuery == nil {
 			t.Errorf("row kind %s is in no read", kind.name)
 		}

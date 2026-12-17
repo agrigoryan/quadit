@@ -38,6 +38,7 @@ api GET /api/v1/w/{workspace}/agents
 api GET /api/v1/w/{workspace}/agents/{id}/settings
 api GET /api/v1/w/{workspace}/audit
 api GET /api/v1/w/{workspace}/bootstrap
+api GET /api/v1/w/{workspace}/chats
 api GET /api/v1/w/{workspace}/cursors/{name}
 api GET /api/v1/w/{workspace}/cycles/{id}/chart
 api GET /api/v1/w/{workspace}/dashboard
@@ -215,6 +216,16 @@ change attachment.remove
 change attachment.remove arg id
 change attachment.restore
 change attachment.restore arg id
+change chat.create
+change chat.create arg agent
+change chat.create arg files
+change chat.create arg files optional
+change chat.create arg id
+change chat.create arg id optional
+change chat.create arg message
+change chat.create arg project
+change chat.create arg title
+change chat.create arg title optional
 change comment.create
 change comment.create arg attachments
 change comment.create arg attachments optional
@@ -885,6 +896,8 @@ change task.create arg assignee
 change task.create arg assignee optional
 change task.create arg attachments
 change task.create arg attachments optional
+change task.create arg blocked_by
+change task.create arg blocked_by optional
 change task.create arg cycle
 change task.create arg cycle optional
 change task.create arg description
@@ -1133,6 +1146,7 @@ cli memory
 cli new
 cli pick
 cli read
+cli relate
 cli release
 cli remember
 cli render
@@ -1154,6 +1168,7 @@ cli status
 cli take
 cli tasks
 cli unclear
+cli unrelate
 cli update
 cli upload
 cli use

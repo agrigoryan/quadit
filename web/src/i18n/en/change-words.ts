@@ -9,6 +9,7 @@ export const changeWords = {
   "did.attachment.add": "attached a file",
   "did.attachment.remove": "removed a file",
   "did.attachment.restore": "restored a file",
+  "did.chat.create": "started a chat",
   "did.comment.create": "commented",
   "did.comment.delete": "deleted a comment",
   "did.comment.update": "updated a comment",

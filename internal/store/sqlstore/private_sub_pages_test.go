@@ -166,6 +166,11 @@ var tablesAddedSince = map[int][]string{
 			"base_commit TEXT, head TEXT, ahead INTEGER, behind INTEGER, dirty INTEGER, pushed BOOLEAN, merged BOOLEAN, bytes BIGINT, kept TEXT, " +
 			"told_at BIGINT, created_at BIGINT, removed_at BIGINT, updated_seq BIGINT)",
 	},
+	// A question asked on a task tells the chats that handed it off.
+	49: {
+		"handoffs (id UUID PRIMARY KEY, workspace_id UUID, chat_id UUID, task_id UUID, run_id UUID, how TEXT, outcome TEXT, told_at BIGINT, " +
+			"created_at BIGINT, updated_seq BIGINT)",
+	},
 }
 
 // openWritableAt opens an empty database at an older schema version that

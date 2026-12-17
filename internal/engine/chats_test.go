@@ -624,12 +624,12 @@ func TestAChatIsToldHowItsTasksTurnOut(t *testing.T) {
 		w.do(o.mia, "task.update", M{"id": "SVA-2", "status": "Todo"})
 		w.do(o.mia, "task.update", M{"id": "SVA-2", "status": "Canceled"})
 		if told := o.told(); len(told) != 2 {
-			t.Fatalf("reopened, cancelled: %d told", len(told))
+			t.Fatalf("reopened, canceled: %d told", len(told))
 		}
 
 		// Waiting on a person: a decision asked of mia.
 		w.do(o.mia, "task.update", M{"id": "SVA-2", "status": "Todo"})
-		c = o.claimOf(o.chat) // the cancelled outcome's run
+		c = o.claimOf(o.chat) // the canceled outcome's run
 		w.finish(o.r, c, "Noted.")
 		w.do(o.mia, "comment.create", M{"task": "SVA-2", "body": "@beta one more pass"})
 		c = o.claimOf("SVA-2")
@@ -718,7 +718,7 @@ func TestAChatIsToldNothingItCannotHear(t *testing.T) {
 		if !slices.ContainsFunc(c.Items, func(i engine.ClaimItem) bool { return i.Type == core.NoteHandoff }) {
 			t.Fatalf("the next run carries the waiting outcome: %+v", c.Items)
 		}
-		w.finish(o.r, c, "Cancelled, I see.")
+		w.finish(o.r, c, "Canceled, I see.")
 
 		// The chat's person removed: the outcome waits, no run.
 		w.do(w.owner.ID, "member.remove", M{"id": o.mia})

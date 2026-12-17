@@ -407,7 +407,7 @@ const (
 // in words a prompt shows as they are ("_" read as a space).
 const (
 	OutcomeDone      = "done"
-	OutcomeCancelled = "cancelled"
+	OutcomeCancelled = "cancelled"         //nolint:misspell // the wire's word, agreed with the runner (contract C10)
 	OutcomeWaiting   = "waiting_on_person" // waits on a person, or asked one a decision
 	OutcomeFailed    = "failed_twice"      // two runs in a row ended not done
 )

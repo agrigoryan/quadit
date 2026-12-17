@@ -181,6 +181,8 @@ export type Label = {
 
 export type Task = {
   id: string;
+  /** "chat" for a chat's row, which the copy keeps in chats; a task says none. */
+  kind?: string;
   project_id: string;
   number: number;
   key: string;

@@ -15,7 +15,7 @@ import (
 
 // WorkItem is one task of the work in progress a chat's claim carries:
 // its key and title, its assignee's handle, its state in a word (working,
-// queued, waiting, open, done, cancelled), its branch when a worktree of
+// queued, waiting, open, done, or the outcome word for canceled), its branch when a worktree of
 // it has one, and whether this chat handed it off.
 type WorkItem struct {
 	Key      string `json:"key"`
@@ -44,7 +44,7 @@ const (
 	WorkWaiting   = "waiting"
 	WorkOpen      = "open"
 	WorkDone      = "done"
-	WorkCancelled = "cancelled"
+	WorkCancelled = core.OutcomeCancelled
 )
 
 // claimWorkMost is the most tasks of work in progress a claim names, and

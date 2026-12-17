@@ -23,7 +23,7 @@ const (
 )
 
 // outcomeOnSave is what a task's save tells the chats that handed it off:
-// closed (done or cancelled), or waiting on a person; and what it takes
+// closed (done or canceled), or waiting on a person; and what it takes
 // back: a task reopened may be told closed again, one no longer waiting
 // on a person waiting again.
 func (c *cx) outcomeOnSave(t core.Task, p *patch) error {

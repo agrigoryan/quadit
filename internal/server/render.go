@@ -873,7 +873,7 @@ func outcomeLine(o core.HandoffOutcome, names *nameLookup) string {
 	case core.OutcomeDone:
 		return o.Task + " was closed" + by
 	case core.OutcomeCancelled:
-		return o.Task + " was cancelled" + by
+		return o.Task + " was canceled" + by
 	case core.OutcomeWaiting:
 		if o.Decision != "" {
 			return o.Task + " asks a person: " + oneLine(o.Decision, 120)
