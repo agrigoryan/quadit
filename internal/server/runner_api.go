@@ -26,7 +26,7 @@ func (s *Server) runnerAPIRoutes() []route {
 	return []route{
 		{"PUT " + w, s.computer(s.handleRegisterRunner), "The computer registers itself when its runner starts: {machine_id, name, version, programs: [{program, version, signed_in}], computer}; computer, when given, is the id the token is taken to be for, and a token of another computer is refused (409) before anything is written. Its machine is fixed the first time; a name renames it. Each program found gets its account. Answers {runner, workspace: {id, slug, name}}: the computer as the server holds it, its folders among it, and the workspace it is in. The computer's token only.", "", "computers"},
 		{"DELETE " + w, s.computer(s.handleRemoveItself), "The computer removes itself (quadit runner forget), as its owner's removal does: its token stops working, its open runs end (a claimed one goes back to the queue unless its program already made changes; that one and a running one are interrupted), and its folders and accounts go. The computer's token only.", "", "computers"},
-		{"PUT " + w + "/folders/{project}", s.computer(s.handleSetRunnerFolder), "Add or replace the computer's folder for a project, by key or id: {label, mode, base}. The label is what people see (~/devel/game); mode is in_place (runs work in the folder itself, one at a time) or worktree (each task works in its own worktree of the folder's repository, on its own branch, tasks side by side); base, with worktree only, is the branch worktrees are made from (left out: the computer chooses). The computer's owner must be able to write in the project. The computer's token only.", "", "computers"},
+		{"PUT " + w + "/folders/{project}", s.computer(s.handleSetRunnerFolder), "Add or replace the computer's folder for a project, by key or id: {label, mode, base, merge, push}. The label is what people see (~/devel/game); mode is in_place (runs work in the folder itself, one at a time) or worktree (each task works in its own worktree of the folder's repository, on its own branch, tasks side by side); base, with worktree only, is the branch worktrees are made from (left out: the computer chooses); merge (auto: a chat's agent merges a task's finished branch into the base by itself; ask: it asks its person first) and push (after_merge: it then pushes the base to origin, never forced; never: the person pushes), with worktree only, left out auto and after_merge. The computer's owner must be able to write in the project. The computer's token only.", "", "computers"},
 		{"DELETE " + w + "/folders/{project}", s.computer(s.handleRemoveRunnerFolder), "Remove the computer's folder for a project, by key or id. A run to go on in that folder's program session (a continuation after a usage limit or a sign-in) starts afresh instead, on any computer with a folder for the project. The computer's token only.", "", "computers"},
 	}
 }
@@ -240,6 +240,8 @@ func (s *Server) handleSetRunnerFolder(x *c) error {
 		Label string `json:"label"`
 		Mode  string `json:"mode"`
 		Base  string `json:"base"`
+		Merge string `json:"merge"`
+		Push  string `json:"push"`
 	}
 	if err := x.body(&b); err != nil {
 		return err
@@ -258,9 +260,13 @@ func (s *Server) handleSetRunnerFolder(x *c) error {
 			return err
 		}
 	}
+	if err := mergeAndPush(b.Mode, &b.Merge, &b.Push); err != nil {
+		return err
+	}
 	now := s.now()
 	var p core.Project
-	folder := core.RunnerFolder{ID: id.New(), RunnerID: x.runner.ID, Label: b.Label, Mode: b.Mode, Base: b.Base, CreatedAt: now.UnixMilli()}
+	folder := core.RunnerFolder{ID: id.New(), RunnerID: x.runner.ID, Label: b.Label, Mode: b.Mode, Base: b.Base,
+		Merge: b.Merge, Push: b.Push, CreatedAt: now.UnixMilli()}
 	err := s.st.Write(x.ctx(), x.ws.ID, func(tx store.Tx) error {
 		_, owner, err := computerFor(x.ctx(), tx, x.token, "", now)
 		if err != nil {
@@ -284,7 +290,31 @@ func (s *Server) handleSetRunnerFolder(x *c) error {
 	// The label and the project's key stay off the record, which admins
 	// kept to other projects read.
 	s.audit(x.r, x.ws.ID, x.user, "runner.folder.set", "runner", x.runner.ID, map[string]string{"project_id": p.ID})
-	return x.ok(map[string]any{"folder": folderView{ProjectID: p.ID, ProjectKey: p.Key, Label: folder.Label, Mode: folder.Mode, Base: folder.Base}})
+	return x.ok(map[string]any{"folder": viewOfFolder(folder, p.Key)})
+}
+
+// mergeAndPush checks a folder's merge and push settings as its computer
+// tells them: a worktree folder's, missing or empty the defaults (auto,
+// after_merge); a folder in place has neither.
+func mergeAndPush(mode string, merge, push *string) error {
+	if mode != core.FolderWorktree {
+		if *merge != "" || *push != "" {
+			field := "merge"
+			if *merge == "" {
+				field = "push"
+			}
+			return &engine.Error{Code: engine.CodeInvalid, Field: field, Message: "merging and pushing are a worktree folder's: give them with mode worktree"}
+		}
+		return nil
+	}
+	*merge, *push = cmp.Or(*merge, core.MergeAuto), cmp.Or(*push, core.PushAfterMerge)
+	if !slices.Contains(core.MergeModes, *merge) {
+		return &engine.Error{Code: engine.CodeInvalid, Field: "merge", Message: "a folder's merge is auto (it merges by itself) or ask (it asks first)", Allowed: core.MergeModes}
+	}
+	if !slices.Contains(core.PushModes, *push) {
+		return &engine.Error{Code: engine.CodeInvalid, Field: "push", Message: "a folder's push is after_merge (it pushes after it merges) or never", Allowed: core.PushModes}
+	}
+	return nil
 }
 
 // handleRemoveRunnerFolder removes the computer's folder for a project,

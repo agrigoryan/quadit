@@ -26653,9 +26653,11 @@ the week's plan
    "folders": [
     {
      "label": "~/sva",
+     "merge": "auto",
      "mode": "worktree",
      "project_id": "<project SVA>",
      "project_key": "SVA",
+     "push": "after_merge",
      "worktrees": [
       {
        "ahead": 2,
@@ -26726,9 +26728,11 @@ the week's plan
    "folders": [
     {
      "label": "~/sva",
+     "merge": "auto",
      "mode": "worktree",
      "project_id": "<project SVA>",
-     "project_key": "SVA"
+     "project_key": "SVA",
+     "push": "after_merge"
     }
    ],
    "id": "<id #220>",

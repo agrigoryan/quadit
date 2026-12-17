@@ -26469,9 +26469,11 @@ the handbook's file
    "folders": [
     {
      "label": "~/sva",
+     "merge": "auto",
      "mode": "worktree",
      "project_id": "<project SVA>",
-     "project_key": "SVA"
+     "project_key": "SVA",
+     "push": "after_merge"
     }
    ],
    "id": "<id #220>",

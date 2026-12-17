@@ -44,7 +44,19 @@ type folderView struct {
 	Label      string         `json:"label"`
 	Mode       string         `json:"mode"`
 	Base       string         `json:"base,omitempty"`
+	Merge      string         `json:"merge,omitempty"`
+	Push       string         `json:"push,omitempty"`
 	Worktrees  []worktreeView `json:"worktrees,omitempty"`
+}
+
+// viewOfFolder is a folder as the pages show it; a worktree folder told
+// before it had merge and push settings shows the defaults.
+func viewOfFolder(f core.RunnerFolder, projectKey string) folderView {
+	view := folderView{ProjectID: f.ProjectID, ProjectKey: projectKey, Label: f.Label, Mode: f.Mode, Base: f.Base}
+	if f.Mode == core.FolderWorktree {
+		view.Merge, view.Push = cmp.Or(f.Merge, core.MergeAuto), cmp.Or(f.Push, core.PushAfterMerge)
+	}
+	return view
 }
 
 // worktreeView is a task's worktree as its computer's folder shows it:
@@ -153,7 +165,7 @@ func (who *viewer) runnerViews(ctx context.Context, sessions withSessions, conds
 			if f.RunnerID != r.ID || !who.canProject(f.ProjectID) {
 				continue
 			}
-			view := folderView{ProjectID: f.ProjectID, ProjectKey: keyOf[f.ProjectID], Label: f.Label, Mode: f.Mode, Base: f.Base}
+			view := viewOfFolder(f, keyOf[f.ProjectID])
 			for _, w := range trees {
 				if t, there := taskOf[w.TaskID]; there && w.RunnerID == r.ID && w.ProjectID == f.ProjectID && who.canProject(t.ProjectID) {
 					tree := worktreeView{Worktree: w, Path: w.Path, TaskKey: t.Key}

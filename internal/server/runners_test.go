@@ -38,6 +38,8 @@ type computerView struct {
 		Label      string
 		Mode       string
 		Base       string
+		Merge      string
+		Push       string
 		Worktrees  []struct {
 			core.Worktree
 			Path     string

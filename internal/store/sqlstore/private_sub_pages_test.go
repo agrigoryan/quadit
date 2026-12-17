@@ -137,6 +137,7 @@ var columnsAddedSince = map[int][]string{
 	46: {"runs retry_of UUID"},
 	48: {"runner_folders base TEXT", "runs place JSONB", "conversations folder_mode TEXT"},
 	49: {"tasks kind TEXT", "runs tasks_made INTEGER"},
+	50: {"runner_folders merge_mode TEXT", "runner_folders push_mode TEXT"},
 }
 
 // tablesAddedSince are the tables today's engine reads or writes on a
