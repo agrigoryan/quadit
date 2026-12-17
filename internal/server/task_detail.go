@@ -250,7 +250,7 @@ func (s *Server) handleShowTask(x *c) error {
 		if err != nil {
 			return err
 		}
-		page := eventPage{events: evs, seq: t.ActivitySeq}
+		page := eventPage{events: evs, seq: t.ActivitySeq, next: "since"}
 		if len(evs) > sincePage {
 			page.events, page.more = evs[:sincePage], true
 			page.seq = page.events[sincePage-1].Seq

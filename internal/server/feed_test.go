@@ -281,6 +281,9 @@ func TestATaskReadSinceAPositionSaysWhereAPageCutShortEnds(t *testing.T) {
 		if len(first.Events) != 500 || !first.More || first.Seq != first.Events[499].Seq {
 			t.Fatalf("the first page: %d events, more %v, seq %d", len(first.Events), first.More, first.Seq)
 		}
+		if text := s.call(t, s.owner, "", "GET", w+"/tasks/SVA-1?since=0&format=text", nil, 200, nil); !strings.Contains(text, fmt.Sprintf("ask again with since=%d", first.Seq)) {
+			t.Fatalf("the text of a page cut short does not say how to read on:\n%.300s", text[max(0, len(text)-300):])
+		}
 		s.call(t, s.owner, "", "GET", fmt.Sprintf("%s/tasks/SVA-1?since=%d", w, first.Seq), nil, 200, &rest)
 		if len(rest.Events) != 101 || rest.More || rest.Events[0].Seq <= first.Seq {
 			t.Fatalf("the rest: %d events, more %v", len(rest.Events), rest.More)

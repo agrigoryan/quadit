@@ -5,6 +5,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -30,7 +31,7 @@ type eventPage struct {
 	events []core.Event
 	seq    int64
 	more   bool
-	back   bool // read back from a position (before=): more lies before seq
+	next   string // the parameter to read on with, seq its value: after= unless said (before=, since=)
 }
 
 // events writes a page of events in the form asked for: rows, or one line
@@ -66,11 +67,7 @@ func (x *c) events(page eventPage) error {
 	}
 	out += fmt.Sprintf("seq: %d", page.seq)
 	if page.more {
-		next := "after="
-		if page.back {
-			next = "before="
-		}
-		out += "  (more: ask again with " + next + strconv.FormatInt(page.seq, 10) + ")"
+		out += "  (more: ask again with " + cmp.Or(page.next, "after") + "=" + strconv.FormatInt(page.seq, 10) + ")"
 	}
 	return x.text(out + "\n")
 }
@@ -188,7 +185,7 @@ func (s *Server) readFeedBack(x *c, f store.EventFilter, before int64) error {
 	if err := s.stillSees(x, opened); err != nil {
 		return err
 	}
-	page := eventPage{more: len(evs) > limit, back: true}
+	page := eventPage{more: len(evs) > limit, next: "before"}
 	evs = evs[:min(len(evs), limit)]
 	slices.Reverse(evs)
 	page.events = evs
