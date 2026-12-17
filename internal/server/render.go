@@ -4,6 +4,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -46,18 +47,22 @@ type taskView struct {
 	HandoffLimit int    `json:"handoff_limit,omitempty"`
 	Cycle        int    `json:"cycle,omitempty"`
 	Parent       string `json:"parent,omitempty"`
-	DueOn        string `json:"due_on,omitempty"`
-	Estimate     *int   `json:"estimate,omitempty"` // in points; 0 is an estimate, nil none
-	Project      string `json:"project,omitempty"`
-	Description  string `json:"description,omitempty"`
-	Truncated    bool   `json:"description_truncated,omitempty"`
-	ID           string `json:"id,omitempty"`
-	CreatedBy    string `json:"created_by,omitempty"`
-	CreatedAt    string `json:"created_at,omitempty"`
-	Seq          int64  `json:"seq"`         // moves on anything in the task
-	UpdatedSeq   int64  `json:"updated_seq"` // moves when its own fields change
-	Trashed      bool   `json:"trashed,omitempty"`
-	Archived     bool   `json:"archived,omitempty"`
+	// FromChats are the chats that handed the task off (made it, or gave
+	// it to someone), by key: of a task read with its details, and only those the
+	// reader may read too.
+	FromChats   []string `json:"from_chats,omitempty"`
+	DueOn       string   `json:"due_on,omitempty"`
+	Estimate    *int     `json:"estimate,omitempty"` // in points; 0 is an estimate, nil none
+	Project     string   `json:"project,omitempty"`
+	Description string   `json:"description,omitempty"`
+	Truncated   bool     `json:"description_truncated,omitempty"`
+	ID          string   `json:"id,omitempty"`
+	CreatedBy   string   `json:"created_by,omitempty"`
+	CreatedAt   string   `json:"created_at,omitempty"`
+	Seq         int64    `json:"seq"`         // moves on anything in the task
+	UpdatedSeq  int64    `json:"updated_seq"` // moves when its own fields change
+	Trashed     bool     `json:"trashed,omitempty"`
+	Archived    bool     `json:"archived,omitempty"`
 	// estimateText is the estimate as the text forms say it (see the
 	// function estimateText); "" for none.
 	estimateText string
@@ -173,7 +178,48 @@ func (who *viewer) detailedTaskViews(ctx context.Context, tasks []core.Task) ([]
 		views[i].ID, views[i].Project, views[i].Description = t.ID, names.projects[t.ProjectID].Key, t.Description
 		views[i].CreatedBy, views[i].CreatedAt = names.handle(t.CreatedBy), formatTime(t.CreatedAt)
 	}
-	return views, nil
+	return views, who.fromChats(ctx, tasks, views)
+}
+
+// fromChats fills each task's chats that handed it off, by key, in the
+// order they did: those not in the trash that the viewer may read.
+func (who *viewer) fromChats(ctx context.Context, tasks []core.Task, views []taskView) error {
+	ids := make([]string, len(tasks))
+	for i, t := range tasks {
+		ids[i] = t.ID
+	}
+	handoffs, err := store.ListIn[core.Handoff](ctx, who.db, "task_id", ids)
+	if err != nil || len(handoffs) == 0 {
+		return err
+	}
+	slices.SortFunc(handoffs, func(a, b core.Handoff) int {
+		return cmp.Or(cmp.Compare(a.CreatedAt, b.CreatedAt), strings.Compare(a.ID, b.ID))
+	})
+	chatIDs := make([]string, len(handoffs))
+	for i, h := range handoffs {
+		chatIDs[i] = h.ChatID
+	}
+	chats, err := store.ListIn[core.Task](ctx, who.db, "id", chatIDs)
+	if err != nil {
+		return err
+	}
+	keyOf := map[string]string{}
+	for _, c := range chats {
+		if c.IsChat() && c.DeletedAt == 0 && who.canProject(c.ProjectID) {
+			keyOf[c.ID] = c.Key
+		}
+	}
+	at := map[string]int{}
+	for i, t := range tasks {
+		at[t.ID] = i
+	}
+	for _, h := range handoffs {
+		if key := keyOf[h.ChatID]; key != "" {
+			v := &views[at[h.TaskID]]
+			v.FromChats = append(v.FromChats, key)
+		}
+	}
+	return nil
 }
 
 // maxTasksByID is the most tasks one read by id brings: more than a
@@ -523,6 +569,9 @@ func (d taskDetail) text() string {
 	}
 	if t.Parent != "" {
 		meta = append(meta, "parent: "+t.Parent)
+	}
+	if len(t.FromChats) > 0 {
+		meta = append(meta, "from chat: "+strings.Join(t.FromChats, ", "))
 	}
 	if t.DueOn != "" {
 		meta = append(meta, "due: "+t.DueOn)
