@@ -57,6 +57,8 @@ var commands = []command{
 	{names: []string{"assign"}, args: 2, usage: "assign KEY @WHO|none", run: (*runner).assign},
 	{names: []string{"take"}, args: 1, usage: "take KEY", run: (*runner).changeNamed},
 	{names: []string{"release"}, args: 1, usage: "release KEY", run: (*runner).changeNamed},
+	{names: []string{"relate"}, args: 3, usage: relateUsage, run: (*runner).relate},
+	{names: []string{"unrelate"}, args: 2, usage: "unrelate KEY OTHER", run: (*runner).unrelate},
 	{names: []string{"delete"}, args: 1, usage: "delete KEY", run: (*runner).changeNamed},
 	{names: []string{"restore"}, args: 1, usage: "restore KEY", run: (*runner).changeNamed},
 

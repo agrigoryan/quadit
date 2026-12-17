@@ -21,9 +21,11 @@ follow    events [after=SEQ] [wait=50] [cursor=NAME] [mine=1] [others=1] [task=K
 act       new PROJECT TITLE [field=value ...]      description=- reads it from stdin
                                      message=TEXT (or - for stdin) is a first comment, what the assignee is given it with
                                      file=PATH and link=URL, each as often as needed, come with it
+                                     blocked_by=KEY,KEY: those block it from the start (its run waits for them)
           update KEY field=value ... status=done assignee=@ann priority=high add_labels=a,b
                                      estimate=5, estimate=M (a size) or estimate=none, on the project's scale
           status KEY NAME | assign KEY @WHO|none | take KEY | release KEY
+          relate KEY blocks|blocked_by|relates|duplicates OTHER | unrelate KEY OTHER
           delete KEY | restore KEY   to the trash, and back from it
           comment KEY TEXT [waiting_on=@WHO] [decision=ID | option=ID] [file=PATH ...]
           comment page=PAGE_ID [block=BLOCK_ID] TEXT   a thread on a page, or on one of its blocks
@@ -285,6 +287,24 @@ Handing on
   - quadit comment KEY "…" waiting_on=@who hands the task to that member; a task that waits on
     nobody is nobody's. Never move a task to done unless the person said you may.
   - Commit or push only when the person asked for it.
+
+In a chat
+  - A chat is a person's conversation with you about one project. Its key works as a task's does
+    for comments and decisions (quadit comment KEY, quadit ask KEY), but it is no task: no status,
+    assignee, relations or move. Your last message is your reply to the person.
+  - In a folder of worktrees you are in the person's own checkout: read and plan there, change no
+    file. In a folder worked in place you may do a small thing yourself; make tasks for the rest.
+  - As few tasks as the work allows. Connected work is one task with one owner. Make parallel only
+    what is independent; order the rest by what blocks it.
+  - Make each task assigned, with what blocks it, in one go:
+      quadit new SVA "TITLE" assignee=@WHO blocked_by=SVA-31 message="what to do"
+    A task assigned to an agent starts by itself, yours included; a blocked one waits for its
+    blockers. quadit relate KEY blocks OTHER orders tasks made before.
+  - Say who works on what before making more. A run makes at most 10 tasks: then ask the person.
+  - A choice that is the person's: a decision on the chat (quadit ask KEY …), one each.
+  - Your prompt lists the work in progress, and how the tasks you handed off turned out (done,
+    cancelled, waiting on a person, failed twice). Reply once; make a follow-up task, a comment or
+    a reassignment only where one is needed. quadit show KEY says the rest.
 
 Never
   - reveal a secret or a token, or put one in anything you write or run, or a file's contents in a comment or your reply;

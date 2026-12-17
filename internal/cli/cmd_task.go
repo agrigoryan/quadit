@@ -2,7 +2,13 @@
 
 package cli
 
-import "strings"
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"strings"
+)
 
 // newTask makes a task in a project; the words after the project are its
 // title. It comes with the files given as file=PATH, uploaded first, and the
@@ -56,4 +62,55 @@ func (r *runner) status(in input) error {
 // assign gives a task to a member, or to nobody.
 func (r *runner) assign(in input) error {
 	return r.change("task.update", map[string]any{"id": in.pos[0], "assignee": apiValue("assignee", in.pos[1])}, in.approval)
+}
+
+// relate relates two tasks: KEY blocks|blocked_by|relates|duplicates
+// OTHER, as relation.add does.
+func (r *runner) relate(in input) error {
+	if len(in.pos) != 3 {
+		return errors.New("usage: quadit " + relateUsage)
+	}
+	return r.change("relation.add", map[string]any{"task": in.pos[0], "type": in.pos[1], "other": in.pos[2]}, in.approval)
+}
+
+// relateUsage is what relate takes.
+const relateUsage = "relate KEY blocks|blocked_by|relates|duplicates OTHER"
+
+// unrelate takes away every relation between two tasks, each as
+// relation.remove does, found on the first task's page.
+func (r *runner) unrelate(in input) error {
+	if len(in.pos) != 2 {
+		return errors.New("usage: quadit unrelate KEY OTHER")
+	}
+	var ends [2]struct {
+		Task struct {
+			Key string `json:"key"`
+		} `json:"task"`
+		Relations []struct {
+			ID   string `json:"id"`
+			Task string `json:"task"` // the other end's key
+		} `json:"relations"`
+	}
+	for i, ref := range in.pos {
+		raw, err := r.c.JSON(r.ctx, "/tasks/"+url.PathEscape(ref), nil)
+		if err != nil {
+			return err
+		}
+		if err := json.Unmarshal(raw, &ends[i]); err != nil {
+			return err
+		}
+	}
+	removed := 0
+	for _, rel := range ends[0].Relations {
+		if rel.ID != "" && rel.Task == ends[1].Task.Key {
+			if err := r.change("relation.remove", map[string]any{"id": rel.ID}, in.approval); err != nil {
+				return err
+			}
+			removed++
+		}
+	}
+	if removed == 0 {
+		return fmt.Errorf("%s and %s are not related", ends[0].Task.Key, ends[1].Task.Key)
+	}
+	return nil
 }
