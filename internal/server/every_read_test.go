@@ -622,9 +622,9 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 	// A chat: Bea's, with @artist, about SVA. Her computer's folder works
 	// in worktrees, so the chat's run works in the main checkout; it hands
 	// a task off, asks Bea a decision on the chat and answers. None of it
-	// is a task: TestAChatShowsOnlyAsAChat reads every answer for it.
+	// is a task: aChatShowsOnlyAsAChat reads every answer for it.
 	desk := s.readyComputer(t, bea, "7d1e5c9a2b4f6083", "SVA")
-	s.call(t, nil, desk, "PUT", w+"/runner/folders/SVA", M{"label": "~/sva", "mode": "in_place"}, 200, nil)
+	s.call(t, nil, desk, "PUT", w+"/runner/folders/SVA", M{"label": "~/sva", "mode": "worktree"}, 200, nil)
 	chat := change(bea, "", "chat.create", M{"project": "SVA", "agent": "@artist", "message": "Plan the second boss; split it up."})
 	made("chat", chat)
 	rw.ids["chat key"], _ = chat["key"].(string)
@@ -632,7 +632,7 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 		rw.ids["run chat"] = c.Claim.Run.ID
 		rw.n.name(c.Claim.Run.ID, "run chat")
 		runs := w + "/runner/runs/" + c.Claim.Run.ID
-		s.call(t, nil, desk, "POST", runs+"/accept", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "program_session": id.New(), "place": M{"mode": "in_place"}}, 200, nil)
+		s.call(t, nil, desk, "POST", runs+"/accept", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "program_session": id.New(), "place": M{"mode": "main"}}, 200, nil)
 		as(c.Claim.Token, "task handed off", "task.create", M{"project": "SVA", "title": "Second boss: the arena", "assignee": "@bea"})
 		as(c.Claim.Token, "decision chat", "decision.open", M{"task": rw.id("chat"), "question": "One boss or two?", "ask": "@bea",
 			"options": []M{{"label": "One"}, {"label": "Two"}}})

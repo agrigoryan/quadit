@@ -314,7 +314,7 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 	p.put("program", run.Program, program)
 	p.put("machine_name", run.MachineName, o.runner.Name)
 	p.set["folder_label"] = o.folders[run.ProjectID] // the owner's business, not the feed's
-	p.put("place", run.Place, &core.RunPlace{Mode: o.modes[run.ProjectID]})
+	p.put("place", run.Place, &core.RunPlace{Mode: placeMode(l.conv, o.modes[run.ProjectID])})
 	if moved, err := c.move(run, []string{core.RunRequested}, p); err != nil || !moved {
 		return nil, err
 	}
@@ -406,7 +406,7 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 	}
 
 	out := &Claim{Token: token, Folder: run.FolderLabel, ContinuesRun: run.ContinuesRun, Items: []ClaimItem{}, ItemsLeft: left}
-	if out.Place, err = c.claimPlace(*run, o, t); err != nil {
+	if out.Place, err = c.claimPlace(*run, o, t, l.conv); err != nil {
 		return nil, err
 	}
 	out.Run.ID, out.Run.Attempt, out.Run.ClaimID, out.Run.ClaimedUntil = run.ID, run.Attempt, claimID, run.ClaimedUntil
@@ -631,22 +631,43 @@ type offer struct {
 	accounts map[string]core.Account // program → its account here
 	open     int
 	// The places its open runs work in (W13): busy, the labels of the
-	// folders a run works in in place; busyTasks, of those it works in in
-	// a worktree, by label, the tasks.
+	// folders a run works in in place; busyMain, of those a chat's run
+	// works in the main checkout of; busyTasks, of those it works in in a
+	// worktree, by label, the tasks.
 	busy      map[string]bool
+	busyMain  map[string]bool
 	busyTasks map[string]map[string]bool
+}
+
+// placeMode is where a run of conversation conv works in a folder of
+// mode: a chat's in the folder of worktrees itself (core.PlaceMain), any
+// other in the folder's mode.
+func placeMode(conv core.Conversation, mode string) string {
+	mode = cmp.Or(mode, core.FolderInPlace)
+	if conv.Kind == core.ConversationChat && mode == core.FolderWorktree {
+		return core.PlaceMain
+	}
+	return mode
 }
 
 // placeBusy says whether another run works where run would work on this
 // computer (W13): in place, a folder takes one run at a time; in a
 // worktree folder, one task does, any number of tasks side by side. A run
 // in place in a folder keeps any other there from it, whatever its mode.
-func (o offer) placeBusy(run core.Run) bool {
+//
+// A chat's run in the main checkout of a worktree folder holds the
+// folder's own lock, as a run in place does: it waits for another run
+// there, a chat's or one in place, and for nothing else; tasks go on in
+// their worktrees beside it.
+func (o offer) placeBusy(run core.Run, conv core.Conversation) bool {
 	label := o.folders[run.ProjectID]
-	if o.busy[label] {
+	if o.busy[label] || o.busyMain[label] && o.modes[run.ProjectID] != core.FolderWorktree {
 		return true
 	}
-	if o.modes[run.ProjectID] == core.FolderWorktree {
+	switch {
+	case placeMode(conv, o.modes[run.ProjectID]) == core.PlaceMain:
+		return o.busyMain[label]
+	case o.modes[run.ProjectID] == core.FolderWorktree:
 		return o.busyTasks[label][run.TaskID]
 	}
 	return len(o.busyTasks[label]) > 0
@@ -685,7 +706,7 @@ func (o offer) why(run core.Run, l look, st standing, now int64) string {
 		return core.WaitsAccountHeld
 	case o.open >= o.runner.Parallel:
 		return core.WaitsBusy
-	case o.placeBusy(run):
+	case o.placeBusy(run, l.conv):
 		return core.WaitsFolderBusy
 	// Last: offline is said only of a computer that would take the run as
 	// soon as it is online.
@@ -738,7 +759,7 @@ func (r runReads) readOffers(runners []core.Runner) ([]offer, error) {
 	out := make([]offer, len(runners))
 	for i, runner := range runners {
 		o := offer{runner: runner, online: RunnerOnline(runner.SeenAt, r.at), folders: map[string]string{}, modes: map[string]string{}, bases: map[string]string{},
-			accounts: map[string]core.Account{}, busy: map[string]bool{}, busyTasks: map[string]map[string]bool{}}
+			accounts: map[string]core.Account{}, busy: map[string]bool{}, busyMain: map[string]bool{}, busyTasks: map[string]map[string]bool{}}
 		if owner, stands := ownerOf[runner.OwnerID]; stands {
 			for _, f := range foldersOf[runner.ID] {
 				if mayWorkIn(owner, f.ProjectID) {
@@ -751,7 +772,12 @@ func (r runReads) readOffers(runners []core.Runner) ([]offer, error) {
 		}
 		for _, run := range openOf[runner.ID] {
 			o.open++
-			if core.ModeOf(run.Place) != core.FolderWorktree {
+			switch core.ModeOf(run.Place) {
+			case core.PlaceMain:
+				o.busyMain[run.FolderLabel] = true
+				continue
+			case core.FolderWorktree:
+			default:
 				o.busy[run.FolderLabel] = true
 				continue
 			}
@@ -860,7 +886,7 @@ func waitsFor(offers []offer, run core.Run, l look, st standing, asking bool, no
 		}
 		rank, best = r, WaitsFor{Reason: why, Computer: o.runner.Name}
 		if why == "" {
-			best.mode = cmp.Or(o.modes[run.ProjectID], core.FolderInPlace)
+			best.mode = placeMode(l.conv, o.modes[run.ProjectID])
 		}
 		if why == core.WaitsAccountHeld {
 			best.Until = o.accounts[l.agent.Program].HeldUntil

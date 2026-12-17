@@ -57,6 +57,14 @@ export interface Changes {
   "attachment.restore": {
     id: string;
   };
+  "chat.create": {
+    id?: string;
+    project: string;
+    agent: string;
+    message: string;
+    title?: string;
+    files?: AttachArgs[];
+  };
   "comment.create": {
     id?: string;
     task?: string;

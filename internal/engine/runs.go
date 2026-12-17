@@ -205,7 +205,11 @@ func (c *cx) conversation(agentID string, t core.Task) (core.Conversation, error
 		return conv, err
 	}
 	if !there {
-		conv = core.Conversation{ID: id.New(), WorkspaceID: c.ws, Kind: core.ConversationTask, TaskID: t.ID, AgentID: agentID, ProjectID: t.ProjectID,
+		kind := core.ConversationTask
+		if t.IsChat() {
+			kind = core.ConversationChat
+		}
+		conv = core.Conversation{ID: id.New(), WorkspaceID: c.ws, Kind: kind, TaskID: t.ID, AgentID: agentID, ProjectID: t.ProjectID,
 			SessionState: core.SessionNone, CreatedAt: c.at, UpdatedSeq: c.tx.Seq()}
 		return conv, c.tx.Insert(c.ctx, conv)
 	}

@@ -28,8 +28,8 @@ import (
 
 // claimPlace is how run, claimed by the computer of o, works in its
 // folder for task t (ClaimPlace).
-func (c *cx) claimPlace(run core.Run, o offer, t core.Task) (ClaimPlace, error) {
-	place := ClaimPlace{Mode: o.modes[run.ProjectID], Siblings: []Sibling{}}
+func (c *cx) claimPlace(run core.Run, o offer, t core.Task, conv core.Conversation) (ClaimPlace, error) {
+	place := ClaimPlace{Mode: placeMode(conv, o.modes[run.ProjectID]), Siblings: []Sibling{}}
 	if place.Mode != core.FolderWorktree {
 		return place, nil
 	}
@@ -80,8 +80,10 @@ func (c *cx) siblings(run core.Run, runnerID string) ([]Sibling, error) {
 	if len(ids) == 0 {
 		return []Sibling{}, nil
 	}
-	// Those of the project now: a task moved away is not a sibling.
-	tasks, err := store.ListIn[core.Task](c.ctx, c.tx, "id", sortedKeys(ids), store.Eq("project_id", run.ProjectID), store.Live)
+	// Those of the project now: a task moved away is not a sibling, nor
+	// is a chat.
+	tasks, err := store.ListIn[core.Task](c.ctx, c.tx, "id", sortedKeys(ids), store.Eq("project_id", run.ProjectID), store.Live,
+		store.Ne("kind", string(core.TaskChat)))
 	if err != nil {
 		return nil, err
 	}
@@ -161,12 +163,12 @@ type AcceptPlace struct {
 
 // check refuses a place that is wrong in itself.
 func (p AcceptPlace) check() error {
-	if !slices.Contains(core.FolderModes, p.Mode) {
-		return oneOf("place.mode", "folder mode", p.Mode, core.FolderModes)
+	if modes := append(slices.Clip(core.FolderModes), core.PlaceMain); !slices.Contains(modes, p.Mode) {
+		return oneOf("place.mode", "place", p.Mode, modes)
 	}
-	if p.Mode == core.FolderInPlace {
+	if p.Mode != core.FolderWorktree {
 		if p.Branch != "" || p.Base != "" || p.BaseCommit != "" || p.Path != "" {
-			return invalid("place", "a run in place works in the folder itself: give its mode alone")
+			return invalid("place", "a run in place, or a chat's in the main checkout, works in the folder itself: give its mode alone")
 		}
 		return nil
 	}

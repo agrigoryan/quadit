@@ -5714,7 +5714,7 @@ One boss or two?
    "id": "<run chat>",
    "machine_name": "Computer 7d1e",
    "place": {
-    "mode": "in_place"
+    "mode": "main"
    },
    "program": "claude",
    "project_id": "<project SVA>",
@@ -12453,7 +12453,7 @@ doc  doc <id #219>  Vault — Third shelf.
      "place": {
       "from": null,
       "to": {
-       "mode": "in_place"
+       "mode": "main"
       }
      },
      "program": {
@@ -12848,7 +12848,7 @@ doc  doc <id #219>  Vault — Third shelf.
 #290 <minute> @bea chat.created "SVA-7"
 #291 <minute> @bea comment SVA-7: Plan the second boss; split it up.  (id=<id #211>)
 #293 <minute> @bea run.created
-#294 <minute> @artist run.updated claimed_at: 0 -> 1700000000000; machine_name: none -> Computer 7d1e; place: none -> mode in_place; program: none -> claude; runner: none -> <id #214>; state: requested -> claimed
+#294 <minute> @artist run.updated claimed_at: 0 -> 1700000000000; machine_name: none -> Computer 7d1e; place: none -> mode main; program: none -> claude; runner: none -> <id #214>; state: requested -> claimed
 #295 <minute> @artist run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running
 #296 <minute> @artist task.created SVA-8 "Second boss: the arena" [Todo] @bea
 #298 <minute> @artist decision.opened SVA-7 "One boss or two?" [1) One  2) Two] asked @bea  (id=<decision chat>)
@@ -13025,7 +13025,7 @@ seq: 305
   "#290 <minute> @bea chat.created \"SVA-7\"",
   "#291 <minute> @bea comment SVA-7: Plan the second boss; split it up.  (id=<id #211>)",
   "#293 <minute> @bea run.created",
-  "#294 <minute> @artist run.updated claimed_at: 0 -> 1700000000000; machine_name: none -> Computer 7d1e; place: none -> mode in_place; program: none -> claude; runner: none -> <id #214>; state: requested -> claimed",
+  "#294 <minute> @artist run.updated claimed_at: 0 -> 1700000000000; machine_name: none -> Computer 7d1e; place: none -> mode main; program: none -> claude; runner: none -> <id #214>; state: requested -> claimed",
   "#295 <minute> @artist run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running",
   "#296 <minute> @artist task.created SVA-8 \"Second boss: the arena\" [Todo] @bea",
   "#298 <minute> @artist decision.opened SVA-7 \"One boss or two?\" [1) One  2) Two] asked @bea  (id=<decision chat>)",
@@ -14458,7 +14458,7 @@ seq: 305
   "#290 <minute> @bea chat.created \"SVA-7\"",
   "#291 <minute> @bea comment SVA-7: Plan the second boss; split it up.  (id=<id #211>)",
   "#293 <minute> @bea run.created",
-  "#294 <minute> @artist run.updated claimed_at: 0 -> 1700000000000; machine_name: none -> Computer 7d1e; place: none -> mode in_place; program: none -> claude; runner: none -> <id #214>; state: requested -> claimed",
+  "#294 <minute> @artist run.updated claimed_at: 0 -> 1700000000000; machine_name: none -> Computer 7d1e; place: none -> mode main; program: none -> claude; runner: none -> <id #214>; state: requested -> claimed",
   "#295 <minute> @artist run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running",
   "#296 <minute> @artist task.created SVA-8 \"Second boss: the arena\" [Todo] @bea",
   "#298 <minute> @artist decision.opened SVA-7 \"One boss or two?\" [1) One  2) Two] asked @bea  (id=<decision chat>)",
@@ -15415,7 +15415,7 @@ seq: 305
    "id": "<run chat>",
    "machine_name": "Computer 7d1e",
    "place": {
-    "mode": "in_place"
+    "mode": "main"
    },
    "program": "claude",
    "project_id": "<project SVA>",
@@ -16831,7 +16831,7 @@ seq: 305
    "id": "<run chat>",
    "machine_name": "Computer 7d1e",
    "place": {
-    "mode": "in_place"
+    "mode": "main"
    },
    "program": "claude",
    "project_id": "<project SVA>",
@@ -18199,7 +18199,7 @@ seq: 305
    "id": "<run chat>",
    "machine_name": "Computer 7d1e",
    "place": {
-    "mode": "in_place"
+    "mode": "main"
    },
    "program": "claude",
    "project_id": "<project SVA>",
@@ -19370,7 +19370,7 @@ holding  task=<task SVA-1>  resource=<resource gpu>  user=<@artist>  id=<claim g
    "id": "<run chat>",
    "machine_name": "Computer 7d1e",
    "place": {
-    "mode": "in_place"
+    "mode": "main"
    },
    "program": "claude",
    "project_id": "<project SVA>",
@@ -19454,7 +19454,7 @@ done  task=<task SVA-1>  id=<run done>
    "id": "<run chat>",
    "machine_name": "Computer 7d1e",
    "place": {
-    "mode": "in_place"
+    "mode": "main"
    },
    "program": "claude",
    "project_id": "<project SVA>",
@@ -25756,7 +25756,7 @@ the week's plan
    "folders": [
     {
      "label": "~/sva",
-     "mode": "in_place",
+     "mode": "worktree",
      "project_id": "<project SVA>",
      "project_key": "SVA"
     }
@@ -26513,7 +26513,7 @@ id: 293
 data: {"actor_id":"<@bea>","at":1700000000000,"change_id":"<id #442>","data":{"row":{"agent_id":"<@artist>","asked_by":"<@bea>","attempt":1,"by_agent":false,"cause_seq":292,"cause_type":"comment","changes":0,"conversation_id":"<id #213>","generation":0,"id":"<run chat>","project_id":"<project SVA>","reason":"","requested_at":1700000000000,"state":"requested","task_id":"<chat>","updated_seq":293}},"entity_id":"<run chat>","entity_type":"run","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"task","seq":293,"type":"run.created"}
 
 id: 294
-data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #443>","data":{"changes":{"claimed_at":{"from":0,"to":1700000000000},"machine_name":{"from":null,"to":"Computer 7d1e"},"place":{"from":null,"to":{"mode":"in_place"}},"program":{"from":null,"to":"claude"},"runner_id":{"from":null,"to":"<id #214>"},"state":{"from":"requested","to":"claimed"}},"id":"<run chat>"},"entity_id":"<run chat>","entity_type":"run","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"task","seq":294,"type":"run.updated"}
+data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #443>","data":{"changes":{"claimed_at":{"from":0,"to":1700000000000},"machine_name":{"from":null,"to":"Computer 7d1e"},"place":{"from":null,"to":{"mode":"main"}},"program":{"from":null,"to":"claude"},"runner_id":{"from":null,"to":"<id #214>"},"state":{"from":"requested","to":"claimed"}},"id":"<run chat>"},"entity_id":"<run chat>","entity_type":"run","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"task","seq":294,"type":"run.updated"}
 
 id: 295
 data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #444>","data":{"changes":{"accepted_at":{"from":0,"to":1700000000000},"state":{"from":"claimed","to":"running"}},"id":"<run chat>"},"entity_id":"<run chat>","entity_type":"run","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"task","seq":295,"type":"run.updated"}

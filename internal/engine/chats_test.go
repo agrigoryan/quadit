@@ -6,6 +6,7 @@ import (
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
+	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
@@ -138,5 +139,109 @@ func TestAChatIsRefusedWhatATaskTakes(t *testing.T) {
 		w.refused(engine.CodeInvalid, mia, "chat.create", M{"project": "SVA", "agent": idle, "message": "hi"})
 		w.refused(engine.CodeInvalid, mia, "chat.create", M{"project": "SVA", "agent": mia, "message": "hi"})
 		w.refused(engine.CodeInvalid, mia, "chat.create", M{"project": "SVA", "agent": alpha, "message": "  "})
+	})
+}
+
+// TestAChatWorksInTheMainCheckout: on a folder of worktrees a chat's run
+// works in the folder itself (place main: no branch, no worktree, no
+// siblings), holding the folder's own lock: a task's run goes on in its
+// worktree beside it, another chat's waits for it (folder_busy), and
+// nothing else does. The session is made in main and resumed there; on a
+// folder in place a chat's run works in place, as every run there does.
+// A chat is no task's sibling.
+func TestAChatWorksInTheMainCheckout(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.withClock()
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		mia := w.person("mia")
+		alpha := w.agent("alpha")
+		beta := w.agent("beta")
+		w.do(mia, "task.create", M{"project": "SVA", "title": "Port a level"})
+		r := w.computer(mia, "SVA")
+		w.set(r, map[string]any{"parallel": 4})
+		w.worktrees(r, "SVA")
+
+		first := w.chat(mia, alpha, "Plan the boss fight")
+		session := id.New()
+		c := w.claim(r)
+		if c.Task.Key != first || c.Place.Mode != core.PlaceMain || c.Place.Branch != "" || c.Place.Base != "" || len(c.Place.Siblings) != 0 {
+			t.Fatalf("a chat's claim on a worktree folder: %s, place %+v", seen(c), c.Place)
+		}
+		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(r, c), session, false, &engine.AcceptPlace{Mode: core.FolderWorktree, Branch: "quadit/x", Path: "~/w"}); err == nil {
+			t.Fatal("a chat's run accepted in a worktree")
+		}
+		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(r, c), session, false, &engine.AcceptPlace{Mode: core.PlaceMain, Path: "~/w"}); err == nil {
+			t.Fatal("a main place accepted with a path")
+		}
+		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(r, c), session, false, &engine.AcceptPlace{Mode: core.PlaceMain}); err != nil {
+			t.Fatal(err)
+		}
+		if run := w.run(c.Run.ID); core.ModeOf(run.Place) != core.PlaceMain || run.Place.Branch != "" {
+			t.Fatalf("the run's place: %+v", run.Place)
+		}
+		if trees := w.worktreesOf(first); len(trees) != 0 {
+			t.Fatalf("a chat's run made worktrees: %+v", trees)
+		}
+
+		// Beside it: a task's run in its worktree; not another chat's run.
+		w.do(mia, "task.update", M{"id": "SVA-1", "assignee": beta})
+		second := w.chat(mia, beta, "And the arena?")
+		task := w.claim(r)
+		if task.Task.Key != "SVA-1" || task.Place.Mode != core.FolderWorktree {
+			t.Fatalf("beside a chat's run: %s, %+v", seen(task), task.Place)
+		}
+		// The task's siblings name no chat.
+		for _, s := range task.Place.Siblings {
+			if s.Key == first || s.Key == second {
+				t.Fatalf("a chat is a sibling: %+v", task.Place.Siblings)
+			}
+		}
+		w.noClaim(r)
+		var waiting core.Run
+		for _, run := range w.runsOf(beta) {
+			if run.State == core.RunRequested {
+				waiting = run
+			}
+		}
+		waits, err := engine.RunsWaitFor(w.ctx(), w.db(), []core.Run{waiting}, w.e.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(waits) != 1 {
+			t.Fatalf("why the second chat waits: %+v", waits)
+		}
+		for _, why := range waits {
+			if why.Reason != core.WaitsFolderBusy {
+				t.Fatalf("the second chat waits for %+v, want folder_busy", why)
+			}
+		}
+		// The first chat's run ends: the second's takes the folder.
+		if err := w.e.EndRun(w.ctx(), w.ws.ID, report(r, c), engine.RunEnd{State: core.RunDone, Final: "Two phases."}); err != nil {
+			t.Fatal(err)
+		}
+		next := w.claim(r)
+		if next.Task.Key != second || next.Place.Mode != core.PlaceMain || next.Conversation.Resume {
+			t.Fatalf("after the first chat's run: %s, %+v", seen(next), next.Place)
+		}
+		w.finish(r, next, "The arena is round.")
+
+		// The first chat's next run resumes its session, made in main.
+		w.do(mia, "comment.create", M{"task": first, "body": "Three phases?"})
+		again := w.claim(r)
+		if again.Task.Key != first || !again.Conversation.Resume || again.Conversation.NativeSession != session {
+			t.Fatalf("the chat's next run: %s, resume %+v", seen(again), again.Conversation)
+		}
+		w.finish(r, again, "Three.")
+
+		// A folder in place: a chat's run works in place.
+		r2 := w.computer(mia, "SVA")
+		w.set(r, map[string]any{"paused": true})
+		w.do(mia, "comment.create", M{"task": first, "body": "On the other computer?"})
+		inPlace := w.claim(r2)
+		if inPlace.Place.Mode != core.FolderInPlace || inPlace.Conversation.Resume {
+			t.Fatalf("on a folder in place: %+v, resume %v", inPlace.Place, inPlace.Conversation.Resume)
+		}
 	})
 }

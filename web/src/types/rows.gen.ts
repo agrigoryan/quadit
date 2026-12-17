@@ -344,6 +344,18 @@ export interface File {
   preview_url?: string;
 }
 
+export interface Handoff {
+  id: string;
+  chat_id: string;
+  task_id: string;
+  run_id?: string;
+  how: string;
+  outcome?: string;
+  told_at?: number;
+  created_at: number;
+  updated_seq: number;
+}
+
 export interface Identity {
   id: string;
   user_id: string;
@@ -618,6 +630,7 @@ export interface Result {
   duplicate?: boolean;
   ref?: string;
   key?: string;
+  chat?: boolean;
   events?: Event[];
   warnings?: string[];
 }
@@ -833,6 +846,7 @@ export interface Status {
 
 export interface Task {
   id: string;
+  kind?: string;
   project_id: string;
   number: number;
   key: string;
@@ -1037,7 +1051,7 @@ export type EpicState = "planned" | "active" | "paused" | "done" | "canceled";
 /** What a computer starts for an agent: Member.program (core.Programs). */
 export type Program = "claude" | "codex";
 
-/** How a computer works in a folder: RunnerFolder.mode, RunPlace.mode (core.FolderModes). */
+/** How a computer works in a folder: RunnerFolder.mode (core.FolderModes); a run's RunPlace.mode is one of them, or main for a chat's run in a worktree folder. */
 export type FolderMode = "in_place" | "worktree";
 
 /** Why a computer keeps a worktree: Worktree.kept (core.KeptReasons). */

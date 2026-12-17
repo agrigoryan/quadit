@@ -95,9 +95,13 @@ const (
 	SessionLost = "lost" // the program could not find it any more
 )
 
-// ConversationTask is the one kind of conversation for now: an agent on a
-// task.
-const ConversationTask = "task"
+// Kinds of conversation: an agent on a task, or the agent of a chat. A
+// chat's runs work in its folder itself, its main checkout, also in a
+// folder of worktrees (PlaceMain).
+const (
+	ConversationTask = "task"
+	ConversationChat = "chat"
+)
 
 // TokenRun is the kind of a run's own token (APIToken.RunID): it acts as
 // the run's agent, held to the person the run is for, while the run is
@@ -111,7 +115,7 @@ const TokenRun = "run"
 type Conversation struct {
 	ID            string `json:"id" db:"id"`
 	WorkspaceID   string `json:"-" db:"workspace_id"`
-	Kind          string `json:"kind" db:"kind"` // ConversationTask
+	Kind          string `json:"kind" db:"kind"` // ConversationTask or ConversationChat
 	TaskID        string `json:"task_id" db:"task_id"`
 	AgentID       string `json:"agent_id" db:"agent_id"`
 	ProjectID     string `json:"project_id" db:"project_id"` // the task's, as of its latest run
@@ -221,7 +225,7 @@ type Run struct {
 // Base. Where the worktree is on the computer is its owner's business
 // (Worktree.Path).
 type RunPlace struct {
-	Mode   string `json:"mode"` // one of FolderModes
+	Mode   string `json:"mode"` // one of FolderModes, or PlaceMain for a chat's run in a worktree folder
 	Branch string `json:"branch,omitempty"`
 	Base   string `json:"base,omitempty"`
 }
