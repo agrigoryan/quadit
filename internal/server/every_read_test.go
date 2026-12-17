@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -94,6 +95,7 @@ func TestEveryReadAnswersEachCallerTheSame(t *testing.T) {
 			compareWithRecorded(t, who.name+".golden", rec.out.String())
 		}
 		rw.everyGetRouteWasCalled()
+		rw.aRunReadsNoChat()
 	})
 }
 
@@ -210,6 +212,7 @@ type richWorkspace struct {
 	callers []caller
 	artist  string // the token of the agent @artist, limited to SVA
 	ops     string // the token of the agent @ops
+	studio  string // the token of the owner's computer, with a folder for OPS
 
 	ids map[string]string // what the recording asks by: a name -> an id
 	// called notes each GET route that was asked, as its pattern.
@@ -645,12 +648,68 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 	// line and in its agent's inbox.
 	change(bea, "", "task.update", M{"id": rw.id("task handed off"), "status": "Done"})
 	rw.settle()
+	// A chat of the owner's with @ops about OPS, which Bea and the SVA
+	// token may not read: its run hands a task of SVA to @artist, a
+	// hand-off across projects, and asks the owner on the chat. Its title
+	// and words are markers the guard looks for (chatMarks). Then each
+	// chat's question is answered.
+	studio := s.readyComputer(t, owner, "5a0c3e8b1d7f2946", "OPS")
+	rw.studio = studio
+	opsChat := change(owner, "", "chat.create", M{"project": "OPS", "agent": "@ops", "title": "Nightshift zqopstitle",
+		"message": "Watch the zqopswords at night."})
+	made("chat OPS", opsChat)
+	rw.ids["chat OPS key"], _ = opsChat["key"].(string)
+	if c := s.claimRun(t, studio, 0); c != nil && c.Claim.Task.Key == rw.ids["chat OPS key"] {
+		runs := w + "/runner/runs/" + c.Claim.Run.ID
+		s.call(t, nil, studio, "POST", runs+"/accept", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "program_session": id.New()}, 200, nil)
+		as(c.Claim.Token, "task handed across", "task.create", M{"project": "SVA", "title": "Second boss: the night sky", "assignee": "@artist"})
+		as(c.Claim.Token, "decision chat OPS", "decision.open", M{"task": rw.id("chat OPS"), "question": "Night or day?", "ask": "@aram",
+			"options": []M{{"label": "Night"}, {"label": "Day"}}})
+		s.call(t, nil, studio, "POST", runs+"/end", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "state": "done",
+			"final": "The night sky is the artist's."}, 200, nil)
+	} else {
+		t.Fatal("the owner's computer did not claim the OPS chat's run")
+	}
+	change(bea, "", "decision.pick", M{"id": rw.id("decision chat"), "option": "Two"})
+	change(owner, "", "decision.pick", M{"id": rw.id("decision chat OPS"), "option": "Night"})
+	change(owner, "", "task.update", M{"id": rw.id("task handed across"), "status": "Done"})
+	rw.settle()
 
 	// The last event: one every caller may see, so a reader of the live
 	// stream knows where to stop.
 	do("label last", "label.create", M{"name": "last"})
 	rw.settle()
 	return rw
+}
+
+// aRunReadsNoChat asks every read with the token of a run of another
+// task than a chat, @artist's on SVA for the owner (on the owner's
+// computer, given a folder for SVA), and holds each answer
+// to the chat guard alone (it is not recorded): the run reads what both
+// its agent and its person may, so the OPS chat never shows, and the SVA
+// chat only where a chat may.
+func (rw *richWorkspace) aRunReadsNoChat() {
+	s, t := rw.s, rw.t
+	t.Helper()
+	music, _ := s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Second boss: the music", "assignee": "@artist"})["key"].(string)
+	s.call(t, nil, rw.studio, "PUT", w+"/runner", registration("5a0c3e8b1d7f2946"), 200, nil)
+	s.call(t, nil, rw.studio, "PUT", w+"/runner/folders/SVA", M{"label": "~/sva", "mode": "in_place"}, 200, nil)
+	token := ""
+	for range 4 {
+		c := s.claimRun(t, rw.studio, 0)
+		if c == nil {
+			t.Fatal("no run of @artist's on a task to read with")
+		}
+		if c.Claim.Task.Key == music {
+			token = c.Claim.Token
+			break
+		}
+	}
+	rec := &recording{rw: rw, who: caller{name: "run-token", token: token}}
+	for _, r := range rw.reads() {
+		_, _, raw := rec.get(r.path)
+		rw.aChatShowsOnlyAsAChat("run-token", r.route, r.path, raw)
+	}
 }
 
 // invited makes a member signed in on a browser of their own.
@@ -877,16 +936,36 @@ func (rw *richWorkspace) reads() []read {
 	return all
 }
 
-// chatShows are the reads that may name a chat, and why: none of them
-// shows it as a task. Every other read is held to never name one, by its
-// key or its id (aChatShowsOnlyAsAChat). The task routes name it only when
-// it is asked for by name: its own page.
-var chatShows = map[string]string{
-	"GET /api/v1/w/{ws}/events":    "the feed: a copy follows a chat's events as it does a task's",
-	"GET /api/v1/w/{ws}/bootstrap": "the starting copy: chats come in their own collection, and their runs and decisions name them",
-	"GET /api/v1/w/{ws}/inbox":     "an item on a chat (a message, a decision asked) opens the chat",
-	"GET /api/v1/w/{ws}/decisions": "a decision asked in a chat is a person's to answer, wherever decisions are listed",
-	"GET /api/v1/w/{ws}/chats":     "the chats' own list",
+// chatShows are the reads that may name a chat, why, and where in their
+// answer (chatPlace): none of them shows it as a task. Every other read is
+// held to never name one, by its key, its id or the words of its title and
+// first message (aChatShowsOnlyAsAChat). The task routes name it only when
+// it is asked for by name: its own page. An answer that is not JSON (a
+// text form, the live stream) is held to the route alone.
+var chatShows = map[string]chatPlaces{
+	"GET /api/v1/w/{ws}/events": {"the feed: a copy follows a chat's events as it does a task's", []string{"events[]", "events[].entity_id", "events[].scope_id",
+		"events[].data.key", "events[].data.row.id", "events[].data.row.key", "events[].data.row.title", "events[].data.row.body", "events[].data.row.task_id",
+		"events[].data.row.chat_id", "events[].data.row.subject_id", "events[].data.row.snippet"}},
+	"GET /api/v1/w/{ws}/events/stream": {"the live feed, as the feed", nil},
+	"GET /api/v1/w/{ws}/bootstrap": {"the starting copy: chats come in their own collection, and their runs, decisions, items, followers and hand-offs name them",
+		[]string{"chats[].id", "chats[].key", "chats[].title", "runs[].task_id", "decisions[].task_id", "handoffs[].chat_id", "notifications[].task_id",
+			"notifications[].title", "notifications[].snippet", "watchers[].subject_id"}},
+	"GET /api/v1/w/{ws}/inbox":     {"an item on a chat (a message, a decision asked) opens the chat", []string{"inbox[].task", "inbox[].title", "inbox[].snippet"}},
+	"GET /api/v1/w/{ws}/decisions": {"a decision asked in a chat is a person's to answer, wherever decisions are listed", []string{"decisions[].task", "decisions[].task_id"}},
+	"GET /api/v1/w/{ws}/chats":     {"the chats' own list", []string{"chats[].id", "chats[].key", "chats[].title"}},
+	"export data/chats.json":       {"the export keeps the chats apart", nil},
+	"export data/handoffs.json":    {"and their hand-offs", nil},
+	"export data/comments.json":    {"a chat's messages are comments, each of its task", nil},
+	"export data/decisions.json":   {"a chat's questions are decisions, each of its task", nil},
+	"export data/events.json":      {"the whole feed", nil},
+}
+
+// chatPlaces is why a read may name a chat, and the places in its JSON
+// answer where it may (a path, "[]" for any item of a list; one ending in
+// "." takes what is under it); nil: anywhere.
+type chatPlaces struct {
+	why string
+	at  []string
 }
 
 // chatLists are the lists of /list/{collection} that may name a chat, and why.
@@ -898,22 +977,99 @@ var chatLists = map[string]string{
 var chatOwn = map[string]bool{"GET /api/v1/w/{ws}/tasks/{ref}": true, "GET /api/v1/w/{ws}/tasks/{ref}/runs": true,
 	"GET /api/v1/w/{ws}/tasks/{ref}/run-outlook": true, "GET /api/v1/w/{ws}/tasks/{ref}/context": true}
 
-// aChatShowsOnlyAsAChat fails a read that names the chat (its key or its
-// id) where it may not (chatShows, chatOwn): a chat never shows as a task.
+// readsOPS are the callers who may read OPS, where the owner's chat is:
+// the one-project callers, and a run's token on SVA, may not.
+var readsOPS = map[string]bool{"admin": true, "member-read-only": true}
+
+// chatMark is what names a chat in an answer: its key, its id, and words
+// of its title and first message; ops says it is the OPS chat.
+type chatMark struct {
+	key, id string
+	words   []string
+	ops     bool
+}
+
+// chatMarks are the workspace's two chats.
+func (rw *richWorkspace) chatMarks() []chatMark {
+	return []chatMark{
+		{key: rw.ids["chat key"], id: rw.ids["chat"], words: []string{"split it up"}},
+		{key: rw.ids["chat OPS key"], id: rw.ids["chat OPS"], words: []string{"zqopstitle", "zqopswords"}, ops: true},
+	}
+}
+
+// pattern matches what names the chat.
+func (m chatMark) pattern() *regexp.Regexp {
+	alts := []string{`\b` + regexp.QuoteMeta(m.key) + `\b`, regexp.QuoteMeta(m.id)}
+	for _, w := range m.words {
+		alts = append(alts, regexp.QuoteMeta(w))
+	}
+	return regexp.MustCompile(strings.Join(alts, "|"))
+}
+
+// aChatShowsOnlyAsAChat fails a read that names a chat where it may not:
+// one of a project the caller may not read, anywhere; another outside the
+// reads and places that may name it (chatShows, chatOwn, chatLists).
 func (rw *richWorkspace) aChatShowsOnlyAsAChat(who, route, path string, raw []byte) {
 	rw.t.Helper()
-	key, chatID := rw.ids["chat key"], rw.ids["chat"]
-	named := regexp.MustCompile(`\b` + regexp.QuoteMeta(key) + `\b|` + chatID)
-	if !named.Match(raw) {
-		return
+	for _, m := range rw.chatMarks() {
+		named := m.pattern()
+		if !named.Match(raw) {
+			continue
+		}
+		if m.ops && !readsOPS[who] {
+			rw.t.Errorf("as %s, %s names the chat %s of a project it may not read: %s", who, rw.n.text(path), m.key, named.Find(raw))
+			continue
+		}
+		if chatOwn[route] && (strings.Contains(path, "/tasks/"+m.key) || strings.Contains(path, "/tasks/"+m.id)) {
+			continue
+		}
+		if list, _, _ := strings.Cut(strings.TrimPrefix(path, w), "?"); route == "GET /api/v1/w/{ws}/list/{collection}" && chatLists[list] != "" {
+			continue
+		}
+		places, ok := chatShows[route]
+		if !ok {
+			rw.t.Errorf("as %s, %s names the chat %s: a chat never shows as a task (add a reason to chatShows only if it is not one)", who, rw.n.text(path), m.key)
+			continue
+		}
+		for _, at := range chatPlacesIn(raw, named) {
+			if places.at != nil && !slices.ContainsFunc(places.at, func(p string) bool { return at == p || strings.HasSuffix(p, ".") && strings.HasPrefix(at, p) }) {
+				rw.t.Errorf("as %s, %s names the chat %s at %s, where a chat may not stand (chatShows)", who, rw.n.text(path), m.key, at)
+			}
+		}
 	}
-	if chatShows[route] != "" || chatOwn[route] && (strings.Contains(path, "/tasks/"+key) || strings.Contains(path, "/tasks/"+chatID)) {
-		return
+}
+
+// chatPlacesIn are the places in raw, a JSON answer, whose words, or whose
+// name, named matches, as paths ("[]" for an item of a list); none when
+// raw is not JSON.
+func chatPlacesIn(raw []byte, named *regexp.Regexp) []string {
+	var v any
+	if json.Unmarshal(raw, &v) != nil {
+		return nil
 	}
-	if list, _, _ := strings.Cut(strings.TrimPrefix(path, w), "?"); route == "GET /api/v1/w/{ws}/list/{collection}" && chatLists[list] != "" {
-		return
+	var out []string
+	var walk func(v any, at string)
+	walk = func(v any, at string) {
+		switch v := v.(type) {
+		case map[string]any:
+			for k, e := range v {
+				if named.MatchString(k) {
+					out = append(out, at+"{key}")
+				}
+				walk(e, strings.TrimPrefix(at+"."+k, "."))
+			}
+		case []any:
+			for _, e := range v {
+				walk(e, at+"[]")
+			}
+		case string:
+			if named.MatchString(v) {
+				out = append(out, at)
+			}
+		}
 	}
-	rw.t.Errorf("as %s, %s names the chat %s: a chat never shows as a task (add a reason to chatShows only if it is not one)", who, rw.n.text(path), key)
+	walk(v, "")
+	return out
 }
 
 // notRecorded are the GET routes the recording does not ask, and why.
@@ -1079,6 +1235,7 @@ func (rec *recording) stream() {
 		}
 		done = done || line == stop
 	}
+	rw.aChatShowsOnlyAsAChat(rec.who.name, "GET /api/v1/w/{ws}/events/stream", w+"/events/stream", []byte(got.String()))
 	rec.write(w+"/events/stream?after=0 (up to the last label made)", resp.StatusCode, rw.n.stream(got.String()))
 }
 
@@ -1110,6 +1267,7 @@ func (rec *recording) export() {
 		}
 		body, _ := io.ReadAll(rd)
 		rd.Close()
+		rw.aChatShowsOnlyAsAChat(rec.who.name, "export "+f.Name, w+"/export: "+f.Name, body)
 		rec.write(w+"/export: "+f.Name, status, rw.n.body(body))
 	}
 }

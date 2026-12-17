@@ -164,7 +164,7 @@ func (who *viewer) decisionsInProjects(ctx context.Context, decisions []core.Dec
 	for _, decision := range decisions {
 		taskIDs = append(taskIDs, decision.TaskID)
 	}
-	tasks, err := who.db.Tasks(ctx, store.TaskFilter{IDs: taskIDs, Archived: true, Limit: maxTasksByID})
+	tasks, err := store.ListIn[core.Task](ctx, who.db, "id", taskIDs, store.Live)
 	if err != nil {
 		return nil, err
 	}

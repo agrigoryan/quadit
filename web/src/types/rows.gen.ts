@@ -351,6 +351,7 @@ export interface Handoff {
   run_id?: string;
   how: string;
   outcome?: string;
+  told?: string[];
   told_at?: number;
   created_at: number;
   updated_seq: number;

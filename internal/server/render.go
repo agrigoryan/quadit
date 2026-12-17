@@ -125,6 +125,10 @@ func (who *viewer) taskViews(ctx context.Context, tasks []core.Task) ([]taskView
 			WaitingOn: waitsOn(names, t), WaitingOnNote: t.WaitingOnNote, Labels: names.labelNames(t.LabelIDs),
 			Epic: names.epics[t.EpicID].Name, Milestone: names.milestones[t.MilestoneID], HandoffLimit: t.HandoffLimit, Cycle: names.cycles[t.CycleID].Number, Parent: parentKey[t.ParentID], DueOn: t.DueOn,
 			Estimate: t.Estimate, Seq: t.ActivitySeq, UpdatedSeq: t.UpdatedSeq, Trashed: t.DeletedAt != 0, Archived: t.ArchivedAt != 0}
+		if t.IsChat() {
+			// A chat's status is never shown: it has none of its own.
+			v.Status, v.Category = "", ""
+		}
 		if t.Priority > 0 && t.Priority < len(priorityNames) {
 			v.Priority = priorityNames[t.Priority]
 		}
@@ -262,6 +266,7 @@ type decisionView struct {
 	ID        string `json:"id"`
 	Task      string `json:"task,omitempty"`
 	TaskID    string `json:"task_id,omitempty"`
+	Chat      bool   `json:"chat,omitempty"` // asked on a chat
 	DeletedAt int64  `json:"deleted_at,omitempty"`
 	Kind      string `json:"kind"`
 	Question  string `json:"question"`
@@ -473,7 +478,11 @@ func (d taskDetail) text() string {
 	var b strings.Builder
 	t := d.Task
 	fmt.Fprintf(&b, "%s  %s\n", t.Key, t.Title)
-	fmt.Fprintf(&b, "status: %s", t.Status)
+	if t.Kind == core.TaskChat {
+		fmt.Fprintf(&b, "chat with %s", t.Assignee)
+	} else {
+		fmt.Fprintf(&b, "status: %s", t.Status)
+	}
 	if t.Archived {
 		b.WriteString(" (archived)")
 	}
@@ -483,7 +492,7 @@ func (d taskDetail) text() string {
 	if t.Priority != "" {
 		b.WriteString("   priority: " + t.Priority)
 	}
-	if t.Assignee != "" {
+	if t.Assignee != "" && t.Kind != core.TaskChat {
 		b.WriteString("   assignee: " + t.Assignee)
 	}
 	if t.WaitingOn != "" {
@@ -880,7 +889,12 @@ func outcomeLine(o core.HandoffOutcome, names *nameLookup) string {
 		}
 		return o.Task + " waits on a person"
 	case core.OutcomeFailed:
-		return o.Task + ": two runs in a row did not finish (" + o.Reason + ")"
+		return o.Task + ": two runs in a row failed (" + o.Reason + ")"
+	case core.OutcomeLeftOpen:
+		if o.Result {
+			return o.Task + " has a result and is still open: a run" + by + " ended"
+		}
+		return o.Task + " is still open: a run" + by + " ended"
 	}
 	return o.Task + ": " + o.Outcome
 }

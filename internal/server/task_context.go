@@ -187,7 +187,7 @@ func (pack *contextPack) recentDecisions() error {
 		if err != nil {
 			return err
 		}
-		if !there {
+		if !there || asker.IsChat() { // a chat's questions are the chat's, not the project's work
 			continue
 		}
 		if asker.ProjectID == t.ProjectID {
@@ -237,6 +237,8 @@ type namedRef struct {
 	// task's key, when the mention is in a task or one of its comments.
 	Title string `json:"title,omitempty"`
 	Key   string `json:"key,omitempty"`
+	// Chat says the task the mention is in is a chat.
+	Chat bool `json:"chat,omitempty"`
 }
 
 // seenMentioned keeps, of mentions, those whose mentioned end the viewer
@@ -295,7 +297,7 @@ func (who *viewer) namedRefs(ctx context.Context, refs []core.Ref) ([]namedRef, 
 			if !who.canProject(t.ProjectID) {
 				continue
 			}
-			named.Title, named.Key = t.Title, t.Key
+			named.Title, named.Key, named.Chat = t.Title, t.Key, t.IsChat()
 		case "epic":
 			var e core.Epic
 			there, err := store.Find(ctx, who.db, &e, store.Eq("id", ref.FromScopeID), store.Live)

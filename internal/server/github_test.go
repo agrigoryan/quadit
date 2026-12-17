@@ -234,3 +234,51 @@ func TestAGitHubPollReadsBackToItsCursor(t *testing.T) {
 		t.Fatalf("the cursor is at %s, want the oldest read, %s", state.Since, want)
 	}
 }
+
+// TestGitHubLinksNoChat: a pull request that names a chat's key links
+// nothing to it and says nothing of it back: a chat is no task, and its
+// words stay in it.
+func TestGitHubLinksNoChat(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
+		chat, _ := s.change(t, s.owner, "", "chat.create", M{"project": "SVA", "agent": "@artist", "message": "A secret plan"})["key"].(string)
+		var mu sync.Mutex
+		var comments []string
+		gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/issues") && r.Method == http.MethodGet:
+				json.NewEncoder(w).Encode([]M{})
+			case strings.HasSuffix(r.URL.Path, "/pulls"):
+				json.NewEncoder(w).Encode([]M{{"number": 8, "title": "Per " + chat, "body": "", "state": "open", "draft": false,
+					"html_url": "https://github.example/acme/game/pull/8", "updated_at": "2026-11-14T10:00:00Z", "merged_at": nil,
+					"head": M{"ref": strings.ToLower(chat) + "-plan", "sha": "abc123"}, "user": M{"login": "coder"}}})
+			case strings.HasSuffix(r.URL.Path, "/check-runs"):
+				json.NewEncoder(w).Encode(M{"check_runs": []M{}})
+			case strings.HasSuffix(r.URL.Path, "/comments") && r.Method == http.MethodPost:
+				var b struct{ Body string }
+				json.NewDecoder(r.Body).Decode(&b)
+				comments = append(comments, b.Body)
+				w.WriteHeader(http.StatusCreated)
+				w.Write([]byte("{}"))
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		t.Cleanup(gh.Close)
+		in := s.change(t, s.owner, "", "integration.create", M{"kind": "github", "secret": "ghp_secret",
+			"config": M{"repo": "acme/game", "api_url": gh.URL, "on_open": "started", "comment_back": true}})["ref"].(string)
+		s.call(t, s.owner, "", "POST", w+"/integrations/"+in+"/sync", nil, 200, nil)
+		var d struct{ Links []struct{ Kind string } }
+		s.call(t, s.owner, "", "GET", w+"/tasks/"+chat, nil, 200, &d)
+		mu.Lock()
+		defer mu.Unlock()
+		if len(d.Links) != 0 || len(comments) != 0 {
+			t.Fatalf("a pull request naming a chat: links %+v, comments %v", d.Links, comments)
+		}
+	})
+}

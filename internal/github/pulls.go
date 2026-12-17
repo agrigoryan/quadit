@@ -183,10 +183,11 @@ func (g *pass) checksOf(ctx context.Context, pr ghPull, state string) string {
 }
 
 // linkPull puts the pull request on the task with this key, as a link that
-// says how it and its checks stand. A key with no task is passed over.
+// says how it and its checks stand. A key with no task is passed over, as
+// is a chat's: a chat is no task to link, and its words stay in it.
 func (g *pass) linkPull(ctx context.Context, pr ghPull, key, state, checks string) error {
 	var t core.Task
-	if there, err := store.Find(ctx, g.db, &t, store.Eq("key", key), store.Live); err != nil || !there {
+	if there, err := store.Find(ctx, g.db, &t, store.Eq("key", key), store.Live); err != nil || !there || t.IsChat() {
 		return err
 	}
 	num := fmt.Sprint(pr.Number)

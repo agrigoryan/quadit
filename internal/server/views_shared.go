@@ -139,20 +139,21 @@ func (who *viewer) decisionViewsOf(ctx context.Context, decisions []core.Decisio
 		}
 	}
 
-	keys := map[string]string{} // task key by task id
-	tasks, err := who.db.Tasks(ctx, store.TaskFilter{IDs: taskIDs, Archived: true, Limit: maxTasksByID})
+	keys := map[string]string{} // task key by task id, a chat's among them
+	chats := map[string]bool{}
+	tasks, err := store.ListIn[core.Task](ctx, who.db, "id", taskIDs, store.Live)
 	if err != nil {
 		return nil, err
 	}
 	for _, t := range tasks {
-		keys[t.ID] = t.Key
+		keys[t.ID], chats[t.ID] = t.Key, t.IsChat()
 	}
 
 	ordinal := map[string]int{}
 	out := make([]decisionView, len(decisions))
 	for i, d := range decisions {
 		ordinal[d.TaskID]++
-		v := decisionView{N: ordinal[d.TaskID], ID: d.ID, Task: keys[d.TaskID], TaskID: d.TaskID, DeletedAt: d.DeletedAt, Kind: d.Kind, Question: d.Question, Details: d.Details, Action: d.Action,
+		v := decisionView{N: ordinal[d.TaskID], ID: d.ID, Task: keys[d.TaskID], TaskID: d.TaskID, Chat: chats[d.TaskID], DeletedAt: d.DeletedAt, Kind: d.Kind, Question: d.Question, Details: d.Details, Action: d.Action,
 			State: d.State, By: names.handle(d.CreatedBy), Asked: names.handle(d.AskedID), Recommendation: d.Recommendation, Outcome: d.Outcome,
 			Note: d.OutcomeNote, DecidedBy: names.handle(d.DecidedBy), DecidedAt: formatTime(d.DecidedAt), UnclearNote: d.UnclearNote, AskedAt: formatTime(d.CreatedAt),
 			Attachments: files[d.ID]}
