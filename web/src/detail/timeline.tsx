@@ -4,7 +4,7 @@
 // at the bottom it follows new activity; scrolled up, a pill says there is
 // some. Runs' states and new messages are told to screen readers.
 
-import { memo, useMemo, useRef } from "react";
+import { memo, useMemo } from "react";
 import { ArrowDown } from "lucide-react";
 import { useCan } from "@/data/access";
 import { useNow } from "@/data/live";
@@ -19,12 +19,13 @@ import { CommentCard, When } from "@/detail/comment-card";
 import { Composer } from "@/detail/composer";
 import { nameOf } from "@/detail/data";
 import { Section } from "@/detail/section";
-import { useTimelineAnnouncement } from "@/detail/timeline-announce";
+import { useTimelineNews } from "@/detail/timeline-announce";
 import { buildTimeline, commentHistory, type LineItem } from "@/detail/timeline-model";
 import { useStoredRows } from "@/detail/timeline-known";
 import { useFollowBottom } from "@/detail/transcript/follow";
 import { RunBlock } from "@/detail/transcript/run-block";
 import { ShowsMenu } from "@/detail/transcript/shows-menu";
+import { useTranscriptShows } from "@/detail/transcript/shows";
 import { useAnswerKey } from "@/decisions/answer-key";
 import { useTaskDecisions } from "@/decisions/data";
 import { DecisionBlock } from "@/decisions/decision-block";
@@ -120,69 +121,73 @@ export function Timeline({ task, loading, waiting }: Props) {
   const open = useOpenDecisions()[task.id];
   const asked = useMemo(() => awaited(runs, open), [runs, open]);
   const answers = useAnswerKey(task.id, decisions);
-  const list = useRef<HTMLOListElement>(null);
-  const follow = useFollowBottom(list, items.length);
-  const said = useTimelineAnnouncement(items);
+  const ready = !loading;
+  const { said, news } = useTimelineNews(items, ready);
+  const runIds = useMemo(() => runs.map((run) => run.id), [runs]);
+  const { attach, behind, toBottom } = useFollowBottom(ready, news, runIds, useTranscriptShows());
 
   return (
     <Section title={t("timeline.title")} action={<ShowsMenu />} className="pb-6">
-      {loading && !waiting && items.length === 0 ? (
-        <Loading />
-      ) : (
-        <ol ref={list} className="mt-1 flex flex-col gap-2.5">
-          {items.map((item) => {
-            switch (item.kind) {
-              case "line":
-                return (
-                  <Line
-                    key={item.id}
-                    actorId={item.actorId}
-                    at={item.at}
-                    text={lineText(item)}
-                    note={item.note}
-                    quiet={item.quiet}
-                  />
-                );
-              case "comment":
-                return (
-                  <li key={item.id}>
-                    <CommentCard
-                      on={on}
-                      readOnly={readOnly}
-                      comment={item.comment}
-                      replies={item.replies}
-                      files={files}
-                      history={history}
+      {/* There from the first paint, list or not: following hangs on it (follow.ts). */}
+      <div ref={attach}>
+        {loading && !waiting && items.length === 0 ? (
+          <Loading />
+        ) : (
+          <ol className="mt-1 flex flex-col gap-2.5">
+            {items.map((item) => {
+              switch (item.kind) {
+                case "line":
+                  return (
+                    <Line
+                      key={item.id}
+                      actorId={item.actorId}
+                      at={item.at}
+                      text={lineText(item)}
+                      note={item.note}
+                      quiet={item.quiet}
                     />
-                  </li>
-                );
-              case "run":
-                return (
-                  <li key={item.id} data-run={item.run.id}>
-                    <RunBlock
-                      run={transcriptRun(item.run)}
-                      reply={item.reply}
-                      newSession={item.newSession}
-                      question={asked.get(item.run.id)}
-                      waits={waits[item.run.id]}
-                      now={now}
-                      on={on}
-                      readOnly={readOnly}
-                      files={files}
-                      history={history}
-                    />
-                  </li>
-                );
-              case "question":
-                return (
-                  <li key={item.id} className="py-1">
-                    <DecisionBlock decision={item.decision} answerKey={item.decision.id === answers} />
-                  </li>
-                );
-            }
-          })}
-        </ol>
-      )}
+                  );
+                case "comment":
+                  return (
+                    <li key={item.id}>
+                      <CommentCard
+                        on={on}
+                        readOnly={readOnly}
+                        comment={item.comment}
+                        replies={item.replies}
+                        files={files}
+                        history={history}
+                      />
+                    </li>
+                  );
+                case "run":
+                  return (
+                    <li key={item.id} data-run={item.run.id}>
+                      <RunBlock
+                        run={transcriptRun(item.run)}
+                        reply={item.reply}
+                        newSession={item.newSession}
+                        question={asked.get(item.run.id)}
+                        waits={waits[item.run.id]}
+                        now={now}
+                        on={on}
+                        readOnly={readOnly}
+                        files={files}
+                        history={history}
+                      />
+                    </li>
+                  );
+                case "question":
+                  return (
+                    <li key={item.id} className="py-1">
+                      <DecisionBlock decision={item.decision} answerKey={item.decision.id === answers} />
+                    </li>
+                  );
+              }
+            })}
+          </ol>
+        )}
+      </div>
       {waiting && (
         <output className="mt-3 block px-3 text-center text-sm text-ink-2">{t("timeline.noConnection")}</output>
       )}
@@ -194,11 +199,11 @@ export function Timeline({ task, loading, waiting }: Props) {
           <Composer task={task} />
         </div>
       )}
-      {follow.behind && (
+      {behind && (
         <div className="pointer-events-none sticky bottom-3 z-10 flex h-0 justify-center">
           <button
             type="button"
-            onClick={follow.toBottom}
+            onClick={toBottom}
             className="pointer-events-auto flex h-7 -translate-y-full items-center gap-1.5 rounded-full bg-accent px-3 text-xs font-medium text-accent-ink shadow-pop hover:bg-accent-hover max-md:h-9"
           >
             <ArrowDown className="size-3.5" aria-hidden />

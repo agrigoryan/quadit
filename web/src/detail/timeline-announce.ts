@@ -1,7 +1,10 @@
-// What a screen reader is told, politely, as a task's timeline changes: a
-// run's state that changed, and a message someone else wrote. The stream of
-// an agent's work rows is not told, nor anything that was there when the
-// page opened.
+// What changed in a task's timeline that is worth telling: a run's state
+// that changed, a run that appeared, and a message someone else wrote
+// (replies in threads and runs' replies among them). It is told politely to
+// screen readers, and counted for following the bottom
+// (detail/transcript/follow.ts). Nothing that was there once the page's
+// contents arrived is either: not what the page opened on, nor the history
+// read after it, nor the reader's own messages, nor what was taken away.
 
 import { useState } from "react";
 import { useLookup, useMe } from "@/data/selectors";
@@ -33,23 +36,33 @@ function seenIn(items: TimelineItem[]): Seen {
   return { items, runs, messages };
 }
 
-/** The sentence for the live region: what changed since the timeline was last drawn, "" when nothing worth telling. */
-export function useTimelineAnnouncement(items: TimelineItem[]): string {
+/** Said the same twice in a row, a live region is not read again: the second time ends in a space no one sees. */
+const AGAIN = " ";
+
+interface News {
+  /** The sentence for the live region. */
+  said: string;
+  /** Goes up with each change worth following: a run, its state, someone else's message. */
+  news: number;
+}
+
+/** What changed since the timeline was last drawn. `ready`: the page's contents have arrived; before that, nothing is news. */
+export function useTimelineNews(items: TimelineItem[], ready: boolean): News {
   const me = useMe();
   const members = useLookup("members");
-  const [seen, setSeen] = useState<Seen>(() => seenIn(items));
-  const [said, setSaid] = useState("");
-  if (seen.items !== items) {
-    const now = seenIn(items);
-    setSeen(now);
-    // The timeline's first contents are what the page opened on.
-    if (seen.items.length > 0) {
+  const [seen, setSeen] = useState<Seen & { ready: boolean }>(() => ({ ...seenIn(items), ready }));
+  const [told, setTold] = useState<News>({ said: "", news: 0 });
+  if (seen.items !== items || seen.ready !== ready) {
+    setSeen({ ...seenIn(items), ready });
+    if (seen.ready && ready) {
       const parts: string[] = [];
+      let changed = false;
       for (const item of items) {
         if (item.kind !== "run") continue;
         const { run } = item;
         const before = seen.runs.get(run.id);
         if (before === run.state) continue;
+        changed = true;
         const agent = members[run.agent_id];
         parts.push(
           t("transcript.say.run", {
@@ -62,13 +75,19 @@ export function useTimelineAnnouncement(items: TimelineItem[]): string {
         const threads = item.kind === "comment" ? [item] : item.kind === "run" && item.reply ? [item.reply] : [];
         for (const { comment, replies } of threads)
           for (const message of [comment, ...replies])
-            if (!seen.messages.has(message.id) && message.author_id !== me.user_id)
+            if (!seen.messages.has(message.id) && message.author_id !== me.user_id) {
+              changed = true;
               parts.push(
                 t("transcript.say.message", { name: members[message.author_id]?.name ?? t("common.someone") }),
               );
+            }
       }
-      if (parts.length) setSaid(joinPhrases(parts));
+      if (changed) {
+        const said = joinPhrases(parts);
+        const again = said === told.said.replace(AGAIN, "") && !told.said.endsWith(AGAIN);
+        setTold({ said: again ? said + AGAIN : said, news: told.news + 1 });
+      }
     }
   }
-  return said;
+  return told;
 }

@@ -112,18 +112,23 @@ function load(more: { comments?: Comment[]; runs?: Run[]; decisions?: Decision[]
 const scroll = { height: 2000, client: 500, top: 0 };
 let scrolledTo: number | undefined;
 
-function show() {
-  render(
+function view(loading: boolean) {
+  return (
     <MemoryRouter>
       <WithQuery>
         <TooltipProvider>
           <div data-task-scroll data-testid="scroll">
-            <Timeline task={task} loading={false} />
+            <Timeline task={task} loading={loading} />
           </div>
         </TooltipProvider>
       </WithQuery>
-    </MemoryRouter>,
+    </MemoryRouter>
   );
+}
+
+/** The timeline, the task's contents still loading when asked; `loaded()` says they arrived. */
+function show(loading = false) {
+  const rendered = render(view(loading));
   const scroller = screen.getByTestId("scroll");
   Object.defineProperty(scroller, "scrollHeight", { get: () => scroll.height });
   Object.defineProperty(scroller, "clientHeight", { get: () => scroll.client });
@@ -134,7 +139,7 @@ function show() {
     },
   });
   scroller.scrollTo = ((options: ScrollToOptions) => void (scrolledTo = options.top)) as typeof scroller.scrollTo;
-  return scroller;
+  return Object.assign(scroller, { loaded: () => rendered.rerender(view(false)) });
 }
 
 const scrollTo = (scroller: HTMLElement, top: number) => {
@@ -252,10 +257,101 @@ describe("following the bottom", () => {
     scrollTo(scroller, 1500);
     expect(screen.queryByRole("button", { name: "New activity" })).toBeNull();
   });
+
+  it("follows from a cold load: contents that arrive are not activity, what comes after is", () => {
+    // Nothing of the task yet: a spinner, no list.
+    load();
+    const scroller = show(true);
+    act(() => mergeRows("comments", [comment("c1", 10)]));
+    scroller.loaded();
+    expect(screen.queryByRole("button", { name: "New activity" })).toBeNull();
+    scrollTo(scroller, 200);
+    act(() => mergeRows("comments", [comment("c2", 20, { author_id: "u2" })]));
+    expect(screen.getByRole("button", { name: "New activity" })).toBeInTheDocument();
+    scrollTo(scroller, 1500);
+    scroll.height = 2400;
+    act(() => mergeRows("comments", [comment("c3", 21, { author_id: "u2" })]));
+    expect(scroll.top).toBe(2400);
+  });
+
+  it("does not offer my own message, nor history read while the page loads; a reply in a thread is news", () => {
+    load({ comments: [comment("c1", 10)] }, [ev(10, "comment.created", { entity_id: "c1" })]);
+    const scroller = show(true);
+    act(() => mergeRows("comments", [comment("old", 5, { author_id: "u2" })]));
+    scroller.loaded();
+    scrollTo(scroller, 200);
+    act(() => mergeRows("comments", [comment("mine", 20)]));
+    expect(screen.queryByRole("button", { name: "New activity" })).toBeNull();
+    act(() => mergeRows("comments", [comment("answer", 21, { author_id: "u2", parent_id: "c1" })]));
+    expect(screen.getByRole("button", { name: "New activity" })).toBeInTheDocument();
+  });
+
+  it("offers nothing for work the setting does not show, nor for another task's agent", async () => {
+    const server = fakeTranscripts();
+    setTranscriptShows("messages");
+    load({ runs: [run({ state: "running", ended_at: undefined, accepted_at: 10_600 })] });
+    const scroller = show();
+    scrollTo(scroller, 100);
+    await waitFor(() => expect(server.streams).toHaveLength(1));
+    act(() =>
+      server.streams[0]?.send(
+        "items",
+        page([{ ordinal: 1, rev: 1, kind: "tool", tool: "Bash", title: "ls", state: "ok" }], { ended: false }),
+      ),
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByRole("button", { name: "New activity" })).toBeNull();
+  });
+
+  it("holds still while the reader holds the pointer or a selection, and after opening a row until back at the bottom", () => {
+    load({ comments: [comment("c1", 10)] }, [ev(10, "comment.created", { entity_id: "c1" })]);
+    const scroller = show();
+    scrollTo(scroller, 1500);
+    const words = screen.getByText("Comment c1");
+
+    fireEvent.pointerDown(words);
+    scroll.height = 2400;
+    act(() => mergeRows("comments", [comment("c2", 20, { author_id: "u2" })]));
+    expect(scroll.top).toBe(1500);
+    fireEvent.pointerUp(window);
+
+    const selection = document.getSelection();
+    selection?.selectAllChildren(words);
+    scroll.height = 2800;
+    act(() => mergeRows("comments", [comment("c3", 21, { author_id: "u2" })]));
+    expect(scroll.top).toBe(1500);
+    selection?.removeAllRanges();
+
+    scrollTo(scroller, 2300);
+    const opener = document.createElement("button");
+    opener.setAttribute("aria-expanded", "false");
+    words.append(opener);
+    fireEvent.click(opener);
+    scroll.height = 3200;
+    act(() => mergeRows("comments", [comment("c4", 22, { author_id: "u2" })]));
+    expect(scroll.top).toBe(2300);
+    scrollTo(scroller, 2700);
+    scroll.height = 3600;
+    act(() => mergeRows("comments", [comment("c5", 23, { author_id: "u2" })]));
+    expect(scroll.top).toBe(3600);
+  });
 });
 
 describe("what is told politely", () => {
   const told = () => document.querySelector("[aria-live=polite]")?.textContent;
+
+  it("tells the same news twice when it comes twice, and nothing of the history read while the page loads", () => {
+    load({ comments: [comment("c1", 10)], runs: [run({ state: "running", ended_at: undefined })] });
+    const scroller = show(true);
+    act(() => mergeRows("comments", [comment("old", 5, { author_id: "u2" })]));
+    scroller.loaded();
+    expect(told()).toBe("");
+    act(() => mergeRows("comments", [comment("one", 20, { author_id: "u2" })]));
+    const first = told();
+    act(() => mergeRows("comments", [comment("two", 21, { author_id: "u2" })]));
+    expect(told()?.trim()).toBe("New message from Bea");
+    expect(told()).not.toBe(first);
+  });
 
   it("tells a run's new state and someone else's new message, not my own nor what was there", () => {
     load({ comments: [comment("c1", 10)], runs: [run({ state: "running", ended_at: undefined })] });
