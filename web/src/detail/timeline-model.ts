@@ -4,12 +4,13 @@
 // A run's reply sits in its run's block, and a new session a person asked
 // for is a divider where they asked it. Changes one actor makes within a
 // minute share a line. Things taken away (a comment deleted, a file or link
-// removed) are quiet lines, so the record has no holes.
+// removed) are quiet lines, so the record has no holes. A long history is
+// read newest first: it starts at the first event read.
 
 import { t } from "@/lib/i18n";
 import type { Dict } from "@/data/store";
 import type { Attachment, Comment, Decision, FeedEvent, Relation, TaskLink } from "@/types/core";
-import type { Run } from "@/types/runs";
+import { isOpenRun, type Run } from "@/types/runs";
 import { type Known, knownRows, type StoredRows } from "@/detail/timeline-known";
 import {
   askedPhrase,
@@ -81,8 +82,16 @@ export type TimelineItem = LineItem | CommentItem | RunBlockItem | QuestionItem 
 
 /** What a task's timeline is made from. */
 export interface TimelineSources {
-  /** The task's history, oldest first. */
+  /** The task's history, oldest first: its newest events, and those earlier ones read. */
   events: FeedEvent[];
+  /**
+   * Earlier events remain unread: the timeline starts at the first event
+   * read, and what came before it (its comments, runs and questions too)
+   * waits behind "Show earlier", so no stretch shows without its lines;
+   * but for a run still open and a question still waiting for its answer,
+   * which stay in reach, at the start.
+   */
+  earlier?: boolean;
   /** The live comments, drawn as messages. */
   comments: Dict<Comment>;
   /** Every row, to name what is gone. */
@@ -372,8 +381,12 @@ function runCards(events: FeedEvent[], points: Point[], runs: Run[], replies: Ma
     });
 }
 
+/** A run still open or a question still asked: shown however long ago it began. */
+const stillOpen = (atom: Atom) =>
+  (atom.kind === "run" && isOpenRun(atom.item.run)) || (atom.kind === "question" && atom.decision.state === "open");
+
 export function buildTimeline(taskId: string, sources: TimelineSources): TimelineItem[] {
-  const { events, comments, stored, runs, decisions } = sources;
+  const { events, comments, stored, runs, decisions, earlier } = sources;
   const withDecision = new Set(events.filter((ev) => ev.type.startsWith("decision.")).map((ev) => ev.change_id));
   const known = knownRows(events, stored);
   const questions = new Map(decisions.map((d) => [d.id, d]));
@@ -417,12 +430,14 @@ export function buildTimeline(taskId: string, sources: TimelineSources): Timelin
   }
   atoms.push(...runCards(events, points, runs, replies));
   const tieOf = (atom: Atom) => (atom.kind === "run" ? atom.tie : "");
-  atoms.sort((a, b) => a.seq - b.seq || a.at - b.at || tieOf(a).localeCompare(tieOf(b)));
+  const start = earlier ? (events[0]?.seq ?? 0) : 0;
+  const shown = start > 0 ? atoms.filter((atom) => atom.seq >= start || stillOpen(atom)) : atoms;
+  shown.sort((a, b) => a.seq - b.seq || a.at - b.at || tieOf(a).localeCompare(tieOf(b)));
 
   const items: TimelineItem[] = [];
   /** Ids of the lines that later phrases may join. */
   const joinable = new Set<string>();
-  for (const atom of fold(atoms)) {
+  for (const atom of fold(shown)) {
     if (atom.kind === "comment") {
       items.push({ kind: "comment", id: atom.thread.comment.id, at: atom.at, ...atom.thread });
       continue;

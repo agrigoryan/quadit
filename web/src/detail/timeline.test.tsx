@@ -3,11 +3,13 @@
 // blocks and questions as cards at their place, D answering the question
 // asked of me; following the bottom while the reader is there and the "New
 // activity" pill when they are not; runs' states and others' messages told
-// politely; and the timeline's own menu for how much of agents' work shows.
+// politely; the timeline's own menu for how much of agents' work shows; and
+// a history longer than one read, starting at its newest.
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "@/data/api";
 import { clearOutbox } from "@/data/mutate";
 import { queryClient } from "@/data/query";
 import { clearStore, loadBootstrap, mergeRows } from "@/data/store";
@@ -440,5 +442,40 @@ describe("the timeline's menu", () => {
     }
     render(<Read />);
     expect(shows).toBe("messages");
+  });
+});
+
+describe("a history longer than one read", () => {
+  it("starts at the first event read, keeping a run still open in reach, and shows the earlier ones when asked", async () => {
+    load(
+      {
+        comments: [comment("c-old", 5), comment("c-new", 601)],
+        runs: [
+          run({ id: "r-done", cause_seq: 6 }),
+          run({ id: "r-open", cause_seq: 7, state: "running", ended_at: undefined }),
+        ],
+      },
+      [ev(600, "comment.created", { entity_id: "c-new" })],
+    );
+    queryClient.setQueryData(taskKeys.detail("acme", "t1"), (have: object) => ({ ...have, earlier: true }));
+    const read = vi
+      .spyOn(api, "get")
+      .mockResolvedValue({
+        events: [ev(1, "task.created"), ev(5, "comment.created", { entity_id: "c-old" })],
+        more: false,
+      });
+    const { container } = render(view(false));
+    expect(screen.getByText("Comment c-new")).toBeInTheDocument();
+    expect(screen.queryByText("Comment c-old")).toBeNull();
+    expect(screen.queryByText("created this task")).toBeNull();
+    expect(container.querySelector('[data-run="r-done"]')).toBeNull();
+    expect(container.querySelector('[data-run="r-open"]')).not.toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show earlier activity" }));
+    expect(await screen.findByText("Comment c-old")).toBeInTheDocument();
+    expect(read).toHaveBeenCalledWith("/api/v1/w/acme/events?task=t1&before=600&limit=500", undefined);
+    expect(screen.getByText("created this task")).toBeInTheDocument();
+    expect(container.querySelector('[data-run="r-done"]')).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Show earlier activity" })).toBeNull();
   });
 });

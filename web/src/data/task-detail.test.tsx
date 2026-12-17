@@ -5,13 +5,16 @@
 // fetched again when the live stream comes back, when a run of it is
 // queued or changes state, and when a comment is written on it while one of
 // its runs is open; which comments wait for an agent's run, and which runs
-// the reader may ask again, are the server's, read with it.
+// the reader may ask again, are the server's, read with it. The history is
+// read newest first, and earlier pages when asked.
 
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getRowEvenIfGone } from "@/data/selectors";
 import { applyEvents, clearStore, loadBootstrap, useStore } from "@/data/store";
 import {
+  readEarlier,
+  useEarlierHistory,
   useQueuedFor,
   useRetryable,
   useRunWaits,
@@ -24,7 +27,7 @@ import { type FakeServer, fakeServer, refuse } from "@/test/fake-server";
 import { WithQuery } from "@/test/query";
 
 const TASK = "/api/v1/w/acme/tasks/t1?raw=1";
-const EVENTS = "/api/v1/w/acme/events?task=t1&limit=500";
+const EVENTS = "/api/v1/w/acme/events?task=t1&before=0&limit=500";
 
 const raw = (comments: { id: string; body: string }[]) => ({
   task: { id: "t1", key: "SVA-1", project_id: "p1", title: "Ship", description: "the whole text", updated_seq: 1 },
@@ -222,5 +225,50 @@ describe("useTaskDetail", () => {
     await waitFor(() => expect(server.count(TASK)).toBe(1));
     await new Promise((r) => setTimeout(r, 10));
     expect(result.current.status).toBe("loading");
+  });
+});
+
+describe("a task's history past one read", () => {
+  const seqs = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => event(from + i));
+  const openPaged = () =>
+    renderHook(() => ({ status: useTaskDetail("t1"), events: useTaskEvents("t1"), earlier: useEarlierHistory("t1") }), {
+      wrapper: WithQuery,
+    });
+
+  it("reads the newest events first, and the earlier ones when asked, until none remain", async () => {
+    server.get(TASK, raw([]));
+    server.get(EVENTS, { events: seqs(501, 1000), more: true });
+    const { result } = openPaged();
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+    expect(result.current.events.map((e) => e.seq)).toEqual(seqs(501, 1000).map((e) => e.seq));
+    expect(result.current.earlier).toBe(true);
+    server.get("/api/v1/w/acme/events?task=t1&before=501&limit=500", { events: seqs(1, 500), more: false });
+    await act(() => readEarlier("t1"));
+    await waitFor(() => expect(result.current.events).toHaveLength(1000));
+    expect(result.current.events[0]?.seq).toBe(1);
+    expect(result.current.earlier).toBe(false);
+  });
+
+  it("keeps the earlier events read when the newest are read again, and starts over past a gap", async () => {
+    server.get(TASK, raw([]));
+    server.get(EVENTS, { events: seqs(501, 1000), more: true });
+    const { result } = openPaged();
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+    server.get("/api/v1/w/acme/events?task=t1&before=501&limit=500", { events: seqs(1, 500), more: false });
+    await act(() => readEarlier("t1"));
+    await waitFor(() => expect(result.current.events).toHaveLength(1000));
+    // Read again (the stream came back): what came meanwhile joins what is held.
+    server.get(EVENTS, { events: seqs(511, 1010), more: true });
+    act(() => useStore.setState({ stream: "down" }));
+    act(() => useStore.setState({ stream: "live" }));
+    await waitFor(() => expect(result.current.events).toHaveLength(1010));
+    expect(result.current.earlier).toBe(false);
+    // More came while it was away than one read gives: the newest alone, with earlier ones to read.
+    server.get(EVENTS, { events: seqs(2001, 2500), more: true });
+    act(() => useStore.setState({ stream: "down" }));
+    act(() => useStore.setState({ stream: "live" }));
+    await waitFor(() => expect(result.current.events[0]?.seq).toBe(2001));
+    expect(result.current.events).toHaveLength(500);
+    expect(result.current.earlier).toBe(true);
   });
 });
