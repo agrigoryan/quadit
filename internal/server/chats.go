@@ -61,18 +61,23 @@ const (
 )
 
 // handleListChats lists the chats the caller may read, the latest active
-// first: mine=1 only the caller's own, archived=1 the archived ones too;
-// limit and offset page it.
+// first: mine=1 only the caller's own, archived=1 the archived ones too,
+// trash=1 only those in the trash; limit and offset page it; raw=1 gives
+// the rows as stored.
 func (s *Server) handleListChats(x *c) error {
 	ctx, v := x.ctx(), x.r.URL.Query()
 	f := x.readable(store.TaskFilter{Chats: true, Archived: truthyParam(v, "archived"), Sort: "-activity", NoDescription: true,
-		Limit: min(x.intParam("limit", defaultChatPage), maxChatPage), Offset: x.intParam("offset", 0)})
+		InTrash: truthyParam(v, "trash"), Limit: min(x.intParam("limit", defaultChatPage), maxChatPage), Offset: x.intParam("offset", 0)})
 	if truthyParam(v, "mine") {
 		f.CreatedBy = x.member.UserID
 	}
 	chats, err := x.db.Tasks(ctx, f)
 	if err != nil {
 		return err
+	}
+	// raw=1: the rows as stored, for the app's copy (the Trash page restores from them).
+	if truthyParam(v, "raw") {
+		return x.ok(map[string]any{"chats": chats})
 	}
 	views, err := x.chatViews(ctx, chats)
 	if err != nil {

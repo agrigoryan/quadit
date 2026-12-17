@@ -11,7 +11,8 @@ import { useNavigate } from "react-router";
 import { cx } from "@/lib/cx";
 import { formatNumber, t } from "@/lib/i18n";
 import { useCan } from "@/data/access";
-import { getState } from "@/data/store";
+import { getState, useStore } from "@/data/store";
+import { useEnsureTasks } from "@/data/find-task";
 import { getRow, getRowEvenIfGone, needsYou, useMe, useRows } from "@/data/selectors";
 import type { Notification } from "@/types/core";
 import { usePageTitle } from "@/lib/ui-state";
@@ -88,6 +89,18 @@ export function InboxPage() {
   const unreadOf = (list: Notification[]) => list.filter((n) => !n.read_at).length;
   const counts = { needs: unreadOf(lists.needs), updates: unreadOf(lists.updates) };
   const items = lists[tab];
+  // The task or chat of an item the whole copy does not hold (in the trash; the starting copy leaves those out) is
+  // read, so its row keeps its look: a chat's item says the chat, not a task's key. Asked once each, after the copy
+  // is whole, when the rest of the tasks are there.
+  const restLoaded = useStore((s) => s.restLoaded);
+  const heldTasks = useStore((s) => s.collections.tasks);
+  const heldChats = useStore((s) => s.collections.chats);
+  const unheld = useMemo(() => {
+    if (!restLoaded) return [];
+    const ids = items.flatMap((n) => (n.task_id && !heldTasks[n.task_id] && !heldChats[n.task_id] ? [n.task_id] : []));
+    return [...new Set(ids)];
+  }, [items, heldTasks, heldChats, restLoaded]);
+  useEnsureTasks(unheld);
   const unread = counts[tab];
   const read = items.length - unread;
 

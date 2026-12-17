@@ -39,6 +39,7 @@ export const pages = {
 
   "trash.count": "{n} item in the trash | {n} items in the trash",
   "trash.tasks": "Tasks",
+  "trash.chats": "Chats",
   "trash.decisions": "Decisions",
   "trash.files": "Files",
   "trash.restoreFile": "Restore the file {name}",
@@ -55,6 +56,7 @@ export const pages = {
   "trash.deleted": "Deleted {when}",
   "trash.restore": "Restore",
   "trash.restoreTask": "Restore {key}",
+  "trash.restoreChat": "Restore the chat {title}",
   "trash.empty": "The trash is empty",
   "trash.emptyHint": "A task, a question or a file you delete waits here, and can be restored with everything it had.",
   "trash.loadFailed": "Could not load the trash",
