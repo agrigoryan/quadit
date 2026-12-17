@@ -67,7 +67,7 @@ export type Run = {
   files_more?: number;
   /** A person asked it killed at once. */
   forced?: boolean;
-  /** After a stop, its computer said it stopped (else the server's clock ended it). */
+  /** On a run that ended stopped, and no other: whether its computer reported that end itself (false: the server ended it). */
   stop_confirmed?: boolean;
   updated_seq: number;
 };
