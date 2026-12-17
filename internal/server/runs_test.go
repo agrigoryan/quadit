@@ -82,9 +82,9 @@ func (s *site) claimRun(t *testing.T, computer string, wait int) *claimAnswer {
 
 // TestARunGoesThroughTheRoutes: a person assigns a task to an agent; their
 // computer claims the run (waiting for it), renews its claim, says the
-// program took the prompt, adds a step and ends it with the program's last
-// message, which is the agent's reply on the task. The task's page shows
-// the run as it goes, why it waits while no computer takes it, and what
+// program took the prompt and ends it with the program's last message,
+// which is the agent's reply on the task. The task's page shows the run as
+// it goes, why it waits while no computer takes it, and what
 // addressing the agent would do now. A report under a lost claim is
 // refused with a code of its own.
 func TestARunGoesThroughTheRoutes(t *testing.T) {
