@@ -96,10 +96,10 @@ func (c *promptChat) historyText(key, nonce string) string {
 	}
 	room := historyBytes
 	var shown []string
-	for i := len(c.History) - 1; i >= 0; i-- {
+	for _, item := range slices.Backward(c.History) {
 		r := ""
 		for _, whole := range []bool{true, false} {
-			if rec := c.History[i].record(key, whole); len(rec)+1 <= room {
+			if rec := item.record(key, whole); len(rec)+1 <= room {
 				r = rec
 				break
 			}
