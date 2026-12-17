@@ -225,9 +225,13 @@ func (c *cx) taskComment(cm core.Comment, a commentCreateArgs) error {
 	if err := c.readWrittenOn(t.ID, before); err != nil {
 		return err
 	}
-	// A result moves on from the author's answers sent back.
+	// A result moves on from the author's answers sent back, and is told
+	// to the chats that handed the task off.
 	if cm.Kind == core.CommentResult {
 		if err := c.settleSentBack(t); err != nil {
+			return err
+		}
+		if err := c.outcomeOfResult(t); err != nil {
 			return err
 		}
 	}
@@ -898,10 +902,14 @@ func commentDelete(c *cx, a idArgs) error {
 }
 
 // chatHearsAsCreator reports whether task t's creator is the agent of a
-// chat that handed t off: what goes to it only as the task's creator (a
-// result handed back) is then the chat's to hear, as its outcome (left
-// open, with a result), and is neither handed to it nor put in its inbox,
-// so that the same agent does not review the same work twice.
+// chat that handed t off and will hear how it turns out (live, not
+// archived, its agent and person reaching the task: chatHears): what goes
+// to it only as the task's creator (a result handed back) is then the
+// chat's to hear, as its outcome (left open, with a result: at once, or
+// when the run at work on the task ends, however it ends), and is neither
+// handed to it nor put in its inbox, so that the same agent does not
+// review the same work twice. Otherwise it is handed back as to any
+// creator.
 func (c *cx) chatHearsAsCreator(t core.Task) (bool, error) {
 	rows, err := c.handoffsOn(t.ID)
 	if err != nil || len(rows) == 0 {
@@ -915,5 +923,13 @@ func (c *cx) chatHearsAsCreator(t core.Task) (bool, error) {
 	if err := c.tx.List(c.ctx, &chats, store.Where(store.In("id", ids), store.Eq("kind", string(core.TaskChat)))); err != nil {
 		return false, err
 	}
-	return slices.ContainsFunc(chats, func(chat core.Task) bool { return chat.AssigneeID == t.CreatedBy }), nil
+	for _, chat := range chats {
+		if chat.AssigneeID != t.CreatedBy || chat.DeletedAt != 0 || chat.ArchivedAt != 0 {
+			continue
+		}
+		if hears, err := c.chatHears(chat, t.ProjectID); err != nil || hears {
+			return hears, err
+		}
+	}
+	return false, nil
 }

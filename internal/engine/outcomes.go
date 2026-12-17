@@ -105,22 +105,16 @@ func (c *cx) outcomeOfQuestion(t core.Task, d core.Decision) error {
 	return c.tellOutcome(t, rows, core.HandoffOutcome{Outcome: core.OutcomeWaiting, On: d.AskedID, Decision: d.Question}, nil)
 }
 
-// countsAsTry reports whether run, ended, counts toward failed twice: it
-// ended done or failed (one that could not start the program among
-// them); one a person stopped, or that never was claimed, says nothing of
-// the work.
-func countsAsTry(run core.Run) bool {
-	return run.State == core.RunDone || run.State == core.RunFailed
-}
-
 // outcomeOfRun tells the chats that handed off the task of run, which
 // just ended (its tree stored), what it leaves: two runs in a row that
-// failed (countsAsTry), a done run taking that back; and a done run that
-// left the task open and waiting on no person, once a run (the task's
-// next run to start takes it back: outcomeRunStarts). Each outcome names
-// the run's agent, and its branch is the run's.
+// failed (of those done or failed: one a person stopped, or that never
+// was claimed, says nothing of the work), a done run taking that back; and a run that left
+// the task open and waiting on no person, once a run (the task's next run
+// to start takes it back: outcomeRunStarts): a done one, and one that
+// posted a result however it ended (failed, stopped, at a limit). Each
+// outcome names the run's agent, and its branch is the run's.
 func (c *cx) outcomeOfRun(run core.Run) error {
-	if c.quiet || !countsAsTry(run) {
+	if c.quiet {
 		return nil
 	}
 	rows, err := c.handoffsOn(run.TaskID)
@@ -131,35 +125,75 @@ func (c *cx) outcomeOfRun(run core.Run) error {
 	if found, err := store.Find(c.ctx, c.tx, &t, store.Eq("id", run.TaskID)); err != nil || !found || t.DeletedAt != 0 {
 		return err
 	}
-	if run.State == core.RunFailed {
+	switch run.State {
+	case core.RunFailed:
 		var last []core.Run
 		if err := c.tx.List(c.ctx, &last, store.Q{Where: []store.Cond{store.Eq("task_id", run.TaskID),
 			store.In("state", []string{core.RunDone, core.RunFailed})}, Order: "-updated_seq", Limit: 2}); err != nil {
 			return err
 		}
-		if len(last) < 2 || slices.ContainsFunc(last, func(r core.Run) bool { return r.State != core.RunFailed }) {
-			return nil
+		if len(last) == 2 && !slices.ContainsFunc(last, func(r core.Run) bool { return r.State != core.RunFailed }) {
+			return c.tellOutcome(t, rows, core.HandoffOutcome{Outcome: core.OutcomeFailed, By: run.AgentID, Reason: run.Reason}, &run)
 		}
-		return c.tellOutcome(t, rows, core.HandoffOutcome{Outcome: core.OutcomeFailed, By: run.AgentID, Reason: run.Reason}, &run)
-	}
-	if err := c.untell(rows, core.OutcomeFailed); err != nil {
-		return err
-	}
-	var st core.Status
-	if err := c.tx.Get(c.ctx, &st, store.Eq("id", t.StatusID)); err != nil {
-		return err
-	}
-	if !core.OpenCategory(st.Category) {
-		return nil
-	}
-	if person, err := c.isPerson(t.WaitingOnID); err != nil || person {
-		return err
+	case core.RunDone:
+		if err := c.untell(rows, core.OutcomeFailed); err != nil {
+			return err
+		}
 	}
 	result, err := c.postedResult(run)
-	if err != nil {
+	if err != nil || (run.State != core.RunDone && !result) {
+		return err
+	}
+	if left, err := c.leftOpen(t); err != nil || !left {
 		return err
 	}
 	return c.tellOutcome(t, rows, core.HandoffOutcome{Outcome: core.OutcomeLeftOpen, By: run.AgentID, Result: result}, &run)
+}
+
+// leftOpen reports whether task t is open and waits on no person: what a
+// chat is told as left open.
+func (c *cx) leftOpen(t core.Task) (bool, error) {
+	var st core.Status
+	if err := c.tx.Get(c.ctx, &st, store.Eq("id", t.StatusID)); err != nil {
+		return false, err
+	}
+	if !core.OpenCategory(st.Category) {
+		return false, nil
+	}
+	person, err := c.isPerson(t.WaitingOnID)
+	return !person, err
+}
+
+// outcomeOfResult tells the chats that handed task t off of a result just
+// posted on it while no run works on it (one posted by hand, or by a run
+// of another task): left open, with a result, at once, once a result. A
+// result a run of the task posts is told as that run ends (outcomeOfRun).
+func (c *cx) outcomeOfResult(t core.Task) error {
+	if c.quiet || t.IsChat() {
+		return nil
+	}
+	rows, err := c.handoffsOn(t.ID)
+	if err != nil || len(rows) == 0 {
+		return err
+	}
+	working, err := c.tx.Count(c.ctx, "runs", store.Eq("task_id", t.ID), store.In("state", []string{core.RunClaimed, core.RunRunning}))
+	if err != nil || working > 0 {
+		return err
+	}
+	if err := c.tx.Get(c.ctx, &t, store.Eq("id", t.ID)); err != nil {
+		return err
+	}
+	if left, err := c.leftOpen(t); err != nil || !left {
+		return err
+	}
+	// Each result is told: one told before is no longer the news.
+	if err := c.untell(rows, core.OutcomeLeftOpen); err != nil {
+		return err
+	}
+	if rows, err = c.handoffsOn(t.ID); err != nil {
+		return err
+	}
+	return c.tellOutcome(t, rows, core.HandoffOutcome{Outcome: core.OutcomeLeftOpen, Result: true}, nil)
 }
 
 // postedResult reports whether run posted a result on its task: one by

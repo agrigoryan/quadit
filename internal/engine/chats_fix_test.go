@@ -635,3 +635,74 @@ func TestAResultOnAHandedOffTaskIsTheChats(t *testing.T) {
 		}
 	})
 }
+
+// TestAResultIsToldHoweverTheRunEnds: a result on a handed-off task is
+// told to the chat as left open with a result when the run that posted it
+// ends in any way with the task open (failed, stopped, as well as done),
+// and at once when it is posted with no run at work on the task; once a
+// result. A chat that will not hear it (archived) leaves the result to go
+// back to the task's creator as before.
+func TestAResultIsToldHoweverTheRunEnds(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		ends := map[string]func(w *world, o *outcomeWorld, c *engine.Claim){
+			"failed": func(w *world, o *outcomeWorld, c *engine.Claim) {
+				if err := w.e.EndRun(w.ctx(), w.ws.ID, report(o.r, c), engine.RunEnd{State: core.RunFailed, Reason: core.RunProgramError}); err != nil {
+					t.Fatal(err)
+				}
+			},
+			"stopped": func(w *world, o *outcomeWorld, c *engine.Claim) {
+				w.do(o.mia, "run.stop", M{"id": c.Run.ID})
+				if err := w.e.EndRun(w.ctx(), w.ws.ID, report(o.r, c), engine.RunEnd{State: core.RunStopped}); err != nil {
+					t.Fatal(err)
+				}
+			},
+			"at a usage limit": func(w *world, o *outcomeWorld, c *engine.Claim) {
+				if err := w.e.EndRun(w.ctx(), w.ws.ID, report(o.r, c), engine.RunEnd{State: core.RunFailed, Reason: core.RunUsageLimit}); err != nil {
+					t.Fatal(err)
+				}
+			},
+		}
+		for name, end := range ends {
+			o := newOutcomeWorld(t, st)
+			w := o.world
+			c := o.claimOf("SVA-2")
+			w.accept(o.r, c)
+			if _, err := w.asRun(o.beta, c.Run.ID, "comment.create", M{"task": "SVA-2", "body": "Built.", "kind": "result"}); err != nil {
+				t.Fatal(err)
+			}
+			if len(o.told()) != 0 {
+				t.Fatalf("%s: told while the run works", name)
+			}
+			end(w, o, c)
+			if out := o.lastOutcome(); len(o.told()) != 1 || out == nil || out.Outcome != core.OutcomeLeftOpen || !out.Result {
+				t.Fatalf("%s: %d told, %+v", name, len(o.told()), out)
+			}
+		}
+
+		// No run at work: told at once, each result once.
+		o := newOutcomeWorld(t, st)
+		w := o.world
+		for i, body := range []string{"Built by hand.", "Built again by hand."} {
+			w.do(o.mia, "comment.create", M{"task": "SVA-2", "body": body, "kind": "result"})
+			if out := o.lastOutcome(); len(o.told()) != i+1 || out == nil || out.Outcome != core.OutcomeLeftOpen || !out.Result || out.By != o.mia {
+				t.Fatalf("result %d with no run: %d told, %+v", i+1, len(o.told()), out)
+			}
+		}
+
+		// The chat archived: it hears nothing, and the result goes back to
+		// its creator, alpha, as to any creator.
+		o = newOutcomeWorld(t, st)
+		w = o.world
+		w.do(o.mia, "task.update", M{"id": o.chat, "archived": true})
+		c := o.claimOf("SVA-2")
+		w.accept(o.r, c)
+		if _, err := w.asRun(o.beta, c.Run.ID, "comment.create", M{"task": "SVA-2", "body": "Built.", "kind": "result"}); err != nil {
+			t.Fatal(err)
+		}
+		w.finish2(o.r, c, "Built.")
+		if waits := w.task("SVA-2").WaitingOnID; waits != o.alpha || len(o.told()) != 0 {
+			t.Fatalf("archived chat: waiting on %q, %d told", waits, len(o.told()))
+		}
+	})
+}
