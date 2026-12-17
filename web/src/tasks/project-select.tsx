@@ -5,7 +5,16 @@ import { useCreatableProjects } from "@/tasks/data";
 import { ProjectGlyph } from "@/ui/project-glyph";
 import { Select } from "@/ui/picker";
 
-export function ProjectSelect({ value, onPick }: { value: string; onPick: (id: string) => void }) {
+export function ProjectSelect({
+  value,
+  onPick,
+  name,
+}: {
+  value: string;
+  onPick: (id: string) => void;
+  /** What screen readers call the button ("Project: Samurai vs Aliens"); its text otherwise. */
+  name?: string;
+}) {
   const projects = useCreatableProjects();
   return (
     <Select
@@ -13,7 +22,7 @@ export function ProjectSelect({ value, onPick }: { value: string; onPick: (id: s
       value={value}
       items={projects.map((p) => ({ id: p.id, label: p.name, icon: <ProjectGlyph project={p} />, hint: p.key }))}
       onPick={onPick}
-      buttonProps={{ size: "sm" }}
+      buttonProps={{ size: "sm", "aria-label": name }}
     />
   );
 }

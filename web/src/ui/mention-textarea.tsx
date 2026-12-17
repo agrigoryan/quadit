@@ -10,6 +10,8 @@ interface Props extends Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "onCha
   onChange: (value: string) => void;
   /** Cmd/Ctrl-Enter. */
   onSubmit?: () => void;
+  /** Enter alone sends too (Shift+Enter is a new line), ahead of the Markdown keys; a mention being picked takes it first. */
+  submitOnEnter?: boolean;
   /** Files pasted or dropped into the text. */
   onFiles?: (files: File[]) => void;
   /**
@@ -62,6 +64,7 @@ export function MentionTextarea({
   value,
   onChange,
   onSubmit,
+  submitOnEnter,
   onFiles,
   projectId,
   className,
@@ -131,6 +134,20 @@ export function MentionTextarea({
       }
     }
     if (onSubmit && sendOnModEnter(e, onSubmit)) return;
+    if (
+      onSubmit &&
+      submitOnEnter &&
+      e.key === "Enter" &&
+      !e.shiftKey &&
+      !e.altKey &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      !e.nativeEvent.isComposing
+    ) {
+      e.preventDefault();
+      onSubmit();
+      return;
+    }
     if (markdownKey(e)) return;
     onKeyDown?.(e);
   }

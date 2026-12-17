@@ -13,7 +13,7 @@ import { readLastChat } from "@/chats/data";
 import { useCan } from "@/data/access";
 import { errorMessage } from "@/data/api";
 import { readyFiles, uploadWaiting, type WaitingFile } from "@/data/comment-files";
-import { useProjects, useSlug } from "@/data/selectors";
+import { useMe, useMember, useProjects, useSlug } from "@/data/selectors";
 import { t } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
 import { usePageTitle } from "@/lib/ui-state";
@@ -33,6 +33,7 @@ export function NewChatPage() {
   const slug = useSlug();
   const navigate = useNavigate();
   const can = useCan();
+  const me = useMe();
   const projects = useProjects().filter((p) => can.edit(p.id));
   const last = readLastChat();
   const [projectId, setProjectId] = useState<string>(() =>
@@ -41,10 +42,18 @@ export function NewChatPage() {
   const project = projects.find((p) => p.id === projectId);
   const agents = useAgentsFor(project?.id);
   const [picked, setPicked] = useState<Record<string, string>>({});
-  // The one picked in this project, else the last used there, else the first.
-  const wanted = picked[projectId] ?? last.agents?.[projectId];
-  const agent = agents.find((a) => a.user_id === wanted) ?? agents[0];
+  // The one picked in this project, else (at first only) the last used there, else the first. Once picked, or
+  // once writing began, the agent stays: if it can no longer be given work here, sending is off and it says so,
+  // never sending to another.
+  const fallback = agents.find((a) => a.user_id === last.agents?.[projectId]) ?? agents[0];
+  const chosen = picked[projectId];
+  const agent = chosen ? agents.find((a) => a.user_id === chosen) : fallback;
+  const gone = useMember(chosen && !agent ? chosen : undefined);
   const [text, setText] = useState("");
+  const write = (next: string) => {
+    if (!chosen && fallback && next.trim() !== "") setPicked((p) => ({ ...p, [projectId]: fallback.user_id }));
+    setText(next);
+  };
   const [files, setFiles] = useState<WaitingFile[]>([]);
   const [sending, setSending] = useState(false);
   const addFiles = (list: File[]) => uploadWaiting(list, setFiles);
@@ -76,12 +85,18 @@ export function NewChatPage() {
       <div className="mx-auto flex max-w-2xl flex-col gap-3 px-4 pt-8 pb-10 md:px-6">
         <h1 className="text-lg font-semibold tracking-tight">{t("chats.newTitle")}</h1>
         <p className="text-sm text-ink-2">{t("chats.what")}</p>
-        {projects.length === 0 ? (
+        {me.kind === "agent" ? (
+          <p className="text-sm text-ink-2">{t("chats.notForAgents")}</p>
+        ) : projects.length === 0 ? (
           <p className="text-sm text-ink-2">{t("chats.noProjects")}</p>
         ) : (
           <>
             <div className="flex flex-wrap items-center gap-2">
-              <ProjectSelect value={projectId} onPick={setProjectId} />
+              <ProjectSelect
+                value={projectId}
+                onPick={setProjectId}
+                name={project ? `${t("chats.project")}: ${project.name}` : t("chats.project")}
+              />
               {agents.length > 0 && (
                 <Picker
                   label={t("chats.agent")}
@@ -90,7 +105,11 @@ export function NewChatPage() {
                   items={memberItems(agents, undefined)}
                   onPick={(id) => setPicked((p) => ({ ...p, [projectId]: id }))}
                 >
-                  <Button size="sm" className="min-w-0">
+                  <Button
+                    size="sm"
+                    className="min-w-0"
+                    aria-label={agent ? `${t("chats.agent")}: ${handle}` : t("chats.pickAgent")}
+                  >
                     {agent && <Avatar member={agent} size="xs" />}
                     <span className="truncate">
                       {agent ? t("chats.with", { agent: handle }) : t("chats.pickAgent")}
@@ -100,7 +119,7 @@ export function NewChatPage() {
                 </Picker>
               )}
             </div>
-            {agents.length === 0 ? (
+            {agents.length === 0 && !gone ? (
               <p className="text-sm text-ink-2">{t("chats.noAgents")}</p>
             ) : (
               <div
@@ -118,16 +137,11 @@ export function NewChatPage() {
                   value={text}
                   readOnly={sending}
                   projectId={projectId}
-                  onChange={setText}
+                  onChange={write}
+                  // Enter alone starts it, as Cmd/Ctrl+Enter does; Shift+Enter is a new line.
+                  submitOnEnter
                   onSubmit={() => void send()}
                   onFiles={addFiles}
-                  onKeyDown={(e) => {
-                    // Enter alone starts it, as Cmd/Ctrl+Enter does; Shift+Enter is a new line.
-                    if (e.key === "Enter" && !e.shiftKey && !e.altKey && !e.nativeEvent.isComposing) {
-                      e.preventDefault();
-                      void send();
-                    }
-                  }}
                   className="block min-h-24 px-3 pt-2.5 pb-1 text-sm leading-[1.375rem]"
                 />
                 <WaitingFiles
@@ -137,6 +151,11 @@ export function NewChatPage() {
                 />
                 <div aria-live="polite" className="flex flex-col gap-0.5 px-3 pb-1 text-xs text-ink-2 empty:hidden">
                   {project && agent && <OutlookLine project={project} agent={agent} chat />}
+                  {!agent && gone && (
+                    <p role="alert" className="text-danger">
+                      {t("chats.agentGone", { agent: `@${gone.handle}` })}
+                    </p>
+                  )}
                 </div>
                 <div className="flex items-center justify-end gap-1 px-1.5 pb-1.5">
                   <AttachButton size="sm" onFiles={addFiles} className="mr-auto max-md:size-9" />
