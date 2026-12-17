@@ -8,6 +8,7 @@ import { Group, Item, Note } from "@/palette/palette-rows";
 import { hitsOnLiveTasks, matches, searchTasks, snippetParts } from "@/palette/palette-search";
 import { DecisionMark, StatusIcon } from "@/ui/icons";
 import { ProjectGlyph } from "@/ui/project-glyph";
+import { revealDecision } from "@/insights/decisions/reveal";
 import { docPath } from "@/nav/page-link";
 
 interface Props extends CommandContext {
@@ -94,7 +95,12 @@ export function RootPage({ query, hits, searching, ...context }: Props) {
           <HitRow
             key={`${hit.kind}:${hit.entity_id}`}
             hit={hit}
-            onSelect={() => (hit.scope_type === "doc" ? go(docPath(slug, hit.scope_id)) : openTask(hit.task as string))}
+            onSelect={() => {
+              if (hit.scope_type === "doc") return go(docPath(slug, hit.scope_id));
+              openTask(hit.task as string);
+              // A question found: the task opens at it, wherever it sits in the timeline.
+              if (hit.kind === "decision") revealDecision(hit.entity_id);
+            }}
           />
         ))}
       </Group>
