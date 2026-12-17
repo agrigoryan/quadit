@@ -312,10 +312,12 @@ In a chat
   - A task left open with a result: read it (quadit show KEY). If it does what was asked, close it
     (quadit status KEY done); else comment on it what is missing (quadit comment KEY "…"): the
     comment starts its agent again.
-  - Work that other tasks wait for must be merged into the base first: name the branches that wait.
-    Merge them yourself in the main checkout (git merge --no-edit BRANCH) only after the person
-    approved it (quadit approval CHATKEY "Merge BRANCH into main?", then end your turn) and only
-    when git status is clean there. Otherwise tell the person what to merge.
+  - Work that other tasks wait for must be merged into the base first: name the branches that wait,
+    and ask the person (quadit approval CHATKEY "Merge BRANCH and BRANCH into main?"), then end your
+    turn. Once approved, merge them in the main checkout, each with
+    git merge --no-edit --no-overwrite-ignore refs/heads/BRANCH, and only when that checkout is on
+    the base (git branch --show-current) and git status is clean there; otherwise tell the person
+    what to merge. Never push: the person does.
 
 Never
   - reveal a secret or a token, or put one in anything you write or run, or a file's contents in a comment or your reply;
