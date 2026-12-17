@@ -12,13 +12,25 @@ import (
 // afterTaskPeople has the people new on a task follow it and hears of it:
 // its creator, a new assignee, and a new one it waits on. The assignee's
 // item is about given: the task, or the first message it was made with,
-// which an agent's run is then handed.
+// which an agent's run is then handed; the one it waits on hears of that
+// message too, after the assignee (one who is both is told as the
+// assignee).
 func (c *cx) afterTaskPeople(t core.Task, newAssignee, newWaitingOn string, given about) error {
 	if err := c.watch(t.CreatedBy, "task", t.ID); err != nil {
 		return err
 	}
-	if newWaitingOn != "" {
-		if err := c.notifyTask(newWaitingOn, core.NoteWaitingOn, t, about{entity: "task", id: t.ID, text: t.WaitingOnNote}); err != nil {
+	waits := func() error {
+		if newWaitingOn == "" {
+			return nil
+		}
+		what := about{entity: "task", id: t.ID, text: t.WaitingOnNote}
+		if given.entity == "comment" {
+			what = given
+		}
+		return c.notifyTask(newWaitingOn, core.NoteWaitingOn, t, what)
+	}
+	if given.entity != "comment" {
+		if err := waits(); err != nil {
 			return err
 		}
 	}
@@ -29,6 +41,9 @@ func (c *cx) afterTaskPeople(t core.Task, newAssignee, newWaitingOn string, give
 		if err := c.notifyTask(newAssignee, core.NoteAssigned, t, given); err != nil {
 			return err
 		}
+	}
+	if given.entity == "comment" {
+		return waits()
 	}
 	return nil
 }

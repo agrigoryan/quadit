@@ -9,6 +9,7 @@ package engine
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"maps"
 	"slices"
 
@@ -71,9 +72,9 @@ type Claim struct {
 	// a missing sign-in); "" for none.
 	ContinuesRun string `json:"continues_run"`
 	// Items are what the run carries, the item that caused it first, then
-	// oldest first: at most claimItemsMost, the cause and the latest;
-	// ItemsLeft counts those left out (all of them are in the agent's
-	// inbox).
+	// oldest first: the cause and the latest, at most claimItemsMost and
+	// claimBytesMost of them; ItemsLeft counts those left out, which stay
+	// pending for the next run (all of them are in the agent's inbox).
 	Items     []ClaimItem `json:"items"`
 	ItemsLeft int         `json:"items_left"`
 	// NextOrdinal is the ordinal the run's transcript goes on at: 1 for a
@@ -81,10 +82,13 @@ type Claim struct {
 	NextOrdinal int64 `json:"next_ordinal"`
 }
 
-// claimItemsMost is the most items a claim carries; claimTextMost, the
-// most bytes of a comment's body it hands as an item's text.
+// claimItemsMost is the most items a claim carries, and claimBytesMost
+// the most bytes they take in its answer, well within what a computer
+// reads of one; claimTextMost, the most bytes of a comment's body it hands
+// as an item's text.
 const (
 	claimItemsMost = 100
+	claimBytesMost = 1 << 20
 	claimTextMost  = 16 << 10
 )
 
@@ -93,8 +97,10 @@ const (
 // when it answers or asks one. The words of an item about a comment are
 // the comment's body as it is when the run is claimed, Markdown as
 // written (an edit made while it waited is what the run is handed), cut
-// past claimTextMost with a line that says so; those of any other item
-// are its inbox snippet.
+// past claimTextMost with a line that says so (cutNotice); those of any
+// other item are its inbox snippet. Tokens are blanked out of both. The
+// cause of a retry (Run.RetryOf) has the type retry_ and the state the run
+// it asks again ended in (retry_failed, retry_stopped, retry_not_started).
 type ClaimItem struct {
 	ID       string `json:"id"`
 	Seq      int64  `json:"seq"`
@@ -277,24 +283,21 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 		return nil, err
 	}
 
-	// What it carries: what an earlier claim of it fixed, and its person's
-	// pending items, those that still ask handed out.
+	// What it carries: what it was given before (a retry, an earlier claim
+	// of it), and its person's pending items, those that still ask.
 	mine, err := pending(c, l.conv, run.AskedBy)
 	if err != nil {
 		return nil, err
 	}
-	if err := c.carry(mine, run.ID); err != nil {
-		return nil, err
-	}
-	var items []core.Notification
-	if err := c.tx.List(c.ctx, &items, store.Q{Where: []store.Cond{store.Eq("run_id", run.ID)}, Order: "seq"}); err != nil {
+	var given []core.Notification
+	if err := c.tx.List(c.ctx, &given, store.Q{Where: []store.Cond{store.Eq("run_id", run.ID)}, Order: "seq"}); err != nil {
 		return nil, err
 	}
 	var t core.Task
 	if err := c.tx.Get(c.ctx, &t, store.Eq("id", run.TaskID)); err != nil {
 		return nil, err
 	}
-	asking, err := c.reads().stillAsking(items, t, run.ProjectID)
+	asking, err := c.reads().stillAsking(slices.Concat(given, mine), t, run.ProjectID)
 	if err != nil {
 		return nil, err
 	}
@@ -306,17 +309,53 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 		}
 	}
 	if !still {
+		if err := c.carry(mine, run.ID); err != nil {
+			return nil, err
+		}
 		_, err := c.end(run, []string{core.RunClaimed}, ending{state: core.RunNotStarted, reason: core.RunNoLongerAsked})
 		return nil, err
 	}
 	slices.SortStableFunc(asking, func(a, b core.Notification) int {
-		return cmp.Compare(boolRank(a.Seq != run.CauseSeq), boolRank(b.Seq != run.CauseSeq))
+		if d := cmp.Compare(boolRank(a.Seq != run.CauseSeq), boolRank(b.Seq != run.CauseSeq)); d != 0 {
+			return d
+		}
+		return cmp.Compare(a.Seq, b.Seq)
 	})
-	// The cause and the latest, at most claimItemsMost: the rest counted.
-	left := 0
-	if len(asking) > claimItemsMost {
-		left = len(asking) - claimItemsMost
-		asking = append(asking[:1:1], asking[1+left:]...)
+	items, err := c.claimItems(asking, t.Key, run)
+	if err != nil {
+		return nil, err
+	}
+	// The cause and the latest, as many as a claim holds (handed): only
+	// those are the run's; the rest stay pending, for the next run, and
+	// are counted. What asks nothing any more is settled with the run.
+	handed := handedItems(items)
+	left := max(len(asking)-handed, 0)
+	var carried, released []string
+	for i, n := range asking {
+		switch {
+		case (i == 0 || i >= 1+left) && n.RunID == "":
+			carried = append(carried, n.ID)
+		case i > 0 && i < 1+left && n.RunID == run.ID:
+			released = append(released, n.ID)
+		}
+	}
+	for _, n := range mine {
+		if !slices.ContainsFunc(asking, func(a core.Notification) bool { return a.ID == n.ID }) {
+			carried = append(carried, n.ID)
+		}
+	}
+	if len(carried) > 0 {
+		if _, err := store.UpdateIn(c.ctx, c.tx, "notifications", map[string]any{"run_id": run.ID}, "id", carried, store.Null("run_id")); err != nil {
+			return nil, err
+		}
+	}
+	if len(released) > 0 {
+		if _, err := store.UpdateIn(c.ctx, c.tx, "notifications", map[string]any{"run_id": nil}, "id", released, store.Eq("run_id", run.ID)); err != nil {
+			return nil, err
+		}
+	}
+	if left > 0 {
+		items = append(items[:1:1], items[1+left:]...)
 	}
 
 	// Its token, shown once: the one an earlier claim made was revoked when
@@ -361,11 +400,29 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 		run.ContinuesRun == "" && (before[0].AcceptedAt != 0 || before[0].ContinuesRun != "") &&
 			(before[0].Reason == core.RunUsageLimit || before[0].Reason == core.RunNotSignedIn))
 
-	handles := []string{run.AskedBy}
-	for _, n := range asking {
-		handles = append(handles, n.ActorID)
+	var asker core.Member
+	if _, err := store.Find(c.ctx, c.tx, &asker, store.Eq("user_id", run.AskedBy)); err != nil {
+		return nil, err
 	}
-	people, err := store.ListIn[core.Member](c.ctx, c.tx, "user_id", handles)
+	out.AskedBy = "@" + asker.Handle
+	out.Items = items
+	return out, nil
+}
+
+// claimItems is items as a claim hands them, in their order: who made
+// each, and its words, a comment's as it is now (handedText), any other's
+// its inbox snippet, tokens blanked out of both. The cause of a run that
+// asks another again (RetryOf), first, has the type retry_ and the state
+// that run ended in: its prompt says so.
+func (c *cx) claimItems(items []core.Notification, key string, run *core.Run) ([]ClaimItem, error) {
+	var actors, commentIDs []string
+	for _, n := range items {
+		actors = append(actors, n.ActorID)
+		if n.EntityType == "comment" {
+			commentIDs = append(commentIDs, n.EntityID)
+		}
+	}
+	people, err := store.ListIn[core.Member](c.ctx, c.tx, "user_id", actors)
 	if err != nil {
 		return nil, err
 	}
@@ -373,14 +430,7 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 	for _, m := range people {
 		handleOf[m.UserID] = "@" + m.Handle
 	}
-	out.AskedBy = handleOf[run.AskedBy]
-	var commentIDs []string
-	for _, n := range asking {
-		if n.EntityType == "comment" {
-			commentIDs = append(commentIDs, n.EntityID)
-		}
-	}
-	comments, err := store.ListIn[core.Comment](c.ctx, c.tx, "id", commentIDs)
+	comments, err := store.ListIn[core.Comment](c.ctx, c.tx, "id", commentIDs, store.Live)
 	if err != nil {
 		return nil, err
 	}
@@ -388,17 +438,60 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 	for _, cm := range comments {
 		bodyOf[cm.ID] = cm.Body
 	}
-	for _, n := range asking {
-		item := ClaimItem{ID: n.ID, Seq: n.Seq, Type: n.Type, Author: handleOf[n.ActorID], Text: n.Snippet}
-		if body, ok := bodyOf[n.EntityID]; ok && n.EntityType == "comment" {
-			item.Text = handedText(body, t.Key)
+	retried := ""
+	if run.RetryOf != "" {
+		var of core.RunHead
+		if err := c.tx.Get(c.ctx, &of, store.Eq("id", run.RetryOf)); err != nil {
+			return nil, err
+		}
+		retried = of.State
+	}
+	out := make([]ClaimItem, 0, len(items))
+	for i, n := range items {
+		item := ClaimItem{ID: n.ID, Seq: n.Seq, Type: n.Type, Author: handleOf[n.ActorID], Text: auth.BlankTokens(n.Snippet)}
+		if n.EntityType == "comment" {
+			// A comment in the trash says nothing: a task's first message
+			// deleted leaves the assignment it came with.
+			item.Text = ""
+			if body, ok := bodyOf[n.EntityID]; ok {
+				item.Text = handedText(auth.BlankTokens(body), key)
+			}
 		}
 		if n.EntityType == "decision" {
 			item.Decision = n.EntityID
 		}
-		out.Items = append(out.Items, item)
+		if i == 0 && retried != "" {
+			item.Type = "retry_" + retried
+		}
+		out = append(out, item)
 	}
 	return out, nil
+}
+
+// handedItems is how many of items, the cause first, a claim hands: the
+// cause, and of the rest the latest, as many as fit in claimItemsMost and,
+// as the answer writes them, in claimBytesMost.
+func handedItems(items []ClaimItem) int {
+	if len(items) == 0 {
+		return 0
+	}
+	n, size := 1, jsonSize(items[0])
+	for i := len(items) - 1; i > 0 && n < claimItemsMost; i-- {
+		if size += jsonSize(items[i]); size > claimBytesMost {
+			break
+		}
+		n++
+	}
+	return n
+}
+
+// jsonSize is how many bytes v takes in an answer.
+func jsonSize(v any) int {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return 0
+	}
+	return len(b)
 }
 
 // handedText is a comment's body as a claim hands it: as written, cut past
@@ -408,7 +501,13 @@ func handedText(body, key string) string {
 	if len(body) <= claimTextMost {
 		return body
 	}
-	return cutBytes(body, claimTextMost) + "\n\n(Cut here: the comment is longer. Read it whole on " + key + ".)"
+	return cutBytes(body, claimTextMost) + "\n\n" + cutNotice(key)
+}
+
+// cutNotice is the line that ends a comment's body a claim cut: a
+// computer puts it outside the comment's words.
+func cutNotice(key string) string {
+	return "(Cut here: the comment is longer. Read it whole on " + key + ".)"
 }
 
 // resumable says whether conversation conv's session can be resumed by
@@ -419,8 +518,8 @@ func resumable(conv core.Conversation, runnerID, folder, program string) bool {
 
 // afresh makes a requested run that was to continue another in its
 // session an ordinary request, its own line: it carries what every run of
-// its line carried, back to the first, and its claim says the last run was
-// cut short. A continuation whose session cannot be resumed (its computer
+// its line carried, back to the first, with the first's cause, and its
+// claim says the last run was cut short. A continuation whose session cannot be resumed (its computer
 // removed, the session lost, the program or folder changed) goes on so,
 // never silently and never with nothing to say. Its conversation gives up
 // that session in the same write (giveUpSession): what the session was
@@ -434,6 +533,16 @@ func (c *cx) afresh(run *core.Run) error {
 	p := newPatch()
 	p.putRef("continues_run", run.ContinuesRun, "")
 	p.set["line"] = run.ID // the line's business, not the feed's
+	// Its own line now, it keeps what caused the first of the old one: a
+	// retry asks that again.
+	if run.CauseSeq == 0 && line != run.ID {
+		var first core.Run
+		if err := c.tx.Get(c.ctx, &first, store.Eq("id", line)); err != nil {
+			return err
+		}
+		p.put("cause_seq", run.CauseSeq, first.CauseSeq)
+		p.put("cause_type", run.CauseType, first.CauseType)
+	}
 	if moved, err := c.move(run, []string{core.RunRequested}, p); err != nil || !moved {
 		return err
 	}
@@ -791,12 +900,23 @@ func RunOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy str
 
 // NewTaskOutlook says what would happen at now (ms) if a task were made in
 // project p for agent, for askedBy as RunOutlook has it: RunOutlook's
-// answer for a task not yet made, which has no conversation and is open.
+// answer for a task not yet made, which has no conversation and the
+// project's first status (task_closed when that is not open, or the
+// project is archived).
 func NewTaskOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy string, byAgent bool, p core.Project, now int64) (Outlook, error) {
 	if !agent.Scope.MayRead(p.ID) || p.DeletedAt != 0 {
 		return Outlook{Outlook: OutlookNone}, nil
 	}
-	t := core.Task{ID: id.New(), WorkspaceID: p.WorkspaceID, ProjectID: p.ID}
+	// A project archived makes no task; one whose first status is not
+	// open makes a closed one: either starts nothing.
+	if p.ArchivedAt != 0 {
+		return Outlook{Outlook: OutlookTaskClosed}, nil
+	}
+	first, err := NewResolver(ctx, db, agent, now).defaultStatus(p)
+	if err != nil || !core.OpenCategory(first.Category) {
+		return Outlook{Outlook: OutlookTaskClosed}, err
+	}
+	t := core.Task{ID: id.New(), WorkspaceID: p.WorkspaceID, ProjectID: p.ID, StatusID: first.ID}
 	return runOutlook(ctx, db, agent, askedBy, byAgent, t, false, now)
 }
 

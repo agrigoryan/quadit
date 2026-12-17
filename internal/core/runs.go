@@ -134,6 +134,9 @@ type Run struct {
 	// ContinuesRun is the run this one goes on from, after a usage limit or
 	// a sign-in stopped it once its program had taken the prompt.
 	ContinuesRun string `json:"continues_run,omitempty" db:"continues_run,null"`
+	// RetryOf is the run a person asked again (run.retry) that this one
+	// is: it is placed where it was asked again, and its prompt says so.
+	RetryOf string `json:"retry_of,omitempty" db:"retry_of,null"`
 	// Line is the first run of the chain of continuations this one is of,
 	// set when it is made: its own id for an ordinary run (LineOf), its
 	// predecessor's line for a continuation. What a line was asked is the
@@ -318,6 +321,7 @@ type RunHead struct {
 	ByAgent         bool   `db:"by_agent"`
 	AskedBy         string `db:"asked_by,null"`
 	ContinuesRun    string `db:"continues_run,null"`
+	RetryOf         string `db:"retry_of,null"`
 	Line            string `db:"line,null"`
 	RunnerID        string `db:"runner_id,null"`
 	ClaimID         string `db:"claim_id,null"`
@@ -337,7 +341,7 @@ type RunHead struct {
 // Run is the run h is the head of, with what it said left empty.
 func (h RunHead) Run() Run {
 	return Run{ID: h.ID, WorkspaceID: h.WorkspaceID, ConversationID: h.ConversationID, AgentID: h.AgentID, TaskID: h.TaskID, ProjectID: h.ProjectID,
-		State: h.State, Reason: h.Reason, CauseSeq: h.CauseSeq, CauseType: h.CauseType, ByAgent: h.ByAgent, AskedBy: h.AskedBy, ContinuesRun: h.ContinuesRun, Line: h.Line,
+		State: h.State, Reason: h.Reason, CauseSeq: h.CauseSeq, CauseType: h.CauseType, ByAgent: h.ByAgent, AskedBy: h.AskedBy, ContinuesRun: h.ContinuesRun, RetryOf: h.RetryOf, Line: h.Line,
 		RunnerID: h.RunnerID, ClaimID: h.ClaimID, ClaimedUntil: h.ClaimedUntil, Attempt: h.Attempt, Program: h.Program, RequestedAt: h.RequestedAt,
 		ClaimedAt: h.ClaimedAt, AcceptedAt: h.AcceptedAt, StopRequestedAt: h.StopRequestedAt, Forced: h.ForcedAt != 0, ForcedAt: h.ForcedAt, MachineName: h.MachineName, FolderLabel: h.FolderLabel,
 		UpdatedSeq: h.UpdatedSeq}

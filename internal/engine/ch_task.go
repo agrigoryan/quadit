@@ -222,22 +222,30 @@ func taskCreate(c *cx, a taskCreateArgs) error {
 		return err
 	}
 	c.key = t.Key
-	// A first message is what the assignee is given the task with: their
-	// item, made after it, is about it, and is the one they get of it.
-	given := about{entity: "task", id: t.ID}
+	// A first message is what the assignee, and the one it waits on, are
+	// given the task with: their items, made after it, are about it, and
+	// are the ones they get of it. Those its title or description mention
+	// hear of that before anyone hears of the message as a follower.
 	if strings.TrimSpace(a.Message) != "" {
-		given = about{entity: "comment", id: id.New(), text: a.Message}
+		given := about{entity: "comment", id: id.New(), text: a.Message}
 		if err := c.toldLater(t, []string{t.AssigneeID, t.WaitingOnID}, func() error {
+			if err := c.afterTaskText(t); err != nil {
+				return err
+			}
 			return c.applyNested("comment.create", map[string]any{"id": given.id, "task": t.ID, "body": a.Message})
 		}); err != nil {
 			return err
 		}
-	}
-	if err := c.afterTaskPeople(t, t.AssigneeID, t.WaitingOnID, given); err != nil {
-		return err
-	}
-	if err := c.afterTaskText(t); err != nil {
-		return err
+		if err := c.afterTaskPeople(t, t.AssigneeID, t.WaitingOnID, given); err != nil {
+			return err
+		}
+	} else {
+		if err := c.afterTaskPeople(t, t.AssigneeID, t.WaitingOnID, about{entity: "task", id: t.ID}); err != nil {
+			return err
+		}
+		if err := c.afterTaskText(t); err != nil {
+			return err
+		}
 	}
 
 	// What it comes with: on the task, whatever else an attachment names.

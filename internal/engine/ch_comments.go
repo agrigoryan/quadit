@@ -674,8 +674,9 @@ type commentUpdateArgs struct {
 	Resolved Opt[bool]   `json:"resolved"`
 }
 
-// commentUpdate edits a comment's text, by its author, or resolves its
-// thread or opens it again. A thread is resolved as a whole, and its first
+// commentUpdate edits a comment's text, by its author (an agent's, not
+// while it waits for an agent's run), or resolves its thread or opens it
+// again. A thread is resolved as a whole, and its first
 // comment carries that: asked through a reply, it is done to the first.
 func commentUpdate(c *cx, a commentUpdateArgs) error {
 	cm, err := loadLive[core.Comment](c, "comment", "id", a.ID)
@@ -692,6 +693,21 @@ func commentUpdate(c *cx, a commentUpdateArgs) error {
 		}
 		if strings.TrimSpace(a.Body.V) == "" {
 			return invalid("body", "a comment needs text; delete it instead")
+		}
+		// What waits for an agent's run asks with its asker's standing: an
+		// agent does not change it unseen, it writes again.
+		if c.actor.Kind == core.KindAgent && cm.TaskID != "" {
+			var t core.Task
+			if err := c.tx.Get(c.ctx, &t, store.Eq("id", cm.TaskID)); err != nil {
+				return err
+			}
+			queued, err := c.reads().queued(t, store.Eq("entity_id", cm.ID))
+			if err != nil {
+				return err
+			}
+			if len(queued[cm.ID]) > 0 {
+				return forbidden("this comment waits for an agent's run, which reads it as it is then: an agent does not edit it; write a new comment instead")
+			}
 		}
 	}
 	row, err := c.commentTarget(cm)
@@ -728,9 +744,62 @@ func commentUpdate(c *cx, a commentUpdateArgs) error {
 			if err := c.indexComment(cm); err != nil {
 				return err
 			}
+			if err := c.warnTaken(cm); err != nil {
+				return err
+			}
 		}
 	}
 	c.ref = cm.ID
+	return nil
+}
+
+// warnTaken says, of a comment a person just edited, which agents' runs
+// had been handed it, as it was, and are not handed it again: the edit
+// does not reach them.
+func (c *cx) warnTaken(cm core.Comment) error {
+	if c.actor.Kind == core.KindAgent || cm.TaskID == "" {
+		return nil
+	}
+	var items []core.Notification
+	if err := c.tx.List(c.ctx, &items, store.Where(store.Eq("entity_type", "comment"), store.Eq("entity_id", cm.ID), store.NotNull("asked_by"),
+		store.NotNull("run_id"))); err != nil || len(items) == 0 {
+		return err
+	}
+	var t core.Task
+	if err := c.tx.Get(c.ctx, &t, store.Eq("id", cm.TaskID)); err != nil {
+		return err
+	}
+	queued, err := c.reads().queued(t, store.Eq("entity_id", cm.ID))
+	if err != nil {
+		return err
+	}
+	var runIDs []string
+	for _, n := range items {
+		runIDs = append(runIDs, n.RunID)
+	}
+	runs, err := store.ListIn[core.RunHead](c.ctx, c.tx, "id", runIDs, store.NotNull("claimed_at"))
+	if err != nil {
+		return err
+	}
+	var took []string
+	for _, run := range runs {
+		if !slices.Contains(queued[cm.ID], run.AgentID) && !slices.Contains(took, run.AgentID) {
+			took = append(took, run.AgentID)
+		}
+	}
+	if len(took) == 0 {
+		return nil
+	}
+	agents, err := store.ListIn[core.Member](c.ctx, c.tx, "user_id", took)
+	if err != nil {
+		return err
+	}
+	handles := make([]string, len(agents))
+	for i, m := range agents {
+		handles[i] = "@" + m.Handle
+	}
+	slices.Sort(handles)
+	c.warn("taken: %s had taken this comment, as it was, before this edit; the edit does not reach them: send what changed in a new comment", strings.Join(handles, ", "))
 	return nil
 }
 

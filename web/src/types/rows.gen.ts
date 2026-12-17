@@ -663,6 +663,7 @@ export interface Run {
   by_agent: boolean;
   asked_by?: string;
   continues_run?: string;
+  retry_of?: string;
   generation: number;
   runner_id?: string;
   attempt: number;

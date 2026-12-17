@@ -142,7 +142,8 @@ func TestClaimsLapseAndLateReportsAreRefused(t *testing.T) {
 		}
 
 		// A running run gone quiet: waited for (a laptop asleep), then
-		// interrupted; what it carried stays with it.
+		// interrupted; what it carried stays with it: the comment, and the
+		// assignment the run that failed unstarted gave back.
 		w.do(w.owner.ID, "comment.create", M{"task": key, "body": "@alpha once more"})
 		w.online(comp)
 		run := w.claim(comp)
@@ -160,7 +161,7 @@ func TestClaimsLapseAndLateReportsAreRefused(t *testing.T) {
 		if err := w.e.ExpireRuns(w.ctx()); err != nil {
 			t.Fatal(err)
 		}
-		if r := w.run(run.Run.ID); r.State != core.RunFailed || r.Reason != core.RunInterrupted || len(w.itemsOn(r.ID)) != 1 {
+		if r := w.run(run.Run.ID); r.State != core.RunFailed || r.Reason != core.RunInterrupted || len(w.itemsOn(r.ID)) != 2 {
 			t.Fatalf("a run gone quiet: %+v, items %+v", r, w.itemsOn(r.ID))
 		}
 		claimLost(t, w.e.EndRun(w.ctx(), w.ws.ID, report(comp, run), engine.RunEnd{State: core.RunDone, Final: "late"}))

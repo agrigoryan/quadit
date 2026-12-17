@@ -263,16 +263,37 @@ func pending(c *cx, conv core.Conversation, askedBy string) ([]core.Notification
 
 // QueuedFor says, of the comments on task t, which wait for an agent: by
 // comment id, the agents (user ids, oldest item first) for whom the
-// comment is a pending item no run was handed yet and that still asks
-// (stillAsking). A run's claim hands it out as the comment is then, so an
-// edit until then is what the agent reads; deleting it, it asks nothing.
+// comment is an item no computer was handed yet (pending, or carried by a
+// run not claimed yet) and that still asks (stillAsking). A run's claim
+// hands it out as the comment is then, so an edit until then is what the
+// agent reads; deleting it, it asks nothing.
 func QueuedFor(ctx context.Context, db store.DB, t core.Task, now int64) (map[string][]string, error) {
+	return runReads{ctx: ctx, db: db, at: now}.queued(t, store.Eq("task_id", t.ID))
+}
+
+// queued is QueuedFor of the comments where selects, on task t.
+func (r runReads) queued(t core.Task, where ...store.Cond) (map[string][]string, error) {
 	var items []core.Notification
-	if err := db.List(ctx, &items, store.Q{Where: []store.Cond{store.Eq("task_id", t.ID), store.Null("run_id"), store.NotNull("asked_by"),
-		store.Eq("entity_type", "comment")}, Order: "seq"}); err != nil {
+	if err := r.db.List(r.ctx, &items, store.Q{Where: append([]store.Cond{store.NotNull("asked_by"), store.Eq("entity_type", "comment")}, where...),
+		Order: "seq"}); err != nil {
 		return nil, err
 	}
-	asking, err := runReads{ctx: ctx, db: db, at: now}.stillAsking(items, t, t.ProjectID)
+	var runIDs []string
+	for _, n := range items {
+		if n.RunID != "" {
+			runIDs = append(runIDs, n.RunID)
+		}
+	}
+	waiting := map[string]bool{}
+	runs, err := store.ListIn[core.RunHead](r.ctx, r.db, "id", runIDs, store.Eq("state", core.RunRequested))
+	if err != nil {
+		return nil, err
+	}
+	for _, run := range runs {
+		waiting[run.ID] = true
+	}
+	items = slices.DeleteFunc(items, func(n core.Notification) bool { return n.RunID != "" && !waiting[n.RunID] })
+	asking, err := r.stillAsking(items, t, t.ProjectID)
 	if err != nil {
 		return nil, err
 	}
@@ -353,18 +374,22 @@ type askFacts struct {
 	live       map[string]bool
 	open       map[string]string // open decision → whom it asks
 	stands     map[string]bool
+	mentions   map[string]bool // comment id|member id: the comment mentions them now
 }
 
 // readAskFacts reads the askFacts of items on tasks, in a few reads.
 func (r runReads) readAskFacts(items []core.Notification, tasks []core.Task) (askFacts, error) {
-	f := askFacts{openStatus: map[string]bool{}, live: map[string]bool{}, open: map[string]string{}, stands: map[string]bool{}}
-	var statusIDs, comments, decisions, askers []string
+	f := askFacts{openStatus: map[string]bool{}, live: map[string]bool{}, open: map[string]string{}, stands: map[string]bool{}, mentions: map[string]bool{}}
+	var statusIDs, comments, mentioning, decisions, askers []string
 	for _, t := range tasks {
 		statusIDs = append(statusIDs, t.StatusID)
 	}
 	for _, n := range items {
 		if n.EntityType == "comment" {
 			comments = append(comments, n.EntityID)
+			if n.Type == core.NoteMentioned {
+				mentioning = append(mentioning, n.EntityID)
+			}
 		}
 		if n.EntityType == "decision" {
 			decisions = append(decisions, n.EntityID)
@@ -387,6 +412,13 @@ func (r runReads) readAskFacts(items []core.Notification, tasks []core.Task) (as
 	}
 	for _, cm := range cms {
 		f.live[cm.ID] = true
+	}
+	refs, err := store.ListIn[core.Ref](r.ctx, r.db, "from_id", mentioning, store.Eq("to_type", "member"))
+	if err != nil {
+		return f, err
+	}
+	for _, ref := range refs {
+		f.mentions[ref.FromID+"|"+ref.ToID] = true
 	}
 	ds, err := store.ListIn[core.Decision](r.ctx, r.db, "id", decisions, store.Live)
 	if err != nil {
@@ -412,8 +444,11 @@ func (r runReads) readAskFacts(items []core.Notification, tasks []core.Task) (as
 // one who gave it last), a hand-off still waits on it (a resource's turn
 // asks nothing of the task), a question, or an answer of its found
 // unclear, is still open and asks it, an answer it was sent back is to a
-// question neither in the trash nor closed as no longer needed, and a
-// comment is not in the trash. Whether the task is open is asked of the
+// question neither in the trash nor closed as no longer needed, a comment
+// is not in the trash (a task's first message aside: the assignment or the
+// hand-off it came with asks without it), and one that mentioned the agent
+// still does (an
+// edit that takes the mention out takes the ask with it). Whether the task is open is asked of the
 // run, not of the item (asking): a task closed and opened again asks again.
 func (f askFacts) asks(n core.Notification, agentID string, t core.Task) bool {
 	switch {
@@ -423,7 +458,8 @@ func (f askFacts) asks(n core.Notification, agentID string, t core.Task) bool {
 	case (n.Type == core.NoteAsked || n.Type == core.NoteUnclear) && f.open[n.EntityID] != agentID:
 	case n.Type == core.NotePicked && !f.stands[n.EntityID]:
 	case n.Type == core.NoteWaitingOn && (n.EntityType == "resource" || t.WaitingOnID != agentID):
-	case n.EntityType == "comment" && !f.live[n.EntityID]:
+	case n.EntityType == "comment" && !f.live[n.EntityID] && n.Type != core.NoteAssigned && n.Type != core.NoteWaitingOn:
+	case n.Type == core.NoteMentioned && n.EntityType == "comment" && !f.mentions[n.EntityID+"|"+agentID]:
 	default:
 		return true
 	}
@@ -603,8 +639,8 @@ type ending struct {
 //
 // What the run carried was attached to it when it was claimed. A run that
 // ended before its program took the prompt keeps them, except after a
-// usage limit or a missing sign-in, when they are let go to be carried by
-// the next run; a run that never was claimed takes its person's pending
+// usage limit or a missing sign-in, or when it failed, when they are let
+// go to be carried by the next run; a run that never was claimed takes its person's pending
 // items, as it was going to carry them (a stop settles them first:
 // runStop). A run whose program took the prompt and met a usage limit or
 // a missing sign-in goes on in a new run, on the same computer, once that
@@ -697,7 +733,24 @@ func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error)
 	if e.askedAgain {
 		return true, nil
 	}
-	return true, c.startNext(conv, *run)
+	// A run that failed before its program took the prompt lets what it
+	// was given go, pending again, once what was pending before has been
+	// looked at: a retry, or the conversation's next run, carries it.
+	var given []string
+	if wasClaimed && !accepted && !goesOn && e.state == core.RunFailed {
+		var items []core.Notification
+		if err := c.tx.List(c.ctx, &items, store.Where(store.Eq("run_id", run.ID))); err != nil {
+			return true, err
+		}
+		for _, n := range items {
+			given = append(given, n.ID)
+		}
+	}
+	if err := c.startNext(conv, *run); err != nil || len(given) == 0 {
+		return true, err
+	}
+	_, err = store.UpdateIn(c.ctx, c.tx, "notifications", map[string]any{"run_id": nil}, "id", given, store.Eq("run_id", run.ID))
+	return true, err
 }
 
 // openContinuation opens run, which goes on in conversation conv's

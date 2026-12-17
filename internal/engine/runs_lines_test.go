@@ -49,7 +49,8 @@ func TestAContinuationMetByALimitAgainKeepsWhatItTookOn(t *testing.T) {
 
 // TestAContinuationStartedAfreshCarriesItsWholeLine: a run that goes on
 // from a continuation, started afresh, carries what every run of its line
-// carried, back to the first.
+// carried, back to the first, and keeps the first's cause, which a retry
+// of it asks again.
 func TestAContinuationStartedAfreshCarriesItsWholeLine(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -75,6 +76,18 @@ func TestAContinuationStartedAfreshCarriesItsWholeLine(t *testing.T) {
 		fresh := w.claim(laptop)
 		if fresh.ContinuesRun != "" || len(fresh.Items) != 1 || fresh.Items[0].Type != core.NoteAssigned {
 			t.Fatalf("a continuation's continuation started afresh: %s", seen(fresh))
+		}
+		// Its own line now, it keeps what caused the first: when it fails,
+		// that is asked again.
+		if run, first := w.run(fresh.Run.ID), w.run(c.Run.ID); run.CauseSeq != first.CauseSeq || run.CauseType != core.NoteAssigned {
+			t.Fatalf("the cause of a continuation started afresh: %d %s, the first's %d", run.CauseSeq, run.CauseType, first.CauseSeq)
+		}
+		if err := w.e.EndRun(w.ctx(), w.ws.ID, report(laptop, fresh), engine.RunEnd{State: core.RunFailed, Reason: core.RunStartFailed}); err != nil {
+			t.Fatal(err)
+		}
+		retried := w.run(w.do(w.owner.ID, "run.retry", M{"id": fresh.Run.ID}).Ref)
+		if retried.CauseSeq != w.run(c.Run.ID).CauseSeq || retried.RetryOf != fresh.Run.ID {
+			t.Fatalf("the retry of a continuation started afresh: %+v", retried)
 		}
 	})
 }

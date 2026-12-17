@@ -143,14 +143,17 @@ func (c *cx) personsRun(field, runID, what string) (core.Run, core.Task, error) 
 			return run, t, err
 		}
 	}
+	// A run of a project the actor may not read is answered as not there.
+	if there {
+		if err := c.tx.Get(c.ctx, &t, store.Eq("id", run.TaskID)); err != nil {
+			return run, t, err
+		}
+		there = c.system || c.scope.MayRead(t.ProjectID)
+	}
 	if !there {
 		e := notFound("run", runID)
 		e.Field = field
-		return run, t, e
-	}
-	// What the actor may reach is asked before anything names the task.
-	if err := c.tx.Get(c.ctx, &t, store.Eq("id", run.TaskID)); err != nil {
-		return run, t, err
+		return core.Run{}, core.Task{}, e
 	}
 	return run, t, c.mayWriteIn(t.ProjectID)
 }
@@ -162,16 +165,21 @@ type runRetryArgs struct {
 // runRetry asks an agent again, as a new run, what one of its runs that
 // came to nothing was asked: the run must be the latest of its
 // conversation, ended failed, stopped or not started, with nothing of the
-// conversation open (retryWhy). The new run has the same cause and is for
-// the person who retries; it carries that cause and, as any run, what that
-// person has pending on the conversation.
+// conversation open, and it is the person it was for who asks (retryWhy):
+// anyone else writes to the agent, an ask of their own. The new run names
+// the run it asks again (RetryOf) and has the same cause; it carries that
+// cause, what the run was given and its program never took, and, as any
+// run, what its person has pending on the conversation.
 func runRetry(c *cx, a runRetryArgs) error {
 	run, _, err := c.personsRun("id", a.ID, "retry a run")
 	if err != nil {
 		return err
 	}
 	c.ref = run.ID
-	why, cause, err := c.reads().retryWhy(run, c.actor)
+	if run.AskedBy != c.actor.UserID {
+		return forbidden("only the person this run was for asks it again: write to the agent instead")
+	}
+	why, carried, err := c.reads().retryWhy(run, c.actor)
 	if err != nil {
 		return err
 	}
@@ -182,83 +190,105 @@ func runRetry(c *cx, a runRetryArgs) error {
 	if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.ConversationID)); err != nil {
 		return err
 	}
-	again := c.newRun(conv, c.actor.UserID, false, cause.Seq, run.CauseType, verdict{})
+	again := c.newRun(conv, run.AskedBy, false, carried[0].Seq, carried[0].Type, verdict{})
+	again.RetryOf = run.ID
 	if err := c.openRun(again); err != nil {
 		return err
 	}
 	c.ref = again.ID
-	_, err = c.tx.Update(c.ctx, "notifications", map[string]any{"run_id": again.ID}, store.Eq("id", cause.ID))
+	ids := make([]string, len(carried))
+	for i, n := range carried {
+		ids[i] = n.ID
+	}
+	_, err = store.UpdateIn(c.ctx, c.tx, "notifications", map[string]any{"run_id": again.ID}, "id", ids)
 	return err
 }
 
 // retryWhy is why run cannot be asked again by person asker now
-// (runRetry), in words for them; "" when it can, with the item that caused
-// it (of a run that goes on from another, what caused the first of its
-// line). It must be the latest run of its conversation, ended failed,
-// stopped or not started, nothing of the conversation open; the asker must
-// be one the run may be for (standing.goOn); and what caused it, or what
-// the asker has pending there, must still ask the agent something.
-func (r runReads) retryWhy(run core.Run, asker core.Member) (string, core.Notification, error) {
-	var cause core.Notification
+// (runRetry), in words for them; "" when it can, with what the new run
+// carries from the start: the item that caused run (of a run that goes on
+// from another, what caused the first of its line) first, then, of a run
+// whose program never took the prompt, the other items it was given that
+// still ask. It must be the latest run of its conversation, ended failed,
+// stopped or not started, nothing of the conversation open; asker must be
+// the person it was for, and it may still be for them (standing.goOn);
+// and what caused it, or what they have pending there, must still ask the
+// agent something.
+func (r runReads) retryWhy(run core.Run, asker core.Member) (string, []core.Notification, error) {
 	switch run.State {
 	case core.RunFailed, core.RunStopped, core.RunNotStarted:
 	default:
-		return "only a run that failed, was stopped or did not start is asked again", cause, nil
+		return "only a run that failed, was stopped or did not start is asked again", nil, nil
+	}
+	if run.AskedBy != asker.UserID {
+		return "only the person this run was for asks it again: write to the agent instead", nil, nil
 	}
 	var latest []core.RunHead
 	if err := r.db.List(r.ctx, &latest, store.Q{Where: []store.Cond{store.Eq("conversation_id", run.ConversationID)}, Order: "-requested_at,-id", Limit: 1}); err != nil {
-		return "", cause, err
+		return "", nil, err
 	}
 	if len(latest) == 1 && latest[0].ID != run.ID {
-		return "a later run of the agent on this task came after it: ask again from there", cause, nil
+		return "a later run of the agent on this task came after it: ask again from there", nil, nil
 	}
 	if open, err := r.hasOpenRun(run.ConversationID); err != nil || open {
-		return "the agent has a run open on this task", cause, err
+		return "the agent has a run open on this task", nil, err
 	}
-	again := run
-	again.AskedBy = asker.UserID
-	st, err := r.readStanding([]core.Run{again})
+	st, err := r.readStanding([]core.Run{run})
 	if err != nil {
-		return "", cause, err
+		return "", nil, err
 	}
-	if !st.goOn(again) {
-		return "the agent cannot be asked on this task now: it, the task or your access to it changed", cause, nil
+	if !st.goOn(run) {
+		return "the agent cannot be asked on this task now: it, the task or your access to it changed", nil, nil
 	}
 	causeSeq := run.CauseSeq
 	if line := core.LineOf(run); line != run.ID {
 		var first core.Run
 		if err := r.db.Get(r.ctx, &first, store.Eq("id", line)); err != nil {
-			return "", cause, err
+			return "", nil, err
 		}
 		causeSeq = first.CauseSeq
 	}
+	given := []store.Cond{store.Eq("seq", causeSeq), store.Null("run_id")}
+	if run.AcceptedAt == 0 {
+		given = append(given, store.Eq("run_id", run.ID))
+	}
 	var items []core.Notification
 	if err := r.db.List(r.ctx, &items, store.Q{Where: []store.Cond{store.Eq("user_id", run.AgentID), store.Eq("task_id", run.TaskID),
-		store.Either(store.Eq("seq", causeSeq), store.Null("run_id"))}, Order: "seq"}); err != nil {
-		return "", cause, err
+		store.Either(given...)}, Order: "seq"}); err != nil {
+		return "", nil, err
 	}
 	items = slices.DeleteFunc(items, func(n core.Notification) bool { return n.Seq != causeSeq && n.AskedBy != asker.UserID })
 	asking, err := r.stillAsking(items, st.tasks[run.TaskID], run.ProjectID)
 	if err != nil {
-		return "", cause, err
+		return "", nil, err
 	}
 	if len(asking) == 0 {
-		return "nothing it was asked asks the agent anything now: write to it instead", cause, nil
+		return "nothing it was asked asks the agent anything now: write to it instead", nil, nil
 	}
-	for _, n := range items {
+	// What caused it first, or when that asks nothing now, the first that
+	// still asks; then what the run was given and never took.
+	carried := []core.Notification{asking[0]}
+	for _, n := range asking {
 		if n.Seq == causeSeq {
-			cause = n
+			carried[0] = n
+			break
 		}
 	}
-	return "", cause, nil
+	for _, n := range asking {
+		if n.RunID == run.ID && n.ID != carried[0].ID {
+			carried = append(carried, n)
+		}
+	}
+	return "", carried, nil
 }
 
 // RunsToRetry says which of runs person asker may ask again now
 // (run.retry): by run id. Only the latest run of each conversation among
-// runs is looked at, so it reads the same in any number of runs.
+// runs is looked at, and only one that was for asker, so it reads the
+// same in any number of runs.
 func RunsToRetry(ctx context.Context, db store.DB, asker core.Member, runs []core.Run, now int64) (map[string]bool, error) {
 	out := map[string]bool{}
-	if asker.Kind == core.KindAgent || !asker.Role.AtLeast(core.RoleMember) {
+	if asker.Kind == core.KindAgent || !asker.Role.AtLeast(core.RoleMember) || asker.Scope != nil && asker.Scope.ReadOnly {
 		return out, nil
 	}
 	latest := map[string]core.Run{}
@@ -269,6 +299,9 @@ func RunsToRetry(ctx context.Context, db store.DB, asker core.Member, runs []cor
 	}
 	r := runReads{ctx: ctx, db: db, at: now}
 	for _, run := range latest {
+		if run.AskedBy != asker.UserID {
+			continue
+		}
 		why, _, err := r.retryWhy(run, asker)
 		if err != nil {
 			return nil, err
@@ -290,12 +323,18 @@ type conversationFreshArgs struct {
 // knows nothing of what the earlier said. It is a person's to ask, one who
 // may write the task, while nothing of the conversation is open; the feed
 // says so on the task, where the next run's work begins anew. A
-// conversation not yet begun has no session to give up: nothing is done.
+// conversation not yet begun, or whose session was given up already, has
+// no session to give up: nothing is done.
 func conversationFresh(c *cx, a conversationFreshArgs) error {
 	if c.actor.Kind == core.KindAgent {
 		return forbidden("an agent cannot start a new session; a person who may write the task can")
 	}
 	t, err := c.task("task", a.Task)
+	if t.ID != "" && !c.system && !c.scope.MayRead(t.ProjectID) {
+		// A task of a project the actor may not read is answered as not there.
+		e := notFound("task", a.Task)
+		e.Field, err = "task", e
+	}
 	if err != nil {
 		return err
 	}
@@ -318,6 +357,10 @@ func conversationFresh(c *cx, a conversationFreshArgs) error {
 	c.ref = conv.ID
 	if open, err := c.reads().hasOpenRun(conv.ID); err != nil || open {
 		return cmpErr(err, conflictErr("@%s has a run open on %s: stop it first, then start a new session", agent.Handle, t.Key))
+	}
+	// A session already given up, or never made, has nothing to give up.
+	if conv.SessionState == core.SessionNone && conv.NativeSession == "" {
+		return nil
 	}
 	if err := c.giveUpSession(store.Eq("id", conv.ID)); err != nil {
 		return err
