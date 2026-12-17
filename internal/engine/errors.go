@@ -38,9 +38,8 @@ const (
 	// ReasonClaimLost: a computer reported on a run that is no longer its
 	// claim's (it ended, was stopped, or its claim lapsed); it drops it.
 	ReasonClaimLost = "claim_lost"
-	// ReasonStopRequested refuses what a computer reports of a run a
-	// person asked to stop, but the end: it stops the program and ends
-	// the run stopped.
+	// ReasonStopRequested refuses a computer's end that says done of a
+	// run a person asked to stop: it ends the run stopped.
 	ReasonStopRequested = "stop_requested"
 )
 

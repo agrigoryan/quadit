@@ -306,7 +306,7 @@ echo "assigned $claude_task to @claude-check and $codex_task to @codex-check; wa
 
 # report KEY prints the task's last run as fields, a unit separator
 # (\x1f, never whitespace: an empty field stays one) between each:
-# ended (1 or 0), state, reason, runs, steps, replied (1 or 0), the reply's
+# ended (1 or 0), state, reason, runs, replied (1 or 0), the reply's
 # start on one line.
 report() {
 	c_url -H "@$auth" "$url/api/v1/w/$slug/tasks/$1?raw=1" | python3 -c '
@@ -314,16 +314,16 @@ import json, sys
 page = json.load(sys.stdin)
 runs = sorted(page.get("runs") or [], key=lambda r: r["id"])
 if not runs:
-    print("\x1f".join(["0", "no run yet", "", "0", "0", "0", ""])); sys.exit()
+    print("\x1f".join(["0", "no run yet", "", "0", "0", ""])); sys.exit()
 run = runs[-1]
 reply = [c["body"] for c in page.get("comments") or [] if c.get("run_id") == run["id"] and (c.get("body") or "").strip()]
 ended = run["state"] not in ("requested", "claimed", "running")
 one = " ".join((reply[-1] if reply else "").split())[:300]
-print("\x1f".join([("1" if ended else "0"), run["state"], run.get("reason") or "", str(len(runs)), str(len(run.get("steps") or [])),
+print("\x1f".join([("1" if ended else "0"), run["state"], run.get("reason") or "", str(len(runs)),
                  ("1" if reply else "0"), one]))
 '
 }
-unanswered=$(printf '0\037unknown: the server did not answer\037\0370\0370\0370\037')
+unanswered=$(printf '0\037unknown: the server did not answer\037\0370\0370\037')
 end=$((SECONDS + wait_runs))
 while :; do
 	c=$(report "$claude_task" || printf '%s' "$unanswered")
@@ -337,9 +337,9 @@ done
 # when its run is done, it wrote its own file, a regular one, and it has
 # a reply.
 judge() {
-	local ended state reason runs steps replied reply why=""
-	IFS=$'\x1f' read -r ended state reason runs steps replied reply <<<"$3"
-	echo "$1, $2: $state${reason:+ ($reason)}, $runs run(s), $steps step(s), reply: ${reply:-none}"
+	local ended state reason runs replied reply why=""
+	IFS=$'\x1f' read -r ended state reason runs replied reply <<<"$3"
+	echo "$1, $2: $state${reason:+ ($reason)}, $runs run(s), reply: ${reply:-none}"
 	# Read only as a regular file of its own, never through a link the
 	# program could have made.
 	if [ -f "$project/$4" ] && [ ! -L "$project/$4" ]; then

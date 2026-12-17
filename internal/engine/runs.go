@@ -109,9 +109,9 @@ func ClaimHolds(run core.Run, now int64) bool {
 	return false
 }
 
-// stopRequested is the answer to a report other than the end on a run a
-// person asked to stop: the computer stops the program and ends the run
-// stopped (or failed, with its reason).
+// stopRequested is the answer to an end that says done on a run a person
+// asked to stop: the computer ends it stopped (or failed, with its
+// reason).
 func stopRequested() *Error {
 	return &Error{Code: CodeConflict, Reason: ReasonStopRequested,
 		Message: "this run was asked to stop: stop the program and end the run stopped"}
