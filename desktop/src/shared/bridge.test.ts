@@ -204,6 +204,12 @@ describe("computerRequestOf", () => {
       project_id: C,
       mode: "in_place",
     });
+    expect(
+      computerRequestOf({ kind: "setMerging", workspace: W, project_id: C, base: "main", merge: "ask", push: "never" }),
+    ).toEqual({ kind: "setMerging", workspace: W, project_id: C, base: "main", merge: "ask", push: "never" });
+    expect(
+      computerRequestOf({ kind: "setMerging", workspace: W, project_id: C, merge: "auto", push: "after_merge", x: 1 }),
+    ).toEqual({ kind: "setMerging", workspace: W, project_id: C, merge: "auto", push: "after_merge" });
     expect(computerRequestOf({ kind: "removeWorktree", workspace: W, task_id: C, task: "SVA-12" })).toEqual({
       kind: "removeWorktree",
       workspace: W,
@@ -246,6 +252,12 @@ describe("computerRequestOf", () => {
       { kind: "setMode", workspace: W, project_id: C },
       { kind: "setMode", workspace: W, project_id: "SVA", mode: "worktree" },
       { kind: "setMode", workspace: W, project_id: C, mode: "in_place", base: "main" },
+      { kind: "setMerging", workspace: W, project_id: C, merge: "auto" }, // both, always
+      { kind: "setMerging", workspace: W, project_id: C, push: "never" },
+      { kind: "setMerging", workspace: W, project_id: C, merge: "always", push: "never" },
+      { kind: "setMerging", workspace: W, project_id: C, merge: "auto", push: "--force" },
+      { kind: "setMerging", workspace: W, project_id: "SVA", merge: "auto", push: "never" },
+      { kind: "setMerging", workspace: W, project_id: C, base: "-main", merge: "auto", push: "never" },
       { kind: "removeWorktree", workspace: W, task: "SVA-12" }, // a key, not the task's id
       { kind: "removeWorktree", workspace: W, task_id: "--discard" },
       { kind: "removeWorktree", workspace: W, task_id: "SVA-12" },

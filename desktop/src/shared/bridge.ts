@@ -161,6 +161,12 @@ export type ComputerStatus =
 /** How a folder of this computer works: each task in a worktree of its own, or in the folder itself. */
 export type FolderMode = "worktree" | "in_place";
 
+/** Whether a chat's agent merges a worktree folder's finished branches into its base by itself, or asks first. */
+export type FolderMerge = "auto" | "ask";
+
+/** Whether it then pushes the base to origin, or leaves that to the person. */
+export type FolderPush = "after_merge" | "never";
+
 export type ComputerRequest =
   /**
    * With `probe`, the agent programs are looked at now, which can take a
@@ -197,6 +203,13 @@ export type ComputerRequest =
    * is refused (moved).
    */
   | { kind: "setMode"; workspace: string; project_id: string; mode: FolderMode; base?: string }
+  /**
+   * Ties the worktree folder the project (its id) has here again, from
+   * `base`, with `merge` and `push`: what a chat's agent does with its tasks'
+   * finished branches. Only once the person agreed in the app's own
+   * question; a folder no longer the one it was is refused (moved).
+   */
+  | { kind: "setMerging"; workspace: string; project_id: string; base?: string; merge: FolderMerge; push: FolderPush }
   /**
    * Removes the worktree of the task `task_id` (its id) here; refused when
    * it holds work found nowhere else (worktree_holds, with what would be
@@ -534,6 +547,18 @@ function modeOf(raw: unknown): FolderMode {
   return raw;
 }
 
+/** A worktree folder's merge, exactly. */
+function mergeOf(raw: unknown): FolderMerge {
+  if (raw !== "auto" && raw !== "ask") throw refused;
+  return raw;
+}
+
+/** A worktree folder's push, exactly. */
+function pushOf(raw: unknown): FolderPush {
+  if (raw !== "after_merge" && raw !== "never") throw refused;
+  return raw;
+}
+
 /** A field that may be absent, else must be as `read` makes it. */
 function absentOr<T>(raw: unknown, read: (v: unknown) => T): T | undefined {
   return raw === undefined ? undefined : read(raw);
@@ -616,6 +641,15 @@ export function computerRequestOf(raw: unknown): ComputerRequest | null {
           base,
         });
       }
+      case "setMerging":
+        return defined({
+          kind: "setMerging",
+          workspace,
+          project_id: shaped(fields.project_id, COMPUTER_FIELDS.id),
+          base: absentOr(fields.base, (v) => shaped(v, COMPUTER_FIELDS.base)),
+          merge: mergeOf(fields.merge),
+          push: pushOf(fields.push),
+        });
       case "removeWorktree": {
         const task_id = shaped(fields.task_id, COMPUTER_FIELDS.id);
         return flag(fields.discard)

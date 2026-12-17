@@ -76,7 +76,9 @@ import type {
   ComputerRequest,
   ComputerStatus,
   ComputerView,
+  FolderMerge,
   FolderMode,
+  FolderPush,
 } from "@/shared/bridge";
 
 /** The app's own question, in a dialog over the asking page's window: whether the person agrees. */
@@ -261,6 +263,41 @@ ${MODE_WORDS[request.mode]}
         if (!agreed || !this.parts.stillHere(page)) return failed("refused");
         // By the project's id: a key the folder was tied with may name another project since.
         const done = await cli.add(meant, folder.project_id, folder.path, { mode: request.mode, base: request.base });
+        if (done.ok) break;
+        if (done.code !== 1) return failed("failed");
+        if (!(await this.stillMeant(meant))) return failed("not_this_setup");
+        return failed("folder", done.words);
+      }
+      case "setMerging": {
+        const folder = detail.folders.find((f) => f.project_id === request.project_id);
+        if (!folder) return failed("failed");
+        if (!folder.tied) return failed("moved");
+        // The page is the server's: pushing to origin, or merging without asking, is agreed to here, in the app.
+        const agreed = await this.question(server, page, {
+          message: "Change how agents merge and push in this folder?",
+          detail:
+            `${checked(server.origin, detail.setup.workspace.slug)}
+
+` +
+            `Project:
+${folder.project}
+
+Folder:
+${folder.label}
+
+` +
+            `${MERGE_WORDS[request.merge]}
+
+${PUSH_WORDS[request.push]}`,
+          agree: "Change",
+        });
+        if (!agreed || !this.parts.stillHere(page)) return failed("refused");
+        const done = await cli.add(meant, folder.project_id, folder.path, {
+          mode: "worktree",
+          base: request.base,
+          merge: request.merge,
+          push: request.push,
+        });
         if (done.ok) break;
         if (done.code !== 1) return failed("failed");
         if (!(await this.stillMeant(meant))) return failed("not_this_setup");
@@ -497,6 +534,19 @@ export function lostWords(words: string): string {
 const MODE_WORDS: Record<FolderMode, string> = {
   worktree: "Each task gets its own worktree and branch beside the folder; the folder itself is not changed.",
   in_place: "Agents will work in the folder itself, on the files you work on, one run at a time.",
+};
+
+/** What a chat's agent does with its tasks' finished branches, in the app's own words. */
+const MERGE_WORDS: Record<FolderMerge, string> = {
+  auto: "Merging: a chat's agent merges each finished task's branch into the base by itself, once it has read the result.",
+  ask: "Merging: a chat's agent asks you before it merges a finished task's branch into the base.",
+};
+
+/** Whether it then pushes, in the app's own words. */
+const PUSH_WORDS: Record<FolderPush, string> = {
+  after_merge:
+    "Pushing: after it merges, it pushes the base to origin, never forced and no other branch, when the base held nothing of yours that origin lacks.",
+  never: "Pushing: it never pushes; you push the base yourself.",
 };
 
 /** How agents work in a folder, in the app's own words: its mode and base, as checked (shared/bridge.ts). */

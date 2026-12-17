@@ -84,7 +84,12 @@ function setUp(setup: ComputerDetail["setup"] = null) {
       },
       add: async (computer, project, folder, place) => {
         guards.push(computer);
-        const how = [place?.mode && `--mode ${place.mode}`, place?.base && `--base=${place.base}`].filter(Boolean);
+        const how = [
+          place?.mode && `--mode ${place.mode}`,
+          place?.base && `--base=${place.base}`,
+          place?.merge && `--merge ${place.merge}`,
+          place?.push && `--push ${place.push}`,
+        ].filter(Boolean);
         did.push([`add ${project} ${folder}`, ...how].join(" "));
         return answers.add;
       },
@@ -557,6 +562,52 @@ describe("Computer, what it does for its own page", () => {
       failure: "failed",
     });
     expect(made.did).toHaveLength(before);
+  });
+
+  it("changes a folder's merging and pushing only once the person agrees in the app's question; cancel changes nothing", async () => {
+    const made = setUp(setupFor(A.origin, "acme", "Acme"));
+    made.setStatus(
+      detail(setupFor(A.origin, "acme", "Acme"), {
+        folders: [{ project_id: MP, project: "SVA", path: "/Users/ann/game", label: "~/game", tied: true }],
+      }),
+    );
+    const setMerging = {
+      kind: "setMerging",
+      workspace: "id-acme",
+      project_id: MP,
+      base: "main",
+      merge: "ask",
+      push: "after_merge",
+    } as const;
+    made.answers.agree = false;
+    expect(await made.computer.handle(A, "page", setMerging)).toEqual({ ok: false, failure: "refused" });
+    expect(made.did).toEqual(["asked on page"]);
+    const asked = made.questions[0];
+    expect(asked?.message).toBe("Change how agents merge and push in this folder?");
+    expect(asked?.agree).toBe("Change");
+    expect(asked?.detail).toContain("Server:\nhttps://a.example\n\nWorkspace:\nacme");
+    expect(asked?.detail).toContain("Project:\nSVA\n\nFolder:\n~/game");
+    expect(asked?.detail).toContain("asks you before it merges");
+    expect(asked?.detail).toContain("it pushes the base to origin, never forced");
+    made.answers.agree = true;
+    made.use("page");
+    expect(await made.computer.handle(A, "page", setMerging)).toMatchObject({ ok: true });
+    expect(made.did.at(-1)).toBe(
+      `add ${MP} /Users/ann/game --mode worktree --base=main --merge ask --push after_merge`,
+    );
+    expect(made.guards).toEqual(["r1"]);
+    // A folder moved since: refused, nothing asked.
+    made.setStatus(
+      detail(setupFor(A.origin, "acme", "Acme"), {
+        folders: [{ project_id: MP, project: "SVA", path: "/Users/ann/game", label: "~/game", tied: false }],
+      }),
+    );
+    const asks = made.questions.length;
+    expect(await made.computer.handle(A, "page", { ...setMerging, push: "never" })).toEqual({
+      ok: false,
+      failure: "moved",
+    });
+    expect(made.questions).toHaveLength(asks);
   });
 
   it("refuses to change a folder that is no longer the one it was, asking nothing", async () => {

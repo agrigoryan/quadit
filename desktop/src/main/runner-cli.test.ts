@@ -130,11 +130,20 @@ describe("RunnerCli", () => {
     await cli.add("r1", "SVA", "/Users/ann/game", { mode: "worktree", base: "release/2.0" });
     await cli.add("r1", "SVA", "/Users/ann/game", { mode: "in_place" });
     await cli.add("r1", "SVA", "/Users/ann/game", {});
+    await cli.add("r1", "SVA", "/Users/ann/game", { mode: "worktree", merge: "ask", push: "never" });
     expect(ran.map((run) => run.args.slice(3))).toEqual([
       ["add", "SVA", "/Users/ann/game", "--mode", "worktree", "--base=release/2.0"],
       ["add", "SVA", "/Users/ann/game", "--mode", "in_place"],
       ["add", "SVA", "/Users/ann/game"],
+      ["add", "SVA", "/Users/ann/game", "--mode", "worktree", "--merge", "ask", "--push", "never"],
     ]);
+  });
+
+  it("refuses, running nothing, a merge or push not of their form", () => {
+    const { cli, ran } = cliAnswering();
+    expect(() => cli.add("r1", "SVA", "/Users/ann/game", { merge: "--force" as never })).toThrow();
+    expect(() => cli.add("r1", "SVA", "/Users/ann/game", { push: "always" as never })).toThrow();
+    expect(ran).toEqual([]);
   });
 
   const TASK = "01a2810d-c6f6-72d9-bd88-81493c8deb5c";

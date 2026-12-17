@@ -89,6 +89,10 @@ export interface RunnerCliParts {
 export interface FolderPlace {
   mode?: "worktree" | "in_place";
   base?: string;
+  /** A worktree folder's: whether a chat's agent merges its tasks' branches by itself or asks first. */
+  merge?: "auto" | "ask";
+  /** A worktree folder's: whether it then pushes the base, or never does. */
+  push?: "after_merge" | "never";
 }
 
 /** The forms of what reaches a command's arguments (the bridge holds a page's request to the same: shared/bridge.ts, COMPUTER_FIELDS). */
@@ -145,18 +149,20 @@ export class RunnerCli {
   /**
    * Ties `folder` (an absolute path) to the project `project` (its key, or its id):
    * `quadit runner add`, which checks the folder by its rules; with `mode`
-   * (worktree or in place; absent, the command decides by the folder) and
+   * (worktree or in place; absent, the command decides by the folder),
    * `base` (the branch worktrees are made from; one argument, so no parser
-   * reads it as a switch). As the computer `computer` only (guarded, below).
+   * reads it as a switch), and a worktree folder's `merge` and `push`. As the computer `computer` only (guarded, below).
    * Throws, running nothing, for a key, folder, mode or base not of their
    * form.
    */
   add(computer: string, project: string, folder: string, place: FolderPlace = {}): Promise<Done> {
     if (!(PROJECT_KEY.test(project) || ID.test(project)) || !isAbsolute(folder))
       throw new Error("not a project's key and a folder");
-    const { mode, base } = place;
+    const { mode, base, merge, push } = place;
     if (mode !== undefined && mode !== "worktree" && mode !== "in_place") throw new Error("not a folder's mode");
     if (base !== undefined && !BASE_BRANCH.test(base)) throw new Error("not a branch's name");
+    if (merge !== undefined && merge !== "auto" && merge !== "ask") throw new Error("not a folder's merge");
+    if (push !== undefined && push !== "after_merge" && push !== "never") throw new Error("not a folder's push");
     return this.change(
       guarded(computer, [
         "add",
@@ -164,6 +170,8 @@ export class RunnerCli {
         folder,
         ...(mode ? ["--mode", mode] : []),
         ...(base !== undefined ? [`--base=${base}`] : []),
+        ...(merge ? ["--merge", merge] : []),
+        ...(push ? ["--push", push] : []),
       ]),
     );
   }
