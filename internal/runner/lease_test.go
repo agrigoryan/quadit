@@ -17,7 +17,10 @@ func TestAClaimThatLapsesBeforeTheAcceptIsDroppedHere(t *testing.T) {
 	w.serve()
 	eventually(t, "the program's start", func() bool { return len(w.starts()) == 1 })
 	// No renewal taken from now on; not handed out again here.
-	w.srv.set(func(f *fakeServer) { f.awayFor["renew"], f.awayFor["watch"] = true, true; f.computer.Paused = true })
+	w.srv.set(func(f *fakeServer) {
+		f.awayFor["renew"], f.awayFor["watch"], f.awayFor["items"] = true, true, true
+		f.computer.Paused = true
+	})
 	w.clock.jump(time.Minute) // a sleep: the lease passed with no renewal taken
 	eventually(t, "the run dropped", func() bool { return len(w.open()) == 0 })
 	if alive(w.starts()[0].PID) || w.srv.run(run).end != nil {
@@ -75,7 +78,10 @@ func TestAClockSetBackDoesNotHideTheTimeAClaimWentUnrenewed(t *testing.T) {
 	w.srv.set(func(f *fakeServer) { f.computer.Paused = false })
 	w.serve()
 	eventually(t, "the program's start", func() bool { return len(w.starts()) == 1 })
-	w.srv.set(func(f *fakeServer) { f.awayFor["renew"], f.awayFor["watch"] = true, true; f.computer.Paused = true })
+	w.srv.set(func(f *fakeServer) {
+		f.awayFor["renew"], f.awayFor["watch"], f.awayFor["items"] = true, true, true
+		f.computer.Paused = true
+	})
 	w.clock.holdAwake()
 	w.clock.jump(-10 * time.Minute) // the clock set back
 	w.clock.advance(50 * time.Second)
@@ -91,7 +97,10 @@ func TestTheLeaseIsTheOneTheServerSays(t *testing.T) {
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
 	eventually(t, "the program's start", func() bool { return len(w.starts()) == 1 })
-	w.srv.set(func(f *fakeServer) { f.awayFor["renew"], f.awayFor["watch"] = true, true; f.computer.Paused = true })
+	w.srv.set(func(f *fakeServer) {
+		f.awayFor["renew"], f.awayFor["watch"], f.awayFor["items"] = true, true, true
+		f.computer.Paused = true
+	})
 	w.clock.jump(time.Minute)
 	time.Sleep(100 * time.Millisecond)
 	if !alive(w.starts()[0].PID) {
@@ -109,7 +118,10 @@ func TestARenewalOnItsWayIsWaitedForBeforeAClaimIsTakenForLapsed(t *testing.T) {
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
 	eventually(t, "the program's start", func() bool { return len(w.starts()) == 1 })
-	w.srv.set(func(f *fakeServer) { f.awayFor["renew"], f.awayFor["watch"] = true, true; f.computer.Paused = true })
+	w.srv.set(func(f *fakeServer) {
+		f.awayFor["renew"], f.awayFor["watch"], f.awayFor["items"] = true, true, true
+		f.computer.Paused = true
+	})
 	w.clock.jump(30 * time.Second) // no renewal taken for 30 s
 	gate := make(chan struct{})
 	renewals := func() int {
