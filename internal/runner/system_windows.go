@@ -451,3 +451,9 @@ func keepAwake(context.Context, int) (done func()) {
 // closeHandle lets a handle go; one that cannot be closed has nothing more
 // to give.
 func closeHandle(h windows.Handle) { _ = windows.CloseHandle(h) }
+
+// fileBusy says whether err is a file being held by another so that it
+// cannot be opened now: a sharing or a lock violation.
+func fileBusy(err error) bool {
+	return errors.Is(err, windows.ERROR_SHARING_VIOLATION) || errors.Is(err, windows.ERROR_LOCK_VIOLATION)
+}

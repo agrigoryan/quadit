@@ -2,6 +2,8 @@ package runner
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -151,5 +153,43 @@ func TestStatusEnumsAreTheseWordsAndNoOthers(t *testing.T) {
 		if !strings.Contains(string(raw), want) {
 			t.Errorf("status --json has no %s: %s", want, raw)
 		}
+	}
+}
+
+// A file the runner rewrites, busy for a moment as Windows makes it
+// (status reading it while the serving runner renames over it), is read
+// once it is free; a file busy for longer, or failing otherwise, gives
+// its error.
+func TestAFileBusyForAMomentIsReadOnceItIsFree(t *testing.T) {
+	errBusy := errors.New("busy")
+	busy := func(err error) bool { return errors.Is(err, errBusy) }
+	failing := func(times int, fault error) (func(string) ([]byte, error), *int) {
+		tries := 0
+		return func(string) ([]byte, error) {
+			tries++
+			if tries <= times {
+				return nil, fault
+			}
+			return []byte("{}"), nil
+		}, &tries
+	}
+
+	read, tries := failing(2, errBusy)
+	if raw, err := readTrying("record.json", read, busy); err != nil || string(raw) != "{}" || *tries != 3 {
+		t.Fatalf("busy twice: %q, %v after %d tries", raw, err, *tries)
+	}
+
+	read, tries = failing(1, fs.ErrNotExist)
+	if _, err := readTrying("record.json", read, busy); !errors.Is(err, fs.ErrNotExist) || *tries != 1 {
+		t.Fatalf("missing: %v after %d tries", err, *tries)
+	}
+
+	start := time.Now()
+	read, tries = failing(1000, errBusy)
+	if _, err := readTrying("record.json", read, busy); !errors.Is(err, errBusy) || *tries < 2 {
+		t.Fatalf("busy throughout: %v after %d tries", err, *tries)
+	}
+	if took := time.Since(start); took < busyFor || took > busyFor+time.Second {
+		t.Fatalf("busy throughout took %v, want about %v", took, busyFor)
 	}
 }

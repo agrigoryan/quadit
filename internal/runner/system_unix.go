@@ -313,3 +313,7 @@ func keepAwake(ctx context.Context, pid int) (done func()) {
 		_ = cmd.Wait() // its status says nothing
 	}
 }
+
+// fileBusy says whether err is a file being held by another so that it
+// cannot be opened now. macOS and Linux have no such refusal.
+func fileBusy(error) bool { return false }

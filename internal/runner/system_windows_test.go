@@ -172,3 +172,40 @@ func TestACmdProgramIsNotStartedInANetworkFolder(t *testing.T) {
 		}
 	}
 }
+
+// On Windows a file held by another so that none may share it is read
+// once it is let go, and the runner's rewrite of a file that status holds
+// open waits for it to be closed.
+func TestAFileStatusHoldsOpenIsReadAndRewrittenOnceItIsLetGo(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "record.json")
+	if err := writeFile(path, []byte(`{"a":1}`)); err != nil {
+		t.Fatal(err)
+	}
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := windows.CreateFile(p, windows.GENERIC_READ, 0, nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.ReadFile(path); !fileBusy(err) {
+		t.Fatalf("a file held unshared read as %v", err)
+	}
+	go func() { time.Sleep(busyFor / 4); closeHandle(h) }()
+	if raw, err := readFile(path); err != nil || string(raw) != `{"a":1}` {
+		t.Fatalf("read %q, %v", raw, err)
+	}
+
+	held, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { time.Sleep(100 * time.Millisecond); _ = held.Close() }()
+	if err := writeFile(path, []byte(`{"a":2}`)); err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := readFile(path); err != nil || string(raw) != `{"a":2}` {
+		t.Fatalf("read after the rewrite %q, %v", raw, err)
+	}
+}
