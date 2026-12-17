@@ -162,22 +162,33 @@ func apiValue(key, v string) any {
 
 // argsFrom turns the field=value arguments into a change's arguments,
 // leaving out the fields a command reads itself. Of a field given twice,
-// the last value counts; description=-, body=- and message=- are read
-// from stdin.
+// the last value counts; one of description=-, body=- and message=- is
+// read from stdin, as text whatever it says (two would split it by chance:
+// refused).
 func argsFrom(fields map[string][]string, skip ...string) (map[string]any, error) {
+	var fromStdin []string
+	for _, k := range []string{"description", "body", "message"} {
+		if vs := fields[k]; len(vs) > 0 && vs[len(vs)-1] == "-" && !slices.Contains(skip, k) {
+			fromStdin = append(fromStdin, k)
+		}
+	}
+	if len(fromStdin) > 1 {
+		return nil, fmt.Errorf("%s=- and %s=- both read standard input: give one of them from there, the other as text", fromStdin[0], fromStdin[1])
+	}
 	out := map[string]any{}
 	for k, vs := range fields {
 		if slices.Contains(skip, k) {
 			continue
 		}
-		v := vs[len(vs)-1]
-		if v == "-" && (k == "description" || k == "body" || k == "message") {
-			var err error
-			if v, err = readStdin(); err != nil {
+		if slices.Contains(fromStdin, k) {
+			text, err := readStdin()
+			if err != nil {
 				return nil, fmt.Errorf("%s=-: %w", k, err)
 			}
+			out[k] = text
+			continue
 		}
-		out[k] = apiValue(k, v)
+		out[k] = apiValue(k, vs[len(vs)-1])
 	}
 	return out, nil
 }

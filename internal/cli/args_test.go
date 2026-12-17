@@ -137,6 +137,21 @@ func TestArgsFrom(t *testing.T) {
 			t.Fatalf("got %#v, %v", got, err)
 		}
 	})
+	t.Run("stdin is text whatever it says, and only one field reads it", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "in.md")
+		if err := os.WriteFile(path, []byte("null"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		withStdin(t, path, os.O_RDONLY)
+		got, err := argsFrom(map[string][]string{"message": {"-"}})
+		if err != nil || got["message"] != "null" {
+			t.Fatalf("got %#v, %v", got, err)
+		}
+		got, err = argsFrom(map[string][]string{"description": {"-"}, "message": {"-"}})
+		if err == nil || !strings.Contains(err.Error(), "description=- and message=-") {
+			t.Fatalf("got %#v, %v; want two fields from stdin refused", got, err)
+		}
+	})
 	t.Run("stdin that cannot be read is an error", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "out")
 		withStdin(t, path, os.O_WRONLY|os.O_CREATE)
