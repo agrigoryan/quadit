@@ -236,7 +236,7 @@ func TestATranscriptIsTakenWhileTheClaimHolds(t *testing.T) {
 		if items, _ := w.transcriptOf(again.Run.ID); len(items) != 4 {
 			t.Fatalf("the transcript after the end: %+v", items)
 		}
-		if r := w.run(again.Run.ID); r.Summary != "Stopped halfway." || !r.StopConfirmed || r.Forced {
+		if r := w.run(again.Run.ID); r.Summary != "Stopped halfway." || !confirmed(r, true) || r.Forced {
 			t.Fatalf("a stopped run's end: %+v", r)
 		}
 		_ = key
@@ -278,7 +278,7 @@ func TestAForceStopKillsAtOnce(t *testing.T) {
 			if err := w.e.EndRun(w.ctx(), w.ws.ID, report(comp, c), engine.RunEnd{State: core.RunStopped}); err != nil {
 				t.Fatal(err)
 			}
-			if r := w.run(c.Run.ID); r.State != core.RunStopped || !r.Forced || !r.StopConfirmed || r.StopRequestedBy != w.owner.ID {
+			if r := w.run(c.Run.ID); r.State != core.RunStopped || !r.Forced || !confirmed(r, true) || r.StopRequestedBy != w.owner.ID {
 				t.Fatalf("a forced run its computer ended: %+v", r)
 			}
 		})
@@ -306,7 +306,7 @@ func TestAForceStopKillsAtOnce(t *testing.T) {
 			_, err := w.write(comp, c, engine.TranscriptWrite{Stage: core.StageWorking})
 			claimLost(t, err)
 			w.expire()
-			if r := w.run(c.Run.ID); r.State != core.RunStopped || !r.Forced || r.StopConfirmed {
+			if r := w.run(c.Run.ID); r.State != core.RunStopped || !r.Forced || !confirmed(r, false) {
 				t.Fatalf("a forced run its computer never ended: %+v", r)
 			}
 		})
@@ -314,7 +314,7 @@ func TestAForceStopKillsAtOnce(t *testing.T) {
 		t.Run("a claimed run ends at once", func(t *testing.T) {
 			c := next()
 			w.do(w.owner.ID, "run.stop", M{"id": c.Run.ID, "force": true})
-			if r := w.run(c.Run.ID); r.State != core.RunStopped || !r.Forced || r.StopConfirmed {
+			if r := w.run(c.Run.ID); r.State != core.RunStopped || !r.Forced || !confirmed(r, false) {
 				t.Fatalf("a claimed run forced: %+v", r)
 			}
 		})
@@ -323,12 +323,16 @@ func TestAForceStopKillsAtOnce(t *testing.T) {
 			w.do(w.owner.ID, "comment.create", M{"task": key, "body": "@alpha once more"})
 			r := w.openRun(alpha)
 			w.do(w.owner.ID, "run.stop", M{"id": r.ID, "force": true})
-			if r = w.run(r.ID); r.State != core.RunStopped || r.Forced {
+			if r = w.run(r.ID); r.State != core.RunStopped || r.Forced || !confirmed(r, false) {
 				t.Fatalf("a requested run forced: %+v", r)
 			}
 		})
 	})
 }
+
+// confirmed says a run that ended stopped says want of whether its computer
+// reported that end itself.
+func confirmed(r core.Run, want bool) bool { return r.StopConfirmed != nil && *r.StopConfirmed == want }
 
 // TestARunsEndKeepsWhatItsComputerSaid: the end's model, usage and files
 // are kept on the run, the first 200 files with the rest counted, and the
@@ -354,7 +358,7 @@ func TestARunsEndKeepsWhatItsComputerSaid(t *testing.T) {
 		}
 		r := w.run(c.Run.ID)
 		if r.Model != "opus" || r.Usage == nil || r.Usage.CostUSD != 0.25 || len(r.Files) != 200 || r.FilesMore != 10 || r.Files[199].Added != 199 ||
-			r.Summary != "It broke here." || r.StopConfirmed {
+			r.Summary != "It broke here." || r.StopConfirmed != nil {
 			t.Fatalf("the run as it ended: model %q, usage %+v, %d files and %d more, summary %q", r.Model, r.Usage, len(r.Files), r.FilesMore, r.Summary)
 		}
 	})

@@ -31,10 +31,11 @@ CREATE TABLE run_transcripts (
 );
 -- What a run's end says of it besides how it ended, and how a stop of it
 -- went: forced_at is when a person asked it killed, which the clock counts
--- from; stop_confirmed says its computer reported the end itself.
+-- from; stop_confirmed, on a run that ended stopped (null on any other, and
+-- on those stopped before), says its computer reported that end itself.
 ALTER TABLE runs ADD COLUMN model TEXT NOT NULL DEFAULT '';
 ALTER TABLE runs ADD COLUMN files {{JSON}};
 ALTER TABLE runs ADD COLUMN files_more {{INT}} NOT NULL DEFAULT 0;
 ALTER TABLE runs ADD COLUMN forced {{BOOL}} NOT NULL DEFAULT FALSE;
 ALTER TABLE runs ADD COLUMN forced_at {{TS}};
-ALTER TABLE runs ADD COLUMN stop_confirmed {{BOOL}} NOT NULL DEFAULT FALSE;
+ALTER TABLE runs ADD COLUMN stop_confirmed {{BOOL}};

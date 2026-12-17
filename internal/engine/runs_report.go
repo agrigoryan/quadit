@@ -245,7 +245,7 @@ func (e *Engine) EndRun(ctx context.Context, workspaceID string, rep Report, end
 			return invalid("state", "a run is stopped only when a person asked it to stop; one that ended otherwise failed, with its reason")
 		}
 		ended, err := c.end(&run, from, ending{state: end.State, reason: end.Reason, summary: summaryOf(end.Final), resetsAt: end.ResetsAt,
-			model: end.Model, usage: end.Usage, files: end.Files, filesMore: end.FilesMore, confirmed: run.StopRequestedAt != 0})
+			model: end.Model, usage: end.Usage, files: end.Files, filesMore: end.FilesMore, confirmed: true})
 		if err != nil || !ended {
 			if err == nil && run.State == core.RunClaimed && end.State == core.RunDone {
 				return invalid("state", "a run is done only once its program took the prompt (accept)")

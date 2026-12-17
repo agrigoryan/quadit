@@ -181,12 +181,14 @@ type Run struct {
 	Files     []RunFile `json:"files,omitempty" db:"files,json"`
 	FilesMore int       `json:"files_more,omitempty" db:"files_more"`
 	// Forced says a person asked the run killed at once (a force stop),
-	// ForcedAt when, which the server's clock counts from; StopConfirmed
-	// says its computer reported the end itself after a stop, where the
-	// server ending it says nothing of whether the program is gone.
+	// ForcedAt when, which the server's clock counts from. StopConfirmed,
+	// on every run that ended stopped and on no other, says whether its
+	// computer reported that end itself: false when the server ended it
+	// (the claim ran out, or no program had started), which says nothing
+	// of whether a program is gone.
 	Forced        bool  `json:"forced,omitempty" db:"forced"`
 	ForcedAt      int64 `json:"-" db:"forced_at,null"`
-	StopConfirmed bool  `json:"stop_confirmed,omitempty" db:"stop_confirmed"`
+	StopConfirmed *bool `json:"stop_confirmed,omitempty" db:"stop_confirmed"`
 	UpdatedSeq    int64 `json:"updated_seq" db:"updated_seq"`
 }
 

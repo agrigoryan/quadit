@@ -44,7 +44,7 @@ func TestUpgradeGivesRunsTheirTranscripts(t *testing.T) {
 			if err := db.Get(ctx, &r, store.Eq("id", run)); err != nil {
 				t.Fatal(err)
 			}
-			if r.Summary != "Stopped." || r.Model != "" || r.Files != nil || r.FilesMore != 0 || r.Forced || r.ForcedAt != 0 || r.StopConfirmed || r.Usage != nil {
+			if r.Summary != "Stopped." || r.Model != "" || r.Files != nil || r.FilesMore != 0 || r.Forced || r.ForcedAt != 0 || r.StopConfirmed != nil || r.Usage != nil {
 				t.Fatalf("a run kept from before: %+v", r)
 			}
 			item := core.RunItem{WorkspaceID: ws.ID, RunID: run, Ordinal: 1, Rev: 1, Kind: core.ItemText, State: core.ItemOK, Body: "words"}

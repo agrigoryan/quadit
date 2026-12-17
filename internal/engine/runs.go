@@ -555,7 +555,8 @@ func (st standing) goOn(run core.Run) bool {
 // ending is how a run ends: its state and reason, its summary, when a
 // usage limit resets, and who stopped it (forced: asked it killed at once);
 // what its computer said of it (model, usage, the files that changed), and
-// whether the computer reported the end itself after a stop (confirmed).
+// whether the computer reported the end itself (confirmed), which a run
+// that ends stopped keeps.
 type ending struct {
 	state, reason string
 	summary       string
@@ -614,8 +615,8 @@ func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error)
 		p.put("files", run.Files, e.files)
 		p.put("files_more", run.FilesMore, e.filesMore)
 	}
-	if e.confirmed {
-		p.put("stop_confirmed", run.StopConfirmed, true)
+	if e.state == core.RunStopped {
+		p.put("stop_confirmed", nil, e.confirmed)
 	}
 	if ended, err = c.move(run, from, p); err != nil || !ended {
 		return ended, err
