@@ -707,3 +707,60 @@ func TestAnUnclaimWaitsForATranscriptsWrite(t *testing.T) {
 		}
 	})
 }
+
+// TestAComputersRemovalWaitsForATranscriptsWrite: on Postgres, the end of
+// a run whose computer is removed waits for a write of its transcript under
+// way, and ends it after: the item written is kept with the run's end.
+func TestAComputersRemovalWaitsForATranscriptsWrite(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		if st.Dialect() != "postgres" {
+			t.Skip("SQLite has one writer: every write waits its turn")
+		}
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		w.agent("alpha")
+		comp := w.computer(w.owner.ID, "SVA")
+		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
+		c := w.claim(comp)
+		w.accept(comp, c)
+		held, let := make(chan struct{}), make(chan struct{})
+		release := sync.OnceFunc(func() { close(let) })
+		t.Cleanup(release)
+		wrote := make(chan error, 1)
+		go func() {
+			wrote <- st.WriteTranscript(w.ctx(), w.ws.ID, c.Run.ID, func(db store.DB) (bool, error) {
+				if _, err := db.Incr(w.ctx(), "run_transcripts", "rev", 1, store.Eq("run_id", c.Run.ID)); err != nil {
+					close(held)
+					return false, err
+				}
+				err := db.Upsert(w.ctx(), core.RunItem{RunID: c.Run.ID, Ordinal: 1, Rev: 1, Kind: core.ItemText, State: core.ItemOK}, "run_id", "ordinal")
+				close(held)
+				<-let
+				return true, err
+			})
+		}()
+		<-held
+		removed := make(chan error, 1)
+		go func() {
+			removed <- st.Write(w.ctx(), w.ws.ID, func(tx store.Tx) error {
+				return engine.EndComputerRuns(w.ctx(), tx, w.ws.ID, comp.ID, time.Now())
+			})
+		}()
+		select {
+		case err := <-removed:
+			t.Fatalf("the removal did not wait for the transcript's write: %v", err)
+		case <-time.After(500 * time.Millisecond):
+		}
+		release()
+		if err := <-wrote; err != nil {
+			t.Fatal(err)
+		}
+		if err := <-removed; err != nil {
+			t.Fatal(err)
+		}
+		if items, _ := w.transcriptOf(c.Run.ID); len(items) != 1 || w.run(c.Run.ID).Open() {
+			t.Fatalf("after the removal: %d items, run %+v", len(items), w.run(c.Run.ID))
+		}
+	})
+}
