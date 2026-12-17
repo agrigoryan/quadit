@@ -8,8 +8,9 @@
 // its run ended did not finish, and says so. How much shows follows the
 // person's setting: everything; the counts only, with what failed or runs
 // (`quiet`); or only the words and what failed, the runner's failed notices
-// among it (`messages`). An item of a kind this page does not know is a
-// neutral line, never counted as work.
+// among it (`messages`). The run's plan is a card of its own at its place in
+// every setting, never counted as work. An item of a kind this page does
+// not know is a neutral line, never counted as work.
 
 import { joinPhrases, t } from "@/lib/i18n";
 import { lengthOfMs } from "@/lib/time";
@@ -104,7 +105,10 @@ export interface Stretch {
 }
 
 export type Entry =
-  | { kind: "text"; key: string; item: TranscriptItem }
+  /** The agent's words; `writing` while it is still saying them. */
+  | { kind: "text"; key: string; item: TranscriptItem; writing: boolean }
+  /** The run's plan (plan.ts): a card at its place, in every setting, never counted as work. */
+  | { kind: "plan"; key: string; item: TranscriptItem }
   /** The runner's own line: a compaction, a retry, a warning. */
   | { kind: "notice"; key: string; item: TranscriptItem }
   /** An item of a kind this page does not know (a newer server's): a neutral line. */
@@ -113,9 +117,9 @@ export type Entry =
 
 const KINDS = new Set<string>(["text", "tool", "subagent", "thinking", "notice"]);
 
-/** Whether an item changes what the setting shows: in `messages`, only words and failures do. */
+/** Whether an item changes what the setting shows: in `messages`, only words, the plan and failures do. */
 export const shownIn = (item: TranscriptItem, shows: TranscriptShows) =>
-  shows !== "messages" || item.kind === "text" || item.state === "failed";
+  shows !== "messages" || item.kind === "text" || item.kind === "plan" || item.state === "failed";
 
 /** Ordinal of the subagent each item happened in; an item whose parent is not a subagent of the run stands at the top. */
 function byParent(items: readonly TranscriptItem[]): Map<number | null, TranscriptItem[]> {
@@ -192,7 +196,12 @@ function fold(
     const facts = { failed: item.state === "failed", unfinished: ended && item.state === "running" };
     if (item.kind === "text") {
       close();
-      if (item.body?.trim()) out.push({ kind: "text", key: `t${item.ordinal}`, item });
+      // Still being said, unless its run ended: then its words are as far as they went.
+      const writing = item.state === "running" && !ended;
+      if (item.body?.trim()) out.push({ kind: "text", key: `t${item.ordinal}`, item, writing });
+    } else if (item.kind === "plan") {
+      close();
+      out.push({ kind: "plan", key: `p${item.ordinal}`, item });
     } else if (item.kind === "notice") {
       close();
       if (shows !== "messages" || item.state === "failed") out.push({ kind: "notice", key: `n${item.ordinal}`, item });

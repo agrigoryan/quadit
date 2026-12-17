@@ -10,13 +10,14 @@ import { currentRun, fromOwnPage, WORKSPACE } from "./run";
 /** One thing the program did, as the items route takes it (the phase 2 contract, section 1). */
 export interface ReportedItem {
   ordinal: number;
-  kind: "text" | "tool" | "subagent" | "thinking" | "notice";
+  kind: "text" | "tool" | "subagent" | "thinking" | "notice" | "plan";
   state: "running" | "ok" | "failed";
   parent?: number;
   tool?: string;
   title?: string;
   body?: string;
   meta?: Record<string, unknown>;
+  started_at?: number;
 }
 
 /** What the run used, each field only when its program told it. */

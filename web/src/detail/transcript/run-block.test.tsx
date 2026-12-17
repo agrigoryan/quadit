@@ -656,6 +656,134 @@ describe("asking again and starting afresh", () => {
   });
 });
 
+describe("as it is said", () => {
+  /** Sends the run's stream a page of items, as the computer's 400 ms tick does. */
+  const tick = (items: TranscriptItem[]) => act(() => server.streams[0]?.send("items", page(items, { ended: false })));
+  const said = (body: string, state = "running", rev = 1): TranscriptItem => ({
+    ordinal: 1,
+    rev,
+    kind: "text",
+    state,
+    body,
+  });
+
+  it("shows a text as it grows, as one block, Markdown as far as it goes, then whole once said", async () => {
+    show(run("running"));
+    await waitFor(() => expect(server.streams).toHaveLength(1));
+    tick([said("I'll look at **the bo")]);
+    expect(await within(block()).findByText("the bo")).toHaveProperty("tagName", "STRONG");
+    expect(within(block()).getByText("Writing…")).toBeInTheDocument();
+    tick([said("I'll look at **the boss** first.\n\nThen the te", "running", 2)]);
+    expect(await within(block()).findByText(/Then the te/)).toBeInTheDocument();
+    // One text, one block: the rewrite under the same ordinal replaced what it said.
+    expect(within(block()).getAllByText(/I'll look at/)).toHaveLength(1);
+    tick([said("I'll look at **the boss** first.\n\nThen the tests.", "ok", 3)]);
+    expect(await within(block()).findByText("Then the tests.")).toBeInTheDocument();
+    expect(within(block()).queryByText("Writing…")).toBeNull();
+    expect(within(block()).getAllByText(/I'll look at/)).toHaveLength(1);
+  });
+
+  it("says a text still being said when its run ended is as far as it went", async () => {
+    show(run("stopped"), { reply: undefined });
+    fireEvent.click(screen.getByRole("button", { name: "Show what it did" }));
+    server.read(`${ITEMS}?after=0`, page([said("Half a thou")]));
+    await waitFor(() => expect(within(block()).getAllByText("Half a thou").length).toBeGreaterThan(0));
+    expect(within(block()).queryByText("Writing…")).toBeNull();
+  });
+
+  it("reads as thinking while thinking is all it does, with how long so far, then as thought", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now });
+    try {
+      show(run("running"));
+      await waitFor(() => expect(server.streams).toHaveLength(1));
+      tick([{ ordinal: 1, rev: 1, kind: "thinking", state: "running", started_at: now - 4000 }]);
+      expect(await within(block()).findByText("Thinking", { exact: true })).toBeInTheDocument();
+      expect(within(block()).getByText(/^Thinking… \d+s$/)).toBeInTheDocument();
+      // Something else under way: the line says it works.
+      tick([{ ordinal: 2, rev: 2, kind: "tool", tool: "Bash", title: "ls", state: "running" }]);
+      expect(await within(block()).findByText("Working", { exact: true })).toBeInTheDocument();
+      tick([
+        { ordinal: 1, rev: 3, kind: "thinking", state: "ok", meta: { ms: 6000 } },
+        { ordinal: 2, rev: 4, kind: "tool", tool: "Bash", title: "ls", state: "ok" },
+      ]);
+      await waitFor(() => expect(within(block()).queryByText(/^Thinking…/)).toBeNull());
+      fireEvent.click(within(block()).getByRole("button", { name: /^Ran a command/ }));
+      expect(within(block()).getByText("Thought for 6s")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("the plan", () => {
+  const plan = (body: string, title: string, state = "running", rev = 1): TranscriptItem => ({
+    ordinal: 2,
+    rev,
+    kind: "plan",
+    state,
+    title,
+    body,
+  });
+  const tick = (items: TranscriptItem[]) => act(() => server.streams[0]?.send("items", page(items, { ended: false })));
+  const card = () => within(block()).getByRole("region", { name: "Plan" });
+
+  it("is a card at its place with each entry's mark and the count, and the line names the entry in progress", async () => {
+    show(run("running"));
+    await waitFor(() => expect(server.streams).toHaveLength(1));
+    tick([
+      { ordinal: 1, rev: 1, kind: "tool", tool: "Bash", title: "ls", state: "ok" },
+      plan("[x] Read the code\n[~] Fix the **boss**\n[ ] Run the tests\n… and 2 more", "1 of 5 done"),
+      { ordinal: 3, rev: 3, kind: "tool", tool: "Bash", title: "pwd", state: "ok" },
+    ]);
+    expect(await within(block()).findByRole("region", { name: "Plan" })).toBeInTheDocument();
+    expect(within(card()).getByText("1 of 5 done")).toBeInTheDocument();
+    const entries = within(card())
+      .getAllByRole("listitem")
+      .map((li) => li.textContent);
+    expect(entries).toEqual([
+      "Done: Read the code",
+      "In progress: Fix the **boss**",
+      "To do: Run the tests",
+      "… and 2 more",
+    ]);
+    // Plain text: no Markdown read in it.
+    expect(card().querySelector("strong")).toBeNull();
+    // Never counted as work: the commands either side of it are two stretches.
+    expect(within(block()).getAllByRole("button", { name: /^Ran a command/ })).toHaveLength(2);
+    expect(within(block()).getByText("Now: Fix the **boss**")).toBeInTheDocument();
+    // What it showed first is not news.
+    expect(card().querySelector("[aria-live=polite]")?.textContent).toBe("");
+
+    // Rewritten in place; an entry done is said politely, once.
+    tick([plan("[x] Read the code\n[x] Fix the **boss**\n[~] Run the tests", "2 of 3 done", "running", 4)]);
+    await waitFor(() => expect(card().querySelector("[aria-live=polite]")?.textContent).toBe("2 of 3 done"));
+    expect(within(card()).getByRole("heading")).toHaveTextContent("Plan2 of 3 done");
+    expect(within(block()).getByText("Now: Run the tests")).toBeInTheDocument();
+    expect(within(block()).getAllByRole("region", { name: "Plan" })).toHaveLength(1);
+  });
+
+  it("shows in every setting, and stays as it ended once its run did, naming no entry on the line", async () => {
+    for (const shows of ["quiet", "messages"] as const) {
+      cleanup();
+      showTranscript(shows);
+      server = fakeTranscripts();
+      show(run("running"));
+      await waitFor(() => expect(server.streams).toHaveLength(1));
+      tick([plan("[~] Fix", "0 of 1 done")]);
+      expect(await within(block()).findByRole("region", { name: "Plan" })).toBeInTheDocument();
+    }
+    cleanup();
+    showTranscript("all");
+    server = fakeTranscripts();
+    server.read(`${ITEMS}?after=0`, page([plan("[x] Read\n[~] Fix", "1 of 2 done", "ok")]));
+    show(run("stopped"));
+    fireEvent.click(screen.getByRole("button", { name: "Show what it did" }));
+    expect(await within(block()).findByRole("region", { name: "Plan" })).toBeInTheDocument();
+    expect(within(card()).getByText("Fix")).toBeInTheDocument();
+    expect(within(block()).queryByText(/^Now:/)).toBeNull();
+  });
+});
+
 describe("how much shows", () => {
   const work = () =>
     page(

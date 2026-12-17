@@ -20,6 +20,7 @@ export const transcript = {
   "transcript.stage.resuming": "Resuming",
   "transcript.stage.starting": "Starting",
   "transcript.stage.working": "Working",
+  "transcript.stage.thinking": "Thinking",
   "transcript.preparing": "Preparing its folder on {computer}.",
   "transcript.resuming": "Resuming its session of {program} on {computer}.",
 
@@ -37,6 +38,17 @@ export const transcript = {
   "transcript.work.thoughtFor": "Thought for {time}",
   "transcript.failedCount": "{n} failed | {n} failed",
   "transcript.thinking": "Thinking…",
+  "transcript.thinkingFor": "Thinking… {time}",
+  // The agent's words while it is still saying them.
+  "transcript.writing": "Writing…",
+  // The run's plan: its to-do list, as a card in the run.
+  "transcript.plan.label": "Plan",
+  "transcript.plan.title": "Plan",
+  "transcript.plan.count": "{done} of {total} done",
+  "transcript.plan.pending": "To do: ",
+  "transcript.plan.doing": "In progress: ",
+  "transcript.plan.done": "Done: ",
+  "transcript.plan.now": "Now: {entry}",
   "transcript.running": "Running",
   "transcript.failed": "Failed",
   // A call or a subagent that was still running when its run ended.

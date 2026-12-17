@@ -296,3 +296,90 @@ test("a working run's transcript shows live in its block, folded per stretch, re
   await next.end("stopped");
   await expect(second.getByText(`Force stopped by ${OWNER.name}.`)).toBeVisible();
 });
+
+test("a run's words show as they are said, its thinking as it thinks, and its plan as a card its line follows", async ({
+  page,
+  project,
+  quadit: owner,
+}) => {
+  const handle = await newAgent(owner);
+  const laptop = await standInComputer(page.request, `E2E Mac ${randomUUID().slice(0, 4)}`, project.key);
+  const key = await project.newTask("Plan the boss fight", `assignee=@${handle}`);
+  await page.goto(`/${WORKSPACE.slug}/task/${key}`);
+  const block = runBlock(page, handle, `${OWNER.name} assigned it`);
+  const run = await laptop.claim();
+  await run.accept();
+
+  // Thinking, and nothing else yet: the line says so, and the row counts the time.
+  await run.items([{ ordinal: 1, kind: "thinking", state: "running", started_at: Date.now() }], { stage: "working" });
+  await expect(block.getByText("Thinking", { exact: true })).toBeVisible();
+  await expect(block.getByText(/^Thinking…/)).toBeVisible();
+  await run.items([{ ordinal: 1, kind: "thinking", state: "ok", meta: { ms: 6000 } }]);
+  await expect(block.getByText("Working", { exact: true })).toBeVisible();
+
+  // The plan, rewritten in place three times; the line names the entry in progress.
+  const plan = block.getByRole("region", { name: "Plan" });
+  await run.items([
+    {
+      ordinal: 2,
+      kind: "plan",
+      state: "running",
+      title: "0 of 3 done",
+      body: "[~] Read the boss\n[ ] Tune it\n[ ] Test it",
+    },
+  ]);
+  await expect(plan.getByText("0 of 3 done")).toBeVisible();
+  await expect(block.getByText("Now: Read the boss")).toBeVisible();
+  await run.items([
+    {
+      ordinal: 2,
+      kind: "plan",
+      state: "running",
+      title: "1 of 3 done",
+      body: "[x] Read the boss\n[~] Tune it\n[ ] Test it",
+    },
+  ]);
+  await expect(block.getByText("Now: Tune it")).toBeVisible();
+  await run.items([
+    {
+      ordinal: 2,
+      kind: "plan",
+      state: "running",
+      title: "2 of 3 done",
+      body: "[x] Read the boss\n[x] Tune it\n[~] Test it",
+    },
+  ]);
+  await expect(plan.getByText("2 of 3 done", { exact: true }).first()).toBeVisible();
+  await expect(block.getByText("Now: Test it")).toBeVisible();
+  await expect(block.getByRole("region", { name: "Plan" })).toHaveCount(1);
+
+  // Words as they are said: one block that grows, Markdown as far as it goes, then whole.
+  await run.items([{ ordinal: 3, kind: "text", state: "running", body: "The boss now has **two pha" }]);
+  await expect(block.locator("strong", { hasText: "two pha" })).toBeVisible();
+  await expect(block.getByText("Writing…")).toBeVisible();
+  await run.items([
+    { ordinal: 3, kind: "text", state: "running", body: "The boss now has **two phases**, and the sec" },
+  ]);
+  await expect(block.getByText(/and the sec/)).toBeVisible();
+  await run.items([
+    { ordinal: 3, kind: "text", state: "ok", body: "The boss now has **two phases**, and the second is faster." },
+  ]);
+  await expect(block.getByText(/and the second is faster\./)).toBeVisible();
+  await expect(block.getByText("Writing…")).toHaveCount(0);
+  await expect(block.getByText(/^The boss now has/)).toHaveCount(1);
+
+  // Ended: the plan stays as it ended, and the line names no entry.
+  await run.items([
+    {
+      ordinal: 2,
+      kind: "plan",
+      state: "ok",
+      title: "3 of 3 done",
+      body: "[x] Read the boss\n[x] Tune it\n[x] Test it",
+    },
+  ]);
+  await run.end("done", { final: "The boss now has **two phases**, and the second is faster." });
+  await expect(block.getByText("Done", { exact: true })).toBeVisible();
+  await expect(block.getByText(/^Now:/)).toHaveCount(0);
+  await expect(plan.getByText("3 of 3 done", { exact: true }).first()).toBeVisible();
+});

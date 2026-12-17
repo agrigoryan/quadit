@@ -14,8 +14,11 @@ import type { RunItem, RunItemMeta } from "@/types/rows.gen";
 /**
  * One thing the program did. `kind`: the agent's words (`text`, Markdown), a
  * tool call and its result (`tool`), a subagent whose own items name it as
- * `parent` (`subagent`), that it thought (`thinking`), or the runner's own
- * line (`notice`); a kind this page does not know is shown as a neutral line.
+ * `parent` (`subagent`), that it thought (`thinking`), the runner's own
+ * line (`notice`), or the run's plan, one a run (`plan`: its title "2 of 3
+ * done", its body one entry a line marked `[ ]`, `[~]` or `[x]`); a kind
+ * this page does not know is shown as a neutral line. A `text` that is
+ * `running` is rewritten with the words so far as they are said.
  * `state`: running, ok or failed. `parent` is absent at the top; times are
  * the computer's clock in Unix ms.
  */

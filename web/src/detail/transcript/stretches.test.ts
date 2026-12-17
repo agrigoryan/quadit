@@ -175,10 +175,38 @@ describe("what must not hide", () => {
 
   it("shows an item of a kind it does not know as a neutral line, never as work", () => {
     next = 0;
-    const items = [bash("ls"), item({ kind: "plan", title: "A plan" }), bash("pwd")];
+    const items = [bash("ls"), item({ kind: "hologram", title: "A hologram" }), bash("pwd")];
     const entries = entriesOf(items, "all");
     expect(kinds(entries)).toEqual(["work", "unknown", "work"]);
     expect(stretches(entries).map((st) => st.count?.counts)).toEqual([{ command: 1 }, { command: 1 }]);
+  });
+
+  it("shows the plan as a card at its place in every setting, never counted as work", () => {
+    next = 0;
+    const plan = item({ kind: "plan", state: "running", title: "1 of 2 done", body: "[x] Read\n[~] Fix" });
+    const items = [bash("ls"), plan, bash("pwd"), text("Done.")];
+    for (const shows of ["all", "quiet", "messages"] as const) {
+      const entries = entriesOf(items, shows);
+      expect(entries.filter((e) => e.kind === "plan").map((e) => e.key)).toEqual([`p${plan.ordinal}`]);
+    }
+    const entries = entriesOf(items, "all");
+    expect(kinds(entries)).toEqual(["work", "plan", "work", "text"]);
+    expect(stretches(entries).map((st) => st.count?.counts)).toEqual([{ command: 1 }, { command: 1 }]);
+    expect(kinds(entriesOf(items, "messages"))).toEqual(["plan", "text"]);
+  });
+
+  it("keeps a text rewritten as it is said as one entry, still being written until it is ok or its run ended", () => {
+    next = 0;
+    const said = text("I'll look", { state: "running" });
+    const grown = { ...said, rev: 9, body: "I'll look at the tests." };
+    const once = (items: TranscriptItem[], ended = false) =>
+      entriesOf(items, "all", ended).filter((e) => e.kind === "text");
+    expect(once([said])).toMatchObject([{ key: `t${said.ordinal}`, writing: true }]);
+    expect(once([grown])).toMatchObject([{ key: `t${said.ordinal}`, writing: true }]);
+    expect(once([{ ...grown, state: "ok" }])).toMatchObject([{ key: `t${said.ordinal}`, writing: false }]);
+    expect(once([grown], true)).toMatchObject([{ writing: false }]);
+    // Nothing said yet is nothing shown.
+    expect(once([{ ...said, body: "" }])).toEqual([]);
   });
 
   it("takes a tool named like an object's own property for another tool", () => {

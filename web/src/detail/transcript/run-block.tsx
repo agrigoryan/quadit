@@ -1,7 +1,8 @@
 // One run of an agent, as a block in the task's timeline at the place it
 // was asked. Its line: the agent, the state in words (the stage while it
 // starts), what asked it, the computer, how long, Details, and Stop while it
-// can be stopped. Under the line: why a queued run waits, how it starts, why
+// can be stopped; while it works, "Thinking" while thinking is all it does,
+// and the entry of its plan in progress. Under the line: why a queued run waits, how it starts, why
 // one failed or did not start, how one was stopped. Then, live while it
 // works, the agent's words and its work folded per stretch
 // (detail/transcript/entries.tsx); an ended run is its line and its reply
@@ -35,7 +36,8 @@ import { RunFacts, RunFiles } from "@/detail/transcript/run-facts";
 import { NewSessionDialog } from "@/detail/transcript/new-session";
 import { RunStop, StoppedNote } from "@/detail/transcript/run-stop";
 import { useTranscriptShows } from "@/detail/transcript/shows";
-import { stageOf } from "@/detail/transcript/stage";
+import { doingNow, planOf } from "@/detail/transcript/plan";
+import { stageOf, thinkingNow } from "@/detail/transcript/stage";
 import { type Entry, entriesOf } from "@/detail/transcript/stretches";
 import { Asked, StateMark, Waits } from "@/insights/agents/run-row";
 import { programName, reasonWords, runTitle, type ShownState } from "@/insights/agents/run-words";
@@ -165,6 +167,10 @@ export function RunBlock({
   }, [all, replied, replyWords]);
   const expanded = live || opened;
   const stage = stageOf(run, transcript);
+  const thinking = useMemo(() => thinkingNow(run, transcript.items), [run, transcript.items]);
+  // While it works, its line names the entry of its plan in progress.
+  const plan = useMemo(() => (live ? planOf(transcript.items) : undefined), [live, transcript.items]);
+  const doing = doingNow(plan);
 
   const handle = agent ? `@${agent.handle}` : t("common.agent");
   const title = runTitle(run, askedBy);
@@ -202,9 +208,21 @@ export function RunBlock({
         <div className="flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1 px-3 pt-2.5">
           <Avatar member={agent} size="sm" />
           <span className="min-w-0 truncate text-sm font-medium">{agent?.name ?? t("common.agent")}</span>
-          <StateMark shown={shown} word={stage ? t(`transcript.stage.${stage}`) : undefined} />
-          <span className="min-w-0 flex-1 basis-24 truncate text-xs text-ink-2" title={title}>
+          <StateMark
+            shown={shown}
+            word={thinking ? t("transcript.stage.thinking") : stage ? t(`transcript.stage.${stage}`) : undefined}
+          />
+          <span
+            className="min-w-0 flex-1 basis-24 truncate text-xs text-ink-2"
+            title={doing ? `${title} · ${t("transcript.plan.now", { entry: doing })}` : title}
+          >
             {title}
+            {doing && (
+              <>
+                <span aria-hidden> · </span>
+                <span className="text-ink">{t("transcript.plan.now", { entry: doing })}</span>
+              </>
+            )}
           </span>
           <span className="flex shrink-0 items-center gap-2 text-xs text-ink-2 tnum">
             {run.machine_name && <span className="max-w-32 truncate max-md:hidden">{run.machine_name}</span>}

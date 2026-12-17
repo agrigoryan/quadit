@@ -28,14 +28,17 @@ import {
   Wrench,
   X,
 } from "lucide-react";
+import { useNow } from "@/data/live";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
 import { lengthOfMs } from "@/lib/time";
 import type { TranscriptItem } from "@/types/transcript";
 import { Diff } from "@/detail/transcript/diff";
+import { settleTail, splitGrowing } from "@/detail/transcript/growing";
 import { scrollBox } from "@/detail/transcript/scroll-box";
 import { countWords, type Entry, type Stretch, type WorkKind, type WorkRow } from "@/detail/transcript/stretches";
-import { Markdown } from "@/ui/markdown";
+import { Markdown, MarkdownParts } from "@/ui/markdown";
+import { PlanCard } from "@/detail/transcript/plan-card";
 
 /** How many entries a long run shows at first, and how many more each "Show earlier" brings. */
 const ENTRIES_AT_ONCE = 30;
@@ -110,6 +113,19 @@ function StateMark({ row }: { row: WorkRow }) {
   if (item.state === "failed")
     return <X className="size-3.5 shrink-0 text-danger" aria-label={t("transcript.failed")} />;
   return null;
+}
+
+/**
+ * A thinking still under way, with how long so far, ticking. From when the
+ * program began it, by the computer's clock; a computer clock ahead of this
+ * one counts from when the page first saw it.
+ */
+function ThinkingNow({ item }: { item: TranscriptItem }) {
+  const now = useNow(1000);
+  const [seen] = useState(() => Date.now());
+  const since = item.started_at && item.started_at <= now ? item.started_at : seen;
+  const time = lengthOfMs(now - since);
+  return <>{time ? t("transcript.thinkingFor", { time }) : t("transcript.thinking")}</>;
 }
 
 /** What a row says on its line, by what it is; never nothing. */
@@ -232,7 +248,7 @@ const Row = memo(function Row({ row }: { row: WorkRow }) {
     <>
       <Icon className={cx("size-3.5 shrink-0", row.failed ? "text-danger" : "text-ink-3")} aria-hidden />
       <span className={cx("min-w-0 truncate", mono && "font-mono text-xs", row.failed && "text-ink")} title={title}>
-        {title}
+        {row.kind === "thinking" && item.state === "running" && !row.unfinished ? <ThinkingNow item={item} /> : title}
       </span>
       <StateMark row={row} />
       <RowFacts item={item} />
@@ -354,7 +370,27 @@ function Notice({ item, unknown }: { item: TranscriptItem; unknown?: boolean }) 
   );
 }
 
-const TextEntry = memo(function TextEntry({ item }: { item: TranscriptItem }) {
+/**
+ * The agent's words while it says them: its finished blocks, each read once,
+ * and the one it is in, tidied so it does not jump (growing.ts); a quiet
+ * line under it says it is still being written. Not read aloud as it grows.
+ */
+function GrowingText({ body }: { body: string }) {
+  const { done, tail } = splitGrowing(body);
+  const shown = settleTail(tail);
+  return (
+    <div aria-busy="true" className="flex flex-col gap-1">
+      <MarkdownParts parts={shown.trim() ? [...done, shown] : done} tight imagesAsLinks />
+      <span className="flex items-center gap-1.5 text-xs text-ink-3">
+        <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-ink-3" />
+        {t("transcript.writing")}
+      </span>
+    </div>
+  );
+}
+
+const TextEntry = memo(function TextEntry({ item, writing }: { item: TranscriptItem; writing: boolean }) {
+  if (writing) return <GrowingText body={item.body ?? ""} />;
   return <Markdown text={item.body ?? ""} tight imagesAsLinks />;
 });
 
@@ -372,7 +408,9 @@ export function Entries({ entries, settled = true }: { entries: Entry[]; settled
         .slice(start)
         .map((entry) =>
           entry.kind === "text" ? (
-            <TextEntry key={entry.key} item={entry.item} />
+            <TextEntry key={entry.key} item={entry.item} writing={entry.writing} />
+          ) : entry.kind === "plan" ? (
+            <PlanCard key={entry.key} item={entry.item} />
           ) : entry.kind === "notice" || entry.kind === "unknown" ? (
             <Notice key={entry.key} item={entry.item} unknown={entry.kind === "unknown"} />
           ) : (

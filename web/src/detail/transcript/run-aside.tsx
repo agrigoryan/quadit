@@ -9,7 +9,7 @@ import { useMember, useRows } from "@/data/selectors";
 import { t } from "@/lib/i18n";
 import type { Run } from "@/types/runs";
 import { RunFacts } from "@/detail/transcript/run-facts";
-import { stageOf } from "@/detail/transcript/stage";
+import { stageOf, thinkingNow } from "@/detail/transcript/stage";
 import { StateMark } from "@/insights/agents/run-row";
 import { Avatar } from "@/ui/avatar";
 
@@ -17,12 +17,16 @@ function RunAtWork({ run }: { run: Run }) {
   const agent = useMember(run.agent_id);
   const transcript = useTranscript(run.id, "live");
   const stage = stageOf(run, transcript);
+  const thinking = thinkingNow(run, transcript.items);
   return (
     <section aria-label={t("transcript.atWork", { agent: agent ? `@${agent.handle}` : t("common.agent") })}>
       <div className="flex h-7 items-center gap-2">
         <Avatar member={agent} size="xs" />
         <span className="min-w-0 truncate text-sm font-medium">{agent?.name ?? t("common.agent")}</span>
-        <StateMark shown={run.state} word={stage ? t(`transcript.stage.${stage}`) : undefined} />
+        <StateMark
+          shown={run.state}
+          word={thinking ? t("transcript.stage.thinking") : stage ? t(`transcript.stage.${stage}`) : undefined}
+        />
       </div>
       <RunFacts run={run} usage={transcript.usage} className="mt-1" />
     </section>
