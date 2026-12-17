@@ -1,8 +1,10 @@
 Quadit started you again on SVA-12 in this same session, on Test Mac in ~/devel/game. This is run 01a27e00-0000-7000-8000-000000000001. You work for @bea now. Your last message is posted on the task as your reply to @bea, so do not post it as a comment yourself; use `quadit result` for a result with evidence. @bea answered your question (decision 01a27e00-0000-7000-8000-0000000000d1); the answer and anything else new are between the two QUADIT-ITEMS lines:
 QUADIT-ITEMS-a1b2c3d4e5f6
-ITEM #60 picked SVA-12 from @bea: "Use the short form."
+ITEM #60 picked SVA-12 from @bea:
+> Use the short form.
 decision 01a27e00-0000-7000-8000-0000000000d1
-ITEM #57 comment SVA-12 from @carl: "Also the changelog."
+ITEM #57 comment SVA-12 from @carl:
+> Also the changelog.
 QUADIT-ITEMS-a1b2c3d4e5f6
 
 Go on from where you stopped, acting on that answer. If it does not settle the question, say what is unclear with `quadit unclear 01a27e00-0000-7000-8000-0000000000d1 "…"` and end your turn. Follow `quadit help agent` (run it if you have not read it in this session). Above all: read the task first (`quadit show SVA-12`); when only a person can decide, ask with `quadit ask` and end your turn, never wait in a loop; never put a secret or a token in anything you write or run, nor a file's contents in a comment or your reply; work on SVA-12 only, and never change who you work as or which server `quadit` uses.

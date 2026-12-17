@@ -750,12 +750,52 @@ func TestAClaimCarriesABoundedNumberOfItemsEachCut(t *testing.T) {
 		for i := range 120 {
 			w.do(w.owner.ID, "comment.create", M{"task": key, "body": "@alpha and this too, " + strconv.Itoa(i)})
 		}
-		w.do(w.owner.ID, "comment.create", M{"task": key, "body": "@alpha " + strings.Repeat("long ", 600)})
+		long := "@alpha " + strings.Repeat("long ", 4000) // 20 KiB
+		w.do(w.owner.ID, "comment.create", M{"task": key, "body": long})
 		c := w.claim(comp)
 		last := c.Items[len(c.Items)-1]
-		if len(c.Items) != 100 || c.ItemsLeft != 22 || c.Items[0].Type != core.NoteAssigned || !strings.HasPrefix(last.Text, "@alpha long") ||
-			len([]rune(last.Text)) > 1000 || !strings.HasSuffix(c.Items[len(c.Items)-2].Text, ", 119") {
-			t.Fatalf("%d items, %d left out, the first %+v, the last %d characters", len(c.Items), c.ItemsLeft, c.Items[0], len([]rune(last.Text)))
+		if len(c.Items) != 100 || c.ItemsLeft != 22 || c.Items[0].Type != core.NoteAssigned || !strings.HasSuffix(c.Items[len(c.Items)-2].Text, ", 119") {
+			t.Fatalf("%d items, %d left out, the first %+v", len(c.Items), c.ItemsLeft, c.Items[0])
+		}
+		kept, line, cut := strings.Cut(last.Text, "\n\n(Cut here: the comment is longer. Read it whole on "+key+".)")
+		if !cut || line != "" || len(kept) != 16<<10 || !strings.HasPrefix(long, kept) {
+			t.Fatalf("the long comment is handed as %d bytes, cut %v: %q", len(last.Text), cut, last.Text[len(last.Text)-80:])
+		}
+	})
+}
+
+// TestARunIsHandedTheCommentAsItIsWhenItIsClaimed: a comment waiting for a
+// run is handed whole, Markdown as written and as edited while it waited,
+// not its inbox snippet; one deleted while it waited asks nothing and is
+// not handed.
+func TestARunIsHandedTheCommentAsItIsWhenItIsClaimed(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		alpha := w.agent("alpha")
+		comp := w.computer(w.owner.ID, "SVA")
+		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
+		first := w.claim(comp)
+		body := "Make it **bigger**:\n\n- a sword\n- a shield\n\n" + strings.Repeat("And red. ", 60)
+		edited := w.do(w.owner.ID, "comment.create", M{"task": key, "body": "draft"}).Ref
+		w.do(w.owner.ID, "comment.update", M{"id": edited, "body": body})
+		gone := w.do(w.owner.ID, "comment.create", M{"task": key, "body": "Never mind this one."}).Ref
+		w.do(w.owner.ID, "comment.delete", M{"id": gone})
+		w.finish(comp, first, "Drawn.")
+
+		next := w.claim(comp)
+		if len(next.Items) != 1 || next.Items[0].Text != body {
+			t.Fatalf("the run is handed %+v", next.Items)
+		}
+		var deleted []core.Notification
+		for _, n := range w.inbox(alpha) {
+			if n.EntityID == gone {
+				deleted = append(deleted, n)
+			}
+		}
+		if len(deleted) != 1 || deleted[0].RunID != first.Run.ID {
+			t.Fatalf("the deleted comment's item was not settled by the run that ended: %+v", deleted)
 		}
 	})
 }

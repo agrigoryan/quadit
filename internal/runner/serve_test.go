@@ -46,7 +46,7 @@ func TestARunIsClaimedAcceptedReportedAndEndsDone(t *testing.T) {
 		t.Fatalf("the environment: %v", start.Env)
 	}
 	for _, want := range []string{"Quadit started you, @builder, on Test Mac in ~/sva, for task SVA-12.", "This is run " + run,
-		`ITEM #41 assigned SVA-12 from @bea: "Please add hello to the readme."`, "your reply to @bea"} {
+		"ITEM #41 assigned SVA-12 from @bea:\n> Please add hello to the readme.", "your reply to @bea"} {
 		if !strings.Contains(start.Stdin, want) {
 			t.Fatalf("the prompt has no %q:\n%s", want, start.Stdin)
 		}

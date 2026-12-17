@@ -4,7 +4,8 @@
 // runner checked the form of, or knows itself; the task's title and the
 // workspace's name are never in it. The items, members' words, sit
 // between two lines with a nonce made for the run, which their words
-// cannot guess.
+// cannot guess; each item's words are quoted, every line of them behind
+// "> ", so that no line of theirs reads as another item.
 
 package runner
 
@@ -43,10 +44,14 @@ var (
 )
 
 // maxPromptItems is the most items a prompt carries: the cause, and the
-// latest after it. maxPrompt is the most bytes a prompt is.
+// latest after it. maxPrompt is the most bytes a prompt is. itemsTextMost
+// is the most bytes of the items' words a prompt quotes whole: the
+// cause's first, then the newest's; an item past it is quoted on one line,
+// cut, and says where its words are whole.
 const (
 	maxPromptItems = 100
 	maxPrompt      = 256 << 10
+	itemsTextMost  = 192 << 10
 )
 
 // errPromptTooLong refuses a prompt past maxPrompt: nothing is started.
@@ -65,6 +70,19 @@ func buildPrompt(f promptFacts, nonce string) (string, error) {
 	records := make([]string, 0, min(len(f.Items), maxPromptItems)+1)
 	cut := max(len(f.Items)-maxPromptItems, 0)
 	left := cut + max(f.ItemsLeft, 0) // those the server left out come right after the cause too
+	// Which items' words are quoted whole: the cause's, then the newest's
+	// first, while they fit.
+	whole := make([]bool, len(f.Items))
+	budget := itemsTextMost
+	for n := range len(f.Items) - cut {
+		i := 0
+		if n > 0 {
+			i = len(f.Items) - n
+		}
+		if size := len(f.Items[i].Text); size <= budget {
+			whole[i], budget = true, budget-size
+		}
+	}
 	for i, item := range f.Items {
 		if i == 1 && left > 0 {
 			records = append(records, "("+strconv.Itoa(left)+" items between these are left out here: they are in your inbox on "+f.Key+" (`quadit inbox all=1`))")
@@ -72,7 +90,7 @@ func buildPrompt(f promptFacts, nonce string) (string, error) {
 		if i > 0 && i <= cut {
 			continue
 		}
-		records = append(records, item.record(f.Key))
+		records = append(records, item.record(f.Key, whole[i]))
 	}
 	var head Item
 	if len(f.Items) > 0 {
@@ -126,9 +144,12 @@ func buildPrompt(f promptFacts, nonce string) (string, error) {
 	return prompt, nil
 }
 
-// record is the item as a prompt gives it: its line, and for an item
-// about a decision the decision's id.
-func (item Item) record(key string) string {
+// record is the item as a prompt gives it: its line, then its words, quoted
+// whole, each of their lines behind "> " so that none reads as a line of
+// the prompt's own, or when they are not to be whole, on its line between
+// double quotes, cut, saying where they are whole; and for an item about a
+// decision, the decision's id.
+func (item Item) record(key string, whole bool) string {
 	parts := []string{"ITEM", "#" + strconv.FormatInt(item.Seq, 10)}
 	if itemTypeForm.MatchString(item.Type) {
 		parts = append(parts, item.Type)
@@ -137,7 +158,34 @@ func (item Item) record(key string) string {
 	if author := strings.TrimPrefix(item.Author, "@"); handleForm.MatchString(author) {
 		parts = append(parts, "from @"+author)
 	}
-	line := strings.Join(parts, " ") + `: "` + quotable(item.Text) + `"`
+	line := strings.Join(parts, " ")
+	words := strings.TrimSpace(strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n' || r == '\t':
+			return r
+		case r == '\r':
+			return -1
+		case unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r):
+			return '\n'
+		case unicode.IsControl(r):
+			return ' '
+		}
+		return r
+	}, item.Text))
+	switch quote, cut := quotable(words); {
+	case words == "":
+		line += `: ""`
+	case whole:
+		lines := strings.Split(words, "\n")
+		for i, l := range lines {
+			lines[i] = strings.TrimRight("> "+l, " \t")
+		}
+		line += ":\n" + strings.Join(lines, "\n")
+	case cut:
+		line += `: "` + quote + `" (cut here: its words are whole on ` + key + `)`
+	default:
+		line += `: "` + quote + `"`
+	}
 	if id.Valid(item.Decision) {
 		line += "\ndecision " + item.Decision
 	}
@@ -145,20 +193,11 @@ func (item Item) record(key string) string {
 }
 
 // quotable is an item's words as they are put between double quotes: on
-// one line, without control characters, their own double quotes made
-// single, at most 200 characters.
-func quotable(text string) string {
-	text = strings.Map(func(r rune) rune {
-		switch {
-		case r == '"':
-			return '\''
-		case unicode.IsControl(r) || unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r):
-			return ' '
-		}
-		return r
-	}, text)
-	runes := []rune(strings.Join(strings.Fields(text), " "))
-	return string(runes[:min(len(runes), 200)])
+// one line, their own double quotes made single, at most 200 characters;
+// cut says some were left out.
+func quotable(text string) (quote string, cut bool) {
+	runes := []rune(strings.Join(strings.Fields(strings.ReplaceAll(text, `"`, "'")), " "))
+	return string(runes[:min(len(runes), 200)]), len(runes) > 200
 }
 
 // The prompts and their parts. {reply} and {rules} are filled in first,

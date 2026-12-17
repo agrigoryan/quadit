@@ -71,9 +71,9 @@ type Claim struct {
 	// a missing sign-in); "" for none.
 	ContinuesRun string `json:"continues_run"`
 	// Items are what the run carries, the item that caused it first, then
-	// oldest first: at most claimItemsMost, the cause and the latest, each
-	// text cut to claimItemText characters; ItemsLeft counts those left
-	// out (all of them are in the agent's inbox).
+	// oldest first: at most claimItemsMost, the cause and the latest;
+	// ItemsLeft counts those left out (all of them are in the agent's
+	// inbox).
 	Items     []ClaimItem `json:"items"`
 	ItemsLeft int         `json:"items_left"`
 	// NextOrdinal is the ordinal the run's transcript goes on at: 1 for a
@@ -81,16 +81,20 @@ type Claim struct {
 	NextOrdinal int64 `json:"next_ordinal"`
 }
 
-// claimItemsMost is the most items a claim carries; claimItemText, the
-// most characters of an item's text it carries.
+// claimItemsMost is the most items a claim carries; claimTextMost, the
+// most bytes of a comment's body it hands as an item's text.
 const (
 	claimItemsMost = 100
-	claimItemText  = 1000
+	claimTextMost  = 16 << 10
 )
 
 // ClaimItem is one item a run carries: its id and feed position, its type,
 // who made it, the words a prompt quotes, and the question it is about
-// when it answers or asks one.
+// when it answers or asks one. The words of an item about a comment are
+// the comment's body as it is when the run is claimed, Markdown as
+// written (an edit made while it waited is what the run is handed), cut
+// past claimTextMost with a line that says so; those of any other item
+// are its inbox snippet.
 type ClaimItem struct {
 	ID       string `json:"id"`
 	Seq      int64  `json:"seq"`
@@ -370,14 +374,41 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 		handleOf[m.UserID] = "@" + m.Handle
 	}
 	out.AskedBy = handleOf[run.AskedBy]
+	var commentIDs []string
 	for _, n := range asking {
-		item := ClaimItem{ID: n.ID, Seq: n.Seq, Type: n.Type, Author: handleOf[n.ActorID], Text: cutRunes(n.Snippet, claimItemText)}
+		if n.EntityType == "comment" {
+			commentIDs = append(commentIDs, n.EntityID)
+		}
+	}
+	comments, err := store.ListIn[core.Comment](c.ctx, c.tx, "id", commentIDs)
+	if err != nil {
+		return nil, err
+	}
+	bodyOf := map[string]string{}
+	for _, cm := range comments {
+		bodyOf[cm.ID] = cm.Body
+	}
+	for _, n := range asking {
+		item := ClaimItem{ID: n.ID, Seq: n.Seq, Type: n.Type, Author: handleOf[n.ActorID], Text: n.Snippet}
+		if body, ok := bodyOf[n.EntityID]; ok && n.EntityType == "comment" {
+			item.Text = handedText(body, t.Key)
+		}
 		if n.EntityType == "decision" {
 			item.Decision = n.EntityID
 		}
 		out.Items = append(out.Items, item)
 	}
 	return out, nil
+}
+
+// handedText is a comment's body as a claim hands it: as written, cut past
+// claimTextMost at a character's start with a line that says where the
+// rest is (on task key).
+func handedText(body, key string) string {
+	if len(body) <= claimTextMost {
+		return body
+	}
+	return cutBytes(body, claimTextMost) + "\n\n(Cut here: the comment is longer. Read it whole on " + key + ".)"
 }
 
 // resumable says whether conversation conv's session can be resumed by
