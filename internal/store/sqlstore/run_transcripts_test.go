@@ -20,10 +20,12 @@ func TestUpgradeGivesRunsTheirTranscripts(t *testing.T) {
 			st := openAtVersion(t, d, 43)
 			ws := core.Workspace{ID: id.New(), Slug: "games", Name: "Games", CreatedAt: 1, UpdatedAt: 1}
 			agent := core.User{ID: id.New(), Kind: core.KindPerson, Name: "Aram", CreatedAt: 1, UpdatedAt: 1}
-			for _, row := range []any{ws, agent} {
-				if err := st.Insert(ctx, row); err != nil {
-					t.Fatal(err)
-				}
+			if err := st.Insert(ctx, ws); err != nil {
+				t.Fatal(err)
+			}
+			// The person as version 43 has them, without today's later columns.
+			if err := st.Exec(ctx, "INSERT INTO users (id, kind, name, created_at, updated_at) VALUES ('"+agent.ID+"', 'person', 'Aram', 1, 1)"); err != nil {
+				t.Fatal(err)
 			}
 			task, project := id.New(), id.New()
 			conv := core.Conversation{ID: id.New(), WorkspaceID: ws.ID, Kind: core.ConversationTask, TaskID: task, AgentID: agent.ID, ProjectID: project,

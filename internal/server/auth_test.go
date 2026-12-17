@@ -595,3 +595,37 @@ func mustJSON(v any) string {
 	}
 	return string(b)
 }
+
+// TestHowMuchOfAgentsWorkIsEachPersonsOwn: a person's transcript setting
+// is kept on the server, theirs alone, and returned with their account;
+// all until they choose, and only all, quiet or messages.
+func TestHowMuchOfAgentsWorkIsEachPersonsOwn(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		bea, _ := s.invitedPerson(t)
+		var me struct {
+			User struct{ Transcript string }
+		}
+		s.call(t, s.owner, "", "GET", "/api/v1/auth/me", nil, 200, &me)
+		if me.User.Transcript != "" {
+			t.Fatalf("before any choice: %q", me.User.Transcript)
+		}
+		s.call(t, s.owner, "", "PATCH", "/api/v1/auth/me", M{"transcript": "quiet"}, 200, &me)
+		if me.User.Transcript != "quiet" {
+			t.Fatalf("as changed: %q", me.User.Transcript)
+		}
+		s.call(t, s.owner, "", "PATCH", "/api/v1/auth/me", M{"transcript": "loud"}, 400, nil)
+		s.call(t, s.owner, "", "GET", "/api/v1/auth/me", nil, 200, &me)
+		if me.User.Transcript != "quiet" {
+			t.Fatalf("after a refused change: %q", me.User.Transcript)
+		}
+		var hers struct {
+			User struct{ Transcript string }
+		}
+		s.call(t, bea, "", "GET", "/api/v1/auth/me", nil, 200, &hers)
+		if hers.User.Transcript != "" {
+			t.Fatalf("another person's: %q", hers.User.Transcript)
+		}
+	})
+}

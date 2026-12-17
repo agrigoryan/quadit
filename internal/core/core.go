@@ -94,6 +94,13 @@ type Workspace struct {
 	DeletedAt     int64           `json:"-" db:"deleted_at,null"`
 }
 
+// How much of an agent's work a person's timeline shows (User.Transcript).
+const (
+	TranscriptAll      = "all"
+	TranscriptQuiet    = "quiet"
+	TranscriptMessages = "messages"
+)
+
 // User is a person or an agent.
 type User struct {
 	ID           string          `json:"id" db:"id"`
@@ -105,6 +112,7 @@ type User struct {
 	Timezone     string          `json:"timezone,omitempty" db:"timezone"`
 	Theme        string          `json:"theme,omitempty" db:"theme"`
 	Locale       string          `json:"locale,omitempty" db:"locale"`
+	Transcript   string          `json:"transcript,omitempty" db:"transcript"` // a person's: how much of agents' work timelines show (Transcript*); "" is all
 	PasswordHash string          `json:"-" db:"password_hash,null"`
 	TOTPSecret   string          `json:"-" db:"totp_secret,null"`
 	TOTPAt       int64           `json:"totp_at,omitempty" db:"totp_at,null"`

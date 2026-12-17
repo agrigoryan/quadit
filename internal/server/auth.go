@@ -476,6 +476,8 @@ type profileBody struct {
 	Theme    *string          `json:"theme"`
 	Locale   *string          `json:"locale"`
 	Notify   *json.RawMessage `json:"notify"`
+	// Transcript is how much of agents' work the person's timelines show.
+	Transcript *string `json:"transcript"`
 	// Email changes the sign-in address; Password must then be the current
 	// password, when the account has one.
 	Email    *string `json:"email"`
@@ -546,6 +548,12 @@ func profileChanges(b profileBody) (set, memberSet map[string]any, err error) {
 	}
 	if b.Locale != nil {
 		set["locale"] = *b.Locale
+	}
+	if b.Transcript != nil {
+		if !slices.Contains([]string{core.TranscriptAll, core.TranscriptQuiet, core.TranscriptMessages}, *b.Transcript) {
+			return nil, nil, &engine.Error{Code: engine.CodeInvalid, Field: "transcript", Message: "transcript is all, quiet or messages"}
+		}
+		set["transcript"] = *b.Transcript
 	}
 	if b.Notify != nil {
 		set["notify"] = *b.Notify

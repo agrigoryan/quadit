@@ -914,6 +914,7 @@ export interface User {
   timezone?: string;
   theme?: string;
   locale?: string;
+  transcript?: string;
   totp_at?: number;
   is_admin?: boolean;
   notify?: unknown;

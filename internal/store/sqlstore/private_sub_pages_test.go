@@ -133,6 +133,7 @@ var columnsAddedSince = map[int][]string{
 	41: {"notifications asked_by UUID", "notifications run_id UUID", "comments run_id UUID", "api_tokens run_id UUID"},
 	43: {"runs line UUID"},
 	44: {"runs model TEXT", "runs files TEXT", "runs files_more INTEGER", "runs forced BOOLEAN", "runs forced_at BIGINT", "runs stop_confirmed BOOLEAN"},
+	45: {"users transcript TEXT"},
 }
 
 // tablesAddedSince are the tables today's engine reads or writes on a
