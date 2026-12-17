@@ -401,12 +401,18 @@ func TestTheFakeAndTheRealRoutesRefuseAlike(t *testing.T) {
 }
 
 // sendAll sends every write a transcript makes to a real server, as the
-// runner does: a write refused is cut in halves until its bad item is let
-// go of. It fails the test on any error but a refusal.
+// runner does, the claim renewed before each: a write refused is cut in
+// halves until its bad item is let go of. It fails the test on any error
+// but a refusal.
 func sendAll(t *testing.T, srv Server, c *Claim, tr *transcript) (writes, refusals int) {
 	t.Helper()
 	for w, ok := tr.take(); ok; w, ok = tr.take() {
 		writes++
+		// Renewed before each write, as a serving runner does on its own
+		// timer: a slow machine does not let the claim lapse.
+		if _, err := srv.Renew(context.Background(), c.Run.ID, c.Run.ClaimID); err != nil {
+			t.Fatalf("the renewal before write %d: %v", writes, err)
+		}
 		_, err := srv.Items(context.Background(), c.Run.ID, c.Run.ClaimID, w.ItemsWrite)
 		switch {
 		case err == nil:
