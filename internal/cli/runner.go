@@ -43,10 +43,11 @@ var runnerFolderRules = systemFolderRules
 // PATH. Tests give their own, so that no test ever starts the person's.
 var programPaths map[string]string
 
-// serve's exit codes past 0 (stopped as asked) and 1 (anything else),
+// The runner commands' exit codes past 0 (done) and 1 (anything else),
 // stable: the desktop app reads them.
 const (
 	exitAnotherServes = 3 // another runner serves this computer already
+	exitWorktreeHolds = 3 // worktree remove: it holds what exists nowhere else, removed only with --discard
 	exitComputerGone  = 4 // the computer is no longer set up on the server (removed, or its token replaced)
 	exitNotReached    = 5 // forget: the server not reached, or its answer not read; nothing was removed
 )
@@ -70,7 +71,8 @@ const runnerUsage = `usage: quadit runner [--computer ID] COMMAND
   remove PROJECT          no folder for that project any more
   worktrees               the tasks' worktrees on this computer: branch, state and size
   worktree remove TASK [--discard]
-                          remove a task's worktree and branch; --discard loses what exists only there
+                          remove a task's worktree and branch (TASK: its key or id); --discard
+                          loses what exists only there, refused without it (exit 3)
   status [--json [--probe]]
                           this computer, its folders, the programs found and the runs open
   pause | resume          stop taking new runs, and take them again
@@ -160,6 +162,9 @@ func runnerCmd(ctx context.Context, args []string, sw switches, stdin io.Reader,
 	case errors.Is(err, agentrunner.ErrAnotherServes):
 		fmt.Fprintln(stderr, "another quadit runner serves this computer already; stop it first (quadit runner status says so)")
 		return exitAnotherServes
+	case cmd == "worktree" && errors.Is(err, agentrunner.ErrWorktreeHolds):
+		fmt.Fprintln(stderr, err)
+		return exitWorktreeHolds
 	case cmd == "forget" && errors.Is(err, errNotReached):
 		fmt.Fprintln(stderr, err)
 		return exitNotReached

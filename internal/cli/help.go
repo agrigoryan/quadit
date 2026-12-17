@@ -101,8 +101,9 @@ var helpTopics = map[string]string{
                                size. One whose task is closed and that holds nothing found
                                nowhere else is removed by the runner by itself
   runner worktree remove TASK [--discard]
-                               remove a task's worktree and branch; one that holds what exists
-                               nowhere else only with --discard, which says first what is lost
+                               remove a task's worktree and branch (TASK: its key or its id);
+                               one that holds what exists nowhere else only with --discard,
+                               which says first what is lost (without it: exit 3)
   runner join SERVER --workspace SLUG
                                set this computer up as a computer already made for it in SLUG on
                                SERVER (the desktop app makes one), with no login needed here:

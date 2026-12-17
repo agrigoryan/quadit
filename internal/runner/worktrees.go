@@ -95,12 +95,13 @@ func closedOn(dir, key string) bool {
 	return false
 }
 
-// ErrWorktreeHolds is a worktree that holds what exists nowhere else, or
-// is not as it was made: it is removed only with --discard.
+// ErrWorktreeHolds is a worktree that holds what exists nowhere else: it
+// is removed only with --discard.
 var ErrWorktreeHolds = errors.New("it holds what exists nowhere else")
 
-// RemoveWorktree removes the worktree of task key and its branch, as a
-// person asks: refused while a run works in it, or something of one may
+// RemoveWorktree removes the worktree of a task and its branch, as a
+// person asks; task is its key, or its id (matched with the records' task
+// ids alone: a project's key may have changed since). Refused while a run works in it, or something of one may
 // still run there; refused for a worktree git does not have as Quadit
 // made it, also with discard. Without discard it is refused when it holds
 // what exists nowhere else (W10, pushed confirmed with origin now); with
@@ -108,19 +109,20 @@ var ErrWorktreeHolds = errors.New("it holds what exists nowhere else")
 // goes with it either way, and is said. Its record is read again under
 // its locks; sizes are of the look before. The server learns it with the
 // next sweep.
-func RemoveWorktree(ctx context.Context, dir, machine, key string, discard bool, say func(string)) error {
+func RemoveWorktree(ctx context.Context, dir, machine, task string, discard bool, say func(string)) error {
+	byKey := taskKeyForm.MatchString(strings.ToUpper(task))
 	var found []worktreeRecord
 	for _, w := range worktreeRecords(dir) {
-		if w.Machine == machine && strings.EqualFold(w.Key, key) {
+		if w.Machine == machine && (byKey && strings.EqualFold(w.Key, task) || !byKey && w.Task == task) {
 			found = append(found, w)
 		}
 	}
 	switch len(found) {
 	case 0:
-		return fmt.Errorf("this computer holds no worktree of %s: quadit runner worktrees lists them", key)
+		return fmt.Errorf("this computer holds no worktree of %s: quadit runner worktrees lists them", task)
 	case 1:
 	default:
-		return fmt.Errorf("this computer holds %d worktrees of %s, in more than one project: remove them in git", len(found), key)
+		return fmt.Errorf("this computer holds %d worktrees of %s, in more than one project: remove them in git", len(found), task)
 	}
 	w := found[0]
 	env := os.Environ()

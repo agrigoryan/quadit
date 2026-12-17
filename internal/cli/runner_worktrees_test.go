@@ -233,3 +233,51 @@ func TestAFolderOfAKeyThatNamesAnotherProjectNowIsAnothers(t *testing.T) {
 		t.Fatalf("kept %+v", setup.Folders)
 	}
 }
+
+// worktree remove takes a task's id as well as its key: an id is matched
+// with the id a worktree was made for, whatever its project's key is now.
+// A worktree that holds what exists nowhere else is refused with exit 3
+// (the desktop app goes by it); any other failure exits 1.
+func TestAWorktreeIsRemovedByItsTasksIdAndExits3WhenItHoldsWork(t *testing.T) {
+	w := newToolWorld(t)
+	dir := testRunnerDir(t)
+	if err := agentrunner.WriteSetup(dir, agentrunner.Setup{Server: "https://quadit.example", Workspace: agentrunner.SetupWorkspace{ID: acme.ID, Name: "Acme"},
+		Computer: "0199cccc-0000-7000-8000-000000000001", Name: "Test Mac", MachineID: "3f9c0a7d5e21b864", Token: computerToken}); err != nil {
+		t.Fatal(err)
+	}
+	repo := filepath.Join(w.work, "game")
+	gitRepoAt(t, repo)
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir, cmd.Env = repo, append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	path := filepath.Join(dir, "worktrees", "SVA", "SVA-1")
+	git("worktree", "add", "-q", "-b", "quadit/SVA-1-a-task", path)
+	if err := os.WriteFile(filepath.Join(path, "work.txt"), []byte("not committed\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	task := "0199dddd-0000-7000-8000-000000000001"
+	writeJSON(t, path+".json", map[string]any{"format": 1, "machine": "3f9c0a7d5e21b864", "project_id": "0199bbbb-0000-7000-8000-000000000001",
+		"project": "SVA", "task": task, "key": "SVA-1", "branch": "quadit/SVA-1-a-task", "base": "main", "base_ref": "refs/heads/main",
+		"base_commit": git("rev-parse", "HEAD"), "path": path, "repo": repo, "folder": "x", "label": path, "slot": 1})
+
+	// The task's key now (its project's key changed) names no worktree.
+	if code, out := quadit("runner", "worktree", "remove", "GAME-1"); code != 1 || !strings.Contains(out, "holds no worktree of GAME-1") {
+		t.Fatalf("by the key now (exit %d): %s", code, out)
+	}
+	if code, out := quadit("runner", "worktree", "remove", task); code != exitWorktreeHolds || !strings.Contains(out, "--discard") {
+		t.Fatalf("by its id, holding work (exit %d): %s", code, out)
+	}
+	if code, out := quadit("runner", "worktree", "remove", task, "--discard"); code != 0 {
+		t.Fatalf("by its id, discarded (exit %d): %s", code, out)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("the worktree is there: %v", err)
+	}
+}
