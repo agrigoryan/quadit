@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -82,33 +83,57 @@ func TestTwoChatsOfOneFolderTakeTurnsInItsMainCheckout(t *testing.T) {
 	}
 }
 
-// C7: the place main is a chat's on a folder of worktree mode alone: on a
-// folder in place, or for a task, the run fails and nothing starts.
-func TestTheMainCheckoutIsRefusedToAFolderInPlaceAndToATask(t *testing.T) {
+// C7: the place a claim says must be the one the folder's mode and the
+// task's kind make; any other pairing fails before anything is prepared,
+// and nothing starts.
+func TestAPlaceTheFolderAndTheKindDoNotMakeIsRefused(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
-	c := w.chat("SVA-30")
-	c.Place.Mode = ModeMain
-	run := w.srv.request(c)
-	w.serve()
-	if end := w.srv.waitEnd(t, run); end.Reason != ReasonStartFailed || !strings.Contains(end.Final, "the server has a folder of worktree mode (a chat in its main checkout), Test Mac has in_place") {
-		t.Fatalf("main on a folder in place: %+v", end)
-	}
-	if err := w.stop(); err != nil {
-		t.Fatal(err)
-	}
-
-	wt, _ := worktreeWorld(t, false)
-	wt.play(fresh())
-	task := wt.claim("SVA-1")
-	task.Place.Mode = ModeMain
-	run = wt.srv.request(task)
-	wt.serve()
-	if end := wt.srv.waitEnd(t, run); end.Reason != ReasonStartFailed || !strings.Contains(end.Final, "where only a chat works") {
-		t.Fatalf("main for a task: %+v", end)
-	}
-	if len(w.starts())+len(wt.starts()) != 0 {
-		t.Fatal("a program started")
+	for _, tc := range []struct {
+		worktrees  bool
+		chat       bool
+		mode, want string
+	}{
+		{false, true, ModeMain, "the server has main, Test Mac has in_place for a chat"},
+		{false, true, ModeWorktree, "the server has worktree, Test Mac has in_place for a chat"},
+		{false, false, ModeMain, "the server has main, Test Mac has in_place."},
+		{false, false, ModeWorktree, "the server has worktree, Test Mac has in_place."},
+		{true, true, ModeWorktree, "the server has worktree, Test Mac has main for a chat"},
+		{true, true, ModeInPlace, "the server has in_place, Test Mac has main for a chat"},
+		{true, false, ModeMain, "the server has main, Test Mac has worktree."},
+		{true, false, ModeInPlace, "the server has in_place, Test Mac has worktree."},
+	} {
+		name := fmt.Sprintf("worktrees=%v chat=%v %s", tc.worktrees, tc.chat, tc.mode)
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var w *world
+			var dir string
+			if tc.worktrees {
+				w, dir = worktreeWorld(t, false)
+			} else {
+				w = newWorld(t, "claude")
+			}
+			c := w.claim("SVA-1")
+			if tc.chat {
+				c = w.chat("SVA-30")
+			}
+			c.Place.Mode = tc.mode
+			if tc.mode == ModeWorktree {
+				c.Place.Base = "main"
+			}
+			run := w.srv.request(c)
+			w.serve()
+			if end := w.srv.waitEnd(t, run); end.Reason != ReasonStartFailed || !strings.Contains(end.Final, "disagree on how the folder of SVA is worked in: "+tc.want) {
+				t.Fatalf("the end: %+v", end)
+			}
+			if len(w.starts()) != 0 {
+				t.Fatal("a program started")
+			}
+			if dir != "" {
+				if out := gitT(t, dir, "worktree", "list", "--porcelain"); strings.Count(out, "worktree ") != 1 {
+					t.Fatalf("a worktree was prepared:\n%s", out)
+				}
+			}
+		})
 	}
 }
 

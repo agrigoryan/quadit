@@ -255,6 +255,20 @@ func (r *run) work(ctx context.Context) (ending, *os.File) {
 		return failed(ReasonStartFailed, fmt.Sprintf("The server did not say how the folder of %s is worked in, and %s works in it in worktrees: a Quadit server of this version says it.", c.Task.ProjectKey, r.setup.Name),
 			"the claim says no mode for a folder of worktree mode"), nil
 	}
+	// The place the claim says must be the one the folder's mode and the
+	// task's kind make (C7): a chat works in the main checkout of a folder
+	// of worktree mode, a task in a worktree of its own there; both in the
+	// folder itself of one worked in place. Refused before anything is
+	// prepared.
+	if want := placeFor(folder.mode(), c.Task.Kind); c.Place.Mode != "" && c.Place.Mode != want {
+		why := ""
+		if c.Task.Kind == KindChat {
+			why = " for a chat (which works in the main checkout of a folder of worktree mode, in the folder itself of one in place)"
+		}
+		return failed(ReasonStartFailed, fmt.Sprintf("The server and %s disagree on how the folder of %s is worked in: the server has %s, %s has %s%s. quadit runner add %s FOLDER on %s sets it again.",
+			r.setup.Name, c.Task.ProjectKey, c.Place.Mode, r.setup.Name, want, why, c.Task.ProjectKey, r.setup.Name),
+			fmt.Sprintf("the server's mode for %s is %s, this computer's %s%s", c.Task.Key, c.Place.Mode, want, why)), nil
+	}
 	// The base is compared only for a task the server knows no worktree of
 	// (no branch in the claim): for one it knows, the claim's base is the
 	// one that worktree was made from, which a folder with no base of its
@@ -264,24 +278,8 @@ func (r *run) work(ctx context.Context) (ending, *os.File) {
 			r.setup.Name, c.Task.ProjectKey, c.Place.Base, r.setup.Name, folder.Base, c.Task.ProjectKey, r.setup.Name),
 			fmt.Sprintf("the server's base for %s is %q, this computer's %q", c.Task.ProjectKey, c.Place.Base, folder.Base)), nil
 	}
-	// A chat on a folder of worktree mode works in the main checkout
-	// (C7); nothing else does, and no in-place folder is told so.
-	switch {
-	case c.Place.Mode == ModeMain && folder.mode() != ModeWorktree:
-		return failed(ReasonStartFailed, fmt.Sprintf("The server and %s disagree on how the folder of %s is worked in: the server has a folder of worktree mode (a chat in its main checkout), %s has %s. quadit runner add %s FOLDER on %s sets it again.",
-			r.setup.Name, c.Task.ProjectKey, r.setup.Name, folder.mode(), c.Task.ProjectKey, r.setup.Name),
-			fmt.Sprintf("the server's mode for %s is main (worktree mode), this computer's %s", c.Task.ProjectKey, folder.mode())), nil
-	case c.Place.Mode == ModeMain && c.Task.Kind != KindChat:
-		return failed(ReasonStartFailed, fmt.Sprintf("The server asked %s to work on %s in the main checkout %s, where only a chat works: a task works in a worktree of its own there.",
-			r.setup.Name, c.Task.Key, folder.Label), "the main checkout is for a chat, and "+c.Task.Key+" is not one"), nil
-	}
-	if c.Place.Mode != "" && c.Place.Mode != ModeMain && c.Place.Mode != folder.mode() {
-		return failed(ReasonStartFailed, fmt.Sprintf("The server and %s disagree on how the folder of %s is worked in: the server has %s, %s has %s. quadit runner add %s FOLDER on %s sets it again.",
-			r.setup.Name, c.Task.ProjectKey, c.Place.Mode, r.setup.Name, folder.mode(), c.Task.ProjectKey, r.setup.Name),
-			fmt.Sprintf("the server's mode for %s is %s, this computer's %s", c.Task.ProjectKey, c.Place.Mode, folder.mode())), nil
-	}
 	r.folder, r.main, r.startID = folder, folder, folder.Identity
-	r.inMain = c.Place.Mode == ModeMain
+	r.inMain = placeFor(folder.mode(), c.Task.Kind) == ModeMain
 	if folder.mode() == ModeWorktree && !r.inMain {
 		place, end, ok := r.worktreePlace(folder)
 		if !ok {

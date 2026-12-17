@@ -78,6 +78,15 @@ type LocalFolder struct {
 	Sub  string `json:"sub,omitempty"`
 }
 
+// placeFor is where a run of a task of kind works in a folder of mode:
+// ModeMain for a chat in a folder of worktree mode, else the folder's mode.
+func placeFor(mode, kind string) string {
+	if mode == ModeWorktree && kind == KindChat {
+		return ModeMain
+	}
+	return mode
+}
+
 // mode is the folder's mode, ModeInPlace when not said.
 func (f LocalFolder) mode() string {
 	if f.Mode == ModeWorktree {
