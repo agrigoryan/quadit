@@ -11,7 +11,7 @@ import (
 
 // TestAChatRunReadsWhatItsMergeChecks: what a chat's run checks before it
 // merges a task's work, with its own token: that its chat handed the task
-// off (the task's from_chats, by key), whether the task is done, cancelled
+// off (the task's from_chats, by key), whether the task is done, canceled
 // or open (its category), and, asking first, an approval it opens on its
 // chat, then that decision's state and who answered. A chat the reader
 // may not read is not among a task's from_chats.
