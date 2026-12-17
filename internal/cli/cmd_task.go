@@ -7,7 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
+
+	"github.com/agrigoryan/quadit/internal/plainjson"
 )
 
 // newTask makes a task in a project; the words after the project are its
@@ -77,7 +80,8 @@ func (r *runner) relate(in input) error {
 const relateUsage = "relate KEY blocks|blocked_by|relates|duplicates OTHER"
 
 // unrelate takes away every relation between two tasks, each as
-// relation.remove does, found on the first task's page.
+// relation.remove does, found on the first task's page: all of them in
+// one batch, or none.
 func (r *runner) unrelate(in input) error {
 	if len(in.pos) != 2 {
 		return errors.New("usage: quadit unrelate KEY OTHER")
@@ -100,17 +104,40 @@ func (r *runner) unrelate(in input) error {
 			return err
 		}
 	}
-	removed := 0
+	var rels []string
 	for _, rel := range ends[0].Relations {
 		if rel.ID != "" && rel.Task == ends[1].Task.Key {
-			if err := r.change("relation.remove", map[string]any{"id": rel.ID}, in.approval); err != nil {
-				return err
-			}
-			removed++
+			rels = append(rels, rel.ID)
 		}
 	}
-	if removed == 0 {
+	switch {
+	case len(rels) == 0:
 		return fmt.Errorf("%s and %s are not related", ends[0].Task.Key, ends[1].Task.Key)
+	case len(rels) == 1 || r.dry:
+		for _, rel := range rels {
+			if err := r.change("relation.remove", map[string]any{"id": rel}, in.approval); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	ids := retryIDs{base: r.c.ChangeID}
+	r.c.ChangeID = ""
+	changes := make([]BatchChange, len(rels))
+	for i, rel := range rels {
+		changes[i] = BatchChange{ID: ids.make("change", "relation.remove", strconv.Itoa(i)), Type: "relation.remove", Args: map[string]any{"id": rel},
+			Approval: in.approval}
+	}
+	res, err := r.c.Batch(r.ctx, changes)
+	if err != nil {
+		return err
+	}
+	if r.json {
+		fmt.Fprintln(r.out, string(plainjson.Marshal(res)))
+		return nil
+	}
+	for _, one := range res {
+		fmt.Fprintf(r.out, "ok relation.remove id=%s seq=%d\n", one.Ref, one.Seq)
 	}
 	return nil
 }
