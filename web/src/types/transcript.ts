@@ -4,8 +4,10 @@
 // went; and what a run row gains with it (its model, final usage, the files
 // it changed, how a stop ended).
 //
-// Written by hand while the server's side is built: these are replaced by
-// the types generated from the server (make generate) when batch 2.1 lands.
+// Written by hand while the server's side is built, checked against it
+// (internal/server/transcripts.go, internal/core/runs.go): these are
+// replaced by the types generated from the server (make generate) when
+// batch 2.1 lands.
 
 import type { Changes } from "@/types/changes.gen";
 import type { Run } from "@/types/runs";
@@ -27,7 +29,7 @@ export interface TranscriptItemMeta {
   /** Lines an edit added and removed. */
   added?: number;
   removed?: number;
-  /** A command's exit code. */
+  /** A command's exit code; 0 is told. */
   exit?: number;
   /** True when the body is only a part (the end of a long output). */
   cut?: boolean;
@@ -42,10 +44,10 @@ export interface TranscriptItemMeta {
 export interface TranscriptItem {
   /** From 1, in the order things began; an item sent again with the same ordinal replaces it. */
   ordinal: number;
-  /** The run's rev at this item's last write. */
+  /** The run's transcript's rev at this item's last write; no two items of a run share one. */
   rev: number;
   kind: TranscriptItemKind;
-  /** The ordinal of the subagent item this happened inside; absent or null at the top. */
+  /** The ordinal of the subagent item this happened inside; absent (0) at the top. */
   parent?: number | null;
   state: TranscriptItemState;
   /** The program's name for the tool (Bash, Edit, shell, apply_patch…); empty unless a tool or a subagent. */
@@ -77,17 +79,23 @@ export interface RunUsage {
 /** Where a claimed run is before its program's first event, and once it has one. */
 export type RunStage = "preparing" | "resuming" | "starting" | "working";
 
-/** The answer of GET /runs/{id}/items and the body of the stream's `items` event. */
+/**
+ * The answer of GET /runs/{id}/items and the body of the stream's `items`
+ * event. The stream sends one first, even an empty one, then one each time
+ * the transcript moves; `end` once the run ended and all was sent; `gone`
+ * when the person may no longer read it; `reset` when what they may read
+ * changed (read again from 0); `beat` to say it is alive.
+ */
 export interface TranscriptPage {
   /** New and changed items, in rev order. */
   items: TranscriptItem[];
-  /** The run's head rev: ask for what comes after it next. */
+  /** Where to go on from: the last item's rev with `more`, else the transcript's head. */
   rev: number;
   usage?: RunUsage;
   stage?: RunStage | "";
   /** There is more after this page. */
   more: boolean;
-  /** The run has ended: nothing more will come once this is read to the end. */
+  /** The run has ended: with `more` false, everything is read. */
   ended: boolean;
 }
 

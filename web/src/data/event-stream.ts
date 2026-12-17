@@ -75,15 +75,14 @@ export function openServerEvents(url: string, handlers: ServerEventHandlers): Ev
       const block = rest.slice(0, at);
       rest = rest.slice(at + 2);
       let name = "";
-      let data = "";
+      const data: string[] = [];
       let said = false;
       for (const line of block.split("\n")) {
         if (line.startsWith("event:")) [name, said] = [line.slice(6).trim(), true];
-        else if (line.startsWith("data:"))
-          [data, said] = [(data ? `${data}\n` : "") + line.slice(5).replace(/^ /, ""), true];
+        else if (line.startsWith("data:")) [said] = [true, data.push(line.slice(5).replace(/^ /, ""))];
         // "id:", "retry:" and comments (the heartbeat) carry nothing a reader needs.
       }
-      if (said) messages.push({ name, data });
+      if (said) messages.push({ name, data: data.join("\n") });
     }
     if (messages.length && !closed) handlers.onMessages(messages);
     return rest;

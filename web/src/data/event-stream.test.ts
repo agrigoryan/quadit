@@ -1,7 +1,7 @@
 // Reading the live stream (data/event-stream.ts) from a fetch that the test feeds.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type EventStreamHandlers, openEventStream } from "@/data/event-stream";
+import { type EventStreamHandlers, openEventStream, openServerEvents, type ServerEvent } from "@/data/event-stream";
 import type { FeedEvent } from "@/types/core";
 
 /** A response body the test writes to, chunk by chunk. */
@@ -168,5 +168,16 @@ describe("openEventStream", () => {
     await vi.advanceTimersByTimeAsync(120_000);
     expect(heard.events).toEqual([]);
     expect(heard.closed).toEqual([]);
+  });
+});
+
+describe("openServerEvents", () => {
+  it("keeps every data line of a message, empty ones at its start among them", async () => {
+    const server = serve();
+    const heard: ServerEvent[] = [];
+    openServerEvents("/items", { onOpen() {}, onMessages: (m) => heard.push(...m), onClose() {} });
+    server.write("event: items\ndata:\ndata:\ndata: x\n\n");
+    await flush();
+    expect(heard).toEqual([{ name: "items", data: "\n\nx" }]);
   });
 });

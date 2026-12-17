@@ -6,16 +6,25 @@
 // that shows the run, and dropped, its stream closed, once nothing shows it
 // any longer: when the task's page closes.
 //
-// The read and the stream give the same thing: the items made or changed
-// after a rev, the run's head rev, its usage and stage. An item sent again
-// replaces the one with its ordinal, so a stream that comes back after a
-// break asks for what came after the rev it had and loses nothing.
+// The read and the stream give the same thing: pages of the items made or
+// changed after a rev, with the run's head rev, its usage and stage. While a
+// page says `more`, the next is asked from the rev of its last item; a page
+// without `more` brings everything up to the head. An item sent again
+// replaces the one with its ordinal unless the one held is newer, so a
+// stream that comes back after a break asks for what came after the rev it
+// had and loses nothing.
+//
+// The stream is followed for as long as something on screen wants the run
+// live (its block while it is claimed or running, the side box), on screen
+// or not, and closed the moment nothing does; a run that ended meanwhile is
+// then read to its end from where the stream left off.
 
-import { useEffect, useSyncExternalStore } from "react";
-import { api, ApiError, calledOff, whenReachable, workspacePath } from "@/data/api";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { api, calledOff, NetworkError, whenReachable, workspacePath } from "@/data/api";
 import { type EventStream, openServerEvents } from "@/data/event-stream";
 import { isNotFound, readError, retryUnreachable } from "@/data/query";
 import { useStore } from "@/data/store";
+import { t } from "@/lib/i18n";
 import type { RunStage, RunUsage, TranscriptItem, TranscriptPage } from "@/types/transcript";
 
 /**
@@ -30,7 +39,7 @@ export interface Transcript {
   state: TranscriptState;
   /** The items by ordinal, which is the order they began in. */
   items: readonly TranscriptItem[];
-  /** The rev of the newest write read. */
+  /** Where the next read starts: everything up to this rev is held. */
   rev: number;
   usage?: RunUsage;
   stage?: RunStage;
@@ -43,34 +52,48 @@ export interface Transcript {
 /**
  * What a page wants of a run's transcript: to follow it as it is written
  * (`live`, for an open run), to read it once (`once`, for an ended run
- * opened or scrolled to), or nothing yet (`none`). Wanting more never stops
- * what is under way: a stream that follows a run that ends reads to its end.
+ * opened or scrolled to), or nothing yet (`none`).
  */
 export type TranscriptWant = "live" | "once" | "none";
 
 const EMPTY: Transcript = { state: "idle", items: [], rev: 0, ended: false, error: "" };
+
+/** A stream open this long was a good one, whatever ended it: the next break starts waiting afresh. */
+const STABLE_MS = 30_000;
+/** Pages that say there is more and bring nothing, in a row, before the read is called failed. */
+const STUCK_TRIES = 3;
 
 interface Entry {
   slug: string;
   runId: string;
   shown: Transcript;
   byOrdinal: Map<number, TranscriptItem>;
+  /** The server has given a page of this run: a 404 now is a loss, not a server without transcripts. */
+  answered: boolean;
   /** Components showing it; at none it is dropped. */
   users: number;
   listeners: Set<() => void>;
-  /** The strongest want asked so far, for retry(). */
-  want: TranscriptWant;
+  /** How many of those want it live, and how many read once. */
+  live: number;
+  once: number;
   stream?: EventStream;
-  /** Ends the read, or the wait before opening the stream again, under way. */
-  pending?: AbortController;
-  /** Tries in a row that could not reach the server. */
+  /** The read under way. */
+  reading?: AbortController;
+  /** The wait before the stream is opened again. */
+  waiting?: AbortController;
+  /** Wanted live while a read was under way: the stream opens when it ends. */
+  followAfterRead?: boolean;
+  /** Breaks of the stream in a row, for the wait before the next try. */
   attempt: number;
+  /** Items a stream brought that are not drawn yet: drawn once a frame. */
+  unseen: TranscriptItem[];
+  frame?: () => void;
 }
 
 // Written only by the functions below: useTranscript's subscription makes and drops
 // entries, and the reads and streams it starts fill them.
 const entries = new Map<string, Entry>();
-const grew = new Set<() => void>();
+const grew = new Set<(runId: string, items: readonly TranscriptItem[]) => void>();
 
 const entryKey = (slug: string, runId: string) => `${slug}/${runId}`;
 const itemsPath = (entry: Entry, stream: boolean) =>
@@ -88,10 +111,13 @@ function entryFor(slug: string, runId: string): Entry {
       runId,
       shown: EMPTY,
       byOrdinal: new Map(),
+      answered: false,
       users: 0,
       listeners: new Set(),
-      want: "none",
+      live: 0,
+      once: 0,
       attempt: 0,
+      unseen: [],
     };
     entries.set(key, entry);
   }
@@ -100,111 +126,244 @@ function entryFor(slug: string, runId: string): Entry {
 
 const alive = (entry: Entry) => entries.get(entryKey(entry.slug, entry.runId)) === entry;
 
+/** Runs `draw` before the next frame, or soon where there are no frames. Returns its cancel. */
+function nextFrame(draw: () => void): () => void {
+  if (typeof requestAnimationFrame === "function") {
+    const id = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(id);
+  }
+  const id = setTimeout(draw, 16);
+  return () => clearTimeout(id);
+}
+
+/** The items in order with `changed` put in: each replaces the one with its ordinal, or goes where its ordinal falls. */
+function merged(items: readonly TranscriptItem[], changed: TranscriptItem[]): TranscriptItem[] {
+  const out = [...items];
+  for (const item of changed) {
+    let lo = 0;
+    let hi = out.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if ((out[mid] as TranscriptItem).ordinal < item.ordinal) lo = mid + 1;
+      else hi = mid;
+    }
+    if (out[lo]?.ordinal === item.ordinal) out[lo] = item;
+    else out.splice(lo, 0, item);
+  }
+  return out;
+}
+
+/** Draws what the stream brought since the last frame. */
+function flush(entry: Entry) {
+  entry.frame?.();
+  entry.frame = undefined;
+  if (entry.unseen.length === 0) return;
+  const changed = entry.unseen;
+  entry.unseen = [];
+  entry.shown = { ...entry.shown, items: merged(entry.shown.items, changed) };
+  for (const listener of [...entry.listeners]) listener();
+  for (const listener of [...grew]) listener(entry.runId, changed);
+}
+
 function publish(entry: Entry, shown: Partial<Transcript>) {
+  flush(entry);
   entry.shown = { ...entry.shown, ...shown };
   for (const listener of [...entry.listeners]) listener();
 }
 
-/** Takes in a page of the read or of the stream. */
+/** A page the transcript cannot go on from: not a page, or one that says there is more and brings nothing. */
+class BadPage extends Error {}
+
+/**
+ * Takes in a page of the read or of the stream. Items of the stream are
+ * drawn at the next frame, however many pages came before it; those of a
+ * read at once.
+ */
 function take(entry: Entry, page: TranscriptPage, live: boolean) {
-  for (const item of page.items) entry.byOrdinal.set(item.ordinal, item);
-  const items = page.items.length
-    ? [...entry.byOrdinal.values()].sort((a, b) => a.ordinal - b.ordinal)
-    : entry.shown.items;
-  publish(entry, {
+  if (!page || !Array.isArray(page.items) || typeof page.rev !== "number") throw new BadPage("not a page");
+  const last = page.items[page.items.length - 1];
+  if (page.more && !last) throw new BadPage("an empty page with more after it");
+  entry.answered = true;
+  const changed: TranscriptItem[] = [];
+  for (const item of page.items) {
+    const held = entry.byOrdinal.get(item.ordinal);
+    // A copy older than the one held (a page read before a stream brought the newer one) changes nothing.
+    if (held && held.rev > item.rev) continue;
+    entry.byOrdinal.set(item.ordinal, item);
+    changed.push(item);
+  }
+  const rev = Math.max(entry.shown.rev, page.more && last ? last.rev : page.rev);
+  const shown: Partial<Transcript> = {
     state: "ready",
-    items,
-    rev: Math.max(entry.shown.rev, page.rev),
+    rev,
     usage: page.usage ?? entry.shown.usage,
     stage: page.stage || entry.shown.stage,
     ended: entry.shown.ended || (page.ended && !page.more),
     error: "",
-  });
-  if (live && page.items.length) for (const listener of [...grew]) listener();
+  };
+  if (live) {
+    entry.unseen.push(...changed);
+    entry.shown = { ...entry.shown, ...shown };
+    entry.frame ??= nextFrame(() => {
+      entry.frame = undefined;
+      flush(entry);
+    });
+    if (changed.length === 0) for (const listener of [...entry.listeners]) listener();
+  } else {
+    publish(entry, { ...shown, items: changed.length ? merged(entry.shown.items, changed) : entry.shown.items });
+  }
 }
 
-/** Reads what the run wrote after what is held, page after page. */
+/**
+ * Reads what the run wrote after what is held, page after page, until a
+ * page without more. A server that cannot be reached is waited for: a few
+ * times for a read once, for as long as it takes while the run is followed.
+ */
 async function readAll(entry: Entry) {
-  const pending = new AbortController();
-  entry.pending = pending;
+  if (entry.reading || !alive(entry)) return;
+  const reading = new AbortController();
+  entry.reading = reading;
+  const current = () => entry.reading === reading && !reading.signal.aborted && alive(entry);
   if (entry.shown.state !== "ready") publish(entry, { state: "loading", error: "" });
-  for (let failures = 0; ;) {
-    try {
-      const page = await api.get<TranscriptPage>(itemsPath(entry, false), pending.signal);
-      failures = 0;
-      take(entry, page, false);
-      if (!page.more) break;
-    } catch (err) {
-      if (calledOff(err, pending.signal) || !alive(entry)) return;
-      if (retryUnreachable(failures, err)) {
-        await whenReachable(failures++, pending.signal).catch(() => {});
-        if (pending.signal.aborted) return;
-        continue;
+  try {
+    for (let failures = 0, stuck = 0; ;) {
+      try {
+        const page = await api.get<TranscriptPage>(itemsPath(entry, false), reading.signal);
+        // Called off meanwhile (nothing shows the run, or a newer read began): what it brought is not this read's.
+        if (!current()) return;
+        take(entry, page, false);
+        failures = 0;
+        stuck = 0;
+        if (!page.more) return;
+      } catch (err) {
+        if (calledOff(err, reading.signal) || !current()) return;
+        if (err instanceof BadPage) {
+          if (++stuck >= STUCK_TRIES) return publish(entry, { state: "failed", error: t("transcript.readStuck") });
+        } else if (!(err instanceof NetworkError && entry.live > 0) && !retryUnreachable(failures, err)) {
+          // A server without the read, or with no transcript for this run, has nothing to show: said by nothing.
+          // One that had shown it and no longer does has lost it: said.
+          return publish(
+            entry,
+            isNotFound(err) && !entry.answered ? { state: "none" } : { state: "failed", error: readError(err) },
+          );
+        }
+        await whenReachable(failures++, reading.signal).catch(() => {});
+        if (!current()) return;
       }
-      // A server without the read, or with no transcript for this run, has nothing to show: said by nothing.
-      publish(entry, isNotFound(err) ? { state: "none" } : { state: "failed", error: readError(err) });
-      break;
+    }
+  } finally {
+    if (entry.reading === reading) {
+      entry.reading = undefined;
+      if (entry.followAfterRead) {
+        entry.followAfterRead = false;
+        follow(entry);
+      }
     }
   }
-  if (entry.pending === pending) entry.pending = undefined;
+}
+
+/** Waits, longer after each break in a row, then follows the stream again: while it is still wanted live. */
+function again(entry: Entry) {
+  const { state, ended } = entry.shown;
+  if (!alive(entry) || ended || entry.live === 0 || entry.stream || entry.waiting) return;
+  if (state === "failed" || state === "none") return;
+  const waiting = new AbortController();
+  entry.waiting = waiting;
+  whenReachable(entry.attempt++, waiting.signal).then(
+    () => {
+      if (entry.waiting !== waiting) return;
+      entry.waiting = undefined;
+      follow(entry);
+    },
+    () => {},
+  );
 }
 
 /** Follows the run's stream from what is held until the run ends, opening it again after a break. */
 function follow(entry: Entry) {
-  if (entry.stream || entry.shown.ended || !alive(entry)) return;
-  entry.pending?.abort();
-  entry.pending = undefined;
+  if (entry.stream || entry.reading || entry.waiting || entry.shown.ended || entry.live === 0 || !alive(entry)) return;
   if (entry.shown.state !== "ready") publish(entry, { state: "loading", error: "" });
-  entry.stream = openServerEvents(itemsPath(entry, true), {
+  let opened = 0;
+  let useful = false;
+  const stream = openServerEvents(itemsPath(entry, true), {
     onOpen() {
-      entry.attempt = 0;
+      opened = Date.now();
       if (entry.shown.state !== "ready") publish(entry, { state: "ready" });
     },
     onMessages(messages) {
       for (const { name, data } of messages) {
+        if (entry.stream !== stream) return;
         if (name === "items") {
           try {
             take(entry, JSON.parse(data) as TranscriptPage, true);
+            useful = true;
           } catch {
-            // Not a page: skip it.
+            // Not a page it can go on from: opened again from the last good one, so nothing is skipped.
+            stream.close();
+            entry.stream = undefined;
+            return again(entry);
           }
         } else if (name === "end") {
-          publish(entry, { ended: true });
-          entry.stream?.close();
+          stream.close();
           entry.stream = undefined;
-          return;
+          return publish(entry, { ended: true });
+        } else if (name === "gone") {
+          // The person may no longer read the run: nothing more of it shows, and it is not asked for again.
+          stream.close();
+          entry.stream = undefined;
+          entry.byOrdinal.clear();
+          entry.unseen = [];
+          return publish(entry, { ...EMPTY, state: "none" });
+        } else if (name === "reset") {
+          // What the person may read changed: read it again from the start.
+          stream.close();
+          entry.stream = undefined;
+          entry.byOrdinal.clear();
+          entry.unseen = [];
+          entry.answered = false;
+          publish(entry, { ...EMPTY, state: "loading" });
+          return start(entry);
         }
+        // "beat" and anything newer carry nothing to show.
       }
     },
     onClose(status) {
+      if (entry.stream !== stream) return;
       entry.stream = undefined;
       if (!alive(entry) || entry.shown.ended) return;
-      if (status === 404) return publish(entry, { state: "none" });
-      if (status !== null) return publish(entry, { state: "failed", error: readError(new ApiError(status, {})) });
-      const waiting = new AbortController();
-      entry.pending = waiting;
-      whenReachable(entry.attempt++, waiting.signal).then(
-        () => follow(entry),
-        () => {},
-      );
+      if (useful || (opened && Date.now() - opened >= STABLE_MS)) entry.attempt = 0;
+      if (status === null) return again(entry);
+      // Refused (signed out, no longer allowed, gone) or a proxy's error: the read says which, the way every read does.
+      void readAll(entry).then(() => again(entry));
     },
   });
+  entry.stream = stream;
 }
 
-function ensure(entry: Entry, want: TranscriptWant) {
-  if (want === "none") return;
-  if (want === "live") entry.want = "live";
-  else if (entry.want === "none") entry.want = "once";
+/** Starts what the components showing the run want of it, if it is not under way. */
+function start(entry: Entry) {
   const { state, ended } = entry.shown;
-  if (want === "live") follow(entry);
-  else if (!entry.stream && !entry.pending && !ended && (state === "idle" || state === "loading")) void readAll(entry);
+  if (ended || state === "none" || state === "failed") return;
+  if (entry.live > 0) {
+    if (entry.reading) entry.followAfterRead = true;
+    else follow(entry);
+  } else if (entry.once > 0 && !entry.stream && !entry.reading) void readAll(entry);
+}
+
+/** Nothing wants the run live any more: the stream closes, and a run that ended is read to its end. */
+function unfollow(entry: Entry) {
+  entry.stream?.close();
+  entry.stream = undefined;
+  entry.waiting?.abort();
+  entry.waiting = undefined;
 }
 
 function drop(entry: Entry) {
   if (entry.users > 0 || !alive(entry)) return;
   entries.delete(entryKey(entry.slug, entry.runId));
-  entry.stream?.close();
-  entry.pending?.abort();
+  unfollow(entry);
+  entry.reading?.abort();
+  entry.frame?.();
 }
 
 /**
@@ -213,8 +372,8 @@ function drop(entry: Entry) {
  */
 export function useTranscript(runId: string, want: TranscriptWant): Transcript {
   const slug = useStore((s) => s.slug);
-  const shown = useSyncExternalStore(
-    (listener) => {
+  const subscribe = useCallback(
+    (listener: () => void) => {
       const entry = entryFor(slug, runId);
       entry.users++;
       entry.listeners.add(listener);
@@ -225,22 +384,35 @@ export function useTranscript(runId: string, want: TranscriptWant): Transcript {
         setTimeout(() => drop(entry), 0);
       };
     },
-    () => entries.get(entryKey(slug, runId))?.shown ?? EMPTY,
+    [slug, runId],
   );
-  useEffect(() => ensure(entryFor(slug, runId), want), [slug, runId, want]);
+  const shown = useSyncExternalStore(subscribe, () => entries.get(entryKey(slug, runId))?.shown ?? EMPTY);
+  useEffect(() => {
+    if (want === "none") return;
+    const entry = entryFor(slug, runId);
+    entry[want]++;
+    start(entry);
+    return () => {
+      entry[want]--;
+      if (entry.live === 0) unfollow(entry);
+      // Asked once meanwhile: read from where the stream left off.
+      if (alive(entry)) setTimeout(() => entry.users > 0 && start(entry), 0);
+    };
+  }, [slug, runId, want]);
   return shown;
 }
 
-/** Reads a transcript whose read failed again, as it was wanted. */
+/** Reads a transcript whose read failed again, as the components showing it want it now. */
 export function retryTranscript(runId: string) {
   const entry = entries.get(entryKey(useStore.getState().slug, runId));
   if (!entry || entry.shown.state !== "failed") return;
+  entry.attempt = 0;
   publish(entry, { state: "idle", error: "" });
-  ensure(entry, entry.want);
+  start(entry);
 }
 
-/** Hear when a followed run's stream brings new items (not when a read of an ended run does). */
-export function onTranscriptGrew(listener: () => void): () => void {
+/** Hear when a followed run's stream brings items, with the items it brought (not when a read of an ended run does). */
+export function onTranscriptGrew(listener: (runId: string, items: readonly TranscriptItem[]) => void): () => void {
   grew.add(listener);
   return () => grew.delete(listener);
 }
