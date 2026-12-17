@@ -323,18 +323,22 @@ type Label struct {
 
 // Task is one piece of work in a project.
 type Task struct {
-	ID            string `json:"id" db:"id"`
-	WorkspaceID   string `json:"-" db:"workspace_id"`
-	ProjectID     string `json:"project_id" db:"project_id"`
-	Number        int    `json:"number" db:"number"`
-	Key           string `json:"key" db:"key"` // project key + number, e.g. SVA-12
-	Title         string `json:"title" db:"title"`
-	Description   string `json:"description,omitempty" db:"description"`
-	StatusID      string `json:"status_id" db:"status_id"`
-	Priority      int    `json:"priority" db:"priority"` // 0 none, 1 urgent … 4 low
-	AssigneeID    string `json:"assignee_id,omitempty" db:"assignee_id,null"`
-	WaitingOnID   string `json:"waiting_on_id,omitempty" db:"waiting_on_id,null"`
-	WaitingOnNote string `json:"waiting_on_note,omitempty" db:"waiting_on_note"`
+	ID          string `json:"id" db:"id"`
+	WorkspaceID string `json:"-" db:"workspace_id"`
+	// Kind is TaskChat for a chat, an agent's conversation with its person
+	// above the project's tasks; a task otherwise ("" or TaskOrdinary). It
+	// is in the JSON only for a chat.
+	Kind          TaskKind `json:"kind,omitzero" db:"kind"`
+	ProjectID     string   `json:"project_id" db:"project_id"`
+	Number        int      `json:"number" db:"number"`
+	Key           string   `json:"key" db:"key"` // project key + number, e.g. SVA-12
+	Title         string   `json:"title" db:"title"`
+	Description   string   `json:"description,omitempty" db:"description"`
+	StatusID      string   `json:"status_id" db:"status_id"`
+	Priority      int      `json:"priority" db:"priority"` // 0 none, 1 urgent … 4 low
+	AssigneeID    string   `json:"assignee_id,omitempty" db:"assignee_id,null"`
+	WaitingOnID   string   `json:"waiting_on_id,omitempty" db:"waiting_on_id,null"`
+	WaitingOnNote string   `json:"waiting_on_note,omitempty" db:"waiting_on_note"`
 	// WaitingOutside: the next move is no member's but an outside event's,
 	// which the note describes.
 	WaitingOutside bool `json:"waiting_outside,omitempty" db:"waiting_outside"`
@@ -367,6 +371,61 @@ type Task struct {
 	ArchivedAt   int64  `json:"archived_at,omitempty" db:"archived_at,null"`
 	DeletedAt    int64  `json:"deleted_at,omitempty" db:"deleted_at,null"`
 	DeletedBy    string `json:"-" db:"deleted_by,null"`
+}
+
+// TaskKind is what a row of tasks is: a task, or a chat.
+type TaskKind string
+
+// Task kinds. A row stored before kinds were, or made with none, is a task.
+const (
+	TaskOrdinary TaskKind = "task"
+	TaskChat     TaskKind = "chat"
+)
+
+// IsZero reports a task's kind, which its JSON leaves out: only a chat
+// says its kind.
+func (k TaskKind) IsZero() bool { return k != TaskChat }
+
+// IsChat reports whether the row is a chat, not a task.
+func (t Task) IsChat() bool { return t.Kind == TaskChat }
+
+// Chat limits: its title, made from its first message's first line, and
+// how many tasks one run of it may make.
+const (
+	ChatTitleMax    = 80
+	ChatTasksPerRun = 10
+)
+
+// How a task came to be handed off by a chat (Handoff.How).
+const (
+	HandoffCreated  = "created"
+	HandoffAssigned = "assigned"
+)
+
+// Outcomes of a handed-off task the chat is told of (Handoff.Outcome).
+const (
+	OutcomeDone     = "done"
+	OutcomeCanceled = "canceled"
+	OutcomeWaiting  = "waiting"  // waits on a person, or asked one a decision
+	OutcomeNotDone  = "not_done" // two runs in a row ended not done
+)
+
+// Handoff is a task handed off by a chat: made, or assigned to someone, by
+// a run of the chat, or made by a run of a task the chat handed off (one
+// level down: a grandchild is the chat's too). The chat is told how it
+// turns out, once an outcome: Outcome is the last one told, and ToldAt
+// when (a task reopened and closed again is told again).
+type Handoff struct {
+	ID          string `json:"id" db:"id"`
+	WorkspaceID string `json:"-" db:"workspace_id"`
+	ChatID      string `json:"chat_id" db:"chat_id"`
+	TaskID      string `json:"task_id" db:"task_id"`
+	RunID       string `json:"run_id,omitempty" db:"run_id,null"`
+	How         string `json:"how" db:"how"`
+	Outcome     string `json:"outcome,omitempty" db:"outcome"`
+	ToldAt      int64  `json:"told_at,omitempty" db:"told_at,null"`
+	CreatedAt   int64  `json:"created_at" db:"created_at"`
+	UpdatedSeq  int64  `json:"updated_seq" db:"updated_seq"`
 }
 
 // Relation types. One row per pair; the reverse name is derived when read.

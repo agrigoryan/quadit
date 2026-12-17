@@ -16,6 +16,12 @@ const (
 // FolderModes are every mode a folder may have.
 var FolderModes = []string{FolderInPlace, FolderWorktree}
 
+// PlaceMain is where a chat's run works in a folder in worktree mode: the
+// folder itself, its main checkout (RunPlace.Mode), holding the folder's
+// own lock as a run in place does, while the tasks' worktrees go on
+// beside it. A folder's mode is never PlaceMain.
+const PlaceMain = "main"
+
 // Account kinds and what an account is billed by.
 const (
 	AccountCLILogin = "cli_login" // the program's own sign-in on the computer
