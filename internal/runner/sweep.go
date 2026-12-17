@@ -440,7 +440,12 @@ func removeWorktree(ctx context.Context, env []string, hooks, dir string, w work
 // it too).
 func removedFile(dir string) string { return filepath.Join(worktreesDir(dir), "removed.json") }
 
-func readRemoved(dir string) []string { return readList[string](removedFile(dir)) }
+// readRemoved is that list; one that cannot be read tells nothing now
+// (changeRemoved never writes over it).
+func readRemoved(dir string) []string {
+	list, _ := readList[string](removedFile(dir))
+	return list
+}
 
 // changeRemoved changes the list under its lock; a stop asked meanwhile
 // does not cut it short.
@@ -449,22 +454,33 @@ func changeRemoved(ctx context.Context, dir string, change func([]string) []stri
 }
 
 // readList is a list kept in a file of the runner's: none when there is
-// no such file, or it cannot be read.
-func readList[T any](file string) []T {
+// no such file; one that cannot be read, or read whole, is an error.
+func readList[T any](file string) ([]T, error) {
 	var list []T
-	_ = readJSONFile(file, &list)
-	return list
+	err := readJSONFile(file, &list)
+	if isGone(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%s cannot be read: %w", file, err)
+	}
+	return list, nil
 }
 
 // changeList changes a list kept in a file under the lock of name; a stop
-// asked meanwhile does not cut it short. An empty list is no file.
+// asked meanwhile does not cut it short. An empty list is no file; one
+// that cannot be read is left as it is.
 func changeList[T any](ctx context.Context, dir, name, file string, change func([]T) []T) error {
 	lock, err := waitRepoLock(context.WithoutCancel(ctx), dir, name, 5*time.Second)
 	if err != nil {
 		return err
 	}
 	defer lock.Close()
-	list := change(readList[T](file))
+	have, err := readList[T](file)
+	if err != nil {
+		return err
+	}
+	list := change(have)
 	if len(list) == 0 {
 		// Windows removes no file another has open (quadit runner
 		// worktrees reading the list): tried again for a moment, or the
@@ -504,7 +520,8 @@ func changeBranchesKept(ctx context.Context, dir string, change func([]keptBranc
 
 // branchesKept are this computer's branches kept until pushed.
 func (s *serving) branchesKept() []keptBranch {
-	return slices.DeleteFunc(readList[keptBranch](branchesKeptFile(s.cfg.Dir)), func(k keptBranch) bool { return k.Machine != s.machine })
+	kept, _ := readList[keptBranch](branchesKeptFile(s.cfg.Dir)) // unreadable: none deleted now
+	return slices.DeleteFunc(kept, func(k keptBranch) bool { return k.Machine != s.machine })
 }
 
 // branchUntilPushed is the commit of a worktree's branch when it is kept

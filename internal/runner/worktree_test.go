@@ -639,7 +639,7 @@ func TestABranchMergedIntoTheLocalBaseAloneIsKeptUntilPushed(t *testing.T) {
 		// The head the run ended at is written down with its worktree
 		// (C8c), and kept with its branch (E1, E2).
 		head := gitT(t, repo, "rev-parse", "refs/heads/quadit/SVA-1-a-task")
-		if kept := readList[keptBranch](branchesKeptFile(w.dir)); len(kept) != 1 || kept[0].Branch != "quadit/SVA-1-a-task" || kept[0].Head != head || rec.Head != head {
+		if kept, _ := readList[keptBranch](branchesKeptFile(w.dir)); len(kept) != 1 || kept[0].Branch != "quadit/SVA-1-a-task" || kept[0].Head != head || rec.Head != head {
 			t.Fatalf("kept %+v, the run ended at %s, the branch at %s", kept, rec.Head, head)
 		}
 	})
@@ -692,7 +692,7 @@ func TestABranchMergedIntoTheLocalBaseAloneIsKeptUntilPushed(t *testing.T) {
 		}
 		s := &serving{cfg: Config{Dir: w.dir}, machine: rec.Machine, env: w.env}
 		s.dropBranchesKept(t.Context())
-		if kept := readList[keptBranch](branchesKeptFile(w.dir)); branch(repo) || len(kept) != 1 || kept[0] != keep[2] {
+		if kept, _ := readList[keptBranch](branchesKeptFile(w.dir)); branch(repo) || len(kept) != 1 || kept[0] != keep[2] {
 			t.Fatalf("the branch there %v, kept %+v", branch(repo), kept)
 		}
 	})

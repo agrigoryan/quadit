@@ -73,14 +73,17 @@ type mergeReads struct{ c *Client }
 
 type taskRead struct {
 	Task struct {
+		ID        string   `json:"id"`
 		Category  string   `json:"category"`
 		FromChats []string `json:"from_chats"`
 	} `json:"task"`
 	Decisions []struct {
-		ID      string `json:"id"`
-		Kind    string `json:"kind"`
-		State   string `json:"state"`
-		Outcome string `json:"outcome"`
+		ID        string `json:"id"`
+		Kind      string `json:"kind"`
+		Question  string `json:"question"`
+		State     string `json:"state"`
+		Outcome   string `json:"outcome"`
+		DeletedAt int64  `json:"deleted_at"`
 	} `json:"decisions"`
 }
 
@@ -95,7 +98,7 @@ func (r mergeReads) read(ctx context.Context, key string) (taskRead, error) {
 
 func (r mergeReads) Task(ctx context.Context, key string) (agentrunner.MergeTaskRead, error) {
 	t, err := r.read(ctx, key)
-	return agentrunner.MergeTaskRead{Category: t.Task.Category, FromChats: t.Task.FromChats}, err
+	return agentrunner.MergeTaskRead{ID: t.Task.ID, Category: t.Task.Category, FromChats: t.Task.FromChats}, err
 }
 
 func (r mergeReads) OpenApproval(ctx context.Context, chat, decision, person, question string) error {
@@ -103,22 +106,23 @@ func (r mergeReads) OpenApproval(ctx context.Context, chat, decision, person, qu
 	return err
 }
 
-func (r mergeReads) Approval(ctx context.Context, chat, decision string) (string, error) {
+func (r mergeReads) Decision(ctx context.Context, chat, decision string) (agentrunner.MergeDecision, error) {
 	t, err := r.read(ctx, chat)
 	if err != nil {
-		return "", err
+		return agentrunner.MergeDecision{}, err
 	}
 	for _, d := range t.Decisions {
-		if d.ID != decision || d.Kind != "approval" {
+		if d.ID != decision || d.DeletedAt != 0 {
 			continue
 		}
+		out := agentrunner.MergeDecision{Kind: d.Kind, Question: d.Question, State: agentrunner.ApprovalDeclined}
 		switch {
 		case d.State == "open":
-			return agentrunner.ApprovalOpen, nil
+			out.State = agentrunner.ApprovalOpen
 		case d.Outcome == "approved":
-			return agentrunner.ApprovalApproved, nil
+			out.State = agentrunner.ApprovalApproved
 		}
-		return agentrunner.ApprovalDeclined, nil
+		return out, nil
 	}
-	return agentrunner.ApprovalGone, nil
+	return agentrunner.MergeDecision{State: agentrunner.ApprovalGone}, nil
 }
