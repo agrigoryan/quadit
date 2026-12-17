@@ -57,7 +57,7 @@ func TestTheClientHoldsToTheRealRoutesFromClaimToEnd(t *testing.T) {
 	rs.assign(key, "artist")
 
 	c := claimNow(t, srv)
-	if c.Run.LeaseMS != 45_000 || c.Run.AcceptMS != 600_000 || c.Run.NextOrdinal != 1 || c.Task.ProjectID != project || c.Task.Key != key || !auth.IsAPIToken(c.Token) ||
+	if c.Run.LeaseMS != 45_000 || c.Run.AcceptMS != 600_000 || c.NextOrdinal != 1 || c.Task.ProjectID != project || c.Task.Key != key || !auth.IsAPIToken(c.Token) ||
 		c.Agent.Program != "claude" || c.AskedBy != "@aram" || c.Agent.Handle != "@artist" || len(c.Items) != 1 || c.Items[0].Type != "assigned" {
 		t.Fatalf("the claim: %+v", c)
 	}

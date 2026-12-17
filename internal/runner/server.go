@@ -117,9 +117,6 @@ type Claim struct {
 		// counted from when the claim was asked for (0: not said).
 		LeaseMS  int64 `json:"lease_ms"`
 		AcceptMS int64 `json:"accept_ms"`
-		// NextOrdinal is the ordinal the run's transcript goes on from:
-		// past what an earlier claim of it wrote (1, or 0, for none).
-		NextOrdinal int `json:"next_ordinal"`
 	} `json:"run"`
 	// Token is the run token: what the program's quadit commands act with,
 	// for this run only. It goes to the program in its environment alone:
@@ -154,6 +151,9 @@ type Claim struct {
 	ContinuesRun string `json:"continues_run"` // the run this one goes on with, after a usage limit or a sign-in
 	Items        []Item `json:"items"`
 	ItemsLeft    int    `json:"items_left"` // the items the server left out of the claim: in the agent's inbox
+	// NextOrdinal is the ordinal the run's transcript goes on from: past
+	// what an earlier claim of it wrote (1, or 0, for none).
+	NextOrdinal int `json:"next_ordinal"`
 }
 
 // Item is one inbox item a run carries: what was asked of the agent.

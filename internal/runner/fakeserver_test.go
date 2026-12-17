@@ -341,9 +341,9 @@ func (f *fakeServer) Claim(ctx context.Context, wait time.Duration) (*Claim, err
 			now := f.now()
 			r.claimedAt, r.leaseFrom = now, now
 			r.claim.Run.ClaimedUntil = now.Add(f.leaseOf()).UnixMilli()
-			r.claim.Run.NextOrdinal = 1
+			r.claim.NextOrdinal = 1
 			for ordinal := range r.items {
-				r.claim.Run.NextOrdinal = max(r.claim.Run.NextOrdinal, ordinal+1)
+				r.claim.NextOrdinal = max(r.claim.NextOrdinal, ordinal+1)
 			}
 			r.claim.Run.LeaseMS, r.claim.Run.AcceptMS = f.leaseOf().Milliseconds(), f.acceptOf().Milliseconds()
 			f.changeLocked()
