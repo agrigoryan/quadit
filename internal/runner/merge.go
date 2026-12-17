@@ -26,15 +26,22 @@ import (
 // MergeReads are what quadit runner merge asks the server, with the run's
 // own token: the task's state, and the chat's approval.
 type MergeReads interface {
-	// TaskCategory is the category of the task's status: done, canceled,
-	// started, unstarted…
-	TaskCategory(ctx context.Context, key string) (string, error)
+	// Task is the task as the server says it now.
+	Task(ctx context.Context, key string) (MergeTaskRead, error)
 	// OpenApproval asks the person (a handle) an approval on the chat,
 	// with the decision's id given.
 	OpenApproval(ctx context.Context, chat, decision, person, question string) error
 	// Approval is the state of that approval: ApprovalApproved,
 	// ApprovalDeclined, ApprovalOpen, or ApprovalGone.
 	Approval(ctx context.Context, chat, decision string) (string, error)
+}
+
+// MergeTaskRead is a task as quadit runner merge reads it: the category
+// of its status (done, canceled, started…) and the keys of the chats that
+// handed it off (from_chats of GET /tasks/KEY).
+type MergeTaskRead struct {
+	Category  string
+	FromChats []string
 }
 
 // The states of an approval as quadit runner merge reads them.
@@ -195,9 +202,6 @@ func checkMerge(ctx context.Context, q MergeRequest) (mergeCheck, error) {
 	if now, err := FolderIdentity(m.folder.Path); err != nil || now != m.folder.Identity {
 		return m, mergeRefused("the folder %s is no longer the one added: it was moved or replaced", m.folder.Label)
 	}
-	if !slices.Contains(m.chat.Handed, key) {
-		return m, mergeRefused("%s is not a task this chat (%s) handed off, as its run started: only those are merged here", key, m.chat.Key)
-	}
 	if err := checkGit(ctx, q.Env); err != nil {
 		return m, mergeRefused("%v", err)
 	}
@@ -225,12 +229,16 @@ func checkMerge(ctx context.Context, q MergeRequest) (mergeCheck, error) {
 		return m, mergeRefused("the branch %s moved since the last run of %s ended (at %s, now %s): only what a run of the task ended at is merged",
 			m.wt.Branch, key, short(m.wt.Head), cmp.Or(short(now), "gone"))
 	}
-	category, err := q.Reads.TaskCategory(ctx, key)
+	task, err := q.Reads.Task(ctx, key)
 	switch {
 	case err != nil:
-		return m, mergeRefused("the server could not say whether %s is done: %v", key, err)
-	case category != "done":
-		return m, mergeRefused("%s is not done (its status is %s): a task is merged once it is done", key, cmp.Or(category, "unknown"))
+		return m, mergeRefused("the server could not say what %s is: %v", key, err)
+	case len(task.FromChats) == 0:
+		return m, mergeRefused("the server names no chat that handed off %s: only a task this chat (%s) handed off is merged here", key, m.chat.Key)
+	case !slices.Contains(task.FromChats, m.chat.Key):
+		return m, mergeRefused("%s is not a task this chat (%s) handed off (%s did): only those are merged here", key, m.chat.Key, strings.Join(task.FromChats, ", "))
+	case task.Category != "done":
+		return m, mergeRefused("%s is not done (its status is %s): a task is merged once it is done", key, cmp.Or(task.Category, "unknown"))
 	}
 	m.pushes = m.folder.push() == PushAfterMerge && hasOrigin(ctx, m.g)
 	return m, nil

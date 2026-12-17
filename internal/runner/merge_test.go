@@ -28,12 +28,17 @@ type mergeWorld struct {
 
 type fakeReads struct {
 	category map[string]string
-	approval string // the state of every approval asked
+	from     map[string][]string // the chats that handed each task off; nil: SVA-30
+	approval string              // the state of every approval asked
 	asked    []string
 }
 
-func (f *fakeReads) TaskCategory(_ context.Context, key string) (string, error) {
-	return f.category[key], nil
+func (f *fakeReads) Task(_ context.Context, key string) (MergeTaskRead, error) {
+	from, ok := f.from[key]
+	if !ok {
+		from = []string{"SVA-30"}
+	}
+	return MergeTaskRead{Category: f.category[key], FromChats: from}, nil
 }
 
 func (f *fakeReads) OpenApproval(_ context.Context, chat, decision, person, question string) error {
@@ -45,13 +50,13 @@ func (f *fakeReads) Approval(context.Context, string, string) (string, error) {
 	return f.approval, nil
 }
 
-func newMergeWorld(t *testing.T, remote bool, handed ...string) *mergeWorld {
+func newMergeWorld(t *testing.T, remote bool) *mergeWorld {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("no git")
 	}
 	root := t.TempDir()
-	m := &mergeWorld{t: t, dir: filepath.Join(root, "runner"), repo: filepath.Join(root, "game"), reads: &fakeReads{category: map[string]string{}}, srv: newFakeServer()}
+	m := &mergeWorld{t: t, dir: filepath.Join(root, "runner"), repo: filepath.Join(root, "game"), reads: &fakeReads{category: map[string]string{}, from: map[string][]string{}}, srv: newFakeServer()}
 	if err := os.MkdirAll(m.repo, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -76,10 +81,7 @@ func newMergeWorld(t *testing.T, remote bool, handed ...string) *mergeWorld {
 	m.setup = Setup{Server: "http://127.0.0.1:1", Workspace: SetupWorkspace{ID: "w"}, Computer: "c", Token: "t", MachineID: NewMachineID(),
 		Folders: []LocalFolder{{ProjectID: "p1", Project: "SVA", Path: m.repo, Label: "~/game", Identity: identity, Mode: ModeWorktree, Repo: m.repo}}}
 	m.writeSetup()
-	if handed == nil {
-		handed = []string{"SVA-1", "SVA-2"}
-	}
-	m.run = m.chatRun(&runChat{ID: id.New(), Key: "SVA-30", Asker: "bea", Handed: handed})
+	m.run = m.chatRun(&runChat{ID: id.New(), Key: "SVA-30", Asker: "bea"})
 	return m
 }
 
@@ -219,6 +221,24 @@ func TestTheRunnerMergesADoneTaskAndPushesIt(t *testing.T) {
 	m.merged(res, err, false, "is in main already")
 }
 
+// The turn that carries an approval's answer, or one a person's message
+// started, need not name the task: whether it is this chat's is the
+// server's to say (from_chats), when the command runs.
+func TestATaskTheClaimNeverNamedIsMergedOnTheServersWord(t *testing.T) {
+	t.Parallel()
+	m := newMergeWorld(t, true)
+	var c Claim
+	c.Task.ID, c.Task.Key, c.AskedBy = id.New(), "SVA-30", "@bea" // no work, no news: SVA-1 is not named
+	run := m.chatRun(chatOf(c))
+	w := m.task("SVA-1", "origin/main", "a.txt")
+	m.reads.from["SVA-1"] = []string{"SVA-12", "SVA-30"}
+	res, err := m.mergeIn(run, "SVA-1", false)
+	m.merged(res, err, true)
+	if m.originMain() != w.Head {
+		t.Fatal("not pushed")
+	}
+}
+
 // A true merge: the base moved on origin's side by a task merged before;
 // the merge commit is the command's own, and pushed.
 func TestTheRunnerMergesTwoTasksAndPushesTheirMerge(t *testing.T) {
@@ -309,10 +329,19 @@ func TestTheRunnerRefusesAMergeItsRulesDoNotAllow(t *testing.T) {
 	})
 	t.Run("a task of another chat", func(t *testing.T) {
 		t.Parallel()
-		m := newMergeWorld(t, true, "SVA-2")
+		m := newMergeWorld(t, true)
 		m.task("SVA-1", "origin/main", "a.txt")
+		m.reads.from["SVA-1"] = []string{"SVA-31"}
 		res, err := m.merge("SVA-1", false)
-		m.refusedWith(res, err, m.head("HEAD"), "is not a task this chat (SVA-30) handed off")
+		m.refusedWith(res, err, m.head("HEAD"), "is not a task this chat (SVA-30) handed off (SVA-31 did)")
+	})
+	t.Run("no chat named by the server", func(t *testing.T) {
+		t.Parallel()
+		m := newMergeWorld(t, true)
+		m.task("SVA-1", "origin/main", "a.txt")
+		m.reads.from["SVA-1"] = nil
+		res, err := m.merge("SVA-1", false)
+		m.refusedWith(res, err, m.head("HEAD"), "the server names no chat that handed off SVA-1")
 	})
 	for _, category := range []string{"started", "canceled"} {
 		t.Run("a task "+category, func(t *testing.T) {

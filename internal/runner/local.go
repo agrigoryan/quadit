@@ -535,30 +535,17 @@ type runRecord struct {
 }
 
 // runChat is a chat's run in a main checkout as quadit runner merge reads
-// it: the chat, the person it is for, and the tasks it handed off, as its
-// claim said them.
+// it: the chat and the person it is for. Which tasks it handed off is the
+// server's to say, when the command runs.
 type runChat struct {
-	ID     string   `json:"id"`
-	Key    string   `json:"key"`
-	Asker  string   `json:"asker"`  // the person's handle
-	Handed []string `json:"handed"` // the keys of the tasks the chat handed off
+	ID    string `json:"id"`
+	Key   string `json:"key"`
+	Asker string `json:"asker"` // the person's handle
 }
 
-// chatOf is a chat's claim as its run's record keeps it: the tasks it
-// handed off are those its work marks so and those its news is of.
+// chatOf is a chat's claim as its run's record keeps it.
 func chatOf(c Claim) *runChat {
-	out := &runChat{ID: c.Task.ID, Key: c.Task.Key, Asker: strings.TrimPrefix(c.AskedBy, "@"), Handed: []string{}}
-	for _, w := range c.Work {
-		if w.FromChat && taskKeyForm.MatchString(w.Key) && !slices.Contains(out.Handed, w.Key) {
-			out.Handed = append(out.Handed, w.Key)
-		}
-	}
-	for _, it := range c.Items {
-		if it.Outcome != nil && taskKeyForm.MatchString(it.Outcome.Task) && !slices.Contains(out.Handed, it.Outcome.Task) {
-			out.Handed = append(out.Handed, it.Outcome.Task)
-		}
-	}
-	return out
+	return &runChat{ID: c.Task.ID, Key: c.Task.Key, Asker: strings.TrimPrefix(c.AskedBy, "@")}
 }
 
 // runEnd is a run's end.json: the end report, written before it is sent

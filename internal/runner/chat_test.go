@@ -62,7 +62,7 @@ func TestAChatWorksInTheMainCheckoutBesideAWorktreeRun(t *testing.T) {
 // their defaults said when none was asked; a chat in its main checkout is
 // told to merge through quadit runner merge, asked first when the folder
 // says so, and its run's record keeps what the command checks against:
-// the chat, its person, the tasks it handed off.
+// the chat and its person.
 func TestAChatMergesThroughTheRunnerAsItsFolderSays(t *testing.T) {
 	t.Parallel()
 	w, _ := worktreeWorld(t, true)
@@ -94,7 +94,7 @@ func TestAChatMergesThroughTheRunnerAsItsFolderSays(t *testing.T) {
 		}
 		return false
 	})
-	if c := rec.Chat; c.Key != "SVA-30" || c.Asker != "bea" || !slices.Equal(c.Handed, []string{"SVA-1", "SVA-7"}) {
+	if c := rec.Chat; c.Key != "SVA-30" || c.Asker != "bea" {
 		t.Fatalf("the chat kept: %+v", c)
 	}
 	write(t, barrier, "")

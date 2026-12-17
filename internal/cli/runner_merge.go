@@ -65,14 +65,16 @@ func runnerMerge(ctx context.Context, args []string, stdout, stderr io.Writer) i
 	return 0
 }
 
-// mergeReads read the server with the run's token: a task's status, and
-// the chat's approvals (GET /tasks/{key}); an approval is asked with
+// mergeReads read the server with the run's token: a task's status and
+// the chats that handed it off, and the chat's approvals (GET
+// /tasks/{key}, with its details); an approval is asked with
 // decision.open.
 type mergeReads struct{ c *Client }
 
 type taskRead struct {
 	Task struct {
-		Category string `json:"category"`
+		Category  string   `json:"category"`
+		FromChats []string `json:"from_chats"`
 	} `json:"task"`
 	Decisions []struct {
 		ID      string `json:"id"`
@@ -91,9 +93,9 @@ func (r mergeReads) read(ctx context.Context, key string) (taskRead, error) {
 	return t, err
 }
 
-func (r mergeReads) TaskCategory(ctx context.Context, key string) (string, error) {
+func (r mergeReads) Task(ctx context.Context, key string) (agentrunner.MergeTaskRead, error) {
 	t, err := r.read(ctx, key)
-	return t.Task.Category, err
+	return agentrunner.MergeTaskRead{Category: t.Task.Category, FromChats: t.Task.FromChats}, err
 }
 
 func (r mergeReads) OpenApproval(ctx context.Context, chat, decision, person, question string) error {
