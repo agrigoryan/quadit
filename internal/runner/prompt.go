@@ -12,6 +12,7 @@ package runner
 import (
 	"errors"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -44,14 +45,17 @@ var (
 )
 
 // maxPromptItems is the most items a prompt carries: the cause, and the
-// latest after it. maxPrompt is the most bytes a prompt is. itemsTextMost
-// is the most bytes of the items' words a prompt quotes whole: the
-// cause's first, then the newest's; an item past it is quoted on one line,
-// cut, and says where its words are whole.
+// latest after it. maxPrompt is the most bytes a prompt is, all of it
+// counted as written. itemsTextMost is the most bytes of it the items'
+// records take: the cause's first, then the newest's, each quoted whole
+// while it fits, else on one line, cut, saying where its words are whole;
+// one that does not fit even so is left out with all older than it, and
+// counted. leftOutLineMost is what the line that counts them may take.
 const (
-	maxPromptItems = 100
-	maxPrompt      = 256 << 10
-	itemsTextMost  = 192 << 10
+	maxPromptItems  = 100
+	maxPrompt       = 256 << 10
+	itemsTextMost   = 192 << 10
+	leftOutLineMost = 160
 )
 
 // errPromptTooLong refuses a prompt past maxPrompt: nothing is started.
@@ -61,36 +65,15 @@ var errPromptTooLong = errors.New("the prompt would be longer than Quadit gives 
 // form: nothing is started.
 var errPromptFacts = errors.New("the agent, the person the run is for, the task or the run is not of the form Quadit gives them, so nothing is started")
 
+// retried is how the run a retry asks again ended, by its cause's type
+// (the server's retry_ and that run's state), in words for the prompt.
+var retried = map[string]string{"retry_failed": "failed", "retry_stopped": "was stopped", "retry_not_started": "did not start"}
+
 // buildPrompt is the prompt of a run, with nonce between the items' lines.
 func buildPrompt(f promptFacts, nonce string) (string, error) {
 	agent, asker := strings.TrimPrefix(f.Agent, "@"), strings.TrimPrefix(f.AskedBy, "@")
 	if !handleForm.MatchString(agent) || !handleForm.MatchString(asker) || !taskForm.MatchString(f.Key) || !id.Valid(f.Run) {
 		return "", errPromptFacts
-	}
-	records := make([]string, 0, min(len(f.Items), maxPromptItems)+1)
-	cut := max(len(f.Items)-maxPromptItems, 0)
-	left := cut + max(f.ItemsLeft, 0) // those the server left out come right after the cause too
-	// Which items' words are quoted whole: the cause's, then the newest's
-	// first, while they fit.
-	whole := make([]bool, len(f.Items))
-	budget := itemsTextMost
-	for n := range len(f.Items) - cut {
-		i := 0
-		if n > 0 {
-			i = len(f.Items) - n
-		}
-		if size := len(f.Items[i].Text); size <= budget {
-			whole[i], budget = true, budget-size
-		}
-	}
-	for i, item := range f.Items {
-		if i == 1 && left > 0 {
-			records = append(records, "("+strconv.Itoa(left)+" items between these are left out here: they are in your inbox on "+f.Key+" (`quadit inbox all=1`))")
-		}
-		if i > 0 && i <= cut {
-			continue
-		}
-		records = append(records, item.record(f.Key, whole[i]))
 	}
 	var head Item
 	if len(f.Items) > 0 {
@@ -125,30 +108,85 @@ func buildPrompt(f promptFacts, nonce string) (string, error) {
 		instructions = strings.NewReplacer("{agent}", agent).Replace(promptInstructions) + "\n" + s + "\n" + promptInstructionsEnd + "\n\n"
 	}
 	interrupted := ""
+	if how := retried[head.Type]; how != "" {
+		interrupted = strings.Replace(promptRetry, "{how}", how, 1) + " "
+	}
 	if f.Interrupted {
-		interrupted = promptInterrupted + " "
+		interrupted += promptInterrupted + " "
 	}
 	if f.Again {
 		interrupted += promptAgain + " "
 	}
 	parts := strings.NewReplacer("{reply}", promptReply, "{rules}", promptRules, "{interrupted}", interrupted)
-	fill := strings.NewReplacer(
-		"{agent}", "@"+agent, "{asker}", "@"+asker, "{key}", f.Key, "{run}", f.Run, "{machine}", f.Machine, "{folder}", f.Folder,
-		"{program}", f.Program, "{author}", "@"+author, "{decision}", head.Decision, "{nonce}", nonce, "{items}", strings.Join(records, "\n"),
-	)
-	// The instructions are put in last: an admin's words are not filled in.
-	prompt := strings.Replace(fill.Replace(parts.Replace(text)), "{instructions}", instructions, 1)
+	filled := parts.Replace(text)
+	render := func(items string) string {
+		fill := strings.NewReplacer(
+			"{agent}", "@"+agent, "{asker}", "@"+asker, "{key}", f.Key, "{run}", f.Run, "{machine}", f.Machine, "{folder}", f.Folder,
+			"{program}", f.Program, "{author}", "@"+author, "{decision}", head.Decision, "{nonce}", nonce, "{items}", items,
+		)
+		// The instructions are put in last: an admin's words are not filled in.
+		return strings.Replace(fill.Replace(filled), "{instructions}", instructions, 1)
+	}
+	room := min(itemsTextMost, maxPrompt-len(render(""))-leftOutLineMost)
+	records, ok := f.records(room)
+	if !ok {
+		return "", errPromptTooLong
+	}
+	prompt := render(strings.Join(records, "\n"))
 	if len(prompt) > maxPrompt {
 		return "", errPromptTooLong
 	}
 	return prompt, nil
 }
 
+// records are the items' records as the prompt gives them, in room bytes
+// at most (with the line breaks between them): the cause first, quoted
+// whole or else on a line; then the newest, at most maxPromptItems in
+// all, each whole while it fits, else on a line, until one does not fit
+// even so; then a line that counts those left out, the server's
+// (ItemsLeft) with them, put right after the cause. ok is false when not
+// even the cause fits.
+func (f promptFacts) records(room int) (records []string, ok bool) {
+	if len(f.Items) == 0 {
+		return nil, true
+	}
+	take := func(item Item) string {
+		for _, whole := range []bool{true, false} {
+			if r := item.record(f.Key, whole); len(r)+1 <= room {
+				room -= len(r) + 1
+				return r
+			}
+		}
+		return ""
+	}
+	cause := take(f.Items[0])
+	if cause == "" {
+		return nil, false
+	}
+	var newest []string
+	for i := len(f.Items) - 1; i > 0 && len(newest) < maxPromptItems-1; i-- {
+		r := take(f.Items[i])
+		if r == "" {
+			break
+		}
+		newest = append(newest, r)
+	}
+	records = append(records, cause)
+	if left := len(f.Items) - 1 - len(newest) + max(f.ItemsLeft, 0); left > 0 {
+		records = append(records, "("+strconv.Itoa(left)+" items between these are left out here: they are in your inbox on "+f.Key+" (`quadit inbox all=1`))")
+	}
+	slices.Reverse(newest)
+	return append(records, newest...), true
+}
+
 // record is the item as a prompt gives it: its line, then its words, quoted
 // whole, each of their lines behind "> " so that none reads as a line of
-// the prompt's own, or when they are not to be whole, on its line between
+// the prompt's own, as written (their indentation and the spaces that end
+// a line kept), or when they are not to be whole, on its line between
 // double quotes, cut, saying where they are whole; and for an item about a
-// decision, the decision's id.
+// decision, the decision's id. Words the server cut end with its line
+// saying so (its cutNotice): that line is put after the quote, as the
+// prompt's own.
 func (item Item) record(key string, whole bool) string {
 	parts := []string{"ITEM", "#" + strconv.FormatInt(item.Seq, 10)}
 	if itemTypeForm.MatchString(item.Type) {
@@ -159,7 +197,8 @@ func (item Item) record(key string, whole bool) string {
 		parts = append(parts, "from @"+author)
 	}
 	line := strings.Join(parts, " ")
-	words := strings.TrimSpace(strings.Map(func(r rune) rune {
+	text, serverCut := strings.CutSuffix(item.Text, "\n\n(Cut here: the comment is longer. Read it whole on "+key+".)")
+	words := strings.Map(func(r rune) rune {
 		switch {
 		case r == '\n' || r == '\t':
 			return r
@@ -171,17 +210,31 @@ func (item Item) record(key string, whole bool) string {
 			return ' '
 		}
 		return r
-	}, item.Text))
-	switch quote, cut := quotable(words); {
-	case words == "":
+	}, text)
+	// Blank lines before and after the words go; a line's own spaces stay.
+	lines := strings.Split(words, "\n")
+	for len(lines) > 0 && strings.TrimSpace(lines[0]) == "" {
+		lines = lines[1:]
+	}
+	for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
+		lines = lines[:len(lines)-1]
+	}
+	switch quote, cut := quotable(strings.Join(lines, "\n")); {
+	case len(lines) == 0:
 		line += `: ""`
 	case whole:
-		lines := strings.Split(words, "\n")
 		for i, l := range lines {
-			lines[i] = strings.TrimRight("> "+l, " \t")
+			if strings.TrimSpace(l) == "" {
+				lines[i] = ">"
+			} else {
+				lines[i] = "> " + l
+			}
 		}
 		line += ":\n" + strings.Join(lines, "\n")
-	case cut:
+		if serverCut {
+			line += "\n(Cut here: the comment is longer; its words are whole on " + key + ".)"
+		}
+	case cut || serverCut:
 		line += `: "` + quote + `" (cut here: its words are whole on ` + key + `)`
 	default:
 		line += `: "` + quote + `"`
@@ -208,6 +261,8 @@ const (
 	promptRules = "Follow `quadit help agent` (run it if you have not read it in this session). Above all: read the task first (`quadit show {key}`); when only a person can decide, ask with `quadit ask` and end your turn, never wait in a loop; never put a secret or a token in anything you write or run, nor a file's contents in a comment or your reply; work on {key} only, and never change who you work as or which server `quadit` uses."
 
 	promptInterrupted = "Your last run on {key} was cut short before it ended: see what it did (`quadit show {key}`) before you go on."
+
+	promptRetry = "{asker} asked you again what your last run on {key} was asked: that run {how}. The request is the first item below, as it is now; see what that run did (`quadit show {key}`) before you start over."
 
 	promptAgain = "An earlier start of this same request may have begun and left work in {folder} or on {key}: look at both before you do anything again."
 

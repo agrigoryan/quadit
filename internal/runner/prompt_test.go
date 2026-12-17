@@ -37,6 +37,16 @@ func TestThePromptsAreTheirGoldenTexts(t *testing.T) {
 		"continuation":         func(p *promptFacts) { p.Resuming, p.Continues = true, true },
 		"continuation-noitems": func(p *promptFacts) { p.Resuming = true },
 		"continuation-items":   func(p *promptFacts) { p.Items, p.Resuming, p.Continues = []Item{later}, true, true },
+		"first-retry": func(p *promptFacts) {
+			retry := comment
+			retry.Type = "retry_failed"
+			p.Items = []Item{retry, later}
+		},
+		"later-retry": func(p *promptFacts) {
+			retry := later
+			retry.Type = "retry_stopped"
+			p.Items, p.Resuming = []Item{retry}, true
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			facts := base
@@ -147,5 +157,41 @@ func TestAPromptCarriesTheCauseAndTheLatestItemsAtMost(t *testing.T) {
 	long := promptFacts{Agent: "builder", AskedBy: "bea", Key: "SVA-12", Run: "01a27e00-0000-7000-8000-000000000001", Folder: strings.Repeat("x", maxPrompt)}
 	if _, err := buildPrompt(long, "a1b2c3d4e5f6"); err == nil {
 		t.Fatal("a prompt past its most was built")
+	}
+}
+
+// TestAPromptBudgetsWhatItWrites: what the prompt writes of the items, the
+// quotes' marks included, is held to its room, so that items of many
+// short lines never make a prompt past its most.
+func TestAPromptBudgetsWhatItWrites(t *testing.T) {
+	lines := strings.Repeat("x\n", 8<<10) // 16 KiB of text, 32 KiB quoted
+	items := make([]Item, 12)
+	for i := range items {
+		items[i] = Item{Seq: int64(i + 1), Type: "comment", Author: "bea", Text: fmt.Sprintf("item %d\n", i+1) + lines}
+	}
+	facts := promptFacts{Agent: "builder", AskedBy: "bea", Key: "SVA-12", Run: "01a27e00-0000-7000-8000-000000000001", Items: items,
+		Instructions: strings.Repeat("Be brief. ", 4000)}
+	got, err := buildPrompt(facts, "a1b2c3d4e5f6")
+	if err != nil || len(got) > maxPrompt {
+		t.Fatalf("a prompt of twelve items of short lines: %v, %d bytes", err, len(got))
+	}
+	if !strings.Contains(got, "> item 1\n") || !strings.Contains(got, "> item 12\n") || !strings.Contains(got, "(cut here: its words are whole on SVA-12)") {
+		t.Fatalf("the cause and the newest are not quoted, nor the rest cut:\n%s", got[:3000])
+	}
+}
+
+// TestAQuoteKeepsItsShapeAndTheServersCutIsOutsideIt: a quoted body keeps
+// its indentation and the spaces that end its lines; the line the server
+// ends a body it cut with goes after the quote, outside a code block the
+// cut left open.
+func TestAQuoteKeepsItsShapeAndTheServersCutIsOutsideIt(t *testing.T) {
+	item := Item{Seq: 3, Type: "comment", Author: "bea", Text: "\n    indented code\nhard  \n- list\n  - nested\n```go\nfunc x() {\n\n(Cut here: the comment is longer. Read it whole on SVA-1.)"}
+	got := item.record("SVA-1", true)
+	want := "ITEM #3 comment SVA-1 from @bea:\n>     indented code\n> hard  \n> - list\n>   - nested\n> ```go\n> func x() {\n(Cut here: the comment is longer; its words are whole on SVA-1.)"
+	if got != want {
+		t.Fatalf("the record:\n%q\nwant\n%q", got, want)
+	}
+	if short := item.record("SVA-1", false); !strings.HasSuffix(short, `(cut here: its words are whole on SVA-1)`) || strings.Contains(short, "Read it whole") {
+		t.Fatalf("the record on a line: %q", short)
 	}
 }
