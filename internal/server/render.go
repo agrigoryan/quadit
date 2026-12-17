@@ -884,10 +884,14 @@ func outcomeLine(o core.HandoffOutcome, names *nameLookup) string {
 	case core.OutcomeCancelled:
 		return o.Task + " was canceled" + by
 	case core.OutcomeWaiting:
-		if o.Decision != "" {
-			return o.Task + " asks a person: " + oneLine(o.Decision, 120)
+		on := "a person"
+		if o.On != "" {
+			on = names.handle(o.On)
 		}
-		return o.Task + " waits on a person"
+		if o.Decision != "" {
+			return o.Task + " asks " + on + ": " + oneLine(o.Decision, 120)
+		}
+		return o.Task + " waits on " + on
 	case core.OutcomeFailed:
 		return o.Task + ": two runs in a row failed (" + o.Reason + ")"
 	case core.OutcomeLeftOpen:

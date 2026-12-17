@@ -424,6 +424,7 @@ type HandoffOutcome struct {
 	Title    string `json:"title"`
 	Outcome  string `json:"outcome"`
 	By       string `json:"by,omitempty"`
+	On       string `json:"on,omitempty"` // waiting_on_person: the person it waits on, or a decision was asked of
 	Assignee string `json:"assignee,omitempty"`
 	Branch   string `json:"branch,omitempty"`
 	Ahead    *int   `json:"ahead,omitempty"`

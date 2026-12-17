@@ -71,7 +71,8 @@ func (c *cx) outcomeOnSave(t core.Task, p *patch) error {
 		return err
 	}
 	if person {
-		return c.tellOutcome(t, rows, core.HandoffOutcome{Outcome: core.OutcomeWaiting}, nil)
+		on, _ := waiting.To.(string)
+		return c.tellOutcome(t, rows, core.HandoffOutcome{Outcome: core.OutcomeWaiting, On: on}, nil)
 	}
 	return c.untell(rows, core.OutcomeWaiting)
 }
@@ -101,7 +102,7 @@ func (c *cx) outcomeOfQuestion(t core.Task, d core.Decision) error {
 	if err != nil || len(rows) == 0 {
 		return err
 	}
-	return c.tellOutcome(t, rows, core.HandoffOutcome{Outcome: core.OutcomeWaiting, Decision: d.Question}, nil)
+	return c.tellOutcome(t, rows, core.HandoffOutcome{Outcome: core.OutcomeWaiting, On: d.AskedID, Decision: d.Question}, nil)
 }
 
 // countsAsTry reports whether run, ended, counts toward failed twice: it
@@ -519,7 +520,7 @@ func (c *cx) outcomeFacts(items []core.Notification) (map[string]*core.HandoffOu
 		}
 		data.Outcome.Title, data.Outcome.Decision = auth.BlankTokens(data.Outcome.Title), auth.BlankTokens(data.Outcome.Decision)
 		out[n.ID] = data.Outcome
-		people = append(people, data.Outcome.By, data.Outcome.Assignee)
+		people = append(people, data.Outcome.By, data.Outcome.On, data.Outcome.Assignee)
 	}
 	members, err := store.ListIn[core.Member](c.ctx, c.tx, "user_id", people)
 	if err != nil {
@@ -530,7 +531,7 @@ func (c *cx) outcomeFacts(items []core.Notification) (map[string]*core.HandoffOu
 		handleOf[m.UserID] = "@" + m.Handle
 	}
 	for _, o := range out {
-		o.By, o.Assignee = handleOf[o.By], handleOf[o.Assignee]
+		o.By, o.On, o.Assignee = handleOf[o.By], handleOf[o.On], handleOf[o.Assignee]
 	}
 	return out, nil
 }

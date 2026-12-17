@@ -111,7 +111,7 @@ func TestAChatIsToldATaskLeftOpen(t *testing.T) {
 			if got := len(o.told()); got != 3+i {
 				t.Fatalf("question %d: %d told", i+1, got)
 			}
-			if out := o.lastOutcome(); out.Outcome != core.OutcomeWaiting || out.Decision != q {
+			if out := o.lastOutcome(); out.Outcome != core.OutcomeWaiting || out.Decision != q || out.On != o.mia {
 				t.Fatalf("question %d: %+v", i+1, out)
 			}
 			w.do(o.mia, "decision.pick", M{"id": d.Ref, "option": "A"})
