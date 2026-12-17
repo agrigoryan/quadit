@@ -86,6 +86,17 @@ func TestAnArchiveIsReadAgainAsARestoreLoadsIt(t *testing.T) {
 		}
 	}
 
+	t.Run("a database file is refused as one, saying how to make an archive of it", func(t *testing.T) {
+		database := append([]byte("SQLite format 3\x00"), make([]byte, 4096)...)
+		_, err := backup.Open(bytes.NewReader(database))
+		if !errors.Is(err, backup.ErrDatabaseFile) || errors.Is(err, backup.ErrDamaged) {
+			t.Fatalf("got %v, want ErrDatabaseFile alone", err)
+		}
+		if _, err := backup.Verify(bytes.NewReader(database)); !errors.Is(err, backup.ErrDatabaseFile) {
+			t.Fatalf("verify: got %v, want ErrDatabaseFile", err)
+		}
+	})
+
 	t.Run("a damaged archive is refused", func(t *testing.T) {
 		bad := append([]byte(nil), raw.Bytes()...)
 		bad[len(bad)/2] ^= 0xff
