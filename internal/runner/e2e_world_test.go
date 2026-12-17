@@ -151,6 +151,10 @@ func e2eTimings() *timings {
 	t := testTimings()
 	t.claimWait, t.watchWait, t.renew, t.items = 2*time.Second, 2*time.Second, 500*time.Millisecond, 50*time.Millisecond
 	t.awayFirst, t.awayMax = 50*time.Millisecond, 200*time.Millisecond
+	// A run's last words reach a real server that many tests load at once:
+	// the time a runner really gives them, not a test's short one (seen on
+	// CI: a run ended with its transcript unsent within two seconds).
+	t.lastSends = 10 * time.Second
 	return t
 }
 

@@ -5,13 +5,18 @@
 
 let run = 0;
 
-function find(decisionId: string): HTMLElement | null {
-  const el = document.getElementById(`decision-${decisionId}`);
+function find(elementId: string): HTMLElement | null {
+  const el = document.getElementById(elementId);
   return el?.closest("[data-task-panel], [data-task-page]") ? el : null;
 }
 
 /** Scrolls the task panel to this decision, once the panel shows it. */
 export function revealDecision(decisionId: string) {
+  reveal(`decision-${decisionId}`);
+}
+
+/** Scrolls the open task to the element of this id (a question's "decision-…", a comment's "comment-…"), once it shows it. */
+export function reveal(elementId: string) {
   const mine = ++run;
   const started = Date.now();
   let shown = 0;
@@ -24,7 +29,7 @@ export function revealDecision(decisionId: string) {
 
   function step() {
     if (run !== mine) return;
-    const el = find(decisionId);
+    const el = find(elementId);
     if (el) {
       // A little air above it, so its first line does not sit under the panel's header.
       el.style.scrollMarginTop = "12px";

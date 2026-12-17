@@ -34,9 +34,9 @@ const documents: Record<string, string> = {
 const inParts = (text: string) => {
   const { done, tail } = splitGrowing(text);
   const shown = settleTail(tail);
-  return renderToStaticMarkup(<MarkdownParts parts={shown.trim() ? [...done, shown] : done} tight imagesAsLinks />);
+  return renderToStaticMarkup(<MarkdownParts parts={shown.trim() ? [...done, shown] : done} tight by="agent" />);
 };
-const whole = (text: string) => renderToStaticMarkup(<Markdown text={text} tight imagesAsLinks />);
+const whole = (text: string) => renderToStaticMarkup(<Markdown text={text} tight by="agent" />);
 /** The newline the whole text has after a block of it, which a page lays out as nothing. */
 const laidOut = (html: string) => html.replaceAll(">\n", ">");
 

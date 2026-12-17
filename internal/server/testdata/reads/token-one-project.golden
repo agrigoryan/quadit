@@ -236,6 +236,7 @@ surface: 5.0 (within 5.x nothing is removed or renamed)
  "types": [
   "task.created",
   "task.updated",
+  "task.moved_out",
   "task.restored",
   "task.related",
   "task.deleted",
@@ -5169,6 +5170,31 @@ How many phases?
   "code": "invalid",
   "field": "task",
   "message": "\"nonsense\" is not a task: use its key (SVA-12) or id"
+ }
+}
+
+=== GET /api/v1/w/games/tasks/SVA-1/runs?ids=nope
+200
+{
+ "runs": []
+}
+
+=== GET /api/v1/w/games/tasks/OPS-1/runs?ids=nope
+404
+{
+ "error": {
+  "code": "not_found",
+  "message": "task OPS-1 not found"
+ }
+}
+
+=== GET /api/v1/w/games/tasks/NOPE-1/runs?ids=nope
+404
+{
+ "error": {
+  "code": "not_found",
+  "field": "task",
+  "message": "task \"NOPE-1\" does not exist in this workspace"
  }
 }
 

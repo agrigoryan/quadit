@@ -274,18 +274,40 @@ func typeMatches(patterns []string, typ string) bool {
 
 // hookWants reports whether a webhook should get an event. A webhook "for"
 // a member gets that member's inbox items and nothing else; any other
-// webhook gets the public events it asked for.
+// webhook gets the public events it asked for, within its limits.
 func hookWants(h core.Webhook, ev core.Event) bool {
 	if h.UserID != "" {
 		return ev.Type == "notification.created" && ev.AudienceID == h.UserID
 	}
-	if ev.AudienceID != "" {
+	return hookMaySee(h, ev) && typeMatches(h.EventTypes, ev.Type)
+}
+
+// hookMaySee reports whether an event is within a webhook's limits, however
+// it came to be sent there (its own subscription, or a rule that sends to
+// it): nothing addressed to one member but to the member it is made for,
+// and of a webhook made for a project, only that project's events.
+func hookMaySee(h core.Webhook, ev core.Event) bool {
+	if ev.AudienceID != "" && ev.AudienceID != h.UserID {
 		return false
 	}
-	if h.ProjectID != "" && ev.ProjectID != h.ProjectID {
-		return false
+	return h.ProjectID == "" || ev.ProjectID == h.ProjectID
+}
+
+// ruleMaySend reports whether a rule may send an event to a webhook: within
+// the webhook's limits (hookMaySee), and for a webhook made for a member,
+// of a project that member may read. A member who is gone reads nothing.
+func (s *Server) ruleMaySend(ctx context.Context, l listeners, h core.Webhook, ev core.Event) (bool, error) {
+	if !hookMaySee(h, ev) {
+		return false, nil
 	}
-	return typeMatches(h.EventTypes, ev.Type)
+	if h.UserID == "" {
+		return true, nil
+	}
+	var m core.Member
+	if there, err := store.Find(ctx, l.db, &m, store.Eq("user_id", h.UserID), store.Null("removed_at")); err != nil || !there {
+		return false, err
+	}
+	return s.viewerFor(l.ws, m).canProject(ev.ProjectID), nil
 }
 
 // runRule applies one rule to one event if it matches. A rule acts only on
@@ -305,6 +327,10 @@ func (s *Server) runRule(ctx context.Context, l listeners, r core.Rule, ev core.
 	if r.Action.Kind == core.RuleWebhook {
 		for _, h := range l.hooks {
 			if h.ID == r.Action.WebhookID {
+				// The rule's match chooses the events; the webhook's limits still hold.
+				if ok, err := s.ruleMaySend(ctx, l, h, ev); err != nil || !ok {
+					return err
+				}
 				return s.queueDelivery(ctx, l.db, h, ev)
 			}
 		}

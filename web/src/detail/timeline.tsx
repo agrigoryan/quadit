@@ -4,14 +4,23 @@
 // at the bottom it follows new activity; scrolled up, a pill says there is
 // some. Runs' states and new messages are told to screen readers.
 
-import { memo, useMemo } from "react";
+import { memo, useMemo, useState } from "react";
 import { ArrowDown } from "lucide-react";
 import { useCan } from "@/data/access";
 import { useNow } from "@/data/live";
 import { cx } from "@/lib/cx";
 import { joinPhrases, t } from "@/lib/i18n";
 import { useAttachmentsBySubject, useLookup, useMember, useOpenDecisions, useRows } from "@/data/selectors";
-import { useQueuedFor, useRetryable, useRunWaits, useTaskEvents } from "@/data/task-detail";
+import { errorMessage } from "@/data/api";
+import {
+  readEarlier,
+  useEarlierHistory,
+  useQueuedFor,
+  useRetryable,
+  useRunWaits,
+  useTaskEvents,
+} from "@/data/task-detail";
+import { toast } from "@/lib/toast";
 import type { Decision, Task } from "@/types/core";
 import { isOpenRun, type Run } from "@/types/runs";
 import { CommentCard, When } from "@/detail/comment-card";
@@ -126,8 +135,30 @@ interface Props {
   waiting?: boolean;
 }
 
+/** "Show earlier activity": reads the page of the task's history before what is shown. */
+function ShowEarlier({ taskId }: { taskId: string }) {
+  const [reading, setReading] = useState(false);
+  const read = () => {
+    setReading(true);
+    readEarlier(taskId)
+      .catch((err: unknown) => toast.error(t("timeline.earlierFailed", { why: errorMessage(err) })))
+      .finally(() => setReading(false));
+  };
+  return (
+    <button
+      type="button"
+      disabled={reading}
+      onClick={read}
+      className="mb-1.5 w-fit rounded-sm text-xs text-ink-2 underline-offset-2 hover:text-ink hover:underline disabled:opacity-60 max-md:py-1.5"
+    >
+      {t("timeline.earlier")}
+    </button>
+  );
+}
+
 export function Timeline({ task, loading, waiting }: Props) {
   const events = useTaskEvents(task.id);
+  const earlier = useEarlierHistory(task.id);
   const comments = useLookup("comments");
   const stored = useStoredRows();
   const files = useAttachmentsBySubject("comment");
@@ -135,8 +166,8 @@ export function Timeline({ task, loading, waiting }: Props) {
   const runs = useMemo(() => allRuns.filter((run) => run.task_id === task.id), [allRuns, task.id]);
   const decisions = useTaskDecisions(task.id);
   const items = useMemo(
-    () => buildTimeline(task.id, { events, comments, stored, runs, decisions }),
-    [task.id, events, comments, stored, runs, decisions],
+    () => buildTimeline(task.id, { events, earlier, comments, stored, runs, decisions }),
+    [task.id, events, earlier, comments, stored, runs, decisions],
   );
   const can = useCan();
   const history = useMemo(() => commentHistory(events), [events]);
@@ -155,14 +186,17 @@ export function Timeline({ task, loading, waiting }: Props) {
   const freshAgents = useFreshAgents(task);
   const fresh = useMemo(() => freshRuns(runs, freshAgents), [runs, freshAgents]);
   const ready = !loading;
-  const { said, news } = useTimelineNews(items, ready, useQueuedFor(task.id));
+  const { said, news } = useTimelineNews(items, ready, useQueuedFor(task.id), events[0]?.seq ?? 0);
   const runIds = useMemo(() => runs.map((run) => run.id), [runs]);
-  const { attach, behind, toBottom } = useFollowBottom(ready, news, runIds, useTranscriptShows());
+  // A conversation opens at its newest; a task opened at an anchor goes there instead (detail/reveal-hash.ts).
+  const atEnd = runs.length > 0 && !window.location.hash;
+  const { attach, behind, toBottom } = useFollowBottom(ready, news, runIds, useTranscriptShows(), atEnd);
 
   return (
     <Section title={t("timeline.title")} action={<ShowsMenu />} className="pb-6">
       {/* There from the first paint, list or not: following hangs on it (follow.ts). */}
       <div ref={attach}>
+        {earlier && <ShowEarlier taskId={task.id} />}
         {loading && !waiting && items.length === 0 ? (
           <Loading />
         ) : (

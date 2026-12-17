@@ -62,7 +62,7 @@ function show(text: string) {
     <MemoryRouter initialEntries={["/acme/tasks"]}>
       <WithQuery>
         <Routes>
-          <Route path="*" element={<Markdown text={text} />} />
+          <Route path="*" element={<Markdown by="person" text={text} />} />
         </Routes>
         <Address />
       </WithQuery>

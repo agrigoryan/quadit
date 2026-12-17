@@ -62,7 +62,9 @@ func TestARunNotFoundWhileItWorksIsKeptAsideNotDeleted(t *testing.T) {
 		kept, _ := filepath.Glob(filepath.Join(w.dir, "refused", run+"_*", "record.json"))
 		return len(kept) == 1
 	})
-	if len(w.open()) != 0 || !strings.Contains(w.out.String(), "its files are kept in") {
+	// The runner says so after it has moved them: its words are waited for too.
+	eventually(t, "said kept", func() bool { return strings.Contains(w.out.String(), "its files are kept in") })
+	if len(w.open()) != 0 {
 		t.Fatalf("open %v\n%s", w.open(), w.out.String())
 	}
 }

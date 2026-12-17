@@ -334,9 +334,9 @@ export function RunBlock({
           )}
           {expanded && entries.length > 0 && <Entries entries={entries} settled={transcript.caughtUp} />}
 
-          {words?.kind === "text" && <Markdown text={words.item.body ?? ""} tight imagesAsLinks />}
+          {words?.kind === "text" && <Markdown text={words.item.body ?? ""} tight by="agent" />}
           {/* Its summary is all there is of its last words while its transcript holds none: shown, opened or not. */}
-          {!replied && ended && !last && run.summary && <Markdown text={run.summary} tight />}
+          {!replied && ended && !last && run.summary && <Markdown text={run.summary} tight by="agent" />}
 
           <RunFiles run={run} />
         </div>

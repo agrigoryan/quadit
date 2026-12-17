@@ -54,8 +54,10 @@ export const taskKeys = {
 };
 
 interface Opened {
-  /** Oldest first. */
+  /** Oldest first: the newest of the task's history, and as much earlier as was asked for (readEarlier). */
   events: FeedEvent[];
+  /** Earlier events remain before the first of `events`. */
+  earlier: boolean;
   mentionedIn: MentionRef[];
   mentions: DocRef[];
   waitsFor: Record<string, WaitsFor>;
@@ -64,15 +66,66 @@ interface Opened {
   retryable: ReadonlySet<string>;
 }
 
+/** How many of a task's events one read gives: its newest, then as many earlier each time more are asked for. */
+export const HISTORY_PAGE = 500;
+
+interface HistoryPage {
+  /** Oldest first. */
+  events: FeedEvent[];
+  /** Earlier ones remain. */
+  more: boolean;
+}
+
+/** The newest events of a task's history before a place in the feed (0: the end), read back from it. */
+const readHistory = (slug: string, taskId: string, before: number, signal?: AbortSignal) =>
+  api.get<HistoryPage>(workspacePath(slug, `/events?task=${taskId}&before=${before}&limit=${HISTORY_PAGE}`), signal);
+
+/** How many runs one read of a task's runs by id gives (the server's limit). */
+const RUNS_BY_ID = 100;
+
+/**
+ * Reads the runs a page of the task's history names (run.created) that the
+ * copy does not hold: the task's read gives only its newest ended runs, so
+ * an older run's block (and its reply, which would else stand as a plain
+ * comment) comes with the page that made it.
+ */
+async function readRunsNamed(slug: string, taskId: string, events: FeedEvent[], signal?: AbortSignal) {
+  const held = getState().collections.runs;
+  const ids = [
+    ...new Set(events.filter((ev) => ev.type === "run.created" && !held[ev.entity_id]).map((ev) => ev.entity_id)),
+  ];
+  for (let at = 0; at < ids.length; at += RUNS_BY_ID) {
+    const some = ids.slice(at, at + RUNS_BY_ID).join(",");
+    const { runs } = await api.get<{ runs: Run[] }>(workspacePath(slug, `/tasks/${taskId}/runs?ids=${some}`), signal);
+    if (getState().slug !== slug) return;
+    mergeRows("runs", runs);
+  }
+}
+
+/**
+ * The history held joined with its newest page, read again. Where they
+ * meet, the earlier events held stay, with whether more remain before
+ * them; with a gap between them (more happened while the page was away
+ * than a page holds), the newest page alone, so no stretch is missing.
+ */
+function joinNewest(had: Opened | undefined, page: HistoryPage): Pick<Opened, "events" | "earlier"> {
+  const held = had?.events ?? [];
+  const first = page.events[0]?.seq ?? Infinity;
+  const oldest = held[0]?.seq;
+  const last = held[held.length - 1]?.seq ?? -Infinity;
+  if (oldest === undefined || (page.more && first > last)) return { events: page.events, earlier: page.more };
+  return { events: mergeEvents(held, page.events), earlier: oldest < first ? !!had?.earlier : page.more };
+}
+
 /** Fetches everything in a task, merges it into the store and answers what the store does not hold. */
 async function fetchTask(slug: string, taskId: string, signal: AbortSignal): Promise<Opened> {
-  const [raw, feed] = await Promise.all([
+  const [raw, page] = await Promise.all([
     api.get<RawTask>(workspacePath(slug, `/tasks/${taskId}?raw=1`), signal),
-    api.get<{ events: FeedEvent[] }>(workspacePath(slug, `/events?task=${taskId}&limit=500`), signal),
+    readHistory(slug, taskId, 0, signal),
   ]);
-  const had = queryClient.getQueryData<Opened>(taskKeys.detail(slug, taskId))?.events ?? [];
+  const had = queryClient.getQueryData<Opened>(taskKeys.detail(slug, taskId));
   const opened = {
-    events: mergeEvents(had, feed.events),
+    ...joinNewest(had, page),
     mentionedIn: raw.mentioned_in ?? [],
     mentions: raw.mentions ?? [],
     waitsFor: raw.waits_for ?? {},
@@ -109,6 +162,7 @@ async function fetchTask(slug: string, taskId: string, signal: AbortSignal): Pro
   mergeRows("watchers", raw.watchers);
   mergeRows("attachments", raw.attachments);
   mergeRows("runs", raw.runs);
+  await readRunsNamed(slug, taskId, opened.events, signal);
   markOpened(taskId);
   return opened;
 }
@@ -137,6 +191,35 @@ function readAgain(ev: FeedEvent, waits: (taskId: string) => boolean): boolean {
 const somethingWaits = (taskId: string) =>
   Object.values(getState().collections.runs).some((run) => run.task_id === taskId && isOpenRun(run)) ||
   Object.keys(queryClient.getQueryData<Opened>(taskKeys.detail(getState().slug, taskId))?.queuedFor ?? {}).length > 0;
+
+/**
+ * Reads the page of a task's history before what is held, with the runs it
+ * names, and adds it at the start. The answer joins the history only if
+ * the history still starts where it did when it was asked (a read of the
+ * task again meanwhile may have started it over, past a gap): a late answer
+ * is dropped, and says so (false).
+ */
+export async function readEarlier(taskId: string): Promise<boolean> {
+  const slug = getState().slug;
+  const key = taskKeys.detail(slug, taskId);
+  const first = queryClient.getQueryData<Opened>(key)?.events[0];
+  if (!first) return false;
+  const page = await readHistory(slug, taskId, first.seq);
+  const still = () => getState().slug === slug && queryClient.getQueryData<Opened>(key)?.events[0]?.seq === first.seq;
+  if (!still()) return false;
+  await readRunsNamed(slug, taskId, page.events);
+  if (!still()) return false;
+  queryClient.setQueryData<Opened>(
+    key,
+    (have) => have && { ...have, events: mergeEvents(page.events, have.events), earlier: page.more },
+  );
+  return true;
+}
+
+/** The history of a task held now, and whether earlier events remain: undefined until the task was read. */
+export function heldHistory(taskId: string): Pick<Opened, "events" | "earlier"> | undefined {
+  return queryClient.getQueryData<Opened>(taskKeys.detail(getState().slug, taskId));
+}
 
 /** Reads the task again, with what only the server can say of it (a run refused to be asked again: why). */
 export function readTaskAgain(taskId: string) {
@@ -203,7 +286,12 @@ export function useTaskDetail(taskId: string | undefined): string {
   return readError(query.error) || (query.fetchStatus === "paused" ? "waiting" : "loading");
 }
 
-/** A task's history, oldest first. Empty until useTaskDetail has loaded it. */
+/** Whether a task's history held has earlier events before it, to be read (readEarlier). */
+export function useEarlierHistory(taskId: string | undefined): boolean {
+  return useTaskQuery(taskId, false).data?.earlier ?? false;
+}
+
+/** A task's history, oldest first: its newest events, and those earlier ones read. Empty until useTaskDetail has loaded it. */
 export function useTaskEvents(taskId: string | undefined): FeedEvent[] {
   return useTaskQuery(taskId, false).data?.events ?? NO_EVENTS;
 }

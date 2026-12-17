@@ -207,7 +207,7 @@ export function DecisionBlock({ decision, answerKey = false }: Props) {
       />
       <DecisionHeader decision={decision} viewer={viewer} onEdit={() => setEditing(true)} onDelete={askDelete} />
       <h3 className="mt-1.5 text-lg leading-snug font-semibold tracking-tight text-balance">{decision.question}</h3>
-      {decision.details && <Markdown text={decision.details} className="mt-1.5 text-ink-2" />}
+      {decision.details && <Markdown text={decision.details} by="shared" className="mt-1.5 text-ink-2" />}
       <QuestionFiles files={questionFiles} />
       {!choice && <ApprovalAction decision={decision} />}
       <UnclearNote decision={decision} viewer={viewer} />

@@ -164,3 +164,22 @@ describe("a run's reply", () => {
     expect(screen.queryByText("Run's reply")).toBeNull();
   });
 });
+
+describe("an image in a comment", () => {
+  const body = "Look: ![the boss](https://example.com/boss.png) ![ours](/f/0190a/boss.png)";
+
+  it("loads nothing from elsewhere in an agent's comment or a run's reply: a link with its words", () => {
+    for (const run_id of [undefined, "r1"]) {
+      cleanup();
+      show({ body, run_id });
+      expect(screen.getByRole("link", { name: "the boss" })).toHaveAttribute("href", "https://example.com/boss.png");
+      expect(document.querySelector('img[src="https://example.com/boss.png"]')).toBeNull();
+      expect(document.querySelector('img[alt="ours"]')).toHaveAttribute("src", `${location.origin}/f/0190a/boss.png`);
+    }
+  });
+
+  it("shows a person's as written", () => {
+    show({ body, author_id: "u1" });
+    expect(document.querySelector('img[src="https://example.com/boss.png"]')).not.toBeNull();
+  });
+});

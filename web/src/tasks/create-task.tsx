@@ -325,7 +325,7 @@ function SingleDialog({
         <div {...drop} className={cx("-mx-1.5 min-h-24 rounded-md px-1.5", over && "ring-2 ring-accent/40")}>
           {preview ? (
             description.trim() ? (
-              <Markdown text={description} />
+              <Markdown text={description} by="shared" />
             ) : (
               <p className="text-sm text-ink-3">{t("create.descPlaceholder")}</p>
             )

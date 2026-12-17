@@ -76,6 +76,7 @@ api GET /api/v1/w/{workspace}/tasks
 api GET /api/v1/w/{workspace}/tasks/{ref}
 api GET /api/v1/w/{workspace}/tasks/{ref}/context
 api GET /api/v1/w/{workspace}/tasks/{ref}/run-outlook
+api GET /api/v1/w/{workspace}/tasks/{ref}/runs
 api GET /api/v1/w/{workspace}/tokens
 api GET /desktop/finish
 api GET /f/{id}/{name}

@@ -132,7 +132,7 @@ export function DecisionResult({ decision, viewer, onUnclear }: ResultProps) {
         </p>
         {decision.outcome_note && (
           <div className="mt-1.5 border-l-2 border-line-strong pl-2.5">
-            <Markdown text={decision.outcome_note} tight />
+            <Markdown text={decision.outcome_note} tight by="shared" />
           </div>
         )}
         <div className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-ink-2">

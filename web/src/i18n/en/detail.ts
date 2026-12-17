@@ -102,6 +102,8 @@ export const detail = {
   "detail.files.drop": "Drop files to attach them to this task",
 
   "timeline.title": "Activity",
+  "timeline.earlier": "Show earlier activity",
+  "timeline.earlierFailed": "Could not read the earlier activity: {why}",
   "timeline.noConnection": "Waiting for a connection. The rest loads by itself as soon as the server can be reached.",
   "timeline.created": "created this task",
   // Where a person asked an agent's conversation to start afresh (conversation.fresh).

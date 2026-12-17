@@ -196,7 +196,7 @@ function RowBody({ row, title }: { row: WorkRow; title: string }) {
         {item.body?.trim() && (
           <div>
             <h5 className="text-xs font-medium text-ink-2">{t("transcript.subagentResult")}</h5>
-            <Markdown text={item.body} tight imagesAsLinks />
+            <Markdown text={item.body} tight by="agent" />
           </div>
         )}
       </div>
@@ -411,7 +411,7 @@ function GrowingText({ body }: { body: string }) {
   const shown = useMemo(() => settleTail(tail), [tail]);
   return (
     <div aria-busy="true" className="flex flex-col gap-1">
-      <MarkdownParts parts={shown.trim() ? [...done, shown] : done} tight imagesAsLinks />
+      <MarkdownParts parts={shown.trim() ? [...done, shown] : done} tight by="agent" />
       <span className="flex items-center gap-1.5 text-xs text-ink-3">
         <span aria-hidden className="size-1.5 rounded-full bg-ink-3 motion-safe:animate-pulse" />
         {t("transcript.writing")}
@@ -422,7 +422,7 @@ function GrowingText({ body }: { body: string }) {
 
 const TextEntry = memo(function TextEntry({ item, writing }: { item: TranscriptItem; writing: boolean }) {
   if (writing) return <GrowingText body={item.body ?? ""} />;
-  return <Markdown text={item.body ?? ""} tight imagesAsLinks />;
+  return <Markdown text={item.body ?? ""} tight by="agent" />;
 });
 
 /**

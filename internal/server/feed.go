@@ -5,10 +5,12 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,7 +23,7 @@ import (
 
 // feedParams are the feed's own URL parameters; any other parameter is a
 // task filter, so the feed can be narrowed exactly like a task query.
-var feedParams = []string{"after", "cursor", "ack", "wait", "limit", "types", "task", "doc", "mine", "others", "compact", "inbox"}
+var feedParams = []string{"after", "before", "cursor", "ack", "wait", "limit", "types", "task", "doc", "mine", "others", "compact", "inbox"}
 
 // eventPage is one answer of the feed: the events, the position to read on
 // from, and whether more are already there.
@@ -29,6 +31,7 @@ type eventPage struct {
 	events []core.Event
 	seq    int64
 	more   bool
+	next   string // the parameter to read on with, seq its value: after= unless said (before=, since=)
 }
 
 // events writes a page of events in the form asked for: rows, or one line
@@ -64,7 +67,7 @@ func (x *c) events(page eventPage) error {
 	}
 	out += fmt.Sprintf("seq: %d", page.seq)
 	if page.more {
-		out += "  (more: ask again with after=" + strconv.FormatInt(page.seq, 10) + ")"
+		out += "  (more: ask again with " + cmp.Or(page.next, "after") + "=" + strconv.FormatInt(page.seq, 10) + ")"
 	}
 	return x.text(out + "\n")
 }
@@ -74,7 +77,8 @@ func (page eventPage) answer(events any) map[string]any {
 	return map[string]any{"events": events, "seq": page.seq, "more": page.more}
 }
 
-// handleReadFeed reads the feed after a position. With wait=N the request is held
+// handleReadFeed reads the feed after a position, or with before= backwards
+// from one (readFeedBack). With wait=N the request is held
 // for up to N seconds until something matching arrives, so an agent waits
 // with one call instead of polling. With cursor=NAME the position is the one
 // the server keeps for the caller; ack=SEQ moves it first.
@@ -86,7 +90,14 @@ func (s *Server) handleReadFeed(x *c) error {
 	v := x.r.URL.Query()
 	f := x.feed()
 	f.Limit, f.Types = min(x.intParam("limit", defaultFeedPage), maxFeedPage), splitList(v.Get("types"))
+	if f.Limit <= 0 {
+		f.Limit = defaultFeedPage
+	}
 	cursor := v.Get("cursor")
+	// Refused before anything is done, a cursor moved least of all.
+	if v.Has("before") && (v.Has("after") || cursor != "" || v.Has("ack") || v.Has("wait")) {
+		return &engine.Error{Code: engine.CodeInvalid, Field: "before", Message: "before reads back from a position: it goes with none of after, cursor, ack and wait"}
+	}
 	if cursor != "" {
 		if ack := x.intParam("ack", 0); ack > 0 {
 			if err := s.setCursor(x, cursor, int64(ack)); err != nil {
@@ -146,12 +157,58 @@ func (s *Server) handleReadFeed(x *c) error {
 		// was written in.
 		f.Tasks, f.ProjectIDs = &tf, nil
 	}
+	if v.Has("before") {
+		return s.readFeedBack(x, f, int64(x.intParam("before", 0)))
+	}
 	wait := min(x.intParam("wait", 0), maxFeedWait)
 	page, err := s.waitForEvents(x, f, wait, v.Has("after"))
 	if err != nil {
 		return err
 	}
 	return x.events(page)
+}
+
+// readFeedBack answers the newest events before a position (0: the end of
+// the feed), oldest first, as a timeline that opens at its newest reads
+// them; more says earlier ones remain (one more is read to know), and seq
+// is the oldest given, the position to read back from next. Like a read
+// forward, it checks after the read that the caller may still see what
+// the request came in to see.
+func (s *Server) readFeedBack(x *c, f store.EventFilter, before int64) error {
+	opened := accessOf(x.member)
+	limit := f.Limit
+	f.Desc, f.Before, f.Limit = true, before, limit+1
+	evs, err := x.readFeed(x.ctx(), f)
+	if err != nil {
+		return err
+	}
+	if err := s.stillSees(x, opened); err != nil {
+		return err
+	}
+	page := eventPage{more: len(evs) > limit, next: "before"}
+	evs = evs[:min(len(evs), limit)]
+	slices.Reverse(evs)
+	page.events = evs
+	if len(evs) > 0 {
+		page.seq = evs[0].Seq
+	}
+	return x.events(page)
+}
+
+// stillSees refuses the answer to a read when what the caller may see is
+// no longer what the request came in with (opened). It is asked after the
+// read, not before it: whatever took the access away before an event the
+// read found was committed before that event, so the check sees it, and
+// nothing said after the access ended goes out.
+func (s *Server) stillSees(x *c, opened string) error {
+	now, err := s.recheckAccess(x.ctx(), x)
+	if err != nil {
+		return err
+	}
+	if now != opened {
+		return &httpError{Status: http.StatusConflict, Code: "access_changed", Message: "what you may see changed while this request was waiting; ask again"}
+	}
+	return nil
 }
 
 // waitForEvents reads the feed with f in rounds, and answers the first round
@@ -184,14 +241,9 @@ func (s *Server) waitForEvents(x *c, f store.EventFilter, wait int, checkAfter b
 			return eventPage{}, err
 		}
 		// Check that the caller may still see what the request was opened
-		// to see, on the first read as on any after waking. After the read,
-		// not before it: whatever took the access away before an event the
-		// read found was committed before that event, so the check sees it,
-		// and nothing said after the access ended goes out.
-		if now, err := s.recheckAccess(x.ctx(), x); err != nil {
+		// to see, on the first read as on any after waking (stillSees).
+		if err := s.stillSees(x, opened); err != nil {
 			return eventPage{}, err
-		} else if now != opened {
-			return eventPage{}, &httpError{Status: http.StatusConflict, Code: "access_changed", Message: "what you may see changed while this request was waiting; ask again"}
 		}
 		if len(evs) > 0 || wait == 0 || !time.Now().Before(deadline) {
 			seq, more := max(ws.Seq, f.After), len(evs) == f.Limit

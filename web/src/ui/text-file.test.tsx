@@ -9,7 +9,8 @@ import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SHOWN_TEXT_BYTES } from "@/data/file-text";
 import { WithQuery } from "@/test/query";
-import type { FileRow } from "@/types/core";
+import { clearStore, loadBootstrap } from "@/data/store";
+import type { FileRow, Member, User, Workspace } from "@/types/core";
 import { RENDERED_MARKDOWN_CHARS, TextFile } from "@/ui/text-file";
 
 afterEach(() => {
@@ -135,5 +136,41 @@ describe("TextFile", () => {
     serves("all good");
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("all good")).toBeTruthy();
+  });
+});
+
+describe("an image in a Markdown file", () => {
+  const seed = () => {
+    clearStore();
+    loadBootstrap("acme", {
+      seq: 1,
+      me: { user_id: "u1", kind: "person" } as Member,
+      user: { id: "u1" } as User,
+      workspace: { id: "w", slug: "acme" } as Workspace,
+      members: [
+        { user_id: "u1", handle: "ann", name: "Ann", kind: "person" },
+        { user_id: "a1", handle: "claude", name: "Claude", kind: "agent" },
+      ],
+    });
+  };
+  const draw = (uploadedBy: string) =>
+    render(
+      <MemoryRouter>
+        <TextFile file={{ ...file("report.md"), uploaded_by: uploadedBy }} rendered />
+      </MemoryRouter>,
+      { wrapper: WithQuery },
+    ).container;
+
+  it("is a link in a file an agent uploaded, and an image in a person's", async () => {
+    seed();
+    serves("# Report\n\n![the chart](https://example.com/chart.png)");
+    const agents = draw("a1");
+    expect(await screen.findByRole("link", { name: "the chart" })).toHaveAttribute(
+      "href",
+      "https://example.com/chart.png",
+    );
+    expect(agents.querySelector("img")).toBeNull();
+    const persons = draw("u1");
+    await vi.waitFor(() => expect(persons.querySelector('img[src="https://example.com/chart.png"]')).not.toBeNull());
   });
 });

@@ -74,6 +74,13 @@ export function applyEvent(
     applyRelated(d, ev, wanted);
     return;
   }
+  // A task moved to a project the reader may not read is gone from their copy. It comes after the move: a reader
+  // of both projects already holds it where it went, and keeps it.
+  if (ev.type === "task.moved_out") {
+    const held = d.peek("tasks")[ev.entity_id];
+    if (held && held.project_id === ev.project_id && wanted("tasks", ev.entity_id)) d.drop("tasks", ev.entity_id);
+    return;
+  }
 
   for (const att of data.attachments ?? []) {
     const row: AnyRow = att;
