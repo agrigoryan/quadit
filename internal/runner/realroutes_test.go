@@ -428,7 +428,7 @@ func sendAll(t *testing.T, srv Server, c *Claim, tr *transcript) (writes, refusa
 // them: a body with a NUL at its bound, writes of 100 bodies that escape
 // to six times their size, a meta whose path escapes past 4 KiB, usage
 // past the server's range; and one item the server refuses loses none of
-// its neighbours.
+// its neighbors.
 func TestTheTranscriptFitsTheRealServersBounds(t *testing.T) {
 	rs := startRealServer(t)
 	project := rs.project("SVA")

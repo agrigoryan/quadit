@@ -206,9 +206,9 @@ func lostNotice(items []RunItem) (RunItem, int) {
 	return RunItem{}, -1
 }
 
-// An item the server refuses is let go of alone: its neighbours in the
+// An item the server refuses is let go of alone: its neighbors in the
 // write are sent, and a notice says one was not.
-func TestAnItemRefusedIsSaidAndItsNeighboursAreSent(t *testing.T) {
+func TestAnItemRefusedIsSaidAndItsNeighborsAreSent(t *testing.T) {
 	steps := []fakeagent.Step{{Out: `{"type":"system","subtype":"init","session_id":"{session}"}`}}
 	for i := range 3 {
 		steps = append(steps, fakeagent.Step{Out: fmt.Sprintf(`{"type":"assistant","message":{"content":[{"type":"text","text":"Saying %d."}]}}`, i)})
