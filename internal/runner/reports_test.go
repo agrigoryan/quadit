@@ -618,3 +618,26 @@ func TestARunsFolderThatCannotBeReadIsReadAgainSoon(t *testing.T) {
 		t.Fatalf("the end %+v", end)
 	}
 }
+
+// A run the server no longer takes as this claim's, said in answer to its
+// last items, sends nothing more: no other write, and not its end.
+func TestARunLostInItsLastItemsSendsNothingMore(t *testing.T) {
+	text := `{"type":"assistant","message":{"content":[{"type":"text","text":"Done."}]}}`
+	w := newWorld(t, "claude", []fakeagent.Step{working[0], {SleepMS: 300}, {Out: text}, {Out: `{"type":"result","subtype":"success","is_error":false,"result":"ok"}`}})
+	w.times.items = time.Hour // the words go in the last writes
+	w.srv.set(func(f *fakeServer) { f.refuseItem, f.itemLoses = func(it RunItem) bool { return it.Body == "Done." }, true })
+	run := w.srv.request(w.claim("SVA-12"))
+	w.serve()
+	w.srv.waitFor(t, "the refused write", func(f *fakeServer) bool { return len(f.refused) > 0 })
+	time.Sleep(500 * time.Millisecond)
+	calls := w.srv.callsSoFar()
+	var after []string
+	w.srv.set(func(f *fakeServer) {
+		if len(f.refused) != 1 {
+			after = append(after, fmt.Sprint(len(f.refused), " refused writes"))
+		}
+	})
+	if slices.Contains(calls, "end "+run) || len(after) > 0 {
+		t.Fatalf("the calls %q %q", calls, after)
+	}
+}

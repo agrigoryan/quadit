@@ -46,6 +46,8 @@ type fakeServer struct {
 	// are the writes refused so.
 	refuseItem func(RunItem) bool
 	refused    [][]RunItem
+	// itemLoses makes refuseItem's refusal a claim lost (409).
+	itemLoses bool
 	// awayFor makes every call of a kind fail as if the server could not
 	// be reached, while set.
 	awayFor map[string]bool
@@ -550,6 +552,9 @@ func (f *fakeServer) Items(_ context.Context, run, claim string, w ItemsWrite) (
 	for _, it := range w.Items {
 		if f.refuseItem != nil && f.refuseItem(it) {
 			f.refused = append(f.refused, w.Items)
+			if f.itemLoses {
+				return ItemsTaken{}, answered(409, "claim_lost", "this run is no longer this claim's; drop it")
+			}
 			return ItemsTaken{}, answered(400, "", fmt.Sprintf("item %d is refused", it.Ordinal))
 		}
 	}
