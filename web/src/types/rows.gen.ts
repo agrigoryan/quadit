@@ -2,10 +2,11 @@
 // structs (internal/core, and engine.Result). DO NOT EDIT.
 //
 // Each row as the server writes it: a field with "?" may be left out, and
-// one that may be null says so. The app does not use these: its wire types
-// are the hand-written ones beside this file, and rows.check.ts holds each
-// of them to its twin here, so that a field added, renamed or retyped on
-// the server fails the type check until the web type follows.
+// one that may be null says so. The app uses few of these as they are (a
+// run's transcript items): most of its wire types are the hand-written ones
+// beside this file, and rows.check.ts holds each of them to its twin here,
+// so that a field added, renamed or retyped on the server fails the type
+// check until the web type follows.
 
 export interface APIToken {
   id: string;
