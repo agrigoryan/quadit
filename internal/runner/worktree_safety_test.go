@@ -545,3 +545,27 @@ func TestASubfolderThatLeadsOutOfTheWorktreeIsRefused(t *testing.T) {
 		t.Fatalf("the end: %+v", end)
 	}
 }
+
+// H1: the setup runs on every system: on Windows by the sh of the Git
+// for Windows whose git the runner runs. Its line endings stay LF by
+// .gitattributes, as docs/agents.md asks of a setup on Windows.
+func TestASetupRunsOnEverySystem(t *testing.T) {
+	t.Parallel()
+	w, repo := worktreeWorld(t, false)
+	write(t, filepath.Join(repo, ".gitattributes"), ".quadit/setup text eol=lf\n")
+	write(t, filepath.Join(repo, ".quadit", "setup"), "#!/bin/sh\nmkdir -p node_modules\necho \"$QUADIT_TASK\" > node_modules/ran\n")
+	if err := os.Chmod(filepath.Join(repo, ".quadit", "setup"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitT(t, repo, "add", "-A")
+	gitT(t, repo, "commit", "-q", "-m", "a setup")
+	w.play(fresh())
+	w.serve()
+	run := w.srv.request(w.claim("SVA-1"))
+	if end := w.srv.waitEnd(t, run); end.State != StateDone || !w.hasNotice(run, "Ran .quadit/setup in") {
+		t.Fatalf("the end %+v, notices %q", end, w.notices(run))
+	}
+	if b, err := os.ReadFile(filepath.Join(w.worktree("SVA-1"), "node_modules", "ran")); err != nil || string(b) != "SVA-1\n" {
+		t.Fatalf("what the setup wrote: %q %v", b, err)
+	}
+}

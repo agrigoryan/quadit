@@ -469,7 +469,31 @@ func gitGroup(*exec.Cmd) {}
 // openNoWait: Windows has no pipe or device to wait on in a folder.
 const openNoWait = 0
 
-// setupStartWords say more of a setup that could not be started: Windows
-// starts no script by its #! line, so a .quadit/setup is not run on
-// Windows yet.
-const setupStartWords = " (Windows starts no script by its #! line: a .quadit/setup is not run on Windows yet)"
+// setupCommand is the command that runs a worktree's .quadit/setup:
+// Windows starts no script by its #! line, so the sh of the Git for
+// Windows whose git the runner runs (env is the runner's) runs it. It is
+// stopped by its group, never by a context.
+func setupCommand(prep context.Context, env []string, setup string) (*exec.Cmd, error) {
+	sh, err := gitSh(prep, env)
+	if err != nil {
+		return nil, err
+	}
+	return exec.CommandContext(context.WithoutCancel(prep), sh, filepath.ToSlash(setup)), nil
+}
+
+// gitSh is the sh of the Git for Windows the runner's git is of: its exec
+// path is <git>\mingw64\libexec\git-core, its sh <git>\bin\sh.exe (which
+// puts its tools on the PATH) or <git>\usr\bin\sh.exe.
+func gitSh(ctx context.Context, env []string) (string, error) {
+	execPath, err := gitCall{env: env}.line(ctx, "--exec-path")
+	if err != nil {
+		return "", fmt.Errorf("git does not say where it is: %w", err)
+	}
+	root := filepath.Dir(filepath.Dir(filepath.Dir(filepath.FromSlash(execPath))))
+	for _, sh := range []string{filepath.Join(root, "bin", "sh.exe"), filepath.Join(root, "usr", "bin", "sh.exe")} {
+		if st, err := os.Stat(sh); err == nil && st.Mode().IsRegular() {
+			return sh, nil
+		}
+	}
+	return "", fmt.Errorf("on Windows the sh of Git for Windows runs it, and the git here (%s) has none: install Git for Windows (MinGit has no sh)", root)
+}

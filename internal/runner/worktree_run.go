@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -514,7 +513,10 @@ func (r *run) runSetup(prep context.Context, rec worktreeRecord, setup string) (
 	if err != nil {
 		return "", fmt.Errorf("its worktree cannot be looked at: %w", err)
 	}
-	cmd := exec.CommandContext(context.WithoutCancel(prep), setup) // stopped by its group, never by a context
+	cmd, err := setupCommand(prep, s.env, setup)
+	if err != nil {
+		return "", fmt.Errorf("it could not be started: %w", err)
+	}
 	cmd.Dir = rec.Path
 	cmd.Env = append(r.programEnv(), "QUADIT_TASK="+r.c.Task.Key, "QUADIT_SLOT="+strconv.Itoa(rec.Slot), "QUADIT_WORKTREE="+rec.Path, "QUADIT_MAIN_CHECKOUT="+rec.Repo)
 	out := &tailBuffer{most: 16 << 10}
@@ -522,7 +524,7 @@ func (r *run) runSetup(prep context.Context, rec worktreeRecord, setup string) (
 	cmd.WaitDelay = 2 * time.Second // what it left holding its output does not hold the run
 	group, err := startHeld(cmd, r.lock, id)
 	if err != nil {
-		return "", fmt.Errorf("it could not be started%s: %w", setupStartWords, err)
+		return "", fmt.Errorf("it could not be started: %w", err)
 	}
 	defer group.release()
 	abandon := func() {

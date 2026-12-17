@@ -352,6 +352,9 @@ func gitGroup(cmd *exec.Cmd) {
 // opened is checked a regular file after.
 const openNoWait = syscall.O_NONBLOCK
 
-// setupStartWords say more of a setup that could not be started: on macOS
-// and Linux, nothing.
-const setupStartWords = ""
+// setupCommand is the command that runs a worktree's .quadit/setup: the
+// file itself, by its #! line. It is stopped by its group, never by a
+// context.
+func setupCommand(prep context.Context, _ []string, setup string) (*exec.Cmd, error) {
+	return exec.CommandContext(context.WithoutCancel(prep), setup), nil
+}
