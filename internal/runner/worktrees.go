@@ -150,6 +150,14 @@ func RemoveWorktree(ctx context.Context, dir, machine, key string, discard bool,
 	if st.Stuck {
 		return fmt.Errorf("something of an earlier run may still run in the worktree of %s (quadit runner status says what): nothing was removed", w.Key)
 	}
+	// Nothing but the repository's own worktree of its branch is removed,
+	// also with --discard: refused before anything is said.
+	if err := registration(ctx, gitCall{dir: w.Repo, env: env}, w.Path, w.Branch); err != nil && (!errors.Is(err, errNotRegistered) || !l.gone) {
+		if errors.Is(err, errNotRegistered) {
+			err = errors.New("git has no worktree of this repository there")
+		}
+		return fmt.Errorf("the worktree of %s is not as Quadit made it (%s): nothing was removed, also with --discard; put it back, or remove it with git", w.Key, gitWords(err))
+	}
 	if !discard {
 		if kept := l.kept(); kept != "" {
 			return fmt.Errorf("%w: the worktree of %s is %s. quadit runner worktree remove %s --discard removes it all the same", ErrWorktreeHolds, w.Key, l.words(), w.Key)
@@ -161,14 +169,6 @@ func RemoveWorktree(ctx context.Context, dir, machine, key string, discard bool,
 			}
 		}
 	} else {
-		// Nothing but the repository's own worktree of its branch is
-		// removed, also with --discard: refused before anything is said.
-		if err := registration(ctx, gitCall{dir: w.Repo, env: env}, w.Path, w.Branch); err != nil && (!errors.Is(err, errNotRegistered) || !l.gone) {
-			if errors.Is(err, errNotRegistered) {
-				err = errors.New("git has no worktree of this repository there")
-			}
-			return fmt.Errorf("the worktree of %s is not as Quadit made it (%s): nothing was removed, also with --discard; put it back, or remove it with git", w.Key, gitWords(err))
-		}
 		say(discardWords(w, l, before))
 	}
 	branchKept, err := removeWorktree(ctx, env, hooks, dir, w, discard)

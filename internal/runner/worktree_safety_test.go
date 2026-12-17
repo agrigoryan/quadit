@@ -179,6 +179,9 @@ func TestAWorktreeOffItsBranchOrMidMergeIsKept(t *testing.T) {
 	}
 	var lines []string
 	say := func(s string) { lines = append(lines, s) }
+	if err := RemoveWorktree(t.Context(), w.dir, "3f9c0a7d5e21b864", "SVA-1", false, say); errors.Is(err, ErrWorktreeHolds) || err == nil || !strings.Contains(err.Error(), "also with --discard") {
+		t.Fatalf("SVA-1 off its branch, refused as if --discard removed it: %v", err)
+	}
 	if err := RemoveWorktree(t.Context(), w.dir, "3f9c0a7d5e21b864", "SVA-1", true, say); err == nil || !strings.Contains(err.Error(), "no branch") {
 		t.Fatalf("SVA-1 discarded off its branch: %v", err)
 	}
