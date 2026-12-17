@@ -17,11 +17,23 @@ interface ConfirmProps {
   safe?: boolean;
   /** Does it. The dialog closes when this resolves and shows the message when it throws. */
   onConfirm: () => Promise<unknown> | void;
+  /** What takes the cursor back when it closes, where what opened it is gone (removed with what it removed). */
+  finalFocus?: () => HTMLElement | null | undefined;
   children?: ReactNode;
 }
 
 /** Asks before something that cannot be undone, and shows the server's refusal if it says no. */
-export function ConfirmDialog({ open, onOpenChange, title, body, confirm, safe, onConfirm, children }: ConfirmProps) {
+export function ConfirmDialog({
+  open,
+  onOpenChange,
+  title,
+  body,
+  confirm,
+  safe,
+  onConfirm,
+  finalFocus,
+  children,
+}: ConfirmProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -51,6 +63,7 @@ export function ConfirmDialog({ open, onOpenChange, title, body, confirm, safe, 
       onOpenChange={change}
       title={title}
       size="sm"
+      finalFocus={finalFocus}
       footer={
         <>
           <Button disabled={busy} onClick={() => change(false)}>

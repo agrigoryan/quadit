@@ -3,7 +3,7 @@
 // this computer up to run the workspace's agents, chooses a folder for each
 // project, and shows the programs, what runs now, and what needs fixing.
 
-import { useState } from "react";
+import { type RefObject, useRef, useState } from "react";
 import { errorMessage } from "@/data/api";
 import { useCan } from "@/data/access";
 import { useMe, useMember, useProjects } from "@/data/selectors";
@@ -62,6 +62,8 @@ function ThisComputer() {
   // The last change's failure: kept here, above the card's branches, so it outlives one that a change or a poll
   // swaps for another (moved here, removed, set up again).
   const [failure, setFailure] = useState<unknown>(null);
+  // Where the cursor goes when what had it is gone with the computer (removed): the card's title.
+  const title = useRef<HTMLHeadingElement>(null);
   useProbeOnOpen();
 
   const doing: Doing = (request) => () => {
@@ -73,11 +75,13 @@ function ThisComputer() {
   const oldRemoved = failure instanceof ComputerError && failure.failure === "old_removed";
   return (
     <Card className="flex flex-col gap-3">
-      <h3 className="text-sm font-semibold">{t("thisComputer.title")}</h3>
+      <h3 ref={title} tabIndex={-1} className="text-sm font-semibold outline-none">
+        {t("thisComputer.title")}
+      </h3>
       {!shown ? (
         <FormAlert>{status.error ? errorMessage(status.error) : ""}</FormAlert>
       ) : shown.status.for === "here" ? (
-        <HereCard status={shown.status} kept={shown.kept} doing={doing} />
+        <HereCard status={shown.status} kept={shown.kept} doing={doing} title={title} />
       ) : (
         <NotHere status={shown.status} kept={shown.kept} doing={doing} again={oldRemoved} />
       )}
@@ -129,7 +133,17 @@ function NotHere({
 }
 
 /** Set up for this workspace: its state, what it can do now, its programs, folders and runs. */
-function HereCard({ status, kept, doing }: { status: Here; kept: boolean; doing: Doing }) {
+function HereCard({
+  status,
+  kept,
+  doing,
+  title,
+}: {
+  status: Here;
+  kept: boolean;
+  doing: Doing;
+  title: RefObject<HTMLHeadingElement | null>;
+}) {
   const can = useCan();
   const actions = useComputerActions();
   const setUp = useSetUpThisComputer();
@@ -137,6 +151,7 @@ function HereCard({ status, kept, doing }: { status: Here; kept: boolean; doing:
   const busy = useChangingThisComputer();
   const [removing, setRemoving] = useState(false);
   const [unreachable, setUnreachable] = useState(false);
+  const removed = useRef(false);
   const { view } = status;
   const computer = view.computer;
   const onServer = useComputers().data?.find((c) => c.id === computer.id);
@@ -202,7 +217,8 @@ function HereCard({ status, kept, doing }: { status: Here; kept: boolean; doing:
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2">
+      {/* Read out as it changes (On, Connecting…, Needs attention). */}
+      <output className="flex flex-wrap items-center gap-2">
         <Badge tone={tones[state]}>{t(`thisComputer.state.${state}`)}</Badge>
         <span className="text-sm text-ink-2">
           {state === "serving"
@@ -211,7 +227,7 @@ function HereCard({ status, kept, doing }: { status: Here; kept: boolean; doing:
               ? t(status.trouble ? `thisComputer.trouble.${status.trouble}` : "thisComputer.failed")
               : t(`thisComputer.${state}`)}
         </span>
-      </div>
+      </output>
       {onServer && !mine && (
         <p className="text-sm text-ink-3">
           {t("thisComputer.setUpBy", { owner: owner?.name ?? t("computers.ownerGone") })}
@@ -235,9 +251,11 @@ function HereCard({ status, kept, doing }: { status: Here; kept: boolean; doing:
         title={t("thisComputer.removeTitle")}
         body={t(unreachable ? "thisComputer.removeLocalBody" : "thisComputer.removeBody", { name })}
         confirm={t(unreachable ? "thisComputer.removeLocal" : "s.remove")}
+        finalFocus={() => (removed.current ? title.current : null)}
         onConfirm={async () => {
           try {
             await actions.forget(unreachable);
+            removed.current = true;
           } catch (err) {
             // Not removed on the server, which could not be reached: removing it here only is offered.
             if (err instanceof ComputerError && err.failure === "unreachable") setUnreachable(true);
@@ -321,6 +339,9 @@ function Folders({ view, write, doing }: { view: ComputerView; write: boolean; d
                       variant="ghost"
                       size="sm"
                       disabled={busy}
+                      aria-label={t(folder ? "thisComputer.changeFor" : "thisComputer.chooseFolderFor", {
+                        project: project.key,
+                      })}
                       onClick={doing(() => actions.pickFolder(project.key))}
                     >
                       {t(folder ? "thisComputer.change" : "thisComputer.chooseFolder")}
@@ -330,6 +351,7 @@ function Folders({ view, write, doing }: { view: ComputerView; write: boolean; d
                         variant="ghost"
                         size="sm"
                         disabled={busy}
+                        aria-label={t("thisComputer.removeFolderFor", { project: project.key })}
                         onClick={doing(() => actions.removeFolder(project.id))}
                       >
                         {t("thisComputer.removeFolder")}

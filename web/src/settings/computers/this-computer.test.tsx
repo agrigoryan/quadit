@@ -288,13 +288,31 @@ describe("Agents on this computer", () => {
     expect(it.getByText("~/game")).toBeTruthy();
     expect(it.getByText("SVA-12 · @coder · working")).toBeTruthy();
     // The project with no folder yet.
-    fireEvent.click(it.getByRole("button", { name: "Choose folder" }));
+    fireEvent.click(it.getByRole("button", { name: "Choose folder for WEB" }));
     await waitFor(() => expect(asked.at(-1)).toEqual({ kind: "pickFolder", workspace: "w", project: "WEB" }));
     fireEvent.click(it.getByRole("button", { name: "Pause" }));
     await waitFor(() => expect(server.requests).toContain("PATCH /api/v1/w/acme/runners/r1"));
     fireEvent.click(it.getByRole("button", { name: "Turn off" }));
     await waitFor(() => expect(kinds()).toContain("turnOff"));
     expect(within(screen.getByRole("region", { name: "Studio" })).getByText("This computer")).toBeTruthy();
+  });
+
+  it("each folder's buttons name their project, the state is read out as it changes, and the cursor lands on the card after removal", async () => {
+    show(here("serving"), {
+      answer: (r) =>
+        r.kind === "forget" ? { ok: true, status: { for: "none", name: "Studio" }, kept: false, seq: 1000 } : undefined,
+    });
+    const it = await card();
+    expect(await it.findByRole("button", { name: "Change folder for SVA" })).toBeTruthy();
+    expect(it.getByRole("button", { name: "Remove folder for SVA" })).toBeTruthy();
+    expect(it.getByRole("button", { name: "Choose folder for WEB" })).toBeTruthy();
+    expect(within(it.getByRole("status")).getByText("On")).toBeTruthy();
+    fireEvent.click(it.getByRole("button", { name: "Remove this computer" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Agents on this computer" })),
+    );
   });
 
   it("looks at the programs when it opens, and again on Check again", async () => {
@@ -359,7 +377,7 @@ describe("Agents on this computer", () => {
     expect(
       it.getByText(/agents are off in Quadit\. Turn them on, and Quadit takes over once that runner stops/),
     ).toBeTruthy();
-    for (const name of ["Turn off", "Pause", "Choose folder", "Change", "Remove this computer"])
+    for (const name of ["Turn off", "Pause", /^Choose folder/, /^Change folder/, "Remove this computer"])
       expect(it.queryByRole("button", { name })).toBeNull();
     fireEvent.click(it.getByRole("button", { name: "Turn on" }));
     await waitFor(() => expect(kinds()).toContain("turnOn"));
@@ -371,7 +389,7 @@ describe("Agents on this computer", () => {
     expect(await it.findByText("Waiting for the terminal")).toBeTruthy();
     expect(it.getByText(/Quadit tries again about once a minute, and takes over once that runner stops/)).toBeTruthy();
     expect(it.getByRole("button", { name: "Turn off" })).toBeTruthy();
-    for (const name of ["Turn on", "Choose folder", "Remove this computer"])
+    for (const name of ["Turn on", /^Choose folder/, "Remove this computer"])
       expect(it.queryByRole("button", { name })).toBeNull();
   });
 
@@ -443,7 +461,7 @@ describe("Agents on this computer", () => {
         "Could not check this computer just now. This is what it said last; nothing can be changed until it answers.",
       ),
     ).toBeTruthy();
-    for (const name of ["Pause", "Turn off", "Change", "Choose folder", "Remove this computer"])
+    for (const name of ["Pause", "Turn off", /^Change folder/, /^Choose folder/, "Remove this computer"])
       expect(it.queryByRole("button", { name })).toBeNull();
   });
 
@@ -451,10 +469,10 @@ describe("Agents on this computer", () => {
     let failure: ComputerAnswer = { ok: false, failure: "folder", words: "the folder must not be your home folder" };
     show(here("serving"), { answer: (r) => (r.kind === "pickFolder" ? failure : undefined) });
     const it = await card();
-    fireEvent.click(await it.findByRole("button", { name: "Choose folder" }));
+    fireEvent.click(await it.findByRole("button", { name: "Choose folder for WEB" }));
     expect(await it.findByText("That folder cannot be used: the folder must not be your home folder")).toBeTruthy();
     failure = { ok: false, failure: "failed" };
-    fireEvent.click(it.getByRole("button", { name: "Choose folder" }));
+    fireEvent.click(it.getByRole("button", { name: "Choose folder for WEB" }));
     expect(await it.findByText("That did not work. The log on this computer says more.")).toBeTruthy();
   });
 
@@ -553,7 +571,7 @@ describe("Agents on this computer", () => {
     const it = await card();
     expect(await it.findByText("On")).toBeTruthy();
     expect(it.getByRole("button", { name: "Turn off" })).toBeTruthy();
-    for (const name of ["Pause", "Change", "Choose folder", "Remove this computer"])
+    for (const name of ["Pause", /^Change folder/, /^Choose folder/, "Remove this computer"])
       expect(it.queryByRole("button", { name })).toBeNull();
   });
 
@@ -562,7 +580,7 @@ describe("Agents on this computer", () => {
     let it = await card();
     expect(await it.findByText("Set up by Lou.")).toBeTruthy();
     expect(it.getByRole("button", { name: "Turn off" })).toBeTruthy();
-    for (const name of ["Pause", "Change", "Choose folder", "Remove this computer"])
+    for (const name of ["Pause", /^Change folder/, /^Choose folder/, "Remove this computer"])
       expect(it.queryByRole("button", { name })).toBeNull();
     vi.unstubAllGlobals();
     document.body.innerHTML = "";
@@ -570,7 +588,7 @@ describe("Agents on this computer", () => {
     it = await card();
     expect(await it.findByRole("button", { name: "Pause" })).toBeTruthy();
     expect(it.getByRole("button", { name: "Turn off" })).toBeTruthy();
-    for (const name of ["Change", "Choose folder", "Remove this computer"])
+    for (const name of [/^Change folder/, /^Choose folder/, "Remove this computer"])
       expect(it.queryByRole("button", { name })).toBeNull();
   });
 });
