@@ -3,6 +3,7 @@ package server_test
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -134,8 +135,8 @@ func TestATaskTimelineReadsBackFromItsNewest(t *testing.T) {
 		for before := int64(0); ; {
 			var got page
 			s.call(t, s.owner, "", "GET", fmt.Sprintf("%s/events?task=SVA-1&before=%d&limit=2", w, before), nil, 200, &got)
-			for i := len(got.Events) - 1; i >= 0; i-- {
-				seqs = append(seqs, got.Events[i].Seq)
+			for _, ev := range slices.Backward(got.Events) {
+				seqs = append(seqs, ev.Seq)
 			}
 			if len(got.Events) > 1 && got.Events[0].Seq > got.Events[1].Seq {
 				t.Fatalf("a page read back is newest first: %+v", got.Events)
