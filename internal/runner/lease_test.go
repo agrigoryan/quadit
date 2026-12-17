@@ -38,7 +38,11 @@ func TestARunningRunTheServerTookNoRenewalOfIsStopped(t *testing.T) {
 		var rec runRecord
 		return readJSONFile(k.record(w.dir), &rec) == nil && rec.AcceptSent
 	})
-	w.srv.set(func(f *fakeServer) { f.awayFor["renew"], f.awayFor["watch"] = true, true }) // the server away
+	// The server away for every report of the run's: one that got through
+	// after the jump (a write of its transcript, say) would be answered
+	// claim lost, the server's lease being past by then, and the run lost
+	// here instead of stopped for want of a renewal.
+	w.srv.set(func(f *fakeServer) { f.awayFor["renew"], f.awayFor["watch"], f.awayFor["items"] = true, true, true })
 	w.clock.jump(4 * time.Minute)
 	time.Sleep(100 * time.Millisecond)
 	if !alive(w.starts()[0].PID) {
