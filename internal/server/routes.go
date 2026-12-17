@@ -71,6 +71,7 @@ func (s *Server) allRoutes() []route {
 		s.runnerAPIRoutes(),      // runner_api.go
 		s.runnerRunRoutes(),      // runner_runs.go
 		s.runOutlookRoutes(),     // run_outlook.go
+		s.transcriptRoutes(),     // transcripts.go
 		s.openAPIRoutes(),        // openapi.go
 	)
 }

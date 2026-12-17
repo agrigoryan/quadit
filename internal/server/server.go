@@ -122,8 +122,12 @@ type Config struct {
 	// BodyWait is how long a caller who is not signed in has to send the
 	// body of a request (smallBody). Zero means bodyWait.
 	BodyWait time.Duration
-	Version  string       // shown in /me, openapi.json and the metrics
-	Log      *slog.Logger // nil means slog.Default()
+	// StreamWait is how long a live stream of a run's transcript waits for
+	// its reader to take what it sends before it drops the reader, who
+	// comes back with the rev it has. Zero means streamWait.
+	StreamWait time.Duration
+	Version    string       // shown in /me, openapi.json and the metrics
+	Log        *slog.Logger // nil means slog.Default()
 	// PrivateNetworks are the networks off the public internet the server
 	// may reach for its users (webhooks, push, the vault's requests,
 	// imports, GitHub integrations): whoever runs it
@@ -871,8 +875,11 @@ func (s *Server) identifyByToken(ctx context.Context, x *c, header string, now i
 	if now-t.LastUsedAt > signInWriteEvery {
 		_, _ = s.st.Update(ctx, "api_tokens", map[string]any{"last_used_at": now}, store.Eq("id", t.ID)) // best effort: last use is shown to people, and written again on the next call
 	}
-	if ctx.Value(inProcess{}) != nil {
+	switch {
+	case ctx.Value(inProcess{}) != nil:
 		return nil // the server working for the caller, inside one request already counted
+	case x.r.Pattern == transcriptWriteRoute:
+		return nil // counted per run, by its handler
 	}
 	return s.limits.check("t:"+t.ID, limitPerToken)
 }
