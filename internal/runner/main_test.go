@@ -34,6 +34,17 @@ func TestMain(m *testing.M) {
 			}
 		}
 	}
+	// The race detector's runtime waits a second as a process exits, for
+	// what other threads may still report; every program and quadit
+	// command the tests start is this binary, so each would end a second
+	// late. Theirs end at once (their races are still found while they
+	// run); this process's own exit keeps the wait.
+	if gorace := os.Getenv("GORACE"); !strings.Contains(gorace, "atexit_sleep_ms") {
+		if err := os.Setenv("GORACE", strings.TrimSpace(gorace+" atexit_sleep_ms=0")); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	}
 	if err := fakeagent.Mark(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
