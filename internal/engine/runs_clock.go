@@ -367,7 +367,19 @@ func (c *cx) endComputerRuns(runnerID string) error {
 	}
 	// A run that was to go on in a session on this computer starts afresh,
 	// on any computer, with what its line carried.
-	return c.afreshContinuations(store.Eq("runner_id", runnerID))
+	if err := c.afreshContinuations(store.Eq("runner_id", runnerID)); err != nil {
+		return err
+	}
+	// Its worktrees are no longer told of, nor keep a task waiting: they
+	// are told removed in its owner's name.
+	var r core.Runner
+	if err := c.tx.Get(c.ctx, &r, store.Eq("id", runnerID)); err != nil {
+		return err
+	}
+	if err := c.as(r.OwnerID); err != nil {
+		return err
+	}
+	return c.forgetWorktrees(runnerID)
 }
 
 // FolderRemoved starts afresh, in the write (tx) that removes computer

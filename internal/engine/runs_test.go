@@ -126,7 +126,7 @@ func report(r core.Runner, c *engine.Claim) engine.Report {
 // finish accepts a claimed run and ends it done with final.
 func (w *world) finish(r core.Runner, c *engine.Claim, final string) {
 	w.t.Helper()
-	if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(r, c), id.New(), false); err != nil {
+	if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(r, c), id.New(), false, nil); err != nil {
 		w.t.Fatal(err)
 	}
 	if err := w.e.EndRun(w.ctx(), w.ws.ID, report(r, c), engine.RunEnd{State: core.RunDone, Final: final}); err != nil {

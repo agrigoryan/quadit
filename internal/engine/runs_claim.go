@@ -51,13 +51,16 @@ type Claim struct {
 		Instructions string `json:"instructions"`
 	} `json:"agent"`
 	Task struct {
+		ID        string `json:"id"` // what the computer tells its worktrees by
 		Key       string `json:"key"`
 		Title     string `json:"title"`
 		Project   string `json:"project"`    // its project's key
 		ProjectID string `json:"project_id"` // and id, as the computer's folders name it
 	} `json:"task"`
-	Folder  string `json:"folder"`   // the label of the computer's folder for the task's project
-	AskedBy string `json:"asked_by"` // the handle of the person the run is for
+	Folder string `json:"folder"` // the label of the computer's folder for the task's project
+	// Place is how the run works in that folder (ClaimPlace).
+	Place   ClaimPlace `json:"place"`
+	AskedBy string     `json:"asked_by"` // the handle of the person the run is for
 	// Conversation is the program's session to go on in: resume is true
 	// only when it can be resumed here, on this computer, in this folder,
 	// with this program; else the program starts afresh.
@@ -81,6 +84,33 @@ type Claim struct {
 	// run with none yet, else one past the highest an earlier claim wrote.
 	NextOrdinal int64 `json:"next_ordinal"`
 }
+
+// ClaimPlace is how a claimed run works in its computer's folder: the
+// folder's mode; in a worktree folder, the task's branch there when the
+// server knows one (a computer that lost its record finds it by it) and
+// the base its worktree was made from, else the folder's base ("" to let
+// the computer choose); and its siblings.
+type ClaimPlace struct {
+	Mode     string    `json:"mode"`
+	Branch   string    `json:"branch"`
+	Base     string    `json:"base"`
+	Siblings []Sibling `json:"siblings"`
+}
+
+// Sibling is another open task of the run's project that others work on
+// now, in a worktree folder (W16): one with a worktree on this computer's
+// folder for the project, or a run open anywhere. Agent is the handle of
+// the agent its open run is of, else of the agent it is assigned to, or
+// ""; Branch its worktree's on this computer, else its newest elsewhere.
+type Sibling struct {
+	Key    string `json:"key"`
+	Title  string `json:"title"`
+	Agent  string `json:"agent"`
+	Branch string `json:"branch"`
+}
+
+// siblingsMost is the most siblings a claim names.
+const siblingsMost = 10
 
 // claimItemsMost is the most items a claim carries, and claimBytesMost
 // the most bytes they take in its answer, well within what a computer
@@ -176,12 +206,16 @@ func (e *Engine) ClaimRun(ctx context.Context, workspaceID, runnerID string, sta
 			if err != nil {
 				return err
 			}
+			if err := c.reads().readBlocks(&st, candidates); err != nil {
+				return err
+			}
 			for _, run := range candidates {
 				look := looks[run.ID]
 				// A continuation that cannot go on in its session here (its
 				// session lost, the agent's program or this folder changed)
 				// starts afresh, as an ordinary request with what it carried.
-				if run.ContinuesRun != "" && look.conv.RunnerID == o.runner.ID && !resumable(look.conv, o.runner.ID, o.folders[run.ProjectID], look.agent.Program) {
+				if run.ContinuesRun != "" && look.conv.RunnerID == o.runner.ID &&
+					!resumable(look.conv, o.runner.ID, o.folders[run.ProjectID], o.modes[run.ProjectID], look.agent.Program) {
 					if !st.goOn(run) {
 						continue
 					}
@@ -279,6 +313,7 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 	p.put("program", run.Program, program)
 	p.put("machine_name", run.MachineName, o.runner.Name)
 	p.set["folder_label"] = o.folders[run.ProjectID] // the owner's business, not the feed's
+	p.put("place", run.Place, &core.RunPlace{Mode: o.modes[run.ProjectID]})
 	if moved, err := c.move(run, []string{core.RunRequested}, p); err != nil || !moved {
 		return nil, err
 	}
@@ -370,6 +405,9 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 	}
 
 	out := &Claim{Token: token, Folder: run.FolderLabel, ContinuesRun: run.ContinuesRun, Items: []ClaimItem{}, ItemsLeft: left}
+	if out.Place, err = c.claimPlace(*run, o, t); err != nil {
+		return nil, err
+	}
 	out.Run.ID, out.Run.Attempt, out.Run.ClaimID, out.Run.ClaimedUntil = run.ID, run.Attempt, claimID, run.ClaimedUntil
 	out.Run.LeaseMS, out.Run.AcceptMS = ClaimLease.Milliseconds(), acceptWithin.Milliseconds()
 	a := l.agent
@@ -379,14 +417,14 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 	if err := c.tx.Get(c.ctx, &project, store.Eq("id", t.ProjectID)); err != nil {
 		return nil, err
 	}
-	out.Task.Key, out.Task.Title, out.Task.Project, out.Task.ProjectID = t.Key, t.Title, project.Key, project.ID
+	out.Task.ID, out.Task.Key, out.Task.Title, out.Task.Project, out.Task.ProjectID = t.ID, t.Key, t.Title, project.Key, project.ID
 	if out.NextOrdinal, err = nextOrdinal(c.ctx, c.tx, run.ID); err != nil {
 		return nil, err
 	}
 	conv := l.conv
 	// A session's id goes only with a session that can be resumed here.
 	out.Conversation.Generation = conv.Generation
-	if out.Conversation.Resume = resumable(conv, o.runner.ID, run.FolderLabel, program); out.Conversation.Resume {
+	if out.Conversation.Resume = resumable(conv, o.runner.ID, run.FolderLabel, out.Place.Mode, program); out.Conversation.Resume {
 		out.Conversation.NativeSession = conv.NativeSession
 	}
 	var before []core.Run
@@ -511,9 +549,12 @@ func cutNotice(key string) string {
 }
 
 // resumable says whether conversation conv's session can be resumed by
-// the computer runnerID, in its folder whose label is folder, with program.
-func resumable(conv core.Conversation, runnerID, folder, program string) bool {
-	return conv.SessionState == core.SessionOK && conv.NativeSession != "" && conv.RunnerID == runnerID && conv.FolderLabel == folder && conv.Program == program
+// the computer runnerID, in its folder whose label is folder and whose
+// mode is mode, with program (W14): a session is found by the path it was
+// made in, which the mode changes.
+func resumable(conv core.Conversation, runnerID, folder, mode, program string) bool {
+	return conv.SessionState == core.SessionOK && conv.NativeSession != "" && conv.RunnerID == runnerID && conv.FolderLabel == folder &&
+		cmp.Or(conv.FolderMode, core.FolderInPlace) == mode && conv.Program == program
 }
 
 // afresh makes a requested run that was to continue another in its
@@ -579,14 +620,35 @@ func boolRank(b bool) int {
 // offer is one computer as a claim or a read looks at it: whether it is
 // online, its folders (of the projects its owner may write in now: a
 // folder outlives the access it was added with), its accounts by program,
-// how many runs it has open and in which projects.
+// how many runs it has open and where they work.
 type offer struct {
 	runner   core.Runner
 	online   bool
 	folders  map[string]string       // project id → the folder's label
+	modes    map[string]string       // project id → the folder's mode
+	bases    map[string]string       // project id → the folder's base
 	accounts map[string]core.Account // program → its account here
 	open     int
-	busy     map[string]bool // the labels of the folders its open runs work in
+	// The places its open runs work in (W13): busy, the labels of the
+	// folders a run works in in place; busyTasks, of those it works in in
+	// a worktree, by label, the tasks.
+	busy      map[string]bool
+	busyTasks map[string]map[string]bool
+}
+
+// placeBusy says whether another run works where run would work on this
+// computer (W13): in place, a folder takes one run at a time; in a
+// worktree folder, one task does, any number of tasks side by side. A run
+// in place in a folder keeps any other there from it, whatever its mode.
+func (o offer) placeBusy(run core.Run) bool {
+	label := o.folders[run.ProjectID]
+	if o.busy[label] {
+		return true
+	}
+	if o.modes[run.ProjectID] == core.FolderWorktree {
+		return o.busyTasks[label][run.TaskID]
+	}
+	return len(o.busyTasks[label]) > 0
 }
 
 // why is what keeps the computer of o from taking run, whose agent and
@@ -622,7 +684,7 @@ func (o offer) why(run core.Run, l look, st standing, now int64) string {
 		return core.WaitsAccountHeld
 	case o.open >= o.runner.Parallel:
 		return core.WaitsBusy
-	case o.busy[o.folders[run.ProjectID]]:
+	case o.placeBusy(run):
 		return core.WaitsFolderBusy
 	// Last: offline is said only of a computer that would take the run as
 	// soon as it is online.
@@ -674,11 +736,12 @@ func (r runReads) readOffers(runners []core.Runner) ([]offer, error) {
 	}
 	out := make([]offer, len(runners))
 	for i, runner := range runners {
-		o := offer{runner: runner, online: RunnerOnline(runner.SeenAt, r.at), folders: map[string]string{}, accounts: map[string]core.Account{}, busy: map[string]bool{}}
+		o := offer{runner: runner, online: RunnerOnline(runner.SeenAt, r.at), folders: map[string]string{}, modes: map[string]string{}, bases: map[string]string{},
+			accounts: map[string]core.Account{}, busy: map[string]bool{}, busyTasks: map[string]map[string]bool{}}
 		if owner, stands := ownerOf[runner.OwnerID]; stands {
 			for _, f := range foldersOf[runner.ID] {
 				if mayWorkIn(owner, f.ProjectID) {
-					o.folders[f.ProjectID] = f.Label
+					o.folders[f.ProjectID], o.modes[f.ProjectID], o.bases[f.ProjectID] = f.Label, cmp.Or(f.Mode, core.FolderInPlace), f.Base
 				}
 			}
 		}
@@ -687,7 +750,14 @@ func (r runReads) readOffers(runners []core.Runner) ([]offer, error) {
 		}
 		for _, run := range openOf[runner.ID] {
 			o.open++
-			o.busy[run.FolderLabel] = true
+			if core.ModeOf(run.Place) != core.FolderWorktree {
+				o.busy[run.FolderLabel] = true
+				continue
+			}
+			if o.busyTasks[run.FolderLabel] == nil {
+				o.busyTasks[run.FolderLabel] = map[string]bool{}
+			}
+			o.busyTasks[run.FolderLabel][run.TaskID] = true
 		}
 		out[i] = o
 	}
@@ -715,14 +785,33 @@ func RunnerOnline(seenAt, now int64) bool {
 
 // WaitsFor is why a requested run waits: the reason (one of core.Waits*),
 // or "" when a computer can take it at its next call (which one does is
-// the claim's: whichever calls first); the computer closest to taking it, until when its account is held (account_held),
-// and, offline, each of the person's computers that would take it were it
-// online, with when it was last seen.
+// the claim's: whichever calls first); the key of the task that blocks
+// its task (blocked); the computer closest to taking it, until when its
+// account is held (account_held), and, offline, each of the person's
+// computers that would take it were it online, with when it was last seen.
+// The blocking task's key is for its project's readers alone: a read
+// shows it only to them (TaskProject).
 type WaitsFor struct {
-	Reason   string         `json:"reason"`
-	Computer string         `json:"computer,omitempty"`
-	Until    int64          `json:"until,omitempty"`
-	Offline  []ComputerSeen `json:"offline,omitempty"`
+	Reason      string         `json:"reason"`
+	Task        string         `json:"task,omitempty"`
+	Computer    string         `json:"computer,omitempty"`
+	Until       int64          `json:"until,omitempty"`
+	Offline     []ComputerSeen `json:"offline,omitempty"`
+	taskProject string
+}
+
+// TaskProject is the project of the task Task names, "" for none.
+func (w WaitsFor) TaskProject() string { return w.taskProject }
+
+// waitsOn is what keeps every computer from run, by st (standing.why),
+// with the blocking task when it is blocked.
+func (st standing) waitsOn(run core.Run) WaitsFor {
+	w := WaitsFor{Reason: st.why(run)}
+	if w.Reason == core.WaitsBlocked {
+		b := st.blocks[run.TaskID]
+		w.Task, w.taskProject = b.key, b.projectID
+	}
+	return w
 }
 
 // ComputerSeen is a computer by its name, with when it last called (0 for
@@ -738,8 +827,8 @@ type ComputerSeen struct {
 // from it comes before any computer. A run nothing asks any more is ended
 // by the claim that finds it, or by the clock: no computer takes it.
 func waitsFor(offers []offer, run core.Run, l look, st standing, asking bool, now int64) WaitsFor {
-	if why := st.why(run); why != "" {
-		return WaitsFor{Reason: why}
+	if w := st.waitsOn(run); w.Reason != "" {
+		return w
 	}
 	if !asking {
 		return WaitsFor{Reason: core.WaitsNoLongerAsked}
@@ -822,6 +911,9 @@ func RunsWaitFor(ctx context.Context, db store.DB, runs []core.Run, now int64) (
 	if err != nil {
 		return nil, err
 	}
+	if err := r.readBlocks(&st, requested); err != nil {
+		return nil, err
+	}
 	// Whether anything still asks each, as the clock and the claim ask it.
 	asking, err := r.asksStillAll(requested)
 	if err != nil {
@@ -860,13 +952,19 @@ func (r runReads) offersOf(people []string) (map[string][]offer, error) {
 // run, "none" when the item would ask the agent nothing (it may not read
 // the task's project), or why it would wait or not start: no_asker for an
 // agent asking outside any run, no_program, or a reason a requested run
-// waits, with its facts (WaitsFor).
+// waits, with its facts (WaitsFor, the blocking task's key among them, for
+// its project's readers alone: TaskProject).
 type Outlook struct {
-	Outlook  string         `json:"outlook"`
-	Computer string         `json:"computer,omitempty"`
-	Until    int64          `json:"until,omitempty"`
-	Offline  []ComputerSeen `json:"offline,omitempty"`
+	Outlook     string         `json:"outlook"`
+	Task        string         `json:"task,omitempty"`
+	Computer    string         `json:"computer,omitempty"`
+	Until       int64          `json:"until,omitempty"`
+	Offline     []ComputerSeen `json:"offline,omitempty"`
+	taskProject string
 }
+
+// TaskProject is the project of the task Task names, "" for none.
+func (o Outlook) TaskProject() string { return o.taskProject }
 
 // What an outlook says beside the reasons.
 const (
@@ -935,14 +1033,17 @@ func runOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy str
 	if err != nil {
 		return Outlook{}, err
 	}
+	if err := r.readBlocks(&st, []core.Run{run}); err != nil {
+		return Outlook{}, err
+	}
 	if !made {
 		// The task would stand as it is made.
 		st.tasks[t.ID] = t
 	}
 	// Whether the asker may give the agent work comes before anything
 	// that would start or queue.
-	if why := st.why(run); askedBy != "" && why != "" {
-		return Outlook{Outlook: why}, nil
+	if w := st.waitsOn(run); askedBy != "" && w.Reason != "" {
+		return Outlook{Outlook: w.Reason, Task: w.Task, taskProject: w.taskProject}, nil
 	}
 	v := verdict{reason: core.RunNoAsker}
 	if askedBy != "" {
@@ -963,7 +1064,7 @@ func runOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy str
 	}
 	// What would be written asks, by the time it is sent.
 	w := waitsFor(byOwner[askedBy], run, look{agent: agent, conv: conv}, st, true, r.at)
-	o := Outlook{Outlook: w.Reason, Computer: w.Computer, Until: w.Until, Offline: w.Offline}
+	o := Outlook{Outlook: w.Reason, Task: w.Task, Computer: w.Computer, Until: w.Until, Offline: w.Offline, taskProject: w.taskProject}
 	if w.Reason == "" {
 		o.Outlook = OutlookStarts
 	}

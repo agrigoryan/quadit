@@ -49,6 +49,31 @@ func (w *world) folder(r core.Runner, key string) {
 	}
 }
 
+// worktrees makes computer r's folder for the project with key a
+// worktree folder.
+func (w *world) worktrees(r core.Runner, key string) {
+	w.t.Helper()
+	if _, err := w.db().Update(w.ctx(), "runner_folders", map[string]any{"mode": core.FolderWorktree}, store.Eq("runner_id", r.ID),
+		store.Eq("project_id", w.task(key+"-1").ProjectID)); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// tree stores a worktree of the task with key on computer r, as its
+// reports would leave it.
+func (w *world) tree(r core.Runner, key string, ahead int, merged bool, removed bool) {
+	w.t.Helper()
+	t := w.task(key)
+	tree := core.Worktree{ID: id.New(), WorkspaceID: w.ws.ID, RunnerID: r.ID, ProjectID: t.ProjectID, TaskID: t.ID, Branch: "quadit/" + key,
+		Ahead: ahead, Merged: merged, CreatedAt: w.e.Now()}
+	if removed {
+		tree.RemovedAt = w.e.Now()
+	}
+	if err := w.db().Insert(w.ctx(), tree); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
 // hold holds the accounts of computer r for d from now.
 func (w *world) hold(r core.Runner, d time.Duration) {
 	w.t.Helper()
@@ -107,6 +132,74 @@ func TestWhyARunWaits(t *testing.T) {
 			w.folder(r, "SVA")
 			w.claim(r)
 		}, want: core.WaitsFolderBusy},
+		// One run a place (W13): in a worktree folder, tasks side by side,
+		// one run a task.
+		{name: "in a worktree folder, a run on another task does not keep it", before: func(w *world, s *waitScene) {
+			r := s.add(w, "SVA")
+			w.worktrees(r, "SVA")
+			w.do(s.mia, "task.update", M{"id": "SVA-2", "assignee": "@coder"})
+			w.claim(r)
+		}},
+		{name: "in a worktree folder, another run on its task keeps it", before: func(w *world, s *waitScene) {
+			r := s.add(w, "SVA")
+			w.worktrees(r, "SVA")
+			w.do(s.mia, "comment.create", M{"task": "SVA-1", "body": "@coder have a look"})
+			w.claim(r)
+		}, want: core.WaitsFolderBusy},
+		{name: "in place, a run on another task keeps it", before: func(w *world, s *waitScene) {
+			r := s.add(w, "SVA")
+			w.do(s.mia, "task.update", M{"id": "SVA-2", "assignee": "@coder"})
+			w.claim(r)
+		}, want: core.WaitsFolderBusy},
+		{name: "in a worktree folder, a run there in place from before keeps it", before: func(w *world, s *waitScene) {
+			r := s.add(w, "SVA")
+			w.do(s.mia, "task.update", M{"id": "SVA-2", "assignee": "@coder"})
+			w.claim(r)
+			w.worktrees(r, "SVA")
+		}, want: core.WaitsFolderBusy},
+
+		// Blocked by (W15).
+		{name: "a task that blocks it is open", before: func(w *world, s *waitScene) {
+			s.add(w, "SVA")
+			w.do(s.mia, "relation.add", M{"task": "SVA-2", "type": "blocks", "other": "SVA-1"})
+		}, want: core.WaitsBlocked},
+		{name: "a task blocked by it does not keep it", before: func(w *world, s *waitScene) {
+			s.add(w, "SVA")
+			w.do(s.mia, "relation.add", M{"task": "SVA-1", "type": "blocks", "other": "SVA-2"})
+		}},
+		{name: "a task that blocks it is done, with no worktree", before: func(w *world, s *waitScene) {
+			s.add(w, "SVA")
+			w.do(s.mia, "relation.add", M{"task": "SVA-2", "type": "blocks", "other": "SVA-1"})
+			w.do(s.mia, "task.update", M{"id": "SVA-2", "status": "done"})
+		}},
+		{name: "a task that blocks it is done, its worktree holding commits not in its base", before: func(w *world, s *waitScene) {
+			w.do(s.mia, "relation.add", M{"task": "SVA-2", "type": "blocks", "other": "SVA-1"})
+			w.do(s.mia, "task.update", M{"id": "SVA-2", "status": "done"})
+			w.tree(s.add(w, "SVA"), "SVA-2", 2, false, false)
+		}, want: core.WaitsBlocked},
+		{name: "a task that blocks it is done, its worktree merged", before: func(w *world, s *waitScene) {
+			w.do(s.mia, "relation.add", M{"task": "SVA-2", "type": "blocks", "other": "SVA-1"})
+			w.do(s.mia, "task.update", M{"id": "SVA-2", "status": "done"})
+			w.tree(s.add(w, "SVA"), "SVA-2", 0, true, false)
+		}},
+		{name: "a task that blocks it is done, its worktree with commits removed", before: func(w *world, s *waitScene) {
+			w.do(s.mia, "relation.add", M{"task": "SVA-2", "type": "blocks", "other": "SVA-1"})
+			w.do(s.mia, "task.update", M{"id": "SVA-2", "status": "done"})
+			w.tree(s.add(w, "SVA"), "SVA-2", 2, false, true)
+		}},
+		{name: "a task that blocks it is cancelled, its worktree holding commits", before: func(w *world, s *waitScene) {
+			w.do(s.mia, "relation.add", M{"task": "SVA-2", "type": "blocks", "other": "SVA-1"})
+			w.do(s.mia, "task.update", M{"id": "SVA-2", "status": "Canceled"})
+			w.tree(s.add(w, "SVA"), "SVA-2", 2, false, false)
+		}},
+		{name: "a task that blocks it is in the trash, its worktree holding commits", before: func(w *world, s *waitScene) {
+			w.do(s.mia, "relation.add", M{"task": "SVA-2", "type": "blocks", "other": "SVA-1"})
+			w.tree(s.add(w, "SVA"), "SVA-2", 2, false, false)
+			w.do(s.mia, "task.delete", M{"id": "SVA-2"})
+		}, want: core.WaitsBlocked},
+		{name: "blocked comes before every computer's reason", before: func(w *world, s *waitScene) {
+			w.do(s.mia, "relation.add", M{"task": "OPS-1", "type": "blocks", "other": "SVA-1"})
+		}, want: core.WaitsBlocked},
 		{name: "the agent is suspended", before: func(w *world, s *waitScene) { s.add(w, "SVA") }, after: func(w *world, s *waitScene) {
 			w.do(w.owner.ID, "member.update", M{"id": "@artist", "suspended": true})
 		}, want: core.WaitsAgentOff},
@@ -205,6 +298,9 @@ func TestWhyARunWaits(t *testing.T) {
 				}
 				if got.Reason != tc.want || !slices.Equal(names, want) || (got.Until != 0) != tc.until {
 					t.Fatalf("why it waits: %+v; want %q, offline %v, until said %v", got, tc.want, want, tc.until)
+				}
+				if blocked := got.Reason == core.WaitsBlocked; blocked != (got.Task != "") || blocked && w.task(got.Task).ProjectID != got.TaskProject() {
+					t.Fatalf("a run waiting for %q names the task %q of the project %q", got.Reason, got.Task, got.TaskProject())
 				}
 				if tc.computer != nil {
 					named := s.computers[*tc.computer]

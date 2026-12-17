@@ -137,7 +137,7 @@ func TestANewSessionStartsWhenNothingIsOpen(t *testing.T) {
 			t.Fatalf("a conversation never begun: %+v", res)
 		}
 		c := w.claim(comp)
-		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(comp, c), id.New(), true); err != nil {
+		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(comp, c), id.New(), true, nil); err != nil {
 			t.Fatal(err)
 		}
 		w.refused(engine.CodeConflict, w.owner.ID, "conversation.fresh", M{"task": key, "agent": "@alpha"})

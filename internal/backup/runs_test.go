@@ -59,7 +59,7 @@ func withRuns(t *testing.T, st store.Store, files blob.Store) (core.Workspace, c
 			t.Fatalf("no claim: %v", err)
 		}
 		rep := engine.Report{ID: id.New(), RunID: c.Run.ID, ClaimID: c.Run.ClaimID, RunnerID: r.ID}
-		if err := e.AcceptRun(ctx, ws.ID, rep, id.New(), false); err != nil {
+		if err := e.AcceptRun(ctx, ws.ID, rep, id.New(), false, nil); err != nil {
 			t.Fatal(err)
 		}
 		rep.ID = id.New()

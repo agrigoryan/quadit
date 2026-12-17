@@ -119,7 +119,7 @@ func TestClaimsLapseAndLateReportsAreRefused(t *testing.T) {
 		}
 		_, err := w.e.RenewRun(w.ctx(), w.ws.ID, report(comp, first))
 		claimLost(t, err)
-		claimLost(t, w.e.AcceptRun(w.ctx(), w.ws.ID, report(comp, first), id.New(), false))
+		claimLost(t, w.e.AcceptRun(w.ctx(), w.ws.ID, report(comp, first), id.New(), false, nil))
 
 		// It is claimed again, under a new claim, and carries the same item.
 		w.online(comp)
@@ -147,7 +147,7 @@ func TestClaimsLapseAndLateReportsAreRefused(t *testing.T) {
 		w.do(w.owner.ID, "comment.create", M{"task": key, "body": "@alpha once more"})
 		w.online(comp)
 		run := w.claim(comp)
-		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(comp, run), id.New(), false); err != nil {
+		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(comp, run), id.New(), false, nil); err != nil {
 			t.Fatal(err)
 		}
 		k.pass(5 * time.Minute)
@@ -173,7 +173,7 @@ func TestClaimsLapseAndLateReportsAreRefused(t *testing.T) {
 		w.do(w.owner.ID, "comment.create", M{"task": key, "body": "@alpha last one"})
 		w.online(comp)
 		last := w.claim(comp)
-		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(comp, last), id.New(), false); err != nil {
+		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(comp, last), id.New(), false, nil); err != nil {
 			t.Fatal(err)
 		}
 		w.do(w.owner.ID, "run.stop", M{"id": last.Run.ID})
@@ -203,7 +203,7 @@ func TestAReportSentTwiceIsAppliedOnce(t *testing.T) {
 		c := w.claim(comp)
 		accept, session := report(comp, c), id.New()
 		for range 2 {
-			if err := w.e.AcceptRun(w.ctx(), w.ws.ID, accept, session, true); err != nil {
+			if err := w.e.AcceptRun(w.ctx(), w.ws.ID, accept, session, true, nil); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -211,7 +211,7 @@ func TestAReportSentTwiceIsAppliedOnce(t *testing.T) {
 		if err := w.db().Get(w.ctx(), &conv, store.Eq("id", w.run(c.Run.ID).ConversationID)); err != nil || conv.Generation != 1 || conv.NativeSession != session {
 			t.Fatalf("accepted twice: %+v, %v", conv, err)
 		}
-		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, accept, id.New(), true); err == nil {
+		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, accept, id.New(), true, nil); err == nil {
 			t.Fatalf("a report id was taken again for another session")
 		}
 	})
@@ -228,7 +228,7 @@ func (w *world) expire() {
 // accept says the program took the run's prompt.
 func (w *world) accept(r core.Runner, c *engine.Claim) {
 	w.t.Helper()
-	if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(r, c), id.New(), false); err != nil {
+	if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(r, c), id.New(), false, nil); err != nil {
 		w.t.Fatal(err)
 	}
 }
@@ -258,7 +258,7 @@ func TestAClaimPastItsTimeIsLost(t *testing.T) {
 		k.pass(46 * time.Second)
 		_, err := w.e.RenewRun(w.ctx(), w.ws.ID, report(comp, c))
 		claimLost(t, err)
-		claimLost(t, w.e.AcceptRun(w.ctx(), w.ws.ID, report(comp, c), id.New(), false))
+		claimLost(t, w.e.AcceptRun(w.ctx(), w.ws.ID, report(comp, c), id.New(), false, nil))
 
 		// Running, its claim lapses: no report is taken in the wait.
 		w.expire()
@@ -434,17 +434,17 @@ func TestAReportIDIsItsRunsAndClaims(t *testing.T) {
 		one, two := w.claim(comp), w.claim(comp2)
 		session := id.New()
 		rep := report(comp, one)
-		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, rep, session, false); err != nil {
+		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, rep, session, false, nil); err != nil {
 			t.Fatal(err)
 		}
 		other := report(comp2, two)
 		other.ID = rep.ID
-		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, other, session, false); err == nil {
+		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, other, session, false, nil); err == nil {
 			t.Fatalf("a report id of one run was answered as done on another")
 		}
 		gone := errors.New("this computer was removed")
 		rep.Stands = func(store.Tx) error { return gone }
-		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, rep, session, false); !errors.Is(err, gone) {
+		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, rep, session, false, nil); !errors.Is(err, gone) {
 			t.Fatalf("a report sent again by a computer that is gone: %v", err)
 		}
 	})
@@ -519,7 +519,7 @@ func TestAnOpenRunKeepsItsReportRecords(t *testing.T) {
 		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
 		c := w.claim(comp)
 		rep, session := report(comp, c), id.New()
-		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, rep, session, false); err != nil {
+		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, rep, session, false, nil); err != nil {
 			t.Fatal(err)
 		}
 		k.pass(25 * time.Hour)
@@ -531,7 +531,7 @@ func TestAnOpenRunKeepsItsReportRecords(t *testing.T) {
 			t.Fatal(err)
 		}
 		// Applied again, it would be refused: the run is no longer claimed.
-		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, rep, session, false); err != nil {
+		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, rep, session, false, nil); err != nil {
 			t.Fatalf("a day-old report sent again: %v", err)
 		}
 	})

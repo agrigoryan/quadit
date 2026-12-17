@@ -504,13 +504,16 @@ func (r runReads) goOn(run core.Run) (bool, error) {
 
 // standing is what goOn reads, for any number of runs of one workspace at
 // once: whether the workspace is live, which projects and tasks are not in
-// the trash, and the present members among the runs' agents and people.
+// the trash, and the present members among the runs' agents and people;
+// and, read only where a run's wait is decided (readBlocks), the task that
+// keeps each task waiting, by task (nil when not read).
 type standing struct {
 	wsLive   bool
 	projects map[string]bool
 	tasks    map[string]core.Task
 	current  map[string]bool
 	members  map[string]core.Member
+	blocks   map[string]blocker
 }
 
 // readStanding reads the standing of runs, in a few reads.
@@ -568,12 +571,16 @@ func (r runReads) readStanding(runs []core.Run) (standing, error) {
 }
 
 // why is what keeps every computer from taking run, by st: "" when it may
-// go on (goOn); agent_off when its agent is suspended or gone, no_program
-// when it has none, else no_longer_asked: its task, project or person no
-// longer stands, and the clock ends it.
+// go on (goOn) and no task blocks its task; blocked when one does;
+// agent_off when its agent is suspended or gone, no_program when it has
+// none, else no_longer_asked: its task, project or person no longer
+// stands, and the clock ends it.
 func (st standing) why(run core.Run) string {
 	switch {
 	case st.goOn(run):
+		if _, blocked := st.blocks[run.TaskID]; blocked {
+			return core.WaitsBlocked
+		}
 		return ""
 	case !st.wsLive:
 		return core.WaitsNoLongerAsked

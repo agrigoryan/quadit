@@ -49,7 +49,9 @@ type Report struct {
 // SessionState "lost" says the program could not find its session;
 // ResetsAt goes with usage_limit. The model the program used, its usage at
 // the end and the files that changed in the folder while it ran (the first
-// runFilesMost, FilesMore counting the rest) are kept on the run.
+// runFilesMost, FilesMore counting the rest) are kept on the run. Tree,
+// given only for a run in a worktree, is what the worktree holds at the
+// end: the task's worktree and its branch link follow it.
 type RunEnd struct {
 	State        string         `json:"state"`
 	Reason       string         `json:"reason"`
@@ -60,6 +62,7 @@ type RunEnd struct {
 	Usage        *core.RunUsage `json:"usage"`
 	Files        RunFiles       `json:"files"`
 	FilesMore    int            `json:"files_more"`
+	Tree         *RunTree       `json:"tree"`
 }
 
 // runFilesMost is how many of the files that changed in its folder a run
@@ -131,13 +134,25 @@ func (e *Engine) RenewRun(ctx context.Context, workspaceID string, rep Report) (
 // AcceptRun records that the program took the prompt: the run is running
 // and its conversation's session is the one given (programSession, the
 // program's own id), made on this computer, in this folder, with this
-// program. fresh says the program started afresh after its session was
-// lost or could not be resumed here: the conversation's generation grows.
-func (e *Engine) AcceptRun(ctx context.Context, workspaceID string, rep Report, programSession string, fresh bool) error {
+// program, in a folder of this mode. fresh says the program started
+// afresh after its session was lost or could not be resumed here: the
+// conversation's generation grows. place, when given, is where the run
+// works (acceptPlace): in a worktree, the task's worktree there is
+// recorded.
+func (e *Engine) AcceptRun(ctx context.Context, workspaceID string, rep Report, programSession string, fresh bool, place *AcceptPlace) error {
 	if !id.Valid(programSession) {
 		return invalid("program_session", "program_session is the program's own session id: a lower-case UUID")
 	}
-	return e.report(ctx, workspaceID, rep, "run.accept", map[string]any{"program_session": programSession, "fresh": fresh}, func(c *cx, run core.Run) error {
+	if place != nil {
+		if err := place.check(); err != nil {
+			return err
+		}
+	}
+	args := map[string]any{"program_session": programSession, "fresh": fresh}
+	if place != nil {
+		args["place"] = place
+	}
+	return e.report(ctx, workspaceID, rep, "run.accept", args, func(c *cx, run core.Run) error {
 		var conv core.Conversation
 		if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.ConversationID)); err != nil {
 			return err
@@ -151,12 +166,19 @@ func (e *Engine) AcceptRun(ctx context.Context, workspaceID string, rep Report, 
 		p.put("accepted_at", int64(0), c.at)
 		p.set["program_session"] = programSession // the computer's business, not the feed's
 		p.put("generation", run.Generation, generation)
+		if run.State != core.RunClaimed {
+			return claimLost()
+		}
+		mode, err := c.acceptPlace(run, place, p)
+		if err != nil {
+			return err
+		}
 		if moved, err := c.move(&run, []string{core.RunClaimed}, p); err != nil || !moved {
 			return cmpErr(err, claimLost())
 		}
-		_, err := c.tx.Update(c.ctx, "conversations", map[string]any{"native_session": programSession, "session_state": core.SessionOK,
-			"runner_id": run.RunnerID, "folder_label": run.FolderLabel, "program": run.Program, "generation": generation, "updated_seq": c.tx.Seq()},
-			store.Eq("id", conv.ID))
+		_, err = c.tx.Update(c.ctx, "conversations", map[string]any{"native_session": programSession, "session_state": core.SessionOK,
+			"runner_id": run.RunnerID, "folder_label": run.FolderLabel, "folder_mode": mode, "program": run.Program, "generation": generation,
+			"updated_seq": c.tx.Seq()}, store.Eq("id", conv.ID))
 		return err
 	})
 }
@@ -190,6 +212,11 @@ func (e *Engine) EndRun(ctx context.Context, workspaceID string, rep Report, end
 	}
 	if err := end.checkFiles(); err != nil {
 		return err
+	}
+	if end.Tree != nil {
+		if err := end.Tree.check("tree"); err != nil {
+			return err
+		}
 	}
 	end.Model = cutRunes(auth.BlankTokens(end.Model), itemTitleMost)
 	if err := checkUsage(end.Usage); err != nil {
@@ -227,6 +254,9 @@ func (e *Engine) EndRun(ctx context.Context, workspaceID string, rep Report, end
 				return invalid("state", "a run is done only once its program took the prompt (accept)")
 			}
 			return cmpErr(err, claimLost())
+		}
+		if err := c.endTree(run, end.Tree); err != nil {
+			return err
 		}
 		if end.State == core.RunDone && goOn && strings.TrimSpace(end.Final) != "" {
 			if err := c.reply(run, end.Final); err != nil {
