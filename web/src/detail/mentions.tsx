@@ -6,7 +6,7 @@
 // under that question.
 
 import { useMemo } from "react";
-import { FileText } from "lucide-react";
+import { FileText, MessageSquare } from "lucide-react";
 import { Link } from "react-router";
 import { t } from "@/lib/i18n";
 import { useRow, useRowEvenIfGone, useSlug } from "@/data/selectors";
@@ -15,7 +15,7 @@ import type { Task } from "@/types/core";
 import { Section } from "@/detail/section";
 import { docPath } from "@/nav/page-link";
 import { PageIcon } from "@/ui/page-name";
-import { useTaskLink } from "@/nav/task-link";
+import { chatPath, useTaskLink } from "@/nav/task-link";
 import { StatusIcon } from "@/ui/icons";
 
 export interface Mention {
@@ -26,6 +26,8 @@ export interface Mention {
   key?: string;
   /** The question that is mentioned, when it is not the task as a whole. */
   decisionId?: string;
+  /** The task it is in is a chat: named by its title, opening the chat. */
+  chat?: boolean;
 }
 
 /** Each source once per thing it mentions, however often it names it; a task naming itself is not news. */
@@ -38,7 +40,7 @@ function read(refs: MentionRef[], taskId: string): Mention[] {
     const once = `${decisionId ?? ""}:${ref.from_scope_id}`;
     if (!kind || ref.from_scope_id === taskId || seen.has(once)) continue;
     seen.add(once);
-    list.push({ kind, id: ref.from_scope_id, title: ref.title ?? "", key: ref.key, decisionId });
+    list.push({ kind, id: ref.from_scope_id, title: ref.title ?? "", key: ref.key, decisionId, chat: ref.chat });
   }
   return list;
 }
@@ -52,6 +54,22 @@ function useMentions(taskId: string): Mention[] {
 const rowStyle =
   "group relative -mx-1.5 flex h-8 items-center gap-1.5 rounded-md px-1.5 text-sm hover:bg-hover max-md:h-10";
 const linkStyle = "min-w-0 flex-1 truncate py-1.5 outline-none after:absolute after:inset-0 after:content-['']";
+
+function ChatMention({ mention }: { mention: Mention }) {
+  const slug = useSlug();
+  const chat = useRowEvenIfGone("chats", mention.id);
+  const key = chat?.key ?? mention.key ?? "";
+  return (
+    <li className={rowStyle}>
+      <span className="flex size-6 shrink-0 items-center justify-center">
+        <MessageSquare className="size-4 text-ink-3" aria-hidden />
+      </span>
+      <Link to={chatPath(slug, key)} className={linkStyle}>
+        {t("chats.inChat", { title: chat?.title ?? mention.title })}
+      </Link>
+    </li>
+  );
+}
 
 function TaskMention({ mention }: { mention: Mention }) {
   // What mentions this task stays listed, trashed or archived, as the server lists it.
@@ -92,7 +110,13 @@ function Rows({ mentions }: { mentions: Mention[] }) {
   return (
     <ul>
       {mentions.map((m) =>
-        m.kind === "task" ? <TaskMention key={m.id} mention={m} /> : <DocMention key={m.id} mention={m} />,
+        m.kind === "doc" ? (
+          <DocMention key={m.id} mention={m} />
+        ) : m.chat ? (
+          <ChatMention key={m.id} mention={m} />
+        ) : (
+          <TaskMention key={m.id} mention={m} />
+        ),
       )}
     </ul>
   );

@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useCan } from "@/data/access";
 import { isImage } from "@/data/files";
-import { useMe, useMember, useRowEvenIfGone, useRows } from "@/data/selectors";
+import { useMe, useMember, useRows, useTaskOrChat } from "@/data/selectors";
 import type { Comment, Decision, DecisionOption, FileRow, Member, SubjectType } from "@/types/core";
 
 const byRank = (a: { rank: string }, b: { rank: string }) => (a.rank < b.rank ? -1 : a.rank > b.rank ? 1 : 0);
@@ -155,7 +155,7 @@ export interface Viewer {
 export function useViewer(decision: Decision): Viewer {
   const me = useMe();
   const can = useCan();
-  const task = useRowEvenIfGone("tasks", decision.task_id);
+  const task = useTaskOrChat(decision.task_id);
   // Every answer, edit and comment is a change to the task: none on a task in the trash, none by a read-only member.
   const write = !!task && can.editTask(task);
   const open = decision.state === "open";

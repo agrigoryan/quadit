@@ -13,7 +13,7 @@ import { fileSize, isImage, isVideo } from "@/data/files";
 import { t, tMaybe } from "@/lib/i18n";
 import { mutate } from "@/data/mutate";
 import { useCan } from "@/data/access";
-import { useRowEvenIfGone, useSlug } from "@/data/selectors";
+import { useSlug, useTaskOrChat } from "@/data/selectors";
 import { onEvents } from "@/data/store";
 import { toast } from "@/lib/toast";
 import type { Attachment, FileRow } from "@/types/core";
@@ -88,7 +88,7 @@ export function TrashedFileRow({
   when: React.ReactNode;
 }) {
   // The task it was on may be in the trash or archived: its key still shows.
-  const task = useRowEvenIfGone("tasks", row.task_id);
+  const task = useTaskOrChat(row.task_id);
   const can = useCan();
   // The server does not serve a file that is in the trash, so there is no picture to show: its kind, as an icon.
   const Icon = isImage(row.file) ? FileImage : isVideo(row.file) ? FileVideo : FileText;

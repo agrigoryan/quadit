@@ -9,9 +9,9 @@ import { Link } from "react-router";
 import { cx } from "@/lib/cx";
 import { t, tMaybe } from "@/lib/i18n";
 import { useFindTask } from "@/data/find-task";
-import { useMember, useRowEvenIfGone } from "@/data/selectors";
+import { useMember, useRowEvenIfGone, useSlug } from "@/data/selectors";
 import { useRestLoaded } from "@/data/store";
-import { useTaskLink } from "@/nav/task-link";
+import { chatPath, useTaskLink } from "@/nav/task-link";
 import { Avatar } from "@/ui/avatar";
 import { Badge } from "@/ui/badge";
 import { PriorityIcon, StatusIcon } from "@/ui/icons";
@@ -32,11 +32,30 @@ export function TaskMention({ taskKey: written, control }: Props) {
   // Until the finished work has come, a task that is not here may be a closed one on its way: asked of the server after.
   const restLoaded = useRestLoaded();
   // A trashed task is found, to be shown as gone; a moved one, to be shown under its new key.
-  const { task, looking } = useFindTask(written, restLoaded);
+  const { task, chat, looking } = useFindTask(written, restLoaded);
   const taskKey = task?.key ?? written;
+  const slug = useSlug();
   const status = useRowEvenIfGone("statuses", task?.status_id);
   const gone = task ? !!task.deleted_at : restLoaded && !looking;
   const className = cx("task-mention", gone && "is-gone");
+  // A chat's key: the chat, by its title, a link to its page (no status, no card of a task's).
+  if (chat) {
+    const look = (
+      <>
+        <span className="task-mention-key">{chat.key}</span> <span className="task-mention-title">{chat.title}</span>
+      </>
+    );
+    const chatClass = cx("task-mention", !!chat.deleted_at && "is-gone");
+    return control ? (
+      <span {...control} className={chatClass}>
+        {look}
+      </span>
+    ) : (
+      <Link to={chatPath(slug, chat.key)} className={chatClass}>
+        {look}
+      </Link>
+    );
+  }
   // The spaces read the mention aloud, and copy it, as "SVA-12 Paint the fence"; the layout leaves them out.
   const look = (
     <>

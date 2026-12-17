@@ -13,7 +13,7 @@ import { Square } from "lucide-react";
 import { NetworkError } from "@/data/api";
 import { useCan } from "@/data/access";
 import { send, sendOnce } from "@/data/mutate";
-import { useMember, useRowEvenIfGone } from "@/data/selectors";
+import { useMember, useTaskOrChat } from "@/data/selectors";
 import { useStore } from "@/data/store";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
@@ -30,7 +30,7 @@ import { ConfirmDialog } from "@/ui/confirm-dialog";
  */
 export function RunStop({ run, className }: { run: Run; className?: string }) {
   const agent = useMember(run.agent_id);
-  const task = useRowEvenIfGone("tasks", run.task_id);
+  const task = useTaskOrChat(run.task_id);
   const me = useStore((s) => s.me?.user_id);
   const can = useCan();
   const [confirming, setConfirming] = useState(false);

@@ -9,7 +9,7 @@ import { MOD } from "@/hooks/hotkeys";
 import { t } from "@/lib/i18n";
 import { sendOnModEnter } from "@/lib/mod-enter";
 import { mayBeGivenWork } from "@/data/access";
-import { useMe, useMembers, useRow } from "@/data/selectors";
+import { useLiveTaskOrChat, useMe, useMembers } from "@/data/selectors";
 import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { FormField } from "@/ui/form";
@@ -73,7 +73,7 @@ function examine(taskId: string, draft: Composed): { problems: Problems; decisio
 /** Mount it only while it is open, so each question starts empty. */
 export function NewDecisionDialog({ taskId, onClose }: { taskId: string; onClose: () => void }) {
   const me = useMe();
-  const task = useRow("tasks", taskId);
+  const task = useLiveTaskOrChat(taskId);
   const [draft, setDraft] = useState<Composed>(() => ({
     question: "",
     details: "",

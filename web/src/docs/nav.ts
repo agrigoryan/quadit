@@ -7,7 +7,7 @@ import { getLookupEvenIfGone, projectByKey } from "@/data/selectors";
 import { getState } from "@/data/store";
 import { docPath } from "@/nav/page-link";
 import { inProject } from "@/docs/data";
-import { isTaskPath, taskPath } from "@/nav/task-link";
+import { chatPath, isTaskPath, taskPath } from "@/nav/task-link";
 
 let navigate: NavigateFunction | null = null;
 let location: Location | null = null;
@@ -45,6 +45,13 @@ const panelOpen = () => isTaskPath(window.location.pathname);
 export function openTask(key: string) {
   const path = taskPath(getState().slug, key);
   if (navigate) void navigate(path, { state: { background: location }, replace: panelOpen() });
+  else window.location.assign(path);
+}
+
+/** Opens a chat's page, at one of its parts when `anchor` names one ("decision-<id>"). */
+export function openChat(key: string, anchor?: string) {
+  const path = chatPath(getState().slug, key) + (anchor ? `#${anchor}` : "");
+  if (navigate) void navigate(path);
   else window.location.assign(path);
 }
 

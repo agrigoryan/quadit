@@ -51,6 +51,8 @@ export function useResources(): Resource[] {
 export function useAgentWork(claims: Claim[]): Dict<AgentWork> {
   const tasks = useLiveTasks();
   const liveTasks = useLookup("tasks");
+  // A question asked in a chat waits on whom it asks as one on a task does.
+  const liveChats = useLookup("chats");
   const statuses = useLookup("statuses");
   const openDecisions = useOpenDecisions();
   return useMemo(() => {
@@ -63,7 +65,7 @@ export function useAgentWork(claims: Claim[]): Dict<AgentWork> {
     }
     for (const [taskId, open] of Object.entries(openDecisions)) {
       // Only on a live task: one in the trash or the archive waits on no one.
-      const task = liveTasks[taskId];
+      const task = liveTasks[taskId] ?? liveChats[taskId];
       if (!task) continue;
       for (const decision of open) if (decision.asked_id) of(decision.asked_id).asked.push({ decision, task });
     }
@@ -76,7 +78,7 @@ export function useAgentWork(claims: Claim[]): Dict<AgentWork> {
       work.asked.sort((a, b) => a.decision.created_at - b.decision.created_at);
     }
     return out;
-  }, [tasks, liveTasks, statuses, openDecisions, claims]);
+  }, [tasks, liveTasks, liveChats, statuses, openDecisions, claims]);
 }
 
 export const NO_WORK: AgentWork = empty();

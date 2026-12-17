@@ -3,7 +3,7 @@
 // so.
 
 import { useCan } from "@/data/access";
-import { useMe, useRowEvenIfGone } from "@/data/selectors";
+import { useMe, useTaskOrChat } from "@/data/selectors";
 import { useHotkeys } from "@/hooks/hotkeys";
 import { t } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
@@ -15,7 +15,7 @@ import type { Decision } from "@/types/core";
  */
 export function useAnswerKey(taskId: string, decisions: Decision[]): string | undefined {
   // A trashed task's questions are shown too, but answering is a change to the task.
-  const task = useRowEvenIfGone("tasks", taskId);
+  const task = useTaskOrChat(taskId);
   const can = useCan();
   const me = useMe();
   // Answering is a change to the task: none from one who may not change it, nor of a question one asked (decisions/data.ts useViewer).

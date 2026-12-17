@@ -127,6 +127,33 @@ export function getRowEvenIfGone<K extends keyof Collections>(name: K, id: strin
 }
 
 /**
+ * What a comment, a decision, a file, a run or an inbox item hangs on, by
+ * its task_id, whatever became of it: a task, or a chat (a task's row of
+ * kind chat, kept in `chats`).
+ */
+export function useTaskOrChat(id: string | undefined): Task | undefined {
+  return useStore((s) => (id ? (s.collections.tasks[id] ?? s.collections.chats[id]) : undefined));
+}
+
+/** useTaskOrChat outside a component. */
+export function getTaskOrChat(id: string | undefined): Task | undefined {
+  const c = getState().collections;
+  return id ? (c.tasks[id] ?? c.chats[id]) : undefined;
+}
+
+/** getTaskOrChat, live only (getRow): not trashed or archived. */
+export function getLiveTaskOrChat(id: string | undefined): Task | undefined {
+  const row = getTaskOrChat(id);
+  return row && isLive(row) ? row : undefined;
+}
+
+/** useTaskOrChat, live only (useRow): not trashed or archived. */
+export function useLiveTaskOrChat(id: string | undefined): Task | undefined {
+  const row = useTaskOrChat(id);
+  return row && isLive(row) ? row : undefined;
+}
+
+/**
  * The live rows of a collection by id, for looking up many ids at once (the
  * status of each task in a list). A gone row is not in it. To show what
  * gone rows are called, use useLookupEvenIfGone.

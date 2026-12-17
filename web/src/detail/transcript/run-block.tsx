@@ -20,7 +20,7 @@ import { ChevronRight, Info, MoreHorizontal, RotateCcw, SquarePen } from "lucide
 import { mutate } from "@/data/mutate";
 import { readTaskAgain } from "@/data/task-detail";
 import { retryTranscript, type TranscriptWant, useTranscript } from "@/data/run-items";
-import { useMember, useRowEvenIfGone } from "@/data/selectors";
+import { useMember, useTaskOrChat } from "@/data/selectors";
 import type { Dict } from "@/data/store";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
@@ -137,7 +137,7 @@ export function RunBlock({
 }: Props) {
   const agent = useMember(run.agent_id);
   const askedBy = useMember(run.asked_by);
-  const task = useRowEvenIfGone("tasks", run.task_id);
+  const task = useTaskOrChat(run.task_id);
   const shows = useTranscriptShows();
   const block = useRef<HTMLElement>(null);
   const open = isOpenRun(run);
@@ -296,9 +296,7 @@ export function RunBlock({
               )}
               <StoppedNote run={run} />
               {retryable && !readOnly && <RetryButton run={run} />}
-              {shown === "awaiting" && question && task && (
-                <Asked question={question} agent={agent} taskKey={task.key} />
-              )}
+              {shown === "awaiting" && question && task && <Asked question={question} agent={agent} parent={task} />}
             </div>
           )}
 

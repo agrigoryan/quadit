@@ -14,7 +14,7 @@ import type { AgentState } from "@/types/dashboard";
 import { useLookup, useMe, useOpenDecisions, useProjects, useRows, useSlug } from "@/data/selectors";
 import { useStore } from "@/data/store";
 import { t } from "@/lib/i18n";
-import { taskPath } from "@/nav/task-link";
+import { chatPath, taskPath } from "@/nav/task-link";
 import { pickAction } from "@/shell/desktop-requests";
 import { type Decision, isOpenCategory, type Task } from "@/types/core";
 import { isOpenRun, type Run } from "@/types/runs";
@@ -57,6 +57,8 @@ export function useSummary(): DesktopSummary | null {
   const me = useMe();
   const openDecisions = useOpenDecisions();
   const tasks = useLookup("tasks");
+  // A question asked, or a run at work, in a chat is told as one on a task is.
+  const chats = useLookup("chats");
   const statuses = useLookup("statuses");
   const members = useLookup("members");
   const projects = useProjects();
@@ -67,18 +69,23 @@ export function useSummary(): DesktopSummary | null {
     if (!workspace) return null;
     const access = can(me);
     const open = (task: Task | undefined) => !!task && isOpenCategory(statuses[task.status_id]?.category);
-    const path = (task: Task) => taskPath(slug, task.key);
+    const path = (task: Task) => (task.kind === "chat" ? chatPath(slug, task.key) : taskPath(slug, task.key));
+    const parents = { ...tasks, ...chats };
 
     const decisions = Object.values(openDecisions).flat();
     const asked = decisions
-      .filter((d) => d.asked_id === me.user_id && tasks[d.task_id])
+      .filter((d) => d.asked_id === me.user_id && parents[d.task_id])
       .sort((a, b) => b.created_at - a.created_at);
     const waiting = asked.slice(0, LIST_MAX).map((decision) => {
-      const task = tasks[decision.task_id];
+      const task = parents[decision.task_id];
       return {
         title: decision.question,
-        detail: task ? `${task.key} ${task.title}` : "",
-        path: task ? `${taskPath(slug, task.key)}#decision-${decision.id}` : `/${slug}`,
+        detail: !task
+          ? ""
+          : task.kind === "chat"
+            ? t("chats.inChat", { title: task.title })
+            : `${task.key} ${task.title}`,
+        path: task ? `${path(task)}#decision-${decision.id}` : `/${slug}`,
         actions: (decision.options ?? []).slice(0, ACTIONS_MAX).map((option) => pickAction(decision, option)),
       };
     });
@@ -95,12 +102,13 @@ export function useSummary(): DesktopSummary | null {
         path: path(task),
       }));
 
-    const working = runsOpen(runs, decisions, tasks).map(({ run, task, awaiting }) => {
+    const working = runsOpen(runs, decisions, parents).map(({ run, task, awaiting }) => {
       const agent = members[run.agent_id];
       return {
         agent: agent ? `@${agent.handle}` : t("common.agent"),
-        key: task.key,
-        title: task.title,
+        // A chat has no key of a task's: its title says it.
+        key: task.kind === "chat" ? "" : task.key,
+        title: task.kind === "chat" ? t("chats.inChat", { title: task.title }) : task.title,
         state: stateWord(awaiting ? "awaiting" : run.state),
         since: run.accepted_at ?? run.requested_at,
         path: path(task),
@@ -136,7 +144,7 @@ export function useSummary(): DesktopSummary | null {
         .slice(0, PROJECTS_MAX)
         .map((p) => ({ key: p.key, name: p.name })),
     };
-  }, [workspace, slug, me, openDecisions, tasks, statuses, members, projects, runs, states]);
+  }, [workspace, slug, me, openDecisions, tasks, chats, statuses, members, projects, runs, states]);
 }
 
 /** The first LIST_MAX of `items`, and how many more. */

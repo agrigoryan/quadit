@@ -13,9 +13,9 @@ import { Check, ChevronRight, CircleHelp, Clock, Loader, type LucideIcon, Minus,
 import { Link } from "react-router";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
-import { useLookup, useMe, useMember, useRowEvenIfGone, useSlug } from "@/data/selectors";
+import { useLookup, useMe, useMember, useRowEvenIfGone, useSlug, useTaskOrChat } from "@/data/selectors";
 import { ago, exact, lengthOfHours } from "@/lib/time";
-import type { Decision, Member } from "@/types/core";
+import type { Decision, Member, Task } from "@/types/core";
 import { isOpenRun, type Run, type WaitsFor } from "@/types/runs";
 import { RunStop, StoppedNote } from "@/detail/transcript/run-stop";
 import { revealDecision } from "@/insights/decisions/reveal";
@@ -27,7 +27,7 @@ import {
   stateWord,
   waitsWords,
 } from "@/insights/agents/run-words";
-import { chatPath, useTaskLink } from "@/nav/task-link";
+import { chatPath, useParentLink, useTaskLink } from "@/nav/task-link";
 import { useSettingsBase } from "@/settings/base";
 import { Avatar } from "@/ui/avatar";
 import { inDesktopApp } from "@/settings/computers/this-computer-data";
@@ -149,13 +149,14 @@ export function Waits({
 export function Asked({
   question,
   agent,
-  taskKey,
+  parent,
 }: {
   question: Decision;
   agent: Member | undefined;
-  taskKey: string;
+  /** The task, or the chat, it was asked on. */
+  parent: Pick<Task, "key" | "kind">;
 }) {
-  const link = useTaskLink({ key: taskKey });
+  const link = useParentLink(parent);
   return (
     <Link
       {...link}
@@ -183,18 +184,20 @@ export function StopRun({ run }: { run: Run }) {
 }
 
 /** The way to what a run did: its task, whose timeline shows it as a block. */
-function WorkLink({ taskKey }: { taskKey: string }) {
-  const link = useTaskLink({ key: taskKey });
+function WorkLink({ parent }: { parent: Pick<Task, "key" | "kind" | "title"> }) {
+  const link = useParentLink(parent);
   return (
     <Link {...link} className="w-fit text-xs text-accent-text underline-offset-2 hover:underline">
-      {t("agents.run.work", { key: taskKey })}
+      {parent.kind === "chat"
+        ? t("agents.run.chat", { title: parent.title })
+        : t("agents.run.work", { key: parent.key })}
     </Link>
   );
 }
 
 function RunBody({ run }: { run: Run }) {
   const person = useMember(run.asked_by);
-  const task = useRowEvenIfGone("tasks", run.task_id);
+  const task = useTaskOrChat(run.task_id);
   const heading = "mb-0.5 text-xs font-medium text-ink-2";
   return (
     <div className="flex flex-col gap-2.5 pt-1 pr-2 pb-3 pl-7 text-sm">
@@ -211,7 +214,7 @@ function RunBody({ run }: { run: Run }) {
         {!!run.accepted_at && <Fact label={t("agents.run.started")}>{exact(run.accepted_at)}</Fact>}
         {!!run.ended_at && <Fact label={t("agents.run.ended")}>{exact(run.ended_at)}</Fact>}
       </dl>
-      {task && <WorkLink taskKey={task.key} />}
+      {task && <WorkLink parent={task} />}
     </div>
   );
 }
@@ -248,7 +251,7 @@ interface Props {
 export function RunRow({ run, now, waits, showAgent, showTask, question, noStop }: Props) {
   const [open, setOpen] = useState(false);
   const agent = useMember(run.agent_id);
-  const task = useRowEvenIfGone("tasks", run.task_id);
+  const task = useTaskOrChat(run.task_id);
   const title = runTitle(run, useMember(run.asked_by));
   const shown: ShownState = run.state === "done" && question ? "awaiting" : run.state;
   const reason = run.state === "failed" || run.state === "not_started" ? reasonWords(run, agent) : null;
@@ -309,7 +312,7 @@ export function RunRow({ run, now, waits, showAgent, showTask, question, noStop 
       )}
       {shown === "awaiting" && question && task && (
         <p className={notes}>
-          <Asked question={question} agent={agent} taskKey={task.key} />
+          <Asked question={question} agent={agent} parent={task} />
         </p>
       )}
       {open && <RunBody run={run} />}

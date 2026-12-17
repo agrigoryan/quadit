@@ -7,7 +7,7 @@ import { Archive, ChevronRight, MoreHorizontal, Plus, RotateCcw, Trash2 } from "
 import { Link } from "react-router";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
-import { useLookupEvenIfGone, useMember, useRow, useRowEvenIfGone } from "@/data/selectors";
+import { useLookupEvenIfGone, useMember, useRow, useRowEvenIfGone, useTaskOrChat } from "@/data/selectors";
 import { useMinute } from "@/hooks/tick";
 import { ago, exact } from "@/lib/time";
 import { nameOf } from "@/detail/data";
@@ -26,7 +26,7 @@ import type { Preference } from "@/types/plan";
 function Source({ decisionId }: { decisionId: string }) {
   const decision = useRow("decisions", decisionId);
   // An archived task still opens; a trashed one is not linked to.
-  const task = useRowEvenIfGone("tasks", decision?.task_id);
+  const task = useTaskOrChat(decision?.task_id);
   const link = useTaskLink({ key: task?.key ?? "" });
   if (!decision || !task || task.deleted_at) return null;
   return (

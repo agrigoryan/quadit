@@ -11,7 +11,7 @@ import { ago, exact, parseWhen, timeOfDay } from "@/lib/time";
 import type { Member, Task } from "@/types/core";
 import { isOpenRun, type Run, type WaitsFor } from "@/types/runs";
 import { useCan } from "@/data/access";
-import { useLookup, useRowEvenIfGone } from "@/data/selectors";
+import { useLookup, useTaskOrChat } from "@/data/selectors";
 import { count } from "@/lib/amounts";
 import type { AgentState } from "@/types/dashboard";
 import type { Claim } from "@/types/agents";
@@ -22,7 +22,7 @@ import { RunRow, StopRun } from "@/insights/agents/run-row";
 import { stateWord } from "@/insights/agents/run-words";
 import { useSettingsBase } from "@/settings/base";
 import { RemoveAgentDialog } from "@/settings/agents/remove-agent";
-import { useTaskLink } from "@/nav/task-link";
+import { useParentLink } from "@/nav/task-link";
 import { Avatar } from "@/ui/avatar";
 import { IconButton } from "@/ui/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/ui/menu";
@@ -33,12 +33,19 @@ const SHOWN = 4;
 const label = "text-xs font-medium text-ink-2";
 
 /** A task named in a sentence: its key and title, opening its panel. */
-function TaskRef({ task, text }: { task: Pick<Task, "key" | "title">; text?: string }) {
-  const link = useTaskLink(task);
+function TaskRef({ task, text }: { task: Pick<Task, "key" | "title" | "kind">; text?: string }) {
+  const link = useParentLink(task);
+  // A chat is named by its title: its key is no task's.
   return (
     <Link {...link} className="min-w-0 truncate underline-offset-2 hover:underline">
-      <span className="mr-1.5 text-xs text-ink-3 tnum">{task.key}</span>
-      {text ?? task.title}
+      {task.kind === "chat" ? (
+        t("chats.inChat", { title: task.title })
+      ) : (
+        <>
+          <span className="mr-1.5 text-xs text-ink-3 tnum">{task.key}</span>
+          {text ?? task.title}
+        </>
+      )}
     </Link>
   );
 }
@@ -57,7 +64,7 @@ function Doing({
 }) {
   const held = work.held.filter((task) => (task.lease_until ?? 0) > now);
   // The task an open run is on is named even if it has since been archived or trashed.
-  const runTask = useRowEvenIfGone("tasks", running?.task_id);
+  const runTask = useTaskOrChat(running?.task_id);
   const lines: React.ReactNode[] = [];
   if (running && runTask) {
     lines.push(
@@ -214,7 +221,7 @@ export function AgentCard({ member, state, work, runs, waitsFor, resourceNames, 
   const seen = parseWhen(state?.last_seen);
   const did = seen > 0 ? lastActionWords(state?.last_action) : "";
   // The run in hand has its Stop above, in what the agent works on, when that is shown.
-  const runTask = useRowEvenIfGone("tasks", running?.task_id);
+  const runTask = useTaskOrChat(running?.task_id);
   const stopAbove = !member.suspended_at && !!running && !!runTask;
   return (
     <article

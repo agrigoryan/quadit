@@ -8,13 +8,20 @@ import { FileText } from "lucide-react";
 import { useMemo, useState } from "react";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
-import { useLookupEvenIfGone, useMe, useRowEvenIfGone, useRows, useTaskByKeyEvenIfGone } from "@/data/selectors";
+import {
+  useChatByKeyEvenIfGone,
+  useLookupEvenIfGone,
+  useMe,
+  useRowEvenIfGone,
+  useRows,
+  useTaskByKeyEvenIfGone,
+} from "@/data/selectors";
 import { useFindTask } from "@/data/find-task";
 import { useRestLoaded } from "@/data/store";
 import type { Decision } from "@/types/core";
 import { PageIcon, docTitle } from "@/ui/page-name";
 import { answerOf, DECISION_REF, decisionsOf } from "@/docs/editor/decision-refs";
-import { openDecision, openDoc, openTask } from "@/docs/nav";
+import { openChat, openDecision, openDoc, openTask } from "@/docs/nav";
 import { MemberCard } from "@/tasks/member-card";
 import { DecisionMark } from "@/ui/icons";
 import { TaskMention } from "@/ui/task-mention";
@@ -128,8 +135,9 @@ const CHIPS = new Set(["taskChip", "decisionChip", "pageLink", "mention"]);
 /** A task, drawn as the task's mention is wherever text names one (ui/task-mention.tsx). */
 export function TaskChip({ taskKey, editable }: { taskKey: string; editable: boolean }) {
   // A trashed task opens too: its page says it is in the trash. A moved one opens under its new key.
-  const { task } = useFindTask(taskKey, useRestLoaded());
-  return <TaskMention taskKey={taskKey} control={chipLink(task && (() => openTask(task.key)), editable)} />;
+  const { task, chat } = useFindTask(taskKey, useRestLoaded());
+  const open = chat ? () => openChat(chat.key) : task && (() => openTask(task.key));
+  return <TaskMention taskKey={taskKey} control={chipLink(open, editable)} />;
 }
 
 /** How a decision stands, in the fewest words: "Open", "Picked: B: burst", "Approved". */
@@ -144,7 +152,10 @@ export function decisionStateText(decision: Decision): string {
 export function DecisionChip({ decisionRef, editable }: { decisionRef: string; editable: boolean }) {
   const m = DECISION_REF.exec(decisionRef.toUpperCase());
   // A trashed task is found, so its decision shows as gone.
-  const task = useTaskByKeyEvenIfGone(m?.[1]);
+  const taskHere = useTaskByKeyEvenIfGone(m?.[1]);
+  // A question asked in a chat: the chat's key.
+  const chat = useChatByKeyEvenIfGone(m?.[1]);
+  const task = taskHere ?? chat;
   const live = !!task && !task.deleted_at;
   const decisions = useRows("decisions");
   const meId = useMe()?.user_id;
@@ -160,7 +171,13 @@ export function DecisionChip({ decisionRef, editable }: { decisionRef: string; e
     <span
       className={cx("qd-chip qd-decision", !decision && "is-missing")}
       title={decision ? `${decisionRef.toUpperCase()} · ${decision.question}` : undefined}
-      {...chipLink(task && decision && (() => openDecision(task.key, decision.id)), editable)}
+      {...chipLink(
+        task &&
+          decision &&
+          (() =>
+            task.kind === "chat" ? openChat(task.key, `decision-${decision.id}`) : openDecision(task.key, decision.id)),
+        editable,
+      )}
     >
       <DecisionMark mine={mine} className="qd-chip-icon" />
       <span className="qd-task-key">{decision && task ? task.key : decisionRef.toUpperCase()}</span>

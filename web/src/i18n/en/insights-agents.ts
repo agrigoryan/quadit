@@ -85,6 +85,7 @@ export const agentsStrings = {
   "agents.run.summary": "Its last message",
   // The way from a run's line to its task, whose timeline shows what the run did.
   "agents.run.work": "What it did, on {key}",
+  "agents.run.chat": "What it did, in the chat {title}",
   "agents.run.for": "For",
   "agents.run.computer": "Computer",
   "agents.run.queued": "Queued",
