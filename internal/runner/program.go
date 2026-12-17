@@ -118,10 +118,13 @@ type (
 	// textSaid is the agent's words: a whole block of them.
 	textSaid struct{ Parent, Text string }
 	// toolBegun is a tool's call begun, ID the program's id of it: its
-	// effects may follow. toolEnded is its end, by the same id.
+	// effects may follow. toolEnded is its end, by the same id. Timed:
+	// the program tells its begin as it happens, so the time to its end
+	// is how long it took (Codex tells both at its end).
 	toolBegun struct {
 		ID, Parent string
 		Call       toolCall
+		Timed      bool
 	}
 	toolEnded struct {
 		ID     string
@@ -129,7 +132,10 @@ type (
 	}
 	// subagentBegun is a subagent the agent started, on Task (one line);
 	// subagentEnded its end, Result what it answered.
-	subagentBegun struct{ ID, Parent, Tool, Task string }
+	subagentBegun struct {
+		ID, Parent, Tool, Task string
+		Timed                  bool
+	}
 	subagentEnded struct {
 		ID     string
 		Failed bool

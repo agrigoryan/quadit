@@ -41,6 +41,11 @@ type fakeServer struct {
 	// refuseHard makes the next call of a kind refused outright with the
 	// status given (400, 404, 410…), as the real routes answer it.
 	refuseHard map[string]int
+	// refuseItem makes every write holding an item it says of refused
+	// (400), as the real routes refuse a write for one bad item; refused
+	// are the writes refused so.
+	refuseItem func(RunItem) bool
+	refused    [][]RunItem
 	// awayFor makes every call of a kind fail as if the server could not
 	// be reached, while set.
 	awayFor map[string]bool
@@ -541,6 +546,12 @@ func (f *fakeServer) Items(_ context.Context, run, claim string, w ItemsWrite) (
 			return ItemsTaken{}, answered(400, "", "an item's kind may not change")
 		}
 		subagents[it.Ordinal] = it.Kind == ItemSubagent
+	}
+	for _, it := range w.Items {
+		if f.refuseItem != nil && f.refuseItem(it) {
+			f.refused = append(f.refused, w.Items)
+			return ItemsTaken{}, answered(400, "", fmt.Sprintf("item %d is refused", it.Ordinal))
+		}
 	}
 	for _, it := range w.Items {
 		switch {

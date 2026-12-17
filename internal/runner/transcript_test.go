@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"strings"
@@ -146,7 +147,9 @@ func TestACostIsToldOnlyOfAProgramBilledByItsKey(t *testing.T) {
 	}
 }
 
-func TestToolsWhoseEndsAreForgottenAreHeldNoLongerThanTheServerTakesThem(t *testing.T) {
+// Tools past maxOpen running at once are forgotten here: they stay as
+// the server has them, running, until the run's end ends them failed.
+func TestToolsWhoseEndsAreForgottenEndFailedWithTheRun(t *testing.T) {
 	tr := newTestTranscript()
 	for i := range 3 * maxOpen {
 		tr.said([]programEvent{toolBegun{ID: fmt.Sprint(i), Call: toolCall{Tool: "Bash", Class: toolCommand, Command: "sleep"}}})
@@ -154,8 +157,18 @@ func TestToolsWhoseEndsAreForgottenAreHeldNoLongerThanTheServerTakesThem(t *test
 			tr.sent(w)
 		}
 	}
-	if len(tr.held) > maxOpen || len(tr.open) > maxOpen {
-		t.Fatalf("%d items held, %d open", len(tr.held), len(tr.open))
+	if len(tr.open) > maxOpen {
+		t.Fatalf("%d open", len(tr.open))
+	}
+	tr.endOpen()
+	items := transcriptOf(tr)
+	if len(items) != 3*maxOpen {
+		t.Fatalf("%d items ended, want %d", len(items), 3*maxOpen)
+	}
+	for _, it := range items {
+		if it.State != ItemFailed {
+			t.Fatalf("left %+v", it)
+		}
 	}
 }
 
@@ -166,8 +179,14 @@ func TestAUsageOutOfRangeIsNotTold(t *testing.T) {
 	if u := tr.usageNow(); *u != (Usage{CacheReadTokens: 7}) {
 		t.Fatalf("told %+v", u)
 	}
-	tr.said([]programEvent{usageSaid{Usage: Usage{CostUSD: -0.5}}})
-	if u := tr.usageNow(); u.CostUSD != 0 {
+	for _, u := range []Usage{{CostUSD: -0.5}, {CostUSD: 1 << 54}, {Turns: 1<<53 + 1}} {
+		tr.said([]programEvent{usageSaid{Usage: u}})
+		if u := tr.usageNow(); u.CostUSD != 0 || u.Turns != 0 {
+			t.Fatalf("told %+v", u)
+		}
+	}
+	tr.said([]programEvent{usageSaid{Usage: Usage{Model: "opus qd_secret\nx", Turns: 1 << 53}}})
+	if u := tr.usageNow(); u.Model != "opus [run token] x" || u.Turns != 1<<53 {
 		t.Fatalf("told %+v", u)
 	}
 }
@@ -178,5 +197,189 @@ func TestWhatStillRunsAtTheEndEndsFailed(t *testing.T) {
 	tr.endOpen()
 	if items := transcriptOf(tr); len(items) != 1 || items[0].State != ItemFailed || items[0].EndedAt == 0 {
 		t.Fatalf("the transcript %+v", items)
+	}
+}
+
+// send takes every write of tr to a server that refuses a write holding
+// any item refuse says of, a usage or a stage when badExtras; what it
+// took, by ordinal, and the writes it was asked.
+func send(tr *transcript, refuse func(RunItem) bool, badExtras bool) (map[int]RunItem, int) {
+	took, asked := map[int]RunItem{}, 0
+	for w, ok := tr.take(); ok; w, ok = tr.take() {
+		asked++
+		bad := badExtras && (w.Usage != nil || w.Stage != "")
+		for _, it := range w.Items {
+			bad = bad || refuse(it)
+		}
+		if bad {
+			tr.refused(w)
+			continue
+		}
+		for _, it := range w.Items {
+			took[it.Ordinal] = it
+		}
+		tr.sent(w)
+	}
+	return took, asked
+}
+
+// A write the server refuses loses only the item it refuses alone: the
+// others, and the usage and the stage, are sent; a notice says one was
+// not, and is said once.
+func TestARefusedWriteLosesOnlyTheItemRefusedAlone(t *testing.T) {
+	tr := newTestTranscript()
+	tr.setStage(StageWorking)
+	for i := range 250 {
+		tr.said([]programEvent{textSaid{Text: fmt.Sprint("words ", i)}})
+	}
+	tr.said([]programEvent{usageSaid{Usage: Usage{InputTokens: 5}}})
+	took, asked := send(tr, func(it RunItem) bool { return it.Body == "words 130" || it.Kind == ItemNotice }, false)
+	if len(took) != 249 || asked > 30 {
+		t.Fatalf("took %d items in %d writes", len(took), asked)
+	}
+	if tr.usageChanged || tr.stageChanged || tr.lost != 0 || len(tr.held) != 0 {
+		t.Fatalf("left: usage %v, stage %v, %d lost, %d held", tr.usageChanged, tr.stageChanged, tr.lost, len(tr.held))
+	}
+
+	// A refused usage and stage, sent apart, take no item with them.
+	tr = newTestTranscript()
+	tr.setStage(StageWorking)
+	tr.said([]programEvent{textSaid{Text: "a"}, textSaid{Text: "b"}, usageSaid{Usage: Usage{InputTokens: 5}}})
+	took, _ = send(tr, func(RunItem) bool { return false }, true)
+	if len(took) != 2 || tr.usageChanged || tr.stageChanged {
+		t.Fatalf("took %d items; usage %v, stage %v left", len(took), tr.usageChanged, tr.stageChanged)
+	}
+}
+
+// What is sent fits the server's bounds as it counts them: a NUL is
+// U+FFFD (three bytes) before the cut, a meta weighs at most 4 KiB as
+// JSON, its counts are in range, and a write weighs at most what the
+// server reads.
+func TestWhatIsSentFitsTheServersBounds(t *testing.T) {
+	tr := newTestTranscript()
+	huge := 1 << 60
+	tr.said([]programEvent{
+		textSaid{Text: strings.Repeat("a", maxTextBody-1) + "\x00"},
+		textSaid{Text: "bad \xff byte"},
+		toolBegun{ID: "e", Call: toolCall{Tool: "Edit", Class: toolEdit, Path: "/home/p/game/" + strings.Repeat("&<", maxMetaPath)}},
+		toolEnded{ID: "e", Result: toolResult{Diff: "+a\n", Exit: &huge}},
+		thought{MS: -5},
+	})
+	items := transcriptOf(tr)
+	if len(items[0].Body) > maxTextBody || !items[0].Meta.Cut || items[1].Body != "bad � byte" {
+		t.Fatalf("bodies %d bytes, %q", len(items[0].Body), items[1].Body)
+	}
+	raw, _ := json.Marshal(items[2].Meta)
+	if len(raw) > 4<<10 || items[2].Meta.Exit != nil || *items[2].Meta.Added != 1 {
+		t.Fatalf("meta of %d bytes: %+v", len(raw), items[2].Meta)
+	}
+	if items[3].Meta != nil {
+		t.Fatalf("thought %+v", items[3].Meta)
+	}
+
+	tr = newTestTranscript()
+	for range maxItemsWrite {
+		tr.said([]programEvent{textSaid{Text: strings.Repeat("<", maxTextBody)}})
+	}
+	w, _ := tr.take()
+	raw, _ = json.Marshal(w.ItemsWrite)
+	if len(raw) > 16<<20 || len(w.Items) == maxItemsWrite || len(w.Items) == 0 {
+		t.Fatalf("a write of %d items weighs %d bytes", len(w.Items), len(raw))
+	}
+}
+
+// The ordinals the server takes end: the last is a notice that says so,
+// and nothing is kept past it.
+func TestATranscriptPastTheLastOrdinalSaysSoAndKeepsNoMore(t *testing.T) {
+	now := time.UnixMilli(1_800_000_000_000)
+	tr := newTranscript(maxOrdinal-1, func(s string) string { return s }, func() time.Time { return now })
+	tr.said([]programEvent{textSaid{Text: "a"}, textSaid{Text: "b"}, toolBegun{ID: "c", Call: toolCall{Tool: "Bash"}}, subagentBegun{ID: "s"}, textSaid{Parent: "s", Text: "c"}})
+	items := transcriptOf(tr)
+	if len(items) != 2 || items[1].Ordinal != maxOrdinal || items[1].Kind != ItemNotice || len(tr.open) != 0 || len(tr.parents) != 0 {
+		t.Fatalf("items %+v; %d open, %d parents", items, len(tr.open), len(tr.parents))
+	}
+}
+
+// An id the program begins again ends the item it named, failed; a
+// subagent of no id leaves what comes after it at the top.
+func TestARepeatedIdEndsTheItemItNamedAndAnEmptyOneParentsNothing(t *testing.T) {
+	tr := newTestTranscript()
+	tr.said([]programEvent{
+		toolBegun{ID: "c", Call: toolCall{Tool: "Bash", Class: toolCommand, Command: "one"}},
+		toolBegun{ID: "c", Call: toolCall{Tool: "Bash", Class: toolCommand, Command: "two"}},
+		toolEnded{ID: "c", Result: toolResult{Output: "done"}},
+		subagentBegun{Task: "no id"},
+		textSaid{Text: "at the top"},
+	})
+	items := transcriptOf(tr)
+	if items[0].State != ItemFailed || items[1].State != ItemOK || items[1].Body != "done" || items[3].Parent != 0 {
+		t.Fatalf("items %+v", items)
+	}
+}
+
+// Letting go of what the server does not have counts it: an item sent
+// running whose end is let go of, and a subagent never sent, with what
+// happened inside it; a notice let go of is not counted.
+func TestWhatIsLetGoOfIsCountedWithWhatHappenedInsideIt(t *testing.T) {
+	tr := newTestTranscript()
+	tr.said([]programEvent{toolBegun{ID: "c", Call: toolCall{Tool: "Bash", Class: toolCommand, Command: "make"}}})
+	w, _ := tr.take()
+	tr.sent(w)
+	tr.said([]programEvent{
+		toolEnded{ID: "c", Result: toolResult{Output: "ok"}},
+		subagentBegun{ID: "s", Task: "look"},
+		textSaid{Parent: "s", Text: "inside"},
+		subagentEnded{ID: "s", Result: "found"},
+		noticed{Text: "a notice"},
+	})
+	for _, ordinal := range []int{1, 2, 4} {
+		tr.letGo(ordinal)
+	}
+	if tr.lost != 3 || len(tr.held) != 0 {
+		t.Fatalf("%d counted, %d held: %+v", tr.lost, len(tr.held), tr.held)
+	}
+
+	// The bound holds as items grow at their end.
+	tr = newTestTranscript()
+	for i := range 2 * maxHeld / maxTextBody {
+		tr.said([]programEvent{subagentBegun{ID: fmt.Sprint(i)}, subagentEnded{ID: fmt.Sprint(i), Result: strings.Repeat("x", maxTextBody)}})
+	}
+	if tr.heldBytes > maxHeld {
+		t.Fatalf("%d bytes held", tr.heldBytes)
+	}
+}
+
+// How long a tool took is told only when its begin was told as it
+// happened (Codex tells both at the end).
+func TestHowLongAToolTookIsToldOnlyWhenMeasured(t *testing.T) {
+	at := time.UnixMilli(1_800_000_000_000)
+	tr := newTranscript(1, func(s string) string { return s }, func() time.Time { return at })
+	tr.said([]programEvent{toolBegun{ID: "a", Call: toolCall{Tool: "Bash"}, Timed: true}, toolBegun{ID: "b", Call: toolCall{Tool: "shell"}}})
+	at = at.Add(3 * time.Second)
+	tr.said([]programEvent{toolEnded{ID: "a"}, toolEnded{ID: "b"}})
+	items := transcriptOf(tr)
+	if items[0].Meta == nil || items[0].Meta.MS != 3000 || items[1].Meta != nil {
+		t.Fatalf("items %+v %+v", items[0].Meta, items[1].Meta)
+	}
+}
+
+// An item's end changes no meta a write taken before still holds: the
+// sender may be encoding it.
+func TestAnItemsEndChangesNoMetaATakenWriteHolds(t *testing.T) {
+	tr := newTestTranscript()
+	tr.said([]programEvent{toolBegun{ID: "e", Call: toolCall{Tool: "Edit", Class: toolEdit, Path: "/home/p/game/a.go"}}})
+	w, _ := tr.take()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 200 {
+			_, _ = json.Marshal(w.ItemsWrite)
+		}
+	}()
+	exit := 1
+	tr.said([]programEvent{toolEnded{ID: "e", Result: toolResult{Diff: "+a\n-b\n", Exit: &exit}}})
+	<-done
+	if m := w.Items[0].Meta; m.Exit != nil || m.Added != nil {
+		t.Fatalf("the taken write's meta changed: %+v", m)
 	}
 }

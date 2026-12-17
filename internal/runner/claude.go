@@ -578,7 +578,7 @@ func (r *claudeReader) call(parent string, block claudeBlock) programEvent {
 	switch block.Name {
 	case "Agent", "Task":
 		r.keep(id, claudeCall{name: block.Name, subagent: true})
-		return subagentBegun{ID: id, Parent: parent, Tool: block.Name, Task: in.Description}
+		return subagentBegun{ID: id, Parent: parent, Tool: block.Name, Task: in.Description, Timed: true}
 	case "Bash":
 		c.Class, c.Command = toolCommand, in.Command
 	case "Edit", "MultiEdit", "Write":
@@ -599,7 +599,7 @@ func (r *claudeReader) call(parent string, block claudeBlock) programEvent {
 		call.input = block.Input
 	}
 	r.keep(id, call)
-	return toolBegun{ID: id, Parent: parent, Call: c}
+	return toolBegun{ID: id, Parent: parent, Call: c, Timed: true}
 }
 
 // keep keeps a call begun, by its id, until it ends.

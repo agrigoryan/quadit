@@ -6,6 +6,7 @@ package runner
 
 import (
 	"cmp"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"math"
@@ -26,6 +27,18 @@ const (
 	maxDiffBody   = 16 << 10 // an edit's diff: the start kept
 	maxMetaPath   = 1 << 10
 	maxItemsWrite = 100 // items in one write
+	// maxMeta is the most an item's meta may weigh as JSON: the server
+	// takes 4 KiB, after it blanked the tokens of its path.
+	maxMeta = 3 << 10
+	// maxWriteBytes is the most a write may weigh as JSON: the server
+	// reads a body of 16 MiB at most.
+	maxWriteBytes = 15 << 20
+	// maxOrdinal is the highest ordinal the server takes. The last is
+	// kept for the notice that the transcript is full.
+	maxOrdinal = 10_000_000
+	// maxCount is the most a count the server takes may be (tokens,
+	// lines, milliseconds, a cost): 2^53, read exactly as a float.
+	maxCount = 1 << 53
 	// maxHeld is the most bytes of items not yet sent that are kept: past
 	// it the oldest that ended are let go of, and a notice says how many.
 	maxHeld = 16 << 20
@@ -48,11 +61,16 @@ type transcript struct {
 	// open are the items of the tool calls and subagents still running,
 	// by the program's id of them; parents the subagents' items by the
 	// program's id of their call, which what they do names.
-	open         map[string]openItem
-	parents      map[string]int
-	held         map[int]*heldItem // what the server does not have as it is, and what still runs
-	heldBytes    int
-	lost         int // items let go of before they were sent, not said yet
+	open      map[string]openItem
+	parents   map[string]int
+	held      map[int]*heldItem // what the server does not have as it is, and what still runs
+	heldBytes int
+	lost      int  // items let go of before they were sent as they are, not said yet
+	full      bool // the ordinals are spent: the notice said so, nothing more is kept
+	// writeMost is the most items the next write holds: fewer while a
+	// write the server refused is cut in halves to find the item it
+	// refuses, with the usage and the stage sent apart.
+	writeMost    int
 	usage        *Usage
 	usageChanged bool
 	stage        string
@@ -66,6 +84,7 @@ type transcript struct {
 type openItem struct {
 	ordinal int
 	class   toolClass
+	timed   bool // its begin and its end were told apart in time: its ms is how long it took
 }
 
 // heldItem is an item as it is now, and whether the server has it so.
@@ -76,10 +95,20 @@ type heldItem struct {
 	open    bool // its end is awaited: held until it ended and was sent
 }
 
+// gone counts an item let go of that the server does not have as
+// they are: never sent, or sent before their end. A notice is not
+// counted: one refused makes no other.
+func (h *heldItem) gone() int {
+	if h.sent == h.version || h.item.Kind == ItemNotice {
+		return 0
+	}
+	return 1
+}
+
 // newTranscript is the transcript of a run that goes on from ordinal
 // next (an earlier claim of it wrote those before).
 func newTranscript(next int, mask func(string) string, now func() time.Time) *transcript {
-	return &transcript{mask: mask, now: now, next: max(next, 1), open: map[string]openItem{}, parents: map[string]int{}, held: map[int]*heldItem{}}
+	return &transcript{mask: mask, now: now, next: max(next, 1), writeMost: maxItemsWrite, open: map[string]openItem{}, parents: map[string]int{}, held: map[int]*heldItem{}}
 }
 
 // workIn says the folder the program works in, which the paths of its
@@ -124,7 +153,7 @@ func (t *transcript) said(events []programEvent) {
 	for _, ev := range events {
 		switch ev := ev.(type) {
 		case textSaid:
-			text, cut := cutHead(t.mask(ev.Text), maxTextBody)
+			text, cut := cutHead(t.text(ev.Text), maxTextBody)
 			if strings.TrimSpace(text) == "" {
 				continue
 			}
@@ -139,7 +168,7 @@ func (t *transcript) said(events []programEvent) {
 					item.Meta = &Meta{Path: path}
 				}
 			}
-			t.opened(ev.ID, openItem{t.add(item), ev.Call.Class})
+			t.opened(ev.ID, openItem{ordinal: t.add(item), class: ev.Call.Class, timed: ev.Timed})
 		case toolEnded:
 			t.ended(ev.ID, now, func(item *RunItem, class toolClass) {
 				t.toolResult(item, class, ev.Result)
@@ -149,14 +178,17 @@ func (t *transcript) said(events []programEvent) {
 			})
 		case subagentBegun:
 			ordinal := t.add(RunItem{Kind: ItemSubagent, Parent: t.parents[ev.Parent], State: ItemRunning, Tool: t.title(ev.Tool), Title: cmp.Or(t.title(ev.Task), "Subagent"), StartedAt: now.UnixMilli()})
-			t.opened(ev.ID, openItem{ordinal: ordinal})
+			t.opened(ev.ID, openItem{ordinal: ordinal, timed: ev.Timed})
+			if ev.ID == "" || ordinal == 0 {
+				continue // what it does, named by no id, goes at the top
+			}
 			if len(t.parents) >= maxOpen {
 				clear(t.parents) // their children, if any come, go at the top
 			}
 			t.parents[ev.ID] = ordinal
 		case subagentEnded:
 			t.ended(ev.ID, now, func(item *RunItem, _ toolClass) {
-				body, cut := cutHead(t.mask(ev.Result), maxTextBody)
+				body, cut := cutHead(t.text(ev.Result), maxTextBody)
 				item.Body = body
 				item.Meta = mergeMeta(item.Meta, cutMeta(cut))
 				if ev.Failed {
@@ -177,6 +209,7 @@ func (t *transcript) said(events []programEvent) {
 			t.noticeLocked(words, &Meta{Before: ev.Before, After: ev.After})
 		case usageSaid:
 			u := saneUsage(ev.Usage)
+			u.Model = t.title(u.Model)
 			if !t.billedByKey {
 				u.CostUSD = 0
 			}
@@ -194,7 +227,7 @@ func (t *transcript) said(events []programEvent) {
 			}
 			t.noticeLocked(words, nil)
 		case noticed:
-			t.noticeLocked(t.mask(ev.Text), nil)
+			t.noticeLocked(t.text(ev.Text), nil)
 		}
 	}
 }
@@ -212,24 +245,29 @@ func (t *transcript) endOpen() {
 		}
 	}
 	clear(t.open)
+	t.letGoOver()
 }
 
-// opened keeps a running item by the program's id of it.
+// opened keeps a running item by the program's id of it. An id already
+// running ends the item it named, failed: its end, if one comes, is the
+// new one's. Past maxOpen the running items are forgotten: they stay
+// running until the run's end (endOpen), and may be let go of first,
+// counted.
 func (t *transcript) opened(id string, item openItem) {
-	if id == "" {
+	if id == "" || item.ordinal == 0 {
 		return
+	}
+	if _, ok := t.open[id]; ok {
+		t.ended(id, t.now(), func(item *RunItem, _ toolClass) { item.State = ItemFailed })
 	}
 	if len(t.open) >= maxOpen {
 		for _, forgotten := range t.open {
 			if h := t.held[forgotten.ordinal]; h != nil {
 				h.open = false
-				if h.sent == h.version { // the server has it as it is: nothing more to send
-					delete(t.held, forgotten.ordinal)
-					t.heldBytes -= itemBytes(h.item)
-				}
 			}
 		}
-		clear(t.open) // what ran is left running on the server: its end is not known here
+		clear(t.open)
+		t.letGoOver()
 	}
 	t.open[id] = item
 	if h := t.held[item.ordinal]; h != nil {
@@ -253,26 +291,43 @@ func (t *transcript) ended(id string, now time.Time, change func(item *RunItem, 
 		h.item.State = ItemOK
 	}
 	h.item.EndedAt = now.UnixMilli()
-	if ms := h.item.EndedAt - h.item.StartedAt; ms > 0 {
+	if ms := h.item.EndedAt - h.item.StartedAt; ms > 0 && open.timed {
 		h.item.Meta = mergeMeta(h.item.Meta, &Meta{MS: ms})
 	}
+	h.item.Meta = fitMeta(h.item.Meta)
 	h.version++
 	t.heldBytes += itemBytes(h.item)
+	t.letGoOver()
 }
 
-// add holds a new item, given the next ordinal, and gives that ordinal.
+// add holds a new item, given the next ordinal, and gives that ordinal;
+// 0 once the ordinals are spent, the last given to a notice that says
+// so.
 func (t *transcript) add(item RunItem) int {
+	if t.full {
+		return 0
+	}
+	if t.next >= maxOrdinal {
+		t.full = true
+		now := t.now().UnixMilli()
+		item = RunItem{Kind: ItemNotice, State: ItemOK, Title: "This run made more items than are kept: the rest is not shown", StartedAt: now, EndedAt: now}
+	}
 	item.Ordinal = t.next
+	item.Meta = fitMeta(item.Meta)
 	t.next++
 	t.held[item.Ordinal] = &heldItem{item: item, version: 1}
 	t.heldBytes += itemBytes(item)
 	t.letGoOver()
+	if t.full {
+		return 0
+	}
 	return item.Ordinal
 }
 
-// letGoOver lets go of the oldest items that ended and are not sent while
-// more than maxHeld bytes are held: a server away a long while gets the
-// newest.
+// letGoOver lets go of the oldest items that ended while more than
+// maxHeld bytes are held: a server away a long while gets the newest.
+// What the server does not have of them is counted, said in a notice; a
+// subagent the server never had takes what happened inside it along.
 func (t *transcript) letGoOver() {
 	if t.heldBytes <= maxHeld {
 		return
@@ -281,14 +336,36 @@ func (t *transcript) letGoOver() {
 		if t.heldBytes <= maxHeld {
 			return
 		}
-		h := t.held[ordinal]
-		if h.open {
-			continue
+		if h := t.held[ordinal]; h != nil && !h.open {
+			t.letGo(ordinal)
 		}
-		delete(t.held, ordinal)
-		t.heldBytes -= itemBytes(h.item)
-		if h.sent == 0 {
-			t.lost++
+	}
+}
+
+// letGo lets go of a held item, counted when the server does not have it
+// as it is; a subagent the server never had, with the items held inside
+// it, which the server would refuse without it.
+func (t *transcript) letGo(ordinal int) {
+	h := t.held[ordinal]
+	delete(t.held, ordinal)
+	t.heldBytes -= itemBytes(h.item)
+	t.lost += h.gone()
+	if h.item.Kind != ItemSubagent || h.sent > 0 {
+		return
+	}
+	for id, parent := range t.parents {
+		if parent == ordinal {
+			delete(t.parents, id) // what comes of it later goes at the top
+		}
+	}
+	for child, c := range t.held {
+		if c.item.Parent == ordinal {
+			for id, o := range t.open {
+				if o.ordinal == child {
+					delete(t.open, id)
+				}
+			}
+			t.letGo(child)
 		}
 	}
 }
@@ -297,9 +374,10 @@ func (t *transcript) letGoOver() {
 // calls for: an edit's diff; nothing of a read; a search's count in its
 // title; of anything else, a command's above all, its output's end.
 func (t *transcript) toolResult(item *RunItem, class toolClass, res toolResult) {
-	meta := item.Meta
-	if meta == nil {
-		meta = &Meta{}
+	// A copy: a write taken to send may still hold the meta it had.
+	meta := &Meta{}
+	if item.Meta != nil {
+		*meta = *item.Meta
 	}
 	if res.Exit != nil {
 		exit := *res.Exit
@@ -309,14 +387,14 @@ func (t *transcript) toolResult(item *RunItem, class toolClass, res toolResult) 
 	case class == toolEdit && res.Diff != "":
 		added, removed := diffLines(res.Diff)
 		meta.Added, meta.Removed = &added, &removed
-		item.Body, meta.Cut = cutHead(t.mask(res.Diff), maxDiffBody)
+		item.Body, meta.Cut = cutHead(t.text(res.Diff), maxDiffBody)
 	case class == toolRead || class == toolEdit:
 	case class == toolSearch:
 		if res.Found > 0 {
 			item.Title = oneLine(fmt.Sprintf("%s (%d found)", item.Title, res.Found), maxTitle)
 		}
 	case res.Output != "":
-		item.Body, meta.Cut = cutTail(t.mask(res.Output), maxOutputBody)
+		item.Body, meta.Cut = cutTail(t.text(res.Output), maxOutputBody)
 	}
 	if *meta != (Meta{}) {
 		item.Meta = meta
@@ -338,7 +416,23 @@ func (t *transcript) toolTitle(c toolCall) string {
 }
 
 // title is a text masked and made a title.
-func (t *transcript) title(s string) string { return oneLine(t.mask(s), maxTitle) }
+func (t *transcript) title(s string) string { return oneLine(t.text(s), maxTitle) }
+
+// text is a program's text as it is sent: the run's secrets masked, and
+// a NUL or a byte that is no character made U+FFFD, as the server makes
+// them, before anything is cut to the server's bounds.
+func (t *transcript) text(s string) string { return validText(t.mask(s)) }
+
+// validText is s with each NUL and each byte that is no character made
+// U+FFFD (strings.Map does the latter), as JSON and the server make them.
+func validText(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == 0 {
+			return utf8.RuneError
+		}
+		return r
+	}, s)
+}
 
 // path is a file's path as an item names it: in the folder, relative to
 // it; outside, by its name alone (the rest of a person's paths is theirs).
@@ -350,7 +444,7 @@ func (t *transcript) path(path string) string {
 	if !ok {
 		rel = filepath.Base(filepath.FromSlash(path))
 	}
-	s, _ := cutHead(t.mask(rel), maxMetaPath)
+	s, _ := cutHead(t.text(rel), maxMetaPath)
 	return s
 }
 
@@ -380,28 +474,19 @@ type itemsWrite struct {
 }
 
 // take is the next write to send: the items the server does not have as
-// they are, oldest first, at most maxItemsWrite, with the usage and the
-// stage when they changed (a notice first when items were let go of).
-// False when there is nothing to send.
+// they are, oldest first, at most writeMost and maxWriteBytes as JSON,
+// with the usage and the stage when they changed (a notice first when
+// items were let go of). While a refused write is cut in halves, the
+// usage and the stage go in a write of their own. False when there is
+// nothing to send.
 func (t *transcript) take() (itemsWrite, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.lost > 0 {
-		t.noticeLocked(fmt.Sprintf("%d items of this run could not be sent", t.lost), nil)
-		t.lost = 0
+	if lost := t.lost; lost > 0 {
+		t.lost = 0 // first: the notice may let go of more, said next
+		t.noticeLocked(fmt.Sprintf("%d items of this run could not be sent", lost), nil)
 	}
 	w := itemsWrite{ItemsWrite: ItemsWrite{Items: []RunItem{}}, versions: map[int]int{}}
-	for _, ordinal := range slices.Sorted(maps.Keys(t.held)) {
-		h := t.held[ordinal]
-		if h.sent == h.version {
-			continue
-		}
-		if len(w.Items) == maxItemsWrite {
-			break
-		}
-		w.Items = append(w.Items, h.item)
-		w.versions[ordinal] = h.version
-	}
 	if t.usageChanged {
 		u := *t.usage
 		w.Usage = &u
@@ -409,7 +494,38 @@ func (t *transcript) take() (itemsWrite, bool) {
 	if t.stageChanged {
 		w.Stage = t.stage
 	}
+	if t.writeMost < maxItemsWrite && (w.Usage != nil || w.Stage != "") {
+		return w, true
+	}
+	size := 0
+	for _, ordinal := range slices.Sorted(maps.Keys(t.held)) {
+		h := t.held[ordinal]
+		if h.sent == h.version {
+			continue
+		}
+		if len(w.Items) == t.writeMost {
+			break
+		}
+		item := h.item
+		if item.Meta != nil {
+			m := *item.Meta
+			item.Meta = &m
+		}
+		n := encodedSize(item)
+		if len(w.Items) > 0 && size+n > maxWriteBytes {
+			break
+		}
+		size += n
+		w.Items = append(w.Items, item)
+		w.versions[ordinal] = h.version
+	}
 	return w, len(w.Items) > 0 || w.Usage != nil || w.Stage != ""
+}
+
+// encodedSize is what an item weighs as JSON, with a comma.
+func encodedSize(item RunItem) int {
+	raw, _ := json.Marshal(item) // nothing in an item fails to encode
+	return len(raw) + 1
 }
 
 // sent marks a write taken by the server: what it held of each item, its
@@ -421,17 +537,33 @@ func (t *transcript) sent(w itemsWrite) {
 	t.done(w)
 }
 
-// refused marks a write the server refused as it is: its items that
-// ended are let go of, and a notice says how many in the next write; one
-// still running is sent again when it changes.
+// refused takes a write the server refused as it is. Nothing of it is
+// the server's: a write of more than one thing is cut in halves, the
+// usage and the stage apart, until the one thing refused alone is found;
+// that is let go of (an item counted, in a notice of the next write).
 func (t *transcript) refused(w itemsWrite) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.done(w)
-	for ordinal := range w.versions {
-		if t.held[ordinal] == nil {
-			t.lost++
+	switch {
+	case len(w.Items) == 0:
+		if w.Usage != nil && t.usage != nil && *w.Usage == *t.usage {
+			t.usageChanged = false
 		}
+		if w.Stage != "" && w.Stage == t.stage {
+			t.stageChanged = false
+		}
+	case len(w.Items) == 1 && w.Usage == nil && w.Stage == "":
+		ordinal := w.Items[0].Ordinal
+		if h := t.held[ordinal]; h != nil && h.version == w.versions[ordinal] {
+			if h.open {
+				h.sent = h.version // held as it is until its end, sent then
+			} else {
+				t.letGo(ordinal)
+			}
+		}
+		t.writeMost = maxItemsWrite
+	default:
+		t.writeMost = max(1, len(w.Items)/2)
 	}
 }
 
@@ -463,18 +595,56 @@ func saneUsage(u Usage) Usage {
 			*n = 0
 		}
 	}
-	if u.Turns < 0 {
+	if u.Turns < 0 || u.Turns > maxCount {
 		u.Turns = 0
 	}
-	if u.CostUSD < 0 || math.IsNaN(u.CostUSD) || math.IsInf(u.CostUSD, 0) {
+	if u.CostUSD < 0 || math.IsNaN(u.CostUSD) || math.IsInf(u.CostUSD, 0) || u.CostUSD > maxCount {
 		u.CostUSD = 0
 	}
 	return u
 }
 
+// fitMeta is a copy of m as the server takes it: a count past its range
+// left out, an exit status that does not fit 32 bits left out, its path
+// cut until it weighs at most maxMeta as JSON; nil when it tells nothing.
+func fitMeta(m *Meta) *Meta {
+	if m == nil {
+		return nil
+	}
+	c := *m
+	for _, n := range []**int{&c.Added, &c.Removed} {
+		if *n != nil && (**n < 0 || int64(**n) > maxCount) {
+			*n = nil
+		}
+	}
+	for _, n := range []*int64{&c.MS, &c.Before, &c.After} {
+		if *n < 0 || *n > maxCount {
+			*n = 0
+		}
+	}
+	if c.Exit != nil && (*c.Exit < math.MinInt32 || *c.Exit > math.MaxInt32) {
+		c.Exit = nil
+	}
+	for c.Path != "" {
+		raw, _ := json.Marshal(c) // nothing in a meta fails to encode
+		if len(raw) <= maxMeta {
+			break
+		}
+		c.Path, _ = cutHead(c.Path, len(c.Path)/2)
+	}
+	if c == (Meta{}) {
+		return nil
+	}
+	return &c
+}
+
 // itemBytes is about what an item weighs in memory.
 func itemBytes(item RunItem) int {
-	return len(item.Title) + len(item.Body) + len(item.Tool) + 128
+	n := len(item.Title) + len(item.Body) + len(item.Tool) + 128
+	if item.Meta != nil {
+		n += len(item.Meta.Path) + 64
+	}
+	return n
 }
 
 // cutHead is s cut to its first most bytes, between two characters, and
@@ -483,7 +653,7 @@ func cutHead(s string, most int) (string, bool) {
 	if len(s) <= most {
 		return s, false
 	}
-	return cutText(s, most), true
+	return strings.Clone(cutText(s, most)), true // the whole is not kept by its part
 }
 
 func cutTail(s string, most int) (string, bool) {
@@ -494,7 +664,7 @@ func cutTail(s string, most int) (string, bool) {
 	for start < len(s) && !utf8.RuneStart(s[start]) {
 		start++
 	}
-	return s[start:], true
+	return strings.Clone(s[start:]), true
 }
 
 func cutMeta(cut bool) *Meta {

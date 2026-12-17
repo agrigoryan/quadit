@@ -201,13 +201,17 @@ func (r *run) sendAccept(ctx context.Context) (bool, error) {
 }
 
 // sendItems sends what the server does not have of the transcript: one
-// write, or, when last, all of them. A write refused as it is is let go
-// of, and a notice says how many items it held. Its answer's stop or
+// write, or, when last, all of them. A write refused as it is is cut in
+// halves until the item refused alone is found, which is let go of, and
+// a notice says so. Its answer's stop or
 // force stop is heard as the watch hears it. It gives an error only when
 // the server could not be reached (what was not taken is sent again) or
 // no longer takes the run.
 func (r *run) sendItems(ctx context.Context, last bool) error {
 	for {
+		if err := ctx.Err(); err != nil {
+			return err // the last writes' time is over
+		}
 		w, ok := r.transcript.take()
 		if !ok {
 			return nil

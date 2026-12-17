@@ -206,7 +206,9 @@ func lostNotice(items []RunItem) (RunItem, int) {
 	return RunItem{}, -1
 }
 
-func TestItemsRefusedAreSaidInTheNextWrite(t *testing.T) {
+// An item the server refuses is let go of alone: its neighbours in the
+// write are sent, and a notice says one was not.
+func TestAnItemRefusedIsSaidAndItsNeighboursAreSent(t *testing.T) {
 	steps := []fakeagent.Step{{Out: `{"type":"system","subtype":"init","session_id":"{session}"}`}}
 	for i := range 3 {
 		steps = append(steps, fakeagent.Step{Out: fmt.Sprintf(`{"type":"assistant","message":{"content":[{"type":"text","text":"Saying %d."}]}}`, i)})
@@ -216,17 +218,14 @@ func TestItemsRefusedAreSaidInTheNextWrite(t *testing.T) {
 		fakeagent.Step{Out: `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t9","content":"ok"}]}}`},
 		fakeagent.Step{Out: `{"type":"result","subtype":"success","is_error":false,"result":"ok"}`})
 	w := newWorld(t, "claude", steps)
-	w.times.items = time.Hour // a write when the program takes the task on, then at the end
-	w.srv.set(func(f *fakeServer) { f.refuseHard["items"] = 400 })
+	w.srv.set(func(f *fakeServer) { f.refuseItem = func(it RunItem) bool { return it.Body == "Saying 1." } })
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
 	w.srv.waitEnd(t, run)
 	items := w.srv.transcript(run)
-	// The first write was refused: a notice says how many items it held,
-	// and the rest follow.
-	texts := slices.DeleteFunc(slices.Clone(items), func(it RunItem) bool { return it.Kind != ItemText })
+	texts := itemsSaid(slices.DeleteFunc(slices.Clone(items), func(it RunItem) bool { return it.Kind != ItemText }))
 	_, lost := lostNotice(items)
-	if lost < 1 || len(texts)+lost != 3 || !slices.ContainsFunc(items, func(it RunItem) bool { return it.Title == "make last" && it.State == ItemOK }) {
+	if lost != 1 || !slices.Equal(texts, []string{"text ok Saying 0.", "text ok Saying 2."}) || !slices.ContainsFunc(items, func(it RunItem) bool { return it.Title == "make last" && it.State == ItemOK }) {
 		t.Fatalf("the transcript %q", itemsSaid(items))
 	}
 }
@@ -368,17 +367,31 @@ func TestAnAcceptNotWrittenDownIsNotSent(t *testing.T) {
 	w.srv.waitFor(t, "the accept", func(f *fakeServer) bool { return f.runs[run].accepted != nil })
 }
 
+// Items refused in the last writes, at the run's end, are said too: the
+// server refuses the writes that hold them, and the notice comes after.
 func TestTheLastItemsRefusedAreSaidToo(t *testing.T) {
 	text := `{"type":"assistant","message":{"content":[{"type":"text","text":"Done."}]}}`
 	w := newWorld(t, "claude", []fakeagent.Step{working[0], {SleepMS: 200}, {Out: text}, {Out: text}, {Out: `{"type":"result","subtype":"success","is_error":false,"result":"ok"}`}})
-	w.times.items = time.Hour // all go at the end
-	w.srv.set(func(f *fakeServer) { f.refuseHard["items"] = 400 })
+	w.times.items = time.Hour
+	w.srv.set(func(f *fakeServer) { f.refuseItem = func(it RunItem) bool { return it.Body == "Done." } })
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
 	w.srv.waitEnd(t, run)
 	items := w.srv.transcript(run)
-	if _, lost := lostNotice(items); lost < 1 {
-		t.Fatalf("the transcript %+v", items)
+	var refused []string
+	w.srv.set(func(f *fakeServer) {
+		for _, write := range f.refused {
+			refused = append(refused, itemsSaid(write)...)
+		}
+	})
+	lost, last := 0, 0
+	for _, it := range items {
+		if _, n := lostNotice([]RunItem{it}); n > 0 {
+			lost, last = lost+n, it.Ordinal
+		}
+	}
+	if lost != 2 || !slices.Contains(refused, "text ok Done.") || slices.ContainsFunc(items, func(it RunItem) bool { return it.Body == "Done." || it.Ordinal > last }) {
+		t.Fatalf("the transcript %+v, refused %q", items, refused)
 	}
 }
 
