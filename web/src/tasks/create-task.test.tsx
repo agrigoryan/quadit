@@ -629,6 +629,26 @@ describe("CreateTaskDialog, for an agent", () => {
     expect(screen.getByLabelText("Task title")).toBeInTheDocument();
   });
 
+  it("keeps the prompt, its agent and the project picked as the dialog changes between its modes", async () => {
+    fakeAgent();
+    mergeRows("members", [{ user_id: "a2", handle: "bo", name: "Bo", kind: "agent", program: "codex" } as Member]);
+    mergeRows("projects", [{ id: "p2", key: "OPS", name: "Operations", rank: "b" } as Project]);
+    open();
+    fireEvent.click(screen.getByRole("button", { name: /Game/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /Operations/ }));
+    fireEvent.click(screen.getByRole("button", { name: "For an agent" }));
+    expect(screen.getByRole("button", { name: /Operations/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /For @ada/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /Bo/ }));
+    fireEvent.change(await screen.findByRole("textbox", { name: "New task for @bo" }), {
+      target: { value: "Fix the login page" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "New task" }));
+    expect(screen.getByRole("button", { name: /Operations/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "For an agent" }));
+    expect(screen.getByRole("textbox", { name: "New task for @bo" })).toHaveValue("Fix the login page");
+  });
+
   it("says there is no agent to make it for", () => {
     open();
     fireEvent.click(screen.getByRole("button", { name: "For an agent" }));

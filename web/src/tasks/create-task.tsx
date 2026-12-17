@@ -26,7 +26,7 @@ import { CreateFields } from "@/tasks/create-fields";
 import type { TaskFields } from "@/tasks/properties/property";
 import type { NewTaskDraft } from "@/tasks/draft";
 import { MultiCreateDialog } from "@/tasks/multi-create";
-import { PromptTaskBox, useAgentsFor } from "@/tasks/prompt-task";
+import { type PromptDraft, PromptTaskBox, useAgentsFor } from "@/tasks/prompt-task";
 import { ProjectSelect } from "@/tasks/project-select";
 import { presetOf } from "@/tasks/template-preset";
 import { useTaskFields } from "@/tasks/use-task-fields";
@@ -40,23 +40,61 @@ import { Radio, RadioGroup } from "@/ui/radio-group";
 
 const NO_LINK = { url: "", title: "" };
 
-/** The "new task" dialog (C), for one task or, on request, for several at once or for an agent from a prompt. */
+/**
+ * The "new task" dialog (C), for one task or, on request, for several at
+ * once or for an agent from a prompt. The project picked, and what is
+ * written in the prompt and for whom, are the dialog's: they stay as its
+ * mode changes.
+ */
 export function CreateTaskDialog({ draft }: { draft: NewTaskDraft }) {
   const [mode, setMode] = useState<"one" | "many" | "prompt">(draft.many ? "many" : "one");
-  if (mode === "many") return <MultiCreateDialog draft={draft} onSingle={() => setMode("one")} />;
-  if (mode === "prompt") return <PromptDialog draft={draft} onSingle={() => setMode("one")} />;
-  return <SingleDialog draft={draft} onMany={() => setMode("many")} onPrompt={() => setMode("prompt")} />;
+  const [projectId, setProjectId] = useState(draft.projectId);
+  const [prompt, setPrompt] = useState<PromptDraft>({ text: "", agentId: null });
+  const held = { ...draft, projectId };
+  if (mode === "many") return <MultiCreateDialog draft={held} onSingle={() => setMode("one")} />;
+  if (mode === "prompt")
+    return (
+      <PromptDialog
+        draft={held}
+        onProject={setProjectId}
+        prompt={prompt}
+        onPrompt={setPrompt}
+        onSingle={() => setMode("one")}
+      />
+    );
+  return (
+    <SingleDialog
+      draft={held}
+      onProject={setProjectId}
+      onMany={() => setMode("many")}
+      onPrompt={() => setMode("prompt")}
+    />
+  );
+}
+
+interface PromptDialogProps {
+  draft: NewTaskDraft;
+  onProject: (id: string) => void;
+  prompt: PromptDraft;
+  onPrompt: (prompt: PromptDraft) => void;
+  onSingle: () => void;
 }
 
 /** A task for an agent from a prompt, in the project picked. */
-function PromptDialog({ draft, onSingle }: { draft: NewTaskDraft; onSingle: () => void }) {
+function PromptDialog({ draft, onProject, prompt, onPrompt, onSingle }: PromptDialogProps) {
   const { projectId, project, changeProject } = useTaskFields(draft);
   const agents = useAgentsFor(project?.id);
   return (
     <Dialog open onOpenChange={(open) => !open && ui.closeNewTask()} title={t("prompt.title")} hideTitle size="md">
       <div className="flex flex-col gap-2.5">
         <div className="flex items-center gap-2">
-          <ProjectSelect value={projectId} onPick={changeProject} />
+          <ProjectSelect
+            value={projectId}
+            onPick={(id) => {
+              changeProject(id);
+              onProject(id);
+            }}
+          />
           <span className="text-xs text-ink-3 max-sm:hidden">{t("prompt.title")}</span>
           <Button variant="ghost" size="sm" className="ml-auto" onClick={onSingle}>
             {t("create.title")}
@@ -65,7 +103,7 @@ function PromptDialog({ draft, onSingle }: { draft: NewTaskDraft; onSingle: () =
         {agents.length === 0 ? (
           <p className="text-sm text-ink-2">{t("prompt.noAgents")}</p>
         ) : (
-          <PromptTaskBox project={project} autoFocus onMade={ui.closeNewTask} />
+          <PromptTaskBox project={project} autoFocus onMade={ui.closeNewTask} draft={prompt} onDraft={onPrompt} />
         )}
       </div>
     </Dialog>
@@ -73,7 +111,17 @@ function PromptDialog({ draft, onSingle }: { draft: NewTaskDraft; onSingle: () =
 }
 
 /** One task. Cmd/Ctrl-Enter creates; "Create more" keeps it open for the next one. */
-function SingleDialog({ draft, onMany, onPrompt }: { draft: NewTaskDraft; onMany: () => void; onPrompt: () => void }) {
+function SingleDialog({
+  draft,
+  onProject,
+  onMany,
+  onPrompt,
+}: {
+  draft: NewTaskDraft;
+  onProject: (id: string) => void;
+  onMany: () => void;
+  onPrompt: () => void;
+}) {
   const nav = useTaskNav();
   // Opened by someone who may change nothing, the dialog offers nothing to create.
   const readOnly = !useCan().write;
@@ -232,6 +280,7 @@ function SingleDialog({ draft, onMany, onPrompt }: { draft: NewTaskDraft; onMany
             value={projectId}
             onPick={(id) => {
               changeProject(id);
+              onProject(id);
               setError("");
             }}
           />

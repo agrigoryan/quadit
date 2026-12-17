@@ -7,7 +7,7 @@
 // `message`), and opens it. On a project's page, and in the "new task"
 // dialog, which also picks the project.
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Bot, ChevronDown } from "lucide-react";
 import { mayBeGivenWork, useCan } from "@/data/access";
 import { errorMessage } from "@/data/api";
@@ -35,6 +35,8 @@ const TITLE_MOST = 80;
 /**
  * A task's title from a prompt: its first line with words, cut at a word to
  * 80 characters (a first word longer than that is cut where it reaches 80).
+ * Characters as a reader counts them (an emoji or an accented letter is
+ * one), and a word ends at any space, a no-break or an ideographic one too.
  */
 export function titleFromPrompt(text: string): string {
   const line =
@@ -42,18 +44,21 @@ export function titleFromPrompt(text: string): string {
       .split(/\r?\n/)
       .find((l) => l.trim() !== "")
       ?.trim() ?? "";
-  // Characters as a reader counts them: an emoji or an accented letter is one.
-  const chars = Array.from(new Intl.Segmenter().segment(line), (part) => part.segment);
+  // Read no further than one past the most: a long first line is not counted whole.
+  const chars: string[] = [];
+  for (const part of new Intl.Segmenter().segment(line)) {
+    chars.push(part.segment);
+    if (chars.length > TITLE_MOST) break;
+  }
   if (chars.length <= TITLE_MOST) return line;
-  const head = chars.slice(0, TITLE_MOST + 1).join("");
-  const space = head.lastIndexOf(" ");
-  return (space > 0 ? head.slice(0, space) : chars.slice(0, TITLE_MOST).join("")).trimEnd();
+  const space = chars.findLastIndex((c) => /^\s+$/u.test(c));
+  return (space > 0 ? chars.slice(0, space) : chars.slice(0, TITLE_MOST)).join("").trimEnd();
 }
 
-/** The agents a task in the project may be made for: present agents that may read it. */
+/** The agents a task in the project may be made for: present agents with a program to start that may read it. */
 export function useAgentsFor(projectId: string | undefined): Member[] {
   return useMembers().filter(
-    (m) => m.kind === "agent" && !m.suspended_at && !m.removed_at && mayBeGivenWork(m, projectId),
+    (m) => m.kind === "agent" && !!m.program && !m.suspended_at && !m.removed_at && mayBeGivenWork(m, projectId),
   );
 }
 
@@ -65,7 +70,12 @@ function OutlookLine({ project, agent }: { project: Project; agent: Member }) {
     only: ["run", "member", "project"],
     everyMs: 30_000,
   });
-  const words = data ? outlookWords(data, agent, project.key, now) : "";
+  // A task not made yet is not closed: its project is archived, or a new task there would start in a closed status.
+  const words = !data
+    ? ""
+    : data.outlook === "task_closed"
+      ? t("prompt.outlookClosed", { agent: `@${agent.handle}`, project: project.key })
+      : outlookWords(data, agent, project.key, now);
   if (!words) return null;
   return (
     <p className="flex items-start gap-1.5">
@@ -75,6 +85,13 @@ function OutlookLine({ project, agent }: { project: Project; agent: Member }) {
   );
 }
 
+/** What is written in the box and for whom, kept by whoever holds the box (the new-task dialog, across its modes). */
+export interface PromptDraft {
+  text: string;
+  /** The agent picked; null until one is. */
+  agentId: string | null;
+}
+
 interface Props {
   /** The project the task is made in; none yet, and nothing can be sent. */
   project: Project | undefined;
@@ -82,33 +99,48 @@ interface Props {
   onMade?: () => void;
   autoFocus?: boolean;
   className?: string;
+  /** Kept outside the box, when given; the box keeps its own otherwise. */
+  draft?: PromptDraft;
+  onDraft?: (draft: PromptDraft) => void;
 }
 
 /** The box, its agent picker and its outlook; nothing for someone who may not make a task there, or with no agent to make it for. */
-export function PromptTaskBox({ project, onMade, autoFocus, className }: Props) {
+export function PromptTaskBox({ project, onMade, autoFocus, className, draft: held, onDraft }: Props) {
   const nav = useTaskNav();
   const can = useCan();
   const agents = useAgentsFor(project?.id);
-  const [picked, setPicked] = useState<string | null>(null);
-  const [text, setText] = useState("");
+  const [own, setOwn] = useState<PromptDraft>({ text: "", agentId: null });
+  const draft = held ?? own;
+  const latest = useRef(draft);
+  latest.current = draft;
+  const setDraft = (patch: Partial<PromptDraft>) => {
+    const next = { ...latest.current, ...patch };
+    latest.current = next;
+    if (onDraft) onDraft(next);
+    else setOwn(next);
+  };
+  const { text, agentId: picked } = draft;
   const [sending, setSending] = useState(false);
-  // The one picked while it may still be given the task, else the first.
-  const agent = (picked ? agents.find((a) => a.user_id === picked) : undefined) ?? agents[0];
-  if (!agent || (project && !can.edit(project.id))) return null;
-  const handle = `@${agent.handle}`;
-  const canSend = !!project && text.trim() !== "" && !sending;
+  // The one picked while it may still be given the task; none, if it was picked and may no longer be
+  // (the person picks again: the box does not choose another for them); the first, until one is picked.
+  const agent = picked ? agents.find((a) => a.user_id === picked) : agents[0];
+  if (agents.length === 0 || (project && !can.edit(project.id))) return null;
+  const handle = agent ? `@${agent.handle}` : "";
+  const canSend = !!project && !!agent && text.trim() !== "" && !sending;
 
   async function send() {
-    if (!canSend || !project) return;
+    if (!canSend || !project || !agent) return;
+    const sent = text;
     setSending(true);
     try {
       const key = await createTask({
         projectId: project.id,
-        title: titleFromPrompt(text),
-        assigneeId: agent?.user_id,
-        message: text.trim(),
+        title: titleFromPrompt(sent),
+        assigneeId: agent.user_id,
+        message: sent.trim(),
       });
-      setText("");
+      // Only what was sent goes: the box is locked while it is on its way.
+      if (latest.current.text === sent) setDraft({ text: "" });
       onMade?.();
       nav.peek(key);
     } catch (err) {
@@ -129,28 +161,29 @@ export function PromptTaskBox({ project, onMade, autoFocus, className }: Props) 
       <MentionTextarea
         bare
         autoFocus={autoFocus}
-        aria-label={t("prompt.label", { agent: handle })}
-        placeholder={t("prompt.placeholder", { agent: handle })}
+        aria-label={agent ? t("prompt.label", { agent: handle }) : t("prompt.labelNone")}
+        placeholder={agent ? t("prompt.placeholder", { agent: handle }) : t("prompt.pickAgain")}
         value={text}
+        readOnly={sending}
         projectId={project?.id ?? ""}
-        onChange={setText}
+        onChange={(value) => setDraft({ text: value })}
         onSubmit={() => void send()}
         className="block min-h-16 px-3 pt-2.5 pb-1 text-sm leading-[1.375rem]"
       />
       <div aria-live="polite" className="flex flex-col gap-0.5 px-3 pb-1 text-xs text-ink-2 empty:hidden">
-        {project && <OutlookLine project={project} agent={agent} />}
+        {project && agent && <OutlookLine project={project} agent={agent} />}
       </div>
       <div className="flex items-center gap-1 px-1.5 pb-1.5">
         <Picker
           label={t("prompt.agent")}
           placeholder={t("prompt.agent")}
-          value={agent.user_id}
+          value={agent?.user_id ?? ""}
           items={memberItems(agents, undefined)}
-          onPick={setPicked}
+          onPick={(id) => setDraft({ agentId: id })}
         >
           <Button variant="ghost" size="sm" className="mr-auto min-w-0 max-md:h-9">
-            <Avatar member={agent} size="xs" />
-            <span className="truncate">{t("prompt.for", { agent: handle })}</span>
+            {agent && <Avatar member={agent} size="xs" />}
+            <span className="truncate">{agent ? t("prompt.for", { agent: handle }) : t("prompt.pickAgent")}</span>
             <ChevronDown className="size-3 shrink-0 text-ink-3" aria-hidden />
           </Button>
         </Picker>

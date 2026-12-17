@@ -5,13 +5,13 @@
 // outlook); sending makes the task for the agent with the whole text as its
 // first message, and opens it.
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useEffect } from "react";
 import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/data/api";
 import { clearOutbox } from "@/data/mutate";
-import { clearStore, loadBootstrap } from "@/data/store";
+import { clearStore, loadBootstrap, mergeRows } from "@/data/store";
 import { fakeServer } from "@/test/fake-server";
 import { WithQuery } from "@/test/query";
 import type { Member, Project, User, Workspace } from "@/types/core";
@@ -21,6 +21,7 @@ import { TooltipProvider } from "@/ui/tooltip";
 const ann = { user_id: "u1", handle: "ann", name: "Ann", kind: "person", role: "member" } as Member;
 const ada = { user_id: "a1", handle: "ada", name: "Ada", kind: "agent", role: "member", program: "claude" } as Member;
 const bo = { user_id: "a2", handle: "bo", name: "Bo", kind: "agent", role: "member", program: "codex" } as Member;
+const cy = { user_id: "a3", handle: "cy", name: "Cy", kind: "agent", role: "member" } as Member;
 const project = { id: "p1", key: "SVA", name: "Game", rank: "a" } as Project;
 
 beforeAll(() => {
@@ -34,6 +35,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  at = "";
   clearStore();
   loadBootstrap("acme", {
     seq: 1,
@@ -42,7 +44,7 @@ beforeEach(() => {
     workspace: { id: "w", slug: "acme" } as Workspace,
     projects: [project],
     statuses: [{ id: "s1", project_id: "p1", name: "Todo", category: "unstarted", is_default: true, rank: "a" }],
-    members: [ann, ada, bo],
+    members: [ann, ada, bo, cy],
   });
 });
 
@@ -84,6 +86,11 @@ describe("a title from a prompt", () => {
     expect(title.length).toBeLessThanOrEqual(80);
     expect(titleFromPrompt("x".repeat(100))).toBe("x".repeat(80));
     expect(titleFromPrompt("a".repeat(79) + " bcd")).toBe("a".repeat(79));
+    // A word ends at any space: a no-break one, an ideographic one.
+    expect(titleFromPrompt("a".repeat(79) + "\u00a0bcd")).toBe("a".repeat(79));
+    expect(titleFromPrompt("猫".repeat(70) + "\u3000" + "犬".repeat(20))).toBe("猫".repeat(70));
+    // Characters as a reader counts them.
+    expect(titleFromPrompt("👍🏽".repeat(81))).toBe("👍🏽".repeat(80));
   });
 });
 
@@ -113,6 +120,45 @@ describe("the prompt box", () => {
       { type: "task.create", args: { project: "p1", title: "Fix the login page", assignee: "a1", message: text } },
     ]);
     expect(screen.getByRole("textbox", { name: "New task for @ada" })).toHaveValue("");
+  });
+
+  it("lists no agent with no program, and says why a task there starts nothing when it would be closed", async () => {
+    fakeServer().get(/run-outlook/, { outlook: "task_closed" });
+    show();
+    expect(
+      await screen.findByText("SVA is archived or a new task there starts closed, so @ada won't start."),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /For @ada/ }));
+    expect(await screen.findByRole("option", { name: /Bo/ })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /Cy/ })).toBeNull();
+  });
+
+  it("does not pick another agent for the person when theirs can no longer be given the task", async () => {
+    fakeServer().get(/run-outlook/, { outlook: "starts", computer: "Studio" });
+    show();
+    fireEvent.click(screen.getByRole("button", { name: /For @ada/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /Bo/ }));
+    const box = await screen.findByRole("textbox", { name: "New task for @bo" });
+    fireEvent.change(box, { target: { value: "Draw the boss" } });
+    act(() => mergeRows("members", [{ ...bo, suspended_at: 5 }]));
+    expect(screen.getByRole("button", { name: /Pick an agent/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create task" })).toBeDisabled();
+    expect(screen.getByRole("textbox", { name: "New task for an agent" })).toHaveValue("Draw the boss");
+  });
+
+  it("holds the text while it is sent, and clears only what was sent", async () => {
+    fakeServer().get(/run-outlook/, { outlook: "starts", computer: "Studio" });
+    let answer: (v: unknown) => void = () => {};
+    vi.spyOn(api, "post").mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    show();
+    const box = screen.getByRole("textbox", { name: "New task for @ada" });
+    fireEvent.change(box, { target: { value: "Fix the login page" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create task" }));
+    await waitFor(() => expect(box).toHaveAttribute("readonly"));
+    act(() => answer({ results: [{ key: "SVA-7" }] }));
+    await waitFor(() => expect(at).toBe("/acme/task/SVA-7"));
+    expect(box).toHaveValue("");
+    expect(box).not.toHaveAttribute("readonly");
   });
 
   it("is not there with no agent to make a task for", () => {
