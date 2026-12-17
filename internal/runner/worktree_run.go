@@ -37,6 +37,10 @@ func (r *run) worktreePlace(folder LocalFolder) (LocalFolder, ending, bool) {
 		return LocalFolder{}, failed(ReasonStartFailed, fmt.Sprintf("The task's key %q is not of a form Quadit names a worktree by, so it did not start on %s.", c.Task.Key, r.setup.Name),
 			"the task's key is not of a form a worktree is named by"), false
 	}
+	if runtime.GOOS == "windows" && deviceName(c.Task.ProjectKey) {
+		return LocalFolder{}, failed(ReasonStartFailed, fmt.Sprintf("Windows keeps the name %s for a device, and no folder may have it, so no worktree is made for the project %s on %s: quadit runner add %s FOLDER --mode in_place adds its folder to work in place.",
+			c.Task.ProjectKey, c.Task.ProjectKey, r.setup.Name, c.Task.ProjectKey), "the project's key is a name Windows keeps for a device: no worktree folder can have it"), false
+	}
 	path := worktreePath(r.s.cfg.Dir, c.Task.ProjectKey, c.Task.Key)
 	if rec, ok := recordOfTask(r.s.cfg.Dir, r.setup.MachineID, c.Task.ID); ok {
 		path = rec.Path

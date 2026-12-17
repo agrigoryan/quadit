@@ -93,6 +93,17 @@ var (
 	baseForm       = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._/-]{0,199}$`)
 )
 
+// deviceName is whether a project key is a name Windows keeps for a
+// device (CON, PRN, AUX, NUL, COM0-9, LPT0-9), which no folder may have:
+// a task key (CON-1) is none.
+func deviceName(key string) bool {
+	switch key {
+	case "CON", "PRN", "AUX", "NUL":
+		return true
+	}
+	return len(key) == 4 && (strings.HasPrefix(key, "COM") || strings.HasPrefix(key, "LPT")) && key[3] >= '0' && key[3] <= '9'
+}
+
 // validBase is whether name is a branch name the runner takes as a base.
 func validBase(name string) bool {
 	return baseForm.MatchString(name) && !strings.Contains(name, "..") && !strings.Contains(name, "//") &&

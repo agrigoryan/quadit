@@ -795,3 +795,15 @@ func TestAnOldGitIsRefusedSayingWhichItIs(t *testing.T) {
 		}
 	}
 }
+
+// H2: a project key Windows keeps for a device names no worktree folder
+// there; a task key never is one.
+func TestAProjectKeyThatIsAWindowsDeviceIsKnown(t *testing.T) {
+	t.Parallel()
+	for key, want := range map[string]bool{"CON": true, "NUL": true, "AUX": true, "PRN": true, "COM1": true, "LPT9": true, "COM0": true,
+		"CONS": false, "COMA": false, "COM10": false, "SVA": false, "CON-1": false} {
+		if deviceName(key) != want {
+			t.Errorf("deviceName(%s) = %v", key, !want)
+		}
+	}
+}
