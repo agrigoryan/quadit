@@ -112,10 +112,15 @@ export function RunFiles({ run }: { run: Run }) {
   const shown = all ? files : files.slice(0, FILES_AT_ONCE);
   const added = files.reduce((sum, f) => sum + f.added, 0);
   const removed = files.reduce((sum, f) => sum + f.removed, 0);
+  // In a folder's main checkout others may have changed files too while it ran: it is said so.
+  const heading =
+    run.place?.mode === "main"
+      ? t("transcript.filesMain", { n: files.length + more })
+      : t("transcript.files", { n: files.length + more });
   return (
-    <section aria-label={t("transcript.files", { n: files.length + more })} className="flex flex-col gap-1 text-xs">
+    <section aria-label={heading} className="flex flex-col gap-1 text-xs">
       <h4 className="flex items-baseline gap-2 font-medium text-ink-2">
-        {t("transcript.files", { n: files.length + more })}
+        {heading}
         {more === 0 && (
           <span className="font-normal tnum">
             <span className="text-ok">+{added}</span> <span className="text-danger">−{removed}</span>

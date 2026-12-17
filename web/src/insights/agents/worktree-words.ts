@@ -57,11 +57,16 @@ export function keptWords(tree: Worktree): string {
   }
 }
 
-/** Where a run works, for one in its task's worktree: "In its own worktree on Studio · quadit/SVA-12-fix-login from main"; "" in place. */
+/**
+ * Where a run works, for one in its task's worktree: "In its own worktree on
+ * Studio · quadit/SVA-12-fix-login from main"; for a chat's in a worktree
+ * folder's main checkout, that; "" in place.
+ */
 export function placeWords(run: Pick<Run, "place" | "machine_name">): string {
   const place = run.place;
-  if (place?.mode !== "worktree") return "";
   const computer = run.machine_name || t("agents.run.theComputer");
+  if (place?.mode === "main") return t("worktree.placeMain", { computer });
+  if (place?.mode !== "worktree") return "";
   return place.branch
     ? t("worktree.placeBranch", { computer, branch: place.branch, base: baseWords(place.base) })
     : t("worktree.place", { computer });

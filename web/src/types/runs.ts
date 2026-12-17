@@ -73,9 +73,13 @@ export type Run = {
   updated_seq: number;
 };
 
-/** Where a run works in its computer's folder (core.RunPlace): in place, or in its task's worktree on `branch`, made from `base`. */
+/**
+ * Where a run works in its computer's folder (core.RunPlace): in place, in
+ * its task's worktree on `branch`, made from `base`, or (a chat's run in a
+ * worktree folder) in the folder's main checkout, with no branch of its own.
+ */
 export interface RunPlace {
-  mode: FolderMode;
+  mode: FolderMode | "main";
   branch?: string;
   base?: string;
 }

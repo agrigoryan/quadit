@@ -77,6 +77,8 @@ export const transcript = {
   "transcript.atWork": "{agent} at work",
   "transcript.ended": "{agent}'s last run",
   "transcript.files": "Changed a file | Changed {n} files",
+  "transcript.filesMain":
+    "Changed in the main checkout while it ran: a file | Changed in the main checkout while it ran: {n} files",
   "transcript.filesAll": "Show all {n}",
   "transcript.filesListed": "Show all {n} listed",
   "transcript.filesFewer": "Show fewer",
