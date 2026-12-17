@@ -76,6 +76,10 @@ type LocalFolder struct {
 	Base string `json:"base,omitempty"`
 	Repo string `json:"repo,omitempty"`
 	Sub  string `json:"sub,omitempty"`
+	// Merge and Push are how a chat merges its tasks' branches into the
+	// base and pushes it after, in worktree mode (C8b): "" is the default.
+	Merge string `json:"merge,omitempty"`
+	Push  string `json:"push,omitempty"`
 }
 
 // placeFor is where a run of a task of kind works in a folder of mode:
@@ -95,9 +99,58 @@ func (f LocalFolder) mode() string {
 	return ModeInPlace
 }
 
-// spec is the folder as the server is told it.
-func (f LocalFolder) spec() FolderSpec {
-	return FolderSpec{Label: f.Label, Mode: f.mode(), Base: f.Base}
+// merge is how a chat merges its tasks' branches in the folder: MergeAsk
+// when set so, else MergeAuto; "" for a folder in place.
+func (f LocalFolder) merge() string {
+	switch {
+	case f.mode() != ModeWorktree:
+		return ""
+	case f.Merge == MergeAsk:
+		return MergeAsk
+	}
+	return MergeAuto
+}
+
+// push is whether a chat pushes the base after its merge: PushNever when
+// set so, else PushAfterMerge; "" for a folder in place.
+func (f LocalFolder) push() string {
+	switch {
+	case f.mode() != ModeWorktree:
+		return ""
+	case f.Push == PushNever:
+		return PushNever
+	}
+	return PushAfterMerge
+}
+
+// Spec is the folder as the server is told it.
+func (f LocalFolder) Spec() FolderSpec {
+	return FolderSpec{Label: f.Label, Mode: f.mode(), Base: f.Base, Merge: f.merge(), Push: f.push()}
+}
+
+// Settings say how a chat merges and pushes in the folder, in words, for
+// a listing: "" for a folder in place.
+func (f LocalFolder) Settings() string {
+	if f.mode() != ModeWorktree {
+		return ""
+	}
+	return "merge " + f.merge() + ", push " + f.push()
+}
+
+// CheckFolderSettings checks a folder's merge and push as a person asked
+// them (quadit runner add --merge, --push; "" for each not asked, the
+// default): an error says what is not a value they take, or that a folder
+// in place takes neither.
+func CheckFolderSettings(mode, merge, push string) error {
+	switch {
+	case merge != "" && merge != MergeAsk && merge != MergeAuto:
+		return fmt.Errorf("--merge is %s or %s, not %q", MergeAuto, MergeAsk, merge)
+	case push != "" && push != PushAfterMerge && push != PushNever:
+		return fmt.Errorf("--push is %s or %s, not %q", PushAfterMerge, PushNever, push)
+	case mode != ModeWorktree && (merge != "" || push != ""):
+		return errors.New("--merge and --push are for worktree mode: a folder in place has no tasks' branches to merge")
+	}
+	return nil
 }
 
 const setupFile = "runner.json"

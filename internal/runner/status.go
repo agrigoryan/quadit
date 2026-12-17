@@ -76,9 +76,13 @@ type StatusFolder struct {
 	// is not, and no run starts in it until it is added again.
 	Tied bool `json:"tied"`
 	// Mode is how it is worked in; Base, in worktree mode, the branch its
-	// worktrees are made from ("": origin's default).
-	Mode string `json:"mode"`
-	Base string `json:"base,omitempty"`
+	// worktrees are made from ("": origin's default); Merge and Push, in
+	// worktree mode, how a chat's finished tasks are merged and whether the
+	// base is pushed after (C8b).
+	Mode  string `json:"mode"`
+	Base  string `json:"base,omitempty"`
+	Merge string `json:"merge,omitempty"`
+	Push  string `json:"push,omitempty"`
 }
 
 // StatusProgram is an agent program: whether it is found, and signed in.
@@ -197,7 +201,7 @@ func ReadStatus(ctx context.Context, cfg Config, probe bool) (Status, error) {
 	for _, f := range s.Folders {
 		now, err := FolderIdentity(f.Path)
 		st.Folders = append(st.Folders, StatusFolder{ProjectID: f.ProjectID, Project: f.Project, Path: f.Path, Label: f.Label, Tied: err == nil && f.Identity != "" && now == f.Identity,
-			Mode: f.mode(), Base: f.Base})
+			Mode: f.mode(), Base: f.Base, Merge: f.merge(), Push: f.push()})
 	}
 	looks, err := LookAtRuns(cfg.Dir, s.MachineID)
 	if err != nil {

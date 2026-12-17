@@ -55,7 +55,7 @@ func TestAFolderInARepositoryIsAddedForWorktrees(t *testing.T) {
 	if err := rc.addWith(folderRules{home: filepath.Dir(w.work)}, adding{project: "sva", folder: web}); err != nil {
 		t.Fatal(err)
 	}
-	if b := srv.body("PUT /runner/folders/sva"); b["mode"] != "worktree" || b["base"] != nil {
+	if b := srv.body("PUT /runner/folders/sva"); b["mode"] != "worktree" || b["base"] != nil || b["merge"] != "auto" || b["push"] != "after_merge" {
 		t.Fatalf("the folder sent: %v", b)
 	}
 	setup, err := agentrunner.ReadSetup(testRunnerDir(t))
@@ -63,11 +63,35 @@ func TestAFolderInARepositoryIsAddedForWorktrees(t *testing.T) {
 		t.Fatal(err)
 	}
 	canon, _ := filepath.EvalSymlinks(game)
-	if f := setup.Folders[0]; f.Mode != agentrunner.ModeWorktree || f.Repo != canon || f.Sub != "web" || f.Base != "" {
+	if f := setup.Folders[0]; f.Mode != agentrunner.ModeWorktree || f.Repo != canon || f.Sub != "web" || f.Base != "" || f.Merge != "" || f.Push != "" {
 		t.Fatalf("the folder kept: %+v", f)
 	}
-	if !strings.Contains(said.String(), "each task in a worktree of its own made from origin's default branch") {
+	if !strings.Contains(said.String(), "each task in a worktree of its own made from origin's default branch") ||
+		!strings.Contains(said.String(), "a chat's agent merges a finished task's branch into the base in your checkout without asking, then pushes the base to origin (--merge, --push change it)") {
 		t.Fatalf("add said: %s", said.String())
+	}
+	// Its merge and push asked: sent, kept and said; in place they are
+	// refused, saying why, and nothing is sent.
+	said.Reset()
+	if err := rc.addWith(folderRules{home: filepath.Dir(w.work)}, adding{project: "sva", folder: web, merge: "ask", push: "never"}); err != nil {
+		t.Fatal(err)
+	}
+	if b := srv.body("PUT /runner/folders/sva"); b["mode"] != "worktree" || b["merge"] != "ask" || b["push"] != "never" {
+		t.Fatalf("the folder sent: %v", b)
+	}
+	if setup, err = agentrunner.ReadSetup(testRunnerDir(t)); err != nil || setup.Folders[0].Merge != "ask" || setup.Folders[0].Push != "never" {
+		t.Fatalf("the folder kept: %+v, %v", setup.Folders, err)
+	}
+	if !strings.Contains(said.String(), "merges a task's branch into the base in your checkout once you approve it and never pushes") {
+		t.Fatalf("add said: %s", said.String())
+	}
+	for _, a := range []adding{{project: "sva", folder: game, mode: "in_place", merge: "ask"}, {project: "sva", folder: game, mode: "in_place", push: "never"}} {
+		if err := rc.addWith(folderRules{home: filepath.Dir(w.work)}, a); err == nil || !strings.Contains(err.Error(), "--merge and --push are for worktree mode") {
+			t.Fatalf("in place with %+v: %v", a, err)
+		}
+	}
+	if b := srv.body("PUT /runner/folders/sva"); b["merge"] != "ask" {
+		t.Fatalf("sent meanwhile: %v", b)
 	}
 	// Added again in place, with a base: refused; in place: kept so.
 	if err := rc.addWith(folderRules{home: filepath.Dir(w.work)}, adding{project: "sva", folder: game, mode: "in_place", base: "main"}); err == nil || !strings.Contains(err.Error(), "--base is for worktree mode") {
@@ -76,7 +100,7 @@ func TestAFolderInARepositoryIsAddedForWorktrees(t *testing.T) {
 	if err := rc.addWith(folderRules{home: filepath.Dir(w.work)}, adding{project: "sva", folder: game, mode: "in_place"}); err != nil {
 		t.Fatal(err)
 	}
-	if b := srv.body("PUT /runner/folders/sva"); b["mode"] != "in_place" {
+	if b := srv.body("PUT /runner/folders/sva"); b["mode"] != "in_place" || b["merge"] != nil || b["push"] != nil {
 		t.Fatalf("the folder sent: %v", b)
 	}
 	// A base the repository does not have is refused; one it has is sent.
@@ -112,7 +136,7 @@ func TestAFolderInNoRepositoryWorksInPlace(t *testing.T) {
 	if err := rc.addWith(folderRules{home: filepath.Dir(w.work)}, adding{project: "sva", folder: plain}); err != nil {
 		t.Fatal(err)
 	}
-	if b := srv.body("PUT /runner/folders/sva"); b["mode"] != "in_place" {
+	if b := srv.body("PUT /runner/folders/sva"); b["mode"] != "in_place" || b["merge"] != nil || b["push"] != nil {
 		t.Fatalf("the folder sent: %v", b)
 	}
 }
@@ -160,19 +184,22 @@ func TestFoldersThatWouldShareFilesAreRefused(t *testing.T) {
 	}
 }
 
-func TestAddTakesItsModeAndBaseOnce(t *testing.T) {
+func TestAddTakesItsModeBaseMergeAndPushOnce(t *testing.T) {
 	t.Parallel()
 	for args, want := range map[string]adding{
-		"sva ~/x":                             {project: "sva", folder: "~/x"},
-		"sva ~/x --mode worktree --base main": {project: "sva", folder: "~/x", mode: "worktree", base: "main"},
-		"--mode=in_place sva ~/x":             {project: "sva", folder: "~/x", mode: "in_place"},
-		"sva ~/x --base=release/2":            {project: "sva", folder: "~/x", base: "release/2"},
+		"sva ~/x":                                 {project: "sva", folder: "~/x"},
+		"sva ~/x --mode worktree --base main":     {project: "sva", folder: "~/x", mode: "worktree", base: "main"},
+		"--mode=in_place sva ~/x":                 {project: "sva", folder: "~/x", mode: "in_place"},
+		"sva ~/x --base=release/2":                {project: "sva", folder: "~/x", base: "release/2"},
+		"sva ~/x --merge ask --push=never":        {project: "sva", folder: "~/x", merge: "ask", push: "never"},
+		"--merge=auto sva --push after_merge ~/x": {project: "sva", folder: "~/x", merge: "auto", push: "after_merge"},
 	} {
 		if got, ok := addArgs(strings.Fields(args)); !ok || got != want {
 			t.Errorf("%q: %+v, %v", args, got, ok)
 		}
 	}
-	for _, args := range []string{"sva", "sva ~/x --mode", "sva ~/x --mode bogus", "sva ~/x --base a --base b", "sva ~/x more", "sva ~/x --base="} {
+	for _, args := range []string{"sva", "sva ~/x --mode", "sva ~/x --mode bogus", "sva ~/x --base a --base b", "sva ~/x more", "sva ~/x --base=",
+		"sva ~/x --merge", "sva ~/x --merge always", "sva ~/x --push now", "sva ~/x --merge ask --merge auto", "sva ~/x --push="} {
 		if _, ok := addArgs(strings.Fields(args)); ok {
 			t.Errorf("%q taken", args)
 		}
@@ -324,7 +351,7 @@ func TestASubfolderNotInTheCommitWorksInPlace(t *testing.T) {
 	if err := rc.addWith(rules, adding{project: "sva", folder: ignored}); err != nil {
 		t.Fatal(err)
 	}
-	if b := srv.body("PUT /runner/folders/sva"); b["mode"] != "in_place" {
+	if b := srv.body("PUT /runner/folders/sva"); b["mode"] != "in_place" || b["merge"] != nil || b["push"] != nil {
 		t.Fatalf("the folder sent: %v", b)
 	}
 	if !strings.Contains(said.String(), "one run at a time (it is not in the repository's commit (ignored or not committed yet): agents work in the folder itself)") {

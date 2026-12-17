@@ -306,7 +306,10 @@ func (f *fakeServer) SetFolder(_ context.Context, project string, spec FolderSpe
 	if spec.Mode != ModeInPlace && spec.Mode != ModeWorktree {
 		return Folder{}, answered(400, "", "mode: in_place or worktree")
 	}
-	folder := Folder{ProjectID: "p-" + key, ProjectKey: key, Label: spec.Label, Mode: spec.Mode, Base: spec.Base}
+	if spec.Mode == ModeInPlace && (spec.Merge != "" || spec.Push != "") {
+		return Folder{}, answered(400, "", "merge and push: worktree mode only")
+	}
+	folder := Folder{ProjectID: "p-" + key, ProjectKey: key, Label: spec.Label, Mode: spec.Mode, Base: spec.Base, Merge: spec.Merge, Push: spec.Push}
 	f.computer.Folders = append(slices.DeleteFunc(f.computer.Folders, func(x Folder) bool { return x.ProjectKey == key }), folder)
 	return folder, nil
 }

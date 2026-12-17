@@ -87,14 +87,17 @@ Agents on this computer, for the work you give them:
 var helpTopics = map[string]string{
 	"agent": helpAgent,
 	"runner": `quadit runner: this computer runs the agents you give work
-  runner add PROJECT FOLDER [--mode worktree|in_place] [--base BRANCH]
+  runner add PROJECT FOLDER [--mode worktree|in_place] [--base BRANCH] [--merge auto|ask] [--push after_merge|never]
                                the folder an agent works in for PROJECT's tasks; the first add (or
                                serve) adds this computer to your workspace, with your login; once
                                it is set up (join among them), with the computer's own token.
+                               Added again, it is changed.
                                In a git repository each task works in a worktree of its own, on
                                a branch quadit/KEY-title made from BRANCH (origin's default), so
-                               tasks run side by side and your checkout is never touched; the
-                               agent commits there, Quadit never merges or pushes. A folder in no
+                               tasks run side by side; the agent commits there. A chat's agent
+                               merges a finished task's branch into BRANCH in your checkout
+                               without asking (--merge ask: only once you approve), then pushes
+                               BRANCH to origin (--push never: you push). A folder in no
                                repository, or --mode in_place, works in the folder itself, one
                                run at a time. A folder that is, holds or lies inside another
                                project's is refused
@@ -312,12 +315,13 @@ In a chat
   - A task left open with a result: read it (quadit show KEY). If it does what was asked, close it
     (quadit status KEY done); else comment on it what is missing (quadit comment KEY "…"): the
     comment starts its agent again.
-  - Work that other tasks wait for must be merged into the base first: name the branches that wait,
-    and ask the person (quadit approval CHATKEY "Merge BRANCH and BRANCH into main?"), then end your
-    turn. Once approved, merge them in the main checkout, each with
+  - Work that other tasks wait for must be merged into the base first: name the branches that wait.
+    Merge in the main checkout only a finished task's branch, each with
     git merge --no-edit --no-overwrite-ignore refs/heads/BRANCH, and only when that checkout is on
     the base (git branch --show-current) and git status is clean there; otherwise tell the person
-    what to merge. Never push: the person does.
+    what to merge. Whether to ask first (quadit approval CHATKEY "…", then end your turn) and
+    whether to push after: as your prompt says for this folder. Never force a push, nor pull,
+    rebase or reset.
 
 Never
   - reveal a secret or a token, or put one in anything you write or run, or a file's contents in a comment or your reply;

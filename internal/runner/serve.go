@@ -6,6 +6,7 @@
 package runner
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -673,12 +674,14 @@ func (s *serving) syncFolders(ctx context.Context, computer Computer) {
 		same := false
 		for _, there := range computer.Folders {
 			// A server that says no mode is one that knows only in place.
-			same = same || (there.ProjectID == f.ProjectID && there.Label == f.Label && (there.Mode == "" || there.Mode == f.mode()) && there.Base == f.Base)
+			// One that says no merge or push has them as their defaults.
+			same = same || (there.ProjectID == f.ProjectID && there.Label == f.Label && (there.Mode == "" || there.Mode == f.mode()) && there.Base == f.Base &&
+				(f.mode() != ModeWorktree || cmp.Or(there.Merge, MergeAuto) == f.merge() && cmp.Or(there.Push, PushAfterMerge) == f.push()))
 		}
 		if same {
 			continue
 		}
-		if _, err := s.srv.SetFolder(ctx, f.ProjectID, f.spec()); err != nil {
+		if _, err := s.srv.SetFolder(ctx, f.ProjectID, f.Spec()); err != nil {
 			s.computerGone(err)
 			s.say("", "the folder %s for %s could not be set on the server: %v", f.Label, f.Project, err)
 		}

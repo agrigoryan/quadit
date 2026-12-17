@@ -63,7 +63,7 @@ const maxSiblings = 10
 func (f promptFacts) placeText() string {
 	switch {
 	case f.Chat != nil && f.Chat.merges():
-		return chatMainText
+		return f.Chat.mainText()
 	case f.Chat != nil && f.Chat.Main:
 		return chatMainTextNoMerge
 	case f.Chat != nil && f.Worktree == nil:

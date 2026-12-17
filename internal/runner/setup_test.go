@@ -145,3 +145,39 @@ func TestAnAgentNotOfTheFormsTheServerChecksIsNotStarted(t *testing.T) {
 		t.Fatal("a program started")
 	}
 }
+
+// C8b: a folder of worktree mode merges without asking and pushes after,
+// unless it says otherwise, and is told so; one in place has neither, and
+// takes neither when asked.
+func TestAFoldersMergeAndPushDefaultAndAreForWorktreesOnly(t *testing.T) {
+	t.Parallel()
+	for f, want := range map[LocalFolder]FolderSpec{
+		{Label: "~/a", Mode: ModeWorktree}:                                   {Label: "~/a", Mode: ModeWorktree, Merge: MergeAuto, Push: PushAfterMerge},
+		{Label: "~/a", Mode: ModeWorktree, Merge: MergeAsk, Push: PushNever}: {Label: "~/a", Mode: ModeWorktree, Merge: MergeAsk, Push: PushNever},
+		{Label: "~/a", Mode: ModeWorktree, Merge: "bogus", Base: "dev"}:      {Label: "~/a", Mode: ModeWorktree, Base: "dev", Merge: MergeAuto, Push: PushAfterMerge},
+		{Label: "~/a"}: {Label: "~/a", Mode: ModeInPlace},
+		{Label: "~/a", Mode: ModeInPlace, Merge: MergeAsk}: {Label: "~/a", Mode: ModeInPlace},
+	} {
+		if got := f.Spec(); got != want {
+			t.Errorf("%+v told as %+v", f, got)
+		}
+	}
+	if got := (LocalFolder{Mode: ModeWorktree, Push: PushNever}).Settings(); got != "merge auto, push never" {
+		t.Errorf("the settings listed: %q", got)
+	}
+	for _, c := range [][3]string{{ModeWorktree, "", ""}, {ModeWorktree, MergeAsk, PushNever}, {"", "", ""}, {ModeInPlace, "", ""}} {
+		if err := CheckFolderSettings(c[0], c[1], c[2]); err != nil {
+			t.Errorf("%q refused: %v", c, err)
+		}
+	}
+	for c, words := range map[[3]string]string{
+		{ModeInPlace, MergeAsk, ""}:  "--merge and --push are for worktree mode",
+		{ModeInPlace, "", PushNever}: "--merge and --push are for worktree mode",
+		{ModeWorktree, "always", ""}: `--merge is auto or ask, not "always"`,
+		{ModeWorktree, "", "now"}:    `--push is after_merge or never, not "now"`,
+	} {
+		if err := CheckFolderSettings(c[0], c[1], c[2]); err == nil || !strings.Contains(err.Error(), words) {
+			t.Errorf("%q: %v", c, err)
+		}
+	}
+}

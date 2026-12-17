@@ -64,10 +64,13 @@ const runnerUsage = `usage: quadit runner [--computer ID] COMMAND
                           serve this computer: run the agents given work by you, until stopped
   join SERVER --workspace SLUG
                           set this computer up as one made for it there: {"computer", "name", "token"} on standard input
-  add PROJECT FOLDER [--mode worktree|in_place] [--base BRANCH]
+  add PROJECT FOLDER [--mode worktree|in_place] [--base BRANCH] [--merge auto|ask] [--push after_merge|never]
                           the folder an agent works in for a project's tasks: in a git repository,
                           each task in a worktree of its own made from BRANCH (origin's default);
-                          elsewhere, or with --mode in_place, in the folder itself, one run at a time
+                          elsewhere, or with --mode in_place, in the folder itself, one run at a time.
+                          Added again, it is changed. In worktree mode a chat's agent merges a finished
+                          task's branch into BRANCH in your checkout without asking (--merge ask: once
+                          you approve), then pushes BRANCH to origin (--push never: you push)
   remove PROJECT          no folder for that project any more
   worktrees               the tasks' worktrees on this computer: branch, state and size
   worktree remove TASK [--discard]
@@ -440,17 +443,18 @@ func (rc *runnerCommand) serve(ctx context.Context, opts serveOpts) error {
 // adding is what quadit runner add was asked: the project, the folder,
 // and the mode and base when given.
 type adding struct {
-	project, folder, mode, base string
+	project, folder, mode, base, merge, push string
 }
 
-// addArgs reads add's arguments: PROJECT FOLDER, then --mode and --base,
-// each at most once.
+// addArgs reads add's arguments: PROJECT FOLDER, then --mode, --base,
+// --merge and --push, each at most once.
 func addArgs(args []string) (adding, bool) {
 	var a adding
 	var plain []string
 	for i := 0; i < len(args); i++ {
 		name, value, eq := strings.Cut(args[i], "=")
-		if name != "--mode" && name != "--base" {
+		target := map[string]*string{"--mode": &a.mode, "--base": &a.base, "--merge": &a.merge, "--push": &a.push}[name]
+		if target == nil {
 			plain = append(plain, args[i])
 			continue
 		}
@@ -461,16 +465,14 @@ func addArgs(args []string) (adding, bool) {
 			i++
 			value = args[i]
 		}
-		target := &a.mode
-		if name == "--base" {
-			target = &a.base
-		}
 		if *target != "" || value == "" {
 			return a, false
 		}
 		*target = value
 	}
-	if len(plain) != 2 || a.mode != "" && a.mode != agentrunner.ModeWorktree && a.mode != agentrunner.ModeInPlace {
+	if len(plain) != 2 || a.mode != "" && a.mode != agentrunner.ModeWorktree && a.mode != agentrunner.ModeInPlace ||
+		a.merge != "" && a.merge != agentrunner.MergeAuto && a.merge != agentrunner.MergeAsk ||
+		a.push != "" && a.push != agentrunner.PushAfterMerge && a.push != agentrunner.PushNever {
 		return a, false
 	}
 	a.project, a.folder = plain[0], plain[1]
@@ -512,7 +514,8 @@ func (rc *runnerCommand) addWith(rules folderRules, a adding) error {
 	if err := rc.apart(s, project, "", canon, label, identity, place); err != nil {
 		return err
 	}
-	f, err := rc.computer(s).SetFolder(rc.ctx, project, agentrunner.FolderSpec{Label: label, Mode: place.mode, Base: a.base})
+	kept := agentrunner.LocalFolder{Label: label, Mode: place.mode, Base: a.base, Merge: a.merge, Push: a.push}
+	f, err := rc.computer(s).SetFolder(rc.ctx, project, kept.Spec())
 	if err != nil {
 		return fmt.Errorf("cannot set the folder of %s: %w", project, err)
 	}
@@ -532,7 +535,7 @@ func (rc *runnerCommand) addWith(rules folderRules, a adding) error {
 	}
 	s.Folders = slices.DeleteFunc(s.Folders, func(l agentrunner.LocalFolder) bool { return l.ProjectID == f.ProjectID })
 	s.Folders = append(s.Folders, agentrunner.LocalFolder{ProjectID: f.ProjectID, Project: key, Path: canon, Label: label, Identity: identity,
-		Mode: place.mode, Base: a.base, Repo: place.repo.Root, Sub: place.repo.Sub})
+		Mode: place.mode, Base: a.base, Repo: place.repo.Root, Sub: place.repo.Sub, Merge: a.merge, Push: a.push})
 	if err := agentrunner.WriteSetup(rc.dir, s); err != nil {
 		return err
 	}
@@ -542,13 +545,27 @@ func (rc *runnerCommand) addWith(rules folderRules, a adding) error {
 		if a.base != "" {
 			from = a.base
 		}
-		fmt.Fprintf(rc.out, "agents work on %s's tasks from %s on this computer, each task in a worktree of its own made from %s\n", key, label, from)
+		fmt.Fprintf(rc.out, "agents work on %s's tasks from %s on this computer, each task in a worktree of its own made from %s; %s\n", key, label, from, settingsWords(kept))
 	case place.why != "":
 		fmt.Fprintf(rc.out, "agents work on %s's tasks in %s on this computer, one run at a time (%s)\n", key, label, place.why)
 	default:
 		fmt.Fprintf(rc.out, "agents work on %s's tasks in %s on this computer, one run at a time\n", key, label)
 	}
 	return nil
+}
+
+// settingsWords say how a chat merges and pushes in a folder of worktree
+// mode (C8b).
+func settingsWords(f agentrunner.LocalFolder) string {
+	spec := f.Spec()
+	words := "a chat's agent merges a finished task's branch into the base in your checkout without asking"
+	if spec.Merge == agentrunner.MergeAsk {
+		words = "a chat's agent merges a task's branch into the base in your checkout once you approve it"
+	}
+	if spec.Push == agentrunner.PushNever {
+		return words + " and never pushes (--merge, --push change it)"
+	}
+	return words + ", then pushes the base to origin (--merge, --push change it)"
 }
 
 // folderPlace is how a folder added is worked in: its mode, its
@@ -569,9 +586,12 @@ func (rc *runnerCommand) placeOf(a adding, canon, label string) (folderPlace, er
 		if a.base != "" {
 			return folderPlace{}, errors.New("--base is for worktree mode: a folder in place works on what it has checked out")
 		}
+		if err := agentrunner.CheckFolderSettings(a.mode, a.merge, a.push); err != nil {
+			return folderPlace{}, err
+		}
 		return folderPlace{mode: agentrunner.ModeInPlace}, nil
 	}
-	asked := a.mode == agentrunner.ModeWorktree || a.base != ""
+	asked := a.mode == agentrunner.ModeWorktree || a.base != "" || a.merge != "" || a.push != ""
 	repo, err := agentrunner.FolderRepo(rc.ctx, canon)
 	switch {
 	case errors.Is(err, agentrunner.ErrNoRepository) && !asked:
@@ -725,6 +745,8 @@ type computerView struct {
 		Label     string `json:"label"`
 		Mode      string `json:"mode"`
 		Base      string `json:"base"`
+		Merge     string `json:"merge"`
+		Push      string `json:"push"`
 	} `json:"folders"`
 }
 
@@ -744,6 +766,8 @@ func folderOnServer(f agentrunner.LocalFolder, view computerView, asked bool) st
 				return fmt.Sprintf(" (the server has it %s, this computer %s: runs there fail to start until quadit runner add %s sets it again)", there.Mode, cmp.Or(f.Mode, agentrunner.ModeInPlace), f.Project)
 			case there.Mode == agentrunner.ModeWorktree && there.Base != f.Base:
 				return fmt.Sprintf(" (the server has its base %q, this computer %q: runs there fail to start until quadit runner add %s sets it again)", there.Base, f.Base, f.Project)
+			case there.Mode == agentrunner.ModeWorktree && (cmp.Or(there.Merge, agentrunner.MergeAuto) != f.Spec().Merge || cmp.Or(there.Push, agentrunner.PushAfterMerge) != f.Spec().Push):
+				return fmt.Sprintf(" (the server has merge %s, push %s: quadit runner serve sets it again)", cmp.Or(there.Merge, agentrunner.MergeAuto), cmp.Or(there.Push, agentrunner.PushAfterMerge))
 			}
 			return ""
 		}
@@ -820,6 +844,9 @@ func (rc *runnerCommand) status() error {
 		mode := cmp.Or(f.Mode, agentrunner.ModeInPlace)
 		if f.Base != "" {
 			mode += ", base " + f.Base
+		}
+		if set := f.Settings(); set != "" {
+			mode += ", " + set
 		}
 		fmt.Fprintf(w, "%-10s %-8s %s (%s)%s\n", head, f.Project, f.Label, mode, folderOnServer(f, view, asked))
 	}

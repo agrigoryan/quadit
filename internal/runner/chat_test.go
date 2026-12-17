@@ -58,6 +58,63 @@ func TestAChatWorksInTheMainCheckoutBesideAWorktreeRun(t *testing.T) {
 	}
 }
 
+// C8b: a folder's merge and push are told to the server with it, their
+// defaults said when none was asked, and a chat in its main checkout is
+// told to merge and push as they say: by default, merge a finished task's
+// branch without asking and push the base after; asked first and never
+// pushed when the folder says so.
+func TestAChatMergesAndPushesAsItsFolderSays(t *testing.T) {
+	t.Parallel()
+	w, _ := worktreeWorld(t, true)
+	w.play(fresh(), fresh())
+	told := func(merge, push string) {
+		t.Helper()
+		var f Folder
+		eventually(t, "the folder told", func() bool {
+			w.srv.set(func(s *fakeServer) { f, _ = s.folderLocked("SVA") })
+			return f.Merge == merge && f.Push == push
+		})
+		if f.Mode != ModeWorktree {
+			t.Fatalf("the folder told: %+v", f)
+		}
+	}
+	w.serve()
+	told(MergeAuto, PushAfterMerge)
+	chat := w.srv.request(w.chat("SVA-30"))
+	w.srv.waitEnd(t, chat)
+	p := w.startOf(t, chat).Stdin
+	for _, words := range []string{"refs/heads/BRANCH`, without asking, once you have read its task's result and the task is closed, and only when this checkout is on main",
+		"run `git fetch origin` and `git log origin/main..main`: after your merge, push with `git push origin main` only if",
+		"Never push with `--force`, nor another branch or a tag.", "no pull, no rebase, no reset."} {
+		if !strings.Contains(p, words) {
+			t.Fatalf("the chat's prompt has no %q:\n%s", words, p)
+		}
+	}
+	if err := w.stop(); err != nil {
+		t.Fatal(err)
+	}
+	setup, err := ReadSetup(w.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range setup.Folders {
+		if setup.Folders[i].Project == "SVA" {
+			setup.Folders[i].Merge, setup.Folders[i].Push = MergeAsk, PushNever
+		}
+	}
+	if err := WriteSetup(w.dir, setup); err != nil {
+		t.Fatal(err)
+	}
+	w.serve()
+	told(MergeAsk, PushNever)
+	chat = w.srv.request(w.chat("SVA-31"))
+	w.srv.waitEnd(t, chat)
+	p = w.startOf(t, chat).Stdin
+	if !strings.Contains(p, "only after @bea approved it with a decision") || !strings.Contains(p, "Never push: @bea does.") || strings.Contains(p, "git push") {
+		t.Fatalf("the chat's prompt, asked first and never pushed:\n%s", p)
+	}
+}
+
 // C8a: a chat that merged a task's branch in the main checkout has the
 // server told the worktree merged as its run ends, once its end is told,
 // not at the next sweep (an hour away here); told only, nothing removed.

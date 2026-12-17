@@ -109,15 +109,20 @@ type Folder struct {
 	Label      string `json:"label"`
 	Mode       string `json:"mode,omitempty"`
 	Base       string `json:"base,omitempty"`
+	Merge      string `json:"merge,omitempty"` // none: MergeAuto
+	Push       string `json:"push,omitempty"`  // none: PushAfterMerge
 }
 
 // FolderSpec is a folder as it is added: its label, its mode (ModeInPlace
 // or ModeWorktree) and, in worktree mode, the base branch asked for ("":
-// the remote's default).
+// the remote's default) and how a chat merges its tasks' branches and
+// pushes them (C8b), always said.
 type FolderSpec struct {
 	Label string `json:"label"`
 	Mode  string `json:"mode"`
 	Base  string `json:"base,omitempty"`
+	Merge string `json:"merge,omitempty"`
+	Push  string `json:"push,omitempty"`
 }
 
 // The modes of a folder: the agent works in the folder itself, one run at
@@ -128,6 +133,17 @@ const (
 	ModeInPlace  = "in_place"
 	ModeWorktree = "worktree"
 	ModeMain     = "main"
+)
+
+// How a chat's agent in the main checkout of a folder of worktree mode
+// merges its tasks' branches into the base, and whether it pushes the base
+// after (C8b): by default it merges a finished task's branch without
+// asking, and pushes.
+const (
+	MergeAuto      = "auto"
+	MergeAsk       = "ask"
+	PushAfterMerge = "after_merge"
+	PushNever      = "never"
 )
 
 // KindChat is a task that is a chat: a person and an agent planning above
