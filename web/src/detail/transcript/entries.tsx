@@ -201,9 +201,15 @@ const opens = (row: WorkRow) =>
 
 /**
  * Rows are made again with each write to the transcript; a row whose item
- * did not change is the same row (a subagent's own entries may have).
+ * did not change is the same row (a subagent's own entries may have), until
+ * its run ends: a call still running then did not finish, with no new word
+ * of the item.
  */
-const sameRow = (a: { row: WorkRow }, b: { row: WorkRow }) => a.row.item === b.row.item && b.row.kind !== "subagent";
+const sameRow = (a: { row: WorkRow }, b: { row: WorkRow }) =>
+  a.row.item === b.row.item &&
+  a.row.unfinished === b.row.unfinished &&
+  a.row.failed === b.row.failed &&
+  b.row.kind !== "subagent";
 
 /**
  * One piece of work: its line, and what it gave back when opened. One that

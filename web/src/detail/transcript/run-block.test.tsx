@@ -686,6 +686,15 @@ describe("what the block keeps in view", () => {
     expect(screen.queryByLabelText("Running")).toBeNull();
   });
 
+  it("says so too for a call watched while its run ended, with no new word of the call", async () => {
+    const view = show(run("running"));
+    await sendLive(page([item({ tool: "Bash", title: "go test", state: "running" })], { ended: false }));
+    expect(await screen.findAllByLabelText("Running")).not.toHaveLength(0);
+    view.rerender(run("stopped", { stop_requested_by: "u1", stop_requested_at: now - 2000, stop_confirmed: false }));
+    expect(await screen.findByText("Did not finish")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Running")).toBeNull();
+  });
+
   it("names a call with no title, and shows a long command whole when opened", async () => {
     show(run("running"));
     const command = `go test ./... -run ${"TestBoss".repeat(10)}`;
