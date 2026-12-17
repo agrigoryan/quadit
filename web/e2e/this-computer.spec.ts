@@ -96,13 +96,20 @@ test("the card sets this computer up, ties a folder and removes it, and the toke
   const row = page.getByRole("region", { name: "Studio" }).filter({ hasText: "This computer" });
   await expect(row).toHaveCount(1);
 
-  // A folder for the test's project, chosen in the app's dialog.
+  // A folder for the test's project: each task in its own worktree, from main; then chosen in the app's dialog.
   const line = card.getByRole("listitem").filter({ hasText: project.key });
   await line.getByRole("button", { name: `Choose folder for ${project.key}` }).click();
+  const choose = page.getByRole("dialog", { name: `A folder for ${project.key}` });
+  await choose.getByRole("radio", { name: "Each task in its own worktree" }).click();
+  await choose.getByLabel("Base branch").fill("main");
+  await choose.getByRole("button", { name: "Choose folder…" }).click();
+  await expect(choose).toBeHidden();
   await expect(line.getByText("~/game")).toBeVisible();
   expect(await page.evaluate(() => window.computerStandIn.asked.at(-1))).toMatchObject({
     kind: "pickFolder",
     project: project.key,
+    mode: "worktree",
+    base: "main",
   });
 
   await card.getByRole("button", { name: "Remove this computer" }).click();
