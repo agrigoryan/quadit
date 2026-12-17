@@ -35,16 +35,18 @@ type run struct {
 	// key; main is then the folder added, wtPath the worktree and wt its
 	// record once found or made. startID is the identity the launcher
 	// checks before the program starts.
-	folder  LocalFolder
-	main    LocalFolder
-	inMain  bool // a chat's run in the main checkout of a folder of worktree mode (ModeMain)
-	wtPath  string
-	wt      *worktreeRecord
-	startID string
-	log     *runLog
-	token   string            // the run token, of Quadit's form
-	mask    *strings.Replacer // the run's secrets out of anything written or sent (newMask)
-	secrets []string          // those secrets, the run token first
+	folder LocalFolder
+	main   LocalFolder
+	inMain bool // a chat's run in the main checkout of a folder of worktree mode (ModeMain)
+	// mainBase is the name of that folder's base, "" when it cannot be read.
+	mainBase string
+	wtPath   string
+	wt       *worktreeRecord
+	startID  string
+	log      *runLog
+	token    string            // the run token, of Quadit's form
+	mask     *strings.Replacer // the run's secrets out of anything written or sent (newMask)
+	secrets  []string          // those secrets, the run token first
 
 	// stopAsked is a member's stop; forceAsked a force stop, which asks
 	// the stop too.
@@ -286,6 +288,9 @@ func (r *run) work(ctx context.Context) (ending, *os.File) {
 	}
 	r.folder, r.main, r.startID = folder, folder, folder.Identity
 	r.inMain = placeFor(folder.mode(), c.Task.Kind) == ModeMain
+	if r.inMain {
+		r.mainBase = r.baseOfMain(ctx)
+	}
 	if folder.mode() == ModeWorktree && !r.inMain {
 		place, end, ok := r.worktreePlace(folder)
 		if !ok {

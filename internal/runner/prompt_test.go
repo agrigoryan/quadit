@@ -40,7 +40,9 @@ func TestThePromptsAreTheirGoldenTexts(t *testing.T) {
 		{Key: "SVA-34", Title: "Old\x1b[2K name \u202egnp.exe", Assignee: "Not A Handle", State: "Working!", Branch: "quadit/OLD-3-old-name"},
 		{Key: "sva-1", Title: "Not of its form"},
 	}
-	chatMain := func(w []WorkItem) *promptChat { return &promptChat{Project: "SVA", Main: true, Work: w, WorkMore: 3} }
+	chatMain := func(w []WorkItem) *promptChat {
+		return &promptChat{Project: "SVA", Main: true, Base: "main", Work: w, WorkMore: 3}
+	}
 	chatAsk := Item{ID: "01a27e00-0000-7000-8000-0000000000b1", Seq: 80, Type: "comment", Author: "bea", Text: "Add a settings page with dark mode; split it up."}
 	chatMore := Item{ID: "01a27e00-0000-7000-8000-0000000000b2", Seq: 90, Type: "comment", Author: "bea", Text: "Make the toggle remember the choice."}
 	history := []Item{
@@ -109,6 +111,9 @@ func TestThePromptsAreTheirGoldenTexts(t *testing.T) {
 		},
 		"chat-left-open": func(p *promptFacts) {
 			p.Key, p.Items, p.Resuming, p.Chat = "SVA-30", []Item{leftResult, leftBare}, true, chatMain(work)
+		},
+		"chat-left-open-no-base": func(p *promptFacts) {
+			p.Key, p.Items, p.Chat = "SVA-30", []Item{leftResult}, &promptChat{Project: "SVA", Main: true, Base: "bad base"}
 		},
 		"chat-left-open-in-place": func(p *promptFacts) {
 			p.Key, p.Items, p.Chat = "SVA-30", []Item{leftResult, leftBare}, &promptChat{Project: "SVA", Work: work}

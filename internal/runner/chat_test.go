@@ -50,7 +50,7 @@ func TestAChatWorksInTheMainCheckoutBesideAWorktreeRun(t *testing.T) {
 		t.Fatalf("a worktree for the chat: %v, notices %q", err, w.notices(chat))
 	}
 	p := w.startOf(t, chat).Stdin
-	for _, words := range []string{"for the chat SVA-30 with @bea about project SVA", "is in the main checkout of the repository, the person's own",
+	for _, words := range []string{"for the chat SVA-30 with @bea about project SVA", "is in the main checkout of the repository, the person's own", "merging your tasks' branches into main once @bea approved it",
 		"SVA-1  @builder  working  quadit/SVA-1-a-task  \"A task\" (from this chat)", "How you plan:"} {
 		if !strings.Contains(p, words) {
 			t.Fatalf("the chat's prompt has no %q:\n%s", words, p)

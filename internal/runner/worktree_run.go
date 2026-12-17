@@ -379,6 +379,20 @@ func (r *run) freshBase(ctx context.Context, g gitCall) (base, error) {
 	return findBase(ctx, g, r.main.Base)
 }
 
+// baseOfMain is the name of the base of a folder a chat works in the main
+// checkout of, found as a worktree's is (W4), with no fetch and no
+// worktree made: "" when git or the base cannot be read.
+func (r *run) baseOfMain(ctx context.Context) string {
+	if r.s.gitReady(ctx) != nil {
+		return ""
+	}
+	b, err := findBase(ctx, gitCall{dir: r.main.Repo, env: r.s.env, hooks: r.s.hooks}, r.main.Base)
+	if err != nil {
+		return ""
+	}
+	return b.name
+}
+
 // baseWords say where a base is read from: origin/main, your local main
 // ahead of it, or main.
 func baseWords(b base) string {
@@ -624,7 +638,7 @@ func (r *run) promptChat() *promptChat {
 	if c.Task.Kind != KindChat {
 		return nil
 	}
-	return &promptChat{Project: c.Task.ProjectKey, Main: r.inMain, Work: c.Work, WorkMore: c.WorkMore, History: c.History, HistoryMore: c.HistoryMore}
+	return &promptChat{Project: c.Task.ProjectKey, Main: r.inMain, Base: r.mainBase, Work: c.Work, WorkMore: c.WorkMore, History: c.History, HistoryMore: c.HistoryMore}
 }
 
 // place is the run's worktree as its accept tells it, or the main
