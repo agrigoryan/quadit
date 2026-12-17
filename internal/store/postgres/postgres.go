@@ -35,6 +35,7 @@ func OpenToRead(ctx context.Context, url string) (*sqlstore.Store, error) {
 		return nil, fmt.Errorf("postgres: %w", err)
 	}
 	st := sqlstore.New(db, sqlstore.Postgres)
+	st.SetMaxIdleConns(idleConns)
 	if err := st.Ping(ctx); err != nil {
 		_ = db.Close() // the error that matters is the one above
 		return nil, fmt.Errorf("postgres: connect: %w", err)
@@ -56,6 +57,7 @@ func OpenAt(ctx context.Context, url string, upTo int) (*sqlstore.Store, error) 
 		return nil, fmt.Errorf("postgres: %w", err)
 	}
 	st := sqlstore.New(db, sqlstore.Postgres)
+	st.SetMaxIdleConns(idleConns)
 	if err := st.Ping(ctx); err != nil {
 		_ = db.Close() // the error that matters is the one above
 		return nil, fmt.Errorf("postgres: connect: %w", err)
@@ -89,6 +91,7 @@ func OpenAt(ctx context.Context, url string, upTo int) (*sqlstore.Store, error) 
 			return nil, fmt.Errorf("postgres: %w", err)
 		}
 		st = sqlstore.New(db, sqlstore.Postgres)
+		st.SetMaxIdleConns(idleConns)
 	}
 	migrate := st.Upgrade
 	if upTo > 0 {
@@ -124,7 +127,8 @@ func openPool(url string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxIdleConns(idleConns)
+	// The idle limit is the store's to set (sqlstore.Store.SetMaxIdleConns): it closes the idle connections after
+	// a migration, then keeps this many again.
 	db.SetConnMaxIdleTime(idleConnTime)
 	return db, nil
 }

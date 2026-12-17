@@ -45,6 +45,8 @@ type Store struct {
 	// listen hears of writes made through other servers; nil when the
 	// database cannot tell.
 	listen func(ctx context.Context, feed func(workspaceID string, seq int64), transcript func(runID string)) error
+	// idle is the most connections the pool keeps while idle (SetMaxIdleConns).
+	idle int
 }
 
 var _ store.Store = (*Store)(nil)
@@ -52,9 +54,31 @@ var _ store.Tx = (*writeTx)(nil)
 
 // New wraps an open database. Close closes it.
 func New(db *sql.DB, d Dialect) *Store {
-	s := &Store{db: db, d: d}
+	s := &Store{db: db, d: d, idle: defaultIdleConns}
 	s.conn = conn{runner: s.outsideTx()}
 	return s
+}
+
+// defaultIdleConns is database/sql's own limit of idle connections.
+const defaultIdleConns = 2
+
+// SetMaxIdleConns sets the most connections the pool keeps open while
+// idle (database/sql's SetMaxIdleConns), kept for forgetStatements.
+func (s *Store) SetMaxIdleConns(n int) {
+	s.idle = n
+	s.db.SetMaxIdleConns(n)
+}
+
+// forgetStatements closes the pool's idle connections (all of them while
+// a migration runs, which nothing else does on the store's pool at the
+// same time): with them go the statements they prepared. After
+// the schema changed, Postgres refuses a statement prepared before whose
+// rows would now come out differently ("cached plan must not change
+// result type"), and pgx keeps each statement it ran prepared on its
+// connection. New connections are opened as they are needed.
+func (s *Store) forgetStatements() {
+	s.db.SetMaxIdleConns(0)
+	s.db.SetMaxIdleConns(s.idle)
 }
 
 // Dialect returns the name of the database kind, "sqlite" or "postgres".

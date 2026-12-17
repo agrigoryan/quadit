@@ -59,7 +59,12 @@ func (s *Store) migrate(ctx context.Context, upTo, oldest int) error {
 	if err != nil {
 		return fmt.Errorf("migrate: %w", err)
 	}
-	if _, err := provider.UpTo(ctx, int64(target)); err != nil {
+	applied, err := provider.UpTo(ctx, int64(target))
+	if len(applied) > 0 {
+		// Nothing prepared over the schema of before is used over this one.
+		s.forgetStatements()
+	}
+	if err != nil {
 		return fmt.Errorf("migrate: %w", err)
 	}
 	return nil
