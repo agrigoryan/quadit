@@ -74,10 +74,10 @@ func TestEachReaderTakesOnlyWhatItsEvidenceSays(t *testing.T) {
 			accepted, session := false, ""
 			for _, line := range c.lines {
 				for _, ev := range reader.Line([]byte(line)) {
-					switch ev.Kind {
-					case evAccepted:
+					switch ev := ev.(type) {
+					case turnTaken:
 						accepted = true
-					case evSession:
+					case sessionSaid:
 						if session == "" {
 							session = ev.Session
 						}
@@ -135,7 +135,7 @@ func TestALineNotInUTF8OrLostIsUnreadableAndTakesBackAnEnd(t *testing.T) {
 			}
 			if last == nil {
 				reader.Lost()
-			} else if evs := reader.Line(last); len(evs) != 1 || evs[0].Kind != evUnreadable {
+			} else if evs := reader.Line(last); len(evs) != 1 || evs[0] != programEvent(unreadableLine{}) {
 				t.Fatalf("%s: a line not in UTF-8 read as %+v", p.Name(), evs)
 			}
 			if out := reader.End(0, nil); out.Kind == outcomeOK {
@@ -148,18 +148,18 @@ func TestALineNotInUTF8OrLostIsUnreadableAndTakesBackAnEnd(t *testing.T) {
 func TestCodexForgetsAToolOnceBothItsEdgesWereSeen(t *testing.T) {
 	r := codex{}.Reader(runSpec{Now: time.Now}).(*codexReader)
 	r.Line([]byte(`{"type":"turn.started"}`))
-	steps := 0
+	begun := 0
 	for i := range 5000 {
 		for _, edge := range []string{"started", "completed"} {
 			for _, ev := range r.Line(fmt.Appendf(nil, `{"type":"item.%s","item":{"id":"item_%d","type":"command_execution"}}`, edge, i)) {
-				if ev.Kind == evStep {
-					steps++
+				if _, ok := ev.(toolBegun); ok {
+					begun++
 				}
 			}
 		}
 	}
-	if steps != 5000 || len(r.tools) != 0 {
-		t.Fatalf("%d steps, %d tools kept", steps, len(r.tools))
+	if begun != 5000 || len(r.begun) != 0 {
+		t.Fatalf("%d tools begun, %d kept", begun, len(r.begun))
 	}
 }
 
@@ -208,19 +208,14 @@ func TestCodexKeepsNoHugeToolID(t *testing.T) {
 	r.Line([]byte(`{"type":"turn.started"}`))
 	huge := strings.Repeat("x", 100000)
 	r.Line([]byte(`{"type":"item.started","item":{"id":"` + huge + `","type":"command_execution"}}`))
-	for k := range r.tools {
+	for k := range r.begun {
 		if len(k) > 64 {
 			t.Fatalf("an id of %d bytes kept", len(k))
 		}
 	}
-	steps := 0
-	for _, ev := range r.Line([]byte(`{"type":"item.completed","item":{"id":"` + huge + `","type":"command_execution"}}`)) {
-		if ev.Kind == evStep {
-			steps++
-		}
-	}
-	if steps != 0 || len(r.tools) != 0 {
-		t.Fatalf("%d steps on the second edge, %d kept", steps, len(r.tools))
+	events := r.Line([]byte(`{"type":"item.completed","item":{"id":"` + huge + `","type":"command_execution"}}`))
+	if len(events) != 1 || len(events[0].(toolEnded).ID) > 64 || len(r.begun) != 0 {
+		t.Fatalf("the second edge read as %#v, %d kept", events, len(r.begun))
 	}
 }
 

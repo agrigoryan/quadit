@@ -1,4 +1,4 @@
-{"fixture":"synthetic","note":"written by hand: the model quotes error words in its own message; only the error events decide","exit":1,"stderr":"","expect":"failed","steps":["shell"]}
+{"exit":1,"expect":"failed","fixture":"synthetic","items":["1 tool:shell running \"make\"","2 text ok body(70)=\"You've hit your usage l…\""],"note":"written by hand: the model quotes error words in its own message; only the error events decide","stderr":"","usage":null}
 {"type":"thread.started","thread_id":"44444444-4444-4444-4444-444444444444"}
 {"type":"turn.started"}
 {"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"make","status":"in_progress"}}

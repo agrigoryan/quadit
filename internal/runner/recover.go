@@ -143,7 +143,7 @@ func (s *serving) stopLeft(k runKey, rec runRecord) bool {
 		return true
 	case processOurs:
 		s.say(rec.Task, "run %s: stopping its program (pid %d), left running by an earlier start", k.run, rec.PID)
-		if s.times.ladders.ladder(group, s.times.ladders.infra, nil, nil) {
+		if s.times.ladders.ladder(group, s.times.ladders.infra, nil) {
 			return true
 		}
 		s.closeRun(k, rec, fmt.Sprintf("its program (pid %d) could not be stopped", rec.PID))

@@ -1,0 +1,9 @@
+{"accepted":true,"exit":0,"expect":"ok","final":"xxxx","fixture":"recorded from Codex 0.177.1 on 2026-12-16, scrubbed by scripts/scrubrecording","items":["1 subagent:spawn_agent ok \"Subagent\"","2 tool:wait ok \"wait\"","3 text ok body(4)=\"xxxx\""],"stderr":"","usage":{"input_tokens":75546,"output_tokens":156,"cache_read_tokens":71376}}
+{"thread_id":"11111111-1111-1111-1111-111111111111","type":"thread.started"}
+{"type":"turn.started"}
+{"item":{"agents_states":{},"id":"item_1","prompt":null,"receiver_thread_ids":["22222222-2222-2222-2222-222222222222"],"sender_thread_id":"11111111-1111-1111-1111-111111111111","status":"in_progress","tool":"spawn_agent","type":"collab_tool_call"},"type":"item.started"}
+{"item":{"agents_states":{},"id":"item_1","prompt":null,"receiver_thread_ids":["22222222-2222-2222-2222-222222222222"],"sender_thread_id":"11111111-1111-1111-1111-111111111111","status":"completed","tool":"spawn_agent","type":"collab_tool_call"},"type":"item.completed"}
+{"item":{"agents_states":{},"id":"item_2","prompt":null,"receiver_thread_ids":[],"sender_thread_id":"11111111-1111-1111-1111-111111111111","status":"in_progress","tool":"wait","type":"collab_tool_call"},"type":"item.started"}
+{"item":{"agents_states":{},"id":"item_2","prompt":null,"receiver_thread_ids":[],"sender_thread_id":"11111111-1111-1111-1111-111111111111","status":"completed","tool":"wait","type":"collab_tool_call"},"type":"item.completed"}
+{"item":{"id":"item_3","phase":"final_answer","text":"xxxx","type":"agent_message"},"type":"item.completed"}
+{"type":"turn.completed","usage":{"cache_write_input_tokens":0,"cached_input_tokens":71376,"input_tokens":75546,"output_tokens":156,"reasoning_output_tokens":0}}

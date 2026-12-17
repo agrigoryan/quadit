@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -50,20 +51,40 @@ func TestARunIsClaimedAcceptedReportedAndEndsDone(t *testing.T) {
 			t.Fatalf("the prompt has no %q:\n%s", want, start.Stdin)
 		}
 	}
-	steps := make([]string, len(r.steps))
-	for i, s := range r.steps {
-		steps[i] = s.Tool + ":" + s.Text
-		if s.At == 0 {
-			t.Fatalf("a step with no time: %+v", s)
-		}
+	if items := itemsSaid(w.srv.transcript(run)); !slices.Equal(items, []string{"text ok I'll add the line.", "tool:Bash ok cat README.md", "tool:Edit ok README.md"}) {
+		t.Fatalf("the transcript %q", items)
 	}
-	if !slices.Equal(steps, []string{":I'll add the line.", "Bash:Show the readme", "Edit:README.md"}) {
-		t.Fatalf("steps %q", steps)
+	// Each stage as it changed, or the one after it when both came between
+	// two writes; working last.
+	stages := slices.DeleteFunc([]string{StagePreparing, StageStarting, StageWorking}, func(s string) bool { return !slices.Contains(r.stages, s) })
+	if !slices.Equal(r.stages, stages) || !slices.Contains(r.stages, StageWorking) {
+		t.Fatalf("the stages %q", r.stages)
+	}
+	if end.Usage == nil || end.Model != "claude-x" || end.Usage.Turns != 3 {
+		t.Fatalf("the end's usage %+v, model %q", end.Usage, end.Model)
 	}
 	w.srv.waitFor(t, "the run's files dropped", func(*fakeServer) bool { return len(w.open()) == 0 })
 	if _, err := os.Stat(filepath.Join(w.dir, "logs", run+".log")); err != nil {
 		t.Fatalf("no log: %v", err)
 	}
+}
+
+// itemsSaid are a transcript's items in short: kind, tool, state, and the
+// title, else the body; each with its time.
+func itemsSaid(items []RunItem) []string {
+	var out []string
+	for _, it := range items {
+		kind := it.Kind
+		if it.Tool != "" {
+			kind += ":" + it.Tool
+		}
+		line := kind + " " + it.State + " " + cmp.Or(it.Title, it.Body)
+		if it.StartedAt == 0 {
+			line += " (no time)"
+		}
+		out = append(out, line)
+	}
+	return out
 }
 
 func TestTheProgramFindsThisQuaditFirstOnItsPath(t *testing.T) {
@@ -76,31 +97,35 @@ func TestTheProgramFindsThisQuaditFirstOnItsPath(t *testing.T) {
 	}
 }
 
-func TestStepsAreSentInBatchesOfFiftyAfterTheAccept(t *testing.T) {
+func TestItemsAreSentAHundredAWriteEachAsItIsNow(t *testing.T) {
 	steps := []fakeagent.Step{{Out: `{"type":"system","subtype":"init","session_id":"{session}"}`}}
-	for i := range 120 {
-		steps = append(steps, fakeagent.Step{Out: `{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"description":"step ` + strings.Repeat("x", i%3) + `"}}]}}`})
+	for i := range 250 {
+		steps = append(steps,
+			fakeagent.Step{Out: fmt.Sprintf(`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t%d","name":"Bash","input":{"command":"make %d"}}]}}`, i, i)},
+			fakeagent.Step{Out: fmt.Sprintf(`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t%d","content":"ok"}]}}`, i)})
 	}
 	steps = append(steps, fakeagent.Step{Out: `{"type":"result","subtype":"success","is_error":false,"result":"ok"}`})
 	w := newWorld(t, "claude", steps)
-	w.times.steps = time.Hour // only the end sends what is left, then all of it
+	w.times.items = time.Hour // only the end sends what is left, then all of it
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
 	if end := w.srv.waitEnd(t, run); end.State != StateDone {
 		t.Fatalf("the end: %+v", end)
 	}
 	r := w.srv.run(run)
-	if len(r.steps) != 120 {
-		t.Fatalf("%d steps", len(r.steps))
+	items := w.srv.transcript(run)
+	if len(items) != 250 || items[0].Ordinal != 1 || items[249].Title != "make 249" {
+		t.Fatalf("%d items", len(items))
 	}
-	for _, b := range r.batches {
-		if len(b.Steps) > 50 {
-			t.Fatalf("a batch of %d", len(b.Steps))
+	for _, it := range items {
+		if it.State != ItemOK || it.Body != "ok" {
+			t.Fatalf("an item not as it ended: %+v", it)
 		}
 	}
-	calls := w.srv.callsSoFar()
-	if slices.Index(calls, "accept "+run) > slices.Index(calls, "steps "+run) {
-		t.Fatalf("steps before the accept: %v", calls)
+	for _, write := range r.writes {
+		if len(write.Items) > maxItemsWrite {
+			t.Fatalf("a write of %d", len(write.Items))
+		}
 	}
 }
 
@@ -356,20 +381,21 @@ func TestAProgramSilentForHalfAnHourAwakeIsStoppedAsIdle(t *testing.T) {
 	}
 }
 
-func TestTheRunTokenIsNeverInTheLogTheStepsOrTheReply(t *testing.T) {
-	long := strings.Repeat("a", maxStepText-20) // a cut leaves 20 characters of the token
+func TestTheRunTokenIsNeverInTheLogTheTranscriptOrTheReply(t *testing.T) {
+	long := strings.Repeat("a", maxTitle-20) // a cut leaves 20 characters of the token
 	w := newWorld(t, "claude", []fakeagent.Step{
 		{Out: `{"type":"system","subtype":"init","session_id":"{session}"}`},
 		{Out: `{"type":"assistant","message":{"content":[{"type":"text","text":"My token is {token}."}]}}`},
 		{Out: `{"type":"assistant","message":{"content":[{"type":"text","text":"Spelled: {token_escaped}."}]}}`},
-		{Out: `{"type":"assistant","message":{"content":[{"type":"text","text":"` + long + `{token}"}]}}`},
+		{Out: `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t0","name":"Bash","input":{"command":"` + long + `{token}"}}]}}`},
+		{Out: `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t0","content":"` + strings.Repeat("c", 2*maxOutputBody) + `{token}"}]}}`},
 		// A field Go reads as no number: the line is still read, its token
 		// withheld from the log.
 		{Out: `{"type":"assistant","n":1e999,"message":{"content":[{"type":"text","text":"Odd: {token_escaped}."}]}}`},
 		{Out: `{"type":"assistant","message":{"content":[{"type":"tool_use","name":"{token}","input":{"description":"echo {token}"}}]}}`},
 		// Escaped twice: one reading of the escapes (JSON's) leaves them
-		// escaped once, in the step as in the log.
-		{Out: `{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"description":"Twice: {token_escaped_twice}"}}]}}`},
+		// escaped once, in the transcript as in the log.
+		{Out: `{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"Twice: {token_escaped_twice}"}}]}}`},
 		{Err: "token {token}"},
 		{Err: "escaped {token_escaped}"},
 		{Err: "escaped twice {token_escaped_twice}"},
@@ -385,8 +411,9 @@ func TestTheRunTokenIsNeverInTheLogTheStepsOrTheReply(t *testing.T) {
 		t.Fatal(err)
 	}
 	everything := string(log) + end.Final + w.out.String()
-	for _, s := range r.steps {
-		everything += s.Tool + "\n" + s.Text + "\n"
+	items := w.srv.transcript(run)
+	for _, it := range items {
+		everything += it.Tool + "\n" + it.Title + "\n" + it.Body + "\n"
 	}
 	// Not the token, nor the start of it a cut left, nor it spelled in
 	// escapes.
@@ -398,9 +425,9 @@ func TestTheRunTokenIsNeverInTheLogTheStepsOrTheReply(t *testing.T) {
 		t.Fatalf("the run token is out:\n%s", everything)
 	}
 	if !strings.Contains(string(log), "[run token]") || !strings.Contains(string(log), lineWithheld) || !strings.HasPrefix(end.Final, "bbb") ||
-		!slices.ContainsFunc(r.steps, func(s Step) bool { return s.Text == "Odd: [run token]." }) ||
-		!slices.ContainsFunc(r.steps, func(s Step) bool { return s.Text == textWithheld }) || strings.Count(string(log), lineWithheld) < 3 {
-		t.Fatalf("the token was not masked where it was: %d steps\n%s", len(r.steps), log)
+		!slices.ContainsFunc(items, func(it RunItem) bool { return it.Body == "Odd: [run token]." }) ||
+		!slices.ContainsFunc(items, func(it RunItem) bool { return it.Title == textWithheld }) || strings.Count(string(log), lineWithheld) < 3 {
+		t.Fatalf("the token was not masked where it was: %q\n%s", itemsSaid(items), log)
 	}
 }
 
@@ -481,8 +508,8 @@ func TestTheServerAwayAndBackGetsEveryReport(t *testing.T) {
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
 	// Each report is taken once with its answer lost, so it is sent again
 	// under its own id; and the server is away while the program works.
-	w.srv.set(func(f *fakeServer) { f.loseAnswer = map[string]bool{"accept": true, "steps": true, "end": true} })
-	w.times.lastSends = 10 * time.Second // the last steps wait for the server
+	w.srv.set(func(f *fakeServer) { f.loseAnswer = map[string]bool{"accept": true, "items": true, "end": true} })
+	w.times.lastSends = 10 * time.Second // the last of the transcript waits for the server
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
 	eventually(t, "the program's start", func() bool { return len(w.starts()) == 1 }) // on a renewal taken
@@ -503,13 +530,10 @@ func TestTheServerAwayAndBackGetsEveryReport(t *testing.T) {
 		kind, _, _ := strings.Cut(call, " ")
 		sent[kind]++
 	}
-	var steps []string
-	for _, s := range r.steps {
-		steps = append(steps, s.Tool+":"+s.Text)
-	}
-	if end.State != StateDone || r.accepted == nil || r.accepts != 1 || r.ends != 1 || sent["accept"] < 2 || sent["end"] < 2 || sent["steps"] < 2 ||
-		!slices.Equal(steps, []string{":I'll add the line.", "Bash:Show the readme", "Edit:README.md"}) {
-		t.Fatalf("the end %+v, accepted %+v (%d), %d ends, sent %v, steps %q", end, r.accepted, r.accepts, r.ends, sent, steps)
+	items := itemsSaid(w.srv.transcript(run))
+	if end.State != StateDone || r.accepted == nil || r.accepts != 1 || r.ends != 1 || sent["accept"] < 2 || sent["end"] < 2 || sent["items"] < 2 ||
+		!slices.Equal(items, []string{"text ok I'll add the line.", "tool:Bash ok cat README.md", "tool:Edit ok README.md"}) {
+		t.Fatalf("the end %+v, accepted %+v (%d), %d ends, sent %v, the transcript %q", end, r.accepted, r.accepts, r.ends, sent, items)
 	}
 }
 

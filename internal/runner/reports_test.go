@@ -145,7 +145,7 @@ func TestAnAcceptRefusedOnceIsSentAgainOnlyWithTheEnd(t *testing.T) {
 		return len(slices.DeleteFunc(slices.Clone(f.calls), func(c string) bool { return c != "accept "+run }))
 	}
 	w.srv.waitFor(t, "the accept", func(f *fakeServer) bool { return slices.Contains(f.calls, "accept "+run) })
-	time.Sleep(20 * w.times.steps) // not sent again while the run works
+	time.Sleep(20 * w.times.items) // not sent again while the run works
 	w.srv.set(func(f *fakeServer) {
 		if n := accepts(f); n != 1 {
 			t.Errorf("the accept was sent %d times", n)
@@ -194,33 +194,40 @@ func TestCodexsAcceptWaitsForItsSession(t *testing.T) {
 	}
 }
 
-func TestStepsLostAreSaidInTheNextBatch(t *testing.T) {
-	steps := []fakeagent.Step{{Out: `{"type":"system","subtype":"init","session_id":"{session}"}`}}
-	for range 3 {
-		steps = append(steps, fakeagent.Step{Out: `{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"description":"a step"}}]}}`})
+// lostNotice is the notice a transcript's items let go of make, and how
+// many it says; -1 for none.
+func lostNotice(items []RunItem) (RunItem, int) {
+	for _, it := range items {
+		var n int
+		if _, err := fmt.Sscanf(it.Title, "%d items of this run could not be sent", &n); err == nil && it.Kind == ItemNotice {
+			return it, n
+		}
 	}
-	steps = append(steps, fakeagent.Step{SleepMS: 200})
-	steps = append(steps, fakeagent.Step{Out: `{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"description":"the last step"}}]}}`})
-	steps = append(steps, fakeagent.Step{Out: `{"type":"result","subtype":"success","is_error":false,"result":"ok"}`})
+	return RunItem{}, -1
+}
+
+func TestItemsRefusedAreSaidInTheNextWrite(t *testing.T) {
+	steps := []fakeagent.Step{{Out: `{"type":"system","subtype":"init","session_id":"{session}"}`}}
+	for i := range 3 {
+		steps = append(steps, fakeagent.Step{Out: fmt.Sprintf(`{"type":"assistant","message":{"content":[{"type":"text","text":"Saying %d."}]}}`, i)})
+	}
+	steps = append(steps, fakeagent.Step{SleepMS: 200},
+		fakeagent.Step{Out: `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t9","name":"Bash","input":{"command":"make last"}}]}}`},
+		fakeagent.Step{Out: `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t9","content":"ok"}]}}`},
+		fakeagent.Step{Out: `{"type":"result","subtype":"success","is_error":false,"result":"ok"}`})
 	w := newWorld(t, "claude", steps)
-	w.srv.refuseHard["steps"] = 400
+	w.times.items = time.Hour // a write when the program takes the task on, then at the end
+	w.srv.set(func(f *fakeServer) { f.refuseHard["items"] = 400 })
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
 	w.srv.waitEnd(t, run)
-	r := w.srv.run(run)
-	texts := make([]string, len(r.steps))
-	for i, s := range r.steps {
-		texts[i] = s.Text
-	}
-	// The first batch was refused: the next one begins by saying how many
-	// it held, and the rest follow.
-	gap := slices.IndexFunc(texts, func(s string) bool { return strings.HasSuffix(s, " steps of this run were not sent)") })
-	lost := 0
-	if gap >= 0 {
-		_, _ = fmt.Sscanf(texts[gap], "(%d steps", &lost)
-	}
-	if gap != 0 || lost < 1 || len(texts) != 1+3-lost+1 || texts[len(texts)-1] != "the last step" {
-		t.Fatalf("steps %q", texts)
+	items := w.srv.transcript(run)
+	// The first write was refused: a notice says how many items it held,
+	// and the rest follow.
+	texts := slices.DeleteFunc(slices.Clone(items), func(it RunItem) bool { return it.Kind != ItemText })
+	_, lost := lostNotice(items)
+	if lost < 1 || len(texts)+lost != 3 || !slices.ContainsFunc(items, func(it RunItem) bool { return it.Title == "make last" && it.State == ItemOK }) {
+		t.Fatalf("the transcript %q", itemsSaid(items))
 	}
 }
 
@@ -299,9 +306,9 @@ func TestAClaimWhoseIDsAreNotIDsIsPassedOverAndNothingIsWritten(t *testing.T) {
 	}
 }
 
-func TestAnEndDoneThatRacedAStopIsSentAgainStoppedAndStepsAfterTheStopAreDropped(t *testing.T) {
+func TestAnEndDoneThatRacedAStopIsSentAgainStoppedAndItsTranscriptIsStillTaken(t *testing.T) {
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
-	w.srv.set(func(f *fakeServer) { f.awayFor["end"], f.awayFor["steps"] = true, true })
+	w.srv.set(func(f *fakeServer) { f.awayFor["end"], f.awayFor["items"] = true, true })
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
 	eventually(t, "the program's end", func() bool {
@@ -310,15 +317,15 @@ func TestAnEndDoneThatRacedAStopIsSentAgainStoppedAndStepsAfterTheStopAreDropped
 	})
 	w.srv.waitFor(t, "the accept", func(f *fakeServer) bool { return f.runs[run].accepted != nil })
 	w.srv.askStop(run) // after the program ended done, before its end got through
-	w.srv.set(func(f *fakeServer) { f.awayFor["end"], f.awayFor["steps"] = false, false })
+	w.srv.set(func(f *fakeServer) { f.awayFor["end"], f.awayFor["items"] = false, false })
 	end := w.srv.waitEnd(t, run)
 	eventually(t, "the end known taken", func() bool {
 		left, err := OpenRuns(w.dir)
 		return err == nil && len(left) == 0
 	})
 	r := w.srv.run(run)
-	if end.State != StateStopped || end.Final != "Added a line saying hello to README." || r.ends != 1 || r.stepsAfterStop != 1 {
-		t.Fatalf("the end %+v, %d ends, %d batches after the stop", end, r.ends, r.stepsAfterStop)
+	if end.State != StateStopped || end.Final != "Added a line saying hello to README." || r.ends != 1 || r.writesAfterStop == 0 || len(r.items) == 0 {
+		t.Fatalf("the end %+v, %d ends, %d writes after the stop, %d items", end, r.ends, r.writesAfterStop, len(r.items))
 	}
 	if _, err := os.Stat(filepath.Join(w.dir, "refused")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("kept aside: %v", err)
@@ -361,22 +368,23 @@ func TestAnAcceptNotWrittenDownIsNotSent(t *testing.T) {
 	w.srv.waitFor(t, "the accept", func(f *fakeServer) bool { return f.runs[run].accepted != nil })
 }
 
-func TestTheLastStepsLostAreSaidToo(t *testing.T) {
-	step := `{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"description":"a step"}}]}}`
-	w := newWorld(t, "claude", []fakeagent.Step{working[0], working[1], {SleepMS: 200}, {Out: step}, {Out: step}, {Out: `{"type":"result","subtype":"success","is_error":false,"result":"ok"}`}})
-	w.times.steps = time.Hour // all go at the end
-	w.srv.refuseHard["steps"] = 400
+func TestTheLastItemsRefusedAreSaidToo(t *testing.T) {
+	text := `{"type":"assistant","message":{"content":[{"type":"text","text":"Done."}]}}`
+	w := newWorld(t, "claude", []fakeagent.Step{working[0], {SleepMS: 200}, {Out: text}, {Out: text}, {Out: `{"type":"result","subtype":"success","is_error":false,"result":"ok"}`}})
+	w.times.items = time.Hour // all go at the end
+	w.srv.set(func(f *fakeServer) { f.refuseHard["items"] = 400 })
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
 	w.srv.waitEnd(t, run)
-	if steps := w.srv.run(run).steps; len(steps) != 1 || steps[0].Text != "(3 steps of this run were not sent)" {
-		t.Fatalf("the steps %+v", steps)
+	items := w.srv.transcript(run)
+	if _, lost := lostNotice(items); lost < 1 {
+		t.Fatalf("the transcript %+v", items)
 	}
 }
 
-func TestStepsThatCannotBeSentDoNotHoldTheEndBackAndTheClaimIsRenewedUntilTheEndIsTaken(t *testing.T) {
+func TestATranscriptThatCannotBeSentDoesNotHoldTheEndBackAndTheClaimIsRenewedUntilTheEndIsTaken(t *testing.T) {
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
-	w.srv.awayFor["steps"], w.srv.awayFor["end"] = true, true
+	w.srv.awayFor["items"], w.srv.awayFor["end"] = true, true
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
 	w.srv.waitFor(t, "the claim", func(f *fakeServer) bool { return f.runs[run].claim.Run.ClaimID != "" })
@@ -390,7 +398,7 @@ func TestStepsThatCannotBeSentDoNotHoldTheEndBackAndTheClaimIsRenewedUntilTheEnd
 	if renewals() <= before {
 		t.Fatal("the claim was not renewed while its end waited")
 	}
-	w.srv.set(func(f *fakeServer) { f.awayFor["end"] = false }) // the steps stay away
+	w.srv.set(func(f *fakeServer) { f.awayFor["end"] = false }) // the items stay away
 	if end := w.srv.waitEnd(t, run); end.State != StateDone {
 		t.Fatalf("the end: %+v", end)
 	}

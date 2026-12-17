@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"reflect"
 	"net/http/httptest"
 	"strings"
 	"sync"
@@ -58,9 +59,10 @@ func TestTheHTTPServerCallsTheComputersOwnRoutes(t *testing.T) {
 	srv, requests := testHTTP(t, map[string]func(http.ResponseWriter){
 		"PUT " + base:                  answer(200, `{"runner":{"id":"c1","name":"Mac","parallel":3,"paused":false,"folders":[{"project_id":"p1","project_key":"SVA","label":"~/game","mode":"in_place"}]},"workspace":{"id":"w1","slug":"acme","name":"Acme"}}`),
 		"PUT " + base + "/folders/SVA": answer(200, `{"folder":{"project_id":"p1","project_key":"SVA","label":"~/game","mode":"in_place"}}`),
-		"POST " + base + "/claim": answer(200, `{"claim":{"run":{"id":"r1","attempt":1,"claim_id":"k1","claimed_until":1,"lease_ms":45000,"accept_ms":600000},"token":"qrun_x","agent":{"handle":"builder","program":"claude"},
+		"POST " + base + "/claim": answer(200, `{"claim":{"run":{"id":"r1","attempt":1,"claim_id":"k1","claimed_until":1,"lease_ms":45000,"accept_ms":600000,"next_ordinal":12},"token":"qrun_x","agent":{"handle":"builder","program":"claude"},
 			"task":{"key":"SVA-1","project":"SVA","project_id":"p1"},"folder":"~/game","asked_by":"bea","conversation":{"native_session":"s1","resume":true},"items":[{"id":"i1","seq":4,"type":"comment","author":"bea","text":"go"}],"items_left":3}}`),
-		"GET " + base + "/runs/r1/watch":  answer(200, `{"state":"running","stop":true}`),
+		"GET " + base + "/runs/r1/watch":  answer(200, `{"state":"running","stop":true,"force":true}`),
+		"POST " + base + "/runs/r1/items": answer(200, `{"rev":8,"stop":true,"force":false}`),
 		"POST " + base + "/runs/r1/renew": answer(200, `{"claimed_until":1765900845000,"lease_ms":45000}`),
 	})
 	ctx := t.Context()
@@ -76,28 +78,32 @@ func TestTheHTTPServerCallsTheComputersOwnRoutes(t *testing.T) {
 	}
 	claim, err := srv.Claim(ctx, 25*time.Second)
 	if err != nil || claim == nil || claim.Run.ClaimID != "k1" || claim.Token != "qrun_x" || claim.Task.ProjectKey != "SVA" || claim.FolderLabel != "~/game" || !claim.Conversation.Resume || claim.Items[0].Seq != 4 ||
-		claim.Run.LeaseMS != 45000 || claim.Run.AcceptMS != 600000 || claim.ItemsLeft != 3 {
+		claim.Run.LeaseMS != 45000 || claim.Run.AcceptMS != 600000 || claim.ItemsLeft != 3 || claim.Run.NextOrdinal != 12 {
 		t.Fatalf("claimed %+v, %v", claim, err)
 	}
 	if lease, err := srv.Renew(ctx, "r1", "k1"); err != nil || lease != 45*time.Second {
 		t.Fatalf("renewed for %v: %v", lease, err)
 	}
-	if w, err := srv.Watch(ctx, "r1", "k1", 20*time.Second); err != nil || !w.Stop || w.Ended {
+	if w, err := srv.Watch(ctx, "r1", "k1", 20*time.Second); err != nil || !w.Stop || !w.Force || w.Ended {
 		t.Fatalf("watched %+v, %v", w, err)
 	}
 	if err := srv.Accept(ctx, "r1", "k1", Accepted{ID: "a1", ProgramSession: "s1", Fresh: true}); err != nil {
 		t.Fatal(err)
 	}
-	if err := srv.Steps(ctx, "r1", "k1", StepBatch{ID: "b1", Steps: []Step{{Tool: "Bash", Text: "list", At: 5}}}); err != nil {
-		t.Fatal(err)
+	exit := 2
+	write := ItemsWrite{Items: []RunItem{{Ordinal: 12, Kind: ItemTool, Parent: 3, State: ItemFailed, Tool: "Bash", Title: "go test ./...",
+		Body: "FAIL", Meta: &Meta{Exit: &exit, MS: 900}, StartedAt: 5, EndedAt: 6}}, Usage: &Usage{OutputTokens: 7}, Stage: StageWorking}
+	if taken, err := srv.Items(ctx, "r1", "k1", write); err != nil || taken != (ItemsTaken{Stop: true}) {
+		t.Fatalf("items taken %+v, %v", taken, err)
 	}
-	if err := srv.End(ctx, "r1", "k1", Ended{ID: "e1", State: StateFailed, Reason: ReasonUsageLimit, ResetsAt: 9}); err != nil {
+	if err := srv.End(ctx, "r1", "k1", Ended{ID: "e1", State: StateFailed, Reason: ReasonUsageLimit, ResetsAt: 9, Final: "Out of time.",
+		Usage: &Usage{Model: "m", InputTokens: 1}, Model: "m", Files: []FileChange{{Path: "a.go", Added: 3}}, FilesMore: 2}); err != nil {
 		t.Fatal(err)
 	}
 	got := requests()
 	want := []string{"PUT " + base, "PUT " + base + "/folders/SVA", "DELETE " + base + "/folders/SVA", "POST " + base + "/claim?wait=25",
 		"POST " + base + "/runs/r1/renew", "GET " + base + "/runs/r1/watch?claim_id=k1&wait=20", "POST " + base + "/runs/r1/accept",
-		"POST " + base + "/runs/r1/steps", "POST " + base + "/runs/r1/end"}
+		"POST " + base + "/runs/r1/items", "POST " + base + "/runs/r1/end"}
 	if len(got) != len(want) {
 		t.Fatalf("%d requests: %+v", len(got), got)
 	}
@@ -124,12 +130,20 @@ func TestTheHTTPServerCallsTheComputersOwnRoutes(t *testing.T) {
 	if b := got[6].body; b["id"] != "a1" || b["program_session"] != "s1" || b["fresh"] != true {
 		t.Fatalf("accept %v", b)
 	}
-	if b := got[7].body; b["id"] != "b1" || len(b["steps"].([]any)) != 1 {
-		t.Fatalf("steps %v", b)
+	sentAs := func(body map[string]any, want string) {
+		t.Helper()
+		var w map[string]any
+		if err := json.Unmarshal([]byte(want), &w); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(body, w) {
+			t.Fatalf("sent %v\nwant %v", body, w)
+		}
 	}
-	if b := got[8].body; b["id"] != "e1" || b["state"] != "failed" || b["reason"] != "usage_limit" || b["resets_at"] != 9.0 || b["final"] != nil {
-		t.Fatalf("end %v", b)
-	}
+	sentAs(got[7].body, `{"claim_id":"k1","items":[{"ordinal":12,"kind":"tool","parent":3,"state":"failed","tool":"Bash","title":"go test ./...","body":"FAIL",`+
+		`"meta":{"exit":2,"ms":900},"started_at":5,"ended_at":6}],"stage":"working","usage":{"output_tokens":7}}`)
+	sentAs(got[8].body, `{"claim_id":"k1","id":"e1","state":"failed","reason":"usage_limit","resets_at":9,"final":"Out of time.",`+
+		`"usage":{"model":"m","input_tokens":1},"model":"m","files":[{"path":"a.go","added":3,"removed":0}],"files_more":2}`)
 }
 
 func TestTheHTTPServerTellsTheComputerGoneFromNoLongerYoursFromAwayAndRefused(t *testing.T) {
@@ -137,7 +151,7 @@ func TestTheHTTPServerTellsTheComputerGoneFromNoLongerYoursFromAwayAndRefused(t 
 	srv, _ := testHTTP(t, map[string]func(http.ResponseWriter){
 		"POST " + runs + "r1/renew":     answer(409, `{"error":{"code":"conflict","reason":"claim_lost","message":"this run is no longer this claim's; drop it"}}`),
 		"POST " + runs + "r1/accept":    answer(503, `{"error":{"code":"unavailable","message":"restarting"}}`),
-		"POST " + runs + "r1/steps":     answer(400, `{"error":{"code":"invalid","message":"at most 50 steps at once"}}`),
+		"POST " + runs + "r1/items":     answer(400, `{"error":{"code":"invalid","message":"at most 100 items at once"}}`),
 		"POST " + runs + "r1/end":       answer(409, `{"error":{"code":"conflict","message":"report id e1 was already used for a different report; use a new id"}}`),
 		"POST " + runs + "r2/end":       answer(401, `{"error":{"code":"unauthorized","message":"this computer was removed"}}`),
 		"POST " + runs + "r3/end":       answer(403, `{"error":{"code":"forbidden","reason":"computer_gone","message":"the owner is no longer in the workspace"}}`),
@@ -154,8 +168,8 @@ func TestTheHTTPServerTellsTheComputerGoneFromNoLongerYoursFromAwayAndRefused(t 
 	if err := srv.Accept(ctx, "r1", "k", Accepted{}); err == nil || errors.Is(err, ErrNotYours) || refused(err) {
 		t.Fatalf("accept: %v", err)
 	}
-	if err := srv.Steps(ctx, "r1", "k", StepBatch{}); !refused(err) || errors.Is(err, ErrNotYours) {
-		t.Fatalf("steps: %v", err)
+	if _, err := srv.Items(ctx, "r1", "k", ItemsWrite{}); !refused(err) || errors.Is(err, ErrNotYours) {
+		t.Fatalf("items: %v", err)
 	}
 	if err := srv.End(ctx, "r1", "k", Ended{}); !refused(err) || errors.Is(err, ErrNotYours) {
 		t.Fatalf("an id used twice: %v", err)
@@ -215,7 +229,7 @@ func TestASuccessThatIsNotTheRoutesAnswerIsAPassingFailure(t *testing.T) {
 		srv, _ := testHTTP(t, map[string]func(http.ResponseWriter){
 			"PUT " + base: give, "PUT " + base + "/folders/p1": give, "DELETE " + base + "/folders/p1": give, "POST " + base + "/claim": give,
 			"POST " + base + "/runs/r1/renew": give, "GET " + base + "/runs/r1/watch": give,
-			"POST " + base + "/runs/r1/accept": give, "POST " + base + "/runs/r1/steps": give, "POST " + base + "/runs/r1/end": give,
+			"POST " + base + "/runs/r1/accept": give, "POST " + base + "/runs/r1/items": give, "POST " + base + "/runs/r1/end": give,
 		})
 		ctx := t.Context()
 		calls := map[string]func() error{
@@ -226,7 +240,7 @@ func TestASuccessThatIsNotTheRoutesAnswerIsAPassingFailure(t *testing.T) {
 			"renew":    func() error { _, err := srv.Renew(ctx, "r1", "k"); return err },
 			"watch":    func() error { _, err := srv.Watch(ctx, "r1", "k", 0); return err },
 			"accept":   func() error { return srv.Accept(ctx, "r1", "k", Accepted{}) },
-			"steps":    func() error { return srv.Steps(ctx, "r1", "k", StepBatch{}) },
+			"items":    func() error { _, err := srv.Items(ctx, "r1", "k", ItemsWrite{}); return err },
 			"end":      func() error { return srv.End(ctx, "r1", "k", Ended{}) },
 		}
 		for call, do := range calls {

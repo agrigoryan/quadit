@@ -1,4 +1,4 @@
-{"fixture":"recorded from Codex 0.170.0 on 2026-11-24, sanitized","exit":0,"stderr":"","expect":"ok","accepted":true,"session":"77777777-7777-7777-7777-777777777777","final":"again"}
+{"accepted":true,"exit":0,"expect":"ok","final":"again","fixture":"recorded from Codex 0.170.0 on 2026-11-24, sanitized","items":["1 text ok body(5)=\"again\""],"session":"77777777-7777-7777-7777-777777777777","stderr":"","usage":{}}
 {"type":"thread.started","thread_id":"77777777-7777-7777-7777-777777777777"}
 {"type":"turn.started"}
 {"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"again"}}

@@ -1,0 +1,134 @@
+package runner
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+// gitRepo is a git repository in a temporary folder, with one commit of
+// the files given.
+func gitRepo(t *testing.T, files map[string]string) string {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	dir := t.TempDir()
+	git(t, dir, "init", "-q")
+	for name, text := range files {
+		write(t, filepath.Join(dir, name), text)
+	}
+	if len(files) > 0 {
+		git(t, dir, "add", "-A")
+		git(t, dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "start")
+	}
+	return dir
+}
+
+func git(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir, cmd.Env = dir, gitEnv(append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1"))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %s: %v: %s", strings.Join(args, " "), err, out)
+	}
+}
+
+func write(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// testGitEnv is the environment the runner's git is given in a test: no
+// configuration of the person's.
+func testGitEnv() []string {
+	return append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1")
+}
+
+func TestTheFilesARunChangedAreWhatChangedInItsFolderSinceItBegan(t *testing.T) {
+	dir := gitRepo(t, map[string]string{"README.md": "# game\n", "main.go": "package main\n\nfunc main() {}\n", "old.txt": "a\nb\n",
+		"dirty.txt": "1\n", "notes/kept.md": "x\n"})
+	// Changed before the run: a tracked file edited, an untracked one.
+	write(t, filepath.Join(dir, "dirty.txt"), "1\n2\n")
+	write(t, filepath.Join(dir, "before.txt"), "already here\n")
+	ctx := context.Background()
+	st := gitNow(ctx, dir, testGitEnv())
+	if st == nil {
+		t.Fatal("a repository read as none")
+	}
+	// The run: an edit, a new file, a file removed, a binary file, the
+	// earlier change left alone, an ignored file.
+	write(t, filepath.Join(dir, "README.md"), "# game\nhello\nworld\n")
+	write(t, filepath.Join(dir, "new", "file.go"), "package new\n\nvar x = 1")
+	if err := os.Remove(filepath.Join(dir, "old.txt")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(dir, "logo.png"), "\x89PNG\x00\x01\x02")
+	write(t, filepath.Join(dir, ".gitignore"), "*.log\n")
+	write(t, filepath.Join(dir, "debug.log"), "noise\n")
+	files, more := st.changed(ctx)
+	want := []FileChange{{Path: ".gitignore", Added: 1}, {Path: "README.md", Added: 2}, {Path: "logo.png"}, {Path: "new/file.go", Added: 3},
+		{Path: "old.txt", Removed: 2}}
+	if !reflect.DeepEqual(files, want) || more != 0 {
+		t.Fatalf("changed %+v (%d more), want %+v", files, more, want)
+	}
+}
+
+func TestTheFilesOfARunAreOnlyThoseOfItsFolderInTheRepository(t *testing.T) {
+	root := gitRepo(t, map[string]string{"game/a.txt": "a\n", "other/b.txt": "b\n"})
+	dir := filepath.Join(root, "game")
+	ctx := context.Background()
+	st := gitNow(ctx, dir, testGitEnv())
+	write(t, filepath.Join(root, "game", "a.txt"), "a\nmore\n")
+	write(t, filepath.Join(root, "other", "b.txt"), "b\nmore\n")
+	write(t, filepath.Join(root, "game", "sub", "c.txt"), "c\n")
+	files, _ := st.changed(ctx)
+	if want := []FileChange{{Path: "a.txt", Added: 1}, {Path: "sub/c.txt", Added: 1}}; !reflect.DeepEqual(files, want) {
+		t.Fatalf("changed %+v, want %+v", files, want)
+	}
+}
+
+func TestARepositoryWithNoCommitCountsEverythingNewAndAFolderNotOneNothing(t *testing.T) {
+	dir := gitRepo(t, nil)
+	ctx := context.Background()
+	st := gitNow(ctx, dir, testGitEnv())
+	if st == nil {
+		t.Fatal("a repository with no commit read as none")
+	}
+	write(t, filepath.Join(dir, "a.txt"), "1\n2\n")
+	git(t, dir, "add", "a.txt") // staged, not committed
+	write(t, filepath.Join(dir, "b.txt"), "1\n")
+	if files, _ := st.changed(ctx); !reflect.DeepEqual(files, []FileChange{{Path: "a.txt", Added: 2}, {Path: "b.txt", Added: 1}}) {
+		t.Fatalf("changed %+v", files)
+	}
+	plain := t.TempDir()
+	if st := gitNow(ctx, plain, append(testGitEnv(), "GIT_CEILING_DIRECTORIES="+filepath.Dir(plain))); st != nil {
+		t.Fatalf("a folder that is no repository read as one: %+v", st)
+	}
+	var none *gitState
+	if files, more := none.changed(ctx); files != nil || more != 0 {
+		t.Fatalf("no repository changed %+v", files)
+	}
+}
+
+func TestTheFilesOfARunAreAtMostTwoHundred(t *testing.T) {
+	dir := gitRepo(t, map[string]string{"README.md": "x\n"})
+	ctx := context.Background()
+	st := gitNow(ctx, dir, testGitEnv())
+	for i := range 250 {
+		write(t, filepath.Join(dir, "gen", strings.Repeat("f", 1+i%5)+string(rune('a'+i%26))+strings.Repeat("0", i/26)+".txt"), "x\n")
+	}
+	files, more := st.changed(ctx)
+	if len(files) != maxFiles || more != 50 {
+		t.Fatalf("%d files, %d more", len(files), more)
+	}
+}

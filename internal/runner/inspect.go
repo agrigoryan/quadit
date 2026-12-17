@@ -183,7 +183,7 @@ func StopLeftPrograms(dir, machine string) []string {
 		l := defaultLadders()
 		switch group.check() {
 		case processOurs:
-			if !l.ladder(group, l.infra, nil, nil) {
+			if !l.ladder(group, l.infra, nil) {
 				left = append(left, fmt.Sprintf("run %s: its program (pid %d) could not be stopped", k.run, rec.PID))
 			}
 		case processUnknown:
@@ -202,7 +202,7 @@ func StopLeftPrograms(dir, machine string) []string {
 		}
 		group := stuckGroup(st.PID, st.Started)
 		l := defaultLadders()
-		if !l.ladder(group, l.infra, nil, nil) {
+		if !l.ladder(group, l.infra, nil) {
 			left = append(left, fmt.Sprintf("run %s: something of its program (group %d) could not be stopped", st.Run, st.PID))
 		}
 		group.release()

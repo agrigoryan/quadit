@@ -94,7 +94,8 @@ type timings struct {
 	claimWait, watchWait time.Duration // a long poll's wait
 	renew                time.Duration // a claim's renewal (the server lets it lapse after 45 s)
 	unrenewed            time.Duration // a running run with no renewal taken this long is stopped (the server gives it up at twice that)
-	steps                time.Duration // a batch of steps
+	items                time.Duration // a write of a run's transcript, at most this often
+	forceWatch           time.Duration // a run asked to stop asks again, this often, whether to stop at once
 	idle                 time.Duration // the idle watchdog, in time awake
 	watchdogTick         time.Duration
 	ladders              ladders
@@ -107,14 +108,14 @@ type timings struct {
 	probeWithin          time.Duration // one probe at most
 	awayFirst, awayMax   time.Duration // trying again while the server is away
 	endOnStop            time.Duration // the last try of the ends waiting, all of them, while the runner stops
-	lastSends            time.Duration // a run's last accept and steps, before its end, in all
+	lastSends            time.Duration // a run's last accept and transcript, before its end, in all
 	syncFolders          time.Duration // the folders made the server's as serve starts, the setup held
 	promptWrite          time.Duration // the prompt written to the program, in all
 }
 
 func defaultTimings() timings {
 	return timings{
-		claimWait: 30 * time.Second, watchWait: 30 * time.Second, renew: 15 * time.Second, unrenewed: 5 * time.Minute, steps: 2 * time.Second,
+		claimWait: 30 * time.Second, watchWait: 30 * time.Second, renew: 15 * time.Second, unrenewed: 5 * time.Minute, items: 400 * time.Millisecond, forceWatch: time.Second,
 		idle: 30 * time.Minute, watchdogTick: 10 * time.Second, ladders: defaultLadders(), drain: 5 * time.Second,
 		attemptWaits: []time.Duration{10 * time.Second, time.Minute}, sessionQuiet: 5 * time.Minute, sessionCheck: 30 * time.Second,
 		folderPoll: time.Second, probe: 10 * time.Minute, probeWithin: 10 * time.Second,
@@ -163,8 +164,8 @@ type serving struct {
 	// returns an error for them (ErrNotKept), the stop asked among them.
 	unkept []error
 	// endsHeld are the ends the delivery loop leaves alone: their runs
-	// still send their last steps, or they were given up until the next
-	// start.
+	// still send the last of their transcript, or they were given up
+	// until the next start.
 	endsHeld map[runKey]bool
 
 	// endsWake wakes the delivery loop (deliverEnds), which closes

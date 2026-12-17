@@ -21,12 +21,13 @@ var (
 )
 
 // Tools are the names of a program's agents' tools a fixture may hold:
-// the programs' own. Any other (an MCP server's, a plugin's) may say whose
-// setup it was. An MCP call's server and tool name are kept only as the
-// stand-ins docs and search.
+// the programs' own (Codex's subagent calls among them). Any other (an MCP
+// server's, a plugin's) may say whose setup it was. An MCP call's server
+// and tool name are kept only as the stand-ins docs and search.
 var Tools = []string{
 	"Agent", "Bash", "BashOutput", "Edit", "ExitPlanMode", "Glob", "Grep", "KillShell", "MultiEdit", "NotebookEdit",
 	"Read", "Task", "TodoWrite", "WebFetch", "WebSearch", "Write",
+	"spawn_agent", "wait",
 	"docs", "search",
 }
 

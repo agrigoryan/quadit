@@ -130,6 +130,11 @@ func (r *run) attempt(ctx context.Context, spec runSpec, prompt string, n int) (
 	case launchStalled:
 		r.log.Line("attempt", fmt.Sprintf("%d: the launcher did not say within %s whether it started the program: taken as started", n, launchWithin))
 	}
+	stage := StageStarting
+	if spec.Resume != "" {
+		stage = StageResuming
+	}
+	r.transcript.setStage(stage)
 	go pipes.give(prompt, t.promptWrite)
 	awake := keepAwake(ctx, group.id())
 
@@ -158,7 +163,7 @@ func (r *run) attempt(ctx context.Context, spec runSpec, prompt string, n int) (
 				// the attempt is not safe to repeat.
 				r.log.Line("out", "(a line too long to read, passed over)")
 				reader.Lost()
-				r.sawEvents([]programEvent{{Kind: evUnreadable}})
+				r.sawEvents([]programEvent{unreadableLine{}})
 				continue
 			}
 			// The token goes before anything reads the line: what it leads
@@ -193,7 +198,9 @@ func (r *run) attempt(ctx context.Context, spec runSpec, prompt string, n int) (
 	defer tick.Stop()
 	// What ended the program is decided when it exits: a stop asked by
 	// then makes the run stopped; one asked later changes nothing. The
-	// slower ladder gives way to the runner's own stop (ctx).
+	// slower ladder gives way to a force stop, and to the runner's own
+	// stop (ctx).
+	cuts := []ladderCut{{r.forceAsked, t.ladders.force}, {ctx.Done(), t.ladders.infra}}
 watch:
 	for {
 		select {
@@ -202,22 +209,25 @@ watch:
 				how = endedByStop
 			}
 			break watch
+		case <-r.forceAsked:
+			how = endedByStop
+			finished = t.ladders.ladder(group, t.ladders.force, exited)
 		case <-r.stopAsked:
 			how = endedByStop
-			finished = t.ladders.ladder(group, t.ladders.stop, exited, ctx.Done())
+			finished = t.ladders.ladder(group, t.ladders.stop, exited, cuts...)
 		case <-r.lost:
 			how = endedLost
-			finished = t.ladders.ladder(group, t.ladders.infra, exited, nil)
+			finished = t.ladders.ladder(group, t.ladders.infra, exited)
 		case <-ctx.Done():
 			how = endedInfra
-			finished = t.ladders.ladder(group, t.ladders.infra, exited, nil)
+			finished = t.ladders.ladder(group, t.ladders.infra, exited)
 		case <-tick.C:
 			if end := r.leaseEnd(ctx); end != endedItself {
 				how = end
-				finished = t.ladders.ladder(group, t.ladders.infra, exited, nil)
+				finished = t.ladders.ladder(group, t.ladders.infra, exited)
 			} else if s.clock.Awake()-time.Duration(lastOutput.Load()) >= t.idle {
 				how = endedIdle
-				finished = t.ladders.ladder(group, t.ladders.stop, exited, ctx.Done())
+				finished = t.ladders.ladder(group, t.ladders.stop, exited, cuts...)
 			}
 		}
 		if how != endedItself {
@@ -250,7 +260,7 @@ watch:
 		cut = true
 	}
 	if chanOpen(exited) || group.alive() {
-		finished = t.ladders.ladder(group, t.ladders.infra, exited, nil) && finished
+		finished = t.ladders.ladder(group, t.ladders.infra, exited) && finished
 	}
 	pipes.closeReads()
 	// The readers and what acts on their lines are waited for a while:
@@ -274,7 +284,7 @@ watch:
 	if cut || stuckReading {
 		// What it wrote and was not read may have been a tool's call: its
 		// work is not known, so the attempt is never made again.
-		r.sawEvents([]programEvent{{Kind: evUnreadable}})
+		r.sawEvents([]programEvent{unreadableLine{}})
 		r.log.Line("attempt", fmt.Sprintf("%d: its output was not all read: what it did is not known, so it is not started again", n))
 	}
 	awake()

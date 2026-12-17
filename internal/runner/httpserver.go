@@ -304,6 +304,7 @@ func (s *httpServer) Watch(ctx context.Context, run, claim string, wait time.Dur
 	var out struct {
 		State *string `json:"state"`
 		Stop  *bool   `json:"stop"`
+		Force bool    `json:"force"`
 	}
 	err := s.call(ctx, wait+s.within, http.MethodGet, "/runs/"+url.PathEscape(run)+"/watch", url.Values{"claim_id": {claim}, "wait": {seconds(wait)}}, nil, func(raw []byte) error {
 		if err := decodeAnswer(raw, &out); err != nil {
@@ -317,7 +318,7 @@ func (s *httpServer) Watch(ctx context.Context, run, claim string, wait time.Dur
 	if err != nil {
 		return Watched{}, err
 	}
-	w := Watched{State: *out.State, Stop: *out.Stop}
+	w := Watched{State: *out.State, Stop: *out.Stop, Force: out.Force}
 	switch w.State {
 	case "requested", "claimed", "running":
 	default:
@@ -330,8 +331,29 @@ func (s *httpServer) Accept(ctx context.Context, run, claim string, a Accepted) 
 	return s.report(ctx, run, "accept", claim, a)
 }
 
-func (s *httpServer) Steps(ctx context.Context, run, claim string, b StepBatch) error {
-	return s.report(ctx, run, "steps", claim, b)
+func (s *httpServer) Items(ctx context.Context, run, claim string, w ItemsWrite) (ItemsTaken, error) {
+	body := struct {
+		ClaimID string `json:"claim_id"`
+		ItemsWrite
+	}{claim, w}
+	var out struct {
+		Rev   *int64 `json:"rev"`
+		Stop  *bool  `json:"stop"`
+		Force bool   `json:"force"`
+	}
+	err := s.call(ctx, s.within, http.MethodPost, "/runs/"+url.PathEscape(run)+"/items", nil, body, func(raw []byte) error {
+		if err := decodeAnswer(raw, &out); err != nil {
+			return err
+		}
+		if out.Rev == nil || out.Stop == nil {
+			return errors.New(`no "rev" and "stop"`)
+		}
+		return nil
+	})
+	if err != nil {
+		return ItemsTaken{}, err
+	}
+	return ItemsTaken{Stop: *out.Stop, Force: out.Force}, nil
 }
 
 func (s *httpServer) End(ctx context.Context, run, claim string, e Ended) error {

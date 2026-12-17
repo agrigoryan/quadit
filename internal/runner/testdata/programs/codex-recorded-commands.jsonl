@@ -1,4 +1,4 @@
-{"accepted":true,"exit":0,"expect":"ok","final":"xxxx","fixture":"recorded from Codex 0.177.1 on 2026-12-16, scrubbed by scripts/scrubrecording","session":"11111111-1111-1111-1111-111111111111","stderr":"","steps":["shell","shell","shell"]}
+{"accepted":true,"exit":0,"expect":"ok","final":"xxxx","fixture":"recorded from Codex 0.177.1 on 2026-12-16, scrubbed by scripts/scrubrecording","items":["1 tool:shell ok \"/xxx/xxx -xx 'xxx 0 00000'\" exit=0 cut body(4096)=\"000 00000 00000 00000 0…\"","2 tool:shell failed \"/xxx/xxx -xx 'xx xx-xxxx-xxxx-xxxx'\" exit=1 body(49)=\"xx: xx-xxxx-xxxx-xxxx: …\"","3 tool:shell ok \"/xxx/xxx -xx 'xxx x xx 0 0 0; xx xxxx xxxx $x; xxxxx 0; xxxx'\" exit=0 body(21)=\"xxxx 0 xxxx 0 xxxx 0\"","4 text ok body(4)=\"xxxx\""],"session":"11111111-1111-1111-1111-111111111111","stderr":"","usage":{"input_tokens":60554,"output_tokens":216,"cache_read_tokens":51248}}
 {"thread_id":"11111111-1111-1111-1111-111111111111","type":"thread.started"}
 {"type":"turn.started"}
 {"item":{"aggregated_output":"","command":"/xxx/xxx -xx 'xxx 0 00000'","exit_code":null,"id":"item_1","status":"in_progress","type":"command_execution"},"type":"item.started"}
@@ -8,4 +8,4 @@
 {"item":{"aggregated_output":"","command":"/xxx/xxx -xx 'xxx x xx 0 0 0; xx xxxx xxxx $x; xxxxx 0; xxxx'","exit_code":null,"id":"item_3","status":"in_progress","type":"command_execution"},"type":"item.started"}
 {"item":{"aggregated_output":"xxxx 0\nxxxx 0\nxxxx 0\n","command":"/xxx/xxx -xx 'xxx x xx 0 0 0; xx xxxx xxxx $x; xxxxx 0; xxxx'","exit_code":0,"id":"item_3","status":"completed","type":"command_execution"},"type":"item.completed"}
 {"item":{"id":"item_4","phase":"final_answer","text":"xxxx","type":"agent_message"},"type":"item.completed"}
-{"type":"turn.completed","usage":{"cache_write_input_tokens":0,"cached_input_tokens":0,"input_tokens":0,"output_tokens":0,"reasoning_output_tokens":0}}
+{"type":"turn.completed","usage":{"cache_write_input_tokens":0,"cached_input_tokens":51248,"input_tokens":60554,"output_tokens":216,"reasoning_output_tokens":0}}

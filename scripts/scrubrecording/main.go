@@ -21,19 +21,24 @@
 //   - every text the model wrote or a command printed, and any field not
 //     known to be harmless: each letter becomes x, each digit 0, @ x,
 //     the rest kept, so its length and its lines stay;
-//   - the account's and the machine's: rate-limit and usage numbers (to 0),
-//     a rate limit's fields but its status (left out), every time as a
-//     number (to 0) or as a text (shaped),
+//   - the account's and the machine's: a rate limit's fields but its
+//     status (left out), every time as a number (to 0) or as a text
+//     (shaped),
 //     credential times, plugins and memory paths (left out), the lists of
 //     tools, skills, plugins, MCP servers and commands of system/init
 //     (emptied), the user's hooks (their lines left out);
 //   - and last, anywhere: the name of the person running it, this
 //     computer's name and the home folder.
 //
+// What a run used (tokens, cost, turns) is kept as it was: the transcript
+// shows it, and a count of tokens says nothing of whose they were. What
+// Claude Code keeps of a tool's result (tool_use_result) is kept too, its
+// texts shaped like any other.
+//
 // Standard error is kept as the program wrote it (its words are what a
 // lost session is told by), with the same ids, paths and names replaced.
 // When -out exists already, the expectations in its header (expect, final,
-// steps, …), written by hand, are kept. It refuses to write a fixture that
+// items, …) are kept. It refuses to write a fixture that
 // still holds a home folder's path (Windows' too), an e-mail address, what
 // looks like a computer's name, a date and time, a UUID that is not a
 // stand-in, or a tool name not the programs' own, in its text or in any
@@ -192,17 +197,15 @@ var (
 		"permissionMode", "apiKeySource", "claude_code_version", "output_style", "model", "trigger", "subagent_type",
 		"task_type", "last_tool_name", "tool", "server", "compact_result", "fast_mode_state", "view_mode")
 	// paths hold a file's path.
-	paths = set("cwd", "original_cwd", "file_path", "notebook_path", "path", "output_file")
+	paths = set("cwd", "original_cwd", "file_path", "notebook_path", "path", "output_file", "outputFile", "filePath", "persistedOutputPath")
 	// ids hold an id; the uuid fields the id of the line itself.
 	ids = set("id", "session_id", "thread_id", "tool_use_id", "parent_tool_use_id", "task_id", "agent_id", "message_id",
-		"request_id", "run_id", "hook_id", "sender_thread_id", "receiver_thread_ids")
+		"request_id", "run_id", "hook_id", "sender_thread_id", "receiver_thread_ids", "agentId")
 	// leftOut hold the account's or the computer's, and nothing a reader needs.
-	leftOut = set("plugins", "memory_paths", "messaging_socket_path", "credential_expires_at", "tool_use_result",
+	leftOut = set("plugins", "memory_paths", "messaging_socket_path", "credential_expires_at",
 		"additional_directories", "usageScopes")
 	// emptied are the lists of what is installed or connected.
 	emptied = set("tools", "skills", "slash_commands", "agents", "terminal_slash_commands", "mcp_servers")
-	// zeroed hold counts and money of the account, set to 0 throughout.
-	zeroed = set("usage", "modelUsage", "model_usage_since_last_result", "total_cost_usd", "compact_metadata")
 )
 
 func set(keys ...string) map[string]bool {
@@ -220,8 +223,6 @@ func (s *scrubber) value(key string, v any) any {
 		return nil
 	case emptied[key]:
 		return []any{}
-	case zeroed[key]:
-		return zero(v)
 	case timeKey.MatchString(key):
 		if _, ok := v.(json.Number); ok {
 			return 0
@@ -258,29 +259,6 @@ func (s *scrubber) value(key string, v any) any {
 		return s.str(key, v)
 	}
 	return v // numbers, booleans and null
-}
-
-// zero is v with every number in it 0 and every string an x-shaped one.
-func zero(v any) any {
-	switch v := v.(type) {
-	case map[string]any:
-		out := map[string]any{}
-		for k, child := range v {
-			out[k] = zero(child)
-		}
-		return out
-	case []any:
-		out := make([]any, len(v))
-		for i, child := range v {
-			out[i] = zero(child)
-		}
-		return out
-	case json.Number:
-		return 0
-	case string:
-		return shape(v)
-	}
-	return v
 }
 
 // timeKey is a field's name that holds a time: start_time, endTime,

@@ -107,7 +107,7 @@ func TestALadderStopsTheWholeGroup(t *testing.T) {
 	}
 	l := ladders{stop: []ladderStep{{sigInterrupt, 300 * time.Millisecond}, {sigTerminate, 300 * time.Millisecond}, {sigKill, time.Second}},
 		infra: defaultLadders().infra, poll: 10 * time.Millisecond}
-	if !l.ladder(group, l.stop, exited, nil) {
+	if !l.ladder(group, l.stop, exited) {
 		t.Fatal("the ladder says the group is left")
 	}
 	<-exited
@@ -116,13 +116,16 @@ func TestALadderStopsTheWholeGroup(t *testing.T) {
 	}
 }
 
-func TestAHurriedLadderGivesWayToTheQuickOne(t *testing.T) {
+func TestACutLadderGivesWayToTheQuickOne(t *testing.T) {
 	group, cmd, exited, _ := fakeInGroup(t, []fakeagent.Step{{Ignore: "SIGINT"}, {SleepMS: 60_000}})
 	l := ladders{stop: []ladderStep{{sigInterrupt, time.Minute}}, infra: []ladderStep{{sigKill, time.Second}}, poll: 10 * time.Millisecond}
-	hurry := make(chan struct{})
-	close(hurry) // the runner is stopping
+	cut, never := make(chan struct{}), make(chan struct{})
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		close(cut) // a force stop, or the runner stopping
+	}()
 	began := time.Now()
-	l.ladder(group, l.stop, exited, hurry)
+	l.ladder(group, l.stop, exited, ladderCut{never, nil}, ladderCut{cut, l.infra})
 	<-exited
 	if took := time.Since(began); took > 10*time.Second || groupLeft(cmd.Process.Pid) {
 		t.Fatalf("the ladder took %s, and the group is left: %v", took, groupLeft(cmd.Process.Pid))
@@ -210,7 +213,7 @@ func TestAGroupIsStoppedWholeAfterItsLeaderEnded(t *testing.T) {
 	}
 	before := groupSays(group, kid)
 	l := ladders{stop: defaultLadders().infra, infra: defaultLadders().infra, poll: 10 * time.Millisecond}
-	if !l.ladder(group, l.infra, ended, nil) {
+	if !l.ladder(group, l.infra, ended) {
 		t.Fatalf("the ladder says the group is left: before it %s; after %s", before, groupSays(group, kid))
 	}
 	if took, gone := endsWithin(kid, 5*time.Second); !gone {
@@ -328,7 +331,7 @@ func TestOnceTheLeaderIsGoneTheLadderGoesByItsGroup(t *testing.T) {
 	eventually(t, "child", func() bool { return child(record) != 0 })
 	left := leftGroup(group.id(), group.started())
 	l := ladders{infra: []ladderStep{{sigTerminate, 300 * time.Millisecond}, {sigKill, time.Second}}, poll: 10 * time.Millisecond}
-	if !l.ladder(left, l.infra, nil, nil) {
+	if !l.ladder(left, l.infra, nil) {
 		t.Fatal("the ladder says the group is left")
 	}
 	<-exited

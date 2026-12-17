@@ -1,4 +1,4 @@
-{"fixture":"synthetic","note":"written by hand in the documented stream-json form","exit":0,"stderr":"","expect":"ok","final":"Added the second line.","session":"22222222-2222-2222-2222-222222222222","steps":["Write:notes/todo.md","Refused:WebFetch"]}
+{"exit":0,"expect":"ok","final":"Added the second line.","fixture":"synthetic","items":["1 tool:Write running \"notes/todo.md\" path=notes/todo.md","2 text ok body(5)=\"Done.\"","3 notice ok \"Not allowed: WebFetch\""],"note":"written by hand in the documented stream-json form","session":"22222222-2222-2222-2222-222222222222","stderr":"","usage":null}
 {"type":"system","subtype":"init","cwd":"{folder}","session_id":"22222222-2222-2222-2222-222222222222","tools":["Bash"]}
 {"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_3","name":"Write","input":{"file_path":"notes/todo.md","content":"x"}}]},"session_id":"22222222-2222-2222-2222-222222222222"}
 {"type":"assistant","message":{"content":[{"type":"text","text":"Done."}]},"session_id":"22222222-2222-2222-2222-222222222222"}

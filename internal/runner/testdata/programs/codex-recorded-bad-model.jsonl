@@ -1,4 +1,4 @@
-{"accepted":false,"exit":1,"expect":"failed","final":"","fixture":"recorded from Codex 0.177.1 on 2026-12-16, scrubbed by scripts/scrubrecording","session":"11111111-1111-1111-1111-111111111111","stderr":"","steps":[]}
+{"accepted":false,"exit":1,"expect":"failed","final":"","fixture":"recorded from Codex 0.177.1 on 2026-12-16, scrubbed by scripts/scrubrecording","items":null,"session":"11111111-1111-1111-1111-111111111111","stderr":"","usage":null}
 {"thread_id":"11111111-1111-1111-1111-111111111111","type":"thread.started"}
 {"item":{"id":"item_1","message":"xxxxx xxxxxxxx xxx `xx-xxxx-xxxxx-xxx` xxx xxxxx. xxxxxxxxxx xx xxxxxxxx xxxxxxxx; xxxx xxx xxxxxxx xxxxxxxxxxx xxx xxxxx xxxxxx.","type":"error"},"type":"item.completed"}
 {"type":"turn.started"}

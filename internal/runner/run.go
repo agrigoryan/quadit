@@ -6,6 +6,7 @@
 package runner
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -34,12 +35,16 @@ type run struct {
 	token  string            // the run token, of Quadit's form
 	mask   *strings.Replacer // the run token out of anything written or sent
 
-	stopAsked, lost   chan struct{}
-	done              chan struct{} // closed once the run let go of everything
-	replaces          *run          // the claim of the run this one replaces, until it ended
-	stopOnce, lostOne sync.Once
-	lostWhy           error         // what the server said as the run was lost (nil: it ended it, or it was claimed again here)
-	wake              chan struct{} // the reports have something to send now
+	// stopAsked is a member's stop; forceAsked a force stop, which asks
+	// the stop too.
+	stopAsked, forceAsked        chan struct{}
+	lost                         chan struct{}
+	done                         chan struct{} // closed once the run let go of everything
+	replaces                     *run          // the claim of the run this one replaces, until it ended
+	stopOnce, forceOnce, lostOne sync.Once
+	lostWhy                      error         // what the server said as the run was lost (nil: it ended it, or it was claimed again here)
+	wake                         chan struct{} // the reports have something to send now
+	transcript                   *transcript
 
 	recMu      sync.Mutex // held while the record is written: the writes in order
 	mu         sync.Mutex
@@ -56,13 +61,8 @@ type run struct {
 	// acceptWanted is a program that took the task on before it said its
 	// session (Codex's thread): the accept is made once it says it.
 	acceptWanted bool
-	steps        []Step     // not sent yet, the oldest first
-	missing      int        // steps lost (fallen out, or refused) not yet said
-	batch        *StepBatch // the batch being sent, sent again under its id until taken
-	batchMiss    int        // the steps the batch's first one says are missing
-	noSteps      bool       // a stop was asked: the server takes no more steps, so none are sent
-	stuck        bool       // something of the program may still run: the folder stays closed
-	stuckPID     int        // then the group's id and its leader's start
+	stuck        bool // something of the program may still run: the folder stays closed
+	stuckPID     int  // then the group's id and its leader's start
 	stuckStart   string
 	lock         *os.File // the folder's lock, which the program inherits
 	// claimAsked is when the claim's answer came; leaseFrom, then, or
@@ -108,7 +108,8 @@ func (s *serving) reserve(c *Claim, asked instant) (*run, bool) {
 		s.say(c.Task.Key, "a run passed over: %v", err)
 		return nil, false
 	}
-	r := &run{s: s, c: c, key: key, stopAsked: make(chan struct{}), lost: make(chan struct{}), wake: make(chan struct{}, 1), done: make(chan struct{})}
+	r := &run{s: s, c: c, key: key, stopAsked: make(chan struct{}), forceAsked: make(chan struct{}), lost: make(chan struct{}), wake: make(chan struct{}, 1), done: make(chan struct{})}
+	r.transcript = newTranscript(c.Run.NextOrdinal, r.masked, s.clock.Now)
 	r.claimAsked, r.leaseFrom, r.lease = asked, asked, leaseOr(c.Run.LeaseMS)
 	old, same := s.workOn(r)
 	if same {
@@ -143,8 +144,8 @@ func (s *serving) runClaim(ctx context.Context, r *run) {
 		s.say(c.Task.Key, "run %s: %s (%v): dropped here", c.Run.ID, why, err)
 		return
 	}
-	// The claim is renewed until the run's end is written down and its
-	// last steps sent; the delivery loop renews it from then on.
+	// The claim is renewed until the run's end is written down and the
+	// last of its transcript sent; the delivery loop renews it from then on.
 	renewal, stopRenewal := context.WithCancel(ctx)
 	var renewing sync.WaitGroup
 	defer renewing.Wait()
@@ -218,6 +219,7 @@ func (r *run) work(ctx context.Context) (ending, *os.File) {
 		return failed(ReasonStartFailed, fmt.Sprintf("%s is not on %s.", name, r.setup.Name), name+" is not on this computer"), nil
 	}
 	r.prog, r.path = prog, found.path
+	r.transcript.setStage(StagePreparing)
 	// The folder is the project's, by its id; the server's label of it
 	// must be this computer's, and the folder the very one added.
 	folder, ok := r.setup.folderOf(c.Task.ProjectID)
@@ -231,6 +233,7 @@ func (r *run) work(ctx context.Context) (ending, *os.File) {
 			fmt.Sprintf("the server's folder for %s is %s, this computer's %s: quadit runner status shows it", c.Task.ProjectKey, c.FolderLabel, folder.Label)), nil
 	}
 	r.folder = folder
+	r.transcript.workIn(folder.Path, found.SignIn == SignInAPIKey)
 	err := writeFile(r.key.folder(s.cfg.Dir), []byte(folder.Identity+"\n"+folder.Path))
 	if err == nil {
 		err = r.saveRecord(func(rec *runRecord) { rec.Folder, rec.FolderID, rec.Label = folder.Path, folder.Identity, folder.Label })
@@ -271,7 +274,20 @@ func (r *run) work(ctx context.Context) (ending, *os.File) {
 			return end, lock
 		}
 	}
-	return r.attempts(ctx, resume), lock
+	before := gitNow(ctx, folder.Path, s.env)
+	end = r.attempts(ctx, resume)
+	if !end.lost && r.begun() {
+		end.end.Files, end.end.FilesMore = before.changed(ctx)
+	}
+	return end, lock
+}
+
+// begun is whether the program began to work: it took the task on, or a
+// tool of its ran.
+func (r *run) begun() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.tools || r.accept != nil || r.acceptWanted
 }
 
 // attempts starts the program, again while no work was done, until the
@@ -335,7 +351,7 @@ func (r *run) attempts(ctx context.Context, resume string) ending {
 		case how == endedFolderMoved:
 			return r.folderMoved()
 		case how == endedByStop:
-			return ending{end: Ended{State: StateStopped, Final: out.Final}, line: "stopped: a member asked it to stop"}
+			return ending{end: Ended{State: StateStopped, Final: r.lastWords(out)}, line: "stopped: a member asked it to stop"}
 		case how == endedInfra:
 			return failed(ReasonInterrupted, "Quadit stopped on "+r.setup.Name+" while this run worked.", "Quadit stopped while this run worked")
 		case out.Kind == outcomeUsageLimit:
@@ -349,9 +365,10 @@ func (r *run) attempts(ctx context.Context, resume string) ending {
 			s.probeAgain()
 			return failed(ReasonNotSignedIn, "", r.prog.Title()+" is not signed in on this computer")
 		case how == endedIdle:
-			return failed(ReasonIdle, out.Final, fmt.Sprintf("%s printed nothing for %s, so Quadit stopped it", r.prog.Title(), t.idle))
+			return failed(ReasonIdle, r.lastWords(out), fmt.Sprintf("%s printed nothing for %s, so Quadit stopped it", r.prog.Title(), t.idle))
 		case out.Kind == outcomeLostSession && !begun && !lostHere && attempt < 3:
 			lostHere, resume = true, ""
+			r.transcript.notice(r.prog.Title()+"'s session was not on this computer: started a new one", nil)
 			continue
 		case out.Kind == outcomeLostSession && !begun && lostHere:
 			// The one fresh session was lost too: that is final.
@@ -371,7 +388,7 @@ func (r *run) attempts(ctx context.Context, resume string) ending {
 		case out.Kind == outcomeOK:
 			return ending{end: Ended{State: StateDone, Final: out.Final}, line: "done"}
 		case begun:
-			end := failed(ReasonProgramError, out.Final, fmt.Sprintf("%s failed after it began to work (%s)", r.prog.Title(), out.Detail))
+			end := failed(ReasonProgramError, r.lastWords(out), fmt.Sprintf("%s failed after it began to work (%s)", r.prog.Title(), out.Detail))
 			if out.Kind == outcomeLostSession {
 				end.end.SessionState = SessionLost // its session is not one to resume
 			}
@@ -381,6 +398,7 @@ func (r *run) attempts(ctx context.Context, resume string) ending {
 			if end, ok := r.pauseWithin(ctx, wait); !ok {
 				return end
 			}
+			r.transcript.notice("Started again after "+r.prog.Title()+" ended before it began", nil)
 		default:
 			return failed(ReasonStartFailed, r.prog.Title()+" did not start on "+r.setup.Name+": "+out.Detail,
 				fmt.Sprintf("%s did not start (%s)", r.prog.Title(), out.Detail))
@@ -423,24 +441,15 @@ func nonce() string {
 	return hex.EncodeToString(b[:])
 }
 
-// sawEvents takes what the program's output said.
+// sawEvents takes what the program's output said: its session, its
+// taking the task on and its work for the run; everything for its
+// transcript.
 func (r *run) sawEvents(events []programEvent) {
-	now := r.s.clock.Now()
 	accepted := false
-	defer func() {
-		if accepted {
-			r.keepAccept() // not written: not sent, until it is
-			select {
-			case r.wake <- struct{}{}:
-			default:
-			}
-		}
-	}()
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	for _, ev := range events {
-		switch ev.Kind {
-		case evSession:
+		switch ev := ev.(type) {
+		case sessionSaid:
 			if r.prog.Name() != core.ProgramClaude && r.session == "" && id.Valid(ev.Session) {
 				r.session = ev.Session
 				r.rec.Session = ev.Session
@@ -448,7 +457,7 @@ func (r *run) sawEvents(events []programEvent) {
 					accepted = r.makeAccept()
 				}
 			}
-		case evAccepted:
+		case turnTaken:
 			// An accept names the session, as every one the server takes:
 			// one taken before its session was said waits for it.
 			if r.accept == nil && r.session == "" {
@@ -456,22 +465,25 @@ func (r *run) sawEvents(events []programEvent) {
 			} else if r.accept == nil {
 				accepted = r.makeAccept()
 			}
-		case evTool, evUnreadable:
-			r.tools = true
-		case evStep:
-			step := ev.Step
-			step.Tool, step.Text = r.masked(step.Tool), r.masked(step.Text)
-			step.At = now.UnixMilli()
-			if r.noSteps {
-				break
-			}
-			r.steps = append(r.steps, step)
-			if over := len(r.steps) - keptSteps; over > 0 {
-				r.steps = r.steps[over:]
-				r.missing += over
-			}
+		case unreadableLine, toolBegun, toolEnded, subagentBegun, subagentEnded:
+			r.tools = true // the work may have had effects: not started again
 		}
 	}
+	r.mu.Unlock()
+	r.transcript.said(events)
+	if accepted {
+		r.keepAccept() // not written: not sent, until it is
+		select {
+		case r.wake <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// lastWords is what a run that did not end done says last: its program's
+// final message, else the agent's last words in its transcript.
+func (r *run) lastWords(out outcome) string {
+	return cmp.Or(out.Final, r.transcript.lastText())
 }
 
 // makeAccept makes the accept, of the session known; r.mu held.
@@ -480,10 +492,6 @@ func (r *run) makeAccept() bool {
 	r.rec.Accepted, r.rec.Session = r.accept, r.session
 	return true
 }
-
-// keptSteps is how many steps not yet sent are kept: the server keeps no
-// more of a run.
-const keptSteps = 200
 
 // saveRecord changes the run's record and writes it.
 func (r *run) saveRecord(change func(*runRecord)) error {
@@ -529,8 +537,14 @@ func (r *run) keepAccept() {
 	r.mu.Unlock()
 }
 
-// askStop is a member's stop; lose is the run no longer this computer's.
+// askStop is a member's stop; askForce a member's force stop, which is a
+// stop too; lose is the run no longer this computer's.
 func (r *run) askStop() { r.stopOnce.Do(func() { close(r.stopAsked) }) }
+
+func (r *run) askForce() {
+	r.forceOnce.Do(func() { close(r.forceAsked) })
+	r.askStop()
+}
 
 // lose drops the run, the server having said it is no longer this
 // computer's (err; nil: it was claimed again here); a computer the server
@@ -754,6 +768,9 @@ func (r *run) finish(ctx context.Context, end ending, lock *os.File) {
 	e := end.end
 	e.ID = id.New()
 	e.Final = cutText(r.masked(e.Final), maxFinal)
+	if e.Usage = r.transcript.usageNow(); e.Usage != nil {
+		e.Model = e.Usage.Model
+	}
 	if e.SessionState == "" && accept != nil && session != "" {
 		e.SessionState = SessionOK
 	}
@@ -775,6 +792,7 @@ func (r *run) finish(ctx context.Context, end ending, lock *os.File) {
 		return
 	}
 	letGo()
+	r.transcript.endOpen()
 	r.lastSends(ctx, &pending)
 	s.wakeDelivery()
 }

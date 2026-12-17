@@ -1,5 +1,5 @@
-{"accepted":true,"exit":0,"expect":"ok","final":"xxxxx","fixture":"recorded from Codex 0.177.1 on 2026-12-16, scrubbed by scripts/scrubrecording","session":"11111111-1111-1111-1111-111111111111","stderr":"","steps":[]}
+{"accepted":true,"exit":0,"expect":"ok","final":"xxxxx","fixture":"recorded from Codex 0.177.1 on 2026-12-16, scrubbed by scripts/scrubrecording","items":["1 text ok body(5)=\"xxxxx\""],"session":"11111111-1111-1111-1111-111111111111","stderr":"","usage":{"input_tokens":14877,"output_tokens":5,"cache_read_tokens":11136}}
 {"thread_id":"11111111-1111-1111-1111-111111111111","type":"thread.started"}
 {"type":"turn.started"}
 {"item":{"id":"item_1","phase":"final_answer","text":"xxxxx","type":"agent_message"},"type":"item.completed"}
-{"type":"turn.completed","usage":{"cache_write_input_tokens":0,"cached_input_tokens":0,"input_tokens":0,"output_tokens":0,"reasoning_output_tokens":0}}
+{"type":"turn.completed","usage":{"cache_write_input_tokens":0,"cached_input_tokens":11136,"input_tokens":14877,"output_tokens":5,"reasoning_output_tokens":0}}

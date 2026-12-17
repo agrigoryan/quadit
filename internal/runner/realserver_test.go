@@ -272,7 +272,6 @@ type taskRun struct {
 	ID, State, Reason, Summary string
 	AskedBy                    string `json:"asked_by"`
 	Changes                    int
-	Steps                      []Step
 	ResetsAt                   int64  `json:"resets_at"`
 	ContinuesRun               string `json:"continues_run"`
 	RunnerID                   string `json:"runner_id"`
@@ -299,6 +298,22 @@ func (rs *realServer) page(key string) taskPage {
 	rs.do(nil, rs.owner, "GET", ws+"/tasks/"+key+"?raw=1", nil, 200, &p)
 	slices.SortFunc(p.Runs, func(a, b taskRun) int { return strings.Compare(a.ID, b.ID) }) // ids go by time
 	return p
+}
+
+// runItems is a run's transcript as a member reads it, and its usage.
+type runItems struct {
+	Items []RunItem
+	Usage *Usage
+	Stage string
+	Ended bool
+}
+
+// items reads a run's transcript, all of it.
+func (rs *realServer) items(run string) runItems {
+	rs.t.Helper()
+	var out runItems
+	rs.do(nil, rs.owner, "GET", ws+"/runs/"+run+"/items?after=0&limit=1000", nil, 200, &out)
+	return out
 }
 
 // runOf is the newest run on a task, as its page shows it.

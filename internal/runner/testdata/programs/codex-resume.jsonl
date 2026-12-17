@@ -1,4 +1,4 @@
-{"fixture":"synthetic","note":"written by hand in the documented codex exec --json form","exit":0,"stderr":"","expect":"ok","final":"Added the second line.","session":"44444444-4444-4444-4444-444444444444","steps":["docs.search","web search"]}
+{"exit":0,"expect":"ok","final":"Added the second line.","fixture":"synthetic","items":["1 tool:docs.search running \"docs.search\"","2 tool:web_search running \"x\"","3 text ok body(22)=\"Added the second line.\""],"note":"written by hand in the documented codex exec --json form","session":"44444444-4444-4444-4444-444444444444","stderr":"","usage":{"input_tokens":10,"output_tokens":2}}
 {"type":"thread.started","thread_id":"44444444-4444-4444-4444-444444444444"}
 {"type":"turn.started"}
 {"type":"item.started","item":{"id":"item_4","type":"mcp_tool_call","server":"docs","tool":"search","status":"in_progress"}}

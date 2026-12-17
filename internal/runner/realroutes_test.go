@@ -57,7 +57,7 @@ func TestTheClientHoldsToTheRealRoutesFromClaimToEnd(t *testing.T) {
 	rs.assign(key, "artist")
 
 	c := claimNow(t, srv)
-	if c.Run.LeaseMS != 45_000 || c.Run.AcceptMS != 600_000 || c.Task.ProjectID != project || c.Task.Key != key || !auth.IsAPIToken(c.Token) ||
+	if c.Run.LeaseMS != 45_000 || c.Run.AcceptMS != 600_000 || c.Run.NextOrdinal != 1 || c.Task.ProjectID != project || c.Task.Key != key || !auth.IsAPIToken(c.Token) ||
 		c.Agent.Program != "claude" || c.AskedBy != "@aram" || c.Agent.Handle != "@artist" || len(c.Items) != 1 || c.Items[0].Type != "assigned" {
 		t.Fatalf("the claim: %+v", c)
 	}
@@ -71,26 +71,32 @@ func TestTheClientHoldsToTheRealRoutesFromClaimToEnd(t *testing.T) {
 	if err := srv.Accept(ctx, c.Run.ID, c.Run.ClaimID, accept); err != nil {
 		t.Fatal(err)
 	}
-	batch := StepBatch{ID: id.New(), Steps: []Step{{Tool: "Bash", Text: "go test ./...", At: time.Now().UnixMilli()}}}
-	if err := srv.Steps(ctx, c.Run.ID, c.Run.ClaimID, batch); err != nil {
-		t.Fatal(err)
+	// A write is an upsert by ordinal: an item written again is the same
+	// item, as it is now.
+	at := time.Now().UnixMilli()
+	running := RunItem{Ordinal: 1, Kind: ItemTool, State: ItemRunning, Tool: "Bash", Title: "go test ./...", StartedAt: at}
+	if taken, err := srv.Items(ctx, c.Run.ID, c.Run.ClaimID, ItemsWrite{Items: []RunItem{running}, Stage: StageWorking}); err != nil || taken.Stop || taken.Force {
+		t.Fatalf("items taken %+v: %v", taken, err)
 	}
-	// A report sent again byte for byte is taken once; another under its
-	// id is refused.
-	if err := srv.Steps(ctx, c.Run.ID, c.Run.ClaimID, batch); err != nil {
-		t.Fatalf("the same steps again: %v", err)
+	exit := 0
+	ended := running
+	ended.State, ended.Body, ended.Meta, ended.EndedAt = ItemOK, "ok", &Meta{Exit: &exit, MS: 900}, at+900
+	usage := &Usage{Model: "claude-opus-4-7", InputTokens: 1200, OutputTokens: 40, Turns: 1}
+	if _, err := srv.Items(ctx, c.Run.ID, c.Run.ClaimID, ItemsWrite{Items: []RunItem{ended}, Usage: usage}); err != nil {
+		t.Fatalf("the item again: %v", err)
 	}
-	other := StepBatch{ID: batch.ID, Steps: []Step{{Text: "something else", At: time.Now().UnixMilli()}}}
-	if err := srv.Steps(ctx, c.Run.ID, c.Run.ClaimID, other); !refusedAs(err, http.StatusConflict, "") {
-		t.Fatalf("other steps under the same id: %v", err)
-	}
-	end := Ended{ID: id.New(), State: StateDone, Final: "The boss is drawn.", SessionState: SessionOK}
+	end := Ended{ID: id.New(), State: StateDone, Final: "The boss is drawn.", SessionState: SessionOK, Usage: usage, Model: usage.Model,
+		Files: []FileChange{{Path: "boss.png"}, {Path: "notes.md", Added: 3, Removed: 1}}, FilesMore: 1}
 	if err := srv.End(ctx, c.Run.ID, c.Run.ClaimID, end); err != nil {
 		t.Fatal(err)
 	}
 	page := rs.page(key)
-	if len(page.Runs) != 1 || page.Runs[0].State != StateDone || len(page.Runs[0].Steps) != 1 || page.Runs[0].Summary != end.Final {
+	if len(page.Runs) != 1 || page.Runs[0].State != StateDone || page.Runs[0].Summary != end.Final {
 		t.Fatalf("the run: %+v", page.Runs)
+	}
+	if got := rs.items(c.Run.ID); len(got.Items) != 1 || got.Items[0].State != ItemOK || got.Items[0].Body != "ok" || got.Usage == nil ||
+		got.Usage.OutputTokens != 40 || !got.Ended {
+		t.Fatalf("the transcript: %+v", got)
 	}
 	if len(page.Comments) != 1 || page.Comments[0].Body != end.Final || page.Comments[0].RunID != c.Run.ID {
 		t.Fatalf("the reply: %+v", page.Comments)
@@ -103,8 +109,8 @@ func TestTheClientHoldsToTheRealRoutesFromClaimToEnd(t *testing.T) {
 	if _, err := srv.Renew(ctx, c.Run.ID, c.Run.ClaimID); !errors.Is(err, ErrNotYours) || errors.Is(err, ErrComputerGone) {
 		t.Fatalf("renewed after the end: %v", err)
 	}
-	if err := srv.Steps(ctx, c.Run.ID, c.Run.ClaimID, StepBatch{ID: id.New(), Steps: batch.Steps}); !errors.Is(err, ErrNotYours) {
-		t.Fatalf("steps after the end: %v", err)
+	if _, err := srv.Items(ctx, c.Run.ID, c.Run.ClaimID, ItemsWrite{Items: []RunItem{ended}}); !errors.Is(err, ErrNotYours) {
+		t.Fatalf("items after the end: %v", err)
 	}
 	if w, err := srv.Watch(ctx, c.Run.ID, c.Run.ClaimID, time.Second); err != nil || !w.Ended {
 		t.Fatalf("watched after the end %+v: %v", w, err)
@@ -134,8 +140,17 @@ func TestTheClientHoldsToTheRealRoutesOnAStop(t *testing.T) {
 	if _, err := srv.Renew(ctx, c.Run.ID, c.Run.ClaimID); err != nil {
 		t.Fatalf("renewed after the stop: %v", err)
 	}
-	if err := srv.Steps(ctx, c.Run.ID, c.Run.ClaimID, StepBatch{ID: id.New(), Steps: []Step{{Text: "more", At: 1}}}); !refusedAs(err, http.StatusConflict, "stop_requested") {
-		t.Fatalf("steps after the stop: %v", err)
+	// The program's last words after a stop are still its transcript's.
+	last := RunItem{Ordinal: 1, Kind: ItemText, State: ItemOK, Body: "Stopping.", StartedAt: time.Now().UnixMilli()}
+	if taken, err := srv.Items(ctx, c.Run.ID, c.Run.ClaimID, ItemsWrite{Items: []RunItem{last}}); err != nil || !taken.Stop || taken.Force {
+		t.Fatalf("items after the stop %+v: %v", taken, err)
+	}
+	rs.change("run.stop", map[string]any{"id": c.Run.ID, "force": true})
+	if w, err := srv.Watch(ctx, c.Run.ID, c.Run.ClaimID, 5*time.Second); err != nil || !w.Stop || !w.Force {
+		t.Fatalf("watched after a force stop %+v: %v", w, err)
+	}
+	if taken, err := srv.Items(ctx, c.Run.ID, c.Run.ClaimID, ItemsWrite{Items: []RunItem{}}); err != nil || !taken.Stop || !taken.Force {
+		t.Fatalf("items after a force stop %+v: %v", taken, err)
 	}
 	if err := srv.End(ctx, c.Run.ID, c.Run.ClaimID, Ended{ID: id.New(), State: StateDone, Final: "Done anyway."}); !refusedAs(err, http.StatusConflict, "stop_requested") {
 		t.Fatalf("done after the stop: %v", err)
@@ -334,6 +349,31 @@ func refusals(t *testing.T, srv Server, c *Claim) {
 	}
 	if err := srv.End(ctx, run, claim, Ended{ID: first.ID, State: StateDone, Final: "x"}); !refusedAs(err, http.StatusConflict, "") {
 		t.Fatalf("an end under the accept's id: %v", err)
+	}
+	text := RunItem{Ordinal: 1, Kind: ItemText, State: ItemOK, Body: "Looking.", StartedAt: 1}
+	if _, err := srv.Items(ctx, run, claim, ItemsWrite{Items: []RunItem{text}}); err != nil {
+		t.Fatalf("an item: %v", err)
+	}
+	asTool := text
+	asTool.Kind = ItemTool
+	if _, err := srv.Items(ctx, run, claim, ItemsWrite{Items: []RunItem{asTool}}); !refusedAs(err, http.StatusBadRequest, "") {
+		t.Fatalf("an item's kind changed: %v", err)
+	}
+	child := RunItem{Ordinal: 2, Kind: ItemTool, Parent: 1, State: ItemRunning, Tool: "Bash", StartedAt: 1}
+	if _, err := srv.Items(ctx, run, claim, ItemsWrite{Items: []RunItem{child}}); !refusedAs(err, http.StatusBadRequest, "") {
+		t.Fatalf("a parent that is no subagent: %v", err)
+	}
+	subagent := RunItem{Ordinal: 3, Kind: ItemSubagent, State: ItemRunning, Tool: "Agent", StartedAt: 1}
+	child.Parent = 3
+	if _, err := srv.Items(ctx, run, claim, ItemsWrite{Items: []RunItem{child, subagent}}); err != nil {
+		t.Fatalf("a subagent's child, the subagent in the same write: %v", err)
+	}
+	many := make([]RunItem, maxItemsWrite+1)
+	for i := range many {
+		many[i] = RunItem{Ordinal: 10 + i, Kind: ItemText, State: ItemOK, StartedAt: 1}
+	}
+	if _, err := srv.Items(ctx, run, claim, ItemsWrite{Items: many}); !refusedAs(err, http.StatusBadRequest, "") {
+		t.Fatalf("101 items: %v", err)
 	}
 }
 

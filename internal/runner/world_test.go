@@ -19,10 +19,10 @@ import (
 // real ones; the idle watchdog's limit stays, driven by the test clock.
 func testTimings() *timings {
 	return &timings{
-		claimWait: 200 * time.Millisecond, watchWait: 200 * time.Millisecond, renew: 20 * time.Millisecond, unrenewed: 5 * time.Minute, steps: 10 * time.Millisecond,
+		claimWait: 200 * time.Millisecond, watchWait: 200 * time.Millisecond, renew: 20 * time.Millisecond, unrenewed: 5 * time.Minute, items: 10 * time.Millisecond, forceWatch: 20 * time.Millisecond,
 		idle: 30 * time.Minute, watchdogTick: 5 * time.Millisecond,
 		ladders: ladders{stop: []ladderStep{{sigInterrupt, 2 * time.Second}, {sigTerminate, time.Second}, {sigKill, time.Second}},
-			infra: []ladderStep{{sigTerminate, time.Second}, {sigKill, time.Second}}, poll: 2 * time.Millisecond},
+			infra: []ladderStep{{sigTerminate, time.Second}, {sigKill, time.Second}}, force: []ladderStep{{sigKill, time.Second}}, poll: 2 * time.Millisecond},
 		drain: 300 * time.Millisecond, attemptWaits: []time.Duration{5 * time.Millisecond, 5 * time.Millisecond},
 		sessionQuiet: 5 * time.Minute, sessionCheck: 10 * time.Millisecond, folderPoll: 5 * time.Millisecond,
 		probe: time.Hour, probeWithin: 10 * time.Second, awayFirst: 5 * time.Millisecond, awayMax: 20 * time.Millisecond,

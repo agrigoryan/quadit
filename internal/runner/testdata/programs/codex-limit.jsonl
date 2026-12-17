@@ -1,4 +1,4 @@
-{"fixture":"synthetic","note":"written by hand: UNVERIFIED wording of a usage limit and its reset time","exit":1,"stderr":"","expect":"usage_limit","resets_at":"2026-11-24T15:05:00Z"}
+{"exit":1,"expect":"usage_limit","fixture":"synthetic","items":null,"note":"written by hand: UNVERIFIED wording of a usage limit and its reset time","resets_at":"2026-11-24T15:05:00Z","stderr":"","usage":null}
 {"type":"thread.started","thread_id":"44444444-4444-4444-4444-444444444444"}
 {"type":"turn.started"}
 {"type":"error","message":"You've hit your usage limit. Upgrade to Pro (https://openai.com/chatgpt/pricing) or try again at 3:05 PM."}

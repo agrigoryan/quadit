@@ -1,4 +1,4 @@
-{"fixture":"synthetic","note":"written by hand from the Agent SDK's message types: the rejected rate-limit event and the assistant error","exit":1,"stderr":"","expect":"usage_limit","resets_at":"2024-11-24T18:00:00Z"}
+{"exit":1,"expect":"usage_limit","fixture":"synthetic","items":["1 text ok body(20)=\"Looking at the code.\""],"note":"written by hand from the Agent SDK's message types: the rejected rate-limit event and the assistant error","resets_at":"2024-11-24T18:00:00Z","stderr":"","usage":null}
 {"type":"system","subtype":"init","cwd":"{folder}","session_id":"22222222-2222-2222-2222-222222222222","tools":["Bash"]}
 {"type":"assistant","message":{"content":[{"type":"text","text":"Looking at the code."}]},"session_id":"22222222-2222-2222-2222-222222222222"}
 {"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1732471200,"rateLimitType":"five_hour"},"session_id":"22222222-2222-2222-2222-222222222222"}

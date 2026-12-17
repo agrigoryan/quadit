@@ -30,8 +30,11 @@ func TestE2EAnAssignedTaskIsWorkedAndRepliedTo(t *testing.T) {
 	e.rs.waitFor("the run done", func() bool { return e.rs.runOf(key).State == StateDone })
 	run := e.rs.runOf(key)
 	page := e.rs.page(key)
-	if len(page.Runs) != 1 || run.Reason != "" || len(run.Steps) == 0 || run.Summary != "Added hello to the readme." {
+	if len(page.Runs) != 1 || run.Reason != "" || run.Summary != "Added hello to the readme." {
 		t.Fatalf("the run: %+v", page.Runs)
+	}
+	if got := e.rs.items(run.ID); len(got.Items) < 3 || got.Stage != StageWorking || !got.Ended {
+		t.Fatalf("the run's transcript: %+v", got)
 	}
 	if n := len(page.Comments); n != 1 || page.Comments[0].Body != run.Summary || page.Comments[0].RunID != run.ID || page.Comments[0].AuthorID != page.Task.AssigneeID {
 		t.Fatalf("the reply: %+v (the agent %s)", page.Comments, page.Task.AssigneeID)

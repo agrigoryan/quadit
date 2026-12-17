@@ -22,8 +22,8 @@ import (
 
 // deliverEnds sends every end written down, until ctx ends; then each is
 // tried once more, all within one short time, and what is left stays on
-// disk for the next start. An end whose run still sends its last steps
-// (holdEnd) waits for it. While the server cannot be reached, or the runs
+// disk for the next start. An end whose run still sends the last of its
+// transcript (holdEnd) waits for it. While the server cannot be reached, or the runs
 // folder cannot be read, an end is tried again after a while that grows,
 // each on its own.
 func (s *serving) deliverEnds(ctx context.Context) {
@@ -177,8 +177,8 @@ func (s *serving) endsToSend() ([]runKey, error) {
 	return out, nil
 }
 
-// holdEnd keeps the loop off a run's end while its run sends its last
-// steps; giveEnd hands it to the loop.
+// holdEnd keeps the loop off a run's end while its run sends the last of
+// its transcript; giveEnd hands it to the loop.
 func (s *serving) holdEnd(k runKey) {
 	s.localMu.Lock()
 	defer s.localMu.Unlock()

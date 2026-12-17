@@ -214,8 +214,7 @@ type codexReader struct {
 	accepted  bool
 	completed bool            // the last turn frame was turn.completed
 	errors    tail            // the messages of turn.failed and error lines, their last keptStderr bytes
-	tools     map[string]bool // the tool items seen, by id: each makes its step once, on either edge
-	words     agentWords
+	begun     map[string]bool // the items begun and not completed, by id: each is begun once, on either edge
 	// final is the last final answer (an agent_message of phase
 	// final_answer, or of no phase, as a Codex before phases gave them);
 	// finalSure says it had the phase, so a tool after it leaves it.
@@ -223,12 +222,8 @@ type codexReader struct {
 	finalSure bool
 }
 
-// maxOpenTools is the most tool items begun and not completed that the
-// reader keeps.
-const maxOpenTools = 1024
-
-// toolKey is a tool item's id as the reader keeps it: a long one by its
-// hash, so no id holds more than 64 bytes.
+// toolKey is a tool call's id as a reader keeps and tells it: a long one
+// by its hash, so no id holds more than 64 bytes.
 func toolKey(id string) string {
 	if len(id) <= 64 {
 		return id
@@ -238,9 +233,30 @@ func toolKey(id string) string {
 }
 
 // codexItemKinds are the kinds of item Codex makes, as its exec --json
-// documents them: the turn is taken at the first of them.
+// documents them and as recorded (collab_tool_call): the turn is taken at
+// the first of them.
 var codexItemKinds = map[string]bool{"agent_message": true, "reasoning": true, "command_execution": true, "file_change": true,
-	"mcp_tool_call": true, "web_search": true, "todo_list": true}
+	"mcp_tool_call": true, "web_search": true, "todo_list": true, "collab_tool_call": true}
+
+// codexItem is an item, with the fields the reader uses.
+type codexItem struct {
+	ID      string `json:"id"`
+	Type    string `json:"type"`
+	Text    string `json:"text"`
+	Phase   string `json:"phase"` // of an agent_message: commentary, or final_answer
+	Status  string `json:"status"`
+	Command string `json:"command"`
+	Output  string `json:"aggregated_output"`
+	Exit    *int   `json:"exit_code"`
+	Server  string `json:"server"`
+	Tool    string `json:"tool"`
+	Query   string `json:"query"`
+	Prompt  string `json:"prompt"`
+	Changes []struct {
+		Path string `json:"path"`
+		Kind string `json:"kind"`
+	} `json:"changes"`
+}
 
 // codexLine is one line of the output, with the fields the reader uses.
 type codexLine struct {
@@ -250,18 +266,13 @@ type codexLine struct {
 	Error    *struct {
 		Message string `json:"message"`
 	} `json:"error"`
-	Item *struct {
-		ID      string `json:"id"`
-		Type    string `json:"type"`
-		Text    string `json:"text"`
-		Phase   string `json:"phase"` // of an agent_message: commentary, or final_answer
-		Server  string `json:"server"`
-		Tool    string `json:"tool"`
-		Changes []struct {
-			Path string `json:"path"`
-			Kind string `json:"kind"`
-		} `json:"changes"`
-	} `json:"item"`
+	Item  *codexItem `json:"item"`
+	Usage *struct {
+		Input      int64 `json:"input_tokens"`
+		CacheRead  int64 `json:"cached_input_tokens"`
+		CacheWrite int64 `json:"cache_write_input_tokens"`
+		Output     int64 `json:"output_tokens"`
+	} `json:"usage"`
 }
 
 func (r *codexReader) Lost() { r.completed = false }
@@ -279,7 +290,7 @@ func (r *codexReader) Line(line []byte) []programEvent {
 	switch l.Type {
 	case "thread.started":
 		if l.ThreadID != "" {
-			events = append(events, programEvent{Kind: evSession, Session: l.ThreadID})
+			events = append(events, sessionSaid{Session: l.ThreadID})
 		}
 	case "turn.started":
 		// A turn of its own: what an earlier one answered is not this one's.
@@ -293,11 +304,17 @@ func (r *codexReader) Line(line []byte) []programEvent {
 		// the turn starts, then fails it.
 		if !r.accepted && r.started && !r.completed && l.Item.ID != "" && codexItemKinds[l.Item.Type] {
 			r.accepted = true
-			events = append(events, programEvent{Kind: evAccepted})
+			events = append(events, turnTaken{})
 		}
-		events = append(events, r.item(l.Type == "item.started", l.Item.Type, l)...)
+		events = append(events, r.item(l.Type == "item.started", *l.Item)...)
 	case "turn.completed":
 		r.completed = true
+		if l.Usage != nil {
+			// The thread's sums since it began, over every process of it:
+			// Codex tells no more, nor its model or window.
+			events = append(events, usageSaid{Usage: Usage{InputTokens: l.Usage.Input, OutputTokens: l.Usage.Output,
+				CacheReadTokens: l.Usage.CacheRead, CacheWriteTokens: l.Usage.CacheWrite}})
+		}
 	case "turn.failed":
 		// The turn is over, failed: nothing after it takes the task on
 		// until another turn starts.
@@ -311,82 +328,101 @@ func (r *codexReader) Line(line []byte) []programEvent {
 	return events
 }
 
-// item is what an item says: a tool's activity with its step, after the
-// agent's message held before it (agentWords); or the agent's message.
-func (r *codexReader) item(started bool, kind string, l codexLine) []programEvent {
-	// A tool's activity counts on whichever edge of its item is seen
-	// first; its step is made once. Only the items begun and not yet
-	// completed are kept, and at most maxOpenTools of them (past that, a
-	// step may come twice).
-	first := func() bool {
-		if l.Item.ID == "" {
+// item is what an item says: a tool's call begun or ended, a subagent, a
+// thought, or the agent's message.
+func (r *codexReader) item(started bool, it codexItem) []programEvent {
+	// An item is begun on whichever of its edges is seen first, once.
+	// Only the items begun and not yet completed are kept, and at most
+	// maxOpen of them (past that, one may begin twice).
+	begin := func() bool {
+		if it.ID == "" {
 			return true
 		}
-		key := toolKey(l.Item.ID)
-		seen := r.tools[key]
+		key := toolKey(it.ID)
+		seen := r.begun[key]
 		switch {
 		case !started:
-			delete(r.tools, key)
+			delete(r.begun, key)
 		case !seen:
-			if r.tools == nil || len(r.tools) >= maxOpenTools {
-				r.tools = map[string]bool{}
+			if r.begun == nil || len(r.begun) >= maxOpen {
+				r.begun = map[string]bool{}
 			}
-			r.tools[key] = true
+			r.begun[key] = true
 		}
 		return !seen
 	}
-	// A message of no phase that a tool's activity follows was said on
-	// the way: not the answer.
-	working := func() {
+	failed := it.Status == "failed"
+	id := toolKey(it.ID)
+	// A tool's call: begun once, ended on its completion. A message of
+	// no phase that a tool's call follows was said on the way: not the
+	// answer.
+	tool := func(c toolCall, end toolResult) []programEvent {
 		if !r.finalSure {
 			r.final = ""
 		}
-	}
-	tool := func(s Step) []programEvent {
-		working()
-		events := append(r.words.acted(), programEvent{Kind: evTool})
-		if !first() {
-			return events
+		var events []programEvent
+		if begin() {
+			events = append(events, toolBegun{ID: id, Call: c})
 		}
-		return append(events, programEvent{Kind: evStep, Step: s})
-	}
-	switch kind {
-	case "command_execution":
-		return tool(Step{Tool: "shell"})
-	case "mcp_tool_call":
-		return tool(Step{Tool: stepText(r.spec.masked(l.Item.Server + "." + l.Item.Tool))})
-	case "web_search":
-		return tool(Step{Tool: "web search"})
-	case "file_change":
-		working()
-		events := append(r.words.acted(), programEvent{Kind: evTool})
-		if !first() {
-			return events
-		}
-		for _, change := range l.Item.Changes {
-			s := Step{Tool: "edit"}
-			if rel, ok := relativeIn(r.spec.Folder, change.Path); ok {
-				s.Text = stepText(r.spec.masked(change.Kind + " " + rel))
-			}
-			events = append(events, programEvent{Kind: evStep, Step: s})
+		if !started {
+			events = append(events, toolEnded{ID: id, Result: end})
 		}
 		return events
+	}
+	switch it.Type {
+	case "command_execution":
+		return tool(toolCall{Tool: "shell", Class: toolCommand, Command: it.Command},
+			toolResult{Failed: failed || it.Exit != nil && *it.Exit != 0, Output: it.Output, Exit: it.Exit})
+	case "mcp_tool_call":
+		return tool(toolCall{Tool: it.Server + "." + it.Tool}, toolResult{Failed: failed})
+	case "web_search":
+		return tool(toolCall{Tool: "web_search", Class: toolSearch, Pattern: it.Query}, toolResult{Failed: failed})
+	case "file_change":
+		// One item of the transcript for each file: Codex gives no diff.
+		if !r.finalSure {
+			r.final = ""
+		}
+		first := begin()
+		var events []programEvent
+		for i, change := range it.Changes {
+			id := fmt.Sprintf("%s#%d", id, i)
+			if first {
+				events = append(events, toolBegun{ID: id, Call: toolCall{Tool: "apply_patch", Class: toolEdit, Path: change.Path}})
+			}
+			if !started {
+				events = append(events, toolEnded{ID: id, Result: toolResult{Failed: failed}})
+			}
+		}
+		return events
+	case "collab_tool_call":
+		// A subagent Codex spawned shows nothing of what it does: the
+		// spawn is the subagent's item, any other call to it (wait) a tool.
+		if it.Tool != "spawn_agent" {
+			return tool(toolCall{Tool: it.Tool}, toolResult{Failed: failed})
+		}
+		var events []programEvent
+		if begin() {
+			events = append(events, subagentBegun{ID: id, Tool: it.Tool, Task: firstLine(it.Prompt)})
+		}
+		if !started {
+			events = append(events, subagentEnded{ID: id, Failed: failed})
+		}
+		return events
+	case "reasoning":
+		if !started {
+			return []programEvent{thought{}}
+		}
 	case "agent_message":
 		switch {
 		case started, !r.started || r.completed:
 			return nil // a message begun, or outside a turn: not of the answer
-		case l.Item.Phase == "commentary":
-			// Said on the way, as Codex marks it: a step at once.
-			return append(r.words.acted(), programEvent{Kind: evStep, Step: Step{Text: stepText(r.spec.masked(l.Item.Text))}})
-		case l.Item.Phase == "final_answer":
-			r.final, r.finalSure = l.Item.Text, true
-			return r.words.acted()
-		case l.Item.Phase != "":
-			// A phase not known: said on the way, not the answer.
-			return append(r.words.acted(), programEvent{Kind: evStep, Step: Step{Text: stepText(r.spec.masked(l.Item.Text))}})
+		case it.Phase == "final_answer":
+			r.final, r.finalSure = it.Text, true
+		case it.Phase == "":
+			r.final, r.finalSure = it.Text, false
 		}
-		r.final, r.finalSure = l.Item.Text, false
-		return r.words.said(r.spec.masked(l.Item.Text))
+		// Commentary, or a phase not known: said on the way.
+		return []programEvent{textSaid{Text: it.Text}}
 	}
 	return nil
 }

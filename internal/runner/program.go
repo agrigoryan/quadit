@@ -6,6 +6,7 @@ package runner
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -66,7 +67,7 @@ type runSpec struct {
 	// Model and Effort are the agent's, "" for the program's own; each a
 	// word the server checked can be read as nothing else.
 	Model, Effort string
-	Folder        string // the folder it works in, which the paths of its steps are made relative to
+	Folder        string // the folder it works in
 	// Now is the clock a reset time said as a time of day is read against.
 	Now func() time.Time
 	// Mask takes the run token out of a text the program wrote, before
@@ -87,7 +88,7 @@ func (s runSpec) masked(text string) string {
 // counts as output for the idle watchdog (the caller's).
 type streamReader interface {
 	// Line reads a line; one not in UTF-8, or not of the protocol's form,
-	// is unreadable (evUnreadable) and is as a line lost.
+	// is unreadable (unreadableLine) and is as a line lost.
 	Line(line []byte) []programEvent
 	// Lost says a line came that could not be read (too long): whatever
 	// it was, it may have been the end's frame, so what an earlier frame
@@ -99,58 +100,108 @@ type streamReader interface {
 	End(exit int, stderr []byte) outcome
 }
 
-// programEvent is one thing the program's output said.
-type programEvent struct {
-	Kind    eventKind
-	Session string // evSession
-	Step    Step   // evStep
-}
+// programEvent is one thing the program's output said: one of the event
+// types below, each a program's own way of saying it made general. What
+// happened inside a subagent names the program's id of the subagent's
+// call as its Parent ("" at the top). The texts are as the program wrote
+// them: the transcript masks and cuts them.
+type programEvent interface{ isEvent() }
 
-// eventKind is what a programEvent says.
-type eventKind int
-
-// The kinds of event a program's output gives.
-const (
-	evSession    eventKind = iota // the program said its session id
-	evAccepted                    // the provider took the turn
-	evTool                        // tool activity began (the work may have had effects); comes with evStep
-	evStep                        // a step for the record
-	evUnreadable                  // a line on the protocol's output that could not be read: it may have been a tool's
+type (
+	// sessionSaid is the program saying its session's id.
+	sessionSaid struct{ Session string }
+	// turnTaken is the provider taking the turn.
+	turnTaken struct{}
+	// unreadableLine is a line on the protocol's output that could not be
+	// read: it may have been a tool's.
+	unreadableLine struct{}
+	// textSaid is the agent's words: a whole block of them.
+	textSaid struct{ Parent, Text string }
+	// toolBegun is a tool's call begun, ID the program's id of it: its
+	// effects may follow. toolEnded is its end, by the same id.
+	toolBegun struct {
+		ID, Parent string
+		Call       toolCall
+	}
+	toolEnded struct {
+		ID     string
+		Result toolResult
+	}
+	// subagentBegun is a subagent the agent started, on Task (one line);
+	// subagentEnded its end, Result what it answered.
+	subagentBegun struct{ ID, Parent, Tool, Task string }
+	subagentEnded struct {
+		ID     string
+		Failed bool
+		Result string
+	}
+	// thought is the agent having thought, for MS milliseconds when told.
+	// Its words are never read: the programs withhold them.
+	thought struct {
+		Parent string
+		MS     int64
+	}
+	// compacted is the conversation compacted, from Before tokens to
+	// After when told.
+	compacted struct{ Before, After int64 }
+	// usageSaid is what the program told of its use so far, whole.
+	usageSaid struct{ Usage Usage }
+	// limitNear is the provider warning that the account nears its usage
+	// limit, which resets at ResetsAt (zero: not said).
+	limitNear struct{ ResetsAt time.Time }
+	// noticed is something the program said of itself worth a line of
+	// the transcript, in the runner's words.
+	noticed struct{ Text string }
 )
 
-// Step is one step of a run as the server keeps it: either a tool's name
-// with, when the program gives one, a short description or a path
-// relative to the folder; or, with no tool, a message the agent wrote on
-// the way (agentWords). Never a command line or a tool's input.
-type Step struct {
-	Tool string `json:"tool,omitempty"`
-	Text string `json:"text,omitempty"`
-	At   int64  `json:"at"`
+func (sessionSaid) isEvent()    {}
+func (turnTaken) isEvent()      {}
+func (unreadableLine) isEvent() {}
+func (textSaid) isEvent()       {}
+func (toolBegun) isEvent()      {}
+func (toolEnded) isEvent()      {}
+func (subagentBegun) isEvent()  {}
+func (subagentEnded) isEvent()  {}
+func (thought) isEvent()        {}
+func (compacted) isEvent()      {}
+func (usageSaid) isEvent()      {}
+func (limitNear) isEvent()      {}
+func (noticed) isEvent()        {}
+
+// toolCall is a tool's call as its program said it, made general: what
+// kind of work it is and what it works on, for its title.
+type toolCall struct {
+	Tool  string    // the program's name of the tool
+	Class toolClass // what kind of work it is
+	// Command is a command's line; Path a file tool's file, absolute or
+	// in the folder; Pattern what a search looks for; Input, for any
+	// other tool, the first words of its input.
+	Command, Path, Pattern, Input string
 }
 
-// agentWords holds the agent's last message until it shows whether it was
-// said on the way or is the final answer. Both programs print a short
-// sentence of the agent's before it acts ("I'll list the files under
-// src."): a message the agent follows with a tool's use or with another
-// message becomes a step with no tool; the last one is the final answer,
-// which the run's outcome carries, and is never a step.
-type agentWords struct{ held string }
+// toolClass is what kind of work a tool does: the transcript titles and
+// cuts each kind its own way.
+type toolClass int
 
-// said takes a message, and gives the one held before it as a step.
-func (w *agentWords) said(text string) []programEvent {
-	events := w.acted()
-	w.held = stepText(text)
-	return events
-}
+const (
+	toolOther   toolClass = iota
+	toolCommand           // runs a command: its output's end is kept
+	toolEdit              // changes a file: its diff is kept
+	toolRead              // reads a file: nothing of it is kept
+	toolSearch            // looks for files or words: only how many it found
+)
 
-// acted is the agent going on: the message held, if any, as a step.
-func (w *agentWords) acted() []programEvent {
-	if w.held == "" {
-		return nil
-	}
-	s := Step{Text: w.held}
-	w.held = ""
-	return []programEvent{{Kind: evStep, Step: s}}
+// toolResult is how a tool's call ended.
+type toolResult struct {
+	Failed bool
+	// Output is what it printed, whole (a command's two outputs, or any
+	// other tool's text).
+	Output string
+	Exit   *int // a command's exit status, when told
+	// Diff is an edit's change as a unified diff's hunks ("@@ … @@" and
+	// the lines after), without file headers.
+	Diff  string
+	Found int // a search's results, when told
 }
 
 // outcome is how an attempt ended, decided once the program exited: from
@@ -183,7 +234,7 @@ func unreadable(line []byte) []programEvent {
 	if len(bytes.TrimSpace(line)) == 0 {
 		return nil
 	}
-	return []programEvent{{Kind: evUnreadable}}
+	return []programEvent{unreadableLine{}}
 }
 
 // maxFinal is the most of a program's last message read.
@@ -201,17 +252,49 @@ func cutText(s string, most int) string {
 	return s[:cut]
 }
 
-// maxStepText is the most of a step's text kept; the server cuts longer.
-const maxStepText = 300
-
-// stepText is a tool's name or text as a step carries it: on one line,
-// no control characters, at most maxStepText characters.
-func stepText(s string) string {
+// oneLine is s on one line, without control characters, at most most
+// characters: a title as a transcript carries it.
+func oneLine(s string, most int) string {
 	s = strings.Join(strings.FieldsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }), " ")
-	if r := []rune(s); len(r) > maxStepText {
-		s = string(r[:maxStepText-1]) + "…"
+	if r := []rune(s); len(r) > most {
+		s = string(r[:most-1]) + "…"
 	}
 	return s
+}
+
+// firstWords are the first words of a tool's input, for its title: the
+// first text in it, as it is written. An input of no text gives none.
+func firstWords(input json.RawMessage) string {
+	dec := json.NewDecoder(bytes.NewReader(input))
+	key := false     // the next string of an object is a field's name
+	var depth []bool // for each level: an object
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			return ""
+		}
+		switch v := tok.(type) {
+		case json.Delim:
+			switch v {
+			case '{', '[':
+				depth = append(depth, v == '{')
+				key = v == '{'
+			default:
+				depth = depth[:len(depth)-1]
+				key = len(depth) > 0 && depth[len(depth)-1]
+			}
+			continue
+		case string:
+			if key {
+				key = false
+				continue
+			}
+			if strings.TrimSpace(v) != "" {
+				return v
+			}
+		}
+		key = len(depth) > 0 && depth[len(depth)-1]
+	}
 }
 
 // relativeIn is path relative to folder, written with / on every system,

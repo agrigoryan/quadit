@@ -1,4 +1,4 @@
-{"fixture":"synthetic","note":"written by hand in the documented codex exec --json form; replaced by a sanitized recording from scripts/agent-run-check.sh","exit":0,"stderr":"","expect":"ok","final":"Added a line saying hello to README.","session":"44444444-4444-4444-4444-444444444444","steps":["shell","edit:update README.md"]}
+{"exit":0,"expect":"ok","final":"Added a line saying hello to README.","fixture":"synthetic","items":["1 thinking ok","2 tool:shell ok \"bash -lc 'cat README.md'\" exit=0 body(6)=\"# game\"","3 tool:apply_patch ok \"README.md\" path=README.md","4 text ok body(36)=\"Added a line saying hel…\""],"note":"written by hand in the documented codex exec --json form; replaced by a sanitized recording from scripts/agent-run-check.sh","session":"44444444-4444-4444-4444-444444444444","stderr":"","usage":{"input_tokens":1200,"output_tokens":40}}
 {"type":"thread.started","thread_id":"44444444-4444-4444-4444-444444444444"}
 {"type":"turn.started"}
 {"type":"item.completed","item":{"id":"item_0","type":"reasoning","text":"Reading the readme."}}

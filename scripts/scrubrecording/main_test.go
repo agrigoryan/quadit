@@ -12,7 +12,7 @@ func TestALineIsScrubbedByWhatItsFieldsHold(t *testing.T) {
 	}
 	line := `{"type":"assistant","session_id":"01a27d9b-95d0-7363-9089-b2170aa722a4","uuid":"5c0a2f1e-0000-4000-8000-123456789abc",` +
 		`"message":{"content":[{"type":"tool_use","id":"toolu_01AbCdEfGhIjKlMnOp","name":"Write","input":{"file_path":"/work/game/notes.txt","content":"Hi Ann, 42"}}]},` +
-		`"wire_tool_inputs":{"toolu_01AbCdEfGhIjKlMnOp":{}},"usage":{"input_tokens":1234},"rate_limit_info":{"status":"allowed","resetsAt":1790000000},` +
+		`"wire_tool_inputs":{"toolu_01AbCdEfGhIjKlMnOp":{}},"usage":{"input_tokens":1234},"tool_use_result":{"filePath":"/work/game/a.go","stdout":"ok 7"},"rate_limit_info":{"status":"allowed","resetsAt":1790000000},` +
 		`"plugins":[{"path":"/opt/p"}],"tools":["Bash"],"tasks":[{"start_time":1797404066549,"created_at":"2026-12-16T10:00:00Z"}]}`
 	got, keep, err := s.line([]byte(line))
 	if err != nil || !keep {
@@ -26,7 +26,8 @@ func TestALineIsScrubbedByWhatItsFieldsHold(t *testing.T) {
 		`"file_path":"{folder}/notes.txt"`,
 		`"content":"xx xxx, 00"`,
 		`"name":"Write"`,
-		`"usage":{"input_tokens":0}`,
+		`"usage":{"input_tokens":1234}`,
+		`"tool_use_result":{"filePath":"{folder}/a.go","stdout":"xx 0"}`,
 		`"rate_limit_info":{"status":"allowed"}`,
 		`"tools":[]`,
 		`"start_time":0`,

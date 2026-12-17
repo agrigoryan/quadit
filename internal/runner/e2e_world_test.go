@@ -149,7 +149,7 @@ func (e *e2e) computer(name, machine string, projects ...string) *e2eComputer {
 // second or two (the server waits whole seconds), the rest short.
 func e2eTimings() *timings {
 	t := testTimings()
-	t.claimWait, t.watchWait, t.renew, t.steps = 2*time.Second, 2*time.Second, 500*time.Millisecond, 50*time.Millisecond
+	t.claimWait, t.watchWait, t.renew, t.items = 2*time.Second, 2*time.Second, 500*time.Millisecond, 50*time.Millisecond
 	t.awayFirst, t.awayMax = 50*time.Millisecond, 200*time.Millisecond
 	return t
 }

@@ -39,12 +39,15 @@ type Server interface {
 	// Watch answers as soon as a stop was asked or the server ended the
 	// run, or after wait with neither.
 	Watch(ctx context.Context, run, claim string, wait time.Duration) (Watched, error)
-	// Accept, Steps and End are the run's reports. Each carries an id the
-	// runner made, so one sent again after its answer was lost is applied
-	// once.
+	// Accept and End are the run's reports. Each carries an id the runner
+	// made, so one sent again after its answer was lost is applied once.
 	Accept(ctx context.Context, run, claim string, a Accepted) error
-	Steps(ctx context.Context, run, claim string, s StepBatch) error
 	End(ctx context.Context, run, claim string, e Ended) error
+	// Items writes the run's transcript: each item sent replaces the one
+	// of its ordinal, so sending one again is harmless. It is taken while
+	// the claim holds, a stop asked or not; its answer says whether one
+	// was.
+	Items(ctx context.Context, run, claim string, w ItemsWrite) (ItemsTaken, error)
 	// Remove removes the computer itself (DELETE /runner), as its owner's
 	// removal does; ErrComputerGone when it was removed already.
 	Remove(ctx context.Context) error
@@ -114,6 +117,9 @@ type Claim struct {
 		// counted from when the claim was asked for (0: not said).
 		LeaseMS  int64 `json:"lease_ms"`
 		AcceptMS int64 `json:"accept_ms"`
+		// NextOrdinal is the ordinal the run's transcript goes on from:
+		// past what an earlier claim of it wrote (1, or 0, for none).
+		NextOrdinal int `json:"next_ordinal"`
 	} `json:"run"`
 	// Token is the run token: what the program's quadit commands act with,
 	// for this run only. It goes to the program in its environment alone:
@@ -164,6 +170,7 @@ type Item struct {
 type Watched struct {
 	State string `json:"state"` // the run's state on the server
 	Stop  bool   `json:"stop"`  // a member asked the run to stop
+	Force bool   `json:"force"` // and to stop it at once: its program killed
 	// Ended is the server having ended the run (its state no longer
 	// requested, claimed or running): it is no longer this computer's.
 	Ended bool `json:"-"`
@@ -176,20 +183,120 @@ type Accepted struct {
 	Fresh          bool   `json:"fresh"`           // a new session, not the conversation's
 }
 
-// StepBatch is steps of a run, at most 50, sent together.
-type StepBatch struct {
-	ID    string `json:"id"`
-	Steps []Step `json:"steps"`
-}
-
 // Ended is how a run ended.
 type Ended struct {
-	ID           string `json:"id"`
-	State        string `json:"state"`            // done, stopped or failed
-	Reason       string `json:"reason,omitempty"` // a failed run's: start_failed, program_error, …
-	Final        string `json:"final,omitempty"`  // the program's last final message
+	ID     string `json:"id"`
+	State  string `json:"state"`            // done, stopped or failed
+	Reason string `json:"reason,omitempty"` // a failed run's: start_failed, program_error, …
+	// Final is a done run's final message; of a run that ended otherwise,
+	// the last words its program said, or what the runner says of it.
+	Final        string `json:"final,omitempty"`
 	SessionState string `json:"session_state,omitempty"`
 	ResetsAt     int64  `json:"resets_at,omitempty"` // usage_limit: when the account may work again (Unix milliseconds)
+	// Usage and Model are what the program told of its use, the last it
+	// told; Files what changed in the folder while it ran (maxFiles at
+	// most, FilesMore the others), none when the folder is not a git
+	// repository.
+	Usage     *Usage       `json:"usage,omitempty"`
+	Model     string       `json:"model,omitempty"`
+	Files     []FileChange `json:"files,omitempty"`
+	FilesMore int          `json:"files_more,omitempty"`
+}
+
+// FileChange is a file that changed in a run's folder, by its path in the
+// folder (with /), and its lines added and removed (0 and 0 for a binary
+// file).
+type FileChange struct {
+	Path    string `json:"path"`
+	Added   int    `json:"added"`
+	Removed int    `json:"removed"`
+}
+
+// Usage is what a program told of its use: every field it did not tell is
+// left out. Codex tells its tokens for the whole session, not for the run.
+type Usage struct {
+	Model            string `json:"model,omitempty"`
+	InputTokens      int64  `json:"input_tokens,omitempty"`
+	OutputTokens     int64  `json:"output_tokens,omitempty"`
+	CacheReadTokens  int64  `json:"cache_read_tokens,omitempty"`
+	CacheWriteTokens int64  `json:"cache_write_tokens,omitempty"`
+	// ContextTokens of ContextWindow are the meter: how much of the
+	// model's window the conversation fills.
+	ContextTokens int64 `json:"context_tokens,omitempty"`
+	ContextWindow int64 `json:"context_window,omitempty"`
+	// CostUSD is told only of a program billed by its key: under a plan
+	// the program's figure is a price list's, not what is paid.
+	CostUSD float64 `json:"cost_usd,omitempty"`
+	Turns   int     `json:"turns,omitempty"`
+}
+
+// RunItem is one thing a run's program did, as its transcript holds it:
+// the agent's words, a tool's call and its result, a subagent, its
+// thinking, or a line of the runner's own. An item is written again, whole,
+// each time it changes (a tool's call ends, a subagent's result comes).
+type RunItem struct {
+	Ordinal int    `json:"ordinal"` // 1 up, in the order things began
+	Kind    string `json:"kind"`    // ItemText, ItemTool…
+	// Parent is the ordinal of the subagent item it happened inside (0:
+	// at the top).
+	Parent int    `json:"parent,omitempty"`
+	State  string `json:"state"`          // ItemRunning, ItemOK, ItemFailed
+	Tool   string `json:"tool,omitempty"` // the program's name of the tool (a tool or a subagent)
+	Title  string `json:"title,omitempty"`
+	Body   string `json:"body,omitempty"`
+	Meta   *Meta  `json:"meta,omitempty"`
+	// StartedAt and EndedAt are by this computer's clock, in Unix
+	// milliseconds; each left out when 0 (EndedAt while it runs).
+	StartedAt int64 `json:"started_at,omitempty"`
+	EndedAt   int64 `json:"ended_at,omitempty"`
+}
+
+// Meta is what an item says beside its body, each field only when told.
+type Meta struct {
+	Path    string `json:"path,omitempty"`    // the file an edit changed, in the folder
+	Added   *int   `json:"added,omitempty"`   // an edit's lines
+	Removed *int   `json:"removed,omitempty"` //
+	Exit    *int   `json:"exit,omitempty"`    // a command's exit status
+	Cut     bool   `json:"cut,omitempty"`     // the body is a part of what it was
+	MS      int64  `json:"ms,omitempty"`      // how long it took
+	Before  int64  `json:"before,omitempty"`  // a compaction's tokens
+	After   int64  `json:"after,omitempty"`   //
+}
+
+// The kinds and states of an item.
+const (
+	ItemText     = "text"     // the agent's words, Markdown
+	ItemTool     = "tool"     // a tool's call, with its result
+	ItemSubagent = "subagent" // a subagent the agent started; what it did names it as parent
+	ItemThinking = "thinking" // that it thought, and for how long: never its words
+	ItemNotice   = "notice"   // the runner's own line
+
+	ItemRunning = "running"
+	ItemOK      = "ok"
+	ItemFailed  = "failed"
+)
+
+// The stages of a run before and as its program works, in order.
+const (
+	StagePreparing = "preparing" // its folder taken, its session waited for
+	StageResuming  = "resuming"  // its program started on its session, nothing from it yet
+	StageStarting  = "starting"  // its program started on a new session, nothing from it yet
+	StageWorking   = "working"   // its program said something
+)
+
+// ItemsWrite is a write of a run's transcript: at most maxItemsWrite
+// items, and its usage and stage when they changed.
+type ItemsWrite struct {
+	Items []RunItem `json:"items"`
+	Usage *Usage    `json:"usage,omitempty"`
+	Stage string    `json:"stage,omitempty"`
+}
+
+// ItemsTaken is the server's answer to a write: whether a stop was asked,
+// and a force stop.
+type ItemsTaken struct {
+	Stop  bool `json:"stop"`
+	Force bool `json:"force"`
 }
 
 // The end states and session states a runner reports.

@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -272,7 +273,7 @@ func TestRecoveryDeliversAnEndAlreadyWrittenAsItIs(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.serve()
-	if end := w.srv.waitEnd(t, c.Run.ID); end != stored.End {
+	if end := w.srv.waitEnd(t, c.Run.ID); !reflect.DeepEqual(end, stored.End) {
 		t.Fatalf("delivered %+v, stored %+v", end, stored.End)
 	}
 	if r := w.srv.run(c.Run.ID); r.accepted == nil || *r.accepted != *accept {

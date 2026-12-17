@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -52,7 +53,7 @@ type fakeServer struct {
 	// 502…), a failure that passes, while set.
 	failAs map[string]int
 	// loseAnswer makes the next report of a kind taken, then its answer
-	// lost on the way back ("accept", "steps", "end").
+	// lost on the way back ("accept", "items", "end").
 	loseAnswer map[string]bool
 	// claimID, when set, is the claim id every claim carries.
 	claimID string
@@ -95,16 +96,20 @@ type fakeRun struct {
 	// and when it was last given or renewed.
 	claimedAt, leaseFrom time.Time
 	state                string // requested, claimed, running, done, failed, stopped
-	stop                 bool
-	stopAt               time.Time // by the server's clock
+	stop, force          bool
+	stopAt, forceAt      time.Time // by the server's clock
 	accepted             *Accepted
 	accepts              int
-	steps                []Step
-	batches              []StepBatch
-	end                  *Ended
-	ends                 int
-	// stepsAfterStop counts the batches sent after a stop was asked.
-	stepsAfterStop int
+	// items are the transcript as stored, by ordinal; writes every write
+	// taken, in order; stages every stage told, in order; usage the last.
+	items  map[int]RunItem
+	writes []ItemsWrite
+	stages []string
+	usage  *Usage
+	end    *Ended
+	ends   int
+	// writesAfterStop counts the writes taken after a stop was asked.
+	writesAfterStop int
 }
 
 func newFakeServer() *fakeServer {
@@ -125,7 +130,7 @@ func (f *fakeServer) request(c Claim) string {
 	if c.Run.ID == "" {
 		c.Run.ID = id.New()
 	}
-	r := &fakeRun{claim: c, state: "requested"}
+	r := &fakeRun{claim: c, state: "requested", items: map[int]RunItem{}}
 	f.runs[c.Run.ID] = r
 	f.queue = append(f.queue, r)
 	f.changeLocked()
@@ -138,7 +143,7 @@ func (f *fakeServer) claimed(c Claim) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	now := f.now()
-	f.runs[c.Run.ID] = &fakeRun{claim: c, state: "claimed", claimedAt: now, leaseFrom: now}
+	f.runs[c.Run.ID] = &fakeRun{claim: c, state: "claimed", claimedAt: now, leaseFrom: now, items: map[int]RunItem{}}
 }
 
 func (f *fakeServer) set(change func(f *fakeServer)) {
@@ -168,7 +173,7 @@ func (f *fakeServer) lapse(run string) {
 
 // askStop is a person's stop, as the real route makes it: a run not yet
 // accepted ends stopped at once (its claim lost); a running one is told by
-// its watch, and its steps are refused from then on.
+// its watch and its transcript's writes.
 func (f *fakeServer) askStop(run string) {
 	f.set(func(f *fakeServer) {
 		r := f.runs[run]
@@ -176,6 +181,18 @@ func (f *fakeServer) askStop(run string) {
 		if r.state == "requested" || r.state == "claimed" {
 			r.state = StateStopped
 		}
+	})
+}
+
+// askForce is a person's force stop of a running run, with or without a
+// stop asked before.
+func (f *fakeServer) askForce(run string) {
+	f.set(func(f *fakeServer) {
+		r := f.runs[run]
+		if !r.stop {
+			r.stop, r.stopAt = true, f.now()
+		}
+		r.force, r.forceAt = true, f.now()
 	})
 }
 
@@ -234,8 +251,9 @@ func (f *fakeServer) runOf(run, claim string) (*fakeRun, error) {
 	if r.state != "claimed" && r.state != "running" {
 		return r, answered(409, "claim_lost", "the run ended")
 	}
-	// A stop not confirmed within two minutes is the server's to make.
-	if r.stop && f.now().Sub(r.stopAt) > 2*time.Minute {
+	// A stop not confirmed within two minutes, a force stop within 30
+	// seconds, is the server's to make.
+	if r.stop && f.now().Sub(r.stopAt) > 2*time.Minute || r.force && f.now().Sub(r.forceAt) > 30*time.Second {
 		return nil, answered(409, "claim_lost", "this run is no longer this claim's; drop it")
 	}
 	// The claim's time, by the server's clock: past its lease, or past the
@@ -323,6 +341,10 @@ func (f *fakeServer) Claim(ctx context.Context, wait time.Duration) (*Claim, err
 			now := f.now()
 			r.claimedAt, r.leaseFrom = now, now
 			r.claim.Run.ClaimedUntil = now.Add(f.leaseOf()).UnixMilli()
+			r.claim.Run.NextOrdinal = 1
+			for ordinal := range r.items {
+				r.claim.Run.NextOrdinal = max(r.claim.Run.NextOrdinal, ordinal+1)
+			}
 			r.claim.Run.LeaseMS, r.claim.Run.AcceptMS = f.leaseOf().Milliseconds(), f.acceptOf().Milliseconds()
 			f.changeLocked()
 			c := r.claim
@@ -401,7 +423,7 @@ func (f *fakeServer) Watch(ctx context.Context, run, claim string, wait time.Dur
 		r, err := f.runOf(run, claim)
 		// What is answered is read while the lock is held.
 		if r != nil && err != nil {
-			w := Watched{State: r.state, Stop: r.stop, Ended: true}
+			w := Watched{State: r.state, Stop: r.stop, Force: r.force, Ended: true}
 			if r.stop {
 				f.calls = append(f.calls, "stop answered "+run)
 			}
@@ -413,7 +435,7 @@ func (f *fakeServer) Watch(ctx context.Context, run, claim string, wait time.Dur
 			return Watched{}, err
 		}
 		if r.stop {
-			w := Watched{State: r.state, Stop: true}
+			w := Watched{State: r.state, Stop: true, Force: r.force}
 			f.calls = append(f.calls, "stop answered "+run)
 			f.mu.Unlock()
 			return w, nil
@@ -494,30 +516,72 @@ func (f *fakeServer) answerLocked(kind string) error {
 	return nil
 }
 
-func (f *fakeServer) Steps(_ context.Context, run, claim string, b StepBatch) error {
+// Items writes a run's transcript as the real route does: an upsert of
+// items by ordinal, kept while the claim holds (a stop asked or not), its
+// answer saying whether a stop was asked.
+func (f *fakeServer) Items(_ context.Context, run, claim string, w ItemsWrite) (ItemsTaken, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := f.call("steps " + run); err != nil {
-		return err
-	}
-	if done, err := f.appliedLocked(b.ID, "steps", run, claim, b.Steps); done {
-		return err
+	if err := f.call("items " + run); err != nil {
+		return ItemsTaken{}, err
 	}
 	r, err := f.runOf(run, claim)
 	if err != nil {
-		return err
+		return ItemsTaken{}, err
 	}
+	if len(w.Items) > maxItemsWrite || w.Items == nil {
+		return ItemsTaken{}, answered(400, "", "items: 0 to 100, never null")
+	}
+	subagents := map[int]bool{}
+	for ordinal, it := range r.items {
+		subagents[ordinal] = it.Kind == ItemSubagent
+	}
+	for _, it := range w.Items {
+		if old, ok := r.items[it.Ordinal]; ok && old.Kind != it.Kind {
+			return ItemsTaken{}, answered(400, "", "an item's kind may not change")
+		}
+		subagents[it.Ordinal] = it.Kind == ItemSubagent
+	}
+	for _, it := range w.Items {
+		switch {
+		case it.Ordinal < 1 || !slices.Contains([]string{ItemText, ItemTool, ItemSubagent, ItemThinking, ItemNotice}, it.Kind) ||
+			!slices.Contains([]string{ItemRunning, ItemOK, ItemFailed}, it.State):
+			return ItemsTaken{}, answered(400, "", fmt.Sprintf("item %d is not of the form", it.Ordinal))
+		case it.Parent != 0 && !subagents[it.Parent]:
+			return ItemsTaken{}, answered(400, "", fmt.Sprintf("item %d's parent is no subagent", it.Ordinal))
+		case len(it.Body) > 64<<10 || len([]rune(it.Title)) > maxTitle:
+			return ItemsTaken{}, answered(413, "", fmt.Sprintf("item %d is too large", it.Ordinal))
+		}
+	}
+	if w.Stage != "" && !slices.Contains([]string{StagePreparing, StageResuming, StageStarting, StageWorking}, w.Stage) {
+		return ItemsTaken{}, answered(400, "", "no such stage")
+	}
+	for _, it := range w.Items {
+		r.items[it.Ordinal] = it
+	}
+	if w.Stage != "" {
+		r.stages = append(r.stages, w.Stage)
+	}
+	if w.Usage != nil {
+		r.usage = w.Usage
+	}
+	r.writes = append(r.writes, w)
 	if r.stop {
-		r.stepsAfterStop++
-		return answered(409, "stop_requested", "this run was asked to stop: stop the program and end the run stopped")
+		r.writesAfterStop++
 	}
-	if len(b.Steps) == 0 || len(b.Steps) > 50 {
-		return answered(400, "", "at most 50 steps at once")
+	f.changeLocked()
+	return ItemsTaken{Stop: r.stop, Force: r.force}, f.answerLocked("items")
+}
+
+// transcript is a run's items as stored, in ordinal order.
+func (f *fakeServer) transcript(run string) []RunItem {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []RunItem
+	for _, ordinal := range slices.Sorted(maps.Keys(f.runs[run].items)) {
+		out = append(out, f.runs[run].items[ordinal])
 	}
-	f.applyLocked(b.ID, "steps", run, claim, b.Steps)
-	r.batches = append(r.batches, b)
-	r.steps = append(r.steps, b.Steps...)
-	return f.answerLocked("steps")
+	return out
 }
 
 func (f *fakeServer) End(ctx context.Context, run, claim string, e Ended) error {

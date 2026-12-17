@@ -1,1 +1,1 @@
-{"fixture":"recorded from Codex 0.170.0 on 2026-11-24, sanitized","exit":1,"stderr":"Error: thread/resume: thread/resume failed: no rollout found for thread id 55555555-5555-5555-5555-555555555555 (code -32600)","expect":"lost_session","accepted":false}
+{"accepted":false,"exit":1,"expect":"lost_session","fixture":"recorded from Codex 0.170.0 on 2026-11-24, sanitized","items":null,"stderr":"Error: thread/resume: thread/resume failed: no rollout found for thread id 55555555-5555-5555-5555-555555555555 (code -32600)","usage":null}

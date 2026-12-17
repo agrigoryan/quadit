@@ -1,4 +1,4 @@
-{"fixture":"synthetic","note":"written by hand: an assistant error of the authentication kind","exit":1,"stderr":"","expect":"not_signed_in"}
+{"exit":1,"expect":"not_signed_in","fixture":"synthetic","items":null,"note":"written by hand: an assistant error of the authentication kind","stderr":"","usage":null}
 {"type":"system","subtype":"init","cwd":"{folder}","session_id":"22222222-2222-2222-2222-222222222222","tools":["Bash"]}
 {"type":"assistant","error":"authentication_failed","message":{"content":[{"type":"text","text":"Invalid API key · Please run /login"}]},"session_id":"22222222-2222-2222-2222-222222222222"}
 {"type":"result","subtype":"success","is_error":true,"result":"Invalid API key · Please run /login","session_id":"22222222-2222-2222-2222-222222222222"}

@@ -2,9 +2,13 @@ package runner
 
 import (
 	"encoding/json"
+	"flag"
+	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime"
 	"slices"
@@ -27,10 +31,88 @@ type fixtureHeader struct {
 	Final    string   `json:"final"`
 	ResetsAt string   `json:"resets_at"`
 	Session  string   `json:"session"`
-	Steps    []string `json:"steps"` // tool, tool:text, or :text for the agent's words
+	// Items are the transcript the output makes, an item a line
+	// (itemLine); Usage what it says was used. Left out: not checked.
+	Items []string `json:"items"`
+	Usage *Usage   `json:"usage"`
 	// Accepted is whether the provider took the turn (left out: not
 	// checked).
 	Accepted *bool `json:"accepted"`
+}
+
+// updateFixtures writes the items and the usage a fixture's header
+// expects as they are read now: each change is then read by eye in the
+// diff (go test -run OutputIsRead -update-fixtures).
+var updateFixtures = flag.Bool("update-fixtures", false, "write the items and usage of the fixtures' headers anew")
+
+// itemLine is an item in a line: its ordinal (^ its parent), kind (: its
+// tool), state, title, meta, and its body's length and first words.
+func itemLine(it RunItem) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d", it.Ordinal)
+	if it.Parent != 0 {
+		fmt.Fprintf(&b, "^%d", it.Parent)
+	}
+	b.WriteString(" " + it.Kind)
+	if it.Tool != "" {
+		b.WriteString(":" + it.Tool)
+	}
+	b.WriteString(" " + it.State)
+	if it.Title != "" {
+		fmt.Fprintf(&b, " %q", it.Title)
+	}
+	if m := it.Meta; m != nil {
+		if m.Path != "" {
+			b.WriteString(" path=" + m.Path)
+		}
+		if m.Added != nil || m.Removed != nil {
+			fmt.Fprintf(&b, " +%d-%d", deref(m.Added), deref(m.Removed))
+		}
+		if m.Exit != nil {
+			fmt.Fprintf(&b, " exit=%d", *m.Exit)
+		}
+		if m.MS != 0 {
+			fmt.Fprintf(&b, " ms=%d", m.MS)
+		}
+		if m.Before != 0 || m.After != 0 {
+			fmt.Fprintf(&b, " tokens=%d>%d", m.Before, m.After)
+		}
+		if m.Cut {
+			b.WriteString(" cut")
+		}
+	}
+	if it.Body != "" {
+		fmt.Fprintf(&b, " body(%d)=%q", len(it.Body), oneLine(it.Body, 24))
+	}
+	return b.String()
+}
+
+func deref(n *int) int {
+	if n == nil {
+		return 0
+	}
+	return *n
+}
+
+// transcriptOf is the transcript events make, all of it: what a server
+// would hold of it once everything was sent.
+func transcriptOf(tr *transcript) []RunItem {
+	byOrdinal := map[int]RunItem{}
+	for {
+		w, ok := tr.take()
+		if !ok {
+			break
+		}
+		for _, it := range w.Items {
+			byOrdinal[it.Ordinal] = it
+		}
+		tr.sent(w)
+	}
+	var out []RunItem
+	for _, ordinal := range slices.Sorted(maps.Keys(byOrdinal)) {
+		out = append(out, byOrdinal[ordinal])
+	}
+	return out
 }
 
 // readFixture reads every fixture of a program through its reader.
@@ -40,8 +122,8 @@ func readFixtures(t *testing.T, p agentProgram) {
 	now := time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC)
 	files, _ := filepath.Glob(filepath.Join("testdata", "programs", p.Name()+"-*.jsonl"))
 	recorded := map[string][]string{
-		"claude": {"recorded-tools", "recorded-background-subagent", "recorded-compaction", "recorded-lost", "recorded-stop"},
-		"codex":  {"recorded-text", "recorded-commands", "recorded-stop", "recorded-bad-model", "recorded-lost"},
+		"claude": {"recorded-tools", "recorded-subagent", "recorded-background-subagent", "recorded-compaction", "recorded-lost", "recorded-stop"},
+		"codex":  {"recorded-text", "recorded-commands", "recorded-files", "recorded-subagent", "recorded-stop", "recorded-bad-model", "recorded-lost"},
 	}
 	for _, want := range append([]string{"fresh", "resume", "lost", "limit", "signedout", "error", "real-fresh", "real-resume", "real-lost", "real-tools"}, recorded[p.Name()]...) {
 		if !slices.Contains(files, filepath.Join("testdata", "programs", p.Name()+"-"+want+".jsonl")) {
@@ -60,30 +142,36 @@ func readFixtures(t *testing.T, p agentProgram) {
 			if err := json.Unmarshal([]byte(lines[0]), &head); err != nil || head.Fixture == "" || head.Expect == "" {
 				t.Fatalf("the first line is not a fixture's header: %s", lines[0])
 			}
-			reader := p.Reader(runSpec{Folder: folder, Now: func() time.Time { return now }})
+			clock := func() time.Time { return now }
+			reader := p.Reader(runSpec{Folder: folder, Now: clock})
+			tr := newTranscript(1, func(s string) string { return s }, clock)
+			tr.workIn(folder, true)
 			var session string
-			var steps []string
 			accepted := false
 			for _, line := range lines[1:] {
 				if line == "" {
 					continue
 				}
-				for _, ev := range reader.Line([]byte(line)) {
-					switch ev.Kind {
-					case evUnreadable:
+				events := reader.Line([]byte(line))
+				for _, ev := range events {
+					switch ev := ev.(type) {
+					case unreadableLine:
 						t.Fatalf("a line of the program's own output read as unreadable: %s", line)
-					case evAccepted:
+					case turnTaken:
 						accepted = true
-					case evSession:
+					case sessionSaid:
 						session = ev.Session
-					case evStep:
-						s := ev.Step.Tool
-						if ev.Step.Text != "" {
-							s += ":" + ev.Step.Text
-						}
-						steps = append(steps, s)
 					}
 				}
+				tr.said(events)
+			}
+			var items []string
+			for _, it := range transcriptOf(tr) {
+				items = append(items, itemLine(it))
+			}
+			if *updateFixtures {
+				rewriteHeader(t, file, items, tr.usageNow())
+				return
 			}
 			out := reader.End(head.Exit, []byte(head.Stderr))
 			if out.Kind != kinds[head.Expect] {
@@ -101,13 +189,40 @@ func readFixtures(t *testing.T, p agentProgram) {
 			if head.Session != "" && session != head.Session {
 				t.Fatalf("session %q, want %q", session, head.Session)
 			}
-			if head.Steps != nil && !slices.Equal(steps, head.Steps) {
-				t.Fatalf("steps %q, want %q", steps, head.Steps)
+			if head.Items != nil && !slices.Equal(items, head.Items) {
+				t.Fatalf("items\n%s\nwant\n%s", strings.Join(items, "\n"), strings.Join(head.Items, "\n"))
+			}
+			if head.Usage != nil && !reflect.DeepEqual(tr.usageNow(), head.Usage) {
+				t.Fatalf("usage %+v, want %+v", tr.usageNow(), head.Usage)
 			}
 			if head.Accepted != nil && accepted != *head.Accepted {
 				t.Fatalf("accepted %v, want %v", accepted, *head.Accepted)
 			}
 		})
+	}
+}
+
+// rewriteHeader writes a fixture's header anew with the items and the
+// usage given, the rest of it as it was.
+func rewriteHeader(t *testing.T, file string, items []string, usage *Usage) {
+	t.Helper()
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, rest, _ := strings.Cut(string(raw), "\n")
+	head := map[string]any{}
+	if err := json.Unmarshal([]byte(first), &head); err != nil {
+		t.Fatal(err)
+	}
+	head["items"], head["usage"] = items, usage
+	delete(head, "steps")
+	line, err := json.Marshal(head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte(string(line)+"\n"+rest), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -118,7 +233,7 @@ func TestClaudeCodeOutputIsRead(t *testing.T) { readFixtures(t, claudeCode{}) }
 // (internal/fixtureguard, which scripts/scrubrecording refuses by too): in
 // the text as it is and in each line decoded, its header's standard error
 // among them, with the names of the tools it holds. A recorded one keeps
-// nothing of the account's use or of when it was made either.
+// nothing of the plan's use or of when it was made either.
 func TestNoFixtureSaysWhoseItWas(t *testing.T) {
 	files, _ := filepath.Glob(filepath.Join("testdata", "programs", "*.jsonl"))
 	if len(files) == 0 {
@@ -146,7 +261,7 @@ func TestNoFixtureSaysWhoseItWas(t *testing.T) {
 				t.Errorf("%s:%d holds %s", file, i+1, bad)
 			}
 			if recorded && i > 0 {
-				if bad := accountsOwn("", v, false); bad != "" {
+				if bad := accountsOwn("", v); bad != "" {
 					t.Errorf("%s:%d holds the account's or a real time: %s", file, i+1, bad)
 				}
 			}
@@ -158,34 +273,31 @@ func TestNoFixtureSaysWhoseItWas(t *testing.T) {
 var realTime = regexp.MustCompile(`\d{4}-\d\d-\d\d[T ]\d\d:\d\d`)
 
 // accountsOwn is what a recorded fixture's decoded value v, of field key,
-// still says of the account or of when it was made: a field of use,
-// overage, rate limits or resets (a rate limit's status alone is kept), a
-// count of use not 0 (under counted), a number as large as a time, or a
-// date and time.
-func accountsOwn(key string, v any, counted bool) string {
+// still says of the account or of when it was made: a field of the plan's
+// use, overage, rate limits or resets (a rate limit's status alone is
+// kept), a number as large as a time, or a date and time. What a run used
+// (its tokens, its cost) is kept: it says nothing of whose it was.
+func accountsOwn(key string, v any) string {
 	lower := strings.ToLower(key)
-	switch {
-	case strings.Contains(lower, "utiliz") || strings.Contains(lower, "overage") || strings.Contains(lower, "reset") ||
-		strings.Contains(lower, "ratelimittype") || strings.Contains(lower, "unifiedwindows") || strings.Contains(lower, "threshold"):
+	if strings.Contains(lower, "utiliz") || strings.Contains(lower, "overage") || strings.Contains(lower, "reset") ||
+		strings.Contains(lower, "ratelimittype") || strings.Contains(lower, "unifiedwindows") || strings.Contains(lower, "threshold") {
 		return key
-	case key == "usage" || key == "modelUsage" || key == "model_usage_since_last_result" || key == "total_cost_usd" || key == "compact_metadata":
-		counted = true
 	}
 	switch v := v.(type) {
 	case map[string]any:
 		for k, child := range v {
-			if bad := accountsOwn(k, child, counted); bad != "" {
+			if bad := accountsOwn(k, child); bad != "" {
 				return bad
 			}
 		}
 	case []any:
 		for _, child := range v {
-			if bad := accountsOwn(key, child, counted); bad != "" {
+			if bad := accountsOwn(key, child); bad != "" {
 				return bad
 			}
 		}
 	case float64:
-		if counted && v != 0 || v >= 1e9 {
+		if v >= 1e9 {
 			return key
 		}
 	case string:
@@ -205,7 +317,7 @@ func TestUnknownOutputLinesArePassedOver(t *testing.T) {
 			for _, line := range []string{"", "not json", "{", `{"type":"something_new","x":1}`, `{"type":"assistant","message":"a string"}`, `[1,2]`, `{"type":"item.started","item":null}`, strings.Repeat("x", 100000)} {
 				// Passed over: nothing comes of it but, for a line that is not
 				// the protocol's, that the attempt is not safe to repeat.
-				if ev := reader.Line([]byte(line)); len(ev) > 1 || (len(ev) == 1 && ev[0].Kind != evAccepted && ev[0].Kind != evUnreadable) {
+				if ev := reader.Line([]byte(line)); len(ev) > 1 || (len(ev) == 1 && ev[0] != programEvent(turnTaken{}) && ev[0] != programEvent(unreadableLine{})) {
 					t.Fatalf("the line %.40q gave %+v", line, ev)
 				}
 			}
@@ -259,29 +371,30 @@ func TestAResetTimeIsTheNextSuchTime(t *testing.T) {
 	}
 }
 
-func TestToolEvidenceIsReadOnEitherEdge(t *testing.T) {
-	kinds := func(r streamReader, lines ...string) []eventKind {
-		var out []eventKind
+func TestAToolIsBegunOnceAndEndedOnEitherEdge(t *testing.T) {
+	events := func(r streamReader, lines ...string) []programEvent {
+		var out []programEvent
 		for _, l := range lines {
-			for _, ev := range r.Line([]byte(l)) {
-				out = append(out, ev.Kind)
-			}
+			out = append(out, r.Line([]byte(l))...)
 		}
 		return out
 	}
 	spec := runSpec{Folder: "/f", Now: time.Now}
-	if got := kinds((codex{}).Reader(spec), `{"type":"item.started","item":null}`); len(got) != 0 {
+	if got := events((codex{}).Reader(spec), `{"type":"item.started","item":null}`); len(got) != 0 {
 		t.Fatalf("an event with no item read as %v", got)
 	}
-	if got := kinds((codex{}).Reader(spec), `{"type":"item.completed","item":{"id":"i1","type":"command_execution","status":"completed"}}`); !slices.Contains(got, evTool) {
-		t.Fatalf("a command seen only completed read as %v", got)
+	got := events((codex{}).Reader(spec), `{"type":"item.completed","item":{"id":"i1","type":"command_execution","command":"ls","status":"completed","exit_code":0}}`)
+	if len(got) != 2 || got[0].(toolBegun).Call.Command != "ls" || got[1].(toolEnded).ID != "i1" {
+		t.Fatalf("a command seen only completed read as %#v", got)
 	}
-	both := kinds((codex{}).Reader(spec), `{"type":"item.started","item":{"id":"i1","type":"command_execution"}}`, `{"type":"item.completed","item":{"id":"i1","type":"command_execution"}}`)
-	if n := len(slices.DeleteFunc(both, func(k eventKind) bool { return k != evStep })); n != 1 {
-		t.Fatalf("one command made %d steps", n)
+	both := events((codex{}).Reader(spec), `{"type":"item.started","item":{"id":"i1","type":"command_execution"}}`,
+		`{"type":"item.completed","item":{"id":"i1","type":"command_execution","exit_code":2,"status":"failed"}}`)
+	if len(both) != 2 || !both[1].(toolEnded).Result.Failed || *both[1].(toolEnded).Result.Exit != 2 {
+		t.Fatalf("one command read as %#v", both)
 	}
-	if got := kinds((claudeCode{}).Reader(spec), `{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":"x"}]}}`); !slices.Contains(got, evTool) {
-		t.Fatalf("a tool's result read as %v", got)
+	if got := events((claudeCode{}).Reader(spec), `{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":"x"}]}}`); len(got) != 1 ||
+		got[0].(toolEnded).ID != "t" {
+		t.Fatalf("a tool's result read as %#v", got)
 	}
 }
 
@@ -301,43 +414,6 @@ func TestOnlyARejectedRateLimitIsAUsageLimit(t *testing.T) {
 	r.Line([]byte(`{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1795575600}}`))
 	if out := r.End(1, nil); out.Kind != outcomeUsageLimit || out.ResetsAt.Unix() != 1795575600 {
 		t.Fatalf("a rejected turn read as %d, resets %s", out.Kind, out.ResetsAt)
-	}
-}
-
-func TestTheAgentsWordsOnTheWayAreStepsAndItsLastAreNot(t *testing.T) {
-	steps := func(r streamReader, lines ...string) []Step {
-		var out []Step
-		for _, l := range lines {
-			for _, ev := range r.Line([]byte(l)) {
-				if ev.Kind == evStep {
-					out = append(out, ev.Step)
-				}
-			}
-		}
-		return out
-	}
-	message := func(text string) string {
-		raw, _ := json.Marshal(map[string]any{"type": "item.completed", "item": map[string]any{"id": "m", "type": "agent_message", "text": text}})
-		return string(raw)
-	}
-	spec := runSpec{Folder: "/f", Now: time.Now}
-	long := "First line\n\twith a tab\x07 and " + strings.Repeat("é", 400)
-	got := steps((codex{}).Reader(spec), `{"type":"turn.started"}`, message(long), message("Then this."), message("Done."), `{"type":"turn.completed"}`)
-	if len(got) != 2 || got[0].Tool != "" || got[1].Text != "Then this." {
-		t.Fatalf("the steps are %+v", got)
-	}
-	if first := []rune(got[0].Text); len(first) != maxStepText || !strings.HasPrefix(got[0].Text, "First line with a tab and é") || first[len(first)-1] != '…' {
-		t.Fatalf("a long message on several lines became %q", got[0].Text)
-	}
-	if got := steps((codex{}).Reader(spec), `{"type":"turn.started"}`, message("Done.")); len(got) != 0 {
-		t.Fatalf("the final answer alone made the steps %+v", got)
-	}
-	text := `{"type":"assistant","message":{"content":[{"type":"text","text":"Running the tests."}]}}`
-	bash := `{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"go test ./...","description":"Run the tests"}}]}}`
-	final := `{"type":"assistant","message":{"content":[{"type":"text","text":"All pass."}]}}`
-	if got := steps((claudeCode{}).Reader(spec), text, bash, final, `{"type":"result","subtype":"success","is_error":false,"result":"All pass."}`); len(got) != 2 ||
-		got[0] != (Step{Text: "Running the tests."}) || got[1] != (Step{Tool: "Bash", Text: "Run the tests"}) {
-		t.Fatalf("the steps are %+v", got)
 	}
 }
 
@@ -629,7 +705,7 @@ func TestNothingSaidTakesNoTaskOn(t *testing.T) {
 	accepts := func(r streamReader, lines ...string) bool {
 		for _, l := range lines {
 			for _, ev := range r.Line([]byte(l)) {
-				if ev.Kind == evAccepted {
+				if ev == programEvent(turnTaken{}) {
 					return true
 				}
 			}

@@ -246,7 +246,48 @@ type claudeReader struct {
 	limited  bool
 	resetsAt time.Time
 	result   *claudeResult
-	words    agentWords
+	// calls are the tool calls begun and not yet ended, by their id.
+	calls map[string]claudeCall
+	usage claudeUsage
+}
+
+// claudeCall is a tool call begun: what kind of work it is, and, of an
+// edit, its input (its diff, when Claude Code gives none of its own).
+type claudeCall struct {
+	name     string
+	class    toolClass
+	subagent bool
+	// background is a subagent put in the background: its call's result
+	// comes at once, and its end with its task's notification.
+	background bool
+	input      json.RawMessage
+}
+
+// claudeUsage is what Claude Code told of its use so far: the sums of the
+// last result (its modelUsage, the process's own sums since it began),
+// and the messages told since.
+type claudeUsage struct {
+	model   string // the agent's: of its last message, else of its init
+	results Usage  // the sums at the last result
+	since   Usage  // the messages' since then
+	// lastMessage is the id of the last message counted, by the subagent
+	// it is of ("" the agent's): each of a message's blocks is a line of
+	// its own, carrying the message's usage again.
+	lastMessage map[string]string
+	window      map[string]int64 // each model's context window, as a result says it
+	context     int64            // the tokens of the agent's last message
+}
+
+// now is the usage as told so far.
+func (u *claudeUsage) now() Usage {
+	total := u.results
+	total.Model = u.model
+	total.InputTokens += u.since.InputTokens
+	total.OutputTokens += u.since.OutputTokens
+	total.CacheReadTokens += u.since.CacheReadTokens
+	total.CacheWriteTokens += u.since.CacheWriteTokens
+	total.ContextTokens, total.ContextWindow = u.context, u.window[u.model]
+	return total
 }
 
 // claudeResult is the result line, the last of a turn.
@@ -264,8 +305,14 @@ type claudeResult struct {
 type claudeBlock struct {
 	Type  string          `json:"type"`
 	Text  string          `json:"text"`
+	ID    string          `json:"id"` // a tool_use's
 	Name  string          `json:"name"`
 	Input json.RawMessage `json:"input"`
+	// A tool_result's: the call it ends, and what the model was given of
+	// it (a text, or a list of text blocks).
+	ToolUseID string          `json:"tool_use_id"`
+	Content   json.RawMessage `json:"content"`
+	IsError   bool            `json:"is_error"`
 }
 
 // claudeContent is a message's content: a list of blocks, or, as a user
@@ -285,7 +332,8 @@ func (c *claudeContent) UnmarshalJSON(raw []byte) error {
 	return json.Unmarshal(raw, (*[]claudeBlock)(c))
 }
 
-// claudeLine is one line of the output, with the fields the reader uses.
+// claudeLine is one line of the output, with the fields the reader takes
+// its evidence from: a line they cannot be read from is unreadable.
 type claudeLine struct {
 	Type      string `json:"type"`
 	Subtype   string `json:"subtype"`
@@ -304,6 +352,50 @@ type claudeLine struct {
 	PermissionDenials []struct {
 		ToolName string `json:"tool_name"`
 	} `json:"permission_denials"`
+}
+
+// claudeDetail is what else a line tells, for the transcript: read apart,
+// so that a field of another form than these loses only its own line's
+// detail, never the evidence.
+type claudeDetail struct {
+	Model      string `json:"model"`                // system/init's
+	ThinkingMS int64  `json:"thinking_duration_ms"` // an assistant line's, of its thinking
+	Message    *struct {
+		ID    string        `json:"id"`
+		Model string        `json:"model"`
+		Usage *claudeTokens `json:"usage"`
+	} `json:"message"`
+	// ToolUseResult is what Claude Code keeps of a tool's result, beside
+	// what the model was given: a command's outputs, an edit's patch.
+	ToolUseResult json.RawMessage `json:"tool_use_result"`
+	// A task's (system/task_*): the call it is of, whether it was put in
+	// the background, how it ended and what it answered.
+	ToolUseID      string `json:"tool_use_id"`
+	IsBackgrounded bool   `json:"is_backgrounded"`
+	Status         string `json:"status"`
+	Summary        string `json:"summary"`
+	Compact        *struct {
+		Pre  int64 `json:"pre_tokens"`
+		Post int64 `json:"post_tokens"`
+	} `json:"compact_metadata"`
+	// A result's: the process's sums by model, its cost and its turns.
+	ModelUsage map[string]struct {
+		Input         int64 `json:"inputTokens"`
+		Output        int64 `json:"outputTokens"`
+		CacheRead     int64 `json:"cacheReadInputTokens"`
+		CacheWrite    int64 `json:"cacheCreationInputTokens"`
+		ContextWindow int64 `json:"contextWindow"`
+	} `json:"modelUsage"`
+	Cost  float64 `json:"total_cost_usd"`
+	Turns int     `json:"num_turns"`
+}
+
+// claudeTokens is a message's usage.
+type claudeTokens struct {
+	Input      int64 `json:"input_tokens"`
+	Output     int64 `json:"output_tokens"`
+	CacheRead  int64 `json:"cache_read_input_tokens"`
+	CacheWrite int64 `json:"cache_creation_input_tokens"`
 }
 
 func (r *claudeReader) Lost() { r.result = nil }
@@ -332,12 +424,15 @@ func (r *claudeReader) Line(line []byte) []programEvent {
 		}
 		return nil
 	}
+	var d claudeDetail
+	_ = json.Unmarshal(line, &d) // of another form: no detail, the evidence read all the same
+	l.Subagent = toolKey(l.Subagent) // as its call's id is kept
+	if r.calls == nil {
+		r.calls = map[string]claudeCall{}
+	}
 	switch l.Type {
 	case "system":
-		if l.Subagent == "" && l.Subtype == "init" && l.SessionID != "" && !r.session {
-			r.session = true
-			return []programEvent{{Kind: evSession, Session: l.SessionID}}
-		}
+		return r.system(l, d)
 	case "assistant":
 		if len(l.Error) > 0 && string(l.Error) != "null" {
 			if l.Subagent == "" { // a subagent's error is its own, which the agent goes on from
@@ -351,33 +446,47 @@ func (r *claudeReader) Line(line []byte) []programEvent {
 		var events []programEvent
 		if !r.accepted && l.Subagent == "" {
 			r.accepted = true
-			events = append(events, programEvent{Kind: evAccepted})
+			events = append(events, turnTaken{})
 		}
 		for _, block := range l.Message.Content {
 			switch block.Type {
 			case "text":
-				// A subagent's words are its answer to the agent, which
-				// the agent's own words tell of: not steps.
-				if l.Subagent == "" {
-					events = append(events, r.words.said(r.spec.masked(block.Text))...)
-				}
+				events = append(events, textSaid{Parent: l.Subagent, Text: block.Text})
+			case "thinking", "redacted_thinking":
+				events = append(events, thought{Parent: l.Subagent, MS: max(d.ThinkingMS, 0)})
 			case "tool_use":
-				events = append(events, r.words.acted()...)
-				events = append(events, programEvent{Kind: evTool}, programEvent{Kind: evStep, Step: r.step(block.Name, block.Input)})
+				events = append(events, r.call(l.Subagent, block))
 			}
+		}
+		if d.Message != nil && d.Message.Usage != nil {
+			events = append(events, r.counted(l.Subagent, d.Message.ID, d.Message.Model, *d.Message.Usage))
 		}
 		return events
 	case "user":
 		// A tool's result: the tool ran, whether or not its call was read.
-		if l.Message != nil && slices.ContainsFunc(l.Message.Content, func(b claudeBlock) bool { return b.Type == "tool_result" }) {
-			return []programEvent{{Kind: evTool}}
+		if l.Message == nil {
+			return nil
 		}
-	case "rate_limit_event":
-		if l.Subagent == "" && l.RateLimit != nil && l.RateLimit.Status == "rejected" {
-			r.limited = true
-			if l.RateLimit.ResetsAt > 0 {
-				r.resetsAt = time.Unix(int64(l.RateLimit.ResetsAt), 0)
+		var events []programEvent
+		for _, block := range l.Message.Content {
+			if block.Type == "tool_result" {
+				events = append(events, r.ended(block, d.ToolUseResult)...)
 			}
+		}
+		return events
+	case "rate_limit_event":
+		if l.Subagent != "" || l.RateLimit == nil {
+			return nil
+		}
+		var resets time.Time
+		if l.RateLimit.ResetsAt > 0 {
+			resets = time.Unix(int64(l.RateLimit.ResetsAt), 0)
+		}
+		switch l.RateLimit.Status {
+		case "rejected":
+			r.limited, r.resetsAt = true, resets
+		case "allowed_warning":
+			return []programEvent{limitNear{ResetsAt: resets}}
 		}
 	case "result":
 		if l.Subagent != "" {
@@ -392,37 +501,300 @@ func (r *claudeReader) Line(line []byte) []programEvent {
 		}
 		var events []programEvent
 		for _, denial := range l.PermissionDenials {
-			events = append(events, programEvent{Kind: evStep, Step: Step{Tool: "Refused", Text: stepText(r.spec.masked(denial.ToolName))}})
+			events = append(events, noticed{Text: "Not allowed: " + denial.ToolName})
+		}
+		if d.ModelUsage != nil || d.Turns > 0 || d.Cost > 0 {
+			events = append(events, r.resulted(d))
 		}
 		return events
 	}
 	return nil
 }
 
-// step is a tool call as a step: Bash with the program's own description
-// of the command, a file tool with its path in the folder, any other tool
-// by its name.
-func (r *claudeReader) step(tool string, input json.RawMessage) Step {
+// system reads a system line: the session, the model, a compaction, a
+// subagent's task.
+func (r *claudeReader) system(l claudeLine, d claudeDetail) []programEvent {
+	if l.Subagent != "" {
+		return nil
+	}
+	var events []programEvent
+	switch l.Subtype {
+	case "init":
+		if l.SessionID != "" && !r.session {
+			r.session = true
+			events = append(events, sessionSaid{Session: l.SessionID})
+		}
+		if d.Model != "" && r.usage.model == "" {
+			r.usage.model = d.Model
+			events = append(events, usageSaid{Usage: r.usage.now()})
+		}
+	case "compact_boundary":
+		var c compacted
+		if d.Compact != nil {
+			c = compacted{Before: d.Compact.Pre, After: d.Compact.Post}
+		}
+		events = append(events, c)
+	case "task_started":
+		if id := toolKey(d.ToolUseID); r.calls[id].subagent && d.IsBackgrounded {
+			call := r.calls[id]
+			call.background = true
+			r.calls[id] = call
+		}
+	case "task_notification":
+		// A subagent in the background ends with its task's notification;
+		// one in the foreground, with its call's result after it.
+		if id := toolKey(d.ToolUseID); r.calls[id].background {
+			delete(r.calls, id)
+			events = append(events, subagentEnded{ID: id, Failed: d.Status != "completed", Result: d.Summary})
+		}
+	}
+	return events
+}
+
+// call is a tool's call begun: a subagent (Agent, Task) or a tool, as the
+// kind of work each of Claude Code's tools does.
+func (r *claudeReader) call(parent string, block claudeBlock) programEvent {
 	var in struct {
+		Command      string `json:"command"`
 		Description  string `json:"description"`
 		FilePath     string `json:"file_path"`
 		NotebookPath string `json:"notebook_path"`
+		Pattern      string `json:"pattern"`
+		Query        string `json:"query"`
 	}
-	_ = json.Unmarshal(input, &in) // an input of another form: the name alone
-	s := Step{Tool: stepText(r.spec.masked(tool))}
+	_ = json.Unmarshal(block.Input, &in) // an input of another form: the tool's name alone
+	c := toolCall{Tool: block.Name}
+	id := toolKey(block.ID)
+	switch block.Name {
+	case "Agent", "Task":
+		r.keep(id, claudeCall{name: block.Name, subagent: true})
+		return subagentBegun{ID: id, Parent: parent, Tool: block.Name, Task: in.Description}
+	case "Bash":
+		c.Class, c.Command = toolCommand, in.Command
+	case "Edit", "MultiEdit", "Write":
+		c.Class, c.Path = toolEdit, in.FilePath
+	case "NotebookEdit":
+		c.Class, c.Path = toolEdit, in.NotebookPath
+	case "Read":
+		c.Class, c.Path = toolRead, in.FilePath
+	case "Grep", "Glob":
+		c.Class, c.Pattern = toolSearch, in.Pattern
+	case "ToolSearch", "WebSearch":
+		c.Class, c.Pattern = toolSearch, in.Query
+	default:
+		c.Input = firstWords(block.Input)
+	}
+	call := claudeCall{name: block.Name, class: c.Class}
+	if c.Class == toolEdit {
+		call.input = block.Input
+	}
+	r.keep(id, call)
+	return toolBegun{ID: id, Parent: parent, Call: c}
+}
+
+// keep keeps a call begun, by its id, until it ends.
+func (r *claudeReader) keep(id string, call claudeCall) {
+	if id == "" {
+		return
+	}
+	if len(r.calls) >= maxOpen {
+		clear(r.calls) // their ends are read as of no call known
+	}
+	r.calls[id] = call
+}
+
+// ended is a tool's result: the end of its call, or of a subagent's in
+// the foreground; a subagent in the background goes on (its notification
+// ends it). A result of a call not known still says a tool ran.
+func (r *claudeReader) ended(block claudeBlock, kept json.RawMessage) []programEvent {
+	id := toolKey(block.ToolUseID)
+	call := r.calls[id]
+	if call.background {
+		return nil
+	}
+	delete(r.calls, id)
+	text := resultText(block.Content)
+	if call.subagent {
+		return []programEvent{subagentEnded{ID: id, Failed: block.IsError, Result: text}}
+	}
+	res := toolResult{Failed: block.IsError, Output: text}
+	var structured struct {
+		Stdout  *string `json:"stdout"`
+		Stderr  string  `json:"stderr"`
+		Type    string  `json:"type"`
+		Content string  `json:"content"`
+		Patch   []struct {
+			OldStart int      `json:"oldStart"`
+			OldLines int      `json:"oldLines"`
+			NewStart int      `json:"newStart"`
+			NewLines int      `json:"newLines"`
+			Lines    []string `json:"lines"`
+		} `json:"structuredPatch"`
+		NumFiles  int               `json:"numFiles"`
+		Filenames []json.RawMessage `json:"filenames"`
+		Matches   []json.RawMessage `json:"matches"`
+	}
+	_ = json.Unmarshal(kept, &structured) // none, or of another form: what the model was given
+	switch call.class {
+	case toolCommand:
+		if structured.Stdout != nil {
+			res.Output = strings.TrimRight(*structured.Stdout+"\n"+structured.Stderr, "\n")
+		}
+		// A failed command's result begins with its status, as Claude Code
+		// gives it to the model.
+		if m := claudeExit.FindStringSubmatch(text); block.IsError && m != nil {
+			if exit, err := strconv.Atoi(m[1]); err == nil {
+				res.Exit = &exit
+			}
+		}
+	case toolEdit:
+		var diff strings.Builder
+		for _, h := range structured.Patch {
+			fmt.Fprintf(&diff, "@@ -%d,%d +%d,%d @@\n", h.OldStart, h.OldLines, h.NewStart, h.NewLines)
+			for _, line := range h.Lines {
+				diff.WriteString(line + "\n")
+			}
+		}
+		if diff.Len() == 0 && structured.Type == "create" {
+			diff.WriteString(addedHunk(structured.Content))
+		}
+		if diff.Len() == 0 && !block.IsError {
+			diff.WriteString(inputDiff(call.name, call.input))
+		}
+		res.Diff = strings.TrimSuffix(diff.String(), "\n")
+	case toolSearch:
+		res.Found = max(structured.NumFiles, len(structured.Filenames), len(structured.Matches))
+	}
+	return []programEvent{toolEnded{ID: id, Result: res}}
+}
+
+// claudeExit is how a failed command's result begins: "Exit code 2".
+var claudeExit = regexp.MustCompile(`\AExit code (\d+)`)
+
+// resultText is the text of a tool's result as the model was given it:
+// a text, or the texts of a list of blocks.
+func resultText(raw json.RawMessage) string {
+	var text string
+	if json.Unmarshal(raw, &text) == nil {
+		return text
+	}
+	var blocks []claudeBlock
+	_ = json.Unmarshal(raw, &blocks) // of another form: no text
+	var texts []string
+	for _, b := range blocks {
+		if b.Type == "text" {
+			texts = append(texts, b.Text)
+		}
+	}
+	return strings.Join(texts, "\n")
+}
+
+// inputDiff is an edit's change as its call's input says it, the lines
+// removed and added without where: what Claude Code's own patch would
+// say, when it gives none (a subagent's edits).
+func inputDiff(tool string, input json.RawMessage) string {
+	var in struct {
+		OldString string `json:"old_string"`
+		NewString string `json:"new_string"`
+		Content   string `json:"content"`
+		NewSource string `json:"new_source"`
+		Edits     []struct {
+			OldString string `json:"old_string"`
+			NewString string `json:"new_string"`
+		} `json:"edits"`
+	}
+	_ = json.Unmarshal(input, &in) // of another form: no diff
 	switch tool {
-	case "Bash", "Agent", "Task":
-		s.Text = stepText(r.spec.masked(in.Description))
-	case "Edit", "Write", "Read", "MultiEdit", "NotebookEdit":
-		path := in.FilePath
-		if tool == "NotebookEdit" && path == "" {
-			path = in.NotebookPath
-		}
-		if rel, ok := relativeIn(r.spec.Folder, path); ok {
-			s.Text = stepText(r.spec.masked(rel))
+	case "Write":
+		return addedHunk(in.Content)
+	case "NotebookEdit":
+		return addedHunk(in.NewSource)
+	}
+	edits := append([]struct {
+		OldString string `json:"old_string"`
+		NewString string `json:"new_string"`
+	}{{in.OldString, in.NewString}}, in.Edits...)
+	var b strings.Builder
+	for _, e := range edits {
+		for _, pair := range []struct{ mark, text string }{{"-", e.OldString}, {"+", e.NewString}} {
+			if pair.text == "" {
+				continue
+			}
+			for line := range strings.SplitSeq(strings.TrimSuffix(pair.text, "\n"), "\n") {
+				b.WriteString(pair.mark + line + "\n")
+			}
 		}
 	}
-	return s
+	return b.String()
+}
+
+// addedHunk is a new file's text as a diff's hunk: every line added.
+func addedHunk(text string) string {
+	if text == "" {
+		return ""
+	}
+	lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+	var b strings.Builder
+	fmt.Fprintf(&b, "@@ -0,0 +1,%d @@\n", len(lines))
+	for _, line := range lines {
+		b.WriteString("+" + line + "\n")
+	}
+	return b.String()
+}
+
+// counted counts a message's usage once (its blocks each carry it again),
+// and gives the usage as told now.
+func (r *claudeReader) counted(subagent, message, model string, t claudeTokens) programEvent {
+	u := &r.usage
+	if u.lastMessage == nil {
+		u.lastMessage = map[string]string{}
+	}
+	if message == "" || u.lastMessage[subagent] != message {
+		if len(u.lastMessage) >= maxOpen {
+			clear(u.lastMessage)
+		}
+		u.lastMessage[subagent] = message
+		u.since.InputTokens += t.Input
+		u.since.OutputTokens += t.Output
+		u.since.CacheReadTokens += t.CacheRead
+		u.since.CacheWriteTokens += t.CacheWrite
+	}
+	if subagent == "" {
+		u.context = t.Input + t.CacheRead + t.CacheWrite
+		if model != "" {
+			u.model = model
+		}
+	}
+	return usageSaid{Usage: u.now()}
+}
+
+// resulted takes what a result tells: its turns (this turn's), the
+// process's cost so far, and its sums by model since it began, which take
+// the place of the messages counted.
+func (r *claudeReader) resulted(d claudeDetail) programEvent {
+	u := &r.usage
+	u.results.Turns += d.Turns
+	if d.Cost > 0 {
+		u.results.CostUSD = d.Cost
+	}
+	if d.ModelUsage != nil {
+		if u.window == nil {
+			u.window = map[string]int64{}
+		}
+		u.results.InputTokens, u.results.OutputTokens, u.results.CacheReadTokens, u.results.CacheWriteTokens = 0, 0, 0, 0
+		for model, m := range d.ModelUsage {
+			u.results.InputTokens += m.Input
+			u.results.OutputTokens += m.Output
+			u.results.CacheReadTokens += m.CacheRead
+			u.results.CacheWriteTokens += m.CacheWrite
+			if m.ContextWindow > 0 {
+				u.window[model] = m.ContextWindow
+			}
+		}
+		u.since = Usage{}
+		clear(u.lastMessage)
+	}
+	return usageSaid{Usage: u.now()}
 }
 
 // errorKind is the kind an "error" field names: the string itself, or an
