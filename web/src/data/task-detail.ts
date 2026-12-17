@@ -89,9 +89,10 @@ const readHistory = (slug: string, taskId: string, before: number, signal?: Abor
 function joinNewest(had: Opened | undefined, page: HistoryPage): Pick<Opened, "events" | "earlier"> {
   const held = had?.events ?? [];
   const first = page.events[0]?.seq ?? Infinity;
+  const oldest = held[0]?.seq;
   const last = held[held.length - 1]?.seq ?? -Infinity;
-  if (held.length === 0 || (page.more && first > last)) return { events: page.events, earlier: page.more };
-  return { events: mergeEvents(held, page.events), earlier: held[0]!.seq < first ? !!had?.earlier : page.more };
+  if (oldest === undefined || (page.more && first > last)) return { events: page.events, earlier: page.more };
+  return { events: mergeEvents(held, page.events), earlier: oldest < first ? !!had?.earlier : page.more };
 }
 
 /** Fetches everything in a task, merges it into the store and answers what the store does not hold. */

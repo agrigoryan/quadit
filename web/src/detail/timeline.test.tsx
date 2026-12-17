@@ -458,12 +458,10 @@ describe("a history longer than one read", () => {
       [ev(600, "comment.created", { entity_id: "c-new" })],
     );
     queryClient.setQueryData(taskKeys.detail("acme", "t1"), (have: object) => ({ ...have, earlier: true }));
-    const read = vi
-      .spyOn(api, "get")
-      .mockResolvedValue({
-        events: [ev(1, "task.created"), ev(5, "comment.created", { entity_id: "c-old" })],
-        more: false,
-      });
+    const read = vi.spyOn(api, "get").mockResolvedValue({
+      events: [ev(1, "task.created"), ev(5, "comment.created", { entity_id: "c-old" })],
+      more: false,
+    });
     const { container } = render(view(false));
     expect(screen.getByText("Comment c-new")).toBeInTheDocument();
     expect(screen.queryByText("Comment c-old")).toBeNull();
