@@ -62,3 +62,14 @@ func (s *Server) StillToTell(ctx context.Context, workspaceID, notificationID st
 	}
 	return s.stillToTell(ctx, ws, n)
 }
+
+// LimitKeys are the keys the request limiter counts this minute, for tests.
+func (s *Server) LimitKeys() []string {
+	s.limits.mu.Lock()
+	defer s.limits.mu.Unlock()
+	var keys []string
+	for k := range s.limits.hits {
+		keys = append(keys, k)
+	}
+	return keys
+}

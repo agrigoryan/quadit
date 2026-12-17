@@ -443,10 +443,15 @@ const (
 // could not say (the read's error is logged): either way nothing goes out,
 // but only the first tells a client its access is gone.
 func (s *Server) recheckAccess(x *c) (fingerprint string, err error) {
-	ctx := context.WithoutCancel(x.ctx())
+	// Bounded, and ended with the request: a check is for a caller still
+	// there, and one the database does not answer in time is not known.
+	ctx, cancel := context.WithTimeout(x.ctx(), recheckWait)
+	defer cancel()
 	now := time.Now().UnixMilli()
 	unchecked := func(err error) (string, error) {
-		s.log.Warn("a held connection's access could not be checked", "err", err)
+		if x.ctx().Err() == nil {
+			s.log.Warn("a held connection's access could not be checked", "err", err)
+		}
 		return "", errAccessUnchecked
 	}
 	if x.token != nil {
@@ -506,6 +511,9 @@ func (s *Server) recheckAccess(x *c) (fingerprint string, err error) {
 	}
 	return accessOf(member), nil
 }
+
+// recheckWait is how long recheckAccess waits for the database.
+const recheckWait = 10 * time.Second
 
 // accessOf is a fingerprint of what a member may see: its role and scope.
 // A held connection compares the member's now with the one it came in

@@ -505,6 +505,19 @@ func standsIn(ctx context.Context, tx store.Tx, userID string) (core.Member, boo
 	return self, there && self.SuspendedAt == 0, err
 }
 
+// memberStands is standsIn read through db, holding nothing: the user live
+// and not disabled, a member here neither removed nor suspended.
+func memberStands(ctx context.Context, db store.DB, userID string) (core.Member, bool, error) {
+	var self core.Member
+	var u core.User
+	there, err := store.Find(ctx, db, &u, store.Eq("id", userID), store.Live)
+	if err != nil || !there || u.DisabledAt != 0 {
+		return self, false, err
+	}
+	there, err = store.Find(ctx, db, &self, store.Eq("user_id", userID), store.Null("removed_at"))
+	return self, there && self.SuspendedAt == 0, err
+}
+
 // The shapes RFC 7636 gives PKCE: an S256 challenge is a SHA-256 in
 // unpadded base64url, and a verifier 43 to 128 of its unreserved
 // characters, so none is empty or made of a guessable few.

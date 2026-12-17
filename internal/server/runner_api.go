@@ -74,11 +74,9 @@ func (s *Server) ownerStands(ctx context.Context, token *core.APIToken, failed e
 	}
 	stands := false
 	if there {
-		err = s.st.Write(ctx, ws.ID, func(tx store.Tx) error {
-			_, stands, err = standsIn(ctx, tx, token.UserID)
-			return err
-		})
-		if err != nil {
+		// Read, not locked: this only says why the computer was refused, and
+		// a refused call takes none of the workspace's writes.
+		if _, stands, err = memberStands(ctx, s.st.In(ws.ID), token.UserID); err != nil {
 			return err
 		}
 	}
@@ -163,21 +161,9 @@ func (s *Server) handleRemoveItself(x *c) error {
 // Every write of a computer's own route calls it first in its write, so
 // that nothing begun before a removal or a new token writes anything.
 func computerFor(ctx context.Context, tx store.Tx, token *core.APIToken, machineID string, now time.Time) (core.Runner, core.Member, error) {
-	var t core.APIToken
-	there, err := store.Find(ctx, tx, &t, store.Eq("id", token.ID), store.Null("revoked_at"))
-	if err != nil {
-		return core.Runner{}, core.Member{}, err
-	}
-	if !there || t.Kind != core.TokenRunner || t.RunnerID == "" || (t.ExpiresAt != 0 && t.ExpiresAt < now.UnixMilli()) {
-		return core.Runner{}, core.Member{}, computerGone(401, "this computer's token was revoked: the computer was given a new one, or removed")
-	}
-	var r core.Runner
-	there, err = store.Find(ctx, tx, &r, store.Eq("id", t.RunnerID), store.Null("removed_at"))
+	r, err := tokensLiveComputer(ctx, tx, token, now)
 	if err != nil {
 		return r, core.Member{}, err
-	}
-	if !there {
-		return r, core.Member{}, computerGone(401, "this computer was removed")
 	}
 	owner, stands, err := standsIn(ctx, tx, r.OwnerID)
 	if err != nil || !stands {
@@ -188,6 +174,43 @@ func computerFor(ctx context.Context, tx store.Tx, token *core.APIToken, machine
 			Message: "this computer's token belongs to another machine; make the computer again on this one"}
 	}
 	return r, owner, nil
+}
+
+// computerStands is computerFor's check, read through db and locking
+// nothing (no owner's row held against a change of them): for a write
+// beside the workspace's feed, which takes none of its locks.
+func computerStands(ctx context.Context, db store.DB, token *core.APIToken, now time.Time) error {
+	r, err := tokensLiveComputer(ctx, db, token, now)
+	if err != nil {
+		return err
+	}
+	if _, stands, err := memberStands(ctx, db, r.OwnerID); err != nil || !stands {
+		return cmp.Or(err, computerGone(403, "the computer's owner may no longer act in this workspace"))
+	}
+	return nil
+}
+
+// tokensLiveComputer is the computer token is the live token of: not
+// revoked (replaced, or the computer removed) or expired, of a computer
+// not removed.
+func tokensLiveComputer(ctx context.Context, db store.DB, token *core.APIToken, now time.Time) (core.Runner, error) {
+	var t core.APIToken
+	there, err := store.Find(ctx, db, &t, store.Eq("id", token.ID), store.Null("revoked_at"))
+	if err != nil {
+		return core.Runner{}, err
+	}
+	if !there || t.Kind != core.TokenRunner || t.RunnerID == "" || (t.ExpiresAt != 0 && t.ExpiresAt < now.UnixMilli()) {
+		return core.Runner{}, computerGone(401, "this computer's token was revoked: the computer was given a new one, or removed")
+	}
+	var r core.Runner
+	there, err = store.Find(ctx, db, &r, store.Eq("id", t.RunnerID), store.Null("removed_at"))
+	if err != nil {
+		return r, err
+	}
+	if !there {
+		return r, computerGone(401, "this computer was removed")
+	}
+	return r, nil
 }
 
 // folderProject is the project ref names, as owner may work in it now: one

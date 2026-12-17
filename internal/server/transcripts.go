@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
@@ -27,8 +28,8 @@ import (
 func (s *Server) transcriptRoutes() []route {
 	const w = "/api/v1/w/{ws}/runs/{id}"
 	return []route{
-		{"GET " + w + "/items", s.workspaceMember(s.handleShowTranscript), "A run's transcript after a rev: {items: [{ordinal, rev, kind, parent, state, tool, title, body, meta, started_at, ended_at}], rev, usage, stage, more, ended}. Items are in rev order, each as last written: one written again since comes again. rev is where to ask from next: the transcript's head, or with more the last item's rev. ended says the run ended: nothing more will come. Whoever may read the run's task may read it; a run's token may not.", "after: rev, 0 for all; limit: items, 200 by default, at most 1000", "transcripts"},
-		{"GET " + w + "/items/stream", s.workspaceMember(s.handleStreamTranscript), "A run's transcript, live (server-sent events): event items with the same body as GET …/items, first from after= (or Last-Event-ID) and then each time the run's transcript moves, its id the rev; event end once the run ended and all of it was sent, and the stream closes. A reader who does not take what is sent in time is dropped and comes back from its rev. event gone when the caller may no longer read it, reset when what they may read changed.", "after: rev", "transcripts"},
+		{"GET " + w + "/items", s.workspaceMember(s.handleShowTranscript), "A run's transcript after a rev: {items: [{ordinal, rev, kind, parent, state, tool, title, body, meta, started_at, ended_at}], rev, usage, stage, more, ended}. Items are in rev order, each as last written: one written again since comes again. rev is where to ask from next: the transcript's head, or with more the last item's rev; an after past the head is read from the head. A page holds at most limit items and about 1 MiB of bodies (always one item at least). ended says the run ended: nothing more will come. Whoever may read the run's task may read it; a run's token may not.", "after: rev, 0 for all; limit: items, 200 by default, at most 1000", "transcripts"},
+		{"GET " + w + "/items/stream", s.workspaceMember(s.handleStreamTranscript), "A run's transcript, live (server-sent events): event items with the same body as GET …/items, first from after= (or Last-Event-ID) and then each time the run's transcript moves, its id the rev; event end once the run ended and all of it was sent, and the stream closes. A reader who does not take what is sent in time is dropped and comes back from its rev. event gone when the caller may no longer read it, reset when what they may read changed. At most 50 open at once per caller: 429 past that.", "after: rev", "transcripts"},
 	}
 }
 
@@ -45,10 +46,15 @@ type transcriptPage struct {
 }
 
 // The most items a page of a transcript holds, and how many when the
-// reader does not say.
+// reader does not say; a page stops too once its bodies pass
+// transcriptPageBytes (with one item at least), and is read
+// transcriptPageChunk items at a time, so that what a page holds in memory
+// is bounded by its bytes, not by its items.
 const (
 	transcriptPageMost    = 1000
 	transcriptPageDefault = 200
+	transcriptPageBytes   = 1 << 20
+	transcriptPageChunk   = 16
 )
 
 // readableRun is the run runID when the viewer may read its task (as of
@@ -72,12 +78,13 @@ func (who *viewer) readableRun(ctx context.Context, runID string) (core.Run, err
 	return run, nil
 }
 
-// transcript is the page of run runID's transcript after rev after, at
-// most limit items, in rev order: what was written or written again after
-// it. The run is read first and the head before the items, and only items
-// up to the head are taken, so that a page is whole: a page that says the
-// run ended has everything, and an item written while it is read comes in
-// the next.
+// transcript is the page of run runID's transcript after rev after (the
+// head, when after is past it), at most limit items and about
+// transcriptPageBytes of bodies, in rev order: what was written or written
+// again after it. The run is read first and the head before the items, and
+// only items up to the head are taken, so that a page is whole: a page that
+// says the run ended has everything, and an item written while it is read
+// comes in the next.
 func (who *viewer) transcript(ctx context.Context, runID string, after int64, limit int) (transcriptPage, error) {
 	page := transcriptPage{Items: []core.RunItem{}}
 	run, err := who.readableRun(ctx, runID)
@@ -90,19 +97,52 @@ func (who *viewer) transcript(ctx context.Context, runID string, after int64, li
 		return page, err
 	}
 	page.Rev, page.Usage, page.Stage = head.Rev, head.Usage, head.Stage
-	if head.Rev <= after {
-		return page, nil
-	}
-	if err := who.db.List(ctx, &page.Items, store.Q{Where: []store.Cond{store.Eq("run_id", run.ID), store.Gt("rev", after), store.Lte("rev", head.Rev)},
-		Order: "rev", Limit: limit + 1}); err != nil {
-		return page, err
-	}
-	if page.More = len(page.Items) > limit; page.More {
-		page.Items = page.Items[:limit]
-		page.Rev = page.Items[limit-1].Rev
+	size := 0
+	for cursor := min(after, head.Rev); cursor < head.Rev; {
+		var chunk []core.RunItem
+		if err := who.db.List(ctx, &chunk, store.Q{Where: []store.Cond{store.Eq("run_id", run.ID), store.Gt("rev", cursor), store.Lte("rev", head.Rev)},
+			Order: "rev", Limit: transcriptPageChunk}); err != nil {
+			return page, err
+		}
+		for _, item := range chunk {
+			if len(page.Items) == limit || len(page.Items) > 0 && size+len(item.Body) > transcriptPageBytes {
+				page.More, page.Rev = true, page.Items[len(page.Items)-1].Rev
+				return page, nil
+			}
+			page.Items, size = append(page.Items, item), size+len(item.Body)
+		}
+		if len(chunk) < transcriptPageChunk {
+			break
+		}
+		cursor = chunk[len(chunk)-1].Rev
 	}
 	return page, nil
 }
+
+// checkedTranscript is transcript, and then the caller's access asked
+// again, as the feed's reads do: what they may read must be what the
+// request came in with (opened), and the run's task one they may still
+// read, or nothing read is sent. Access taken away while the page was read
+// was taken before what was read after it was written, so the check sees
+// it.
+func (s *Server) checkedTranscript(ctx context.Context, x *c, runID string, after int64, limit int, opened string) (transcriptPage, error) {
+	page, err := x.transcript(ctx, runID, after, limit)
+	if err != nil {
+		return page, err
+	}
+	switch now, err := s.recheckAccess(x); {
+	case err != nil:
+		return page, err
+	case now != opened:
+		return page, errAccessChanged
+	}
+	_, err = x.readableRun(ctx, runID)
+	return page, err
+}
+
+// errAccessChanged refuses a read whose caller's access changed while it
+// was made.
+var errAccessChanged = &httpError{Status: http.StatusConflict, Code: "access_changed", Message: "what you may see changed while this was read; ask again"}
 
 // transcriptLimit is the page size a request asks for, within bounds.
 func (x *c) transcriptLimit() int {
@@ -111,7 +151,7 @@ func (x *c) transcriptLimit() int {
 
 // handleShowTranscript answers a page of a run's transcript.
 func (s *Server) handleShowTranscript(x *c) error {
-	page, err := x.transcript(x.ctx(), x.r.PathValue("id"), int64(max(x.intParam("after", 0), 0)), x.transcriptLimit())
+	page, err := s.checkedTranscript(x.ctx(), x, x.r.PathValue("id"), int64(max(x.intParam("after", 0), 0)), x.transcriptLimit(), accessOf(x.member))
 	if err != nil {
 		return err
 	}
@@ -123,39 +163,52 @@ func (s *Server) handleShowTranscript(x *c) error {
 // reader to take what it sends (Config.StreamWait).
 const streamWait = 20 * time.Second
 
+// transcriptStreamsMost is how many live streams of transcripts one caller
+// may hold open at once.
+const transcriptStreamsMost = 50
+
 // handleStreamTranscript is a run's transcript, live: the pages after the
 // reader's rev, then a page each time the run moves, until the run ended
 // and all of it was sent.
 //
-// It follows the run before its first read, so that no move is lost
-// between a read and the wait after it, and the workspace too: a move
-// there may end the run, or change who may read it, which is asked again
-// before anything more goes out. Every write to the reader has
-// Config.StreamWait to go through, or the reader is dropped: a reader that
-// does not read holds only its own connection, never a writer.
+// It follows the run, and notes where the workspace's feed stands, before
+// each read, so that no move is lost between a read and the wait after it:
+// a move of the workspace may end the run, or change who may read it, which
+// is asked again after every read before anything read goes out
+// (checkedTranscript). Every write to the reader has Config.StreamWait to
+// go through, or the reader is dropped: a reader that does not read holds
+// only its own connection, never a writer.
 func (s *Server) handleStreamTranscript(x *c) error {
 	if _, ok := x.w.(http.Flusher); !ok {
 		return errBad("this connection cannot stream")
+	}
+	if err := x.waitingBody(); err != nil {
+		return err
 	}
 	if x.sess != nil && x.sess.Stage == core.SessionRender {
 		// The browser taking a picture must see the page settle (handleStreamFeed).
 		x.w.WriteHeader(http.StatusNoContent)
 		return nil
 	}
+	after, err := transcriptCursor(x)
+	if err != nil {
+		return err
+	}
+	leave, err := s.streams.enter(x.user.ID)
+	if err != nil {
+		return err
+	}
+	defer leave()
 	runID := x.r.PathValue("id")
 	moved, stop := s.transcripts.Follow(runID)
 	defer stop()
-	after := int64(max(x.intParam("after", 0), 0))
-	if last := x.r.Header.Get("Last-Event-ID"); last != "" {
-		if n, err := strconv.ParseInt(last, 10, 64); err == nil {
-			after = n
-		}
-	}
 	ctx, release := s.keptOpenContext(x.ctx())
 	defer release()
+	opened := accessOf(x.member)
+	pokes, mark := s.hub.Pokes(x.ws.ID), s.hub.Seq(x.ws.ID)
 	// The first page is read before the headers: a run the caller may not
 	// read is answered as not found, as the page's read is.
-	page, err := x.transcript(ctx, runID, after, transcriptPageDefault)
+	page, err := s.checkedTranscript(ctx, x, runID, after, transcriptPageDefault, opened)
 	if err != nil {
 		return err
 	}
@@ -165,44 +218,25 @@ func (s *Server) handleStreamTranscript(x *c) error {
 	h.Set("X-Accel-Buffering", "no") // tell proxies not to hold the stream back
 	x.w.WriteHeader(http.StatusOK)
 	rc := http.NewResponseController(x.w)
-	// The connection may serve another request after this one: it takes
-	// no deadline of this stream's with it.
-	defer func() { _ = rc.SetWriteDeadline(time.Time{}) }() // nothing to tell a reader already gone
 	send := func(format string, a ...any) bool {
-		// Not every connection takes a deadline (one made in process does
-		// not): such a reader is held to none.
+		// The deadline is armed for the write alone: one left armed while
+		// the stream waits would end a quiet stream (HTTP/2 resets it).
+		// Not every connection takes one (one made in process does not):
+		// such a reader is held to none.
 		_ = rc.SetWriteDeadline(time.Now().Add(s.streamWait()))
-		if _, err := fmt.Fprintf(x.w, format, a...); err != nil {
-			return false
+		_, err := fmt.Fprintf(x.w, format, a...)
+		if err == nil {
+			err = rc.Flush()
 		}
-		return rc.Flush() == nil
+		_ = rc.SetWriteDeadline(time.Time{}) // nothing to tell a reader already gone
+		return err == nil
 	}
 	if !send("retry: 2000\n\n") {
 		return nil
 	}
 	beat := time.NewTicker(streamBeat)
 	defer beat.Stop()
-	opened := accessOf(x.member)
 	for first := true; ; first = false {
-		pokes, mark := s.hub.Pokes(x.ws.ID), s.hub.Seq(x.ws.ID)
-		if !first {
-			switch now, err := s.recheckAccess(x); {
-			case errors.Is(err, errAccessEnded):
-				send("event: gone\ndata: {}\n\n")
-				return nil
-			case err != nil:
-				return nil // not known: the client comes back and is asked again
-			case now != opened:
-				send("event: reset\ndata: {}\n\n")
-				return nil
-			}
-			if page, err = x.transcript(ctx, runID, after, transcriptPageDefault); err != nil {
-				if ee, refused := errors.AsType[*engine.Error](err); refused && ee.Code == engine.CodeNotFound {
-					send("event: gone\ndata: {}\n\n") // its task moved where the caller may not read, or went for good
-				}
-				return nil
-			}
-		}
 		if first || page.Rev > after {
 			raw, err := json.Marshal(page)
 			if err != nil {
@@ -211,33 +245,97 @@ func (s *Server) handleStreamTranscript(x *c) error {
 			if !send("id: %d\nevent: items\ndata: %s\n\n", page.Rev, raw) {
 				return nil
 			}
-			after = max(after, page.Rev)
 		}
-		if page.More {
-			continue
-		}
-		if page.Ended {
+		// From where the page ends, which is the head when the reader's rev
+		// was past it.
+		after = page.Rev
+		if !page.More && page.Ended {
 			send("event: end\ndata: {}\n\n")
 			return nil
 		}
-		woke := make(chan bool, 1)
-		wctx, cancel := context.WithCancel(ctx)
-		go func() { woke <- s.hub.WaitSince(wctx, x.ws.ID, mark, pokes) }()
-		select {
-		case <-moved:
-		case <-woke:
-		case <-beat.C:
-			// A comment and a named event, as the workspace's stream sends.
-			if !send(": beat\n\nevent: beat\ndata: {}\n\n") {
-				cancel()
-				return nil
-			}
-		case <-ctx.Done():
-			cancel()
+		if !page.More && !s.waitForTranscript(ctx, x.ws.ID, mark, pokes, moved, beat.C, send) {
 			return nil
 		}
-		cancel()
+		pokes, mark = s.hub.Pokes(x.ws.ID), s.hub.Seq(x.ws.ID)
+		page, err = s.checkedTranscript(ctx, x, runID, after, transcriptPageDefault, opened)
+		switch ee, refused := errors.AsType[*engine.Error](err); {
+		case err == nil:
+		case errors.Is(err, errAccessEnded), refused && ee.Code == engine.CodeNotFound:
+			// Its task moved where the caller may not read, or went for good.
+			send("event: gone\ndata: {}\n\n")
+			return nil
+		case errors.Is(err, errAccessChanged):
+			send("event: reset\ndata: {}\n\n")
+			return nil
+		default:
+			return nil // not known: the client comes back and is asked again
+		}
 	}
+}
+
+// waitForTranscript waits for the run to move (moved), the workspace's
+// feed to move past mark or be poked past pokes, or the heartbeat (sent
+// then), and says whether to read again: not when the caller left or the
+// heartbeat could not be sent.
+func (s *Server) waitForTranscript(ctx context.Context, ws string, mark int64, pokes int, moved <-chan struct{}, beat <-chan time.Time, send func(string, ...any) bool) bool {
+	wctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	woke := make(chan bool, 1)
+	go func() { woke <- s.hub.WaitSince(wctx, ws, mark, pokes) }()
+	select {
+	case <-moved:
+	case <-woke:
+	case <-beat:
+		// A comment and a named event, as the workspace's stream sends.
+		return send(": beat\n\nevent: beat\ndata: {}\n\n")
+	case <-ctx.Done():
+		return false
+	}
+	return true
+}
+
+// transcriptCursor is the rev a stream's reader asks from: Last-Event-ID
+// when its client comes back, else after=; either a whole number of 0 or
+// more.
+func transcriptCursor(x *c) (int64, error) {
+	last := x.r.Header.Get("Last-Event-ID")
+	if last == "" {
+		return int64(max(x.intParam("after", 0), 0)), nil
+	}
+	n, err := strconv.ParseInt(last, 10, 64)
+	if err != nil || n < 0 {
+		return 0, &engine.Error{Code: engine.CodeInvalid, Field: "Last-Event-ID", Message: "Last-Event-ID is a rev this stream sent: a whole number of 0 or more"}
+	}
+	return n, nil
+}
+
+// openStreams counts each caller's open streams of transcripts, to hold
+// them to transcriptStreamsMost.
+type openStreams struct {
+	mu   sync.Mutex
+	open map[string]int
+}
+
+// enter counts one more stream of caller's, or refuses it past the most;
+// leave counts it out.
+func (o *openStreams) enter(caller string) (leave func(), err error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.open[caller] >= transcriptStreamsMost {
+		return nil, &httpError{Status: http.StatusTooManyRequests, Code: "rate_limited", RetryAfter: 5,
+			Message: fmt.Sprintf("at most %d transcripts are followed at once: close one", transcriptStreamsMost)}
+	}
+	if o.open == nil {
+		o.open = map[string]int{}
+	}
+	o.open[caller]++
+	return sync.OnceFunc(func() {
+		o.mu.Lock()
+		defer o.mu.Unlock()
+		if o.open[caller]--; o.open[caller] == 0 {
+			delete(o.open, caller)
+		}
+	}), nil
 }
 
 // streamWait is how long a stream's reader has to take what it is sent.

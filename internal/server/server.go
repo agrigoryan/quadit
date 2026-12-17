@@ -160,6 +160,7 @@ type Server struct {
 	// transcripts wakes the live streams of a run's transcript when it
 	// moves (transcripts.go).
 	transcripts *hub.Transcripts
+	streams     openStreams  // the transcripts' streams open, by caller (transcripts.go)
 	filesMu     sync.RWMutex // guards files, which useFiles replaces
 	files       blob.Store   // where files go now
 	disk        blob.Store   // the local store, always there
@@ -555,12 +556,46 @@ func (x *c) body(v any) error {
 	if x.sess != nil && !saysJSON(x.r) {
 		return errBad("request body: send it as JSON, with Content-Type: application/json")
 	}
-	dec := json.NewDecoder(http.MaxBytesReader(x.w, x.r.Body, 16<<20))
+	var in io.Reader = http.MaxBytesReader(x.w, x.r.Body, 16<<20)
+	if x.forComputer {
+		raw, err := io.ReadAll(in)
+		if err != nil {
+			return errBad("request body: %s", engine.PlainJSON(err))
+		}
+		in = bytes.NewReader(withoutNUL(raw))
+	}
+	dec := json.NewDecoder(in)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		return errBad("request body: %s", engine.PlainJSON(err))
 	}
 	return nil
+}
+
+// withoutNUL is a JSON text with every NUL its strings hold made U+FFFD:
+// what a computer sends is a program's output, which may hold one, and
+// Postgres keeps no NUL in text (SQLite would, and a restore to Postgres
+// would then fail). Every computer's route reads its body through here,
+// so no text a computer sends keeps one. A backslash outside a string is
+// not JSON, so each escape met is one inside a string.
+func withoutNUL(raw []byte) []byte {
+	if !bytes.Contains(raw, []byte(`\u0000`)) {
+		return raw
+	}
+	out := make([]byte, 0, len(raw))
+	for i := 0; i < len(raw); i++ {
+		switch {
+		case raw[i] != '\\' || i+1 == len(raw):
+			out = append(out, raw[i])
+		case bytes.HasPrefix(raw[i:], []byte(`\u0000`)):
+			out = append(out, `\ufffd`...)
+			i += len(`\u0000`) - 1
+		default:
+			out = append(out, raw[i], raw[i+1]) // an escape of its own: \\ or another
+			i++
+		}
+	}
+	return out
 }
 
 // bodyWait is how long a caller who is not signed in has to send a
@@ -879,7 +914,9 @@ func (s *Server) identifyByToken(ctx context.Context, x *c, header string, now i
 	case ctx.Value(inProcess{}) != nil:
 		return nil // the server working for the caller, inside one request already counted
 	case x.r.Pattern == transcriptWriteRoute:
-		return nil // counted per run, by its handler
+		// Counted for the computer here, refused or not, and per run by
+		// its handler.
+		return s.limits.check("transcripts:"+t.ID, limitTranscriptPerComputer)
 	}
 	return s.limits.check("t:"+t.ID, limitPerToken)
 }

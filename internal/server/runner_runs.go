@@ -15,6 +15,7 @@ import (
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
+	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
@@ -36,7 +37,7 @@ func (s *Server) runnerRunRoutes() []route {
 	return []route{
 		{"POST " + w + "/claim", s.computer(s.handleClaimRun), "Claim the oldest run of the owner's this computer may take now, waiting up to wait= seconds (at most 55) for one. Answers {claim: null} when none came, else {claim: {run: {id, attempt, claim_id, claimed_until, lease_ms, accept_ms}, token, agent: {handle, name, program, model, effort, instructions}, task: {key, title, project, project_id}, folder, asked_by, conversation: {native_session, generation, resume}, interrupted, continues_run, items: [{id, seq, type, author, text, decision}], items_left, next_ordinal}}. next_ordinal is where the run's transcript goes on: 1 for a run with none yet, else one past the highest an earlier claim of it wrote. Items are at most 100, the cause first and then the latest, each text cut to 1000 characters; items_left counts those left out, which stay in the agent's inbox. The token is the run's own, shown once; renew the claim within lease_ms (45 seconds), and say the program took the prompt (accept) within accept_ms (10 minutes) of the claim, or the claim is lost. A claim's lease_ms and accept_ms count from when its answer arrives, by the computer's own clock, never the server's: a claim may be made late in a long wait. Renew the claim before starting the program. A refusal with reason computer_gone (on this route or any /runner route) says the computer no longer stands: its token was revoked or replaced, it was removed, or its owner no longer acts in the workspace. The computer's token only.", "wait: seconds, up to 55", "computers"},
 		{"POST " + w + "/runs/{id}/renew", s.computer(s.handleRenewRun), "Hold the claim on a run for 45 seconds more: {claim_id}. Answers {claimed_until, lease_ms}: a renewal's lease_ms counts from when the renewal was asked for. Refused 409 claim_lost when the run is no longer this claim's (it ended, was stopped, the claim's time is past, or it was not accepted within 10 minutes of the claim): drop the run. Still answered after a stop was asked, so the program can be stopped in good order. The computer's token only.", "", "computers"},
-		{"GET " + w + "/runs/{id}/watch", s.computer(s.handleWatchRun), "Wait up to wait= seconds (at most 55) for a stop to be asked or the run to end: claim_id= names the claim. Answers {state, stop, force}: stop is true once a person asked the run to stop, force once they asked it killed at once (kill the program's whole group, then end the run stopped). Refused 409 claim_lost when the run is no longer this claim's, or not this computer's. A stop not confirmed (end stopped or failed) within 2 minutes, or 30 seconds after a force, is made by the server: from then on every report of the run is refused claim_lost. Refused computer_gone as soon as the computer no longer stands, while it waits too. The computer's token only.", "claim_id: the claim; wait: seconds, up to 55", "computers"},
+		{"GET " + w + "/runs/{id}/watch", s.computer(s.handleWatchRun), "Wait up to wait= seconds (at most 55) for a stop to be asked or the run to end: claim_id= names the claim. Answers {state, stop, force}: stop is true once a person asked the run to stop, force once they asked it killed at once (kill the program's whole group, then end the run stopped). Refused 409 claim_lost when the run is no longer this claim's, or not this computer's. A stop not confirmed (end stopped or failed) within 2 minutes, or about half a minute after a force, is lost: from then on every report of the run is refused claim_lost, and the server ends it stopped. Refused computer_gone as soon as the computer no longer stands, while it waits too. The computer's token only.", "claim_id: the claim; wait: seconds, up to 55", "computers"},
 		{"POST " + w + "/runs/{id}/accept", s.computer(s.handleAcceptRun), "The program took the prompt: {id, claim_id, program_session, fresh}. id is the report's own (a UUID; sending it again is safe); program_session the program's session id; fresh true when it started afresh. The run is running. The computer's token only.", "", "computers"},
 		{"POST " + w + "/runs/{id}/steps", s.computer(s.handleRunSteps), "Add steps to a run's record: {id, claim_id, steps: [{tool, text, at}]}, at most 50 at once; the newest 200 are kept, tool at most 64 characters, each text cut to 300. Refused 409 stop_requested once a person asked the run to stop: stop the program and end the run. The computer's token only.", "", "computers"},
 		{transcriptWriteRoute, s.computer(s.handleWriteTranscript), "Write a run's transcript: {claim_id, items: [{ordinal, kind, parent, state, tool, title, body, meta, started_at, ended_at}], usage, stage}. At most 100 items; one whose ordinal is stored replaces it (its kind may not change), and a parent names a subagent item of the run, stored or sent with it. kind is text, tool, subagent, thinking or notice; state running, ok or failed; tool only for a tool or subagent item, cut to 64 characters; title cut to 200; body at most 64 KiB and meta ({path, added, removed, exit, cut, ms, before, after}) at most 4 KiB, refused past that. usage ({model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, context_tokens, context_window, cost_usd, turns}) and stage (preparing, resuming, starting or working) replace the stored ones when sent. Answers {rev, stop, force}: rev is the run's transcript's, which each item written moves by one; stop and force say a person asked the run to stop, or to be killed at once. Taken after a stop was asked for as long as a renewal is. Refused 409 claim_lost when the run is no longer this claim's. Limited per run, not by the computer token's limit. The computer's token only.", "", "computers"},
@@ -129,7 +130,8 @@ type runReport struct {
 
 // report is the engine's Report for the run the path names.
 func (x *c) report(b runReport) engine.Report {
-	return engine.Report{ID: b.ID, RunID: x.r.PathValue("id"), ClaimID: b.ClaimID, RunnerID: x.runner.ID, Stands: x.runnerStands}
+	return engine.Report{ID: b.ID, RunID: x.r.PathValue("id"), ClaimID: b.ClaimID, RunnerID: x.runner.ID, Stands: x.runnerStands,
+		StandsRead: func(db store.DB) error { return computerStands(x.ctx(), db, x.token, x.s.now()) }}
 }
 
 // handleRenewRun moves the claim's hold.
@@ -217,9 +219,11 @@ func (s *Server) handleRunSteps(x *c) error {
 // A computer's writes of transcripts are limited per run, so that a
 // computer with many runs does not spend its token's limit, and its
 // renewals with it, on them: limitTranscriptPerRun a minute for one run,
-// as many as a computer's runs at once may write in all. A run's count is
-// the computer's own, so that another computer naming the run spends
-// nothing of it.
+// as many as a computer's runs at once may write in all (counted as the
+// token is checked, a call refused before its handler too:
+// identifyByToken). A run's count is the computer's own, so that another
+// computer naming the run spends nothing of it, and is kept only for a
+// run's id: anything else is a claim lost, counted for the computer alone.
 const (
 	limitTranscriptPerRun      = 600
 	limitTranscriptPerComputer = core.RunnerParallelMost * limitTranscriptPerRun
@@ -227,11 +231,10 @@ const (
 
 // handleWriteTranscript writes the run's transcript.
 func (s *Server) handleWriteTranscript(x *c) error {
-	if err := s.limits.check("transcripts:"+x.token.ID, limitTranscriptPerComputer); err != nil {
-		return err
-	}
-	if err := s.limits.check("transcript:"+x.token.ID+":"+x.r.PathValue("id"), limitTranscriptPerRun); err != nil {
-		return err
+	if run := x.r.PathValue("id"); id.Valid(run) {
+		if err := s.limits.check("transcript:"+x.token.ID+":"+run, limitTranscriptPerRun); err != nil {
+			return err
+		}
 	}
 	var b struct {
 		ClaimID string `json:"claim_id"`
