@@ -150,3 +150,55 @@ func TestARunsEndNamesTheFilesItsProgramChanged(t *testing.T) {
 		t.Fatalf("the end %+v", end)
 	}
 }
+
+// A new file is counted only as a regular file within its share of what
+// is read: a binary one by a NUL anywhere in its first 8000 bytes, one
+// past its share or past what is left of all not known (0).
+func TestANewFilesLinesAreCountedWithinWhatIsRead(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "late-nul"), strings.Repeat("a\n", 2500)+"\x00")
+	write(t, filepath.Join(dir, "text"), "a\nb\nc")
+	write(t, filepath.Join(dir, "big"), strings.Repeat("a\n", maxFileRead/2+1))
+	left := int64(maxNewFileRead)
+	for name, want := range map[string]int{"late-nul": 0, "text": 3, "big": 0} {
+		if got := linesOf(filepath.Join(dir, name), &left); got != want {
+			t.Fatalf("%s: %d lines, want %d", name, got, want)
+		}
+	}
+	if left != maxNewFileRead-5 { // only the text was read
+		t.Fatalf("%d left", left)
+	}
+	none := int64(2)
+	if got := linesOf(filepath.Join(dir, "text"), &none); got != 0 {
+		t.Fatalf("a file past what is left: %d lines", got)
+	}
+}
+
+// git runs with nothing that could hang it or point it elsewhere: no
+// configuration from the runner's environment, no prompt, no helper.
+func TestGitRunsWithNothingThatCouldHangOrRedirectIt(t *testing.T) {
+	env := gitEnv([]string{"PATH=/bin", "GIT_DIR=/x", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=core.fsmonitor", "GIT_CONFIG_VALUE_0=evil",
+		"GIT_CONFIG_PARAMETERS='a.b=c'", "GIT_ASKPASS=/bin/ask", "GIT_EXTERNAL_DIFF=/bin/diff"})
+	want := []string{"PATH=/bin", "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=", "GIT_NO_LAZY_FETCH=1"}
+	if !reflect.DeepEqual(env, want) {
+		t.Fatalf("env %q", env)
+	}
+}
+
+// A scan whose time is over, or that is cut, tells no files; what git
+// prints past its bound is not read.
+func TestAScanCutTellsNoFiles(t *testing.T) {
+	dir := gitRepo(t, map[string]string{"a.txt": "a\n"})
+	st := gitNow(context.Background(), dir, testGitEnv())
+	write(t, filepath.Join(dir, "a.txt"), "b\n")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if files, more := st.changed(ctx); files != nil || more != 0 {
+		t.Fatalf("a cut scan told %+v", files)
+	}
+	var cut bool
+	w := &boundedBuffer{most: 4, over: func() { cut = true }}
+	if _, err := w.Write([]byte("12345")); err == nil || !cut || !w.full {
+		t.Fatalf("past the bound: %v, cut %v", err, cut)
+	}
+}

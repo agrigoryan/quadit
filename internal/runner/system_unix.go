@@ -317,3 +317,14 @@ func keepAwake(ctx context.Context, pid int) (done func()) {
 // fileBusy says whether err is a file being held by another so that it
 // cannot be opened now. macOS and Linux have no such refusal.
 func fileBusy(error) bool { return false }
+
+// openRegular opens a file to read without following a link and without
+// waiting on a pipe or a device: what it opens is checked a regular file
+// by its caller.
+func openRegular(path string) (*os.File, error) {
+	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, &os.PathError{Op: "open", Path: path, Err: err}
+	}
+	return os.NewFile(uintptr(fd), path), nil
+}

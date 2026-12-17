@@ -457,3 +457,8 @@ func closeHandle(h windows.Handle) { _ = windows.CloseHandle(h) }
 func fileBusy(err error) bool {
 	return errors.Is(err, windows.ERROR_SHARING_VIOLATION) || errors.Is(err, windows.ERROR_LOCK_VIOLATION)
 }
+
+// openRegular opens a file to read; its caller checks it is a regular
+// file (os.Lstat named it one: Windows has no pipe in a folder to wait
+// on).
+func openRegular(path string) (*os.File, error) { return os.Open(path) }

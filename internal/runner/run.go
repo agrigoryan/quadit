@@ -274,12 +274,34 @@ func (r *run) work(ctx context.Context) (ending, *os.File) {
 			return end, lock
 		}
 	}
-	before := gitNow(ctx, folder.Path, s.env)
+	scan, cancel := r.scanCtx(ctx)
+	before := gitNow(scan, folder.Path, s.env)
+	cancel()
 	end = r.attempts(ctx, resume)
 	if !end.lost && r.begun() {
-		end.end.Files, end.end.FilesMore = before.changed(ctx)
+		scan, cancel := r.scanCtx(ctx)
+		end.end.Files, end.end.FilesMore = before.changed(scan)
+		cancel()
+		for i := range end.end.Files {
+			end.end.Files[i].Path = r.masked(end.end.Files[i].Path)
+		}
 	}
 	return end, lock
+}
+
+// scanCtx bounds a scan of the run's files to gitWithin in all, and ends
+// it at once when the run is forced to stop or is lost.
+func (r *run) scanCtx(ctx context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), gitWithin)
+	go func() {
+		select {
+		case <-r.forceAsked:
+		case <-r.lost:
+		case <-ctx.Done():
+		}
+		cancel()
+	}()
+	return ctx, cancel
 }
 
 // begun is whether the program began to work: it took the task on, or a

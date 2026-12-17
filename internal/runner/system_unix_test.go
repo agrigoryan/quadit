@@ -3,11 +3,13 @@
 package runner
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"syscall"
 	"testing"
@@ -154,4 +156,34 @@ func groupSays(g *processGroup, pid int) string {
 	pgid, err := syscall.Getpgid(pid)
 	live, liveErr := groupLive(g.pgid)
 	return fmt.Sprintf("child %d in group %d (%v), the program's %d with %d live (%v)", pid, pgid, err, g.pgid, live, liveErr)
+}
+
+// An untracked link is not followed, nor a pipe waited on: neither is
+// told as a file the run changed.
+func TestTheFilesOfARunFollowNoLinkAndWaitOnNoPipe(t *testing.T) {
+	dir := gitRepo(t, map[string]string{"a.txt": "a\n"})
+	st := gitNow(context.Background(), dir, testGitEnv())
+	outside := filepath.Join(t.TempDir(), "secret.txt")
+	write(t, outside, "x\ny\n")
+	if err := os.Symlink(outside, filepath.Join(dir, "link.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(dir, "pipe"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(dir, "new.txt"), "n\n")
+	done := make(chan []FileChange, 1)
+	go func() { files, _ := st.changed(context.Background()); done <- files }()
+	select {
+	case files := <-done:
+		if !reflect.DeepEqual(files, []FileChange{{Path: "new.txt", Added: 1}}) {
+			t.Fatalf("changed %+v", files)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the scan waited on a pipe")
+	}
+	left := int64(maxNewFileRead)
+	if n := linesOf(filepath.Join(dir, "link.txt"), &left); n != 0 {
+		t.Fatalf("a link followed: %d lines", n)
+	}
 }
