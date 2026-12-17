@@ -21,7 +21,7 @@ func TestTheStatusJSONKeepsItsFieldNames(t *testing.T) {
 	st := Status{Version: "1.2.3",
 		Setup:    &StatusSetup{Server: "https://q.example", Workspace: StatusWorkspace{ID: "w1", Slug: "acme", Name: "Acme"}, Computer: StatusComputer{ID: "c1", Name: "Desk"}},
 		Serving:  true,
-		Folders:  []StatusFolder{{ProjectID: "p1", Project: "SVA", Path: "/home/a/game", Label: "~/game", Tied: true}},
+		Folders:  []StatusFolder{{ProjectID: "p1", Project: "SVA", Path: "/home/a/game", Label: "~/game", Tied: true, Mode: ModeWorktree, Base: "develop"}},
 		ProbedAt: &probed,
 		Programs: []StatusProgram{{Program: "claude", Found: true, Version: "2.1", SignedIn: true, SignIn: SignInSubscription}},
 		Runs:     []StatusRun{{Run: "r1", Task: "SVA-12", Agent: "@builder", State: RunWorking, Words: "working", Since: "2026-12-16T10:00:00Z", Folder: "~/game"}},
@@ -34,7 +34,7 @@ func TestTheStatusJSONKeepsItsFieldNames(t *testing.T) {
 	const want = `{"version":"1.2.3",` +
 		`"setup":{"server":"https://q.example","workspace":{"id":"w1","slug":"acme","name":"Acme"},"computer":{"id":"c1","name":"Desk"}},` +
 		`"serving":true,` +
-		`"folders":[{"project_id":"p1","project":"SVA","path":"/home/a/game","label":"~/game","tied":true}],` +
+		`"folders":[{"project_id":"p1","project":"SVA","path":"/home/a/game","label":"~/game","tied":true,"mode":"worktree","base":"develop"}],` +
 		`"probed_at":"2026-12-16T09:59:00Z",` +
 		`"programs":[{"program":"claude","found":true,"version":"2.1","signed_in":true,"sign_in":"subscription"}],` +
 		`"runs":[{"run":"r1","task":"SVA-12","agent":"@builder","state":"working","words":"working","since":"2026-12-16T10:00:00Z","folder":"~/game"}],` +

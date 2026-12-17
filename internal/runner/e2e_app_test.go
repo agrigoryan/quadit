@@ -300,7 +300,7 @@ func TestE2EJoinThenServeThenStatusWithNoLoginAnywhere(t *testing.T) {
 		!st.Serving || st.Version == "" {
 		t.Fatalf("status: %+v", st)
 	}
-	if len(st.Folders) != 1 || st.Folders[0] != (StatusFolder{ProjectID: e.ids["SVA"], Project: "SVA", Path: e.folders["SVA"], Label: "~/sva", Tied: true}) {
+	if len(st.Folders) != 1 || st.Folders[0] != (StatusFolder{ProjectID: e.ids["SVA"], Project: "SVA", Path: e.folders["SVA"], Label: "~/sva", Tied: true, Mode: ModeInPlace}) {
 		t.Fatalf("the folders: %+v", st.Folders)
 	}
 	if len(st.Programs) != 2 || !st.Programs[0].Found || !st.Programs[0].SignedIn || st.Programs[0].SignIn != SignInSubscription || st.Programs[1].SignIn != SignInSubscription {
