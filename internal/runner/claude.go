@@ -90,6 +90,7 @@ package runner
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -627,6 +628,14 @@ func (r *claudeReader) ended(block claudeBlock, kept json.RawMessage) []programE
 	delete(r.calls, id)
 	text := resultText(block.Content)
 	if call.subagent {
+		// Its answer as Claude Code keeps it; what the model was given
+		// wraps it in Claude Code's own words.
+		var answer struct {
+			Content json.RawMessage `json:"content"`
+		}
+		if json.Unmarshal(kept, &answer) == nil && len(answer.Content) > 0 {
+			text = cmp.Or(resultText(answer.Content), text)
+		}
 		return []programEvent{subagentEnded{ID: id, Failed: block.IsError, Result: text}}
 	}
 	res := toolResult{Failed: block.IsError, Output: text}
