@@ -215,8 +215,9 @@ func (s *Server) jobMoveFiles(ctx context.Context, _ core.Job) error {
 }
 
 // hearOtherServers wakes this server's waiters when a write was made
-// through another server sharing the database. Live connections are fed
-// from the feed, not from the process that took the write.
+// through another server sharing the database: a feed's, or a run's
+// transcript's. Live connections are fed from the database, not from the
+// process that took the write.
 func (s *Server) hearOtherServers(ctx context.Context) {
 	l, ok := s.st.(store.Listener)
 	if !ok {
@@ -229,7 +230,7 @@ func (s *Server) hearOtherServers(ctx context.Context) {
 				return
 			}
 			s.hub.Notify(ws, seq)
-		})
+		}, s.transcripts.Moved)
 		if errors.Is(err, store.ErrNoListen) || ctx.Err() != nil {
 			return
 		}

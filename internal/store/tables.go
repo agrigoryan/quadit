@@ -64,6 +64,8 @@ var tables = []*Table{
 	table[core.Relation]("task_relations", "relation", inWorkspace),
 	table[core.Conversation]("conversations", "conversation", inWorkspace),
 	table[core.Run]("runs", "run", inWorkspace),
+	table[core.RunItem]("run_items", "transcript item", inWorkspace),
+	table[core.RunTranscript]("run_transcripts", "transcript", inWorkspace),
 	table[core.Decision]("decisions", "decision", inWorkspace),
 	table[core.Option]("decision_options", "option", inWorkspace),
 	table[core.Doc]("docs", "page", inWorkspace),
@@ -120,6 +122,7 @@ func table[T any](name, noun string, isGlobal bool) *Table {
 // said). They are read only: never written, listed in Tables or backed up.
 var views = []*Table{
 	table[core.RunHead]("runs", "run", inWorkspace),
+	table[core.RunItemHead]("run_items", "transcript item", inWorkspace),
 }
 
 var byType, byName = indexTables()

@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"time"
 
 	"golang.org/x/oauth2"
 
@@ -61,4 +62,23 @@ func (s *Server) StillToTell(ctx context.Context, workspaceID, notificationID st
 		return false, err
 	}
 	return s.stillToTell(ctx, ws, n)
+}
+
+// LimitKeys are the keys the request limiter counts this minute, for tests.
+func (s *Server) LimitKeys() []string {
+	s.limits.mu.Lock()
+	defer s.limits.mu.Unlock()
+	var keys []string
+	for k := range s.limits.hits {
+		keys = append(keys, k)
+	}
+	return keys
+}
+
+// SetLimitClock sets the clock the request limiter counts its minutes by,
+// for tests.
+func (s *Server) SetLimitClock(clock func() time.Time) {
+	s.limits.mu.Lock()
+	defer s.limits.mu.Unlock()
+	s.limits.clock = clock
 }

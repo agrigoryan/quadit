@@ -66,6 +66,8 @@ api GET /api/v1/w/{workspace}/projects/{key}/layout
 api GET /api/v1/w/{workspace}/render
 api GET /api/v1/w/{workspace}/runner/runs/{id}/watch
 api GET /api/v1/w/{workspace}/runners
+api GET /api/v1/w/{workspace}/runs/{id}/items
+api GET /api/v1/w/{workspace}/runs/{id}/items/stream
 api GET /api/v1/w/{workspace}/search
 api GET /api/v1/w/{workspace}/secrets
 api GET /api/v1/w/{workspace}/sources
@@ -124,6 +126,7 @@ api POST /api/v1/w/{workspace}/memory
 api POST /api/v1/w/{workspace}/runner/claim
 api POST /api/v1/w/{workspace}/runner/runs/{id}/accept
 api POST /api/v1/w/{workspace}/runner/runs/{id}/end
+api POST /api/v1/w/{workspace}/runner/runs/{id}/items
 api POST /api/v1/w/{workspace}/runner/runs/{id}/renew
 api POST /api/v1/w/{workspace}/runner/runs/{id}/steps
 api POST /api/v1/w/{workspace}/runners
@@ -773,6 +776,8 @@ change rule.update arg match optional
 change rule.update arg name
 change rule.update arg name optional
 change run.stop
+change run.stop arg force
+change run.stop arg force optional
 change run.stop arg id
 change samples.add
 change samples.add arg agent

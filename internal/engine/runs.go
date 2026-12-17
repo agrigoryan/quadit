@@ -53,8 +53,10 @@ const (
 	// taken the prompt (accept); renewing the claim does not stretch it.
 	acceptWithin = 10 * time.Minute
 	// stopWithin is how long after a person asked a running run to stop its
-	// computer has to say it stopped, before the clock ends it stopped.
-	stopWithin = 2 * time.Minute
+	// computer has to say it stopped, before the clock ends it stopped;
+	// forceWithin, after a person asked it killed at once.
+	stopWithin  = 2 * time.Minute
+	forceWithin = 30 * time.Second
 	// attemptsMost is how many claims a run gets before it failed to start.
 	attemptsMost = 3
 	// The caps on runs an agent asks for: in capWindow, at most capOnTask
@@ -72,8 +74,9 @@ const (
 	summaryMost = 500
 )
 
-// runStepAhead is how far past the server's now a step's time may be.
-const runStepAhead = time.Hour
+// reportedAhead is how far past the server's now a time a computer reports
+// (a step's, a transcript item's) may be.
+const reportedAhead = time.Hour
 
 // finalMost is the most of a program's last message a run's end carries,
 // in bytes; more is cut.
@@ -101,8 +104,9 @@ func claimLost() *Error {
 
 // ClaimHolds says whether run's claim still holds at now: the run is
 // claimed or running, its claim's time is not past, its program took the
-// prompt within acceptWithin of the claim, and a stop asked of it is not
-// older than stopWithin. It is the one place that says so: a report
+// prompt within acceptWithin of the claim, a stop asked of it is not
+// older than stopWithin, nor a force older than forceWithin. It is the one
+// place that says so: a report
 // (held) and the run's token (RunReach) ask it alike, so that neither
 // waits for the clock.
 func ClaimHolds(run core.Run, now int64) bool {
@@ -111,6 +115,7 @@ func ClaimHolds(run core.Run, now int64) bool {
 	case run.ClaimedUntil < now:
 	case run.State == core.RunClaimed && run.ClaimedAt+acceptWithin.Milliseconds() < now:
 	case run.StopRequestedAt != 0 && run.StopRequestedAt+stopWithin.Milliseconds() < now:
+	case run.ForcedAt != 0 && run.ForcedAt+forceWithin.Milliseconds() < now:
 	default:
 		return true
 	}
@@ -548,12 +553,21 @@ func (st standing) goOn(run core.Run) bool {
 }
 
 // ending is how a run ends: its state and reason, its summary, when a
-// usage limit resets, and who stopped it.
+// usage limit resets, and who stopped it (forced: asked it killed at once);
+// what its computer said of it (model, usage, the files that changed), and
+// whether the computer reported the end itself (confirmed), which a run
+// that ends stopped keeps.
 type ending struct {
 	state, reason string
 	summary       string
 	resetsAt      int64
 	stoppedBy     string
+	forced        bool
+	model         string
+	usage         *core.RunUsage
+	files         []core.RunFile
+	filesMore     int
+	confirmed     bool
 	// askedAgain is a run whose work its caller asks again (a task moved):
 	// it takes no pending items as it ends and starts nothing after it.
 	askedAgain bool
@@ -587,8 +601,30 @@ func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error)
 		p.put("stop_requested_at", run.StopRequestedAt, c.at)
 		p.put("stop_requested_by", run.StopRequestedBy, e.stoppedBy)
 	}
+	if e.forced {
+		p.put("forced", run.Forced, true)
+		p.set["forced_at"] = c.at
+	}
+	if e.model != "" {
+		p.put("model", run.Model, e.model)
+	}
+	if e.usage != nil {
+		p.put("usage", run.Usage, e.usage)
+	}
+	if len(e.files) > 0 || e.filesMore > 0 {
+		p.put("files", run.Files, e.files)
+		p.put("files_more", run.FilesMore, e.filesMore)
+	}
+	if e.state == core.RunStopped {
+		p.put("stop_confirmed", nil, e.confirmed)
+	}
 	if ended, err = c.move(run, from, p); err != nil || !ended {
 		return ended, err
+	}
+	if wasClaimed {
+		if err := c.closeTranscript(run.ID); err != nil {
+			return true, err
+		}
 	}
 	if err := c.revokeRunToken(run.ID); err != nil {
 		return true, err
@@ -789,7 +825,7 @@ func runStep(raw json.RawMessage, now int64) (json.RawMessage, *Error) {
 	step.Text = cutRunes(auth.BlankTokens(step.Text), runStepText)
 	// When it was taken, as the computer says: never before the epoch or
 	// later than a little past now (its clock may be off); else now.
-	if step.At < 0 || step.At > now+runStepAhead.Milliseconds() {
+	if step.At < 0 || step.At > now+reportedAhead.Milliseconds() {
 		step.At = now
 	}
 	out, err := json.Marshal(step)

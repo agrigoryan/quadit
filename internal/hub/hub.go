@@ -1,7 +1,9 @@
-// Package hub wakes whoever waits for news in a workspace: held requests,
-// live streams and the background dispatcher. It carries no data, only "the
-// feed moved to N"; waiters then read the feed from the database. That keeps
-// the database the one source of truth, which several servers can share.
+// Package hub wakes whoever waits for news: in a workspace, held requests,
+// live streams and the background dispatcher (Hub, in hub.go); of one run's
+// transcript, its live streams (Transcripts, in transcripts.go). It carries
+// no data, only "the feed moved to N" or "run R moved"; waiters then read
+// from the database. That keeps the database the one source of truth,
+// which several servers can share.
 package hub
 
 import (

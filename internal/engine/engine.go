@@ -62,6 +62,9 @@ type Engine struct {
 	// that made the write, before Apply, Batch or System returns, so it
 	// must not block; it is not called for a dry run or a write that failed.
 	OnCommit func(workspaceID string, seq int64)
+	// OnTranscript, when set, is called after a write of a run's
+	// transcript commits (WriteTranscript), with the run, as OnCommit is.
+	OnTranscript func(runID string)
 }
 
 // Secrets keeps what changes give that is secret (a workspace secret, an

@@ -132,7 +132,8 @@ func verifyBackup(args []string) int {
 // verify it, and gives its size. An archive that fails any of that is
 // removed.
 func writeVerified(path string, write func(io.Writer) error) (int64, error) {
-	f, err := os.Create(path)
+	// For its owner alone: an archive holds everything the database does.
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return 0, err
 	}

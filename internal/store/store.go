@@ -118,7 +118,11 @@ var ErrOldDatabase = errors.New("this is from Quadit 0.12 or earlier")
 
 // Listener is a store that hears of writes made through other servers.
 type Listener interface {
-	Listen(ctx context.Context, each func(workspaceID string, seq int64)) error
+	// Listen calls feed with every workspace whose feed moved to seq (a seq
+	// below 0 moved none: every waiter looks again), and transcript with
+	// every run whose transcript moved (WriteTranscript), on whichever
+	// server the write was made, until ctx ends.
+	Listen(ctx context.Context, feed func(workspaceID string, seq int64), transcript func(runID string)) error
 }
 
 // Cond is one condition on a column, or (Either) a choice of conditions.
@@ -296,6 +300,16 @@ type Store interface {
 	// Atomic runs fn in one transaction outside any workspace's sequence,
 	// for sign-in, settings and other install-level writes.
 	Atomic(ctx context.Context, fn func(DB) error) error
+
+	// WriteTranscript runs fn in one transaction bound to the workspace
+	// that stands beside its feed, for a run's transcript: it takes neither
+	// the workspace's write lock nor its event numbers, so it neither waits
+	// for the workspace's writes nor holds them up (a database with a
+	// single writer still gives it its turn). Writers to the same row queue
+	// on that row. When fn says the transcript moved and the transaction
+	// commits, every server sharing the database hears that run runID's
+	// transcript moved (Listener).
+	WriteTranscript(ctx context.Context, workspaceID, runID string, fn func(DB) (moved bool, err error)) error
 
 	// Snapshot calls fn with the database as it stood at one moment: every
 	// read through the Snapshot sees the same writes, whatever is written

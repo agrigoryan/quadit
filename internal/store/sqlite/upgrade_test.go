@@ -89,6 +89,60 @@ func TestAVersionThatCannotBeReadIsNoUpgrade(t *testing.T) {
 	}
 }
 
+// TestADatabaseAndItsCopyAreTheirOwnersAlone: a new database, the files
+// SQLite keeps beside it, and the copy made before an upgrade can be read
+// by their owner only: each holds everything the install does. A database
+// already there keeps the mode it was given.
+func TestADatabaseAndItsCopyAreTheirOwnersAlone(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows keeps no such mode")
+	}
+	ctx := context.Background()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "quadit.sqlite")
+	old, err := OpenAt(ctx, path, store.OldestSchema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, latest, _ := old.Pending(ctx)
+	if err := old.Insert(ctx, core.Workspace{ID: id.New(), Slug: "games", Name: "Games", CreatedAt: 1, UpdatedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	files, _ := os.ReadDir(dir)
+	for _, f := range files {
+		info, err := f.Info()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o600 {
+			t.Errorf("%s is %v, want 0600", f.Name(), info.Mode().Perm())
+		}
+	}
+	old.Close()
+
+	st, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	if info, err := os.Stat(Before(path, latest)); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("the copy before the upgrade: %v %v, want 0600", info, err)
+	}
+
+	shared := filepath.Join(dir, "shared.sqlite")
+	if err := os.WriteFile(shared, nil, 0o640); err != nil { //nolint:gosec // the mode under test
+		t.Fatal(err)
+	}
+	st, err = Open(ctx, shared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	if info, _ := os.Stat(shared); info.Mode().Perm() != 0o640 {
+		t.Fatalf("a database already there was given %v", info.Mode().Perm())
+	}
+}
+
 // TestUpgradeAndBack upgrades a database made by an "older binary" (one
 // that stops a schema version short), checks that a copy of it as it was
 // is left beside it, and goes back to that copy. It does so in a plain data

@@ -427,7 +427,8 @@ func (run *purge) tasks() error {
 		if err := tx.List(run.ctx, &ds, store.Where(store.Eq("task_id", t.ID))); err != nil {
 			return err
 		}
-		// Its runs' tokens and the records of their reports go with them.
+		// Its runs' tokens, transcripts and the records of their reports go
+		// with them.
 		var runs []core.Run
 		if err := tx.List(run.ctx, &runs, store.Where(store.Eq("task_id", t.ID))); err != nil {
 			return err
@@ -437,7 +438,8 @@ func (run *purge) tasks() error {
 			for i, r := range runs {
 				ids[i] = r.ID
 			}
-			if err := run.delete(rowsOf{"api_tokens", store.In("run_id", ids)}, rowsOf{"changes", store.In("ref", ids)}); err != nil {
+			if err := run.delete(rowsOf{"api_tokens", store.In("run_id", ids)}, rowsOf{"changes", store.In("ref", ids)},
+				rowsOf{"run_items", store.In("run_id", ids)}, rowsOf{"run_transcripts", store.In("run_id", ids)}); err != nil {
 				return err
 			}
 		}
