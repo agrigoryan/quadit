@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -73,9 +74,7 @@ func (r runAtWork) id() string { return r.claim.Claim.Run.ID }
 func (s *site) write(t *testing.T, r runAtWork, want int, items []M, extra M) transcriptAnswer {
 	t.Helper()
 	body := M{"claim_id": r.claim.Claim.Run.ClaimID, "items": items}
-	for k, v := range extra {
-		body[k] = v
-	}
+	maps.Copy(body, extra)
 	var a transcriptAnswer
 	var out any
 	if want == 200 {
