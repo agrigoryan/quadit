@@ -636,8 +636,28 @@ func TestABranchMergedIntoTheLocalBaseAloneIsKeptUntilPushed(t *testing.T) {
 		}) {
 			t.Fatalf("the branch there %v, said %q", branch(repo), said)
 		}
-		if kept := readList[keptBranch](branchesKeptFile(w.dir)); len(kept) != 1 || kept[0].Branch != "quadit/SVA-1-a-task" {
-			t.Fatalf("kept %+v", kept)
+		// The head the run ended at is written down with its worktree
+		// (C8c), and kept with its branch (E1, E2).
+		head := gitT(t, repo, "rev-parse", "refs/heads/quadit/SVA-1-a-task")
+		if kept := readList[keptBranch](branchesKeptFile(w.dir)); len(kept) != 1 || kept[0].Branch != "quadit/SVA-1-a-task" || kept[0].Head != head || rec.Head != head {
+			t.Fatalf("kept %+v, the run ended at %s, the branch at %s", kept, rec.Head, head)
+		}
+	})
+	// E3: the base of a folder with kept branches alone is fetched, so a
+	// push made from elsewhere is seen.
+	t.Run("pushed from elsewhere", func(t *testing.T) {
+		t.Parallel()
+		w, repo, rec := merged(t, true)
+		if err := RemoveWorktree(t.Context(), w.dir, rec.Machine, "SVA-1", false, func(string) {}); err != nil {
+			t.Fatal(err)
+		}
+		seen := gitT(t, repo, "rev-parse", "origin/main")
+		gitT(t, repo, "push", "-q", "origin", "main")
+		gitT(t, repo, "update-ref", "refs/remotes/origin/main", seen) // as if pushed from another clone
+		s := &serving{cfg: Config{Dir: w.dir}, machine: rec.Machine, env: w.env, times: defaultTimings()}
+		s.dropBranchesKept(t.Context())
+		if branch(repo) || len(s.branchesKept()) != 0 {
+			t.Fatalf("the branch there %v, kept %+v", branch(repo), s.branchesKept())
 		}
 	})
 	t.Run("no remote", func(t *testing.T) {

@@ -102,6 +102,11 @@ var helpTopics = map[string]string{
                                repository, or --mode in_place, works in the folder itself, one
                                run at a time. A folder that is, holds or lies inside another
                                project's is refused
+  runner merge KEY [--ask]     run by a chat's agent in the main checkout, inside its run only:
+                               merges the work a done task's last run ended at into the base and
+                               pushes it when the folder pushes and every commit it would publish
+                               is the tasks'; with merge ask, --ask asks the person first. It
+                               refuses, saying why, and changes nothing, when a check fails
   runner remove PROJECT        no folder for PROJECT here any more (the folder itself is left)
   runner worktrees             the tasks' worktrees here: branch, what is not committed or pushed,
                                size. One whose task is closed and that holds nothing found
@@ -289,17 +294,20 @@ When only a person can decide
 
 Handing on
   - quadit comment KEY "…" waiting_on=@who hands the task to that member; a task that waits on
-    nobody is nobody's. Never move a task to done unless the person said you may.
-  - Commit or push only when the person asked for it.
+    nobody is nobody's.
+  - In a task's run: commit to your branch; push, or move the task to done, only when the person
+    asked for it. In a chat: close and merge the tasks you handed off as "In a chat" says, and
+    merge only through quadit runner merge.
 
 In a chat
   - A chat is a person's conversation with you about one project. Its key works as a task's does
     for comments and decisions (quadit comment CHATKEY "…", quadit ask CHATKEY "question"
     option="A" option="B"), but it is no task: no status, assignee, relations or move. Your last
     message is your reply to the person. A mention of another agent here starts nothing.
-  - In a folder of worktrees you are in the person's own checkout: read and plan there, change no
-    file but the merges below. In a folder worked in place you may do a small thing yourself;
-    make tasks for the rest.
+  - In a folder of worktrees you are in the person's own checkout: read and plan there; change no
+    file and commit nothing there, and never run git merge, git push, pull, rebase or reset there
+    yourself. In a folder worked in place you may do a small thing yourself; make tasks for the
+    rest. In no chat run git merge or git push yourself.
   - As few tasks as the work allows. Connected work is one task with one owner. Make parallel only
     what is independent; order the rest by what blocks it.
   - Make each task assigned, with what blocks it, in one go:
@@ -316,13 +324,11 @@ In a chat
   - A task left open with a result: read it (quadit show KEY). If it does what was asked, close it
     (quadit status KEY done); else comment on it what is missing (quadit comment KEY "…"): the
     comment starts its agent again.
-  - Work that other tasks wait for must be merged into the base first: name the branches that wait.
-    Merge in the main checkout only a finished task's branch, each with
-    git merge --no-edit --no-overwrite-ignore refs/heads/BRANCH, and only when that checkout is on
-    the base (git branch --show-current) and git status is clean there; otherwise tell the person
-    what to merge. Whether to ask first (quadit approval CHATKEY "…", then end your turn) and
-    whether to push after: as your prompt says for this folder. Never force a push, nor pull,
-    rebase or reset.
+  - Work that other tasks wait for goes into the base first. Once you have read a done task's
+    result: quadit runner merge KEY. It checks the task, its branch and the checkout, merges, and
+    pushes the base as the folder's settings say; with merge ask, run quadit runner merge KEY --ask
+    first and end your turn, and merge once the person approved. It says what it did or why it
+    refused: tell the person that, and never work around a refusal by hand.
 
 Never
   - reveal a secret or a token, or put one in anything you write or run, or a file's contents in a comment or your reply;

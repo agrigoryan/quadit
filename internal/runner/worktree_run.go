@@ -384,18 +384,16 @@ func (r *run) freshBase(ctx context.Context, g gitCall) (base, error) {
 
 // baseOfMain is the name of the base of a folder a chat works in the main
 // checkout of, found as a worktree's is (W4), with no fetch and no
-// worktree made ("" when git or the base cannot be read), and whether its
-// repository has origin.
-func (r *run) baseOfMain(ctx context.Context) (string, bool) {
+// worktree made: "" when git or the base cannot be read.
+func (r *run) baseOfMain(ctx context.Context) string {
 	if r.s.gitReady(ctx) != nil {
-		return "", false
+		return ""
 	}
-	g := gitCall{dir: r.main.Repo, env: r.s.env, hooks: r.s.hooks}
-	b, err := findBase(ctx, g, r.main.Base)
+	b, err := findBase(ctx, gitCall{dir: r.main.Repo, env: r.s.env, hooks: r.s.hooks}, r.main.Base)
 	if err != nil {
-		return "", false
+		return ""
 	}
-	return b.name, hasOrigin(ctx, g)
+	return b.name
 }
 
 // baseWords say where a base is read from: origin/main, your local main
@@ -643,7 +641,7 @@ func (r *run) promptChat() *promptChat {
 	if c.Task.Kind != KindChat {
 		return nil
 	}
-	return &promptChat{Project: c.Task.ProjectKey, Main: r.inMain, Base: r.mainBase, Merge: r.main.merge(), Push: r.main.push(), Remote: r.mainRemote, Work: c.Work, WorkMore: c.WorkMore, History: c.History, HistoryMore: c.HistoryMore}
+	return &promptChat{Project: c.Task.ProjectKey, Main: r.inMain, Base: r.mainBase, Merge: r.main.merge(), Work: c.Work, WorkMore: c.WorkMore, History: c.History, HistoryMore: c.HistoryMore}
 }
 
 // place is the run's worktree as its accept tells it, or the main
@@ -672,7 +670,22 @@ func (r *run) tree(ctx context.Context) *Tree {
 		r.log.Line("end", "its worktree could not be read: "+err.Error())
 		return nil
 	}
+	// The run holds its worktree's lock.
+	if err := recordHead(wt.Path, t.Head); err != nil {
+		r.log.Line("end", "the head of its worktree could not be written down: "+err.Error())
+	}
 	return &t
+}
+
+// recordHead keeps with a worktree's record the head its last run ended
+// at (C8c).
+func recordHead(path, head string) error {
+	now, err := readWorktree(path)
+	if err != nil || head == "" || now.Head == head {
+		return err
+	}
+	now.Head = head
+	return writeJSONFile(recordOf(path), now)
 }
 
 // withTree is the end with what the run's worktree holds, in worktree
@@ -690,5 +703,5 @@ func (r *run) withTree(ctx context.Context, end ending) ending {
 // a worktree's setup.
 func (r *run) programEnv() []string {
 	s := r.s
-	return append(programEnv(s.env, s.cfg.Quadit, &runVars{URL: r.setup.Server, Workspace: r.setup.Workspace.ID, Token: r.c.Token, Run: r.c.Run.ID}), r.prog.Env()...)
+	return append(programEnv(s.env, s.cfg.Quadit, &runVars{URL: r.setup.Server, Workspace: r.setup.Workspace.ID, Token: r.c.Token, Run: r.c.Run.ID, Dir: s.cfg.Dir}), r.prog.Env()...)
 }

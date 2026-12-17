@@ -172,10 +172,11 @@ func (c *capped) bytes() []byte {
 
 // runVars are what a run's program is given of Quadit: the server, the
 // workspace, the run's token, with which its quadit commands act for that
-// run, and the run's id (QUADIT_RUN), with which they know they work for
-// one. A probe is given none.
+// run, the run's id (QUADIT_RUN), with which they know they work for one,
+// and the runner's folder (QUADIT_RUNNER_DIR), where quadit runner merge
+// finds the run (C8c). A probe is given none.
 type runVars struct {
-	URL, Workspace, Token, Run string
+	URL, Workspace, Token, Run, Dir string
 }
 
 // claudeKept are the CLAUDE_CODE_ variables a run keeps: the person's
@@ -216,7 +217,7 @@ func programEnv(base []string, quadit string, vars *runVars) []string {
 		env = append(env, "PATH="+filepath.Dir(quadit))
 	}
 	if vars != nil {
-		env = append(env, "QUADIT_URL="+vars.URL, "QUADIT_WORKSPACE="+vars.Workspace, "QUADIT_TOKEN="+vars.Token, "QUADIT_RUN="+vars.Run)
+		env = append(env, "QUADIT_URL="+vars.URL, "QUADIT_WORKSPACE="+vars.Workspace, "QUADIT_TOKEN="+vars.Token, "QUADIT_RUN="+vars.Run, "QUADIT_RUNNER_DIR="+vars.Dir)
 	}
 	return env
 }

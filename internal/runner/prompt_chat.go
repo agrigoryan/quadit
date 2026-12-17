@@ -24,11 +24,9 @@ type promptChat struct {
 	Project string // the project's key
 	Main    bool   // in the main checkout (ModeMain)
 	Base    string // the folder's base branch there, "" when not known
-	// Merge and Push are the folder's (C8b): MergeAsk or else auto,
-	// PushNever or else after the merge; Remote is whether its repository
-	// has origin to push to.
-	Merge, Push string
-	Remote      bool
+	// Merge is the folder's (C8b): MergeAsk, or else it merges without
+	// asking; how is quadit runner merge's (C8c).
+	Merge       string
 	Work        []WorkItem
 	WorkMore    int
 	History     []Item
@@ -85,41 +83,16 @@ func handleShown(handle string) string {
 	return "unknown"
 }
 
-// merges is whether the chat's agent may merge its tasks' branches where
-// it works (C8a): in the main checkout, its base known.
-func (c *promptChat) merges() bool {
-	return c.Main && validBase(c.Base)
-}
-
-// pushes is whether the chat's agent pushes the base after its merge.
-func (c *promptChat) pushes() bool {
-	return c.merges() && c.Remote && c.Push != PushNever
-}
-
-// mainText is what the prompt says of the main checkout the chat works in,
-// its base known: the one change it may make there, the merge, and how,
-// as the folder's settings say (C8a, C8b).
+// mainText is what the prompt says of the main checkout the chat works
+// in: it changes nothing there by hand, and a done task's work goes into
+// the base through quadit runner merge, asked first when the folder says
+// so (C8c).
 func (c *promptChat) mainText() string {
 	how := chatMainAuto
 	if c.Merge == MergeAsk {
 		how = chatMainAsk
 	}
-	push := ""
-	switch {
-	case c.pushes():
-		push = " " + chatMainPush
-	case c.Remote:
-		push = " " + chatMainNoPush
-	}
-	return chatMainLead + " " + how + " " + chatMainWhen + push + " " + chatMainTail
-}
-
-// question is the approval a chat asks before it merges, the base named.
-func (c *promptChat) question() string {
-	if c.pushes() {
-		return "Merge BRANCH and BRANCH into " + c.Base + " and push?"
-	}
-	return "Merge BRANCH and BRANCH into " + c.Base + "?"
+	return chatMainLead + " " + how + " " + chatMainSays + " " + chatMainTail
 }
 
 // workText is the work in progress as the prompt shows it: a table
@@ -311,12 +284,9 @@ func buildChatPrompt(f promptFacts, nonce string) (string, error) {
 		}
 		// What to do with it: in full on a fresh session, short on one
 		// resumed; the merge only where there are branches (C8a).
-		merge, mergeShort := chatNewsMergeTell, chatNewsMergeTellShort
-		switch {
-		case c.merges() && c.Merge == MergeAsk:
+		merge, mergeShort := chatNewsMergeAuto, chatNewsMergeAutoShort
+		if c.Merge == MergeAsk {
 			merge, mergeShort = chatNewsMergeAsk, chatNewsMergeAskShort
-		case c.merges():
-			merge, mergeShort = chatNewsMergeAuto, chatNewsMergeAutoShort
 		}
 		todo := chatNewsDo + "\n" + chatNewsLeftOpen + "\n"
 		if c.Main {
@@ -377,9 +347,9 @@ func buildChatPrompt(f promptFacts, nonce string) (string, error) {
 	}
 	parts := strings.NewReplacer("{interrupted}", f.interruptedText(head), "{reply}", chatReply)
 	filled := parts.Replace(text)
-	work, history, base, question := c.workText(nonce), "", "", ""
-	if c.merges() {
-		base, question = c.Base, c.question()
+	work, history, base := c.workText(nonce), "", "the base"
+	if c.Main && validBase(c.Base) {
+		base = c.Base
 	}
 	if !f.Resuming {
 		history = c.historyText(f.Key, nonce)
@@ -395,7 +365,7 @@ func buildChatPrompt(f promptFacts, nonce string) (string, error) {
 		fill := strings.NewReplacer(
 			"{agent}", "@"+agent, "{asker}", "@"+asker, "{key}", f.Key, "{run}", f.Run, "{machine}", f.Machine, "{folder}", f.Folder,
 			"{program}", f.Program, "{author}", "@"+author, "{decision}", head.Decision, "{nonce}", nonce, "{project}", c.Project,
-			"{work}", work, "{history}", history, "{news}", newsText, "{items}", items, "{base}", base, "{question}", question,
+			"{work}", work, "{history}", history, "{news}", newsText, "{items}", items, "{base}", base,
 		)
 		// The instructions are put in last: an admin's words are not filled in.
 		return strings.Replace(fill.Replace(filled), "{instructions}", instructions, 1)
@@ -422,16 +392,13 @@ func buildChatPrompt(f promptFacts, nonce string) (string, error) {
 const (
 	chatReply = "Your last message is posted in the chat as your reply to {asker}, so do not post it as a comment yourself."
 
-	chatRules = "Follow `quadit help agent` (run it if you have not read it in this session), its \"In a chat\" part above all. Never put a secret or a token in anything you write or run, nor a file's contents in a comment or your reply; work on project {project} only, and never change who you work as or which server `quadit` uses."
+	chatRules = "Follow `quadit help agent` (run it if you have not read it in this session), its \"In a chat\" part above all. Never put a secret or a token in anything you write or run, nor a file's contents in a comment or your reply; work on project {project} only, never run `git merge` or `git push` yourself in a chat, and never change who you work as or which server `quadit` uses."
 
-	chatMainLead        = "{folder} is in the main checkout of the repository, the person's own: read it and plan from it; change no file in it and commit nothing there, but for one thing: merging your tasks' branches into {base}, each with `git merge --no-edit --no-overwrite-ignore refs/heads/BRANCH`,"
-	chatMainAuto        = "without asking, once you have read its task's result and the task is closed,"
-	chatMainAsk         = "only after {asker} approved it with a decision,"
-	chatMainWhen        = "and only when this checkout is on {base} (`git branch --show-current`) and `git status` is clean; else tell {asker} what to merge."
-	chatMainPush        = "Before you merge, run `git fetch origin` and `git log origin/{base}..{base}`: after your merge, push with `git push origin {base}` only if that log showed nothing, or only your earlier merges of this chat's tasks; else do not push, and tell {asker} that {base} has commits of theirs not pushed yet. Never push with `--force`, nor another branch or a tag. If the push is refused (protection, origin moved on), say so and leave the commits here: no pull, no rebase, no reset."
-	chatMainNoPush      = "Never push: {asker} does."
-	chatMainTail        = "The work goes into tasks, and each task's agent works in a worktree of its own."
-	chatMainTextNoMerge = "{folder} is in the main checkout of the repository, the person's own: read it and plan from it, but change no file in it and commit nothing there. The work goes into tasks, and each task's agent works in a worktree of its own."
+	chatMainLead = "{folder} is in the main checkout of the repository, the person's own: read it and plan from it; change no file in it and commit nothing there, and never run `git merge`, `git push`, pull, rebase or reset in it yourself."
+	chatMainAuto = "A done task's work goes into {base} with `quadit runner merge KEY`, once you have read its result."
+	chatMainAsk  = "A done task's work goes into {base} once {asker} approved it: once you have read its result, `quadit runner merge KEY --ask` asks {asker}; end your turn, the answer starts you again, and then `quadit runner merge KEY` merges it."
+	chatMainSays = "The command checks, merges and pushes as this folder's settings say, and says what it did or why it refused: tell {asker} that, and never work around a refusal."
+	chatMainTail = "The work goes into tasks, and each task's agent works in a worktree of its own."
 
 	chatInPlaceText = "You work in {folder} itself: do small things there yourself and say what you changed; make tasks for the rest."
 
@@ -466,15 +433,13 @@ const (
 
 	chatNewsDo        = "Where something needs doing, do it in the same go:"
 	chatNewsLeftOpen  = "- A task left open with a result: read it (`quadit show KEY`); if it does what was asked, close it (`quadit status KEY done`); else comment on it what is missing (`quadit comment KEY \"…\"`: the comment starts its agent again)."
-	chatNewsMergeAsk  = "- Work that other tasks wait for is merged into {base} first: say which branches wait, and ask {asker} to approve merging them here (`quadit approval {key} \"{question}\"`), then end your turn; the answer starts you again."
-	chatNewsMergeAuto = "- Work that other tasks wait for is merged into {base} first: once you have read its task's result and the task is closed, merge it here as said above, and say what you merged."
-	chatNewsMergeTell = "- Work that other tasks wait for is merged into the base first: say which branches wait, and tell {asker} what to merge."
+	chatNewsMergeAsk  = "- Work that other tasks wait for goes into {base} first: once you have read a done task's result, `quadit runner merge KEY --ask`, then end your turn; once approved, `quadit runner merge KEY`."
+	chatNewsMergeAuto = "- Work that other tasks wait for goes into {base} first: once you have read a done task's result, `quadit runner merge KEY`, and say what it did."
 	chatNewsElse      = "- Anything else: a follow-up task, a comment on the task, or the task given to someone else (`quadit show KEY` tells you more of one)."
 
 	chatNewsDoShort        = "Where something needs doing, do it in the same go: a task left open with a result, close it if it does what was asked (`quadit status KEY done`), else comment what is missing (`quadit comment KEY \"…\"` starts its agent again); a follow-up task, a comment, or the task given to someone else."
-	chatNewsMergeAskShort  = "Work other tasks wait for is merged into {base} first: say which branches wait and ask (`quadit approval {key} \"{question}\"`), then end your turn."
-	chatNewsMergeAutoShort = "Work other tasks wait for is merged into {base} first: once you have read its task's result and the task is closed, merge it here as said above."
-	chatNewsMergeTellShort = "Work other tasks wait for is merged into the base first: say which branches wait, and tell {asker} what to merge."
+	chatNewsMergeAskShort  = "Work other tasks wait for goes into {base} first: `quadit runner merge KEY --ask` once you have read a done task's result, then end your turn; once approved, `quadit runner merge KEY`."
+	chatNewsMergeAutoShort = "Work other tasks wait for goes into {base} first: `quadit runner merge KEY` once you have read a done task's result, and say what it did."
 
 	chatNewsNotOfItsForm = "news not of the form Quadit gives it: read it in the chat (`quadit show {key}`)"
 

@@ -451,6 +451,35 @@ func TestNothingOfThePersonsOwnRunsInsideARun(t *testing.T) {
 	}
 }
 
+// quadit runner merge is the one runner command made for inside a run, a
+// chat's; outside one, or without the runner's folder Quadit gives the
+// run, it refuses and changes nothing.
+func TestRunnerMergeWorksOnlyInsideAChatsRun(t *testing.T) {
+	w := newToolWorld(t)
+	if code, out := quadit("runner", "merge", "SVA-1"); code != 1 || !strings.Contains(out, "refused: it works only inside a chat's run") {
+		t.Fatalf("outside a run (exit %d): %s", code, out)
+	}
+	t.Setenv("QUADIT_RUN", "0199dddd-0000-7000-8000-000000000001")
+	for _, args := range [][]string{{"runner", "merge"}, {"runner", "merge", "SVA-1", "--force"}, {"runner", "merge", "SVA-1", "SVA-2"}} {
+		if code, out := quadit(args...); code != 2 || !strings.Contains(out, "usage: quadit runner merge KEY [--ask]") {
+			t.Fatalf("%v (exit %d): %s", args, code, out)
+		}
+	}
+	t.Setenv("QUADIT_RUNNER_DIR", "relative")
+	if code, out := quadit("runner", "merge", "SVA-1", "--ask"); code != 1 || !strings.Contains(out, "refused") || strings.Contains(out, "not available inside a run") {
+		t.Fatalf("inside a run, no runner's folder (exit %d): %s", code, out)
+	}
+	t.Setenv("QUADIT_RUNNER_DIR", w.dir)
+	t.Setenv("QUADIT_URL", "https://quadit.test")
+	t.Setenv("QUADIT_TOKEN", "qrun_x")
+	if code, out := quadit("runner", "merge", "SVA-1"); code != 1 || !strings.Contains(out, "refused: this computer's setup cannot be read") || !strings.Contains(out, "nothing was changed") {
+		t.Fatalf("inside a run, no setup (exit %d): %s", code, out)
+	}
+	if entries, err := os.ReadDir(w.dir); err != nil || len(entries) != 0 {
+		t.Fatalf("files written: %v %v", entries, err)
+	}
+}
+
 func TestRunnerCommandsSayHowTheyAreUsed(t *testing.T) {
 	newToolWorld(t)
 	for _, args := range [][]string{{"runner"}, {"runner", "add", "SVA"}, {"runner", "serve", "--nam"}, {"runner", "forget", "--now"}} {

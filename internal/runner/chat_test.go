@@ -50,7 +50,7 @@ func TestAChatWorksInTheMainCheckoutBesideAWorktreeRun(t *testing.T) {
 		t.Fatalf("a worktree for the chat: %v, notices %q", err, w.notices(chat))
 	}
 	p := w.startOf(t, chat).Stdin
-	for _, words := range []string{"for the chat SVA-30 with @bea about project SVA", "is in the main checkout of the repository, the person's own", "merging your tasks' branches into main, each with `git merge --no-edit --no-overwrite-ignore refs/heads/BRANCH`",
+	for _, words := range []string{"for the chat SVA-30 with @bea about project SVA", "is in the main checkout of the repository, the person's own", "goes into main with `quadit runner merge KEY`",
 		"SVA-1  @builder  working  quadit/SVA-1-a-task  \"A task\" (from this chat)", "How you plan:"} {
 		if !strings.Contains(p, words) {
 			t.Fatalf("the chat's prompt has no %q:\n%s", words, p)
@@ -58,15 +58,16 @@ func TestAChatWorksInTheMainCheckoutBesideAWorktreeRun(t *testing.T) {
 	}
 }
 
-// C8b: a folder's merge and push are told to the server with it, their
-// defaults said when none was asked, and a chat in its main checkout is
-// told to merge and push as they say: by default, merge a finished task's
-// branch without asking and push the base after; asked first and never
-// pushed when the folder says so.
-func TestAChatMergesAndPushesAsItsFolderSays(t *testing.T) {
+// C8b, C8c: a folder's merge and push are told to the server with it,
+// their defaults said when none was asked; a chat in its main checkout is
+// told to merge through quadit runner merge, asked first when the folder
+// says so, and its run's record keeps what the command checks against:
+// the chat, its person, the tasks it handed off.
+func TestAChatMergesThroughTheRunnerAsItsFolderSays(t *testing.T) {
 	t.Parallel()
 	w, _ := worktreeWorld(t, true)
-	w.play(fresh(), fresh())
+	barrier := filepath.Join(t.TempDir(), "go-on")
+	w.play(fresh(fakeagent.Step{WaitFor: barrier}), fresh())
 	told := func(merge, push string) {
 		t.Helper()
 		var f Folder
@@ -80,14 +81,33 @@ func TestAChatMergesAndPushesAsItsFolderSays(t *testing.T) {
 	}
 	w.serve()
 	told(MergeAuto, PushAfterMerge)
-	chat := w.srv.request(w.chat("SVA-30"))
+	outcome := Item{ID: id.New(), Seq: 81, Type: "handoff", Author: "@bea", Outcome: &Outcome{Task: "SVA-7", Outcome: "done", Assignee: "builder"}}
+	chat := w.srv.request(w.chat("SVA-30", outcome))
+	var rec runRecord
+	eventually(t, "the chat's run written down", func() bool {
+		keys, _ := openRuns(w.dir)
+		for _, k := range keys {
+			if r, err := readRecord(w.dir, k); err == nil && r.Run == chat && r.Chat != nil {
+				rec = r
+				return true
+			}
+		}
+		return false
+	})
+	if c := rec.Chat; c.Key != "SVA-30" || c.Asker != "bea" || !slices.Equal(c.Handed, []string{"SVA-1", "SVA-7"}) {
+		t.Fatalf("the chat kept: %+v", c)
+	}
+	write(t, barrier, "")
 	w.srv.waitEnd(t, chat)
-	p := w.startOf(t, chat).Stdin
-	for _, words := range []string{"refs/heads/BRANCH`, without asking, once you have read its task's result and the task is closed, and only when this checkout is on main",
-		"run `git fetch origin` and `git log origin/main..main`: after your merge, push with `git push origin main` only if",
-		"Never push with `--force`, nor another branch or a tag.", "no pull, no rebase, no reset."} {
-		if !strings.Contains(p, words) {
-			t.Fatalf("the chat's prompt has no %q:\n%s", words, p)
+	start := w.startOf(t, chat)
+	if start.Env["QUADIT_RUNNER_DIR"] != w.dir {
+		t.Fatalf("the program's QUADIT_RUNNER_DIR: %q", start.Env["QUADIT_RUNNER_DIR"])
+	}
+	for _, words := range []string{"never run `git merge`, `git push`, pull, rebase or reset in it yourself",
+		"A done task's work goes into main with `quadit runner merge KEY`, once you have read its result.",
+		"and says what it did or why it refused: tell @bea that, and never work around a refusal"} {
+		if !strings.Contains(start.Stdin, words) {
+			t.Fatalf("the chat's prompt has no %q:\n%s", words, start.Stdin)
 		}
 	}
 	if err := w.stop(); err != nil {
@@ -109,9 +129,8 @@ func TestAChatMergesAndPushesAsItsFolderSays(t *testing.T) {
 	told(MergeAsk, PushNever)
 	chat = w.srv.request(w.chat("SVA-31"))
 	w.srv.waitEnd(t, chat)
-	p = w.startOf(t, chat).Stdin
-	if !strings.Contains(p, "only after @bea approved it with a decision") || !strings.Contains(p, "Never push: @bea does.") || strings.Contains(p, "git push") {
-		t.Fatalf("the chat's prompt, asked first and never pushed:\n%s", p)
+	if p := w.startOf(t, chat).Stdin; !strings.Contains(p, "`quadit runner merge KEY --ask` asks @bea; end your turn") {
+		t.Fatalf("the chat's prompt, asked first:\n%s", p)
 	}
 }
 

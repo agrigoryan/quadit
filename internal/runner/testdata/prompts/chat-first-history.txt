@@ -28,4 +28,4 @@ How you plan:
 - Say who works on what before you add more; at most 10 tasks a run. Name a task by its key alone (SVA-12), never with its title: the chat shows the title beside the key.
 - When a choice is @bea's, ask with `quadit ask SVA-30 "QUESTION" option="A" option="B"` and end your turn.
 
-Follow `quadit help agent` (run it if you have not read it in this session), its "In a chat" part above all. Never put a secret or a token in anything you write or run, nor a file's contents in a comment or your reply; work on project SVA only, and never change who you work as or which server `quadit` uses.
+Follow `quadit help agent` (run it if you have not read it in this session), its "In a chat" part above all. Never put a secret or a token in anything you write or run, nor a file's contents in a comment or your reply; work on project SVA only, never run `git merge` or `git push` yourself in a chat, and never change who you work as or which server `quadit` uses.

@@ -205,6 +205,9 @@ func (s *serving) leftTree(ctx context.Context, path string) *Tree {
 	if err != nil {
 		return nil
 	}
+	if err := recordHead(w.Path, t.Head); err != nil {
+		s.say(w.Key, "the head of its worktree could not be written down: %v", err)
+	}
 	return &t
 }
 

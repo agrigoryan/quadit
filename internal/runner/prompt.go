@@ -62,10 +62,8 @@ const maxSiblings = 10
 // its branch or base is not of a form the runner gives.
 func (f promptFacts) placeText() string {
 	switch {
-	case f.Chat != nil && f.Chat.merges():
-		return f.Chat.mainText()
 	case f.Chat != nil && f.Chat.Main:
-		return chatMainTextNoMerge
+		return f.Chat.mainText()
 	case f.Chat != nil && f.Worktree == nil:
 		return chatInPlaceText
 	}

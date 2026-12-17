@@ -57,6 +57,10 @@ type worktreeRecord struct {
 	// Making is a worktree being made: written before its checkout, so a
 	// half tree an earlier start left is told from one made.
 	Making bool `json:"making,omitempty"`
+	// Head is its branch's commit when its last run ended: what quadit
+	// runner merge merges, and only while the branch still stands there
+	// (C8c).
+	Head string `json:"head,omitempty"`
 }
 
 // setupState is whether a worktree's setup ran: <path>.setup.json.

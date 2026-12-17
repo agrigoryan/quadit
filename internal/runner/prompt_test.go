@@ -41,12 +41,12 @@ func TestThePromptsAreTheirGoldenTexts(t *testing.T) {
 		{Key: "sva-1", Title: "Not of its form"},
 	}
 	chatMain := func(w []WorkItem) *promptChat {
-		return &promptChat{Project: "SVA", Main: true, Base: "main", Remote: true, Work: w, WorkMore: 3}
+		return &promptChat{Project: "SVA", Main: true, Base: "main", Work: w, WorkMore: 3}
 	}
-	// A chat in the main checkout as its folder's merge and push say (C8b).
-	chatSet := func(merge, push string, remote bool) *promptChat {
+	// A chat in the main checkout as its folder's merge says (C8b, C8c).
+	chatSet := func(merge string) *promptChat {
 		c := chatMain(work)
-		c.Merge, c.Push, c.Remote = merge, push, remote
+		c.Merge = merge
 		return c
 	}
 	chatAsk := Item{ID: "01a27e00-0000-7000-8000-0000000000b1", Seq: 80, Type: "comment", Author: "bea", Text: "Add a settings page with dark mode; split it up."}
@@ -125,23 +125,14 @@ func TestThePromptsAreTheirGoldenTexts(t *testing.T) {
 		"chat-left-open": func(p *promptFacts) {
 			p.Key, p.Items, p.Resuming, p.Chat = "SVA-30", []Item{leftResult, leftBare}, true, chatMain(work)
 		},
-		"chat-merge-default-auto-push": func(p *promptFacts) {
-			p.Key, p.Items, p.Chat = "SVA-30", []Item{leftResult}, chatSet("", "", true)
+		"chat-merge-default-auto": func(p *promptFacts) {
+			p.Key, p.Items, p.Chat = "SVA-30", []Item{leftResult}, chatSet("")
 		},
-		"chat-merge-ask-push": func(p *promptFacts) {
-			p.Key, p.Items, p.Chat = "SVA-30", []Item{leftResult}, chatSet(MergeAsk, PushAfterMerge, true)
+		"chat-merge-ask": func(p *promptFacts) {
+			p.Key, p.Items, p.Chat = "SVA-30", []Item{leftResult}, chatSet(MergeAsk)
 		},
-		"chat-merge-ask-push-resumed": func(p *promptFacts) {
-			p.Key, p.Items, p.Resuming, p.Continues, p.Chat = "SVA-30", []Item{leftResult}, true, true, chatSet(MergeAsk, PushAfterMerge, true)
-		},
-		"chat-merge-auto-never": func(p *promptFacts) {
-			p.Key, p.Items, p.Chat = "SVA-30", []Item{leftResult}, chatSet(MergeAuto, PushNever, true)
-		},
-		"chat-merge-ask-never": func(p *promptFacts) {
-			p.Key, p.Items, p.Chat = "SVA-30", []Item{leftResult}, chatSet(MergeAsk, PushNever, true)
-		},
-		"chat-merge-no-remote": func(p *promptFacts) {
-			p.Key, p.Items, p.Chat = "SVA-30", []Item{leftResult}, chatSet("", "", false)
+		"chat-merge-ask-resumed": func(p *promptFacts) {
+			p.Key, p.Items, p.Resuming, p.Continues, p.Chat = "SVA-30", []Item{leftResult}, true, true, chatSet(MergeAsk)
 		},
 		"chat-left-open-no-base": func(p *promptFacts) {
 			p.Key, p.Items, p.Chat = "SVA-30", []Item{leftResult}, &promptChat{Project: "SVA", Main: true, Base: "bad base"}

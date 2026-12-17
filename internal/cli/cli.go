@@ -56,6 +56,10 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	cmd, rest := rest[0], rest[1:]
+	if cmd == "runner" && len(rest) > 0 && rest[0] == "merge" {
+		// The one runner command made for inside a run: a chat's (C8c).
+		return runnerMerge(ctx, rest[1:], stdout, stderr)
+	}
 	if (slices.Contains(personsOwn, cmd) || cmd == "skill" && len(rest) > 0) && insideRun() {
 		fmt.Fprintln(stderr, core.NotInRun(cmd))
 		return 2

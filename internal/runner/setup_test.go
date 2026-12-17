@@ -146,6 +146,32 @@ func TestAnAgentNotOfTheFormsTheServerChecksIsNotStarted(t *testing.T) {
 	}
 }
 
+// B2: a value of merge or push not of the forms, in runner.json, is
+// refused with words, never read as the default; a missing one is.
+func TestAFoldersSettingNotOfTheFormsIsRefusedNotDefaulted(t *testing.T) {
+	t.Parallel()
+	for _, f := range []LocalFolder{{Mode: ModeWorktree, Push: "nevr"}, {Mode: ModeWorktree, Merge: "ASK"}, {Mode: ModeInPlace, Push: PushNever}} {
+		dir := t.TempDir()
+		f.ProjectID, f.Project, f.Path, f.Label, f.Identity = "p1", "SVA", "/x", "~/x", "i"
+		s := Setup{Server: "https://q", Workspace: SetupWorkspace{ID: "w"}, Computer: "c", Token: "t", MachineID: "m", Folders: []LocalFolder{f}}
+		if err := WriteSetup(dir, s); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ReadSetup(dir); err == nil || !strings.Contains(err.Error(), "the folder ~/x of SVA") || !strings.Contains(err.Error(), "nothing is read from it") {
+			t.Errorf("%+v read: %v", f, err)
+		}
+	}
+	dir := t.TempDir()
+	s := Setup{Server: "https://q", Workspace: SetupWorkspace{ID: "w"}, Computer: "c", Token: "t", MachineID: "m",
+		Folders: []LocalFolder{{ProjectID: "p1", Project: "SVA", Path: "/x", Label: "~/x", Identity: "i", Mode: ModeWorktree}}}
+	if err := WriteSetup(dir, s); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ReadSetup(dir); err != nil || got.Folders[0].Spec().Merge != MergeAuto || got.Folders[0].Spec().Push != PushAfterMerge {
+		t.Fatalf("missing ones: %+v, %v", got.Folders, err)
+	}
+}
+
 // C8b: a folder of worktree mode merges without asking and pushes after,
 // unless it says otherwise, and is told so; one in place has neither, and
 // takes neither when asked.
@@ -154,7 +180,7 @@ func TestAFoldersMergeAndPushDefaultAndAreForWorktreesOnly(t *testing.T) {
 	for f, want := range map[LocalFolder]FolderSpec{
 		{Label: "~/a", Mode: ModeWorktree}:                                   {Label: "~/a", Mode: ModeWorktree, Merge: MergeAuto, Push: PushAfterMerge},
 		{Label: "~/a", Mode: ModeWorktree, Merge: MergeAsk, Push: PushNever}: {Label: "~/a", Mode: ModeWorktree, Merge: MergeAsk, Push: PushNever},
-		{Label: "~/a", Mode: ModeWorktree, Merge: "bogus", Base: "dev"}:      {Label: "~/a", Mode: ModeWorktree, Base: "dev", Merge: MergeAuto, Push: PushAfterMerge},
+		{Label: "~/a", Mode: ModeWorktree, Base: "dev"}:                      {Label: "~/a", Mode: ModeWorktree, Base: "dev", Merge: MergeAuto, Push: PushAfterMerge},
 		{Label: "~/a"}: {Label: "~/a", Mode: ModeInPlace},
 		{Label: "~/a", Mode: ModeInPlace, Merge: MergeAsk}: {Label: "~/a", Mode: ModeInPlace},
 	} {

@@ -44,7 +44,7 @@ func TestARunIsClaimedAcceptedReportedAndEndsDone(t *testing.T) {
 	// person's login or of another Claude Code session; Claude Code's
 	// task tools on, for the plan.
 	if start.Env["QUADIT_URL"] != "https://quadit.test" || start.Env["QUADIT_TOKEN"] != r.claim.Token || !id.Valid(start.Env["QUADIT_WORKSPACE"]) ||
-		start.Env["QUADIT_RUN"] != run || start.Env["CLAUDECODE"] != "" || start.Env["CLAUDE_CODE_ENABLE_TODO_TOOLS"] != "1" || len(start.Env) != 5 {
+		start.Env["QUADIT_RUN"] != run || start.Env["CLAUDECODE"] != "" || start.Env["CLAUDE_CODE_ENABLE_TODO_TOOLS"] != "1" || start.Env["QUADIT_RUNNER_DIR"] != w.dir || len(start.Env) != 6 {
 		t.Fatalf("the environment: %v", start.Env)
 	}
 	for _, want := range []string{"Quadit started you, @builder, on Test Mac in ~/sva, for task SVA-12.", "This is run " + run,
@@ -92,9 +92,9 @@ func itemsSaid(items []RunItem) []string {
 func TestTheProgramFindsThisQuaditFirstOnItsPath(t *testing.T) {
 	t.Parallel()
 	env := programEnv([]string{"PATH=/usr/bin", "HOME=/h", "QUADIT_URL=x", "QUADIT_CONFIG=y", "CLAUDE_CODE_ENTRYPOINT=z", "ELECTRON_RUN_AS_NODE=1", "ANTHROPIC_BASE_URL=u"},
-		filepath.Join("/opt", "q", "quadit"), &runVars{URL: "https://q", Workspace: "w", Token: "t", Run: "r"})
+		filepath.Join("/opt", "q", "quadit"), &runVars{URL: "https://q", Workspace: "w", Token: "t", Run: "r", Dir: "/d"})
 	want := []string{"PATH=" + filepath.Join("/opt", "q") + string(os.PathListSeparator) + "/usr/bin", "HOME=/h", "ANTHROPIC_BASE_URL=u", "QUADIT_URL=https://q",
-		"QUADIT_WORKSPACE=w", "QUADIT_TOKEN=t", "QUADIT_RUN=r"}
+		"QUADIT_WORKSPACE=w", "QUADIT_TOKEN=t", "QUADIT_RUN=r", "QUADIT_RUNNER_DIR=/d"}
 	if !slices.Equal(env, want) {
 		t.Fatalf("got %q", env)
 	}
