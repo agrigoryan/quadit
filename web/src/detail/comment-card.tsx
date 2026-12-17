@@ -255,7 +255,7 @@ function Entry({ on, comment, files, earlier, projectId, readOnly, onReply, inRu
         )}
         <FileGrid files={files} small className="mt-2" />
         {late && !editing && (
-          <div role="status" className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-2">
+          <output className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-2">
             <span>{t("comment.takenBeforeEdit", { agents: joinPhrases(late.agents) })}</span>
             {!readOnly && (
               <Button
@@ -273,7 +273,7 @@ function Entry({ on, comment, files, earlier, projectId, readOnly, onReply, inRu
             <Button variant="ghost" size="sm" className="h-6 px-1.5 max-md:h-9" onClick={() => setLate(null)}>
               {t("common.dismiss")}
             </Button>
-          </div>
+          </output>
         )}
         {!!queuedFor?.length && !editing && (
           <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-2">

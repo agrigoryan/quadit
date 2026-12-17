@@ -382,7 +382,7 @@ describe("what is told politely", () => {
       ev(10, "comment.created", { entity_id: "c1" }),
     ]);
     const detail = (queuedFor: Record<string, string[]>) =>
-      queryClient.setQueryData(taskKeys.detail("acme", "t1"), {
+      void queryClient.setQueryData(taskKeys.detail("acme", "t1"), {
         events: [ev(10, "comment.created", { entity_id: "c1" })],
         mentionedIn: [],
         mentions: [],

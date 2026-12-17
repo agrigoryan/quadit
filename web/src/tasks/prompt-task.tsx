@@ -7,7 +7,7 @@
 // `message`), and opens it. On a project's page, and in the "new task"
 // dialog, which also picks the project.
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Bot, ChevronDown } from "lucide-react";
 import { mayBeGivenWork, useCan } from "@/data/access";
 import { errorMessage } from "@/data/api";
@@ -101,7 +101,7 @@ interface Props {
   className?: string;
   /** Kept outside the box, when given; the box keeps its own otherwise. */
   draft?: PromptDraft;
-  onDraft?: (draft: PromptDraft) => void;
+  onDraft?: (change: (draft: PromptDraft) => PromptDraft) => void;
 }
 
 /** The box, its agent picker and its outlook; nothing for someone who may not make a task there, or with no agent to make it for. */
@@ -111,14 +111,8 @@ export function PromptTaskBox({ project, onMade, autoFocus, className, draft: he
   const agents = useAgentsFor(project?.id);
   const [own, setOwn] = useState<PromptDraft>({ text: "", agentId: null });
   const draft = held ?? own;
-  const latest = useRef(draft);
-  latest.current = draft;
-  const setDraft = (patch: Partial<PromptDraft>) => {
-    const next = { ...latest.current, ...patch };
-    latest.current = next;
-    if (onDraft) onDraft(next);
-    else setOwn(next);
-  };
+  const changeDraft = onDraft ?? setOwn;
+  const setDraft = (patch: Partial<PromptDraft>) => changeDraft((d) => ({ ...d, ...patch }));
   const { text, agentId: picked } = draft;
   const [sending, setSending] = useState(false);
   // The one picked while it may still be given the task; none, if it was picked and may no longer be
@@ -140,7 +134,7 @@ export function PromptTaskBox({ project, onMade, autoFocus, className, draft: he
         message: sent.trim(),
       });
       // Only what was sent goes: the box is locked while it is on its way.
-      if (latest.current.text === sent) setDraft({ text: "" });
+      changeDraft((d) => (d.text === sent ? { ...d, text: "" } : d));
       onMade?.();
       nav.peek(key);
     } catch (err) {

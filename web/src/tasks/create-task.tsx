@@ -76,7 +76,7 @@ interface PromptDialogProps {
   draft: NewTaskDraft;
   onProject: (id: string) => void;
   prompt: PromptDraft;
-  onPrompt: (prompt: PromptDraft) => void;
+  onPrompt: (change: (prompt: PromptDraft) => PromptDraft) => void;
   onSingle: () => void;
 }
 
