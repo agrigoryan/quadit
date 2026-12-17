@@ -6,7 +6,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -52,8 +51,13 @@ func createPrivate(dir, prefix string) (*os.File, error) {
 // replaceFile renames from over to, which may exist, through to the disk.
 // A reader that has to open (Go opens files without letting them be
 // renamed over meanwhile) holds it back a moment: it is tried again for a
-// while.
+// while (replaceTrying).
 func replaceFile(from, to string) error {
+	return replaceTrying(from, to, moveFile, renameHeld)
+}
+
+// moveFile renames from over to, which may exist, through to the disk.
+func moveFile(from, to string) error {
 	src, err := windows.UTF16PtrFromString(from)
 	if err != nil {
 		return err
@@ -62,18 +66,16 @@ func replaceFile(from, to string) error {
 	if err != nil {
 		return err
 	}
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		err := windows.MoveFileEx(src, dst, windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH)
-		busy := errors.Is(err, windows.ERROR_ACCESS_DENIED) || errors.Is(err, windows.ERROR_SHARING_VIOLATION)
-		if !busy || time.Now().After(deadline) {
-			if err != nil {
-				return &os.LinkError{Op: "rename", Old: from, New: to, Err: err}
-			}
-			return nil
-		}
-		time.Sleep(10 * time.Millisecond)
+	if err := windows.MoveFileEx(src, dst, windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH); err != nil {
+		return &os.LinkError{Op: "rename", Old: from, New: to, Err: err}
 	}
+	return nil
+}
+
+// renameHeld says whether a rename failed for the file being open in
+// another: refused access, or a sharing violation.
+func renameHeld(err error) bool {
+	return errors.Is(err, windows.ERROR_ACCESS_DENIED) || errors.Is(err, windows.ERROR_SHARING_VIOLATION)
 }
 
 // syncDir does nothing on Windows, which has no flush of a folder's
