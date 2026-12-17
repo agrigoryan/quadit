@@ -362,6 +362,20 @@ describe("a chat's page", () => {
     );
   });
 
+  it("renames it with Enter, and Escape leaves the title as it was", async () => {
+    const sent = posts();
+    open({ chats: [chat(1)] });
+    const title = screen.getByRole("textbox", { name: "Title of the chat" });
+    expect(title.getAttribute("title")).toBe("Chat 1");
+    await userEvent.clear(title);
+    await userEvent.type(title, "Not this{Escape}");
+    expect(title).toHaveValue("Chat 1");
+    await userEvent.clear(title);
+    await userEvent.type(title, "The arena{Enter}");
+    await waitFor(() => expect(sent).toContainEqual({ type: "task.update", args: { id: "c1", title: "The arena" } }));
+    expect(sent.filter((c) => c.type === "task.update")).toHaveLength(1);
+  });
+
   it("archives it with the button, and moves it to the trash and back", async () => {
     const sent = posts();
     open({ chats: [chat(1)] });
