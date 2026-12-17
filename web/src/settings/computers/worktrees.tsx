@@ -13,7 +13,7 @@ import { useNow } from "@/data/live";
 import { fileSize } from "@/data/files";
 import { t } from "@/lib/i18n";
 import { ago, dayAndMonth } from "@/lib/time";
-import { baseWords, keptReason, worktreeState } from "@/insights/agents/worktree-words";
+import { baseWords, keptWords, worktreeState } from "@/insights/agents/worktree-words";
 import { useTaskLink } from "@/nav/task-link";
 import type { ComputerFolder, ComputerWorktree } from "@/types/runners";
 import { Button } from "@/ui/button";
@@ -58,7 +58,7 @@ function WorktreeRow({
   const facts = [
     worktreeState(tree),
     tree.bytes !== undefined ? fileSize(tree.bytes) : "",
-    tree.kept ? t("computers.kept", { why: keptReason(tree) }) : "",
+    tree.kept ? t("computers.kept", { why: keptWords(tree) }) : "",
     toldWords(tree.told_at, now),
   ].filter(Boolean);
   return (

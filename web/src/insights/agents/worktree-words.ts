@@ -45,9 +45,6 @@ export function keptWords(tree: Worktree): string {
   }
 }
 
-/** Why a worktree is kept, in a word or two ("files not committed", "in use"); "" when it is not. */
-export const keptReason = (tree: Pick<Worktree, "kept">): string => (tree.kept ? t(`worktree.kept.${tree.kept}`) : "");
-
 /** Where a run works, for one in its task's worktree: "In its own worktree on Studio · quadit/SVA-12-fix-login from main"; "" in place. */
 export function placeWords(run: Pick<Run, "place" | "machine_name">): string {
   const place = run.place;
