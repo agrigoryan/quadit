@@ -1,6 +1,8 @@
 package engine_test
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"sync"
@@ -10,6 +12,7 @@ import (
 	"github.com/agrigoryan/quadit/internal/auth"
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
+	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
@@ -336,8 +339,10 @@ func TestAForceStopKillsAtOnce(t *testing.T) {
 func confirmed(r core.Run, want bool) bool { return r.StopConfirmed != nil && *r.StopConfirmed == want }
 
 // TestARunsEndKeepsWhatItsComputerSaid: the end's model, usage and files
-// are kept on the run, the first 200 files with the rest counted, and the
-// last message is the summary whatever the end.
+// are kept on the run, at most 200 files with the rest counted, and the
+// last message is the summary whatever the end. Counts that cannot be are
+// refused: below 0, past 2^53 (or files_more past its column), a cost
+// below 0; and a list of more than 200 files is refused as it is decoded.
 func TestARunsEndKeepsWhatItsComputerSaid(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -348,12 +353,36 @@ func TestARunsEndKeepsWhatItsComputerSaid(t *testing.T) {
 		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
 		c := w.claim(comp)
 		w.accept(comp, c)
-		files := make([]core.RunFile, 203)
+		files := make([]core.RunFile, 201)
 		for i := range files {
 			files[i] = core.RunFile{Path: "art/" + strings.Repeat("x", i%7) + ".png", Added: i, Removed: 1}
 		}
-		err := w.e.EndRun(w.ctx(), w.ws.ID, report(comp, c), engine.RunEnd{State: core.RunFailed, Reason: core.RunProgramError, Final: "It broke here.",
-			Model: "opus", Usage: &core.RunUsage{Model: "opus", InputTokens: 10, OutputTokens: 5, CostUSD: 0.25, Turns: 2}, Files: files, FilesMore: 7})
+		end := func(e engine.RunEnd) error {
+			e.State, e.Reason, e.Final, e.Model = core.RunFailed, core.RunProgramError, "It broke here.", "opus"
+			return w.e.EndRun(w.ctx(), w.ws.ID, report(comp, c), e)
+		}
+		usage := &core.RunUsage{Model: "opus", InputTokens: 10, OutputTokens: 5, CostUSD: 0.25, Turns: 2}
+		for _, bad := range []struct {
+			what  string
+			end   engine.RunEnd
+			field string
+		}{
+			{"201 files", engine.RunEnd{Files: files}, "files"},
+			{"files_more below 0", engine.RunEnd{FilesMore: -1}, "files_more"},
+			{"files_more past its column", engine.RunEnd{FilesMore: 1 << 31}, "files_more"},
+			{"lines past 2^53", engine.RunEnd{Files: []core.RunFile{{Path: "a", Added: 1<<53 + 1}}}, "files"},
+			{"tokens below 0", engine.RunEnd{Usage: &core.RunUsage{InputTokens: -1}}, "usage"},
+			{"turns past 2^53", engine.RunEnd{Usage: &core.RunUsage{Turns: 1<<53 + 1}}, "usage"},
+			{"a cost below 0", engine.RunEnd{Usage: &core.RunUsage{CostUSD: -0.01}}, "usage"},
+		} {
+			refused(t, bad.what, end(bad.end), bad.field)
+		}
+		var decoded engine.RunEnd
+		raw, _ := json.Marshal(M{"files": files})
+		if err := json.Unmarshal(raw, &decoded); err == nil {
+			t.Fatalf("201 files were decoded: %d", len(decoded.Files))
+		}
+		err := end(engine.RunEnd{Usage: usage, Files: files[:200], FilesMore: 10})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -459,6 +488,222 @@ func TestATranscriptAndTheWorkspaceDoNotWaitForEachOther(t *testing.T) {
 		release()
 		if err := <-finished; err != nil {
 			t.Fatal(err)
+		}
+	})
+}
+
+// passingStore passes time on as a transcript's write begins: what was
+// true when the write was sent may no longer be by the time it holds its
+// lock.
+type passingStore struct {
+	store.Store
+	pass func()
+}
+
+func (s *passingStore) WriteTranscript(ctx context.Context, workspaceID, runID string, fn func(store.DB) (bool, error)) error {
+	return s.Store.WriteTranscript(ctx, workspaceID, runID, func(db store.DB) (bool, error) {
+		s.pass()
+		return fn(db)
+	})
+}
+
+// TestATranscriptIsTakenAsARenewalIs: a transcript's write is held to what
+// a renewal is, as things stand once the write holds the transcript's
+// lock: a claim whose time passed meanwhile is lost; a run whose agent
+// lost the project, or whose person may no longer ask, may not go on; a
+// run not there, or another computer's, is a claim lost alike. A stop
+// asked keeps it taken, as a renewal is.
+func TestATranscriptIsTakenAsARenewalIs(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		k := &clock{at: time.Now()}
+		passing := &passingStore{Store: st, pass: func() {}}
+		w := newWorld(t, passing)
+		w.e.SetClock(k.now)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		w.do(w.owner.ID, "project.create", M{"key": "OPS", "name": "Operations"})
+		w.agent("alpha")
+		mia := w.person("mia")
+		comp, other := w.computer(w.owner.ID, "SVA"), w.computer(w.owner.ID, "SVA")
+		text := func(n int64) engine.TranscriptWrite {
+			return engine.TranscriptWrite{Items: []core.RunItem{{Ordinal: n, Kind: core.ItemText, State: core.ItemOK, Body: "words"}}}
+		}
+		// Each run on a computer of its own: one whose claim lapsed still
+		// holds its folder until the clock comes.
+		start := func(asker string) *engine.Claim {
+			t.Helper()
+			comp = w.computer(asker, "SVA") // the computers of the person a run is for take it
+			w.do(asker, "task.create", M{"project": "SVA", "title": "Work " + id.New()[:6], "assignee": "@alpha"})
+			c := w.claim(comp)
+			w.accept(comp, c)
+			return c
+		}
+
+		c := start(w.owner.ID)
+		// Not there, or another's: the same refusal.
+		_, err := w.e.WriteTranscript(w.ctx(), w.ws.ID, engine.Report{RunID: id.New(), ClaimID: c.Run.ClaimID, RunnerID: comp.ID}, text(1))
+		claimLost(t, err)
+		_, err = w.e.WriteTranscript(w.ctx(), w.ws.ID, engine.Report{RunID: "not-a-run", ClaimID: c.Run.ClaimID, RunnerID: comp.ID}, text(1))
+		claimLost(t, err)
+		_, err = w.e.WriteTranscript(w.ctx(), w.ws.ID, engine.Report{RunID: c.Run.ID, ClaimID: c.Run.ClaimID, RunnerID: other.ID}, text(1))
+		claimLost(t, err)
+
+		// The claim's time passes as the write waits for its lock.
+		passing.pass = func() { k.pass(engine.ClaimLease + time.Second) }
+		_, err = w.write(comp, c, text(1))
+		if err == nil {
+			t.Fatal("a write whose claim lapsed while it waited was taken")
+		}
+		claimLost(t, err)
+		passing.pass = func() {}
+
+		// The agent loses the project.
+		c = start(w.owner.ID)
+		w.do(w.owner.ID, "agent.update", M{"id": "@alpha", "scope": M{"projects": []string{"OPS"}}})
+		_, err = w.write(comp, c, text(1))
+		claimLost(t, err)
+		w.do(w.owner.ID, "agent.update", M{"id": "@alpha", "scope": nil})
+		w.expire()
+
+		// The person the run is for is suspended; once a stop was asked it
+		// is taken again, as a renewal is.
+		c = start(mia)
+		w.do(w.owner.ID, "member.update", M{"id": "@mia", "suspended": true})
+		_, err = w.write(comp, c, text(1))
+		claimLost(t, err)
+		w.do(w.owner.ID, "run.stop", M{"id": c.Run.ID})
+		if a, err := w.write(comp, c, text(1)); err != nil || !a.Stop {
+			t.Fatalf("a write after a stop, its person suspended: %+v, %v", a, err)
+		}
+	})
+}
+
+// TestTranscriptItemsAreBounded: ordinals 1 to 10,000,000, a parent that
+// began before its item, a list of at most 100 items refused as it is
+// decoded, and a refused value said back blanked of tokens.
+func TestTranscriptItemsAreBounded(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		w.agent("alpha")
+		comp := w.computer(w.owner.ID, "SVA")
+		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
+		c := w.claim(comp)
+		w.accept(comp, c)
+		items := func(items ...core.RunItem) engine.TranscriptWrite { return engine.TranscriptWrite{Items: items} }
+		sub := func(n int64) core.RunItem {
+			return core.RunItem{Ordinal: n, Kind: core.ItemSubagent, State: core.ItemRunning}
+		}
+		in := func(n, parent int64) core.RunItem {
+			return core.RunItem{Ordinal: n, Kind: core.ItemText, State: core.ItemOK, Parent: parent}
+		}
+		if _, err := w.write(comp, c, items(sub(10_000_000), in(9_999_999, 0))); err != nil {
+			t.Fatalf("the highest ordinal: %v", err)
+		}
+		_, err := w.write(comp, c, items(in(10_000_001, 0)))
+		refused(t, "an ordinal past 10,000,000", err, "ordinal")
+		_, err = w.write(comp, c, items(sub(5), in(4, 5)))
+		refused(t, "a parent that began after its item", err, "parent")
+		_, err = w.write(comp, c, items(sub(7), core.RunItem{Ordinal: 6, Kind: core.ItemSubagent, State: core.ItemOK, Parent: 7}))
+		refused(t, "a subagent inside one that began after it", err, "parent")
+		if _, err := w.write(comp, c, items(sub(20), in(21, 20))); err != nil {
+			t.Fatalf("an item inside a subagent that began before it: %v", err)
+		}
+
+		var tw engine.TranscriptWrite
+		raw := `{"items":[` + strings.TrimSuffix(strings.Repeat(`{},`, 101), ",") + `]}`
+		err = json.Unmarshal([]byte(raw), &tw)
+		refused(t, "101 items", err, "items")
+		if tw.Items != nil {
+			t.Fatalf("101 items were decoded: %d", len(tw.Items))
+		}
+
+		token, _ := auth.NewAPIToken()
+		_, err = w.write(comp, c, items(core.RunItem{Ordinal: 30, Kind: token, State: core.ItemOK}))
+		refused(t, "a token for a kind", err, "kind")
+		if strings.Contains(err.Error(), token) {
+			t.Fatalf("a refused value was said back with its token: %v", err)
+		}
+	})
+}
+
+// TestARemovedComputersStoppingRunEndsStopped: a computer removed while a
+// run it holds was asked to stop ends the run as the clock would, stopped
+// and not confirmed, not failed.
+func TestARemovedComputersStoppingRunEndsStopped(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		w.agent("alpha")
+		comp := w.computer(w.owner.ID, "SVA")
+		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
+		c := w.claim(comp)
+		w.accept(comp, c)
+		w.do(w.owner.ID, "run.stop", M{"id": c.Run.ID, "force": true})
+		if err := st.Write(w.ctx(), w.ws.ID, func(tx store.Tx) error {
+			return engine.EndComputerRuns(w.ctx(), tx, w.ws.ID, comp.ID, time.Now())
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if r := w.run(c.Run.ID); r.State != core.RunStopped || !r.Forced || !confirmed(r, false) {
+			t.Fatalf("a forced run whose computer was removed: %+v", r)
+		}
+	})
+}
+
+// TestAnUnclaimWaitsForATranscriptsWrite: on Postgres, a run taken back
+// from its claim waits for a write of its transcript under way, so that
+// the next claim's next_ordinal comes after what that write wrote.
+func TestAnUnclaimWaitsForATranscriptsWrite(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		if st.Dialect() != "postgres" {
+			t.Skip("SQLite has one writer: every write waits its turn")
+		}
+		w := newWorld(t, st)
+		k := w.withClock()
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		w.agent("alpha")
+		comp := w.computer(w.owner.ID, "SVA")
+		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
+		c := w.claim(comp)
+		held, let := make(chan struct{}), make(chan struct{})
+		release := sync.OnceFunc(func() { close(let) })
+		t.Cleanup(release)
+		wrote := make(chan error, 1)
+		go func() {
+			wrote <- st.WriteTranscript(w.ctx(), w.ws.ID, c.Run.ID, func(db store.DB) (bool, error) {
+				if _, err := db.Incr(w.ctx(), "run_transcripts", "rev", 1, store.Eq("run_id", c.Run.ID)); err != nil {
+					close(held)
+					return false, err
+				}
+				err := db.Upsert(w.ctx(), core.RunItem{RunID: c.Run.ID, Ordinal: 1, Rev: 1, Kind: core.ItemText, State: core.ItemOK}, "run_id", "ordinal")
+				close(held)
+				<-let
+				return true, err
+			})
+		}()
+		<-held
+		k.pass(engine.ClaimLease + time.Second)
+		expired := make(chan error, 1)
+		go func() { expired <- w.e.ExpireRuns(w.ctx()) }()
+		select {
+		case err := <-expired:
+			t.Fatalf("the un-claim did not wait for the transcript's write: %v", err)
+		case <-time.After(500 * time.Millisecond):
+		}
+		release()
+		if err := <-wrote; err != nil {
+			t.Fatal(err)
+		}
+		if err := <-expired; err != nil {
+			t.Fatal(err)
+		}
+		w.online(comp)
+		if again := w.claim(comp); again.NextOrdinal != 2 {
+			t.Fatalf("claimed again after the write: next ordinal %d", again.NextOrdinal)
 		}
 	})
 }

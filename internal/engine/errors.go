@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/agrigoryan/quadit/internal/auth"
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
@@ -98,9 +99,15 @@ func notFound(what, ref string) *Error {
 // oneOf refuses a value that is not in a fixed set, naming the set and the
 // nearest match.
 func oneOf(field, what, got string, allowed []string) *Error {
-	return &Error{Code: CodeInvalid, Field: field, Message: fmt.Sprintf("unknown %s %q", what, got),
-		Allowed: allowed, Nearest: nearest(got, allowed)}
+	// What was sent is said back blanked of tokens and cut: it may be
+	// anything, and an answer may be logged.
+	said := cutRunes(auth.BlankTokens(got), oneOfSaidMost)
+	return &Error{Code: CodeInvalid, Field: field, Message: fmt.Sprintf("unknown %s %q", what, said),
+		Allowed: allowed, Nearest: nearest(said, allowed)}
 }
+
+// oneOfSaidMost is how many characters of a refused value oneOf says back.
+const oneOfSaidMost = 64
 
 // missing turns a store "not found" into a refusal naming what was missing.
 func missing(err error, what, ref string) error {

@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -35,6 +36,9 @@ type Report struct {
 	ClaimID  string
 	RunnerID string
 	Stands   func(store.Tx) error
+	// StandsRead is Stands without its locks, for a write beside the
+	// workspace's feed, which takes none of the workspace's (WriteTranscript).
+	StandsRead func(store.DB) error
 }
 
 // RunEnd is how a computer says a run ended: done; stopped (only once a
@@ -53,7 +57,7 @@ type RunEnd struct {
 	ResetsAt     int64          `json:"resets_at"`
 	Model        string         `json:"model"`
 	Usage        *core.RunUsage `json:"usage"`
-	Files        []core.RunFile `json:"files"`
+	Files        RunFiles       `json:"files"`
 	FilesMore    int            `json:"files_more"`
 }
 
@@ -64,22 +68,34 @@ const (
 	runFilePathMost = 1000
 )
 
-// checkFiles refuses files that are wrong in themselves and keeps the
-// first runFilesMost, the rest counted in FilesMore, each path blanked of
-// tokens and cut.
+// RunFiles is an end's files, decoded one at a time and refused at the
+// first past runFilesMost: the computer counts the rest in files_more.
+type RunFiles []core.RunFile
+
+func (files *RunFiles) UnmarshalJSON(raw []byte) error {
+	list, err := decodeAtMost[core.RunFile](raw, runFilesMost, "files", "at most %d files: count the rest in files_more")
+	*files = list
+	return err
+}
+
+// filesMoreMost is the most files_more may count, as its column holds.
+const filesMoreMost = math.MaxInt32
+
+// checkFiles refuses files that are wrong in themselves: more than
+// runFilesMost of them, the rest to be counted in FilesMore; each path is
+// blanked of tokens and cut.
 func (end *RunEnd) checkFiles() error {
-	if end.FilesMore < 0 {
-		return invalid("files_more", "files_more counts the files left out: 0 or more")
-	}
-	for i, f := range end.Files {
-		if f.Path == "" || f.Added < 0 || f.Removed < 0 {
-			return withIndex(i, invalid("files", "a file is {path, added, removed}: a path, and lines added and removed, 0 or more"))
-		}
-		end.Files[i].Path = cutRunes(auth.BlankTokens(f.Path), runFilePathMost)
+	if end.FilesMore < 0 || end.FilesMore > filesMoreMost {
+		return invalid("files_more", "files_more counts the files left out: 0 to %d", filesMoreMost)
 	}
 	if len(end.Files) > runFilesMost {
-		end.FilesMore += len(end.Files) - runFilesMost
-		end.Files = end.Files[:runFilesMost]
+		return invalid("files", "at most %d files: count the rest in files_more", runFilesMost)
+	}
+	for i, f := range end.Files {
+		if f.Path == "" || !counts(int64(f.Added), int64(f.Removed)) {
+			return withIndex(i, invalid("files", "a file is {path, added, removed}: a path, and lines added and removed, 0 to 2^53"))
+		}
+		end.Files[i].Path = cutRunes(auth.BlankTokens(f.Path), runFilePathMost)
 	}
 	return nil
 }
@@ -216,8 +232,8 @@ func (e *Engine) EndRun(ctx context.Context, workspaceID string, rep Report, end
 		return err
 	}
 	end.Model = cutRunes(auth.BlankTokens(end.Model), itemTitleMost)
-	if end.Usage != nil {
-		end.Usage.Model = cutRunes(auth.BlankTokens(end.Usage.Model), itemTitleMost)
+	if err := checkUsage(end.Usage); err != nil {
+		return err
 	}
 	// A token the program printed is not kept, nor posted: blanked before
 	// the cut, so that none across it keeps most of its characters.
@@ -245,7 +261,7 @@ func (e *Engine) EndRun(ctx context.Context, workspaceID string, rep Report, end
 			return invalid("state", "a run is stopped only when a person asked it to stop; one that ended otherwise failed, with its reason")
 		}
 		ended, err := c.end(&run, from, ending{state: end.State, reason: end.Reason, summary: summaryOf(end.Final), resetsAt: end.ResetsAt,
-			model: end.Model, usage: end.Usage, files: end.Files, filesMore: end.FilesMore, confirmed: true})
+			model: end.Model, usage: end.Usage, files: []core.RunFile(end.Files), filesMore: end.FilesMore, confirmed: true})
 		if err != nil || !ended {
 			if err == nil && run.State == core.RunClaimed && end.State == core.RunDone {
 				return invalid("state", "a run is done only once its program took the prompt (accept)")

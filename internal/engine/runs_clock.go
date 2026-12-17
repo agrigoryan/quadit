@@ -308,6 +308,9 @@ func (c *cx) unclaim(run *core.Run, attempt int) error {
 	if err != nil || !moved {
 		return err
 	}
+	if err := c.closeTranscript(run.ID); err != nil {
+		return err
+	}
 	return c.revokeRunToken(run.ID)
 }
 
@@ -323,7 +326,8 @@ func EndComputerRuns(ctx context.Context, tx store.Tx, workspaceID, runnerID str
 // requested, for another computer (its attempt not counted: it did not
 // fail), unless its program had already made changes with its token: that
 // one failed, interrupted, and is not asked again, as when its claim
-// lapses (begunRemoved); one running failed, interrupted; one that was to continue a run
+// lapses (begunRemoved); one running failed, interrupted, or stopped when a
+// person had asked it to stop; one that was to continue a run
 // in its session here starts afresh (afresh). It is the one place that does,
 // for a computer its owner removes and for the computers of a member
 // removed (removeComputersOf).
@@ -351,7 +355,13 @@ func (c *cx) endComputerRuns(runnerID string) error {
 			}
 			continue
 		}
-		if _, err := c.end(&run, []string{core.RunRunning}, ending{state: core.RunFailed, reason: core.RunInterrupted}); err != nil {
+		// One a person asked to stop ends as the clock would end it: stopped,
+		// the stop not confirmed.
+		e := ending{state: core.RunFailed, reason: core.RunInterrupted}
+		if run.StopRequestedAt != 0 {
+			e = ending{state: core.RunStopped}
+		}
+		if _, err := c.end(&run, []string{core.RunRunning}, e); err != nil {
 			return err
 		}
 	}
