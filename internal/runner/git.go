@@ -194,6 +194,12 @@ func checkGit(ctx context.Context, env []string) error {
 	if err != nil {
 		return fmt.Errorf("%w: git could not be run (%v)", ErrOldGit, err)
 	}
+	return gitVersionOK(v)
+}
+
+// gitVersionOK says whether what `git version` printed is gitLeast or
+// later.
+func gitVersionOK(v string) error {
 	m := gitVersionForm.FindStringSubmatch(v)
 	if m == nil {
 		return fmt.Errorf("%w: %q is not a version git gives", ErrOldGit, v)

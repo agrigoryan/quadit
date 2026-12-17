@@ -712,7 +712,14 @@ func (f *fakeServer) run(id string) fakeRun {
 // waitFor waits until ok holds of the server, for ten seconds at most.
 func (f *fakeServer) waitFor(t *testing.T, what string, ok func(f *fakeServer) bool) {
 	t.Helper()
-	deadline := time.NewTimer(10 * time.Second)
+	f.waitWithin(t, 10*time.Second, what, ok)
+}
+
+// waitWithin is waitFor, d at most: for what a restart and git take
+// before it, on a computer busy with the other tests.
+func (f *fakeServer) waitWithin(t *testing.T, d time.Duration, what string, ok func(f *fakeServer) bool) {
+	t.Helper()
+	deadline := time.NewTimer(d)
 	defer deadline.Stop()
 	for {
 		f.mu.Lock()

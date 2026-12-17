@@ -451,9 +451,10 @@ type runRecord struct {
 	FolderID string `json:"folder_id,omitempty"` // its identity (FolderIdentity): what its lock is by
 	Holding  bool   `json:"holding,omitempty"`   // it holds its folder's lock (until then it waits for it)
 	Label    string `json:"label,omitempty"`
-	Attempt  int    `json:"attempt"`         // the program's start in this run, from 1
-	PID      int    `json:"pid,omitempty"`   // the program's process (its group's) id, once started
-	Started  string `json:"start,omitempty"` // that process's start, as the kernel keeps it (processStart)
+	Worktree string `json:"worktree,omitempty"` // in worktree mode, the task's worktree
+	Attempt  int    `json:"attempt"`            // the program's start in this run, from 1
+	PID      int    `json:"pid,omitempty"`      // the program's process (its group's) id, once started
+	Started  string `json:"start,omitempty"`    // that process's start, as the kernel keeps it (processStart)
 	Session  string `json:"session,omitempty"`
 	// Accepted is the accept report, once made; AcceptSent whether the
 	// server took it.

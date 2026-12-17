@@ -183,11 +183,29 @@ func (s *serving) endLeft(ctx context.Context, left leftRun) bool {
 	if rec.Accepted != nil && rec.Session != "" {
 		pending.End.SessionState = SessionOK
 	}
+	pending.End.Tree = s.leftTree(ctx, rec.Worktree)
 	if err := writeJSONFile(k.end(s.cfg.Dir), pending); err != nil {
 		s.closeRun(k, rec, "its end could not be written down: "+err.Error())
 		return false
 	}
 	return true
+}
+
+// leftTree is what the worktree of a run left holds, in worktree mode;
+// nil in place, or when it cannot be read.
+func (s *serving) leftTree(ctx context.Context, path string) *Tree {
+	if path == "" {
+		return nil
+	}
+	w, err := readWorktree(path)
+	if err != nil {
+		return nil
+	}
+	t, err := readTree(ctx, gitCall{dir: w.Path, env: s.env}, "HEAD", w.BaseRef, true)
+	if err != nil {
+		return nil
+	}
+	return &t
 }
 
 // closeRun leaves a run as it is and keeps its folder closed, saying why

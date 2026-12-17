@@ -57,7 +57,13 @@ func identityOf(t *testing.T, dir string) string {
 // eventually waits for ok, for ten seconds at most.
 func eventually(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	for deadline := time.Now().Add(10 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
+	eventuallyWithin(t, 10*time.Second, what, ok)
+}
+
+// eventuallyWithin waits for ok, d at most.
+func eventuallyWithin(t *testing.T, d time.Duration, what string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(d); !ok(); time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("no %s", what)
 		}

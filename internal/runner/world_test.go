@@ -28,6 +28,7 @@ func testTimings() *timings {
 		sessionQuiet: 5 * time.Minute, sessionCheck: 10 * time.Millisecond, folderPoll: 5 * time.Millisecond,
 		probe: time.Hour, probeWithin: 10 * time.Second, awayFirst: 5 * time.Millisecond, awayMax: 20 * time.Millisecond,
 		endOnStop: time.Second, lastSends: 2 * time.Second, syncFolders: 5 * time.Second, promptWrite: 5 * time.Second,
+		setupWithin: 10 * time.Second, sweepEvery: time.Hour, fetchEvery: time.Hour,
 	}
 }
 

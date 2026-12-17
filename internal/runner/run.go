@@ -24,13 +24,22 @@ import (
 
 // run is one claimed run, from its claim to its end report.
 type run struct {
-	s       *serving
-	c       *Claim
-	key     runKey // its files
-	setup   Setup  // as it was when the run was claimed
-	prog    agentProgram
-	path    string // the program's
+	s     *serving
+	c     *Claim
+	key   runKey // its files
+	setup Setup  // as it was when the run was claimed
+	prog  agentProgram
+	path  string // the program's
+	// folder is where the run works: the folder added, or in worktree
+	// mode the task's worktree (its subfolder), by the worktree's lock
+	// key; main is then the folder added, wtPath the worktree and wt its
+	// record once found or made. startID is the identity the launcher
+	// checks before the program starts.
 	folder  LocalFolder
+	main    LocalFolder
+	wtPath  string
+	wt      *worktreeRecord
+	startID string
 	log     *runLog
 	token   string            // the run token, of Quadit's form
 	mask    *strings.Replacer // the run's secrets out of anything written or sent (newMask)
@@ -239,11 +248,20 @@ func (r *run) work(ctx context.Context) (ending, *os.File) {
 			r.setup.Name, c.Task.ProjectKey, c.FolderLabel, r.setup.Name, folder.Label, r.setup.Name),
 			fmt.Sprintf("the server's folder for %s is %s, this computer's %s: quadit runner status shows it", c.Task.ProjectKey, c.FolderLabel, folder.Label)), nil
 	}
-	r.folder = folder
-	r.transcript.workIn(folder.Path, found.SignIn == SignInAPIKey)
-	err := writeFile(r.key.folder(s.cfg.Dir), []byte(folder.Identity+"\n"+folder.Path))
+	r.folder, r.main, r.startID = folder, folder, folder.Identity
+	if folder.mode() == ModeWorktree {
+		place, end, ok := r.worktreePlace(folder)
+		if !ok {
+			return end, nil
+		}
+		r.folder = place
+	}
+	r.transcript.workIn(r.folder.Path, found.SignIn == SignInAPIKey)
+	err := writeFile(r.key.folder(s.cfg.Dir), []byte(r.folder.Identity+"\n"+r.folder.Path))
 	if err == nil {
-		err = r.saveRecord(func(rec *runRecord) { rec.Folder, rec.FolderID, rec.Label = folder.Path, folder.Identity, folder.Label })
+		err = r.saveRecord(func(rec *runRecord) {
+			rec.Folder, rec.FolderID, rec.Label, rec.Worktree = r.folder.Path, r.folder.Identity, r.folder.Label, r.wtPath
+		})
 	}
 	if err != nil {
 		return failed(ReasonStartFailed, "Quadit could not write down the run on "+r.setup.Name+": "+err.Error(), err.Error()), nil
@@ -258,13 +276,14 @@ func (r *run) work(ctx context.Context) (ending, *os.File) {
 			"the folder "+folder.Label+" is no longer the one added"), nil
 	}
 	// Something an earlier run left that could not be stopped keeps the
-	// folder closed, across restarts, until it is gone or cleared.
-	if st, closedNow, err := stuckOver(s.cfg.Dir, folder.Identity); closedNow || err != nil {
+	// folder (the worktree) closed, across restarts, until it is gone or
+	// cleared.
+	if st, closedNow, err := stuckOver(s.cfg.Dir, r.folder.Identity); closedNow || err != nil {
 		words := "The folder " + st.words()
 		if err != nil {
-			words = fmt.Sprintf("The folder %s stays closed: %v", folder.Label, err)
+			words = fmt.Sprintf("The folder %s stays closed: %v", r.folder.Label, err)
 		}
-		return failed(ReasonStartFailed, words+" ("+r.setup.Name+")", "the folder "+folder.Label+" is closed: something of an earlier run may still run in it"), nil
+		return failed(ReasonStartFailed, words+" ("+r.setup.Name+")", "the folder "+r.folder.Label+" is closed: something of an earlier run may still run in it"), nil
 	}
 	lock, end, ok := r.takeFolder(ctx)
 	if !ok {
@@ -274,6 +293,17 @@ func (r *run) work(ctx context.Context) (ending, *os.File) {
 	if err := r.saveRecord(func(rec *runRecord) { rec.Holding = true }); err != nil {
 		return failed(ReasonStartFailed, "Quadit could not write down the run on "+r.setup.Name+": "+err.Error(), err.Error()), lock
 	}
+	if r.wtPath != "" {
+		if end, ok := r.prepareWorktree(ctx); !ok {
+			return r.withTree(ctx, end), lock
+		}
+		id, err := FolderIdentity(r.folder.Path)
+		if err != nil {
+			return failed(ReasonStartFailed, fmt.Sprintf("The folder %s is not in the worktree of %s on %s.", r.folder.Label, c.Task.Key, r.setup.Name),
+				"the folder "+r.folder.Label+" is not in its worktree"), lock
+		}
+		r.startID = id
+	}
 	resume := ""
 	if c.Conversation.Resume && id.Valid(c.Conversation.NativeSession) {
 		resume = c.Conversation.NativeSession
@@ -282,7 +312,7 @@ func (r *run) work(ctx context.Context) (ending, *os.File) {
 		}
 	}
 	scan, cancel := r.scanCtx(ctx)
-	before := gitNow(scan, folder.Path, s.env)
+	before := gitNow(scan, r.folder.Path, s.env)
 	cancel()
 	end = r.attempts(ctx, resume)
 	if !end.lost && r.begun() {
@@ -293,7 +323,7 @@ func (r *run) work(ctx context.Context) (ending, *os.File) {
 			end.end.Files[i].Path = r.masked(end.end.Files[i].Path)
 		}
 	}
-	return end, lock
+	return r.withTree(ctx, end), lock
 }
 
 // scanCtx bounds a scan of the run's files to gitWithin in all, and ends
@@ -345,7 +375,8 @@ func (r *run) attempts(ctx context.Context, resume string) ending {
 		r.newSession(resume)
 		prompt, err := buildPrompt(promptFacts{Agent: c.Agent.Handle, AskedBy: c.AskedBy, Key: c.Task.Key, Run: c.Run.ID, Machine: r.setup.Name,
 			Folder: r.folder.Label, Program: r.prog.Title(), Items: c.Items, Instructions: c.Agent.Instructions, Resuming: resume != "",
-			ItemsLeft: c.ItemsLeft, Continues: c.ContinuesRun != "", Lost: resume == "" && (lostHere || c.Conversation.Generation > 0), Interrupted: c.Interrupted, Again: c.Run.Attempt > 1}, nonce())
+			ItemsLeft: c.ItemsLeft, Continues: c.ContinuesRun != "", Lost: resume == "" && (lostHere || c.Conversation.Generation > 0), Interrupted: c.Interrupted, Again: c.Run.Attempt > 1,
+			Worktree: r.promptPlace()}, nonce())
 		if err != nil {
 			return failed(ReasonStartFailed, err.Error(), err.Error())
 		}
@@ -523,7 +554,7 @@ func (r *run) lastWords(out outcome) string {
 
 // makeAccept makes the accept, of the session known; r.mu held.
 func (r *run) makeAccept() bool {
-	r.accept = &Accepted{ID: id.New(), ProgramSession: r.session, Fresh: r.fresh}
+	r.accept = &Accepted{ID: id.New(), ProgramSession: r.session, Fresh: r.fresh, Place: r.place()}
 	r.rec.Accepted, r.rec.Session = r.accept, r.session
 	return true
 }
