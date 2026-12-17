@@ -73,6 +73,7 @@ func TestAFixtureKeepsItsLinesTimes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer in.Close() // before the folder is removed: Windows removes no open file
 	_, _ = in.WriteString(`{"type":"system","subtype":"init","session_id":"01a27d9b-95d0-7363-9089-b2170aa722a4"}` + "\n" +
 		`{"type":"system","subtype":"hook_started"}` + "\n" +
 		`{"type":"stream_event","api_message_id":"msg_01AbCdEfGhIjKlMn","event":{"type":"message_start"}}` + "\n")
