@@ -230,6 +230,9 @@ func (x *c) maxChars() int {
 // defaultMaxChars is where a description is cut when the request does not say.
 const defaultMaxChars = 6000
 
+// sincePage is the most events a task's since= read gives at once.
+const sincePage = 500
+
 // handleShowTask returns one task with everything in it. since=N returns only what
 // happened in it after feed position N. raw=1 returns rows, for the web app.
 func (s *Server) handleShowTask(x *c) error {
@@ -240,11 +243,19 @@ func (s *Server) handleShowTask(x *c) error {
 	v := x.r.URL.Query()
 	x.narrowedAlready()
 	if since := x.intParam("since", -1); since >= 0 {
-		evs, err := x.readFeed(x.ctx(), store.EventFilter{After: int64(since), ScopeType: "task", ScopeID: t.ID, Viewer: x.member.UserID, Limit: 500})
+		// One more is read to know whether more remain; a page cut short
+		// answers the last position it gives, to read on from, so nothing
+		// past it is skipped.
+		evs, err := x.readFeed(x.ctx(), store.EventFilter{After: int64(since), ScopeType: "task", ScopeID: t.ID, Viewer: x.member.UserID, Limit: sincePage + 1})
 		if err != nil {
 			return err
 		}
-		return x.events(eventPage{events: evs, seq: t.ActivitySeq})
+		page := eventPage{events: evs, seq: t.ActivitySeq}
+		if len(evs) > sincePage {
+			page.events, page.more = evs[:sincePage], true
+			page.seq = page.events[sincePage-1].Seq
+		}
+		return x.events(page)
 	}
 	if truthyParam(v, "raw") {
 		rows, err := x.checkedTaskRows(x.ctx(), t, x.r.PathValue("ref"))

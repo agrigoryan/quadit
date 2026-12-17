@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
@@ -147,6 +149,63 @@ func TestATaskTimelineReadsBackFromItsNewest(t *testing.T) {
 			t.Fatalf("read back the task has %v, want %+v newest first", seqs, all.Events)
 		}
 		s.call(t, s.owner, "", "GET", w+"/events?task=SVA-1&before=0&after=0", nil, 400, nil)
+
+		// A last page as long as the limit offers no more; limit=0 is the usual page.
+		var exact, usual page
+		s.call(t, s.owner, "", "GET", w+"/events?task=SVA-1&before=0&limit=5", nil, 200, &exact)
+		s.call(t, s.owner, "", "GET", w+"/events?task=SVA-1&before=0&limit=0", nil, 200, &usual)
+		if len(exact.Events) != 5 || exact.More || len(usual.Events) != 5 || usual.More {
+			t.Fatalf("the whole timeline read back: %d events, more %v; with limit=0: %d, more %v", len(exact.Events), exact.More, len(usual.Events), usual.More)
+		}
+		// The text form says how to read on: back, from the oldest given.
+		text := s.call(t, s.owner, "", "GET", w+"/events?task=SVA-1&before=0&limit=2&format=text", nil, 200, nil)
+		if !strings.Contains(text, "ask again with before=") {
+			t.Fatalf("the text of a page read back says:\n%s", text)
+		}
+		// Refused before a cursor is moved.
+		s.call(t, s.owner, "", "GET", w+"/events?before=0&cursor=main&ack=3", nil, 400, nil)
+		var cursor struct{ Seq int64 }
+		s.call(t, s.owner, "", "GET", w+"/cursors/main", nil, 200, &cursor)
+		if cursor.Seq != 0 {
+			t.Fatalf("a refused read back moved the cursor to %d", cursor.Seq)
+		}
+	})
+}
+
+// TestAReadBackChecksAccessAfterItsRead: a member whose access changes
+// while their read back is under way is answered 409, as a read forward.
+func TestAReadBackChecksAccessAfterItsRead(t *testing.T) {
+	// Not in parallel: it holds a read of the events, which the background work must not take first.
+	testdb.Each(t, func(t *testing.T, plain store.Store) {
+		st := newFaultyStore(plain)
+		s := newSite(t, st)
+		bea, beaID := s.invitedPerson(t)
+		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		s.change(t, s.owner, "", "project.create", M{"key": "OPS", "name": "Operations"})
+		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Boss"})
+		eventually(t, "the events so far to be dispatched", func() bool {
+			var ws core.Workspace
+			return plain.Get(t.Context(), &ws, store.Eq("slug", "games")) == nil && ws.DispatchedSeq == ws.Seq
+		})
+		release := make(chan struct{})
+		held := st.faults.arm(fault{op: "list", table: "events", times: 1, hold: release})
+		answered := make(chan int, 1)
+		go func() {
+			req, _ := http.NewRequest(http.MethodGet, s.url+"/api/v1/w/games/events?task=SVA-1&before=0", nil)
+			resp, err := bea.Do(req)
+			if err != nil {
+				answered <- 0
+				return
+			}
+			resp.Body.Close()
+			answered <- resp.StatusCode
+		}()
+		eventually(t, "the read back to be under way", func() bool { return held() == 1 })
+		s.change(t, s.owner, "", "member.update", M{"id": beaID, "scope": M{"projects": []string{"OPS"}}})
+		close(release)
+		if code := <-answered; code != http.StatusConflict {
+			t.Fatalf("the read back was answered %d, want 409", code)
+		}
 	})
 }
 
@@ -192,6 +251,39 @@ func TestATaskMovedOutOfReachIsGoneFromItsOldProjectsFeed(t *testing.T) {
 		s.call(t, s.owner, "", "GET", fmt.Sprintf("%s/events?after=%d&types=task.updated,task.moved_out", w, at.Seq), nil, 200, &both)
 		if len(both.Events) != 2 || both.Events[0].Type != "task.updated" || both.Events[1].Type != "task.moved_out" {
 			t.Fatalf("a reader of both is told %+v, want the move, then that it is gone from the old project", both.Events)
+		}
+	})
+}
+
+// TestATaskReadSinceAPositionSaysWhereAPageCutShortEnds: since= gives at
+// most 500 events; a page cut short says there is more and answers its
+// last position, from which the rest is read.
+func TestATaskReadSinceAPositionSaysWhereAPageCutShortEnds(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Boss"})
+		for batch := range 6 {
+			var changes []M
+			for i := range 100 {
+				changes = append(changes, M{"id": id.New(), "type": "task.update", "args": M{"id": "SVA-1", "title": fmt.Sprintf("Boss %d", batch*100+i)}})
+			}
+			s.call(t, s.owner, "", "POST", w+"/changes", M{"changes": changes}, 200, nil)
+		}
+		type page struct {
+			Events []struct{ Seq int64 } `json:"events"`
+			Seq    int64                 `json:"seq"`
+			More   bool                  `json:"more"`
+		}
+		var first, rest page
+		s.call(t, s.owner, "", "GET", w+"/tasks/SVA-1?since=0", nil, 200, &first)
+		if len(first.Events) != 500 || !first.More || first.Seq != first.Events[499].Seq {
+			t.Fatalf("the first page: %d events, more %v, seq %d", len(first.Events), first.More, first.Seq)
+		}
+		s.call(t, s.owner, "", "GET", fmt.Sprintf("%s/tasks/SVA-1?since=%d", w, first.Seq), nil, 200, &rest)
+		if len(rest.Events) != 101 || rest.More || rest.Events[0].Seq <= first.Seq {
+			t.Fatalf("the rest: %d events, more %v", len(rest.Events), rest.More)
 		}
 	})
 }
