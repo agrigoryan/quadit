@@ -369,18 +369,15 @@ test("a run's words show as they are said, its thinking as it thinks, and its pl
   await expect(block.getByText("Writing…")).toHaveCount(0);
   await expect(block.getByText(/^The boss now has/)).toHaveCount(1);
 
-  // Ended: the plan stays as it ended, and the line names no entry.
-  await run.items([
-    {
-      ordinal: 2,
-      kind: "plan",
-      state: "ok",
-      title: "3 of 3 done",
-      body: "[x] Read the boss\n[x] Tune it\n[x] Test it",
-    },
-  ]);
-  await run.end("done", { final: "The boss now has **two phases**, and the second is faster." });
+  // Ended with an entry still in progress and words still being said: the plan stays as it ended,
+  // the line names no entry, and nothing is still being written.
+  await run.items([{ ordinal: 4, kind: "text", state: "running", body: "One more thing: the arena" }]);
+  await expect(block.getByText("Writing…")).toBeVisible();
+  await run.end("done", { final: "The boss is ready." });
   await expect(block.getByText("Done", { exact: true })).toBeVisible();
   await expect(block.getByText(/^Now:/)).toHaveCount(0);
-  await expect(plan.getByText("3 of 3 done", { exact: true }).first()).toBeVisible();
+  await expect(block.getByText("Writing…")).toHaveCount(0);
+  await expect(block.getByText(/^One more thing: the arena/)).toBeVisible();
+  await expect(plan.getByText("2 of 3 done", { exact: true }).first()).toBeVisible();
+  await expect(plan.getByRole("listitem").filter({ hasText: "Test it" })).toHaveText("In progress: Test it");
 });

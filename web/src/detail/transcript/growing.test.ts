@@ -96,6 +96,11 @@ describe("what is not sure is left as it is", () => {
     // A fence's line of digits, and an indented code line, as they are.
     expect(settleTail("```\n12345")).toBe("```\n12345");
     expect(settleTail("Run:\n\n    ls *.ts")).toBe("Run:\n\n    ls *.ts");
+    // Digits wait only where they may be an item's number.
+    expect(settleTail("Pi is\n3.14")).toBe("Pi is\n3.14");
+    expect(settleTail("The year\n2026 and")).toBe("The year\n2026 and");
+    expect(settleTail("Steps:\n12")).toBe("Steps:\n");
+    expect(settleTail("Steps:\n- 3)")).toBe("Steps:\n");
     // Past an escape a mark is a letter: left alone.
     expect(settleTail("a \\*b *c")).toBe("a \\*b *c");
   });

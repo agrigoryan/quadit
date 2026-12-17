@@ -99,8 +99,8 @@ function withoutBlankEnd(block: string): string {
 const SETTLE_MOST = 4000;
 /** How far back from the end the tidying looks for a link whose address is coming. */
 const LINK_MOST = 2000;
-/** A partial last line made only of marks, with no word yet. */
-const ONLY_MARKS = /^[\s\-*+=_#>|~`.)[\]\d]*$/;
+/** A partial last line made only of marks, with no word yet; or digits that may yet be a numbered item's (`12` before `12.`). */
+const ONLY_MARKS = /^[\s\-*+=_#>|~`.)[\]]*$|^[\s>*+-]*\d{1,9}[.)]?\s*$/;
 
 /** The block being written, as it is drawn: see the file's comment. */
 export function settleTail(tail: string): string {
