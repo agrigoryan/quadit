@@ -106,6 +106,15 @@ func (r *run) prepareWorktree(ctx context.Context) (ending, bool) {
 	r.mu.Lock()
 	r.wt = &rec
 	r.mu.Unlock()
+	if r.main.Sub != "" {
+		// The folder's subfolder not in the commit the worktree was made
+		// from (ignored, or not committed on its base): no folder to start in.
+		if _, err := os.Lstat(filepath.Join(rec.Path, filepath.FromSlash(r.main.Sub))); isGone(err) {
+			return failed(ReasonStartFailed, fmt.Sprintf("The folder %s is not in the worktree of %s, made from %s at %s (git ignores it, or it is not committed on %s), so the agent did not start on %s: commit it to %s, or quadit runner add %s FOLDER --mode in_place works in the folder itself.",
+				r.main.Label, c.Task.Key, rec.Base, shortCommit(rec.BaseCommit), rec.Base, r.setup.Name, rec.Base, c.Task.ProjectKey),
+				fmt.Sprintf("the folder %s is not in its worktree, made from %s at %s", r.main.Label, rec.Base, shortCommit(rec.BaseCommit))), false
+		}
+	}
 	if !made && readSetupState(rec.Path).State == setupDone {
 		return ending{}, true
 	}

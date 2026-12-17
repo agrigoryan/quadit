@@ -807,3 +807,49 @@ func TestAProjectKeyThatIsAWindowsDeviceIsKnown(t *testing.T) {
 		}
 	}
 }
+
+// A subfolder not in the commit a worktree is made from (git ignores it,
+// or the base no longer has it) fails the run at once, naming the folder
+// and the base: no program starts anywhere else, and none waits.
+func TestASubfolderNotInTheBasesCommitFailsTheRunAtOnce(t *testing.T) {
+	t.Parallel()
+	w, repo := worktreeWorld(t, false)
+	write(t, filepath.Join(repo, "node_modules", "game", "a.txt"), "ignored\n")
+	sub := func(s string) {
+		setup, err := ReadSetup(w.dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, f := range setup.Folders {
+			if f.Project == "SVA" {
+				setup.Folders[i].Sub = s
+			}
+		}
+		if err := WriteSetup(w.dir, setup); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sub("node_modules/game")
+	w.play(fresh(), fresh())
+	w.serve()
+	began := time.Now()
+	run := w.srv.request(w.claim("SVA-1"))
+	if end := w.srv.waitEnd(t, run); end.Reason != ReasonStartFailed || !strings.Contains(end.Final, "is not in the worktree of SVA-1, made from main at") ||
+		!strings.Contains(end.Final, "commit it to main") || time.Since(began) > 20*time.Second {
+		t.Fatalf("the end: %+v", end)
+	}
+	// Committed when it was added, gone from the base since.
+	write(t, filepath.Join(repo, "web", "index.html"), "<p>hi</p>\n")
+	gitT(t, repo, "add", "-A")
+	gitT(t, repo, "commit", "-q", "-m", "web")
+	gitT(t, repo, "rm", "-q", "-r", "web")
+	gitT(t, repo, "commit", "-q", "-m", "no web")
+	sub("web")
+	run = w.srv.request(w.claim("SVA-2"))
+	if end := w.srv.waitEnd(t, run); end.Reason != ReasonStartFailed || !strings.Contains(end.Final, "is not in the worktree of SVA-2, made from main at") {
+		t.Fatalf("the end: %+v", end)
+	}
+	if n := len(w.starts()); n != 0 {
+		t.Fatalf("%d programs started", n)
+	}
+}
