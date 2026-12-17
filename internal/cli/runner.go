@@ -73,6 +73,8 @@ const runnerUsage = `usage: quadit runner [--computer ID] COMMAND
                           then pushes BRANCH to origin (--push never: you push). Added again at
                           the same path, a flag left out keeps what the folder has (--base= is
                           origin's default again)
+  merge KEY [--ask]       inside a chat's run in the main checkout only: merge the task's work into
+                          the base and push it as the folder says, or (--ask) ask the person first
   remove PROJECT          no folder for that project any more
   worktrees               the tasks' worktrees on this computer: branch, state and size
   worktree remove TASK [--discard]
@@ -523,7 +525,22 @@ func (rc *runnerCommand) addWith(rules folderRules, a adding) error {
 		return err
 	}
 	told := agentrunner.LocalFolder{Label: label, Mode: place.mode, Base: a.base, Merge: a.merge, Push: a.push}
+	// The project's folder changed in place is written here first: what a
+	// run here does is what this computer holds, whatever the server was
+	// told (C8b).
+	changed := false
+	if i := sameFolder(s, project, canon); i >= 0 && s.Folders[i].Identity == identity {
+		f := &s.Folders[i]
+		f.Label, f.Mode, f.Base, f.Repo, f.Sub, f.Merge, f.Push = label, place.mode, a.base, place.repo.Root, place.repo.Sub, a.merge, a.push
+		if err := agentrunner.WriteSetup(rc.dir, s); err != nil {
+			return err
+		}
+		changed = true
+	}
 	f, err := rc.computer(s).SetFolder(rc.ctx, project, told.Spec())
+	if err != nil && changed {
+		return fmt.Errorf("the folder of %s is changed on this computer, but the server could not be told (%w): quadit runner serve tells it", project, err)
+	}
 	if err != nil {
 		return fmt.Errorf("cannot set the folder of %s: %w", project, err)
 	}
@@ -564,6 +581,14 @@ func (rc *runnerCommand) addWith(rules folderRules, a adding) error {
 	return nil
 }
 
+// sameFolder is the index of the project's folder at path in the setup,
+// -1 when it has none there.
+func sameFolder(s agentrunner.Setup, project, path string) int {
+	return slices.IndexFunc(s.Folders, func(f agentrunner.LocalFolder) bool {
+		return (strings.EqualFold(f.Project, project) || f.ProjectID == project) && samePath(f.Path, path)
+	})
+}
+
 // keptSettings are what an add kept of the folder it changes, as it was:
 // what was not asked again.
 type keptSettings struct {
@@ -581,9 +606,7 @@ func (rc *runnerCommand) keeping(a adding, canon string) (adding, keptSettings) 
 	if err != nil {
 		return a, k
 	}
-	i := slices.IndexFunc(s.Folders, func(f agentrunner.LocalFolder) bool {
-		return (strings.EqualFold(f.Project, a.project) || f.ProjectID == a.project) && samePath(f.Path, canon)
-	})
+	i := sameFolder(s, a.project, canon)
 	if i < 0 {
 		return a, k
 	}

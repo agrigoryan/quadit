@@ -169,6 +169,20 @@ func TestAFolderAddedAgainKeepsWhatIsNotAsked(t *testing.T) {
 	if !strings.Contains(said.String(), "made from dev; a chat's agent merges a task's branch into the base in your checkout once you approve it and never pushes (--merge, --push change it); pushing kept as it was: never pushes; the base dev kept as it was (--base= for origin's default)") {
 		t.Fatalf("add said: %s", said.String())
 	}
+	// B3: a change is written here before the server is told, so what a
+	// run here does never waits on the server; told later when it fails.
+	var whenTold agentrunner.LocalFolder
+	srv.set(func(s *computerServer) { s.onFolder = func() { whenTold = kept() } })
+	add("sva " + game + " --push after_merge")
+	if whenTold.Push != "after_merge" {
+		t.Fatalf("the folder here when the server was told: %+v", whenTold)
+	}
+	srv.set(func(s *computerServer) { s.onFolder = nil; s.removed = true })
+	a, _ := addArgs([]string{"sva", game, "--push", "never"})
+	if err := rc.addWith(rules, a); err == nil || !strings.Contains(err.Error(), "is changed on this computer, but the server could not be told") || kept().Push != "never" {
+		t.Fatalf("the server down: %v, %+v", err, kept())
+	}
+	srv.set(func(s *computerServer) { s.removed = false })
 	// Nothing asked: all kept, and said so.
 	if b := add("sva " + game); b["base"] != "dev" || b["merge"] != "ask" || b["push"] != "never" ||
 		!strings.Contains(said.String(), "; merging and pushing kept as they were: asks first, never pushes; the base dev kept") {
