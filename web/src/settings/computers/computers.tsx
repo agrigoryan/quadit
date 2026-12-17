@@ -7,7 +7,7 @@ import { useMe, useMember } from "@/data/selectors";
 import { useSettingsBase } from "@/settings/base";
 import { useChangeComputer, useComputers, useRemoveComputer } from "@/settings/computers/data";
 import { ThisComputerCard } from "@/settings/computers/this-computer";
-import { useThisComputerId } from "@/settings/computers/this-computer-data";
+import { inDesktopApp, useThisComputerId } from "@/settings/computers/this-computer-data";
 import type { Computer } from "@/types/runners";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
@@ -178,7 +178,9 @@ export function ComputersPage() {
       <LoadGate of={list}>
         {(computers) =>
           computers.length === 0 ? (
-            <EmptyRow>{t(can.write ? "computers.empty" : "computers.emptyReadOnly")}</EmptyRow>
+            <EmptyRow>
+              {t(!can.write ? "computers.emptyReadOnly" : inDesktopApp() ? "computers.emptyInApp" : "computers.empty")}
+            </EmptyRow>
           ) : (
             <Rows>
               {computers.map((c) => (

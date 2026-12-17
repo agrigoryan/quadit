@@ -17,6 +17,7 @@ export const agentsStrings = {
   "agents.computers.none":
     "No computer in this workspace runs agents yet. On yours, run quadit runner add PROJECT FOLDER, then quadit runner serve.",
   "agents.computers.noneReadOnly": "No computer in this workspace runs agents yet.",
+  "agents.computers.noneInApp": "No computer in this workspace runs agents yet.",
   "agents.computers.offline": "Offline, last seen",
   "agents.computers.signedIn": "{program} signed in",
   "agents.computers.notSignedIn": "{program} not signed in",
@@ -140,9 +141,11 @@ export const agentsStrings = {
     "Nothing asks {agent} for it any more, or the person it is for may no longer give it work here. It ends without starting.",
   "agents.waits.no_computer.mine":
     "You have no computer set up to run agents. On yours, run quadit runner add {project} FOLDER, then quadit runner serve.",
+  "agents.waits.no_computer.mineInApp": "You have no computer set up to run agents.",
   "agents.waits.no_computer": "{person} has no computer set up to run agents.",
   "agents.waits.no_folder.mine":
     "None of your computers has a folder for this project. On one of them, run quadit runner add {project} FOLDER.",
+  "agents.waits.no_folder.mineInApp": "None of your computers has a folder for this project.",
   "agents.waits.no_folder": "None of {person}'s computers has a folder for this project.",
   "agents.waits.offline": "{computer} is offline.",
   "agents.waits.offlineSeen": "{computer} is offline, last seen {time}.",

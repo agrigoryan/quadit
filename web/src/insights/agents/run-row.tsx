@@ -98,6 +98,7 @@ function Waits({ run, waits, agent, now }: { run: Run; waits: WaitsFor; agent: M
       agent: agent ? `@${agent.handle}` : t("common.agent"),
       program: programName(agent?.program),
       project: project?.key ?? "",
+      inApp: inDesktopApp(),
     },
     now,
   );

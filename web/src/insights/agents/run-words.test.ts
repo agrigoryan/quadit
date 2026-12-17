@@ -41,5 +41,9 @@ describe("the words for every run the server can send", () => {
   it.each(["", ...waitsReasons] as const)("says why a queued run waits for %s", (reason) => {
     expect(waitsWords({ reason, computer: "Studio" }, about, 0)).toBeTruthy();
     expect(waitsWords({ reason, computer: "Studio" }, { ...about, person: "Bea" }, 0)).toBeTruthy();
+    // Inside the desktop app, which sets this computer up itself, no command to run.
+    expect(waitsWords({ reason, computer: "Studio" }, { ...about, person: null, inApp: true }, 0)).not.toMatch(
+      /quadit runner/,
+    );
   });
 });

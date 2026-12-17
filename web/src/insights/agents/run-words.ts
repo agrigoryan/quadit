@@ -37,6 +37,8 @@ export interface RunAbout {
   program: string;
   /** Its task's project, by its key. */
   project: string;
+  /** Read inside the desktop app, which sets this computer up itself: no command is told then. */
+  inApp?: boolean;
 }
 
 /** A computer that is offline, and when it was last seen when it ever was: "Studio (last seen 2h)". */
@@ -55,7 +57,7 @@ export function waitsWords(waits: WaitsFor, about: RunAbout, now: number): strin
     case "no_computer":
     case "no_folder":
       return person === null
-        ? t(`agents.waits.${waits.reason}.mine`, { project })
+        ? t(`agents.waits.${waits.reason}.${about.inApp ? "mineInApp" : "mine"}`, { project })
         : t(`agents.waits.${waits.reason}`, { person });
     case "offline": {
       const offline: readonly ComputerSeen[] = waits.offline?.length ? waits.offline : [{ name: computer }];

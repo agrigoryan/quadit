@@ -66,6 +66,7 @@ function show(
     online = true,
     owner = "u1",
     admin = false,
+    computers = true,
     readOnly = false,
     kept = false,
     answer,
@@ -74,6 +75,8 @@ function show(
     online?: boolean;
     owner?: string;
     admin?: boolean;
+    /** Whether the workspace has a computer at all. */
+    computers?: boolean;
     readOnly?: boolean;
     kept?: boolean;
     answer?: (r: ComputerRequest) => ComputerAnswer | Promise<ComputerAnswer> | undefined;
@@ -111,7 +114,9 @@ function show(
       },
     });
   const server = fakeServer();
-  server.get("/api/v1/w/acme/runners", { runners: [{ ...studio, paused, online, owner_id: owner }] });
+  server.get("/api/v1/w/acme/runners", {
+    runners: computers ? [{ ...studio, paused, online, owner_id: owner }] : [],
+  });
   render(
     <MemoryRouter>
       <TooltipProvider>
@@ -139,6 +144,14 @@ describe("Agents on this computer", () => {
     show(null);
     expect(await screen.findByText("Studio")).toBeTruthy();
     expect(screen.queryByText("Agents on this computer")).toBeNull();
+  });
+
+  it("an empty list, inside the app, tells no command to run: this computer is set up above", async () => {
+    show({ for: "none", name: "Studio" }, { computers: false });
+    expect(
+      await screen.findByText("No computer in this workspace runs agents yet. Set this one up above."),
+    ).toBeTruthy();
+    expect(screen.queryByText(/quadit runner/)).toBeNull();
   });
 
   it("not set up: says what it does, and Set up makes the computer and hands the app its token", async () => {

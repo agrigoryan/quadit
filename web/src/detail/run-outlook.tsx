@@ -5,6 +5,7 @@
 // in the run it has open here, waits and why, or starts nothing and why (it
 // may not see the project, the task is closed, it has no program).
 
+import { inDesktopApp } from "@/settings/computers/this-computer-data";
 import { Bot } from "lucide-react";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
@@ -92,7 +93,7 @@ export function outlookWords(outlook: Outlook, agent: Member, project: string, n
     default: {
       const why = waitsWords(
         { ...outlook, reason: outlook.outlook },
-        { person: null, agent: name, program: programName(agent.program), project },
+        { person: null, agent: name, program: programName(agent.program), project, inApp: inDesktopApp() },
         now,
       );
       return why && `${t("comment.outlook.waits", { agent: name })} ${why}`;

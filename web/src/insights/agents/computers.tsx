@@ -111,7 +111,13 @@ function NoComputer() {
   const mayWrite = useCan().write;
   return (
     <>
-      {t(mayWrite ? "agents.computers.none" : "agents.computers.noneReadOnly")}{" "}
+      {t(
+        !mayWrite
+          ? "agents.computers.noneReadOnly"
+          : inDesktopApp()
+            ? "agents.computers.noneInApp"
+            : "agents.computers.none",
+      )}{" "}
       <Link to={`${settings}/computers`} className="text-accent-text underline-offset-2 hover:underline">
         {t(mayWrite && inDesktopApp() ? "agents.computers.setUpHere" : "agents.computers.settings")}
       </Link>

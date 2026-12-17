@@ -8,6 +8,7 @@ export const computerStrings = {
   "computers.empty":
     "No computer in this workspace runs agents yet. On yours, run quadit runner add PROJECT FOLDER, then quadit runner serve.",
   "computers.emptyReadOnly": "No computer in this workspace runs agents yet.",
+  "computers.emptyInApp": "No computer in this workspace runs agents yet. Set this one up above.",
   "computers.online": "Online",
   "computers.lastSeen": "Last seen",
   "computers.paused": "Paused",
