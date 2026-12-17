@@ -74,7 +74,7 @@ const setupFile = "runner.json"
 // fs.ErrNotExist when this computer was never set up.
 func ReadSetup(dir string) (Setup, error) {
 	var s Setup
-	raw, err := os.ReadFile(filepath.Join(dir, setupFile))
+	raw, err := readFile(filepath.Join(dir, setupFile))
 	if err != nil {
 		return s, err
 	}
@@ -474,11 +474,40 @@ func writeFile(path string, data []byte) error {
 }
 
 func readJSONFile(path string, v any) error {
-	raw, err := os.ReadFile(path)
+	raw, err := readFile(path)
 	if err != nil {
 		return err
 	}
 	return json.Unmarshal(raw, v)
+}
+
+// readFile reads a file the runner writes. Windows refuses to open a file
+// while another holds it in a way that shuts others out (a sharing
+// violation): the serving runner's rename over the file, or another read
+// in a program that shares no writes; that is over in moments, so the read
+// is tried again for a while (busyFor) before the error is given.
+func readFile(path string) ([]byte, error) {
+	return readTrying(path, os.ReadFile, fileBusy)
+}
+
+// busyFor is how long a read is tried again while the file is busy, and
+// busyPause the pause between tries.
+const (
+	busyFor   = 200 * time.Millisecond
+	busyPause = 20 * time.Millisecond
+)
+
+// readTrying reads path with read, again while busy says the error is the
+// file being busy, until busyFor is over.
+func readTrying(path string, read func(string) ([]byte, error), busy func(error) bool) ([]byte, error) {
+	until := time.Now().Add(busyFor)
+	for {
+		raw, err := read(path)
+		if err == nil || !busy(err) || time.Now().After(until) {
+			return raw, err
+		}
+		time.Sleep(busyPause)
+	}
 }
 
 // keptLogs is how many runs' logs are kept.

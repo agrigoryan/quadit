@@ -73,7 +73,7 @@ func readRecord(dir string, k runKey) (runRecord, error) {
 	err := readJSONFile(k.record(dir), &rec)
 	if err != nil {
 		rec = runRecord{}
-		if raw, ferr := os.ReadFile(k.folder(dir)); ferr == nil {
+		if raw, ferr := readFile(k.folder(dir)); ferr == nil {
 			rec.FolderID, rec.Folder, _ = strings.Cut(string(raw), "\n")
 		}
 	}
