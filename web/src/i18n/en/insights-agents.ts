@@ -189,7 +189,6 @@ export const agentsStrings = {
   "agents.run.reason.not_signed_in": "{program} is not signed in on {computer}.",
   "agents.run.todo.not_signed_in": "Sign in to {program} there, and it goes on by itself.",
 
-  "taskwork.runs": "Agent runs",
   "taskwork.code": "Code",
   "taskwork.kind.branch": "Branch",
   "taskwork.kind.commit": "Commit",

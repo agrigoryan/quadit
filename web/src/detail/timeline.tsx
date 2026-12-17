@@ -1,19 +1,33 @@
-// What happened in the task, oldest first: changes as short lines, comments
-// as cards, and the comment box at the end.
+// The conversation on a task, oldest first: changes as short lines,
+// comments as messages, agents' runs as blocks and questions as cards at the
+// place each was asked, and the comment box at the end. While the reader is
+// at the bottom it follows new activity; scrolled up, a pill says there is
+// some. Runs' states and new messages are told to screen readers.
 
-import { memo, useMemo } from "react";
+import { memo, useMemo, useRef } from "react";
+import { ArrowDown } from "lucide-react";
 import { useCan } from "@/data/access";
+import { useNow } from "@/data/live";
 import { cx } from "@/lib/cx";
 import { joinPhrases, t } from "@/lib/i18n";
-import { useAttachmentsBySubject, useLookup, useMember } from "@/data/selectors";
-import { useTaskEvents } from "@/data/task-detail";
-import type { Task } from "@/types/core";
+import { useAttachmentsBySubject, useLookup, useMember, useOpenDecisions, useRows } from "@/data/selectors";
+import { useRunWaits, useTaskEvents } from "@/data/task-detail";
+import type { Decision, Task } from "@/types/core";
+import { isOpenRun, type Run } from "@/types/runs";
+import { transcriptRun } from "@/types/transcript";
 import { CommentCard, When } from "@/detail/comment-card";
 import { Composer } from "@/detail/composer";
 import { nameOf } from "@/detail/data";
 import { Section } from "@/detail/section";
+import { useTimelineAnnouncement } from "@/detail/timeline-announce";
 import { buildTimeline, commentHistory, type LineItem } from "@/detail/timeline-model";
 import { useStoredRows } from "@/detail/timeline-known";
+import { useFollowBottom } from "@/detail/transcript/follow";
+import { RunBlock } from "@/detail/transcript/run-block";
+import { ShowsMenu } from "@/detail/transcript/shows-menu";
+import { useAnswerKey } from "@/decisions/answer-key";
+import { useTaskDecisions } from "@/decisions/data";
+import { DecisionBlock } from "@/decisions/decision-block";
 import { Avatar } from "@/ui/avatar";
 import { Loading } from "@/ui/spinner";
 
@@ -47,6 +61,29 @@ export const Line = memo(function Line({ actorId, at, text, note, quiet }: LineP
 
 const lineText = (item: LineItem) => joinPhrases(item.phrases);
 
+/**
+ * The question each run waits on, by run id: a run waits for an answer
+ * (never stored: it is read from the task's questions) when it is its
+ * agent's newest on the task, it is done, and that agent has asked a
+ * question on the task that is still open; the newest such question.
+ */
+function awaited(runs: Run[], open: Decision[] | undefined): Map<string, Decision> {
+  const out = new Map<string, Decision>();
+  const newest = new Map<string, Run>();
+  for (const run of runs) {
+    const have = newest.get(run.agent_id);
+    if (!have || run.requested_at > have.requested_at) newest.set(run.agent_id, run);
+  }
+  for (const run of newest.values()) {
+    if (run.state !== "done") continue;
+    const question = open
+      ?.filter((d) => d.created_by === run.agent_id)
+      .reduce<Decision | undefined>((last, d) => (last && last.created_at > d.created_at ? last : d), undefined);
+    if (question) out.set(run.id, question);
+  }
+  return out;
+}
+
 interface Props {
   task: Task;
   /** The task's contents have not arrived yet. */
@@ -63,49 +100,110 @@ export function Timeline({ task, loading, waiting }: Props) {
   const comments = useLookup("comments");
   const stored = useStoredRows();
   const files = useAttachmentsBySubject("comment");
-  const items = useMemo(() => buildTimeline(task.id, events, comments, stored), [task.id, events, comments, stored]);
+  const allRuns = useRows("runs");
+  const runs = useMemo(() => allRuns.filter((run) => run.task_id === task.id), [allRuns, task.id]);
+  const decisions = useTaskDecisions(task.id);
+  const items = useMemo(
+    () => buildTimeline(task.id, { events, comments, stored, runs, decisions }),
+    [task.id, events, comments, stored, runs, decisions],
+  );
   const can = useCan();
   const history = useMemo(() => commentHistory(events), [events]);
   const on = useMemo(() => ({ task }), [task]);
   const readOnly = !can.editTask(task);
+  // The clock only has to run while a run is open.
+  const now = useNow(runs.some(isOpenRun) ? 15_000 : 600_000);
+  const waits = useRunWaits(
+    task.id,
+    runs.some((run) => run.state === "requested"),
+  );
+  const open = useOpenDecisions()[task.id];
+  const asked = useMemo(() => awaited(runs, open), [runs, open]);
+  const answers = useAnswerKey(task.id, decisions);
+  const list = useRef<HTMLOListElement>(null);
+  const follow = useFollowBottom(list, items.length);
+  const said = useTimelineAnnouncement(items);
 
   return (
-    <Section title={t("timeline.title")} className="pb-6">
+    <Section title={t("timeline.title")} action={<ShowsMenu />} className="pb-6">
       {loading && !waiting && items.length === 0 ? (
         <Loading />
       ) : (
-        <ol className="mt-1 flex flex-col gap-2.5">
-          {items.map((item) =>
-            item.kind === "line" ? (
-              <Line
-                key={item.id}
-                actorId={item.actorId}
-                at={item.at}
-                text={lineText(item)}
-                note={item.note}
-                quiet={item.quiet}
-              />
-            ) : (
-              <li key={item.id}>
-                <CommentCard
-                  on={on}
-                  readOnly={readOnly}
-                  comment={item.comment}
-                  replies={item.replies}
-                  files={files}
-                  history={history}
-                />
-              </li>
-            ),
-          )}
+        <ol ref={list} className="mt-1 flex flex-col gap-2.5">
+          {items.map((item) => {
+            switch (item.kind) {
+              case "line":
+                return (
+                  <Line
+                    key={item.id}
+                    actorId={item.actorId}
+                    at={item.at}
+                    text={lineText(item)}
+                    note={item.note}
+                    quiet={item.quiet}
+                  />
+                );
+              case "comment":
+                return (
+                  <li key={item.id}>
+                    <CommentCard
+                      on={on}
+                      readOnly={readOnly}
+                      comment={item.comment}
+                      replies={item.replies}
+                      files={files}
+                      history={history}
+                    />
+                  </li>
+                );
+              case "run":
+                return (
+                  <li key={item.id} data-run={item.run.id}>
+                    <RunBlock
+                      run={transcriptRun(item.run)}
+                      reply={item.reply}
+                      newSession={item.newSession}
+                      question={asked.get(item.run.id)}
+                      waits={waits[item.run.id]}
+                      now={now}
+                      on={on}
+                      readOnly={readOnly}
+                      files={files}
+                      history={history}
+                    />
+                  </li>
+                );
+              case "question":
+                return (
+                  <li key={item.id} className="py-1">
+                    <DecisionBlock decision={item.decision} answerKey={item.decision.id === answers} />
+                  </li>
+                );
+            }
+          })}
         </ol>
       )}
       {waiting && (
         <output className="mt-3 block px-3 text-center text-sm text-ink-2">{t("timeline.noConnection")}</output>
       )}
+      <p className="sr-only" aria-live="polite">
+        {said}
+      </p>
       {!readOnly && (
         <div className="mt-3">
           <Composer task={task} />
+        </div>
+      )}
+      {follow.behind && (
+        <div className="pointer-events-none sticky bottom-3 z-10 flex h-0 justify-center">
+          <button
+            type="button"
+            onClick={follow.toBottom}
+            className="pointer-events-auto flex h-7 -translate-y-full items-center gap-1.5 rounded-full bg-accent px-3 text-xs font-medium text-accent-ink shadow-pop hover:bg-accent-hover max-md:h-9"
+          >
+            <ArrowDown className="size-3.5" aria-hidden />
+            {t("transcript.newActivity")}
+          </button>
         </div>
       )}
     </Section>

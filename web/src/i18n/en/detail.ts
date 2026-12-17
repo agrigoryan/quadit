@@ -193,8 +193,7 @@ export const detail = {
   "comment.delete": "Delete comment",
   "comment.placeholder": "Leave a comment… @ mentions someone",
   "comment.fromRun": "Run's reply",
-  "comment.fromRunHint": "What {program} said last when {agent}'s run ended. Shows the run.",
-  "comment.fromRunHintNoProgram": "What {agent} said last when its run ended.",
+  "comment.fromRunHint": "What {agent} said last when its run ended.",
   "comment.label": "New comment",
   // What sending a comment that addresses an agent would do (detail/run-outlook.tsx).
   "comment.outlook.starts": "{agent} can start on {computer} when you send this.",

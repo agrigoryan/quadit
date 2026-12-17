@@ -13,7 +13,8 @@ import { clearOutbox } from "@/data/mutate";
 import { clearStore, loadBootstrap } from "@/data/store";
 import { standingOf } from "@/decisions/data";
 import { noteSaidBefore } from "@/decisions/decision-meta";
-import { DecisionSection } from "@/decisions/decision-section";
+import { useTaskDecisions } from "@/decisions/data";
+import { DecisionBlock } from "@/decisions/decision-block";
 import { WithQuery } from "@/test/query";
 import type { Decision, Member, Task, User, Workspace } from "@/types/core";
 import { TooltipProvider } from "@/ui/tooltip";
@@ -45,6 +46,12 @@ const question = (fields: Partial<Decision> = {}): Decision =>
     ...fields,
   }) as Decision;
 
+/** The question's card as the task's timeline draws it, from the store. */
+function Question() {
+  const [decision] = useTaskDecisions("t1");
+  return decision ? <DecisionBlock decision={decision} /> : null;
+}
+
 function show(me: Member, decision: Decision) {
   cleanup();
   clearStore();
@@ -61,7 +68,7 @@ function show(me: Member, decision: Decision) {
   render(
     <MemoryRouter>
       <TooltipProvider>
-        <DecisionSection taskId="t1" />
+        <Question />
       </TooltipProvider>
     </MemoryRouter>,
     { wrapper: WithQuery },

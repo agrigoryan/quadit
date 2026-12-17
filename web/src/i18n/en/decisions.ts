@@ -1,8 +1,6 @@
 // Decisions: the question, its options, picking, and the compare view.
 
 export const decisions = {
-  "decision.section": "Decisions",
-  "decision.openCount": "{n} open | {n} open",
   "decision.ask": "Ask a question",
   "decision.noneAsked": "No open question here waits on your answer",
 

@@ -1,0 +1,163 @@
+// What a run's transcript reads as (detail/transcript/stretches.ts): words
+// on their own, the work between two of them folded into one stretch with
+// its count in words, subagents with their own entries, what failed and
+// what runs standing outside the fold, and the person's setting deciding how
+// much shows.
+
+import { describe, expect, it } from "vitest";
+import type { TranscriptItem } from "@/types/transcript";
+import { countWords, type Entry, entriesOf, type Stretch, workKind } from "@/detail/transcript/stretches";
+
+let next = 0;
+const item = (over: Partial<TranscriptItem>): TranscriptItem => {
+  next++;
+  return { ordinal: next, rev: next, kind: "tool", state: "ok", ...over };
+};
+const text = (body: string, over: Partial<TranscriptItem> = {}) => item({ kind: "text", body, ...over });
+const bash = (title: string, over: Partial<TranscriptItem> = {}) => item({ tool: "Bash", title, ...over });
+const edit = (path: string, over: Partial<TranscriptItem> = {}) =>
+  item({ tool: "Edit", title: path, meta: { path, added: 2, removed: 1 }, ...over });
+const read = (path: string) => item({ tool: "Read", title: path, meta: { path } });
+
+const stretches = (entries: Entry[]) => entries.filter((e): e is Stretch => e.kind === "work");
+const kinds = (entries: Entry[]) => entries.map((e) => e.kind);
+
+describe("entriesOf", () => {
+  it("folds the work between two of the agent's texts into one stretch", () => {
+    next = 0;
+    const items = [
+      text("I'll look."),
+      read("a.go"),
+      bash("go test ./..."),
+      edit("a.go"),
+      text("Fixed."),
+      bash("go vet ./..."),
+    ];
+    const entries = entriesOf(items, "all");
+    expect(kinds(entries)).toEqual(["text", "work", "text", "work"]);
+    const [first, last] = stretches(entries);
+    expect(first?.rows.map((r) => r.item.title)).toEqual(["a.go", "go test ./...", "a.go"]);
+    expect(first?.count?.counts).toEqual({ read: 1, command: 1, edit: 1 });
+    expect(last?.rows).toHaveLength(1);
+  });
+
+  it("leaves out a text with no words", () => {
+    next = 0;
+    expect(kinds(entriesOf([text("  "), bash("ls")], "all"))).toEqual(["work"]);
+  });
+
+  it("counts edits and reads by file, and the rest by call", () => {
+    next = 0;
+    const stretch = stretches(
+      entriesOf([edit("a.go"), edit("a.go"), edit("b.go"), read("a.go"), read("a.go"), bash("ls"), bash("ls")], "all"),
+    )[0];
+    expect(stretch?.count?.counts).toEqual({ edit: 2, read: 1, command: 2 });
+  });
+
+  it("nests what a subagent did under it, folded the same way", () => {
+    next = 0;
+    const sub = item({ kind: "subagent", tool: "Task", title: "Find the bug", body: "It is in a.go." });
+    const items = [text("Asking a helper."), sub, read("a.go"), text("Found it."), bash("go test"), text("Done.")].map(
+      (i, n) => (n >= 2 && n <= 4 ? { ...i, parent: sub.ordinal } : i),
+    );
+    const entries = entriesOf(items, "all");
+    expect(kinds(entries)).toEqual(["text", "work", "text"]);
+    const row = stretches(entries)[0]?.rows[0];
+    expect(row?.kind).toBe("subagent");
+    expect(row?.kind === "subagent" && kinds(row.entries)).toEqual(["work", "text", "work"]);
+    expect(stretches(entries)[0]?.count?.counts).toEqual({ subagent: 1 });
+  });
+
+  it("puts an item whose parent is not a subagent of the run at the top", () => {
+    next = 0;
+    const entries = entriesOf([text("Hi."), bash("ls", { parent: 99 })], "all");
+    expect(kinds(entries)).toEqual(["text", "work"]);
+  });
+
+  it("keeps what failed and what runs standing outside the fold, and counts the failures", () => {
+    next = 0;
+    const failed = bash("go test", { state: "failed", meta: { exit: 1 } });
+    const running = bash("go vet", { state: "running" });
+    const stretch = stretches(entriesOf([bash("ls"), failed, running], "all"))[0];
+    expect(stretch?.standing.map((r) => r.item)).toEqual([failed, running]);
+    expect(stretch?.count).toMatchObject({ failed: 1, running: true });
+  });
+
+  it("shows a compaction and the runner's notes on their own, between stretches", () => {
+    next = 0;
+    const entries = entriesOf(
+      [
+        bash("ls"),
+        item({ kind: "notice", title: "Compacted: 152k to 31k tokens", meta: { before: 152_000, after: 31_000 } }),
+        bash("pwd"),
+      ],
+      "all",
+    );
+    expect(kinds(entries)).toEqual(["work", "notice", "work"]);
+  });
+
+  it("only counts the work that went well when quiet, and does not open it", () => {
+    next = 0;
+    const failed = bash("go test", { state: "failed" });
+    const stretch = stretches(
+      entriesOf([bash("ls"), item({ kind: "thinking", meta: { ms: 2000 } }), failed], "quiet"),
+    )[0];
+    expect(stretch?.rows).toEqual([]);
+    expect(stretch?.standing.map((r) => r.item)).toEqual([failed]);
+    expect(stretch?.count?.counts).toEqual({ command: 2, thinking: 1 });
+  });
+
+  it("shows only the words and what failed for messages, and no notes of the runner", () => {
+    next = 0;
+    const failed = bash("go test", { state: "failed" });
+    const entries = entriesOf(
+      [text("Trying."), bash("ls"), failed, item({ kind: "notice", title: "Retried" }), bash("pwd"), text("Done.")],
+      "messages",
+    );
+    expect(kinds(entries)).toEqual(["text", "work", "text"]);
+    expect(stretches(entries)[0]).toMatchObject({ count: null, rows: [], standing: [{ item: failed }] });
+  });
+});
+
+describe("workKind", () => {
+  it("knows each program's tools by what they are to a person", () => {
+    next = 0;
+    const of = (tool: string) => workKind(item({ tool }));
+    expect([of("Bash"), of("shell"), of("exec_command")]).toEqual(["command", "command", "command"]);
+    expect([of("Edit"), of("apply_patch"), of("Write")]).toEqual(["edit", "edit", "edit"]);
+    expect([of("Read"), of("Grep"), of("Glob")]).toEqual(["read", "search", "search"]);
+    expect([of("WebSearch"), of("WebFetch"), of("mcp__figma__get")]).toEqual(["webSearch", "fetch", "other"]);
+    expect(workKind(item({ kind: "subagent", tool: "Task" }))).toBe("subagent");
+    expect(workKind(item({ kind: "thinking" }))).toBe("thinking");
+  });
+});
+
+describe("countWords", () => {
+  const words = (items: TranscriptItem[]) => {
+    const count = stretches(entriesOf(items, "all"))[0]?.count;
+    return count ? countWords(count) : "";
+  };
+
+  it("says each kind of work done, in a fixed order, the first word capitalised", () => {
+    next = 0;
+    expect(words([read("a"), bash("x"), edit("a"), bash("y")])).toBe("Ran 2 commands, edited a file, and read a file");
+    expect(words([item({ tool: "Grep" }), item({ tool: "WebSearch" }), item({ tool: "WebFetch" })])).toBe(
+      "Searched once, searched the web, and read a web page",
+    );
+    expect(words([item({ kind: "subagent", tool: "Task" }), item({ kind: "subagent", tool: "Task" })])).toBe(
+      "Started 2 subagents",
+    );
+  });
+
+  it("names another tool when there is one, and counts several", () => {
+    next = 0;
+    expect(words([item({ tool: "figma" }), item({ tool: "figma" })])).toBe("Used figma 2 times");
+    expect(words([item({ tool: "figma" }), item({ tool: "linear" })])).toBe("Used 2 other tools");
+  });
+
+  it("says how long it thought when that is all it did", () => {
+    next = 0;
+    expect(words([item({ kind: "thinking", meta: { ms: 12_000 } })])).toBe("Thought for 12s");
+    expect(words([item({ kind: "thinking" })])).toBe("Thought");
+  });
+});

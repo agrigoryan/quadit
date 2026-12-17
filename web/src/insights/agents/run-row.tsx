@@ -4,7 +4,9 @@
 // queued run waits, which computer starts it, why one did not start or
 // failed and what to do about it, who stopped one, and the question its
 // agent asked since. Opened: its last message, what it did step by step,
-// whom it was for and when. Used on the agents page and in the task panel.
+// whom it was for and when. Used on the agents page; its state mark, the
+// waits and the question asked are used by a run's block in the task's
+// timeline too (detail/transcript/run-block.tsx).
 
 import { useState } from "react";
 import { Check, ChevronRight, CircleHelp, Clock, Loader, type LucideIcon, Minus, Square, X } from "lucide-react";
@@ -44,8 +46,8 @@ const marks: Record<ShownState, { icon: LucideIcon; tone: string; spins?: boolea
   not_started: { icon: Minus, tone: "text-ink-2" },
 };
 
-/** The state as a mark and its word, read first on the line. */
-function StateMark({ shown }: { shown: ShownState }) {
+/** The state as a mark and its word (or `word`, a closer one: a run's stage), read first on the line. Used on a run's block in the task's timeline too. */
+export function StateMark({ shown, word }: { shown: ShownState; word?: string }) {
   const { icon: Icon, tone, spins } = marks[shown];
   return (
     <span className={cx("flex shrink-0 items-center gap-1 text-xs font-medium", tone)}>
@@ -54,7 +56,7 @@ function StateMark({ shown }: { shown: ShownState }) {
         strokeWidth={2.4}
         aria-hidden
       />
-      {stateWord(shown)}
+      {word ?? stateWord(shown)}
     </span>
   );
 }
@@ -84,8 +86,18 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
   );
 }
 
-/** Why a queued run waits; for the reader's own run, the way to their computers where that is where to look. */
-function Waits({ run, waits, agent, now }: { run: Run; waits: WaitsFor; agent: Member | undefined; now: number }) {
+/** Why a queued run waits; for the reader's own run, the way to their computers where that is where to look. Used on a run's block in the task's timeline too. */
+export function Waits({
+  run,
+  waits,
+  agent,
+  now,
+}: {
+  run: Run;
+  waits: WaitsFor;
+  agent: Member | undefined;
+  now: number;
+}) {
   const me = useMe();
   const person = useMember(run.asked_by);
   const project = useLookup("projects")[run.project_id];
@@ -117,8 +129,16 @@ function Waits({ run, waits, agent, now }: { run: Run; waits: WaitsFor; agent: M
   );
 }
 
-/** The question the agent asked after its run, linking to it on the task. */
-function Asked({ question, agent, taskKey }: { question: Decision; agent: Member | undefined; taskKey: string }) {
+/** The question the agent asked after its run, linking to it on the task. Used on a run's block in the task's timeline too. */
+export function Asked({
+  question,
+  agent,
+  taskKey,
+}: {
+  question: Decision;
+  agent: Member | undefined;
+  taskKey: string;
+}) {
   const link = useTaskLink({ key: taskKey });
   return (
     <Link
@@ -164,19 +184,6 @@ export function StopRun({ run }: { run: Run }) {
       {t(stopping ? "agents.run.stopping" : "agents.run.stop")}
     </Button>
   );
-}
-
-/**
- * Brings a run's line in the task panel or page that `from` is in into
- * view, opened, with the focus on it: a run's reply leads here.
- */
-export function revealRun(from: Element, runId: string) {
-  const place = from.closest("[data-task-panel], [data-task-page]") ?? document;
-  const toggle = place.querySelector<HTMLButtonElement>(`[data-run="${runId}"] button[aria-expanded]`);
-  if (!toggle) return;
-  if (toggle.getAttribute("aria-expanded") === "false") toggle.click();
-  toggle.scrollIntoView({ block: "center" });
-  toggle.focus();
 }
 
 /** A tool as a person reads it: its plain name when it has one ("Command" for shell and Bash), else as the program names it. */

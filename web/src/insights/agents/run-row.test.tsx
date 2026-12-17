@@ -1,21 +1,19 @@
 // @vitest-environment jsdom
-// A run's line (insights/agents/run-row.tsx) and the task's list of them
-// (insights/task-work.tsx): the state first, in words, and what started it;
+// A run's line (insights/agents/run-row.tsx), as the agents page shows it:
+// the state first, in words, and what started it;
 // why a queued run waits, which computer starts it, why one did not start
 // or failed and what to do; Stop for whoever may change the task while the
 // run is open; a run done that waits for the answer to the question its
 // agent asked since; and, opened, what it did, in words, never as JSON.
+// The task's timeline draws runs as blocks (detail/transcript/run-block.tsx).
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/data/api";
 import { clearOutbox } from "@/data/mutate";
-import { queryClient } from "@/data/query";
 import { clearStore, loadBootstrap } from "@/data/store";
-import { taskKeys } from "@/data/task-detail";
 import { RunRow } from "@/insights/agents/run-row";
-import { TaskWork } from "@/insights/task-work";
 import { WithQuery } from "@/test/query";
 import type { Decision, Member, Task, User, Workspace } from "@/types/core";
 import type { Run, RunState, WaitsFor } from "@/types/runs";
@@ -414,67 +412,5 @@ describe("Stop", () => {
     load({ ...bea, scope: { read_only: true } });
     show(run("running"));
     expect(screen.queryByRole("button", { name: /Stop/ })).toBeNull();
-  });
-});
-
-describe("the task's runs", () => {
-  const question = (over: Partial<Decision> = {}): Decision => ({
-    id: "d1",
-    task_id: "t1",
-    kind: "choice",
-    question: "Bye or ciao?",
-    state: "open",
-    rank: "a",
-    created_by: "a1",
-    created_at: now - 30_000,
-    updated_at: now - 30_000,
-    updated_seq: 3,
-    ...over,
-  });
-  const older = run("done", { id: "r0", cause_type: "comment", requested_at: now - 60 * 60_000 });
-
-  function runs(shown: Run[], decisions: Decision[] = []) {
-    load(ann, { runs: shown, decisions });
-    wrap(<TaskWork task={task} />);
-    return screen.getAllByRole("listitem").map((li) => li.textContent);
-  }
-
-  it("shows the newest run done as waiting for the answer to the question its agent asked, linking to it", () => {
-    runs([older, run("done")], [question()]);
-    const rows = screen.getAllByRole("listitem");
-    expect(within(rows[0] as HTMLElement).getByText("Waiting for an answer")).toBeInTheDocument();
-    expect(within(rows[0] as HTMLElement).getByRole("link", { name: "@claude asked: “Bye or ciao?”" })).toHaveAttribute(
-      "href",
-      "/acme/task/SVA-12",
-    );
-    expect(within(rows[1] as HTMLElement).getByText("Done")).toBeInTheDocument();
-  });
-
-  it("shows it done once the question is answered, or when it is someone else's", () => {
-    runs([run("done")], [question({ state: "picked" })]);
-    expect(screen.queryByText("Waiting for an answer")).toBeNull();
-    runs([run("done")], [question({ created_by: "u2" })]);
-    expect(screen.queryByText("Waiting for an answer")).toBeNull();
-  });
-
-  it("puts the open run first, above newer ended ones", () => {
-    const rows = runs([
-      run("running", { id: "r2", cause_type: "mentioned", requested_at: now - 10 * 60_000 }),
-      run("not_started", { id: "r3", reason: "run_cap", by_agent: true, requested_at: now - 2 * 60_000 }),
-    ]);
-    expect(rows[0]).toContain("Ann mentioned it");
-    expect(rows[1]).toContain("An agent assigned it");
-  });
-
-  it("says why a queued run waits, as the task was read", () => {
-    load(ann, { runs: [run("requested")] });
-    queryClient.setQueryData(taskKeys.detail("acme", "t1"), {
-      events: [],
-      mentionedIn: [],
-      mentions: [],
-      waitsFor: { r1: { reason: "no_computer" } },
-    });
-    wrap(<TaskWork task={task} />);
-    expect(screen.getByText(/^You have no computer set up to run agents\./)).toBeInTheDocument();
   });
 });
