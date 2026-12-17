@@ -162,7 +162,7 @@ func TestTheRunsOfASessionShareTheirList(t *testing.T) {
 	first := w.srv.request(w.claim("SVA-12"))
 	w.serve()
 	if end := w.srv.waitEnd(t, first); end.State != StateDone {
-		t.Fatalf("run 1 ended %+v", end)
+		t.Fatalf("run 1 ended %+v\n%s", end, w.out.String())
 	}
 	session := w.starts()[0].Argv[slices.Index(w.starts()[0].Argv, "--session-id")+1]
 	plan := func(run string) string {
