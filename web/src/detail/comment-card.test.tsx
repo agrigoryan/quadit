@@ -174,7 +174,7 @@ describe("an image in a comment", () => {
       show({ body, run_id });
       expect(screen.getByRole("link", { name: "the boss" })).toHaveAttribute("href", "https://example.com/boss.png");
       expect(document.querySelector('img[src="https://example.com/boss.png"]')).toBeNull();
-      expect(document.querySelector('img[src="/f/0190a/boss.png"]')).not.toBeNull();
+      expect(document.querySelector('img[alt="ours"]')).toHaveAttribute("src", `${location.origin}/f/0190a/boss.png`);
     }
   });
 

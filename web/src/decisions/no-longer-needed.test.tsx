@@ -207,7 +207,7 @@ describe("where a question stands", () => {
 describe("an image in a question's words", () => {
   const img = "![the chart](https://example.com/chart.png)";
 
-  it("is a link in an agent's details and answer note, and an image in a person's", () => {
+  it("is a link in the details and the answer note, whoever wrote them: either may be changed by another", () => {
     show(
       ann,
       question({
@@ -233,7 +233,8 @@ describe("an image in a question's words", () => {
         picked_option_id: "o1",
       }),
     );
-    expect(card().querySelectorAll('img[src="https://example.com/chart.png"]')).toHaveLength(2);
+    expect(within(card()).getAllByRole("link", { name: "the chart" })).toHaveLength(2);
+    expect(card().querySelector("img")).toBeNull();
   });
 });
 

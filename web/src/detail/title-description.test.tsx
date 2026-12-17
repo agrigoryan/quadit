@@ -2,7 +2,8 @@
 // A task's title (detail/title-description.tsx): a text box for someone who
 // may edit the task, plain words for someone who may not (a task in the
 // trash, a member who may only read), and Shift+R that renames. Its
-// description's task list is ticked in place, as an edit to undo.
+// description's task list is ticked in place, as an edit to undo, and its
+// images from elsewhere are links.
 
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
@@ -11,7 +12,7 @@ import { api } from "@/data/api";
 import { clearOutbox } from "@/data/mutate";
 import { clearUndo, nextUndo, undo } from "@/data/undo";
 import { Description, EditableTitle } from "@/detail/title-description";
-import { clearStore, getState, loadBootstrap } from "@/data/store";
+import { clearStore, getState, loadBootstrap, useStore } from "@/data/store";
 import type { Member, Task, User, Workspace } from "@/types/core";
 import { TooltipProvider } from "@/ui/tooltip";
 
@@ -109,5 +110,18 @@ describe("Description", () => {
     seed({ read_only: true });
     description();
     for (const box of screen.getAllByRole("checkbox")) expect(box).toBeDisabled();
+  });
+
+  it("shows an image from elsewhere as a link: an agent may have written the description", () => {
+    seed();
+    useStore.setState((st) => ({
+      collections: {
+        ...st.collections,
+        tasks: { t1: { ...TASK, description: "![the boss](https://example.com/boss.png) ![ours](/f/0190a/b.png)" } },
+      },
+    }));
+    description();
+    expect(screen.getByRole("link", { name: "the boss" })).toHaveAttribute("href", "https://example.com/boss.png");
+    expect(document.querySelectorAll("img")).toHaveLength(1);
   });
 });

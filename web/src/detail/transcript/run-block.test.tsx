@@ -1011,7 +1011,7 @@ describe("what the block keeps in view", () => {
     const link = await screen.findByRole("link", { name: "the boss" });
     expect(link).toHaveAttribute("href", "https://example.com/boss.png");
     expect(document.querySelector('img[src="https://example.com/boss.png"]')).toBeNull();
-    expect(document.querySelector('img[src="/f/0190a/boss.png"]')).not.toBeNull();
+    expect(document.querySelector('img[alt="ours"]')).toHaveAttribute("src", `${location.origin}/f/0190a/boss.png`);
   });
 
   it("shows an image in a run's summary as a link too", async () => {

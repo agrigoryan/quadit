@@ -112,8 +112,8 @@ export function Description({
 
   return (
     <div className={cx("group relative max-w-3xl pr-8", small && "text-sm text-ink-2", className)}>
-      {/* A description is everyone's who may edit it, not one writer's: drawn as a person's. */}
-      <Markdown text={text} tight={small} by="person" />
+      {/* A description is everyone's who may edit it, agents among them. */}
+      <Markdown text={text} tight={small} by="shared" />
       {!readOnly && (
         <IconButton
           label={words.edit}

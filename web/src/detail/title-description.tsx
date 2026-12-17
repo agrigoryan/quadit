@@ -178,8 +178,8 @@ export function Description({ task, loading }: { task: Task; loading: boolean })
       {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- see above */}
       <div onClick={clickToEdit} className={readOnly ? undefined : "cursor-text"}>
         {/* A task list's boxes are ticked in place, saved as any edit of the description is. A description is
-            everyone's who may edit it, not one writer's: drawn as a person's. */}
-        <Markdown text={text} by="person" onTick={readOnly ? undefined : (next) => setDescription([task], next)} />
+            everyone's who may edit it, agents among them. */}
+        <Markdown text={text} by="shared" onTick={readOnly ? undefined : (next) => setDescription([task], next)} />
       </div>
       {!readOnly && (
         <IconButton

@@ -10,7 +10,7 @@ import { api, ApiError } from "@/data/api";
 import { clearStore, loadBootstrap } from "@/data/store";
 import { WithQuery } from "@/test/query";
 import type { Member, User, Workspace } from "@/types/core";
-import { Markdown, writerOf } from "@/ui/markdown";
+import { Markdown, type Writer, writerOf } from "@/ui/markdown";
 
 beforeEach(() => {
   clearStore();
@@ -99,7 +99,7 @@ describe("a task list's boxes", () => {
 });
 
 describe("images, by who wrote them", () => {
-  const draw = (by: "agent" | "person", text: string) =>
+  const draw = (by: Writer, text: string) =>
     render(
       <MemoryRouter>
         <Markdown by={by} text={text} />
@@ -114,8 +114,26 @@ describe("images, by who wrote them", () => {
     const at = draw("agent", words);
     expect(at.querySelector('img[src="https://example.com/boss.png"]')).toBeNull();
     expect(screen.getByRole("link", { name: "the boss" })).toHaveAttribute("href", "https://example.com/boss.png");
-    expect(at.querySelector('img[src="/f/0190a/boss.png"]')).toHaveAttribute("alt", "ours");
+    // At the address checked, whole.
+    expect(at.querySelector('img[alt="ours"]')).toHaveAttribute("src", `${location.origin}/f/0190a/boss.png`);
     expect(at.querySelectorAll("img")).toHaveLength(2);
+  });
+
+  it("shows a shared text's images as an agent's: a description anyone may write, agents among them", () => {
+    const at = draw("shared", words);
+    expect(screen.getByRole("link", { name: "the boss" })).toBeInTheDocument();
+    expect(at.querySelectorAll("img")).toHaveLength(2);
+  });
+
+  it("reads an address as the page does: one without its leading slash is not a file here", () => {
+    window.history.pushState({}, "", "/acme/tasks/SVA-1");
+    try {
+      const at = draw("agent", "![rel](f/0190a/boss.png)");
+      expect(at.querySelector("img")).toBeNull();
+      expect(screen.getByRole("link", { name: "rel" })).toBeInTheDocument();
+    } finally {
+      window.history.pushState({}, "", "/");
+    }
   });
 
   it("takes no look-alike for its own: another origin's /f/, or a path that only starts like it", () => {

@@ -21,7 +21,10 @@ import { TaskMention } from "@/ui/task-mention";
 // anywhere, so of its images only this server's own files (/f/…, an
 // upload of the workspace) load, and any other shows as a link with its
 // words, loading nothing until the reader follows it. A person's text
-// shows its images as written.
+// shows its images as written. A text more than one may write, or change
+// after its author (a description, a question's details, an answer's
+// note), is "shared": an agent may have written any of it, so it shows
+// its images as an agent's text does.
 
 interface Node {
   type: string;
@@ -161,27 +164,32 @@ function TaskBox({ node: _node, ...rest }: ComponentProps<"input"> & ExtraProps)
 
 const components = { a: RefLink, li: ListItem, input: TaskBox };
 
-/** Who wrote a text: an agent, or a person (see the file's comment). */
-export type Writer = "agent" | "person";
+/** Who wrote a text: an agent, a person, or more than one of either, agents among them maybe (see the file's comment). */
+export type Writer = "agent" | "person" | "shared";
 
 /** The writer a member is; one not known (gone from the workspace) is taken for an agent, whose images do not load. */
 export const writerOf = (member: { kind?: string } | undefined): Writer =>
   member?.kind === "person" ? "person" : "agent";
 
-/** Whether an image's address is this server's own file: the same origin, under /f/. */
-export function ownFile(src: string): boolean {
+/**
+ * The whole address of an image that is this server's own file (the same
+ * origin, under /f/), or null. Read as the page reads it, against the
+ * document: an address without its leading slash is not a file here.
+ */
+export function ownFile(src: string): string | null {
   try {
-    const url = new URL(src, location.origin);
-    return url.origin === location.origin && url.pathname.startsWith("/f/");
+    const url = new URL(src, document.baseURI);
+    return url.origin === location.origin && url.pathname.startsWith("/f/") ? url.href : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
-/** An image in an agent's words: this server's own file as an image; any other as a link to it, with its words. */
+/** An image in an agent's words: this server's own file as an image, at the address checked; any other as a link to it, with its words. */
 function AgentImage({ src, alt, node: _node, ...rest }: ComponentProps<"img"> & ExtraProps) {
   if (typeof src !== "string" || !src) return <>{alt}</>;
-  if (ownFile(src)) return <img src={src} alt={alt} {...rest} />;
+  const own = ownFile(src);
+  if (own) return <img src={own} alt={alt} {...rest} />;
   return (
     <a href={src} target="_blank" rel="noreferrer noopener">
       {alt || src}
@@ -192,6 +200,7 @@ function AgentImage({ src, alt, node: _node, ...rest }: ComponentProps<"img"> & 
 const byWriter: Record<Writer, typeof components & { img?: typeof AgentImage }> = {
   person: components,
   agent: { ...components, img: AgentImage },
+  shared: { ...components, img: AgentImage },
 };
 
 interface Props {
