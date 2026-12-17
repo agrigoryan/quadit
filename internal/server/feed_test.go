@@ -102,3 +102,50 @@ func TestMyFeedIsOfMyTasks(t *testing.T) {
 		}
 	})
 }
+
+// TestATaskTimelineReadsBackFromItsNewest: before= reads a task's newest
+// events, oldest first, and pages back from the oldest given until none
+// remain; it goes with no after.
+func TestATaskTimelineReadsBackFromItsNewest(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Boss"})
+		for i := range 4 {
+			s.change(t, s.owner, "", "task.update", M{"id": "SVA-1", "title": fmt.Sprintf("Boss %d", i)})
+		}
+		type page struct {
+			Events []struct {
+				Seq  int64  `json:"seq"`
+				Type string `json:"type"`
+			} `json:"events"`
+			Seq  int64 `json:"seq"`
+			More bool  `json:"more"`
+		}
+		var all page
+		s.call(t, s.owner, "", "GET", w+"/events?task=SVA-1&after=0", nil, 200, &all)
+		if len(all.Events) != 5 {
+			t.Fatalf("the task has %d events, want 5", len(all.Events))
+		}
+		var seqs []int64
+		for before := int64(0); ; {
+			var got page
+			s.call(t, s.owner, "", "GET", fmt.Sprintf("%s/events?task=SVA-1&before=%d&limit=2", w, before), nil, 200, &got)
+			for i := len(got.Events) - 1; i >= 0; i-- {
+				seqs = append(seqs, got.Events[i].Seq)
+			}
+			if len(got.Events) > 1 && got.Events[0].Seq > got.Events[1].Seq {
+				t.Fatalf("a page read back is newest first: %+v", got.Events)
+			}
+			if !got.More {
+				break
+			}
+			before = got.Seq
+		}
+		if len(seqs) != 5 || seqs[0] != all.Events[4].Seq || seqs[4] != all.Events[0].Seq {
+			t.Fatalf("read back the task has %v, want %+v newest first", seqs, all.Events)
+		}
+		s.call(t, s.owner, "", "GET", w+"/events?task=SVA-1&before=0&after=0", nil, 400, nil)
+	})
+}

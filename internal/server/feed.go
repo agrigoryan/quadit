@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,7 +22,7 @@ import (
 
 // feedParams are the feed's own URL parameters; any other parameter is a
 // task filter, so the feed can be narrowed exactly like a task query.
-var feedParams = []string{"after", "cursor", "ack", "wait", "limit", "types", "task", "doc", "mine", "others", "compact", "inbox"}
+var feedParams = []string{"after", "before", "cursor", "ack", "wait", "limit", "types", "task", "doc", "mine", "others", "compact", "inbox"}
 
 // eventPage is one answer of the feed: the events, the position to read on
 // from, and whether more are already there.
@@ -74,7 +75,8 @@ func (page eventPage) answer(events any) map[string]any {
 	return map[string]any{"events": events, "seq": page.seq, "more": page.more}
 }
 
-// handleReadFeed reads the feed after a position. With wait=N the request is held
+// handleReadFeed reads the feed after a position, or with before= backwards
+// from one (readFeedBack). With wait=N the request is held
 // for up to N seconds until something matching arrives, so an agent waits
 // with one call instead of polling. With cursor=NAME the position is the one
 // the server keeps for the caller; ack=SEQ moves it first.
@@ -146,10 +148,34 @@ func (s *Server) handleReadFeed(x *c) error {
 		// was written in.
 		f.Tasks, f.ProjectIDs = &tf, nil
 	}
+	if v.Has("before") {
+		if v.Has("after") || cursor != "" || v.Has("wait") {
+			return &engine.Error{Code: engine.CodeInvalid, Field: "before", Message: "before reads back from a position: it goes with none of after, cursor and wait"}
+		}
+		return readFeedBack(x, f, int64(x.intParam("before", 0)))
+	}
 	wait := min(x.intParam("wait", 0), maxFeedWait)
 	page, err := s.waitForEvents(x, f, wait, v.Has("after"))
 	if err != nil {
 		return err
+	}
+	return x.events(page)
+}
+
+// readFeedBack answers the newest events before a position (0: the end of
+// the feed), oldest first, as a timeline that opens at its newest reads
+// them; more says earlier ones remain, and seq is the oldest given, the
+// position to read back from next.
+func readFeedBack(x *c, f store.EventFilter, before int64) error {
+	f.Desc, f.Before = true, before
+	evs, err := x.readFeed(x.ctx(), f)
+	if err != nil {
+		return err
+	}
+	slices.Reverse(evs)
+	page := eventPage{events: evs, more: len(evs) == f.Limit}
+	if len(evs) > 0 {
+		page.seq = evs[0].Seq
 	}
 	return x.events(page)
 }
