@@ -120,7 +120,7 @@ func TestALauncherThatSaysNothingIsWaitedForABoundedWhile(t *testing.T) {
 	defer keep.Close()
 	g := &processGroup{back: back}
 	began := time.Now()
-	if said := g.launchSaid(100 * time.Millisecond); said != launchStalled || time.Since(began) > 5*time.Second {
+	if said := g.launchSaid(100*time.Millisecond, nil); said != launchStalled || time.Since(began) > 5*time.Second {
 		t.Fatalf("said %q after %s", said, time.Since(began))
 	}
 }

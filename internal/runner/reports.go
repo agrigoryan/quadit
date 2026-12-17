@@ -81,10 +81,16 @@ func (r *run) renewClaim(ctx context.Context) {
 	}
 }
 
+// maxWatchAway is the longest the watch waits before it asks again a
+// server it could not reach: well within the 30 s a force stop is given.
+const maxWatchAway = 10 * time.Second
+
 // watch waits for a member's stop, then for a force stop, or the server
-// ending the run. A server that answers at once with nothing, or cannot
-// be reached, is asked again after a while that grows; once a stop was
-// asked, it answers at once, and is asked again after forceWatch.
+// ending the run (a run forced before its accept is ended and forced at
+// once: the force is heard first). A server that answers at once with
+// nothing, or cannot be reached, is asked again after a while that grows,
+// to maxWatchAway; once a stop was asked, it answers at once, and is
+// asked again after forceWatch.
 func (r *run) watch(ctx context.Context) {
 	s := r.s
 	away := s.times.awayFirst
@@ -93,6 +99,9 @@ func (r *run) watch(ctx context.Context) {
 		w, err := s.srv.Watch(ctx, r.c.Run.ID, r.c.Run.ClaimID, s.times.watchWait)
 		switch {
 		case errors.Is(err, ErrNotYours) || (err == nil && w.Ended):
+			if err == nil && w.Force {
+				r.askForce()
+			}
 			r.lose(err)
 			return
 		case err == nil && w.Force:
@@ -110,7 +119,7 @@ func (r *run) watch(ctx context.Context) {
 			if !sleepCtx(ctx, jitter(away)) {
 				return
 			}
-			away = min(away*2, s.times.awayMax)
+			away = min(away*2, s.times.awayMax, maxWatchAway)
 		default:
 			away = s.times.awayFirst
 		}
@@ -123,8 +132,9 @@ func (r *run) watch(ctx context.Context) {
 func (r *run) sendReports(ctx context.Context) {
 	tick := time.NewTicker(r.s.times.items)
 	defer tick.Stop()
-	var away time.Duration
-	var next time.Time
+	// The accept and the transcript each wait their own while after a
+	// failure: one failing does not hold the other back.
+	accept, items := &retry{}, &retry{}
 	for {
 		select {
 		case <-ctx.Done():
@@ -132,23 +142,45 @@ func (r *run) sendReports(ctx context.Context) {
 		case <-tick.C:
 		case <-r.wake:
 		}
-		if time.Now().Before(next) {
-			continue
+		if accept.due() {
+			_, err := r.sendAccept(ctx)
+			if errors.Is(err, ErrNotYours) || !accept.after(ctx, r, err) {
+				return // the run is no longer this computer's: nothing more is sent
+			}
 		}
-		_, err := r.sendAccept(ctx)
-		if err == nil || refused(err) && !errors.Is(err, ErrNotYours) {
-			err = r.sendItems(ctx, false) // what is not sent goes on the next try
+		if items.due() {
+			err := r.sendItems(ctx, false) // what is not sent goes on the next try
+			if errors.Is(err, ErrNotYours) || !items.after(ctx, r, err) {
+				return
+			}
 		}
-		if err == nil || refused(err) || errors.Is(err, ErrNotYours) {
-			away, next = 0, time.Time{}
-			continue
-		}
-		if ctx.Err() == nil {
-			r.s.failing("sending the reports of run "+r.c.Run.ID, err)
-		}
-		away = min(max(away*2, r.s.times.awayFirst), r.s.times.awayMax)
-		next = time.Now().Add(jitter(away))
 	}
+}
+
+// retry is when a report is sent again after it failed.
+type retry struct {
+	away time.Duration
+	next time.Time
+}
+
+func (t *retry) due() bool { return !time.Now().Before(t.next) }
+
+// after takes how a send went: a failure to reach the server waits a
+// while that grows. False when the run is no longer this computer's.
+func (t *retry) after(ctx context.Context, r *run, err error) bool {
+	switch {
+	case closed(r.lost):
+		return false
+	case err == nil || refused(err):
+		t.away, t.next = 0, time.Time{}
+		return true
+	}
+	if ctx.Err() == nil {
+		r.s.failing("sending the reports of run "+r.c.Run.ID, err)
+	}
+	t.away = min(max(t.away*2, r.s.times.awayFirst), r.s.times.awayMax)
+	t.next = time.Now().Add(jitter(t.away))
+	return true
 }
 
 // sendAccept sends the accept report if it was made, written down, and

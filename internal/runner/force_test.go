@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -53,6 +54,11 @@ func TestAForceStopCutsAStopUnderWay(t *testing.T) {
 	w.srv.waitFor(t, "the accept", func(f *fakeServer) bool { return f.runs[run].accepted != nil })
 	eventually(t, "the program's child", func() bool { return child(w.record) != 0 })
 	w.srv.askStop(run)
+	if runtime.GOOS == "windows" {
+		// Every signal ends the whole job at once: the stop is a force.
+		forced(t, w, run, time.Now())
+		return
+	}
 	eventually(t, "the stop's SIGINT", func() bool {
 		return slices.ContainsFunc(fakeagent.Records(w.record), func(r fakeagent.Record) bool { return r.Signal != "" })
 	})
@@ -90,5 +96,80 @@ func TestARunClaimedAgainGoesOnFromTheOrdinalTheServerHasUpTo(t *testing.T) {
 	items := w.srv.transcript(run)
 	if len(items) != 9 || items[5].Body != "earlier" || items[6].Ordinal != 7 || items[6].Body != "I'll add the line." {
 		t.Fatalf("the transcript %q", itemsSaid(items))
+	}
+}
+
+// slowInfra makes the runner's own ladder, and the drain, take far longer
+// than any force stop may: a test that ends soon proves the force cut
+// them.
+func slowInfra(w *world) {
+	w.times.ladders.infra = []ladderStep{{sigTerminate, 30 * time.Second}, {sigKill, time.Second}}
+	w.times.drain = 30 * time.Second
+}
+
+// A run forced before its accept is ended by the server at once: the
+// watch hears it ended and forced, and the force wins (no TERM and a
+// wait).
+func TestARunForcedAndEndedByTheServerIsKilledAtOnce(t *testing.T) {
+	w := newWorld(t, "claude", []fakeagent.Step{{Child: true, Stubborn: true}, {SleepMS: 60_000}})
+	slowInfra(w)
+	run := w.srv.request(w.claim("SVA-12"))
+	w.serve()
+	eventually(t, "the program's child", func() bool { return child(w.record) != 0 })
+	at := time.Now()
+	w.srv.set(func(f *fakeServer) {
+		r := f.runs[run]
+		r.stop, r.force, r.state = true, true, StateStopped
+	})
+	eventually(t, "the program's group ended", func() bool { return !alive(w.starts()[0].PID) && !alive(child(w.record)) })
+	if took := time.Since(at); took > 10*time.Second {
+		t.Fatalf("the group ended %s after the force", took)
+	}
+}
+
+// A force stop asked while the program's output is drained (its leader
+// ended, a child holds the pipes) ends what is left at once.
+func TestAForceStopCutsTheDrain(t *testing.T) {
+	w := newWorld(t, "claude", []fakeagent.Step{
+		{Out: `{"type":"system","subtype":"init","session_id":"{session}"}`},
+		{Out: `{"type":"assistant","message":{"content":[{"type":"text","text":"Working."}]}}`},
+		{Child: true, Stubborn: true},
+	})
+	slowInfra(w)
+	run := w.srv.request(w.claim("SVA-12"))
+	w.serve()
+	w.srv.waitFor(t, "the accept", func(f *fakeServer) bool { return f.runs[run].accepted != nil })
+	eventually(t, "the leader's end", func() bool { return child(w.record) != 0 && !alive(w.starts()[0].PID) })
+	at := time.Now()
+	w.srv.askForce(run)
+	w.srv.waitEnd(t, run)
+	if took := time.Since(at); took > 10*time.Second || alive(child(w.record)) {
+		t.Fatalf("the run ended %s after the force, its child alive: %v", took, alive(child(w.record)))
+	}
+}
+
+// A force stop that cuts the idle watchdog's ladder ends the run stopped,
+// not idle.
+func TestAForceDuringTheIdleLadderEndsTheRunStopped(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("every signal ends the whole job at once: there is no ladder to cut")
+	}
+	w := newWorld(t, "claude", stubborn(fakeagent.Step{SleepMS: 60_000}))
+	w.times.ladders.stop = []ladderStep{{sigInterrupt, 30 * time.Second}, {sigKill, time.Second}}
+	run := w.srv.request(w.claim("SVA-12"))
+	w.serve()
+	w.srv.waitFor(t, "the accept", func(f *fakeServer) bool { return f.runs[run].accepted != nil })
+	eventually(t, "the program's child", func() bool { return child(w.record) != 0 })
+	w.clock.holdAwake()
+	for range 62 {
+		w.clock.advance(30 * time.Second)
+		time.Sleep(3 * w.times.renew)
+		if slices.ContainsFunc(fakeagent.Records(w.record), func(r fakeagent.Record) bool { return r.Signal != "" }) {
+			break // the idle ladder's SIGINT
+		}
+	}
+	w.srv.askForce(run)
+	if end := w.srv.waitEnd(t, run); end.State != StateStopped {
+		t.Fatalf("the end: %+v", end)
 	}
 }

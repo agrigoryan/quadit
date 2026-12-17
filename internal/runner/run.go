@@ -377,7 +377,7 @@ func (r *run) attempts(ctx context.Context, resume string) ending {
 		case how == endedInfra:
 			return failed(ReasonInterrupted, "Quadit stopped on "+r.setup.Name+" while this run worked.", "Quadit stopped while this run worked")
 		case out.Kind == outcomeUsageLimit:
-			end := failed(ReasonUsageLimit, "", r.prog.Title()+"'s usage limit")
+			end := failed(ReasonUsageLimit, r.lastWords(out), r.prog.Title()+"'s usage limit")
 			if !out.ResetsAt.IsZero() {
 				end.end.ResetsAt = out.ResetsAt.UnixMilli()
 				end.line += ", until " + out.ResetsAt.Local().Format("15:04")
@@ -385,12 +385,12 @@ func (r *run) attempts(ctx context.Context, resume string) ending {
 			return end
 		case out.Kind == outcomeNotSignedIn:
 			s.probeAgain()
-			return failed(ReasonNotSignedIn, "", r.prog.Title()+" is not signed in on this computer")
+			return failed(ReasonNotSignedIn, r.lastWords(out), r.prog.Title()+" is not signed in on this computer")
 		case how == endedIdle:
 			return failed(ReasonIdle, r.lastWords(out), fmt.Sprintf("%s printed nothing for %s, so Quadit stopped it", r.prog.Title(), t.idle))
 		case out.Kind == outcomeLostSession && !begun && !lostHere && attempt < 3:
 			lostHere, resume = true, ""
-			r.transcript.notice(r.prog.Title()+"'s session was not on this computer: started a new one", nil)
+			r.transcript.notice(r.prog.Title()+"'s session was not on this computer: starting a new one", nil)
 			continue
 		case out.Kind == outcomeLostSession && !begun && lostHere:
 			// The one fresh session was lost too: that is final.
@@ -420,7 +420,7 @@ func (r *run) attempts(ctx context.Context, resume string) ending {
 			if end, ok := r.pauseWithin(ctx, wait); !ok {
 				return end
 			}
-			r.transcript.notice("Started again after "+r.prog.Title()+" ended before it began", nil)
+			r.transcript.notice(r.prog.Title()+" ended before it began: starting it again", nil)
 		default:
 			return failed(ReasonStartFailed, r.prog.Title()+" did not start on "+r.setup.Name+": "+out.Detail,
 				fmt.Sprintf("%s did not start (%s)", r.prog.Title(), out.Detail))
@@ -816,5 +816,18 @@ func (r *run) finish(ctx context.Context, end ending, lock *os.File) {
 	letGo()
 	r.transcript.endOpen()
 	r.lastSends(ctx, &pending)
+	if closed(r.lost) {
+		// The server no longer takes the run (its last items said so):
+		// the end written down is not sent.
+		r.mu.Lock()
+		lostWhy := r.lostWhy
+		r.mu.Unlock()
+		if plainlyGone(lostWhy) {
+			s.dropRun(r.key)
+		} else {
+			s.keepAside(r.key, c.Task.Key, "the server no longer knows it as this computer's ("+lostWhy.Error()+")")
+		}
+		return
+	}
 	s.wakeDelivery()
 }

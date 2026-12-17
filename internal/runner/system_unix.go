@@ -128,14 +128,25 @@ func startHeld(cmd *exec.Cmd, lock *os.File, identity string) (*processGroup, er
 // launchSaid is what the launcher said back once it was let go: nothing
 // when it became the program (its end of the pipe closes then), else
 // launchFolderMoved. It is asked once the group was let go, and waited
-// for within at most: launchStalled past that.
-func (g *processGroup) launchSaid(within time.Duration) string {
+// for within at most, and no longer than cut stays open: launchStalled
+// past that.
+func (g *processGroup) launchSaid(within time.Duration, cut <-chan struct{}) string {
 	if g.back == nil {
 		return ""
 	}
-	_ = g.back.SetReadDeadline(time.Now().Add(within)) // a pipe of os.Pipe takes one
-	said, err := io.ReadAll(io.LimitReader(g.back, 64))
-	g.back.Close()
+	back := g.back
+	_ = back.SetReadDeadline(time.Now().Add(within)) // a pipe of os.Pipe takes one
+	asked := make(chan struct{})
+	defer close(asked)
+	go func() {
+		select {
+		case <-cut:
+			_ = back.SetReadDeadline(time.Now()) // after its close: an error, nothing more
+		case <-asked:
+		}
+	}()
+	said, err := io.ReadAll(io.LimitReader(back, 64))
+	back.Close()
 	g.back = nil
 	if errors.Is(err, os.ErrDeadlineExceeded) {
 		return launchStalled

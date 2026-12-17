@@ -324,7 +324,7 @@ func TestAUsageLimitEndsTheRunWithItsResetTime(t *testing.T) {
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
 	end := w.srv.waitEnd(t, run)
-	if end.State != StateFailed || end.Reason != ReasonUsageLimit || end.ResetsAt != time.Unix(1732471200, 0).UnixMilli() {
+	if end.State != StateFailed || end.Reason != ReasonUsageLimit || end.ResetsAt != time.Unix(1732471200, 0).UnixMilli() || end.Final != "Looking at the code." {
 		t.Fatalf("the end: %+v", end)
 	}
 }

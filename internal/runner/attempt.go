@@ -123,7 +123,7 @@ func (r *run) attempt(ctx context.Context, spec runSpec, prompt string, n int) (
 		abandon()
 		return outcome{Kind: outcomeFailed, Detail: err.Error()}, endedNotStarted, fmt.Errorf("the program could not be let go: %w", err)
 	}
-	switch group.launchSaid(launchWithin) {
+	switch group.launchSaid(launchWithin, r.forceAsked) { // a force stop waits on nothing
 	case launchFolderMoved:
 		_ = cmd.Wait() // the launcher ended, nothing started
 		return outcome{Kind: outcomeFailed, Detail: errFolderMoved.Error()}, endedFolderMoved, nil
@@ -199,35 +199,51 @@ func (r *run) attempt(ctx context.Context, spec runSpec, prompt string, n int) (
 	// What ended the program is decided when it exits: a stop asked by
 	// then makes the run stopped; one asked later changes nothing. The
 	// slower ladder gives way to a force stop, and to the runner's own
-	// stop (ctx).
+	// stop (ctx); the runner's own ladder gives way to a force stop. A
+	// force stop asked with the run lost (the server ended a run it
+	// forced) is the ladder all the same, and wins over any other.
 	cuts := []ladderCut{{r.forceAsked, t.ladders.force}, {ctx.Done(), t.ladders.infra}}
+	infraCut := ladderCut{r.forceAsked, t.ladders.force}
+	infra := func() bool {
+		if closed(r.forceAsked) {
+			return t.ladders.ladder(group, t.ladders.force, exited)
+		}
+		return t.ladders.ladder(group, t.ladders.infra, exited, infraCut)
+	}
 watch:
 	for {
-		select {
-		case <-exited:
-			if r.stopped() {
-				how = endedByStop
-			}
-			break watch
-		case <-r.forceAsked:
+		if closed(r.forceAsked) { // first, whatever else is ready
 			how = endedByStop
 			finished = t.ladders.ladder(group, t.ladders.force, exited)
-		case <-r.stopAsked:
-			how = endedByStop
-			finished = t.ladders.ladder(group, t.ladders.stop, exited, cuts...)
-		case <-r.lost:
-			how = endedLost
-			finished = t.ladders.ladder(group, t.ladders.infra, exited)
-		case <-ctx.Done():
-			how = endedInfra
-			finished = t.ladders.ladder(group, t.ladders.infra, exited)
-		case <-tick.C:
-			if end := r.leaseEnd(ctx); end != endedItself {
-				how = end
-				finished = t.ladders.ladder(group, t.ladders.infra, exited)
-			} else if s.clock.Awake()-time.Duration(lastOutput.Load()) >= t.idle {
-				how = endedIdle
+		} else {
+			select {
+			case <-exited:
+				if r.stopped() {
+					how = endedByStop
+				}
+				break watch
+			case <-r.forceAsked:
+				continue
+			case <-r.stopAsked:
+				how = endedByStop
 				finished = t.ladders.ladder(group, t.ladders.stop, exited, cuts...)
+			case <-r.lost:
+				how = endedLost
+				finished = infra()
+			case <-ctx.Done():
+				how = endedInfra
+				finished = infra()
+			case <-tick.C:
+				if end := r.leaseEnd(ctx); end != endedItself {
+					how = end
+					finished = infra()
+				} else if s.clock.Awake()-time.Duration(lastOutput.Load()) >= t.idle {
+					how = endedIdle
+					finished = t.ladders.ladder(group, t.ladders.stop, exited, cuts...)
+					if r.stopped() || closed(r.forceAsked) {
+						how = endedByStop // a member's stop won while it went
+					}
+				}
 			}
 		}
 		if how != endedItself {
@@ -258,9 +274,15 @@ watch:
 		cut = true
 	case <-ctx.Done():
 		cut = true
+	case <-r.forceAsked: // what holds the pipes is ended now
+		select {
+		case <-drained:
+		default:
+			cut = true
+		}
 	}
 	if chanOpen(exited) || group.alive() {
-		finished = t.ladders.ladder(group, t.ladders.infra, exited) && finished
+		finished = infra() && finished
 	}
 	pipes.closeReads()
 	// The readers and what acts on their lines are waited for a while:
