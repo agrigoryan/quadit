@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -355,15 +356,16 @@ func TestATranscriptsWritesHaveTheirOwnLimit(t *testing.T) {
 		first, second := s.startRun(t, laptop, "SVA", "@artist"), s.startRun(t, laptop, "OPS", "@coder")
 		// 30 of the default 1,200 a minute: a run writes 15 times a minute.
 		s.call(t, s.owner, "", "PUT", "/api/v1/admin/settings/limits.api_per_minute", json.RawMessage("30"), 200, nil)
-		refusedAt := 0
-		for n := 1; n <= 31 && refusedAt == 0; n++ {
-			status, _ := s.post(t, laptop, w+"/runner/runs/"+first.id()+"/items", M{"claim_id": first.claim.Claim.Run.ClaimID, "items": texts(int64(n), 1, 10)})
-			if status == http.StatusTooManyRequests {
-				refusedAt = n
+		s.freshLimitMinute(t)
+		for n := 1; n <= 16; n++ {
+			status, out := s.post(t, laptop, w+"/runner/runs/"+first.id()+"/items", M{"claim_id": first.claim.Claim.Run.ClaimID, "items": texts(int64(n), 1, 10)})
+			want := http.StatusOK
+			if n == 16 {
+				want = http.StatusTooManyRequests
 			}
-		}
-		if refusedAt == 0 {
-			t.Fatal("a run's writes were never limited")
+			if status != want {
+				t.Fatalf("write %d of the minute: %d %s, want %d", n, status, out, want)
+			}
 		}
 		s.call(t, nil, laptop, "POST", w+"/runner/runs/"+first.id()+"/renew", M{"id": id.New(), "claim_id": first.claim.Claim.Run.ClaimID}, 200, nil)
 		s.write(t, second, 200, texts(1, 1, 10), nil)
@@ -812,21 +814,37 @@ func TestAComputersTranscriptCallsAreCountedRefusedOrNot(t *testing.T) {
 			}
 		}
 
-		// 30 of the default 1,200 a minute: the computer writes 120 a minute.
-		if time.Now().Second() > 50 {
-			time.Sleep(time.Duration(61-time.Now().Second()) * time.Second) // the count starts again each minute
-		}
+		// 30 of the default 1,200 a minute: the computer writes 120 a
+		// minute. Counted from a minute of its own, whatever the wall clock.
 		s.call(t, s.owner, "", "PUT", "/api/v1/admin/settings/limits.api_per_minute", json.RawMessage("30"), 200, nil)
-		for range 120 {
+		s.freshLimitMinute(t)
+		for range 119 {
 			// Refused before its handler: the workspace is not the computer's.
-			if status, out := s.post(t, laptop, "/api/v1/w/elsewhere/runner/runs/"+run.id()+"/items", body); status < 400 {
+			if status, out := s.post(t, laptop, "/api/v1/w/elsewhere/runner/runs/"+run.id()+"/items", body); status < 400 || status == http.StatusTooManyRequests {
 				t.Fatalf("a call to another workspace: %d %s", status, out)
 			}
 		}
-		if status, out := s.post(t, laptop, w+"/runner/runs/"+run.id()+"/items", body); status != 429 {
-			t.Fatalf("a write after its computer spent its count on calls refused: %d %s", status, out)
+		if status, out := s.post(t, laptop, w+"/runner/runs/"+run.id()+"/items", body); status != http.StatusOK {
+			t.Fatalf("the 120th call of the minute: %d %s", status, out)
+		}
+		if status, out := s.post(t, laptop, w+"/runner/runs/"+run.id()+"/items", body); status != http.StatusTooManyRequests {
+			t.Fatalf("the 121st call, after 119 refused: %d %s", status, out)
 		}
 	})
+}
+
+// limitMinutes numbers the minutes freshLimitMinute gave, so that no two
+// are one.
+var limitMinutes atomic.Int64
+
+// freshLimitMinute pins the clock the server's request limits count by to
+// the middle of a minute none of its calls were counted in, and holds it
+// there: what a test counts then starts from nothing, whatever the second
+// of the wall clock's minute.
+func (s *site) freshLimitMinute(t *testing.T) {
+	t.Helper()
+	at := time.Now().Truncate(time.Minute).Add(time.Duration(limitMinutes.Add(1))*time.Minute + 30*time.Second)
+	s.srv.SetLimitClock(func() time.Time { return at })
 }
 
 // beforeTranscript is a store that runs before as a transcript's write

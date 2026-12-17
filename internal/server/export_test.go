@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"time"
 
 	"golang.org/x/oauth2"
 
@@ -72,4 +73,12 @@ func (s *Server) LimitKeys() []string {
 		keys = append(keys, k)
 	}
 	return keys
+}
+
+// SetLimitClock sets the clock the request limiter counts its minutes by,
+// for tests.
+func (s *Server) SetLimitClock(clock func() time.Time) {
+	s.limits.mu.Lock()
+	defer s.limits.mu.Unlock()
+	s.limits.clock = clock
 }
