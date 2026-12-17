@@ -7,10 +7,12 @@
 // of the registry, where desktop-ci puts the stand-in's folder first
 // (QUADIT_DESKTOP_STANDIN_ON_PATH says it did).
 
-import { existsSync, mkdirSync, mkdtempSync, realpathSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chooseFolder, doneScripts, projectFolder, setUpFromCard } from "./agents";
+import { promisify } from "node:util";
+import { chooseFolder, doneScripts, projectFolder, STAND_IN, setUpFromCard } from "./agents";
 import { Desktop, expect, screen, test } from "./desktop";
 import { AGENT, newTask, quadit, type Run } from "./run";
 
@@ -30,6 +32,26 @@ function windowsEnv(run: Run): Record<string, string> {
     LOCALAPPDATA: localAppData,
     QUADIT_DESKTOP_QUADIT: run.binary,
   };
+}
+
+/**
+ * The program `name` resolves to on the PATH a program started now gets
+ * (the machine's, then the person's, as the app reads it:
+ * windows-environment.ts), or "" for none.
+ */
+async function resolvesTo(name: string): Promise<string> {
+  const script =
+    "$env:Path = (@([Environment]::GetEnvironmentVariable('Path', 'Machine'), [Environment]::GetEnvironmentVariable('Path', 'User')) | Where-Object { $_ }) -join ';'; " +
+    `$found = Get-Command '${name}' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1; ` +
+    "if ($found) { $found.Source }";
+  const { stdout } = await promisify(execFile)(
+    "powershell.exe",
+    ["-NoProfile", "-NonInteractive", "-Command", script],
+    {
+      timeout: 30_000,
+    },
+  );
+  return stdout.trim();
 }
 
 /** Whether a Quadit server answers at `origin`. */
@@ -74,6 +96,13 @@ test("the agents on this computer, set up from the card, work a task with the st
     "the stand-in programs on the registry's PATH: desktop-ci puts them there",
   );
   test.setTimeout(180_000);
+  // What the app's runner will start, before anything: the stand-in, never a program of the computer's own.
+  const stand = readFileSync(STAND_IN);
+  for (const name of ["claude.exe", "codex.exe"]) {
+    const found = await resolvesTo(name);
+    expect(found, `${name} on the PATH a program started now gets`).not.toBe("");
+    expect(readFileSync(found).equals(stand), `${found} is the stand-in`).toBe(true);
+  }
   const final = "Read the readme and found nothing to change.";
   const env = windowsEnv(run);
   const scripts = join(env.USERPROFILE ?? "", "scripts.json");
@@ -85,6 +114,8 @@ test("the agents on this computer, set up from the card, work a task with the st
   try {
     await desktop.addServer(run.server);
     const card = await setUpFromCard(desktop, await desktop.signedIn(run.server));
+    // The stand-in, as the app found it.
+    await expect(card.getByText(/^Claude Code 2\.1\.331.*: signed in/)).toBeVisible({ timeout: 30_000 });
     await chooseFolder(desktop, card, project, projectFolder("game"));
     await quadit(run, ["do", "task.update", JSON.stringify({ id: key, assignee: `@${AGENT.handle}` })]);
     await expect
@@ -92,6 +123,6 @@ test("the agents on this computer, set up from the card, work a task with the st
       .toBe(true);
     await screen(await desktop.pageOf(run.server), "windows-02-agents-on-this-computer.png");
   } finally {
-    await desktop.close();
+    await desktop.close({ allowQuit: true });
   }
 });

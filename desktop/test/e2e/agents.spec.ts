@@ -7,9 +7,10 @@
 // while the app starts (exit 3) and the app takes over once it stops; the
 // computer removed on the server (exit 4) is set up again from the card.
 // On a computer of the test's own: its home folder, its login shell's
-// PATH (the stand-in alone), and the runner's settings in that home.
+// PATH (the stand-in alone), and the runner's settings in a folder of its
+// own; the runner a test starts in a terminal, and the status it reads,
+// get the same (standInEnv). Each test's budget is the sum of its waits.
 
-import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -22,11 +23,15 @@ import {
   online,
   projectFolder,
   removeOnServer,
+  SET_UP_MS,
   setUpFromCard,
+  standInEnv,
   standInPrograms,
+  stopTerminal,
+  terminalRunner,
 } from "./agents";
 import { Desktop, expect, fakeComputer, test } from "./desktop";
-import { AGENT, bareEnv, newTask, quadit, type Run } from "./run";
+import { AGENT, newTask, quadit, type Run } from "./run";
 
 test.skip(process.platform === "win32", "Windows has its own case, in windows.spec.ts");
 
@@ -39,14 +44,18 @@ function agentsComputer(run: Run, final: string) {
   standInPrograms(computer.bin);
   const scripts = join(computer.root, "scripts.json");
   doneScripts(scripts, final);
-  const env = {
-    QUADIT_DESKTOP_QUADIT: run.binary,
-    HOME: computer.home,
-    SHELL: computer.shell,
-    FAKEAGENT_SCRIPTS: scripts,
-  };
-  return { ...computer, env };
+  // What a terminal of that computer has, and the app too, with its quadit and its login shell.
+  const shared = { ...standInEnv(computer), FAKEAGENT_SCRIPTS: scripts };
+  const env = { ...shared, QUADIT_DESKTOP_QUADIT: run.binary, SHELL: computer.shell };
+  return { ...computer, shared, env };
 }
+
+/** How long the server takes to show a computer offline once its runner stopped: a minute, and some. */
+const OFFLINE_MS = 75_000;
+/** How long a task given to the agent takes to be done. */
+const WORKED_MS = 60_000;
+/** How long the app's runner takes to stop once the app has quit, or Turn off. */
+const STOP_MS = 30_000;
 
 /** The agents' line in the panel. */
 async function panelLine(desktop: Desktop): Promise<string> {
@@ -63,22 +72,14 @@ async function worked(run: Run, key: string, final: string) {
   await expect
     .poll(async () => (await quadit(run, ["--json", "show", key])).includes(final), {
       message: `the agent's reply on ${key}`,
-      timeout: 60_000,
+      timeout: WORKED_MS,
     })
     .toBe(true);
 }
 
-/** `quadit runner serve` started in a terminal of the test's computer: the same settings folder as the app's runner. */
-function terminalRunner(run: Run, home: string): ChildProcess {
-  return spawn(run.binary, ["runner", "serve", "--stop-on-stdin-close"], {
-    stdio: ["pipe", "ignore", "ignore"],
-    env: { ...bareEnv(), HOME: home },
-  });
-}
-
 /** The id of the computer set up on the test's computer. */
-async function computerId(run: Run, home: string): Promise<string> {
-  const { setup } = await localStatus(run, { HOME: home });
+async function computerId(run: Run, env: Record<string, string>): Promise<string> {
+  const { setup } = await localStatus(run, env);
   expect(setup).not.toBeNull();
   return setup?.computer.id ?? "";
 }
@@ -92,7 +93,7 @@ async function signedIn(desktop: Desktop, run: Run): Promise<Page> {
 test("set up from the card, a folder chosen and a task worked; the panel says on, and Turn off stops it", async ({
   run,
 }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(60_000 + SET_UP_MS + 30_000 + WORKED_MS + 2 * STOP_MS + OFFLINE_MS);
   const final = "Read the readme and found nothing to change.";
   const computer = agentsComputer(run, final);
   const { project, key } = await newTask(run, "Look over the readme");
@@ -121,54 +122,55 @@ test("set up from the card, a folder chosen and a task worked; the panel says on
     expect(await panelLine(desktop)).toContain("On · E2E");
 
     await card.getByRole("button", { name: "Turn off" }).click();
-    await expect(card.getByText("Off", { exact: true })).toBeVisible({ timeout: 60_000 });
-    const id = await computerId(run, computer.home);
-    await expect.poll(() => localStatus(run, { HOME: computer.home }).then((s) => s.serving)).toBe(false);
-    await expect.poll(() => online(run, id), { timeout: 60_000 }).toBe(false);
+    await expect(card.getByText("Off", { exact: true })).toBeVisible({ timeout: STOP_MS });
+    const id = await computerId(run, computer.shared);
+    await expect.poll(() => localStatus(run, computer.shared).then((s) => s.serving), { timeout: STOP_MS }).toBe(false);
+    await expect.poll(() => online(run, id), { timeout: OFFLINE_MS }).toBe(false);
     expect(await panelLine(desktop)).toContain("Off · E2E");
   } finally {
-    await desktop.close();
+    await desktop.close({ allowQuit: true });
   }
 });
 
 test("a runner in a terminal serves the computer while the app starts (exit 3), and the app takes over once it stops", async ({
   run,
 }) => {
-  test.setTimeout(240_000);
+  test.setTimeout(2 * 60_000 + SET_UP_MS + 2 * STOP_MS + 30_000 + 90_000 + 30_000);
   const computer = agentsComputer(run, "Done.");
   const data = mkdtempSync(join(tmpdir(), "quadit-desktop-app-"));
   let desktop = await Desktop.launch(data, run, [], { env: computer.env });
   try {
     await setUpFromCard(desktop, await signedIn(desktop, run));
   } finally {
-    await desktop.close();
+    await desktop.close({ allowQuit: true });
   }
   // The app's runner stops once the app has quit; then a terminal's serves the computer.
-  await expect.poll(() => localStatus(run, { HOME: computer.home }).then((s) => s.serving)).toBe(false);
-  const terminal = terminalRunner(run, computer.home);
+  await expect.poll(() => localStatus(run, computer.shared).then((s) => s.serving), { timeout: STOP_MS }).toBe(false);
+  const terminal = terminalRunner(run, computer.shared);
   try {
-    await expect.poll(() => localStatus(run, { HOME: computer.home }).then((s) => s.serving)).toBe(true);
+    await expect.poll(() => localStatus(run, computer.shared).then((s) => s.serving), { timeout: STOP_MS }).toBe(true);
     expect(terminal.exitCode).toBeNull();
+    // Still on in the app: it waits for the terminal's runner (exit 3), and tries again.
     desktop = await Desktop.launch(data, run, [], { env: computer.env });
     const page = await desktop.signedIn(run.server);
     await page.goto(`${run.server}/e2e/settings/computers`);
     const card = cardOf(page);
-    await expect(card.getByText("Served from a terminal")).toBeVisible({ timeout: 30_000 });
-    expect(await panelLine(desktop)).toContain("Served from a terminal");
+    await expect(card.getByText("Waiting for the terminal")).toBeVisible({ timeout: 30_000 });
+    expect(await panelLine(desktop)).toContain("Waiting for the terminal");
 
-    terminal.stdin?.end();
-    // Looked at again every minute.
+    await stopTerminal(terminal);
+    // Tried again about once a minute.
     await expect(card.getByText("On", { exact: true })).toBeVisible({ timeout: 90_000 });
   } finally {
-    terminal.stdin?.end();
-    await desktop.close();
+    await stopTerminal(terminal).catch(() => {});
+    await desktop.close({ allowQuit: true });
   }
 });
 
 test("the computer removed on the server (exit 4) needs attention, and Set up again serves it again", async ({
   run,
 }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(60_000 + 2 * SET_UP_MS + 60_000 + 30_000);
   const computer = agentsComputer(run, "Done.");
   const desktop = await Desktop.launch(mkdtempSync(join(tmpdir(), "quadit-desktop-app-")), run, [], {
     env: computer.env,
@@ -176,14 +178,17 @@ test("the computer removed on the server (exit 4) needs attention, and Set up ag
   try {
     const page = await signedIn(desktop, run);
     const card = await setUpFromCard(desktop, page);
-    await removeOnServer(run, await computerId(run, computer.home));
+    await removeOnServer(run, await computerId(run, computer.shared));
 
-    await expect(card.getByText("Removed", { exact: true })).toBeVisible({ timeout: 60_000 });
+    await expect(card.getByText("Not accepted", { exact: true })).toBeVisible({ timeout: 60_000 });
     expect(await panelLine(desktop)).toContain("Needs attention");
-    // Allowed before: no question this time.
+    // A new computer: asked again, and allowed.
+    const before = (await desktop.recorded()).dialogs.length;
+    await desktop.answerNextDialog(0);
     await card.getByRole("button", { name: "Set up again" }).click();
-    await expect(card.getByText("On", { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(card.getByText("On", { exact: true })).toBeVisible({ timeout: SET_UP_MS });
+    expect((await desktop.recorded()).dialogs.length).toBe(before + 1);
   } finally {
-    await desktop.close();
+    await desktop.close({ allowQuit: true });
   }
 });
