@@ -8,6 +8,7 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"math"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -175,7 +176,7 @@ func (t *transcript) said(events []programEvent) {
 			}
 			t.noticeLocked(words, &Meta{Before: ev.Before, After: ev.After})
 		case usageSaid:
-			u := ev.Usage
+			u := saneUsage(ev.Usage)
 			if !t.billedByKey {
 				u.CostUSD = 0
 			}
@@ -452,6 +453,23 @@ func (t *transcript) done(w itemsWrite) {
 	if w.Stage != "" && w.Stage == t.stage {
 		t.stageChanged = false
 	}
+}
+
+// saneUsage is a usage as the server takes it: a count below 0 or past
+// 2^53, a cost below 0 or not finite, is left out (0) as not told.
+func saneUsage(u Usage) Usage {
+	for _, n := range []*int64{&u.InputTokens, &u.OutputTokens, &u.CacheReadTokens, &u.CacheWriteTokens, &u.ContextTokens, &u.ContextWindow} {
+		if *n < 0 || *n > 1<<53 {
+			*n = 0
+		}
+	}
+	if u.Turns < 0 {
+		u.Turns = 0
+	}
+	if u.CostUSD < 0 || math.IsNaN(u.CostUSD) || math.IsInf(u.CostUSD, 0) {
+		u.CostUSD = 0
+	}
+	return u
 }
 
 // itemBytes is about what an item weighs in memory.

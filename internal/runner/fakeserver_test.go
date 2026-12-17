@@ -609,6 +609,8 @@ func (f *fakeServer) End(ctx context.Context, run, claim string, e Ended) error 
 		return err
 	}
 	switch {
+	case len(e.Files) > maxFiles || e.FilesMore < 0:
+		return answered(400, "", "files: at most 200, the rest counted in files_more")
 	case r.stop && e.State == StateDone:
 		return answered(409, "stop_requested", "this run was asked to stop: stop the program and end the run stopped")
 	case e.State == StateDone && r.accepted == nil:

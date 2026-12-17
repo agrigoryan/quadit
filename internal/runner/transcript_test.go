@@ -2,6 +2,7 @@ package runner
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -155,6 +156,19 @@ func TestToolsWhoseEndsAreForgottenAreHeldNoLongerThanTheServerTakesThem(t *test
 	}
 	if len(tr.held) > maxOpen || len(tr.open) > maxOpen {
 		t.Fatalf("%d items held, %d open", len(tr.held), len(tr.open))
+	}
+}
+
+func TestAUsageOutOfRangeIsNotTold(t *testing.T) {
+	tr := newTestTranscript()
+	tr.workIn("/home/p/game", true)
+	tr.said([]programEvent{usageSaid{Usage: Usage{InputTokens: -5, OutputTokens: 1 << 60, CacheReadTokens: 7, CostUSD: math.Inf(1), Turns: -1}}})
+	if u := tr.usageNow(); *u != (Usage{CacheReadTokens: 7}) {
+		t.Fatalf("told %+v", u)
+	}
+	tr.said([]programEvent{usageSaid{Usage: Usage{CostUSD: -0.5}}})
+	if u := tr.usageNow(); u.CostUSD != 0 {
+		t.Fatalf("told %+v", u)
 	}
 }
 

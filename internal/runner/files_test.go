@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
 )
 
 // gitRepo is a git repository in a temporary folder, with one commit of
@@ -130,5 +132,21 @@ func TestTheFilesOfARunAreAtMostTwoHundred(t *testing.T) {
 	files, more := st.changed(ctx)
 	if len(files) != maxFiles || more != 50 {
 		t.Fatalf("%d files, %d more", len(files), more)
+	}
+}
+
+func TestARunsEndNamesTheFilesItsProgramChanged(t *testing.T) {
+	w := newWorld(t, "claude", []fakeagent.Step{working[0], working[1], {Touch: "made.txt"},
+		{Out: `{"type":"result","subtype":"success","is_error":false,"result":"Made it."}`}})
+	dir := w.folders["SVA"]
+	git(t, dir, "init", "-q")
+	write(t, filepath.Join(dir, "README.md"), "# game\n")
+	git(t, dir, "add", "-A")
+	git(t, dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "start")
+	run := w.srv.request(w.claim("SVA-12"))
+	w.serve()
+	end := w.srv.waitEnd(t, run)
+	if end.State != StateDone || !reflect.DeepEqual(end.Files, []FileChange{{Path: "made.txt", Added: 1}}) || end.FilesMore != 0 {
+		t.Fatalf("the end %+v", end)
 	}
 }
