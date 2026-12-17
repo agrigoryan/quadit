@@ -68,3 +68,65 @@ describe("settleTail", () => {
     expect(settleTail("```go\nfunc a() { **x")).toBe("```go\nfunc a() { **x");
   });
 });
+
+describe("what is not sure is left as it is", () => {
+  it("draws whole a text with a reference or footnote definition", () => {
+    const text = "See [the guide][g] and note[^1].\n\n[g]: https://example.org\n\n[^1]: A qualification.\n\nMore\n";
+    expect(splitGrowing(text)).toEqual({ done: [], tail: text });
+  });
+
+  it("cuts no more from a fence inside a list or a quote, or indented, or an HTML block", () => {
+    const listFence = "Before.\n\n- ~~~\n  first\n  ~~~\n\n~~~\nsecond\n\n[docs](https://example.org)\n\n~~~\n\nAfter\n";
+    // A list's item starts no block: the text before it stays with it.
+    expect(splitGrowing(listFence)).toEqual({ done: [], tail: listFence });
+    const quoteFence = "Before.\n\n> ```\n> a\n\nAfter.\n\nMore\n";
+    expect(splitGrowing(quoteFence).done).toEqual(["Before."]);
+    const html = "Before.\n\n<pre>\n\n**not bold**\n\n</pre>\n\nAfter\n";
+    expect(splitGrowing(html).done).toEqual(["Before."]);
+    // And the tidying leaves such a tail as it is.
+    expect(settleTail("- ```\n  **x")).toBe("- ```\n  **x");
+    expect(settleTail("<pre>\n**x")).toBe("<pre>\n**x");
+  });
+
+  it("repairs no link and closes nothing inside code", () => {
+    // The link repair would eat the span's closing backtick.
+    expect(settleTail("`[docs](https://example.org) [x](a`")).toBe("`[docs](https://example.org) [x](a`");
+    // A double-backtick span is closed by two.
+    expect(settleTail("Use ``a ` [x](b")).toBe("Use ``a ` [x](b``");
+    // A fence's line of digits, and an indented code line, as they are.
+    expect(settleTail("```\n12345")).toBe("```\n12345");
+    expect(settleTail("Run:\n\n    ls *.ts")).toBe("Run:\n\n    ls *.ts");
+    // Past an escape a mark is a letter: left alone.
+    expect(settleTail("a \\*b *c")).toBe("a \\*b *c");
+  });
+
+  it("holds a table's first row until its second is whole", () => {
+    expect(settleTail("Scores:\n\n| a | b |")).toBe("Scores:\n");
+    expect(settleTail("Scores:\n\n| a | b |\n|---|-")).toBe("Scores:\n");
+    expect(settleTail("Scores:\n\n| a | b |\n|---|---|\n| one")).toBe("Scores:\n\n| a | b |\n|---|---|\n| one");
+  });
+});
+
+describe("text an agent wrote, made to be slow", () => {
+  const quick = (text: string) => {
+    const started = performance.now();
+    const { tail } = splitGrowing(text);
+    settleTail(tail);
+    return performance.now() - started;
+  };
+
+  it.each([
+    ["a line of [", `${"[".repeat(65_536)}a`],
+    ["a line of [ then an address coming", `${"[".repeat(65_536)}](http`],
+    ["stars then underscores", `${"*a ".repeat(11_000)}${"_b_ ".repeat(8_000)}`],
+    ["the same, short enough to be read", `${"*a ".repeat(600)}${"_b_ ".repeat(400)}`],
+    ["backticks of every length", Array.from({ length: 360 }, (_, i) => "`".repeat(i + 1)).join(" x ")],
+    ["list markers before no fence", `${"- ".repeat(32_768)}x`],
+    ["spaces before no fence", `${" ".repeat(65_536)}x`],
+    ["definition-like lines", `${"[".repeat(1000)}\n`.repeat(64)],
+  ])("reads %s quickly", (_name, text) => {
+    // Warm once: the first call pays for compiling.
+    quick(text);
+    expect(quick(text)).toBeLessThan(50);
+  });
+});
