@@ -96,6 +96,7 @@ func (f *runFixture) opens() []runRoute {
 		{"GET " + ws + "/tasks", w + "/tasks"},
 		{"GET " + ws + "/tasks/{ref}", w + "/tasks/" + f.key},
 		{"GET " + ws + "/tasks/{ref}/context", w + "/tasks/" + f.key + "/context"},
+		{"GET " + ws + "/tasks/{ref}/runs", w + "/tasks/" + f.key + "/runs?ids=x"},
 		{"GET " + ws + "/decisions", w + "/decisions"},
 		{"GET " + ws + "/epics/{ref}", w + "/epics/" + f.epic},
 		{"GET " + ws + "/epics/{ref}/activity", w + "/epics/" + f.epic + "/activity"},

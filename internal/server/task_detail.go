@@ -305,7 +305,8 @@ func (who *viewer) checkedTaskRows(ctx context.Context, t core.Task, ref string)
 }
 
 // taskRunsShown is how many of a task's ended runs its read shows, the
-// newest; its open runs are all shown.
+// newest; its open runs are all shown. Older ones are read by id as a page
+// of the task's history read back names them (handleTaskRuns).
 const taskRunsShown = 50
 
 // taskRows is a task with the rows that hang on it, as stored: what the web
@@ -444,4 +445,29 @@ func mergeRuns(a, b []core.Run) []core.Run {
 		return cmp.Or(cmp.Compare(b.RequestedAt, a.RequestedAt), cmp.Compare(a.ID, b.ID))
 	})
 	return out
+}
+
+// taskRunsByID is the most runs one read of a task's runs by id gives.
+const taskRunsByID = 100
+
+// handleTaskRuns answers the runs of a task named by ids=, as its read
+// gives them: the older ones a page of its history read back names, which
+// the read (taskRunsShown) left out. An id of no run of the task is left
+// out of the answer.
+func (s *Server) handleTaskRuns(x *c) error {
+	t, err := x.taskByRef(x.ctx(), x.r.PathValue("ref"))
+	if err != nil {
+		return err
+	}
+	ids := splitList(x.r.URL.Query().Get("ids"))
+	if len(ids) > taskRunsByID {
+		return &engine.Error{Code: engine.CodeInvalid, Field: "ids", Message: fmt.Sprintf("at most %d runs at once; ask again for the rest", taskRunsByID)}
+	}
+	runs := []core.Run{}
+	if len(ids) > 0 {
+		if err := x.db.List(x.ctx(), &runs, store.Q{Where: []store.Cond{store.Eq("task_id", t.ID), store.In("id", ids)}, Order: "-requested_at,id"}); err != nil {
+			return err
+		}
+	}
+	return x.ok(map[string]any{"runs": runs})
 }

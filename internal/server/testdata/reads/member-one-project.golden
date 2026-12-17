@@ -5373,6 +5373,31 @@ How many phases?
  }
 }
 
+=== GET /api/v1/w/games/tasks/SVA-1/runs?ids=nope
+200
+{
+ "runs": []
+}
+
+=== GET /api/v1/w/games/tasks/OPS-1/runs?ids=nope
+404
+{
+ "error": {
+  "code": "not_found",
+  "message": "task OPS-1 not found"
+ }
+}
+
+=== GET /api/v1/w/games/tasks/NOPE-1/runs?ids=nope
+404
+{
+ "error": {
+  "code": "not_found",
+  "field": "task",
+  "message": "task \"NOPE-1\" does not exist in this workspace"
+ }
+}
+
 === GET /api/v1/w/games/tasks/SVA-1/run-outlook?agent=@artist
 200
 {

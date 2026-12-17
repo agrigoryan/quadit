@@ -731,6 +731,7 @@ func (rw *richWorkspace) reads() []read {
 	}
 	add(inWS("/tasks/{ref}", "/tasks/"+id("task SVA-1"), "/tasks/"+id("task OPS-1"), "/tasks/SVA-1?since=150", "/tasks/OPS-1?since=0&compact=1", "/tasks/SVA-1?since=0&format=text",
 		"/tasks/SVA-1?max_chars=10", "/tasks/SVA-1?full=1&format=text", "/tasks/NOPE-1", "/tasks/SVA-999", "/tasks/nonsense")...)
+	add(inWS("/tasks/{ref}/runs", "/tasks/SVA-1/runs?ids=nope", "/tasks/OPS-1/runs?ids=nope", "/tasks/NOPE-1/runs?ids=nope")...)
 	add(inWS("/tasks/{ref}/run-outlook", "/tasks/SVA-1/run-outlook?agent=@artist", "/tasks/OPS-1/run-outlook?agent=@ops", "/tasks/SVA-1/run-outlook?agent=@nobody")...)
 	add(inWS("/projects/{key}/run-outlook", "/projects/SVA/run-outlook?agent=@artist", "/projects/OPS/run-outlook?agent=@ops", "/projects/NOPE/run-outlook?agent=@artist")...)
 	// A run's transcript, whole and in pages; its live stream ends with the run.

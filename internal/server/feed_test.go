@@ -287,3 +287,41 @@ func TestATaskReadSinceAPositionSaysWhereAPageCutShortEnds(t *testing.T) {
 		}
 	})
 }
+
+// TestATasksRunsReadByID: the runs a page of a task's history names are
+// read by id, those of that task alone, a hundred at most at once.
+func TestATasksRunsReadByID(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
+		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Boss", "assignee": "@artist"})
+		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Other"})
+		var made struct {
+			Events []struct {
+				EntityID string `json:"entity_id"`
+			} `json:"events"`
+		}
+		s.call(t, s.owner, "", "GET", w+"/events?task=SVA-1&after=0&types=run.created", nil, 200, &made)
+		if len(made.Events) != 1 {
+			t.Fatalf("the task has %d runs, want 1", len(made.Events))
+		}
+		run := made.Events[0].EntityID
+		var got struct {
+			Runs []struct {
+				ID     string `json:"id"`
+				TaskID string `json:"task_id"`
+			} `json:"runs"`
+		}
+		s.call(t, s.owner, "", "GET", w+"/tasks/SVA-1/runs?ids="+run+",nope", nil, 200, &got)
+		if len(got.Runs) != 1 || got.Runs[0].ID != run {
+			t.Fatalf("the task's runs by id: %+v", got.Runs)
+		}
+		s.call(t, s.owner, "", "GET", w+"/tasks/SVA-2/runs?ids="+run, nil, 200, &got)
+		if len(got.Runs) != 0 {
+			t.Fatalf("another task's runs by id give this one's: %+v", got.Runs)
+		}
+		s.call(t, s.owner, "", "GET", w+"/tasks/SVA-1/runs?ids="+strings.Repeat("x,", 101), nil, 400, nil)
+	})
+}

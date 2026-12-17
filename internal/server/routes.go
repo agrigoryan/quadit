@@ -135,6 +135,7 @@ func (s *Server) coreRoutes() []route {
 		// Finding tasks, decisions and rows.
 		{"GET " + w + "/tasks", s.workspaceMember(s.handleListTasks), "Find tasks. All filters combine.", taskFilters + "; view: a saved view's slug or name; cursor: next_cursor from the last answer, to read on; count: true for the number only; fields: comma-separated; raw: true for stored rows", "find"},
 		{"GET " + w + "/tasks/{ref}", s.workspaceMember(s.handleShowTask), "One task with decisions, comments, sub-tasks, relations, links and files.", "since: feed position, to get only what changed after it; full: true to not cut long text; max_chars; raw: true", "find"},
+		{"GET " + w + "/tasks/{ref}/runs", s.workspaceMember(s.handleTaskRuns), "Some of a task's agents' runs, by id: those a page of its history read back names (run.created) that its read did not give.", "ids: comma-separated, at most 100", "find"},
 		{"GET " + w + "/tasks/{ref}/context", s.workspaceMember(s.handleShowTaskContext), "The context pack: the task, its parents, epic, standing preferences, recent decisions, linked docs.", "full: true", "find"},
 		{"GET " + w + "/inbox", s.workspaceMember(s.handleListInbox), "The caller's inbox.", "all: true to include read items; limit", "find"},
 		{"GET " + w + "/search", s.workspaceMember(s.handleSearch), "Full-text search across tasks, decisions, comments and docs.", "q: text; kind: task, comment, decision, doc; limit", "find"},
