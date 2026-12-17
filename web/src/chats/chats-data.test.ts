@@ -211,11 +211,13 @@ describe("the composer in a chat", () => {
     const chat = chatRow("c1");
     const members = [me, bea, ada, cody];
     expect(
-      addressedAgents({ body: "@cody have a look", task: chat, handTo: null, members, me }).map((m) => m.handle),
+      addressedAgents({ body: "@cody have a look", task: chat, handTo: null, members, me: me.user_id }).map(
+        (m) => m.handle,
+      ),
     ).toEqual(["ada"]);
     const task = taskRow("t2");
     expect(
-      addressedAgents({ body: "@cody have a look", task, handTo: null, members, me }).map((m) => m.handle),
+      addressedAgents({ body: "@cody have a look", task, handTo: null, members, me: me.user_id }).map((m) => m.handle),
     ).toEqual(["cody"]);
   });
 });
