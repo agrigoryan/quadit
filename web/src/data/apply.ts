@@ -78,7 +78,10 @@ export function applyEvent(
   // of both projects already holds it where it went, and keeps it.
   if (ev.type === "task.moved_out") {
     const held = d.peek("tasks")[ev.entity_id];
-    if (held && held.project_id === ev.project_id && wanted("tasks", ev.entity_id)) d.drop("tasks", ev.entity_id);
+    if (held && held.project_id === ev.project_id && wanted("tasks", ev.entity_id)) {
+      d.drop("tasks", ev.entity_id);
+      dropTaskRows(d, ev.entity_id);
+    }
     return;
   }
 
@@ -89,14 +92,22 @@ export function applyEvent(
 
   if (data.row) {
     const row = data.row;
+    const key = keyOf(name, row);
+    if (!wanted(name, key)) return;
+    // A worktree the computer removed (or that went with its computer) is no longer one of the task's.
+    if (name === "worktrees" && row.removed_at) d.drop(name, key);
     // A task opened earlier keeps nothing stale: the event row is complete.
-    if (wanted(name, keyOf(name, row))) d.put(name, row);
+    else d.put(name, row);
     return;
   }
 
   const id = name === "watchers" ? `${String(data.user_id ?? ev.audience_id)}:${ev.entity_id}` : ev.entity_id;
   if (data.gone === true) {
-    if (wanted(name, id)) d.drop(name, id);
+    if (wanted(name, id)) {
+      d.drop(name, id);
+      // A task gone for good takes what hangs on it.
+      if (name === "tasks") dropTaskRows(d, id);
+    }
     return;
   }
   if (data.changes) {
@@ -109,6 +120,18 @@ export function applyEvent(
     fields.updated_seq = ev.seq;
     for (const target of data.ids ?? [id]) {
       if (wanted(name, target)) d.patch(name, target, fields);
+    }
+  }
+}
+
+/** The rows of a task the copy holds apart from it: they leave with it (moved out of reach, or purged). */
+const TASK_ROWS = ["runs", "links", "worktrees"] as const;
+
+/** Drops the rows of task taskID that go with it. */
+function dropTaskRows(d: CopyOnWrite, taskID: string) {
+  for (const name of TASK_ROWS) {
+    for (const [key, row] of Object.entries(d.peek(name))) {
+      if (row.task_id === taskID) d.drop(name, key);
     }
   }
 }

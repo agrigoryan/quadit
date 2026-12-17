@@ -283,8 +283,17 @@ export function loadBootstrap(slug: string, data: BootstrapData, opts: LoadOptio
       if (old?.description && task) c.tasks[id] = { ...task, description: old.description };
     }
     // Nor what an opened task or page brought: its comments, files and links, a database's properties and views.
+    // What hangs on a task of a project no longer in the copy goes: the reader lost it.
+    const projectIDs = new Set(Object.keys(c.projects));
+    const lost = (row: AnyRow) => {
+      const task = typeof row.task_id === "string" ? keep.collections.tasks[row.task_id] : undefined;
+      return !!task && !projectIDs.has(task.project_id);
+    };
     for (const name of ["comments", "attachments", "links", "properties", "dbviews"] as const) {
-      Object.assign(c[name], keep.collections[name]);
+      const table = c[name] as Dict<AnyRow>;
+      for (const [key, row] of Object.entries(keep.collections[name] as Dict<AnyRow>)) {
+        if (!lost(row)) table[key] = row;
+      }
     }
     // Watchers of opened tasks other than me, and deleted tasks and questions shown in the trash.
     c.watchers = { ...keep.collections.watchers, ...c.watchers };

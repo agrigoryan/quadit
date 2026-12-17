@@ -249,4 +249,48 @@ describe("applyEvent on a task moved to another project", () => {
   it("brings nothing to a reader of the new project alone, who sees it after a reload", () => {
     expect(apply(withRows({}), moved, out).tasks.t1).toBeUndefined();
   });
+
+  const hanging = {
+    runs: [
+      { id: "r1", task_id: "t1" },
+      { id: "r2", task_id: "t2" },
+    ],
+    links: [
+      { id: "l1", task_id: "t1" },
+      { id: "l2", task_id: "t2" },
+    ],
+    worktrees: [
+      { id: "w1", task_id: "t1" },
+      { id: "w2", task_id: "t2" },
+    ],
+  };
+
+  it("takes its runs, links and worktrees with it for a reader of the old project alone", () => {
+    const next = apply(withRows({ ...hanging, tasks: [{ id: "t1", project_id: "p1" }] }), out);
+    expect([Object.keys(next.runs), Object.keys(next.links), Object.keys(next.worktrees)]).toEqual([["r2"], ["l2"], ["w2"]]);
+  });
+
+  it("keeps its runs, links and worktrees for a reader of both", () => {
+    const next = apply(withRows({ ...hanging, tasks: [{ id: "t1", project_id: "p1" }] }), moved, out);
+    expect(Object.keys(next.runs).sort()).toEqual(["r1", "r2"]);
+    expect(Object.keys(next.worktrees).sort()).toEqual(["w1", "w2"]);
+  });
+
+  it("takes them with a task gone for good", () => {
+    const purged = event(9, { type: "task.deleted", data: { id: "t1", gone: true } });
+    const next = apply(withRows({ ...hanging, tasks: [{ id: "t1", project_id: "p1" }] }), purged);
+    expect(next.tasks.t1).toBeUndefined();
+    expect([Object.keys(next.runs), Object.keys(next.links), Object.keys(next.worktrees)]).toEqual([["r2"], ["l2"], ["w2"]]);
+  });
+});
+
+describe("applyEvent on a worktree", () => {
+  const told = (seq: number, row: AnyRow) =>
+    event(seq, { type: "worktree.updated", entity_type: "worktree", entity_id: String(row.id), data: { row } });
+
+  it("puts the row, and drops it once removed", () => {
+    const live = apply(emptyCollections(), told(1, { id: "w1", task_id: "t1", ahead: 2 }));
+    expect(live.worktrees.w1).toMatchObject({ ahead: 2 });
+    expect(apply(live, told(2, { id: "w1", task_id: "t1", ahead: 2, removed_at: 5 })).worktrees.w1).toBeUndefined();
+  });
 });

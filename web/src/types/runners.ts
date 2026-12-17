@@ -70,7 +70,7 @@ export interface ComputerFolder {
  * and behind the base, files not committed, whether pushed and whether in
  * the base), its size, and why it is kept once its task is closed.
  */
-export interface Worktree {
+export type Worktree = {
   id: string;
   runner_id: string;
   project_id: string;
@@ -92,7 +92,7 @@ export interface Worktree {
   /** When the computer said it is gone, or the computer was removed. */
   removed_at?: number;
   updated_seq: number;
-}
+};
 
 /** A worktree as its computer's folder shows it, to the computer's owner and admins: with its path on the computer and its task's key. */
 export type ComputerWorktree = Worktree & { path: string; task_key: string };

@@ -171,6 +171,28 @@ describe("loadBootstrap", () => {
     expect(getState().lostProjects).toEqual([]);
   });
 
+  it("drops across a reload what an opened task brought once its project is no longer in the copy", () => {
+    loadBootstrap(
+      "acme",
+      boot({
+        tasks: [
+          { id: "t1", project_id: "p1" },
+          { id: "t2", project_id: "p2" },
+        ],
+        links: [
+          { id: "l1", task_id: "t1" },
+          { id: "l2", task_id: "t2" },
+        ],
+        projects: [
+          { id: "p1", key: "SVA" },
+          { id: "p2", key: "OPS" },
+        ],
+      }),
+    );
+    loadBootstrap("acme", boot({ tasks: [{ id: "t1", project_id: "p1" }], projects: [{ id: "p1", key: "SVA" }] }));
+    expect(Object.keys(getState().collections.links)).toEqual(["l1"]);
+  });
+
   it("says the finished work is still on its way when only the open part came", () => {
     loadBootstrap("acme", boot({ part: "open", rest: 3 }));
     expect(getState().restLoaded).toBe(false);
