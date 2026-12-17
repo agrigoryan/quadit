@@ -94,7 +94,8 @@ interface Base {
 /** A thing drawn on its own, which no line joins across: a message, a run's block, a question's card. */
 type Card =
   | { kind: "comment"; at: number; seq: number; thread: Thread }
-  | { kind: "run"; at: number; seq: number; item: RunBlockItem }
+  /** `tie` orders runs at one place (one comment asked two agents): by when each was made, then by id. */
+  | { kind: "run"; at: number; seq: number; tie: string; item: RunBlockItem }
   | { kind: "question"; at: number; seq: number; decision: Decision };
 
 /** A step on the way to an item: field changes and files are merged before they are put into words. */
@@ -290,34 +291,43 @@ function fold(atoms: Atom[]): Atom[] {
   return out;
 }
 
+/** A place in the feed and its time: an event's, or a comment's that the history read does not reach. */
+interface Point {
+  at: number;
+  seq: number;
+}
+
 /**
- * Where something without an event of its own in the history goes: just
- * after the last event at or before `at` (the history is in the feed's
- * order, which is the order of time).
+ * Where something without a place of its own goes: just after the last
+ * known place at or before `at` (feed places are in the order of time).
+ * `points` are the history's events and the comments it does not reach.
  */
-function seqAt(events: FeedEvent[], at: number): number {
-  const before = events.findLast((ev) => ev.at <= at);
-  return before ? before.seq : 0;
+function seqAt(points: Point[], at: number): number {
+  let seq = 0;
+  for (const point of points) if (point.at <= at && point.seq > seq) seq = point.seq;
+  return seq;
 }
 
 /**
  * The task's runs as blocks. A run sits just after what asked it: the
- * comment, the assignment or the answer whose feed position is its cause;
- * one with no cause there (it goes on from another, or its cause is older
- * than the history read) sits where it was made.
+ * comment, the assignment or the answer whose feed position is its cause,
+ * whether or not the history read reaches it (a comment past the first
+ * events read keeps its place too). One with no cause (it goes on from
+ * another) sits where it was made. A new session is told only between runs
+ * whose programs took the prompt: a run not yet accepted has no session.
  */
-function runCards(events: FeedEvent[], runs: Run[], replies: Map<string, Thread>): Card[] {
+function runCards(events: FeedEvent[], points: Point[], runs: Run[], replies: Map<string, Thread>): Card[] {
   const made = new Map<string, number>();
   for (const ev of events) if (ev.type === "run.created") made.set(ev.entity_id, ev.seq);
-  const inHistory = new Set(events.map((ev) => ev.seq));
   const lastGeneration = new Map<string, number>();
   return [...runs]
-    .sort((a, b) => a.requested_at - b.requested_at)
+    .sort((a, b) => a.requested_at - b.requested_at || a.id.localeCompare(b.id))
     .map((run): Card => {
-      const before = lastGeneration.get(run.conversation_id);
-      lastGeneration.set(run.conversation_id, run.generation);
-      const cause = run.cause_seq !== undefined && inHistory.has(run.cause_seq) ? run.cause_seq : undefined;
-      const seq = cause ?? made.get(run.id) ?? seqAt(events, run.requested_at);
+      const accepted = !!run.accepted_at;
+      const before = accepted ? lastGeneration.get(run.conversation_id) : undefined;
+      if (accepted) lastGeneration.set(run.conversation_id, run.generation);
+      const seq = run.cause_seq ?? made.get(run.id) ?? seqAt(points, run.requested_at);
+      const tie = `${String(made.get(run.id) ?? Number.MAX_SAFE_INTEGER).padStart(16, "0")}:${run.id}`;
       const item: RunBlockItem = {
         kind: "run",
         id: `run-${run.id}`,
@@ -327,7 +337,7 @@ function runCards(events: FeedEvent[], runs: Run[], replies: Map<string, Thread>
         newSession: before !== undefined && before !== run.generation,
       };
       // Half a place on: after its cause, before whatever came next.
-      return { kind: "run", at: run.requested_at, seq: seq + 0.5, item };
+      return { kind: "run", at: run.requested_at, seq: seq + 0.5, tie, item };
     });
 }
 
@@ -344,13 +354,19 @@ export function buildTimeline(taskId: string, sources: TimelineSources): Timelin
     if (ev.type === "decision.opened") asked.add(ev.entity_id);
     atoms.push(...atomsOf(ev, taskId, known, withDecision, questions));
   }
-  // A question asked before the history read begins still has its card, where it was asked.
+  const points: Point[] = events.map(({ at, seq }) => ({ at, seq }));
+  for (const comment of Object.values(comments)) {
+    const seq = (comment as Comment & { created_seq?: number }).created_seq;
+    if (comment?.task_id === taskId && seq !== undefined && !(comment.id in commentSeq))
+      points.push({ at: comment.created_at, seq });
+  }
+  // A question asked outside the history read still has its card, where it was asked.
   for (const decision of decisions)
     if (!asked.has(decision.id))
       atoms.push({
         kind: "question",
         at: decision.created_at,
-        seq: seqAt(events, decision.created_at) + 0.5,
+        seq: seqAt(points, decision.created_at) + 0.5,
         decision,
       });
 
@@ -368,8 +384,9 @@ export function buildTimeline(taskId: string, sources: TimelineSources): Timelin
     const seq = commentSeq[thread.comment.id] ?? stored ?? Number.MAX_SAFE_INTEGER;
     atoms.push({ kind: "comment", at: thread.comment.created_at, seq, thread });
   }
-  atoms.push(...runCards(events, runs, replies));
-  atoms.sort((a, b) => a.seq - b.seq || a.at - b.at);
+  atoms.push(...runCards(events, points, runs, replies));
+  const tieOf = (atom: Atom) => (atom.kind === "run" ? atom.tie : "");
+  atoms.sort((a, b) => a.seq - b.seq || a.at - b.at || tieOf(a).localeCompare(tieOf(b)));
 
   const items: TimelineItem[] = [];
   /** Ids of the lines that later phrases may join. */

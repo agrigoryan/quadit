@@ -131,16 +131,15 @@ describe("buildTimeline", () => {
     expect(said(items)).toEqual(["created this task", "assigned this to @ada", "run:r1", "comment:c1"]);
   });
 
-  it("puts a run whose cause is not in the history where it was made", () => {
+  it("puts a run with no cause where it was made: by its own event, else by when it was asked", () => {
     const events = [ev(10, "comment.created", { entity_id: "c1" }), ev(12, "comment.created", { entity_id: "c2" })];
     const comments = { c1: comment("c1", 10), c2: comment("c2", 12) };
-    // By its own event when the history has it; else by when it was asked.
     expect(
       said(
         timeline({
           events: [...events, ev(11, "run.created", { entity_id: "r1" })].sort((a, b) => a.seq - b.seq),
           comments,
-          runs: [run("r1", { cause_seq: 3 })],
+          runs: [run("r1")],
         }),
       ),
     ).toEqual(["comment:c1", "run:r1", "comment:c2"]);
@@ -148,6 +147,39 @@ describe("buildTimeline", () => {
       "comment:c1",
       "run:r1",
       "comment:c2",
+    ]);
+  });
+
+  it("keeps a run after its cause when the cause is past the history read, and one with none after the comments before it", () => {
+    // The history read stops at seq 12; c3 (seq 600) came live, and a run it asked for, and one asked later with no cause.
+    const events = [ev(10, "comment.created", { entity_id: "c1" }), ev(12, "comment.created", { entity_id: "c2" })];
+    const comments = { c1: comment("c1", 10), c2: comment("c2", 12), c3: comment("c3", 600) };
+    const items = timeline({
+      events,
+      comments,
+      runs: [run("asked", { cause_seq: 600, requested_at: 600_500 }), run("later", { requested_at: 601_000 })],
+    });
+    expect(said(items)).toEqual(["comment:c1", "comment:c2", "comment:c3", "run:asked", "run:later"]);
+  });
+
+  it("orders runs one comment asked for alike on every load: by when each was made, then by id", () => {
+    const events = [
+      ev(10, "comment.created", { entity_id: "c1" }),
+      ev(11, "run.created", { entity_id: "rb" }),
+      ev(12, "run.created", { entity_id: "ra" }),
+    ];
+    const runs = [
+      run("ra", { cause_seq: 10, requested_at: 10_000 }),
+      run("rb", { cause_seq: 10, requested_at: 10_000 }),
+    ];
+    const comments = { c1: comment("c1", 10) };
+    expect(said(timeline({ events, comments, runs }))).toEqual(["comment:c1", "run:rb", "run:ra"]);
+    expect(said(timeline({ events, comments, runs: runs.toReversed() }))).toEqual(["comment:c1", "run:rb", "run:ra"]);
+    // Neither made in the history read: by id.
+    expect(said(timeline({ events: events.slice(0, 1), comments, runs: runs.toReversed() }))).toEqual([
+      "comment:c1",
+      "run:ra",
+      "run:rb",
     ]);
   });
 
@@ -171,13 +203,25 @@ describe("buildTimeline", () => {
   it("says a new session began where a run's generation is not the one before it in its conversation", () => {
     const items = timeline({
       runs: [
-        run("r1", { requested_at: 1000, generation: 1 }),
-        run("r2", { requested_at: 2000, generation: 1 }),
-        run("r3", { requested_at: 3000, generation: 2 }),
-        run("other", { requested_at: 4000, generation: 7, conversation_id: "conv2" }),
+        run("r1", { requested_at: 1000, generation: 1, accepted_at: 1100 }),
+        run("r2", { requested_at: 2000, generation: 1, accepted_at: 2100 }),
+        // Queued, and one that never started: no session yet (generation 0), said nothing and changing nothing.
+        run("queued", { requested_at: 2500, generation: 0, state: "not_started" }),
+        run("r3", { requested_at: 3000, generation: 2, accepted_at: 3100 }),
+        run("r4", { requested_at: 3500, generation: 2, accepted_at: 3600 }),
+        run("other", { requested_at: 4000, generation: 7, conversation_id: "conv2", accepted_at: 4100 }),
+        run("waiting", { requested_at: 5000, generation: 0, state: "requested" }),
       ],
     });
-    expect(items.map((item) => item.kind === "run" && item.newSession)).toEqual([false, false, true, false]);
+    expect(items.map((item) => item.kind === "run" && item.newSession)).toEqual([
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+    ]);
   });
 
   it("puts a question's card where it was asked, in place of the line that asked it", () => {
