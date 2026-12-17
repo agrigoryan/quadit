@@ -8,27 +8,21 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"errors"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 )
 
 // maxFiles is the most changed files an end names; the rest are counted.
 const maxFiles = 200
 
-// The bounds of a scan of a run's files: git's time for all of it (a
-// folder git is slow in has no files told, nothing worse), what git may
-// print, and what is read of new files to count their lines (a file past
-// its share, or past what is left of all, is counted as not known: 0).
+// The bounds of a scan of a run's files besides git's own (gitCall): what
+// is read of new files to count their lines (a file past its share, or
+// past what is left of all, is counted as not known: 0).
 const (
-	gitWithin      = 30 * time.Second
-	maxGitOutput   = 16 << 20
 	maxFileRead    = 4 << 20
 	maxNewFileRead = 32 << 20
 )
@@ -52,7 +46,7 @@ type gitState struct {
 // repository or git cannot tell (none is installed, it refuses the folder,
 // ctx ended).
 func gitNow(ctx context.Context, folder string, env []string) *gitState {
-	st := &gitState{folder: folder, env: gitEnv(env)}
+	st := &gitState{folder: folder, env: env}
 	inside, err := st.git(ctx, "rev-parse", "--is-inside-work-tree")
 	if err != nil || strings.TrimSpace(string(inside)) != "true" {
 		return nil
@@ -158,65 +152,11 @@ func (st *gitState) read(ctx context.Context) (map[string]FileChange, map[string
 	return changes, others, nil
 }
 
-// git runs git in the folder, with nothing on its standard input, and
-// gives what it printed: an error past maxGitOutput, or once ctx ends.
-//
-// What is turned off here keeps git from hanging or asking (a file
-// system monitor, a diff or text conversion helper, a password prompt, a
-// lock): hardening, not a sandbox. The program already ran in the folder
-// as the same person, with the same rights.
+// git runs git in the folder, hardened (gitCall), and gives what it
+// printed.
 func (st *gitState) git(ctx context.Context, args ...string) ([]byte, error) {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false"}, args...)...)
-	cmd.Dir, cmd.Env, cmd.Stdin = st.folder, st.env, strings.NewReader("")
-	cmd.WaitDelay = time.Second // a helper that holds its output does not hold the scan
-	out := &boundedBuffer{most: maxGitOutput, over: cancel}
-	cmd.Stdout = out
-	if err := cmd.Run(); err != nil {
-		return nil, err
-	}
-	if out.full {
-		return nil, errors.New("git printed more than is read")
-	}
-	return out.b.Bytes(), nil
+	return gitCall{dir: st.folder, env: st.env}.run(ctx, args...)
 }
-
-// boundedBuffer keeps what is written up to most bytes; past it, over is
-// called and the writes fail.
-type boundedBuffer struct {
-	b    bytes.Buffer
-	most int
-	over func()
-	full bool
-}
-
-func (w *boundedBuffer) Write(p []byte) (int, error) {
-	if w.full || w.b.Len()+len(p) > w.most {
-		w.full = true
-		w.over()
-		return 0, errors.New("past what is read")
-	}
-	return w.b.Write(p)
-}
-
-// gitEnv is the environment git runs in: the program's, without what
-// would point git at another repository, index, object store or
-// configuration than the folder's, taking no lock a program in the folder
-// could find held, asking nothing, fetching nothing.
-func gitEnv(env []string) []string {
-	out := slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
-		name, _, _ := strings.Cut(kv, "=")
-		return slices.Contains(gitElsewhere, name) || strings.HasPrefix(name, "GIT_CONFIG")
-	})
-	return append(out, "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=", "GIT_NO_LAZY_FETCH=1")
-}
-
-// gitElsewhere are the variables that point git at another repository,
-// index or object store than the folder's, or that gitEnv sets.
-var gitElsewhere = []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-	"GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX", "GIT_OPTIONAL_LOCKS", "GIT_TERMINAL_PROMPT", "GIT_ASKPASS", "SSH_ASKPASS", "GIT_NO_LAZY_FETCH",
-	"GIT_EXTERNAL_DIFF", "GIT_DIFF_OPTS", "GIT_SSH", "GIT_SSH_COMMAND"}
 
 // linesOf is how many lines a new file holds: 0 for a binary one (a NUL
 // in its first 8000 bytes, as git tells one), one that is not a regular

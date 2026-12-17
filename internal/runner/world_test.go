@@ -3,6 +3,7 @@ package runner
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,10 +24,11 @@ func testTimings() *timings {
 		idle: 30 * time.Minute, watchdogTick: 5 * time.Millisecond,
 		ladders: ladders{stop: []ladderStep{{sigInterrupt, 2 * time.Second}, {sigTerminate, time.Second}, {sigKill, time.Second}},
 			infra: []ladderStep{{sigTerminate, time.Second}, {sigKill, time.Second}}, force: []ladderStep{{sigKill, time.Second}}, poll: 2 * time.Millisecond},
-		drain: 300 * time.Millisecond, attemptWaits: []time.Duration{5 * time.Millisecond, 5 * time.Millisecond},
+		drain: 2 * time.Second, attemptWaits: []time.Duration{5 * time.Millisecond, 5 * time.Millisecond},
 		sessionQuiet: 5 * time.Minute, sessionCheck: 10 * time.Millisecond, folderPoll: 5 * time.Millisecond,
 		probe: time.Hour, probeWithin: 10 * time.Second, awayFirst: 5 * time.Millisecond, awayMax: 20 * time.Millisecond,
 		endOnStop: time.Second, lastSends: 2 * time.Second, syncFolders: 5 * time.Second, promptWrite: 5 * time.Second,
+		setupWithin: 10 * time.Second, sweepEvery: time.Hour, fetchEvery: time.Hour,
 	}
 }
 
@@ -196,7 +198,19 @@ func (w *world) serveAs(name string) {
 	w.cancel, w.done = cancel, make(chan error, 1)
 	cfg := w.config()
 	cfg.Name = name
-	go func() { w.done <- Serve(ctx, cfg) }()
+	go func() {
+		// A runner started again at once may find its serve lock still
+		// held a moment: by a child another test forked from this process
+		// and not yet started its program in, which holds every file the
+		// process had open until then. Not another runner: tried again.
+		for until := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			err := Serve(ctx, cfg)
+			if !errors.Is(err, ErrAnotherServes) || time.Now().After(until) {
+				w.done <- err
+				return
+			}
+		}
+	}()
 }
 
 // stop stops the runner, as SIGINT to serve does, and gives what Serve
@@ -221,7 +235,7 @@ func (w *world) claim(key string, items ...Item) Claim {
 	var c Claim
 	c.Run.ID = id.New()
 	c.Agent.Handle, c.Agent.Name, c.Agent.Program = "@builder", "Builder", w.program // handles as the real route gives them
-	c.Task.Key, c.Task.Title = key, "A task"
+	c.Task.ID, c.Task.Key, c.Task.Title = "t-"+key, key, "A task"
 	c.Task.ProjectKey, _, _ = strings.Cut(key, "-")
 	c.Task.ProjectID = "p-" + c.Task.ProjectKey
 	c.FolderLabel = "~/" + strings.ToLower(c.Task.ProjectKey)

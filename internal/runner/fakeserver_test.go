@@ -95,6 +95,14 @@ type fakeServer struct {
 	onCall func(name string)
 	// applied are the reports taken, by id: what each was (reportPrint).
 	applied map[string]string
+	// sweeps are the worktree reports taken, in order; closed the tasks
+	// (by id) the server calls closed; branches, each task's worktree
+	// branch on this computer as the accepts told it (by key), which a
+	// claim then carries; siblings, what every claim names.
+	sweeps   []WorktreesReport
+	closed   map[string]bool
+	branches map[string]string
+	siblings []Sibling
 }
 
 type fakeRun struct {
@@ -120,7 +128,7 @@ type fakeRun struct {
 }
 
 func newFakeServer() *fakeServer {
-	return &fakeServer{changed: make(chan struct{}), runs: map[string]*fakeRun{}, refuse: map[string]bool{}, refuseHard: map[string]int{}, failAs: map[string]int{}, applied: map[string]string{}, awayFor: map[string]bool{}, goneFor: map[string]bool{}, loseAnswer: map[string]bool{},
+	return &fakeServer{changed: make(chan struct{}), runs: map[string]*fakeRun{}, refuse: map[string]bool{}, refuseHard: map[string]int{}, failAs: map[string]int{}, applied: map[string]string{}, closed: map[string]bool{}, branches: map[string]string{}, awayFor: map[string]bool{}, goneFor: map[string]bool{}, loseAnswer: map[string]bool{},
 		computer: Computer{ID: "computer-1", Name: "Test Mac", Parallel: 2}, now: time.Now}
 }
 
@@ -284,14 +292,17 @@ func (f *fakeServer) Register(_ context.Context, reg Registration) (Computer, er
 	return f.computer, nil
 }
 
-func (f *fakeServer) SetFolder(_ context.Context, project, label string) (Folder, error) {
+func (f *fakeServer) SetFolder(_ context.Context, project string, spec FolderSpec) (Folder, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	key := strings.TrimPrefix(project, "p-") // by its id (p-KEY) or its key
 	if err := f.call("folder " + key); err != nil {
 		return Folder{}, err
 	}
-	folder := Folder{ProjectID: "p-" + key, ProjectKey: key, Label: label}
+	if spec.Mode != ModeInPlace && spec.Mode != ModeWorktree {
+		return Folder{}, answered(400, "", "mode: in_place or worktree")
+	}
+	folder := Folder{ProjectID: "p-" + key, ProjectKey: key, Label: spec.Label, Mode: spec.Mode, Base: spec.Base}
 	f.computer.Folders = append(slices.DeleteFunc(f.computer.Folders, func(x Folder) bool { return x.ProjectKey == key }), folder)
 	return folder, nil
 }
@@ -353,6 +364,12 @@ func (f *fakeServer) Claim(ctx context.Context, wait time.Duration) (*Claim, err
 				r.claim.NextOrdinal = max(r.claim.NextOrdinal, ordinal+1)
 			}
 			r.claim.Run.LeaseMS, r.claim.Run.AcceptMS = f.leaseOf().Milliseconds(), f.acceptOf().Milliseconds()
+			if folder, ok := f.folderLocked(r.claim.Task.ProjectKey); ok && r.claim.Place.Mode == "" {
+				r.claim.Place.Mode, r.claim.Place.Base = cmp.Or(folder.Mode, ModeInPlace), folder.Base
+			}
+			if r.claim.Place.Mode == ModeWorktree {
+				r.claim.Place.Branch, r.claim.Place.Siblings = f.branches[r.claim.Task.Key], f.siblings
+			}
 			f.changeLocked()
 			c := r.claim
 			f.mu.Unlock()
@@ -383,9 +400,15 @@ func (f *fakeServer) nextLocked() *fakeRun {
 		if r.state != "requested" {
 			continue
 		}
+		// One run a place: a folder in place, a task's worktree.
+		folder, _ := f.folderLocked(r.claim.Task.ProjectKey)
 		busy := false
 		for _, other := range f.runs {
-			busy = busy || (!f.anyFolder && (other.state == "claimed" || other.state == "running") && other.claim.Task.ProjectKey == r.claim.Task.ProjectKey)
+			same := other.claim.Task.ProjectKey == r.claim.Task.ProjectKey
+			if folder.Mode == ModeWorktree {
+				same = other.claim.Task.Key == r.claim.Task.Key
+			}
+			busy = busy || (!f.anyFolder && (other.state == "claimed" || other.state == "running") && same)
 		}
 		if !busy {
 			return r
@@ -482,6 +505,9 @@ func (f *fakeServer) Accept(_ context.Context, run, claim string, a Accepted) er
 		return answered(409, "claim_lost", "this run is no longer this claim's: it ended, was stopped, or its claim lapsed; drop it")
 	}
 	r.accepts++
+	if a.Place != nil && a.Place.Branch != "" {
+		f.branches[r.claim.Task.Key] = a.Place.Branch
+	}
 	f.applyLocked(a.ID, "accept", run, claim, a)
 	r.accepted, r.state = &a, "running"
 	f.changeLocked()
@@ -644,6 +670,38 @@ func (f *fakeServer) End(ctx context.Context, run, claim string, e Ended) error 
 	return f.answerLocked("end")
 }
 
+// folderLocked is the computer's folder for a project, by its key.
+func (f *fakeServer) folderLocked(project string) (Folder, bool) {
+	for _, folder := range f.computer.Folders {
+		if folder.ProjectKey == project {
+			return folder, true
+		}
+	}
+	return Folder{}, false
+}
+
+// Worktrees takes a sweep's report as the real route does: at most 500
+// held, and answers which of the tasks held are closed.
+func (f *fakeServer) Worktrees(_ context.Context, w WorktreesReport) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.call("worktrees"); err != nil {
+		return nil, err
+	}
+	if len(w.Held) > maxHeldReport {
+		return nil, answered(400, "", "held: at most 500")
+	}
+	f.sweeps = append(f.sweeps, w)
+	closed := []string{}
+	for _, h := range w.Held {
+		if f.closed[h.Task] {
+			closed = append(closed, h.Task)
+		}
+	}
+	f.changeLocked()
+	return closed, nil
+}
+
 // run is a run as the server holds it now.
 func (f *fakeServer) run(id string) fakeRun {
 	f.mu.Lock()
@@ -654,7 +712,14 @@ func (f *fakeServer) run(id string) fakeRun {
 // waitFor waits until ok holds of the server, for ten seconds at most.
 func (f *fakeServer) waitFor(t *testing.T, what string, ok func(f *fakeServer) bool) {
 	t.Helper()
-	deadline := time.NewTimer(10 * time.Second)
+	f.waitWithin(t, 10*time.Second, what, ok)
+}
+
+// waitWithin is waitFor, d at most: for what a restart and git take
+// before it, on a computer busy with the other tests.
+func (f *fakeServer) waitWithin(t *testing.T, d time.Duration, what string, ok func(f *fakeServer) bool) {
+	t.Helper()
+	deadline := time.NewTimer(d)
 	defer deadline.Stop()
 	for {
 		f.mu.Lock()

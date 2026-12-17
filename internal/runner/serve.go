@@ -112,6 +112,9 @@ type timings struct {
 	lastSends            time.Duration // a run's last accept and transcript, before its end, in all
 	syncFolders          time.Duration // the folders made the server's as serve starts, the setup held
 	promptWrite          time.Duration // the prompt written to the program, in all
+	setupWithin          time.Duration // a worktree's .quadit/setup, at most
+	sweepEvery           time.Duration // the worktrees looked at, told and removed, this often
+	fetchEvery           time.Duration // a repository fetched by the sweep, at most this often
 }
 
 func defaultTimings() timings {
@@ -121,6 +124,7 @@ func defaultTimings() timings {
 		attemptWaits: []time.Duration{10 * time.Second, time.Minute}, sessionQuiet: 5 * time.Minute, sessionCheck: 30 * time.Second,
 		folderPoll: time.Second, probe: 10 * time.Minute, probeWithin: 10 * time.Second,
 		awayFirst: time.Second, awayMax: time.Minute, endOnStop: 5 * time.Second, lastSends: 10 * time.Second, syncFolders: 30 * time.Second, promptWrite: time.Minute,
+		setupWithin: 10 * time.Minute, sweepEvery: 10 * time.Minute, fetchEvery: 10 * time.Minute,
 	}
 }
 
@@ -139,6 +143,10 @@ type serving struct {
 
 	failMu   sync.Mutex
 	failSaid map[string]time.Time // a kind of call that keeps failing → when that was last said
+
+	// gitOnce checks the git worktrees are made with once (gitErr).
+	gitOnce sync.Once
+	gitErr  error
 
 	mu      sync.Mutex
 	setup   Setup
@@ -161,6 +169,7 @@ type serving struct {
 	folders     map[string]string     // a folder's lock key → the run of this runner holding it
 	active      map[string]*run       // the runs working, by id: one claim of each
 	closedRuns  map[runKey]closedRun
+	fetchedAt   map[string]time.Time // a repository → when it was last fetched
 	// unkept are what could not be written down while serving (a run's
 	// end, a folder's closed or stuck mark): whatever stopped serving, it
 	// returns an error for them (ErrNotKept), the stop asked among them.
@@ -385,6 +394,12 @@ func Serve(ctx context.Context, cfg Config) (err error) {
 		return goneOr(ctx, err)
 	}
 	s.syncFolders(ctx, computer)
+	// The worktrees are swept beside the runs, and stop with them.
+	var sweeping sync.WaitGroup
+	defer sweeping.Wait()
+	sweep, stopSweep := context.WithCancel(ctx)
+	defer stopSweep()
+	sweeping.Go(func() { s.sweepLoop(sweep) })
 	s.say("", "serving %s as %s, %d at once", setup.Workspace.Name, computer.Name, max(computer.Parallel, 1))
 	return goneOr(ctx, s.claimRuns(ctx, computer.Parallel))
 }
@@ -650,12 +665,13 @@ func (s *serving) syncFolders(ctx context.Context, computer Computer) {
 	for _, f := range local {
 		same := false
 		for _, there := range computer.Folders {
-			same = same || (there.ProjectID == f.ProjectID && there.Label == f.Label)
+			// A server that says no mode is one that knows only in place.
+			same = same || (there.ProjectID == f.ProjectID && there.Label == f.Label && (there.Mode == "" || there.Mode == f.mode()) && there.Base == f.Base)
 		}
 		if same {
 			continue
 		}
-		if _, err := s.srv.SetFolder(ctx, f.ProjectID, f.Label); err != nil {
+		if _, err := s.srv.SetFolder(ctx, f.ProjectID, f.spec()); err != nil {
 			s.computerGone(err)
 			s.say("", "the folder %s for %s could not be set on the server: %v", f.Label, f.Project, err)
 		}

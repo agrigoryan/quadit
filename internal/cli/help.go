@@ -85,10 +85,24 @@ Agents on this computer, for the work you give them:
 var helpTopics = map[string]string{
 	"agent": helpAgent,
 	"runner": `quadit runner: this computer runs the agents you give work
-  runner add PROJECT FOLDER    the folder an agent works in for PROJECT's tasks; the first add (or
+  runner add PROJECT FOLDER [--mode worktree|in_place] [--base BRANCH]
+                               the folder an agent works in for PROJECT's tasks; the first add (or
                                serve) adds this computer to your workspace, with your login; once
-                               it is set up (join among them), with the computer's own token
+                               it is set up (join among them), with the computer's own token.
+                               In a git repository each task works in a worktree of its own, on
+                               a branch quadit/KEY-title made from BRANCH (origin's default), so
+                               tasks run side by side and your checkout is never touched; the
+                               agent commits there, Quadit never merges or pushes. A folder in no
+                               repository, or --mode in_place, works in the folder itself, one
+                               run at a time. A folder that is, holds or lies inside another
+                               project's is refused
   runner remove PROJECT        no folder for PROJECT here any more (the folder itself is left)
+  runner worktrees             the tasks' worktrees here: branch, what is not committed or pushed,
+                               size. One whose task is closed and that holds nothing found
+                               nowhere else is removed by the runner by itself
+  runner worktree remove TASK [--discard]
+                               remove a task's worktree and branch; one that holds what exists
+                               nowhere else only with --discard, which says first what is lost
   runner join SERVER --workspace SLUG
                                set this computer up as a computer already made for it in SLUG on
                                SERVER (the desktop app makes one), with no login needed here:

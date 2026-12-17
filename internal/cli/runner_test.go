@@ -160,7 +160,7 @@ func TestAComputerIsSetUpByItsFirstFolderAndForgotten(t *testing.T) {
 	}
 	var added bytes.Buffer
 	rc := &runnerCommand{ctx: t.Context(), dir: testRunnerDir(t), out: &added}
-	if err := rc.addWith(folderRules{home: home}, "sva", game); err != nil {
+	if err := rc.addWith(folderRules{home: home}, adding{project: "sva", folder: game}); err != nil {
 		t.Fatal(err)
 	}
 	// Its registration taken, never passed over: what it says when it is
@@ -349,7 +349,7 @@ func TestAFolderSwappedWhileItIsAddedIsNotSaved(t *testing.T) {
 		}
 	}
 	rc := &runnerCommand{ctx: t.Context(), dir: testRunnerDir(t), out: io.Discard}
-	if err := rc.addWith(folderRules{home: filepath.Dir(w.work)}, "sva", game); err == nil || !strings.Contains(err.Error(), "changed while it was added") {
+	if err := rc.addWith(folderRules{home: filepath.Dir(w.work)}, adding{project: "sva", folder: game}); err == nil || !strings.Contains(err.Error(), "changed while it was added") {
 		t.Fatalf("a folder swapped: %v", err)
 	}
 	if setup, err := agentrunner.ReadSetup(testRunnerDir(t)); err != nil || len(setup.Folders) != 0 {
@@ -373,7 +373,7 @@ func TestTwoFirstAddsMakeOneComputerAndKeepBothFolders(t *testing.T) {
 		}
 		wg.Go(func() {
 			rc := &runnerCommand{ctx: t.Context(), dir: dir, out: io.Discard}
-			errs[i] = rc.addWith(folderRules{home: home}, project, folder)
+			errs[i] = rc.addWith(folderRules{home: home}, adding{project: project, folder: folder})
 		})
 	}
 	wg.Wait()
@@ -416,7 +416,7 @@ func TestTheRunnersLimitsAreSaidInItsHelpAndAtTheFirstAdd(t *testing.T) {
 	var first, second strings.Builder
 	for _, out := range []*strings.Builder{&first, &second} {
 		rc := &runnerCommand{ctx: t.Context(), dir: testRunnerDir(t), out: out}
-		if err := rc.addWith(folderRules{home: filepath.Dir(w.work)}, "sva", game); err != nil {
+		if err := rc.addWith(folderRules{home: filepath.Dir(w.work)}, adding{project: "sva", folder: game}); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -1,0 +1,178 @@
+package cli
+
+import (
+	"bytes"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	agentrunner "github.com/agrigoryan/quadit/internal/runner"
+)
+
+// gitRepoAt makes a git repository with one commit at dir, with no
+// configuration of the person's.
+func gitRepoAt(t *testing.T, dir string) {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("# a\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"init", "-q"}, {"add", "-A"}, {"commit", "-q", "-m", "start"}} {
+		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main"}, args...)...)
+		cmd.Dir, cmd.Env = dir, append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+}
+
+// A folder in a git repository works in worktrees unless in place is
+// asked: a subfolder of it too, the program starting in the same
+// subfolder of each worktree.
+func TestAFolderInARepositoryIsAddedForWorktrees(t *testing.T) {
+	w := newToolWorld(t)
+	srv := newComputerServer(t)
+	writeJSON(t, w.base, map[string]string{"url": srv.url, "token": personToken})
+	game := filepath.Join(w.work, "game")
+	gitRepoAt(t, game)
+	web := filepath.Join(game, "web")
+	if err := os.MkdirAll(web, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var said bytes.Buffer
+	rc := &runnerCommand{ctx: t.Context(), dir: testRunnerDir(t), out: &said}
+	if err := rc.addWith(folderRules{home: filepath.Dir(w.work)}, adding{project: "sva", folder: web}); err != nil {
+		t.Fatal(err)
+	}
+	if b := srv.body("PUT /runner/folders/sva"); b["mode"] != "worktree" || b["base"] != nil {
+		t.Fatalf("the folder sent: %v", b)
+	}
+	setup, err := agentrunner.ReadSetup(testRunnerDir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	canon, _ := filepath.EvalSymlinks(game)
+	if f := setup.Folders[0]; f.Mode != agentrunner.ModeWorktree || f.Repo != canon || f.Sub != "web" || f.Base != "" {
+		t.Fatalf("the folder kept: %+v", f)
+	}
+	if !strings.Contains(said.String(), "each task in a worktree of its own made from origin's default branch") {
+		t.Fatalf("add said: %s", said.String())
+	}
+	// Added again in place, with a base: refused; in place: kept so.
+	if err := rc.addWith(folderRules{home: filepath.Dir(w.work)}, adding{project: "sva", folder: game, mode: "in_place", base: "main"}); err == nil || !strings.Contains(err.Error(), "--base is for worktree mode") {
+		t.Fatalf("in place with a base: %v", err)
+	}
+	if err := rc.addWith(folderRules{home: filepath.Dir(w.work)}, adding{project: "sva", folder: game, mode: "in_place"}); err != nil {
+		t.Fatal(err)
+	}
+	if b := srv.body("PUT /runner/folders/sva"); b["mode"] != "in_place" {
+		t.Fatalf("the folder sent: %v", b)
+	}
+	// A base the repository does not have is refused; one it has is sent.
+	if err := rc.addWith(folderRules{home: filepath.Dir(w.work)}, adding{project: "sva", folder: game, base: "nowhere"}); err == nil || !strings.Contains(err.Error(), "the base nowhere is not a branch") {
+		t.Fatalf("a base not there: %v", err)
+	}
+	if err := rc.addWith(folderRules{home: filepath.Dir(w.work)}, adding{project: "sva", folder: game, base: "main"}); err != nil {
+		t.Fatal(err)
+	}
+	if b := srv.body("PUT /runner/folders/sva"); b["mode"] != "worktree" || b["base"] != "main" {
+		t.Fatalf("the folder sent: %v", b)
+	}
+}
+
+// A folder in no repository works in place; worktree mode is refused for
+// it, saying why.
+func TestAFolderInNoRepositoryWorksInPlace(t *testing.T) {
+	w := newToolWorld(t)
+	srv := newComputerServer(t)
+	writeJSON(t, w.base, map[string]string{"url": srv.url, "token": personToken})
+	plain := filepath.Join(w.work, "plain")
+	if err := os.MkdirAll(plain, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	rc := &runnerCommand{ctx: t.Context(), dir: testRunnerDir(t), out: io.Discard}
+	if err := rc.addWith(folderRules{home: filepath.Dir(w.work)}, adding{project: "sva", folder: plain, mode: "worktree"}); err == nil ||
+		!strings.Contains(err.Error(), "cannot work in worktrees: it is in no git repository with a commit") {
+		t.Fatalf("worktree mode in no repository: %v", err)
+	}
+	if slices.Contains(srv.sent(), "PUT /runner/folders/sva as computer") {
+		t.Fatal("a folder refused was sent")
+	}
+	if err := rc.addWith(folderRules{home: filepath.Dir(w.work)}, adding{project: "sva", folder: plain}); err != nil {
+		t.Fatal(err)
+	}
+	if b := srv.body("PUT /runner/folders/sva"); b["mode"] != "in_place" {
+		t.Fatalf("the folder sent: %v", b)
+	}
+}
+
+// A folder that is, holds or lies inside another project's folder is
+// refused, and one repository through two folders of worktree mode (W2).
+func TestFoldersThatWouldShareFilesAreRefused(t *testing.T) {
+	w := newToolWorld(t)
+	srv := newComputerServer(t)
+	writeJSON(t, w.base, map[string]string{"url": srv.url, "token": personToken})
+	repo := filepath.Join(w.work, "repo")
+	gitRepoAt(t, repo)
+	a, b := filepath.Join(repo, "a"), filepath.Join(repo, "b")
+	for _, d := range []string{a, b, filepath.Join(a, "inner")} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rules := folderRules{home: filepath.Dir(w.work)}
+	rc := &runnerCommand{ctx: t.Context(), dir: testRunnerDir(t), out: io.Discard}
+	if err := rc.addWith(rules, adding{project: "sva", folder: a}); err != nil {
+		t.Fatal(err)
+	}
+	for folder, words := range map[string]string{
+		a:                         "is the folder of SVA already",
+		filepath.Join(a, "inner"): "lies inside",
+		repo:                      "holds",
+		b:                         "is in the same repository as",
+		testRunnerDir(t):          "Quadit's own runner folder",
+	} {
+		if err := rc.addWith(rules, adding{project: "gam", folder: folder}); err == nil || !strings.Contains(err.Error(), words) {
+			t.Fatalf("%s: %v, want %q", folder, err, words)
+		}
+	}
+	if slices.Contains(srv.sent(), "PUT /runner/folders/gam as computer") {
+		t.Fatal("a folder refused was sent")
+	}
+	// In place beside it, in the same repository: nothing shared.
+	if err := rc.addWith(rules, adding{project: "gam", folder: b, mode: "in_place"}); err != nil {
+		t.Fatal(err)
+	}
+	// The project's own folder, moved within: no other's.
+	if err := rc.addWith(rules, adding{project: "sva", folder: filepath.Join(a, "inner")}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAddTakesItsModeAndBaseOnce(t *testing.T) {
+	t.Parallel()
+	for args, want := range map[string]adding{
+		"sva ~/x":                             {project: "sva", folder: "~/x"},
+		"sva ~/x --mode worktree --base main": {project: "sva", folder: "~/x", mode: "worktree", base: "main"},
+		"--mode=in_place sva ~/x":             {project: "sva", folder: "~/x", mode: "in_place"},
+		"sva ~/x --base=release/2":            {project: "sva", folder: "~/x", base: "release/2"},
+	} {
+		if got, ok := addArgs(strings.Fields(args)); !ok || got != want {
+			t.Errorf("%q: %+v, %v", args, got, ok)
+		}
+	}
+	for _, args := range []string{"sva", "sva ~/x --mode", "sva ~/x --mode bogus", "sva ~/x --base a --base b", "sva ~/x more", "sva ~/x --base="} {
+		if _, ok := addArgs(strings.Fields(args)); ok {
+			t.Errorf("%q taken", args)
+		}
+	}
+}

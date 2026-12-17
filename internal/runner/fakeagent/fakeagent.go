@@ -72,6 +72,9 @@ type Step struct {
 	// ({key} is the task's key, from the prompt), in the program's
 	// environment, and records what it printed and its exit status.
 	Quadit []string `json:"quadit,omitempty"`
+	// Git runs git in the folder the program works in with these
+	// arguments, as an agent commits its work, and records it as Quadit's.
+	Git []string `json:"git,omitempty"`
 	// LeaveStdin, as the first step, leaves the prompt unread: the child a
 	// later step starts holds standard input as it is.
 	LeaveStdin bool `json:"leave_stdin,omitempty"`
@@ -323,6 +326,21 @@ func run(which string, args []string) int {
 				}
 			}
 			record(Record{Ran: step.Quadit, Said: string(said), Exit: exit, Start: start})
+		case step.Git != nil:
+			args := append([]string{"-c", "user.name=Agent", "-c", "user.email=agent@example.invalid", "-c", "commit.gpgsign=false"}, step.Git...)
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			cmd := exec.CommandContext(ctx, "git", args...)
+			cmd.Env = append(withoutFake(os.Environ()), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
+			said, err := cmd.CombinedOutput()
+			cancel()
+			exit := 0
+			if err != nil {
+				exit = -1
+				if cmd.ProcessState != nil {
+					exit = cmd.ProcessState.ExitCode()
+				}
+			}
+			record(Record{Ran: append([]string{"git"}, step.Git...), Said: string(said), Exit: exit, Start: start})
 		case step.Exit != nil:
 			return *step.Exit
 		}

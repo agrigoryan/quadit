@@ -160,10 +160,10 @@ func (t *transcript) setStage(stage string) {
 }
 
 // notice adds a line of the runner's own.
-func (t *transcript) notice(text string, meta *Meta) {
+func (t *transcript) notice(text string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.noticeLocked(text, meta)
+	t.noticeLocked(text, nil)
 }
 
 func (t *transcript) noticeLocked(text string, meta *Meta) {
