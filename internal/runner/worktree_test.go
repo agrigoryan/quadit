@@ -732,6 +732,20 @@ func TestAFolderInPlaceWorksAsBefore(t *testing.T) {
 	}
 }
 
+// A claim that says another mode than this computer's folder has fails
+// to start, saying both.
+func TestAClaimOfAnotherModeThanTheFoldersFailsToStart(t *testing.T) {
+	t.Parallel()
+	w, _ := worktreeWorld(t, false)
+	w.serve()
+	c := w.claim("SVA-1")
+	c.Place.Mode = ModeInPlace
+	run := w.srv.request(c)
+	if end := w.srv.waitEnd(t, run); end.Reason != ReasonStartFailed || !strings.Contains(end.Final, "the server has in_place, Test Mac has worktree") || len(w.starts()) != 0 {
+		t.Fatalf("the end %+v", end)
+	}
+}
+
 // The branch and the forms the runner takes.
 func TestABranchIsTheTasksKeyAndASlugOfItsTitle(t *testing.T) {
 	t.Parallel()

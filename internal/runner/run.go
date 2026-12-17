@@ -248,6 +248,13 @@ func (r *run) work(ctx context.Context) (ending, *os.File) {
 			r.setup.Name, c.Task.ProjectKey, c.FolderLabel, r.setup.Name, folder.Label, r.setup.Name),
 			fmt.Sprintf("the server's folder for %s is %s, this computer's %s: quadit runner status shows it", c.Task.ProjectKey, c.FolderLabel, folder.Label)), nil
 	}
+	// A server that says the folder's mode must say this computer's: a
+	// session resumes only in the same place (W14).
+	if c.Place.Mode != "" && c.Place.Mode != folder.mode() {
+		return failed(ReasonStartFailed, fmt.Sprintf("The server and %s disagree on how the folder of %s is worked in: the server has %s, %s has %s. quadit runner add %s FOLDER on %s sets it again.",
+			r.setup.Name, c.Task.ProjectKey, c.Place.Mode, r.setup.Name, folder.mode(), c.Task.ProjectKey, r.setup.Name),
+			fmt.Sprintf("the server's mode for %s is %s, this computer's %s", c.Task.ProjectKey, c.Place.Mode, folder.mode())), nil
+	}
 	r.folder, r.main, r.startID = folder, folder, folder.Identity
 	if folder.mode() == ModeWorktree {
 		place, end, ok := r.worktreePlace(folder)
