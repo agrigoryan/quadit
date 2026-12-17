@@ -295,6 +295,13 @@ func TestASlowReaderIsDroppedWithoutSlowingTheComputer(t *testing.T) {
 		laptop := s.readyComputer(t, s.owner, "3f9c0a7d5e21b864", "SVA")
 		run := s.startRun(t, laptop, "SVA", "@artist")
 		token := s.personToken(t)
+		// What a write of this size takes with nobody reading, on this
+		// machine as loaded as it is now: the measure the writes below are
+		// held to (under the race detector on a busy machine one takes
+		// seconds by itself).
+		began := time.Now()
+		s.write(t, run, 200, texts(1, 100, 60<<10), nil)
+		alone := time.Since(began)
 
 		u, _ := url.Parse(s.url)
 		conn, err := net.Dial("tcp", u.Host)
@@ -315,16 +322,16 @@ func TestASlowReaderIsDroppedWithoutSlowingTheComputer(t *testing.T) {
 		fmt.Fprintf(conn, "GET %s/runs/%s/items/stream HTTP/1.1\r\nHost: %s\r\nAuthorization: Bearer %s\r\n\r\n", w, run.id(), u.Host, token)
 		time.Sleep(200 * time.Millisecond)
 
-		// 36 MiB, far more than the connection's buffers hold, a write at
-		// a time.
+		// 36 MiB more, far more than the connection's buffers hold, a
+		// write at a time.
 		var slowest time.Duration
 		for n := range int64(6) {
 			start := time.Now()
-			s.write(t, run, 200, texts(1+n*100, 100, 60<<10), nil)
+			s.write(t, run, 200, texts(101+n*100, 100, 60<<10), nil)
 			slowest = max(slowest, time.Since(start))
 		}
-		if slowest > 5*time.Second {
-			t.Fatalf("a reader that does not read slowed a write to %s", slowest)
+		if slowest > 5*time.Second+4*alone {
+			t.Fatalf("a reader that does not read slowed a write to %s (%s with nobody reading)", slowest, alone)
 		}
 		// Reading now finds what went out before the reader was dropped,
 		// then the end of the connection: no end of the run, which is open.
@@ -333,14 +340,14 @@ func TestASlowReaderIsDroppedWithoutSlowingTheComputer(t *testing.T) {
 		if err != nil {
 			t.Fatalf("the dropped reader's connection did not close: %v (%d bytes read)", err, len(got))
 		}
-		if strings.Contains(string(got), "event: end") || strings.Contains(string(got), `"ordinal":600,`) {
+		if strings.Contains(string(got), "event: end") || strings.Contains(string(got), `"ordinal":700,`) {
 			t.Fatalf("a dropped reader got all of it (%d bytes)", len(got))
 		}
 		// The run goes on, and a reader that reads gets all of it.
-		s.write(t, run, 200, texts(601, 1, 10), nil)
+		s.write(t, run, 200, texts(701, 1, 10), nil)
 		var page transcriptPage
-		s.call(t, s.owner, "", "GET", w+"/runs/"+run.id()+"/items?after=600", nil, 200, &page)
-		if len(page.Items) != 1 || page.Rev != 601 {
+		s.call(t, s.owner, "", "GET", w+"/runs/"+run.id()+"/items?after=700", nil, 200, &page)
+		if len(page.Items) != 1 || page.Rev != 701 {
 			t.Fatalf("after the dropped reader: %+v", page)
 		}
 	})
