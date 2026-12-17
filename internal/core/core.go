@@ -629,11 +629,8 @@ type Event struct {
 // in the order of their keys, which is the order they have always been
 // written in.
 type EventData struct {
-	// Appended are items added to the end of a list field of the row, by
-	// field ("steps", "links"): a reader appends them to its copy.
-	Appended    map[string][]json.RawMessage `json:"appended,omitempty"`
-	AgentID     string                       `json:"agent_id,omitempty"`    // conversation.fresh: the agent whose conversation on the task starts a new session
-	Attachments []Attachment                 `json:"attachments,omitempty"` // the files a new comment or decision came with
+	AgentID     string       `json:"agent_id,omitempty"`    // conversation.fresh: the agent whose conversation on the task starts a new session
+	Attachments []Attachment `json:"attachments,omitempty"` // the files a new comment or decision came with
 	// Blocks are the blocks a new page came with (set only when it has
 	// some), or those an edit wrote (set always: null when none).
 	Blocks  *[]Block               `json:"blocks,omitempty"`

@@ -500,9 +500,6 @@ func eventRuns(t *testing.T, e *Engine, st store.Store, ws, owner, artist string
 	if err := e.AcceptRun(ctx, ws, report(), id.New(), false); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.RunSteps(ctx, ws, report(), []json.RawMessage{json.RawMessage(`{"tool":"Bash","text":"Run the tests","at":1767603600000}`)}); err != nil {
-		t.Fatal(err)
-	}
 	if err := e.EndRun(ctx, ws, report(), RunEnd{State: core.RunDone, Final: "It explodes now."}); err != nil {
 		t.Fatal(err)
 	}

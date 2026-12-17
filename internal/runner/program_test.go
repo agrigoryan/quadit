@@ -217,7 +217,6 @@ func rewriteHeader(t *testing.T, file string, items []string, usage *Usage) {
 		t.Fatal(err)
 	}
 	head["items"], head["usage"] = items, usage
-	delete(head, "steps")
 	line, err := json.Marshal(head)
 	if err != nil {
 		t.Fatal(err)

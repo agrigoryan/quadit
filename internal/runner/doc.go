@@ -25,7 +25,7 @@
 //	lock_windows.go    file locks on Windows
 //	programs.go        finding and probing the programs; their environment
 //	prompt.go          the prompts a run gives its program
-//	program.go         the agentProgram interface, the run spec, events, steps and outcomes
+//	program.go         the agentProgram interface, the run spec, events and outcomes
 //	claude.go          Claude Code
 //	codex.go           Codex
 //	lines.go           reading a program's output a line at a time

@@ -546,7 +546,6 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 	if c := s.claimRun(t, laptop, 0); c != nil {
 		runs := w + "/runner/runs/" + c.Claim.Run.ID
 		s.call(t, nil, laptop, "POST", runs+"/accept", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "program_session": id.New()}, 200, nil)
-		s.call(t, nil, laptop, "POST", runs+"/steps", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "steps": []M{{"text": "sketched phase one"}}}, 200, nil)
 		transcript("run done", c, M{"ordinal": 1, "kind": "text", "state": "ok", "body": "Sketching the **two** phases."},
 			M{"ordinal": 2, "kind": "tool", "state": "ok", "tool": "Bash", "title": "ls art/", "body": "boss.png", "meta": M{"exit": 0, "ms": 40}},
 			M{"ordinal": 3, "kind": "subagent", "state": "ok", "tool": "Task", "title": "Check the palette", "body": "It fits."},

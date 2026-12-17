@@ -241,7 +241,7 @@ func (e *Engine) PruneRunRecords(ctx context.Context) error {
 	if _, err := e.st.Delete(ctx, "api_tokens", store.Eq("kind", core.TokenRun), store.NotNull("revoked_at")); err != nil {
 		return err
 	}
-	reports := []string{"run.accept", "run.steps", "run.end"}
+	reports := []string{"run.accept", "run.end"}
 	for skip := 0; ; {
 		var recs []core.AppliedChange
 		if err := e.st.List(ctx, &recs, store.Q{Where: []store.Cond{store.In("type", reports), store.Lt("created_at", cutoff)},

@@ -211,20 +211,8 @@ func TestAReportSentTwiceIsAppliedOnce(t *testing.T) {
 		if err := w.db().Get(w.ctx(), &conv, store.Eq("id", w.run(c.Run.ID).ConversationID)); err != nil || conv.Generation != 1 || conv.NativeSession != session {
 			t.Fatalf("accepted twice: %+v, %v", conv, err)
 		}
-		steps := report(comp, c)
-		step := []json.RawMessage{json.RawMessage(`{"tool":"Read","text":"the brief"}`)}
-		for range 2 {
-			if err := w.e.RunSteps(w.ctx(), w.ws.ID, steps, step); err != nil {
-				t.Fatal(err)
-			}
-		}
-		var kept []json.RawMessage
-		if err := json.Unmarshal(w.run(c.Run.ID).Steps, &kept); err != nil || len(kept) != 1 {
-			t.Fatalf("steps sent twice: %s, %v", w.run(c.Run.ID).Steps, err)
-		}
-		other := []json.RawMessage{json.RawMessage(`{"tool":"Edit"}`)}
-		if err := w.e.RunSteps(w.ctx(), w.ws.ID, steps, other); err == nil {
-			t.Fatalf("a report id was taken again for other steps")
+		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, accept, id.New(), true); err == nil {
+			t.Fatalf("a report id was taken again for another session")
 		}
 	})
 }
@@ -278,7 +266,6 @@ func TestAClaimPastItsTimeIsLost(t *testing.T) {
 		c = w.claim(comp)
 		w.accept(comp, c)
 		k.pass(46 * time.Second)
-		claimLost(t, w.e.RunSteps(w.ctx(), w.ws.ID, report(comp, c), []json.RawMessage{json.RawMessage(`{"text":"late"}`)}))
 		claimLost(t, w.e.EndRun(w.ctx(), w.ws.ID, report(comp, c), engine.RunEnd{State: core.RunDone, Final: "late"}))
 	})
 }
@@ -316,8 +303,8 @@ func TestAClaimMustBeTakenUpInTime(t *testing.T) {
 }
 
 // TestStopIsObeyed: once a person asks a running run to stop, its computer
-// may still renew (to stop the program in good order) but adds no steps,
-// ends it only stopped or failed, posts no reply and starts nothing after
+// may still renew (to stop the program in good order) but ends it only
+// stopped or failed, posts no reply and starts nothing after
 // it (a usage limit is no reason to go on); past two minutes after the
 // ask every report is a lost claim, and the clock ends the run stopped.
 func TestStopIsObeyed(t *testing.T) {
@@ -333,12 +320,9 @@ func TestStopIsObeyed(t *testing.T) {
 		w.accept(comp, c)
 		w.do(w.owner.ID, "run.stop", M{"id": c.Run.ID})
 		w.renew(comp, c)
-		err := w.e.RunSteps(w.ctx(), w.ws.ID, report(comp, c), []json.RawMessage{json.RawMessage(`{"text":"still going"}`)})
+		err := w.e.EndRun(w.ctx(), w.ws.ID, report(comp, c), engine.RunEnd{State: core.RunDone, Final: "Done anyway."})
 		if ee := (*engine.Error)(nil); !errors.As(err, &ee) || ee.Reason != engine.ReasonStopRequested {
-			t.Fatalf("steps after a stop: %v", err)
-		}
-		if err := w.e.EndRun(w.ctx(), w.ws.ID, report(comp, c), engine.RunEnd{State: core.RunDone, Final: "Done anyway."}); err == nil {
-			t.Fatalf("a stopped run ended done")
+			t.Fatalf("a stopped run ended done: %v", err)
 		}
 		if err := w.e.EndRun(w.ctx(), w.ws.ID, report(comp, c), engine.RunEnd{State: core.RunFailed, Reason: core.RunUsageLimit, Final: "Out of credit."}); err != nil {
 			t.Fatal(err)
@@ -448,29 +432,27 @@ func TestAReportIDIsItsRunsAndClaims(t *testing.T) {
 		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
 		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Rotate the keys", "assignee": "@beta"})
 		one, two := w.claim(comp), w.claim(comp2)
-		step := []json.RawMessage{json.RawMessage(`{"text":"read the brief"}`)}
+		session := id.New()
 		rep := report(comp, one)
-		if err := w.e.RunSteps(w.ctx(), w.ws.ID, rep, step); err != nil {
+		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, rep, session, false); err != nil {
 			t.Fatal(err)
 		}
 		other := report(comp2, two)
 		other.ID = rep.ID
-		if err := w.e.RunSteps(w.ctx(), w.ws.ID, other, step); err == nil {
+		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, other, session, false); err == nil {
 			t.Fatalf("a report id of one run was answered as done on another")
 		}
 		gone := errors.New("this computer was removed")
 		rep.Stands = func(store.Tx) error { return gone }
-		if err := w.e.RunSteps(w.ctx(), w.ws.ID, rep, step); !errors.Is(err, gone) {
+		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, rep, session, false); !errors.Is(err, gone) {
 			t.Fatalf("a report sent again by a computer that is gone: %v", err)
 		}
 	})
 }
 
-// TestARunKeepsNoTokenAndNoMoreThanItsBounds: a token the program printed
-// is blanked in the steps, the summary and the reply; a step's tool is cut
-// to 64 characters and its time kept between the epoch and a little past
-// now.
-func TestARunKeepsNoTokenAndNoMoreThanItsBounds(t *testing.T) {
+// TestARunKeepsNoToken: a token the program printed is blanked in the
+// summary and the reply.
+func TestARunKeepsNoToken(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		w := newWorld(t, st)
@@ -481,66 +463,15 @@ func TestARunKeepsNoTokenAndNoMoreThanItsBounds(t *testing.T) {
 		c := w.claim(comp)
 		w.accept(comp, c)
 		printed := "export QUADIT_TOKEN=" + c.Token
-		steps := []json.RawMessage{
-			json.RawMessage(`{"tool":"Bash","text":` + strconv.Quote(printed) + `}`),
-			json.RawMessage(`{"tool":"` + strings.Repeat("x", 500) + `","at":` + strconv.FormatInt(w.e.Now()+10*24*3600_000, 10) + `}`),
-			json.RawMessage(`{"text":"before time","at":-5}`),
-		}
-		if err := w.e.RunSteps(w.ctx(), w.ws.ID, report(comp, c), steps); err != nil {
-			t.Fatal(err)
-		}
 		w.finish2(comp, c, "Drawn. "+printed)
 		r := w.run(c.Run.ID)
-		var kept []struct {
-			Tool, Text string
-			At         int64
-		}
-		if err := json.Unmarshal(r.Steps, &kept); err != nil {
-			t.Fatal(err)
-		}
-		now := w.e.Now()
-		if strings.Contains(string(r.Steps), c.Token) || !strings.Contains(kept[0].Text, "qd_[hidden]") {
-			t.Errorf("a token in a step was kept")
-		}
-		if len([]rune(kept[1].Tool)) > 64 || kept[1].At > now+3600_000 || kept[2].At < 0 {
-			t.Errorf("a step out of bounds: tool of %d characters, at %d and %d", len([]rune(kept[1].Tool)), kept[1].At, kept[2].At)
-		}
-		if strings.Contains(r.Summary, c.Token) {
+		if strings.Contains(r.Summary, c.Token) || !strings.Contains(r.Summary, "qd_[hidden]") {
 			t.Errorf("a token in the summary was kept")
 		}
 		for _, cm := range w.commentsOn(key) {
 			if strings.Contains(cm.Body, c.Token) {
 				t.Errorf("a token was posted in the reply")
 			}
-		}
-	})
-}
-
-// TestAStepsReportSentAgainIsTheSame: a steps report whose time is out of
-// bounds, sent again later with the same id, is the same report: answered,
-// not refused, and applied once.
-func TestAStepsReportSentAgainIsTheSame(t *testing.T) {
-	t.Parallel()
-	testdb.Each(t, func(t *testing.T, st store.Store) {
-		w := newWorld(t, st)
-		k := w.withClock()
-		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
-		w.agent("alpha")
-		comp := w.computer(w.owner.ID, "SVA")
-		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
-		c := w.claim(comp)
-		w.accept(comp, c)
-		rep := report(comp, c)
-		steps := []json.RawMessage{json.RawMessage(`{"text":"before time","at":-5}`)}
-		for range 2 {
-			if err := w.e.RunSteps(w.ctx(), w.ws.ID, rep, steps); err != nil {
-				t.Fatal(err)
-			}
-			k.pass(time.Second)
-		}
-		var kept []json.RawMessage
-		if err := json.Unmarshal(w.run(c.Run.ID).Steps, &kept); err != nil || len(kept) != 1 {
-			t.Fatalf("steps kept: %d, %v", len(kept), err)
 		}
 	})
 }
@@ -587,10 +518,8 @@ func TestAnOpenRunKeepsItsReportRecords(t *testing.T) {
 		comp := w.computer(w.owner.ID, "SVA")
 		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
 		c := w.claim(comp)
-		w.accept(comp, c)
-		rep := report(comp, c)
-		steps := []json.RawMessage{json.RawMessage(`{"text":"sketching"}`)}
-		if err := w.e.RunSteps(w.ctx(), w.ws.ID, rep, steps); err != nil {
+		rep, session := report(comp, c), id.New()
+		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, rep, session, false); err != nil {
 			t.Fatal(err)
 		}
 		k.pass(25 * time.Hour)
@@ -601,12 +530,9 @@ func TestAnOpenRunKeepsItsReportRecords(t *testing.T) {
 		if err := w.e.PruneRunRecords(w.ctx()); err != nil {
 			t.Fatal(err)
 		}
-		if err := w.e.RunSteps(w.ctx(), w.ws.ID, rep, steps); err != nil {
-			t.Fatal(err)
-		}
-		var kept []json.RawMessage
-		if err := json.Unmarshal(w.run(c.Run.ID).Steps, &kept); err != nil || len(kept) != 1 {
-			t.Fatalf("a day-old report sent again was applied again: %d steps, %v", len(kept), err)
+		// Applied again, it would be refused: the run is no longer claimed.
+		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, rep, session, false); err != nil {
+			t.Fatalf("a day-old report sent again: %v", err)
 		}
 	})
 }

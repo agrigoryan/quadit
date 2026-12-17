@@ -761,7 +761,7 @@ func TestATranscriptsStreamDoesNotWaitForABody(t *testing.T) {
 }
 
 // TestNoTextAComputerSendsKeepsANUL: a NUL in any text a computer sends
-// (a transcript's item, a step, a run's last message, a file's path) is
+// (a transcript's item, a run's last message, a file's path) is
 // kept as U+FFFD, on SQLite as on Postgres, which keeps no NUL in text.
 func TestNoTextAComputerSendsKeepsANUL(t *testing.T) {
 	t.Parallel()
@@ -773,7 +773,6 @@ func TestNoTextAComputerSendsKeepsANUL(t *testing.T) {
 		run := s.startRun(t, laptop, "SVA", "@artist")
 		runs := w + "/runner/runs/" + run.id()
 		s.write(t, run, 200, []M{{"ordinal": 1, "kind": "tool", "state": "ok", "tool": "Ba\x00sh", "title": "t\x00", "body": "a\x00b\\u0000", "meta": M{"path": "p\x00"}}}, nil)
-		s.call(t, nil, laptop, "POST", runs+"/steps", M{"id": id.New(), "claim_id": run.claim.Claim.Run.ClaimID, "steps": []M{{"tool": "Bash", "text": "step\x00"}}}, 200, nil)
 		s.call(t, nil, laptop, "POST", runs+"/end", M{"id": id.New(), "claim_id": run.claim.Claim.Run.ClaimID, "state": "done", "final": "done\x00",
 			"files": []M{{"path": "f\x00.go", "added": 1}}}, 200, nil)
 		var page struct {
@@ -789,13 +788,12 @@ func TestNoTextAComputerSendsKeepsANUL(t *testing.T) {
 		var detail struct {
 			Runs []struct {
 				Summary string
-				Steps   []struct{ Text string }
 				Files   []struct{ Path string }
 			}
 		}
 		s.call(t, s.owner, "", "GET", w+"/tasks/SVA-1?raw=1", nil, 200, &detail)
 		r := detail.Runs[0]
-		if r.Summary != "done�" || r.Steps[0].Text != "step�" || r.Files[0].Path != "f�.go" {
+		if r.Summary != "done�" || r.Files[0].Path != "f�.go" {
 			t.Fatalf("a run with NULs: %+v", r)
 		}
 	})

@@ -5,8 +5,6 @@
 
 package core
 
-import "encoding/json"
-
 // Run states. requested, claimed and running are open: a conversation has
 // at most one open run. not_started is a run that never opened: the wake
 // rule or a claim said why nothing started (Reason).
@@ -170,11 +168,9 @@ type Run struct {
 	// MachineName is the computer's name, what "waits for Maya's laptop"
 	// says; the folder's label is its owner's business, shown with the
 	// computer to them, not with the run to the task's readers.
-	MachineName  string          `json:"machine_name,omitempty" db:"machine_name"`
-	FolderLabel  string          `json:"-" db:"folder_label"`
-	Steps        json.RawMessage `json:"steps,omitempty" db:"steps,json"`
-	StepsDropped int             `json:"steps_dropped,omitempty" db:"steps_dropped"`
-	Summary      string          `json:"summary,omitempty" db:"summary"`
+	MachineName string `json:"machine_name,omitempty" db:"machine_name"`
+	FolderLabel string `json:"-" db:"folder_label"`
+	Summary     string `json:"summary,omitempty" db:"summary"`
 	// What its computer said of it: the model its program used (at accept
 	// or at the end), the usage at the end, and the files that changed in
 	// its folder while it ran, the first 200 of them, FilesMore
@@ -306,8 +302,8 @@ type RunTranscript struct {
 }
 
 // RunHead is a run as the queue's scans read it (the clock, a claim): all
-// that says where it stands, none of what it said (its steps, summary,
-// usage and files), read from the same table in fewer columns.
+// that says where it stands, none of what it said (its summary, usage
+// and files), read from the same table in fewer columns.
 type RunHead struct {
 	ID              string `db:"id"`
 	WorkspaceID     string `db:"workspace_id"`

@@ -162,7 +162,6 @@ func TestARunGoesThroughTheRoutes(t *testing.T) {
 			t.Fatalf("renewed until %d", renewed.ClaimedUntil)
 		}
 		s.call(t, nil, laptop, "POST", runs+"/accept", M{"id": id.New(), "claim_id": claim, "program_session": id.New()}, 200, nil)
-		s.call(t, nil, laptop, "POST", runs+"/steps", M{"id": id.New(), "claim_id": claim, "steps": []M{{"tool": "Bash", "text": "go test"}}}, 200, nil)
 		// The run's token works as the agent while the run is under way.
 		s.change(t, nil, c.Claim.Token, "comment.create", M{"task": key, "body": "Inking now."})
 		// Another computer's report on it is refused as lost.
@@ -285,8 +284,7 @@ func TestAContinuationWhoseFolderGoesStartsAfresh(t *testing.T) {
 // TestAComputerIsToldItsWindowsAndWhyADoneIsNotTaken: a claim gives its
 // lease and its time to start as durations, and a renewal its lease, so a
 // computer counts from its own request; a done sent after a stop is
-// refused 409 stop_requested, as steps are, and the computer ends it
-// stopped.
+// refused 409 stop_requested, and the computer ends it stopped.
 func TestAComputerIsToldItsWindowsAndWhyADoneIsNotTaken(t *testing.T) {
 	t.Parallel()
 	s := newSite(t, testdb.SQLite(t))

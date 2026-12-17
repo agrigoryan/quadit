@@ -1,5 +1,6 @@
 // What a computer reports of a run it holds: that the claim still holds,
-// that the program took the prompt, the steps it took, and how it ended.
+// that the program took the prompt, and how it ended (what it said on the
+// way is its transcript: runs_transcript.go).
 // Each report names the claim it is made under: one whose claim is no
 // longer the run's is refused (claimLost), and the computer drops the
 // run. Each that changes the run carries an id of the computer's making,
@@ -157,48 +158,6 @@ func (e *Engine) AcceptRun(ctx context.Context, workspaceID string, rep Report, 
 			"runner_id": run.RunnerID, "folder_label": run.FolderLabel, "program": run.Program, "generation": generation, "updated_seq": c.tx.Seq()},
 			store.Eq("id", conv.ID))
 		return err
-	})
-}
-
-// RunSteps adds steps to a run's record, as the program takes them: at most
-// runStepsPerReport at once, each {tool, text, at}, the newest
-// runStepsKept kept.
-func (e *Engine) RunSteps(ctx context.Context, workspaceID string, rep Report, steps []json.RawMessage) error {
-	if len(steps) == 0 {
-		return invalid("steps", "send at least one step")
-	}
-	if len(steps) > runStepsPerReport {
-		return invalid("steps", "at most %d steps at once", runStepsPerReport)
-	}
-	added := make([]json.RawMessage, len(steps))
-	now := e.now().UnixMilli()
-	for i, raw := range steps {
-		step, err := runStep(raw, now)
-		if err != nil {
-			return withIndex(i, err)
-		}
-		added[i] = step
-	}
-	// The report is what the computer sent, before any time in it is
-	// brought within bounds by the clock: the same report sent again later
-	// is the same.
-	return e.report(ctx, workspaceID, rep, "run.steps", steps, func(c *cx, run core.Run) error {
-		if run.StopRequestedAt != 0 {
-			return stopRequested()
-		}
-		all, dropped, err := appendJSON(run.Steps, added, runStepsKept)
-		if err != nil {
-			return err
-		}
-		p := newPatch()
-		p.appendTo("steps", all, added)
-		if dropped > 0 {
-			p.put("steps_dropped", run.StepsDropped, run.StepsDropped+dropped)
-		}
-		if moved, err := c.move(&run, []string{core.RunClaimed, core.RunRunning}, p); err != nil || !moved {
-			return cmpErr(err, claimLost())
-		}
-		return nil
 	})
 }
 
