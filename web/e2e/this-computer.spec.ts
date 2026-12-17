@@ -80,7 +80,8 @@ test("the card sets this computer up, ties a folder and removes it, and the toke
   const card = page.getByRole("heading", { name: "Agents on this computer" }).locator("..");
   await expect(card.getByText(/Let your agents work on this computer/)).toBeVisible();
   await card.getByRole("button", { name: "Set up" }).click();
-  await expect(card.getByText("On", { exact: true })).toBeVisible();
+  // Serving as the stand-in says, but no runner of its own reaches the server: never shown online, so not On.
+  await expect(card.getByText("Connecting…", { exact: true })).toBeVisible();
   await expect(card.getByText("Claude Code 2.1: signed in with a subscription")).toBeVisible();
   await expect(card.getByText("Codex: not found. Install it on this computer, then check again.")).toBeVisible();
 
@@ -97,7 +98,7 @@ test("the card sets this computer up, ties a folder and removes it, and the toke
 
   // A folder for the test's project, chosen in the app's dialog.
   const line = card.getByRole("listitem").filter({ hasText: project.key });
-  await line.getByRole("button", { name: "Choose folder" }).click();
+  await line.getByRole("button", { name: `Choose folder for ${project.key}` }).click();
   await expect(line.getByText("~/game")).toBeVisible();
   expect(await page.evaluate(() => window.computerStandIn.asked.at(-1))).toMatchObject({
     kind: "pickFolder",
