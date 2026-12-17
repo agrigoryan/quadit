@@ -9,7 +9,7 @@ import { clearOutbox } from "@/data/mutate";
 import { clearUndo } from "@/data/undo";
 import { clearStore } from "@/data/store";
 import { stopSync } from "@/data/sync";
-import { adoptAccountTranscript } from "@/detail/transcript/shows";
+import { takeAccountTranscript } from "@/detail/transcript/shows";
 import { adoptAccountTheme, applyTheme, type ThemeChoice } from "@/lib/theme";
 import type { Role, User } from "@/types/core";
 
@@ -61,7 +61,7 @@ export async function loadSession(): Promise<void> {
     const me = await api.get<MeResponse>("/api/v1/auth/me");
     useSession.setState({ status: "in", user: me.user, workspaces: me.workspaces, half: false });
     adoptAccountTheme(me.user.theme);
-    void adoptAccountTranscript(me.user.transcript);
+    takeAccountTranscript(me.user.transcript);
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) {
       // onUnauthorized has run. A session that still owes its second step says so.

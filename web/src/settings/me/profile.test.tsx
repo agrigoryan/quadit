@@ -75,6 +75,5 @@ describe("ProfilePage", () => {
     await userEvent.click(within(choice).getByRole("radio", { name: "Quiet" }));
     expect(shows).toBe("quiet");
     expect(patch).toHaveBeenCalledWith("/api/v1/auth/me", { transcript: "quiet" });
-    expect(localStorage.getItem("quadit.transcript")).toBeNull();
   });
 });

@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 // How much of an agent's work shows (detail/transcript/shows.ts): everything
-// until the person says otherwise, their choice kept by the server, a
-// choice this browser kept before sent up once and then forgotten, and
-// anything kept that is not a choice read as everything.
+// until the person says otherwise, their choice kept by the server and read
+// from their account, saves sent in the order made.
 
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -25,7 +24,6 @@ afterEach(() => {
 });
 
 const load = () => import("@/detail/transcript/shows");
-const KEY = "quadit.transcript";
 
 describe("the transcript setting", () => {
   it("shows everything until changed, and saves the change to the account", async () => {
@@ -35,7 +33,6 @@ describe("the transcript setting", () => {
     await act(() => shows.setTranscriptShows("quiet"));
     expect(result.current).toBe("quiet");
     expect(patch).toHaveBeenCalledWith("/api/v1/auth/me", { transcript: "quiet" });
-    expect(localStorage.getItem(KEY)).toBeNull();
   });
 
   it("keeps a change on the page when the server cannot be told, and says so", async () => {
@@ -49,45 +46,38 @@ describe("the transcript setting", () => {
     expect(said).toHaveBeenCalledOnce();
   });
 
-  it("takes the account's choice, and forgets the one this browser kept", async () => {
-    localStorage.setItem(KEY, JSON.stringify("quiet"));
+  it("takes the account's choice as the session loads, and reads what is not a choice as everything", async () => {
+    localStorage.setItem("quadit.transcript", JSON.stringify("quiet"));
     const shows = await load();
     const { result } = renderHook(() => shows.useTranscriptShows());
-    expect(result.current).toBe("quiet");
-    await act(() => shows.adoptAccountTranscript("messages"));
+    // What a browser kept is nobody's choice: the account's is.
+    expect(result.current).toBe("all");
+    act(() => shows.takeAccountTranscript("messages"));
     expect(result.current).toBe("messages");
-    expect(localStorage.getItem(KEY)).toBeNull();
-    expect(patch).not.toHaveBeenCalled();
-  });
-
-  it("sends up once what this browser kept when the account has none, then forgets it", async () => {
-    localStorage.setItem(KEY, JSON.stringify("quiet"));
-    const shows = await load();
-    const { result } = renderHook(() => shows.useTranscriptShows());
-    await act(() => shows.adoptAccountTranscript(undefined));
-    expect(result.current).toBe("quiet");
-    expect(patch).toHaveBeenCalledExactlyOnceWith("/api/v1/auth/me", { transcript: "quiet" });
-    expect(localStorage.getItem(KEY)).toBeNull();
-    // The next load finds the account's choice; nothing is sent again.
-    await act(() => shows.adoptAccountTranscript("quiet"));
-    expect(patch).toHaveBeenCalledOnce();
-  });
-
-  it("keeps what this browser kept when sending it up fails, to send it on the next load", async () => {
-    localStorage.setItem(KEY, JSON.stringify("messages"));
-    patch.mockRejectedValueOnce(new Error("offline"));
-    const shows = await load();
-    await shows.adoptAccountTranscript("");
-    expect(localStorage.getItem(KEY)).toBe(JSON.stringify("messages"));
-  });
-
-  it("reads what is not a choice as everything", async () => {
-    localStorage.setItem(KEY, JSON.stringify("loud"));
-    const shows = await load();
-    const { result } = renderHook(shows.useTranscriptShows);
+    act(() => shows.takeAccountTranscript("loud"));
     expect(result.current).toBe("all");
-    await act(() => shows.adoptAccountTranscript("loud"));
+    act(() => shows.takeAccountTranscript(undefined));
     expect(result.current).toBe("all");
     expect(patch).not.toHaveBeenCalled();
+  });
+
+  it("sends two quick changes one after the other, so the last one made is the one kept", async () => {
+    const answers: (() => void)[] = [];
+    patch.mockImplementation((_path, body) => {
+      sent.push(body);
+      return new Promise((resolve) => answers.push(() => resolve({})));
+    });
+    const sent: unknown[] = [];
+    const shows = await load();
+    const first = shows.setTranscriptShows("quiet");
+    const last = shows.setTranscriptShows("messages");
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent).toEqual([{ transcript: "quiet" }]);
+    answers[0]?.();
+    await first;
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    answers[1]?.();
+    await last;
+    expect(sent).toEqual([{ transcript: "quiet" }, { transcript: "messages" }]);
   });
 });
