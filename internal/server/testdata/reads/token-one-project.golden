@@ -5253,12 +5253,8 @@ How many phases?
 404
 {
  "error": {
-  "allowed": [
-   "SVA"
-  ],
   "code": "not_found",
-  "field": "project",
-  "message": "project \"NOPE\" does not exist in this workspace"
+  "message": "project NOPE not found"
  }
 }
 

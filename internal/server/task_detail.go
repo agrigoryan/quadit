@@ -330,10 +330,12 @@ func (who *viewer) taskRows(ctx context.Context, t core.Task) (map[string]any, e
 		return nil, err
 	}
 	// Which of them the viewer may ask again (run.retry): the page asks
-	// rather than guesses.
-	retry, err := engine.RunsToRetry(ctx, who.db, who.member, runs, who.now().UnixMilli())
-	if err != nil {
-		return nil, err
+	// rather than guesses. A credential that may only read asks nothing.
+	retry := map[string]bool{}
+	if !who.readOnly {
+		if retry, err = engine.RunsToRetry(ctx, who.db, who.member, runs, who.now().UnixMilli()); err != nil {
+			return nil, err
+		}
 	}
 	retryable := append([]string{}, slices.Sorted(maps.Keys(retry))...)
 	rows, err := who.queuedComments(ctx, t, comments)

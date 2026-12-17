@@ -24,13 +24,15 @@ var runTokenTags = []string{"describe", "docs", "files", "find", "follow", "mcp"
 // notARunsRoutes are the routes of those groups a run's token does not
 // open: a picture (its renderer signs in with a credential of its own,
 // which would outlive the run), the samples and a source's sync (an
-// admin's), and the secrets handed to a companion's token.
+// admin's), the secrets handed to a companion's token, and what a task
+// not made yet would start on its person's computers (a person's).
 var notARunsRoutes = []string{
 	"GET /api/v1/w/{ws}/render",
 	"POST /api/v1/w/{ws}/samples",
 	"DELETE /api/v1/w/{ws}/samples",
 	"POST /api/v1/w/{ws}/sources/{id}/sync",
 	"POST /api/v1/w/{ws}/secrets/env",
+	"GET /api/v1/w/{ws}/projects/{key}/run-outlook",
 }
 
 // runTokenRoutes are the patterns of the routes a run's token opens.
@@ -62,6 +64,7 @@ func (x *c) holdToRun(ctx context.Context) error {
 	x.viewer = *x.s.viewerFor(x.ws, as)
 	x.limitTo(x.actor.Projects)
 	x.actor.ReadOnly = x.actor.ReadOnly || as.Scope.ReadOnly
+	x.readOnly = x.actor.ReadOnly
 	return nil
 }
 

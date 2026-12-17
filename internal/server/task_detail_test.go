@@ -66,8 +66,10 @@ func TestAQueuedCommentSaysWhoItWaitsFor(t *testing.T) {
 		if next := s.claimRun(t, laptop, 0); next == nil || next.Claim.Agent.Handle != "@artist" || len(next.Claim.Items) != 2 {
 			t.Fatalf("the artist's next run: %s", next.seen())
 		}
-		if got := queued(); len(got) != 0 {
-			t.Fatalf("still queued once the runs took them: %v", got)
+		// The inker's run failed before its program took the prompt: what
+		// it was handed waits for the inker again.
+		if got := queued(); len(got) != 1 || !slices.Equal(got[both], []string{"@inker"}) {
+			t.Fatalf("queued once the runs took them and the inker's failed unstarted: %v", got)
 		}
 
 		// The inker's run that did not start is the one the owner may ask
@@ -79,7 +81,17 @@ func TestAQueuedCommentSaysWhoItWaitsFor(t *testing.T) {
 		if !slices.Equal(rows.Retryable, []string{inker.Claim.Run.ID}) {
 			t.Fatalf("the runs to retry: %v, want the inker's %s", rows.Retryable, inker.Claim.Run.ID)
 		}
+		// With a credential that may only read, nothing is offered.
+		reader, _ := s.madeToken(t, M{"name": "reads", "read_only": true})
+		s.call(t, nil, reader, "GET", w+"/tasks/"+key+"?raw=1", nil, 200, &rows)
+		if rows.Retryable == nil || len(rows.Retryable) != 0 {
+			t.Fatalf("the runs a read-only credential may retry: %v", rows.Retryable)
+		}
 		s.change(t, s.owner, "", "run.retry", M{"id": inker.Claim.Run.ID})
+		// Carried by the retry, which no computer took yet: still queued.
+		if got := queued(); len(got) != 1 || !slices.Equal(got[both], []string{"@inker"}) {
+			t.Fatalf("queued while the retry waits: %v", got)
+		}
 		s.call(t, s.owner, "", "GET", w+"/tasks/"+key+"?raw=1", nil, 200, &rows)
 		if rows.Retryable == nil || len(rows.Retryable) != 0 {
 			t.Fatalf("the runs to retry once it is asked again: %v", rows.Retryable)

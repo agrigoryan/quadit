@@ -5,6 +5,8 @@ package server
 // written.
 
 import (
+	"errors"
+
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/store"
@@ -14,7 +16,7 @@ func (s *Server) runOutlookRoutes() []route {
 	const w = "/api/v1/w/{ws}"
 	return []route{
 		{"GET " + w + "/tasks/{ref}/run-outlook", s.workspaceMember(s.handleRunOutlook), "What would happen now if you addressed an agent on this task: {outlook, computer, until, offline}. outlook is starts (on computer), queued (behind its run there), none (it may not read the task), task_closed (the task is closed), no_longer_asked (you may not give it work here: you or your credential may only read, or the agent's work would be for no one who may), no_asker (an agent's words outside a run start nothing), no_program (the agent has none chosen), run_cap, no_progress, or why a run would wait: no_computer, no_folder, not_installed (its program is not on the computer), not_signed_in, offline (offline: [{name, seen_at}], each computer that would take it), paused, account_held (until), busy, folder_busy.", "agent: @handle or id", "orient"},
-		{"GET " + w + "/projects/{key}/run-outlook", s.workspaceMember(s.handleNewTaskOutlook), "What would happen now if you made a task in this project for an agent: the task run-outlook's answer, {outlook, computer, until, offline}, for a task not yet made (it would be open; task_closed is never said).", "agent: @handle or id", "orient"},
+		{"GET " + w + "/projects/{key}/run-outlook", s.workspaceMember(s.handleNewTaskOutlook), "What would happen now if you made a task in this project for an agent: the task run-outlook's answer, {outlook, computer, until, offline}, for a task not yet made: task_closed when the project is archived or its first status is not open. For people: an agent asks a task's.", "agent: @handle or id", "orient"},
 	}
 }
 
@@ -41,12 +43,22 @@ func (s *Server) handleRunOutlook(x *c) error {
 // handleNewTaskOutlook answers the outlook of a task made in the project
 // for the agent agent= names.
 func (s *Server) handleNewTaskOutlook(x *c) error {
-	project, err := x.resolver(x.ctx()).Project(x.r.PathValue("key"))
+	if x.member.Kind == core.KindAgent {
+		return errForbidden("what a task not made yet would start is for people: an agent asks the outlook of a task (GET …/tasks/{ref}/run-outlook)")
+	}
+	// A project that is not there and one the caller may not see are
+	// answered alike, from what was asked alone.
+	ref := x.r.PathValue("key")
+	project, err := x.resolver(x.ctx()).Project(ref)
+	if err == nil && !x.canProject(project.ID) {
+		err = &engine.Error{Code: engine.CodeNotFound, Field: "project"}
+	}
+	var e *engine.Error
+	if errors.As(err, &e) && e.Code == engine.CodeNotFound {
+		return errNotFound("project " + ref)
+	}
 	if err != nil {
 		return err
-	}
-	if !x.canProject(project.ID) {
-		return errNotFound("project " + project.Key)
 	}
 	agent, askedBy, byAgent, asks, err := x.outlookAsker(project.ID)
 	if err != nil {

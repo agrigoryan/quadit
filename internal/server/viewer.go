@@ -33,6 +33,9 @@ type viewer struct {
 	// membership's scope, narrowed by a token's when one is used. nil lets
 	// in every project; engine.NoProjects() lets in none.
 	projects []string
+	// readOnly is a viewer whose credential may only read: it is offered
+	// nothing to do (a run to ask again).
+	readOnly bool
 	db       store.DB // bound to ws
 	// st is the whole store, for what belongs to no workspace: the
 	// workspace's own row, and people's accounts.

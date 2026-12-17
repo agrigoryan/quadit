@@ -6952,15 +6952,8 @@ How many phases?
 404
 {
  "error": {
-  "allowed": [
-   "ARC",
-   "OPS",
-   "SVA"
-  ],
   "code": "not_found",
-  "field": "project",
-  "message": "project \"NOPE\" does not exist in this workspace",
-  "nearest": "OPS"
+  "message": "project NOPE not found"
  }
 }
 

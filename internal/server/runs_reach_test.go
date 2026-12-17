@@ -86,12 +86,12 @@ func (f *runFixture) opens() []runRoute {
 	ws := "/api/v1/w/{workspace}"
 	return []runRoute{
 		// Where it stands: who it is, its work, a project's shape, what
-		// addressing another agent would do.
+		// addressing another agent would do (on a task: what a task not
+		// made yet would start on its person's computers is the person's).
 		{"GET " + ws + "/me", w + "/me"},
 		{"GET " + ws + "/my-work", w + "/my-work"},
 		{"GET " + ws + "/projects/{key}/layout", w + "/projects/SVA/layout"},
 		{"GET " + ws + "/tasks/{ref}/run-outlook", w + "/tasks/" + f.key + "/run-outlook?agent=@alpha"},
-		{"GET " + ws + "/projects/{key}/run-outlook", w + "/projects/SVA/run-outlook?agent=@alpha"},
 		// Finding things: tasks, decisions, epics, its inbox, search.
 		{"GET " + ws + "/tasks", w + "/tasks"},
 		{"GET " + ws + "/tasks/{ref}", w + "/tasks/" + f.key},

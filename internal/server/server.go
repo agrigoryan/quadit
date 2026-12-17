@@ -1039,6 +1039,7 @@ func (s *Server) enter(ctx context.Context, x *c, ws core.Workspace) error {
 	x.actor = engine.Actor{UserID: x.user.ID, ReadOnly: slices.Contains(strings.Fields(scopes), "read"), Projects: scopeProjects(scopes),
 		InstallAdmin: x.isInstallAdmin()}
 	x.limitTo(x.actor.Projects)
+	x.readOnly = x.actor.ReadOnly
 	if err := x.holdToRun(ctx); err != nil {
 		return err
 	}
