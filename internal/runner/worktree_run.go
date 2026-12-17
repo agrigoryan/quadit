@@ -379,8 +379,12 @@ func (r *run) freshBase(ctx context.Context, g gitCall) (base, error) {
 	return findBase(ctx, g, r.main.Base)
 }
 
-// baseWords say where a base is read from: origin/main, or main.
+// baseWords say where a base is read from: origin/main, your local main
+// ahead of it, or main.
 func baseWords(b base) string {
+	if b.ahead > 0 {
+		return fmt.Sprintf("your local %s, %s ahead of origin's,", b.name, plural(b.ahead, "commit", "commits"))
+	}
 	if remote, ok := strings.CutPrefix(b.ref, "refs/remotes/"); ok {
 		return remote
 	}

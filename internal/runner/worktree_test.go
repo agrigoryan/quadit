@@ -498,6 +498,82 @@ func TestTheBaseIsFetchedOrAskedOrTheCheckoutsBranch(t *testing.T) {
 	})
 }
 
+// W4, with a remote: the base is read from the local branch when it holds
+// origin's, else from origin's. A worktree is cut from the local commit
+// ahead of origin, and a branch merged there reads merged (still on this
+// computer only, as a discard says); behind or diverged, origin's is read,
+// and a branch merged only locally reads not merged; after a push both
+// agree.
+func TestTheLocalBaseIsReadWhenItHoldsOrigins(t *testing.T) {
+	t.Parallel()
+	t.Run("ahead", func(t *testing.T) {
+		t.Parallel()
+		w, repo := worktreeWorld(t, true)
+		gitT(t, repo, "commit", "-q", "--allow-empty", "-m", "local, not pushed")
+		local := gitT(t, repo, "rev-parse", "HEAD")
+		w.play(fresh(commitOf("one")))
+		w.serve()
+		run := w.srv.request(w.claim("SVA-1"))
+		if end := w.srv.waitEnd(t, run); end.Tree == nil || end.Tree.Ahead != 1 || end.Tree.Behind != 0 || end.Tree.Merged {
+			t.Fatalf("the end: %+v", end)
+		}
+		if acc := w.srv.run(run).accepted; acc == nil || acc.Place == nil || acc.Place.BaseCommit != local || acc.Place.Base != "main" ||
+			!w.hasNotice(run, "from your local main, 1 commit ahead of origin's, at "+local[:7]) {
+			t.Fatalf("the accept: %+v, notices %q", acc, w.notices(run))
+		}
+		gitT(t, repo, "merge", "-q", "--no-edit", "quadit/SVA-1-a-task")
+		rec, err := readWorktree(w.worktree("SVA-1"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		l := lookAt(t.Context(), w.env, rec, false)
+		if !l.tree.Merged || l.localAhead != 2 || l.kept() != "" ||
+			!strings.Contains(discardWords(rec, l, l), "all of it in its base, your local main, 2 commits ahead of origin's and on this computer only until it is pushed") {
+			t.Fatalf("merged into the local main: %+v, %q", l, discardWords(rec, l, l))
+		}
+		gitT(t, repo, "push", "-q", "origin", "main")
+		if l := lookAt(t.Context(), w.env, rec, false); !l.tree.Merged || l.localAhead != 0 || strings.Contains(discardWords(rec, l, l), "local") {
+			t.Fatalf("after the push: %+v", l)
+		}
+	})
+	for _, local := range []string{"behind", "diverged"} {
+		t.Run(local, func(t *testing.T) {
+			t.Parallel()
+			w, repo := worktreeWorld(t, true)
+			other := filepath.Join(t.TempDir(), "other")
+			gitT(t, filepath.Dir(other), "clone", "-q", filepath.Join(filepath.Dir(repo), "origin.git"), other)
+			gitT(t, other, "commit", "-q", "--allow-empty", "-m", "newer")
+			gitT(t, other, "push", "-q", "origin", "main")
+			newer := gitT(t, other, "rev-parse", "HEAD")
+			gitT(t, repo, "branch", "topic")
+			if local == "diverged" {
+				gitT(t, repo, "checkout", "-q", "topic")
+				gitT(t, repo, "commit", "-q", "--allow-empty", "-m", "topic's work")
+				gitT(t, repo, "checkout", "-q", "main")
+				gitT(t, repo, "merge", "-q", "--no-edit", "topic")
+			}
+			gitT(t, repo, "fetch", "-q", "origin")
+			g := gitCall{dir: repo, env: w.env}
+			b, err := findBase(t.Context(), g, "")
+			if err != nil || b.commit != newer || b.ahead != 0 || b.ref != "refs/remotes/origin/main" {
+				t.Fatalf("the base: %+v, %v", b, err)
+			}
+			if from, _ := baseReadFrom(t.Context(), g, b.ref); from != b.ref {
+				t.Fatalf("read from %s", from)
+			}
+			tree, err := readTree(t.Context(), g, "topic", b.ref, false)
+			if err != nil || tree.Merged != (local == "behind") || tree.Behind != 1 {
+				t.Fatalf("topic, merged into the local main alone: %+v, %v", tree, err)
+			}
+			gitT(t, repo, "merge", "-q", "--no-edit", "refs/remotes/origin/main")
+			gitT(t, repo, "push", "-q", "origin", "main")
+			if tree, err := readTree(t.Context(), g, "topic", b.ref, false); err != nil || !tree.Merged {
+				t.Fatalf("after the push: %+v, %v", tree, err)
+			}
+		})
+	}
+}
+
 // The sweep tells each worktree with what keeps it, and removes those of
 // closed tasks that hold nothing found nowhere else (W10): a file not
 // committed, commits not pushed, and a run in it keep one; one pushed or

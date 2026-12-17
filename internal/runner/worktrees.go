@@ -209,6 +209,10 @@ func discardWords(w worktreeRecord, l, before worktreeLook) string {
 		parts = append(parts, "its branch "+w.Branch+", which is gone already")
 	case l.unread != nil:
 		parts = append(parts, fmt.Sprintf("its branch %s at %s, whose commits beyond its base are not known (%s)", w.Branch, shortCommit(l.tree.Head), gitWords(l.unread)))
+	case l.tree.Merged && l.localAhead > 0:
+		// Its commits stay in the local base; they are on this computer
+		// only until it is pushed.
+		parts = append(parts, fmt.Sprintf("its branch %s, all of it in its base, your local %s, %s ahead of origin's and on this computer only until it is pushed", w.Branch, w.Base, plural(l.localAhead, "commit", "commits")))
 	case l.tree.Merged:
 		parts = append(parts, fmt.Sprintf("its branch %s, all of it in its base", w.Branch))
 	default:

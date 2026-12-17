@@ -197,10 +197,37 @@ func readSetupState(path string) setupState {
 	return st
 }
 
-// base is a worktree's base found: its name, the ref it is read from, and
-// its commit.
+// base is a worktree's base found: its name, the ref it is recorded as
+// read from (origin's branch, with a remote), and its commit, read as
+// baseReadFrom says: ahead is how far the local branch read in place of
+// origin's is ahead of it.
 type base struct {
 	name, ref, commit string
+	ahead             int
+}
+
+// baseReadFrom is the ref a base recorded as ref is read from now (W4):
+// with a remote, the local branch of its name when it holds origin's
+// (the same commit, or ahead of it), and how many commits it is ahead;
+// else origin's (the local branch behind, diverged, or missing). A base
+// of a repository with no remote is its local branch already. Every
+// reading of a base goes through it: what a worktree is cut from, and
+// what its branch is ahead of, behind, and merged into.
+func baseReadFrom(ctx context.Context, g gitCall, ref string) (from string, ahead int) {
+	name, ok := strings.CutPrefix(ref, "refs/remotes/origin/")
+	if !ok {
+		return ref, 0
+	}
+	local := "refs/heads/" + name
+	if !g.ok(ctx, "merge-base", "--is-ancestor", ref, local) {
+		return ref, 0
+	}
+	n, err := g.line(ctx, "rev-list", "--count", ref+".."+local)
+	if err != nil {
+		return ref, 0
+	}
+	ahead, _ = strconv.Atoi(n)
+	return local, ahead
 }
 
 // hasOrigin is whether the repository has a remote named origin.
@@ -210,8 +237,24 @@ func hasOrigin(ctx context.Context, g gitCall) bool {
 
 // findBase finds the base (W4): the branch asked, else origin/HEAD, else
 // origin/main or origin/master, else with no remote the branch the main
-// checkout is on.
+// checkout is on; its commit as baseReadFrom reads it.
 func findBase(ctx context.Context, g gitCall, asked string) (base, error) {
+	b, err := findBaseRef(ctx, g, asked)
+	if err != nil {
+		return b, err
+	}
+	if from, ahead := baseReadFrom(ctx, g, b.ref); from != b.ref {
+		c, err := g.line(ctx, "rev-parse", "--verify", "-q", from+"^{commit}")
+		if err != nil {
+			return base{}, fmt.Errorf("the branch %s cannot be read: %w", b.name, err)
+		}
+		b.commit, b.ahead = c, ahead
+	}
+	return b, nil
+}
+
+// findBaseRef is findBase's branch, as recorded: origin's, with a remote.
+func findBaseRef(ctx context.Context, g gitCall, asked string) (base, error) {
 	commitOf := func(ref string) (string, bool) {
 		c, err := g.line(ctx, "rev-parse", "--verify", "-q", ref+"^{commit}")
 		return c, err == nil && c != ""
@@ -226,7 +269,7 @@ func findBase(ctx context.Context, g gitCall, asked string) (base, error) {
 				continue
 			}
 			if c, ok := commitOf(ref); ok {
-				return base{asked, ref, c}, nil
+				return base{name: asked, ref: ref, commit: c}, nil
 			}
 		}
 		return base{}, fmt.Errorf("the base %s is not a branch of the repository", asked)
@@ -240,7 +283,7 @@ func findBase(ctx context.Context, g gitCall, asked string) (base, error) {
 		}
 		for _, name := range names {
 			if c, ok := commitOf("refs/remotes/origin/" + name); ok {
-				return base{name, "refs/remotes/origin/" + name, c}, nil
+				return base{name: name, ref: "refs/remotes/origin/" + name, commit: c}, nil
 			}
 		}
 		return base{}, errors.New("origin has no default branch here (origin/HEAD, origin/main or origin/master): quadit runner add with --base BRANCH chooses one")
@@ -254,7 +297,7 @@ func findBase(ctx context.Context, g gitCall, asked string) (base, error) {
 	if !ok {
 		return base{}, fmt.Errorf("the branch %s has no commit", name)
 	}
-	return base{name, head, c}, nil
+	return base{name: name, ref: head, commit: c}, nil
 }
 
 // fetchWithin bounds a fetch of the base.
@@ -504,6 +547,7 @@ func freeSlot(dir, identity, path string) int {
 // ahead, behind and merged unknown.
 func readTree(ctx context.Context, g gitCall, branch, baseRef string, inTree bool) (Tree, error) {
 	var t Tree
+	baseRef, _ = baseReadFrom(ctx, g, baseRef)
 	head, err := g.line(ctx, "rev-parse", "--verify", "-q", "refs/heads/"+branch+"^{commit}")
 	if err != nil {
 		return t, fmt.Errorf("its branch %s cannot be read: %w", branch, err)
@@ -520,7 +564,7 @@ func readTree(ctx context.Context, g gitCall, branch, baseRef string, inTree boo
 	}
 	counts, err := g.line(ctx, "rev-list", "--left-right", "--count", baseRef+"..."+head)
 	if err != nil {
-		return t, fmt.Errorf("its base %s cannot be read: %w", strings.TrimPrefix(baseRef, "refs/remotes/"), err)
+		return t, fmt.Errorf("its base %s cannot be read: %w", strings.TrimPrefix(strings.TrimPrefix(baseRef, "refs/remotes/"), "refs/heads/"), err)
 	}
 	if f := strings.Fields(counts); len(f) == 2 {
 		t.Behind, _ = strconv.Atoi(f[0])
@@ -560,6 +604,10 @@ type worktreeLook struct {
 	// only by a person's --discard.
 	off    string
 	unread error // what could not be read; tree has what could
+	// localAhead is how far the local base branch read in place of
+	// origin's is ahead of it (baseReadFrom): what is merged there is on
+	// this computer only until it is pushed.
+	localAhead int
 	// Its size, and the files in it git ignores and their size, when sizes
 	// were asked.
 	bytes, ignoredBytes int64
@@ -610,8 +658,10 @@ func lookAt(ctx context.Context, env []string, w worktreeRecord, sizes bool) wor
 	}
 	switch {
 	case branchThere(ctx, g, w.Branch) && ours:
+		_, l.localAhead = baseReadFrom(ctx, g, w.BaseRef)
 		l.tree, l.unread = readTree(ctx, in, w.Branch, w.BaseRef, true)
 	case branchThere(ctx, g, w.Branch):
+		_, l.localAhead = baseReadFrom(ctx, g, w.BaseRef)
 		l.tree, l.unread = readTree(ctx, g, w.Branch, w.BaseRef, false)
 	case l.gone:
 		l.tree = Tree{Merged: true} // nothing of it is left anywhere
