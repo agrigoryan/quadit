@@ -7,13 +7,13 @@ import { useMemo } from "react";
 import { useTranscript } from "@/data/run-items";
 import { useMember, useRows } from "@/data/selectors";
 import { t } from "@/lib/i18n";
-import { type TranscriptRun, transcriptRun } from "@/types/transcript";
+import type { Run } from "@/types/runs";
 import { RunFacts } from "@/detail/transcript/run-facts";
 import { stageOf } from "@/detail/transcript/stage";
 import { StateMark } from "@/insights/agents/run-row";
 import { Avatar } from "@/ui/avatar";
 
-function RunAtWork({ run }: { run: TranscriptRun }) {
+function RunAtWork({ run }: { run: Run }) {
   const agent = useMember(run.agent_id);
   const transcript = useTranscript(run.id, "live");
   const stage = stageOf(run, transcript);
@@ -40,7 +40,7 @@ export function RunsAside({ taskId }: { taskId: string }) {
   return (
     <div className="flex flex-col gap-3 border-t border-line px-4 py-3 md:px-6 lg:px-5">
       {working.map((run) => (
-        <RunAtWork key={run.id} run={transcriptRun(run)} />
+        <RunAtWork key={run.id} run={run} />
       ))}
     </div>
   );

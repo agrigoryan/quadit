@@ -20,8 +20,8 @@ import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
 import { ago, exact, lengthOfMs } from "@/lib/time";
 import type { Attached, Comment, Decision } from "@/types/core";
-import { isOpenRun, type WaitsFor } from "@/types/runs";
-import type { RunStage, TranscriptRun } from "@/types/transcript";
+import { isOpenRun, type Run, type WaitsFor } from "@/types/runs";
+import type { RunStage } from "@/types/transcript";
 import { CommentCard, When } from "@/detail/comment-card";
 import type { CommentOn } from "@/detail/comment-actions";
 import type { Earlier } from "@/detail/timeline-model";
@@ -76,7 +76,7 @@ function sameWords(last: string, reply: string): boolean {
 }
 
 /** How long a run has worked or worked: from when its program took the prompt (or it was claimed) to its end or now. */
-function worked(run: TranscriptRun, now: number): string | null {
+function worked(run: Run, now: number): string | null {
   const since = run.accepted_at ?? run.claimed_at;
   if (!since) return null;
   const until = run.ended_at ?? now;
@@ -90,7 +90,7 @@ function worked(run: TranscriptRun, now: number): string | null {
 const lastWords = (entries: Entry[]) => entries.findLast((entry) => entry.kind === "text");
 
 interface Props {
-  run: TranscriptRun;
+  run: Run;
   /** The agent's reply, which a done run posts, with the thread under it. */
   reply?: { comment: Comment; replies: Comment[] };
   /** A new session of the agent's program began with this run. */

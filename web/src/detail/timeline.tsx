@@ -14,7 +14,6 @@ import { useAttachmentsBySubject, useLookup, useMember, useOpenDecisions, useRow
 import { useRunWaits, useTaskEvents } from "@/data/task-detail";
 import type { Decision, Task } from "@/types/core";
 import { isOpenRun, type Run } from "@/types/runs";
-import { transcriptRun } from "@/types/transcript";
 import { CommentCard, When } from "@/detail/comment-card";
 import { Composer } from "@/detail/composer";
 import { nameOf } from "@/detail/data";
@@ -164,7 +163,7 @@ export function Timeline({ task, loading, waiting }: Props) {
                   return (
                     <li key={item.id} data-run={item.run.id}>
                       <RunBlock
-                        run={transcriptRun(item.run)}
+                        run={item.run}
                         reply={item.reply}
                         newSession={item.newSession}
                         question={asked.get(item.run.id)}

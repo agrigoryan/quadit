@@ -19,7 +19,7 @@ import { fakeTranscripts, page } from "@/test/fake-transcript";
 import { WithQuery } from "@/test/query";
 import type { Comment, Decision, Member, Task, User, Workspace } from "@/types/core";
 import type { Run, RunState, WaitsFor } from "@/types/runs";
-import { type TranscriptItem, type TranscriptRun, transcriptRun } from "@/types/transcript";
+import type { TranscriptItem } from "@/types/transcript";
 import { RunBlock } from "@/detail/transcript/run-block";
 import { setTranscriptShows } from "@/detail/transcript/shows";
 import { TooltipProvider } from "@/ui/tooltip";
@@ -32,7 +32,7 @@ const bea = { user_id: "u2", handle: "bea", name: "Bea", kind: "person", role: "
 const ada = { user_id: "a1", handle: "ada", name: "Ada", kind: "agent", role: "member", program: "claude" } as Member;
 const task = { id: "t1", key: "SVA-12", project_id: "p1", status_id: "s1", title: "Boss fight" } as Task;
 
-function load(me: Member = ann, runs: TranscriptRun[] = []) {
+function load(me: Member = ann, runs: Run[] = []) {
   cleanup();
   clearStore();
   loadBootstrap("acme", {
@@ -43,12 +43,12 @@ function load(me: Member = ann, runs: TranscriptRun[] = []) {
     projects: [{ id: "p1", key: "SVA", name: "Game", rank: "a" }],
     members: [ann, bea, ada],
     tasks: [task],
-    runs: runs as Run[],
+    runs,
   });
 }
 
 /** A run of @ada on SVA-12 that Ann asked for by assigning it, taken by Studio once claimed. */
-const run = (state: RunState, over: Partial<TranscriptRun> = {}): TranscriptRun => ({
+const run = (state: RunState, over: Partial<Run> = {}): Run => ({
   id: "r1",
   conversation_id: "c1",
   agent_id: "a1",
@@ -97,8 +97,8 @@ interface Shown {
   waits?: WaitsFor;
 }
 
-function show(shown: TranscriptRun, more: Shown = {}) {
-  const view = (r: TranscriptRun) => (
+function show(shown: Run, more: Shown = {}) {
+  const view = (r: Run) => (
     <MemoryRouter>
       <WithQuery>
         <TooltipProvider>
@@ -119,7 +119,7 @@ function show(shown: TranscriptRun, more: Shown = {}) {
     </MemoryRouter>
   );
   const rendered = render(view(shown));
-  return { rerender: (r: TranscriptRun) => rendered.rerender(view(r)) };
+  return { rerender: (r: Run) => rendered.rerender(view(r)) };
 }
 
 const block = () => screen.getByRole("article", { name: "Run of @ada: Ann assigned it" });
@@ -467,18 +467,10 @@ describe("Stop", () => {
   function Stored() {
     const r = useRowEvenIfGone("runs", "r1");
     return r ? (
-      <RunBlock
-        run={transcriptRun(r)}
-        newSession={false}
-        now={now}
-        on={{ task }}
-        readOnly={false}
-        files={{}}
-        history={{}}
-      />
+      <RunBlock run={r} newSession={false} now={now} on={{ task }} readOnly={false} files={{}} history={{}} />
     ) : null;
   }
-  const showStored = (r: TranscriptRun) => {
+  const showStored = (r: Run) => {
     load(ann, [r]);
     render(
       <MemoryRouter>
@@ -572,7 +564,7 @@ describe("Stop", () => {
     posts();
     showStored(run("running", { stop_requested_at: now - 1000, stop_requested_by: "u1" }));
     const block = screen.getByRole("article");
-    const ends = (over: Partial<TranscriptRun>) =>
+    const ends = (over: Partial<Run>) =>
       act(() =>
         mergeRows("runs", [run("stopped", { stop_requested_at: now - 1000, stop_requested_by: "u1", ...over })]),
       );

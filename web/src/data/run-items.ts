@@ -25,7 +25,13 @@ import { type EventStream, openServerEvents } from "@/data/event-stream";
 import { isNotFound, readError, retryUnreachable } from "@/data/query";
 import { useStore } from "@/data/store";
 import { t } from "@/lib/i18n";
-import type { RunStage, RunUsage, TranscriptItem, TranscriptPage } from "@/types/transcript";
+import type { RunUsage } from "@/types/runs";
+import type { RunStage, TranscriptItem, TranscriptPage } from "@/types/transcript";
+
+const STAGES: readonly string[] = ["preparing", "resuming", "starting", "working"] satisfies RunStage[];
+
+/** A stage the page knows, or undefined: absent, "" or a word it does not know is not told, and the last told stays. */
+const stageIn = (stage?: string) => (stage && STAGES.includes(stage) ? (stage as RunStage) : undefined);
 
 /**
  * Where a transcript is: not asked for yet (`idle`), on its way, read
@@ -199,7 +205,7 @@ function take(entry: Entry, page: TranscriptPage, live: boolean) {
     state: "ready",
     rev,
     usage: page.usage ?? entry.shown.usage,
-    stage: page.stage || entry.shown.stage,
+    stage: stageIn(page.stage) ?? entry.shown.stage,
     ended: entry.shown.ended || (page.ended && !page.more),
     caughtUp: !page.more,
     error: "",

@@ -5,9 +5,10 @@
 // was told before.
 
 import type { Transcript } from "@/data/run-items";
-import type { RunStage, TranscriptRun } from "@/types/transcript";
+import type { Run } from "@/types/runs";
+import type { RunStage } from "@/types/transcript";
 
-export function stageOf(run: TranscriptRun, transcript: Pick<Transcript, "stage" | "items">): RunStage | undefined {
+export function stageOf(run: Run, transcript: Pick<Transcript, "stage" | "items">): RunStage | undefined {
   if (run.state !== "claimed" && run.state !== "running") return undefined;
   if (run.state === "running" && transcript.items.length > 0) return "working";
   if (run.state === "running" && transcript.stage !== "working") return undefined;

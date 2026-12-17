@@ -17,7 +17,6 @@ import { useLookup, useMe, useMember, useRowEvenIfGone } from "@/data/selectors"
 import { ago, exact, lengthOfHours } from "@/lib/time";
 import type { Decision, Member } from "@/types/core";
 import { isOpenRun, type Run, type WaitsFor } from "@/types/runs";
-import { transcriptRun } from "@/types/transcript";
 import { RunStop, StoppedNote } from "@/detail/transcript/run-stop";
 import { revealDecision } from "@/insights/decisions/reveal";
 import { type StepLine, stepLines, toolKind } from "@/insights/agents/run-data";
@@ -162,7 +161,7 @@ export function Asked({
  * project; nothing for anyone else or for a run that ended.
  */
 export function StopRun({ run }: { run: Run }) {
-  return <RunStop run={transcriptRun(run)} className="relative z-[1]" />;
+  return <RunStop run={run} className="relative z-[1]" />;
 }
 
 /** A tool as a person reads it: its plain name when it has one ("Command" for shell and Bash), else as the program names it. */
@@ -334,9 +333,9 @@ export function RunRow({ run, now, waits, showAgent, showTask, question, noStop 
           {reason.todo && <span>{reason.todo}</span>}
         </p>
       )}
-      {run.state === "stopped" && (run.stop_requested_by || transcriptRun(run).stop_confirmed === false) && (
+      {run.state === "stopped" && (run.stop_requested_by || run.stop_confirmed === false) && (
         <p className={notes}>
-          <StoppedNote run={transcriptRun(run)} />
+          <StoppedNote run={run} />
         </p>
       )}
       {shown === "awaiting" && question && task && (

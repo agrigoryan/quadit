@@ -409,7 +409,7 @@ describe("Stop", () => {
         stop_requested_by: "u1",
         forced: true,
         stop_confirmed: false,
-      } as Partial<Run>),
+      }),
     );
     expect(screen.getByText(/^The server ended it: the computer did not answer/)).toBeInTheDocument();
     expect(screen.getByText(/^Force stopped by/)).toBeInTheDocument();

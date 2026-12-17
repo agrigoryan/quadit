@@ -175,7 +175,7 @@ describe("what must not hide", () => {
 
   it("shows an item of a kind it does not know as a neutral line, never as work", () => {
     next = 0;
-    const items = [bash("ls"), item({ kind: "plan" as TranscriptItem["kind"], title: "A plan" }), bash("pwd")];
+    const items = [bash("ls"), item({ kind: "plan", title: "A plan" }), bash("pwd")];
     const entries = entriesOf(items, "all");
     expect(kinds(entries)).toEqual(["work", "unknown", "work"]);
     expect(stretches(entries).map((st) => st.count?.counts)).toEqual([{ command: 1 }, { command: 1 }]);

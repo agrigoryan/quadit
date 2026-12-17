@@ -9,7 +9,7 @@ import { dollars, shortCount } from "@/lib/amounts";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
 import { exact } from "@/lib/time";
-import type { RunUsage, TranscriptRun } from "@/types/transcript";
+import type { Run, RunUsage } from "@/types/runs";
 
 /** Past this share of its window, the meter warns: the program will soon compact. */
 const NEARLY_FULL = 0.85;
@@ -72,15 +72,7 @@ const cost = (usd: number) => (usd > 0 && usd < 0.005 ? t("transcript.facts.unde
  * A run's facts. `usage` is what its transcript tells as it works; once it
  * ended, the run's own final usage is read.
  */
-export function RunFacts({
-  run,
-  usage: live,
-  className,
-}: {
-  run: TranscriptRun;
-  usage?: RunUsage;
-  className?: string;
-}) {
+export function RunFacts({ run, usage: live, className }: { run: Run; usage?: RunUsage; className?: string }) {
   const person = useMember(run.asked_by);
   const usage = live ?? run.usage ?? {};
   const model = run.model || usage.model;
@@ -112,7 +104,7 @@ const FILES_AT_ONCE = 5;
  * few, the rest on asking. Totals of lines only when every file is listed:
  * those of a part would read as the whole.
  */
-export function RunFiles({ run }: { run: TranscriptRun }) {
+export function RunFiles({ run }: { run: Run }) {
   const [all, setAll] = useState(false);
   const files = run.files ?? [];
   const more = run.files_more ?? 0;

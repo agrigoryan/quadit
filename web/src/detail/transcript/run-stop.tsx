@@ -17,8 +17,8 @@ import { useMember, useRowEvenIfGone } from "@/data/selectors";
 import { useStore } from "@/data/store";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
-import { isOpenRun } from "@/types/runs";
-import type { RunStopArgs, TranscriptRun } from "@/types/transcript";
+import type { Changes } from "@/types/changes.gen";
+import { isOpenRun, type Run } from "@/types/runs";
 import { Button } from "@/ui/button";
 import { ConfirmDialog } from "@/ui/confirm-dialog";
 
@@ -28,7 +28,7 @@ import { ConfirmDialog } from "@/ui/confirm-dialog";
  * work); nothing for anyone else or for a run that ended. Stop and the
  * "Stopping…" it becomes are one button, so the cursor stays on it.
  */
-export function RunStop({ run, className }: { run: TranscriptRun; className?: string }) {
+export function RunStop({ run, className }: { run: Run; className?: string }) {
   const agent = useMember(run.agent_id);
   const task = useRowEvenIfGone("tasks", run.task_id);
   const me = useStore((s) => s.me?.user_id);
@@ -47,7 +47,7 @@ export function RunStop({ run, className }: { run: TranscriptRun; className?: st
       tx.patch("runs", run.id, { stop_requested_at: Date.now(), stop_requested_by: me ?? null }),
     );
   const force = async () => {
-    const args: RunStopArgs = { id: run.id, force: true };
+    const args: Changes["run.stop"] = { id: run.id, force: true };
     try {
       await sendOnce({ type: "run.stop", args });
     } catch (err) {
@@ -91,7 +91,7 @@ export function RunStop({ run, className }: { run: TranscriptRun; className?: st
  * How a stopped run ended, and by whom: for one the server ended because
  * its computer never answered, that first, since its program may still run.
  */
-export function StoppedNote({ run }: { run: TranscriptRun }) {
+export function StoppedNote({ run }: { run: Run }) {
   const by = useMember(run.stop_requested_by);
   if (run.state !== "stopped") return null;
   const name = by?.name ?? t("common.someone");
