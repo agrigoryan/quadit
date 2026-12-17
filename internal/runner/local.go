@@ -67,6 +67,28 @@ type LocalFolder struct {
 	// Identity is the folder's (FolderIdentity) when it was added: a run
 	// starts only in that very folder, and its lock is the identity's.
 	Identity string `json:"identity"`
+	// Mode is ModeInPlace (also when not said: a setup of before) or
+	// ModeWorktree: each task then works in a worktree of its own, made
+	// from Base ("": the remote's default branch) in the repository whose
+	// checkout's root is Repo, starting in the same subfolder Sub of it
+	// ("": its root; with /).
+	Mode string `json:"mode,omitempty"`
+	Base string `json:"base,omitempty"`
+	Repo string `json:"repo,omitempty"`
+	Sub  string `json:"sub,omitempty"`
+}
+
+// mode is the folder's mode, ModeInPlace when not said.
+func (f LocalFolder) mode() string {
+	if f.Mode == ModeWorktree {
+		return ModeWorktree
+	}
+	return ModeInPlace
+}
+
+// spec is the folder as the server is told it.
+func (f LocalFolder) spec() FolderSpec {
+	return FolderSpec{Label: f.Label, Mode: f.mode(), Base: f.Base}
 }
 
 const setupFile = "runner.json"

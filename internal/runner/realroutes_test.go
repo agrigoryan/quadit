@@ -33,7 +33,7 @@ func realComputer(t *testing.T, rs *realServer, machine string, projects ...stri
 		t.Fatalf("registered %+v: %v", computer, err)
 	}
 	for _, project := range projects {
-		if _, err := srv.SetFolder(ctx, project, "~/folder-"+project[len(project)-4:]); err != nil {
+		if _, err := srv.SetFolder(ctx, project, FolderSpec{Label: "~/folder-" + project[len(project)-4:]}); err != nil {
 			t.Fatalf("the folder for %s: %v", project, err)
 		}
 	}
@@ -230,7 +230,7 @@ func TestTheClaimSaysWhetherAnEarlierSessionCanBeResumed(t *testing.T) {
 	if c := work(false); c.Conversation.Generation != 1 || !c.Conversation.Resume || c.Conversation.NativeSession != session {
 		t.Fatalf("a claim that resumes: %+v", c.Conversation)
 	}
-	if _, err := srv.SetFolder(ctx, project, "~/elsewhere"); err != nil {
+	if _, err := srv.SetFolder(ctx, project, FolderSpec{Label: "~/elsewhere"}); err != nil {
 		t.Fatal(err)
 	}
 	rs.change("comment.create", map[string]any{"task": key, "body": "And the castle, please."})
@@ -311,7 +311,7 @@ func TestAClaimWithABodyGivenUpClaimsNothing(t *testing.T) {
 		Programs: []ProgramFound{{Program: "claude", Version: "2", SignedIn: true}}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := srv.SetFolder(context.Background(), project, "~/sva"); err != nil {
+	if _, err := srv.SetFolder(context.Background(), project, FolderSpec{Label: "~/sva"}); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())

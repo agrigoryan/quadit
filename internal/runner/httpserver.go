@@ -221,11 +221,12 @@ func (s *httpServer) Register(ctx context.Context, r Registration) (Computer, er
 	return *out.Runner, nil
 }
 
-func (s *httpServer) SetFolder(ctx context.Context, project, label string) (Folder, error) {
+func (s *httpServer) SetFolder(ctx context.Context, project string, f FolderSpec) (Folder, error) {
 	var out struct {
 		Folder *Folder `json:"folder"`
 	}
-	err := s.call(ctx, s.within, http.MethodPut, "/folders/"+url.PathEscape(project), nil, map[string]string{"label": label, "mode": "in_place"}, func(raw []byte) error {
+	f.Mode = cmp.Or(f.Mode, ModeInPlace)
+	err := s.call(ctx, s.within, http.MethodPut, "/folders/"+url.PathEscape(project), nil, f, func(raw []byte) error {
 		if err := decodeAnswer(raw, &out); err != nil {
 			return err
 		}
@@ -238,6 +239,31 @@ func (s *httpServer) SetFolder(ctx context.Context, project, label string) (Fold
 		return Folder{}, err
 	}
 	return *out.Folder, nil
+}
+
+func (s *httpServer) Worktrees(ctx context.Context, w WorktreesReport) ([]string, error) {
+	var out struct {
+		Closed *[]string `json:"closed"`
+	}
+	if w.Held == nil {
+		w.Held = []HeldWorktree{}
+	}
+	if w.Removed == nil {
+		w.Removed = []string{}
+	}
+	err := s.call(ctx, s.within, http.MethodPost, "/worktrees", nil, w, func(raw []byte) error {
+		if err := decodeAnswer(raw, &out); err != nil {
+			return err
+		}
+		if out.Closed == nil {
+			return errors.New(`no "closed"`)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return *out.Closed, nil
 }
 
 func (s *httpServer) Remove(ctx context.Context) error {

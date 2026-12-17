@@ -221,7 +221,7 @@ func (w *world) claim(key string, items ...Item) Claim {
 	var c Claim
 	c.Run.ID = id.New()
 	c.Agent.Handle, c.Agent.Name, c.Agent.Program = "@builder", "Builder", w.program // handles as the real route gives them
-	c.Task.Key, c.Task.Title = key, "A task"
+	c.Task.ID, c.Task.Key, c.Task.Title = "t-"+key, key, "A task"
 	c.Task.ProjectKey, _, _ = strings.Cut(key, "-")
 	c.Task.ProjectID = "p-" + c.Task.ProjectKey
 	c.FolderLabel = "~/" + strings.ToLower(c.Task.ProjectKey)

@@ -28,7 +28,7 @@ type Server interface {
 	Register(ctx context.Context, r Registration) (Computer, error)
 	// SetFolder adds or replaces the computer's folder for a project, by
 	// its key or id; RemoveFolder removes it.
-	SetFolder(ctx context.Context, project, label string) (Folder, error)
+	SetFolder(ctx context.Context, project string, f FolderSpec) (Folder, error)
 	RemoveFolder(ctx context.Context, project string) error
 	// Claim takes the next run there is for this computer, waiting for one
 	// up to wait; nil when there was none.
@@ -51,6 +51,10 @@ type Server interface {
 	// Remove removes the computer itself (DELETE /runner), as its owner's
 	// removal does; ErrComputerGone when it was removed already.
 	Remove(ctx context.Context) error
+	// Worktrees tells the server the worktrees this computer holds and
+	// those it removed (POST /runner/worktrees), and answers which of the
+	// tasks held are closed.
+	Worktrees(ctx context.Context, w WorktreesReport) ([]string, error)
 }
 
 // ErrNotYours is the server saying a run, or the computer, is no longer
@@ -103,7 +107,25 @@ type Folder struct {
 	ProjectID  string `json:"project_id"`
 	ProjectKey string `json:"project_key"`
 	Label      string `json:"label"`
+	Mode       string `json:"mode,omitempty"`
+	Base       string `json:"base,omitempty"`
 }
+
+// FolderSpec is a folder as it is added: its label, its mode (ModeInPlace
+// or ModeWorktree) and, in worktree mode, the base branch asked for ("":
+// the remote's default).
+type FolderSpec struct {
+	Label string `json:"label"`
+	Mode  string `json:"mode"`
+	Base  string `json:"base,omitempty"`
+}
+
+// The modes of a folder: the agent works in the folder itself, one run at
+// a time, or each task in a worktree of its own.
+const (
+	ModeInPlace  = "in_place"
+	ModeWorktree = "worktree"
+)
 
 // Claim is a run the computer took, with everything it needs to start it.
 type Claim struct {
@@ -133,13 +155,15 @@ type Claim struct {
 		Instructions string `json:"instructions"`
 	} `json:"agent"`
 	Task struct {
+		ID         string `json:"id"` // the task's id: what the worktrees are told by (none from a server that does not say it)
 		Key        string `json:"key"`
 		Title      string `json:"title"`
 		ProjectKey string `json:"project"`
 		ProjectID  string `json:"project_id"` // what the computer's folder is found by
 	} `json:"task"`
-	FolderLabel  string `json:"folder"`   // the label the computer registered for the project
-	AskedBy      string `json:"asked_by"` // the handle of the person the run is for
+	FolderLabel  string     `json:"folder"` // the label the computer registered for the project
+	Place        ClaimPlace `json:"place"`
+	AskedBy      string     `json:"asked_by"` // the handle of the person the run is for
 	Conversation struct {
 		NativeSession string `json:"native_session"`
 		Generation    int    `json:"generation"`
@@ -154,6 +178,25 @@ type Claim struct {
 	// NextOrdinal is the ordinal the run's transcript goes on from: past
 	// what an earlier claim of it wrote (1, or 0, for none).
 	NextOrdinal int `json:"next_ordinal"`
+}
+
+// ClaimPlace is where the claim says the run works: its folder's mode,
+// the task's worktree branch on this computer when the server knows one
+// (a runner that lost its record finds it again), the base, and the
+// other tasks of the project working in worktrees of their own.
+type ClaimPlace struct {
+	Mode     string    `json:"mode"`
+	Branch   string    `json:"branch"`
+	Base     string    `json:"base"`
+	Siblings []Sibling `json:"siblings"`
+}
+
+// Sibling is another open task of the project with a worktree or a run.
+type Sibling struct {
+	Key    string `json:"key"`
+	Title  string `json:"title"`
+	Agent  string `json:"agent"`
+	Branch string `json:"branch"`
 }
 
 // Item is one inbox item a run carries: what was asked of the agent.
@@ -181,7 +224,62 @@ type Accepted struct {
 	ID             string `json:"id"`              // the report's own id
 	ProgramSession string `json:"program_session"` // the program's own session id
 	Fresh          bool   `json:"fresh"`           // a new session, not the conversation's
+	// Place is where the run works, in worktree mode: none in place.
+	Place *Place `json:"place,omitempty"`
 }
+
+// Place is a run's worktree as its accept tells it: its path as a label
+// (the home folder written ~).
+type Place struct {
+	Mode       string `json:"mode"`
+	Branch     string `json:"branch"`
+	Base       string `json:"base"`
+	BaseCommit string `json:"base_commit"`
+	Path       string `json:"path"`
+}
+
+// Tree is what a worktree holds as a run ends: its HEAD, its commits
+// ahead of and behind its base, its files not committed (untracked ones
+// git does not ignore among them), whether HEAD is on a remote branch and
+// whether it is in the base.
+type Tree struct {
+	Head   string `json:"head"`
+	Ahead  int    `json:"ahead"`
+	Behind int    `json:"behind"`
+	Dirty  int    `json:"dirty"`
+	Pushed bool   `json:"pushed"`
+	Merged bool   `json:"merged"`
+}
+
+// WorktreesReport is the sweep's report: the worktrees held, at most
+// maxHeldReport a call, and the tasks whose worktree was removed.
+type WorktreesReport struct {
+	Held    []HeldWorktree `json:"held"`
+	Removed []string       `json:"removed"`
+}
+
+// HeldWorktree is a worktree as the sweep tells it: its tree, its size,
+// and why it is kept when it is ("": not kept for anything).
+type HeldWorktree struct {
+	Task   string `json:"task"`
+	Key    string `json:"key"`
+	Branch string `json:"branch"`
+	Base   string `json:"base"`
+	Tree
+	Bytes int64  `json:"bytes"`
+	Kept  string `json:"kept"`
+}
+
+// maxHeldReport is the most worktrees one sweep call tells.
+const maxHeldReport = 500
+
+// Why a worktree is kept.
+const (
+	KeptNotCommitted = "not_committed"
+	KeptNotPushed    = "not_pushed"
+	KeptInUse        = "in_use"
+	KeptStuck        = "stuck"
+)
 
 // Ended is how a run ended.
 type Ended struct {
@@ -201,6 +299,8 @@ type Ended struct {
 	Model     string       `json:"model,omitempty"`
 	Files     []FileChange `json:"files,omitempty"`
 	FilesMore int          `json:"files_more,omitempty"`
+	// Tree is the run's worktree as it ended, in worktree mode alone.
+	Tree *Tree `json:"tree,omitempty"`
 }
 
 // FileChange is a file that changed in a run's folder, by its path in the

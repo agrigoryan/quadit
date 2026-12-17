@@ -71,7 +71,7 @@ func TestTheHTTPServerCallsTheComputersOwnRoutes(t *testing.T) {
 	if err != nil || c.ID != "c1" || c.Parallel != 3 || len(c.Folders) != 1 || c.Folders[0].ProjectKey != "SVA" || c.Workspace != (SetupWorkspace{ID: "w1", Slug: "acme", Name: "Acme"}) {
 		t.Fatalf("registered %+v, %v", c, err)
 	}
-	if f, err := srv.SetFolder(ctx, "SVA", "~/game"); err != nil || f.ProjectID != "p1" {
+	if f, err := srv.SetFolder(ctx, "SVA", FolderSpec{Label: "~/game"}); err != nil || f.ProjectID != "p1" {
 		t.Fatalf("folder %+v, %v", f, err)
 	}
 	if err := srv.RemoveFolder(ctx, "SVA"); err != nil {
@@ -237,7 +237,7 @@ func TestASuccessThatIsNotTheRoutesAnswerIsAPassingFailure(t *testing.T) {
 		ctx := t.Context()
 		calls := map[string]func() error{
 			"register": func() error { _, err := srv.Register(ctx, Registration{}); return err },
-			"folder":   func() error { _, err := srv.SetFolder(ctx, "p1", "~/x"); return err },
+			"folder":   func() error { _, err := srv.SetFolder(ctx, "p1", FolderSpec{Label: "~/x"}); return err },
 			"remove":   func() error { return srv.RemoveFolder(ctx, "p1") },
 			"claim":    func() error { _, err := srv.Claim(ctx, 0); return err },
 			"renew":    func() error { _, err := srv.Renew(ctx, "r1", "k"); return err },

@@ -448,7 +448,7 @@ func (rc *runnerCommand) addWith(rules folderRules, project, folder string) erro
 	if err != nil {
 		return err
 	}
-	f, err := rc.computer(s).SetFolder(rc.ctx, project, label)
+	f, err := rc.computer(s).SetFolder(rc.ctx, project, agentrunner.FolderSpec{Label: label, Mode: agentrunner.ModeInPlace})
 	if err != nil {
 		return fmt.Errorf("cannot set the folder of %s: %w", project, err)
 	}

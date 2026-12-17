@@ -650,12 +650,13 @@ func (s *serving) syncFolders(ctx context.Context, computer Computer) {
 	for _, f := range local {
 		same := false
 		for _, there := range computer.Folders {
-			same = same || (there.ProjectID == f.ProjectID && there.Label == f.Label)
+			// A server that says no mode is one that knows only in place.
+			same = same || (there.ProjectID == f.ProjectID && there.Label == f.Label && (there.Mode == "" || there.Mode == f.mode()) && there.Base == f.Base)
 		}
 		if same {
 			continue
 		}
-		if _, err := s.srv.SetFolder(ctx, f.ProjectID, f.Label); err != nil {
+		if _, err := s.srv.SetFolder(ctx, f.ProjectID, f.spec()); err != nil {
 			s.computerGone(err)
 			s.say("", "the folder %s for %s could not be set on the server: %v", f.Label, f.Project, err)
 		}
