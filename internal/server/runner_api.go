@@ -76,7 +76,7 @@ func (s *Server) ownerStands(ctx context.Context, token *core.APIToken, failed e
 	if there {
 		// Read, not locked: this only says why the computer was refused, and
 		// a refused call takes none of the workspace's writes.
-		if _, stands, err = memberStands(ctx, s.st.In(ws.ID), token.UserID); err != nil {
+		if stands, err = memberStands(ctx, s.st.In(ws.ID), token.UserID); err != nil {
 			return err
 		}
 	}
@@ -184,7 +184,7 @@ func computerStands(ctx context.Context, db store.DB, token *core.APIToken, now 
 	if err != nil {
 		return err
 	}
-	if _, stands, err := memberStands(ctx, db, r.OwnerID); err != nil || !stands {
+	if stands, err := memberStands(ctx, db, r.OwnerID); err != nil || !stands {
 		return cmp.Or(err, computerGone(403, "the computer's owner may no longer act in this workspace"))
 	}
 	return nil

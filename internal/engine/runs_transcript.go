@@ -50,9 +50,10 @@ const countMost = 1 << 53
 
 // RunItems is a write's items, decoded one at a time and refused at the
 // first past transcriptItemsMost, so that a long list of small items is
-// not read whole before it is refused.
+// not decoded whole before it is refused.
 type RunItems []core.RunItem
 
+// UnmarshalJSON decodes the list, stopping at the first one too many.
 func (items *RunItems) UnmarshalJSON(raw []byte) error {
 	list, err := decodeAtMost[core.RunItem](raw, transcriptItemsMost, "items", "at most %d items at once")
 	*items = list

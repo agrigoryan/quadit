@@ -72,6 +72,7 @@ const (
 // first past runFilesMost: the computer counts the rest in files_more.
 type RunFiles []core.RunFile
 
+// UnmarshalJSON decodes the list, stopping at the first one too many.
 func (files *RunFiles) UnmarshalJSON(raw []byte) error {
 	list, err := decodeAtMost[core.RunFile](raw, runFilesMost, "files", "at most %d files: count the rest in files_more")
 	*files = list

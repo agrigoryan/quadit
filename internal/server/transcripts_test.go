@@ -582,7 +582,7 @@ func TestATranscriptsCursorPastItsHeadIsReadFromTheHead(t *testing.T) {
 				t.Fatal(err)
 			}
 			resp.Body.Close()
-			if resp.StatusCode != 400 {
+			if resp.StatusCode != http.StatusBadRequest {
 				t.Fatalf("Last-Event-ID %q: %d", bad, resp.StatusCode)
 			}
 		}
@@ -623,7 +623,7 @@ func TestATranscriptsPagesAndStreamsAreBounded(t *testing.T) {
 			t.Fatal(err)
 		}
 		resp.Body.Close()
-		if resp.StatusCode != 429 {
+		if resp.StatusCode != http.StatusTooManyRequests {
 			t.Fatalf("a 51st stream: %d", resp.StatusCode)
 		}
 		streams[0].close()
@@ -637,7 +637,7 @@ func TestATranscriptsPagesAndStreamsAreBounded(t *testing.T) {
 				return false
 			}
 			resp.Body.Close()
-			return resp.StatusCode == 200
+			return resp.StatusCode == http.StatusOK
 		})
 	})
 }
@@ -690,7 +690,7 @@ func TestAQuietTranscriptsStreamStaysOpenOnHTTP2(t *testing.T) {
 		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, h2.URL+w+"/runs/"+run.id()+"/items/stream", nil)
 		req.Header.Set("Authorization", "Bearer "+token)
 		resp, err := h2.Client().Do(req)
-		if err != nil || resp.StatusCode != 200 || resp.ProtoMajor != 2 {
+		if err != nil || resp.StatusCode != http.StatusOK || resp.ProtoMajor != 2 {
 			t.Fatalf("open the stream over HTTP/2: %v %v", err, resp)
 		}
 		defer resp.Body.Close()

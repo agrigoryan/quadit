@@ -130,7 +130,7 @@ func (s *Server) checkedTranscript(ctx context.Context, x *c, runID string, afte
 	if err != nil {
 		return page, err
 	}
-	switch now, err := s.recheckAccess(x); {
+	switch now, err := s.recheckAccess(ctx, x); {
 	case err != nil:
 		return page, err
 	case now != opened:
