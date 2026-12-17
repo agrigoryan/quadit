@@ -614,8 +614,12 @@ func (r *run) promptPlace() *promptWorktree {
 	return &promptWorktree{Branch: r.wt.Branch, Base: baseWords(base{name: r.wt.Base, ref: r.wt.BaseRef}), Siblings: r.c.Place.Siblings}
 }
 
-// place is the run's worktree as its accept tells it; nil in place.
+// place is the run's worktree as its accept tells it, or the main
+// checkout's mode alone; nil in place.
 func (r *run) place() *Place {
+	if r.inMain {
+		return &Place{Mode: ModeMain}
+	}
 	if r.wt == nil {
 		return nil
 	}

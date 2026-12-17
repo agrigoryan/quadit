@@ -37,6 +37,7 @@ type run struct {
 	// checks before the program starts.
 	folder  LocalFolder
 	main    LocalFolder
+	inMain  bool // a chat's run in the main checkout of a folder of worktree mode (ModeMain)
 	wtPath  string
 	wt      *worktreeRecord
 	startID string
@@ -263,13 +264,25 @@ func (r *run) work(ctx context.Context) (ending, *os.File) {
 			r.setup.Name, c.Task.ProjectKey, c.Place.Base, r.setup.Name, folder.Base, c.Task.ProjectKey, r.setup.Name),
 			fmt.Sprintf("the server's base for %s is %q, this computer's %q", c.Task.ProjectKey, c.Place.Base, folder.Base)), nil
 	}
-	if c.Place.Mode != "" && c.Place.Mode != folder.mode() {
+	// A chat on a folder of worktree mode works in the main checkout
+	// (C7); nothing else does, and no in-place folder is told so.
+	switch {
+	case c.Place.Mode == ModeMain && folder.mode() != ModeWorktree:
+		return failed(ReasonStartFailed, fmt.Sprintf("The server and %s disagree on how the folder of %s is worked in: the server has a folder of worktree mode (a chat in its main checkout), %s has %s. quadit runner add %s FOLDER on %s sets it again.",
+			r.setup.Name, c.Task.ProjectKey, r.setup.Name, folder.mode(), c.Task.ProjectKey, r.setup.Name),
+			fmt.Sprintf("the server's mode for %s is main (worktree mode), this computer's %s", c.Task.ProjectKey, folder.mode())), nil
+	case c.Place.Mode == ModeMain && c.Task.Kind != KindChat:
+		return failed(ReasonStartFailed, fmt.Sprintf("The server asked %s to work on %s in the main checkout %s, where only a chat works: a task works in a worktree of its own there.",
+			r.setup.Name, c.Task.Key, folder.Label), "the main checkout is for a chat, and "+c.Task.Key+" is not one"), nil
+	}
+	if c.Place.Mode != "" && c.Place.Mode != ModeMain && c.Place.Mode != folder.mode() {
 		return failed(ReasonStartFailed, fmt.Sprintf("The server and %s disagree on how the folder of %s is worked in: the server has %s, %s has %s. quadit runner add %s FOLDER on %s sets it again.",
 			r.setup.Name, c.Task.ProjectKey, c.Place.Mode, r.setup.Name, folder.mode(), c.Task.ProjectKey, r.setup.Name),
 			fmt.Sprintf("the server's mode for %s is %s, this computer's %s", c.Task.ProjectKey, c.Place.Mode, folder.mode())), nil
 	}
 	r.folder, r.main, r.startID = folder, folder, folder.Identity
-	if folder.mode() == ModeWorktree {
+	r.inMain = c.Place.Mode == ModeMain
+	if folder.mode() == ModeWorktree && !r.inMain {
 		place, end, ok := r.worktreePlace(folder)
 		if !ok {
 			return end, nil

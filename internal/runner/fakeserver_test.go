@@ -367,6 +367,9 @@ func (f *fakeServer) Claim(ctx context.Context, wait time.Duration) (*Claim, err
 			r.claim.Run.LeaseMS, r.claim.Run.AcceptMS = f.leaseOf().Milliseconds(), f.acceptOf().Milliseconds()
 			if folder, ok := f.folderLocked(r.claim.Task.ProjectID); ok && r.claim.Place.Mode == "" {
 				r.claim.Place.Mode, r.claim.Place.Base = cmp.Or(folder.Mode, ModeInPlace), folder.Base
+				if f.inMainLocked(r) { // as the real server: a chat on a folder of worktree mode works in its main checkout
+					r.claim.Place.Mode, r.claim.Place.Base = ModeMain, ""
+				}
 			}
 			if r.claim.Place.Mode == ModeWorktree {
 				r.claim.Place.Branch, r.claim.Place.Siblings = f.branches[r.claim.Task.Key], f.siblings
@@ -405,13 +408,14 @@ func (f *fakeServer) nextLocked() *fakeRun {
 		if r.state != "requested" {
 			continue
 		}
-		// One run a place: a folder in place, a task's worktree.
+		// One run a place: a folder in place, a task's worktree, the main
+		// checkout of a folder of worktree mode (its chats).
 		folder, _ := f.folderLocked(r.claim.Task.ProjectID)
 		busy := false
 		for _, other := range f.runs {
 			same := other.claim.Task.ProjectKey == r.claim.Task.ProjectKey
 			if folder.Mode == ModeWorktree {
-				same = other.claim.Task.Key == r.claim.Task.Key
+				same = other.claim.Task.Key == r.claim.Task.Key || same && f.inMainLocked(r) && f.inMainLocked(other)
 			}
 			busy = busy || (!f.anyFolder && (other.state == "claimed" || other.state == "running") && same)
 		}
@@ -673,6 +677,13 @@ func (f *fakeServer) End(ctx context.Context, run, claim string, e Ended) error 
 	r.ends++
 	f.changeLocked()
 	return f.answerLocked("end")
+}
+
+// inMainLocked is whether a run is a chat's on a folder of worktree mode:
+// one that works in the folder's main checkout.
+func (f *fakeServer) inMainLocked(r *fakeRun) bool {
+	folder, _ := f.folderLocked(r.claim.Task.ProjectID)
+	return r.claim.Task.Kind == KindChat && folder.Mode == ModeWorktree
 }
 
 // folderLocked is the computer's folder for a project, by its id or key.

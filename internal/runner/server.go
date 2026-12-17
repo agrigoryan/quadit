@@ -121,11 +121,18 @@ type FolderSpec struct {
 }
 
 // The modes of a folder: the agent works in the folder itself, one run at
-// a time, or each task in a worktree of its own.
+// a time, or each task in a worktree of its own. ModeMain is no folder's:
+// a claim's place for a chat on a folder of worktree mode, which works in
+// the main checkout itself, one run at a time, beside the worktrees (C7).
 const (
 	ModeInPlace  = "in_place"
 	ModeWorktree = "worktree"
+	ModeMain     = "main"
 )
+
+// KindChat is a task that is a chat: a person and an agent planning above
+// the project's tasks.
+const KindChat = "chat"
 
 // Claim is a run the computer took, with everything it needs to start it.
 type Claim struct {
@@ -160,6 +167,7 @@ type Claim struct {
 		Title      string `json:"title"`
 		ProjectKey string `json:"project"`
 		ProjectID  string `json:"project_id"` // what the computer's folder is found by
+		Kind       string `json:"kind"`       // KindChat for a chat; "" (a task) otherwise
 	} `json:"task"`
 	FolderLabel  string     `json:"folder"` // the label the computer registered for the project
 	Place        ClaimPlace `json:"place"`
@@ -178,6 +186,41 @@ type Claim struct {
 	// NextOrdinal is the ordinal the run's transcript goes on from: past
 	// what an earlier claim of it wrote (1, or 0, for none).
 	NextOrdinal int `json:"next_ordinal"`
+	// Of a chat: the project's work in progress (WorkMore the tasks left
+	// out); and on a fresh session, the chat's last messages, oldest
+	// first, none of them in Items (HistoryMore: it has older ones).
+	Work        []WorkItem `json:"work"`
+	WorkMore    int        `json:"work_more"`
+	History     []Item     `json:"history"`
+	HistoryMore bool       `json:"history_more"`
+}
+
+// WorkItem is a task of the project in progress, as a chat's claim tells
+// it: its state in a word, its branch when it has one, and whether the
+// chat handed it off.
+type WorkItem struct {
+	Key      string `json:"key"`
+	Title    string `json:"title"`
+	Assignee string `json:"assignee"`
+	State    string `json:"state"`
+	Branch   string `json:"branch"`
+	FromChat bool   `json:"from_chat"`
+}
+
+// Outcome is what a task handed off from a chat came to, as facts: an
+// item of type handoff carries it (C10).
+type Outcome struct {
+	Task     string `json:"task"`
+	Title    string `json:"title"`
+	Outcome  string `json:"outcome"`
+	By       string `json:"by"`
+	Assignee string `json:"assignee"`
+	Branch   string `json:"branch"`
+	Ahead    *int   `json:"ahead"`
+	Pushed   *bool  `json:"pushed"`
+	Merged   *bool  `json:"merged"`
+	Decision string `json:"decision"`
+	Reason   string `json:"reason"`
 }
 
 // ClaimPlace is where the claim says the run works: its folder's mode,
@@ -201,12 +244,13 @@ type Sibling struct {
 
 // Item is one inbox item a run carries: what was asked of the agent.
 type Item struct {
-	ID       string `json:"id"`
-	Seq      int64  `json:"seq"`
-	Type     string `json:"type"`
-	Author   string `json:"author"` // a handle
-	Text     string `json:"text"`
-	Decision string `json:"decision,omitempty"` // the decision an answer is about
+	ID       string   `json:"id"`
+	Seq      int64    `json:"seq"`
+	Type     string   `json:"type"`
+	Author   string   `json:"author"` // a handle
+	Text     string   `json:"text"`
+	Decision string   `json:"decision,omitempty"` // the decision an answer is about
+	Outcome  *Outcome `json:"outcome,omitempty"`  // of an item of type handoff
 }
 
 // Watched is what Watch saw.
@@ -229,13 +273,14 @@ type Accepted struct {
 }
 
 // Place is a run's worktree as its accept tells it: its path as a label
-// (the home folder written ~).
+// (the home folder written ~); of a run in the main checkout, its mode
+// alone.
 type Place struct {
 	Mode       string `json:"mode"`
-	Branch     string `json:"branch"`
-	Base       string `json:"base"`
-	BaseCommit string `json:"base_commit"`
-	Path       string `json:"path"`
+	Branch     string `json:"branch,omitempty"`
+	Base       string `json:"base,omitempty"`
+	BaseCommit string `json:"base_commit,omitempty"`
+	Path       string `json:"path,omitempty"`
 }
 
 // Tree is what a worktree holds as a run ends: its HEAD, its commits
