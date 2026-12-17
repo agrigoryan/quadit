@@ -17,7 +17,7 @@ import { WithQuery } from "@/test/query";
 import type { Comment, Decision, FeedEvent, Member, Task, User, Workspace } from "@/types/core";
 import type { Run } from "@/types/runs";
 import { Timeline } from "@/detail/timeline";
-import { setTranscriptShows, useTranscriptShows } from "@/detail/transcript/shows";
+import { showTranscript, useTranscriptShows } from "@/detail/transcript/shows";
 import { TooltipProvider } from "@/ui/tooltip";
 
 const ann = { user_id: "u1", handle: "ann", name: "Ann", kind: "person", role: "owner" } as Member;
@@ -155,7 +155,7 @@ beforeAll(() => {
 beforeEach(() => {
   Object.assign(scroll, { height: 2000, client: 500, top: 0 });
   scrolledTo = undefined;
-  setTranscriptShows("all");
+  showTranscript("all");
   fakeTranscripts();
 });
 
@@ -288,7 +288,7 @@ describe("following the bottom", () => {
 
   it("offers nothing for work the setting does not show, nor for another task's agent", async () => {
     const server = fakeTranscripts();
-    setTranscriptShows("messages");
+    showTranscript("messages");
     load({ runs: [run({ state: "running", ended_at: undefined, accepted_at: 10_600 })] });
     const scroller = show();
     scrollTo(scroller, 100);

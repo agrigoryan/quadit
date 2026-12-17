@@ -11,7 +11,7 @@ import { useNow } from "@/data/live";
 import { cx } from "@/lib/cx";
 import { joinPhrases, t } from "@/lib/i18n";
 import { useAttachmentsBySubject, useLookup, useMember, useOpenDecisions, useRows } from "@/data/selectors";
-import { useRunWaits, useTaskEvents } from "@/data/task-detail";
+import { useRetryable, useRunWaits, useTaskEvents } from "@/data/task-detail";
 import type { Decision, Task } from "@/types/core";
 import { isOpenRun, type Run } from "@/types/runs";
 import { CommentCard, When } from "@/detail/comment-card";
@@ -19,9 +19,10 @@ import { Composer } from "@/detail/composer";
 import { nameOf } from "@/detail/data";
 import { Section } from "@/detail/section";
 import { useTimelineNews } from "@/detail/timeline-announce";
-import { buildTimeline, commentHistory, type LineItem } from "@/detail/timeline-model";
+import { buildTimeline, commentHistory, type FreshItem, type LineItem } from "@/detail/timeline-model";
 import { useStoredRows } from "@/detail/timeline-known";
 import { useFollowBottom } from "@/detail/transcript/follow";
+import { useFreshAgents } from "@/detail/transcript/new-session";
 import { RunBlock } from "@/detail/transcript/run-block";
 import { ShowsMenu } from "@/detail/transcript/shows-menu";
 import { useTranscriptShows } from "@/detail/transcript/shows";
@@ -60,6 +61,36 @@ export const Line = memo(function Line({ actorId, at, text, note, quiet }: LineP
 });
 
 const lineText = (item: LineItem) => joinPhrases(item.phrases);
+
+/** Where a person asked an agent's conversation to start afresh: a divider, as where a session began. */
+const FreshDivider = memo(function FreshDivider({ item }: { item: FreshItem }) {
+  const actor = useMember(item.actorId);
+  const agent = useMember(item.agentId);
+  return (
+    <li className="flex items-center gap-2 px-3 text-xs text-ink-3">
+      <span aria-hidden className="h-px flex-1 bg-line" />
+      <span className="shrink-0">
+        {t("timeline.fresh", { agent: agent ? `@${agent.handle}` : t("common.agent"), name: nameOf(actor) })}
+      </span>
+      <When at={item.at} />
+      <span aria-hidden className="h-px flex-1 bg-line" />
+    </li>
+  );
+});
+
+/**
+ * The runs whose conversation may start afresh from their block: of each
+ * agent freshAgents names, its newest run on the task.
+ */
+function freshRuns(runs: Run[], agents: string[]): Set<string> {
+  const newest = new Map<string, Run>();
+  for (const run of runs) {
+    if (!agents.includes(run.agent_id)) continue;
+    const have = newest.get(run.conversation_id);
+    if (!have || run.requested_at > have.requested_at) newest.set(run.conversation_id, run);
+  }
+  return new Set([...newest.values()].map((run) => run.id));
+}
 
 /**
  * The question each run waits on, by run id: a run waits for an answer
@@ -120,6 +151,9 @@ export function Timeline({ task, loading, waiting }: Props) {
   const open = useOpenDecisions()[task.id];
   const asked = useMemo(() => awaited(runs, open), [runs, open]);
   const answers = useAnswerKey(task.id, decisions);
+  const retryable = useRetryable(task.id);
+  const freshAgents = useFreshAgents(task);
+  const fresh = useMemo(() => freshRuns(runs, freshAgents), [runs, freshAgents]);
   const ready = !loading;
   const { said, news } = useTimelineNews(items, ready);
   const runIds = useMemo(() => runs.map((run) => run.id), [runs]);
@@ -173,9 +207,13 @@ export function Timeline({ task, loading, waiting }: Props) {
                         readOnly={readOnly}
                         files={files}
                         history={history}
+                        retryable={retryable.has(item.run.id)}
+                        fresh={fresh.has(item.run.id)}
                       />
                     </li>
                   );
+                case "fresh":
+                  return <FreshDivider key={item.id} item={item} />;
                 case "question":
                   return (
                     <li key={item.id} className="py-1">

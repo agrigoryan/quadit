@@ -1,7 +1,8 @@
 // A task's timeline as the conversation (detail/timeline-model.ts): a run's
 // block at the place it was asked (after the comment or the assignment that
 // asked it, else where it was made), its reply inside it, a new session
-// said where one began; a question's card where it was asked, in place of
+// said where one began, and where a person asked for one; a question's
+// card where it was asked, in place of
 // the line that asked it; and lines that do not join across a block.
 
 import { beforeEach, describe, expect, it } from "vitest";
@@ -83,7 +84,9 @@ const said = (items: TimelineItem[]) =>
         ? `run:${item.run.id}`
         : item.kind === "question"
           ? `question:${item.decision.id}`
-          : item.phrases.join(", "),
+          : item.kind === "fresh"
+            ? `fresh:${item.agentId}`
+            : item.phrases.join(", "),
   );
 
 beforeEach(() => {
@@ -221,6 +224,57 @@ describe("buildTimeline", () => {
       false,
       false,
       false,
+    ]);
+  });
+
+  it("puts a new session a person asked for where they asked, and does not say it again at the run that began it", () => {
+    const fresh = ev(20, "conversation.fresh", {
+      entity_type: "conversation",
+      entity_id: "conv",
+      data: { id: "conv", agent_id: "a1" },
+    });
+    const items = timeline({
+      events: [ev(10, "comment.created", { entity_id: "c1" }), fresh, ev(30, "comment.created", { entity_id: "c2" })],
+      comments: { c1: comment("c1", 10), c2: comment("c2", 30) },
+      runs: [
+        run("r1", { cause_seq: 10, generation: 1, accepted_at: 1100 }),
+        run("r2", { cause_seq: 30, requested_at: 30_000, generation: 2, accepted_at: 30_100 }),
+        // Another agent's conversation began anew by itself: said at its run.
+        run("other", {
+          cause_seq: 30,
+          requested_at: 31_000,
+          conversation_id: "conv2",
+          generation: 1,
+          accepted_at: 31_100,
+        }),
+        run("other2", {
+          cause_seq: 30,
+          requested_at: 32_000,
+          conversation_id: "conv2",
+          generation: 2,
+          accepted_at: 32_100,
+        }),
+      ],
+    });
+    expect(said(items)).toEqual([
+      "comment:c1",
+      "run:r1",
+      "fresh:a1",
+      "comment:c2",
+      "run:r2",
+      "run:other",
+      "run:other2",
+    ]);
+    const fromHere = items[2];
+    expect(fromHere?.kind === "fresh" && fromHere.actorId).toBe("u1");
+    expect(items.map((item) => item.kind === "run" && item.newSession)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
     ]);
   });
 

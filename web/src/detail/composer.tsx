@@ -1,12 +1,14 @@
 // The comment box at the end of the timeline. Files can be attached by
 // button, paste or drop, and the task can be handed to someone in the same
 // send. While what is written addresses an agent, a line says what sending
-// it would do. The draft survives closing the panel until it is sent.
+// it would do. Its menu starts an agent's conversation on the task afresh
+// (detail/transcript/new-session.tsx). The draft survives closing the
+// panel until it is sent.
 // Escape leaves the box with the draft kept, so the next key is the task's
 // (Escape again closes it); Ctrl+M comes back to it (detail/comment-box.ts).
 
-import { useRef } from "react";
-import { CircleSlash, CornerDownRight } from "lucide-react";
+import { useRef, useState } from "react";
+import { CircleSlash, CornerDownRight, MoreHorizontal, SquarePen } from "lucide-react";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
 import { mayBeGivenWork } from "@/data/access";
@@ -16,11 +18,13 @@ import type { Task } from "@/types/core";
 import { addDraftFiles, createComment, editDraft, EMPTY_DRAFT, useDrafts } from "@/detail/comment-actions";
 import { nameOf } from "@/detail/data";
 import { RunOutlooks } from "@/detail/run-outlook";
+import { NewSessionDialog, useFreshAgents } from "@/detail/transcript/new-session";
 import { memberItems } from "@/tasks/property-picker";
 import { Avatar } from "@/ui/avatar";
-import { Button } from "@/ui/button";
+import { Button, IconButton } from "@/ui/button";
 import { CommentButtons } from "@/ui/comment-buttons";
 import { useDropFiles, WaitingFiles } from "@/ui/comment-files";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/ui/menu";
 import { MentionTextarea } from "@/ui/mention-textarea";
 import { Picker } from "@/ui/picker";
 
@@ -35,6 +39,10 @@ export function Composer({ task }: { task: Task }) {
   const addFiles = (files: File[]) => addDraftFiles(task.id, files);
   const { over, drop } = useDropFiles(addFiles);
   const box = useRef<HTMLTextAreaElement>(null);
+  const fresh = useFreshAgents(task);
+  const allMembers = useMembers();
+  const [freshing, setFreshing] = useState<string | null>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
 
   const { files, uploading } = readyFiles(draft.files);
   const canSend = draft.body.trim() !== "" && !uploading;
@@ -104,8 +112,33 @@ export function Composer({ task }: { task: Task }) {
             </span>
           </Button>
         </Picker>
+        {fresh.length > 0 && (
+          <Menu>
+            <MenuTrigger asChild>
+              <IconButton ref={menuButton} label={t("comment.more")} size="sm" className="max-md:size-9">
+                <MoreHorizontal className="size-3.5" />
+              </IconButton>
+            </MenuTrigger>
+            <MenuContent align="end">
+              {fresh.map((agentId) => {
+                const agent = allMembers.find((m) => m.user_id === agentId);
+                return (
+                  <MenuItem key={agentId} icon={<SquarePen />} onSelect={() => setFreshing(agentId)}>
+                    {t("transcript.freshWith", { agent: agent ? `@${agent.handle}` : t("common.agent") })}
+                  </MenuItem>
+                );
+              })}
+            </MenuContent>
+          </Menu>
+        )}
         <CommentButtons box={box} onFiles={addFiles} sendLabel={t("comment.send")} canSend={canSend} onSend={submit} />
       </div>
+      <NewSessionDialog
+        task={task}
+        agentId={freshing}
+        onClose={() => setFreshing(null)}
+        finalFocus={() => menuButton.current ?? box.current}
+      />
     </div>
   );
 }

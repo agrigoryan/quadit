@@ -90,6 +90,16 @@ export const transcript = {
     "How much of an agent's work a task's timeline shows. Everything: all it did. Quiet: its words, with work that went well only counted. Messages only: its words, questions and errors.",
 
   "transcript.newActivity": "New activity",
+  // Asking a run that came to nothing again (run.retry): the same request, for you.
+  "transcript.retry": "Retry",
+  "transcript.runActions": "Run options",
+  // Starting an agent's conversation on a task afresh (conversation.fresh), from a run's menu or the comment box's.
+  "transcript.freshFromHere": "New session…",
+  "transcript.freshWith": "New session of {agent}…",
+  "transcript.fresh": "Start new session",
+  "transcript.freshTitle": "Start a new session of {agent}?",
+  "transcript.freshBody":
+    "{agent}'s next run on {key} starts its program afresh: it won't remember what was said in its earlier runs here. The task, its comments and its files stay, and it can read them. Nothing runs until someone writes to {agent} or assigns it.",
   // Told to screen readers as the timeline changes.
   "transcript.say.run": "{agent}: {state}",
   "transcript.say.message": "New message from {name}",

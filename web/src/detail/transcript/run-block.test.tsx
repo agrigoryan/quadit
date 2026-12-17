@@ -21,7 +21,7 @@ import type { Comment, Decision, Member, Task, User, Workspace } from "@/types/c
 import type { Run, RunState, WaitsFor } from "@/types/runs";
 import type { TranscriptItem } from "@/types/transcript";
 import { RunBlock } from "@/detail/transcript/run-block";
-import { setTranscriptShows } from "@/detail/transcript/shows";
+import { showTranscript } from "@/detail/transcript/shows";
 import { TooltipProvider } from "@/ui/tooltip";
 
 const now = Date.UTC(2026, 11, 16, 12, 0);
@@ -95,6 +95,9 @@ interface Shown {
   newSession?: boolean;
   question?: Decision;
   waits?: WaitsFor;
+  retryable?: boolean;
+  fresh?: boolean;
+  readOnly?: boolean;
 }
 
 function show(shown: Run, more: Shown = {}) {
@@ -110,9 +113,11 @@ function show(shown: Run, more: Shown = {}) {
             waits={more.waits}
             now={now}
             on={{ task }}
-            readOnly={false}
+            readOnly={more.readOnly ?? false}
             files={{}}
             history={{}}
+            retryable={more.retryable}
+            fresh={more.fresh}
           />
         </TooltipProvider>
       </WithQuery>
@@ -129,7 +134,7 @@ let server: ReturnType<typeof fakeTranscripts>;
 beforeEach(() => {
   ordinal = 0;
   load();
-  setTranscriptShows("all");
+  showTranscript("all");
   server = fakeTranscripts();
 });
 
@@ -587,6 +592,48 @@ describe("Stop", () => {
   });
 });
 
+describe("asking again and starting afresh", () => {
+  const posts = () => {
+    const post = vi.spyOn(api, "post").mockResolvedValue({ results: [{}] });
+    return () => post.mock.calls.map(([, body]) => (body as { changes: { type: string; args: unknown }[] }).changes[0]);
+  };
+
+  it("offers Retry on a run the server says may be asked again, and asks it again", async () => {
+    const changes = posts();
+    show(run("failed", { reason: "program_error" }), { retryable: true });
+    fireEvent.click(within(block()).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(changes()).toMatchObject([{ type: "run.retry", args: { id: "r1" } }]));
+  });
+
+  it("offers no Retry the server did not say, nor to one who may only read", () => {
+    show(run("failed", { reason: "program_error" }));
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    cleanup();
+    show(run("stopped"), { retryable: true, readOnly: true });
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
+
+  it("starts a new session from its menu, after saying what that does", async () => {
+    const changes = posts();
+    show(run("done"), { fresh: true });
+    const menu = within(block()).getByRole("button", { name: "Run options" });
+    fireEvent.pointerDown(menu, { button: 0, ctrlKey: false });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "New session…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Start a new session of @ada?" });
+    expect(within(dialog).getByText(/won't remember what was said in its earlier runs here/)).toBeInTheDocument();
+    expect(changes()).toEqual([]);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Start new session" }));
+    await waitFor(() =>
+      expect(changes()).toMatchObject([{ type: "conversation.fresh", args: { task: "t1", agent: "a1" } }]),
+    );
+  });
+
+  it("has no menu where the conversation may not start afresh", () => {
+    show(run("done"));
+    expect(screen.queryByRole("button", { name: "Run options" })).toBeNull();
+  });
+});
+
 describe("how much shows", () => {
   const work = () =>
     page(
@@ -600,7 +647,7 @@ describe("how much shows", () => {
     );
 
   it("only counts the work that went well when quiet", async () => {
-    setTranscriptShows("quiet");
+    showTranscript("quiet");
     show(run("running"));
     await waitFor(() => expect(server.streams).toHaveLength(1));
     act(() => server.streams[0]?.send("items", work()));
@@ -610,7 +657,7 @@ describe("how much shows", () => {
   });
 
   it("shows only the agent's words and what failed for messages only", async () => {
-    setTranscriptShows("messages");
+    showTranscript("messages");
     show(run("running"));
     await waitFor(() => expect(server.streams).toHaveLength(1));
     act(() => server.streams[0]?.send("items", work()));
@@ -750,7 +797,7 @@ describe("what the block keeps in view", () => {
     show(run("done"));
     fireEvent.click(screen.getByRole("button", { name: "Show what it did" }));
     expect(await screen.findByRole("button", { name: /^Show earlier/ })).toBeInTheDocument();
-    act(() => setTranscriptShows("messages"));
+    act(() => showTranscript("messages"));
     expect(screen.getByText("Words 87")).toBeInTheDocument();
   });
 });

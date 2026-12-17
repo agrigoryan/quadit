@@ -9,10 +9,14 @@
 // agent's comment made from the run's final message) is the block's last
 // message, and the transcript's last words are left out only when they are
 // the reply's; a run with no reply shows its last words, or its summary
-// when its transcript has none. The files it changed close it.
+// when its transcript has none. The files it changed close it. A failed,
+// stopped or not-started run the server says may be asked again offers
+// Retry; the latest run of a conversation with nothing open offers, in its
+// menu, a new session.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, Info } from "lucide-react";
+import { ChevronRight, Info, MoreHorizontal, RotateCcw, SquarePen } from "lucide-react";
+import { send } from "@/data/mutate";
 import { retryTranscript, type TranscriptWant, useTranscript } from "@/data/run-items";
 import { useMember, useRowEvenIfGone } from "@/data/selectors";
 import type { Dict } from "@/data/store";
@@ -27,6 +31,7 @@ import type { CommentOn } from "@/detail/comment-actions";
 import type { Earlier } from "@/detail/timeline-model";
 import { Entries } from "@/detail/transcript/entries";
 import { RunFacts, RunFiles } from "@/detail/transcript/run-facts";
+import { NewSessionDialog } from "@/detail/transcript/new-session";
 import { RunStop, StoppedNote } from "@/detail/transcript/run-stop";
 import { useTranscriptShows } from "@/detail/transcript/shows";
 import { stageOf } from "@/detail/transcript/stage";
@@ -36,6 +41,7 @@ import { programName, reasonWords, runTitle, type ShownState } from "@/insights/
 import { Avatar } from "@/ui/avatar";
 import { Button, IconButton } from "@/ui/button";
 import { Markdown } from "@/ui/markdown";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/ui/menu";
 
 /** True once the element has been on screen: an ended run's transcript is read when it is scrolled to. */
 function useSeen(ref: React.RefObject<HTMLElement | null>, wanted: boolean): boolean {
@@ -105,9 +111,26 @@ interface Props {
   readOnly: boolean;
   files: Dict<Attached[]>;
   history: Dict<Earlier[]>;
+  /** The server says the reader may ask it again (run.retry). */
+  retryable?: boolean;
+  /** Its conversation may start afresh from here (conversation.fresh): it is the latest, and nothing of it is open. */
+  fresh?: boolean;
 }
 
-export function RunBlock({ run, reply, newSession, question, waits, now, on, readOnly, files, history }: Props) {
+export function RunBlock({
+  run,
+  reply,
+  newSession,
+  question,
+  waits,
+  now,
+  on,
+  readOnly,
+  files,
+  history,
+  retryable,
+  fresh,
+}: Props) {
   const agent = useMember(run.agent_id);
   const askedBy = useMember(run.asked_by);
   const task = useRowEvenIfGone("tasks", run.task_id);
@@ -117,6 +140,8 @@ export function RunBlock({ run, reply, newSession, question, waits, now, on, rea
   const live = run.state === "claimed" || run.state === "running";
   const [opened, setOpened] = useState(false);
   const [details, setDetails] = useState(false);
+  const [freshing, setFreshing] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
   // A run that ends while it is watched stays open.
   const [wasLive, setWasLive] = useState(live);
   if (wasLive !== live) {
@@ -201,10 +226,37 @@ export function RunBlock({ run, reply, newSession, question, waits, now, on, rea
             <Info className="size-3.5" />
           </IconButton>
           <RunStop run={run} />
+          {fresh && !readOnly && task && (
+            <Menu>
+              <MenuTrigger asChild>
+                <IconButton
+                  ref={menuButton}
+                  label={t("transcript.runActions")}
+                  size="sm"
+                  className="-mr-1 max-md:size-9"
+                >
+                  <MoreHorizontal className="size-3.5" />
+                </IconButton>
+              </MenuTrigger>
+              <MenuContent align="end">
+                <MenuItem icon={<SquarePen />} onSelect={() => setFreshing(true)}>
+                  {t("transcript.freshFromHere")}
+                </MenuItem>
+              </MenuContent>
+            </Menu>
+          )}
         </div>
+        {task && (
+          <NewSessionDialog
+            task={task}
+            agentId={freshing ? run.agent_id : null}
+            onClose={() => setFreshing(false)}
+            finalFocus={() => menuButton.current}
+          />
+        )}
 
         <div className="flex flex-col gap-2.5 pt-1 pr-3 pb-3 pl-10">
-          {(waits || note || reason || run.state === "stopped" || (shown === "awaiting" && question)) && (
+          {(waits || note || reason || retryable || run.state === "stopped" || (shown === "awaiting" && question)) && (
             <p className={notes}>
               {run.state === "requested" && waits && <Waits run={run} waits={waits} agent={agent} now={now} />}
               {note && t(note, { program, computer })}
@@ -215,6 +267,18 @@ export function RunBlock({ run, reply, newSession, question, waits, now, on, rea
                 </>
               )}
               <StoppedNote run={run} />
+              {retryable && !readOnly && (
+                <span>
+                  <Button
+                    size="sm"
+                    className="mt-1 max-md:h-9"
+                    onClick={() => send({ type: "run.retry", args: { id: run.id } })}
+                  >
+                    <RotateCcw className="size-3" aria-hidden />
+                    {t("transcript.retry")}
+                  </Button>
+                </span>
+              )}
               {shown === "awaiting" && question && task && (
                 <Asked question={question} agent={agent} taskKey={task.key} />
               )}

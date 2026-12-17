@@ -1,7 +1,8 @@
 // Builds a task's timeline, the conversation on it: its raw events become
 // short lines, its comments messages, its agents' runs blocks and its
 // questions cards, each at the place it was asked, all in the feed's order.
-// A run's reply sits in its run's block. Changes one actor makes within a
+// A run's reply sits in its run's block, and a new session a person asked
+// for is a divider where they asked it. Changes one actor makes within a
 // minute share a line. Things taken away (a comment deleted, a file or link
 // removed) are quiet lines, so the record has no holes.
 
@@ -67,7 +68,16 @@ interface QuestionItem {
   decision: Decision;
 }
 
-export type TimelineItem = LineItem | CommentItem | RunBlockItem | QuestionItem;
+/** A person asked that an agent's conversation start afresh from here (conversation.fresh). */
+export interface FreshItem {
+  kind: "fresh";
+  id: string;
+  at: number;
+  actorId: string;
+  agentId: string;
+}
+
+export type TimelineItem = LineItem | CommentItem | RunBlockItem | QuestionItem | FreshItem;
 
 /** What a task's timeline is made from. */
 export interface TimelineSources {
@@ -96,7 +106,8 @@ type Card =
   | { kind: "comment"; at: number; seq: number; thread: Thread }
   /** `tie` orders runs at one place (one comment asked two agents): by when each was made, then by id. */
   | { kind: "run"; at: number; seq: number; tie: string; item: RunBlockItem }
-  | { kind: "question"; at: number; seq: number; decision: Decision };
+  | { kind: "question"; at: number; seq: number; decision: Decision }
+  | { kind: "fresh"; at: number; seq: number; actorId: string; agentId: string };
 
 /** A step on the way to an item: field changes and files are merged before they are put into words. */
 type Atom =
@@ -105,7 +116,8 @@ type Atom =
   | (Base & { kind: "files"; place: FilePlace; names: string[] })
   | Card;
 
-const isCard = (atom: Atom): atom is Card => atom.kind === "comment" || atom.kind === "run" || atom.kind === "question";
+const isCard = (atom: Atom): atom is Card =>
+  atom.kind === "comment" || atom.kind === "run" || atom.kind === "question" || atom.kind === "fresh";
 
 const row = <T>(ev: FeedEvent) => ev.data.row as T | undefined;
 
@@ -227,6 +239,10 @@ function atomsOf(
     }
     case "link.deleted":
       return line(linkRemovedPhrase(known.links[ev.entity_id]), { joins: true, quiet: true });
+    case "conversation.fresh":
+      return ev.data.agent_id
+        ? [{ kind: "fresh", at: ev.at, seq: ev.seq, actorId: ev.actor_id, agentId: ev.data.agent_id }]
+        : [];
     default:
       return [];
   }
@@ -314,19 +330,32 @@ function seqAt(points: Point[], at: number): number {
  * whether or not the history read reaches it (a comment past the first
  * events read keeps its place too). One with no cause (it goes on from
  * another) sits where it was made. A new session is told only between runs
- * whose programs took the prompt: a run not yet accepted has no session.
+ * whose programs took the prompt: a run not yet accepted has no session;
+ * nor after a new session a person asked for, whose divider says so.
  */
 function runCards(events: FeedEvent[], points: Point[], runs: Run[], replies: Map<string, Thread>): Card[] {
   const made = new Map<string, number>();
-  for (const ev of events) if (ev.type === "run.created") made.set(ev.entity_id, ev.seq);
+  /** Where a new session was asked, by conversation. */
+  const freshAt = new Map<string, number[]>();
+  for (const ev of events) {
+    if (ev.type === "run.created") made.set(ev.entity_id, ev.seq);
+    if (ev.type === "conversation.fresh") freshAt.set(ev.entity_id, [...(freshAt.get(ev.entity_id) ?? []), ev.seq]);
+  }
   const lastGeneration = new Map<string, number>();
+  /** Where the last run accepted in each conversation was asked. */
+  const lastSeq = new Map<string, number>();
   return [...runs]
     .sort((a, b) => a.requested_at - b.requested_at || a.id.localeCompare(b.id))
     .map((run): Card => {
       const accepted = !!run.accepted_at;
-      const before = accepted ? lastGeneration.get(run.conversation_id) : undefined;
-      if (accepted) lastGeneration.set(run.conversation_id, run.generation);
       const seq = run.cause_seq ?? made.get(run.id) ?? seqAt(points, run.requested_at);
+      const since = lastSeq.get(run.conversation_id) ?? 0;
+      const asked = accepted && (freshAt.get(run.conversation_id) ?? []).some((at) => at > since && at < seq + 0.5);
+      const before = accepted && !asked ? lastGeneration.get(run.conversation_id) : undefined;
+      if (accepted) {
+        lastGeneration.set(run.conversation_id, run.generation);
+        lastSeq.set(run.conversation_id, seq);
+      }
       const tie = `${String(made.get(run.id) ?? Number.MAX_SAFE_INTEGER).padStart(16, "0")}:${run.id}`;
       const item: RunBlockItem = {
         kind: "run",
@@ -402,6 +431,10 @@ export function buildTimeline(taskId: string, sources: TimelineSources): Timelin
     }
     if (atom.kind === "question") {
       items.push({ kind: "question", id: `question-${atom.decision.id}`, at: atom.at, decision: atom.decision });
+      continue;
+    }
+    if (atom.kind === "fresh") {
+      items.push({ kind: "fresh", id: `fresh-${atom.seq}`, at: atom.at, actorId: atom.actorId, agentId: atom.agentId });
       continue;
     }
     const phrases =
