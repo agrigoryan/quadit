@@ -76,7 +76,8 @@ describe("what is not sure is left as it is", () => {
   });
 
   it("cuts no more from a fence inside a list or a quote, or indented, or an HTML block", () => {
-    const listFence = "Before.\n\n- ~~~\n  first\n  ~~~\n\n~~~\nsecond\n\n[docs](https://example.org)\n\n~~~\n\nAfter\n";
+    const listFence =
+      "Before.\n\n- ~~~\n  first\n  ~~~\n\n~~~\nsecond\n\n[docs](https://example.org)\n\n~~~\n\nAfter\n";
     // A list's item starts no block: the text before it stays with it.
     expect(splitGrowing(listFence)).toEqual({ done: [], tail: listFence });
     const quoteFence = "Before.\n\n> ```\n> a\n\nAfter.\n\nMore\n";

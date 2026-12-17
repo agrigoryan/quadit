@@ -161,7 +161,7 @@ function tableStart(para: string): boolean {
 function codeSpans(para: string): { spans: [number, number][]; open: { at: number; length: number } | null } {
   const spans: [number, number][] = [];
   let open: { at: number; length: number } | null = null;
-  for (let i = 0; i < para.length; ) {
+  for (let i = 0; i < para.length;) {
     if (para[i] !== "`") {
       i++;
       continue;
@@ -221,7 +221,7 @@ function closersOf(text: string): string {
   const { spans } = codeSpans(text);
   let span = 0;
   let lineStart = true;
-  for (let i = 0; i < text.length; ) {
+  for (let i = 0; i < text.length;) {
     const inCode = spans[span];
     if (inCode && i >= inCode[0]) {
       // A code span: skipped whole.
