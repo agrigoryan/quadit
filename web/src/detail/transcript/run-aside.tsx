@@ -17,7 +17,7 @@ function RunAtWork({ run }: { run: Run }) {
   const agent = useMember(run.agent_id);
   const transcript = useTranscript(run.id, "live");
   const stage = stageOf(run, transcript);
-  const thinking = thinkingNow(run, transcript.items);
+  const thinking = thinkingNow(run, transcript);
   return (
     <section aria-label={t("transcript.atWork", { agent: agent ? `@${agent.handle}` : t("common.agent") })}>
       <div className="flex h-7 items-center gap-2">

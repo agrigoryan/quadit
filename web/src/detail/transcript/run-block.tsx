@@ -155,7 +155,9 @@ export function RunBlock({
   // Followed while it works, on screen or not: the pill and the side box hear its rows (data/run-items.ts).
   const want: TranscriptWant = live ? "live" : !open && (opened || seen) ? "once" : "none";
   const transcript = useTranscript(run.id, want);
-  const all = useMemo(() => entriesOf(transcript.items, shows, !open), [transcript.items, shows, open]);
+  // A transcript that has ended is said and done, whatever the run's row still says: nothing in it is still being written.
+  const said = !open || transcript.ended;
+  const all = useMemo(() => entriesOf(transcript.items, shows, said), [transcript.items, shows, said]);
   const replied = run.state === "done" && !!reply;
   const replyWords = reply?.comment.body ?? "";
   // The reply says the run's last words: they are not said twice.
@@ -167,10 +169,16 @@ export function RunBlock({
   }, [all, replied, replyWords]);
   const expanded = live || opened;
   const stage = stageOf(run, transcript);
-  const thinking = useMemo(() => thinkingNow(run, transcript.items), [run, transcript.items]);
+  const thinking = useMemo(
+    () => thinkingNow(run, { items: transcript.items, ended: transcript.ended }),
+    [run, transcript.items, transcript.ended],
+  );
   // While it works, its line names the entry of its plan in progress.
-  const plan = useMemo(() => (live ? planOf(transcript.items) : undefined), [live, transcript.items]);
-  const doing = doingNow(plan);
+  const plan = useMemo(
+    () => (live && !transcript.ended ? planOf(transcript.items) : undefined),
+    [live, transcript.items, transcript.ended],
+  );
+  const doing = useMemo(() => doingNow(plan), [plan]);
 
   const handle = agent ? `@${agent.handle}` : t("common.agent");
   const title = runTitle(run, askedBy);

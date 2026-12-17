@@ -30,7 +30,8 @@ export const PlanCard = memo(function PlanCard({ item }: { item: TranscriptItem 
   const [said, setSaid] = useState("");
   if (seenDone !== count.done) {
     setSeenDone(count.done);
-    if (count.done > seenDone) setSaid(words);
+    // Fewer done (an entry taken back) says nothing, and clears what was said, so that the next one done is heard again.
+    setSaid(count.done > seenDone ? words : "");
   }
   return (
     <section

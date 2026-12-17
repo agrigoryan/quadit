@@ -118,12 +118,15 @@ function StateMark({ row }: { row: WorkRow }) {
 /**
  * A thinking still under way, with how long so far, ticking. From when the
  * program began it, by the computer's clock; a computer clock ahead of this
- * one counts from when the page first saw it.
+ * one counts from when the page first saw it. Chosen once, so that the count
+ * never falls back when this clock catches up.
  */
 function ThinkingNow({ item }: { item: TranscriptItem }) {
   const now = useNow(1000);
-  const [seen] = useState(() => Date.now());
-  const since = item.started_at && item.started_at <= now ? item.started_at : seen;
+  const [since] = useState(() => {
+    const seen = Date.now();
+    return item.started_at && item.started_at <= seen ? item.started_at : seen;
+  });
   const time = lengthOfMs(now - since);
   return <>{time ? t("transcript.thinkingFor", { time }) : t("transcript.thinking")}</>;
 }
@@ -382,7 +385,7 @@ function GrowingText({ body }: { body: string }) {
     <div aria-busy="true" className="flex flex-col gap-1">
       <MarkdownParts parts={shown.trim() ? [...done, shown] : done} tight imagesAsLinks />
       <span className="flex items-center gap-1.5 text-xs text-ink-3">
-        <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-ink-3" />
+        <span aria-hidden className="size-1.5 rounded-full bg-ink-3 motion-safe:animate-pulse" />
         {t("transcript.writing")}
       </span>
     </div>

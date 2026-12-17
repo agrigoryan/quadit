@@ -16,7 +16,7 @@ const MARKS: Record<string, PlanMark> = { " ": "pending", "~": "doing", x: "done
 /** The plan's body, line by line; blank lines are left out. */
 export function planLines(body: string | undefined): PlanLine[] {
   const out: PlanLine[] = [];
-  for (const line of (body ?? "").split("\n")) {
+  for (const line of (body ?? "").split(/\r?\n/)) {
     if (line.trim() === "") continue;
     const m = /^\[([ ~x])\] (.*)$/.exec(line);
     const mark = m ? MARKS[m[1] ?? ""] : undefined;
@@ -25,10 +25,13 @@ export function planLines(body: string | undefined): PlanLine[] {
   return out;
 }
 
-/** How many entries are done of how many, as the title tells it ("2 of 3 done"); null when it does not. */
+/** How many entries are done of how many, as the title tells it ("2 of 3 done"); null when it does not, or tells more done than there are. */
 export function planCount(title: string | undefined): { done: number; total: number } | null {
   const m = /^(\d+) of (\d+)\b/.exec(title ?? "");
-  return m ? { done: Number(m[1]), total: Number(m[2]) } : null;
+  if (!m) return null;
+  const done = Number(m[1]);
+  const total = Number(m[2]);
+  return done <= total ? { done, total } : null;
 }
 
 /** The run's plan: its one `plan` item at the top, the first if a runner sent more. */

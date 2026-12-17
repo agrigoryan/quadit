@@ -39,9 +39,19 @@ describe("a plan's body", () => {
     expect(planLines(undefined)).toEqual([]);
   });
 
+  it("reads lines ended the Windows way the same", () => {
+    expect(planLines("[x] Read\r\n[~] Fix\r\n")).toEqual([
+      { mark: "done", text: "Read" },
+      { mark: "doing", text: "Fix" },
+    ]);
+  });
+
   it("counts from the title, and nothing from a title that tells none", () => {
     expect(planCount("2 of 3 done")).toEqual({ done: 2, total: 3 });
     expect(planCount("Plan")).toBeNull();
+    // More done than there are: not believed.
+    expect(planCount("4 of 3 done")).toBeNull();
+    expect(planCount("3 of 3 done")).toEqual({ done: 3, total: 3 });
     expect(planCount(undefined)).toBeNull();
   });
 

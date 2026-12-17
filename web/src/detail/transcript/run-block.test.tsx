@@ -713,6 +713,47 @@ describe("as it is said", () => {
       vi.useRealTimers();
     }
   });
+  it("counts the thinking from when the page saw it while the computer's clock is ahead, never falling back, and stops its tick", async () => {
+    vi.useFakeTimers({ now });
+    try {
+      show(run("running"));
+      await vi.waitFor(() => expect(server.streams).toHaveLength(1));
+      tick([{ ordinal: 1, rev: 1, kind: "thinking", state: "running", started_at: now + 10_000 }]);
+      await vi.waitFor(() => expect(within(block()).getByText("Thinking…")).toBeInTheDocument());
+      const ticking = vi.getTimerCount();
+      await act(() => vi.advanceTimersByTimeAsync(5_000));
+      expect(within(block()).getByText("Thinking… 5s")).toBeInTheDocument();
+      // Past the computer's start: still counted from when the page saw it.
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      expect(within(block()).getByText("Thinking… 15s")).toBeInTheDocument();
+      tick([{ ordinal: 1, rev: 2, kind: "thinking", state: "ok", meta: { ms: 15_000 } }]);
+      await vi.waitFor(() => expect(within(block()).queryByText(/^Thinking…/)).toBeNull());
+      // Its tick is gone with it.
+      expect(vi.getTimerCount()).toBe(ticking - 1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops thinking, writing and naming an entry once the transcript ended, the run's row still working", async () => {
+    show(run("running"));
+    await waitFor(() => expect(server.streams).toHaveLength(1));
+    const items: TranscriptItem[] = [
+      { ordinal: 1, rev: 1, kind: "plan", state: "running", title: "0 of 1 done", body: "[~] Fix" },
+      { ordinal: 2, rev: 2, kind: "thinking", state: "running", started_at: now },
+    ];
+    tick(items);
+    expect(await within(block()).findByText("Thinking", { exact: true })).toBeInTheDocument();
+    expect(within(block()).getByText("Now: Fix")).toBeInTheDocument();
+    tick([{ ...said("Half a thou"), ordinal: 3, rev: 3 }]);
+    expect(await within(block()).findByText("Writing…")).toBeInTheDocument();
+    act(() => server.streams[0]?.send("items", page([], { ended: true })));
+    await waitFor(() => expect(within(block()).queryByText("Writing…")).toBeNull());
+    expect(within(block()).getAllByText("Half a thou").length).toBeGreaterThan(0);
+    expect(within(block()).queryByText(/^Now:/)).toBeNull();
+    expect(within(block()).queryByText("Thinking", { exact: true })).toBeNull();
+    expect(within(block()).queryByText(/^Thinking…/)).toBeNull();
+  });
 });
 
 describe("the plan", () => {
@@ -760,6 +801,20 @@ describe("the plan", () => {
     expect(within(card()).getByRole("heading")).toHaveTextContent("Plan2 of 3 done");
     expect(within(block()).getByText("Now: Run the tests")).toBeInTheDocument();
     expect(within(block()).getAllByRole("region", { name: "Plan" })).toHaveLength(1);
+  });
+
+  it("says an entry done again after one was taken back", async () => {
+    show(run("running"));
+    await waitFor(() => expect(server.streams).toHaveLength(1));
+    const live = () => card().querySelector("[aria-live=polite]")?.textContent;
+    tick([plan("[x] A\n[~] B\n[ ] C", "1 of 3 done")]);
+    expect(await within(block()).findByRole("region", { name: "Plan" })).toBeInTheDocument();
+    tick([plan("[x] A\n[x] B\n[~] C", "2 of 3 done", "running", 2)]);
+    await waitFor(() => expect(live()).toBe("2 of 3 done"));
+    tick([plan("[x] A\n[~] B\n[ ] C", "1 of 3 done", "running", 3)]);
+    await waitFor(() => expect(live()).toBe(""));
+    tick([plan("[x] A\n[x] B\n[~] C", "2 of 3 done", "running", 4)]);
+    await waitFor(() => expect(live()).toBe("2 of 3 done"));
   });
 
   it("shows in every setting, and stays as it ended once its run did, naming no entry on the line", async () => {
