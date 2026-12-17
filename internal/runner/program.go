@@ -321,10 +321,33 @@ func cutText(s string, most int) string {
 	return s[:cut]
 }
 
+// lineOf is words written by someone else as one line: each run of
+// spaces, line breaks and controls one space, the characters that do not
+// show (unseen) left out, no space at either end. Every one-line value a
+// member or a program wrote is put so before it is quoted or cut.
+func lineOf(s string) string {
+	return strings.Join(strings.Fields(strings.Map(func(r rune) rune {
+		switch {
+		case unicode.IsSpace(r) || unicode.IsControl(r):
+			return ' '
+		case unseen(r):
+			return -1
+		}
+		return r
+	}, s)), " ")
+}
+
+// unseen is a character words lose when they are shown: a format
+// character (bidi controls, zero-width marks), but the joiners an emoji or
+// a script needs.
+func unseen(r rune) bool {
+	return unicode.Is(unicode.Cf, r) && r != '\u200c' && r != '\u200d'
+}
+
 // oneLine is s on one line, without control characters, at most most
 // characters: a title as a transcript carries it.
 func oneLine(s string, most int) string {
-	s = strings.Join(strings.FieldsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }), " ")
+	s = lineOf(s)
 	if r := []rune(s); len(r) > most {
 		s = string(r[:most-1]) + "…"
 	}

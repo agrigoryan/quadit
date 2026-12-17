@@ -71,7 +71,7 @@ func (f promptFacts) placeText() string {
 	var others []string
 	for _, s := range w.Siblings {
 		agent := strings.TrimPrefix(s.Agent, "@")
-		if s.Key == f.Key || !taskForm.MatchString(s.Key) || (agent != "" && !handleForm.MatchString(agent)) || (s.Branch != "" && !ourBranch(s.Key, s.Branch)) {
+		if s.Key == f.Key || !taskKeyForm.MatchString(s.Key) || (agent != "" && !handleForm.MatchString(agent)) || (s.Branch != "" && !ourBranch(s.Key, s.Branch)) {
 			continue
 		}
 		var with []string
@@ -97,7 +97,6 @@ func (f promptFacts) placeText() string {
 
 var (
 	handleForm   = regexp.MustCompile(`^[a-z0-9_-]{2,32}$`)
-	taskForm     = regexp.MustCompile(`^[A-Z][A-Z0-9]{1,9}-[0-9]{1,9}$`)
 	itemTypeForm = regexp.MustCompile(`^[a-z_]{1,32}$`)
 )
 
@@ -129,9 +128,12 @@ var retried = map[string]string{"retry_failed": "failed", "retry_stopped": "was 
 // buildPrompt is the prompt of a run, with nonce between the items' lines.
 func buildPrompt(f promptFacts, nonce string) (string, error) {
 	agent, asker := strings.TrimPrefix(f.Agent, "@"), strings.TrimPrefix(f.AskedBy, "@")
-	if !handleForm.MatchString(agent) || !handleForm.MatchString(asker) || !taskForm.MatchString(f.Key) || !id.Valid(f.Run) ||
+	if !handleForm.MatchString(agent) || !handleForm.MatchString(asker) || !taskKeyForm.MatchString(f.Key) || !id.Valid(f.Run) ||
 		f.Chat != nil && !projectKeyForm.MatchString(f.Chat.Project) {
 		return "", errPromptFacts
+	}
+	if f.Chat != nil {
+		return buildChatPrompt(f, nonce)
 	}
 	var head Item
 	if len(f.Items) > 0 {
@@ -139,29 +141,17 @@ func buildPrompt(f promptFacts, nonce string) (string, error) {
 	}
 	author := strings.TrimPrefix(head.Author, "@")
 	answered := handleForm.MatchString(author) && id.Valid(head.Decision)
-	reply, rules, lost, firstItems := promptReply, promptRules, promptLostParagraph, promptFirstItems
-	if f.Chat != nil {
-		reply, rules, lost, firstItems = chatReply, chatRules, chatLostParagraph, chatFirstItems
-		if head.Type == "handoff" {
-			firstItems = chatFirstOutcomes
-		}
-	}
 
 	var text string
+	firstItems := promptFirstItems
 	switch {
 	case !f.Resuming:
 		text = promptFirst
-		if f.Chat != nil {
-			text = chatFirst
-		}
 		if f.Lost {
-			text = strings.Replace(text, "{instructions}", lost+"\n\n{instructions}", 1)
+			text = strings.Replace(text, "{instructions}", promptLostParagraph+"\n\n{instructions}", 1)
 		}
 		if len(f.Items) == 0 {
 			firstItems = promptFirstNoItems
-			if f.Chat != nil {
-				firstItems = chatFirstNoItems
-			}
 		}
 	case f.Continues && len(f.Items) > 0:
 		text = promptContinuationItems
@@ -171,10 +161,6 @@ func buildPrompt(f promptFacts, nonce string) (string, error) {
 		text = promptAnswer
 	case head.Type == "unclear" && answered:
 		text = promptUnclear
-	case f.Chat != nil && head.Type == "handoff":
-		text = chatOutcomes
-	case f.Chat != nil:
-		text = chatLater
 	default:
 		text = promptLater
 	}
@@ -182,16 +168,7 @@ func buildPrompt(f promptFacts, nonce string) (string, error) {
 	if s := strings.TrimSpace(f.Instructions); s != "" && !f.Resuming {
 		instructions = strings.NewReplacer("{agent}", agent).Replace(promptInstructions) + "\n" + s + "\n" + promptInstructionsEnd + "\n\n"
 	}
-	interrupted := ""
-	if how := retried[head.Type]; how != "" {
-		interrupted = strings.Replace(promptRetry, "{how}", how, 1) + " "
-	}
-	if f.Interrupted {
-		interrupted += promptInterrupted + " "
-	}
-	if f.Again {
-		interrupted += promptAgain + " "
-	}
+	interrupted := f.interruptedText(head)
 	place := f.placeText()
 	if place != "" {
 		place += " "
@@ -199,25 +176,12 @@ func buildPrompt(f promptFacts, nonce string) (string, error) {
 			place = strings.TrimSpace(place) + "\n\n"
 		}
 	}
-	outcomes := ""
-	if f.Chat != nil && head.Type == "handoff" {
-		outcomes = chatOutcomesAsk + " "
-		if !f.Resuming {
-			outcomes = chatOutcomesAsk + "\n\n"
-		}
-	}
-	parts := strings.NewReplacer("{reply}", reply, "{rules}", rules, "{interrupted}", interrupted, "{place}", place, "{why}", firstItems,
-		"{plan}", chatPlan, "{planShort}", chatPlanShort, "{outcomes}", outcomes)
+	parts := strings.NewReplacer("{reply}", promptReply, "{rules}", promptRules, "{interrupted}", interrupted, "{place}", place, "{why}", firstItems)
 	filled := parts.Replace(text)
-	work, history, project := "", "", ""
-	if f.Chat != nil {
-		work, history, project = f.Chat.workText(nonce), f.Chat.historyText(f.Key, nonce), f.Chat.Project
-	}
 	render := func(items string) string {
 		fill := strings.NewReplacer(
 			"{agent}", "@"+agent, "{asker}", "@"+asker, "{key}", f.Key, "{run}", f.Run, "{machine}", f.Machine, "{folder}", f.Folder,
-			"{program}", f.Program, "{author}", "@"+author, "{decision}", head.Decision, "{nonce}", nonce, "{project}", project,
-			"{work}", work, "{history}", history, "{items}", items,
+			"{program}", f.Program, "{author}", "@"+author, "{decision}", head.Decision, "{nonce}", nonce, "{items}", items,
 		)
 		// The instructions are put in last: an admin's words are not filled in.
 		return strings.Replace(fill.Replace(filled), "{instructions}", instructions, 1)
@@ -232,6 +196,22 @@ func buildPrompt(f promptFacts, nonce string) (string, error) {
 		return "", errPromptTooLong
 	}
 	return prompt, nil
+}
+
+// interruptedText is what the prompt says of a retry (by its cause, head),
+// a last run cut short, and an earlier start of the same run.
+func (f promptFacts) interruptedText(head Item) string {
+	text := ""
+	if how := retried[head.Type]; how != "" {
+		text = strings.Replace(promptRetry, "{how}", how, 1) + " "
+	}
+	if f.Interrupted {
+		text += promptInterrupted + " "
+	}
+	if f.Again {
+		text += promptAgain + " "
+	}
+	return text
 }
 
 // records are the items' records as the prompt gives them, in room bytes
@@ -284,8 +264,14 @@ func (f promptFacts) records(room int) (records []string, ok bool) {
 // prompt's own.
 func (item Item) record(key string, whole bool) string {
 	line := item.headLine(key)
-	if facts := item.Outcome.facts(); facts != "" {
-		return line + ": " + facts // the facts alone: the item's words say no more
+	if item.Type == "handoff" {
+		// The server's news of a task: its facts alone, never the item's
+		// words in their place.
+		facts := item.Outcome.facts()
+		if facts == "" {
+			facts = strings.ReplaceAll(chatNewsNotOfItsForm, "{key}", key)
+		}
+		return line + ": " + facts
 	}
 	text, serverCut := strings.CutSuffix(item.Text, "\n\n(Cut here: the comment is longer. Read it whole on "+key+".)")
 	words := strings.Map(func(r rune) rune {
@@ -298,6 +284,8 @@ func (item Item) record(key string, whole bool) string {
 			return '\n'
 		case unicode.IsControl(r):
 			return ' '
+		case unseen(r):
+			return -1
 		}
 		return r
 	}, text)
@@ -343,7 +331,7 @@ func (item Item) headLine(key string) string {
 		parts = append(parts, item.Type)
 	}
 	parts = append(parts, key)
-	if author := strings.TrimPrefix(item.Author, "@"); handleForm.MatchString(author) {
+	if author := strings.TrimPrefix(item.Author, "@"); handleForm.MatchString(author) && item.Type != "handoff" { // news is the server's
 		parts = append(parts, "from @"+author)
 	}
 	return strings.Join(parts, " ")
@@ -353,7 +341,7 @@ func (item Item) headLine(key string) string {
 // one line, their own double quotes made single, at most 200 characters;
 // cut says some were left out.
 func quotable(text string) (quote string, cut bool) {
-	runes := []rune(strings.Join(strings.Fields(strings.ReplaceAll(text, `"`, "'")), " "))
+	runes := []rune(lineOf(strings.ReplaceAll(text, `"`, "'")))
 	return string(runes[:min(len(runes), 200)]), len(runes) > 200
 }
 
