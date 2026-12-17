@@ -201,7 +201,10 @@ describe("an image in a comment on a page", () => {
       workspace: { id: "w", slug: "acme", name: "Acme" } as Workspace,
       members: [member, agent],
     });
-    show([{ ...reply, author_id: "a1", body }, { ...reply, id: "c3", body, created_at: 3 }]);
+    show([
+      { ...reply, author_id: "a1", body },
+      { ...reply, id: "c3", body, created_at: 3 },
+    ]);
     expect(screen.getByRole("link", { name: "the boss" })).toHaveAttribute("href", "https://example.com/boss.png");
     expect(document.querySelectorAll('img[src="https://example.com/boss.png"]')).toHaveLength(1);
   });

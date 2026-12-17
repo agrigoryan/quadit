@@ -209,11 +209,7 @@ export const Markdown = memo(function Markdown({ text, tight, className, onTick,
   return (
     <div className={cx("md", tight && "md-tight", className)}>
       <Tick value={onTick ? (offset) => onTick(flipBox(text, offset)) : null}>
-        <ReactMarkdown
-          remarkPlugins={[remarkGfm, remarkRefs]}
-          urlTransform={allowRefs}
-          components={byWriter[by]}
-        >
+        <ReactMarkdown remarkPlugins={[remarkGfm, remarkRefs]} urlTransform={allowRefs} components={byWriter[by]}>
           {text}
         </ReactMarkdown>
       </Tick>
@@ -224,11 +220,7 @@ export const Markdown = memo(function Markdown({ text, tight, className, onTick,
 /** One part of a text drawn in parts: no frame of its own, so that the parts read as one text in MarkdownParts' frame. */
 const Part = memo(function Part({ text, by }: { text: string; by: Writer }) {
   return (
-    <ReactMarkdown
-      remarkPlugins={[remarkGfm, remarkRefs]}
-      urlTransform={allowRefs}
-      components={byWriter[by]}
-    >
+    <ReactMarkdown remarkPlugins={[remarkGfm, remarkRefs]} urlTransform={allowRefs} components={byWriter[by]}>
       {text}
     </ReactMarkdown>
   );

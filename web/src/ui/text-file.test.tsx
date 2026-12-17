@@ -148,8 +148,8 @@ describe("an image in a Markdown file", () => {
       user: { id: "u1" } as User,
       workspace: { id: "w", slug: "acme" } as Workspace,
       members: [
-        { user_id: "u1", handle: "ann", name: "Ann", kind: "person" } as Member,
-        { user_id: "a1", handle: "claude", name: "Claude", kind: "agent" } as Member,
+        { user_id: "u1", handle: "ann", name: "Ann", kind: "person" },
+        { user_id: "a1", handle: "claude", name: "Claude", kind: "agent" },
       ],
     });
   };
