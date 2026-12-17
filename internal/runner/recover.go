@@ -201,7 +201,7 @@ func (s *serving) leftTree(ctx context.Context, path string) *Tree {
 	if err != nil {
 		return nil
 	}
-	t, err := readTree(ctx, gitCall{dir: w.Path, env: s.env}, "HEAD", w.BaseRef, true)
+	t, err := readTree(ctx, gitCall{dir: w.Path, env: s.env}, w.Branch, w.BaseRef, true)
 	if err != nil {
 		return nil
 	}

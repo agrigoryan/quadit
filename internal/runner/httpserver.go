@@ -241,9 +241,10 @@ func (s *httpServer) SetFolder(ctx context.Context, project string, f FolderSpec
 	return *out.Folder, nil
 }
 
-func (s *httpServer) Worktrees(ctx context.Context, w WorktreesReport) ([]string, error) {
+func (s *httpServer) Worktrees(ctx context.Context, w WorktreesReport) (WorktreesAnswer, error) {
 	var out struct {
-		Closed *[]string `json:"closed"`
+		Closed  *[]string     `json:"closed"`
+		Refused []RefusedHeld `json:"refused"`
 	}
 	if w.Held == nil {
 		w.Held = []HeldWorktree{}
@@ -261,9 +262,9 @@ func (s *httpServer) Worktrees(ctx context.Context, w WorktreesReport) ([]string
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return WorktreesAnswer{}, err
 	}
-	return *out.Closed, nil
+	return WorktreesAnswer{Closed: *out.Closed, Refused: out.Refused}, nil
 }
 
 func (s *httpServer) Remove(ctx context.Context) error {

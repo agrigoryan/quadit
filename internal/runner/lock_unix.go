@@ -20,17 +20,3 @@ func tryLock(f *os.File) error {
 	}
 	return err
 }
-
-// removeFreeLock removes the lock file at path unless something holds it:
-// taken here first, then removed while held, so nothing takes the file
-// being removed meanwhile. A file that cannot be opened is left as it is.
-func removeFreeLock(path string) {
-	f, err := os.OpenFile(path, os.O_RDWR, 0)
-	if err != nil {
-		return
-	}
-	defer f.Close()
-	if tryLock(f) == nil {
-		_ = os.Remove(path)
-	}
-}

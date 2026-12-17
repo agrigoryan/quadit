@@ -339,3 +339,19 @@ func openRegular(path string) (*os.File, error) {
 	}
 	return os.NewFile(uintptr(fd), path), nil
 }
+
+// gitGroup makes git, as the runner runs it, lead a session of its own:
+// no terminal for it or what it starts (an ssh) to ask on, and its whole
+// group stopped when its time is up.
+func gitGroup(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+}
+
+// openNoWait opens a file without waiting on a pipe or a device: what is
+// opened is checked a regular file after.
+const openNoWait = syscall.O_NONBLOCK
+
+// setupStartWords say more of a setup that could not be started: on macOS
+// and Linux, nothing.
+const setupStartWords = ""

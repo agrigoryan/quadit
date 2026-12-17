@@ -181,12 +181,13 @@ func TestANewFilesLinesAreCountedWithinWhatIsRead(t *testing.T) {
 }
 
 // git runs with nothing that could hang it or point it elsewhere: no
-// configuration from the runner's environment, no prompt, no helper.
+// configuration from the runner's environment, no prompt, no helper; it
+// speaks English, whatever the runner's language.
 func TestGitRunsWithNothingThatCouldHangOrRedirectIt(t *testing.T) {
 	t.Parallel()
 	env := gitEnv([]string{"PATH=/bin", "GIT_DIR=/x", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=core.fsmonitor", "GIT_CONFIG_VALUE_0=evil",
-		"GIT_CONFIG_PARAMETERS='a.b=c'", "GIT_ASKPASS=/bin/ask", "GIT_EXTERNAL_DIFF=/bin/diff"})
-	want := []string{"PATH=/bin", "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=", "GIT_NO_LAZY_FETCH=1"}
+		"GIT_CONFIG_PARAMETERS='a.b=c'", "GIT_ASKPASS=/bin/ask", "GIT_EXTERNAL_DIFF=/bin/diff", "LC_ALL=fr_FR.UTF-8", "LANGUAGE=fr"})
+	want := []string{"PATH=/bin", "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=", "LC_MESSAGES=C", "GIT_NO_LAZY_FETCH=1"}
 	if !reflect.DeepEqual(env, want) {
 		t.Fatalf("env %q", env)
 	}

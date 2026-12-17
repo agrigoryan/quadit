@@ -420,7 +420,7 @@ func TestTheIncludeCopiesOnlyIgnoredPathsInsideTheCheckout(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(wt, "tracked.txt")); string(b) != "as committed\n" {
 		t.Fatalf("a path git does not ignore was copied: %q", b)
 	}
-	for _, words := range []string{"Copied 3 files of .worktreeinclude", "tracked.txt (not ignored by git)", "../outside.txt (outside the checkout)", "node_modules (1 symlink pointing outside)"} {
+	for _, words := range []string{"Copied 3 files (11 B) of .worktreeinclude", "tracked.txt (not ignored by git)", "../outside.txt (outside the checkout)", "1 symlink pointing outside"} {
 		if !w.hasNotice(run, words) {
 			t.Fatalf("no notice says %q: %q", words, w.notices(run))
 		}
@@ -490,7 +490,7 @@ func TestTheBaseIsFetchedOrAskedOrTheCheckoutsBranch(t *testing.T) {
 		if end := w.srv.waitEnd(t, run); end.State != StateDone {
 			t.Fatalf("the end: %+v", end)
 		}
-		if !w.hasNotice(run, "Could not fetch origin, so the base is as it was last fetched") || !w.hasNotice(run, "from origin/main at "+head[:7]) {
+		if !w.hasNotice(run, "Could not fetch main of origin, so the base is as it was last fetched") || !w.hasNotice(run, "from origin/main at "+head[:7]) {
 			t.Fatalf("the notices: %q", w.notices(run))
 		}
 	})
@@ -695,7 +695,7 @@ func TestAPersonRemovesAWorktreeSayingFirstWhatIsLost(t *testing.T) {
 	if err := RemoveWorktree(ctx, w.dir, "3f9c0a7d5e21b864", "sva-1", true, say); err != nil {
 		t.Fatal(err)
 	}
-	if len(said) != 2 || !strings.HasPrefix(said[0], "lost with the worktree of SVA-1: 1 commit not pushed") || !strings.Contains(said[1], "removed the worktree of SVA-1 and its branch") {
+	if len(said) != 2 || !strings.HasSuffix(said[0], "and with it: its branch quadit/SVA-1-a-task with 1 commit not in its base, not pushed") || !strings.Contains(said[1], "removed the worktree of SVA-1 and its branch") {
 		t.Fatalf("said %q", said)
 	}
 	if _, err := os.Stat(w.worktree("SVA-1")); !errors.Is(err, os.ErrNotExist) || strings.Contains(gitT(t, repo, "branch"), "quadit/") {
@@ -775,11 +775,11 @@ func TestABranchIsTheTasksKeyAndASlugOfItsTitle(t *testing.T) {
 // git older than worktrees need is refused, saying which it is.
 func TestAnOldGitIsRefusedSayingWhichItIs(t *testing.T) {
 	t.Parallel()
-	err := gitVersionOK("git version 2.16.9")
-	if !errors.Is(err, ErrOldGit) || !strings.Contains(err.Error(), "2.16.9") || !strings.Contains(err.Error(), "2.17") {
+	err := gitVersionOK("git version 2.28.1")
+	if !errors.Is(err, ErrOldGit) || !strings.Contains(err.Error(), "2.28.1") || !strings.Contains(err.Error(), "2.29") {
 		t.Fatalf("an old git: %v", err)
 	}
-	for _, v := range []string{"git version 2.17.0", "git version 2.54.0 (Apple Git-157)", "git version 3.0.1.windows.1"} {
+	for _, v := range []string{"git version 2.29.0", "git version 2.54.0 (Apple Git-157)", "git version 3.0.1.windows.1"} {
 		if err := gitVersionOK(v); err != nil {
 			t.Fatalf("%s: %v", v, err)
 		}

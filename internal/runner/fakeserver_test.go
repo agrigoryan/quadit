@@ -364,7 +364,7 @@ func (f *fakeServer) Claim(ctx context.Context, wait time.Duration) (*Claim, err
 				r.claim.NextOrdinal = max(r.claim.NextOrdinal, ordinal+1)
 			}
 			r.claim.Run.LeaseMS, r.claim.Run.AcceptMS = f.leaseOf().Milliseconds(), f.acceptOf().Milliseconds()
-			if folder, ok := f.folderLocked(r.claim.Task.ProjectKey); ok && r.claim.Place.Mode == "" {
+			if folder, ok := f.folderLocked(r.claim.Task.ProjectID); ok && r.claim.Place.Mode == "" {
 				r.claim.Place.Mode, r.claim.Place.Base = cmp.Or(folder.Mode, ModeInPlace), folder.Base
 			}
 			if r.claim.Place.Mode == ModeWorktree {
@@ -401,7 +401,7 @@ func (f *fakeServer) nextLocked() *fakeRun {
 			continue
 		}
 		// One run a place: a folder in place, a task's worktree.
-		folder, _ := f.folderLocked(r.claim.Task.ProjectKey)
+		folder, _ := f.folderLocked(r.claim.Task.ProjectID)
 		busy := false
 		for _, other := range f.runs {
 			same := other.claim.Task.ProjectKey == r.claim.Task.ProjectKey
@@ -670,10 +670,10 @@ func (f *fakeServer) End(ctx context.Context, run, claim string, e Ended) error 
 	return f.answerLocked("end")
 }
 
-// folderLocked is the computer's folder for a project, by its key.
+// folderLocked is the computer's folder for a project, by its id or key.
 func (f *fakeServer) folderLocked(project string) (Folder, bool) {
 	for _, folder := range f.computer.Folders {
-		if folder.ProjectKey == project {
+		if folder.ProjectID == project || folder.ProjectKey == project {
 			return folder, true
 		}
 	}
@@ -681,25 +681,31 @@ func (f *fakeServer) folderLocked(project string) (Folder, bool) {
 }
 
 // Worktrees takes a sweep's report as the real route does: at most 500
-// held, and answers which of the tasks held are closed.
-func (f *fakeServer) Worktrees(_ context.Context, w WorktreesReport) ([]string, error) {
+// held, one entry a task (a task named twice is refused), and answers
+// which of the tasks held are closed.
+func (f *fakeServer) Worktrees(_ context.Context, w WorktreesReport) (WorktreesAnswer, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.call("worktrees"); err != nil {
-		return nil, err
+		return WorktreesAnswer{}, err
 	}
 	if len(w.Held) > maxHeldReport {
-		return nil, answered(400, "", "held: at most 500")
+		return WorktreesAnswer{}, answered(400, "", "held: at most 500")
 	}
 	f.sweeps = append(f.sweeps, w)
-	closed := []string{}
+	answer := WorktreesAnswer{Closed: []string{}}
+	seen := map[string]bool{}
 	for _, h := range w.Held {
-		if f.closed[h.Task] {
-			closed = append(closed, h.Task)
+		switch {
+		case seen[h.Task]:
+			answer.Refused = append(answer.Refused, RefusedHeld{Task: h.Task, Why: "named twice"})
+		case f.closed[h.Task]:
+			answer.Closed = append(answer.Closed, h.Task)
 		}
+		seen[h.Task] = true
 	}
 	f.changeLocked()
-	return closed, nil
+	return answer, nil
 }
 
 // run is a run as the server holds it now.

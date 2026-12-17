@@ -35,7 +35,7 @@ func TestClearNamesTheClaimOfARunWithSeveralAndSparesTheOthersEnd(t *testing.T) 
 	}
 }
 
-func TestForgettingNeverRemovesALockStillHeld(t *testing.T) {
+func TestForgettingNeverRemovesALock(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	held, err := folderLock(dir, "dev:1")
@@ -54,8 +54,8 @@ func TestForgettingNeverRemovesALockStillHeld(t *testing.T) {
 	if _, err := os.Stat(folderState(dir, "dev:1") + ".lock"); err != nil {
 		t.Fatalf("a lock still held was removed: %v", err)
 	}
-	if _, err := os.Stat(folderState(dir, "dev:2") + ".lock"); !os.IsNotExist(err) {
-		t.Fatalf("a free lock was kept: %v", err)
+	if _, err := os.Stat(folderState(dir, "dev:2") + ".lock"); err != nil {
+		t.Fatalf("a free lock was removed: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "runs")); !os.IsNotExist(err) {
 		t.Fatalf("the runs are kept: %v", err)

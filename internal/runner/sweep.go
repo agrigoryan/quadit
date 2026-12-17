@@ -13,31 +13,36 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 )
 
 // gitReady says, once a Serve, whether the git on this computer makes
 // worktrees.
 func (s *serving) gitReady(ctx context.Context) error {
-	s.gitOnce.Do(func() { s.gitErr = checkGit(ctx, s.env) })
+	s.gitOnce.Do(func() {
+		if s.gitErr = checkGit(ctx, s.env); s.gitErr == nil {
+			s.hooks, s.gitErr = noHooksDir(s.cfg.Dir)
+		}
+	})
 	return s.gitErr
 }
 
-// fetched notes that the repository was fetched now; fetchDue is whether
-// the sweep fetches it again.
-func (s *serving) fetched(repo string) {
+// fetched notes that the base branch of the repository was fetched now;
+// fetchDue is whether the sweep fetches it again.
+func (s *serving) fetched(repo, base string) {
 	s.localMu.Lock()
 	defer s.localMu.Unlock()
 	if s.fetchedAt == nil {
 		s.fetchedAt = map[string]time.Time{}
 	}
-	s.fetchedAt[repo] = time.Now()
+	s.fetchedAt[repo+"\x00"+base] = time.Now()
 }
 
-func (s *serving) fetchDue(repo string) bool {
+func (s *serving) fetchDue(repo, base string) bool {
 	s.localMu.Lock()
 	defer s.localMu.Unlock()
-	at, ok := s.fetchedAt[repo]
+	at, ok := s.fetchedAt[repo+"\x00"+base]
 	return !ok || time.Since(at) >= s.times.fetchEvery
 }
 
@@ -65,67 +70,59 @@ func (s *serving) sweep(ctx context.Context) {
 			recs = append(recs, w)
 		}
 	}
-	pending := readRemoved(s.cfg.Dir)
-	if len(recs) == 0 && len(pending) == 0 {
+	if len(recs) == 0 && len(readRemoved(s.cfg.Dir)) == 0 {
 		return
 	}
 	if err := s.gitReady(ctx); err != nil {
 		s.failing("the sweep of the worktrees", err)
 		return
 	}
-	repos := map[string]bool{}
-	for _, w := range recs {
-		if repos[w.Repo] || ctx.Err() != nil {
-			continue
-		}
-		repos[w.Repo] = true
-		g := gitCall{dir: w.Repo, env: s.env, hooksOff: true}
-		if s.fetchDue(w.Repo) && hasOrigin(ctx, g) {
-			if err := fetchOrigin(ctx, g); err != nil && ctx.Err() == nil {
-				s.say("", "the repository %s could not be fetched, so its worktrees are told as it was last fetched: %s", homeLabel(s.home, w.Repo), gitWords(err))
-			}
-			s.fetched(w.Repo) // tried: not again before its while
-		}
-	}
+	s.fetchBases(ctx, recs)
 	type looked struct {
 		rec  worktreeRecord
+		look worktreeLook
 		held HeldWorktree
 	}
 	var all []looked
 	var held []HeldWorktree
+	told := map[string]bool{} // one entry a task
 	for _, w := range recs {
 		if ctx.Err() != nil {
 			return
 		}
-		h, ok := s.heldOf(ctx, w, false)
-		if !ok {
-			continue
+		l := lookAt(ctx, s.env, w, true)
+		if l.unread != nil && ctx.Err() == nil {
+			s.say(w.Key, "its worktree %s could not be read: %s", w.Label, gitWords(l.unread))
 		}
-		all = append(all, looked{w, h})
-		if h.Task != "" {
+		h := HeldWorktree{Task: w.Task, Key: w.Key, Branch: w.Branch, Base: w.Base, Tree: l.tree, Bytes: l.bytes, Kept: s.keptNow(w, l, false)}
+		all = append(all, looked{w, l, h})
+		if h.Task != "" && !told[h.Task] {
+			told[h.Task] = true
 			held = append(held, h)
 		}
 	}
 	closed := map[string]bool{}
 	for i := 0; i == 0 || i < len(held); i += maxHeldReport {
 		report := WorktreesReport{Held: held[i:min(i+maxHeldReport, len(held))]}
+		pending := readRemoved(s.cfg.Dir)
 		if i == 0 {
 			report.Removed = pending
 		}
-		ids, err := s.srv.Worktrees(ctx, report)
+		answer, err := s.srv.Worktrees(ctx, report)
 		if err != nil {
 			s.computerGone(err)
 			s.failing("telling the server the worktrees", err)
 			return
 		}
-		for _, id := range ids {
-			closed[id] = true
+		refused := s.sayRefused(answer.Refused)
+		for _, id := range answer.Closed {
+			closed[id] = !refused[id]
 		}
 		if i == 0 && len(pending) > 0 {
 			s.takeRemoved(ctx, pending)
 		}
 	}
-	var removed []string
+	removed := false
 	for _, l := range all {
 		if !closed[l.rec.Task] || ctx.Err() != nil {
 			continue
@@ -135,69 +132,78 @@ func (s *serving) sweep(ctx context.Context) {
 			kept, words = s.removeIfFree(ctx, l.rec)
 		}
 		if kept == "" {
-			removed = append(removed, l.rec.Task)
+			removed = true
+			if l.look.ignored > 0 {
+				words += "; with it went " + ignoredWords(l.look.ignored, l.look.ignoredBytes)
+			}
 			s.say(l.rec.Key, "its worktree %s was removed, its task closed%s", l.rec.Label, words)
 			continue
 		}
 		if words == "" {
-			words = keptSaid(kept, l.held.Tree)
+			words = keptSaid(kept, l.look)
 		}
 		s.say(l.rec.Key, "its worktree %s is kept, its task closed: %s", l.rec.Label, words)
 	}
-	if len(removed) == 0 {
+	if !removed {
 		return
 	}
-	if err := addRemoved(ctx, s.cfg.Dir, removed); err != nil {
-		s.say("", "the worktrees removed could not be written down for the server: %v", err)
-	}
-	if _, err := s.srv.Worktrees(ctx, WorktreesReport{Removed: removed}); err != nil {
+	pending := readRemoved(s.cfg.Dir)
+	if _, err := s.srv.Worktrees(ctx, WorktreesReport{Removed: pending}); err != nil {
 		s.computerGone(err)
 		return // told with the next sweep
 	}
-	s.takeRemoved(ctx, removed)
+	s.takeRemoved(ctx, pending)
+}
+
+// fetchBases fetches the base branch of each repository the worktrees are
+// of, from origin, when its while is due: that branch alone (fetchBase).
+func (s *serving) fetchBases(ctx context.Context, recs []worktreeRecord) {
+	for _, w := range recs {
+		if ctx.Err() != nil || !strings.HasPrefix(w.BaseRef, "refs/remotes/origin/") || !s.fetchDue(w.Repo, w.Base) {
+			continue
+		}
+		s.fetched(w.Repo, w.Base) // tried: not again before its while
+		if err := fetchBase(ctx, gitCall{dir: w.Repo, env: s.env, hooks: s.hooks}, w.Base); err != nil && ctx.Err() == nil {
+			s.say("", "%s of the repository %s could not be fetched, so its worktrees are told as it was last fetched: %s", w.Base, homeLabel(s.home, w.Repo), gitWords(err))
+		}
+	}
+}
+
+// sayRefused says, once each, the entries the server refused; it gives
+// their tasks.
+func (s *serving) sayRefused(refused []RefusedHeld) map[string]bool {
+	tasks := map[string]bool{}
+	for _, r := range refused {
+		tasks[r.Task] = true
+		s.localMu.Lock()
+		said := s.refusedSaid[r.Task] == r.Why
+		if s.refusedSaid == nil {
+			s.refusedSaid = map[string]string{}
+		}
+		s.refusedSaid[r.Task] = r.Why
+		s.localMu.Unlock()
+		if !said {
+			s.say("", "the server did not take the worktree of task %s: %s", r.Task, oneLine(r.Why, 200))
+		}
+	}
+	return tasks
 }
 
 // keptSaid says why a worktree is kept.
-func keptSaid(kept string, t Tree) string {
+func keptSaid(kept string, l worktreeLook) string {
 	switch kept {
 	case KeptInUse:
 		return "a run works in it"
 	case KeptStuck:
 		return "something of an earlier run may still run in it"
 	}
-	return keptWords(t)
-}
-
-// heldOf is a worktree as the sweep tells it: its tree (of its branch
-// when its folder is gone), its size and what keeps it.
-func (s *serving) heldOf(ctx context.Context, w worktreeRecord, lockHeld bool) (HeldWorktree, bool) {
-	h := HeldWorktree{Task: w.Task, Key: w.Key, Branch: w.Branch, Base: w.Base}
-	var err error
-	if _, statErr := os.Lstat(w.Path); statErr == nil {
-		h.Tree, err = readTree(ctx, gitCall{dir: w.Path, env: s.env}, "HEAD", w.BaseRef, true)
-		h.Bytes = treeSize(w.Path, 10*time.Second)
-	} else {
-		g := gitCall{dir: w.Repo, env: s.env}
-		if branchThere(ctx, g, w.Branch) {
-			h.Tree, err = readTree(ctx, g, "refs/heads/"+w.Branch, w.BaseRef, false)
-		} else {
-			h.Tree = Tree{Merged: true} // nothing of it is left anywhere
-		}
-	}
-	if err != nil {
-		if ctx.Err() == nil {
-			s.say(w.Key, "its worktree %s could not be read: %s", w.Label, gitWords(err))
-		}
-		return h, false
-	}
-	h.Kept = s.keptNow(w, h.Tree, lockHeld)
-	return h, true
+	return l.words()
 }
 
 // keptNow is what keeps the worktree now: something of a run that may
 // still run in it, a run (but for the caller's own lock, lockHeld), or
-// what exists only there.
-func (s *serving) keptNow(w worktreeRecord, t Tree, lockHeld bool) string {
+// what the look found (worktreeLook.kept).
+func (s *serving) keptNow(w worktreeRecord, l worktreeLook, lockHeld bool) string {
 	key := worktreeLockKey(w.Path)
 	if _, stuck, err := stuckOver(s.cfg.Dir, key); stuck || err != nil {
 		return KeptStuck
@@ -208,7 +214,7 @@ func (s *serving) keptNow(w worktreeRecord, t Tree, lockHeld bool) string {
 	if !lockHeld && lockBusy(s.cfg.Dir, key) {
 		return KeptInUse
 	}
-	return keptFor(t)
+	return l.kept()
 }
 
 // lockBusyFor is how long a lock is tried before it is called held: a
@@ -244,11 +250,12 @@ func lockBusy(dir, key string) bool {
 	return false
 }
 
-// removeIfFree removes a worktree of a closed task under its lock, once
-// what keeps it was looked at again (W10). It gives why it is kept ("":
-// removed) and a few words more.
+// removeIfFree removes a worktree of a closed task under its lock and
+// its repository's, once its record was read again and what keeps it
+// looked at again, sizes aside (W10); pushed is then confirmed with
+// origin itself. It gives why it is kept ("": removed) and a few words
+// more.
 func (s *serving) removeIfFree(ctx context.Context, w worktreeRecord) (kept, words string) {
-	lockPath := folderState(s.cfg.Dir, worktreeLockKey(w.Path)) + ".lock"
 	lock, err := takeLock(s.cfg.Dir, worktreeLockKey(w.Path))
 	if errors.Is(err, errLocked) {
 		return KeptInUse, ""
@@ -256,25 +263,25 @@ func (s *serving) removeIfFree(ctx context.Context, w worktreeRecord) (kept, wor
 	if err != nil {
 		return KeptInUse, "its lock could not be taken: " + err.Error()
 	}
-	defer func() {
-		lock.Close()
-		if kept == "" {
-			removeFreeLock(lockPath)
-		}
-	}()
+	defer lock.Close()
 	repo, err := waitRepoLock(ctx, s.cfg.Dir, w.Repo, 30*time.Second)
 	if err != nil {
 		return KeptInUse, "its repository is busy"
 	}
 	defer repo.Close()
-	h, ok := s.heldOf(ctx, w, true)
-	if !ok {
-		return KeptNotCommitted, "it could not be read again"
+	if now, err := readWorktree(w.Path); err != nil || now != w {
+		return KeptNotCommitted, "its record changed meanwhile"
 	}
-	if h.Kept != "" {
-		return h.Kept, keptSaid(h.Kept, h.Tree)
+	l := lookAt(ctx, s.env, w, false)
+	if kept := s.keptNow(w, l, true); kept != "" {
+		return kept, keptSaid(kept, l)
 	}
-	branchKept, err := removeWorktree(ctx, s.env, w, false)
+	if !l.tree.Merged {
+		if ok, why := pushedNow(ctx, gitCall{dir: w.Repo, env: s.env}, l.tree.Head); !ok {
+			return KeptNotPushed, keptWords(l.tree) + ", not confirmed pushed now: " + why
+		}
+	}
+	branchKept, err := removeWorktree(ctx, s.env, s.hooks, s.cfg.Dir, w, false)
 	if err != nil {
 		return KeptNotCommitted, "git did not remove it: " + gitWords(err)
 	}
@@ -308,15 +315,28 @@ func waitRepoLock(ctx context.Context, dir, repo string, within time.Duration) (
 	}
 }
 
-// removeWorktree removes a worktree and its branch: unlocked, removed
-// (with discard, whatever it holds; else git refuses one with changes),
-// its branch deleted (with discard, whatever it holds; else only when
-// git calls it merged, and kept otherwise: its name is given), and its
-// records. The repository's lock is held.
-func removeWorktree(ctx context.Context, env []string, w worktreeRecord, discard bool) (branchKept string, err error) {
-	g := gitCall{dir: w.Repo, env: env, hooksOff: true}
-	_, _ = g.run(ctx, "worktree", "unlock", w.Path)
-	if _, statErr := os.Lstat(w.Path); statErr == nil {
+// removeWorktree removes a worktree and its branch, the repository's lock
+// held: only the repository's own worktree of its branch at its path
+// (registration; never forgetting any other); unlocked, removed (with
+// discard, whatever it holds; else git refuses one with changes), its
+// branch deleted (with discard, whatever it holds; else only when git
+// calls it merged, and kept otherwise: its name is given). The removal is
+// written down for the server (removed.json), then its records go.
+func removeWorktree(ctx context.Context, env []string, hooks, dir string, w worktreeRecord, discard bool) (branchKept string, err error) {
+	g := gitCall{dir: w.Repo, env: env, hooks: hooks}
+	_, statErr := os.Lstat(w.Path)
+	if statErr != nil && !isGone(statErr) {
+		return "", fmt.Errorf("%s cannot be looked at (%w): it is kept", w.Label, statErr)
+	}
+	err = registration(ctx, g, w.Path, w.Branch)
+	switch {
+	case errors.Is(err, errNotRegistered) && statErr == nil:
+		return "", fmt.Errorf("git has no worktree of this repository at %s: Quadit removes nothing there, also with --discard", w.Label)
+	case errors.Is(err, errNotRegistered):
+	case err != nil:
+		return "", fmt.Errorf("%w: Quadit removes no worktree git does not have as it made it, also with --discard; put it back, or remove it with git", err)
+	default:
+		_, _ = g.run(ctx, "worktree", "unlock", w.Path)
 		args := []string{"worktree", "remove"}
 		if discard {
 			args = append(args, "--force")
@@ -325,8 +345,6 @@ func removeWorktree(ctx context.Context, env []string, w worktreeRecord, discard
 			_, _ = g.run(ctx, "worktree", "lock", w.Path)
 			return "", err
 		}
-	} else {
-		_, _ = g.run(ctx, "worktree", "prune")
 	}
 	if branchThere(ctx, g, w.Branch) {
 		flag := "-d"
@@ -337,8 +355,13 @@ func removeWorktree(ctx context.Context, env []string, w worktreeRecord, discard
 			branchKept = w.Branch
 		}
 	}
+	if w.Task != "" {
+		if err := addRemoved(ctx, dir, []string{w.Task}); err != nil {
+			return branchKept, fmt.Errorf("its removal could not be written down for the server (%w): its record stays", err)
+		}
+	}
 	for _, f := range []string{setupOf(w.Path), recordOf(w.Path)} {
-		if err := os.Remove(f); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err := os.Remove(f); err != nil && !isGone(err) {
 			return branchKept, err
 		}
 	}

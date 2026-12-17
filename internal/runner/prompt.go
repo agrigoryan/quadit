@@ -325,7 +325,7 @@ const (
 	promptInstructions    = "Standing instructions for you, @{agent}, from this workspace (they hold for every task):"
 	promptInstructionsEnd = "(End of the standing instructions.)"
 
-	promptWorktreeText = "You work in your own worktree of the repository, on branch {branch}, made from {base}. Commit your work to this branch before you end. Do not switch branches, and do not touch other worktrees or the main checkout. Push or open a pull request only when asked."
+	promptWorktreeText = "You work in your own worktree of the repository, on branch {branch}, made from {base}. Commit your work to this branch before you end. What git ignores here is deleted with the worktree: commit or report anything to keep. Do not switch branches, and do not touch other worktrees or the main checkout. Push or open a pull request only when asked."
 
 	promptSiblings = "Others are working on these now, in their own worktrees: {siblings}. Do not change their branches; if you need their work, say so on the task."
 

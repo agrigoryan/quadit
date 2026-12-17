@@ -188,7 +188,8 @@ var claudeKept = []string{"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "
 
 // programEnv is the environment of a program the runner starts: the
 // runner's own, without the variables of another Claude Code session
-// (but claudeKept), of any Quadit login, or of Electron; then the run's own (vars); and the
+// (but claudeKept), of any Quadit login, of Electron, or that point git
+// at another repository (gitRepoVars); then the run's own (vars); and the
 // folder of this quadit binary first in PATH, so that the quadit a
 // program's shell runs is this one. Nothing else is removed: the
 // programs' own sign-in and network settings come through the
@@ -203,6 +204,8 @@ func programEnv(base []string, quadit string, vars *runVars) []string {
 		switch {
 		case upper == "CLAUDECODE" || strings.HasPrefix(upper, "CLAUDE_CODE_") && !slices.Contains(claudeKept, upper) || strings.HasPrefix(upper, "QUADIT_") || strings.HasPrefix(upper, "ELECTRON_"):
 			continue
+		case gitRepoVar(upper):
+			continue // its git works on its folder's repository, not one the runner was started in
 		case upper == "PATH" && quadit != "" && !pathSet:
 			pathSet = true
 			kv = name + "=" + filepath.Dir(quadit) + string(os.PathListSeparator) + value

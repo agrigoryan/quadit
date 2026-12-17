@@ -250,6 +250,15 @@ func (r *run) work(ctx context.Context) (ending, *os.File) {
 	}
 	// A server that says the folder's mode must say this computer's: a
 	// session resumes only in the same place (W14).
+	if folder.mode() == ModeWorktree && c.Place.Mode == "" {
+		return failed(ReasonStartFailed, fmt.Sprintf("The server did not say how the folder of %s is worked in, and %s works in it in worktrees: a Quadit server of this version says it.", c.Task.ProjectKey, r.setup.Name),
+			"the claim says no mode for a folder of worktree mode"), nil
+	}
+	if c.Place.Mode == ModeWorktree && c.Place.Base != folder.Base {
+		return failed(ReasonStartFailed, fmt.Sprintf("The server and %s disagree on the base of the folder of %s: the server has %q, %s has %q. quadit runner add %s FOLDER on %s sets it again.",
+			r.setup.Name, c.Task.ProjectKey, c.Place.Base, r.setup.Name, folder.Base, c.Task.ProjectKey, r.setup.Name),
+			fmt.Sprintf("the server's base for %s is %q, this computer's %q", c.Task.ProjectKey, c.Place.Base, folder.Base)), nil
+	}
 	if c.Place.Mode != "" && c.Place.Mode != folder.mode() {
 		return failed(ReasonStartFailed, fmt.Sprintf("The server and %s disagree on how the folder of %s is worked in: the server has %s, %s has %s. quadit runner add %s FOLDER on %s sets it again.",
 			r.setup.Name, c.Task.ProjectKey, c.Place.Mode, r.setup.Name, folder.mode(), c.Task.ProjectKey, r.setup.Name),
@@ -305,7 +314,7 @@ func (r *run) work(ctx context.Context) (ending, *os.File) {
 			return r.withTree(ctx, end), lock
 		}
 		id, err := FolderIdentity(r.folder.Path)
-		if err != nil {
+		if err != nil || !r.insideWorktree() {
 			return failed(ReasonStartFailed, fmt.Sprintf("The folder %s is not in the worktree of %s on %s.", r.folder.Label, c.Task.Key, r.setup.Name),
 				"the folder "+r.folder.Label+" is not in its worktree"), lock
 		}

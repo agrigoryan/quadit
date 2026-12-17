@@ -9,7 +9,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -28,15 +31,18 @@ const (
 )
 
 // gitCall is how one git command runs: in dir, with the program's
-// environment made safe (gitEnv). hooksOff keeps the person's hooks from
-// running (a worktree made, a branch checked out); network keeps what
-// reaching a remote needs (the person's ssh command) for a fetch.
+// environment made safe (gitEnv). hooks, when set, is an empty hooks
+// folder of the runner's (noHooksDir), which keeps the person's hooks
+// from running (a worktree made, a branch checked out); network keeps
+// what reaching a remote needs (the person's ssh command) for a fetch;
+// stdin is what git reads, nothing when nil.
 type gitCall struct {
-	dir      string
-	env      []string
-	hooksOff bool
-	network  bool
-	within   time.Duration // 0: gitWithin
+	dir     string
+	env     []string
+	hooks   string
+	network bool
+	within  time.Duration // 0: gitWithin
+	stdin   []byte
 }
 
 // gitError is a git command that failed, with the end of what it said.
@@ -56,8 +62,11 @@ func (e *gitError) Error() string {
 
 func (e *gitError) Unwrap() error { return e.err }
 
-// run runs git with args, nothing on its standard input, and gives what it
-// printed: an error past maxGitOutput, past its time, or once ctx ends.
+// run runs git with args, g.stdin on its standard input, and gives what
+// it printed: an error past maxGitOutput, past its time, or once ctx
+// ends. Past its time, or once ctx ends, what git started (an ssh, a
+// helper) is stopped with it: on macOS and Linux git leads a session of
+// its own (gitGroup), with no terminal to ask on.
 //
 // What is turned off keeps git from hanging or asking (a file system
 // monitor, a diff or text conversion helper, a password prompt, a lock,
@@ -71,11 +80,12 @@ func (g gitCall) run(ctx context.Context, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, within)
 	defer cancel()
 	pre := []string{"-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false"}
-	if g.hooksOff {
-		pre = append(pre, "-c", "core.hooksPath="+noHooks)
+	if g.hooks != "" {
+		pre = append(pre, "-c", "core.hooksPath="+g.hooks)
 	}
 	cmd := exec.CommandContext(ctx, "git", append(pre, args...)...)
-	cmd.Dir, cmd.Env, cmd.Stdin = g.dir, gitEnvFor(g.env, g.network), strings.NewReader("")
+	cmd.Dir, cmd.Env, cmd.Stdin = g.dir, gitEnvFor(g.env, g.network), bytes.NewReader(g.stdin)
+	gitGroup(cmd)
 	cmd.WaitDelay = time.Second // a helper that holds its output does not hold the runner
 	out := &boundedBuffer{most: maxGitOutput, over: cancel}
 	said := &tailBuffer{most: maxGitError}
@@ -105,8 +115,31 @@ func (g gitCall) ok(ctx context.Context, args ...string) bool {
 	return err == nil
 }
 
-// noHooks is a hooks folder with no hook in it, on every system.
-const noHooks = "/dev/null"
+// noHooksDir is the runner's hooks folder with no hook in it, in its
+// folder dir, made when it is not there: the hooks folder of the git that
+// changes a repository's refs or trees, on every system. One that holds
+// anything is not used.
+func noHooksDir(dir string) (string, error) {
+	path := filepath.Join(dir, "no-hooks")
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		return "", err
+	}
+	if st, err := os.Lstat(path); err != nil || !st.IsDir() {
+		return "", fmt.Errorf("%s is not a folder", path)
+	}
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return "", err
+	}
+	if len(entries) > 0 {
+		return "", fmt.Errorf("%s, which must be empty, holds %s: Quadit runs no git with hooks from it", path, entries[0].Name())
+	}
+	return path, nil
+}
+
+// isGone is whether err says a path is not there at all: what cannot be
+// read for another reason (a disk away, no right to read) is not gone.
+func isGone(err error) bool { return errors.Is(err, fs.ErrNotExist) }
 
 // boundedBuffer keeps what is written up to most bytes; past it, over is
 // called and the writes fail.
@@ -131,6 +164,7 @@ type tailBuffer struct {
 	mu   sync.Mutex
 	b    []byte
 	most int
+	cut  bool // bytes before the tail kept were dropped
 }
 
 func (w *tailBuffer) Write(p []byte) (int, error) {
@@ -139,14 +173,21 @@ func (w *tailBuffer) Write(p []byte) (int, error) {
 	w.b = append(w.b, p...)
 	if over := len(w.b) - w.most; over > 0 {
 		w.b = append(w.b[:0], w.b[over:]...)
+		w.cut = true
 	}
 	return len(p), nil
 }
 
 func (w *tailBuffer) String() string {
+	text, _ := w.tail()
+	return text
+}
+
+// tail is what is kept, and whether anything before it was dropped.
+func (w *tailBuffer) tail() (string, bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return string(w.b)
+	return string(w.b), w.cut
 }
 
 // gitEnv is the environment git runs in: the program's, without what
@@ -156,16 +197,22 @@ func (w *tailBuffer) String() string {
 func gitEnv(env []string) []string { return gitEnvFor(env, false) }
 
 // gitEnvFor is gitEnv; network keeps the person's ssh command, which a
-// fetch needs to reach the remote as they do.
+// fetch needs to reach the remote as they do. Git speaks English to the
+// runner, which tells "not a repository" from other failures by its words.
 func gitEnvFor(env []string, network bool) []string {
 	out := slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
+		name = envName(name)
 		if network && (name == "GIT_SSH" || name == "GIT_SSH_COMMAND") {
 			return false
 		}
 		return slices.Contains(gitElsewhere, name) || strings.HasPrefix(name, "GIT_CONFIG")
 	})
-	out = append(out, "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=")
+	out = slices.DeleteFunc(out, func(kv string) bool {
+		name, _, _ := strings.Cut(kv, "=")
+		return slices.Contains([]string{"LC_ALL", "LANGUAGE", "LC_MESSAGES"}, envName(name))
+	})
+	out = append(out, "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=", "LC_MESSAGES=C")
 	if !network {
 		out = append(out, "GIT_NO_LAZY_FETCH=1")
 	}
@@ -178,9 +225,23 @@ var gitElsewhere = []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_O
 	"GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX", "GIT_OPTIONAL_LOCKS", "GIT_TERMINAL_PROMPT", "GIT_ASKPASS", "SSH_ASKPASS", "GIT_NO_LAZY_FETCH",
 	"GIT_EXTERNAL_DIFF", "GIT_DIFF_OPTS", "GIT_SSH", "GIT_SSH_COMMAND"}
 
-// gitLeast is the oldest git the worktrees are made with: 2.17 has
-// `git worktree add --lock` and `git worktree remove`.
-var gitLeast = [2]int{2, 17}
+// gitRepoVars point a program's git at another repository, index or
+// object store than its folder's, or carry configuration a git command
+// line gave (git -c): no program the runner starts inherits them, in
+// either mode. The person's own configuration files stay theirs.
+var gitRepoVars = []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+	"GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT"}
+
+// gitRepoVar is whether the variable name (envName) is one of gitRepoVars.
+func gitRepoVar(name string) bool {
+	return slices.Contains(gitRepoVars, name) || strings.HasPrefix(name, "GIT_CONFIG_KEY_") || strings.HasPrefix(name, "GIT_CONFIG_VALUE_")
+}
+
+// gitLeast is the oldest git the worktrees are made with: 2.20 makes a
+// worktree again at the path of one registered and missing (`worktree add
+// -f`) without registering the path twice, and 2.29 fetches without
+// writing FETCH_HEAD.
+var gitLeast = [2]int{2, 29}
 
 var gitVersionForm = regexp.MustCompile(`^git version (\d+)\.(\d+)`)
 

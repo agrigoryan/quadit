@@ -5,13 +5,14 @@
 package runner
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -19,18 +20,27 @@ import (
 
 // worktreePlace is where a run of the folder works in worktree mode: the
 // task's worktree, the same subfolder in it as the folder is of its
-// repository, locked by the worktree's own key. Nothing is made yet.
+// repository, locked by the worktree's own key. A task's worktree is found
+// by its id first: its project's key may have changed since it was made,
+// and its work is where it was. Nothing is made yet.
 func (r *run) worktreePlace(folder LocalFolder) (LocalFolder, ending, bool) {
 	c := r.c
 	if folder.Repo == "" {
 		return LocalFolder{}, failed(ReasonStartFailed, fmt.Sprintf("The folder %s on %s was added for worktrees by a Quadit that did not say its repository: quadit runner add %s FOLDER on %s adds it again.",
 			folder.Label, r.setup.Name, c.Task.ProjectKey, r.setup.Name), "the folder "+folder.Label+" says no repository: add it again"), false
 	}
+	if c.Task.ID == "" {
+		return LocalFolder{}, failed(ReasonStartFailed, fmt.Sprintf("The server did not say the id of %s, which a worktree is kept by, so no worktree was made and it did not start on %s.", c.Task.Key, r.setup.Name),
+			"the claim says no task id: no worktree is made without it"), false
+	}
 	if !projectKeyForm.MatchString(c.Task.ProjectKey) || !taskKeyForm.MatchString(c.Task.Key) {
 		return LocalFolder{}, failed(ReasonStartFailed, fmt.Sprintf("The task's key %q is not of a form Quadit names a worktree by, so it did not start on %s.", c.Task.Key, r.setup.Name),
 			"the task's key is not of a form a worktree is named by"), false
 	}
 	path := worktreePath(r.s.cfg.Dir, c.Task.ProjectKey, c.Task.Key)
+	if rec, ok := recordOfTask(r.s.cfg.Dir, r.setup.MachineID, c.Task.ID); ok {
+		path = rec.Path
+	}
 	r.wtPath = path
 	start := path
 	if folder.Sub != "" {
@@ -40,48 +50,93 @@ func (r *run) worktreePlace(folder LocalFolder) (LocalFolder, ending, bool) {
 		Mode: ModeWorktree, Base: folder.Base, Repo: folder.Repo, Sub: folder.Sub}, ending{}, true
 }
 
+// recordOfTask is the record of the worktree this computer (machine)
+// holds for the task of id.
+func recordOfTask(dir, machine, task string) (worktreeRecord, bool) {
+	for _, w := range worktreeRecords(dir) {
+		if w.Machine == machine && w.Task == task {
+			return w, true
+		}
+	}
+	return worktreeRecord{}, false
+}
+
+// insideWorktree says whether the folder the program starts in resolves
+// inside the run's worktree: a subfolder made a symlink leads elsewhere.
+func (r *run) insideWorktree() bool {
+	start, err := filepath.EvalSymlinks(r.folder.Path)
+	if err != nil {
+		return false
+	}
+	st, err := os.Stat(start)
+	return err == nil && st.IsDir() && withinRoot(realPath(r.wtPath), start)
+}
+
 // prepareWorktree finds the task's worktree, or makes it, then sets it up
-// when its setup has not run to its end yet; the worktree's lock held. A
-// worktree that cannot be made or found fails the run: there is no
-// other folder to work in (W5).
+// when its setup has not run to its end yet; the worktree's lock held,
+// all of it in one context that ends on a stop, the claim lost, its lease
+// or its time to start over (prepCtx). A worktree that cannot be made or
+// found fails the run: there is no other folder to work in (W5).
 func (r *run) prepareWorktree(ctx context.Context) (ending, bool) {
 	s, c := r.s, r.c
+	prep, cancel := r.prepCtx(ctx)
+	defer cancel()
 	fail := func(err error) (ending, bool) {
-		words := r.masked(gitWords(err))
-		return failed(ReasonStartFailed, fmt.Sprintf("Quadit could not make or find the worktree of %s on %s: %s", c.Task.Key, r.setup.Name, words), "its worktree: "+words), false
-	}
-	if err := s.gitReady(ctx); err != nil {
-		return fail(err)
-	}
-	repoLock, end, ok := r.holdRepo(ctx)
-	if !ok {
-		return end, false
-	}
-	rec, made, err := r.findOrMake(ctx)
-	repoLock.Close()
-	if err != nil {
 		if end, ok := r.endedYet(ctx); !ok {
 			return end, false
 		}
+		words := r.masked(gitWords(err))
+		return failed(ReasonStartFailed, fmt.Sprintf("Quadit could not make or find the worktree of %s on %s: %s", c.Task.Key, r.setup.Name, words), "its worktree: "+words), false
+	}
+	if err := s.gitReady(prep); err != nil {
+		return fail(err)
+	}
+	repoLock, end, ok := r.holdRepo(ctx, prep)
+	if !ok {
+		return end, false
+	}
+	rec, made, err := r.findOrMake(prep)
+	repoLock.Close()
+	if err != nil {
 		return fail(err)
 	}
 	r.mu.Lock()
 	r.wt = &rec
 	r.mu.Unlock()
-	if made {
-		if err := os.Remove(setupOf(rec.Path)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fail(err)
-		}
-	}
-	if readSetupState(rec.Path).State == setupDone {
+	if !made && readSetupState(rec.Path).State == setupDone {
 		return ending{}, true
 	}
-	return r.setUp(ctx, rec)
+	return r.setUp(ctx, prep, rec)
+}
+
+// prepCtx is the context of a worktree's preparation: it ends on a stop,
+// the claim lost, the lease or the time to start over (looked at each
+// second), or ctx ending. The run's end is read of ctx after (endedYet).
+func (r *run) prepCtx(ctx context.Context) (context.Context, context.CancelFunc) {
+	prep, cancel := context.WithCancel(ctx)
+	go func() {
+		tick := time.NewTicker(time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-r.stopAsked:
+			case <-r.lost:
+			case <-prep.Done():
+			case <-tick.C:
+				if end, flight := r.leaseNow(); end == endedItself || flight != nil {
+					continue
+				}
+			}
+			cancel()
+			return
+		}
+	}()
+	return prep, cancel
 }
 
 // holdRepo takes the lock of the folder's repository, waiting while
-// another run or the sweep holds it.
-func (r *run) holdRepo(ctx context.Context) (*os.File, ending, bool) {
+// another run or the sweep holds it, until prep ends.
+func (r *run) holdRepo(ctx, prep context.Context) (*os.File, ending, bool) {
 	key := repoLockKey(r.main.Repo)
 	for {
 		lock, err := folderLock(r.s.cfg.Dir, key)
@@ -94,39 +149,91 @@ func (r *run) holdRepo(ctx context.Context) (*os.File, ending, bool) {
 		if !errors.Is(err, errLocked) {
 			return nil, failed(ReasonStartFailed, "Quadit could not take the repository of "+r.main.Label+" on "+r.setup.Name+".", "the repository's lock: "+err.Error()), false
 		}
-		if end, ok := r.pauseWithin(ctx, r.s.times.folderPoll); !ok {
-			return nil, end, false
+		select {
+		case <-time.After(r.s.times.folderPoll):
+		case <-prep.Done():
+			if end, ok := r.endedYet(ctx); !ok {
+				return nil, end, false
+			}
+			return nil, failed(ReasonInterrupted, "Quadit stopped on "+r.setup.Name+" before this run started.", "Quadit stopped before this run started"), false
 		}
 	}
 }
 
+// notAsMade is a worktree git does not have as Quadit made it, in words: it
+// is left as it is.
+func notAsMade(label string, err error) error {
+	if _, ok := errors.AsType[offBranch](err); ok {
+		return fmt.Errorf("%s is not as Quadit made it: %w. Quadit leaves it as it is; put it back, or remove it with git", label, err)
+	}
+	return err
+}
+
 // findOrMake finds the task's worktree, or makes it: from its branch when
 // the branch is there (nothing of it is lost), else as a new branch from
-// the base. It says whether it made it. The repository's lock is held.
+// the base. Only the repository's own worktree of its branch at its path
+// is used (registration); one git still has there with its folder gone is
+// made again at that path (worktree add -f), and git forgets nothing
+// else. The record says the worktree is being made until it is: one an
+// earlier start left half made is removed first (it holds nothing yet; its
+// branch stays). It says whether it made it. The repository's lock is
+// held.
 func (r *run) findOrMake(ctx context.Context) (worktreeRecord, bool, error) {
 	s, c := r.s, r.c
 	path, repo := r.wtPath, r.main.Repo
-	g := gitCall{dir: repo, env: s.env, hooksOff: true}
+	label := homeLabel(s.home, path)
+	g := gitCall{dir: repo, env: s.env, hooks: s.hooks}
 	rec, err := readWorktree(path)
 	have := err == nil
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err != nil && !isGone(err) {
 		return rec, false, fmt.Errorf("its record cannot be read (%w): quadit runner worktree remove %s --discard removes it", err, c.Task.Key)
 	}
 	if have && (rec.Machine != r.setup.MachineID || realPath(rec.Repo) != realPath(repo)) {
 		return rec, false, fmt.Errorf("%s was made from another repository or on another computer: quadit runner worktree remove %s --discard removes it", rec.Label, c.Task.Key)
 	}
 	_, statErr := os.Lstat(path)
-	if statErr == nil {
-		if !isWorktreeOf(ctx, s.env, path, repo) {
-			return rec, false, fmt.Errorf("%s is there and is no worktree of the repository of %s: Quadit leaves it as it is", homeLabel(s.home, path), r.main.Label)
+	if statErr != nil && !isGone(statErr) {
+		return rec, false, fmt.Errorf("%s cannot be looked at (%w): Quadit leaves it as it is", label, statErr)
+	}
+	there := statErr == nil
+	if have && rec.Making {
+		if err := unmake(ctx, g, rec, there); err != nil {
+			return rec, false, err
+		}
+		r.transcript.notice("Removed a worktree an earlier start left half made, to make it again")
+		there = false
+	}
+	if there {
+		branch := rec.Branch
+		if !have {
+			// Its record lost: the worktree is found again as it is, on the
+			// branch git has it on.
+			all, err := listWorktrees(ctx, g)
+			if err != nil {
+				return rec, false, err
+			}
+			for _, w := range all {
+				if samePath(w.path, path) {
+					branch = cmp.Or(w.branch, "\x00")
+				}
+			}
+			switch branch {
+			case "":
+				return rec, false, fmt.Errorf("%s is there and is no worktree of the repository of %s: Quadit leaves it as it is", label, r.main.Label)
+			case "\x00":
+				return rec, false, fmt.Errorf("%s is on no branch: Quadit leaves it as it is", label)
+			}
+			if !strings.HasPrefix(branch, "quadit/") || !validBase(branch) {
+				return rec, false, fmt.Errorf("%s is on the branch %s, which is not one of Quadit's: Quadit leaves it as it is", label, branch)
+			}
+		}
+		if err := registration(ctx, g, path, branch); errors.Is(err, errNotRegistered) || err == nil && !isWorktreeOf(ctx, s.env, path, repo) {
+			return rec, false, fmt.Errorf("%s is there and is no worktree of the repository of %s: Quadit leaves it as it is", label, r.main.Label)
+		} else if err != nil {
+			return rec, false, notAsMade(label, err)
 		}
 		if have {
 			return rec, false, nil
-		}
-		// Its record lost: the worktree is found again as it is.
-		branch, err := gitCall{dir: path, env: s.env}.line(ctx, "symbolic-ref", "-q", "--short", "HEAD")
-		if err != nil {
-			return rec, false, fmt.Errorf("%s is on no branch", homeLabel(s.home, path))
 		}
 		b, err := findBase(ctx, g, r.main.Base)
 		if err != nil {
@@ -142,11 +249,6 @@ func (r *run) findOrMake(ctx context.Context) (worktreeRecord, bool, error) {
 		r.transcript.notice(fmt.Sprintf("Found its worktree again on %s", branch))
 		return rec, false, nil
 	}
-	if !errors.Is(statErr, fs.ErrNotExist) {
-		return rec, false, statErr
-	}
-	// No worktree there: one deleted by hand is let go of first.
-	letGoOfGone(ctx, g, path)
 	branch := branchFor(c.Task.Key, c.Task.Title)
 	switch {
 	case have:
@@ -154,32 +256,60 @@ func (r *run) findOrMake(ctx context.Context) (worktreeRecord, bool, error) {
 	case ourBranch(c.Task.Key, c.Place.Branch):
 		branch = c.Place.Branch
 	}
+	err = registration(ctx, g, path, branch)
+	registered := err == nil
+	if err != nil && !errors.Is(err, errNotRegistered) {
+		return rec, false, notAsMade(label, err)
+	}
 	fromBranch := branchThere(ctx, g, branch)
+	if registered && !fromBranch {
+		return rec, false, fmt.Errorf("git still has the worktree %s on its branch %s, which is gone: Quadit leaves it as it is; git worktree remove %s lets go of it", label, branch, path)
+	}
 	var b base
 	if !fromBranch || !have {
-		if hasOrigin(ctx, g) {
-			if err := fetchOrigin(ctx, g); err != nil {
-				if ctx.Err() != nil {
-					return rec, false, err
-				}
-				r.transcript.notice("Could not fetch origin, so the base is as it was last fetched: " + r.masked(gitWords(err)))
-			} else {
-				s.fetched(repo)
-			}
-		}
-		if b, err = findBase(ctx, g, r.main.Base); err != nil {
+		if b, err = r.freshBase(ctx, g); err != nil {
 			return rec, false, err
 		}
 	}
+	switch {
+	case have && fromBranch:
+	case have:
+		rec.Base, rec.BaseRef, rec.BaseCommit = b.name, b.ref, b.commit
+	case fromBranch:
+		if mb, err := g.line(ctx, "merge-base", b.commit, "refs/heads/"+branch); err == nil {
+			b.commit = mb
+		}
+		rec = r.newWorktreeRecord(branch, b)
+	default:
+		rec = r.newWorktreeRecord(branch, b)
+	}
+	// Written down before the checkout: a start that ends during it leaves
+	// a record that says so. The setup of an earlier worktree here holds
+	// no more.
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return rec, false, err
 	}
-	if fromBranch {
+	if err := os.Remove(setupOf(path)); err != nil && !isGone(err) {
+		return rec, false, err
+	}
+	rec.Making = true
+	if err := writeJSONFile(recordOf(path), rec); err != nil {
+		return rec, false, err
+	}
+	switch {
+	case registered:
+		_, _ = g.run(ctx, "worktree", "unlock", path) // git makes a locked one again only with -f -f
+		_, err = g.run(ctx, "worktree", "add", "--lock", "-f", path, branch)
+	case fromBranch:
 		_, err = g.run(ctx, "worktree", "add", "--lock", path, branch)
-	} else {
+	default:
 		_, err = g.run(ctx, "worktree", "add", "--lock", "-b", branch, path, b.commit)
 	}
 	if err != nil {
+		return rec, false, err
+	}
+	rec.Making = false
+	if err := writeJSONFile(recordOf(path), rec); err != nil {
 		return rec, false, err
 	}
 	from := baseWords(b)
@@ -187,22 +317,54 @@ func (r *run) findOrMake(ctx context.Context) (worktreeRecord, bool, error) {
 	case have && fromBranch:
 		r.transcript.notice(fmt.Sprintf("Its worktree was gone: made it again on %s, which keeps its commits", branch))
 	case have:
-		rec.BaseCommit = b.commit
 		r.transcript.notice(fmt.Sprintf("Its worktree and its branch were gone: made them again, %s from %s at %s", branch, from, shortCommit(b.commit)))
 	case fromBranch:
-		if mb, err := g.line(ctx, "merge-base", b.commit, "refs/heads/"+branch); err == nil {
-			b.commit = mb
-		}
-		rec = r.newWorktreeRecord(branch, b)
 		r.transcript.notice(fmt.Sprintf("Made a worktree on %s, a branch of this task from before", branch))
 	default:
-		rec = r.newWorktreeRecord(branch, b)
 		r.transcript.notice(fmt.Sprintf("Made a worktree on %s from %s at %s", branch, from, shortCommit(b.commit)))
 	}
-	if err := writeJSONFile(recordOf(path), rec); err != nil {
-		return rec, true, err
-	}
 	return rec, true, nil
+}
+
+// unmake removes the worktree an earlier start left half made (its record
+// says making): only the repository's own worktree of its branch at its
+// path; its branch stays.
+func unmake(ctx context.Context, g gitCall, rec worktreeRecord, there bool) error {
+	err := registration(ctx, g, rec.Path, rec.Branch)
+	switch {
+	case errors.Is(err, errNotRegistered) && !there:
+		return nil
+	case errors.Is(err, errNotRegistered):
+		return fmt.Errorf("%s was being made by an earlier start, and git has no worktree there: Quadit leaves it as it is", rec.Label)
+	case err != nil:
+		return notAsMade(rec.Label, err)
+	}
+	_, _ = g.run(ctx, "worktree", "unlock", rec.Path)
+	_, err = g.run(ctx, "worktree", "remove", "--force", rec.Path)
+	return err
+}
+
+// freshBase is the base (W4), with a remote fetched first: only the base
+// branch, into its remote-tracking branch (fetchBase). A fetch that fails
+// is a notice, and the base as last fetched is used.
+func (r *run) freshBase(ctx context.Context, g gitCall) (base, error) {
+	if hasOrigin(ctx, g) {
+		name := r.main.Base
+		if b, err := findBase(ctx, g, ""); name == "" && err == nil {
+			name = b.name
+		}
+		if name != "" {
+			if err := fetchBase(ctx, g, name); err != nil {
+				if ctx.Err() != nil {
+					return base{}, err
+				}
+				r.transcript.notice(fmt.Sprintf("Could not fetch %s of origin, so the base is as it was last fetched: %s", name, r.masked(gitWords(err))))
+			} else {
+				r.s.fetched(r.main.Repo, name)
+			}
+		}
+	}
+	return findBase(ctx, g, r.main.Base)
 }
 
 // baseWords say where a base is read from: origin/main, or main.
@@ -225,48 +387,95 @@ func (r *run) newWorktreeRecord(branch string, b base) worktreeRecord {
 // stopping: not a failure of the setup's own.
 var errSetupCut = errors.New("the setup was cut short")
 
-// setUp copies what .worktreeinclude names, then runs .quadit/setup when
-// the base has it, to its end (W6). Done or failed is written down
-// beside the worktree's record; a setup that failed is run again by the
-// next run.
-func (r *run) setUp(ctx context.Context, rec worktreeRecord) (ending, bool) {
-	s := r.s
-	inc, err := copyIncluded(ctx, gitCall{dir: rec.Repo, env: s.env}, rec.Repo, rec.Path)
+// setupProgram is the worktree's own .quadit/setup ("": none): a regular
+// file, through no symlink; executable on macOS and Linux.
+func setupProgram(path string) (string, error) {
+	dir := filepath.Join(path, ".quadit")
+	st, err := os.Lstat(dir)
 	switch {
-	case err != nil && ctx.Err() == nil:
+	case isGone(err):
+		return "", nil
+	case err != nil:
+		return "", err
+	case !st.IsDir():
+		return "", errors.New(".quadit is not a folder (a symlink is not followed)")
+	}
+	file := filepath.Join(dir, "setup")
+	st, err = os.Lstat(file)
+	switch {
+	case isGone(err):
+		return "", nil
+	case err != nil:
+		return "", err
+	case !st.Mode().IsRegular():
+		return "", errors.New(".quadit/setup is not a regular file (a symlink is not run)")
+	case runtime.GOOS != "windows" && st.Mode().Perm()&0o111 == 0:
+		return "", errors.New(".quadit/setup is not executable (chmod +x .quadit/setup)")
+	}
+	return file, nil
+}
+
+// setUp copies what .worktreeinclude names, then runs the worktree's own
+// .quadit/setup when it has one, to its end (W6). Done or failed is
+// written down beside the worktree's record; a setup that failed is run
+// again by the next run.
+func (r *run) setUp(ctx, prep context.Context, rec worktreeRecord) (ending, bool) {
+	s := r.s
+	inc, err := copyIncluded(prep, s.env, rec.Repo, rec.Path, maxIncludeFiles)
+	switch {
+	case err != nil && prep.Err() == nil:
 		r.transcript.notice("Could not copy what .worktreeinclude names: " + r.masked(oneLine(err.Error(), 200)))
 	case inc.copied > 0 || len(inc.leftOut) > 0:
-		words := fmt.Sprintf("Copied %s of .worktreeinclude from the main checkout", plural(inc.copied, "file", "files"))
+		words := fmt.Sprintf("Copied %s (%s) of .worktreeinclude from the main checkout", plural(inc.copied, "file", "files"), SizeWords(inc.bytes))
 		if len(inc.leftOut) > 0 {
 			words += "; left out: " + strings.Join(inc.leftOut, ", ")
 		}
 		r.transcript.notice(r.masked(words))
 	}
-	if !(gitCall{dir: rec.Path, env: s.env}).ok(ctx, "cat-file", "-e", rec.BaseCommit+":.quadit/setup") {
-		if err := writeJSONFile(setupOf(rec.Path), setupState{State: setupDone, At: s.clock.Now().UTC().Format(time.RFC3339)}); err != nil {
+	if prep.Err() != nil {
+		if end, ok := r.endedYet(ctx); !ok {
+			return end, false
+		}
+	}
+	writeState := func(st setupState) (ending, bool) {
+		st.At = s.clock.Now().UTC().Format(time.RFC3339)
+		if err := writeJSONFile(setupOf(rec.Path), st); err != nil {
 			return failed(ReasonStartFailed, "Quadit could not write down the worktree's setup on "+r.setup.Name+": "+err.Error(), err.Error()), false
 		}
 		return ending{}, true
 	}
+	setup, err := setupProgram(rec.Path)
+	if err != nil {
+		words := r.masked(oneLine(err.Error(), 200))
+		if end, ok := writeState(setupState{State: setupFailed}); !ok {
+			return end, false
+		}
+		return failed(ReasonStartFailed, fmt.Sprintf("The worktree's .quadit/setup cannot be run on %s (%s), so the agent did not start; the next run tries it again.", r.setup.Name, words),
+			".quadit/setup cannot be run: "+words), false
+	}
+	if setup == "" {
+		return writeState(setupState{State: setupDone})
+	}
+	r.transcript.notice("Running .quadit/setup")
 	began := time.Now()
-	lines, err := r.runSetup(ctx, rec)
+	lines, err := r.runSetup(prep, rec, setup)
 	took := time.Since(began)
 	if errors.Is(err, errSetupCut) {
 		if end, ok := r.endedYet(ctx); !ok {
 			return end, false
 		}
 	}
-	state := setupState{State: setupDone, At: s.clock.Now().UTC().Format(time.RFC3339), Seconds: int(took.Seconds())}
+	state := setupState{State: setupDone, Seconds: int(took.Seconds())}
 	if err != nil {
 		state.State = setupFailed
 	}
-	if werr := writeJSONFile(setupOf(rec.Path), state); werr != nil && err == nil {
-		return failed(ReasonStartFailed, "Quadit could not write down the worktree's setup on "+r.setup.Name+": "+werr.Error(), werr.Error()), false
+	if end, ok := writeState(state); !ok && err == nil {
+		return end, false
 	}
 	if err != nil {
 		words := r.masked(err.Error())
 		final := fmt.Sprintf("The worktree's .quadit/setup failed on %s (%s), so the agent did not start; the next run tries it again.", r.setup.Name, words)
-		if lines = r.masked(lines); lines != "" {
+		if lines != "" {
 			final += " Its last lines:\n" + lines
 		}
 		r.transcript.notice(".quadit/setup failed: " + words)
@@ -287,52 +496,89 @@ const (
 	setupLinesMost = 2000
 )
 
-// runSetup runs the worktree's .quadit/setup in it, in a group of its
-// own, with the run's environment and the worktree's four variables, at
-// most setupWithin; it gives the last lines it printed.
-func (r *run) runSetup(ctx context.Context, rec worktreeRecord) (string, error) {
+// runSetup runs the worktree's .quadit/setup in it, as the agent is
+// started (startHeld): held until its group is written down in the run's
+// record, so a runner that ends meanwhile leaves it for recovery to stop;
+// with the worktree's lock, which it and all it starts inherit, so no run
+// enters the worktree while any of them lives. Its environment is the
+// run's with the worktree's four variables; it runs at most setupWithin,
+// until prep ends; what it started and left running is stopped with it.
+// It gives its last lines, masked.
+func (r *run) runSetup(prep context.Context, rec worktreeRecord, setup string) (string, error) {
 	s := r.s
-	// Its stop is the ladder's below, its whole group's: not the context's.
-	cmd := exec.CommandContext(context.WithoutCancel(ctx), filepath.Join(rec.Path, ".quadit", "setup"))
+	id, err := FolderIdentity(rec.Path)
+	if err != nil {
+		return "", fmt.Errorf("its worktree cannot be looked at: %w", err)
+	}
+	cmd := exec.CommandContext(context.WithoutCancel(prep), setup) // stopped by its group, never by a context
 	cmd.Dir = rec.Path
-	cmd.Env = append(r.programEnv(), "QUADIT_TASK="+rec.Key, "QUADIT_SLOT="+strconv.Itoa(rec.Slot), "QUADIT_WORKTREE="+rec.Path, "QUADIT_MAIN_CHECKOUT="+rec.Repo)
+	cmd.Env = append(r.programEnv(), "QUADIT_TASK="+r.c.Task.Key, "QUADIT_SLOT="+strconv.Itoa(rec.Slot), "QUADIT_WORKTREE="+rec.Path, "QUADIT_MAIN_CHECKOUT="+rec.Repo)
 	out := &tailBuffer{most: 16 << 10}
 	cmd.Stdout, cmd.Stderr = out, out
 	cmd.WaitDelay = 2 * time.Second // what it left holding its output does not hold the run
-	group, err := startGroup(cmd)
+	group, err := startHeld(cmd, r.lock, id)
 	if err != nil {
-		return "", fmt.Errorf("it could not be started: %w", err)
+		return "", fmt.Errorf("it could not be started%s: %w", setupStartWords, err)
 	}
 	defer group.release()
-	ended := make(chan struct{})
-	var waitErr error
-	go func() {
-		waitErr = cmd.Wait()
-		close(ended)
-	}()
+	abandon := func() {
+		group.release()
+		group.signal(sigKill)
+		_ = cmd.Wait()
+	}
+	if err := r.saveRecord(func(rr *runRecord) { rr.PID, rr.Started = group.id(), group.started() }); err != nil {
+		abandon()
+		return "", fmt.Errorf("it could not be written down: %w", err)
+	}
+	if prep.Err() != nil {
+		abandon()
+		return "", errSetupCut
+	}
+	if err := group.run(); err != nil {
+		abandon()
+		return "", fmt.Errorf("it could not be let go: %w", err)
+	}
+	if group.launchSaid(launchWithin, r.forceAsked) == launchFolderMoved {
+		_ = cmd.Wait()
+		return "", errors.New("its worktree was moved or replaced as it started")
+	}
+	exited := group.leaderEnded()
 	timer := time.NewTimer(s.times.setupWithin)
 	defer timer.Stop()
 	var why error
 	select {
-	case <-ended:
+	case <-exited:
 	case <-timer.C:
 		why = fmt.Errorf("it took longer than %s", s.times.setupWithin)
-	case <-r.stopAsked:
-		why = errSetupCut
-	case <-r.lost:
-		why = errSetupCut
-	case <-ctx.Done():
+	case <-prep.Done():
 		why = errSetupCut
 	}
-	if why != nil {
-		s.times.ladders.ladder(group, s.times.ladders.infra, ended)
-		<-ended
-		return lastLines(out.String()), why
+	if (chanOpen(exited) || group.alive()) && !s.times.ladders.ladder(group, s.times.ladders.infra, exited) {
+		// Something of it may still run: the worktree stays closed.
+		r.stuck, r.stuckPID, r.stuckStart = true, group.id(), group.started()
+		s.say(r.c.Task.Key, "run %s: something .quadit/setup started may still run in %s; it stays closed until it ended, or quadit runner clear %s", r.c.Run.ID, rec.Label, r.c.Run.ID)
+		go func() { _ = cmd.Wait() }()
+		return r.setupLines(out), errors.New("what it started could not be stopped")
 	}
-	if waitErr != nil {
-		return lastLines(out.String()), waitErr
+	_ = cmd.Wait()
+	switch {
+	case why != nil:
+		return r.setupLines(out), why
+	case cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 0:
+		return r.setupLines(out), fmt.Errorf("it ended with %s", cmd.ProcessState)
 	}
 	return "", nil
+}
+
+// setupLines are the last lines a setup printed: masked first, then cut,
+// so no secret is cut in two; a first line cut by the tail kept is
+// dropped.
+func (r *run) setupLines(out *tailBuffer) string {
+	text, cut := out.tail()
+	if cut {
+		_, text, _ = strings.Cut(text, "\n")
+	}
+	return lastLines(r.masked(text))
 }
 
 // lastLines are the last lines of text, bounded.
@@ -370,7 +616,7 @@ func (r *run) tree(ctx context.Context) *Tree {
 	if wt == nil {
 		return nil
 	}
-	t, err := readTree(ctx, gitCall{dir: wt.Path, env: r.s.env}, "HEAD", wt.BaseRef, true)
+	t, err := readTree(ctx, gitCall{dir: wt.Path, env: r.s.env}, wt.Branch, wt.BaseRef, true)
 	if err != nil {
 		r.log.Line("end", "its worktree could not be read: "+err.Error())
 		return nil
