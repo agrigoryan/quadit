@@ -403,14 +403,14 @@ func FolderRemoved(ctx context.Context, tx store.Tx, workspaceID, runnerID, proj
 func FolderReplaced(ctx context.Context, tx store.Tx, workspaceID, runnerID, projectID string, now time.Time) error {
 	c := engineCx(ctx, tx, workspaceID, "run.expire", now)
 	var waiting []core.RunHead
-	if err := c.tx.List(c.ctx, &waiting, store.Where(store.Eq("project_id", projectID), store.Eq("state", core.RunRequested), store.NotNull("continues_run"))); err != nil {
+	if err := tx.List(ctx, &waiting, store.Where(store.Eq("project_id", projectID), store.Eq("state", core.RunRequested), store.NotNull("continues_run"))); err != nil {
 		return err
 	}
 	var convIDs []string
 	for _, run := range waiting {
 		convIDs = append(convIDs, run.ConversationID)
 	}
-	convs, err := store.ListIn[core.Conversation](c.ctx, c.tx, "id", convIDs, store.Eq("runner_id", runnerID))
+	convs, err := store.ListIn[core.Conversation](ctx, tx, "id", convIDs, store.Eq("runner_id", runnerID))
 	if err != nil {
 		return err
 	}

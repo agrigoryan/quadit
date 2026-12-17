@@ -426,6 +426,9 @@ func (tr RunTree) check(field string) *Error {
 	return nil
 }
 
+// fits says whether the tree is right in itself (check).
+func (tr RunTree) fits() bool { return tr.check("tree") == nil }
+
 // treeCountMost is the most a worktree's count may be, as its columns
 // hold.
 const treeCountMost = 1<<31 - 1
@@ -458,7 +461,7 @@ func (c *cx) endTree(run core.Run, tree *RunTree) error {
 	if !reaches {
 		return c.retireAll(mine, t, true)
 	}
-	if tree == nil || tree.check("tree") != nil {
+	if tree == nil || !tree.fits() {
 		return nil
 	}
 	i := slices.IndexFunc(mine, func(w core.Worktree) bool { return w.Branch == run.Place.Branch })

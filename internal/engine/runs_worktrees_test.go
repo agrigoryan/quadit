@@ -575,7 +575,7 @@ func TestABranchIsNamedAsGitTakesIt(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"", "-x", "a b", "a..b", "a@{1}", "@", "HEAD", "a:b", "a\\b", "a~1", "a^", "a?", "a*", "a[", "x.lock", "a/x.lock/b",
-		".x", "a/.x", "a/", "/a", "a//b", "a.", "a\tb", "a\x7fb", "a‮b", "a b", strings.Repeat("é", 101)} {
+		".x", "a/.x", "a/", "/a", "a//b", "a.", "a\tb", "a\x7fb", "a\u202eb", "a\u00a0b", strings.Repeat("é", 101)} {
 		if err := engine.CheckBranch("base", name); err == nil {
 			t.Errorf("%q taken", name)
 		}
