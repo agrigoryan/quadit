@@ -386,8 +386,8 @@ describe("a chat's page", () => {
         },
       ],
     });
-    const draw = (owner: string, merge: string) => {
-      load({ chats: [chat(1)], runs: [run] });
+    const draw = (owner: string, merge: string, runs: Run[] = [run]) => {
+      load({ chats: [chat(1)], runs });
       return vi.spyOn(api, "get").mockImplementation(async (path: string) => {
         if (path.endsWith("/runners")) return computer(owner, merge);
         if (path.includes("/events?")) return { events: [], more: false };
@@ -396,22 +396,45 @@ describe("a chat's page", () => {
         throw new Error(`unexpected ${path}`);
       });
     };
-    const drawn = (owner: string, merge: string) => {
-      const get = draw(owner, merge);
+    const drawn = (owner: string, merge: string, runs?: Run[]) => {
+      const get = draw(owner, merge, runs);
       at("/acme/chat/SVA-1", <ChatPage />, "/acme/chat/:key");
       return get;
     };
     drawn("u1", "ask");
-    expect(await screen.findByText("Merges after you approve, then pushes")).toBeTruthy();
+    // The folder's settings as they are now, not what a run was told when it began.
+    expect(
+      await screen.findByText(
+        "Its folder now: merges after you approve, then pushes to origin if only the tasks' work would go",
+      ),
+    ).toBeTruthy();
     vi.restoreAllMocks();
     drawn("u1", "auto");
-    expect(await screen.findByText("Merges by itself, then pushes")).toBeTruthy();
+    expect(
+      await screen.findByText(
+        "Its folder now: merges by itself, then pushes to origin if only the tasks' work would go",
+      ),
+    ).toBeTruthy();
+    vi.restoreAllMocks();
+    // The run shown is a later one, in place: nothing of the older run's folder in the main checkout.
+    const later = {
+      ...run,
+      id: "r2",
+      runner_id: "m2",
+      requested_at: 3,
+      ended_at: 4,
+      place: { mode: "in_place" },
+    } as Run;
+    const shown = drawn("u1", "auto", [run, later]);
+    await waitFor(() => expect(shown).toHaveBeenCalledWith(expect.stringMatching(/\/events\?/), expect.anything()));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText(/Its folder now/)).toBeNull();
     vi.restoreAllMocks();
     // Another's computer: nothing said.
     const get = drawn("u9", "auto");
     await waitFor(() => expect(get).toHaveBeenCalledWith(expect.stringMatching(/\/runners$/), expect.anything()));
     await new Promise((r) => setTimeout(r, 20));
-    expect(screen.queryByText(/Merges/)).toBeNull();
+    expect(screen.queryByText(/Its folder now/)).toBeNull();
   });
 
   it("renames it with Enter, and Escape leaves the title as it was", async () => {

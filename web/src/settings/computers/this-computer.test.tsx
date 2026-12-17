@@ -595,9 +595,7 @@ describe("Agents on this computer", () => {
     const { asked } = show(here("serving"), { folders: [worktreeFolder()] });
     const it = await card();
     expect(await it.findByText("Merging: merges by itself")).toBeTruthy();
-    expect(
-      it.getByText("Pushing: after it merges, pushes to origin if only the tasks' work would go"),
-    ).toBeTruthy();
+    expect(it.getByText("Pushing: after it merges, pushes to origin if only the tasks' work would go")).toBeTruthy();
     expect(it.getByText("quadit runner add SVA '~/game' --merge ask")).toBeTruthy();
     // No page confirm: the app asks its own question before it changes anything.
     fireEvent.click(it.getByRole("button", { name: "Ask first in SVA's folder" }));
