@@ -302,15 +302,21 @@ func TestASlowReaderIsDroppedWithoutSlowingTheComputer(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer conn.Close()
-		// A small window, so that the kernel does not take for the reader
-		// what it never reads.
-		if err := conn.(*net.TCPConn).SetReadBuffer(4 << 10); err != nil {
+		// A bounded window, so that the kernels hold a few MiB at most of
+		// what the reader never reads (the server's send buffer grows to
+		// 4 MiB on Linux): far less than is written below. Not smaller than
+		// a loopback segment (64 KiB on Linux): a window under one makes
+		// the sender wait on probes that back off for minutes, and what
+		// the server sent before it dropped the reader would not come in
+		// time.
+		if err := conn.(*net.TCPConn).SetReadBuffer(256 << 10); err != nil {
 			t.Fatal(err)
 		}
 		fmt.Fprintf(conn, "GET %s/runs/%s/items/stream HTTP/1.1\r\nHost: %s\r\nAuthorization: Bearer %s\r\n\r\n", w, run.id(), u.Host, token)
 		time.Sleep(200 * time.Millisecond)
 
-		// Far more than the connection's buffers hold, a write at a time.
+		// 36 MiB, far more than the connection's buffers hold, a write at
+		// a time.
 		var slowest time.Duration
 		for n := range int64(6) {
 			start := time.Now()
