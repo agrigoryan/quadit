@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -55,5 +57,36 @@ func TestAFixtureThatStillSaysWhoseItWasIsRefused(t *testing.T) {
 	}
 	if bad := Unfit(`{"session":"11111111-1111-1111-1111-111111111111","folder":"{folder}"}`); bad != "" {
 		t.Errorf("a scrubbed line refused: %s", bad)
+	}
+}
+
+// With the recording's times, the header keeps each kept line's: a line
+// left out (a hook's) takes its time along. A stream_event's message id
+// and a task's id are ids as any other.
+func TestAFixtureKeepsItsLinesTimes(t *testing.T) {
+	dir := t.TempDir()
+	times := filepath.Join(dir, "times.tsv")
+	if err := os.WriteFile(times, []byte("ms\ttype\n5\tsystem\n9\tsystem\n12\tstream_event\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	in, err := os.CreateTemp(dir, "in")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = in.WriteString(`{"type":"system","subtype":"init","session_id":"01a27d9b-95d0-7363-9089-b2170aa722a4"}` + "\n" +
+		`{"type":"system","subtype":"hook_started"}` + "\n" +
+		`{"type":"stream_event","api_message_id":"msg_01AbCdEfGhIjKlMn","event":{"type":"message_start"}}` + "\n")
+	_, _ = in.Seek(0, 0)
+	stdin := os.Stdin
+	os.Stdin = in
+	defer func() { os.Stdin = stdin }()
+	out := filepath.Join(dir, "fixture.jsonl")
+	if err := run("/work/game", "Claude Code 2.1.348 on 2026-12-16", 0, "", times, out); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(out)
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != 3 || !strings.Contains(lines[0], `"ms":[5,12]`) || !strings.Contains(lines[2], `"api_message_id":"msg_0000000000000001"`) {
+		t.Fatalf("the fixture:\n%s", raw)
 	}
 }

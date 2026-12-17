@@ -6,7 +6,7 @@
 // the same shape.
 //
 //	go run ./scripts/scrubrecording -folder DIR -from "Codex 0.177.1 on 2026-12-16" \
-//	    -exit 1 [-stderr FILE] -out internal/runner/testdata/programs/codex-recorded-stop.jsonl < stop.stdout.jsonl
+//	    -exit 1 [-stderr FILE] [-times FILE] -out internal/runner/testdata/programs/codex-recorded-stop.jsonl < stop.stdout.jsonl
 //
 // What it replaces, by what a field holds, never by guessing at its words:
 //
@@ -38,7 +38,8 @@
 // Standard error is kept as the program wrote it (its words are what a
 // lost session is told by), with the same ids, paths and names replaced.
 // When -out exists already, the expectations in its header (expect, final,
-// items, …) are kept. It refuses to write a fixture that
+// items, …) are kept. With -times, the header's ms holds each line's time
+// since the start, which fakeagent's paced lines keep to. It refuses to write a fixture that
 // still holds a home folder's path (Windows' too), an e-mail address, what
 // looks like a computer's name, a date and time, a UUID that is not a
 // stand-in, or a tool name not the programs' own, in its text or in any
@@ -56,6 +57,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -67,33 +69,48 @@ func main() {
 	from := flag.String("from", "", `what made it: "Claude Code 2.1.347 on 2026-12-16"`)
 	exit := flag.Int("exit", 0, "the program's exit status")
 	stderrFile := flag.String("stderr", "", "the file holding the program's standard error")
+	timesFile := flag.String("times", "", "the recording's times: a header row, then a row a line, its first column the ms since the start")
 	out := flag.String("out", "", "the fixture to write")
 	flag.Parse()
 	if *folder == "" || *from == "" || *out == "" {
 		flag.Usage()
 		os.Exit(2)
 	}
-	if err := run(*folder, *from, *exit, *stderrFile, *out); err != nil {
+	if err := run(*folder, *from, *exit, *stderrFile, *timesFile, *out); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run(folder, from string, exit int, stderrFile, out string) error {
+func run(folder, from string, exit int, stderrFile, timesFile, out string) error {
 	s, err := newScrubber(folder)
 	if err != nil {
 		return err
 	}
+	var times []int64
+	if timesFile != "" {
+		if times, err = readTimes(timesFile); err != nil {
+			return err
+		}
+	}
 	var lines []string
+	var ms []int64 // each kept line's time
 	scan := bufio.NewScanner(os.Stdin)
 	scan.Buffer(make([]byte, 0, 64<<10), 64<<20)
-	for scan.Scan() {
+	for n := 0; scan.Scan(); n++ {
 		line, keep, err := s.line(scan.Bytes())
 		if err != nil {
 			return err
 		}
-		if keep {
-			lines = append(lines, line)
+		if !keep {
+			continue
+		}
+		lines = append(lines, line)
+		if times != nil {
+			if n >= len(times) {
+				return fmt.Errorf("the times have %d rows, fewer than the lines", len(times))
+			}
+			ms = append(ms, times[n])
 		}
 	}
 	if err := scan.Err(); err != nil {
@@ -115,6 +132,9 @@ func run(folder, from string, exit int, stderrFile, out string) error {
 	head["fixture"] = "recorded from " + from + ", scrubbed by scripts/scrubrecording"
 	head["exit"] = exit
 	head["stderr"] = stderr
+	if ms != nil {
+		head["ms"] = ms // fakeagent's paced lines
+	}
 	raw, err := json.Marshal(head)
 	if err != nil {
 		return err
@@ -124,6 +144,26 @@ func run(folder, from string, exit int, stderrFile, out string) error {
 		return fmt.Errorf("the fixture would still hold %s; nothing was written", bad)
 	}
 	return os.WriteFile(out, []byte(whole), 0o644)
+}
+
+// readTimes reads a recording's times: each line's ms since the start, in
+// the first column of a row a line, after a header row.
+func readTimes(path string) ([]int64, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	rows := strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
+	times := make([]int64, 0, len(rows))
+	for _, row := range rows[1:] {
+		first, _, _ := strings.Cut(row, "\t")
+		ms, err := strconv.ParseInt(first, 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("a row of the times without its ms: %w", err)
+		}
+		times = append(times, ms)
+	}
+	return times, nil
 }
 
 // scrubber replaces what one recording says of whose it was, the same way
@@ -195,12 +235,12 @@ var (
 	// keptWords hold a word of the program's own vocabulary, kept.
 	keptWords = set("type", "subtype", "role", "status", "phase", "kind", "name", "stop_reason", "startup_failure_reason",
 		"permissionMode", "apiKeySource", "claude_code_version", "output_style", "model", "trigger", "subagent_type",
-		"task_type", "last_tool_name", "tool", "server", "compact_result", "fast_mode_state", "view_mode")
+		"task_type", "last_tool_name", "tool_name", "tool", "server", "compact_result", "fast_mode_state", "view_mode")
 	// paths hold a file's path.
 	paths = set("cwd", "original_cwd", "file_path", "notebook_path", "path", "output_file", "outputFile", "filePath", "persistedOutputPath")
 	// ids hold an id; the uuid fields the id of the line itself.
 	ids = set("id", "session_id", "thread_id", "tool_use_id", "parent_tool_use_id", "task_id", "agent_id", "message_id",
-		"request_id", "run_id", "hook_id", "sender_thread_id", "receiver_thread_ids", "agentId")
+		"request_id", "run_id", "hook_id", "sender_thread_id", "receiver_thread_ids", "agentId", "api_message_id", "taskId")
 	// leftOut hold the account's or the computer's, and nothing a reader needs.
 	leftOut = set("plugins", "memory_paths", "messaging_socket_path", "credential_expires_at",
 		"additional_directories", "usageScopes")

@@ -66,6 +66,7 @@ type Step struct {
 	Stubborn    bool     `json:"stubborn,omitempty"`     // with Child: the child passes SIGINT and SIGTERM over (only SIGKILL ends it)
 	Touch       string   `json:"touch,omitempty"`        // make or touch this file ({session} filled in)
 	LinesFrom   string   `json:"lines_from,omitempty"`   // print every line of this file but its first, as out does
+	Paced       bool     `json:"paced,omitempty"`        // with LinesFrom: each line at its time, as the first line's ms (a recording's) says
 	Exit        *int     `json:"exit,omitempty"`         // exit now with this status
 	// Quadit runs the quadit command found on PATH with these arguments
 	// ({key} is the task's key, from the prompt), in the program's
@@ -303,7 +304,7 @@ func run(which string, args []string) int {
 				f.Close()
 			}
 		case step.LinesFrom != "":
-			printLines(step.LinesFrom, fillJSON)
+			printLines(step.LinesFrom, step.Paced, fillJSON)
 		case step.Quadit != nil:
 			args := make([]string, len(step.Quadit))
 			for i, a := range step.Quadit {
@@ -429,7 +430,7 @@ func record(r Record) {
 
 // printLines prints every line of a file but its first (a fixture's
 // header), filled in.
-func printLines(path string, fill *strings.Replacer) {
+func printLines(path string, paced bool, fill *strings.Replacer) {
 	f, err := os.Open(path)
 	if err != nil {
 		return
@@ -437,10 +438,19 @@ func printLines(path string, fill *strings.Replacer) {
 	defer f.Close()
 	scan := bufio.NewScanner(f)
 	scan.Buffer(make([]byte, 0, 64<<10), 16<<20)
-	for first := true; scan.Scan(); first = false {
-		if !first {
-			fmt.Println(fill.Replace(scan.Text()))
+	var head struct {
+		MS []int64 `json:"ms"`
+	}
+	start := time.Now()
+	for n := -1; scan.Scan(); n++ {
+		if n < 0 {
+			_ = json.Unmarshal(scan.Bytes(), &head)
+			continue
 		}
+		if paced && n < len(head.MS) {
+			time.Sleep(time.Until(start.Add(time.Duration(head.MS[n]-head.MS[0]) * time.Millisecond)))
+		}
+		fmt.Println(fill.Replace(scan.Text()))
 	}
 }
 

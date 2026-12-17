@@ -32,7 +32,7 @@ var (
 // and tool name are kept only as the stand-ins docs and search.
 var Tools = []string{
 	"Agent", "Bash", "BashOutput", "Edit", "ExitPlanMode", "Glob", "Grep", "KillShell", "MultiEdit", "NotebookEdit",
-	"Read", "Task", "TodoWrite", "WebFetch", "WebSearch", "Write",
+	"Read", "Task", "TaskCreate", "TaskGet", "TaskList", "TaskUpdate", "TodoWrite", "ToolSearch", "WebFetch", "WebSearch", "Write",
 	"spawn_agent", "wait",
 	"docs", "search",
 }
