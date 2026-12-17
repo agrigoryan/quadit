@@ -127,8 +127,9 @@ func openPool(url string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The idle limit is the store's to set (sqlstore.Store.SetMaxIdleConns): it closes the idle connections after
-	// a migration, then keeps this many again.
+	// The store is told the same (sqlstore.Store.SetMaxIdleConns): it closes the idle connections after a
+	// migration, then keeps this many again.
+	db.SetMaxIdleConns(idleConns)
 	db.SetConnMaxIdleTime(idleConnTime)
 	return db, nil
 }
