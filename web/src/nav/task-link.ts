@@ -26,6 +26,9 @@ import { leaveForPage } from "@/nav/task-queue";
 
 export const taskPath = (slug: string, key: string) => `/${slug}/task/${key}`;
 
+/** A chat's page: a chat's key at a task's address goes here (detail/task-view.tsx). */
+export const chatPath = (slug: string, key: string) => `/${slug}/chat/${key}`;
+
 const TASK_PATH = /\/task\/[^/]+\/?$/;
 
 /** True for the address of a task, whichever way it shows. */

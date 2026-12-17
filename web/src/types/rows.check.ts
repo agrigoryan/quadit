@@ -12,6 +12,7 @@
 import type * as Web from "@/types/core";
 import type * as Agents from "@/types/agents";
 import type * as Automation from "@/types/automation";
+import type * as Chats from "@/types/chats";
 import type * as Docs from "@/types/docs";
 import type * as Plan from "@/types/plan";
 import type * as Runners from "@/types/runners";
@@ -66,6 +67,7 @@ export type RowsAgree = [
   Check<Agrees<Drift<"CustomEmoji", Web.CustomEmoji, Server.CustomEmoji>>>,
   Check<Agrees<Drift<"Task", Web.Task, Server.Task>>>,
   Check<Agrees<Drift<"Relation", Web.Relation, Server.Relation>>>,
+  Check<Agrees<Drift<"Handoff", Chats.Handoff, Server.Handoff>>>,
   Check<Agrees<Drift<"Comment", Web.Comment, Server.Comment>>>,
   Check<Agrees<Drift<"Option", Web.DecisionOption, Server.Option>>>,
   Check<Agrees<Drift<"Decision", Web.Decision, Server.Decision>>>,

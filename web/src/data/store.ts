@@ -326,8 +326,8 @@ export function loadBootstrap(slug: string, data: BootstrapData, opts: LoadOptio
     const partial = data.part === "open" && (data.rest ?? 0) > 0;
     const lost = (row: AnyRow) => {
       if (typeof row.task_id !== "string" || !row.task_id) return false;
-      if (c.tasks[row.task_id]) return false;
-      const old = keep.collections.tasks[row.task_id];
+      if (c.tasks[row.task_id] || c.chats[row.task_id]) return false;
+      const old = keep.collections.tasks[row.task_id] ?? keep.collections.chats[row.task_id];
       if (!old) return false;
       return !partial || !projectIDs.has(old.project_id) || left.has(row.task_id);
     };
@@ -341,6 +341,10 @@ export function loadBootstrap(slug: string, data: BootstrapData, opts: LoadOptio
     c.watchers = { ...keep.collections.watchers, ...c.watchers };
     for (const task of Object.values(keep.collections.tasks)) {
       if (task.deleted_at && !c.tasks[task.id]) c.tasks[task.id] = task;
+    }
+    // So are chats opened that the copy leaves out (archived, trashed): their pages show them as they are.
+    for (const chat of Object.values(keep.collections.chats)) {
+      if ((chat.deleted_at || chat.archived_at) && !c.chats[chat.id]) c.chats[chat.id] = chat;
     }
     for (const decision of Object.values(keep.collections.decisions)) {
       if (decision.deleted_at && !c.decisions[decision.id]) c.decisions[decision.id] = decision;
@@ -484,6 +488,15 @@ function tellFetched(collection: CollectionName, keys: string[]) {
 }
 
 export function mergeRows<K extends CollectionName>(name: K, rows: Collections[K][string][]) {
+  // A task read by key or id may be a chat's row: it goes to the chats, never among the tasks.
+  if (name === "tasks") {
+    const isChat = (row: unknown) => (row as AnyRow).kind === "chat";
+    const chats = rows.filter(isChat);
+    if (chats.length > 0) {
+      mergeRows("chats", chats as Collections["chats"][string][]);
+      rows = rows.filter((row) => !isChat(row));
+    }
+  }
   if (rows.length === 0) return;
   const d = new CopyOnWrite(getState().collections);
   const taken: string[] = [];

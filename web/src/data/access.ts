@@ -28,6 +28,11 @@ export interface Access {
   editTask(task: Pick<Task, "project_id" | "deleted_at">): boolean;
   /** May take away or change what this person made (a comment, a file, a question, a view): their own, or anyone's as an admin. */
   editMadeBy(userId: string | undefined, projectId?: string): boolean;
+  /**
+   * May rename, archive, delete or restore a chat: a person who may change
+   * things in its project. Agents and runs may not (the server refuses them).
+   */
+  keepChat(chat: Pick<Task, "project_id">): boolean;
   /** May run the workspace: projects, statuses, labels, people, agents, automation, secrets. */
   administer: boolean;
   /** May do what only an owner may: delete the workspace, make someone an owner. */
@@ -39,6 +44,7 @@ const NOTHING: Access = {
   edit: () => false,
   editTask: () => false,
   editMadeBy: () => false,
+  keepChat: () => false,
   administer: false,
   own: false,
 };
@@ -66,6 +72,7 @@ export function can(me: Member | null | undefined): Access {
     edit,
     editTask: (task) => !task.deleted_at && edit(task.project_id),
     editMadeBy: (userId, projectId) => edit(projectId) && (admin || (!!userId && userId === me.user_id)),
+    keepChat: (chat) => me.kind !== "agent" && edit(chat.project_id),
     administer: admin,
     own: write && me.role === "owner",
   };

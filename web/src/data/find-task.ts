@@ -9,7 +9,13 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { api, workspacePath } from "@/data/api";
 import { isNotFound, readError } from "@/data/query";
-import { useLookupEvenIfGone, useRowEvenIfGone, useSlug, useTaskByKeyEvenIfGone } from "@/data/selectors";
+import {
+  useChatByKeyEvenIfGone,
+  useLookupEvenIfGone,
+  useRowEvenIfGone,
+  useSlug,
+  useTaskByKeyEvenIfGone,
+} from "@/data/selectors";
 import { mergeRows } from "@/data/store";
 import { taskKeys } from "@/data/task-detail";
 import type { Task } from "@/types/core";
@@ -18,6 +24,8 @@ import type { Task } from "@/types/core";
 export interface FindTask {
   /** The task, trashed and archived ones too. Its key differs from the one asked for when it has moved since. */
   task: Task | undefined;
+  /** The key is a chat's: its row, which is never a task (its page is the chat's). */
+  chat?: Task;
   /** True while the answer is on its way. */
   looking: boolean;
   /** Why the server could not answer, or "". A task that is not there is not an error. */
@@ -53,18 +61,21 @@ async function fetchTaskRow(slug: string, keyOrId: string, signal: AbortSignal):
 export function useFindTask(taskKey: string, ask = true): FindTask {
   const slug = useSlug();
   const here = useTaskByKeyEvenIfGone(taskKey);
+  const chatHere = useChatByKeyEvenIfGone(taskKey);
   const found = useQuery({
     queryKey: taskKeys.row(slug, taskKey),
     queryFn: ({ signal }) => fetchTaskRow(slug, taskKey, signal),
-    enabled: ask && !here,
+    enabled: ask && !here && !chatHere,
   });
-  // Found under a former key, the task is in the store by its id.
+  // Found under a former key, the task is in the store by its id; a chat's row is in the chats.
   const moved = useRowEvenIfGone("tasks", here ? undefined : (found.data ?? undefined));
+  const chatFound = useRowEvenIfGone("chats", here || chatHere ? undefined : (found.data ?? undefined));
   const task = here ?? moved;
-  const error = task || !ask ? "" : readError(found.error);
+  const chat = task ? undefined : (chatHere ?? chatFound);
+  const error = task || chat || !ask ? "" : readError(found.error);
   // A 401 is no answer: the person is on the way to sign in.
-  const looking = !task && ask && (found.isPending || (!!found.error && !error));
-  return { task, looking, error, retry: () => void found.refetch() };
+  const looking = !task && !chat && ask && (found.isPending || (!!found.error && !error));
+  return { task, chat, looking, error, retry: () => void found.refetch() };
 }
 
 /**

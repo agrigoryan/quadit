@@ -312,6 +312,16 @@ export function getTaskByKeyEvenIfGone(key: string | undefined): Task | undefine
   return taskByKey(getState().collections.tasks, key);
 }
 
+/** A chat by key (case aside) whatever became of it: in the trash or the archive too. */
+export function useChatByKeyEvenIfGone(key: string | undefined): Task | undefined {
+  return useStore((s) => taskByKey(s.collections.chats, key));
+}
+
+/** useChatByKeyEvenIfGone outside a component. */
+export function getChatByKeyEvenIfGone(key: string | undefined): Task | undefined {
+  return taskByKey(getState().collections.chats, key);
+}
+
 /** Tasks that are not in the trash or the archive. */
 export function useLiveTasks(): Task[] {
   return useRows("tasks");

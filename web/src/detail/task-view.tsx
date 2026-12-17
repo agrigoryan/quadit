@@ -3,7 +3,7 @@
 // address). The panel and the task's own page are both a frame around this.
 
 import { useEffect, useState } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { Navigate, useLocation, useNavigate } from "react-router";
 import { overlayOpen, useHotkeys } from "@/hooks/hotkeys";
 import { t } from "@/lib/i18n";
 import { useRowEvenIfGone, useSlug } from "@/data/selectors";
@@ -18,7 +18,7 @@ import { PanelHeader, TrashBanner } from "@/detail/panel-header";
 import { useRevealFromHash } from "@/detail/reveal-hash";
 import { TaskBody, type TaskLayout } from "@/detail/task-body";
 import { LostProject, useLostProject } from "@/ui/not-found";
-import { isTaskPath, taskPath } from "@/nav/task-link";
+import { chatPath, isTaskPath, taskPath } from "@/nav/task-link";
 import { useTaskKeys } from "@/tasks/task-keys";
 import { EmptyState } from "@/ui/empty";
 import { LoadFailed } from "@/ui/load-gate";
@@ -118,6 +118,11 @@ export function TaskView({ taskKey, layout, onClose, onExpand, queue }: Props) {
     queue?.step(by);
   };
   useHotkeys({ j: step(1), k: step(-1), ArrowDown: step(1), ArrowUp: step(-1) }, { layer: "panel", enabled: !!queue });
+  const slug = useSlug();
+  const location = useLocation();
+
+  // A chat's key at a task's address: the chat's own page, at the same place in it.
+  if (find.chat) return <Navigate to={chatPath(slug, find.chat.key) + location.hash} replace />;
 
   return (
     <div {...drop.handlers} className="relative flex min-h-0 flex-1 flex-col">

@@ -131,15 +131,15 @@ export function applyEvent(
   if (data.gone === true) {
     if (wanted(name, id)) {
       d.drop(name, id);
-      // A task gone for good takes what hangs on it.
-      if (name === "tasks") dropTaskRows(d, id);
+      // A task or a chat gone for good takes what hangs on it.
+      if (name === "tasks" || name === "chats") dropTaskRows(d, id);
     }
     return;
   }
   if (data.changes) {
     const fields: AnyRow = {};
     for (const [field, change] of Object.entries(data.changes)) fields[field] = change.to;
-    if (name === "tasks") fields.updated_at = ev.at;
+    if (name === "tasks" || name === "chats") fields.updated_at = ev.at;
     // The server stamps every row it changes with the event's position; keep the copy's stamp
     // in step, so an older copy of the row arriving later (a fetch answered after the change)
     // is recognised as older, whatever kind of row it is.
