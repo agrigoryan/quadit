@@ -1093,8 +1093,11 @@ func shortCommit(c string) string { return c[:min(len(c), 7)] }
 // RepoFolder is a folder's git repository, as a folder of worktree mode
 // needs it: the root of the checkout it is in, its subfolder there (with
 // /; "": the root), and the git folder the repository's worktrees share.
+// Committed is whether the subfolder is a folder of HEAD's commit: one
+// git ignores, or not committed yet, is in no worktree made from it.
 type RepoFolder struct {
 	Root, Sub, Common string
+	Committed         bool
 }
 
 // ErrNoRepository is a folder in no git repository that has a commit: it
@@ -1136,9 +1139,19 @@ func FolderRepo(ctx context.Context, folder string) (RepoFolder, error) {
 		return RepoFolder{}, fmt.Errorf("%s is not inside its repository's checkout %s", folder, root)
 	}
 	if sub == "." {
-		sub = ""
+		return RepoFolder{Root: root, Common: common, Committed: true}, nil
 	}
-	return RepoFolder{Root: root, Sub: filepath.ToSlash(sub), Common: common}, nil
+	sub = filepath.ToSlash(sub)
+	out, err := g.run(ctx, "--literal-pathspecs", "ls-tree", "-z", "HEAD", "--", sub)
+	if err != nil {
+		return RepoFolder{}, err
+	}
+	committed := false
+	for entry := range strings.SplitSeq(string(out), "\x00") {
+		meta, path, _ := strings.Cut(entry, "\t")
+		committed = committed || path == sub && strings.Contains(meta, " tree ")
+	}
+	return RepoFolder{Root: root, Sub: sub, Common: common, Committed: committed}, nil
 }
 
 // CheckGit says whether the git on this computer makes worktrees.

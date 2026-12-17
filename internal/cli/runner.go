@@ -561,8 +561,9 @@ type folderPlace struct {
 }
 
 // placeOf decides a folder's mode (W1): worktree when it is in a git
-// repository with a commit and git makes worktrees, unless in place is
-// asked; worktree asked of any other folder is refused, with why.
+// repository with a commit, is in that commit and git makes worktrees,
+// unless in place is asked; worktree asked of any other folder is
+// refused, with why.
 func (rc *runnerCommand) placeOf(a adding, canon, label string) (folderPlace, error) {
 	if a.mode == agentrunner.ModeInPlace {
 		if a.base != "" {
@@ -579,6 +580,14 @@ func (rc *runnerCommand) placeOf(a adding, canon, label string) (folderPlace, er
 		// Only git saying it is no repository works in place: what else
 		// went wrong is said, and nothing is added.
 		return folderPlace{}, fmt.Errorf("git could not look at %s (%w): nothing was added; quadit runner add %s %s --mode in_place adds it to work in place", label, err, a.project, a.folder)
+	}
+	if err == nil && !repo.Committed {
+		// A worktree made from the commit would not hold it: never a
+		// folder for worktrees.
+		if asked {
+			return folderPlace{}, fmt.Errorf("%s cannot work in worktrees: it is not in the repository's commit (ignored or not committed yet), so no worktree made from it holds it; nothing was added. Commit it, or add it with --mode in_place", label)
+		}
+		return folderPlace{mode: agentrunner.ModeInPlace, why: "it is not in the repository's commit (ignored or not committed yet): agents work in the folder itself"}, nil
 	}
 	if err == nil {
 		err = agentrunner.CheckGit(rc.ctx)

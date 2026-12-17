@@ -14,17 +14,19 @@ import (
 )
 
 // gitRepoAt makes a git repository with one commit at dir, with no
-// configuration of the person's.
-func gitRepoAt(t *testing.T, dir string) {
+// configuration of the person's: its subfolders subs are in the commit.
+func gitRepoAt(t *testing.T, dir string, subs ...string) {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("no git")
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("# a\n"), 0o600); err != nil {
-		t.Fatal(err)
+	for _, sub := range append(subs, ".") {
+		if err := os.MkdirAll(filepath.Join(dir, sub), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, sub, "README.md"), []byte("# a\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, args := range [][]string{{"init", "-q"}, {"add", "-A"}, {"commit", "-q", "-m", "start"}} {
 		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main"}, args...)...)
@@ -43,7 +45,7 @@ func TestAFolderInARepositoryIsAddedForWorktrees(t *testing.T) {
 	srv := newComputerServer(t)
 	writeJSON(t, w.base, map[string]string{"url": srv.url, "token": personToken})
 	game := filepath.Join(w.work, "game")
-	gitRepoAt(t, game)
+	gitRepoAt(t, game, "web")
 	web := filepath.Join(game, "web")
 	if err := os.MkdirAll(web, 0o700); err != nil {
 		t.Fatal(err)
@@ -122,7 +124,7 @@ func TestFoldersThatWouldShareFilesAreRefused(t *testing.T) {
 	srv := newComputerServer(t)
 	writeJSON(t, w.base, map[string]string{"url": srv.url, "token": personToken})
 	repo := filepath.Join(w.work, "repo")
-	gitRepoAt(t, repo)
+	gitRepoAt(t, repo, "a", "b", filepath.Join("a", "inner"))
 	a, b := filepath.Join(repo, "a"), filepath.Join(repo, "b")
 	for _, d := range []string{a, b, filepath.Join(a, "inner")} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
@@ -183,7 +185,7 @@ func TestARunnerFolderInsideTheCheckoutIsRefusedForWorktrees(t *testing.T) {
 	w := newToolWorld(t)
 	srv := newComputerServer(t)
 	repo := filepath.Join(w.work, "repo")
-	gitRepoAt(t, repo)
+	gitRepoAt(t, repo, "web")
 	web := filepath.Join(repo, "web")
 	if err := os.MkdirAll(web, 0o700); err != nil {
 		t.Fatal(err)
@@ -279,5 +281,53 @@ func TestAWorktreeIsRemovedByItsTasksIdAndExits3WhenItHoldsWork(t *testing.T) {
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("the worktree is there: %v", err)
+	}
+}
+
+// A subfolder not in the repository's commit (ignored, or not committed
+// yet) is in no worktree made from it: it works in place unless asked,
+// saying why; worktree asked of it is refused and nothing is added. A
+// committed one works in worktrees (TestAFolderInARepositoryIsAddedForWorktrees).
+func TestASubfolderNotInTheCommitWorksInPlace(t *testing.T) {
+	w := newToolWorld(t)
+	srv := newComputerServer(t)
+	writeJSON(t, w.base, map[string]string{"url": srv.url, "token": personToken})
+	repo := filepath.Join(w.work, "repo")
+	if err := os.MkdirAll(repo, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, ".gitignore"), []byte("results/\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitRepoAt(t, repo)
+	ignored, untracked := filepath.Join(repo, "results", "game"), filepath.Join(repo, "notes")
+	for _, d := range []string{ignored, untracked} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(d, "a.txt"), []byte("a\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rules := folderRules{home: filepath.Dir(w.work)}
+	var said bytes.Buffer
+	rc := &runnerCommand{ctx: t.Context(), dir: testRunnerDir(t), out: &said}
+	if err := rc.addWith(rules, adding{project: "sva", folder: untracked, mode: "worktree"}); err == nil || !strings.Contains(err.Error(), "it is not in the repository's commit (ignored or not committed yet)") {
+		t.Fatalf("worktree asked of an untracked folder: %v", err)
+	}
+	if slices.Contains(srv.sent(), "PUT /runner/folders/sva as computer") {
+		t.Fatal("a folder refused was sent")
+	}
+	if s, err := agentrunner.ReadSetup(testRunnerDir(t)); err == nil && len(s.Folders) > 0 {
+		t.Fatalf("a folder refused was kept: %+v", s.Folders)
+	}
+	if err := rc.addWith(rules, adding{project: "sva", folder: ignored}); err != nil {
+		t.Fatal(err)
+	}
+	if b := srv.body("PUT /runner/folders/sva"); b["mode"] != "in_place" {
+		t.Fatalf("the folder sent: %v", b)
+	}
+	if !strings.Contains(said.String(), "one run at a time (it is not in the repository's commit (ignored or not committed yet): agents work in the folder itself)") {
+		t.Fatalf("add said: %s", said.String())
 	}
 }
