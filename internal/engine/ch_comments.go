@@ -417,7 +417,13 @@ func (c *cx) handOn(cm core.Comment, t core.Task, a commentCreateArgs, note stri
 		if len(ds) > 0 && ds[0].DecidedBy != c.actor.UserID {
 			handTo = ds[0].DecidedBy
 		} else if t.CreatedBy != c.actor.UserID {
-			handTo = t.CreatedBy
+			hears, err := c.chatHearsAsCreator(t)
+			if err != nil {
+				return err
+			}
+			if !hears {
+				handTo = t.CreatedBy
+			}
 		}
 		if handNote == "" {
 			handNote = "review the result"
@@ -889,4 +895,25 @@ func commentDelete(c *cx, a idArgs) error {
 	}
 	c.ref = cm.ID
 	return nil
+}
+
+// chatHearsAsCreator reports whether task t's creator is the agent of a
+// chat that handed t off: what goes to it only as the task's creator (a
+// result handed back) is then the chat's to hear, as its outcome (left
+// open, with a result), and is neither handed to it nor put in its inbox,
+// so that the same agent does not review the same work twice.
+func (c *cx) chatHearsAsCreator(t core.Task) (bool, error) {
+	rows, err := c.handoffsOn(t.ID)
+	if err != nil || len(rows) == 0 {
+		return false, err
+	}
+	ids := make([]string, len(rows))
+	for i, h := range rows {
+		ids[i] = h.ChatID
+	}
+	var chats []core.Task
+	if err := c.tx.List(c.ctx, &chats, store.Where(store.In("id", ids), store.Eq("kind", string(core.TaskChat)))); err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(chats, func(chat core.Task) bool { return chat.AssigneeID == t.CreatedBy }), nil
 }

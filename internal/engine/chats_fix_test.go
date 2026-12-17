@@ -570,3 +570,68 @@ func TestAChatsTextStaysItsOwn(t *testing.T) {
 		}
 	})
 }
+
+// TestAResultOnAHandedOffTaskIsTheChats: a result posted on a task a
+// chat's run made is not handed back to the chat's agent as the task's
+// creator (no item, no run of it on the task, the task not set waiting on
+// it): the chat hears it, once, as left open with a result. On a task the
+// same agent made outside a chat, the result goes back to it as before.
+func TestAResultOnAHandedOffTaskIsTheChats(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		o := newOutcomeWorld(t, st)
+		w := o.world
+		runsOn := func(key string) int {
+			n := 0
+			for _, run := range w.runsOf(o.alpha) {
+				if run.TaskID == w.task(key).ID {
+					n++
+				}
+			}
+			return n
+		}
+		itemsOn := func(key string) int {
+			n := 0
+			for _, item := range o.inbox(o.alpha) {
+				if item.TaskID == w.task(key).ID {
+					n++
+				}
+			}
+			return n
+		}
+
+		c := o.claimOf("SVA-2")
+		w.accept(o.r, c)
+		if _, err := w.asRun(o.beta, c.Run.ID, "comment.create", M{"task": "SVA-2", "body": "Built, see the branch.", "kind": "result"}); err != nil {
+			t.Fatal(err)
+		}
+		w.finish2(o.r, c, "Built.")
+		if n, items, waits := runsOn("SVA-2"), itemsOn("SVA-2"), w.task("SVA-2").WaitingOnID; n != 0 || items != 0 || waits != "" {
+			t.Fatalf("the result handed back to the chat's agent: %d runs, %d items, waiting on %q", n, items, waits)
+		}
+		if out := o.lastOutcome(); len(o.told()) != 1 || out == nil || out.Outcome != core.OutcomeLeftOpen || !out.Result {
+			t.Fatalf("the chat told: %d, %+v", len(o.told()), out)
+		}
+		w.finish(o.r, o.claimOf(o.chat), "Read it.")
+
+		// Outside a chat: a task alpha makes for beta in its run on a task of mia's.
+		plan := w.do(o.mia, "task.create", M{"project": "SVA", "title": "Plan the gates", "assignee": "@alpha"}).Key
+		c = o.claimOf(plan)
+		w.accept(o.r, c)
+		made, err := w.asRun(o.alpha, c.Run.ID, "task.create", M{"project": "SVA", "title": "The gates", "assignee": "@beta"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		key := made.Key
+		w.finish2(o.r, c, "Planned.")
+		c = o.claimOf(key)
+		w.accept(o.r, c)
+		if _, err := w.asRun(o.beta, c.Run.ID, "comment.create", M{"task": key, "body": "Gates done.", "kind": "result"}); err != nil {
+			t.Fatal(err)
+		}
+		w.finish2(o.r, c, "Gates.")
+		if n, waits := runsOn(key), w.task(key).WaitingOnID; n != 1 || waits != o.alpha {
+			t.Fatalf("a result on the agent's own task: %d runs of it, waiting on %q", n, waits)
+		}
+	})
+}
