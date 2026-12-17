@@ -161,7 +161,7 @@ test("a computer takes a run through its states, its reply is the block's last m
   await second.getByRole("button", { name: `Stop @${handle}'s run on ${key}` }).click();
   await expect(second.getByRole("button", { name: "Stopping…" })).toBeDisabled();
   await expect(second.getByRole("button", { name: "Force stop" })).toBeVisible();
-  expect(await next.watch()).toMatchObject({ stop: true });
+  await expect.poll(() => next.watch()).toMatchObject({ stop: true });
   await next.end("stopped");
   await expect(second.getByText("Stopped", { exact: true })).toBeVisible();
   await expect(second.getByText(`Stopped by ${OWNER.name}.`)).toBeVisible();
@@ -285,7 +285,8 @@ test("a working run's transcript shows live in its block, folded per stretch, re
   await expect(second.getByText("Working", { exact: true })).toBeVisible();
   await second.getByRole("button", { name: `Stop @${handle}'s run on ${key}` }).click();
   await expect(second.getByRole("button", { name: "Stopping…" })).toBeDisabled();
-  expect(await next.watch()).toMatchObject({ stop: true });
+  // The button says so at once; the stop reaches the server just after.
+  await expect.poll(() => next.watch()).toMatchObject({ stop: true });
   await second.getByRole("button", { name: "Force stop" }).click();
   await page
     .getByRole("dialog", { name: `Force stop @${handle}?` })

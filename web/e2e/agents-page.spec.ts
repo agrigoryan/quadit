@@ -123,7 +123,7 @@ test("a card shows its agent's open run, on which computer, and Stop stops it", 
   await expect(stop).toHaveCount(1);
   await stop.click();
   await expect(card.getByRole("button", { name: "Stopping…" }).first()).toBeDisabled();
-  expect(await run.watch()).toMatchObject({ stop: true });
+  await expect.poll(() => run.watch()).toMatchObject({ stop: true });
   await run.end("stopped");
   await expect(card.getByText("Stopped", { exact: true })).toBeVisible();
   await expect(card.getByRole("button", { name: /^Stop/ })).toHaveCount(0);
