@@ -35,6 +35,14 @@ describe("loginItemOf", () => {
       expect(item?.get()).toBe(false);
     }
   });
+
+  it("on macOS, shows on while it waits for the person to allow it in System Settings", () => {
+    const app: LoginItemApp = {
+      getLoginItemSettings: () => ({ openAtLogin: false, status: "requires-approval" }),
+      setLoginItemSettings: () => {},
+    };
+    expect(loginItemOf(app, "darwin", true)?.get()).toBe(true);
+  });
 });
 
 describe("startedAtLogin", () => {

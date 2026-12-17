@@ -8,7 +8,12 @@
 
 /** What the switch needs of Electron's app. */
 export interface LoginItemApp {
-  getLoginItemSettings(options?: { args?: string[] }): { openAtLogin: boolean; wasOpenedAtLogin?: boolean };
+  getLoginItemSettings(options?: { args?: string[] }): {
+    openAtLogin: boolean;
+    wasOpenedAtLogin?: boolean;
+    /** macOS 13 and later: "requires-approval" while it waits for the person in System Settings. */
+    status?: string;
+  };
   setLoginItemSettings(settings: { openAtLogin: boolean; args?: string[] }): void;
 }
 
@@ -26,7 +31,11 @@ export function loginItemOf(app: LoginItemApp, platform: NodeJS.Platform, packag
   if (!packaged) return null;
   if (platform === "darwin")
     return {
-      get: () => app.getLoginItemSettings().openAtLogin,
+      // Turned on, but waiting for the person to allow it in System Settings (Login Items): shown on, as asked.
+      get: () => {
+        const item = app.getLoginItemSettings();
+        return item.openAtLogin || item.status === "requires-approval";
+      },
       set: (on) => app.setLoginItemSettings({ openAtLogin: on }),
     };
   // Windows keeps one entry per program and arguments: it is read with the arguments it was made with.
