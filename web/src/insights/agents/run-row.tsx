@@ -90,18 +90,21 @@ export function Waits({
   waits,
   agent,
   now,
+  wayOut = true,
 }: {
   run: Run;
   waits: WaitsFor;
   agent: Member | undefined;
   now: number;
+  /** A blocked run's way out shown with it: on its task's page, not on the Agents page. */
+  wayOut?: boolean;
 }) {
   const me = useMe();
   const person = useMember(run.asked_by);
   const project = useLookup("projects")[run.project_id];
   const settings = useSettingsBase();
   const mine = run.asked_by === me.user_id;
-  if (waits.reason === "blocked") return <BlockedWait taskId={run.task_id} waits={waits} />;
+  if (waits.reason === "blocked") return <BlockedWait taskId={run.task_id} waits={waits} wayOut={wayOut} />;
   const words = waitsWords(
     waits,
     {
@@ -266,9 +269,10 @@ export function RunRow({ run, now, waits, showAgent, showTask, question, noStop 
         {!noStop && <StopRun run={run} />}
       </div>
       {run.state === "requested" && waits && (
-        <p className={notes}>
-          <Waits run={run} waits={waits} agent={agent} now={now} />
-        </p>
+        <div className={notes}>
+          {/* The sentence alone: the ways out live on the task, which the line links. */}
+          <Waits run={run} waits={waits} agent={agent} now={now} wayOut={false} />
+        </div>
       )}
       {run.state === "claimed" && (
         <p className={notes}>

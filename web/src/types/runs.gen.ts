@@ -40,6 +40,6 @@ export const waitsReasons = [
   "offline",
 ] as const;
 
-export const blockedCauses = ["open", "not_merged"] as const;
+export const blockedCauses = ["open", "working", "not_merged", "not_known"] as const;
 
 export const outlooks = ["starts", "queued", "none", "task_closed"] as const;

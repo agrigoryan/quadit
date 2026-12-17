@@ -507,17 +507,19 @@ describe("Agents on this computer", () => {
     expect(within(dialog).getByText("Agents work on WEB's tasks in the folder you choose next.")).toBeTruthy();
     expect(
       within(dialog).getByText(
-        "In a git repository, each task gets its own worktree; anywhere else, agents work in the folder itself.",
+        "In a git repository with a commit, each task gets its own worktree; anywhere else, agents work in the folder itself.",
       ),
     ).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("radio", { name: "Each task in its own worktree" }));
     expect(
       within(dialog).getByText(
-        "Each task gets its own worktree and branch, side by side; the folder you work in is never touched.",
+        "Each task gets its own worktree and branch, side by side; the folder you work in is never touched. It needs a git repository with a commit.",
       ),
     ).toBeTruthy();
     expect(
-      within(dialog).getByText("Each task's worktree is made from it. Leave it empty for origin's default branch."),
+      within(dialog).getByText(
+        "Each task's worktree is made from it. Leave it empty for the default branch (origin's, or the checkout's own when there is no remote).",
+      ),
     ).toBeTruthy();
     fireEvent.change(within(dialog).getByLabelText("Base branch"), { target: { value: "-x" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Choose folder…" }));
@@ -589,7 +591,45 @@ describe("Agents on this computer", () => {
     );
   });
 
-  it("removes a worktree; one that holds work found nowhere else, only after saying what is lost", async () => {
+  it("says a folder moved since it was chosen is chosen again, not changed", async () => {
+    show(here("serving"), {
+      folders: [worktreeFolder()],
+      answer: (r) => (r.kind === "setMode" ? { ok: false, failure: "moved" } : undefined),
+    });
+    const it = await card();
+    fireEvent.click(await it.findByRole("button", { name: "Change how agents work in SVA's folder" }));
+    const dialog = await screen.findByRole("dialog", { name: "In the folder itself?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Change mode" }));
+    expect(await within(dialog).findByText("That folder is no longer the one it was. Choose it again.")).toBeTruthy();
+  });
+
+  it("removes a worktree by its task's id, hides it at once, and says what the command did", async () => {
+    const { asked } = show(here("serving"), {
+      folders: [worktreeFolder([{}])],
+      answer: (r) =>
+        r.kind === "removeWorktree"
+          ? {
+              ok: true,
+              status: here("serving"),
+              kept: false,
+              seq: 1000,
+              said: "removed the worktree of SVA-12; its branch quadit/SVA-12-boss-fight stays",
+            }
+          : undefined,
+    });
+    const it = await card();
+    const trees = await it.findByRole("list", { name: "Worktrees of SVA" });
+    fireEvent.click(within(trees).getByRole("button", { name: "Remove the worktree of SVA-12" }));
+    expect(
+      await it.findByText("removed the worktree of SVA-12; its branch quadit/SVA-12-boss-fight stays"),
+    ).toBeTruthy();
+    expect(it.queryByRole("list", { name: "Worktrees of SVA" })).toBeNull();
+    expect(asked.filter((r) => r.kind === "removeWorktree")).toEqual([
+      { kind: "removeWorktree", workspace: "w", task_id: "t0" },
+    ]);
+  });
+
+  it("removes a worktree that holds work found nowhere else only after saying what is lost, then the app asks", async () => {
     const holds = "the worktree of SVA-12 is 2 files not committed.";
     let discarded = false;
     const { asked } = show(here("serving"), {
@@ -605,15 +645,34 @@ describe("Agents on this computer", () => {
     expect(within(trees).getByText("quadit/SVA-12-boss-fight from main")).toBeTruthy();
     fireEvent.click(within(trees).getByRole("button", { name: "Remove the worktree of SVA-12" }));
     const dialog = await screen.findByRole("dialog", { name: "Remove the worktree of SVA-12 all the same?" });
-    expect(
-      within(dialog).getByText(`It holds work found nowhere else, and removing it loses it: ${holds}`),
-    ).toBeTruthy();
+    expect(dialog).toHaveAccessibleDescription(
+      `It holds work found nowhere else, and removing it loses it: ${holds} The app asks you once more before it removes it.`,
+    );
     fireEvent.click(within(dialog).getByRole("button", { name: "Remove all the same" }));
     await waitFor(() => expect(discarded).toBe(true));
     expect(asked.filter((r) => r.kind === "removeWorktree")).toEqual([
-      { kind: "removeWorktree", workspace: "w", task: "SVA-12" },
-      { kind: "removeWorktree", workspace: "w", task: "SVA-12", discard: true },
+      { kind: "removeWorktree", workspace: "w", task_id: "t0" },
+      { kind: "removeWorktree", workspace: "w", task_id: "t0", discard: true },
     ]);
+  });
+
+  it("keeps the worktree when the person says no in the app's own question", async () => {
+    show(here("serving"), {
+      folders: [worktreeFolder([{}])],
+      answer: (r) =>
+        r.kind === "removeWorktree"
+          ? r.discard
+            ? { ok: false, failure: "refused" }
+            : { ok: false, failure: "worktree_holds", words: "1 file" }
+          : undefined,
+    });
+    const it = await card();
+    fireEvent.click(await it.findByRole("button", { name: "Remove the worktree of SVA-12" }));
+    const dialog = await screen.findByRole("dialog", { name: "Remove the worktree of SVA-12 all the same?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove all the same" }));
+    expect(await within(dialog).findByText("Not allowed on this computer.")).toBeTruthy();
+    // Behind the dialog, the worktree is still listed.
+    expect(it.getByRole("list", { name: "Worktrees of SVA", hidden: true })).toBeTruthy();
   });
 
   it("says so in the dialog when even the removal all the same keeps it", async () => {

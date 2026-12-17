@@ -285,7 +285,7 @@ export function RunBlock({
 
         <div className="flex flex-col gap-2.5 pt-1 pr-3 pb-3 pl-10">
           {(waits || note || reason || retryable || run.state === "stopped" || (shown === "awaiting" && question)) && (
-            <p className={notes}>
+            <div className={notes}>
               {run.state === "requested" && waits && <Waits run={run} waits={waits} agent={agent} now={now} />}
               {note && t(note, { program, computer })}
               {reason && (
@@ -299,7 +299,7 @@ export function RunBlock({
               {shown === "awaiting" && question && task && (
                 <Asked question={question} agent={agent} taskKey={task.key} />
               )}
-            </p>
+            </div>
           )}
 
           <RunPlace run={run} />

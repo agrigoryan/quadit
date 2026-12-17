@@ -78,7 +78,7 @@ export function outlookWords(outlook: Outlook, agent: Member, project: string, n
     case "starts":
       return t(outlook.mode === "worktree" ? "comment.outlook.startsWorktree" : "comment.outlook.starts", {
         agent: name,
-        computer: outlook.computer ?? "",
+        computer: outlook.computer || t("agents.run.theComputer"),
       });
     case "queued":
       return t("comment.outlook.queued", { agent: name });

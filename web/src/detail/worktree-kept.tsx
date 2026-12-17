@@ -1,6 +1,7 @@
 // Why a closed task's worktree is kept on a computer: said once, under the
 // task's code links ("Its worktree on Studio is kept: 2 files not
-// committed"). The worktree rows are in the copy; the computer's name comes
+// committed"), as its computer said why, or, before it did, as the counts
+// its run's end told say. The worktree rows are in the copy; the computer's name comes
 // with the computers every member may list, read once for the page, and
 // only when there is something to say.
 
@@ -18,7 +19,8 @@ export function useKeptTrees(task: Task): Worktree[] {
   const trees = useRows("worktrees");
   const closed = !!task.deleted_at || isClosedCategory(status?.category);
   return useMemo(
-    () => (closed ? trees.filter((w) => w.task_id === task.id && !!w.kept && !!keptWords(w)) : []),
+    // Why, as its computer said; or, before its sweep said, as the counts its run's end told say.
+    () => (closed ? trees.filter((w) => w.task_id === task.id && !w.removed_at && !!keptWords(w)) : []),
     [closed, trees, task.id],
   );
 }
@@ -31,7 +33,7 @@ export function WorktreesKept({ trees }: { trees: Worktree[] }) {
       {trees.map((w) => (
         <li key={w.id}>
           {t("worktree.keptOn", {
-            computer: computers?.find((c) => c.id === w.runner_id)?.name ?? t("agents.run.theComputer"),
+            computer: computers?.find((c) => c.id === w.runner_id)?.name || t("agents.run.theComputer"),
             why: keptWords(w),
           })}
         </li>

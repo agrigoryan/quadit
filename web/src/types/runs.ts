@@ -130,8 +130,10 @@ export interface WaitsFor {
   task?: string;
   /** blocked: why that task does. */
   cause?: BlockedCause;
-  /** blocked, not_merged: the computer whose worktree or run of that task is waited for (for its project's readers). */
+  /** blocked, closed (working, not_merged, not_known): the computer whose worktree or run of that task is waited for (for its project's readers). */
   computer?: string;
+  /** blocked, closed: that computer's id, given with its name. */
+  computer_id?: string;
   until?: number;
   offline?: readonly ComputerSeen[];
 }
@@ -149,9 +151,10 @@ export interface Outlook {
     (typeof outlooks)[number] | Exclude<WaitsReason, ""> | Extract<RunReason, "no_asker" | "run_cap" | "no_progress">;
   /** blocked: the key of the task that blocks it, given only to a reader of that task's project. */
   task?: string;
-  /** blocked: why that task does; not_merged with the computer its work is waited on (for its project's readers). */
+  /** blocked: why that task does; closed, with the computer its work is waited on, by name and id (for its project's readers). */
   cause?: BlockedCause;
   computer?: string;
+  computer_id?: string;
   until?: number;
   offline?: readonly ComputerSeen[];
   /** starts: the mode of the folder it would start in on that computer, in place or in the task's own worktree. */

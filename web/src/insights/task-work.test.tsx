@@ -116,4 +116,10 @@ describe("a closed task's kept worktree", () => {
     show("started", [link()], [tree()]);
     expect(screen.queryByText(/is kept/)).toBeNull();
   });
+
+  it("says it at once, from what the run's end told, before its computer said why; and names a computer with no name", async () => {
+    vi.spyOn(api, "get").mockResolvedValue({ runners: [{ ...studio, name: "" }] });
+    show("done", [link()], [tree({ kept: undefined, dirty: 3 })]);
+    expect(await screen.findByText("Its worktree on its computer is kept: 3 files not committed")).toBeInTheDocument();
+  });
 });

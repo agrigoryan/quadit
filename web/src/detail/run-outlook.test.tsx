@@ -169,7 +169,8 @@ describe("the line under the comment box", () => {
     const line = await screen.findByText(
       (_, el) =>
         el?.tagName === "SPAN" &&
-        el.textContent === "@claude won't start yet. Waits for SVA-11: it starts once SVA-11 is closed.",
+        el.textContent ===
+          "@claude won't start yet. Waits for SVA-11: it is still open. It can start once SVA-11 is closed and its work is merged.",
     );
     expect(line.querySelector("a")).toHaveTextContent("SVA-11");
     expect(

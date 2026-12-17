@@ -6,16 +6,20 @@
 // changed since, or be empty, origin's default branch), what it holds in
 // the words a run's block uses (insights/agents/worktree-words.ts), its
 // size, why it is kept, and when its computer last told, when that is long
-// ago. "Agents on this computer" adds Remove to each.
+// ago; and, to the computer's owner, the line that goes on with each
+// agent's current session there in a terminal. "Agents on this computer"
+// adds Remove to each.
 
 import { Link } from "react-router";
 import { useNow } from "@/data/live";
+import { useMember } from "@/data/selectors";
+import { ResumeCopy, useWorkingIn } from "@/detail/transcript/run-place";
 import { fileSize } from "@/data/files";
 import { t } from "@/lib/i18n";
 import { ago, dayAndMonth } from "@/lib/time";
 import { baseWords, keptWords, worktreeState } from "@/insights/agents/worktree-words";
 import { useTaskLink } from "@/nav/task-link";
-import type { ComputerFolder, ComputerWorktree } from "@/types/runners";
+import type { ComputerFolder, ComputerWorktree, WorktreeSession } from "@/types/runners";
 import { Button } from "@/ui/button";
 
 /** Past this, when its computer last told of a worktree is said: its look runs every 10 minutes while it serves. */
@@ -46,6 +50,29 @@ function TaskKey({ taskKey }: { taskKey: string }) {
   );
 }
 
+/** Each agent's current session in a worktree: of its conversation's latest generation. */
+function currentSessions(sessions: readonly WorktreeSession[] = []): WorktreeSession[] {
+  const latest = new Map<string, WorktreeSession>();
+  for (const s of sessions) {
+    const was = latest.get(s.agent_id);
+    if (!was || s.generation >= was.generation) latest.set(s.agent_id, s);
+  }
+  return [...latest.values()];
+}
+
+/** The line that goes on with an agent's session in the worktree, labelled with the agent. */
+function SessionLine({ tree, session }: { tree: ComputerWorktree; session: WorktreeSession }) {
+  const agent = useMember(session.agent_id);
+  return (
+    <ResumeCopy
+      label={t("worktree.resumeOf", { agent: agent ? `@${agent.handle}` : t("common.agent") })}
+      path={tree.path}
+      program={session.program}
+      session={session.session}
+    />
+  );
+}
+
 function WorktreeRow({
   tree,
   now,
@@ -55,43 +82,56 @@ function WorktreeRow({
   now: number;
   onRemove?: (tree: ComputerWorktree) => void;
 }) {
+  const working = useWorkingIn(tree);
   const facts = [
-    worktreeState(tree),
+    worktreeState(tree, working),
     tree.bytes !== undefined ? fileSize(tree.bytes) : "",
     tree.kept ? t("computers.kept", { why: keptWords(tree) }) : "",
     toldWords(tree.told_at, now),
   ].filter(Boolean);
   return (
-    <li className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-      <TaskKey taskKey={tree.task_key} />
-      <span className="min-w-0 truncate font-mono text-ink-2" title={tree.branch}>
-        {t("computers.treeFrom", { branch: tree.branch, base: baseWords(tree.base) })}
-      </span>
-      <span className="text-ink-3">{facts.join(" · ")}</span>
-      {onRemove && (
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-label={t("thisComputer.removeWorktreeFor", { key: tree.task_key })}
-          onClick={() => onRemove(tree)}
-        >
-          {t("thisComputer.removeWorktree")}
-        </Button>
-      )}
+    <li className="flex min-w-0 flex-col gap-1">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+        <TaskKey taskKey={tree.task_key} />
+        <span className="min-w-0 truncate font-mono text-ink-2" title={tree.branch}>
+          {t("computers.treeFrom", { branch: tree.branch, base: baseWords(tree.base) })}
+        </span>
+        <span className="text-ink-3">{facts.join(" · ")}</span>
+        {onRemove && (
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={t("thisComputer.removeWorktreeFor", { key: tree.task_key })}
+            onClick={() => onRemove(tree)}
+          >
+            {t("thisComputer.removeWorktree")}
+          </Button>
+        )}
+      </div>
+      {/* Given to the computer's owner alone (GET /runners). */}
+      {currentSessions(tree.sessions).map((session) => (
+        <SessionLine key={session.agent_id} tree={tree} session={session} />
+      ))}
     </li>
   );
 }
 
-/** A folder's worktrees, each with Remove when `onRemove` is given; nothing for a folder with none. */
+/**
+ * A folder's worktrees, each with Remove when `onRemove` is given, but
+ * those in `removed` (removed here a moment ago: the server learns it with
+ * the computer's next look); nothing for a folder with none.
+ */
 export function FolderWorktrees({
   folder,
   onRemove,
+  removed,
 }: {
   folder: ComputerFolder;
   onRemove?: (tree: ComputerWorktree) => void;
+  removed?: ReadonlySet<string>;
 }) {
   const now = useNow();
-  const trees = folder.worktrees ?? [];
+  const trees = (folder.worktrees ?? []).filter((w) => !removed?.has(w.id));
   if (trees.length === 0) return null;
   return (
     <ul aria-label={t("computers.worktreesOf", { project: folder.project_key })} className="flex flex-col gap-0.5 pl-4">

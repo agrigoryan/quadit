@@ -16,11 +16,13 @@ export const baseWords = (base: string | undefined) => base || t("worktree.itsBa
 /**
  * What a worktree holds, as its computer last told: its commits not in its
  * base, its files not committed, and whether it is pushed or merged;
- * "removed" once it is gone (no row), "not told yet" before its computer
- * said (a run at work since its start).
+ * "removed" once it is gone (no row), "a run is working in it" while a run
+ * of its task works there (`working`), "not told yet" before its computer
+ * said.
  */
-export function worktreeState(tree: Worktree | undefined): string {
+export function worktreeState(tree: Worktree | undefined, working = false): string {
   if (!tree || tree.removed_at) return t("worktree.removed");
+  if (working) return t("worktree.working");
   if (!tree.told_at) return t("worktree.notTold");
   const parts: string[] = [];
   if (tree.ahead > 0 && !tree.merged) parts.push(t("worktree.commits", { n: tree.ahead }));
@@ -30,17 +32,27 @@ export function worktreeState(tree: Worktree | undefined): string {
   return parts.length > 0 ? parts.join(" · ") : t("worktree.nothingNew");
 }
 
-/** Why a closed task's worktree is kept, in words; "" when it is not. */
+/**
+ * Why a closed task's worktree is kept, in words; "" when it is not. Its
+ * computer's reason (`kept`), with the count it told when it told one;
+ * before its computer said why (the sweep comes later), what the counts it
+ * told say: files not committed, commits on no remote and not in its base.
+ */
 export function keptWords(tree: Worktree): string {
   switch (tree.kept) {
     case "not_committed":
-      return t("worktree.notCommitted", { n: Math.max(tree.dirty, 1) });
+      return tree.dirty > 0 ? t("worktree.notCommitted", { n: tree.dirty }) : t("worktree.kept.not_committed");
     case "not_pushed":
-      return t("worktree.commitsNotPushed", { n: Math.max(tree.ahead, 1) });
+      return tree.ahead > 0 && !tree.merged
+        ? t("worktree.commitsNotPushed", { n: tree.ahead })
+        : t("worktree.kept.not_pushed");
     case "in_use":
     case "stuck":
       return t(`worktree.kept.${tree.kept}`);
     default:
+      if (!tree.told_at || tree.removed_at) return "";
+      if (tree.dirty > 0) return t("worktree.notCommitted", { n: tree.dirty });
+      if (tree.ahead > 0 && !tree.merged && !tree.pushed) return t("worktree.commitsNotPushed", { n: tree.ahead });
       return "";
   }
 }
@@ -67,9 +79,20 @@ export function treeOfRun(
   );
 }
 
-/** A path for a shell: as it is when nothing in it needs quoting; else quoted, a leading ~/ left out of the quotes so the shell still reads it as home. */
+/** A program session's id as the server makes it (a lower-case UUID): nothing else goes into a line to run. */
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** Control characters, which a single-line field would hide and a shell would read. */
+// oxlint-disable-next-line eslint/no-control-regex -- finding them is the point
+const CONTROLS = /[\u0000-\u001f\u007f-\u009f]/;
+
+/** Whether `path` is a POSIX path a line to run may name: absolute, or in the home folder (~/), with no control characters. */
+export function posixPath(path: string): boolean {
+  return (path.startsWith("/") || path.startsWith("~/")) && !CONTROLS.test(path);
+}
+
+/** A POSIX path for a shell, quoted: a leading ~/ left out of the quotes, so the shell still reads it as home. */
 export function shellPath(path: string): string {
-  if (/^[\w./~+-]+$/.test(path) && !path.startsWith("-")) return path;
   const home = path.startsWith("~/") ? "~/" : "";
   return `${home}'${path.slice(home.length).replaceAll("'", `'\\''`)}'`;
 }
@@ -81,14 +104,20 @@ const RESUMES: Record<string, (session: string) => string> = {
 };
 
 /**
- * The line that goes on with a run's session in a terminal: into the
- * worktree, and the program resumed there by its session's id; only the
- * `cd` for a program with no resume by id, or a session id that is not
- * plainly one.
+ * The line that goes on with a session in a terminal (a POSIX shell): into
+ * the worktree, and the program resumed there by its session's id; only
+ * the `cd` for a program with no resume by id, or a session id that is not
+ * one the server makes. Null for a path no such line may name (a Windows
+ * one, one with control characters): the path and the session are shown
+ * apart then.
  */
-export function resumeLine(path: string, program: string | undefined, session: string | undefined): string {
-  const cd = `cd ${shellPath(path)}`;
+export function resumeLine(path: string, program: string | undefined, session: string | undefined): string | null {
+  if (!posixPath(path)) return null;
+  const cd = `cd -- ${shellPath(path)}`;
   const resume = program ? RESUMES[program] : undefined;
-  if (!resume || !session || !/^[\w-]+$/.test(session)) return cd;
+  if (!resume || !session || !SESSION_ID.test(session)) return cd;
   return `${cd} && ${resume(session)}`;
 }
+
+/** A task's key as the server makes one (its project's key, a dash, its number): the only key a line to run names. */
+export const TASK_KEY = /^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$/;

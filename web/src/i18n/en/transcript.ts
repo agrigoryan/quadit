@@ -75,6 +75,7 @@ export const transcript = {
   "transcript.facts.underCent": "under $0.01",
   "transcript.facts.cost": "Cost",
   "transcript.atWork": "{agent} at work",
+  "transcript.ended": "{agent}'s last run",
   "transcript.files": "Changed a file | Changed {n} files",
   "transcript.filesAll": "Show all {n}",
   "transcript.filesListed": "Show all {n} listed",

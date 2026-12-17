@@ -5,19 +5,23 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api, workspacePath } from "@/data/api";
 import { inWorkspace, queryClient } from "@/data/query";
-import { useSlug } from "@/data/selectors";
+import { useMe, useSlug } from "@/data/selectors";
 import type { Computer } from "@/types/runners";
 
-const computersKey = (slug: string) => [...inWorkspace(slug), "runners"] as const;
+/** Every read of the computers in a workspace, whoever is signed in: what a change reads again. */
+export const computersKey = (slug: string) => [...inWorkspace(slug), "runners"] as const;
 
 /** How often the list is read again, so that online and last seen stay true. */
 const COMPUTERS_EVERY_MS = 30_000;
 
 /** The computers the person may see: their own, every one for an admin. */
-export function useComputers() {
+export function useComputers(enabled = true) {
   const slug = useSlug();
+  // Whose list it is: an owner's sessions never shown to another person signed in after them.
+  const me = useMe().user_id;
   return useQuery({
-    queryKey: computersKey(slug),
+    queryKey: [...computersKey(slug), me],
+    enabled,
     queryFn: ({ signal }) => api.get<{ runners: Computer[] }>(workspacePath(slug, "/runners"), signal),
     select: (out) => out.runners,
     refetchInterval: COMPUTERS_EVERY_MS,

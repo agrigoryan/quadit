@@ -193,10 +193,33 @@ describe("why a queued run waits", () => {
     show(run("requested"), { reason: "blocked", task: "SVA-11", cause: "open" });
     expect(
       screen.getByText(
-        (_, el) => el?.tagName === "SPAN" && el.textContent === "Waits for SVA-11: it starts once SVA-11 is closed.",
+        (_, el) =>
+          el?.tagName === "SPAN" &&
+          el.textContent ===
+            "Waits for SVA-11: it is still open. It can start once SVA-11 is closed and its work is merged.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "SVA-11" })).toBeInTheDocument();
+  });
+
+  it("gives on the Agents page the sentence alone: the ways out of a closed blocker's wait are on the task", () => {
+    show(run("requested"), {
+      reason: "blocked",
+      task: "SVA-11",
+      cause: "not_merged",
+      computer: "Studio",
+      computer_id: "c1",
+    });
+    expect(
+      screen.getByText(
+        (_, el) =>
+          el?.tagName === "SPAN" &&
+          el.textContent ===
+            "Waits for SVA-11: it is closed, but its work on Studio is not merged into its base branch yet.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Merge its/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove the relation" })).toBeNull();
   });
 
   it("says until when a held account waits", () => {

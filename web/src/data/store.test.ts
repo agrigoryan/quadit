@@ -193,6 +193,38 @@ describe("loadBootstrap", () => {
     expect(Object.keys(getState().collections.links)).toEqual(["l1"]);
   });
 
+  it("judges what an opened task brought by the new copy: kept where the task went, gone with a task it no longer holds", () => {
+    loadBootstrap(
+      "acme",
+      boot({
+        tasks: [
+          { id: "t1", project_id: "p1" },
+          { id: "t2", project_id: "p1" },
+        ],
+        comments: [
+          { id: "c1", task_id: "t1" },
+          { id: "c2", task_id: "t2" },
+        ],
+        projects: [
+          { id: "p1", key: "SVA" },
+          { id: "p2", key: "OPS" },
+        ],
+      }),
+    );
+    // While away: t1 moved to OPS, still readable; t2 moved out of reach, its old project still here.
+    loadBootstrap(
+      "acme",
+      boot({
+        tasks: [{ id: "t1", project_id: "p2" }],
+        projects: [
+          { id: "p1", key: "SVA" },
+          { id: "p2", key: "OPS" },
+        ],
+      }),
+    );
+    expect(Object.keys(getState().collections.comments)).toEqual(["c1"]);
+  });
+
   it("says the finished work is still on its way when only the open part came", () => {
     loadBootstrap("acme", boot({ part: "open", rest: 3 }));
     expect(getState().restLoaded).toBe(false);
@@ -269,6 +301,36 @@ describe("mergeRest", () => {
     expect(mergeRest("other", { seq: 10, tasks: [{ id: "t1" }] }, [])).toEqual([]);
     expect(getState().collections.tasks).toEqual({});
     expect(getState().restLoaded).toBe(false);
+  });
+});
+
+describe("a task that left the copy", () => {
+  const out = (seq: number) =>
+    event(seq, { type: "task.moved_out", project_id: "p1", data: { id: "t1", gone: true, key: "SVA-1" } });
+
+  it("takes its runs with it once the copy is whole, when it left before the rest part brought it", () => {
+    // The open part brings a finished task's recent run, not the task, which comes with the rest.
+    loadBootstrap(
+      "acme",
+      boot({ part: "open", rest: 1, projects: [{ id: "p1", key: "SVA" }], runs: [{ id: "r1", task_id: "t1" }] }),
+    );
+    applyEvents([out(11)], true);
+    mergeRest("acme", { seq: 12, tasks: [] }, [out(11)]);
+    expect(getState().collections.runs).toEqual({});
+  });
+
+  it("is not put back by a fetch that began before it left, nor are its rows, until the feed brings it back", () => {
+    loadBootstrap("acme", boot({ tasks: [{ id: "t1", project_id: "p1" }], projects: [{ id: "p1", key: "SVA" }] }));
+    applyEvents([out(11)], true);
+    mergeRows("runs", [{ id: "r1", task_id: "t1", updated_seq: 9 } as never]);
+    mergeRows("comments", [{ id: "c1", task_id: "t1", updated_seq: 9 } as never]);
+    mergeRows("tasks", [{ id: "t1", project_id: "p1", updated_seq: 9 } as never]);
+    const { runs, comments, tasks } = getState().collections;
+    expect([runs, comments, tasks]).toEqual([{}, {}, {}]);
+    // Moved back where the reader reads it: its row comes with the feed, and fetches are taken again.
+    applyEvents([event(12, { type: "task.updated", data: { row: { id: "t1", project_id: "p1" } } })], true);
+    mergeRows("runs", [{ id: "r1", task_id: "t1", updated_seq: 12 } as never]);
+    expect(Object.keys(getState().collections.runs)).toEqual(["r1"]);
   });
 });
 

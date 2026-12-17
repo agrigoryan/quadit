@@ -137,6 +137,39 @@ export function onEvents(listener: EventListener): () => void {
 const appliedEarly = new Set<number>();
 
 /**
+ * The tasks that left the copy (moved out of the reader's reach, purged),
+ * each with the event's position, until one comes back by the feed (its row
+ * put again). A row of one fetched or read with a part of the starting copy
+ * before it left would put it back: it is not taken (mergeRows, mergeRest),
+ * and what hangs on one is dropped once the starting copy is whole. Written
+ * by applyEvents; a whole new copy keeps those after its own position.
+ */
+const left = new Map<string, number>();
+
+/** The rows that hang on a task, kept apart from it: none of a task that left is put back. */
+const HANGING = new Set<CollectionName>(["runs", "links", "worktrees", "comments", "attachments"]);
+
+/** Whether `row` of `name` is, or hangs on, a task that left the copy. */
+const ofLeft = (name: CollectionName, row: AnyRow): boolean =>
+  name === "tasks"
+    ? left.has(String(row.id))
+    : HANGING.has(name) && typeof row.task_id === "string" && left.has(row.task_id);
+
+/** Notes the tasks of `events` that left the copy `next` and those that came back. */
+function noteLeft(events: FeedEvent[], next: Collections) {
+  for (const ev of events) {
+    if (ev.entity_type !== "task") continue;
+    const id = ev.entity_id;
+    if (ev.type === "task.moved_out" || ev.data?.gone === true) {
+      // A reader of both projects keeps it where it went.
+      if (!next.tasks[id]) left.set(id, ev.seq);
+    } else if (ev.data?.row && next.tasks[id]) {
+      left.delete(id);
+    }
+  }
+}
+
+/**
  * The events applied lately, oldest first, with when each was applied. A
  * row fetched while some of them were on their way is older than they are,
  * and if it was not in the copy when they came they changed nothing:
@@ -184,6 +217,7 @@ export function applyEvents(events: FeedEvent[], fromStream: boolean) {
   }
   const workspacePatch = workspaceChanges(toApply);
   const next = d.done();
+  noteLeft(toApply, next);
   useStore.setState((s) => ({
     collections: next,
     // The signed-in member is a row like any other: follow its role, name and avatar.
@@ -270,6 +304,8 @@ export function loadBootstrap(slug: string, data: BootstrapData, opts: LoadOptio
   appliedEarly.clear();
   recent = [];
   const keep = prev.slug === slug && !opts.fresh ? prev : null;
+  // The new copy is the server's as of its position: what left before it is not in it.
+  for (const [id, at] of left) if (!keep || at <= data.seq) left.delete(id);
   const c = emptyCollections();
   for (const name of Object.keys(c) as CollectionName[]) {
     const table = c[name] as Dict<AnyRow>;
@@ -283,11 +319,17 @@ export function loadBootstrap(slug: string, data: BootstrapData, opts: LoadOptio
       if (old?.description && task) c.tasks[id] = { ...task, description: old.description };
     }
     // Nor what an opened task or page brought: its comments, files and links, a database's properties and views.
-    // What hangs on a task of a project no longer in the copy goes: the reader lost it.
+    // What hangs on a task is judged by the new copy: kept while it holds the task, in whichever project; a task
+    // it does not hold is lost to the reader, unless this is the open part of the copy (a closed task comes
+    // with the rest) and its project is still readable.
     const projectIDs = new Set(Object.keys(c.projects));
+    const partial = data.part === "open" && (data.rest ?? 0) > 0;
     const lost = (row: AnyRow) => {
-      const task = typeof row.task_id === "string" ? keep.collections.tasks[row.task_id] : undefined;
-      return !!task && !projectIDs.has(task.project_id);
+      if (typeof row.task_id !== "string" || !row.task_id) return false;
+      if (c.tasks[row.task_id]) return false;
+      const old = keep.collections.tasks[row.task_id];
+      if (!old) return false;
+      return !partial || !projectIDs.has(old.project_id) || left.has(row.task_id);
     };
     for (const name of ["comments", "attachments", "links", "properties", "dbviews"] as const) {
       const table = c[name] as Dict<AnyRow>;
@@ -354,6 +396,8 @@ export function mergeRest(slug: string, data: RestData, meanwhile: FeedEvent[]):
   const added = new Set<string>();
   for (const name of REST_PARTS) {
     for (const row of data[name] ?? []) {
+      // Read before it left: not put back.
+      if (ofLeft(name, row)) continue;
       const key = keyOf(name, row);
       const cur = d.peek(name)[key];
       if (cur) {
@@ -370,6 +414,12 @@ export function mergeRest(slug: string, data: RestData, meanwhile: FeedEvent[]):
   }
   for (const ev of meanwhile) {
     if (ev.seq > data.seq) applyEvent(d, ev, (name, key) => added.has(`${name}:${key}`));
+  }
+  // The copy is whole: what hangs on a task that left, and that it does not hold, goes (it came with the open part).
+  for (const name of HANGING) {
+    for (const [key, row] of Object.entries(d.peek(name))) {
+      if (typeof row.task_id === "string" && left.has(row.task_id) && !d.peek("tasks")[row.task_id]) d.drop(name, key);
+    }
   }
   const next = d.done();
   const missing = new Set<string>();
@@ -439,6 +489,8 @@ export function mergeRows<K extends CollectionName>(name: K, rows: Collections[K
   const taken: string[] = [];
   for (const row of rows) {
     const fetched: AnyRow = row;
+    // A fetch begun before its task left: what it brings is not put back.
+    if (ofLeft(name, fetched)) continue;
     const key = keyOf(name, fetched);
     const held = d.peek(name)[key];
     const heldIsNewer =
@@ -481,6 +533,7 @@ export function markOpened(taskId: string) {
 /** Empties the copy: at sign-out, and when the person may no longer see this workspace. */
 export function clearStore() {
   appliedEarly.clear();
+  left.clear();
   recent = [];
   useStore.setState({
     slug: "",

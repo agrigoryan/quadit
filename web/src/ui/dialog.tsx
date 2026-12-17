@@ -16,6 +16,8 @@ interface Props {
   title: string;
   hideTitle?: boolean;
   description?: string;
+  /** The id of what describes it in its body, when that is not `description` (a warning a confirm gives). */
+  describedBy?: string;
   size?: Size;
   /** Buttons at the bottom, kept in view while the body scrolls. */
   footer?: ReactNode;
@@ -37,6 +39,7 @@ export function Dialog({
   title,
   hideTitle,
   description,
+  describedBy,
   size = "md",
   footer,
   children,
@@ -49,7 +52,7 @@ export function Dialog({
       <RDialog.Portal>
         <RDialog.Overlay className="fixed inset-0 z-50 bg-overlay animate-fade" />
         <RDialog.Content
-          {...(description ? {} : { "aria-describedby": undefined })}
+          {...(description ? {} : { "aria-describedby": describedBy })}
           onOpenAutoFocus={(e) => {
             // Start in the first field, not on the Close button (whose tooltip would pop up). A file
             // input is left out: it is hidden behind its button (a picture to upload).

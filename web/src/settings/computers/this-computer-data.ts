@@ -9,12 +9,12 @@ import { useIsMutating, useMutation, useQuery } from "@tanstack/react-query";
 import { api, workspacePath } from "@/data/api";
 import { inWorkspace, queryClient } from "@/data/query";
 import { useSlug, useWorkspaceId } from "@/data/selectors";
+import { computersKey } from "@/settings/computers/data";
 import { t } from "@/lib/i18n";
 import type { ComputerAnswer, ComputerFailure, ComputerRequest, ComputerStatus, FolderMode } from "@/types/desktop";
 import type { Runner } from "@/types/runners";
 
 const thisComputerKey = (slug: string) => [...inWorkspace(slug), "this-computer"] as const;
-const computersKey = (slug: string) => [...inWorkspace(slug), "runners"] as const;
 
 /** How often the app is asked again: its runner's state and runs change on their own. */
 const THIS_COMPUTER_EVERY_MS = 5_000;
@@ -46,13 +46,17 @@ export class ComputerError extends Error {
   }
 }
 
+/** What a change the app did answers: the computer as it stands after, and what the quadit command said it did, when it says. */
+export type Changed = ThisComputer & { said?: string };
+
 /** Asks the app; what it did not do is thrown as a ComputerError. */
-async function ask(request: ComputerRequest): Promise<ThisComputer> {
+async function ask(request: ComputerRequest): Promise<Changed> {
   const desktop = window.quaditDesktop;
   if (!desktop?.computer) throw new ComputerError("unavailable");
   const answer: ComputerAnswer = await desktop.computer(request);
   if (!answer.ok) throw new ComputerError(answer.failure, answer.words);
-  return { status: answer.status, kept: answer.kept, seq: answer.seq };
+  const shown = { status: answer.status, kept: answer.kept, seq: answer.seq };
+  return answer.said ? { ...shown, said: answer.said } : shown;
 }
 
 /** `fresh`, unless the card shows a newer answer already (from a read the app began later): then that one. */
@@ -63,7 +67,8 @@ function newest(slug: string, fresh: ThisComputer): ThisComputer {
 
 /** Shows `fresh` on the card, unless it shows a newer answer already. */
 function show(slug: string, fresh: ThisComputer) {
-  queryClient.setQueryData(thisComputerKey(slug), newest(slug, fresh));
+  const { status, kept, seq } = fresh;
+  queryClient.setQueryData(thisComputerKey(slug), newest(slug, { status, kept, seq }));
 }
 
 /**
@@ -169,12 +174,16 @@ export function useComputerActions() {
     pickFolder: (project: string, place: { mode?: FolderMode; base?: string } = {}) =>
       send({ kind: "pickFolder", project, ...place }),
     removeFolder: (project_id: string) => send({ kind: "removeFolder", project_id }),
-    /** Ties the project's folder here again in `mode`: its sessions start afresh. */
+    /** Ties the project's folder here again in `mode`, once the person agrees in the app's question: its sessions start afresh. */
     setMode: (project_id: string, mode: FolderMode, base?: string) =>
       send(base ? { kind: "setMode", project_id, mode, base } : { kind: "setMode", project_id, mode }),
-    /** Removes the worktree of `task` (its key) here; with `discard`, also what it holds that exists nowhere else. */
-    removeWorktree: (task: string, discard = false) =>
-      send(discard ? { kind: "removeWorktree", task, discard } : { kind: "removeWorktree", task }),
+    /**
+     * Removes the worktree of the task `task_id` here; with `discard`, also
+     * what it holds that exists nowhere else, once the person agrees in the
+     * app's own question. The answer says what the quadit command did (`said`).
+     */
+    removeWorktree: (task_id: string, discard = false) =>
+      send(discard ? { kind: "removeWorktree", task_id, discard } : { kind: "removeWorktree", task_id }),
     turnOn: () => send({ kind: "turnOn" }),
     turnOff: () => send({ kind: "turnOff" }),
     forget: (local: boolean) => send({ kind: "forget", local }),

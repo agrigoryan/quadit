@@ -72,11 +72,11 @@ export function waitsWords(waits: WaitsFor, about: RunAbout, now: number): strin
         ? t("agents.waits.offlineSeen", { computer: one.name, time: ago(one.seen_at, now) })
         : t("agents.waits.offline", { computer: one.name });
     }
-    case "blocked":
+    case "blocked": {
       if (!waits.task) return t("agents.waits.blocked.hidden");
-      return waits.cause === "not_merged"
-        ? t("agents.waits.blocked.not_merged", { key: waits.task, computer, base: baseWords(about.base) })
-        : t("agents.waits.blocked.open", { key: waits.task });
+      const cause = waits.cause && waits.cause !== "open" ? waits.cause : "open";
+      return t(`agents.waits.blocked.${cause}`, { key: waits.task, computer, base: baseWords(about.base) });
+    }
     case "account_held":
       return t("agents.waits.account_held", { computer, program, time: exact(waits.until ?? 0) });
     default: {

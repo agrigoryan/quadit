@@ -101,9 +101,14 @@ export type Worktree = {
  */
 export type ComputerWorktree = Worktree & { path: string; task_key: string; sessions?: WorktreeSession[] };
 
-/** An agent's program session made in a worktree, which its computer's owner may go on with by hand. */
+/**
+ * An agent's program session made in a worktree, which its computer's
+ * owner may go on with by hand: of the agent's conversation on the task,
+ * at its generation (a run of that generation and program is one of it).
+ */
 export interface WorktreeSession {
   agent_id: string;
   program: string;
   session: string;
+  generation: number;
 }

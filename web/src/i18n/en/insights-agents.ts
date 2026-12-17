@@ -137,12 +137,18 @@ export const agentsStrings = {
   "worktree.notTold": "not told yet",
   "worktree.removed": "removed",
   "worktree.itsBase": "its base branch",
+  "worktree.kept.not_committed": "files not committed",
+  "worktree.kept.not_pushed": "commits not pushed",
   "worktree.kept.in_use": "in use",
   "worktree.kept.stuck": "something of a run may still run in it",
   "worktree.place": "In its own worktree on {computer}",
   "worktree.placeBranch": "In its own worktree on {computer} · {branch} from {base}",
   "worktree.keptOn": "Its worktree on {computer} is kept: {why}",
+  "worktree.working": "a run is working in it",
   "worktree.resume": "To go on with it in a terminal",
+  "worktree.resumeOf": "To go on with {agent}'s session in a terminal",
+  "worktree.folder": "Its folder",
+  "worktree.session": "Its session",
 
   // Why a queued run waits (core.Waits*): about the person it is for, "you" when that is me.
   "agents.waits.next": "It can start on {computer}.",
@@ -163,9 +169,13 @@ export const agentsStrings = {
   "agents.waits.offlineMany": "{computers} are offline.",
   "agents.waits.lastSeen": "{computer} (last seen {time})",
   "agents.waits.paused": "{computer} is paused.",
-  "agents.waits.blocked.open": "Waits for {key}: it starts once {key} is closed.",
+  "agents.waits.blocked.open":
+    "Waits for {key}: it is still open. It can start once {key} is closed and its work is merged.",
+  "agents.waits.blocked.working": "Waits for {key}: it is closed, and its agent is still working on {computer}.",
   "agents.waits.blocked.not_merged":
     "Waits for {key}: it is closed, but its work on {computer} is not merged into {base} yet.",
+  "agents.waits.blocked.not_known":
+    "Waits for {key}: it is closed, but its work on {computer} is not known to be merged yet.",
   "agents.waits.blocked.hidden": "Waits for a task you cannot see.",
   // The ways out of a wait for a closed task's work (insights/agents/blocked-wait.tsx).
   "agents.waits.mergeBranch": "Merge its branch {branch} into {base}, or remove the relation.",
@@ -175,7 +185,7 @@ export const agentsStrings = {
   "agents.waits.removeRelation": "Remove the relation",
   "agents.waits.removeRelationTitle": "Stop waiting for {key}?",
   "agents.waits.removeRelationBody":
-    "{key} will no longer block {task}, and the run starts without its work. Undo puts the relation back.",
+    "{key} will no longer block {task}, and its run is tried again without {key}'s work. Undo puts the relation back, but not a run started meanwhile.",
   "agents.waits.folder_busy": "Another run is working in its folder on {computer}.",
   "agents.waits.not_installed": "{program} isn't installed on {computer}.",
   "agents.waits.not_signed_in": "{program} is not signed in on {computer}.",

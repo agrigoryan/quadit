@@ -11,6 +11,7 @@ import { t } from "@/lib/i18n";
 import { useComputers } from "@/settings/computers/data";
 import {
   BASE_BRANCH,
+  type Changed,
   ComputerError,
   inDesktopApp,
   useChangingThisComputer,
@@ -340,16 +341,25 @@ function Folders({
   const projects = useProjects().filter((p) => !p.archived_at && can.edit(p.id));
   const [choosing, setChoosing] = useState<{ key: string; folder?: ComputerFolder } | null>(null);
   const [moding, setModing] = useState<{ key: string; folder: ComputerFolder } | null>(null);
-  const [discarding, setDiscarding] = useState<{ key: string; words: string } | null>(null);
+  const [discarding, setDiscarding] = useState<{ tree: ComputerWorktree; words: string } | null>(null);
+  // The worktrees removed here, hidden until the server learns it (the computer's next look), and what the
+  // quadit command said it did.
+  const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
+  const [said, setSaid] = useState("");
+  const gone = (tree: ComputerWorktree, answer: Changed) => {
+    setRemoved((was) => new Set([...was, tree.id]));
+    setSaid(answer.said ?? "");
+  };
 
   const removeTree = (tree: ComputerWorktree) =>
     doing(async () => {
+      setSaid("");
       try {
-        await actions.removeWorktree(tree.task_key);
+        gone(tree, await actions.removeWorktree(tree.task_id));
       } catch (err) {
-        // It holds work found nowhere else: asked again, with what removing it loses.
+        // It holds work found nowhere else: asked again, with what removing it loses; the app asks once more.
         if (err instanceof ComputerError && err.failure === "worktree_holds") {
-          setDiscarding({ key: tree.task_key, words: err.words });
+          setDiscarding({ tree, words: err.words });
           return;
         }
         throw err;
@@ -423,7 +433,7 @@ function Folders({
                     </span>
                   )}
                 </div>
-                {held && <FolderWorktrees folder={held} onRemove={write ? removeTree : undefined} />}
+                {held && <FolderWorktrees folder={held} onRemove={write ? removeTree : undefined} removed={removed} />}
               </li>
             );
           })}
@@ -461,13 +471,14 @@ function Folders({
       <ConfirmDialog
         open={!!discarding}
         onOpenChange={(open) => !open && setDiscarding(null)}
-        title={t("thisComputer.discardTitle", { key: discarding?.key ?? "" })}
+        title={t("thisComputer.discardTitle", { key: discarding?.tree.task_key ?? "" })}
         body={t("thisComputer.discardBody", { words: discarding?.words ?? "" })}
         confirm={t("thisComputer.discard")}
         onConfirm={async () => {
-          if (discarding) await actions.removeWorktree(discarding.key, true);
+          if (discarding) gone(discarding.tree, await actions.removeWorktree(discarding.tree.task_id, true));
         }}
       />
+      {said && <output className="block text-xs text-ink-2">{said}</output>}
     </section>
   );
 }

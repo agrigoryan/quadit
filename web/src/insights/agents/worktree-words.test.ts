@@ -6,6 +6,7 @@ import {
   placeWords,
   resumeLine,
   shellPath,
+  TASK_KEY,
   treeOfRun,
   worktreeState,
 } from "@/insights/agents/worktree-words";
@@ -59,6 +60,18 @@ describe("keptWords", () => {
     expect(keptWords(tree({ kept: "stuck" }))).toBe("something of a run may still run in it");
     expect(keptWords(tree())).toBe("");
   });
+
+  it("invents no count: says the reason alone when the count told is none", () => {
+    expect(keptWords(tree({ kept: "not_committed", dirty: 0 }))).toBe("files not committed");
+    expect(keptWords(tree({ kept: "not_pushed", ahead: 0 }))).toBe("commits not pushed");
+  });
+
+  it("before its computer said why, says what the counts told say", () => {
+    expect(keptWords(tree({ dirty: 3, told_at: 5 }))).toBe("3 files not committed");
+    expect(keptWords(tree({ ahead: 2, told_at: 5 }))).toBe("2 commits not pushed");
+    expect(keptWords(tree({ ahead: 2, pushed: true, told_at: 5 }))).toBe("");
+    expect(keptWords(tree({ ahead: 2, told_at: undefined }))).toBe("");
+  });
 });
 
 describe("placeWords", () => {
@@ -87,22 +100,36 @@ describe("treeOfRun", () => {
 });
 
 describe("resumeLine", () => {
-  it("goes into the worktree and resumes the session as each program takes it", () => {
-    expect(resumeLine("~/.quadit/worktrees/SVA/SVA-12", "claude", "0b9a-77")).toBe(
-      "cd ~/.quadit/worktrees/SVA/SVA-12 && claude --resume 0b9a-77",
+  const SESSION = "0b9a77c2-1111-4222-8333-444455556666";
+
+  it("goes into the worktree, past any option, and resumes the session as each program takes it", () => {
+    expect(resumeLine("~/.quadit/worktrees/SVA/SVA-12", "claude", SESSION)).toBe(
+      `cd -- ~/'.quadit/worktrees/SVA/SVA-12' && claude --resume ${SESSION}`,
     );
-    expect(resumeLine("~/w/SVA-12", "codex", "0b9a")).toBe("cd ~/w/SVA-12 && codex resume 0b9a");
+    expect(resumeLine("/w/SVA-12", "codex", SESSION)).toBe(`cd -- '/w/SVA-12' && codex resume ${SESSION}`);
   });
 
-  it("gives only the cd for a program it knows no resume of, or a session that is not plainly an id", () => {
-    expect(resumeLine("~/w", "gemini", "abc")).toBe("cd ~/w");
-    expect(resumeLine("~/w", "claude", "a; rm -rf ~")).toBe("cd ~/w");
-    expect(resumeLine("~/w", "claude", undefined)).toBe("cd ~/w");
+  it("gives only the cd for a program it knows no resume of, or a session that is not one the server makes", () => {
+    expect(resumeLine("~/w", "gemini", SESSION)).toBe("cd -- ~/'w'");
+    for (const session of ["a; rm -rf ~", "--help", "0b9a-77", SESSION.toUpperCase(), undefined])
+      expect(resumeLine("~/w", "claude", session)).toBe("cd -- ~/'w'");
   });
 
-  it("quotes a path that needs it, keeping home outside the quotes", () => {
+  it("gives no line for a path that is not an absolute POSIX one or in the home folder, or holds a control character", () => {
+    for (const path of ["C:\\Users\\ann\\w", "\\\\server\\share", "~\\w", "~ann/w", "~+/w", "w", "-P", "/w\nrm -rf ~"])
+      expect(resumeLine(path, "claude", SESSION)).toBeNull();
+  });
+
+  it("quotes the path, keeping home outside the quotes", () => {
     expect(shellPath("~/my work/it's")).toBe(`~/'my work/it'\\''s'`);
     expect(shellPath("/tmp/$x")).toBe(`'/tmp/$x'`);
-    expect(shellPath("-x")).toBe(`'-x'`);
+  });
+});
+
+describe("TASK_KEY", () => {
+  it("takes only a key of the server's own form into a line to run", () => {
+    expect(TASK_KEY.test("SVA-11")).toBe(true);
+    for (const key of ["SVA-11;rm", "sva-11", "SVA-011", "SVA-11 --discard", "-SVA-1"])
+      expect(TASK_KEY.test(key)).toBe(false);
   });
 });

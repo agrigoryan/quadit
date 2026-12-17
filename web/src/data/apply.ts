@@ -24,8 +24,15 @@ export function normalize(collection: CollectionName, row: AnyRow): AnyRow {
 }
 
 /** Copy-on-write over the collections: only tables that change are copied. */
+/** The rows of a task the copy holds apart from it: they leave with it (moved out of reach, or purged). */
+const TASK_ROWS = ["runs", "links", "worktrees"] as const;
+
 export class CopyOnWrite {
   private next: Partial<Record<CollectionName, Dict<AnyRow>>> = {};
+  /** The tasks that left the copy in this batch (moved out of reach, purged): their rows go with them at its end. */
+  private leaving = new Set<string>();
+  /** The rows of those tasks put after they left, in the batch's order, by "collection:key", with their task: kept. */
+  private putSince = new Map<string, string>();
   constructor(private base: Collections) {}
 
   table(name: CollectionName): Dict<AnyRow> {
@@ -35,7 +42,16 @@ export class CopyOnWrite {
     return this.next[name] ?? this.base[name];
   }
   put(name: CollectionName, row: AnyRow) {
-    this.table(name)[keyOf(name, row)] = normalize(name, row);
+    const key = keyOf(name, row);
+    if (typeof row.task_id === "string" && this.leaving.has(row.task_id))
+      this.putSince.set(`${name}:${key}`, row.task_id);
+    this.table(name)[key] = normalize(name, row);
+  }
+  /** Task taskID left the copy: the rows that hang on it (TASK_ROWS) go with it, once, at the batch's end. */
+  leave(taskID: string) {
+    this.leaving.add(taskID);
+    // Left again: what it got since its last leaving goes too.
+    for (const [key, task] of this.putSince) if (task === taskID) this.putSince.delete(key);
   }
   patch(name: CollectionName, id: string, fields: AnyRow) {
     const cur = this.peek(name)[id];
@@ -51,6 +67,16 @@ export class CopyOnWrite {
     if (id in this.peek(name)) delete this.table(name)[id];
   }
   done(): Collections {
+    if (this.leaving.size > 0) {
+      // Each collection read once for the whole batch, however many tasks left.
+      for (const name of TASK_ROWS) {
+        for (const [key, row] of Object.entries(this.peek(name))) {
+          if (this.leaving.has(row.task_id as string) && !this.putSince.has(`${name}:${key}`)) this.drop(name, key);
+        }
+      }
+      this.leaving.clear();
+      this.putSince.clear();
+    }
     return { ...this.base, ...this.next } as Collections;
   }
 }
@@ -124,16 +150,9 @@ export function applyEvent(
   }
 }
 
-/** The rows of a task the copy holds apart from it: they leave with it (moved out of reach, or purged). */
-const TASK_ROWS = ["runs", "links", "worktrees"] as const;
-
-/** Drops the rows of task taskID that go with it. */
+/** Drops the rows of task taskID that go with it (at the batch's end: CopyOnWrite.leave). */
 function dropTaskRows(d: CopyOnWrite, taskID: string) {
-  for (const name of TASK_ROWS) {
-    for (const [key, row] of Object.entries(d.peek(name))) {
-      if (row.task_id === taskID) d.drop(name, key);
-    }
-  }
+  d.leave(taskID);
 }
 
 /**

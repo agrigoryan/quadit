@@ -124,7 +124,7 @@ export const computerStrings = {
   "computers.mode.worktree": "Each task in its own worktree",
   "computers.mode.in_place": "In the folder itself",
   "computers.fromBase": "made from {base}",
-  "computers.fromDefault": "made from origin's default branch",
+  "computers.fromDefault": "made from the default branch (origin's, or the checkout's own when there is no remote)",
   "computers.worktreesOf": "Worktrees of {project}",
   "computers.treeFrom": "{branch} from {base}",
   "computers.kept": "kept: {why}",
@@ -137,12 +137,13 @@ export const computerStrings = {
   "thisComputer.mode": "How agents work in it",
   "thisComputer.mode.auto": "Decide by the folder",
   "thisComputer.mode.autoHint":
-    "In a git repository, each task gets its own worktree; anywhere else, agents work in the folder itself.",
+    "In a git repository with a commit, each task gets its own worktree; anywhere else, agents work in the folder itself.",
   "thisComputer.mode.worktreeHint":
-    "Each task gets its own worktree and branch, side by side; the folder you work in is never touched.",
+    "Each task gets its own worktree and branch, side by side; the folder you work in is never touched. It needs a git repository with a commit.",
   "thisComputer.mode.in_placeHint": "Agents work in the folder itself, one run at a time.",
   "thisComputer.base": "Base branch",
-  "thisComputer.baseHint": "Each task's worktree is made from it. Leave it empty for origin's default branch.",
+  "thisComputer.baseHint":
+    "Each task's worktree is made from it. Leave it empty for the default branch (origin's, or the checkout's own when there is no remote).",
   "thisComputer.baseBad": "Not a branch name git takes.",
   "thisComputer.choose": "Choose folder…",
   "thisComputer.changeMode": "Change mode",
@@ -153,8 +154,10 @@ export const computerStrings = {
   "thisComputer.removeWorktree": "Remove",
   "thisComputer.removeWorktreeFor": "Remove the worktree of {key}",
   "thisComputer.discardTitle": "Remove the worktree of {key} all the same?",
-  "thisComputer.discardBody": "It holds work found nowhere else, and removing it loses it: {words}",
+  "thisComputer.discardBody":
+    "It holds work found nowhere else, and removing it loses it: {words} The app asks you once more before it removes it.",
   "thisComputer.discard": "Remove all the same",
+  "thisComputer.failure.moved": "That folder is no longer the one it was. Choose it again.",
   "thisComputer.failure.worktree": "The worktree was not removed: {words}",
   "thisComputer.failure.worktree_holds": "The worktree holds work found nowhere else: {words}",
 };

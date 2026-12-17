@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { errorMessage } from "@/data/api";
 import { t } from "@/lib/i18n";
 import { Button } from "@/ui/button";
@@ -36,6 +36,8 @@ export function ConfirmDialog({
 }: ConfirmProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const bodyId = useId();
+  const cancel = useRef<HTMLButtonElement>(null);
 
   const change = (next: boolean) => {
     // Not closed while it does what it asked: what it does would go on unseen, its outcome lost.
@@ -63,10 +65,13 @@ export function ConfirmDialog({
       onOpenChange={change}
       title={title}
       size="sm"
+      // What it warns of is read with its title, and the cursor starts on Cancel: Enter does not do it unread.
+      describedBy={body ? bodyId : undefined}
+      initialFocus={() => cancel.current}
       finalFocus={finalFocus}
       footer={
         <>
-          <Button disabled={busy} onClick={() => change(false)}>
+          <Button ref={cancel} disabled={busy} onClick={() => change(false)}>
             {t("common.cancel")}
           </Button>
           <Button variant={safe ? "primary" : "danger"} disabled={busy} onClick={() => void run()}>
@@ -76,7 +81,11 @@ export function ConfirmDialog({
       }
     >
       <div className="flex flex-col gap-3">
-        {body && <p className="text-sm text-ink-2">{body}</p>}
+        {body && (
+          <div id={bodyId} className="text-sm text-ink-2">
+            {body}
+          </div>
+        )}
         {children}
         <FormAlert>{error}</FormAlert>
       </div>

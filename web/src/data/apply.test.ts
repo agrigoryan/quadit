@@ -292,6 +292,35 @@ describe("applyEvent on a task moved to another project", () => {
   });
 });
 
+describe("the rows of tasks that leave, in one batch", () => {
+  const runOf = (seq: number, id: string, task: string) =>
+    event(seq, { type: "run.updated", entity_type: "run", entity_id: id, data: { row: { id, task_id: task } } });
+  const gone = (seq: number, task: string) =>
+    event(seq, { type: "task.deleted", entity_id: task, data: { id: task, gone: true } });
+
+  it("drops each task's rows once, and keeps a row put after its task left, as the events come", () => {
+    const c = withRows({
+      tasks: [
+        { id: "t1", project_id: "p1" },
+        { id: "t2", project_id: "p1" },
+      ],
+      runs: [
+        { id: "r1", task_id: "t1" },
+        { id: "r2", task_id: "t2" },
+        { id: "r3", task_id: "t3" },
+      ],
+    });
+    const next = apply(c, gone(1, "t1"), gone(2, "t2"), runOf(3, "r4", "t1"));
+    expect(Object.keys(next.runs).sort()).toEqual(["r3", "r4"]);
+  });
+
+  it("drops what a task got between two leavings", () => {
+    const c = withRows({ tasks: [{ id: "t1", project_id: "p1" }], runs: [{ id: "r1", task_id: "t1" }] });
+    const next = apply(c, gone(1, "t1"), runOf(2, "r2", "t1"), gone(3, "t1"));
+    expect(next.runs).toEqual({});
+  });
+});
+
 describe("applyEvent on a worktree", () => {
   const told = (seq: number, row: AnyRow) =>
     event(seq, { type: "worktree.updated", entity_type: "worktree", entity_id: String(row.id), data: { row } });
