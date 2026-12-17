@@ -3,6 +3,7 @@ package engine_test
 import (
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -360,6 +361,104 @@ func TestARunsEndKeepsWhatItsComputerSaid(t *testing.T) {
 		if r.Model != "opus" || r.Usage == nil || r.Usage.CostUSD != 0.25 || len(r.Files) != 200 || r.FilesMore != 10 || r.Files[199].Added != 199 ||
 			r.Summary != "It broke here." || r.StopConfirmed != nil {
 			t.Fatalf("the run as it ended: model %q, usage %+v, %d files and %d more, summary %q", r.Model, r.Usage, len(r.Files), r.FilesMore, r.Summary)
+		}
+	})
+}
+
+// within runs fn, failing the test when it has not returned in d.
+func within(t *testing.T, d time.Duration, what string, fn func() error) {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() { done <- fn() }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+	case <-time.After(d):
+		t.Fatalf("%s waited %s", what, d)
+	}
+}
+
+// TestATranscriptAndTheWorkspaceDoNotWaitForEachOther: on Postgres, where
+// writers run at once, a transcript's write commits while a write of the
+// workspace holds its lock, and a write of the workspace commits while a
+// transcript's write is under way: neither waits for the other.
+func TestATranscriptAndTheWorkspaceDoNotWaitForEachOther(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		if st.Dialect() != "postgres" {
+			t.Skip("SQLite has one writer: every write waits its turn")
+		}
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		w.agent("alpha")
+		comp := w.computer(w.owner.ID, "SVA")
+		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
+		c := w.claim(comp)
+		w.accept(comp, c)
+		text := func(n int64) engine.TranscriptWrite {
+			return engine.TranscriptWrite{Items: []core.RunItem{{Ordinal: n, Kind: core.ItemText, State: core.ItemOK, Body: "words"}}}
+		}
+		if _, err := w.write(comp, c, text(1)); err != nil {
+			t.Fatal(err)
+		}
+
+		// The workspace's lock held, and the run's row changed as the
+		// engine changes it (no key of it): an item is written meanwhile.
+		// Each hold is let go of at the latest as the test ends, failed or
+		// not, before the database is closed.
+		hold := func() (held chan struct{}, release func(), wait <-chan struct{}) {
+			held, let := make(chan struct{}), make(chan struct{})
+			release = sync.OnceFunc(func() { close(let) })
+			t.Cleanup(release)
+			return held, release, let
+		}
+		held, release, let := hold()
+		finished := make(chan error, 1)
+		go func() {
+			finished <- st.Write(w.ctx(), w.ws.ID, func(tx store.Tx) error {
+				if _, err := tx.Update(w.ctx(), "runs", map[string]any{"changes": 5, "claimed_until": w.e.Now() + time.Minute.Milliseconds()}, store.Eq("id", c.Run.ID)); err != nil {
+					close(held)
+					return err
+				}
+				close(held)
+				<-let
+				return nil
+			})
+		}()
+		<-held
+		within(t, 5*time.Second, "a transcript's write beside a workspace's write", func() error {
+			_, err := w.write(comp, c, text(2))
+			return err
+		})
+		release()
+		if err := <-finished; err != nil {
+			t.Fatal(err)
+		}
+
+		// A transcript's write under way, its items written: a change of the
+		// workspace is made meanwhile.
+		held, release, let = hold()
+		go func() {
+			finished <- st.WriteTranscript(w.ctx(), w.ws.ID, c.Run.ID, func(db store.DB) (bool, error) {
+				if _, err := db.Incr(w.ctx(), "run_transcripts", "rev", 1, store.Eq("run_id", c.Run.ID)); err != nil {
+					return false, err
+				}
+				err := db.Upsert(w.ctx(), core.RunItem{RunID: c.Run.ID, Ordinal: 3, Rev: 3, Kind: core.ItemText, State: core.ItemOK}, "run_id", "ordinal")
+				close(held)
+				<-let
+				return true, err
+			})
+		}()
+		<-held
+		within(t, 5*time.Second, "a change beside a transcript's write", func() error {
+			_, err := w.try(w.owner.ID, "comment.create", M{"task": key, "body": "meanwhile"})
+			return err
+		})
+		release()
+		if err := <-finished; err != nil {
+			t.Fatal(err)
 		}
 	})
 }

@@ -3,9 +3,11 @@
 -- by the order things began (ordinal); and one row per run that has any,
 -- its head. Each write takes the run's next rev, so that a reader asks for
 -- what came after the rev it has. They stand beside the workspace's feed:
--- no event, no change record.
+-- no event, no change record, and no reference to the workspace's row,
+-- which on Postgres would lock it against the workspace's own writes (a
+-- reference takes a share of the row it names): the run's names it.
 CREATE TABLE run_items (
-    workspace_id {{ID}} NOT NULL REFERENCES workspaces (id),
+    workspace_id {{ID}} NOT NULL,
     run_id       {{ID}} NOT NULL REFERENCES runs (id),
     ordinal      {{BIGINT}} NOT NULL,
     rev          {{BIGINT}} NOT NULL,
@@ -23,7 +25,7 @@ CREATE TABLE run_items (
 CREATE INDEX run_items_rev ON run_items (run_id, rev);
 CREATE TABLE run_transcripts (
     run_id       {{ID}} PRIMARY KEY REFERENCES runs (id),
-    workspace_id {{ID}} NOT NULL REFERENCES workspaces (id),
+    workspace_id {{ID}} NOT NULL,
     rev          {{BIGINT}} NOT NULL DEFAULT 0,
     usage        {{JSON}},
     stage        TEXT NOT NULL DEFAULT '',
