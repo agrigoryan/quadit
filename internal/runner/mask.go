@@ -8,7 +8,7 @@ import (
 )
 
 // masked is text with the run token taken out, before anything cuts it:
-// what a step, a reply or an error says. A text that still gives it once
+// what an item, a reply or an error says. A text that still gives it once
 // its escapes are read, at any depth, is withheld whole (textWithheld).
 func (r *run) masked(text string) string {
 	if r.mask == nil {

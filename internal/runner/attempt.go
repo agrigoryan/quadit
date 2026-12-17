@@ -167,7 +167,7 @@ func (r *run) attempt(ctx context.Context, spec runSpec, prompt string, n int) (
 				continue
 			}
 			// The token goes before anything reads the line: what it leads
-			// to (a step, a tool's name, the reply) is cut only after.
+			// to (an item, a tool's name, the reply) is cut only after.
 			r.log.Line("out", r.loggable(line.text))
 			r.sawEvents(reader.Line(line.text))
 		}
