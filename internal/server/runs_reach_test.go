@@ -464,9 +464,17 @@ func TestACursorMoveThatOutlivesItsRunIsRefused(t *testing.T) {
 	req, _ := http.NewRequest(http.MethodPut, s.url+w+"/cursors/late", pr)
 	req.Header.Set("Authorization", "Bearer "+f.ownerToken)
 	req.Header.Set("Content-Type", "application/json")
+	// The server says to go on only once the route reads the body, which
+	// is after it took the token: the run ends after that, not before
+	// (a token of a run already ended is refused 401, with nothing read).
+	req.Header.Set("Expect", "100-continue")
+	taken := make(chan struct{})
+	req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{Got100Continue: func() { close(taken) }}))
+	client := &http.Client{Transport: &http.Transport{ExpectContinueTimeout: time.Minute}}
+	defer client.CloseIdleConnections()
 	answered := make(chan int, 1)
 	go func() {
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := client.Do(req)
 		if err != nil {
 			answered <- 0
 			return
@@ -474,6 +482,13 @@ func TestACursorMoveThatOutlivesItsRunIsRefused(t *testing.T) {
 		resp.Body.Close()
 		answered <- resp.StatusCode
 	}()
+	select {
+	case <-taken:
+	case status := <-answered:
+		t.Fatalf("the cursor move was answered %d before its body was asked for", status)
+	case <-time.After(30 * time.Second):
+		t.Fatal("the server did not ask for the cursor move's body")
+	}
 	if _, err := pw.Write([]byte(`{"seq":`)); err != nil {
 		t.Fatal(err)
 	}
