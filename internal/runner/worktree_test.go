@@ -18,12 +18,14 @@ import (
 )
 
 // gitT runs git in dir with no configuration of the person's, as the
-// test's own hand, and gives what it printed.
+// test's own hand, and gives what it printed. It reads the system's, as
+// the runner's git does: Git for Windows sets core.autocrlf there, and a
+// git without it sees each file the runner's checked out as changed.
 func gitT(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main"}, args...)...)
 	cmd.Dir = dir
-	cmd.Env = append(gitEnv(os.Environ()), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
+	cmd.Env = append(gitEnv(os.Environ()), "GIT_CONFIG_GLOBAL="+os.DevNull)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("git %s: %v: %s", strings.Join(args, " "), err, out)

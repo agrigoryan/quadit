@@ -77,11 +77,11 @@ func TestTheRunnerForgetsNoWorktreeOfThePersons(t *testing.T) {
 	if end := w.srv.waitEnd(t, w.srv.request(w.claim("SVA-1"))); end.State != StateDone {
 		t.Fatalf("the run in the worktree made again: %+v", end)
 	}
-	list := gitT(t, repo, "worktree", "list", "--porcelain")
-	if !strings.Contains(list, filepath.Join("disk", "mine")) || !strings.Contains(list, "branch refs/heads/mine") {
+	list := gitT(t, repo, "worktree", "list", "--porcelain") // in / on Windows too
+	if !strings.Contains(list, "disk/mine") || !strings.Contains(list, "branch refs/heads/mine") {
 		t.Fatalf("the person's worktree was forgotten:\n%s", list)
 	}
-	if n := strings.Count(list, filepath.Join("SVA", "SVA-1")+"\n"); n != 1 {
+	if n := strings.Count(list, "SVA/SVA-1\n"); n != 1 {
 		t.Fatalf("the task's worktree is registered %d times:\n%s", n, list)
 	}
 }
