@@ -45,6 +45,8 @@ export interface Transcript {
   stage?: RunStage;
   /** The run has ended and everything it wrote has been read. */
   ended: boolean;
+  /** Everything written up to the last head heard is held: no page of an earlier part is on its way. */
+  caughtUp: boolean;
   /** Why the read failed, when it did. */
   error: string;
 }
@@ -56,7 +58,7 @@ export interface Transcript {
  */
 export type TranscriptWant = "live" | "once" | "none";
 
-const EMPTY: Transcript = { state: "idle", items: [], rev: 0, ended: false, error: "" };
+const EMPTY: Transcript = { state: "idle", items: [], rev: 0, ended: false, caughtUp: false, error: "" };
 
 /** A stream open this long was a good one, whatever ended it: the next break starts waiting afresh. */
 const STABLE_MS = 30_000;
@@ -199,6 +201,7 @@ function take(entry: Entry, page: TranscriptPage, live: boolean) {
     usage: page.usage ?? entry.shown.usage,
     stage: page.stage || entry.shown.stage,
     ended: entry.shown.ended || (page.ended && !page.more),
+    caughtUp: !page.more,
     error: "",
   };
   if (live) {
