@@ -99,7 +99,7 @@ export const transcript = {
   "transcript.shows.quiet": "Quiet",
   "transcript.shows.messages": "Messages only",
   "transcript.showsLead":
-    "How much of an agent's work a task's timeline shows. Everything: all it did. Quiet: its words, with work that went well only counted. Messages only: its words, questions and errors.",
+    "How much of an agent's work a task's timeline shows. Everything: all it did. Quiet: its words, with work that went well only counted. Messages only: its words, questions and errors. Its plan shows in each.",
 
   "transcript.newActivity": "New activity",
   // Asking a run that came to nothing again (run.retry): the same request, for you.
