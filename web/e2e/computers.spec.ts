@@ -67,6 +67,10 @@ test("a computer shows its folders and programs, and its owner renames, pauses a
     .getByRole("button", { name: "Remove" })
     .click();
   await expect(studio).toHaveCount(0);
-  const again = await page.request.put(`${api}/runner`, { data: { machine_id: machine }, headers: asComputer });
-  expect(again.status()).toBe(401);
+  // The card goes at once; the removal reaches the server just after.
+  await expect
+    .poll(async () =>
+      (await page.request.put(`${api}/runner`, { data: { machine_id: machine }, headers: asComputer })).status(),
+    )
+    .toBe(401);
 });
