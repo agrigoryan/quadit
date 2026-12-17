@@ -29,7 +29,8 @@ const (
 	// it the oldest that ended are let go of, and a notice says how many.
 	maxHeld = 16 << 20
 	// maxOpen is the most tool calls and subagents kept as running: past
-	// it the ones kept are forgotten, and stay running on the server.
+	// it the ones kept are forgotten (their ends not known here), and are
+	// held no longer than the server takes them.
 	maxOpen = 1024
 )
 
@@ -69,8 +70,9 @@ type openItem struct {
 // heldItem is an item as it is now, and whether the server has it so.
 type heldItem struct {
 	item    RunItem
-	version int // counts its changes
-	sent    int // the version the server has (0: none)
+	version int  // counts its changes
+	sent    int  // the version the server has (0: none)
+	open    bool // its end is awaited: held until it ended and was sent
 }
 
 // newTranscript is the transcript of a run that goes on from ordinal
@@ -204,7 +206,7 @@ func (t *transcript) endOpen() {
 	now := t.now().UnixMilli()
 	for _, h := range t.held {
 		if h.item.State == ItemRunning {
-			h.item.State, h.item.EndedAt = ItemFailed, now
+			h.item.State, h.item.EndedAt, h.open = ItemFailed, now, false
 			h.version++
 		}
 	}
@@ -217,9 +219,21 @@ func (t *transcript) opened(id string, item openItem) {
 		return
 	}
 	if len(t.open) >= maxOpen {
+		for _, forgotten := range t.open {
+			if h := t.held[forgotten.ordinal]; h != nil {
+				h.open = false
+				if h.sent == h.version { // the server has it as it is: nothing more to send
+					delete(t.held, forgotten.ordinal)
+					t.heldBytes -= itemBytes(h.item)
+				}
+			}
+		}
 		clear(t.open) // what ran is left running on the server: its end is not known here
 	}
 	t.open[id] = item
+	if h := t.held[item.ordinal]; h != nil {
+		h.open = true
+	}
 }
 
 // ended changes the running item of id as its end says; an end of
@@ -231,6 +245,7 @@ func (t *transcript) ended(id string, now time.Time, change func(item *RunItem, 
 		return
 	}
 	delete(t.open, id)
+	h.open = false
 	t.heldBytes -= itemBytes(h.item)
 	change(&h.item, open.class)
 	if h.item.State == ItemRunning {
@@ -266,7 +281,7 @@ func (t *transcript) letGoOver() {
 			return
 		}
 		h := t.held[ordinal]
-		if h.item.State == ItemRunning {
+		if h.open {
 			continue
 		}
 		delete(t.held, ordinal)
@@ -426,7 +441,7 @@ func (t *transcript) done(w itemsWrite) {
 			continue
 		}
 		h.sent = max(h.sent, version)
-		if h.sent == h.version && h.item.State != ItemRunning {
+		if h.sent == h.version && !h.open {
 			delete(t.held, ordinal)
 			t.heldBytes -= itemBytes(h.item)
 		}

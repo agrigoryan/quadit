@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -141,6 +142,19 @@ func TestACostIsToldOnlyOfAProgramBilledByItsKey(t *testing.T) {
 	tr.said([]programEvent{usageSaid{Usage: Usage{Model: "m", OutputTokens: 6, CostUSD: 0.25}}})
 	if u := tr.usageNow(); u.CostUSD != 0.25 {
 		t.Fatalf("billed by its key: %+v", u)
+	}
+}
+
+func TestToolsWhoseEndsAreForgottenAreHeldNoLongerThanTheServerTakesThem(t *testing.T) {
+	tr := newTestTranscript()
+	for i := range 3 * maxOpen {
+		tr.said([]programEvent{toolBegun{ID: fmt.Sprint(i), Call: toolCall{Tool: "Bash", Class: toolCommand, Command: "sleep"}}})
+		if w, ok := tr.take(); ok {
+			tr.sent(w)
+		}
+	}
+	if len(tr.held) > maxOpen || len(tr.open) > maxOpen {
+		t.Fatalf("%d items held, %d open", len(tr.held), len(tr.open))
 	}
 }
 
