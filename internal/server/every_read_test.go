@@ -36,13 +36,27 @@ import (
 // same however slowly the test runs (QUADIT_READS_PAUSE waits that long
 // before the reads, to show it).
 func readsClock(t *testing.T) func() time.Time {
-	shift, err := time.ParseDuration(cmp.Or(os.Getenv("QUADIT_READS_SHIFT"), "-1h"))
-	if err != nil {
-		t.Fatalf("QUADIT_READS_SHIFT: %v", err)
-	}
-	start := time.Now().Add(shift)
+	start := time.Now().Add(readsShift())
 	var ticks atomic.Int64
 	return func() time.Time { return start.Add(time.Duration(ticks.Add(1)) * time.Millisecond) }
+}
+
+// readsShift is how far the reads' clock is from the wall clock.
+func readsShift() time.Duration {
+	shift, err := time.ParseDuration(cmp.Or(os.Getenv("QUADIT_READS_SHIFT"), "-1h"))
+	if err != nil {
+		panic("QUADIT_READS_SHIFT: " + err.Error())
+	}
+	return shift
+}
+
+// readsDay names the day n days from today by the reads' clock, which is
+// the server's: by the wall clock it is another day for as long as the two
+// are on either side of midnight (the first hour of a day in UTC, with the
+// clock an hour behind), and a cycle made by one and charted by the other
+// is then a day off.
+func readsDay(n int) string {
+	return time.Now().Add(readsShift()).UTC().AddDate(0, 0, n).Format("2006-01-02")
 }
 
 // TestEveryReadAnswersEachCallerTheSame holds every read the server has to
@@ -242,7 +256,7 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 		t.Helper()
 		return made(name, change(nil, token, typ, args))
 	}
-	day := func(offset int) string { return time.Now().UTC().AddDate(0, 0, offset).Format("2006-01-02") }
+	day := readsDay
 
 	// People, agents and projects.
 	rw.n.name(s.ownerID(t), "@aram")
@@ -691,7 +705,7 @@ func (rw *richWorkspace) reads() []read {
 		"/tasks?category=started", "/tasks?category=nope", "/tasks?open=0", "/tasks?open=1", "/tasks?waiting_on=me", "/tasks?waiting_on=@bea", "/tasks?waiting_on=outside", "/tasks?waiting_on=none",
 		"/tasks?held_by=@artist", "/tasks?label=art", "/tasks?label=infra", "/tasks?label=bug", "/tasks?label=nope", "/tasks?epic=Boss+fight", "/tasks?epic=Hardening", "/tasks?epic=none", "/tasks?epic=nope",
 		"/tasks?cycle=current", "/tasks?cycle=next", "/tasks?cycle=none", "/tasks?cycle=1", "/tasks?cycle=99", "/tasks?milestone=Alpha", "/tasks?milestone=Audit", "/tasks?milestone=nope",
-		"/tasks?priority=high", "/tasks?priority=1,2", "/tasks?priority=nope", "/tasks?due_before="+dayOffset(30), "/tasks?due_after="+dayOffset(30),
+		"/tasks?priority=high", "/tasks?priority=1,2", "/tasks?priority=nope", "/tasks?due_before="+readsDay(30), "/tasks?due_after="+readsDay(30),
 		"/tasks?mentions=@bea", "/tasks?mentions=me", "/tasks?watching=1", "/tasks?has_open_decision=1", "/tasks?asked=me", "/tasks?asked=@cy",
 		"/tasks?changed_since=1", "/tasks?since=100", "/tasks?updated_since=100", "/tasks?parent=SVA-1", "/tasks?parent=OPS-1", "/tasks?top_level=1", "/tasks?q=boss", "/tasks?q=keys",
 		"/tasks?keys=SVA-1,OPS-1,sva-2", "/tasks?trash=1", "/tasks?archived=1", "/tasks?sort=key", "/tasks?sort=-updated", "/tasks?sort=priority&limit=3", "/tasks?sort=nope",
@@ -1024,7 +1038,7 @@ func newNormaliser(baseURL string) *normaliser {
 	n.replace(baseURL, "http://quadit.test")
 	n.replace(strings.TrimPrefix(baseURL, "http://"), "quadit.test")
 	for offset := -40; offset <= 400; offset++ {
-		n.days[dayOffset(offset)] = fmt.Sprintf("<day%+d>", offset)
+		n.days[readsDay(offset)] = fmt.Sprintf("<day%+d>", offset)
 	}
 	return n
 }
@@ -1194,12 +1208,12 @@ func weeksAgo(day string) string {
 	var offset int
 	at, err := time.Parse("2006-01-02", day)
 	if _, scanErr := fmt.Sscanf(day, "<day%d>", &offset); scanErr == nil {
-		at, err = time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, offset), nil
+		at, err = time.Now().Add(readsShift()).UTC().Truncate(24*time.Hour).AddDate(0, 0, offset), nil
 	}
 	if err != nil {
 		return day
 	}
-	today := time.Now().UTC().Truncate(24 * time.Hour)
+	today := time.Now().Add(readsShift()).UTC().Truncate(24 * time.Hour)
 	thisWeek := today.AddDate(0, 0, -((int(today.Weekday()) + 6) % 7))
 	return fmt.Sprintf("<week-%d>", int(thisWeek.Sub(at).Hours()/24/7))
 }
