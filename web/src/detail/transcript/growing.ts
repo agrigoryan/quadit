@@ -118,6 +118,9 @@ export function settleTail(tail: string): string {
   if (/\\[`*_~[\]()!]/.test(para)) return text;
   const code = openCode(para);
   if (code) return text + "`".repeat(code.length) + closersOf(para.slice(0, code.at));
+  // A mark whose word is still to come (`1. **`) waits for it, as a line of only marks does.
+  const bare = /(?:^|[\s(])(\*{1,3}|_{1,3}|~~)$/.exec(para);
+  if (bare?.[1]) return settleTail(text.slice(0, text.length - bare[1].length));
   const link = openLink(para);
   const words = link ? para.slice(0, link.start) + link.words : para;
   const closers = closersOf(words);

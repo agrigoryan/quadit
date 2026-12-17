@@ -106,6 +106,14 @@ describe("what is not sure is left as it is", () => {
     expect(settleTail("a \\*b *c")).toBe("a \\*b *c");
   });
 
+  it("holds a mark until its word comes", () => {
+    expect(settleTail("Steps:\n\n1. first\n2. **")).toBe("Steps:\n\n1. first\n");
+    expect(settleTail("so it is **")).toBe("so it is ");
+    expect(settleTail("so it is (_")).toBe("so it is (");
+    expect(settleTail("so it is **bold**")).toBe("so it is **bold**");
+    expect(settleTail("run `ls **")).toBe("run `ls **`");
+  });
+
   it("holds a table's first row until its second is whole", () => {
     expect(settleTail("Scores:\n\n| a | b |")).toBe("Scores:\n");
     expect(settleTail("Scores:\n\n| a | b |\n|---|-")).toBe("Scores:\n");
