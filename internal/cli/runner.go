@@ -63,8 +63,14 @@ const runnerUsage = `usage: quadit runner [--computer ID] COMMAND
                           serve this computer: run the agents given work by you, until stopped
   join SERVER --workspace SLUG
                           set this computer up as one made for it there: {"computer", "name", "token"} on standard input
-  add PROJECT FOLDER      the folder an agent works in for a project's tasks
+  add PROJECT FOLDER [--mode worktree|in_place] [--base BRANCH]
+                          the folder an agent works in for a project's tasks: in a git repository,
+                          each task in a worktree of its own made from BRANCH (origin's default);
+                          elsewhere, or with --mode in_place, in the folder itself, one run at a time
   remove PROJECT          no folder for that project any more
+  worktrees               the tasks' worktrees on this computer: branch, state and size
+  worktree remove TASK [--discard]
+                          remove a task's worktree and branch; --discard loses what exists only there
   status [--json [--probe]]
                           this computer, its folders, the programs found and the runs open
   pause | resume          stop taking new runs, and take them again
@@ -118,13 +124,18 @@ func runnerCmd(ctx context.Context, args []string, sw switches, stdin io.Reader,
 	cmd, rest := args[0], args[1:]
 	opts, serveOK := serveOptions(rest)
 	server, slug, joinOK := joinArgs(rest, sw)
+	adding, addOK := addArgs(rest)
 	switch {
 	case cmd == "serve" && serveOK:
 		err = rc.serve(ctx, opts)
 	case cmd == "join" && joinOK:
 		err = rc.join(server, slug)
-	case cmd == "add" && len(rest) == 2:
-		err = rc.add(rest[0], rest[1])
+	case cmd == "add" && addOK:
+		err = rc.add(adding)
+	case cmd == "worktrees" && len(rest) == 0:
+		err = rc.worktrees()
+	case cmd == "worktree" && len(rest) >= 2 && rest[0] == "remove" && (len(rest) == 2 || len(rest) == 3 && rest[2] == "--discard"):
+		err = rc.removeWorktree(rest[1], len(rest) == 3)
 	case cmd == "remove" && len(rest) == 1:
 		err = rc.remove(rest[0])
 	case cmd == "status" && sw.json && (len(rest) == 0 || len(rest) == 1 && rest[0] == "--probe"):
@@ -421,23 +432,68 @@ func (rc *runnerCommand) serve(ctx context.Context, opts serveOpts) error {
 	return err
 }
 
+// adding is what quadit runner add was asked: the project, the folder,
+// and the mode and base when given.
+type adding struct {
+	project, folder, mode, base string
+}
+
+// addArgs reads add's arguments: PROJECT FOLDER, then --mode and --base,
+// each at most once.
+func addArgs(args []string) (adding, bool) {
+	var a adding
+	var plain []string
+	for i := 0; i < len(args); i++ {
+		name, value, eq := strings.Cut(args[i], "=")
+		if name != "--mode" && name != "--base" {
+			plain = append(plain, args[i])
+			continue
+		}
+		if !eq {
+			if i+1 == len(args) {
+				return a, false
+			}
+			i++
+			value = args[i]
+		}
+		target := &a.mode
+		if name == "--base" {
+			target = &a.base
+		}
+		if *target != "" || value == "" {
+			return a, false
+		}
+		*target = value
+	}
+	if len(plain) != 2 || a.mode != "" && a.mode != agentrunner.ModeWorktree && a.mode != agentrunner.ModeInPlace {
+		return a, false
+	}
+	a.project, a.folder = plain[0], plain[1]
+	return a, true
+}
+
 // add sets the folder of a project, setting the computer up first when it
 // is not.
-func (rc *runnerCommand) add(project, folder string) error {
+func (rc *runnerCommand) add(a adding) error {
 	rules, err := runnerFolderRules()
 	if err != nil {
 		return err
 	}
-	return rc.addWith(rules, project, folder)
+	return rc.addWith(rules, a)
 }
 
-func (rc *runnerCommand) addWith(rules folderRules, project, folder string) error {
+func (rc *runnerCommand) addWith(rules folderRules, a adding) error {
+	project, folder := a.project, a.folder
 	if abs, err := filepath.Abs(expandHome(folder, rules.home)); err == nil {
 		folder = abs
 	}
 	canon, label, identity, err := rules.approve(folder)
 	if err != nil {
 		return errors.New(strings.Replace(err.Error(), "folder= must be", "the folder must be", 1))
+	}
+	place, err := rc.placeOf(a, canon, label)
+	if err != nil {
+		return err
 	}
 	held, err := agentrunner.HoldSetup(rc.dir)
 	if err != nil {
@@ -448,7 +504,10 @@ func (rc *runnerCommand) addWith(rules folderRules, project, folder string) erro
 	if err != nil {
 		return err
 	}
-	f, err := rc.computer(s).SetFolder(rc.ctx, project, agentrunner.FolderSpec{Label: label, Mode: agentrunner.ModeInPlace})
+	if err := rc.apart(s, project, canon, label, identity, place); err != nil {
+		return err
+	}
+	f, err := rc.computer(s).SetFolder(rc.ctx, project, agentrunner.FolderSpec{Label: label, Mode: place.mode, Base: a.base})
 	if err != nil {
 		return fmt.Errorf("cannot set the folder of %s: %w", project, err)
 	}
@@ -462,11 +521,92 @@ func (rc *runnerCommand) addWith(rules folderRules, project, folder string) erro
 		return fmt.Errorf("%s changed while it was added (moved or replaced): nothing was saved here; add it again", label)
 	}
 	s.Folders = slices.DeleteFunc(s.Folders, func(l agentrunner.LocalFolder) bool { return l.ProjectID == f.ProjectID })
-	s.Folders = append(s.Folders, agentrunner.LocalFolder{ProjectID: f.ProjectID, Project: key, Path: canon, Label: label, Identity: identity})
+	s.Folders = append(s.Folders, agentrunner.LocalFolder{ProjectID: f.ProjectID, Project: key, Path: canon, Label: label, Identity: identity,
+		Mode: place.mode, Base: a.base, Repo: place.repo.Root, Sub: place.repo.Sub})
 	if err := agentrunner.WriteSetup(rc.dir, s); err != nil {
 		return err
 	}
-	fmt.Fprintf(rc.out, "agents work on %s's tasks in %s on this computer\n", key, label)
+	switch {
+	case place.mode == agentrunner.ModeWorktree:
+		from := "origin's default branch (or, with no remote, the branch the checkout is on)"
+		if a.base != "" {
+			from = a.base
+		}
+		fmt.Fprintf(rc.out, "agents work on %s's tasks from %s on this computer, each task in a worktree of its own made from %s\n", key, label, from)
+	case place.why != "":
+		fmt.Fprintf(rc.out, "agents work on %s's tasks in %s on this computer, one run at a time (%s)\n", key, label, place.why)
+	default:
+		fmt.Fprintf(rc.out, "agents work on %s's tasks in %s on this computer, one run at a time\n", key, label)
+	}
+	return nil
+}
+
+// folderPlace is how a folder added is worked in: its mode, its
+// repository in worktree mode, and why it is in place when that was not
+// asked.
+type folderPlace struct {
+	mode string
+	repo agentrunner.RepoFolder
+	why  string
+}
+
+// placeOf decides a folder's mode (W1): worktree when it is in a git
+// repository with a commit and git makes worktrees, unless in place is
+// asked; worktree asked of any other folder is refused, with why.
+func (rc *runnerCommand) placeOf(a adding, canon, label string) (folderPlace, error) {
+	if a.mode == agentrunner.ModeInPlace {
+		if a.base != "" {
+			return folderPlace{}, errors.New("--base is for worktree mode: a folder in place works on what it has checked out")
+		}
+		return folderPlace{mode: agentrunner.ModeInPlace}, nil
+	}
+	asked := a.mode == agentrunner.ModeWorktree || a.base != ""
+	repo, err := agentrunner.FolderRepo(rc.ctx, canon)
+	if err == nil {
+		err = agentrunner.CheckGit(rc.ctx)
+	}
+	if err == nil && a.base != "" {
+		err = agentrunner.CheckBase(rc.ctx, repo.Root, a.base)
+	}
+	switch {
+	case err == nil:
+		return folderPlace{mode: agentrunner.ModeWorktree, repo: repo}, nil
+	case asked:
+		return folderPlace{}, fmt.Errorf("%s cannot work in worktrees: %w", label, err)
+	case errors.Is(err, agentrunner.ErrNoRepository):
+		return folderPlace{mode: agentrunner.ModeInPlace}, nil
+	}
+	return folderPlace{mode: agentrunner.ModeInPlace, why: err.Error()}, nil
+}
+
+// apart refuses a folder that is, holds or lies inside another folder of
+// this computer, or the runner's own, or one repository through two
+// folders of worktree mode (W2). The project's own folder, replaced, is
+// no other.
+func (rc *runnerCommand) apart(s agentrunner.Setup, project, canon, label, identity string, place folderPlace) error {
+	up := identitiesUp(canon)
+	if own, err := fileIdentity(rc.dir); err == nil && (slices.Contains(up, own) || slices.Contains(identitiesUp(rc.dir), identity)) {
+		return fmt.Errorf("%s is, holds or lies inside Quadit's own runner folder: pick the project's own folder", label)
+	}
+	for _, f := range s.Folders {
+		if strings.EqualFold(f.Project, project) || f.ProjectID == project {
+			continue
+		}
+		switch {
+		case f.Identity == identity:
+			return fmt.Errorf("%s is the folder of %s already: one folder works for one project", label, f.Project)
+		case slices.Contains(up, f.Identity):
+			return fmt.Errorf("%s lies inside %s, the folder of %s: two projects' runs would share files", label, f.Label, f.Project)
+		case slices.Contains(identitiesUp(f.Path), identity):
+			return fmt.Errorf("%s holds %s, the folder of %s: two projects' runs would share files", label, f.Label, f.Project)
+		}
+		if place.mode != agentrunner.ModeWorktree || f.Mode != agentrunner.ModeWorktree {
+			continue
+		}
+		if other, err := agentrunner.FolderRepo(rc.ctx, f.Path); err == nil && other.Common == place.repo.Common {
+			return fmt.Errorf("%s is in the same repository as %s, the folder of %s, and both work in worktrees: one repository works for one project", label, f.Label, f.Project)
+		}
+	}
 	return nil
 }
 
