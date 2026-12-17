@@ -8,7 +8,7 @@
 import { useMemo } from "react";
 import { useCan } from "@/data/access";
 import { sendOnce } from "@/data/mutate";
-import { useLookup, useMember, useRows } from "@/data/selectors";
+import { useLookup, useMe, useMember, useRows } from "@/data/selectors";
 import { t } from "@/lib/i18n";
 import type { Task } from "@/types/core";
 import { isOpenRun, type Run } from "@/types/runs";
@@ -43,7 +43,9 @@ export function useFreshAgents(task: Task): string[] {
   const all = useRows("runs");
   const members = useLookup("members");
   const can = useCan();
-  const mayWrite = can.editTask(task);
+  const me = useMe();
+  // A person who may write it: an agent starts no session afresh (the server refuses it).
+  const mayWrite = can.editTask(task) && me.kind !== "agent";
   return useMemo(
     () =>
       mayWrite
@@ -57,7 +59,7 @@ export function useFreshAgents(task: Task): string[] {
 }
 
 interface Props {
-  task: Pick<Task, "id" | "key">;
+  task: Pick<Task, "id" | "key" | "kind">;
   /** The agent's user id; null while nothing is being confirmed. */
   agentId: string | null;
   onClose: () => void;
@@ -77,7 +79,11 @@ export function NewSessionDialog({ task, agentId, onClose, finalFocus }: Props) 
       open={!!agentId}
       onOpenChange={(open) => !open && onClose()}
       title={t("transcript.freshTitle", { agent: handle })}
-      body={t("transcript.freshBody", { agent: handle, key: task.key })}
+      body={
+        task.kind === "chat"
+          ? t("transcript.freshBodyChat", { agent: handle })
+          : t("transcript.freshBody", { agent: handle, key: task.key })
+      }
       confirm={t("transcript.fresh")}
       safe
       onConfirm={() =>

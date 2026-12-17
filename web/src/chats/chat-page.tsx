@@ -4,7 +4,7 @@
 // agent, its project, where it runs, the tasks it handed off, New session,
 // and to its person the archive and the trash. A chat has no properties.
 
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Archive, Ellipsis, RotateCcw, SquarePen, Trash2 } from "lucide-react";
 import { Link, Navigate, useLocation, useParams } from "react-router";
 import { archiveChat, renameChat, trashChat } from "@/chats/actions";
@@ -34,32 +34,45 @@ import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/ui/menu";
 import { ProjectGlyph } from "@/ui/project-glyph";
 import { Loading } from "@/ui/spinner";
 
-/** The title, to rename in place for one who may. */
+/**
+ * The title, on one line at a section's size, cut with an ellipsis (a
+ * chat's title starts as its first message), the whole in a tooltip; to
+ * rename in place for one who may. Escape leaves it as it was.
+ */
 function ChatTitle({ chat, editable }: { chat: Task; editable: boolean }) {
   const [draft, setDraft] = useState<string | null>(null);
-  const type = "text-lg font-semibold tracking-tight lg:text-2xl";
-  if (!editable) return <h2 className={cx(type, "py-0.5 break-words")}>{chat.title}</h2>;
+  // Set by Escape before the box loses the focus: the blur that follows saves nothing.
+  const cancelled = useRef(false);
+  const type = "text-base font-semibold tracking-tight";
+  if (!editable)
+    return (
+      <h2 title={chat.title} className={cx(type, "truncate py-0.5")}>
+        {chat.title}
+      </h2>
+    );
   const save = () => {
     const next = (draft ?? chat.title).replace(/\s+/g, " ").trim();
-    if (next && next !== chat.title) renameChat(chat, next);
+    if (!cancelled.current && next && next !== chat.title) renameChat(chat, next);
+    cancelled.current = false;
     setDraft(null);
   };
   return (
     <input
       aria-label={t("chats.rename")}
+      title={chat.title}
       value={draft ?? chat.title}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={save}
       onKeyDown={(e) => {
         if (e.key === "Enter") e.currentTarget.blur();
         if (e.key === "Escape") {
-          setDraft(null);
+          cancelled.current = true;
           e.currentTarget.blur();
         }
       }}
       className={cx(
         type,
-        "-mx-1 w-full rounded-md bg-transparent px-1 py-0.5 outline-none hover:bg-hover focus:bg-hover",
+        "-mx-1 w-full truncate rounded-md bg-transparent px-1 py-0.5 outline-none hover:bg-hover focus:bg-hover",
       )}
     />
   );
@@ -208,7 +221,9 @@ function ChatBody({ chat }: { chat: Task }) {
   const waiting = status === "waiting";
   const loading = status === "loading" || waiting;
   return (
-    <div {...drop.handlers} className="relative flex min-h-0 flex-1 flex-col">
+    // Bounded by the page (as a task's own page is), so that its scroller scrolls; marked as a task's page, so
+    // that an address's #decision-… or #comment-… is brought into view and lit.
+    <div {...drop.handlers} data-task-page className="relative flex h-full min-h-0 flex-col">
       <Banner chat={chat} />
       <div data-task-scroll className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div className="mx-auto max-w-[78rem] lg:grid lg:min-h-full lg:grid-cols-[minmax(0,1fr)_19rem] lg:grid-rows-[auto_1fr]">

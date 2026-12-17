@@ -1,4 +1,5 @@
-// Dropping files anywhere on a task attaches them. The part of the screen
+// Dropping files anywhere on a task attaches them; on a chat, they go with
+// the message being written, as the paperclip's do. The part of the screen
 // that shows the task spreads `handlers` on its frame and draws `note`
 // inside it.
 
@@ -8,6 +9,7 @@ import { t } from "@/lib/i18n";
 import type { Task } from "@/types/core";
 import { carriesFiles } from "@/data/files";
 import { attachToTask } from "@/detail/uploads";
+import { addDraftFiles } from "@/detail/comment-actions";
 
 interface FileDrop {
   handlers: {
@@ -49,13 +51,15 @@ export function useFileDrop(task: Task | undefined): FileDrop {
       onDrop: (e) => {
         if (!task || !canDrop || !carriesFiles(e)) return;
         e.preventDefault();
-        attachToTask(task, [...e.dataTransfer.files]);
+        // A chat has no files of its own: they go with the next message, to be taken out before it is sent.
+        if (task.kind === "chat") addDraftFiles(task.id, [...e.dataTransfer.files]);
+        else attachToTask(task, [...e.dataTransfer.files]);
       },
     },
     note: dragging && (
       <div className="pointer-events-none absolute inset-1 z-10 flex items-start justify-center rounded-lg border-2 border-dashed border-accent pt-14">
         <span className="rounded-md bg-accent px-2.5 py-1 text-sm font-medium text-accent-ink shadow-pop">
-          {t("detail.files.drop")}
+          {t(task?.kind === "chat" ? "chats.dropFiles" : "detail.files.drop")}
         </span>
       </div>
     ),
