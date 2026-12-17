@@ -11,7 +11,8 @@ import type { Decision, FeedEvent, Outcome } from "@/types/core";
 import { Badge } from "@/ui/badge";
 import { Button, IconButton } from "@/ui/button";
 import { Input } from "@/ui/input";
-import { Markdown } from "@/ui/markdown";
+import { Markdown, writerOf } from "@/ui/markdown";
+import { useMember } from "@/data/selectors";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/ui/menu";
 import { pick } from "@/decisions/actions";
 import { optionsOf, useMemberName, type Viewer } from "@/decisions/data";
@@ -109,6 +110,8 @@ interface ResultProps {
 
 /** The answer in words: the outcome, the note, who answered and when; sent back, whom it waits on now. */
 export function DecisionResult({ decision, viewer, onUnclear }: ResultProps) {
+  // The note is its answerer's words: an agent's show no image from elsewhere.
+  const answerer = writerOf(useMember(decision.decided_by));
   if (decision.state === "open") return null;
   if (decision.state === "not_needed") return <NotNeeded decision={decision} />;
   const sentBack = decision.state === "sent_back";
@@ -132,7 +135,7 @@ export function DecisionResult({ decision, viewer, onUnclear }: ResultProps) {
         </p>
         {decision.outcome_note && (
           <div className="mt-1.5 border-l-2 border-line-strong pl-2.5">
-            <Markdown text={decision.outcome_note} tight />
+            <Markdown text={decision.outcome_note} tight by={answerer} />
           </div>
         )}
         <div className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-ink-2">

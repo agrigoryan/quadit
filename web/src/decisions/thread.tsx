@@ -11,7 +11,7 @@ import { exact } from "@/lib/time";
 import type { Comment, Decision } from "@/types/core";
 import { Avatar } from "@/ui/avatar";
 import { IconButton } from "@/ui/button";
-import { Markdown } from "@/ui/markdown";
+import { Markdown, writerOf } from "@/ui/markdown";
 import { MentionTextarea } from "@/ui/mention-textarea";
 import { addComment } from "@/decisions/actions";
 import { nameOf, useThread } from "@/decisions/data";
@@ -64,7 +64,7 @@ function Entry({ comment }: { comment: Comment }) {
             <Ago ms={comment.created_at} />
           </time>
         </p>
-        <Markdown text={comment.body} tight />
+        <Markdown text={comment.body} tight by={writerOf(author)} />
       </div>
     </li>
   );

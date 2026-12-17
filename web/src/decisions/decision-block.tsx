@@ -12,7 +12,8 @@ import type { Decision, DecisionOption } from "@/types/core";
 import { DecisionMentions } from "@/detail/mentions";
 import { Button, IconButton } from "@/ui/button";
 import { Input } from "@/ui/input";
-import { Markdown } from "@/ui/markdown";
+import { Markdown, writerOf } from "@/ui/markdown";
+import { useMember } from "@/data/selectors";
 import { closeDecision, deleteDecision, markUnclear, pick } from "@/decisions/actions";
 import type { CompareProps } from "@/decisions/compare-state";
 import { CompareView } from "@/decisions/compare-view";
@@ -109,6 +110,8 @@ export function DecisionBlock({ decision, answerKey = false }: Props) {
   const allMedia = options.flatMap((o) => media[o.id] ?? []);
   const aspect = allMedia.length > 0 ? mediaAspect(allMedia) : null;
   const askedName = useMemberName(decision.asked_id, t("common.someone"));
+  // Its details are its asker's words: an agent's show no image from elsewhere.
+  const asker = writerOf(useMember(decision.created_by));
   const answererName = useMemberName(decision.decided_by, t("common.someone"));
 
   const [prompt, setPrompt] = useState<NotePrompt | null>(null);
@@ -207,7 +210,7 @@ export function DecisionBlock({ decision, answerKey = false }: Props) {
       />
       <DecisionHeader decision={decision} viewer={viewer} onEdit={() => setEditing(true)} onDelete={askDelete} />
       <h3 className="mt-1.5 text-lg leading-snug font-semibold tracking-tight text-balance">{decision.question}</h3>
-      {decision.details && <Markdown text={decision.details} className="mt-1.5 text-ink-2" />}
+      {decision.details && <Markdown text={decision.details} by={asker} className="mt-1.5 text-ink-2" />}
       <QuestionFiles files={questionFiles} />
       {!choice && <ApprovalAction decision={decision} />}
       <UnclearNote decision={decision} viewer={viewer} />

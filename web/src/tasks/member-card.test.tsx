@@ -66,7 +66,7 @@ function show(children: ReactNode) {
 
 describe("the card about a member", () => {
   it("opens from a mention in Markdown, says who they are, and leads to their tasks", async () => {
-    show(<Markdown text="Ask @ann about it." />);
+    show(<Markdown by="person" text="Ask @ann about it." />);
     fireEvent.click(screen.getByRole("button", { name: "About Ann Owner" }));
     const card = await screen.findByRole("dialog", { name: "Ann Owner" });
     expect(within(card).getByText("@ann · Person")).toBeInTheDocument();
@@ -77,14 +77,14 @@ describe("the card about a member", () => {
   });
 
   it("says of an agent that it is one", async () => {
-    show(<Markdown text="@bot will do it." />);
+    show(<Markdown by="person" text="@bot will do it." />);
     fireEvent.click(screen.getByRole("button", { name: "About Build Bot" }));
     const card = await screen.findByRole("dialog", { name: "Build Bot" });
     expect(within(card).getByText("@bot · Agent")).toBeInTheDocument();
   });
 
   it("closes with Escape and gives the focus back to what opened it", async () => {
-    show(<Markdown text="Ask @ann." />);
+    show(<Markdown by="person" text="Ask @ann." />);
     const mention = screen.getByRole("button", { name: "About Ann Owner" });
     mention.focus();
     fireEvent.click(mention);

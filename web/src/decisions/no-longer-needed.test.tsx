@@ -3,7 +3,8 @@
 // may say so (whoever asked or was asked, the person answering for the
 // agent that asked, an admin) of a question open or sent back, with an
 // optional note in place; such a question reads as history, and a question
-// sent back reads as waiting on whoever asked it.
+// sent back reads as waiting on whoever asked it. An image in an agent's
+// words on a question is a link (ui/markdown.tsx).
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
@@ -15,8 +16,9 @@ import { standingOf } from "@/decisions/data";
 import { noteSaidBefore } from "@/decisions/decision-meta";
 import { useTaskDecisions } from "@/decisions/data";
 import { DecisionBlock } from "@/decisions/decision-block";
+import { ThreadBody } from "@/decisions/thread";
 import { WithQuery } from "@/test/query";
-import type { Decision, Member, Task, User, Workspace } from "@/types/core";
+import type { Comment, Decision, Member, Task, User, Workspace } from "@/types/core";
 import { TooltipProvider } from "@/ui/tooltip";
 
 type Sent = { type: string; args: Record<string, unknown> };
@@ -199,5 +201,74 @@ describe("where a question stands", () => {
     ["no longer needed", { state: "not_needed", asked_id: "u1", created_by: "u2" }, "settled"],
   ] as const)("%s", (_, decision, standing) => {
     expect(standingOf(decision, "u1")).toBe(standing);
+  });
+});
+
+describe("an image in a question's words", () => {
+  const img = "![the chart](https://example.com/chart.png)";
+
+  it("is a link in an agent's details and answer note, and an image in a person's", () => {
+    show(
+      ann,
+      question({
+        details: img,
+        state: "picked",
+        outcome: "as_is",
+        outcome_note: img,
+        decided_by: "a1",
+        picked_option_id: "o1",
+      }),
+    );
+    expect(within(card()).getAllByRole("link", { name: "the chart" })).toHaveLength(2);
+    expect(card().querySelector("img")).toBeNull();
+    show(
+      ann,
+      question({
+        details: img,
+        created_by: "u1",
+        state: "picked",
+        outcome: "as_is",
+        outcome_note: img,
+        decided_by: "u2",
+        picked_option_id: "o1",
+      }),
+    );
+    expect(card().querySelectorAll('img[src="https://example.com/chart.png"]')).toHaveLength(2);
+  });
+});
+
+describe("an image in a comment on a question", () => {
+  it("is a link in an agent's comment, and an image in a person's", () => {
+    const img = "![the chart](https://example.com/chart.png)";
+    const said = (id: string, author_id: string) =>
+      ({
+        id,
+        subject_type: "decision",
+        subject_id: "d1",
+        kind: "comment",
+        author_id,
+        body: img,
+        created_at: 1,
+      }) as Comment;
+    cleanup();
+    clearStore();
+    loadBootstrap("acme", {
+      seq: 1,
+      me: ann,
+      user: { id: ann.user_id } as User,
+      workspace: { id: "w", slug: "acme" } as Workspace,
+      members: [ann, coder],
+      comments: [said("c1", "a1"), said("c2", "u1")],
+    });
+    render(
+      <MemoryRouter>
+        <TooltipProvider>
+          <ThreadBody decision={question()} readOnly placeholder="" />
+        </TooltipProvider>
+      </MemoryRouter>,
+      { wrapper: WithQuery },
+    );
+    expect(screen.getAllByRole("link", { name: "the chart" })).toHaveLength(1);
+    expect(document.querySelectorAll('img[src="https://example.com/chart.png"]')).toHaveLength(1);
   });
 });

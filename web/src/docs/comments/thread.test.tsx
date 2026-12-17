@@ -187,3 +187,22 @@ describe("Thread", () => {
     expect(screen.queryByRole("img", { name: "other.png" })).toBeNull();
   });
 });
+
+describe("an image in a comment on a page", () => {
+  const agent = { user_id: "a1", role: "member", name: "Claude", kind: "agent", handle: "claude" } as Member;
+  const body = "See ![the boss](https://example.com/boss.png)";
+
+  it("is a link in an agent's comment, and an image in a person's", () => {
+    clearStore();
+    loadBootstrap("acme", {
+      seq: 1,
+      me: member,
+      user: { id: "u1" } as User,
+      workspace: { id: "w", slug: "acme", name: "Acme" } as Workspace,
+      members: [member, agent],
+    });
+    show([{ ...reply, author_id: "a1", body }, { ...reply, id: "c3", body, created_at: 3 }]);
+    expect(screen.getByRole("link", { name: "the boss" })).toHaveAttribute("href", "https://example.com/boss.png");
+    expect(document.querySelectorAll('img[src="https://example.com/boss.png"]')).toHaveLength(1);
+  });
+});

@@ -10,7 +10,7 @@ import { api, ApiError } from "@/data/api";
 import { clearStore, loadBootstrap } from "@/data/store";
 import { WithQuery } from "@/test/query";
 import type { Member, User, Workspace } from "@/types/core";
-import { Markdown } from "@/ui/markdown";
+import { Markdown, writerOf } from "@/ui/markdown";
 
 beforeEach(() => {
   clearStore();
@@ -31,7 +31,7 @@ afterEach(() => vi.restoreAllMocks());
 const show = (text: string) =>
   render(
     <MemoryRouter initialEntries={["/acme/tasks"]}>
-      <Markdown text={text} />
+      <Markdown by="person" text={text} />
     </MemoryRouter>,
     { wrapper: WithQuery },
   ).container;
@@ -75,7 +75,7 @@ describe("a task list's boxes", () => {
     const tick = vi.fn<(next: string) => void>();
     render(
       <MemoryRouter>
-        <Markdown text={text} onTick={tick} />
+        <Markdown by="person" text={text} onTick={tick} />
       </MemoryRouter>,
     );
     const boxes = screen.getAllByRole("checkbox");
@@ -91,9 +91,50 @@ describe("a task list's boxes", () => {
   it("are shown, not ticked, where the text may not be changed", () => {
     render(
       <MemoryRouter>
-        <Markdown text={text} />
+        <Markdown by="person" text={text} />
       </MemoryRouter>,
     );
     for (const box of screen.getAllByRole("checkbox")) expect(box).toBeDisabled();
+  });
+});
+
+describe("images, by who wrote them", () => {
+  const draw = (by: "agent" | "person", text: string) =>
+    render(
+      <MemoryRouter>
+        <Markdown by={by} text={text} />
+      </MemoryRouter>,
+      { wrapper: WithQuery },
+    ).container;
+  const words =
+    "![the boss](https://example.com/boss.png) and ![ours](/f/0190a/boss.png) and ![here](" +
+    `${location.origin}/f/0190b/x.png)`;
+
+  it("shows an agent's image from elsewhere as a link with its words, and this server's own files as images", () => {
+    const at = draw("agent", words);
+    expect(at.querySelector('img[src="https://example.com/boss.png"]')).toBeNull();
+    expect(screen.getByRole("link", { name: "the boss" })).toHaveAttribute("href", "https://example.com/boss.png");
+    expect(at.querySelector('img[src="/f/0190a/boss.png"]')).toHaveAttribute("alt", "ours");
+    expect(at.querySelectorAll("img")).toHaveLength(2);
+  });
+
+  it("takes no look-alike for its own: another origin's /f/, or a path that only starts like it", () => {
+    const at = draw(
+      "agent",
+      "![a](https://elsewhere.example/f/1/x.png) ![b](/files/x.png) ![c](//elsewhere.example/f/1)",
+    );
+    expect(at.querySelectorAll("img")).toHaveLength(0);
+    expect(screen.getAllByRole("link")).toHaveLength(3);
+  });
+
+  it("shows a person's images as written", () => {
+    const at = draw("person", words);
+    expect(at.querySelectorAll("img")).toHaveLength(3);
+  });
+
+  it("takes a writer it does not know for an agent", () => {
+    expect(writerOf(undefined)).toBe("agent");
+    expect(writerOf({ kind: "agent" })).toBe("agent");
+    expect(writerOf({ kind: "person" })).toBe("person");
   });
 });

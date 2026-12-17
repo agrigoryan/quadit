@@ -15,6 +15,13 @@ import { TaskMention } from "@/ui/task-mention";
 // reads (lib/page-refs.ts), shown as the page (ui/page-mention.tsx). Where
 // the text may be changed, the boxes of a task list ("- [ ] milk") can be
 // ticked.
+//
+// Who wrote a text decides how its images show, and every drawing of
+// Markdown names it (`by`, required): what an agent wrote may point
+// anywhere, so of its images only this server's own files (/f/…, an
+// upload of the workspace) load, and any other shows as a link with its
+// words, loading nothing until the reader follows it. A person's text
+// shows its images as written.
 
 interface Node {
   type: string;
@@ -154,9 +161,27 @@ function TaskBox({ node: _node, ...rest }: ComponentProps<"input"> & ExtraProps)
 
 const components = { a: RefLink, li: ListItem, input: TaskBox };
 
-/** An image as a link to it, with its words: nothing is loaded from where it points until the reader follows it. */
-function ImageLink({ src, alt }: ComponentProps<"img"> & ExtraProps) {
+/** Who wrote a text: an agent, or a person (see the file's comment). */
+export type Writer = "agent" | "person";
+
+/** The writer a member is; one not known (gone from the workspace) is taken for an agent, whose images do not load. */
+export const writerOf = (member: { kind?: string } | undefined): Writer =>
+  member?.kind === "person" ? "person" : "agent";
+
+/** Whether an image's address is this server's own file: the same origin, under /f/. */
+export function ownFile(src: string): boolean {
+  try {
+    const url = new URL(src, location.origin);
+    return url.origin === location.origin && url.pathname.startsWith("/f/");
+  } catch {
+    return false;
+  }
+}
+
+/** An image in an agent's words: this server's own file as an image; any other as a link to it, with its words. */
+function AgentImage({ src, alt, node: _node, ...rest }: ComponentProps<"img"> & ExtraProps) {
   if (typeof src !== "string" || !src) return <>{alt}</>;
+  if (ownFile(src)) return <img src={src} alt={alt} {...rest} />;
   return (
     <a href={src} target="_blank" rel="noreferrer noopener">
       {alt || src}
@@ -164,7 +189,10 @@ function ImageLink({ src, alt }: ComponentProps<"img"> & ExtraProps) {
   );
 }
 
-const withImageLinks = { ...components, img: ImageLink };
+const byWriter: Record<Writer, typeof components & { img?: typeof AgentImage }> = {
+  person: components,
+  agent: { ...components, img: AgentImage },
+};
 
 interface Props {
   text: string;
@@ -173,18 +201,18 @@ interface Props {
   className?: string;
   /** Given, a task list's boxes can be ticked: it is handed the text with the box changed, to save. */
   onTick?: (next: string) => void;
-  /** Images shown as links to them, not loaded: for words an agent wrote, which may point anywhere. */
-  imagesAsLinks?: boolean;
+  /** Who wrote it, which decides how its images show (see the file's comment). */
+  by: Writer;
 }
 
-export const Markdown = memo(function Markdown({ text, tight, className, onTick, imagesAsLinks }: Props) {
+export const Markdown = memo(function Markdown({ text, tight, className, onTick, by }: Props) {
   return (
     <div className={cx("md", tight && "md-tight", className)}>
       <Tick value={onTick ? (offset) => onTick(flipBox(text, offset)) : null}>
         <ReactMarkdown
           remarkPlugins={[remarkGfm, remarkRefs]}
           urlTransform={allowRefs}
-          components={imagesAsLinks ? withImageLinks : components}
+          components={byWriter[by]}
         >
           {text}
         </ReactMarkdown>
@@ -194,12 +222,12 @@ export const Markdown = memo(function Markdown({ text, tight, className, onTick,
 });
 
 /** One part of a text drawn in parts: no frame of its own, so that the parts read as one text in MarkdownParts' frame. */
-const Part = memo(function Part({ text, imagesAsLinks }: { text: string; imagesAsLinks?: boolean }) {
+const Part = memo(function Part({ text, by }: { text: string; by: Writer }) {
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm, remarkRefs]}
       urlTransform={allowRefs}
-      components={imagesAsLinks ? withImageLinks : components}
+      components={byWriter[by]}
     >
       {text}
     </ReactMarkdown>
@@ -215,19 +243,19 @@ export function MarkdownParts({
   parts,
   tight,
   className,
-  imagesAsLinks,
+  by,
 }: {
   parts: readonly string[];
   tight?: boolean;
   className?: string;
-  imagesAsLinks?: boolean;
+  by: Writer;
 }) {
   return (
     <div className={cx("md", tight && "md-tight", className)}>
       {parts.map((text, i) => (
         // By place: a part keeps its place as the text grows, and the one being written becomes the next finished one.
         // oxlint-disable-next-line react/no-array-index-key -- see above
-        <Part key={i} text={text} imagesAsLinks={imagesAsLinks} />
+        <Part key={i} text={text} by={by} />
       ))}
     </div>
   );

@@ -17,7 +17,7 @@ import type { DocComment } from "@/types/docs";
 import { Avatar } from "@/ui/avatar";
 import { IconButton } from "@/ui/button";
 import { FileGrid } from "@/ui/file-grid";
-import { Markdown } from "@/ui/markdown";
+import { Markdown, writerOf } from "@/ui/markdown";
 import { Ago } from "@/ui/ago";
 
 interface Props {
@@ -266,7 +266,7 @@ function CommentBody({
             </button>
           )}
         </div>
-        <Markdown text={comment.body} tight />
+        <Markdown text={comment.body} tight by={writerOf(author)} />
         <FileGrid files={files} small className="mt-1.5" />
       </div>
     </div>

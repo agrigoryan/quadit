@@ -1003,11 +1003,26 @@ describe("what the block keeps in view", () => {
     expect(page_).not.toHaveBeenCalled();
   });
 
-  it("shows an image in the agent's words as a link, loading nothing", async () => {
+  it("shows an image in the agent's words as a link, loading nothing, and this server's own files as images", async () => {
     show(run("running"));
-    await sendLive(page([text("Here: ![the boss](https://example.com/boss.png)")], { ended: false }));
+    await sendLive(
+      page([text("Here: ![the boss](https://example.com/boss.png) ![ours](/f/0190a/boss.png)")], { ended: false }),
+    );
     const link = await screen.findByRole("link", { name: "the boss" });
     expect(link).toHaveAttribute("href", "https://example.com/boss.png");
+    expect(document.querySelector('img[src="https://example.com/boss.png"]')).toBeNull();
+    expect(document.querySelector('img[src="/f/0190a/boss.png"]')).not.toBeNull();
+  });
+
+  it("shows an image in a run's summary as a link too", async () => {
+    server.read(`${ITEMS}/stream?after=0`, 404);
+    server.read(`${ITEMS}?after=0`, 404);
+    const view = show(run("running"));
+    await waitFor(() => expect(server.requests).toContain(`${ITEMS}?after=0`));
+    view.rerender(
+      run("failed", { reason: "program_error", summary: "Gave up: ![the log](https://example.com/log.png)" }),
+    );
+    expect(await screen.findByRole("link", { name: "the log" })).toHaveAttribute("href", "https://example.com/log.png");
     expect(document.querySelector("img")).toBeNull();
   });
 
