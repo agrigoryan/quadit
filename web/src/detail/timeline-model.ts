@@ -88,8 +88,9 @@ export interface TimelineSources {
    * Earlier events remain unread: the timeline starts at the first event
    * read, and what came before it (its comments, runs and questions too)
    * waits behind "Show earlier", so no stretch shows without its lines;
-   * but for a run still open and a question still waiting for its answer,
-   * which stay in reach, at the start.
+   * but for what reaches into what was read (a run still open or ended
+   * since, a thread with a reply since, a question still waiting for its
+   * answer), which shows at the start.
    */
   earlier?: boolean;
   /** The live comments, drawn as messages. */
@@ -381,9 +382,34 @@ function runCards(events: FeedEvent[], points: Point[], runs: Run[], replies: Ma
     });
 }
 
-/** A run still open or a question still asked: shown however long ago it began. */
-const stillOpen = (atom: Atom) =>
-  (atom.kind === "run" && isOpenRun(atom.item.run)) || (atom.kind === "question" && atom.decision.state === "open");
+/** Whether a comment was written at or after a place in the feed; one not yet placed (just written here) was. */
+const writtenSince = (comment: Comment, start: number) => {
+  const seq = (comment as Comment & { created_seq?: number }).created_seq;
+  return seq === undefined || seq >= start;
+};
+
+/** Whether anything in a thread was written at or after `start`: its first comment, or any reply. */
+const threadSince = (thread: Thread | undefined, start: number) =>
+  !!thread && [thread.comment, ...thread.replies].some((comment) => writtenSince(comment, start));
+
+/**
+ * Whether something that began before the first event read still shows:
+ * a run still open, or one whose result or reply came at or after it (a
+ * long run that ended since); a thread with a reply since; a question
+ * still asked. However long ago it began, it is part of what was read.
+ */
+function reachesInto(atom: Atom, start: number): boolean {
+  switch (atom.kind) {
+    case "run":
+      return isOpenRun(atom.item.run) || atom.item.run.updated_seq >= start || threadSince(atom.item.reply, start);
+    case "comment":
+      return threadSince(atom.thread, start);
+    case "question":
+      return atom.decision.state === "open";
+    default:
+      return false;
+  }
+}
 
 export function buildTimeline(taskId: string, sources: TimelineSources): TimelineItem[] {
   const { events, comments, stored, runs, decisions, earlier } = sources;
@@ -431,7 +457,7 @@ export function buildTimeline(taskId: string, sources: TimelineSources): Timelin
   atoms.push(...runCards(events, points, runs, replies));
   const tieOf = (atom: Atom) => (atom.kind === "run" ? atom.tie : "");
   const start = earlier ? (events[0]?.seq ?? 0) : 0;
-  const shown = start > 0 ? atoms.filter((atom) => atom.seq >= start || stillOpen(atom)) : atoms;
+  const shown = start > 0 ? atoms.filter((atom) => atom.seq >= start || reachesInto(atom, start)) : atoms;
   shown.sort((a, b) => a.seq - b.seq || a.at - b.at || tieOf(a).localeCompare(tieOf(b)));
 
   const items: TimelineItem[] = [];

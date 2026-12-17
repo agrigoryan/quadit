@@ -6,6 +6,9 @@
 // opened on is not activity, nor the reader's own message. Following holds
 // still while the reader holds the pointer down or a selection in the
 // timeline, and after they open a row, until they scroll back to the bottom.
+// A task that is a conversation (it has a run) opens at its newest, the
+// bottom, following from the start; any other at its top, as does one
+// opened at an anchor (#decision-…), which goes there.
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { onTranscriptGrew } from "@/data/run-items";
@@ -40,9 +43,16 @@ interface Follow {
  * arrived, and what comes after is activity. `news` changes with each piece
  * of activity the timeline itself holds (timeline-announce.ts counts it);
  * `runs` are the task's runs, whose streams' rows count too, as `shows`
- * shows them.
+ * shows them. `atEnd`: open at the bottom once what the page opened on has
+ * arrived.
  */
-export function useFollowBottom(ready: boolean, news: number, runs: readonly string[], shows: TranscriptShows): Follow {
+export function useFollowBottom(
+  ready: boolean,
+  news: number,
+  runs: readonly string[],
+  shows: TranscriptShows,
+  atEnd = false,
+): Follow {
   const [box, setBox] = useState<HTMLElement | null>(null);
   const [behind, setBehind] = useState(false);
   const following = useRef(false);
@@ -110,11 +120,15 @@ export function useFollowBottom(ready: boolean, news: number, runs: readonly str
     };
   }, [box]);
 
-  // What the page opened on has arrived: following starts where the reader is.
+  // What the page opened on has arrived: following starts where the reader is, or at the bottom, taken there.
+  const opened = useRef(false);
   useLayoutEffect(() => {
     const scroller = scrollerOf(box);
-    if (ready && scroller) following.current = atBottom(scroller);
-  }, [ready, box]);
+    if (!ready || !scroller) return;
+    if (atEnd && !opened.current) scroller.scrollTop = scroller.scrollHeight;
+    opened.current = true;
+    following.current = atBottom(scroller);
+  }, [ready, box, atEnd]);
 
   const seen = useRef(news);
   useLayoutEffect(() => {

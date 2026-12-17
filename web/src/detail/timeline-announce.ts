@@ -5,7 +5,8 @@
 // screen readers, and counted for following the bottom
 // (detail/transcript/follow.ts). Nothing that was there once the page's
 // contents arrived is either: not what the page opened on, nor the history
-// read after it, nor the reader's own messages, nor what was taken away.
+// read after it (an earlier page read in: the place the history starts at
+// moves back), nor the reader's own messages, nor what was taken away.
 
 import { useState } from "react";
 import { useLookup, useMe } from "@/data/selectors";
@@ -57,23 +58,27 @@ const NO_QUEUED: Record<string, string[]> = {};
  * What changed since the timeline was last drawn. `ready`: the page's
  * contents have arrived; before that, nothing is news. `queued`: the agents
  * each comment waits for, by comment id (a run that takes one is news).
+ * `from`: where the history read starts (its first event); when it moves
+ * back, an earlier page was read in, and what it brings is not news.
  */
 export function useTimelineNews(
   items: TimelineItem[],
   ready: boolean,
   queued: Record<string, string[]> = NO_QUEUED,
+  from = 0,
 ): News {
   const me = useMe();
   const members = useLookup("members");
-  const [seen, setSeen] = useState<Seen & { ready: boolean; queued: Record<string, string[]> }>(() => ({
+  const [seen, setSeen] = useState<Seen & { ready: boolean; queued: Record<string, string[]>; from: number }>(() => ({
     ...seenIn(items),
     ready,
     queued,
+    from,
   }));
   const [told, setTold] = useState<News>({ said: "", news: 0 });
-  if (seen.items !== items || seen.ready !== ready || seen.queued !== queued) {
-    setSeen({ ...seenIn(items), ready, queued });
-    if (seen.ready && ready) {
+  if (seen.items !== items || seen.ready !== ready || seen.queued !== queued || seen.from !== from) {
+    setSeen({ ...seenIn(items), ready, queued, from });
+    if (seen.ready && ready && seen.from === from) {
       const parts: string[] = [];
       let changed = false;
       // A message that waited for an agent and no longer does, still there: its run took it.

@@ -186,9 +186,11 @@ export function Timeline({ task, loading, waiting }: Props) {
   const freshAgents = useFreshAgents(task);
   const fresh = useMemo(() => freshRuns(runs, freshAgents), [runs, freshAgents]);
   const ready = !loading;
-  const { said, news } = useTimelineNews(items, ready, useQueuedFor(task.id));
+  const { said, news } = useTimelineNews(items, ready, useQueuedFor(task.id), events[0]?.seq ?? 0);
   const runIds = useMemo(() => runs.map((run) => run.id), [runs]);
-  const { attach, behind, toBottom } = useFollowBottom(ready, news, runIds, useTranscriptShows());
+  // A conversation opens at its newest; a task opened at an anchor goes there instead (detail/reveal-hash.ts).
+  const atEnd = runs.length > 0 && !window.location.hash;
+  const { attach, behind, toBottom } = useFollowBottom(ready, news, runIds, useTranscriptShows(), atEnd);
 
   return (
     <Section title={t("timeline.title")} action={<ShowsMenu />} className="pb-6">

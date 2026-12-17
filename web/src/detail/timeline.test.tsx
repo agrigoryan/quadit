@@ -476,4 +476,69 @@ describe("a history longer than one read", () => {
     expect(container.querySelector('[data-run="r-done"]')).not.toBeNull();
     expect(screen.queryByRole("button", { name: "Show earlier activity" })).toBeNull();
   });
+
+  it("shows what began earlier when anything in it falls in what was read: a reply, a run's end", () => {
+    load(
+      {
+        comments: [
+          comment("c-old", 5),
+          comment("c-reply", 610, { parent_id: "c-old" }),
+          comment("c-quiet", 6),
+          comment("c-asked", 7),
+          // Just written here: not placed in the feed yet.
+          comment("c-sent", 0, { parent_id: "c-asked", created_seq: undefined }),
+        ],
+        runs: [
+          run({ id: "r-ended", cause_seq: 8, updated_seq: 650 }),
+          run({ id: "r-still", cause_seq: 9, updated_seq: 9 }),
+        ],
+      },
+      [ev(600, "task.updated", { data: { changes: { title: { from: "Boss", to: "Big boss" } } } })],
+    );
+    queryClient.setQueryData(taskKeys.detail("acme", "t1"), (have: object) => ({ ...have, earlier: true }));
+    const { container } = render(view(false));
+    expect(screen.getByText("Comment c-old")).toBeInTheDocument();
+    expect(screen.getByText("Comment c-reply")).toBeInTheDocument();
+    expect(screen.getByText("Comment c-asked")).toBeInTheDocument();
+    expect(screen.queryByText("Comment c-quiet")).toBeNull();
+    expect(container.querySelector('[data-run="r-ended"]')).not.toBeNull();
+    expect(container.querySelector('[data-run="r-still"]')).toBeNull();
+  });
+
+  it("tells nothing of the earlier activity read in", async () => {
+    load({ comments: [comment("c-new", 601)] }, [ev(600, "comment.created", { entity_id: "c-new" })]);
+    queryClient.setQueryData(taskKeys.detail("acme", "t1"), (have: object) => ({ ...have, earlier: true }));
+    mergeRows("comments", [comment("c-old", 5, { author_id: "u2" })]);
+    vi.spyOn(api, "get").mockResolvedValue({
+      events: [ev(5, "comment.created", { entity_id: "c-old", actor_id: "u2" })],
+      more: false,
+    });
+    render(view(false));
+    fireEvent.click(screen.getByRole("button", { name: "Show earlier activity" }));
+    expect(await screen.findByText("Comment c-old")).toBeInTheDocument();
+    expect(document.querySelector("[aria-live=polite]")?.textContent).toBe("");
+    expect(screen.queryByRole("button", { name: "New activity" })).toBeNull();
+  });
+});
+
+describe("where a task opens", () => {
+  afterEach(() => window.history.replaceState({}, "", "/"));
+
+  it("at its newest when it is a conversation, following from there", () => {
+    load({ runs: [run()] }, [ev(10, "comment.created", { entity_id: "c1" })]);
+    show(true).loaded();
+    expect(scroll.top).toBe(2000);
+    act(() => mergeRows("comments", [comment("c2", 20, { author_id: "u2" })]));
+    expect(screen.queryByRole("button", { name: "New activity" })).toBeNull();
+  });
+
+  it("at its top when it has no run, or is opened at an anchor", () => {
+    load({ comments: [comment("c1", 10)] }, [ev(10, "comment.created", { entity_id: "c1" })]);
+    show(true).loaded();
+    expect(scroll.top).toBe(0);
+    window.history.replaceState({}, "", "/acme/task/SVA-1#comment-c1");
+    load({ runs: [run()] }, [ev(10, "comment.created", { entity_id: "c1" })]);
+    show(true).loaded();
+    expect(scroll.top).toBe(0);
+  });
 });
