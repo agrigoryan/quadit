@@ -7,7 +7,10 @@ package runner
 import (
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -395,4 +398,118 @@ func TestTheFakeAndTheRealRoutesRefuseAlike(t *testing.T) {
 		w.srv.request(w.claim("SVA-12"))
 		refusals(t, w.srv, claimNow(t, w.srv))
 	})
+}
+
+// sendAll sends every write a transcript makes to a real server, as the
+// runner does: a write refused is cut in halves until its bad item is let
+// go of. It fails the test on any error but a refusal.
+func sendAll(t *testing.T, srv Server, c *Claim, tr *transcript) (writes, refusals int) {
+	t.Helper()
+	for w, ok := tr.take(); ok; w, ok = tr.take() {
+		writes++
+		_, err := srv.Items(context.Background(), c.Run.ID, c.Run.ClaimID, w.ItemsWrite)
+		switch {
+		case err == nil:
+			tr.sent(w)
+		case refused(err) && !errors.Is(err, ErrNotYours):
+			refusals++
+			tr.refused(w)
+		default:
+			t.Fatalf("write %d: %v", writes, err)
+		}
+		if writes > 500 {
+			t.Fatal("the writes do not end")
+		}
+	}
+	return writes, refusals
+}
+
+// What the transcript sends fits the real server's bounds as it counts
+// them: a body with a NUL at its bound, writes of 100 bodies that escape
+// to six times their size, a meta whose path escapes past 4 KiB, usage
+// past the server's range; and one item the server refuses loses none of
+// its neighbours.
+func TestTheTranscriptFitsTheRealServersBounds(t *testing.T) {
+	rs := startRealServer(t)
+	project := rs.project("SVA")
+	rs.agent("artist", "claude")
+	_, srv := realComputer(t, rs, "3f9c0a7d5e21b864", project)
+	key := rs.task("SVA", "Draw the boss")
+	rs.assign(key, "artist")
+	c := claimNow(t, srv)
+	if err := srv.Accept(context.Background(), c.Run.ID, c.Run.ClaimID, Accepted{ID: id.New(), ProgramSession: id.New(), Fresh: true}); err != nil {
+		t.Fatal(err)
+	}
+	tr := newTranscript(c.NextOrdinal, func(s string) string { return s }, time.Now)
+	tr.workIn("/home/p/game", true)
+	huge := 1 << 60
+	events := []programEvent{
+		textSaid{Text: strings.Repeat("a", maxTextBody-1) + "\x00"},
+		toolBegun{ID: "e", Call: toolCall{Tool: "Edit", Class: toolEdit, Path: "/home/p/game/" + strings.Repeat("&<", maxMetaPath)}},
+		toolEnded{ID: "e", Result: toolResult{Diff: "+a", Added: huge, Exit: &huge}},
+		usageSaid{Usage: Usage{Model: "m", InputTokens: 1 << 60, Turns: 1<<53 + 1, CostUSD: 1 << 54}},
+	}
+	for range maxItemsWrite {
+		events = append(events, textSaid{Text: strings.Repeat("<", maxTextBody)})
+	}
+	tr.said(events)
+	// One the server refuses, among the rest: a kind it does not know.
+	tr.mu.Lock()
+	tr.held[50].item.Kind = "bogus"
+	tr.mu.Unlock()
+	writes, refusals := sendAll(t, srv, c, tr)
+	got := rs.items(c.Run.ID)
+	byOrdinal := map[int]RunItem{}
+	for page := got; ; {
+		for _, it := range page.Items {
+			byOrdinal[it.Ordinal] = it
+		}
+		if !page.More {
+			break
+		}
+		page = runItems{}
+		rs.do(nil, rs.owner, "GET", fmt.Sprintf("%s/runs/%s/items?after=%d&limit=1000", ws, c.Run.ID, got.Rev), nil, 200, &page)
+		got.Rev = page.Rev
+	}
+	got.Items = nil
+	for _, ordinal := range slices.Sorted(maps.Keys(byOrdinal)) {
+		got.Items = append(got.Items, byOrdinal[ordinal])
+	}
+	notice, lost := lostNotice(got.Items)
+	if len(got.Items) != 2+maxItemsWrite || lost != 1 || notice.Kind != ItemNotice || refusals == 0 || writes < 3 {
+		t.Fatalf("%d items taken (%d lost) in %d writes, %d refused", len(got.Items), lost, writes, refusals)
+	}
+	if len(got.Items[0].Body) > maxTextBody || !strings.HasSuffix(got.Items[0].Body, "a") && !strings.HasSuffix(got.Items[0].Body, "�") {
+		t.Fatalf("the body at its bound: %d bytes", len(got.Items[0].Body))
+	}
+	if got.Usage == nil || got.Usage.Turns != 0 || got.Usage.CostUSD != 0 || got.Usage.InputTokens != 0 || got.Usage.Model != "m" {
+		t.Fatalf("the usage %+v", got.Usage)
+	}
+	// The server's own bound, past which the runner never sends.
+	if _, err := srv.Items(context.Background(), c.Run.ID, c.Run.ClaimID, ItemsWrite{Items: []RunItem{}, Usage: &Usage{Turns: 1<<53 + 1}}); !refused(err) {
+		t.Fatalf("usage past 2^53 taken: %v", err)
+	}
+}
+
+// A run forced before its accept is ended by the real server at once: the
+// watch answers it ended and forced, and the runner's watch hears the
+// force first.
+func TestTheRealServerEndsAForcedClaimedRunAndSaysItWasForced(t *testing.T) {
+	rs := startRealServer(t)
+	project := rs.project("SVA")
+	rs.agent("artist", "claude")
+	_, srv := realComputer(t, rs, "3f9c0a7d5e21b864", project)
+	key := rs.task("SVA", "Draw the boss")
+	rs.assign(key, "artist")
+	c := claimNow(t, srv)
+	rs.change("run.stop", map[string]any{"id": c.Run.ID, "force": true})
+	w, err := srv.Watch(context.Background(), c.Run.ID, c.Run.ClaimID, 5*time.Second)
+	if err != nil || !w.Ended || !w.Force {
+		t.Fatalf("watched %+v: %v", w, err)
+	}
+	r := &run{s: &serving{srv: srv, times: *testTimings()}, c: c, stopAsked: make(chan struct{}), forceAsked: make(chan struct{}), lost: make(chan struct{})}
+	r.watch(context.Background())
+	if !closed(r.forceAsked) || !closed(r.lost) {
+		t.Fatalf("the watch heard: force %v, lost %v", closed(r.forceAsked), closed(r.lost))
+	}
 }

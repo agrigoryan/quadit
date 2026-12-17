@@ -306,6 +306,8 @@ type runItems struct {
 	Usage *Usage
 	Stage string
 	Ended bool
+	More  bool  // a page: more after Rev
+	Rev   int64 //
 }
 
 // items reads a run's transcript, all of it.
