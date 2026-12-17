@@ -135,6 +135,7 @@ var columnsAddedSince = map[int][]string{
 	44: {"runs model TEXT", "runs files TEXT", "runs files_more INTEGER", "runs forced BOOLEAN", "runs forced_at BIGINT", "runs stop_confirmed BOOLEAN"},
 	45: {"users transcript TEXT"},
 	46: {"runs retry_of UUID"},
+	48: {"runner_folders base TEXT", "runs place TEXT", "conversations folder_mode TEXT"},
 }
 
 // tablesAddedSince are the tables today's engine reads or writes on a
@@ -157,6 +158,12 @@ var tablesAddedSince = map[int][]string{
 			"claim_id UUID, claimed_until BIGINT, attempt INTEGER, program TEXT, program_session TEXT, changes INTEGER, requested_at BIGINT, claimed_at BIGINT, " +
 			"accepted_at BIGINT, ended_at BIGINT, stop_requested_at BIGINT, stop_requested_by UUID, resets_at BIGINT, machine_name TEXT, folder_label TEXT, " +
 			"steps TEXT, steps_dropped INTEGER, summary TEXT, usage TEXT, updated_seq BIGINT)",
+	},
+	// Removing a member forgets their computers' worktrees.
+	48: {
+		"worktrees (id UUID PRIMARY KEY, workspace_id UUID, runner_id UUID, project_id UUID, task_id UUID, path TEXT, branch TEXT, base TEXT, " +
+			"base_commit TEXT, head TEXT, ahead INTEGER, behind INTEGER, dirty INTEGER, pushed BOOLEAN, merged BOOLEAN, bytes BIGINT, kept TEXT, " +
+			"told_at BIGINT, created_at BIGINT, removed_at BIGINT, updated_seq BIGINT)",
 	},
 }
 

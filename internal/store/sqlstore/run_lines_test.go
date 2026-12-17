@@ -28,9 +28,10 @@ func TestUpgradeGivesEachRunItsLine(t *testing.T) {
 				t.Fatal(err)
 			}
 			task, project := id.New(), id.New()
-			conv := core.Conversation{ID: id.New(), WorkspaceID: ws.ID, Kind: core.ConversationTask, TaskID: task, AgentID: agent.ID, ProjectID: project,
-				SessionState: core.SessionNone, CreatedAt: 1}
-			if err := st.In(ws.ID).Insert(ctx, conv); err != nil {
+			// The conversation as that version has it, without today's later columns.
+			conv := core.Conversation{ID: id.New()}
+			if err := st.Exec(ctx, "INSERT INTO conversations (id, workspace_id, kind, task_id, agent_id, project_id, program, native_session, session_state, "+
+				"folder_label, generation, created_at, updated_seq) VALUES ('"+conv.ID+"', '"+ws.ID+"', 'task', '"+task+"', '"+agent.ID+"', '"+project+"', '', '', 'none', '', 0, 1, 0)"); err != nil {
 				t.Fatal(err)
 			}
 			first, second, third, other, orphan := id.New(), id.New(), id.New(), id.New(), id.New()

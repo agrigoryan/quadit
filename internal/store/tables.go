@@ -66,6 +66,7 @@ var tables = []*Table{
 	table[core.Run]("runs", "run", inWorkspace),
 	table[core.RunItem]("run_items", "transcript item", inWorkspace),
 	table[core.RunTranscript]("run_transcripts", "transcript", inWorkspace),
+	table[core.Worktree]("worktrees", "worktree", inWorkspace),
 	table[core.Decision]("decisions", "decision", inWorkspace),
 	table[core.Option]("decision_options", "option", inWorkspace),
 	table[core.Doc]("docs", "page", inWorkspace),

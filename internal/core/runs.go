@@ -44,12 +44,13 @@ const (
 
 // Why a requested run waits: no computer of the person it is for has taken
 // it yet, and the one closest to taking it says why (WaitsFor.Reason). The
-// first three keep every computer from it, whatever each has; the rest are
+// first four keep every computer from it, whatever each has; the rest are
 // a computer's, each closer to taking it than the one before.
 const (
 	WaitsAgentOff      = "agent_off"       // its agent is suspended or no longer a member
 	WaitsNoProgram     = "no_program"      // its agent has no program chosen
 	WaitsNoLongerAsked = "no_longer_asked" // nothing asks it any more, or its task, project or person no longer stands: it ends without starting
+	WaitsBlocked       = "blocked"         // a task that blocks its task is not closed, or its work is not in its base yet (WaitsFor.Task)
 	WaitsNoComputer    = "no_computer"     // the person has no computer that runs agents
 	WaitsNoFolder      = "no_folder"       // no computer of theirs has a folder for the project
 	WaitsNotInstalled  = "not_installed"   // the agent's program is not installed on the computer
@@ -57,7 +58,7 @@ const (
 	WaitsPaused        = "paused"          // the computer is paused
 	WaitsAccountHeld   = "account_held"    // the program's account there is held (Until)
 	WaitsBusy          = "busy"            // the computer runs as many runs as it takes at once
-	WaitsFolderBusy    = "folder_busy"     // another run works in that folder
+	WaitsFolderBusy    = "folder_busy"     // another run works in that folder (in a worktree folder: on the same task)
 	WaitsOffline       = "offline"         // the computers that would take it once online are not running (Offline)
 )
 
@@ -68,7 +69,7 @@ const (
 var (
 	RunStates    = []string{RunRequested, RunClaimed, RunRunning, RunDone, RunFailed, RunStopped, RunNotStarted}
 	RunReasons   = []string{RunNoAsker, RunNoProgram, RunCapped, RunNoProgress, RunNoLongerAsked, RunStartFailed, RunProgramError, RunIdle, RunTimeLimit, RunInterrupted, RunUsageLimit, RunNotSignedIn}
-	WaitsReasons = []string{WaitsAgentOff, WaitsNoProgram, WaitsNoLongerAsked, WaitsNoComputer, WaitsNoFolder, WaitsNotInstalled, WaitsNotSignedIn, WaitsPaused, WaitsAccountHeld, WaitsBusy, WaitsFolderBusy, WaitsOffline}
+	WaitsReasons = []string{WaitsAgentOff, WaitsNoProgram, WaitsNoLongerAsked, WaitsBlocked, WaitsNoComputer, WaitsNoFolder, WaitsNotInstalled, WaitsNotSignedIn, WaitsPaused, WaitsAccountHeld, WaitsBusy, WaitsFolderBusy, WaitsOffline}
 )
 
 // Conversation session states.
@@ -103,9 +104,13 @@ type Conversation struct {
 	SessionState  string `json:"session_state" db:"session_state"`             // one of the Session* states
 	RunnerID      string `json:"runner_id,omitempty" db:"runner_id,null"`      // the computer the session was made on
 	FolderLabel   string `json:"folder_label,omitempty" db:"folder_label"`
-	Generation    int    `json:"generation" db:"generation"`
-	CreatedAt     int64  `json:"created_at" db:"created_at"`
-	UpdatedSeq    int64  `json:"updated_seq" db:"updated_seq"`
+	// FolderMode is the mode of that folder when the session was made: a
+	// session made in place is not resumed in a worktree, nor the other
+	// way (its path differs).
+	FolderMode string `json:"folder_mode,omitempty" db:"folder_mode"`
+	Generation int    `json:"generation" db:"generation"`
+	CreatedAt  int64  `json:"created_at" db:"created_at"`
+	UpdatedSeq int64  `json:"updated_seq" db:"updated_seq"`
 }
 
 // Run is one turn of a conversation, for one person (AskedBy): the
@@ -170,7 +175,11 @@ type Run struct {
 	// computer to them, not with the run to the task's readers.
 	MachineName string `json:"machine_name,omitempty" db:"machine_name"`
 	FolderLabel string `json:"-" db:"folder_label"`
-	Summary     string `json:"summary,omitempty" db:"summary"`
+	// Place is where it works in that folder: the folder's mode when it
+	// was claimed, and in a worktree folder the task's branch and its base
+	// once its computer said (accept).
+	Place   *RunPlace `json:"place,omitempty" db:"place,json"`
+	Summary string    `json:"summary,omitempty" db:"summary"`
 	// What its computer said of it: the model its program used (at accept
 	// or at the end), the usage at the end, and the files that changed in
 	// its folder while it ran, the first 200 of them, FilesMore
@@ -189,6 +198,25 @@ type Run struct {
 	ForcedAt      int64 `json:"-" db:"forced_at,null"`
 	StopConfirmed *bool `json:"stop_confirmed,omitempty" db:"stop_confirmed"`
 	UpdatedSeq    int64 `json:"updated_seq" db:"updated_seq"`
+}
+
+// RunPlace is where a run works in its computer's folder: in the folder
+// itself (in_place), or in its task's worktree there on Branch, made from
+// Base. Where the worktree is on the computer is its owner's business
+// (Worktree.Path).
+type RunPlace struct {
+	Mode   string `json:"mode"` // one of FolderModes
+	Branch string `json:"branch,omitempty"`
+	Base   string `json:"base,omitempty"`
+}
+
+// ModeOf is the folder mode a run's place says, in_place for a run with
+// none (claimed before folders had modes).
+func ModeOf(p *RunPlace) string {
+	if p == nil || p.Mode == "" {
+		return FolderInPlace
+	}
+	return p.Mode
 }
 
 // RunUsage is what a run's program told of what it used. Every field is
@@ -305,34 +333,35 @@ type RunTranscript struct {
 // that says where it stands, none of what it said (its summary, usage
 // and files), read from the same table in fewer columns.
 type RunHead struct {
-	ID              string `db:"id"`
-	WorkspaceID     string `db:"workspace_id"`
-	ConversationID  string `db:"conversation_id"`
-	AgentID         string `db:"agent_id"`
-	TaskID          string `db:"task_id"`
-	ProjectID       string `db:"project_id"`
-	State           string `db:"state"`
-	Reason          string `db:"reason"`
-	CauseSeq        int64  `db:"cause_seq"`
-	CauseType       string `db:"cause_type"`
-	ByAgent         bool   `db:"by_agent"`
-	AskedBy         string `db:"asked_by,null"`
-	ContinuesRun    string `db:"continues_run,null"`
-	RetryOf         string `db:"retry_of,null"`
-	Line            string `db:"line,null"`
-	RunnerID        string `db:"runner_id,null"`
-	ClaimID         string `db:"claim_id,null"`
-	ClaimedUntil    int64  `db:"claimed_until,null"`
-	Attempt         int    `db:"attempt"`
-	Program         string `db:"program"`
-	RequestedAt     int64  `db:"requested_at"`
-	ClaimedAt       int64  `db:"claimed_at,null"`
-	AcceptedAt      int64  `db:"accepted_at,null"`
-	StopRequestedAt int64  `db:"stop_requested_at,null"`
-	ForcedAt        int64  `db:"forced_at,null"`
-	MachineName     string `db:"machine_name"`
-	FolderLabel     string `db:"folder_label"`
-	UpdatedSeq      int64  `db:"updated_seq"`
+	ID              string    `db:"id"`
+	WorkspaceID     string    `db:"workspace_id"`
+	ConversationID  string    `db:"conversation_id"`
+	AgentID         string    `db:"agent_id"`
+	TaskID          string    `db:"task_id"`
+	ProjectID       string    `db:"project_id"`
+	State           string    `db:"state"`
+	Reason          string    `db:"reason"`
+	CauseSeq        int64     `db:"cause_seq"`
+	CauseType       string    `db:"cause_type"`
+	ByAgent         bool      `db:"by_agent"`
+	AskedBy         string    `db:"asked_by,null"`
+	ContinuesRun    string    `db:"continues_run,null"`
+	RetryOf         string    `db:"retry_of,null"`
+	Line            string    `db:"line,null"`
+	RunnerID        string    `db:"runner_id,null"`
+	ClaimID         string    `db:"claim_id,null"`
+	ClaimedUntil    int64     `db:"claimed_until,null"`
+	Attempt         int       `db:"attempt"`
+	Program         string    `db:"program"`
+	RequestedAt     int64     `db:"requested_at"`
+	ClaimedAt       int64     `db:"claimed_at,null"`
+	AcceptedAt      int64     `db:"accepted_at,null"`
+	StopRequestedAt int64     `db:"stop_requested_at,null"`
+	ForcedAt        int64     `db:"forced_at,null"`
+	MachineName     string    `db:"machine_name"`
+	FolderLabel     string    `db:"folder_label"`
+	Place           *RunPlace `db:"place,json"`
+	UpdatedSeq      int64     `db:"updated_seq"`
 }
 
 // Run is the run h is the head of, with what it said left empty.
@@ -341,7 +370,7 @@ func (h RunHead) Run() Run {
 		State: h.State, Reason: h.Reason, CauseSeq: h.CauseSeq, CauseType: h.CauseType, ByAgent: h.ByAgent, AskedBy: h.AskedBy, ContinuesRun: h.ContinuesRun, RetryOf: h.RetryOf, Line: h.Line,
 		RunnerID: h.RunnerID, ClaimID: h.ClaimID, ClaimedUntil: h.ClaimedUntil, Attempt: h.Attempt, Program: h.Program, RequestedAt: h.RequestedAt,
 		ClaimedAt: h.ClaimedAt, AcceptedAt: h.AcceptedAt, StopRequestedAt: h.StopRequestedAt, Forced: h.ForcedAt != 0, ForcedAt: h.ForcedAt, MachineName: h.MachineName, FolderLabel: h.FolderLabel,
-		UpdatedSeq: h.UpdatedSeq}
+		Place: h.Place, UpdatedSeq: h.UpdatedSeq}
 }
 
 // LineOf is the line run is of (Run.Line): a run made before lines were
