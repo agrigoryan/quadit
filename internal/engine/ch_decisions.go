@@ -278,6 +278,9 @@ func (c *cx) putQuestion(d core.Decision, t core.Task) error {
 	if err := c.notifyTask(asked, core.NoteAsked, t, about{entity: "decision", id: d.ID, text: d.Question}); err != nil {
 		return err
 	}
+	if err := c.outcomeOfQuestion(t, d); err != nil {
+		return err
+	}
 	// On a closed task the question still reaches the inbox (setWaitingOn).
 	return c.setWaitingOn(t, asked, "answer: "+snippet(d.Question, 80))
 }

@@ -641,6 +641,9 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 	} else {
 		t.Fatal("Bea's computer did not claim the chat's run")
 	}
+	// Bea closes the task handed off: the chat is told, on its activity
+	// line and in its agent's inbox.
+	change(bea, "", "task.update", M{"id": rw.id("task handed off"), "status": "Done"})
 	rw.settle()
 
 	// The last event: one every caller may see, so a reader of the live

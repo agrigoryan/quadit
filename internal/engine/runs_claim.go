@@ -139,6 +139,9 @@ type ClaimItem struct {
 	Author   string `json:"author"`
 	Text     string `json:"text"`
 	Decision string `json:"decision,omitempty"`
+	// Outcome is, on an item of type handoff, how a task the chat handed
+	// off turned out: facts only, its people as handles.
+	Outcome *core.HandoffOutcome `json:"outcome,omitempty"`
 }
 
 // ClaimRun gives computer runnerID the oldest run of its owner's that it
@@ -357,6 +360,20 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 		}
 		return cmp.Compare(a.Seq, b.Seq)
 	})
+	// At most claimOutcomesMost outcomes: the rest wait, pending, for the
+	// next run, which this one's end asks for.
+	held := map[string]bool{}
+	outcomes := 0
+	asking = slices.DeleteFunc(asking, func(n core.Notification) bool {
+		if n.Type != core.NoteHandoff {
+			return false
+		}
+		if outcomes++; outcomes <= claimOutcomesMost {
+			return false
+		}
+		held[n.ID] = true
+		return true
+	})
 	items, err := c.claimItems(asking, t.Key, run)
 	if err != nil {
 		return nil, err
@@ -376,8 +393,13 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 		}
 	}
 	for _, n := range mine {
-		if !slices.ContainsFunc(asking, func(a core.Notification) bool { return a.ID == n.ID }) {
+		if !held[n.ID] && !slices.ContainsFunc(asking, func(a core.Notification) bool { return a.ID == n.ID }) {
 			carried = append(carried, n.ID)
+		}
+	}
+	for _, n := range given {
+		if held[n.ID] {
+			released = append(released, n.ID)
 		}
 	}
 	if len(carried) > 0 {
@@ -405,7 +427,7 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 		return nil, err
 	}
 
-	out := &Claim{Token: token, Folder: run.FolderLabel, ContinuesRun: run.ContinuesRun, Items: []ClaimItem{}, ItemsLeft: left}
+	out := &Claim{Token: token, Folder: run.FolderLabel, ContinuesRun: run.ContinuesRun, Items: []ClaimItem{}, ItemsLeft: left + len(held)}
 	if out.Place, err = c.claimPlace(*run, o, t, l.conv); err != nil {
 		return nil, err
 	}
@@ -477,6 +499,10 @@ func (c *cx) claimItems(items []core.Notification, key string, run *core.Run) ([
 	for _, cm := range comments {
 		bodyOf[cm.ID] = cm.Body
 	}
+	facts, err := c.outcomeFacts(items)
+	if err != nil {
+		return nil, err
+	}
 	retried := ""
 	if run.RetryOf != "" {
 		var of core.RunHead
@@ -499,6 +525,7 @@ func (c *cx) claimItems(items []core.Notification, key string, run *core.Run) ([
 		if n.EntityType == "decision" {
 			item.Decision = n.EntityID
 		}
+		item.Outcome = facts[n.ID]
 		if i == 0 && retried != "" {
 			item.Type = "retry_" + retried
 		}

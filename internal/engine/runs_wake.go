@@ -40,7 +40,7 @@ import (
 
 // wakingTypes are the item types that may ask an agent to work.
 var wakingTypes = []string{core.NoteAssigned, core.NoteMentioned, core.NoteWaitingOn, core.NoteAsked, core.NotePicked, core.NoteUnclear,
-	core.NoteReplied, core.NoteComment, core.NoteResult, core.NoteNotNeeded}
+	core.NoteReplied, core.NoteComment, core.NoteResult, core.NoteNotNeeded, core.NoteHandoff}
 
 // wakeFor applies the rule to item n, about to be put in agent's inbox on
 // task t (t is zero for an item about no task). It marks a waking item
@@ -49,6 +49,9 @@ var wakingTypes = []string{core.NoteAssigned, core.NoteMentioned, core.NoteWaiti
 // to write once the item is written: that run, a requested one, or nil
 // when the item asks nothing or stays pending.
 func (c *cx) wakeFor(agent core.Member, n *core.Notification, t core.Task) (*core.Run, error) {
+	if n.Type == core.NoteHandoff {
+		return c.wakeForOutcome(agent, n, t)
+	}
 	askedBy, byAgent, inPerson := c.asking()
 	n.AskedBy = askedBy
 	if waking, err := c.waking(agent, *n, t, inPerson); err != nil || !waking {

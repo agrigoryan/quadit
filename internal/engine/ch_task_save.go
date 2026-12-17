@@ -182,7 +182,10 @@ func (c *cx) saveTask(t core.Task, p *patch, extra core.EventData) error {
 		data.Row = now
 	}
 	entity := taskEntity(t)
-	return c.emit(event{seq: seq, typ: entity + ".updated", entity: entity, entityID: t.ID, place: inTask(t), data: data})
+	if err := c.emit(event{seq: seq, typ: entity + ".updated", entity: entity, entityID: t.ID, place: inTask(t), data: data}); err != nil {
+		return err
+	}
+	return c.outcomeOnSave(t, p)
 }
 
 // touchTask records that something happened inside a task.

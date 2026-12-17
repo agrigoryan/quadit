@@ -192,6 +192,18 @@ func (who *viewer) asSeen(ctx context.Context, evs []core.Event) []core.Event {
 	}
 	mayRead := who.readableTasks(ctx, nil) // few events are of a relation
 	for i, ev := range evs {
+		if ev.EntityType == "handoff" {
+			// A hand-off is seen by readers of both its chat and its task
+			// (visibleHandoffs): its event is in the chat, and says nothing
+			// to one who may not read the task.
+			payload, _ := ev.Payload()
+			var h core.Handoff
+			payload.ReadRow(&h)
+			if h.TaskID == "" || !mayRead(h.TaskID) {
+				evs[i].Data = json.RawMessage(`{}`)
+			}
+			continue
+		}
 		if ev.Type != "relation.created" && ev.Type != "task.related" {
 			continue
 		}

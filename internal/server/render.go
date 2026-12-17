@@ -595,6 +595,14 @@ func (who *viewer) eventLine(ctx context.Context, ev core.Event, names *nameLook
 		}
 	case "task.updated":
 		what += " " + names.changeText(data.Changes)
+	case "handoff.created":
+		if data.OtherKey != "" {
+			what += " handed off " + data.OtherKey
+		}
+	case "handoff.updated":
+		if o := data.Outcome; o != nil {
+			what = key + ": " + outcomeLine(*o, names)
+		}
 	case "comment.created":
 		var cm core.Comment
 		data.ReadRow(&cm)
@@ -852,4 +860,27 @@ func waitsOn(names *nameLookup, t core.Task) string {
 		return "outside"
 	}
 	return names.handle(t.WaitingOnID)
+}
+
+// outcomeLine is the activity line that tells a chat how a task it
+// handed off turned out ("SVA-12 was closed by @codex-check").
+func outcomeLine(o core.HandoffOutcome, names *nameLookup) string {
+	by := ""
+	if o.By != "" {
+		by = " by " + names.handle(o.By)
+	}
+	switch o.Outcome {
+	case core.OutcomeDone:
+		return o.Task + " was closed" + by
+	case core.OutcomeCancelled:
+		return o.Task + " was cancelled" + by
+	case core.OutcomeWaiting:
+		if o.Decision != "" {
+			return o.Task + " asks a person: " + oneLine(o.Decision, 120)
+		}
+		return o.Task + " waits on a person"
+	case core.OutcomeFailed:
+		return o.Task + ": two runs in a row did not finish (" + o.Reason + ")"
+	}
+	return o.Task + ": " + o.Outcome
 }

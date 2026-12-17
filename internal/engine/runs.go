@@ -440,7 +440,7 @@ func (r runReads) readAskFacts(items []core.Notification, tasks []core.Task) (as
 // run, not of the item (asking): a task closed and opened again asks again.
 func (f askFacts) asks(n core.Notification, agentID string, t core.Task) bool {
 	switch {
-	case n.TaskID != t.ID || n.ArchivedAt != 0 || n.ActorID == agentID && !selfAssigned(n):
+	case n.TaskID != t.ID || n.ArchivedAt != 0 || n.ActorID == agentID && !selfAssigned(n) && n.Type != core.NoteHandoff:
 	case !slices.Contains(wakingTypes, n.Type) || !n.Addressed:
 	case n.Type == core.NoteAssigned && (t.AssigneeID != agentID || t.AskedBy != n.AskedBy):
 	case (n.Type == core.NoteAsked || n.Type == core.NoteUnclear) && f.open[n.EntityID] != agentID:
@@ -675,6 +675,9 @@ func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error)
 	if ended, err = c.move(run, from, p); err != nil || !ended {
 		return ended, err
 	}
+	if err := c.outcomeOfRun(*run); err != nil {
+		return true, err
+	}
 	if wasClaimed {
 		if err := c.closeTranscript(run.ID); err != nil {
 			return true, err
@@ -834,6 +837,15 @@ func (c *cx) startNext(conv core.Conversation, ended core.Run) error {
 		if err != nil || len(items) == 0 {
 			return err
 		}
+		// Outcomes for a person who is not a member now wait for them.
+		waiting, err := c.reads().waitingOutcomes(items)
+		if err != nil {
+			return err
+		}
+		items = slices.DeleteFunc(items, func(n core.Notification) bool { return waiting[n.ID] })
+		if len(items) == 0 {
+			return nil
+		}
 		var asking []core.Notification
 		if present {
 			if asking, err = c.reads().stillAsking(items, t, t.ProjectID); err != nil {
@@ -849,7 +861,12 @@ func (c *cx) startNext(conv core.Conversation, ended core.Run) error {
 		if len(asking) == 0 {
 			return nil
 		}
+		// What starts the run: the oldest item that is no outcome, else the
+		// oldest outcome (outcomes have a cap of their own).
 		head := asking[0]
+		if i := slices.IndexFunc(asking, func(n core.Notification) bool { return n.Type != core.NoteHandoff }); i > 0 {
+			head = asking[i]
+		}
 		byAgent, err := c.isAgent(head.ActorID)
 		if err != nil {
 			return err
@@ -857,8 +874,14 @@ func (c *cx) startNext(conv core.Conversation, ended core.Run) error {
 		if conv, err = c.conversation(conv.AgentID, t); err != nil {
 			return err
 		}
-		v, err := c.reads().decide(agent, conv, head.AskedBy, byAgent)
-		if err != nil || v.open {
+		var v verdict
+		if head.Type == core.NoteHandoff {
+			// An outcome's run is an agent's asking, under the chat's cap.
+			byAgent = true
+			if v, v.open, err = c.reads().decideOutcome(agent, conv, head.AskedBy); err != nil || v.open {
+				return err
+			}
+		} else if v, err = c.reads().decide(agent, conv, head.AskedBy, byAgent); err != nil || v.open {
 			return err
 		}
 		run := c.newRun(conv, head.AskedBy, byAgent, head.Seq, head.Type, v)

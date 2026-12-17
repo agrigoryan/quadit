@@ -58,7 +58,7 @@ ready
    "created_at": 1700000000000,
    "current": true,
    "expires_at": 1700000000000,
-   "id": "<id #514>",
+   "id": "<id #518>",
    "ip": "<loopback>",
    "last_seen_at": 1700000000000,
    "stage": "full",
@@ -467,7 +467,7 @@ surface: 5.0 (within 5.x nothing is removed or renamed)
  ],
  "read_only": true,
  "role": "member",
- "seq": 306,
+ "seq": 310,
  "server_time": "<time>",
  "standing_preferences": [
   "Write short."
@@ -487,7 +487,7 @@ surface: 5.0 (within 5.x nothing is removed or renamed)
 you are @cy (person, member) in games
 projects: OPS (Operations), SVA (Samurai vs Alien)
 read-only
-unread: 6   seq: 306
+unread: 6   seq: 310
 rule: Write short.
 
 === GET /api/v1/w/games/my-work
@@ -525,7 +525,7 @@ rule: Write short.
    "at": "<minute>",
    "by": "@ops",
    "by_agent": true,
-   "id": "<id #505>",
+   "id": "<id #508>",
    "seq": 285,
    "snippet": "in your view \"Ops infra\"",
    "task": "OPS-1",
@@ -537,7 +537,7 @@ rule: Write short.
    "by": "@ops",
    "by_agent": true,
    "comment": "<comment OPS-1 ops>",
-   "id": "<id #492>",
+   "id": "<id #495>",
    "seq": 166,
    "snippet": "Rotated the first ten.",
    "task": "OPS-1",
@@ -549,7 +549,7 @@ rule: Write short.
    "at": "<minute>",
    "by": "@aram",
    "comment": "<comment OPS-1 owner>",
-   "id": "<id #491>",
+   "id": "<id #494>",
    "seq": 163,
    "snippet": "@cy check the vault first.",
    "task": "OPS-1",
@@ -562,7 +562,7 @@ rule: Write short.
    "by": "@ops",
    "by_agent": true,
    "decision": "<decision OPS-1 window>",
-   "id": "<id #488>",
+   "id": "<id #491>",
    "seq": 148,
    "snippet": "Which night?",
    "task": "OPS-1",
@@ -572,7 +572,7 @@ rule: Write short.
   {
    "at": "<minute>",
    "by": "@aram",
-   "id": "<id #483>",
+   "id": "<id #486>",
    "seq": 97,
    "task": "OPS-5",
    "title": "OPS-5 Patch the kernel",
@@ -581,14 +581,14 @@ rule: Write short.
   {
    "at": "<minute>",
    "by": "@aram",
-   "id": "<id #481>",
+   "id": "<id #484>",
    "seq": 88,
    "task": "OPS-2",
    "title": "OPS-2 Back up nightly",
    "type": "waiting_on"
   }
  ],
- "seq": 306,
+ "seq": 310,
  "waiting_on_me": [
   {
    "assignee": "@aram",
@@ -639,7 +639,7 @@ nothing
 #148 <minute> @ops decision_asked: OPS-1 Rotate keys — Which night?
 #97 <minute> @aram waiting_on: OPS-5 Patch the kernel
 #88 <minute> @aram waiting_on: OPS-2 Back up nightly
-seq: 306
+seq: 310
 
 === GET /api/v1/w/games/inbox
 200
@@ -649,7 +649,7 @@ seq: 306
    "at": "<minute>",
    "by": "@ops",
    "by_agent": true,
-   "id": "<id #505>",
+   "id": "<id #508>",
    "seq": 285,
    "snippet": "in your view \"Ops infra\"",
    "task": "OPS-1",
@@ -661,7 +661,7 @@ seq: 306
    "by": "@ops",
    "by_agent": true,
    "comment": "<comment OPS-1 ops>",
-   "id": "<id #492>",
+   "id": "<id #495>",
    "seq": 166,
    "snippet": "Rotated the first ten.",
    "task": "OPS-1",
@@ -673,7 +673,7 @@ seq: 306
    "at": "<minute>",
    "by": "@aram",
    "comment": "<comment OPS-1 owner>",
-   "id": "<id #491>",
+   "id": "<id #494>",
    "seq": 163,
    "snippet": "@cy check the vault first.",
    "task": "OPS-1",
@@ -686,7 +686,7 @@ seq: 306
    "by": "@ops",
    "by_agent": true,
    "decision": "<decision OPS-1 window>",
-   "id": "<id #488>",
+   "id": "<id #491>",
    "seq": 148,
    "snippet": "Which night?",
    "task": "OPS-1",
@@ -696,7 +696,7 @@ seq: 306
   {
    "at": "<minute>",
    "by": "@aram",
-   "id": "<id #483>",
+   "id": "<id #486>",
    "seq": 97,
    "task": "OPS-5",
    "title": "OPS-5 Patch the kernel",
@@ -705,7 +705,7 @@ seq: 306
   {
    "at": "<minute>",
    "by": "@aram",
-   "id": "<id #481>",
+   "id": "<id #484>",
    "seq": 88,
    "task": "OPS-2",
    "title": "OPS-2 Back up nightly",
@@ -722,7 +722,7 @@ seq: 306
    "at": "<minute>",
    "by": "@ops",
    "by_agent": true,
-   "id": "<id #505>",
+   "id": "<id #508>",
    "seq": 285,
    "snippet": "in your view \"Ops infra\"",
    "task": "OPS-1",
@@ -734,7 +734,7 @@ seq: 306
    "by": "@ops",
    "by_agent": true,
    "comment": "<comment OPS-1 ops>",
-   "id": "<id #492>",
+   "id": "<id #495>",
    "seq": 166,
    "snippet": "Rotated the first ten.",
    "task": "OPS-1",
@@ -746,7 +746,7 @@ seq: 306
    "at": "<minute>",
    "by": "@aram",
    "comment": "<comment OPS-1 owner>",
-   "id": "<id #491>",
+   "id": "<id #494>",
    "seq": 163,
    "snippet": "@cy check the vault first.",
    "task": "OPS-1",
@@ -759,7 +759,7 @@ seq: 306
    "by": "@ops",
    "by_agent": true,
    "decision": "<decision OPS-1 window>",
-   "id": "<id #488>",
+   "id": "<id #491>",
    "seq": 148,
    "snippet": "Which night?",
    "task": "OPS-1",
@@ -769,7 +769,7 @@ seq: 306
   {
    "at": "<minute>",
    "by": "@aram",
-   "id": "<id #483>",
+   "id": "<id #486>",
    "seq": 97,
    "task": "OPS-5",
    "title": "OPS-5 Patch the kernel",
@@ -778,7 +778,7 @@ seq: 306
   {
    "at": "<minute>",
    "by": "@aram",
-   "id": "<id #481>",
+   "id": "<id #484>",
    "seq": 88,
    "task": "OPS-2",
    "title": "OPS-2 Back up nightly",
@@ -804,7 +804,7 @@ seq: 306
    "at": "<minute>",
    "by": "@ops",
    "by_agent": true,
-   "id": "<id #505>",
+   "id": "<id #508>",
    "seq": 285,
    "snippet": "in your view \"Ops infra\"",
    "task": "OPS-1",
@@ -816,7 +816,7 @@ seq: 306
    "by": "@ops",
    "by_agent": true,
    "comment": "<comment OPS-1 ops>",
-   "id": "<id #492>",
+   "id": "<id #495>",
    "seq": 166,
    "snippet": "Rotated the first ten.",
    "task": "OPS-1",
@@ -1272,8 +1272,8 @@ templates: Bug report, Runbook
   {
    "assignee": "@bea",
    "key": "SVA-8",
-   "seq": 296,
-   "status": "Todo",
+   "seq": 306,
+   "status": "Done",
    "title": "Second boss: the arena"
   }
  ]
@@ -1290,7 +1290,7 @@ OPS-5  [Done]  Patch the kernel
 SVA-6  [Review]  waits on @bea  Review me  #art
 ARC-1  [Todo]  In an archived project
 DEL-1  [Todo]  In a deleted project
-SVA-8  [Todo]  @bea  Second boss: the arena
+SVA-8  [Done]  @bea  Second boss: the arena
 
 === GET /api/v1/w/games/tasks?raw=1
 200
@@ -1495,8 +1495,9 @@ SVA-8  [Todo]  @bea  Second boss: the arena
    "updated_seq": 101
   },
   {
-   "activity_seq": 296,
+   "activity_seq": 306,
    "assignee_id": "<@bea>",
+   "completed_at": 1700000000000,
    "created_at": 1700000000000,
    "created_by": "<@artist>",
    "created_seq": 296,
@@ -1506,10 +1507,11 @@ SVA-8  [Todo]  @bea  Second boss: the arena
    "priority": 0,
    "project_id": "<project SVA>",
    "rank": "00000006bk",
-   "status_id": "<id #172>",
+   "started_at": 1700000000000,
+   "status_id": "<id #173>",
    "title": "Second boss: the arena",
    "updated_at": 1700000000000,
-   "updated_seq": 296
+   "updated_seq": 306
   }
  ]
 }
@@ -1639,8 +1641,8 @@ SVA-8  [Todo]  @bea  Second boss: the arena
   {
    "assignee": "@bea",
    "key": "SVA-8",
-   "seq": 296,
-   "status": "Todo",
+   "seq": 306,
+   "status": "Done",
    "title": "Second boss: the arena"
   }
  ]
@@ -1763,8 +1765,8 @@ OPS-5  [Done]  Patch the kernel
   {
    "assignee": "@bea",
    "key": "SVA-8",
-   "seq": 296,
-   "status": "Todo",
+   "seq": 306,
+   "status": "Done",
    "title": "Second boss: the arena"
   }
  ]
@@ -1941,13 +1943,6 @@ OPS-5  [Done]  Patch the kernel
    "seq": 100,
    "status": "Todo",
    "title": "In an archived project"
-  },
-  {
-   "assignee": "@bea",
-   "key": "SVA-8",
-   "seq": 296,
-   "status": "Todo",
-   "title": "Second boss: the arena"
   }
  ]
 }
@@ -2057,6 +2052,13 @@ OPS-5  [Done]  Patch the kernel
    "seq": 103,
    "status": "Done",
    "title": "Patch the kernel"
+  },
+  {
+   "assignee": "@bea",
+   "key": "SVA-8",
+   "seq": 306,
+   "status": "Done",
+   "title": "Second boss: the arena"
   }
  ]
 }
@@ -2134,13 +2136,6 @@ OPS-5  [Done]  Patch the kernel
    "seq": 101,
    "status": "Todo",
    "title": "In a deleted project"
-  },
-  {
-   "assignee": "@bea",
-   "key": "SVA-8",
-   "seq": 296,
-   "status": "Todo",
-   "title": "Second boss: the arena"
   }
  ]
 }
@@ -2239,8 +2234,8 @@ OPS-5  [Done]  Patch the kernel
   {
    "assignee": "@bea",
    "key": "SVA-8",
-   "seq": 296,
-   "status": "Todo",
+   "seq": 306,
+   "status": "Done",
    "title": "Second boss: the arena"
   }
  ]
@@ -2472,8 +2467,8 @@ OPS-5  [Done]  Patch the kernel
   {
    "assignee": "@bea",
    "key": "SVA-8",
-   "seq": 296,
-   "status": "Todo",
+   "seq": 306,
+   "status": "Done",
    "title": "Second boss: the arena"
   }
  ]
@@ -2595,8 +2590,8 @@ OPS-5  [Done]  Patch the kernel
   {
    "assignee": "@bea",
    "key": "SVA-8",
-   "seq": 296,
-   "status": "Todo",
+   "seq": 306,
+   "status": "Done",
    "title": "Second boss: the arena"
   }
  ]
@@ -3057,8 +3052,8 @@ OPS-5  [Done]  Patch the kernel
   {
    "assignee": "@bea",
    "key": "SVA-8",
-   "seq": 296,
-   "status": "Todo",
+   "seq": 306,
+   "status": "Done",
    "title": "Second boss: the arena"
   }
  ]
@@ -3147,8 +3142,8 @@ OPS-5  [Done]  Patch the kernel
   {
    "assignee": "@bea",
    "key": "SVA-8",
-   "seq": 296,
-   "status": "Todo",
+   "seq": 306,
+   "status": "Done",
    "title": "Second boss: the arena"
   }
  ]
@@ -3228,8 +3223,8 @@ OPS-5  [Done]  Patch the kernel
   {
    "assignee": "@bea",
    "key": "SVA-8",
-   "seq": 296,
-   "status": "Todo",
+   "seq": 306,
+   "status": "Done",
    "title": "Second boss: the arena"
   }
  ]
@@ -3338,8 +3333,8 @@ OPS-5  [Done]  Patch the kernel
   {
    "assignee": "@bea",
    "key": "SVA-8",
-   "seq": 296,
-   "status": "Todo",
+   "seq": 306,
+   "status": "Done",
    "title": "Second boss: the arena"
   }
  ]
@@ -3373,8 +3368,8 @@ OPS-5  [Done]  Patch the kernel
   {
    "assignee": "@bea",
    "key": "SVA-8",
-   "seq": 296,
-   "status": "Todo",
+   "seq": 306,
+   "status": "Done",
    "title": "Second boss: the arena"
   }
  ]
@@ -3594,8 +3589,8 @@ OPS-5  [Done]  Patch the kernel
   {
    "assignee": "@bea",
    "key": "SVA-8",
-   "seq": 296,
-   "status": "Todo",
+   "seq": 306,
+   "status": "Done",
    "title": "Second boss: the arena"
   }
  ]
@@ -3651,8 +3646,8 @@ OPS-5  [Done]  Patch the kernel
   {
    "assignee": "@bea",
    "key": "SVA-8",
-   "seq": 296,
-   "status": "Todo",
+   "seq": 306,
+   "status": "Done",
    "title": "Second boss: the arena"
   },
   {
@@ -3704,8 +3699,8 @@ OPS-5  [Done]  Patch the kernel
   {
    "assignee": "@bea",
    "key": "SVA-8",
-   "seq": 296,
-   "status": "Todo",
+   "seq": 306,
+   "status": "Done",
    "title": "Second boss: the arena"
   },
   {
@@ -4163,13 +4158,6 @@ OPS-1  [Todo]  !high  @aram  waits on @cy  Rotate keys  #infra
    "seq": 100,
    "status": "Todo",
    "title": "In an archived project"
-  },
-  {
-   "assignee": "@bea",
-   "key": "SVA-8",
-   "seq": 296,
-   "status": "Todo",
-   "title": "Second boss: the arena"
   }
  ]
 }
@@ -4181,12 +4169,11 @@ OPS-1  [Todo]  !high  @aram  waits on @cy  Rotate keys  #infra
 SVA-2  [Todo]  @bea  waits on @bea  Explosion effect  #art  in SVA-1
 OPS-2  [Todo]  @ops  waits on @cy  Back up nightly  in OPS-1
 ARC-1  [Todo]  In an archived project
-SVA-8  [Todo]  @bea  Second boss: the arena
 
 === GET /api/v1/w/games/tasks?view=stale&count=1
 200
 {
- "count": 5,
+ "count": 4,
  "note": "the view stale filters by a label that no longer exists; that part was left out. Save the view again (view.update) to drop it"
 }
 
@@ -4393,7 +4380,7 @@ SVA-8  [Todo]  @bea  Second boss: the arena
    "type": "blocks"
   }
  ],
- "seq": 306,
+ "seq": 310,
  "subtasks": [
   {
    "assignee": "@bea",
@@ -4450,7 +4437,7 @@ SVA-8  [Todo]  @bea  Second boss: the arena
 200
 SVA-1  Boss design
 status: In Progress   priority: high   assignee: @artist   waits on: @aram (review the result)   held by: @artist
-labels: art, bug   epic: Boss fight   milestone: Alpha   hand-offs between agents: 2 at most   cycle: 1   due: <day+5>   estimate: 3 points   seq: 306
+labels: art, bug   epic: Boss fight   milestone: Alpha   hand-offs between agents: 2 at most   cycle: 1   due: <day+5>   estimate: 3 points   seq: 310
 ---
 Four phases.
 
@@ -4903,7 +4890,7 @@ How many phases?
    "type": "relates"
   }
  ],
- "seq": 306,
+ "seq": 310,
  "subtasks": [
   {
    "assignee": "@ops",
@@ -4951,7 +4938,7 @@ How many phases?
 200
 OPS-1  Rotate keys
 status: Todo   priority: high   assignee: @aram   waits on: @cy (answer: Which night?)
-labels: infra   epic: Hardening   milestone: Audit   cycle: 1   seq: 306
+labels: infra   epic: Hardening   milestone: Audit   cycle: 1   seq: 310
 ---
 Every key in the vault.
 file: vault.txt http://quadit.test/f/<file vault.txt>/vault.txt
@@ -5221,7 +5208,7 @@ file: nights.txt http://quadit.test/f/<file nights.txt>/nights.txt
    "type": "blocked_by"
   }
  ],
- "seq": 306,
+ "seq": 310,
  "task": {
   "assignee": "@bea",
   "category": "unstarted",
@@ -5252,7 +5239,7 @@ file: nights.txt http://quadit.test/f/<file nights.txt>/nights.txt
 200
 SVA-2  Explosion effect
 status: Todo   assignee: @bea   waits on: @bea (answer: Which color?)
-labels: art   epic: Boss fight   parent: SVA-1   seq: 306
+labels: art   epic: Boss fight   parent: SVA-1   seq: 310
 blocked by SVA-1 [In Progress] Boss design
 --- decision 1 (open, asked @bea by @aram) id=<decision SVA-2 color>
 Which color?
@@ -5339,7 +5326,7 @@ Which color?
    "type": "blocked_by"
   }
  ],
- "seq": 306,
+ "seq": 310,
  "task": {
   "assignee": "@ops",
   "category": "unstarted",
@@ -5366,7 +5353,7 @@ Which color?
 200
 OPS-2  Back up nightly
 status: Todo   assignee: @ops   waits on: @cy
-epic: Hardening   parent: OPS-1   seq: 306
+epic: Hardening   parent: OPS-1   seq: 310
 duplicates SVA-3 [Done] Boss music
 blocked by OPS-1 [Todo] Rotate keys
 
@@ -5464,7 +5451,7 @@ blocked by OPS-1 [Todo] Rotate keys
 === GET /api/v1/w/games/tasks/SVA-4
 200
 {
- "seq": 306,
+ "seq": 310,
  "task": {
   "category": "unstarted",
   "created_at": "<minute>",
@@ -5487,7 +5474,7 @@ blocked by OPS-1 [Todo] Rotate keys
 200
 SVA-4  Old idea
 status: Todo (in the trash)
-seq: 306
+seq: 310
 
 === GET /api/v1/w/games/tasks/SVA-4?raw=1
 200
@@ -5531,7 +5518,7 @@ seq: 306
 === GET /api/v1/w/games/tasks/OPS-3
 200
 {
- "seq": 306,
+ "seq": 310,
  "task": {
   "category": "unstarted",
   "created_at": "<minute>",
@@ -5554,7 +5541,7 @@ seq: 306
 200
 OPS-3  Old server
 status: Todo (in the trash)
-seq: 306
+seq: 310
 
 === GET /api/v1/w/games/tasks/OPS-3?raw=1
 200
@@ -5598,7 +5585,7 @@ seq: 306
 === GET /api/v1/w/games/tasks/SVA-5
 200
 {
- "seq": 306,
+ "seq": 310,
  "task": {
   "archived": true,
   "category": "unstarted",
@@ -5621,7 +5608,7 @@ seq: 306
 200
 SVA-5  Shelved sketch
 status: Todo (archived)
-seq: 306
+seq: 310
 
 === GET /api/v1/w/games/tasks/SVA-5?raw=1
 200
@@ -5665,7 +5652,7 @@ seq: 306
 === GET /api/v1/w/games/tasks/OPS-4
 200
 {
- "seq": 306,
+ "seq": 310,
  "task": {
   "archived": true,
   "category": "unstarted",
@@ -5688,7 +5675,7 @@ seq: 306
 200
 OPS-4  Shelved audit
 status: Todo (archived)
-seq: 306
+seq: 310
 
 === GET /api/v1/w/games/tasks/OPS-4?raw=1
 200
@@ -5732,7 +5719,7 @@ seq: 306
 === GET /api/v1/w/games/tasks/ARC-1
 200
 {
- "seq": 306,
+ "seq": 310,
  "task": {
   "category": "unstarted",
   "created_at": "<minute>",
@@ -5754,7 +5741,7 @@ seq: 306
 200
 ARC-1  In an archived project
 status: Todo
-seq: 306
+seq: 310
 
 === GET /api/v1/w/games/tasks/ARC-1?raw=1
 200
@@ -5797,7 +5784,7 @@ seq: 306
 === GET /api/v1/w/games/tasks/DEL-1
 200
 {
- "seq": 306,
+ "seq": 310,
  "task": {
   "category": "unstarted",
   "created_at": "<minute>",
@@ -5819,7 +5806,7 @@ seq: 306
 200
 DEL-1  In a deleted project
 status: Todo
-seq: 306
+seq: 310
 
 === GET /api/v1/w/games/tasks/DEL-1?raw=1
 200
@@ -6026,7 +6013,7 @@ seq: 306
    "type": "blocks"
   }
  ],
- "seq": 306,
+ "seq": 310,
  "subtasks": [
   {
    "assignee": "@bea",
@@ -6209,7 +6196,7 @@ seq: 306
    "type": "relates"
   }
  ],
- "seq": 306,
+ "seq": 310,
  "subtasks": [
   {
    "assignee": "@ops",
@@ -7168,7 +7155,7 @@ seq: 287
    "type": "blocks"
   }
  ],
- "seq": 306,
+ "seq": 310,
  "subtasks": [
   {
    "assignee": "@bea",
@@ -7226,7 +7213,7 @@ seq: 287
 200
 SVA-1  Boss design
 status: In Progress   priority: high   assignee: @artist   waits on: @aram (review the result)   held by: @artist
-labels: art, bug   epic: Boss fight   milestone: Alpha   hand-offs between agents: 2 at most   cycle: 1   due: <day+5>   estimate: 3 points   seq: 306
+labels: art, bug   epic: Boss fight   milestone: Alpha   hand-offs between agents: 2 at most   cycle: 1   due: <day+5>   estimate: 3 points   seq: 310
 ---
 Four phases.
 
@@ -7355,7 +7342,7 @@ How many phases?
    "task_id": "<chat>"
   }
  ],
- "seq": 306,
+ "seq": 310,
  "task": {
   "assignee": "@artist",
   "category": "backlog",
@@ -7365,7 +7352,7 @@ How many phases?
   "key": "SVA-7",
   "kind": "chat",
   "project": "SVA",
-  "seq": 303,
+  "seq": 307,
   "status": "Backlog",
   "title": "Plan the second boss; split it up.",
   "updated_seq": 301,
@@ -7381,7 +7368,7 @@ How many phases?
 200
 SVA-7  Plan the second boss; split it up.
 status: Backlog   assignee: @artist   waits on: @bea (answer: One boss or two?)
-seq: 306
+seq: 310
 --- decision 1 (open, asked @bea by @artist) id=<decision chat>
 One boss or two?
   1) One
@@ -7434,7 +7421,7 @@ One boss or two?
    "task_id": "<chat>"
   }
  ],
- "seq": 306,
+ "seq": 310,
  "task": {
   "assignee": "@artist",
   "category": "backlog",
@@ -7444,7 +7431,7 @@ One boss or two?
   "key": "SVA-7",
   "kind": "chat",
   "project": "SVA",
-  "seq": 303,
+  "seq": 307,
   "status": "Backlog",
   "title": "Plan the second boss; split it up.",
   "updated_seq": 301,
@@ -7928,7 +7915,7 @@ data: {}
     "type": "blocks"
    }
   ],
-  "seq": 306,
+  "seq": 310,
   "subtasks": [
    {
     "assignee": "@bea",
@@ -7986,7 +7973,7 @@ data: {}
 200
 SVA-1  Boss design
 status: In Progress   priority: high   assignee: @artist   waits on: @aram (review the result)   held by: @artist
-labels: art, bug   epic: Boss fight   milestone: Alpha   hand-offs between agents: 2 at most   cycle: 1   due: <day+5>   estimate: 3 points   seq: 306
+labels: art, bug   epic: Boss fight   milestone: Alpha   hand-offs between agents: 2 at most   cycle: 1   due: <day+5>   estimate: 3 points   seq: 310
 ---
 Four phases.
 
@@ -8138,7 +8125,7 @@ The last level.
     "type": "blocked_by"
    }
   ],
-  "seq": 306,
+  "seq": 310,
   "task": {
    "assignee": "@bea",
    "category": "unstarted",
@@ -8170,7 +8157,7 @@ The last level.
 200
 SVA-2  Explosion effect
 status: Todo   assignee: @bea   waits on: @bea (answer: Which color?)
-labels: art   epic: Boss fight   parent: SVA-1   seq: 306
+labels: art   epic: Boss fight   parent: SVA-1   seq: 310
 blocked by SVA-1 [In Progress] Boss design
 --- decision 1 (open, asked @bea by @aram) id=<decision SVA-2 color>
 Which color?
@@ -8275,7 +8262,7 @@ SVA-1 "Which explosion?" -> Burst: reads better small
     "type": "blocked_by"
    }
   ],
-  "seq": 306,
+  "seq": 310,
   "task": {
    "assignee": "@ops",
    "category": "unstarted",
@@ -8303,7 +8290,7 @@ SVA-1 "Which explosion?" -> Burst: reads better small
 200
 OPS-2  Back up nightly
 status: Todo   assignee: @ops   waits on: @cy
-epic: Hardening   parent: OPS-1   seq: 306
+epic: Hardening   parent: OPS-1   seq: 310
 duplicates SVA-3 [Done] Boss music
 blocked by OPS-1 [Todo] Rotate keys
 === part of
@@ -8374,7 +8361,7 @@ OPS-1 "Which vault?" -> Ours
     "type": "duplicated_by"
    }
   ],
-  "seq": 306,
+  "seq": 310,
   "task": {
    "category": "done",
    "created_at": "<minute>",
@@ -8437,7 +8424,7 @@ OPS-1 "Which vault?" -> Ours
   "Write short."
  ],
  "task": {
-  "seq": 306,
+  "seq": 310,
   "task": {
    "archived": true,
    "category": "unstarted",
@@ -8514,7 +8501,7 @@ OPS-1 "Which vault?" -> Ours
     "url": "http://quadit.test/games/docs/<doc OPS runbook>"
    }
   ],
-  "seq": 306,
+  "seq": 310,
   "task": {
    "category": "started",
    "created_at": "<minute>",
@@ -8542,7 +8529,7 @@ OPS-1 "Which vault?" -> Ours
 200
 SVA-6  Review me
 status: Review   waits on: @bea (needs a look)
-labels: art   seq: 306
+labels: art   seq: 310
 === standing preferences
 - Write short.
 - Explosions are ring-shaped.
@@ -8604,7 +8591,7 @@ OPS runbook  (doc <doc OPS runbook>)
     "url": "http://quadit.test/games/docs/<doc Handbook>"
    }
   ],
-  "seq": 306,
+  "seq": 310,
   "task": {
    "category": "done",
    "created_at": "<minute>",
@@ -12207,7 +12194,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "created_at": 1700000000000,
      "entity_id": "<task OPS-2>",
      "entity_type": "task",
-     "id": "<id #481>",
+     "id": "<id #484>",
      "seq": 88,
      "task_id": "<task OPS-2>",
      "title": "OPS-2 Back up nightly",
@@ -12215,7 +12202,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "user_id": "<@cy>"
     }
    },
-   "entity_id": "<id #481>",
+   "entity_id": "<id #484>",
    "entity_type": "notification",
    "project_id": "<project OPS>",
    "scope_id": "<task OPS-2>",
@@ -12450,7 +12437,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "created_at": 1700000000000,
      "entity_id": "<task OPS-5>",
      "entity_type": "task",
-     "id": "<id #483>",
+     "id": "<id #486>",
      "seq": 97,
      "task_id": "<task OPS-5>",
      "title": "OPS-5 Patch the kernel",
@@ -12458,7 +12445,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "user_id": "<@cy>"
     }
    },
-   "entity_id": "<id #483>",
+   "entity_id": "<id #486>",
    "entity_type": "notification",
    "project_id": "<project OPS>",
    "scope_id": "<task OPS-5>",
@@ -13625,7 +13612,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "created_at": 1700000000000,
      "entity_id": "<decision OPS-1 window>",
      "entity_type": "decision",
-     "id": "<id #488>",
+     "id": "<id #491>",
      "seq": 148,
      "snippet": "Which night?",
      "task_id": "<task OPS-1>",
@@ -13634,7 +13621,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "user_id": "<@cy>"
     }
    },
-   "entity_id": "<id #488>",
+   "entity_id": "<id #491>",
    "entity_type": "notification",
    "project_id": "<project OPS>",
    "scope_id": "<task OPS-1>",
@@ -13939,7 +13926,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "created_at": 1700000000000,
      "entity_id": "<comment OPS-1 owner>",
      "entity_type": "comment",
-     "id": "<id #491>",
+     "id": "<id #494>",
      "seq": 163,
      "snippet": "@cy check the vault first.",
      "task_id": "<task OPS-1>",
@@ -13948,7 +13935,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "user_id": "<@cy>"
     }
    },
-   "entity_id": "<id #491>",
+   "entity_id": "<id #494>",
    "entity_type": "notification",
    "project_id": "<project OPS>",
    "scope_id": "<task OPS-1>",
@@ -13994,7 +13981,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "created_at": 1700000000000,
      "entity_id": "<comment OPS-1 ops>",
      "entity_type": "comment",
-     "id": "<id #492>",
+     "id": "<id #495>",
      "seq": 166,
      "snippet": "Rotated the first ten.",
      "task_id": "<task OPS-1>",
@@ -14003,7 +13990,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "user_id": "<@cy>"
     }
    },
-   "entity_id": "<id #492>",
+   "entity_id": "<id #495>",
    "entity_type": "notification",
    "project_id": "<project OPS>",
    "scope_id": "<task OPS-1>",
@@ -16818,7 +16805,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
    "actor_id": "<@aram>",
    "at": 1700000000000,
    "audience_id": "<@cy>",
-   "change_id": "<id #498>",
+   "change_id": "<id #501>",
    "data": {
     "row": {
      "created_at": 1700000000000,
@@ -17067,7 +17054,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
    "actor_id": "<@aram>",
    "at": 1700000000000,
    "audience_id": "<@cy>",
-   "change_id": "<id #501>",
+   "change_id": "<id #504>",
    "data": {
     "row": {
      "created_at": 1700000000000,
@@ -17134,7 +17121,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
    "actor_id": "<@ops>",
    "at": 1700000000000,
    "audience_id": "<@cy>",
-   "change_id": "<id #504>",
+   "change_id": "<id #507>",
    "data": {
     "row": {
      "actor_id": "<@ops>",
@@ -17142,7 +17129,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "created_at": 1700000000000,
      "entity_id": "<task OPS-1>",
      "entity_type": "task",
-     "id": "<id #505>",
+     "id": "<id #508>",
      "seq": 285,
      "snippet": "in your view \"Ops infra\"",
      "task_id": "<task OPS-1>",
@@ -17151,7 +17138,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "user_id": "<@cy>"
     }
    },
-   "entity_id": "<id #505>",
+   "entity_id": "<id #508>",
    "entity_type": "notification",
    "project_id": "<project OPS>",
    "scope_id": "<task OPS-1>",
@@ -17408,7 +17395,8 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
    "at": 1700000000000,
    "change_id": "<id #445>",
    "data": {
-    "key": "SVA-8",
+    "key": "SVA-7",
+    "other_key": "SVA-8",
     "row": {
      "chat_id": "<chat>",
      "created_at": 1700000000000,
@@ -17553,26 +17541,121 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
    "type": "comment.created"
   },
   {
-   "actor_id": "<@aram>",
+   "actor_id": "<@bea>",
+   "at": 1700000000000,
+   "change_id": "<id #450>",
+   "data": {
+    "changes": {
+     "completed_at": {
+      "from": 0,
+      "to": 1700000000000
+     },
+     "started_at": {
+      "from": 0,
+      "to": 1700000000000
+     },
+     "status_id": {
+      "from": "<id #172>",
+      "to": "<id #173>"
+     }
+    },
+    "id": "<task handed off>",
+    "key": "SVA-8"
+   },
+   "entity_id": "<task handed off>",
+   "entity_type": "task",
+   "project_id": "<project SVA>",
+   "scope_id": "<task handed off>",
+   "scope_type": "task",
+   "seq": 306,
+   "type": "task.updated"
+  },
+  {
+   "actor_id": "<@bea>",
+   "at": 1700000000000,
+   "change_id": "<id #450>",
+   "data": {
+    "key": "SVA-7",
+    "outcome": {
+     "assignee": "<@bea>",
+     "by": "<@bea>",
+     "outcome": "done",
+     "task": "SVA-8",
+     "title": "Second boss: the arena"
+    },
+    "row": {
+     "chat_id": "<chat>",
+     "created_at": 1700000000000,
+     "how": "created",
+     "id": "<id #446>",
+     "outcome": "done",
+     "run_id": "<run chat>",
+     "task_id": "<task handed off>",
+     "told_at": 1700000000000,
+     "updated_seq": 307
+    }
+   },
+   "entity_id": "<id #446>",
+   "entity_type": "handoff",
+   "project_id": "<project SVA>",
+   "scope_id": "<chat>",
+   "scope_type": "task",
+   "seq": 307,
+   "type": "handoff.updated"
+  },
+  {
+   "actor_id": "<@bea>",
    "at": 1700000000000,
    "change_id": "<id #450>",
    "data": {
     "row": {
+     "agent_id": "<@artist>",
+     "asked_by": "<@bea>",
+     "attempt": 1,
+     "by_agent": true,
+     "cause_seq": 308,
+     "cause_type": "handoff",
+     "changes": 0,
+     "conversation_id": "<id #213>",
+     "generation": 0,
+     "id": "<id #451>",
+     "project_id": "<project SVA>",
+     "reason": "",
+     "requested_at": 1700000000000,
+     "state": "requested",
+     "task_id": "<chat>",
+     "updated_seq": 309
+    }
+   },
+   "entity_id": "<id #451>",
+   "entity_type": "run",
+   "project_id": "<project SVA>",
+   "scope_id": "<chat>",
+   "scope_type": "task",
+   "seq": 309,
+   "type": "run.created"
+  },
+  {
+   "actor_id": "<@aram>",
+   "at": 1700000000000,
+   "change_id": "<id #452>",
+   "data": {
+    "row": {
      "id": "<label last>",
      "name": "last",
-     "updated_seq": 306
+     "updated_seq": 310
     }
    },
    "entity_id": "<label last>",
    "entity_type": "label",
    "scope_id": "<id #157>",
    "scope_type": "workspace",
-   "seq": 306,
+   "seq": 310,
    "type": "label.created"
   }
  ],
  "more": false,
- "seq": 306
+ "seq": 310
 }
 
 === GET /api/v1/w/games/events?after=0&limit=2000&format=text
@@ -17833,13 +17916,16 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
 #294 <minute> @artist run.updated claimed_at: 0 -> 1700000000000; machine_name: none -> Computer 7d1e; place: none -> mode main; program: none -> claude; runner: none -> <id #214>; state: requested -> claimed
 #295 <minute> @artist run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running
 #296 <minute> @artist task.created SVA-8 "Second boss: the arena" [Todo] @bea
-#297 <minute> @artist handoff.created SVA-8
+#297 <minute> @artist handoff.created SVA-7 handed off SVA-8
 #299 <minute> @artist decision.opened SVA-7 "One boss or two?" [1) One  2) Two] asked @bea  (id=<decision chat>)
 #301 <minute> @artist chat.updated SVA-7 waiting_on: none -> @bea; waiting_on_note: none -> answer: One boss or two?
 #302 <minute> @artist run.updated ended_at: 0 -> 1700000000000; state: running -> done; summary: none -> Split in two: the arena is handed to Bea; one question is yours.
 #303 <minute> @artist comment SVA-7: Split in two: the arena is handed to Bea; one question is yours.  (id=<id #212>)
-#306 <minute> @aram label.created "last"
-seq: 306
+#306 <minute> @bea task.updated SVA-8 status: Todo -> Done
+#307 <minute> @bea SVA-7: SVA-8 was closed by @bea
+#309 <minute> @bea run.created
+#310 <minute> @aram label.created "last"
+seq: 310
 
 === GET /api/v1/w/games/events?after=0&limit=2000&compact=1
 200
@@ -18101,15 +18187,18 @@ seq: 306
   "#294 <minute> @artist run.updated claimed_at: 0 -> 1700000000000; machine_name: none -> Computer 7d1e; place: none -> mode main; program: none -> claude; runner: none -> <id #214>; state: requested -> claimed",
   "#295 <minute> @artist run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running",
   "#296 <minute> @artist task.created SVA-8 \"Second boss: the arena\" [Todo] @bea",
-  "#297 <minute> @artist handoff.created SVA-8",
+  "#297 <minute> @artist handoff.created SVA-7 handed off SVA-8",
   "#299 <minute> @artist decision.opened SVA-7 \"One boss or two?\" [1) One  2) Two] asked @bea  (id=<decision chat>)",
   "#301 <minute> @artist chat.updated SVA-7 waiting_on: none -> @bea; waiting_on_note: none -> answer: One boss or two?",
   "#302 <minute> @artist run.updated ended_at: 0 -> 1700000000000; state: running -> done; summary: none -> Split in two: the arena is handed to Bea; one question is yours.",
   "#303 <minute> @artist comment SVA-7: Split in two: the arena is handed to Bea; one question is yours.  (id=<id #212>)",
-  "#306 <minute> @aram label.created \"last\""
+  "#306 <minute> @bea task.updated SVA-8 status: Todo -> Done",
+  "#307 <minute> @bea SVA-7: SVA-8 was closed by @bea",
+  "#309 <minute> @bea run.created",
+  "#310 <minute> @aram label.created \"last\""
  ],
  "more": false,
- "seq": 306
+ "seq": 310
 }
 
 === GET /api/v1/w/games/events?after=0&limit=5
@@ -18283,7 +18372,7 @@ seq: 306
      "created_at": 1700000000000,
      "entity_id": "<task OPS-2>",
      "entity_type": "task",
-     "id": "<id #481>",
+     "id": "<id #484>",
      "seq": 88,
      "task_id": "<task OPS-2>",
      "title": "OPS-2 Back up nightly",
@@ -18291,7 +18380,7 @@ seq: 306
      "user_id": "<@cy>"
     }
    },
-   "entity_id": "<id #481>",
+   "entity_id": "<id #484>",
    "entity_type": "notification",
    "project_id": "<project OPS>",
    "scope_id": "<task OPS-2>",
@@ -18311,7 +18400,7 @@ seq: 306
      "created_at": 1700000000000,
      "entity_id": "<task OPS-5>",
      "entity_type": "task",
-     "id": "<id #483>",
+     "id": "<id #486>",
      "seq": 97,
      "task_id": "<task OPS-5>",
      "title": "OPS-5 Patch the kernel",
@@ -18319,7 +18408,7 @@ seq: 306
      "user_id": "<@cy>"
     }
    },
-   "entity_id": "<id #483>",
+   "entity_id": "<id #486>",
    "entity_type": "notification",
    "project_id": "<project OPS>",
    "scope_id": "<task OPS-5>",
@@ -18339,7 +18428,7 @@ seq: 306
      "created_at": 1700000000000,
      "entity_id": "<decision OPS-1 window>",
      "entity_type": "decision",
-     "id": "<id #488>",
+     "id": "<id #491>",
      "seq": 148,
      "snippet": "Which night?",
      "task_id": "<task OPS-1>",
@@ -18348,7 +18437,7 @@ seq: 306
      "user_id": "<@cy>"
     }
    },
-   "entity_id": "<id #488>",
+   "entity_id": "<id #491>",
    "entity_type": "notification",
    "project_id": "<project OPS>",
    "scope_id": "<task OPS-1>",
@@ -18368,7 +18457,7 @@ seq: 306
      "created_at": 1700000000000,
      "entity_id": "<comment OPS-1 owner>",
      "entity_type": "comment",
-     "id": "<id #491>",
+     "id": "<id #494>",
      "seq": 163,
      "snippet": "@cy check the vault first.",
      "task_id": "<task OPS-1>",
@@ -18377,7 +18466,7 @@ seq: 306
      "user_id": "<@cy>"
     }
    },
-   "entity_id": "<id #491>",
+   "entity_id": "<id #494>",
    "entity_type": "notification",
    "project_id": "<project OPS>",
    "scope_id": "<task OPS-1>",
@@ -18396,7 +18485,7 @@ seq: 306
      "created_at": 1700000000000,
      "entity_id": "<comment OPS-1 ops>",
      "entity_type": "comment",
-     "id": "<id #492>",
+     "id": "<id #495>",
      "seq": 166,
      "snippet": "Rotated the first ten.",
      "task_id": "<task OPS-1>",
@@ -18405,7 +18494,7 @@ seq: 306
      "user_id": "<@cy>"
     }
    },
-   "entity_id": "<id #492>",
+   "entity_id": "<id #495>",
    "entity_type": "notification",
    "project_id": "<project OPS>",
    "scope_id": "<task OPS-1>",
@@ -18417,7 +18506,7 @@ seq: 306
    "actor_id": "<@aram>",
    "at": 1700000000000,
    "audience_id": "<@cy>",
-   "change_id": "<id #498>",
+   "change_id": "<id #501>",
    "data": {
     "row": {
      "created_at": 1700000000000,
@@ -18438,7 +18527,7 @@ seq: 306
    "actor_id": "<@aram>",
    "at": 1700000000000,
    "audience_id": "<@cy>",
-   "change_id": "<id #501>",
+   "change_id": "<id #504>",
    "data": {
     "row": {
      "created_at": 1700000000000,
@@ -18459,7 +18548,7 @@ seq: 306
    "actor_id": "<@ops>",
    "at": 1700000000000,
    "audience_id": "<@cy>",
-   "change_id": "<id #504>",
+   "change_id": "<id #507>",
    "data": {
     "row": {
      "actor_id": "<@ops>",
@@ -18467,7 +18556,7 @@ seq: 306
      "created_at": 1700000000000,
      "entity_id": "<task OPS-1>",
      "entity_type": "task",
-     "id": "<id #505>",
+     "id": "<id #508>",
      "seq": 285,
      "snippet": "in your view \"Ops infra\"",
      "task_id": "<task OPS-1>",
@@ -18476,7 +18565,7 @@ seq: 306
      "user_id": "<@cy>"
     }
    },
-   "entity_id": "<id #505>",
+   "entity_id": "<id #508>",
    "entity_type": "notification",
    "project_id": "<project OPS>",
    "scope_id": "<task OPS-1>",
@@ -18486,7 +18575,7 @@ seq: 306
   }
  ],
  "more": false,
- "seq": 306
+ "seq": 310
 }
 
 === GET /api/v1/w/games/events?after=0&inbox=1&format=text
@@ -18499,7 +18588,7 @@ seq: 306
 #267 <minute> @aram watcher.created
 #280 <minute> @aram watcher.created
 #285 <minute> @ops inbox waiting_on: OPS-1 Rotate keys — in your view "Ops infra"
-seq: 306
+seq: 310
 
 === GET /api/v1/w/games/events?after=0&types=comment.created,decision.opened&compact=1
 200
@@ -18527,7 +18616,7 @@ seq: 306
   "#303 <minute> @artist comment SVA-7: Split in two: the arena is handed to Bea; one question is yours.  (id=<id #212>)"
  ],
  "more": false,
- "seq": 306
+ "seq": 310
 }
 
 === GET /api/v1/w/games/events?after=0&task=SVA-1&compact=1
@@ -18572,7 +18661,7 @@ seq: 306
   "#287 <minute> @artist comment SVA-1: Phase three is drawn.  (id=<comment SVA-1 for the webhook>)"
  ],
  "more": false,
- "seq": 306
+ "seq": 310
 }
 
 === GET /api/v1/w/games/events?after=0&task=OPS-1&compact=1
@@ -18608,7 +18697,7 @@ seq: 306
   "#285 <minute> @ops inbox waiting_on: OPS-1 Rotate keys — in your view \"Ops infra\""
  ],
  "more": false,
- "seq": 306
+ "seq": 310
 }
 
 === GET /api/v1/w/games/events?after=0&doc=<doc Handbook>
@@ -18810,7 +18899,7 @@ seq: 306
   }
  ],
  "more": false,
- "seq": 306
+ "seq": 310
 }
 
 === GET /api/v1/w/games/events?after=0&doc=<doc OPS runbook>
@@ -18926,7 +19015,7 @@ seq: 306
   }
  ],
  "more": false,
- "seq": 306
+ "seq": 310
 }
 
 === GET /api/v1/w/games/events?after=0&doc=<doc Salary notes>
@@ -18979,7 +19068,7 @@ seq: 306
   "#285 <minute> @ops inbox waiting_on: OPS-1 Rotate keys — in your view \"Ops infra\""
  ],
  "more": false,
- "seq": 306
+ "seq": 310
 }
 
 === GET /api/v1/w/games/events?after=0&project=SVA&limit=2000&compact=1
@@ -19035,10 +19124,11 @@ seq: 306
   "#266 <minute> @artist task.updated SVA-1 lease_holder: none -> @artist; status: Todo -> In Progress",
   "#281 <minute> @artist task.updated SVA-6 label: none -> art",
   "#287 <minute> @artist comment SVA-1: Phase three is drawn.  (id=<comment SVA-1 for the webhook>)",
-  "#296 <minute> @artist task.created SVA-8 \"Second boss: the arena\" [Todo] @bea"
+  "#296 <minute> @artist task.created SVA-8 \"Second boss: the arena\" [Todo] @bea",
+  "#306 <minute> @bea task.updated SVA-8 status: Todo -> Done"
  ],
  "more": false,
- "seq": 306
+ "seq": 310
 }
 
 === GET /api/v1/w/games/events?after=0&project=OPS&limit=2000&compact=1
@@ -19087,7 +19177,7 @@ seq: 306
   "#285 <minute> @ops inbox waiting_on: OPS-1 Rotate keys — in your view \"Ops infra\""
  ],
  "more": false,
- "seq": 306
+ "seq": 310
 }
 
 === GET /api/v1/w/games/events?after=0&label=art&compact=1
@@ -19140,7 +19230,7 @@ seq: 306
   "#287 <minute> @artist comment SVA-1: Phase three is drawn.  (id=<comment SVA-1 for the webhook>)"
  ],
  "more": false,
- "seq": 306
+ "seq": 310
 }
 
 === GET /api/v1/w/games/events?after=0&assignee=me&compact=1
@@ -19148,7 +19238,7 @@ seq: 306
 {
  "events": [],
  "more": false,
- "seq": 306
+ "seq": 310
 }
 
 === GET /api/v1/w/games/events?after=0&view=ops-infra&compact=1
@@ -19184,7 +19274,7 @@ seq: 306
   "#285 <minute> @ops inbox waiting_on: OPS-1 Rotate keys — in your view \"Ops infra\""
  ],
  "more": false,
- "seq": 306
+ "seq": 310
 }
 
 === GET /api/v1/w/games/events?after=0&view=stale&compact=1
@@ -19234,11 +19324,10 @@ seq: 306
   "#265 <minute> @aram link.created OPS-1",
   "#267 <minute> @aram watcher.created",
   "#284 <minute> @ops task.updated OPS-1 priority: urgent -> high",
-  "#285 <minute> @ops inbox waiting_on: OPS-1 Rotate keys — in your view \"Ops infra\"",
-  "#296 <minute> @artist task.created SVA-8 \"Second boss: the arena\" [Todo] @bea"
+  "#285 <minute> @ops inbox waiting_on: OPS-1 Rotate keys — in your view \"Ops infra\""
  ],
  "more": false,
- "seq": 306
+ "seq": 310
 }
 
 === GET /api/v1/w/games/events?cursor=main&compact=1
@@ -19456,7 +19545,7 @@ seq: 306
  "error": {
   "code": "invalid",
   "field": "after",
-  "message": "after=99999 is past the end of the feed, which stands at 306; read from there, or from 0 for everything"
+  "message": "after=99999 is past the end of the feed, which stands at 310; read from there, or from 0 for everything"
  }
 }
 
@@ -19555,7 +19644,7 @@ seq: 306
  ],
  "chats": [
   {
-   "activity_seq": 303,
+   "activity_seq": 307,
    "asked_by": "<@bea>",
    "assignee_id": "<@artist>",
    "created_at": 1700000000000,
@@ -20172,9 +20261,11 @@ seq: 306
    "created_at": 1700000000000,
    "how": "created",
    "id": "<id #446>",
+   "outcome": "done",
    "run_id": "<run chat>",
    "task_id": "<task handed off>",
-   "updated_seq": 297
+   "told_at": 1700000000000,
+   "updated_seq": 307
   }
  ],
  "labels": [
@@ -20205,7 +20296,7 @@ seq: 306
   {
    "id": "<label last>",
    "name": "last",
-   "updated_seq": 306
+   "updated_seq": 310
   }
  ],
  "me": {
@@ -20276,7 +20367,7 @@ seq: 306
    "created_at": 1700000000000,
    "handle": "bea",
    "kind": "person",
-   "last_action": "chat.create",
+   "last_action": "task.update SVA-8",
    "last_seen_at": 1700000000000,
    "name": "Bea",
    "role": "member",
@@ -20375,7 +20466,7 @@ seq: 306
    "created_at": 1700000000000,
    "entity_id": "<task OPS-1>",
    "entity_type": "task",
-   "id": "<id #505>",
+   "id": "<id #508>",
    "seq": 285,
    "snippet": "in your view \"Ops infra\"",
    "task_id": "<task OPS-1>",
@@ -20388,7 +20479,7 @@ seq: 306
    "created_at": 1700000000000,
    "entity_id": "<comment OPS-1 ops>",
    "entity_type": "comment",
-   "id": "<id #492>",
+   "id": "<id #495>",
    "seq": 166,
    "snippet": "Rotated the first ten.",
    "task_id": "<task OPS-1>",
@@ -20402,7 +20493,7 @@ seq: 306
    "created_at": 1700000000000,
    "entity_id": "<comment OPS-1 owner>",
    "entity_type": "comment",
-   "id": "<id #491>",
+   "id": "<id #494>",
    "seq": 163,
    "snippet": "@cy check the vault first.",
    "task_id": "<task OPS-1>",
@@ -20416,7 +20507,7 @@ seq: 306
    "created_at": 1700000000000,
    "entity_id": "<decision OPS-1 window>",
    "entity_type": "decision",
-   "id": "<id #488>",
+   "id": "<id #491>",
    "seq": 148,
    "snippet": "Which night?",
    "task_id": "<task OPS-1>",
@@ -20430,7 +20521,7 @@ seq: 306
    "created_at": 1700000000000,
    "entity_id": "<task OPS-5>",
    "entity_type": "task",
-   "id": "<id #483>",
+   "id": "<id #486>",
    "seq": 97,
    "task_id": "<task OPS-5>",
    "title": "OPS-5 Patch the kernel",
@@ -20443,7 +20534,7 @@ seq: 306
    "created_at": 1700000000000,
    "entity_id": "<task OPS-2>",
    "entity_type": "task",
-   "id": "<id #481>",
+   "id": "<id #484>",
    "seq": 88,
    "task_id": "<task OPS-2>",
    "title": "OPS-2 Back up nightly",
@@ -20577,6 +20668,24 @@ seq: 306
  ],
  "runs": [
   {
+   "agent_id": "<@artist>",
+   "asked_by": "<@bea>",
+   "attempt": 1,
+   "by_agent": true,
+   "cause_seq": 308,
+   "cause_type": "handoff",
+   "changes": 0,
+   "conversation_id": "<id #213>",
+   "generation": 0,
+   "id": "<id #451>",
+   "project_id": "<project SVA>",
+   "reason": "",
+   "requested_at": 1700000000000,
+   "state": "requested",
+   "task_id": "<chat>",
+   "updated_seq": 309
+  },
+  {
    "accepted_at": 1700000000000,
    "agent_id": "<@artist>",
    "asked_by": "<@bea>",
@@ -20695,7 +20804,7 @@ seq: 306
    }
   }
  ],
- "seq": 306,
+ "seq": 310,
  "server_time": 1700000000000,
  "statuses": [
   {
@@ -21168,8 +21277,9 @@ seq: 306
    "updated_seq": 101
   },
   {
-   "activity_seq": 296,
+   "activity_seq": 306,
    "assignee_id": "<@bea>",
+   "completed_at": 1700000000000,
    "created_at": 1700000000000,
    "created_by": "<@artist>",
    "created_seq": 296,
@@ -21179,10 +21289,11 @@ seq: 306
    "priority": 0,
    "project_id": "<project SVA>",
    "rank": "00000006bk",
-   "status_id": "<id #172>",
+   "started_at": 1700000000000,
+   "status_id": "<id #173>",
    "title": "Second boss: the arena",
    "updated_at": 1700000000000,
-   "updated_seq": 296
+   "updated_seq": 306
   }
  ],
  "templates": [
@@ -21299,7 +21410,7 @@ seq: 306
   "created_at": 1700000000000,
   "id": "<id #157>",
   "name": "Games",
-  "seq": 306,
+  "seq": 310,
   "slug": "games"
  },
  "worktrees": [
@@ -21395,7 +21506,7 @@ seq: 306
  ],
  "chats": [
   {
-   "activity_seq": 303,
+   "activity_seq": 307,
    "asked_by": "<@bea>",
    "assignee_id": "<@artist>",
    "created_at": 1700000000000,
@@ -22012,9 +22123,11 @@ seq: 306
    "created_at": 1700000000000,
    "how": "created",
    "id": "<id #446>",
+   "outcome": "done",
    "run_id": "<run chat>",
    "task_id": "<task handed off>",
-   "updated_seq": 297
+   "told_at": 1700000000000,
+   "updated_seq": 307
   }
  ],
  "labels": [
@@ -22045,7 +22158,7 @@ seq: 306
   {
    "id": "<label last>",
    "name": "last",
-   "updated_seq": 306
+   "updated_seq": 310
   }
  ],
  "me": {
@@ -22116,7 +22229,7 @@ seq: 306
    "created_at": 1700000000000,
    "handle": "bea",
    "kind": "person",
-   "last_action": "chat.create",
+   "last_action": "task.update SVA-8",
    "last_seen_at": 1700000000000,
    "name": "Bea",
    "role": "member",
@@ -22215,7 +22328,7 @@ seq: 306
    "created_at": 1700000000000,
    "entity_id": "<task OPS-1>",
    "entity_type": "task",
-   "id": "<id #505>",
+   "id": "<id #508>",
    "seq": 285,
    "snippet": "in your view \"Ops infra\"",
    "task_id": "<task OPS-1>",
@@ -22228,7 +22341,7 @@ seq: 306
    "created_at": 1700000000000,
    "entity_id": "<comment OPS-1 ops>",
    "entity_type": "comment",
-   "id": "<id #492>",
+   "id": "<id #495>",
    "seq": 166,
    "snippet": "Rotated the first ten.",
    "task_id": "<task OPS-1>",
@@ -22242,7 +22355,7 @@ seq: 306
    "created_at": 1700000000000,
    "entity_id": "<comment OPS-1 owner>",
    "entity_type": "comment",
-   "id": "<id #491>",
+   "id": "<id #494>",
    "seq": 163,
    "snippet": "@cy check the vault first.",
    "task_id": "<task OPS-1>",
@@ -22256,7 +22369,7 @@ seq: 306
    "created_at": 1700000000000,
    "entity_id": "<decision OPS-1 window>",
    "entity_type": "decision",
-   "id": "<id #488>",
+   "id": "<id #491>",
    "seq": 148,
    "snippet": "Which night?",
    "task_id": "<task OPS-1>",
@@ -22270,7 +22383,7 @@ seq: 306
    "created_at": 1700000000000,
    "entity_id": "<task OPS-5>",
    "entity_type": "task",
-   "id": "<id #483>",
+   "id": "<id #486>",
    "seq": 97,
    "task_id": "<task OPS-5>",
    "title": "OPS-5 Patch the kernel",
@@ -22283,7 +22396,7 @@ seq: 306
    "created_at": 1700000000000,
    "entity_id": "<task OPS-2>",
    "entity_type": "task",
-   "id": "<id #481>",
+   "id": "<id #484>",
    "seq": 88,
    "task_id": "<task OPS-2>",
    "title": "OPS-2 Back up nightly",
@@ -22416,8 +22529,26 @@ seq: 306
    "updated_seq": 244
   }
  ],
- "rest": 4,
+ "rest": 5,
  "runs": [
+  {
+   "agent_id": "<@artist>",
+   "asked_by": "<@bea>",
+   "attempt": 1,
+   "by_agent": true,
+   "cause_seq": 308,
+   "cause_type": "handoff",
+   "changes": 0,
+   "conversation_id": "<id #213>",
+   "generation": 0,
+   "id": "<id #451>",
+   "project_id": "<project SVA>",
+   "reason": "",
+   "requested_at": 1700000000000,
+   "state": "requested",
+   "task_id": "<chat>",
+   "updated_seq": 309
+  },
   {
    "accepted_at": 1700000000000,
    "agent_id": "<@artist>",
@@ -22537,7 +22668,7 @@ seq: 306
    }
   }
  ],
- "seq": 306,
+ "seq": 310,
  "server_time": 1700000000000,
  "statuses": [
   {
@@ -22936,23 +23067,6 @@ seq: 306
    "title": "In a deleted project",
    "updated_at": 1700000000000,
    "updated_seq": 101
-  },
-  {
-   "activity_seq": 296,
-   "assignee_id": "<@bea>",
-   "created_at": 1700000000000,
-   "created_by": "<@artist>",
-   "created_seq": 296,
-   "id": "<task handed off>",
-   "key": "SVA-8",
-   "number": 8,
-   "priority": 0,
-   "project_id": "<project SVA>",
-   "rank": "00000006bk",
-   "status_id": "<id #172>",
-   "title": "Second boss: the arena",
-   "updated_at": 1700000000000,
-   "updated_seq": 296
   }
  ],
  "templates": [
@@ -23069,7 +23183,7 @@ seq: 306
   "created_at": 1700000000000,
   "id": "<id #157>",
   "name": "Games",
-  "seq": 306,
+  "seq": 310,
   "slug": "games"
  },
  "worktrees": [
@@ -23130,7 +23244,7 @@ seq: 306
    "type": "duplicates"
   }
  ],
- "seq": 306,
+ "seq": 310,
  "tasks": [
   {
    "activity_seq": 116,
@@ -23203,6 +23317,25 @@ seq: 306
    "title": "Patch the kernel",
    "updated_at": 1700000000000,
    "updated_seq": 103
+  },
+  {
+   "activity_seq": 306,
+   "assignee_id": "<@bea>",
+   "completed_at": 1700000000000,
+   "created_at": 1700000000000,
+   "created_by": "<@artist>",
+   "created_seq": 296,
+   "id": "<task handed off>",
+   "key": "SVA-8",
+   "number": 8,
+   "priority": 0,
+   "project_id": "<project SVA>",
+   "rank": "00000006bk",
+   "started_at": 1700000000000,
+   "status_id": "<id #173>",
+   "title": "Second boss: the arena",
+   "updated_at": 1700000000000,
+   "updated_seq": 306
   }
  ]
 }
@@ -23453,11 +23586,15 @@ seq: 306
  ],
  "notifications": [
   {
-   "id": "<id #505>",
+   "id": "<id #508>",
    "title": "OPS-1 Rotate keys"
   },
   {
-   "id": "<id #492>",
+   "id": "<id #495>",
+   "title": "OPS-1 Rotate keys"
+  },
+  {
+   "id": "<id #494>",
    "title": "OPS-1 Rotate keys"
   },
   {
@@ -23465,15 +23602,11 @@ seq: 306
    "title": "OPS-1 Rotate keys"
   },
   {
-   "id": "<id #488>",
-   "title": "OPS-1 Rotate keys"
-  },
-  {
-   "id": "<id #483>",
+   "id": "<id #486>",
    "title": "OPS-5 Patch the kernel"
   },
   {
-   "id": "<id #481>",
+   "id": "<id #484>",
    "title": "OPS-2 Back up nightly"
   }
  ],
@@ -23534,6 +23667,9 @@ seq: 306
  ],
  "runs": [
   {
+   "id": "<id #451>"
+  },
+  {
    "id": "<run chat>"
   },
   {
@@ -23546,7 +23682,7 @@ seq: 306
    "id": "<run done>"
   }
  ],
- "seq": 306,
+ "seq": 310,
  "server_time": 1700000000000,
  "statuses": [
   {
@@ -23764,7 +23900,7 @@ seq: 306
   "created_at": 1700000000000,
   "id": "<id #157>",
   "name": "Games",
-  "seq": 306,
+  "seq": 310,
   "slug": "games"
  },
  "worktrees": [
@@ -23828,7 +23964,7 @@ seq: 306
  ],
  "chats": [
   {
-   "activity_seq": 303,
+   "activity_seq": 307,
    "asked_by": "<@bea>",
    "assignee_id": "<@artist>",
    "created_at": 1700000000000,
@@ -24103,16 +24239,18 @@ seq: 306
    "created_at": 1700000000000,
    "how": "created",
    "id": "<id #446>",
+   "outcome": "done",
    "run_id": "<run chat>",
    "task_id": "<task handed off>",
-   "updated_seq": 297
+   "told_at": 1700000000000,
+   "updated_seq": 307
   }
  ],
  "labels": [
   {
    "id": "<label last>",
    "name": "last",
-   "updated_seq": 306
+   "updated_seq": 310
   }
  ],
  "me": {
@@ -24139,7 +24277,7 @@ seq: 306
    "created_at": 1700000000000,
    "entity_id": "<task OPS-1>",
    "entity_type": "task",
-   "id": "<id #505>",
+   "id": "<id #508>",
    "seq": 285,
    "snippet": "in your view \"Ops infra\"",
    "task_id": "<task OPS-1>",
@@ -24200,6 +24338,24 @@ seq: 306
   }
  ],
  "runs": [
+  {
+   "agent_id": "<@artist>",
+   "asked_by": "<@bea>",
+   "attempt": 1,
+   "by_agent": true,
+   "cause_seq": 308,
+   "cause_type": "handoff",
+   "changes": 0,
+   "conversation_id": "<id #213>",
+   "generation": 0,
+   "id": "<id #451>",
+   "project_id": "<project SVA>",
+   "reason": "",
+   "requested_at": 1700000000000,
+   "state": "requested",
+   "task_id": "<chat>",
+   "updated_seq": 309
+  },
   {
    "accepted_at": 1700000000000,
    "agent_id": "<@artist>",
@@ -24301,7 +24457,7 @@ seq: 306
    }
   }
  ],
- "seq": 306,
+ "seq": 310,
  "server_time": 1700000000000,
  "statuses": [],
  "tasks": [
@@ -24386,8 +24542,9 @@ seq: 306
    "waiting_on_note": "needs a look"
   },
   {
-   "activity_seq": 296,
+   "activity_seq": 306,
    "assignee_id": "<@bea>",
+   "completed_at": 1700000000000,
    "created_at": 1700000000000,
    "created_by": "<@artist>",
    "created_seq": 296,
@@ -24397,10 +24554,11 @@ seq: 306
    "priority": 0,
    "project_id": "<project SVA>",
    "rank": "00000006bk",
-   "status_id": "<id #172>",
+   "started_at": 1700000000000,
+   "status_id": "<id #173>",
    "title": "Second boss: the arena",
    "updated_at": 1700000000000,
-   "updated_seq": 296
+   "updated_seq": 306
   }
  ],
  "templates": [],
@@ -24492,7 +24650,7 @@ seq: 306
   "created_at": 1700000000000,
   "id": "<id #157>",
   "name": "Games",
-  "seq": 306,
+  "seq": 310,
   "slug": "games"
  },
  "worktrees": [
@@ -24593,7 +24751,7 @@ seq: 306
    "created_at": 1700000000000,
    "handle": "bea",
    "kind": "person",
-   "last_action": "chat.create",
+   "last_action": "task.update SVA-8",
    "last_seen_at": 1700000000000,
    "name": "Bea",
    "role": "member",
@@ -24733,7 +24891,7 @@ seq: 306
    "created_at": 1700000000000,
    "handle": "bea",
    "kind": "person",
-   "last_action": "chat.create",
+   "last_action": "task.update SVA-8",
    "last_seen_at": 1700000000000,
    "name": "Bea",
    "role": "member",
@@ -25202,7 +25360,7 @@ Canceled  canceled  id=<id #248>
   {
    "id": "<label last>",
    "name": "last",
-   "updated_seq": 306
+   "updated_seq": 310
   }
  ]
 }
@@ -25674,6 +25832,24 @@ waiting  task=<task OPS-2>  resource=<resource gpu>  user=<@ops>  id=<claim gpu 
 {
  "runs": [
   {
+   "agent_id": "<@artist>",
+   "asked_by": "<@bea>",
+   "attempt": 1,
+   "by_agent": true,
+   "cause_seq": 308,
+   "cause_type": "handoff",
+   "changes": 0,
+   "conversation_id": "<id #213>",
+   "generation": 0,
+   "id": "<id #451>",
+   "project_id": "<project SVA>",
+   "reason": "",
+   "requested_at": 1700000000000,
+   "state": "requested",
+   "task_id": "<chat>",
+   "updated_seq": 309
+  },
+  {
    "accepted_at": 1700000000000,
    "agent_id": "<@artist>",
    "asked_by": "<@bea>",
@@ -25796,6 +25972,7 @@ waiting  task=<task OPS-2>  resource=<resource gpu>  user=<@ops>  id=<claim gpu 
 
 === GET /api/v1/w/games/list/runs?format=text
 200
+requested  task=<chat>  id=<id #451>
 done  task=<chat>  id=<run chat>
 running  task=<task OPS-1>  id=<run running>
 requested  task=<task OPS-2>  id=<id #191>
@@ -25805,6 +25982,24 @@ done  task=<task SVA-1>  id=<run done>
 200
 {
  "runs": [
+  {
+   "agent_id": "<@artist>",
+   "asked_by": "<@bea>",
+   "attempt": 1,
+   "by_agent": true,
+   "cause_seq": 308,
+   "cause_type": "handoff",
+   "changes": 0,
+   "conversation_id": "<id #213>",
+   "generation": 0,
+   "id": "<id #451>",
+   "project_id": "<project SVA>",
+   "reason": "",
+   "requested_at": 1700000000000,
+   "state": "requested",
+   "task_id": "<chat>",
+   "updated_seq": 309
+  },
   {
    "accepted_at": 1700000000000,
    "agent_id": "<@artist>",
@@ -27074,7 +27269,7 @@ nothing
    "created_at": 1700000000000,
    "handle": "bea",
    "kind": "person",
-   "last_action": "chat.create",
+   "last_action": "task.update SVA-8",
    "last_seen_at": 1700000000000,
    "name": "Bea",
    "role": "member",
@@ -27205,7 +27400,7 @@ nothing
    "created_at": 1700000000000,
    "handle": "bea",
    "kind": "person",
-   "last_action": "chat.create",
+   "last_action": "task.update SVA-8",
    "last_seen_at": 1700000000000,
    "name": "Bea",
    "role": "member",
@@ -27730,7 +27925,7 @@ nothing
   {
    "id": "<label last>",
    "name": "last",
-   "updated_seq": 306
+   "updated_seq": 310
   }
  ]
 }
@@ -27766,7 +27961,7 @@ nothing
   {
    "id": "<label last>",
    "name": "last",
-   "updated_seq": 306
+   "updated_seq": 310
   }
  ]
 }
@@ -27893,7 +28088,7 @@ nothing
   {
    "id": "<label last>",
    "name": "last",
-   "updated_seq": 306
+   "updated_seq": 310
   }
  ]
 }
@@ -29579,7 +29774,7 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Decision log>",
-   "id": "<id #452>",
+   "id": "<id #454>",
    "props": {
     "level": 2
    },
@@ -29616,7 +29811,7 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Decision log>",
-   "id": "<id #453>",
+   "id": "<id #455>",
    "rank": "00000001kw",
    "type": "bulletListItem",
    "updated_by": "<@aram>",
@@ -29632,8 +29827,8 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Decision log>",
-   "id": "<id #454>",
-   "parent_id": "<id #453>",
+   "id": "<id #456>",
+   "parent_id": "<id #455>",
    "rank": "00000000sg",
    "type": "bulletListItem",
    "updated_by": "<@aram>",
@@ -29649,8 +29844,8 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Decision log>",
-   "id": "<id #455>",
-   "parent_id": "<id #453>",
+   "id": "<id #457>",
+   "parent_id": "<id #455>",
    "rank": "00000001kw",
    "type": "bulletListItem",
    "updated_by": "<@aram>",
@@ -29684,7 +29879,7 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Decision log>",
-   "id": "<id #456>",
+   "id": "<id #458>",
    "rank": "00000002dc",
    "type": "bulletListItem",
    "updated_by": "<@aram>",
@@ -29700,8 +29895,8 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Decision log>",
-   "id": "<id #457>",
-   "parent_id": "<id #456>",
+   "id": "<id #459>",
+   "parent_id": "<id #458>",
    "rank": "00000000sg",
    "type": "bulletListItem",
    "updated_by": "<@aram>",
@@ -29717,8 +29912,8 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Decision log>",
-   "id": "<id #458>",
-   "parent_id": "<id #456>",
+   "id": "<id #460>",
+   "parent_id": "<id #458>",
    "rank": "00000001kw",
    "type": "bulletListItem",
    "updated_by": "<@aram>",
@@ -29798,7 +29993,7 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Open questions>",
-   "id": "<id #459>",
+   "id": "<id #461>",
    "rank": "00000000sg",
    "type": "bulletListItem",
    "updated_by": "<@aram>",
@@ -29814,8 +30009,8 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Open questions>",
-   "id": "<id #460>",
-   "parent_id": "<id #459>",
+   "id": "<id #462>",
+   "parent_id": "<id #461>",
    "rank": "00000000sg",
    "type": "bulletListItem",
    "updated_by": "<@aram>",
@@ -29831,8 +30026,8 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Open questions>",
-   "id": "<id #461>",
-   "parent_id": "<id #459>",
+   "id": "<id #463>",
+   "parent_id": "<id #461>",
    "rank": "00000001kw",
    "type": "bulletListItem",
    "updated_by": "<@aram>",
@@ -29896,12 +30091,28 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Changelog>",
-   "id": "<id #462>",
+   "id": "<id #464>",
    "props": {
     "level": 2
    },
    "rank": "00000000sg",
    "type": "heading",
+   "updated_by": "<@aram>",
+   "updated_seq": 0
+  },
+  {
+   "content": [
+    {
+     "text": "SVA-8 Second boss: the arena (@bea)",
+     "type": "text"
+    }
+   ],
+   "created_by": "<@aram>",
+   "created_seq": 0,
+   "doc_id": "<doc Changelog>",
+   "id": "<id #465>",
+   "rank": "00000001kw",
+   "type": "bulletListItem",
    "updated_by": "<@aram>",
    "updated_seq": 0
   },
@@ -29915,8 +30126,8 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Changelog>",
-   "id": "<id #463>",
-   "rank": "00000001kw",
+   "id": "<id #466>",
+   "rank": "00000002dc",
    "type": "bulletListItem",
    "updated_by": "<@aram>",
    "updated_seq": 0
@@ -29947,6 +30158,7 @@ Wind up, then strike.
 200
 ## <week>
 
+- SVA-8 Second boss: the arena (@bea)
 - SVA-3 Boss music
 
 === GET /api/v1/w/games/docs/<doc Changelog>?format=text
@@ -29956,6 +30168,7 @@ Wind up, then strike.
 
 ## <week>
 
+- SVA-8 Second boss: the arena (@bea)
 - SVA-3 Boss music
 
 === GET /api/v1/w/games/docs/<doc Changelog>/versions
@@ -30975,7 +31188,7 @@ Reds and golds.
    },
    {
     "category": "unstarted",
-    "count": 2,
+    "count": 1,
     "project": "SVA",
     "status": "Todo"
    },
@@ -30993,7 +31206,7 @@ Reds and golds.
    },
    {
     "category": "done",
-    "count": 1,
+    "count": 2,
     "project": "SVA",
     "status": "Done"
    },
@@ -31144,7 +31357,7 @@ Reds and golds.
     "week": "<week-1>"
    },
    {
-    "closed": 2,
+    "closed": 3,
     "opened": 12,
     "week": "<week-0>"
    }
@@ -31285,10 +31498,10 @@ OPS-1  [Todo]  !high  @aram  waits on @cy  Rotate keys  #infra
 SVA  Boss fight  1/3 done  target <day+30>
 OPS  Hardening  0/2 done
 == status
-SVA Todo: 2
+SVA Todo: 1
 SVA In Progress: 1
 SVA Review: 1
-SVA Done: 1
+SVA Done: 2
 OPS Todo: 2
 OPS Done: 1
 ARC Todo: 1
@@ -31351,7 +31564,7 @@ ARC Todo: 1
    },
    {
     "category": "unstarted",
-    "count": 2,
+    "count": 1,
     "project": "SVA",
     "status": "Todo"
    },
@@ -31369,7 +31582,7 @@ ARC Todo: 1
    },
    {
     "category": "done",
-    "count": 1,
+    "count": 2,
     "project": "SVA",
     "status": "Done"
    },
@@ -31453,7 +31666,7 @@ ARC Todo: 1
     "week": "<week-1>"
    },
    {
-    "closed": 1,
+    "closed": 2,
     "opened": 6,
     "week": "<week-0>"
    }
@@ -31524,10 +31737,10 @@ nothing
 == epics
 SVA  Boss fight  1/3 done  target <day+30>
 == status
-SVA Todo: 2
+SVA Todo: 1
 SVA In Progress: 1
 SVA Review: 1
-SVA Done: 1
+SVA Done: 2
 == waiting longest
 @aram  1 tasks, oldest 0.0h, average 0.0h
 @bea  2 tasks, oldest 0.0h, average 0.0h
@@ -32888,6 +33101,10 @@ OPS-2  [Todo]  Back up nightly  @ops
    "cause": "open",
    "reason": "blocked",
    "task": "OPS-1"
+  },
+  "<id #451>": {
+   "computer": "Computer 7d1e",
+   "reason": ""
   }
  }
 }
@@ -33197,7 +33414,7 @@ the runbook's file
   {
    "created_at": 1700000000000,
    "details": false,
-   "id": "<id #467>",
+   "id": "<id #470>",
    "name": "Studio",
    "online": false,
    "owner_id": "<@aram>",
@@ -33207,7 +33424,7 @@ the runbook's file
   {
    "created_at": 1700000000000,
    "details": false,
-   "id": "<id #468>",
+   "id": "<id #471>",
    "name": "Desk",
    "online": false,
    "owner_id": "<@bea>",
@@ -33377,8 +33594,8 @@ DEPLOY_KEY  for the staging box
   {
    "assignee": "@bea",
    "key": "SVA-8",
-   "seq": 296,
-   "status": "Todo",
+   "seq": 306,
+   "status": "Done",
    "title": "Second boss: the arena"
   },
   {
@@ -33690,7 +33907,7 @@ id: 87
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #293>","data":{"row":{"activity_seq":87,"asked_by":"<@aram>","assignee_id":"<@ops>","created_at":1700000000000,"created_by":"<@aram>","created_seq":87,"epic_id":"<epic Hardening>","id":"<task OPS-2>","key":"OPS-2","number":2,"parent_id":"<task OPS-1>","priority":0,"project_id":"<project OPS>","rank":"00000001kw","status_id":"<id #171>","title":"Back up nightly","updated_at":1700000000000,"updated_seq":87,"waiting_on_id":"<@cy>"}},"entity_id":"<task OPS-2>","entity_type":"task","project_id":"<project OPS>","scope_id":"<task OPS-2>","scope_type":"task","seq":87,"type":"task.created"}
 
 id: 88
-data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@cy>","change_id":"<id #293>","data":{"row":{"actor_id":"<@aram>","addressed":true,"created_at":1700000000000,"entity_id":"<task OPS-2>","entity_type":"task","id":"<id #481>","seq":88,"task_id":"<task OPS-2>","title":"OPS-2 Back up nightly","type":"waiting_on","user_id":"<@cy>"}},"entity_id":"<id #481>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<task OPS-2>","scope_type":"task","seq":88,"type":"notification.created"}
+data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@cy>","change_id":"<id #293>","data":{"row":{"actor_id":"<@aram>","addressed":true,"created_at":1700000000000,"entity_id":"<task OPS-2>","entity_type":"task","id":"<id #484>","seq":88,"task_id":"<task OPS-2>","title":"OPS-2 Back up nightly","type":"waiting_on","user_id":"<@cy>"}},"entity_id":"<id #484>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<task OPS-2>","scope_type":"task","seq":88,"type":"notification.created"}
 
 id: 90
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #293>","data":{"row":{"agent_id":"<@ops>","asked_by":"<@aram>","attempt":1,"by_agent":false,"cause_seq":89,"cause_type":"assigned","changes":0,"conversation_id":"<id #192>","generation":0,"id":"<id #191>","project_id":"<project OPS>","reason":"","requested_at":1700000000000,"state":"requested","task_id":"<task OPS-2>","updated_seq":90}},"entity_id":"<id #191>","entity_type":"run","project_id":"<project OPS>","scope_id":"<task OPS-2>","scope_type":"task","seq":90,"type":"run.created"}
@@ -33714,7 +33931,7 @@ id: 96
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #299>","data":{"row":{"activity_seq":96,"created_at":1700000000000,"created_by":"<@aram>","created_seq":96,"id":"<task OPS-5>","key":"OPS-5","number":5,"priority":0,"project_id":"<project OPS>","rank":"00000003y8","status_id":"<id #171>","title":"Patch the kernel","updated_at":1700000000000,"updated_seq":96,"waiting_on_id":"<@cy>"}},"entity_id":"<task OPS-5>","entity_type":"task","project_id":"<project OPS>","scope_id":"<task OPS-5>","scope_type":"task","seq":96,"type":"task.created"}
 
 id: 97
-data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@cy>","change_id":"<id #299>","data":{"row":{"actor_id":"<@aram>","addressed":true,"created_at":1700000000000,"entity_id":"<task OPS-5>","entity_type":"task","id":"<id #483>","seq":97,"task_id":"<task OPS-5>","title":"OPS-5 Patch the kernel","type":"waiting_on","user_id":"<@cy>"}},"entity_id":"<id #483>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<task OPS-5>","scope_type":"task","seq":97,"type":"notification.created"}
+data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@cy>","change_id":"<id #299>","data":{"row":{"actor_id":"<@aram>","addressed":true,"created_at":1700000000000,"entity_id":"<task OPS-5>","entity_type":"task","id":"<id #486>","seq":97,"task_id":"<task OPS-5>","title":"OPS-5 Patch the kernel","type":"waiting_on","user_id":"<@cy>"}},"entity_id":"<id #486>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<task OPS-5>","scope_type":"task","seq":97,"type":"notification.created"}
 
 id: 98
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #300>","data":{"row":{"activity_seq":98,"created_at":1700000000000,"created_by":"<@aram>","created_seq":98,"id":"<task SVA-6>","key":"SVA-6","number":6,"priority":0,"project_id":"<project SVA>","rank":"00000004qo","started_at":1700000000000,"status_id":"<status Review>","title":"Review me","updated_at":1700000000000,"updated_seq":98,"waiting_on_id":"<@bea>","waiting_on_note":"needs a look"}},"entity_id":"<task SVA-6>","entity_type":"task","project_id":"<project SVA>","scope_id":"<task SVA-6>","scope_type":"task","seq":98,"type":"task.created"}
@@ -33840,7 +34057,7 @@ id: 147
 data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #327>","data":{"key":"OPS-1","row":{"asked_id":"<@cy>","created_at":1700000000000,"created_by":"<@ops>","id":"<decision OPS-1 window>","kind":"choice","options":[{"decision_id":"<decision OPS-1 window>","id":"<id #185>","label":"Monday","rank":"00000000sg"},{"decision_id":"<decision OPS-1 window>","id":"<id #186>","label":"Friday","rank":"00000001kw"}],"question":"Which night?","rank":"00000001kw","state":"open","task_id":"<task OPS-1>","updated_at":1700000000000,"updated_seq":147}},"entity_id":"<decision OPS-1 window>","entity_type":"decision","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":147,"type":"decision.opened"}
 
 id: 148
-data: {"actor_id":"<@ops>","at":1700000000000,"audience_id":"<@cy>","change_id":"<id #327>","data":{"row":{"actor_id":"<@ops>","addressed":true,"created_at":1700000000000,"entity_id":"<decision OPS-1 window>","entity_type":"decision","id":"<id #488>","seq":148,"snippet":"Which night?","task_id":"<task OPS-1>","title":"OPS-1 Rotate keys","type":"decision_asked","user_id":"<@cy>"}},"entity_id":"<id #488>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":148,"type":"notification.created"}
+data: {"actor_id":"<@ops>","at":1700000000000,"audience_id":"<@cy>","change_id":"<id #327>","data":{"row":{"actor_id":"<@ops>","addressed":true,"created_at":1700000000000,"entity_id":"<decision OPS-1 window>","entity_type":"decision","id":"<id #491>","seq":148,"snippet":"Which night?","task_id":"<task OPS-1>","title":"OPS-1 Rotate keys","type":"decision_asked","user_id":"<@cy>"}},"entity_id":"<id #491>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":148,"type":"notification.created"}
 
 id: 149
 data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #327>","data":{"changes":{"waiting_on_id":{"from":"<@ops>","to":"<@cy>"},"waiting_on_note":{"from":"answered: Ours","to":"answer: Which night?"}},"id":"<task OPS-1>","key":"OPS-1"},"entity_id":"<task OPS-1>","entity_type":"task","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":149,"type":"task.updated"}
@@ -33870,13 +34087,13 @@ id: 162
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #331>","data":{"key":"OPS-1","row":{"author_id":"<@aram>","body":"@cy check the vault first.","created_at":1700000000000,"created_seq":162,"id":"<comment OPS-1 owner>","kind":"comment","subject_id":"<task OPS-1>","subject_type":"task","task_id":"<task OPS-1>","updated_seq":162}},"entity_id":"<comment OPS-1 owner>","entity_type":"comment","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":162,"type":"comment.created"}
 
 id: 163
-data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@cy>","change_id":"<id #331>","data":{"row":{"actor_id":"<@aram>","addressed":true,"created_at":1700000000000,"entity_id":"<comment OPS-1 owner>","entity_type":"comment","id":"<id #491>","seq":163,"snippet":"@cy check the vault first.","task_id":"<task OPS-1>","title":"OPS-1 Rotate keys","type":"mentioned","user_id":"<@cy>"}},"entity_id":"<id #491>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":163,"type":"notification.created"}
+data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@cy>","change_id":"<id #331>","data":{"row":{"actor_id":"<@aram>","addressed":true,"created_at":1700000000000,"entity_id":"<comment OPS-1 owner>","entity_type":"comment","id":"<id #494>","seq":163,"snippet":"@cy check the vault first.","task_id":"<task OPS-1>","title":"OPS-1 Rotate keys","type":"mentioned","user_id":"<@cy>"}},"entity_id":"<id #494>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":163,"type":"notification.created"}
 
 id: 164
 data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #332>","data":{"key":"OPS-1","row":{"author_id":"<@ops>","body":"Rotated the first ten.","created_at":1700000000000,"created_seq":164,"id":"<comment OPS-1 ops>","kind":"comment","subject_id":"<id #183>","subject_type":"decision_option","task_id":"<task OPS-1>","updated_seq":164}},"entity_id":"<comment OPS-1 ops>","entity_type":"comment","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":164,"type":"comment.created"}
 
 id: 166
-data: {"actor_id":"<@ops>","at":1700000000000,"audience_id":"<@cy>","change_id":"<id #332>","data":{"row":{"actor_id":"<@ops>","created_at":1700000000000,"entity_id":"<comment OPS-1 ops>","entity_type":"comment","id":"<id #492>","seq":166,"snippet":"Rotated the first ten.","task_id":"<task OPS-1>","title":"OPS-1 Rotate keys","type":"comment","user_id":"<@cy>"}},"entity_id":"<id #492>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":166,"type":"notification.created"}
+data: {"actor_id":"<@ops>","at":1700000000000,"audience_id":"<@cy>","change_id":"<id #332>","data":{"row":{"actor_id":"<@ops>","created_at":1700000000000,"entity_id":"<comment OPS-1 ops>","entity_type":"comment","id":"<id #495>","seq":166,"snippet":"Rotated the first ten.","task_id":"<task OPS-1>","title":"OPS-1 Rotate keys","type":"comment","user_id":"<@cy>"}},"entity_id":"<id #495>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":166,"type":"notification.created"}
 
 id: 168
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #196>","data":{"key":"SVA-1","row":{"author_id":"<@aram>","body":"Said by mistake.","created_at":1700000000000,"created_seq":168,"id":"<comment removed>","kind":"comment","subject_id":"<task SVA-1>","subject_type":"task","task_id":"<task SVA-1>","updated_seq":168}},"entity_id":"<comment removed>","entity_type":"comment","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":168,"type":"comment.created"}
@@ -34137,7 +34354,7 @@ id: 266
 data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #207>","data":{"changes":{"lease_holder_id":{"from":null,"to":"<@artist>"},"lease_until":{"from":0,"to":1700000000000},"started_at":{"from":0,"to":1700000000000},"status_id":{"from":"<id #172>","to":"<id #170>"}},"id":"<task SVA-1>","key":"SVA-1"},"entity_id":"<task SVA-1>","entity_type":"task","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":266,"type":"task.updated"}
 
 id: 267
-data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@cy>","change_id":"<id #498>","data":{"row":{"created_at":1700000000000,"subject_id":"<task OPS-2>","subject_type":"task","user_id":"<@cy>"}},"entity_id":"<task OPS-2>","entity_type":"watcher","project_id":"<project OPS>","scope_id":"<task OPS-2>","scope_type":"task","seq":267,"type":"watcher.created"}
+data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@cy>","change_id":"<id #501>","data":{"row":{"created_at":1700000000000,"subject_id":"<task OPS-2>","subject_type":"task","user_id":"<@cy>"}},"entity_id":"<task OPS-2>","entity_type":"watcher","project_id":"<project OPS>","scope_id":"<task OPS-2>","scope_type":"task","seq":267,"type":"watcher.created"}
 
 id: 268
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #428>","data":{"row":{"action":{"kind":"notify","user_id":"<@aram>"},"active":false,"created_at":1700000000000,"created_by":"<@aram>","id":"<rule notify>","match":{"event_types":["task.created"],"project_id":"<project OPS>"},"name":"tell the owner","updated_seq":268}},"entity_id":"<rule notify>","entity_type":"rule","scope_id":"<id #157>","scope_type":"workspace","seq":268,"type":"rule.created"}
@@ -34167,7 +34384,7 @@ id: 276
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #436>","data":{"row":{"agents":["<@ops>"],"created_at":1700000000000,"created_by":"<@aram>","description":"for the staging box","env":false,"id":"<secret DEPLOY_KEY>","name":"DEPLOY_KEY","updated_at":1700000000000,"updated_seq":276}},"entity_id":"<secret DEPLOY_KEY>","entity_type":"secret","scope_id":"<id #157>","scope_type":"workspace","seq":276,"type":"secret.created"}
 
 id: 280
-data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@cy>","change_id":"<id #501>","data":{"row":{"created_at":1700000000000,"subject_id":"<view Ops infra>","subject_type":"view","user_id":"<@cy>"}},"entity_id":"<view Ops infra>","entity_type":"watcher","project_id":"<project OPS>","scope_id":"<project OPS>","scope_type":"project","seq":280,"type":"watcher.created"}
+data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@cy>","change_id":"<id #504>","data":{"row":{"created_at":1700000000000,"subject_id":"<view Ops infra>","subject_type":"view","user_id":"<@cy>"}},"entity_id":"<view Ops infra>","entity_type":"watcher","project_id":"<project OPS>","scope_id":"<project OPS>","scope_type":"project","seq":280,"type":"watcher.created"}
 
 id: 281
 data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #438>","data":{"changes":{"label_ids":{"from":null,"to":["<label art>"]}},"id":"<task SVA-6>","key":"SVA-6"},"entity_id":"<task SVA-6>","entity_type":"task","project_id":"<project SVA>","scope_id":"<task SVA-6>","scope_type":"task","seq":281,"type":"task.updated"}
@@ -34176,7 +34393,7 @@ id: 284
 data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #440>","data":{"changes":{"priority":{"from":1,"to":2}},"id":"<task OPS-1>","key":"OPS-1"},"entity_id":"<task OPS-1>","entity_type":"task","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":284,"type":"task.updated"}
 
 id: 285
-data: {"actor_id":"<@ops>","at":1700000000000,"audience_id":"<@cy>","change_id":"<id #504>","data":{"row":{"actor_id":"<@ops>","addressed":true,"created_at":1700000000000,"entity_id":"<task OPS-1>","entity_type":"task","id":"<id #505>","seq":285,"snippet":"in your view \"Ops infra\"","task_id":"<task OPS-1>","title":"OPS-1 Rotate keys","type":"waiting_on","user_id":"<@cy>"}},"entity_id":"<id #505>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":285,"type":"notification.created"}
+data: {"actor_id":"<@ops>","at":1700000000000,"audience_id":"<@cy>","change_id":"<id #507>","data":{"row":{"actor_id":"<@ops>","addressed":true,"created_at":1700000000000,"entity_id":"<task OPS-1>","entity_type":"task","id":"<id #508>","seq":285,"snippet":"in your view \"Ops infra\"","task_id":"<task OPS-1>","title":"OPS-1 Rotate keys","type":"waiting_on","user_id":"<@cy>"}},"entity_id":"<id #508>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":285,"type":"notification.created"}
 
 id: 286
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #441>","data":{"row":{"active":true,"created_at":1700000000000,"created_by":"<@aram>","event_types":["comment.created"],"failures":0,"id":"<webhook comments>","name":"comments","updated_seq":286,"url":"http://receiver.test/comments"}},"entity_id":"<webhook comments>","entity_type":"webhook","scope_id":"<id #157>","scope_type":"workspace","seq":286,"type":"webhook.created"}
@@ -34203,7 +34420,7 @@ id: 296
 data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #445>","data":{"row":{"activity_seq":296,"assignee_id":"<@bea>","created_at":1700000000000,"created_by":"<@artist>","created_seq":296,"id":"<task handed off>","key":"SVA-8","number":8,"priority":0,"project_id":"<project SVA>","rank":"00000006bk","status_id":"<id #172>","title":"Second boss: the arena","updated_at":1700000000000,"updated_seq":296}},"entity_id":"<task handed off>","entity_type":"task","project_id":"<project SVA>","scope_id":"<task handed off>","scope_type":"task","seq":296,"type":"task.created"}
 
 id: 297
-data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #445>","data":{"key":"SVA-8","row":{"chat_id":"<chat>","created_at":1700000000000,"how":"created","id":"<id #446>","run_id":"<run chat>","task_id":"<task handed off>","updated_seq":297}},"entity_id":"<id #446>","entity_type":"handoff","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"task","seq":297,"type":"handoff.created"}
+data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #445>","data":{"key":"SVA-7","other_key":"SVA-8","row":{"chat_id":"<chat>","created_at":1700000000000,"how":"created","id":"<id #446>","run_id":"<run chat>","task_id":"<task handed off>","updated_seq":297}},"entity_id":"<id #446>","entity_type":"handoff","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"task","seq":297,"type":"handoff.created"}
 
 id: 299
 data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #447>","data":{"key":"SVA-7","row":{"asked_id":"<@bea>","created_at":1700000000000,"created_by":"<@artist>","id":"<decision chat>","kind":"choice","options":[{"decision_id":"<decision chat>","id":"<id #209>","label":"One","rank":"00000000sg"},{"decision_id":"<decision chat>","id":"<id #210>","label":"Two","rank":"00000001kw"}],"question":"One boss or two?","rank":"00000000sg","state":"open","task_id":"<chat>","updated_at":1700000000000,"updated_seq":299}},"entity_id":"<decision chat>","entity_type":"decision","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"task","seq":299,"type":"decision.opened"}
@@ -34218,7 +34435,16 @@ id: 303
 data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #449>","data":{"key":"SVA-7","row":{"author_id":"<@artist>","body":"Split in two: the arena is handed to Bea; one question is yours.","created_at":1700000000000,"created_seq":303,"id":"<id #212>","kind":"comment","run_id":"<run chat>","subject_id":"<chat>","subject_type":"task","task_id":"<chat>","updated_seq":303}},"entity_id":"<id #212>","entity_type":"comment","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"task","seq":303,"type":"comment.created"}
 
 id: 306
-data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #450>","data":{"row":{"id":"<label last>","name":"last","updated_seq":306}},"entity_id":"<label last>","entity_type":"label","scope_id":"<id #157>","scope_type":"workspace","seq":306,"type":"label.created"}
+data: {"actor_id":"<@bea>","at":1700000000000,"change_id":"<id #450>","data":{"changes":{"completed_at":{"from":0,"to":1700000000000},"started_at":{"from":0,"to":1700000000000},"status_id":{"from":"<id #172>","to":"<id #173>"}},"id":"<task handed off>","key":"SVA-8"},"entity_id":"<task handed off>","entity_type":"task","project_id":"<project SVA>","scope_id":"<task handed off>","scope_type":"task","seq":306,"type":"task.updated"}
+
+id: 307
+data: {"actor_id":"<@bea>","at":1700000000000,"change_id":"<id #450>","data":{"key":"SVA-7","outcome":{"assignee":"<@bea>","by":"<@bea>","outcome":"done","task":"SVA-8","title":"Second boss: the arena"},"row":{"chat_id":"<chat>","created_at":1700000000000,"how":"created","id":"<id #446>","outcome":"done","run_id":"<run chat>","task_id":"<task handed off>","told_at":1700000000000,"updated_seq":307}},"entity_id":"<id #446>","entity_type":"handoff","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"task","seq":307,"type":"handoff.updated"}
+
+id: 309
+data: {"actor_id":"<@bea>","at":1700000000000,"change_id":"<id #450>","data":{"row":{"agent_id":"<@artist>","asked_by":"<@bea>","attempt":1,"by_agent":true,"cause_seq":308,"cause_type":"handoff","changes":0,"conversation_id":"<id #213>","generation":0,"id":"<id #451>","project_id":"<project SVA>","reason":"","requested_at":1700000000000,"state":"requested","task_id":"<chat>","updated_seq":309}},"entity_id":"<id #451>","entity_type":"run","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"task","seq":309,"type":"run.created"}
+
+id: 310
+data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #452>","data":{"row":{"id":"<label last>","name":"last","updated_seq":310}},"entity_id":"<label last>","entity_type":"label","scope_id":"<id #157>","scope_type":"workspace","seq":310,"type":"label.created"}
 
 
 

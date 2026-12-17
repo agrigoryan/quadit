@@ -33,6 +33,9 @@ const (
 	// changed, or a milestone was added, removed or moved: the snippet says
 	// what.
 	NoteEpicChanged = "epic_changed"
+	// NoteHandoff tells a chat's agent, on the chat, how a task the chat
+	// handed off turned out (HandoffOutcome, on the chat's activity line).
+	NoteHandoff = "handoff"
 )
 
 // NoteHeadlines are what a notification outside the app (a push, a mail's
@@ -54,6 +57,7 @@ var NoteHeadlines = map[string]string{
 	NoteStatus:      "{who} changed the status of {title}",
 	NoteNotNeeded:   "{who} closed your question in {title} as no longer needed",
 	NoteEpicChanged: "{who} changed {title}",
+	NoteHandoff:     "A task handed off by {title} moved on",
 }
 
 // NoteHeadline is the headline of an inbox item of the type noteType that

@@ -3,6 +3,7 @@ package engine_test
 import (
 	"errors"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -503,4 +504,266 @@ func TestAnAgentAssigningItselfStartsWork(t *testing.T) {
 			t.Fatal("the capped assignment's item is gone")
 		}
 	})
+}
+
+// outcomeWorld is a chat of mia's with @alpha that handed off SVA-2 (to
+// @beta, the arena) and SVA-3 (to mia, the lights), its first run ended;
+// r serves SVA with room for every run.
+type outcomeWorld struct {
+	*world
+	mia, alpha, beta string
+	chat             string
+	r                core.Runner
+}
+
+func newOutcomeWorld(t *testing.T, st store.Store) *outcomeWorld {
+	w := newWorld(t, st)
+	w.withClock()
+	w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+	o := &outcomeWorld{world: w, mia: w.person("mia"), alpha: w.agent("alpha"), beta: w.agent("beta")}
+	o.r = w.computer(o.mia, "SVA")
+	w.set(o.r, map[string]any{"parallel": 8})
+	o.chat = w.chat(o.mia, "@alpha", "Plan the boss fight") // SVA-1
+	c := w.claim(o.r)
+	for _, a := range []M{{"title": "The arena", "assignee": "@beta"}, {"title": "The lights", "assignee": "@mia"}} {
+		a["project"] = "SVA"
+		if _, err := w.asRun(o.alpha, c.Run.ID, "task.create", a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.finish(o.r, c, "The arena is beta's, the lights yours.")
+	return o
+}
+
+// told is the outcome items in alpha's inbox on the chat, oldest first.
+func (o *outcomeWorld) told() []core.Notification {
+	var out []core.Notification
+	for _, n := range o.inbox(o.alpha) {
+		if n.Type == core.NoteHandoff {
+			out = append(out, n)
+		}
+	}
+	slices.SortFunc(out, func(a, b core.Notification) int { return int(a.Seq - b.Seq) })
+	return out
+}
+
+// claimOf claims runs on r, finishing those of other tasks, until one of
+// the task with key.
+func (o *outcomeWorld) claimOf(key string) *engine.Claim {
+	o.t.Helper()
+	for {
+		c := o.claim(o.r)
+		if c.Task.Key == key {
+			return c
+		}
+		o.finish(o.r, c, "Done.")
+	}
+}
+
+// TestAChatIsToldHowItsTasksTurnOut: a task the chat handed off closed,
+// waiting on a person or asking one a decision, and two runs on it in a
+// row not done: each told once, as facts, an activity line on the chat
+// and an item to its agent for the chat's person, whose run is an
+// agent's asking; the claim hands the facts with handles. Reopened and
+// closed again, it is told again. Closed by a run of the chat itself, it
+// is not told.
+func TestAChatIsToldHowItsTasksTurnOut(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		o := newOutcomeWorld(t, st)
+		w := o.world
+
+		// The arena, closed by beta's run.
+		c := o.claimOf("SVA-2")
+		if _, err := w.asRun(o.beta, c.Run.ID, "task.update", M{"id": "SVA-2", "status": "Done"}); err != nil {
+			t.Fatal(err)
+		}
+		w.finish(o.r, c, "Built.")
+		told := o.told()
+		if len(told) != 1 || told[0].TaskID != w.task(o.chat).ID || told[0].AskedBy != o.mia {
+			t.Fatalf("closed: %+v", told)
+		}
+		var outcomeRun core.Run
+		for _, run := range w.runsOf(o.alpha) {
+			if run.CauseType == core.NoteHandoff {
+				outcomeRun = run
+			}
+		}
+		if outcomeRun.State != core.RunRequested || !outcomeRun.ByAgent || outcomeRun.AskedBy != o.mia {
+			t.Fatalf("the outcome's run: %+v", outcomeRun)
+		}
+		line := w.eventsOf("handoff.updated")
+		if len(line) != 1 || line[0].ScopeID != w.task(o.chat).ID {
+			t.Fatalf("the activity line: %+v", line)
+		}
+		back := o.claimOf(o.chat)
+		var item *engine.ClaimItem
+		for i := range back.Items {
+			if back.Items[i].Type == core.NoteHandoff {
+				item = &back.Items[i]
+			}
+		}
+		want := core.HandoffOutcome{Task: "SVA-2", Title: "The arena", Outcome: core.OutcomeDone, By: "@beta", Assignee: "@beta"}
+		if item == nil || item.Outcome == nil || *item.Outcome != want {
+			t.Fatalf("the claim's outcome: %+v", back.Items)
+		}
+		// The chat's own run closes the lights: not told.
+		if _, err := w.asRun(o.alpha, back.Run.ID, "task.update", M{"id": "SVA-3", "status": "Canceled"}); err != nil {
+			t.Fatal(err)
+		}
+		w.finish(o.r, back, "Arena done; lights dropped.")
+		if got := len(o.told()); got != 1 {
+			t.Fatalf("closed by the chat's own run: %d told", got)
+		}
+
+		// Told once; reopened and closed again, told again.
+		w.do(o.mia, "task.update", M{"id": "SVA-2", "status": "Done"})
+		if got := len(o.told()); got != 1 {
+			t.Fatalf("closed twice: %d told", got)
+		}
+		w.do(o.mia, "task.update", M{"id": "SVA-2", "status": "Todo"})
+		w.do(o.mia, "task.update", M{"id": "SVA-2", "status": "Canceled"})
+		if told := o.told(); len(told) != 2 {
+			t.Fatalf("reopened, cancelled: %d told", len(told))
+		}
+
+		// Waiting on a person: a decision asked of mia.
+		w.do(o.mia, "task.update", M{"id": "SVA-2", "status": "Todo"})
+		c = o.claimOf(o.chat) // the cancelled outcome's run
+		w.finish(o.r, c, "Noted.")
+		w.do(o.mia, "comment.create", M{"task": "SVA-2", "body": "@beta one more pass"})
+		c = o.claimOf("SVA-2")
+		if _, err := w.asRun(o.beta, c.Run.ID, "decision.open", M{"task": "SVA-2", "question": "Round or square?", "ask": "@mia",
+			"options": []M{{"label": "Round"}, {"label": "Square"}}}); err != nil {
+			t.Fatal(err)
+		}
+		w.finish(o.r, c, "Asked.")
+		if told := o.told(); len(told) != 3 {
+			t.Fatalf("asked a person: %d told", len(told))
+		}
+		c = o.claimOf(o.chat)
+		if out := c.Items[0].Outcome; out == nil || out.Outcome != core.OutcomeWaiting || out.Decision != "Round or square?" {
+			t.Fatalf("waiting: %+v", c.Items)
+		}
+		w.finish(o.r, c, "Waiting on you.")
+
+		// Two runs in a row not done.
+		for i := range 2 {
+			w.do(o.mia, "comment.create", M{"task": "SVA-2", "body": "@beta try " + strconv.Itoa(i)})
+			c = o.claimOf("SVA-2")
+			if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(o.r, c), id.New(), false, nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.e.EndRun(w.ctx(), w.ws.ID, report(o.r, c), engine.RunEnd{State: core.RunFailed, Reason: core.RunProgramError}); err != nil {
+				t.Fatal(err)
+			}
+			if got := len(o.told()); got != 3+i {
+				t.Fatalf("after %d runs failed: %d told", i+1, got)
+			}
+		}
+		c = o.claimOf(o.chat)
+		if out := c.Items[0].Outcome; out == nil || out.Outcome != core.OutcomeFailed || out.Reason != core.RunProgramError {
+			t.Fatalf("failed twice: %+v", c.Items)
+		}
+	})
+}
+
+// TestAChatIsToldNothingItCannotHear: an archived chat is told nothing;
+// a task moved where the chat's person may not read is told nothing more;
+// a task deleted tells nothing; with the chat's person removed, outcomes
+// wait with no run; past the chat's cap they wait for its next run, and
+// are never dropped.
+func TestAChatIsToldNothingItCannotHear(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		o := newOutcomeWorld(t, st)
+		w := o.world
+		w.do(w.owner.ID, "project.create", M{"key": "OPS", "name": "Operations"})
+
+		// Archived: nothing.
+		w.do(o.mia, "task.update", M{"id": o.chat, "archived": true})
+		w.do(o.mia, "task.update", M{"id": "SVA-2", "status": "Done"})
+		if got := len(o.told()); got != 0 {
+			t.Fatalf("an archived chat: %d told", got)
+		}
+		w.do(o.mia, "task.update", M{"id": o.chat, "archived": false})
+
+		// Deleted: nothing.
+		w.do(o.mia, "task.delete", M{"id": "SVA-3"})
+		if got := len(o.told()); got != 0 {
+			t.Fatalf("a task deleted: %d told", got)
+		}
+		w.do(o.mia, "task.restore", M{"id": "SVA-3"})
+
+		// Moved where mia does not read: nothing more.
+		w.do(w.owner.ID, "member.update", M{"id": o.mia, "scope": M{"projects": []string{w.task(o.chat).ProjectID}}})
+		w.do(w.owner.ID, "task.update", M{"id": "SVA-3", "assignee": nil})
+		moved := w.do(w.owner.ID, "task.move", M{"id": "SVA-3", "project": "OPS"})
+		w.do(w.owner.ID, "task.update", M{"id": moved.Key, "status": "Done"})
+		if got := len(o.told()); got != 0 {
+			t.Fatalf("a task moved out of reach: %d told", got)
+		}
+
+		// Past the cap: the outcome waits, no run; the next run carries it.
+		w.do(w.owner.ID, "task.update", M{"id": "SVA-2", "status": "Todo"})
+		o.outcomeRuns(outcomeCapForTest)
+		before := len(w.runsOf(o.alpha))
+		w.do(w.owner.ID, "task.update", M{"id": "SVA-2", "status": "Canceled"})
+		told := o.told()
+		if len(told) != 1 || told[0].RunID != "" || told[0].AskedBy != o.mia || len(w.runsOf(o.alpha)) != before {
+			t.Fatalf("past the cap: %+v, runs %d then %d", told, before, len(w.runsOf(o.alpha)))
+		}
+		w.do(o.mia, "comment.create", M{"task": o.chat, "body": "And the arena?"})
+		c := o.claimOf(o.chat)
+		if !slices.ContainsFunc(c.Items, func(i engine.ClaimItem) bool { return i.Type == core.NoteHandoff }) {
+			t.Fatalf("the next run carries the waiting outcome: %+v", c.Items)
+		}
+		w.finish(o.r, c, "Cancelled, I see.")
+
+		// The chat's person removed: the outcome waits, no run.
+		w.do(w.owner.ID, "member.remove", M{"id": o.mia})
+		w.do(w.owner.ID, "task.update", M{"id": "SVA-2", "status": "Done"})
+		told = o.told()
+		last := told[len(told)-1]
+		if len(told) != 2 || last.RunID != "" || last.AskedBy != o.mia {
+			t.Fatalf("the person removed: %+v", told)
+		}
+		for _, run := range w.runsOf(o.alpha) {
+			if run.State == core.RunRequested {
+				t.Fatalf("a run for a removed person: %+v", run)
+			}
+		}
+	})
+}
+
+// outcomeCapForTest is the chat's cap of outcome runs an hour (C10).
+const outcomeCapForTest = 12
+
+// outcomeRuns writes n runs of the chat's agent on it that outcomes
+// started, claimed, a second apart in the last hour.
+func (o *outcomeWorld) outcomeRuns(n int) {
+	o.t.Helper()
+	chat := o.task(o.chat)
+	var conv core.Conversation
+	if err := o.db().Get(o.ctx(), &conv, store.Eq("task_id", chat.ID), store.Eq("agent_id", o.alpha)); err != nil {
+		o.t.Fatal(err)
+	}
+	for i := range n {
+		at := o.e.Now() - int64(n-i)*1000
+		if err := o.db().Insert(o.ctx(), core.Run{ID: id.New(), WorkspaceID: o.ws.ID, ConversationID: conv.ID, AgentID: o.alpha, TaskID: chat.ID,
+			ProjectID: chat.ProjectID, State: core.RunDone, ByAgent: true, AskedBy: o.mia, CauseType: core.NoteHandoff, Attempt: 1,
+			RequestedAt: at, ClaimedAt: at, EndedAt: at}); err != nil {
+			o.t.Fatal(err)
+		}
+	}
+}
+
+// eventsOf is the events of type typ, oldest first.
+func (w *world) eventsOf(typ string) []core.Event {
+	w.t.Helper()
+	var evs []core.Event
+	if err := w.db().List(w.ctx(), &evs, store.Q{Where: []store.Cond{store.Eq("type", typ)}, Order: "seq"}); err != nil {
+		w.t.Fatal(err)
+	}
+	return evs
 }

@@ -78,7 +78,7 @@ func (c *cx) handOff(t core.Task, how string) error {
 		if err := c.tx.Insert(c.ctx, h); err != nil {
 			return err
 		}
-		if err := c.emit(event{seq: seq, typ: "handoff.created", entity: "handoff", entityID: h.ID, place: inTask(ch), data: core.EventData{Row: h, Key: &t.Key}}); err != nil {
+		if err := c.emit(event{seq: seq, typ: "handoff.created", entity: "handoff", entityID: h.ID, place: inTask(ch), data: core.EventData{Row: h, Key: &ch.Key, OtherKey: t.Key}}); err != nil {
 			return err
 		}
 	}

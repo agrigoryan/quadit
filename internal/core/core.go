@@ -412,6 +412,25 @@ const (
 	OutcomeFailed    = "failed_twice"      // two runs in a row ended not done
 )
 
+// HandoffOutcome is what a chat is told of a task it handed off, facts
+// only: the task's key and title, the outcome and who caused it (a user
+// id; "" for the server), its assignee (a user id), its branch and what
+// its worktree holds when it has one, the question for a decision asked
+// of a person, the last run's reason for two runs not done.
+type HandoffOutcome struct {
+	Task     string `json:"task"`
+	Title    string `json:"title"`
+	Outcome  string `json:"outcome"`
+	By       string `json:"by,omitempty"`
+	Assignee string `json:"assignee,omitempty"`
+	Branch   string `json:"branch,omitempty"`
+	Ahead    *int   `json:"ahead,omitempty"`
+	Pushed   *bool  `json:"pushed,omitempty"`
+	Merged   *bool  `json:"merged,omitempty"`
+	Decision string `json:"decision,omitempty"`
+	Reason   string `json:"reason,omitempty"`
+}
+
 // Handoff is a task handed off by a chat: made, or assigned to someone, by
 // a run of the chat, or made by a run of a task the chat handed off (one
 // level down: a grandchild is the chat's too). The chat is told how it
@@ -741,8 +760,11 @@ type EventData struct {
 	// app's Cmd+Z): the pair left things as they were. The engine sets it
 	// on every event of a change that names one.
 	Undoes string `json:"undoes,omitempty"`
-	UserID string `json:"user_id,omitempty"`
-	Why    string `json:"why,omitempty"` // what happened to a hold: acquired, renewed, released, expired
+	// Outcome is, on a handoff.updated that told the chat, how the task
+	// handed off turned out: the facts its agent is handed.
+	Outcome *HandoffOutcome `json:"outcome,omitempty"`
+	UserID  string          `json:"user_id,omitempty"`
+	Why     string          `json:"why,omitempty"` // what happened to a hold: acquired, renewed, released, expired
 }
 
 // Answer is the answer a decision had.
