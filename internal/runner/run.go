@@ -218,6 +218,12 @@ func (s *serving) runClaim(ctx context.Context, r *run) {
 	r.finish(ctx, end, lock)
 	stopRenewal()
 	renewing.Wait()
+	// A run in the main checkout may have merged its tasks' branches
+	// there (C8a): the server hears of their worktrees at once, not at the
+	// next sweep, so the tasks that wait on them go on.
+	if r.inMain && ctx.Err() == nil {
+		s.sweep(ctx, r.main.Identity)
+	}
 }
 
 // work is the run from the folder on: it takes the folder, waits for the

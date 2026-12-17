@@ -144,6 +144,10 @@ type serving struct {
 	failMu   sync.Mutex
 	failSaid map[string]time.Time // a kind of call that keeps failing → when that was last said
 
+	// sweepMu holds one sweep at a time: the clock's, and a folder's once
+	// a run in its main checkout ended.
+	sweepMu sync.Mutex
+
 	// gitOnce checks the git worktrees are made with once (gitErr), and
 	// makes the runner's empty hooks folder (hooks).
 	gitOnce sync.Once

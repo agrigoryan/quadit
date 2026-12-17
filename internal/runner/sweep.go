@@ -49,7 +49,7 @@ func (s *serving) fetchDue(repo, base string) bool {
 // sweepLoop sweeps at once, then every sweepEvery, until ctx ends.
 func (s *serving) sweepLoop(ctx context.Context) {
 	for {
-		s.sweep(ctx)
+		s.sweep(ctx, "")
 		timer := time.NewTimer(s.times.sweepEvery)
 		select {
 		case <-ctx.Done():
@@ -60,13 +60,16 @@ func (s *serving) sweepLoop(ctx context.Context) {
 	}
 }
 
-// sweep is one look at the worktrees: told, and removed where W10 allows.
-// Nothing is asked of a server while this computer holds no worktree and
-// has no removal to tell.
-func (s *serving) sweep(ctx context.Context) {
+// sweep is one look at the worktrees, of the folder of that identity
+// alone when one is given: told, and removed where W10 allows. Nothing is
+// asked of a server while this computer holds no such worktree and has no
+// removal to tell.
+func (s *serving) sweep(ctx context.Context, folder string) {
+	s.sweepMu.Lock()
+	defer s.sweepMu.Unlock()
 	var recs []worktreeRecord
 	for _, w := range worktreeRecords(s.cfg.Dir) {
-		if w.Machine == s.machine {
+		if w.Machine == s.machine && (folder == "" || w.Folder == folder) {
 			recs = append(recs, w)
 		}
 	}

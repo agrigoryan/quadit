@@ -58,6 +58,37 @@ func TestAChatWorksInTheMainCheckoutBesideAWorktreeRun(t *testing.T) {
 	}
 }
 
+// C8a: a chat that merged a task's branch in the main checkout has the
+// server told the worktree merged as its run ends, not at the next sweep
+// (an hour away here).
+func TestAChatsMergeInTheMainCheckoutIsToldAsItsRunEnds(t *testing.T) {
+	t.Parallel()
+	w, _ := worktreeWorld(t, false)
+	w.play(fresh(commitOf("one")), fresh(fakeagent.Step{Git: []string{"merge", "-q", "--no-edit", "quadit/SVA-1-a-task"}}))
+	task := w.srv.request(w.claim("SVA-1"))
+	w.serve()
+	if end := w.srv.waitEnd(t, task); end.State != StateDone || end.Tree == nil || end.Tree.Merged || end.Tree.Ahead != 1 {
+		t.Fatalf("the task's end: %+v", end)
+	}
+	chat := w.srv.request(w.chat("SVA-30"))
+	if end := w.srv.waitEnd(t, chat); end.State != StateDone {
+		t.Fatalf("the chat's end: %+v", end)
+	}
+	w.srv.waitFor(t, "SVA-1's worktree told merged", func(f *fakeServer) bool {
+		for _, report := range f.sweeps {
+			for _, h := range report.Held {
+				if h.Key == "SVA-1" && h.Tree.Merged && h.Tree.Ahead == 0 {
+					return true
+				}
+			}
+		}
+		return false
+	})
+	if _, err := os.Stat(w.worktree("SVA-1")); err != nil {
+		t.Fatalf("the worktree of an open task: %v", err)
+	}
+}
+
 // C7: two chats of one folder take turns in its main checkout, by the
 // folder's own lock, even when the server hands both out.
 func TestTwoChatsOfOneFolderTakeTurnsInItsMainCheckout(t *testing.T) {
