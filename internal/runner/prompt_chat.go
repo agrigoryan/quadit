@@ -263,6 +263,10 @@ func buildChatPrompt(f promptFacts, nonce string) (string, error) {
 		}
 		todo += chatNewsElse
 		if f.Resuming {
+			reply += " " + chatNewsBrief
+			if len(asks) == 0 {
+				reply = chatNewsAskLater
+			}
 			todo = chatNewsDoShort
 			if c.Main {
 				todo += " " + chatNewsMergeShort
@@ -385,6 +389,9 @@ const (
 
 	chatNewsAsk      = "Write one reply to {asker} on all of it: what is done, what waits on whom, what failed."
 	chatNewsWithAsks = "Answer what {asker} asks first; then, in the same reply, what the news means: what is done, what waits on whom, what failed."
+
+	chatNewsAskLater = "Write one reply to {asker} on the news, only what is new since your last reply: what is done, what waits on whom, what failed; when nothing needs {asker} and nothing needs doing, one or two lines."
+	chatNewsBrief    = "Of the news, say only what is new since your last reply; when nothing needs {asker} and nothing needs doing, one or two lines."
 
 	chatNewsDo       = "Where something needs doing, do it in the same go:"
 	chatNewsLeftOpen = "- A task left open with a result: read it (`quadit show KEY`); if it does what was asked, close it (`quadit status KEY done`); else comment on it what is missing (`quadit comment KEY \"…\"`: the comment starts its agent again)."
