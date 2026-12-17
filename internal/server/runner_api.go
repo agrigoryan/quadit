@@ -273,7 +273,10 @@ func (s *Server) handleSetRunnerFolder(x *c) error {
 		if _, err := tx.Delete(x.ctx(), "runner_folders", store.Eq("runner_id", x.runner.ID), store.Eq("project_id", p.ID)); err != nil {
 			return err
 		}
-		return tx.Insert(x.ctx(), folder)
+		if err := tx.Insert(x.ctx(), folder); err != nil {
+			return err
+		}
+		return engine.FolderReplaced(x.ctx(), tx, x.ws.ID, x.runner.ID, p.ID, now)
 	})
 	if err != nil {
 		return err

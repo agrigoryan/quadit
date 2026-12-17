@@ -6,7 +6,7 @@
 
 import type { NotificationType } from "@/types/plan";
 import type { FolderMode } from "@/types/runners";
-import type { outlooks, runReasons, runStates, waitsReasons } from "@/types/runs.gen";
+import type { blockedCauses, outlooks, runReasons, runStates, waitsReasons } from "@/types/runs.gen";
 
 /**
  * A run's state (core.Run*): requested, claimed and running are open, an
@@ -105,6 +105,12 @@ export const isOpenRun = (run: Run) => run.state === "requested" || run.state ==
 /** Why a requested run waits (core.Waits*), or "" when a computer takes it at its next call. */
 export type WaitsReason = "" | (typeof waitsReasons)[number];
 
+/**
+ * Why a task that blocks a run's task keeps it waiting (core.BlockedCauses):
+ * it is open, or closed with its work maybe not in its base yet.
+ */
+export type BlockedCause = (typeof blockedCauses)[number];
+
 /** A computer by its name, with when it last called (engine.ComputerSeen). */
 export interface ComputerSeen {
   name: string;
@@ -122,6 +128,9 @@ export interface WaitsFor {
   reason: WaitsReason;
   /** blocked: the key of the task that blocks its task, given only to a reader of that task's project. */
   task?: string;
+  /** blocked: why that task does. */
+  cause?: BlockedCause;
+  /** blocked, not_merged: the computer whose worktree or run of that task is waited for (for its project's readers). */
   computer?: string;
   until?: number;
   offline?: readonly ComputerSeen[];
@@ -140,6 +149,8 @@ export interface Outlook {
     (typeof outlooks)[number] | Exclude<WaitsReason, ""> | Extract<RunReason, "no_asker" | "run_cap" | "no_progress">;
   /** blocked: the key of the task that blocks it, given only to a reader of that task's project. */
   task?: string;
+  /** blocked: why that task does; not_merged with the computer its work is waited on (for its project's readers). */
+  cause?: BlockedCause;
   computer?: string;
   until?: number;
   offline?: readonly ComputerSeen[];

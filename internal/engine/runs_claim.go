@@ -98,10 +98,11 @@ type ClaimPlace struct {
 }
 
 // Sibling is another open task of the run's project that others work on
-// now, in a worktree folder (W16): one with a worktree on this computer's
-// folder for the project, or a run open anywhere. Agent is the handle of
-// the agent its open run is of, else of the agent it is assigned to, or
-// ""; Branch its worktree's on this computer, else its newest elsewhere.
+// now, in a worktree folder (W16): one with a live worktree of the
+// project on any computer, or a run open anywhere. Title is cut to 200
+// letters. Agent is the handle of the agent its open run is of, else of
+// the agent it is assigned to, or ""; Branch its worktree's on this
+// computer, else its newest elsewhere (of this project's folders).
 type Sibling struct {
 	Key    string `json:"key"`
 	Title  string `json:"title"`
@@ -785,15 +786,18 @@ func RunnerOnline(seenAt, now int64) bool {
 
 // WaitsFor is why a requested run waits: the reason (one of core.Waits*),
 // or "" when a computer can take it at its next call (which one does is
-// the claim's: whichever calls first); the key of the task that blocks
-// its task (blocked); the computer closest to taking it, until when its
-// account is held (account_held), and, offline, each of the person's
-// computers that would take it were it online, with when it was last seen.
-// The blocking task's key is for its project's readers alone: a read
-// shows it only to them (TaskProject).
+// the claim's: whichever calls first); blocked, the key of the task that
+// blocks its task, why it does (Cause, one of core.BlockedCauses) and for
+// not_merged the computer whose worktree or run of it is waited for; the
+// computer closest to taking it, until when its account is held
+// (account_held), and, offline, each of the person's computers that would
+// take it were it online, with when it was last seen. The blocking task's
+// key, and the computer a blocked run waits for, are for that task's
+// project's readers alone: a read shows them only to them (TaskProject).
 type WaitsFor struct {
 	Reason      string         `json:"reason"`
 	Task        string         `json:"task,omitempty"`
+	Cause       string         `json:"cause,omitempty"`
 	Computer    string         `json:"computer,omitempty"`
 	Until       int64          `json:"until,omitempty"`
 	Offline     []ComputerSeen `json:"offline,omitempty"`
@@ -809,7 +813,7 @@ func (st standing) waitsOn(run core.Run) WaitsFor {
 	w := WaitsFor{Reason: st.why(run)}
 	if w.Reason == core.WaitsBlocked {
 		b := st.blocks[run.TaskID]
-		w.Task, w.taskProject = b.key, b.projectID
+		w.Task, w.Cause, w.Computer, w.taskProject = b.key, b.cause, b.computer, b.projectID
 	}
 	return w
 }
@@ -952,11 +956,12 @@ func (r runReads) offersOf(people []string) (map[string][]offer, error) {
 // run, "none" when the item would ask the agent nothing (it may not read
 // the task's project), or why it would wait or not start: no_asker for an
 // agent asking outside any run, no_program, or a reason a requested run
-// waits, with its facts (WaitsFor, the blocking task's key among them, for
-// its project's readers alone: TaskProject).
+// waits, with its facts (WaitsFor, the blocking task's key and computer
+// among them, for that task's project's readers alone: TaskProject).
 type Outlook struct {
 	Outlook     string         `json:"outlook"`
 	Task        string         `json:"task,omitempty"`
+	Cause       string         `json:"cause,omitempty"`
 	Computer    string         `json:"computer,omitempty"`
 	Until       int64          `json:"until,omitempty"`
 	Offline     []ComputerSeen `json:"offline,omitempty"`
@@ -1041,9 +1046,11 @@ func runOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy str
 		st.tasks[t.ID] = t
 	}
 	// Whether the asker may give the agent work comes before anything
-	// that would start or queue.
-	if w := st.waitsOn(run); askedBy != "" && w.Reason != "" {
-		return Outlook{Outlook: w.Reason, Task: w.Task, taskProject: w.taskProject}, nil
+	// that would start or queue; a task that blocks this one, after
+	// whether a run would start at all (decide), before its queue.
+	w := st.waitsOn(run)
+	if askedBy != "" && w.Reason != "" && w.Reason != core.WaitsBlocked {
+		return Outlook{Outlook: w.Reason}, nil
 	}
 	v := verdict{reason: core.RunNoAsker}
 	if askedBy != "" {
@@ -1055,6 +1062,8 @@ func runOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy str
 	switch {
 	case v.reason != "":
 		return Outlook{Outlook: v.reason, Until: v.lifts}, nil
+	case w.Reason == core.WaitsBlocked:
+		return Outlook{Outlook: w.Reason, Task: w.Task, Cause: w.Cause, Computer: w.Computer, taskProject: w.taskProject}, nil
 	case v.open:
 		return Outlook{Outlook: OutlookQueued}, nil
 	}
@@ -1063,8 +1072,8 @@ func runOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy str
 		return Outlook{}, err
 	}
 	// What would be written asks, by the time it is sent.
-	w := waitsFor(byOwner[askedBy], run, look{agent: agent, conv: conv}, st, true, r.at)
-	o := Outlook{Outlook: w.Reason, Task: w.Task, Computer: w.Computer, Until: w.Until, Offline: w.Offline, taskProject: w.taskProject}
+	w = waitsFor(byOwner[askedBy], run, look{agent: agent, conv: conv}, st, true, r.at)
+	o := Outlook{Outlook: w.Reason, Task: w.Task, Cause: w.Cause, Computer: w.Computer, Until: w.Until, Offline: w.Offline, taskProject: w.taskProject}
 	if w.Reason == "" {
 		o.Outlook = OutlookStarts
 	}

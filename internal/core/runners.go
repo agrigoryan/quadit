@@ -3,6 +3,8 @@
 
 package core
 
+import "time"
+
 // How a runner works in a folder (RunnerFolder.Mode): in the folder
 // itself, one run at a time; or in a worktree of the folder's repository
 // for each task, on the task's own branch, tasks side by side.
@@ -84,12 +86,13 @@ const (
 var KeptReasons = []string{KeptNotCommitted, KeptNotPushed, KeptInUse, KeptStuck}
 
 // Worktree is a task's own worktree on a computer, in a worktree folder
-// (W3): one per computer, folder and task, on the task's branch there,
-// whose name never changes (so a row is found by computer, task and
-// branch). Its computer's reports alone write it: the run's accept says
-// where it is, the run's end and the computer's look at its worktrees
-// what it holds. Path is its folder's label on the computer, its owner's
-// business like a folder's (shown with the computer, not the task).
+// (W3): one per computer and task, on the task's branch there (a run's
+// accept that gives another branch moves the row to it). Its computer's
+// reports alone write it: the run's accept says where it is, the run's
+// end and the computer's look at its worktrees what it holds. Path is its
+// folder's label on the computer, its owner's business like a folder's
+// (shown with the computer, not the task). A removed one is kept
+// WorktreeRemovedKept, then dropped.
 type Worktree struct {
 	ID          string `json:"id" db:"id"`
 	WorkspaceID string `json:"-" db:"workspace_id"`
@@ -113,17 +116,28 @@ type Worktree struct {
 	Merged bool   `json:"merged" db:"merged"`
 	Bytes  int64  `json:"bytes,omitempty" db:"bytes"`
 	Kept   string `json:"kept,omitempty" db:"kept"`
-	// ToldAt is when its computer last told what it holds (0: not yet);
-	// RemovedAt when it said the worktree is gone, or its computer was.
+	// ToldAt is when its computer last told what it holds; 0 (null) is
+	// not known: not told since a run's accept, whatever the counts say.
+	// RemovedAt is when it said the worktree is gone, or its computer was.
 	ToldAt     int64 `json:"told_at,omitempty" db:"told_at,null"`
 	CreatedAt  int64 `json:"created_at" db:"created_at"`
 	RemovedAt  int64 `json:"removed_at,omitempty" db:"removed_at,null"`
 	UpdatedSeq int64 `json:"updated_seq" db:"updated_seq"`
 }
 
+// Known reports whether its computer told what the worktree holds since
+// a run's accept last made or took it.
+func (w Worktree) Known() bool { return w.ToldAt != 0 }
+
 // Unmerged reports whether the worktree, not removed, holds commits that
-// are not in its base.
-func (w Worktree) Unmerged() bool { return w.RemovedAt == 0 && w.Ahead > 0 && !w.Merged }
+// are not in its base, or may: what it holds is not known.
+func (w Worktree) Unmerged() bool {
+	return w.RemovedAt == 0 && (!w.Known() || w.Ahead > 0 && !w.Merged)
+}
+
+// WorktreeRemovedKept is how long a worktree is kept once removed: its
+// branch is still the one a claim of its task names on its computer.
+const WorktreeRemovedKept = 30 * 24 * time.Hour
 
 // Account is what one program on one runner works under: made when the
 // runner registers with the program found. A hold (HeldUntil) keeps runs

@@ -761,8 +761,9 @@ func (c *cx) openContinuation(conv core.Conversation, run core.Run) error {
 }
 
 // tied says whether the computer conversation conv's session is on can
-// still resume it for project projectID: it is not removed and still has
-// its folder for the project.
+// still resume it for project projectID, by the resume rule (resumable):
+// it is not removed, and its folder for the project is the one the
+// session was made in, of the same mode, for the agent's program now.
 func (c *cx) tied(conv core.Conversation, projectID string) (bool, error) {
 	if conv.RunnerID == "" {
 		return false, nil
@@ -770,6 +771,13 @@ func (c *cx) tied(conv core.Conversation, projectID string) (bool, error) {
 	var folder core.RunnerFolder
 	if tied, err := store.Find(c.ctx, c.tx, &folder, store.Eq("runner_id", conv.RunnerID), store.Eq("project_id", projectID)); err != nil || !tied {
 		return false, err
+	}
+	var agent core.Member
+	if tied, err := store.Find(c.ctx, c.tx, &agent, store.Eq("user_id", conv.AgentID)); err != nil || !tied {
+		return false, err
+	}
+	if !resumable(conv, conv.RunnerID, folder.Label, cmp.Or(folder.Mode, core.FolderInPlace), agent.Program) {
+		return false, nil
 	}
 	var r core.Runner
 	return store.Find(c.ctx, c.tx, &r, store.Eq("id", conv.RunnerID), store.Null("removed_at"))

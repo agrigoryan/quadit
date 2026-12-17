@@ -535,6 +535,9 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 	// asked for; the first ends with a reply, the next runs on, the rest
 	// wait in the queue.
 	laptop := s.readyComputer(t, owner, "3f9c0a7d5e21b864", "SVA", "OPS")
+	// Its runs work in worktrees of its folders.
+	s.call(t, nil, laptop, "PUT", w+"/runner/folders/SVA", M{"label": "~/sva", "mode": "worktree"}, 200, nil)
+	s.call(t, nil, laptop, "PUT", w+"/runner/folders/OPS", M{"label": "~/ops", "mode": "worktree", "base": "main"}, 200, nil)
 	// Each writes a transcript as it goes.
 	transcript := func(name string, c *claimAnswer, items ...M) {
 		t.Helper()
@@ -545,16 +548,19 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 	}
 	if c := s.claimRun(t, laptop, 0); c != nil {
 		runs := w + "/runner/runs/" + c.Claim.Run.ID
-		s.call(t, nil, laptop, "POST", runs+"/accept", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "program_session": id.New()}, 200, nil)
+		s.call(t, nil, laptop, "POST", runs+"/accept", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "program_session": id.New(),
+			"place": M{"mode": "worktree", "branch": "quadit/SVA-1-boss", "base": "main", "base_commit": "9a8b7c6d", "path": "~/sva/worktrees/SVA/SVA-1"}}, 200, nil)
 		transcript("run done", c, M{"ordinal": 1, "kind": "text", "state": "ok", "body": "Sketching the **two** phases."},
 			M{"ordinal": 2, "kind": "tool", "state": "ok", "tool": "Bash", "title": "ls art/", "body": "boss.png", "meta": M{"exit": 0, "ms": 40}},
 			M{"ordinal": 3, "kind": "subagent", "state": "ok", "tool": "Task", "title": "Check the palette", "body": "It fits."},
 			M{"ordinal": 4, "kind": "tool", "parent": 3, "state": "failed", "tool": "Read", "title": "palette.txt", "meta": M{"path": "art/palette.txt"}})
 		s.call(t, nil, laptop, "POST", runs+"/end", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "state": "done", "final": "Two phases drawn.",
-			"model": "opus", "usage": M{"model": "opus", "input_tokens": 1500, "output_tokens": 400, "turns": 3}, "files": []M{{"path": "art/boss.png", "added": 0, "removed": 0}}}, 200, nil)
+			"model": "opus", "usage": M{"model": "opus", "input_tokens": 1500, "output_tokens": 400, "turns": 3}, "files": []M{{"path": "art/boss.png", "added": 0, "removed": 0}},
+			"tree": M{"head": "1a2b3c4d", "ahead": 2, "dirty": 1}}, 200, nil)
 	}
 	if c := s.claimRun(t, laptop, 0); c != nil {
-		s.call(t, nil, laptop, "POST", w+"/runner/runs/"+c.Claim.Run.ID+"/accept", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "program_session": id.New()}, 200, nil)
+		s.call(t, nil, laptop, "POST", w+"/runner/runs/"+c.Claim.Run.ID+"/accept", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "program_session": id.New(),
+			"place": M{"mode": "worktree", "branch": "quadit/OPS-1-deploy", "base": "main", "base_commit": "0f1e2d3c", "path": "~/ops/worktrees/OPS/OPS-1"}}, 200, nil)
 		transcript("run running", c, M{"ordinal": 1, "kind": "thinking", "state": "ok", "meta": M{"ms": 900}},
 			M{"ordinal": 2, "kind": "tool", "state": "running", "tool": "Bash", "title": "go test ./..."})
 	}
@@ -562,7 +568,7 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 	// which a reader of SVA alone does not see.
 	s.call(t, nil, laptop, "POST", w+"/runner/worktrees", M{"held": []M{
 		{"task": rw.id("task SVA-1"), "key": "SVA-1", "branch": "quadit/SVA-1-boss", "base": "main", "head": "1a2b3c4d", "ahead": 2, "dirty": 1, "bytes": 2048},
-		{"task": rw.id("task OPS-1"), "key": "OPS-1", "branch": "quadit/OPS-1-deploy", "base": "main", "head": "5e6f7a8b", "pushed": true, "kept": "in_use"},
+		{"task": rw.id("task OPS-1"), "key": "OPS-1", "branch": "quadit/OPS-1-deploy", "base": "main", "head": "5e6f7a8b", "ahead": 1, "pushed": true, "kept": "in_use"},
 	}}, 200, nil)
 	var trees struct{ Worktrees []core.Worktree }
 	s.call(t, owner, "", "GET", w+"/list/worktrees", nil, 200, &trees)

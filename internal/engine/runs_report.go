@@ -51,7 +51,8 @@ type Report struct {
 // the end and the files that changed in the folder while it ran (the first
 // runFilesMost, FilesMore counting the rest) are kept on the run. Tree,
 // given only for a run in a worktree, is what the worktree holds at the
-// end: the task's worktree and its branch link follow it.
+// end: the task's worktree and its branch link follow it (endTree: one
+// wrong in itself is passed over, never the end refused for it).
 type RunEnd struct {
 	State        string         `json:"state"`
 	Reason       string         `json:"reason"`
@@ -212,11 +213,6 @@ func (e *Engine) EndRun(ctx context.Context, workspaceID string, rep Report, end
 	}
 	if err := end.checkFiles(); err != nil {
 		return err
-	}
-	if end.Tree != nil {
-		if err := end.Tree.check("tree"); err != nil {
-			return err
-		}
 	}
 	end.Model = cutRunes(auth.BlankTokens(end.Model), itemTitleMost)
 	if err := checkUsage(end.Usage); err != nil {

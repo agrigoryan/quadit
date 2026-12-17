@@ -62,6 +62,19 @@ const (
 	WaitsOffline       = "offline"         // the computers that would take it once online are not running (Offline)
 )
 
+// Why a task that blocks a run's task keeps it waiting (WaitsFor.Cause):
+// it is open; or it is closed and its work may not be in its base yet (a
+// run of it is open, or a computer's worktree of it holds commits not in
+// its base, or has not told what it holds since a run took it).
+const (
+	BlockedOpen      = "open"
+	BlockedNotMerged = "not_merged"
+)
+
+// BlockedCauses are every cause of a blocked wait: the web app has words
+// for each (cmd/webtypes writes them out for it).
+var BlockedCauses = []string{BlockedOpen, BlockedNotMerged}
+
 // RunStates are every state a run can be in; RunReasons every reason a run
 // did not start or failed; WaitsReasons every reason a requested run waits,
 // in the order above (the engine ranks a computer's reasons by it). The web

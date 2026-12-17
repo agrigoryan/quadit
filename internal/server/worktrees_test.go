@@ -26,6 +26,7 @@ func TestAWorktreeRunGoesThroughTheRoutes(t *testing.T) {
 		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
 		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Draw the boss"})
 		s.change(t, s.owner, "", "task.create", M{"project": "OPS", "title": "Ship it"})
+		s.change(t, s.owner, "", "task.create", M{"project": "OPS", "title": "Ship the boss"})
 		token := func(projects ...string) string {
 			var out struct{ Token string }
 			s.call(t, s.owner, "", "POST", w+"/tokens", M{"name": "reader " + strings.Join(projects, ","), "projects": projects}, 201, &out)
@@ -42,26 +43,28 @@ func TestAWorktreeRunGoesThroughTheRoutes(t *testing.T) {
 		if c := s.claimRun(t, laptop, 0); c != nil {
 			t.Fatalf("a blocked run was claimed: %s", c.seen())
 		}
-		waits := func(token string) map[string]struct{ Reason, Task string } {
+		type wait struct{ Reason, Task, Cause, Computer string }
+		waits := func(token, key string) map[string]wait {
 			var detail struct {
-				WaitsFor map[string]struct{ Reason, Task string } `json:"waits_for"`
+				WaitsFor map[string]wait `json:"waits_for"`
 			}
-			s.call(t, nil, token, "GET", w+"/tasks/SVA-1?raw=1", nil, 200, &detail)
+			s.call(t, nil, token, "GET", w+"/tasks/"+key+"?raw=1", nil, 200, &detail)
 			return detail.WaitsFor
 		}
-		for _, who := range []struct {
-			token, task string
-		}{{s.personToken(t), "OPS-1"}, {svaOnly, ""}} {
-			got := waits(who.token)
+		waitsFor := func(token, key string, want wait) {
+			t.Helper()
+			got := waits(token, key)
 			if len(got) != 1 {
 				t.Fatalf("the waits: %+v", got)
 			}
 			for _, why := range got {
-				if why.Reason != "blocked" || why.Task != who.task {
-					t.Fatalf("why the run waits, read with a token for %q: %+v", who.task, why)
+				if why != want {
+					t.Fatalf("why the run of %s waits: %+v, want %+v", key, why, want)
 				}
 			}
 		}
+		waitsFor(s.personToken(t), "SVA-1", wait{Reason: "blocked", Task: "OPS-1", Cause: "open"})
+		waitsFor(svaOnly, "SVA-1", wait{Reason: "blocked", Cause: "open"})
 		// The outlook says it too, before the run open.
 		for _, who := range []struct {
 			token string
@@ -69,7 +72,7 @@ func TestAWorktreeRunGoesThroughTheRoutes(t *testing.T) {
 		}{{s.personToken(t), "OPS-1"}, {svaOnly, nil}} {
 			var outlook map[string]any
 			s.call(t, nil, who.token, "GET", w+"/tasks/SVA-1/run-outlook?agent=@artist", nil, 200, &outlook)
-			if outlook["outlook"] != "blocked" || outlook["task"] != who.task {
+			if outlook["outlook"] != "blocked" || outlook["task"] != who.task || outlook["cause"] != "open" {
 				t.Fatalf("the outlook of a blocked task: %v", outlook)
 			}
 		}
@@ -125,7 +128,13 @@ func TestAWorktreeRunGoesThroughTheRoutes(t *testing.T) {
 
 		// The sweep: the task done, the laptop is told it is closed; another
 		// computer's sweep neither learns of it nor removes the laptop's.
+		// Until its work is in its base, it blocks: OPS-2 waits for it, on
+		// the laptop, named only to a reader of SVA.
 		s.change(t, s.owner, "", "task.update", M{"id": "SVA-1", "status": "done"})
+		s.change(t, s.owner, "", "relation.add", M{"task": "SVA-1", "type": "blocks", "other": "OPS-2"})
+		s.change(t, s.owner, "", "task.update", M{"id": "OPS-2", "assignee": "@artist"})
+		waitsFor(s.personToken(t), "OPS-2", wait{Reason: "blocked", Task: "SVA-1", Cause: "not_merged", Computer: "Computer 0123"})
+		waitsFor(opsOnly, "OPS-2", wait{Reason: "blocked", Cause: "not_merged"})
 		task := c.Claim.Task.ID
 		if rows[0]["task_id"] != task {
 			t.Fatalf("the worktree's task %v, the claim's %s", rows[0]["task_id"], task)
@@ -144,7 +153,14 @@ func TestAWorktreeRunGoesThroughTheRoutes(t *testing.T) {
 		if rows := list(svaOnly); len(rows) != 1 || rows[0]["removed_at"] != nil || rows[0]["kept"] != "not_committed" {
 			t.Fatalf("the laptop's worktree after another computer's sweep: %+v", rows)
 		}
-		s.call(t, nil, laptop, "POST", w+"/runner/worktrees", M{"held": []M{{"task": "nope", "branch": branch}}}, 400, nil)
+		var refused struct {
+			Closed  []string
+			Refused []struct{ Task, Why string }
+		}
+		s.call(t, nil, laptop, "POST", w+"/runner/worktrees", M{"held": []M{{"task": "nope", "branch": branch}, held}}, 200, &refused)
+		if len(refused.Closed) != 1 || len(refused.Refused) != 1 || refused.Refused[0].Task != "nope" || refused.Refused[0].Why == "" {
+			t.Fatalf("a sweep with an entry wrong in itself: %+v", refused)
+		}
 		s.call(t, nil, laptop, "POST", w+"/runner/worktrees", M{"removed": []string{task}}, 200, nil)
 		if rows := list(svaOnly); len(rows) != 1 || rows[0]["removed_at"] == nil {
 			t.Fatalf("the laptop's worktree after it removed it: %+v", rows)
