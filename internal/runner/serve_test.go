@@ -144,10 +144,11 @@ func TestAStopEndsTheRunStoppedWithTheProgramGone(t *testing.T) {
 	w.ready(t)
 	w.srv.askStop(run)
 	end := w.srv.waitEnd(t, run)
-	// On Windows a stop ends the job at once: the program has no last word.
+	// On Windows a stop ends the job at once: the program says nothing more,
+	// and its last words are what it had said.
 	want := "Stopped halfway."
 	if runtime.GOOS == "windows" {
-		want = ""
+		want = "Working."
 	}
 	if end.State != StateStopped || end.Final != want {
 		t.Fatalf("the end: %+v", end)
