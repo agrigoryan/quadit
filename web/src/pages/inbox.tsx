@@ -11,6 +11,7 @@ import { useNavigate } from "react-router";
 import { cx } from "@/lib/cx";
 import { formatNumber, t } from "@/lib/i18n";
 import { useCan } from "@/data/access";
+import { getState } from "@/data/store";
 import { getRow, getRowEvenIfGone, needsYou, useMe, useRows } from "@/data/selectors";
 import type { Notification } from "@/types/core";
 import { usePageTitle } from "@/lib/ui-state";
@@ -28,14 +29,16 @@ import {
 import { InboxRow } from "@/pages/inbox-row";
 import { type OpenAs, useListKeys } from "@/tasks/list-keys";
 import { useTaskKeys } from "@/tasks/task-keys";
-import { useTaskNav } from "@/nav/task-link";
+import { chatPath, useTaskNav } from "@/nav/task-link";
 import { useHotkeys } from "@/hooks/hotkeys";
 import { Button } from "@/ui/button";
 import { EmptyState } from "@/ui/empty";
 
 /** The task an item is about: by the task itself (in the trash too: its page shows it), or by the key its title starts with. */
 const taskKeyOf = (item: Notification) =>
-  (item.task_id && getRowEvenIfGone("tasks", item.task_id)?.key) || splitTitle(item.title).key || undefined;
+  item.task_id && getRowEvenIfGone("chats", item.task_id)
+    ? undefined
+    : (item.task_id && getRowEvenIfGone("tasks", item.task_id)?.key) || splitTitle(item.title).key || undefined;
 
 const toggleRead = (item: Notification) => (item.read_at ? markUnread([item.id]) : markRead([item.id]));
 
@@ -93,7 +96,11 @@ export function InboxPage() {
       if (write && !item.read_at) markOpened(item.id);
       const epic = epicPathOf(item);
       const key = taskKeyOf(item);
-      if (epic) void navigate(epic);
+      // An item on a chat opens the chat, at what it is about.
+      const chat = getRowEvenIfGone("chats", item.task_id);
+      const anchor = anchorOf(item);
+      if (chat) void navigate(chatPath(getState().slug, chat.key) + (anchor ? `#${anchor}` : ""));
+      else if (epic) void navigate(epic);
       else if (key) tasks[as](key, anchorOf(item));
     },
     [tasks, write, navigate],

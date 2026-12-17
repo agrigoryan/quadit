@@ -73,3 +73,26 @@ describe("the decision log's groups", () => {
     ]);
   });
 });
+
+describe("a decision asked in a chat", () => {
+  it("is listed, marked as the chat's", () => {
+    clearStore();
+    loadBootstrap("acme", {
+      seq: 1,
+      me: { user_id: "u1", role: "member", kind: "person" } as Member,
+      user: { id: "u1" } as User,
+      workspace: { id: "w", slug: "acme" } as Workspace,
+      tasks: [{ id: "t1", key: "SVA-1", project_id: "p1", status_id: "s1", title: "Jump" }],
+      chats: [{ id: "c1", key: "SVA-2", kind: "chat", project_id: "p1", status_id: "s1", title: "Plan the arena" }],
+      decisions: [
+        decision("onTask", 2, { state: "open", asked_id: "u1" }),
+        decision("inChat", 3, { state: "open", asked_id: "u1", task_id: "c1" }),
+      ],
+    });
+    const all = renderHook(() => useEntries()).result.current;
+    expect(all.map((e) => [e.decision.id, e.task.title, !!e.chat])).toEqual([
+      ["inChat", "Plan the arena", true],
+      ["onTask", "Jump", false],
+    ]);
+  });
+});

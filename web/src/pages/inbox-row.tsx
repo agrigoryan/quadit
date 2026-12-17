@@ -20,7 +20,7 @@ import { Link } from "react-router";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
 import { canSeePage } from "@/data/access";
-import { useLookup, useMe, useMember, useRowEvenIfGone } from "@/data/selectors";
+import { useLookup, useMe, useMember, useRowEvenIfGone, useSlug } from "@/data/selectors";
 import type { Dict } from "@/data/store";
 import { linkInText, linkWords, pageIdOf, pageRefInText } from "@/lib/page-refs";
 import { exact } from "@/lib/time";
@@ -36,7 +36,7 @@ import {
   sentenceOf,
   splitTitle,
 } from "@/pages/inbox-actions";
-import { useTaskLink } from "@/nav/task-link";
+import { chatPath, useTaskLink } from "@/nav/task-link";
 import { Avatar } from "@/ui/avatar";
 import { IconButton } from "@/ui/button";
 import { DecisionMark } from "@/ui/icons";
@@ -105,7 +105,11 @@ export const InboxRow = memo(function InboxRow({ item, focused, onOpen, readOnly
   const actor = useMember(item.actor_id);
   const unread = !item.read_at;
   // An item about an epic is titled with the epic's name, which may start like a task's key.
-  const { key, title } = item.epic_id ? { key: "", title: item.title ?? "" } : splitTitle(item.title);
+  const split = item.epic_id ? { key: "", title: item.title ?? "" } : splitTitle(item.title);
+  // An item on a chat says the chat, not a key as a task's, and opens the chat.
+  const chat = useRowEvenIfGone("chats", item.task_id);
+  const slug = useSlug();
+  const { key, title } = chat ? { key: "", title: t("chats.inChat", { title: chat.title }) } : split;
   const Icon = icons[item.type] ?? MessageSquare;
   const who = actor ? `@${actor.handle}` : t("common.someone");
   const sentence = sentenceOf(item, who);
@@ -120,7 +124,7 @@ export const InboxRow = memo(function InboxRow({ item, focused, onOpen, readOnly
   // An item about an epic opens the epic's page; the epic row is read so the link follows a move between projects.
   const epic = useRowEvenIfGone("epics", item.epic_id);
   const epicTo = epic && epicPathOf(item);
-  const to = anchor ? `${link.to}#${anchor}` : link.to;
+  const to = chat ? chatPath(slug, chat.key) + (anchor ? `#${anchor}` : "") : anchor ? `${link.to}#${anchor}` : link.to;
   const what = (
     <>
       {key && <span className="shrink-0 text-xs text-ink-3 tnum">{key}</span>}
@@ -130,7 +134,7 @@ export const InboxRow = memo(function InboxRow({ item, focused, onOpen, readOnly
   );
   const whatStyle =
     "flex min-w-0 items-baseline gap-2 text-left outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent max-md:mt-0.5 max-md:w-full md:flex-1";
-  const label = `${sentence}. ${item.title ?? ""}`;
+  const label = `${sentence}. ${chat ? title : (item.title ?? "")}`;
 
   return (
     <div
@@ -161,6 +165,16 @@ export const InboxRow = memo(function InboxRow({ item, focused, onOpen, readOnly
         {epicTo ? (
           <Link
             to={epicTo}
+            onClick={() => unread && !readOnly && markOpened(item.id)}
+            aria-label={label}
+            aria-current={focused || undefined}
+            className={whatStyle}
+          >
+            {what}
+          </Link>
+        ) : chat ? (
+          <Link
+            to={to}
             onClick={() => unread && !readOnly && markOpened(item.id)}
             aria-label={label}
             aria-current={focused || undefined}

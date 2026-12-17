@@ -12,7 +12,10 @@ import type { Preference } from "@/types/plan";
 
 export interface Entry {
   decision: Decision;
+  /** The task it is on, or the chat's row when it was asked in a chat (`chat`). */
   task: Task;
+  /** Asked in a chat: it opens the chat, and says the chat, not a task's key. */
+  chat?: boolean;
   project: Project | undefined;
   /** When it was answered, or asked if it is still open: what the log is ordered by. */
   at: number;
@@ -50,12 +53,14 @@ export function useEntries(): Entry[] {
   const decisions = useRows("decisions");
   const me = useMe().user_id;
   const tasks = useLookupEvenIfGone("tasks");
+  const chats = useLookupEvenIfGone("chats");
   // A task's project is named even when it is archived.
   const projects = useLookupEvenIfGone("projects");
   return useMemo(() => {
     const out: Entry[] = [];
     for (const decision of decisions) {
-      const task = tasks[decision.task_id];
+      const chat = chats[decision.task_id];
+      const task = tasks[decision.task_id] ?? chat;
       if (!task || task.deleted_at) continue;
       const words = [
         decision.question,
@@ -70,6 +75,7 @@ export function useEntries(): Entry[] {
       out.push({
         decision,
         task,
+        chat: !!chat || undefined,
         project: projects[task.project_id],
         at: decision.decided_at ?? decision.created_at,
         standing: standingOf(decision, me),
@@ -78,7 +84,7 @@ export function useEntries(): Entry[] {
     }
     const order = (e: Entry) => STANDINGS.indexOf(e.standing);
     return out.sort((a, b) => order(a) - order(b) || b.at - a.at);
-  }, [decisions, tasks, projects, me]);
+  }, [decisions, tasks, chats, projects, me]);
 }
 
 /**

@@ -19,6 +19,7 @@ export const decisionsStrings = {
   "declog.kind.choice": "Choice",
   "declog.kind.approval": "Approval",
   "declog.open": "Open {key} at “{question}”",
+  "declog.openChat": "Open the chat {title} at “{question}”",
   "declog.options": "Options",
   "declog.moreOptions": "+{n} more",
   "declog.sentBackUnclear": "{name} found the answer unclear",

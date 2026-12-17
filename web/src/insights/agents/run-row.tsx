@@ -13,7 +13,7 @@ import { Check, ChevronRight, CircleHelp, Clock, Loader, type LucideIcon, Minus,
 import { Link } from "react-router";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
-import { useLookup, useMe, useMember, useRowEvenIfGone } from "@/data/selectors";
+import { useLookup, useMe, useMember, useRowEvenIfGone, useSlug } from "@/data/selectors";
 import { ago, exact, lengthOfHours } from "@/lib/time";
 import type { Decision, Member } from "@/types/core";
 import { isOpenRun, type Run, type WaitsFor } from "@/types/runs";
@@ -27,7 +27,7 @@ import {
   stateWord,
   waitsWords,
 } from "@/insights/agents/run-words";
-import { useTaskLink } from "@/nav/task-link";
+import { chatPath, useTaskLink } from "@/nav/task-link";
 import { useSettingsBase } from "@/settings/base";
 import { Avatar } from "@/ui/avatar";
 import { inDesktopApp } from "@/settings/computers/this-computer-data";
@@ -62,8 +62,22 @@ export function StateMark({ shown, word }: { shown: ShownState; word?: string })
 function TaskKey({ taskId }: { taskId: string }) {
   // A past run names its task even after the task is archived or trashed.
   const task = useRowEvenIfGone("tasks", taskId);
-  const link = useTaskLink({ key: task?.key ?? "" });
+  const taskLink = useTaskLink({ key: task?.key ?? "" });
+  // A chat's run names the chat and opens it.
+  const chat = useRowEvenIfGone("chats", taskId);
+  const slug = useSlug();
+  if (chat)
+    return (
+      <Link
+        to={chatPath(slug, chat.key)}
+        title={chat.title}
+        className="relative z-[1] min-w-0 shrink truncate text-xs text-ink-3 underline-offset-2 hover:text-ink hover:underline"
+      >
+        {t("chats.inChat", { title: chat.title })}
+      </Link>
+    );
   if (!task) return null;
+  const link = taskLink;
   return (
     <Link
       {...link}

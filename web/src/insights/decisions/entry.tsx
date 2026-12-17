@@ -8,13 +8,14 @@ import { Check, Minus, Pin, ThumbsUp, Undo2 } from "lucide-react";
 import { Link } from "react-router";
 import { cx } from "@/lib/cx";
 import { isMedia } from "@/data/files";
+import { useSlug } from "@/data/selectors";
 import { t } from "@/lib/i18n";
 import { exact } from "@/lib/time";
 import type { Attached, Decision, DecisionOption } from "@/types/core";
 import { useMemberName } from "@/decisions/data";
 import { rich, Who } from "@/decisions/who";
 import { ProjectGlyph } from "@/ui/project-glyph";
-import { useTaskLink } from "@/nav/task-link";
+import { chatPath, useTaskLink } from "@/nav/task-link";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import { DecisionMark } from "@/ui/icons";
@@ -149,8 +150,11 @@ interface Props {
 }
 
 export const DecisionEntry = memo(function DecisionEntry({ entry, files, preference, canMake, onMake }: Props) {
-  const { decision, task, project } = entry;
-  const link = useTaskLink(task);
+  const { decision, task, project, chat } = entry;
+  const taskLink = useTaskLink(task);
+  const slug = useSlug();
+  // A question asked in a chat opens the chat, at the question.
+  const link = chat ? { to: `${chatPath(slug, task.key)}#decision-${decision.id}` } : taskLink;
   const open = decision.state === "open";
   const mine = entry.standing === "yours";
   const options = optionsOf(decision);
@@ -172,7 +176,11 @@ export const DecisionEntry = memo(function DecisionEntry({ entry, files, prefere
           <Link
             {...link}
             onClick={() => revealDecision(decision.id)}
-            aria-label={t("declog.open", { key: task.key, question: decision.question })}
+            aria-label={
+              chat
+                ? t("declog.openChat", { title: task.title, question: decision.question })
+                : t("declog.open", { key: task.key, question: decision.question })
+            }
             className="min-w-0 flex-1 font-medium text-pretty outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent"
           >
             {decision.question}
@@ -186,8 +194,14 @@ export const DecisionEntry = memo(function DecisionEntry({ entry, files, prefere
           <StateBadge decision={decision} mine={mine} />
           <span className="flex min-w-0 items-center gap-1.5">
             {project && <ProjectGlyph project={project} />}
-            <span className="shrink-0 tnum">{task.key}</span>
-            <span className="truncate text-ink-2">{task.title}</span>
+            {chat ? (
+              <span className="truncate text-ink-2">{t("chats.inChat", { title: task.title })}</span>
+            ) : (
+              <>
+                <span className="shrink-0 tnum">{task.key}</span>
+                <span className="truncate text-ink-2">{task.title}</span>
+              </>
+            )}
           </span>
           <span className="shrink-0">{t(`declog.kind.${decision.kind}`)}</span>
         </p>
