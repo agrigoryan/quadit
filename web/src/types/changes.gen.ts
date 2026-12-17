@@ -475,6 +475,7 @@ export interface Changes {
   };
   "run.stop": {
     id: string;
+    force?: boolean;
   };
   "samples.add": {
     agent?: string;

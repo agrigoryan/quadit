@@ -1,7 +1,7 @@
-// What agents did on a task, shown in the task panel: their runs (who, in
-// what state, why one waits or failed, what they did step by step), and the
-// branches, commits and pull requests the work lives in, each with its state
-// and whether its checks pass.
+// Where the work on a task lives, shown in the task panel: the branches,
+// commits and pull requests linked to it, each with its state and whether
+// its checks pass. Agents' runs are in the task's timeline
+// (detail/transcript/run-block.tsx).
 
 import { useMemo } from "react";
 import {
@@ -19,16 +19,10 @@ import {
 } from "lucide-react";
 import { t, tMaybe } from "@/lib/i18n";
 import { useCan } from "@/data/access";
-import { useOpenDecisions, useRows } from "@/data/selectors";
-import type { Decision, Task, TaskLink } from "@/types/core";
-import { isOpenRun, type Run } from "@/types/runs";
+import type { Task, TaskLink } from "@/types/core";
 import { BranchCommits } from "@/detail/branch-commits";
 import { linkName, useTaskLinks } from "@/detail/data";
 import { Section } from "@/detail/section";
-import { useNow } from "@/data/live";
-import { useRunWaits } from "@/data/task-detail";
-import { newestFirst } from "@/insights/agents/run-data";
-import { RunRow } from "@/insights/agents/run-row";
 import { removeLink } from "@/tasks/actions";
 import { Badge } from "@/ui/badge";
 import { IconButton } from "@/ui/button";
@@ -117,67 +111,20 @@ function CodeLink({ link, readOnly }: { link: TaskLink; readOnly: boolean }) {
   );
 }
 
-/** Each agent's newest run on the task, by agent; `runs` come newest first. */
-function newestRuns(runs: Run[]) {
-  const newest = new Map<string, string>();
-  for (const run of runs) if (!newest.has(run.agent_id)) newest.set(run.agent_id, run.id);
-  return newest;
-}
-
-/**
- * The task's runs, open ones first, each newest first. A run is shown
- * waiting for an answer (never stored: it is read from the task's questions
- * here) when it is its agent's newest on the task, it is done, and that
- * agent has asked a question on the task that is still open.
- */
-function Runs({ runs, taskId }: { runs: Run[]; taskId: string }) {
-  // The clock only has to run while a run is open.
-  const ongoing = runs.some(isOpenRun);
-  const now = useNow(ongoing ? 15_000 : 600_000);
-  const open = useOpenDecisions()[taskId];
-  const waits = useRunWaits(
-    taskId,
-    runs.some((run) => run.state === "requested"),
-  );
-  const newestRun = useMemo(() => newestRuns(runs), [runs]);
-  const ordered = useMemo(() => [...runs.filter(isOpenRun), ...runs.filter((run) => !isOpenRun(run))], [runs]);
-  const asked = (run: Run) =>
-    newestRun.get(run.agent_id) === run.id && run.state === "done"
-      ? open
-          ?.filter((d) => d.created_by === run.agent_id)
-          .reduce<Decision | undefined>((last, d) => (last && last.created_at > d.created_at ? last : d), undefined)
-      : undefined;
-  return (
-    <Section title={t("taskwork.runs")} meta={<span className="text-xs text-ink-3 tnum">{runs.length}</span>}>
-      <ul>
-        {ordered.map((run) => (
-          <RunRow key={run.id} run={run} now={now} waits={waits[run.id]} showAgent question={asked(run)} />
-        ))}
-      </ul>
-    </Section>
-  );
-}
-
-/** Agents' runs and code links of a task. Draws nothing when the task has neither. */
+/** The code links of a task. Draws nothing when it has none. */
 export function TaskWork({ task }: { task: Task }) {
-  const all = useRows("runs");
   const readOnly = !useCan().editTask(task);
-  const runs = useMemo(() => all.filter((run) => run.task_id === task.id).sort(newestFirst), [all, task.id]);
   const links = useTaskLinks(task.id);
   const code = useMemo(() => links.filter((l) => l.kind !== "url" && l.kind !== "doc"), [links]);
 
+  if (code.length === 0) return null;
   return (
-    <>
-      {code.length > 0 && (
-        <Section title={t("taskwork.code")} meta={<span className="text-xs text-ink-3 tnum">{code.length}</span>}>
-          <ul>
-            {code.map((link) => (
-              <CodeLink key={link.id} link={link} readOnly={readOnly} />
-            ))}
-          </ul>
-        </Section>
-      )}
-      {runs.length > 0 && <Runs runs={runs} taskId={task.id} />}
-    </>
+    <Section title={t("taskwork.code")} meta={<span className="text-xs text-ink-3 tnum">{code.length}</span>}>
+      <ul>
+        {code.map((link) => (
+          <CodeLink key={link.id} link={link} readOnly={readOnly} />
+        ))}
+      </ul>
+    </Section>
   );
 }

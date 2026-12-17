@@ -2,6 +2,8 @@ package runner
 
 import (
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -53,7 +55,12 @@ func TestARunningRunTheServerTookNoRenewalOfIsStopped(t *testing.T) {
 	}
 	w.clock.jump(2 * time.Minute)
 	eventually(t, "the program stopped", func() bool { return !alive(w.starts()[0].PID) })
-	eventually(t, "it said so", func() bool { return strings.Contains(w.out.String(), "no renewal taken for 5m0s") })
+	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(w.out.String(), "no renewal taken for 5m0s"); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			log, _ := os.ReadFile(filepath.Join(w.dir, "logs", run+".log"))
+			t.Fatalf("not said that no renewal was taken; the runner said:\n%s\n%s", w.out.String(), log)
+		}
+	}
 	// The server, whose claim lapsed long ago, refuses the end as a claim
 	// lost: the runner drops it, and the server ends the run itself.
 	eventually(t, "the run dropped", func() bool { return len(w.open()) == 0 })

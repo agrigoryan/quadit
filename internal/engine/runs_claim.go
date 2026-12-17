@@ -76,6 +76,9 @@ type Claim struct {
 	// out (all of them are in the agent's inbox).
 	Items     []ClaimItem `json:"items"`
 	ItemsLeft int         `json:"items_left"`
+	// NextOrdinal is the ordinal the run's transcript goes on at: 1 for a
+	// run with none yet, else one past the highest an earlier claim wrote.
+	NextOrdinal int64 `json:"next_ordinal"`
 }
 
 // claimItemsMost is the most items a claim carries; claimItemText, the
@@ -334,6 +337,9 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 		return nil, err
 	}
 	out.Task.Key, out.Task.Title, out.Task.Project, out.Task.ProjectID = t.Key, t.Title, project.Key, project.ID
+	if out.NextOrdinal, err = nextOrdinal(c.ctx, c.tx, run.ID); err != nil {
+		return nil, err
+	}
 	conv := l.conv
 	// A session's id goes only with a session that can be resumed here.
 	out.Conversation.Generation = conv.Generation

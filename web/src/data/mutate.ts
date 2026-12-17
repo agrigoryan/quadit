@@ -401,3 +401,35 @@ export function send<K extends ChangeType>(
 // The queue lives in this module; hot-swapping it in development would
 // strand the changes waiting in the old one. Reload instead.
 if (import.meta.hot) import.meta.hot.accept(() => window.location.reload());
+
+/** How long a change sent once has to be answered before it counts as not sent. */
+const ONCE_WITHIN_MS = 15_000;
+
+/**
+ * Sends one change now, once: never kept for later, never sent again. For
+ * a change that means nothing late (killing a program at once): it resolves
+ * with the server's results, or rejects with the refusal, or with a
+ * NetworkError when the server could not be reached in time, in which case
+ * it may or may not have arrived. No optimistic update; the change's events
+ * reach the copy as any write's do.
+ */
+export async function sendOnce<K extends ChangeType>(change: ChangeSpec<K>): Promise<ChangeResult[]> {
+  const { slug } = getState();
+  const body = { changes: [{ ...change, id: change.id ?? newId() } as OutboxChange] };
+  const ends = new AbortController();
+  const timer = setTimeout(() => ends.abort(), ONCE_WITHIN_MS);
+  try {
+    const out = await api.post<{ results: ChangeResult[] }>(workspacePath(slug, "/changes?events=1"), body, {
+      signal: ends.signal,
+    });
+    applyOwnEvents(
+      slug,
+      out.results.flatMap((r) => r.events ?? []),
+    );
+    return out.results;
+  } catch (err) {
+    throw ends.signal.aborted ? new NetworkError(err) : err;
+  } finally {
+    clearTimeout(timer);
+  }
+}

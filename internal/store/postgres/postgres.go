@@ -98,8 +98,8 @@ func OpenAt(ctx context.Context, url string, upTo int) (*sqlstore.Store, error) 
 		_ = db.Close() // the error that matters is the migration's
 		return nil, err
 	}
-	st.SetListen(func(ctx context.Context, each func(workspaceID string, seq int64)) error {
-		return listen(ctx, url, each)
+	st.SetListen(func(ctx context.Context, feed func(workspaceID string, seq int64), transcript func(runID string)) error {
+		return listen(ctx, url, feed, transcript)
 	})
 	return st, nil
 }
@@ -240,31 +240,36 @@ func moveBack(ctx context.Context, admin *pgx.Conn, name, aside, newest string, 
 		newest, name, name, cause)
 }
 
-// listen holds one connection that hears every server's "the feed moved",
-// and passes each on. It returns when the connection breaks or ctx ends;
-// the caller connects again.
-func listen(ctx context.Context, url string, each func(workspaceID string, seq int64)) error {
+// listen holds one connection that hears every server's "the feed moved"
+// and "a run's transcript moved", and passes each on. It returns when the
+// connection breaks or ctx ends; the caller connects again.
+func listen(ctx context.Context, url string, feed func(workspaceID string, seq int64), transcript func(runID string)) error {
 	conn, err := pgx.Connect(ctx, url)
 	if err != nil {
 		return err
 	}
 	defer closeConn(ctx, conn)
-	if _, err := conn.Exec(ctx, "LISTEN "+sqlstore.FeedChannel); err != nil {
-		return err
+	for _, channel := range []string{sqlstore.FeedChannel, sqlstore.TranscriptChannel} {
+		if _, err := conn.Exec(ctx, "LISTEN "+channel); err != nil {
+			return err
+		}
 	}
 	for {
 		note, err := conn.WaitForNotification(ctx)
 		if err != nil {
 			return err
 		}
-		if note.Payload == "poke" {
-			each("", -1) // no feed moved: wake everyone to look again
-			continue
-		}
-		// A payload that is not "<workspace>:<seq>" is not ours: skip it.
-		if workspaceID, seq, ok := strings.Cut(note.Payload, ":"); ok {
-			if n, err := strconv.ParseInt(seq, 10, 64); err == nil {
-				each(workspaceID, n)
+		switch {
+		case note.Channel == sqlstore.TranscriptChannel:
+			transcript(note.Payload)
+		case note.Payload == "poke":
+			feed("", -1) // no feed moved: wake everyone to look again
+		default:
+			// A payload that is not "<workspace>:<seq>" is not ours: skip it.
+			if workspaceID, seq, ok := strings.Cut(note.Payload, ":"); ok {
+				if n, err := strconv.ParseInt(seq, 10, 64); err == nil {
+					feed(workspaceID, n)
+				}
 			}
 		}
 	}

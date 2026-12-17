@@ -2,10 +2,11 @@
 // structs (internal/core, and engine.Result). DO NOT EDIT.
 //
 // Each row as the server writes it: a field with "?" may be left out, and
-// one that may be null says so. The app does not use these: its wire types
-// are the hand-written ones beside this file, and rows.check.ts holds each
-// of them to its twin here, so that a field added, renamed or retyped on
-// the server fails the type check until the web type follows.
+// one that may be null says so. The app uses few of these as they are (a
+// run's transcript items): most of its wire types are the hand-written ones
+// beside this file, and rows.check.ts holds each of them to its twin here,
+// so that a field added, renamed or retyped on the server fails the type
+// check until the web type follows.
 
 export interface APIToken {
   id: string;
@@ -678,8 +679,64 @@ export interface Run {
   steps?: unknown;
   steps_dropped?: number;
   summary?: string;
-  usage?: unknown;
+  model?: string;
+  usage?: RunUsage;
+  files?: RunFile[];
+  files_more?: number;
+  forced?: boolean;
+  stop_confirmed?: boolean;
   updated_seq: number;
+}
+
+export interface RunFile {
+  path: string;
+  added: number;
+  removed: number;
+}
+
+export interface RunItem {
+  ordinal: number;
+  rev: number;
+  kind: string;
+  parent?: number;
+  state: string;
+  tool?: string;
+  title?: string;
+  body?: string;
+  meta?: RunItemMeta;
+  started_at?: number;
+  ended_at?: number;
+}
+
+export interface RunItemMeta {
+  path?: string;
+  added?: number;
+  removed?: number;
+  exit?: number;
+  cut?: boolean;
+  ms?: number;
+  before?: number;
+  after?: number;
+}
+
+export interface RunTranscript {
+  run_id: string;
+  rev: number;
+  usage?: RunUsage;
+  stage?: string;
+  updated_at: number;
+}
+
+export interface RunUsage {
+  model?: string;
+  input_tokens?: number;
+  output_tokens?: number;
+  cache_read_tokens?: number;
+  cache_write_tokens?: number;
+  context_tokens?: number;
+  context_window?: number;
+  cost_usd?: number;
+  turns?: number;
 }
 
 export interface Runner {

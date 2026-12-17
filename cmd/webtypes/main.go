@@ -4,8 +4,9 @@
 //   - web/src/types/changes.gen.ts, the changes the engine accepts, from the
 //     Go structs each change reads its arguments into (changes.go);
 //   - web/src/types/rows.gen.ts, the rows the server sends as stored, from
-//     the row structs of package core (rows.go). The app does not use it:
-//     web/src/types/rows.check.ts holds the hand-written wire types to it;
+//     the row structs of package core (rows.go). The app uses few of them
+//     as they are (a run's transcript items): web/src/types/rows.check.ts
+//     holds the hand-written wire types to the rest;
 //   - web/src/i18n/en/push.gen.ts, what a notification outside the app says
 //     an inbox item is, from core.NoteHeadlines (push.go);
 //   - web/src/types/runs.gen.ts, every word the server can say of a run: its

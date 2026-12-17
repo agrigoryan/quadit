@@ -219,7 +219,7 @@ The dry run prints the report and writes nothing: a data folder that is not ther
 
 The import is refused, with nothing written, when:
 
-- the archive is not of schema version 38: one of an older version is to be restored into 0.12.1 and backed up again there, one of this version goes in with `quadit restore`. A damaged archive, or one that lacks a table, is refused too.
+- the archive is not of schema version 38: one of an older version is to be restored into 0.12.1 and backed up again there, one of this version goes in with `quadit restore`. A damaged archive, or one that lacks a table, is refused too. So is a copy of the database file itself (`quadit.sqlite`), which is not an archive: the refusal says how to make one of it.
 - the install already has data;
 - a sealed value of the backup would not come. The refusal names each; copy the old `secret.key` as in step 3, or run it again with `--without-secrets` to import without them. On an install with no secret yet it is refused before one is made.
 

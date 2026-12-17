@@ -56,11 +56,41 @@ export type Run = {
   steps?: unknown[];
   /** How many of its oldest steps are no longer kept. */
   steps_dropped?: number;
-  /** The program's last message. */
+  /** The program's last message, whatever the end. */
   summary?: string;
-  usage?: unknown;
+  /** The model the program ran, as its computer said at the end. */
+  model?: string;
+  /** What the run spent, as its computer said at the end. */
+  usage?: RunUsage;
+  /** The files the run changed (at most 200), and how many more did. */
+  files?: RunFile[];
+  files_more?: number;
+  /** A person asked it killed at once. */
+  forced?: boolean;
+  /** On a run that ended stopped, and no other: whether its computer reported that end itself (false: the server ended it). */
+  stop_confirmed?: boolean;
   updated_seq: number;
 };
+
+/** What a run spent (core.RunUsage); a count not told is absent. */
+export interface RunUsage {
+  model?: string;
+  input_tokens?: number;
+  output_tokens?: number;
+  cache_read_tokens?: number;
+  cache_write_tokens?: number;
+  context_tokens?: number;
+  context_window?: number;
+  cost_usd?: number;
+  turns?: number;
+}
+
+/** A file a run changed, with the lines added and removed (core.RunFile). */
+export interface RunFile {
+  path: string;
+  added: number;
+  removed: number;
+}
 
 export const isOpenRun = (run: Run) => run.state === "requested" || run.state === "claimed" || run.state === "running";
 

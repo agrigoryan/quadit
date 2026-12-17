@@ -1,11 +1,12 @@
 // Everything under a task's header: title, description, properties, the
-// sections, the timeline. In the panel it is one column. On the task's own
-// page, where there is the width for it, the properties stand at the side
-// and the description and timeline take the rest.
+// sections, the timeline (the conversation, with agents' runs and questions
+// in it). In the panel it is one column. On the task's own page, where
+// there is the width for it, the properties stand at the side with the
+// facts of the runs at work, and the description and timeline take the rest.
 
 import { useRef, useState } from "react";
 import { FileText, GitFork, Link2, ListTree, Paperclip } from "lucide-react";
-import { DecisionSection } from "@/decisions/decision-section";
+import { AskQuestion } from "@/decisions/ask-question";
 import { useCan } from "@/data/access";
 import { useHotkeys } from "@/hooks/hotkeys";
 import { cx } from "@/lib/cx";
@@ -22,6 +23,7 @@ import { useTakeRelationKeys } from "@/detail/relation-keys";
 import { type Adding, Relations } from "@/detail/relations";
 import { Subtasks } from "@/detail/subtasks";
 import { Timeline } from "@/detail/timeline";
+import { RunsAside } from "@/detail/transcript/run-aside";
 import { useFamilyKeys } from "@/detail/family-keys";
 import { Description, EditableTitle } from "@/detail/title-description";
 import { attachToTask, useUploads } from "@/detail/uploads";
@@ -100,7 +102,7 @@ export function TaskBody({ task, status, layout }: Props) {
   ].filter((a) => a.on && !readOnly);
 
   return (
-    <div ref={body} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+    <div ref={body} data-task-scroll className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
       <input
         ref={chooser}
         type="file"
@@ -131,11 +133,13 @@ export function TaskBody({ task, status, layout }: Props) {
 
         <div className={cx(page && "lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:border-l lg:border-line")}>
           <Properties task={task} side={page} />
+          {page && <RunsAside taskId={task.id} />}
         </div>
 
         <div className={cx(page && "lg:col-start-1 lg:px-4")}>
-          {adders.length > 0 && (
+          {!readOnly && (
             <div className="flex flex-wrap gap-1 border-t border-line px-2.5 py-1.5 md:px-4.5">
+              <AskQuestion task={task} />
               {adders.map((a) => (
                 <Button key={a.label} variant="ghost" size="sm" className="max-md:h-9 max-md:px-2.5" onClick={a.run}>
                   <a.icon className="size-3.5" aria-hidden />
@@ -144,10 +148,6 @@ export function TaskBody({ task, status, layout }: Props) {
               ))}
             </div>
           )}
-
-          <div className="empty:hidden">
-            <DecisionSection taskId={task.id} />
-          </div>
 
           {show.subtasks && (
             <Subtasks task={task} subtasks={subtasks} focusAdd={!!opened.subtasks && subtasks.length === 0} />

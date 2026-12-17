@@ -158,6 +158,10 @@ function lengthOfMinutes(total: number): string {
   return t("time.length.dh", { d: Math.floor(h / 24), h: h % 24 });
 }
 
+/** A length of time in milliseconds, to the second under a minute: "12s", "45m", "3h 05m"; "" for none or less (a clock that went back). */
+export const lengthOfMs = (ms: number) =>
+  !(ms > 0) ? "" : ms < MIN ? t("time.length.s", { s: Math.max(1, Math.round(ms / 1000)) }) : lengthOfMinutes(ms / MIN);
+
 /** A length of time in hours, as the server counts waits (3.4): "3h 24m", "2d 4h". */
 export const lengthOfHours = (h: number) => lengthOfMinutes(h * 60);
 

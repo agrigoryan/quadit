@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"reflect"
 	"testing"
 	"time"
 
@@ -62,10 +63,29 @@ func withRuns(t *testing.T, st store.Store, files blob.Store) (core.Workspace, c
 			t.Fatal(err)
 		}
 		rep.ID = id.New()
+		// Each writes two items of its transcript, a subagent's at the
+		// highest ordinals one may have (numbers a restore must not round),
+		// and all a head holds.
+		exit := 0
+		if _, err := e.WriteTranscript(ctx, ws.ID, rep, engine.TranscriptWrite{Items: []core.RunItem{
+			{Ordinal: 9_999_999, Kind: core.ItemSubagent, State: core.ItemOK, Tool: "Task", Title: "Look around", Body: "Found it.", StartedAt: now, EndedAt: now + 1},
+			{Ordinal: 10_000_000, Parent: 9_999_999, Kind: core.ItemTool, State: core.ItemFailed, Tool: "Bash", Title: "ls", Body: "a\nb",
+				Meta: &core.RunItemMeta{Path: "main.go", Added: 3, Removed: 1, Exit: &exit, Cut: true, MS: 1 << 40}},
+		}, Usage: &core.RunUsage{Model: "opus", InputTokens: 1<<53 - 1, OutputTokens: 10, CacheReadTokens: 11, CacheWriteTokens: 12,
+			ContextTokens: 13, ContextWindow: 14, CostUSD: 0.1 + 0.2, Turns: 3}, Stage: core.StageWorking}); err != nil {
+			t.Fatal(err)
+		}
 		return rep
 	}
 	do("task.create", M{"project": "SVA", "title": "Explosion effect", "assignee": "@artist"})
 	if err := e.EndRun(ctx, ws.ID, claim(), engine.RunEnd{State: core.RunDone, Final: "Exploded."}); err != nil {
+		t.Fatal(err)
+	}
+	// The second was stopped, and said so.
+	do("task.create", M{"project": "SVA", "title": "Rain", "assignee": "@artist"})
+	stopped := claim()
+	do("run.stop", M{"id": stopped.RunID})
+	if err := e.EndRun(ctx, ws.ID, stopped, engine.RunEnd{State: core.RunStopped}); err != nil {
 		t.Fatal(err)
 	}
 	do("task.create", M{"project": "SVA", "title": "Boss", "assignee": "@artist"})
@@ -74,16 +94,17 @@ func withRuns(t *testing.T, st store.Store, files blob.Store) (core.Workspace, c
 }
 
 // TestARestoreBringsBackNoRunUnderWay: a full restore holds no run open and
-// no run's token live; one task brought back after its runs were purged
-// keeps its reply as a comment, linked to no run. What waited on a run
-// interrupted is settled with it.
+// no run's token live, and brings back every run's transcript; one task
+// brought back after its runs were purged keeps its reply as a comment,
+// linked to no run, and the purge took the runs' transcripts with them.
+// What waited on a run interrupted is settled with it.
 func TestARestoreBringsBackNoRunUnderWay(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, src store.Store) {
 		ctx := context.Background()
 		files, _ := blob.NewDisk(t.TempDir())
 		ws, owner, e := withRuns(t, src, files)
 		// Work waits behind the run under way.
-		said, _ := json.Marshal(M{"task": "SVA-2", "body": "@artist and its colors"})
+		said, _ := json.Marshal(M{"task": "SVA-3", "body": "@artist and its colors"})
 		if _, err := e.Apply(ctx, ws.ID, engine.Actor{UserID: owner.ID}, engine.Change{ID: id.New(), Type: "comment.create", Args: said}); err != nil {
 			t.Fatal(err)
 		}
@@ -108,6 +129,8 @@ func TestARestoreBringsBackNoRunUnderWay(t *testing.T) {
 			if n, err := db.Count(ctx, "notifications", store.Null("run_id"), store.NotNull("asked_by")); err != nil || n != 0 {
 				t.Errorf("pending items after a full restore: %d (%v)", n, err)
 			}
+			transcripts(t, db, 6, 3)
+			sameTranscripts(t, src.In(ws.ID), db)
 		})
 
 		raw, _ := json.Marshal(M{"id": "SVA-1"})
@@ -117,6 +140,7 @@ func TestARestoreBringsBackNoRunUnderWay(t *testing.T) {
 		if _, _, err := e.PurgeTrash(ctx, -time.Hour); err != nil {
 			t.Fatal(err)
 		}
+		transcripts(t, src.In(ws.ID), 4, 2)
 		rid, err := backup.RestoreItem(ctx, e, files, bytes.NewReader(archive.Bytes()), backup.Item{Workspace: "games", Kind: "task", Ref: "SVA-1"})
 		if err != nil {
 			t.Fatal(err)
@@ -129,4 +153,62 @@ func TestARestoreBringsBackNoRunUnderWay(t *testing.T) {
 			t.Fatalf("the reply of a run purged, brought back: %d comments, run %q", len(cms), cms[0].RunID)
 		}
 	})
+}
+
+// transcripts checks how many transcript items and heads a workspace has.
+func transcripts(t *testing.T, db store.DB, items, heads int) {
+	t.Helper()
+	ctx := context.Background()
+	gotItems, err := db.Count(ctx, "run_items")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotHeads, err := db.Count(ctx, "run_transcripts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotItems != items || gotHeads != heads {
+		t.Errorf("transcripts: %d items and %d heads, want %d and %d", gotItems, gotHeads, items, heads)
+	}
+}
+
+// sameTranscripts checks that what a restore brought back of the runs'
+// transcripts is what was written: every item and head as it was, and
+// whether each run ended stopped said so.
+func sameTranscripts(t *testing.T, src, dst store.DB) {
+	t.Helper()
+	ctx := context.Background()
+	var items [2][]core.RunItem
+	var heads [2][]core.RunTranscript
+	var runs [2][]core.Run
+	for i, db := range []store.DB{src, dst} {
+		if err := db.List(ctx, &items[i], store.Q{Order: "run_id, ordinal"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.List(ctx, &heads[i], store.Q{Order: "run_id"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.List(ctx, &runs[i], store.Q{Where: []store.Cond{store.NotIn("state", core.OpenRunStates)}, Order: "id"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !reflect.DeepEqual(items[0], items[1]) {
+		t.Errorf("items restored:\n%+v\nwant\n%+v", items[1], items[0])
+	}
+	if !reflect.DeepEqual(heads[0], heads[1]) {
+		t.Errorf("heads restored:\n%+v\nwant\n%+v", heads[1], heads[0])
+	}
+	stopped := 0
+	for i, r := range runs[0] {
+		if r.State != core.RunStopped {
+			continue
+		}
+		stopped++
+		if got := runs[1][i]; got.ID != r.ID || !reflect.DeepEqual(got.StopConfirmed, r.StopConfirmed) {
+			t.Errorf("the run stopped, restored: %+v, want %+v", got.StopConfirmed, r.StopConfirmed)
+		}
+	}
+	if stopped == 0 {
+		t.Error("no run ended stopped to compare")
+	}
 }

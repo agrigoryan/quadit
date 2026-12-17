@@ -1,11 +1,42 @@
 // A stand-in for a computer that runs agents, for the specs: made and
 // registered as the app on it would, with Claude Code found and signed in,
-// it calls the routes a real one calls (folders, claim, accept, steps, end,
-// watch) with its own token. No program is ever started.
+// it calls the routes a real one calls (folders, claim, accept, steps,
+// items, end, watch) with its own token. No program is ever started.
 
 import { randomUUID } from "node:crypto";
 import { type APIRequestContext, expect } from "@playwright/test";
 import { currentRun, fromOwnPage, WORKSPACE } from "./run";
+
+/** One thing the program did, as the items route takes it (the phase 2 contract, section 1). */
+export interface ReportedItem {
+  ordinal: number;
+  kind: "text" | "tool" | "subagent" | "thinking" | "notice";
+  state: "running" | "ok" | "failed";
+  parent?: number;
+  tool?: string;
+  title?: string;
+  body?: string;
+  meta?: Record<string, unknown>;
+}
+
+/** What the run used, each field only when its program told it. */
+export interface ReportedUsage {
+  model?: string;
+  input_tokens?: number;
+  output_tokens?: number;
+  context_tokens?: number;
+  context_window?: number;
+  cost_usd?: number;
+}
+
+/** What the end of a run may carry beside its state. */
+export interface EndReport {
+  final?: string;
+  usage?: ReportedUsage;
+  model?: string;
+  files?: { path: string; added: number; removed: number }[];
+  files_more?: number;
+}
 
 const API = `/api/v1/w/${WORKSPACE.slug}`;
 
@@ -48,7 +79,10 @@ export async function standInComputer(request: APIRequestContext, name: string, 
       return {
         accept: () => report("accept", { program_session: randomUUID() }),
         steps: (...steps: { tool?: string; text?: string }[]) => report("steps", { steps }),
-        end: (state: string, final?: string) => report("end", { state, ...(final ? { final } : {}) }),
+        /** Sends items made or changed, with the usage and stage when given: an upsert, so it carries no id. */
+        items: (items: ReportedItem[], more: { usage?: ReportedUsage; stage?: string } = {}) =>
+          call("POST", `${runs}/items`, { claim_id, items, ...more }),
+        end: (state: string, more: EndReport = {}) => report("end", { state, ...more }),
         watch: () => call("GET", `${runs}/watch?claim_id=${claim_id}&wait=0`),
       };
     },

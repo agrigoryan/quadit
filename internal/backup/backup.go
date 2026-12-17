@@ -110,6 +110,13 @@ var ErrOldArchive = errors.New("the archive was made by an older Quadit, and thi
 // archive. The error says what is wrong with it.
 var ErrDamaged = errors.New("the archive is damaged")
 
+// ErrDatabaseFile is the refusal of a SQLite database file given where an
+// archive is read: a copy of quadit.sqlite, not what "quadit backup" writes.
+var ErrDatabaseFile = errors.New(`this is a database file, not a backup archive: put a copy of it in a folder as quadit.sqlite, with its files folder beside it, and run "quadit backup --data FOLDER" with the version of Quadit that last used it`)
+
+// sqliteMagic is how every SQLite database file begins.
+const sqliteMagic = "SQLite format 3\x00"
+
 // ErrOtherSecret is a full restore's refusal of an archive whose stored
 // secrets (sign-in codes, the vault, tokens of integrations, passwords of
 // mail and storage) were sealed with another install secret than the one
@@ -367,7 +374,11 @@ func (aw *archiveWriter) addManifest() error {
 // manifest, which comes last.
 func read(r io.Reader, each func(name string, body io.Reader) error) (Manifest, error) {
 	var m Manifest
-	gz, err := gzip.NewReader(r)
+	br := bufio.NewReader(r)
+	if head, _ := br.Peek(len(sqliteMagic)); string(head) == sqliteMagic {
+		return m, ErrDatabaseFile
+	}
+	gz, err := gzip.NewReader(br)
 	if err != nil {
 		return m, fmt.Errorf("%w: this is not a backup archive: %w", ErrDamaged, err)
 	}

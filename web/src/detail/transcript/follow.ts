@@ -1,0 +1,134 @@
+// Following the bottom of a task's timeline. While the reader is at the
+// bottom of the task's scroll, new activity (a message, a run's block or
+// state, the rows a working agent of this task adds) keeps it there; once
+// they have scrolled up it does not move under them, and says there is
+// something new instead, until they are back at the bottom. What the page
+// opened on is not activity, nor the reader's own message. Following holds
+// still while the reader holds the pointer down or a selection in the
+// timeline, and after they open a row, until they scroll back to the bottom.
+
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { onTranscriptGrew } from "@/data/run-items";
+import { scrollBehavior } from "@/lib/motion";
+import type { TranscriptItem, TranscriptShows } from "@/types/transcript";
+import { shownIn } from "@/detail/transcript/stretches";
+
+/** How near the end counts as at the bottom, in pixels: a line's worth of slack. */
+const SLACK = 48;
+
+const atBottom = (scroller: HTMLElement) => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= SLACK;
+
+/** The task's scroll that `inside` is in (detail/task-body.tsx marks it). */
+const scrollerOf = (inside: HTMLElement | null) => inside?.closest<HTMLElement>("[data-task-scroll]") ?? null;
+
+/** Whether the reader has words selected in `box`. */
+function selecting(box: HTMLElement): boolean {
+  const selection = document.getSelection();
+  return !!selection && !selection.isCollapsed && !!selection.anchorNode && box.contains(selection.anchorNode);
+}
+
+interface Follow {
+  /** Goes on an element of the timeline that is there from the first paint. */
+  attach: (element: HTMLElement | null) => void;
+  /** There is activity below the reader. */
+  behind: boolean;
+  toBottom: () => void;
+}
+
+/**
+ * Follows the bottom for a timeline. `ready`: what the page opened on has
+ * arrived, and what comes after is activity. `news` changes with each piece
+ * of activity the timeline itself holds (timeline-announce.ts counts it);
+ * `runs` are the task's runs, whose streams' rows count too, as `shows`
+ * shows them.
+ */
+export function useFollowBottom(ready: boolean, news: number, runs: readonly string[], shows: TranscriptShows): Follow {
+  const [box, setBox] = useState<HTMLElement | null>(null);
+  const [behind, setBehind] = useState(false);
+  const following = useRef(false);
+  const paused = useRef(false);
+  const holding = useRef(false);
+  const latest = useRef({ ready, runs, shows });
+  useLayoutEffect(() => {
+    latest.current = { ready, runs, shows };
+  });
+
+  /** Activity came, or the timeline grew: kept at the bottom when following, else said when it is news. */
+  const keep = useRef((_isNews: boolean) => {});
+
+  useEffect(() => {
+    const scroller = scrollerOf(box);
+    if (!box || !scroller) return;
+    keep.current = (isNews) => {
+      if (!latest.current.ready) return;
+      if (following.current && !paused.current && !holding.current && !selecting(box))
+        scroller.scrollTop = scroller.scrollHeight;
+      else if (isNews && !following.current) setBehind(true);
+    };
+    const look = () => {
+      if (!latest.current.ready) return;
+      const there = atBottom(scroller);
+      following.current = there;
+      if (there) {
+        paused.current = false;
+        setBehind(false);
+      }
+    };
+    const down = () => void (holding.current = true);
+    const up = () => void (holding.current = false);
+    // Opening a row moves what is under the reader's eye: it stays there until they go back to the bottom.
+    const opened = (e: Event) => {
+      if (e.target instanceof Element && e.target.closest("[aria-expanded]")) paused.current = true;
+    };
+    scroller.addEventListener("scroll", look, { passive: true });
+    box.addEventListener("pointerdown", down);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    box.addEventListener("click", opened);
+    let frame = 0;
+    const off = onTranscriptGrew((runId, items) => {
+      const { runs: mine, shows: now } = latest.current;
+      if (!mine.includes(runId)) return;
+      const isNews = items.some((item: TranscriptItem) => shownIn(item, now));
+      cancelAnimationFrame(frame);
+      // The rows are drawn by the next frame.
+      frame = requestAnimationFrame(() => keep.current(isNews));
+    });
+    // Whatever makes the timeline taller (a block's rows, a picture that loads) is followed, never said.
+    const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => keep.current(false));
+    resized?.observe(box);
+    return () => {
+      scroller.removeEventListener("scroll", look);
+      box.removeEventListener("pointerdown", down);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      box.removeEventListener("click", opened);
+      cancelAnimationFrame(frame);
+      resized?.disconnect();
+      off();
+      keep.current = () => {};
+    };
+  }, [box]);
+
+  // What the page opened on has arrived: following starts where the reader is.
+  useLayoutEffect(() => {
+    const scroller = scrollerOf(box);
+    if (ready && scroller) following.current = atBottom(scroller);
+  }, [ready, box]);
+
+  const seen = useRef(news);
+  useLayoutEffect(() => {
+    if (seen.current === news) return;
+    seen.current = news;
+    keep.current(true);
+  }, [news]);
+
+  const toBottom = () => {
+    const scroller = scrollerOf(box);
+    following.current = true;
+    paused.current = false;
+    setBehind(false);
+    scroller?.scrollTo({ top: scroller.scrollHeight, behavior: scrollBehavior() });
+  };
+  return { attach: setBox, behind, toBottom };
+}

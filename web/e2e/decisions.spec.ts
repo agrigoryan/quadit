@@ -14,7 +14,7 @@ test("an agent's question is answered in the app and the answer is recorded", as
   await quadit.agent("ask", key, "Which colour?", "option=Blue", "option=Green", `ask=@${OWNER.handle}`);
 
   await page.goto(`/e2e/task/${key}`);
-  const question = page.getByRole("region", { name: "Decisions" }).getByRole("article", { name: "Which colour?" });
+  const question = page.getByRole("region", { name: "Activity" }).getByRole("article", { name: "Which colour?" });
   await expect(question.getByText("Your answer is needed")).toBeVisible();
   await question.getByRole("article", { name: "Green" }).getByRole("button", { name: "This one", exact: true }).click();
   await expect(question.getByText("Your answer is needed")).toBeHidden();

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/agrigoryan/quadit/internal/core"
@@ -50,6 +51,10 @@ func TestARestoreBringsTheInstallSecretOrSaysItIsLost(t *testing.T) {
 			t.Fatalf("backup: exit %d", code)
 		}
 	})
+	// The archive holds everything the database does: its owner's alone.
+	if info, err := os.Stat(archive); err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
+		t.Fatalf("the archive: %v %v, want 0600", info, err)
+	}
 	restore := func(dst string, flags ...string) int {
 		var code int
 		stdoutOf(t, func() { code = Restore(append([]string{archive, "--data", dst}, flags...), "test") })

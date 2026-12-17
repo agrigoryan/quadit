@@ -188,6 +188,18 @@ func (m *fileMoves) undo(cause error) error {
 		errors.Join(append([]error{cause}, stuck...)...))
 }
 
+// createPrivate makes the database file, if there is none, for its owner
+// alone to read: it holds password hashes and what tokens are checked
+// against. SQLite gives its journal and WAL files the database's mode. A
+// file already there keeps the mode it has.
+func createPrivate(path string) error {
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return err
+	}
+	return f.Close()
+}
+
 // OpenAt is Open stopping at a schema version (0 = the newest), which
 // stands in for an older binary.
 func OpenAt(ctx context.Context, path string, upTo int) (*sqlstore.Store, error) {
@@ -200,6 +212,9 @@ func OpenAt(ctx context.Context, path string, upTo int) (*sqlstore.Store, error)
 	params.Add("_pragma", "foreign_keys(1)")
 	params.Add("_pragma", "busy_timeout(10000)")
 	params.Set("_txlock", "immediate")
+	if err := createPrivate(path); err != nil {
+		return nil, fmt.Errorf("sqlite: open %s: %w", path, err)
+	}
 	db, err := sql.Open("sqlite", fileURI(path, params.Encode()))
 	if err != nil {
 		return nil, fmt.Errorf("sqlite: %w", err)
@@ -261,6 +276,9 @@ func copyBeforeUpgrade(ctx context.Context, st *sqlstore.Store, path string, cur
 	err = os.Remove(tmp)
 	if err == nil {
 		err = st.Exec(ctx, "VACUUM INTO '"+strings.ReplaceAll(tmp, "'", "''")+"'")
+	}
+	if err == nil {
+		err = os.Chmod(tmp, 0o600) // a whole database, for its owner alone as a new one is
 	}
 	if err == nil {
 		err = syncFile(tmp)

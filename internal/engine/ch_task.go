@@ -314,7 +314,7 @@ func taskDelete(c *cx, a idArgs) error {
 		return err
 	}
 	for _, run := range open {
-		if err := c.stopRun(run); err != nil {
+		if err := c.stopRun(run, false); err != nil {
 			return err
 		}
 	}

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// D on the open task (decisions/decision-section.tsx): the focus goes to the
+// D on the open task (decisions/answer-key.ts): the focus goes to the
 // options of the open question asked of me, and a short note says so when
 // there is none. A question with pictures opens side by side instead (seen
 // in the browser, e2e/keyboard.spec.ts).
@@ -10,7 +10,9 @@ import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { clearStore, loadBootstrap } from "@/data/store";
 import { useToasts } from "@/lib/toast";
 import type { Decision, Member, Task, User, Workspace } from "@/types/core";
-import { DecisionSection } from "@/decisions/decision-section";
+import { useAnswerKey } from "@/decisions/answer-key";
+import { useTaskDecisions } from "@/decisions/data";
+import { DecisionBlock } from "@/decisions/decision-block";
 import { WithQuery } from "@/test/query";
 import { TooltipProvider } from "@/ui/tooltip";
 
@@ -46,11 +48,18 @@ function seed(decisions: Decision[]) {
   });
 }
 
+/** The task's questions as its timeline draws them, the one D answers marked. */
+function Questions() {
+  const decisions = useTaskDecisions("t1");
+  const answers = useAnswerKey("t1", decisions);
+  return decisions.map((d) => <DecisionBlock key={d.id} decision={d} answerKey={d.id === answers} />);
+}
+
 function show() {
   render(
     <MemoryRouter>
       <TooltipProvider>
-        <DecisionSection taskId="t1" />
+        <Questions />
       </TooltipProvider>
     </MemoryRouter>,
     { wrapper: WithQuery },

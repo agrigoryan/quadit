@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -35,19 +36,69 @@ type Report struct {
 	ClaimID  string
 	RunnerID string
 	Stands   func(store.Tx) error
+	// StandsRead is Stands without its locks, for a write beside the
+	// workspace's feed, which takes none of the workspace's (WriteTranscript).
+	StandsRead func(store.DB) error
 }
 
 // RunEnd is how a computer says a run ended: done; stopped (only once a
 // person asked); or failed, with a reason (one of the failed reasons). The
-// program's last message (Final, cut to finalMost) is the run's summary,
-// and for a run done its reply on the task. SessionState "lost" says the
-// program could not find its session; ResetsAt goes with usage_limit.
+// program's last message (Final, cut to finalMost), whatever the end, is
+// the run's summary, and for a run done its reply on the task.
+// SessionState "lost" says the program could not find its session;
+// ResetsAt goes with usage_limit. The model the program used, its usage at
+// the end and the files that changed in the folder while it ran (the first
+// runFilesMost, FilesMore counting the rest) are kept on the run.
 type RunEnd struct {
-	State        string `json:"state"`
-	Reason       string `json:"reason"`
-	Final        string `json:"final"`
-	SessionState string `json:"session_state"`
-	ResetsAt     int64  `json:"resets_at"`
+	State        string         `json:"state"`
+	Reason       string         `json:"reason"`
+	Final        string         `json:"final"`
+	SessionState string         `json:"session_state"`
+	ResetsAt     int64          `json:"resets_at"`
+	Model        string         `json:"model"`
+	Usage        *core.RunUsage `json:"usage"`
+	Files        RunFiles       `json:"files"`
+	FilesMore    int            `json:"files_more"`
+}
+
+// runFilesMost is how many of the files that changed in its folder a run
+// keeps; runFilePathMost, how many characters of each one's path.
+const (
+	runFilesMost    = 200
+	runFilePathMost = 1000
+)
+
+// RunFiles is an end's files, decoded one at a time and refused at the
+// first past runFilesMost: the computer counts the rest in files_more.
+type RunFiles []core.RunFile
+
+// UnmarshalJSON decodes the list, stopping at the first one too many.
+func (files *RunFiles) UnmarshalJSON(raw []byte) error {
+	list, err := decodeAtMost[core.RunFile](raw, runFilesMost, "files", "at most %d files: count the rest in files_more")
+	*files = list
+	return err
+}
+
+// filesMoreMost is the most files_more may count, as its column holds.
+const filesMoreMost = math.MaxInt32
+
+// checkFiles refuses files that are wrong in themselves: more than
+// runFilesMost of them, the rest to be counted in FilesMore; each path is
+// blanked of tokens and cut.
+func (end *RunEnd) checkFiles() error {
+	if end.FilesMore < 0 || end.FilesMore > filesMoreMost {
+		return invalid("files_more", "files_more counts the files left out: 0 to %d", filesMoreMost)
+	}
+	if len(end.Files) > runFilesMost {
+		return invalid("files", "at most %d files: count the rest in files_more", runFilesMost)
+	}
+	for i, f := range end.Files {
+		if f.Path == "" || !counts(int64(f.Added), int64(f.Removed)) {
+			return withIndex(i, invalid("files", "a file is {path, added, removed}: a path, and lines added and removed, 0 to 2^53"))
+		}
+		end.Files[i].Path = cutRunes(auth.BlankTokens(f.Path), runFilePathMost)
+	}
+	return nil
 }
 
 // failedReasons are the reasons a computer may give for a run that failed.
@@ -178,6 +229,13 @@ func (e *Engine) EndRun(ctx context.Context, workspaceID string, rep Report, end
 	if end.ResetsAt != 0 && end.Reason != core.RunUsageLimit {
 		return invalid("resets_at", "resets_at goes with the reason usage_limit")
 	}
+	if err := end.checkFiles(); err != nil {
+		return err
+	}
+	end.Model = cutRunes(auth.BlankTokens(end.Model), itemTitleMost)
+	if err := checkUsage(end.Usage); err != nil {
+		return err
+	}
 	// A token the program printed is not kept, nor posted: blanked before
 	// the cut, so that none across it keeps most of its characters.
 	end.Final = auth.BlankTokens(end.Final)
@@ -203,7 +261,8 @@ func (e *Engine) EndRun(ctx context.Context, workspaceID string, rep Report, end
 		case end.State == core.RunStopped && run.StopRequestedAt == 0:
 			return invalid("state", "a run is stopped only when a person asked it to stop; one that ended otherwise failed, with its reason")
 		}
-		ended, err := c.end(&run, from, ending{state: end.State, reason: end.Reason, summary: summaryOf(end.Final), resetsAt: end.ResetsAt})
+		ended, err := c.end(&run, from, ending{state: end.State, reason: end.Reason, summary: summaryOf(end.Final), resetsAt: end.ResetsAt,
+			model: end.Model, usage: end.Usage, files: []core.RunFile(end.Files), filesMore: end.FilesMore, confirmed: true})
 		if err != nil || !ended {
 			if err == nil && run.State == core.RunClaimed && end.State == core.RunDone {
 				return invalid("state", "a run is done only once its program took the prompt (accept)")
@@ -244,17 +303,22 @@ func (c *cx) held(rep Report) (core.Run, error) {
 			return core.Run{}, err
 		}
 	}
+	return heldIn(c.ctx, c.tx, rep, c.at)
+}
+
+// heldIn is held, read through db at now, without the computer's check.
+func heldIn(ctx context.Context, db store.DB, rep Report, now int64) (core.Run, error) {
 	var run core.Run
 	if !id.Valid(rep.RunID) {
 		return run, notFound("run", rep.RunID)
 	}
-	there, err := store.Find(c.ctx, c.tx, &run, store.Eq("id", rep.RunID))
+	there, err := store.Find(ctx, db, &run, store.Eq("id", rep.RunID))
 	switch {
 	case err != nil:
 		return run, err
 	case !there:
 		return run, notFound("run", rep.RunID)
-	case run.ClaimID != rep.ClaimID || run.RunnerID != rep.RunnerID || !ClaimHolds(run, c.at):
+	case run.ClaimID != rep.ClaimID || run.RunnerID != rep.RunnerID || !ClaimHolds(run, now):
 		return run, claimLost()
 	}
 	return run, nil

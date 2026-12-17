@@ -1,11 +1,14 @@
-// Builds a task's timeline: its raw events become short lines, its comments
-// become cards, all in time order. Changes one actor makes within a minute
-// share a line. Things taken away (a comment deleted, a file or link
+// Builds a task's timeline, the conversation on it: its raw events become
+// short lines, its comments messages, its agents' runs blocks and its
+// questions cards, each at the place it was asked, all in the feed's order.
+// A run's reply sits in its run's block. Changes one actor makes within a
+// minute share a line. Things taken away (a comment deleted, a file or link
 // removed) are quiet lines, so the record has no holes.
 
 import { t } from "@/lib/i18n";
 import type { Dict } from "@/data/store";
 import type { Attachment, Comment, Decision, FeedEvent, Relation, TaskLink } from "@/types/core";
+import type { Run } from "@/types/runs";
 import { type Known, knownRows, type StoredRows } from "@/detail/timeline-known";
 import {
   askedPhrase,
@@ -35,15 +38,50 @@ export interface LineItem {
   quiet?: boolean;
 }
 
-interface CommentItem {
-  kind: "comment";
-  id: string;
-  at: number;
+interface Thread {
   comment: Comment;
   replies: Comment[];
 }
 
-export type TimelineItem = LineItem | CommentItem;
+interface CommentItem extends Thread {
+  kind: "comment";
+  id: string;
+  at: number;
+}
+
+export interface RunBlockItem {
+  kind: "run";
+  id: string;
+  at: number;
+  run: Run;
+  /** The agent's reply, which the run posted when it ended, with its thread. */
+  reply?: Thread;
+  /** The run began a new session of its agent's program: the one before it in the conversation had another. */
+  newSession: boolean;
+}
+
+interface QuestionItem {
+  kind: "question";
+  id: string;
+  at: number;
+  decision: Decision;
+}
+
+export type TimelineItem = LineItem | CommentItem | RunBlockItem | QuestionItem;
+
+/** What a task's timeline is made from. */
+export interface TimelineSources {
+  /** The task's history, oldest first. */
+  events: FeedEvent[];
+  /** The live comments, drawn as messages. */
+  comments: Dict<Comment>;
+  /** Every row, to name what is gone. */
+  stored: StoredRows;
+  /** The task's runs. */
+  runs: Run[];
+  /** The task's live questions. */
+  decisions: Decision[];
+}
 
 const MERGE_WINDOW = 60_000;
 
@@ -53,12 +91,21 @@ interface Base {
   actorId: string;
 }
 
+/** A thing drawn on its own, which no line joins across: a message, a run's block, a question's card. */
+type Card =
+  | { kind: "comment"; at: number; seq: number; thread: Thread }
+  /** `tie` orders runs at one place (one comment asked two agents): by when each was made, then by id. */
+  | { kind: "run"; at: number; seq: number; tie: string; item: RunBlockItem }
+  | { kind: "question"; at: number; seq: number; decision: Decision };
+
 /** A step on the way to an item: field changes and files are merged before they are put into words. */
 type Atom =
   | (Base & { kind: "changes"; changes: Changes; data: FeedEvent["data"] })
   | (Base & { kind: "line"; phrases: string[]; note?: string; joins: boolean; quiet?: boolean })
   | (Base & { kind: "files"; place: FilePlace; names: string[] })
-  | { kind: "comment"; at: number; seq: number; comment: Comment; replies: Comment[] };
+  | Card;
+
+const isCard = (atom: Atom): atom is Card => atom.kind === "comment" || atom.kind === "run" || atom.kind === "question";
 
 const row = <T>(ev: FeedEvent) => ev.data.row as T | undefined;
 
@@ -87,7 +134,13 @@ function cameWithTheQuestion(ev: FeedEvent, place: FilePlace, known: Known): boo
   return !!asked && asked.by === ev.actor_id && ev.at >= asked.at && ev.at - asked.at < WITH_THE_QUESTION_MS;
 }
 
-function atomsOf(ev: FeedEvent, taskId: string, known: Known, withDecision: Set<string>): Atom[] {
+function atomsOf(
+  ev: FeedEvent,
+  taskId: string,
+  known: Known,
+  withDecision: Set<string>,
+  questions: Map<string, Decision>,
+): Atom[] {
   const base: Base = { at: ev.at, seq: ev.seq, actorId: ev.actor_id };
   const line = (phrase: string | null, opts: { note?: string; joins?: boolean; quiet?: boolean } = {}): Atom[] =>
     phrase
@@ -129,6 +182,9 @@ function atomsOf(ev: FeedEvent, taskId: string, known: Known, withDecision: Set<
         ? line(relatedPhrase(ev.data), { joins: true, quiet: ev.data.removed === true })
         : [];
     case "decision.opened": {
+      // A question still there is its card, at this place: the card says who asked, and shows its files.
+      const live = questions.get(ev.entity_id);
+      if (live) return [{ kind: "question", at: ev.at, seq: ev.seq, decision: live }];
       const d = row<Decision>(ev);
       // Files sent with the question come inside its event.
       return d ? [...line(askedPhrase(d)), ...files(ev.data.attachments ?? [])] : [];
@@ -189,7 +245,7 @@ function mergeChanges(into: Changes, more: Changes): Changes {
 }
 
 /** The task's own comments as threads: each top-level comment with its replies, oldest first. `comments` holds live ones only. */
-function threads(taskId: string, comments: Dict<Comment>): { comment: Comment; replies: Comment[] }[] {
+function threads(taskId: string, comments: Dict<Comment>): Thread[] {
   const mine = Object.values(comments)
     .filter((c) => c.task_id === taskId && c.subject_type === "task")
     .sort((a, b) => a.created_at - b.created_at || (a.id < b.id ? -1 : 1));
@@ -209,12 +265,11 @@ function fold(atoms: Atom[]): Atom[] {
   const out: Atom[] = [];
   for (const atom of atoms) {
     const prev = out[out.length - 1];
-    const near =
-      prev &&
-      prev.kind !== "comment" &&
-      atom.kind !== "comment" &&
-      prev.actorId === atom.actorId &&
-      atom.at - prev.at < MERGE_WINDOW;
+    if (!prev || isCard(prev) || isCard(atom)) {
+      out.push(atom);
+      continue;
+    }
+    const near = prev.actorId === atom.actorId && atom.at - prev.at < MERGE_WINDOW;
     if (near && atom.kind === "changes" && prev.kind === "changes") {
       out[out.length - 1] = {
         ...prev,
@@ -236,35 +291,117 @@ function fold(atoms: Atom[]): Atom[] {
   return out;
 }
 
-/** `comments`: the live comments, drawn as cards; `stored`: every row, to name what is gone. */
-export function buildTimeline(
-  taskId: string,
-  events: FeedEvent[],
-  comments: Dict<Comment>,
-  stored: StoredRows,
-): TimelineItem[] {
+/** A place in the feed and its time: an event's, or a comment's that the history read does not reach. */
+interface Point {
+  at: number;
+  seq: number;
+}
+
+/**
+ * Where something without a place of its own goes: just after the last
+ * known place at or before `at` (feed places are in the order of time).
+ * `points` are the history's events and the comments it does not reach.
+ */
+function seqAt(points: Point[], at: number): number {
+  let seq = 0;
+  for (const point of points) if (point.at <= at && point.seq > seq) seq = point.seq;
+  return seq;
+}
+
+/**
+ * The task's runs as blocks. A run sits just after what asked it: the
+ * comment, the assignment or the answer whose feed position is its cause,
+ * whether or not the history read reaches it (a comment past the first
+ * events read keeps its place too). One with no cause (it goes on from
+ * another) sits where it was made. A new session is told only between runs
+ * whose programs took the prompt: a run not yet accepted has no session.
+ */
+function runCards(events: FeedEvent[], points: Point[], runs: Run[], replies: Map<string, Thread>): Card[] {
+  const made = new Map<string, number>();
+  for (const ev of events) if (ev.type === "run.created") made.set(ev.entity_id, ev.seq);
+  const lastGeneration = new Map<string, number>();
+  return [...runs]
+    .sort((a, b) => a.requested_at - b.requested_at || a.id.localeCompare(b.id))
+    .map((run): Card => {
+      const accepted = !!run.accepted_at;
+      const before = accepted ? lastGeneration.get(run.conversation_id) : undefined;
+      if (accepted) lastGeneration.set(run.conversation_id, run.generation);
+      const seq = run.cause_seq ?? made.get(run.id) ?? seqAt(points, run.requested_at);
+      const tie = `${String(made.get(run.id) ?? Number.MAX_SAFE_INTEGER).padStart(16, "0")}:${run.id}`;
+      const item: RunBlockItem = {
+        kind: "run",
+        id: `run-${run.id}`,
+        at: run.requested_at,
+        run,
+        reply: replies.get(run.id),
+        newSession: before !== undefined && before !== run.generation,
+      };
+      // Half a place on: after its cause, before whatever came next.
+      return { kind: "run", at: run.requested_at, seq: seq + 0.5, tie, item };
+    });
+}
+
+export function buildTimeline(taskId: string, sources: TimelineSources): TimelineItem[] {
+  const { events, comments, stored, runs, decisions } = sources;
   const withDecision = new Set(events.filter((ev) => ev.type.startsWith("decision.")).map((ev) => ev.change_id));
   const known = knownRows(events, stored);
+  const questions = new Map(decisions.map((d) => [d.id, d]));
   const commentSeq: Dict<number> = {};
   const atoms: Atom[] = [];
+  const asked = new Set<string>();
   for (const ev of events) {
     if (ev.type === "comment.created") commentSeq[ev.entity_id] = ev.seq;
-    atoms.push(...atomsOf(ev, taskId, known, withDecision));
+    if (ev.type === "decision.opened") asked.add(ev.entity_id);
+    atoms.push(...atomsOf(ev, taskId, known, withDecision, questions));
   }
-  // A comment just written has no place in the feed yet: it goes last, where it will stay.
+  const points: Point[] = events.map(({ at, seq }) => ({ at, seq }));
+  for (const comment of Object.values(comments)) {
+    const seq = (comment as Comment & { created_seq?: number }).created_seq;
+    if (comment?.task_id === taskId && seq !== undefined && !(comment.id in commentSeq))
+      points.push({ at: comment.created_at, seq });
+  }
+  // A question asked outside the history read still has its card, where it was asked.
+  for (const decision of decisions)
+    if (!asked.has(decision.id))
+      atoms.push({
+        kind: "question",
+        at: decision.created_at,
+        seq: seqAt(points, decision.created_at) + 0.5,
+        decision,
+      });
+
+  // A run's reply goes in its run's block; a reply whose run is not known stands as a message.
+  const runIds = new Set(runs.map((run) => run.id));
+  const replies = new Map<string, Thread>();
   for (const thread of threads(taskId, comments)) {
+    const runId = thread.comment.run_id;
+    if (runId && runIds.has(runId) && !replies.has(runId)) {
+      replies.set(runId, thread);
+      continue;
+    }
+    // A comment just written has no place in the feed yet: it goes last, where it will stay.
     const stored = (thread.comment as Comment & { created_seq?: number }).created_seq;
     const seq = commentSeq[thread.comment.id] ?? stored ?? Number.MAX_SAFE_INTEGER;
-    atoms.push({ kind: "comment", at: thread.comment.created_at, seq, ...thread });
+    atoms.push({ kind: "comment", at: thread.comment.created_at, seq, thread });
   }
-  atoms.sort((a, b) => a.seq - b.seq || a.at - b.at);
+  atoms.push(...runCards(events, points, runs, replies));
+  const tieOf = (atom: Atom) => (atom.kind === "run" ? atom.tie : "");
+  atoms.sort((a, b) => a.seq - b.seq || a.at - b.at || tieOf(a).localeCompare(tieOf(b)));
 
   const items: TimelineItem[] = [];
   /** Ids of the lines that later phrases may join. */
   const joinable = new Set<string>();
   for (const atom of fold(atoms)) {
     if (atom.kind === "comment") {
-      items.push({ kind: "comment", id: atom.comment.id, at: atom.at, comment: atom.comment, replies: atom.replies });
+      items.push({ kind: "comment", id: atom.thread.comment.id, at: atom.at, ...atom.thread });
+      continue;
+    }
+    if (atom.kind === "run") {
+      items.push(atom.item);
+      continue;
+    }
+    if (atom.kind === "question") {
+      items.push({ kind: "question", id: `question-${atom.decision.id}`, at: atom.at, decision: atom.decision });
       continue;
     }
     const phrases =

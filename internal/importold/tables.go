@@ -50,7 +50,7 @@ var notCarried = []string{
 
 // newSinceOld are the tables this version has that Quadit 0.12.1 did not:
 // an old archive has no rows of them.
-var newSinceOld = []string{"runners", "accounts", "runner_folders", "conversations", "runs"}
+var newSinceOld = []string{"runners", "accounts", "runner_folders", "conversations", "runs", "run_items", "run_transcripts"}
 
 // oldSealedSettings are the fields Quadit 0.12.1 sealed with the install's
 // secret in each setting that held one, by setting and path ("" for a

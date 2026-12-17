@@ -121,6 +121,7 @@ export const common = {
   "time.minutes": "{n}m",
   "time.hours": "{n}h",
   "time.days": "{n}d",
+  "time.length.s": "{s}s",
   "time.length.m": "{m}m",
   "time.length.hm": "{h}h {m}m",
   "time.length.dh": "{d}d {h}h",

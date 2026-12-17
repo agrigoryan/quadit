@@ -190,10 +190,13 @@ func (r *run) sendAccept(ctx context.Context) (bool, error) {
 	case err != nil:
 		return false, err // sent again later, and with the end
 	}
-	_ = r.saveRecord(func(rec *runRecord) { rec.AcceptSent = true }) // not written: recovery sends it again, under its id
+	// Known here first, then written down: the lease's watchdog counts a
+	// run the server took the accept of as running from this moment, and
+	// nothing reads the record as sent before this run knows it.
 	r.mu.Lock()
 	r.acceptSent = true
 	r.mu.Unlock()
+	_ = r.saveRecord(func(rec *runRecord) { rec.AcceptSent = true }) // not written: recovery sends it again, under its id
 	return true, nil
 }
 

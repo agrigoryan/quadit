@@ -535,14 +535,29 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 	// asked for; the first ends with a reply, the next runs on, the rest
 	// wait in the queue.
 	laptop := s.readyComputer(t, owner, "3f9c0a7d5e21b864", "SVA", "OPS")
+	// Each writes a transcript as it goes.
+	transcript := func(name string, c *claimAnswer, items ...M) {
+		t.Helper()
+		rw.ids[name] = c.Claim.Run.ID
+		rw.n.name(c.Claim.Run.ID, name)
+		s.call(t, nil, laptop, "POST", w+"/runner/runs/"+c.Claim.Run.ID+"/items", M{"claim_id": c.Claim.Run.ClaimID, "items": items,
+			"usage": M{"model": "opus", "input_tokens": 1200, "output_tokens": 300, "context_tokens": 4000, "context_window": 200000}, "stage": "working"}, 200, nil)
+	}
 	if c := s.claimRun(t, laptop, 0); c != nil {
 		runs := w + "/runner/runs/" + c.Claim.Run.ID
 		s.call(t, nil, laptop, "POST", runs+"/accept", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "program_session": id.New()}, 200, nil)
 		s.call(t, nil, laptop, "POST", runs+"/steps", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "steps": []M{{"text": "sketched phase one"}}}, 200, nil)
-		s.call(t, nil, laptop, "POST", runs+"/end", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "state": "done", "final": "Two phases drawn."}, 200, nil)
+		transcript("run done", c, M{"ordinal": 1, "kind": "text", "state": "ok", "body": "Sketching the **two** phases."},
+			M{"ordinal": 2, "kind": "tool", "state": "ok", "tool": "Bash", "title": "ls art/", "body": "boss.png", "meta": M{"exit": 0, "ms": 40}},
+			M{"ordinal": 3, "kind": "subagent", "state": "ok", "tool": "Task", "title": "Check the palette", "body": "It fits."},
+			M{"ordinal": 4, "kind": "tool", "parent": 3, "state": "failed", "tool": "Read", "title": "palette.txt", "meta": M{"path": "art/palette.txt"}})
+		s.call(t, nil, laptop, "POST", runs+"/end", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "state": "done", "final": "Two phases drawn.",
+			"model": "opus", "usage": M{"model": "opus", "input_tokens": 1500, "output_tokens": 400, "turns": 3}, "files": []M{{"path": "art/boss.png", "added": 0, "removed": 0}}}, 200, nil)
 	}
 	if c := s.claimRun(t, laptop, 0); c != nil {
 		s.call(t, nil, laptop, "POST", w+"/runner/runs/"+c.Claim.Run.ID+"/accept", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "program_session": id.New()}, 200, nil)
+		transcript("run running", c, M{"ordinal": 1, "kind": "thinking", "state": "ok", "meta": M{"ms": 900}},
+			M{"ordinal": 2, "kind": "tool", "state": "running", "tool": "Bash", "title": "go test ./..."})
 	}
 	change(nil, rw.artist, "task.take", M{"id": "SVA-1", "minutes": 24 * 60})
 	change(owner, "", "watch.set", M{"subject": "OPS-1"})
@@ -718,6 +733,10 @@ func (rw *richWorkspace) reads() []read {
 	add(inWS("/tasks/{ref}", "/tasks/"+id("task SVA-1"), "/tasks/"+id("task OPS-1"), "/tasks/SVA-1?since=150", "/tasks/OPS-1?since=0&compact=1", "/tasks/SVA-1?since=0&format=text",
 		"/tasks/SVA-1?max_chars=10", "/tasks/SVA-1?full=1&format=text", "/tasks/NOPE-1", "/tasks/SVA-999", "/tasks/nonsense")...)
 	add(inWS("/tasks/{ref}/run-outlook", "/tasks/SVA-1/run-outlook?agent=@artist", "/tasks/OPS-1/run-outlook?agent=@ops", "/tasks/SVA-1/run-outlook?agent=@nobody")...)
+	// A run's transcript, whole and in pages; its live stream ends with the run.
+	add(inWS("/runs/{id}/items", "/runs/"+id("run done")+"/items", "/runs/"+id("run done")+"/items?after=2", "/runs/"+id("run done")+"/items?limit=1",
+		"/runs/"+id("run running")+"/items", "/runs/"+id("task SVA-1")+"/items", "/runs/nonsense/items")...)
+	add(inWS("/runs/{id}/items/stream", "/runs/"+id("run done")+"/items/stream", "/runs/"+id("run done")+"/items/stream?after=4", "/runs/"+id("task SVA-1")+"/items/stream")...)
 	add(inWS("/tasks/{ref}/context", "/tasks/SVA-1/context", "/tasks/SVA-1/context?format=text", "/tasks/SVA-2/context", "/tasks/SVA-2/context?format=text",
 		"/tasks/OPS-2/context", "/tasks/OPS-2/context?format=text", "/tasks/SVA-3/context", "/tasks/SVA-5/context", "/tasks/SVA-6/context", "/tasks/SVA-6/context?format=text",
 		"/tasks/OPS-5/context", "/tasks/SVA-999/context")...)

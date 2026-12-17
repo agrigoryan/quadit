@@ -25,6 +25,15 @@ type limiter struct {
 	// factor scales every limit; applyLimits sets it from the admin area's
 	// limits.api_per_minute.
 	factor float64
+	clock  func() time.Time // the minutes counted go by it; nil is the wall clock
+}
+
+// now is the time by the limiter's clock.
+func (l *limiter) now() time.Time {
+	if l.clock != nil {
+		return l.clock()
+	}
+	return time.Now()
 }
 
 // newLimiter makes a limiter that applies the limits as written.
@@ -35,9 +44,11 @@ func newLimiter() *limiter {
 // shareCounts adds what was counted here to the database's counters and takes
 // the totals back.
 func (l *limiter) shareCounts(ctx context.Context, st store.Store) {
+	// What is sent stays in hits until the totals that hold it are in
+	// shared: a request counted meanwhile sees it either way, never
+	// neither.
 	l.mu.Lock()
-	window, mine := l.window, l.hits
-	l.hits = map[string]int{}
+	window, mine := l.window, maps.Clone(l.hits)
 	l.mu.Unlock()
 	ends := (window + 1) * 60 // the end of the minute counted, as rate_counters keeps it
 	totals := map[string]int{}
@@ -50,7 +61,7 @@ func (l *limiter) shareCounts(ctx context.Context, st store.Store) {
 		totals[key] = int(total)
 	}
 	if len(mine) > 0 {
-		_ = clearEndedWindows(ctx, st, time.Now().Unix()) // best effort: old counters are deleted again in two seconds
+		_ = clearEndedWindows(ctx, st, l.now().Unix()) // best effort: old counters are deleted again in two seconds
 	}
 	// And what the other servers counted this minute, for every caller: a
 	// caller this server has not seen lately may be busy on another.
@@ -65,6 +76,11 @@ func (l *limiter) shareCounts(ctx context.Context, st store.Store) {
 	}
 	l.mu.Lock()
 	if l.window == window {
+		for key, n := range mine {
+			if l.hits[key] -= n; l.hits[key] <= 0 {
+				delete(l.hits, key)
+			}
+		}
 		maps.Copy(l.shared, totals)
 	}
 	l.mu.Unlock()
@@ -82,7 +98,7 @@ func clearEndedWindows(ctx context.Context, st store.Store, now int64) error {
 // check counts one request and refuses it when the caller is over
 // perMinute (scaled by factor), saying how long to wait.
 func (l *limiter) check(key string, perMinute int) error {
-	now := time.Now().Unix()
+	now := l.now().Unix()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if w := now / 60; w != l.window {
