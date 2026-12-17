@@ -334,7 +334,7 @@ func (s *serving) removeIfFree(ctx context.Context, w worktreeRecord) (kept, wor
 	if err != nil {
 		return KeptNotCommitted, "git did not remove it: " + gitWords(err)
 	}
-	if keep {
+	if keep != "" {
 		return "", "; " + untilPushedWords(w)
 	}
 	if branchKept != "" {
@@ -374,7 +374,7 @@ func waitRepoLock(ctx context.Context, dir, repo string, within time.Duration) (
 // branch deleted (with discard, whatever it holds; else only when git
 // calls it merged, and kept otherwise: its name is given). The removal is
 // written down for the server (removed.json), then its records go.
-func removeWorktree(ctx context.Context, env []string, hooks, dir string, w worktreeRecord, discard, keepBranch bool) (branchKept string, err error) {
+func removeWorktree(ctx context.Context, env []string, hooks, dir string, w worktreeRecord, discard bool, keepHead string) (branchKept string, err error) {
 	g := gitCall{dir: w.Repo, env: env, hooks: hooks}
 	_, statErr := os.Lstat(w.Path)
 	if statErr != nil && !isGone(statErr) {
@@ -398,12 +398,14 @@ func removeWorktree(ctx context.Context, env []string, hooks, dir string, w work
 			return "", err
 		}
 	}
-	if keepBranch && !discard && branchThere(ctx, g, w.Branch) {
+	if keepHead != "" && !discard {
 		// Kept until origin holds it (branchUntilPushed): the sweep
-		// deletes it then.
+		// deletes it then, if it still stands at that commit. Written down
+		// whatever git says of the branch now (a stop may cut that short),
+		// before the worktree's record goes: the sweep finds it gone later.
 		branchKept = w.Branch
 		if err := changeBranchesKept(ctx, dir, func(have []keptBranch) []keptBranch {
-			k := keptBranch{Machine: w.Machine, Repo: w.Repo, Branch: w.Branch, Base: w.Base}
+			k := keptBranch{Machine: w.Machine, Repo: w.Repo, Branch: w.Branch, Base: w.Base, Head: keepHead}
 			if !slices.Contains(have, k) {
 				have = append(have, k)
 			}
@@ -487,6 +489,9 @@ type keptBranch struct {
 	Repo    string `json:"repo"`
 	Branch  string `json:"branch"`
 	Base    string `json:"base"`
+	// Head is the commit it was kept at: it is deleted only while it
+	// still stands there.
+	Head string `json:"head"`
 }
 
 func branchesKeptFile(dir string) string {
@@ -502,16 +507,19 @@ func (s *serving) branchesKept() []keptBranch {
 	return slices.DeleteFunc(readList[keptBranch](branchesKeptFile(s.cfg.Dir)), func(k keptBranch) bool { return k.Machine != s.machine })
 }
 
-// branchUntilPushed is whether a worktree's branch is kept when the
-// worktree goes: merged into the local base alone, ahead of origin's,
-// and its commit on no branch of origin when asked now. A reset of the
-// local base would leave its commits with no name (W10).
-func branchUntilPushed(ctx context.Context, g gitCall, l worktreeLook) bool {
+// branchUntilPushed is the commit of a worktree's branch when it is kept
+// as the worktree goes ("" when it is not): merged into the local base
+// alone, ahead of origin's, and its commit on no branch of origin when
+// asked now. A reset of the local base would leave its commits with no
+// name (W10).
+func branchUntilPushed(ctx context.Context, g gitCall, l worktreeLook) string {
 	if !l.tree.Merged || l.base.ahead == 0 || l.tree.Head == "" {
-		return false
+		return ""
 	}
-	ok, _ := pushedNow(ctx, g, l.tree.Head)
-	return !ok
+	if ok, _ := pushedNow(ctx, g, l.tree.Head); ok {
+		return ""
+	}
+	return l.tree.Head
 }
 
 // untilPushedWords say why a branch stays with its worktree gone.
@@ -532,6 +540,7 @@ func (s *serving) dropBranchesKept(ctx context.Context) {
 	for _, w := range worktreeRecords(s.cfg.Dir) {
 		inUse[[2]string{w.Repo, w.Branch}] = true
 	}
+	s.fetchKeptBases(ctx, kept)
 	var done []keptBranch
 	for _, k := range kept {
 		if ctx.Err() != nil {
@@ -545,13 +554,18 @@ func (s *serving) dropBranchesKept(ctx context.Context) {
 			continue
 		case !known:
 			continue
-		}
-		if ok, _ := pushedNow(ctx, g, head); !ok {
+		case k.Head != "" && head != k.Head:
+			// Moved since it was kept: what it holds now is someone's.
+			done = append(done, k)
+			s.say("", "the branch %s moved since its worktree went: it stays, and is no longer Quadit's to delete", k.Branch)
 			continue
 		}
-		// Origin holds its commit: nothing of it is lost with it. git
-		// deletes no branch a worktree is on.
-		if _, err := g.run(ctx, "branch", "-D", k.Branch); err != nil {
+		if ok, _ := pushedNow(ctx, g, head); !ok || onWorktree(ctx, g, k.Branch) {
+			continue
+		}
+		// Origin holds its commit: nothing of it is lost with it. Deleted
+		// only if it still stands at that commit.
+		if _, err := g.run(ctx, "update-ref", "-d", "refs/heads/"+k.Branch, head); err != nil {
 			continue
 		}
 		done = append(done, k)
@@ -565,6 +579,29 @@ func (s *serving) dropBranchesKept(ctx context.Context) {
 	}); err != nil {
 		s.say("", "the branches kept until pushed could not be written down: %v", err)
 	}
+}
+
+// fetchKeptBases fetches the base of each branch kept until pushed when
+// it is due, so a push made from elsewhere is seen (the worktrees' own
+// bases are fetched by the sweep's look).
+func (s *serving) fetchKeptBases(ctx context.Context, kept []keptBranch) {
+	for _, k := range kept {
+		g := gitCall{dir: k.Repo, env: s.env, hooks: s.hooks}
+		if ctx.Err() != nil || !validBase(k.Base) || !s.fetchDue(k.Repo, k.Base) || !hasOrigin(ctx, g) {
+			continue
+		}
+		s.fetched(k.Repo, k.Base)
+		if err := fetchBase(ctx, g, k.Base); err != nil && ctx.Err() == nil {
+			s.say("", "%s of the repository %s could not be fetched for the branches kept until it is pushed: %s", k.Base, homeLabel(s.home, k.Repo), gitWords(err))
+		}
+	}
+}
+
+// onWorktree is whether a worktree of the repository is on the branch (or
+// whether that cannot be told): update-ref would delete it all the same.
+func onWorktree(ctx context.Context, g gitCall, branch string) bool {
+	wts, err := listWorktrees(ctx, g)
+	return err != nil || slices.ContainsFunc(wts, func(w gitWorktree) bool { return w.branch == branch })
 }
 
 // keptHead is the commit of a branch kept until pushed, "" when it is

@@ -173,7 +173,10 @@ func RemoveWorktree(ctx context.Context, dir, machine, task string, discard bool
 	} else {
 		say(discardWords(w, l, before))
 	}
-	keep := !discard && branchUntilPushed(ctx, gitCall{dir: w.Repo, env: env}, l)
+	keep := ""
+	if !discard {
+		keep = branchUntilPushed(ctx, gitCall{dir: w.Repo, env: env}, l)
+	}
 	branchKept, err := removeWorktree(ctx, env, hooks, dir, w, discard, keep)
 	if err != nil {
 		return fmt.Errorf("git did not remove the worktree of %s: %s", w.Key, gitWords(err))
@@ -181,7 +184,7 @@ func RemoveWorktree(ctx context.Context, dir, machine, task string, discard bool
 	if before.ignored > 0 && !discard {
 		say(fmt.Sprintf("with the worktree of %s went %s", w.Key, ignoredWords(before.ignored, before.ignoredBytes)))
 	}
-	if keep {
+	if keep != "" {
 		say(fmt.Sprintf("removed the worktree of %s; %s", w.Key, untilPushedWords(w)))
 		return nil
 	}
