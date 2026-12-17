@@ -345,12 +345,15 @@ describe("Agents on this computer", () => {
   });
 
   it("On only once the server shows the computer online; until then Connecting…", async () => {
-    show(here("serving"), { online: false });
+    const { server } = show(here("serving"), { online: false });
     const it = await card();
     expect(await it.findByText("Connecting…")).toBeTruthy();
     expect(it.getByText("Started here; waiting for the server to show this computer online.")).toBeTruthy();
     expect(it.queryByText("On")).toBeNull();
     expect(it.getByRole("button", { name: "Turn off" })).toBeTruthy();
+    // Asked again every few seconds meanwhile: On once the server shows it online.
+    server.get("/api/v1/w/acme/runners", { runners: [{ ...studio, online: true, owner_id: "u1" }] });
+    expect(await it.findByText("On", undefined, { timeout: 5_000 })).toBeTruthy();
   });
 
   it("paused: says so, and Resume", async () => {

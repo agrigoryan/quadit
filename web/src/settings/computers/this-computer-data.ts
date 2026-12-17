@@ -92,6 +92,22 @@ export function useProbeOnOpen() {
   }, [slug, workspace]);
 }
 
+/** How often the server's list is read while the app's runner serves and the server does not show it online yet. */
+const CONNECTING_EVERY_MS = 3_000;
+
+/** While `connecting`, reads the server's list of computers again every few seconds, to show On once it is online. */
+export function useOnlineSoon(connecting: boolean) {
+  const slug = useSlug();
+  useEffect(() => {
+    if (!connecting) return;
+    const timer = setInterval(
+      () => void queryClient.invalidateQueries({ queryKey: computersKey(slug) }),
+      CONNECTING_EVERY_MS,
+    );
+    return () => clearInterval(timer);
+  }, [slug, connecting]);
+}
+
 /** The id of the computer this app runs agents as, in this workspace; undefined for none. */
 export function useThisComputerId(): string | undefined {
   const status = useThisComputer().data?.status;

@@ -14,6 +14,7 @@ import {
   inDesktopApp,
   useChangingThisComputer,
   useComputerActions,
+  useOnlineSoon,
   usePauseThisComputer,
   useProbeOnOpen,
   useSetUpThisComputer,
@@ -163,6 +164,7 @@ function HereCard({
       ? "connecting"
       : status.state;
   const on = state === "serving" || state === "paused" || state === "starting" || state === "connecting";
+  useOnlineSoon(state === "connecting");
   // Who may do what, by the server's row for this computer: its owner all of it; an admin who is not its owner
   // also pauses and resumes it; anyone also turns the agents here off and on, and looks at the log. Not known
   // yet (the list not loaded, or the computer gone from it), only what is this computer's own.
