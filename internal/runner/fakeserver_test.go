@@ -102,6 +102,7 @@ type fakeServer struct {
 	sweeps   []WorktreesReport
 	closed   map[string]bool
 	branches map[string]string
+	bases    map[string]string // the base each task's worktree was made from, as its accept told it
 	siblings []Sibling
 }
 
@@ -128,7 +129,7 @@ type fakeRun struct {
 }
 
 func newFakeServer() *fakeServer {
-	return &fakeServer{changed: make(chan struct{}), runs: map[string]*fakeRun{}, refuse: map[string]bool{}, refuseHard: map[string]int{}, failAs: map[string]int{}, applied: map[string]string{}, closed: map[string]bool{}, branches: map[string]string{}, awayFor: map[string]bool{}, goneFor: map[string]bool{}, loseAnswer: map[string]bool{},
+	return &fakeServer{changed: make(chan struct{}), runs: map[string]*fakeRun{}, refuse: map[string]bool{}, refuseHard: map[string]int{}, failAs: map[string]int{}, applied: map[string]string{}, closed: map[string]bool{}, branches: map[string]string{}, bases: map[string]string{}, awayFor: map[string]bool{}, goneFor: map[string]bool{}, loseAnswer: map[string]bool{},
 		computer: Computer{ID: "computer-1", Name: "Test Mac", Parallel: 2}, now: time.Now}
 }
 
@@ -369,6 +370,10 @@ func (f *fakeServer) Claim(ctx context.Context, wait time.Duration) (*Claim, err
 			}
 			if r.claim.Place.Mode == ModeWorktree {
 				r.claim.Place.Branch, r.claim.Place.Siblings = f.branches[r.claim.Task.Key], f.siblings
+				// As the real server: the base of a worktree it knows is the one that worktree was made from.
+				if base := f.bases[r.claim.Task.Key]; base != "" {
+					r.claim.Place.Base = base
+				}
 			}
 			f.changeLocked()
 			c := r.claim
@@ -506,7 +511,7 @@ func (f *fakeServer) Accept(_ context.Context, run, claim string, a Accepted) er
 	}
 	r.accepts++
 	if a.Place != nil && a.Place.Branch != "" {
-		f.branches[r.claim.Task.Key] = a.Place.Branch
+		f.branches[r.claim.Task.Key], f.bases[r.claim.Task.Key] = a.Place.Branch, a.Place.Base
 	}
 	f.applyLocked(a.ID, "accept", run, claim, a)
 	r.accepted, r.state = &a, "running"
