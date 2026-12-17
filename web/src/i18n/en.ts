@@ -12,11 +12,13 @@ import { pages } from "@/i18n/en/pages";
 import { push } from "@/i18n/en/push.gen";
 import { settings } from "@/i18n/en/settings";
 import { tasks } from "@/i18n/en/tasks";
+import { transcript } from "@/i18n/en/transcript";
 
 export const en = {
   ...common,
   ...tasks,
   ...detail,
+  ...transcript,
   ...decisions,
   ...pages,
   ...settings,

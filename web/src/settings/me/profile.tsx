@@ -14,6 +14,7 @@ import { FormAlert, FormField, FormFoot, NativeSelect, useFieldErrors, useSubmit
 import { Card, Page, Section } from "@/ui/page-layout";
 import { Button } from "@/ui/button";
 import { Input } from "@/ui/input";
+import { setTranscriptShows, transcriptShows, useTranscriptShows } from "@/detail/transcript/shows";
 
 const browserZone = () => {
   try {
@@ -223,6 +224,21 @@ function ThemeSection() {
   );
 }
 
+/** How much of agents' work a task's timeline shows; the timeline's own menu changes the same. */
+function TranscriptSection() {
+  const shows = useTranscriptShows();
+  return (
+    <Section title={t("transcript.shows")} lead={t("transcript.showsLead")}>
+      <Segmented
+        label={t("transcript.shows")}
+        value={shows}
+        onChange={setTranscriptShows}
+        options={transcriptShows.map((value) => ({ value, label: t(`transcript.shows.${value}`) }))}
+      />
+    </Section>
+  );
+}
+
 /** Me → Profile: how the person appears to everyone, and how the app looks to them. */
 export function ProfilePage() {
   const base = useSettingsBase();
@@ -235,6 +251,7 @@ export function ProfilePage() {
             <ProfileForm account={a} />
             <EmailSection account={a} />
             <ThemeSection />
+            <TranscriptSection />
           </>
         )}
       </LoadGate>
