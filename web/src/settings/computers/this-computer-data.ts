@@ -10,7 +10,7 @@ import { api, workspacePath } from "@/data/api";
 import { inWorkspace, queryClient } from "@/data/query";
 import { useSlug, useWorkspaceId } from "@/data/selectors";
 import { t } from "@/lib/i18n";
-import type { ComputerAnswer, ComputerFailure, ComputerRequest, ComputerStatus } from "@/types/desktop";
+import type { ComputerAnswer, ComputerFailure, ComputerRequest, ComputerStatus, FolderMode } from "@/types/desktop";
 import type { Runner } from "@/types/runners";
 
 const thisComputerKey = (slug: string) => [...inWorkspace(slug), "this-computer"] as const;
@@ -18,6 +18,13 @@ const computersKey = (slug: string) => [...inWorkspace(slug), "runners"] as cons
 
 /** How often the app is asked again: its runner's state and runs change on their own. */
 const THIS_COMPUTER_EVERY_MS = 5_000;
+
+/**
+ * A base branch as the app takes one (desktop/src/shared/bridge.ts,
+ * COMPUTER_FIELDS.base): letters, digits and . _ / -, none of git's
+ * forbidden runs. The server holds it to all of git's rules besides.
+ */
+export const BASE_BRANCH = /^(?!.*(?:\.\.|\/\/|\/\.|\.lock(?:\/|$)|[/.]$))[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/;
 
 /** Whether this page runs inside a desktop app that runs agents on its computer. */
 export const inDesktopApp = () => typeof window !== "undefined" && !!window.quaditDesktop?.computer;
@@ -158,8 +165,16 @@ export function useComputerActions() {
     pending: asking.isPending,
     /** Looks at the agent programs now (slow: up to tens of seconds), on the login shell's PATH found anew. */
     probe: () => send({ kind: "status", probe: true, again: true }),
-    pickFolder: (project: string) => send({ kind: "pickFolder", project }),
+    /** Ties a folder chosen in the app's dialog to `project` (its key), in `mode` and from `base` when given. */
+    pickFolder: (project: string, place: { mode?: FolderMode; base?: string } = {}) =>
+      send({ kind: "pickFolder", project, ...place }),
     removeFolder: (project_id: string) => send({ kind: "removeFolder", project_id }),
+    /** Ties the project's folder here again in `mode`: its sessions start afresh. */
+    setMode: (project_id: string, mode: FolderMode, base?: string) =>
+      send(base ? { kind: "setMode", project_id, mode, base } : { kind: "setMode", project_id, mode }),
+    /** Removes the worktree of `task` (its key) here; with `discard`, also what it holds that exists nowhere else. */
+    removeWorktree: (task: string, discard = false) =>
+      send(discard ? { kind: "removeWorktree", task, discard } : { kind: "removeWorktree", task }),
     turnOn: () => send({ kind: "turnOn" }),
     turnOff: () => send({ kind: "turnOff" }),
     forget: (local: boolean) => send({ kind: "forget", local }),

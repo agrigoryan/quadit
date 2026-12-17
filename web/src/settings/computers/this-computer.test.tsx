@@ -6,7 +6,7 @@
 
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { queryClient } from "@/data/query";
 import { clearStore, loadBootstrap } from "@/data/store";
 import { ComputersPage } from "@/settings/computers/computers";
@@ -14,6 +14,7 @@ import { fakeServer } from "@/test/fake-server";
 import { WithQuery } from "@/test/query";
 import type { Member, Project, User, Workspace } from "@/types/core";
 import type { ComputerAnswer, ComputerRequest, ComputerStatus, ComputerView } from "@/types/desktop";
+import type { ComputerFolder, ComputerWorktree } from "@/types/runners";
 import { TooltipProvider } from "@/ui/tooltip";
 
 const TOKEN = "qd_4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9c";
@@ -69,8 +70,11 @@ function show(
     computers = true,
     readOnly = false,
     kept = false,
+    folders = [],
     answer,
   }: {
+    /** The computer's folders as the server has them (GET /runners). */
+    folders?: ComputerFolder[];
     paused?: boolean;
     online?: boolean;
     owner?: string;
@@ -115,7 +119,7 @@ function show(
     });
   const server = fakeServer();
   server.get("/api/v1/w/acme/runners", {
-    runners: computers ? [{ ...studio, paused, online, owner_id: owner }] : [],
+    runners: computers ? [{ ...studio, paused, online, owner_id: owner, folders }] : [],
   });
   render(
     <MemoryRouter>
@@ -136,6 +140,15 @@ const card = async () => {
   await waitFor(() => expect(box.children.length).toBeGreaterThan(1));
   return within(box);
 };
+
+beforeAll(() => {
+  // jsdom has no layout: nothing is ever resized (the folder dialog's choices are a radio group).
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+});
 
 describe("Agents on this computer", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -287,9 +300,12 @@ describe("Agents on this computer", () => {
     ).toBeTruthy();
     expect(it.getByText("~/game")).toBeTruthy();
     expect(it.getByText("SVA-12 · @coder · working")).toBeTruthy();
-    // The project with no folder yet.
+    // The project with no folder yet: how agents work in it asked first, then the app's folder dialog.
     fireEvent.click(it.getByRole("button", { name: "Choose folder for WEB" }));
+    const dialog = await screen.findByRole("dialog", { name: "A folder for WEB" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Choose folder…" }));
     await waitFor(() => expect(asked.at(-1)).toEqual({ kind: "pickFolder", workspace: "w", project: "WEB" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     fireEvent.click(it.getByRole("button", { name: "Pause" }));
     await waitFor(() => expect(server.requests).toContain("PATCH /api/v1/w/acme/runners/r1"));
     fireEvent.click(it.getByRole("button", { name: "Turn off" }));
@@ -473,10 +489,162 @@ describe("Agents on this computer", () => {
     show(here("serving"), { answer: (r) => (r.kind === "pickFolder" ? failure : undefined) });
     const it = await card();
     fireEvent.click(await it.findByRole("button", { name: "Choose folder for WEB" }));
-    expect(await it.findByText("That folder cannot be used: the folder must not be your home folder")).toBeTruthy();
+    const dialog = await screen.findByRole("dialog", { name: "A folder for WEB" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Choose folder…" }));
+    expect(
+      await within(dialog).findByText("That folder cannot be used: the folder must not be your home folder"),
+    ).toBeTruthy();
     failure = { ok: false, failure: "failed" };
+    fireEvent.click(within(dialog).getByRole("button", { name: "Choose folder…" }));
+    expect(await within(dialog).findByText("That did not work. The log on this computer says more.")).toBeTruthy();
+  });
+
+  it("chooses a folder in the mode and from the base asked; in place, no base; a base git would not take, refused here", async () => {
+    const { asked } = show(here("serving"));
+    const it = await card();
+    fireEvent.click(await it.findByRole("button", { name: "Choose folder for WEB" }));
+    let dialog = await screen.findByRole("dialog", { name: "A folder for WEB" });
+    expect(within(dialog).getByText("Agents work on WEB's tasks in the folder you choose next.")).toBeTruthy();
+    expect(
+      within(dialog).getByText(
+        "In a git repository, each task gets its own worktree; anywhere else, agents work in the folder itself.",
+      ),
+    ).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("radio", { name: "Each task in its own worktree" }));
+    expect(
+      within(dialog).getByText(
+        "Each task gets its own worktree and branch, side by side; the folder you work in is never touched.",
+      ),
+    ).toBeTruthy();
+    expect(
+      within(dialog).getByText("Each task's worktree is made from it. Leave it empty for origin's default branch."),
+    ).toBeTruthy();
+    fireEvent.change(within(dialog).getByLabelText("Base branch"), { target: { value: "-x" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Choose folder…" }));
+    expect(await within(dialog).findByText("Not a branch name git takes.")).toBeTruthy();
+    fireEvent.change(within(dialog).getByLabelText("Base branch"), { target: { value: "release/2.0" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Choose folder…" }));
+    await waitFor(() =>
+      expect(asked.at(-1)).toEqual({
+        kind: "pickFolder",
+        workspace: "w",
+        project: "WEB",
+        mode: "worktree",
+        base: "release/2.0",
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     fireEvent.click(it.getByRole("button", { name: "Choose folder for WEB" }));
-    expect(await it.findByText("That did not work. The log on this computer says more.")).toBeTruthy();
+    dialog = await screen.findByRole("dialog", { name: "A folder for WEB" });
+    fireEvent.click(within(dialog).getByRole("radio", { name: "In the folder itself" }));
+    expect(within(dialog).getByText("Agents work in the folder itself, one run at a time.")).toBeTruthy();
+    expect(within(dialog).queryByLabelText("Base branch")).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Choose folder…" }));
+    await waitFor(() =>
+      expect(asked.at(-1)).toEqual({ kind: "pickFolder", workspace: "w", project: "WEB", mode: "in_place" }),
+    );
+  });
+
+  const worktreeFolder = (trees: Partial<ComputerWorktree>[] = []): ComputerFolder => ({
+    project_id: "p1",
+    project_key: "SVA",
+    label: "~/game",
+    mode: "worktree",
+    base: "main",
+    worktrees: trees.map((over, i) => ({
+      id: `w${i}`,
+      runner_id: "r1",
+      project_id: "p1",
+      task_id: `t${i}`,
+      task_key: "SVA-12",
+      path: "~/.quadit/worktrees/SVA/SVA-12",
+      branch: "quadit/SVA-12-boss-fight",
+      base: "main",
+      ahead: 1,
+      behind: 0,
+      dirty: 0,
+      pushed: false,
+      merged: false,
+      told_at: Date.now(),
+      created_at: 1,
+      updated_seq: 1,
+      ...over,
+    })),
+  });
+
+  it("says how agents work in each folder, and changes its mode after saying sessions start afresh", async () => {
+    const { asked } = show(here("serving"), { folders: [worktreeFolder()] });
+    const it = await card();
+    expect(await it.findByText(/Each task in its own worktree, made from main/)).toBeTruthy();
+    fireEvent.click(it.getByRole("button", { name: "Change how agents work in SVA's folder" }));
+    const dialog = await screen.findByRole("dialog", { name: "In the folder itself?" });
+    expect(
+      within(dialog).getByText(
+        "SVA's folder is tied again: In the folder itself. A session does not resume across modes, so each task's next run starts a new session.",
+      ),
+    ).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Change mode" }));
+    await waitFor(() =>
+      expect(asked.at(-1)).toEqual({ kind: "setMode", workspace: "w", project_id: "p1", mode: "in_place" }),
+    );
+  });
+
+  it("removes a worktree; one that holds work found nowhere else, only after saying what is lost", async () => {
+    const holds = "the worktree of SVA-12 is 2 files not committed.";
+    let discarded = false;
+    const { asked } = show(here("serving"), {
+      folders: [worktreeFolder([{}])],
+      answer: (r) => {
+        if (r.kind !== "removeWorktree") return undefined;
+        if (r.discard) discarded = true;
+        return r.discard ? undefined : { ok: false, failure: "worktree_holds", words: holds };
+      },
+    });
+    const it = await card();
+    const trees = await it.findByRole("list", { name: "Worktrees of SVA" });
+    expect(within(trees).getByText("quadit/SVA-12-boss-fight from main")).toBeTruthy();
+    fireEvent.click(within(trees).getByRole("button", { name: "Remove the worktree of SVA-12" }));
+    const dialog = await screen.findByRole("dialog", { name: "Remove the worktree of SVA-12 all the same?" });
+    expect(
+      within(dialog).getByText(`It holds work found nowhere else, and removing it loses it: ${holds}`),
+    ).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove all the same" }));
+    await waitFor(() => expect(discarded).toBe(true));
+    expect(asked.filter((r) => r.kind === "removeWorktree")).toEqual([
+      { kind: "removeWorktree", workspace: "w", task: "SVA-12" },
+      { kind: "removeWorktree", workspace: "w", task: "SVA-12", discard: true },
+    ]);
+  });
+
+  it("says so in the dialog when even the removal all the same keeps it", async () => {
+    show(here("serving"), {
+      folders: [worktreeFolder([{}])],
+      answer: (r) =>
+        r.kind === "removeWorktree" ? { ok: false, failure: "worktree_holds", words: "1 file" } : undefined,
+    });
+    const it = await card();
+    fireEvent.click(await it.findByRole("button", { name: "Remove the worktree of SVA-12" }));
+    const dialog = await screen.findByRole("dialog", { name: "Remove the worktree of SVA-12 all the same?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove all the same" }));
+    expect(await within(dialog).findByText("The worktree holds work found nowhere else: 1 file")).toBeTruthy();
+  });
+
+  it("says why a worktree was not removed, in the command's own words", async () => {
+    show(here("serving"), {
+      folders: [worktreeFolder([{}])],
+      answer: (r) =>
+        r.kind === "removeWorktree"
+          ? { ok: false, failure: "worktree", words: "a run works in the worktree of SVA-12 now: nothing was removed" }
+          : undefined,
+    });
+    const it = await card();
+    fireEvent.click(await it.findByRole("button", { name: "Remove the worktree of SVA-12" }));
+    expect(
+      await it.findByText(
+        "The worktree was not removed: a run works in the worktree of SVA-12 now: nothing was removed",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("drops an answer older than the one it shows: a slow probe begun before a change", async () => {

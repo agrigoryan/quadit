@@ -148,6 +148,9 @@ export type ComputerStatus =
   | { for: "workspace"; workspace: string; name: string }
   | { for: "server"; name: string };
 
+/** How a folder of this computer works: each task in a worktree of its own, or in the folder itself. */
+export type FolderMode = "worktree" | "in_place";
+
 /**
  * What a server's page asks of the app about this computer, for its
  * workspace (`workspace`, its id: the setup is matched by it). The app does what needs the computer;
@@ -175,8 +178,22 @@ export type ComputerRequest =
       name: string;
       token: string;
     }
-  | { kind: "pickFolder"; workspace: string; project: string }
+  /**
+   * Ties a folder chosen in the app's folder dialog to the project
+   * `project` (its key): with `mode`, worktree or in place (absent: the
+   * quadit command decides by the folder), and with `base`, the branch each
+   * task's worktree is made from (absent: origin's default branch).
+   */
+  | { kind: "pickFolder"; workspace: string; project: string; mode?: FolderMode; base?: string }
   | { kind: "removeFolder"; workspace: string; project_id: string }
+  /** Ties the folder the project (its id) has here again, in `mode` (and from `base`): its sessions do not resume across modes. */
+  | { kind: "setMode"; workspace: string; project_id: string; mode: FolderMode; base?: string }
+  /**
+   * Removes the worktree of the task `task` (its key) here; refused when it
+   * holds work found nowhere else (worktree_holds, with what would be lost),
+   * unless `discard`.
+   */
+  | { kind: "removeWorktree"; workspace: string; task: string; discard?: boolean }
   | { kind: "turnOn"; workspace: string }
   | { kind: "turnOff"; workspace: string }
   /** Removes this computer from its server and from here; with `local`, from here only (the server cannot be reached). */
@@ -197,6 +214,10 @@ export type ComputerRequest =
  *   - folder: the quadit command refused the chosen folder, and `words`
  *     say why in its own sentence (its tokens blanked);
  *   - old_removed: the setup it had was removed, and the new one failed;
+ *   - worktree: the quadit command did not remove a task's worktree, and
+ *     `words` say why in its own sentence;
+ *   - worktree_holds: it did not, because the worktree holds work found
+ *     nowhere else, and `words` say what removing it all the same loses;
  *   - failed: anything else; the runner's log says more (Show log).
  */
 export type ComputerFailure =
@@ -208,6 +229,8 @@ export type ComputerFailure =
   | "not_this_setup"
   | "folder"
   | "old_removed"
+  | "worktree"
+  | "worktree_holds"
   | "failed";
 
 /**

@@ -8,6 +8,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { clearStore, loadBootstrap } from "@/data/store";
 import type { Member, User, Workspace } from "@/types/core";
+import type { Computer, ComputerWorktree } from "@/types/runners";
 import { ComputersPage } from "@/settings/computers/computers";
 import { fakeServer, refuse } from "@/test/fake-server";
 import { WithQuery } from "@/test/query";
@@ -26,7 +27,7 @@ const laptop = {
   accounts: [],
 };
 
-function show(me: Partial<Member>) {
+function show(me: Partial<Member>, computer: typeof laptop | Computer = laptop) {
   clearStore();
   loadBootstrap("acme", {
     seq: 1,
@@ -35,7 +36,7 @@ function show(me: Partial<Member>) {
     workspace: { id: "w", slug: "acme", name: "Acme" } as Workspace,
   });
   const server = fakeServer();
-  server.get("/api/v1/w/acme/runners", { runners: [laptop] });
+  server.get("/api/v1/w/acme/runners", { runners: [computer] });
   render(
     <MemoryRouter>
       <TooltipProvider>
@@ -62,6 +63,74 @@ describe("ComputersPage", () => {
     server.patch("/api/v1/w/acme/runners/r1", refuse(403, "this credential is read-only"));
     fireEvent.click(await screen.findByRole("button", { name: "Pause" }));
     expect(await screen.findByText("this credential is read-only")).toBeTruthy();
+  });
+
+  it("shows each folder's mode and base, and under a worktree folder its worktrees in words", async () => {
+    const now = Date.now();
+    const tree = (over: Partial<ComputerWorktree>): ComputerWorktree => ({
+      id: "w1",
+      runner_id: "r1",
+      project_id: "p1",
+      task_id: "t1",
+      task_key: "SVA-12",
+      path: "~/.quadit/worktrees/SVA/SVA-12",
+      branch: "quadit/SVA-12-boss-fight",
+      base: "main",
+      ahead: 3,
+      behind: 0,
+      dirty: 2,
+      pushed: false,
+      merged: false,
+      bytes: 3 * 1024 * 1024,
+      told_at: now - 60_000,
+      created_at: 1,
+      updated_seq: 1,
+      ...over,
+    });
+    show(
+      {},
+      {
+        ...laptop,
+        folders: [
+          {
+            project_id: "p1",
+            project_key: "SVA",
+            label: "~/game",
+            mode: "worktree",
+            worktrees: [
+              tree({}),
+              tree({
+                id: "w2",
+                task_id: "t2",
+                task_key: "SVA-9",
+                branch: "quadit/SVA-9-menu",
+                base: "release",
+                ahead: 0,
+                dirty: 0,
+                merged: true,
+                kept: "in_use",
+                bytes: 512,
+                told_at: now - 2 * 3_600_000,
+              }),
+            ],
+          },
+          { project_id: "p2", project_key: "OPS", label: "~/ops", mode: "in_place" },
+          { project_id: "p3", project_key: "WEB", label: "~/web", mode: "worktree", base: "develop" },
+        ],
+      },
+    );
+    expect(await screen.findByText("Each task in its own worktree, made from origin's default branch")).toBeTruthy();
+    expect(screen.getByText("In the folder itself")).toBeTruthy();
+    expect(screen.getByText("Each task in its own worktree, made from develop")).toBeTruthy();
+    const trees = screen.getByRole("list", { name: "Worktrees of SVA" });
+    expect(within(trees).getByRole("link", { name: "SVA-12" })).toBeTruthy();
+    // Each worktree says the base it was made from, which may not be the folder's.
+    expect(within(trees).getByText("quadit/SVA-12-boss-fight from main")).toBeTruthy();
+    expect(within(trees).getByText("3 commits · 2 files not committed · not pushed · 3.0 MB")).toBeTruthy();
+    expect(within(trees).getByText("quadit/SVA-9-menu from release")).toBeTruthy();
+    expect(within(trees).getByText("merged into release · 512 B · kept: in use · told 2h ago")).toBeTruthy();
+    // Removing one is the desktop app's, on this computer.
+    expect(within(trees).queryByRole("button")).toBeNull();
   });
 
   it("says why a removal was refused, and keeps the computer", async () => {

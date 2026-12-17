@@ -119,4 +119,42 @@ export const computerStrings = {
   "thisComputer.closed.busy": "{folder}: waiting for an earlier run's program to end.",
   "thisComputer.runState.working": "working",
   "thisComputer.runState.waiting": "waiting",
+
+  // A folder's mode and base, and its worktrees (settings/computers/worktrees.tsx).
+  "computers.mode.worktree": "Each task in its own worktree",
+  "computers.mode.in_place": "In the folder itself",
+  "computers.fromBase": "made from {base}",
+  "computers.fromDefault": "made from origin's default branch",
+  "computers.worktreesOf": "Worktrees of {project}",
+  "computers.treeFrom": "{branch} from {base}",
+  "computers.kept": "kept: {why}",
+  "computers.toldAgo": "told {time} ago",
+  "computers.toldOn": "told on {date}",
+
+  // Choosing a folder here, its mode, and removing a worktree (settings/computers/this-computer.tsx).
+  "thisComputer.folderTitle": "A folder for {project}",
+  "thisComputer.folderLead": "Agents work on {project}'s tasks in the folder you choose next.",
+  "thisComputer.mode": "How agents work in it",
+  "thisComputer.mode.auto": "Decide by the folder",
+  "thisComputer.mode.autoHint":
+    "In a git repository, each task gets its own worktree; anywhere else, agents work in the folder itself.",
+  "thisComputer.mode.worktreeHint":
+    "Each task gets its own worktree and branch, side by side; the folder you work in is never touched.",
+  "thisComputer.mode.in_placeHint": "Agents work in the folder itself, one run at a time.",
+  "thisComputer.base": "Base branch",
+  "thisComputer.baseHint": "Each task's worktree is made from it. Leave it empty for origin's default branch.",
+  "thisComputer.baseBad": "Not a branch name git takes.",
+  "thisComputer.choose": "Choose folder…",
+  "thisComputer.changeMode": "Change mode",
+  "thisComputer.changeModeFor": "Change how agents work in {project}'s folder",
+  "thisComputer.changeModeTitle": "{mode}?",
+  "thisComputer.changeModeBody":
+    "{project}'s folder is tied again: {mode}. A session does not resume across modes, so each task's next run starts a new session.",
+  "thisComputer.removeWorktree": "Remove",
+  "thisComputer.removeWorktreeFor": "Remove the worktree of {key}",
+  "thisComputer.discardTitle": "Remove the worktree of {key} all the same?",
+  "thisComputer.discardBody": "It holds work found nowhere else, and removing it loses it: {words}",
+  "thisComputer.discard": "Remove all the same",
+  "thisComputer.failure.worktree": "The worktree was not removed: {words}",
+  "thisComputer.failure.worktree_holds": "The worktree holds work found nowhere else: {words}",
 };

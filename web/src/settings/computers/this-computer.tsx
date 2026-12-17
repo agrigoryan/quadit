@@ -10,6 +10,7 @@ import { useMe, useMember, useProjects } from "@/data/selectors";
 import { t } from "@/lib/i18n";
 import { useComputers } from "@/settings/computers/data";
 import {
+  BASE_BRANCH,
   ComputerError,
   inDesktopApp,
   useChangingThisComputer,
@@ -20,7 +21,13 @@ import {
   useSetUpThisComputer,
   useThisComputer,
 } from "@/settings/computers/this-computer-data";
-import type { ComputerStatus, ComputerView } from "@/types/desktop";
+import type { ComputerStatus, ComputerView, FolderMode } from "@/types/desktop";
+import type { Computer, ComputerFolder, ComputerWorktree } from "@/types/runners";
+import { FolderWorktrees, folderModeWords } from "@/settings/computers/worktrees";
+import { FormField, refuse, useFieldErrors } from "@/ui/form";
+import { FormDialog } from "@/ui/form-dialog";
+import { Input } from "@/ui/input";
+import { Radio, RadioGroup } from "@/ui/radio-group";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import { ConfirmDialog } from "@/ui/confirm-dialog";
@@ -240,7 +247,12 @@ function HereCard({
       {state !== "removed" && (
         <>
           <Programs view={view} checking={busy} onCheck={doing(actions.probe)} />
-          <Folders view={view} write={write && state !== "terminal" && state !== "waiting"} doing={doing} />
+          <Folders
+            view={view}
+            onServer={onServer}
+            write={write && state !== "terminal" && state !== "waiting"}
+            doing={doing}
+          />
           <Runs view={view} />
         </>
       )}
@@ -305,12 +317,46 @@ export function programLine(p: ComputerView["programs"][number]): string {
   return t("thisComputer.signedIn", { program: named });
 }
 
-/** A folder for each project the person works in: chosen in the app's folder dialog, changed or removed. */
-function Folders({ view, write, doing }: { view: ComputerView; write: boolean; doing: Doing }) {
+/**
+ * A folder for each project the person works in: chosen in the app's folder
+ * dialog in the mode asked, changed, its mode changed, or removed; how
+ * agents work in it and its worktrees as the server has them (GET
+ * /runners), each of those removable here.
+ */
+function Folders({
+  view,
+  onServer,
+  write,
+  doing,
+}: {
+  view: ComputerView;
+  onServer: Computer | undefined;
+  write: boolean;
+  doing: Doing;
+}) {
   const can = useCan();
   const actions = useComputerActions();
   const busy = useChangingThisComputer();
   const projects = useProjects().filter((p) => !p.archived_at && can.edit(p.id));
+  const [choosing, setChoosing] = useState<{ key: string; folder?: ComputerFolder } | null>(null);
+  const [moding, setModing] = useState<{ key: string; folder: ComputerFolder } | null>(null);
+  const [discarding, setDiscarding] = useState<{ key: string; words: string } | null>(null);
+
+  const removeTree = (tree: ComputerWorktree) =>
+    doing(async () => {
+      try {
+        await actions.removeWorktree(tree.task_key);
+      } catch (err) {
+        // It holds work found nowhere else: asked again, with what removing it loses.
+        if (err instanceof ComputerError && err.failure === "worktree_holds") {
+          setDiscarding({ key: tree.task_key, words: err.words });
+          return;
+        }
+        throw err;
+      }
+    })();
+
+  const other = (mode: FolderMode): FolderMode => (mode === "worktree" ? "in_place" : "worktree");
   return (
     <section className="flex flex-col gap-1">
       <h4 className="text-xs font-medium text-ink-3">{t("thisComputer.folders")}</h4>
@@ -323,50 +369,175 @@ function Folders({ view, write, doing }: { view: ComputerView; write: boolean; d
             const folder = view.folders.find(
               (f) => f.project_id === project.id || (!f.project_id && f.project === project.key),
             );
+            // How agents work in it, as the server has it.
+            const held = folder && onServer?.folders?.find((f) => f.project_id === project.id);
             return (
-              <li key={project.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span className="w-16 shrink-0 font-medium">{project.key}</span>
-                <span className="min-w-0 flex-1 truncate text-ink-2">
-                  {!folder ? (
-                    <span className="text-ink-3">{t("thisComputer.noFolder")}</span>
-                  ) : folder.tied ? (
-                    <span className="font-mono">{folder.label}</span>
-                  ) : (
-                    <span className="text-wait">{t("thisComputer.moved", { label: folder.label })}</span>
-                  )}
-                </span>
-                {write && (
-                  <span className="flex shrink-0 gap-1">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={busy}
-                      aria-label={t(folder ? "thisComputer.changeFor" : "thisComputer.chooseFolderFor", {
-                        project: project.key,
-                      })}
-                      onClick={doing(() => actions.pickFolder(project.key))}
-                    >
-                      {t(folder ? "thisComputer.change" : "thisComputer.chooseFolder")}
-                    </Button>
-                    {folder && (
+              <li key={project.id} className="flex flex-col gap-0.5">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="w-16 shrink-0 font-medium">{project.key}</span>
+                  <span className="min-w-0 flex-1 truncate text-ink-2">
+                    {!folder ? (
+                      <span className="text-ink-3">{t("thisComputer.noFolder")}</span>
+                    ) : folder.tied ? (
+                      <span className="font-mono">{folder.label}</span>
+                    ) : (
+                      <span className="text-wait">{t("thisComputer.moved", { label: folder.label })}</span>
+                    )}
+                    {held && <span className="text-ink-3"> · {folderModeWords(held)}</span>}
+                  </span>
+                  {write && (
+                    <span className="flex shrink-0 gap-1">
                       <Button
                         variant="ghost"
                         size="sm"
                         disabled={busy}
-                        aria-label={t("thisComputer.removeFolderFor", { project: project.key })}
-                        onClick={doing(() => actions.removeFolder(project.id))}
+                        aria-label={t(folder ? "thisComputer.changeFor" : "thisComputer.chooseFolderFor", {
+                          project: project.key,
+                        })}
+                        onClick={() => setChoosing({ key: project.key, folder: held })}
                       >
-                        {t("thisComputer.removeFolder")}
+                        {t(folder ? "thisComputer.change" : "thisComputer.chooseFolder")}
                       </Button>
-                    )}
-                  </span>
-                )}
+                      {held && folder?.tied && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={busy}
+                          aria-label={t("thisComputer.changeModeFor", { project: project.key })}
+                          onClick={() => setModing({ key: project.key, folder: held })}
+                        >
+                          {t("thisComputer.changeMode")}
+                        </Button>
+                      )}
+                      {folder && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={busy}
+                          aria-label={t("thisComputer.removeFolderFor", { project: project.key })}
+                          onClick={doing(() => actions.removeFolder(project.id))}
+                        >
+                          {t("thisComputer.removeFolder")}
+                        </Button>
+                      )}
+                    </span>
+                  )}
+                </div>
+                {held && <FolderWorktrees folder={held} onRemove={write ? removeTree : undefined} />}
               </li>
             );
           })}
         </ul>
       )}
+      {choosing && (
+        <FolderDialog
+          project={choosing.key}
+          folder={choosing.folder}
+          onPick={(place) => actions.pickFolder(choosing.key, place)}
+          onClose={() => setChoosing(null)}
+        />
+      )}
+      <ConfirmDialog
+        open={!!moding}
+        onOpenChange={(open) => !open && setModing(null)}
+        title={
+          moding ? t("thisComputer.changeModeTitle", { mode: t(`computers.mode.${other(moding.folder.mode)}`) }) : ""
+        }
+        body={
+          moding
+            ? t("thisComputer.changeModeBody", {
+                project: moding.key,
+                mode: t(`computers.mode.${other(moding.folder.mode)}`),
+              })
+            : ""
+        }
+        confirm={t("thisComputer.changeMode")}
+        onConfirm={async () => {
+          if (!moding) return;
+          const mode = other(moding.folder.mode);
+          await actions.setMode(moding.folder.project_id, mode, mode === "worktree" ? moding.folder.base : undefined);
+        }}
+      />
+      <ConfirmDialog
+        open={!!discarding}
+        onOpenChange={(open) => !open && setDiscarding(null)}
+        title={t("thisComputer.discardTitle", { key: discarding?.key ?? "" })}
+        body={t("thisComputer.discardBody", { words: discarding?.words ?? "" })}
+        confirm={t("thisComputer.discard")}
+        onConfirm={async () => {
+          if (discarding) await actions.removeWorktree(discarding.key, true);
+        }}
+      />
     </section>
+  );
+}
+
+/** How a folder is chosen: in which mode, from which base, then in the app's folder dialog. */
+type Mode = FolderMode | "auto";
+
+function FolderDialog({
+  project,
+  folder,
+  onPick,
+  onClose,
+}: {
+  project: string;
+  /** The folder it has, as the server has it: its mode and base are where the dialog starts. */
+  folder?: ComputerFolder;
+  onPick: (place: { mode?: FolderMode; base?: string }) => Promise<unknown>;
+  onClose: () => void;
+}) {
+  const [mode, setMode] = useState<Mode>(folder?.mode ?? "auto");
+  const [base, setBase] = useState(folder?.base ?? "");
+  const errors = useFieldErrors(["base"]);
+  const modes: Mode[] = ["auto", "worktree", "in_place"];
+  const hint = mode === "auto" ? "thisComputer.mode.autoHint" : (`thisComputer.mode.${mode}Hint` as const);
+  return (
+    <FormDialog
+      title={t("thisComputer.folderTitle", { project })}
+      description={t("thisComputer.folderLead", { project })}
+      submit={t("thisComputer.choose")}
+      errors={errors}
+      onClose={onClose}
+      onSubmit={async () => {
+        const branch = base.trim();
+        if (mode !== "in_place" && branch && !BASE_BRANCH.test(branch)) refuse("base", t("thisComputer.baseBad"));
+        await onPick({
+          ...(mode === "auto" ? {} : { mode }),
+          ...(mode !== "in_place" && branch ? { base: branch } : {}),
+        });
+      }}
+    >
+      <FormField label={t("thisComputer.mode")} hint={t(hint)}>
+        <RadioGroup label={t("thisComputer.mode")} value={mode} onChange={setMode} className="flex flex-col gap-1">
+          {modes.map((m) => (
+            <Radio
+              key={m}
+              value={m}
+              className="rounded-md border border-line px-2.5 py-1.5 text-left text-sm text-ink-2 data-[state=checked]:border-accent data-[state=checked]:text-ink"
+            >
+              {t(m === "auto" ? "thisComputer.mode.auto" : `computers.mode.${m}`)}
+            </Radio>
+          ))}
+        </RadioGroup>
+      </FormField>
+      {mode !== "in_place" && (
+        <FormField
+          label={t("thisComputer.base")}
+          htmlFor="folder-base"
+          hint={t("thisComputer.baseHint")}
+          error={errors.fields.base}
+        >
+          <Input
+            id="folder-base"
+            value={base}
+            maxLength={200}
+            placeholder="main"
+            onChange={(e) => setBase(e.target.value)}
+          />
+        </FormField>
+      )}
+    </FormDialog>
   );
 }
 

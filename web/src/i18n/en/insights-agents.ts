@@ -137,6 +137,8 @@ export const agentsStrings = {
   "worktree.notTold": "not told yet",
   "worktree.removed": "removed",
   "worktree.itsBase": "its base branch",
+  "worktree.kept.not_committed": "files not committed",
+  "worktree.kept.not_pushed": "commits not pushed",
   "worktree.kept.in_use": "in use",
   "worktree.kept.stuck": "something of a run may still run in it",
   "worktree.place": "In its own worktree on {computer}",
