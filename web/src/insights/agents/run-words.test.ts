@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 import { isKey } from "@/lib/i18n";
-import { reasonWords, waitsWords } from "@/insights/agents/run-words";
+import { reasonWords, runTitle, waitsWords } from "@/insights/agents/run-words";
 import type { Member } from "@/types/core";
 import type { Run } from "@/types/runs";
 import { runReasons, runStates, waitsReasons } from "@/types/runs.gen";
@@ -45,5 +45,12 @@ describe("the words for every run the server can send", () => {
     expect(waitsWords({ reason, computer: "Studio" }, { ...about, person: null, inApp: true }, 0)).not.toMatch(
       /quadit runner/,
     );
+  });
+
+  it("says a retry was asked again, by whom, whatever caused the run it asks again", () => {
+    const ann = { user_id: "u1", name: "Ann" } as Member;
+    const retry = { id: "r2", cause_type: "assigned", retry_of: "r1", by_agent: false } as Run;
+    expect(runTitle(retry, ann)).toBe("Ann asked again");
+    expect(runTitle({ ...retry, retry_of: undefined }, ann)).toBe("Ann assigned it");
   });
 });

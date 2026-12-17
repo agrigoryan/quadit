@@ -99,8 +99,10 @@ export const transcript = {
   "transcript.fresh": "Start new session",
   "transcript.freshTitle": "Start a new session of {agent}?",
   "transcript.freshBody":
-    "{agent}'s next run on {key} starts its program afresh: it won't remember what was said in its earlier runs here. The task, its comments and its files stay, and it can read them. Nothing runs until someone writes to {agent} or assigns it.",
+    "{agent}'s next run on {key} starts its program afresh: it won't remember what was said in its earlier runs here, and that can't be undone. The task, its comments and its files stay, and it can read them. Nothing runs until someone writes to {agent}, assigns it, or presses Retry on its last run.",
   // Told to screen readers as the timeline changes.
   "transcript.say.run": "{agent}: {state}",
   "transcript.say.message": "New message from {name}",
+  "transcript.say.fresh": "{agent} starts a new session from here",
+  "transcript.say.taken": "{agents} took a queued message",
 };

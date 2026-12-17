@@ -227,6 +227,28 @@ describe("buildTimeline", () => {
     ]);
   });
 
+  it("puts a retry where it was asked again, after a new session asked since, and says no new session twice", () => {
+    const items = timeline({
+      events: [
+        ev(10, "comment.created", { entity_id: "c1" }),
+        ev(11, "run.created", { entity_type: "run", entity_id: "r1" }),
+        ev(20, "conversation.fresh", {
+          entity_type: "conversation",
+          entity_id: "conv",
+          data: { id: "conv", agent_id: "a1" },
+        }),
+        ev(30, "run.created", { entity_type: "run", entity_id: "again" }),
+      ],
+      comments: { c1: comment("c1", 10) },
+      runs: [
+        run("r1", { cause_seq: 10, generation: 1, accepted_at: 1100, state: "failed" }),
+        run("again", { cause_seq: 10, retry_of: "r1", requested_at: 30_000, generation: 2, accepted_at: 30_100 }),
+      ],
+    });
+    expect(said(items)).toEqual(["comment:c1", "run:r1", "fresh:a1", "run:again"]);
+    expect(items.map((item) => item.kind === "run" && item.newSession)).toEqual([false, false, false, false]);
+  });
+
   it("puts a new session a person asked for where they asked, and does not say it again at the run that began it", () => {
     const fresh = ev(20, "conversation.fresh", {
       entity_type: "conversation",

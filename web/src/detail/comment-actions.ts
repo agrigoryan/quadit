@@ -5,7 +5,7 @@
 import type { Changes } from "@/types/changes.gen";
 import { create } from "zustand";
 import { newId } from "@/lib/ids";
-import { send } from "@/data/mutate";
+import { mutate, send } from "@/data/mutate";
 import { getState } from "@/data/store";
 import type { Comment, Epic, FileRow, Task } from "@/types/core";
 import { commentFiles, uploadWaiting, type WaitingFile } from "@/data/comment-files";
@@ -78,10 +78,23 @@ export function createComment({ on, body, parentId, files = [], handTo }: NewCom
   });
 }
 
-export function updateComment(comment: Comment, body: string) {
-  send({ type: "comment.update", args: { id: comment.id, body } }, (tx) =>
-    tx.patch("comments", comment.id, { body, edited_at: Date.now() }),
-  );
+/** The server's warning on an edit saved after an agent's run had taken the comment as it was (TAKEN, then words). */
+const TAKEN = "taken:";
+
+/**
+ * Edits a comment. Resolves true when the server said an agent's run had
+ * already taken it as it was, so the edit does not reach that agent; false
+ * otherwise, a refusal included (already said).
+ */
+export async function updateComment(comment: Comment, body: string): Promise<boolean> {
+  try {
+    const results = await mutate({ type: "comment.update", args: { id: comment.id, body } }, (tx) =>
+      tx.patch("comments", comment.id, { body, edited_at: Date.now() }),
+    );
+    return results.some((r) => r.warnings?.some((w) => w.startsWith(TAKEN)));
+  } catch {
+    return false;
+  }
 }
 
 export function deleteComment(comment: Comment) {

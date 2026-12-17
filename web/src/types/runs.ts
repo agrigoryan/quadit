@@ -35,6 +35,8 @@ export type Run = {
   asked_by?: string;
   /** The run it goes on from, after a usage limit or a sign-in stopped that one. */
   continues_run?: string;
+  /** The run a person asked again (run.retry) that this one is. */
+  retry_of?: string;
   generation: number;
   runner_id?: string;
   attempt: number;

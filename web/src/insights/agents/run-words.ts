@@ -18,9 +18,10 @@ export const stateWord = (shown: ShownState) => t(`agents.run.${shown}`);
 export const programName = (program: string | undefined) =>
   program ? tMaybe(`run.program.${program}`, program) : t("agents.run.itsProgram");
 
-/** What started a run, naming who: "Ann commented", "An agent mentioned it". */
+/** What started a run, naming who: "Ann commented", "An agent mentioned it", "Ann asked again". */
 export function runTitle(run: Run, askedBy: Member | undefined): string {
   if (run.continues_run) return t("agents.run.cause.goesOn");
+  if (run.retry_of) return t("agents.run.cause.retry", { who: askedBy?.name ?? t("agents.run.someone") });
   const key = `agents.run.cause.${run.cause_type ?? ""}`;
   if (!isKey(key)) return t("agents.run.cause.other");
   const who = run.by_agent ? t("agents.run.anAgent") : (askedBy?.name ?? t("agents.run.someone"));

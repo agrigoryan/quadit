@@ -16,7 +16,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, Info, MoreHorizontal, RotateCcw, SquarePen } from "lucide-react";
-import { send } from "@/data/mutate";
+import { mutate } from "@/data/mutate";
+import { readTaskAgain } from "@/data/task-detail";
 import { retryTranscript, type TranscriptWant, useTranscript } from "@/data/run-items";
 import { useMember, useRowEvenIfGone } from "@/data/selectors";
 import type { Dict } from "@/data/store";
@@ -267,18 +268,7 @@ export function RunBlock({
                 </>
               )}
               <StoppedNote run={run} />
-              {retryable && !readOnly && (
-                <span>
-                  <Button
-                    size="sm"
-                    className="mt-1 max-md:h-9"
-                    onClick={() => send({ type: "run.retry", args: { id: run.id } })}
-                  >
-                    <RotateCcw className="size-3" aria-hidden />
-                    {t("transcript.retry")}
-                  </Button>
-                </span>
-              )}
+              {retryable && !readOnly && <RetryButton run={run} />}
               {shown === "awaiting" && question && task && (
                 <Asked question={question} agent={agent} taskKey={task.key} />
               )}
@@ -340,5 +330,32 @@ export function RunBlock({
         )}
       </article>
     </div>
+  );
+}
+
+/**
+ * Retry: asks the run again (run.retry), once however often it is pressed
+ * while that is on its way. A refusal (what it was asked was deleted since,
+ * the task closed) is said, and the task is read again: the button goes.
+ */
+function RetryButton({ run }: { run: Run }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <span>
+      <Button
+        size="sm"
+        className="mt-1 max-md:h-9"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          mutate({ type: "run.retry", args: { id: run.id } })
+            .catch(() => readTaskAgain(run.task_id))
+            .finally(() => setBusy(false));
+        }}
+      >
+        <RotateCcw className="size-3" aria-hidden />
+        {t("transcript.retry")}
+      </Button>
+    </span>
   );
 }

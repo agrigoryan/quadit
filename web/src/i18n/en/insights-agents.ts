@@ -67,6 +67,7 @@ export const agentsStrings = {
   "agents.run.cause.not_needed": "{who} closed its question",
   "agents.run.cause.other": "Run",
   "agents.run.cause.goesOn": "Goes on where it stopped",
+  "agents.run.cause.retry": "{who} asked again",
   "agents.run.anAgent": "An agent",
   "agents.run.someone": "Someone",
   "agents.run.queuedAgo": "queued {time}",

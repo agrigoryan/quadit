@@ -217,6 +217,18 @@ describe("the timeline", () => {
   });
 });
 
+describe("a new session", () => {
+  it("is offered for an agent still here, not one suspended or removed", () => {
+    load({ comments: [comment("c1", 10)], runs: [run()] }, [ev(10, "comment.created", { entity_id: "c1" })]);
+    show();
+    expect(screen.getByRole("button", { name: "Run options" })).toBeInTheDocument();
+    act(() => mergeRows("members", [{ ...ada, suspended_at: 5 }]));
+    expect(screen.queryByRole("button", { name: "Run options" })).toBeNull();
+    act(() => mergeRows("members", [{ ...ada, suspended_at: undefined, removed_at: 6 }]));
+    expect(screen.queryByRole("button", { name: "Run options" })).toBeNull();
+  });
+});
+
 describe("following the bottom", () => {
   it("does not move the reader who scrolled up, and offers the new activity", () => {
     load({ comments: [comment("c1", 10)] }, [ev(10, "comment.created", { entity_id: "c1" })]);
@@ -363,6 +375,55 @@ describe("what is told politely", () => {
     expect(told()).toBe("@ada: Done");
     act(() => mergeRows("comments", [comment("hers", 21, { author_id: "u2" })]));
     expect(told()).toBe("New message from Bea");
+  });
+
+  it("tells a queued message a run took", async () => {
+    load({ comments: [comment("c1", 10)], runs: [run({ state: "running", ended_at: undefined })] }, [
+      ev(10, "comment.created", { entity_id: "c1" }),
+    ]);
+    const detail = (queuedFor: Record<string, string[]>) =>
+      queryClient.setQueryData(taskKeys.detail("acme", "t1"), {
+        events: [ev(10, "comment.created", { entity_id: "c1" })],
+        mentionedIn: [],
+        mentions: [],
+        waitsFor: {},
+        queuedFor,
+      });
+    act(() => detail({ c1: ["@ada"] }));
+    show();
+    expect(told()).toBe("");
+    act(() => detail({}));
+    await waitFor(() => expect(told()).toBe("@ada took a queued message"));
+  });
+
+  it("tells a new session someone asked for, not one that was there", async () => {
+    const fresh = (seq: number) =>
+      ev(seq, "conversation.fresh", {
+        entity_type: "conversation",
+        entity_id: "conv",
+        actor_id: "u2",
+        data: { id: "conv", agent_id: "a1" },
+      });
+    load({ comments: [comment("c1", 10)], runs: [run()] }, [ev(10, "comment.created", { entity_id: "c1" }), fresh(11)]);
+    act(() =>
+      mergeRows("runs", [run({ id: "r2", cause_seq: 11, requested_at: 11_500, generation: 2, accepted_at: 11_600 })]),
+    );
+    show();
+    expect(told()).toBe("");
+    act(() => {
+      queryClient.setQueryData(taskKeys.detail("acme", "t1"), {
+        events: [
+          ev(10, "comment.created", { entity_id: "c1" }),
+          fresh(11),
+          ev(12, "run.created", { entity_type: "run", entity_id: "r2" }),
+          fresh(13),
+        ],
+        mentionedIn: [],
+        mentions: [],
+        waitsFor: {},
+      });
+    });
+    await waitFor(() => expect(told()).toBe("@ada starts a new session from here"));
   });
 });
 

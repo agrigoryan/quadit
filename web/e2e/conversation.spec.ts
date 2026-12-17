@@ -5,8 +5,7 @@
 // the run's menu after a confirm, and the timeline says so where it was
 // asked. A task is made for an agent from a prompt on the project's page,
 // the box saying first what that would do. How much of agents' work shows
-// is the person's, kept by the server: a choice this browser kept before is
-// sent up once and forgotten here.
+// is the person's, kept by the server.
 
 import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
@@ -57,11 +56,12 @@ test("a queued message, Retry, and a new session from a run's menu", async ({ pa
   await next.accept();
   await expect(second.getByText("Working", { exact: true })).toBeVisible();
 
-  // It fails: Retry asks it again, as a new run for the same thing.
+  // It fails: Retry asks it again, as a new run for the same thing, where it was asked again.
   await next.end("failed", { reason: "program_error", final: "It crashed." });
   await expect(second.getByText("Failed", { exact: true })).toBeVisible();
   await second.getByRole("button", { name: "Retry" }).click();
-  await expect(page.getByRole("article", { name: `Run of @${handle}: ${OWNER.name} commented` })).toHaveCount(2);
+  const retried = runBlock(page, handle, `${OWNER.name} asked again`);
+  await expect(retried).toBeVisible();
   await expect(second.getByRole("button", { name: "Retry" })).toHaveCount(0);
   const again = await laptop.claim();
   await again.accept();
@@ -69,7 +69,7 @@ test("a queued message, Retry, and a new session from a run's menu", async ({ pa
   await expect(page.getByText("Red now.")).toBeVisible();
 
   // A new session, from the latest run's menu, says what it does first; the timeline then says so.
-  const latest = page.getByRole("article", { name: `Run of @${handle}: ${OWNER.name} commented` }).last();
+  const latest = retried;
   await latest.getByRole("button", { name: "Run options" }).click();
   await page.getByRole("menuitem", { name: "New session…" }).click();
   const dialog = page.getByRole("dialog", { name: `Start a new session of @${handle}?` });
@@ -102,20 +102,9 @@ test("a task for an agent from a prompt on the project's page", async ({ page, p
 test("how much of agents' work shows is the person's, kept by the server", async ({ browser, page }) => {
   const { context } = await invitedMember(browser, page.request, `Shows ${randomUUID().slice(0, 6)}`);
   const member = await context.newPage();
-  // A choice this browser kept before the server kept it.
-  await member.addInitScript(() => {
-    if (!sessionStorage.getItem("seeded")) {
-      localStorage.setItem("quadit.transcript", JSON.stringify("quiet"));
-      sessionStorage.setItem("seeded", "1");
-    }
-  });
   await member.goto(`/${WORKSPACE.slug}/settings/me/profile`);
   const choice = member.getByRole("radiogroup", { name: "Agents' work" });
-  await expect(choice.getByRole("radio", { name: "Quiet" })).toBeChecked();
-  // Sent up once, and forgotten here.
-  await expect.poll(() => member.evaluate(() => localStorage.getItem("quadit.transcript"))).toBeNull();
-  const me = await context.request.get("/api/v1/auth/me");
-  expect(((await me.json()) as { user: { transcript?: string } }).user.transcript).toBe("quiet");
+  await expect(choice.getByRole("radio", { name: "Everything" })).toBeChecked();
 
   await choice.getByRole("radio", { name: "Messages only" }).click();
   await expect

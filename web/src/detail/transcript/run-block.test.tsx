@@ -11,7 +11,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api, NetworkError } from "@/data/api";
+import { ApiError, api, NetworkError } from "@/data/api";
 import { clearOutbox } from "@/data/mutate";
 import { useRowEvenIfGone } from "@/data/selectors";
 import { clearStore, loadBootstrap, mergeRows } from "@/data/store";
@@ -603,6 +603,28 @@ describe("asking again and starting afresh", () => {
     show(run("failed", { reason: "program_error" }), { retryable: true });
     fireEvent.click(within(block()).getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(changes()).toMatchObject([{ type: "run.retry", args: { id: "r1" } }]));
+  });
+
+  it("asks once while Retry is on its way, and on a refusal says why and reads the task again", async () => {
+    let answer: (v: unknown) => void = () => {};
+    const post = vi.spyOn(api, "post").mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    show(run("failed", { reason: "program_error" }), { retryable: true });
+    const retry = within(block()).getByRole("button", { name: "Retry" });
+    fireEvent.click(retry);
+    await waitFor(() => expect(retry).toBeDisabled());
+    fireEvent.click(retry);
+    expect(post).toHaveBeenCalledOnce();
+    act(() => answer({ results: [{}] }));
+    await waitFor(() => expect(retry).toBeEnabled());
+
+    const { toast } = await import("@/lib/toast");
+    const said = vi.spyOn(toast, "error");
+    const { queryClient } = await import("@/data/query");
+    const readAgain = vi.spyOn(queryClient, "invalidateQueries");
+    post.mockRejectedValueOnce(new ApiError(409, { code: "conflict", message: "the comment it asked is deleted" }));
+    fireEvent.click(retry);
+    await waitFor(() => expect(said).toHaveBeenCalledWith("the comment it asked is deleted"));
+    await waitFor(() => expect(readAgain).toHaveBeenCalledWith(expect.objectContaining({ exact: true })));
   });
 
   it("offers no Retry the server did not say, nor to one who may only read", () => {

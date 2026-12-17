@@ -151,6 +151,8 @@ function RunReply({ author }: { author: Member | undefined }) {
 }
 
 interface EntryProps {
+  /** What it is written on: an edit that came too late is sent again there. */
+  on: CommentOn;
   comment: Comment;
   files: Attached[];
   /** What the comment said before each edit, oldest first. */
@@ -166,11 +168,19 @@ interface EntryProps {
 }
 
 /** One comment or reply: who, when, what they wrote, and what they attached. */
-function Entry({ comment, files, earlier, projectId, readOnly, onReply, inRun, queuedFor }: EntryProps) {
+function Entry({ on, comment, files, earlier, projectId, readOnly, onReply, inRun, queuedFor }: EntryProps) {
   const me = useMe();
   const can = useCan();
   const author = useMember(comment.author_id);
   const [editing, setEditing] = useState(false);
+  // The agents it waited for when the edit began: a run may take it, as it was, before the edit is saved.
+  const [waitedFor, setWaitedFor] = useState<string[]>([]);
+  const [late, setLate] = useState<{ agents: string[]; body: string } | null>(null);
+  const edit = () => {
+    setWaitedFor(queuedFor ?? []);
+    setLate(null);
+    setEditing(true);
+  };
   const mine = comment.author_id === me.user_id;
   // The server lets only the author edit a comment, and the author or an admin delete it.
   const canDelete = can.editMadeBy(comment.author_id, projectId);
@@ -201,7 +211,7 @@ function Entry({ comment, files, earlier, projectId, readOnly, onReply, inRun, q
             </MenuTrigger>
             <MenuContent align="end">
               {mine && (
-                <MenuItem icon={<Pencil />} onSelect={() => setEditing(true)}>
+                <MenuItem icon={<Pencil />} onSelect={edit}>
                   {t("common.edit")}
                 </MenuItem>
               )}
@@ -222,7 +232,11 @@ function Entry({ comment, files, earlier, projectId, readOnly, onReply, inRun, q
             submitLabel={t("common.save")}
             onCancel={() => setEditing(false)}
             onSubmit={(body) => {
-              if (body !== comment.body) updateComment(comment, body);
+              const agents = waitedFor;
+              if (body !== comment.body)
+                void updateComment(comment, body).then((taken) => {
+                  if (taken && agents.length > 0) setLate({ agents, body });
+                });
               setEditing(false);
             }}
           />
@@ -240,12 +254,33 @@ function Entry({ comment, files, earlier, projectId, readOnly, onReply, inRun, q
           </dl>
         )}
         <FileGrid files={files} small className="mt-2" />
+        {late && !editing && (
+          <div role="status" className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-2">
+            <span>{t("comment.takenBeforeEdit", { agents: joinPhrases(late.agents) })}</span>
+            {!readOnly && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-6 px-1.5 max-md:h-9"
+                onClick={() => {
+                  createComment({ on, body: late.body, parentId: comment.parent_id });
+                  setLate(null);
+                }}
+              >
+                {t("comment.sendAsNew")}
+              </Button>
+            )}
+            <Button variant="ghost" size="sm" className="h-6 px-1.5 max-md:h-9" onClick={() => setLate(null)}>
+              {t("common.dismiss")}
+            </Button>
+          </div>
+        )}
         {!!queuedFor?.length && !editing && (
           <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-2">
             <Clock className="size-3.5 shrink-0 text-ink-3" aria-hidden />
             <span>{t("comment.queuedFor", { agents: joinPhrases(queuedFor) })}</span>
             {!readOnly && mine && (
-              <Button variant="ghost" size="sm" className="h-6 px-1.5 max-md:h-9" onClick={() => setEditing(true)}>
+              <Button variant="ghost" size="sm" className="h-6 px-1.5 max-md:h-9" onClick={edit}>
                 {t("common.edit")}
               </Button>
             )}
@@ -291,6 +326,7 @@ export const CommentCard = memo(function CommentCard({ on, readOnly, comment, re
   return (
     <article className={cx(!inRun && "rounded-lg border border-line")}>
       <Entry
+        on={on}
         inRun={inRun}
         comment={comment}
         files={files[comment.id] ?? NO_FILES}
@@ -303,6 +339,7 @@ export const CommentCard = memo(function CommentCard({ on, readOnly, comment, re
       {replies.map((reply) => (
         <div key={reply.id} className="ml-7 border-t border-line">
           <Entry
+            on={on}
             comment={reply}
             files={files[reply.id] ?? NO_FILES}
             earlier={history?.[reply.id] ?? NO_EDITS}

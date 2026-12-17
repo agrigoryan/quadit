@@ -196,6 +196,9 @@ export const detail = {
   "comment.deleteShort": "Delete",
   // A comment no run has taken yet: the agents' next runs are handed it as it is then.
   "comment.queuedFor": "Queued for {agents}",
+  "comment.takenBeforeEdit":
+    "{agents} took this message as it was, before your edit was saved: the edit doesn't reach them.",
+  "comment.sendAsNew": "Send as a new message",
   "comment.placeholder": "Leave a comment… @ mentions someone",
   "comment.fromRun": "Run's reply",
   "comment.fromRunHint": "What {agent} said last when its run ended.",

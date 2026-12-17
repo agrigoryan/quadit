@@ -11,7 +11,7 @@ import { useNow } from "@/data/live";
 import { cx } from "@/lib/cx";
 import { joinPhrases, t } from "@/lib/i18n";
 import { useAttachmentsBySubject, useLookup, useMember, useOpenDecisions, useRows } from "@/data/selectors";
-import { useRetryable, useRunWaits, useTaskEvents } from "@/data/task-detail";
+import { useQueuedFor, useRetryable, useRunWaits, useTaskEvents } from "@/data/task-detail";
 import type { Decision, Task } from "@/types/core";
 import { isOpenRun, type Run } from "@/types/runs";
 import { CommentCard, When } from "@/detail/comment-card";
@@ -155,7 +155,7 @@ export function Timeline({ task, loading, waiting }: Props) {
   const freshAgents = useFreshAgents(task);
   const fresh = useMemo(() => freshRuns(runs, freshAgents), [runs, freshAgents]);
   const ready = !loading;
-  const { said, news } = useTimelineNews(items, ready);
+  const { said, news } = useTimelineNews(items, ready, useQueuedFor(task.id));
   const runIds = useMemo(() => runs.map((run) => run.id), [runs]);
   const { attach, behind, toBottom } = useFollowBottom(ready, news, runIds, useTranscriptShows());
 

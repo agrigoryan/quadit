@@ -7,8 +7,8 @@
 
 import { useMemo } from "react";
 import { useCan } from "@/data/access";
-import { mutate } from "@/data/mutate";
-import { useMember, useRows } from "@/data/selectors";
+import { sendOnce } from "@/data/mutate";
+import { useLookup, useMember, useRows } from "@/data/selectors";
 import { t } from "@/lib/i18n";
 import type { Task } from "@/types/core";
 import { isOpenRun, type Run } from "@/types/runs";
@@ -34,14 +34,25 @@ export function freshAgents(runs: readonly Run[]): string[] {
     .map((c) => c.agent);
 }
 
-/** freshAgents of a task's runs as the copy holds them, for whoever may write the task; none for anyone else. */
+/**
+ * freshAgents of a task's runs as the copy holds them, of agents still in
+ * the workspace and not suspended, for whoever may write the task; none for
+ * anyone else.
+ */
 export function useFreshAgents(task: Task): string[] {
   const all = useRows("runs");
+  const members = useLookup("members");
   const can = useCan();
   const mayWrite = can.editTask(task);
   return useMemo(
-    () => (mayWrite ? freshAgents(all.filter((run) => run.task_id === task.id)) : []),
-    [all, task.id, mayWrite],
+    () =>
+      mayWrite
+        ? freshAgents(all.filter((run) => run.task_id === task.id)).filter((agent) => {
+            const m = members[agent];
+            return !!m && !m.removed_at && !m.suspended_at;
+          })
+        : [],
+    [all, members, task.id, mayWrite],
   );
 }
 
@@ -53,7 +64,11 @@ interface Props {
   finalFocus?: () => HTMLElement | null | undefined;
 }
 
-/** The confirm before a new session: what it does, then conversation.fresh. */
+/**
+ * The confirm before a new session: what it does, then conversation.fresh,
+ * sent now or not at all (never kept for later, when it could give up a
+ * session begun since); a refusal, or no server, is said in the dialog.
+ */
 export function NewSessionDialog({ task, agentId, onClose, finalFocus }: Props) {
   const agent = useMember(agentId ?? undefined);
   const handle = agent ? `@${agent.handle}` : t("common.agent");
@@ -66,7 +81,7 @@ export function NewSessionDialog({ task, agentId, onClose, finalFocus }: Props) 
       confirm={t("transcript.fresh")}
       safe
       onConfirm={() =>
-        agentId ? mutate({ type: "conversation.fresh", args: { task: task.id, agent: agentId } }) : undefined
+        agentId ? sendOnce({ type: "conversation.fresh", args: { task: task.id, agent: agentId } }) : undefined
       }
       finalFocus={finalFocus}
     />

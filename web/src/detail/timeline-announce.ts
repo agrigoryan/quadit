@@ -1,5 +1,6 @@
 // What changed in a task's timeline that is worth telling: a run's state
-// that changed, a run that appeared, and a message someone else wrote
+// that changed, a run that appeared, a new session asked for, a queued
+// message a run took, and a message someone else wrote
 // (replies in threads and runs' replies among them). It is told politely to
 // screen readers, and counted for following the bottom
 // (detail/transcript/follow.ts). Nothing that was there once the page's
@@ -18,11 +19,14 @@ interface Seen {
   runs: Map<string, string>;
   /** Every message's id, replies and runs' replies among them. */
   messages: Set<string>;
+  /** Every new session asked for, by its item's id. */
+  fresh: Set<string>;
 }
 
 function seenIn(items: TimelineItem[]): Seen {
   const runs = new Map<string, string>();
   const messages = new Set<string>();
+  const fresh = new Set<string>();
   const thread = (comment: { id: string }, replies: { id: string }[]) => {
     messages.add(comment.id);
     for (const reply of replies) messages.add(reply.id);
@@ -32,8 +36,9 @@ function seenIn(items: TimelineItem[]): Seen {
       runs.set(item.run.id, item.run.state);
       if (item.reply) thread(item.reply.comment, item.reply.replies);
     } else if (item.kind === "comment") thread(item.comment, item.replies);
+    else if (item.kind === "fresh") fresh.add(item.id);
   }
-  return { items, runs, messages };
+  return { items, runs, messages, fresh };
 }
 
 /** Said the same twice in a row, a live region is not read again: the second time ends in a space no one sees. */
@@ -46,17 +51,41 @@ interface News {
   news: number;
 }
 
-/** What changed since the timeline was last drawn. `ready`: the page's contents have arrived; before that, nothing is news. */
-export function useTimelineNews(items: TimelineItem[], ready: boolean): News {
+const NO_QUEUED: Record<string, string[]> = {};
+
+/**
+ * What changed since the timeline was last drawn. `ready`: the page's
+ * contents have arrived; before that, nothing is news. `queued`: the agents
+ * each comment waits for, by comment id (a run that takes one is news).
+ */
+export function useTimelineNews(
+  items: TimelineItem[],
+  ready: boolean,
+  queued: Record<string, string[]> = NO_QUEUED,
+): News {
   const me = useMe();
   const members = useLookup("members");
-  const [seen, setSeen] = useState<Seen & { ready: boolean }>(() => ({ ...seenIn(items), ready }));
+  const [seen, setSeen] = useState<Seen & { ready: boolean; queued: Record<string, string[]> }>(() => ({
+    ...seenIn(items),
+    ready,
+    queued,
+  }));
   const [told, setTold] = useState<News>({ said: "", news: 0 });
-  if (seen.items !== items || seen.ready !== ready) {
-    setSeen({ ...seenIn(items), ready });
+  if (seen.items !== items || seen.ready !== ready || seen.queued !== queued) {
+    setSeen({ ...seenIn(items), ready, queued });
     if (seen.ready && ready) {
       const parts: string[] = [];
       let changed = false;
+      // A message that waited for an agent and no longer does, still there: its run took it.
+      const there = new Set(
+        items.flatMap((item) => (item.kind === "comment" ? [item.comment.id, ...item.replies.map((r) => r.id)] : [])),
+      );
+      for (const [id, agents] of Object.entries(seen.queued)) {
+        const took = agents.filter((agent) => !queued[id]?.includes(agent));
+        if (took.length === 0 || !there.has(id)) continue;
+        changed = true;
+        parts.push(t("transcript.say.taken", { agents: joinPhrases(took) }));
+      }
       for (const item of items) {
         if (item.kind !== "run") continue;
         const { run } = item;
@@ -70,6 +99,12 @@ export function useTimelineNews(items: TimelineItem[], ready: boolean): News {
             state: stateWord(run.state),
           }),
         );
+      }
+      for (const item of items) {
+        if (item.kind !== "fresh" || seen.fresh.has(item.id)) continue;
+        changed = true;
+        const agent = members[item.agentId];
+        parts.push(t("transcript.say.fresh", { agent: agent ? `@${agent.handle}` : t("common.agent") }));
       }
       for (const item of items) {
         const threads = item.kind === "comment" ? [item] : item.kind === "run" && item.reply ? [item.reply] : [];

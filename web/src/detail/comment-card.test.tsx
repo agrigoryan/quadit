@@ -92,6 +92,45 @@ describe("a queued message", () => {
     );
   });
 
+  it("says so when a run took it, as it was, before the edit was saved, and sends the edit as a new message", async () => {
+    const post = vi
+      .spyOn(api, "post")
+      .mockResolvedValueOnce({
+        results: [{ warnings: ["taken: @claude had taken this comment, as it was, before this edit"] }],
+      })
+      .mockResolvedValue({ results: [{}] });
+    queued({ c1: ["@claude"] });
+    show({ author_id: "u1", body: "And red." });
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Edit your comment" }), { target: { value: "And blue." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(
+      await screen.findByText(
+        "@claude took this message as it was, before your edit was saved: the edit doesn't reach them.",
+      ),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Send as a new message" }));
+    await vi.waitFor(() =>
+      expect(post.mock.calls.map(([, body]) => (body as { changes: unknown[] }).changes[0])).toMatchObject([
+        { type: "comment.update", args: { id: "c1", body: "And blue." } },
+        { type: "comment.create", args: { task: "t1", body: "And blue." } },
+      ]),
+    );
+    expect(screen.queryByText(/took this message as it was/)).toBeNull();
+  });
+
+  it("says nothing of an edit the server took with no warning", async () => {
+    vi.spyOn(api, "post").mockResolvedValue({ results: [{}] });
+    queued({ c1: ["@claude"] });
+    show({ author_id: "u1", body: "And red." });
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Edit your comment" }), { target: { value: "And blue." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await vi.waitFor(() => expect(api.post).toHaveBeenCalledOnce());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByText(/took this message as it was/)).toBeNull();
+  });
+
   it("says nothing once no agent waits for it, and offers someone else's no Edit", () => {
     queued({});
     show({ author_id: "u1", body: "Taken." });

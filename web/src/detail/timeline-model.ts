@@ -329,7 +329,8 @@ function seqAt(points: Point[], at: number): number {
  * comment, the assignment or the answer whose feed position is its cause,
  * whether or not the history read reaches it (a comment past the first
  * events read keeps its place too). One with no cause (it goes on from
- * another) sits where it was made. A new session is told only between runs
+ * another), and a retry, which a person asked when they pressed Retry,
+ * sit where they were made. A new session is told only between runs
  * whose programs took the prompt: a run not yet accepted has no session;
  * nor after a new session a person asked for, whose divider says so.
  */
@@ -348,7 +349,8 @@ function runCards(events: FeedEvent[], points: Point[], runs: Run[], replies: Ma
     .sort((a, b) => a.requested_at - b.requested_at || a.id.localeCompare(b.id))
     .map((run): Card => {
       const accepted = !!run.accepted_at;
-      const seq = run.cause_seq ?? made.get(run.id) ?? seqAt(points, run.requested_at);
+      // A retry sits where it was asked again, not by the request it asks again.
+      const seq = (run.retry_of ? undefined : run.cause_seq) ?? made.get(run.id) ?? seqAt(points, run.requested_at);
       const since = lastSeq.get(run.conversation_id) ?? 0;
       const asked = accepted && (freshAt.get(run.conversation_id) ?? []).some((at) => at > since && at < seq + 0.5);
       const before = accepted && !asked ? lastGeneration.get(run.conversation_id) : undefined;

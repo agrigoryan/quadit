@@ -125,15 +125,23 @@ function mergeEvents(have: FeedEvent[], more: FeedEvent[]): FeedEvent[] {
  * and comments: a run made or moved from one state to another (why a queued
  * run waits; a claim takes the comments that waited for it; which runs may
  * be asked again), or a comment written, edited or deleted while one of the
- * task's runs is open (it may wait for that run, or stop waiting).
+ * task's runs is open or a comment of it waits for an agent (it may wait
+ * for that run, or stop waiting).
  */
-function readAgain(ev: FeedEvent, openRun: (taskId: string) => boolean): boolean {
+function readAgain(ev: FeedEvent, waits: (taskId: string) => boolean): boolean {
   if (ev.entity_type === "run") return !!ev.data.row || !!ev.data.changes?.state;
-  return ev.entity_type === "comment" && openRun(ev.scope_id);
+  return ev.entity_type === "comment" && waits(ev.scope_id);
 }
 
-const hasOpenRun = (taskId: string) =>
-  Object.values(getState().collections.runs).some((run) => run.task_id === taskId && isOpenRun(run));
+/** Whether something of the task waits for an agent: a run open, or a comment the server said waits. */
+const somethingWaits = (taskId: string) =>
+  Object.values(getState().collections.runs).some((run) => run.task_id === taskId && isOpenRun(run)) ||
+  Object.keys(queryClient.getQueryData<Opened>(taskKeys.detail(getState().slug, taskId))?.queuedFor ?? {}).length > 0;
+
+/** Reads the task again, with what only the server can say of it (a run refused to be asked again: why). */
+export function readTaskAgain(taskId: string) {
+  return queryClient.invalidateQueries({ queryKey: taskKeys.detail(getState().slug, taskId), exact: true });
+}
 
 // Live events join the history of any task that has been opened. What only
 // the server can say of it (readAgain) is read again with the task.
@@ -144,7 +152,7 @@ onEvents((events) => {
   for (const ev of events) {
     if (ev.scope_type !== "task") continue;
     (touched[ev.scope_id] ??= []).push(ev);
-    if (readAgain(ev, hasOpenRun)) queued.add(ev.scope_id);
+    if (readAgain(ev, somethingWaits)) queued.add(ev.scope_id);
   }
   for (const [id, more] of Object.entries(touched)) {
     queryClient.setQueryData<Opened>(
