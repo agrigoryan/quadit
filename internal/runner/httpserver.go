@@ -233,12 +233,25 @@ func (s *httpServer) SetFolder(ctx context.Context, project string, f FolderSpec
 		if out.Folder == nil || out.Folder.ProjectID == "" {
 			return errors.New(`no "folder" with its project`)
 		}
-		return nil
+		return folderOf(project, *out.Folder)
 	})
 	if err != nil {
 		return Folder{}, err
 	}
 	return *out.Folder, nil
+}
+
+// folderOf checks the project of a folder the server set: a key of a
+// project's form, and the project asked, by its id or its key. What it
+// says is saved on this computer and shown in its questions.
+func folderOf(asked string, f Folder) error {
+	if !projectKeyForm.MatchString(f.ProjectKey) {
+		return fmt.Errorf("the project key %q is not a project's", f.ProjectKey)
+	}
+	if f.ProjectID != asked && f.ProjectKey != strings.ToUpper(asked) {
+		return fmt.Errorf("the folder is of project %s (%s), not %s", f.ProjectKey, f.ProjectID, asked)
+	}
+	return nil
 }
 
 func (s *httpServer) Worktrees(ctx context.Context, w WorktreesReport) (WorktreesAnswer, error) {
