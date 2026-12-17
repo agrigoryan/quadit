@@ -99,6 +99,7 @@ func childOf(record string) (pid int, start string) {
 }
 
 func TestALadderStopsTheWholeGroup(t *testing.T) {
+	t.Parallel()
 	// The program passes SIGINT over, starts a child, and waits to be ended.
 	group, cmd, exited, record := fakeInGroup(t, []fakeagent.Step{{Ignore: "SIGINT"}, {Child: true}, {UntilSignal: []string{"{}"}}})
 	eventually(t, "child", func() bool { return child(record) != 0 })
@@ -134,6 +135,7 @@ func TestACutLadderGivesWayToTheQuickOne(t *testing.T) {
 }
 
 func TestAGroupLeftBehindIsRecognizedByItsStartNotItsID(t *testing.T) {
+	t.Parallel()
 	group, cmd, exited, _ := fakeInGroup(t, []fakeagent.Step{{SleepMS: 60_000}})
 	started, err := processStart(group.id())
 	if err != nil || started != group.started() || started == "" {
@@ -162,6 +164,7 @@ func TestAGroupLeftBehindIsRecognizedByItsStartNotItsID(t *testing.T) {
 }
 
 func TestNoPidButAProgramsIsEverTakenForOne(t *testing.T) {
+	t.Parallel()
 	self, err := processStart(os.Getpid())
 	if err != nil {
 		t.Fatal(err)
@@ -183,6 +186,7 @@ func TestNoPidButAProgramsIsEverTakenForOne(t *testing.T) {
 }
 
 func TestAGroupIsStoppedWholeAfterItsLeaderEnded(t *testing.T) {
+	t.Parallel()
 	// The program starts a child holding its output and ends: the child is
 	// stopped through the group, whose leader is not reaped meanwhile.
 	dir := t.TempDir()
@@ -226,6 +230,7 @@ func TestAGroupIsStoppedWholeAfterItsLeaderEnded(t *testing.T) {
 }
 
 func TestAProgramHeldRunsOnlyOnceLetGoAndIsTheProcessRecorded(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	scripts, record := filepath.Join(dir, "scripts.json"), filepath.Join(dir, "record.jsonl")
 	writeJSON(t, scripts, [][]fakeagent.Step{{{Out: "{}"}}})
@@ -275,6 +280,7 @@ func TestAProgramHeldRunsOnlyOnceLetGoAndIsTheProcessRecorded(t *testing.T) {
 }
 
 func TestTheFolderStaysLockedWhileAnythingTheProgramStartedLives(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("on Windows the program's job, not an inherited lock, ends what it started")
 	}
@@ -323,6 +329,7 @@ func TestTheFolderStaysLockedWhileAnythingTheProgramStartedLives(t *testing.T) {
 }
 
 func TestOnceTheLeaderIsGoneTheLadderGoesByItsGroup(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("a job ends whole on Windows")
 	}

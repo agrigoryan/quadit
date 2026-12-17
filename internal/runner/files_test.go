@@ -57,6 +57,7 @@ func testGitEnv() []string {
 }
 
 func TestTheFilesARunChangedAreWhatChangedInItsFolderSinceItBegan(t *testing.T) {
+	t.Parallel()
 	dir := gitRepo(t, map[string]string{"README.md": "# game\n", "main.go": "package main\n\nfunc main() {}\n", "old.txt": "a\nb\n",
 		"dirty.txt": "1\n", "notes/kept.md": "x\n"})
 	// Changed before the run: a tracked file edited, an untracked one.
@@ -86,6 +87,7 @@ func TestTheFilesARunChangedAreWhatChangedInItsFolderSinceItBegan(t *testing.T) 
 }
 
 func TestTheFilesOfARunAreOnlyThoseOfItsFolderInTheRepository(t *testing.T) {
+	t.Parallel()
 	root := gitRepo(t, map[string]string{"game/a.txt": "a\n", "other/b.txt": "b\n"})
 	dir := filepath.Join(root, "game")
 	ctx := context.Background()
@@ -100,6 +102,7 @@ func TestTheFilesOfARunAreOnlyThoseOfItsFolderInTheRepository(t *testing.T) {
 }
 
 func TestARepositoryWithNoCommitCountsEverythingNewAndAFolderNotOneNothing(t *testing.T) {
+	t.Parallel()
 	dir := gitRepo(t, nil)
 	ctx := context.Background()
 	st := gitNow(ctx, dir, testGitEnv())
@@ -123,6 +126,7 @@ func TestARepositoryWithNoCommitCountsEverythingNewAndAFolderNotOneNothing(t *te
 }
 
 func TestTheFilesOfARunAreAtMostTwoHundred(t *testing.T) {
+	t.Parallel()
 	dir := gitRepo(t, map[string]string{"README.md": "x\n"})
 	ctx := context.Background()
 	st := gitNow(ctx, dir, testGitEnv())
@@ -136,6 +140,7 @@ func TestTheFilesOfARunAreAtMostTwoHundred(t *testing.T) {
 }
 
 func TestARunsEndNamesTheFilesItsProgramChanged(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", []fakeagent.Step{working[0], working[1], {Touch: "made.txt"},
 		{Out: `{"type":"result","subtype":"success","is_error":false,"result":"Made it."}`}})
 	dir := w.folders["SVA"]
@@ -155,6 +160,7 @@ func TestARunsEndNamesTheFilesItsProgramChanged(t *testing.T) {
 // is read: a binary one by a NUL anywhere in its first 8000 bytes, one
 // past its share or past what is left of all not known (0).
 func TestANewFilesLinesAreCountedWithinWhatIsRead(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "late-nul"), strings.Repeat("a\n", 2500)+"\x00")
 	write(t, filepath.Join(dir, "text"), "a\nb\nc")
@@ -177,6 +183,7 @@ func TestANewFilesLinesAreCountedWithinWhatIsRead(t *testing.T) {
 // git runs with nothing that could hang it or point it elsewhere: no
 // configuration from the runner's environment, no prompt, no helper.
 func TestGitRunsWithNothingThatCouldHangOrRedirectIt(t *testing.T) {
+	t.Parallel()
 	env := gitEnv([]string{"PATH=/bin", "GIT_DIR=/x", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=core.fsmonitor", "GIT_CONFIG_VALUE_0=evil",
 		"GIT_CONFIG_PARAMETERS='a.b=c'", "GIT_ASKPASS=/bin/ask", "GIT_EXTERNAL_DIFF=/bin/diff"})
 	want := []string{"PATH=/bin", "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=", "GIT_NO_LAZY_FETCH=1"}
@@ -188,6 +195,7 @@ func TestGitRunsWithNothingThatCouldHangOrRedirectIt(t *testing.T) {
 // A scan whose time is over, or that is cut, tells no files; what git
 // prints past its bound is not read.
 func TestAScanCutTellsNoFiles(t *testing.T) {
+	t.Parallel()
 	dir := gitRepo(t, map[string]string{"a.txt": "a\n"})
 	st := gitNow(context.Background(), dir, testGitEnv())
 	write(t, filepath.Join(dir, "a.txt"), "b\n")

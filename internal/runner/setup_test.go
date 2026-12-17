@@ -11,6 +11,7 @@ import (
 )
 
 func TestASetupThatNamesAnotherComputerIsPassedOverWhileServing(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
 	w.serve()
 	w.srv.waitFor(t, "registration", func(f *fakeServer) bool { return len(f.regs) > 0 })
@@ -36,6 +37,7 @@ func TestASetupThatNamesAnotherComputerIsPassedOverWhileServing(t *testing.T) {
 }
 
 func TestAClaimWithNoTokenOfQuaditsFormIsNotStarted(t *testing.T) {
+	t.Parallel()
 	for _, token := range []string{"-", "qrun_x", "type", "qd_abcdefgh_" + strings.Repeat("x", 39) + "\""} {
 		w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
 		w.srv.token = token
@@ -51,6 +53,7 @@ func TestAClaimWithNoTokenOfQuaditsFormIsNotStarted(t *testing.T) {
 }
 
 func TestARunIsMatchedToItsFolderByTheProjectsIDAndOnlyThatVeryFolder(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
 	w.srv.anyFolder = true
 	renamed := w.claim("SVA-12")
@@ -84,6 +87,7 @@ func TestARunIsMatchedToItsFolderByTheProjectsIDAndOnlyThatVeryFolder(t *testing
 }
 
 func TestARetryKeepsTheSessionOfTheAttemptThatWorked(t *testing.T) {
+	t.Parallel()
 	failing := 1
 	w := newWorld(t, "codex",
 		[]fakeagent.Step{{Out: `{"type":"thread.started","thread_id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}`}, {Err: "stream error: connection reset"}, {Exit: &failing}},
@@ -99,6 +103,7 @@ func TestARetryKeepsTheSessionOfTheAttemptThatWorked(t *testing.T) {
 }
 
 func TestNothingIsTriedAgainOnceTheProgramAccepted(t *testing.T) {
+	t.Parallel()
 	failing := 1
 	w := newWorld(t, "claude", []fakeagent.Step{
 		{Out: `{"type":"system","subtype":"init","session_id":"{session}"}`},
@@ -117,6 +122,7 @@ func TestNothingIsTriedAgainOnceTheProgramAccepted(t *testing.T) {
 }
 
 func TestAnAgentNotOfTheFormsTheServerChecksIsNotStarted(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "codex", fixture("codex-fresh", 0, ""))
 	var runs []string
 	for i, set := range []func(c *Claim){

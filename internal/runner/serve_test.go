@@ -19,6 +19,7 @@ import (
 )
 
 func TestARunIsClaimedAcceptedReportedAndEndsDone(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
@@ -89,6 +90,7 @@ func itemsSaid(items []RunItem) []string {
 }
 
 func TestTheProgramFindsThisQuaditFirstOnItsPath(t *testing.T) {
+	t.Parallel()
 	env := programEnv([]string{"PATH=/usr/bin", "HOME=/h", "QUADIT_URL=x", "QUADIT_CONFIG=y", "CLAUDE_CODE_ENTRYPOINT=z", "ELECTRON_RUN_AS_NODE=1", "ANTHROPIC_BASE_URL=u"},
 		filepath.Join("/opt", "q", "quadit"), &runVars{URL: "https://q", Workspace: "w", Token: "t", Run: "r"})
 	want := []string{"PATH=" + filepath.Join("/opt", "q") + string(os.PathListSeparator) + "/usr/bin", "HOME=/h", "ANTHROPIC_BASE_URL=u", "QUADIT_URL=https://q",
@@ -99,6 +101,7 @@ func TestTheProgramFindsThisQuaditFirstOnItsPath(t *testing.T) {
 }
 
 func TestItemsAreSentAHundredAWriteEachAsItIsNow(t *testing.T) {
+	t.Parallel()
 	steps := []fakeagent.Step{{Out: `{"type":"system","subtype":"init","session_id":"{session}"}`}}
 	for i := range 250 {
 		steps = append(steps,
@@ -131,6 +134,7 @@ func TestItemsAreSentAHundredAWriteEachAsItIsNow(t *testing.T) {
 }
 
 func TestAStopEndsTheRunStoppedWithTheProgramGone(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", []fakeagent.Step{
 		{Out: `{"type":"system","subtype":"init","session_id":"{session}"}`},
 		{Out: `{"type":"assistant","message":{"content":[{"type":"text","text":"Working."}]}}`},
@@ -159,6 +163,7 @@ func TestAStopEndsTheRunStoppedWithTheProgramGone(t *testing.T) {
 }
 
 func TestAPromptTheProgramNeverReadsHoldsNothingUp(t *testing.T) {
+	t.Parallel()
 	// The program leaves its prompt unread, starts a child that holds its
 	// standard input and output, and ends: the run ends, the child with it.
 	w := newWorld(t, "claude", []fakeagent.Step{
@@ -191,6 +196,7 @@ func TestAPromptTheProgramNeverReadsHoldsNothingUp(t *testing.T) {
 }
 
 func TestTheRunnerStoppingEndsEachRunInterruptedNeverStopped(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", []fakeagent.Step{
 		{Out: `{"type":"system","subtype":"init","session_id":"{session}"}`},
 		{Out: `{"type":"assistant","message":{"content":[{"type":"text","text":"Working."}]}}`},
@@ -212,6 +218,7 @@ func TestTheRunnerStoppingEndsEachRunInterruptedNeverStopped(t *testing.T) {
 }
 
 func TestASecondRunnerOnTheComputerIsRefused(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude")
 	w.serve()
 	w.srv.waitFor(t, "registration", func(f *fakeServer) bool { return len(f.regs) > 0 })
@@ -223,6 +230,7 @@ func TestASecondRunnerOnTheComputerIsRefused(t *testing.T) {
 }
 
 func TestTheComputerRegistersWhatItFoundAndItsFolders(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "codex")
 	w.srv.computer.Folders = []Folder{{ProjectID: "p-OLD", ProjectKey: "OLD", Label: "~/old"}}
 	w.serve()
@@ -247,6 +255,7 @@ func TestTheComputerRegistersWhatItFoundAndItsFolders(t *testing.T) {
 }
 
 func TestARunWithNoFolderOnTheComputerFailsToStartSayingWhich(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude")
 	if err := os.Remove(w.folders["GAM"]); err != nil {
 		t.Fatal(err)
@@ -269,6 +278,7 @@ func TestARunWithNoFolderOnTheComputerFailsToStartSayingWhich(t *testing.T) {
 // begun, no resume) starts fresh and is told so; a conversation that never
 // had one is not.
 func TestAnEarlierSessionNotToBeResumedIsSaidFromTheClaim(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""), fixture("claude-fresh", 0, ""))
 	w.srv.anyFolder = true
 	c := w.claim("SVA-12")
@@ -287,6 +297,7 @@ func TestAnEarlierSessionNotToBeResumedIsSaidFromTheClaim(t *testing.T) {
 // A run handed out again (its attempt above 1) is told an earlier start
 // may have begun.
 func TestARunHandedOutAgainIsToldAnEarlierStartMayHaveBegun(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
 	c := w.claim("SVA-12")
 	c.Run.Attempt = 2
@@ -299,6 +310,7 @@ func TestARunHandedOutAgainIsToldAnEarlierStartMayHaveBegun(t *testing.T) {
 }
 
 func TestALostSessionGivesOneFreshStartThatSaysSo(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", fixture("claude-lost", 1, "No conversation found with session ID: {session}"), fixture("claude-fresh", 0, ""))
 	c := w.claim("SVA-12")
 	old := id.New()
@@ -322,6 +334,7 @@ func TestALostSessionGivesOneFreshStartThatSaysSo(t *testing.T) {
 }
 
 func TestAUsageLimitEndsTheRunWithItsResetTime(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", fixture("claude-limit", 1, ""))
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
@@ -332,6 +345,7 @@ func TestAUsageLimitEndsTheRunWithItsResetTime(t *testing.T) {
 }
 
 func TestNotSignedInEndsTheRunAndProbesAgain(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", fixture("claude-signedout", 1, ""))
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
@@ -344,6 +358,7 @@ func TestNotSignedInEndsTheRunAndProbesAgain(t *testing.T) {
 // A name asked for is sent until the server takes it, and kept here; a
 // rename made on the server since is kept here too, never overwritten.
 func TestTheComputersNameIsTheServersOnceTaken(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", fixture("claude-signedout", 1, ""))
 	w.serveAs("New Mac")
 	named := func(want string) func() bool {
@@ -365,6 +380,7 @@ func TestTheComputersNameIsTheServersOnceTaken(t *testing.T) {
 }
 
 func TestAProgramSilentForHalfAnHourAwakeIsStoppedAsIdle(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", []fakeagent.Step{
 		{Out: `{"type":"system","subtype":"init","session_id":"{session}"}`},
 		{Out: `{"type":"assistant","message":{"content":[{"type":"text","text":"Thinking."}]}}`},
@@ -384,6 +400,7 @@ func TestAProgramSilentForHalfAnHourAwakeIsStoppedAsIdle(t *testing.T) {
 }
 
 func TestTheRunTokenIsNeverInTheLogTheTranscriptOrTheReply(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("a", maxTitle-20) // a cut leaves 20 characters of the token
 	w := newWorld(t, "claude", []fakeagent.Step{
 		{Out: `{"type":"system","subtype":"init","session_id":"{session}"}`},
@@ -434,6 +451,7 @@ func TestTheRunTokenIsNeverInTheLogTheTranscriptOrTheReply(t *testing.T) {
 }
 
 func TestARunNoLongerTheComputersIsStoppedAndForgotten(t *testing.T) {
+	t.Parallel()
 	for _, phase := range []string{"claim lapsed", "ended by the server", "accept refused", "end refused"} {
 		t.Run(phase, func(t *testing.T) {
 			script := []fakeagent.Step{
@@ -478,6 +496,7 @@ func TestARunNoLongerTheComputersIsStoppedAndForgotten(t *testing.T) {
 }
 
 func TestAComputerRemovedStopsWhatRunsAndServesNoMore(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", []fakeagent.Step{
 		{Out: `{"type":"system","subtype":"init","session_id":"{session}"}`},
 		{UntilSignal: []string{"{}"}},
@@ -507,6 +526,7 @@ func TestAComputerRemovedStopsWhatRunsAndServesNoMore(t *testing.T) {
 }
 
 func TestTheServerAwayAndBackGetsEveryReport(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
 	// Each report is taken once with its answer lost, so it is sent again
 	// under its own id; and the server is away while the program works.
@@ -540,6 +560,7 @@ func TestTheServerAwayAndBackGetsEveryReport(t *testing.T) {
 }
 
 func TestTwoRunsWorkAtOnceInTwoFoldersButNeverTwoInOne(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", []fakeagent.Step{
 		{Out: `{"type":"system","subtype":"init","session_id":"{session}"}`},
 		{Out: `{"type":"assistant","message":{"content":[{"type":"text","text":"Working."}]}}`},
@@ -585,6 +606,7 @@ func TestTwoRunsWorkAtOnceInTwoFoldersButNeverTwoInOne(t *testing.T) {
 }
 
 func TestARunWaitsWhileSomethingFromAnEarlierRunStillWorksInItsFolder(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
 	identity, err := FolderIdentity(w.folders["SVA"])
 	if err != nil {
@@ -612,6 +634,7 @@ func TestARunWaitsWhileSomethingFromAnEarlierRunStillWorksInItsFolder(t *testing
 }
 
 func TestASessionWrittenOutsideQuaditAMomentAgoIsWaitedFor(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
 	c := w.claim("SVA-12")
 	session := id.New()
@@ -644,6 +667,7 @@ func TestASessionWrittenOutsideQuaditAMomentAgoIsWaitedFor(t *testing.T) {
 }
 
 func TestFoldersAreReconciledOnlyWhileNoCommandChangesTheSetup(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "codex")
 	w.srv.computer.Folders = []Folder{{ProjectID: "p-OLD", ProjectKey: "OLD", Label: "~/old"}}
 	held, err := HoldSetup(w.dir)
@@ -661,6 +685,7 @@ func TestFoldersAreReconciledOnlyWhileNoCommandChangesTheSetup(t *testing.T) {
 }
 
 func TestTheServerIsReachedWithTheSetupReadUnderTheServeLock(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude")
 	cfg := w.config()
 	srv := cfg.Server
@@ -687,6 +712,7 @@ func TestTheServerIsReachedWithTheSetupReadUnderTheServeLock(t *testing.T) {
 }
 
 func TestAPromptLargerThanAPipeHoldsArrivesWhole(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
 	var items []Item
 	// The most a prompt holds: its items, each of 200 characters of four
@@ -707,6 +733,7 @@ func TestAPromptLargerThanAPipeHoldsArrivesWhole(t *testing.T) {
 // Serve given the computer it serves as (quadit runner --computer ID
 // serve) serves no other: the setup it reads under its lock is checked.
 func TestServeGivenAComputerServesNoOther(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", working)
 	cfg := w.config()
 	cfg.Computer = "0199cccc-0000-7000-8000-00000000000f"
@@ -725,6 +752,7 @@ func TestServeGivenAComputerServesNoOther(t *testing.T) {
 // transcript, the log or the reply; a short value, and one of a name that
 // says no secret, are left as they are.
 func TestASecretOfTheProgramsEnvironmentIsMaskedWhereverItGoes(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", []fakeagent.Step{
 		{Out: `{"type":"system","subtype":"init","session_id":"{session}"}`},
 		{Out: `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"env"}}]}}`},

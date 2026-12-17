@@ -13,6 +13,7 @@ import (
 // evidence at the top of claude.go and codex.go leaves out, a stream
 // written by hand.
 func TestEachReaderTakesOnlyWhatItsEvidenceSays(t *testing.T) {
+	t.Parallel()
 	const (
 		init       = `{"type":"system","subtype":"init","session_id":"11111111-1111-1111-1111-111111111111"}`
 		said       = `{"type":"assistant","message":{"content":[{"type":"text","text":"Done it."}]}}`
@@ -93,6 +94,7 @@ func TestEachReaderTakesOnlyWhatItsEvidenceSays(t *testing.T) {
 }
 
 func TestAProgramThatEndsWellWithoutTakingTheTaskOnIsNotDone(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", fixture("claude-recorded-compaction", 0, ""))
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
@@ -103,6 +105,7 @@ func TestAProgramThatEndsWellWithoutTakingTheTaskOnIsNotDone(t *testing.T) {
 }
 
 func TestAnAnswerCutIsCutBetweenCharacters(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("a", maxFinal-1) + "é and more"
 	for _, p := range []agentProgram{claudeCode{}, codex{}} {
 		reader := p.Reader(runSpec{Now: time.Now})
@@ -123,6 +126,7 @@ func TestAnAnswerCutIsCutBetweenCharacters(t *testing.T) {
 }
 
 func TestALineNotInUTF8OrLostIsUnreadableAndTakesBackAnEnd(t *testing.T) {
+	t.Parallel()
 	for _, p := range []agentProgram{claudeCode{}, codex{}} {
 		lines := map[string][]string{
 			"claude": {`{"type":"assistant","message":{"content":[{"type":"text","text":"x"}]}}`, `{"type":"result","subtype":"success","is_error":false,"result":"Done."}`},
@@ -146,6 +150,7 @@ func TestALineNotInUTF8OrLostIsUnreadableAndTakesBackAnEnd(t *testing.T) {
 }
 
 func TestCodexForgetsAToolOnceBothItsEdgesWereSeen(t *testing.T) {
+	t.Parallel()
 	r := codex{}.Reader(runSpec{Now: time.Now}).(*codexReader)
 	r.Line([]byte(`{"type":"turn.started"}`))
 	begun := 0
@@ -164,6 +169,7 @@ func TestCodexForgetsAToolOnceBothItsEdgesWereSeen(t *testing.T) {
 }
 
 func TestTheLinesQueuedAreBoundedAndHoldTheReaderBack(t *testing.T) {
+	t.Parallel()
 	q := newLineQueue()
 	q.most = 100
 	q.add(outputLine{text: make([]byte, 80)})
@@ -184,6 +190,7 @@ func TestTheLinesQueuedAreBoundedAndHoldTheReaderBack(t *testing.T) {
 }
 
 func TestTheLinesQueuedAreBoundedInNumberToo(t *testing.T) {
+	t.Parallel()
 	q := newLineQueue()
 	q.mostLines = 3
 	for range 3 {
@@ -204,6 +211,7 @@ func TestTheLinesQueuedAreBoundedInNumberToo(t *testing.T) {
 }
 
 func TestCodexKeepsNoHugeToolID(t *testing.T) {
+	t.Parallel()
 	r := codex{}.Reader(runSpec{Now: time.Now}).(*codexReader)
 	r.Line([]byte(`{"type":"turn.started"}`))
 	huge := strings.Repeat("x", 100000)
@@ -220,6 +228,7 @@ func TestCodexKeepsNoHugeToolID(t *testing.T) {
 }
 
 func TestAQueueLetGoOfWakesTheReaderWaitingForRoomAndSaysLinesWereLost(t *testing.T) {
+	t.Parallel()
 	q := newLineQueue()
 	q.most = 100
 	q.add(outputLine{text: make([]byte, 80)})

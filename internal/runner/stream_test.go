@@ -59,6 +59,7 @@ func readLines(t *testing.T, lines ...string) []RunItem {
 // the new one's; a message with no id is read whole only; a subagent's
 // stream and the agent's, of one id, are two texts.
 func TestTextsBeingSaidAreTheirMessagesOwn(t *testing.T) {
+	t.Parallel()
 	items := readLines(t,
 		streamLine("", "msg_a", messageStart("msg_a", 1)), streamLine("", "msg_a", blockStart(0, "text")), streamLine("", "msg_a", textDelta(0, "Half")),
 		streamLine("", "msg_b", messageStart("msg_b", 1)), streamLine("", "msg_b", blockStart(0, "text")), streamLine("", "msg_b", textDelta(0, "Whole ")),
@@ -89,6 +90,7 @@ func TestTextsBeingSaidAreTheirMessagesOwn(t *testing.T) {
 // item ok, for as long as the program says; one left running at the end
 // ends ok.
 func TestAThinkingRunsFromItsStart(t *testing.T) {
+	t.Parallel()
 	reader := claudeCode{}.Reader(runSpec{Now: time.Now})
 	tr := newPlainTranscript()
 	var seen []string
@@ -122,6 +124,7 @@ func TestAThinkingRunsFromItsStart(t *testing.T) {
 // messages said at once are not mixed up, a message's end adds to that
 // message alone, and a later whole line telling more counts the more.
 func TestUsageIsEachMessagesOwn(t *testing.T) {
+	t.Parallel()
 	reader := claudeCode{}.Reader(runSpec{Now: time.Now})
 	tr := newPlainTranscript()
 	tr.workIn("/home/p/game", true)
@@ -143,6 +146,7 @@ func TestUsageIsEachMessagesOwn(t *testing.T) {
 // texts counted in), nothing more of a text is kept, and a text cut once
 // takes nothing more, which would leave a hole.
 func TestTextsBeingSaidAreHeldWithinTheBound(t *testing.T) {
+	t.Parallel()
 	tr := newPlainTranscript()
 	chunk := strings.Repeat("a", 64<<10)
 	for i := range 400 {
@@ -172,6 +176,7 @@ func TestTextsBeingSaidAreHeldWithinTheBound(t *testing.T) {
 // While a refused write is cut in halves, a text growing all along does
 // not take the place of the rest: what the server took is no suspect.
 func TestARefusedWriteIsSplitPastATextBeingSaid(t *testing.T) {
+	t.Parallel()
 	tr := newPlainTranscript()
 	tr.said([]programEvent{textGrew{ID: "a", Text: "Going"}})
 	for i := range 4 {
@@ -209,6 +214,7 @@ func TestARefusedWriteIsSplitPastATextBeingSaid(t *testing.T) {
 // masked, as it ended, and is the run's last words; a word split in the
 // log is no secret there: a delta is logged as its size.
 func TestATextBeingSaidKeepsSecretsAtItsEdges(t *testing.T) {
+	t.Parallel()
 	const secret = "qd_0123456789abcdef"
 	newTr := func() *transcript {
 		return newTranscript(1, func(s string) string { return strings.ReplaceAll(s, secret, "[run token]") },
@@ -239,6 +245,7 @@ func TestATextBeingSaidKeepsSecretsAtItsEdges(t *testing.T) {
 // said: the end's last message is what the agent said; why it stopped is
 // the end's reason.
 func TestARunInterruptedMidTextEndsWithItsWords(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", []fakeagent.Step{
 		{Out: `{"type":"system","subtype":"init","session_id":"{session}"}`},
 		{Out: streamLine("", "msg_1", messageStart("msg_1", 1))}, {Out: streamLine("", "msg_1", blockStart(0, "text"))},

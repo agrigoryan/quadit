@@ -51,6 +51,7 @@ func claimNow(t *testing.T, srv Server) *Claim {
 }
 
 func TestTheClientHoldsToTheRealRoutesFromClaimToEnd(t *testing.T) {
+	t.Parallel()
 	rs := startRealServer(t)
 	project := rs.project("SVA")
 	rs.agent("artist", "claude")
@@ -124,6 +125,7 @@ func TestTheClientHoldsToTheRealRoutesFromClaimToEnd(t *testing.T) {
 }
 
 func TestTheClientHoldsToTheRealRoutesOnAStop(t *testing.T) {
+	t.Parallel()
 	rs := startRealServer(t)
 	project := rs.project("SVA")
 	rs.agent("artist", "claude")
@@ -171,6 +173,7 @@ func TestTheClientHoldsToTheRealRoutesOnAStop(t *testing.T) {
 // claimed, then ends failed with program_error, which the server takes,
 // as it refuses a done.
 func TestTheClientHoldsToTheRealRoutesOnAnAcceptRefused(t *testing.T) {
+	t.Parallel()
 	rs := startRealServer(t)
 	project := rs.project("SVA")
 	rs.agent("artist", "codex")
@@ -200,6 +203,7 @@ func TestTheClientHoldsToTheRealRoutesOnAnAcceptRefused(t *testing.T) {
 // folder, may go on in it. An earlier session not to be resumed is one of
 // generation above zero without resume.
 func TestTheClaimSaysWhetherAnEarlierSessionCanBeResumed(t *testing.T) {
+	t.Parallel()
 	rs := startRealServer(t)
 	project := rs.project("SVA")
 	rs.agent("artist", "claude")
@@ -236,6 +240,7 @@ func TestTheClaimSaysWhetherAnEarlierSessionCanBeResumed(t *testing.T) {
 }
 
 func TestTheClientHoldsToTheRealRoutesOnALapseAndAComputerRemoved(t *testing.T) {
+	t.Parallel()
 	rs := startRealServer(t)
 	project := rs.project("SVA")
 	rs.agent("artist", "claude")
@@ -267,6 +272,7 @@ func TestTheClientHoldsToTheRealRoutesOnALapseAndAComputerRemoved(t *testing.T) 
 }
 
 func TestAClaimGivenUpClaimsNothing(t *testing.T) {
+	t.Parallel()
 	rs := startRealServer(t)
 	project := rs.project("SVA")
 	rs.agent("artist", "claude")
@@ -295,6 +301,7 @@ func TestAClaimGivenUpClaimsNothing(t *testing.T) {
 // server reads a waiting request's body first, and claims nothing for no
 // one.
 func TestAClaimWithABodyGivenUpClaimsNothing(t *testing.T) {
+	t.Parallel()
 	rs := startRealServer(t)
 	project := rs.project("SVA")
 	rs.agent("artist", "claude")
@@ -385,6 +392,7 @@ func refusals(t *testing.T, srv Server, c *Claim) {
 }
 
 func TestTheFakeAndTheRealRoutesRefuseAlike(t *testing.T) {
+	t.Parallel()
 	t.Run("real", func(t *testing.T) {
 		rs := startRealServer(t)
 		project := rs.project("SVA")
@@ -436,6 +444,7 @@ func sendAll(t *testing.T, srv Server, c *Claim, tr *transcript) (writes, refusa
 // past the server's range; and one item the server refuses loses none of
 // its neighbors.
 func TestTheTranscriptFitsTheRealServersBounds(t *testing.T) {
+	t.Parallel()
 	rs := startRealServer(t)
 	project := rs.project("SVA")
 	rs.agent("artist", "claude")
@@ -501,6 +510,7 @@ func TestTheTranscriptFitsTheRealServersBounds(t *testing.T) {
 // watch answers it ended and forced, and the runner's watch hears the
 // force first.
 func TestTheRealServerEndsAForcedClaimedRunAndSaysItWasForced(t *testing.T) {
+	t.Parallel()
 	rs := startRealServer(t)
 	project := rs.project("SVA")
 	rs.agent("artist", "claude")
@@ -524,6 +534,7 @@ func TestTheRealServerEndsAForcedClaimedRunAndSaysItWasForced(t *testing.T) {
 // messages) is written running, longer, then ok, under one ordinal, and
 // the real server takes each write as it is.
 func TestTheRealServerTakesATextAsItGrows(t *testing.T) {
+	t.Parallel()
 	rs := startRealServer(t)
 	project := rs.project("SVA")
 	rs.agent("artist", "claude")
@@ -567,6 +578,7 @@ func TestTheRealServerTakesATextAsItGrows(t *testing.T) {
 // The plan (a recording of Claude Code keeping a to-do list) is one item
 // the real server takes: running as the list changes, ok at the run's end.
 func TestTheRealServerTakesThePlan(t *testing.T) {
+	t.Parallel()
 	rs := startRealServer(t)
 	project := rs.project("SVA")
 	rs.agent("artist", "claude")

@@ -226,7 +226,10 @@ func rewriteHeader(t *testing.T, file string, items []string, usage *Usage) {
 	}
 }
 
-func TestClaudeCodeOutputIsRead(t *testing.T) { readFixtures(t, claudeCode{}) }
+func TestClaudeCodeOutputIsRead(t *testing.T) {
+	t.Parallel()
+	readFixtures(t, claudeCode{})
+}
 
 // TestNoFixtureSaysWhoseItWas keeps the recordings in testdata, which this
 // public repository carries, free of what could tell whose they were
@@ -235,6 +238,7 @@ func TestClaudeCodeOutputIsRead(t *testing.T) { readFixtures(t, claudeCode{}) }
 // among them, with the names of the tools it holds. A recorded one keeps
 // nothing of the plan's use or of when it was made either.
 func TestNoFixtureSaysWhoseItWas(t *testing.T) {
+	t.Parallel()
 	files, _ := filepath.Glob(filepath.Join("testdata", "programs", "*.jsonl"))
 	if len(files) == 0 {
 		t.Fatal("no fixtures")
@@ -308,9 +312,13 @@ func accountsOwn(key string, v any) string {
 	return ""
 }
 
-func TestCodexOutputIsRead(t *testing.T) { readFixtures(t, codex{}) }
+func TestCodexOutputIsRead(t *testing.T) {
+	t.Parallel()
+	readFixtures(t, codex{})
+}
 
 func TestUnknownOutputLinesArePassedOver(t *testing.T) {
+	t.Parallel()
 	for _, p := range []agentProgram{claudeCode{}, codex{}} {
 		t.Run(p.Name(), func(t *testing.T) {
 			reader := p.Reader(runSpec{Folder: "/f", Now: time.Now})
@@ -329,6 +337,7 @@ func TestUnknownOutputLinesArePassedOver(t *testing.T) {
 }
 
 func TestTheCommandsAreArgumentLists(t *testing.T) {
+	t.Parallel()
 	const session = "0199ffff-0000-7000-8000-00000000c1a1"
 	for _, c := range []struct {
 		p    agentProgram
@@ -350,6 +359,7 @@ func TestTheCommandsAreArgumentLists(t *testing.T) {
 }
 
 func TestAResetTimeIsTheNextSuchTime(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 24, 16, 30, 0, 0, time.UTC)
 	for text, want := range map[string]string{
 		"6pm":                "2026-11-24T18:00:00Z",
@@ -372,6 +382,7 @@ func TestAResetTimeIsTheNextSuchTime(t *testing.T) {
 }
 
 func TestAToolIsBegunOnceAndEndedOnEitherEdge(t *testing.T) {
+	t.Parallel()
 	events := func(r streamReader, lines ...string) []programEvent {
 		var out []programEvent
 		for _, l := range lines {
@@ -417,6 +428,7 @@ func TestAToolIsBegunOnceAndEndedOnEitherEdge(t *testing.T) {
 }
 
 func TestOnlyARejectedRateLimitIsAUsageLimit(t *testing.T) {
+	t.Parallel()
 	// As Claude Code 2.1.331 prints it on every run, with rejected statuses
 	// nested where they do not mean the turn was refused.
 	warning := `{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","resetsAt":1795575600,"overageStatus":"rejected",` +
@@ -436,6 +448,7 @@ func TestOnlyARejectedRateLimitIsAUsageLimit(t *testing.T) {
 }
 
 func TestEveryProgramIsKnownByItsName(t *testing.T) {
+	t.Parallel()
 	for _, name := range core.Programs {
 		if p, ok := knownPrograms[name]; !ok || p.Name() != name {
 			t.Fatalf("%s: %v", name, p)
@@ -444,6 +457,7 @@ func TestEveryProgramIsKnownByItsName(t *testing.T) {
 }
 
 func TestAVersionIsReadFromWhatEachProgramPrints(t *testing.T) {
+	t.Parallel()
 	for out, want := range map[string]string{
 		"2.1.331 (Claude Code)\n":   "2.1.331",
 		"codex-cli 0.170.0\n":       "0.170.0",
@@ -457,6 +471,7 @@ func TestAVersionIsReadFromWhatEachProgramPrints(t *testing.T) {
 }
 
 func TestTheSignInCheckSaysSignedInSignedOutOrNotKnown(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		p      agentProgram
 		exit   int
@@ -483,6 +498,7 @@ func TestTheSignInCheckSaysSignedInSignedOutOrNotKnown(t *testing.T) {
 // nothing against it (Claude Code 2.1.348's JSON, Codex 0.177.1's
 // lines; values neutral); anything else unknown.
 func TestTheSignInCheckSaysASubscriptionOnlyOnItsWholeForm(t *testing.T) {
+	t.Parallel()
 	plan := `{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","email":"someone@example.com","subscriptionType":"max"}`
 	for _, c := range []struct {
 		p      agentProgram
@@ -530,6 +546,7 @@ func TestTheSignInCheckSaysASubscriptionOnlyOnItsWholeForm(t *testing.T) {
 // check where the program's rule is known (a key it takes first), and
 // says not known where it is not: never a subscription.
 func TestAKeyOrAProviderInTheRunsEnvironmentIsNeverASubscription(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		p       agentProgram
 		env     []string
@@ -569,6 +586,7 @@ func TestAKeyOrAProviderInTheRunsEnvironmentIsNeverASubscription(t *testing.T) {
 // API key there is the program's sign-in, as it would be the run's, and
 // a provider chosen there is not known.
 func TestTheSignInKindIsThatOfTheEnvironmentTheProgramIsStartedWith(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude")
 	cfg := w.config()
 	kind := func(cfg Config) string {
@@ -594,6 +612,7 @@ func TestTheSignInKindIsThatOfTheEnvironmentTheProgramIsStartedWith(t *testing.T
 }
 
 func TestASessionFileIsFoundWhereEachProgramKeepsIt(t *testing.T) {
+	t.Parallel()
 	const session = "0199ffff-0000-7000-8000-00000000c1a1"
 	home := t.TempDir()
 	folder := filepath.Join(home, "devel", "game")
@@ -618,6 +637,7 @@ func TestASessionFileIsFoundWhereEachProgramKeepsIt(t *testing.T) {
 }
 
 func TestClaudeCodesProjectNameIsItsFolderSpelledOut(t *testing.T) {
+	t.Parallel()
 	if got := claudeProjectName(`C:\Users\ann\game`); got != "C--Users-ann-game" {
 		t.Fatalf("got %q", got)
 	}
@@ -664,6 +684,7 @@ func TestAPromptIsGivenWithinItsTimeOrSaidNotGiven(t *testing.T) {
 // An error's text is masked before it is cut: no cut leaves a part of the
 // token in the detail.
 func TestAnErrorIsMaskedBeforeItIsCut(t *testing.T) {
+	t.Parallel()
 	const token = "qd_0123456789abcdef0123456789abcdef"
 	mask := strings.NewReplacer(token, "[run token]")
 	for _, p := range []agentProgram{claudeCode{}, codex{}} {
@@ -681,6 +702,7 @@ func TestAnErrorIsMaskedBeforeItIsCut(t *testing.T) {
 // session marks of a file holding null, the stuck records and Codex's
 // sessions.
 func TestStateIsReadAsItIsWhatever(t *testing.T) {
+	t.Parallel()
 	const session = "0199ffff-0000-7000-8000-00000000c1a2"
 	odd := "odd[1]*?"
 	if runtime.GOOS == "windows" {
@@ -720,6 +742,7 @@ func TestStateIsReadAsItIsWhatever(t *testing.T) {
 // Nothing said takes no task on: a message of "", null or empty blocks;
 // nor anything after a Codex turn that failed, until another starts.
 func TestNothingSaidTakesNoTaskOn(t *testing.T) {
+	t.Parallel()
 	accepts := func(r streamReader, lines ...string) bool {
 		for _, l := range lines {
 			if slices.Contains(r.Line([]byte(l)), programEvent(turnTaken{})) {

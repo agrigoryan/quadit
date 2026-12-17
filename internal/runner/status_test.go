@@ -16,6 +16,7 @@ import (
 
 // The desktop app reads these names: they change only with it.
 func TestTheStatusJSONKeepsItsFieldNames(t *testing.T) {
+	t.Parallel()
 	probed := "2026-12-16T09:59:00Z"
 	st := Status{Version: "1.2.3",
 		Setup:    &StatusSetup{Server: "https://q.example", Workspace: StatusWorkspace{ID: "w1", Slug: "acme", Name: "Acme"}, Computer: StatusComputer{ID: "c1", Name: "Desk"}},
@@ -44,6 +45,7 @@ func TestTheStatusJSONKeepsItsFieldNames(t *testing.T) {
 }
 
 func TestTheStatusOfAComputerNotSetUpHasNoSetupAndEmptyLists(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude")
 	cfg := w.config()
 	cfg.Dir = filepath.Join(t.TempDir(), "runner")
@@ -75,6 +77,7 @@ func TestTheStatusOfAComputerNotSetUpHasNoSetupAndEmptyLists(t *testing.T) {
 }
 
 func TestTheStatusSaysTheSetupTheRunsAndTheProgramsAsTheyAreHere(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", []fakeagent.Step{
 		{Out: `{"type":"system","subtype":"init","session_id":"{session}"}`},
 		{Out: `{"type":"assistant","message":{"content":[{"type":"text","text":"Working."}]}}`},
@@ -133,6 +136,7 @@ func TestTheStatusSaysTheSetupTheRunsAndTheProgramsAsTheyAreHere(t *testing.T) {
 // Every word status --json says in its enums, pinned: the desktop app
 // reads these, and a word changed here is a change it must make too.
 func TestStatusEnumsAreTheseWordsAndNoOthers(t *testing.T) {
+	t.Parallel()
 	for got, want := range map[string]string{
 		RunWorking: "working", RunWaiting: "waiting", RunEnding: "ending", RunProgramEnded: "program_ended",
 		RunClosed: "closed", RunUnreadable: "unreadable", RunAnotherComputers: "another_computers",

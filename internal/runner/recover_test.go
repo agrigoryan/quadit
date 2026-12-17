@@ -52,6 +52,7 @@ func (w *world) open() []string {
 }
 
 func TestRecoveryStopsEveryProgramLeftAndWritesEveryEndBeforeSendingOrClaiming(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude")
 	var left []Claim
 	var cmds []*exec.Cmd
@@ -106,6 +107,7 @@ func TestRecoveryStopsEveryProgramLeftAndWritesEveryEndBeforeSendingOrClaiming(t
 }
 
 func TestAStopAskedWhileNoRunnerServedEndsTheRunStopped(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude")
 	c := w.claim("SVA-12")
 	c.Run.ClaimID = id.New()
@@ -120,6 +122,7 @@ func TestAStopAskedWhileNoRunnerServedEndsTheRunStopped(t *testing.T) {
 }
 
 func TestARunThatCannotBeToldAboutIsLeftAsItIsWithItsFolderClosed(t *testing.T) {
+	t.Parallel()
 	for _, how := range []string{"record unreadable", "program not told", "end unreadable"} {
 		t.Run(how, func(t *testing.T) {
 			w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
@@ -188,6 +191,7 @@ func TestARunThatCannotBeToldAboutIsLeftAsItIsWithItsFolderClosed(t *testing.T) 
 }
 
 func TestARunOfAnotherComputerIsLeftAloneAndSaid(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
 	c := w.claim("SVA-12")
 	c.Run.ClaimID = id.New()
@@ -225,6 +229,7 @@ func TestARunOfAnotherComputerIsLeftAloneAndSaid(t *testing.T) {
 }
 
 func TestNothingButARunsOwnFolderIsEverRemoved(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	keep := filepath.Join(dir, "runs", "keep")
 	if err := os.MkdirAll(keep, 0o700); err != nil {
@@ -247,6 +252,7 @@ func TestNothingButARunsOwnFolderIsEverRemoved(t *testing.T) {
 }
 
 func TestRecoveryKillsNothingButTheVeryProcessItRecorded(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude")
 	c := w.claim("SVA-12")
 	c.Run.ClaimID = id.New()
@@ -261,6 +267,7 @@ func TestRecoveryKillsNothingButTheVeryProcessItRecorded(t *testing.T) {
 }
 
 func TestRecoveryDeliversAnEndAlreadyWrittenAsItIs(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude")
 	c := w.claim("SVA-12")
 	c.Run.ClaimID = id.New()
@@ -282,6 +289,7 @@ func TestRecoveryDeliversAnEndAlreadyWrittenAsItIs(t *testing.T) {
 }
 
 func TestARunLeftThatIsNoLongerTheComputersIsDropped(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude")
 	c := w.claim("SVA-12")
 	c.Run.ClaimID = id.New() // the server never gave this claim: it is not the run's
@@ -296,6 +304,7 @@ func TestARunLeftThatIsNoLongerTheComputersIsDropped(t *testing.T) {
 }
 
 func TestARunsFolderThatCannotBeReadMeansNoServing(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("a folder that cannot be listed is a Unix mode, and root lists any")
 	}
@@ -319,6 +328,7 @@ func TestARunsFolderThatCannotBeReadMeansNoServing(t *testing.T) {
 }
 
 func TestAnEndWrittenDoesNotSpareTheProgramLeftItsCheck(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude")
 	group, cmd, _, _ := fakeInGroup(t, []fakeagent.Step{{SleepMS: 60_000}})
 	c := w.claim("SVA-12")
@@ -336,6 +346,7 @@ func TestAnEndWrittenDoesNotSpareTheProgramLeftItsCheck(t *testing.T) {
 }
 
 func TestARecordThatDoesNotSayWhoseItIsClosesItsRun(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude")
 	c := w.claim("SVA-12")
 	c.Run.ClaimID = id.New()
@@ -356,6 +367,7 @@ func TestARecordThatDoesNotSayWhoseItIsClosesItsRun(t *testing.T) {
 }
 
 func TestARecordOfAnotherHostSharingTheHomeIsLeftAlone(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude")
 	group, cmd, _, _ := fakeInGroup(t, []fakeagent.Step{{SleepMS: 60_000}})
 	c := w.claim("SVA-12")
@@ -382,6 +394,7 @@ func TestARecordOfAnotherHostSharingTheHomeIsLeftAlone(t *testing.T) {
 }
 
 func TestTheRunnersFolderMustBeAbsolute(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude")
 	cfg := w.config()
 	cfg.Dir = filepath.Join("config", "runner")
@@ -393,6 +406,7 @@ func TestTheRunnersFolderMustBeAbsolute(t *testing.T) {
 // A stop asked while serving starts, recovering what an earlier runner
 // left, is a stop as asked: no error.
 func TestAStopWhileRecoveringIsAStopAsAsked(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude")
 	c := w.claim("SVA-12")
 	c.Run.ClaimID = id.New()

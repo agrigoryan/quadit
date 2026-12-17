@@ -84,6 +84,7 @@ func TestAForceStopIsHeardInTheItemsAnswerToo(t *testing.T) {
 }
 
 func TestARunClaimedAgainGoesOnFromTheOrdinalTheServerHasUpTo(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
 	run := w.srv.request(w.claim("SVA-12"))
 	w.srv.set(func(f *fakeServer) {
@@ -151,6 +152,7 @@ func TestAForceStopCutsTheDrain(t *testing.T) {
 // A force stop that cuts the idle watchdog's ladder ends the run stopped,
 // not idle.
 func TestAForceDuringTheIdleLadderEndsTheRunStopped(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("every signal ends the whole job at once: there is no ladder to cut")
 	}

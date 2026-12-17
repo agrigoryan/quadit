@@ -13,6 +13,7 @@ import (
 )
 
 func TestAClaimThatLapsesBeforeTheAcceptIsDroppedHere(t *testing.T) {
+	t.Parallel()
 	// The program works but has said nothing that accepts the run.
 	w := newWorld(t, "claude", []fakeagent.Step{working[0], working[2]})
 	run := w.srv.request(w.claim("SVA-12"))
@@ -34,6 +35,7 @@ func TestAClaimThatLapsesBeforeTheAcceptIsDroppedHere(t *testing.T) {
 }
 
 func TestARunningRunTheServerTookNoRenewalOfIsStopped(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", working)
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
@@ -67,6 +69,7 @@ func TestARunningRunTheServerTookNoRenewalOfIsStopped(t *testing.T) {
 }
 
 func TestAClaimIsCountedByThisComputersClockAlone(t *testing.T) {
+	t.Parallel()
 	// The server's clock is a minute behind: its claimed_until is past by
 	// this computer's clock as soon as it is given.
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
@@ -79,6 +82,7 @@ func TestAClaimIsCountedByThisComputersClockAlone(t *testing.T) {
 }
 
 func TestAClockSetBackDoesNotHideTheTimeAClaimWentUnrenewed(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", []fakeagent.Step{working[0], working[2]}) // never accepts
 	w.srv.set(func(f *fakeServer) { f.computer.Paused = true })
 	run := w.srv.request(w.claim("SVA-12"))
@@ -99,6 +103,7 @@ func TestAClockSetBackDoesNotHideTheTimeAClaimWentUnrenewed(t *testing.T) {
 }
 
 func TestTheLeaseIsTheOneTheServerSays(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", []fakeagent.Step{working[0], working[2]}) // never accepts
 	w.srv.lease = 2 * time.Minute
 	run := w.srv.request(w.claim("SVA-12"))
@@ -121,6 +126,7 @@ func TestTheLeaseIsTheOneTheServerSays(t *testing.T) {
 }
 
 func TestARenewalOnItsWayIsWaitedForBeforeAClaimIsTakenForLapsed(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", []fakeagent.Step{working[0], working[2]}) // never accepts
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
@@ -153,6 +159,7 @@ func TestARenewalOnItsWayIsWaitedForBeforeAClaimIsTakenForLapsed(t *testing.T) {
 // While the watchdog waits for a renewal on its way, a stop (or the claim
 // lost) still stops the program: the wait holds nothing else back.
 func TestAStopIsSeenWhileARenewalOnItsWayIsWaitedFor(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", []fakeagent.Step{working[0], working[2]}) // never accepts
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
@@ -176,6 +183,7 @@ func TestAStopIsSeenWhileARenewalOnItsWayIsWaitedFor(t *testing.T) {
 }
 
 func TestAProgramIsNotStartedNineMinutesAfterItsClaim(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
 	w.srv.lease = time.Hour // renewed all along, as the folder is waited for
 	setup, err := ReadSetup(w.dir)
@@ -203,6 +211,7 @@ func TestAProgramIsNotStartedNineMinutesAfterItsClaim(t *testing.T) {
 }
 
 func TestAServerThatAnswersNothingAtOnceIsNotAskedInASpin(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude")
 	w.srv.atOnce = true
 	w.serve()
@@ -227,6 +236,7 @@ func TestAServerThatAnswersNothingAtOnceIsNotAskedInASpin(t *testing.T) {
 }
 
 func TestAClaimGrantedLateInItsWaitIsCountedFromItsAnswer(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
 	w.srv.set(func(f *fakeServer) {
 		// The first renewal, which confirms the claim, taken; none after:
@@ -249,6 +259,7 @@ func TestAClaimGrantedLateInItsWaitIsCountedFromItsAnswer(t *testing.T) {
 }
 
 func TestARunRenewsItsClaimFirstAndIsDroppedWhenThatIsRefused(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
 	w.srv.set(func(f *fakeServer) { f.refuse["renew"] = true })
 	run := w.srv.request(w.claim("SVA-12"))
@@ -269,6 +280,7 @@ func TestARunRenewsItsClaimFirstAndIsDroppedWhenThatIsRefused(t *testing.T) {
 // No program is let go of without a renewal the server took: failures
 // that pass are tried again within the time to start.
 func TestAProgramStartsOnlyOnceARenewalOfItsClaimWasTaken(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
 	w.srv.set(func(f *fakeServer) { f.failAs["renew"] = http.StatusBadGateway })
 	run := w.srv.request(w.claim("SVA-12"))
@@ -289,6 +301,7 @@ func TestAProgramStartsOnlyOnceARenewalOfItsClaimWasTaken(t *testing.T) {
 // After a long wait for its folder, a program starts only once a renewal
 // of its claim was taken again.
 func TestAfterALongWaitForTheFolderTheClaimIsConfirmedAgain(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
 	setup, err := ReadSetup(w.dir)
 	if err != nil {
@@ -316,6 +329,7 @@ func TestAfterALongWaitForTheFolderTheClaimIsConfirmedAgain(t *testing.T) {
 }
 
 func TestAClaimNoRenewalOfIsTakenWithinTheTimeToStartIsDroppedUnstarted(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
 	w.srv.set(func(f *fakeServer) { f.failAs["renew"] = http.StatusServiceUnavailable })
 	run := w.srv.request(w.claim("SVA-12"))
@@ -332,6 +346,7 @@ func TestAClaimNoRenewalOfIsTakenWithinTheTimeToStartIsDroppedUnstarted(t *testi
 // The time for the accept holds while the program runs too: one that
 // did not take the task on in time is stopped and the run dropped.
 func TestAProgramThatDoesNotAcceptInTimeIsStoppedWhileItRuns(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", []fakeagent.Step{working[0], working[2]}) // never accepts
 	run := w.srv.request(w.claim("SVA-12"))
 	w.srv.lease = time.Hour
@@ -349,6 +364,7 @@ func TestAProgramThatDoesNotAcceptInTimeIsStoppedWhileItRuns(t *testing.T) {
 // A renewal that keeps failing is said, with the answer's status, at most
 // once a minute.
 func TestARenewalThatKeepsFailingIsSaidOnceAMinuteWithItsStatus(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, "claude", working)
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()

@@ -77,6 +77,7 @@ func launch(t *testing.T, folder string, args ...string) (said string, ran bool)
 }
 
 func TestTheLauncherStartsNothingInAFolderNotTheOneGivenNorOfAnotherVersion(t *testing.T) {
+	t.Parallel()
 	folder := t.TempDir()
 	identity, err := FolderIdentity(folder)
 	if err != nil {
@@ -96,6 +97,7 @@ func TestTheLauncherStartsNothingInAFolderNotTheOneGivenNorOfAnotherVersion(t *t
 // Keeping awake never holds the attempt back: the helper ends when told,
 // though the program it watches still runs.
 func TestKeepingAwakeEndsWhenToldThoughTheProgramRuns(t *testing.T) {
+	t.Parallel()
 	sleeper := exec.Command("sleep", "60")
 	if err := sleeper.Start(); err != nil {
 		t.Fatal(err)
@@ -161,6 +163,7 @@ func groupSays(g *processGroup, pid int) string {
 // An untracked link is not followed, nor a pipe waited on: neither is
 // told as a file the run changed.
 func TestTheFilesOfARunFollowNoLinkAndWaitOnNoPipe(t *testing.T) {
+	t.Parallel()
 	dir := gitRepo(t, map[string]string{"a.txt": "a\n"})
 	st := gitNow(context.Background(), dir, testGitEnv())
 	outside := filepath.Join(t.TempDir(), "secret.txt")

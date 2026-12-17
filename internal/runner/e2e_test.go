@@ -20,6 +20,7 @@ import (
 )
 
 func TestE2EAnAssignedTaskIsWorkedAndRepliedTo(t *testing.T) {
+	t.Parallel()
 	e := newE2E(t, []string{"SVA"}, map[string]string{"builder": "claude"})
 	e.play(steps("Added hello to the readme."))
 	mac := e.computer("Test Mac", "3f9c0a7d5e21b864", "SVA")
@@ -46,6 +47,7 @@ func TestE2EAnAssignedTaskIsWorkedAndRepliedTo(t *testing.T) {
 }
 
 func TestE2EAQuaditCallFromTheProgramIsTheAgentsAndEndsWithTheRun(t *testing.T) {
+	t.Parallel()
 	e := newE2E(t, []string{"SVA"}, map[string]string{"builder": "claude"})
 	work := steps("Commented.")
 	e.play(slices.Insert(work, 2, fakeagent.Step{Quadit: []string{"comment", "{key}", "A comment from the run."}}))
@@ -84,6 +86,7 @@ func TestE2EAQuaditCallFromTheProgramIsTheAgentsAndEndsWithTheRun(t *testing.T) 
 }
 
 func TestE2EACommentWhileTheRunWorksStartsOneNextRunInItsSession(t *testing.T) {
+	t.Parallel()
 	e := newE2E(t, []string{"SVA"}, map[string]string{"builder": "claude"})
 	barrier := filepath.Join(e.root, "go")
 	e.play(waiting(barrier, "Added hello."), steps("Added goodbye too."))
@@ -115,6 +118,7 @@ func TestE2EACommentWhileTheRunWorksStartsOneNextRunInItsSession(t *testing.T) {
 }
 
 func TestE2EAStopEndsTheRunStoppedWithNoReplyAndFreesTheFolder(t *testing.T) {
+	t.Parallel()
 	e := newE2E(t, []string{"SVA"}, map[string]string{"builder": "claude", "tester": "codex"})
 	e.play(working, steps("Tested."))
 	mac := e.computer("Test Mac", "3f9c0a7d5e21b864", "SVA")
@@ -138,6 +142,7 @@ func TestE2EAStopEndsTheRunStoppedWithNoReplyAndFreesTheFolder(t *testing.T) {
 }
 
 func TestE2EAUsageLimitEndsTheRunUntilItsResetAndTheContinuationGoesOn(t *testing.T) {
+	t.Parallel()
 	e := newE2E(t, []string{"SVA"}, map[string]string{"builder": "claude"})
 	resets := e.rs.now().Add(time.Hour).Truncate(time.Second)
 	limit := []fakeagent.Step{
@@ -176,6 +181,7 @@ func TestE2EAUsageLimitEndsTheRunUntilItsResetAndTheContinuationGoesOn(t *testin
 }
 
 func TestE2ETwoRunsShareNoFolderButTwoFoldersWorkAtOnce(t *testing.T) {
+	t.Parallel()
 	e := newE2E(t, []string{"SVA", "GAM", "TOY"}, map[string]string{"builder": "claude", "tester": "codex"})
 	barrier := filepath.Join(e.root, "go")
 	e.play(waiting(barrier, "One."), waiting(barrier, "Two."), waiting(barrier, "Three."), waiting(barrier, "Four."))
@@ -215,6 +221,7 @@ func TestE2ETwoRunsShareNoFolderButTwoFoldersWorkAtOnce(t *testing.T) {
 }
 
 func TestE2EAComputerRemovedWhileARunWorksStopsItAndServe(t *testing.T) {
+	t.Parallel()
 	e := newE2E(t, []string{"SVA"}, map[string]string{"builder": "claude"})
 	e.play(working)
 	mac := e.computer("Test Mac", "3f9c0a7d5e21b864", "SVA")
@@ -238,6 +245,7 @@ func TestE2EAComputerRemovedWhileARunWorksStopsItAndServe(t *testing.T) {
 }
 
 func TestE2EATaskMovedWhileItsRunWorksIsTakenAgainOnlyWithAFolderForItsProject(t *testing.T) {
+	t.Parallel()
 	e := newE2E(t, []string{"SVA", "GAM"}, map[string]string{"builder": "claude"})
 	e.play(working, steps("Done in GAM."))
 	sva := e.computer("SVA Mac", "3f9c0a7d5e21b864", "SVA")
@@ -270,6 +278,7 @@ func TestE2EATaskMovedWhileItsRunWorksIsTakenAgainOnlyWithAFolderForItsProject(t
 }
 
 func TestE2EARunnerKilledWhileAProgramRunsStopsTheSurvivorOnRestart(t *testing.T) {
+	t.Parallel()
 	e := newE2E(t, []string{"SVA"}, map[string]string{"builder": "claude"})
 	e.play(working, steps("Served after the restart."))
 	e.computer("Test Mac", "3f9c0a7d5e21b864", "SVA")
@@ -306,6 +315,7 @@ func TestE2EARunnerKilledWhileAProgramRunsStopsTheSurvivorOnRestart(t *testing.T
 // The same, with the server's limits and the runner's times as they come:
 // nothing raised, nothing shortened.
 func TestE2EAnAssignedTaskIsWorkedAndRepliedToWithEverythingAsItComes(t *testing.T) {
+	t.Parallel()
 	e := newE2EOn(t, startServer(t, false), []string{"SVA"}, map[string]string{"builder": "claude"})
 	e.play(steps("Added hello to the readme."))
 	mac := e.computer("Test Mac", "3f9c0a7d5e21b864", "SVA")
