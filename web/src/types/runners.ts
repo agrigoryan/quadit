@@ -94,5 +94,16 @@ export type Worktree = {
   updated_seq: number;
 };
 
-/** A worktree as its computer's folder shows it, to the computer's owner and admins: with its path on the computer and its task's key. */
-export type ComputerWorktree = Worktree & { path: string; task_key: string };
+/**
+ * A worktree as its computer's folder shows it, to the computer's owner and
+ * admins: with its path on the computer and its task's key; to the owner
+ * alone, the agents' sessions made in it.
+ */
+export type ComputerWorktree = Worktree & { path: string; task_key: string; sessions?: WorktreeSession[] };
+
+/** An agent's program session made in a worktree, which its computer's owner may go on with by hand. */
+export interface WorktreeSession {
+  agent_id: string;
+  program: string;
+  session: string;
+}

@@ -7,6 +7,7 @@ import { isKey, joinPhrases, t, tMaybe } from "@/lib/i18n";
 import { ago, exact } from "@/lib/time";
 import type { Member } from "@/types/core";
 import type { ComputerSeen, Run, RunState, WaitsFor } from "@/types/runs";
+import { baseWords } from "@/insights/agents/worktree-words";
 
 /** What a run's line shows as its state: the run's own, or, for one done whose agent asked a question since, that it waits for an answer. */
 export type ShownState = RunState | "awaiting";
@@ -40,6 +41,8 @@ export interface RunAbout {
   project: string;
   /** Read inside the desktop app, which sets this computer up itself: no command is told then. */
   inApp?: boolean;
+  /** blocked, not_merged: the base branch the blocker's work is to be merged into, as its worktree says. */
+  base?: string;
 }
 
 /** A computer that is offline, and when it was last seen when it ever was: "Studio (last seen 2h)". */
@@ -69,6 +72,11 @@ export function waitsWords(waits: WaitsFor, about: RunAbout, now: number): strin
         ? t("agents.waits.offlineSeen", { computer: one.name, time: ago(one.seen_at, now) })
         : t("agents.waits.offline", { computer: one.name });
     }
+    case "blocked":
+      if (!waits.task) return t("agents.waits.blocked.hidden");
+      return waits.cause === "not_merged"
+        ? t("agents.waits.blocked.not_merged", { key: waits.task, computer, base: baseWords(about.base) })
+        : t("agents.waits.blocked.open", { key: waits.task });
     case "account_held":
       return t("agents.waits.account_held", { computer, program, time: exact(waits.until ?? 0) });
     default: {

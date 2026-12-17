@@ -15,6 +15,7 @@ import { useLookup, useMe, useMembers } from "@/data/selectors";
 import type { Comment, Member, Task } from "@/types/core";
 import type { Outlook } from "@/types/runs";
 import { programName, waitsWords } from "@/insights/agents/run-words";
+import { BlockedWait } from "@/insights/agents/blocked-wait";
 
 /** The same handles the server reads as mentions (internal/engine/notify.go mentionRE). */
 const mention = /(^|[^A-Za-z0-9_@/])@([a-z0-9][a-z0-9_-]{1,31})/g;
@@ -75,7 +76,10 @@ export function outlookWords(outlook: Outlook, agent: Member, project: string, n
   const name = `@${agent.handle}`;
   switch (outlook.outlook) {
     case "starts":
-      return t("comment.outlook.starts", { agent: name, computer: outlook.computer ?? "" });
+      return t(outlook.mode === "worktree" ? "comment.outlook.startsWorktree" : "comment.outlook.starts", {
+        agent: name,
+        computer: outlook.computer ?? "",
+      });
     case "queued":
       return t("comment.outlook.queued", { agent: name });
     case "none":
@@ -114,7 +118,15 @@ function OutlookLine({ task, agent }: { task: Task; agent: Member }) {
   return (
     <p className="flex items-start gap-1.5">
       <Bot className="mt-px size-3.5 shrink-0 text-ink-3" aria-hidden />
-      {words}
+      {data?.outlook === "blocked" ? (
+        // The same words as the run's, its blocker's key a link.
+        <span>
+          {t("comment.outlook.waits", { agent: `@${agent.handle}` })}{" "}
+          <BlockedWait taskId={task.id} waits={{ ...data, reason: "blocked" }} wayOut={false} />
+        </span>
+      ) : (
+        words
+      )}
     </p>
   );
 }

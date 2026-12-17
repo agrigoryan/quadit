@@ -189,6 +189,16 @@ describe("why a queued run waits", () => {
     expect(screen.getByText(line)).toBeInTheDocument();
   });
 
+  it("says, on the Agents page too, which task it waits for, the key a link to it", () => {
+    show(run("requested"), { reason: "blocked", task: "SVA-11", cause: "open" });
+    expect(
+      screen.getByText(
+        (_, el) => el?.tagName === "SPAN" && el.textContent === "Waits for SVA-11: it starts once SVA-11 is closed.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "SVA-11" })).toBeInTheDocument();
+  });
+
   it("says until when a held account waits", () => {
     show(run("requested"), { reason: "account_held", computer: "Studio", until: now + 3_600_000 });
     expect(screen.getByText(/^Claude Code on Studio is held until .+, after a usage limit\.$/)).toBeInTheDocument();

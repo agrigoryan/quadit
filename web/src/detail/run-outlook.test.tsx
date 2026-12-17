@@ -145,6 +145,41 @@ describe("the line under the comment box", () => {
     expect(await screen.findByText("@claude can start on Studio when you send this.")).toBeInTheDocument();
   });
 
+  it("says the agent starts in its own worktree, where its computer's folder makes one a task", async () => {
+    outlook("claude", { outlook: "starts", computer: "Studio", mode: "worktree" });
+    write("@claude go");
+    expect(
+      await screen.findByText("@claude can start on Studio when you send this, in its own worktree."),
+    ).toBeInTheDocument();
+  });
+
+  it("says the agent waits for the task that blocks this one, the key a link to it", async () => {
+    outlook("claude", { outlook: "blocked", task: "SVA-11", cause: "open" });
+    outlook("codex", { outlook: "blocked", cause: "not_merged" });
+    editDraft(task.id, (d) => ({ ...d, body: "@claude @codex" }));
+    render(
+      <MemoryRouter>
+        <WithQuery>
+          <TooltipProvider>
+            <Composer task={task} />
+          </TooltipProvider>
+        </WithQuery>
+      </MemoryRouter>,
+    );
+    const line = await screen.findByText(
+      (_, el) =>
+        el?.tagName === "SPAN" &&
+        el.textContent === "@claude won't start yet. Waits for SVA-11: it starts once SVA-11 is closed.",
+    );
+    expect(line.querySelector("a")).toHaveTextContent("SVA-11");
+    expect(
+      await screen.findByText(
+        (_, el) =>
+          el?.tagName === "SPAN" && el.textContent === "@codex won't start yet. Waits for a task you cannot see.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("says why the agent won't start yet, in my terms", async () => {
     outlook("claude", { outlook: "no_computer" });
     outlook("codex", { outlook: "not_signed_in", computer: "Studio" });

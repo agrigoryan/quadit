@@ -267,7 +267,11 @@ describe("applyEvent on a task moved to another project", () => {
 
   it("takes its runs, links and worktrees with it for a reader of the old project alone", () => {
     const next = apply(withRows({ ...hanging, tasks: [{ id: "t1", project_id: "p1" }] }), out);
-    expect([Object.keys(next.runs), Object.keys(next.links), Object.keys(next.worktrees)]).toEqual([["r2"], ["l2"], ["w2"]]);
+    expect([Object.keys(next.runs), Object.keys(next.links), Object.keys(next.worktrees)]).toEqual([
+      ["r2"],
+      ["l2"],
+      ["w2"],
+    ]);
   });
 
   it("keeps its runs, links and worktrees for a reader of both", () => {
@@ -280,7 +284,11 @@ describe("applyEvent on a task moved to another project", () => {
     const purged = event(9, { type: "task.deleted", data: { id: "t1", gone: true } });
     const next = apply(withRows({ ...hanging, tasks: [{ id: "t1", project_id: "p1" }] }), purged);
     expect(next.tasks.t1).toBeUndefined();
-    expect([Object.keys(next.runs), Object.keys(next.links), Object.keys(next.worktrees)]).toEqual([["r2"], ["l2"], ["w2"]]);
+    expect([Object.keys(next.runs), Object.keys(next.links), Object.keys(next.worktrees)]).toEqual([
+      ["r2"],
+      ["l2"],
+      ["w2"],
+    ]);
   });
 });
 

@@ -207,6 +207,7 @@ export const detail = {
   "comment.label": "New comment",
   // What sending a comment that addresses an agent would do (detail/run-outlook.tsx).
   "comment.outlook.starts": "{agent} can start on {computer} when you send this.",
+  "comment.outlook.startsWorktree": "{agent} can start on {computer} when you send this, in its own worktree.",
   "comment.outlook.queued": "{agent} has a run open here. It reads this in that run or the next.",
   "comment.outlook.none": "{agent} cannot see this project, so this starts nothing.",
   "comment.outlook.no_program": "{agent} has no program chosen, so this starts nothing.",

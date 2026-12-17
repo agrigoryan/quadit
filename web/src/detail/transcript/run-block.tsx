@@ -33,6 +33,7 @@ import type { CommentOn } from "@/detail/comment-actions";
 import type { Earlier } from "@/detail/timeline-model";
 import { Entries } from "@/detail/transcript/entries";
 import { RunFacts, RunFiles } from "@/detail/transcript/run-facts";
+import { RunPlace } from "@/detail/transcript/run-place";
 import { NewSessionDialog } from "@/detail/transcript/new-session";
 import { RunStop, StoppedNote } from "@/detail/transcript/run-stop";
 import { useTranscriptShows } from "@/detail/transcript/shows";
@@ -300,6 +301,8 @@ export function RunBlock({
               )}
             </p>
           )}
+
+          <RunPlace run={run} />
 
           {details && (
             <RunFacts

@@ -7,13 +7,14 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { api } from "@/data/api";
+import { ApiError, api } from "@/data/api";
 import { clearOutbox } from "@/data/mutate";
 import { emptyCollections } from "@/data/collections";
 import { clearStore, useStore } from "@/data/store";
 import { type Adding, Relations } from "@/detail/relations";
 import { WithQuery } from "@/test/query";
 import type { Member, Relation, Status, Task } from "@/types/core";
+import { Toaster } from "@/ui/toast";
 import { TooltipProvider } from "@/ui/tooltip";
 
 const task = (n: number): Task => ({
@@ -113,6 +114,32 @@ describe("Relations", () => {
     expect(body?.changes.map(({ type, args }) => ({ type, args }))).toEqual([
       { type: "relation.add", args: expect.objectContaining({ task: "t1", type: "blocked_by", other: "t2" }) },
     ]);
+    await clearOutbox();
+  });
+
+  it("says the server's own sentence when a block would close a circle, and takes the relation back", async () => {
+    const circle =
+      "SVA-2 already blocks SVA-1, itself or through other tasks: with SVA-1 blocking SVA-2 too, neither could ever start";
+    vi.spyOn(api, "post").mockRejectedValue(new ApiError(409, { code: "conflict", message: circle }));
+    render(
+      <MemoryRouter>
+        <WithQuery>
+          <TooltipProvider>
+            <Relations
+              task={task(1)}
+              relations={[]}
+              adding={{ type: "blocks", pick: true, n: 1 }}
+              onAdd={() => {}}
+              onAddDone={() => {}}
+            />
+            <Toaster />
+          </TooltipProvider>
+        </WithQuery>
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("option", { name: /Task 2/ }));
+    expect(await screen.findByText(circle)).toBeInTheDocument();
+    await waitFor(() => expect(Object.keys(useStore.getState().collections.relations)).toEqual([]));
     await clearOutbox();
   });
 });

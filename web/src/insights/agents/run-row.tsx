@@ -31,6 +31,7 @@ import { useTaskLink } from "@/nav/task-link";
 import { useSettingsBase } from "@/settings/base";
 import { Avatar } from "@/ui/avatar";
 import { inDesktopApp } from "@/settings/computers/this-computer-data";
+import { BlockedWait } from "@/insights/agents/blocked-wait";
 
 const marks: Record<ShownState, { icon: LucideIcon; tone: string; spins?: boolean }> = {
   requested: { icon: Clock, tone: "text-ink-2" },
@@ -100,6 +101,7 @@ export function Waits({
   const project = useLookup("projects")[run.project_id];
   const settings = useSettingsBase();
   const mine = run.asked_by === me.user_id;
+  if (waits.reason === "blocked") return <BlockedWait taskId={run.task_id} waits={waits} />;
   const words = waitsWords(
     waits,
     {

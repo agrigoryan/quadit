@@ -154,4 +154,6 @@ export interface Outlook {
   computer?: string;
   until?: number;
   offline?: readonly ComputerSeen[];
+  /** starts: the mode of the folder it would start in on that computer, in place or in the task's own worktree. */
+  mode?: FolderMode;
 }

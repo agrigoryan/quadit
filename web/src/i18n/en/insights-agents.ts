@@ -126,6 +126,24 @@ export const agentsStrings = {
   "run.program.claude": "Claude Code",
   "run.program.codex": "Codex",
 
+  // A task's worktree on a computer, in words (insights/agents/worktree-words.ts).
+  "worktree.commits": "{n} commit | {n} commits",
+  "worktree.notCommitted": "{n} file not committed | {n} files not committed",
+  "worktree.commitsNotPushed": "{n} commit not pushed | {n} commits not pushed",
+  "worktree.notPushed": "not pushed",
+  "worktree.pushed": "pushed",
+  "worktree.merged": "merged into {base}",
+  "worktree.nothingNew": "nothing new",
+  "worktree.notTold": "not told yet",
+  "worktree.removed": "removed",
+  "worktree.itsBase": "its base branch",
+  "worktree.kept.in_use": "in use",
+  "worktree.kept.stuck": "something of a run may still run in it",
+  "worktree.place": "In its own worktree on {computer}",
+  "worktree.placeBranch": "In its own worktree on {computer} · {branch} from {base}",
+  "worktree.keptOn": "Its worktree on {computer} is kept: {why}",
+  "worktree.resume": "To go on with it in a terminal",
+
   // Why a queued run waits (core.Waits*): about the person it is for, "you" when that is me.
   "agents.waits.next": "It can start on {computer}.",
   "agents.waits.agent_off": "{agent} is suspended or no longer in the workspace, so nothing starts it.",
@@ -145,7 +163,19 @@ export const agentsStrings = {
   "agents.waits.offlineMany": "{computers} are offline.",
   "agents.waits.lastSeen": "{computer} (last seen {time})",
   "agents.waits.paused": "{computer} is paused.",
-  "agents.waits.blocked": "It waits for a task that blocks this one to be done, with its work in its base branch.",
+  "agents.waits.blocked.open": "Waits for {key}: it starts once {key} is closed.",
+  "agents.waits.blocked.not_merged":
+    "Waits for {key}: it is closed, but its work on {computer} is not merged into {base} yet.",
+  "agents.waits.blocked.hidden": "Waits for a task you cannot see.",
+  // The ways out of a wait for a closed task's work (insights/agents/blocked-wait.tsx).
+  "agents.waits.mergeBranch": "Merge its branch {branch} into {base}, or remove the relation.",
+  "agents.waits.mergeIt": "Merge its work into {base}, or remove the relation.",
+  "agents.waits.removeWorktree": "Or remove its worktree on {computer}:",
+  "agents.waits.removeWorktreeHere": "Or remove its worktree in Settings, Computers.",
+  "agents.waits.removeRelation": "Remove the relation",
+  "agents.waits.removeRelationTitle": "Stop waiting for {key}?",
+  "agents.waits.removeRelationBody":
+    "{key} will no longer block {task}, and the run starts without its work. Undo puts the relation back.",
   "agents.waits.folder_busy": "Another run is working in its folder on {computer}.",
   "agents.waits.not_installed": "{program} isn't installed on {computer}.",
   "agents.waits.not_signed_in": "{program} is not signed in on {computer}.",

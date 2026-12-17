@@ -9,6 +9,7 @@ import { useMember, useRows } from "@/data/selectors";
 import { t } from "@/lib/i18n";
 import type { Run } from "@/types/runs";
 import { RunFacts } from "@/detail/transcript/run-facts";
+import { RunPlace } from "@/detail/transcript/run-place";
 import { stageOf, thinkingNow } from "@/detail/transcript/stage";
 import { StateMark } from "@/insights/agents/run-row";
 import { Avatar } from "@/ui/avatar";
@@ -29,6 +30,7 @@ function RunAtWork({ run }: { run: Run }) {
         />
       </div>
       <RunFacts run={run} usage={transcript.usage} className="mt-1" />
+      <RunPlace run={run} className="mt-1.5" />
     </section>
   );
 }

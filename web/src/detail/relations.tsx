@@ -77,7 +77,7 @@ const removal = (id: string) => ({
 });
 
 /** Takes away the relation with `other`; undone, the same row is made again, read from the task it is stored under. */
-function removeRelation(relation: Relation, other: Task) {
+export function removeRelation(relation: Relation, other: Task) {
   sendUndoable(t("undo.unrelate", { what: other.key }), removal(relation.id), {
     changes: [
       {
