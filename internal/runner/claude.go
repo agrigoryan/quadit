@@ -19,6 +19,16 @@
 // A run whose program ends done without having accepted (a turn that only
 // compacted) is not done: run.go ends it failed, program_error.
 //
+// For the transcript: each text and thinking block (its time, never its
+// words); each tool_use begun and its tool_result ended, by id, with what
+// Claude Code keeps of the result (tool_use_result: a command's outputs,
+// an edit's structuredPatch); an Agent or Task call a subagent, whose lines
+// (parent_tool_use_id) are its children, ended by its result or, put in
+// the background (system/task_started), by its task_notification; a
+// compact_boundary's tokens; each message's usage counted once (a message
+// is a line per block), replaced at a result by its modelUsage, the
+// process's sums; an allowed_warning rate limit; permission denials.
+//
 // Checked against `claude --help` of 2.1.331, and again of 2.1.347: -p,
 // --output-format stream-json, --verbose, --session-id (a valid UUID),
 // --resume, -n/--name, --model, --effort (low, medium, high, xhigh, max),

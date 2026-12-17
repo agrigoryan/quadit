@@ -16,6 +16,15 @@
 //   - failed: anything else, told apart by the error words of standard
 //     error, of turn.failed and of error lines.
 //
+// For the transcript: every agent_message a text; a command_execution, an
+// MCP call, a web search a tool, begun on whichever edge is seen first and
+// ended on item.completed; a file_change a tool for each file it names
+// (Codex gives no diff); a collab_tool_call of spawn_agent a subagent,
+// which shows nothing of its work, and any other (wait) a tool; a
+// reasoning item a thinking item of no time; turn.completed's usage as
+// told, the thread's sums over its every process (Codex tells no model and
+// no context window).
+//
 // Checked against `codex exec --help` and `codex exec resume --help` of
 // 0.170.0, and again of 0.177.1: --json,
 // --dangerously-bypass-approvals-and-sandbox, --skip-git-repo-check,
