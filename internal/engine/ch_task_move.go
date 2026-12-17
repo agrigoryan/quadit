@@ -26,7 +26,10 @@ type taskMoveArgs struct {
 // refused while the task is given to, waits on or asks a member who cannot
 // read the new project (see personOnTask). Its runs under way stop, as a
 // person's stop asks, and what they carried is asked again in the new
-// project (moveRuns).
+// project (moveRuns). A reader of the old project who may not read the new
+// one is told the task is gone from there (task.moved_out, which says
+// nothing of where it went), before the move itself, whose event brings
+// the whole row to whoever reads the new project.
 func taskMove(c *cx, a taskMoveArgs) error {
 	t, err := c.task("id", a.ID)
 	if err != nil {
@@ -73,6 +76,9 @@ func taskMove(c *cx, a taskMoveArgs) error {
 		return err
 	}
 	if err := c.setLabels(p, &t, keep); err != nil {
+		return err
+	}
+	if err := c.emit(event{seq: c.tx.NextSeq(), typ: "task.moved_out", entity: "task", entityID: t.ID, place: inProject(oldProject), data: core.EventData{ID: t.ID, Gone: true, Key: &oldKey}}); err != nil {
 		return err
 	}
 	t.ProjectID, t.Number, t.Key = to.ID, n, to.Key+"-"+strconv.Itoa(n)

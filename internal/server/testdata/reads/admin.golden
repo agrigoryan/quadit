@@ -236,6 +236,7 @@ surface: 5.0 (within 5.x nothing is removed or renamed)
  "types": [
   "task.created",
   "task.updated",
+  "task.moved_out",
   "task.restored",
   "task.related",
   "task.deleted",

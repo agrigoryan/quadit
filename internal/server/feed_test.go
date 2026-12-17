@@ -149,3 +149,43 @@ func TestATaskTimelineReadsBackFromItsNewest(t *testing.T) {
 		s.call(t, s.owner, "", "GET", w+"/events?task=SVA-1&before=0&after=0", nil, 400, nil)
 	})
 }
+
+// TestATaskMovedOutOfReachIsGoneFromItsOldProjectsFeed: a reader of the old
+// project only is told the task is gone, by its old key, and not where it
+// went; a reader of the new project only gets its whole row.
+func TestATaskMovedOutOfReachIsGoneFromItsOldProjectsFeed(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		s.change(t, s.owner, "", "project.create", M{"key": "OPS", "name": "Operations"})
+		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Secret boss"})
+		reader := func(handle, project string) string {
+			s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": handle, "handle": handle})
+			s.change(t, s.owner, "", "agent.update", M{"id": "@" + handle, "scope": M{"projects": []string{project}}})
+			var tok struct{ Token string }
+			s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@" + handle}, 201, &tok)
+			return tok.Token
+		}
+		old, next := reader("old", "SVA"), reader("next", "OPS")
+		var at struct{ Seq int64 }
+		s.call(t, s.owner, "", "GET", w+"/events?limit=2000", nil, 200, &at)
+		s.change(t, s.owner, "", "task.move", M{"id": "SVA-1", "project": "OPS"})
+		feed := func(token string) string {
+			return s.call(t, nil, token, "GET", fmt.Sprintf("/api/v1/w/-/events?after=%d", at.Seq), nil, 200, nil)
+		}
+		got := feed(old)
+		if !strings.Contains(got, `"type":"task.moved_out"`) || !strings.Contains(got, `"gone":true`) || !strings.Contains(got, `"key":"SVA-1"`) {
+			t.Fatalf("the old project's reader is not told the task is gone:\n%s", got)
+		}
+		for _, leak := range []string{"OPS", "Secret boss", "task.updated"} {
+			if strings.Contains(got, leak) {
+				t.Fatalf("the old project's reader is told %q of where the task went:\n%s", leak, got)
+			}
+		}
+		got = feed(next)
+		if strings.Contains(got, "task.moved_out") || !strings.Contains(got, `"row":{`) || !strings.Contains(got, `"title":"Secret boss"`) {
+			t.Fatalf("the new project's reader does not get the whole task:\n%s", got)
+		}
+	})
+}
