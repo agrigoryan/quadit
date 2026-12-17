@@ -18,6 +18,12 @@ func TestDecodedValuesAndToolNamesAreLookedAt(t *testing.T) {
 		{`{"text":"ann\u0040example.com"}`, false}, // an address, escaped
 		{`{"\/home\/ann":1}`, false},               // in a field's name
 		{`{"text":"in {folder}/notes.txt"}`, true},
+		{`{"stderr":"ANTHROPIC_API_KEY=sk-ant-api03-abcdefghijklmnopqrstuv"}`, false}, // a key, in a header's error output
+		{`{"text":"ghp_\u0061bcdefghijklmnopqrstuvwxyz0123"}`, false},                 // a token, escaped
+		{`{"text":"Authorization: Bearer abcdefghijklmnopqrstuvwxyz.0123"}`, false},   // a bearer token
+		{`{"text":"-----BEGIN OPENSSH PRIVATE KEY-----"}`, false},                     // a private key
+		{`{"text":"qd_abcdefgh_abcdefghijklmnopqrstuvwxyz0123456789abcd"}`, false},    // a Quadit token
+		{`{"text":"the task-specific key is a skill"}`, true},                         // words, not a key
 	} {
 		var v any
 		if err := json.Unmarshal([]byte(tc.line), &v); err != nil {

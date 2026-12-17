@@ -1,6 +1,6 @@
 // Package fixtureguard says what in a recorded program's output, kept as
 // a test fixture in this public repository, could still tell whose it was
-// or when it was made. scripts/scrubrecording refuses to write such a
+// or when it was made, or give a credential away. scripts/scrubrecording refuses to write such a
 // fixture, and the runner's tests refuse to keep one.
 package fixtureguard
 
@@ -18,6 +18,12 @@ var (
 	email     = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
 	uuidForm  = regexp.MustCompile(`(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`)
 	standInID = regexp.MustCompile(`^([0-9a-f])[0-9a-f]{7}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	// credential is a key or a token as a provider makes it: Anthropic's
+	// and OpenAI's keys, Quadit's tokens, GitHub's, Slack's, AWS's and
+	// Google's keys, a JSON Web Token, a bearer token, a private key.
+	credential = regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{20,}|\bqd_[A-Za-z0-9_-]{8}_[A-Za-z0-9_-]{20,}|\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})|` +
+		`\bxox[abprs]-[A-Za-z0-9-]{10,}|\bAKIA[0-9A-Z]{16}\b|\bAIza[0-9A-Za-z_-]{30,}|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.|(?i:\bbearer\s+[A-Za-z0-9._~+/=-]{20,})|` +
+		`-----BEGIN [A-Z ]*PRIVATE KEY-----`)
 )
 
 // Tools are the names of a program's agents' tools a fixture may hold:
@@ -31,10 +37,16 @@ var Tools = []string{
 	"docs", "search",
 }
 
-// Unfit says what in text says whose it was or when: a home folder's
-// path, an e-mail address, a computer's name, a date and time, a UUID that
-// is not an all-same-digit stand-in; "" for nothing.
+// Unfit says what in text says whose it was or when, or gives a
+// credential away: a key or a token, a home folder's path, an e-mail
+// address, a computer's name, a date and time, a UUID that is not an
+// all-same-digit stand-in; "" for nothing. A fixture's every line is
+// looked at whole and decoded, its header (the program's standard error
+// among it) too.
 func Unfit(text string) string {
+	if credential.MatchString(text) {
+		return "what looks like a key or a token"
+	}
 	if m := homePath.FindString(text); m != "" {
 		return "a home folder's path (" + m + ")"
 	}

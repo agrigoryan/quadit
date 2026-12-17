@@ -47,7 +47,8 @@ func TestALineIsScrubbedByWhatItsFieldsHold(t *testing.T) {
 
 func TestAFixtureThatStillSaysWhoseItWasIsRefused(t *testing.T) {
 	for _, text := range []string{"/Users/someone/x", "/home/someone", `C:\\Users\\someone`, "a@b.org", "01a27d9b-95d0-7363-9089-b2170aa722a4",
-		"Someones-MacBook-Pro.local", "DESKTOP-4F2K9QA", "at 2026-12-16T10:00:00Z"} {
+		"Someones-MacBook-Pro.local", "DESKTOP-4F2K9QA", "at 2026-12-16T10:00:00Z",
+		`{"exit":1,"stderr":"auth failed for sk-ant-api03-abcdefghijklmnopqrstuv"}`, `{"stderr":"ghp_\u0061bcdefghijklmnopqrstuvwxyz0123"}`} {
 		if Unfit(text) == "" {
 			t.Errorf("%q passed", text)
 		}
