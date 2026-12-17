@@ -95,6 +95,7 @@ export function applyEvent(
   const data = ev.data ?? {};
   if (!name) return;
   const wanted = (collection: CollectionName, key: string) => !only || only(collection, key);
+  touchChat(d, ev, wanted);
 
   if (ev.type === "task.related") {
     applyRelated(d, ev, wanted);
@@ -148,6 +149,24 @@ export function applyEvent(
       if (wanted(name, target)) d.patch(name, target, fields);
     }
   }
+}
+
+/**
+ * What happens in a chat moves it up its person's list: the server sets
+ * its `activity_seq` to the event's (touchTask) for a message, a file, a
+ * question and what one of its tasks came to, with no event of the chat's
+ * own; the copy does the same, keeping the larger.
+ */
+function touchChat(d: CopyOnWrite, ev: FeedEvent, wanted: (collection: CollectionName, key: string) => boolean) {
+  if (ev.scope_type !== "task" || !ev.scope_id) return;
+  const touches =
+    ev.type === "comment.created" ||
+    ev.type === "attachment.created" ||
+    ev.entity_type === "decision" ||
+    (ev.type === "handoff.updated" && !!ev.data?.outcome);
+  if (!touches || !wanted("chats", ev.scope_id)) return;
+  const chat = d.peek("chats")[ev.scope_id];
+  if (chat && Number(chat.activity_seq ?? 0) < ev.seq) d.patch("chats", ev.scope_id, { activity_seq: ev.seq });
 }
 
 /** Drops the rows of task taskID that go with it (at the batch's end: CopyOnWrite.leave). */

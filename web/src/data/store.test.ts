@@ -334,6 +334,42 @@ describe("a task that left the copy", () => {
   });
 });
 
+describe("a chat purged from the copy", () => {
+  it("is not put back by a fetch that began before it went", () => {
+    loadBootstrap(
+      "acme",
+      boot({ chats: [{ id: "c1", kind: "chat", project_id: "p1" }], projects: [{ id: "p1", key: "SVA" }] }),
+    );
+    applyEvents(
+      [event(11, { type: "chat.deleted", entity_type: "chat", entity_id: "c1", data: { id: "c1", gone: true } })],
+      true,
+    );
+    expect(getState().collections.chats).toEqual({});
+    mergeRows("tasks", [{ id: "c1", kind: "chat", project_id: "p1", updated_seq: 9 } as never]);
+    expect(getState().collections.chats).toEqual({});
+  });
+});
+
+describe("a chat's activity", () => {
+  it("moves up with a message in it, never down", () => {
+    loadBootstrap("acme", boot({ chats: [{ id: "c1", kind: "chat", project_id: "p1", activity_seq: 5 }] }));
+    const message = (seq: number) =>
+      event(seq, {
+        type: "comment.created",
+        entity_type: "comment",
+        entity_id: `m${seq}`,
+        scope_type: "task",
+        scope_id: "c1",
+        data: { row: { id: `m${seq}`, task_id: "c1" } },
+      });
+    applyEvents([message(12)], true);
+    expect(getState().collections.chats.c1?.activity_seq).toBe(12);
+    // Read again late, an older event changes nothing.
+    applyEvents([message(8)], true);
+    expect(getState().collections.chats.c1?.activity_seq).toBe(12);
+  });
+});
+
 describe("mergeRows", () => {
   it("takes a fetched row, and what it carries that the lists leave out", () => {
     loadBootstrap("acme", boot({ tasks: [{ id: "t1", title: "old", updated_seq: 5 }] }));

@@ -7,24 +7,19 @@
 import { MessageSquare } from "lucide-react";
 import { Link } from "react-router";
 import { useChatOfTask, useChatTasks, type ChatTask } from "@/chats/data";
-import { useLookup, useLookupEvenIfGone, useMember, useRows, useSlug } from "@/data/selectors";
+import { useLookup, useLookupEvenIfGone, useMember, useSlug } from "@/data/selectors";
 import { t } from "@/lib/i18n";
 import { stateWord } from "@/insights/agents/run-words";
 import { worktreeState } from "@/insights/agents/worktree-words";
 import { chatPath, useTaskLink } from "@/nav/task-link";
 import type { Task } from "@/types/core";
-import type { Worktree } from "@/types/runners";
 import { Avatar } from "@/ui/avatar";
 
 function ChatTaskRow({ item }: { item: ChatTask }) {
-  const { task, run } = item;
+  const { task, run, tree } = item;
   const link = useTaskLink(task);
   const status = useLookupEvenIfGone("statuses")[task.status_id];
   const assignee = useMember(task.assignee_id);
-  // Its branch: the live worktree of the task the copy holds, the newest told.
-  const tree = useRows("worktrees")
-    .filter((w) => w.task_id === task.id && !w.removed_at)
-    .reduce<Worktree | undefined>((a, b) => (!a || (b.told_at ?? 0) > (a.told_at ?? 0) ? b : a), undefined);
   const facts = [status?.name, run ? stateWord(run.state) : "", tree ? worktreeState(tree) : ""].filter(Boolean);
   return (
     <li className="relative flex items-start gap-2 rounded-md px-1.5 py-1 hover:bg-hover">
@@ -32,7 +27,7 @@ function ChatTaskRow({ item }: { item: ChatTask }) {
       <div className="min-w-0 flex-1">
         <Link
           {...link}
-          className="block truncate text-sm text-ink outline-none after:absolute after:inset-0 after:content-['']"
+          className="block truncate text-sm text-ink outline-none after:absolute after:inset-0 after:rounded-md after:content-[''] focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent"
         >
           {task.title}
         </Link>

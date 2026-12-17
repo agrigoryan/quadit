@@ -86,9 +86,11 @@ export function useFindTask(taskKey: string, ask = true): FindTask {
 export function useEnsureTasks(ids: string[]) {
   const slug = useSlug();
   const tasks = useLookupEvenIfGone("tasks");
+  // A chat's id may be asked for too: it is held among the chats.
+  const chats = useLookupEvenIfGone("chats");
   useQueries({
     queries: ids
-      .filter((id) => !tasks[id])
+      .filter((id) => !tasks[id] && !chats[id])
       .map((id) => ({
         queryKey: taskKeys.row(slug, id),
         queryFn: ({ signal }: { signal: AbortSignal }) => fetchTaskRow(slug, id, signal),

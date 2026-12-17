@@ -1,17 +1,19 @@
 // What a chat was told of a task it handed off, as a line in its timeline:
 // one plain sentence of the facts the server sent (handoff.updated), the
 // task a link. A fact the event does not carry is left out, never made up:
-// "SVA-12 was closed" when it does not say by whom.
+// "SVA-12 was closed" when it does not say by whom. Drawn only for a task
+// the reader has now, under its key now.
 
-import { memo, type ReactNode } from "react";
+import { memo, type ReactNode, useMemo } from "react";
 import { Flag } from "lucide-react";
 import { Link } from "react-router";
 import { getRowEvenIfGone, useRowEvenIfGone } from "@/data/selectors";
 import { isKey, t } from "@/lib/i18n";
-import { who } from "@/detail/data";
+import { useEnsureTasks } from "@/data/find-task";
 import { When } from "@/detail/comment-card";
 import { useTaskLink } from "@/nav/task-link";
 import type { HandoffOutcome } from "@/types/chats";
+import type { Task } from "@/types/core";
 
 /** Where the task's key goes in a sentence: the sentence is split there and the link put in. */
 const KEY = "\u0000";
@@ -19,14 +21,14 @@ const KEY = "\u0000";
 /** The sentence for an outcome, with KEY where the task's key goes. */
 export function outcomeSentence(o: HandoffOutcome): string {
   const task = KEY;
-  const name = o.by ? who(o.by) : "";
+  const name = nameOf(o.by);
   switch (o.outcome) {
     case "done":
       return name ? t("chats.outcome.doneBy", { task, name }) : t("chats.outcome.done", { task });
     case "cancelled":
       return name ? t("chats.outcome.cancelledBy", { task, name }) : t("chats.outcome.cancelled", { task });
     case "waiting_on_person": {
-      const on = o.on ? who(o.on) : "";
+      const on = nameOf(o.on);
       if (o.decision)
         return on
           ? t("chats.outcome.asksOf", { task, name: on, question: o.decision })
@@ -42,23 +44,25 @@ export function outcomeSentence(o: HandoffOutcome): string {
   }
 }
 
-/** Why the last run failed, in words where the app has them; the reason as the server wrote it otherwise. */
+/** A member's name, or nothing when the copy does not know them: never a bare "@". */
+const nameOf = (userId: string | undefined) => (userId && getRowEvenIfGone("members", userId)?.name) || "";
+
+/**
+ * Why the last of the runs failed, in words that count nothing (two runs
+ * failing says nothing of how often a program was tried); the reason as
+ * the server wrote it where the app has no words for it.
+ */
 export function failedReason(o: HandoffOutcome): string {
   if (o.outcome !== "failed_twice" || !o.reason) return "";
-  const key = `agents.run.reason.${o.reason}`;
-  if (!isKey(key)) return o.reason;
-  const agent = o.by ? `@${getRowEvenIfGone("members", o.by)?.handle ?? ""}` : t("common.agent");
-  return t(key, { agent, program: t("agents.run.itsProgram"), computer: t("agents.run.theComputer"), time: "", n: 2 });
+  const key = `chats.outcome.reason.${o.reason}`;
+  return isKey(key) ? t(key) : o.reason;
 }
 
-function TaskKeyLink({ taskId, taskKey }: { taskId: string; taskKey: string }) {
-  // The task's key now: it may have moved since the chat was told.
-  const task = useRowEvenIfGone("tasks", taskId);
-  const key = task?.key ?? taskKey;
-  const link = useTaskLink({ key });
+function TaskKeyLink({ task }: { task: Task }) {
+  const link = useTaskLink(task);
   return (
-    <Link {...link} title={task?.title} className="font-medium text-ink tnum underline-offset-2 hover:underline">
-      {key}
+    <Link {...link} title={task.title} className="font-medium text-ink tnum underline-offset-2 hover:underline">
+      {task.key}
     </Link>
   );
 }
@@ -73,9 +77,13 @@ export const OutcomeLine = memo(function OutcomeLine({
   outcome: HandoffOutcome;
   at: number;
 }) {
+  // Only of a task the reader has now, by its key now: one moved out of their reach takes its line with it.
+  useEnsureTasks(useMemo(() => [taskId], [taskId]));
+  const task = useRowEvenIfGone("tasks", taskId);
+  if (!task) return null;
   const [before, after = ""] = outcomeSentence(outcome).split(KEY);
   const reason = failedReason(outcome);
-  const parts: ReactNode[] = [before, <TaskKeyLink key="task" taskId={taskId} taskKey={outcome.task} />, after];
+  const parts: ReactNode[] = [before, <TaskKeyLink key="task" task={task} />, after];
   return (
     <li data-outcome={outcome.outcome} className="flex items-start gap-2 px-3 text-xs leading-5 text-ink-2">
       <span className="flex h-5 w-5 shrink-0 items-center justify-center text-ink-3">

@@ -5,8 +5,10 @@
 // tasks the reader has; the outcome lines' sentences; a chat's composer
 // addresses its agent alone; a run in a folder's main checkout says so.
 
-import { renderHook } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { renderHook, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api, ApiError } from "@/data/api";
+import { WithQuery } from "@/test/query";
 import { applyEvent, CopyOnWrite } from "@/data/apply";
 import { emptyCollections } from "@/data/collections";
 import { clearStore, getState, loadBootstrap, mergeRows } from "@/data/store";
@@ -127,8 +129,10 @@ describe("the reader's chats", () => {
   });
 });
 
+afterEach(() => vi.restoreAllMocks());
+
 describe("tasks from a chat", () => {
-  it("lists the tasks the reader has, with their newest run; one the reader cannot read is left out", () => {
+  it("lists the tasks the reader has, with their newest run; one the reader cannot read is left out", async () => {
     load({
       chats: [chatRow("c1")],
       tasks: [taskRow("t2"), taskRow("t4", { deleted_at: 5 })],
@@ -138,8 +142,16 @@ describe("tasks from a chat", () => {
         { id: "r2", task_id: "t2", state: "running", requested_at: 2 } as Run,
       ],
     });
-    const { result } = renderHook(() => useChatTasks("c1"));
+    // The task not in the copy is asked for: the reader may not read it.
+    const get = vi
+      .spyOn(api, "get")
+      .mockRejectedValue(new ApiError(404, { code: "not_found", message: "no such task" }));
+    const { result } = renderHook(() => useChatTasks("c1"), { wrapper: WithQuery });
     expect(result.current.map((i) => [i.task.key, i.run?.state])).toEqual([["SVA-2", "running"]]);
+    await waitFor(() =>
+      expect(get).toHaveBeenCalledWith(expect.stringContaining("/tasks/t3?raw=1"), expect.anything()),
+    );
+    expect(result.current).toHaveLength(1);
   });
 
   it("drops a hand-off deleted", () => {
@@ -174,7 +186,16 @@ describe("an outcome line", () => {
     expect(said({ outcome: "left_open", result: true })).toBe("SVA-2 was left open after its run ended, with a result");
   });
 
+  it("names no one it does not know, never a bare @", () => {
+    expect(said({ outcome: "done", by: "u404" })).toBe("SVA-2 was closed");
+    expect(said({ outcome: "waiting_on_person", on: "u404" })).toBe("SVA-2 waits on a person");
+  });
+
   it("gives a failure's reason in the app's words, or as the server wrote it", () => {
+    // Two runs failing say nothing of how often a program was started: no count.
+    expect(failedReason({ task: "SVA-2", title: "", outcome: "failed_twice", reason: "start_failed" })).toBe(
+      "The last one: its program could not be started.",
+    );
     expect(failedReason({ task: "SVA-2", title: "", outcome: "failed_twice", reason: "no_such_reason" })).toBe(
       "no_such_reason",
     );

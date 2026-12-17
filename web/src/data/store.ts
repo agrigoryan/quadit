@@ -137,7 +137,7 @@ export function onEvents(listener: EventListener): () => void {
 const appliedEarly = new Set<number>();
 
 /**
- * The tasks that left the copy (moved out of the reader's reach, purged),
+ * The tasks and chats that left the copy (moved out of the reader's reach, purged),
  * each with the event's position, until one comes back by the feed (its row
  * put again). A row of one fetched or read with a part of the starting copy
  * before it left would put it back: it is not taken (mergeRows, mergeRest),
@@ -151,19 +151,20 @@ const HANGING = new Set<CollectionName>(["runs", "links", "worktrees", "comments
 
 /** Whether `row` of `name` is, or hangs on, a task that left the copy. */
 const ofLeft = (name: CollectionName, row: AnyRow): boolean =>
-  name === "tasks"
+  name === "tasks" || name === "chats"
     ? left.has(String(row.id))
     : HANGING.has(name) && typeof row.task_id === "string" && left.has(row.task_id);
 
-/** Notes the tasks of `events` that left the copy `next` and those that came back. */
+/** Notes the tasks and chats of `events` that left the copy `next` and those that came back. */
 function noteLeft(events: FeedEvent[], next: Collections) {
   for (const ev of events) {
-    if (ev.entity_type !== "task") continue;
+    if (ev.entity_type !== "task" && ev.entity_type !== "chat") continue;
     const id = ev.entity_id;
+    const held = next.tasks[id] ?? next.chats[id];
     if (ev.type === "task.moved_out" || ev.data?.gone === true) {
       // A reader of both projects keeps it where it went.
-      if (!next.tasks[id]) left.set(id, ev.seq);
-    } else if (ev.data?.row && next.tasks[id]) {
+      if (!held) left.set(id, ev.seq);
+    } else if (ev.data?.row && held) {
       left.delete(id);
     }
   }
