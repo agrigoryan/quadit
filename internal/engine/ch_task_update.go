@@ -363,6 +363,11 @@ func (u *taskEdit) notifyConcerned() error {
 	if t.WaitingOnID != before.WaitingOnID {
 		newWaiting = t.WaitingOnID
 	}
+	if newAssignee != "" {
+		if err := c.handOff(t, core.HandoffAssigned); err != nil {
+			return err
+		}
+	}
 	if err := c.afterTaskPeople(t, newAssignee, newWaiting, about{entity: "task", id: t.ID}); err != nil {
 		return err
 	}

@@ -2,6 +2,9 @@
 -- person about a project, above the project's tasks. Every task made
 -- before is a task.
 ALTER TABLE tasks ADD COLUMN kind TEXT NOT NULL DEFAULT 'task';
+-- How many tasks a run made: a run makes at most 10, and then asks its
+-- person before making more.
+ALTER TABLE runs ADD COLUMN tasks_made INTEGER NOT NULL DEFAULT 0;
 -- A task handed off by a chat: made, or assigned to someone, by a run of
 -- the chat (or made by a run of a task handed off by it, one level down).
 -- The chat is told how it turns out: the last outcome told, and when.

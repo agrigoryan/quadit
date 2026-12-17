@@ -583,6 +583,7 @@ export interface Changes {
     number?: number;
     attachments?: AttachArgs[];
     links?: TaskLinkArgs[];
+    blocked_by?: string[];
     message?: string;
   };
   "task.delete": {

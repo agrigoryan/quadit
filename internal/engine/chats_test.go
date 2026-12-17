@@ -1,6 +1,9 @@
 package engine_test
 
 import (
+	"errors"
+	"maps"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -242,6 +245,262 @@ func TestAChatWorksInTheMainCheckout(t *testing.T) {
 		inPlace := w.claim(r2)
 		if inPlace.Place.Mode != core.FolderInPlace || inPlace.Conversation.Resume {
 			t.Fatalf("on a folder in place: %+v, resume %v", inPlace.Place, inPlace.Conversation.Resume)
+		}
+	})
+}
+
+// handoffsOf is the hand-off rows of the chat with key, by the key of
+// the task handed off: how.
+func (w *world) handoffsOf(chat string) map[string]string {
+	w.t.Helper()
+	var rows []core.Handoff
+	if err := w.db().List(w.ctx(), &rows, store.Where(store.Eq("chat_id", w.task(chat).ID))); err != nil {
+		w.t.Fatal(err)
+	}
+	out := map[string]string{}
+	for _, h := range rows {
+		var t core.Task
+		if err := w.db().Get(w.ctx(), &t, store.Eq("id", h.TaskID)); err != nil {
+			w.t.Fatal(err)
+		}
+		out[t.Key] = h.How
+	}
+	return out
+}
+
+// TestAChatsRunHandsOffWhatItMakesAndAssigns: a task a chat's run makes,
+// or assigns to someone, is handed off by the chat, once; a task made by
+// a run of a handed-off task is the chat's too, one level down: what a
+// grandchild's run makes is no chat's. What a person does, or a run of a
+// task no chat handed off, hands nothing off.
+func TestAChatsRunHandsOffWhatItMakesAndAssigns(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.withClock()
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		mia := w.person("mia")
+		alpha := w.agent("alpha")
+		beta := w.agent("beta")
+		gamma := w.agent("gamma")
+		w.do(mia, "task.create", M{"project": "SVA", "title": "Port a level"}) // SVA-1
+		w.do(mia, "task.create", M{"project": "SVA", "title": "Draw a boss"})  // SVA-2
+		r := w.computer(mia, "SVA")
+		w.set(r, map[string]any{"parallel": 8})
+
+		chat := w.chat(mia, alpha, "Plan the boss fight") // SVA-3
+		c := w.claim(r)
+		made, err := w.asRun(alpha, c.Run.ID, "task.create", M{"project": "SVA", "title": "The arena", "assignee": "@beta"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.asRun(alpha, c.Run.ID, "task.update", M{"id": "SVA-1", "assignee": "@mia"}); err != nil {
+			t.Fatal(err)
+		}
+		// Assigned again: the first row stands.
+		if _, err := w.asRun(alpha, c.Run.ID, "task.update", M{"id": made.Key, "assignee": "@gamma"}); err != nil {
+			t.Fatal(err)
+		}
+		// A person's assignment hands nothing off.
+		w.do(mia, "task.update", M{"id": "SVA-2", "assignee": "@beta"})
+		want := map[string]string{made.Key: core.HandoffCreated, "SVA-1": core.HandoffAssigned}
+		if got := w.handoffsOf(chat); !maps.Equal(got, want) {
+			t.Fatalf("handed off by the chat's run: %v, want %v", got, want)
+		}
+		w.finish(r, c, "The arena is gamma's.")
+
+		// The arena's run (gamma's) makes a task: the chat's, one level down.
+		child := w.claim(r)
+		for child.Task.Key != made.Key {
+			w.finish(r, child, "Done.")
+			child = w.claim(r)
+		}
+		grand, err := w.asRun(gamma, child.Run.ID, "task.create", M{"project": "SVA", "title": "The arena's lights", "assignee": "@beta"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.finish(r, child, "Lights asked of beta.")
+		want[grand.Key] = core.HandoffCreated
+		// The lights' run makes one more: no chat's.
+		for {
+			next := w.claim(r)
+			if next.Task.Key != grand.Key {
+				w.finish(r, next, "Done.")
+				continue
+			}
+			if _, err := w.asRun(beta, next.Run.ID, "task.create", M{"project": "SVA", "title": "A bulb"}); err != nil {
+				t.Fatal(err)
+			}
+			w.finish(r, next, "A bulb.")
+			break
+		}
+		if got := w.handoffsOf(chat); !maps.Equal(got, want) {
+			t.Fatalf("one level down: %v, want %v", got, want)
+		}
+	})
+}
+
+// TestARunMakesAtMostTenTasks: a run, a task's as a chat's, makes ten
+// tasks; the eleventh is refused, and the agent asks its person first.
+func TestARunMakesAtMostTenTasks(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		mia := w.person("mia")
+		alpha := w.agent("alpha")
+		w.do(mia, "task.create", M{"project": "SVA", "title": "Split the level up", "assignee": "@alpha"})
+		c := w.claim(w.computer(mia, "SVA"))
+		for i := range core.RunTasksMost {
+			if _, err := w.asRun(alpha, c.Run.ID, "task.create", M{"project": "SVA", "title": "Part " + strconv.Itoa(i+1)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, err := w.asRun(alpha, c.Run.ID, "task.create", M{"project": "SVA", "title": "One more"})
+		if err == nil || !strings.Contains(err.Error(), "ask the person before making more") {
+			t.Fatalf("the eleventh task: %v", err)
+		}
+		// Outside the run, the agent is not counted.
+		w.do(alpha, "task.create", M{"project": "SVA", "title": "Outside any run"})
+	})
+}
+
+// TestATaskMadeBlockedWaitsForItsBlocker: task.create with blocked_by
+// relates the tasks in the same change, before anyone is told: the
+// dependent's run is requested, waits blocked (open) with a computer free,
+// and is claimed once the blocker is closed. A blocker that cannot be
+// related refuses the task, said of blocked_by.
+func TestATaskMadeBlockedWaitsForItsBlocker(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		mia := w.person("mia")
+		w.agent("alpha")
+		beta := w.agent("beta")
+		r := w.computer(mia, "SVA")
+		w.set(r, map[string]any{"parallel": 8})
+		w.do(mia, "task.create", M{"project": "SVA", "title": "The arena"}) // SVA-1, nobody's
+		dep := w.do(mia, "task.create", M{"project": "SVA", "title": "Light the arena", "assignee": "@beta", "blocked_by": []string{"SVA-1"}, "message": "Warm light."})
+		var rel []core.Relation
+		if err := w.db().List(w.ctx(), &rel, store.Where(store.Eq("task_id", w.task("SVA-1").ID))); err != nil {
+			t.Fatal(err)
+		}
+		if len(rel) != 1 || rel[0].Type != core.RelBlocks || rel[0].RelatedTaskID != w.task(dep.Key).ID {
+			t.Fatalf("the relation made with the task: %+v", rel)
+		}
+		run := w.openRun(beta)
+		waits, err := engine.RunsWaitFor(w.ctx(), w.db(), []core.Run{run}, w.e.Now())
+		if err != nil || run.State != core.RunRequested || waits[run.ID].Reason != core.WaitsBlocked || waits[run.ID].Cause != core.BlockedOpen {
+			t.Fatalf("the dependent's run: %s, waits %+v, %v", run.State, waits, err)
+		}
+		w.noClaim(r)
+		w.do(mia, "task.update", M{"id": "SVA-1", "status": "Done"})
+		if c := w.claim(r); c.Task.Key != dep.Key {
+			t.Fatalf("after its blocker closed: %s", seen(c))
+		}
+
+		// Refused whole: an unknown task, a chat.
+		chat := w.chat(mia, "@alpha", "Plan it")
+		for _, blocker := range []string{"SVA-99", chat} {
+			_, err := w.try(mia, "task.create", M{"project": "SVA", "title": "Blocked by " + blocker, "blocked_by": []string{blocker}})
+			var e *engine.Error
+			if !errors.As(err, &e) || e.Field != "blocked_by" {
+				t.Fatalf("blocked by %s: %v", blocker, err)
+			}
+		}
+	})
+}
+
+// TestAnAgentAssigningItselfStartsWork: inside a run, an agent that
+// assigns itself another task than the run's starts a run of its own on
+// it, for the run's person, agent-caused: the caps hold (a capped one
+// starts nothing and its item is kept). On the run's own task, and
+// outside any run, nothing starts.
+func TestAnAgentAssigningItselfStartsWork(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		mia := w.person("mia")
+		builder := w.agent("builder")
+		r := w.computer(mia, "SVA")
+		w.set(r, map[string]any{"parallel": 8})
+		w.do(mia, "task.create", M{"project": "SVA", "title": "Port a level"}) // SVA-1
+
+		chat := w.chat(mia, "@builder", "Split the boss fight")
+		c := w.claim(r)
+		made, err := w.asRun(builder, c.Run.ID, "task.create", M{"project": "SVA", "title": "The arena", "assignee": "@builder"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.asRun(builder, c.Run.ID, "task.update", M{"id": "SVA-1", "assignee": "@builder"}); err != nil {
+			t.Fatal(err)
+		}
+		requested := map[string]core.Run{}
+		for _, run := range w.runsOf(builder) {
+			if run.State == core.RunRequested {
+				requested[w.task(run.TaskID).Key] = run
+			}
+		}
+		for _, key := range []string{made.Key, "SVA-1"} {
+			if run, ok := requested[key]; !ok || run.AskedBy != mia || !run.ByAgent {
+				t.Fatalf("assigned itself %s in a chat's run: %+v", key, requested)
+			}
+		}
+		w.finish(r, c, "Both mine.")
+
+		// On the run's own task: nothing more.
+		own := w.claim(r)
+		for own.Task.Key != "SVA-1" {
+			w.finish(r, own, "Done.")
+			own = w.claim(r)
+		}
+		if _, err := w.asRun(builder, own.Run.ID, "task.update", M{"id": "SVA-1", "assignee": nil}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.asRun(builder, own.Run.ID, "task.update", M{"id": "SVA-1", "assignee": "@builder"}); err != nil {
+			t.Fatal(err)
+		}
+		w.finish(r, own, "Still mine.")
+		for _, run := range w.runsOf(builder) {
+			if run.TaskID == own.Task.ID && run.ID != own.Run.ID {
+				t.Fatalf("a run on its own task: %+v", run)
+			}
+		}
+
+		// Outside any run: nothing.
+		w.do(mia, "task.create", M{"project": "SVA", "title": "Sound"})
+		before := len(w.runsOf(builder))
+		w.do(builder, "task.update", M{"id": "SVA-" + strconv.Itoa(w.task(made.Key).Number+1), "assignee": "@builder"})
+		if after := len(w.runsOf(builder)); after != before {
+			t.Fatalf("assigned itself outside a run: %d runs, then %d", before, after)
+		}
+
+		// The caps reached: no run starts, the item is kept.
+		w.do(mia, "comment.create", M{"task": chat, "body": "One more?"})
+		again := w.claim(r)
+		for again.Task.Key != chat {
+			w.finish(r, again, "Done.")
+			again = w.claim(r)
+		}
+		w.ownRunsOf(builder, "SVA-1", 12, 1)
+		capped, err := w.asRun(builder, again.Run.ID, "task.create", M{"project": "SVA", "title": "Music", "assignee": "@builder"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		music := w.task(capped.Key)
+		for _, run := range w.runsOf(builder) {
+			if run.TaskID == music.ID && (run.State != core.RunNotStarted || run.Reason != core.RunCapped) {
+				t.Fatalf("past the caps: %+v", run)
+			}
+		}
+		kept := false
+		for _, n := range w.inbox(builder) {
+			kept = kept || n.TaskID == music.ID && n.Type == core.NoteAssigned && n.AskedBy == mia
+		}
+		if !kept {
+			t.Fatal("the capped assignment's item is gone")
 		}
 	})
 }

@@ -38,7 +38,12 @@ func (c *cx) afterTaskPeople(t core.Task, newAssignee, newWaitingOn string, give
 		if err := c.watch(newAssignee, "task", t.ID); err != nil {
 			return err
 		}
-		if err := c.notifyTask(newAssignee, core.NoteAssigned, t, given); err != nil {
+		// An agent's own assignment in a run, of another task: it is told.
+		saved := c.selfNotify
+		c.selfNotify = saved || c.wakesItself(t, newAssignee)
+		err := c.notifyTask(newAssignee, core.NoteAssigned, t, given)
+		c.selfNotify = saved
+		if err != nil {
 			return err
 		}
 	}

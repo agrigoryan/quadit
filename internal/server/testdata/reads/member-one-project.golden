@@ -58,7 +58,7 @@ ready
    "created_at": 1700000000000,
    "current": true,
    "expires_at": 1700000000000,
-   "id": "<id #510>",
+   "id": "<id #511>",
    "ip": "<loopback>",
    "last_seen_at": 1700000000000,
    "stage": "full",
@@ -197,7 +197,7 @@ source.update (admin): id, root, title, repo, branch, subdir, authority, write_m
 status.create (admin): id, project (required), name (required), category (required), color, rank
 status.delete (admin): id (required), move_to
 status.update (admin): id (required), name, category, color, rank, is_default
-task.create (member): id, project, title, description, status, priority, assignee, waiting_on, waiting_on_note, parent, epic, milestone, cycle, estimate, keep_estimate, labels, due_on, rank, template, handoff_limit, number, attachments, links, message
+task.create (member): id, project, title, description, status, priority, assignee, waiting_on, waiting_on_note, parent, epic, milestone, cycle, estimate, keep_estimate, labels, due_on, rank, template, handoff_limit, number, attachments, links, blocked_by, message
 task.delete (member): id (required)
 task.move (member): id (required), project (required)
 task.release (member): id (required)
@@ -464,7 +464,7 @@ surface: 5.0 (within 5.x nothing is removed or renamed)
   "SVA"
  ],
  "role": "member",
- "seq": 305,
+ "seq": 306,
  "server_time": "<time>",
  "standing_preferences": [
   "Write short."
@@ -483,7 +483,7 @@ surface: 5.0 (within 5.x nothing is removed or renamed)
 200
 you are @bea (person, member) in games
 projects: SVA (Samurai vs Alien)
-unread: 12   seq: 305
+unread: 12   seq: 306
 rule: Write short.
 
 === GET /api/v1/w/games/my-work
@@ -547,8 +547,8 @@ rule: Write short.
    "at": "<minute>",
    "by": "@artist",
    "by_agent": true,
-   "id": "<id #507>",
-   "seq": 297,
+   "id": "<id #508>",
+   "seq": 298,
    "task": "SVA-8",
    "title": "SVA-8 Second boss: the arena",
    "type": "assigned"
@@ -558,7 +558,7 @@ rule: Write short.
    "by": "@artist",
    "by_agent": true,
    "comment": "<comment SVA-1 for the webhook>",
-   "id": "<id #505>",
+   "id": "<id #506>",
    "seq": 289,
    "snippet": "Phase three is drawn.",
    "task": "SVA-1",
@@ -570,7 +570,7 @@ rule: Write short.
    "at": "<minute>",
    "by": "@artist",
    "by_agent": true,
-   "id": "<id #502>",
+   "id": "<id #503>",
    "seq": 283,
    "snippet": "in your view \"Art bugs\"",
    "task": "SVA-6",
@@ -582,7 +582,7 @@ rule: Write short.
    "by": "@artist",
    "by_agent": true,
    "comment": "<id #164>",
-   "id": "<id #496>",
+   "id": "<id #497>",
    "seq": 258,
    "snippet": "Two phases drawn.",
    "task": "SVA-1",
@@ -593,7 +593,7 @@ rule: Write short.
   {
    "at": "<minute>",
    "by": "@aram",
-   "id": "<id #493>",
+   "id": "<id #494>",
    "seq": 170,
    "snippet": "Said by mistake.",
    "task": "SVA-1",
@@ -605,7 +605,7 @@ rule: Write short.
    "by": "@artist",
    "by_agent": true,
    "comment": "<comment SVA-1 result>",
-   "id": "<id #489>",
+   "id": "<id #490>",
    "seq": 160,
    "snippet": "Drew the burst.",
    "task": "SVA-1",
@@ -617,7 +617,7 @@ rule: Write short.
    "at": "<minute>",
    "by": "@aram",
    "comment": "<comment SVA-1 owner>",
-   "id": "<id #488>",
+   "id": "<id #489>",
    "seq": 155,
    "snippet": "@bea no rings please.",
    "task": "SVA-1",
@@ -629,7 +629,7 @@ rule: Write short.
    "at": "<minute>",
    "by": "@aram",
    "decision": "<decision SVA-2 color>",
-   "id": "<id #485>",
+   "id": "<id #486>",
    "seq": 137,
    "snippet": "Which color?",
    "task": "SVA-2",
@@ -639,7 +639,7 @@ rule: Write short.
   {
    "at": "<minute>",
    "by": "@aram",
-   "id": "<id #483>",
+   "id": "<id #484>",
    "seq": 99,
    "snippet": "needs a look",
    "task": "SVA-6",
@@ -649,14 +649,14 @@ rule: Write short.
   {
    "at": "<minute>",
    "by": "@aram",
-   "id": "<id #479>",
+   "id": "<id #480>",
    "seq": 86,
    "task": "SVA-2",
    "title": "SVA-2 Explosion effect",
    "type": "assigned"
   }
  ],
- "seq": 305,
+ "seq": 306,
  "waiting_on_me": [
   {
    "category": "started",
@@ -701,7 +701,7 @@ SVA-2  Which color?  (id=<decision SVA-2 color>)
 SVA-2  [Todo]  @bea  waits on @bea  Explosion effect  #art  in SVA-1
 SVA-8  [Todo]  @bea  Second boss: the arena
 == unread inbox (10)
-#297 <minute> @artist assigned: SVA-8 Second boss: the arena
+#298 <minute> @artist assigned: SVA-8 Second boss: the arena
 #289 <minute> @artist comment: SVA-1 Boss design — Phase three is drawn.  (comment <comment SVA-1 for the webhook>, thread <comment SVA-1 for the webhook>)
 #283 <minute> @artist waiting_on: SVA-6 Review me — in your view "Art bugs"
 #258 <minute> @artist comment: SVA-1 Boss design — Two phases drawn.  (comment <id #164>, thread <id #164>)
@@ -711,7 +711,7 @@ SVA-8  [Todo]  @bea  Second boss: the arena
 #137 <minute> @aram decision_asked: SVA-2 Explosion effect — Which color?
 #99 <minute> @aram waiting_on: SVA-6 Review me — needs a look
 #86 <minute> @aram assigned: SVA-2 Explosion effect
-seq: 305
+seq: 306
 
 === GET /api/v1/w/games/inbox
 200
@@ -722,8 +722,8 @@ seq: 305
    "by": "@artist",
    "by_agent": true,
    "comment": "<id #212>",
-   "id": "<id #509>",
-   "seq": 303,
+   "id": "<id #510>",
+   "seq": 304,
    "snippet": "Split in two: the arena is handed to Bea; one question is yours.",
    "task": "SVA-7",
    "thread": "<id #212>",
@@ -735,8 +735,8 @@ seq: 305
    "by": "@artist",
    "by_agent": true,
    "decision": "<decision chat>",
-   "id": "<id #508>",
-   "seq": 299,
+   "id": "<id #509>",
+   "seq": 300,
    "snippet": "One boss or two?",
    "task": "SVA-7",
    "title": "SVA-7 Plan the second boss; split it up.",
@@ -746,8 +746,8 @@ seq: 305
    "at": "<minute>",
    "by": "@artist",
    "by_agent": true,
-   "id": "<id #507>",
-   "seq": 297,
+   "id": "<id #508>",
+   "seq": 298,
    "task": "SVA-8",
    "title": "SVA-8 Second boss: the arena",
    "type": "assigned"
@@ -757,7 +757,7 @@ seq: 305
    "by": "@artist",
    "by_agent": true,
    "comment": "<comment SVA-1 for the webhook>",
-   "id": "<id #505>",
+   "id": "<id #506>",
    "seq": 289,
    "snippet": "Phase three is drawn.",
    "task": "SVA-1",
@@ -769,7 +769,7 @@ seq: 305
    "at": "<minute>",
    "by": "@artist",
    "by_agent": true,
-   "id": "<id #502>",
+   "id": "<id #503>",
    "seq": 283,
    "snippet": "in your view \"Art bugs\"",
    "task": "SVA-6",
@@ -781,7 +781,7 @@ seq: 305
    "by": "@artist",
    "by_agent": true,
    "comment": "<id #164>",
-   "id": "<id #496>",
+   "id": "<id #497>",
    "seq": 258,
    "snippet": "Two phases drawn.",
    "task": "SVA-1",
@@ -792,7 +792,7 @@ seq: 305
   {
    "at": "<minute>",
    "by": "@aram",
-   "id": "<id #493>",
+   "id": "<id #494>",
    "seq": 170,
    "snippet": "Said by mistake.",
    "task": "SVA-1",
@@ -804,7 +804,7 @@ seq: 305
    "by": "@artist",
    "by_agent": true,
    "comment": "<comment SVA-1 result>",
-   "id": "<id #489>",
+   "id": "<id #490>",
    "seq": 160,
    "snippet": "Drew the burst.",
    "task": "SVA-1",
@@ -816,7 +816,7 @@ seq: 305
    "at": "<minute>",
    "by": "@aram",
    "comment": "<comment SVA-1 owner>",
-   "id": "<id #488>",
+   "id": "<id #489>",
    "seq": 155,
    "snippet": "@bea no rings please.",
    "task": "SVA-1",
@@ -828,7 +828,7 @@ seq: 305
    "at": "<minute>",
    "by": "@aram",
    "decision": "<decision SVA-2 color>",
-   "id": "<id #485>",
+   "id": "<id #486>",
    "seq": 137,
    "snippet": "Which color?",
    "task": "SVA-2",
@@ -838,7 +838,7 @@ seq: 305
   {
    "at": "<minute>",
    "by": "@aram",
-   "id": "<id #483>",
+   "id": "<id #484>",
    "seq": 99,
    "snippet": "needs a look",
    "task": "SVA-6",
@@ -848,7 +848,7 @@ seq: 305
   {
    "at": "<minute>",
    "by": "@aram",
-   "id": "<id #479>",
+   "id": "<id #480>",
    "seq": 86,
    "task": "SVA-2",
    "title": "SVA-2 Explosion effect",
@@ -866,8 +866,8 @@ seq: 305
    "by": "@artist",
    "by_agent": true,
    "comment": "<id #212>",
-   "id": "<id #509>",
-   "seq": 303,
+   "id": "<id #510>",
+   "seq": 304,
    "snippet": "Split in two: the arena is handed to Bea; one question is yours.",
    "task": "SVA-7",
    "thread": "<id #212>",
@@ -879,8 +879,8 @@ seq: 305
    "by": "@artist",
    "by_agent": true,
    "decision": "<decision chat>",
-   "id": "<id #508>",
-   "seq": 299,
+   "id": "<id #509>",
+   "seq": 300,
    "snippet": "One boss or two?",
    "task": "SVA-7",
    "title": "SVA-7 Plan the second boss; split it up.",
@@ -890,8 +890,8 @@ seq: 305
    "at": "<minute>",
    "by": "@artist",
    "by_agent": true,
-   "id": "<id #507>",
-   "seq": 297,
+   "id": "<id #508>",
+   "seq": 298,
    "task": "SVA-8",
    "title": "SVA-8 Second boss: the arena",
    "type": "assigned"
@@ -901,7 +901,7 @@ seq: 305
    "by": "@artist",
    "by_agent": true,
    "comment": "<comment SVA-1 for the webhook>",
-   "id": "<id #505>",
+   "id": "<id #506>",
    "seq": 289,
    "snippet": "Phase three is drawn.",
    "task": "SVA-1",
@@ -913,7 +913,7 @@ seq: 305
    "at": "<minute>",
    "by": "@artist",
    "by_agent": true,
-   "id": "<id #502>",
+   "id": "<id #503>",
    "seq": 283,
    "snippet": "in your view \"Art bugs\"",
    "task": "SVA-6",
@@ -925,7 +925,7 @@ seq: 305
    "by": "@artist",
    "by_agent": true,
    "comment": "<id #164>",
-   "id": "<id #496>",
+   "id": "<id #497>",
    "seq": 258,
    "snippet": "Two phases drawn.",
    "task": "SVA-1",
@@ -936,7 +936,7 @@ seq: 305
   {
    "at": "<minute>",
    "by": "@aram",
-   "id": "<id #493>",
+   "id": "<id #494>",
    "seq": 170,
    "snippet": "Said by mistake.",
    "task": "SVA-1",
@@ -948,7 +948,7 @@ seq: 305
    "by": "@artist",
    "by_agent": true,
    "comment": "<comment SVA-1 result>",
-   "id": "<id #489>",
+   "id": "<id #490>",
    "seq": 160,
    "snippet": "Drew the burst.",
    "task": "SVA-1",
@@ -960,7 +960,7 @@ seq: 305
    "at": "<minute>",
    "by": "@aram",
    "comment": "<comment SVA-1 owner>",
-   "id": "<id #488>",
+   "id": "<id #489>",
    "seq": 155,
    "snippet": "@bea no rings please.",
    "task": "SVA-1",
@@ -972,7 +972,7 @@ seq: 305
    "at": "<minute>",
    "by": "@aram",
    "decision": "<decision SVA-2 color>",
-   "id": "<id #485>",
+   "id": "<id #486>",
    "seq": 137,
    "snippet": "Which color?",
    "task": "SVA-2",
@@ -982,7 +982,7 @@ seq: 305
   {
    "at": "<minute>",
    "by": "@aram",
-   "id": "<id #483>",
+   "id": "<id #484>",
    "seq": 99,
    "snippet": "needs a look",
    "task": "SVA-6",
@@ -992,7 +992,7 @@ seq: 305
   {
    "at": "<minute>",
    "by": "@aram",
-   "id": "<id #479>",
+   "id": "<id #480>",
    "seq": 86,
    "task": "SVA-2",
    "title": "SVA-2 Explosion effect",
@@ -1003,9 +1003,9 @@ seq: 305
 
 === GET /api/v1/w/games/inbox?format=text&all=1
 200
-#303 <minute> @artist comment: SVA-7 Plan the second boss; split it up. — Split in two: the arena is handed to Bea; one question is yours.  (comment <id #212>, thread <id #212>)
-#299 <minute> @artist decision_asked: SVA-7 Plan the second boss; split it up. — One boss or two?
-#297 <minute> @artist assigned: SVA-8 Second boss: the arena
+#304 <minute> @artist comment: SVA-7 Plan the second boss; split it up. — Split in two: the arena is handed to Bea; one question is yours.  (comment <id #212>, thread <id #212>)
+#300 <minute> @artist decision_asked: SVA-7 Plan the second boss; split it up. — One boss or two?
+#298 <minute> @artist assigned: SVA-8 Second boss: the arena
 #289 <minute> @artist comment: SVA-1 Boss design — Phase three is drawn.  (comment <comment SVA-1 for the webhook>, thread <comment SVA-1 for the webhook>)
 #283 <minute> @artist waiting_on: SVA-6 Review me — in your view "Art bugs"
 #258 <minute> @artist comment: SVA-1 Boss design — Two phases drawn.  (comment <id #164>, thread <id #164>)
@@ -1025,8 +1025,8 @@ seq: 305
    "by": "@artist",
    "by_agent": true,
    "comment": "<id #212>",
-   "id": "<id #509>",
-   "seq": 303,
+   "id": "<id #510>",
+   "seq": 304,
    "snippet": "Split in two: the arena is handed to Bea; one question is yours.",
    "task": "SVA-7",
    "thread": "<id #212>",
@@ -1038,8 +1038,8 @@ seq: 305
    "by": "@artist",
    "by_agent": true,
    "decision": "<decision chat>",
-   "id": "<id #508>",
-   "seq": 299,
+   "id": "<id #509>",
+   "seq": 300,
    "snippet": "One boss or two?",
    "task": "SVA-7",
    "title": "SVA-7 Plan the second boss; split it up.",
@@ -3624,7 +3624,7 @@ SVA-8  [Todo]  @bea  Second boss: the arena
    "type": "blocks"
   }
  ],
- "seq": 305,
+ "seq": 306,
  "subtasks": [
   {
    "assignee": "@bea",
@@ -3681,7 +3681,7 @@ SVA-8  [Todo]  @bea  Second boss: the arena
 200
 SVA-1  Boss design
 status: In Progress   priority: high   assignee: @artist   waits on: @aram (review the result)   held by: @artist
-labels: art, bug   epic: Boss fight   milestone: Alpha   hand-offs between agents: 2 at most   cycle: 1   due: <day+5>   estimate: 3 points   seq: 305
+labels: art, bug   epic: Boss fight   milestone: Alpha   hand-offs between agents: 2 at most   cycle: 1   due: <day+5>   estimate: 3 points   seq: 306
 ---
 Four phases.
 
@@ -4076,7 +4076,7 @@ How many phases?
    "type": "blocked_by"
   }
  ],
- "seq": 305,
+ "seq": 306,
  "task": {
   "assignee": "@bea",
   "category": "unstarted",
@@ -4107,7 +4107,7 @@ How many phases?
 200
 SVA-2  Explosion effect
 status: Todo   assignee: @bea   waits on: @bea (answer: Which color?)
-labels: art   epic: Boss fight   parent: SVA-1   seq: 305
+labels: art   epic: Boss fight   parent: SVA-1   seq: 306
 blocked by SVA-1 [In Progress] Boss design
 page For Bea  (doc <doc For Bea>)
 --- decision 1 (open, asked @bea by @aram) id=<decision SVA-2 color>
@@ -4216,7 +4216,7 @@ Which color?
 === GET /api/v1/w/games/tasks/SVA-4
 200
 {
- "seq": 305,
+ "seq": 306,
  "task": {
   "category": "unstarted",
   "created_at": "<minute>",
@@ -4239,7 +4239,7 @@ Which color?
 200
 SVA-4  Old idea
 status: Todo (in the trash)
-seq: 305
+seq: 306
 
 === GET /api/v1/w/games/tasks/SVA-4?raw=1
 200
@@ -4310,7 +4310,7 @@ seq: 305
 === GET /api/v1/w/games/tasks/SVA-5
 200
 {
- "seq": 305,
+ "seq": 306,
  "task": {
   "archived": true,
   "category": "unstarted",
@@ -4333,7 +4333,7 @@ seq: 305
 200
 SVA-5  Shelved sketch
 status: Todo (archived)
-seq: 305
+seq: 306
 
 === GET /api/v1/w/games/tasks/SVA-5?raw=1
 200
@@ -4619,7 +4619,7 @@ seq: 305
    "type": "blocks"
   }
  ],
- "seq": 305,
+ "seq": 306,
  "subtasks": [
   {
    "assignee": "@bea",
@@ -4746,7 +4746,7 @@ seq: 305
      "created_at": 1700000000000,
      "entity_id": "<comment SVA-1 owner>",
      "entity_type": "comment",
-     "id": "<id #488>",
+     "id": "<id #489>",
      "seq": 155,
      "snippet": "@bea no rings please.",
      "task_id": "<task SVA-1>",
@@ -4755,7 +4755,7 @@ seq: 305
      "user_id": "<@bea>"
     }
    },
-   "entity_id": "<id #488>",
+   "entity_id": "<id #489>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-1>",
@@ -4853,7 +4853,7 @@ seq: 305
      "created_at": 1700000000000,
      "entity_id": "<comment SVA-1 result>",
      "entity_type": "comment",
-     "id": "<id #489>",
+     "id": "<id #490>",
      "seq": 160,
      "snippet": "Drew the burst.",
      "task_id": "<task SVA-1>",
@@ -4862,7 +4862,7 @@ seq: 305
      "user_id": "<@bea>"
     }
    },
-   "entity_id": "<id #489>",
+   "entity_id": "<id #490>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-1>",
@@ -4908,7 +4908,7 @@ seq: 305
      "created_at": 1700000000000,
      "entity_id": "<comment removed>",
      "entity_type": "comment",
-     "id": "<id #493>",
+     "id": "<id #494>",
      "seq": 170,
      "snippet": "Said by mistake.",
      "task_id": "<task SVA-1>",
@@ -4917,7 +4917,7 @@ seq: 305
      "user_id": "<@bea>"
     }
    },
-   "entity_id": "<id #493>",
+   "entity_id": "<id #494>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-1>",
@@ -5345,7 +5345,7 @@ seq: 305
      "created_at": 1700000000000,
      "entity_id": "<id #164>",
      "entity_type": "comment",
-     "id": "<id #496>",
+     "id": "<id #497>",
      "seq": 258,
      "snippet": "Two phases drawn.",
      "task_id": "<task SVA-1>",
@@ -5354,7 +5354,7 @@ seq: 305
      "user_id": "<@bea>"
     }
    },
-   "entity_id": "<id #496>",
+   "entity_id": "<id #497>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-1>",
@@ -5468,7 +5468,7 @@ seq: 305
      "created_at": 1700000000000,
      "entity_id": "<comment SVA-1 for the webhook>",
      "entity_type": "comment",
-     "id": "<id #505>",
+     "id": "<id #506>",
      "seq": 289,
      "snippet": "Phase three is drawn.",
      "task_id": "<task SVA-1>",
@@ -5477,7 +5477,7 @@ seq: 305
      "user_id": "<@bea>"
     }
    },
-   "entity_id": "<id #505>",
+   "entity_id": "<id #506>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-1>",
@@ -5712,7 +5712,7 @@ seq: 287
    "type": "blocks"
   }
  ],
- "seq": 305,
+ "seq": 306,
  "subtasks": [
   {
    "assignee": "@bea",
@@ -5770,7 +5770,7 @@ seq: 287
 200
 SVA-1  Boss design
 status: In Progress   priority: high   assignee: @artist   waits on: @aram (review the result)   held by: @artist
-labels: art, bug   epic: Boss fight   milestone: Alpha   hand-offs between agents: 2 at most   cycle: 1   due: <day+5>   estimate: 3 points   seq: 305
+labels: art, bug   epic: Boss fight   milestone: Alpha   hand-offs between agents: 2 at most   cycle: 1   due: <day+5>   estimate: 3 points   seq: 306
 ---
 Four phases.
 
@@ -5874,7 +5874,7 @@ How many phases?
    "body": "Split in two: the arena is handed to Bea; one question is yours.",
    "by": "@artist",
    "id": "<id #212>",
-   "seq": 302
+   "seq": 303
   }
  ],
  "decisions": [
@@ -5902,7 +5902,7 @@ How many phases?
    "task_id": "<chat>"
   }
  ],
- "seq": 305,
+ "seq": 306,
  "task": {
   "assignee": "@artist",
   "category": "backlog",
@@ -5912,10 +5912,10 @@ How many phases?
   "key": "SVA-7",
   "kind": "chat",
   "project": "SVA",
-  "seq": 302,
+  "seq": 303,
   "status": "Backlog",
   "title": "Plan the second boss; split it up.",
-  "updated_seq": 300,
+  "updated_seq": 301,
   "waiting_on": "@bea",
   "waiting_on_note": "answer: One boss or two?"
  },
@@ -5928,14 +5928,14 @@ How many phases?
 200
 SVA-7  Plan the second boss; split it up.
 status: Backlog   assignee: @artist   waits on: @bea (answer: One boss or two?)
-seq: 305
+seq: 306
 --- decision 1 (open, asked @bea by @artist) id=<decision chat>
 One boss or two?
   1) One
   2) Two
 --- comments
 [#291 @bea <minute> id=<id #211>]: Plan the second boss; split it up.
-[#302 @artist <minute> id=<id #212>]: Split in two: the arena is handed to Bea; one question is yours.
+[#303 @artist <minute> id=<id #212>]: Split in two: the arena is handed to Bea; one question is yours.
 
 === GET /api/v1/w/games/tasks/<chat>
 200
@@ -5953,7 +5953,7 @@ One boss or two?
    "body": "Split in two: the arena is handed to Bea; one question is yours.",
    "by": "@artist",
    "id": "<id #212>",
-   "seq": 302
+   "seq": 303
   }
  ],
  "decisions": [
@@ -5981,7 +5981,7 @@ One boss or two?
    "task_id": "<chat>"
   }
  ],
- "seq": 305,
+ "seq": 306,
  "task": {
   "assignee": "@artist",
   "category": "backlog",
@@ -5991,10 +5991,10 @@ One boss or two?
   "key": "SVA-7",
   "kind": "chat",
   "project": "SVA",
-  "seq": 302,
+  "seq": 303,
   "status": "Backlog",
   "title": "Plan the second boss; split it up.",
-  "updated_seq": 300,
+  "updated_seq": 301,
   "waiting_on": "@bea",
   "waiting_on_note": "answer: One boss or two?"
  },
@@ -6033,7 +6033,7 @@ One boss or two?
    "state": "done",
    "summary": "Split in two: the arena is handed to Bea; one question is yours.",
    "task_id": "<chat>",
-   "updated_seq": 301
+   "updated_seq": 302
   }
  ]
 }
@@ -6456,7 +6456,7 @@ data: {}
     "type": "blocks"
    }
   ],
-  "seq": 305,
+  "seq": 306,
   "subtasks": [
    {
     "assignee": "@bea",
@@ -6514,7 +6514,7 @@ data: {}
 200
 SVA-1  Boss design
 status: In Progress   priority: high   assignee: @artist   waits on: @aram (review the result)   held by: @artist
-labels: art, bug   epic: Boss fight   milestone: Alpha   hand-offs between agents: 2 at most   cycle: 1   due: <day+5>   estimate: 3 points   seq: 305
+labels: art, bug   epic: Boss fight   milestone: Alpha   hand-offs between agents: 2 at most   cycle: 1   due: <day+5>   estimate: 3 points   seq: 306
 ---
 Four phases.
 
@@ -6680,7 +6680,7 @@ The last level.
     "type": "blocked_by"
    }
   ],
-  "seq": 305,
+  "seq": 306,
   "task": {
    "assignee": "@bea",
    "category": "unstarted",
@@ -6712,7 +6712,7 @@ The last level.
 200
 SVA-2  Explosion effect
 status: Todo   assignee: @bea   waits on: @bea (answer: Which color?)
-labels: art   epic: Boss fight   parent: SVA-1   seq: 305
+labels: art   epic: Boss fight   parent: SVA-1   seq: 306
 blocked by SVA-1 [In Progress] Boss design
 --- decision 1 (open, asked @bea by @aram) id=<decision SVA-2 color>
 Which color?
@@ -6805,7 +6805,7 @@ For Bea  (doc <doc For Bea>)
     "type": "duplicated_by"
    }
   ],
-  "seq": 305,
+  "seq": 306,
   "task": {
    "category": "done",
    "created_at": "<minute>",
@@ -6868,7 +6868,7 @@ For Bea  (doc <doc For Bea>)
   "Write short."
  ],
  "task": {
-  "seq": 305,
+  "seq": 306,
   "task": {
    "archived": true,
    "category": "unstarted",
@@ -6931,7 +6931,7 @@ For Bea  (doc <doc For Bea>)
   "Explosions are ring-shaped."
  ],
  "task": {
-  "seq": 305,
+  "seq": 306,
   "task": {
    "category": "started",
    "created_at": "<minute>",
@@ -6959,7 +6959,7 @@ For Bea  (doc <doc For Bea>)
 200
 SVA-6  Review me
 status: Review   waits on: @bea (needs a look)
-labels: art   seq: 305
+labels: art   seq: 306
 === standing preferences
 - Write short.
 - Explosions are ring-shaped.
@@ -8835,7 +8835,7 @@ doc  doc <id #219>  Vault — Third shelf.
      "created_at": 1700000000000,
      "entity_id": "<task SVA-2>",
      "entity_type": "task",
-     "id": "<id #479>",
+     "id": "<id #480>",
      "seq": 86,
      "task_id": "<task SVA-2>",
      "title": "SVA-2 Explosion effect",
@@ -8843,7 +8843,7 @@ doc  doc <id #219>  Vault — Third shelf.
      "user_id": "<@bea>"
     }
    },
-   "entity_id": "<id #479>",
+   "entity_id": "<id #480>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-2>",
@@ -8988,7 +8988,7 @@ doc  doc <id #219>  Vault — Third shelf.
      "created_at": 1700000000000,
      "entity_id": "<task SVA-6>",
      "entity_type": "task",
-     "id": "<id #483>",
+     "id": "<id #484>",
      "seq": 99,
      "snippet": "needs a look",
      "task_id": "<task SVA-6>",
@@ -8997,7 +8997,7 @@ doc  doc <id #219>  Vault — Third shelf.
      "user_id": "<@bea>"
     }
    },
-   "entity_id": "<id #483>",
+   "entity_id": "<id #484>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-6>",
@@ -9590,7 +9590,7 @@ doc  doc <id #219>  Vault — Third shelf.
      "created_at": 1700000000000,
      "entity_id": "<decision SVA-2 color>",
      "entity_type": "decision",
-     "id": "<id #485>",
+     "id": "<id #486>",
      "seq": 137,
      "snippet": "Which color?",
      "task_id": "<task SVA-2>",
@@ -9599,7 +9599,7 @@ doc  doc <id #219>  Vault — Third shelf.
      "user_id": "<@bea>"
     }
    },
-   "entity_id": "<id #485>",
+   "entity_id": "<id #486>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-2>",
@@ -9735,7 +9735,7 @@ doc  doc <id #219>  Vault — Third shelf.
      "created_at": 1700000000000,
      "entity_id": "<comment SVA-1 owner>",
      "entity_type": "comment",
-     "id": "<id #488>",
+     "id": "<id #489>",
      "seq": 155,
      "snippet": "@bea no rings please.",
      "task_id": "<task SVA-1>",
@@ -9744,7 +9744,7 @@ doc  doc <id #219>  Vault — Third shelf.
      "user_id": "<@bea>"
     }
    },
-   "entity_id": "<id #488>",
+   "entity_id": "<id #489>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-1>",
@@ -9842,7 +9842,7 @@ doc  doc <id #219>  Vault — Third shelf.
      "created_at": 1700000000000,
      "entity_id": "<comment SVA-1 result>",
      "entity_type": "comment",
-     "id": "<id #489>",
+     "id": "<id #490>",
      "seq": 160,
      "snippet": "Drew the burst.",
      "task_id": "<task SVA-1>",
@@ -9851,7 +9851,7 @@ doc  doc <id #219>  Vault — Third shelf.
      "user_id": "<@bea>"
     }
    },
-   "entity_id": "<id #489>",
+   "entity_id": "<id #490>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-1>",
@@ -9897,7 +9897,7 @@ doc  doc <id #219>  Vault — Third shelf.
      "created_at": 1700000000000,
      "entity_id": "<comment removed>",
      "entity_type": "comment",
-     "id": "<id #493>",
+     "id": "<id #494>",
      "seq": 170,
      "snippet": "Said by mistake.",
      "task_id": "<task SVA-1>",
@@ -9906,7 +9906,7 @@ doc  doc <id #219>  Vault — Third shelf.
      "user_id": "<@bea>"
     }
    },
-   "entity_id": "<id #493>",
+   "entity_id": "<id #494>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-1>",
@@ -10262,7 +10262,7 @@ doc  doc <id #219>  Vault — Third shelf.
    "actor_id": "<@bea>",
    "at": 1700000000000,
    "audience_id": "<@bea>",
-   "change_id": "<id #494>",
+   "change_id": "<id #495>",
    "data": {
     "blocks": [
      {
@@ -10275,7 +10275,7 @@ doc  doc <id #219>  Vault — Third shelf.
       "created_by": "<@bea>",
       "created_seq": 185,
       "doc_id": "<doc Bea's own>",
-      "id": "<id #477>",
+      "id": "<id #478>",
       "rank": "00000000sg",
       "type": "paragraph",
       "updated_by": "<@bea>",
@@ -11545,7 +11545,7 @@ doc  doc <id #219>  Vault — Third shelf.
    "actor_id": "<@bea>",
    "at": 1700000000000,
    "audience_id": "<@bea>",
-   "change_id": "<id #495>",
+   "change_id": "<id #496>",
    "data": {
     "row": {
      "created_at": 1700000000000,
@@ -12037,7 +12037,7 @@ doc  doc <id #219>  Vault — Third shelf.
      "created_at": 1700000000000,
      "entity_id": "<id #164>",
      "entity_type": "comment",
-     "id": "<id #496>",
+     "id": "<id #497>",
      "seq": 258,
      "snippet": "Two phases drawn.",
      "task_id": "<task SVA-1>",
@@ -12046,7 +12046,7 @@ doc  doc <id #219>  Vault — Third shelf.
      "user_id": "<@bea>"
     }
    },
-   "entity_id": "<id #496>",
+   "entity_id": "<id #497>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-1>",
@@ -12354,7 +12354,7 @@ doc  doc <id #219>  Vault — Third shelf.
    "actor_id": "<@bea>",
    "at": 1700000000000,
    "audience_id": "<@bea>",
-   "change_id": "<id #498>",
+   "change_id": "<id #499>",
    "data": {
     "row": {
      "created_at": 1700000000000,
@@ -12375,7 +12375,7 @@ doc  doc <id #219>  Vault — Third shelf.
    "actor_id": "<@bea>",
    "at": 1700000000000,
    "audience_id": "<@bea>",
-   "change_id": "<id #499>",
+   "change_id": "<id #500>",
    "data": {
     "row": {
      "created_at": 1700000000000,
@@ -12420,7 +12420,7 @@ doc  doc <id #219>  Vault — Third shelf.
    "actor_id": "<@artist>",
    "at": 1700000000000,
    "audience_id": "<@bea>",
-   "change_id": "<id #501>",
+   "change_id": "<id #502>",
    "data": {
     "row": {
      "actor_id": "<@artist>",
@@ -12428,7 +12428,7 @@ doc  doc <id #219>  Vault — Third shelf.
      "created_at": 1700000000000,
      "entity_id": "<task SVA-6>",
      "entity_type": "task",
-     "id": "<id #502>",
+     "id": "<id #503>",
      "seq": 283,
      "snippet": "in your view \"Art bugs\"",
      "task_id": "<task SVA-6>",
@@ -12437,7 +12437,7 @@ doc  doc <id #219>  Vault — Third shelf.
      "user_id": "<@bea>"
     }
    },
-   "entity_id": "<id #502>",
+   "entity_id": "<id #503>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-6>",
@@ -12509,7 +12509,7 @@ doc  doc <id #219>  Vault — Third shelf.
      "created_at": 1700000000000,
      "entity_id": "<comment SVA-1 for the webhook>",
      "entity_type": "comment",
-     "id": "<id #505>",
+     "id": "<id #506>",
      "seq": 289,
      "snippet": "Phase three is drawn.",
      "task_id": "<task SVA-1>",
@@ -12518,7 +12518,7 @@ doc  doc <id #219>  Vault — Third shelf.
      "user_id": "<@bea>"
     }
    },
-   "entity_id": "<id #505>",
+   "entity_id": "<id #506>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-1>",
@@ -12720,6 +12720,30 @@ doc  doc <id #219>  Vault — Third shelf.
   {
    "actor_id": "<@artist>",
    "at": 1700000000000,
+   "change_id": "<id #445>",
+   "data": {
+    "key": "SVA-8",
+    "row": {
+     "chat_id": "<chat>",
+     "created_at": 1700000000000,
+     "how": "created",
+     "id": "<id #446>",
+     "run_id": "<run chat>",
+     "task_id": "<task handed off>",
+     "updated_seq": 297
+    }
+   },
+   "entity_id": "<id #446>",
+   "entity_type": "handoff",
+   "project_id": "<project SVA>",
+   "scope_id": "<chat>",
+   "scope_type": "task",
+   "seq": 297,
+   "type": "handoff.created"
+  },
+  {
+   "actor_id": "<@artist>",
+   "at": 1700000000000,
    "audience_id": "<@bea>",
    "change_id": "<id #445>",
    "data": {
@@ -12729,26 +12753,26 @@ doc  doc <id #219>  Vault — Third shelf.
      "created_at": 1700000000000,
      "entity_id": "<task handed off>",
      "entity_type": "task",
-     "id": "<id #507>",
-     "seq": 297,
+     "id": "<id #508>",
+     "seq": 298,
      "task_id": "<task handed off>",
      "title": "SVA-8 Second boss: the arena",
      "type": "assigned",
      "user_id": "<@bea>"
     }
    },
-   "entity_id": "<id #507>",
+   "entity_id": "<id #508>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task handed off>",
    "scope_type": "task",
-   "seq": 297,
+   "seq": 298,
    "type": "notification.created"
   },
   {
    "actor_id": "<@artist>",
    "at": 1700000000000,
-   "change_id": "<id #446>",
+   "change_id": "<id #447>",
    "data": {
     "key": "SVA-7",
     "row": {
@@ -12776,7 +12800,7 @@ doc  doc <id #219>  Vault — Third shelf.
      "state": "open",
      "task_id": "<chat>",
      "updated_at": 1700000000000,
-     "updated_seq": 298
+     "updated_seq": 299
     }
    },
    "entity_id": "<decision chat>",
@@ -12784,14 +12808,14 @@ doc  doc <id #219>  Vault — Third shelf.
    "project_id": "<project SVA>",
    "scope_id": "<chat>",
    "scope_type": "task",
-   "seq": 298,
+   "seq": 299,
    "type": "decision.opened"
   },
   {
    "actor_id": "<@artist>",
    "at": 1700000000000,
    "audience_id": "<@bea>",
-   "change_id": "<id #446>",
+   "change_id": "<id #447>",
    "data": {
     "row": {
      "actor_id": "<@artist>",
@@ -12799,8 +12823,8 @@ doc  doc <id #219>  Vault — Third shelf.
      "created_at": 1700000000000,
      "entity_id": "<decision chat>",
      "entity_type": "decision",
-     "id": "<id #508>",
-     "seq": 299,
+     "id": "<id #509>",
+     "seq": 300,
      "snippet": "One boss or two?",
      "task_id": "<chat>",
      "title": "SVA-7 Plan the second boss; split it up.",
@@ -12808,18 +12832,18 @@ doc  doc <id #219>  Vault — Third shelf.
      "user_id": "<@bea>"
     }
    },
-   "entity_id": "<id #508>",
+   "entity_id": "<id #509>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<chat>",
    "scope_type": "task",
-   "seq": 299,
+   "seq": 300,
    "type": "notification.created"
   },
   {
    "actor_id": "<@artist>",
    "at": 1700000000000,
-   "change_id": "<id #446>",
+   "change_id": "<id #447>",
    "data": {
     "changes": {
      "waiting_on_id": {
@@ -12839,13 +12863,13 @@ doc  doc <id #219>  Vault — Third shelf.
    "project_id": "<project SVA>",
    "scope_id": "<chat>",
    "scope_type": "task",
-   "seq": 300,
+   "seq": 301,
    "type": "chat.updated"
   },
   {
    "actor_id": "<@artist>",
    "at": 1700000000000,
-   "change_id": "<id #447>",
+   "change_id": "<id #448>",
    "data": {
     "changes": {
      "ended_at": {
@@ -12868,27 +12892,27 @@ doc  doc <id #219>  Vault — Third shelf.
    "project_id": "<project SVA>",
    "scope_id": "<chat>",
    "scope_type": "task",
-   "seq": 301,
+   "seq": 302,
    "type": "run.updated"
   },
   {
    "actor_id": "<@artist>",
    "at": 1700000000000,
-   "change_id": "<id #448>",
+   "change_id": "<id #449>",
    "data": {
     "key": "SVA-7",
     "row": {
      "author_id": "<@artist>",
      "body": "Split in two: the arena is handed to Bea; one question is yours.",
      "created_at": 1700000000000,
-     "created_seq": 302,
+     "created_seq": 303,
      "id": "<id #212>",
      "kind": "comment",
      "run_id": "<run chat>",
      "subject_id": "<chat>",
      "subject_type": "task",
      "task_id": "<chat>",
-     "updated_seq": 302
+     "updated_seq": 303
     }
    },
    "entity_id": "<id #212>",
@@ -12896,14 +12920,14 @@ doc  doc <id #219>  Vault — Third shelf.
    "project_id": "<project SVA>",
    "scope_id": "<chat>",
    "scope_type": "task",
-   "seq": 302,
+   "seq": 303,
    "type": "comment.created"
   },
   {
    "actor_id": "<@artist>",
    "at": 1700000000000,
    "audience_id": "<@bea>",
-   "change_id": "<id #448>",
+   "change_id": "<id #449>",
    "data": {
     "row": {
      "actor_id": "<@artist>",
@@ -12911,8 +12935,8 @@ doc  doc <id #219>  Vault — Third shelf.
      "created_at": 1700000000000,
      "entity_id": "<id #212>",
      "entity_type": "comment",
-     "id": "<id #509>",
-     "seq": 303,
+     "id": "<id #510>",
+     "seq": 304,
      "snippet": "Split in two: the arena is handed to Bea; one question is yours.",
      "task_id": "<chat>",
      "title": "SVA-7 Plan the second boss; split it up.",
@@ -12920,35 +12944,35 @@ doc  doc <id #219>  Vault — Third shelf.
      "user_id": "<@bea>"
     }
    },
-   "entity_id": "<id #509>",
+   "entity_id": "<id #510>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<chat>",
    "scope_type": "task",
-   "seq": 303,
+   "seq": 304,
    "type": "notification.created"
   },
   {
    "actor_id": "<@aram>",
    "at": 1700000000000,
-   "change_id": "<id #449>",
+   "change_id": "<id #450>",
    "data": {
     "row": {
      "id": "<label last>",
      "name": "last",
-     "updated_seq": 305
+     "updated_seq": 306
     }
    },
    "entity_id": "<label last>",
    "entity_type": "label",
    "scope_id": "<id #157>",
    "scope_type": "workspace",
-   "seq": 305,
+   "seq": 306,
    "type": "label.created"
   }
  ],
  "more": false,
- "seq": 305
+ "seq": 306
 }
 
 === GET /api/v1/w/games/events?after=0&limit=2000&format=text
@@ -13118,15 +13142,16 @@ doc  doc <id #219>  Vault — Third shelf.
 #294 <minute> @artist run.updated claimed_at: 0 -> 1700000000000; machine_name: none -> Computer 7d1e; place: none -> mode main; program: none -> claude; runner: none -> <id #214>; state: requested -> claimed
 #295 <minute> @artist run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running
 #296 <minute> @artist task.created SVA-8 "Second boss: the arena" [Todo] @bea
-#297 <minute> @artist inbox assigned: SVA-8 Second boss: the arena
-#298 <minute> @artist decision.opened SVA-7 "One boss or two?" [1) One  2) Two] asked @bea  (id=<decision chat>)
-#299 <minute> @artist inbox decision_asked: SVA-7 Plan the second boss; split it up. — One boss or two?
-#300 <minute> @artist chat.updated SVA-7 waiting_on: none -> @bea; waiting_on_note: none -> answer: One boss or two?
-#301 <minute> @artist run.updated ended_at: 0 -> 1700000000000; state: running -> done; summary: none -> Split in two: the arena is handed to Bea; one question is yours.
-#302 <minute> @artist comment SVA-7: Split in two: the arena is handed to Bea; one question is yours.  (id=<id #212>)
-#303 <minute> @artist inbox comment: SVA-7 Plan the second boss; split it up. — Split in two: the arena is handed to Bea; one question is yours.  (comment <id #212>, thread <id #212>)
-#305 <minute> @aram label.created "last"
-seq: 305
+#297 <minute> @artist handoff.created SVA-8
+#298 <minute> @artist inbox assigned: SVA-8 Second boss: the arena
+#299 <minute> @artist decision.opened SVA-7 "One boss or two?" [1) One  2) Two] asked @bea  (id=<decision chat>)
+#300 <minute> @artist inbox decision_asked: SVA-7 Plan the second boss; split it up. — One boss or two?
+#301 <minute> @artist chat.updated SVA-7 waiting_on: none -> @bea; waiting_on_note: none -> answer: One boss or two?
+#302 <minute> @artist run.updated ended_at: 0 -> 1700000000000; state: running -> done; summary: none -> Split in two: the arena is handed to Bea; one question is yours.
+#303 <minute> @artist comment SVA-7: Split in two: the arena is handed to Bea; one question is yours.  (id=<id #212>)
+#304 <minute> @artist inbox comment: SVA-7 Plan the second boss; split it up. — Split in two: the arena is handed to Bea; one question is yours.  (comment <id #212>, thread <id #212>)
+#306 <minute> @aram label.created "last"
+seq: 306
 
 === GET /api/v1/w/games/events?after=0&limit=2000&compact=1
 200
@@ -13297,17 +13322,18 @@ seq: 305
   "#294 <minute> @artist run.updated claimed_at: 0 -> 1700000000000; machine_name: none -> Computer 7d1e; place: none -> mode main; program: none -> claude; runner: none -> <id #214>; state: requested -> claimed",
   "#295 <minute> @artist run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running",
   "#296 <minute> @artist task.created SVA-8 \"Second boss: the arena\" [Todo] @bea",
-  "#297 <minute> @artist inbox assigned: SVA-8 Second boss: the arena",
-  "#298 <minute> @artist decision.opened SVA-7 \"One boss or two?\" [1) One  2) Two] asked @bea  (id=<decision chat>)",
-  "#299 <minute> @artist inbox decision_asked: SVA-7 Plan the second boss; split it up. — One boss or two?",
-  "#300 <minute> @artist chat.updated SVA-7 waiting_on: none -> @bea; waiting_on_note: none -> answer: One boss or two?",
-  "#301 <minute> @artist run.updated ended_at: 0 -> 1700000000000; state: running -> done; summary: none -> Split in two: the arena is handed to Bea; one question is yours.",
-  "#302 <minute> @artist comment SVA-7: Split in two: the arena is handed to Bea; one question is yours.  (id=<id #212>)",
-  "#303 <minute> @artist inbox comment: SVA-7 Plan the second boss; split it up. — Split in two: the arena is handed to Bea; one question is yours.  (comment <id #212>, thread <id #212>)",
-  "#305 <minute> @aram label.created \"last\""
+  "#297 <minute> @artist handoff.created SVA-8",
+  "#298 <minute> @artist inbox assigned: SVA-8 Second boss: the arena",
+  "#299 <minute> @artist decision.opened SVA-7 \"One boss or two?\" [1) One  2) Two] asked @bea  (id=<decision chat>)",
+  "#300 <minute> @artist inbox decision_asked: SVA-7 Plan the second boss; split it up. — One boss or two?",
+  "#301 <minute> @artist chat.updated SVA-7 waiting_on: none -> @bea; waiting_on_note: none -> answer: One boss or two?",
+  "#302 <minute> @artist run.updated ended_at: 0 -> 1700000000000; state: running -> done; summary: none -> Split in two: the arena is handed to Bea; one question is yours.",
+  "#303 <minute> @artist comment SVA-7: Split in two: the arena is handed to Bea; one question is yours.  (id=<id #212>)",
+  "#304 <minute> @artist inbox comment: SVA-7 Plan the second boss; split it up. — Split in two: the arena is handed to Bea; one question is yours.  (comment <id #212>, thread <id #212>)",
+  "#306 <minute> @aram label.created \"last\""
  ],
  "more": false,
- "seq": 305
+ "seq": 306
 }
 
 === GET /api/v1/w/games/events?after=0&limit=5
@@ -13486,7 +13512,7 @@ seq: 305
      "created_at": 1700000000000,
      "entity_id": "<task SVA-2>",
      "entity_type": "task",
-     "id": "<id #479>",
+     "id": "<id #480>",
      "seq": 86,
      "task_id": "<task SVA-2>",
      "title": "SVA-2 Explosion effect",
@@ -13494,7 +13520,7 @@ seq: 305
      "user_id": "<@bea>"
     }
    },
-   "entity_id": "<id #479>",
+   "entity_id": "<id #480>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-2>",
@@ -13514,7 +13540,7 @@ seq: 305
      "created_at": 1700000000000,
      "entity_id": "<task SVA-6>",
      "entity_type": "task",
-     "id": "<id #483>",
+     "id": "<id #484>",
      "seq": 99,
      "snippet": "needs a look",
      "task_id": "<task SVA-6>",
@@ -13523,7 +13549,7 @@ seq: 305
      "user_id": "<@bea>"
     }
    },
-   "entity_id": "<id #483>",
+   "entity_id": "<id #484>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-6>",
@@ -13543,7 +13569,7 @@ seq: 305
      "created_at": 1700000000000,
      "entity_id": "<decision SVA-2 color>",
      "entity_type": "decision",
-     "id": "<id #485>",
+     "id": "<id #486>",
      "seq": 137,
      "snippet": "Which color?",
      "task_id": "<task SVA-2>",
@@ -13552,7 +13578,7 @@ seq: 305
      "user_id": "<@bea>"
     }
    },
-   "entity_id": "<id #485>",
+   "entity_id": "<id #486>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-2>",
@@ -13572,7 +13598,7 @@ seq: 305
      "created_at": 1700000000000,
      "entity_id": "<comment SVA-1 owner>",
      "entity_type": "comment",
-     "id": "<id #488>",
+     "id": "<id #489>",
      "seq": 155,
      "snippet": "@bea no rings please.",
      "task_id": "<task SVA-1>",
@@ -13581,7 +13607,7 @@ seq: 305
      "user_id": "<@bea>"
     }
    },
-   "entity_id": "<id #488>",
+   "entity_id": "<id #489>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-1>",
@@ -13600,7 +13626,7 @@ seq: 305
      "created_at": 1700000000000,
      "entity_id": "<comment SVA-1 result>",
      "entity_type": "comment",
-     "id": "<id #489>",
+     "id": "<id #490>",
      "seq": 160,
      "snippet": "Drew the burst.",
      "task_id": "<task SVA-1>",
@@ -13609,7 +13635,7 @@ seq: 305
      "user_id": "<@bea>"
     }
    },
-   "entity_id": "<id #489>",
+   "entity_id": "<id #490>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-1>",
@@ -13628,7 +13654,7 @@ seq: 305
      "created_at": 1700000000000,
      "entity_id": "<comment removed>",
      "entity_type": "comment",
-     "id": "<id #493>",
+     "id": "<id #494>",
      "seq": 170,
      "snippet": "Said by mistake.",
      "task_id": "<task SVA-1>",
@@ -13637,7 +13663,7 @@ seq: 305
      "user_id": "<@bea>"
     }
    },
-   "entity_id": "<id #493>",
+   "entity_id": "<id #494>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-1>",
@@ -13649,7 +13675,7 @@ seq: 305
    "actor_id": "<@bea>",
    "at": 1700000000000,
    "audience_id": "<@bea>",
-   "change_id": "<id #494>",
+   "change_id": "<id #495>",
    "data": {
     "blocks": [
      {
@@ -13662,7 +13688,7 @@ seq: 305
       "created_by": "<@bea>",
       "created_seq": 185,
       "doc_id": "<doc Bea's own>",
-      "id": "<id #477>",
+      "id": "<id #478>",
       "rank": "00000000sg",
       "type": "paragraph",
       "updated_by": "<@bea>",
@@ -13695,7 +13721,7 @@ seq: 305
    "actor_id": "<@bea>",
    "at": 1700000000000,
    "audience_id": "<@bea>",
-   "change_id": "<id #495>",
+   "change_id": "<id #496>",
    "data": {
     "row": {
      "created_at": 1700000000000,
@@ -13730,7 +13756,7 @@ seq: 305
      "created_at": 1700000000000,
      "entity_id": "<id #164>",
      "entity_type": "comment",
-     "id": "<id #496>",
+     "id": "<id #497>",
      "seq": 258,
      "snippet": "Two phases drawn.",
      "task_id": "<task SVA-1>",
@@ -13739,7 +13765,7 @@ seq: 305
      "user_id": "<@bea>"
     }
    },
-   "entity_id": "<id #496>",
+   "entity_id": "<id #497>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-1>",
@@ -13751,7 +13777,7 @@ seq: 305
    "actor_id": "<@bea>",
    "at": 1700000000000,
    "audience_id": "<@bea>",
-   "change_id": "<id #498>",
+   "change_id": "<id #499>",
    "data": {
     "row": {
      "created_at": 1700000000000,
@@ -13772,7 +13798,7 @@ seq: 305
    "actor_id": "<@bea>",
    "at": 1700000000000,
    "audience_id": "<@bea>",
-   "change_id": "<id #499>",
+   "change_id": "<id #500>",
    "data": {
     "row": {
      "created_at": 1700000000000,
@@ -13793,7 +13819,7 @@ seq: 305
    "actor_id": "<@artist>",
    "at": 1700000000000,
    "audience_id": "<@bea>",
-   "change_id": "<id #501>",
+   "change_id": "<id #502>",
    "data": {
     "row": {
      "actor_id": "<@artist>",
@@ -13801,7 +13827,7 @@ seq: 305
      "created_at": 1700000000000,
      "entity_id": "<task SVA-6>",
      "entity_type": "task",
-     "id": "<id #502>",
+     "id": "<id #503>",
      "seq": 283,
      "snippet": "in your view \"Art bugs\"",
      "task_id": "<task SVA-6>",
@@ -13810,7 +13836,7 @@ seq: 305
      "user_id": "<@bea>"
     }
    },
-   "entity_id": "<id #502>",
+   "entity_id": "<id #503>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-6>",
@@ -13829,7 +13855,7 @@ seq: 305
      "created_at": 1700000000000,
      "entity_id": "<comment SVA-1 for the webhook>",
      "entity_type": "comment",
-     "id": "<id #505>",
+     "id": "<id #506>",
      "seq": 289,
      "snippet": "Phase three is drawn.",
      "task_id": "<task SVA-1>",
@@ -13838,7 +13864,7 @@ seq: 305
      "user_id": "<@bea>"
     }
    },
-   "entity_id": "<id #505>",
+   "entity_id": "<id #506>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-1>",
@@ -13858,27 +13884,27 @@ seq: 305
      "created_at": 1700000000000,
      "entity_id": "<task handed off>",
      "entity_type": "task",
-     "id": "<id #507>",
-     "seq": 297,
+     "id": "<id #508>",
+     "seq": 298,
      "task_id": "<task handed off>",
      "title": "SVA-8 Second boss: the arena",
      "type": "assigned",
      "user_id": "<@bea>"
     }
    },
-   "entity_id": "<id #507>",
+   "entity_id": "<id #508>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task handed off>",
    "scope_type": "task",
-   "seq": 297,
+   "seq": 298,
    "type": "notification.created"
   },
   {
    "actor_id": "<@artist>",
    "at": 1700000000000,
    "audience_id": "<@bea>",
-   "change_id": "<id #446>",
+   "change_id": "<id #447>",
    "data": {
     "row": {
      "actor_id": "<@artist>",
@@ -13886,41 +13912,12 @@ seq: 305
      "created_at": 1700000000000,
      "entity_id": "<decision chat>",
      "entity_type": "decision",
-     "id": "<id #508>",
-     "seq": 299,
+     "id": "<id #509>",
+     "seq": 300,
      "snippet": "One boss or two?",
      "task_id": "<chat>",
      "title": "SVA-7 Plan the second boss; split it up.",
      "type": "decision_asked",
-     "user_id": "<@bea>"
-    }
-   },
-   "entity_id": "<id #508>",
-   "entity_type": "notification",
-   "project_id": "<project SVA>",
-   "scope_id": "<chat>",
-   "scope_type": "task",
-   "seq": 299,
-   "type": "notification.created"
-  },
-  {
-   "actor_id": "<@artist>",
-   "at": 1700000000000,
-   "audience_id": "<@bea>",
-   "change_id": "<id #448>",
-   "data": {
-    "row": {
-     "actor_id": "<@artist>",
-     "addressed": true,
-     "created_at": 1700000000000,
-     "entity_id": "<id #212>",
-     "entity_type": "comment",
-     "id": "<id #509>",
-     "seq": 303,
-     "snippet": "Split in two: the arena is handed to Bea; one question is yours.",
-     "task_id": "<chat>",
-     "title": "SVA-7 Plan the second boss; split it up.",
-     "type": "comment",
      "user_id": "<@bea>"
     }
    },
@@ -13929,12 +13926,41 @@ seq: 305
    "project_id": "<project SVA>",
    "scope_id": "<chat>",
    "scope_type": "task",
-   "seq": 303,
+   "seq": 300,
+   "type": "notification.created"
+  },
+  {
+   "actor_id": "<@artist>",
+   "at": 1700000000000,
+   "audience_id": "<@bea>",
+   "change_id": "<id #449>",
+   "data": {
+    "row": {
+     "actor_id": "<@artist>",
+     "addressed": true,
+     "created_at": 1700000000000,
+     "entity_id": "<id #212>",
+     "entity_type": "comment",
+     "id": "<id #510>",
+     "seq": 304,
+     "snippet": "Split in two: the arena is handed to Bea; one question is yours.",
+     "task_id": "<chat>",
+     "title": "SVA-7 Plan the second boss; split it up.",
+     "type": "comment",
+     "user_id": "<@bea>"
+    }
+   },
+   "entity_id": "<id #510>",
+   "entity_type": "notification",
+   "project_id": "<project SVA>",
+   "scope_id": "<chat>",
+   "scope_type": "task",
+   "seq": 304,
    "type": "notification.created"
   }
  ],
  "more": false,
- "seq": 305
+ "seq": 306
 }
 
 === GET /api/v1/w/games/events?after=0&inbox=1&format=text
@@ -13952,10 +13978,10 @@ seq: 305
 #279 <minute> @bea watcher.created
 #283 <minute> @artist inbox waiting_on: SVA-6 Review me — in your view "Art bugs"
 #289 <minute> @artist inbox comment: SVA-1 Boss design — Phase three is drawn.  (comment <comment SVA-1 for the webhook>, thread <comment SVA-1 for the webhook>)
-#297 <minute> @artist inbox assigned: SVA-8 Second boss: the arena
-#299 <minute> @artist inbox decision_asked: SVA-7 Plan the second boss; split it up. — One boss or two?
-#303 <minute> @artist inbox comment: SVA-7 Plan the second boss; split it up. — Split in two: the arena is handed to Bea; one question is yours.  (comment <id #212>, thread <id #212>)
-seq: 305
+#298 <minute> @artist inbox assigned: SVA-8 Second boss: the arena
+#300 <minute> @artist inbox decision_asked: SVA-7 Plan the second boss; split it up. — One boss or two?
+#304 <minute> @artist inbox comment: SVA-7 Plan the second boss; split it up. — Split in two: the arena is handed to Bea; one question is yours.  (comment <id #212>, thread <id #212>)
+seq: 306
 
 === GET /api/v1/w/games/events?after=0&types=comment.created,decision.opened&compact=1
 200
@@ -13973,11 +13999,11 @@ seq: 305
   "#256 <minute> @artist comment SVA-1: Two phases drawn.  (id=<id #164>)",
   "#287 <minute> @artist comment SVA-1: Phase three is drawn.  (id=<comment SVA-1 for the webhook>)",
   "#291 <minute> @bea comment SVA-7: Plan the second boss; split it up.  (id=<id #211>)",
-  "#298 <minute> @artist decision.opened SVA-7 \"One boss or two?\" [1) One  2) Two] asked @bea  (id=<decision chat>)",
-  "#302 <minute> @artist comment SVA-7: Split in two: the arena is handed to Bea; one question is yours.  (id=<id #212>)"
+  "#299 <minute> @artist decision.opened SVA-7 \"One boss or two?\" [1) One  2) Two] asked @bea  (id=<decision chat>)",
+  "#303 <minute> @artist comment SVA-7: Split in two: the arena is handed to Bea; one question is yours.  (id=<id #212>)"
  ],
  "more": false,
- "seq": 305
+ "seq": 306
 }
 
 === GET /api/v1/w/games/events?after=0&task=SVA-1&compact=1
@@ -14027,7 +14053,7 @@ seq: 305
   "#289 <minute> @artist inbox comment: SVA-1 Boss design — Phase three is drawn.  (comment <comment SVA-1 for the webhook>, thread <comment SVA-1 for the webhook>)"
  ],
  "more": false,
- "seq": 305
+ "seq": 306
 }
 
 === GET /api/v1/w/games/events?after=0&task=OPS-1&compact=1
@@ -14238,7 +14264,7 @@ seq: 305
   }
  ],
  "more": false,
- "seq": 305
+ "seq": 306
 }
 
 === GET /api/v1/w/games/events?after=0&doc=<doc OPS runbook>
@@ -14317,10 +14343,10 @@ seq: 305
   "#287 <minute> @artist comment SVA-1: Phase three is drawn.  (id=<comment SVA-1 for the webhook>)",
   "#289 <minute> @artist inbox comment: SVA-1 Boss design — Phase three is drawn.  (comment <comment SVA-1 for the webhook>, thread <comment SVA-1 for the webhook>)",
   "#296 <minute> @artist task.created SVA-8 \"Second boss: the arena\" [Todo] @bea",
-  "#297 <minute> @artist inbox assigned: SVA-8 Second boss: the arena"
+  "#298 <minute> @artist inbox assigned: SVA-8 Second boss: the arena"
  ],
  "more": false,
- "seq": 305
+ "seq": 306
 }
 
 === GET /api/v1/w/games/events?after=0&project=SVA&limit=2000&compact=1
@@ -14386,10 +14412,10 @@ seq: 305
   "#287 <minute> @artist comment SVA-1: Phase three is drawn.  (id=<comment SVA-1 for the webhook>)",
   "#289 <minute> @artist inbox comment: SVA-1 Boss design — Phase three is drawn.  (comment <comment SVA-1 for the webhook>, thread <comment SVA-1 for the webhook>)",
   "#296 <minute> @artist task.created SVA-8 \"Second boss: the arena\" [Todo] @bea",
-  "#297 <minute> @artist inbox assigned: SVA-8 Second boss: the arena"
+  "#298 <minute> @artist inbox assigned: SVA-8 Second boss: the arena"
  ],
  "more": false,
- "seq": 305
+ "seq": 306
 }
 
 === GET /api/v1/w/games/events?after=0&project=OPS&limit=2000&compact=1
@@ -14460,7 +14486,7 @@ seq: 305
   "#289 <minute> @artist inbox comment: SVA-1 Boss design — Phase three is drawn.  (comment <comment SVA-1 for the webhook>, thread <comment SVA-1 for the webhook>)"
  ],
  "more": false,
- "seq": 305
+ "seq": 306
 }
 
 === GET /api/v1/w/games/events?after=0&assignee=me&compact=1
@@ -14474,10 +14500,10 @@ seq: 305
   "#137 <minute> @aram inbox decision_asked: SVA-2 Explosion effect — Which color?",
   "#138 <minute> @aram task.updated SVA-2 waiting_on: none -> @bea; waiting_on_note: none -> answer: Which color?",
   "#296 <minute> @artist task.created SVA-8 \"Second boss: the arena\" [Todo] @bea",
-  "#297 <minute> @artist inbox assigned: SVA-8 Second boss: the arena"
+  "#298 <minute> @artist inbox assigned: SVA-8 Second boss: the arena"
  ],
  "more": false,
- "seq": 305
+ "seq": 306
 }
 
 === GET /api/v1/w/games/events?after=0&view=ops-infra&compact=1
@@ -14508,10 +14534,10 @@ seq: 305
   "#137 <minute> @aram inbox decision_asked: SVA-2 Explosion effect — Which color?",
   "#138 <minute> @aram task.updated SVA-2 waiting_on: none -> @bea; waiting_on_note: none -> answer: Which color?",
   "#296 <minute> @artist task.created SVA-8 \"Second boss: the arena\" [Todo] @bea",
-  "#297 <minute> @artist inbox assigned: SVA-8 Second boss: the arena"
+  "#298 <minute> @artist inbox assigned: SVA-8 Second boss: the arena"
  ],
  "more": false,
- "seq": 305
+ "seq": 306
 }
 
 === GET /api/v1/w/games/events?cursor=main&compact=1
@@ -14683,17 +14709,18 @@ seq: 305
   "#294 <minute> @artist run.updated claimed_at: 0 -> 1700000000000; machine_name: none -> Computer 7d1e; place: none -> mode main; program: none -> claude; runner: none -> <id #214>; state: requested -> claimed",
   "#295 <minute> @artist run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running",
   "#296 <minute> @artist task.created SVA-8 \"Second boss: the arena\" [Todo] @bea",
-  "#297 <minute> @artist inbox assigned: SVA-8 Second boss: the arena",
-  "#298 <minute> @artist decision.opened SVA-7 \"One boss or two?\" [1) One  2) Two] asked @bea  (id=<decision chat>)",
-  "#299 <minute> @artist inbox decision_asked: SVA-7 Plan the second boss; split it up. — One boss or two?",
-  "#300 <minute> @artist chat.updated SVA-7 waiting_on: none -> @bea; waiting_on_note: none -> answer: One boss or two?",
-  "#301 <minute> @artist run.updated ended_at: 0 -> 1700000000000; state: running -> done; summary: none -> Split in two: the arena is handed to Bea; one question is yours.",
-  "#302 <minute> @artist comment SVA-7: Split in two: the arena is handed to Bea; one question is yours.  (id=<id #212>)",
-  "#303 <minute> @artist inbox comment: SVA-7 Plan the second boss; split it up. — Split in two: the arena is handed to Bea; one question is yours.  (comment <id #212>, thread <id #212>)",
-  "#305 <minute> @aram label.created \"last\""
+  "#297 <minute> @artist handoff.created SVA-8",
+  "#298 <minute> @artist inbox assigned: SVA-8 Second boss: the arena",
+  "#299 <minute> @artist decision.opened SVA-7 \"One boss or two?\" [1) One  2) Two] asked @bea  (id=<decision chat>)",
+  "#300 <minute> @artist inbox decision_asked: SVA-7 Plan the second boss; split it up. — One boss or two?",
+  "#301 <minute> @artist chat.updated SVA-7 waiting_on: none -> @bea; waiting_on_note: none -> answer: One boss or two?",
+  "#302 <minute> @artist run.updated ended_at: 0 -> 1700000000000; state: running -> done; summary: none -> Split in two: the arena is handed to Bea; one question is yours.",
+  "#303 <minute> @artist comment SVA-7: Split in two: the arena is handed to Bea; one question is yours.  (id=<id #212>)",
+  "#304 <minute> @artist inbox comment: SVA-7 Plan the second boss; split it up. — Split in two: the arena is handed to Bea; one question is yours.  (comment <id #212>, thread <id #212>)",
+  "#306 <minute> @aram label.created \"last\""
  ],
  "more": false,
- "seq": 305
+ "seq": 306
 }
 
 === GET /api/v1/w/games/events?after=99999
@@ -14702,7 +14729,7 @@ seq: 305
  "error": {
   "code": "invalid",
   "field": "after",
-  "message": "after=99999 is past the end of the feed, which stands at 305; read from there, or from 0 for everything"
+  "message": "after=99999 is past the end of the feed, which stands at 306; read from there, or from 0 for everything"
  }
 }
 
@@ -14779,7 +14806,7 @@ seq: 305
  ],
  "chats": [
   {
-   "activity_seq": 302,
+   "activity_seq": 303,
    "asked_by": "<@bea>",
    "assignee_id": "<@artist>",
    "created_at": 1700000000000,
@@ -14795,7 +14822,7 @@ seq: 305
    "status_id": "<id #233>",
    "title": "Plan the second boss; split it up.",
    "updated_at": 1700000000000,
-   "updated_seq": 300,
+   "updated_seq": 301,
    "waiting_on_id": "<@bea>",
    "waiting_on_note": "answer: One boss or two?"
   }
@@ -14949,7 +14976,7 @@ seq: 305
    "state": "open",
    "task_id": "<chat>",
    "updated_at": 1700000000000,
-   "updated_seq": 298
+   "updated_seq": 299
   }
  ],
  "docs": [
@@ -15246,7 +15273,17 @@ seq: 305
    "updated_seq": 55
   }
  ],
- "handoffs": [],
+ "handoffs": [
+  {
+   "chat_id": "<chat>",
+   "created_at": 1700000000000,
+   "how": "created",
+   "id": "<id #446>",
+   "run_id": "<run chat>",
+   "task_id": "<task handed off>",
+   "updated_seq": 297
+  }
+ ],
  "labels": [
   {
    "id": "<label art>",
@@ -15262,7 +15299,7 @@ seq: 305
   {
    "id": "<label last>",
    "name": "last",
-   "updated_seq": 305
+   "updated_seq": 306
   }
  ],
  "me": {
@@ -15425,8 +15462,8 @@ seq: 305
    "created_at": 1700000000000,
    "entity_id": "<id #212>",
    "entity_type": "comment",
-   "id": "<id #509>",
-   "seq": 303,
+   "id": "<id #510>",
+   "seq": 304,
    "snippet": "Split in two: the arena is handed to Bea; one question is yours.",
    "task_id": "<chat>",
    "title": "SVA-7 Plan the second boss; split it up.",
@@ -15439,8 +15476,8 @@ seq: 305
    "created_at": 1700000000000,
    "entity_id": "<decision chat>",
    "entity_type": "decision",
-   "id": "<id #508>",
-   "seq": 299,
+   "id": "<id #509>",
+   "seq": 300,
    "snippet": "One boss or two?",
    "task_id": "<chat>",
    "title": "SVA-7 Plan the second boss; split it up.",
@@ -15453,8 +15490,8 @@ seq: 305
    "created_at": 1700000000000,
    "entity_id": "<task handed off>",
    "entity_type": "task",
-   "id": "<id #507>",
-   "seq": 297,
+   "id": "<id #508>",
+   "seq": 298,
    "task_id": "<task handed off>",
    "title": "SVA-8 Second boss: the arena",
    "type": "assigned",
@@ -15465,7 +15502,7 @@ seq: 305
    "created_at": 1700000000000,
    "entity_id": "<comment SVA-1 for the webhook>",
    "entity_type": "comment",
-   "id": "<id #505>",
+   "id": "<id #506>",
    "seq": 289,
    "snippet": "Phase three is drawn.",
    "task_id": "<task SVA-1>",
@@ -15479,7 +15516,7 @@ seq: 305
    "created_at": 1700000000000,
    "entity_id": "<task SVA-6>",
    "entity_type": "task",
-   "id": "<id #502>",
+   "id": "<id #503>",
    "seq": 283,
    "snippet": "in your view \"Art bugs\"",
    "task_id": "<task SVA-6>",
@@ -15492,7 +15529,7 @@ seq: 305
    "created_at": 1700000000000,
    "entity_id": "<id #164>",
    "entity_type": "comment",
-   "id": "<id #496>",
+   "id": "<id #497>",
    "seq": 258,
    "snippet": "Two phases drawn.",
    "task_id": "<task SVA-1>",
@@ -15505,7 +15542,7 @@ seq: 305
    "created_at": 1700000000000,
    "entity_id": "<comment removed>",
    "entity_type": "comment",
-   "id": "<id #493>",
+   "id": "<id #494>",
    "seq": 170,
    "snippet": "Said by mistake.",
    "task_id": "<task SVA-1>",
@@ -15518,7 +15555,7 @@ seq: 305
    "created_at": 1700000000000,
    "entity_id": "<comment SVA-1 result>",
    "entity_type": "comment",
-   "id": "<id #489>",
+   "id": "<id #490>",
    "seq": 160,
    "snippet": "Drew the burst.",
    "task_id": "<task SVA-1>",
@@ -15532,7 +15569,7 @@ seq: 305
    "created_at": 1700000000000,
    "entity_id": "<comment SVA-1 owner>",
    "entity_type": "comment",
-   "id": "<id #488>",
+   "id": "<id #489>",
    "seq": 155,
    "snippet": "@bea no rings please.",
    "task_id": "<task SVA-1>",
@@ -15546,7 +15583,7 @@ seq: 305
    "created_at": 1700000000000,
    "entity_id": "<decision SVA-2 color>",
    "entity_type": "decision",
-   "id": "<id #485>",
+   "id": "<id #486>",
    "seq": 137,
    "snippet": "Which color?",
    "task_id": "<task SVA-2>",
@@ -15560,7 +15597,7 @@ seq: 305
    "created_at": 1700000000000,
    "entity_id": "<task SVA-6>",
    "entity_type": "task",
-   "id": "<id #483>",
+   "id": "<id #484>",
    "seq": 99,
    "snippet": "needs a look",
    "task_id": "<task SVA-6>",
@@ -15574,7 +15611,7 @@ seq: 305
    "created_at": 1700000000000,
    "entity_id": "<task SVA-2>",
    "entity_type": "task",
-   "id": "<id #479>",
+   "id": "<id #480>",
    "seq": 86,
    "task_id": "<task SVA-2>",
    "title": "SVA-2 Explosion effect",
@@ -15687,7 +15724,7 @@ seq: 305
    "state": "done",
    "summary": "Split in two: the arena is handed to Bea; one question is yours.",
    "task_id": "<chat>",
-   "updated_seq": 301
+   "updated_seq": 302
   },
   {
    "accepted_at": 1700000000000,
@@ -15734,7 +15771,7 @@ seq: 305
    }
   }
  ],
- "seq": 305,
+ "seq": 306,
  "server_time": 1700000000000,
  "statuses": [
   {
@@ -16054,7 +16091,7 @@ seq: 305
   "created_at": 1700000000000,
   "id": "<id #157>",
   "name": "Games",
-  "seq": 305,
+  "seq": 306,
   "slug": "games"
  },
  "worktrees": [
@@ -16109,7 +16146,7 @@ seq: 305
  ],
  "chats": [
   {
-   "activity_seq": 302,
+   "activity_seq": 303,
    "asked_by": "<@bea>",
    "assignee_id": "<@artist>",
    "created_at": 1700000000000,
@@ -16125,7 +16162,7 @@ seq: 305
    "status_id": "<id #233>",
    "title": "Plan the second boss; split it up.",
    "updated_at": 1700000000000,
-   "updated_seq": 300,
+   "updated_seq": 301,
    "waiting_on_id": "<@bea>",
    "waiting_on_note": "answer: One boss or two?"
   }
@@ -16279,7 +16316,7 @@ seq: 305
    "state": "open",
    "task_id": "<chat>",
    "updated_at": 1700000000000,
-   "updated_seq": 298
+   "updated_seq": 299
   }
  ],
  "docs": [
@@ -16576,7 +16613,17 @@ seq: 305
    "updated_seq": 55
   }
  ],
- "handoffs": [],
+ "handoffs": [
+  {
+   "chat_id": "<chat>",
+   "created_at": 1700000000000,
+   "how": "created",
+   "id": "<id #446>",
+   "run_id": "<run chat>",
+   "task_id": "<task handed off>",
+   "updated_seq": 297
+  }
+ ],
  "labels": [
   {
    "id": "<label art>",
@@ -16592,7 +16639,7 @@ seq: 305
   {
    "id": "<label last>",
    "name": "last",
-   "updated_seq": 305
+   "updated_seq": 306
   }
  ],
  "me": {
@@ -16755,8 +16802,8 @@ seq: 305
    "created_at": 1700000000000,
    "entity_id": "<id #212>",
    "entity_type": "comment",
-   "id": "<id #509>",
-   "seq": 303,
+   "id": "<id #510>",
+   "seq": 304,
    "snippet": "Split in two: the arena is handed to Bea; one question is yours.",
    "task_id": "<chat>",
    "title": "SVA-7 Plan the second boss; split it up.",
@@ -16769,8 +16816,8 @@ seq: 305
    "created_at": 1700000000000,
    "entity_id": "<decision chat>",
    "entity_type": "decision",
-   "id": "<id #508>",
-   "seq": 299,
+   "id": "<id #509>",
+   "seq": 300,
    "snippet": "One boss or two?",
    "task_id": "<chat>",
    "title": "SVA-7 Plan the second boss; split it up.",
@@ -16783,8 +16830,8 @@ seq: 305
    "created_at": 1700000000000,
    "entity_id": "<task handed off>",
    "entity_type": "task",
-   "id": "<id #507>",
-   "seq": 297,
+   "id": "<id #508>",
+   "seq": 298,
    "task_id": "<task handed off>",
    "title": "SVA-8 Second boss: the arena",
    "type": "assigned",
@@ -16795,7 +16842,7 @@ seq: 305
    "created_at": 1700000000000,
    "entity_id": "<comment SVA-1 for the webhook>",
    "entity_type": "comment",
-   "id": "<id #505>",
+   "id": "<id #506>",
    "seq": 289,
    "snippet": "Phase three is drawn.",
    "task_id": "<task SVA-1>",
@@ -16809,7 +16856,7 @@ seq: 305
    "created_at": 1700000000000,
    "entity_id": "<task SVA-6>",
    "entity_type": "task",
-   "id": "<id #502>",
+   "id": "<id #503>",
    "seq": 283,
    "snippet": "in your view \"Art bugs\"",
    "task_id": "<task SVA-6>",
@@ -16822,7 +16869,7 @@ seq: 305
    "created_at": 1700000000000,
    "entity_id": "<id #164>",
    "entity_type": "comment",
-   "id": "<id #496>",
+   "id": "<id #497>",
    "seq": 258,
    "snippet": "Two phases drawn.",
    "task_id": "<task SVA-1>",
@@ -16835,7 +16882,7 @@ seq: 305
    "created_at": 1700000000000,
    "entity_id": "<comment removed>",
    "entity_type": "comment",
-   "id": "<id #493>",
+   "id": "<id #494>",
    "seq": 170,
    "snippet": "Said by mistake.",
    "task_id": "<task SVA-1>",
@@ -16848,7 +16895,7 @@ seq: 305
    "created_at": 1700000000000,
    "entity_id": "<comment SVA-1 result>",
    "entity_type": "comment",
-   "id": "<id #489>",
+   "id": "<id #490>",
    "seq": 160,
    "snippet": "Drew the burst.",
    "task_id": "<task SVA-1>",
@@ -16862,7 +16909,7 @@ seq: 305
    "created_at": 1700000000000,
    "entity_id": "<comment SVA-1 owner>",
    "entity_type": "comment",
-   "id": "<id #488>",
+   "id": "<id #489>",
    "seq": 155,
    "snippet": "@bea no rings please.",
    "task_id": "<task SVA-1>",
@@ -16876,7 +16923,7 @@ seq: 305
    "created_at": 1700000000000,
    "entity_id": "<decision SVA-2 color>",
    "entity_type": "decision",
-   "id": "<id #485>",
+   "id": "<id #486>",
    "seq": 137,
    "snippet": "Which color?",
    "task_id": "<task SVA-2>",
@@ -16890,7 +16937,7 @@ seq: 305
    "created_at": 1700000000000,
    "entity_id": "<task SVA-6>",
    "entity_type": "task",
-   "id": "<id #483>",
+   "id": "<id #484>",
    "seq": 99,
    "snippet": "needs a look",
    "task_id": "<task SVA-6>",
@@ -16904,7 +16951,7 @@ seq: 305
    "created_at": 1700000000000,
    "entity_id": "<task SVA-2>",
    "entity_type": "task",
-   "id": "<id #479>",
+   "id": "<id #480>",
    "seq": 86,
    "task_id": "<task SVA-2>",
    "title": "SVA-2 Explosion effect",
@@ -17011,7 +17058,7 @@ seq: 305
    "state": "done",
    "summary": "Split in two: the arena is handed to Bea; one question is yours.",
    "task_id": "<chat>",
-   "updated_seq": 301
+   "updated_seq": 302
   },
   {
    "accepted_at": 1700000000000,
@@ -17058,7 +17105,7 @@ seq: 305
    }
   }
  ],
- "seq": 305,
+ "seq": 306,
  "server_time": 1700000000000,
  "statuses": [
   {
@@ -17341,7 +17388,7 @@ seq: 305
   "created_at": 1700000000000,
   "id": "<id #157>",
   "name": "Games",
-  "seq": 305,
+  "seq": 306,
   "slug": "games"
  },
  "worktrees": [
@@ -17383,7 +17430,7 @@ seq: 305
    "type": "duplicates"
   }
  ],
- "seq": 305,
+ "seq": 306,
  "tasks": [
   {
    "activity_seq": 116,
@@ -17563,7 +17610,11 @@ seq: 305
    "name": "Boss fight"
   }
  ],
- "handoffs": [],
+ "handoffs": [
+  {
+   "id": "<id #446>"
+  }
+ ],
  "labels": [
   {
    "id": "<label art>",
@@ -17624,31 +17675,35 @@ seq: 305
  ],
  "notifications": [
   {
+   "id": "<id #510>",
+   "title": "SVA-7 Plan the second boss; split it up."
+  },
+  {
    "id": "<id #509>",
    "title": "SVA-7 Plan the second boss; split it up."
   },
   {
    "id": "<id #508>",
-   "title": "SVA-7 Plan the second boss; split it up."
-  },
-  {
-   "id": "<id #507>",
    "title": "SVA-8 Second boss: the arena"
   },
   {
-   "id": "<id #505>",
+   "id": "<id #506>",
    "title": "SVA-1 Boss design"
   },
   {
-   "id": "<id #502>",
+   "id": "<id #503>",
    "title": "SVA-6 Review me"
   },
   {
-   "id": "<id #496>",
+   "id": "<id #497>",
    "title": "SVA-1 Boss design"
   },
   {
-   "id": "<id #493>",
+   "id": "<id #494>",
+   "title": "SVA-1 Boss design"
+  },
+  {
+   "id": "<id #490>",
    "title": "SVA-1 Boss design"
   },
   {
@@ -17656,19 +17711,15 @@ seq: 305
    "title": "SVA-1 Boss design"
   },
   {
-   "id": "<id #488>",
-   "title": "SVA-1 Boss design"
-  },
-  {
-   "id": "<id #485>",
+   "id": "<id #486>",
    "title": "SVA-2 Explosion effect"
   },
   {
-   "id": "<id #483>",
+   "id": "<id #484>",
    "title": "SVA-6 Review me"
   },
   {
-   "id": "<id #479>",
+   "id": "<id #480>",
    "title": "SVA-2 Explosion effect"
   }
  ],
@@ -17716,7 +17767,7 @@ seq: 305
    "id": "<run done>"
   }
  ],
- "seq": 305,
+ "seq": 306,
  "server_time": 1700000000000,
  "statuses": [
   {
@@ -17823,7 +17874,7 @@ seq: 305
   "created_at": 1700000000000,
   "id": "<id #157>",
   "name": "Games",
-  "seq": 305,
+  "seq": 306,
   "slug": "games"
  },
  "worktrees": [
@@ -17862,7 +17913,7 @@ seq: 305
  ],
  "chats": [
   {
-   "activity_seq": 302,
+   "activity_seq": 303,
    "asked_by": "<@bea>",
    "assignee_id": "<@artist>",
    "created_at": 1700000000000,
@@ -17878,7 +17929,7 @@ seq: 305
    "status_id": "<id #233>",
    "title": "Plan the second boss; split it up.",
    "updated_at": 1700000000000,
-   "updated_seq": 300,
+   "updated_seq": 301,
    "waiting_on_id": "<@bea>",
    "waiting_on_note": "answer: One boss or two?"
   }
@@ -17923,7 +17974,7 @@ seq: 305
    "state": "open",
    "task_id": "<chat>",
    "updated_at": 1700000000000,
-   "updated_seq": 298
+   "updated_seq": 299
   }
  ],
  "docs": [
@@ -18065,12 +18116,22 @@ seq: 305
  ],
  "emoji": [],
  "epics": [],
- "handoffs": [],
+ "handoffs": [
+  {
+   "chat_id": "<chat>",
+   "created_at": 1700000000000,
+   "how": "created",
+   "id": "<id #446>",
+   "run_id": "<run chat>",
+   "task_id": "<task handed off>",
+   "updated_seq": 297
+  }
+ ],
  "labels": [
   {
    "id": "<label last>",
    "name": "last",
-   "updated_seq": 305
+   "updated_seq": 306
   }
  ],
  "me": {
@@ -18100,8 +18161,8 @@ seq: 305
    "created_at": 1700000000000,
    "entity_id": "<id #212>",
    "entity_type": "comment",
-   "id": "<id #509>",
-   "seq": 303,
+   "id": "<id #510>",
+   "seq": 304,
    "snippet": "Split in two: the arena is handed to Bea; one question is yours.",
    "task_id": "<chat>",
    "title": "SVA-7 Plan the second boss; split it up.",
@@ -18114,8 +18175,8 @@ seq: 305
    "created_at": 1700000000000,
    "entity_id": "<decision chat>",
    "entity_type": "decision",
-   "id": "<id #508>",
-   "seq": 299,
+   "id": "<id #509>",
+   "seq": 300,
    "snippet": "One boss or two?",
    "task_id": "<chat>",
    "title": "SVA-7 Plan the second boss; split it up.",
@@ -18128,8 +18189,8 @@ seq: 305
    "created_at": 1700000000000,
    "entity_id": "<task handed off>",
    "entity_type": "task",
-   "id": "<id #507>",
-   "seq": 297,
+   "id": "<id #508>",
+   "seq": 298,
    "task_id": "<task handed off>",
    "title": "SVA-8 Second boss: the arena",
    "type": "assigned",
@@ -18140,7 +18201,7 @@ seq: 305
    "created_at": 1700000000000,
    "entity_id": "<comment SVA-1 for the webhook>",
    "entity_type": "comment",
-   "id": "<id #505>",
+   "id": "<id #506>",
    "seq": 289,
    "snippet": "Phase three is drawn.",
    "task_id": "<task SVA-1>",
@@ -18154,7 +18215,7 @@ seq: 305
    "created_at": 1700000000000,
    "entity_id": "<task SVA-6>",
    "entity_type": "task",
-   "id": "<id #502>",
+   "id": "<id #503>",
    "seq": 283,
    "snippet": "in your view \"Art bugs\"",
    "task_id": "<task SVA-6>",
@@ -18167,7 +18228,7 @@ seq: 305
    "created_at": 1700000000000,
    "entity_id": "<id #164>",
    "entity_type": "comment",
-   "id": "<id #496>",
+   "id": "<id #497>",
    "seq": 258,
    "snippet": "Two phases drawn.",
    "task_id": "<task SVA-1>",
@@ -18246,7 +18307,7 @@ seq: 305
    "state": "done",
    "summary": "Split in two: the arena is handed to Bea; one question is yours.",
    "task_id": "<chat>",
-   "updated_seq": 301
+   "updated_seq": 302
   },
   {
    "accepted_at": 1700000000000,
@@ -18293,7 +18354,7 @@ seq: 305
    }
   }
  ],
- "seq": 305,
+ "seq": 306,
  "server_time": 1700000000000,
  "statuses": [],
  "tasks": [
@@ -18480,7 +18541,7 @@ seq: 305
   "created_at": 1700000000000,
   "id": "<id #157>",
   "name": "Games",
-  "seq": 305,
+  "seq": 306,
   "slug": "games"
  },
  "worktrees": [
@@ -18899,7 +18960,7 @@ Canceled  canceled  id=<id #234>
   {
    "id": "<label last>",
    "name": "last",
-   "updated_seq": 305
+   "updated_seq": 306
   }
  ]
 }
@@ -19277,7 +19338,7 @@ holding  task=<task SVA-1>  resource=<resource gpu>  user=<@artist>  id=<claim g
    "state": "done",
    "summary": "Split in two: the arena is handed to Bea; one question is yours.",
    "task_id": "<chat>",
-   "updated_seq": 301
+   "updated_seq": 302
   },
   {
    "accepted_at": 1700000000000,
@@ -19361,7 +19422,7 @@ done  task=<task SVA-1>  id=<run done>
    "state": "done",
    "summary": "Split in two: the arena is handed to Bea; one question is yours.",
    "task_id": "<chat>",
-   "updated_seq": 301
+   "updated_seq": 302
   },
   {
    "accepted_at": 1700000000000,
@@ -20748,7 +20809,7 @@ nothing
   {
    "id": "<label last>",
    "name": "last",
-   "updated_seq": 305
+   "updated_seq": 306
   }
  ]
 }
@@ -20771,7 +20832,7 @@ nothing
   {
    "id": "<label last>",
    "name": "last",
-   "updated_seq": 305
+   "updated_seq": 306
   }
  ]
 }
@@ -20883,7 +20944,7 @@ nothing
   {
    "id": "<label last>",
    "name": "last",
-   "updated_seq": 305
+   "updated_seq": 306
   }
  ]
 }
@@ -21722,7 +21783,7 @@ between us, about SVA-2
    "created_by": "<@bea>",
    "created_seq": 185,
    "doc_id": "<doc Bea's own>",
-   "id": "<id #477>",
+   "id": "<id #478>",
    "rank": "00000000sg",
    "type": "paragraph",
    "updated_by": "<@bea>",
@@ -22282,7 +22343,7 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Decision log>",
-   "id": "<id #451>",
+   "id": "<id #452>",
    "props": {
     "level": 2
    },
@@ -22319,7 +22380,7 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Decision log>",
-   "id": "<id #452>",
+   "id": "<id #453>",
    "rank": "00000001kw",
    "type": "bulletListItem",
    "updated_by": "<@aram>",
@@ -22335,8 +22396,8 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Decision log>",
-   "id": "<id #453>",
-   "parent_id": "<id #452>",
+   "id": "<id #454>",
+   "parent_id": "<id #453>",
    "rank": "00000000sg",
    "type": "bulletListItem",
    "updated_by": "<@aram>",
@@ -22352,8 +22413,8 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Decision log>",
-   "id": "<id #454>",
-   "parent_id": "<id #452>",
+   "id": "<id #455>",
+   "parent_id": "<id #453>",
    "rank": "00000001kw",
    "type": "bulletListItem",
    "updated_by": "<@aram>",
@@ -22456,7 +22517,7 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Changelog>",
-   "id": "<id #461>",
+   "id": "<id #462>",
    "props": {
     "level": 2
    },
@@ -22475,7 +22536,7 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Changelog>",
-   "id": "<id #462>",
+   "id": "<id #463>",
    "rank": "00000001kw",
    "type": "bulletListItem",
    "updated_by": "<@aram>",
@@ -25128,7 +25189,7 @@ the handbook's file
   {
    "created_at": 1700000000000,
    "details": false,
-   "id": "<id #466>",
+   "id": "<id #467>",
    "name": "Studio",
    "online": false,
    "owner_id": "<@aram>",
@@ -25138,7 +25199,7 @@ the handbook's file
   {
    "created_at": 1700000000000,
    "details": true,
-   "id": "<id #467>",
+   "id": "<id #468>",
    "name": "Desk",
    "online": false,
    "owner_id": "<@bea>",
@@ -25464,7 +25525,7 @@ id: 85
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #292>","data":{"row":{"activity_seq":85,"assignee_id":"<@bea>","created_at":1700000000000,"created_by":"<@aram>","created_seq":85,"epic_id":"<epic Boss fight>","id":"<task SVA-2>","key":"SVA-2","label_ids":["<label art>"],"number":2,"parent_id":"<task SVA-1>","priority":0,"project_id":"<project SVA>","rank":"00000001kw","status_id":"<id #172>","title":"Explosion effect","updated_at":1700000000000,"updated_seq":85}},"entity_id":"<task SVA-2>","entity_type":"task","project_id":"<project SVA>","scope_id":"<task SVA-2>","scope_type":"task","seq":85,"type":"task.created"}
 
 id: 86
-data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@bea>","change_id":"<id #292>","data":{"row":{"actor_id":"<@aram>","addressed":true,"created_at":1700000000000,"entity_id":"<task SVA-2>","entity_type":"task","id":"<id #479>","seq":86,"task_id":"<task SVA-2>","title":"SVA-2 Explosion effect","type":"assigned","user_id":"<@bea>"}},"entity_id":"<id #479>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<task SVA-2>","scope_type":"task","seq":86,"type":"notification.created"}
+data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@bea>","change_id":"<id #292>","data":{"row":{"actor_id":"<@aram>","addressed":true,"created_at":1700000000000,"entity_id":"<task SVA-2>","entity_type":"task","id":"<id #480>","seq":86,"task_id":"<task SVA-2>","title":"SVA-2 Explosion effect","type":"assigned","user_id":"<@bea>"}},"entity_id":"<id #480>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<task SVA-2>","scope_type":"task","seq":86,"type":"notification.created"}
 
 id: 91
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #294>","data":{"row":{"activity_seq":91,"created_at":1700000000000,"created_by":"<@aram>","created_seq":91,"epic_id":"<epic Boss fight>","estimate":2,"id":"<task SVA-3>","key":"SVA-3","number":3,"priority":0,"project_id":"<project SVA>","rank":"00000002dc","status_id":"<id #172>","title":"Boss music","updated_at":1700000000000,"updated_seq":91}},"entity_id":"<task SVA-3>","entity_type":"task","project_id":"<project SVA>","scope_id":"<task SVA-3>","scope_type":"task","seq":91,"type":"task.created"}
@@ -25479,7 +25540,7 @@ id: 98
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #300>","data":{"row":{"activity_seq":98,"created_at":1700000000000,"created_by":"<@aram>","created_seq":98,"id":"<task SVA-6>","key":"SVA-6","number":6,"priority":0,"project_id":"<project SVA>","rank":"00000004qo","started_at":1700000000000,"status_id":"<status Review>","title":"Review me","updated_at":1700000000000,"updated_seq":98,"waiting_on_id":"<@bea>","waiting_on_note":"needs a look"}},"entity_id":"<task SVA-6>","entity_type":"task","project_id":"<project SVA>","scope_id":"<task SVA-6>","scope_type":"task","seq":98,"type":"task.created"}
 
 id: 99
-data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@bea>","change_id":"<id #300>","data":{"row":{"actor_id":"<@aram>","addressed":true,"created_at":1700000000000,"entity_id":"<task SVA-6>","entity_type":"task","id":"<id #483>","seq":99,"snippet":"needs a look","task_id":"<task SVA-6>","title":"SVA-6 Review me","type":"waiting_on","user_id":"<@bea>"}},"entity_id":"<id #483>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<task SVA-6>","scope_type":"task","seq":99,"type":"notification.created"}
+data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@bea>","change_id":"<id #300>","data":{"row":{"actor_id":"<@aram>","addressed":true,"created_at":1700000000000,"entity_id":"<task SVA-6>","entity_type":"task","id":"<id #484>","seq":99,"snippet":"needs a look","task_id":"<task SVA-6>","title":"SVA-6 Review me","type":"waiting_on","user_id":"<@bea>"}},"entity_id":"<id #484>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<task SVA-6>","scope_type":"task","seq":99,"type":"notification.created"}
 
 id: 102
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #303>","data":{"changes":{"completed_at":{"from":0,"to":1700000000000},"started_at":{"from":0,"to":1700000000000},"status_id":{"from":"<id #172>","to":"<id #173>"}},"id":"<task SVA-3>","key":"SVA-3"},"entity_id":"<task SVA-3>","entity_type":"task","project_id":"<project SVA>","scope_id":"<task SVA-3>","scope_type":"task","seq":102,"type":"task.updated"}
@@ -25545,7 +25606,7 @@ id: 136
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #324>","data":{"key":"SVA-2","row":{"asked_id":"<@bea>","created_at":1700000000000,"created_by":"<@aram>","id":"<decision SVA-2 color>","kind":"choice","options":[{"decision_id":"<decision SVA-2 color>","id":"<id #189>","label":"Red","rank":"00000000sg"},{"decision_id":"<decision SVA-2 color>","id":"<id #190>","label":"Blue","rank":"00000001kw"}],"question":"Which color?","rank":"00000000sg","state":"open","task_id":"<task SVA-2>","updated_at":1700000000000,"updated_seq":136}},"entity_id":"<decision SVA-2 color>","entity_type":"decision","project_id":"<project SVA>","scope_id":"<task SVA-2>","scope_type":"task","seq":136,"type":"decision.opened"}
 
 id: 137
-data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@bea>","change_id":"<id #324>","data":{"row":{"actor_id":"<@aram>","addressed":true,"created_at":1700000000000,"entity_id":"<decision SVA-2 color>","entity_type":"decision","id":"<id #485>","seq":137,"snippet":"Which color?","task_id":"<task SVA-2>","title":"SVA-2 Explosion effect","type":"decision_asked","user_id":"<@bea>"}},"entity_id":"<id #485>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<task SVA-2>","scope_type":"task","seq":137,"type":"notification.created"}
+data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@bea>","change_id":"<id #324>","data":{"row":{"actor_id":"<@aram>","addressed":true,"created_at":1700000000000,"entity_id":"<decision SVA-2 color>","entity_type":"decision","id":"<id #486>","seq":137,"snippet":"Which color?","task_id":"<task SVA-2>","title":"SVA-2 Explosion effect","type":"decision_asked","user_id":"<@bea>"}},"entity_id":"<id #486>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<task SVA-2>","scope_type":"task","seq":137,"type":"notification.created"}
 
 id: 138
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #324>","data":{"changes":{"waiting_on_id":{"from":null,"to":"<@bea>"},"waiting_on_note":{"from":null,"to":"answer: Which color?"}},"id":"<task SVA-2>","key":"SVA-2"},"entity_id":"<task SVA-2>","entity_type":"task","project_id":"<project SVA>","scope_id":"<task SVA-2>","scope_type":"task","seq":138,"type":"task.updated"}
@@ -25560,7 +25621,7 @@ id: 154
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #194>","data":{"key":"SVA-1","row":{"author_id":"<@aram>","body":"@bea no rings please.","created_at":1700000000000,"created_seq":154,"id":"<comment SVA-1 owner>","kind":"comment","subject_id":"<task SVA-1>","subject_type":"task","task_id":"<task SVA-1>","updated_seq":154}},"entity_id":"<comment SVA-1 owner>","entity_type":"comment","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":154,"type":"comment.created"}
 
 id: 155
-data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@bea>","change_id":"<id #194>","data":{"row":{"actor_id":"<@aram>","addressed":true,"created_at":1700000000000,"entity_id":"<comment SVA-1 owner>","entity_type":"comment","id":"<id #488>","seq":155,"snippet":"@bea no rings please.","task_id":"<task SVA-1>","title":"SVA-1 Boss design","type":"mentioned","user_id":"<@bea>"}},"entity_id":"<id #488>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":155,"type":"notification.created"}
+data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@bea>","change_id":"<id #194>","data":{"row":{"actor_id":"<@aram>","addressed":true,"created_at":1700000000000,"entity_id":"<comment SVA-1 owner>","entity_type":"comment","id":"<id #489>","seq":155,"snippet":"@bea no rings please.","task_id":"<task SVA-1>","title":"SVA-1 Boss design","type":"mentioned","user_id":"<@bea>"}},"entity_id":"<id #489>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":155,"type":"notification.created"}
 
 id: 157
 data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #195>","data":{"attachments":[{"created_at":1700000000000,"created_by":"<@artist>","file":{"content_type":"text/plain; charset=utf-8","created_at":1700000000000,"id":"<file burst.txt>","name":"burst.txt","received":7,"sha256":"a46aedb8774401126bfb41d83796be3fca39150bf2aa3db46bacfed57b017eb3","size":7,"state":"ready","uploaded_by":"<@artist>","url":"/f/<file burst.txt>/burst.txt"},"file_id":"<file burst.txt>","id":"<id #179>","rank":"00000000sg","role":"after","subject_id":"<comment SVA-1 result>","subject_type":"comment","task_id":"<task SVA-1>"}],"key":"SVA-1","row":{"author_id":"<@artist>","body":"Drew the burst.","created_at":1700000000000,"created_seq":157,"evidence":{"checked":"at 1x and 2x","measured":"12 frames","not_verified":"on a phone"},"id":"<comment SVA-1 result>","kind":"result","subject_id":"<task SVA-1>","subject_type":"task","task_id":"<task SVA-1>","updated_seq":157}},"entity_id":"<comment SVA-1 result>","entity_type":"comment","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":157,"type":"comment.created"}
@@ -25569,13 +25630,13 @@ id: 159
 data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #195>","data":{"changes":{"waiting_on_note":{"from":"answer: How many phases?","to":"review the result"}},"id":"<task SVA-1>","key":"SVA-1"},"entity_id":"<task SVA-1>","entity_type":"task","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":159,"type":"task.updated"}
 
 id: 160
-data: {"actor_id":"<@artist>","at":1700000000000,"audience_id":"<@bea>","change_id":"<id #195>","data":{"row":{"actor_id":"<@artist>","created_at":1700000000000,"entity_id":"<comment SVA-1 result>","entity_type":"comment","id":"<id #489>","seq":160,"snippet":"Drew the burst.","task_id":"<task SVA-1>","title":"SVA-1 Boss design","type":"result","user_id":"<@bea>"}},"entity_id":"<id #489>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":160,"type":"notification.created"}
+data: {"actor_id":"<@artist>","at":1700000000000,"audience_id":"<@bea>","change_id":"<id #195>","data":{"row":{"actor_id":"<@artist>","created_at":1700000000000,"entity_id":"<comment SVA-1 result>","entity_type":"comment","id":"<id #490>","seq":160,"snippet":"Drew the burst.","task_id":"<task SVA-1>","title":"SVA-1 Boss design","type":"result","user_id":"<@bea>"}},"entity_id":"<id #490>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":160,"type":"notification.created"}
 
 id: 168
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #196>","data":{"key":"SVA-1","row":{"author_id":"<@aram>","body":"Said by mistake.","created_at":1700000000000,"created_seq":168,"id":"<comment removed>","kind":"comment","subject_id":"<task SVA-1>","subject_type":"task","task_id":"<task SVA-1>","updated_seq":168}},"entity_id":"<comment removed>","entity_type":"comment","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":168,"type":"comment.created"}
 
 id: 170
-data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@bea>","change_id":"<id #196>","data":{"row":{"actor_id":"<@aram>","created_at":1700000000000,"entity_id":"<comment removed>","entity_type":"comment","id":"<id #493>","seq":170,"snippet":"Said by mistake.","task_id":"<task SVA-1>","title":"SVA-1 Boss design","type":"comment","user_id":"<@bea>"}},"entity_id":"<id #493>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":170,"type":"notification.created"}
+data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@bea>","change_id":"<id #196>","data":{"row":{"actor_id":"<@aram>","created_at":1700000000000,"entity_id":"<comment removed>","entity_type":"comment","id":"<id #494>","seq":170,"snippet":"Said by mistake.","task_id":"<task SVA-1>","title":"SVA-1 Boss design","type":"comment","user_id":"<@bea>"}},"entity_id":"<id #494>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":170,"type":"notification.created"}
 
 id: 172
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #197>","data":{"changes":{"deleted_at":{"from":null,"to":1700000000000}},"id":"<comment removed>","key":"SVA-1"},"entity_id":"<comment removed>","entity_type":"comment","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":172,"type":"comment.deleted"}
@@ -25602,7 +25663,7 @@ id: 184
 data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #346>","data":{"blocks":[{"content":[{"text":"between us, about SVA-2","type":"text"}],"created_by":"<@aram>","created_seq":184,"doc_id":"<doc For Bea>","id":"<id #347>","rank":"00000000sg","type":"paragraph","updated_by":"<@aram>","updated_seq":184}],"row":{"content_seq":184,"created_at":1700000000000,"created_by":"<@aram>","created_seq":184,"id":"<doc For Bea>","kind":"page","owner_id":"<@aram>","rank":"r","shared_with":["<@bea>"],"title":"For Bea","updated_at":1700000000000,"updated_by":"<@aram>","updated_seq":184}},"entity_id":"<doc For Bea>","entity_type":"doc","scope_id":"<doc For Bea>","scope_type":"doc","seq":184,"type":"doc.created"}
 
 id: 185
-data: {"actor_id":"<@bea>","at":1700000000000,"audience_id":"<@bea>","change_id":"<id #494>","data":{"blocks":[{"content":[{"text":"mine","type":"text"}],"created_by":"<@bea>","created_seq":185,"doc_id":"<doc Bea's own>","id":"<id #477>","rank":"00000000sg","type":"paragraph","updated_by":"<@bea>","updated_seq":185}],"row":{"content_seq":185,"created_at":1700000000000,"created_by":"<@bea>","created_seq":185,"id":"<doc Bea's own>","kind":"page","owner_id":"<@bea>","rank":"v","title":"Bea's own","updated_at":1700000000000,"updated_by":"<@bea>","updated_seq":185}},"entity_id":"<doc Bea's own>","entity_type":"doc","scope_id":"<doc Bea's own>","scope_type":"doc","seq":185,"type":"doc.created"}
+data: {"actor_id":"<@bea>","at":1700000000000,"audience_id":"<@bea>","change_id":"<id #495>","data":{"blocks":[{"content":[{"text":"mine","type":"text"}],"created_by":"<@bea>","created_seq":185,"doc_id":"<doc Bea's own>","id":"<id #478>","rank":"00000000sg","type":"paragraph","updated_by":"<@bea>","updated_seq":185}],"row":{"content_seq":185,"created_at":1700000000000,"created_by":"<@bea>","created_seq":185,"id":"<doc Bea's own>","kind":"page","owner_id":"<@bea>","rank":"v","title":"Bea's own","updated_at":1700000000000,"updated_by":"<@bea>","updated_seq":185}},"entity_id":"<doc Bea's own>","entity_type":"doc","scope_id":"<doc Bea's own>","scope_type":"doc","seq":185,"type":"doc.created"}
 
 id: 186
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #348>","data":{"blocks":[{"content":[{"text":"The boss has four phases.","type":"text"}],"created_by":"<@aram>","created_seq":186,"doc_id":"<doc SVA design>","id":"<id #349>","rank":"00000000sg","type":"paragraph","updated_by":"<@aram>","updated_seq":186}],"row":{"content_seq":186,"created_at":1700000000000,"created_by":"<@aram>","created_seq":186,"id":"<doc SVA design>","kind":"page","project_id":"<project SVA>","rank":"x","title":"SVA design","updated_at":1700000000000,"updated_by":"<@aram>","updated_seq":186}},"entity_id":"<doc SVA design>","entity_type":"doc","project_id":"<project SVA>","scope_id":"<doc SVA design>","scope_type":"doc","seq":186,"type":"doc.created"}
@@ -25719,7 +25780,7 @@ id: 235
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #412>","data":{"row":{"created_at":1700000000000,"id":"<view Art bugs>","layout":"list","name":"Art bugs","owner_id":"<@aram>","project_id":"<project SVA>","query":{"label":["art"],"open":true},"rank":"00000000sg","shared":true,"slug":"art-bugs","updated_seq":235}},"entity_id":"<view Art bugs>","entity_type":"view","project_id":"<project SVA>","scope_id":"<project SVA>","scope_type":"project","seq":235,"type":"view.created"}
 
 id: 237
-data: {"actor_id":"<@bea>","at":1700000000000,"audience_id":"<@bea>","change_id":"<id #495>","data":{"row":{"created_at":1700000000000,"id":"<view Bea's>","layout":"list","name":"Bea's","owner_id":"<@bea>","query":{"waiting_on":"me"},"rank":"r","shared":false,"slug":"bea-s","updated_seq":237}},"entity_id":"<view Bea's>","entity_type":"view","scope_id":"<id #157>","scope_type":"workspace","seq":237,"type":"view.created"}
+data: {"actor_id":"<@bea>","at":1700000000000,"audience_id":"<@bea>","change_id":"<id #496>","data":{"row":{"created_at":1700000000000,"id":"<view Bea's>","layout":"list","name":"Bea's","owner_id":"<@bea>","query":{"waiting_on":"me"},"rank":"r","shared":false,"slug":"bea-s","updated_seq":237}},"entity_id":"<view Bea's>","entity_type":"view","scope_id":"<id #157>","scope_type":"workspace","seq":237,"type":"view.created"}
 
 id: 239
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #415>","data":{"row":{"created_at":1700000000000,"id":"<view Stale>","layout":"list","name":"Stale","owner_id":"<@aram>","query":{"label":["temp"],"status":["todo"]},"rank":"x","shared":true,"slug":"stale","updated_seq":239}},"entity_id":"<view Stale>","entity_type":"view","scope_id":"<id #157>","scope_type":"workspace","seq":239,"type":"view.created"}
@@ -25770,7 +25831,7 @@ id: 256
 data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #205>","data":{"key":"SVA-1","row":{"author_id":"<@artist>","body":"Two phases drawn.","created_at":1700000000000,"created_seq":256,"id":"<id #164>","kind":"comment","run_id":"<run done>","subject_id":"<task SVA-1>","subject_type":"task","task_id":"<task SVA-1>","updated_seq":256}},"entity_id":"<id #164>","entity_type":"comment","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":256,"type":"comment.created"}
 
 id: 258
-data: {"actor_id":"<@artist>","at":1700000000000,"audience_id":"<@bea>","change_id":"<id #205>","data":{"row":{"actor_id":"<@artist>","created_at":1700000000000,"entity_id":"<id #164>","entity_type":"comment","id":"<id #496>","seq":258,"snippet":"Two phases drawn.","task_id":"<task SVA-1>","title":"SVA-1 Boss design","type":"comment","user_id":"<@bea>"}},"entity_id":"<id #496>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":258,"type":"notification.created"}
+data: {"actor_id":"<@artist>","at":1700000000000,"audience_id":"<@bea>","change_id":"<id #205>","data":{"row":{"actor_id":"<@artist>","created_at":1700000000000,"entity_id":"<id #164>","entity_type":"comment","id":"<id #497>","seq":258,"snippet":"Two phases drawn.","task_id":"<task SVA-1>","title":"SVA-1 Boss design","type":"comment","user_id":"<@bea>"}},"entity_id":"<id #497>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":258,"type":"notification.created"}
 
 id: 263
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #206>","data":{"key":"SVA-1","row":{"ahead":2,"base":"main","base_commit":"9a8b7c6d","behind":0,"branch":"quadit/SVA-1-boss","bytes":2048,"created_at":1700000000000,"dirty":1,"head":"1a2b3c4d","id":"<worktree quadit/SVA-1-boss>","merged":false,"project_id":"<project SVA>","pushed":false,"runner_id":"<id #182>","task_id":"<task SVA-1>","told_at":1700000000000,"updated_seq":263}},"entity_id":"<worktree quadit/SVA-1-boss>","entity_type":"worktree","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":263,"type":"worktree.updated"}
@@ -25806,16 +25867,16 @@ id: 276
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #436>","data":{"row":{"agents":["<@ops>"],"created_at":1700000000000,"created_by":"<@aram>","description":"for the staging box","env":false,"id":"<secret DEPLOY_KEY>","name":"DEPLOY_KEY","updated_at":1700000000000,"updated_seq":276}},"entity_id":"<secret DEPLOY_KEY>","entity_type":"secret","scope_id":"<id #157>","scope_type":"workspace","seq":276,"type":"secret.created"}
 
 id: 278
-data: {"actor_id":"<@bea>","at":1700000000000,"audience_id":"<@bea>","change_id":"<id #498>","data":{"row":{"created_at":1700000000000,"subject_id":"<view Art bugs>","subject_type":"view","user_id":"<@bea>"}},"entity_id":"<view Art bugs>","entity_type":"watcher","project_id":"<project SVA>","scope_id":"<project SVA>","scope_type":"project","seq":278,"type":"watcher.created"}
+data: {"actor_id":"<@bea>","at":1700000000000,"audience_id":"<@bea>","change_id":"<id #499>","data":{"row":{"created_at":1700000000000,"subject_id":"<view Art bugs>","subject_type":"view","user_id":"<@bea>"}},"entity_id":"<view Art bugs>","entity_type":"watcher","project_id":"<project SVA>","scope_id":"<project SVA>","scope_type":"project","seq":278,"type":"watcher.created"}
 
 id: 279
-data: {"actor_id":"<@bea>","at":1700000000000,"audience_id":"<@bea>","change_id":"<id #499>","data":{"row":{"created_at":1700000000000,"subject_id":"<doc SVA design>","subject_type":"doc","user_id":"<@bea>"}},"entity_id":"<doc SVA design>","entity_type":"watcher","project_id":"<project SVA>","scope_id":"<doc SVA design>","scope_type":"doc","seq":279,"type":"watcher.created"}
+data: {"actor_id":"<@bea>","at":1700000000000,"audience_id":"<@bea>","change_id":"<id #500>","data":{"row":{"created_at":1700000000000,"subject_id":"<doc SVA design>","subject_type":"doc","user_id":"<@bea>"}},"entity_id":"<doc SVA design>","entity_type":"watcher","project_id":"<project SVA>","scope_id":"<doc SVA design>","scope_type":"doc","seq":279,"type":"watcher.created"}
 
 id: 281
 data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #438>","data":{"changes":{"label_ids":{"from":null,"to":["<label art>"]}},"id":"<task SVA-6>","key":"SVA-6"},"entity_id":"<task SVA-6>","entity_type":"task","project_id":"<project SVA>","scope_id":"<task SVA-6>","scope_type":"task","seq":281,"type":"task.updated"}
 
 id: 283
-data: {"actor_id":"<@artist>","at":1700000000000,"audience_id":"<@bea>","change_id":"<id #501>","data":{"row":{"actor_id":"<@artist>","addressed":true,"created_at":1700000000000,"entity_id":"<task SVA-6>","entity_type":"task","id":"<id #502>","seq":283,"snippet":"in your view \"Art bugs\"","task_id":"<task SVA-6>","title":"SVA-6 Review me","type":"waiting_on","user_id":"<@bea>"}},"entity_id":"<id #502>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<task SVA-6>","scope_type":"task","seq":283,"type":"notification.created"}
+data: {"actor_id":"<@artist>","at":1700000000000,"audience_id":"<@bea>","change_id":"<id #502>","data":{"row":{"actor_id":"<@artist>","addressed":true,"created_at":1700000000000,"entity_id":"<task SVA-6>","entity_type":"task","id":"<id #503>","seq":283,"snippet":"in your view \"Art bugs\"","task_id":"<task SVA-6>","title":"SVA-6 Review me","type":"waiting_on","user_id":"<@bea>"}},"entity_id":"<id #503>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<task SVA-6>","scope_type":"task","seq":283,"type":"notification.created"}
 
 id: 286
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #441>","data":{"row":{"active":true,"created_at":1700000000000,"created_by":"<@aram>","event_types":["comment.created"],"failures":0,"id":"<webhook comments>","name":"comments","updated_seq":286,"url":"http://receiver.test/comments"}},"entity_id":"<webhook comments>","entity_type":"webhook","scope_id":"<id #157>","scope_type":"workspace","seq":286,"type":"webhook.created"}
@@ -25824,7 +25885,7 @@ id: 287
 data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #208>","data":{"key":"SVA-1","row":{"author_id":"<@artist>","body":"Phase three is drawn.","created_at":1700000000000,"created_seq":287,"id":"<comment SVA-1 for the webhook>","kind":"comment","subject_id":"<task SVA-1>","subject_type":"task","task_id":"<task SVA-1>","updated_seq":287}},"entity_id":"<comment SVA-1 for the webhook>","entity_type":"comment","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":287,"type":"comment.created"}
 
 id: 289
-data: {"actor_id":"<@artist>","at":1700000000000,"audience_id":"<@bea>","change_id":"<id #208>","data":{"row":{"actor_id":"<@artist>","created_at":1700000000000,"entity_id":"<comment SVA-1 for the webhook>","entity_type":"comment","id":"<id #505>","seq":289,"snippet":"Phase three is drawn.","task_id":"<task SVA-1>","title":"SVA-1 Boss design","type":"comment","user_id":"<@bea>"}},"entity_id":"<id #505>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":289,"type":"notification.created"}
+data: {"actor_id":"<@artist>","at":1700000000000,"audience_id":"<@bea>","change_id":"<id #208>","data":{"row":{"actor_id":"<@artist>","created_at":1700000000000,"entity_id":"<comment SVA-1 for the webhook>","entity_type":"comment","id":"<id #506>","seq":289,"snippet":"Phase three is drawn.","task_id":"<task SVA-1>","title":"SVA-1 Boss design","type":"comment","user_id":"<@bea>"}},"entity_id":"<id #506>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":289,"type":"notification.created"}
 
 id: 290
 data: {"actor_id":"<@bea>","at":1700000000000,"change_id":"<id #442>","data":{"row":{"activity_seq":290,"asked_by":"<@bea>","assignee_id":"<@artist>","created_at":1700000000000,"created_by":"<@bea>","created_seq":290,"id":"<chat>","key":"SVA-7","kind":"chat","number":7,"priority":0,"project_id":"<project SVA>","rank":"00000005j4","status_id":"<id #233>","title":"Plan the second boss; split it up.","updated_at":1700000000000,"updated_seq":290}},"entity_id":"<chat>","entity_type":"chat","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"task","seq":290,"type":"chat.created"}
@@ -25845,28 +25906,31 @@ id: 296
 data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #445>","data":{"row":{"activity_seq":296,"assignee_id":"<@bea>","created_at":1700000000000,"created_by":"<@artist>","created_seq":296,"id":"<task handed off>","key":"SVA-8","number":8,"priority":0,"project_id":"<project SVA>","rank":"00000006bk","status_id":"<id #172>","title":"Second boss: the arena","updated_at":1700000000000,"updated_seq":296}},"entity_id":"<task handed off>","entity_type":"task","project_id":"<project SVA>","scope_id":"<task handed off>","scope_type":"task","seq":296,"type":"task.created"}
 
 id: 297
-data: {"actor_id":"<@artist>","at":1700000000000,"audience_id":"<@bea>","change_id":"<id #445>","data":{"row":{"actor_id":"<@artist>","addressed":true,"created_at":1700000000000,"entity_id":"<task handed off>","entity_type":"task","id":"<id #507>","seq":297,"task_id":"<task handed off>","title":"SVA-8 Second boss: the arena","type":"assigned","user_id":"<@bea>"}},"entity_id":"<id #507>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<task handed off>","scope_type":"task","seq":297,"type":"notification.created"}
+data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #445>","data":{"key":"SVA-8","row":{"chat_id":"<chat>","created_at":1700000000000,"how":"created","id":"<id #446>","run_id":"<run chat>","task_id":"<task handed off>","updated_seq":297}},"entity_id":"<id #446>","entity_type":"handoff","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"task","seq":297,"type":"handoff.created"}
 
 id: 298
-data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #446>","data":{"key":"SVA-7","row":{"asked_id":"<@bea>","created_at":1700000000000,"created_by":"<@artist>","id":"<decision chat>","kind":"choice","options":[{"decision_id":"<decision chat>","id":"<id #209>","label":"One","rank":"00000000sg"},{"decision_id":"<decision chat>","id":"<id #210>","label":"Two","rank":"00000001kw"}],"question":"One boss or two?","rank":"00000000sg","state":"open","task_id":"<chat>","updated_at":1700000000000,"updated_seq":298}},"entity_id":"<decision chat>","entity_type":"decision","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"task","seq":298,"type":"decision.opened"}
+data: {"actor_id":"<@artist>","at":1700000000000,"audience_id":"<@bea>","change_id":"<id #445>","data":{"row":{"actor_id":"<@artist>","addressed":true,"created_at":1700000000000,"entity_id":"<task handed off>","entity_type":"task","id":"<id #508>","seq":298,"task_id":"<task handed off>","title":"SVA-8 Second boss: the arena","type":"assigned","user_id":"<@bea>"}},"entity_id":"<id #508>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<task handed off>","scope_type":"task","seq":298,"type":"notification.created"}
 
 id: 299
-data: {"actor_id":"<@artist>","at":1700000000000,"audience_id":"<@bea>","change_id":"<id #446>","data":{"row":{"actor_id":"<@artist>","addressed":true,"created_at":1700000000000,"entity_id":"<decision chat>","entity_type":"decision","id":"<id #508>","seq":299,"snippet":"One boss or two?","task_id":"<chat>","title":"SVA-7 Plan the second boss; split it up.","type":"decision_asked","user_id":"<@bea>"}},"entity_id":"<id #508>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"task","seq":299,"type":"notification.created"}
+data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #447>","data":{"key":"SVA-7","row":{"asked_id":"<@bea>","created_at":1700000000000,"created_by":"<@artist>","id":"<decision chat>","kind":"choice","options":[{"decision_id":"<decision chat>","id":"<id #209>","label":"One","rank":"00000000sg"},{"decision_id":"<decision chat>","id":"<id #210>","label":"Two","rank":"00000001kw"}],"question":"One boss or two?","rank":"00000000sg","state":"open","task_id":"<chat>","updated_at":1700000000000,"updated_seq":299}},"entity_id":"<decision chat>","entity_type":"decision","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"task","seq":299,"type":"decision.opened"}
 
 id: 300
-data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #446>","data":{"changes":{"waiting_on_id":{"from":null,"to":"<@bea>"},"waiting_on_note":{"from":null,"to":"answer: One boss or two?"}},"id":"<chat>","key":"SVA-7"},"entity_id":"<chat>","entity_type":"chat","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"task","seq":300,"type":"chat.updated"}
+data: {"actor_id":"<@artist>","at":1700000000000,"audience_id":"<@bea>","change_id":"<id #447>","data":{"row":{"actor_id":"<@artist>","addressed":true,"created_at":1700000000000,"entity_id":"<decision chat>","entity_type":"decision","id":"<id #509>","seq":300,"snippet":"One boss or two?","task_id":"<chat>","title":"SVA-7 Plan the second boss; split it up.","type":"decision_asked","user_id":"<@bea>"}},"entity_id":"<id #509>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"task","seq":300,"type":"notification.created"}
 
 id: 301
-data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #447>","data":{"changes":{"ended_at":{"from":0,"to":1700000000000},"state":{"from":"running","to":"done"},"summary":{"from":null,"to":"Split in two: the arena is handed to Bea; one question is yours."}},"id":"<run chat>"},"entity_id":"<run chat>","entity_type":"run","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"task","seq":301,"type":"run.updated"}
+data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #447>","data":{"changes":{"waiting_on_id":{"from":null,"to":"<@bea>"},"waiting_on_note":{"from":null,"to":"answer: One boss or two?"}},"id":"<chat>","key":"SVA-7"},"entity_id":"<chat>","entity_type":"chat","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"task","seq":301,"type":"chat.updated"}
 
 id: 302
-data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #448>","data":{"key":"SVA-7","row":{"author_id":"<@artist>","body":"Split in two: the arena is handed to Bea; one question is yours.","created_at":1700000000000,"created_seq":302,"id":"<id #212>","kind":"comment","run_id":"<run chat>","subject_id":"<chat>","subject_type":"task","task_id":"<chat>","updated_seq":302}},"entity_id":"<id #212>","entity_type":"comment","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"task","seq":302,"type":"comment.created"}
+data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #448>","data":{"changes":{"ended_at":{"from":0,"to":1700000000000},"state":{"from":"running","to":"done"},"summary":{"from":null,"to":"Split in two: the arena is handed to Bea; one question is yours."}},"id":"<run chat>"},"entity_id":"<run chat>","entity_type":"run","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"task","seq":302,"type":"run.updated"}
 
 id: 303
-data: {"actor_id":"<@artist>","at":1700000000000,"audience_id":"<@bea>","change_id":"<id #448>","data":{"row":{"actor_id":"<@artist>","addressed":true,"created_at":1700000000000,"entity_id":"<id #212>","entity_type":"comment","id":"<id #509>","seq":303,"snippet":"Split in two: the arena is handed to Bea; one question is yours.","task_id":"<chat>","title":"SVA-7 Plan the second boss; split it up.","type":"comment","user_id":"<@bea>"}},"entity_id":"<id #509>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"task","seq":303,"type":"notification.created"}
+data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #449>","data":{"key":"SVA-7","row":{"author_id":"<@artist>","body":"Split in two: the arena is handed to Bea; one question is yours.","created_at":1700000000000,"created_seq":303,"id":"<id #212>","kind":"comment","run_id":"<run chat>","subject_id":"<chat>","subject_type":"task","task_id":"<chat>","updated_seq":303}},"entity_id":"<id #212>","entity_type":"comment","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"task","seq":303,"type":"comment.created"}
 
-id: 305
-data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #449>","data":{"row":{"id":"<label last>","name":"last","updated_seq":305}},"entity_id":"<label last>","entity_type":"label","scope_id":"<id #157>","scope_type":"workspace","seq":305,"type":"label.created"}
+id: 304
+data: {"actor_id":"<@artist>","at":1700000000000,"audience_id":"<@bea>","change_id":"<id #449>","data":{"row":{"actor_id":"<@artist>","addressed":true,"created_at":1700000000000,"entity_id":"<id #212>","entity_type":"comment","id":"<id #510>","seq":304,"snippet":"Split in two: the arena is handed to Bea; one question is yours.","task_id":"<chat>","title":"SVA-7 Plan the second boss; split it up.","type":"comment","user_id":"<@bea>"}},"entity_id":"<id #510>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"task","seq":304,"type":"notification.created"}
+
+id: 306
+data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #450>","data":{"row":{"id":"<label last>","name":"last","updated_seq":306}},"entity_id":"<label last>","entity_type":"label","scope_id":"<id #157>","scope_type":"workspace","seq":306,"type":"label.created"}
 
 
 

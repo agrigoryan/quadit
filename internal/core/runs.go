@@ -179,7 +179,10 @@ type Run struct {
 	ProgramSession string `json:"-" db:"program_session"`
 	// Changes is how many changes were made with its token, its own reply
 	// and the computer's reports apart: 0 is a run that changed nothing.
-	Changes         int    `json:"changes" db:"changes"`
+	Changes int `json:"changes" db:"changes"`
+	// TasksMade is how many tasks were made with its token: at most
+	// RunTasksMost. The server's own count, sent nowhere.
+	TasksMade       int    `json:"-" db:"tasks_made"`
 	RequestedAt     int64  `json:"requested_at" db:"requested_at"`
 	ClaimedAt       int64  `json:"claimed_at,omitempty" db:"claimed_at,null"`
 	AcceptedAt      int64  `json:"accepted_at,omitempty" db:"accepted_at,null"`

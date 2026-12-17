@@ -389,12 +389,13 @@ func (k TaskKind) IsZero() bool { return k != TaskChat }
 // IsChat reports whether the row is a chat, not a task.
 func (t Task) IsChat() bool { return t.Kind == TaskChat }
 
-// Chat limits: its title, made from its first message's first line, and
-// how many tasks one run of it may make.
-const (
-	ChatTitleMax    = 80
-	ChatTasksPerRun = 10
-)
+// ChatTitleMax is the most letters of a chat's title, made from its first
+// message's first line.
+const ChatTitleMax = 80
+
+// RunTasksMost is how many tasks one run may make, a chat's or a task's:
+// the next is refused, and the agent asks its person before making more.
+const RunTasksMost = 10
 
 // How a task came to be handed off by a chat (Handoff.How).
 const (

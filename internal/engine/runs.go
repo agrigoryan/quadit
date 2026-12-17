@@ -440,7 +440,7 @@ func (r runReads) readAskFacts(items []core.Notification, tasks []core.Task) (as
 // run, not of the item (asking): a task closed and opened again asks again.
 func (f askFacts) asks(n core.Notification, agentID string, t core.Task) bool {
 	switch {
-	case n.TaskID != t.ID || n.ArchivedAt != 0 || n.ActorID == agentID:
+	case n.TaskID != t.ID || n.ArchivedAt != 0 || n.ActorID == agentID && !selfAssigned(n):
 	case !slices.Contains(wakingTypes, n.Type) || !n.Addressed:
 	case n.Type == core.NoteAssigned && (t.AssigneeID != agentID || t.AskedBy != n.AskedBy):
 	case (n.Type == core.NoteAsked || n.Type == core.NoteUnclear) && f.open[n.EntityID] != agentID:
@@ -886,4 +886,11 @@ func cutRunes(s string, n int) string {
 // message.
 func summaryOf(final string) string {
 	return cutRunes(strings.TrimSpace(auth.BlankTokens(final)), summaryMost)
+}
+
+// selfAssigned reports whether item n is an agent's own assignment that
+// asks it to work: one made in a run, for that run's person (wakesItself);
+// every other item an agent made itself asks nothing of it.
+func selfAssigned(n core.Notification) bool {
+	return n.Type == core.NoteAssigned && n.AskedBy != "" && n.ActorID == n.UserID
 }

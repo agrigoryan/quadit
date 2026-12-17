@@ -198,7 +198,7 @@ source.update (admin): id, root, title, repo, branch, subdir, authority, write_m
 status.create (admin): id, project (required), name (required), category (required), color, rank
 status.delete (admin): id (required), move_to
 status.update (admin): id (required), name, category, color, rank, is_default
-task.create (member): id, project, title, description, status, priority, assignee, waiting_on, waiting_on_note, parent, epic, milestone, cycle, estimate, keep_estimate, labels, due_on, rank, template, handoff_limit, number, attachments, links, message
+task.create (member): id, project, title, description, status, priority, assignee, waiting_on, waiting_on_note, parent, epic, milestone, cycle, estimate, keep_estimate, labels, due_on, rank, template, handoff_limit, number, attachments, links, blocked_by, message
 task.delete (member): id (required)
 task.move (member): id (required), project (required)
 task.release (member): id (required)
@@ -508,7 +508,7 @@ surface: 5.0 (within 5.x nothing is removed or renamed)
   "SVA"
  ],
  "role": "owner",
- "seq": 305,
+ "seq": 306,
  "server_time": "<time>",
  "standing_preferences": [
   "Write short."
@@ -527,7 +527,7 @@ surface: 5.0 (within 5.x nothing is removed or renamed)
 200
 you are @aram (person, owner) in games
 projects: OPS (Operations), SVA (Samurai vs Alien)
-unread: 4   seq: 305
+unread: 4   seq: 306
 rule: Write short.
 
 === GET /api/v1/w/games/my-work
@@ -631,7 +631,7 @@ rule: Write short.
    "type": "comment"
   }
  ],
- "seq": 305,
+ "seq": 306,
  "waiting_on_me": [
   {
    "assignee": "@artist",
@@ -672,7 +672,7 @@ OPS-1  [Todo]  !high  @aram  waits on @cy  Rotate keys  #infra
 #282 <minute> @artist waiting_on: SVA-6 Review me — in your view "Art bugs"
 #257 <minute> @artist comment: SVA-1 Boss design — Two phases drawn.  (comment <id #164>, thread <id #164>)
 #165 <minute> @ops comment: OPS-1 Rotate keys — Rotated the first ten.  (comment <comment OPS-1 ops>, thread <comment OPS-1 ops>)
-seq: 305
+seq: 306
 
 === GET /api/v1/w/games/inbox
 200
@@ -4604,7 +4604,7 @@ SVA-8  [Todo]  @bea  Second boss: the arena
    "type": "blocks"
   }
  ],
- "seq": 305,
+ "seq": 306,
  "subtasks": [
   {
    "assignee": "@bea",
@@ -4661,7 +4661,7 @@ SVA-8  [Todo]  @bea  Second boss: the arena
 200
 SVA-1  Boss design
 status: In Progress   priority: high   assignee: @artist   waits on: @aram (review the result)   held by: @artist
-labels: art, bug   epic: Boss fight   milestone: Alpha   hand-offs between agents: 2 at most   cycle: 1   due: <day+5>   estimate: 3 points   seq: 305
+labels: art, bug   epic: Boss fight   milestone: Alpha   hand-offs between agents: 2 at most   cycle: 1   due: <day+5>   estimate: 3 points   seq: 306
 ---
 Four phases.
 
@@ -5125,7 +5125,7 @@ How many phases?
    "type": "relates"
   }
  ],
- "seq": 305,
+ "seq": 306,
  "subtasks": [
   {
    "assignee": "@ops",
@@ -5173,7 +5173,7 @@ How many phases?
 200
 OPS-1  Rotate keys
 status: Todo   priority: high   assignee: @aram   waits on: @cy (answer: Which night?)
-labels: infra   epic: Hardening   milestone: Audit   cycle: 1   seq: 305
+labels: infra   epic: Hardening   milestone: Audit   cycle: 1   seq: 306
 ---
 Every key in the vault.
 file: vault.txt http://quadit.test/f/<file vault.txt>/vault.txt
@@ -5450,7 +5450,7 @@ file: nights.txt http://quadit.test/f/<file nights.txt>/nights.txt
    "type": "blocked_by"
   }
  ],
- "seq": 305,
+ "seq": 306,
  "task": {
   "assignee": "@bea",
   "category": "unstarted",
@@ -5481,7 +5481,7 @@ file: nights.txt http://quadit.test/f/<file nights.txt>/nights.txt
 200
 SVA-2  Explosion effect
 status: Todo   assignee: @bea   waits on: @bea (answer: Which color?)
-labels: art   epic: Boss fight   parent: SVA-1   seq: 305
+labels: art   epic: Boss fight   parent: SVA-1   seq: 306
 blocked by SVA-1 [In Progress] Boss design
 page For Bea  (doc <doc For Bea>)
 --- decision 1 (open, asked @bea by @aram) id=<decision SVA-2 color>
@@ -5579,7 +5579,7 @@ Which color?
    "type": "blocked_by"
   }
  ],
- "seq": 305,
+ "seq": 306,
  "task": {
   "assignee": "@ops",
   "category": "unstarted",
@@ -5606,7 +5606,7 @@ Which color?
 200
 OPS-2  Back up nightly
 status: Todo   assignee: @ops   waits on: @cy
-epic: Hardening   parent: OPS-1   seq: 305
+epic: Hardening   parent: OPS-1   seq: 306
 duplicates SVA-3 [Done] Boss music
 blocked by OPS-1 [Todo] Rotate keys
 
@@ -5704,7 +5704,7 @@ blocked by OPS-1 [Todo] Rotate keys
 === GET /api/v1/w/games/tasks/SVA-4
 200
 {
- "seq": 305,
+ "seq": 306,
  "task": {
   "category": "unstarted",
   "created_at": "<minute>",
@@ -5727,7 +5727,7 @@ blocked by OPS-1 [Todo] Rotate keys
 200
 SVA-4  Old idea
 status: Todo (in the trash)
-seq: 305
+seq: 306
 
 === GET /api/v1/w/games/tasks/SVA-4?raw=1
 200
@@ -5771,7 +5771,7 @@ seq: 305
 === GET /api/v1/w/games/tasks/OPS-3
 200
 {
- "seq": 305,
+ "seq": 306,
  "task": {
   "category": "unstarted",
   "created_at": "<minute>",
@@ -5794,7 +5794,7 @@ seq: 305
 200
 OPS-3  Old server
 status: Todo (in the trash)
-seq: 305
+seq: 306
 
 === GET /api/v1/w/games/tasks/OPS-3?raw=1
 200
@@ -5845,7 +5845,7 @@ seq: 305
    "url": "http://quadit.test/games/docs/<doc Salary notes>"
   }
  ],
- "seq": 305,
+ "seq": 306,
  "task": {
   "archived": true,
   "category": "unstarted",
@@ -5868,7 +5868,7 @@ seq: 305
 200
 SVA-5  Shelved sketch
 status: Todo (archived)
-seq: 305
+seq: 306
 page Salary notes  (doc <doc Salary notes>)
 
 === GET /api/v1/w/games/tasks/SVA-5?raw=1
@@ -5923,7 +5923,7 @@ page Salary notes  (doc <doc Salary notes>)
 === GET /api/v1/w/games/tasks/OPS-4
 200
 {
- "seq": 305,
+ "seq": 306,
  "task": {
   "archived": true,
   "category": "unstarted",
@@ -5946,7 +5946,7 @@ page Salary notes  (doc <doc Salary notes>)
 200
 OPS-4  Shelved audit
 status: Todo (archived)
-seq: 305
+seq: 306
 
 === GET /api/v1/w/games/tasks/OPS-4?raw=1
 200
@@ -5990,7 +5990,7 @@ seq: 305
 === GET /api/v1/w/games/tasks/ARC-1
 200
 {
- "seq": 305,
+ "seq": 306,
  "task": {
   "category": "unstarted",
   "created_at": "<minute>",
@@ -6012,7 +6012,7 @@ seq: 305
 200
 ARC-1  In an archived project
 status: Todo
-seq: 305
+seq: 306
 
 === GET /api/v1/w/games/tasks/ARC-1?raw=1
 200
@@ -6055,7 +6055,7 @@ seq: 305
 === GET /api/v1/w/games/tasks/DEL-1
 200
 {
- "seq": 305,
+ "seq": 306,
  "task": {
   "category": "unstarted",
   "created_at": "<minute>",
@@ -6077,7 +6077,7 @@ seq: 305
 200
 DEL-1  In a deleted project
 status: Todo
-seq: 305
+seq: 306
 
 === GET /api/v1/w/games/tasks/DEL-1?raw=1
 200
@@ -6291,7 +6291,7 @@ seq: 305
    "type": "blocks"
   }
  ],
- "seq": 305,
+ "seq": 306,
  "subtasks": [
   {
    "assignee": "@bea",
@@ -6474,7 +6474,7 @@ seq: 305
    "type": "relates"
   }
  ],
- "seq": 305,
+ "seq": 306,
  "subtasks": [
   {
    "assignee": "@ops",
@@ -7529,7 +7529,7 @@ seq: 287
    "type": "blocks"
   }
  ],
- "seq": 305,
+ "seq": 306,
  "subtasks": [
   {
    "assignee": "@bea",
@@ -7587,7 +7587,7 @@ seq: 287
 200
 SVA-1  Boss design
 status: In Progress   priority: high   assignee: @artist   waits on: @aram (review the result)   held by: @artist
-labels: art, bug   epic: Boss fight   milestone: Alpha   hand-offs between agents: 2 at most   cycle: 1   due: <day+5>   estimate: 3 points   seq: 305
+labels: art, bug   epic: Boss fight   milestone: Alpha   hand-offs between agents: 2 at most   cycle: 1   due: <day+5>   estimate: 3 points   seq: 306
 ---
 Four phases.
 
@@ -7689,7 +7689,7 @@ How many phases?
    "body": "Split in two: the arena is handed to Bea; one question is yours.",
    "by": "@artist",
    "id": "<id #212>",
-   "seq": 302
+   "seq": 303
   }
  ],
  "decisions": [
@@ -7717,7 +7717,7 @@ How many phases?
    "task_id": "<chat>"
   }
  ],
- "seq": 305,
+ "seq": 306,
  "task": {
   "assignee": "@artist",
   "category": "backlog",
@@ -7727,10 +7727,10 @@ How many phases?
   "key": "SVA-7",
   "kind": "chat",
   "project": "SVA",
-  "seq": 302,
+  "seq": 303,
   "status": "Backlog",
   "title": "Plan the second boss; split it up.",
-  "updated_seq": 300,
+  "updated_seq": 301,
   "waiting_on": "@bea",
   "waiting_on_note": "answer: One boss or two?"
  },
@@ -7743,14 +7743,14 @@ How many phases?
 200
 SVA-7  Plan the second boss; split it up.
 status: Backlog   assignee: @artist   waits on: @bea (answer: One boss or two?)
-seq: 305
+seq: 306
 --- decision 1 (open, asked @bea by @artist) id=<decision chat>
 One boss or two?
   1) One
   2) Two
 --- comments
 [#291 @bea <minute> id=<id #211>]: Plan the second boss; split it up.
-[#302 @artist <minute> id=<id #212>]: Split in two: the arena is handed to Bea; one question is yours.
+[#303 @artist <minute> id=<id #212>]: Split in two: the arena is handed to Bea; one question is yours.
 
 === GET /api/v1/w/games/tasks/<chat>
 200
@@ -7768,7 +7768,7 @@ One boss or two?
    "body": "Split in two: the arena is handed to Bea; one question is yours.",
    "by": "@artist",
    "id": "<id #212>",
-   "seq": 302
+   "seq": 303
   }
  ],
  "decisions": [
@@ -7796,7 +7796,7 @@ One boss or two?
    "task_id": "<chat>"
   }
  ],
- "seq": 305,
+ "seq": 306,
  "task": {
   "assignee": "@artist",
   "category": "backlog",
@@ -7806,10 +7806,10 @@ One boss or two?
   "key": "SVA-7",
   "kind": "chat",
   "project": "SVA",
-  "seq": 302,
+  "seq": 303,
   "status": "Backlog",
   "title": "Plan the second boss; split it up.",
-  "updated_seq": 300,
+  "updated_seq": 301,
   "waiting_on": "@bea",
   "waiting_on_note": "answer: One boss or two?"
  },
@@ -7848,7 +7848,7 @@ One boss or two?
    "state": "done",
    "summary": "Split in two: the arena is handed to Bea; one question is yours.",
    "task_id": "<chat>",
-   "updated_seq": 301
+   "updated_seq": 302
   }
  ]
 }
@@ -8310,7 +8310,7 @@ data: {}
     "type": "blocks"
    }
   ],
-  "seq": 305,
+  "seq": 306,
   "subtasks": [
    {
     "assignee": "@bea",
@@ -8368,7 +8368,7 @@ data: {}
 200
 SVA-1  Boss design
 status: In Progress   priority: high   assignee: @artist   waits on: @aram (review the result)   held by: @artist
-labels: art, bug   epic: Boss fight   milestone: Alpha   hand-offs between agents: 2 at most   cycle: 1   due: <day+5>   estimate: 3 points   seq: 305
+labels: art, bug   epic: Boss fight   milestone: Alpha   hand-offs between agents: 2 at most   cycle: 1   due: <day+5>   estimate: 3 points   seq: 306
 ---
 Four phases.
 
@@ -8536,7 +8536,7 @@ Quarter one  (doc <doc Plans sub-page>)
     "type": "blocked_by"
    }
   ],
-  "seq": 305,
+  "seq": 306,
   "task": {
    "assignee": "@bea",
    "category": "unstarted",
@@ -8568,7 +8568,7 @@ Quarter one  (doc <doc Plans sub-page>)
 200
 SVA-2  Explosion effect
 status: Todo   assignee: @bea   waits on: @bea (answer: Which color?)
-labels: art   epic: Boss fight   parent: SVA-1   seq: 305
+labels: art   epic: Boss fight   parent: SVA-1   seq: 306
 blocked by SVA-1 [In Progress] Boss design
 --- decision 1 (open, asked @bea by @aram) id=<decision SVA-2 color>
 Which color?
@@ -8675,7 +8675,7 @@ For Bea  (doc <doc For Bea>)
     "type": "blocked_by"
    }
   ],
-  "seq": 305,
+  "seq": 306,
   "task": {
    "assignee": "@ops",
    "category": "unstarted",
@@ -8703,7 +8703,7 @@ For Bea  (doc <doc For Bea>)
 200
 OPS-2  Back up nightly
 status: Todo   assignee: @ops   waits on: @cy
-epic: Hardening   parent: OPS-1   seq: 305
+epic: Hardening   parent: OPS-1   seq: 306
 duplicates SVA-3 [Done] Boss music
 blocked by OPS-1 [Todo] Rotate keys
 === part of
@@ -8774,7 +8774,7 @@ OPS-1 "Which vault?" -> Ours
     "type": "duplicated_by"
    }
   ],
-  "seq": 305,
+  "seq": 306,
   "task": {
    "category": "done",
    "created_at": "<minute>",
@@ -8851,7 +8851,7 @@ OPS-1 "Which vault?" -> Ours
     "url": "http://quadit.test/games/docs/<doc Salary notes>"
    }
   ],
-  "seq": 305,
+  "seq": 306,
   "task": {
    "archived": true,
    "category": "unstarted",
@@ -8928,7 +8928,7 @@ OPS-1 "Which vault?" -> Ours
     "url": "http://quadit.test/games/docs/<doc OPS runbook>"
    }
   ],
-  "seq": 305,
+  "seq": 306,
   "task": {
    "category": "started",
    "created_at": "<minute>",
@@ -8956,7 +8956,7 @@ OPS-1 "Which vault?" -> Ours
 200
 SVA-6  Review me
 status: Review   waits on: @bea (needs a look)
-labels: art   seq: 305
+labels: art   seq: 306
 === standing preferences
 - Write short.
 - Explosions are ring-shaped.
@@ -9018,7 +9018,7 @@ OPS runbook  (doc <doc OPS runbook>)
     "url": "http://quadit.test/games/docs/<doc Handbook>"
    }
   ],
-  "seq": 305,
+  "seq": 306,
   "task": {
    "category": "done",
    "created_at": "<minute>",
@@ -18273,7 +18273,31 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
   {
    "actor_id": "<@artist>",
    "at": 1700000000000,
-   "change_id": "<id #446>",
+   "change_id": "<id #445>",
+   "data": {
+    "key": "SVA-8",
+    "row": {
+     "chat_id": "<chat>",
+     "created_at": 1700000000000,
+     "how": "created",
+     "id": "<id #446>",
+     "run_id": "<run chat>",
+     "task_id": "<task handed off>",
+     "updated_seq": 297
+    }
+   },
+   "entity_id": "<id #446>",
+   "entity_type": "handoff",
+   "project_id": "<project SVA>",
+   "scope_id": "<chat>",
+   "scope_type": "task",
+   "seq": 297,
+   "type": "handoff.created"
+  },
+  {
+   "actor_id": "<@artist>",
+   "at": 1700000000000,
+   "change_id": "<id #447>",
    "data": {
     "key": "SVA-7",
     "row": {
@@ -18301,7 +18325,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "state": "open",
      "task_id": "<chat>",
      "updated_at": 1700000000000,
-     "updated_seq": 298
+     "updated_seq": 299
     }
    },
    "entity_id": "<decision chat>",
@@ -18309,13 +18333,13 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
    "project_id": "<project SVA>",
    "scope_id": "<chat>",
    "scope_type": "task",
-   "seq": 298,
+   "seq": 299,
    "type": "decision.opened"
   },
   {
    "actor_id": "<@artist>",
    "at": 1700000000000,
-   "change_id": "<id #446>",
+   "change_id": "<id #447>",
    "data": {
     "changes": {
      "waiting_on_id": {
@@ -18335,13 +18359,13 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
    "project_id": "<project SVA>",
    "scope_id": "<chat>",
    "scope_type": "task",
-   "seq": 300,
+   "seq": 301,
    "type": "chat.updated"
   },
   {
    "actor_id": "<@artist>",
    "at": 1700000000000,
-   "change_id": "<id #447>",
+   "change_id": "<id #448>",
    "data": {
     "changes": {
      "ended_at": {
@@ -18364,27 +18388,27 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
    "project_id": "<project SVA>",
    "scope_id": "<chat>",
    "scope_type": "task",
-   "seq": 301,
+   "seq": 302,
    "type": "run.updated"
   },
   {
    "actor_id": "<@artist>",
    "at": 1700000000000,
-   "change_id": "<id #448>",
+   "change_id": "<id #449>",
    "data": {
     "key": "SVA-7",
     "row": {
      "author_id": "<@artist>",
      "body": "Split in two: the arena is handed to Bea; one question is yours.",
      "created_at": 1700000000000,
-     "created_seq": 302,
+     "created_seq": 303,
      "id": "<id #212>",
      "kind": "comment",
      "run_id": "<run chat>",
      "subject_id": "<chat>",
      "subject_type": "task",
      "task_id": "<chat>",
-     "updated_seq": 302
+     "updated_seq": 303
     }
    },
    "entity_id": "<id #212>",
@@ -18392,30 +18416,30 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
    "project_id": "<project SVA>",
    "scope_id": "<chat>",
    "scope_type": "task",
-   "seq": 302,
+   "seq": 303,
    "type": "comment.created"
   },
   {
    "actor_id": "<@aram>",
    "at": 1700000000000,
-   "change_id": "<id #449>",
+   "change_id": "<id #450>",
    "data": {
     "row": {
      "id": "<label last>",
      "name": "last",
-     "updated_seq": 305
+     "updated_seq": 306
     }
    },
    "entity_id": "<label last>",
    "entity_type": "label",
    "scope_id": "<id #157>",
    "scope_type": "workspace",
-   "seq": 305,
+   "seq": 306,
    "type": "label.created"
   }
  ],
  "more": false,
- "seq": 305
+ "seq": 306
 }
 
 === GET /api/v1/w/games/events?after=0&limit=2000&format=text
@@ -18686,12 +18710,13 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
 #294 <minute> @artist run.updated claimed_at: 0 -> 1700000000000; machine_name: none -> Computer 7d1e; place: none -> mode main; program: none -> claude; runner: none -> <id #214>; state: requested -> claimed
 #295 <minute> @artist run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running
 #296 <minute> @artist task.created SVA-8 "Second boss: the arena" [Todo] @bea
-#298 <minute> @artist decision.opened SVA-7 "One boss or two?" [1) One  2) Two] asked @bea  (id=<decision chat>)
-#300 <minute> @artist chat.updated SVA-7 waiting_on: none -> @bea; waiting_on_note: none -> answer: One boss or two?
-#301 <minute> @artist run.updated ended_at: 0 -> 1700000000000; state: running -> done; summary: none -> Split in two: the arena is handed to Bea; one question is yours.
-#302 <minute> @artist comment SVA-7: Split in two: the arena is handed to Bea; one question is yours.  (id=<id #212>)
-#305 <minute> @aram label.created "last"
-seq: 305
+#297 <minute> @artist handoff.created SVA-8
+#299 <minute> @artist decision.opened SVA-7 "One boss or two?" [1) One  2) Two] asked @bea  (id=<decision chat>)
+#301 <minute> @artist chat.updated SVA-7 waiting_on: none -> @bea; waiting_on_note: none -> answer: One boss or two?
+#302 <minute> @artist run.updated ended_at: 0 -> 1700000000000; state: running -> done; summary: none -> Split in two: the arena is handed to Bea; one question is yours.
+#303 <minute> @artist comment SVA-7: Split in two: the arena is handed to Bea; one question is yours.  (id=<id #212>)
+#306 <minute> @aram label.created "last"
+seq: 306
 
 === GET /api/v1/w/games/events?after=0&limit=2000&compact=1
 200
@@ -18963,14 +18988,15 @@ seq: 305
   "#294 <minute> @artist run.updated claimed_at: 0 -> 1700000000000; machine_name: none -> Computer 7d1e; place: none -> mode main; program: none -> claude; runner: none -> <id #214>; state: requested -> claimed",
   "#295 <minute> @artist run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running",
   "#296 <minute> @artist task.created SVA-8 \"Second boss: the arena\" [Todo] @bea",
-  "#298 <minute> @artist decision.opened SVA-7 \"One boss or two?\" [1) One  2) Two] asked @bea  (id=<decision chat>)",
-  "#300 <minute> @artist chat.updated SVA-7 waiting_on: none -> @bea; waiting_on_note: none -> answer: One boss or two?",
-  "#301 <minute> @artist run.updated ended_at: 0 -> 1700000000000; state: running -> done; summary: none -> Split in two: the arena is handed to Bea; one question is yours.",
-  "#302 <minute> @artist comment SVA-7: Split in two: the arena is handed to Bea; one question is yours.  (id=<id #212>)",
-  "#305 <minute> @aram label.created \"last\""
+  "#297 <minute> @artist handoff.created SVA-8",
+  "#299 <minute> @artist decision.opened SVA-7 \"One boss or two?\" [1) One  2) Two] asked @bea  (id=<decision chat>)",
+  "#301 <minute> @artist chat.updated SVA-7 waiting_on: none -> @bea; waiting_on_note: none -> answer: One boss or two?",
+  "#302 <minute> @artist run.updated ended_at: 0 -> 1700000000000; state: running -> done; summary: none -> Split in two: the arena is handed to Bea; one question is yours.",
+  "#303 <minute> @artist comment SVA-7: Split in two: the arena is handed to Bea; one question is yours.  (id=<id #212>)",
+  "#306 <minute> @aram label.created \"last\""
  ],
  "more": false,
- "seq": 305
+ "seq": 306
 }
 
 === GET /api/v1/w/games/events?after=0&limit=5
@@ -19688,7 +19714,7 @@ seq: 305
   }
  ],
  "more": false,
- "seq": 305
+ "seq": 306
 }
 
 === GET /api/v1/w/games/events?after=0&inbox=1&format=text
@@ -19711,7 +19737,7 @@ seq: 305
 #277 <minute> @aram watcher.created
 #282 <minute> @artist inbox waiting_on: SVA-6 Review me — in your view "Art bugs"
 #288 <minute> @artist inbox comment: SVA-1 Boss design — Phase three is drawn.  (comment <comment SVA-1 for the webhook>, thread <comment SVA-1 for the webhook>)
-seq: 305
+seq: 306
 
 === GET /api/v1/w/games/events?after=0&types=comment.created,decision.opened&compact=1
 200
@@ -19735,11 +19761,11 @@ seq: 305
   "#256 <minute> @artist comment SVA-1: Two phases drawn.  (id=<id #164>)",
   "#287 <minute> @artist comment SVA-1: Phase three is drawn.  (id=<comment SVA-1 for the webhook>)",
   "#291 <minute> @bea comment SVA-7: Plan the second boss; split it up.  (id=<id #211>)",
-  "#298 <minute> @artist decision.opened SVA-7 \"One boss or two?\" [1) One  2) Two] asked @bea  (id=<decision chat>)",
-  "#302 <minute> @artist comment SVA-7: Split in two: the arena is handed to Bea; one question is yours.  (id=<id #212>)"
+  "#299 <minute> @artist decision.opened SVA-7 \"One boss or two?\" [1) One  2) Two] asked @bea  (id=<decision chat>)",
+  "#303 <minute> @artist comment SVA-7: Split in two: the arena is handed to Bea; one question is yours.  (id=<id #212>)"
  ],
  "more": false,
- "seq": 305
+ "seq": 306
 }
 
 === GET /api/v1/w/games/events?after=0&task=SVA-1&compact=1
@@ -19789,7 +19815,7 @@ seq: 305
   "#288 <minute> @artist inbox comment: SVA-1 Boss design — Phase three is drawn.  (comment <comment SVA-1 for the webhook>, thread <comment SVA-1 for the webhook>)"
  ],
  "more": false,
- "seq": 305
+ "seq": 306
 }
 
 === GET /api/v1/w/games/events?after=0&task=OPS-1&compact=1
@@ -19823,7 +19849,7 @@ seq: 305
   "#284 <minute> @ops task.updated OPS-1 priority: urgent -> high"
  ],
  "more": false,
- "seq": 305
+ "seq": 306
 }
 
 === GET /api/v1/w/games/events?after=0&doc=<doc Handbook>
@@ -20025,7 +20051,7 @@ seq: 305
   }
  ],
  "more": false,
- "seq": 305
+ "seq": 306
 }
 
 === GET /api/v1/w/games/events?after=0&doc=<doc OPS runbook>
@@ -20141,7 +20167,7 @@ seq: 305
   }
  ],
  "more": false,
- "seq": 305
+ "seq": 306
 }
 
 === GET /api/v1/w/games/events?after=0&doc=<doc Salary notes>
@@ -20231,7 +20257,7 @@ seq: 305
   }
  ],
  "more": false,
- "seq": 305
+ "seq": 306
 }
 
 === GET /api/v1/w/games/events?after=0&mine=1&compact=1
@@ -20332,7 +20358,7 @@ seq: 305
   "#288 <minute> @artist inbox comment: SVA-1 Boss design — Phase three is drawn.  (comment <comment SVA-1 for the webhook>, thread <comment SVA-1 for the webhook>)"
  ],
  "more": false,
- "seq": 305
+ "seq": 306
 }
 
 === GET /api/v1/w/games/events?after=0&project=SVA&limit=2000&compact=1
@@ -20397,7 +20423,7 @@ seq: 305
   "#296 <minute> @artist task.created SVA-8 \"Second boss: the arena\" [Todo] @bea"
  ],
  "more": false,
- "seq": 305
+ "seq": 306
 }
 
 === GET /api/v1/w/games/events?after=0&project=OPS&limit=2000&compact=1
@@ -20441,7 +20467,7 @@ seq: 305
   "#284 <minute> @ops task.updated OPS-1 priority: urgent -> high"
  ],
  "more": false,
- "seq": 305
+ "seq": 306
 }
 
 === GET /api/v1/w/games/events?after=0&label=art&compact=1
@@ -20500,7 +20526,7 @@ seq: 305
   "#288 <minute> @artist inbox comment: SVA-1 Boss design — Phase three is drawn.  (comment <comment SVA-1 for the webhook>, thread <comment SVA-1 for the webhook>)"
  ],
  "more": false,
- "seq": 305
+ "seq": 306
 }
 
 === GET /api/v1/w/games/events?after=0&assignee=me&compact=1
@@ -20534,7 +20560,7 @@ seq: 305
   "#284 <minute> @ops task.updated OPS-1 priority: urgent -> high"
  ],
  "more": false,
- "seq": 305
+ "seq": 306
 }
 
 === GET /api/v1/w/games/events?after=0&view=ops-infra&compact=1
@@ -20568,7 +20594,7 @@ seq: 305
   "#284 <minute> @ops task.updated OPS-1 priority: urgent -> high"
  ],
  "more": false,
- "seq": 305
+ "seq": 306
 }
 
 === GET /api/v1/w/games/events?after=0&view=stale&compact=1
@@ -20618,7 +20644,7 @@ seq: 305
   "#296 <minute> @artist task.created SVA-8 \"Second boss: the arena\" [Todo] @bea"
  ],
  "more": false,
- "seq": 305
+ "seq": 306
 }
 
 === GET /api/v1/w/games/events?cursor=main&compact=1
@@ -20836,7 +20862,7 @@ seq: 305
  "error": {
   "code": "invalid",
   "field": "after",
-  "message": "after=99999 is past the end of the feed, which stands at 305; read from there, or from 0 for everything"
+  "message": "after=99999 is past the end of the feed, which stands at 306; read from there, or from 0 for everything"
  }
 }
 
@@ -20935,7 +20961,7 @@ seq: 305
  ],
  "chats": [
   {
-   "activity_seq": 302,
+   "activity_seq": 303,
    "asked_by": "<@bea>",
    "assignee_id": "<@artist>",
    "created_at": 1700000000000,
@@ -20951,7 +20977,7 @@ seq: 305
    "status_id": "<id #233>",
    "title": "Plan the second boss; split it up.",
    "updated_at": 1700000000000,
-   "updated_seq": 300,
+   "updated_seq": 301,
    "waiting_on_id": "<@bea>",
    "waiting_on_note": "answer: One boss or two?"
   }
@@ -21191,7 +21217,7 @@ seq: 305
    "state": "open",
    "task_id": "<chat>",
    "updated_at": 1700000000000,
-   "updated_seq": 298
+   "updated_seq": 299
   }
  ],
  "docs": [
@@ -21639,7 +21665,17 @@ seq: 305
    "updated_seq": 56
   }
  ],
- "handoffs": [],
+ "handoffs": [
+  {
+   "chat_id": "<chat>",
+   "created_at": 1700000000000,
+   "how": "created",
+   "id": "<id #446>",
+   "run_id": "<run chat>",
+   "task_id": "<task handed off>",
+   "updated_seq": 297
+  }
+ ],
  "labels": [
   {
    "color": "#9a6bff",
@@ -21668,7 +21704,7 @@ seq: 305
   {
    "id": "<label last>",
    "name": "last",
-   "updated_seq": 305
+   "updated_seq": 306
   }
  ],
  "me": {
@@ -22095,7 +22131,7 @@ seq: 305
    "state": "done",
    "summary": "Split in two: the arena is handed to Bea; one question is yours.",
    "task_id": "<chat>",
-   "updated_seq": 301
+   "updated_seq": 302
   },
   {
    "accepted_at": 1700000000000,
@@ -22188,7 +22224,7 @@ seq: 305
    }
   }
  ],
- "seq": 305,
+ "seq": 306,
  "server_time": 1700000000000,
  "statuses": [
   {
@@ -23067,7 +23103,7 @@ seq: 305
   "created_at": 1700000000000,
   "id": "<id #157>",
   "name": "Games",
-  "seq": 305,
+  "seq": 306,
   "slug": "games"
  },
  "worktrees": [
@@ -23163,7 +23199,7 @@ seq: 305
  ],
  "chats": [
   {
-   "activity_seq": 302,
+   "activity_seq": 303,
    "asked_by": "<@bea>",
    "assignee_id": "<@artist>",
    "created_at": 1700000000000,
@@ -23179,7 +23215,7 @@ seq: 305
    "status_id": "<id #233>",
    "title": "Plan the second boss; split it up.",
    "updated_at": 1700000000000,
-   "updated_seq": 300,
+   "updated_seq": 301,
    "waiting_on_id": "<@bea>",
    "waiting_on_note": "answer: One boss or two?"
   }
@@ -23419,7 +23455,7 @@ seq: 305
    "state": "open",
    "task_id": "<chat>",
    "updated_at": 1700000000000,
-   "updated_seq": 298
+   "updated_seq": 299
   }
  ],
  "docs": [
@@ -23867,7 +23903,17 @@ seq: 305
    "updated_seq": 56
   }
  ],
- "handoffs": [],
+ "handoffs": [
+  {
+   "chat_id": "<chat>",
+   "created_at": 1700000000000,
+   "how": "created",
+   "id": "<id #446>",
+   "run_id": "<run chat>",
+   "task_id": "<task handed off>",
+   "updated_seq": 297
+  }
+ ],
  "labels": [
   {
    "color": "#9a6bff",
@@ -23896,7 +23942,7 @@ seq: 305
   {
    "id": "<label last>",
    "name": "last",
-   "updated_seq": 305
+   "updated_seq": 306
   }
  ],
  "me": {
@@ -24325,7 +24371,7 @@ seq: 305
    "state": "done",
    "summary": "Split in two: the arena is handed to Bea; one question is yours.",
    "task_id": "<chat>",
-   "updated_seq": 301
+   "updated_seq": 302
   },
   {
    "accepted_at": 1700000000000,
@@ -24418,7 +24464,7 @@ seq: 305
    }
   }
  ],
- "seq": 305,
+ "seq": 306,
  "server_time": 1700000000000,
  "statuses": [
   {
@@ -25225,7 +25271,7 @@ seq: 305
   "created_at": 1700000000000,
   "id": "<id #157>",
   "name": "Games",
-  "seq": 305,
+  "seq": 306,
   "slug": "games"
  },
  "worktrees": [
@@ -25286,7 +25332,7 @@ seq: 305
    "type": "duplicates"
   }
  ],
- "seq": 305,
+ "seq": 306,
  "tasks": [
   {
    "activity_seq": 116,
@@ -25559,7 +25605,11 @@ seq: 305
    "name": "Hardening"
   }
  ],
- "handoffs": [],
+ "handoffs": [
+  {
+   "id": "<id #446>"
+  }
+ ],
  "labels": [
   {
    "id": "<id #227>",
@@ -25728,7 +25778,7 @@ seq: 305
    "id": "<run done>"
   }
  ],
- "seq": 305,
+ "seq": 306,
  "server_time": 1700000000000,
  "statuses": [
   {
@@ -25994,7 +26044,7 @@ seq: 305
   "created_at": 1700000000000,
   "id": "<id #157>",
   "name": "Games",
-  "seq": 305,
+  "seq": 306,
   "slug": "games"
  },
  "worktrees": [
@@ -26058,7 +26108,7 @@ seq: 305
  ],
  "chats": [
   {
-   "activity_seq": 302,
+   "activity_seq": 303,
    "asked_by": "<@bea>",
    "assignee_id": "<@artist>",
    "created_at": 1700000000000,
@@ -26074,7 +26124,7 @@ seq: 305
    "status_id": "<id #233>",
    "title": "Plan the second boss; split it up.",
    "updated_at": 1700000000000,
-   "updated_seq": 300,
+   "updated_seq": 301,
    "waiting_on_id": "<@bea>",
    "waiting_on_note": "answer: One boss or two?"
   }
@@ -26138,7 +26188,7 @@ seq: 305
    "state": "open",
    "task_id": "<chat>",
    "updated_at": 1700000000000,
-   "updated_seq": 298
+   "updated_seq": 299
   }
  ],
  "docs": [
@@ -26371,12 +26421,22 @@ seq: 305
  ],
  "emoji": [],
  "epics": [],
- "handoffs": [],
+ "handoffs": [
+  {
+   "chat_id": "<chat>",
+   "created_at": 1700000000000,
+   "how": "created",
+   "id": "<id #446>",
+   "run_id": "<run chat>",
+   "task_id": "<task handed off>",
+   "updated_seq": 297
+  }
+ ],
  "labels": [
   {
    "id": "<label last>",
    "name": "last",
-   "updated_seq": 305
+   "updated_seq": 306
   }
  ],
  "me": {
@@ -26515,7 +26575,7 @@ seq: 305
    "state": "done",
    "summary": "Split in two: the arena is handed to Bea; one question is yours.",
    "task_id": "<chat>",
-   "updated_seq": 301
+   "updated_seq": 302
   },
   {
    "accepted_at": 1700000000000,
@@ -26590,7 +26650,7 @@ seq: 305
    }
   }
  ],
- "seq": 305,
+ "seq": 306,
  "server_time": 1700000000000,
  "statuses": [],
  "tasks": [
@@ -27056,7 +27116,7 @@ seq: 305
   "created_at": 1700000000000,
   "id": "<id #157>",
   "name": "Games",
-  "seq": 305,
+  "seq": 306,
   "slug": "games"
  },
  "worktrees": [
@@ -27772,7 +27832,7 @@ Canceled  canceled  id=<id #248>
   {
    "id": "<label last>",
    "name": "last",
-   "updated_seq": 305
+   "updated_seq": 306
   }
  ]
 }
@@ -28272,7 +28332,7 @@ waiting  task=<task OPS-2>  resource=<resource gpu>  user=<@ops>  id=<claim gpu 
    "state": "done",
    "summary": "Split in two: the arena is handed to Bea; one question is yours.",
    "task_id": "<chat>",
-   "updated_seq": 301
+   "updated_seq": 302
   },
   {
    "accepted_at": 1700000000000,
@@ -28404,7 +28464,7 @@ done  task=<task SVA-1>  id=<run done>
    "state": "done",
    "summary": "Split in two: the arena is handed to Bea; one question is yours.",
    "task_id": "<chat>",
-   "updated_seq": 301
+   "updated_seq": 302
   },
   {
    "accepted_at": 1700000000000,
@@ -29112,7 +29172,7 @@ ops events  http://receiver.test/ops  id=<webhook OPS>
    "created_at": 1700000000000,
    "done_at": 1700000000000,
    "event_type": "comment.created",
-   "id": "<id #450>",
+   "id": "<id #451>",
    "next_at": 1700000000000,
    "seq": 287,
    "state": "ok",
@@ -29124,7 +29184,7 @@ ops events  http://receiver.test/ops  id=<webhook OPS>
 
 === GET /api/v1/w/games/list/deliveries?format=text
 200
-ok  id=<id #450>
+ok  id=<id #451>
 
 === GET /api/v1/w/games/list/deliveries?trash=1
 200
@@ -29135,7 +29195,7 @@ ok  id=<id #450>
    "created_at": 1700000000000,
    "done_at": 1700000000000,
    "event_type": "comment.created",
-   "id": "<id #450>",
+   "id": "<id #451>",
    "next_at": 1700000000000,
    "seq": 287,
    "state": "ok",
@@ -30487,7 +30547,7 @@ nothing
   {
    "id": "<label last>",
    "name": "last",
-   "updated_seq": 305
+   "updated_seq": 306
   }
  ]
 }
@@ -30523,7 +30583,7 @@ nothing
   {
    "id": "<label last>",
    "name": "last",
-   "updated_seq": 305
+   "updated_seq": 306
   }
  ]
 }
@@ -30650,7 +30710,7 @@ nothing
   {
    "id": "<label last>",
    "name": "last",
-   "updated_seq": 305
+   "updated_seq": 306
   }
  ]
 }
@@ -30698,7 +30758,7 @@ last  id=<label last>
    "created_at": 1700000000000,
    "done_at": 1700000000000,
    "event_type": "comment.created",
-   "id": "<id #450>",
+   "id": "<id #451>",
    "next_at": 1700000000000,
    "seq": 287,
    "state": "ok",
@@ -32595,7 +32655,7 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Decision log>",
-   "id": "<id #451>",
+   "id": "<id #452>",
    "props": {
     "level": 2
    },
@@ -32632,7 +32692,7 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Decision log>",
-   "id": "<id #452>",
+   "id": "<id #453>",
    "rank": "00000001kw",
    "type": "bulletListItem",
    "updated_by": "<@aram>",
@@ -32648,8 +32708,8 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Decision log>",
-   "id": "<id #453>",
-   "parent_id": "<id #452>",
+   "id": "<id #454>",
+   "parent_id": "<id #453>",
    "rank": "00000000sg",
    "type": "bulletListItem",
    "updated_by": "<@aram>",
@@ -32665,8 +32725,8 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Decision log>",
-   "id": "<id #454>",
-   "parent_id": "<id #452>",
+   "id": "<id #455>",
+   "parent_id": "<id #453>",
    "rank": "00000001kw",
    "type": "bulletListItem",
    "updated_by": "<@aram>",
@@ -32700,7 +32760,7 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Decision log>",
-   "id": "<id #455>",
+   "id": "<id #456>",
    "rank": "00000002dc",
    "type": "bulletListItem",
    "updated_by": "<@aram>",
@@ -32716,8 +32776,8 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Decision log>",
-   "id": "<id #456>",
-   "parent_id": "<id #455>",
+   "id": "<id #457>",
+   "parent_id": "<id #456>",
    "rank": "00000000sg",
    "type": "bulletListItem",
    "updated_by": "<@aram>",
@@ -32733,8 +32793,8 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Decision log>",
-   "id": "<id #457>",
-   "parent_id": "<id #455>",
+   "id": "<id #458>",
+   "parent_id": "<id #456>",
    "rank": "00000001kw",
    "type": "bulletListItem",
    "updated_by": "<@aram>",
@@ -32814,7 +32874,7 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Open questions>",
-   "id": "<id #458>",
+   "id": "<id #459>",
    "rank": "00000000sg",
    "type": "bulletListItem",
    "updated_by": "<@aram>",
@@ -32830,8 +32890,8 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Open questions>",
-   "id": "<id #459>",
-   "parent_id": "<id #458>",
+   "id": "<id #460>",
+   "parent_id": "<id #459>",
    "rank": "00000000sg",
    "type": "bulletListItem",
    "updated_by": "<@aram>",
@@ -32847,8 +32907,8 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Open questions>",
-   "id": "<id #460>",
-   "parent_id": "<id #458>",
+   "id": "<id #461>",
+   "parent_id": "<id #459>",
    "rank": "00000001kw",
    "type": "bulletListItem",
    "updated_by": "<@aram>",
@@ -32912,7 +32972,7 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Changelog>",
-   "id": "<id #461>",
+   "id": "<id #462>",
    "props": {
     "level": 2
    },
@@ -32931,7 +32991,7 @@ Wind up, then strike.
    "created_by": "<@aram>",
    "created_seq": 0,
    "doc_id": "<doc Changelog>",
-   "id": "<id #462>",
+   "id": "<id #463>",
    "rank": "00000001kw",
    "type": "bulletListItem",
    "updated_by": "<@aram>",
@@ -36395,7 +36455,7 @@ the week's plan
   {
    "created_at": 1700000000000,
    "created_by": "<@aram>",
-   "id": "<id #463>",
+   "id": "<id #464>",
    "kind": "token",
    "name": "sva only",
    "prefix": "qd_<prefix>",
@@ -36406,7 +36466,7 @@ the week's plan
   {
    "created_at": 1700000000000,
    "created_by": "<@aram>",
-   "id": "<id #464>",
+   "id": "<id #465>",
    "kind": "token",
    "last_used_at": 1700000000000,
    "name": "ops",
@@ -36417,7 +36477,7 @@ the week's plan
   {
    "created_at": 1700000000000,
    "created_by": "<@aram>",
-   "id": "<id #465>",
+   "id": "<id #466>",
    "kind": "token",
    "last_used_at": 1700000000000,
    "name": "artist",
@@ -36435,7 +36495,7 @@ the week's plan
   {
    "created_at": 1700000000000,
    "details": true,
-   "id": "<id #466>",
+   "id": "<id #467>",
    "name": "Studio",
    "online": false,
    "owner_id": "<@aram>",
@@ -36445,7 +36505,7 @@ the week's plan
   {
    "created_at": 1700000000000,
    "details": true,
-   "id": "<id #467>",
+   "id": "<id #468>",
    "name": "Desk",
    "online": false,
    "owner_id": "<@bea>",
@@ -36491,7 +36551,7 @@ the week's plan
          "agent_id": "<@artist>",
          "generation": 0,
          "program": "claude",
-         "session": "<id #468>"
+         "session": "<id #469>"
         }
        ],
        "task_id": "<task SVA-1>",
@@ -36529,7 +36589,7 @@ the week's plan
          "agent_id": "<@ops>",
          "generation": 0,
          "program": "claude",
-         "session": "<id #469>"
+         "session": "<id #470>"
         }
        ],
        "task_id": "<task OPS-1>",
@@ -36687,25 +36747,10 @@ DEPLOY_KEY  for the staging box
    "data": {
     "name": "a run's token"
    },
-   "id": "<id #470>",
+   "id": "<id #471>",
    "ip": "<loopback>",
-   "target_id": "<id #471>",
+   "target_id": "<id #472>",
    "target_type": "token",
-   "user_agent": "Go-http-client/1.1",
-   "workspace_id": "<id #157>"
-  },
-  {
-   "action": "runner.folder.set",
-   "actor_id": "<@bea>",
-   "actor_name": "Bea",
-   "at": 1700000000000,
-   "data": {
-    "project_id": "<project SVA>"
-   },
-   "id": "<id #472>",
-   "ip": "<loopback>",
-   "target_id": "<id #214>",
-   "target_type": "runner",
    "user_agent": "Go-http-client/1.1",
    "workspace_id": "<id #157>"
   },
@@ -36725,6 +36770,21 @@ DEPLOY_KEY  for the staging box
    "workspace_id": "<id #157>"
   },
   {
+   "action": "runner.folder.set",
+   "actor_id": "<@bea>",
+   "actor_name": "Bea",
+   "at": 1700000000000,
+   "data": {
+    "project_id": "<project SVA>"
+   },
+   "id": "<id #474>",
+   "ip": "<loopback>",
+   "target_id": "<id #214>",
+   "target_type": "runner",
+   "user_agent": "Go-http-client/1.1",
+   "workspace_id": "<id #157>"
+  },
+  {
    "action": "runner.registered",
    "actor_id": "<@bea>",
    "actor_name": "Bea",
@@ -36732,7 +36792,7 @@ DEPLOY_KEY  for the staging box
    "data": {
     "machine_id": "7d1e5c9a2b4f6083"
    },
-   "id": "<id #474>",
+   "id": "<id #475>",
    "ip": "<loopback>",
    "target_id": "<id #214>",
    "target_type": "runner",
@@ -36747,15 +36807,15 @@ DEPLOY_KEY  for the staging box
    "data": {
     "name": "Computer 7d1e"
    },
-   "id": "<id #475>",
+   "id": "<id #476>",
    "ip": "<loopback>",
-   "target_id": "<id #476>",
+   "target_id": "<id #477>",
    "target_type": "token",
    "user_agent": "Go-http-client/1.1",
    "workspace_id": "<id #157>"
   }
  ],
- "next": "<id #475>"
+ "next": "<id #476>"
 }
 
 === GET /api/v1/w/games/audit?action=workspace.exported
@@ -37679,20 +37739,23 @@ data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #444>","data":
 id: 296
 data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #445>","data":{"row":{"activity_seq":296,"assignee_id":"<@bea>","created_at":1700000000000,"created_by":"<@artist>","created_seq":296,"id":"<task handed off>","key":"SVA-8","number":8,"priority":0,"project_id":"<project SVA>","rank":"00000006bk","status_id":"<id #172>","title":"Second boss: the arena","updated_at":1700000000000,"updated_seq":296}},"entity_id":"<task handed off>","entity_type":"task","project_id":"<project SVA>","scope_id":"<task handed off>","scope_type":"task","seq":296,"type":"task.created"}
 
-id: 298
-data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #446>","data":{"key":"SVA-7","row":{"asked_id":"<@bea>","created_at":1700000000000,"created_by":"<@artist>","id":"<decision chat>","kind":"choice","options":[{"decision_id":"<decision chat>","id":"<id #209>","label":"One","rank":"00000000sg"},{"decision_id":"<decision chat>","id":"<id #210>","label":"Two","rank":"00000001kw"}],"question":"One boss or two?","rank":"00000000sg","state":"open","task_id":"<chat>","updated_at":1700000000000,"updated_seq":298}},"entity_id":"<decision chat>","entity_type":"decision","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"task","seq":298,"type":"decision.opened"}
+id: 297
+data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #445>","data":{"key":"SVA-8","row":{"chat_id":"<chat>","created_at":1700000000000,"how":"created","id":"<id #446>","run_id":"<run chat>","task_id":"<task handed off>","updated_seq":297}},"entity_id":"<id #446>","entity_type":"handoff","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"task","seq":297,"type":"handoff.created"}
 
-id: 300
-data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #446>","data":{"changes":{"waiting_on_id":{"from":null,"to":"<@bea>"},"waiting_on_note":{"from":null,"to":"answer: One boss or two?"}},"id":"<chat>","key":"SVA-7"},"entity_id":"<chat>","entity_type":"chat","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"task","seq":300,"type":"chat.updated"}
+id: 299
+data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #447>","data":{"key":"SVA-7","row":{"asked_id":"<@bea>","created_at":1700000000000,"created_by":"<@artist>","id":"<decision chat>","kind":"choice","options":[{"decision_id":"<decision chat>","id":"<id #209>","label":"One","rank":"00000000sg"},{"decision_id":"<decision chat>","id":"<id #210>","label":"Two","rank":"00000001kw"}],"question":"One boss or two?","rank":"00000000sg","state":"open","task_id":"<chat>","updated_at":1700000000000,"updated_seq":299}},"entity_id":"<decision chat>","entity_type":"decision","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"task","seq":299,"type":"decision.opened"}
 
 id: 301
-data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #447>","data":{"changes":{"ended_at":{"from":0,"to":1700000000000},"state":{"from":"running","to":"done"},"summary":{"from":null,"to":"Split in two: the arena is handed to Bea; one question is yours."}},"id":"<run chat>"},"entity_id":"<run chat>","entity_type":"run","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"task","seq":301,"type":"run.updated"}
+data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #447>","data":{"changes":{"waiting_on_id":{"from":null,"to":"<@bea>"},"waiting_on_note":{"from":null,"to":"answer: One boss or two?"}},"id":"<chat>","key":"SVA-7"},"entity_id":"<chat>","entity_type":"chat","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"task","seq":301,"type":"chat.updated"}
 
 id: 302
-data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #448>","data":{"key":"SVA-7","row":{"author_id":"<@artist>","body":"Split in two: the arena is handed to Bea; one question is yours.","created_at":1700000000000,"created_seq":302,"id":"<id #212>","kind":"comment","run_id":"<run chat>","subject_id":"<chat>","subject_type":"task","task_id":"<chat>","updated_seq":302}},"entity_id":"<id #212>","entity_type":"comment","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"task","seq":302,"type":"comment.created"}
+data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #448>","data":{"changes":{"ended_at":{"from":0,"to":1700000000000},"state":{"from":"running","to":"done"},"summary":{"from":null,"to":"Split in two: the arena is handed to Bea; one question is yours."}},"id":"<run chat>"},"entity_id":"<run chat>","entity_type":"run","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"task","seq":302,"type":"run.updated"}
 
-id: 305
-data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #449>","data":{"row":{"id":"<label last>","name":"last","updated_seq":305}},"entity_id":"<label last>","entity_type":"label","scope_id":"<id #157>","scope_type":"workspace","seq":305,"type":"label.created"}
+id: 303
+data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #449>","data":{"key":"SVA-7","row":{"author_id":"<@artist>","body":"Split in two: the arena is handed to Bea; one question is yours.","created_at":1700000000000,"created_seq":303,"id":"<id #212>","kind":"comment","run_id":"<run chat>","subject_id":"<chat>","subject_type":"task","task_id":"<chat>","updated_seq":303}},"entity_id":"<id #212>","entity_type":"comment","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"task","seq":303,"type":"comment.created"}
+
+id: 306
+data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #450>","data":{"row":{"id":"<label last>","name":"last","updated_seq":306}},"entity_id":"<label last>","entity_type":"label","scope_id":"<id #157>","scope_type":"workspace","seq":306,"type":"label.created"}
 
 
 
@@ -38215,7 +38278,7 @@ Nothing here needs this product to be read.
  {
   "id": "<label last>",
   "name": "last",
-  "updated_seq": 305
+  "updated_seq": 306
  },
  {
   "color": "#9a6bff",
@@ -38424,7 +38487,7 @@ Nothing here needs this product to be read.
   "state": "open",
   "task_id": "<chat>",
   "updated_at": 1700000000000,
-  "updated_seq": 298
+  "updated_seq": 299
  }
 ]
 
@@ -38663,14 +38726,14 @@ Nothing here needs this product to be read.
   "author_id": "<@artist>",
   "body": "Split in two: the arena is handed to Bea; one question is yours.",
   "created_at": 1700000000000,
-  "created_seq": 302,
+  "created_seq": 303,
   "id": "<id #212>",
   "kind": "comment",
   "run_id": "<run chat>",
   "subject_id": "<chat>",
   "subject_type": "task",
   "task_id": "<chat>",
-  "updated_seq": 302
+  "updated_seq": 303
  }
 ]
 
@@ -39499,7 +39562,7 @@ Nothing here needs this product to be read.
   "created_by": "<@bea>",
   "created_seq": 185,
   "doc_id": "<doc Bea's own>",
-  "id": "<id #477>",
+  "id": "<id #478>",
   "rank": "00000000sg",
   "type": "paragraph",
   "updated_by": "<@bea>",
@@ -39967,7 +40030,17 @@ Nothing here needs this product to be read.
 
 === GET /api/v1/w/games/export: data/handoffs.json
 200
-[]
+[
+ {
+  "chat_id": "<chat>",
+  "created_at": 1700000000000,
+  "how": "created",
+  "id": "<id #446>",
+  "run_id": "<run chat>",
+  "task_id": "<task handed off>",
+  "updated_seq": 297
+ }
+]
 
 === GET /api/v1/w/games/export: data/tasks.json
 200
@@ -40226,7 +40299,7 @@ Nothing here needs this product to be read.
 200
 [
  {
-  "activity_seq": 302,
+  "activity_seq": 303,
   "asked_by": "<@bea>",
   "assignee_id": "<@artist>",
   "created_at": 1700000000000,
@@ -40242,7 +40315,7 @@ Nothing here needs this product to be read.
   "status_id": "<id #233>",
   "title": "Plan the second boss; split it up.",
   "updated_at": 1700000000000,
-  "updated_seq": 300,
+  "updated_seq": 301,
   "waiting_on_id": "<@bea>",
   "waiting_on_note": "answer: One boss or two?"
  }
@@ -42200,7 +42273,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<task SVA-1>",
     "entity_type": "task",
-    "id": "<id #478>",
+    "id": "<id #479>",
     "seq": 82,
     "task_id": "<task SVA-1>",
     "title": "SVA-1 Boss design",
@@ -42208,7 +42281,7 @@ Nothing here needs this product to be read.
     "user_id": "<@artist>"
    }
   },
-  "entity_id": "<id #478>",
+  "entity_id": "<id #479>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-1>",
@@ -42334,7 +42407,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<task SVA-2>",
     "entity_type": "task",
-    "id": "<id #479>",
+    "id": "<id #480>",
     "seq": 86,
     "task_id": "<task SVA-2>",
     "title": "SVA-2 Explosion effect",
@@ -42342,7 +42415,7 @@ Nothing here needs this product to be read.
     "user_id": "<@bea>"
    }
   },
-  "entity_id": "<id #479>",
+  "entity_id": "<id #480>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-2>",
@@ -42397,7 +42470,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<task OPS-2>",
     "entity_type": "task",
-    "id": "<id #480>",
+    "id": "<id #481>",
     "seq": 88,
     "task_id": "<task OPS-2>",
     "title": "OPS-2 Back up nightly",
@@ -42405,7 +42478,7 @@ Nothing here needs this product to be read.
     "user_id": "<@cy>"
    }
   },
-  "entity_id": "<id #480>",
+  "entity_id": "<id #481>",
   "entity_type": "notification",
   "project_id": "<project OPS>",
   "scope_id": "<task OPS-2>",
@@ -42426,7 +42499,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<task OPS-2>",
     "entity_type": "task",
-    "id": "<id #481>",
+    "id": "<id #482>",
     "seq": 89,
     "task_id": "<task OPS-2>",
     "title": "OPS-2 Back up nightly",
@@ -42434,7 +42507,7 @@ Nothing here needs this product to be read.
     "user_id": "<@ops>"
    }
   },
-  "entity_id": "<id #481>",
+  "entity_id": "<id #482>",
   "entity_type": "notification",
   "project_id": "<project OPS>",
   "scope_id": "<task OPS-2>",
@@ -42669,7 +42742,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<task OPS-5>",
     "entity_type": "task",
-    "id": "<id #482>",
+    "id": "<id #483>",
     "seq": 97,
     "task_id": "<task OPS-5>",
     "title": "OPS-5 Patch the kernel",
@@ -42677,7 +42750,7 @@ Nothing here needs this product to be read.
     "user_id": "<@cy>"
    }
   },
-  "entity_id": "<id #482>",
+  "entity_id": "<id #483>",
   "entity_type": "notification",
   "project_id": "<project OPS>",
   "scope_id": "<task OPS-5>",
@@ -42730,7 +42803,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<task SVA-6>",
     "entity_type": "task",
-    "id": "<id #483>",
+    "id": "<id #484>",
     "seq": 99,
     "snippet": "needs a look",
     "task_id": "<task SVA-6>",
@@ -42739,7 +42812,7 @@ Nothing here needs this product to be read.
     "user_id": "<@bea>"
    }
   },
-  "entity_id": "<id #483>",
+  "entity_id": "<id #484>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-6>",
@@ -43550,7 +43623,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<decision SVA-1 explosion>",
     "entity_type": "decision",
-    "id": "<id #484>",
+    "id": "<id #485>",
     "seq": 131,
     "snippet": "Burst: reads better small",
     "task_id": "<task SVA-1>",
@@ -43559,7 +43632,7 @@ Nothing here needs this product to be read.
     "user_id": "<@artist>"
    }
   },
-  "entity_id": "<id #484>",
+  "entity_id": "<id #485>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-1>",
@@ -43744,7 +43817,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<decision SVA-2 color>",
     "entity_type": "decision",
-    "id": "<id #485>",
+    "id": "<id #486>",
     "seq": 137,
     "snippet": "Which color?",
     "task_id": "<task SVA-2>",
@@ -43753,7 +43826,7 @@ Nothing here needs this product to be read.
     "user_id": "<@bea>"
    }
   },
-  "entity_id": "<id #485>",
+  "entity_id": "<id #486>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-2>",
@@ -43966,7 +44039,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<decision OPS-1 vault>",
     "entity_type": "decision",
-    "id": "<id #486>",
+    "id": "<id #487>",
     "seq": 144,
     "snippet": "Ours",
     "task_id": "<task OPS-1>",
@@ -43975,7 +44048,7 @@ Nothing here needs this product to be read.
     "user_id": "<@ops>"
    }
   },
-  "entity_id": "<id #486>",
+  "entity_id": "<id #487>",
   "entity_type": "notification",
   "project_id": "<project OPS>",
   "scope_id": "<task OPS-1>",
@@ -44095,7 +44168,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<decision OPS-1 window>",
     "entity_type": "decision",
-    "id": "<id #487>",
+    "id": "<id #488>",
     "seq": 148,
     "snippet": "Which night?",
     "task_id": "<task OPS-1>",
@@ -44104,7 +44177,7 @@ Nothing here needs this product to be read.
     "user_id": "<@cy>"
    }
   },
-  "entity_id": "<id #487>",
+  "entity_id": "<id #488>",
   "entity_type": "notification",
   "project_id": "<project OPS>",
   "scope_id": "<task OPS-1>",
@@ -44303,7 +44376,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<comment SVA-1 owner>",
     "entity_type": "comment",
-    "id": "<id #488>",
+    "id": "<id #489>",
     "seq": 155,
     "snippet": "@bea no rings please.",
     "task_id": "<task SVA-1>",
@@ -44312,7 +44385,7 @@ Nothing here needs this product to be read.
     "user_id": "<@bea>"
    }
   },
-  "entity_id": "<id #488>",
+  "entity_id": "<id #489>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-1>",
@@ -44462,7 +44535,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<comment SVA-1 result>",
     "entity_type": "comment",
-    "id": "<id #489>",
+    "id": "<id #490>",
     "seq": 160,
     "snippet": "Drew the burst.",
     "task_id": "<task SVA-1>",
@@ -44471,7 +44544,7 @@ Nothing here needs this product to be read.
     "user_id": "<@bea>"
    }
   },
-  "entity_id": "<id #489>",
+  "entity_id": "<id #490>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-1>",
@@ -44492,11 +44565,11 @@ Nothing here needs this product to be read.
     }
    },
    "ids": [
-    "<id #478>",
-    "<id #484>"
+    "<id #479>",
+    "<id #485>"
    ]
   },
-  "entity_id": "<id #478>",
+  "entity_id": "<id #479>",
   "entity_type": "notification",
   "scope_id": "<id #157>",
   "scope_type": "workspace",
@@ -44542,7 +44615,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<comment OPS-1 owner>",
     "entity_type": "comment",
-    "id": "<id #490>",
+    "id": "<id #491>",
     "seq": 163,
     "snippet": "@cy check the vault first.",
     "task_id": "<task OPS-1>",
@@ -44551,7 +44624,7 @@ Nothing here needs this product to be read.
     "user_id": "<@cy>"
    }
   },
-  "entity_id": "<id #490>",
+  "entity_id": "<id #491>",
   "entity_type": "notification",
   "project_id": "<project OPS>",
   "scope_id": "<task OPS-1>",
@@ -44625,7 +44698,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<comment OPS-1 ops>",
     "entity_type": "comment",
-    "id": "<id #491>",
+    "id": "<id #492>",
     "seq": 166,
     "snippet": "Rotated the first ten.",
     "task_id": "<task OPS-1>",
@@ -44634,7 +44707,7 @@ Nothing here needs this product to be read.
     "user_id": "<@cy>"
    }
   },
-  "entity_id": "<id #491>",
+  "entity_id": "<id #492>",
   "entity_type": "notification",
   "project_id": "<project OPS>",
   "scope_id": "<task OPS-1>",
@@ -44655,10 +44728,10 @@ Nothing here needs this product to be read.
     }
    },
    "ids": [
-    "<id #486>"
+    "<id #487>"
    ]
   },
-  "entity_id": "<id #486>",
+  "entity_id": "<id #487>",
   "entity_type": "notification",
   "scope_id": "<id #157>",
   "scope_type": "workspace",
@@ -44705,7 +44778,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<comment removed>",
     "entity_type": "comment",
-    "id": "<id #492>",
+    "id": "<id #493>",
     "seq": 169,
     "snippet": "Said by mistake.",
     "task_id": "<task SVA-1>",
@@ -44714,7 +44787,7 @@ Nothing here needs this product to be read.
     "user_id": "<@artist>"
    }
   },
-  "entity_id": "<id #492>",
+  "entity_id": "<id #493>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-1>",
@@ -44733,7 +44806,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<comment removed>",
     "entity_type": "comment",
-    "id": "<id #493>",
+    "id": "<id #494>",
     "seq": 170,
     "snippet": "Said by mistake.",
     "task_id": "<task SVA-1>",
@@ -44742,7 +44815,7 @@ Nothing here needs this product to be read.
     "user_id": "<@bea>"
    }
   },
-  "entity_id": "<id #493>",
+  "entity_id": "<id #494>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-1>",
@@ -45299,7 +45372,7 @@ Nothing here needs this product to be read.
   "actor_id": "<@bea>",
   "at": 1700000000000,
   "audience_id": "<@bea>",
-  "change_id": "<id #494>",
+  "change_id": "<id #495>",
   "data": {
    "blocks": [
     {
@@ -45312,7 +45385,7 @@ Nothing here needs this product to be read.
      "created_by": "<@bea>",
      "created_seq": 185,
      "doc_id": "<doc Bea's own>",
-     "id": "<id #477>",
+     "id": "<id #478>",
      "rank": "00000000sg",
      "type": "paragraph",
      "updated_by": "<@bea>",
@@ -47030,7 +47103,7 @@ Nothing here needs this product to be read.
   "actor_id": "<@bea>",
   "at": 1700000000000,
   "audience_id": "<@bea>",
-  "change_id": "<id #495>",
+  "change_id": "<id #496>",
   "data": {
    "row": {
     "created_at": 1700000000000,
@@ -47631,7 +47704,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<id #164>",
     "entity_type": "comment",
-    "id": "<id #496>",
+    "id": "<id #497>",
     "seq": 258,
     "snippet": "Two phases drawn.",
     "task_id": "<task SVA-1>",
@@ -47640,7 +47713,7 @@ Nothing here needs this product to be read.
     "user_id": "<@bea>"
    }
   },
-  "entity_id": "<id #496>",
+  "entity_id": "<id #497>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-1>",
@@ -47661,10 +47734,10 @@ Nothing here needs this product to be read.
     }
    },
    "ids": [
-    "<id #492>"
+    "<id #493>"
    ]
   },
-  "entity_id": "<id #492>",
+  "entity_id": "<id #493>",
   "entity_type": "notification",
   "scope_id": "<id #157>",
   "scope_type": "workspace",
@@ -47918,7 +47991,7 @@ Nothing here needs this product to be read.
   "actor_id": "<@aram>",
   "at": 1700000000000,
   "audience_id": "<@cy>",
-  "change_id": "<id #497>",
+  "change_id": "<id #498>",
   "data": {
    "row": {
     "created_at": 1700000000000,
@@ -48188,7 +48261,7 @@ Nothing here needs this product to be read.
   "actor_id": "<@bea>",
   "at": 1700000000000,
   "audience_id": "<@bea>",
-  "change_id": "<id #498>",
+  "change_id": "<id #499>",
   "data": {
    "row": {
     "created_at": 1700000000000,
@@ -48209,7 +48282,7 @@ Nothing here needs this product to be read.
   "actor_id": "<@bea>",
   "at": 1700000000000,
   "audience_id": "<@bea>",
-  "change_id": "<id #499>",
+  "change_id": "<id #500>",
   "data": {
    "row": {
     "created_at": 1700000000000,
@@ -48230,7 +48303,7 @@ Nothing here needs this product to be read.
   "actor_id": "<@aram>",
   "at": 1700000000000,
   "audience_id": "<@cy>",
-  "change_id": "<id #500>",
+  "change_id": "<id #501>",
   "data": {
    "row": {
     "created_at": 1700000000000,
@@ -48304,7 +48377,7 @@ Nothing here needs this product to be read.
   "actor_id": "<@artist>",
   "at": 1700000000000,
   "audience_id": "<@bea>",
-  "change_id": "<id #501>",
+  "change_id": "<id #502>",
   "data": {
    "row": {
     "actor_id": "<@artist>",
@@ -48312,7 +48385,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<task SVA-6>",
     "entity_type": "task",
-    "id": "<id #502>",
+    "id": "<id #503>",
     "seq": 283,
     "snippet": "in your view \"Art bugs\"",
     "task_id": "<task SVA-6>",
@@ -48321,7 +48394,7 @@ Nothing here needs this product to be read.
     "user_id": "<@bea>"
    }
   },
-  "entity_id": "<id #502>",
+  "entity_id": "<id #503>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-6>",
@@ -48355,7 +48428,7 @@ Nothing here needs this product to be read.
   "actor_id": "<@ops>",
   "at": 1700000000000,
   "audience_id": "<@cy>",
-  "change_id": "<id #503>",
+  "change_id": "<id #504>",
   "data": {
    "row": {
     "actor_id": "<@ops>",
@@ -48363,7 +48436,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<task OPS-1>",
     "entity_type": "task",
-    "id": "<id #504>",
+    "id": "<id #505>",
     "seq": 285,
     "snippet": "in your view \"Ops infra\"",
     "task_id": "<task OPS-1>",
@@ -48372,7 +48445,7 @@ Nothing here needs this product to be read.
     "user_id": "<@cy>"
    }
   },
-  "entity_id": "<id #504>",
+  "entity_id": "<id #505>",
   "entity_type": "notification",
   "project_id": "<project OPS>",
   "scope_id": "<task OPS-1>",
@@ -48472,7 +48545,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<comment SVA-1 for the webhook>",
     "entity_type": "comment",
-    "id": "<id #505>",
+    "id": "<id #506>",
     "seq": 289,
     "snippet": "Phase three is drawn.",
     "task_id": "<task SVA-1>",
@@ -48481,7 +48554,7 @@ Nothing here needs this product to be read.
     "user_id": "<@bea>"
    }
   },
-  "entity_id": "<id #505>",
+  "entity_id": "<id #506>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-1>",
@@ -48562,7 +48635,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<id #211>",
     "entity_type": "comment",
-    "id": "<id #506>",
+    "id": "<id #507>",
     "seq": 292,
     "snippet": "Plan the second boss; split it up.",
     "task_id": "<chat>",
@@ -48571,7 +48644,7 @@ Nothing here needs this product to be read.
     "user_id": "<@artist>"
    }
   },
-  "entity_id": "<id #506>",
+  "entity_id": "<id #507>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<chat>",
@@ -48713,6 +48786,30 @@ Nothing here needs this product to be read.
  {
   "actor_id": "<@artist>",
   "at": 1700000000000,
+  "change_id": "<id #445>",
+  "data": {
+   "key": "SVA-8",
+   "row": {
+    "chat_id": "<chat>",
+    "created_at": 1700000000000,
+    "how": "created",
+    "id": "<id #446>",
+    "run_id": "<run chat>",
+    "task_id": "<task handed off>",
+    "updated_seq": 297
+   }
+  },
+  "entity_id": "<id #446>",
+  "entity_type": "handoff",
+  "project_id": "<project SVA>",
+  "scope_id": "<chat>",
+  "scope_type": "task",
+  "seq": 297,
+  "type": "handoff.created"
+ },
+ {
+  "actor_id": "<@artist>",
+  "at": 1700000000000,
   "audience_id": "<@bea>",
   "change_id": "<id #445>",
   "data": {
@@ -48722,26 +48819,26 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<task handed off>",
     "entity_type": "task",
-    "id": "<id #507>",
-    "seq": 297,
+    "id": "<id #508>",
+    "seq": 298,
     "task_id": "<task handed off>",
     "title": "SVA-8 Second boss: the arena",
     "type": "assigned",
     "user_id": "<@bea>"
    }
   },
-  "entity_id": "<id #507>",
+  "entity_id": "<id #508>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task handed off>",
   "scope_type": "task",
-  "seq": 297,
+  "seq": 298,
   "type": "notification.created"
  },
  {
   "actor_id": "<@artist>",
   "at": 1700000000000,
-  "change_id": "<id #446>",
+  "change_id": "<id #447>",
   "data": {
    "key": "SVA-7",
    "row": {
@@ -48769,7 +48866,7 @@ Nothing here needs this product to be read.
     "state": "open",
     "task_id": "<chat>",
     "updated_at": 1700000000000,
-    "updated_seq": 298
+    "updated_seq": 299
    }
   },
   "entity_id": "<decision chat>",
@@ -48777,14 +48874,14 @@ Nothing here needs this product to be read.
   "project_id": "<project SVA>",
   "scope_id": "<chat>",
   "scope_type": "task",
-  "seq": 298,
+  "seq": 299,
   "type": "decision.opened"
  },
  {
   "actor_id": "<@artist>",
   "at": 1700000000000,
   "audience_id": "<@bea>",
-  "change_id": "<id #446>",
+  "change_id": "<id #447>",
   "data": {
    "row": {
     "actor_id": "<@artist>",
@@ -48792,8 +48889,8 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<decision chat>",
     "entity_type": "decision",
-    "id": "<id #508>",
-    "seq": 299,
+    "id": "<id #509>",
+    "seq": 300,
     "snippet": "One boss or two?",
     "task_id": "<chat>",
     "title": "SVA-7 Plan the second boss; split it up.",
@@ -48801,18 +48898,18 @@ Nothing here needs this product to be read.
     "user_id": "<@bea>"
    }
   },
-  "entity_id": "<id #508>",
+  "entity_id": "<id #509>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<chat>",
   "scope_type": "task",
-  "seq": 299,
+  "seq": 300,
   "type": "notification.created"
  },
  {
   "actor_id": "<@artist>",
   "at": 1700000000000,
-  "change_id": "<id #446>",
+  "change_id": "<id #447>",
   "data": {
    "changes": {
     "waiting_on_id": {
@@ -48832,13 +48929,13 @@ Nothing here needs this product to be read.
   "project_id": "<project SVA>",
   "scope_id": "<chat>",
   "scope_type": "task",
-  "seq": 300,
+  "seq": 301,
   "type": "chat.updated"
  },
  {
   "actor_id": "<@artist>",
   "at": 1700000000000,
-  "change_id": "<id #447>",
+  "change_id": "<id #448>",
   "data": {
    "changes": {
     "ended_at": {
@@ -48861,27 +48958,27 @@ Nothing here needs this product to be read.
   "project_id": "<project SVA>",
   "scope_id": "<chat>",
   "scope_type": "task",
-  "seq": 301,
+  "seq": 302,
   "type": "run.updated"
  },
  {
   "actor_id": "<@artist>",
   "at": 1700000000000,
-  "change_id": "<id #448>",
+  "change_id": "<id #449>",
   "data": {
    "key": "SVA-7",
    "row": {
     "author_id": "<@artist>",
     "body": "Split in two: the arena is handed to Bea; one question is yours.",
     "created_at": 1700000000000,
-    "created_seq": 302,
+    "created_seq": 303,
     "id": "<id #212>",
     "kind": "comment",
     "run_id": "<run chat>",
     "subject_id": "<chat>",
     "subject_type": "task",
     "task_id": "<chat>",
-    "updated_seq": 302
+    "updated_seq": 303
    }
   },
   "entity_id": "<id #212>",
@@ -48889,14 +48986,14 @@ Nothing here needs this product to be read.
   "project_id": "<project SVA>",
   "scope_id": "<chat>",
   "scope_type": "task",
-  "seq": 302,
+  "seq": 303,
   "type": "comment.created"
  },
  {
   "actor_id": "<@artist>",
   "at": 1700000000000,
   "audience_id": "<@bea>",
-  "change_id": "<id #448>",
+  "change_id": "<id #449>",
   "data": {
    "row": {
     "actor_id": "<@artist>",
@@ -48904,8 +49001,8 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<id #212>",
     "entity_type": "comment",
-    "id": "<id #509>",
-    "seq": 303,
+    "id": "<id #510>",
+    "seq": 304,
     "snippet": "Split in two: the arena is handed to Bea; one question is yours.",
     "task_id": "<chat>",
     "title": "SVA-7 Plan the second boss; split it up.",
@@ -48913,19 +49010,19 @@ Nothing here needs this product to be read.
     "user_id": "<@bea>"
    }
   },
-  "entity_id": "<id #509>",
+  "entity_id": "<id #510>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<chat>",
   "scope_type": "task",
-  "seq": 303,
+  "seq": 304,
   "type": "notification.created"
  },
  {
   "actor_id": "<@artist>",
   "at": 1700000000000,
   "audience_id": "<@artist>",
-  "change_id": "<id #448>",
+  "change_id": "<id #449>",
   "data": {
    "changes": {
     "read_at": {
@@ -48934,32 +49031,32 @@ Nothing here needs this product to be read.
     }
    },
    "ids": [
-    "<id #506>"
+    "<id #507>"
    ]
   },
-  "entity_id": "<id #506>",
+  "entity_id": "<id #507>",
   "entity_type": "notification",
   "scope_id": "<id #157>",
   "scope_type": "workspace",
-  "seq": 304,
+  "seq": 305,
   "type": "notification.updated"
  },
  {
   "actor_id": "<@aram>",
   "at": 1700000000000,
-  "change_id": "<id #449>",
+  "change_id": "<id #450>",
   "data": {
    "row": {
     "id": "<label last>",
     "name": "last",
-    "updated_seq": 305
+    "updated_seq": 306
    }
   },
   "entity_id": "<label last>",
   "entity_type": "label",
   "scope_id": "<id #157>",
   "scope_type": "workspace",
-  "seq": 305,
+  "seq": 306,
   "type": "label.created"
  }
 ]
@@ -49372,7 +49469,7 @@ Where we go next.
 === GET (webhook delivery 1 of 1)
 200
 {
- "delivery": "<id #450>",
+ "delivery": "<id #451>",
  "event": {
   "actor_id": "<@artist>",
   "at": 1700000000000,

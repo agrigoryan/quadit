@@ -54,6 +54,11 @@ type taskCreateArgs struct {
 	// makes it, in the same change, so one refused refuses the task.
 	Attachments []attachArgs   `json:"attachments"`
 	Links       []taskLinkArgs `json:"links"`
+	// BlockedBy are the tasks that block it (keys or ids), related in the
+	// same change before anyone is told of it, as relation.add relates
+	// them: an agent's run on it is requested blocked, never started
+	// before them.
+	BlockedBy []string `json:"blocked_by"`
 	// Message is a first comment on the task, by its creator, made in the
 	// same change: what the assignee is given the task with (an agent's run
 	// is handed it whole), or without an assignee just the first comment.
@@ -196,6 +201,11 @@ func taskCreate(c *cx, a taskCreateArgs) error {
 		return err
 	}
 
+	// A run makes at most core.RunTasksMost.
+	if err := c.countTaskMade(); err != nil {
+		return err
+	}
+
 	// Its number, and with it its key and its place in the order.
 	if t.Number, err = c.newTaskNumber(project, a.Number); err != nil {
 		return err
@@ -225,6 +235,15 @@ func taskCreate(c *cx, a taskCreateArgs) error {
 		return err
 	}
 	c.key = t.Key
+	// What blocks it, before anyone is told of it: a run it starts waits.
+	for _, b := range a.BlockedBy {
+		if err := c.applyNested("relation.add", map[string]any{"task": t.ID, "type": "blocked_by", "other": b}); err != nil {
+			return fieldOf(err, "blocked_by")
+		}
+	}
+	if err := c.handOff(t, core.HandoffCreated); err != nil {
+		return err
+	}
 	// A first message is what the assignee, and the one it waits on, are
 	// given the task with: their items, made after it, are about it, and
 	// are the ones they get of it. Those its title or description mention
