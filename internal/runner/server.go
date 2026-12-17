@@ -221,6 +221,8 @@ type Outcome struct {
 	Merged   *bool  `json:"merged"`
 	Decision string `json:"decision"`
 	Reason   string `json:"reason"`
+	// Result is whether the run that left the task open posted a result.
+	Result bool `json:"result"`
 }
 
 // ClaimPlace is where the claim says the run works: its folder's mode,
