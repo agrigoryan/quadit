@@ -1,15 +1,21 @@
 // Stopping a run from its block, and how a stop ended. Stop asks the
-// computer to stop the program in order; while that is under way, Force
-// stop (asked by a person, after a confirm saying what it does) has the
-// program killed at once. A stopped run then says who stopped it and how,
-// and, when the server had to end it because the computer never answered,
-// that the program may still be running there.
+// computer to stop the program in order, and shows at once, so a second
+// press sends nothing; while that is under way, Force stop (asked by a
+// person, after a confirm saying what it does and what it cannot promise)
+// asks the computer to kill the program at once. A force stop is sent once,
+// now, never kept for later: offline, the confirm says it was not sent. A
+// stopped run then says how it ended: first, when the server had to end it
+// because the computer never answered, that the program may still be
+// running there; then who stopped it and how. The Agents page says the same.
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Square } from "lucide-react";
+import { NetworkError } from "@/data/api";
 import { useCan } from "@/data/access";
-import { mutate, send } from "@/data/mutate";
+import { send, sendOnce } from "@/data/mutate";
 import { useMember, useRowEvenIfGone } from "@/data/selectors";
+import { useStore } from "@/data/store";
+import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
 import { isOpenRun } from "@/types/runs";
 import type { RunStopArgs, TranscriptRun } from "@/types/transcript";
@@ -19,37 +25,48 @@ import { ConfirmDialog } from "@/ui/confirm-dialog";
 /**
  * Stop, and Force stop while a stop is under way, for whoever may write the
  * run's task's project (a task in the trash too: its agent may still be at
- * work); nothing for anyone else or for a run that ended.
+ * work); nothing for anyone else or for a run that ended. Stop and the
+ * "Stopping…" it becomes are one button, so the cursor stays on it.
  */
-export function RunStop({ run }: { run: TranscriptRun }) {
+export function RunStop({ run, className }: { run: TranscriptRun; className?: string }) {
   const agent = useMember(run.agent_id);
   const task = useRowEvenIfGone("tasks", run.task_id);
+  const me = useStore((s) => s.me?.user_id);
   const can = useCan();
   const [confirming, setConfirming] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
   if (!isOpenRun(run) || !task || !can.edit(task.project_id)) return null;
   const handle = agent ? `@${agent.handle}` : t("common.agent");
   const computer = run.machine_name || t("agents.run.theComputer");
+  const stopping = !!run.stop_requested_at || !!run.forced;
+  // A queued run stops at once; Force stop is for a program that is there to kill, and is asked once.
+  const canForce = stopping && !run.forced && (run.state === "claimed" || run.state === "running");
 
-  if (!run.stop_requested_at && !run.forced)
-    return (
-      <Button
-        size="sm"
-        aria-label={t("agents.run.stopLabel", { agent: handle, key: task.key })}
-        className="text-ink-2 max-md:h-9"
-        onClick={() => send({ type: "run.stop", args: { id: run.id } })}
-      >
-        <Square className="size-2.5 fill-current" aria-hidden />
-        {t("agents.run.stop")}
-      </Button>
+  const stop = () =>
+    send({ type: "run.stop", args: { id: run.id } }, (tx) =>
+      tx.patch("runs", run.id, { stop_requested_at: Date.now(), stop_requested_by: me ?? null }),
     );
+  const force = async () => {
+    const args: RunStopArgs = { id: run.id, force: true };
+    try {
+      await sendOnce({ type: "run.stop", args });
+    } catch (err) {
+      throw err instanceof NetworkError ? new Error(t("transcript.forceUnreachable")) : err;
+    }
+  };
 
-  // A queued run stops at once; Force stop is for a program that is there to kill.
-  const canForce = !run.forced && (run.state === "claimed" || run.state === "running");
-  const force: RunStopArgs = { id: run.id, force: true };
   return (
-    <span className="flex shrink-0 items-center gap-1.5">
-      <Button size="sm" disabled className="text-ink-2 max-md:h-9">
-        {t(run.forced ? "transcript.forceStopping" : "agents.run.stopping")}
+    <span className={cx("flex shrink-0 items-center gap-1.5", className)}>
+      <Button
+        ref={button}
+        size="sm"
+        aria-disabled={stopping || undefined}
+        aria-label={stopping ? undefined : t("agents.run.stopLabel", { agent: handle, key: task.key })}
+        className="text-ink-2 aria-disabled:opacity-60 max-md:h-9"
+        onClick={stopping ? undefined : stop}
+      >
+        {!stopping && <Square className="size-2.5 fill-current" aria-hidden />}
+        {t(run.forced ? "transcript.forceStopping" : stopping ? "agents.run.stopping" : "agents.run.stop")}
       </Button>
       {canForce && (
         <Button size="sm" variant="danger-quiet" className="max-md:h-9" onClick={() => setConfirming(true)}>
@@ -57,26 +74,33 @@ export function RunStop({ run }: { run: TranscriptRun }) {
         </Button>
       )}
       <ConfirmDialog
-        open={confirming}
+        // Forced by someone else meanwhile, or ended: nothing left to confirm.
+        open={confirming && canForce}
         onOpenChange={setConfirming}
         title={t("transcript.forceStopTitle", { agent: handle })}
         body={t("transcript.forceStopBody", { computer })}
         confirm={t("transcript.forceStop")}
-        onConfirm={() => mutate({ type: "run.stop", args: force }, undefined, { quiet: true })}
+        onConfirm={force}
+        finalFocus={() => button.current}
       />
     </span>
   );
 }
 
-/** How a stopped run was stopped, and by whom; for one the server ended, that its program may still run. */
+/**
+ * How a stopped run ended, and by whom: for one the server ended because
+ * its computer never answered, that first, since its program may still run.
+ */
 export function StoppedNote({ run }: { run: TranscriptRun }) {
   const by = useMember(run.stop_requested_by);
-  if (run.state !== "stopped" || !run.stop_requested_by) return null;
+  if (run.state !== "stopped") return null;
   const name = by?.name ?? t("common.someone");
   return (
     <>
-      <span>{t(run.forced ? "transcript.forceStoppedBy" : "agents.run.stoppedBy", { name })}</span>
       {run.stop_confirmed === false && <span className="text-wait">{t("transcript.stopUnconfirmed")}</span>}
+      {run.stop_requested_by && (
+        <span>{t(run.forced ? "transcript.forceStoppedBy" : "agents.run.stoppedBy", { name })}</span>
+      )}
     </>
   );
 }

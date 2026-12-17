@@ -392,9 +392,27 @@ describe("Stop", () => {
     expect(body.changes.map(({ type, args }) => ({ type, args }))).toEqual([{ type: "run.stop", args: { id: "r1" } }]);
   });
 
-  it("says Stopping… and cannot be pressed again while the stop is asked and the run is open", () => {
+  it("says Stopping… and sends nothing when pressed again while the stop is asked and the run is open", async () => {
+    const post = vi.spyOn(api, "post").mockResolvedValue({ results: [{}] });
     show(run("running", { stop_requested_at: now - 1000, stop_requested_by: "u1" }));
-    expect(screen.getByRole("button", { name: "Stopping…" })).toBeDisabled();
+    const stopping = screen.getByRole("button", { name: "Stopping…" });
+    expect(stopping).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(stopping);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("says how a stopped run ended as its block does: the server's end first, then who forced it", () => {
+    show(
+      run("stopped", {
+        stop_requested_at: now - 1000,
+        stop_requested_by: "u1",
+        forced: true,
+        stop_confirmed: false,
+      } as Partial<Run>),
+    );
+    expect(screen.getByText(/^The server ended it: the computer did not answer/)).toBeInTheDocument();
+    expect(screen.getByText(/^Force stopped by/)).toBeInTheDocument();
   });
 
   it("is not there on an ended run", () => {

@@ -13,12 +13,12 @@ import { Check, ChevronRight, CircleHelp, Clock, Loader, type LucideIcon, Minus,
 import { Link } from "react-router";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
-import { useCan } from "@/data/access";
-import { send } from "@/data/mutate";
 import { useLookup, useMe, useMember, useRowEvenIfGone } from "@/data/selectors";
 import { ago, exact, lengthOfHours } from "@/lib/time";
 import type { Decision, Member } from "@/types/core";
 import { isOpenRun, type Run, type WaitsFor } from "@/types/runs";
+import { transcriptRun } from "@/types/transcript";
+import { RunStop, StoppedNote } from "@/detail/transcript/run-stop";
 import { revealDecision } from "@/insights/decisions/reveal";
 import { type StepLine, stepLines, toolKind } from "@/insights/agents/run-data";
 import {
@@ -32,7 +32,6 @@ import {
 import { useTaskLink } from "@/nav/task-link";
 import { useSettingsBase } from "@/settings/base";
 import { Avatar } from "@/ui/avatar";
-import { Button } from "@/ui/button";
 import { inDesktopApp } from "@/settings/computers/this-computer-data";
 
 const marks: Record<ShownState, { icon: LucideIcon; tone: string; spins?: boolean }> = {
@@ -143,6 +142,8 @@ export function Asked({
   return (
     <Link
       {...link}
+      // The question's own address: opened in another tab, or reloaded, the task opens at it (detail/reveal-hash.ts).
+      to={`${link.to}#decision-${question.id}`}
       onClick={() => revealDecision(question.id)}
       className="w-fit text-ink-2 underline-offset-2 hover:text-ink hover:underline"
     >
@@ -155,35 +156,13 @@ export function Asked({
 }
 
 /**
- * Asks an open run to stop, for whoever may write its task's project, a
- * task in the trash too (its agent may still be at work); nothing for
- * anyone else or for a run that ended. A queued or starting run stops at
- * once; a working one when its computer has stopped the program, and until
- * then the button says it is stopping. Used on the run's line and on its
- * agent's card.
+ * Stop, and Force stop while it stops, on the run's line and on its
+ * agent's card: the same control as the run's block on the task
+ * (detail/transcript/run-stop.tsx), for whoever may write its task's
+ * project; nothing for anyone else or for a run that ended.
  */
 export function StopRun({ run }: { run: Run }) {
-  const agent = useMember(run.agent_id);
-  const task = useRowEvenIfGone("tasks", run.task_id);
-  const can = useCan();
-  if (!isOpenRun(run) || !task || !can.edit(task.project_id)) return null;
-  const stopping = !!run.stop_requested_at;
-  return (
-    <Button
-      size="sm"
-      disabled={stopping}
-      aria-label={
-        stopping
-          ? undefined
-          : t("agents.run.stopLabel", { agent: agent ? `@${agent.handle}` : t("common.agent"), key: task.key })
-      }
-      className="relative z-[1] text-ink-2"
-      onClick={() => send({ type: "run.stop", args: { id: run.id } })}
-    >
-      {!stopping && <Square className="size-2.5 fill-current" aria-hidden />}
-      {t(stopping ? "agents.run.stopping" : "agents.run.stop")}
-    </Button>
-  );
+  return <RunStop run={transcriptRun(run)} className="relative z-[1]" />;
 }
 
 /** A tool as a person reads it: its plain name when it has one ("Command" for shell and Bash), else as the program names it. */
@@ -305,7 +284,6 @@ export function RunRow({ run, now, waits, showAgent, showTask, question, noStop 
   const task = useRowEvenIfGone("tasks", run.task_id);
   const title = runTitle(run, useMember(run.asked_by));
   const shown: ShownState = run.state === "done" && question ? "awaiting" : run.state;
-  const stoppedBy = useMember(run.state === "stopped" ? run.stop_requested_by : undefined);
   const reason = run.state === "failed" || run.state === "not_started" ? reasonWords(run, agent) : null;
   const notes = "flex flex-col gap-0.5 pb-1.5 pl-5 text-xs text-ink-3";
   return (
@@ -356,8 +334,10 @@ export function RunRow({ run, now, waits, showAgent, showTask, question, noStop 
           {reason.todo && <span>{reason.todo}</span>}
         </p>
       )}
-      {run.state === "stopped" && run.stop_requested_by && (
-        <p className={notes}>{t("agents.run.stoppedBy", { name: stoppedBy?.name ?? t("common.someone") })}</p>
+      {run.state === "stopped" && (run.stop_requested_by || transcriptRun(run).stop_confirmed === false) && (
+        <p className={notes}>
+          <StoppedNote run={transcriptRun(run)} />
+        </p>
       )}
       {shown === "awaiting" && question && task && (
         <p className={notes}>
