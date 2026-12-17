@@ -1,6 +1,6 @@
 // Blocked by (W15): a requested run of a task waits while a task that
 // blocks it is not done with: not closed, or closed (done) with a
-// worktree, not removed, that holds commits not in its base. A cancelled
+// worktree, not removed, that holds commits not in its base. A canceled
 // blocker never keeps it waiting; one with no worktree does until it is
 // closed. It is decided where the other waits are (offer.why, through
 // standing.why), so it ends by itself once the blocker is done with.

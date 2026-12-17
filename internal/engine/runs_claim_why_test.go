@@ -187,7 +187,7 @@ func TestWhyARunWaits(t *testing.T) {
 			w.do(s.mia, "task.update", M{"id": "SVA-2", "status": "done"})
 			w.tree(s.add(w, "SVA"), "SVA-2", 2, false, true)
 		}},
-		{name: "a task that blocks it is cancelled, its worktree holding commits", before: func(w *world, s *waitScene) {
+		{name: "a task that blocks it is canceled, its worktree holding commits", before: func(w *world, s *waitScene) {
 			w.do(s.mia, "relation.add", M{"task": "SVA-2", "type": "blocks", "other": "SVA-1"})
 			w.do(s.mia, "task.update", M{"id": "SVA-2", "status": "Canceled"})
 			w.tree(s.add(w, "SVA"), "SVA-2", 2, false, false)

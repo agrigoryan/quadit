@@ -433,7 +433,7 @@ func (s Sweep) check() error {
 
 // SweepWorktrees records what the computer runnerID tells of its
 // worktrees (W11), in the name of its owner, and answers which of the
-// tasks it holds worktrees of are closed (W10: a done or cancelled
+// tasks it holds worktrees of are closed (W10: a done or canceled
 // status, or the task in the trash or gone), for it to remove what it may.
 //
 // A held worktree is found by its task and branch among this computer's
