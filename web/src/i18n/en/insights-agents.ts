@@ -82,7 +82,6 @@ export const agentsStrings = {
   "agents.run.collapse": "Hide the run: {title}",
   "agents.run.summary": "Its last message",
   "agents.run.steps": "What it did",
-  "agents.run.noSteps": "No steps recorded.",
   "agents.run.stepsDropped": "{n} earlier step is no longer kept. | {n} earlier steps are no longer kept.",
   "agents.run.for": "For",
   "agents.run.computer": "Computer",

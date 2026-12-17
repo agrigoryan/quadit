@@ -370,6 +370,14 @@ describe("what a run did", () => {
     expect(document.body.textContent).not.toContain("{");
   });
 
+  it("says nothing of steps for a run that kept none: its work is on its task", () => {
+    show(run("done", { summary: "The boss is harder now." }));
+    expand();
+    expect(screen.getByRole("heading", { name: "Its last message" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "What it did" })).toBeNull();
+    expect(screen.queryByText("No steps recorded.")).toBeNull();
+  });
+
   it("shows its last message, whom it was for and on which computer", () => {
     show(run("done", { summary: "The boss is harder now." }));
     expand();

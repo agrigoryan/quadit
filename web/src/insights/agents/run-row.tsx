@@ -221,12 +221,11 @@ function RunBody({ run }: { run: Run }) {
           <p className="whitespace-pre-wrap text-ink">{run.summary}</p>
         </div>
       )}
-      <div>
-        <h4 className={heading}>{t("agents.run.steps")}</h4>
-        {dropped > 0 && <p className="text-xs text-ink-3">{t("agents.run.stepsDropped", { n: dropped })}</p>}
-        {steps.length === 0 ? (
-          <p className="text-ink-3">{t("agents.run.noSteps")}</p>
-        ) : (
+      {/* Steps are what a run of before the transcript kept: a run with none says nothing of them (its work is on its task). */}
+      {(steps.length > 0 || dropped > 0) && (
+        <div>
+          <h4 className={heading}>{t("agents.run.steps")}</h4>
+          {dropped > 0 && <p className="text-xs text-ink-3">{t("agents.run.stepsDropped", { n: dropped })}</p>}
           <ol className="flex flex-col gap-1">
             {steps.map((line, i) => (
               // Plain lines with no state of their own: their place is key enough.
@@ -235,8 +234,8 @@ function RunBody({ run }: { run: Run }) {
               </li>
             ))}
           </ol>
-        )}
-      </div>
+        </div>
+      )}
       <dl className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs">
         {person && <Fact label={t("agents.run.for")}>{person.name}</Fact>}
         {run.machine_name && <Fact label={t("agents.run.computer")}>{run.machine_name}</Fact>}
