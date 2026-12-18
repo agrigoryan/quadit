@@ -51,7 +51,7 @@ var runClasses = map[string]string{
 	"chat.create": chats, "chat.update": keepsChats, "chat.delete": keepsChats, "chat.restore": keepsChats,
 	"message.create": "", "message.delete": "", "message.update": "",
 	"session.fresh": freshens,
-	"cycle.create":       "", "cycle.delete": "", "cycle.restore": "", "cycle.update": "",
+	"cycle.create":  "", "cycle.delete": "", "cycle.restore": "", "cycle.update": "",
 	"dbview.create": "", "dbview.delete": "", "dbview.update": "",
 	"decision.close": "", "decision.delete": "", "decision.open": "", "decision.pick": "", "decision.restore": "", "decision.unclear": "", "decision.update": "",
 	"doc.create": "", "doc.delete": "", "doc.edit": "", "doc.restore": "", "doc.revert": "", "doc.snapshot": "", "doc.update": "", "doc.write": "",

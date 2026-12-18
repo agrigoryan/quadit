@@ -68,9 +68,9 @@ type Claim struct {
 		Instructions string `json:"instructions"`
 	} `json:"agent"`
 	// Task or Chat is what the run works on: exactly one is set.
-	Task ClaimOwner `json:"task,omitzero"`
-	Chat ClaimOwner `json:"chat,omitzero"`
-	Folder string `json:"folder"` // the label of the computer's folder for the task's project
+	Task   ClaimOwner `json:"task,omitzero"`
+	Chat   ClaimOwner `json:"chat,omitzero"`
+	Folder string     `json:"folder"` // the label of the computer's folder for the task's project
 	// Place is how the run works in that folder (ClaimPlace).
 	Place   ClaimPlace `json:"place"`
 	AskedBy string     `json:"asked_by"` // the handle of the person the run is for
