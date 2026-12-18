@@ -312,7 +312,7 @@ func TestAClosedRunIsShownAndClearedOnceThePersonLooked(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeJSON(t, filepath.Join(files, "record.json"), map[string]any{"format": 1, "machine": "3f9c0a7d5e21b864", "run": run,
-		"claim": "0199dddd-0000-7000-8000-000000000002", "task": "SVA-12", "label": "~/sva", "pid": 1, "start": "x"})
+		"claim": "0199dddd-0000-7000-8000-000000000002", "key": "SVA-12", "label": "~/sva", "pid": 1, "start": "x"})
 	writeJSON(t, filepath.Join(files, "closed"), map[string]any{"run": run, "reason": "whether its program (pid 1) still runs cannot be told"})
 	code, out := quadit("runner", "status")
 	if code != 0 || !strings.Contains(out, run+" (SVA-12 ~/sva): closed: whether its program (pid 1) still runs cannot be told") ||

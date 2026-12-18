@@ -512,7 +512,7 @@ type runRecord struct {
 	Host     string `json:"host"`    // the host's own name (hostName): a record of another host sharing the home is left alone
 	Run      string `json:"run"`
 	Claim    string `json:"claim"`
-	Task     string `json:"task"` // the key of the task, or of the chat (C-N), it works on
+	Key      string `json:"key"` // the key of the task, or of the chat (C-N), it works on
 	Program  string `json:"program"`
 	Agent    string `json:"agent,omitempty"`     // the agent's handle
 	Claimed  string `json:"claimed,omitempty"`   // when this computer claimed the run (RFC 3339, its own clock)

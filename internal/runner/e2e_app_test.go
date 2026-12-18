@@ -306,7 +306,7 @@ func TestE2EJoinThenServeThenStatusWithNoLoginAnywhere(t *testing.T) {
 	if len(st.Programs) != 2 || !st.Programs[0].Found || !st.Programs[0].SignedIn || st.Programs[0].SignIn != SignInSubscription || st.Programs[1].SignIn != SignInSubscription {
 		t.Fatalf("the programs: %+v", st.Programs)
 	}
-	if len(st.Runs) != 1 || st.Runs[0].Task != key || st.Runs[0].Agent != "@builder" || st.Runs[0].State != RunWorking || st.Runs[0].Since == "" || len(st.Closed) != 0 {
+	if len(st.Runs) != 1 || st.Runs[0].Key != key || st.Runs[0].Agent != "@builder" || st.Runs[0].State != RunWorking || st.Runs[0].Since == "" || len(st.Closed) != 0 {
 		t.Fatalf("the runs: %+v %+v", st.Runs, st.Closed)
 	}
 

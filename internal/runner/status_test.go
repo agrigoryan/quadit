@@ -24,8 +24,8 @@ func TestTheStatusJSONKeepsItsFieldNames(t *testing.T) {
 		Folders:  []StatusFolder{{ProjectID: "p1", Project: "SVA", Path: "/home/a/game", Label: "~/game", Tied: true, Mode: ModeWorktree, Base: "develop", Merge: MergeAuto, Push: PushAfterMerge}},
 		ProbedAt: &probed,
 		Programs: []StatusProgram{{Program: "claude", Found: true, Version: "2.1", SignedIn: true, SignIn: SignInSubscription}},
-		Runs:     []StatusRun{{Run: "r1", Task: "SVA-12", Agent: "@builder", State: RunWorking, Words: "working", Since: "2026-12-16T10:00:00Z", Folder: "~/game"}},
-		Closed:   []StatusClosed{{Why: ClosedStuck, Folder: "~/game", Run: "r0", Task: "SVA-11", Words: "stays closed"}},
+		Runs:     []StatusRun{{Run: "r1", Key: "SVA-12", Agent: "@builder", State: RunWorking, Words: "working", Since: "2026-12-16T10:00:00Z", Folder: "~/game"}},
+		Closed:   []StatusClosed{{Why: ClosedStuck, Folder: "~/game", Run: "r0", Key: "SVA-11", Words: "stays closed"}},
 	}
 	raw, err := json.Marshal(st)
 	if err != nil {
@@ -37,8 +37,8 @@ func TestTheStatusJSONKeepsItsFieldNames(t *testing.T) {
 		`"folders":[{"project_id":"p1","project":"SVA","path":"/home/a/game","label":"~/game","tied":true,"mode":"worktree","base":"develop","merge":"auto","push":"after_merge"}],` +
 		`"probed_at":"2026-12-16T09:59:00Z",` +
 		`"programs":[{"program":"claude","found":true,"version":"2.1","signed_in":true,"sign_in":"subscription"}],` +
-		`"runs":[{"run":"r1","task":"SVA-12","agent":"@builder","state":"working","words":"working","since":"2026-12-16T10:00:00Z","folder":"~/game"}],` +
-		`"closed":[{"why":"stuck","folder":"~/game","run":"r0","task":"SVA-11","words":"stays closed"}]}`
+		`"runs":[{"run":"r1","key":"SVA-12","agent":"@builder","state":"working","words":"working","since":"2026-12-16T10:00:00Z","folder":"~/game"}],` +
+		`"closed":[{"why":"stuck","folder":"~/game","run":"r0","key":"SVA-11","words":"stays closed"}]}`
 	if string(raw) != want {
 		t.Fatalf("status --json is\n%s\nwant\n%s", raw, want)
 	}
@@ -108,7 +108,7 @@ func TestTheStatusSaysTheSetupTheRunsAndTheProgramsAsTheyAreHere(t *testing.T) {
 	}
 	r := st.Runs[0]
 	since, err := time.Parse(time.RFC3339, r.Since)
-	if r.Run != run || r.Task != "SVA-12" || r.Agent != "@builder" || r.State != RunWorking || r.Folder != "~/sva" || err != nil || since.Before(before) || since.After(time.Now()) {
+	if r.Run != run || r.Key != "SVA-12" || r.Agent != "@builder" || r.State != RunWorking || r.Folder != "~/sva" || err != nil || since.Before(before) || since.After(time.Now()) {
 		t.Fatalf("the run: %+v", r)
 	}
 	if err := w.stop(); err != nil {

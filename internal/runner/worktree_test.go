@@ -848,7 +848,7 @@ func TestARunLeftInAWorktreeIsEndedWithItsTreeAndTheWorktreeFreed(t *testing.T) 
 	c.Run.ClaimID = id.New()
 	w.srv.claimed(c)
 	path := w.worktree("SVA-1")
-	rec := runRecord{Format: recordFormat, Machine: "3f9c0a7d5e21b864", Host: hostName(), Run: c.Run.ID, Claim: c.Run.ClaimID, Task: c.Task.Key, Program: w.program,
+	rec := runRecord{Format: recordFormat, Machine: "3f9c0a7d5e21b864", Host: hostName(), Run: c.Run.ID, Claim: c.Run.ClaimID, Key: c.Task.Key, Program: w.program,
 		Folder: path, FolderID: worktreeLockKey(path), Label: path, Worktree: path, Attempt: 1, PID: group.id(), Started: group.started()}
 	if err := writeJSONFile(w.key(c).record(w.dir), rec); err != nil {
 		t.Fatal(err)

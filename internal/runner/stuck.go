@@ -26,7 +26,7 @@ type stuckRun struct {
 	Label   string `json:"label"`
 	Run     string `json:"run"`
 	Claim   string `json:"claim"`
-	Task    string `json:"task"`
+	Key     string `json:"key"`   // its task's key, or its chat's (C-N)
 	PID     int    `json:"pid"`   // the group's id: its leader's pid
 	Started string `json:"start"` // the leader's start
 }
@@ -104,7 +104,7 @@ func (st stuckRun) left() bool {
 // words say what keeps the folder closed, and what to do.
 func (st stuckRun) words() string {
 	return fmt.Sprintf("%s stays closed: something of run %s (%s, pid %d) may still run in it; it opens once that ended, or after you looked: quadit runner clear %s",
-		st.Label, st.Run, st.Task, st.PID, st.Run)
+		st.Label, st.Run, st.Key, st.PID, st.Run)
 }
 
 // StuckLeft says each folder kept closed on this host by something of a
@@ -166,11 +166,11 @@ func (s *serving) sayStuck() {
 	}
 	for _, st := range all {
 		if st.Host != hostName() {
-			s.say(st.Task, "a stuck record of run %s was written on another computer (%s): left alone", st.Run, st.Host)
+			s.say(st.Key, "a stuck record of run %s was written on another computer (%s): left alone", st.Run, st.Host)
 			continue
 		}
 		if _, ok, err := stuckOver(s.cfg.Dir, st.Folder); ok || err != nil {
-			s.say(st.Task, "the folder %s", strings.TrimSpace(st.words()))
+			s.say(st.Key, "the folder %s", strings.TrimSpace(st.words()))
 		}
 	}
 }

@@ -99,7 +99,7 @@ type StatusProgram struct {
 // StatusRun is a run whose files are here.
 type StatusRun struct {
 	Run   string `json:"run"`
-	Task  string `json:"task"`  // its task's key (SVA-12), or its chat's (C-7); empty when its record cannot be read
+	Key   string `json:"key"`   // its task's key (SVA-12), or its chat's (C-7); empty when its record cannot be read
 	Agent string `json:"agent"` // the agent's handle; empty when not known
 	// State is one of working, waiting, ending, program_ended, closed,
 	// unreadable, another_computers (the Run… constants); Words say it.
@@ -122,7 +122,7 @@ type StatusClosed struct {
 	Why    string `json:"why"`    // stuck or cannot_tell
 	Folder string `json:"folder"` // its label; empty when not known
 	Run    string `json:"run"`    // the run that keeps it closed, when one does: quadit runner clear RUN
-	Task   string `json:"task"`
+	Key    string `json:"key"`    // its task's key, or its chat's (C-N)
 	Words  string `json:"words"`
 }
 
@@ -208,9 +208,9 @@ func ReadStatus(ctx context.Context, cfg Config, probe bool) (Status, error) {
 		return st, err
 	}
 	for _, l := range looks {
-		st.Runs = append(st.Runs, StatusRun{Run: l.Run, Task: l.Task, Agent: l.Agent, State: l.Is, Words: l.State, Since: l.Since, Folder: l.Label})
+		st.Runs = append(st.Runs, StatusRun{Run: l.Run, Key: l.Key, Agent: l.Agent, State: l.Is, Words: l.State, Since: l.Since, Folder: l.Label})
 		if l.Closed {
-			st.Closed = append(st.Closed, StatusClosed{Why: ClosedCannotTell, Folder: l.Label, Run: l.Run, Task: l.Task, Words: l.State})
+			st.Closed = append(st.Closed, StatusClosed{Why: ClosedCannotTell, Folder: l.Label, Run: l.Run, Key: l.Key, Words: l.State})
 		}
 	}
 	// What keeps a folder closed here, as stuckOver counts it: another
@@ -219,7 +219,7 @@ func ReadStatus(ctx context.Context, cfg Config, probe bool) (Status, error) {
 	stuck, err := stuckRuns(cfg.Dir)
 	for _, sr := range stuck {
 		if sr.Host == hostName() && sr.left() {
-			st.Closed = append(st.Closed, StatusClosed{Why: ClosedStuck, Folder: sr.Label, Run: sr.Run, Task: sr.Task, Words: sr.words()})
+			st.Closed = append(st.Closed, StatusClosed{Why: ClosedStuck, Folder: sr.Label, Run: sr.Run, Key: sr.Key, Words: sr.words()})
 		}
 	}
 	if err != nil {

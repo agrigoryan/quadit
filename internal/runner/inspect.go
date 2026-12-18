@@ -15,7 +15,7 @@ import (
 // RunLook is a run's files as a person's command sees them.
 type RunLook struct {
 	Run   string
-	Task  string
+	Key   string // its task's key, or its chat's (C-N)
 	Agent string // the agent's handle, when known
 	Since string // when this computer claimed it (RFC 3339), when known
 	Label string // its folder's, when known
@@ -53,7 +53,7 @@ func LookAtRuns(dir, machine string) ([]RunLook, error) {
 	for _, k := range keys {
 		look := RunLook{Run: k.run}
 		rec, recErr := readRecord(dir, k)
-		look.Task, look.Agent, look.Since, look.Label = rec.Task, rec.Agent, rec.Claimed, cmp.Or(rec.Label, rec.Folder)
+		look.Key, look.Agent, look.Since, look.Label = rec.Key, rec.Agent, rec.Claimed, cmp.Or(rec.Label, rec.Folder)
 		var c closedRun
 		closedErr := readJSONFile(k.closed(dir), &c)
 		_, endErr := os.Stat(k.end(dir))

@@ -359,7 +359,7 @@ func taskRunLive(dir, machine string, wt worktreeRecord) string {
 	keys, _ := openRuns(dir)
 	for _, k := range keys {
 		rec, err := readRecord(dir, k)
-		if err != nil || rec.Machine != machine || rec.Task != wt.Key && rec.Worktree != wt.Path {
+		if err != nil || rec.Machine != machine || rec.Key != wt.Key && rec.Worktree != wt.Path {
 			continue
 		}
 		if _, err := readFile(k.end(dir)); err == nil {

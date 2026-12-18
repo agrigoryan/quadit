@@ -27,7 +27,7 @@ import (
 // closedRun is a run whose folder stays closed, and why (the closed file).
 type closedRun struct {
 	Run    string `json:"run"`
-	Task   string `json:"task,omitempty"`
+	Key    string `json:"key,omitempty"`    // its task's key, or its chat's (C-N)
 	Folder string `json:"folder,omitempty"` // the folder's identity; none: not known (its program, if any lives, holds its folder's lock all the same)
 	Label  string `json:"label,omitempty"`
 	Reason string `json:"reason"`
@@ -57,7 +57,7 @@ func (s *serving) recoverLeft(ctx context.Context) error {
 	var working []leftRun
 	for _, k := range keys {
 		if c, ok := s.readClosed(k); ok {
-			s.say(c.Task, "run %s left by an earlier start is closed (%s): its folder stays closed; once you looked: quadit runner clear %s", k.run, c.Reason, k.run)
+			s.say(c.Key, "run %s left by an earlier start is closed (%s): its folder stays closed; once you looked: quadit runner clear %s", k.run, c.Reason, k.run)
 			continue
 		}
 		rec, recErr := readRecord(s.cfg.Dir, k)
@@ -76,7 +76,7 @@ func (s *serving) recoverLeft(ctx context.Context) error {
 			s.closeRun(k, rec, "its record does not say whose run it is, or names another")
 			continue
 		case rec.Machine != s.machine || rec.Host != hostName():
-			s.say(rec.Task, "run %s in %s was written on another computer (%s): left alone", k.run, k.dir(s.cfg.Dir), cmp.Or(rec.Host, "its name not said"))
+			s.say(rec.Key, "run %s in %s was written on another computer (%s): left alone", k.run, k.dir(s.cfg.Dir), cmp.Or(rec.Host, "its name not said"))
 			continue
 		}
 		// Its program, if it still runs, is stopped first, whether its end
@@ -142,7 +142,7 @@ func (s *serving) stopLeft(k runKey, rec runRecord) bool {
 		}
 		return true
 	case processOurs:
-		s.say(rec.Task, "run %s: stopping its program (pid %d), left running by an earlier start", k.run, rec.PID)
+		s.say(rec.Key, "run %s: stopping its program (pid %d), left running by an earlier start", k.run, rec.PID)
 		if s.times.ladders.ladder(group, s.times.ladders.infra, nil) {
 			return true
 		}
@@ -165,10 +165,10 @@ func (s *serving) endLeft(ctx context.Context, left leftRun) bool {
 	if errors.Is(err, ErrNotYours) || (err == nil && w.Ended) {
 		s.computerGone(err)
 		if !plainlyGone(err) {
-			s.keepAside(k, rec.Task, fmt.Sprintf("left by an earlier start, the server no longer knows it as this computer's (%v)", err))
+			s.keepAside(k, rec.Key, fmt.Sprintf("left by an earlier start, the server no longer knows it as this computer's (%v)", err))
 			return false
 		}
-		s.say(rec.Task, "run %s left by an earlier start is no longer this computer's: dropped", k.run)
+		s.say(rec.Key, "run %s left by an earlier start is no longer this computer's: dropped", k.run)
 		s.dropRun(k)
 		return false
 	}
@@ -215,7 +215,7 @@ func (s *serving) leftTree(ctx context.Context, path string) *Tree {
 // and what to do; written down beside its files, so serve and status see
 // it after a restart, and kept here when it cannot be.
 func (s *serving) closeRun(k runKey, rec runRecord, reason string) {
-	c := closedRun{Run: k.run, Task: rec.Task, Folder: rec.FolderID, Label: cmp.Or(rec.Label, rec.Folder), Reason: reason}
+	c := closedRun{Run: k.run, Key: rec.Key, Folder: rec.FolderID, Label: cmp.Or(rec.Label, rec.Folder), Reason: reason}
 	s.localMu.Lock()
 	if s.closedRuns == nil {
 		s.closedRuns = map[runKey]closedRun{}
@@ -231,7 +231,7 @@ func (s *serving) closeRun(k runKey, rec runRecord, reason string) {
 	if c.Label != "" {
 		where = "the folder " + c.Label + " stays closed"
 	}
-	s.say(c.Task, "run %s cannot be finished: %s. Its files stay in %s and %s; once you looked: quadit runner clear %s",
+	s.say(c.Key, "run %s cannot be finished: %s. Its files stay in %s and %s; once you looked: quadit runner clear %s",
 		k.run, reason, k.dir(s.cfg.Dir), where, k.run)
 }
 

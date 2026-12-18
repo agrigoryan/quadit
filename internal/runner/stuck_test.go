@@ -80,7 +80,7 @@ func TestAProgramThatCannotBeStoppedEndsItsRunAndKeepsItsFolderClosedAcrossResta
 func TestClearingARunOpensTheFolderItKeptClosed(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	st := stuckRun{Host: hostName(), Folder: "dev:1", Label: "~/game", Run: "0199dddd-0000-7000-8000-000000000001", Task: "SVA-12", PID: os.Getpid()}
+	st := stuckRun{Host: hostName(), Folder: "dev:1", Label: "~/game", Run: "0199dddd-0000-7000-8000-000000000001", Key: "SVA-12", PID: os.Getpid()}
 	st.Started, _ = processStart(os.Getpid()) // this very process: surely left
 	if err := writeStuck(dir, st); err != nil {
 		t.Fatal(err)
@@ -119,7 +119,7 @@ func TestClearingAClaimOpensOnlyItsOwnFolder(t *testing.T) {
 	dir := t.TempDir()
 	run := "0199dddd-0000-7000-8000-000000000001"
 	for i, claim := range []string{"0199eeee-0000-7000-8000-000000000001", "0199eeee-0000-7000-8000-000000000002"} {
-		st := stuckRun{Host: hostName(), Folder: fmt.Sprintf("dev:%d", i), Label: "~/game", Run: run, Claim: claim, Task: "SVA-12", PID: os.Getpid()}
+		st := stuckRun{Host: hostName(), Folder: fmt.Sprintf("dev:%d", i), Label: "~/game", Run: run, Claim: claim, Key: "SVA-12", PID: os.Getpid()}
 		st.Started, _ = processStart(os.Getpid()) // this very process: surely left
 		if err := writeStuck(dir, st); err != nil {
 			t.Fatal(err)

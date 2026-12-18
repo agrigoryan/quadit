@@ -24,7 +24,7 @@ func (w *world) leave(c Claim, pid int, started string) {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	rec := runRecord{Format: recordFormat, Machine: "3f9c0a7d5e21b864", Host: hostName(), Run: c.Run.ID, Claim: c.Run.ClaimID, Task: c.Task.Key, Program: w.program,
+	rec := runRecord{Format: recordFormat, Machine: "3f9c0a7d5e21b864", Host: hostName(), Run: c.Run.ID, Claim: c.Run.ClaimID, Key: c.Task.Key, Program: w.program,
 		Folder: w.folders[c.Task.ProjectKey], FolderID: identity, Label: c.FolderLabel, Attempt: 1, PID: pid, Started: started}
 	if err := writeJSONFile(w.key(c).record(w.dir), rec); err != nil {
 		w.t.Fatal(err)

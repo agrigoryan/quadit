@@ -132,7 +132,7 @@ func (m *mergeWorld) runOf(task string, chat *runChat) string {
 	if err != nil {
 		m.t.Skipf("the start of a process cannot be read here: %v", err)
 	}
-	rec := runRecord{Format: recordFormat, Machine: m.setup.MachineID, Host: hostName(), Run: k.run, Claim: k.claim, Task: task,
+	rec := runRecord{Format: recordFormat, Machine: m.setup.MachineID, Host: hostName(), Run: k.run, Claim: k.claim, Key: task,
 		Folder: m.repo, FolderID: m.identity, PID: os.Getpid(), Started: start, Chat: chat}
 	if err := writeJSONFile(k.record(m.dir), rec); err != nil {
 		m.t.Fatal(err)

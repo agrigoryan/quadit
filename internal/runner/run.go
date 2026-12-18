@@ -187,7 +187,7 @@ func (s *serving) runClaim(ctx context.Context, r *run) {
 		}
 		r.mask, r.secrets = newMask(c.Token, setup.Token, env)
 	}
-	r.rec = runRecord{Format: recordFormat, Machine: setup.MachineID, Host: hostName(), Run: c.Run.ID, Claim: c.Run.ClaimID, Task: c.Owner().Key, Program: c.Agent.Program,
+	r.rec = runRecord{Format: recordFormat, Machine: setup.MachineID, Host: hostName(), Run: c.Run.ID, Claim: c.Run.ClaimID, Key: c.Owner().Key, Program: c.Agent.Program,
 		Agent: c.Agent.Handle, Claimed: s.clock.Now().UTC().Format(time.RFC3339)}
 	if err := r.saveRecord(func(*runRecord) {}); err != nil {
 		// Nothing starts that could not be recovered.
@@ -840,7 +840,7 @@ func (r *run) finish(ctx context.Context, end ending, lock *os.File) {
 	}
 	if r.stuck {
 		st := stuckRun{Machine: r.setup.MachineID, Host: hostName(), Folder: r.folder.Identity, Label: r.folder.Label, Run: c.Run.ID, Claim: c.Run.ClaimID,
-			Task: c.Owner().Key, PID: r.stuckPID, Started: r.stuckStart}
+			Key: c.Owner().Key, PID: r.stuckPID, Started: r.stuckStart}
 		if err := writeStuck(s.cfg.Dir, st); err != nil {
 			s.notKept(fmt.Errorf("run %s: its stuck mark: %w", c.Run.ID, err))
 			// Then its run is closed: its files, its record among them,
