@@ -390,7 +390,7 @@ func TestReindexingAWorkspace(t *testing.T) {
 		const n = 1100
 		err := st.Write(ctx, w.ws.ID, func(tx store.Tx) error {
 			for i := range n {
-				cm := core.Comment{ID: id.New(), TaskID: task, SubjectType: "task", SubjectID: task, Kind: core.CommentPlain, AuthorID: w.owner.ID,
+				cm := core.Message{ID: id.New(), TaskID: task, SubjectType: "task", SubjectID: task, Kind: core.MessagePlain, AuthorID: w.owner.ID,
 					Body: fmt.Sprintf("remark%d", i), CreatedAt: w.e.Now()}
 				if err := tx.Insert(ctx, cm); err != nil {
 					return err

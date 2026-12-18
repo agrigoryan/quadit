@@ -207,8 +207,8 @@ func TestAReportSentTwiceIsAppliedOnce(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		var conv core.Conversation
-		if err := w.db().Get(w.ctx(), &conv, store.Eq("id", w.run(c.Run.ID).ConversationID)); err != nil || conv.Generation != 1 || conv.NativeSession != session {
+		var conv core.AgentSession
+		if err := w.db().Get(w.ctx(), &conv, store.Eq("id", w.run(c.Run.ID).SessionID)); err != nil || conv.Generation != 1 || conv.NativeSession != session {
 			t.Fatalf("accepted twice: %+v, %v", conv, err)
 		}
 		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, accept, id.New(), true, nil); err == nil {
@@ -363,9 +363,9 @@ func TestStopIsObeyed(t *testing.T) {
 }
 
 // commentsOn is a task's comments.
-func (w *world) commentsOn(key string) []core.Comment {
+func (w *world) commentsOn(key string) []core.Message {
 	w.t.Helper()
-	var cms []core.Comment
+	var cms []core.Message
 	if err := w.db().List(w.ctx(), &cms, store.Where(store.Eq("task_id", w.task(key).ID))); err != nil {
 		w.t.Fatal(err)
 	}

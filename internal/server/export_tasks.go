@@ -34,7 +34,7 @@ func (e *exporter) indexTasks(rows *exportRows) {
 	for _, d := range rows.decisions {
 		e.decisionsOn[d.TaskID] = append(e.decisionsOn[d.TaskID], d)
 	}
-	e.commentsOn = map[string][]core.Comment{}
+	e.commentsOn = map[string][]core.Message{}
 	for _, cm := range rows.comments {
 		e.commentsOn[cm.TaskID] = append(e.commentsOn[cm.TaskID], cm)
 	}
@@ -72,7 +72,7 @@ func (e *exporter) taskMarkdown(t core.Task) string {
 			b.WriteString("\n\n## Comments\n")
 		}
 		fmt.Fprintf(&b, "\n**%s**, %s", names.handle(cm.AuthorID), formatTime(cm.CreatedAt))
-		if cm.Kind == core.CommentResult {
+		if cm.Kind == core.MessageResult {
 			b.WriteString(" (result)")
 		}
 		b.WriteString("\n\n" + cm.Body + "\n")

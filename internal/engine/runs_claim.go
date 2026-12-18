@@ -238,7 +238,7 @@ func (e *Engine) ClaimRun(ctx context.Context, workspaceID, runnerID string, sta
 					if err := c.afresh(&run); err != nil {
 						return err
 					}
-					if err := c.tx.Get(c.ctx, &look.conv, store.Eq("id", run.ConversationID)); err != nil {
+					if err := c.tx.Get(c.ctx, &look.conv, store.Eq("id", run.SessionID)); err != nil {
 						return err
 					}
 				}
@@ -273,7 +273,7 @@ func (e *Engine) ClaimRun(ctx context.Context, workspaceID, runnerID string, sta
 // is now and its conversation.
 type look struct {
 	agent core.Member
-	conv  core.Conversation
+	conv  core.AgentSession
 }
 
 // readLooks reads the agents and conversations of runs, by run.
@@ -284,13 +284,13 @@ func (r runReads) readLooks(runs []core.Run) (map[string]look, error) {
 	}
 	var agentIDs, convIDs []string
 	for _, run := range runs {
-		agentIDs, convIDs = append(agentIDs, run.AgentID), append(convIDs, run.ConversationID)
+		agentIDs, convIDs = append(agentIDs, run.AgentID), append(convIDs, run.SessionID)
 	}
 	agents, err := store.ListIn[core.Member](r.ctx, r.db, "user_id", agentIDs)
 	if err != nil {
 		return nil, err
 	}
-	convs, err := store.ListIn[core.Conversation](r.ctx, r.db, "id", convIDs)
+	convs, err := store.ListIn[core.AgentSession](r.ctx, r.db, "id", convIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -298,12 +298,12 @@ func (r runReads) readLooks(runs []core.Run) (map[string]look, error) {
 	for _, m := range agents {
 		agentOf[m.UserID] = m
 	}
-	convOf := make(map[string]core.Conversation, len(convs))
+	convOf := make(map[string]core.AgentSession, len(convs))
 	for _, cv := range convs {
 		convOf[cv.ID] = cv
 	}
 	for _, run := range runs {
-		out[run.ID] = look{agent: agentOf[run.AgentID], conv: convOf[run.ConversationID]}
+		out[run.ID] = look{agent: agentOf[run.AgentID], conv: convOf[run.SessionID]}
 	}
 	return out, nil
 }
@@ -516,7 +516,7 @@ func (c *cx) claimItems(items []core.Notification, key string, run *core.Run) ([
 	for _, m := range people {
 		handleOf[m.UserID] = "@" + m.Handle
 	}
-	comments, err := store.ListIn[core.Comment](c.ctx, c.tx, "id", commentIDs, store.Live)
+	comments, err := store.ListIn[core.Message](c.ctx, c.tx, "id", commentIDs, store.Live)
 	if err != nil {
 		return nil, err
 	}
@@ -605,7 +605,7 @@ func cutNotice(key string) string {
 // the computer runnerID, in its folder whose label is folder and whose
 // mode is mode, with program (W14): a session is found by the path it was
 // made in, which the mode changes.
-func resumable(conv core.Conversation, runnerID, folder, mode, program string) bool {
+func resumable(conv core.AgentSession, runnerID, folder, mode, program string) bool {
 	return conv.SessionState == core.SessionOK && conv.NativeSession != "" && conv.RunnerID == runnerID && conv.FolderLabel == folder &&
 		cmp.Or(conv.FolderMode, core.FolderInPlace) == mode && conv.Program == program
 }
@@ -640,7 +640,7 @@ func (c *cx) afresh(run *core.Run) error {
 	if moved, err := c.move(run, []string{core.RunRequested}, p); err != nil || !moved {
 		return err
 	}
-	if err := c.giveUpSession(store.Eq("id", run.ConversationID)); err != nil {
+	if err := c.giveUpSession(store.Eq("id", run.SessionID)); err != nil {
 		return err
 	}
 	var ids []string
@@ -694,7 +694,7 @@ type offer struct {
 // placeMode is where a run of conversation conv works in a folder of
 // mode: a chat's in the folder of worktrees itself (core.PlaceMain), any
 // other in the folder's mode.
-func placeMode(conv core.Conversation, mode string) string {
+func placeMode(conv core.AgentSession, mode string) string {
 	mode = cmp.Or(mode, core.FolderInPlace)
 	if conv.Kind == core.ConversationChat && mode == core.FolderWorktree {
 		return core.PlaceMain
@@ -711,7 +711,7 @@ func placeMode(conv core.Conversation, mode string) string {
 // folder's own lock, as a run in place does: it waits for another run
 // there, a chat's or one in place, and for nothing else; tasks go on in
 // their worktrees beside it.
-func (o offer) placeBusy(run core.Run, conv core.Conversation) bool {
+func (o offer) placeBusy(run core.Run, conv core.AgentSession) bool {
 	label := o.folders[run.ProjectID]
 	if o.busy[label] || o.busyMain[label] && o.modes[run.ProjectID] != core.FolderWorktree {
 		return true
@@ -1117,7 +1117,7 @@ func NewTaskOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy
 // runOutlook is RunOutlook past the task's own state; t is made or not.
 func runOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy string, byAgent bool, t core.Task, made bool, now int64) (Outlook, error) {
 	r := runReads{ctx: ctx, db: db, at: now}
-	conv := core.Conversation{TaskID: t.ID, AgentID: agent.UserID, ProjectID: t.ProjectID}
+	conv := core.AgentSession{TaskID: t.ID, AgentID: agent.UserID, ProjectID: t.ProjectID}
 	if made {
 		if _, err := store.Find(ctx, db, &conv, store.Eq("task_id", t.ID), store.Eq("agent_id", agent.UserID)); err != nil {
 			return Outlook{}, err

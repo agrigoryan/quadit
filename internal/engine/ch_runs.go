@@ -93,8 +93,8 @@ func (c *cx) stopRun(run core.Run, force bool) error {
 		}
 		return conflictErr("the run moved on as it was being stopped; try again")
 	}
-	var conv core.Conversation
-	if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.ConversationID)); err != nil {
+	var conv core.AgentSession
+	if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.SessionID)); err != nil {
 		return err
 	}
 	queued, err := pending(c, conv, run.AskedBy)
@@ -186,8 +186,8 @@ func runRetry(c *cx, a runRetryArgs) error {
 	if why != "" {
 		return conflictErr("%s", why)
 	}
-	var conv core.Conversation
-	if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.ConversationID)); err != nil {
+	var conv core.AgentSession
+	if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.SessionID)); err != nil {
 		return err
 	}
 	again := c.newRun(conv, run.AskedBy, false, carried[0].Seq, carried[0].Type, verdict{})
@@ -224,13 +224,13 @@ func (r runReads) retryWhy(run core.Run, asker core.Member) (string, []core.Noti
 		return "only the person this run was for asks it again: write to the agent instead", nil, nil
 	}
 	var latest []core.RunHead
-	if err := r.db.List(r.ctx, &latest, store.Q{Where: []store.Cond{store.Eq("conversation_id", run.ConversationID)}, Order: "-requested_at,-id", Limit: 1}); err != nil {
+	if err := r.db.List(r.ctx, &latest, store.Q{Where: []store.Cond{store.Eq("conversation_id", run.SessionID)}, Order: "-requested_at,-id", Limit: 1}); err != nil {
 		return "", nil, err
 	}
 	if len(latest) == 1 && latest[0].ID != run.ID {
 		return "a later run of the agent on this task came after it: ask again from there", nil, nil
 	}
-	if open, err := r.hasOpenRun(run.ConversationID); err != nil || open {
+	if open, err := r.hasOpenRun(run.SessionID); err != nil || open {
 		return "the agent has a run open on this task", nil, err
 	}
 	st, err := r.readStanding([]core.Run{run})
@@ -293,8 +293,8 @@ func RunsToRetry(ctx context.Context, db store.DB, asker core.Member, runs []cor
 	}
 	latest := map[string]core.Run{}
 	for _, run := range runs {
-		if had, ok := latest[run.ConversationID]; !ok || run.RequestedAt > had.RequestedAt || run.RequestedAt == had.RequestedAt && run.ID > had.ID {
-			latest[run.ConversationID] = run
+		if had, ok := latest[run.SessionID]; !ok || run.RequestedAt > had.RequestedAt || run.RequestedAt == had.RequestedAt && run.ID > had.ID {
+			latest[run.SessionID] = run
 		}
 	}
 	r := runReads{ctx: ctx, db: db, at: now}
@@ -349,7 +349,7 @@ func conversationFresh(c *cx, a conversationFreshArgs) error {
 		return invalid("agent", "@%s is a person; a conversation is an agent's", agent.Handle)
 	}
 	c.key = t.Key
-	var conv core.Conversation
+	var conv core.AgentSession
 	there, err := store.Find(c.ctx, c.tx, &conv, store.Eq("task_id", t.ID), store.Eq("agent_id", agent.UserID))
 	if err != nil || !there {
 		return err

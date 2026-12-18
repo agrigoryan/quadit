@@ -231,8 +231,8 @@ func epicRestore(c *cx, a idArgs) error {
 }
 
 // epicComments are the live comments on an epic.
-func (c *cx) epicComments(e core.Epic) ([]core.Comment, error) {
-	var comments []core.Comment
+func (c *cx) epicComments(e core.Epic) ([]core.Message, error) {
+	var comments []core.Message
 	err := c.tx.List(c.ctx, &comments, store.Where(store.Eq("epic_id", e.ID), store.Live))
 	return comments, err
 }

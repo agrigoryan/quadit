@@ -350,13 +350,13 @@ func (w *world) ownRunsOf(agent, key string, n, changes int) {
 	w.t.Helper()
 	t := w.task(key)
 	err := w.st.Write(w.ctx(), w.ws.ID, func(tx store.Tx) error {
-		var conv core.Conversation
+		var conv core.AgentSession
 		there, err := store.Find(w.ctx(), tx, &conv, store.Eq("task_id", t.ID), store.Eq("agent_id", agent))
 		if err != nil {
 			return err
 		}
 		if !there {
-			conv = core.Conversation{ID: id.New(), WorkspaceID: w.ws.ID, Kind: core.ConversationTask, TaskID: t.ID, AgentID: agent, ProjectID: t.ProjectID,
+			conv = core.AgentSession{ID: id.New(), WorkspaceID: w.ws.ID, Kind: core.ConversationTask, TaskID: t.ID, AgentID: agent, ProjectID: t.ProjectID,
 				SessionState: core.SessionNone, CreatedAt: w.e.Now()}
 			if err := tx.Insert(w.ctx(), conv); err != nil {
 				return err
@@ -364,7 +364,7 @@ func (w *world) ownRunsOf(agent, key string, n, changes int) {
 		}
 		for i := range n {
 			now := w.e.Now() - int64(n-i)*1000
-			if err := tx.Insert(w.ctx(), core.Run{ID: id.New(), WorkspaceID: w.ws.ID, ConversationID: conv.ID, AgentID: agent, TaskID: t.ID, ProjectID: t.ProjectID,
+			if err := tx.Insert(w.ctx(), core.Run{ID: id.New(), WorkspaceID: w.ws.ID, SessionID: conv.ID, AgentID: agent, TaskID: t.ID, ProjectID: t.ProjectID,
 				State: core.RunDone, ByAgent: true, AskedBy: w.owner.ID, Attempt: 1, Changes: changes, RequestedAt: now, ClaimedAt: now, EndedAt: now}); err != nil {
 				return err
 			}
@@ -428,7 +428,7 @@ func TestPendingItemsMakeTheNextRun(t *testing.T) {
 		if len(runs) != 3 || slices.ContainsFunc(runs, func(r core.Run) bool { return r.State != core.RunDone }) {
 			t.Fatalf("the runs: %+v", runs)
 		}
-		var replies []core.Comment
+		var replies []core.Message
 		if err := w.db().List(w.ctx(), &replies, store.Q{Where: []store.Cond{store.NotNull("run_id")}, Order: "created_seq"}); err != nil {
 			t.Fatal(err)
 		}

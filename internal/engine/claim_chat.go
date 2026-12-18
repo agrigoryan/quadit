@@ -231,12 +231,12 @@ func (c *cx) chatHistory(chat core.Task, handed []core.Notification) ([]HistoryI
 			inItems[n.EntityID] = true
 		}
 	}
-	var comments []core.Comment
+	var comments []core.Message
 	if err := c.tx.List(c.ctx, &comments, store.Q{Where: []store.Cond{store.Eq("task_id", chat.ID), store.Eq("subject_type", "task"), store.Live},
 		Order: "-created_seq,id", Limit: claimHistoryMost + len(inItems) + 1}); err != nil {
 		return nil, false, err
 	}
-	comments = slices.DeleteFunc(comments, func(cm core.Comment) bool { return inItems[cm.ID] })
+	comments = slices.DeleteFunc(comments, func(cm core.Message) bool { return inItems[cm.ID] })
 	more := len(comments) > claimHistoryMost
 	comments = comments[:min(len(comments), claimHistoryMost)]
 	slices.Reverse(comments)
@@ -254,7 +254,7 @@ func (c *cx) chatHistory(chat core.Task, handed []core.Notification) ([]HistoryI
 	}
 	out := make([]HistoryItem, len(comments))
 	for i, cm := range comments {
-		out[i] = HistoryItem{ID: cm.ID, Seq: cm.CreatedSeq, Type: cmp.Or(cm.Kind, core.CommentPlain), Author: handleOf[cm.AuthorID],
+		out[i] = HistoryItem{ID: cm.ID, Seq: cm.CreatedSeq, Type: cmp.Or(cm.Kind, core.MessagePlain), Author: handleOf[cm.AuthorID],
 			Text: handedText(auth.BlankTokens(cm.Body), chat.Key)}
 	}
 	return out, more, nil

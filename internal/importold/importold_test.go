@@ -232,7 +232,7 @@ func TestTheOldBackupComesOverWhole(t *testing.T) {
 
 		t.Run("pages, comment marks, the database and its view", func(t *testing.T) {
 			page := get[core.Doc](t, db, store.Eq("title", "Boss design"))
-			mark := get[core.Comment](t, db, store.Eq("doc_id", page.ID))
+			mark := get[core.Message](t, db, store.Eq("doc_id", page.ID))
 			out := ada.call("GET", "/api/v1/w/games/docs/"+page.ID, nil, http.StatusOK)
 			if !strings.Contains(out, `"comment":"`+mark.ID+`"`) || !strings.Contains(out, "three phases") {
 				t.Errorf("the page lost its comment mark: %s", out)

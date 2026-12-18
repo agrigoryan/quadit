@@ -162,7 +162,7 @@ func (c *cx) writeMarks(d core.Doc, ed *editor) error {
 
 // rethread gives a deleted thread's marker to the comment that heads the
 // thread now (heir), or takes it off the page's words when nobody does.
-func (c *cx) rethread(cm core.Comment, heir string) error {
+func (c *cx) rethread(cm core.Message, heir string) error {
 	var d core.Doc
 	if there, err := store.Find(c.ctx, c.tx, &d, store.Eq("id", cm.DocID), store.Live); !there {
 		return err // a page in the trash keeps its words as they are
@@ -280,7 +280,7 @@ func (c *cx) keepMarks(d core.Doc, ed *editor) error {
 
 	// Each thread the edit touched is on the first block its words are in,
 	// or on the page as a whole when they are nowhere.
-	var placed []core.Comment
+	var placed []core.Message
 	for _, t := range slices.Sorted(maps.Keys(touchedThreads)) {
 		placed = append(placed, threads[t])
 	}
@@ -302,7 +302,7 @@ func (c *cx) settleMarks(d core.Doc, ed *editor) error {
 			dropStrangers(ed, r, threads)
 		}
 	}
-	all := make([]core.Comment, 0, len(threads))
+	all := make([]core.Message, 0, len(threads))
 	for _, t := range slices.Sorted(maps.Keys(threads)) {
 		all = append(all, threads[t])
 	}
@@ -310,12 +310,12 @@ func (c *cx) settleMarks(d core.Doc, ed *editor) error {
 }
 
 // wordThreads is a page's live threads on words, by id.
-func (c *cx) wordThreads(d core.Doc) (map[string]core.Comment, error) {
-	var roots []core.Comment
+func (c *cx) wordThreads(d core.Doc) (map[string]core.Message, error) {
+	var roots []core.Message
 	if err := c.tx.List(c.ctx, &roots, store.Where(store.Eq("doc_id", d.ID), store.Null("parent_id"), store.NotNull("quote"), store.Live)); err != nil {
 		return nil, err
 	}
-	threads := map[string]core.Comment{}
+	threads := map[string]core.Message{}
 	for _, cm := range roots {
 		threads[cm.ID] = cm
 	}
@@ -324,7 +324,7 @@ func (c *cx) wordThreads(d core.Doc) (map[string]core.Comment, error) {
 
 // dropStrangers takes the markers of threads that are not among threads
 // off a block.
-func dropStrangers(ed *editor, r *core.Block, threads map[string]core.Comment) {
+func dropStrangers(ed *editor, r *core.Block, threads map[string]core.Message) {
 	if kept := md.RenameThreads(r.Content, func(t string) string { return keepIf(t, threads) }); string(kept) != string(r.Content) {
 		ed.setMarks(r.ID, kept)
 	}
@@ -334,7 +334,7 @@ func dropStrangers(ed *editor, r *core.Block, threads map[string]core.Comment) {
 // marker: on the first block, in reading order, that has it, attached
 // again if it was detached; or, when no block has it, on the page as a
 // whole, detached with its quote, of which the change warns.
-func (c *cx) placeThreads(d core.Doc, ed *editor, threads []core.Comment) error {
+func (c *cx) placeThreads(d core.Doc, ed *editor, threads []core.Message) error {
 	order := ed.order()
 	for _, cm := range threads {
 		on := ""
@@ -376,7 +376,7 @@ func (c *cx) placeThreads(d core.Doc, ed *editor, threads []core.Comment) error 
 }
 
 // keepIf is a thread's id when it is one of threads, else "" (taken off).
-func keepIf(id string, threads map[string]core.Comment) string {
+func keepIf(id string, threads map[string]core.Message) string {
 	if _, ok := threads[id]; ok {
 		return id
 	}

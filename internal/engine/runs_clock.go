@@ -414,9 +414,9 @@ func FolderReplaced(ctx context.Context, tx store.Tx, workspaceID, runnerID, pro
 	}
 	var convIDs []string
 	for _, run := range waiting {
-		convIDs = append(convIDs, run.ConversationID)
+		convIDs = append(convIDs, run.SessionID)
 	}
-	convs, err := store.ListIn[core.Conversation](ctx, tx, "id", convIDs, store.Eq("runner_id", runnerID))
+	convs, err := store.ListIn[core.AgentSession](ctx, tx, "id", convIDs, store.Eq("runner_id", runnerID))
 	if err != nil {
 		return err
 	}
@@ -442,7 +442,7 @@ func (c *cx) afreshContinuations(where ...store.Cond) error {
 	actor, system := c.actor, c.system
 	defer func() { c.actor, c.system = actor, system }()
 	c.system = true
-	var convs []core.Conversation
+	var convs []core.AgentSession
 	if err := c.tx.List(c.ctx, &convs, store.Where(where...)); err != nil {
 		return err
 	}
@@ -489,7 +489,7 @@ func (e *Engine) reconsiderOutcomes(ctx context.Context, workspaceID string) err
 			continue
 		}
 		seen[n.UserID+"|"+n.TaskID] = true
-		var conv core.Conversation
+		var conv core.AgentSession
 		if found, err := store.Find(ctx, db, &conv, store.Eq("agent_id", n.UserID), store.Eq("task_id", n.TaskID)); err != nil || !found {
 			failed = append(failed, err)
 			continue
@@ -516,7 +516,7 @@ func (e *Engine) reconsiderOutcomes(ctx context.Context, workspaceID string) err
 // reconsider starts what conversation convID's pending items ask, as its
 // last run's end would have (startNext), unless it has a run open.
 func (c *cx) reconsider(convID string) error {
-	var conv core.Conversation
+	var conv core.AgentSession
 	if err := c.tx.Get(c.ctx, &conv, store.Eq("id", convID)); err != nil {
 		return err
 	}

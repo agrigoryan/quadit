@@ -978,9 +978,9 @@ func TestTheStartingCopyFillsItsLatestWithWhatTheCallerMaySee(t *testing.T) {
 		ctx := context.Background()
 		db := st.In(me.Workspace.ID)
 		agent := s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Busy", "handle": "busy"})["ref"].(string)
-		convs := map[string]core.Conversation{}
+		convs := map[string]core.AgentSession{}
 		for _, task := range []core.Task{sva1.Task, ops1.Task} {
-			convs[task.ID] = core.Conversation{ID: id.New(), Kind: core.ConversationTask, TaskID: task.ID, AgentID: agent, ProjectID: task.ProjectID,
+			convs[task.ID] = core.AgentSession{ID: id.New(), Kind: core.ConversationTask, TaskID: task.ID, AgentID: agent, ProjectID: task.ProjectID,
 				SessionState: core.SessionNone, CreatedAt: 1}
 			if err := db.Insert(ctx, convs[task.ID]); err != nil {
 				t.Fatal(err)
@@ -992,7 +992,7 @@ func TestTheStartingCopyFillsItsLatestWithWhatTheCallerMaySee(t *testing.T) {
 			conv := convs[taskID]
 			for _, row := range []any{
 				core.Notification{ID: id.New(), UserID: me.Me.UserID, Seq: int64(1000 + i), Type: core.NoteComment, ActorID: agent, TaskID: taskID, CreatedAt: at},
-				core.Run{ID: id.New(), ConversationID: conv.ID, AgentID: agent, TaskID: taskID, ProjectID: conv.ProjectID, State: core.RunDone, Attempt: 1,
+				core.Run{ID: id.New(), SessionID: conv.ID, AgentID: agent, TaskID: taskID, ProjectID: conv.ProjectID, State: core.RunDone, Attempt: 1,
 					RequestedAt: at, EndedAt: at},
 			} {
 				if err := db.Insert(ctx, row); err != nil {

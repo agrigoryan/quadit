@@ -115,7 +115,7 @@ func (who *viewer) chatViews(ctx context.Context, chats []core.Task) ([]chatView
 	for i, t := range chats {
 		out[i] = chatView{ID: t.ID, Key: t.Key, Title: t.Title, Project: names.projects[t.ProjectID].Key, Agent: names.handle(t.AssigneeID),
 			Person: names.handle(t.CreatedBy), ArchivedAt: t.ArchivedAt, ActivitySeq: t.ActivitySeq, Run: runOf[t.ID]}
-		var last []core.Comment
+		var last []core.Message
 		if err := who.db.List(ctx, &last, store.Q{Where: []store.Cond{store.Eq("task_id", t.ID), store.Eq("subject_type", "task"), store.Live},
 			Order: "-created_seq,id", Limit: 1}); err != nil {
 			return nil, err

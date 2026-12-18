@@ -42,7 +42,7 @@ type threadComment struct {
 // pageThreads are the comment threads on a page, oldest first. A reply
 // whose first comment was deleted went with it.
 func (who *viewer) pageThreads(ctx context.Context, page core.Doc) ([]threadView, error) {
-	var comments []core.Comment
+	var comments []core.Message
 	if err := who.db.List(ctx, &comments, store.Q{Where: []store.Cond{store.Eq("doc_id", page.ID), store.Live}, Order: "created_seq"}); err != nil {
 		return nil, err
 	}
@@ -213,7 +213,7 @@ type noteRefs struct {
 // cannot be read, is left out: the item is told without it.
 func (who *viewer) refsOf(ctx context.Context, n core.Notification) noteRefs {
 	refs := noteRefs{Page: n.DocID, Epic: n.EpicID}
-	var cm core.Comment
+	var cm core.Message
 	if n.EntityType != "comment" || !who.foundForLine(ctx, &cm, store.Eq("id", n.EntityID), store.Live) {
 		return refs
 	}

@@ -287,7 +287,7 @@ var rowKinds = []rowKind{
 	kindOf("decisions", onTask(func(d core.Decision) string { return d.TaskID })).
 		copied(toEveryone(live("created_seq"))).exported(live("created_seq")),
 	exportOnly[core.Option]("decision_options", live("rank")),
-	exportOnly[core.Comment]("comments", live("created_seq")),
+	exportOnly[core.Message]("comments", live("created_seq")),
 	kindOf("relations", rule[core.Relation](visibleRelations)).
 		listedBy(relationsQuery).copied(toEveryone(store.Q{})).exported(store.Q{}),
 	kindOf("links", rule[core.TaskLink](visibleLinks)).

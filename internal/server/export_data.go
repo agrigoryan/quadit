@@ -16,7 +16,7 @@ type exportRows struct {
 	tables    []exportTable
 	decisions []core.Decision
 	options   []core.Option
-	comments  []core.Comment
+	comments  []core.Message
 	atts      []core.Attachment
 	files     []core.File
 	docs      []core.Doc
@@ -48,7 +48,7 @@ func (e *exporter) load() (*exportRows, error) {
 		r.tables = append(r.tables, exportTable{kind.name, rows})
 		byName[kind.name] = rows
 	}
-	r.decisions, r.options, r.comments = byName["decisions"].([]core.Decision), byName["decision_options"].([]core.Option), byName["comments"].([]core.Comment)
+	r.decisions, r.options, r.comments = byName["decisions"].([]core.Decision), byName["decision_options"].([]core.Option), byName["comments"].([]core.Message)
 	r.atts, r.files = byName["attachments"].([]core.Attachment), byName["files"].([]core.File)
 	r.docs, r.blocks = byName["docs"].([]core.Doc), byName["blocks"].([]core.Block)
 	var err error

@@ -29,7 +29,7 @@ func TestUpgradeGivesRunsTheirTranscripts(t *testing.T) {
 			}
 			task, project := id.New(), id.New()
 			// The conversation as that version has it, without today's later columns.
-			conv := core.Conversation{ID: id.New()}
+			conv := core.AgentSession{ID: id.New()}
 			if err := st.Exec(ctx, "INSERT INTO conversations (id, workspace_id, kind, task_id, agent_id, project_id, program, native_session, session_state, "+
 				"folder_label, generation, created_at, updated_seq) VALUES ('"+conv.ID+"', '"+ws.ID+"', 'task', '"+task+"', '"+agent.ID+"', '"+project+"', '', '', 'none', '', 0, 1, 0)"); err != nil {
 				t.Fatal(err)

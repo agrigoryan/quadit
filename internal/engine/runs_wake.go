@@ -123,7 +123,7 @@ type verdict struct {
 
 // decide is rows 6 to 10 for a waking item of conversation conv, for
 // askedBy, an agent asking or not.
-func (r runReads) decide(agent core.Member, conv core.Conversation, askedBy string, byAgent bool) (verdict, error) {
+func (r runReads) decide(agent core.Member, conv core.AgentSession, askedBy string, byAgent bool) (verdict, error) {
 	switch {
 	case askedBy == "":
 		return verdict{reason: core.RunNoAsker}, nil
@@ -147,7 +147,7 @@ func (r runReads) decide(agent core.Member, conv core.Conversation, askedBy stri
 // runs on the task that ended in the last capWindow were both asked by an
 // agent and changed nothing (a person's run between clears it; reading or
 // archiving the inbox is no change).
-func (r runReads) capReached(conv core.Conversation) (verdict, error) {
+func (r runReads) capReached(conv core.AgentSession) (verdict, error) {
 	counted := []store.Cond{store.Eq("agent_id", conv.AgentID), store.Eq("by_agent", true), store.Gte("requested_at", r.at-capWindow.Milliseconds()),
 		store.Either(store.NotNull("claimed_at"), store.In("state", core.OpenRunStates))}
 	var lifts int64

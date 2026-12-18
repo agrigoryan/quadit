@@ -255,7 +255,7 @@ func (who *viewer) pageAnswer(ctx context.Context, page core.Doc, blocks []core.
 		children = keep(children, func(child core.Doc) bool { return child.Kind != core.DocRow })
 	}
 	out["children"] = children
-	var comments []core.Comment
+	var comments []core.Message
 	if err := who.db.List(ctx, &comments, store.Q{Where: []store.Cond{store.Eq("doc_id", page.ID), store.Live}, Order: "created_seq"}); err != nil {
 		return nil, err
 	}

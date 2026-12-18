@@ -788,13 +788,13 @@ const outcomeCapForTest = 12
 func (o *outcomeWorld) outcomeRuns(n int) {
 	o.t.Helper()
 	chat := o.task(o.chat)
-	var conv core.Conversation
+	var conv core.AgentSession
 	if err := o.db().Get(o.ctx(), &conv, store.Eq("task_id", chat.ID), store.Eq("agent_id", o.alpha)); err != nil {
 		o.t.Fatal(err)
 	}
 	for i := range n {
 		at := o.e.Now() - int64(n-i)*1000
-		if err := o.db().Insert(o.ctx(), core.Run{ID: id.New(), WorkspaceID: o.ws.ID, ConversationID: conv.ID, AgentID: o.alpha, TaskID: chat.ID,
+		if err := o.db().Insert(o.ctx(), core.Run{ID: id.New(), WorkspaceID: o.ws.ID, SessionID: conv.ID, AgentID: o.alpha, TaskID: chat.ID,
 			ProjectID: chat.ProjectID, State: core.RunDone, ByAgent: true, AskedBy: o.mia, CauseType: core.NoteHandoff, Attempt: 1,
 			RequestedAt: at, ClaimedAt: at, EndedAt: at}); err != nil {
 			o.t.Fatal(err)

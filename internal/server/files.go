@@ -943,7 +943,7 @@ func attachmentEpic(ctx context.Context, db store.DB, a core.Attachment) (epic c
 	if a.SubjectType != "comment" {
 		return epic, false, nil
 	}
-	var comment core.Comment
+	var comment core.Message
 	if there, err := store.Find(ctx, db, &comment, store.Eq("id", a.SubjectID)); err != nil || !there || comment.EpicID == "" {
 		return epic, false, err
 	}

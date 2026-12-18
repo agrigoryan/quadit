@@ -108,11 +108,11 @@ const (
 // claimed or running.
 const TokenRun = "run"
 
-// Conversation is one agent on one task: the program's session the runs
+// AgentSession is one agent on one task: the program's session the runs
 // of it go on in, which computer and folder made it, and a generation
 // that grows each time the session is started afresh. It is the server's,
 // not a synced row: a run carries what a page shows of it.
-type Conversation struct {
+type AgentSession struct {
 	ID            string `json:"id" db:"id"`
 	WorkspaceID   string `json:"-" db:"workspace_id"`
 	Kind          string `json:"kind" db:"kind"` // ConversationTask or ConversationChat
@@ -138,7 +138,7 @@ type Conversation struct {
 type Run struct {
 	ID             string `json:"id" db:"id"`
 	WorkspaceID    string `json:"-" db:"workspace_id"`
-	ConversationID string `json:"conversation_id" db:"conversation_id"`
+	SessionID string `json:"conversation_id" db:"conversation_id"`
 	AgentID        string `json:"agent_id" db:"agent_id"`
 	TaskID         string `json:"task_id" db:"task_id"`
 	ProjectID      string `json:"project_id" db:"project_id"`
@@ -358,7 +358,7 @@ type RunTranscript struct {
 type RunHead struct {
 	ID              string    `db:"id"`
 	WorkspaceID     string    `db:"workspace_id"`
-	ConversationID  string    `db:"conversation_id"`
+	SessionID  string    `db:"conversation_id"`
 	AgentID         string    `db:"agent_id"`
 	TaskID          string    `db:"task_id"`
 	ProjectID       string    `db:"project_id"`
@@ -389,7 +389,7 @@ type RunHead struct {
 
 // Run is the run h is the head of, with what it said left empty.
 func (h RunHead) Run() Run {
-	return Run{ID: h.ID, WorkspaceID: h.WorkspaceID, ConversationID: h.ConversationID, AgentID: h.AgentID, TaskID: h.TaskID, ProjectID: h.ProjectID,
+	return Run{ID: h.ID, WorkspaceID: h.WorkspaceID, SessionID: h.SessionID, AgentID: h.AgentID, TaskID: h.TaskID, ProjectID: h.ProjectID,
 		State: h.State, Reason: h.Reason, CauseSeq: h.CauseSeq, CauseType: h.CauseType, ByAgent: h.ByAgent, AskedBy: h.AskedBy, ContinuesRun: h.ContinuesRun, RetryOf: h.RetryOf, Line: h.Line,
 		RunnerID: h.RunnerID, ClaimID: h.ClaimID, ClaimedUntil: h.ClaimedUntil, Attempt: h.Attempt, Program: h.Program, RequestedAt: h.RequestedAt,
 		ClaimedAt: h.ClaimedAt, AcceptedAt: h.AcceptedAt, StopRequestedAt: h.StopRequestedAt, Forced: h.ForcedAt != 0, ForcedAt: h.ForcedAt, MachineName: h.MachineName, FolderLabel: h.FolderLabel,

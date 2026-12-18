@@ -147,7 +147,7 @@ func TestAMovedTasksRunsStopAndAskAgain(t *testing.T) {
 		if _, err := w.asRun(alpha, c.Run.ID, "comment.create", M{"task": key, "body": "Still here."}); err == nil {
 			t.Fatal("a moved run's token still acts")
 		}
-		var conv core.Conversation
+		var conv core.AgentSession
 		if err := w.db().Get(w.ctx(), &conv, store.Eq("agent_id", alpha)); err != nil {
 			t.Fatal(err)
 		}
@@ -450,7 +450,7 @@ func TestAReplyNamesNobodyForGood(t *testing.T) {
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 		c := w.claim(comp)
 		w.finish(comp, c, "Drawn; @beta can ink it.")
-		var reply core.Comment
+		var reply core.Message
 		for _, cm := range w.commentsOn(key) {
 			if cm.RunID == c.Run.ID {
 				reply = cm
@@ -479,7 +479,7 @@ func TestARunsReplyStaysAsSaid(t *testing.T) {
 		comp := w.computer(w.owner.ID, "SVA")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 		w.finish(comp, w.claim(comp), "Drawn.")
-		var reply core.Comment
+		var reply core.Message
 		for _, cm := range w.commentsOn(key) {
 			if cm.RunID != "" {
 				reply = cm

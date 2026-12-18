@@ -208,12 +208,12 @@ func (who *viewer) sessionsIn(ctx context.Context, asked withSessions, runners [
 	if len(taskIDs) == 0 {
 		return out, nil
 	}
-	convs, err := store.ListIn[core.Conversation](ctx, who.db, "task_id", taskIDs, store.In("runner_id", ownIDs),
+	convs, err := store.ListIn[core.AgentSession](ctx, who.db, "task_id", taskIDs, store.In("runner_id", ownIDs),
 		store.Eq("folder_mode", core.FolderWorktree), store.Eq("session_state", core.SessionOK))
 	if err != nil {
 		return nil, err
 	}
-	slices.SortFunc(convs, func(a, b core.Conversation) int {
+	slices.SortFunc(convs, func(a, b core.AgentSession) int {
 		return cmp.Or(cmp.Compare(a.CreatedAt, b.CreatedAt), cmp.Compare(a.ID, b.ID))
 	})
 	for _, conv := range convs {

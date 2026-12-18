@@ -148,7 +148,7 @@ func TestTheEpicPageRows(t *testing.T) {
 		s.change(t, s.owner, "", "link.set", M{"epic": epic, "kind": "url", "url": "https://example.com/spec"})
 		var rows struct {
 			Epic        core.Epic
-			Comments    []core.Comment
+			Comments    []core.Message
 			Links       []core.TaskLink
 			Attachments []core.Attachment
 		}

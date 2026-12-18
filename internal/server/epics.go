@@ -113,7 +113,7 @@ func (s *Server) handleShowEpic(x *c) error {
 // live comments, oldest first, its links the viewer may see, and the files
 // on its comments.
 func (who *viewer) epicRows(ctx context.Context, epic core.Epic) (map[string]any, error) {
-	var comments []core.Comment
+	var comments []core.Message
 	if err := who.db.List(ctx, &comments, store.Q{Where: []store.Cond{store.Eq("epic_id", epic.ID), store.Live}, Order: "created_seq"}); err != nil {
 		return nil, err
 	}
@@ -297,7 +297,7 @@ func (who *viewer) epicSummary(ctx context.Context, epic core.Epic) (epicSummary
 		return epicSummary{}, err
 	}
 
-	var comments []core.Comment
+	var comments []core.Message
 	if err := who.db.List(ctx, &comments, store.Q{Where: []store.Cond{store.Eq("epic_id", epic.ID), store.Live}, Order: "-created_seq", Limit: epicLastComments}); err != nil {
 		return epicSummary{}, err
 	}

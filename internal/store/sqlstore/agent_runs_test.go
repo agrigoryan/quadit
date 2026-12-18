@@ -57,7 +57,7 @@ func TestUpgradeKeepsCommentsAndInboxItemsAsTheyWere(t *testing.T) {
 				t.Fatal(err)
 			}
 			db := st.In(ws.ID)
-			var commentBefore core.Comment
+			var commentBefore core.Message
 			if err := db.Get(ctx, &commentBefore, store.Eq("id", comment)); err != nil {
 				t.Fatal(err)
 			}
@@ -83,7 +83,7 @@ func TestUpgradeKeepsCommentsAndInboxItemsAsTheyWere(t *testing.T) {
 			}
 
 			upgrade(t, st)
-			var commentAfter core.Comment
+			var commentAfter core.Message
 			if err := db.Get(ctx, &commentAfter, store.Eq("id", comment)); err != nil {
 				t.Fatal(err)
 			}

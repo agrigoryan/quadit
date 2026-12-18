@@ -119,7 +119,7 @@ func TestAFailedReadIsNotTakenForAMissingRow(t *testing.T) {
 			// not told of the reply. Those the reply answers are read as a
 			// list of the thread's comments.
 			failing(t, "comment.create", M{"parent": first, "body": "a reply"}, func(dst any, _ []store.Cond) bool {
-				_, thread := dst.(*[]core.Comment)
+				_, thread := dst.(*[]core.Message)
 				return thread
 			})
 		})

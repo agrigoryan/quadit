@@ -127,7 +127,7 @@ func attachmentAdd(c *cx, a attachArgs) error {
 		}
 		subjectType, subjectID, a.Task = "decision", decision.ID, decision.TaskID
 	case a.Comment != "":
-		cm, err := loadLive[core.Comment](c, "comment", "comment", a.Comment)
+		cm, err := loadLive[core.Message](c, "comment", "comment", a.Comment)
 		if err != nil {
 			return err
 		}
@@ -218,7 +218,7 @@ func (c *cx) runMayShow(fileID string) (bool, error) {
 func (c *cx) placeOf(at core.Attachment) (where place, audience string, err error) {
 	docID := at.SubjectID
 	if at.SubjectType == "comment" {
-		var cm core.Comment
+		var cm core.Message
 		if err := c.tx.Get(c.ctx, &cm, store.Eq("id", at.SubjectID)); err != nil {
 			return where, "", err
 		}
@@ -382,7 +382,7 @@ func (c *cx) templatesHolding(fileID string) (int, error) {
 func AttachmentPage(ctx context.Context, db store.DB, a core.Attachment) (page core.Doc, there bool, err error) {
 	pageID := a.SubjectID
 	if a.SubjectType == "comment" {
-		var comment core.Comment
+		var comment core.Message
 		if there, err := store.Find(ctx, db, &comment, store.Eq("id", a.SubjectID)); err != nil || !there {
 			return page, false, err
 		}

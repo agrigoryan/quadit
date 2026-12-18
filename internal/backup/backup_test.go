@@ -547,9 +547,9 @@ func TestAPageBroughtBackKeepsItsThreadsOnItsWords(t *testing.T) {
 			return res.Ref
 		}
 		db := st.In(ws.ID)
-		comment := func(id string) core.Comment {
+		comment := func(id string) core.Message {
 			t.Helper()
-			var cm core.Comment
+			var cm core.Message
 			if err := db.Get(ctx, &cm, store.Eq("id", id)); err != nil {
 				t.Fatal(err)
 			}

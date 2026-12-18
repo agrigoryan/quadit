@@ -51,7 +51,7 @@ func TestUpgradeMakesRoomForCommentsAndLinksOnEpics(t *testing.T) {
 
 			upgrade(t, st)
 			db := st.In(ws.ID)
-			var cm core.Comment
+			var cm core.Message
 			if err := db.Get(ctx, &cm, store.Eq("id", reply)); err != nil {
 				t.Fatal(err)
 			}
@@ -78,7 +78,7 @@ func TestUpgradeMakesRoomForCommentsAndLinksOnEpics(t *testing.T) {
 				}
 			}
 			// The new places are there: a comment on the epic, a link from it.
-			onEpic := core.Comment{ID: id.New(), WorkspaceID: ws.ID, EpicID: epic, SubjectType: "epic", SubjectID: epic, Kind: core.CommentPlain,
+			onEpic := core.Message{ID: id.New(), WorkspaceID: ws.ID, EpicID: epic, SubjectType: "epic", SubjectID: epic, Kind: core.MessagePlain,
 				AuthorID: owner.ID, Body: "Looks good", CreatedAt: 1, CreatedSeq: 1, UpdatedSeq: 1}
 			if err := db.Insert(ctx, onEpic); err != nil {
 				t.Fatalf("a comment on an epic: %v", err)

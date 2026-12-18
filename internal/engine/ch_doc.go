@@ -459,7 +459,7 @@ func (c *cx) reindexDoc(d core.Doc) error {
 	if err := c.afterDocText(d, newEditor(c, d, rows)); err != nil {
 		return err
 	}
-	return c.indexComments("doc_id", d.ID, func(cm core.Comment) store.SearchDoc { return docCommentEntry(d, cm) })
+	return c.indexComments("doc_id", d.ID, func(cm core.Message) store.SearchDoc { return docCommentEntry(d, cm) })
 }
 
 // subtree returns a page and every page under it.

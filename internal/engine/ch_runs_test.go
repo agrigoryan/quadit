@@ -57,7 +57,7 @@ func TestARunThatCameToNothingIsAskedAgain(t *testing.T) {
 		latest := w.run(next.ID)
 		retried := w.run(w.do(w.owner.ID, "run.retry", M{"id": latest.ID}).Ref)
 		if retried.State != core.RunRequested || retried.AskedBy != w.owner.ID || retried.ByAgent || retried.CauseSeq != latest.CauseSeq ||
-			retried.CauseType != latest.CauseType || retried.ConversationID != latest.ConversationID || retried.RetryOf != latest.ID {
+			retried.CauseType != latest.CauseType || retried.SessionID != latest.SessionID || retried.RetryOf != latest.ID {
 			t.Fatalf("the run asked again: %+v\nof %+v", retried, latest)
 		}
 		w.refused(engine.CodeConflict, w.owner.ID, "run.retry", M{"id": latest.ID}) // one is open again
@@ -150,7 +150,7 @@ func TestANewSessionStartsWhenNothingIsOpen(t *testing.T) {
 		res := w.do(w.owner.ID, "conversation.fresh", M{"task": key, "agent": "@alpha"})
 		// Asked again, the session is given up already: nothing more is said.
 		w.do(w.owner.ID, "conversation.fresh", M{"task": key, "agent": "@alpha"})
-		var conv core.Conversation
+		var conv core.AgentSession
 		if err := w.db().Get(w.ctx(), &conv, store.Eq("id", res.Ref)); err != nil {
 			t.Fatal(err)
 		}

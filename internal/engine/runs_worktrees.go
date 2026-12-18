@@ -28,7 +28,7 @@ import (
 
 // claimPlace is how run, claimed by the computer of o, works in its
 // folder for task t (ClaimPlace).
-func (c *cx) claimPlace(run core.Run, o offer, t core.Task, conv core.Conversation) (ClaimPlace, error) {
+func (c *cx) claimPlace(run core.Run, o offer, t core.Task, conv core.AgentSession) (ClaimPlace, error) {
 	place := ClaimPlace{Mode: placeMode(conv, o.modes[run.ProjectID]), Siblings: []Sibling{}}
 	if place.Mode != core.FolderWorktree {
 		return place, nil

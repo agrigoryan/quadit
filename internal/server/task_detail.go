@@ -73,14 +73,14 @@ func (who *viewer) buildTaskDetail(ctx context.Context, t core.Task, maxChars in
 			where[o.ID] = fmt.Sprintf("option %d of decision %d", o.N, dv.N)
 		}
 	}
-	var comments []core.Comment
+	var comments []core.Message
 	if err := who.db.List(ctx, &comments, store.Q{Where: []store.Cond{store.Eq("task_id", t.ID), store.Live}, Order: "created_seq"}); err != nil {
 		return d, err
 	}
 	for _, cm := range comments {
 		v := commentView{ID: cm.ID, Seq: cm.CreatedSeq, By: names.handle(cm.AuthorID), At: formatTime(cm.CreatedAt), On: where[cm.SubjectID],
 			ReplyTo: cm.ParentID, Evidence: cm.Evidence, Attachments: files[cm.ID], Edited: cm.EditedAt != 0}
-		if cm.Kind != core.CommentPlain {
+		if cm.Kind != core.MessagePlain {
 			v.Kind = cm.Kind
 		}
 		v.Body, v.Truncated = truncate(cm.Body, maxChars/2)
@@ -312,7 +312,7 @@ const taskRunsShown = 50
 // taskRows is a task with the rows that hang on it, as stored: what the web
 // app reads. Where the task is mentioned is kept to what the viewer may see.
 func (who *viewer) taskRows(ctx context.Context, t core.Task) (map[string]any, error) {
-	var comments []core.Comment
+	var comments []core.Message
 	var links []core.TaskLink
 	var watchers []core.Watcher
 	var runs []core.Run
@@ -399,12 +399,12 @@ func (who *viewer) taskRows(ctx context.Context, t core.Task) (map[string]any, e
 // page learns that a run took it from the feed: the claim is a
 // run.updated on the task, which it reads the task again for.
 type commentRow struct {
-	core.Comment
+	core.Message
 	QueuedFor []string `json:"queued_for,omitempty"`
 }
 
 // queuedComments is the task's comments as its rows give them.
-func (who *viewer) queuedComments(ctx context.Context, t core.Task, comments []core.Comment) ([]commentRow, error) {
+func (who *viewer) queuedComments(ctx context.Context, t core.Task, comments []core.Message) ([]commentRow, error) {
 	queued, err := engine.QueuedFor(ctx, who.db, t, who.now().UnixMilli())
 	if err != nil {
 		return nil, err
@@ -423,7 +423,7 @@ func (who *viewer) queuedComments(ctx context.Context, t core.Task, comments []c
 	}
 	rows := make([]commentRow, len(comments))
 	for i, cm := range comments {
-		rows[i].Comment = cm
+		rows[i].Message = cm
 		for _, agentID := range queued[cm.ID] {
 			rows[i].QueuedFor = append(rows[i].QueuedFor, handleOf[agentID])
 		}

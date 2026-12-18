@@ -421,7 +421,7 @@ type commentView struct {
 func (cm commentView) text() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "[#%d %s %s id=%s]", cm.Seq, cm.By, cm.At, cm.ID)
-	if cm.Kind == core.CommentResult {
+	if cm.Kind == core.MessageResult {
 		b.WriteString(" RESULT")
 	}
 	if cm.On != "" {
@@ -662,10 +662,10 @@ func (who *viewer) eventLine(ctx context.Context, ev core.Event, names *nameLook
 			what = key + ": " + outcomeLine(*o, names)
 		}
 	case "comment.created":
-		var cm core.Comment
+		var cm core.Message
 		data.ReadRow(&cm)
 		kind := "comment"
-		if cm.Kind == core.CommentResult {
+		if cm.Kind == core.MessageResult {
 			kind = "RESULT"
 		}
 		on := ""

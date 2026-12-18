@@ -25,9 +25,9 @@ func (w *world) blocksOf(page string) []core.Block {
 }
 
 // comment is a comment as stored.
-func (w *world) comment(id string) core.Comment {
+func (w *world) comment(id string) core.Message {
 	w.t.Helper()
-	var cm core.Comment
+	var cm core.Message
 	if err := w.db().Get(context.Background(), &cm, store.Eq("id", id)); err != nil {
 		w.t.Fatal(err)
 	}

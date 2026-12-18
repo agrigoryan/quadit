@@ -154,8 +154,8 @@ func (e *Engine) AcceptRun(ctx context.Context, workspaceID string, rep Report, 
 		args["place"] = place
 	}
 	return e.report(ctx, workspaceID, rep, "run.accept", args, func(c *cx, run core.Run) error {
-		var conv core.Conversation
-		if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.ConversationID)); err != nil {
+		var conv core.AgentSession
+		if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.SessionID)); err != nil {
 			return err
 		}
 		generation := conv.Generation
@@ -268,7 +268,7 @@ func (e *Engine) EndRun(ctx context.Context, workspaceID string, rep Report, end
 		}
 		if end.SessionState == core.SessionLost {
 			if _, err := c.tx.Update(c.ctx, "conversations", map[string]any{"session_state": core.SessionLost, "updated_seq": c.tx.Seq()},
-				store.Eq("id", run.ConversationID)); err != nil {
+				store.Eq("id", run.SessionID)); err != nil {
 				return err
 			}
 		}
@@ -414,7 +414,7 @@ func (c *cx) reply(run core.Run, final string) error {
 	if err != nil {
 		return err
 	}
-	cm := core.Comment{ID: id.New(), WorkspaceID: c.ws, Kind: core.CommentPlain, AuthorID: run.AgentID, Body: final, CreatedAt: c.at, RunID: run.ID}
+	cm := core.Message{ID: id.New(), WorkspaceID: c.ws, Kind: core.MessagePlain, AuthorID: run.AgentID, Body: final, CreatedAt: c.at, RunID: run.ID}
 	return rc.taskComment(cm, commentCreateArgs{Task: t.ID, Body: final})
 }
 

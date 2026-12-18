@@ -170,8 +170,8 @@ func (c *cx) moveRuns(t core.Task) error {
 		}
 	}
 	for _, run := range ended {
-		var conv core.Conversation
-		if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.ConversationID)); err != nil {
+		var conv core.AgentSession
+		if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.SessionID)); err != nil {
 			return err
 		}
 		if err := c.startNext(conv, run); err != nil {

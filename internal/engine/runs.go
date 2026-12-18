@@ -185,8 +185,8 @@ func (c *cx) openRun(run core.Run) error {
 // newRun is a run of a conversation for askedBy, caused by an item of
 // type causeType at causeSeq, as the wake rule's verdict v says: requested,
 // or not_started with its reason (ended as it is made).
-func (c *cx) newRun(conv core.Conversation, askedBy string, byAgent bool, causeSeq int64, causeType string, v verdict) core.Run {
-	run := core.Run{ID: id.New(), WorkspaceID: c.ws, ConversationID: conv.ID, AgentID: conv.AgentID, TaskID: conv.TaskID, ProjectID: conv.ProjectID,
+func (c *cx) newRun(conv core.AgentSession, askedBy string, byAgent bool, causeSeq int64, causeType string, v verdict) core.Run {
+	run := core.Run{ID: id.New(), WorkspaceID: c.ws, SessionID: conv.ID, AgentID: conv.AgentID, TaskID: conv.TaskID, ProjectID: conv.ProjectID,
 		State: core.RunRequested, CauseSeq: causeSeq, CauseType: causeType, ByAgent: byAgent, AskedBy: askedBy, Attempt: 1, RequestedAt: c.at}
 	run.Line = run.ID
 	if v.reason != "" {
@@ -198,8 +198,8 @@ func (c *cx) newRun(conv core.Conversation, askedBy string, byAgent bool, causeS
 // conversation is the agent's conversation on task t, made when it has
 // none. It follows the task to another project: its next run is made
 // there.
-func (c *cx) conversation(agentID string, t core.Task) (core.Conversation, error) {
-	var conv core.Conversation
+func (c *cx) conversation(agentID string, t core.Task) (core.AgentSession, error) {
+	var conv core.AgentSession
 	there, err := store.Find(c.ctx, c.tx, &conv, store.Eq("task_id", t.ID), store.Eq("agent_id", agentID))
 	if err != nil {
 		return conv, err
@@ -209,7 +209,7 @@ func (c *cx) conversation(agentID string, t core.Task) (core.Conversation, error
 		if t.IsChat() {
 			kind = core.ConversationChat
 		}
-		conv = core.Conversation{ID: id.New(), WorkspaceID: c.ws, Kind: kind, TaskID: t.ID, AgentID: agentID, ProjectID: t.ProjectID,
+		conv = core.AgentSession{ID: id.New(), WorkspaceID: c.ws, Kind: kind, TaskID: t.ID, AgentID: agentID, ProjectID: t.ProjectID,
 			SessionState: core.SessionNone, CreatedAt: c.at, UpdatedSeq: c.tx.Seq()}
 		return conv, c.tx.Insert(c.ctx, conv)
 	}
@@ -239,7 +239,7 @@ func (r runReads) hasOpenRun(convID string) (bool, error) {
 
 // pending is the conversation's pending items, oldest first, of askedBy
 // alone when it is given.
-func pending(c *cx, conv core.Conversation, askedBy string) ([]core.Notification, error) {
+func pending(c *cx, conv core.AgentSession, askedBy string) ([]core.Notification, error) {
 	conds := []store.Cond{store.Eq("user_id", conv.AgentID), store.Eq("task_id", conv.TaskID), store.Null("run_id"), store.NotNull("asked_by")}
 	if askedBy != "" {
 		conds = append(conds, store.Eq("asked_by", askedBy))
@@ -394,7 +394,7 @@ func (r runReads) readAskFacts(items []core.Notification, tasks []core.Task) (as
 	if f.current, err = r.currentMembers(askers); err != nil {
 		return f, err
 	}
-	cms, err := store.ListIn[core.Comment](r.ctx, r.db, "id", comments, store.Live)
+	cms, err := store.ListIn[core.Message](r.ctx, r.db, "id", comments, store.Live)
 	if err != nil {
 		return f, err
 	}
@@ -701,8 +701,8 @@ func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error)
 	if err := c.revokeRunToken(run.ID); err != nil {
 		return true, err
 	}
-	var conv core.Conversation
-	if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.ConversationID)); err != nil {
+	var conv core.AgentSession
+	if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.SessionID)); err != nil {
 		return true, err
 	}
 	// A run a person asked to stop, or that may not go on, goes on in
@@ -777,7 +777,7 @@ func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error)
 // while that computer still has its folder for the project: one whose
 // folder was removed (or a computer removed) leaves it to start afresh at
 // once, for any computer with a folder for the project (afresh).
-func (c *cx) openContinuation(conv core.Conversation, run core.Run) error {
+func (c *cx) openContinuation(conv core.AgentSession, run core.Run) error {
 	if err := c.openRun(run); err != nil {
 		return err
 	}
@@ -792,7 +792,7 @@ func (c *cx) openContinuation(conv core.Conversation, run core.Run) error {
 // still resume it for project projectID, by the resume rule (resumable):
 // it is not removed, and its folder for the project is the one the
 // session was made in, of the same mode, for the agent's program now.
-func (c *cx) tied(conv core.Conversation, projectID string) (bool, error) {
+func (c *cx) tied(conv core.AgentSession, projectID string) (bool, error) {
 	if conv.RunnerID == "" {
 		return false, nil
 	}
@@ -819,8 +819,8 @@ func (c *cx) afreshIfUntied(run *core.Run) error {
 	if run.ContinuesRun == "" || run.State != core.RunRequested {
 		return nil
 	}
-	var conv core.Conversation
-	if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.ConversationID)); err != nil {
+	var conv core.AgentSession
+	if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.SessionID)); err != nil {
 		return err
 	}
 	tied, err := c.tied(conv, run.ProjectID)
@@ -843,7 +843,7 @@ func (c *cx) revokeRunToken(runID string) error {
 // not_started row, and the next oldest is looked at, until a run opens or
 // nothing is pending. An item that no longer asks anything is settled by
 // the run that ended; one of a task moved since asks in its new project.
-func (c *cx) startNext(conv core.Conversation, ended core.Run) error {
+func (c *cx) startNext(conv core.AgentSession, ended core.Run) error {
 	var agent core.Member
 	present, err := store.Find(c.ctx, c.tx, &agent, store.Eq("user_id", conv.AgentID), store.Null("removed_at"), store.Null("suspended_at"))
 	if err != nil {

@@ -62,7 +62,7 @@ func commentCreate(c *cx, a commentCreateArgs) error {
 	if err != nil {
 		return err
 	}
-	cm := core.Comment{ID: cid, WorkspaceID: c.ws, Kind: kind, Evidence: a.Evidence, AuthorID: c.actor.UserID, Body: a.Body, CreatedAt: c.at}
+	cm := core.Message{ID: cid, WorkspaceID: c.ws, Kind: kind, Evidence: a.Evidence, AuthorID: c.actor.UserID, Body: a.Body, CreatedAt: c.at}
 	if a.Parent != "" {
 		if err := c.replyTo(&cm, &a); err != nil {
 			return err
@@ -82,21 +82,21 @@ func commentCreate(c *cx, a commentCreateArgs) error {
 func commentKind(a commentCreateArgs) (string, error) {
 	kind := a.Kind
 	if kind == "" {
-		kind = core.CommentPlain
+		kind = core.MessagePlain
 		if a.Evidence != nil {
-			kind = core.CommentResult
+			kind = core.MessageResult
 		}
 	}
-	if kind != core.CommentPlain && kind != core.CommentResult {
-		return "", oneOf("kind", "kind", a.Kind, []string{core.CommentPlain, core.CommentResult})
+	if kind != core.MessagePlain && kind != core.MessageResult {
+		return "", oneOf("kind", "kind", a.Kind, []string{core.MessagePlain, core.MessageResult})
 	}
 	return kind, nil
 }
 
 // replyTo makes a comment a reply. It joins its parent's thread, and where
 // the caller named nothing it is about what the parent is about.
-func (c *cx) replyTo(cm *core.Comment, a *commentCreateArgs) error {
-	parent, err := loadLive[core.Comment](c, "comment", "parent", a.Parent)
+func (c *cx) replyTo(cm *core.Message, a *commentCreateArgs) error {
+	parent, err := loadLive[core.Message](c, "comment", "parent", a.Parent)
 	if err != nil {
 		return err
 	}
@@ -129,7 +129,7 @@ func (c *cx) replyTo(cm *core.Comment, a *commentCreateArgs) error {
 // docID, epicID) than its thread is on, as a thread that is not there: the
 // thread's page may be one the author cannot see. A comment that starts a
 // thread is anywhere.
-func inThread(cm core.Comment, taskID, docID, epicID string) error {
+func inThread(cm core.Message, taskID, docID, epicID string) error {
 	if cm.ParentID == "" || (cm.TaskID == taskID && cm.DocID == docID && cm.EpicID == epicID) {
 		return nil
 	}
@@ -143,7 +143,7 @@ func inThread(cm core.Comment, taskID, docID, epicID string) error {
 // only of a comment for it: one that mentions it, hands it the task or is
 // on a task it follows by choice; or a person's comment that mentions
 // nobody, on a task that is with the agent or in a thread it wrote in.
-func (c *cx) taskComment(cm core.Comment, a commentCreateArgs) error {
+func (c *cx) taskComment(cm core.Message, a commentCreateArgs) error {
 	before := c.tx.Seq()
 	thread := cm
 	t, err := c.commentSubject(&cm, a)
@@ -186,7 +186,7 @@ func (c *cx) taskComment(cm core.Comment, a commentCreateArgs) error {
 		return err
 	}
 	note := core.NoteComment
-	if cm.Kind == core.CommentResult {
+	if cm.Kind == core.MessageResult {
 		note = core.NoteResult
 	}
 	if err := c.handOn(cm, t, a, note); err != nil {
@@ -227,7 +227,7 @@ func (c *cx) taskComment(cm core.Comment, a commentCreateArgs) error {
 	}
 	// A result moves on from the author's answers sent back, and is told
 	// to the chats that handed the task off.
-	if cm.Kind == core.CommentResult {
+	if cm.Kind == core.MessageResult {
 		if err := c.settleSentBack(t); err != nil {
 			return err
 		}
@@ -240,7 +240,7 @@ func (c *cx) taskComment(cm core.Comment, a commentCreateArgs) error {
 
 // commentSubject works out what a comment on a task is about: an option, a
 // decision, or the task itself.
-func (c *cx) commentSubject(cm *core.Comment, a commentCreateArgs) (core.Task, error) {
+func (c *cx) commentSubject(cm *core.Message, a commentCreateArgs) (core.Task, error) {
 	// A comment on an option or a decision knows its task.
 	if a.Option != "" {
 		o, err := loadLive[core.Option](c, "option", "option", a.Option)
@@ -281,7 +281,7 @@ func (c *cx) commentSubject(cm *core.Comment, a commentCreateArgs) (core.Task, e
 // watch), and those it mentions, and tells them and the ones it replies
 // to. It returns the members it mentions. A run's last message mentions
 // nobody: its words are the program's, said to no one in particular.
-func (c *cx) commentReaches(cm core.Comment, t core.Task) ([]core.Member, error) {
+func (c *cx) commentReaches(cm core.Message, t core.Task) ([]core.Member, error) {
 	if err := c.watch(c.actor.UserID, "task", t.ID); err != nil {
 		return nil, err
 	}
@@ -353,11 +353,11 @@ func (c *cx) notFor(userID string, mentioned []core.Member) (bool, error) {
 // by mention: the one who asked hears the answer, and the answer to that
 // is the asker's alone to make. A comment that starts a thread answers
 // nobody.
-func (c *cx) threadPeople(cm core.Comment, mentioned []core.Member) ([]string, error) {
+func (c *cx) threadPeople(cm core.Message, mentioned []core.Member) ([]string, error) {
 	if cm.ParentID == "" {
 		return nil, nil
 	}
-	var earlier []core.Comment
+	var earlier []core.Message
 	if err := c.tx.List(c.ctx, &earlier, store.Q{Where: []store.Cond{store.Either(store.Eq("id", cm.ParentID), store.Eq("parent_id", cm.ParentID)),
 		store.Ne("id", cm.ID), store.Live}, Order: "created_seq"}); err != nil {
 		return nil, err
@@ -389,7 +389,7 @@ func (c *cx) threadPeople(cm core.Comment, mentioned []core.Member) ([]string, e
 
 // handOn hands the task on with a comment: where the caller said, or for a
 // result, back to whoever answered last.
-func (c *cx) handOn(cm core.Comment, t core.Task, a commentCreateArgs, note string) error {
+func (c *cx) handOn(cm core.Message, t core.Task, a commentCreateArgs, note string) error {
 	var err error
 	handTo, handNote := "", a.WaitingOnNote
 	switch {
@@ -409,7 +409,7 @@ func (c *cx) handOn(cm core.Comment, t core.Task, a commentCreateArgs, note stri
 		if err := c.setWaitingOn(t, "", ""); err != nil {
 			return err
 		}
-	case cm.Kind == core.CommentResult:
+	case cm.Kind == core.MessageResult:
 		var ds []core.Decision
 		// The last who answered a question here (picked, or sent back): not
 		// one who closed one as no longer needed.
@@ -447,7 +447,7 @@ func (c *cx) handOn(cm core.Comment, t core.Task, a commentCreateArgs, note stri
 // docComment adds a comment to a doc, one of its blocks or words of it,
 // with its files. A thread on words puts its marker on them in the same
 // change: only commenting is asked of the author, not editing the page.
-func (c *cx) docComment(cm core.Comment, a commentCreateArgs) error {
+func (c *cx) docComment(cm core.Message, a commentCreateArgs) error {
 	onWords := a.Quote != "" || a.Start.Set || a.Occurrence != 0
 	if onWords && cm.ParentID != "" {
 		return invalid("quote", "a reply is on its thread's words; start a thread of its own on other words")
@@ -563,7 +563,7 @@ func (c *cx) docComment(cm core.Comment, a commentCreateArgs) error {
 
 // indexComment puts a comment as it is now into search, under its task,
 // its epic or its page.
-func (c *cx) indexComment(cm core.Comment) error {
+func (c *cx) indexComment(cm core.Message) error {
 	if cm.EpicID != "" {
 		var e core.Epic
 		if err := c.tx.Get(c.ctx, &e, store.Eq("id", cm.EpicID)); err != nil {
@@ -587,13 +587,13 @@ func (c *cx) indexComment(cm core.Comment) error {
 
 // taskCommentEntry is how search knows a comment on a task: by the task's
 // key and title.
-func taskCommentEntry(t core.Task, cm core.Comment) store.SearchDoc {
+func taskCommentEntry(t core.Task, cm core.Message) store.SearchDoc {
 	return store.SearchDoc{Kind: "comment", EntityID: cm.ID, ScopeType: "task", ScopeID: t.ID, ProjectID: t.ProjectID, Title: t.Key + " " + t.Title, Body: cm.Body}
 }
 
 // docCommentEntry is how search knows a comment on a page: by the page's
 // title, and only to those who may see the page.
-func docCommentEntry(doc core.Doc, cm core.Comment) store.SearchDoc {
+func docCommentEntry(doc core.Doc, cm core.Message) store.SearchDoc {
 	return store.SearchDoc{Kind: "comment", EntityID: cm.ID, ScopeType: "doc", ScopeID: doc.ID, ProjectID: doc.ProjectID, AudienceID: doc.OwnerID, Title: doc.Title, Body: cm.Body}
 }
 
@@ -602,11 +602,11 @@ func docCommentEntry(doc core.Doc, cm core.Comment) store.SearchDoc {
 // is a plain comment: a result, a hand-off and a run's last message are
 // about a task, and a thread on words or a block is on a page. Writing it
 // makes no one a watcher: watching an epic is hearing of all its tasks.
-func (c *cx) epicComment(cm core.Comment, a commentCreateArgs) error {
+func (c *cx) epicComment(cm core.Message, a commentCreateArgs) error {
 	if a.Task != "" || a.Doc != "" {
 		return invalid("epic", "a comment is on one thing: give task, doc or epic")
 	}
-	if cm.Kind != core.CommentPlain || a.WaitingOn.Set || a.Decision != "" || a.Option != "" ||
+	if cm.Kind != core.MessagePlain || a.WaitingOn.Set || a.Decision != "" || a.Option != "" ||
 		a.Block != "" || a.Quote != "" || a.Start.Set || a.Occurrence != 0 {
 		return invalid("epic", "a comment on an epic is text and files; results, hand-offs, questions and threads on words are on tasks and pages")
 	}
@@ -663,14 +663,14 @@ func (c *cx) epicComment(cm core.Comment, a commentCreateArgs) error {
 }
 
 // epicCommentEntry is how search knows a comment on an epic: by the epic's name.
-func epicCommentEntry(e core.Epic, cm core.Comment) store.SearchDoc {
+func epicCommentEntry(e core.Epic, cm core.Message) store.SearchDoc {
 	return store.SearchDoc{Kind: "comment", EntityID: cm.ID, ScopeType: "epic", ScopeID: e.ID, ProjectID: e.ProjectID, Title: e.Name, Body: cm.Body}
 }
 
 // commentTarget names a comment's row for a save or a trash: its events
 // belong to its task, with the task's key, to its epic, or to its page,
 // and then only those who may see the page see them.
-func (c *cx) commentTarget(cm core.Comment) (target, error) {
+func (c *cx) commentTarget(cm core.Message) (target, error) {
 	row := target{table: "comments", entity: "comment", id: cm.ID}
 	if cm.EpicID != "" {
 		var e core.Epic
@@ -709,7 +709,7 @@ type commentUpdateArgs struct {
 // again. A thread is resolved as a whole, and its first
 // comment carries that: asked through a reply, it is done to the first.
 func commentUpdate(c *cx, a commentUpdateArgs) error {
-	cm, err := loadLive[core.Comment](c, "comment", "id", a.ID)
+	cm, err := loadLive[core.Message](c, "comment", "id", a.ID)
 	if err != nil {
 		return err
 	}
@@ -747,7 +747,7 @@ func commentUpdate(c *cx, a commentUpdateArgs) error {
 	if a.Resolved.Set {
 		first := cm
 		if cm.ParentID != "" {
-			if first, err = loadLive[core.Comment](c, "comment", "id", cm.ParentID); err != nil {
+			if first, err = loadLive[core.Message](c, "comment", "id", cm.ParentID); err != nil {
 				return err
 			}
 		}
@@ -786,7 +786,7 @@ func commentUpdate(c *cx, a commentUpdateArgs) error {
 // warnTaken says, of a comment a person just edited, which agents' runs
 // had been handed it, as it was, and are not handed it again: the edit
 // does not reach them.
-func (c *cx) warnTaken(cm core.Comment) error {
+func (c *cx) warnTaken(cm core.Message) error {
 	if c.actor.Kind == core.KindAgent || cm.TaskID == "" {
 		return nil
 	}
@@ -838,7 +838,7 @@ func (c *cx) warnTaken(cm core.Comment) error {
 // started goes on without it: its first reply heads it, resolved or not as
 // the thread was, and the other replies answer that one.
 func commentDelete(c *cx, a idArgs) error {
-	cm, err := loadLive[core.Comment](c, "comment", "id", a.ID)
+	cm, err := loadLive[core.Message](c, "comment", "id", a.ID)
 	if err != nil {
 		return err
 	}
@@ -863,7 +863,7 @@ func commentDelete(c *cx, a idArgs) error {
 	if cm.ParentID != "" {
 		return nil
 	}
-	var replies []core.Comment
+	var replies []core.Message
 	if err := c.tx.List(c.ctx, &replies, store.Q{Where: []store.Cond{store.Eq("parent_id", cm.ID), store.Live}, Order: "created_seq"}); err != nil {
 		return err
 	}

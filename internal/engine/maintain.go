@@ -133,7 +133,7 @@ func writePlain(b *strings.Builder, blocks []md.Block) {
 
 // indexComments indexes the comments on live tasks, pages and epics.
 func (r *reindex) indexComments() error {
-	return reindexPages(r, func(cm core.Comment) string { return cm.ID }, func(tx store.Tx, comments []core.Comment) error {
+	return reindexPages(r, func(cm core.Message) string { return cm.ID }, func(tx store.Tx, comments []core.Message) error {
 		var taskIDs, docIDs, epicIDs []string
 		for _, cm := range comments {
 			taskIDs, docIDs, epicIDs = appendSet(taskIDs, cm.TaskID), appendSet(docIDs, cm.DocID), appendSet(epicIDs, cm.EpicID)
@@ -491,7 +491,7 @@ func (run *purge) tasksOf(f store.TaskFilter) error {
 				return err
 			}
 		}
-		var comments []core.Comment
+		var comments []core.Message
 		if err := tx.List(run.ctx, &comments, store.Where(store.Eq("task_id", t.ID))); err != nil {
 			return err
 		}
@@ -548,7 +548,7 @@ func (run *purge) docs() error {
 			return err
 		}
 		// The files shown on the page, and on its comments.
-		var comments []core.Comment
+		var comments []core.Message
 		if err := tx.List(run.ctx, &comments, store.Where(store.Eq("doc_id", doc.ID))); err != nil {
 			return err
 		}
@@ -817,7 +817,7 @@ func (e *Engine) RestoreFromBackup(ctx context.Context, workspaceID, kind, id st
 		if err := sys.c.afterDocText(doc, ed); err != nil {
 			return err
 		}
-		return sys.c.indexComments("doc_id", doc.ID, func(cm core.Comment) store.SearchDoc { return docCommentEntry(doc, cm) })
+		return sys.c.indexComments("doc_id", doc.ID, func(cm core.Message) store.SearchDoc { return docCommentEntry(doc, cm) })
 	})
 }
 
@@ -828,7 +828,7 @@ func (c *cx) reindexTask(t core.Task) error {
 		Title: t.Key + " " + t.Title, Body: t.Description}); err != nil {
 		return err
 	}
-	if err := c.indexComments("task_id", t.ID, func(cm core.Comment) store.SearchDoc { return taskCommentEntry(t, cm) }); err != nil {
+	if err := c.indexComments("task_id", t.ID, func(cm core.Message) store.SearchDoc { return taskCommentEntry(t, cm) }); err != nil {
 		return err
 	}
 	var decisions []core.Decision
@@ -856,8 +856,8 @@ func (c *cx) reindexTask(t core.Task) error {
 // indexComments puts the comments whose col is id (a task's, a page's) in
 // search as they are now, each as entry makes it: those in the trash are
 // taken out.
-func (c *cx) indexComments(col, id string, entry func(core.Comment) store.SearchDoc) error {
-	var comments []core.Comment
+func (c *cx) indexComments(col, id string, entry func(core.Message) store.SearchDoc) error {
+	var comments []core.Message
 	if err := c.tx.List(c.ctx, &comments, store.Where(store.Eq(col, id))); err != nil {
 		return err
 	}

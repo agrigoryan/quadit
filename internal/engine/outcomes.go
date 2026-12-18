@@ -215,7 +215,7 @@ func (c *cx) postedResult(run core.Run) (bool, error) {
 	if since < 0 {
 		return false, nil
 	}
-	n, err := c.tx.Count(c.ctx, "comments", store.Eq("task_id", run.TaskID), store.Eq("author_id", run.AgentID), store.Eq("kind", core.CommentResult),
+	n, err := c.tx.Count(c.ctx, "comments", store.Eq("task_id", run.TaskID), store.Eq("author_id", run.AgentID), store.Eq("kind", core.MessageResult),
 		store.Gt("created_seq", since), store.Live)
 	return n > 0, err
 }
@@ -443,7 +443,7 @@ func (c *cx) wakeForOutcome(agent core.Member, n *core.Notification, chat core.T
 // the agent in all (capReached), or while it has an open run (the clock
 // looks again: reconsiderOutcomes); a
 // not_started run for an agent with no program; else a requested run.
-func (r runReads) decideOutcome(agent core.Member, conv core.Conversation, askedBy string) (verdict, bool, error) {
+func (r runReads) decideOutcome(agent core.Member, conv core.AgentSession, askedBy string) (verdict, bool, error) {
 	current, err := r.currentMembers([]string{askedBy})
 	if err != nil || !current[askedBy] {
 		return verdict{}, true, err

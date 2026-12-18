@@ -123,7 +123,7 @@ func TestAThreadIsResolvedThroughAnyOfItsComments(t *testing.T) {
 		reply := w.do(w.owner.ID, "comment.create", M{"parent": root, "body": "It is."}).Ref
 		resolvedAt := func(ref string) int64 {
 			t.Helper()
-			var cm core.Comment
+			var cm core.Message
 			if err := w.db().Get(context.Background(), &cm, store.Eq("id", ref)); err != nil {
 				t.Fatal(err)
 			}
@@ -159,9 +159,9 @@ func TestAThreadOutlivesItsFirstComment(t *testing.T) {
 		w.do(w.owner.ID, "comment.update", M{"id": root, "resolved": true})
 		w.do(w.owner.ID, "comment.delete", M{"id": root})
 
-		comment := func(ref string) core.Comment {
+		comment := func(ref string) core.Message {
 			t.Helper()
-			var cm core.Comment
+			var cm core.Message
 			if err := w.db().Get(context.Background(), &cm, store.Eq("id", ref)); err != nil {
 				t.Fatal(err)
 			}
@@ -198,7 +198,7 @@ func TestAThreadGoesOnAfterItsBlockIsGone(t *testing.T) {
 		w.do(w.owner.ID, "doc.edit", M{"doc": page, "ops": []M{{"op": "delete", "id": block.ID}}})
 
 		reply := w.do(w.agent("helper"), "comment.create", M{"parent": root, "body": "It was moved to the plan."}).Ref
-		var cm core.Comment
+		var cm core.Message
 		if err := w.db().Get(context.Background(), &cm, store.Eq("id", reply)); err != nil {
 			t.Fatal(err)
 		}
