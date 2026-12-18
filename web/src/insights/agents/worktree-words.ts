@@ -116,7 +116,11 @@ function mergedWords(op: Operation, where: { base: string }): string {
   const said = counts.length > 0 ? `${how} (${counts.join(", ")})` : how;
   // Whether a push whose end is not known reached origin is said by the outcome's own words.
   if (op.outcome !== "merged_not_pushed" || !r.why) return said;
-  return `${said}: ${named("operation.notPushed", r.why, "operation.notPushed.other", where)}`;
+  const why =
+    r.why === "base_ahead" && r.base_ahead
+      ? t("operation.notPushed.base_aheadCount", { ...where, n: r.base_ahead })
+      : named("operation.notPushed", r.why, "operation.notPushed.other", where);
+  return `${said}: ${why}`;
 }
 
 export function operationWords(op: Operation, base?: string): string {
@@ -137,7 +141,8 @@ export function operationWords(op: Operation, base?: string): string {
         ? t(`operation.${kind}.elsewhere`)
         : t(`operation.${kind}.unresolved`);
     case "canceled":
-      return `${t(`operation.${kind}.canceled`)}: ${named("operation.canceled", op.outcome, "operation.canceled.by_person")}`;
+      // One queued under an earlier machine that ran the agents reads canceled, agents_moved.
+      return `${t(`operation.${kind}.canceled`)}: ${named("operation.canceled", op.result?.why === "agents_moved" ? "agents_moved" : op.outcome, "operation.canceled.by_person")}`;
     case "closed":
       return t(`operation.${kind}.closed`);
   }

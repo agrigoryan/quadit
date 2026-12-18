@@ -119,8 +119,21 @@ describe("operationWords", () => {
     expect(merged("merged_not_pushed", { commits: 2, why: "base_ahead" })).toBe(
       "Merged into main, not pushed (2 commits): main has commits that no task made, so Quadit did not push: push it yourself",
     );
+    expect(merged("merged_not_pushed", { why: "base_ahead", base_ahead: 2 })).toBe(
+      "Merged into main, not pushed: main has 2 commits that no task made, so Quadit did not push: push it yourself",
+    );
+    expect(merged("merged_not_pushed", { why: "origin_no_base" })).toBe(
+      "Merged into main, not pushed: origin has no branch main, so Quadit did not push: push main to origin yourself to make it",
+    );
+    expect(merged("merged_not_pushed", { why: "range_too_large" })).toMatch(/more commits than Quadit can check/);
     expect(merged("merged_not_pushed", { why: "a_newer_code" })).toBe(
       "Merged into main, not pushed: Quadit did not push it: push main yourself",
+    );
+  });
+
+  it("says a queued merge of an earlier machine was canceled when the agents moved", () => {
+    expect(operationWords(op({ kind: "merge", state: "canceled", outcome: "", result: { why: "agents_moved" } }))).toBe(
+      "Merge canceled: the agents moved to another machine before it started",
     );
   });
 

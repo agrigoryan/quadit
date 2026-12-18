@@ -66,8 +66,10 @@ export interface OperationResult {
   /** A merge's: the commits it brought into the base, and how many of them were pushed. */
   commits?: number;
   pushed_commits?: number;
-  /** Its reason by name (a failure's, a refusal's). */
+  /** Its reason by name (a failure's, a refusal's, why a merge did not push). */
   why?: string;
+  /** For why base_ahead: how many commits the base has that no merge made. */
+  base_ahead?: number;
   /** A conflict's paths, or those in the way, or changed in the checkout. */
   paths?: string[];
   /** A removal's: what it found at risk, in counts. */

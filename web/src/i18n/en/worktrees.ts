@@ -64,6 +64,12 @@ export const worktrees = {
     "the project does not push after a merge, so Quadit did not push: push {base} yourself when you want it on origin",
   "operation.notPushed.no_remote": "the source has no origin to push to",
   "operation.notPushed.base_ahead": "{base} has commits that no task made, so Quadit did not push: push it yourself",
+  "operation.notPushed.base_aheadCount":
+    "{base} has {n} commit that no task made, so Quadit did not push: push it yourself | {base} has {n} commits that no task made, so Quadit did not push: push it yourself",
+  "operation.notPushed.range_too_large":
+    "a push would publish more commits than Quadit can check, so it did not push: push {base} yourself",
+  "operation.notPushed.origin_no_base":
+    "origin has no branch {base}, so Quadit did not push: push {base} to origin yourself to make it",
   "operation.notPushed.destination":
     "the source's push settings send it somewhere Quadit does not push to: push {base} yourself",
   "operation.notPushed.origin_moved":
@@ -126,6 +132,7 @@ export const worktrees = {
   "operation.canceled.tree_ended": "the worktree ended",
   "operation.canceled.workspace_deleted": "the workspace was trashed",
   "operation.canceled.expired": "it waited more than a day",
+  "operation.canceled.agents_moved": "the agents moved to another machine before it started",
 
   // A task's worktrees.
   "trees.title": "Worktrees",
