@@ -73,6 +73,9 @@ type Install interface {
 	// steps and inventory, then its trees left making with no live claim,
 	// or unknown with no unresolved operation.
 	Recovery(ctx context.Context, binding int64, cursor string, limit int) (RecoveryPage, error)
+	// MergedInto is the last limit merges done of a source into base,
+	// merged (pushed or not), newest first, with their merge rows (S30).
+	MergedInto(ctx context.Context, sourceID, base string, limit int) ([]core.Operation, []core.OperationMerge, error)
 	// Quarantine writes q with its places unless a quarantine of the same
 	// binding and record is open: false then, and nothing written.
 	Quarantine(ctx context.Context, q core.Quarantine, places []core.QuarantinePlace) (bool, error)

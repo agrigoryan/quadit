@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -753,6 +754,56 @@ func TestAnApprovedMergeExpiresByTheClock(t *testing.T) {
 		ms.ok("the clock", ms.e.ExpireRuns(ms.ctx()))
 		if op := ms.op(approved[0].ID); op.State != core.OpCanceled || op.Outcome != "expired" || op.StartedAt != 0 || op.Steps != 0 {
 			t.Fatalf("after the day: %+v", op)
+		}
+	})
+}
+
+// TestAMergeIsGivenTheMergesBeforeIt (S30): a queued merge carries the
+// done merges of its checkout and base, oldest first, each with its base
+// commit, the tip before it and what it made, read in bounded queries.
+func TestAMergeIsGivenTheMergesBeforeIt(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		ms := mergeWorld(t, st)
+		// merged runs one merge of a done task of the chat to its end.
+		merged := func(key, tree, head, before, result string) {
+			res, err := ms.asRun(ms.alpha, ms.run.Ref.Run, "task.merge", M{"task": key, "request_id": id.New()})
+			ms.ok("merge "+key, err)
+			q := ms.queued(res.Ref)
+			ms.ok("start", ms.r.Start(ms.fence(), seam.OpStart{ID: res.Ref, Kind: seam.OpMerge, Tree: tree, Version: q.Version}))
+			ms.ok("checked", ms.r.Step(ms.fence(), res.Ref, seam.StepNone, seam.StepChecked,
+				seam.StepFacts{Checked: &seam.MergeChecked{BaseBefore: before, Head: head, PreviewTree: previewT1}}))
+			ms.ok("merging", ms.r.Step(ms.fence(), res.Ref, seam.StepChecked, seam.StepMergingBefore, seam.StepFacts{}))
+			ms.ok("merged", ms.r.Step(ms.fence(), res.Ref, seam.StepMergingBefore, seam.StepMerged,
+				seam.StepFacts{Merged: &seam.MergeResult{OID: result, Tree: previewT1, Parents: []string{before, head}}}))
+			ms.ok("finish", ms.r.Finish(ms.fence(), res.Ref, seam.Outcome{State: seam.OpDone, Outcome: seam.MergedNotPushed}))
+			ms.k.pass(time.Second)
+		}
+		// another is a second done task of the chat with a made tree.
+		another := func(title, head string) (string, string) {
+			res, err := ms.asRun(ms.alpha, ms.run.Ref.Run, "task.create", M{"project": "SVA", "title": title})
+			ms.ok(title, err)
+			ms.do(ms.owner.ID, "task.update", M{"id": res.Key, "status": "Done"})
+			ms.seamWorld.tree(host{}, res.Key, 1, false, false)
+			var tree core.Worktree
+			ms.ok("the tree", ms.db().Get(ms.ctx(), &tree, store.Eq("task_id", ms.task(res.Key).ID)))
+			ms.install("worktrees", map[string]any{"binding": ms.h.Binding(), "run_head": head, "run_head_at": 1, "base_oid": baseB0}, store.Eq("id", tree.ID))
+			return res.Key, tree.ID
+		}
+		h2, h3 := strings.Repeat("2", 40), strings.Repeat("4", 40)
+		m2 := strings.Repeat("5", 40)
+		key2, tree2 := another("Draw the ship", h2)
+		key3, _ := another("Draw the moon", h3)
+		merged(ms.key, ms.tree, headH1, baseB0, mergeM1)
+		merged(key2, tree2, h2, mergeM1, m2)
+		res, err := ms.asRun(ms.alpha, ms.run.Ref.Run, "task.merge", M{"task": key3, "request_id": id.New()})
+		ms.ok("the third", err)
+		want := []seam.EarlierMerge{
+			{BaseCommit: baseB0, Before: baseB0, Head: headH1, Result: mergeM1, MergeCommit: true},
+			{BaseCommit: baseB0, Before: mergeM1, Head: h2, Result: m2, MergeCommit: true},
+		}
+		if q := ms.queued(res.Ref); q.Merge == nil || !slices.Equal(q.Merge.Earlier, want) {
+			t.Fatalf("the merges before it: %+v", q.Merge)
 		}
 	})
 }

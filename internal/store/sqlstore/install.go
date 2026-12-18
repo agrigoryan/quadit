@@ -324,6 +324,21 @@ func (in install) CleanupDue(ctx context.Context, binding int64, treeID string) 
 	return trees[0], true, nil
 }
 
+func (in install) MergedInto(ctx context.Context, sourceID, base string, limit int) ([]core.Operation, []core.OperationMerge, error) {
+	if !looksUUID(sourceID) {
+		return nil, nil, nil
+	}
+	const of = `FROM operations o JOIN operation_merges m ON m.operation_id = o.id
+		WHERE m.source_id = ? AND m.base = ? AND o.kind = ? AND o.state = ? AND o.outcome IN (?, ?, ?)`
+	args := []any{sourceID, base, core.OpMerge, core.OpDone, "merged_pushed", "merged_not_pushed", "merged_push_unknown", limit}
+	ops, err := list[core.Operation](ctx, in, "o", of+" ORDER BY o.ended_at DESC, o.id DESC LIMIT ?", args...)
+	if err != nil {
+		return nil, nil, err
+	}
+	merges, err := list[core.OperationMerge](ctx, in, "m", of+" ORDER BY o.ended_at DESC, o.id DESC LIMIT ?", args...)
+	return ops, merges, err
+}
+
 // The cursor of Recovery: the operations' part, then the trees'.
 const recoveringOps, recoveringTrees = "op:", "tree:"
 

@@ -325,6 +325,7 @@ func (r *Runner) pendingOps(p store.Pending, w *seam.Work) error {
 		return err
 	}
 	db := r.e.st.In("")
+	earlier := map[[2]string][]seam.EarlierMerge{} // by source and base, read once (S30)
 	for _, o := range p.Operations {
 		var tree core.Worktree
 		if there, err := store.Find(r.ctx, db, &tree, store.Eq("id", o.WorktreeID)); err != nil || !there {
@@ -342,7 +343,7 @@ func (r *Runner) pendingOps(p store.Pending, w *seam.Work) error {
 				return err
 			}
 			q.Source = mergeSource(sources[o.SourceID], m)
-			if q.Merge, err = r.mergeAsked(db, o, m); err != nil {
+			if q.Merge, err = r.mergeAsked(db, o, m, earlier); err != nil {
 				return err
 			}
 		case core.OpRemove:
@@ -385,7 +386,7 @@ func inventoryRecord(inv core.Inventory) *seam.InventoryRecord {
 // mergeAsked is a queued merge's own facts: its task's key, its head, the
 // chat's claim when the run that asked holds one here, and the done
 // merges of the same checkout and base.
-func (r *Runner) mergeAsked(db store.DB, o core.Operation, m core.OperationMerge) (*seam.MergeAsked, error) {
+func (r *Runner) mergeAsked(db store.DB, o core.Operation, m core.OperationMerge, earlier map[[2]string][]seam.EarlierMerge) (*seam.MergeAsked, error) {
 	asked := &seam.MergeAsked{Head: m.Head, Ask: m.Ask}
 	var t core.Task
 	if there, err := store.Find(r.ctx, db, &t, store.Eq("id", o.TaskID)); err != nil {
@@ -401,8 +402,13 @@ func (r *Runner) mergeAsked(db store.DB, o core.Operation, m core.OperationMerge
 			asked.Chat = run.ClaimID
 		}
 	}
-	earlier, err := r.earlierMerges(db, m.SourceID, m.Base)
-	asked.Earlier = earlier
+	key := [2]string{m.SourceID, m.Base}
+	if had, ok := earlier[key]; ok {
+		asked.Earlier = had
+		return asked, nil
+	}
+	ems, err := r.earlierMerges(db, m.SourceID, m.Base)
+	asked.Earlier, earlier[key] = ems, ems
 	return asked, err
 }
 
@@ -413,49 +419,61 @@ const earlierShown = 100
 // earlierMerges are the done merges of a source into base, oldest first,
 // as C9 records them.
 func (r *Runner) earlierMerges(db store.DB, sourceID, base string) ([]seam.EarlierMerge, error) {
-	var merges []core.OperationMerge
-	if err := db.List(r.ctx, &merges, store.Where(store.Eq("source_id", sourceID), store.Eq("base", base))); err != nil {
+	ops, merges, err := r.e.st.Install().MergedInto(r.ctx, sourceID, base, earlierShown)
+	if err != nil || len(ops) == 0 {
 		return nil, err
 	}
-	if len(merges) == 0 {
-		return nil, nil
+	treeIDs, opIDs := make([]string, len(ops)), make([]string, len(ops))
+	for i, o := range ops {
+		treeIDs[i], opIDs[i] = o.WorktreeID, o.ID
 	}
-	byOp := map[string]core.OperationMerge{}
-	var ids []string
-	for _, m := range merges {
-		byOp[m.OperationID], ids = m, append(ids, m.OperationID)
-	}
-	ops, err := store.ListIn[core.Operation](r.ctx, db, "id", ids, store.Eq("state", core.OpDone),
-		store.In("outcome", []string{seam.MergedPushed, seam.MergedNotPushed, seam.MergedPushUnknown}))
+	trees, err := store.ListIn[core.Worktree](r.ctx, db, "id", treeIDs)
 	if err != nil {
 		return nil, err
 	}
-	slices.SortFunc(ops, func(a, b core.Operation) int {
-		return cmp.Or(cmp.Compare(a.EndedAt, b.EndedAt), strings.Compare(a.ID, b.ID))
-	})
-	if len(ops) > earlierShown {
-		ops = ops[len(ops)-earlierShown:]
+	baseOf := map[string]string{}
+	for _, t := range trees {
+		baseOf[t.ID] = t.BaseOID
 	}
-	var out []seam.EarlierMerge
-	for _, o := range ops {
-		var tree core.Worktree
-		if err := db.Get(r.ctx, &tree, store.Eq("id", o.WorktreeID)); err != nil {
-			return nil, err
-		}
-		steps, err := opSteps(r.ctx, db, o.ID)
-		if err != nil {
-			return nil, err
-		}
-		e := seam.EarlierMerge{BaseCommit: tree.BaseOID, Head: byOp[o.ID].Head}
-		for _, s := range steps {
+	steps, err := opStepsOf(r.ctx, db, opIDs)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]seam.EarlierMerge, 0, len(ops))
+	for i, o := range slices.Backward(ops) { // oldest first
+		e := seam.EarlierMerge{BaseCommit: baseOf[o.WorktreeID], Head: merges[i].Head}
+		for _, s := range steps[o.ID] {
 			if s.Facts.Checked != nil {
 				e.Before = s.Facts.Checked.BaseBefore
 			}
 		}
-		if res := mergedOf(o, steps); res != nil {
+		if res := mergedOf(o, steps[o.ID]); res != nil {
 			e.Result, e.MergeCommit = res.OID, len(res.Parents) == 2
 		}
 		out = append(out, e)
+	}
+	return out, nil
+}
+
+// opStepsOf are the step records of operations, read together, by
+// operation.
+func opStepsOf(ctx context.Context, db store.DB, opIDs []string) (map[string][]seam.StepRecord, error) {
+	rows, err := store.ListIn[core.OperationStep](ctx, db, "operation_id", opIDs)
+	if err != nil {
+		return nil, err
+	}
+	slices.SortFunc(rows, func(a, b core.OperationStep) int {
+		return cmp.Or(strings.Compare(a.OperationID, b.OperationID), cmp.Compare(a.N, b.N))
+	})
+	out := map[string][]seam.StepRecord{}
+	for _, s := range rows {
+		rec := seam.StepRecord{Name: seam.StepName(s.Step)}
+		if len(s.Data) > 0 {
+			if err := json.Unmarshal(s.Data, &rec.Facts); err != nil {
+				return nil, err
+			}
+		}
+		out[s.OperationID] = append(out[s.OperationID], rec)
 	}
 	return out, nil
 }
