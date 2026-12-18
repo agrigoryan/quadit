@@ -17,7 +17,6 @@ import { createRef } from "react";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearStore, loadBootstrap } from "@/data/store";
 import type { Message, Member, User, Workspace } from "@/types/core";
-import type { Doc } from "@/types/docs";
 import { clearCommentDrafts } from "@/data/comment-drafts";
 import { Margin } from "@/docs/comments/margin";
 import type { EditorHandle } from "@/docs/editor/editor";
@@ -106,7 +105,7 @@ beforeEach(() => {
         created_by: "u1",
         created_at: 0,
         updated_at: 0,
-      } as Doc,
+      },
     ],
     messages: [
       comment("words", "Still three?", 1, { quote: "three phases" }),
@@ -373,7 +372,7 @@ describe("the margin", () => {
           created_by: "u1",
           created_at: 0,
           updated_at: 0,
-        } as Doc,
+        },
       ],
       messages: [comment("lost", "On a block taken out", 1, { block_id: "gone" })],
     });

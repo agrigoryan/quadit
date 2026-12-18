@@ -9,7 +9,6 @@ import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { clearStore, loadBootstrap } from "@/data/store";
 import type { Message, Member, User, Workspace } from "@/types/core";
-import type { Doc } from "@/types/docs";
 import { useLeaveGoneThread, usePageThreads, useReadThreads, useThreadReadings } from "@/docs/comments/threads";
 import type { EditorHandle } from "@/docs/editor/editor";
 import { pageUi, usePageUi } from "@/docs/page/state";
@@ -43,7 +42,7 @@ const load = (comments: Message[]) => {
         created_by: "u1",
         created_at: 0,
         updated_at: 0,
-      } as Doc,
+      },
     ],
     messages: comments,
   });

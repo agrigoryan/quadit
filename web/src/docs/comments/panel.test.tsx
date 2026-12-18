@@ -10,7 +10,6 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { clearStore, loadBootstrap } from "@/data/store";
 import type { Message, Member, User, Workspace } from "@/types/core";
-import type { Doc } from "@/types/docs";
 import { clearCommentDrafts } from "@/data/comment-drafts";
 import { useThreadReadings } from "@/docs/comments/threads";
 import { CommentsPanel } from "@/docs/comments/panel";
@@ -71,7 +70,7 @@ beforeEach(() => {
         created_by: "u1",
         created_at: 0,
         updated_at: 0,
-      } as Doc,
+      },
     ],
     messages: [
       onBlock("c1", "b1", "Too soon?", 1),

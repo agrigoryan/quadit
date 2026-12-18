@@ -8,7 +8,6 @@ import { api } from "@/data/api";
 import { getRows } from "@/data/selectors";
 import { clearStore, loadBootstrap, useStore } from "@/data/store";
 import type { FileRow, Member, User, Workspace } from "@/types/core";
-import type { Doc } from "@/types/docs";
 
 beforeEach(() => {
   clearStore();
@@ -27,7 +26,7 @@ beforeEach(() => {
         created_by: "u1",
         created_at: 0,
         updated_at: 0,
-      } as Doc,
+      },
     ],
   });
   useStore.setState({ stream: "live" });

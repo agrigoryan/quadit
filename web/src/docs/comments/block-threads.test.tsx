@@ -12,7 +12,6 @@ import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearStore, loadBootstrap } from "@/data/store";
 import type { Message, Member, User, Workspace } from "@/types/core";
-import type { Doc } from "@/types/docs";
 import { BlockThreads } from "@/docs/comments/block-threads";
 import { useThreadReadings } from "@/docs/comments/threads";
 import { clearCommentDrafts } from "@/data/comment-drafts";
@@ -77,7 +76,7 @@ beforeEach(() => {
         created_by: "u1",
         created_at: 0,
         updated_at: 0,
-      } as Doc,
+      },
     ],
     messages: [
       comment("first", "Still three?", 1, { quote: "three phases" }),
