@@ -155,6 +155,17 @@ func newWorld(t *testing.T, program string, scripts ...[]fakeagent.Step) *world 
 	t.Cleanup(func() {
 		w.stop()
 		killRecorded(w.record)
+		// Abandon settles a grant of unknown result alone: never a claim
+		// that was prepared or launched (the engine refuses it launched).
+		started := map[string]bool{}
+		for _, c := range w.eng.Calls() {
+			switch {
+			case c.Method == "Preparing" || c.Method == "Launched":
+				started[c.Op] = true
+			case c.Method == "Abandon" && started[c.Op]:
+				t.Errorf("the claim %s was abandoned after it started", c.Op)
+			}
+		}
 		if t.Failed() {
 			t.Log(w.said())
 		}

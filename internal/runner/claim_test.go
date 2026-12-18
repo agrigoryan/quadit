@@ -101,6 +101,11 @@ func TestAClaimsLifeIsWrittenOnTheSeamInItsOrder(t *testing.T) {
 	if last := slices.Index(calls, "End"); slices.Contains(calls[last:], "Items") {
 		t.Fatalf("items after the end: %q", calls)
 	}
+	// Abandon settles a grant of unknown result alone, never a claim
+	// started (and newWorld's clean-up holds every test to that).
+	if slices.ContainsFunc(w.eng.Calls(), func(c seamtest.Call) bool { return c.Method == "Abandon" }) {
+		t.Fatalf("a launched claim abandoned: %q", calls)
+	}
 	// Each stage as it changed, or the one after it when both came
 	// between two writes; working last.
 	all := []string{wire.StagePreparing, wire.StageStarting, wire.StageWorking}
