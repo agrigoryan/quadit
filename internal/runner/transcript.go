@@ -48,8 +48,12 @@ type transcript struct {
 	// program's id of their block.
 	growing      map[string]*growingText
 	growingBytes int
-	thinking     map[string]int
-	plan         int // the plan's item: 0 until the run first changed the list
+	// growingNew is what came of the texts being said and is in no item
+	// yet: the part of growingBytes not written (what is kept to be cut
+	// and masked whole is not what waits for the sender).
+	growingNew int
+	thinking   map[string]int
+	plan       int // the plan's item: 0 until the run first changed the list
 	// suspects are the items of the last write refused, while it is cut
 	// in halves: the next writes are of them alone, but those the server
 	// took meanwhile.
@@ -81,7 +85,7 @@ const maxBuffered = 8 << 20
 // unsent is what the items not written as they are weigh, with the texts
 // still being said.
 func (t *transcript) unsent() int {
-	n := t.growingBytes
+	n := t.growingNew
 	for _, h := range t.held {
 		if h.sent != h.version {
 			n += itemBytes(h.item)
@@ -124,6 +128,7 @@ type growingText struct {
 	said    strings.Builder
 	cut     bool // more came than MaxGrowing
 	changed bool // what came is not in its item yet
+	pending int  // the bytes that came since it was last put in its item
 }
 
 // heldItem is an item as it is now, and whether the server has it so.
@@ -351,6 +356,8 @@ func (t *transcript) grew(ev agent.TextGrew, now time.Time) {
 	}
 	g.said.WriteString(text)
 	t.growingBytes += len(text)
+	g.pending += len(text)
+	t.growingNew += len(text)
 	g.changed = true
 	if g.ordinal == 0 && strings.TrimSpace(text) != "" {
 		g.ordinal = t.add(wire.RunItem{Kind: wire.ItemText, Parent: t.parents[ev.Parent], State: wire.ItemRunning, StartedAt: now.UnixMilli()})
@@ -364,6 +371,7 @@ func (t *transcript) grew(ev agent.TextGrew, now time.Time) {
 func (t *transcript) dropGrowing(id string) {
 	if g := t.growing[id]; g != nil {
 		t.growingBytes -= g.said.Len()
+		t.inItem(g)
 		delete(t.growing, id)
 	}
 }
@@ -372,6 +380,7 @@ func (t *transcript) dropGrowing(id string) {
 // end that may begin a secret (heldBack), unless the text ended there
 // (final), as the program said it.
 func (t *transcript) shown(g *growingText, final bool) {
+	t.inItem(g) // from now on what came is counted in its item, or is none (white space)
 	h := t.held[g.ordinal]
 	if !g.changed || h == nil {
 		return
@@ -393,6 +402,13 @@ func (t *transcript) shown(g *growingText, final bool) {
 		t.saidLast(g.ordinal, body)
 	}
 	t.letGoOver()
+}
+
+// inItem says what came of g is put in its item now: no longer counted
+// as new.
+func (t *transcript) inItem(g *growingText) {
+	t.growingNew -= g.pending
+	g.pending = 0
 }
 
 // endText ends a text said as it grew, ok: with its whole words, masked
