@@ -49,6 +49,8 @@ var columnsAddedSince = map[int][]string{
 	51: {"workspaces chat_counter INTEGER", "tasks thread_id UUID", "tasks extras JSONB", "epics thread_id UUID", "docs thread_id UUID",
 		"decisions thread_id UUID", "attachments thread_id UUID", "attachments message_id UUID", "attachments decision_id UUID",
 		"attachments option_id UUID", "notifications thread_id UUID", "runs session_id UUID", "runs thread_id UUID", "handoffs thread_id UUID"},
+	// A workspace made is allowed the agents as the install says.
+	53: {"agent_settings new_workspaces_allowed BOOLEAN"},
 }
 
 // tablesAddedSince are the tables today's engine reads or writes on a
@@ -91,16 +93,17 @@ var tablesAddedSince = map[int][]string{
 			"detached_at BIGINT, resolved_at BIGINT, kind TEXT, extras JSONB, run_id UUID, author_id UUID, body TEXT, created_at BIGINT, edited_at BIGINT, " +
 			"created_seq BIGINT, updated_seq BIGINT, deleted_at BIGINT)",
 	},
+	// A workspace is made with its row of the agents, by what the
+	// install's settings say of a workspace made now.
+	52: {"agent_settings (id INTEGER PRIMARY KEY, enabled BOOLEAN, parallel INTEGER, paused BOOLEAN, updated_at BIGINT, updated_by UUID)"},
+	53: {"workspace_agents (workspace_id UUID PRIMARY KEY, allowed BOOLEAN, ceiling INTEGER, roots JSONB, enabled BOOLEAN, parallel INTEGER, updated_seq BIGINT)"},
 }
 
-// openWritableAt opens an empty database at an older schema version that
-// today's engine can write into (see columnsAddedSince).
-func openWritableAt(t *testing.T, d sqlstore.Dialect, version int) *sqlstore.Store {
+// standIns makes the tables and columns of tablesAddedSince and
+// columnsAddedSince that the schema st is at does not have, for today's
+// engine to write; upgrade takes them away.
+func standIns(t *testing.T, st *sqlstore.Store) {
 	t.Helper()
-	st, db := openAt(t, d, version)
-	if version < 39 {
-		withoutResponsible(t, st, db)
-	}
 	// The tables first: a column added later may be one of theirs.
 	for _, table := range laterTables(t, st) {
 		if err := st.Exec(context.Background(), "CREATE TABLE "+table); err != nil {
@@ -113,6 +116,17 @@ func openWritableAt(t *testing.T, d sqlstore.Dialect, version int) *sqlstore.Sto
 			t.Fatal(err)
 		}
 	}
+}
+
+// openWritableAt opens an empty database at an older schema version that
+// today's engine can write into (see columnsAddedSince).
+func openWritableAt(t *testing.T, d sqlstore.Dialect, version int) *sqlstore.Store {
+	t.Helper()
+	st, db := openAt(t, d, version)
+	if version < 39 {
+		withoutResponsible(t, st, db)
+	}
+	standIns(t, st)
 	if standsInForSearch(t, st) {
 		if err := st.Exec(context.Background(), "CREATE TEXT SEARCH CONFIGURATION quadit_text (COPY = simple)"); err != nil {
 			t.Fatal(err)

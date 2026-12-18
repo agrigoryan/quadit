@@ -27,7 +27,7 @@ func Agents(t *testing.T, st store.Store, workspaceID string, projects ...string
 		if there, err := store.Find(ctx, tx, &settings, store.Eq("id", 1)); err != nil {
 			return err
 		} else if !there {
-			if err := tx.Insert(ctx, core.AgentSettings{ID: 1, Enabled: true, Parallel: core.AgentsParallelDefault, UpdatedAt: 1}); err != nil {
+			if err := tx.Insert(ctx, core.AgentSettings{ID: 1, Enabled: true, Parallel: core.AgentsParallelDefault, NewWorkspacesAllowed: true, UpdatedAt: 1}); err != nil {
 				return err
 			}
 		} else if _, err := tx.Update(ctx, "agent_settings", map[string]any{"enabled": true, "parallel": core.AgentsParallelDefault, "paused": false},

@@ -391,7 +391,16 @@ func (im *Import) pass(table func(name string, rows []map[string]any) error, fil
 				return err
 			}
 		}
-		return table(cmp.Or(renamed[name], name), kept)
+		if err := table(cmp.Or(renamed[name], name), kept); err != nil || name != "workspaces" {
+			return err
+		}
+		// Each workspace that comes ran the install's agents: allowed, and
+		// on, as the upgrade to 53 left every workspace there was.
+		agents := make([]map[string]any, len(kept))
+		for i, ws := range kept {
+			agents[i] = map[string]any{"workspace_id": ws["id"], "allowed": true, "enabled": true}
+		}
+		return table("workspace_agents", agents)
 	}, func(key string, body io.Reader) error {
 		wsID, _, _ := strings.Cut(key, "/")
 		slug := im.chosen[wsID]

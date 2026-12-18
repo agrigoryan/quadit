@@ -67,15 +67,56 @@ const (
 )
 
 // AgentSettings is the install's one row of how its agents run: whether
-// at all, how many at once, and paused.
+// at all, how many at once, and paused; and whether a workspace made from
+// now on may run them (WorkspaceAgents.Allowed).
 type AgentSettings struct {
-	ID        int    `json:"-" db:"id"` // always 1
-	Enabled   bool   `json:"enabled" db:"enabled"`
-	Parallel  int    `json:"parallel" db:"parallel"` // 1 to AgentsParallelMost
-	Paused    bool   `json:"paused" db:"paused"`
-	UpdatedAt int64  `json:"updated_at" db:"updated_at"`
-	UpdatedBy string `json:"updated_by,omitempty" db:"updated_by,null"`
+	ID                   int    `json:"-" db:"id"` // always 1
+	Enabled              bool   `json:"enabled" db:"enabled"`
+	Parallel             int    `json:"parallel" db:"parallel"` // 1 to AgentsParallelMost
+	Paused               bool   `json:"paused" db:"paused"`
+	NewWorkspacesAllowed bool   `json:"new_workspaces_allowed" db:"new_workspaces_allowed"`
+	UpdatedAt            int64  `json:"updated_at" db:"updated_at"`
+	UpdatedBy            string `json:"updated_by,omitempty" db:"updated_by,null"`
 }
+
+// WorkspaceAgents is a workspace's use of the install's agents: what the
+// install admin grants it (Allowed, Ceiling, Roots) and how its own admins
+// run them within that (Enabled, Parallel). One row per workspace, made
+// with it.
+type WorkspaceAgents struct {
+	WorkspaceID string `json:"-" db:"workspace_id"`
+	// Allowed: it may run agents on this install.
+	Allowed bool `json:"allowed" db:"allowed"`
+	// Ceiling is its most runs at once; nil: the install's own limit.
+	Ceiling *int `json:"ceiling" db:"ceiling"`
+	// Roots are the folders its admins may point a project into, absolute
+	// and in the system's own form; none: only an install admin sets a
+	// project's folder.
+	Roots []string `json:"roots" db:"roots,json"`
+	// Enabled is its admins' switch.
+	Enabled bool `json:"enabled" db:"enabled"`
+	// Parallel is its admins' runs at once, at most the ceiling; nil: the
+	// ceiling.
+	Parallel   *int  `json:"parallel" db:"parallel"`
+	UpdatedSeq int64 `json:"updated_seq" db:"updated_seq"`
+}
+
+// Limit is the number of runs at once in force for the workspace, of an
+// install that takes install at once: the least of its parallel, its
+// ceiling and the install's.
+func (w WorkspaceAgents) Limit(install int) int {
+	n := install
+	for _, p := range []*int{w.Parallel, w.Ceiling} {
+		if p != nil {
+			n = min(n, *p)
+		}
+	}
+	return n
+}
+
+// Runs reports whether the workspace's runs may be granted, and its
+// operations started: allowed by the install admin and on by its own.
+func (w WorkspaceAgents) Runs() bool { return w.Allowed && w.Enabled }
 
 // How many runs the install's agents take at once: by default, and at most.
 const (

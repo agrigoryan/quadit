@@ -187,6 +187,17 @@ func TestTheOldBackupComesOverWhole(t *testing.T) {
 		if games.DispatchedSeq != games.Seq || games.Seq == 0 {
 			t.Errorf("games: sequence %d, sent up to %d", games.Seq, games.DispatchedSeq)
 		}
+		// Every workspace that came may run the install's agents, and has
+		// them on, as the upgrade to 53 left every workspace there was.
+		var spaces []core.Workspace
+		if err := st.List(ctx, &spaces, store.Q{}); err != nil {
+			t.Fatal(err)
+		}
+		for _, ws := range spaces {
+			if a := get[core.WorkspaceAgents](t, st.In(ws.ID), store.Eq("workspace_id", ws.ID)); !a.Allowed || !a.Enabled {
+				t.Errorf("%s's agents: %+v", ws.Slug, a)
+			}
+		}
 		base := serve(t, st, files, sealer)
 		ada, _ := signIn(t, base, "ada@example.com", "ada long password")
 

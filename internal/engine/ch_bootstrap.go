@@ -59,6 +59,9 @@ func (e *Engine) Bootstrap(ctx context.Context, a BootstrapArgs) (core.Workspace
 				return err
 			}
 		}
+		if err := newWorkspaceAgents(ctx, tx, ws.ID); err != nil {
+			return err
+		}
 		var err error
 		if owner, err = ownerFor(ctx, tx, a, at); err != nil {
 			return err
@@ -99,6 +102,20 @@ func (e *Engine) Bootstrap(ctx context.Context, a BootstrapArgs) (core.Workspace
 		e.OnCommit(ws.ID, seq)
 	}
 	return ws, owner, err
+}
+
+// newWorkspaceAgents makes a new workspace's row of the agents: on by its
+// own switch, allowed as the install says of a workspace made now (allowed
+// when the install has no settings yet: the column's default).
+func newWorkspaceAgents(ctx context.Context, db store.DB, workspaceID string) error {
+	allowed := true
+	var settings core.AgentSettings
+	if there, err := store.Find(ctx, db, &settings, store.Eq("id", 1)); err != nil {
+		return err
+	} else if there {
+		allowed = settings.NewWorkspacesAllowed
+	}
+	return db.Insert(ctx, core.WorkspaceAgents{WorkspaceID: workspaceID, Allowed: allowed, Enabled: true})
 }
 
 // installSetUp is the row of settings that says the install was set up.

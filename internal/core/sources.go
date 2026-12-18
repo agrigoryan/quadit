@@ -47,6 +47,7 @@ type ProjectSource struct {
 	Canonical      string `json:"-" db:"canonical"`
 	CommonDir      string `json:"-" db:"common_dir"`
 	BaseRef        string `json:"-" db:"base_ref"`
+	MergeIdentity  string `json:"merge_identity,omitempty" db:"merge_identity"`
 	Identity       string `json:"-" db:"identity"`
 	CommonID       string `json:"-" db:"common_id"`
 	CheckedBinding int64  `json:"-" db:"checked_binding"`

@@ -53,6 +53,7 @@ func TestUpgradeLetsAPersonHaveNoEmail(t *testing.T) {
 			if err := st.MigrateTo(ctx, 51); err != nil {
 				t.Fatal(err)
 			}
+			standIns(t, st) // what today's engine writes with a workspace, from 52 on
 			_, bea, err := e.Bootstrap(ctx, engine.BootstrapArgs{OwnerName: "Bea", WorkspaceSlug: "bea", WorkspaceName: "Bea"})
 			if err != nil || bea.Email != "" {
 				t.Fatalf("a person with no email: %+v (%v)", bea, err)
