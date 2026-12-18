@@ -1071,5 +1071,28 @@ func TestATaskMovedOverALiveTreeIsNotBroughtBack(t *testing.T) {
 		if err := db.Get(ctx, &task, store.Eq("id", task.ID)); err != nil || task.Key != "GAL-1" {
 			t.Fatalf("the task after the refusal: %+v %v", task, err)
 		}
+
+		// Its tree abandoned, it is brought back, and the key it had since
+		// still finds it, as after a move (S14).
+		if _, err := db.Update(ctx, "worktrees", M{"end_state": core.TreeAbandoned, "ended_at": now}, store.Eq("id", tree.ID)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := backup.RestoreItem(ctx, e, files, bytes.NewReader(archive.Bytes()), backup.Item{Workspace: "games", Kind: "task", Ref: "SVA-1"}); err != nil {
+			t.Fatalf("restoring the task with no live tree: %v", err)
+		}
+		if err := db.Get(ctx, &task, store.Eq("id", task.ID)); err != nil || task.Key != "SVA-1" {
+			t.Fatalf("the task brought back: %+v %v", task, err)
+		}
+		var keys []core.TaskKey
+		if err := db.List(ctx, &keys, store.Where(store.Eq("task_id", task.ID))); err != nil || len(keys) != 1 || keys[0].Key != "GAL-1" {
+			t.Fatalf("its old keys: %+v %v", keys, err)
+		}
+		raw, _ := json.Marshal(M{"id": "GAL-1", "title": "Boom"})
+		if _, err := e.Apply(ctx, ws.ID, engine.Actor{UserID: owner.ID}, engine.Change{ID: id.New(), Type: "task.update", Args: raw}); err != nil {
+			t.Fatalf("GAL-1 found after the restore: %v", err)
+		}
+		if err := db.Get(ctx, &task, store.Eq("id", task.ID)); err != nil || task.Title != "Boom" {
+			t.Fatalf("the task found by its old key: %+v %v", task, err)
+		}
 	})
 }

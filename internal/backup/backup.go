@@ -1058,6 +1058,7 @@ type itemRestore struct {
 	put       []string                  // those of them the archive held, put back
 	blocks    []string                  // the page's blocks in the archive
 	pending   map[string]map[string]any // the workspace's file rows, until we know which are wanted
+	movedBack bool                      // the task is moved back to the project the archive has: it takes a number there
 }
 
 // archived is a row of the archive to set back, and the conditions that
@@ -1237,7 +1238,8 @@ func (ir *itemRestore) isPart(table string, row map[string]any) bool {
 
 // noMoveOverLiveTree refuses a task's restore that moves it back to the
 // project the archive has, as a move would be refused (taskMove): while a
-// worktree of it is live, or an operation on one is open.
+// worktree of it is live, or an operation on one is open. One it moves
+// back keeps the key it had since (keepMovedKey).
 func (ir *itemRestore) noMoveOverLiveTree(tx store.Tx) error {
 	if ir.item.table != "tasks" {
 		return nil
@@ -1267,6 +1269,41 @@ func (ir *itemRestore) noMoveOverLiveTree(tx store.Tx) error {
 	if live {
 		return fmt.Errorf("%s was moved to another project since the backup, and %w there: remove or abandon it first, then restore the task", now.Key, ErrLiveTree)
 	}
+	ir.movedBack = true
+	return moveBack(ir.ctx, tx, now, ir.item.row)
+}
+
+// moveBack numbers a task a restore moves back to the project the archive
+// has (row), as a move does (taskMove, takeNumberIn): the key it had since
+// is kept as one of its old keys, so links to it still find it; it takes
+// back its number there unless another task holds it now, and that key is
+// its own again, no longer an old one; else it takes the project's next.
+func moveBack(ctx context.Context, tx store.Tx, now core.Task, row map[string]any) error {
+	if err := tx.Upsert(ctx, core.TaskKey{WorkspaceID: now.WorkspaceID, Key: now.Key, TaskID: now.ID, At: time.Now().UnixMilli()}, "workspace_id", "key"); err != nil {
+		return err
+	}
+	var p core.Project
+	if err := tx.Get(ctx, &p, store.Eq("id", str(row, "project_id"))); err != nil {
+		return err
+	}
+	back := str(row, "key")
+	taken, err := tx.Count(ctx, "tasks", store.Eq("project_id", p.ID), store.Eq("number", row["number"]))
+	if err != nil {
+		return err
+	}
+	held, err := tx.Count(ctx, "tasks", store.Eq("key", back))
+	if err != nil {
+		return err
+	}
+	if taken+held == 0 && strings.HasPrefix(back, p.Key+"-") {
+		_, err := tx.Delete(ctx, "task_keys", store.Eq("key", back), store.Eq("task_id", now.ID))
+		return err
+	}
+	n, err := tx.Incr(ctx, "projects", "task_counter", 1, store.Eq("id", p.ID))
+	if err != nil {
+		return err
+	}
+	row["number"], row["key"] = n, fmt.Sprintf("%s-%d", p.Key, n)
 	return nil
 }
 
@@ -1315,7 +1352,12 @@ func (ir *itemRestore) setBack(tx store.Tx) error {
 			return fmt.Errorf("%s: %w", a.table, err)
 		}
 		if n > 0 {
-			err = tx.Overwrite(ir.ctx, a.table, a.row, kept, a.where...)
+			keep := kept
+			if ir.movedBack && a.table == ir.item.table && str(a.row, "id") == ir.rootID {
+				// Its number and key are the project's it moves back to.
+				keep = slices.DeleteFunc(slices.Clone(kept), func(c string) bool { return c == "number" || c == "key" })
+			}
+			err = tx.Overwrite(ir.ctx, a.table, a.row, keep, a.where...)
 		} else {
 			err = tx.Load(ir.ctx, a.table, []map[string]any{a.row})
 		}
