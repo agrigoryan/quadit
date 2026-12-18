@@ -160,6 +160,9 @@ jobs:
           cache-dependency-path: web/pnpm-lock.yaml
       - name: Build the binary
         run: make build
+      # What the e2e servers find on their PATH as claude and codex (web/e2e/standin.ts): never a real one.
+      - name: The stand-in agent program
+        run: go build -o bin/fakeagent ./internal/runner/fakeagent/standin
       - name: Install Chromium
         working-directory: web
         run: pnpm exec playwright install --with-deps chromium

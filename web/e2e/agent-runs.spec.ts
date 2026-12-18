@@ -1,10 +1,7 @@
-// An agent's runs on a task's page: a reply's box in a thread says what the
-// reply would start.
-//
-// The specs that drove a run through a stand-in computer (claim, accept,
-// items, end, watch) went with the computers: the server runs the agents
-// itself (runners design v3.2). They come back once the server can start a
-// stand-in program in place of a real one.
+// An agent's runs on a task's page, on the suite's server, whose agents
+// are off and whose projects have no folder: a run waits, and says why; a reply's box in a thread says what
+// the reply would start. The specs that drive runs are agent-work.spec.ts,
+// on servers whose agents run.
 
 import { randomUUID } from "node:crypto";
 import { expect, test, type Quadit } from "./quadit";
@@ -28,4 +25,16 @@ test("a reply's box in a thread says what the reply would start", async ({ page,
   await thread.getByRole("textbox", { name: "Reply…" }).fill(`@${handle} grey, please`);
   // Whether it starts or waits is the server's agents' and the project's source's; either way the box says so.
   await expect(thread.getByText(new RegExp(`^@${handle} (starts when you send this|won't start yet)`))).toBeVisible();
+});
+
+test("a run waits while its project has no folder, and says so", async ({ page, project, quadit: owner }) => {
+  const handle = await newAgent(owner);
+  const key = await project.newTask("Paint the gate", `assignee=@${handle}`);
+
+  await page.goto(`/${WORKSPACE.slug}/task/${key}`);
+  const run = page.getByRole("article", { name: new RegExp(`^Run of @${handle}: `) });
+  await expect(run.getByText("Queued", { exact: true })).toBeVisible();
+  await expect(
+    run.getByText(`${project.key} has no folder for its code set. A project admin sets it in the project's settings.`),
+  ).toBeVisible();
 });

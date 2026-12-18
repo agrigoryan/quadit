@@ -5,10 +5,10 @@
 
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { BINARY } from "./run";
 
 export interface Server {
@@ -23,18 +23,28 @@ export interface Server {
 /**
  * Starts a server and waits until it answers. host is the name it is reached
  * by: 127.0.0.1, or localhost where passkeys are used, which need a name.
+ * pathFirst is a folder put first on its PATH: where the agents' stand-in
+ * program is, which the server finds as claude and codex (agents.ts).
  */
-export async function startServer(host: "127.0.0.1" | "localhost" = "127.0.0.1"): Promise<Server> {
+export async function startServer(
+  host: "127.0.0.1" | "localhost" = "127.0.0.1",
+  { pathFirst }: { pathFirst?: string } = {},
+): Promise<Server> {
   if (!existsSync(BINARY)) {
     throw new Error(`No Quadit binary at ${BINARY}. Build it first: make build (or run the suite with make e2e).`);
   }
-  const dir = await mkdtemp(join(tmpdir(), "quadit-e2e-"));
+  // As the system names it, with no link in its way (macOS's /var is one): the agents' folders must be.
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "quadit-e2e-")));
   const port = await freePort();
   const url = `http://${host}:${port}`;
   const server = spawn(BINARY, ["serve", "--listen", `127.0.0.1:${port}`, "--data", join(dir, "data"), "--url", url], {
     stdio: ["ignore", "ignore", "pipe"],
     // Nothing from the shell that started the run may point it elsewhere.
-    env: { PATH: process.env.PATH ?? "", HOME: dir, QUADIT_CONFIG: join(dir, "cli.json") },
+    env: {
+      PATH: [pathFirst, process.env.PATH ?? ""].filter(Boolean).join(delimiter),
+      HOME: dir,
+      QUADIT_CONFIG: join(dir, "cli.json"),
+    },
   });
   let log = "";
   server.stderr?.on("data", (chunk: Buffer) => (log += chunk.toString()));

@@ -6,14 +6,23 @@
 // e2e/quadit.ts). The function it returns stops the server, leaves its log
 // beside the test results and removes the directory.
 
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium, expect, type FullConfig } from "@playwright/test";
 import { AGENT, fromOwnPage, OWNER, quadit, type Run, WORKSPACE } from "./run";
 import { startServer } from "./server";
+import { standInPath } from "./standin";
 
 export default async function globalSetup(config: FullConfig) {
-  const server = await startServer();
-  const stop = () => server.stop(config.projects[0]?.outputDir ?? server.dir);
+  // The agents are off on this server, and stay off: the stand-in is first on its PATH all the same, so that
+  // no real agent program is ever probed (agents.ts has the servers whose agents run).
+  const standIn = await mkdtemp(join(tmpdir(), "quadit-e2e-standin-"));
+  const server = await startServer("127.0.0.1", { pathFirst: await standInPath(standIn) });
+  const stop = async () => {
+    await server.stop(config.projects[0]?.outputDir ?? server.dir);
+    await rm(standIn, { recursive: true, force: true });
+  };
   try {
     const run = await firstRun(server.url, server.dir, config.projects[0]?.use.headless ?? true);
     process.env.QUADIT_E2E = JSON.stringify(run);

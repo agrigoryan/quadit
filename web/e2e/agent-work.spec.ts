@@ -1,0 +1,161 @@
+// An agent's runs, driven by the server itself (runners design v3.2): a
+// server of their own runs the agents, with the stand-in program as
+// Claude Code (agents.ts), on a project whose source is a git repository.
+// A run's block follows it through its states, the reply it ends with is
+// the block's last message, and Stop stops one that works; a task's work in
+// its own worktree is listed under the task's Worktrees, merged by Quadit
+// when its agent finishes under merge policy auto, and by a person's Merge
+// under ask; an agent's card and a chat's message box stop its run.
+
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./agents";
+import { OWNER, WORKSPACE } from "./run";
+import { claudeSays, claudeWorks } from "./standin";
+
+const exec = promisify(execFile);
+
+/** A run's block in the task's timeline, by its agent and what started it. */
+const runBlock = (page: Page, handle: string, title: string) =>
+  page.getByRole("article", { name: `Run of @${handle}: ${title}` });
+
+// A run takes the server's beat to start, and a merge another.
+test.describe.configure({ timeout: 120_000 });
+
+test("the server takes a run through its states, its reply is the block's last message, and Stop stops the next one", async ({
+  page,
+  agents,
+  project,
+  handle,
+}) => {
+  await agents.play(
+    claudeSays("Looking at the boss.", "The boss has twice the health now."),
+    claudeWorks("Making it faster."),
+  );
+  const key = await project.newTask("Make the boss harder", `assignee=@${handle}`);
+
+  await page.goto(`/${WORKSPACE.slug}/task/${key}`);
+  const first = runBlock(page, handle, `${OWNER.name} assigned it`);
+  // It ends with the program's last message, which is the agent's reply: the block's last message, said once.
+  await expect(first.getByText("Done", { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(first.getByText("The boss has twice the health now.")).toBeVisible();
+  await expect(page.getByText("The boss has twice the health now.")).toHaveCount(1);
+
+  // Writing to the agent again starts the next run, which works until it is stopped.
+  await page.getByRole("textbox", { name: "New comment" }).fill(`@${handle} now make it faster`);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  const second = runBlock(page, handle, `${OWNER.name} mentioned it`);
+  await expect(second.getByText("Working", { exact: true })).toBeVisible({ timeout: 30_000 });
+
+  // Stop asks the server to stop the program; the run stops when it has, and says who stopped it.
+  await second.getByRole("button", { name: `Stop @${handle}'s run on ${key}` }).click();
+  await expect(second.getByText("Stopped", { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(second.getByText(`Stopped by ${OWNER.name}.`)).toBeVisible();
+  await expect(second.getByRole("button", { name: /^Stop/ })).toHaveCount(0);
+  const started = (await agents.starts()).filter((s) => s.argv);
+  expect(
+    started.map((s) => s.start),
+    JSON.stringify(started),
+  ).toEqual([0, 1]);
+});
+
+test.describe("under merge policy ask", () => {
+  test.use({ source: { mode: "worktree", merge: "ask", push: "never" } });
+
+  test("a task's work in its own worktree is listed under Worktrees, and a person merges it into main", async ({
+    page,
+    agents,
+    project,
+    handle,
+  }) => {
+    await agents.play(
+      claudeSays("Adding the boss.", "The boss is in.", {
+        git: ["commit", "--allow-empty", "-q", "-m", "Add the boss"],
+      }),
+    );
+    const key = await project.newTask("Add the boss", `assignee=@${handle}`);
+    await page.goto(`/${WORKSPACE.slug}/task/${key}`);
+    await expect(runBlock(page, handle, `${OWNER.name} assigned it`).getByText("Done", { exact: true })).toBeVisible({
+      timeout: 30_000,
+    });
+
+    const trees = page.getByRole("region", { name: "Worktrees" });
+    await expect(trees.getByText("1 commit", { exact: false })).toBeVisible({ timeout: 15_000 });
+    const merge = trees.getByRole("button", { name: /^Merge quadit\// });
+    await merge.click();
+    const dialog = page.getByRole("dialog", { name: /^Merge quadit\/.+ into main\?$/ });
+    await dialog.getByRole("button", { name: "Merge" }).click();
+    await expect(trees.getByText(/^Merged into main/)).toBeVisible({ timeout: 30_000 });
+    await expect(trees.getByText(`asked by ${OWNER.name}`, { exact: false })).toBeVisible();
+    const { stdout } = await exec("git", ["log", "--format=%s", "main"], { cwd: project.repo });
+    expect(stdout).toContain("Add the boss");
+  });
+});
+
+test.describe("under merge policy auto", () => {
+  test.use({ source: { mode: "worktree", merge: "auto", push: "never" } });
+
+  test("a task assigned directly is merged into main by Quadit when its agent finishes", async ({
+    page,
+    agents,
+    project,
+    handle,
+  }) => {
+    await agents.play(
+      claudeSays(
+        "Adding the coins.",
+        "The coins are in.",
+        { git: ["commit", "--allow-empty", "-q", "-m", "Add the coins"] },
+        // The agent marks its task done, as it does once its work is in: then Quadit merges it.
+        { quadit: ["update", "{key}", "status=done"] },
+      ),
+    );
+    const key = await project.newTask("Add the coins", `assignee=@${handle}`);
+    await page.goto(`/${WORKSPACE.slug}/task/${key}`);
+    const trees = page.getByRole("region", { name: "Worktrees" });
+    await expect(trees.getByText("Merged into main, not pushed · by Quadit, when the task finished")).toBeVisible({
+      timeout: 45_000,
+    });
+    const { stdout } = await exec("git", ["log", "--format=%s", "main"], { cwd: project.repo });
+    expect(stdout).toContain("Add the coins");
+  });
+});
+
+test("an agent's card shows its open run, and Stop stops it", async ({ page, agents, project, handle }) => {
+  await agents.play(claudeWorks("Writing the boss music."));
+  const key = await project.newTask("Boss music", `assignee=@${handle}`);
+
+  await page.goto(`/${WORKSPACE.slug}/agents`);
+  const card = page.getByRole("article", { name: `Runs ${handle}` });
+  await expect(card.getByText("Working", { exact: true }).first()).toBeVisible({ timeout: 30_000 });
+  await expect(card.getByRole("link", { name: new RegExp(key) }).first()).toBeVisible();
+
+  // Stop, once on the card: the server stops the program, and the run says it stopped.
+  const stop = card.getByRole("button", { name: `Stop @${handle}'s run on ${key}` });
+  await expect(stop).toHaveCount(1);
+  await stop.click();
+  await expect(card.getByText("Stopped", { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(card.getByRole("button", { name: /^Stop/ })).toHaveCount(0);
+});
+
+test("a chat's run is stopped from its message box", async ({ page, agents, project, handle }) => {
+  await agents.play(claudeWorks("Planning the arena."));
+  const { key } = JSON.parse(
+    await agents.cli(
+      "--json",
+      "do",
+      "chat.create",
+      JSON.stringify({ project: project.key, agent: `@${handle}`, title: "Plan the arena", message: "Plan it." }),
+    ),
+  ) as { key: string };
+
+  await page.goto(`/${WORKSPACE.slug}/chat/${key}`);
+  const conversation = page.getByRole("log", { name: "Conversation" });
+  await expect(conversation.getByText("Planning the arena.")).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("button", { name: `Stop @${handle}'s run on ${key}` }).click();
+  await expect(page.getByRole("button", { name: `Stop @${handle}'s run on ${key}` })).toHaveCount(0, {
+    timeout: 30_000,
+  });
+  await expect(conversation.getByText(/Stopped/).first()).toBeVisible();
+});
