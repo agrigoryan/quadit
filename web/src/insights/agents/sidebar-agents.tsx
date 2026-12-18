@@ -94,7 +94,7 @@ function AgentRow({
         className={cx(
           "flex h-7 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-sm text-ink-2 transition-colors hover:bg-press/60 hover:text-ink",
           "aria-[current=page]:bg-press aria-[current=page]:text-ink",
-          mayStart && "pr-8",
+          mayStart && "group-focus-within/agent:pr-8 group-hover/agent:pr-8 [@media(hover:none)]:pr-8",
           !!agent.suspended_at && "opacity-60",
         )}
       >

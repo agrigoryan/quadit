@@ -178,10 +178,11 @@ function Agent({ agent }: { agent: Member }) {
       <header className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
         <Avatar member={agent} size="lg" />
         <div className="min-w-0 flex-1">
-          <h1 className="flex min-w-0 items-center gap-2 text-base font-semibold">
+          {/* The top bar's heading names the page; this one leads its parts. */}
+          <h2 className="flex min-w-0 items-center gap-2 text-base font-semibold">
             <span className="truncate">{agent.name}</span>
             {!!agent.suspended_at && <Badge tone="wait">{t("agents.suspended")}</Badge>}
-          </h1>
+          </h2>
           <p className="truncate text-xs text-ink-3">
             @{agent.handle}
             {agent.title && <span className="text-ink-2"> · {agent.title}</span>}

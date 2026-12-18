@@ -187,6 +187,6 @@ describe("an agent's page", () => {
   it("is not found for a handle no agent has", () => {
     server();
     show(mia, { agent: { ...ada, handle: "bob" } });
-    expect(screen.queryByRole("heading", { level: 1, name: /Ada/ })).toBeNull();
+    expect(screen.queryByRole("heading", { name: /^Ada/ })).toBeNull();
   });
 });
