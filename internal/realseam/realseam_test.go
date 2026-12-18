@@ -460,6 +460,16 @@ func TestTheAgentsWorkMergeAndCleanUpThroughTheRealSeam(t *testing.T) {
 			if err := json.Unmarshal(engine.ViewOperation(f, engine.OperationSight{}).Result, &read); err != nil || read.AtRisk == nil || read.AtRisk.Commits != 1 {
 				t.Fatalf("%s: at risk: %s", c.mode, engine.ViewOperation(f, engine.OperationSight{}).Result)
 			}
+			// Its inventory's id is one UUID wherever a reader sees it: the
+			// result, the inventory and the step that found it.
+			v := engine.ViewOperation(f, engine.OperationSight{Diagnostics: true, Host: true, Admin: true})
+			var step seam.StepFacts
+			if len(v.Steps) > 0 {
+				_ = json.Unmarshal(v.Steps[0].Data, &step)
+			}
+			if !id.Valid(found.Inventory) || v.Inventory == nil || v.Inventory.ID != found.Inventory || step.Inventory == nil || step.Inventory.ID != found.Inventory {
+				t.Fatalf("%s: the inventory's id: result %s, inventory %+v, step %+v", c.mode, found.Inventory, v.Inventory, step.Inventory)
+			}
 			if confirmed := remove(found.Inventory); confirmed.State != core.OpDone {
 				t.Fatalf("%s: the confirmed removal: %s", c.mode, w.ended(confirmed))
 			}
