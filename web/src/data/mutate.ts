@@ -346,7 +346,7 @@ function describe(changes: OutboxChange[]): string {
   let what: string;
   if (first.type === "task.create") what = t("sync.what.newTask", { title: first.args.title ?? "" });
   else if (key && first.type.startsWith("task.")) what = t("sync.what.task", { key });
-  else if (key && first.type.startsWith("comment.")) what = t("sync.what.comment", { key });
+  else if (key && first.type.startsWith("message.")) what = t("sync.what.comment", { key });
   else if (key && first.type.startsWith("attachment.")) what = t("sync.what.file", { key });
   else what = t("sync.what.other", { type: first.type });
   return changes.length > 1 ? t("sync.what.more", { what, n: changes.length - 1 }) : what;
