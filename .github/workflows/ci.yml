@@ -19,8 +19,17 @@ concurrency:
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
-  test:
+  # The Go tests on SQLite and Postgres under the race detector, in three
+  # parts side by side: the engine's and the server's run every change and
+  # read on both databases, and together with the rest they no longer end
+  # within half an hour on one hosted runner.
+  go:
+    name: go (${{ matrix.part }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [engine, server, rest]
     services:
       postgres:
         # The official image from Amazon's public mirror: Docker Hub refuses
@@ -37,10 +46,6 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - name: Format and vet
-        run: |
-          test -z "$(gofmt -l cmd internal)"
-          go vet ./...
       - name: Test on SQLite and Postgres
         env:
           QUADIT_TEST_POSTGRES: postgres://postgres:quadit@127.0.0.1:5432/quadit
@@ -49,8 +54,27 @@ jobs:
           # Ubuntu 24.04 keeps Chrome from making its own sandbox ("No usable sandbox!"): the server's
           # setting for a machine like that, as docs/install.md tells its administrator.
           QUADIT_CHROME_ARGS: --no-sandbox
-        # The server's tests run every read on both databases under the race detector: longer than go test's ten minutes on a hosted runner.
-        run: go test -race -timeout 30m ./...
+          PART: ${{ matrix.part }}
+        # Each part is longer than go test's ten minutes on a hosted runner.
+        run: |
+          case "$PART" in
+            engine) set -- ./internal/engine/... ;;
+            server) set -- ./internal/server/... ;;
+            rest) set -- $(go list ./... | grep -v -e '/internal/engine$' -e '/internal/engine/' -e '/internal/server$' -e '/internal/server/') ;;
+          esac
+          go test -race -timeout 30m "$@"
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Format and vet
+        run: |
+          test -z "$(gofmt -l cmd internal)"
+          go vet ./...
       - uses: pnpm/action-setup@v4
         with:
           version: 10
