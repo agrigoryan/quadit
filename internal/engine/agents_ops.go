@@ -667,12 +667,12 @@ func (r *Runner) startCleanup(s seam.OpStart) error {
 		} else if waits {
 			return notAdmitted(wait)
 		}
-		p, err := c.e.st.Install().Pending(c.ctx, r.h.Binding(), store.Lapse{Fence: r.h.Fence()})
+		// That tree's alone, in this write (S32).
+		at, due, err := c.tx.Install().CleanupDue(c.ctx, r.h.Binding(), s.Tree)
 		if err != nil {
 			return err
 		}
-		due := slices.ContainsFunc(p.Cleanups, func(t core.Worktree) bool { return t.ID == s.Tree && t.UpdatedSeq == s.Version })
-		if !due {
+		if !due || at.UpdatedSeq != s.Version {
 			return refused("changed_since", "the worktree's clean-up is no longer due")
 		}
 		if err := c.tx.Get(c.ctx, &tree, store.Eq("id", s.Tree)); err != nil {

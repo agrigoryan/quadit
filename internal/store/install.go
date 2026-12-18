@@ -62,6 +62,9 @@ type Install interface {
 	OpenSourceRequest(ctx context.Context, projectID string, binding int64) (core.HostRequest, bool, error)
 	// Pending is the holder's scan (3.11), install-wide, of the binding.
 	Pending(ctx context.Context, binding int64, lapse Lapse) (Pending, error)
+	// CleanupDue reads one tree whose clean-up is due under binding, as
+	// Pending's Cleanups has it: false when it is not (S32).
+	CleanupDue(ctx context.Context, binding int64, treeID string) (core.Worktree, bool, error)
 	// ForgetWorkspace deletes the host requests that name a workspace,
 	// in its purge.
 	ForgetWorkspace(ctx context.Context, workspaceID string) error

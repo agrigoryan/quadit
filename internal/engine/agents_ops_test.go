@@ -3,7 +3,9 @@ package engine_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -663,5 +665,57 @@ func TestAWorkspaceWithAMergeAskedIsPurged(t *testing.T) {
 		if n, err := st.In("").Count(ms.ctx(), "operation_merges", store.Eq("workspace_id", ms.ws.ID)); err != nil || n != 0 {
 			t.Fatalf("merges left: %d %v", n, err)
 		}
+	})
+}
+
+// scanless is a store whose install-wide scan (Install().Pending, outside
+// any write) fails while off is set.
+type scanless struct {
+	store.Store
+	off *atomic.Bool
+}
+
+func (s scanless) Install() store.Install { return scanlessInstall{s.Store.Install(), s.off} }
+
+type scanlessInstall struct {
+	store.Install
+	off *atomic.Bool
+}
+
+func (in scanlessInstall) Pending(ctx context.Context, binding int64, lapse store.Lapse) (store.Pending, error) {
+	if in.off.Load() {
+		return store.Pending{}, errors.New("the install-wide scan was read")
+	}
+	return in.Install.Pending(ctx, binding, lapse)
+}
+
+// TestACleanUpStartsOnItsTreeAlone (S32): a clean-up's start reads its own
+// tree's eligibility in its write, not the holder's whole scan.
+func TestACleanUpStartsOnItsTreeAlone(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		off := &atomic.Bool{}
+		ms := mergeWorld(t, scanless{st, off})
+		res, err := ms.merge(false, id.New())
+		ms.ok("merge", err)
+		q := ms.queued(res.Ref)
+		ms.ok("start", ms.r.Start(ms.fence(), seam.OpStart{ID: res.Ref, Kind: seam.OpMerge, Tree: ms.tree, Version: q.Version}))
+		ms.ok("checked", ms.r.Step(ms.fence(), res.Ref, seam.StepNone, seam.StepChecked,
+			seam.StepFacts{Checked: &seam.MergeChecked{BaseBefore: baseB0, Head: headH1, PreviewTree: previewT1}}))
+		ms.ok("merging", ms.r.Step(ms.fence(), res.Ref, seam.StepChecked, seam.StepMergingBefore, seam.StepFacts{}))
+		ms.ok("merged", ms.r.Step(ms.fence(), res.Ref, seam.StepMergingBefore, seam.StepMerged,
+			seam.StepFacts{Merged: &seam.MergeResult{OID: mergeM1, Tree: previewT1, Parents: []string{baseB0, headH1}}}))
+		ms.ok("finish", ms.r.Finish(ms.fence(), res.Ref, seam.Outcome{State: seam.OpDone, Outcome: seam.MergedNotPushed}))
+		work := ms.pending()
+		if len(work.Cleanups) != 1 {
+			t.Fatalf("the clean-ups: %+v", work.Cleanups)
+		}
+		off.Store(true)
+		defer off.Store(false)
+		clean := seam.OpStart{ID: id.New(), Kind: seam.OpCleanup, Tree: ms.tree, Version: work.Cleanups[0].Version}
+		if err := ms.r.Start(ms.fence(), seam.OpStart{ID: id.New(), Kind: seam.OpCleanup, Tree: ms.tree, Version: clean.Version + 1}); err == nil {
+			t.Fatal("a clean-up at another version")
+		}
+		ms.ok("the clean-up", ms.r.Start(ms.fence(), clean))
 	})
 }

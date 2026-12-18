@@ -293,17 +293,35 @@ func (in install) Pending(ctx context.Context, binding int64, lapse store.Lapse)
 	// waits for a person), with no unreaped claim, no open operation, and
 	// not held by its last system removal's refusal for risk with no
 	// person's removal after it (3.7, Q21).
-	p.Cleanups, err = list[core.Worktree](ctx, in, "t", `FROM worktrees t WHERE t.binding = ? AND t.end_state = ? AND t.disk = ?
-		AND NOT EXISTS (SELECT 1 FROM run_sources x JOIN runs r ON r.id = x.run_id AND r.claim_id = x.claim_id
-			WHERE x.worktree_id = t.id AND r.reaped_at IS NULL)
-		AND NOT EXISTS (SELECT 1 FROM operations o WHERE o.worktree_id = t.id AND o.state IN (?, ?, ?))
-		AND NOT EXISTS (SELECT 1 FROM operations o WHERE o.worktree_id = t.id AND o.kind = ? AND o.origin = ? AND o.state = ?
-			AND o.outcome IN (?, ?, ?, ?)
-			AND NOT EXISTS (SELECT 1 FROM operations q WHERE q.worktree_id = t.id AND q.kind = ? AND q.origin = ? AND q.created_at > o.created_at))
-		ORDER BY t.ended_at, t.id`, binding, core.TreeMerged, core.DiskMade, core.OpQueued, core.OpRunning, core.OpUnresolved,
-		core.OpRemove, core.OpBySystem, core.OpFailed, "needs_confirmation", "too_large", "unsafe", "branch_checked_out",
-		core.OpRemove, core.OpByPerson)
+	p.Cleanups, err = list[core.Worktree](ctx, in, "t", "FROM worktrees t WHERE "+cleanupDue+" ORDER BY t.ended_at, t.id", cleanupArgs(binding)...)
 	return p, err
+}
+
+// cleanupDue is the condition of a tree whose clean-up is due (Pending's
+// Cleanups), with cleanupArgs.
+const cleanupDue = `t.binding = ? AND t.end_state = ? AND t.disk = ?
+	AND NOT EXISTS (SELECT 1 FROM run_sources x JOIN runs r ON r.id = x.run_id AND r.claim_id = x.claim_id
+		WHERE x.worktree_id = t.id AND r.reaped_at IS NULL)
+	AND NOT EXISTS (SELECT 1 FROM operations o WHERE o.worktree_id = t.id AND o.state IN (?, ?, ?))
+	AND NOT EXISTS (SELECT 1 FROM operations o WHERE o.worktree_id = t.id AND o.kind = ? AND o.origin = ? AND o.state = ?
+		AND o.outcome IN (?, ?, ?, ?)
+		AND NOT EXISTS (SELECT 1 FROM operations q WHERE q.worktree_id = t.id AND q.kind = ? AND q.origin = ? AND q.created_at > o.created_at))`
+
+func cleanupArgs(binding int64) []any {
+	return []any{binding, core.TreeMerged, core.DiskMade, core.OpQueued, core.OpRunning, core.OpUnresolved,
+		core.OpRemove, core.OpBySystem, core.OpFailed, "needs_confirmation", "too_large", "unsafe", "branch_checked_out",
+		core.OpRemove, core.OpByPerson}
+}
+
+func (in install) CleanupDue(ctx context.Context, binding int64, treeID string) (core.Worktree, bool, error) {
+	if !looksUUID(treeID) {
+		return core.Worktree{}, false, nil
+	}
+	trees, err := list[core.Worktree](ctx, in, "t", "FROM worktrees t WHERE t.id = ? AND "+cleanupDue, append([]any{treeID}, cleanupArgs(binding)...)...)
+	if err != nil || len(trees) == 0 {
+		return core.Worktree{}, false, err
+	}
+	return trees[0], true, nil
 }
 
 // The cursor of Recovery: the operations' part, then the trees'.
