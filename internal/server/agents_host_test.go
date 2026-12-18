@@ -64,7 +64,7 @@ func TestTheAgentsAreReadAndSetByTheInstallAdmin(t *testing.T) {
 			cfg.AgentsPassEnv = []string{"AWS_PROFILE", "VERTEX_REGION_*"}
 		})
 		a.e = s.srv.Engine
-		bea, _ := s.invitedPerson(t)
+		bea, beaID := s.invitedPerson(t)
 		var raw map[string]any
 		s.call(t, s.owner, "", "GET", "/api/v1/admin/agents", nil, 200, &raw)
 		if pass, _ := raw["pass_env"].([]any); len(pass) != 2 || pass[0] != "AWS_PROFILE" || pass[1] != "VERTEX_REGION_*" {
@@ -115,6 +115,18 @@ func TestTheAgentsAreReadAndSetByTheInstallAdmin(t *testing.T) {
 		}
 		s.call(t, s.owner, "", "GET", "/api/v1/host-requests/"+asked.Request.ID, nil, 200, nil)
 		s.call(t, bea, "", "GET", "/api/v1/host-requests/"+asked.Request.ID, nil, 404, nil)
+		// An admin of the workspace reads its project's request (S29), not
+		// once suspended, nor scoped to other projects.
+		s.change(t, s.owner, "", "member.update", M{"id": beaID, "role": "admin"})
+		s.call(t, bea, "", "GET", "/api/v1/host-requests/"+asked.Request.ID, nil, 200, nil)
+		s.change(t, s.owner, "", "project.create", M{"key": "GAL", "name": "Galaxy"})
+		s.change(t, s.owner, "", "member.update", M{"id": beaID, "scope": M{"projects": []string{"GAL"}}})
+		s.call(t, bea, "", "GET", "/api/v1/host-requests/"+asked.Request.ID, nil, 404, nil)
+		s.change(t, s.owner, "", "member.update", M{"id": beaID, "scope": nil})
+		s.call(t, bea, "", "GET", "/api/v1/host-requests/"+asked.Request.ID, nil, 200, nil)
+		s.change(t, s.owner, "", "member.update", M{"id": beaID, "suspended": true})
+		s.call(t, bea, "", "GET", "/api/v1/host-requests/"+asked.Request.ID, nil, 404, nil)
+		s.change(t, s.owner, "", "member.update", M{"id": beaID, "suspended": false})
 		var read engine.ReadSource
 		s.call(t, s.owner, "", "GET", w+"/projects/SVA/source", nil, 200, &read)
 		if read.Source != nil || read.Request == nil || read.Request.ID != asked.Request.ID || read.Worktrees == nil {

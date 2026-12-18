@@ -186,11 +186,14 @@ func (s *Server) requestAdmin(x *c, q core.HostRequest) bool {
 	if q.WorkspaceID == "" || project == "" || x.user.Kind != core.KindPerson {
 		return false
 	}
+	// A member now (neither removed nor suspended: members have no
+	// deleted_at, S29), an admin, whose scope reaches the project.
 	var m core.Member
-	if there, err := store.Find(x.ctx(), s.st.In(q.WorkspaceID), &m, store.Eq("user_id", x.user.ID), store.Live); err != nil || !there {
+	if there, err := store.Find(x.ctx(), s.st.In(q.WorkspaceID), &m, store.Eq("user_id", x.user.ID), store.Null("removed_at"),
+		store.Null("suspended_at")); err != nil || !there {
 		return false
 	}
-	if !m.Role.AtLeast(core.RoleAdmin) {
+	if !m.Role.AtLeast(core.RoleAdmin) || m.Scope != nil && m.Scope.Projects != nil && !slices.Contains(m.Scope.Projects, project) {
 		return false
 	}
 	return x.hasFullAccess()
