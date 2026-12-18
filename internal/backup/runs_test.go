@@ -118,15 +118,25 @@ func TestARestoreBringsBackNoRunUnderWay(t *testing.T) {
 		if _, err := src.Update(ctx, "runs", M{"continues_run": ran[0].ID, "line": ran[0].ID}, store.Eq("id", ran[1].ID)); err != nil {
 			t.Fatal(err)
 		}
+		// The host's own: a request to it, which no archive holds.
+		if _, err := e.AskHost(ctx, owner.ID, core.RequestLeftovers, struct{}{}); err != nil {
+			t.Fatal(err)
+		}
 		var archive bytes.Buffer
 		if _, err := backup.Write(ctx, src, files, nil, "test", &archive); err != nil {
 			t.Fatal(err)
 		}
 
 		testdb.Each(t, func(t *testing.T, dst store.Store) {
+			// A first start made its agents' rows: the install is still
+			// empty, and they give way to the archive's.
+			if err := dst.Install().EnsureInstallRows(ctx, true, 1); err != nil {
+				t.Fatal(err)
+			}
 			if _, err := backup.Restore(ctx, dst, files, nil, bytes.NewReader(archive.Bytes())); err != nil {
 				t.Fatal(err)
 			}
+			restoredAgents(t, dst)
 			db := dst.In(ws.ID)
 			if n, err := db.Count(ctx, "runs", store.In("state", core.OpenRunStates)); err != nil || n != 0 {
 				t.Errorf("open runs after a full restore: %d (%v)", n, err)
@@ -297,4 +307,30 @@ func TestARetryAheadOfItsRunComes(t *testing.T) {
 			}
 		})
 	})
+}
+
+// restoredAgents checks a full restore's agents (design note v3.2, 3.10):
+// the binding past every one the archive names, and no host holds them;
+// the programs and sign-ins unobserved, the agents off; no request to a
+// host.
+func restoredAgents(t *testing.T, dst store.Store) {
+	t.Helper()
+	ctx := context.Background()
+	hold, err := dst.Install().HoldRead(ctx, false)
+	if err != nil || hold.Binding != 2 || hold.HostID != "" || hold.BoundAt != 0 {
+		t.Errorf("the hold after a full restore: %+v (%v)", hold, err)
+	}
+	if n, err := dst.Count(ctx, "programs", store.NotNull("checked_at")); err != nil || n != 0 {
+		t.Errorf("programs observed after a full restore: %d (%v)", n, err)
+	}
+	if n, err := dst.Count(ctx, "host_logins", store.Eq("signed_in", true)); err != nil || n != 0 {
+		t.Errorf("sign-ins after a full restore: %d (%v)", n, err)
+	}
+	var settings core.AgentSettings
+	if err := dst.Get(ctx, &settings, store.Eq("id", 1)); err != nil || settings.Enabled {
+		t.Errorf("the agents after a full restore: %+v (%v)", settings, err)
+	}
+	if open, err := dst.Install().Requests(ctx, 10); err != nil || len(open) != 0 {
+		t.Errorf("requests to a host after a full restore: %d (%v)", len(open), err)
+	}
 }

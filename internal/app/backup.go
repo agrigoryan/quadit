@@ -232,6 +232,24 @@ func Restore(args []string, _ string) int {
 	if ra.task != "" || ra.doc != "" {
 		return restoreItem(ctx, st, files, f, ra)
 	}
+	// A full restore runs only where it could hold the agents (design note
+	// v3.2, 3.10): no server runs on the data folder, and none holds them
+	// on the database.
+	release, err := lockData(ra.o.Data)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "restore failed: %v; nothing was restored.\n", err)
+		return 1
+	}
+	defer release()
+	held, ok, err := st.HoldLock(ctx)
+	if err == nil && !ok {
+		err = errors.New("a server holds this database's agents; stop it first")
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "restore failed: %v; nothing was restored.\n", err)
+		return 1
+	}
+	defer func() { _ = held.Close() }()
 	return restoreAll(ctx, st, files, sealer, f, ra)
 }
 

@@ -293,12 +293,14 @@ func revokeRunToken(row map[string]any, now int64) {
 // interrupted, and says whether it did: no host holds it on the restored
 // install. Its claim stays, as its sources' rows name it (run_sources),
 // reaped at now, so that it holds no capacity and no host's scan waits on
-// it. What it carried stays with it, as with any run interrupted, and
+// it; an unclaimed one was never claimed here, and is not reaped (a
+// requested run is ended too: the archived install may have launched it).
+// What it carried stays with it, as with any run interrupted, and
 // what waited on its conversation is settled with it (settle).
 func interrupt(row map[string]any, now int64) bool {
 	switch str(row, "state") {
 	case core.RunRequested, core.RunClaimed, core.RunRunning:
-		row["state"], row["reason"], row["ended_at"] = core.RunFailed, core.RunInterrupted, now
+		row["state"], row["reason"], row["ended_at"], row["claim_end"] = core.RunFailed, core.RunInterrupted, now, ""
 		if str(row, "claim_id") != "" && row["reaped_at"] == nil {
 			row["reaped_at"] = now
 		}
@@ -744,10 +746,16 @@ func Restore(ctx context.Context, st store.Store, files blob.Store, sealer *auth
 	var stored []string
 	interrupted := map[string]string{}
 	err = st.Restore(ctx, func(l store.Loader) error {
+		// Still empty where no holder writes: the restore holds the data
+		// lock, and a server let go of the agents before it.
+		if err := Empty(ctx, l); err != nil {
+			return err
+		}
 		// What the server wrote on its own gives way to the archive's.
 		if err := ClearHousekeeping(ctx, l); err != nil {
 			return err
 		}
+
 		if _, err := read(archive, func(name string, body io.Reader) error {
 			if key, ok := strings.CutPrefix(name, "files/"); ok {
 				stored = append(stored, key)
@@ -760,7 +768,7 @@ func Restore(ctx context.Context, st store.Store, files blob.Store, sealer *auth
 		if err := l.UpgradeLoaded(ctx, m.Schema); err != nil {
 			return fmt.Errorf("bringing the archive's rows up to this version: %w", err)
 		}
-		return nil
+		return l.BindPastLoaded(ctx, time.Now().UnixMilli())
 	})
 	if err != nil {
 		// The rows are gone with the transaction; the files go too, even when
@@ -782,16 +790,33 @@ func Restore(ctx context.Context, st store.Store, files blob.Store, sealer *auth
 // the archive's.
 var ownHousekeeping = []string{"jobs", "rate_counters"}
 
+// firstStart are the agents' tables a server's first start fills
+// (store.Install's EnsureInstallRows), children first: an install whose
+// rows there are as made is still empty, and they give way to the
+// archive's.
+var firstStart = []string{"host_logins", "accounts", "programs", "agent_settings"}
+
 // ClearHousekeeping removes what a server wrote on its own into an install
-// still empty (ownHousekeeping), in the transaction that loads an archive
-// into it: its queue of jobs does not act on the rows that come.
+// still empty (ownHousekeeping, firstStart), in the transaction that loads
+// an archive into it: its queue of jobs does not act on the rows that
+// come.
 func ClearHousekeeping(ctx context.Context, l store.Loader) error {
-	for _, table := range ownHousekeeping {
+	for _, table := range append(slices.Clone(ownHousekeeping), firstStart...) {
 		if _, err := l.Delete(ctx, table); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// madeOnly are, of each firstStart table, the rows that are not as a first
+// start makes them: a program or a sign-in observed, an account held or of
+// another kind, settings someone changed.
+var madeOnly = map[string][][]store.Cond{
+	"programs":       {{store.NotNull("checked_at")}},
+	"host_logins":    {{store.NotNull("checked_at")}},
+	"accounts":       {{store.Ne("kind", core.AccountHostLogin)}, {store.NotNull("held_until")}, {store.Gt("limit_streak", 0)}},
+	"agent_settings": {{store.NotNull("updated_by")}},
 }
 
 // Counter counts a table's rows: a store, or a transaction loading one
@@ -812,12 +837,18 @@ func Empty(ctx context.Context, st Counter) error {
 		if slices.Contains(ownHousekeeping, t.Name) {
 			continue
 		}
-		n, err := st.Count(ctx, t.Name)
-		if err != nil {
-			return err
+		wheres, made := madeOnly[t.Name]
+		if !made {
+			wheres = [][]store.Cond{nil}
 		}
-		if n > 0 {
-			return fmt.Errorf("%w (%d rows of %s)", ErrNotEmpty, n, t.Name)
+		for _, where := range wheres {
+			n, err := st.Count(ctx, t.Name, where...)
+			if err != nil {
+				return err
+			}
+			if n > 0 {
+				return fmt.Errorf("%w (%d rows of %s)", ErrNotEmpty, n, t.Name)
+			}
 		}
 	}
 	return nil
@@ -848,6 +879,13 @@ func load(ctx context.Context, l store.Loader, name string, body io.Reader, inte
 				}
 			case "notifications":
 				settle(row, interrupted)
+			case "programs":
+				// Unobserved: the restored install's host probes its own.
+				row["found"], row["version"], row["path"], row["checked_at"], row["seen_seq"] = false, "", "", nil, 0
+			case "host_logins":
+				row["signed_in"], row["sign_in"], row["checked_at"], row["signed_seq"], row["signed_phase"] = false, core.SignInUnknown, nil, 0, 0
+			case "agent_settings":
+				row["enabled"] = false // an admin turns them on where they now run
 			}
 		}
 		return l.Load(ctx, table, rows)

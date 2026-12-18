@@ -391,6 +391,11 @@ type Loader interface {
 	// version from what the upgrades since did to stored rows, so they read
 	// as an upgrade would have left them. From 0 does all of it.
 	UpgradeLoaded(ctx context.Context, from int) error
+	// BindPastLoaded moves the agents' binding one past the greatest of
+	// its own and every binding the loaded rows name, bound at now when a
+	// host holds the agents: every loaded tree, operation, session and
+	// source check is of an earlier binding (design note v3.2, 3.10, H3).
+	BindPastLoaded(ctx context.Context, now int64) error
 }
 
 // TaskFilter selects tasks. Conditions combine with AND; inside a list, OR.

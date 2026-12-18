@@ -192,3 +192,25 @@ func (c conn) Overwrite(ctx context.Context, table string, row map[string]any, k
 	_, err = c.exec(ctx, "UPDATE "+m.name+" SET "+strings.Join(sets, ", ")+" WHERE "+whereSQL, append(vals, whereArgs...)...)
 	return err
 }
+
+// BindPastLoaded is store.Loader's, inside a transaction of Restore.
+func (c conn) BindPastLoaded(ctx context.Context, now int64) error {
+	if _, err := c.exec(ctx, `INSERT INTO agent_hold (id) VALUES (1) ON CONFLICT DO NOTHING`); err != nil {
+		return err
+	}
+	var most int64
+	for _, col := range []string{"agent_hold.binding", "worktrees.binding", "operations.binding", "inventories.binding", "agent_sessions.binding",
+		"runs.binding", "project_sources.checked_binding"} {
+		table, column, _ := strings.Cut(col, ".")
+		var n int64
+		if err := c.row(ctx, "SELECT COALESCE(MAX("+column+"), 0) FROM "+table).Scan(&n); err != nil {
+			return err
+		}
+		most = max(most, n)
+	}
+	if _, err := c.exec(ctx, `UPDATE agent_hold SET binding = ? WHERE id = 1`, most+1); err != nil {
+		return err
+	}
+	_, err := c.exec(ctx, `UPDATE agent_hold SET bound_at = ? WHERE id = 1 AND host_id IS NOT NULL`, now)
+	return err
+}
