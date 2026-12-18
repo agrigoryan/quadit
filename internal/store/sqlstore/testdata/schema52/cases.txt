@@ -36,7 +36,7 @@ INSERT INTO accounts (id, kind, program, created_at) VALUES ($101, 'host_login',
 INSERT INTO accounts (id, kind, program, created_at) VALUES ($102, 'host_login', 'codex', 1);
 INSERT INTO host_logins (account_id, program) VALUES ($101, 'claude');
 INSERT INTO host_logins (account_id, program) VALUES ($102, 'codex');
-INSERT INTO agent_settings (id, enabled, updated_at) VALUES (1, TRUE, 1);
+INSERT INTO agent_settings (id, enabled, parallel, updated_at) VALUES (1, TRUE, 2, 1);
 INSERT INTO agent_hold (id) VALUES (1);
 ?eq SELECT fence FROM agent_hold WHERE id = 1 => 0
 
@@ -75,7 +75,7 @@ fail hold: a second row
 INSERT INTO agent_hold (id) VALUES (2);
 
 fail a second settings row
-INSERT INTO agent_settings (id, enabled, updated_at) VALUES (2, TRUE, 1);
+INSERT INTO agent_settings (id, enabled, parallel, updated_at) VALUES (2, TRUE, 2, 1);
 
 fail parallel 0
 UPDATE agent_settings SET parallel = 0;

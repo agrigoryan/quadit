@@ -66,8 +66,6 @@ type Worktree struct {
 	Ahead      int    `json:"ahead" db:"ahead"`
 	Behind     int    `json:"behind" db:"behind"`
 	Dirty      int    `json:"dirty" db:"dirty"`
-	Untracked  int    `json:"untracked" db:"untracked"`
-	Bytes      int64  `json:"bytes,omitempty" db:"bytes"`
 	SeenAt     int64  `json:"seen_at,omitempty" db:"seen_at,null"`
 	SeenWords  string `json:"seen_words,omitempty" db:"seen_words"`
 	CreatedAt  int64  `json:"created_at" db:"created_at"`

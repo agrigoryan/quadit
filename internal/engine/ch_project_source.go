@@ -83,7 +83,7 @@ func ViewSource(s core.ProjectSource, binding int64, admin bool) SourceView {
 
 // conflictElsewhere is a conflict's words to a reader who does not read
 // the other source's project.
-const conflictElsewhere = "overlaps another source on this computer"
+const conflictElsewhere = "overlaps another source on the machine that runs the agents"
 
 // SourceFor is s as a reader sees it (3.9): ViewSource, with a conflict's
 // words naming the other source's project when reads says the reader

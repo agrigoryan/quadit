@@ -18,15 +18,24 @@ import (
 
 // The refusals of the agents' host (4).
 const (
-	CodeInUse           = "in_use"
-	CodeSourceChanged   = "source_changed"
-	CodeWorktreesLive   = "worktrees_live"
-	CodeAgentsUnbound   = "agents_unbound"
-	CodeHolderAlive     = "holder_alive"
-	CodeHoldChanged     = "hold_changed"
-	CodeSourceChanging  = "source_changing"
+	CodeInUse         = "in_use"
+	CodeSourceChanged = "source_changed"
+	CodeWorktreesLive = "worktrees_live"
+	// CodeAgentsUnbound: no server has run the agents yet (the hold has no
+	// host): nothing can be asked of them until an install admin starts
+	// them on a server. Not agents_elsewhere, which is another server's
+	// hold.
+	CodeAgentsUnbound  = "agents_unbound"
+	CodeHolderAlive    = "holder_alive"
+	CodeHoldChanged    = "hold_changed"
+	CodeSourceChanging = "source_changing"
+	// CodeAgentsElsewhere: another server runs the agents, not this one
+	// (a run's call, or what this server would do as their holder).
 	CodeAgentsElsewhere = "agents_elsewhere"
 )
+
+// agentsUnboundWords are agents_unbound's, wherever it is answered.
+const agentsUnboundWords = "no server runs the agents yet: an install admin starts them on the server whose machine should run them"
 
 // requestsShown is how many requests the admin's read lists.
 const requestsShown = 20
@@ -323,7 +332,7 @@ func askHost(ctx context.Context, db store.DB, now int64, by, workspaceID, proje
 		return core.HostRequest{}, err
 	}
 	if hold.HostID == "" {
-		return core.HostRequest{}, &Error{Code: CodeAgentsUnbound, Message: "no computer runs the agents yet: start Quadit on the one that should"}
+		return core.HostRequest{}, &Error{Code: CodeAgentsUnbound, Message: agentsUnboundWords}
 	}
 	raw, err := json.Marshal(args)
 	if err != nil {

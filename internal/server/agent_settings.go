@@ -1,6 +1,6 @@
 package server
 
-// GET /agents/{id}/settings: what a computer starts an agent as, for the
+// GET /agents/{id}/settings: what the agents start an agent as, for the
 // admins who decide it. An agent's instructions are read here and nowhere
 // else: they are in no row a member's copy holds, and in no event.
 
@@ -8,7 +8,7 @@ import "github.com/agrigoryan/quadit/internal/core"
 
 func (s *Server) agentSettingsRoutes() []route {
 	return []route{
-		{"GET /api/v1/w/{ws}/agents/{id}/settings", s.workspaceMember(s.handleShowAgentSettings), "What a computer starts an agent as: its program, model, effort and instructions. Admins, signed in or with a person's token.", "", "admin"},
+		{"GET /api/v1/w/{ws}/agents/{id}/settings", s.workspaceMember(s.handleShowAgentSettings), "What the agents start an agent as: its program, model, effort and instructions. Admins, signed in or with a person's token.", "", "admin"},
 	}
 }
 

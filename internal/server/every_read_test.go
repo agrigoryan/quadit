@@ -550,18 +550,18 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 	// A worktree of a task the agents made: SVA-1's, and OPS-1's, which a
 	// reader of SVA alone does not see. Its grant made its row; it is
 	// seen made, with these facts.
-	tree := func(c *claimAnswer, branch, head string, ahead, dirty int, bytes int64) {
+	tree := func(c *claimAnswer, branch, head string, ahead, dirty int) {
 		t.Helper()
 		now := time.Now().UnixMilli()
 		n, err := st.In(laptop.ws).Update(t.Context(), "worktrees", map[string]any{"branch": branch, "disk": core.DiskMade, "seen_head": head,
-			"ahead": ahead, "dirty": dirty, "bytes": bytes, "seen_at": now, "opened_at": now}, store.Eq("task_id", c.Claim.Task.ID), store.Null("ended_at"))
+			"ahead": ahead, "dirty": dirty, "seen_at": now, "opened_at": now}, store.Eq("task_id", c.Claim.Task.ID), store.Null("ended_at"))
 		if err != nil || n != 1 {
 			t.Fatalf("the tree of %s: %d, %v", c.Claim.Task.Key, n, err)
 		}
 	}
 	if c := laptop.claim(t); c != nil {
 		laptop.accept(t, c)
-		tree(c, "quadit/SVA-1-boss", "1a2b3c4d", 2, 1, 2048)
+		tree(c, "quadit/SVA-1-boss", "1a2b3c4d", 2, 1)
 		transcript("run done", c, M{"ordinal": 1, "kind": "text", "state": "ok", "body": "Sketching the **two** phases."},
 			M{"ordinal": 2, "kind": "tool", "state": "ok", "tool": "Bash", "title": "ls art/", "body": "boss.png", "meta": M{"exit": 0, "ms": 40}},
 			M{"ordinal": 3, "kind": "subagent", "state": "ok", "tool": "Task", "title": "Check the palette", "body": "It fits."},
@@ -571,7 +571,7 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 	}
 	if c := laptop.claim(t); c != nil {
 		laptop.accept(t, c)
-		tree(c, "quadit/OPS-1-deploy", "5e6f7a8b", 1, 0, 0)
+		tree(c, "quadit/OPS-1-deploy", "5e6f7a8b", 1, 0)
 		transcript("run running", c, M{"ordinal": 1, "kind": "thinking", "state": "ok", "meta": M{"ms": 900}},
 			M{"ordinal": 2, "kind": "tool", "state": "running", "tool": "Bash", "title": "go test ./..."})
 	}

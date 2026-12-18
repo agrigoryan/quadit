@@ -50,7 +50,7 @@ CREATE TABLE host_logins (
 CREATE TABLE agent_settings (
     id          {{INT}} PRIMARY KEY CHECK (id = 1),
     enabled     {{BOOL}} NOT NULL CHECK (enabled IN (FALSE, TRUE)),
-    parallel    {{INT}} NOT NULL DEFAULT 2 CHECK (parallel BETWEEN 1 AND 16),
+    parallel    {{INT}} NOT NULL CHECK (parallel BETWEEN 1 AND 16), -- core.AgentsParallelDefault, written by the install's first rows
     paused      {{BOOL}} NOT NULL DEFAULT FALSE CHECK (paused IN (FALSE, TRUE)),
     updated_at  {{TS}} NOT NULL,
     updated_by  {{ID}} REFERENCES users (id)
@@ -206,8 +206,6 @@ CREATE TABLE worktrees (
     ahead            {{INT}} NOT NULL DEFAULT 0 CHECK (ahead >= 0),
     behind           {{INT}} NOT NULL DEFAULT 0 CHECK (behind >= 0),
     dirty            {{INT}} NOT NULL DEFAULT 0 CHECK (dirty >= 0),
-    untracked        {{INT}} NOT NULL DEFAULT 0 CHECK (untracked >= 0),
-    bytes            {{BIGINT}} NOT NULL DEFAULT 0 CHECK (bytes >= 0),
     seen_at          {{TS}},
     seen_words       TEXT NOT NULL DEFAULT '',
     created_at       {{TS}} NOT NULL,

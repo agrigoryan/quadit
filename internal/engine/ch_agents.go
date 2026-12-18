@@ -27,7 +27,7 @@ type agentCreateArgs struct {
 	// HandoffLimit is how many times a week the agent may pass work on to
 	// another agent; 0 is no limit.
 	HandoffLimit int `json:"handoff_limit"`
-	// Program is what a computer starts for the agent (core.Programs);
+	// Program is what the agents start for the agent (core.Programs);
 	// Model, Effort and Instructions what it is given (checkAgentRun).
 	Program      string `json:"program" quadit:"required,handler"`
 	Model        string `json:"model"`
@@ -183,7 +183,7 @@ type agentUpdateArgs struct {
 	// HandoffLimit is how many times a week the agent may pass work on to
 	// another agent; 0 or null is no limit.
 	HandoffLimit Opt[int] `json:"handoff_limit"`
-	// Program changes what a computer starts for the agent; it is never
+	// Program changes what the agents start for the agent; it is never
 	// taken away. Model, Effort and Instructions: null or "" for none.
 	Program      Opt[string] `json:"program"`
 	Model        Opt[string] `json:"model"`
@@ -246,7 +246,7 @@ func (c *cx) agentProfile(p *patch, a agentUpdateArgs, m *core.Member) (map[stri
 	return userSet, nil
 }
 
-// agentRun applies what a computer starts the agent as. An agent made
+// agentRun applies what the agents start the agent as. An agent made
 // before agents had a program keeps none until one is given.
 func agentRun(p *patch, a agentUpdateArgs, m *core.Member) error {
 	if a.Program.Set {

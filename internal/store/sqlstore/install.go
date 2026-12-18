@@ -79,7 +79,8 @@ func (in install) EnsureInstallRows(ctx context.Context, enabled bool, now int64
 			return err
 		}
 	}
-	if _, err := in.r.exec(ctx, `INSERT INTO agent_settings (id, enabled, updated_at) VALUES (1, ?, ?) ON CONFLICT DO NOTHING`, enabled, now); err != nil {
+	if _, err := in.r.exec(ctx, `INSERT INTO agent_settings (id, enabled, parallel, updated_at) VALUES (1, ?, ?, ?) ON CONFLICT DO NOTHING`, enabled,
+		core.AgentsParallelDefault, now); err != nil {
 		return err
 	}
 	_, err := in.r.exec(ctx, `INSERT INTO agent_hold (id) VALUES (1) ON CONFLICT DO NOTHING`)

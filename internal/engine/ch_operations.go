@@ -77,7 +77,7 @@ func (c *cx) holdBinding() (int64, error) {
 		return 0, err
 	}
 	if hold.HostID == "" {
-		return 0, &Error{Code: CodeAgentsUnbound, Message: "no computer runs the agents yet: start Quadit on the one that should"}
+		return 0, &Error{Code: CodeAgentsUnbound, Message: agentsUnboundWords}
 	}
 	return hold.Binding, nil
 }
