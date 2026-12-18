@@ -9,6 +9,8 @@ import { newId } from "@/lib/ids";
 import { keepLastChat } from "@/chats/data";
 
 interface NewChat {
+  /** Its id, made by the caller (the page that shows it starting), or here. */
+  id?: string;
   projectId: string;
   agentId: string;
   /** The first message: the whole of what was written. */
@@ -21,11 +23,11 @@ interface NewChat {
  * ahead of the server: the key and number are the workspace's, and the
  * chat's row arrives with its event.
  */
-export async function createChat({ projectId, agentId, message, files = [] }: NewChat): Promise<string> {
+export async function createChat({ id = newId(), projectId, agentId, message, files = [] }: NewChat): Promise<string> {
   const results = await mutate({
     type: "chat.create",
     args: {
-      id: newId(),
+      id,
       project: projectId,
       agent: agentId,
       message,

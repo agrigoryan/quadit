@@ -1,170 +1,272 @@
-// A new chat, at /:ws/chats/new: its project (the last used, at first), its
-// agent (the last used in that project; only agents with a program to
-// start), and the first message with its files. Before it is sent, the line
-// under the box says what starting it would do now (the one of a new task
-// from a prompt): that no computer of the reader's serves the project, for
-// one. Cmd/Ctrl+Enter, or Enter alone, starts it and opens it.
+// A new chat, at /:ws/chats/new: the empty chat itself, no form. A question
+// in the middle of the page, "What should we work on in [project]?", with
+// the project picked inside it (the one asked for in the address, else the
+// last chat's, else the first the reader may write), and the message box
+// under it. In the box's footer the agent, by name with its program: those
+// of the project that can run, the one picked for this draft first, else
+// the last chat's agent in the project, else the first. Under the box a
+// muted line says where it would run (chats/start-line.tsx). What is
+// written, and the agent picked, is kept per project in this browser until
+// the chat starts. Enter sends (Shift+Enter is a new line): the page turns
+// into the chat at once (its message shown, its agent starting), the
+// address moves to the chat with nothing reloaded, and the sidebar lists
+// it as starting; a refusal puts the text back in the box with the
+// server's words.
 
-import { useState } from "react";
-import { ChevronDown } from "lucide-react";
-import { useNavigate } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import { ArrowUp, ChevronDown } from "lucide-react";
+import { useNavigate, useSearchParams } from "react-router";
 import { createChat } from "@/chats/actions";
 import { readLastChat } from "@/chats/data";
+import { clearNewDraft, keepNewDraft, readNewDraft } from "@/chats/new-draft";
+import { StartLine } from "@/chats/start-line";
+import { notStartedChat, type StartingChat, startedChat, startingChat } from "@/chats/starting";
+import { StartingChatView } from "@/chats/starting-view";
 import { useCan } from "@/data/access";
 import { errorMessage } from "@/data/api";
 import { readyFiles, uploadWaiting, type WaitingFile } from "@/data/comment-files";
 import { useMe, useMember, useProjects, useSlug } from "@/data/selectors";
+import { programName } from "@/insights/agents/run-words";
+import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
-import { toast } from "@/lib/toast";
+import { newId } from "@/lib/ids";
 import { usePageTitle } from "@/lib/ui-state";
 import { chatPath } from "@/nav/task-link";
-import { OutlookLine, useAgentsFor } from "@/tasks/prompt-task";
-import { ProjectSelect } from "@/tasks/project-select";
-import { memberItems } from "@/tasks/property-picker";
+import { useAgentsFor } from "@/tasks/prompt-task";
+import type { Member, Project } from "@/types/core";
 import { Avatar } from "@/ui/avatar";
-import { Button } from "@/ui/button";
 import { AttachButton, useDropFiles, WaitingFiles } from "@/ui/comment-files";
 import { MentionTextarea } from "@/ui/mention-textarea";
 import { Picker } from "@/ui/picker";
-import { cx } from "@/lib/cx";
+import { ProjectGlyph } from "@/ui/project-glyph";
+import { Tooltip } from "@/ui/tooltip";
+
+/** The project picked inside the question: its name, as a part of the sentence. */
+function ProjectInSentence({
+  projects,
+  project,
+  onPick,
+}: {
+  projects: Project[];
+  project: Project | undefined;
+  onPick: (id: string) => void;
+}) {
+  return (
+    <Picker
+      label={t("chats.project")}
+      value={project?.id}
+      items={projects.map((p) => ({ id: p.id, label: p.name, icon: <ProjectGlyph project={p} />, hint: p.key }))}
+      onPick={onPick}
+    >
+      <button
+        type="button"
+        // Named by the project it shows, read as a part of the question.
+        className="inline-flex max-w-full items-center gap-1.5 rounded-md px-1.5 text-accent-text hover:bg-hover data-[state=open]:bg-hover"
+      >
+        {project && <ProjectGlyph project={project} />}
+        <span className="truncate">{project?.name ?? t("chats.project")}</span>
+        <ChevronDown className="size-4 shrink-0 opacity-70" aria-hidden />
+      </button>
+    </Picker>
+  );
+}
+
+/** The agent, in the box's footer: by name, its program beside it. */
+function AgentPicker({
+  agents,
+  agent,
+  onPick,
+}: {
+  agents: Member[];
+  agent: Member | undefined;
+  onPick: (id: string) => void;
+}) {
+  return (
+    <Picker
+      label={t("chats.agent")}
+      value={agent?.user_id}
+      items={agents.map((m) => ({
+        id: m.user_id,
+        label: m.name,
+        icon: <Avatar member={m} size="xs" />,
+        hint: programName(m.program),
+        keywords: `@${m.handle}`,
+      }))}
+      onPick={onPick}
+    >
+      <button
+        type="button"
+        aria-label={agent ? `${t("chats.agent")}: @${agent.handle}` : t("chats.pickAgent")}
+        className="flex h-8 min-w-0 items-center gap-1.5 rounded-full px-2 text-xs text-ink-2 hover:bg-hover hover:text-ink data-[state=open]:bg-hover max-md:h-9"
+      >
+        {agent && <Avatar member={agent} size="xs" />}
+        <span className="truncate font-medium text-ink">{agent?.name ?? t("chats.pickAgent")}</span>
+        {agent && <span className="shrink-0 text-ink-3">{programName(agent.program)}</span>}
+        <ChevronDown className="size-3 shrink-0 text-ink-3" aria-hidden />
+      </button>
+    </Picker>
+  );
+}
+
+/** The project the page opens on: the one in the address, else the last chat's, else the first. */
+function firstProject(projects: Project[], asked: string | null): string {
+  const byKey = asked ? projects.find((p) => p.key === asked.toUpperCase()) : undefined;
+  if (byKey) return byKey.id;
+  const last = readLastChat().project;
+  return projects.some((p) => p.id === last) ? (last ?? "") : (projects[0]?.id ?? "");
+}
 
 export function NewChatPage() {
   usePageTitle(t("chats.newTitle"));
   const slug = useSlug();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
   const can = useCan();
   const me = useMe();
   const projects = useProjects().filter((p) => can.edit(p.id));
-  const last = readLastChat();
-  const [projectId, setProjectId] = useState<string>(() =>
-    projects.some((p) => p.id === last.project) ? (last.project ?? "") : (projects[0]?.id ?? ""),
-  );
+  const [projectId, setProjectId] = useState(() => firstProject(projects, params.get("project")));
   const project = projects.find((p) => p.id === projectId);
   const agents = useAgentsFor(project?.id);
-  const [picked, setPicked] = useState<Record<string, string>>({});
-  // The one picked in this project, else (at first only) the last used there, else the first. Once picked, or
-  // once writing began, the agent stays: if it can no longer be given work here, sending is off and it says so,
-  // never sending to another.
-  const fallback = agents.find((a) => a.user_id === last.agents?.[projectId]) ?? agents[0];
-  const chosen = picked[projectId];
-  const agent = chosen ? agents.find((a) => a.user_id === chosen) : fallback;
-  const gone = useMember(chosen && !agent ? chosen : undefined);
-  const [text, setText] = useState("");
-  const write = (next: string) => {
-    if (!chosen && fallback && next.trim() !== "") setPicked((p) => ({ ...p, [projectId]: fallback.user_id }));
-    setText(next);
-  };
+  const [draft, setDraft] = useState(() => readNewDraft(projectId));
+  // An agent asked for in the address ("New chat with @ada"), for the project it opened on.
+  const [asked] = useState(() => params.get("agent")?.replace(/^@/, ""));
+  const askedAgent = agents.find((a) => a.handle === asked);
+  const last = readLastChat().agents?.[projectId];
+  const agent =
+    agents.find((a) => a.user_id === draft.agentId) ??
+    askedAgent ??
+    agents.find((a) => a.user_id === last) ??
+    agents[0];
+  // Picked for this draft, and no longer one that can run here: sending is off and it says so.
+  const gone = useMember(draft.agentId && !agents.some((a) => a.user_id === draft.agentId) ? draft.agentId : undefined);
   const [files, setFiles] = useState<WaitingFile[]>([]);
-  const [sending, setSending] = useState(false);
+  const [sending, setSending] = useState<StartingChat | null>(null);
+  const [refused, setRefused] = useState("");
   const addFiles = (list: File[]) => uploadWaiting(list, setFiles);
   const { over, drop } = useDropFiles(addFiles);
   const ready = readyFiles(files);
-  const handle = agent ? `@${agent.handle}` : "";
-  const canSend = !!project && !!agent && text.trim() !== "" && !ready.uploading && !sending;
+  const box = useRef<HTMLTextAreaElement>(null);
+  const chosen = gone ? undefined : agent;
+  const canSend = !!project && !!chosen && draft.text.trim() !== "" && !ready.uploading && !sending;
+
+  // Kept as it is written, per project.
+  useEffect(() => {
+    if (projectId) keepNewDraft(projectId, draft);
+  }, [projectId, draft]);
+
+  const pickProject = (id: string) => {
+    setProjectId(id);
+    setDraft(readNewDraft(id));
+    setRefused("");
+    box.current?.focus();
+  };
 
   async function send() {
-    if (!canSend || !project || !agent) return;
-    setSending(true);
+    if (!canSend || !project || !chosen) return;
+    const starting: StartingChat = {
+      id: newId(),
+      projectId: project.id,
+      agentId: chosen.user_id,
+      message: draft.text.trim(),
+      at: Date.now(),
+    };
+    setRefused("");
+    setSending(starting);
+    startingChat(starting);
     try {
-      const key = await createChat({
-        projectId: project.id,
-        agentId: agent.user_id,
-        message: text.trim(),
-        files: ready.files,
-      });
-      if (key) void navigate(chatPath(slug, key));
+      const key = await createChat({ ...starting, files: ready.files });
+      clearNewDraft(project.id);
+      startedChat(starting.id, key);
+      // The chat's page takes over showing it starting, until its row arrives: nothing reloads.
+      void navigate(chatPath(slug, key), { replace: true, state: { starting: starting.id } });
     } catch (err) {
-      // A refusal is shown as a toast by mutate; anything else is said here.
-      if (!(err instanceof Error && err.name === "ApiError")) toast.error(errorMessage(err));
-      setSending(false);
+      notStartedChat(starting.id);
+      setSending(null);
+      setRefused(errorMessage(err));
     }
   }
 
+  if (sending) return <StartingChatView chat={sending} />;
+
+  const unusable = me.kind === "agent" ? t("chats.notForAgents") : projects.length === 0 ? t("chats.noProjects") : "";
+
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto flex max-w-2xl flex-col gap-3 px-4 pt-8 pb-10 md:px-6">
-        <h1 className="text-lg font-semibold tracking-tight">{t("chats.newTitle")}</h1>
-        <p className="text-sm text-ink-2">{t("chats.what")}</p>
-        {me.kind === "agent" ? (
-          <p className="text-sm text-ink-2">{t("chats.notForAgents")}</p>
-        ) : projects.length === 0 ? (
-          <p className="text-sm text-ink-2">{t("chats.noProjects")}</p>
+    <div {...drop} className="flex h-full flex-col overflow-y-auto">
+      <div className="m-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-10 md:px-6">
+        <h2 className="flex flex-wrap items-center justify-center gap-x-1.5 text-center text-2xl font-semibold tracking-tight">
+          <span>{t("chats.hero.question")}</span>{" "}
+          {project && (
+            <span className="inline-flex min-w-0 items-center gap-1">
+              {t("chats.hero.in")} <ProjectInSentence projects={projects} project={project} onPick={pickProject} />
+              <span className="-ml-1.5">?</span>
+            </span>
+          )}
+        </h2>
+        {unusable ? (
+          <p className="text-center text-sm text-ink-2">{unusable}</p>
         ) : (
           <>
-            <div className="flex flex-wrap items-center gap-2">
-              <ProjectSelect
-                value={projectId}
-                onPick={setProjectId}
-                name={project ? `${t("chats.project")}: ${project.name}` : t("chats.project")}
-              />
-              {agents.length > 0 && (
-                <Picker
-                  label={t("chats.agent")}
-                  placeholder={t("chats.agent")}
-                  value={agent?.user_id ?? ""}
-                  items={memberItems(agents, undefined)}
-                  onPick={(id) => setPicked((p) => ({ ...p, [projectId]: id }))}
-                >
-                  <Button
-                    size="sm"
-                    className="min-w-0"
-                    aria-label={agent ? `${t("chats.agent")}: ${handle}` : t("chats.pickAgent")}
-                  >
-                    {agent && <Avatar member={agent} size="xs" />}
-                    <span className="truncate">
-                      {agent ? t("chats.with", { agent: handle }) : t("chats.pickAgent")}
-                    </span>
-                    <ChevronDown className="size-3 shrink-0 text-ink-3" aria-hidden />
-                  </Button>
-                </Picker>
+            <div
+              className={cx(
+                "rounded-2xl border bg-surface shadow-sm transition-colors focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/25",
+                over ? "border-accent ring-2 ring-accent/25" : "border-line-strong",
               )}
-            </div>
-            {agents.length === 0 && !gone ? (
-              <p className="text-sm text-ink-2">{t("chats.noAgents")}</p>
-            ) : (
-              <div
-                {...drop}
-                className={cx(
-                  "rounded-lg border bg-surface focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/25",
-                  over ? "border-accent ring-2 ring-accent/25" : "border-line-strong",
-                )}
-              >
-                <MentionTextarea
-                  bare
-                  autoFocus
-                  aria-label={t("chats.label", { agent: handle })}
-                  placeholder={t("chats.placeholder", { agent: handle })}
-                  value={text}
-                  readOnly={sending}
-                  projectId={projectId}
-                  onChange={write}
-                  // Enter alone starts it, as Cmd/Ctrl+Enter does; Shift+Enter is a new line.
-                  submitOnEnter
-                  onSubmit={() => void send()}
-                  onFiles={addFiles}
-                  className="block min-h-24 px-3 pt-2.5 pb-1 text-sm leading-[1.375rem]"
-                />
-                <WaitingFiles
-                  files={files}
-                  onRemove={(key) => setFiles((list) => list.filter((f) => f.key !== key))}
-                  className="px-3 pb-1.5"
-                />
-                <div aria-live="polite" className="flex flex-col gap-0.5 px-3 pb-1 text-xs text-ink-2 empty:hidden">
-                  {project && agent && <OutlookLine project={project} agent={agent} chat />}
-                  {!agent && gone && (
-                    <p role="alert" className="text-danger">
-                      {t("chats.agentGone", { agent: `@${gone.handle}` })}
-                    </p>
-                  )}
-                </div>
-                <div className="flex items-center justify-end gap-1 px-1.5 pb-1.5">
-                  <AttachButton size="sm" onFiles={addFiles} className="mr-auto max-md:size-9" />
-                  <Button variant="primary" size="sm" disabled={!canSend} onClick={() => void send()}>
-                    {t("chats.start")}
-                  </Button>
-                </div>
+            >
+              <MentionTextarea
+                ref={box}
+                bare
+                autoFocus
+                aria-label={t("chats.label", { agent: chosen ? `@${chosen.handle}` : "" })}
+                placeholder={t("chats.placeholder", { agent: chosen ? `@${chosen.handle}` : t("common.agent") })}
+                value={draft.text}
+                projectId={projectId}
+                // Written to an agent, it stays theirs: another is never put in its place under the reader's hands.
+                onChange={(text) => setDraft((d) => ({ ...d, text, agentId: d.agentId ?? chosen?.user_id }))}
+                // Enter alone starts it, as Cmd/Ctrl+Enter does; Shift+Enter is a new line.
+                submitOnEnter
+                onSubmit={() => void send()}
+                onFiles={addFiles}
+                className="block max-h-[40dvh] min-h-24 overflow-y-auto! px-4 pt-3 pb-1 text-[0.9375rem] leading-6"
+              />
+              <WaitingFiles
+                files={files}
+                onRemove={(key) => setFiles((list) => list.filter((f) => f.key !== key))}
+                className="px-4 pb-1.5"
+              />
+              <div className="flex items-center gap-1 px-2 pb-2">
+                <AgentPicker agents={agents} agent={chosen} onPick={(id) => setDraft((d) => ({ ...d, agentId: id }))} />
+                <span className="flex-1" />
+                <AttachButton size="sm" onFiles={addFiles} className="max-md:size-9" />
+                <Tooltip label={t("chats.start")} hint="Enter">
+                  <button
+                    type="button"
+                    aria-label={t("chats.start")}
+                    disabled={!canSend}
+                    onClick={() => void send()}
+                    className={cx(
+                      "flex size-8 shrink-0 items-center justify-center rounded-full transition-colors max-md:size-9",
+                      canSend ? "bg-accent text-accent-ink hover:bg-accent-hover" : "bg-sunken text-ink-3",
+                    )}
+                  >
+                    <ArrowUp className="size-4" aria-hidden />
+                  </button>
+                </Tooltip>
               </div>
-            )}
+            </div>
+            <div aria-live="polite" className="flex flex-col gap-0.5 px-4 text-xs text-ink-2 empty:hidden">
+              {refused && (
+                <p role="alert" className="text-danger">
+                  {t("chats.refused", { why: refused })}
+                </p>
+              )}
+              {!chosen && gone && (
+                <p role="alert" className="text-danger">
+                  {t("chats.agentGone", { agent: `@${gone.handle}` })}
+                </p>
+              )}
+              {!chosen && !gone && agents.length === 0 && <p>{t("chats.noAgents")}</p>}
+              {project && chosen && <StartLine project={project} agent={chosen} />}
+            </div>
           </>
         )}
       </div>

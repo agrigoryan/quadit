@@ -7,14 +7,18 @@
 // a narrow window, and stays as the reader leaves it. A chat has no
 // properties.
 
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { chatOwner } from "@/data/threads";
 import { Archive, Ellipsis, PanelRight, RotateCcw, SquarePen, Trash2 } from "lucide-react";
-import { Link, Navigate, useLocation, useParams } from "react-router";
+import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router";
 import { archiveChat, renameChat, trashChat } from "@/chats/actions";
 import { ChatTasks } from "@/chats/chat-tasks";
 import { Conversation } from "@/chats/conversation";
-import { useChatTasks } from "@/chats/data";
+import { useChatTasks, useMyChats } from "@/chats/data";
+import { groupChats, markChatSeen, useChatMarks } from "@/chats/list-state";
+import { useStartingChats } from "@/chats/starting";
+import { StartingChatView } from "@/chats/starting-view";
+import { useHotkeys } from "@/hooks/hotkeys";
 import { useCan } from "@/data/access";
 import { useFindTask } from "@/data/find-task";
 import { useReadWhenSeen } from "@/data/inbox-read";
@@ -30,7 +34,7 @@ import { keep, readKept } from "@/lib/kept";
 import { t } from "@/lib/i18n";
 import { usePageTitle } from "@/lib/ui-state";
 import { useComputers } from "@/settings/computers/data";
-import { taskPath } from "@/nav/task-link";
+import { chatPath, taskPath } from "@/nav/task-link";
 import type { Chat } from "@/types/chats";
 import { isOpenRun, type Run } from "@/types/runs";
 import { Avatar } from "@/ui/avatar";
@@ -312,6 +316,31 @@ function ChatHeader({ chat, side, onSide }: { chat: Chat; side: boolean; onSide:
   );
 }
 
+/** While the chat is open its activity is the reader's: the lists show it unread once it moves after they leave. */
+function useChatSeen(chat: Chat) {
+  useEffect(() => markChatSeen(chat.id, chat.activity_seq), [chat.id, chat.activity_seq]);
+}
+
+/** J and K: the next and the previous of the reader's chats, in the sidebar's order. */
+function useStepChats(chat: Chat) {
+  const navigate = useNavigate();
+  const slug = useSlug();
+  const mine = useMyChats();
+  const marks = useChatMarks(mine);
+  const order = useMemo(() => {
+    const { needs, working, recent } = groupChats(mine, marks, Infinity);
+    return [...needs, ...working, ...recent];
+  }, [mine, marks]);
+  const step = (by: number) => (e: KeyboardEvent) => {
+    const at = order.findIndex((c) => c.id === chat.id);
+    const next = order[at < 0 ? 0 : at + by];
+    if (!next || next.id === chat.id) return;
+    e.preventDefault();
+    void navigate(chatPath(slug, next.key));
+  };
+  useHotkeys({ j: step(1), k: step(-1) }, { layer: "page" });
+}
+
 function ChatBody({ chat }: { chat: Chat }) {
   const status = useTaskDetail(chat.id);
   useRevealFromHash(chat.id);
@@ -319,6 +348,8 @@ function ChatBody({ chat }: { chat: Chat }) {
   usePageTitle(chat.title);
   const drop = useFileDrop(chatOwner(chat));
   const [side, toggleSide] = useSidePanel();
+  useChatSeen(chat);
+  useStepChats(chat);
   const waiting = status === "waiting";
   const loading = status === "loading" || waiting;
   return (
@@ -355,8 +386,11 @@ export function ChatPage() {
   const slug = useSlug();
   const location = useLocation();
   const find = useFindTask(key);
+  // Sent from New chat a moment ago: shown starting until its row comes.
+  const starting = useStartingChats((s) => s.starting.find((c) => c.key === key));
   if (find.task) return <Navigate to={taskPath(slug, find.task.key) + location.hash} replace />;
   if (find.chat) return <ChatBody key={find.chat.id} chat={find.chat} />;
+  if (starting && !find.error) return <StartingChatView chat={starting} />;
   if (find.looking) return <Loading />;
   if (find.error) return <LoadFailed error={find.error} onRetry={find.retry} />;
   return <EmptyState title={t("chats.notFound")} hint={t("chats.notFoundHint")} />;

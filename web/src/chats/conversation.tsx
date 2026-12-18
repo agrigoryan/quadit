@@ -9,13 +9,15 @@
 // what is new in it (someone else's message, a run starting, ending) is
 // told politely to screen readers, not every row a working agent writes.
 
-import { memo, useMemo } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { ArrowDown } from "lucide-react";
 import { AgentTurn, TaskCards } from "@/chats/agent-turn";
 import { ChatComposer } from "@/chats/chat-composer";
 import { useChatTasks } from "@/chats/data";
 import { MessageBubble } from "@/chats/message-bubble";
 import { OutcomeThinLine } from "@/chats/outcome-line";
+import { forgetStartingChat, useStartingChats } from "@/chats/starting";
+import { StartingItems } from "@/chats/starting-view";
 import { chatTurns } from "@/chats/turns";
 import { useCan } from "@/data/access";
 import { useNow } from "@/data/live";
@@ -64,6 +66,40 @@ interface Props {
   waiting: boolean;
 }
 
+/** Where the reader left each chat's conversation, scrolled up from its end, while the app is open. */
+const scrolledAway = new Map<string, number>();
+
+/**
+ * Keeps where the reader is in the chat's conversation as they scroll, and
+ * puts them back there when they come back to it (not at its end, which is
+ * where a chat opens otherwise). Returns the ref for the scroll.
+ */
+function useKeptScroll(chatId: string, ready: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  const restored = useRef(false);
+  // Declared before following starts, so that following starts from the place put back.
+  useLayoutEffect(() => {
+    const scroller = ref.current;
+    if (!ready || !scroller || restored.current) return;
+    restored.current = true;
+    const top = scrolledAway.get(chatId);
+    if (top !== undefined && !window.location.hash) scroller.scrollTop = top;
+  }, [ready, chatId]);
+  useEffect(() => {
+    const scroller = ref.current;
+    if (!scroller) return;
+    const look = () => {
+      if (!restored.current) return;
+      const away = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > 48;
+      if (away) scrolledAway.set(chatId, scroller.scrollTop);
+      else scrolledAway.delete(chatId);
+    };
+    scroller.addEventListener("scroll", look, { passive: true });
+    return () => scroller.removeEventListener("scroll", look);
+  }, [chatId]);
+  return ref;
+}
+
 export function Conversation({ chat, loading, waiting }: Props) {
   const task = chatOwner(chat);
   const me = useMe().user_id;
@@ -106,23 +142,34 @@ export function Conversation({ chat, loading, waiting }: Props) {
   const ready = !loading;
   const { said, news } = useTimelineNews(timeline, ready, queued, events[0]?.seq ?? 0);
   const runIds = useMemo(() => runs.map((run) => run.id), [runs]);
-  // It opens at its newest; one opened at an anchor (#decision-…) goes there instead (detail/reveal-hash.ts).
+  // Where the reader left it, while the app is open: before following starts, which takes it from there.
+  const scroller = useKeptScroll(chat.id, ready);
+  // It opens at its newest, or where the reader left it; one opened at an anchor (#decision-…) goes there
+  // instead (detail/reveal-hash.ts).
   const { attach, behind, away, toBottom } = useFollowBottom(
     ready,
     news,
     runIds,
     useTranscriptShows(),
-    !window.location.hash,
+    !window.location.hash && !scrolledAway.has(chat.id),
     { scrollerResizes: true },
   );
+  // Started from New chat: its first message and the agent starting, until its contents come.
+  const starting = useStartingChats((s) => s.starting.find((c) => c.id === chat.id));
+  const arrived = items.length > 0;
+  useEffect(() => {
+    if (starting && arrived) forgetStartingChat(starting.id);
+  }, [starting, arrived]);
 
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-      <div data-task-scroll className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <div ref={scroller} data-task-scroll className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {/* There from the first paint, list or not: following hangs on it (detail/transcript/follow.ts). */}
         <div ref={attach} className="mx-auto flex w-full max-w-3xl flex-col px-4 pt-6 pb-6 md:px-6">
           {earlier && <ShowEarlier taskId={chat.id} />}
-          {loading && !waiting && items.length === 0 ? (
+          {starting && !arrived ? (
+            <StartingItems chat={starting} />
+          ) : loading && !waiting && items.length === 0 ? (
             <Loading />
           ) : (
             <ol
