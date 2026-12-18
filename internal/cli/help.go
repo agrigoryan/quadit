@@ -119,8 +119,8 @@ var helpTopics = map[string]string{
   link KEY URL                 link a URL to a task
   link KEY page=ID             link a page to a task; the page lists the task
   link page=ID task=KEY        the same, written from the page's side
-  task merge KEY               merge a done task's branch into its base, and push it as the
-                               folder's settings say; it waits and says what it did or why not
+  task merge KEY               merge a task's branch into its base, and push it as the project's
+                               source says; it waits and says what it did or why not
   render KEY|doc=ID [width=390] [height=N | full=1] [theme=dark] [out=FILE]
                                a picture of how it looks to a person; full=1 takes the whole page
 `,
@@ -163,8 +163,8 @@ func helpFor(asked []string) string {
 // that must not be missed.
 const helpAgent = `When Quadit starts you for a run
 
-Quadit started you on a person's computer, in a project's folder, for one task or one chat. Nobody
-is in this conversation, and nobody can answer you here. The person the run is for is named in
+Quadit started you on the machine that runs its agents, in a project's folder, for one task or one
+chat. Nobody is in this conversation, and nobody can answer you here. The person the run is for is named in
 your prompt.
 quadit is already set for you: QUADIT_URL, QUADIT_TOKEN and QUADIT_WORKSPACE are this run's.
 
@@ -185,15 +185,15 @@ What you write
     not_verified="what you could not check" [file=PATH ...]. Say only what you confirmed.
   - A comment only when it matters to a person now: quadit comment KEY "…" [file=PATH ...].
   - Show what can be seen: attach it (file=PATH) to the result or the comment. A path on this
-    computer shows a person nothing.
+    machine shows a person nothing.
   - What you write between your actions is shown on the task as progress, one short line each.
 
 When only a person can decide
   - quadit ask KEY "question" option="A" option="B" recommended=1 why="…" (a file= after an option
     belongs to it), or quadit approval KEY "…" for a yes or no. Either goes to the person the run
     is for unless ask=@WHO names another. Ask every open question at once, one decision each,
-    then end your turn: the answer starts you again, in this same session when this computer,
-    folder and program can go on in it; else in a fresh one, and your prompt says so. A run that
+    then end your turn: the answer starts you again, in this same session when this folder and
+    program can go on in it; else in a fresh one, and your prompt says so. A run that
     stopped at a usage limit or a sign-in goes on the same way.
   - Never wait in a loop, and never use your program's own question tool.
   - An answer that does not settle it: quadit unclear DECISION_ID "what is unclear", and end your turn.
@@ -211,7 +211,7 @@ In a chat
     comment C-7 "…", quadit ask C-7 "question" option="A" option="B"), but it is no task: no
     status, assignee, relations or move. Your last message is your reply to the person. A mention
     of another agent here starts nothing.
-  - In a folder of worktrees you are in the person's own checkout: read and plan there; change no
+  - In a folder of worktrees you are in the project's main checkout: read and plan there; change no
     file and commit nothing there, and never run git merge, git push, pull, rebase or reset there
     yourself. In a folder worked in place you may do a small thing yourself; make tasks for the
     rest. In no chat run git merge or git push yourself.
@@ -233,8 +233,8 @@ In a chat
     comment starts its agent again.
   - Work that other tasks wait for goes into the base first. Once you have read a done task's
     result: quadit task merge KEY. It checks the task, its branch and the checkout, merges, and
-    pushes the base as the folder's settings say; with merge ask, run quadit task merge KEY --ask
-    first and end your turn, and merge once the person approved. It says what it did or why it
+    pushes the base as the project's source says; with merge ask, run quadit task merge KEY --ask
+    and end your turn: the person's yes merges it. It says what it did or why it
     refused: tell the person that, and never work around a refusal by hand.
 
 Never
@@ -247,12 +247,11 @@ Never
 What this run's quadit reaches
   - Only what the person the run is for may read and change, and only while the run is under way:
     when it ends, a call with its token is refused.
-  - Your agent's work and no more: signing in, tokens, computers and administration are closed
-    to it, and it sets what is watched for your agent alone.
+  - Your agent's work and no more: signing in, tokens and administration are closed to it,
+    and it sets what is watched for your agent alone.
   - quadit refuses here the install's commands (serve, admin, backup, restore from a file,
-    upgrade) and the person's own setup (login, logout, use, runner). That guards against an
-    accident, not against you: your program runs as the person, with their rights on this
-    computer.
+    upgrade) and the person's own setup (login, logout, use). That guards against an accident,
+    not against you: your program runs as the server's user, with its rights on this machine.
 
 More: quadit help (every command), quadit skill (the skill, with examples).
 `
