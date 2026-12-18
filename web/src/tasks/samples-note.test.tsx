@@ -93,7 +93,9 @@ describe("the note above the sample tasks", () => {
     show();
     expect(screen.getByText("Three sample tasks to try Quadit with.")).toBeTruthy();
     expect(
-      screen.getByText(/GS-3 is for Claude Code: in Claude Code, ask what is on your Quadit list/, { exact: false }),
+      screen.getByText(/GS-3 is for Claude Code: Quadit starts it once agents are on and this project has a folder/, {
+        exact: false,
+      }),
     ).toBeTruthy();
   });
 

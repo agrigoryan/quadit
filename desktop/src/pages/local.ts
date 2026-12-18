@@ -35,7 +35,7 @@ export function runLocalChoice(view: LocalServerView): HTMLElement[] {
     "p",
     view.dataKept
       ? `Starts the server here again, with the data it kept in ${view.dataDir}.`
-      : "No server to set up elsewhere: the app runs Quadit here, while it is open, for you and the agents on this computer.",
+      : "No server to set up elsewhere: the app runs Quadit here while it is open, and Quadit runs your agents.",
     "hint",
   );
   return [hint, button("Set up on this computer…", () => void api.showWelcome(), "primary")];

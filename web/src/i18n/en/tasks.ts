@@ -270,6 +270,6 @@ export const tasks = {
   "samples.note.label": "Sample tasks",
   "samples.note.lead": "Three sample tasks to try Quadit with.",
   "samples.note.agent":
-    "{key} is for {agent}: in {agent}, ask what is on your Quadit list, and watch it report back here.",
+    "{key} is for {agent}: Quadit starts it once agents are on and this project has a folder for its code, and {agent} reports back here.",
   "samples.note.remove": "Remove sample tasks",
 } as const;
