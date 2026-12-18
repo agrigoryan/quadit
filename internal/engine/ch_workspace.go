@@ -111,7 +111,7 @@ func (c *cx) workspaceLetGo() error {
 		}
 		return out
 	}
-	held, err := c.tx.Install().OpenQuarantines(c.ctx, ids(len(sources), func(i int) string { return sources[i].ID }),
+	held, err := c.tx.Install().OpenQuarantines(c.ctx, binding, ids(len(sources), func(i int) string { return sources[i].ID }),
 		ids(len(trees), func(i int) string { return trees[i].ID }))
 	if err != nil {
 		return err

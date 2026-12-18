@@ -43,10 +43,10 @@ func TestTheHostsAnswersAreKeptByKind(t *testing.T) {
 		if err != nil || len(open) != 1 {
 			t.Fatalf("quarantines: %+v %v", open, err)
 		}
-		if _, err := sw.e.AskClearQuarantine(sw.ctx(), sw.owner.ID, id.New(), true); err == nil {
+		if _, _, err := sw.e.AskClearQuarantine(sw.ctx(), sw.owner.ID, id.New(), true); err == nil {
 			t.Fatal("a clear of no quarantine")
 		}
-		q, err := sw.e.AskClearQuarantine(sw.ctx(), sw.owner.ID, open[0].ID, true)
+		q, _, err := sw.e.AskClearQuarantine(sw.ctx(), sw.owner.ID, open[0].ID, true)
 		sw.ok("clear", err)
 		sw.serve(q.ID, seam.Answer{State: seam.AnswerRefused, Reason: seam.AnswerStillHeld,
 			Body: json.RawMessage(`{"processes":[{"pid":41,"command":"sleep"}],"unreadable":["g7.json"]}`)})
@@ -65,7 +65,7 @@ func TestTheHostsAnswersAreKeptByKind(t *testing.T) {
 		if open, _ = sw.st.Install().Quarantines(sw.ctx()); len(open) != 1 {
 			t.Fatal("a quarantine still held was closed")
 		}
-		q, err = sw.e.AskClearQuarantine(sw.ctx(), sw.owner.ID, open[0].ID, false)
+		q, _, err = sw.e.AskClearQuarantine(sw.ctx(), sw.owner.ID, open[0].ID, false)
 		sw.ok("clear", err)
 		sw.serve(q.ID, seam.Answer{State: seam.AnswerDone, Body: json.RawMessage(`{}`)})
 		if open, _ = sw.st.Install().Quarantines(sw.ctx()); len(open) != 0 {

@@ -2,11 +2,13 @@ package server_test
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/runner/seam"
 	"github.com/agrigoryan/quadit/internal/store"
@@ -158,6 +160,60 @@ func TestAMergeIsHeldUntilItEnds(t *testing.T) {
 		// The one body: ask is no field of it.
 		if status, body := s.post(t, token, w+"/tasks/"+key+"/merge", M{"request_id": id.New(), "ask": true}); status != 400 {
 			t.Fatalf("a body with no intent: %d %s", status, body)
+		}
+	})
+}
+
+// TestAHeldMergeEndsWhenTheAgentsMove (S26): a held merge still queued
+// when the agents are run elsewhere (a rebind) is answered unresolved,
+// agents_moved: no holder will start it, so no wait outlasts it.
+func TestAHeldMergeEndsWhenTheAgentsMove(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
+		laptop := s.readyAgents(t, "SVA")
+		laptop.worktrees(t, "SVA")
+		project := s.projectID(t, st, "SVA")
+		s.change(t, s.owner, "", "chat.create", M{"project": "SVA", "agent": "@artist", "message": "Draw the boss, then merge it"})
+		c := laptop.claim(t)
+		laptop.accept(t, c)
+		token := c.Claim.Token
+		key := s.change(t, nil, token, "task.create", M{"project": "SVA", "title": "Draw the boss"})["key"].(string)
+		s.change(t, s.owner, "", "task.update", M{"id": key, "status": "Done"})
+		madeTree(t, st, project, key)
+
+		moved := make(chan error, 1)
+		go func() {
+			deadline := time.Now().Add(20 * time.Second)
+			for time.Now().Before(deadline) {
+				n, err := st.In(siteWorkspaceID(t, st)).Count(t.Context(), "operations")
+				if err != nil || n > 0 {
+					if err == nil {
+						err = st.Atomic(t.Context(), func(db store.DB) error {
+							hold, err := db.Install().HoldRead(t.Context(), false)
+							if err == nil {
+								_, _, err = db.Install().HoldRebind(t.Context(), hold.HostID, hold.Fence, id.New(), func() int64 { return time.Now().UnixMilli() })
+							}
+							return err
+						})
+					}
+					moved <- err
+					return
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+			moved <- errors.New("no merge was queued")
+		}()
+		status, body := s.post(t, token, w+"/tasks/"+key+"/merge", M{"request_id": id.New(), "intent": "merge"})
+		if err := <-moved; err != nil {
+			t.Fatal(err)
+		}
+		var answer heldMerge
+		if err := json.Unmarshal([]byte(body), &answer); status != 200 || err != nil || answer.Operation.State != core.OpUnresolved ||
+			!strings.Contains(string(answer.Operation.Result), engine.ReasonAgentsMoved) {
+			t.Fatalf("the held merge's answer: %d %s", status, body)
 		}
 	})
 }

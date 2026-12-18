@@ -246,7 +246,7 @@ func (r runReads) readOffer() (offer, error) {
 	if err := r.db.List(r.ctx, &ops, store.Where(store.In("state", core.OpenOpStates))); err != nil {
 		return o, err
 	}
-	places, everything, err := r.db.Install().QuarantinedPlaces(r.ctx)
+	places, everything, err := r.db.Install().QuarantinedPlaces(r.ctx, o.binding)
 	if err != nil {
 		return o, err
 	}

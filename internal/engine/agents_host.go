@@ -92,6 +92,9 @@ type QuarantineView struct {
 	Kind  string `json:"kind"` // group, everything
 	Words string `json:"words"`
 	Since int64  `json:"since"`
+	// Foreign is one of an earlier binding of the agents: it keeps
+	// nothing now, and its clear closes it at once.
+	Foreign bool `json:"foreign,omitempty"`
 }
 
 // HostRequestView is a request as its readers see it: never its
@@ -221,11 +224,12 @@ func (e *Engine) ReadAgents(ctx context.Context, thisHost string, here, canHold 
 			if q.Everything {
 				kind = "everything"
 			}
-			out.Quarantine = append(out.Quarantine, QuarantineView{ID: q.ID, Kind: kind, Words: q.Words, Since: q.Since})
+			out.Quarantine = append(out.Quarantine, QuarantineView{ID: q.ID, Kind: kind, Words: q.Words, Since: q.Since,
+				Foreign: q.Binding != hold.Binding})
 		}
 		reqs, err := in.Requests(ctx, requestsShown)
 		for _, q := range reqs {
-			out.Requests = append(out.Requests, ViewRequest(q))
+			out.Requests = append(out.Requests, ViewRequest(asOf(q, hold.Binding)))
 		}
 		return err
 	}()
@@ -267,14 +271,38 @@ func (e *Engine) SetAgents(ctx context.Context, by string, ch AgentsChange) erro
 	})
 }
 
-// HostRequest reads one request to the host.
+// HostRequest reads one request to the host, as it stands (asOf).
 func (e *Engine) HostRequest(ctx context.Context, requestID string) (core.HostRequest, bool, error) {
-	return e.st.Install().Request(ctx, requestID)
+	return e.requestAsOf(ctx, func(in store.Install) (core.HostRequest, bool, error) { return in.Request(ctx, requestID) })
 }
 
-// ProjectRequest is a project's newest source_* request.
+// ProjectRequest is a project's newest source_* request, as it stands
+// (asOf).
 func (e *Engine) ProjectRequest(ctx context.Context, projectID string) (core.HostRequest, bool, error) {
-	return e.st.Install().ProjectRequest(ctx, projectID)
+	return e.requestAsOf(ctx, func(in store.Install) (core.HostRequest, bool, error) { return in.ProjectRequest(ctx, projectID) })
+}
+
+func (e *Engine) requestAsOf(ctx context.Context, read func(store.Install) (core.HostRequest, bool, error)) (core.HostRequest, bool, error) {
+	in := e.st.Install()
+	q, there, err := read(in)
+	if err != nil || !there {
+		return q, there, err
+	}
+	hold, err := heldBy(ctx, in)
+	return asOf(q, hold.Binding), true, err
+}
+
+// ReasonAgentsMoved is the reason of a request left open by an earlier
+// binding of the agents (a rebind, a restore): no holder answers it now.
+const ReasonAgentsMoved = "agents_moved"
+
+// asOf is q as it stands under binding: one still open of another binding
+// is refused, agents_moved, which no wait outlasts (S21).
+func asOf(q core.HostRequest, binding int64) core.HostRequest {
+	if q.State == core.RequestOpen && q.Binding != binding {
+		q.State, q.Reason = core.RequestRefused, ReasonAgentsMoved
+	}
+	return q
 }
 
 // AskHost writes a request of the install (no workspace) to the host,
@@ -318,10 +346,11 @@ func heldBy(ctx context.Context, in store.Install) (core.AgentHold, error) {
 }
 
 // AskClearQuarantine asks the host to clear an open quarantine, as by
-// (an install admin): with stop, its group's members signaled first.
-func (e *Engine) AskClearQuarantine(ctx context.Context, by, quarantineID string, stop bool) (core.HostRequest, error) {
-	var q core.HostRequest
-	err := e.st.Atomic(ctx, func(db store.DB) error {
+// (an install admin): with stop, its group's members signaled first. One
+// of an earlier binding, which no holder reads now, is closed at once,
+// cleared by by, with no request: cleared true.
+func (e *Engine) AskClearQuarantine(ctx context.Context, by, quarantineID string, stop bool) (q core.HostRequest, cleared bool, err error) {
+	err = e.st.Atomic(ctx, func(db store.DB) error {
 		open, err := db.Install().Quarantines(ctx)
 		if err != nil {
 			return err
@@ -330,10 +359,19 @@ func (e *Engine) AskClearQuarantine(ctx context.Context, by, quarantineID string
 		if i < 0 {
 			return notFound("quarantine", quarantineID)
 		}
-		q, err = askHost(ctx, db, e.now().UnixMilli(), by, "", "", core.RequestQuarantineClear, seam.QuarantineArgs{Record: open[i].Record, Stop: stop})
+		now := e.now().UnixMilli()
+		hold, err := heldBy(ctx, db.Install())
+		if err != nil {
+			return err
+		}
+		if open[i].Binding != hold.Binding {
+			cleared = true
+			return db.Install().Unquarantine(ctx, open[i].Binding, open[i].Record, core.QuarantineCleared, by, now)
+		}
+		q, err = askHost(ctx, db, now, by, "", "", core.RequestQuarantineClear, seam.QuarantineArgs{Record: open[i].Record, Stop: stop})
 		return err
 	})
-	return q, err
+	return q, cleared, err
 }
 
 // OpenNow counts the runs and operations under way under the hold's

@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"path"
 	"reflect"
-	"slices"
 	"strings"
 
 	"github.com/agrigoryan/quadit/internal/core"
@@ -215,7 +214,7 @@ func (in install) SourceOverlap(ctx context.Context, canonical, commonID, except
 	return list[core.ProjectSource](ctx, in, "", "FROM project_sources WHERE "+where+" ORDER BY id", args...)
 }
 
-func (in install) OpenQuarantines(ctx context.Context, sources, trees []string) ([]core.Quarantine, error) {
+func (in install) OpenQuarantines(ctx context.Context, binding int64, sources, trees []string) ([]core.Quarantine, error) {
 	var conds []string
 	var args []any
 	for _, ids := range []struct {
@@ -237,7 +236,8 @@ func (in install) OpenQuarantines(ctx context.Context, sources, trees []string) 
 	if len(conds) > 0 {
 		naming = "(q.everything OR EXISTS (SELECT 1 FROM quarantine_places p WHERE p.quarantine_id = q.id AND (" + strings.Join(conds, " OR ") + ")))"
 	}
-	return list[core.Quarantine](ctx, in, "q", "FROM quarantines q WHERE q.cleared_at IS NULL AND "+naming+" ORDER BY q.since, q.id", args...)
+	return list[core.Quarantine](ctx, in, "q", "FROM quarantines q WHERE q.binding = ? AND q.cleared_at IS NULL AND "+naming+" ORDER BY q.since, q.id",
+		append([]any{binding}, args...)...)
 }
 
 func (in install) OpenSourceRequest(ctx context.Context, projectID string, binding int64) (core.HostRequest, bool, error) {
@@ -458,13 +458,13 @@ func (in install) AnswerRequest(ctx context.Context, id string, fence int64, sta
 	return n == 1, err
 }
 
-func (in install) QuarantinedPlaces(ctx context.Context) ([]core.QuarantinePlace, bool, error) {
+func (in install) QuarantinedPlaces(ctx context.Context, binding int64) ([]core.QuarantinePlace, bool, error) {
 	var n int
-	if err := in.r.row(ctx, `SELECT COUNT(*) FROM quarantines WHERE cleared_at IS NULL AND everything`).Scan(&n); err != nil {
+	if err := in.r.row(ctx, `SELECT COUNT(*) FROM quarantines WHERE binding = ? AND cleared_at IS NULL AND everything`, binding).Scan(&n); err != nil {
 		return nil, false, err
 	}
 	places, err := list[core.QuarantinePlace](ctx, in, "p", `FROM quarantine_places p JOIN quarantines q ON q.id = p.quarantine_id
-		WHERE q.cleared_at IS NULL ORDER BY p.quarantine_id, p.n`)
+		WHERE q.binding = ? AND q.cleared_at IS NULL ORDER BY p.quarantine_id, p.n`, binding)
 	return places, n > 0, err
 }
 
@@ -502,9 +502,9 @@ func (in install) InUse(ctx context.Context, binding int64, sourceID string, tre
 	if u.Operations, err = count(`SELECT COUNT(*) FROM operations WHERE state IN (?, ?, ?) AND (source_id = ?`+treeCond+`)`, opArgs...); err != nil {
 		return u, err
 	}
-	u.Quarantined, err = count(`SELECT COUNT(DISTINCT q.id) FROM quarantines q WHERE q.cleared_at IS NULL AND (q.everything OR EXISTS
-		(SELECT 1 FROM quarantine_places p WHERE p.quarantine_id = q.id AND (p.source_id IN (`+marks+`) OR p.worktree_id IN (`+marks+`))))`,
-		append(slices.Clone(ids), ids...)...)
+	u.Quarantined, err = count(`SELECT COUNT(DISTINCT q.id) FROM quarantines q WHERE q.binding = ? AND q.cleared_at IS NULL AND (q.everything
+		OR EXISTS (SELECT 1 FROM quarantine_places p WHERE p.quarantine_id = q.id AND (p.source_id IN (`+marks+`) OR p.worktree_id IN (`+marks+`))))`,
+		append(append([]any{binding}, ids...), ids...)...)
 	return u, err
 }
 

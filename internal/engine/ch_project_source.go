@@ -237,10 +237,15 @@ func sameSet(a, b []string) bool {
 }
 
 // noOpenRequest refuses a write while a change of the project's source is
-// asked and not answered.
+// asked and not answered under the agents' binding: one an earlier
+// binding left open is answered by no one (asOf).
 func (c *cx) noOpenRequest(projectID string) error {
-	q, there, err := c.tx.Install().ProjectRequest(c.ctx, projectID)
-	if err == nil && there && q.State == core.RequestOpen {
+	hold, err := heldBy(c.ctx, c.tx.Install())
+	if err != nil {
+		return err
+	}
+	_, open, err := c.tx.Install().OpenSourceRequest(c.ctx, projectID, hold.Binding)
+	if err == nil && open {
 		return &Error{Code: CodeSourceChanging, Message: "a change of the project's source is under way: wait for its answer"}
 	}
 	return err
@@ -447,7 +452,7 @@ func (e *Engine) ReadProjectSource(ctx context.Context, workspaceID, projectID s
 		if q, ok, err := in.ProjectRequest(ctx, projectID); err != nil {
 			return err
 		} else if ok {
-			v := ViewRequestFor(q, admin)
+			v := ViewRequestFor(asOf(q, hold.Binding), admin)
 			out.Request = &v
 		}
 		if !there {

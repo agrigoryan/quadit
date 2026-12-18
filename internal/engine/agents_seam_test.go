@@ -586,3 +586,77 @@ func TestAClaimLivesOnlyAsItMay(t *testing.T) {
 		}
 	})
 }
+
+// rebindHere moves the hold to a new host, past its quiet, its sources
+// checked under the new binding.
+func (sw *seamWorld) rebindHere() {
+	sw.t.Helper()
+	old := sw.h
+	old.Close()
+	sw.host = id.New()
+	h, err := sw.e.RebindHold(sw.ctx(), engine.HoldOptions{Host: sw.host}, old.Host(), old.Fence())
+	sw.ok("rebind", err)
+	sw.t.Cleanup(h.Close)
+	sw.h, sw.r = h, sw.e.Runner(sw.ctx(), h)
+	sw.install("project_sources", map[string]any{"checked_binding": h.Binding()})
+	sw.k.pass(engine.HoldQuiet + time.Second)
+}
+
+// TestAnEarlierBindingsLeftoversKeepNothing (S21, S22, S26): after a
+// rebind, a source request the old holder left open reads refused,
+// agents_moved, and keeps no change of the source; its quarantine of
+// everything keeps no grant, reads foreign, and its clear closes it at
+// once; its queued merge reads unresolved, agents_moved.
+func TestAnEarlierBindingsLeftoversKeepNothing(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		sw := held(t, st, "SVA")
+		s, _ := sw.source("SVA")
+		asked := sw.do(sw.owner.ID, "project.source.set", M{"project": "SVA", "expect": M{"id": s.ID, "rev": s.Rev}, "path": "/src/other",
+			"mode": "worktree"}).Ref
+		sw.ok("quarantine", sw.r.Quarantine(sw.fence(), seam.QuarantineRow{Record: system.GroupRecord{ID: "g-1.json"}, Why: "unreadable"}))
+		sw.rebindHere()
+
+		sw.do(sw.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
+		g := sw.grant() // the old binding's quarantine of everything keeps none
+		sw.ok("abandon", sw.r.Abandon(sw.fence(), g.Ref.ClaimID))
+		a, err := sw.e.ReadAgents(sw.ctx(), sw.host, true, true)
+		sw.ok("the agents", err)
+		if len(a.Quarantine) != 1 || !a.Quarantine[0].Foreign {
+			t.Fatalf("the quarantines: %+v", a.Quarantine)
+		}
+		if q, cleared, err := sw.e.AskClearQuarantine(sw.ctx(), sw.owner.ID, a.Quarantine[0].ID, false); err != nil || !cleared || q.ID != "" {
+			t.Fatalf("the clear of a foreign quarantine: %+v %v %v", q, cleared, err)
+		}
+		if a, _ := sw.e.ReadAgents(sw.ctx(), sw.host, true, true); len(a.Quarantine) != 0 {
+			t.Fatalf("cleared: %+v", a.Quarantine)
+		}
+
+		for _, read := range []func() (core.HostRequest, bool, error){
+			func() (core.HostRequest, bool, error) { return sw.e.HostRequest(sw.ctx(), asked) },
+			func() (core.HostRequest, bool, error) { return sw.e.ProjectRequest(sw.ctx(), sw.projectID("SVA")) },
+		} {
+			if q, there, err := read(); err != nil || !there || q.State != core.RequestRefused || q.Reason != engine.ReasonAgentsMoved {
+				t.Fatalf("the old binding's request: %+v %v %v", q, there, err)
+			}
+		}
+		if res := sw.do(sw.owner.ID, "project.source.set", M{"project": "SVA", "expect": M{"id": s.ID, "rev": s.Rev}, "path": "/src/other",
+			"mode": "worktree"}); res.Key != "request" || res.Ref == asked {
+			t.Fatalf("a change asked again: %+v", res)
+		}
+	})
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		ms := mergeWorld(t, st)
+		res, err := ms.merge(false, id.New())
+		ms.ok("merge", err)
+		ms.rebindHere()
+		f, there, err := ms.e.OperationFacts(ms.ctx(), ms.ws.ID, res.Ref)
+		if err != nil || !there || !f.Stranded() {
+			t.Fatalf("the old binding's merge: %+v %v %v", f.Op, there, err)
+		}
+		v := engine.ViewOperation(f, engine.OperationSight{})
+		if v.State != core.OpUnresolved || !strings.Contains(string(v.Result), engine.ReasonAgentsMoved) {
+			t.Fatalf("its view: %s %s", v.State, v.Result)
+		}
+	})
+}

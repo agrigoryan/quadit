@@ -64,6 +64,7 @@ UPDATE worktrees SET disk = 'unknown' WHERE id = $702;
 INSERT INTO quarantines (id, binding, record, words, since) VALUES ($211, 1, 'g-7.json', 'a process still holds the group', 20);
 INSERT INTO quarantine_places (quarantine_id, n, path, worktree_id) VALUES ($211, 1, '/data/agents/work/702', $702);
 INSERT INTO quarantines (id, binding, record, words, since, everything) VALUES ($212, 1, 'g-8.json', 'unreadable', 21, TRUE);
+INSERT INTO quarantines (id, binding, record, words, since, everything) VALUES ($214, 2, 'g-10.json', 'unreadable', 23, TRUE);
 INSERT INTO quarantines (id, binding, record, words, since, cleared_at, cleared_why, cleared_by) VALUES ($213, 1, 'g-9.json', 'gone', 22, 30, 'gone', NULL);
 INSERT INTO host_requests (id, kind, args, asked_by, binding, asked_at) VALUES ($201, 'probe', '{}', $b1, 1, 20);
 INSERT INTO host_requests (id, kind, args, asked_by, workspace_id, project_id, binding, asked_at) VALUES ($205, 'source_set', '{"path": "/x"}', $b1, $a1, $c2, 1, 21);
@@ -284,12 +285,22 @@ func TestTheInstallReadsOfTheAgents(t *testing.T) {
 			t.Error("a relative path is no canonical one")
 		}
 
-		qs, err := in.OpenQuarantines(ctx, []string{u("301")}, []string{u("702"), "not-an-id"})
+		qs, err := in.OpenQuarantines(ctx, 1, []string{u("301")}, []string{u("702"), "not-an-id"})
 		if err != nil || len(qs) != 2 || qs[0].ID != u("211") || qs[1].ID != u("212") || !qs[1].Everything {
 			t.Errorf("quarantines of tree 702: %+v, %v", qs, err)
 		}
-		if qs, err := in.OpenQuarantines(ctx, nil, []string{u("701")}); err != nil || len(qs) != 1 || qs[0].ID != u("212") {
+		if qs, err := in.OpenQuarantines(ctx, 1, nil, []string{u("701")}); err != nil || len(qs) != 1 || qs[0].ID != u("212") {
 			t.Errorf("quarantines of tree 701 (everything's only): %+v, %v", qs, err)
+		}
+		// Another binding's keep nothing of this one's, and the reverse.
+		if qs, err := in.OpenQuarantines(ctx, 2, nil, []string{u("702")}); err != nil || len(qs) != 1 || qs[0].ID != u("214") {
+			t.Errorf("binding 2's quarantines: %+v, %v", qs, err)
+		}
+		if places, everything, err := in.QuarantinedPlaces(ctx, 1); err != nil || len(places) != 1 || !everything {
+			t.Errorf("binding 1's places: %+v %v %v", places, everything, err)
+		}
+		if places, everything, err := in.QuarantinedPlaces(ctx, 3); err != nil || len(places) != 0 || everything {
+			t.Errorf("binding 3's places: %+v %v %v", places, everything, err)
 		}
 
 		if r, open, err := in.OpenSourceRequest(ctx, u("c2"), 1); err != nil || !open || r.ID != u("205") || r.Kind != core.RequestSourceSet {

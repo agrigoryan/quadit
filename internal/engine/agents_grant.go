@@ -421,7 +421,7 @@ func (r *Runner) placeOf(c *cx, run core.Run, l look, pg grantPageReads) (grantP
 			return pl, busy, nil
 		}
 	}
-	quarantined, err := c.tx.Install().OpenQuarantines(c.ctx, []string{src.ID}, trees)
+	quarantined, err := c.tx.Install().OpenQuarantines(c.ctx, r.h.Binding(), []string{src.ID}, trees)
 	if err != nil || len(quarantined) > 0 {
 		return pl, busy, err
 	}

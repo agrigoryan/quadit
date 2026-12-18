@@ -151,7 +151,7 @@ func (s *Server) awaitOp(ctx context.Context, workspaceID, opID string, limit ti
 		if err != nil || !there {
 			return f.Op, cmpErr(err, errNotFound("operation"))
 		}
-		if engine.OperationEnded(f.Op) {
+		if engine.OperationEnded(f.Op) || f.Stranded() {
 			return f.Op, nil
 		}
 		select {

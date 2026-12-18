@@ -239,6 +239,9 @@ func ViewOperation(f OpFacts, sight OperationSight) OperationView {
 		CreatedAt: op.CreatedAt, StartedAt: intPtr(op.StartedAt), EndedAt: intPtr(op.EndedAt), UpdatedSeq: op.UpdatedSeq}
 	var res opResult
 	_ = json.Unmarshal(op.Result, &res)
+	if f.Stranded() {
+		v.State, res.Reason = core.OpUnresolved, cmp.Or(res.Reason, ReasonAgentsMoved)
+	}
 	pub := publicResult{Why: res.Reason, Paths: res.Paths, Inventory: res.Inventory, AtRisk: atRiskOf(f.Inventory), NoDecision: res.NoDecision,
 		Decision: res.Decision}
 	var steps []seam.StepRecord
@@ -289,6 +292,12 @@ func ViewOperation(f OpFacts, sight OperationSight) OperationView {
 func OperationEnded(op core.Operation) bool {
 	return op.State != core.OpQueued && op.State != core.OpRunning
 }
+
+// Stranded says f's operation is queued or running under an earlier
+// binding of the agents (a rebind, a restore): no holder starts or ends
+// it now. It reads as unresolved, agents_moved, and no wait outlasts it
+// (S26).
+func (f OpFacts) Stranded() bool { return f.Foreign && !OperationEnded(f.Op) }
 
 // CallerLeft cancels a merge still queued whose held call went away
 // (3.7): canceled caller_left, by its asker's write.

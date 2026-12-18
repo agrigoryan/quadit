@@ -98,9 +98,13 @@ func (s *Server) handleClearQuarantine(x *c) error {
 		}
 		stop = b
 	}
-	q, err := s.eng.AskClearQuarantine(x.ctx(), x.user.ID, x.r.PathValue("id"), stop)
+	q, cleared, err := s.eng.AskClearQuarantine(x.ctx(), x.user.ID, x.r.PathValue("id"), stop)
 	if err != nil {
 		return err
+	}
+	if cleared {
+		// An earlier binding's: closed at once, no holder asked.
+		return x.ok(map[string]any{"request": nil, "cleared": true})
 	}
 	s.agentsHost().Wake()
 	return x.json(http.StatusAccepted, map[string]any{"request": engine.ViewRequest(q)})

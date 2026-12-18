@@ -50,12 +50,13 @@ type Install interface {
 	// holds the other (by whole components), or whose common_id is
 	// commonID (when that is not empty).
 	SourceOverlap(ctx context.Context, canonical, commonID, except string) ([]core.ProjectSource, error)
-	// OpenQuarantines lists the open quarantines that keep one of the
-	// sources or trees, and every open one of everything.
-	OpenQuarantines(ctx context.Context, sources, trees []string) ([]core.Quarantine, error)
-	// QuarantinedPlaces are the places of every open quarantine, and
+	// OpenQuarantines lists binding's open quarantines that keep one of
+	// the sources or trees, and every open one of everything. Another
+	// binding's keep nothing: they were another holder's (S22).
+	OpenQuarantines(ctx context.Context, binding int64, sources, trees []string) ([]core.Quarantine, error)
+	// QuarantinedPlaces are the places of binding's open quarantines, and
 	// whether one of them keeps everything.
-	QuarantinedPlaces(ctx context.Context) (places []core.QuarantinePlace, everything bool, err error)
+	QuarantinedPlaces(ctx context.Context, binding int64) (places []core.QuarantinePlace, everything bool, err error)
 	// OpenSourceRequest is the open source_* request of a project under
 	// binding, if one is open (one at most).
 	OpenSourceRequest(ctx context.Context, projectID string, binding int64) (core.HostRequest, bool, error)
@@ -94,7 +95,8 @@ type Install interface {
 	// AnswerRequest answers an open request taken under fence: false when
 	// it is not.
 	AnswerRequest(ctx context.Context, id string, fence int64, state, reason string, answer []byte, now int64) (bool, error)
-	// Quarantines are the open quarantines, oldest first.
+	// Quarantines are the open quarantines of every binding, oldest
+	// first.
 	Quarantines(ctx context.Context) ([]core.Quarantine, error)
 	// InUse counts what keeps a source's place from changing (3.5): the
 	// binding's unreaped claims whose run_sources name the source, open
