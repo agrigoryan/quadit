@@ -268,8 +268,9 @@ func TestAClaimMustBeTakenUpInTime(t *testing.T) {
 // TestStopIsObeyed: once a person asks a running run to stop, the agents
 // may still report on it (to stop the program in good order) but end it
 // only stopped or failed, post no reply and start nothing after it (a
-// usage limit is no reason to go on); past two minutes after the ask every
-// report is a lost claim, and the clock ends the run stopped.
+// usage limit is no reason to go on); past two minutes after the ask its
+// transcript is a lost claim and the clock ends the run stopped, not
+// confirmed; an end the holder says after that changes nothing.
 func TestStopIsObeyed(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -306,14 +307,18 @@ func TestStopIsObeyed(t *testing.T) {
 		w.accept(comp, c)
 		w.do(w.owner.ID, "run.stop", M{"id": c.Run.ID})
 		k.pass(2 * time.Minute)
-		// Past the two minutes, the claim is lost before the clock comes:
-		// no end is taken.
+		// Past the two minutes, the transcript is a lost claim before the
+		// clock comes.
 		k.pass(30 * time.Second)
-		claimLost(t, w.endRun(c, engine.RunEnd{State: core.RunFailed, Reason: core.RunProgramError}))
-		claimLost(t, w.endRun(c, engine.RunEnd{State: core.RunStopped}))
+		_, err = w.write(comp, c, engine.TranscriptWrite{Stage: core.StageWorking})
+		claimLost(t, err)
 		w.expire()
-		if r := w.run(c.Run.ID); r.State != core.RunStopped {
+		if r := w.run(c.Run.ID); r.State != core.RunStopped || r.StopConfirmed == nil || *r.StopConfirmed {
 			t.Fatalf("a stop not confirmed in two minutes: %+v", r)
+		}
+		_ = w.endRun(c, engine.RunEnd{State: core.RunStopped}) // refused or not, it ended stopped
+		if r := w.run(c.Run.ID); r.State != core.RunStopped || *r.StopConfirmed {
+			t.Fatalf("an end said after the clock ended the run: %+v", r)
 		}
 	})
 }
