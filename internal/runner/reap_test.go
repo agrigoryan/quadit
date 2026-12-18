@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
 	"github.com/agrigoryan/quadit/internal/runner/locks"
 	"github.com/agrigoryan/quadit/internal/runner/seam"
@@ -241,5 +242,80 @@ func TestAPanicInTheReapKeepsTheClaim(t *testing.T) {
 	w.waitFor(t, "the claim reaped", func() bool { return w.reaped(run) })
 	if errors.Is(w.stop(), seam.ErrFence) {
 		t.Fatal("the hold was taken for lost")
+	}
+}
+
+// R15: a chat's folder is removed only with no link on the way: a link
+// put at chats/ leads the removal nowhere.
+func TestAChatFolderIsNotRemovedThroughALink(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "claude")
+	outside := t.TempDir()
+	thread := id.New()
+	write(t, filepath.Join(outside, thread, "keep.txt"), "keep\n")
+	if err := os.MkdirAll(w.dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(w.dir, dirChats)); err != nil {
+		t.Fatal(err)
+	}
+	w.serve()
+	a := w.ask(t, seam.RequestChatFolder, seam.ChatFolderArgs{Thread: thread})
+	if _, err := os.Stat(filepath.Join(outside, thread, "keep.txt")); err != nil {
+		t.Fatalf("removed through the link (answer %+v)", a)
+	}
+}
+
+// R16: a tree's .git that is there and cannot be read leaves its locks
+// unknown: no operation on it starts until it reads again.
+func TestAnOperationOnATreeWhoseGitFileCannotBeReadDoesNotStart(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "claude")
+	src, tree, branch, head := w.doneTree("SVA-12")
+	dotGit := filepath.Join(w.dir, dirWork, tree, ".git")
+	if err := os.Chmod(dotGit, 0); err != nil {
+		t.Fatal(err)
+	}
+	w.queue(mergeOf(src, tree, branch, head, "SVA-12"))
+	w.serve()
+	time.Sleep(time.Second)
+	if starts := w.eng.Of("Start"); len(starts) != 0 {
+		t.Fatalf("started with its locks unknown: %+v", starts)
+	}
+	if err := os.Chmod(dotGit, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w.r.Wake()
+	w.waitFor(t, "the start", func() bool { return len(w.eng.Of("Start")) > 0 })
+}
+
+// R8: a linked checkout whose .git is pointed at another repository,
+// its folder and its pinned repository both still standing, is no
+// longer the source pinned: the check under its lock says so.
+func TestACheckoutRepointedAtAnotherRepositoryIsNotThePinnedSource(t *testing.T) {
+	t.Parallel()
+	a := gitRepo(t, map[string]string{"README.md": "a\n"})
+	b := gitRepo(t, map[string]string{"README.md": "b\n"})
+	linked := filepath.Join(t.TempDir(), "linked")
+	git(t, a, "worktree", "add", "-q", "-b", "side", linked)
+	ident := func(p string) string {
+		id, err := system.FolderIdentity(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	common := filepath.Join(a, ".git")
+	s := seam.GrantSource{Project: "SVA", Path: linked, FolderID: ident(linked), Common: common, CommonID: ident(common)}
+	if err := sourceCheck(s)(); err != nil {
+		t.Fatalf("the checkout as made: %v", err)
+	}
+	write(t, filepath.Join(linked, ".git"), "gitdir: "+filepath.Join(b, ".git")+"\n")
+	if err := sourceCheck(s)(); err == nil {
+		t.Fatal("a checkout of another repository passed as the source pinned")
+	}
+	op := seam.OpSource{Path: linked, FolderID: s.FolderID, Common: common, CommonID: s.CommonID}
+	if err := opSourceCheck(op)(); err == nil {
+		t.Fatal("an operation's check passed it too")
 	}
 }

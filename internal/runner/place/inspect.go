@@ -8,6 +8,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -264,20 +265,27 @@ func registration(f *WorktreeFacts, in InspectInput) {
 			names[filepath.Join(resolved, in.ID, ".git")] = dir
 		}
 	}
-	admins, err := os.ReadDir(filepath.Join(in.Common, "worktrees"))
+	// Read under the common dir, no link on the way: a link put at
+	// worktrees/ or an admin dir redirects nothing (R15).
+	common, err := OpenBeneath(in.Common)
+	if err != nil {
+		return
+	}
+	defer func() { _ = common.Close() }()
+	admins, err := common.ReadDir("worktrees")
 	if err != nil && !IsGone(err) {
 		return
 	}
 	var found []string
 	for _, a := range admins {
-		data, err := os.ReadFile(filepath.Join(in.Common, "worktrees", a.Name(), "gitdir"))
+		data, err := common.ReadMeta(filepath.Join("worktrees", a.Name(), "gitdir"), metaMost)
 		if err != nil {
 			if IsGone(err) {
 				continue // an admin dir with no gitdir names nothing
 			}
 			return
 		}
-		if _, ok := names[filepath.Clean(strings.TrimSpace(string(data)))]; ok {
+		if _, ok := names[filepath.Clean(framed(data))]; ok {
 			found = append(found, filepath.Join(in.Common, "worktrees", a.Name()))
 		}
 	}
@@ -317,7 +325,7 @@ func registration(f *WorktreeFacts, in InspectInput) {
 			f.Registration = Present
 		}
 	}
-	head, err := os.ReadFile(filepath.Join(admin, "HEAD"))
+	head, err := common.ReadMeta(filepath.Join("worktrees", filepath.Base(admin), "HEAD"), metaMost)
 	switch {
 	case err != nil:
 		f.HeadOnBranch = Unknown
@@ -360,11 +368,11 @@ func GitFileNames(folder string) (string, error) {
 	if !st.Mode().IsRegular() {
 		return "", nil
 	}
-	data, err := os.ReadFile(path)
+	data, err := readMeta(path, metaMost)
 	if err != nil {
 		return "", err
 	}
-	named, ok := strings.CutPrefix(strings.TrimSpace(string(data)), "gitdir: ")
+	named, ok := strings.CutPrefix(framed(data), "gitdir: ")
 	if !ok {
 		return "", nil
 	}
@@ -372,6 +380,46 @@ func GitFileNames(folder string) (string, error) {
 		named = filepath.Join(folder, named)
 	}
 	return named, nil
+}
+
+// CheckoutCommon is the common dir of the checkout whose top folder is
+// path, as its own files say it now (R8): its .git a folder (a main
+// checkout: that folder), or a file naming its git dir (a linked one:
+// that dir's commondir, else the dir itself). Neither: an error, as path
+// is then no checkout's top folder.
+func CheckoutCommon(path string) (string, error) {
+	dotGit := filepath.Join(path, ".git")
+	st, err := os.Lstat(dotGit)
+	if err != nil {
+		return "", err
+	}
+	gitDir := dotGit
+	switch {
+	case st.IsDir():
+	case st.Mode().IsRegular():
+		named, err := GitFileNames(path)
+		if err != nil {
+			return "", err
+		}
+		if named == "" {
+			return "", fmt.Errorf("%s names no git dir", dotGit)
+		}
+		gitDir = named
+	default:
+		return "", fmt.Errorf("%s is neither a folder nor a file", dotGit)
+	}
+	data, err := readMeta(filepath.Join(gitDir, "commondir"), metaMost)
+	if IsGone(err) {
+		return filepath.Clean(gitDir), nil
+	}
+	if err != nil {
+		return "", err
+	}
+	common := framed(data)
+	if !filepath.IsAbs(common) {
+		common = filepath.Join(gitDir, common)
+	}
+	return filepath.Clean(common), nil
 }
 
 func sameFolderAs(path, id string) bool {

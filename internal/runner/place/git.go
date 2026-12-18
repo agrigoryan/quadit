@@ -285,10 +285,11 @@ func (g GitCall) runGrouped(ctx context.Context, cmd *exec.Cmd) error {
 	return err
 }
 
-// Line is run's output as one trimmed line.
+// Line is run's output as one line: only its framing newline taken off
+// (a path git prints may end in a space).
 func (g GitCall) Line(ctx context.Context, args ...string) (string, error) {
 	out, err := g.Run(ctx, args...)
-	return strings.TrimSpace(string(out)), err
+	return framed(out), err
 }
 
 // lineOK is line, and whether git ended well with a line to give.

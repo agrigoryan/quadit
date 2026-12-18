@@ -12,6 +12,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"time"
@@ -307,7 +308,7 @@ func (m *removing) removeFolder(gone string) error {
 	if err := m.step(seam.StepRemovingBefore, seam.StepFacts{}); err != nil {
 		return err
 	}
-	if err := os.RemoveAll(gone); err != nil {
+	if err := removeBeneath(m.In.RemovedDir, gone); err != nil {
 		return &errStop{out: unresolved(ReasonActFailed, err.Error())}
 	}
 	if f := m.observe(); f.Removed != place.Absent {
@@ -326,7 +327,7 @@ func (m *removing) removeAdmin() error {
 	if err := m.step(seam.StepRemovingBefore, seam.StepFacts{}); err != nil {
 		return err
 	}
-	if err := os.RemoveAll(f.AdminPath); err != nil {
+	if err := removeBeneath(m.In.Common, f.AdminPath); err != nil {
 		return &errStop{out: unresolved(ReasonActFailed, err.Error())}
 	}
 	if f := m.observe(); f.AdminDir != place.Absent {
@@ -360,4 +361,20 @@ func (m *removing) git(dir string, args ...string) ([]byte, error) {
 	g := m.In.Git.In(dir, m.In.Env)
 	g.Within = ActWithin
 	return g.Run(m.ctx, args...)
+}
+
+// removeBeneath removes path, which lies under root, anchored at root: no
+// link on the way from root to it (a link put at worktrees/ redirects
+// nothing), and nothing it holds followed (place.Beneath).
+func removeBeneath(root, path string) error {
+	rel, err := filepath.Rel(root, path)
+	if err != nil || rel == "." || !filepath.IsLocal(rel) {
+		return fmt.Errorf("%s does not lie under %s", path, root)
+	}
+	b, err := place.OpenBeneath(root)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = b.Close() }()
+	return b.RemoveAll(rel)
 }

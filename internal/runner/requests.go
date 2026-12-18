@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -144,7 +145,11 @@ func (r *Runner) sourceChange(ctx context.Context, kind string, args seam.Source
 		}
 	}
 	for _, t := range args.Trees {
-		if admin := r.adminAny(t); admin != "" {
+		admin, err := r.adminAny(t)
+		if err != nil {
+			return refused(seam.AnswerUnreadable, facts) // which presence is its is not known
+		}
+		if admin != "" {
 			wants = append(wants, locks.Want{Path: locks.Presence(admin), Mode: locks.Exclusive})
 		}
 	}
@@ -181,16 +186,20 @@ func (r *Runner) presenceOf(ctx context.Context, dir string) (string, error) {
 
 // adminAny is the admin dir a tree's .git names, at work/<id> or at
 // removed/<id>, wherever its repository is; "" when neither names one.
-func (r *Runner) adminAny(tree string) string {
+func (r *Runner) adminAny(tree string) (string, error) {
 	if !id.Valid(tree) {
-		return ""
+		return "", nil
 	}
 	for _, dir := range []string{r.path(dirWork, tree), r.path(dirRemoved, tree)} {
-		if named, err := place.GitFileNames(dir); err == nil && named != "" {
-			return filepath.Clean(named)
+		named, err := place.GitFileNames(dir)
+		if err != nil {
+			return "", errors.Join(errRegistrationUnreadable, err)
+		}
+		if named != "" {
+			return filepath.Clean(named), nil
 		}
 	}
-	return ""
+	return "", nil
 }
 
 // clearQuarantine is a quarantine_clear: with stop, the members signaled
@@ -294,7 +303,7 @@ func (r *Runner) removeChatFolder(ctx context.Context, thread string) reply {
 		return refused(seam.AnswerBusy, nil)
 	}
 	defer h.Release()
-	if err := os.RemoveAll(r.path(dirChats, thread)); err != nil {
+	if err := r.removeChat(thread); err != nil {
 		r.log.Warn("a chat folder was not removed", "thread", thread, "err", err)
 		return refused(seam.AnswerInterrupted, nil)
 	}
@@ -347,4 +356,20 @@ func sizeOf(path string, info fs.FileInfo) int64 {
 		return nil
 	})
 	return n
+}
+
+// removeChat removes a chat's folder anchored at the runner's own folder:
+// no link on the way (chats/ a link redirects nothing), nothing it holds
+// followed (place.Beneath).
+func (r *Runner) removeChat(thread string) error {
+	rel := filepath.Join(dirChats, thread)
+	if !filepath.IsLocal(rel) || filepath.Dir(rel) != dirChats {
+		return fmt.Errorf("%q names no chat folder", thread)
+	}
+	b, err := place.OpenBeneath(r.d.Dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = b.Close() }()
+	return b.RemoveAll(rel)
 }

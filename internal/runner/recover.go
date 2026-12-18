@@ -245,7 +245,11 @@ func (r *Runner) recoverOps(ctx context.Context) ([]seam.TreeToSee, bool) {
 // the disk the engine decided and the facts.
 func (r *Runner) observeTree(ctx context.Context, t seam.TreeToSee, owner string) (seam.Disk, place.WorktreeFacts, error) {
 	var held []system.HeldLock
-	if admin := r.adminOf(t.Tree, t.Source.Common); admin != "" {
+	admin, err := r.adminOf(t.Tree, t.Source.Common)
+	if err != nil {
+		return "", place.WorktreeFacts{}, errSkipped // its turn cannot be known: not observed now
+	}
+	if admin != "" {
 		turn := locks.Turn(admin)
 		h, err := r.locks.Acquire(ctx, 0, locks.Want{Path: turn, Mode: locks.Exclusive})
 		if err != nil {
@@ -257,7 +261,7 @@ func (r *Runner) observeTree(ctx context.Context, t seam.TreeToSee, owner string
 	facts := place.ObserveWorktree(ctx, place.InspectInput{Git: r.gitRun("tree/"+t.Tree, held), ID: t.Tree, WorkDir: r.path(dirWork), WorkID: r.workID,
 		RemovedDir: r.path(dirRemoved), RemovedID: r.removedID, Common: t.Source.Common, CommonID: t.Source.CommonID, Branch: t.Branch, Env: place.GitEnv(r.env)})
 	var disk seam.Disk
-	err := r.retry(ctx, "observed", func() error {
+	err = r.retry(ctx, "observed", func() error {
 		var err error
 		disk, err = r.eng.Observed(r.d.Fence, t.Tree, t.Version, facts, owner)
 		return err

@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/id"
@@ -214,8 +215,8 @@ type opRun struct {
 	r      *Runner
 	q      seam.QueuedOp
 	writes context.Context
-	hold   *locks.Hold
-	lent   *locks.Hold // a chat's checkout references, lent to a merge it asked
+	holds  []*locks.Hold // the repository's first, then the rest (lock)
+	lent   *locks.Hold   // a chat's checkout references, lent to a merge it asked
 	held   []system.HeldLock
 }
 
@@ -340,14 +341,28 @@ func (o *opRun) lock(ctx context.Context) error {
 		wait = opLockWait
 	}
 	if q.Source.Common != "" {
-		wants = append(wants, locks.Want{Path: locks.Repository(q.Source.Common), Mode: locks.Exclusive, Check: check})
+		// The repository's lock first, alone: the tree's registration is
+		// read under it, so the tree's locks asked for are those of the
+		// registration that stands (R16).
+		h, err := r.locks.Acquire(ctx, wait, locks.Want{Path: locks.Repository(q.Source.Common), Mode: locks.Exclusive, Check: check})
+		if err != nil {
+			return err
+		}
+		o.holds = append(o.holds, h)
 		held = append(held, system.HeldLock{Path: locks.Repository(q.Source.Common), Mode: system.LockExclusive, Place: src})
 	}
-	treeAdmin := o.treeAdmin()
+	treeAdmin, err := o.treeAdmin()
+	if err != nil {
+		o.release()
+		o.holds = nil
+		return err
+	}
 	switch q.Kind {
 	case seam.OpMerge:
-		mainGit, err := r.gitRun(o.owner(), nil).In(q.Source.Path, r.env).Line(ctx, "rev-parse", "--absolute-git-dir")
+		mainGit, err := r.gitRun(o.owner(), held).In(q.Source.Path, r.env).Line(ctx, "rev-parse", "--absolute-git-dir")
 		if err != nil {
+			o.release()
+			o.holds = nil
 			return err
 		}
 		turn, presence := locks.Turn(mainGit), locks.Presence(mainGit)
@@ -375,20 +390,18 @@ func (o *opRun) lock(ctx context.Context) error {
 	}
 	h, err := r.locks.Acquire(ctx, wait, wants...)
 	if err != nil {
-		if o.lent != nil {
-			o.lent.Release()
-			o.lent = nil
-		}
+		o.release()
+		o.holds, o.lent = nil, nil
 		return err
 	}
-	o.hold, o.held = h, held
+	o.holds, o.held = append(o.holds, h), held
 	return nil
 }
 
 // release lets go of the operation's references.
 func (o *opRun) release() {
-	if o.hold != nil {
-		o.hold.Release()
+	for _, h := range slices.Backward(o.holds) {
+		h.Release()
 	}
 	if o.lent != nil {
 		o.lent.Release()
@@ -396,22 +409,30 @@ func (o *opRun) release() {
 }
 
 // treeAdmin is the operation's tree's admin dir (adminOf).
-func (o *opRun) treeAdmin() string { return o.r.adminOf(o.q.Tree, o.q.Source.Common) }
+func (o *opRun) treeAdmin() (string, error) { return o.r.adminOf(o.q.Tree, o.q.Source.Common) }
+
+// errRegistrationUnreadable is a tree's .git that is there and cannot be
+// read: which admin dir it names, and so which locks are the tree's, is
+// not known.
+var errRegistrationUnreadable = errors.New("the tree's .git cannot be read: its locks are not known")
 
 // adminOf is the admin dir tree's .git names under the repository at
 // common, at work/<id> or at removed/<id> (an earlier removal moved it);
 // "" when neither names one.
-func (r *Runner) adminOf(tree, common string) string {
+func (r *Runner) adminOf(tree, common string) (string, error) {
 	if common == "" || tree == "" {
-		return ""
+		return "", nil
 	}
 	for _, dir := range []string{r.path(dirWork, tree), r.path(dirRemoved, tree)} {
 		named, err := place.GitFileNames(dir)
-		if err == nil && named != "" && place.WithinRoot(filepath.Join(common, "worktrees"), named) {
-			return filepath.Clean(named)
+		if err != nil {
+			return "", errors.Join(errRegistrationUnreadable, err) // absent is no error; unreadable is
+		}
+		if named != "" && place.WithinRoot(filepath.Join(common, "worktrees"), named) {
+			return filepath.Clean(named), nil
 		}
 	}
-	return ""
+	return "", nil
 }
 
 // lendChat is the asking chat's references on turn and presence, lent to
@@ -439,6 +460,9 @@ func opSourceCheck(s seam.OpSource) func() error {
 		if s.CommonID != "" {
 			if now, err := system.FolderIdentity(s.Common); err != nil || now != s.CommonID {
 				return errors.New("its repository is not the one pinned (moved or replaced)")
+			}
+			if err := checkoutInRepository(s.Path, s.CommonID); err != nil {
+				return fmt.Errorf("the folder %s %w", s.Path, err)
 			}
 		}
 		return nil

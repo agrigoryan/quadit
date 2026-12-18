@@ -246,7 +246,24 @@ func (iv *inventorying) gitMaybe(dir string, args ...string) ([]byte, bool, erro
 
 func (iv *inventorying) line(dir string, args ...string) (string, error) {
 	out, err := iv.git(dir, nil, args...)
-	return strings.TrimSpace(string(out)), err
+	return framed(out), err
+}
+
+// readMeta reads a metadata file of git's for the inventory: no link at
+// its last component, no pipe or device, within the bytes left of the
+// caps and their time, which it charges.
+func (iv *inventorying) readMeta(path string) ([]byte, error) {
+	if err := iv.ctx.Err(); err != nil {
+		return nil, refuse(RefusedOverCaps, "past %s", iv.caps.Within)
+	}
+	data, err := readMeta(path, max(0, iv.caps.Bytes-iv.bytes))
+	if errors.Is(err, errOverMost) {
+		return nil, refuse(RefusedOverCaps, "more than %d bytes", iv.caps.Bytes)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return data, iv.count(0, int64(len(data)))
 }
 
 func (iv *inventorying) take() (*Inventory, error) {
@@ -465,7 +482,7 @@ func (iv *inventorying) messageGenerated(admin, name string) bool {
 	if err != nil || !st.Mode().IsRegular() || st.Size() > messageMost {
 		return false
 	}
-	raw, err := os.ReadFile(path)
+	raw, err := iv.readMeta(path)
 	if err != nil {
 		return false
 	}
@@ -630,9 +647,12 @@ func (iv *inventorying) refs(dir string, patterns ...string) ([]refLine, error) 
 // the first word of each line) or a reflog (both: the first two words),
 // the null id dropped. A file not there has none.
 func (iv *inventorying) oidsInFile(path string, both bool) ([]string, error) {
-	data, err := os.ReadFile(path)
+	data, err := iv.readMeta(path)
 	if IsGone(err) {
 		return nil, nil
+	}
+	if _, ok := errors.AsType[*Refusal](err); ok {
+		return nil, err
 	}
 	if err != nil {
 		return nil, refuse(RefusedUnreadable, "%v", err)

@@ -150,9 +150,32 @@ func sourceCheck(s seam.GrantSource) func() error {
 			if now, err := system.FolderIdentity(s.Common); err != nil || now != s.CommonID {
 				return fmt.Errorf("the repository of %s is not the one pinned (moved or replaced)", s.Project)
 			}
+			// The checkout's own files, read now: its .git may name
+			// another repository though both folders stand (R8).
+			if err := checkoutInRepository(s.Path, s.CommonID); err != nil {
+				return fmt.Errorf("the folder of %s %w", s.Project, err)
+			}
 		}
 		return nil
 	}
+}
+
+// errOtherRepository is a checkout whose .git names another repository
+// than the one pinned, or none.
+var errOtherRepository = errors.New("is not a checkout of the repository pinned (its .git names another, or none)")
+
+// checkoutInRepository is nil when the checkout at path is one of the
+// repository whose common dir's identity is commonID, as its own files
+// say it now (place.CheckoutCommon).
+func checkoutInRepository(path, commonID string) error {
+	common, err := place.CheckoutCommon(path)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errOtherRepository, err)
+	}
+	if now, err := system.FolderIdentity(common); err != nil || now != commonID {
+		return errOtherRepository
+	}
+	return nil
 }
 
 // checkoutLocks are a source's turn and presence: beside git, in its
