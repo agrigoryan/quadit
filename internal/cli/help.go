@@ -42,8 +42,10 @@ act       new PROJECT TITLE [field=value ...]      description=- reads it from s
                                      a file= is shown on the option before it; before any option, on the question
           approval KEY QUESTION [action=task.delete [args=JSON]] [ask=@WHO] [file=PATH ...]
           pick DECISION OPTION|approved|declined|none [note=...]
+                                     a merge decision: pick DECISION yes|no (or approved|declined), sent as decision.merge.pick
           unclear DECISION NOTE
-          close DECISION [NOTE]      a question no longer needed: closed, kept in the history, the note says why
+          close DECISION [NOTE]      a question no longer needed: closed, kept in the history, the note says why;
+                                     a merge decision is closed with decision.merge.close
           attach KEY PATH ... [option=ID] | upload PATH | read [all | ID ...]
           download FILE [out=PATH] [preview=1]
                                      save a file (its id, or the address show prints) here under its

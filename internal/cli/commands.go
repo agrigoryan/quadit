@@ -73,7 +73,7 @@ var commands = []command{
 	// act on decisions (cmd_decision.go)
 	{names: []string{"ask"}, args: 2, usage: "ask KEY QUESTION ...", run: (*runner).ask},
 	{names: []string{"approval"}, args: 2, usage: "approval KEY QUESTION ...", run: (*runner).ask},
-	{names: []string{"pick"}, args: 2, usage: "pick DECISION OPTION|approved|declined|none [note=...]", run: (*runner).pick},
+	{names: []string{"pick"}, args: 2, usage: "pick DECISION OPTION|approved|declined|yes|no|none [note=...]", run: (*runner).pick},
 	{names: []string{"unclear"}, args: 2, usage: "unclear DECISION NOTE", run: (*runner).unclear},
 	{names: []string{"close"}, args: 1, usage: "close DECISION [NOTE]", run: (*runner).closeQuestion},
 

@@ -4,6 +4,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -70,14 +71,19 @@ func options(given []string) []map[string]any {
 }
 
 // pick answers a decision: with one of its options, by number or label,
-// or with an outcome.
+// or with an outcome. A merge decision (a chat's agent asking to merge)
+// takes yes or no, also written approved or declined: it is answered with
+// decision.merge.pick, once the server says it is one (yes and no are
+// otherwise an option's label).
 func (r *runner) pick(in input) error {
 	a, err := argsFrom(in.f)
 	if err != nil {
 		return err
 	}
 	a["id"] = in.pos[0]
-	switch choice := strings.Join(in.pos[1:], " "); choice {
+	choice := strings.Join(in.pos[1:], " ")
+	answer := map[string]string{"yes": "yes", "approved": "yes", "no": "no", "declined": "no"}[choice]
+	switch choice {
 	case "approved", "declined", "none":
 		a["outcome"] = choice
 	default:
@@ -87,17 +93,34 @@ func (r *runner) pick(in input) error {
 			a["option"] = choice
 		}
 	}
-	return r.change("decision.pick", a, in.approval)
+	err = r.change("decision.pick", a, in.approval)
+	if answer == "" || !isMergeDecision(err) {
+		return err
+	}
+	return r.change("decision.merge.pick", map[string]any{"id": in.pos[0], "answer": answer}, in.approval)
 }
 
 // closeQuestion closes a question that is no longer needed, open or sent
-// back, with a short note saying why when one is given.
+// back, with a short note saying why when one is given; a merge decision
+// with decision.merge.close, once the server says it is one (it takes no
+// note).
 func (r *runner) closeQuestion(in input) error {
 	a := map[string]any{"id": in.pos[0]}
 	if note := strings.Join(in.pos[1:], " "); note != "" {
 		a["note"] = note
 	}
-	return r.change("decision.close", a, in.approval)
+	err := r.change("decision.close", a, in.approval)
+	if !isMergeDecision(err) {
+		return err
+	}
+	return r.change("decision.merge.close", map[string]any{"id": in.pos[0]}, in.approval)
+}
+
+// isMergeDecision is a change on a decision refused because the decision
+// is a merge one, answered and closed by its own changes.
+func isMergeDecision(err error) bool {
+	var ae *APIError
+	return errors.As(err, &ae) && ae.Code == "invalid" && ae.Field == "id" && strings.Contains(ae.Message, "decision.merge.")
 }
 
 // unclear answers a decision by saying the question is not clear, and why.
