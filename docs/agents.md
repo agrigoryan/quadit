@@ -19,10 +19,29 @@ A server on SQLite always holds its install's agents. Of several servers on one 
 An install admin runs them, in the admin area under Agents (`GET` and `PATCH /api/v1/admin/agents`):
 
 - **Run agents**: off on a new install and after a restore. While off, no run starts in any workspace; runs under way go on to their end, and their agents can still be written to.
-- **Runs at once**: from 1 to 16, across every workspace, 2 by default. More wait their turn (`busy`). A run counts until its program is proven ended.
+- **Runs at once**: from 1 to 16, across every workspace, 2 by default. More wait their turn (`busy`). A run counts until its program is proven ended. Each workspace can be held to fewer ([Several workspaces on one install](#several-workspaces-on-one-install)).
 - **Paused**: nothing new starts until it is resumed; runs under way go on.
 
 Merges, removals and clean-ups are held back too: while the agents are off or paused, in the 30 seconds after they move or the install is restored, and while the server stops for the app's quit, none starts; they wait, and what already started goes on to its end. Every member sees whether the agents are on or paused, how many run at once, and which programs are found and signed in (`GET /api/v1/w/-/agents/host`), never a path.
+
+### Several workspaces on one install
+
+The install's agents serve every workspace on it, each within what the install admin grants it. In the admin area, under Agents, Workspaces (`GET /api/v1/admin/agents/workspaces`, `PATCH /api/v1/admin/agents/workspaces/ID`) <!-- check against the server -->, an install admin sets for each workspace:
+
+- **Allowed**: whether it may run agents on this install at all. A new workspace is allowed when "New workspaces may run agents" is on (`new_workspaces_allowed` in `PATCH /api/v1/admin/agents`), as it is by default: one company with several workspaces is the usual install.
+- **The most runs at once** it may have, from 1 up; none set, the install's own Runs at once.
+- **Its folders**: the folders its admins may point projects into. An install admin may point a project anywhere; the workspace's admins only inside these, and a folder whose links lead out of them is refused ([A project's source](#a-projects-source)). None given, only an install admin can set a project's folder there. Each is a full path, neither the data folder, inside it nor holding it; it need not exist yet, the source's check says when a folder is not there.
+
+Within that, the workspace's own admins set in Settings → Agents (`workspace.agents.set {enabled, parallel}`) <!-- check against the server -->:
+
+- **Run agents in this workspace**: their own switch, on by default.
+- **Runs at once**: at most the most the install admin gave it; none set, that most.
+
+Every member sees whether agents run in the workspace and the number in force; only its admins see its folders. A workspace's run starts only when the install's agents run, the workspace is allowed and switched on, it has fewer runs under way than its own number, and the install fewer than the install's. When runs of several workspaces wait for the install's slots, the next goes to the workspace with the fewest runs under way, and within it to the run asked for first: one workspace's queue cannot take every slot from another's. Merges, removals and clean-ups start only in a workspace allowed and switched on, and count against no number. Turning a workspace off, or no longer allowing it, stops nothing under way: Stop each run as ever.
+
+**Sign-ins are the install's.** Every allowed workspace's runs use the programs and the sign-ins of the agents' machine ([Programs and sign-ins](#programs-and-sign-ins)): what one workspace's runs spend, every allowed workspace spends from the same accounts. Accounts of a workspace's own come later; until then, Allowed is what keeps a workspace from them.
+
+**The limit.** Every run on the machine runs as the server's operating-system user, whatever its workspace. A workspace's folders limit what its admins can point a project at, not what a running program can read: an agent of one workspace can read and change another workspace's folders, and the server's own files, as that user can ([Where agents run](#where-agents-run)). A host whose workspaces must not reach each other's files cannot be one install's agents yet; that wall comes with runs isolated in containers.
 
 ### Programs and sign-ins
 
@@ -160,8 +179,9 @@ The Agents page in the admin area says whether the agents run, where, the progra
 - they just moved or the install was restored: nothing starts for 30 seconds (`quiet`);
 - the agent's program is not installed (`not_installed`) or not signed in (`not_signed_in`) on the agents' machine;
 - the agents are paused (`paused`);
+- the install admin has not allowed agents in the workspace (`workspace_not_allowed`), or its admins turned them off there (`workspace_off`) <!-- check against the server -->;
 - the program's account is held after a usage limit, until a given time (`account_held`);
-- as many runs as they take at once are running (`busy`);
+- as many runs as the workspace takes at once are running (`workspace_busy`), or as many as the install takes (`busy`);
 - another run works in the folder (`source_busy`) or the task's worktree (`tree_busy`), or something held keeps them;
 - the task's worktree is not known to be as Quadit made it (`tree_unknown`), is another machine's (`tree_foreign`: abandon it), or was lost and nobody accepted the loss (`tree_lost`);
 - a merge into the source is unresolved (`merge_unresolved`).
