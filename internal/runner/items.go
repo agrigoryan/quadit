@@ -94,7 +94,7 @@ func (w *itemsWriter) round() bool {
 		if !ok {
 			return true
 		}
-		err := c.r.d.Engine.Items(c.ref, batch.ItemsWrite)
+		err := c.r.eng.Items(c.ref, batch.ItemsWrite)
 		switch _, refused := seam.AsRefused(err); {
 		case err == nil:
 			c.transcript.sent(batch)
@@ -121,7 +121,7 @@ func (w *itemsWriter) sendPlan() bool {
 	if plan == nil {
 		return true
 	}
-	err := c.r.d.Engine.Items(c.ref, wire.ItemsWrite{Items: []wire.RunItem{}, Plan: plan})
+	err := c.r.eng.Items(c.ref, wire.ItemsWrite{Items: []wire.RunItem{}, Plan: plan})
 	switch _, refused := seam.AsRefused(err); {
 	case err == nil, refused:
 		c.planWritten(version)
@@ -146,7 +146,7 @@ func (w *itemsWriter) sendAccept() bool {
 	if a == nil || done {
 		return true
 	}
-	_, err := c.r.d.Engine.Accept(c.ref, *a)
+	_, err := c.r.eng.Accept(c.ref, *a)
 	switch _, refused := seam.AsRefused(err); {
 	case err == nil:
 	case errors.Is(err, seam.ErrSuperseded):

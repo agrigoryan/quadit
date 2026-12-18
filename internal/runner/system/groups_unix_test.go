@@ -224,3 +224,26 @@ func TestAnUnreadableRecordIsListed(t *testing.T) {
 		t.Fatalf("%+v, %v", entries, err)
 	}
 }
+
+// R5: a group whose Admit refuses, as the hold lost does, never runs: its
+// gate stays shut.
+func TestAGroupRefusedByAdmitNeverRuns(t *testing.T) {
+	t.Parallel()
+	gs, err := OpenGroups(filepath.Join(t.TempDir(), "groups"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lost := errors.New("the hold is lost")
+	gs.Admit = func() error { return lost }
+	marker := filepath.Join(t.TempDir(), "ran")
+	c := startGroup(t, gs, "touch "+marker, GroupSpec{Kind: GroupGit, Owner: "op/o1"})
+	if err := c.Run(); !errors.Is(err, lost) {
+		t.Fatalf("Run answered %v", err)
+	}
+	c.Group.Release()
+	_ = syscall.Kill(-c.Record.Pgid, syscall.SIGKILL)
+	_ = c.Cmd.Wait()
+	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("a group refused by Admit ran")
+	}
+}

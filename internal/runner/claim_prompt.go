@@ -59,7 +59,7 @@ func (c *claim) prompt(resume string, lostHere bool) (string, error) {
 func (c *claim) history(cursor string) (items []wire.Item, more bool) {
 	left := historyBudget
 	for cursor != "" && left > 0 {
-		page, err := c.r.d.Engine.History(c.ref, cursor, min(left, seam.MaxHistoryPage))
+		page, err := c.r.eng.History(c.ref, cursor, min(left, seam.MaxHistoryPage))
 		if c.r.fenced(err) || err != nil {
 			return items, true
 		}

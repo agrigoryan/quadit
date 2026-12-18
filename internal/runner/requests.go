@@ -47,7 +47,7 @@ func refused(reason string, body any) reply {
 // serveRequest takes q, acts on it and answers it. A source_* request's
 // tries are held through the answer.
 func (r *Runner) serveRequest(ctx context.Context, q seam.Request) {
-	err := r.d.Engine.Take(r.d.Fence, q.ID)
+	err := r.eng.Take(r.d.Fence, q.ID)
 	if r.fenced(err) {
 		return
 	}
@@ -67,7 +67,7 @@ func (r *Runner) serveRequest(ctx context.Context, q seam.Request) {
 	if ctx.Err() != nil && a.State == seam.AnswerDone && q.Kind != seam.RequestChatFolder {
 		a = refused(seam.AnswerInterrupted, nil)
 	}
-	err = r.retry(ctx, "answer", func() error { return r.d.Engine.Answer(r.d.Fence, q.ID, a.Answer) })
+	err = r.retry(ctx, "answer", func() error { return r.eng.Answer(r.d.Fence, q.ID, a.Answer) })
 	if err != nil {
 		if !r.holdLost() {
 			r.log.Warn("a request's answer was not written", "request", q.ID, "kind", q.Kind, "err", err)

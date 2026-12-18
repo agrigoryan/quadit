@@ -276,3 +276,34 @@ func TestARefusedIntentEndsFailedWithItsReason(t *testing.T) {
 		t.Fatalf("another fence: %v", err)
 	}
 }
+
+// R5: the holder stopped (the hold lost by another of its acts) while a
+// removal's intent was written: the folder it announces is not removed,
+// and the removal is unresolved.
+func TestNoRemovalActsOnceStoppedWhileItsIntentWasWritten(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t)
+	r.git(r.main, "worktree", "remove", r.tree) // a plain folder: os.RemoveAll is its act
+	r.git(r.main, "branch", "-D", r.branch)
+	if err := os.MkdirAll(r.tree, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	e := &seamtest.Engine{FailStep: func(_ string, to seam.StepName) error {
+		if to == seam.StepRemovingBefore {
+			stop() // as the hold lost elsewhere ends every context of work
+		}
+		return nil
+	}}
+	out, err := r.removal(e).Run(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.State != seam.OpUnresolved || out.Reason != seam.ReasonInterrupted {
+		t.Fatalf("%+v", out)
+	}
+	if !there(filepath.Join(r.in.RemovedDir, "t1")) {
+		t.Fatal("the folder was removed after the holder stopped")
+	}
+}

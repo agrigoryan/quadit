@@ -125,7 +125,7 @@ func (r *Runner) settle(ctx context.Context, k *retained) bool {
 		r.mu.Unlock()
 		for _, rec := range left {
 			err := r.retry(ctx, "quarantine", func() error {
-				return r.d.Engine.Quarantine(r.d.Fence, seam.QuarantineRow{Record: rec, Why: "not_gone"})
+				return r.eng.Quarantine(r.d.Fence, seam.QuarantineRow{Record: rec, Why: "not_gone"})
 			})
 			if err != nil && !r.holdLost() {
 				r.log.Warn("a group not gone was not quarantined: its place stays held here", "record", rec.ID, "err", err)
@@ -143,12 +143,12 @@ func (r *Runner) settle(ctx context.Context, k *retained) bool {
 		if !closing {
 			continue
 		}
-		if err := r.retry(ctx, "unquarantined", func() error { return r.d.Engine.Unquarantined(r.d.Fence, rec.ID) }); err != nil {
+		if err := r.retry(ctx, "unquarantined", func() error { return r.eng.Unquarantined(r.d.Fence, rec.ID) }); err != nil {
 			return false
 		}
 	}
 	if k.claimID != "" {
-		if err := r.retry(ctx, "reaped", func() error { return r.d.Engine.Reaped(r.d.Fence, k.claimID) }); err != nil {
+		if err := r.retry(ctx, "reaped", func() error { return r.eng.Reaped(r.d.Fence, k.claimID) }); err != nil {
 			if !r.holdLost() {
 				r.log.Warn("a claim's reap was not written: it stays", "claim", k.claimID, "err", err)
 			}

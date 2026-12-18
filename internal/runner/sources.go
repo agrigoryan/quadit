@@ -139,7 +139,7 @@ func pathComponents(p string) []string {
 // number taken, its recorded place read, the result written by
 // compare-and-set. It says whether the hold stands.
 func (r *Runner) checkSource(ctx context.Context, source string) bool {
-	ref, err := r.d.Engine.SourceBegin(r.d.Fence, source)
+	ref, err := r.eng.SourceBegin(r.d.Fence, source)
 	if r.fenced(err) {
 		return false
 	}
@@ -149,7 +149,7 @@ func (r *Runner) checkSource(ctx context.Context, source string) bool {
 	}
 	f := r.inspectSource(ctx, ref.Path, ref.Mode, ref.Base)
 	f.Words = r.d.Masker.Text(f.Words)
-	return !r.fenced(r.d.Engine.SourceChecked(ref, f))
+	return !r.fenced(r.eng.SourceChecked(ref, f))
 }
 
 // sourceWithin is a source check's time in all.

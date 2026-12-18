@@ -187,7 +187,7 @@ func (c *claim) observe(ctx context.Context, s seam.GrantSource, t *treePlace) (
 	var disk seam.Disk
 	err := r.retry(ctx, "observed", func() error {
 		var err error
-		disk, err = r.d.Engine.Observed(r.d.Fence, t.id, t.version, facts, c.ref.ClaimID)
+		disk, err = r.eng.Observed(r.d.Fence, t.id, t.version, facts, c.ref.ClaimID)
 		return err
 	})
 	return disk, err
@@ -252,7 +252,7 @@ func (c *claim) makeTree(ctx context.Context, s seam.GrantSource, t *treePlace, 
 			if try > branchTries {
 				return failed(wire.ReasonStartFailed, "Git already had every branch name Quadit gave the task's worktree.", "branch names taken"), false, false
 			}
-			name, err := r.d.Engine.BranchTaken(c.ref, t.id, t.branch)
+			name, err := r.eng.BranchTaken(c.ref, t.id, t.branch)
 			if err != nil {
 				return c.refused("a new branch name", err), false, false
 			}
@@ -265,7 +265,7 @@ func (c *claim) makeTree(ctx context.Context, s seam.GrantSource, t *treePlace, 
 		}
 		if from == seam.DiskNone {
 			if err := r.retry(ctx, "making", func() error {
-				return r.d.Engine.WorktreeStep(c.ref, t.id, seam.DiskNone, seam.DiskMaking, seam.TreeFacts{Branch: t.branch, BaseOID: t.baseOID})
+				return r.eng.WorktreeStep(c.ref, t.id, seam.DiskNone, seam.DiskMaking, seam.TreeFacts{Branch: t.branch, BaseOID: t.baseOID})
 			}); err != nil {
 				return c.refused("the worktree's making", err), false, false
 			}
@@ -294,7 +294,7 @@ func (c *claim) makeTree(ctx context.Context, s seam.GrantSource, t *treePlace, 
 		return end, false, false
 	}
 	if err := r.retry(ctx, "made", func() error {
-		return r.d.Engine.WorktreeStep(c.ref, t.id, seam.DiskMaking, seam.DiskMade, seam.TreeFacts{Branch: t.branch, BaseOID: t.baseOID})
+		return r.eng.WorktreeStep(c.ref, t.id, seam.DiskMaking, seam.DiskMade, seam.TreeFacts{Branch: t.branch, BaseOID: t.baseOID})
 	}); err != nil {
 		return c.refused("the worktree's making", err), false, false
 	}
@@ -380,7 +380,7 @@ func (c *claim) setUp(prep context.Context, t *treePlace) (ending, bool) {
 	r := c.r
 	state := func(s string) (ending, bool) {
 		err := r.retry(prep, "setup", func() error {
-			return r.d.Engine.WorktreeStep(c.ref, t.id, seam.DiskMade, seam.DiskMade, seam.TreeFacts{Branch: t.branch, BaseOID: t.baseOID, Setup: s})
+			return r.eng.WorktreeStep(c.ref, t.id, seam.DiskMade, seam.DiskMade, seam.TreeFacts{Branch: t.branch, BaseOID: t.baseOID, Setup: s})
 		})
 		if err != nil {
 			return c.refused("the worktree's setup", err), false

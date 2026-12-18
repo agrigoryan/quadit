@@ -134,6 +134,9 @@ type Runner struct {
 	owned       map[string]bool            // the operations the dispatcher owns, from registration to Finish
 	cleanups    map[string]*cleanupBackoff // by tree
 	ops         sync.WaitGroup
+	eng         seam.Engine     // d.Engine behind the fence guard (fence.go)
+	alive       context.Context // ended by failStop: every context of work is under it
+	kill        context.CancelFunc
 	retainedSet map[string]*retained // what is kept until its groups are proven gone (retain.go)
 	chores      map[string]bool      // the holder's own acts under way (a source check, an inspection, a request), by what they act on
 	choresWG    sync.WaitGroup
@@ -164,6 +167,8 @@ func New(d Deps) (*Runner, error) {
 		wake: make(chan struct{}, 1), lost: make(chan struct{}), reserved: map[string]*claim{}, stopped: map[string]bool{},
 		programs: map[string]wire.ProgramFound{}, waits: map[string]*opWait{},
 		owned: map[string]bool{}, cleanups: map[string]*cleanupBackoff{}, chores: map[string]bool{}, retainedSet: map[string]*retained{}}
+	r.eng = guarded{e: d.Engine, r: r}
+	r.alive, r.kill = context.WithCancel(context.Background())
 	if r.d.Clock == nil {
 		r.d.Clock = SystemClock()
 
@@ -214,11 +219,21 @@ func (r *Runner) Run(ctx context.Context) error {
 	if r.groups, err = system.OpenGroups(r.path(dirGroups)); err != nil {
 		return err
 	}
+	r.groups.Admit = func() error { // no gate opens once the hold is lost
+		if r.holdLost() {
+			return seam.ErrFence
+		}
+		return nil
+	}
+	// What the pass and the probe do ends at once on the hold lost.
+	ctx, stopPass := context.WithCancel(ctx)
+	defer stopPass()
+	defer context.AfterFunc(r.alive, stopPass)() //nolint:contextcheck // r.alive is the hold, not a request: it ends the pass on loss
 	// Git, caffeinate and Git for Windows' sh, found once, through the
 	// groups, in probe/.
 	if r.tools, err = place.FindTools(ctx, r.d.Env, r.gitRun("probe", nil), r.path(dirProbe)); err != nil {
 		if ctx.Err() != nil {
-			return nil // stopped as it began
+			return r.ended() // stopped as it began
 		}
 		return err
 	}
@@ -232,14 +247,17 @@ func (r *Runner) Run(ctx context.Context) error {
 			break
 		}
 		if !sleepCtx(ctx, r.t.round) {
-			return nil
+			return r.ended()
 		}
 	}
 	r.probe(ctx)
+	if ctx.Err() != nil {
+		return r.ended()
+	}
 	r.mu.Lock()
 	r.admit = true
 	r.mu.Unlock()
-	work, stopWork := context.WithCancel(context.Background())
+	work, stopWork := context.WithCancel(r.alive) // ended by failStop itself, before anything else runs
 	defer stopWork()
 	tick := time.NewTicker(r.t.round)
 	defer tick.Stop()
@@ -249,7 +267,7 @@ func (r *Runner) Run(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 			r.close(stopWork)
-			return nil
+			return r.ended()
 		case <-r.lost:
 			r.close(stopWork)
 			return seam.ErrFence
@@ -294,8 +312,18 @@ func (r *Runner) Wake() {
 func (r *Runner) failStop() {
 	r.lose.Do(func() {
 		r.log.Error("the hold's fence was refused: every claim stops, nothing more is written")
+		r.kill() // every context of work ends here, before any other act
 		close(r.lost)
 	})
+}
+
+// ended is what Run answers once it stopped: seam.ErrFence when the
+// hold was lost.
+func (r *Runner) ended() error {
+	if r.holdLost() {
+		return seam.ErrFence
+	}
+	return nil
 }
 
 // holdLost says whether the fence was refused.
@@ -322,7 +350,7 @@ func (r *Runner) round(ctx, work context.Context, grantAfter *time.Time) {
 	if !readable {
 		r.log.Error("a group record cannot be read: nothing is reaped, dispatched or granted until it can")
 	}
-	w, err := r.d.Engine.Pending(r.d.Fence)
+	w, err := r.eng.Pending(r.d.Fence)
 	if r.fenced(err) {
 		return
 	}
@@ -453,7 +481,7 @@ func (r *Runner) grants(work context.Context, grantAfter *time.Time) {
 		claimID := id.New()
 		r.reserved[claimID] = nil
 		r.mu.Unlock()
-		g, wait, err := r.d.Engine.Grant(r.d.Fence, claimID)
+		g, wait, err := r.eng.Grant(r.d.Fence, claimID)
 		switch _, refused := seam.AsRefused(err); {
 		case r.fenced(err):
 			r.unreserve(claimID)
@@ -464,7 +492,7 @@ func (r *Runner) grants(work context.Context, grantAfter *time.Time) {
 			return
 		case err != nil:
 			r.log.Warn("a grant's result is not known: abandoned until that commits", "claim", claimID, "err", err)
-			r.goSafe("abandon", func() { r.abandon(work, claimID) })
+			r.goAbandon(work, claimID)
 			*grantAfter = r.d.Clock.Now().Add(r.t.round)
 			return
 		case g == nil:
@@ -475,7 +503,7 @@ func (r *Runner) grants(work context.Context, grantAfter *time.Time) {
 			// Not the claim reserved: nothing of it is started; it is
 			// abandoned as a grant of unknown result.
 			r.log.Error("a grant named another claim than the one asked for", "claim", claimID, "granted", g.Ref.ClaimID)
-			r.goSafe("abandon", func() { r.abandon(work, claimID) })
+			r.goAbandon(work, claimID)
 			return
 		}
 		r.start(work, g)
@@ -493,10 +521,22 @@ func (r *Runner) unreserve(claimID string) {
 // the hold is lost, or the runner stops (the id stays: the next pass's
 // reservations come from the engine's rows).
 func (r *Runner) abandon(work context.Context, claimID string) {
-	_ = r.retry(work, "abandon "+claimID, func() error { return r.d.Engine.Abandon(r.d.Fence, claimID) })
+	if work.Err() != nil || r.holdLost() {
+		return
+	}
+	_ = r.retry(work, "abandon "+claimID, func() error { return r.eng.Abandon(r.d.Fence, claimID) })
 	if !r.holdLost() && work.Err() == nil {
 		r.unreserve(claimID)
 	}
+}
+
+// goAbandon runs abandon among the chores, joined by close.
+func (r *Runner) goAbandon(work context.Context, claimID string) {
+	r.choresWG.Add(1)
+	r.goSafe("abandon", func() {
+		defer r.choresWG.Done()
+		r.abandon(work, claimID)
+	})
 }
 
 // retry calls write until it commits, is refused, the hold is lost, or
@@ -559,11 +599,11 @@ func (r *Runner) probe(ctx context.Context) {
 		r.programs[p.Program] = p
 	}
 	r.mu.Unlock()
-	ref, err := r.d.Engine.ProbeBegin(r.d.Fence)
+	ref, err := r.eng.ProbeBegin(r.d.Fence)
 	if r.fenced(err) || err != nil {
 		return
 	}
-	r.fenced(r.d.Engine.Programs(ref, found))
+	r.fenced(r.eng.Programs(ref, found))
 }
 
 // gitRun is the runner's git, through its groups with owner and the

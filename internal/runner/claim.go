@@ -228,7 +228,7 @@ func (c *claim) live(ctx context.Context) ending {
 	c.writer = newItemsWriter(c)
 	c.goSafe("the transcript's writer", func() { c.writer.loop() })
 	prep := c.until(ctx)
-	if err := r.retry(prep, "preparing", func() error { return r.d.Engine.Preparing(c.ref) }); err != nil {
+	if err := r.retry(prep, "preparing", func() error { return r.eng.Preparing(c.ref) }); err != nil {
 		return c.refused("its preparation", err)
 	}
 	// The agent is held to the server's own rule before anything starts:
@@ -602,7 +602,7 @@ func (c *claim) finish(end ending) {
 		end = ending{none: true, line: "superseded: the engine ended the run"}
 	}
 	if end.busy != "" && !r.holdLost() {
-		err := r.retry(c.writes, "unprepared", func() error { return r.d.Engine.Unprepared(c.ref, end.busy) })
+		err := r.retry(c.writes, "unprepared", func() error { return r.eng.Unprepared(c.ref, end.busy) })
 		if err != nil {
 			c.log.Line("end", "its busy place was not written: "+c.masked(err.Error()))
 		}
@@ -622,7 +622,7 @@ func (c *claim) finish(end ending) {
 		c.mu.Unlock()
 		e.Mark = c.sessionMark(session)
 		c.log.flush(logFlush)
-		err := r.retry(c.writes, "end", func() error { return r.d.Engine.End(c.ref, e) })
+		err := r.retry(c.writes, "end", func() error { return r.eng.End(c.ref, e) })
 		if err != nil {
 			c.log.Line("end", "its end was not written: "+c.masked(err.Error()))
 		}

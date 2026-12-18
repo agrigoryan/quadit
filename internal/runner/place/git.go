@@ -173,6 +173,9 @@ func (g GitCall) RunCode(ctx context.Context, args ...string) ([]byte, int, erro
 	if g.Hooks != "" {
 		pre = append(pre, "-c", "core.hooksPath="+g.Hooks)
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, -1, err // ended before it began: it never runs
+	}
 	if g.Exe == "" {
 		return nil, -1, errNoGit
 	}
@@ -243,7 +246,11 @@ func (g GitCall) runGrouped(ctx context.Context, cmd *exec.Cmd) error {
 	if g.Ladders != nil {
 		ladders = *g.Ladders
 	}
-	if err := child.Run(); err != nil {
+	run := ctx.Err() // cut before its gate opens: it never runs
+	if run == nil {
+		run = child.Run()
+	}
+	if err := run; err != nil {
 		group.Release()
 		group.Signal(system.SigKill)
 		_ = cmd.Wait()

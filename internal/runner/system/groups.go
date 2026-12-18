@@ -86,6 +86,9 @@ type GroupSpec struct {
 // `<id>.json` per group that may be alive, and its `<id>.hold`.
 type Groups struct {
 	dir string
+	// Admit, when set, is asked as each child's gate is about to open: an
+	// error keeps it shut (Run answers it), as the hold lost does.
+	Admit func() error
 }
 
 // OpenGroups is the group records in dir, made when it is not there.
@@ -117,10 +120,19 @@ type Child struct {
 	Cmd    *exec.Cmd
 	Group  *ProcessGroup
 	Record GroupRecord
+	admit  func() error
 }
 
-// Run lets the child go: the launcher becomes the program.
-func (c *Child) Run() error { return c.Group.Run() }
+// Run lets the child go: the launcher becomes the program. Its groups'
+// Admit is asked first: refused, the gate stays shut.
+func (c *Child) Run() error {
+	if c.admit != nil {
+		if err := c.admit(); err != nil {
+			return err
+		}
+	}
+	return c.Group.Run()
+}
 
 // Start starts cmd held (StartHeld) in a group of its own, with a hold
 // file of its own that only this server ever opens, locked and inherited
@@ -162,7 +174,7 @@ func (gs *Groups) Start(cmd *exec.Cmd, spec GroupSpec) (*Child, error) {
 		_ = os.Remove(gs.HoldPath(id))
 		return nil, fmt.Errorf("the group could not be written down: %w", err)
 	}
-	return &Child{Cmd: cmd, Group: group, Record: rec}, nil
+	return &Child{Cmd: cmd, Group: group, Record: rec, admit: gs.Admit}, nil
 }
 
 // GroupEntry is one record found: read, or not readable (Err).

@@ -44,7 +44,7 @@ func (r *Runner) recoverPass(ctx context.Context) (bool, error) {
 	if r.holdLost() {
 		return false, seam.ErrFence
 	}
-	if err := r.retry(ctx, "settle", func() error { return r.d.Engine.Settle(r.d.Fence) }); err != nil {
+	if err := r.retry(ctx, "settle", func() error { return r.eng.Settle(r.d.Fence) }); err != nil {
 		if r.holdLost() {
 			return false, seam.ErrFence
 		}
@@ -57,7 +57,7 @@ func (r *Runner) recoverPass(ctx context.Context) (bool, error) {
 		r.log.Error("a group record cannot be read: nothing is reaped or admitted until it can; the pass runs again")
 		return false, nil
 	}
-	w, err := r.d.Engine.Pending(r.d.Fence)
+	w, err := r.eng.Pending(r.d.Fence)
 	if r.fenced(err) {
 		return false, seam.ErrFence
 	}
@@ -103,7 +103,7 @@ func (r *Runner) stopRecords() bool {
 			r.log.Error("a group record cannot be read: it is left as it is, and nothing is admitted", "record", e.ID, "err", e.Err)
 			readable = false
 			// A person sees it: its quarantine names the record alone.
-			r.fenced(r.d.Engine.Quarantine(r.d.Fence, seam.QuarantineRow{Record: system.GroupRecord{ID: e.ID}, Why: "unreadable"}))
+			r.fenced(r.eng.Quarantine(r.d.Fence, seam.QuarantineRow{Record: system.GroupRecord{ID: e.ID}, Why: "unreadable"}))
 			continue
 		}
 		r.stopLeft(e.Record)
@@ -208,7 +208,7 @@ func (r *Runner) recoverOps(ctx context.Context) ([]seam.TreeToSee, bool) {
 	var trees []seam.TreeToSee
 	cursor := ""
 	for {
-		page, err := r.d.Engine.Recovery(r.d.Fence, cursor)
+		page, err := r.eng.Recovery(r.d.Fence, cursor)
 		if r.fenced(err) {
 			return nil, false
 		}
@@ -224,7 +224,7 @@ func (r *Runner) recoverOps(ctx context.Context) ([]seam.TreeToSee, bool) {
 				out.Recovered = c.Recovered
 			}
 			out.Words = r.d.Masker.Text(out.Words)
-			err := r.retry(ctx, "finish", func() error { return r.d.Engine.Finish(r.d.Fence, op.ID, out) })
+			err := r.retry(ctx, "finish", func() error { return r.eng.Finish(r.d.Fence, op.ID, out) })
 			if r.holdLost() {
 				return nil, false
 			}
@@ -259,7 +259,7 @@ func (r *Runner) observeTree(ctx context.Context, t seam.TreeToSee, owner string
 	var disk seam.Disk
 	err := r.retry(ctx, "observed", func() error {
 		var err error
-		disk, err = r.d.Engine.Observed(r.d.Fence, t.Tree, t.Version, facts, owner)
+		disk, err = r.eng.Observed(r.d.Fence, t.Tree, t.Version, facts, owner)
 		return err
 	})
 	return disk, facts, err

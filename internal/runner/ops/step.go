@@ -56,6 +56,11 @@ func (s *stepper) step(to seam.StepName, facts seam.StepFacts) error {
 		return s.interrupted()
 	}
 	err := s.write(to, facts)
+	if err == nil && to.IsIntent() && s.stop != nil && s.stop.Err() != nil {
+		// Stopped (the hold lost, or the holder ending) while its intent
+		// was written: the act it announces is not done.
+		return s.interrupted()
+	}
 	if err == nil || errors.Is(err, seam.ErrFence) {
 		return stopFence(err)
 	}

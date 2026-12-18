@@ -169,8 +169,8 @@ func TestNoRecordGoesWithoutItsWritesCommitted(t *testing.T) {
 		w.serve()
 		w.waitFor(t, "the reap tried", func() bool { return called(w.eng, "Reaped", "c-2") })
 		time.Sleep(50 * time.Millisecond)
-		if len(w.groupRecords()) != 1 {
-			t.Fatal("a record was removed though its claim's reap was refused")
+		if !slices.ContainsFunc(w.groupRecords(), func(e system.GroupEntry) bool { return e.ID == rec.ID }) {
+			t.Fatalf("a record was removed though its claim's reap was refused: %+v %v", w.groupRecords(), w.eng.Calls())
 		}
 	})
 }

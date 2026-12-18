@@ -244,7 +244,7 @@ func (r *Runner) runOp(work context.Context, q seam.QueuedOp) {
 	if q.Kind == seam.OpCleanup {
 		start.Version = q.Version
 	}
-	err := r.retry(writes, "start", func() error { return r.d.Engine.Start(r.d.Fence, start) })
+	err := r.retry(writes, "start", func() error { return r.eng.Start(r.d.Fence, start) })
 	if refusal, refused := seam.AsRefused(err); refused {
 		// The guards refused it: the engine ends it with the refusal.
 		r.answer(q.ID, seam.Outcome{State: seam.OpFailed, Reason: refusal.Reason, Words: refusal.Words}, nil)
@@ -270,7 +270,7 @@ func (r *Runner) runOp(work context.Context, q seam.QueuedOp) {
 	if r.holdLost() {
 		return
 	}
-	err = r.retry(writes, "finish", func() error { return r.d.Engine.Finish(r.d.Fence, q.ID, out) })
+	err = r.retry(writes, "finish", func() error { return r.eng.Finish(r.d.Fence, q.ID, out) })
 	if r.holdLost() {
 		return
 	}
@@ -302,7 +302,7 @@ func (o *opRun) act(ctx context.Context) (seam.Outcome, error) {
 			tree = dir
 		}
 		m := &ops.Merge{
-			Engine: r.d.Engine, Fence: r.d.Fence, Op: q.ID,
+			Engine: r.eng, Fence: r.d.Fence, Op: q.ID,
 			Git: git, Env: r.env, HooksEnv: place.ScriptEnv(r.env, r.d.PassEnv, r.d.Quadit), Mask: r.d.Masker.Text,
 			Dir: q.Source.Path, FolderID: q.Source.FolderID, CommonID: q.Source.CommonID, Base: q.Source.Base,
 			Key: q.Merge.Key, Branch: q.Branch, Head: q.Merge.Head, BaseCommit: q.BaseOID, Tree: tree,
@@ -311,7 +311,7 @@ func (o *opRun) act(ctx context.Context) (seam.Outcome, error) {
 		}
 		return m.Run(ctx)
 	case seam.OpRemoval, seam.OpCleanup:
-		rm := &ops.Removal{Engine: r.d.Engine, Fence: r.d.Fence, Op: q.ID, In: o.inspectInput(git), Made: q.Made, Confirms: q.Confirms}
+		rm := &ops.Removal{Engine: r.eng, Fence: r.d.Fence, Op: q.ID, In: o.inspectInput(git), Made: q.Made, Confirms: q.Confirms}
 		return rm.Run(ctx)
 	}
 	return seam.Outcome{State: seam.OpFailed, Reason: ops.ReasonUnreadable, Words: "no operation of kind " + string(q.Kind)}, nil

@@ -109,7 +109,7 @@ func (c *claim) attempt(ctx context.Context, spec agent.RunSpec, prompt string, 
 		return agent.Outcome{Kind: agent.OutcomeFailed}, end, nil
 	}
 	if !c.launched {
-		if err := r.retry(c.until(ctx), "launched", func() error { return r.d.Engine.Launched(c.ref) }); err != nil {
+		if err := r.retry(c.until(ctx), "launched", func() error { return r.eng.Launched(c.ref) }); err != nil {
 			abandon()
 			if end := c.endNow(); end != endedItself {
 				return agent.Outcome{Kind: agent.OutcomeFailed}, end, nil
