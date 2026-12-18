@@ -103,9 +103,10 @@ function Folders({ roots }: { roots: string[] }) {
 /** The section on the workspace's Agents page; nothing when the server sends no row. */
 export function WorkspaceAgentsSection() {
   const row = useWorkspaceAgents();
-  // A workspace admin who is a person changes it; an agent never does.
-  const person = useMe().kind !== "agent";
-  const admin = useCan().administer && person;
+  const me = useMe();
+  // A workspace admin who is a person without project limits changes it;
+  // an agent or a project-limited admin never does.
+  const admin = useCan().administer && me.kind !== "agent" && (me.scope?.projects?.length ?? 0) === 0;
   const [refused, setRefused] = useState("");
   if (!row) return null;
   if (!row.allowed) {

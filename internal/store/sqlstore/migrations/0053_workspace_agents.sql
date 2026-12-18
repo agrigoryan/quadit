@@ -15,10 +15,11 @@ CREATE TABLE workspace_agents (
 
 -- What a workspace made from now on is: allowed, or not until the install
 -- admin allows it (a host of several tenants). Every workspace there is
--- ran the install's agents: it is allowed. The INSERT follows a statement
--- at once, with no comment ahead of it, so that it is run again on the
--- rows of an archive made before this version (UpgradeLoaded).
+-- ran the install's agents: it is allowed. The UPDATE and INSERT follow a
+-- statement at once, with no comment ahead of them, so that they are run
+-- again on the rows of an archive made before this version (UpgradeLoaded).
 ALTER TABLE agent_settings ADD COLUMN new_workspaces_allowed {{BOOL}} NOT NULL DEFAULT TRUE CHECK (new_workspaces_allowed IN (FALSE, TRUE));
+UPDATE agent_settings SET new_workspaces_allowed = TRUE;
 INSERT INTO workspace_agents (workspace_id, allowed, enabled) SELECT id, TRUE, TRUE FROM workspaces WHERE TRUE ON CONFLICT DO NOTHING;
 
 -- Whose a merge commit Quadit makes in a worktree source is (C19an): the

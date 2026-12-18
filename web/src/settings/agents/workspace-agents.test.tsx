@@ -128,6 +128,14 @@ describe("the workspace's agents", () => {
     expect(screen.queryByLabelText("Runs at once")).toBeNull();
     expect(screen.queryByText("Folders projects may use")).toBeNull();
   });
+
+  it("shows a project-limited admin the read-only view, matching the server rule", () => {
+    show({ ...admin, scope: { projects: ["p1"] } }, [row({ limit: 3 })]);
+    expect(screen.getByRole("switch", { name: /^Run agents in this workspace/ })).toBeDisabled();
+    expect(screen.getByText("Runs at once here: 3.")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Runs at once")).toBeNull();
+    expect(screen.queryByText("Folders projects may use")).toBeNull();
+  });
 });
 
 describe("parallelWrong", () => {

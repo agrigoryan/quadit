@@ -30,11 +30,16 @@ const (
 )
 
 // grantScan is where the scan is: the last workspace looked at, and in
-// each workspace the last candidate looked at. Memory only: a restart
-// starts over.
+// each workspace the last candidate looked at. When a call exhausts
+// grantCallMost, resume marks where to continue across running-count groups
+// on the next call so blocked lower-running workspaces cannot starve
+// higher-running ones. Memory only: a restart starts over.
 type grantScan struct {
-	cursor string
-	at     map[string]keyset
+	cursor        string
+	at            map[string]keyset
+	resume        bool
+	resumeRunning int
+	resumeWS      string
 }
 
 // keyset is a requested run's place in its workspace's queue.
@@ -67,21 +72,28 @@ func (r *Runner) Grant(fence seam.Fence, claimID string) (*seam.Grant, seam.Wait
 		return nil, seam.Wait{}, err
 	}
 	looked := 0
-	for _, wsID := range fairOrder(queues, r.scan.cursor) {
-		g, w, n, err := r.grantIn(wsID, claimID)
+	for _, q := range fairOrder(queues, r.scan) {
+		g, w, n, err := r.grantIn(q.WorkspaceID, claimID)
 		if err == nil && w == nil {
-			r.scan.cursor = wsID
+			r.scan.cursor = q.WorkspaceID
 		}
 		if err != nil || g != nil || w != nil {
+			if g != nil {
+				r.scan.resume = false
+			}
 			if w == nil {
 				w = &seam.Wait{}
 			}
 			return g, *w, seamErr(err)
 		}
 		if looked += n; looked >= grantCallMost {
+			r.scan.resume = true
+			r.scan.resumeRunning = q.Running
+			r.scan.resumeWS = q.WorkspaceID
 			return nil, seam.Wait{}, nil
 		}
 	}
+	r.scan.resume = false
 	return nil, seam.Wait{}, nil
 }
 
@@ -89,29 +101,46 @@ func (r *Runner) Grant(fence seam.Fence, claimID string) (*seam.Grant, seam.Wait
 // first (queues is already sorted by Running ASC, WorkspaceID ASC); within
 // each Running tie group, workspaces after cursor come first so contended
 // slots alternate rather than letting one workspace's queue starve another.
-func fairOrder(queues []store.WorkspaceQueue, cursor string) []string {
-	out := make([]string, 0, len(queues))
+// When scan.resume is set (the previous call exhausted grantCallMost),
+// scanning continues after (resumeRunning, resumeWS) across groups before
+// wrapping back to lower-running groups.
+func fairOrder(queues []store.WorkspaceQueue, scan grantScan) []store.WorkspaceQueue {
+	out := make([]store.WorkspaceQueue, 0, len(queues))
+	var tail []store.WorkspaceQueue
 	for i := 0; i < len(queues); {
 		j := i + 1
 		for j < len(queues) && queues[j].Running == queues[i].Running {
 			j++
 		}
 		group := queues[i:j]
+		if scan.resume {
+			switch {
+			case group[0].Running < scan.resumeRunning:
+				tail = append(tail, group...)
+			case group[0].Running == scan.resumeRunning:
+				split := 0
+				for split < len(group) && group[split].WorkspaceID <= scan.resumeWS {
+					split++
+				}
+				out = append(out, group[split:]...)
+				tail = append(tail, group[:split]...)
+			default:
+				out = append(out, group...)
+			}
+			i = j
+			continue
+		}
 		split := 0
-		if cursor != "" {
-			for split < len(group) && group[split].WorkspaceID <= cursor {
+		if scan.cursor != "" {
+			for split < len(group) && group[split].WorkspaceID <= scan.cursor {
 				split++
 			}
 		}
-		for _, q := range group[split:] {
-			out = append(out, q.WorkspaceID)
-		}
-		for _, q := range group[:split] {
-			out = append(out, q.WorkspaceID)
-		}
+		out = append(out, group[split:]...)
+		out = append(out, group[:split]...)
 		i = j
 	}
-	return out
+	return append(out, tail...)
 }
 
 // workspaceAdmission is what keeps one workspace's runs and operations from

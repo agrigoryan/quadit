@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
@@ -399,4 +400,66 @@ func contains(s, sub string) bool {
 		}
 	}
 	return false
+}
+
+// TestGrantResumesAcrossRunningGroupsAfterBudgetExhausted: when 10+
+// workspaces with zero running claims each hold 20 blocked requests
+// (exhausting grantCallMost = 200), the next Grant call resumes into the
+// higher-running group instead of restarting at zero-running forever.
+func TestGrantResumesAcrossRunningGroupsAfterBudgetExhausted(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		sw := held(t, st, "SVA")
+		sw.worktrees(host{}, "SVA")
+		sw.install("project_sources", map[string]any{"checked_binding": sw.h.Binding()}, store.Eq("project_id", sw.projectID("SVA")))
+		sw.install("agent_settings", map[string]any{"parallel": 2}, store.Eq("id", 1))
+		sw.do(sw.owner.ID, "task.create", M{"project": "SVA", "title": "First", "assignee": "@alpha"})
+		sw.do(sw.owner.ID, "task.create", M{"project": "SVA", "title": "Second", "assignee": "@alpha"})
+
+		// Take 1 running claim in sw.ws so it has Running = 1 and 1 runnable request left.
+		g1, _, err := sw.r.Grant(sw.fence(), id.New())
+		if err != nil || g1 == nil || g1.Workspace != sw.ws.ID {
+			t.Fatalf("first grant: %+v %v", g1, err)
+		}
+
+		// Create 10 workspaces with Running = 0, each with 20 blocked requests (source missing).
+		for i := range 10 {
+			slug := fmt.Sprintf("blk%02d", i)
+			wsID, ownerID, projectID, _ := sw.addWorkspace(slug, "BLK")
+			doIn := func(typ string, args M) {
+				t.Helper()
+				if _, err := sw.e.Apply(sw.ctx(), wsID, engine.Actor{UserID: ownerID}, engine.Change{
+					ID: id.New(), Type: typ, Args: jsonArgs(args),
+				}); err != nil {
+					t.Fatalf("%s: %v", typ, err)
+				}
+			}
+			for j := range 20 {
+				doIn("task.create", M{"project": "BLK", "title": fmt.Sprintf("T%d", j), "assignee": "@bot-" + slug})
+			}
+			if err := sw.st.Write(sw.ctx(), wsID, func(tx store.Tx) error {
+				_, err := tx.Update(sw.ctx(), "project_sources", map[string]any{"state": core.SourceMissing}, store.Eq("project_id", projectID))
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		// First Grant scans the 10 blocked zero-running workspaces (200 candidates = grantCallMost)
+		// and returns nil; the next Grant must resume past them and grant sw.ws's second runnable run.
+		var got *seam.Grant
+		for range 3 {
+			g, _, err := sw.r.Grant(sw.fence(), id.New())
+			if err != nil {
+				t.Fatalf("grant: %v", err)
+			}
+			if g != nil {
+				got = g
+				break
+			}
+		}
+		if got == nil || got.Workspace != sw.ws.ID {
+			t.Fatalf("expected second grant in %s after scan resume, got %+v", sw.ws.ID, got)
+		}
+	})
 }

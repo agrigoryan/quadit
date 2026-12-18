@@ -55,12 +55,23 @@ function open(list: WorkspaceGrant[]) {
 describe("workspaces", () => {
   it("lists each workspace with its runs under way and whether its admins turned agents off", async () => {
     open([grant({ runs: 2, enabled: false }), grant({ workspace: { id: "w2", slug: "b", name: "Beta" }, runs: 1 })]);
-    const acme = await screen.findByRole("listitem", { name: "Acme" });
+    const acme = await screen.findByRole("listitem", { name: "Acme (/acme)" });
+    expect(within(acme).getByText("/acme")).toBeInTheDocument();
     expect(within(acme).getByText("2 runs under way")).toBeInTheDocument();
     expect(within(acme).getByText("Turned off by its admins")).toBeInTheDocument();
-    const beta = screen.getByRole("listitem", { name: "Beta" });
+    const beta = screen.getByRole("listitem", { name: "Beta (/b)" });
+    expect(within(beta).getByText("/b")).toBeInTheDocument();
     expect(within(beta).getByText("1 run under way")).toBeInTheDocument();
     expect(within(beta).queryByText("Turned off by its admins")).toBeNull();
+  });
+
+  it("distinguishes workspaces that share a display name by their slug", async () => {
+    open([
+      grant({ workspace: { id: "w1", slug: "eng-us", name: "Engineering" } }),
+      grant({ workspace: { id: "w2", slug: "eng-eu", name: "Engineering" } }),
+    ]);
+    expect(await screen.findByRole("listitem", { name: "Engineering (/eng-us)" })).toBeInTheDocument();
+    expect(screen.getByRole("listitem", { name: "Engineering (/eng-eu)" })).toBeInTheDocument();
   });
 
   it("says when there are none", async () => {

@@ -197,17 +197,55 @@ func TestWorkspaceAgentsAccessByCaller(t *testing.T) {
 		checkEvents(wsAdmin, true)
 		checkEvents(member, false)
 
-		// 5. Source route roots check over HTTP: wsAdmin gets 403 outside_roots outside root, 202 inside root.
+		// POST /changes?events=1 for workspace.agents.set must also project
+		// roots for the workspace admin so applyOwnEvents does not wipe them.
+		var chResp struct {
+			Results []struct {
+				Events []struct {
+					Type string          `json:"type"`
+					Data json.RawMessage `json:"data"`
+				} `json:"events"`
+			} `json:"results"`
+		}
+		s.call(t, wsAdmin, "", "POST", w+"/changes?events=1", M{
+			"id": id.New(), "type": "workspace.agents.set", "args": M{"enabled": true, "parallel": 2},
+		}, 200, &chResp)
+		if len(chResp.Results) != 1 || len(chResp.Results[0].Events) == 0 {
+			t.Fatalf("expected events from POST /changes?events=1: %+v", chResp)
+		}
+		var chData struct {
+			Row map[string]any `json:"row"`
+		}
+		if err := json.Unmarshal(chResp.Results[0].Events[0].Data, &chData); err != nil {
+			t.Fatal(err)
+		}
+		if chRoots, ok := chData.Row["roots"].([]any); !ok || len(chRoots) != 1 || chRoots[0] != root {
+			t.Fatalf("POST /changes?events=1 must preserve workspace admin roots: %+v", chData.Row)
+		}
+
+		// 5. Source route roots check over HTTP: wsAdmin gets 403 outside_roots outside root (with root path),
+		// project-scoped admin token gets 403 outside_roots WITHOUT disclosing root paths, and wsAdmin gets 202 inside root.
 		var errBody struct {
 			Error struct {
-				Code string `json:"code"`
+				Code    string `json:"code"`
+				Message string `json:"message"`
 			} `json:"error"`
 		}
 		s.call(t, wsAdmin, "", "PUT", w+"/projects/SVA/source", M{
 			"expect": nil, "path": testdb.OSPath("/srv/elsewhere/sva"), "mode": "worktree",
 		}, 403, &errBody)
-		if errBody.Error.Code != engine.CodeOutsideRoots {
-			t.Fatalf("want code %s, got %s", engine.CodeOutsideRoots, errBody.Error.Code)
+		if errBody.Error.Code != engine.CodeOutsideRoots || !strings.Contains(errBody.Error.Message, root) {
+			t.Fatalf("want code %s mentioning root %s, got %+v", engine.CodeOutsideRoots, root, errBody.Error)
+		}
+		errBody.Error = struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		}{}
+		s.call(t, nil, scopedTok.Token, "PUT", w+"/projects/SVA/source", M{
+			"expect": nil, "path": testdb.OSPath("/srv/elsewhere/sva"), "mode": "worktree",
+		}, 403, &errBody)
+		if errBody.Error.Code != engine.CodeOutsideRoots || strings.Contains(errBody.Error.Message, root) {
+			t.Fatalf("project-scoped admin must get %s without root paths, got %+v", engine.CodeOutsideRoots, errBody.Error)
 		}
 		s.call(t, wsAdmin, "", "PUT", w+"/projects/SVA/source", M{
 			"expect": nil, "path": filepath.Join(root, "sva"), "mode": "worktree",

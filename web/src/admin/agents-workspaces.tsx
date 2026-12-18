@@ -63,9 +63,11 @@ function GrantRow({ grant }: { grant: WorkspaceGrant }) {
   }
 
   return (
-    <li aria-label={name} className="flex flex-col gap-2.5 px-3 py-3">
+    <li aria-label={`${name} (/${grant.workspace.slug})`} className="flex flex-col gap-2.5 px-3 py-3">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">{name}</span>
+        <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">
+          {name} <span className="font-mono text-xs font-normal text-ink-3">/{grant.workspace.slug}</span>
+        </span>
         <span className="text-xs text-ink-3">{t("admin.agents.ws.runs", { n: grant.runs })}</span>
         {grant.allowed && !grant.enabled && <Badge tone="neutral">{t("admin.agents.ws.offByItsAdmins")}</Badge>}
       </div>

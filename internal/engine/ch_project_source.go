@@ -196,9 +196,14 @@ type SourceRequestArgs struct {
 
 // outsideRootsError is the refusal when a workspace admin who is not an
 // install admin asks for a source folder outside the workspace's roots.
-func outsideRootsError(roots []string) error {
+// showRoots matches workspace_agents root visibility: project-limited
+// admins are refused without disclosing the configured root paths.
+func outsideRootsError(roots []string, showRoots bool) error {
 	if len(roots) == 0 {
 		return &Error{Code: CodeOutsideRoots, Message: "only an install admin can set this project's folder: this workspace has no allowed folders"}
+	}
+	if !showRoots {
+		return &Error{Code: CodeOutsideRoots, Message: "the folder is outside the folders this workspace may use"}
 	}
 	return &Error{Code: CodeOutsideRoots, Message: "the folder is outside the folders this workspace may use: " + strings.Join(roots, ", ")}
 }
@@ -214,11 +219,12 @@ func (c *cx) checkSourceRoot(path, canonical string) error {
 	if _, err := store.Find(c.ctx, c.tx, &wa); err != nil {
 		return err
 	}
+	showRoots := c.scope.Projects == nil && (c.actor.Scope == nil || c.actor.Scope.Projects == nil)
 	if !core.PathInRoots(path, wa.Roots) {
-		return outsideRootsError(wa.Roots)
+		return outsideRootsError(wa.Roots, showRoots)
 	}
 	if canonical != "" && !core.CanonicalInRoots(canonical, wa.Roots) {
-		return outsideRootsError(wa.Roots)
+		return outsideRootsError(wa.Roots, showRoots)
 	}
 	return nil
 }

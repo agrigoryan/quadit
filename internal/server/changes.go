@@ -82,8 +82,9 @@ func (s *Server) handleApplyChanges(x *c) error {
 			continue
 		}
 		// The sender gets back what its change did, less what was written
-		// for someone else alone (a notice in another member's inbox).
-		r.Events = keep(r.Events, func(ev core.Event) bool { return ev.AudienceID == "" || ev.AudienceID == x.member.UserID })
+		// for someone else alone (a notice in another member's inbox),
+		// projected as the viewer sees it (for example workspace_agents.roots).
+		r.Events = x.asSeen(x.ctx(), keep(r.Events, func(ev core.Event) bool { return ev.AudienceID == "" || ev.AudienceID == x.member.UserID }))
 	}
 	if !dry && len(res) > 0 {
 		last := res[len(res)-1]
