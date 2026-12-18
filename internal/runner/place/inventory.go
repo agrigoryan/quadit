@@ -872,72 +872,100 @@ func sortedNUL(out []byte) []string {
 // byte and its fields, each a u32 big-endian length and its bytes. Paths
 // are relative to the tree's root: a tree moved keeps its digest.
 func digest(inv *Inventory) string {
-	h := sha256.New()
-	w := bufio.NewWriter(h)
-	_ = w.WriteByte(InventoryVersion)
-	field := func(s string) {
-		var n [4]byte
-		binary.BigEndian.PutUint32(n[:], uint32(len(s))) //nolint:gosec // a path or an id: far below 4 GiB
-		_, _ = w.Write(n[:])
-		_, _ = w.WriteString(s)
-	}
-	num := func(n int64) { field(strconv.FormatInt(n, 10)) }
-	flag := func(b bool) { field(strconv.FormatBool(b)) }
-	section := func(no byte, count int) {
-		_ = w.WriteByte(no)
-		num(int64(count))
-	}
-	fact := func(f PathFact) {
-		field(f.Path)
-		field(f.Kind)
-		flag(f.Exec)
-		num(f.Size)
-		field(f.SHA256)
-		num(f.MtimeNS)
-		field(f.BlockedAt)
-	}
-	section(1, len(inv.Refs))
+	f := newFramer(0)
+	f.section(1, len(inv.Refs))
 	for _, r := range inv.Refs {
-		_ = w.WriteByte('r')
-		field(r.Name)
-		field(r.Type)
-		field(r.OID)
+		f.ref(r)
 	}
-	section(2, len(inv.AtRisk))
+	f.section(2, len(inv.AtRisk))
 	for _, c := range inv.AtRisk {
-		_ = w.WriteByte('c')
-		field(c)
+		f.record('c', c)
 	}
-	section(3, len(inv.Index))
+	f.section(3, len(inv.Index))
 	for _, e := range inv.Index {
-		_ = w.WriteByte('i')
-		field(e.Path)
-		num(int64(e.Stage))
-		field(e.Mode)
-		field(e.OID)
-		flag(e.SkipWorktree)
+		f.record('i', e.Path)
+		f.num(int64(e.Stage))
+		f.field(e.Mode)
+		f.field(e.OID)
+		f.flag(e.SkipWorktree)
 	}
-	section(4, len(inv.Conflicts))
+	f.section(4, len(inv.Conflicts))
 	for _, p := range inv.Conflicts {
-		_ = w.WriteByte('x')
-		field(p)
+		f.record('x', p)
 	}
-	section(5, len(inv.Working))
+	f.section(5, len(inv.Working))
 	for _, c := range inv.Working {
-		_ = w.WriteByte('w')
-		field(c.flags())
-		fact(c.Fact)
+		f.record('w', c.flags())
+		f.fact(c.Fact)
 	}
-	section(6, len(inv.Untracked))
-	for _, f := range inv.Untracked {
-		_ = w.WriteByte('u')
-		fact(f)
+	f.section(6, len(inv.Untracked))
+	for _, u := range inv.Untracked {
+		f.record('u')
+		f.fact(u)
 	}
-	section(7, len(inv.Ignored))
-	for _, f := range inv.Ignored {
-		_ = w.WriteByte('g')
-		fact(f)
+	f.section(7, len(inv.Ignored))
+	for _, g := range inv.Ignored {
+		f.record('g')
+		f.fact(g)
 	}
-	_ = w.Flush()
-	return hex.EncodeToString(h.Sum(nil))
+	return f.sum()
+}
+
+// framer writes a digest's framed records.
+type framer struct {
+	h hash.Hash
+	w *bufio.Writer
+}
+
+// newFramer starts a digest: the version byte, and the mode's byte
+// unless it is 0 (a registered tree's), so no two modes' digests are
+// ever equal.
+func newFramer(mode byte) *framer {
+	h := sha256.New()
+	f := &framer{h: h, w: bufio.NewWriter(h)}
+	_ = f.w.WriteByte(InventoryVersion)
+	if mode != 0 {
+		_ = f.w.WriteByte(mode)
+	}
+	return f
+}
+
+func (f *framer) field(s string) {
+	var n [4]byte
+	binary.BigEndian.PutUint32(n[:], uint32(len(s))) //nolint:gosec // a path or an id: far below 4 GiB
+	_, _ = f.w.Write(n[:])
+	_, _ = f.w.WriteString(s)
+}
+
+func (f *framer) num(n int64) { f.field(strconv.FormatInt(n, 10)) }
+
+func (f *framer) flag(b bool) { f.field(strconv.FormatBool(b)) }
+
+func (f *framer) section(no byte, count int) {
+	_ = f.w.WriteByte(no)
+	f.num(int64(count))
+}
+
+func (f *framer) record(kind byte, fields ...string) {
+	_ = f.w.WriteByte(kind)
+	for _, s := range fields {
+		f.field(s)
+	}
+}
+
+func (f *framer) ref(r BoundRef) { f.record('r', r.Name, r.Type, r.OID) }
+
+func (f *framer) fact(p PathFact) {
+	f.field(p.Path)
+	f.field(p.Kind)
+	f.flag(p.Exec)
+	f.num(p.Size)
+	f.field(p.SHA256)
+	f.num(p.MtimeNS)
+	f.field(p.BlockedAt)
+}
+
+func (f *framer) sum() string {
+	_ = f.w.Flush()
+	return hex.EncodeToString(f.h.Sum(nil))
 }

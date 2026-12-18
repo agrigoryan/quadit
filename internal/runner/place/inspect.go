@@ -1,0 +1,648 @@
+// The inspection of a worktree (§5.1, §6.3): the facts Observed is given,
+// and the removal mode they show, with its inventory. It reads; it acts
+// on nothing.
+
+package place
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/agrigoryan/quadit/internal/runner/system"
+)
+
+// Fact is one thing inspected: there, proven not there, or not known.
+type Fact string
+
+// The values of a fact.
+const (
+	Present Fact = "present"
+	Absent  Fact = "absent"
+	Unknown Fact = "unknown"
+)
+
+// WorktreeFacts are what Observed is given of a tree (P, F, R, G, B, H).
+type WorktreeFacts struct {
+	Places       Fact   `json:"places"`         // P: work/ and removed/ are the folders recorded
+	Folder       Fact   `json:"folder"`         // F: work/<id>, a folder
+	Removed      Fact   `json:"removed"`        // R: removed/<id>, a folder
+	AdminDir     Fact   `json:"admin_dir"`      // an admin dir whose gitdir names F's or R's .git
+	Registration Fact   `json:"registration"`   // G: that admin dir, named back by the folder's .git
+	Branch       Fact   `json:"branch"`         // B: the row's branch, as a branch (not symbolic)
+	HeadOnBranch Fact   `json:"head_on_branch"` // H: the admin dir's HEAD names the branch
+	OutElsewhere Fact   `json:"out_elsewhere"`  // B: another checkout has the branch out
+	BranchOID    string `json:"branch_oid,omitempty"`
+	Symbolic     bool   `json:"symbolic,omitempty"` // the branch is symbolic, or a symbolic ref names it
+	FolderID     string `json:"folder_id,omitempty"`
+	RemovedID    string `json:"removed_id,omitempty"`
+	AdminPath    string `json:"admin_path,omitempty"`
+	AdminID      string `json:"admin_id,omitempty"`
+	Why          string `json:"why,omitempty"` // what made a fact unknown
+}
+
+// allUnknown are facts of which nothing is known.
+func allUnknown(why string) WorktreeFacts {
+	return WorktreeFacts{Places: Unknown, Folder: Unknown, Removed: Unknown, AdminDir: Unknown, Registration: Unknown,
+		Branch: Unknown, HeadOnBranch: Unknown, OutElsewhere: Unknown, Why: why}
+}
+
+// RemovalMode is what a removal finds, and so the steps it takes (§6.3).
+type RemovalMode string
+
+// The modes.
+const (
+	ModeRegisteredWork    RemovalMode = "registered_work"    // a registered tree at work/<id>
+	ModeRegisteredRemoved RemovalMode = "registered_removed" // a registered tree at removed/<id>
+	ModePlainWork         RemovalMode = "plain_work"         // a folder with no registration at work/<id>
+	ModePlainRemoved      RemovalMode = "plain_removed"      // the same at removed/<id>
+	ModeAdminAlone        RemovalMode = "admin_alone"        // an admin dir with no folder
+	ModeBranchAlone       RemovalMode = "branch_alone"       // the branch, nothing else
+	ModeNothing           RemovalMode = "nothing"
+	ModeUnclear           RemovalMode = "unclear" // facts unknown, or no mode fits: no removal
+)
+
+// InspectInput is the tree to inspect and what was recorded of it.
+type InspectInput struct {
+	ID         string // the tree's folder name under work/ and removed/
+	WorkDir    string // <data>/agents/work
+	WorkID     string // its identity, recorded
+	RemovedDir string // <data>/agents/removed
+	RemovedID  string
+	Common     string // the repository's common dir
+	CommonID   string // its identity, recorded
+	Branch     string // the row's branch, under refs/heads/
+	Env        []string
+	Caps       Caps
+}
+
+// Inspection is the facts, the mode, and the mode's inventory.
+type Inspection struct {
+	Facts  WorktreeFacts
+	Mode   RemovalMode
+	Tree   *Inventory       // a registered tree's
+	Folder *FolderInventory // a plain folder's
+	Admin  *AdminInventory  // an admin dir's
+	Branch *BranchInventory // the branch's, when the mode has it and no tree inventory binds it
+}
+
+// FolderInventory is every entry of a plain folder, walked without
+// following links, with the SHA-256 of each file's bytes or link's target.
+type FolderInventory struct {
+	Digest   string     `json:"digest"`
+	FolderID string     `json:"folder_id"`
+	Entries  []PathFact `json:"entries"`
+	Bytes    int64      `json:"bytes"`
+}
+
+// AdminInventory is an admin dir with no folder: every entry with its
+// hash (its HEAD, ORIG_HEAD, ref files, reflogs and index among them),
+// and the commits only it holds (both sides of every reflog line, every
+// ref file, HEAD, ORIG_HEAD).
+type AdminInventory struct {
+	Digest  string     `json:"digest"`
+	AdminID string     `json:"admin_id"`
+	Entries []PathFact `json:"entries"`
+	AtRisk  []string   `json:"at_risk"`
+}
+
+// BranchInventory is the branch alone: bound by name, type and id, and
+// the commits only it holds, its reflog's included.
+type BranchInventory struct {
+	Digest string   `json:"digest"`
+	Branch BoundRef `json:"branch"`
+	AtRisk []string `json:"at_risk"`
+}
+
+// Inspect reads the tree's facts, decides the removal mode, and takes
+// the mode's inventory. A refusal of an inventory (a *Refusal) is given
+// as the error, with the facts and the mode.
+func Inspect(ctx context.Context, in InspectInput) (Inspection, error) {
+	facts := ObserveWorktree(ctx, in)
+	ins := Inspection{Facts: facts, Mode: modeOf(facts)}
+	caps := in.Caps
+	if caps == (Caps{}) {
+		caps = DefaultCaps
+	}
+	var err error
+	switch ins.Mode {
+	case ModeRegisteredWork, ModeRegisteredRemoved:
+		tree := filepath.Join(in.WorkDir, in.ID)
+		if ins.Mode == ModeRegisteredRemoved {
+			tree = filepath.Join(in.RemovedDir, in.ID)
+		}
+		ins.Tree, err = TakeInventory(ctx, InventoryInput{Tree: tree, Branch: in.Branch, Env: in.Env, Caps: caps})
+		if err == nil && (ins.Tree.FolderID != pick(ins.Mode == ModeRegisteredWork, facts.FolderID, facts.RemovedID) || ins.Tree.AdminID != facts.AdminID) {
+			err = refuse(RefusedChanging, "the tree changed while it was inspected")
+		}
+	case ModePlainWork, ModePlainRemoved:
+		folder := filepath.Join(in.WorkDir, in.ID)
+		if ins.Mode == ModePlainRemoved {
+			folder = filepath.Join(in.RemovedDir, in.ID)
+		}
+		ins.Folder, err = folderInventory(ctx, folder, caps)
+		if err == nil && facts.Branch == Present {
+			ins.Branch, err = branchInventory(ctx, in, caps)
+		}
+	case ModeAdminAlone:
+		ins.Admin, err = adminInventory(ctx, in, facts, caps)
+		if err == nil && facts.Branch == Present {
+			ins.Branch, err = branchInventory(ctx, in, caps)
+		}
+	case ModeBranchAlone:
+		ins.Branch, err = branchInventory(ctx, in, caps)
+	}
+	return ins, err
+}
+
+func pick(first bool, a, b string) string {
+	if first {
+		return a
+	}
+	return b
+}
+
+// modeOf is the removal mode the facts show; any fact unknown where it
+// matters, or a combination no mode has, is unclear.
+func modeOf(f WorktreeFacts) RemovalMode {
+	if f.Places != Present {
+		return ModeUnclear
+	}
+	known := func(facts ...Fact) bool { return !slices.Contains(facts, Unknown) }
+	if !known(f.Folder, f.Removed, f.AdminDir, f.Registration, f.Branch) {
+		return ModeUnclear
+	}
+	switch {
+	case f.Folder == Present && f.Removed == Present:
+		return ModeUnclear // two folders: which one the removal is of is no fact
+	case f.Registration == Present && f.Folder == Present:
+		return ModeRegisteredWork
+	case f.Registration == Present && f.Removed == Present:
+		return ModeRegisteredRemoved
+	case f.AdminDir == Present && (f.Folder == Present || f.Removed == Present):
+		return ModeUnclear // named one way only
+	case f.AdminDir == Present:
+		return ModeAdminAlone
+	case f.Folder == Present:
+		return ModePlainWork
+	case f.Removed == Present:
+		return ModePlainRemoved
+	case f.Branch == Present:
+		return ModeBranchAlone
+	}
+	return ModeNothing
+}
+
+// ObserveWorktree reads the facts of a tree; what cannot be proven is
+// unknown, never absent.
+func ObserveWorktree(ctx context.Context, in InspectInput) WorktreeFacts {
+	if !sameFolder(in.WorkDir, in.WorkID) || !sameFolder(in.RemovedDir, in.RemovedID) {
+		return allUnknown("work/ or removed/ is not the folder recorded")
+	}
+	f := allUnknown("")
+	f.Places = Present
+	f.Folder, f.FolderID = folderFact(filepath.Join(in.WorkDir, in.ID))
+	f.Removed, f.RemovedID = folderFact(filepath.Join(in.RemovedDir, in.ID))
+	if !sameFolder(in.Common, in.CommonID) {
+		f.Why = "the repository is not the one recorded"
+		return f
+	}
+	iv := &inventorying{ctx: ctx, in: InventoryInput{Tree: in.Common, Branch: in.Branch, Env: in.Env}, caps: DefaultCaps,
+		env: append(slices.Clone(in.Env), "GIT_NO_REPLACE_OBJECTS=1")}
+	registration(&f, in)
+	branchFacts(iv, &f, in)
+	return f
+}
+
+// sameFolder is whether path is a folder, not a link, with the identity
+// recorded.
+func sameFolder(path, id string) bool {
+	st, err := os.Lstat(path)
+	if err != nil || !st.IsDir() {
+		return false
+	}
+	got, err := system.FolderIdentity(path)
+	return err == nil && got == id
+}
+
+// folderFact is F or R: a folder there (present), nothing there (absent),
+// or something else or unreadable (unknown).
+func folderFact(path string) (Fact, string) {
+	st, err := os.Lstat(path)
+	switch {
+	case IsGone(err):
+		return Absent, ""
+	case err != nil || !st.IsDir():
+		return Unknown, ""
+	}
+	id, err := system.FolderIdentity(path)
+	if err != nil {
+		return Unknown, ""
+	}
+	return Present, id
+}
+
+// registration reads G from the admin dirs themselves: the one whose
+// gitdir names F's or R's .git, and whether that folder's .git names it
+// back; then H from its HEAD.
+func registration(f *WorktreeFacts, in InspectInput) {
+	f.AdminDir, f.Registration, f.HeadOnBranch = Unknown, Unknown, Unknown
+	names := map[string]string{} // a .git path that may be named → which folder
+	for _, dir := range []string{in.WorkDir, in.RemovedDir} {
+		names[filepath.Join(dir, in.ID, ".git")] = dir
+		if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+			names[filepath.Join(resolved, in.ID, ".git")] = dir
+		}
+	}
+	admins, err := os.ReadDir(filepath.Join(in.Common, "worktrees"))
+	if err != nil && !IsGone(err) {
+		return
+	}
+	var found []string
+	for _, a := range admins {
+		data, err := os.ReadFile(filepath.Join(in.Common, "worktrees", a.Name(), "gitdir"))
+		if err != nil {
+			if IsGone(err) {
+				continue // an admin dir with no gitdir names nothing
+			}
+			return
+		}
+		if _, ok := names[filepath.Clean(strings.TrimSpace(string(data)))]; ok {
+			found = append(found, filepath.Join(in.Common, "worktrees", a.Name()))
+		}
+	}
+	switch len(found) {
+	case 0:
+		f.AdminDir, f.HeadOnBranch = Absent, Absent
+		// A folder whose .git names an admin dir that does not name it
+		// back is no registration, and not proven none either.
+		if f.Folder == Absent && f.Removed == Absent || !namesAnAdmin(f, in) {
+			f.Registration = Absent
+		}
+		return
+	case 1:
+	default:
+		f.Why = "two admin dirs name the tree"
+		return
+	}
+	admin := found[0]
+	id, err := system.FolderIdentity(admin)
+	if err != nil {
+		return
+	}
+	f.AdminDir, f.AdminPath, f.AdminID = Present, admin, id
+	f.Registration = Absent
+	for _, folder := range []struct {
+		fact Fact
+		path string
+	}{{f.Folder, filepath.Join(in.WorkDir, in.ID)}, {f.Removed, filepath.Join(in.RemovedDir, in.ID)}} {
+		if folder.fact != Present {
+			continue
+		}
+		named, err := gitFileNames(folder.path)
+		switch {
+		case err != nil:
+			f.Registration = Unknown
+		case named != "" && sameFolderAs(named, id):
+			f.Registration = Present
+		}
+	}
+	head, err := os.ReadFile(filepath.Join(admin, "HEAD"))
+	switch {
+	case err != nil:
+		f.HeadOnBranch = Unknown
+	case strings.TrimSpace(string(head)) == "ref: refs/heads/"+in.Branch:
+		f.HeadOnBranch = Present
+	default:
+		f.HeadOnBranch = Absent // detached, or another branch
+	}
+}
+
+// namesAnAdmin is whether F's or R's .git file names any admin dir (or
+// cannot be read).
+func namesAnAdmin(f *WorktreeFacts, in InspectInput) bool {
+	for _, folder := range []struct {
+		fact Fact
+		path string
+	}{{f.Folder, filepath.Join(in.WorkDir, in.ID)}, {f.Removed, filepath.Join(in.RemovedDir, in.ID)}} {
+		if folder.fact != Present {
+			continue
+		}
+		named, err := gitFileNames(folder.path)
+		if err != nil || named != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// gitFileNames is the admin dir a folder's .git file names; "" when it
+// has no .git, or one that is no file naming a dir.
+func gitFileNames(folder string) (string, error) {
+	path := filepath.Join(folder, ".git")
+	st, err := os.Lstat(path)
+	if IsGone(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if !st.Mode().IsRegular() {
+		return "", nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	named, ok := strings.CutPrefix(strings.TrimSpace(string(data)), "gitdir: ")
+	if !ok {
+		return "", nil
+	}
+	if !filepath.IsAbs(named) {
+		named = filepath.Join(folder, named)
+	}
+	return named, nil
+}
+
+func sameFolderAs(path, id string) bool {
+	got, err := system.FolderIdentity(path)
+	return err == nil && got == id
+}
+
+// branchFacts reads B: the branch from the common dir's refs, whether it
+// is symbolic or named by one, and whether a checkout other than F and R
+// has it out.
+func branchFacts(iv *inventorying, f *WorktreeFacts, in InspectInput) {
+	branchRef := "refs/heads/" + in.Branch
+	refs, err := iv.refs(in.Common)
+	if err != nil {
+		f.Why = err.Error()
+		return
+	}
+	f.Branch = Absent
+	for _, r := range refs {
+		switch {
+		case r.name == branchRef && r.symref != "", r.symref == branchRef:
+			f.Symbolic = true
+			f.Branch = Unknown
+			f.Why = r.name + " is symbolic"
+			return
+		case r.name == branchRef:
+			f.Branch, f.BranchOID = Present, r.oid
+		}
+	}
+	out, err := iv.git(in.Common, nil, "worktree", "list", "--porcelain", "-z")
+	if err != nil {
+		f.Why = err.Error()
+		return
+	}
+	f.OutElsewhere = Absent
+	mine := []string{f.FolderID, f.RemovedID}
+	for rec := range strings.SplitSeq(string(out), "\x00\x00") {
+		var path, branch string
+		for field := range strings.SplitSeq(strings.Trim(rec, "\x00"), "\x00") {
+			key, value, _ := strings.Cut(field, " ")
+			switch key {
+			case "worktree":
+				path = value
+			case "branch":
+				branch = value
+			}
+		}
+		if branch != branchRef {
+			continue
+		}
+		id, err := system.FolderIdentity(path)
+		if err == nil && id != "" && slices.Contains(mine, id) {
+			continue
+		}
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			f.OutElsewhere = Unknown
+			continue
+		}
+		f.OutElsewhere = Present
+		return
+	}
+}
+
+// folderInventory walks a plain folder without following links.
+func folderInventory(ctx context.Context, folder string, caps Caps) (*FolderInventory, error) {
+	ctx, cancel := context.WithTimeout(ctx, caps.Within)
+	defer cancel()
+	iv := &inventorying{ctx: ctx, caps: caps}
+	id, err := system.FolderIdentity(folder)
+	if err != nil {
+		return nil, refuse(RefusedUnreadable, "%v", err)
+	}
+	if iv.tree, err = openTree(folder); err != nil {
+		return nil, refuse(RefusedUnreadable, "%v", err)
+	}
+	defer iv.tree.close()
+	inv := &FolderInventory{FolderID: id, Entries: []PathFact{}}
+	if inv.Entries, err = iv.walkAll(""); err != nil {
+		return nil, err
+	}
+	inv.Bytes = iv.bytes
+	fr := newFramer('f')
+	fr.section(1, len(inv.Entries))
+	for _, e := range inv.Entries {
+		fr.record('e')
+		fr.fact(e)
+	}
+	inv.Digest = fr.sum()
+	return inv, nil
+}
+
+// walkAll is every entry under rel ("" the root), sorted, with content:
+// folders by kind, files and links with their SHA-256. Blob ids need an
+// object format: none is taken here.
+func (iv *inventorying) walkAll(rel string) ([]PathFact, error) {
+	names, err := iv.tree.list(rel)
+	if err != nil {
+		return nil, refuse(RefusedUnreadable, "%v", err)
+	}
+	slices.Sort(names)
+	var facts []PathFact
+	for _, name := range names {
+		child := name
+		if rel != "" {
+			child = rel + "/" + name
+		}
+		if err := iv.count(1, 0); err != nil {
+			return nil, err
+		}
+		fact, _, err := iv.look(child, true)
+		if err != nil {
+			return nil, err
+		}
+		facts = append(facts, fact)
+		if fact.Kind == KindDir {
+			inner, err := iv.walkAll(child)
+			if err != nil {
+				return nil, err
+			}
+			facts = append(facts, inner...)
+		}
+	}
+	return facts, nil
+}
+
+// adminInventory is an admin dir with no folder: its entries with their
+// hashes, and the commits only it holds.
+func adminInventory(ctx context.Context, in InspectInput, facts WorktreeFacts, caps Caps) (*AdminInventory, error) {
+	ctx, cancel := context.WithTimeout(ctx, caps.Within)
+	defer cancel()
+	iv := &inventorying{ctx: ctx, in: InventoryInput{Tree: in.Common, Branch: in.Branch, Env: in.Env}, caps: caps,
+		env: append(slices.Clone(in.Env), "GIT_NO_REPLACE_OBJECTS=1")}
+	if err := iv.formats(&Inventory{}); err != nil {
+		return nil, err
+	}
+	admin := facts.AdminPath
+	var err error
+	if iv.tree, err = openTree(admin); err != nil {
+		return nil, refuse(RefusedUnreadable, "%v", err)
+	}
+	defer iv.tree.close()
+	inv := &AdminInventory{AdminID: facts.AdminID}
+	if inv.Entries, err = iv.walkAll(""); err != nil {
+		return nil, err
+	}
+	// Positives: HEAD, ORIG_HEAD, every ref file, both sides of every
+	// reflog line. Negatives: every ref of the repository but the branch,
+	// and every checkout's HEAD.
+	var positives []string
+	for _, e := range inv.Entries {
+		if e.Kind != KindFile {
+			continue
+		}
+		path := filepath.Join(admin, filepath.FromSlash(e.Path))
+		switch {
+		case e.Path == "HEAD" || e.Path == "ORIG_HEAD" || strings.HasPrefix(e.Path, "refs/"):
+			ids, err := iv.oidsInFile(path, false)
+			if err != nil {
+				return nil, err
+			}
+			positives = append(positives, ids...)
+		case strings.HasPrefix(e.Path, "logs/"):
+			ids, err := iv.oidsInFile(path, true)
+			if err != nil {
+				return nil, err
+			}
+			positives = append(positives, ids...)
+		}
+	}
+	negatives, err := iv.negatives(in.Common, "refs/heads/"+in.Branch)
+	if err != nil {
+		return nil, err
+	}
+	if inv.AtRisk, err = iv.atRisk(in.Common, positives, negatives); err != nil {
+		return nil, err
+	}
+	fr := newFramer('a')
+	fr.section(1, len(inv.Entries))
+	for _, e := range inv.Entries {
+		fr.record('e')
+		fr.fact(e)
+	}
+	fr.section(2, len(inv.AtRisk))
+	for _, c := range inv.AtRisk {
+		fr.record('c', c)
+	}
+	inv.Digest = fr.sum()
+	return inv, nil
+}
+
+// negatives are every ref of the repository but except (by exact name),
+// and every checkout's HEAD.
+func (iv *inventorying) negatives(common, except string) ([]string, error) {
+	refs, err := iv.refs(common)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, r := range refs {
+		if r.name != except {
+			ids = append(ids, r.oid)
+		}
+	}
+	out, err := iv.git(common, nil, "worktree", "list", "--porcelain", "-z")
+	if err != nil {
+		return nil, err
+	}
+	for field := range strings.SplitSeq(string(out), "\x00") {
+		if head, ok := strings.CutPrefix(field, "HEAD "); ok {
+			ids = append(ids, head)
+		}
+	}
+	return ids, nil
+}
+
+// branchInventory is the branch alone: its tip and both sides of its
+// reflog against every other ref and every checkout's HEAD.
+func branchInventory(ctx context.Context, in InspectInput, caps Caps) (*BranchInventory, error) {
+	ctx, cancel := context.WithTimeout(ctx, caps.Within)
+	defer cancel()
+	iv := &inventorying{ctx: ctx, in: InventoryInput{Tree: in.Common, Branch: in.Branch, Env: in.Env}, caps: caps,
+		env: append(slices.Clone(in.Env), "GIT_NO_REPLACE_OBJECTS=1")}
+	if err := iv.formats(&Inventory{}); err != nil {
+		return nil, err
+	}
+	branchRef := "refs/heads/" + in.Branch
+	refs, err := iv.refs(in.Common)
+	if err != nil {
+		return nil, err
+	}
+	inv := &BranchInventory{Branch: BoundRef{Name: branchRef}}
+	var positives []string
+	for _, r := range refs {
+		switch {
+		case r.name == branchRef && r.symref != "", r.symref == branchRef:
+			return nil, refuse(RefusedSymbolicBranch, "%s and %s", r.name, r.symref)
+		case r.name == branchRef:
+			inv.Branch = BoundRef{Name: r.name, Type: r.typ, OID: r.oid}
+			positives = append(positives, r.oid)
+		}
+	}
+	ids, err := iv.oidsInFile(filepath.Join(in.Common, "logs", filepath.FromSlash(branchRef)), true)
+	if err != nil {
+		return nil, err
+	}
+	positives = append(positives, ids...)
+	negatives, err := iv.negatives(in.Common, branchRef)
+	if err != nil {
+		return nil, err
+	}
+	if inv.AtRisk, err = iv.atRisk(in.Common, positives, negatives); err != nil {
+		return nil, err
+	}
+	fr := newFramer('b')
+	fr.section(1, 1)
+	fr.ref(inv.Branch)
+	fr.section(2, len(inv.AtRisk))
+	for _, c := range inv.AtRisk {
+		fr.record('c', c)
+	}
+	inv.Digest = fr.sum()
+	return inv, nil
+}
+
+// InventoryMode is the inventory row's mode for the removal mode: tree,
+// folder, admin_dir or branch; "" when nothing was found (the removal is
+// done removed with no inventory) or no mode fits.
+func (m RemovalMode) InventoryMode() string {
+	switch m {
+	case ModeRegisteredWork, ModeRegisteredRemoved:
+		return "tree"
+	case ModePlainWork, ModePlainRemoved:
+		return "folder"
+	case ModeAdminAlone:
+		return "admin_dir"
+	case ModeBranchAlone:
+		return "branch"
+	}
+	return ""
+}
