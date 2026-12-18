@@ -153,8 +153,10 @@ func TestAQuestionNoLongerNeededIsClosed(t *testing.T) {
 // TestClosingATaskSettlesWhatHangsOnIt: a task moved to a done or
 // canceled status, by its update or by its status being deleted, has its
 // open and sent-back questions closed as not needed by whoever closed it,
-// and waits on nobody, outside events included; opening it again brings
-// neither back; and a hand-off on a closed task makes it wait on nobody.
+// with no answer and what sent one back kept as the reason (an answered
+// one, and those of other tasks, stay as they were), and waits on nobody,
+// outside events included; opening it again brings neither back; and a
+// hand-off on a closed task makes it wait on nobody.
 func TestClosingATaskSettlesWhatHangsOnIt(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -166,15 +168,27 @@ func TestClosingATaskSettlesWhatHangsOnIt(t *testing.T) {
 		sentBack := q.ask(q.artist, key, "@aram") // the last asked: asking again would settle it
 		q.do(q.owner.ID, "decision.pick", M{"id": sentBack, "outcome": "none", "note": "not yet"})
 		q.do(q.owner.ID, "task.update", M{"id": key, "waiting_on": "outside", "waiting_on_note": "the publisher"})
+		elsewhere := q.ask(q.artist, q.newTask("Arena"), "@aram") // on a task that stays open
 
+		before := q.decision(answered)
 		res := q.do(q.bea, "task.update", M{"id": key, "status": "Done"})
 		for _, d := range []string{open, sentBack} {
-			if got := q.decision(d); got.State != core.StateNotNeeded || got.DecidedBy != q.bea {
+			if got := q.decision(d); got.State != core.StateNotNeeded || got.DecidedBy != q.bea || got.Outcome != "" {
 				t.Fatalf("after the task closed the question is %+v", got)
 			}
 		}
-		if got := q.decision(answered); got.State != core.StatePicked {
-			t.Fatalf("the answered question is %+v", got)
+		// What sent one back stays as the reason; the open one has none.
+		if got := q.decision(sentBack); got.OutcomeNote != "not yet" {
+			t.Fatalf("the sent-back question's reason: %q", got.OutcomeNote)
+		}
+		if got := q.decision(open); got.OutcomeNote != "" {
+			t.Fatalf("the open question was given a reason: %q", got.OutcomeNote)
+		}
+		if got := q.decision(answered); got.State != core.StatePicked || got.UpdatedSeq != before.UpdatedSeq || got.Outcome != before.Outcome {
+			t.Fatalf("the answered question is %+v, was %+v", got, before)
+		}
+		if got := q.decision(elsewhere); got.State != core.StateOpen {
+			t.Fatalf("a question on another task is %+v", got)
 		}
 		if got := q.world.task(key); got.WaitingOnID != "" || got.WaitingOutside || got.WaitingOnNote != "" {
 			t.Fatalf("the closed task still waits: %+v", got)
