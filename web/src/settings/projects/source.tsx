@@ -160,6 +160,9 @@ function SourceCard({
       <p className="text-sm">
         <span className="font-medium">{t(`source.mode.${source.mode}`)}.</span> {isolationWords(source)}
       </p>
+      {source.mode === "worktree" && source.merge_identity && (
+        <p className="text-sm text-ink-2">{t(`source.identity.${source.merge_identity}`)}</p>
+      )}
       <StateLine source={source} now={now} />
       <FormAlert>{error}</FormAlert>
       {admin && (

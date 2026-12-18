@@ -53,6 +53,14 @@ export type Source = {
   retired_why?: "moved" | "cleared" | "repinned" | null;
   canonical?: string;
   base_ref?: string;
+  /**
+   * Whose a merge commit Quadit makes there is, as the last check found
+   * (worktree mode, C19an): git's own identity for the repository, or
+   * Quadit <quadit@localhost> when git has none; absent when not read.
+   * HAND-WRITTEN until the join: the server must store the check's
+   * merge_identity and send it on the source.
+   */
+  merge_identity?: "repository" | "quadit" | "";
   /** To install admins: the folder lies outside the folders its workspace was given (one taken away since). HAND-WRITTEN until the join (workspace agents design). */
   outside_roots?: boolean;
   updated_seq?: number;

@@ -63,6 +63,9 @@ export const sourceStrings = {
 
   "source.state.unchecked": "Not checked yet",
   "source.state.checking": "Checking",
+  "source.identity.repository": "Merge commits are made as the repository's own git identity.",
+  "source.identity.quadit":
+    "Merge commits are made as Quadit <quadit@localhost>: git has no name and email set for this repository. Set user.name and user.email there to have them made as yours.",
   "source.state.ready": "Ready",
   "source.state.missing": "Not there",
   "source.state.not_a_folder": "Not a folder",

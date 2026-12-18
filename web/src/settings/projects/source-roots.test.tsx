@@ -150,3 +150,25 @@ describe("the machine's refusal", () => {
     );
   });
 });
+
+describe("whose merge commits are", () => {
+  it("says the repository's identity, or Quadit's when git has none, for a worktree source", async () => {
+    show(read({ ...ready, merge_identity: "quadit" }), null);
+    expect(
+      await screen.findByText(/^Merge commits are made as Quadit <quadit@localhost>: git has no name and email set/),
+    ).toBeInTheDocument();
+    cleanup();
+    show(read({ ...ready, merge_identity: "repository" }), null);
+    expect(await screen.findByText("Merge commits are made as the repository's own git identity.")).toBeInTheDocument();
+  });
+
+  it("says nothing when not read, nor for a folder worked in place", async () => {
+    show(read({ ...ready, merge_identity: "" }), null);
+    expect(await screen.findByText("Ready")).toBeInTheDocument();
+    expect(screen.queryByText(/^Merge commits are made as/)).toBeNull();
+    cleanup();
+    show(read({ ...ready, mode: "in_place", merge_identity: "quadit" }), null);
+    expect(await screen.findByText("Ready")).toBeInTheDocument();
+    expect(screen.queryByText(/^Merge commits are made as/)).toBeNull();
+  });
+});
