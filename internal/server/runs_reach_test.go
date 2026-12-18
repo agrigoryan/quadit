@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
@@ -38,7 +39,7 @@ type runFixture struct {
 	database, version    string
 	file, opsFile        string
 	ownerRun, beaRun     *claimAnswer
-	ownerComputer        string
+	agents               *agents
 	ownerToken, beaToken string
 }
 
@@ -77,11 +78,12 @@ func newRunFixture(t *testing.T) *runFixture {
 	}
 	f.file, f.opsFile = upload("notes.txt", f.key), upload("hidden.txt", f.opsKey)
 
-	f.ownerComputer = s.readyComputer(t, s.owner, "0123456789abcdef", "SVA", "OPS")
+	f.agents = s.readyAgents(t, "SVA", "OPS")
+	f.agents.worktrees(t, "SVA") // the owner's run and Bea's, side by side
 	s.change(t, s.owner, "", "task.update", M{"id": f.key, "assignee": "@alpha"})
-	f.ownerRun = s.claimRun(t, f.ownerComputer, 0)
+	f.ownerRun = f.agents.claim(t)
 	f.beaKey = s.change(t, bea, "", "task.create", M{"project": "SVA", "title": "Paint the sky", "assignee": "@alpha"})["key"].(string)
-	f.beaRun = s.claimRun(t, s.readyComputer(t, bea, "1111111111111111", "SVA"), 0)
+	f.beaRun = f.agents.claim(t)
 	if f.ownerRun == nil || f.beaRun == nil {
 		t.Fatalf("the runs: %+v %+v", f.ownerRun, f.beaRun)
 	}
@@ -308,21 +310,6 @@ func TestARunTokenReadsOnlyAMembersRows(t *testing.T) {
 		}
 	}
 	refused(f.beaToken, "message.create", M{"task": f.opsKey, "body": "into OPS"})
-
-	// The run's computer goes and another computer claims the run again:
-	// the first claim's token is done, the new one works.
-	old := f.ownerToken
-	s.call(t, s.owner, "", "DELETE", w+"/runners/"+s.computers(t, s.owner, "")["Computer 0123"].ID, nil, 200, nil)
-	again := s.claimRun(t, s.readyComputer(t, s.owner, "2222222222222222", "SVA", "OPS"), 0)
-	if again == nil || again.Claim.Run.ID != f.ownerRun.Claim.Run.ID {
-		t.Fatalf("the run claimed again: %+v", again)
-	}
-	if status, _ := s.send(t, nil, old, "GET", w+"/me"); status != 401 && status != 403 {
-		t.Errorf("the first claim's token still reads after the run was claimed again: %d", status)
-	}
-	if status, body := s.send(t, nil, again.Claim.Token, "GET", w+"/me"); status != 200 {
-		t.Errorf("the new claim's token: %d %.200s", status, body)
-	}
 }
 
 // TestARunReadsOnlyTheMemoryPagesItMaySee: an agent's memory, read in a
@@ -393,8 +380,7 @@ func TestAnUploadThatOutlivesItsRunIsRefused(t *testing.T) {
 	if _, err := pw.Write([]byte("the first bytes, ")); err != nil {
 		t.Fatal(err)
 	}
-	s.call(t, nil, f.ownerComputer, "POST", w+"/runner/runs/"+f.ownerRun.Claim.Run.ID+"/end",
-		M{"id": id.New(), "claim_id": f.ownerRun.Claim.Run.ClaimID, "state": "failed", "reason": "program_error"}, 200, nil)
+	f.agents.end(t, f.ownerRun, engine.RunEnd{State: core.RunFailed, Reason: core.RunProgramError})
 	if _, err := pw.Write([]byte("and the last")); err != nil {
 		t.Fatal(err)
 	}
@@ -523,8 +509,7 @@ func TestACursorMoveThatOutlivesItsRunIsRefused(t *testing.T) {
 	if _, err := pw.Write([]byte(`{"seq":`)); err != nil {
 		t.Fatal(err)
 	}
-	s.call(t, nil, f.ownerComputer, "POST", w+"/runner/runs/"+f.ownerRun.Claim.Run.ID+"/end",
-		M{"id": id.New(), "claim_id": f.ownerRun.Claim.Run.ClaimID, "state": "failed", "reason": "program_error"}, 200, nil)
+	f.agents.end(t, f.ownerRun, engine.RunEnd{State: core.RunFailed, Reason: core.RunProgramError})
 	if _, err := pw.Write([]byte(`1}`)); err != nil {
 		t.Fatal(err)
 	}
@@ -569,9 +554,9 @@ func TestAnUploadARunSendsOnAfterItEndedIsNotReset(t *testing.T) {
 	s := newSite(t, st)
 	s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 	alpha := s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Alpha", "handle": "alpha", "scope": M{"needs_approval": []string{}}})["ref"].(string)
-	computer := s.readyComputer(t, s.owner, "0123456789abcdef", "SVA")
+	computer := s.readyAgents(t, "SVA")
 	s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
-	run := s.claimRun(t, computer, 0)
+	run := computer.claim(t)
 	ws := siteWorkspaceID(t, st)
 	f := core.File{ID: id.New(), WorkspaceID: ws, Name: "late.txt", ContentType: "text/plain", Size: 4, Received: 4, State: core.FileUploading,
 		Parts: []string{ws + "/gone"}, UploadedBy: alpha, CreatedAt: time.Now().UnixMilli()}
@@ -595,8 +580,7 @@ func TestAnUploadARunSendsOnAfterItEndedIsNotReset(t *testing.T) {
 		answered <- resp.StatusCode
 	}()
 	eventually(t, "the request to be under way", func() bool { return held() == 1 })
-	s.call(t, nil, computer, "POST", w+"/runner/runs/"+run.Claim.Run.ID+"/end",
-		M{"id": id.New(), "claim_id": run.Claim.Run.ClaimID, "state": "failed", "reason": "program_error"}, 200, nil)
+	computer.end(t, run, engine.RunEnd{State: core.RunFailed, Reason: core.RunProgramError})
 	close(release)
 	if status := <-answered; status != 403 {
 		t.Fatalf("a request of a run that ended, finishing an upload, answered %d", status)

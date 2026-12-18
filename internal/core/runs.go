@@ -1,9 +1,11 @@
 // Runs: the queue of agents' work. A conversation is one agent on one
-// task; a run is one turn of it, which a person's computer claims and
-// starts the agent's program for. The rules that move them live in the
+// task; a run is one turn of it, which the server's agents claim and
+// start the agent's program for. The rules that move them live in the
 // engine (internal/engine/runs.go).
 
 package core
+
+import "encoding/json"
 
 // Run states. requested, claimed and running are open: a conversation has
 // at most one open run. not_started is a run that never opened: the wake
@@ -37,36 +39,38 @@ const (
 	RunProgramError = "program_error" // the program failed after it began to work
 	RunIdle         = "idle"          // no output for the idle limit
 	RunTimeLimit    = "time_limit"    // past its time limit
-	RunInterrupted  = "interrupted"   // its computer stopped, or was lost, while it worked
+	RunInterrupted  = "interrupted"   // the agents stopped, or lost it, while it worked
 	RunUsageLimit   = "usage_limit"   // the program's usage limit (ResetsAt when known)
-	RunNotSignedIn  = "not_signed_in" // the program is not signed in on the computer
+	RunNotSignedIn  = "not_signed_in" // the program is not signed in on the host
 )
 
-// Why a requested run waits: no computer of the person it is for has taken
-// it yet, and the one closest to taking it says why (WaitsFor.Reason). The
-// first four keep every computer from it, whatever each has; the rest are
-// a computer's, each closer to taking it than the one before.
+// Why a requested run waits: the agents have not taken it yet, and this
+// says why (WaitsFor.Reason). The first four keep it from starting
+// whatever the install offers; the rest are the install's, each closer to
+// taking it than the one before (design note v3.2, 3.4; the hold's own,
+// agents_elsewhere and quiet, and source_changing come with them).
 const (
-	WaitsAgentOff      = "agent_off"       // its agent is suspended or no longer a member
-	WaitsNoProgram     = "no_program"      // its agent has no program chosen
-	WaitsNoLongerAsked = "no_longer_asked" // nothing asks it any more, or its task, project or person no longer stands: it ends without starting
-	WaitsBlocked       = "blocked"         // a task that blocks its task is not closed, or its work is not in its base yet (WaitsFor.Task)
-	WaitsNoComputer    = "no_computer"     // the person has no computer that runs agents
-	WaitsNoFolder      = "no_folder"       // no computer of theirs has a folder for the project
-	WaitsNotInstalled  = "not_installed"   // the agent's program is not installed on the computer
-	WaitsNotSignedIn   = "not_signed_in"   // the program is not signed in there
-	WaitsPaused        = "paused"          // the computer is paused
-	WaitsAccountHeld   = "account_held"    // the program's account there is held (Until)
-	WaitsBusy          = "busy"            // the computer runs as many runs as it takes at once
-	WaitsFolderBusy    = "folder_busy"     // another run works in that folder (in a worktree folder: on the same task)
-	WaitsOffline       = "offline"         // the computers that would take it once online are not running (Offline)
+	WaitsAgentOff       = "agent_off"        // its agent is suspended or no longer a member
+	WaitsNoProgram      = "no_program"       // its agent has no program chosen
+	WaitsNoLongerAsked  = "no_longer_asked"  // nothing asks it any more, or its task, project or person no longer stands: it ends without starting
+	WaitsBlocked        = "blocked"          // a task that blocks its task is not closed, or its work is not in its base yet (WaitsFor.Task)
+	WaitsNoSource       = "no_source"        // its project has no source
+	WaitsSourceNotReady = "source_not_ready" // its project's source is not ready
+	WaitsAgentsOff      = "agents_off"       // the install's agents are turned off
+	WaitsNotInstalled   = "not_installed"    // the agent's program is not installed on the host
+	WaitsNotSignedIn    = "not_signed_in"    // the program is not signed in there
+	WaitsPaused         = "paused"           // the install's agents are paused
+	WaitsAccountHeld    = "account_held"     // the program's account is held (Until)
+	WaitsBusy           = "busy"             // the agents run as many runs as they take at once
+	WaitsSourceBusy     = "source_busy"      // another run works in the source's folder itself
+	WaitsTreeBusy       = "tree_busy"        // another run works in the task's worktree
 )
 
 // Why a task that blocks a run's task keeps it waiting (WaitsFor.Cause):
 // it is open; or it is closed and its work may not be in its base yet: a
-// run of it is at work (working), a computer's worktree of it holds commits
-// not in its base (not_merged), or has not told what it holds since a run
-// took it (not_known).
+// run of it is at work (working), its live worktree holds commits not in
+// its base (not_merged), or what its worktree holds is not known
+// (not_known).
 const (
 	BlockedOpen      = "open"
 	BlockedWorking   = "working"
@@ -85,14 +89,14 @@ var BlockedCauses = []string{BlockedOpen, BlockedWorking, BlockedNotMerged, Bloc
 var (
 	RunStates    = []string{RunRequested, RunClaimed, RunRunning, RunDone, RunFailed, RunStopped, RunNotStarted}
 	RunReasons   = []string{RunNoAsker, RunNoProgram, RunCapped, RunNoProgress, RunNoLongerAsked, RunStartFailed, RunProgramError, RunIdle, RunTimeLimit, RunInterrupted, RunUsageLimit, RunNotSignedIn}
-	WaitsReasons = []string{WaitsAgentOff, WaitsNoProgram, WaitsNoLongerAsked, WaitsBlocked, WaitsNoComputer, WaitsNoFolder, WaitsNotInstalled, WaitsNotSignedIn, WaitsPaused, WaitsAccountHeld, WaitsBusy, WaitsFolderBusy, WaitsOffline}
+	WaitsReasons = []string{WaitsAgentOff, WaitsNoProgram, WaitsNoLongerAsked, WaitsBlocked, WaitsNoSource, WaitsSourceNotReady, WaitsAgentsOff,
+		WaitsNotInstalled, WaitsNotSignedIn, WaitsPaused, WaitsAccountHeld, WaitsBusy, WaitsSourceBusy, WaitsTreeBusy}
 )
 
 // Conversation session states.
 const (
 	SessionNone = "none" // no program session yet
-	SessionOK   = "ok"   // the program's session can be resumed where it was made
-	SessionLost = "lost" // the program could not find it any more
+	SessionOK   = "ok"   // the program's session can be resumed where it was made, under its binding
 )
 
 // TokenRun is the kind of a run's own token (APIToken.RunID): it acts as
@@ -101,9 +105,10 @@ const (
 const TokenRun = "run"
 
 // AgentSession is one agent on one task: the program's session the runs
-// of it go on in, which computer and folder made it, and a generation
-// that grows each time the session is started afresh. It is the server's,
-// not a synced row: a run carries what a page shows of it.
+// of it go on in, the folder it was made in and the binding whose program
+// home keeps it, and a generation that grows each time the session is
+// started afresh. It is the server's, not a synced row: a run carries what
+// a page shows of it.
 type AgentSession struct {
 	ID            string   `json:"id" db:"id"`
 	WorkspaceID   string   `json:"-" db:"workspace_id"`
@@ -112,16 +117,19 @@ type AgentSession struct {
 	Program       string   `json:"program,omitempty" db:"program"`
 	NativeSession string   `json:"native_session,omitempty" db:"native_session"` // the program's own session id
 	SessionState  string   `json:"session_state" db:"session_state"`             // one of the Session* states
-	RunnerID      string   `json:"runner_id,omitempty" db:"runner_id,null"`      // the computer the session was made on
-	FolderLabel   string   `json:"folder_label,omitempty" db:"folder_label"`
-	// FolderMode is the mode of that folder when the session was made: a
-	// session made in place is not resumed in a worktree, nor the other
-	// way (its path differs); core.PlaceMain for a chat's in a worktree
-	// folder's main checkout; "" until its first run starts.
-	FolderMode string `json:"folder_mode,omitempty" db:"folder_mode,null"`
-	Generation int    `json:"generation" db:"generation"`
-	CreatedAt  int64  `json:"created_at" db:"created_at"`
-	UpdatedSeq int64  `json:"updated_seq" db:"updated_seq"`
+	// Folder is the folder the session was made in, "" with no session: a
+	// session is found by the path it was made in. Binding is the binding
+	// whose program home keeps it (0, null, with none): another binding's
+	// is not resumed.
+	Folder  string `json:"folder,omitempty" db:"folder"`
+	Binding int64  `json:"binding,omitempty" db:"binding,null"`
+	// FileMark and Plan are what the session's last run left of its
+	// transcript file and its plan, for the next run of the session.
+	FileMark   string          `json:"-" db:"file_mark"`
+	Plan       json.RawMessage `json:"-" db:"plan,json"`
+	Generation int             `json:"generation" db:"generation"`
+	CreatedAt  int64           `json:"created_at" db:"created_at"`
+	UpdatedSeq int64           `json:"updated_seq" db:"updated_seq"`
 }
 
 // Run is one turn of a conversation, for one person (AskedBy): the
@@ -130,11 +138,11 @@ type Run struct {
 	ID          string   `json:"id" db:"id"`
 	WorkspaceID string   `json:"-" db:"workspace_id"`
 	SessionID   string   `json:"session_id" db:"session_id"`
-	ThreadID    ThreadID `json:"thread_id" db:"thread_id"`   // its session's
-	AgentID     string   `json:"agent_id" db:"agent_id"`     // its session's
-	ProjectID   string   `json:"project_id" db:"project_id"` // where it worked
-	State       string   `json:"state" db:"state"`           // one of the Run* states
-	Reason      string   `json:"reason" db:"reason"`         // not_started and failed: one of the reasons
+	ThreadID    ThreadID `json:"thread_id" db:"thread_id"`        // its session's
+	AgentID     string   `json:"agent_id" db:"agent_id"`          // its session's
+	ProjectID   string   `json:"project_id" db:"project_id,null"` // where it worked; "" for a chat of no project
+	State       string   `json:"state" db:"state"`                // one of the Run* states
+	Reason      string   `json:"reason" db:"reason"`              // not_started and failed: one of the reasons
 	// The item that caused it: its feed position and type (0 and the type
 	// of the run it continues, for a run that continues one).
 	CauseSeq  int64  `json:"cause_seq,omitempty" db:"cause_seq"`
@@ -157,14 +165,21 @@ type Run struct {
 	// items of its runs.
 	Line       string `json:"-" db:"line,null"`
 	Generation int    `json:"generation" db:"generation"` // the conversation's, when it was accepted
-	// The claim: which computer and account took it, the claim's own id
-	// (each report names it), until when it holds, and which attempt it is.
-	RunnerID     string `json:"runner_id,omitempty" db:"runner_id,null"`
-	AccountID    string `json:"-" db:"account_id,null"`
-	ClaimID      string `json:"-" db:"claim_id,null"`
-	ClaimedUntil int64  `json:"-" db:"claimed_until,null"`
-	Attempt      int    `json:"attempt" db:"attempt"`
-	Program      string `json:"program,omitempty" db:"program"`
+	// The claim: the account it runs under and the sign-in observation it
+	// was granted at (LoginSeq), the claim's own id (each report names it),
+	// the hold's fence and binding it was granted under, the session's
+	// generation it goes on from (SessionGen), ClaimEnd "give_up" when the
+	// claim is to end, and which attempt it is. The claim's columns stay
+	// until it is reaped (ReapedAt), the run ended or not.
+	AccountID  string `json:"-" db:"account_id,null"`
+	LoginSeq   int64  `json:"-" db:"login_seq"`
+	ClaimID    string `json:"-" db:"claim_id,null"`
+	Fence      int64  `json:"-" db:"fence"`
+	Binding    int64  `json:"-" db:"binding"`
+	ClaimEnd   string `json:"-" db:"claim_end"`
+	SessionGen int    `json:"-" db:"session_gen"`
+	Attempt    int    `json:"attempt" db:"attempt"`
+	Program    string `json:"program,omitempty" db:"program"`
 	// ProgramSession is the program's own session id. It is the computer's
 	// business: no read of a task or the feed shows it.
 	ProgramSession string `json:"-" db:"program_session"`
@@ -173,25 +188,34 @@ type Run struct {
 	Changes int `json:"changes" db:"changes"`
 	// TasksMade is how many tasks were made with its token: at most
 	// RunTasksMost. The server's own count, sent nowhere.
-	TasksMade       int    `json:"-" db:"tasks_made"`
-	RequestedAt     int64  `json:"requested_at" db:"requested_at"`
-	ClaimedAt       int64  `json:"claimed_at,omitempty" db:"claimed_at,null"`
-	AcceptedAt      int64  `json:"accepted_at,omitempty" db:"accepted_at,null"`
-	EndedAt         int64  `json:"ended_at,omitempty" db:"ended_at,null"`
-	StopRequestedAt int64  `json:"stop_requested_at,omitempty" db:"stop_requested_at,null"`
+	TasksMade   int   `json:"-" db:"tasks_made"`
+	RequestedAt int64 `json:"requested_at" db:"requested_at"`
+	ClaimedAt   int64 `json:"claimed_at,omitempty" db:"claimed_at,null"`
+	PreparingAt int64 `json:"-" db:"preparing_at,null"`
+	LaunchedAt  int64 `json:"-" db:"launched_at,null"`
+	AcceptedAt  int64 `json:"accepted_at,omitempty" db:"accepted_at,null"`
+	EndedAt     int64 `json:"ended_at,omitempty" db:"ended_at,null"`
+	ReapedAt    int64 `json:"-" db:"reaped_at,null"`
+	// SessionLost says the program could not find the session the run was
+	// to resume: the session was given up.
+	SessionLost     bool  `json:"-" db:"session_lost"`
+	StopRequestedAt int64 `json:"stop_requested_at,omitempty" db:"stop_requested_at,null"`
+	// NotBefore is a busy host lock met before the launch: the claim was
+	// given up and the run went back to requested, not granted again before
+	// then; BusyReason (WaitsSourceBusy or WaitsTreeBusy) says which lock,
+	// BusyCount how many times in a row, which the backoff grows with. Only
+	// a requested run, or a claimed one not launched, carries it.
+	NotBefore       int64  `json:"-" db:"not_before,null"`
+	BusyReason      string `json:"-" db:"busy_reason,null"`
+	BusyCount       int    `json:"-" db:"busy_count"`
 	StopRequestedBy string `json:"stop_requested_by,omitempty" db:"stop_requested_by,null"`
 	// ResetsAt is when a limit lifts: for usage_limit, when the program said
 	// its limit resets; for run_cap, when the hourly cap lifts (no_progress
 	// may still refuse an agent then).
 	ResetsAt int64 `json:"resets_at,omitempty" db:"resets_at,null"`
-	// MachineName is the computer's name, what "waits for Maya's laptop"
-	// says; the folder's label is its owner's business, shown with the
-	// computer to them, not with the run to the task's readers.
-	MachineName string `json:"machine_name,omitempty" db:"machine_name"`
-	FolderLabel string `json:"-" db:"folder_label"`
-	// Place is where it works in that folder: the folder's mode when it
-	// was claimed, and in a worktree folder the task's branch and its base
-	// once its computer said (accept).
+	// Place is where it works in its project's source: the source's mode
+	// when it was claimed, and in a worktree source the task's branch and
+	// its base.
 	Place   *RunPlace `json:"place,omitempty" db:"place,json"`
 	Summary string    `json:"summary,omitempty" db:"summary"`
 	// What its computer said of it: the model its program used (at accept
@@ -214,10 +238,8 @@ type Run struct {
 	UpdatedSeq    int64 `json:"updated_seq" db:"updated_seq"`
 }
 
-// RunPlace is where a run works in its computer's folder: in the folder
-// itself (in_place), or in its task's worktree there on Branch, made from
-// Base. Where the worktree is on the computer is its owner's business
-// (Worktree.Path).
+// RunPlace is where a run works in its project's source: in the folder
+// itself (in_place), or in its task's worktree on Branch, made from Base.
 type RunPlace struct {
 	Mode   string `json:"mode"` // one of FolderModes, or PlaceMain for a chat's run in a worktree folder
 	Branch string `json:"branch,omitempty"`
@@ -362,18 +384,23 @@ type RunHead struct {
 	ContinuesRun    string    `db:"continues_run,null"`
 	RetryOf         string    `db:"retry_of,null"`
 	Line            string    `db:"line,null"`
-	RunnerID        string    `db:"runner_id,null"`
+	AccountID       string    `db:"account_id,null"`
+	LoginSeq        int64     `db:"login_seq"`
 	ClaimID         string    `db:"claim_id,null"`
-	ClaimedUntil    int64     `db:"claimed_until,null"`
+	Fence           int64     `db:"fence"`
+	Binding         int64     `db:"binding"`
+	ClaimEnd        string    `db:"claim_end"`
+	SessionGen      int       `db:"session_gen"`
 	Attempt         int       `db:"attempt"`
 	Program         string    `db:"program"`
 	RequestedAt     int64     `db:"requested_at"`
 	ClaimedAt       int64     `db:"claimed_at,null"`
+	PreparingAt     int64     `db:"preparing_at,null"`
+	LaunchedAt      int64     `db:"launched_at,null"`
 	AcceptedAt      int64     `db:"accepted_at,null"`
+	ReapedAt        int64     `db:"reaped_at,null"`
 	StopRequestedAt int64     `db:"stop_requested_at,null"`
 	ForcedAt        int64     `db:"forced_at,null"`
-	MachineName     string    `db:"machine_name"`
-	FolderLabel     string    `db:"folder_label"`
 	Place           *RunPlace `db:"place,json"`
 	UpdatedSeq      int64     `db:"updated_seq"`
 }
@@ -382,8 +409,9 @@ type RunHead struct {
 func (h RunHead) Run() Run {
 	return Run{ID: h.ID, WorkspaceID: h.WorkspaceID, SessionID: h.SessionID, ThreadID: h.ThreadID, AgentID: h.AgentID, ProjectID: h.ProjectID,
 		State: h.State, Reason: h.Reason, CauseSeq: h.CauseSeq, CauseType: h.CauseType, ByAgent: h.ByAgent, AskedBy: h.AskedBy, ContinuesRun: h.ContinuesRun, RetryOf: h.RetryOf, Line: h.Line,
-		RunnerID: h.RunnerID, ClaimID: h.ClaimID, ClaimedUntil: h.ClaimedUntil, Attempt: h.Attempt, Program: h.Program, RequestedAt: h.RequestedAt,
-		ClaimedAt: h.ClaimedAt, AcceptedAt: h.AcceptedAt, StopRequestedAt: h.StopRequestedAt, Forced: h.ForcedAt != 0, ForcedAt: h.ForcedAt, MachineName: h.MachineName, FolderLabel: h.FolderLabel,
+		AccountID: h.AccountID, LoginSeq: h.LoginSeq, ClaimID: h.ClaimID, Fence: h.Fence, Binding: h.Binding, ClaimEnd: h.ClaimEnd, SessionGen: h.SessionGen,
+		Attempt: h.Attempt, Program: h.Program, RequestedAt: h.RequestedAt, ClaimedAt: h.ClaimedAt, PreparingAt: h.PreparingAt, LaunchedAt: h.LaunchedAt,
+		AcceptedAt: h.AcceptedAt, ReapedAt: h.ReapedAt, StopRequestedAt: h.StopRequestedAt, Forced: h.ForcedAt != 0, ForcedAt: h.ForcedAt,
 		Place: h.Place, UpdatedSeq: h.UpdatedSeq}
 }
 

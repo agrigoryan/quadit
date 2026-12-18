@@ -1,12 +1,9 @@
-# What agents are built against, surface 6.x. Lines are only ever added here.
+# What agents are built against, surface 7.x. Lines are only ever added here.
 api DELETE /api/v1/auth/identities/{id}
 api DELETE /api/v1/auth/passkeys/{id}
 api DELETE /api/v1/auth/sessions/{id}
 api DELETE /api/v1/push/subscriptions
 api DELETE /api/v1/w/{workspace}/invites/{id}
-api DELETE /api/v1/w/{workspace}/runner
-api DELETE /api/v1/w/{workspace}/runner/folders/{project}
-api DELETE /api/v1/w/{workspace}/runners/{id}
 api DELETE /api/v1/w/{workspace}/samples
 api DELETE /api/v1/w/{workspace}/tokens/{id}
 api GET /.well-known/oauth-authorization-server
@@ -69,8 +66,6 @@ api GET /api/v1/w/{workspace}/my-work
 api GET /api/v1/w/{workspace}/projects/{key}/layout
 api GET /api/v1/w/{workspace}/projects/{key}/run-outlook
 api GET /api/v1/w/{workspace}/render
-api GET /api/v1/w/{workspace}/runner/runs/{id}/watch
-api GET /api/v1/w/{workspace}/runners
 api GET /api/v1/w/{workspace}/runs/{id}/items
 api GET /api/v1/w/{workspace}/runs/{id}/items/stream
 api GET /api/v1/w/{workspace}/search
@@ -95,7 +90,6 @@ api PATCH /api/v1/admin/users/{id}
 api PATCH /api/v1/auth/me
 api PATCH /api/v1/auth/passkeys/{id}
 api PATCH /api/v1/w/{workspace}/files/{id}
-api PATCH /api/v1/w/{workspace}/runners/{id}
 api POST /api/v1/admin/backups
 api POST /api/v1/admin/backups/{id}/restore-item
 api POST /api/v1/admin/mail/test
@@ -130,14 +124,6 @@ api POST /api/v1/w/{workspace}/import
 api POST /api/v1/w/{workspace}/integrations/{id}/sync
 api POST /api/v1/w/{workspace}/invites
 api POST /api/v1/w/{workspace}/memory
-api POST /api/v1/w/{workspace}/runner/claim
-api POST /api/v1/w/{workspace}/runner/runs/{id}/accept
-api POST /api/v1/w/{workspace}/runner/runs/{id}/end
-api POST /api/v1/w/{workspace}/runner/runs/{id}/items
-api POST /api/v1/w/{workspace}/runner/runs/{id}/renew
-api POST /api/v1/w/{workspace}/runner/worktrees
-api POST /api/v1/w/{workspace}/runners
-api POST /api/v1/w/{workspace}/runners/{id}/token
 api POST /api/v1/w/{workspace}/samples
 api POST /api/v1/w/{workspace}/secrets/env
 api POST /api/v1/w/{workspace}/secrets/{name}/request
@@ -153,8 +139,6 @@ api POST /oauth/register
 api POST /oauth/token
 api PUT /api/v1/admin/settings/{name}
 api PUT /api/v1/w/{workspace}/cursors/{name}
-api PUT /api/v1/w/{workspace}/runner
-api PUT /api/v1/w/{workspace}/runner/folders/{project}
 change agent.create
 change agent.create arg avatar
 change agent.create arg avatar optional

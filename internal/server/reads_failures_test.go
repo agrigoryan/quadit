@@ -197,7 +197,7 @@ func readsSiteWithLog(t *testing.T, st store.Store) (*site, *readsLog) {
 	hs.Start()
 	wait := runServer(ctx, srv)
 	t.Cleanup(func() { stop(); wait(); hs.Close() })
-	s := &site{url: base, dir: dir, owner: browser(), srv: srv}
+	s := &site{url: base, dir: dir, owner: browser(), srv: srv, st: st}
 	s.call(t, s.owner, "", "POST", "/api/v1/auth/setup", map[string]any{"name": "Aram", "email": "owner@example.com",
 		"password": "correct-horse-battery", "workspace_name": "Games"}, 201, nil)
 	return s, logs

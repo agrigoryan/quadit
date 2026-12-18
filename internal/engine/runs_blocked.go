@@ -1,9 +1,8 @@
 // Blocked by (W15): a requested run of a task waits while a task that
 // blocks it is not done with: not closed (cause open), or closed (done)
 // while its work may not be in its base yet: a run of it is at work,
-// claimed or running (cause working), or a computer's worktree of it, not
-// removed, holds commits not in its base (not_merged) or has not told what
-// it holds since a run took it (not_known). (A run of it only requested has done nothing yet,
+// claimed or running (cause working), or its live worktree holds commits
+// not in its base (not_merged) or is not known to hold none (not_known). (A run of it only requested has done nothing yet,
 // and starts only if still asked once claimed: it keeps nothing waiting.)
 // A canceled blocker never keeps it waiting; one with no worktree and no
 // run at work does until it is closed. Blocks that run in a circle keep no
@@ -16,22 +15,17 @@ package engine
 import (
 	"cmp"
 	"context"
-	"slices"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
 // blocker is the task that keeps a task's runs waiting: its key, and its
-// project, whose readers alone may be told the key and the computer; why
-// it does (one of core.BlockedCauses); and, closed, the name and the id of
-// the computer whose worktree or run of it it waits for, when that
-// computer stands.
+// project, whose readers alone may be told the key; and why it does (one
+// of core.BlockedCauses).
 type blocker struct {
 	key, projectID string
 	cause          string
-	computer       string
-	computerID     string
 }
 
 // blockWalkMost is how many tasks a walk along blocks reaches at most:
@@ -92,10 +86,9 @@ func (r runReads) readBlocks(st *standing, runs []core.Run) error {
 	if err != nil {
 		return err
 	}
-	computerOf := map[string]string{}
 	for _, b := range blockers {
-		if w, waits := waited[b.ID]; waits && cause[b.ID] == "" {
-			blocking[b.ID], cause[b.ID], computerOf[b.ID] = b, w.cause, w.computer
+		if why, waits := waited[b.ID]; waits && cause[b.ID] == "" {
+			blocking[b.ID], cause[b.ID] = b, why
 		}
 	}
 	if len(blocking) == 0 {
@@ -109,10 +102,6 @@ func (r runReads) readBlocks(st *standing, runs []core.Run) error {
 		}
 	}
 	reached, _, err := blocksReached(r.ctx, r.db, from, "")
-	if err != nil {
-		return err
-	}
-	names, err := r.computerNames(computerOf)
 	if err != nil {
 		return err
 	}
@@ -130,26 +119,18 @@ func (r runReads) readBlocks(st *standing, runs []core.Run) error {
 		}
 	}
 	for task, b := range chosen {
-		bl := blocker{key: b.Key, projectID: b.ProjectID, cause: cause[b.ID]}
-		if id := computerOf[b.ID]; names[id] != "" {
-			bl.computer, bl.computerID = names[id], id
-		}
-		st.blocks[task] = bl
+		st.blocks[task] = blocker{key: b.Key, projectID: b.ProjectID, cause: cause[b.ID]}
 	}
 	return nil
 }
 
-// waited is why a closed task's work may not be in its base yet (one of
-// core.BlockedCauses but open), and the computer it is waited on.
-type waited struct{ cause, computer string }
-
-// notMerged is, of the closed tasks, by id, those whose work may not be in
-// their base yet, each with why and the computer it waits for ("" for
-// none): a run of it at work (working), else a worktree that holds commits
-// not in its base (not_merged), else one that has not told what it holds
-// since a run took it (not_known).
-func (r runReads) notMerged(tasks []core.Task) (map[string]waited, error) {
-	out := map[string]waited{}
+// notMerged is, of the closed tasks, by id, why the work of those whose
+// work may not be in their base yet keeps a task waiting: a run of it at
+// work (working), else its live worktree, made, holds commits not in its
+// base (not_merged), else what its live worktree holds is not known
+// (not_known: being made, or unknown).
+func (r runReads) notMerged(tasks []core.Task) (map[string]string, error) {
+	out := map[string]string{}
 	if len(tasks) == 0 {
 		return out, nil
 	}
@@ -163,48 +144,27 @@ func (r runReads) notMerged(tasks []core.Task) (map[string]waited, error) {
 	if err != nil {
 		return nil, err
 	}
-	slices.SortFunc(open, func(a, b core.RunHead) int {
-		return cmp.Or(cmp.Compare(a.RequestedAt, b.RequestedAt), cmp.Compare(a.ID, b.ID))
-	})
 	for _, run := range open {
-		if _, has := out[taskOf[run.ThreadID]]; !has {
-			out[taskOf[run.ThreadID]] = waited{core.BlockedWorking, run.RunnerID}
-		}
+		out[taskOf[run.ThreadID]] = core.BlockedWorking
 	}
-	trees, err := store.ListIn[core.Worktree](r.ctx, r.db, "task_id", ids, store.Null("removed_at"))
+	trees, err := store.ListIn[core.Worktree](r.ctx, r.db, "task_id", ids, store.Eq("end_state", ""))
 	if err != nil {
 		return nil, err
 	}
-	slices.SortFunc(trees, func(a, b core.Worktree) int {
-		return cmp.Or(cmp.Compare(a.CreatedAt, b.CreatedAt), cmp.Compare(a.ID, b.ID))
-	})
-	// One known to hold commits not in its base before one not told yet.
-	for _, known := range []bool{true, false} {
-		for _, w := range trees {
-			if _, has := out[w.TaskID]; has || !w.Unmerged() || w.Known() != known {
-				continue
+	for _, w := range trees {
+		if _, has := out[w.TaskID]; has {
+			continue
+		}
+		switch w.Disk {
+		case core.DiskMade:
+			if w.Ahead > 0 {
+				out[w.TaskID] = core.BlockedNotMerged
 			}
-			out[w.TaskID] = waited{map[bool]string{true: core.BlockedNotMerged, false: core.BlockedNotKnown}[known], w.RunnerID}
+		case core.DiskMaking, core.DiskUnknown:
+			out[w.TaskID] = core.BlockedNotKnown
 		}
 	}
 	return out, nil
-}
-
-// computerNames is the name of each computer of ids that stands (not
-// removed), by id.
-func (r runReads) computerNames(ids map[string]string) (map[string]string, error) {
-	var runnerIDs []string
-	for _, id := range ids {
-		if id != "" {
-			runnerIDs = append(runnerIDs, id)
-		}
-	}
-	names := map[string]string{}
-	runners, err := store.ListIn[core.Runner](r.ctx, r.db, "id", runnerIDs, store.Null("removed_at"))
-	for _, rn := range runners {
-		names[rn.ID] = rn.Name
-	}
-	return names, err
 }
 
 // blocksReached walks blocks from each of the tasks from, a step at a

@@ -30,12 +30,12 @@ func TestTheClockGoesRoundEveryWorkspace(t *testing.T) {
 			x.agent("alpha")
 			x.do(x.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
 		}
-		lost := gone.claim(gone.computer(gone.owner.ID, "SVA"))
-		c := w.claim(w.computer(w.owner.ID, "SVA"))
+		lost := gone.claim(gone.ready("SVA"))
+		c := w.claim(w.ready("SVA"))
 		if _, err := st.Update(w.ctx(), "workspaces", map[string]any{"deleted_at": w.e.Now()}, store.Eq("id", gone.ws.ID)); err != nil {
 			t.Fatal(err)
 		}
-		k.pass(time.Minute)
+		k.pass(11 * time.Minute)
 		w.expire()
 		if r := w.run(c.Run.ID); r.State != core.RunRequested {
 			t.Fatalf("the lapsed claim after a deleted workspace: %+v", r)
@@ -67,9 +67,9 @@ func TestAPersonWhoLeftOneWorkspaceIsGoneFromIt(t *testing.T) {
 }
 
 // TestARunGoesOnOnlyWhileItMay: a run whose agent may no longer reach its
-// project is claimed by no computer; one whose person may no longer write
-// there takes no report, and its end is kept but posts no reply; one of a
-// project in the trash is claimed by none.
+// project is not claimed; one whose person may no longer write there takes
+// no transcript, and its end is kept but posts no reply; one of a project
+// in the trash is not claimed.
 func TestARunGoesOnOnlyWhileItMay(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -78,18 +78,19 @@ func TestARunGoesOnOnlyWhileItMay(t *testing.T) {
 		w.do(w.owner.ID, "project.create", M{"key": "OPS", "name": "Operations"})
 		w.agent("alpha")
 		bea := w.person("bea")
-		comp := w.computer(w.owner.ID, "SVA", "OPS")
+		comp := w.ready("SVA", "OPS")
 		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
 		w.do(w.owner.ID, "agent.update", M{"id": "@alpha", "scope": M{"projects": []string{"OPS"}}})
 		w.noClaim(comp)
 		w.do(w.owner.ID, "agent.update", M{"id": "@alpha", "scope": nil})
+		w.finish(comp, w.claim(comp), "Drawn.")
 
-		beas := w.computer(bea, "SVA", "OPS")
+		beas := comp
 		key := w.do(bea, "task.create", M{"project": "OPS", "title": "Rotate the keys", "assignee": "@alpha"}).Key
 		c := w.claim(beas)
 		w.accept(beas, c)
 		w.do(w.owner.ID, "member.update", M{"id": "@bea", "scope": M{"read_only": true}})
-		_, err := w.e.RenewRun(w.ctx(), w.ws.ID, report(beas, c))
+		_, err := w.e.WriteTranscript(w.ctx(), w.ws.ID, report(beas, c), engine.TranscriptWrite{})
 		claimLost(t, err)
 		if err := w.e.EndRun(w.ctx(), w.ws.ID, report(beas, c), engine.RunEnd{State: core.RunDone, Final: "Rotated."}); err != nil {
 			t.Fatal(err)
@@ -123,14 +124,13 @@ func TestAMovedTasksRunsStopAndAskAgain(t *testing.T) {
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		w.do(w.owner.ID, "project.create", M{"key": "OPS", "name": "Operations"})
 		alpha := w.agent("alpha")
-		sva, ops := w.computer(w.owner.ID, "SVA"), w.computer(w.owner.ID, "OPS")
+		sva, ops := w.ready("SVA"), w.ready("OPS")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 		waiting := w.claim(sva)
 		w.do(w.owner.ID, "task.move", M{"id": key, "project": "OPS"})
 		if r := w.run(waiting.Run.ID); r.State != core.RunStopped {
 			t.Fatalf("a claimed run of a task moved: %+v", r)
 		}
-		w.noClaim(sva)
 		c := w.claim(ops)
 		if c.Owner().Project != "OPS" || len(c.Items) != 1 || c.Items[0].Type != core.NoteAssigned {
 			t.Fatalf("the run asked again after the move: %s %d", c.Owner().Project, len(c.Items))
@@ -154,7 +154,6 @@ func TestAMovedTasksRunsStopAndAskAgain(t *testing.T) {
 		if conv.SessionState == core.SessionOK || conv.NativeSession != "" {
 			t.Fatalf("the conversation of a task moved: %+v", conv)
 		}
-		w.renew(ops, c)
 		if err := w.e.EndRun(w.ctx(), w.ws.ID, report(ops, c), engine.RunEnd{State: core.RunStopped}); err != nil {
 			t.Fatal(err)
 		}
@@ -171,7 +170,6 @@ func TestAMovedTasksRunsStopAndAskAgain(t *testing.T) {
 		if r := w.run(again.Run.ID); r.State != core.RunStopped {
 			t.Fatalf("a moved run whose stop was not said: %+v", r)
 		}
-		w.online(ops)
 		if last := w.claim(ops); last.Owner().Project != "OPS" || last.Session.Resume {
 			t.Fatalf("after the clock stopped a moved run: %s", seen(last))
 		}
@@ -191,7 +189,7 @@ func TestAMovedTasksRunsStopAndAskAgain(t *testing.T) {
 }
 
 // finish2 ends a running run done with final.
-func (w *world) finish2(r core.Runner, c *engine.Claim, final string) {
+func (w *world) finish2(r host, c *engine.Claim, final string) {
 	w.t.Helper()
 	if err := w.e.EndRun(w.ctx(), w.ws.ID, report(r, c), engine.RunEnd{State: core.RunDone, Final: final}); err != nil {
 		w.t.Fatal(err)
@@ -199,7 +197,7 @@ func (w *world) finish2(r core.Runner, c *engine.Claim, final string) {
 }
 
 // limited ends a running run with a usage limit.
-func (w *world) limited(r core.Runner, c *engine.Claim) {
+func (w *world) limited(r host, c *engine.Claim) {
 	w.t.Helper()
 	if err := w.e.EndRun(w.ctx(), w.ws.ID, report(r, c), engine.RunEnd{State: core.RunFailed, Reason: core.RunUsageLimit}); err != nil {
 		w.t.Fatal(err)
@@ -208,9 +206,9 @@ func (w *world) limited(r core.Runner, c *engine.Claim) {
 
 // TestAContinuationThatCannotResumeStartsAfresh: a run that was to go on in
 // a session after a usage limit starts afresh, with what it carried and
-// saying the last run was cut short, once its computer is removed or its
-// session is lost; met by the limit again before it starts, it still goes
-// on in that session.
+// saying the last run was cut short, once it is claimed under another
+// binding of the agents' hold or its session is given up; met by the limit
+// again before it starts, it still goes on in that session.
 func TestAContinuationThatCannotResumeStartsAfresh(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -218,7 +216,7 @@ func TestAContinuationThatCannotResumeStartsAfresh(t *testing.T) {
 		k := w.withClock()
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		alpha := w.agent("alpha")
-		laptop := w.computer(w.owner.ID, "SVA")
+		laptop := w.ready("SVA")
 		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
 		c := w.claim(laptop)
 		w.accept(laptop, c)
@@ -230,7 +228,6 @@ func TestAContinuationThatCannotResumeStartsAfresh(t *testing.T) {
 
 		// Met by the limit again before its program took the prompt.
 		k.pass(5 * time.Hour)
-		w.online(laptop)
 		again := w.claim(laptop)
 		if !again.Session.Resume || again.ContinuesRun != c.Run.ID {
 			t.Fatalf("the continuation's claim: resume %v, continues %q", again.Session.Resume, again.ContinuesRun)
@@ -240,31 +237,31 @@ func TestAContinuationThatCannotResumeStartsAfresh(t *testing.T) {
 			t.Fatalf("a continuation met by the limit again: %+v", next)
 		}
 
-		// Its computer removed.
-		if err := w.st.Write(w.ctx(), w.ws.ID, func(tx store.Tx) error {
-			return engine.EndComputerRuns(w.ctx(), tx, w.ws.ID, laptop.ID, time.UnixMilli(w.e.Now()))
-		}); err != nil {
-			t.Fatal(err)
+		// Claimed under another binding: its program home is not the one
+		// that keeps the session.
+		k.pass(5 * time.Hour)
+		desk := laptop
+		fresh, err := w.e.ClaimRun(w.ctx(), w.ws.ID, 1, 2)
+		if err != nil || fresh == nil {
+			t.Fatalf("the claim under another binding: %s, %v", seen(fresh), err)
 		}
-		if _, err := w.db().Update(w.ctx(), "runners", map[string]any{"removed_at": w.e.Now()}, store.Eq("id", laptop.ID)); err != nil {
-			t.Fatal(err)
-		}
-		desk := w.computer(w.owner.ID, "SVA")
-		fresh := w.claim(desk)
 		if fresh.ContinuesRun != "" || fresh.Session.Resume || fresh.Session.NativeSession != "" || !fresh.Interrupted || len(fresh.Items) == 0 {
-			t.Fatalf("a continuation whose computer was removed: continues %q, resume %v, session %q, interrupted %v, %d items",
+			t.Fatalf("a continuation claimed under another binding: continues %q, resume %v, session %q, interrupted %v, %d items",
 				fresh.ContinuesRun, fresh.Session.Resume, fresh.Session.NativeSession, fresh.Interrupted, len(fresh.Items))
 		}
 
-		// Its session lost, on the same computer.
+		// Its session given up, under the same binding.
 		w.accept(desk, fresh)
 		w.limited(desk, fresh)
-		if _, err := w.db().Update(w.ctx(), "agent_sessions", map[string]any{"session_state": core.SessionLost}, store.Eq("agent_id", alpha)); err != nil {
+		if _, err := w.db().Update(w.ctx(), "agent_sessions", map[string]any{"session_state": core.SessionNone, "native_session": "", "program": "", "folder": "", "binding": nil},
+			store.Eq("agent_id", alpha)); err != nil {
 			t.Fatal(err)
 		}
 		k.pass(5 * time.Hour)
-		w.online(desk)
-		lost := w.claim(desk)
+		lost, err := w.e.ClaimRun(w.ctx(), w.ws.ID, 1, 2)
+		if err != nil || lost == nil {
+			t.Fatalf("the claim after the session was given up: %s, %v", seen(lost), err)
+		}
 		if lost.ContinuesRun != "" || lost.Session.Resume || lost.Session.NativeSession != "" || len(lost.Items) == 0 {
 			t.Fatalf("a continuation whose session was lost: continues %q, resume %v, %d items", lost.ContinuesRun, lost.Session.Resume, len(lost.Items))
 		}
@@ -281,7 +278,7 @@ func TestWorkThatNoLongerAsksIsSettled(t *testing.T) {
 		w := newWorld(t, st)
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		alpha := w.agent("alpha")
-		comp := w.computer(w.owner.ID, "SVA")
+		comp := w.ready("SVA")
 		closed := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Closed", "assignee": "@alpha"}).Key
 		w.do(w.owner.ID, "task.update", M{"id": closed, "status": "done"})
 		w.expire()
@@ -295,7 +292,6 @@ func TestWorkThatNoLongerAsksIsSettled(t *testing.T) {
 		c := w.claim(comp)
 		w.accept(comp, c)
 		w.do(w.owner.ID, "task.update", M{"id": key, "status": "done"})
-		w.renew(comp, c)
 		w.do(w.owner.ID, "task.delete", M{"id": key})
 		if r := w.run(c.Run.ID); r.StopRequestedAt == 0 {
 			t.Fatalf("a running run of a task trashed: %+v", r)
@@ -326,7 +322,7 @@ func TestOnlyWhatStillAsksStartsARun(t *testing.T) {
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		alpha := w.agent("alpha")
 		bea := w.person("bea")
-		comp := w.computer(w.owner.ID, "SVA")
+		comp := w.ready("SVA")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss"}).Key
 		d := w.do(w.owner.ID, "decision.open", M{"task": key, "question": "Ink or pencil?", "ask": "@alpha", "options": []M{{"label": "Ink"}, {"label": "Pencil"}}}).Ref
 		w.do(w.owner.ID, "decision.close", M{"id": d})
@@ -355,7 +351,7 @@ func TestAnUnclearAnswerAsksOnlyWhileItsQuestionIsOpen(t *testing.T) {
 		w := newWorld(t, st)
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		alpha := w.agent("alpha")
-		comp := w.computer(w.owner.ID, "SVA")
+		comp := w.ready("SVA")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss"}).Key
 		d := w.do(w.owner.ID, "decision.open", M{"task": key, "question": "Ink or pencil?", "ask": "@alpha", "options": []M{{"label": "Ink"}, {"label": "Pencil"}}}).Ref
 		w.do(alpha, "decision.pick", M{"id": d, "option": 1})
@@ -382,7 +378,7 @@ func TestOnlyRecentEmptyRunsHoldAnAgentBack(t *testing.T) {
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 		w.ownRunsOf(delta, key, 2, 0)
 		k.pass(2 * time.Hour)
-		comp := w.computer(w.owner.ID, "SVA")
+		comp := w.ready("SVA")
 		c := w.claim(comp)
 		if _, err := w.asRun(alpha, c.Run.ID, "notification.read", M{"all": true}); err != nil {
 			t.Fatal(err)
@@ -409,7 +405,7 @@ func TestARunAsksItsOwnPerson(t *testing.T) {
 		alpha := w.agent("alpha")
 		bea := w.person("bea")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
-		mine := w.computer(w.owner.ID, "SVA")
+		mine := w.ready("SVA")
 		w.finish(mine, w.claim(mine), "Drawn.")
 		w.do(bea, "message.create", M{"task": key, "body": "@alpha which sword?"})
 		var beas core.Run
@@ -421,7 +417,7 @@ func TestARunAsksItsOwnPerson(t *testing.T) {
 		if beas.ID == "" {
 			t.Fatalf("no run for Bea")
 		}
-		w.claim(w.computer(bea, "SVA"))
+		w.claim(w.ready("SVA"))
 		d, err := w.asRun(alpha, beas.ID, "decision.open", M{"task": key, "question": "Katana or wakizashi?", "options": []M{{"label": "Katana"}, {"label": "Wakizashi"}}})
 		if err != nil {
 			t.Fatal(err)
@@ -446,7 +442,7 @@ func TestAReplyNamesNobodyForGood(t *testing.T) {
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		alpha := w.agent("alpha")
 		w.agent("beta")
-		comp := w.computer(w.owner.ID, "SVA")
+		comp := w.ready("SVA")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 		c := w.claim(comp)
 		w.finish(comp, c, "Drawn; @beta can ink it.")
@@ -476,7 +472,7 @@ func TestARunsReplyStaysAsSaid(t *testing.T) {
 		w := newWorld(t, st)
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		alpha := w.agent("alpha")
-		comp := w.computer(w.owner.ID, "SVA")
+		comp := w.ready("SVA")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 		w.finish(comp, w.claim(comp), "Drawn.")
 		var reply core.Message
@@ -496,9 +492,9 @@ func TestARunsReplyStaysAsSaid(t *testing.T) {
 }
 
 // TestAnAskedStopComesFirst: a running run asked to stop because its task
-// was trashed is left by the clock to its computer's word for the two
+// was trashed is left by the clock to the agents' word for the two
 // minutes a stop has, whatever else no longer stands; it ends stopped,
-// said by the computer or, past them, by the clock.
+// said by the agents or, past them, by the clock.
 func TestAnAskedStopComesFirst(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -506,7 +502,7 @@ func TestAnAskedStopComesFirst(t *testing.T) {
 		k := w.withClock()
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		w.agent("alpha")
-		comp := w.computer(w.owner.ID, "SVA")
+		comp := w.ready("SVA")
 		for _, said := range []bool{true, false} {
 			key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 			c := w.claim(comp)
@@ -521,14 +517,12 @@ func TestAnAskedStopComesFirst(t *testing.T) {
 					t.Fatal(err)
 				}
 			} else {
-				w.renew(comp, c)
 				k.pass(2*time.Minute + time.Second)
 				w.expire()
 			}
 			if r := w.run(c.Run.ID); r.State != core.RunStopped {
 				t.Fatalf("a run asked to stop (said by its computer: %v): %+v", said, r)
 			}
-			w.online(comp)
 		}
 	})
 }

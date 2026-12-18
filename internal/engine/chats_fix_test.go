@@ -373,7 +373,7 @@ func TestAnInheritedHandoffIsTheEngines(t *testing.T) {
 		w := o.world
 		ops := w.do(w.owner.ID, "project.create", M{"key": "OPS", "name": "Operations"}).Ref
 		w.do(w.owner.ID, "agent.update", M{"id": o.beta, "scope": M{"projects": []string{ops}}})
-		r := w.computer(o.mia, "OPS")
+		r := w.ready("OPS")
 		w.set(r, map[string]any{"parallel": 8})
 		w.do(o.mia, "message.create", M{"chat": o.chat, "body": "Ops too"})
 		c := o.claimOf(o.chat)
@@ -455,7 +455,7 @@ func TestAChatGoesOnInItsSessionAfterALimit(t *testing.T) {
 		mia := w.person("mia")
 		w.agent("alpha")
 		w.do(mia, "task.create", M{"project": "SVA", "title": "A task"})
-		r := w.computer(mia, "SVA")
+		r := w.ready("SVA")
 		w.worktrees(r, "SVA")
 		w.chat(mia, "@alpha", "Plan it")
 		c := w.claim(r)
@@ -465,7 +465,6 @@ func TestAChatGoesOnInItsSessionAfterALimit(t *testing.T) {
 		w.accept(r, c)
 		w.limited(r, c)
 		k.pass(5 * time.Hour)
-		w.online(r)
 		again := w.claim(r)
 		if !again.Session.Resume || again.ContinuesRun != c.Run.ID {
 			t.Fatalf("after the limit: resume %v, continues %q", again.Session.Resume, again.ContinuesRun)

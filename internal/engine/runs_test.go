@@ -50,62 +50,33 @@ func (w *world) tokenOf(run string) string {
 	return tokens[0].ID
 }
 
-// computer is a computer of owner's, online, with claude signed in and a
-// folder for each project key given.
-func (w *world) computer(owner string, projects ...string) core.Runner {
+// host stands for the install's agents in a test, made ready by w.ready:
+// the claims are made under the hold's first fence and binding.
+type host struct{}
+
+// ready makes the install's agents ready to take runs of the projects
+// whose keys are given (testdb.Agents).
+func (w *world) ready(projects ...string) host {
 	w.t.Helper()
-	now := w.e.Now()
-	r := core.Runner{ID: id.New(), WorkspaceID: w.ws.ID, OwnerID: owner, Name: "Computer " + id.New()[:4], Parallel: 2,
-		Programs: []core.RunnerProgram{{Program: core.ProgramClaude, SignedIn: true}}, SeenAt: now, CreatedAt: now}
-	err := w.st.Write(w.ctx(), w.ws.ID, func(tx store.Tx) error {
-		if err := tx.Insert(w.ctx(), r); err != nil {
-			return err
-		}
-		if err := tx.Insert(w.ctx(), core.Account{ID: id.New(), WorkspaceID: w.ws.ID, Kind: core.AccountCLILogin, Program: core.ProgramClaude,
-			RunnerID: r.ID, OwnerID: owner, Billing: core.BillingUnknown}); err != nil {
-			return err
-		}
-		for _, key := range projects {
-			var p core.Project
-			if err := tx.Get(w.ctx(), &p, store.Eq("key", key)); err != nil {
-				return err
-			}
-			if err := tx.Insert(w.ctx(), core.RunnerFolder{ID: id.New(), WorkspaceID: w.ws.ID, RunnerID: r.ID, ProjectID: p.ID, Label: "~/" + key,
-				Mode: core.FolderInPlace, CreatedAt: now}); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		w.t.Fatal(err)
-	}
-	return r
+	testdb.Agents(w.t, w.st, w.ws.ID, projects...)
+	return host{}
 }
 
-// online marks a computer as calling now.
-func (w *world) online(r core.Runner) {
+// claim claims the next run, failing when there is none.
+func (w *world) claim(host) *engine.Claim {
 	w.t.Helper()
-	if _, err := w.db().Update(w.ctx(), "runners", map[string]any{"seen_at": w.e.Now()}, store.Eq("id", r.ID)); err != nil {
-		w.t.Fatal(err)
-	}
-}
-
-// claim claims the next run for computer r, failing when there is none.
-func (w *world) claim(r core.Runner) *engine.Claim {
-	w.t.Helper()
-	c, err := w.e.ClaimRun(w.ctx(), w.ws.ID, r.ID, nil)
+	c, err := w.e.ClaimRun(w.ctx(), w.ws.ID, 1, 1)
 	if err != nil || c == nil {
-		w.t.Fatalf("claim on %s: %s, %v", r.Name, seen(c), err)
+		w.t.Fatalf("claim: %s, %v", seen(c), err)
 	}
 	return c
 }
 
-// noClaim checks that computer r finds no run to claim.
-func (w *world) noClaim(r core.Runner) {
+// noClaim checks that the agents find no run to claim.
+func (w *world) noClaim(host) {
 	w.t.Helper()
-	if c, err := w.e.ClaimRun(w.ctx(), w.ws.ID, r.ID, nil); err != nil || c != nil {
-		w.t.Fatalf("claim on %s: want none, got %s, %v", r.Name, seen(c), err)
+	if c, err := w.e.ClaimRun(w.ctx(), w.ws.ID, 1, 1); err != nil || c != nil {
+		w.t.Fatalf("claim: want none, got %s, %v", seen(c), err)
 	}
 }
 
@@ -119,28 +90,19 @@ func seen(c *engine.Claim) string {
 }
 
 // report is a new report on a claimed run.
-func report(r core.Runner, c *engine.Claim) engine.Report {
-	return engine.Report{ID: id.New(), RunID: c.Run.ID, ClaimID: c.Run.ClaimID, RunnerID: r.ID}
+func report(_ host, c *engine.Claim) engine.Report {
+	return engine.Report{ID: id.New(), RunID: c.Run.ID, ClaimID: c.Run.ClaimID}
 }
 
 // finish accepts a claimed run and ends it done with final.
-func (w *world) finish(r core.Runner, c *engine.Claim, final string) {
+func (w *world) finish(r host, c *engine.Claim, final string) {
 	w.t.Helper()
-	if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(r, c), id.New(), false, mainPlace(c)); err != nil {
+	if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(r, c), id.New(), c.Folder, false); err != nil {
 		w.t.Fatal(err)
 	}
 	if err := w.e.EndRun(w.ctx(), w.ws.ID, report(r, c), engine.RunEnd{State: core.RunDone, Final: final}); err != nil {
 		w.t.Fatal(err)
 	}
-}
-
-// mainPlace is the place an accept of claim c gives: {mode: main} for a
-// chat's run in a worktree folder's main checkout, else none.
-func mainPlace(c *engine.Claim) *engine.AcceptPlace {
-	if c.Place.Mode == core.PlaceMain {
-		return &engine.AcceptPlace{Mode: core.PlaceMain}
-	}
-	return nil
 }
 
 // runsOf is an agent's runs, oldest first.
@@ -319,7 +281,7 @@ func TestTheWakeRule(t *testing.T) {
 
 		// 8. An agent asking in a run, past a cap: four runs on the task in
 		// an hour, or two in a row that changed nothing.
-		comp := w.computer(mia, "SVA")
+		comp := w.ready("SVA")
 		claim := w.claim(comp)
 		w.ownRunsOf(beta, key, 4, 1)
 		if _, err := w.asRun(alpha, claim.Run.ID, "message.create", M{"task": key, "body": "@beta your turn"}); err != nil {
@@ -386,7 +348,7 @@ func TestPendingItemsMakeTheNextRun(t *testing.T) {
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		alpha := w.agent("alpha")
 		mia := w.person("mia")
-		mine, hers := w.computer(w.owner.ID, "SVA"), w.computer(mia, "SVA")
+		mine, hers := w.ready("SVA"), w.ready("SVA")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 
 		first := w.claim(mine)
@@ -456,14 +418,13 @@ func TestTheCapsCountAcrossComputers(t *testing.T) {
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		alpha, beta := w.agent("alpha"), w.agent("beta")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
-		one, two := w.computer(w.owner.ID, "SVA"), w.computer(w.owner.ID, "SVA")
+		one, two := w.ready("SVA"), w.ready("SVA")
 		agents := []string{alpha, beta}
 		handles := []string{"@beta", "@alpha"}
-		computers := []core.Runner{one, two}
+		computers := []host{one, two}
 		for i := 0; ; i++ {
 			comp := computers[i%2]
-			w.online(comp)
-			c, err := w.e.ClaimRun(w.ctx(), w.ws.ID, comp.ID, nil)
+			c, err := w.e.ClaimRun(w.ctx(), w.ws.ID, 1, 1)
 			if err != nil {
 				t.Fatal(err)
 			}

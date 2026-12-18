@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/server"
 	"github.com/agrigoryan/quadit/internal/store"
@@ -210,9 +211,9 @@ type richWorkspace struct {
 	n  *normaliser
 
 	callers []caller
-	artist  string // the token of the agent @artist, limited to SVA
-	ops     string // the token of the agent @ops
-	studio  string // the token of the owner's computer, with a folder for OPS
+	artist  string  // the token of the agent @artist, limited to SVA
+	ops     string  // the token of the agent @ops
+	agents  *agents // the install's agents, as the server runs them
 
 	ids map[string]string // what the recording asks by: a name -> an id
 	// called notes each GET route that was asked, as its pattern.
@@ -293,11 +294,6 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 		{name: "token-one-project", token: token(M{"name": "sva only", "projects": []string{"SVA"}})},
 		{name: "member-read-only", hc: cy},
 	}
-	// A computer each for the owner and Bea: each member sees their own, an
-	// admin both. (Folders come with a computer's registration, which makes
-	// it online for a minute: runners_test.go reads them.)
-	s.call(t, owner, "", "POST", w+"/runners", M{"name": "Studio"}, 201, nil)
-	s.call(t, bea, "", "POST", w+"/runners", M{"name": "Desk"}, 201, nil)
 
 	// What projects have: statuses, labels, epics, milestones, cycles,
 	// templates and standing preferences; one of each also deleted.
@@ -534,45 +530,58 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 	as(rw.artist, "claim gpu artist", "resource.acquire", M{"resource": "gpu", "task": "SVA-1", "note": "rendering the boss", "minutes": 24 * 60})
 	as(rw.ops, "claim staging ops", "resource.acquire", M{"resource": "staging", "task": "OPS-1", "minutes": 24 * 60})
 	as(rw.ops, "claim gpu ops", "resource.acquire", M{"resource": "gpu", "task": "OPS-2", "note": "after the artist", "minutes": 24 * 60})
-	// Agents' runs: the owner's computer takes the runs the owner's words
-	// asked for; the first ends with a reply, the next runs on, the rest
-	// wait in the queue.
-	laptop := s.readyComputer(t, owner, "3f9c0a7d5e21b864", "SVA", "OPS")
-	// Its runs work in worktrees of its folders.
-	s.call(t, nil, laptop, "PUT", w+"/runner/folders/SVA", M{"label": "~/sva", "mode": "worktree"}, 200, nil)
-	s.call(t, nil, laptop, "PUT", w+"/runner/folders/OPS", M{"label": "~/ops", "mode": "worktree", "base": "main"}, 200, nil)
+	// Agents' runs: the install's agents take the runs asked for, oldest
+	// first; the first ends with a reply, the next runs on, the rest wait in
+	// the queue.
+	laptop := s.readyAgents(t, "SVA", "OPS")
+	// Its runs work in worktrees of the projects' sources.
+	laptop.worktrees(t, "SVA")
+	laptop.worktrees(t, "OPS")
 	// Each writes a transcript as it goes.
 	transcript := func(name string, c *claimAnswer, items ...M) {
 		t.Helper()
 		rw.ids[name] = c.Claim.Run.ID
 		rw.n.name(c.Claim.Run.ID, name)
-		s.call(t, nil, laptop, "POST", w+"/runner/runs/"+c.Claim.Run.ID+"/items", M{"claim_id": c.Claim.Run.ClaimID, "items": items,
-			"usage": M{"model": "opus", "input_tokens": 1200, "output_tokens": 300, "context_tokens": 4000, "context_window": 200000}, "stage": "working"}, 200, nil)
+		if status, _, err := laptop.write(t, c.Claim.Run.ID, c.Claim.Run.ClaimID, M{"items": items,
+			"usage": M{"model": "opus", "input_tokens": 1200, "output_tokens": 300, "context_tokens": 4000, "context_window": 200000}, "stage": "working"}); status != 200 {
+			t.Fatalf("the transcript of %s: %v", name, err)
+		}
 	}
-	if c := s.claimRun(t, laptop, 0); c != nil {
-		runs := w + "/runner/runs/" + c.Claim.Run.ID
-		s.call(t, nil, laptop, "POST", runs+"/accept", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "program_session": id.New(),
-			"place": M{"mode": "worktree", "branch": "quadit/SVA-1-boss", "base": "main", "base_commit": "9a8b7c6d", "path": "~/sva/worktrees/SVA/SVA-1"}}, 200, nil)
+	// A worktree of a task the agents made: SVA-1's, and OPS-1's, which a
+	// reader of SVA alone does not see.
+	tree := func(c *claimAnswer, branch, head string, ahead, dirty int, bytes int64) {
+		t.Helper()
+		var src core.ProjectSource
+		if err := st.Get(t.Context(), &src, store.Eq("project_id", c.Claim.Task.ProjectID), store.Null("retired_at")); err != nil {
+			t.Fatal(err)
+		}
+		var run core.Run
+		if err := st.In(laptop.ws).Get(t.Context(), &run, store.Eq("id", c.Claim.Run.ID)); err != nil {
+			t.Fatal(err)
+		}
+		now := time.Now().UnixMilli()
+		if err := st.In(laptop.ws).Insert(t.Context(), core.Worktree{ID: id.New(), WorkspaceID: laptop.ws, ProjectID: src.ProjectID, SourceID: src.ID,
+			SourceRev: src.Rev, Binding: 1, TaskID: c.Claim.Task.ID, Generation: 1, AgentID: run.AgentID, Branch: branch, Base: "main", Setup: "none",
+			Disk: core.DiskMade, SeenHead: head, Ahead: ahead, Dirty: dirty, Bytes: bytes, SeenAt: now, CreatedAt: now, OpenedAt: now, UpdatedSeq: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if c := laptop.claim(t); c != nil {
+		laptop.accept(t, c)
+		tree(c, "quadit/SVA-1-boss", "1a2b3c4d", 2, 1, 2048)
 		transcript("run done", c, M{"ordinal": 1, "kind": "text", "state": "ok", "body": "Sketching the **two** phases."},
 			M{"ordinal": 2, "kind": "tool", "state": "ok", "tool": "Bash", "title": "ls art/", "body": "boss.png", "meta": M{"exit": 0, "ms": 40}},
 			M{"ordinal": 3, "kind": "subagent", "state": "ok", "tool": "Task", "title": "Check the palette", "body": "It fits."},
 			M{"ordinal": 4, "kind": "tool", "parent": 3, "state": "failed", "tool": "Read", "title": "palette.txt", "meta": M{"path": "art/palette.txt"}})
-		s.call(t, nil, laptop, "POST", runs+"/end", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "state": "done", "final": "Two phases drawn.",
-			"model": "opus", "usage": M{"model": "opus", "input_tokens": 1500, "output_tokens": 400, "turns": 3}, "files": []M{{"path": "art/boss.png", "added": 0, "removed": 0}},
-			"tree": M{"head": "1a2b3c4d", "ahead": 2, "dirty": 1}}, 200, nil)
+		laptop.endWith(t, c, M{"state": "done", "final": "Two phases drawn.",
+			"model": "opus", "usage": M{"model": "opus", "input_tokens": 1500, "output_tokens": 400, "turns": 3}, "files": []M{{"path": "art/boss.png", "added": 0, "removed": 0}}})
 	}
-	if c := s.claimRun(t, laptop, 0); c != nil {
-		s.call(t, nil, laptop, "POST", w+"/runner/runs/"+c.Claim.Run.ID+"/accept", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "program_session": id.New(),
-			"place": M{"mode": "worktree", "branch": "quadit/OPS-1-deploy", "base": "main", "base_commit": "0f1e2d3c", "path": "~/ops/worktrees/OPS/OPS-1"}}, 200, nil)
+	if c := laptop.claim(t); c != nil {
+		laptop.accept(t, c)
+		tree(c, "quadit/OPS-1-deploy", "5e6f7a8b", 1, 0, 0)
 		transcript("run running", c, M{"ordinal": 1, "kind": "thinking", "state": "ok", "meta": M{"ms": 900}},
 			M{"ordinal": 2, "kind": "tool", "state": "running", "tool": "Bash", "title": "go test ./..."})
 	}
-	// The laptop tells of the worktrees it holds: SVA-1's, and OPS-1's,
-	// which a reader of SVA alone does not see.
-	s.call(t, nil, laptop, "POST", w+"/runner/worktrees", M{"held": []M{
-		{"task": rw.id("task SVA-1"), "key": "SVA-1", "branch": "quadit/SVA-1-boss", "base": "main", "head": "1a2b3c4d", "ahead": 2, "dirty": 1, "bytes": 2048},
-		{"task": rw.id("task OPS-1"), "key": "OPS-1", "branch": "quadit/OPS-1-deploy", "base": "main", "head": "5e6f7a8b", "ahead": 1, "pushed": true, "kept": "in_use"},
-	}}, 200, nil)
 	var trees struct{ Worktrees []core.Worktree }
 	s.call(t, owner, "", "GET", w+"/list/worktrees", nil, 200, &trees)
 	for _, tree := range trees.Worktrees {
@@ -622,55 +631,50 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 		s.call(t, owner, "", "GET", w+"/list/deliveries", nil, 200, &out)
 		return len(out.Deliveries) == 1 && out.Deliveries[0].State == core.DeliveryOK
 	})
-	// A chat: Bea's, with @artist, about SVA. Her computer's folder works
-	// in worktrees, so the chat's run works in the main checkout; it hands
-	// a task off, asks Bea a decision on the chat and answers. None of it
-	// is a task: aChatShowsOnlyAsAChat reads every answer for it.
-	desk := s.readyComputer(t, bea, "7d1e5c9a2b4f6083", "SVA")
-	s.call(t, nil, desk, "PUT", w+"/runner/folders/SVA", M{"label": "~/sva", "mode": "worktree"}, 200, nil)
+	// A chat: Bea's, with @artist, about SVA; its run hands a task off,
+	// asks Bea a decision on the chat and answers. None of it is a task:
+	// aChatShowsOnlyAsAChat reads every answer for it.
 	chat := change(bea, "", "chat.create", M{"project": "SVA", "agent": "@artist", "message": "Plan the second boss; split it up."})
 	made("chat", chat)
 	rw.ids["chat key"], _ = chat["key"].(string)
-	if c := s.claimRun(t, desk, 0); c != nil {
+	if c := laptop.claim(t); c != nil {
 		rw.ids["run chat"] = c.Claim.Run.ID
 		rw.n.name(c.Claim.Run.ID, "run chat")
-		runs := w + "/runner/runs/" + c.Claim.Run.ID
-		s.call(t, nil, desk, "POST", runs+"/accept", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "program_session": id.New(), "place": M{"mode": "main"}}, 200, nil)
+		laptop.accept(t, c)
 		as(c.Claim.Token, "task handed off", "task.create", M{"project": "SVA", "title": "Second boss: the arena", "assignee": "@bea"})
 		as(c.Claim.Token, "decision chat", "decision.open", M{"chat": rw.id("chat"), "question": "One boss or two?", "ask": "@bea",
 			"options": []M{{"label": "One"}, {"label": "Two"}}})
-		s.call(t, nil, desk, "POST", runs+"/end", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "state": "done",
-			"final": "Split in two: the arena is handed to Bea; one question is yours."}, 200, nil)
+		laptop.endWith(t, c, M{"state": "done",
+			"final": "Split in two: the arena is handed to Bea; one question is yours."})
 	} else {
-		t.Fatal("Bea's computer did not claim the chat's run")
+		t.Fatal("the agents did not claim the chat's run")
 	}
-	// Bea closes the task handed off: the chat is told, on its activity
-	// line and in its agent's inbox.
-	change(bea, "", "task.update", M{"id": rw.id("task handed off"), "status": "Done"})
-	rw.settle()
 	// A chat of the owner's with @ops about OPS, which Bea and the SVA
 	// token may not read: its run hands a task of SVA to Bea, a hand-off
 	// across projects (to a person: a run of an agent's there would end
 	// by the clock, when it will), and asks the owner on the chat. Its title
 	// and words are markers the guard looks for (chatMarks). Then each
 	// chat's question is answered.
-	studio := s.readyComputer(t, owner, "5a0c3e8b1d7f2946", "OPS")
-	rw.studio = studio
+	rw.agents = laptop
 	opsChat := change(owner, "", "chat.create", M{"project": "OPS", "agent": "@ops", "title": "Nightshift zqopstitle",
 		"message": "Watch the zqopswords at night."})
 	made("chat OPS", opsChat)
 	rw.ids["chat OPS key"], _ = opsChat["key"].(string)
-	if c := s.claimRun(t, studio, 0); c != nil && c.Claim.Chat.Key == rw.ids["chat OPS key"] {
-		runs := w + "/runner/runs/" + c.Claim.Run.ID
-		s.call(t, nil, studio, "POST", runs+"/accept", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "program_session": id.New()}, 200, nil)
+	c := laptop.claim(t)
+	if c != nil && c.Claim.Chat.Key == rw.ids["chat OPS key"] {
+		laptop.accept(t, c)
 		as(c.Claim.Token, "task handed across", "task.create", M{"project": "SVA", "title": "Second boss: the night sky", "assignee": "@bea"})
 		as(c.Claim.Token, "decision chat OPS", "decision.open", M{"chat": rw.id("chat OPS"), "question": "Night or day?", "ask": "@aram",
 			"options": []M{{"label": "Night"}, {"label": "Day"}}})
-		s.call(t, nil, studio, "POST", runs+"/end", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "state": "done",
-			"final": "The night sky is the artist's."}, 200, nil)
+		laptop.endWith(t, c, M{"state": "done",
+			"final": "The night sky is the artist's."})
 	} else {
-		t.Fatal("the owner's computer did not claim the OPS chat's run")
+		t.Fatalf("the agents did not claim the OPS chat's run: %s", c.seen())
 	}
+	// Bea closes the task handed off: the chat is told, on its activity
+	// line and in its agent's inbox.
+	change(bea, "", "task.update", M{"id": rw.id("task handed off"), "status": "Done"})
+	rw.settle()
 	change(bea, "", "decision.pick", M{"id": rw.id("decision chat"), "option": "Two"})
 	change(owner, "", "decision.pick", M{"id": rw.id("decision chat OPS"), "option": "Night"})
 	change(owner, "", "task.update", M{"id": rw.id("task handed across"), "status": "Done"})
@@ -684,8 +688,7 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 }
 
 // aRunReadsNoChat asks every read with the token of a run of another
-// task than a chat, @artist's on SVA for the owner (on the owner's
-// computer, given a folder for SVA), and holds each answer
+// task than a chat, @artist's on SVA for the owner, and holds each answer
 // to the chat guard alone (it is not recorded): the run reads what both
 // its agent and its person may, so the OPS chat never shows, and the SVA
 // chat only where a chat may.
@@ -693,11 +696,10 @@ func (rw *richWorkspace) aRunReadsNoChat() {
 	s, t := rw.s, rw.t
 	t.Helper()
 	music, _ := s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Second boss: the music", "assignee": "@artist"})["key"].(string)
-	s.call(t, nil, rw.studio, "PUT", w+"/runner", registration("5a0c3e8b1d7f2946"), 200, nil)
-	s.call(t, nil, rw.studio, "PUT", w+"/runner/folders/SVA", M{"label": "~/sva", "mode": "in_place"}, 200, nil)
+	// The agents take the runs oldest first: those before it are ended.
 	token := ""
-	for range 4 {
-		c := s.claimRun(t, rw.studio, 0)
+	for range 8 {
+		c := rw.agents.claim(t)
 		if c == nil {
 			t.Fatal("no run of @artist's on a task to read with")
 		}
@@ -705,6 +707,8 @@ func (rw *richWorkspace) aRunReadsNoChat() {
 			token = c.Claim.Token
 			break
 		}
+		rw.agents.accept(t, c)
+		rw.agents.end(t, c, engine.RunEnd{State: core.RunDone, Final: "Done."})
 	}
 	rec := &recording{rw: rw, who: caller{name: "run-token", token: token}}
 	for _, r := range rw.reads() {
@@ -950,7 +954,6 @@ func (rw *richWorkspace) reads() []read {
 	add(inWS("/files/{id}", "/files/"+id("project SVA"))...)
 	add(read{route: "GET /f/{id}/{name...}", path: "/f/" + id("project SVA") + "/x.txt"})
 	add(inWS("/tokens", "/tokens")...)
-	add(inWS("/runners", "/runners")...)
 	add(inWS("/secrets", "/secrets", "/secrets?format=text")...)
 	add(inWS("/invites", "/invites")...)
 	add(inWS("/integrations/{id}/webhook", "/integrations/"+id("integration github")+"/webhook", "/integrations/"+id("integration OPS")+"/webhook", "/integrations/"+id("project SVA")+"/webhook")...)
@@ -1106,8 +1109,6 @@ var notRecorded = map[string]string{
 	"GET /api/v1/w/{ws}/events/stream": "recorded by its own reader (stream), which stops at the last event instead of waiting",
 	"GET /api/v1/w/{ws}/export":        "recorded by its own reader (export), which unpacks the archive",
 	"GET /licenses":                    "the same text for everyone, signed in or not, and checked by TestTheLicensesAreServed",
-	"GET /api/v1/w/{ws}/runner/runs/{id}/watch": "a computer's own, with its own token, which every other caller is refused (TestARunnerTokenOpensOnlyTheRunnerRoutes); " +
-		"what it answers is checked by TestARunGoesThroughTheRoutes",
 }
 
 // collectionNames are the lists /list/{collection} has, in the order they

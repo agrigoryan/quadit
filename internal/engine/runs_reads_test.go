@@ -75,7 +75,8 @@ func TestTheQueueReadsAFewTimesWhateverItsLength(t *testing.T) {
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		w.do(w.owner.ID, "agent.create", M{"program": "codex", "name": "Codie", "handle": "codie"})
 		w.agent("alpha")
-		comp := w.computer(w.owner.ID, "SVA")
+		w.ready("SVA")
+		w.install("programs", map[string]any{"found": false, "version": "", "path": ""}, store.Eq("program", core.ProgramCodex))
 		for range 200 {
 			w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Port a level", "assignee": "@codie"})
 		}
@@ -85,11 +86,11 @@ func TestTheQueueReadsAFewTimesWhateverItsLength(t *testing.T) {
 		w.expire()
 		swept := reads.Load()
 		reads.Store(0)
-		c, err := w.e.ClaimRun(w.ctx(), w.ws.ID, comp.ID, nil)
+		c, err := w.e.ClaimRun(w.ctx(), w.ws.ID, 1, 1)
 		claimed := reads.Load()
 		t.Logf("for 201 runs waiting: the clock read %d times, the claim %d", swept, claimed)
 		if err != nil || c == nil || c.Owner().Key != last {
-			t.Fatalf("the claim behind 200 runs no computer takes: %s, %v", seen(c), err)
+			t.Fatalf("the claim behind 200 runs the agents cannot take: %s, %v", seen(c), err)
 		}
 		if swept > 40 || claimed > 60 {
 			t.Errorf("the clock read %d times and the claim %d, for 201 runs waiting", swept, claimed)
@@ -119,7 +120,7 @@ func (d failingDB) List(ctx context.Context, dst any, q store.Q) error {
 
 // TestTheClockGoesOnPastABatchThatFails: the clock reads the open runs a
 // batch at a time, and a batch it cannot read keeps none of the others
-// from their steps: behind 600 runs no computer takes, a claim that lapsed
+// from their steps: behind 600 runs the agents cannot take, a claim that lapsed
 // is still put back.
 func TestTheClockGoesOnPastABatchThatFails(t *testing.T) {
 	t.Parallel()
@@ -130,13 +131,14 @@ func TestTheClockGoesOnPastABatchThatFails(t *testing.T) {
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		w.do(w.owner.ID, "agent.create", M{"program": "codex", "name": "Codie", "handle": "codie"})
 		w.agent("alpha")
-		laptop := w.computer(w.owner.ID, "SVA")
+		laptop := w.ready("SVA")
+		w.install("programs", map[string]any{"found": false, "version": "", "path": ""}, store.Eq("program", core.ProgramCodex))
 		for range 600 {
 			w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Port a level", "assignee": "@codie"})
 		}
 		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
 		c := w.claim(laptop)
-		k.pass(time.Minute)
+		k.pass(11 * time.Minute)
 		armed.Store(true)
 		if err := w.e.ExpireRuns(w.ctx()); err == nil {
 			t.Fatal("the clock says nothing of the batch it could not read")

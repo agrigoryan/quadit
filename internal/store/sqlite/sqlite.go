@@ -21,13 +21,12 @@ import (
 
 	_ "modernc.org/sqlite" // pure-Go driver: the binary needs no C toolchain
 
-	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/store/sqlstore"
 )
 
 // Open opens (and creates if missing) the database file at path and brings
-// its schema up to date. A database before store.OldestSchema is refused
-// (store.ErrOldDatabase), as it is.
+// its schema up to date. A database before store.OldestSchema that holds a
+// workspace or a person is refused (store.ErrOldDatabase), as it is.
 func Open(ctx context.Context, path string) (*sqlstore.Store, error) { return OpenAt(ctx, path, 0) }
 
 // OpenToRead opens the database file at path to look at it as it is,
@@ -229,9 +228,14 @@ func OpenAt(ctx context.Context, path string, upTo int) (*sqlstore.Store, error)
 		_ = db.Close() // the error that matters is the one reading the version
 		return nil, fmt.Errorf("sqlite: %s: %w", path, err)
 	}
-	if upTo == 0 && cur > 0 && cur < store.OldestSchema {
-		_ = db.Close() // the refusal is what matters
-		return nil, fmt.Errorf("sqlite: %s is at schema version %d: %w", path, cur, store.TooOld(int64(cur)))
+	if upTo == 0 {
+		// A database before store.OldestSchema is refused, unless it holds
+		// no workspace and no person: a fresh install stopped between two
+		// versions.
+		if err := st.RefuseOld(ctx, cur); err != nil {
+			_ = db.Close() // the refusal is what matters
+			return nil, fmt.Errorf("sqlite: %s: %w", path, err)
+		}
 	}
 	// Only a database this binary takes has its stale copies cleared.
 	removeStaleCopies(path)

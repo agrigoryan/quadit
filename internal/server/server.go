@@ -303,27 +303,10 @@ type httpError struct {
 	Code       string // what a client compares: "unauthorized", "rate_limited", …
 	Message    string // what a person reads
 	RetryAfter int    // seconds to wait, sent as Retry-After when not 0
-	Reason     string // what a program acts on, when there is more to say than the code (reasonComputerGone)
+	Reason     string // what a program acts on, when there is more to say than the code
 }
 
 func (e *httpError) Error() string { return e.Code + ": " + e.Message }
-
-// reasonComputerGone is the reason of every refusal on a computer's own
-// route that comes of the computer's own standing: its token was revoked or
-// replaced, the computer was removed, or its owner no longer stands in the
-// workspace. A computer told it stops asking with that token; no other
-// refusal carries it.
-const reasonComputerGone = "computer_gone"
-
-// computerGone refuses a computer that no longer stands (reasonComputerGone),
-// with status 401 or 403.
-func computerGone(status int, msg string) error {
-	code := "unauthorized"
-	if status == 403 {
-		code = engine.CodeForbidden
-	}
-	return &httpError{Status: status, Code: code, Reason: reasonComputerGone, Message: msg}
-}
 
 // now is the time of the queue of runs (Config.Clock).
 func (s *Server) now() time.Time { return time.UnixMilli(s.eng.Now()) }
@@ -381,11 +364,6 @@ type c struct {
 	// (signedIn, settingUpSecondStep, firstStepPassed); identify holds the
 	// session to it.
 	needs signInNeeds
-	// forComputer marks a computer's own route (computer): identify lets
-	// a computer's token in there and nowhere else, and nothing else in.
-	forComputer bool
-	// runner is the computer calling, on its own routes (computer).
-	runner *core.Runner
 }
 
 // signInNeeds is how far a session's sign-in must have come for a route to
@@ -556,46 +534,12 @@ func (x *c) body(v any) error {
 	if x.sess != nil && !saysJSON(x.r) {
 		return errBad("request body: send it as JSON, with Content-Type: application/json")
 	}
-	var in io.Reader = http.MaxBytesReader(x.w, x.r.Body, 16<<20)
-	if x.forComputer {
-		raw, err := io.ReadAll(in)
-		if err != nil {
-			return errBad("request body: %s", engine.PlainJSON(err))
-		}
-		in = bytes.NewReader(withoutNUL(raw))
-	}
-	dec := json.NewDecoder(in)
+	dec := json.NewDecoder(http.MaxBytesReader(x.w, x.r.Body, 16<<20))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		return errBad("request body: %s", engine.PlainJSON(err))
 	}
 	return nil
-}
-
-// withoutNUL is a JSON text with every NUL its strings hold made U+FFFD:
-// what a computer sends is a program's output, which may hold one, and
-// Postgres keeps no NUL in text (SQLite would, and a restore to Postgres
-// would then fail). Every computer's route reads its body through here,
-// so no text a computer sends keeps one. A backslash outside a string is
-// not JSON, so each escape met is one inside a string.
-func withoutNUL(raw []byte) []byte {
-	if !bytes.Contains(raw, []byte(`\u0000`)) {
-		return raw
-	}
-	out := make([]byte, 0, len(raw))
-	for i := 0; i < len(raw); i++ {
-		switch {
-		case raw[i] != '\\' || i+1 == len(raw):
-			out = append(out, raw[i])
-		case bytes.HasPrefix(raw[i:], []byte(`\u0000`)):
-			out = append(out, `\ufffd`...)
-			i += len(`\u0000`) - 1
-		default:
-			out = append(out, raw[i], raw[i+1]) // an escape of its own: \\ or another
-			i++
-		}
-	}
-	return out
 }
 
 // bodyWait is how long a caller who is not signed in has to send a
@@ -809,22 +753,12 @@ func (s *Server) signedInFor(needs signInNeeds, h handler) http.HandlerFunc {
 // projects the caller may read and a database bound to the workspace.
 // Last, the URL's number, yes/no and date parameters are checked
 // (checkParams).
-func (s *Server) workspaceMember(h handler) http.HandlerFunc { return s.inWorkspace(false, h) }
-
-// inWorkspace is workspaceMember, or for a computer's own route when
-// forComputer is set, with the computer calling in x.runner (computer).
-func (s *Server) inWorkspace(forComputer bool, h handler) http.HandlerFunc {
+func (s *Server) workspaceMember(h handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		x := &c{s: s, w: w, r: r, forComputer: forComputer}
+		x := &c{s: s, w: w, r: r}
 		err := s.identify(r.Context(), x)
 		if err == nil {
 			err = s.enterWorkspace(r.Context(), x, r.PathValue("ws"))
-			if err != nil && forComputer {
-				err = s.ownerStands(r.Context(), x.token, err)
-			}
-		}
-		if err == nil && forComputer {
-			x.runner, err = tokensComputer(r.Context(), x.db, x.token)
 		}
 		if err == nil {
 			err = checkParams(r.URL.Query())
@@ -843,16 +777,11 @@ const sessionCookie = "quadit_session"
 // identify finds who is asking: a token in the Authorization header, or a
 // session cookie, which it holds to x.needs. It fills in x.user and
 // x.token or x.sess, and counts the request against the caller's rate
-// limit unless it is made inside another request (inProcess). A
-// computer's own route takes the computer's token and nothing else
-// (identifyByToken).
+// limit unless it is made inside another request (inProcess).
 func (s *Server) identify(ctx context.Context, x *c) error {
 	now := time.Now().UnixMilli()
 	if h := x.r.Header.Get("Authorization"); h != "" {
 		return s.identifyByToken(ctx, x, h, now)
-	}
-	if x.forComputer {
-		return errUnauthorized("this is a computer's own route: send the computer's token")
 	}
 	return s.identifyBySession(ctx, x, now)
 }
@@ -866,11 +795,6 @@ func (s *Server) identifyByToken(ctx context.Context, x *c, header string, now i
 	if err != nil {
 		return err
 	}
-	if !there && x.forComputer {
-		if revoked, err := s.revokedComputerToken(ctx, tok); err != nil || revoked {
-			return cmp.Or(err, computerGone(401, "this computer's token was revoked: the computer was given a new one, or removed"))
-		}
-	}
 	if !there {
 		// Guesses are counted by where they come from.
 		if lerr := s.limits.check("bad:"+s.clientIP(x.r), limitBadTokens); lerr != nil && x.r.RemoteAddr != selfCallAddr {
@@ -881,24 +805,12 @@ func (s *Server) identifyByToken(ctx context.Context, x *c, header string, now i
 	if t.ExpiresAt != 0 && t.ExpiresAt < now {
 		return errUnauthorized("this token has expired")
 	}
-	// A computer's token runs agents' work on a person's machine, and may do
-	// nothing else: it opens the computer's own routes and no other, and
-	// those take no other token. Decided here, where every token is
-	// resolved, so that a route is closed to it unless it is one of them.
-	switch isComputers := t.Kind == core.TokenRunner; {
-	case t.Kind == core.TokenRun && !s.runRoutes[x.r.Pattern]:
+	// A run's token is decided here, where every token is resolved, so
+	// that a route is closed to it unless it is one an agent works on.
+	if t.Kind == core.TokenRun && !s.runRoutes[x.r.Pattern] {
 		return errForbidden("a run's token works only on the routes an agent works on")
-	case isComputers && !x.forComputer:
-		return errForbidden("a computer's token works only on the computer's own routes (/runner)")
-	case !isComputers && x.forComputer:
-		return errForbidden("this is a computer's own route: send the computer's token")
 	}
 	if err := s.loadAccount(ctx, x, t.UserID, "this token's account is disabled"); err != nil {
-		// Only an account found gone or disabled is the computer's owner
-		// gone; a lookup that failed is the server's failure.
-		if he := (*httpError)(nil); t.Kind == core.TokenRunner && errors.As(err, &he) && he.Status == 401 {
-			return computerGone(403, "the computer's owner may no longer act in this workspace")
-		}
 		return err
 	}
 	x.token = &t
@@ -910,13 +822,8 @@ func (s *Server) identifyByToken(ctx context.Context, x *c, header string, now i
 	if now-t.LastUsedAt > signInWriteEvery {
 		_, _ = s.st.Update(ctx, "api_tokens", map[string]any{"last_used_at": now}, store.Eq("id", t.ID)) // best effort: last use is shown to people, and written again on the next call
 	}
-	switch {
-	case ctx.Value(inProcess{}) != nil:
+	if ctx.Value(inProcess{}) != nil {
 		return nil // the server working for the caller, inside one request already counted
-	case x.r.Pattern == transcriptWriteRoute:
-		// Counted for the computer here, refused or not, and per run by
-		// its handler.
-		return s.limits.check("transcripts:"+t.ID, limitTranscriptPerComputer)
 	}
 	return s.limits.check("t:"+t.ID, limitPerToken)
 }
@@ -1043,10 +950,7 @@ func (s *Server) enter(ctx context.Context, x *c, ws core.Workspace) error {
 	if err := x.holdToRun(ctx); err != nil {
 		return err
 	}
-	// A computer calling is not its owner being here.
-	if !x.forComputer {
-		s.touchPresence(ctx, x, "")
-	}
+	s.touchPresence(ctx, x, "")
 	return nil
 }
 

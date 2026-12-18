@@ -112,7 +112,6 @@ type TranscriptAnswer struct {
 // words are kept. Each item takes one rev, in the order sent, and a write
 // of usage or stage alone takes one; a write of nothing takes none and
 // only answers. rep.ID is not needed (a write sent again writes the same);
-// rep.StandsRead is asked in place of rep.Stands, which locks.
 func (e *Engine) WriteTranscript(ctx context.Context, workspaceID string, rep Report, w TranscriptWrite) (TranscriptAnswer, error) {
 	if err := w.check(e.now().UnixMilli()); err != nil {
 		return TranscriptAnswer{}, err
@@ -180,17 +179,11 @@ func (e *Engine) WriteTranscript(ctx context.Context, workspaceID string, rep Re
 	return answer, err
 }
 
-// standing is what a renewal checks of a run's report, read through db at
-// now and locking nothing: its computer still stands (rep.StandsRead),
-// the run is held under its claim (heldIn; one not there is a claim lost,
-// so that a computer learns nothing of runs not its own), and it may go
-// on, unless a stop was asked (mustGoOn).
+// standing is what a transcript's write checks of a run's report, read
+// through db at now and locking nothing: the run is held under its claim
+// (heldIn; one not there is a claim lost), and it may go on, unless a stop
+// was asked (mustGoOn).
 func (e *Engine) standing(ctx context.Context, db store.DB, rep Report, now int64) (core.Run, error) {
-	if rep.StandsRead != nil {
-		if err := rep.StandsRead(db); err != nil {
-			return core.Run{}, err
-		}
-	}
 	run, err := heldIn(ctx, db, rep, now)
 	if ee, refused := errors.AsType[*Error](err); refused && ee.Code == CodeNotFound {
 		return run, claimLost()

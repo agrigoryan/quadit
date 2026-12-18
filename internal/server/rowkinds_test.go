@@ -21,10 +21,8 @@ var notRowKinds = map[string]string{
 	"refs":            "with the task or the page that is mentioned",
 	"doc_presence":    "POST /docs/{id}/presence, with the page",
 	"task_keys":       "never read out: the keys a task had before it moved",
-	"runners":         "GET /runners, to the person who owns the computer and to admins, and PUT /runner to the computer itself",
-	"accounts":        "with their computer (GET /runners)",
-	"runner_folders":  "with their computer (GET /runners)",
-	"agent_sessions":  "never read out: what a claim answers of the program's session (POST /runner/claim)",
+	"project_sources": "not read out yet: the agents' claim reads its folder (engine.ClaimRun)",
+	"agent_sessions":  "never read out: what a claim gives the agents of the program's session (engine.ClaimRun)",
 	"run_items":       "GET /runs/{id}/items and its stream, to whoever may read the run's task",
 	"run_transcripts": "GET /runs/{id}/items and its stream, with the run's items",
 }

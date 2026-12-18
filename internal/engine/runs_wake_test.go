@@ -28,7 +28,7 @@ func TestACapSaysWhenItLifts(t *testing.T) {
 			w.do(mia, "task.create", M{"project": "SVA", "title": "Port a level"})
 		}
 		w.do(mia, "message.create", M{"task": "SVA-1", "body": "@alpha draw it"})
-		claim := w.claim(w.computer(mia, "SVA"))
+		claim := w.claim(w.ready("SVA"))
 		now := w.e.Now()
 		hour := time.Hour.Milliseconds()
 

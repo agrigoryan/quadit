@@ -229,6 +229,6 @@ func (s *Server) handleRevokeToken(x *c) error {
 func tokenKeeper(x *c) func(core.APIToken) bool {
 	admin := x.member.Role.AtLeast(core.RoleAdmin)
 	return func(t core.APIToken) bool {
-		return t.Kind != core.TokenRunner && t.Kind != core.TokenRun && (admin || t.UserID == x.member.UserID)
+		return t.Kind != core.TokenRun && (admin || t.UserID == x.member.UserID)
 	}
 }

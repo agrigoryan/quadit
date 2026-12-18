@@ -1,4 +1,4 @@
-// The server's clock on runs, and a computer removed. Every server runs
+// The server's clock on runs. Every server runs
 // the clock; each step is one conditional write, so two servers doing the
 // same step do no harm: the second finds the run moved and writes nothing.
 
@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/store"
@@ -20,10 +19,10 @@ import (
 // workspace (a deleted one is skipped; one that fails is reported and the
 // others are done all the same):
 //
-//   - a running run asked to stop is left to its computer's word for
+//   - a running run asked to stop is left to the agents' word for
 //     stopWithin (forceWithin once a person asked it killed), whatever
-//     else no longer stands; past it, or its claim lapsed, it is stopped,
-//     its stop not confirmed;
+//     else no longer stands; past it, it is stopped, its stop not
+//     confirmed;
 //   - an open run that may no longer go on (goOn: its task, project or
 //     workspace gone, its person or agent no longer standing there) failed,
 //     interrupted, or when it was not claimed, is not started, no longer
@@ -31,16 +30,12 @@ import (
 //   - a requested run whose items, or its line's for a continuation, no
 //     longer ask anything (its task closed, trashed or given to another,
 //     its question answered) is not started, no longer asked;
-//   - a claimed run whose claim lapsed goes back to requested, its claim
-//     cleared and its token revoked, one attempt more; after attemptsMost
-//     it failed, start_failed. One whose program has not taken the prompt
-//     acceptWithin after the claim is taken as lapsed, however renewed;
-//   - a running run whose claim lapsed more than staleRunning ago failed,
-//     interrupted: what it carried stays with it, nothing is replayed. In
-//     that wait no report of it is taken (held): the wait only keeps the
-//     conversation from starting another run while the program may still
-//     be at work in the folder of a computer asleep, which drops the run
-//     once it wakes and hears its claim is lost;
+//   - a claimed run whose program has not taken the prompt acceptWithin
+//     after the claim lapsed: one never launched goes back to requested,
+//     its claim cleared and its token revoked, one attempt more (after
+//     attemptsMost it failed, start_failed); one launched, or that made
+//     changes, failed, interrupted, and is not asked again (no launched run
+//     returns to requested);
 //   - a chat's outcomes held pending (a cap reached, its person not a
 //     current member) start their run once that no longer holds
 //     (reconsiderOutcomes).
@@ -133,16 +128,12 @@ const (
 	stepStartFailed
 	stepUnclaim
 	stepStop
-	stepInterrupt
 	stepBegunLapsed
 )
 
-// begunLapsed is the summary of a claimed run whose claim lapsed after it
-// made changes: its program had begun, so it is not asked again.
-const begunLapsed = "Its program had begun to work (it made changes with the run's token) when its computer stopped renewing the claim, so the run is not asked again: see what it did before asking again."
-
-// begunRemoved is begunLapsed for a claimed run whose computer was removed.
-const begunRemoved = "Its program had begun to work (it made changes with the run's token) when its computer was removed, so the run is not asked again: see what it did before asking again."
+// begunLapsed is the summary of a claimed run whose claim lapsed after its
+// program was launched: it may have begun, so it is not asked again.
+const begunLapsed = "Its program had begun (it was started, or made changes with the run's token) when its claim lapsed before it took the prompt, so the run is not asked again: see what it did before asking again."
 
 // clockStep is the step the clock takes on run now, read as stored.
 func (r runReads) clockStep(run core.Run) (int, error) {
@@ -181,8 +172,8 @@ func (r runReads) stepOf(run core.Run, goOn, asking bool) int {
 		return stepNone
 	}
 	// An asked stop comes first, whatever else no longer stands: the
-	// computer has stopWithin to say the run stopped (forceWithin once
-	// forced); past it, or its claim lapsed, the clock ends it stopped.
+	// agents have stopWithin to say the run stopped (forceWithin once
+	// forced); past it, the clock ends it stopped.
 	if run.State == core.RunRunning && run.StopRequestedAt != 0 {
 		if ClaimHolds(run, r.at) {
 			return stepNone
@@ -195,19 +186,16 @@ func (r runReads) stepOf(run core.Run, goOn, asking bool) int {
 	case !goOn:
 		return stepEndGone
 	}
-	lapsed := run.ClaimedUntil != 0 && run.ClaimedUntil < r.at ||
-		run.State == core.RunClaimed && run.ClaimedAt < r.at-acceptWithin.Milliseconds()
+	lapsed := run.State == core.RunClaimed && run.ClaimedAt < r.at-acceptWithin.Milliseconds()
 	switch {
 	case run.State == core.RunRequested && !asking:
 		return stepNoLongerAsked
-	case run.State == core.RunClaimed && lapsed && run.Changes > 0:
+	case lapsed && (run.LaunchedAt != 0 || run.Changes > 0):
 		return stepBegunLapsed
-	case run.State == core.RunClaimed && lapsed && run.Attempt >= attemptsMost:
+	case lapsed && run.Attempt >= attemptsMost:
 		return stepStartFailed
-	case run.State == core.RunClaimed && lapsed:
+	case lapsed:
 		return stepUnclaim
-	case run.State == core.RunRunning && run.ClaimedUntil < r.at-staleRunning.Milliseconds():
-		return stepInterrupt
 	}
 	return stepNone
 }
@@ -292,24 +280,25 @@ func (c *cx) expire(runID string) error {
 		}
 	case stepStop:
 		_, err = c.end(&run, []string{core.RunRunning}, ending{state: core.RunStopped})
-	case stepInterrupt:
-		_, err = c.end(&run, []string{core.RunRunning}, ending{state: core.RunFailed, reason: core.RunInterrupted})
 	case stepBegunLapsed:
 		_, err = c.end(&run, []string{core.RunClaimed}, ending{state: core.RunFailed, reason: core.RunInterrupted, summary: begunLapsed})
 	}
 	return err
 }
 
-// unclaim puts a claimed run back to requested, at attempt: its claim
-// cleared, its token revoked, and its place, the folder's that claimed
-// it. What its claim fixed stays with it.
+// unclaim puts a claimed run its program was never launched for back to
+// requested, at attempt: its claim cleared, its token revoked, and its
+// place, the source's that claimed it. What its claim fixed stays with it.
+// A launched run never goes back (design note v3.2, 3.3, H5).
 func (c *cx) unclaim(run *core.Run, attempt int) error {
+	if run.LaunchedAt != 0 {
+		return nil
+	}
 	p := newPatch()
 	p.put("state", run.State, core.RunRequested)
-	p.putRef("runner_id", run.RunnerID, "")
-	p.set["account_id"], p.set["claim_id"], p.set["claimed_until"] = nil, nil, nil
-	p.put("machine_name", run.MachineName, "")
-	p.set["folder_label"] = ""
+	p.put("claimed_at", run.ClaimedAt, int64(0))
+	p.set["account_id"], p.set["claim_id"], p.set["login_seq"], p.set["fence"], p.set["binding"] = nil, nil, 0, 0, 0
+	p.set["session_gen"], p.set["preparing_at"], p.set["claim_end"] = 0, nil, ""
 	if run.Place != nil {
 		p.set["place"] = nil
 		p.changes["place"] = core.FieldChange{From: run.Place}
@@ -325,162 +314,6 @@ func (c *cx) unclaim(run *core.Run, attempt int) error {
 		return err
 	}
 	return c.revokeRunToken(run.ID)
-}
-
-// EndComputerRuns ends the open runs of a computer being removed, at now,
-// in the write (tx) that removes it (see endComputerRuns). Whoever commits
-// tx tells the hub, for those who wait on the feed or for a run.
-func EndComputerRuns(ctx context.Context, tx store.Tx, workspaceID, runnerID string, now time.Time) error {
-	return engineCx(ctx, tx, workspaceID, "run.expire", now).endComputerRuns(runnerID)
-}
-
-// endComputerRuns ends the open runs of a computer being removed, as the
-// engine in the name of each run's agent: one claimed goes back to
-// requested, for another computer (its attempt not counted: it did not
-// fail), unless its program had already made changes with its token: that
-// one failed, interrupted, and is not asked again, as when its claim
-// lapses (begunRemoved); one running failed, interrupted, or stopped when a
-// person had asked it to stop; one that was to continue a run
-// in its session here starts afresh (afresh). It is the one place that does,
-// for a computer its owner removes and for the computers of a member
-// removed (removeComputersOf).
-func (c *cx) endComputerRuns(runnerID string) error {
-	var open []core.Run
-	if err := c.tx.List(c.ctx, &open, store.Where(store.Eq("runner_id", runnerID), store.In("state", []string{core.RunClaimed, core.RunRunning}))); err != nil {
-		return err
-	}
-	actor, system := c.actor, c.system
-	defer func() { c.actor, c.system = actor, system }()
-	c.system = true
-	for _, run := range open {
-		if err := c.as(run.AgentID); err != nil {
-			return err
-		}
-		if run.State == core.RunClaimed && run.Changes > 0 {
-			if _, err := c.end(&run, []string{core.RunClaimed}, ending{state: core.RunFailed, reason: core.RunInterrupted, summary: begunRemoved}); err != nil {
-				return err
-			}
-			continue
-		}
-		if run.State == core.RunClaimed {
-			if err := c.unclaim(&run, run.Attempt); err != nil {
-				return err
-			}
-			continue
-		}
-		// One a person asked to stop ends as the clock would end it: stopped,
-		// the stop not confirmed.
-		e := ending{state: core.RunFailed, reason: core.RunInterrupted}
-		if run.StopRequestedAt != 0 {
-			e = ending{state: core.RunStopped}
-		}
-		if _, err := c.end(&run, []string{core.RunRunning}, e); err != nil {
-			return err
-		}
-	}
-	// A run that was to go on in a session on this computer starts afresh,
-	// on any computer, with what its line carried.
-	if err := c.afreshContinuations(store.Eq("runner_id", runnerID)); err != nil {
-		return err
-	}
-	// Its worktrees are no longer told of, nor keep a task waiting: they
-	// are told removed in its owner's name.
-	var r core.Runner
-	if err := c.tx.Get(c.ctx, &r, store.Eq("id", runnerID)); err != nil {
-		return err
-	}
-	if err := c.as(r.OwnerID); err != nil {
-		return err
-	}
-	return c.forgetWorktrees(runnerID)
-}
-
-// FolderRemoved starts afresh, in the write (tx) that removes computer
-// runnerID's folder for project projectID, at now, each requested run
-// that was to go on in a session made in that folder: no computer can
-// resume it now, and any with a folder for the project takes it afresh.
-func FolderRemoved(ctx context.Context, tx store.Tx, workspaceID, runnerID, projectID string, now time.Time) error {
-	// The sessions are the runs': a session is of a thread, which moves
-	// between projects with its task.
-	var waiting []core.RunHead
-	if err := tx.List(ctx, &waiting, store.Where(store.Eq("project_id", projectID), store.Eq("state", core.RunRequested), store.NotNull("continues_run"))); err != nil {
-		return err
-	}
-	if len(waiting) == 0 {
-		return nil
-	}
-	var convIDs []string
-	for _, run := range waiting {
-		convIDs = append(convIDs, run.SessionID)
-	}
-	return engineCx(ctx, tx, workspaceID, "run.expire", now).afreshContinuations(store.In("id", convIDs), store.Eq("runner_id", runnerID))
-}
-
-// FolderReplaced starts afresh, in the write (tx) that replaces computer
-// runnerID's folder for project projectID, at now, each requested run
-// that was to go on in a session made there that the folder can no longer
-// resume (tied: another label or mode): any computer with a folder for
-// the project takes it afresh, as it would were the folder removed.
-func FolderReplaced(ctx context.Context, tx store.Tx, workspaceID, runnerID, projectID string, now time.Time) error {
-	c := engineCx(ctx, tx, workspaceID, "run.expire", now)
-	var waiting []core.RunHead
-	if err := tx.List(ctx, &waiting, store.Where(store.Eq("project_id", projectID), store.Eq("state", core.RunRequested), store.NotNull("continues_run"))); err != nil {
-		return err
-	}
-	var convIDs []string
-	for _, run := range waiting {
-		convIDs = append(convIDs, run.SessionID)
-	}
-	convs, err := store.ListIn[core.AgentSession](ctx, tx, "id", convIDs, store.Eq("runner_id", runnerID))
-	if err != nil {
-		return err
-	}
-	var untied []string
-	for _, conv := range convs {
-		tied, err := c.tied(conv, projectID)
-		if err != nil {
-			return err
-		}
-		if !tied {
-			untied = append(untied, conv.ID)
-		}
-	}
-	if len(untied) == 0 {
-		return nil
-	}
-	return c.afreshContinuations(store.In("id", untied))
-}
-
-// afreshContinuations starts afresh (afresh) the requested runs that were
-// to go on in a session of the conversations that where selects.
-func (c *cx) afreshContinuations(where ...store.Cond) error {
-	actor, system := c.actor, c.system
-	defer func() { c.actor, c.system = actor, system }()
-	c.system = true
-	var convs []core.AgentSession
-	if err := c.tx.List(c.ctx, &convs, store.Where(where...)); err != nil {
-		return err
-	}
-	if len(convs) == 0 {
-		return nil
-	}
-	ids := make([]string, len(convs))
-	for i, cv := range convs {
-		ids[i] = cv.ID
-	}
-	waiting, err := store.ListIn[core.Run](c.ctx, c.tx, "session_id", ids, store.Eq("state", core.RunRequested), store.NotNull("continues_run"))
-	if err != nil {
-		return err
-	}
-	for _, run := range waiting {
-		if err := c.as(run.AgentID); err != nil {
-			return err
-		}
-		if err := c.afresh(&run); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // reconsiderOutcomes is the clock's look at a workspace's chats whose

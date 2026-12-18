@@ -19,10 +19,10 @@ import (
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
 
-// TestOneRunOneComputer: computers claiming at once, on one server or on
-// several sharing the database, never both get a run; and one computer
-// claiming twice at once for its last free folder gets one run.
-func TestOneRunOneComputer(t *testing.T) {
+// TestOneRunOneClaim: claims made at once, on one server or on several
+// sharing the database, never both get a run; and two claims at once for
+// a source in place, with two runs waiting there, get one run.
+func TestOneRunOneClaim(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		w := newWorld(t, st)
@@ -33,26 +33,33 @@ func TestOneRunOneComputer(t *testing.T) {
 
 		// Two engines on one database are two servers.
 		other := engine.New(st, nil)
-		a, b := w.computer(w.owner.ID, "SVA"), w.computer(w.owner.ID, "SVA")
+		w.set(w.ready("SVA"), map[string]any{"parallel": 8})
 		claims := race(t, 8, func(i int) (*engine.Claim, error) {
-			e, r := w.e, a
+			e := w.e
 			if i%2 == 1 {
-				e, r = other, b
+				e = other
 			}
-			return e.ClaimRun(w.ctx(), w.ws.ID, r.ID, nil)
+			return e.ClaimRun(w.ctx(), w.ws.ID, 1, 1)
 		})
 		if claims != 1 {
 			t.Fatalf("%d claims of one run", claims)
 		}
 
-		// Two more runs in the same project, and a computer free: claiming
-		// twice at once for its one folder there, it gets one run.
+		// Two more runs in the same project, which the first one's end
+		// frees: claiming twice at once for its one source, one run.
 		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Sword sound", "assignee": "@beta"})
 		w.agent("gamma")
 		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Boss music", "assignee": "@gamma"})
-		c := w.computer(w.owner.ID, "SVA")
-		if claims := race(t, 2, func(int) (*engine.Claim, error) { return w.e.ClaimRun(w.ctx(), w.ws.ID, c.ID, nil) }); claims != 1 {
-			t.Fatalf("%d claims for one folder", claims)
+		var open core.Run
+		if err := w.db().Get(w.ctx(), &open, store.In("state", []string{core.RunClaimed})); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.e.EndRun(w.ctx(), w.ws.ID, engine.Report{ID: id.New(), RunID: open.ID, ClaimID: open.ClaimID},
+			engine.RunEnd{State: core.RunFailed, Reason: core.RunProgramError}); err != nil {
+			t.Fatal(err)
+		}
+		if claims := race(t, 2, func(int) (*engine.Claim, error) { return w.e.ClaimRun(w.ctx(), w.ws.ID, 1, 1) }); claims != 1 {
+			t.Fatalf("%d claims for one source", claims)
 		}
 	})
 }
@@ -87,11 +94,11 @@ func race(t *testing.T, n int, claim func(i int) (*engine.Claim, error)) int {
 	return made
 }
 
-// TestClaimsLapseAndLateReportsAreRefused: a claim not renewed goes back to
-// the queue with its token revoked, and a report under it is refused as
-// lost; three lapses and the run failed to start. A running run gone
-// quiet is interrupted, its items kept; one asked to stop whose claim
-// lapsed is stopped.
+// TestClaimsLapseAndLateReportsAreRefused: a claim whose program never
+// took the prompt goes back to the queue once acceptWithin is past, its
+// token revoked, and a report under it is refused as lost; three lapses
+// and the run failed to start. One asked to stop whose stop is never
+// confirmed is stopped.
 func TestClaimsLapseAndLateReportsAreRefused(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -99,41 +106,34 @@ func TestClaimsLapseAndLateReportsAreRefused(t *testing.T) {
 		k := w.withClock()
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		alpha := w.agent("alpha")
-		comp := w.computer(w.owner.ID, "SVA")
+		comp := w.ready("SVA")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 
 		first := w.claim(comp)
-		if _, err := w.e.RenewRun(w.ctx(), w.ws.ID, report(comp, first)); err != nil {
-			t.Fatal(err)
-		}
-		k.pass(46 * time.Second)
+		k.pass(11 * time.Minute)
 		if err := w.e.ExpireRuns(w.ctx()); err != nil {
 			t.Fatal(err)
 		}
 		r := w.run(first.Run.ID)
-		if r.State != core.RunRequested || r.Attempt != 2 || r.RunnerID != "" || r.Place != nil {
+		if r.State != core.RunRequested || r.Attempt != 2 || r.ClaimID != "" || r.ClaimedAt != 0 || r.Fence != 0 || r.Place != nil {
 			t.Fatalf("after a lapse: %+v", r)
 		}
 		if _, err := w.asRun(alpha, r.ID, "message.create", M{"task": key, "body": "late"}); err == nil {
 			t.Fatalf("a lapsed claim's token still works")
 		}
-		_, err := w.e.RenewRun(w.ctx(), w.ws.ID, report(comp, first))
-		claimLost(t, err)
-		claimLost(t, w.e.AcceptRun(w.ctx(), w.ws.ID, report(comp, first), id.New(), false, nil))
+		claimLost(t, w.e.AcceptRun(w.ctx(), w.ws.ID, report(comp, first), id.New(), "/src/SVA", false))
 
 		// It is claimed again, under a new claim, and carries the same item.
-		w.online(comp)
 		second := w.claim(comp)
 		if second.Run.ID != first.Run.ID || second.Run.ClaimID == first.Run.ClaimID || len(second.Items) != 1 || second.Run.Attempt != 2 {
 			t.Fatalf("the second claim: %s", seen(second))
 		}
-		k.pass(46 * time.Second)
+		k.pass(11 * time.Minute)
 		if err := w.e.ExpireRuns(w.ctx()); err != nil {
 			t.Fatal(err)
 		}
-		w.online(comp)
 		w.claim(comp)
-		k.pass(46 * time.Second)
+		k.pass(11 * time.Minute)
 		if err := w.e.ExpireRuns(w.ctx()); err != nil {
 			t.Fatal(err)
 		}
@@ -141,52 +141,34 @@ func TestClaimsLapseAndLateReportsAreRefused(t *testing.T) {
 			t.Fatalf("after three lapses: %+v", r)
 		}
 
-		// A running run gone quiet: waited for (a laptop asleep), then
-		// interrupted; what it carried stays with it: the comment, and the
-		// assignment the run that failed unstarted gave back.
+		// A running run is not the clock's to end: it waits for its end,
+		// or for the recovery of the agents' hold.
 		w.do(w.owner.ID, "message.create", M{"task": key, "body": "@alpha once more"})
-		w.online(comp)
 		run := w.claim(comp)
-		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(comp, run), id.New(), false, nil); err != nil {
+		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(comp, run), id.New(), "/src/SVA", false); err != nil {
 			t.Fatal(err)
 		}
-		k.pass(5 * time.Minute)
+		k.pass(time.Hour)
 		if err := w.e.ExpireRuns(w.ctx()); err != nil {
 			t.Fatal(err)
 		}
 		if r := w.run(run.Run.ID); r.State != core.RunRunning {
-			t.Fatalf("a quiet run was given up early: %+v", r)
-		}
-		k.pass(6 * time.Minute)
-		if err := w.e.ExpireRuns(w.ctx()); err != nil {
-			t.Fatal(err)
-		}
-		if r := w.run(run.Run.ID); r.State != core.RunFailed || r.Reason != core.RunInterrupted || len(w.itemsOn(r.ID)) != 2 {
-			t.Fatalf("a run gone quiet: %+v, items %+v", r, w.itemsOn(r.ID))
-		}
-		claimLost(t, w.e.EndRun(w.ctx(), w.ws.ID, report(comp, run), engine.RunEnd{State: core.RunDone, Final: "late"}))
-		if n := len(w.runsOf(alpha)); n != 2 {
-			t.Fatalf("something was replayed: %d runs", n)
+			t.Fatalf("a quiet run was given up by the clock: %+v", r)
 		}
 
-		// Asked to stop, then its claim lapses: stopped.
-		w.do(w.owner.ID, "message.create", M{"task": key, "body": "@alpha last one"})
-		w.online(comp)
-		last := w.claim(comp)
-		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(comp, last), id.New(), false, nil); err != nil {
-			t.Fatal(err)
-		}
-		w.do(w.owner.ID, "run.stop", M{"id": last.Run.ID})
-		if _, err := w.asRun(alpha, last.Run.ID, "message.create", M{"task": key, "body": "still going"}); err == nil {
+		// Asked to stop, its stop never confirmed: stopped.
+		w.do(w.owner.ID, "run.stop", M{"id": run.Run.ID})
+		if _, err := w.asRun(alpha, run.Run.ID, "message.create", M{"task": key, "body": "still going"}); err == nil {
 			t.Fatalf("a stopped run's token still works")
 		}
-		k.pass(46 * time.Second)
+		k.pass(3 * time.Minute)
 		if err := w.e.ExpireRuns(w.ctx()); err != nil {
 			t.Fatal(err)
 		}
-		if r := w.run(last.Run.ID); r.State != core.RunStopped || r.StopRequestedBy != w.owner.ID {
-			t.Fatalf("a stopped run whose claim lapsed: %+v", r)
+		if r := w.run(run.Run.ID); r.State != core.RunStopped || r.StopRequestedBy != w.owner.ID {
+			t.Fatalf("a stopped run never confirmed: %+v", r)
 		}
+		claimLost(t, w.e.EndRun(w.ctx(), w.ws.ID, report(comp, run), engine.RunEnd{State: core.RunDone, Final: "late"}))
 	})
 }
 
@@ -198,12 +180,12 @@ func TestAReportSentTwiceIsAppliedOnce(t *testing.T) {
 		w := newWorld(t, st)
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		w.agent("alpha")
-		comp := w.computer(w.owner.ID, "SVA")
+		comp := w.ready("SVA")
 		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
 		c := w.claim(comp)
 		accept, session := report(comp, c), id.New()
 		for range 2 {
-			if err := w.e.AcceptRun(w.ctx(), w.ws.ID, accept, session, true, nil); err != nil {
+			if err := w.e.AcceptRun(w.ctx(), w.ws.ID, accept, session, "/src/SVA", true); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -211,7 +193,7 @@ func TestAReportSentTwiceIsAppliedOnce(t *testing.T) {
 		if err := w.db().Get(w.ctx(), &conv, store.Eq("id", w.run(c.Run.ID).SessionID)); err != nil || conv.Generation != 1 || conv.NativeSession != session {
 			t.Fatalf("accepted twice: %+v, %v", conv, err)
 		}
-		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, accept, id.New(), true, nil); err == nil {
+		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, accept, id.New(), "/src/SVA", true); err == nil {
 			t.Fatalf("a report id was taken again for another session")
 		}
 	})
@@ -226,54 +208,17 @@ func (w *world) expire() {
 }
 
 // accept says the program took the run's prompt.
-func (w *world) accept(r core.Runner, c *engine.Claim) {
+func (w *world) accept(r host, c *engine.Claim) {
 	w.t.Helper()
-	if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(r, c), id.New(), false, mainPlace(c)); err != nil {
+	if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(r, c), id.New(), c.Folder, false); err != nil {
 		w.t.Fatal(err)
 	}
 }
 
-// renew renews a claim, failing the test when it is refused.
-func (w *world) renew(r core.Runner, c *engine.Claim) {
-	w.t.Helper()
-	if _, err := w.e.RenewRun(w.ctx(), w.ws.ID, report(r, c)); err != nil {
-		w.t.Fatal(err)
-	}
-}
-
-// TestAClaimPastItsTimeIsLost: a claim not renewed in time is lost the
-// moment its time is past, before the clock has gone round: renewing,
-// accepting and reporting under it are refused. A running run whose claim
-// lapsed is waited for a while (see ExpireRuns) but takes no report.
-func TestAClaimPastItsTimeIsLost(t *testing.T) {
-	t.Parallel()
-	testdb.Each(t, func(t *testing.T, st store.Store) {
-		w := newWorld(t, st)
-		k := w.withClock()
-		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
-		w.agent("alpha")
-		comp := w.computer(w.owner.ID, "SVA")
-		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
-		c := w.claim(comp)
-		k.pass(46 * time.Second)
-		_, err := w.e.RenewRun(w.ctx(), w.ws.ID, report(comp, c))
-		claimLost(t, err)
-		claimLost(t, w.e.AcceptRun(w.ctx(), w.ws.ID, report(comp, c), id.New(), false, nil))
-
-		// Running, its claim lapses: no report is taken in the wait.
-		w.expire()
-		w.online(comp)
-		c = w.claim(comp)
-		w.accept(comp, c)
-		k.pass(46 * time.Second)
-		claimLost(t, w.e.EndRun(w.ctx(), w.ws.ID, report(comp, c), engine.RunEnd{State: core.RunDone, Final: "late"}))
-	})
-}
-
-// TestAClaimMustBeTakenUpInTime: a computer that claims a run and renews
-// its claim, but whose program never takes the prompt, loses it ten
-// minutes after the claim: renewing does not stretch that. The clock puts
-// the run back, one attempt spent.
+// TestAClaimMustBeTakenUpInTime: a claim whose program never takes the
+// prompt is lost ten minutes after the claim, before the clock comes: an
+// accept is refused, and so is its token. The clock puts the run back, one
+// attempt spent.
 func TestAClaimMustBeTakenUpInTime(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -281,16 +226,11 @@ func TestAClaimMustBeTakenUpInTime(t *testing.T) {
 		k := w.withClock()
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		alpha := w.agent("alpha")
-		comp := w.computer(w.owner.ID, "SVA")
+		comp := w.ready("SVA")
 		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
 		c := w.claim(comp)
-		for range 20 {
-			k.pass(30 * time.Second)
-			w.renew(comp, c)
-		}
-		k.pass(30 * time.Second)
-		_, err := w.e.RenewRun(w.ctx(), w.ws.ID, report(comp, c))
-		claimLost(t, err)
+		k.pass(10*time.Minute + time.Second)
+		claimLost(t, w.e.AcceptRun(w.ctx(), w.ws.ID, report(comp, c), id.New(), c.Folder, false))
 		// Its token knows the same deadline.
 		if _, err := w.asRun(alpha, c.Run.ID, "message.create", M{"task": "SVA-1", "body": "Late."}); err == nil {
 			t.Fatal("a claim's token acted past the time its program had to take the prompt")
@@ -302,11 +242,11 @@ func TestAClaimMustBeTakenUpInTime(t *testing.T) {
 	})
 }
 
-// TestStopIsObeyed: once a person asks a running run to stop, its computer
-// may still renew (to stop the program in good order) but ends it only
-// stopped or failed, posts no reply and starts nothing after
-// it (a usage limit is no reason to go on); past two minutes after the
-// ask every report is a lost claim, and the clock ends the run stopped.
+// TestStopIsObeyed: once a person asks a running run to stop, the agents
+// may still report on it (to stop the program in good order) but end it
+// only stopped or failed, post no reply and start nothing after it (a
+// usage limit is no reason to go on); past two minutes after the ask every
+// report is a lost claim, and the clock ends the run stopped.
 func TestStopIsObeyed(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -314,12 +254,11 @@ func TestStopIsObeyed(t *testing.T) {
 		k := w.withClock()
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		alpha := w.agent("alpha")
-		comp := w.computer(w.owner.ID, "SVA")
+		comp := w.ready("SVA")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 		c := w.claim(comp)
 		w.accept(comp, c)
 		w.do(w.owner.ID, "run.stop", M{"id": c.Run.ID})
-		w.renew(comp, c)
 		err := w.e.EndRun(w.ctx(), w.ws.ID, report(comp, c), engine.RunEnd{State: core.RunDone, Final: "Done anyway."})
 		if ee := (*engine.Error)(nil); !errors.As(err, &ee) || ee.Reason != engine.ReasonStopRequested {
 			t.Fatalf("a stopped run ended done: %v", err)
@@ -336,29 +275,23 @@ func TestStopIsObeyed(t *testing.T) {
 			}
 		}
 
-		// A stop the computer never confirms.
+		// A stop the agents never confirm (the account's limit cleared
+		// first).
 		w.do(w.owner.ID, "message.create", M{"task": key, "body": "@alpha once more"})
-		comp = w.computer(w.owner.ID, "SVA") // the first one's account waits for its limit to reset
+		w.install("accounts", map[string]any{"held_until": nil, "held_reason": nil, "limit_streak": 0}, store.Eq("program", core.ProgramClaude))
 		c = w.claim(comp)
 		w.accept(comp, c)
 		w.do(w.owner.ID, "run.stop", M{"id": c.Run.ID})
-		for range 4 {
-			k.pass(30 * time.Second)
-			w.renew(comp, c)
-		}
+		k.pass(2 * time.Minute)
 		// Past the two minutes, the claim is lost before the clock comes:
-		// neither a renewal nor an end is taken.
+		// no end is taken.
 		k.pass(30 * time.Second)
-		_, err = w.e.RenewRun(w.ctx(), w.ws.ID, report(comp, c))
-		claimLost(t, err)
 		claimLost(t, w.e.EndRun(w.ctx(), w.ws.ID, report(comp, c), engine.RunEnd{State: core.RunFailed, Reason: core.RunProgramError}))
 		claimLost(t, w.e.EndRun(w.ctx(), w.ws.ID, report(comp, c), engine.RunEnd{State: core.RunStopped}))
 		w.expire()
 		if r := w.run(c.Run.ID); r.State != core.RunStopped {
 			t.Fatalf("a stop not confirmed in two minutes: %+v", r)
 		}
-		_, err = w.e.RenewRun(w.ctx(), w.ws.ID, report(comp, c))
-		claimLost(t, err)
 	})
 }
 
@@ -372,31 +305,10 @@ func (w *world) commentsOn(key string) []core.Message {
 	return cms
 }
 
-// TestOneFolderRunsOneProgram: a computer whose folder serves two projects
-// runs one program in it at a time, however many it may run at once.
-func TestOneFolderRunsOneProgram(t *testing.T) {
-	t.Parallel()
-	testdb.Each(t, func(t *testing.T, st store.Store) {
-		w := newWorld(t, st)
-		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
-		w.do(w.owner.ID, "project.create", M{"key": "OPS", "name": "Operations"})
-		w.agent("alpha")
-		w.agent("beta")
-		comp := w.computer(w.owner.ID, "SVA", "OPS")
-		if _, err := w.db().Update(w.ctx(), "runner_folders", map[string]any{"label": "~/game"}, store.Eq("runner_id", comp.ID)); err != nil {
-			t.Fatal(err)
-		}
-		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
-		w.do(w.owner.ID, "task.create", M{"project": "OPS", "title": "Rotate the keys", "assignee": "@beta"})
-		w.claim(comp)
-		w.noClaim(comp)
-	})
-}
-
-// TestAComputerFindsItsRunBehindOthers: a computer with a folder for one
-// project finds its owner's run there behind as many of the owner's older
-// runs in a project it has no folder for as a claim looks at.
-func TestAComputerFindsItsRunBehindOthers(t *testing.T) {
+// TestAClaimFindsItsRunBehindOthers: the agents, with a source for one
+// project, find a run there behind as many older runs in a project with no
+// source as a claim looks at.
+func TestAClaimFindsItsRunBehindOthers(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		w := newWorld(t, st)
@@ -410,7 +322,7 @@ func TestAComputerFindsItsRunBehindOthers(t *testing.T) {
 		}
 		w.batch(w.owner.ID, changes...)
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
-		c := w.claim(w.computer(w.owner.ID, "SVA"))
+		c := w.claim(w.ready("SVA"))
 		if c.Owner().Key != key {
 			t.Fatalf("claimed %s, want %s", c.Owner().Key, key)
 		}
@@ -418,9 +330,7 @@ func TestAComputerFindsItsRunBehindOthers(t *testing.T) {
 }
 
 // TestAReportIDIsItsRunsAndClaims: a report's id, reused for the same
-// report on another run, is refused, not answered as done; and a report
-// sent again from a computer that no longer stands is refused as any
-// report of it would be.
+// report on another run, is refused, not answered as done.
 func TestAReportIDIsItsRunsAndClaims(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -428,24 +338,20 @@ func TestAReportIDIsItsRunsAndClaims(t *testing.T) {
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		w.agent("alpha")
 		w.agent("beta")
-		comp, comp2 := w.computer(w.owner.ID, "SVA"), w.computer(w.owner.ID, "SVA")
+		comp, comp2 := w.ready("SVA"), host{}
+		w.worktrees(comp, "SVA") // two tasks side by side
 		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
 		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Rotate the keys", "assignee": "@beta"})
 		one, two := w.claim(comp), w.claim(comp2)
 		session := id.New()
 		rep := report(comp, one)
-		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, rep, session, false, nil); err != nil {
+		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, rep, session, "/src/SVA", false); err != nil {
 			t.Fatal(err)
 		}
 		other := report(comp2, two)
 		other.ID = rep.ID
-		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, other, session, false, nil); err == nil {
+		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, other, session, "/src/SVA", false); err == nil {
 			t.Fatalf("a report id of one run was answered as done on another")
-		}
-		gone := errors.New("this computer was removed")
-		rep.Stands = func(store.Tx) error { return gone }
-		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, rep, session, false, nil); !errors.Is(err, gone) {
-			t.Fatalf("a report sent again by a computer that is gone: %v", err)
 		}
 	})
 }
@@ -458,7 +364,7 @@ func TestARunKeepsNoToken(t *testing.T) {
 		w := newWorld(t, st)
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		w.agent("alpha")
-		comp := w.computer(w.owner.ID, "SVA")
+		comp := w.ready("SVA")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 		c := w.claim(comp)
 		w.accept(comp, c)
@@ -485,7 +391,7 @@ func TestATokenAcrossTheCutIsBlanked(t *testing.T) {
 		w := newWorld(t, st)
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		w.agent("alpha")
-		comp := w.computer(w.owner.ID, "SVA")
+		comp := w.ready("SVA")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 		c := w.claim(comp)
 		w.accept(comp, c)
@@ -515,23 +421,19 @@ func TestAnOpenRunKeepsItsReportRecords(t *testing.T) {
 		k := w.withClock()
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		w.agent("alpha")
-		comp := w.computer(w.owner.ID, "SVA")
+		comp := w.ready("SVA")
 		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
 		c := w.claim(comp)
 		rep, session := report(comp, c), id.New()
-		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, rep, session, false, nil); err != nil {
+		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, rep, session, "/src/SVA", false); err != nil {
 			t.Fatal(err)
 		}
 		k.pass(25 * time.Hour)
-		// A day of renewals, in one.
-		if _, err := w.db().Update(w.ctx(), "runs", map[string]any{"claimed_until": w.e.Now() + 45_000}, store.Eq("id", c.Run.ID)); err != nil {
-			t.Fatal(err)
-		}
 		if err := w.e.PruneRunRecords(w.ctx()); err != nil {
 			t.Fatal(err)
 		}
 		// Applied again, it would be refused: the run is no longer claimed.
-		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, rep, session, false, nil); err != nil {
+		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, rep, session, "/src/SVA", false); err != nil {
 			t.Fatalf("a day-old report sent again: %v", err)
 		}
 	})
@@ -546,7 +448,7 @@ func TestAnEndedRunLeavesNothingBehind(t *testing.T) {
 		k := w.withClock()
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		w.agent("alpha")
-		comp := w.computer(w.owner.ID, "SVA")
+		comp := w.ready("SVA")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 		c := w.claim(comp)
 		w.finish(comp, c, "Drawn.")
@@ -591,8 +493,9 @@ func TestAnEndedRunLeavesNothingBehind(t *testing.T) {
 }
 
 // TestAClaimThatLapsedAfterItsRunBegunIsNotAskedAgain: a claimed run whose
-// claim lapses after its program made changes with its token ends failed,
-// interrupted, saying it had begun; one that made none is asked again.
+// claim lapses after its program made changes with its token, or after its
+// program was launched, ends failed, interrupted, saying it had begun: no
+// launched run goes back to requested (H5).
 func TestAClaimThatLapsedAfterItsRunBegunIsNotAskedAgain(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -600,14 +503,14 @@ func TestAClaimThatLapsedAfterItsRunBegunIsNotAskedAgain(t *testing.T) {
 		k := w.withClock()
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		alpha := w.agent("alpha")
-		comp := w.computer(w.owner.ID, "SVA")
+		comp := w.ready("SVA")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 
 		c := w.claim(comp)
 		if _, err := w.asRun(alpha, c.Run.ID, "message.create", M{"task": key, "body": "Starting on it."}); err != nil {
 			t.Fatal(err)
 		}
-		k.pass(46 * time.Second)
+		k.pass(11 * time.Minute)
 		if err := w.e.ExpireRuns(w.ctx()); err != nil {
 			t.Fatal(err)
 		}
@@ -615,50 +518,18 @@ func TestAClaimThatLapsedAfterItsRunBegunIsNotAskedAgain(t *testing.T) {
 		if r.State != core.RunFailed || r.Reason != core.RunInterrupted || !strings.Contains(r.Summary, "had begun") || r.Attempt != 1 {
 			t.Fatalf("a lapse after changes: %+v", r)
 		}
-	})
-}
 
-// TestAClaimedRunThatBegunIsNotAskedAgainWhenItsComputerIsRemoved: a
-// claimed run whose program already made changes with its token ends
-// failed, interrupted, saying it had begun, when its computer is removed,
-// as when its claim lapses; one that made none goes back to the queue.
-func TestAClaimedRunThatBegunIsNotAskedAgainWhenItsComputerIsRemoved(t *testing.T) {
-	t.Parallel()
-	testdb.Each(t, func(t *testing.T, st store.Store) {
-		w := newWorld(t, st)
-		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
-		alpha := w.agent("alpha")
-		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
-		remove := func(comp core.Runner) {
-			t.Helper()
-			if err := w.st.Write(w.ctx(), w.ws.ID, func(tx store.Tx) error {
-				return engine.EndComputerRuns(w.ctx(), tx, w.ws.ID, comp.ID, time.UnixMilli(w.e.Now()))
-			}); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := w.db().Update(w.ctx(), "runners", map[string]any{"removed_at": w.e.Now()}, store.Eq("id", comp.ID)); err != nil {
-				t.Fatal(err)
-			}
-		}
-
-		laptop := w.computer(w.owner.ID, "SVA")
-		c := w.claim(laptop)
-		remove(laptop)
-		if r := w.run(c.Run.ID); r.State != core.RunRequested || r.Attempt != c.Run.Attempt {
-			t.Fatalf("a run not begun, its computer removed: %+v", r)
-		}
-
-		desk := w.computer(w.owner.ID, "SVA")
-		again := w.claim(desk)
-		if again.Run.ID != c.Run.ID {
-			t.Fatalf("claimed %s, not %s", again.Run.ID, c.Run.ID)
-		}
-		if _, err := w.asRun(alpha, again.Run.ID, "message.create", M{"task": key, "body": "Starting on it."}); err != nil {
+		w.do(w.owner.ID, "message.create", M{"task": key, "body": "@alpha again"})
+		c = w.claim(comp)
+		if _, err := w.db().Update(w.ctx(), "runs", map[string]any{"preparing_at": w.e.Now(), "launched_at": w.e.Now()}, store.Eq("id", c.Run.ID)); err != nil {
 			t.Fatal(err)
 		}
-		remove(desk)
+		k.pass(11 * time.Minute)
+		if err := w.e.ExpireRuns(w.ctx()); err != nil {
+			t.Fatal(err)
+		}
 		if r := w.run(c.Run.ID); r.State != core.RunFailed || r.Reason != core.RunInterrupted || !strings.Contains(r.Summary, "had begun") {
-			t.Fatalf("a run begun, its computer removed: %+v", r)
+			t.Fatalf("a lapse after the launch: %+v", r)
 		}
 	})
 }
@@ -672,7 +543,7 @@ func TestAClaimCarriesABoundedNumberOfItemsEachCut(t *testing.T) {
 		w := newWorld(t, st)
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		w.agent("alpha")
-		comp := w.computer(w.owner.ID, "SVA")
+		comp := w.ready("SVA")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 		for i := range 120 {
 			w.do(w.owner.ID, "message.create", M{"task": key, "body": "@alpha and this too, " + strconv.Itoa(i)})
@@ -701,7 +572,7 @@ func TestARunIsHandedTheCommentAsItIsWhenItIsClaimed(t *testing.T) {
 		w := newWorld(t, st)
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		alpha := w.agent("alpha")
-		comp := w.computer(w.owner.ID, "SVA")
+		comp := w.ready("SVA")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 		first := w.claim(comp)
 		body := "Make it **bigger**:\n\n- a sword\n- a shield\n\n" + strings.Repeat("And red. ", 60)

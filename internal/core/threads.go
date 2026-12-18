@@ -127,7 +127,7 @@ type Chat struct {
 	ID          ChatID   `json:"id" db:"id"`
 	WorkspaceID string   `json:"-" db:"workspace_id"`
 	ThreadID    ThreadID `json:"thread_id" db:"thread_id"`
-	ProjectID   string   `json:"project_id" db:"project_id"`
+	ProjectID   string   `json:"project_id" db:"project_id,null"` // "" for a standing chat of no project (C18)
 	Number      int64    `json:"number" db:"number"`
 	Title       string   `json:"title" db:"title"`
 	AgentID     string   `json:"agent_id" db:"agent_id"`
@@ -142,6 +142,9 @@ type Chat struct {
 	ArchivedAt  int64      `json:"archived_at,omitempty" db:"archived_at,null"`
 	DeletedAt   int64      `json:"deleted_at,omitempty" db:"deleted_at,null"`
 	DeletedBy   string     `json:"deleted_by,omitempty" db:"deleted_by,null"`
+	// Standing says it is its person's standing chat with its agent, of no
+	// project (C18): one per person and agent.
+	Standing bool `json:"standing,omitempty" db:"standing"`
 }
 
 // Key is the chat's key, C-<number>.

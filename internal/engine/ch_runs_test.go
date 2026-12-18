@@ -25,8 +25,8 @@ func TestARunThatCameToNothingIsAskedAgain(t *testing.T) {
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		alpha := w.agent("alpha")
 		mia := w.person("mia")
-		comp := w.computer(w.owner.ID, "SVA")
-		w.computer(mia, "SVA")
+		comp := w.ready("SVA")
+		w.ready("SVA")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 
 		c := w.claim(comp)
@@ -92,7 +92,7 @@ func TestARunThatFailedBeforeItsProgramTookThePromptGivesItsItemsBack(t *testing
 		w := newWorld(t, st)
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		alpha := w.agent("alpha")
-		comp := w.computer(w.owner.ID, "SVA")
+		comp := w.ready("SVA")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 		comment := w.do(w.owner.ID, "message.create", M{"task": key, "body": "In ink."}).Ref
 		c := w.claim(comp)
@@ -129,7 +129,7 @@ func TestANewSessionStartsWhenNothingIsOpen(t *testing.T) {
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		alpha := w.agent("alpha")
 		w.agent("beta")
-		comp := w.computer(w.owner.ID, "SVA")
+		comp := w.ready("SVA")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 
 		// A conversation not yet begun has nothing to give up.
@@ -137,7 +137,7 @@ func TestANewSessionStartsWhenNothingIsOpen(t *testing.T) {
 			t.Fatalf("a conversation never begun: %+v", res)
 		}
 		c := w.claim(comp)
-		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(comp, c), id.New(), true, nil); err != nil {
+		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(comp, c), id.New(), "/src/SVA", true); err != nil {
 			t.Fatal(err)
 		}
 		w.refused(engine.CodeConflict, w.owner.ID, "session.fresh", M{"task": key, "agent": "@alpha"})

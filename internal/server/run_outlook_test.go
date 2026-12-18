@@ -27,16 +27,16 @@ func TestAProjectSaysWhatATaskForAnAgentWouldDo(t *testing.T) {
 			return made, unmade
 		}
 		var got map[string]any
-		if made, unmade := outlooks(); unmade["outlook"] != "no_computer" || made["outlook"] != unmade["outlook"] {
-			t.Fatalf("with no computer: %v, a task's %v", unmade, made)
+		if made, unmade := outlooks(); unmade["outlook"] != "no_source" || made["outlook"] != unmade["outlook"] {
+			t.Fatalf("with no source: %v, a task's %v", unmade, made)
 		}
-		laptop := s.readyComputer(t, s.owner, "0123456789abcdef", "SVA")
-		if made, unmade := outlooks(); unmade["outlook"] != "starts" || unmade["computer"] == nil || made["computer"] != unmade["computer"] {
-			t.Fatalf("with a computer: %v, a task's %v", unmade, made)
+		laptop := s.readyAgents(t, "SVA")
+		if made, unmade := outlooks(); unmade["outlook"] != "starts" || made["mode"] != unmade["mode"] {
+			t.Fatalf("with a source: %v, a task's %v", unmade, made)
 		}
-		// The computer's one folder is taken by the agent's run on another task.
+		// The source's folder is taken by the agent's run on another task.
 		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@artist"})
-		if c := s.claimRun(t, laptop, 0); c == nil {
+		if c := laptop.claim(t); c == nil {
 			t.Fatal("no run claimed")
 		}
 		if made, unmade := outlooks(); unmade["outlook"] == "starts" || made["outlook"] != unmade["outlook"] {
@@ -65,7 +65,7 @@ func TestAProjectSaysWhatATaskForAnAgentWouldDo(t *testing.T) {
 
 // TestAProjectsOutlookIsAPersonsAndTellsNothingOfWhatTheyMayNotSee: an
 // agent, with its own token or a run's, is not told what a task not made
-// yet would start on its person's computers; a project the caller may not
+// yet would start; a project the caller may not
 // see is answered as one that is not there, by key or by id.
 func TestAProjectsOutlookIsAPersonsAndTellsNothingOfWhatTheyMayNotSee(t *testing.T) {
 	t.Parallel()
@@ -74,9 +74,9 @@ func TestAProjectsOutlookIsAPersonsAndTellsNothingOfWhatTheyMayNotSee(t *testing
 		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		s.change(t, s.owner, "", "project.create", M{"key": "OPS", "name": "Operations"})
 		s.call(t, nil, s.agentToken(t, "artist"), "GET", w+"/projects/SVA/run-outlook?agent=@artist", nil, 403, nil)
-		laptop := s.readyComputer(t, s.owner, "0123456789abcdef", "SVA")
+		laptop := s.readyAgents(t, "SVA")
 		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@artist"})
-		run := s.claimRun(t, laptop, 0)
+		run := laptop.claim(t)
 		if run == nil {
 			t.Fatal("no run claimed")
 		}

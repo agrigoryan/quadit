@@ -476,54 +476,26 @@ type openSecrets struct{}
 func (openSecrets) Seal(plain string) (string, error) { return plain, nil }
 func (openSecrets) Digest(plain string) string        { return "d(" + plain + ")" }
 
-// eventRuns is the scenario's part on the queue of work: the owner's
-// computer claims the artist's run the owner's words on SVA-1 asked for,
-// in a worktree folder; it starts in the task's worktree and ends with a
-// reply, its worktree holding a commit (the task's branch is linked). The
-// computer then tells of its worktree, merged, and that it removed it.
-// The owner's next words make another run, which is stopped.
+// eventRuns is the scenario's part on the queue of work: the install's
+// agents claim the artist's run the owner's words on SVA-1 asked for, in
+// the project's source, and end it with a reply. The owner's next words
+// make another run, which is stopped.
 func eventRuns(t *testing.T, e *Engine, st store.Store, ws, owner, artist string, do func(typ string, args any) *Result) {
 	t.Helper()
 	ctx := context.Background()
 	type M = map[string]any
-	var sva core.Project
-	if err := st.In(ws).Get(ctx, &sva, store.Eq("key", "SVA")); err != nil {
-		t.Fatal(err)
-	}
-	studio := core.Runner{ID: id.New(), WorkspaceID: ws, OwnerID: owner, Name: "Studio", Parallel: 2,
-		Programs: []core.RunnerProgram{{Program: core.ProgramClaude, SignedIn: true}}, SeenAt: e.Now(), CreatedAt: e.Now()}
-	if err := st.Write(ctx, ws, func(tx store.Tx) error {
-		if err := tx.Insert(ctx, studio); err != nil {
-			return err
-		}
-		return tx.Insert(ctx, core.RunnerFolder{ID: id.New(), WorkspaceID: ws, RunnerID: studio.ID, ProjectID: sva.ID, Label: "~/game", Mode: core.FolderWorktree, CreatedAt: e.Now()})
-	}); err != nil {
-		t.Fatal(err)
-	}
-	claim, err := e.ClaimRun(ctx, ws, studio.ID, nil)
+	testdb.Agents(t, st, ws, "SVA")
+	claim, err := e.ClaimRun(ctx, ws, 1, 1)
 	if err != nil || claim == nil {
 		t.Fatalf("claim: %v, %v", claim, err)
 	}
 	report := func() Report {
-		return Report{ID: id.New(), RunID: claim.Run.ID, ClaimID: claim.Run.ClaimID, RunnerID: studio.ID}
+		return Report{ID: id.New(), RunID: claim.Run.ID, ClaimID: claim.Run.ClaimID}
 	}
-	const branch = "quadit/SVA-1-explosions"
-	if err := e.AcceptRun(ctx, ws, report(), id.New(), false, &AcceptPlace{Mode: core.FolderWorktree, Branch: branch, Base: "main", BaseCommit: "1a2b3c4",
-		Path: "~/.quadit/worktrees/SVA/SVA-1"}); err != nil {
+	if err := e.AcceptRun(ctx, ws, report(), id.New(), claim.Folder, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.EndRun(ctx, ws, report(), RunEnd{State: core.RunDone, Final: "It explodes now.", Tree: &RunTree{Head: "5d6e7f8", Ahead: 1, Dirty: 2}}); err != nil {
-		t.Fatal(err)
-	}
-	var sva1Task core.Task
-	if err := st.In(ws).Get(ctx, &sva1Task, store.Eq("key", "SVA-1")); err != nil {
-		t.Fatal(err)
-	}
-	held := HeldWorktree{Task: sva1Task.ID, Key: "SVA-1", Branch: branch, Base: "main", RunTree: RunTree{Head: "5d6e7f8", Merged: true, Pushed: true}, Bytes: 4096}
-	if _, err := e.SweepWorktrees(ctx, ws, studio.ID, nil, Sweep{Held: []HeldWorktree{held}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.SweepWorktrees(ctx, ws, studio.ID, nil, Sweep{Removed: []string{sva1Task.ID}}); err != nil {
+	if err := e.EndRun(ctx, ws, report(), RunEnd{State: core.RunDone, Final: "It explodes now."}); err != nil {
 		t.Fatal(err)
 	}
 	do("message.create", M{"task": "SVA-1", "body": "@artist louder, please"})

@@ -53,8 +53,10 @@ func (s *Store) migrate(ctx context.Context, upTo, oldest int) error {
 	if err != nil {
 		return fmt.Errorf("migrate: %w", err)
 	}
-	if current > 0 && current < oldest {
-		return fmt.Errorf("the database is at schema version %d: %w", current, store.TooOld(int64(current)))
+	if current < oldest {
+		if err := s.RefuseOld(ctx, current); err != nil {
+			return err
+		}
 	}
 	target := latest
 	if upTo > 0 && upTo < latest {
@@ -80,6 +82,27 @@ func (s *Store) migrate(ctx context.Context, upTo, oldest int) error {
 	}
 	if err != nil {
 		return fmt.Errorf("migrate: %w", err)
+	}
+	return nil
+}
+
+// RefuseOld is the refusal of a database at schema version current, read
+// by Pending, when it is before store.OldestSchema and holds a workspace or
+// a person (store.TooOld); nil for any other. A database below it that
+// holds neither is a fresh install stopped between two versions (goose
+// commits each by itself), and goes on migrating.
+func (s *Store) RefuseOld(ctx context.Context, current int) error {
+	if current == 0 || current >= store.OldestSchema {
+		return nil
+	}
+	for _, table := range []string{"workspaces", "users"} {
+		var held int
+		if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM (SELECT 1 FROM "+table+" LIMIT 1) t").Scan(&held); err != nil {
+			return fmt.Errorf("the database is at schema version %d: reading whether it holds anything: %w", current, err)
+		}
+		if held > 0 {
+			return fmt.Errorf("the database is at schema version %d: %w", current, store.TooOld(int64(current)))
+		}
 	}
 	return nil
 }

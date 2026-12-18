@@ -30,6 +30,7 @@ type site struct {
 	dir   string
 	owner *http.Client
 	srv   *server.Server
+	st    store.Store // what srv stores in
 	// stopRun ends the server's background work and returns when Run has.
 	stopRun func()
 }
@@ -112,7 +113,7 @@ func startSite(t *testing.T, st store.Store, files blob.Store, configure func(*s
 	wait := runServer(ctx, srv)
 	stopRun := func() { stop(); wait() }
 	t.Cleanup(func() { stopRun(); hs.Close() })
-	return &site{url: base, dir: dir, owner: browser(), srv: srv, stopRun: stopRun}
+	return &site{url: base, dir: dir, owner: browser(), srv: srv, st: st, stopRun: stopRun}
 }
 
 // runServer runs srv until ctx ends; wait returns once Run has, so a

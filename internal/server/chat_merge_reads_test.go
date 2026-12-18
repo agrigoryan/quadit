@@ -25,9 +25,9 @@ func TestAChatRunReadsWhatItsMergeChecks(t *testing.T) {
 		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Alpha", "handle": "alpha", "role": "admin", "scope": M{"needs_approval": []string{}}})
 		bea, _ := s.invitedPerson(t)
 		s.change(t, s.owner, "", "member.update", M{"id": "@bea", "scope": M{"projects": []string{"OPS"}}})
-		computer := s.readyComputer(t, s.owner, "0123456789abcdef", "SVA", "OPS")
+		computer := s.readyAgents(t, "SVA", "OPS")
 		chat := s.change(t, s.owner, "", "chat.create", M{"project": "SVA", "agent": "@alpha", "message": "Plan the arena"})["key"].(string)
-		run := s.claimRun(t, computer, 0)
+		run := computer.claim(t)
 		if run == nil || run.Claim.Chat.Key != chat {
 			t.Fatalf("the chat's run: %+v", run)
 		}

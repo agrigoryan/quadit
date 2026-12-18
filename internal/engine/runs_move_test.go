@@ -25,7 +25,7 @@ func TestAMoveLeavesAStoppedRunsWorkStopped(t *testing.T) {
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		w.do(w.owner.ID, "project.create", M{"key": "OPS", "name": "Operations"})
 		alpha := w.agent("alpha")
-		laptop := w.computer(w.owner.ID, "SVA", "OPS")
+		laptop := w.ready("SVA", "OPS")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 		c := w.claim(laptop)
 		w.accept(laptop, c)
@@ -56,15 +56,13 @@ func TestAMovedLineIsAskedAgainWhole(t *testing.T) {
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		w.do(w.owner.ID, "project.create", M{"key": "OPS", "name": "Operations"})
 		w.agent("alpha")
-		sva, ops := w.computer(w.owner.ID, "SVA"), w.computer(w.owner.ID, "OPS")
+		sva, ops := w.ready("SVA"), w.ready("OPS")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 		for range 2 {
 			c := w.claim(sva)
 			w.accept(sva, c)
 			w.limited(sva, c)
 			k.pass(5 * time.Hour)
-			w.online(sva)
-			w.online(ops)
 		}
 		w.do(w.owner.ID, "task.move", M{"id": key, "project": "OPS"})
 		again := w.claim(ops)

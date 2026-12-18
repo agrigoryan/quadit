@@ -1,6 +1,6 @@
 // What would happen now if a person addressed an agent: the outlook of a
 // task, a chat or a task not made yet, by the wake rule's rows and what
-// each computer offers (runs_offer.go).
+// the install's agents offer (runs_offer.go).
 
 package engine
 
@@ -13,23 +13,19 @@ import (
 )
 
 // Outlook is what would happen now if a person addressed an agent on a
-// task: "starts" (on Computer), "queued" behind the conversation's open
-// run, "none" when the item would ask the agent nothing (it may not read
-// the task's project), or why it would wait or not start: no_asker for an
-// agent asking outside any run, no_program, or a reason a requested run
-// waits, with its facts (WaitsFor, the blocking task's key and computer
-// among them, for that task's project's readers alone: TaskProject).
+// task: "starts", "queued" behind the conversation's open run, "none" when
+// the item would ask the agent nothing (it may not read the task's
+// project), or why it would wait or not start: no_asker for an agent
+// asking outside any run, no_program, or a reason a requested run waits,
+// with its facts (WaitsFor, the blocking task's key among them, for that
+// task's project's readers alone: TaskProject).
 type Outlook struct {
-	Outlook  string `json:"outlook"`
-	Task     string `json:"task,omitempty"`
-	Cause    string `json:"cause,omitempty"`
-	Computer string `json:"computer,omitempty"`
-	// ComputerID is, blocked, the id of the computer Computer names.
-	ComputerID string         `json:"computer_id,omitempty"`
-	Until      int64          `json:"until,omitempty"`
-	Offline    []ComputerSeen `json:"offline,omitempty"`
-	// Mode is, when it starts, the mode of the folder it would start in
-	// on that computer: in place, or in the task's own worktree.
+	Outlook string `json:"outlook"`
+	Task    string `json:"task,omitempty"`
+	Cause   string `json:"cause,omitempty"`
+	Until   int64  `json:"until,omitempty"`
+	// Mode is, when it starts, the mode of the source it would start in:
+	// in place, or in the task's own worktree.
 	Mode        string `json:"mode,omitempty"`
 	taskProject string
 }
@@ -51,8 +47,8 @@ var Outlooks = []string{OutlookStarts, OutlookQueued, OutlookNone, OutlookTaskCl
 
 // RunOutlook says what would happen at now (ms) if someone addressed
 // agent on task t, for askedBy ("" for nobody: an agent outside any run),
-// an agent asking or not, by the wake rule's rows (decide) and the
-// computers of askedBy (offer.why).
+// an agent asking or not, by the wake rule's rows (decide) and what the
+// install's agents offer (offer.why).
 func RunOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy string, byAgent bool, t Work, now int64) (Outlook, error) {
 	if !agent.Scope.MayRead(t.ProjectID) || t.DeletedAt != 0 {
 		return Outlook{Outlook: OutlookNone}, nil
@@ -134,17 +130,17 @@ func runOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy str
 	case v.reason != "":
 		return Outlook{Outlook: v.reason, Until: v.lifts}, nil
 	case w.Reason == core.WaitsBlocked:
-		return Outlook{Outlook: w.Reason, Task: w.Task, Cause: w.Cause, Computer: w.Computer, ComputerID: w.ComputerID, taskProject: w.taskProject}, nil
+		return Outlook{Outlook: w.Reason, Task: w.Task, Cause: w.Cause, taskProject: w.taskProject}, nil
 	case v.open:
 		return Outlook{Outlook: OutlookQueued}, nil
 	}
-	byOwner, err := r.offersOf([]string{askedBy})
+	offered, err := r.readOffer()
 	if err != nil {
 		return Outlook{}, err
 	}
 	// What would be written asks, by the time it is sent.
-	w = waitsFor(byOwner[askedBy], run, look{agent: agent, conv: conv}, st, true, r.at)
-	o := Outlook{Outlook: w.Reason, Task: w.Task, Cause: w.Cause, Computer: w.Computer, ComputerID: w.ComputerID, Until: w.Until, Offline: w.Offline, taskProject: w.taskProject}
+	w = waitsFor(offered, run, look{agent: agent, conv: conv}, st, true, r.at)
+	o := Outlook{Outlook: w.Reason, Task: w.Task, Cause: w.Cause, Until: w.Until, taskProject: w.taskProject}
 	if w.Reason == "" {
 		o.Outlook, o.Mode = OutlookStarts, w.mode
 	}

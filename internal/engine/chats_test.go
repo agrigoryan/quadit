@@ -135,7 +135,7 @@ func TestAChatIsRefusedWhatATaskTakes(t *testing.T) {
 		w.refused(engine.CodeForbidden, alpha, "chat.create", M{"project": "SVA", "agent": alpha, "message": "hi"})
 		// Its run was stopped with the chat in the trash: a new message asks again.
 		w.do(mia, "message.create", M{"chat": key, "body": "still there?"})
-		claim := w.claim(w.computer(mia, "SVA"))
+		claim := w.claim(w.ready("SVA"))
 		if _, err := w.asRun(alpha, claim.Run.ID, "chat.create", M{"project": "SVA", "agent": alpha, "message": "hi"}); err == nil {
 			t.Error("a run made a chat")
 		}
@@ -178,7 +178,7 @@ func TestAChatWorksInTheMainCheckout(t *testing.T) {
 		alpha := w.agent("alpha")
 		beta := w.agent("beta")
 		w.do(mia, "task.create", M{"project": "SVA", "title": "Port a level"})
-		r := w.computer(mia, "SVA")
+		r := w.ready("SVA")
 		w.set(r, map[string]any{"parallel": 4})
 		w.worktrees(r, "SVA")
 
@@ -188,16 +188,7 @@ func TestAChatWorksInTheMainCheckout(t *testing.T) {
 		if c.Owner().Key != first || c.Place.Mode != core.PlaceMain || c.Place.Branch != "" || c.Place.Base != "" || len(c.Place.Siblings) != 0 {
 			t.Fatalf("a chat's claim on a worktree folder: %s, place %+v", seen(c), c.Place)
 		}
-		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(r, c), session, false, &engine.AcceptPlace{Mode: core.FolderWorktree, Branch: "quadit/x", Path: "~/w"}); err == nil {
-			t.Fatal("a chat's run accepted in a worktree")
-		}
-		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(r, c), session, false, &engine.AcceptPlace{Mode: core.PlaceMain, Path: "~/w"}); err == nil {
-			t.Fatal("a main place accepted with a path")
-		}
-		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(r, c), session, false, nil); err == nil {
-			t.Fatal("a run claimed in main accepted with no place")
-		}
-		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(r, c), session, false, &engine.AcceptPlace{Mode: core.PlaceMain}); err != nil {
+		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(r, c), session, c.Folder, false); err != nil {
 			t.Fatal(err)
 		}
 		if run := w.run(c.Run.ID); core.ModeOf(run.Place) != core.PlaceMain || run.Place.Branch != "" {
@@ -235,8 +226,8 @@ func TestAChatWorksInTheMainCheckout(t *testing.T) {
 			t.Fatalf("why the second chat waits: %+v", waits)
 		}
 		for _, why := range waits {
-			if why.Reason != core.WaitsFolderBusy {
-				t.Fatalf("the second chat waits for %+v, want folder_busy", why)
+			if why.Reason != core.WaitsSourceBusy {
+				t.Fatalf("the second chat waits for %+v, want source_busy", why)
 			}
 		}
 		// The first chat's run ends: the second's takes the folder.
@@ -257,13 +248,14 @@ func TestAChatWorksInTheMainCheckout(t *testing.T) {
 		}
 		w.finish(r, again, "Three.")
 
-		// A folder in place: a chat's run works in place.
-		r2 := w.computer(mia, "SVA")
-		w.set(r, map[string]any{"paused": true})
-		w.do(mia, "message.create", M{"chat": first, "body": "On the other computer?"})
-		inPlace := w.claim(r2)
-		if inPlace.Place.Mode != core.FolderInPlace || inPlace.Session.Resume {
-			t.Fatalf("on a folder in place: %+v, resume %v", inPlace.Place, inPlace.Session.Resume)
+		// A source in place: a chat's run works in place (the task's run
+		// ended first: in place, one run at a time).
+		w.finish(r, task, "The arena is drawn.")
+		w.install("project_sources", map[string]any{"mode": core.FolderInPlace, "base": nil, "merge_policy": nil, "push_policy": nil},
+			store.Eq("project_id", w.projectID("SVA")))
+		w.do(mia, "message.create", M{"chat": first, "body": "In place now?"})
+		if inPlace := w.claim(r); inPlace.Place.Mode != core.FolderInPlace {
+			t.Fatalf("on a source in place: %+v", inPlace.Place)
 		}
 	})
 }
@@ -304,7 +296,7 @@ func TestAChatsRunHandsOffWhatItMakesAndAssigns(t *testing.T) {
 		gamma := w.agent("gamma")
 		w.do(mia, "task.create", M{"project": "SVA", "title": "Port a level"}) // SVA-1
 		w.do(mia, "task.create", M{"project": "SVA", "title": "Draw a boss"})  // SVA-2
-		r := w.computer(mia, "SVA")
+		r := w.ready("SVA")
 		w.set(r, map[string]any{"parallel": 8})
 
 		chat := w.chat(mia, alpha, "Plan the boss fight") // C-1
@@ -369,7 +361,7 @@ func TestARunMakesAtMostTenTasks(t *testing.T) {
 		mia := w.person("mia")
 		alpha := w.agent("alpha")
 		w.do(mia, "task.create", M{"project": "SVA", "title": "Split the level up", "assignee": "@alpha"})
-		c := w.claim(w.computer(mia, "SVA"))
+		c := w.claim(w.ready("SVA"))
 		for i := range core.RunTasksMost {
 			if _, err := w.asRun(alpha, c.Run.ID, "task.create", M{"project": "SVA", "title": "Part " + strconv.Itoa(i+1)}); err != nil {
 				t.Fatal(err)
@@ -397,7 +389,7 @@ func TestATaskMadeBlockedWaitsForItsBlocker(t *testing.T) {
 		mia := w.person("mia")
 		w.agent("alpha")
 		beta := w.agent("beta")
-		r := w.computer(mia, "SVA")
+		r := w.ready("SVA")
 		w.set(r, map[string]any{"parallel": 8})
 		w.do(mia, "task.create", M{"project": "SVA", "title": "The arena"}) // SVA-1, nobody's
 		dep := w.do(mia, "task.create", M{"project": "SVA", "title": "Light the arena", "assignee": "@beta", "blocked_by": []string{"SVA-1"}, "message": "Warm light."})
@@ -443,7 +435,7 @@ func TestAnAgentAssigningItselfStartsWork(t *testing.T) {
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		mia := w.person("mia")
 		builder := w.agent("builder")
-		r := w.computer(mia, "SVA")
+		r := w.ready("SVA")
 		w.set(r, map[string]any{"parallel": 8})
 		w.do(mia, "task.create", M{"project": "SVA", "title": "Port a level"}) // SVA-1
 
@@ -539,7 +531,7 @@ type outcomeWorld struct {
 	*world
 	mia, alpha, beta string
 	chat             string
-	r                core.Runner
+	r                host
 }
 
 func newOutcomeWorld(t *testing.T, st store.Store) *outcomeWorld {
@@ -547,7 +539,7 @@ func newOutcomeWorld(t *testing.T, st store.Store) *outcomeWorld {
 	w.withClock()
 	w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 	o := &outcomeWorld{world: w, mia: w.person("mia"), alpha: w.agent("alpha"), beta: w.agent("beta")}
-	o.r = w.computer(o.mia, "SVA")
+	o.r = w.ready("SVA")
 	w.set(o.r, map[string]any{"parallel": 8})
 	o.chat = w.chat(o.mia, "@alpha", "Plan the boss fight") // C-1
 	c := w.claim(o.r)
@@ -677,7 +669,7 @@ func TestAChatIsToldHowItsTasksTurnOut(t *testing.T) {
 		for i := range 2 {
 			w.do(o.mia, "message.create", M{"task": "SVA-1", "body": "@beta try " + strconv.Itoa(i)})
 			c = o.claimOf("SVA-1")
-			if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(o.r, c), id.New(), false, nil); err != nil {
+			if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(o.r, c), id.New(), "/src/SVA", false); err != nil {
 				t.Fatal(err)
 			}
 			if err := w.e.EndRun(w.ctx(), w.ws.ID, report(o.r, c), engine.RunEnd{State: core.RunFailed, Reason: core.RunProgramError}); err != nil {

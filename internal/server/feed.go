@@ -218,6 +218,23 @@ func (s *Server) stillSees(x *c, opened string) error {
 	return nil
 }
 
+// waitingBody reads the body of a request that waits (a watch, the
+// feed's wait), small, first: net/http notices a caller that left only
+// once the body was read, and a wait not told so would go on for no one.
+func (x *c) waitingBody() error {
+	if x.r.Body == nil || x.r.Body == http.NoBody {
+		return nil
+	}
+	if err := x.s.smallBody(x.w, x.r, waitingBodyLimit); err != nil {
+		return errBad("request body: %v", err)
+	}
+	return nil
+}
+
+// waitingBodyLimit is the most a waiting request's body may hold: none
+// needs one.
+const waitingBodyLimit = 64 << 10
+
 // waitForEvents reads the feed with f in rounds, and answers the first round
 // that finds something, or the empty page once wait seconds are over (at
 // once when wait is 0). Each round, once it has read, checks that the

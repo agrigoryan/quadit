@@ -278,26 +278,6 @@ func TestEitherSelectsTheRowsAnyOfItsConditionsDoes(t *testing.T) {
 	})
 }
 
-// TestARunnersMachineIDIsFoundByIt: a runner's machine id is 16 hex digits
-// of its own, not a UUID, and a computer is found by it.
-func TestARunnersMachineIDIsFoundByIt(t *testing.T) {
-	eachDB(t, func(t *testing.T, s *Store) {
-		ctx := context.Background()
-		db := s.In(fillTasks(t, s, 1))
-		var task core.Task
-		if err := db.Get(ctx, &task); err != nil {
-			t.Fatal(err)
-		}
-		const machine = "0123456789abcdef"
-		if err := db.Insert(ctx, core.Runner{ID: id.New(), OwnerID: task.CreatedBy, Name: "Laptop", MachineID: machine, Parallel: 2, CreatedAt: 1}); err != nil {
-			t.Fatal(err)
-		}
-		if there, err := store.Find(ctx, db, &core.Runner{}, store.Eq("machine_id", machine)); err != nil || !there {
-			t.Errorf("the computer of machine %s: found %v, %v", machine, there, err)
-		}
-	})
-}
-
 // TestAPointerFieldKeepsItsZeroApartFromNone: a pointer field is NULL when
 // nil and its value otherwise, 0 included, written whole or by Update.
 func TestAPointerFieldKeepsItsZeroApartFromNone(t *testing.T) {

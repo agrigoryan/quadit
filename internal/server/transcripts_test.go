@@ -3,7 +3,6 @@ package server_test
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"maps"
@@ -13,18 +12,17 @@ import (
 	"net/url"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
-	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/server"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
 
-// transcriptAnswer is what POST …/runner/runs/{id}/items answers.
+// transcriptAnswer is what a transcript's write answers.
 type transcriptAnswer struct {
 	Rev   int64
 	Stop  bool
@@ -45,46 +43,39 @@ type transcriptPage struct {
 	Ended bool
 }
 
-// runAtWork is a run claimed and under way on a computer.
+// runAtWork is a run the agents claimed and are at work on.
 type runAtWork struct {
-	computer string
-	claim    *claimAnswer
-	next     int64 // the claim's next_ordinal
+	agents *agents
+	claim  *claimAnswer
+	next   int64 // the claim's next_ordinal
 }
 
-// startRun assigns a new task of project to agent and has computer claim
+// startRun assigns a new task of project to agent and has the agents claim
 // and accept its run.
-func (s *site) startRun(t *testing.T, computer, project, agent string) runAtWork {
+func (s *site) startRun(t *testing.T, a *agents, project, agent string) runAtWork {
 	t.Helper()
 	s.change(t, s.owner, "", "task.create", M{"project": project, "title": "Work for " + agent, "assignee": agent})
-	var raw struct {
-		Claim *struct {
-			NextOrdinal *int64 `json:"next_ordinal"`
-		}
+	c := a.claim(t)
+	if c == nil {
+		t.Fatal("no claim")
 	}
-	body := s.call(t, nil, computer, "POST", w+"/runner/claim", nil, 200, &raw)
-	var c claimAnswer
-	if err := json.Unmarshal([]byte(body), &c); err != nil || c.Claim == nil || raw.Claim.NextOrdinal == nil {
-		t.Fatalf("the claim: %s", body)
-	}
-	s.call(t, nil, computer, "POST", w+"/runner/runs/"+c.Claim.Run.ID+"/accept", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "program_session": id.New()}, 200, nil)
-	return runAtWork{computer: computer, claim: &c, next: *raw.Claim.NextOrdinal}
+	a.accept(t, c)
+	return runAtWork{agents: a, claim: c, next: c.Claim.NextOrdinal}
 }
 
 func (r runAtWork) id() string { return r.claim.Claim.Run.ID }
 
-// write writes items (and anything else in extra) to the run's transcript.
+// write writes items (and anything else in extra) to the run's
+// transcript, answered as want says (200, or the status of the refusal).
 func (s *site) write(t *testing.T, r runAtWork, want int, items []M, extra M) transcriptAnswer {
 	t.Helper()
-	body := M{"claim_id": r.claim.Claim.Run.ClaimID, "items": items}
+	body := M{"items": items}
 	maps.Copy(body, extra)
-	var a transcriptAnswer
-	var out any
-	if want == 200 {
-		out = &a
+	status, a, err := r.agents.write(t, r.id(), r.claim.Claim.Run.ClaimID, body)
+	if status != want {
+		t.Fatalf("a transcript's write: %d (%v), want %d", status, err, want)
 	}
-	s.call(t, nil, r.computer, "POST", w+"/runner/runs/"+r.id()+"/items", body, want, out)
-	return a
+	return transcriptAnswer{Rev: a.Rev, Stop: a.Stop, Force: a.Force}
 }
 
 // texts are n text items from ordinal from on, each with a body of size
@@ -136,7 +127,7 @@ func (s *site) personToken(t *testing.T) string {
 	return out.Token
 }
 
-// TestATranscriptStandsBesideTheFeed: the computer holding a run writes its
+// TestATranscriptStandsBesideTheFeed: the agents holding a run write its
 // transcript and whoever may read the run's task reads it, after any rev.
 // None of it is the workspace's: the feed does not move, no change is
 // recorded, and a request waiting on the feed is not woken. A run's token
@@ -147,7 +138,7 @@ func TestATranscriptStandsBesideTheFeed(t *testing.T) {
 		s := newSite(t, st)
 		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
-		laptop := s.readyComputer(t, s.owner, "3f9c0a7d5e21b864", "SVA")
+		laptop := s.readyAgents(t, "SVA")
 		run := s.startRun(t, laptop, "SVA", "@artist")
 		if run.next != 1 {
 			t.Fatalf("a new run goes on at %d", run.next)
@@ -221,11 +212,10 @@ func TestATranscriptStandsBesideTheFeed(t *testing.T) {
 		s.call(t, s.owner, "", "GET", "/api/v1/w/"+other.Slug+"/runs/"+run.id()+"/items/stream", nil, 404, nil)
 
 		// Once the run ended nothing more is taken, and the page says so.
-		s.call(t, nil, laptop, "POST", w+"/runner/runs/"+run.id()+"/end", M{"id": id.New(), "claim_id": run.claim.Claim.Run.ClaimID, "state": "done",
-			"final": "Drawn.", "model": "opus", "usage": M{"input_tokens": 20, "turns": 2}, "files": []M{{"path": "boss.png", "added": 1}}}, 200, nil)
-		body := s.call(t, nil, laptop, "POST", w+"/runner/runs/"+run.id()+"/items", M{"claim_id": run.claim.Claim.Run.ClaimID, "items": texts(5, 1, 10)}, 409, nil)
-		if !strings.Contains(body, "claim_lost") {
-			t.Fatalf("a write after the end: %s", body)
+		laptop.end(t, run.claim, engine.RunEnd{State: core.RunDone, Final: "Drawn.", Model: "opus", Usage: &core.RunUsage{InputTokens: 20, Turns: 2},
+			Files: []core.RunFile{{Path: "boss.png", Added: 1}}})
+		if _, _, err := laptop.write(t, run.id(), run.claim.Claim.Run.ClaimID, M{"items": texts(5, 1, 10)}); !claimLost(err) {
+			t.Fatalf("a write after the end: %v", err)
 		}
 		s.call(t, s.owner, "", "GET", w+"/runs/"+run.id()+"/items", nil, 200, &page)
 		if !page.Ended || page.Rev != 4 {
@@ -246,7 +236,7 @@ func TestATranscriptsStreamFollowsTheRun(t *testing.T) {
 		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		s.change(t, s.owner, "", "project.create", M{"key": "OPS", "name": "Operations"})
 		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
-		laptop := s.readyComputer(t, s.owner, "3f9c0a7d5e21b864", "SVA")
+		laptop := s.readyAgents(t, "SVA")
 		run := s.startRun(t, laptop, "SVA", "@artist")
 		s.write(t, run, 200, texts(1, 2, 50), nil)
 		token := s.personToken(t)
@@ -275,7 +265,7 @@ func TestATranscriptsStreamFollowsTheRun(t *testing.T) {
 			t.Fatalf("a reader whose access ended was not told: %s", got)
 		}
 
-		s.call(t, nil, laptop, "POST", w+"/runner/runs/"+run.id()+"/end", M{"id": id.New(), "claim_id": run.claim.Claim.Run.ClaimID, "state": "done", "final": "Drawn."}, 200, nil)
+		laptop.end(t, run.claim, engine.RunEnd{State: core.RunDone, Final: "Drawn."})
 		eventually(t, "the stream to end with the run", resumed.ended)
 		if got := resumed.all(); !strings.HasSuffix(got, "event: end\ndata: {}\n\n") {
 			t.Fatalf("the stream of an ended run: %s", got)
@@ -283,16 +273,16 @@ func TestATranscriptsStreamFollowsTheRun(t *testing.T) {
 	})
 }
 
-// TestASlowReaderIsDroppedWithoutSlowingTheComputer: a reader that takes
+// TestASlowReaderIsDroppedWithoutSlowingTheAgents: a reader that takes
 // nothing of what its stream sends is dropped once a write to it waits
-// past StreamWait, while the computer's writes go on as fast as ever.
-func TestASlowReaderIsDroppedWithoutSlowingTheComputer(t *testing.T) {
+// past StreamWait, while the agents' writes go on as fast as ever.
+func TestASlowReaderIsDroppedWithoutSlowingTheAgents(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		s := newSiteWith(t, st, func(cfg *server.Config) { cfg.PrivateNetworks, cfg.StreamWait = loopback, 50*time.Millisecond })
 		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
-		laptop := s.readyComputer(t, s.owner, "3f9c0a7d5e21b864", "SVA")
+		laptop := s.readyAgents(t, "SVA")
 		run := s.startRun(t, laptop, "SVA", "@artist")
 		token := s.personToken(t)
 		// What a write of this size takes with nobody reading, on this
@@ -353,53 +343,6 @@ func TestASlowReaderIsDroppedWithoutSlowingTheComputer(t *testing.T) {
 	})
 }
 
-// TestATranscriptsWritesHaveTheirOwnLimit: a computer's writes of one run's
-// transcript are limited for that run alone, scaled as every limit is;
-// past it they are refused while the claim is renewed as ever, and the
-// computer's other runs write on.
-func TestATranscriptsWritesHaveTheirOwnLimit(t *testing.T) {
-	t.Parallel()
-	testdb.Each(t, func(t *testing.T, st store.Store) {
-		s := newSite(t, st)
-		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
-		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
-		s.change(t, s.owner, "", "project.create", M{"key": "OPS", "name": "Operations"})
-		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Coder", "handle": "coder"})
-		laptop := s.readyComputer(t, s.owner, "3f9c0a7d5e21b864", "SVA", "OPS")
-		first, second := s.startRun(t, laptop, "SVA", "@artist"), s.startRun(t, laptop, "OPS", "@coder")
-		// 30 of the default 1,200 a minute: a run writes 15 times a minute.
-		s.call(t, s.owner, "", "PUT", "/api/v1/admin/settings/limits.api_per_minute", json.RawMessage("30"), 200, nil)
-		s.freshLimitMinute(t)
-		for n := 1; n <= 16; n++ {
-			status, out := s.post(t, laptop, w+"/runner/runs/"+first.id()+"/items", M{"claim_id": first.claim.Claim.Run.ClaimID, "items": texts(int64(n), 1, 10)})
-			want := http.StatusOK
-			if n == 16 {
-				want = http.StatusTooManyRequests
-			}
-			if status != want {
-				t.Fatalf("write %d of the minute: %d %s, want %d", n, status, out, want)
-			}
-		}
-		s.call(t, nil, laptop, "POST", w+"/runner/runs/"+first.id()+"/renew", M{"id": id.New(), "claim_id": first.claim.Claim.Run.ClaimID}, 200, nil)
-		s.write(t, second, 200, texts(1, 1, 10), nil)
-	})
-}
-
-// post sends body to path with token and answers the status and body.
-func (s *site) post(t *testing.T, token, path string, body any) (int, string) {
-	t.Helper()
-	raw, _ := json.Marshal(body)
-	req, _ := http.NewRequest(http.MethodPost, s.url+path, strings.NewReader(string(raw)))
-	req.Header.Set("Authorization", "Bearer "+token)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	out, _ := io.ReadAll(resp.Body)
-	return resp.StatusCode, string(out)
-}
-
 // TestATranscriptsStreamHearsAnotherServer: a write taken by one server
 // reaches a stream held by another at once (Postgres's notification of
 // the run).
@@ -413,7 +356,7 @@ func TestATranscriptsStreamHearsAnotherServer(t *testing.T) {
 		b := secondServer(t, st)
 		a.change(t, a.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		a.change(t, a.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
-		laptop := a.readyComputer(t, a.owner, "3f9c0a7d5e21b864", "SVA")
+		laptop := a.readyAgents(t, "SVA")
 		run := a.startRun(t, laptop, "SVA", "@artist")
 		sm := b.transcriptStream(t, a.personToken(t), run.id(), "")
 		// B hears A once its listener is up, which nothing announces: A
@@ -533,7 +476,7 @@ func TestATranscriptsReadChecksAccessAfterReading(t *testing.T) {
 		s.change(t, s.owner, "", "project.create", M{"key": "OPS", "name": "Operations"})
 		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
 		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Reader", "handle": "reader", "scope": M{"projects": []string{"SVA"}}})
-		laptop := s.readyComputer(t, s.owner, "3f9c0a7d5e21b864", "SVA", "OPS")
+		laptop := s.readyAgents(t, "SVA", "OPS")
 		run := s.startRun(t, laptop, "SVA", "@artist")
 		items := w + "/runs/" + run.id() + "/items"
 		read := func(t *testing.T, token, path string, meanwhile func()) answer {
@@ -575,7 +518,7 @@ func TestATranscriptsCursorPastItsHeadIsReadFromTheHead(t *testing.T) {
 		s := newSite(t, st)
 		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
-		laptop := s.readyComputer(t, s.owner, "3f9c0a7d5e21b864", "SVA")
+		laptop := s.readyAgents(t, "SVA")
 		run := s.startRun(t, laptop, "SVA", "@artist")
 		s.write(t, run, 200, texts(1, 2, 10), nil)
 		var page transcriptPage
@@ -613,7 +556,7 @@ func TestATranscriptsPagesAndStreamsAreBounded(t *testing.T) {
 		s := newSite(t, st)
 		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
-		laptop := s.readyComputer(t, s.owner, "3f9c0a7d5e21b864", "SVA")
+		laptop := s.readyAgents(t, "SVA")
 		run := s.startRun(t, laptop, "SVA", "@artist")
 		s.write(t, run, 200, texts(1, 20, 60<<10), nil)
 		var page transcriptPage
@@ -667,14 +610,14 @@ func TestATranscriptsStreamHearsAnEndBetweenItsFirstReadAndItsWait(t *testing.T)
 		s := newSite(t, held)
 		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
-		laptop := s.readyComputer(t, s.owner, "3f9c0a7d5e21b864", "SVA")
+		laptop := s.readyAgents(t, "SVA")
 		run := s.startRun(t, laptop, "SVA", "@artist")
 		token := s.personToken(t)
 		reached, release := held.holdNext(t)
 		opened := make(chan *stream, 1)
 		go func() { opened <- s.transcriptStream(t, token, run.id(), "") }()
 		<-reached
-		s.call(t, nil, laptop, "POST", w+"/runner/runs/"+run.id()+"/end", M{"id": id.New(), "claim_id": run.claim.Claim.Run.ClaimID, "state": "done", "final": "Drawn."}, 200, nil)
+		laptop.end(t, run.claim, engine.RunEnd{State: core.RunDone, Final: "Drawn."})
 		release()
 		sm := <-opened
 		eventually(t, "the stream to end with the run, before its heartbeat", sm.ended)
@@ -693,7 +636,7 @@ func TestAQuietTranscriptsStreamStaysOpenOnHTTP2(t *testing.T) {
 		s := newSiteWith(t, st, func(cfg *server.Config) { cfg.PrivateNetworks, cfg.StreamWait = loopback, 200*time.Millisecond })
 		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
-		laptop := s.readyComputer(t, s.owner, "3f9c0a7d5e21b864", "SVA")
+		laptop := s.readyAgents(t, "SVA")
 		run := s.startRun(t, laptop, "SVA", "@artist")
 		token := s.personToken(t)
 		h2 := httptest.NewUnstartedServer(s.srv.Handler())
@@ -743,7 +686,7 @@ func TestATranscriptsStreamDoesNotWaitForABody(t *testing.T) {
 		s := newSiteWith(t, st, func(cfg *server.Config) { cfg.PrivateNetworks, cfg.BodyWait = loopback, 300*time.Millisecond })
 		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
-		laptop := s.readyComputer(t, s.owner, "3f9c0a7d5e21b864", "SVA")
+		laptop := s.readyAgents(t, "SVA")
 		run := s.startRun(t, laptop, "SVA", "@artist")
 		u, _ := url.Parse(s.url)
 		conn, err := net.Dial("tcp", u.Host)
@@ -756,187 +699,6 @@ func TestATranscriptsStreamDoesNotWaitForABody(t *testing.T) {
 		status, err := bufio.NewReader(conn).ReadString('\n')
 		if err != nil || !strings.HasPrefix(status, "HTTP/1.1 400") {
 			t.Fatalf("a stream whose body stalls: %q %v", status, err)
-		}
-	})
-}
-
-// TestNoTextAComputerSendsKeepsANUL: a NUL in any text a computer sends
-// (a transcript's item, a run's last message, a file's path) is
-// kept as U+FFFD, on SQLite as on Postgres, which keeps no NUL in text.
-func TestNoTextAComputerSendsKeepsANUL(t *testing.T) {
-	t.Parallel()
-	testdb.Each(t, func(t *testing.T, st store.Store) {
-		s := newSite(t, st)
-		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
-		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
-		laptop := s.readyComputer(t, s.owner, "3f9c0a7d5e21b864", "SVA")
-		run := s.startRun(t, laptop, "SVA", "@artist")
-		runs := w + "/runner/runs/" + run.id()
-		s.write(t, run, 200, []M{{"ordinal": 1, "kind": "tool", "state": "ok", "tool": "Ba\x00sh", "title": "t\x00", "body": "a\x00b\\u0000", "meta": M{"path": "p\x00"}}}, nil)
-		s.call(t, nil, laptop, "POST", runs+"/end", M{"id": id.New(), "claim_id": run.claim.Claim.Run.ClaimID, "state": "done", "final": "done\x00",
-			"files": []M{{"path": "f\x00.go", "added": 1}}}, 200, nil)
-		var page struct {
-			Items []struct {
-				Tool, Title, Body string
-				Meta              struct{ Path string }
-			}
-		}
-		s.call(t, s.owner, "", "GET", w+"/runs/"+run.id()+"/items", nil, 200, &page)
-		if it := page.Items[0]; it.Tool != "Ba�sh" || it.Title != "t�" || it.Body != "a�b\\u0000" || it.Meta.Path != "p�" {
-			t.Fatalf("an item with NULs: %+v", it)
-		}
-		var detail struct {
-			Runs []struct {
-				Summary string
-				Files   []struct{ Path string }
-			}
-		}
-		s.call(t, s.owner, "", "GET", w+"/tasks/SVA-1?raw=1", nil, 200, &detail)
-		r := detail.Runs[0]
-		if r.Summary != "done�" || r.Files[0].Path != "f�.go" {
-			t.Fatalf("a run with NULs: %+v", r)
-		}
-	})
-}
-
-// TestAComputersTranscriptCallsAreCountedRefusedOrNot: a computer's calls
-// to write transcripts count against its limit before anything else is
-// checked, those refused before their handler too; a run's own count is kept only for a
-// run's id, and a run not there is a claim lost as another's is.
-func TestAComputersTranscriptCallsAreCountedRefusedOrNot(t *testing.T) {
-	t.Parallel()
-	testdb.Each(t, func(t *testing.T, st store.Store) {
-		s := newSite(t, st)
-		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
-		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
-		laptop := s.readyComputer(t, s.owner, "3f9c0a7d5e21b864", "SVA")
-		run := s.startRun(t, laptop, "SVA", "@artist")
-		body := M{"claim_id": run.claim.Claim.Run.ClaimID, "items": texts(1, 1, 10)}
-
-		garbage := strings.Repeat("z", 300)
-		for _, other := range []string{id.New(), garbage} {
-			if status, out := s.post(t, laptop, w+"/runner/runs/"+other+"/items", body); status != 409 || !strings.Contains(out, "claim_lost") {
-				t.Fatalf("a run not there (%.10s…): %d %s", other, status, out)
-			}
-		}
-		for _, key := range s.srv.LimitKeys() {
-			if strings.Contains(key, garbage) {
-				t.Fatalf("a path that is no run's id was counted: %.80s", key)
-			}
-		}
-
-		// 30 of the default 1,200 a minute: the computer writes 120 a
-		// minute. Counted from a minute of its own, whatever the wall clock.
-		s.call(t, s.owner, "", "PUT", "/api/v1/admin/settings/limits.api_per_minute", json.RawMessage("30"), 200, nil)
-		s.freshLimitMinute(t)
-		for range 119 {
-			// Refused before its handler: the workspace is not the computer's.
-			if status, out := s.post(t, laptop, "/api/v1/w/elsewhere/runner/runs/"+run.id()+"/items", body); status < 400 || status == http.StatusTooManyRequests {
-				t.Fatalf("a call to another workspace: %d %s", status, out)
-			}
-		}
-		if status, out := s.post(t, laptop, w+"/runner/runs/"+run.id()+"/items", body); status != http.StatusOK {
-			t.Fatalf("the 120th call of the minute: %d %s", status, out)
-		}
-		if status, out := s.post(t, laptop, w+"/runner/runs/"+run.id()+"/items", body); status != http.StatusTooManyRequests {
-			t.Fatalf("the 121st call, after 119 refused: %d %s", status, out)
-		}
-	})
-}
-
-// limitMinutes numbers the minutes freshLimitMinute gave, so that no two
-// are one.
-var limitMinutes atomic.Int64
-
-// freshLimitMinute pins the clock the server's request limits count by to
-// the middle of a minute none of its calls were counted in, and holds it
-// there: what a test counts then starts from nothing, whatever the second
-// of the wall clock's minute.
-func (s *site) freshLimitMinute(t *testing.T) {
-	t.Helper()
-	at := time.Now().Truncate(time.Minute).Add(time.Duration(limitMinutes.Add(1))*time.Minute + 30*time.Second)
-	s.srv.SetLimitClock(func() time.Time { return at })
-}
-
-// beforeTranscript is a store that runs before as a transcript's write
-// begins, once.
-type beforeTranscript struct {
-	store.Store
-	before func()
-}
-
-func (s *beforeTranscript) WriteTranscript(ctx context.Context, workspaceID, runID string, fn func(store.DB) (bool, error)) error {
-	if before := s.before; before != nil {
-		s.before = nil
-		before()
-	}
-	return s.Store.WriteTranscript(ctx, workspaceID, runID, fn)
-}
-
-// TestATranscriptsWriteAsksAgainThatItsComputerStands: a computer whose
-// token was replaced while its write was on its way writes nothing.
-func TestATranscriptsWriteAsksAgainThatItsComputerStands(t *testing.T) {
-	t.Parallel()
-	testdb.Each(t, func(t *testing.T, st store.Store) {
-		hooked := &beforeTranscript{Store: st}
-		s := newSite(t, hooked)
-		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
-		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
-		laptop := s.readyComputer(t, s.owner, "3f9c0a7d5e21b864", "SVA")
-		run := s.startRun(t, laptop, "SVA", "@artist")
-		hooked.before = func() {
-			if _, err := st.Update(context.Background(), "api_tokens", map[string]any{"revoked_at": time.Now().UnixMilli()},
-				store.Eq("kind", core.TokenRunner), store.Null("revoked_at")); err != nil {
-				t.Error(err)
-			}
-		}
-		status, out := s.post(t, laptop, w+"/runner/runs/"+run.id()+"/items", M{"claim_id": run.claim.Claim.Run.ClaimID, "items": texts(1, 1, 10)})
-		if status != 401 || !strings.Contains(out, "computer_gone") {
-			t.Fatalf("a write whose computer's token was replaced on its way: %d %s", status, out)
-		}
-		var page transcriptPage
-		s.call(t, s.owner, "", "GET", w+"/runs/"+run.id()+"/items", nil, 200, &page)
-		if len(page.Items) != 0 {
-			t.Fatalf("it wrote: %+v", page)
-		}
-	})
-}
-
-// TestARefusedComputerTakesNoWorkspaceLock: on Postgres, a computer whose
-// owner was suspended is refused at once while the workspace's write lock
-// is held: telling why takes none of the workspace's locks.
-func TestARefusedComputerTakesNoWorkspaceLock(t *testing.T) {
-	t.Parallel()
-	testdb.Each(t, func(t *testing.T, st store.Store) {
-		if st.Dialect() != "postgres" {
-			t.Skip("SQLite has one writer: every write waits its turn")
-		}
-		s := newSite(t, st)
-		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
-		bea, _ := s.invitedPerson(t)
-		laptop := s.readyComputer(t, bea, "3f9c0a7d5e21b864", "SVA")
-		s.change(t, s.owner, "", "member.update", M{"id": "@bea", "suspended": true})
-		var ws core.Workspace
-		if err := st.Get(context.Background(), &ws, store.Eq("slug", "games")); err != nil {
-			t.Fatal(err)
-		}
-		held, let := make(chan struct{}), make(chan struct{})
-		release := sync.OnceFunc(func() { close(let) })
-		t.Cleanup(release)
-		go st.Write(context.Background(), ws.ID, func(store.Tx) error { close(held); <-let; return nil })
-		<-held
-		got := make(chan answer, 1)
-		go func() {
-			status, out := s.post(t, laptop, w+"/runner/runs/"+id.New()+"/items", M{"claim_id": id.New()})
-			got <- answer{status, out}
-		}()
-		select {
-		case a := <-got:
-			if a.status != 403 || !strings.Contains(a.body, "computer_gone") {
-				t.Fatalf("a suspended owner's computer: %d %s", a.status, a.body)
-			}
-		case <-time.After(5 * time.Second):
-			t.Fatal("a refused computer waited for the workspace's lock")
 		}
 	})
 }

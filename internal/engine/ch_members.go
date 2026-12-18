@@ -364,36 +364,6 @@ func (c *cx) revokeTokensMadeBy(m core.Member) error {
 	return err
 }
 
-// removeComputersOf removes the computers m owns, as their owner's own
-// removal of each does (internal/server/runners.go): their open runs end
-// (endComputerRuns), their folders and accounts go, and their machines are
-// free for another's computer. Their
-// tokens, which are m's, were revoked with m's own.
-func (c *cx) removeComputersOf(m core.Member) error {
-	var runners []core.Runner
-	if err := c.tx.List(c.ctx, &runners, store.Where(store.Eq("owner_id", m.UserID), store.Null("removed_at"))); err != nil || len(runners) == 0 {
-		return err
-	}
-	ids := make([]string, len(runners))
-	for i, r := range runners {
-		ids[i] = r.ID
-	}
-	if _, err := c.tx.Update(c.ctx, "runners", map[string]any{"removed_at": c.at}, store.In("id", ids)); err != nil {
-		return err
-	}
-	for _, id := range ids {
-		if err := c.endComputerRuns(id); err != nil {
-			return err
-		}
-	}
-	for _, table := range []string{"runner_folders", "accounts"} {
-		if _, err := c.tx.Delete(c.ctx, table, store.In("runner_id", ids)); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 type memberRefArgs struct {
 	ID string `json:"id" quadit:"required,handler"`
 }
@@ -427,9 +397,6 @@ func memberRemove(c *cx, a memberRefArgs) error {
 		return err
 	}
 	if err := c.revokeTokensMadeBy(m); err != nil {
-		return err
-	}
-	if err := c.removeComputersOf(m); err != nil {
 		return err
 	}
 	return c.eachTask(store.TaskFilter{AssigneeIDs: []string{m.UserID}, Open: true}, func(t core.Task) error {

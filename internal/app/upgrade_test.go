@@ -60,9 +60,11 @@ func TestAnInstallOfAnOlderVersionIsUpgradedAndKeepsWorking(t *testing.T) {
 }
 
 // TestADataFolderOfQuadit012IsRefused: the server, like every command that
-// opens the data folder, refuses a database of Quadit 0.12 or earlier and
-// says what to do instead, changing nothing; quadit restore says the same
-// of a backup that version made.
+// opens the data folder, refuses a database of Quadit 0.12 or earlier that
+// holds a person and says what to do instead, changing nothing; one that
+// holds no workspace and no person is a fresh install stopped between two
+// versions, and goes on migrating. quadit restore says the same of a
+// backup that version made.
 func TestADataFolderOfQuadit012IsRefused(t *testing.T) {
 	t.Setenv("QUADIT_SECRET", "")
 	t.Setenv("QUADIT_DATA", "")
@@ -80,6 +82,15 @@ func TestADataFolderOfQuadit012IsRefused(t *testing.T) {
 			t.Fatal(err)
 		}
 		old.Close()
+		db, err := sql.Open("sqlite", "file:"+path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.ExecContext(ctx, `INSERT INTO users (id, kind, name, email, created_at, updated_at) VALUES (?, 'person', 'Aram', 'aram@example.com', 1, 1)`,
+			id.New()); err != nil {
+			t.Fatal(err)
+		}
+		db.Close()
 		if st, _, err := (&Options{Data: dir}).Open(ctx); !errors.Is(err, refusal) || errors.Is(refusal, store.ErrOldDatabase) && !strings.Contains(err.Error(), says) {
 			if st != nil {
 				st.Close()
@@ -93,6 +104,24 @@ func TestADataFolderOfQuadit012IsRefused(t *testing.T) {
 			t.Errorf("the refused database is at version %d, was %d", v, version)
 		}
 		old.Close()
+	}
+
+	// The same versions holding nothing go on to the newest.
+	for _, version := range []int{store.ReleasedSchema, store.OldestSchema - 1} {
+		dir := t.TempDir()
+		old, err := sqlite.OpenAt(ctx, filepath.Join(dir, "quadit.sqlite"), version)
+		if err != nil {
+			t.Fatal(err)
+		}
+		old.Close()
+		st, _, err := (&Options{Data: dir}).Open(ctx)
+		if err != nil {
+			t.Fatalf("opening an empty one at version %d: %v", version, err)
+		}
+		if v, _ := st.SchemaVersion(ctx); v < store.OldestSchema {
+			t.Errorf("an empty database at version %d stopped at %d", version, v)
+		}
+		st.Close()
 	}
 
 	t.Run("restore one task", func(t *testing.T) {

@@ -348,28 +348,29 @@ func (c *cx) tellOutcome(t core.Task, rows []core.Handoff, o core.HandoffOutcome
 
 // outcomeTree puts in o the branch of task t and what its worktree holds:
 // of run's worktree when run is given and worked in one, else of the
-// task's latest worktree, one not removed first.
+// task's latest worktree, a live one first. What it holds is said once it
+// was seen; merged, once it ended merged.
 func (c *cx) outcomeTree(t core.Task, run *core.Run, o *core.HandoffOutcome) error {
 	var trees []core.Worktree
-	if err := c.tx.List(c.ctx, &trees, store.Q{Where: []store.Cond{store.Eq("task_id", t.ID)}, Order: "-created_at,id"}); err != nil {
+	if err := c.tx.List(c.ctx, &trees, store.Q{Where: []store.Cond{store.Eq("task_id", t.ID)}, Order: "-generation,id"}); err != nil {
 		return err
 	}
 	slices.SortStableFunc(trees, func(a, b core.Worktree) int {
-		return cmp.Compare(boolRank(a.RemovedAt != 0), boolRank(b.RemovedAt != 0))
+		return cmp.Compare(boolRank(!a.Live()), boolRank(!b.Live()))
 	})
 	if run != nil && core.ModeOf(run.Place) == core.FolderWorktree && run.Place.Branch != "" {
-		i := slices.IndexFunc(trees, func(w core.Worktree) bool { return w.RunnerID == run.RunnerID && w.Branch == run.Place.Branch })
+		i := slices.IndexFunc(trees, func(w core.Worktree) bool { return w.Branch == run.Place.Branch })
 		if i > 0 {
 			trees[0] = trees[i]
 		}
 	}
-	if len(trees) == 0 || trees[0].Branch == "" {
+	if len(trees) == 0 {
 		return nil
 	}
 	w := trees[0]
 	o.Branch = w.Branch
-	if w.ToldAt != 0 {
-		o.Ahead, o.Pushed, o.Merged = &w.Ahead, &w.Pushed, &w.Merged
+	if merged := w.EndState == core.TreeMerged; w.SeenAt != 0 || merged {
+		o.Ahead, o.Merged = &w.Ahead, &merged
 	}
 	return nil
 }

@@ -44,10 +44,10 @@ func (x *c) outlookOf(projectID string, work engine.Work) error {
 	if err != nil {
 		return err
 	}
-	// The task that blocks this one, and the computer its work is waited
-	// on, are named only to its project's readers.
+	// The task that blocks this one is named only to its project's
+	// readers.
 	if o.Outlook == core.WaitsBlocked && !x.canProject(o.TaskProject()) {
-		o.Task, o.Computer, o.ComputerID = "", "", ""
+		o.Task = ""
 	}
 	return x.ok(o)
 }

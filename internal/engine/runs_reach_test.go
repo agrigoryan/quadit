@@ -30,7 +30,7 @@ func TestARunIsHeldToItsPerson(t *testing.T) {
 		w.do(w.owner.ID, "member.update", M{"id": "@mia", "scope": M{"projects": []string{"SVA"}}})
 		key := w.do(mia, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 		ops := w.do(w.owner.ID, "task.create", M{"project": "OPS", "title": "Rotate the keys"}).Key
-		comp := w.computer(mia, "SVA")
+		comp := w.ready("SVA")
 		c := w.claim(comp)
 
 		if _, err := w.asRun(alpha, c.Run.ID, "message.create", M{"task": key, "body": "On it."}); err != nil {
@@ -90,7 +90,7 @@ func TestARunActsAsAMemberAtMost(t *testing.T) {
 
 		// Run for the owner, an admin.
 		w.do(w.owner.ID, "task.update", M{"id": key, "assignee": "@alpha"})
-		ownComp := w.computer(w.owner.ID, "SVA")
+		ownComp := w.ready("SVA")
 		forOwner := w.claim(ownComp)
 		for typ, args := range map[string]M{
 			"workspace.update": {"name": "Renamed"},
@@ -105,7 +105,7 @@ func TestARunActsAsAMemberAtMost(t *testing.T) {
 
 		// Run for Mia, a member.
 		w.do(mia, "message.create", M{"task": key, "body": "@alpha your turn"})
-		forMia := w.claim(w.computer(mia, "SVA"))
+		forMia := w.claim(w.ready("SVA"))
 		if _, err := w.asRun(alpha, forMia.Run.ID, "message.delete", M{"id": ownersWords}); err == nil {
 			t.Errorf("Mia's run deleted the owner's comment")
 		}
@@ -122,15 +122,14 @@ func TestOnlyThePresentClaimsTokenActs(t *testing.T) {
 		k := w.withClock()
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		alpha := w.agent("alpha")
-		comp := w.computer(w.owner.ID, "SVA")
+		comp := w.ready("SVA")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 		first := w.claim(comp)
 		old := w.tokenOf(first.Run.ID)
-		k.pass(46 * time.Second)
+		k.pass(11 * time.Minute)
 		if err := w.e.ExpireRuns(w.ctx()); err != nil {
 			t.Fatal(err)
 		}
-		w.online(comp)
 		second := w.claim(comp)
 		if _, err := w.asRunToken(alpha, second.Run.ID, old, "message.create", M{"task": key, "body": "late"}); err == nil {
 			t.Fatalf("the lapsed claim's token acted under the next claim")
@@ -157,7 +156,7 @@ func TestARunStaysInItsPersonsProjects(t *testing.T) {
 		w.do(w.owner.ID, "member.update", M{"id": "@mia", "scope": M{"projects": []string{"SVA"}}})
 		ops := w.do(w.owner.ID, "task.create", M{"project": "OPS", "title": "Rotate the keys", "assignee": "@alpha"}).Key
 		key := w.do(mia, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
-		c := w.claim(w.computer(mia, "SVA"))
+		c := w.claim(w.ready("SVA"))
 
 		if _, err := w.asRun(alpha, c.Run.ID, "task.move", M{"id": ops, "project": "SVA"}); err == nil {
 			t.Errorf("Mia's run moved a task of OPS into SVA")

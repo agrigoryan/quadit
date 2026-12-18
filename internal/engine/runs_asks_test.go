@@ -35,7 +35,7 @@ func TestARunWorksForItsOwnPersonOnly(t *testing.T) {
 		alpha := w.agent("alpha")
 		w.agent("beta")
 		w.person("bea")
-		comp := w.computer(w.owner.ID, "SVA")
+		comp := w.ready("SVA")
 		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
 		c := w.claim(comp)
 		w.accept(comp, c)
@@ -50,8 +50,8 @@ func TestARunWorksForItsOwnPersonOnly(t *testing.T) {
 		if tk := w.task("SVA-1"); tk.AskedBy != w.owner.ID {
 			t.Fatalf("the hand-off is asked by %q", tk.AskedBy)
 		}
-		comp2 := w.computer(w.owner.ID, "SVA")
-		next := w.claim(comp2)
+		w.finish2(comp, c, "Handed to beta.")
+		next := w.claim(comp)
 		if next.Agent.Handle != "@beta" || len(next.Items) != 1 || next.Items[0].Type != core.NoteAssigned {
 			t.Fatalf("the hand-off's run: %s", seen(next))
 		}
@@ -68,7 +68,7 @@ func TestARunsCommentReadsOnlyItsPersonsItems(t *testing.T) {
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		alpha := w.agent("alpha")
 		bea := w.person("bea")
-		comp := w.computer(w.owner.ID, "SVA")
+		comp := w.ready("SVA")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 		w.do(bea, "message.create", M{"task": key, "body": "@alpha the colors too"})
 		c := w.claim(comp)
@@ -101,7 +101,7 @@ func TestARunShowsNoFileFromWhereItCannotRead(t *testing.T) {
 		bea := w.person("bea")
 		w.do(w.owner.ID, "member.update", M{"id": "@bea", "scope": M{"projects": []string{"SVA"}}})
 		ops := w.do(w.owner.ID, "task.create", M{"project": "OPS", "title": "Rotate the keys", "assignee": "@alpha"}).Key
-		mine := w.computer(w.owner.ID, "OPS")
+		mine := w.ready("OPS")
 		c := w.claim(mine)
 		w.accept(mine, c)
 		hidden := w.uploaded(alpha, "keys.png", "image/png", 3)
@@ -111,7 +111,7 @@ func TestARunShowsNoFileFromWhereItCannotRead(t *testing.T) {
 		w.finish2(mine, c, "Rotated.")
 
 		sva := w.do(bea, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
-		beas := w.computer(bea, "SVA")
+		beas := w.ready("SVA")
 		b := w.claim(beas)
 		w.accept(beas, b)
 		_, err := w.asRun(alpha, b.Run.ID, "attachment.add", M{"file": hidden, "task": sva})
@@ -142,7 +142,7 @@ func TestARunsTokenAndReplyKeepToWhatTheRunMay(t *testing.T) {
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		w.do(w.owner.ID, "project.create", M{"key": "OPS", "name": "Operations"})
 		alpha := w.agent("alpha")
-		comp := w.computer(w.owner.ID, "SVA")
+		comp := w.ready("SVA")
 		ops := w.do(w.owner.ID, "task.create", M{"project": "OPS", "title": "Rotate the keys"}).Key
 		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
 		c := w.claim(comp)

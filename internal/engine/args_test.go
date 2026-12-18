@@ -146,40 +146,30 @@ func newRunAs(t *testing.T, e *engine.Engine, st store.Store, ws, owner string) 
 		return res
 	}
 	agent := apply("agent.create", M{"program": "claude", "name": "Runner", "handle": "runner", "role": "admin", "scope": M{"needs_approval": []string{}}}).Ref
-	project := apply("project.create", M{"key": "RUN", "name": "Runs"}).Ref
+	apply("project.create", M{"key": "RUN", "name": "Runs"})
 	apply("task.create", M{"project": "RUN", "title": "Work in a run", "assignee": "@runner"})
-	now := e.Now()
-	computer := core.Runner{ID: id.New(), WorkspaceID: ws, OwnerID: owner, Name: "Probe", Parallel: 1,
-		Programs: []core.RunnerProgram{{Program: core.ProgramClaude, SignedIn: true}}, SeenAt: now, CreatedAt: now}
-	if err := st.Write(ctx, ws, func(tx store.Tx) error {
-		if err := tx.Insert(ctx, computer); err != nil {
-			return err
-		}
-		return tx.Insert(ctx, core.RunnerFolder{ID: id.New(), WorkspaceID: ws, RunnerID: computer.ID, ProjectID: project, Label: "~/run", Mode: core.FolderInPlace, CreatedAt: now})
-	}); err != nil {
-		t.Fatal(err)
-	}
-	claim, err := e.ClaimRun(ctx, ws, computer.ID, nil)
+	testdb.Agents(t, st, ws, "RUN")
+	claim, err := e.ClaimRun(ctx, ws, 1, 1)
 	if err != nil || claim == nil {
 		t.Fatalf("the probe's claim: %s, %v", seen(claim), err)
+	}
+	// Taken up at once, so that a slow machine does not lapse the claim.
+	held := engine.Report{ID: id.New(), RunID: claim.Run.ID, ClaimID: claim.Run.ClaimID}
+	if err := e.AcceptRun(ctx, ws, held, id.New(), claim.Folder, false); err != nil {
+		t.Fatal(err)
 	}
 	var token core.APIToken
 	if err := st.In(ws).Get(ctx, &token, store.Eq("run_id", claim.Run.ID)); err != nil {
 		t.Fatal(err)
 	}
-	return &runAs{t: t, e: e, ws: ws, agent: agent, token: token.ID,
-		held: engine.Report{RunID: claim.Run.ID, ClaimID: claim.Run.ClaimID, RunnerID: computer.ID}}
+	return &runAs{t: t, e: e, ws: ws, agent: agent, token: token.ID, held: held}
 }
 
-// do makes a change with the run's token (as a dry run when dry), its
-// claim renewed first so that a slow machine does not lapse it: its result,
-// or why it was refused.
+// do makes a change with the run's token (as a dry run when dry): its
+// result, or why it was refused.
 func (r *runAs) do(typ string, args map[string]any, dry bool) (*engine.Result, string) {
 	r.t.Helper()
 	ctx := context.Background()
-	if _, err := r.e.RenewRun(ctx, r.ws, r.held); err != nil {
-		r.t.Fatalf("the probe's run: %v", err)
-	}
 	raw, _ := json.Marshal(args)
 	res, err := r.e.Batch(ctx, r.ws, engine.Actor{UserID: r.agent, Run: r.held.RunID, Token: r.token}, []engine.Change{{ID: id.New(), Type: typ, Args: raw}}, dry)
 	var ee *engine.Error

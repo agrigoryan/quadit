@@ -184,16 +184,13 @@ func (c *cx) workInProgress(run core.Run, chat core.Chat) ([]WorkItem, bool, err
 	for _, s := range all {
 		category[s.ID] = s.Category
 	}
-	trees, err := store.ListIn[core.Worktree](c.ctx, c.tx, "task_id", taskIDs, store.Null("removed_at"))
+	trees, err := store.ListIn[core.Worktree](c.ctx, c.tx, "task_id", taskIDs, store.Eq("end_state", ""))
 	if err != nil {
 		return nil, false, err
 	}
-	slices.SortFunc(trees, func(a, b core.Worktree) int {
-		return cmp.Or(cmp.Compare(b.CreatedAt, a.CreatedAt), cmp.Compare(a.ID, b.ID))
-	})
 	branch := map[string]string{}
 	for _, w := range trees {
-		branch[w.TaskID] = cmp.Or(branch[w.TaskID], w.Branch)
+		branch[w.TaskID] = w.Branch // a task has one live tree at most
 	}
 	out := make([]WorkItem, len(tasks))
 	for i, t := range tasks {

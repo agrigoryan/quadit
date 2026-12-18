@@ -245,9 +245,9 @@ func TestDashboardOfOneProjectShowsAgentsThere(t *testing.T) {
 	}
 	artist := token("artist")
 	// The artist's run on SVA-1, on the owner's computer.
-	laptop := s.readyComputer(t, s.owner, "0123456789abcdef", "SVA")
+	laptop := s.readyAgents(t, "SVA")
 	s.change(t, s.owner, "", "task.update", M{"id": "SVA-1", "assignee": "@artist"})
-	if s.claimRun(t, laptop, 0) == nil {
+	if laptop.claim(t) == nil {
 		t.Fatal("no run of the artist's to claim")
 	}
 	s.change(t, nil, artist, "message.create", M{"task": "SVA-1", "body": "Sketched."})

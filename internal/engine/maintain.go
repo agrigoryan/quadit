@@ -229,16 +229,20 @@ const runRecordsKept = 24 * time.Hour
 const pruneBatch = 500
 
 // PruneRunRecords removes what a run leaves once it has ended: its token,
-// revoked when it ended, and the records of its computer's reports,
-// runRecordsKept after its end; and the worktrees removed longer ago than
-// core.WorktreeRemovedKept.
+// revoked when it ended, and the records of its reports, runRecordsKept
+// after its end; and the worktrees ended longer ago than
+// core.WorktreeRemovedKept whose task is purged and whose disk holds
+// nothing (gone, never made, or abandoned) (design note v3.2, 2.9).
 func (e *Engine) PruneRunRecords(ctx context.Context) error {
 	cutoff := e.now().Add(-runRecordsKept).UnixMilli()
 	if _, err := e.st.Delete(ctx, "api_tokens", store.Eq("kind", core.TokenRun), store.NotNull("revoked_at")); err != nil {
 		return err
 	}
-	if _, err := e.st.Delete(ctx, "worktrees", store.NotNull("removed_at"), store.Lt("removed_at", e.now().Add(-core.WorktreeRemovedKept).UnixMilli())); err != nil {
-		return err
+	kept := e.now().Add(-core.WorktreeRemovedKept).UnixMilli()
+	for _, nothing := range []store.Cond{store.In("disk", []string{core.DiskGone, core.DiskNone}), store.Eq("end_state", core.TreeAbandoned)} {
+		if _, err := e.st.Delete(ctx, "worktrees", store.Null("task_id"), store.Ne("end_state", ""), store.Lt("ended_at", kept), nothing); err != nil {
+			return err
+		}
 	}
 	reports := []string{"run.accept", "run.end"}
 	for skip := 0; ; {
@@ -550,8 +554,12 @@ func (run *purge) tasksOf(f store.TaskFilter) error {
 		if err := run.handoffs(store.Eq("task_id", t.ID)); err != nil {
 			return err
 		}
+		// Its trees, all ended, are kept without it (design note v3.2, 2.9).
+		if _, err := tx.Update(run.ctx, "worktrees", map[string]any{"task_id": nil}, store.Eq("task_id", t.ID)); err != nil {
+			return err
+		}
 		if err := run.delete(rowsIn("task_labels", store.Eq("task_id", t.ID)), rowsIn("task_relations", store.Eq("task_id", t.ID)), rowsIn("task_relations", store.Eq("related_task_id", t.ID)),
-			rowsIn("task_links", store.Eq("task_id", t.ID)), rowsIn("watchers", store.Eq("subject_type", core.ThreadTask), store.Eq("subject_id", t.ID)), rowsIn("worktrees", store.Eq("task_id", t.ID)),
+			rowsIn("task_links", store.Eq("task_id", t.ID)), rowsIn("watchers", store.Eq("subject_type", core.ThreadTask), store.Eq("subject_id", t.ID)),
 			rowsIn("refs", store.Eq("from_scope_type", core.ThreadTask), store.Eq("from_scope_id", t.ID)), rowsIn("refs", store.Eq("to_type", core.ThreadTask), store.Eq("to_id", t.ID)),
 			rowsIn("tasks", store.Eq("id", t.ID)),
 			rowsIn("threads", store.Eq("id", t.ThreadID))); err != nil {

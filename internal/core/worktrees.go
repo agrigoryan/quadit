@@ -1,72 +1,74 @@
-// Worktrees: a task's own worktree on a computer, as the computer's
-// reports tell it.
+// Worktrees: a task's own worktree of its project's source, as rows the
+// server's agents write (design note v3.2, 2.5).
 
 package core
 
 import "time"
 
-// Why a computer keeps a worktree whose task is closed (Worktree.Kept), as
-// it says when it looks at its worktrees.
+// Where a worktree stands on disk (Worktree.Disk): none before it is
+// made, making while git makes it, made, gone, or unknown until an
+// observation proves which.
 const (
-	KeptNotCommitted = "not_committed" // it has files not committed
-	KeptNotPushed    = "not_pushed"    // it has commits on no remote branch and not in its base
-	KeptInUse        = "in_use"        // a run works in it
-	KeptStuck        = "stuck"         // a program left there could not be stopped
+	DiskNone    = "none"
+	DiskMaking  = "making"
+	DiskMade    = "made"
+	DiskGone    = "gone"
+	DiskUnknown = "unknown"
 )
 
-// KeptReasons are every reason a computer keeps a worktree.
-var KeptReasons = []string{KeptNotCommitted, KeptNotPushed, KeptInUse, KeptStuck}
+// DiskStates are every state of a worktree on disk.
+var DiskStates = []string{DiskNone, DiskMaking, DiskMade, DiskGone, DiskUnknown}
 
-// Worktree is a task's own worktree on a computer, in a worktree folder
-// (W3): one per computer and task, on the task's branch there (a run's
-// accept that gives another branch moves the row to it). Its computer's
-// reports alone write it: the run's accept says where it is, the run's
-// end and the computer's look at its worktrees what it holds. Path is its
-// folder's label on the computer, its owner's business like a folder's
-// (shown with the computer, not the task). A removed one is kept
-// WorktreeRemovedKept, then dropped.
+// How a worktree ended (Worktree.EndState); "" is live.
+const (
+	TreeMerged    = "merged"
+	TreeRemoved   = "removed"
+	TreeAbandoned = "abandoned"
+	TreeLost      = "lost"
+)
+
+// TreeEnds are every way a worktree ends.
+var TreeEnds = []string{TreeMerged, TreeRemoved, TreeAbandoned, TreeLost}
+
+// Worktree is one generation of a task's worktree in its project's source
+// (one live per task), made under one binding of the hold.
 type Worktree struct {
 	ID          string `json:"id" db:"id"`
 	WorkspaceID string `json:"-" db:"workspace_id"`
-	RunnerID    string `json:"runner_id" db:"runner_id"`
-	ProjectID   string `json:"project_id" db:"project_id"` // the project whose folder it was made from
-	TaskID      string `json:"task_id" db:"task_id"`
-	Path        string `json:"-" db:"path"`
+	ProjectID   string `json:"project_id" db:"project_id"`
+	SourceID    string `json:"source_id" db:"source_id"`
+	SourceRev   int    `json:"source_rev" db:"source_rev"`
+	Binding     int64  `json:"-" db:"binding"`
+	TaskID      string `json:"task_id,omitempty" db:"task_id,null"` // "" once the task is purged (ended trees only)
+	Generation  int    `json:"generation" db:"generation"`
+	AgentID     string `json:"agent_id" db:"agent_id"`
 	Branch      string `json:"branch" db:"branch"`
-	Base        string `json:"base,omitempty" db:"base"`               // the branch it was made from
-	BaseCommit  string `json:"base_commit,omitempty" db:"base_commit"` // and the commit
-	// What it holds, as its computer last told: its HEAD, the commits
-	// ahead of and behind its base, the files not committed (untracked
-	// ones git does not ignore among them), whether HEAD is on a remote
-	// branch and whether it is in the base; its size on disk; and, its
-	// task closed, why the computer keeps it (one of KeptReasons).
-	Head   string `json:"head,omitempty" db:"head"`
-	Ahead  int    `json:"ahead" db:"ahead"`
-	Behind int    `json:"behind" db:"behind"`
-	Dirty  int    `json:"dirty" db:"dirty"`
-	Pushed bool   `json:"pushed" db:"pushed"`
-	Merged bool   `json:"merged" db:"merged"`
-	Bytes  int64  `json:"bytes,omitempty" db:"bytes"`
-	Kept   string `json:"kept,omitempty" db:"kept"`
-	// ToldAt is when its computer last told what it holds; 0 (null) is
-	// not known: not told since a run's accept, whatever the counts say.
-	// RemovedAt is when it said the worktree is gone, or its computer was.
-	ToldAt     int64 `json:"told_at,omitempty" db:"told_at,null"`
-	CreatedAt  int64 `json:"created_at" db:"created_at"`
-	RemovedAt  int64 `json:"removed_at,omitempty" db:"removed_at,null"`
-	UpdatedSeq int64 `json:"updated_seq" db:"updated_seq"`
+	Base        string `json:"base" db:"base"`
+	BaseOID     string `json:"base_oid,omitempty" db:"base_oid"`
+	Setup       string `json:"setup" db:"setup"`
+	EndState    string `json:"end_state,omitempty" db:"end_state"`
+	Disk        string `json:"disk" db:"disk"`
+	RunHead     string `json:"run_head,omitempty" db:"run_head"`
+	RunHeadAt   int64  `json:"run_head_at,omitempty" db:"run_head_at,null"`
+	SeenHead    string `json:"seen_head,omitempty" db:"seen_head"`
+	Ahead       int    `json:"ahead" db:"ahead"`
+	Behind      int    `json:"behind" db:"behind"`
+	Dirty       int    `json:"dirty" db:"dirty"`
+	Untracked   int    `json:"untracked" db:"untracked"`
+	Bytes       int64  `json:"bytes,omitempty" db:"bytes"`
+	SeenAt      int64  `json:"seen_at,omitempty" db:"seen_at,null"`
+	SeenWords   string `json:"seen_words,omitempty" db:"seen_words"`
+	CreatedAt   int64  `json:"created_at" db:"created_at"`
+	OpenedAt    int64  `json:"opened_at,omitempty" db:"opened_at,null"`
+	EndedAt     int64  `json:"ended_at,omitempty" db:"ended_at,null"`
+	EndedBy     string `json:"ended_by,omitempty" db:"ended_by,null"`
+	EndWords    string `json:"end_words,omitempty" db:"end_words"`
+	UpdatedSeq  int64  `json:"updated_seq" db:"updated_seq"`
 }
 
-// Known reports whether its computer told what the worktree holds since
-// a run's accept last made or took it.
-func (w Worktree) Known() bool { return w.ToldAt != 0 }
+// Live reports whether the worktree has not ended.
+func (w Worktree) Live() bool { return w.EndState == "" }
 
-// Unmerged reports whether the worktree, not removed, holds commits that
-// are not in its base, or may: what it holds is not known.
-func (w Worktree) Unmerged() bool {
-	return w.RemovedAt == 0 && (!w.Known() || w.Ahead > 0 && !w.Merged)
-}
-
-// WorktreeRemovedKept is how long a worktree is kept once removed: its
-// branch is still the one a claim of its task names on its computer.
+// WorktreeRemovedKept is how long an ended worktree's row is kept once its
+// task is purged, before it is pruned.
 const WorktreeRemovedKept = 30 * 24 * time.Hour

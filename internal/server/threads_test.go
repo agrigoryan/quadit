@@ -67,8 +67,8 @@ func TestAThreadSaysWhoseItIs(t *testing.T) {
 	s.call(t, s.owner, "", "GET", w+"/threads/not-a-thread", nil, 404, nil)
 
 	// A chat's run reads its own chat's thread, not another chat's.
-	computer := s.readyComputer(t, s.owner, "0123456789abcdef", "SVA")
-	run := s.claimRun(t, computer, 0)
+	computer := s.readyAgents(t, "SVA")
+	run := computer.claim(t)
 	if run == nil || run.Claim.Chat.Key == "" {
 		t.Fatalf("a chat's run: %s", run.seen())
 	}

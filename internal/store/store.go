@@ -110,7 +110,11 @@ var ErrNoListen = errors.New("this database does not carry news between servers"
 // who answered for an agent); the data of Quadit 0.12 and earlier comes in
 // through quadit import-old instead. Version 51 made threads the middle of
 // every timeline, carrying nothing: versions 39 to 50 were never released.
-const OldestSchema = 51
+// Version 52 made the server run the agents itself, carrying nothing:
+// version 51 was never released either. A database below it that holds no
+// workspace and no person is a fresh install stopped between two versions
+// and goes on migrating (sqlstore.Store.RefuseOld).
+const OldestSchema = 52
 
 // ReleasedSchema is the schema version of the last release before
 // OldestSchema, Quadit 0.12.1: a later version below OldestSchema is a

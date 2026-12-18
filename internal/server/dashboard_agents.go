@@ -234,12 +234,11 @@ func (who *viewer) runsWaiting(ctx context.Context) (map[string]engine.WaitsFor,
 }
 
 // seenWaits is waits as the viewer may see them: the key of a task that
-// blocks one's task, and the computer its work is waited on, only for who
-// may read that task's project.
+// blocks one's task only for who may read that task's project.
 func (who *viewer) seenWaits(waits map[string]engine.WaitsFor) map[string]engine.WaitsFor {
 	for runID, w := range waits {
 		if w.Reason == core.WaitsBlocked && !who.canProject(w.TaskProject()) {
-			w.Task, w.Computer, w.ComputerID = "", "", ""
+			w.Task = ""
 			waits[runID] = w
 		}
 	}

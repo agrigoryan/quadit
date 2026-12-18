@@ -67,9 +67,6 @@ func (s *Server) allRoutes() []route {
 		s.desktopRoutes(),        // desktop.go
 		s.appKeyRoutes(),         // app_key.go
 		s.agentSettingsRoutes(),  // agent_settings.go
-		s.runnerRoutes(),         // runners.go
-		s.runnerAPIRoutes(),      // runner_api.go
-		s.runnerRunRoutes(),      // runner_runs.go
 		s.runOutlookRoutes(),     // run_outlook.go
 		s.transcriptRoutes(),     // transcripts.go
 		s.openAPIRoutes(),        // openapi.go

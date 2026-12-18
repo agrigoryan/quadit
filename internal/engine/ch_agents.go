@@ -103,12 +103,15 @@ func checkAgentRun(program, model, effort, instructions string) error {
 	return nil
 }
 
-// checkProgram refuses a program no computer starts.
+// checkProgram refuses a program the agents do not start.
 func checkProgram(program string) error {
 	if program == "" {
 		return invalid("program", "an agent needs a program: one of %s", strings.Join(core.Programs, ", "))
 	}
-	return CheckProgram("program", program)
+	if !slices.Contains(core.Programs, program) {
+		return oneOf("program", "program", program, core.Programs)
+	}
+	return nil
 }
 
 // refuseAgent refuses an agent as the maker, editor or remover of an agent,

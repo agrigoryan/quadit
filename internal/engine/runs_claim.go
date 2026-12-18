@@ -1,7 +1,8 @@
-// A computer claims a run: the oldest run nothing keeps it from
-// (offer.why, runs_offer.go), fixed with what it carries and given a token
-// of its own. The reads that say why a run waits ask the same question of
-// the person's computers (runs_offer.go, runs_outlook.go).
+// The install's agents claim a run: the oldest run of a workspace nothing
+// keeps them from (offer.why, runs_offer.go), fixed with what it carries
+// and given a token of its own. The reads that say why a run waits ask the
+// same question (runs_offer.go, runs_outlook.go). The grant (design note
+// v3.2, 3.2) takes its place.
 
 package engine
 
@@ -20,11 +21,11 @@ import (
 
 // ClaimOwner is the task or the chat a claimed run works on.
 type ClaimOwner struct {
-	ID        string `json:"id"` // what the computer tells its worktrees by
+	ID        string `json:"id"`
 	Key       string `json:"key"`
 	Title     string `json:"title"`
 	Project   string `json:"project"`    // its project's key
-	ProjectID string `json:"project_id"` // and id, as the computer's folders name it
+	ProjectID string `json:"project_id"` // and id
 }
 
 // Owner is the task or the chat the claim's run works on.
@@ -39,20 +40,18 @@ func (c Claim) Owner() ClaimOwner {
 // at a time, oldest first.
 const claimCandidates = 200
 
-// Claim is what a computer is given with the run it claimed: everything
-// it needs to start the agent's program for it and to report on it.
+// Claim is what the agents are given with the run they claimed:
+// everything they need to start the agent's program for it and to report
+// on it.
 type Claim struct {
 	Run struct {
-		ID           string `json:"id"`
-		Attempt      int    `json:"attempt"`
-		ClaimID      string `json:"claim_id"`
-		ClaimedUntil int64  `json:"claimed_until"`
-		// LeaseMS is how long the claim holds without a renewal, and
-		// AcceptMS how long after the claim the program has to take the
-		// prompt: a computer counts both from when the claim's answer
-		// arrives (it may be made late in a long wait), by its own clock, and
-		// renews before it starts the program.
-		LeaseMS  int64 `json:"lease_ms"`
+		ID      string `json:"id"`
+		Attempt int    `json:"attempt"`
+		ClaimID string `json:"claim_id"`
+		// SessionGen is the session's generation the claim goes on from.
+		SessionGen int `json:"session_gen"`
+		// AcceptMS is how long after the claim the program has to take the
+		// prompt.
 		AcceptMS int64 `json:"accept_ms"`
 	} `json:"run"`
 	// Token is the run's own token, shown once: it acts as the agent, held
@@ -69,13 +68,13 @@ type Claim struct {
 	// Task or Chat is what the run works on: exactly one is set.
 	Task   ClaimOwner `json:"task,omitzero"`
 	Chat   ClaimOwner `json:"chat,omitzero"`
-	Folder string     `json:"folder"` // the label of the computer's folder for the task's project
+	Folder string     `json:"folder"` // the path of the project's source
 	// Place is how the run works in that folder (ClaimPlace).
 	Place   ClaimPlace `json:"place"`
 	AskedBy string     `json:"asked_by"` // the handle of the person the run is for
 	// Session is the program's session to go on in: resume is true
-	// only when it can be resumed here, on this computer, in this folder,
-	// with this program; else the program starts afresh.
+	// only when it can be resumed here, under this binding, in this
+	// folder, with this program; else the program starts afresh.
 	Session struct {
 		NativeSession string `json:"native_session"`
 		Generation    int    `json:"generation"`
@@ -106,11 +105,10 @@ type Claim struct {
 	NextOrdinal int64 `json:"next_ordinal"`
 }
 
-// ClaimPlace is how a claimed run works in its computer's folder: the
-// folder's mode; in a worktree folder, the task's branch there when the
-// server knows one (a computer that lost its record finds it by it) and
-// the base its worktree was made from, else the folder's base ("" to let
-// the computer choose); and its siblings.
+// ClaimPlace is how a claimed run works in its project's source: the
+// source's mode; in a worktree source, the task's branch when it has a
+// worktree, and the base its worktree was made from, else the source's
+// base; and its siblings.
 type ClaimPlace struct {
 	Mode     string    `json:"mode"`
 	Branch   string    `json:"branch"`
@@ -119,11 +117,10 @@ type ClaimPlace struct {
 }
 
 // Sibling is another open task of the run's project that others work on
-// now, in a worktree folder (W16): one with a live worktree of the
-// project on any computer, or a run open anywhere. Title is cut to 200
-// letters. Agent is the handle of the agent its open run is of, else of
-// the agent it is assigned to, or ""; Branch its worktree's on this
-// computer, else its newest elsewhere (of this project's folders).
+// now, in a worktree source (W16): one with a live worktree of the
+// project, or a run open. Title is cut to 200 letters. Agent is the handle
+// of the agent its open run is of, else of the agent it is assigned to, or
+// ""; Branch its live worktree's.
 type Sibling struct {
 	Key    string `json:"key"`
 	Title  string `json:"title"`
@@ -165,44 +162,27 @@ type ClaimItem struct {
 	Outcome *core.HandoffOutcome `json:"outcome,omitempty"`
 }
 
-// ClaimRun gives computer runnerID the oldest run of its owner's that it
-// may take now, claimed (see offer.why), with a new token for it; nil when
-// there is none. stands, when given, is the route's check that the
-// computer and its credential still stand, made first inside the write.
-// The computer's seen_at moves.
+// ClaimRun gives the install's agents the oldest run of the workspace
+// they may take now, claimed (see offer.why) under the hold's fence and
+// binding, with a new token for it; nil when there is none.
 //
 // A run claimed is fixed: its owner's pending items on the conversation
 // are attached to it, and those that still ask something are handed out.
 // A run that carries nothing that still asks (and continues none) ends
 // not_started, no_longer_asked, and the next is looked at.
-func (e *Engine) ClaimRun(ctx context.Context, workspaceID, runnerID string, stands func(store.Tx) error) (*Claim, error) {
+func (e *Engine) ClaimRun(ctx context.Context, workspaceID string, fence, binding int64) (*Claim, error) {
+	if fence < 1 || binding < 1 {
+		return nil, invalid("fence", "a claim is made under the hold: its fence and binding are 1 or more")
+	}
 	var claim *Claim
 	err := e.runWrite(ctx, workspaceID, "run.claim", func(c *cx) error {
-		if stands != nil {
-			if err := stands(c.tx); err != nil {
-				return err
-			}
-		}
-		var r core.Runner
-		if err := c.tx.Get(c.ctx, &r, store.Eq("id", runnerID), store.Null("removed_at")); err != nil {
+		o, err := c.reads().readOffer()
+		if err != nil {
 			return err
 		}
-		if _, err := c.tx.Update(c.ctx, "runners", map[string]any{"seen_at": c.at}, store.Eq("id", r.ID)); err != nil {
-			return err
-		}
-		r.SeenAt = c.at
-		if r.Paused {
-			return nil
-		}
-		offers, err := c.reads().readOffers([]core.Runner{r})
-		if err != nil || len(offers) == 0 {
-			return err
-		}
-		o := offers[0]
-		// Only runs of the projects this computer has a folder for (and its
-		// owner may write in) are looked at: those of other projects, however
-		// many, hide none of them.
-		projects := slices.Sorted(maps.Keys(o.folders))
+		// Only runs of the projects with a source are looked at: those of
+		// other projects, however many, hide none of them.
+		projects := slices.Sorted(maps.Keys(o.sources))
 		if len(projects) == 0 {
 			return nil
 		}
@@ -212,8 +192,8 @@ func (e *Engine) ClaimRun(ctx context.Context, workspaceID, runnerID string, sta
 		// claimed, or started afresh, is asked whether it may go on.
 		for skip := 0; ; {
 			var heads []core.RunHead
-			if err := c.tx.List(c.ctx, &heads, store.Q{Where: []store.Cond{store.Eq("state", core.RunRequested), store.Eq("asked_by", r.OwnerID),
-				store.In("project_id", projects)}, Order: "requested_at,id", Limit: claimCandidates, Offset: skip}); err != nil {
+			if err := c.tx.List(c.ctx, &heads, store.Q{Where: []store.Cond{store.Eq("state", core.RunRequested), store.In("project_id", projects)},
+				Order: "requested_at,id", Limit: claimCandidates, Offset: skip}); err != nil {
 				return err
 			}
 			candidates := make([]core.Run, len(heads))
@@ -237,10 +217,10 @@ func (e *Engine) ClaimRun(ctx context.Context, workspaceID, runnerID string, sta
 			for _, run := range candidates {
 				look := looks[run.ID]
 				// A continuation that cannot go on in its session here (its
-				// session lost, the agent's program or this folder changed)
-				// starts afresh, as an ordinary request with what it carried.
-				if run.ContinuesRun != "" && look.conv.RunnerID == o.runner.ID &&
-					!resumable(look.conv, o.runner.ID, o.folders[run.ProjectID], placeMode(look.chat, o.modes[run.ProjectID]), look.agent.Program) {
+				// session lost, of another binding, the agent's program or the
+				// source changed) starts afresh, as an ordinary request with
+				// what it carried.
+				if run.ContinuesRun != "" && !resumable(look.conv, o.sources[run.ProjectID].Path, look.agent.Program, binding) {
 					if !st.goOn(run) {
 						continue
 					}
@@ -255,7 +235,7 @@ func (e *Engine) ClaimRun(ctx context.Context, workspaceID, runnerID string, sta
 				if o.why(run, look, st, c.at) != "" {
 					continue
 				}
-				claimed, err := c.claim(&run, o, look)
+				claimed, err := c.claim(&run, o, look, fence, binding)
 				if err != nil {
 					return err
 				}
@@ -263,13 +243,12 @@ func (e *Engine) ClaimRun(ctx context.Context, workspaceID, runnerID string, sta
 					claim = claimed
 					return nil
 				}
-				// It ended carrying nothing, or someone else took it: what this
-				// computer has open may have changed.
+				// It ended carrying nothing, or someone else took it: what the
+				// agents have open may have changed.
 				skip--
-				if offers, err = c.reads().readOffers([]core.Runner{r}); err != nil {
+				if o, err = c.reads().readOffer(); err != nil {
 					return err
 				}
-				o = offers[0]
 			}
 			if len(heads) < claimCandidates {
 				return nil
@@ -329,27 +308,32 @@ func (r runReads) readLooks(runs []core.Run) (map[string]look, error) {
 	return out, nil
 }
 
-// claim claims run for the computer of offer o, fixes what it carries and
-// makes its token. It answers nil when the run was no longer requested, or
-// carried nothing that still asks and so ended.
-func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
+// claim claims run for the install's agents under fence and binding,
+// fixes what it carries and makes its token. It answers nil when the run
+// was no longer requested, or carried nothing that still asks and so
+// ended.
+func (c *cx) claim(run *core.Run, o offer, l look, fence, binding int64) (*Claim, error) {
 	program := l.agent.Program
 	claimID := id.New()
 	c.actor = l.agent
+	src := o.sources[run.ProjectID]
+	// The sign-in observation the claim is made at: an end's word on the
+	// sign-in is of a later one than any probe before it.
+	login := o.logins[program]
+	if n, err := c.tx.Update(c.ctx, "host_logins", map[string]any{"obs_seq": login.ObsSeq + 1}, store.Eq("account_id", login.AccountID),
+		store.Eq("obs_seq", login.ObsSeq)); err != nil || n == 0 {
+		return nil, cmpErr(err, conflictErr("the program's sign-in was observed meanwhile: claim again"))
+	}
 	p := newPatch()
 	p.put("state", run.State, core.RunClaimed)
-	p.put("runner_id", run.RunnerID, o.runner.ID)
 	p.put("claimed_at", run.ClaimedAt, c.at)
-	// The claim's own id, its hold and the account it uses are the
-	// computer's business, not the feed's.
-	p.set["claim_id"], p.set["claimed_until"] = claimID, c.at+ClaimLease.Milliseconds()
-	if a := o.accounts[program].ID; a != "" {
-		p.set["account_id"] = a
-	}
+	// The claim's own id, its fence and binding, the account it uses and
+	// the session's generation it goes on from are the agents' business,
+	// not the feed's.
+	p.set["claim_id"], p.set["fence"], p.set["binding"] = claimID, fence, binding
+	p.set["account_id"], p.set["login_seq"], p.set["session_gen"] = o.accounts[program].ID, login.ObsSeq+1, l.conv.Generation
 	p.put("program", run.Program, program)
-	p.put("machine_name", run.MachineName, o.runner.Name)
-	p.set["folder_label"] = o.folders[run.ProjectID] // the owner's business, not the feed's
-	p.put("place", run.Place, &core.RunPlace{Mode: placeMode(l.chat, o.modes[run.ProjectID])})
+	p.put("place", run.Place, &core.RunPlace{Mode: placeMode(l.chat, src.Mode)})
 	if moved, err := c.move(run, []string{core.RunRequested}, p); err != nil || !moved {
 		return nil, err
 	}
@@ -460,16 +444,16 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 	}
 	token, prefix := auth.NewAPIToken()
 	if err := c.tx.Insert(c.ctx, core.APIToken{ID: id.New(), UserID: run.AgentID, Name: "a run's token", TokenHash: auth.Hash(token), Prefix: prefix,
-		Kind: core.TokenRun, RunID: run.ID, CreatedBy: o.runner.OwnerID, CreatedAt: c.at}); err != nil {
+		Kind: core.TokenRun, RunID: run.ID, CreatedBy: run.AskedBy, CreatedAt: c.at}); err != nil {
 		return nil, err
 	}
 
-	out := &Claim{Token: token, Folder: run.FolderLabel, ContinuesRun: run.ContinuesRun, Items: []ClaimItem{}, ItemsLeft: left + len(held)}
-	if out.Place, err = c.claimPlace(*run, o, t); err != nil {
+	out := &Claim{Token: token, Folder: src.Path, ContinuesRun: run.ContinuesRun, Items: []ClaimItem{}, ItemsLeft: left + len(held)}
+	if out.Place, err = c.claimPlace(*run, src, t); err != nil {
 		return nil, err
 	}
-	out.Run.ID, out.Run.Attempt, out.Run.ClaimID, out.Run.ClaimedUntil = run.ID, run.Attempt, claimID, run.ClaimedUntil
-	out.Run.LeaseMS, out.Run.AcceptMS = ClaimLease.Milliseconds(), acceptWithin.Milliseconds()
+	out.Run.ID, out.Run.Attempt, out.Run.ClaimID, out.Run.SessionGen = run.ID, run.Attempt, claimID, run.SessionGen
+	out.Run.AcceptMS = acceptWithin.Milliseconds()
 	a := l.agent
 	out.Agent.Handle, out.Agent.Name, out.Agent.Program, out.Agent.Model, out.Agent.Effort, out.Agent.Instructions =
 		"@"+a.Handle, a.Name, a.Program, a.Model, a.Effort, a.Instructions
@@ -489,7 +473,7 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 	conv := l.conv
 	// A session's id goes only with a session that can be resumed here.
 	out.Session.Generation = conv.Generation
-	if out.Session.Resume = resumable(conv, o.runner.ID, run.FolderLabel, out.Place.Mode, program); out.Session.Resume {
+	if out.Session.Resume = resumable(conv, src.Path, program, binding); out.Session.Resume {
 		out.Session.NativeSession = conv.NativeSession
 	}
 	var before []core.Run
@@ -626,20 +610,19 @@ func cutNotice(key string) string {
 	return "(Cut here: the comment is longer. Read it whole on " + key + ".)"
 }
 
-// resumable says whether conversation conv's session can be resumed by
-// the computer runnerID, in its folder whose label is folder and whose
-// mode is mode, with program (W14): a session is found by the path it was
-// made in, which the mode changes.
-func resumable(conv core.AgentSession, runnerID, folder, mode, program string) bool {
-	return conv.SessionState == core.SessionOK && conv.NativeSession != "" && conv.RunnerID == runnerID && conv.FolderLabel == folder &&
-		cmp.Or(conv.FolderMode, core.FolderInPlace) == mode && conv.Program == program
+// resumable says whether conversation conv's session can be resumed in
+// folder, with program, under binding (W14): a session is found by the
+// path it was made in, and kept in its binding's program home.
+func resumable(conv core.AgentSession, folder, program string, binding int64) bool {
+	return conv.SessionState == core.SessionOK && conv.NativeSession != "" && conv.Folder == folder && conv.Program == program &&
+		conv.Binding == binding
 }
 
 // afresh makes a requested run that was to continue another in its
 // session an ordinary request, its own line: it carries what every run of
 // its line carried, back to the first, with the first's cause, and its
-// claim says the last run was cut short. A continuation whose session cannot be resumed (its computer
-// removed, the session lost, the program or folder changed) goes on so,
+// claim says the last run was cut short. A continuation whose session cannot be resumed (another
+// binding, the session lost, the program or source changed) goes on so,
 // never silently and never with nothing to say. Its conversation gives up
 // that session in the same write (giveUpSession): what the session was
 // told is the fresh run's to tell again, never resumed beside it.
@@ -679,11 +662,10 @@ func (c *cx) afresh(run *core.Run) error {
 }
 
 // giveUpSession makes the conversations where selects give up their
-// program's session: the next run of each starts a new one, on any
-// computer.
+// program's session: the next run of each starts a new one.
 func (c *cx) giveUpSession(where ...store.Cond) error {
-	_, err := c.tx.Update(c.ctx, "agent_sessions", map[string]any{"native_session": "", "session_state": core.SessionNone, "runner_id": nil,
-		"folder_label": "", "updated_seq": c.tx.Seq()}, where...)
+	_, err := c.tx.Update(c.ctx, "agent_sessions", map[string]any{"native_session": "", "session_state": core.SessionNone, "program": "",
+		"folder": "", "binding": nil, "file_mark": "", "plan": nil, "updated_seq": c.tx.Seq()}, where...)
 	return err
 }
 

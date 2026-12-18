@@ -480,7 +480,7 @@ func TestTwoServersOneDatabase(t *testing.T) {
 			srvB.Run(ctx)
 		}()
 		t.Cleanup(func() { stop(); <-ran; hs.Close() })
-		b := &site{url: hs.URL, owner: a.owner, srv: srvB}
+		b := &site{url: hs.URL, owner: a.owner, srv: srvB, st: st}
 
 		a.change(t, a.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		a.change(t, a.owner, "", "task.create", M{"project": "SVA", "title": "Boss design"})

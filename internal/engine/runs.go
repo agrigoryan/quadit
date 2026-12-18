@@ -45,16 +45,11 @@ import (
 )
 
 const (
-	// ClaimLease is how long a claim holds without a renewal.
-	ClaimLease = 45 * time.Second
-	// staleRunning is how long past its claim a running run is still
-	// waited for (a laptop asleep) before it is taken as interrupted.
-	staleRunning = 10 * time.Minute
 	// acceptWithin is how long after its claim a run's program must have
 	// taken the prompt (accept); renewing the claim does not stretch it.
 	acceptWithin = 10 * time.Minute
 	// stopWithin is how long after a person asked a running run to stop its
-	// computer has to say it stopped, before the clock ends it stopped;
+	// agents have to say it stopped, before the clock ends it stopped;
 	// forceWithin, after a person asked it killed at once.
 	stopWithin  = 2 * time.Minute
 	forceWithin = 30 * time.Second
@@ -65,11 +60,12 @@ const (
 	capWindow  = time.Hour
 	capOnTask  = 4
 	capOfAgent = 12
-	// A usage limit holds the account until it resets, or when the program
-	// did not say, firstHold, doubling with each limit in a row, up to
-	// longestHold.
-	firstHold   = 30 * time.Minute
-	longestHold = 4 * time.Hour
+	// A usage limit holds the account until it resets (at most
+	// holdResetMost ahead), or when the program did not say, firstHold,
+	// doubling with each limit in a row, up to longestHold.
+	firstHold     = 30 * time.Minute
+	longestHold   = 4 * time.Hour
+	holdResetMost = 8 * 24 * time.Hour
 	// summaryMost is how many characters of a run's last message its row
 	// keeps as its summary.
 	summaryMost = 500
@@ -85,23 +81,21 @@ const finalMost = 64 << 10
 
 // claimLost is the answer to a report on a run that is no longer the
 // reporting claim's: it ended, was stopped, its claim lapsed or went to
-// another computer. A computer drops the run then.
+// another claim. The agents drop the run then.
 func claimLost() *Error {
 	return &Error{Code: CodeConflict, Reason: ReasonClaimLost,
 		Message: "this run is no longer this claim's: it ended, was stopped, or its claim lapsed; drop it"}
 }
 
 // ClaimHolds says whether run's claim still holds at now: the run is
-// claimed or running, its claim's time is not past, its program took the
-// prompt within acceptWithin of the claim, a stop asked of it is not
-// older than stopWithin, nor a force older than forceWithin. It is the one
-// place that says so: a report
-// (held) and the run's token (RunReach) ask it alike, so that neither
-// waits for the clock.
+// claimed or running and not reaped, its program took the prompt within
+// acceptWithin of the claim, a stop asked of it is not older than
+// stopWithin, nor a force older than forceWithin. It is the one place that
+// says so: a report (held) and the run's token (RunReach) ask it alike, so
+// that neither waits for the clock.
 func ClaimHolds(run core.Run, now int64) bool {
 	switch {
-	case run.State != core.RunClaimed && run.State != core.RunRunning || run.ClaimID == "":
-	case run.ClaimedUntil < now:
+	case run.State != core.RunClaimed && run.State != core.RunRunning || run.ClaimID == "" || run.ReapedAt != 0:
 	case run.State == core.RunClaimed && run.ClaimedAt+acceptWithin.Milliseconds() < now:
 	case run.StopRequestedAt != 0 && run.StopRequestedAt+stopWithin.Milliseconds() < now:
 	case run.ForcedAt != 0 && run.ForcedAt+forceWithin.Milliseconds() < now:
@@ -641,8 +635,11 @@ type ending struct {
 	// it takes no pending items as it ends and starts nothing after it.
 	askedAgain bool
 	// tellLater leaves what the run's end tells the chats that handed its
-	// task off (outcomeOfRun) to the caller, once it stored the run's tree.
+	// task off (outcomeOfRun) to the caller.
 	tellLater bool
+	// sessionLost says the program could not find the session it was to
+	// resume (a failed run only).
+	sessionLost bool
 }
 
 // end ends a run that is in one of the states from: it writes the ending,
@@ -656,8 +653,9 @@ type ending struct {
 // go to be carried by the next run; a run that never was claimed takes its person's pending
 // items, as it was going to carry them (a stop settles them first:
 // runStop). A run whose program took the prompt and met a usage limit or
-// a missing sign-in goes on in a new run, on the same computer, once that
-// clears.
+// a missing sign-in goes on in a new run, in the same session, once that
+// clears. The claim's columns stay until it is reaped; a claim that was to
+// end (claim_end), and a busy backoff (not_before), are ended with the run.
 func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error) {
 	wasClaimed := run.State != core.RunRequested
 	accepted := run.AcceptedAt != 0
@@ -689,6 +687,15 @@ func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error)
 	}
 	if e.state == core.RunStopped {
 		p.put("stop_confirmed", nil, e.confirmed)
+	}
+	if run.ClaimEnd != "" {
+		p.set["claim_end"] = ""
+	}
+	if run.NotBefore != 0 {
+		p.set["not_before"], p.set["busy_reason"] = nil, nil
+	}
+	if e.sessionLost {
+		p.set["session_lost"] = true
 	}
 	if ended, err = c.move(run, from, p); err != nil || !ended {
 		return ended, err
@@ -778,10 +785,9 @@ func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error)
 }
 
 // openContinuation opens run, which goes on in conversation conv's
-// session. Only the computer the session is on can resume it, and only
-// while that computer still has its folder for the project: one whose
-// folder was removed (or a computer removed) leaves it to start afresh at
-// once, for any computer with a folder for the project (afresh).
+// session. Only a session that can still be resumed for its project (tied)
+// is gone on in: one whose source changed, or whose program did, leaves it
+// to start afresh at once (afresh).
 func (c *cx) openContinuation(conv core.AgentSession, run core.Run) error {
 	if err := c.openRun(run); err != nil {
 		return err
@@ -793,37 +799,28 @@ func (c *cx) openContinuation(conv core.AgentSession, run core.Run) error {
 	return c.afresh(&run)
 }
 
-// tied says whether the computer conversation conv's session is on can
-// still resume it for project projectID, by the resume rule (resumable):
-// it is not removed, and its folder for the project is the one the
-// session was made in, of the same mode, for the agent's program now.
+// tied says whether conversation conv's session can still be resumed for
+// project projectID, by the resume rule (resumable) but its binding, which
+// the claim asks: the project's live source is the folder the session was
+// made in, for the agent's program now.
 func (c *cx) tied(conv core.AgentSession, projectID string) (bool, error) {
-	if conv.RunnerID == "" {
+	if conv.SessionState != core.SessionOK {
 		return false, nil
 	}
-	var folder core.RunnerFolder
-	if tied, err := store.Find(c.ctx, c.tx, &folder, store.Eq("runner_id", conv.RunnerID), store.Eq("project_id", projectID)); err != nil || !tied {
+	var src core.ProjectSource
+	if tied, err := store.Find(c.ctx, c.tx, &src, store.Eq("project_id", projectID), store.Null("retired_at")); err != nil || !tied {
 		return false, err
 	}
 	var agent core.Member
 	if tied, err := store.Find(c.ctx, c.tx, &agent, store.Eq("user_id", conv.AgentID)); err != nil || !tied {
 		return false, err
 	}
-	var thread core.Thread
-	if err := c.tx.Get(c.ctx, &thread, store.Eq("id", conv.ThreadID)); err != nil {
-		return false, err
-	}
-	if !resumable(conv, conv.RunnerID, folder.Label, placeMode(thread.Kind == core.ThreadChat, folder.Mode), agent.Program) {
-		return false, nil
-	}
-	var r core.Runner
-	return store.Find(c.ctx, c.tx, &r, store.Eq("id", conv.RunnerID), store.Null("removed_at"))
+	return resumable(conv, src.Path, agent.Program, conv.Binding), nil
 }
 
 // afreshIfUntied starts afresh (afresh) a requested run that was to go on
-// in a session its computer can no longer resume (tied), as a continuation
-// opened so would be: its claim lapsed after the folder went, and no other
-// computer could take it.
+// in a session that can no longer be resumed (tied), as a continuation
+// opened so would be: its claim lapsed after the source changed.
 func (c *cx) afreshIfUntied(run *core.Run) error {
 	if run.ContinuesRun == "" || run.State != core.RunRequested {
 		return nil

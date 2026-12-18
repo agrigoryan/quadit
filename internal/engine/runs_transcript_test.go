@@ -32,7 +32,7 @@ func (w *world) transcriptOf(runID string) ([]core.RunItem, core.RunTranscript) 
 }
 
 // write writes a run's transcript under claim c of computer r.
-func (w *world) write(r core.Runner, c *engine.Claim, tw engine.TranscriptWrite) (engine.TranscriptAnswer, error) {
+func (w *world) write(r host, c *engine.Claim, tw engine.TranscriptWrite) (engine.TranscriptAnswer, error) {
 	return w.e.WriteTranscript(w.ctx(), w.ws.ID, report(r, c), tw)
 }
 
@@ -57,7 +57,7 @@ func TestATranscriptIsWrittenItemByItem(t *testing.T) {
 		w := newWorld(t, st)
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		w.agent("alpha")
-		comp := w.computer(w.owner.ID, "SVA")
+		comp := w.ready("SVA")
 		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
 		c := w.claim(comp)
 		if c.NextOrdinal != 1 {
@@ -199,7 +199,7 @@ func TestATranscriptIsTakenWhileTheClaimHolds(t *testing.T) {
 		k := w.withClock()
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		w.agent("alpha")
-		comp, other := w.computer(w.owner.ID, "SVA"), w.computer(w.owner.ID, "SVA")
+		comp, other := w.ready("SVA"), w.ready("SVA")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 		text := func(n int64) engine.TranscriptWrite {
 			return engine.TranscriptWrite{Items: []core.RunItem{{Ordinal: n, Kind: core.ItemText, State: core.ItemOK, Body: "words"}}}
@@ -213,11 +213,10 @@ func TestATranscriptIsTakenWhileTheClaimHolds(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		k.pass(time.Minute)
+		k.pass(11 * time.Minute)
 		_, err := w.write(comp, c, text(4))
 		claimLost(t, err)
 		w.expire()
-		w.online(other)
 		again := w.claim(other)
 		if again.Run.ID != c.Run.ID || again.NextOrdinal != 4 {
 			t.Fatalf("claimed again: %s, next ordinal %d", seen(again), again.NextOrdinal)
@@ -260,12 +259,11 @@ func TestAForceStopKillsAtOnce(t *testing.T) {
 		k := w.withClock()
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		alpha := w.agent("alpha")
-		comp := w.computer(w.owner.ID, "SVA")
+		comp := w.ready("SVA")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 		next := func() *engine.Claim {
 			t.Helper()
 			w.do(w.owner.ID, "message.create", M{"task": key, "body": "@alpha again"})
-			w.online(comp)
 			return w.claim(comp)
 		}
 
@@ -293,7 +291,6 @@ func TestAForceStopKillsAtOnce(t *testing.T) {
 			w.do(w.owner.ID, "run.stop", M{"id": c.Run.ID})
 			for range 2 {
 				k.pass(30 * time.Second)
-				w.renew(comp, c)
 			}
 			if r := w.run(c.Run.ID); r.Forced {
 				t.Fatalf("a plain stop is forced: %+v", r)
@@ -301,7 +298,6 @@ func TestAForceStopKillsAtOnce(t *testing.T) {
 			w.do(w.owner.ID, "run.stop", M{"id": c.Run.ID, "force": true})
 			// The 30 seconds count from the force, not from the stop.
 			k.pass(25 * time.Second)
-			w.renew(comp, c)
 			w.expire()
 			if r := w.run(c.Run.ID); !r.Open() {
 				t.Fatalf("ended before 30 seconds after the force: %+v", r)
@@ -349,7 +345,7 @@ func TestARunsEndKeepsWhatItsComputerSaid(t *testing.T) {
 		w := newWorld(t, st)
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		w.agent("alpha")
-		comp := w.computer(w.owner.ID, "SVA")
+		comp := w.ready("SVA")
 		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
 		c := w.claim(comp)
 		w.accept(comp, c)
@@ -422,7 +418,7 @@ func TestATranscriptAndTheWorkspaceDoNotWaitForEachOther(t *testing.T) {
 		w := newWorld(t, st)
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		w.agent("alpha")
-		comp := w.computer(w.owner.ID, "SVA")
+		comp := w.ready("SVA")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 		c := w.claim(comp)
 		w.accept(comp, c)
@@ -447,7 +443,7 @@ func TestATranscriptAndTheWorkspaceDoNotWaitForEachOther(t *testing.T) {
 		finished := make(chan error, 1)
 		go func() {
 			finished <- st.Write(w.ctx(), w.ws.ID, func(tx store.Tx) error {
-				if _, err := tx.Update(w.ctx(), "runs", map[string]any{"changes": 5, "claimed_until": w.e.Now() + time.Minute.Milliseconds()}, store.Eq("id", c.Run.ID)); err != nil {
+				if _, err := tx.Update(w.ctx(), "runs", map[string]any{"changes": 5}, store.Eq("id", c.Run.ID)); err != nil {
 					close(held)
 					return err
 				}
@@ -507,13 +503,13 @@ func (s *passingStore) WriteTranscript(ctx context.Context, workspaceID, runID s
 	})
 }
 
-// TestATranscriptIsTakenAsARenewalIs: a transcript's write is held to what
-// a renewal is, as things stand once the write holds the transcript's
-// lock: a claim whose time passed meanwhile is lost; a run whose agent
-// lost the project, or whose person may no longer ask, may not go on; a
-// run not there, or another computer's, is a claim lost alike. A stop
-// asked keeps it taken, as a renewal is.
-func TestATranscriptIsTakenAsARenewalIs(t *testing.T) {
+// TestATranscriptIsHeldToItsClaimAsItWaits: a transcript's write is held
+// to its claim, as things stand once the write holds the transcript's
+// lock: a stop whose time passed meanwhile loses the claim; a run whose
+// agent lost the project, or whose person may no longer ask, may not go
+// on; a run not there, or under another claim, is a claim lost alike. A
+// stop asked keeps it taken.
+func TestATranscriptIsHeldToItsClaimAsItWaits(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		k := &clock{at: time.Now()}
@@ -524,15 +520,14 @@ func TestATranscriptIsTakenAsARenewalIs(t *testing.T) {
 		w.do(w.owner.ID, "project.create", M{"key": "OPS", "name": "Operations"})
 		w.agent("alpha")
 		mia := w.person("mia")
-		comp, other := w.computer(w.owner.ID, "SVA"), w.computer(w.owner.ID, "SVA")
+		comp := w.ready("SVA")
+		w.worktrees(comp, "SVA") // the runs side by side
+		w.set(comp, map[string]any{"parallel": 8})
 		text := func(n int64) engine.TranscriptWrite {
 			return engine.TranscriptWrite{Items: []core.RunItem{{Ordinal: n, Kind: core.ItemText, State: core.ItemOK, Body: "words"}}}
 		}
-		// Each run on a computer of its own: one whose claim lapsed still
-		// holds its folder until the clock comes.
 		start := func(asker string) *engine.Claim {
 			t.Helper()
-			comp = w.computer(asker, "SVA") // the computers of the person a run is for take it
 			w.do(asker, "task.create", M{"project": "SVA", "title": "Work " + id.New()[:6], "assignee": "@alpha"})
 			c := w.claim(comp)
 			w.accept(comp, c)
@@ -541,18 +536,19 @@ func TestATranscriptIsTakenAsARenewalIs(t *testing.T) {
 
 		c := start(w.owner.ID)
 		// Not there, or another's: the same refusal.
-		_, err := w.e.WriteTranscript(w.ctx(), w.ws.ID, engine.Report{RunID: id.New(), ClaimID: c.Run.ClaimID, RunnerID: comp.ID}, text(1))
+		_, err := w.e.WriteTranscript(w.ctx(), w.ws.ID, engine.Report{RunID: id.New(), ClaimID: c.Run.ClaimID}, text(1))
 		claimLost(t, err)
-		_, err = w.e.WriteTranscript(w.ctx(), w.ws.ID, engine.Report{RunID: "not-a-run", ClaimID: c.Run.ClaimID, RunnerID: comp.ID}, text(1))
+		_, err = w.e.WriteTranscript(w.ctx(), w.ws.ID, engine.Report{RunID: "not-a-run", ClaimID: c.Run.ClaimID}, text(1))
 		claimLost(t, err)
-		_, err = w.e.WriteTranscript(w.ctx(), w.ws.ID, engine.Report{RunID: c.Run.ID, ClaimID: c.Run.ClaimID, RunnerID: other.ID}, text(1))
+		_, err = w.e.WriteTranscript(w.ctx(), w.ws.ID, engine.Report{RunID: c.Run.ID, ClaimID: id.New()}, text(1))
 		claimLost(t, err)
 
-		// The claim's time passes as the write waits for its lock.
-		passing.pass = func() { k.pass(engine.ClaimLease + time.Second) }
+		// A stop's time passes as the write waits for its lock.
+		w.do(w.owner.ID, "run.stop", M{"id": c.Run.ID})
+		passing.pass = func() { k.pass(2*time.Minute + time.Second) }
 		_, err = w.write(comp, c, text(1))
 		if err == nil {
-			t.Fatal("a write whose claim lapsed while it waited was taken")
+			t.Fatal("a write whose stop's time passed while it waited was taken")
 		}
 		claimLost(t, err)
 		passing.pass = func() {}
@@ -587,7 +583,7 @@ func TestTranscriptItemsAreBounded(t *testing.T) {
 		w := newWorld(t, st)
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		w.agent("alpha")
-		comp := w.computer(w.owner.ID, "SVA")
+		comp := w.ready("SVA")
 		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
 		c := w.claim(comp)
 		w.accept(comp, c)
@@ -628,31 +624,6 @@ func TestTranscriptItemsAreBounded(t *testing.T) {
 	})
 }
 
-// TestARemovedComputersStoppingRunEndsStopped: a computer removed while a
-// run it holds was asked to stop ends the run as the clock would, stopped
-// and not confirmed, not failed.
-func TestARemovedComputersStoppingRunEndsStopped(t *testing.T) {
-	t.Parallel()
-	testdb.Each(t, func(t *testing.T, st store.Store) {
-		w := newWorld(t, st)
-		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
-		w.agent("alpha")
-		comp := w.computer(w.owner.ID, "SVA")
-		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
-		c := w.claim(comp)
-		w.accept(comp, c)
-		w.do(w.owner.ID, "run.stop", M{"id": c.Run.ID, "force": true})
-		if err := st.Write(w.ctx(), w.ws.ID, func(tx store.Tx) error {
-			return engine.EndComputerRuns(w.ctx(), tx, w.ws.ID, comp.ID, time.Now())
-		}); err != nil {
-			t.Fatal(err)
-		}
-		if r := w.run(c.Run.ID); r.State != core.RunStopped || !r.Forced || !confirmed(r, false) {
-			t.Fatalf("a forced run whose computer was removed: %+v", r)
-		}
-	})
-}
-
 // TestAnUnclaimWaitsForATranscriptsWrite: on Postgres, a run taken back
 // from its claim waits for a write of its transcript under way, so that
 // the next claim's next_ordinal comes after what that write wrote.
@@ -666,7 +637,7 @@ func TestAnUnclaimWaitsForATranscriptsWrite(t *testing.T) {
 		k := w.withClock()
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		w.agent("alpha")
-		comp := w.computer(w.owner.ID, "SVA")
+		comp := w.ready("SVA")
 		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
 		c := w.claim(comp)
 		held, let := make(chan struct{}), make(chan struct{})
@@ -686,7 +657,7 @@ func TestAnUnclaimWaitsForATranscriptsWrite(t *testing.T) {
 			})
 		}()
 		<-held
-		k.pass(engine.ClaimLease + time.Second)
+		k.pass(11 * time.Minute)
 		expired := make(chan error, 1)
 		go func() { expired <- w.e.ExpireRuns(w.ctx()) }()
 		select {
@@ -701,66 +672,8 @@ func TestAnUnclaimWaitsForATranscriptsWrite(t *testing.T) {
 		if err := <-expired; err != nil {
 			t.Fatal(err)
 		}
-		w.online(comp)
 		if again := w.claim(comp); again.NextOrdinal != 2 {
 			t.Fatalf("claimed again after the write: next ordinal %d", again.NextOrdinal)
-		}
-	})
-}
-
-// TestAComputersRemovalWaitsForATranscriptsWrite: on Postgres, the end of
-// a run whose computer is removed waits for a write of its transcript under
-// way, and ends it after: the item written is kept with the run's end.
-func TestAComputersRemovalWaitsForATranscriptsWrite(t *testing.T) {
-	t.Parallel()
-	testdb.Each(t, func(t *testing.T, st store.Store) {
-		if st.Dialect() != "postgres" {
-			t.Skip("SQLite has one writer: every write waits its turn")
-		}
-		w := newWorld(t, st)
-		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
-		w.agent("alpha")
-		comp := w.computer(w.owner.ID, "SVA")
-		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
-		c := w.claim(comp)
-		w.accept(comp, c)
-		held, let := make(chan struct{}), make(chan struct{})
-		release := sync.OnceFunc(func() { close(let) })
-		t.Cleanup(release)
-		wrote := make(chan error, 1)
-		go func() {
-			wrote <- st.WriteTranscript(w.ctx(), w.ws.ID, c.Run.ID, func(db store.DB) (bool, error) {
-				if _, err := db.Incr(w.ctx(), "run_transcripts", "rev", 1, store.Eq("run_id", c.Run.ID)); err != nil {
-					close(held)
-					return false, err
-				}
-				err := db.Upsert(w.ctx(), core.RunItem{RunID: c.Run.ID, Ordinal: 1, Rev: 1, Kind: core.ItemText, State: core.ItemOK}, "run_id", "ordinal")
-				close(held)
-				<-let
-				return true, err
-			})
-		}()
-		<-held
-		removed := make(chan error, 1)
-		go func() {
-			removed <- st.Write(w.ctx(), w.ws.ID, func(tx store.Tx) error {
-				return engine.EndComputerRuns(w.ctx(), tx, w.ws.ID, comp.ID, time.Now())
-			})
-		}()
-		select {
-		case err := <-removed:
-			t.Fatalf("the removal did not wait for the transcript's write: %v", err)
-		case <-time.After(500 * time.Millisecond):
-		}
-		release()
-		if err := <-wrote; err != nil {
-			t.Fatal(err)
-		}
-		if err := <-removed; err != nil {
-			t.Fatal(err)
-		}
-		if items, _ := w.transcriptOf(c.Run.ID); len(items) != 1 || w.run(c.Run.ID).Open() {
-			t.Fatalf("after the removal: %d items, run %+v", len(items), w.run(c.Run.ID))
 		}
 	})
 }

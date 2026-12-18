@@ -1,24 +1,84 @@
-// Accounts: what one program on one computer works under.
+// Programs and accounts: what the host that runs the agents found of each
+// program, and what each works under.
 
 package core
 
-// Account kinds and what an account is billed by.
-const (
-	AccountCLILogin = "cli_login" // the program's own sign-in on the computer
-	BillingUnknown  = "unknown"
-)
+// Program is what the probe last found of one program on the host that
+// runs the agents (one row per Programs entry): whether it is installed,
+// its version and path. ObsSeq counts the probes begun; SeenSeq is the one
+// these facts are from (0: never seen), CheckedAt when.
+type Program struct {
+	Program   string `json:"program" db:"program"`
+	Found     bool   `json:"found" db:"found"`
+	Version   string `json:"version,omitempty" db:"version"`
+	Path      string `json:"-" db:"path"`
+	ObsSeq    int64  `json:"-" db:"obs_seq"`
+	SeenSeq   int64  `json:"-" db:"seen_seq"`
+	CheckedAt int64  `json:"checked_at,omitempty" db:"checked_at,null"`
+}
 
-// Account is what one program on one runner works under: made when the
-// runner registers with the program found. A hold (HeldUntil) keeps runs
-// off it until then, with the reason.
+// AccountHostLogin is the one kind of account: the program's own sign-in
+// on the host (HostLogin).
+const AccountHostLogin = "host_login"
+
+// Account is what one program works under, install-wide: today one per
+// program, its host's sign-in. A hold (HeldUntil, HeldReason) keeps runs
+// off it until then; LimitStreak counts the usage limits met in a row and
+// LimitSeq is the sign-in observation (Run.LoginSeq) the last one or the
+// last success after an accept was written at.
 type Account struct {
 	ID          string `json:"id" db:"id"`
-	WorkspaceID string `json:"-" db:"workspace_id"`
-	Kind        string `json:"kind" db:"kind"` // AccountCLILogin
+	Kind        string `json:"kind" db:"kind"` // AccountHostLogin
 	Program     string `json:"program" db:"program"`
-	RunnerID    string `json:"runner_id" db:"runner_id"`
-	OwnerID     string `json:"owner_id" db:"owner_id"`
-	Billing     string `json:"billing" db:"billing"` // BillingUnknown
 	HeldUntil   int64  `json:"held_until,omitempty" db:"held_until,null"`
-	HeldReason  string `json:"held_reason,omitempty" db:"held_reason"`
+	HeldReason  string `json:"held_reason,omitempty" db:"held_reason,null"` // RunUsageLimit
+	LimitStreak int    `json:"limit_streak,omitempty" db:"limit_streak"`
+	LimitSeq    int64  `json:"-" db:"limit_seq"`
+	CreatedAt   int64  `json:"created_at" db:"created_at"`
 }
+
+// HostLogin is a program's sign-in on the host, the account a host_login
+// account is. ObsSeq counts the observations begun (a probe, a grant);
+// SignedSeq and SignedPhase are the observation SignedIn is from (phase 0
+// a probe, 1 a launch's accept, 2 a launch's end): a later one wins.
+type HostLogin struct {
+	AccountID   string `json:"account_id" db:"account_id"`
+	Program     string `json:"program" db:"program"`
+	SignedIn    bool   `json:"signed_in" db:"signed_in"`
+	SignIn      string `json:"sign_in" db:"sign_in"` // SignIn*
+	ObsSeq      int64  `json:"-" db:"obs_seq"`
+	SignedSeq   int64  `json:"-" db:"signed_seq"`
+	SignedPhase int    `json:"-" db:"signed_phase"`
+	CheckedAt   int64  `json:"checked_at,omitempty" db:"checked_at,null"`
+}
+
+// How a program is signed in on the host (HostLogin.SignIn).
+const (
+	SignInSubscription = "subscription"
+	SignInAPIKey       = "api_key"
+	SignInUnknown      = "unknown"
+)
+
+// The phases of a sign-in observation (HostLogin.SignedPhase).
+const (
+	SignedByProbe  = 0
+	SignedByAccept = 1
+	SignedByEnd    = 2
+)
+
+// AgentSettings is the install's one row of how its agents run: whether
+// at all, how many at once, and paused.
+type AgentSettings struct {
+	ID        int    `json:"-" db:"id"` // always 1
+	Enabled   bool   `json:"enabled" db:"enabled"`
+	Parallel  int    `json:"parallel" db:"parallel"` // 1 to AgentsParallelMost
+	Paused    bool   `json:"paused" db:"paused"`
+	UpdatedAt int64  `json:"updated_at" db:"updated_at"`
+	UpdatedBy string `json:"updated_by,omitempty" db:"updated_by,null"`
+}
+
+// How many runs the install's agents take at once: by default, and at most.
+const (
+	AgentsParallelDefault = 2
+	AgentsParallelMost    = 16
+)

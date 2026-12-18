@@ -41,7 +41,7 @@ func TestAMessageIsQueuedUntilAComputerIsHandedIt(t *testing.T) {
 			t.Fatalf("a message whose run no computer took: %v", q)
 		}
 		w.do(w.owner.ID, "message.update", M{"id": first, "body": "Draw it red."})
-		comp := w.computer(w.owner.ID, "SVA")
+		comp := w.ready("SVA")
 		c := w.claim(comp)
 		w.accept(comp, c)
 		if len(c.Items) != 1 || c.Items[0].Text != "Draw it red." {
@@ -80,7 +80,7 @@ func TestAnAgentDoesNotRewriteWhatWaitsForAnAgent(t *testing.T) {
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		alpha := w.agent("alpha")
 		w.agent("beta")
-		comp := w.computer(w.owner.ID, "SVA")
+		comp := w.ready("SVA")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 		c := w.claim(comp)
 		w.accept(comp, c)
@@ -115,7 +115,7 @@ func TestAClaimHandsWhatItReturns(t *testing.T) {
 		w := newWorld(t, st)
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		alpha := w.agent("alpha")
-		comp := w.computer(w.owner.ID, "SVA")
+		comp := w.ready("SVA")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 		c := w.claim(comp)
 		w.accept(comp, c)
@@ -151,7 +151,7 @@ func TestAClaimHandsWhatItReturns(t *testing.T) {
 		w := newWorld(t, st)
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		w.agent("alpha")
-		comp := w.computer(w.owner.ID, "SVA")
+		comp := w.ready("SVA")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 		c := w.claim(comp)
 		w.accept(comp, c)
@@ -203,7 +203,7 @@ func TestATaskMadeWithAMessageAsksWithIt(t *testing.T) {
 		w.agent("alpha")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha", "message": "Big and red."}).Key
 		w.do(w.owner.ID, "message.delete", M{"id": w.commentsOn(key)[0].ID})
-		c := w.claim(w.computer(w.owner.ID, "SVA"))
+		c := w.claim(w.ready("SVA"))
 		if len(c.Items) != 1 || c.Items[0].Type != core.NoteAssigned || c.Items[0].Text != "" {
 			t.Fatalf("the assignment whose message was deleted: %s, %+v", seen(c), c.Items)
 		}

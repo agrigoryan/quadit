@@ -60,7 +60,8 @@ var notCarried = []string{
 
 // newSinceOld are the tables this version has that Quadit 0.12.1 did not:
 // an old archive has no rows of them.
-var newSinceOld = []string{"threads", "chats", "runners", "accounts", "runner_folders", "runs", "run_items", "run_transcripts", "worktrees", "handoffs"}
+var newSinceOld = []string{"programs", "accounts", "host_logins", "agent_settings", "project_sources", "threads", "chats", "worktrees", "runs",
+	"run_items", "run_transcripts", "handoffs"}
 
 // renamed are the tables of Quadit 0.12.1 whose rows load into a table of
 // another name in this version.

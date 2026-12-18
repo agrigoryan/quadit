@@ -18,13 +18,12 @@ import (
 
 	_ "github.com/jackc/pgx/v5/stdlib" // registers the "pgx" driver
 
-	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/store/sqlstore"
 )
 
 // Open connects to the database at url (postgres://user:pass@host/db) and
-// brings its schema up to date. A database before store.OldestSchema is
-// refused (store.ErrOldDatabase), as it is.
+// brings its schema up to date. A database before store.OldestSchema that
+// holds a workspace or a person is refused (store.ErrOldDatabase), as it is.
 func Open(ctx context.Context, url string) (*sqlstore.Store, error) { return OpenAt(ctx, url, 0) }
 
 // OpenToRead connects to the database at url to look at it as it is: its
@@ -71,9 +70,14 @@ func OpenAt(ctx context.Context, url string, upTo int) (*sqlstore.Store, error) 
 		_ = db.Close() // the error that matters is the one reading the version
 		return nil, fmt.Errorf("postgres: %w", err)
 	}
-	if upTo == 0 && cur > 0 && cur < store.OldestSchema {
-		_ = db.Close() // the refusal is what matters
-		return nil, fmt.Errorf("postgres: the database is at schema version %d: %w", cur, store.TooOld(int64(cur)))
+	if upTo == 0 {
+		// A database before store.OldestSchema is refused, unless it holds
+		// no workspace and no person: a fresh install stopped between two
+		// versions.
+		if err := st.RefuseOld(ctx, cur); err != nil {
+			_ = db.Close() // the refusal is what matters
+			return nil, fmt.Errorf("postgres: %w", err)
+		}
 	}
 	if cur > 0 && cur < latest && upTo == 0 {
 		// The copy needs the database to itself for a moment. A connection

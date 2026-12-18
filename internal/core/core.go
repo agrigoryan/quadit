@@ -208,9 +208,8 @@ type Member struct {
 
 // API token kinds.
 const (
-	TokenAPI    = "token"  // made by a member or an admin
-	TokenOAuth  = "oauth"  // issued to an app through the server's own OAuth
-	TokenRunner = "runner" // a computer's (RunnerID), good for the runner's own routes and nothing else
+	TokenAPI   = "token" // made by a member or an admin
+	TokenOAuth = "oauth" // issued to an app through the server's own OAuth
 )
 
 // APIToken is a credential for the API, held by a member of one workspace.
@@ -222,11 +221,8 @@ type APIToken struct {
 	TokenHash   string `json:"-" db:"token_hash"`
 	Prefix      string `json:"prefix" db:"prefix"`           // the start of the token, to tell it apart
 	Scopes      string `json:"scopes,omitempty" db:"scopes"` // space-separated; empty: all the member may do
-	Kind        string `json:"kind" db:"kind"`               // TokenAPI, TokenOAuth, TokenRunner or TokenRun
+	Kind        string `json:"kind" db:"kind"`               // TokenAPI, TokenOAuth or TokenRun
 	ClientID    string `json:"client_id,omitempty" db:"client_id"`
-	// RunnerID is the computer a TokenRunner is for. Such a token's UserID
-	// is the computer's owner, which names who did what on the record.
-	RunnerID string `json:"runner_id,omitempty" db:"runner_id,null"`
 	// RunID is the run a TokenRun is for. Such a token's UserID is the
 	// run's agent.
 	RunID       string `json:"run_id,omitempty" db:"run_id,null"`

@@ -105,7 +105,7 @@ func TestThreadsHoldWhatTheirRowsCopy(t *testing.T) {
 		away.DecisionID = d1.ID
 		refused("a message in another thread than its decision's", away)
 
-		session := core.AgentSession{ID: id.New(), WorkspaceID: ws, ThreadID: taskThread, AgentID: me, SessionState: "none", FolderMode: "worktree", CreatedAt: 1}
+		session := core.AgentSession{ID: id.New(), WorkspaceID: ws, ThreadID: taskThread, AgentID: me, SessionState: "none", CreatedAt: 1}
 		must(db.Insert(ctx, session))
 		run := func(th core.ThreadID) core.Run {
 			return core.Run{ID: id.New(), WorkspaceID: ws, SessionID: session.ID, ThreadID: th, AgentID: me, ProjectID: project, State: core.RunRequested, RequestedAt: 1}
@@ -131,8 +131,10 @@ func TestThreadsHoldWhatTheirRowsCopy(t *testing.T) {
 		later := msg(taskThread, "")
 		first, second := run(taskThread), run(taskThread)
 		second.State, first.State = core.RunFailed, core.RunFailed
+		second.EndedAt, first.EndedAt = 1, 1
 		retry, cont := run(taskThread), run(taskThread)
 		retry.State, cont.State = core.RunDone, core.RunDone
+		retry.EndedAt, cont.EndedAt = 1, 1
 		retry.RetryOf, cont.ContinuesRun = first.ID, second.ID
 		must(s.Write(ctx, ws, func(tx store.Tx) error {
 			for _, r := range []any{msg(taskThread, later.ID), later, retry, cont, first, second} {

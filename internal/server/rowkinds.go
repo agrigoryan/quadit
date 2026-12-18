@@ -335,7 +335,7 @@ var rowKinds = []rowKind{
 		return store.Q{Where: []store.Cond{store.In("state", core.OpenRunStates)}, Order: "-requested_at,id"}
 	}, mergeRuns),
 	kindOf("worktrees", rule[core.Worktree](visibleWorktrees)).
-		listed("created_at,id").copied(toEveryone(store.Where(store.Null("removed_at")))),
+		listed("created_at,id").copied(toEveryone(store.Where(store.Eq("end_state", "")))),
 	// A chat's runs, decisions and files are in theirs.
 	kindOf("chats", ifViewer((*viewer).seesChat)).
 		copied(toEveryone(store.Q{Where: []store.Cond{store.Live}, Order: "created_seq"})).exported(store.Q{Order: "created_seq"}),
@@ -609,8 +609,14 @@ func (who *viewer) seesLink(ctx context.Context, linkID string) bool {
 // branch, so it is seen by whoever may read its task's project as it is
 // now; one of a task gone, by nobody.
 func visibleWorktrees(ctx context.Context, who *viewer, trees []core.Worktree) []core.Worktree {
-	mayRead := who.readableTasks(ctx, taskIDsOf(trees))
-	return keep(trees, func(w core.Worktree) bool { return mayRead(w.TaskID) })
+	ids := make([]string, 0, len(trees))
+	for _, w := range trees {
+		if w.TaskID != "" {
+			ids = append(ids, w.TaskID)
+		}
+	}
+	mayRead := who.readableTasks(ctx, ids)
+	return keep(trees, func(w core.Worktree) bool { return w.TaskID != "" && mayRead(w.TaskID) })
 }
 
 // Attachments.

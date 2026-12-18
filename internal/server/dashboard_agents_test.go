@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
@@ -32,7 +31,7 @@ func (a twoAgents) task(t *testing.T) string {
 	return a.change(t, a.owner, "", "task.create", M{"project": "SVA", "title": "Boss fight", "assignee": "@claude"})["key"].(string)
 }
 
-// TestARunUnderWayCountsAsWork: a run a computer has claimed makes its
+// TestARunUnderWayCountsAsWork: a run the agents have claimed makes its
 // agent working on the run's task, however long it takes; a run waiting in
 // the queue does not, nor one that ended.
 func TestARunUnderWayCountsAsWork(t *testing.T) {
@@ -54,14 +53,13 @@ func TestARunUnderWayCountsAsWork(t *testing.T) {
 		if got := working()["@claude"]; got == "working "+key {
 			t.Fatalf("a queued run counts as work: %s", got)
 		}
-		laptop := r.readyComputer(t, r.owner, "3f9c0a7d5e21b864", "SVA")
-		c := r.claimRun(t, laptop, 0)
+		laptop := r.readyAgents(t, "SVA")
+		c := laptop.claim(t)
 		if got := working(); got["@claude"] != "working "+key || strings.HasPrefix(got["@codex"], "working") {
 			t.Fatalf("with a run claimed: %v", got)
 		}
-		runs := w + "/runner/runs/" + c.Claim.Run.ID
-		r.call(t, nil, laptop, "POST", runs+"/accept", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "program_session": id.New()}, 200, nil)
-		r.call(t, nil, laptop, "POST", runs+"/end", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "state": "failed", "reason": "program_error"}, 200, nil)
+		laptop.accept(t, c)
+		laptop.endWith(t, c, M{"state": "failed", "reason": "program_error"})
 		if got := working()["@claude"]; strings.HasPrefix(got, "working") {
 			t.Fatalf("an ended run counts as work: %s", got)
 		}
@@ -69,9 +67,8 @@ func TestARunUnderWayCountsAsWork(t *testing.T) {
 }
 
 // TestTheAgentsReadSaysWhyEachQueuedRunWaits: /agents says why each queued
-// run waits, to whoever may read its task (a computer is named only when
-// it could take the run); a member who may not read the task is told
-// nothing of it.
+// run waits, to whoever may read its task; a member who may not read the
+// task is told nothing of it.
 func TestTheAgentsReadSaysWhyEachQueuedRunWaits(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -82,11 +79,11 @@ func TestTheAgentsReadSaysWhyEachQueuedRunWaits(t *testing.T) {
 		s.change(t, s.owner, "", "member.update", M{"id": beaID, "scope": M{"projects": []string{"OPS"}}})
 		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
 		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@artist"})
-		s.readyComputer(t, s.owner, "1111111111111111", "OPS")
+		s.readyAgents(t, "OPS")
 
-		waits := func(hc *http.Client) map[string]struct{ Reason, Computer string } {
+		waits := func(hc *http.Client) map[string]struct{ Reason string } {
 			var out struct {
-				WaitsFor map[string]struct{ Reason, Computer string } `json:"waits_for"`
+				WaitsFor map[string]struct{ Reason string } `json:"waits_for"`
 			}
 			s.call(t, hc, "", "GET", w+"/agents", nil, 200, &out)
 			return out.WaitsFor
@@ -96,8 +93,7 @@ func TestTheAgentsReadSaysWhyEachQueuedRunWaits(t *testing.T) {
 			t.Fatalf("the owner's read: %+v, want the one queued run", got)
 		}
 		for _, why := range got {
-			// No computer of the owner's could take it: none is named.
-			if why.Reason != "no_folder" || why.Computer != "" {
+			if why.Reason != "no_source" {
 				t.Fatalf("why the run waits: %+v", why)
 			}
 		}

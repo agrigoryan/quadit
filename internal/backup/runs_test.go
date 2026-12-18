@@ -37,29 +37,15 @@ func withRuns(t *testing.T, st store.Store, files blob.Store) (core.Workspace, c
 	do("project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 	do("agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
 	now := time.Now().UnixMilli()
-	r := core.Runner{ID: id.New(), WorkspaceID: ws.ID, OwnerID: owner.ID, Name: "Laptop", Parallel: 2,
-		Programs: []core.RunnerProgram{{Program: core.ProgramClaude, SignedIn: true}}, SeenAt: now, CreatedAt: now}
-	err = st.Write(ctx, ws.ID, func(tx store.Tx) error {
-		if err := tx.Insert(ctx, r); err != nil {
-			return err
-		}
-		var p core.Project
-		if err := tx.Get(ctx, &p, store.Eq("key", "SVA")); err != nil {
-			return err
-		}
-		return tx.Insert(ctx, core.RunnerFolder{ID: id.New(), WorkspaceID: ws.ID, RunnerID: r.ID, ProjectID: p.ID, Label: "~/sva", Mode: core.FolderInPlace, CreatedAt: now})
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testdb.Agents(t, st, ws.ID, "SVA")
 	claim := func() engine.Report {
 		t.Helper()
-		c, err := e.ClaimRun(ctx, ws.ID, r.ID, nil)
+		c, err := e.ClaimRun(ctx, ws.ID, 1, 1)
 		if err != nil || c == nil {
 			t.Fatalf("no claim: %v", err)
 		}
-		rep := engine.Report{ID: id.New(), RunID: c.Run.ID, ClaimID: c.Run.ClaimID, RunnerID: r.ID}
-		if err := e.AcceptRun(ctx, ws.ID, rep, id.New(), false, nil); err != nil {
+		rep := engine.Report{ID: id.New(), RunID: c.Run.ID, ClaimID: c.Run.ClaimID}
+		if err := e.AcceptRun(ctx, ws.ID, rep, id.New(), c.Folder, false); err != nil {
 			t.Fatal(err)
 		}
 		rep.ID = id.New()

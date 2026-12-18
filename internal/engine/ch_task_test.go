@@ -163,7 +163,7 @@ func TestATaskMadeWithAMessage(t *testing.T) {
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		alpha := w.agent("alpha")
 		mia := w.person("mia")
-		comp := w.computer(w.owner.ID, "SVA")
+		comp := w.ready("SVA")
 		message := "Draw the boss\n\nBig, **red**, with a sword. " + strings.Repeat("More detail. ", 40)
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha", "message": message}).Key
 		cms := w.commentsOn(key)
