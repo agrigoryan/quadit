@@ -47,12 +47,9 @@ describe("the words for every run the server can send", () => {
     expect(waitsWords({ reason }, { ...about, project: "" }, 0)).not.toMatch(/[{}]|^'s/);
   });
 
-  it("says a folder not ready by its state and the server's words, and how busy Quadit is", () => {
-    expect(
-      waitsWords({ reason: "source_not_ready", source: { state: "missing", words: "Looked at /srv/game." } }, about, 0),
-    ).toBe("SVA's folder is not ready: nothing is at its path. Looked at /srv/game.");
-    expect(waitsWords({ reason: "source_not_ready", source: { state: "newer_state" } }, about, 0)).toBe(
-      "SVA's folder is not ready: it is not ready.",
+  it("says a folder not ready and where its admin sees why, and how busy Quadit is", () => {
+    expect(waitsWords({ reason: "source_not_ready" }, about, 0)).toBe(
+      "SVA's folder is not ready. A project admin sees why, and checks it again, in the project's settings.",
     );
     expect(waitsWords({ reason: "busy", busy: { running: 4, parallel: 4 } }, about, 0)).toBe(
       "Quadit is running 4 agents, as many as it takes at once (4).",

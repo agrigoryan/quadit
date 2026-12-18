@@ -156,7 +156,8 @@ export const agentsStrings = {
   // Why a run waits on the project's folder or the machine that runs the agents (runners design v3.2, 3.4).
   "agents.waits.no_source":
     "{project} has no folder for its code set. A project admin sets it in the project's settings.",
-  "agents.waits.source_not_ready": "{project}'s folder is not ready: {why}",
+  "agents.waits.source_not_ready":
+    "{project}'s folder is not ready. A project admin sees why, and checks it again, in the project's settings.",
   "agents.waits.source_changing":
     "{project}'s folder is being changed. It starts once the machine that runs the agents has answered.",
   "agents.waits.source_busy":
@@ -175,18 +176,6 @@ export const agentsStrings = {
   "agents.waits.merge_unresolved":
     "A merge into {project}'s folder was interrupted. A person closes it after looking at the checkout.",
   "agents.waits.theProject": "The project",
-  "agents.waits.source.state.unchecked": "it has not been checked on this machine yet.",
-  "agents.waits.source.state.missing": "nothing is at its path.",
-  "agents.waits.source.state.not_a_folder": "its path is a file, not a folder.",
-  "agents.waits.source.state.not_a_repository": "it is not a git repository.",
-  "agents.waits.source.state.not_top": "it is not the repository's top folder.",
-  "agents.waits.source.state.base_missing": "its base branch is not there.",
-  "agents.waits.source.state.unreadable": "it cannot be read.",
-  "agents.waits.source.state.unknown": "it could not be checked.",
-  "agents.waits.source.state.inside_data": "it is inside Quadit's own data.",
-  "agents.waits.source.state.changed": "it changed since it was set. A project admin takes it as it is now.",
-  "agents.waits.source.state.conflict": "it overlaps another project's folder.",
-  "agents.waits.source.state.other": "it is not ready.",
 
   // Why a run did not start or failed (core.Run*), and what to do about it.
   "agents.run.reason.no_asker": "Not started: an agent wrote this outside a run, so it was for no one.",

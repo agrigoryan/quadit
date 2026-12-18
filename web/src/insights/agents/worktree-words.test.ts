@@ -107,6 +107,29 @@ describe("placeWords", () => {
 });
 
 describe("operationWords", () => {
+  it("says how many commits a merge brought, that origin had them, and why one did not push", () => {
+    const merged = (outcome: string, result: Operation["result"]) =>
+      operationWords(op({ state: "done", outcome, result }), "main");
+    expect(merged("merged_pushed", { commits: 3, pushed_commits: 3 })).toBe(
+      "Merged into main and pushed to origin (3 commits)",
+    );
+    expect(merged("merged_pushed", { commits: 1, pushed_commits: 0 })).toBe(
+      "Merged into main and pushed to origin (1 commit, origin had them already)",
+    );
+    expect(merged("merged_not_pushed", { commits: 2, why: "base_ahead" })).toBe(
+      "Merged into main, not pushed (2 commits): main has commits that no task made, so Quadit did not push: push it yourself",
+    );
+    expect(merged("merged_not_pushed", { why: "a_newer_code" })).toBe(
+      "Merged into main, not pushed: Quadit did not push it: push main yourself",
+    );
+  });
+
+  it("says a merge stranded when the agents moved is an earlier machine's", () => {
+    expect(operationWords(op({ kind: "merge", state: "unresolved", result: { why: "agents_moved" } }))).toMatch(
+      /^Merge of an earlier machine that ran the agents/,
+    );
+  });
+
   it("says a merge's every done outcome", () => {
     expect(operationWords(op({ state: "done", outcome: "merged_pushed" }), "main")).toBe(
       "Merged into main and pushed to origin",

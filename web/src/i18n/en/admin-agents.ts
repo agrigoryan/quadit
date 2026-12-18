@@ -54,6 +54,10 @@ export const adminAgentsStrings = {
 
   "admin.agents.programs": "Programs and sign-ins",
   "admin.agents.programsLead": "As last found on the machine that runs the agents.",
+  "admin.agents.passEnv": "Also given to the programs:",
+  "admin.agents.passEnvNone": "nothing from the server's own environment.",
+  "admin.agents.passEnvHint":
+    "Variables of the server's environment the agents' programs get beyond their own, by name; their values are never shown. Set them with the server's --agents-pass-env flag (QUADIT_AGENTS_PASS_ENV).",
   "admin.agents.check": "Check again",
   "admin.agents.checking": "Checking…",
   "admin.agents.program.found": "Found",
@@ -84,6 +88,7 @@ export const adminAgentsStrings = {
   "admin.agents.leftoversLead":
     "Folders in the agents' data folder that Quadit has no record of, from runs or chats it could not clean up. Quadit never deletes them: look inside, and delete them by hand on that machine.",
   "admin.agents.quarantine.heldBy": "Held by {what}.",
+  "admin.agents.quarantine.foreign": "Of an earlier machine",
   "admin.agents.quarantine.unreadable": "Files it could not read: {files}.",
   "admin.agents.quarantine.process": "{command} (process {pid})",
   "admin.agents.leftovers.list": "List them",
@@ -120,6 +125,7 @@ export const adminAgentsStrings = {
   "request.reason.changed_since": "It changed since it was asked about. Look at it as it is now, then ask again.",
   "request.reason.still_held": "Still held.",
   "request.reason.not_allowed": "You may no longer do this.",
+  "request.reason.agents_moved": "The agents moved to another machine before it was answered. Ask again.",
   "request.reason.busy": "Its folder was in use. It is left as a leftover folder.",
   "request.reason.bad_args": "Quadit could not read what was asked. Ask again.",
   "request.reason.unreadable":

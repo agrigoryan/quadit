@@ -56,6 +56,28 @@ export const worktrees = {
   "operation.done.asked": "A person is asked to approve the merge",
   "operation.done.merged": "Merged into {base}",
   "operation.done.removed": "Removed",
+  // A merge's commits (result.commits), and when its push carried none (pushed_commits 0): origin held them.
+  "operation.commits": "{n} commit | {n} commits",
+  "operation.originHadThem": "origin had them already",
+  // Why a merge that merged did not push, or does not know whether it did (core.NotPushedWhys), as the server says it.
+  "operation.notPushed.push_never":
+    "the project does not push after a merge, so Quadit did not push: push {base} yourself when you want it on origin",
+  "operation.notPushed.no_remote": "the source has no origin to push to",
+  "operation.notPushed.base_ahead": "{base} has commits that no task made, so Quadit did not push: push it yourself",
+  "operation.notPushed.destination":
+    "the source's push settings send it somewhere Quadit does not push to: push {base} yourself",
+  "operation.notPushed.origin_moved":
+    "origin's {base} moved and the merge is not on top of it, so Quadit did not push: pull, then push {base} yourself",
+  "operation.notPushed.origin_unreadable":
+    "origin could not be read, so Quadit did not push: push {base} yourself once it can be",
+  "operation.notPushed.push_refused":
+    "origin or a hook refused the push: see why in the operation's diagnostics, then push {base} yourself",
+  "operation.notPushed.out_of_time": "the merge ran out of time before the push: push {base} yourself",
+  "operation.notPushed.interrupted":
+    "Quadit stopped before the push was proven: check origin's {base}, and push it yourself if it is not there",
+  "operation.notPushed.push_unknown":
+    "whether the push went through is not known: check origin's {base}, and push it yourself if it is not there",
+  "operation.notPushed.other": "Quadit did not push it: push {base} yourself",
   "operation.notCancelable": "Started: a merge or a removal cannot be canceled once it started.",
   // Why one failed, by its reason: the server's and the machine's that runs it.
   "operation.why.interrupted": "Quadit stopped before it began. Ask again.",
@@ -198,6 +220,8 @@ export const worktrees = {
 
   // The merge approval.
   "merge.title": "Merge {key}?",
+  "merge.titleAbroad": "Merge a task of another project?",
+  "merge.whoMayAbroad": "A person who may change that task answers it, where its project's readers see it.",
   "merge.what": "Merge {branch} at {head} into {base}",
   "merge.andPush": "and push {base} to origin",
   "merge.yes": "Merge",

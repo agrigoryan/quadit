@@ -76,10 +76,14 @@ export function MergeApproval({ decision, answerKey = false }: { decision: Decis
   }
 
   const said = answerWords(merge);
+  // A merge asked from this chat of another project's task: the server tells its readers nothing of it (no task, no
+  // branch), and its question in neutral words; it is answered where that task's readers are.
+  const abroad = !merge.task_key;
+  const title = abroad ? t("merge.titleAbroad") : t("merge.title", { key: merge.task_key });
   return (
     <article
       id={`decision-${decision.id}`}
-      aria-label={t("merge.title", { key: merge.task_key })}
+      aria-label={title}
       className="relative flex flex-col gap-2 pl-4 max-sm:pl-3.5"
     >
       <span
@@ -92,11 +96,13 @@ export function MergeApproval({ decision, answerKey = false }: { decision: Decis
         onEdit={() => {}}
         onDelete={() => {}}
       />
-      <p className="text-sm font-medium text-ink">{t("merge.title", { key: merge.task_key })}</p>
-      <p className="text-sm text-ink-2">
-        {t("merge.what", { branch: merge.branch, head: merge.head.slice(0, 10), base: merge.base })}
-        {merge.may_push && <> {t("merge.andPush", { base: merge.base })}</>}
-      </p>
+      <p className="text-sm font-medium text-ink">{title}</p>
+      {!abroad && (
+        <p className="text-sm text-ink-2">
+          {t("merge.what", { branch: merge.branch, head: merge.head.slice(0, 10), base: merge.base })}
+          {merge.may_push && <> {t("merge.andPush", { base: merge.base })}</>}
+        </p>
+      )}
       {expired && <Note tone="wait">{t("merge.expired")}</Note>}
       {(mayAnswer || mayClose) && (
         <div className="flex flex-wrap gap-2">
@@ -123,7 +129,9 @@ export function MergeApproval({ decision, answerKey = false }: { decision: Decis
         </div>
       )}
       {open && !expired && !mayAnswer && (
-        <p className="text-xs text-ink-3">{t("merge.whoMay", { key: merge.task_key })}</p>
+        <p className="text-xs text-ink-3">
+          {abroad ? t("merge.whoMayAbroad") : t("merge.whoMay", { key: merge.task_key })}
+        </p>
       )}
       <FormAlert>{error}</FormAlert>
       {said && <p className="text-sm text-ink-2">{said}</p>}
@@ -132,7 +140,7 @@ export function MergeApproval({ decision, answerKey = false }: { decision: Decis
           {rich(t("decision.answeredBy"), { name: <Who userId={decision.decided_by} capital /> })}
         </p>
       )}
-      {op && <p className="text-xs text-ink-2">{operationWords(op, merge.base)}</p>}
+      {op && <p className="text-xs text-ink-2">{operationWords(op, merge.base || undefined)}</p>}
     </article>
   );
 }

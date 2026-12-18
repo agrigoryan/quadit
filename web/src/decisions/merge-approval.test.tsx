@@ -97,6 +97,14 @@ describe("a merge approval", () => {
     );
   });
 
+  it("says nothing of a merge of another project's task, as the server tells it, and offers no answer here", () => {
+    show(decision({ merge: { task_key: "", branch: "", head: "", base: "", may_push: false } }));
+    expect(screen.getByRole("article", { name: "Merge a task of another project?" })).toBeInTheDocument();
+    expect(screen.queryByText(/^Merge .* into/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Merge" })).toBeNull();
+    expect(screen.getByText(/^A person who may change that task answers it/)).toBeInTheDocument();
+  });
+
   it("answers no, and closes it as no longer needed", async () => {
     show(decision());
     const sent = changes();

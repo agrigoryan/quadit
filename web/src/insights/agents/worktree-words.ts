@@ -91,9 +91,9 @@ export const isOpenOperation = (op: Pick<Operation, "state">) =>
   op.state === "queued" || op.state === "running" || op.state === "unresolved";
 
 /** An outcome's or a reason's words by its name, under `prefix`; the generic words of its state when it has none. */
-function named(prefix: string, name: string, fallback: Key): string {
+function named(prefix: string, name: string, fallback: Key, words?: Record<string, string>): string {
   const key = `${prefix}.${name}`;
-  return name && isKey(key) ? t(key) : t(fallback);
+  return name && isKey(key) ? t(key, words) : t(fallback, words);
 }
 
 /**
@@ -101,6 +101,24 @@ function named(prefix: string, name: string, fallback: Key): string {
  * removal. Every outcome and every refusal by its name; an interrupted one
  * says what a person does about it.
  */
+/**
+ * A merge that ended done, in words: how, with how many commits it brought (and that origin had them, when its push
+ * carried none), and why one that merged did not push, by the server's code.
+ */
+function mergedWords(op: Operation, where: { base: string }): string {
+  const key = `operation.done.${op.outcome}`;
+  const how = t(isKey(key) ? key : "operation.done.merged", where);
+  const r = op.result ?? {};
+  const counts = [
+    r.commits ? t("operation.commits", { n: r.commits }) : "",
+    op.outcome === "merged_pushed" && r.commits && r.pushed_commits === 0 ? t("operation.originHadThem") : "",
+  ].filter(Boolean);
+  const said = counts.length > 0 ? `${how} (${counts.join(", ")})` : how;
+  // Whether a push whose end is not known reached origin is said by the outcome's own words.
+  if (op.outcome !== "merged_not_pushed" || !r.why) return said;
+  return `${said}: ${named("operation.notPushed", r.why, "operation.notPushed.other", where)}`;
+}
+
 export function operationWords(op: Operation, base?: string): string {
   const kind = op.kind === "merge" ? "merge" : "remove";
   const where = { base: baseWords(base ?? op.result?.base) };
@@ -109,15 +127,15 @@ export function operationWords(op: Operation, base?: string): string {
       return t(`operation.${kind}.queued`);
     case "running":
       return t(`operation.${kind}.running`);
-    case "done": {
-      if (op.kind !== "merge") return t("operation.done.removed");
-      const key = `operation.done.${op.outcome}`;
-      return t(isKey(key) ? key : "operation.done.merged", where);
-    }
+    case "done":
+      return op.kind === "merge" ? mergedWords(op, where) : t("operation.done.removed");
     case "failed":
       return `${t(`operation.${kind}.failed`)}: ${named("operation.why", op.outcome, "operation.why.unknown")}`;
     case "unresolved":
-      return op.foreign ? t(`operation.${kind}.elsewhere`) : t(`operation.${kind}.unresolved`);
+      // Stranded: an earlier machine's, which Quadit no longer hears from.
+      return op.foreign || op.result?.why === "agents_moved"
+        ? t(`operation.${kind}.elsewhere`)
+        : t(`operation.${kind}.unresolved`);
     case "canceled":
       return `${t(`operation.${kind}.canceled`)}: ${named("operation.canceled", op.outcome, "operation.canceled.by_person")}`;
     case "closed":

@@ -117,7 +117,11 @@ test.describe("under merge policy auto", () => {
     const key = await project.newTask("Add the coins", `assignee=@${handle}`);
     await page.goto(`/${WORKSPACE.slug}/task/${key}`);
     const trees = page.getByRole("region", { name: "Worktrees" });
-    await expect(trees.getByText("Merged into main, not pushed · by Quadit, when the task finished")).toBeVisible({
+    await expect(
+      trees.getByText(
+        /^Merged into main, not pushed \(1 commit\): the project does not push after a merge.* · by Quadit, when the task finished$/,
+      ),
+    ).toBeVisible({
       timeout: 45_000,
     });
     const { stdout } = await exec("git", ["log", "--format=%s", "main"], { cwd: project.repo });

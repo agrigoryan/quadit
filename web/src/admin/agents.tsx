@@ -113,7 +113,7 @@ function SettingsSection({ data }: { data: AgentsAdmin }) {
 function ProgramsSection({ data, now }: { data: AgentsAdmin; now: number }) {
   const ask = useAskHost();
   const probe = useHostRequest(
-    ask.data?.request,
+    ask.data?.request ?? undefined,
     data.requests.find((r) => r.kind === "probe" && r.state === "open"),
     readAgain,
   );
@@ -176,6 +176,18 @@ function ProgramsSection({ data, now }: { data: AgentsAdmin; now: number }) {
           })}
         </Rows>
         {signedOut && <p className="text-xs text-ink-3">{t("admin.agents.login.how")}</p>}
+        {/* Read-only: the server's own flag says it, never its values. */}
+        <div className="flex flex-col gap-0.5 text-sm">
+          <p>
+            {t("admin.agents.passEnv")}{" "}
+            {(data.pass_env ?? []).length > 0 ? (
+              <span className="font-mono text-xs">{(data.pass_env ?? []).join(", ")}</span>
+            ) : (
+              t("admin.agents.passEnvNone")
+            )}
+          </p>
+          <p className="text-xs text-ink-3">{t("admin.agents.passEnvHint")}</p>
+        </div>
       </div>
     </Section>
   );

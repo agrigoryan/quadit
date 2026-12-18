@@ -55,6 +55,8 @@ export interface Quarantine {
   id: string;
   kind: "group" | "everything";
   words: string;
+  /** Of an earlier machine that ran the agents: it keeps nothing here, and clearing it closes it at once. */
+  foreign?: boolean;
   since: number;
 }
 
@@ -73,8 +75,8 @@ export interface AgentsAdmin {
   quarantine: Quarantine[];
   /** Recent requests to the host, newest first, open ones and answered ones. */
   requests: HostRequest[];
-  /** The names of the variables of the server's own environment its agents' programs are given; a server that does not say gives none. */
-  pass_env?: string[];
+  /** The names (NAME* for those starting so) of the variables of the server's own environment its agents' programs are given (--agents-pass-env). */
+  pass_env?: string[] | null;
 }
 
 export type AgentsChange = Partial<Pick<AgentsAdmin, "enabled" | "parallel" | "paused">>;
@@ -109,7 +111,8 @@ export function useChangeAgents() {
 export function useAskHost() {
   return useMutation({
     mutationFn: (path: "/check" | "/leftovers" | `/quarantine/${string}/clear`) =>
-      api.post<{ request: HostRequest }>(`${PATH}${path}`),
+      // A clear of an earlier machine's is done at once: no request, `cleared`.
+      api.post<{ request: HostRequest | null; cleared?: boolean }>(`${PATH}${path}`),
     onSettled: readAgain,
   });
 }

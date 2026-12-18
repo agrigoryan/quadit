@@ -34,7 +34,9 @@ export type HostRequestReason =
   // The holder's own (internal/runner/seam): a chat folder's lock busy, arguments it cannot read, a place it could not read.
   | "busy"
   | "bad_args"
-  | "unreadable";
+  | "unreadable"
+  // A request an earlier machine that ran the agents left open: the agents moved before it was answered.
+  | "agents_moved";
 
 /** What is in use where a change of place was refused (4: never ids). */
 export interface InUse {

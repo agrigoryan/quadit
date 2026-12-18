@@ -50,7 +50,7 @@ const quarantineWords = (q: Quarantine) =>
 function QuarantineRow({ quarantine, data }: { quarantine: Quarantine; data: AgentsAdmin }) {
   const ask = useAskHost();
   // A request names no quarantine to the page: the one asked here is followed by its id.
-  const asked = ask.data?.request;
+  const asked = ask.data?.request ?? undefined;
   const last = useHostRequest(asked, asked ? data.requests.find((r) => r.id === asked.id) : undefined, readAgain);
   const clearing = ask.isPending || last?.state === "open";
   const stillHeld = last?.state === "refused" && last.reason === "still_held";
@@ -65,6 +65,7 @@ function QuarantineRow({ quarantine, data }: { quarantine: Quarantine; data: Age
             {t("admin.agents.quarantine.since", { time: exact(quarantine.since) })}
           </span>
         }
+        meta={quarantine.foreign ? <Badge tone="wait">{t("admin.agents.quarantine.foreign")}</Badge> : undefined}
         actions={
           <Button
             size="sm"
@@ -104,7 +105,7 @@ export function QuarantineSection({ data }: { data: AgentsAdmin }) {
 /** The newest listing of leftover folders, asked for here; nothing until one is asked. */
 export function LeftoversSection({ data }: { data: AgentsAdmin }) {
   const ask = useAskHost();
-  const last = useHostRequest(ask.data?.request, newest(data.requests, "leftovers"), readAgain);
+  const last = useHostRequest(ask.data?.request ?? undefined, newest(data.requests, "leftovers"), readAgain);
   const listing = ask.isPending || last?.state === "open";
   const folders = last?.state === "done" ? (last.answer?.folders ?? []) : null;
   return (

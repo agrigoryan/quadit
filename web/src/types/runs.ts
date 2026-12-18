@@ -119,7 +119,7 @@ export type BlockedCause = (typeof blockedCauses)[number];
 /**
  * Why a requested run has not started yet (engine.WaitsFor): until when its
  * account is held (account_held); blocked, the task that blocks it (for its
- * project's readers); source_not_ready, the source's state.
+ * project's readers); busy, how many run of how many at once.
  */
 export interface WaitsFor {
   reason: WaitsReason;
@@ -128,8 +128,6 @@ export interface WaitsFor {
   /** blocked: why that task does. */
   cause?: BlockedCause;
   until?: number;
-  /** source_not_ready: the source's state, and its words (runners design v3.2, 4.4). */
-  source?: { state: string; words?: string };
   /** busy: how many runs the server has going, of how many at once (4.4). */
   busy?: { running: number; parallel: number };
 }
@@ -152,8 +150,4 @@ export interface Outlook {
   until?: number;
   /** starts: the mode of the source it would start in, in place or in the task's own worktree. */
   mode?: SourceMode;
-  /** source_not_ready: the source's state, and its words (runners design v3.2, 4.4). */
-  source?: { state: string; words?: string };
-  /** busy: how many runs the server has going, of how many at once (4.4). */
-  busy?: { running: number; parallel: number };
 }

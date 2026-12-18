@@ -177,6 +177,20 @@ describe("programs and sign-ins", () => {
     expect(screen.getByText(/^Sign in on that machine, as the user Quadit runs as/)).toBeInTheDocument();
   });
 
+  it("says which variables of the server's own the programs are also given, by name, and the flag that sets them", async () => {
+    open(base({ pass_env: ["AWS_PROFILE", "CLAUDE_CODE_USE_*"] }));
+    expect(await screen.findByText("AWS_PROFILE, CLAUDE_CODE_USE_*")).toBeInTheDocument();
+    expect(screen.getByText(/^Also given to the programs:/)).toBeInTheDocument();
+    expect(screen.getByText(/--agents-pass-env/)).toBeInTheDocument();
+  });
+
+  it("says the programs get nothing more when the server passes nothing", async () => {
+    open();
+    expect(
+      await screen.findByText(/^Also given to the programs: nothing from the server's own environment\./),
+    ).toBeInTheDocument();
+  });
+
   it("says until when a program is held after a usage limit", async () => {
     const held = base();
     held.logins[0] = { ...held.logins[0]!, held_until: now + 3_600_000, held_reason: "usage_limit", limit_streak: 2 };
@@ -236,6 +250,15 @@ describe("what is held", () => {
     );
     fireEvent.click(await screen.findByRole("button", { name: "Clear: A run of SVA-12 that did not end" }));
     expect(await screen.findByText(/^Still held: something it started is still running there/)).toBeInTheDocument();
+  });
+
+  it("clears an earlier machine's at once: no request to follow, and the page read again", async () => {
+    open(base({ quarantine: [{ ...held, foreign: true }] }));
+    expect(await screen.findByText("Of an earlier machine")).toBeInTheDocument();
+    server.post(`${PATH}/quarantine/qa/clear`, { request: null, cleared: true });
+    server.get(PATH, base());
+    fireEvent.click(screen.getByRole("button", { name: "Clear: A run of SVA-12 that did not end" }));
+    expect(await screen.findByText("Nothing is held.")).toBeInTheDocument();
   });
 
   it("says when nothing is held", async () => {
