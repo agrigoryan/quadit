@@ -151,6 +151,19 @@ func TestATaskMergesByItselfWhenItsAgentFinishes(t *testing.T) {
 			!strings.Contains(string(v.Result), `"pushed_commits":3`) {
 			t.Fatalf("the public result: %s", v.Result)
 		}
+		// The push's remote address is its project admins' alone (A7).
+		for _, admin := range []bool{true, false} {
+			v := engine.ViewOperation(f, engine.OperationSight{Diagnostics: true, Host: true, Admin: admin})
+			var pushing string
+			for _, st := range v.Steps {
+				if st.Step == string(seam.StepPushingBefore) {
+					pushing = string(st.Data)
+				}
+			}
+			if pushing == "" || strings.Contains(pushing, `"url"`) != admin || !strings.Contains(pushing, `"expected"`) {
+				t.Fatalf("the push's step read by an admin %v: %s", admin, pushing)
+			}
+		}
 
 		var tree core.Worktree
 		as.ok("the tree", as.db().Get(as.ctx(), &tree, store.Eq("id", q.Tree)))

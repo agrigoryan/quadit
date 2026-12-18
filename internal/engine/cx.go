@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -124,6 +125,7 @@ type event struct {
 	place    place
 	audience string // the one member who may see it; "" for all who may see its place
 	data     core.EventData
+	by       string // whom it is told as done by, when not the actor
 }
 
 // eachTask calls fn with every task the filter selects, however many there
@@ -173,7 +175,7 @@ func (c *cx) emit(e event) error {
 		return err
 	}
 	ev := core.Event{
-		WorkspaceID: c.ws, Seq: e.seq, At: c.at, ActorID: c.actor.UserID, ChangeID: c.change.ID,
+		WorkspaceID: c.ws, Seq: e.seq, At: c.at, ActorID: cmp.Or(e.by, c.actor.UserID), ChangeID: c.change.ID,
 		Type: e.typ, EntityType: e.entity, EntityID: e.entityID, ScopeType: e.place.scopeType, ScopeID: e.place.scopeID,
 		ProjectID: e.place.projectID, AudienceID: e.audience, Data: raw,
 	}

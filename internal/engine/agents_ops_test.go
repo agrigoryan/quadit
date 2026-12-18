@@ -729,6 +729,7 @@ func TestAnApprovedMergeExpiresByTheClock(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		ms := mergeWorld(t, st)
 		ms.install("project_sources", map[string]any{"merge_policy": core.MergeAsk}, store.Eq("project_id", ms.projectID("SVA")))
+		ms.install("worktrees", map[string]any{"agent_id": ms.alpha}, store.Eq("id", ms.tree))
 		res, err := ms.merge(false, id.New())
 		ms.ok("merge", err)
 		q := ms.queued(res.Ref)
@@ -758,6 +759,17 @@ func TestAnApprovedMergeExpiresByTheClock(t *testing.T) {
 		ms.ok("the approved merge", ms.db().List(ms.ctx(), &approved, store.Where(store.Eq("origin", core.OpByApproval))))
 		if len(approved) != 1 {
 			t.Fatalf("approved: %+v", approved)
+		}
+		// Its events are told as the tree's agent's, not the approver's (A6).
+		var told []core.Event
+		ms.ok("its events", ms.db().List(ms.ctx(), &told, store.Where(store.Eq("entity_id", approved[0].ID))))
+		for _, ev := range told {
+			if ev.ActorID != ms.worktree().AgentID || ev.ActorID == ms.owner.ID {
+				t.Fatalf("%s told as %s", ev.Type, ev.ActorID)
+			}
+		}
+		if len(told) == 0 {
+			t.Fatal("no event of the approved merge")
 		}
 		ms.ok("the clock", ms.e.ExpireRuns(ms.ctx()))
 		if op := ms.op(approved[0].ID); op.State != core.OpQueued {

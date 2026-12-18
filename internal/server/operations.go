@@ -103,6 +103,7 @@ func (s *Server) opView(x *c, f engine.OpFacts) (engine.OperationView, bool, err
 		// the host's facts, only its asker and the project's admins.
 		sight.Host = sight.Diagnostics && (f.Op.AskedBy == x.user.ID || x.admin() == nil)
 	}
+	sight.Admin = person && x.projectAdmin(f.ProjectID)
 	return engine.ViewOperation(f, sight), true, nil
 }
 

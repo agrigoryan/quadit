@@ -960,9 +960,16 @@ func (c *cx) askMerge(op core.Operation, m core.OperationMerge) (decision, why s
 	if m.MayPush {
 		q += " and push to origin"
 	}
+	tuple := &core.MergeAsked{TaskKey: task.Key, Branch: m.Branch, Head: m.Head, Base: m.Base, MayPush: m.MayPush}
+	if abroad, err := mergeAbroad(c.ctx, c.tx, m.ChatThreadID, task.ProjectID); err != nil {
+		return "", "", err
+	} else if abroad {
+		// The chat's readers may not read the task's project: neutral
+		// words, and no tuple (A9).
+		q, tuple = "Merge the work of a task of another project that this chat handed off", &core.MergeAsked{}
+	}
 	d := core.Decision{ID: id.New(), WorkspaceID: c.ws, ThreadID: m.ChatThreadID, Kind: core.DecisionMerge, Question: q + "?", State: core.StateOpen,
-		AskedID: run.AskedBy, CreatedBy: run.AgentID, CreatedAt: c.at, UpdatedAt: c.at,
-		Merge: &core.MergeAsked{TaskKey: task.Key, Branch: m.Branch, Head: m.Head, Base: m.Base, MayPush: m.MayPush}}
+		AskedID: run.AskedBy, CreatedBy: run.AgentID, CreatedAt: c.at, UpdatedAt: c.at, Merge: tuple}
 	if err := c.insertDecision(&d, t, decisionOpenArgs{}); err != nil {
 		return "", "", err
 	}
@@ -972,6 +979,17 @@ func (c *cx) askMerge(op core.Operation, m core.OperationMerge) (decision, why s
 		return "", "", err
 	}
 	return d.ID, "", c.putQuestion(d, t)
+}
+
+// mergeAbroad says a merge decision on a chat is about a task of another
+// project than the chat's (a chat of no project: any task's).
+func mergeAbroad(ctx context.Context, db store.DB, chatThread core.ThreadID, taskProject string) (bool, error) {
+	var chat core.Chat
+	there, err := store.Find(ctx, db, &chat, store.Eq("thread_id", chatThread))
+	if err != nil || !there {
+		return there, err
+	}
+	return chat.ProjectID != taskProject, nil
 }
 
 func shortOID(oid string) string { return oid[:min(len(oid), 12)] }

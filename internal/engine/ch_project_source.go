@@ -480,13 +480,22 @@ func (e *Engine) ReadProjectSource(ctx context.Context, workspaceID, projectID s
 		if err != nil {
 			return err
 		}
+		// A tree's task and branch (which names the task) only for a
+		// reader of the task's project as it is now: a task moved to
+		// another project is that one's (A8).
 		keys := map[string]string{}
 		for _, t := range tasks {
-			keys[t.ID] = t.Key
+			if reads == nil || reads(t.ProjectID) {
+				keys[t.ID] = t.Key
+			}
 		}
 		for _, t := range trees {
-			out.Worktrees = append(out.Worktrees, SourceTreeView{ID: t.ID, TaskKey: keys[t.TaskID], EndState: t.EndState, Disk: t.Disk,
-				Generation: t.Generation, Foreign: t.Binding != hold.Binding, Branch: t.Branch, Base: t.Base, UpdatedSeq: t.UpdatedSeq})
+			v := SourceTreeView{ID: t.ID, TaskKey: keys[t.TaskID], EndState: t.EndState, Disk: t.Disk,
+				Generation: t.Generation, Foreign: t.Binding != hold.Binding, Base: t.Base, UpdatedSeq: t.UpdatedSeq}
+			if v.TaskKey != "" {
+				v.Branch = t.Branch
+			}
+			out.Worktrees = append(out.Worktrees, v)
 		}
 		out.InUse, err = in.InUse(ctx, hold.Binding, s.ID, live)
 		return err

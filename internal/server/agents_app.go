@@ -43,7 +43,10 @@ func (s *Server) fromTheApp(x *c) error {
 	if err != nil {
 		host = x.r.RemoteAddr
 	}
-	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() || !s.isTheApp(x.r) {
+	// Not through a proxy (A10): a loopback peer that is a trusted proxy,
+	// or a request a proxy forwarded, is someone else's.
+	forwarded := x.r.Header.Get("Forwarded") != "" || x.r.Header.Get("X-Forwarded-For") != ""
+	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() || forwarded || s.isTrustedProxy(host) || !s.isTheApp(x.r) {
 		return errNotFound("an app that runs this server")
 	}
 	return nil

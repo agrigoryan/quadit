@@ -89,6 +89,9 @@ func opFactsIn(ctx context.Context, db store.DB, opID string) (OpFacts, bool, er
 // every other reader of the steps reads their names and times alone.
 type OperationSight struct {
 	Origin, Diagnostics, Host bool
+	// Admin is a project admin's sight: a push's remote address in its
+	// steps (A7).
+	Admin bool
 }
 
 // InventoryView is a removal's own inventory, for its Host readers: facts
@@ -281,6 +284,9 @@ func ViewOperation(f OpFacts, sight OperationSight) OperationView {
 			step := OpStepView{N: s.N, Step: s.Step, At: s.At}
 			if sight.Host {
 				step.Data = s.Data
+				if !sight.Admin {
+					step.Data = withoutPushURL(s.Data)
+				}
 			}
 			v.Steps = append(v.Steps, step)
 		}
@@ -289,6 +295,29 @@ func ViewOperation(f OpFacts, sight OperationSight) OperationView {
 		v.Inventory = viewInventory(f.Own)
 	}
 	return v
+}
+
+// withoutPushURL is a step's facts without a push's remote address, which
+// is its project admins' alone (it may carry a credential).
+func withoutPushURL(data json.RawMessage) json.RawMessage {
+	var facts map[string]json.RawMessage
+	if json.Unmarshal(data, &facts) != nil || facts["push"] == nil {
+		return data
+	}
+	var push map[string]json.RawMessage
+	if json.Unmarshal(facts["push"], &push) != nil {
+		return data
+	}
+	if _, there := push["url"]; !there {
+		return data
+	}
+	delete(push, "url")
+	facts["push"], _ = json.Marshal(push)
+	out, err := json.Marshal(facts)
+	if err != nil {
+		return data
+	}
+	return out
 }
 
 // OperationEnded says an operation's held call has its answer: it is
@@ -367,6 +396,12 @@ func fillMerge(ctx context.Context, db store.DB, d *core.Decision) error {
 			return err
 		} else if there {
 			m.TaskKey = t.Key
+			if abroad, err := mergeAbroad(ctx, db, core.ThreadID(l.ThreadID), t.ProjectID); err != nil {
+				return err
+			} else if abroad {
+				// Another project's task: no tuple for the chat's readers (A9).
+				m = &core.MergeAsked{Answer: l.Answer}
+			}
 		}
 	}
 	var om core.OperationMerge
@@ -442,8 +477,15 @@ func (c *cx) opChanged(opID string, created bool) error {
 	if err := c.actorOr(cmp.Or(f.Op.AskedBy, tree.AgentID)); err != nil {
 		return err
 	}
+	// Told as the person's own when a person asked it; any other, a run's,
+	// an approval's or Quadit's, as the tree's agent's: who asked it is
+	// its origin's readers' alone (A6).
+	by := tree.AgentID
+	if f.Op.Origin == core.OpByPerson {
+		by = f.Op.AskedBy
+	}
 	return c.emit(event{seq: f.Op.UpdatedSeq, typ: "operation." + createdOr(created), entity: "operation", entityID: opID, place: where,
-		data: core.EventData{Row: ViewOperation(f, OperationSight{})}})
+		data: core.EventData{Row: ViewOperation(f, OperationSight{})}, by: by})
 }
 
 // taskPlace is the place of a task's event, by its id; of the project's
