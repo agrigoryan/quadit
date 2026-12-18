@@ -261,6 +261,10 @@ func StuckGroup(pid int, start string) *ProcessGroup {
 	return g
 }
 
+// IDOurs is whether the group's id is still the one recorded: its leader
+// the process recorded, or (StuckGroup) gone in this boot.
+func (g *ProcessGroup) IDOurs() bool { return g.Verified || g.Check() == ProcessOurs }
+
 // Alive reports whether any process is left in the group's id that has
 // not ended. Members that cannot be read are taken as left, never as
 // gone; so is a group whose id another group has taken since (it is not

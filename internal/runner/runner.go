@@ -319,12 +319,15 @@ func (r *Runner) round(ctx, work context.Context, grantAfter *time.Time) {
 	} else {
 		r.stopEnding(work, w.Ending)
 		r.dispatch(work, w.Operations, w.Cleanups)
+		for _, q := range w.Requests {
+			r.chore(work, "request/"+q.ID, func(ctx context.Context) { r.serveRequest(ctx, q) })
+		}
 		for _, s := range w.Sources {
 			r.chore(work, "source/"+s, func(ctx context.Context) { r.checkSource(ctx, s) })
 		}
 		for _, t := range w.Trees {
 			r.chore(work, "tree/"+t.Tree, func(ctx context.Context) {
-				if err := r.observeTree(ctx, t, ""); err != nil && !errors.Is(err, errSkipped) {
+				if _, _, err := r.observeTree(ctx, t, ""); err != nil && !errors.Is(err, errSkipped) {
 					r.log.Warn("a tree was not observed", "tree", t.Tree, "err", err)
 				}
 			})

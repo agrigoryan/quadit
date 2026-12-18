@@ -61,7 +61,7 @@ func (r *Runner) recoverPass(ctx context.Context) bool {
 		return false
 	}
 	for _, t := range trees {
-		if err := r.observeTree(ctx, t, ""); r.fenced(err) {
+		if _, _, err := r.observeTree(ctx, t, ""); r.fenced(err) {
 			return false
 		}
 	}
@@ -241,22 +241,26 @@ func (r *Runner) recoverOps(ctx context.Context) ([]seam.TreeToSee, bool) {
 }
 
 // observeTree is an inspection (§5.1): under turn(wt) T (busy: skipped,
-// ok false), the tree's facts read and Observed, with owner.
-func (r *Runner) observeTree(ctx context.Context, t seam.TreeToSee, owner string) error {
+// errSkipped), the tree's facts read and Observed, with owner. It gives
+// the disk the engine decided and the facts.
+func (r *Runner) observeTree(ctx context.Context, t seam.TreeToSee, owner string) (seam.Disk, place.WorktreeFacts, error) {
 	var held []system.HeldLock
 	if admin := r.adminOf(t.Tree, t.Source.Common); admin != "" {
 		turn := locks.Turn(admin)
 		h, err := r.locks.Acquire(ctx, 0, locks.Want{Path: turn, Mode: locks.Exclusive})
 		if err != nil {
-			return errSkipped
+			return "", place.WorktreeFacts{}, errSkipped
 		}
 		defer h.Release()
 		held = []system.HeldLock{{Path: turn, Mode: system.LockExclusive, Place: system.Place{Source: t.Source.ID, Tree: t.Tree}}}
 	}
 	facts := place.ObserveWorktree(ctx, place.InspectInput{Git: r.gitRun("tree/"+t.Tree, held), ID: t.Tree, WorkDir: r.path(dirWork), WorkID: r.workID,
 		RemovedDir: r.path(dirRemoved), RemovedID: r.removedID, Common: t.Source.Common, CommonID: t.Source.CommonID, Branch: t.Branch, Env: place.GitEnv(r.env)})
-	return r.retry(ctx, "observed", func() error {
-		_, err := r.d.Engine.Observed(r.d.Fence, t.Tree, t.Version, facts, owner)
+	var disk seam.Disk
+	err := r.retry(ctx, "observed", func() error {
+		var err error
+		disk, err = r.d.Engine.Observed(r.d.Fence, t.Tree, t.Version, facts, owner)
 		return err
 	})
+	return disk, facts, err
 }

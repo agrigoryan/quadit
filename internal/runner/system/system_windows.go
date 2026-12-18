@@ -257,6 +257,9 @@ func resumeProcess(pid int) error {
 // alone (its job ended with the runner that held it).
 func StuckGroup(pid int, start string) *ProcessGroup { return LeftGroup(pid, start) }
 
+// IDOurs is whether the group's leader is still the process recorded.
+func (g *ProcessGroup) IDOurs() bool { return g.Check() == ProcessOurs }
+
 // LeftGroup is the program a runner recorded before it stopped: its id
 // and its start. Its job ended with that runner, and so did what it
 // started; it is its process alone.
