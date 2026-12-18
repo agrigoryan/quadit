@@ -12,7 +12,6 @@ import { RootPage } from "@/palette/palette-root";
 import { WithQuery } from "@/test/query";
 import type { Member, Task, User, Workspace } from "@/types/core";
 import type { SearchHit } from "@/types/feed";
-import type { Chat } from "@/types/chats";
 
 const task = { id: "t1", key: "SVA-1", project_id: "p1", status_id: "s1", title: "Boss", rank: "a" } as Task;
 
@@ -35,8 +34,8 @@ beforeEach(() => {
     workspace: { id: "w", slug: "acme" } as Workspace,
     projects: [{ id: "p1", key: "SVA", name: "Game", rank: "a" }],
     members: [
-      { user_id: "u1", handle: "ann", name: "Ann", kind: "person", role: "owner" } as Member,
-      { user_id: "a1", handle: "ada", name: "Ada", kind: "agent", role: "member", program: "claude" } as Member,
+      { user_id: "u1", handle: "ann", name: "Ann", kind: "person", role: "owner" },
+      { user_id: "a1", handle: "ada", name: "Ada", kind: "agent", role: "member", program: "claude" },
     ],
     tasks: [task],
     chats: [
@@ -48,7 +47,7 @@ beforeEach(() => {
         project_id: "p1",
         agent_id: "a1",
         activity_seq: 2,
-      } as Chat,
+      },
       {
         id: "c2",
         thread_id: "th-c2",
@@ -57,7 +56,7 @@ beforeEach(() => {
         project_id: "p1",
         agent_id: "a1",
         activity_seq: 1,
-      } as Chat,
+      },
     ],
   });
 });

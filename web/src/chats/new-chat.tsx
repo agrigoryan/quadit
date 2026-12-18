@@ -198,9 +198,10 @@ export function NewChatPage() {
           {project && (
             <span className="inline-flex min-w-0 items-center gap-1">
               {t("chats.hero.in")} <ProjectInSentence projects={projects} project={project} onPick={pickProject} />
-              <span className="-ml-1.5">?</span>
             </span>
           )}
+          {/* Against the picker's chevron: back over the heading's gap and the picker's padding. */}
+          <span className="-ml-2.5">?</span>
         </h2>
         {unusable ? (
           <p className="text-center text-sm text-ink-2">{unusable}</p>
