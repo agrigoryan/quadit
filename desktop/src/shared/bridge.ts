@@ -106,15 +106,15 @@ export interface ComputerView {
     sign_in: "subscription" | "api_key" | "unknown";
     checked: boolean;
   }[];
-  /** The runs working or waiting here now, and nothing else: the task's key and the agent's handle ("" when not known). */
-  runs: { task: string; agent: string; state: "working" | "waiting" }[];
+  /** The runs working or waiting here now, and nothing else: the key of its task, or of its chat (C-7), and the agent's handle ("" when not known). */
+  runs: { key: string; agent: string; state: "working" | "waiting" }[];
   /**
    * The folders no run starts in until someone looks, by label, and why:
    * something of a run may still run there (stuck), what became of a run
    * cannot be told (cannot_tell), or an earlier run's program still ends
    * there (busy).
    */
-  closed: { folder: string; task: string; why: "stuck" | "cannot_tell" | "busy" }[];
+  closed: { folder: string; key: string; why: "stuck" | "cannot_tell" | "busy" }[];
 }
 
 /**

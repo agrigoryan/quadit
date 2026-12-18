@@ -56,8 +56,8 @@ export interface ComputerDetail {
     /** When it was looked at (RFC 3339); absent or empty when it never was. */
     probed_at?: string;
   }[];
-  runs: { run: string; task: string; agent: string; state: string; words: string; since: string; folder: string }[];
-  closed: { why: string; folder: string; run: string; task: string; words: string }[];
+  runs: { run: string; key: string; agent: string; state: string; words: string; since: string; folder: string }[];
+  closed: { why: string; folder: string; run: string; key: string; words: string }[];
 }
 
 /** A command run to its end: what it printed, and its exit code (null when it was ended by a signal or never ran). */

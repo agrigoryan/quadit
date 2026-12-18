@@ -288,7 +288,7 @@ describe("Runner", () => {
     expect(made.children).toHaveLength(1);
 
     // Status still shows it working: it stays so.
-    const run = { run: "u1", task: "SVA-1", agent: "", words: "", since: "", folder: "" };
+    const run = { run: "u1", key: "SVA-1", agent: "", words: "", since: "", folder: "" };
     made.runner.noteStatus({ setup: SETUP, serving: true, runs: [{ ...run, state: "working" }] });
     expect(made.runner.view().state).toBe("not_stopped");
     // Nothing of it serves or works any more: off.
@@ -402,7 +402,7 @@ describe("Runner", () => {
     expect(await made.runner.mayQuit(answering(false))).toBe(true);
     await serving(made);
     expect(await made.runner.mayQuit(answering(false))).toBe(true);
-    const run = { run: "r", task: "SVA-1", agent: "coder", since: "", folder: "", words: "" };
+    const run = { run: "r", key: "SVA-1", agent: "coder", since: "", folder: "", words: "" };
     made.setStatus(
       detail({
         runs: [

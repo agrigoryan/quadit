@@ -41,7 +41,7 @@ function view(extra: Partial<ComputerView> = {}): ComputerView {
       { program: "claude", found: true, version: "2.1", signed_in: true, sign_in: "subscription", checked: true },
       { program: "codex", found: true, version: "0.9", signed_in: false, sign_in: "unknown", checked: true },
     ],
-    runs: [{ task: "SVA-12", agent: "coder", state: "working" }],
+    runs: [{ key: "SVA-12", agent: "coder", state: "working" }],
     closed: [],
     ...extra,
   };

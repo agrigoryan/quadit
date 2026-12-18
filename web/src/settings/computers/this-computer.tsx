@@ -575,15 +575,15 @@ function Runs({ view }: { view: ComputerView }) {
       ) : (
         <ul className="text-sm text-ink-2">
           {view.runs.map((run) => (
-            <li key={run.task}>
-              {[run.task, run.agent && `@${run.agent}`, t(`thisComputer.runState.${run.state}`)]
+            <li key={run.key}>
+              {[run.key, run.agent && `@${run.agent}`, t(`thisComputer.runState.${run.state}`)]
                 .filter(Boolean)
                 .join(" · ")}
             </li>
           ))}
           {view.closed.map((closed) => (
-            <li key={`${closed.folder} ${closed.task}`} className="text-wait">
-              {t(`thisComputer.closed.${closed.why}`, { folder: closed.folder || closed.task })}
+            <li key={`${closed.folder} ${closed.key}`} className="text-wait">
+              {t(`thisComputer.closed.${closed.why}`, { folder: closed.folder || closed.key })}
             </li>
           ))}
         </ul>

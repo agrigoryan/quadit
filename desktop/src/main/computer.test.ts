@@ -211,7 +211,7 @@ describe("Computer, the per-server rule", () => {
         runs: [
           {
             run: "u1",
-            task: "SVA-1",
+            key: "SVA-1",
             agent: "ann",
             state: "working",
             words: "working since 10:02",
@@ -220,17 +220,17 @@ describe("Computer, the per-server rule", () => {
           },
           {
             run: "u2",
-            task: "SVA-2",
+            key: "SVA-2",
             agent: "ann",
             state: "closed",
             words: "closed in /Users/ann/game",
             since: "",
             folder: "",
           },
-          { run: "u3", task: "SVA-3", agent: "", state: "ending", words: "ending", since: "", folder: "" },
+          { run: "u3", key: "SVA-3", agent: "", state: "ending", words: "ending", since: "", folder: "" },
         ],
         closed: [
-          { why: "cannot_tell", folder: "~/game", run: "u2", task: "SVA-2", words: "/Users/ann/game: pid 12 unknown" },
+          { why: "cannot_tell", folder: "~/game", run: "u2", key: "SVA-2", words: "/Users/ann/game: pid 12 unknown" },
         ],
         programs: [
           { program: "claude", found: true, version: "2.1", signed_in: true, sign_in: "subscription", probed_at: "x" },
@@ -238,8 +238,8 @@ describe("Computer, the per-server rule", () => {
         ],
       }),
     );
-    expect(view.runs).toEqual([{ task: "SVA-1", agent: "ann", state: "working" }]);
-    expect(view.closed).toEqual([{ folder: "~/game", task: "SVA-2", why: "cannot_tell" }]);
+    expect(view.runs).toEqual([{ key: "SVA-1", agent: "ann", state: "working" }]);
+    expect(view.closed).toEqual([{ folder: "~/game", key: "SVA-2", why: "cannot_tell" }]);
     expect(view.programs.map((p) => p.program)).toEqual(["claude"]);
     const said = JSON.stringify(view);
     for (const secret of ["/Users/ann", "pid", "since", "words", "/usr/bin"]) expect(said).not.toContain(secret);
@@ -890,7 +890,7 @@ describe("Computer, what it does for its own page", () => {
     made.answers.forget = { ok: false, code: 1, words: "SVA-1 is open here in /Users/ann/game" };
     made.setStatus(
       detail(setupFor(A.origin, "acme", "Acme"), {
-        runs: [{ run: "u1", task: "SVA-1", agent: "", state: "working", words: "", since: "", folder: "" }],
+        runs: [{ run: "u1", key: "SVA-1", agent: "", state: "working", words: "", since: "", folder: "" }],
       }),
     );
     expect(await made.computer.handle(A, "page", forget)).toEqual({ ok: false, failure: "open_runs" });

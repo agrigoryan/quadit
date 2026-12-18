@@ -527,11 +527,11 @@ export function viewOf(detail: ComputerDetail): ComputerView {
           ]
         : [],
     ),
-    runs: detail.runs.flatMap(({ task, agent, state }) =>
-      state === "working" || state === "waiting" ? [{ task, agent, state }] : [],
+    runs: detail.runs.flatMap(({ key, agent, state }) =>
+      state === "working" || state === "waiting" ? [{ key, agent, state }] : [],
     ),
-    closed: detail.closed.flatMap(({ folder, task, why }) =>
-      why === "stuck" || why === "cannot_tell" || why === "busy" ? [{ folder, task, why }] : [],
+    closed: detail.closed.flatMap(({ folder, key, why }) =>
+      why === "stuck" || why === "cannot_tell" || why === "busy" ? [{ folder, key, why }] : [],
     ),
   };
 }
