@@ -52,8 +52,11 @@ DROP TABLE epics;
 -- owner is in, and its workspace is the owner's, both held by each
 -- owner's key on (thread_id, thread_kind, workspace_id); its project is
 -- the owner's (NULL for a page with none), held by each owner's deferred
--- key on (thread_id, project_id), and where that key cannot hold (a NULL
--- on one side) by the consistency check (store.Unowned).
+-- key on (thread_id, project_id). A NULL project on either side is checked
+-- by neither database (a key with a NULL in it holds by itself): the
+-- engine is the only writer of threads and owners and gives both the same
+-- project, and the health check (store.Unowned, the admin's
+-- threads_without_owner) counts a thread whose project is not its owner's.
 CREATE TABLE threads (
     id           {{ID}} PRIMARY KEY,
     workspace_id {{ID}} NOT NULL REFERENCES workspaces (id),
