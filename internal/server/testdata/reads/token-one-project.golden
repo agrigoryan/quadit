@@ -5766,7 +5766,7 @@ How many phases?
 === GET /api/v1/w/games/chats/C-1?format=text
 200
 C-1  Plan the second boss; split it up.
-chat with @artist, @bea's   project: SVA   seq: 337
+chat with @artist, started by @bea   project: SVA   seq: 337
 handed off SVA-7 Second boss: the arena (created, done)
 --- decision 1 (picked, asked @bea by @artist) id=<decision chat>
 One boss or two?

@@ -42,9 +42,9 @@ func TestTheListCommandsShowNoChat(t *testing.T) {
 			t.Errorf("quadit %s names the chat %s: %s", strings.Join(args, " "), key, named.FindString(said))
 		}
 	}
-	// Its own page says it is a chat, with no status.
+	// Its own page says it is a chat, with no status, and who started it.
 	_, said := quaditIn(t, config, w.folder, "", "show", key)
-	if !strings.Contains(said, "chat with @claude") || strings.Contains(said, "status:") {
+	if !strings.Contains(said, "chat with @claude, started by @") || strings.Contains(said, "status:") {
 		t.Fatalf("quadit show %s: %s", key, said)
 	}
 }
