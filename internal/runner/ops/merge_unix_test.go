@@ -440,3 +440,21 @@ func TestWorktreeAddOfABranchAlreadyThereMakesNothing(t *testing.T) {
 		t.Fatal("something was made")
 	}
 }
+
+// R37: an origin whose address carries a credential is not pushed to:
+// the address would be written into the push's durable intent.
+func TestAnOriginWithACredentialInItsAddressIsNotPushedTo(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t)
+	r.withOrigin()
+	r.git(r.main, "remote", "set-url", "origin", "https://ghp_aTokenOfThePersons@example.invalid/x.git")
+	r.commitIn(r.tree, "task.txt", "task\n")
+	e := &seamtest.Engine{}
+	out := r.runMerge(r.merge(e, true))
+	if out.Outcome != seam.MergedNotPushed || !strings.Contains(out.Words, "carries a credential") || strings.Contains(out.Words, "ghp_") {
+		t.Fatalf("%+v", out)
+	}
+	if slices.Contains(e.Steps("op1"), seam.StepPushingBefore) {
+		t.Fatal("a push intent was written with the credential in it")
+	}
+}

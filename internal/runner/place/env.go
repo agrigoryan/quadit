@@ -67,9 +67,42 @@ func envNever(name string) bool {
 		strings.HasPrefix(name, "ELECTRON_") || GitRepoVar(name)
 }
 
+// providerFamilies are a provider's key and sign-in (§10): a program's
+// alone. They never reach git, a setup script or a hook, whatever the
+// pass list names.
+var providerFamilies = []string{"ANTHROPIC_", "CLAUDE_", "CODEX_", "OPENAI_"}
+
+// cloudFamilies and cloudNames are a cloud's sign-in, Bedrock's and
+// Vertex's (§10, Q7): a program gets them only when the pass list names
+// them, and git, a setup script or a hook never.
+var (
+	cloudFamilies = []string{"AWS_", "AZURE_", "GOOGLE_", "VERTEX_REGION_"}
+	cloudNames    = []string{"CLOUD_ML_REGION"}
+)
+
+// ProviderVar is whether the name (EnvName) is of a provider's families.
+func ProviderVar(name string) bool {
+	return slices.ContainsFunc(providerFamilies, func(f string) bool { return strings.HasPrefix(name, f) })
+}
+
+// CloudVar is whether the name (EnvName) is a cloud's sign-in.
+func CloudVar(name string) bool {
+	return slices.Contains(cloudNames, name) || slices.ContainsFunc(cloudFamilies, func(f string) bool { return strings.HasPrefix(name, f) })
+}
+
+// credential is a provider's or a cloud's: never git's, a script's or a
+// hook's.
+func credential(name string) bool { return ProviderVar(name) || CloudVar(name) }
+
+// PassNamed is whether pass names the variable name (EnvName): a name, or
+// NAME* for those starting so.
+func PassNamed(name string, pass []string) bool {
+	return slices.ContainsFunc(pass, func(p string) bool { return passes(system.EnvName(p), name) })
+}
+
 // gitKept is whether git gets the variable name (EnvName).
 func gitKept(name string) bool {
-	return !envNever(name) && (slices.Contains(gitNames, name) || slices.ContainsFunc(gitFamilies, func(f string) bool { return strings.HasPrefix(name, f) }))
+	return !envNever(name) && !credential(name) && (slices.Contains(gitNames, name) || slices.ContainsFunc(gitFamilies, func(f string) bool { return strings.HasPrefix(name, f) }))
 }
 
 // ScriptKept is whether setup scripts and the person's hooks get the
@@ -77,12 +110,12 @@ func gitKept(name string) bool {
 // named in pass (a name, or NAME* for those starting so).
 func ScriptKept(name string, pass []string) bool {
 	switch {
-	case envNever(name):
+	case envNever(name), credential(name): // before any rule or the pass list (§10)
 		return false
 	case gitKept(name), slices.Contains(scriptNames, name), strings.HasSuffix(name, scriptHomes):
 		return true
 	}
-	return slices.ContainsFunc(pass, func(p string) bool { return passes(system.EnvName(p), name) })
+	return PassNamed(name, pass)
 }
 
 // passes is whether the name is the one named, or, named with a * at its

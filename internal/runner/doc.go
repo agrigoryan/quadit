@@ -21,6 +21,8 @@
 // Files:
 //
 //	runner.go       Deps, New, Run: the holder's loop, the reservations and the grants
+//	fence.go        the fence guard every engine call goes through
+//	logmask.go      the server's log, masked
 //	claim.go        one claim: its life from its grant to its Reaped
 //	prepare.go      its place: the sources, the folder of a chat of no project, the locks
 //	tree.go         a task's worktree: observed, made, set up
@@ -35,6 +37,6 @@
 //	requests.go     the requests of this binding: taken, acted on, answered
 //	dispatch.go     the dispatcher: operations from their locks to Finish, held calls, clean-ups
 //	logs.go         the logs kept
-//	runlog.go       a run's log of what its program printed
+//	runlog.go       a run's log of what its program printed, masked
 //	fakeagent/      a stand-in for the programs, for tests
 package runner

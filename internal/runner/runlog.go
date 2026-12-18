@@ -22,6 +22,7 @@ type runLog struct {
 	queue   chan logItem
 	closed  bool
 	dropped int
+	mask    func(string) string // every line is masked before it is queued (nil: none)
 }
 
 // logItem is a line to write, or a mark whose channel closes once all
@@ -45,7 +46,7 @@ const (
 // openRunLog opens the log of a run in dir, to add to it: a run's log is
 // one for all its attempts. A log that cannot be opened is one that keeps
 // nothing; the run works the same.
-func openRunLog(dir, run string) *runLog {
+func openRunLog(dir, run string, mask func(string) string) *runLog {
 	_ = os.MkdirAll(dir, 0o700) // no folder: the run has no log, and works the same
 	f, err := os.OpenFile(filepath.Join(dir, run+".log"), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
@@ -55,7 +56,7 @@ func openRunLog(dir, run string) *runLog {
 	if st, err := f.Stat(); err == nil {
 		written = st.Size()
 	}
-	l := &runLog{queue: make(chan logItem, logQueued)}
+	l := &runLog{queue: make(chan logItem, logQueued), mask: mask}
 	go writeLog(f, written, l.queue)
 	return l
 }
@@ -86,6 +87,9 @@ func (l *runLog) Line(mark, text string) {
 	defer l.mu.Unlock()
 	if l.queue == nil || l.closed {
 		return
+	}
+	if l.mask != nil {
+		text = l.mask(text)
 	}
 	if l.dropped > 0 {
 		select {

@@ -17,18 +17,11 @@ import (
 
 // programNames are the variables a program gets of the runner's
 // environment beyond a setup script's (place.ScriptKept), by name (as
-// EnvName compares them): the terminal it may color, the providers Claude
-// Code signs in through as well as its own ANTHROPIC_ ones (Vertex), and
-// Codex's logging (`codex exec` says errors only unless told).
-var programNames = []string{"TERM", "NO_COLOR",
-	"GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION", "CLOUD_ML_REGION",
-	"RUST_LOG"}
-
-// programFamilies are the variables a program gets by the start of their
-// name: its sign-in, provider and network settings, which come through the
-// environment (ANTHROPIC_BASE_URL, a provider's key, CODEX_HOME). Never a
-// setup script's or a hook's.
-var programFamilies = []string{"ANTHROPIC_", "CLAUDE_", "AWS_", "AZURE_", "VERTEX_REGION_", "CODEX_", "OPENAI_"}
+// EnvName compares them): the terminal it may color, and Codex's logging
+// (`codex exec` says errors only unless told). Its provider's come by
+// place.ProviderVar; a cloud's (Bedrock, Vertex) only when the pass list
+// names them (place.CloudVar).
+var programNames = []string{"TERM", "NO_COLOR", "RUST_LOG"}
 
 // claudeKept are the CLAUDE_CODE_ variables a run keeps: the person's
 // choice of provider and its sign-in, and their own token of a plan. The
@@ -39,18 +32,24 @@ var claudeKept = []string{"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "
 	"CLAUDE_CODE_SKIP_BEDROCK_AUTH", "CLAUDE_CODE_SKIP_VERTEX_AUTH", "CLAUDE_CODE_SKIP_FOUNDRY_AUTH", "CLAUDE_CODE_OAUTH_TOKEN"}
 
 // envKept is whether a program gets the variable name (EnvName) of the
-// runner's environment: one of claudeKept, what a setup script gets
-// (place.ScriptKept, pass included), or one of programNames or
-// programFamilies but another Claude Code session's.
+// runner's environment: never its homes (set by ProgramHome, §10); one of
+// claudeKept; a provider's but another Claude Code session's; a cloud's
+// only when pass names it; else what a setup script gets (place.ScriptKept,
+// pass included) or one of programNames.
 func envKept(name string, pass []string) bool {
 	switch {
+	case slices.Contains(homeSet, name):
+		return false
 	case slices.Contains(claudeKept, name):
 		return true
 	case name == "CLAUDECODE", strings.HasPrefix(name, "CLAUDE_CODE_"):
 		return false
+	case place.ProviderVar(name):
+		return true
+	case place.CloudVar(name):
+		return place.PassNamed(name, pass)
 	}
-	return place.ScriptKept(name, pass) || slices.Contains(programNames, name) ||
-		slices.ContainsFunc(programFamilies, func(f string) bool { return strings.HasPrefix(name, f) })
+	return place.ScriptKept(name, pass) || slices.Contains(programNames, name)
 }
 
 // ProgramEnv is the environment of a program the runner starts: of the
@@ -113,8 +112,8 @@ func ProgramHome(env []string, home string) []string {
 	return append(out, "CLAUDE_CONFIG_DIR="+ClaudeHome(home), "CODEX_HOME="+CodexHome(home))
 }
 
-// FamilyValues are the values env gives a program by its families
-// (programFamilies, and the Google sign-in's names), the homes set by
+// FamilyValues are the values env gives a program of a provider's or a
+// cloud's (place.ProviderVar, place.CloudVar), the homes set by
 // ProgramHome left out: what the one masker is given of a program's
 // environment (§2.2), whatever a name seems to say.
 func FamilyValues(env []string) []string {
@@ -125,8 +124,7 @@ func FamilyValues(env []string) []string {
 		if value == "" || slices.Contains(homeSet, upper) {
 			continue
 		}
-		if slices.ContainsFunc(programFamilies, func(f string) bool { return strings.HasPrefix(upper, f) }) ||
-			strings.HasPrefix(upper, "GOOGLE_") || upper == "CLOUD_ML_REGION" {
+		if place.ProviderVar(upper) || place.CloudVar(upper) {
 			out = append(out, value)
 		}
 	}

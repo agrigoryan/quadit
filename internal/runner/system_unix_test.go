@@ -160,7 +160,7 @@ func TestALogThatCannotBeWrittenHoldsNothingUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reader.Close()
-	l := openRunLog(dir, "r1")
+	l := openRunLog(dir, "r1", nil)
 	began := time.Now()
 	for range 2 * logQueued {
 		l.Line("out", strings.Repeat("x", 4096))

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -543,7 +544,31 @@ func (m *merging) where() (string, string) {
 	if remote != "" && remote != "origin" || merge != "" && merge != "refs/heads/"+m.Base {
 		return "", fmt.Sprintf("%s follows %s of %s, not origin's", m.Base, cmp.Or(merge, "a branch"), cmp.Or(remote, "a remote"))
 	}
+	if credentialURL(pushURLs[0]) {
+		// The URL goes into the push's durable intent: a token in it would
+		// be written down. A credential helper keeps it instead.
+		return "", "origin's address carries a credential (user:token@): Quadit records the address it pushes to, so it does not push there"
+	}
 	return pushURLs[0], ""
+}
+
+// credentialURL is whether a remote's URL carries a credential: a
+// password in its userinfo, or any userinfo on http(s), where a token
+// alone in it is the common form (https://<token>@host/…). An ssh user
+// (git@host:…, ssh://git@host/…) is none.
+func credentialURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.User == nil {
+		return false // scp-like (git@host:path) or a path: no password can be in it
+	}
+	if _, has := u.User.Password(); has {
+		return true
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "http", "https", "ftp", "ftps":
+		return true
+	}
+	return false
 }
 
 // ranged is why the push may not publish expected..result, "" when it

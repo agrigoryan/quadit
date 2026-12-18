@@ -160,7 +160,7 @@ func (c *claim) groupsNow() []system.GroupRecord {
 // stops the claim at once: its groups get the force ladder.
 func (c *claim) fault(where string, p any) {
 	c.faulted.Store(true)
-	c.r.log.Error("a panic, recovered: the claim ends failed internal", "claim", c.ref.ClaimID, "in", where, "panic", fmt.Sprint(p))
+	c.r.log.Error("a panic, recovered: the claim ends failed internal", "claim", c.ref.ClaimID, "in", where, "panic", c.masked(fmt.Sprint(p)))
 	if c.log != nil {
 		c.log.Line("panic", c.masked(fmt.Sprintf("%s: %v", where, p)))
 	}
@@ -223,7 +223,7 @@ func (c *claim) live(ctx context.Context) ending {
 	if err := r.d.Masker.Register(g.Token, masker.RunToken); err != nil {
 		return failed(wire.ReasonStartFailed, "The run's token could not be masked, so Quadit did not start it.", err.Error())
 	}
-	c.log = openRunLog(r.path(dirLogs), c.ref.Run)
+	c.log = openRunLog(r.path(dirLogs), c.ref.Run, r.d.Masker.Text)
 	c.log.Line("claim", fmt.Sprintf("%s, for %s; the program's starts for it below count from 1", c.ref.ClaimID, c.key))
 	c.writer = newItemsWriter(c)
 	c.goSafe("the transcript's writer", func() { c.writer.loop() })
@@ -247,6 +247,11 @@ func (c *claim) live(ctx context.Context) ending {
 		return failed(wire.ReasonStartFailed, fmt.Sprintf("%s is not on %s.", name, r.d.Machine), name+" is not on this computer")
 	}
 	c.prog, c.path = prog, found.Path
+	// Every provider's and cloud's value its program will get is masked
+	// before anything of the claim runs: its setup's output included.
+	for _, v := range agent.FamilyValues(c.programEnv()) {
+		_ = r.d.Masker.Register(v, masker.Secret) // a value too short to mask is none to find
+	}
 	c.transcript.setStage(wire.StagePreparing)
 	if end, ok := c.endedYet(); !ok {
 		return end
@@ -589,7 +594,7 @@ func (c *claim) lastWords(out agent.Outcome) string {
 func (c *claim) finish(end ending) {
 	r := c.r
 	if c.log == nil {
-		c.log = openRunLog(r.path(dirLogs), c.ref.Run)
+		c.log = openRunLog(r.path(dirLogs), c.ref.Run, r.d.Masker.Text)
 	}
 	defer c.log.Close()
 	c.log.Line("end", end.line)

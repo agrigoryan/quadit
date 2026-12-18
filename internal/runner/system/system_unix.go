@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strconv"
 	"sync"
 	"syscall"
@@ -319,8 +320,23 @@ type Awake struct {
 	Groups     *Groups
 	Caffeinate string
 	Dir        string
-	Env        []string
 	Owner      string
+}
+
+// awakeEnv is the helper's whole environment: caffeinate needs nothing
+// of the server's (its path is absolute), so it is given none.
+var awakeEnv = []string{"PATH=/usr/bin:/bin"}
+
+// awakeCommand is the helper's command: in a.Dir, with awakeEnv alone
+// (never nil: os/exec would give it the server's).
+func awakeCommand(ctx context.Context, a Awake, pid int) (*exec.Cmd, error) {
+	cmd, err := ProgramCommand(context.WithoutCancel(ctx), a.Caffeinate, []string{"-i", "-w", strconv.Itoa(pid)})
+	if err != nil {
+		return nil, err
+	}
+	cmd.Dir, cmd.Env = a.Dir, slices.Clone(awakeEnv)
+	cmd.WaitDelay = time.Second
+	return cmd, nil
 }
 
 // KeepAwake keeps the computer from idle sleep while pid runs, on macOS
@@ -336,12 +352,10 @@ func KeepAwake(ctx context.Context, a Awake, pid int) (done func()) {
 	if runtime.GOOS != "darwin" || a.Caffeinate == "" || a.Groups == nil {
 		return nothing
 	}
-	cmd, err := ProgramCommand(context.WithoutCancel(ctx), a.Caffeinate, []string{"-i", "-w", strconv.Itoa(pid)})
+	cmd, err := awakeCommand(ctx, a, pid)
 	if err != nil {
 		return nothing
 	}
-	cmd.Dir, cmd.Env = a.Dir, a.Env
-	cmd.WaitDelay = time.Second
 	child, err := a.Groups.Start(cmd, GroupSpec{Kind: GroupAwake, Owner: a.Owner, Folders: []GroupFolder{{Path: a.Dir}}})
 	if err != nil {
 		return nothing

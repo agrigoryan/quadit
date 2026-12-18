@@ -27,8 +27,15 @@ const historyBudget = maxPrompt / 2
 
 // prompt is the attempt's prompt: the grant's facts, and of a chat on a
 // fresh session its history, read in pages within the budget (§3: the
-// cursor goes on only once a page is in the prompt).
+// cursor goes on only once a page is in the prompt); masked whole, as
+// anything the program is told of others' words (a secret pasted in an
+// item, a value the masker knows).
 func (c *claim) prompt(resume string, lostHere bool) (string, error) {
+	p, err := c.unmaskedPrompt(resume, lostHere)
+	return c.masked(p), err
+}
+
+func (c *claim) unmaskedPrompt(resume string, lostHere bool) (string, error) {
 	g := c.g
 	f := promptFacts{Agent: g.Agent.Handle, AskedBy: g.AskedBy, Key: c.key, Run: c.ref.Run, Machine: c.r.d.Machine,
 		Folder: c.place.label, Program: c.prog.Title(), Items: g.Items, Instructions: g.Agent.Instructions, Resuming: resume != "",

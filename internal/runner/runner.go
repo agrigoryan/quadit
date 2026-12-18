@@ -168,6 +168,7 @@ func New(d Deps) (*Runner, error) {
 		programs: map[string]wire.ProgramFound{}, waits: map[string]*opWait{},
 		owned: map[string]bool{}, cleanups: map[string]*cleanupBackoff{}, chores: map[string]bool{}, retainedSet: map[string]*retained{}}
 	r.eng = guarded{e: d.Engine, r: r}
+	r.log = slog.New(maskedHandler{h: r.log.Handler(), mask: d.Masker.Text}) // the server's log is masked as a run's is
 	r.alive, r.kill = context.WithCancel(context.Background())
 	if r.d.Clock == nil {
 		r.d.Clock = SystemClock()
@@ -581,7 +582,7 @@ func (r *Runner) goSafe(what string, f func()) {
 	go func() {
 		defer func() {
 			if p := recover(); p != nil {
-				r.log.Error("a panic, recovered", "in", what, "panic", fmt.Sprint(p))
+				r.log.Error("a panic, recovered", "in", what, "panic", r.d.Masker.Text(fmt.Sprint(p)))
 			}
 		}()
 		f()

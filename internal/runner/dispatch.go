@@ -259,6 +259,7 @@ func (r *Runner) runOp(work context.Context, q seam.QueuedOp) {
 		r.failStop()
 		return
 	}
+	out.Words = r.d.Masker.Text(out.Words) // a git's or a hook's words may carry a secret
 	// Its groups proven gone before anything of it is let go; one that is
 	// not is quarantined first, and the locks stay held here until a
 	// later round proves it gone (retain.go).
@@ -303,7 +304,7 @@ func (o *opRun) act(ctx context.Context) (seam.Outcome, error) {
 		}
 		m := &ops.Merge{
 			Engine: r.eng, Fence: r.d.Fence, Op: q.ID,
-			Git: git, Env: r.env, HooksEnv: place.ScriptEnv(r.env, r.d.PassEnv, r.d.Quadit), Mask: r.d.Masker.Text,
+			Git: git, Env: r.env, HooksEnv: place.ScriptEnv(r.env, nil, r.d.Quadit), Mask: r.d.Masker.Text,
 			Dir: q.Source.Path, FolderID: q.Source.FolderID, CommonID: q.Source.CommonID, Base: q.Source.Base,
 			Key: q.Merge.Key, Branch: q.Branch, Head: q.Merge.Head, BaseCommit: q.BaseOID, Tree: tree,
 			Push: q.Source.Push == wire.PushAfterMerge, Ask: q.Merge.Ask, Earlier: q.Merge.Earlier,

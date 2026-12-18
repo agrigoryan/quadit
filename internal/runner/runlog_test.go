@@ -10,11 +10,11 @@ import (
 func TestARunsLogIsOneForAllItsAttemptsAndStopsWhenFull(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "runs")
-	first := openRunLog(dir, "r1")
+	first := openRunLog(dir, "r1", nil)
 	first.Line("attempt", "1")
 	first.Line("out", "hello")
 	first.Close()
-	second := openRunLog(dir, "r1")
+	second := openRunLog(dir, "r1", nil)
 	second.Line("err", "oops")
 	second.Line("out", strings.Repeat("x", maxRunLog))
 	second.Line("out", "after the end")
@@ -33,7 +33,7 @@ func TestARunWhoseLogCannotBeOpenedLogsNothing(t *testing.T) {
 	t.Parallel()
 	blocked := filepath.Join(t.TempDir(), "file")
 	_ = os.WriteFile(blocked, nil, 0o600)
-	l := openRunLog(blocked, "r1") // a file where the folder should be
+	l := openRunLog(blocked, "r1", nil) // a file where the folder should be
 	l.Line("out", "lost")
 	l.Close()
 }

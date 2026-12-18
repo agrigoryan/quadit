@@ -418,7 +418,6 @@ type Awake struct {
 	Groups     *Groups
 	Caffeinate string
 	Dir        string
-	Env        []string
 	Owner      string
 }
 

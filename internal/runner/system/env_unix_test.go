@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -48,5 +49,18 @@ func TestTheEnvironmentIsASnapshot(t *testing.T) {
 	}
 	if _, ok := env.Get("C"); ok {
 		t.Fatal("C found")
+	}
+}
+
+// R38: the awake helper is given awakeEnv alone, never nil (os/exec would
+// give it the server's whole environment), nothing of the server's.
+func TestTheAwakeHelperGetsNoneOfTheServersEnvironment(t *testing.T) {
+	t.Parallel()
+	cmd, err := awakeCommand(t.Context(), Awake{Caffeinate: "/usr/bin/caffeinate", Dir: t.TempDir()}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cmd.Env == nil || !slices.Equal(cmd.Env, []string{"PATH=/usr/bin:/bin"}) {
+		t.Fatalf("the helper's environment %q", cmd.Env)
 	}
 }

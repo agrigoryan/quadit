@@ -20,7 +20,6 @@ import (
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/runner/agent"
-	"github.com/agrigoryan/quadit/internal/runner/masker"
 	"github.com/agrigoryan/quadit/internal/runner/system"
 	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
@@ -66,10 +65,7 @@ func (c *claim) attempt(ctx context.Context, spec agent.RunSpec, prompt string, 
 	}
 	defer pipes.close()
 	cmd.Dir = c.place.folder
-	cmd.Env = c.programEnv()
-	for _, v := range agent.FamilyValues(cmd.Env) {
-		_ = r.d.Masker.Register(v, masker.Secret) // a value too short to mask is none to find
-	}
+	cmd.Env = c.programEnv() // its family values were masked as the claim began (live)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = pipes.inRead, pipes.outWrite, pipes.errWrite
 
 	// The last looks before the start: nothing slow lies between them and
@@ -143,7 +139,7 @@ func (c *claim) attempt(ctx context.Context, spec agent.RunSpec, prompt string, 
 	if r.t.asleep {
 		caffeinate = ""
 	}
-	awake := system.KeepAwake(ctx, system.Awake{Groups: r.groups, Caffeinate: caffeinate, Dir: r.path(dirProbe), Env: r.env, Owner: c.owner()}, group.ID())
+	awake := system.KeepAwake(ctx, system.Awake{Groups: r.groups, Caffeinate: caffeinate, Dir: r.path(dirProbe), Owner: c.owner()}, group.ID())
 
 	reader := c.prog.Reader(spec)
 	var lastOutput atomic.Int64
