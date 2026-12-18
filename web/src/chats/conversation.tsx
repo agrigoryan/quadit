@@ -37,7 +37,7 @@ import { useTaskDecisions } from "@/decisions/data";
 import { DecisionBlock } from "@/decisions/decision-block";
 import { joinPhrases, t } from "@/lib/i18n";
 import type { Chat } from "@/types/chats";
-import type { Attached } from "@/types/core";
+import type { Attached, FeedEvent } from "@/types/core";
 import { isOpenRun } from "@/types/runs";
 import { Loading } from "@/ui/spinner";
 
@@ -64,6 +64,14 @@ interface Props {
   loading: boolean;
   /** Nor are they being asked for, until the server can be reached. */
   waiting: boolean;
+}
+
+/**
+ * The chat's history as its conversation tells it: without the chat's own
+ * making ("created this chat"), which its first message says already.
+ */
+function told(events: FeedEvent[], chatId: string): FeedEvent[] {
+  return events.filter((ev) => !(ev.type === "chat.created" && ev.entity_id === chatId));
 }
 
 /** Where the reader left each chat's conversation, scrolled up from its end, while the app is open. */
@@ -118,8 +126,8 @@ export function Conversation({ chat, loading, waiting }: Props) {
   );
   const owner = useMemo(() => ({ id: chat.id, thread_id: chat.thread_id }), [chat.id, chat.thread_id]);
   const timeline = useMemo(
-    () => buildTimeline(owner, { events, earlier, comments, stored, runs, decisions }),
-    [owner, events, earlier, comments, stored, runs, decisions],
+    () => buildTimeline(owner, { events: told(events, chat.id), earlier, comments, stored, runs, decisions }),
+    [owner, events, chat.id, earlier, comments, stored, runs, decisions],
   );
   const items = useMemo(
     () => chatTurns(timeline, { me, agentId: chat.agent_id, handoffs }),
