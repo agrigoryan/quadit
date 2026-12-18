@@ -3,7 +3,11 @@
 
 package sqlstore
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/agrigoryan/quadit/internal/id"
+)
 
 // clause collects the conditions of a WHERE, joined with AND, and the
 // values of their placeholders, in the order they appear.
@@ -78,7 +82,7 @@ func onlyIDs(vals []string) []string {
 }
 
 // noID is a well-formed id that no row has.
-const noID = "00000000-0000-0000-0000-000000000000"
+const noID = id.Nil
 
 // idOrNone returns v if it is an id, else an id no row has, so a bad
 // reference selects nothing instead of failing on Postgres.

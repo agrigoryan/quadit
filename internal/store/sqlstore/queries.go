@@ -344,9 +344,13 @@ func (c conn) eventWhere(filter store.EventFilter) *clause {
 		list, args := placeholdersFor(leave)
 		where.add(`(e.project_id IS NULL OR e.project_id NOT IN (`+list+`))`, args...)
 	}
-	// Of chats, one alone, or none.
+	// Of chats, one alone, or none: with no chat named, no chat's event.
 	if filter.OneChat {
-		where.add(`(e.scope_type IS NULL OR e.scope_type <> 'chat' OR e.scope_id = ?)`, idOrNone(filter.Chat))
+		if looksUUID(filter.Chat) {
+			where.add(`(e.scope_type IS NULL OR e.scope_type <> 'chat' OR e.scope_id = ?)`, filter.Chat)
+		} else {
+			where.add(`(e.scope_type IS NULL OR e.scope_type <> 'chat')`)
+		}
 	}
 	// Of some types, or by (or not by) an actor.
 	if len(filter.Types) > 0 {

@@ -43,6 +43,7 @@ func TestValid(t *testing.T) {
 		"01a1d89176cf711f9779641448a15fc5":     false,
 		"":                                     false,
 		"01a1d891-76cf-711f-9779-641448a15fcz": false,
+		Nil:                                    false, // the store's id of nothing
 	} {
 		if got := Valid(s); got != want {
 			t.Errorf("Valid(%q) = %v, want %v", s, got, want)

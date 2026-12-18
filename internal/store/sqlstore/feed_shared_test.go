@@ -84,3 +84,30 @@ func TestAPageMadeAgainWithAnOldIdOpensNoEventOfTheOldOne(t *testing.T) {
 		}
 	})
 }
+
+// TestAReaderOfNoChatReadsNoChatsEvents: the feed of one chat with no chat
+// named (a run on a task) holds no chat's event, not even one whose chat
+// has the id the store uses for nothing.
+func TestAReaderOfNoChatReadsNoChatsEvents(t *testing.T) {
+	eachDB(t, func(t *testing.T, s *Store) {
+		ctx := context.Background()
+		must := func(err error) {
+			t.Helper()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		owner, ws, task := id.New(), id.New(), id.New()
+		must(s.Insert(ctx, core.User{ID: owner, Kind: "person", Name: "Owner", Email: owner + "@example.com", CreatedAt: 1, UpdatedAt: 1}))
+		must(s.Insert(ctx, core.Workspace{ID: ws, Slug: "w" + ws[len(ws)-8:], Name: "W", CreatedAt: 1, UpdatedAt: 1}))
+		for seq, scope := range map[int64][2]string{1: {"chat", id.Nil}, 2: {"chat", id.New()}, 3: {"task", task}} {
+			must(s.Insert(ctx, core.Event{WorkspaceID: ws, Seq: seq, At: 1, ActorID: owner, ChangeID: id.New(), Type: "message.created",
+				EntityType: "message", EntityID: id.New(), ScopeType: scope[0], ScopeID: scope[1]}))
+		}
+		evs, err := s.In(ws).Events(ctx, store.EventFilter{OneChat: true})
+		must(err)
+		if len(evs) != 1 || evs[0].Seq != 3 {
+			t.Fatalf("a reader of no chat reads %d events, want the task's alone", len(evs))
+		}
+	})
+}

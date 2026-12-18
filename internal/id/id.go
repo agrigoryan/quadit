@@ -71,9 +71,17 @@ func NewAt(t time.Time) string {
 	return string(out[:])
 }
 
-// Valid reports whether s is a canonical lower-case UUID of any version.
-// Clients make their own ids, so every id that arrives from outside is checked.
+// Nil is the all-zero UUID. It is never an id: the store uses it where no
+// row is meant (a condition that matches nothing), so none may have it.
+const Nil = "00000000-0000-0000-0000-000000000000"
+
+// Valid reports whether s is a canonical lower-case UUID of any version,
+// other than Nil. Clients make their own ids, so every id that arrives from
+// outside is checked.
 func Valid(s string) bool {
+	if s == Nil {
+		return false
+	}
 	if len(s) != 36 {
 		return false
 	}

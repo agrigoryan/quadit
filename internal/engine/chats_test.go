@@ -1031,3 +1031,18 @@ func TestAChatOfATasksIDLeavesTheTaskAlone(t *testing.T) {
 		}
 	})
 }
+
+// TestNoChatHasTheIDOfNothing: the all-zero id is the store's id of no row,
+// so a client may not give it to a chat (or anything else).
+func TestNoChatHasTheIDOfNothing(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		w.agent("alpha")
+		_, err := w.try(w.owner.ID, "chat.create", M{"id": id.Nil, "project": "SVA", "agent": "@alpha", "message": "Plan the arena"})
+		if !isCode(err, engine.CodeInvalid) {
+			t.Fatalf("a chat with the id of nothing: %v", err)
+		}
+	})
+}
