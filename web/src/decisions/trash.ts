@@ -26,8 +26,9 @@ interface Listed {
   id: string;
   question: string;
   task?: string;
-  /** The thread it was asked in. */
-  thread_id?: string;
+  /** The id of the task it was asked on, or of the chat (`chat`): the list names no thread. */
+  task_id?: string;
+  chat?: boolean;
   deleted_at?: number;
 }
 
@@ -55,6 +56,7 @@ export function useTrashedDecisions(): DecisionTrash {
   // The trash: the deleted questions themselves, and the tasks they were on, which may be gone too.
   const decisions = useLookupEvenIfGone("decisions");
   const tasks = useLookupEvenIfGone("tasks");
+  const chats = useLookupEvenIfGone("chats");
   // Asked again when the stream comes back (deletions made meanwhile were missed) and when a question is deleted or restored.
   const query = useQuery({ queryKey: trashKey(slug), queryFn: ({ signal }) => fetchTrash(slug, signal) });
   const fetched = query.data;
@@ -80,7 +82,7 @@ export function useTrashedDecisions(): DecisionTrash {
         id: d.id,
         question: d.question,
         taskKey: d.task ?? "",
-        threadId: here?.thread_id ?? d.thread_id,
+        threadId: here?.thread_id ?? (d.task_id ? (d.chat ? chats : tasks)[d.task_id]?.thread_id : undefined),
         deletedAt: here?.deleted_at ?? d.deleted_at,
       });
     }
@@ -96,7 +98,7 @@ export function useTrashedDecisions(): DecisionTrash {
       });
     }
     return out.sort((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0));
-  }, [fetched, decisions, tasks]);
+  }, [fetched, decisions, tasks, chats]);
 
   // A 401 is no answer: the person is on the way to sign in.
   return { rows, loading: query.isPending || (!!query.error && !error), error };
