@@ -47,6 +47,9 @@ func taskMove(c *cx, a taskMoveArgs) error {
 		c.ref, c.key = t.ID, t.Key
 		return nil
 	}
+	if err := c.noLiveTree(t.ID, "", "moving "+t.Key+" to another project"); err != nil {
+		return err
+	}
 	if err := c.checkPeopleCanFollow(t, to); err != nil {
 		return err
 	}

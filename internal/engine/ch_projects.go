@@ -147,6 +147,11 @@ func projectUpdate(c *cx, a projectUpdateArgs) error {
 	if err := projectSettings(p, a.Settings, pr); err != nil {
 		return err
 	}
+	if a.Archived.Set && !a.Archived.Null && a.Archived.V && pr.ArchivedAt == 0 {
+		if err := c.noLiveTree("", pr.ID, "archiving project "+pr.Key); err != nil {
+			return err
+		}
+	}
 	p.setStamp("archived_at", a.Archived, pr.ArchivedAt, c.at)
 	if !p.empty() {
 		p.set["updated_at"] = c.at
@@ -276,6 +281,9 @@ func (c *cx) rekeyTasks(pr core.Project) error {
 func projectDelete(c *cx, a memberRefArgs) error {
 	pr, err := c.project(a.ID)
 	if err != nil {
+		return err
+	}
+	if err := c.noLiveTree("", pr.ID, "moving project "+pr.Key+" to the trash"); err != nil {
 		return err
 	}
 	return c.trash(target{table: "projects", entity: "project", id: pr.ID, place: inProject(pr.ID), extra: core.EventData{Key: &pr.Key}})

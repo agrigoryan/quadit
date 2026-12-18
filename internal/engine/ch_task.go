@@ -345,6 +345,9 @@ func taskDelete(c *cx, a idArgs) error {
 	if err != nil {
 		return err
 	}
+	if err := c.noLiveTree(t.ID, "", "moving "+t.Key+" to the trash"); err != nil {
+		return err
+	}
 	p := newPatch()
 	p.put("deleted_at", int64(0), c.at)
 	p.set["deleted_by"] = c.actor.UserID

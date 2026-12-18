@@ -346,7 +346,7 @@ var statusOf = map[string]int{
 	engine.CodeInUse: 409, engine.CodeSourceChanged: 409, engine.CodeWorktreesLive: 409, engine.CodeAgentsUnbound: 409,
 	engine.CodeHolderAlive: 409, engine.CodeHoldChanged: 409, engine.CodeSourceChanging: 409,
 	engine.CodeTreeBusy: 409, engine.CodeTreeUnknown: 409, engine.CodeTreeForeign: 409, engine.CodeTreeLost: 409,
-	engine.CodeMergeUnresolved: 409, engine.CodeRequestReused: 409,
+	engine.CodeMergeUnresolved: 409, engine.CodeRequestReused: 409, engine.CodeWorktreeLive: 409,
 }
 
 // c is one request with who is asking: the request context every handler

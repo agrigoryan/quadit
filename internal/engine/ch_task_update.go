@@ -292,6 +292,11 @@ func (u *taskEdit) dueAndRank() error {
 
 func (u *taskEdit) archived() error {
 	a, t, p := u.a, &u.t, u.p
+	if a.Archived.Set && !a.Archived.Null && a.Archived.V && t.ArchivedAt == 0 {
+		if err := u.c.noLiveTree(t.ID, "", "archiving "+t.Key); err != nil {
+			return err
+		}
+	}
 	p.setStamp("archived_at", a.Archived, t.ArchivedAt, u.c.at)
 	return nil
 }
