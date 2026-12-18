@@ -201,6 +201,17 @@ func (c *cx) taskGuard(op core.Operation, m core.OperationMerge) (*opRefusal, er
 	if there, err := store.Find(c.ctx, c.tx, &t, store.Eq("id", op.TaskID), store.Live); err != nil || !there {
 		return refuseOp("changed_since", "the task is gone"), err
 	}
+	if op.Origin == core.OpByPerson {
+		// A person's merge (C19ah): the task's status is theirs to judge;
+		// no run of the task may be open, and they may still change it.
+		if n, err := c.tx.Count(c.ctx, "runs", store.Eq("thread_id", t.ThreadID), store.In("state", core.OpenRunStates)); err != nil || n > 0 {
+			return refuseOp("tree_busy", "a run of %s is open: merge it once the run ends", t.Key), err
+		}
+		if ok, err := c.writesIn(op.AskedBy, t.ProjectID); err != nil || !ok {
+			return refuseOp("no_reach", "the person who asked no longer writes in %s's project", t.Key), err
+		}
+		return nil, nil
+	}
 	var st core.Status
 	if err := c.tx.Get(c.ctx, &st, store.Eq("id", t.StatusID)); err != nil {
 		return nil, err
@@ -230,14 +241,23 @@ func (c *cx) taskGuard(op core.Operation, m core.OperationMerge) (*opRefusal, er
 		if c.at-op.CreatedAt > approvalLasts.Milliseconds() {
 			return refuseOp("expired", "the approval is more than a day old: ask again"), nil
 		}
-		var mem core.Member
-		if there, err := store.Find(c.ctx, c.tx, &mem, store.Eq("user_id", op.AskedBy)); err != nil {
-			return nil, err
-		} else if !there || mem.RemovedAt != 0 || mem.SuspendedAt != 0 || !mem.Role.AtLeast(core.RoleMember) || mem.Scope != nil && mem.Scope.ReadOnly || !mem.Scope.MayRead(t.ProjectID) {
-			return refuseOp("no_reach", "the person who approved no longer writes in %s's project", t.Key), nil
+		if ok, err := c.writesIn(op.AskedBy, t.ProjectID); err != nil || !ok {
+			return refuseOp("no_reach", "the person who approved no longer writes in %s's project", t.Key), err
 		}
 	}
 	return nil, nil
+}
+
+// writesIn says whether a person is a current member who may write in a
+// project: not removed or suspended, a member at least, not read-only,
+// whose scope reads it.
+func (c *cx) writesIn(userID, projectID string) (bool, error) {
+	var mem core.Member
+	there, err := store.Find(c.ctx, c.tx, &mem, store.Eq("user_id", userID))
+	if err != nil || !there || mem.RemovedAt != 0 || mem.SuspendedAt != 0 {
+		return false, err
+	}
+	return mayWorkIn(mem, projectID), nil
 }
 
 // Pending's operations and clean-ups, as the dispatcher acts on them:

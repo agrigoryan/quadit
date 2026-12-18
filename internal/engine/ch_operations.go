@@ -114,28 +114,41 @@ func (c *cx) treeOpen(treeID string) error {
 }
 
 // taskMergeArgs are task.merge's: a chat's run asks a done task's branch
-// merged into its base, or (ask) checked and put to a person.
+// merged into its base, or (ask) checked and put to a person; a person
+// merges a task's branch (C19ah), never asking.
 type taskMergeArgs struct {
 	Task      string `json:"task" quadit:"required"`
 	Ask       bool   `json:"ask"`
 	RequestID string `json:"request_id" quadit:"required"`
 }
 
-// taskMerge queues a merge asked by a chat's run (3.7): the task's latest
-// tree live and made, of this binding, with a head a run ended at; the
-// project's policy turns it into an --ask. A latest tree merged already
-// answers already_in (Key) with nothing queued.
+// taskMerge queues a merge (3.7): asked by a chat's run, of a task the
+// chat handed off, the project's policy turning it into an --ask; or by a
+// person who may change the task, approving it themself, whatever the
+// policy. The task's latest tree is live and made, of this binding, with
+// a head a run ended at. A latest tree merged already answers already_in
+// (Key) with nothing queued.
 func taskMerge(c *cx, a taskMergeArgs) error {
 	run := c.run
-	if run == nil || c.actor.Kind != core.KindAgent {
-		return forbidden("a merge is asked by a chat's run, with its token")
-	}
-	var chat core.Chat
-	if there, err := store.Find(c.ctx, c.tx, &chat, store.Eq("thread_id", run.ThreadID)); err != nil || !there {
-		return cmpErr(err, forbidden("a merge is asked by a chat's run: this run is a task's"))
-	}
-	if run.State != core.RunRunning || run.StopRequestedAt != 0 {
-		return conflictErr("the run has ended or is stopping: nothing is merged")
+	origin := core.OpByRun
+	var intent map[string]any
+	switch {
+	case run == nil && c.actor.Kind == core.KindPerson:
+		if a.Ask {
+			return invalid("ask", "a person merges, or not: ask is a chat's run's, to put a merge to a person")
+		}
+		origin, intent = core.OpByPerson, map[string]any{"person": c.actor.UserID}
+	case run == nil || c.actor.Kind != core.KindAgent:
+		return forbidden("a merge is asked by a chat's run, with its token, or by a person")
+	default:
+		var chat core.Chat
+		if there, err := store.Find(c.ctx, c.tx, &chat, store.Eq("thread_id", run.ThreadID)); err != nil || !there {
+			return cmpErr(err, forbidden("a merge is asked by a chat's run: this run is a task's"))
+		}
+		if run.State != core.RunRunning || run.StopRequestedAt != 0 {
+			return conflictErr("the run has ended or is stopping: nothing is merged")
+		}
+		intent = map[string]any{"ask": a.Ask, "run": run.ID, "claim": run.ClaimID}
 	}
 	if !id.Valid(a.RequestID) {
 		return invalid("request_id", "request_id is a lower-case UUID made by the caller")
@@ -144,8 +157,8 @@ func taskMerge(c *cx, a taskMergeArgs) error {
 	if err != nil {
 		return err
 	}
-	intent := intentOf(map[string]any{"task": t.ID, "ask": a.Ask, "run": run.ID, "claim": run.ClaimID})
-	if op, err := c.asked(core.OpByRun, a.RequestID, intent); err != nil || op != nil {
+	intent["task"] = t.ID
+	if op, err := c.asked(origin, a.RequestID, intentOf(intent)); err != nil || op != nil {
 		if op != nil {
 			c.answerOp(*op)
 		}
@@ -178,12 +191,15 @@ func taskMerge(c *cx, a taskMergeArgs) error {
 	if !there || src.Mode != core.FolderWorktree {
 		return &Error{Code: CodeConflict, Reason: "source_not_ready", Message: "the project's source is not one of worktrees"}
 	}
-	ask := a.Ask || src.MergePolicy == core.MergeAsk
-	op := core.Operation{ID: id.New(), WorkspaceID: c.ws, Kind: core.OpMerge, Origin: core.OpByRun, SourceID: src.ID, WorktreeID: tree.ID, TaskID: t.ID,
-		Binding: binding, State: core.OpQueued, AskedBy: c.actor.UserID, RequestID: a.RequestID, Intent: intent, CreatedAt: c.at}
-	m := core.OperationMerge{OperationID: op.ID, Kind: core.OpMerge, Origin: core.OpByRun, WorkspaceID: c.ws, WorktreeID: tree.ID, SourceID: src.ID,
+	ask := origin == core.OpByRun && (a.Ask || src.MergePolicy == core.MergeAsk)
+	op := core.Operation{ID: id.New(), WorkspaceID: c.ws, Kind: core.OpMerge, Origin: origin, SourceID: src.ID, WorktreeID: tree.ID, TaskID: t.ID,
+		Binding: binding, State: core.OpQueued, AskedBy: c.actor.UserID, RequestID: a.RequestID, Intent: intentOf(intent), CreatedAt: c.at}
+	m := core.OperationMerge{OperationID: op.ID, Kind: core.OpMerge, Origin: origin, WorkspaceID: c.ws, WorktreeID: tree.ID, SourceID: src.ID,
 		SourceRev: src.Rev, Branch: tree.Branch, Head: tree.RunHead, Base: tree.Base, MayPush: src.PushPolicy == core.PushAfterMerge, Ask: ask,
-		ChatThreadID: run.ThreadID, ChatKind: core.ThreadChat, RunID: run.ID}
+		ChatKind: core.ThreadChat}
+	if run != nil {
+		m.ChatThreadID, m.RunID = run.ThreadID, run.ID
+	}
 	if err := c.treeOpen(tree.ID); err != nil {
 		return err
 	}

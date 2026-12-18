@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/runner/seam"
@@ -20,6 +21,8 @@ type OpFacts struct {
 	Merge     *core.OperationMerge
 	ProjectID string
 	Steps     []core.OperationStep
+	// Inventory is a removal's inventory, if one was taken.
+	Inventory *core.Inventory
 }
 
 // OperationFacts reads an operation of a workspace.
@@ -43,6 +46,18 @@ func (e *Engine) OperationFacts(ctx context.Context, workspaceID, opID string) (
 	}
 	if err := db.List(ctx, &f.Steps, store.Q{Where: []store.Cond{store.Eq("operation_id", opID)}, Order: "n"}); err != nil {
 		return f, false, err
+	}
+	if f.Op.Kind == core.OpRemove {
+		var inv core.Inventory
+		cond := store.Eq("operation_id", opID)
+		if f.Op.InventoryID != "" {
+			cond = store.Eq("id", f.Op.InventoryID)
+		}
+		if there, err := store.Find(ctx, db, &inv, cond); err != nil {
+			return f, false, err
+		} else if there {
+			f.Inventory = &inv
+		}
 	}
 	return f, true, nil
 }
@@ -91,18 +106,71 @@ type OpStepView struct {
 	Data json.RawMessage `json:"data,omitempty"`
 }
 
-// publicResult is the result every reader of the task sees: no paths, no
-// recovered evidence.
+// publicResult is the result every reader of the task sees: no host
+// paths, no recovered evidence. Paths are a conflict's or a dirty
+// checkout's, inside the repository; at_risk counts what a removal's
+// inventory found it would lose.
 type publicResult struct {
-	Why        string `json:"why,omitempty"`
-	Merged     string `json:"merged,omitempty"`
-	Pushed     bool   `json:"pushed,omitempty"`
-	Inventory  string `json:"inventory,omitempty"`
-	NoDecision string `json:"no_decision,omitempty"`
-	Decision   string `json:"decision,omitempty"`
-	Head       string `json:"head,omitempty"`
-	Base       string `json:"base,omitempty"`
-	MayPush    bool   `json:"may_push,omitempty"`
+	Why        string   `json:"why,omitempty"`
+	Merged     string   `json:"merged,omitempty"`
+	Pushed     bool     `json:"pushed,omitempty"`
+	Paths      []string `json:"paths,omitempty"`
+	Inventory  string   `json:"inventory,omitempty"`
+	AtRisk     *atRisk  `json:"at_risk,omitempty"`
+	NoDecision string   `json:"no_decision,omitempty"`
+	Decision   string   `json:"decision,omitempty"`
+	Head       string   `json:"head,omitempty"`
+	Base       string   `json:"base,omitempty"`
+	MayPush    bool     `json:"may_push,omitempty"`
+}
+
+// atRisk counts what removing a tree loses, by its inventory: commits no
+// other ref holds, changed and untracked paths, refs that name no commit
+// or disappear with it besides the branch.
+type atRisk struct {
+	Commits   int `json:"commits"`
+	Changed   int `json:"changed"`
+	Untracked int `json:"untracked"`
+	Refs      int `json:"refs"`
+}
+
+// atRiskOf counts an inventory's facts (writeInventory's {record, facts},
+// the facts in the runner's names for the mode).
+func atRiskOf(inv *core.Inventory) *atRisk {
+	if inv == nil {
+		return nil
+	}
+	var stored struct {
+		Facts struct {
+			AtRisk    []string          `json:"at_risk"`
+			Refs      []json.RawMessage `json:"refs"`
+			Staged    []string          `json:"staged"`
+			Conflicts []string          `json:"conflicts"`
+			Working   []struct {
+				Fact struct {
+					Path string `json:"path"`
+				} `json:"fact"`
+			} `json:"working"`
+			Untracked []json.RawMessage `json:"untracked"`
+			Entries   []json.RawMessage `json:"entries"`
+		} `json:"facts"`
+	}
+	if json.Unmarshal(inv.Facts, &stored) != nil {
+		return nil
+	}
+	f := stored.Facts
+	changed := map[string]bool{}
+	for _, p := range append(slices.Clone(f.Staged), f.Conflicts...) {
+		changed[p] = true
+	}
+	for _, w := range f.Working {
+		changed[w.Fact.Path] = true
+	}
+	r := &atRisk{Commits: len(f.AtRisk), Changed: len(changed), Untracked: len(f.Untracked) + len(f.Entries), Refs: len(f.Refs)}
+	if inv.Mode == "tree" && r.Refs > 0 {
+		r.Refs-- // the branch, named first, is what the removal deletes
+	}
+	return r
 }
 
 // ViewOperation projects an operation for a reader with sight.
@@ -112,7 +180,8 @@ func ViewOperation(f OpFacts, sight OperationSight) OperationView {
 		InventoryID: strPtr(op.InventoryID), CreatedAt: op.CreatedAt, StartedAt: intPtr(op.StartedAt), EndedAt: intPtr(op.EndedAt), UpdatedSeq: op.UpdatedSeq}
 	var res opResult
 	_ = json.Unmarshal(op.Result, &res)
-	pub := publicResult{Why: res.Reason, Inventory: res.Inventory, NoDecision: res.NoDecision, Decision: res.Decision}
+	pub := publicResult{Why: res.Reason, Paths: res.Paths, Inventory: res.Inventory, AtRisk: atRiskOf(f.Inventory), NoDecision: res.NoDecision,
+		Decision: res.Decision}
 	var steps []seam.StepRecord
 	for _, st := range f.Steps {
 		rec := seam.StepRecord{Name: seam.StepName(st.Step)}
@@ -145,18 +214,6 @@ func ViewOperation(f OpFacts, sight OperationSight) OperationView {
 		}
 	}
 	return v
-}
-
-// OperationWords is what a held merge's caller is told of its end: the
-// runner's reason (or the outcome), its words and paths.
-func OperationWords(op core.Operation) (reason, words string, paths []string) {
-	var res opResult
-	_ = json.Unmarshal(op.Result, &res)
-	reason = res.Reason
-	if reason == "" && op.State != core.OpDone {
-		reason = op.Outcome
-	}
-	return reason, op.Diagnostics, res.Paths
 }
 
 // OperationEnded says an operation's held call has its answer: it is

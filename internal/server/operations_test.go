@@ -13,11 +13,96 @@ import (
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
 
+// The OIDs of a merge's scene: the base, the task's head, the merge.
+var (
+	mergeBase = strings.Repeat("0", 40)
+	mergeHead = strings.Repeat("1", 40)
+	mergeOID  = strings.Repeat("2", 40)
+)
+
+// heldMerge is a merge's answer: the operation, as the pages read it.
+type heldMerge struct {
+	Operation struct {
+		ID, State, Outcome string
+		AskedBy            *string `json:"asked_by"`
+		ChatThreadID       *string `json:"chat_thread_id"`
+		Diagnostics        *string
+		Result             json.RawMessage
+	}
+}
+
+// madeTree is task key's worktree in project's source, made, a run's head
+// on it.
+func madeTree(t *testing.T, st store.Store, project, key string) core.Worktree {
+	t.Helper()
+	ws := siteWorkspaceID(t, st)
+	var task core.Task
+	var src core.ProjectSource
+	if err := st.In(ws).Get(t.Context(), &task, store.Eq("key", key)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.In(ws).Get(t.Context(), &src, store.Eq("project_id", project), store.Null("retired_at")); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UnixMilli()
+	tree := core.Worktree{ID: id.New(), WorkspaceID: ws, ProjectID: project, SourceID: src.ID, SourceRev: src.Rev, Binding: src.CheckedBinding,
+		TaskID: task.ID, Generation: 1, Slot: 1, AgentID: task.CreatedBy, Branch: "quadit/" + key + "-boss", Base: "main", BaseOID: mergeBase, Setup: "none",
+		Disk: core.DiskMade, RunHead: mergeHead, RunHeadAt: now, SeenAt: now, CreatedAt: now, OpenedAt: now, UpdatedSeq: 1}
+	if err := st.In(ws).Insert(t.Context(), tree); err != nil {
+		t.Fatal(err)
+	}
+	return tree
+}
+
+// holdMerges plays the holder: the first merge queued runs to its end,
+// merged and not pushed, its words the diagnostics.
+func holdMerges(r *runner) <-chan error {
+	ran := make(chan error, 1)
+	go func() {
+		deadline := time.Now().Add(20 * time.Second)
+		for time.Now().Before(deadline) {
+			work, err := r.Pending(r.fence)
+			if err != nil {
+				ran <- err
+				return
+			}
+			for _, q := range work.Operations {
+				steps := []func() error{
+					func() error {
+						return r.Start(r.fence, seam.OpStart{ID: q.ID, Kind: q.Kind, Tree: q.Tree, Version: q.Version})
+					},
+					func() error {
+						return r.Step(r.fence, q.ID, seam.StepNone, seam.StepChecked, seam.StepFacts{Checked: &seam.MergeChecked{BaseBefore: mergeBase, Head: mergeHead}})
+					},
+					func() error { return r.Step(r.fence, q.ID, seam.StepChecked, seam.StepMergingBefore, seam.StepFacts{}) },
+					func() error {
+						return r.Step(r.fence, q.ID, seam.StepMergingBefore, seam.StepMerged, seam.StepFacts{Merged: &seam.MergeResult{OID: mergeOID,
+							Parents: []string{mergeBase, mergeHead}}})
+					},
+					func() error {
+						return r.Finish(r.fence, q.ID, seam.Outcome{State: seam.OpDone, Outcome: seam.MergedNotPushed, Words: "merged at the base's tip"})
+					},
+				}
+				for _, step := range steps {
+					if err := step(); err != nil {
+						ran <- err
+						return
+					}
+				}
+				ran <- nil
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		ran <- nil
+	}()
+	return ran
+}
+
 // TestAMergeIsHeldUntilItEnds: a chat's run asks a merge of the task it
 // handed off, as quadit task merge does, and its call is held while the
-// holder starts, steps and ends it; the answer says the outcome flat and
-// as the operation, which its chat's person reads too. A member who is
-// not a project admin may not remove the tree.
+// holder starts, steps and ends it; the answer is the operation, which
+// its chat's person reads too, its origin with it.
 func TestAMergeIsHeldUntilItEnds(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -39,104 +124,84 @@ func TestAMergeIsHeldUntilItEnds(t *testing.T) {
 		token := c.Claim.Token
 		key := s.change(t, nil, token, "task.create", M{"project": "SVA", "title": "Draw the boss"})["key"].(string)
 		s.change(t, s.owner, "", "task.update", M{"id": key, "status": "Done"})
+		tree := madeTree(t, st, project, key)
 
-		ws := siteWorkspaceID(t, st)
-		var task core.Task
-		var src core.ProjectSource
-		if err := st.In(ws).Get(t.Context(), &task, store.Eq("key", key)); err != nil {
-			t.Fatal(err)
-		}
-		if err := st.In(ws).Get(t.Context(), &src, store.Eq("project_id", project), store.Null("retired_at")); err != nil {
-			t.Fatal(err)
-		}
-		base, head := strings.Repeat("0", 40), strings.Repeat("1", 40)
-		now := time.Now().UnixMilli()
-		tree := core.Worktree{ID: id.New(), WorkspaceID: ws, ProjectID: project, SourceID: src.ID, SourceRev: src.Rev, Binding: src.CheckedBinding,
-			TaskID: task.ID, Generation: 1, Slot: 1, AgentID: task.CreatedBy, Branch: "quadit/" + key + "-boss", Base: "main", BaseOID: base, Setup: "none",
-			Disk: core.DiskMade, RunHead: head, RunHeadAt: now, SeenAt: now, CreatedAt: now, OpenedAt: now, UpdatedSeq: 1}
-		if err := st.In(ws).Insert(t.Context(), tree); err != nil {
-			t.Fatal(err)
-		}
-
-		// The holder, meanwhile: the merge, once queued, runs to its end.
-		r := laptop.runner(t)
-		ran := make(chan error, 1)
-		go func() {
-			deadline := time.Now().Add(20 * time.Second)
-			for time.Now().Before(deadline) {
-				work, err := r.Pending(r.fence)
-				if err != nil {
-					ran <- err
-					return
-				}
-				for _, q := range work.Operations {
-					steps := []func() error{
-						func() error {
-							return r.Start(r.fence, seam.OpStart{ID: q.ID, Kind: q.Kind, Tree: q.Tree, Version: q.Version})
-						},
-						func() error {
-							return r.Step(r.fence, q.ID, seam.StepNone, seam.StepChecked, seam.StepFacts{Checked: &seam.MergeChecked{BaseBefore: base, Head: head}})
-						},
-						func() error { return r.Step(r.fence, q.ID, seam.StepChecked, seam.StepMergingBefore, seam.StepFacts{}) },
-						func() error {
-							return r.Step(r.fence, q.ID, seam.StepMergingBefore, seam.StepMerged, seam.StepFacts{Merged: &seam.MergeResult{OID: strings.Repeat("2", 40),
-								Parents: []string{base, head}}})
-						},
-						func() error {
-							return r.Finish(r.fence, q.ID, seam.Outcome{State: seam.OpDone, Outcome: seam.MergedNotPushed})
-						},
-					}
-					for _, step := range steps {
-						if err := step(); err != nil {
-							ran <- err
-							return
-						}
-					}
-					ran <- nil
-					return
-				}
-				time.Sleep(50 * time.Millisecond)
-			}
-			ran <- nil
-		}()
-
+		ran := holdMerges(laptop.runner(t))
 		status, body := s.post(t, token, w+"/tasks/"+key+"/merge", M{"request_id": id.New(), "intent": "merge"})
 		if err := <-ran; err != nil {
 			t.Fatalf("the holder: %v", err)
 		}
-		var answer struct {
-			Op, State, Outcome string
-			Operation          struct {
-				ID, State, Outcome string
-				AskedBy            *string `json:"asked_by"`
-				Result             json.RawMessage
-			}
-		}
+		var answer heldMerge
 		if err := json.Unmarshal([]byte(body), &answer); status != 200 || err != nil {
 			t.Fatalf("the merge's answer: %d %s", status, body)
 		}
-		if answer.State != core.OpDone || answer.Outcome != seam.MergedNotPushed || answer.Operation.ID != answer.Op ||
-			answer.Operation.State != core.OpDone || answer.Operation.AskedBy == nil || !strings.Contains(string(answer.Operation.Result), strings.Repeat("2", 40)) {
+		op := answer.Operation
+		if op.State != core.OpDone || op.Outcome != seam.MergedNotPushed || op.AskedBy == nil || !strings.Contains(string(op.Result), mergeOID) ||
+			op.Diagnostics == nil || *op.Diagnostics != "merged at the base's tip" {
 			t.Fatalf("the merge's answer: %s", body)
 		}
-		var read struct {
-			Operation struct {
-				ID, Outcome  string
-				ChatThreadID *string `json:"chat_thread_id"`
-			}
-		}
-		s.call(t, s.owner, "", "GET", w+"/operations/"+answer.Op, nil, 200, &read)
+		var read heldMerge
+		s.call(t, s.owner, "", "GET", w+"/operations/"+op.ID, nil, 200, &read)
 		if read.Operation.Outcome != seam.MergedNotPushed || read.Operation.ChatThreadID == nil {
 			t.Fatalf("the operation as its chat's person reads it: %+v", read)
 		}
 		var merged core.Worktree
-		if err := st.In(ws).Get(t.Context(), &merged, store.Eq("id", tree.ID)); err != nil || merged.EndState != core.TreeMerged {
+		if err := st.In(siteWorkspaceID(t, st)).Get(t.Context(), &merged, store.Eq("id", tree.ID)); err != nil || merged.EndState != core.TreeMerged {
 			t.Fatalf("the tree after the merge: %+v %v", merged, err)
 		}
 		// A merge asked again is in already.
-		if status, body := s.post(t, token, w+"/tasks/"+key+"/merge", M{"request_id": id.New(), "ask": false}); status != 200 ||
-			!strings.Contains(body, seam.AlreadyIn) {
+		if status, body := s.post(t, token, w+"/tasks/"+key+"/merge", M{"request_id": id.New(), "intent": "merge"}); status != 200 ||
+			!strings.Contains(body, `"operation":null`) || !strings.Contains(body, seam.AlreadyIn) {
 			t.Fatalf("a merge again: %d %s", status, body)
+		}
+		// The one body: ask is no field of it.
+		if status, body := s.post(t, token, w+"/tasks/"+key+"/merge", M{"request_id": id.New(), "ask": true}); status != 400 {
+			t.Fatalf("a body with no intent: %d %s", status, body)
+		}
+	})
+}
+
+// TestAPersonMergesATasksWork (C19ah): a task its person assigned
+// straight to an agent, handed off by no chat and not done, is merged by
+// that person on the same held route, approving it themself though the
+// project asks before a merge; they read its diagnostics, as the asker.
+// A person never asks, and no run of the task may be open.
+func TestAPersonMergesATasksWork(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
+		laptop := s.readyAgents(t, "SVA")
+		laptop.worktrees(t, "SVA") // merge_policy ask
+		project := s.projectID(t, st, "SVA")
+		key := s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Draw the boss"})["key"].(string)
+		tree := madeTree(t, st, project, key)
+
+		s.call(t, s.owner, "", "POST", w+"/tasks/"+key+"/merge", M{"request_id": id.New(), "intent": "ask"}, 400, nil)
+		// A run of the task open keeps it.
+		s.change(t, s.owner, "", "task.update", M{"id": key, "assignee": "@artist"})
+		s.call(t, s.owner, "", "POST", w+"/tasks/"+key+"/merge", M{"request_id": id.New(), "intent": "merge"}, 409, nil)
+		var runs []core.Run
+		if err := st.In(siteWorkspaceID(t, st)).List(t.Context(), &runs, store.Q{}); err != nil || len(runs) != 1 {
+			t.Fatalf("the task's run: %v %v", runs, err)
+		}
+		s.change(t, s.owner, "", "run.stop", M{"id": runs[0].ID})
+
+		ran := holdMerges(laptop.runner(t))
+		var answer heldMerge
+		s.call(t, s.owner, "", "POST", w+"/tasks/"+key+"/merge", M{"request_id": id.New(), "intent": "merge"}, 200, &answer)
+		if err := <-ran; err != nil {
+			t.Fatalf("the holder: %v", err)
+		}
+		op := answer.Operation
+		if op.State != core.OpDone || op.Outcome != seam.MergedNotPushed || op.AskedBy == nil || op.ChatThreadID != nil ||
+			op.Diagnostics == nil || *op.Diagnostics != "merged at the base's tip" {
+			t.Fatalf("the person's merge: %+v", answer)
+		}
+		var merged core.Worktree
+		if err := st.In(siteWorkspaceID(t, st)).Get(t.Context(), &merged, store.Eq("id", tree.ID)); err != nil || merged.EndState != core.TreeMerged {
+			t.Fatalf("the tree after the person's merge: %+v %v", merged, err)
 		}
 	})
 }
