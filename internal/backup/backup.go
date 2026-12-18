@@ -138,6 +138,11 @@ var ErrOlderArchive = errors.New("the archive is older than an upgrade that chan
 // workspace, or no such task or page in it.
 var ErrNotInArchive = errors.New("not in the archive")
 
+// ErrMadeAgain is RestoreItem's answer when the task or page was purged
+// and one was made since with its id: the archive's would take the new
+// one's place and leave the new one's thread without its owner.
+var ErrMadeAgain = errors.New("made again since the backup")
+
 // Write makes an archive of everything: every table read from one
 // snapshot of the database, then the stored files its rows name. sealer
 // is the install's secret, which seals the archive's key check; nil
@@ -1184,6 +1189,13 @@ func (ir *itemRestore) isPart(table string, row map[string]any) bool {
 // in again if it is gone. In a page, the blocks written after the archive
 // was made are then moved to the page's trash.
 func (ir *itemRestore) setBack(tx store.Tx) error {
+	// One of its id with another thread is one made since it was purged.
+	if n, err := tx.Count(ir.ctx, ir.item.table, append(slices.Clone(ir.item.where), store.Ne("thread_id", core.ThreadID(ir.threadID)))...); err != nil {
+		return err
+	} else if n > 0 {
+		return fmt.Errorf("this %s was deleted for good and another was %w, with the same id: restoring it would take the new one's place; "+
+			"delete the new one for good first, or restore the whole archive into an empty install", kindWords[ir.it.Kind], ErrMadeAgain)
+	}
 	if parent := str(ir.item.row, "parent_id"); parent != "" {
 		n, err := tx.Count(ir.ctx, ir.item.table, store.Eq("id", parent))
 		if err != nil {

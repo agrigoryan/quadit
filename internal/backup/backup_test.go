@@ -988,3 +988,40 @@ func differ(a, b []string) (onlyA, onlyB string) {
 	}
 	return onlyA, onlyB
 }
+
+// TestAnItemMadeAgainIsNotOverwritten: a page purged for good whose id a
+// new page took since is not brought back over it: the restore is refused,
+// in words that say why, and the new page stays as it is.
+func TestAnItemMadeAgainIsNotOverwritten(t *testing.T) {
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		ctx := context.Background()
+		files, _ := blob.NewDisk(t.TempDir())
+		ws, owner, e := fill(t, st, files)
+		do := func(typ string, args M) {
+			t.Helper()
+			raw, _ := json.Marshal(args)
+			if _, err := e.Apply(ctx, ws.ID, engine.Actor{UserID: owner.ID}, engine.Change{ID: id.New(), Type: typ, Args: raw}); err != nil {
+				t.Fatalf("%s: %v", typ, err)
+			}
+		}
+		page := id.New()
+		do("doc.create", M{"id": page, "title": "Old plan"})
+		var archive bytes.Buffer
+		if _, err := backup.Write(ctx, st, files, nil, "test", &archive); err != nil {
+			t.Fatal(err)
+		}
+		do("doc.delete", M{"id": page})
+		if _, _, err := e.PurgeTrash(ctx, -time.Hour); err != nil {
+			t.Fatal(err)
+		}
+		do("doc.create", M{"id": page, "title": "New plan"})
+		_, err := backup.RestoreItem(ctx, e, files, bytes.NewReader(archive.Bytes()), backup.Item{Workspace: "games", Kind: "doc", Ref: page})
+		if !errors.Is(err, backup.ErrMadeAgain) || !strings.Contains(err.Error(), "page") {
+			t.Fatalf("restoring over a page made again: %v", err)
+		}
+		var now core.Doc
+		if err := st.In(ws.ID).Get(ctx, &now, store.Eq("id", page)); err != nil || now.Title != "New plan" {
+			t.Errorf("the new page after the refusal: %+v, %v", now, err)
+		}
+	})
+}
