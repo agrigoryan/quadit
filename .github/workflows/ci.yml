@@ -58,11 +58,14 @@ jobs:
         # Each part is longer than go test's ten minutes on a hosted runner.
         run: |
           case "$PART" in
-            engine) set -- ./internal/engine/... ;;
-            server) set -- ./internal/server/... ;;
-            rest) set -- $(go list ./... | grep -v -e '/internal/engine$' -e '/internal/engine/' -e '/internal/server$' -e '/internal/server/') ;;
+            engine) go test -race -timeout 30m ./internal/engine/... ;;
+            server) go test -race -timeout 30m ./internal/server/... ;;
+            rest)
+              go list ./... |
+                grep -v -e '/internal/engine$' -e '/internal/engine/' -e '/internal/server$' -e '/internal/server/' |
+                xargs go test -race -timeout 30m
+              ;;
           esac
-          go test -race -timeout 30m "$@"
 
   test:
     runs-on: ubuntu-latest
