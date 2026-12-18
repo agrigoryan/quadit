@@ -1,21 +1,21 @@
-// A chat's page, against the real server with a stand-in computer: a chat
-// longer than the window opens at its newest entry and scrolls, and offers
-// the way back to its latest once scrolled up; its agent's run can be
-// stopped from its message box; a question the agent asks in it is
-// answered there by its person; and an address at that question lands on
-// it.
+// A chat's page, against the real server: a chat longer than the window
+// opens at its newest entry and scrolls, and offers the way back to its
+// latest once scrolled up; a question the agent asks in it is answered
+// there by its person; and an address at that question lands on it.
+//
+// The specs that drove a run through a stand-in computer (claim, accept,
+// items, end, watch) went with the computers: the server runs the agents
+// itself (runners design v3.2). They come back once the server can start a
+// stand-in program in place of a real one.
 
-import { randomUUID } from "node:crypto";
-import { standInComputer } from "./computer";
 import { expect, test } from "./quadit";
 import { AGENT, OWNER, WORKSPACE } from "./run";
 
-test("a long chat opens at its newest, scrolls, stops its run, answers a question, and lands on it by its address", async ({
+test("a long chat opens at its newest, scrolls, answers a question, and lands on it by its address", async ({
   page,
   project,
   quadit,
 }) => {
-  const laptop = await standInComputer(page.request, `E2E Mac ${randomUUID().slice(0, 4)}`, project.key);
   const { key } = JSON.parse(
     await quadit.cli(
       "--json",
@@ -29,10 +29,6 @@ test("a long chat opens at its newest, scrolls, stops its run, answers a questio
       }),
     ),
   ) as { key: string };
-
-  // Its agent at work on it.
-  const run = await laptop.claim();
-  await run.accept();
 
   // Enough said in it to pass the fold many times over.
   const paragraph = "A long answer about the arena, its lights, its floor and its walls. ".repeat(6);
@@ -55,11 +51,6 @@ test("a long chat opens at its newest, scrolls, stops its run, answers a questio
   await page.getByRole("button", { name: "Jump to latest" }).click();
   await expect(question).toBeInViewport();
 
-  // Its agent's run is stopped from the message box; its turn says so.
-  await page.getByRole("button", { name: `Stop @${AGENT.handle}'s run on ${key}` }).click();
-  await expect(conversation.getByText("Stopping…").first()).toBeVisible();
-  await expect.poll(async () => JSON.stringify(await run.watch())).toContain("stop");
-
   // An address at the question lands on it.
   const shown = JSON.parse(await quadit.cli("--json", "show", key)) as { decisions: { id: string; state: string }[] };
   const id = shown.decisions[0]?.id ?? "";
@@ -77,12 +68,10 @@ test("a new chat is the empty chat: written in the project picked, it opens as t
   page,
   project,
 }) => {
-  await standInComputer(page.request, `E2E Mac ${randomUUID().slice(0, 4)}`, project.key);
   // The agent asked for: agents other tests make may come before it by name.
   await page.goto(`/${WORKSPACE.slug}/chats/new?project=${project.key}&agent=${AGENT.handle}`);
   await expect(page.getByRole("heading", { name: /^What should we work on in/ })).toContainText(project.name);
   await expect(page.getByRole("button", { name: `Agent: @${AGENT.handle}` })).toBeVisible();
-  await expect(page.getByText(/^Runs on E2E Mac/)).toBeVisible();
   const box = page.getByRole("textbox", { name: `Message to @${AGENT.handle}` });
   await box.fill("Plan the boss fight");
   await box.press("Enter");

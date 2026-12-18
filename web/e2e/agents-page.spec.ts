@@ -1,9 +1,12 @@
 // The Agents page in a browser: each card leads to its agent's settings and
-// keeps its runs inside it, its open run with Stop; the computers that start
-// runs are there too; the header adds an agent with Settings' dialog.
+// keeps its runs inside it; the header adds an agent with Settings' dialog.
+//
+// The specs that drove a run through a stand-in computer (claim, accept,
+// items, end, watch) went with the computers: the server runs the agents
+// itself (runners design v3.2). They come back once the server can start a
+// stand-in program in place of a real one.
 
 import { randomUUID } from "node:crypto";
-import { standInComputer } from "./computer";
 import { expect, test } from "./quadit";
 import { currentRun, fromOwnPage, OWNER, quadit, WORKSPACE } from "./run";
 
@@ -33,7 +36,7 @@ test("a card keeps its runs inside it, and says what its agent last did in words
     headers: fromOwnPage(currentRun().url),
   });
   const { token } = (await made.json()) as { token: string };
-  // Assigned: a run is asked for, and waits for a computer.
+  // Assigned: a run is asked for, and waits.
   const key = await project.newTask("Castle graphics", `assignee=@${handle}`);
   await quadit(currentRun(), token, ["do", "message.create", JSON.stringify({ task: key, body: "Looked." })]);
 
@@ -81,7 +84,7 @@ test("New agent asks which program it runs as, and its settings show it", async 
   await dialog.getByLabel("Handle").fill(`reviewer-${tag}`);
   // No program is chosen for it: Create says so and makes nothing.
   await dialog.getByRole("button", { name: "Create agent" }).click();
-  await expect(dialog.getByText("Choose the program a computer starts for this agent")).toBeVisible();
+  await expect(dialog.getByText("Choose the program Quadit starts for this agent")).toBeVisible();
   await dialog.getByLabel("Program").selectOption("Codex");
   await dialog.getByLabel("Model").fill("gpt-5.5");
   await dialog.getByLabel("Effort").selectOption("High");
@@ -100,37 +103,4 @@ test("New agent asks which program it runs as, and its settings show it", async 
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByLabel("Instructions")).toHaveValue("\t- Review **every** change.\n");
-});
-
-test("a card shows its agent's open run, on which computer, and Stop stops it", async ({
-  page,
-  project,
-  quadit: owner,
-}) => {
-  const handle = `busy-${randomUUID().slice(0, 6)}`;
-  await owner.cli("do", "agent.create", JSON.stringify({ name: `Busy ${handle}`, handle, program: "claude" }));
-  const computer = `Attic ${randomUUID().slice(0, 4)}`;
-  const attic = await standInComputer(page.request, computer, project.key);
-  const key = await project.newTask("Boss music", `assignee=@${handle}`);
-  const run = await attic.claim();
-  await run.accept();
-
-  await page.goto(`/${WORKSPACE.slug}/agents`);
-  const card = page.getByRole("article", { name: `Busy ${handle}` });
-  await expect(card.getByText("Working", { exact: true }).first()).toBeVisible();
-  await expect(card.getByRole("link", { name: new RegExp(key) }).first()).toBeVisible();
-  // The computer is among the reader's, online.
-  const listed = page.getByRole("region", { name: "Computers" }).getByRole("listitem", { name: computer });
-  await expect(listed.getByText("Online")).toBeVisible();
-  await expect(listed.getByText("Claude Code signed in")).toBeVisible();
-
-  // Stop, once on the card: the computer is asked to stop, and the run says it stopped.
-  const stop = card.getByRole("button", { name: `Stop @${handle}'s run on ${key}` });
-  await expect(stop).toHaveCount(1);
-  await stop.click();
-  await expect(card.getByRole("button", { name: "Stopping…" }).first()).toBeDisabled();
-  await expect.poll(() => run.watch()).toMatchObject({ stop: true });
-  await run.end("stopped");
-  await expect(card.getByText("Stopped", { exact: true })).toBeVisible();
-  await expect(card.getByRole("button", { name: /^Stop/ })).toHaveCount(0);
 });
