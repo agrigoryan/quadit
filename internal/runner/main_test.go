@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -47,8 +49,53 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	os.Exit(m.Run())
+	cleanup, err := gitWithoutIdentity()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	code := m.Run()
+	cleanup()
+	os.Exit(code)
 }
+
+// gitWithoutIdentity gives every git the tests and the runner start an
+// empty system configuration and a home of its own whose global
+// configuration only forbids made-up identities (user.useConfigOnly), with
+// no identity in the environment: git as on a machine where it was never
+// told who is who, wherever the tests run, so this machine's
+// configuration never hides a commit made without one. The runner gives
+// its git no GIT_CONFIG variable (gitElsewhere): the home is what holds
+// for it. A test's own commits say who they are by (testIdentity).
+func gitWithoutIdentity() (func(), error) {
+	home, err := os.MkdirTemp("", "quadit-runner-home-")
+	if err != nil {
+		return nil, err
+	}
+	global := filepath.Join(home, ".gitconfig")
+	if err := os.WriteFile(global, []byte("[user]\n\tuseConfigOnly = true\n"), 0o600); err != nil {
+		return nil, err
+	}
+	for _, kv := range os.Environ() {
+		name, _, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(name, "GIT_AUTHOR_") || strings.HasPrefix(name, "GIT_COMMITTER_") || name == "EMAIL" || strings.HasPrefix(name, "GIT_CONFIG") {
+			_ = os.Unsetenv(name)
+		}
+	}
+	set := map[string]string{"HOME": home, "XDG_CONFIG_HOME": filepath.Join(home, ".config"), "GIT_CONFIG_GLOBAL": global, "GIT_CONFIG_NOSYSTEM": "1"}
+	if runtime.GOOS == "windows" {
+		set["USERPROFILE"] = home // git's home there when HOME is not given it
+	}
+	for k, v := range set {
+		if err := os.Setenv(k, v); err != nil {
+			return nil, err
+		}
+	}
+	return func() { _ = os.RemoveAll(home) }, nil
+}
+
+// testIdentity is who a test's own commits are by.
+var testIdentity = []string{"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.invalid", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.invalid"}
 
 func writeJSON(t *testing.T, path string, v any) {
 	t.Helper()

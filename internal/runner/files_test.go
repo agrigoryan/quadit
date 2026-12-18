@@ -36,7 +36,7 @@ func gitRepo(t *testing.T, files map[string]string) string {
 func git(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	cmd := exec.Command("git", args...)
-	cmd.Dir, cmd.Env = dir, place.GitEnv(append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1"))
+	cmd.Dir, cmd.Env = dir, place.GitEnv(append(os.Environ(), testIdentity...)) // a test's own commits say who they are by
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("git %s: %v: %s", strings.Join(args, " "), err, out)
 	}
@@ -64,9 +64,9 @@ func testGit(t *testing.T, dir string, env []string) place.GitCall {
 
 // testGitEnv is the environment the runner's git is given in a test: no
 // configuration of the person's.
-func testGitEnv() []string {
-	return append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1")
-}
+// testGitEnv is the runner's environment in the tests: TestMain's git,
+// with no identity (gitWithoutIdentity).
+func testGitEnv() []string { return os.Environ() }
 
 func TestTheFilesARunChangedAreWhatChangedInItsFolderSinceItBegan(t *testing.T) {
 	t.Parallel()

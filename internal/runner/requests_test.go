@@ -339,3 +339,31 @@ func TestASourceInsideTheDataFolderIsInsideData(t *testing.T) {
 		}
 	}
 }
+
+// C19an: a source's check says whose a merge commit there would be: the
+// repository's own identity when git has one for it, else Quadit's (the
+// tests' git has none: gitWithoutIdentity).
+func TestASourceCheckSaysWhoseItsMergeCommitsAre(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "claude", working)
+	w.serving(t)
+	repo, err := filepath.EvalSymlinks(gitRepo(t, map[string]string{"README.md": "# game\n"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	git(t, repo, "branch", "-M", "main")
+	check := func() seam.SourceFacts {
+		t.Helper()
+		var f seam.SourceFacts
+		bodyOf(t, w.ask(t, seam.RequestSourceSet, seam.SourceArgs{Source: "s-repo", Path: repo, Mode: wire.ModeWorktree, Base: "main"}), &f)
+		return f
+	}
+	if f := check(); f.State != "ready" || f.MergeIdentity != place.IdentityQuadit {
+		t.Fatalf("no identity: %+v", f)
+	}
+	git(t, repo, "config", "user.name", "Pat")
+	git(t, repo, "config", "user.email", "pat@example.com")
+	if f := check(); f.MergeIdentity != place.IdentityRepository {
+		t.Fatalf("the repository's: %+v", f)
+	}
+}
