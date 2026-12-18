@@ -18,7 +18,6 @@ import (
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/fixtureguard"
-	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/runner/agent"
 	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
@@ -590,25 +589,21 @@ func TestAKeyOrAProviderInTheRunsEnvironmentIsNeverASubscription(t *testing.T) {
 func TestTheSignInKindIsThatOfTheEnvironmentTheProgramIsStartedWith(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "claude")
-	cfg := w.config()
-	kind := func(cfg Config) string {
-		found := FindPrograms(t.Context(), cfg)
+	d := w.deps()
+	kind := func(env []string) string {
+		found := agent.FindPrograms(t.Context(), d.Programs, agent.ProgramHome(agent.ProgramEnv(env, d.PassEnv, d.Quadit, nil), d.Home), t.TempDir(), time.Minute)
 		if len(found) != 1 || !found[0].SignedIn {
 			t.Fatalf("found %+v", found)
 		}
 		return found[0].SignIn
 	}
-	if got := kind(cfg); got != agent.SignInSubscription {
+	if got := kind(d.Env.Vars()); got != agent.SignInSubscription {
 		t.Fatalf("with no key: %q", got)
 	}
-	keyed := cfg
-	keyed.Env = append(slices.Clone(cfg.Env), "ANTHROPIC_API_KEY=sk-ant-not-a-real-key")
-	if got := kind(keyed); got != agent.SignInAPIKey {
+	if got := kind(append(d.Env.Vars(), "ANTHROPIC_API_KEY=sk-ant-not-a-real-key")); got != agent.SignInAPIKey {
 		t.Fatalf("with a key in its environment: %q", got)
 	}
-	bedrock := cfg
-	bedrock.Env = append(slices.Clone(cfg.Env), "CLAUDE_CODE_USE_BEDROCK=1")
-	if got := kind(bedrock); got != agent.SignInUnknown {
+	if got := kind(append(d.Env.Vars(), "CLAUDE_CODE_USE_BEDROCK=1")); got != agent.SignInUnknown {
 		t.Fatalf("with Bedrock chosen: %q", got)
 	}
 }
@@ -721,21 +716,8 @@ func TestStateIsReadAsItIsWhatever(t *testing.T) {
 	if got, ok := (agent.Codex{}).SessionFile(base, session, ""); !ok || got != codexFile {
 		t.Fatalf("Codex's session under %s: %q %v", base, got, ok)
 	}
-	st := stuckRun{Machine: "m", Host: hostName(), Folder: "f1", Run: id.New(), PID: 12345, Started: "x"}
-	if err := os.MkdirAll(filepath.Join(base, "locks"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := writeStuck(base, st); err != nil {
-		t.Fatal(err)
-	}
-	if all, err := stuckRuns(base); err != nil || len(all) != 1 || all[0].Run != st.Run {
-		t.Fatalf("the stuck records under %s: %+v, %v", base, all, err)
-	}
-	marks := &sessionMarks{path: filepath.Join(base, "sessions.json")}
-	if err := os.WriteFile(marks.path, []byte("null"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	marks.set(session, codexFile) // no panic on a file holding null
+	marks := newSessionMarks()
+	marks.set(session, codexFile)
 	if _, ok := marks.get(session); !ok {
 		t.Fatal("the mark was not kept")
 	}

@@ -3,8 +3,6 @@ package runner
 import (
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -161,14 +159,14 @@ func TestTheRunsOfASessionShareTheirList(t *testing.T) {
 	zero := 0
 	second = append(second, fakeagent.Step{Exit: &zero})
 	w := newWorld(t, "claude", fixture("claude-recorded-plan-resume-1", 0, ""), second, fixture("claude-recorded-plan-resume-2", 0, ""))
-	first := w.srv.request(w.claim("SVA-12"))
+	first := w.request(w.grant("SVA-12"))
 	w.serve()
-	if end := w.srv.waitEnd(t, first); end.State != wire.StateDone {
-		t.Fatalf("run 1 ended %+v\n%s", end, w.out.String())
+	if end := w.waitEnd(t, first); end.State != wire.StateDone {
+		t.Fatalf("run 1 ended %+v", end)
 	}
 	session := w.starts()[0].Argv[slices.Index(w.starts()[0].Argv, "--session-id")+1]
 	plan := func(run string) string {
-		for _, it := range w.srv.transcript(run) {
+		for _, it := range w.transcript(run) {
 			if it.Kind == wire.ItemPlan {
 				return it.State + " " + it.Title + " | " + strings.ReplaceAll(it.Body, "\n", " / ")
 			}
@@ -178,22 +176,21 @@ func TestTheRunsOfASessionShareTheirList(t *testing.T) {
 	if got := plan(first); got != "ok 1 of 2 done | [x] xxxxx / [ ] xxxx" {
 		t.Fatalf("run 1's plan %q", got)
 	}
-	c := w.claim("SVA-12")
+	c := w.grant("SVA-12")
 	c.Session.NativeSession, c.Session.Resume = session, true
-	again := w.srv.request(c)
-	if end := w.srv.waitEnd(t, again); end.State != wire.StateDone {
+	again := w.request(c)
+	if end := w.waitEnd(t, again); end.State != wire.StateDone {
 		t.Fatalf("run 2 ended %+v", end)
 	}
 	if got := plan(again); got != "ok 2 of 3 done | [x] xxxxx / [x] xxxx / [ ] xxxxx" {
 		t.Fatalf("run 2's plan %q", got)
 	}
-	var kept map[string]keptPlan
-	if raw, err := os.ReadFile(filepath.Join(w.dir, "plans.json")); err != nil || json.Unmarshal(raw, &kept) != nil || len(kept[session].Tasks) != 3 {
-		t.Fatalf("the lists kept %+v: %v", kept, err)
+	if kept := w.r.plans.get(session); len(kept) != 3 {
+		t.Fatalf("the list kept %+v", kept)
 	}
 	// A fresh session: its run's list is its own, from nothing.
-	fresh := w.srv.request(w.claim("SVA-12"))
-	if end := w.srv.waitEnd(t, fresh); end.State != wire.StateDone {
+	fresh := w.request(w.grant("SVA-12"))
+	if end := w.waitEnd(t, fresh); end.State != wire.StateDone {
 		t.Fatalf("run 3 ended %+v", end)
 	}
 	if got := plan(fresh); got != "ok 2 of 3 done | [x] xxxxx / [x] xxxx / [ ] xxxxx" {
@@ -227,13 +224,13 @@ func TestAPlanPastItsBoundSaysHowManyMore(t *testing.T) {
 // maxPlansBytes of entries; the list just written always stays.
 func TestTheListsKeptAreBounded(t *testing.T) {
 	t.Parallel()
-	plans := &sessionPlans{path: filepath.Join(t.TempDir(), "plans.json")}
+	plans := newSessionPlans()
 	start := time.Now()
 	for i := range 210 {
 		plans.set(fmt.Sprintf("s%03d", i), []agent.PlanTask{{ID: "1", Subject: "x", Status: agent.PlanDone}}, start.Add(time.Duration(i)*time.Second))
 	}
-	if len(plans.read()) != 200 || plans.get("s009") != nil || len(plans.get("s010")) != 1 {
-		t.Fatalf("%d kept", len(plans.read()))
+	if len(plans.plans) != 200 || plans.get("s009") != nil || len(plans.get("s010")) != 1 {
+		t.Fatalf("%d kept", len(plans.plans))
 	}
 	big := make([]agent.PlanTask, agent.MaxPlan)
 	for i := range big {
@@ -242,7 +239,7 @@ func TestTheListsKeptAreBounded(t *testing.T) {
 	for i := range 6 {
 		plans.set(fmt.Sprintf("big%d", i), big, start.Add(time.Hour+time.Duration(i)*time.Second))
 	}
-	if raw, _ := os.ReadFile(plans.path); len(raw) > maxPlansBytes+maxPlansBytes/4 || len(plans.get("big5")) != agent.MaxPlan || plans.get("big0") != nil {
-		t.Fatalf("%d bytes kept", len(raw))
+	if len(plans.get("big5")) != agent.MaxPlan || plans.get("big0") != nil {
+		t.Fatalf("%d kept", len(plans.plans))
 	}
 }

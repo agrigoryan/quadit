@@ -41,9 +41,12 @@ const (
 // (the person's ssh command) for a fetch; person is the person's own git
 // (a merge, a push): their hooks run, so env is taken as the caller built
 // it (ScriptEnv), not cut to git's; stdin is what git reads, nothing when
-// nil.
+// nil. With Groups, git starts through Groups.Start, held until its group
+// is written down (Owner, Locks), in a session of its own, and its group
+// is proven gone before the call returns: one that is not keeps its
+// record, for the recovery pass to quarantine.
 type GitCall struct {
-	Exe     string // git, found once (Tools); "": looked up on this process's PATH (the old runner's)
+	Exe     string // git, found once (Tools.Git): never looked up here
 	Dir     string
 	Env     []string
 	Hooks   string
@@ -51,8 +54,21 @@ type GitCall struct {
 	Person  bool
 	Within  time.Duration // 0: GitWithin
 	Most    int           // what it may print; 0: maxGitOutput
+	Groups  *system.Groups
+	Owner   string            // the group's owner (run/<run>/<claim>, op/<op>)
+	Locks   []system.HeldLock // the locks held while it runs, for its record
+	Ladders *system.Ladders   // how a git that outlives its time is stopped; nil: the defaults
 	stdin   []byte
 }
+
+// In is g in dir.
+func (g GitCall) In(dir string) GitCall {
+	g.Dir = dir
+	return g
+}
+
+// errNoGit is a call with no git found.
+var errNoGit = errors.New("git was not found (none on PATH, or older than Quadit needs)")
 
 // gitError is a git command that failed, with the end of what it said.
 type gitError struct {
@@ -108,22 +124,31 @@ func (g GitCall) RunCode(ctx context.Context, args ...string) ([]byte, int, erro
 	if g.Hooks != "" {
 		pre = append(pre, "-c", "core.hooksPath="+g.Hooks)
 	}
-	exe := g.Exe
-	if exe == "" {
-		exe = "git"
+	if g.Exe == "" {
+		return nil, -1, errNoGit
 	}
-	cmd := exec.CommandContext(ctx, exe, append(pre, args...)...)
-	cmd.Dir, cmd.Env, cmd.Stdin = g.Dir, gitEnvFor(g.Env, g.Network, g.Person), bytes.NewReader(g.stdin)
-	system.GitGroup(cmd)
-	cmd.WaitDelay = time.Second // a helper that holds its output does not hold the runner
 	most := g.Most
 	if most == 0 {
 		most = maxGitOutput
 	}
 	out := &BoundedBuffer{Most: most, Over: cancel}
 	said := &TailBuffer{Most: maxGitError}
-	cmd.Stdout, cmd.Stderr = out, said
-	if err := cmd.Run(); err != nil {
+	var err error
+	if g.Groups != nil {
+		cmd := exec.CommandContext(context.WithoutCancel(ctx), g.Exe, append(pre, args...)...) // stopped by its group's ladder, not by ctx
+		cmd.Dir, cmd.Env, cmd.Stdin = g.Dir, gitEnvFor(g.Env, g.Network, g.Person), bytes.NewReader(g.stdin)
+		cmd.Stdout, cmd.Stderr = out, said
+		cmd.WaitDelay = time.Second
+		err = g.runGrouped(ctx, cmd)
+	} else {
+		cmd := exec.CommandContext(ctx, g.Exe, append(pre, args...)...)
+		cmd.Dir, cmd.Env, cmd.Stdin = g.Dir, gitEnvFor(g.Env, g.Network, g.Person), bytes.NewReader(g.stdin)
+		system.GitGroup(cmd)
+		cmd.WaitDelay = time.Second // a helper that holds its output does not hold the runner
+		cmd.Stdout, cmd.Stderr = out, said
+		err = cmd.Run()
+	}
+	if err != nil {
 		code := -1
 		if exit, ok := errors.AsType[*exec.ExitError](err); ok && ctx.Err() == nil && !out.Full {
 			code = exit.ExitCode()
@@ -141,6 +166,61 @@ func (g GitCall) RunCode(ctx context.Context, args ...string) ([]byte, int, erro
 		return nil, -1, errors.New("git printed more than is read")
 	}
 	return out.b.Bytes(), 0, nil
+}
+
+// errGitLeft is a git whose group could not be proven gone: its record
+// stays, and the recovery pass quarantines what it holds.
+var errGitLeft = errors.New("something git started may still run: its group could not be proven gone")
+
+// runGrouped runs cmd through g.Groups: started held, its group written
+// down, let go, waited for until ctx ends (then the Infra ladder on its
+// session), and its group proven gone (both proofs) before its record is
+// removed.
+func (g GitCall) runGrouped(ctx context.Context, cmd *exec.Cmd) error {
+	child, err := g.Groups.Start(cmd, system.GroupSpec{Kind: system.GroupGit, Owner: g.Owner, Session: true, Locks: g.Locks,
+		Folders: []system.GroupFolder{{Path: g.Dir}}})
+	if err != nil {
+		return err
+	}
+	group := child.Group
+	defer group.Release()
+	ladders := system.DefaultLadders()
+	if g.Ladders != nil {
+		ladders = *g.Ladders
+	}
+	if err := child.Run(); err != nil {
+		group.Release()
+		group.Signal(system.SigKill)
+		_ = cmd.Wait()
+		_ = g.Groups.Settle(child.Record)
+		return err
+	}
+	exited := group.LeaderEnded()
+	select {
+	case <-exited:
+	case <-ctx.Done():
+	}
+	gone := true
+	if system.ChanOpen(exited) || group.Alive() {
+		gone = ladders.Ladder(group, ladders.Infra, exited)
+	}
+	if !gone {
+		go func() { _ = cmd.Wait() }()
+		return errGitLeft
+	}
+	err = cmd.Wait()
+	if g.Groups.Settle(child.Record) != nil {
+		// What it started may still hold its hold file: stopped as the
+		// group, then proven once more.
+		ladders.Ladder(group, ladders.Infra, nil)
+		if g.Groups.Settle(child.Record) != nil {
+			return errGitLeft
+		}
+	}
+	if err == nil && ctx.Err() != nil {
+		err = ctx.Err()
+	}
+	return err
 }
 
 // Line is run's output as one trimmed line.
@@ -301,15 +381,6 @@ var gitVersionForm = regexp.MustCompile(`^git version (\d+)\.(\d+)`)
 // ErrOldGit is a git older than gitLeast, or none: no worktree is made
 // with it.
 var ErrOldGit = fmt.Errorf("worktrees need git %d.%d or later", gitLeast[0], gitLeast[1])
-
-// CheckGit says whether the git on PATH is new enough for worktrees.
-func CheckGit(ctx context.Context, env []string) error {
-	v, err := GitCall{Env: env}.Line(ctx, "version")
-	if err != nil {
-		return fmt.Errorf("%w: git could not be run (%w)", ErrOldGit, err)
-	}
-	return GitVersionOK(v)
-}
 
 // GitVersionOK says whether what `git version` printed is gitLeast or
 // later.

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
+	"github.com/agrigoryan/quadit/internal/runner/locks"
 	"github.com/agrigoryan/quadit/internal/runner/system"
 )
 
@@ -299,11 +300,13 @@ func TestTheFolderStaysLockedWhileAnythingTheProgramStartedLives(t *testing.T) {
 	scripts, record := filepath.Join(dir, "scripts.json"), filepath.Join(dir, "record.jsonl")
 	writeJSON(t, scripts, [][]fakeagent.Step{{{Child: true}}}) // a child that outlives the program
 	t.Cleanup(func() { killRecorded(record) })
-	lock, err := folderLock(dir, dir)
+	turn, _, err := locks.Folder(t.TempDir(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := system.TryLock(lock); err != nil {
+	mine := locks.NewTable()
+	hold, err := mine.Acquire(t.Context(), 0, locks.Want{Path: turn, Mode: locks.Exclusive})
+	if err != nil {
 		t.Fatal(err)
 	}
 	exe, err := os.Executable()
@@ -313,7 +316,7 @@ func TestTheFolderStaysLockedWhileAnythingTheProgramStartedLives(t *testing.T) {
 	cmd := exec.Command(exe)
 	cmd.Env = append(os.Environ(), "FAKEAGENT=claude", "FAKEAGENT_SCRIPTS="+scripts, "FAKEAGENT_RECORD="+record)
 	cmd.Dir = dir
-	group, err := system.StartHeld(cmd, []*os.File{lock}, identityOf(t, dir), false)
+	group, err := system.StartHeld(cmd, hold.Files(turn), identityOf(t, dir), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,20 +326,22 @@ func TestTheFolderStaysLockedWhileAnythingTheProgramStartedLives(t *testing.T) {
 	}
 	<-group.LeaderEnded()
 	_ = cmd.Wait()
-	lock.Close() // the runner lets go of its own
-	again, err := folderLock(dir, dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer again.Close()
+	hold.Release() // the runner lets go of its own
 	if kid := child(record); kid == 0 || !alive(kid) {
 		t.Fatal("no child outlived the program")
 	}
-	if err := system.TryLock(again); !errors.Is(err, system.ErrLocked) {
+	other := locks.NewTable() // another install's
+	if _, err := other.Acquire(t.Context(), 0, locks.Want{Path: turn, Mode: locks.Exclusive}); !errors.Is(err, locks.ErrBusy) {
 		t.Fatalf("the folder's lock with the program's child alive: %v", err)
 	}
 	killRecorded(record)
-	eventually(t, "the folder let go", func() bool { return system.TryLock(again) == nil })
+	eventually(t, "the folder let go", func() bool {
+		h, err := other.Acquire(t.Context(), 0, locks.Want{Path: turn, Mode: locks.Exclusive})
+		if err == nil {
+			h.Release()
+		}
+		return err == nil
+	})
 }
 
 // A group left by an earlier server is signaled only while its leader is

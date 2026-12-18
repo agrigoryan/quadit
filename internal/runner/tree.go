@@ -1,0 +1,565 @@
+// A task's worktree as its claim prepares it (§5): observed under its
+// locks before a run uses it, made with `worktree add -b` between the
+// WorktreeStep none → making and making → made, its branch name taken
+// back to the engine when git already has it, and set up again until a
+// setup ran to its end.
+
+package runner
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/runner/agent"
+	"github.com/agrigoryan/quadit/internal/runner/locks"
+	"github.com/agrigoryan/quadit/internal/runner/place"
+	"github.com/agrigoryan/quadit/internal/runner/seam"
+	"github.com/agrigoryan/quadit/internal/runner/system"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
+)
+
+// treePlace is the task's worktree as the claim holds it.
+type treePlace struct {
+	id      string
+	path    string // <data>/agents/work/<id>
+	branch  string
+	base    string
+	baseOID string
+	version int64
+	admin   string // its admin dir, where its turn and presence lie
+}
+
+// repoWait is how long a preparation waits for its repository's lock:
+// the one wait it makes (§6.2).
+const repoWait = time.Minute
+
+// branchTries is how many names a preparation takes back at most.
+const branchTries = 3
+
+// prepareTree is a task's run in its worktree: the tree found made (its
+// facts observed with the claim as owner, under turn(wt) T and
+// presence(wt) shared T), or made (repository W; WorktreeStep none →
+// making; worktree add -b; turn(wt) T and presence(wt) shared T in the
+// new admin dir; making → made; the repository let go); then set up when
+// its setup has not run to its end; then each attached source's
+// presence. A tree making is observed first under the repository's lock:
+// what is there decides.
+func (c *claim) prepareTree(ctx context.Context) (ending, bool) {
+	g, s := c.g, *c.place.main
+	gt := g.Tree
+	if !id.Valid(gt.ID) || !wire.TaskKeyForm.MatchString(g.Task.Key) || s.Common == "" || s.CommonID == "" {
+		return failed(wire.ReasonStartFailed, "The task's worktree is not of a form Quadit makes one by, so it did not start.", "the tree's id, the task's key or the repository is not of its form"), false
+	}
+	t := &treePlace{id: gt.ID, path: c.r.path(dirWork, gt.ID), branch: gt.Branch, base: gt.Base, baseOID: gt.BaseOID, version: gt.Version}
+	c.place.tree = t
+	if !c.validBranch(ctx, s, t.branch) {
+		return failed(wire.ReasonStartFailed, "The task's branch name is not one git takes, so it did not start.", "the branch "+t.branch+" is not a valid name"), false
+	}
+	madeNow := false
+	switch gt.Disk {
+	case seam.DiskMade:
+		if end, ok := c.useTree(ctx, s, t); !ok {
+			return end, false
+		}
+	case seam.DiskNone, seam.DiskMaking:
+		end, made, ok := c.makeTree(ctx, s, t, gt.Disk)
+		if !ok {
+			return end, false
+		}
+		madeNow = made
+	default:
+		return failed(wire.ReasonTreeUnknown, "What is on disk of the task's worktree is not known, so it did not start: a person inspects it first.", "the tree is "+string(gt.Disk)), false
+	}
+	// The folder the source is of its repository, in the worktree.
+	sub, err := c.git(s.Path).Line(ctx, "rev-parse", "--show-prefix")
+	if err != nil {
+		return c.notReady(s, err)
+	}
+	c.place.folder = t.path
+	if sub = strings.TrimSuffix(sub, "/"); sub != "" {
+		c.place.folder = filepath.Join(t.path, filepath.FromSlash(sub))
+		if st, err := os.Lstat(c.place.folder); err != nil || !st.IsDir() {
+			return failed(wire.ReasonStartFailed, fmt.Sprintf("The folder %s is not in the worktree of %s (git ignores it, or it is not committed on %s), so the agent did not start.", sub, g.Task.Key, t.base),
+				"the folder "+sub+" is not in its worktree"), false
+		}
+	}
+	c.place.label = place.HomeLabel(c.home, c.place.folder)
+	if madeNow || gt.Setup != seam.SetupDone {
+		if end, ok := c.setUp(ctx, t); !ok {
+			return end, false
+		}
+	}
+	var wants []locks.Want
+	var held []system.HeldLock
+	for _, a := range c.place.attached {
+		w, h, err := c.presenceOf(ctx, a)
+		if err != nil {
+			return c.notReady(a, err)
+		}
+		wants, held = append(wants, w), append(held, h)
+	}
+	if len(wants) > 0 {
+		return c.take(ctx, wants, held, wire.ReasonSourceBusy)
+	}
+	return ending{}, true
+}
+
+// validBranch is whether git takes name as a branch's.
+func (c *claim) validBranch(ctx context.Context, s seam.GrantSource, name string) bool {
+	return strings.HasPrefix(name, "quadit/") && c.git(s.Path).OK(ctx, "check-ref-format", "--branch", name)
+}
+
+// treeLocks are turn(wt) T and presence(wt) shared T in the tree's admin
+// dir, with what each is for the records.
+func (c *claim) treeLocks(t *treePlace) ([]locks.Want, []system.HeldLock) {
+	check := func() error {
+		named, err := place.GitFileNames(t.path)
+		if err != nil || named != t.admin {
+			return errors.New("the worktree's .git does not name its admin dir")
+		}
+		return nil
+	}
+	turn, presence := locks.Turn(t.admin), locks.Presence(t.admin)
+	return []locks.Want{{Path: turn, Mode: locks.Exclusive, Check: check}, {Path: presence, Mode: locks.Shared}},
+		[]system.HeldLock{{Path: turn, Mode: system.LockExclusive, Place: system.Place{Tree: t.id}}, {Path: presence, Mode: system.LockShared, Place: system.Place{Tree: t.id}}}
+}
+
+// adminOf is the tree's admin dir, as its .git names it: under the
+// source's common dir's worktrees/, or none.
+func adminOf(t *treePlace, s seam.GrantSource) (string, error) {
+	named, err := place.GitFileNames(t.path)
+	switch {
+	case err != nil:
+		return "", err
+	case named == "" || !place.WithinRoot(filepath.Join(s.Common, "worktrees"), named):
+		return "", errors.New("the worktree's .git names no admin dir of its repository")
+	}
+	return filepath.Clean(named), nil
+}
+
+// useTree is a tree the engine has made: its turn and presence taken,
+// then its facts read and Observed with the claim as owner. Only made
+// goes on.
+func (c *claim) useTree(ctx context.Context, s seam.GrantSource, t *treePlace) (ending, bool) {
+	admin, err := adminOf(t, s)
+	if err != nil {
+		return c.treeNotMade(err.Error())
+	}
+	t.admin = admin
+	wants, held := c.treeLocks(t)
+	if end, ok := c.take(ctx, wants, held, wire.ReasonTreeBusy); !ok {
+		return end, false
+	}
+	disk, err := c.observe(ctx, s, t)
+	switch {
+	case err != nil:
+		return c.refused("the worktree's inspection", err), false
+	case disk != seam.DiskMade:
+		return c.treeNotMade("its facts are those of " + string(disk))
+	}
+	return ending{}, true
+}
+
+func (c *claim) treeNotMade(why string) (ending, bool) {
+	if end, ok := c.endedYet(); !ok {
+		return end, false
+	}
+	return failed(wire.ReasonTreeUnknown, "The task's worktree is not as Quadit made it ("+c.masked(why)+"), so the agent did not start: a person inspects it first.", "the tree is not made: "+why), false
+}
+
+// observe reads the tree's facts and has the engine decide them, with the
+// claim as the row's owner.
+func (c *claim) observe(ctx context.Context, s seam.GrantSource, t *treePlace) (seam.Disk, error) {
+	r := c.r
+	facts := place.ObserveWorktree(ctx, place.InspectInput{Git: r.d.Tools.Git, ID: t.id, WorkDir: r.path(dirWork), WorkID: r.workID, RemovedDir: r.path(dirRemoved), RemovedID: r.removedID,
+		Common: s.Common, CommonID: s.CommonID, Branch: t.branch, Env: place.GitEnv(r.env)})
+	if t.admin != "" && facts.AdminPath != "" && filepath.Clean(facts.AdminPath) != t.admin {
+		facts.HeadOnBranch, facts.Why = place.Unknown, "the admin dir read is not the one locked"
+	}
+	var disk seam.Disk
+	err := r.retry(ctx, "observed", func() error {
+		var err error
+		disk, err = r.d.Engine.Observed(r.d.Fence, t.id, t.version, facts, c.ref.ClaimID)
+		return err
+	})
+	return disk, err
+}
+
+// makeTree makes the tree under its repository's lock, the one wait. A
+// tree left making is observed first: made is used, none made again,
+// anything else refused. It says whether it made it now.
+func (c *claim) makeTree(ctx context.Context, s seam.GrantSource, t *treePlace, disk seam.Disk) (ending, bool, bool) {
+	r := c.r
+	repo := locks.Repository(s.Common)
+	h, err := r.locks.Acquire(ctx, repoWait, locks.Want{Path: repo, Mode: locks.Exclusive, Check: sourceCheck(s)})
+	if err != nil {
+		if end, ok := c.endedYet(); !ok {
+			return end, false, false
+		}
+		if errors.Is(err, locks.ErrBusy) {
+			return failed(wire.ReasonSourceBusy, "The task's repository stayed busy, so its worktree was not made.", err.Error()), false, false
+		}
+		end, _ := c.notReady(s, err)
+		return end, false, false
+	}
+	defer h.Release()
+	repoHeld := system.HeldLock{Path: repo, Mode: system.LockExclusive, Place: system.Place{Source: s.ID}}
+	c.place.held = append(c.place.held, repoHeld)
+	defer func() {
+		c.place.held = deleteHeld(c.place.held, repo)
+	}()
+	from := seam.DiskNone
+	if disk == seam.DiskMaking {
+		got, err := c.observe(ctx, s, t)
+		switch {
+		case err != nil:
+			return c.refused("the worktree's inspection", err), false, false
+		case got == seam.DiskMade:
+			admin, err := adminOf(t, s)
+			if err != nil {
+				end, _ := c.treeNotMade(err.Error())
+				return end, false, false
+			}
+			t.admin = admin
+			wants, held := c.treeLocks(t)
+			end, ok := c.take(ctx, wants, held, wire.ReasonTreeBusy)
+			return end, false, ok
+		case got != seam.DiskNone:
+			end, _ := c.treeNotMade("its facts are those of " + string(got))
+			return end, false, false
+		}
+	}
+	g := c.git(s.Path)
+	if t.baseOID == "" {
+		b, err := c.freshBase(ctx, g, t.base)
+		if err != nil {
+			end, _ := c.notReady(s, err)
+			return end, false, false
+		}
+		t.baseOID = b.Commit
+	}
+	for try := 1; ; try++ {
+		if g.OK(ctx, "rev-parse", "--verify", "--quiet", "refs/heads/"+t.branch) {
+			// Git has the name already: the engine gives another (§5.2).
+			if try > branchTries {
+				return failed(wire.ReasonStartFailed, "Git already had every branch name Quadit gave the task's worktree.", "branch names taken"), false, false
+			}
+			name, err := r.d.Engine.BranchTaken(c.ref, t.id, t.branch)
+			if err != nil {
+				return c.refused("a new branch name", err), false, false
+			}
+			c.transcript.notice(fmt.Sprintf("The branch %s was taken in git: the worktree is made on %s", t.branch, name))
+			t.branch, from = name, seam.DiskNone
+			if !c.validBranch(ctx, s, t.branch) {
+				return failed(wire.ReasonStartFailed, "The task's branch name is not one git takes, so it did not start.", "the branch "+t.branch+" is not a valid name"), false, false
+			}
+			continue
+		}
+		if from == seam.DiskNone {
+			if err := r.retry(ctx, "making", func() error {
+				return r.d.Engine.WorktreeStep(c.ref, t.id, seam.DiskNone, seam.DiskMaking, seam.TreeFacts{Branch: t.branch, BaseOID: t.baseOID})
+			}); err != nil {
+				return c.refused("the worktree's making", err), false, false
+			}
+			from = seam.DiskMaking
+		}
+		if _, err := g.Run(ctx, "worktree", "add", "-b", t.branch, t.path, t.baseOID); err != nil {
+			if g.OK(ctx, "rev-parse", "--verify", "--quiet", "refs/heads/"+t.branch) && try <= branchTries {
+				continue // add -b refuses a branch that is there before it makes anything (§16 #27)
+			}
+			if end, ok := c.endedYet(); !ok {
+				return end, false, false
+			}
+			words := c.masked(place.GitWords(err))
+			return failed(wire.ReasonStartFailed, fmt.Sprintf("Quadit could not make the worktree of %s: %s", c.g.Task.Key, words), "its worktree: "+words), false, false
+		}
+		break
+	}
+	admin, err := adminOf(t, s)
+	if err != nil {
+		end, _ := c.treeNotMade(err.Error())
+		return end, false, false
+	}
+	t.admin = admin
+	wants, held := c.treeLocks(t)
+	if end, ok := c.take(ctx, wants, held, wire.ReasonTreeBusy); !ok {
+		return end, false, false
+	}
+	if err := r.retry(ctx, "made", func() error {
+		return r.d.Engine.WorktreeStep(c.ref, t.id, seam.DiskMaking, seam.DiskMade, seam.TreeFacts{Branch: t.branch, BaseOID: t.baseOID})
+	}); err != nil {
+		return c.refused("the worktree's making", err), false, false
+	}
+	c.transcript.notice(fmt.Sprintf("Made a worktree on %s from %s at %s", t.branch, t.base, place.ShortCommit(t.baseOID)))
+	return ending{}, true, true
+}
+
+func deleteHeld(held []system.HeldLock, path string) []system.HeldLock {
+	out := held[:0]
+	for _, h := range held {
+		if h.Path != path {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+// freshBase is the base, origin's fetched first (only the base branch,
+// into its remote-tracking branch): a fetch that fails is a notice, and
+// the base as last fetched is used.
+func (c *claim) freshBase(ctx context.Context, g place.GitCall, name string) (place.Base, error) {
+	if place.HasOrigin(ctx, g) && name != "" {
+		fetch := g
+		fetch.Network = true
+		if err := place.FetchBase(ctx, fetch, name); err != nil {
+			if ctx.Err() != nil {
+				return place.Base{}, err
+			}
+			c.transcript.notice(fmt.Sprintf("Could not fetch %s of origin, so the base is as it was last fetched: %s", name, c.masked(place.GitWords(err))))
+		}
+	}
+	return place.FindBase(ctx, g, name)
+}
+
+// head is the run's worktree as it ended: its branch's commit, which the
+// engine keeps as the tree's head (§6.7 row 13).
+func (t *treePlace) head(ctx context.Context, c *claim) *wire.Tree {
+	oid, err := c.git(t.path).Line(ctx, "rev-parse", "--verify", "--quiet", "refs/heads/"+t.branch+"^{commit}")
+	if err != nil || oid == "" {
+		c.log.Line("end", "its worktree's head could not be read")
+		return nil
+	}
+	return &wire.Tree{Head: oid}
+}
+
+// setupProgram is the worktree's own .quadit/setup ("": none): a regular
+// file, through no symlink; executable on macOS and Linux.
+func setupProgram(path string) (string, error) {
+	dir := filepath.Join(path, ".quadit")
+	st, err := os.Lstat(dir)
+	switch {
+	case place.IsGone(err):
+		return "", nil
+	case err != nil:
+		return "", err
+	case !st.IsDir():
+		return "", errors.New(".quadit is not a folder (a symlink is not followed)")
+	}
+	file := filepath.Join(dir, "setup")
+	st, err = os.Lstat(file)
+	switch {
+	case place.IsGone(err):
+		return "", nil
+	case err != nil:
+		return "", err
+	case !st.Mode().IsRegular():
+		return "", errors.New(".quadit/setup is not a regular file (a symlink is not run)")
+	case runtime.GOOS != "windows" && st.Mode().Perm()&0o111 == 0:
+		return "", errors.New(".quadit/setup is not executable (chmod +x .quadit/setup)")
+	}
+	return file, nil
+}
+
+// setUp copies what .worktreeinclude names, then runs the worktree's own
+// .quadit/setup when it has one, to its end (§5.3): running is written
+// before, done or failed after; a setup that failed, or found running,
+// runs again before the next program.
+func (c *claim) setUp(prep context.Context, t *treePlace) (ending, bool) {
+	r := c.r
+	state := func(s string) (ending, bool) {
+		err := r.retry(prep, "setup", func() error {
+			return r.d.Engine.WorktreeStep(c.ref, t.id, seam.DiskMade, seam.DiskMade, seam.TreeFacts{Branch: t.branch, BaseOID: t.baseOID, Setup: s})
+		})
+		if err != nil {
+			return c.refused("the worktree's setup", err), false
+		}
+		return ending{}, true
+	}
+	if end, ok := state(seam.SetupRunning); !ok {
+		return end, false
+	}
+	inc, err := place.CopyIncluded(prep, c.git(c.place.main.Path), c.place.main.Path, t.path, place.MaxIncludeFiles)
+	switch {
+	case err != nil && prep.Err() == nil:
+		c.transcript.notice("Could not copy what .worktreeinclude names: " + c.masked(wire.OneLine(err.Error(), 200)))
+	case inc.Copied > 0 || len(inc.LeftOut) > 0:
+		words := fmt.Sprintf("Copied %s (%s) of .worktreeinclude from the main checkout", place.Plural(inc.Copied, "file", "files"), place.SizeWords(inc.Bytes))
+		if len(inc.LeftOut) > 0 {
+			words += "; left out: " + strings.Join(inc.LeftOut, ", ")
+		}
+		c.transcript.notice(c.masked(words))
+	}
+	if end, ok := c.endedYet(); !ok {
+		return end, false
+	}
+	setup, err := setupProgram(t.path)
+	if err != nil {
+		words := c.masked(wire.OneLine(err.Error(), 200))
+		if end, ok := state(seam.SetupFailed); !ok {
+			return end, false
+		}
+		return failed(wire.ReasonStartFailed, fmt.Sprintf("The worktree's .quadit/setup cannot be run (%s), so the agent did not start; the next run tries it again.", words),
+			".quadit/setup cannot be run: "+words), false
+	}
+	if setup == "" {
+		return state(seam.SetupDone)
+	}
+	c.transcript.notice("Running .quadit/setup")
+	began := time.Now()
+	lines, err := c.runSetup(prep, t, setup)
+	took := time.Since(began)
+	if errors.Is(err, errSetupCut) {
+		if end, ok := c.endedYet(); !ok {
+			return end, false
+		}
+	}
+	if err != nil {
+		if end, ok := state(seam.SetupFailed); !ok {
+			return end, false
+		}
+		words := c.masked(err.Error())
+		final := fmt.Sprintf("The worktree's .quadit/setup failed (%s), so the agent did not start; the next run tries it again.", words)
+		if lines != "" {
+			final += " Its last lines:\n" + lines
+		}
+		c.transcript.notice(".quadit/setup failed: " + words)
+		return failed(wire.ReasonStartFailed, final, ".quadit/setup failed: "+words), false
+	}
+	if end, ok := state(seam.SetupDone); !ok {
+		return end, false
+	}
+	c.transcript.notice(fmt.Sprintf("Ran .quadit/setup in %s s", strconv.Itoa(int(took.Round(time.Second).Seconds()))))
+	return ending{}, true
+}
+
+// errSetupCut is a setup ended by a stop, or the runner stopping: not a
+// failure of the setup's own.
+var errSetupCut = errors.New("the setup was cut short")
+
+// The bounds of a setup's last lines told.
+const (
+	setupLines     = 20
+	setupLinesMost = 2000
+)
+
+// runSetup runs the worktree's .quadit/setup in it, through the groups
+// like a program: held until its group is written down, with the
+// claim's locks, which it and all it starts inherit. Its environment is
+// the scripts' (§10) with the run's variables and the worktree's; it
+// runs at most setupWithin, until prep ends; what it started and left
+// running is stopped with it. It gives its last lines, masked.
+func (c *claim) runSetup(prep context.Context, t *treePlace, setup string) (string, error) {
+	r := c.r
+	cmd, err := place.SetupCommand(prep, r.env, setup)
+	if err != nil {
+		return "", fmt.Errorf("it could not be started: %w", err)
+	}
+	cmd.Dir = t.path
+	cmd.Env = append(c.scriptEnv(), "QUADIT_TASK="+c.g.Task.Key, "QUADIT_WORKTREE="+t.path, "QUADIT_MAIN_CHECKOUT="+c.place.main.Path)
+	out := &place.TailBuffer{Most: 16 << 10}
+	cmd.Stdout, cmd.Stderr = out, out
+	cmd.WaitDelay = 2 * time.Second // what it left holding its output does not hold the run
+	child, err := r.groups.Start(cmd, system.GroupSpec{Kind: system.GroupSetup, Owner: c.owner(), Inherit: c.place.files(), Locks: c.held(), Folders: c.place.folders()})
+	if err != nil {
+		return "", fmt.Errorf("it could not be started: %w", err)
+	}
+	c.addGroup(child.Record)
+	group := child.Group
+	defer group.Release()
+	abandon := func() {
+		group.Release()
+		group.Signal(system.SigKill)
+		_ = cmd.Wait()
+	}
+	if prep.Err() != nil {
+		abandon()
+		return "", errSetupCut
+	}
+	if err := child.Run(); err != nil {
+		abandon()
+		return "", fmt.Errorf("it could not be let go: %w", err)
+	}
+	if group.LaunchSaid(system.LaunchWithin, c.forceAsked) == system.LaunchFolderMoved {
+		_ = cmd.Wait()
+		return "", errors.New("its worktree was moved or replaced as it started")
+	}
+	exited := group.LeaderEnded()
+	timer := time.NewTimer(r.t.setupWithin)
+	defer timer.Stop()
+	var why error
+	select {
+	case <-exited:
+	case <-timer.C:
+		why = fmt.Errorf("it took longer than %s", r.t.setupWithin)
+	case <-prep.Done():
+		why = errSetupCut
+	}
+	if (system.ChanOpen(exited) || group.Alive()) && !r.t.ladders.Ladder(group, r.t.ladders.Infra, exited) {
+		// Something of it may still run: the claim's end quarantines it.
+		go func() { _ = cmd.Wait() }()
+		return c.setupLines(out), errors.New("what it started could not be stopped")
+	}
+	_ = cmd.Wait()
+	switch {
+	case why != nil:
+		return c.setupLines(out), why
+	case cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 0:
+		return c.setupLines(out), fmt.Errorf("it ended with %s", cmd.ProcessState)
+	}
+	return "", nil
+}
+
+// setupLines are the last lines a setup printed: masked first, then cut,
+// so no secret is cut in two; a first line cut by the tail kept is
+// dropped.
+func (c *claim) setupLines(out *place.TailBuffer) string {
+	text, cut := out.Tail()
+	if cut {
+		_, text, _ = strings.Cut(text, "\n")
+	}
+	return lastLines(c.masked(text))
+}
+
+// lastLines are the last lines of text, bounded.
+func lastLines(text string) string {
+	lines := strings.Split(strings.TrimRight(strings.ToValidUTF8(text, "�"), "\n"), "\n")
+	text = strings.Join(lines[max(0, len(lines)-setupLines):], "\n")
+	if len(text) > setupLinesMost {
+		text = "…" + strings.ToValidUTF8(text[len(text)-setupLinesMost:], "")
+	}
+	return strings.TrimSpace(text)
+}
+
+// vars are the run's variables: what its program and its setup are
+// given of Quadit (§10).
+func (c *claim) vars() *agent.RunVars {
+	slot := ""
+	if c.g.Tree != nil {
+		slot = strconv.Itoa(c.g.Tree.Slot)
+	}
+	return &agent.RunVars{URL: c.r.d.RunURL, Workspace: c.g.Workspace, Token: c.g.Token, Run: c.ref.Run, Slot: slot}
+}
+
+// programEnv is the environment of the run's program (§10): the base as
+// agent.ProgramEnv keeps it, the run's variables, the run's home with the
+// programs' own folders under it, and the program's own.
+func (c *claim) programEnv() []string {
+	r := c.r
+	return append(agent.ProgramHome(agent.ProgramEnv(r.env, r.d.PassEnv, r.d.Quadit, c.vars()), c.home), c.prog.Env()...)
+}
+
+// scriptEnv is the environment of a worktree's setup (§10): the base as
+// place.ScriptEnv keeps it (never a provider's key or sign-in), the run's
+// variables and the run's home. The caller adds the worktree's.
+func (c *claim) scriptEnv() []string {
+	r := c.r
+	return append(agent.WithHome(place.ScriptEnv(r.env, r.d.PassEnv, r.d.Quadit), c.home), c.vars().Env()...)
+}

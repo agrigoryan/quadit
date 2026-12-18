@@ -307,7 +307,7 @@ func registration(f *WorktreeFacts, in InspectInput) {
 		if folder.fact != Present {
 			continue
 		}
-		named, err := gitFileNames(folder.path)
+		named, err := GitFileNames(folder.path)
 		switch {
 		case err != nil:
 			f.Registration = Unknown
@@ -336,7 +336,7 @@ func namesAnAdmin(f *WorktreeFacts, in InspectInput) bool {
 		if folder.fact != Present {
 			continue
 		}
-		named, err := gitFileNames(folder.path)
+		named, err := GitFileNames(folder.path)
 		if err != nil || named != "" {
 			return true
 		}
@@ -344,9 +344,9 @@ func namesAnAdmin(f *WorktreeFacts, in InspectInput) bool {
 	return false
 }
 
-// gitFileNames is the admin dir a folder's .git file names; "" when it
+// GitFileNames is the admin dir a folder's .git file names; "" when it
 // has no .git, or one that is no file naming a dir.
-func gitFileNames(folder string) (string, error) {
+func GitFileNames(folder string) (string, error) {
 	path := filepath.Join(folder, ".git")
 	st, err := os.Lstat(path)
 	if IsGone(err) {

@@ -244,8 +244,7 @@ func TestATextBeingSaidKeepsSecretsAtItsEdges(t *testing.T) {
 	}
 }
 
-// The runner stopping, or the server taking no renewal, while a text is
-// said: the end's last message is what the agent said; why it stopped is
+// The runner stopping while a text is said: the end's last message is what the agent said; why it stopped is
 // the end's reason.
 func TestARunInterruptedMidTextEndsWithItsWords(t *testing.T) {
 	t.Parallel()
@@ -255,14 +254,18 @@ func TestARunInterruptedMidTextEndsWithItsWords(t *testing.T) {
 		{Out: streamLine("", "msg_1", textDelta(0, "Halfway"))},
 		{UntilSignal: []string{"{}"}},
 	})
-	run := w.srv.request(w.claim("SVA-12"))
+	run := w.request(w.grant("SVA-12"))
 	w.serve()
-	w.srv.waitFor(t, "the text said", func(f *fakeServer) bool { return len(f.runs[run].items) > 0 })
+	w.waitFor(t, "the text said", func() bool { return len(w.transcript(run)) > 0 })
 	if err := w.stop(); err != nil {
 		t.Fatal(err)
 	}
-	end := w.srv.run(run).end
-	if end == nil || end.State != wire.StateFailed || end.Reason != wire.ReasonInterrupted || end.Final != "Halfway" {
+	ends := w.ends(run)
+	if len(ends) != 1 {
+		t.Fatalf("the ends: %+v", ends)
+	}
+	end := ends[0]
+	if end.State != wire.StateFailed || end.Reason != wire.ReasonInterrupted || end.Final != "Halfway" {
 		t.Fatalf("the end: %+v", end)
 	}
 	raw, _ := os.ReadFile(filepath.Join(w.dir, "logs", run+".log"))

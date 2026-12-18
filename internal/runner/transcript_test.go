@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/runner/agent"
-	"github.com/agrigoryan/quadit/internal/runner/masker"
 	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
@@ -429,16 +428,13 @@ func TestAnEditsDiffIsKeptAsFarAsSentAndItsLinesAllCounted(t *testing.T) {
 	}
 }
 
-// The run token, the computer's token and the secrets of the program's
-// environment are masked, the longest first; their escaped forms found.
-func TestTheRunsSecretsAreMaskedAndTheirEscapedFormsFound(t *testing.T) {
-	t.Parallel()
-	mask, secrets := newMask("qd_runtoken123", "qrunner_computer", []string{"A_KEY=key-0123456789", "LONG_KEY=key-0123456789-more", "PATH=/usr/bin/long/enough", "X_TOKEN=qd_runtoken123"})
-	got := mask.Replace("qd_runtoken123 qrunner_computer key-0123456789-more key-0123456789 /usr/bin/long/enough")
-	if got != "[run token] [secret] [secret] [secret] /usr/bin/long/enough" || len(secrets) != 4 || secrets[0] != "qd_runtoken123" {
-		t.Fatalf("masked %q; secrets %q", got, secrets)
+// lostNotice is the notice of items let go of, and how many it says.
+func lostNotice(items []wire.RunItem) (wire.RunItem, int) {
+	for _, it := range items {
+		var n int
+		if _, err := fmt.Sscanf(it.Title, "%d items of this run could not be sent", &n); err == nil && it.Kind == wire.ItemNotice {
+			return it, n
+		}
 	}
-	if !masker.Hides(`\u0071runner_computer`, secrets...) || masker.Hides(`\u0071uiet`, secrets...) {
-		t.Fatal("an escaped secret not found, or one found that is not there")
-	}
+	return wire.RunItem{}, -1
 }

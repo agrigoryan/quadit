@@ -317,15 +317,6 @@ func (g *ProcessGroup) Alive() bool {
 	return g.Check() == ProcessOurs
 }
 
-// groupMembers are the processes of a group by its id beside its
-// program's: on Windows a group is its job, which ends whole when the
-// runner that held it ends, so none is ever left without its program.
-func groupMembers(int) ([]int, error) { return nil, nil }
-
-// sameBoot: a group is never left on Windows, so what boot a start is of
-// decides nothing; it is taken as this one.
-func sameBoot(string) (bool, error) { return true, nil }
-
 // gone reports whether the group surely has nothing left: what a ladder
 // whose signal could not go asks.
 func (g *ProcessGroup) gone() bool {

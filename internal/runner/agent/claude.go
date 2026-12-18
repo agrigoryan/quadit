@@ -264,13 +264,10 @@ func (ClaudeCode) KeyInEnv(env []string) (string, bool) {
 	return "", false
 }
 
-// ClaudeHome is where Claude Code keeps its settings and sessions.
-func ClaudeHome(home string) string {
-	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
-		return dir
-	}
-	return filepath.Join(home, ".claude")
-}
+// ClaudeHome is where Claude Code keeps its settings and sessions, of
+// the program's home chosen for the run: the runner sets
+// CLAUDE_CONFIG_DIR to it (ProgramHome), never passes one through.
+func ClaudeHome(home string) string { return filepath.Join(home, ".claude") }
 
 // ClaudeProjectName is the name Claude Code gives the folder it keeps a
 // project's sessions in, from the project folder's path: every UTF-16 unit

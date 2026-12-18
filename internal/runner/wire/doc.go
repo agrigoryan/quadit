@@ -1,4 +1,4 @@
-// Package wire is what a runner asks of Quadit and what Quadit answers:
-// the Server interface, the shapes of its calls, the Server over HTTP,
-// the forms and the cuts of what is sent, and words as they are sent.
+// Package wire holds the shapes the runner and the engine share across
+// the seam (an accept, items, an end, the programs found), the forms and
+// the cuts of what is written, and words as they are written.
 package wire

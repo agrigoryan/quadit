@@ -39,17 +39,17 @@ const (
 // the folder while it ran are counted as its.
 type GitState struct {
 	folder  string
-	env     []string
+	g       GitCall
 	base    string                     // the commit (or the empty tree of a repository with none)
 	changes map[string]wire.FileChange // tracked files that differed from base, by path in the folder
 	others  map[string]FileMark        // untracked regular files, not ignored
 }
 
-// GitNow is the git state of folder, nil when it is not in a git
+// GitNow is the git state of g.Dir, nil when it is not in a git
 // repository or git cannot tell (none is installed, it refuses the folder,
 // ctx ended).
-func GitNow(ctx context.Context, folder string, env []string) *GitState {
-	st := &GitState{folder: folder, env: env}
+func GitNow(ctx context.Context, g GitCall) *GitState {
+	st := &GitState{folder: g.Dir, g: g}
 	inside, err := st.git(ctx, "rev-parse", "--is-inside-work-tree")
 	if err != nil || strings.TrimSpace(string(inside)) != "true" {
 		return nil
@@ -158,7 +158,7 @@ func (st *GitState) read(ctx context.Context) (map[string]wire.FileChange, map[s
 // git runs git in the folder, hardened (GitCall), and gives what it
 // printed.
 func (st *GitState) git(ctx context.Context, args ...string) ([]byte, error) {
-	return GitCall{Dir: st.folder, Env: st.env}.Run(ctx, args...)
+	return st.g.Run(ctx, args...)
 }
 
 // LinesOf is how many lines a new file holds: 0 for a binary one (a NUL

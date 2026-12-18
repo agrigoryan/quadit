@@ -1,0 +1,161 @@
+package runner
+
+import (
+	"errors"
+	"sync"
+	"time"
+
+	"github.com/agrigoryan/quadit/internal/runner/seam"
+)
+
+// itemsWriter is a claim's one writer of its transcript and its accept
+// (§3): one batch in flight at most, batches coalesced every items while
+// the program runs, a write that did not commit taken again with what
+// came since (its ordinals unchanged), and everything flushed before the
+// End.
+type itemsWriter struct {
+	c       *claim
+	wake    chan struct{}
+	stop    chan struct{}
+	done    chan struct{}
+	stopped sync.Once
+}
+
+func newItemsWriter(c *claim) *itemsWriter {
+	return &itemsWriter{c: c, wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{})}
+}
+
+// kick asks for a write now (an accept made).
+func (w *itemsWriter) kick() {
+	select {
+	case w.wake <- struct{}{}:
+	default:
+	}
+}
+
+// loop writes every items until close.
+func (w *itemsWriter) loop() {
+	defer close(w.done)
+	c := w.c
+	beat := c.r.t.itemsBeat
+	if beat == nil {
+		tick := time.NewTicker(c.r.t.items)
+		defer tick.Stop()
+		beat = tick.C
+	}
+	wait := c.r.t.retryFirst
+	for {
+		select {
+		case <-w.stop:
+			return
+		case <-c.r.lost:
+			c.transcript.close()
+			return
+		case <-beat:
+		case <-w.wake:
+		}
+		if w.round() {
+			wait = c.r.t.retryFirst
+			continue
+		}
+		// Not committed: taken again after a while, what came since with it.
+		if !sleepUntil(wait, w.stop, c.r.lost) {
+			continue
+		}
+		wait = min(2*wait, c.r.t.retryMost)
+	}
+}
+
+// sleepUntil waits d unless stop or lost closes first; it says whether d
+// passed.
+func sleepUntil(d time.Duration, stop, lost <-chan struct{}) bool {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return true
+	case <-stop:
+		return false
+	case <-lost:
+		return false
+	}
+}
+
+// round writes the accept when one waits, then the transcript's batches
+// until nothing is left; it says whether everything committed.
+func (w *itemsWriter) round() bool {
+	c := w.c
+	if !w.sendAccept() {
+		return false
+	}
+	for {
+		batch, ok := c.transcript.take()
+		if !ok {
+			return true
+		}
+		err := c.r.d.Engine.Items(c.ref, batch.ItemsWrite)
+		switch _, refused := seam.AsRefused(err); {
+		case err == nil:
+			c.transcript.sent(batch)
+		case c.r.fenced(err):
+			c.transcript.close()
+			return false
+		case refused:
+			c.transcript.refused(batch)
+		default:
+			c.log.Line("items", "a batch did not commit: "+c.masked(err.Error()))
+			return false
+		}
+	}
+}
+
+// sendAccept writes the accept made, once: superseded, the claim's
+// program is stopped and its run is the engine's to end (§3); refused,
+// the claim stops. It says whether nothing waits.
+func (w *itemsWriter) sendAccept() bool {
+	c := w.c
+	c.mu.Lock()
+	a, done := c.accept, c.acceptDone
+	c.mu.Unlock()
+	if a == nil || done {
+		return true
+	}
+	_, err := c.r.d.Engine.Accept(c.ref, *a)
+	switch _, refused := seam.AsRefused(err); {
+	case err == nil:
+	case errors.Is(err, seam.ErrSuperseded):
+		c.log.Line("accept", "superseded: the program is stopped")
+		c.supersededOnce.Do(func() { close(c.superseded) })
+	case c.r.fenced(err):
+		return false
+	case refused:
+		c.log.Line("accept", "refused: "+c.masked(err.Error()))
+		c.stop(false)
+	default:
+		c.log.Line("accept", "not committed: "+c.masked(err.Error()))
+		return false
+	}
+	c.mu.Lock()
+	c.acceptDone = true
+	c.mu.Unlock()
+	return true
+}
+
+// close stops the loop, then flushes what is left: the accept and every
+// batch, each written again until it commits, the hold is lost or the
+// writes' time is over. Nothing is dropped meanwhile; what is left then
+// is not written.
+func (w *itemsWriter) close() {
+	c := w.c
+	w.stopped.Do(func() { close(w.stop) })
+	<-w.done
+	wait := c.r.t.retryFirst
+	for !w.round() {
+		if c.r.holdLost() || !sleepCtx(c.writes, wait) {
+			c.log.Line("items", "the transcript's last batches were not written")
+			break
+		}
+		wait = min(2*wait, c.r.t.retryMost)
+	}
+	c.transcript.close()
+}

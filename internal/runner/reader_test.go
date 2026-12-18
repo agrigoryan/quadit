@@ -99,11 +99,11 @@ func TestEachReaderTakesOnlyWhatItsEvidenceSays(t *testing.T) {
 func TestAProgramThatEndsWellWithoutTakingTheTaskOnIsNotDone(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "claude", fixture("claude-recorded-compaction", 0, ""))
-	run := w.srv.request(w.claim("SVA-12"))
+	run := w.request(w.grant("SVA-12"))
 	w.serve()
-	end := w.srv.waitEnd(t, run)
-	if r := w.srv.run(run); end.State != wire.StateFailed || end.Reason != wire.ReasonProgramError || !strings.Contains(end.Final, "without taking the task on") || r.accepted != nil {
-		t.Fatalf("the end %+v, accepted %+v", end, r.accepted)
+	end := w.waitEnd(t, run)
+	if end.State != wire.StateFailed || end.Reason != wire.ReasonProgramError || !strings.Contains(end.Final, "without taking the task on") || w.accepted(run) != nil {
+		t.Fatalf("the end %+v, accepted %+v", end, w.accepted(run))
 	}
 }
 

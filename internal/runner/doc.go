@@ -1,33 +1,33 @@
-// Package runner is the runner: what serves a person's computer to Quadit,
-// claiming the runs of agents given work by that person and starting the
-// agent programs for them in the person's folders. Its face is Serve and
-// its Config; the person's commands (quadit runner …) read and write the
-// computer's Setup and call the Server for it.
+// Package runner is the runner component of the holder (§2): it is
+// granted claims by the engine across the seam (seam.Engine) and runs the
+// agent programs for them in the sources and trees on this host. Its face
+// is New, Run, Wake and Await (seam.Host). It reads no process-global
+// state: the environment, the home, the tools and the clock are its Deps.
 //
-// It hides the protocol's rhythm (claims, renewals, long polls, reports
-// sent again under their ids), each program's command line, output
-// format, error words and session files, and each system's way of
-// grouping and stopping processes. Nothing in it reads a login file or
-// assumes a terminal or a desktop.
+// It hides each claim's life on the seam (a reservation, the grant,
+// Preparing, the locks, the tree, setup, Launched before the gate, the
+// accept, the transcript, the end and the reap), each program's command
+// line, output format, error words and session files, and each system's
+// way of grouping and stopping processes.
 //
-// Below it, each a package of its own: agent (the programs), place (git
-// and worktrees), system (each system's processes, locks and files) and
-// wire (the server's calls and their shapes).
+// Below it, each a package of its own: seam (the engine's calls), agent
+// (the programs), place (git, trees and their facts), locks (the lock
+// files beside git), system (each system's processes, groups and files),
+// masker (what is never written), ops (the operations on trees) and wire
+// (the shapes written across the seam).
 //
 // Files:
 //
-//	serve.go           Serve: one runner per computer, recovery first, registration, the claims
-//	run.go             one run: its record, folder, session, attempts and end
-//	attempt.go         one start of a program, watched until it ends
-//	transcript.go      a run's transcript: the program's events made items, held until sent
-//	recover.go         what an earlier runner left, finished before anything new
-//	runfiles.go        a run's files, by its id and its claim's
-//	inspect.go         what the person's commands read of the runs (status, clear, forget)
-//	local.go           the computer's local state: Setup, run records, locks, logs, session marks
-//	prompt.go          the prompts a run gives its program
-//	worktree_run.go    a run in a folder of worktree mode
-//	sweep.go           the worktrees looked at, kept or removed
-//	merge.go           quadit runner merge
-//	runlog.go          a run's log of what its program printed
-//	fakeagent/         a stand-in for the programs, for tests
+//	runner.go       Deps, New, Run: the holder's loop, the reservations and the grants
+//	claim.go        one claim: its life from its grant to its Reaped
+//	prepare.go      its place: the sources, the folder of a chat of no project, the locks
+//	tree.go         a task's worktree: observed, made, set up
+//	attempt.go      one start of a program, held until Launched, watched until it ends
+//	items.go        the claim's one writer of its accept and its transcript
+//	transcript.go   a run's transcript: the program's events made items, held until written
+//	claim_prompt.go the prompt of a claim, from its grant
+//	prompt.go       the prompts a run gives its program
+//	sessions.go     the sessions' marks and lists, and the logs kept
+//	runlog.go       a run's log of what its program printed
+//	fakeagent/      a stand-in for the programs, for tests
 package runner

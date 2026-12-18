@@ -94,3 +94,41 @@ func WithHome(env []string, home string) []string {
 	}
 	return out
 }
+
+// homeSet are the variables ProgramHome sets from the run's home.
+var homeSet = []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME"}
+
+// ProgramHome is a program's env with its home (WithHome) and the
+// programs' own folders under it: CLAUDE_CONFIG_DIR and CODEX_HOME set
+// from home, whatever the base had (§10: never passed through), so the
+// session a run looks for is where its program keeps it.
+func ProgramHome(env []string, home string) []string {
+	if home == "" {
+		return env
+	}
+	out := slices.DeleteFunc(WithHome(env, home), func(kv string) bool {
+		name, _, _ := strings.Cut(kv, "=")
+		return slices.Contains(homeSet, system.EnvName(name))
+	})
+	return append(out, "CLAUDE_CONFIG_DIR="+ClaudeHome(home), "CODEX_HOME="+CodexHome(home))
+}
+
+// FamilyValues are the values env gives a program by its families
+// (programFamilies, and the Google sign-in's names), the homes set by
+// ProgramHome left out: what the one masker is given of a program's
+// environment (§2.2), whatever a name seems to say.
+func FamilyValues(env []string) []string {
+	var out []string
+	for _, kv := range env {
+		name, value, _ := strings.Cut(kv, "=")
+		upper := system.EnvName(name)
+		if value == "" || slices.Contains(homeSet, upper) {
+			continue
+		}
+		if slices.ContainsFunc(programFamilies, func(f string) bool { return strings.HasPrefix(upper, f) }) ||
+			strings.HasPrefix(upper, "GOOGLE_") || upper == "CLOUD_ML_REGION" {
+			out = append(out, value)
+		}
+	}
+	return out
+}

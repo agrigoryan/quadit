@@ -169,7 +169,7 @@ func groupSays(g *system.ProcessGroup, pid int) string {
 func TestTheFilesOfARunFollowNoLinkAndWaitOnNoPipe(t *testing.T) {
 	t.Parallel()
 	dir := gitRepo(t, map[string]string{"a.txt": "a\n"})
-	st := place.GitNow(context.Background(), dir, testGitEnv())
+	st := place.GitNow(context.Background(), testGit(t, dir, testGitEnv()))
 	outside := filepath.Join(t.TempDir(), "secret.txt")
 	write(t, outside, "x\ny\n")
 	if err := os.Symlink(outside, filepath.Join(dir, "link.txt")); err != nil {

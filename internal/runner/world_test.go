@@ -1,9 +1,10 @@
 package runner
 
 import (
-	"bytes"
+	"cmp"
 	"context"
-	"errors"
+	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,8 +13,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agrigoryan/quadit/internal/auth"
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
+	"github.com/agrigoryan/quadit/internal/runner/masker"
+	"github.com/agrigoryan/quadit/internal/runner/place"
+	"github.com/agrigoryan/quadit/internal/runner/seam"
+	"github.com/agrigoryan/quadit/internal/runner/seam/seamtest"
 	"github.com/agrigoryan/quadit/internal/runner/system"
 	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
@@ -22,15 +28,13 @@ import (
 // real ones; the idle watchdog's limit stays, driven by the test clock.
 func testTimings() *timings {
 	return &timings{
-		claimWait: 200 * time.Millisecond, watchWait: 200 * time.Millisecond, renew: 20 * time.Millisecond, unrenewed: 5 * time.Minute, items: 10 * time.Millisecond, forceWatch: 20 * time.Millisecond,
+		round: 20 * time.Millisecond, items: 10 * time.Millisecond, retryFirst: 5 * time.Millisecond, retryMost: 20 * time.Millisecond, writesAfter: 5 * time.Second,
 		idle: 30 * time.Minute, watchdogTick: 5 * time.Millisecond,
 		ladders: system.Ladders{Stop: []system.LadderStep{{Sig: system.SigInterrupt, Within: 2 * time.Second}, {Sig: system.SigTerminate, Within: time.Second}, {Sig: system.SigKill, Within: time.Second}},
 			Infra: []system.LadderStep{{Sig: system.SigTerminate, Within: time.Second}, {Sig: system.SigKill, Within: time.Second}}, Force: []system.LadderStep{{Sig: system.SigKill, Within: time.Second}}, Poll: 2 * time.Millisecond},
 		drain: 2 * time.Second, attemptWaits: []time.Duration{5 * time.Millisecond, 5 * time.Millisecond},
-		sessionQuiet: 5 * time.Minute, sessionCheck: 10 * time.Millisecond, folderPoll: 5 * time.Millisecond,
-		probe: time.Hour, probeWithin: 10 * time.Second, awayFirst: 5 * time.Millisecond, awayMax: 20 * time.Millisecond,
-		endOnStop: time.Second, lastSends: 2 * time.Second, syncFolders: 5 * time.Second, promptWrite: 5 * time.Second,
-		setupWithin: 10 * time.Second, sweepEvery: time.Hour, fetchEvery: time.Hour,
+		sessionQuiet: 5 * time.Minute, sessionCheck: 10 * time.Millisecond, probeWithin: 10 * time.Second, promptWrite: 5 * time.Second,
+		setupWithin: 10 * time.Second, goneWithin: 2 * time.Second,
 	}
 }
 
@@ -41,21 +45,9 @@ type testClock struct {
 	start     time.Time
 	held      bool
 	awakeHeld time.Duration
-	ahead     time.Duration // the wall clock moved, as by a sleep
 }
 
-func (c *testClock) Now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return time.Now().Add(c.ahead)
-}
-
-// jump moves the wall clock d ahead, as a computer that slept sees it.
-func (c *testClock) jump(d time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.ahead += d
-}
+func (c *testClock) Now() time.Time { return time.Now() }
 
 func (c *testClock) Awake() time.Duration {
 	c.mu.Lock()
@@ -79,92 +71,103 @@ func (c *testClock) advance(d time.Duration) {
 	c.awakeHeld += d
 }
 
-// syncBuffer is what the runner says, read while it says more.
+// world is a host the runner works on: its <data>/agents, the projects'
+// folders (plain folders, SVA and GAM), the fake engine that grants it
+// claims, and one program played by fakeagent.
+type world struct {
+	t       *testing.T
+	root    string
+	dir     string // <data>/agents
+	home    string
+	folders map[string]string // project key → folder
+	eng     *seamtest.Engine
+	fence   seam.Fence
+	program string
+	scripts string
+	record  string
+	quadit  string
+	clock   *testClock
+	times   *timings
+	env     []string // more of the runner's environment
+	pass    []string // more of it the program gets (Deps.PassEnv)
+	masker  *masker.Masker
+	logs    *syncBuffer
+	tools   place.Tools
+
+	mu       sync.Mutex
+	queued   []*seam.Grant
+	granted  map[string]*seam.Grant // run → its grant, once granted
+	ending   []seam.Ending
+	parallel int
+
+	r      *Runner
+	cancel context.CancelFunc
+	done   chan error
+}
+
+// syncBuffer is what the runner logs, read while it logs more.
 type syncBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
+	mu sync.Mutex
+	b  strings.Builder
 }
 
 func (b *syncBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.buf.Write(p)
+	return b.b.Write(p)
 }
 
 func (b *syncBuffer) String() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.buf.String()
+	return b.b.String()
 }
 
-// world is a computer a runner serves: its runner folder and setup, the
-// project folders, the fake server, and one program played by fakeagent.
-type world struct {
-	t       *testing.T
-	dir     string // the runner's folder
-	home    string
-	folders map[string]string // project key → folder
-	srv     *fakeServer
-	program string
-	scripts string
-	record  string
-	quadit  string
-	out     *syncBuffer
-	clock   *testClock
-	times   *timings
-	env     []string // more of the runner's environment
-	pass    []string // more of it the program gets (Config.PassEnv)
-
-	cancel context.CancelFunc
-	done   chan error
-}
-
-// newWorld makes a computer with folders for SVA and GAM, whose program
-// plays scripts, one per start.
+// newWorld makes a host with folders for SVA and GAM, whose program plays
+// scripts, one per start.
 func newWorld(t *testing.T, program string, scripts ...[]fakeagent.Step) *world {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &world{t: t, dir: filepath.Join(root, "config", "runner"), home: filepath.Join(root, "home"), srv: newFakeServer(), program: program,
+	w := &world{t: t, root: root, dir: filepath.Join(root, "data", "agents"), home: filepath.Join(root, "home"), program: program, fence: 7,
 		scripts: filepath.Join(root, "scripts.json"), record: filepath.Join(root, "record.jsonl"), quadit: filepath.Join(root, "bin", "quadit"),
-		out: &syncBuffer{}, clock: &testClock{start: time.Now()}, times: testTimings(), folders: map[string]string{}}
-	w.srv.now = w.clock.Now
-	w.srv.said = w.said
-	setup := Setup{Server: "https://quadit.test", Workspace: wire.SetupWorkspace{ID: id.New(), Slug: "acme", Name: "Acme"}, Computer: "computer-1",
-		Name: "Test Mac", MachineID: "3f9c0a7d5e21b864", Token: "qrunner_test"}
+		clock: &testClock{start: time.Now()}, times: testTimings(), folders: map[string]string{}, masker: masker.New(), logs: &syncBuffer{},
+		granted: map[string]*seam.Grant{}, parallel: 1}
+	w.eng = &seamtest.Engine{Fence: w.fence, GrantFor: w.grantFor, Work: w.work}
 	for _, key := range []string{"SVA", "GAM"} {
 		folder := filepath.Join(root, strings.ToLower(key))
 		if err := os.MkdirAll(folder, 0o700); err != nil {
 			t.Fatal(err)
 		}
 		w.folders[key] = folder
-		identity, err := system.FolderIdentity(folder)
-		if err != nil {
-			t.Fatal(err)
-		}
-		setup.Folders = append(setup.Folders, LocalFolder{ProjectID: "p-" + key, Project: key, Path: folder, Label: "~/" + strings.ToLower(key), Identity: identity})
 	}
-	if err := WriteSetup(w.dir, setup); err != nil {
-		t.Fatal(err)
+	tools, err := place.FindTools(t.Context(), system.EnvironmentOf(testGitEnv()))
+	if err != nil {
+		t.Skip("no git: ", err)
 	}
+	tools.Caffeinate = "" // nothing is kept awake in a test
+	w.tools = tools
 	w.play(scripts...)
 	t.Cleanup(func() {
 		w.stop()
 		killRecorded(w.record)
+		if t.Failed() {
+			t.Log(w.said())
+		}
 	})
 	return w
 }
 
-// said is what the runner said and each run's log, for a failure's
+// said is what the runner logged and each run's log, for a failure's
 // message.
 func (w *world) said() string {
 	var b strings.Builder
-	b.WriteString("\nthe runner said:\n" + w.out.String())
-	logs, _ := os.ReadDir(filepath.Join(w.dir, "logs"))
+	b.WriteString("\nthe runner logged:\n" + w.logs.String())
+	logs, _ := os.ReadDir(filepath.Join(w.dir, dirLogs))
 	for _, l := range logs {
-		raw, _ := os.ReadFile(filepath.Join(w.dir, "logs", l.Name()))
+		raw, _ := os.ReadFile(filepath.Join(w.dir, dirLogs, l.Name()))
 		b.WriteString("\n" + l.Name() + ":\n" + string(raw))
 	}
 	return b.String()
@@ -179,45 +182,36 @@ func (w *world) play(scripts ...[]fakeagent.Step) {
 	}
 }
 
-func (w *world) config() Config {
+func (w *world) deps() Deps {
 	exe, err := os.Executable()
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	env := append(os.Environ(), "FAKEAGENT="+w.program, "FAKEAGENT_SCRIPTS="+w.scripts, "FAKEAGENT_RECORD="+w.record,
+	env := append(testGitEnv(), "FAKEAGENT="+w.program, "FAKEAGENT_SCRIPTS="+w.scripts, "FAKEAGENT_RECORD="+w.record,
 		"QUADIT_TOKEN=a-login-of-the-person", "CLAUDECODE=1")
 	env = append(env, w.env...)
-	return Config{Dir: w.dir, Server: w.srv, Version: "1.0.0-test", Quadit: w.quadit, Out: w.out,
-		Programs: map[string]string{w.program: exe}, Home: w.home, Env: env, PassEnv: append([]string{"FAKEAGENT*"}, w.pass...), clock: w.clock, times: w.times}
+	return Deps{Engine: w.eng, Fence: w.fence, Dir: w.dir, Env: system.EnvironmentOf(env), Home: w.home, PassEnv: append([]string{"FAKEAGENT*"}, w.pass...),
+		Programs: map[string]string{w.program: exe}, Quadit: w.quadit, RunURL: "http://127.0.0.1:1", Machine: "Test Mac", Tools: w.tools, Masker: w.masker,
+		Logger: slog.New(slog.NewTextHandler(w.logs, nil)), Clock: w.clock, Parallel: func() int {
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			return w.parallel
+		}, times: w.times}
 }
 
 // serve starts the runner.
-func (w *world) serve() { w.serveAs("") }
-
-// serveAs starts the runner, renaming the computer name when given.
-func (w *world) serveAs(name string) {
+func (w *world) serve() {
 	w.t.Helper()
+	r, err := New(w.deps())
+	if err != nil {
+		w.t.Fatal(err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
-	w.cancel, w.done = cancel, make(chan error, 1)
-	cfg := w.config()
-	cfg.Name = name
-	go func() {
-		// A runner started again at once may find its serve lock still
-		// held a moment: by a child another test forked from this process
-		// and not yet started its program in, which holds every file the
-		// process had open until then. Not another runner: tried again.
-		for until := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-			err := Serve(ctx, cfg)
-			if !errors.Is(err, ErrAnotherServes) || time.Now().After(until) {
-				w.done <- err
-				return
-			}
-		}
-	}()
+	w.r, w.cancel, w.done = r, cancel, make(chan error, 1)
+	go func() { w.done <- r.Run(ctx) }()
 }
 
-// stop stops the runner, as SIGINT to serve does, and gives what Serve
-// returned.
+// stop stops the runner and gives what Run returned.
 func (w *world) stop() error {
 	if w.cancel == nil {
 		return nil
@@ -233,45 +227,183 @@ func (w *world) stop() error {
 	}
 }
 
-// claim is a run of the world's agent on task key, asked by @bea.
-func (w *world) claim(key string, items ...wire.Item) wire.Claim {
-	var c wire.Claim
-	c.Run.ID = id.New()
-	c.Agent.Handle, c.Agent.Name, c.Agent.Program = "@builder", "Builder", w.program // handles as the real route gives them
-	c.Task.ID, c.Task.Key, c.Task.Title = taskID(key), key, "A task"
-	c.Task.ProjectKey, _, _ = strings.Cut(key, "-")
-	c.Task.ProjectID = "p-" + c.Task.ProjectKey
-	c.FolderLabel = "~/" + strings.ToLower(c.Task.ProjectKey)
-	c.AskedBy = "@bea"
+// grantFor is the fake engine's grant: the next queued, of the claim id
+// reserved.
+func (w *world) grantFor(claimID string) (*seam.Grant, seam.Wait, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if len(w.queued) == 0 {
+		return nil, seam.Wait{Reasons: []string{"none_requested"}}, nil
+	}
+	g := w.queued[0]
+	w.queued = w.queued[1:]
+	g.Ref.ClaimID, g.Ref.Fence = claimID, w.fence
+	w.granted[g.Ref.Run] = g
+	return g, seam.Wait{}, nil
+}
+
+// work is the fake engine's Pending: the claims to end.
+func (w *world) work() seam.Work {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return seam.Work{Ending: slices.Clone(w.ending)}
+}
+
+// request queues a grant, and gives its run.
+func (w *world) request(g *seam.Grant) string {
+	w.mu.Lock()
+	w.queued = append(w.queued, g)
+	w.mu.Unlock()
+	if w.r != nil {
+		w.r.Wake()
+	}
+	return g.Ref.Run
+}
+
+// source is project key's folder as a grant gives it, worked in place.
+func (w *world) source(key string, main bool) seam.GrantSource {
+	w.t.Helper()
+	identity, err := system.FolderIdentity(w.folders[key])
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return seam.GrantSource{ID: "s-" + key, Project: key, Path: w.folders[key], FolderID: identity, Mode: wire.ModeInPlace, Main: main}
+}
+
+// grant is a run of the world's agent on task key, in its project's
+// folder, asked by @bea.
+func (w *world) grant(key string, items ...wire.Item) *seam.Grant {
+	w.t.Helper()
+	token, _ := auth.NewAPIToken()
+	project, _, _ := strings.Cut(key, "-")
 	if len(items) == 0 {
 		items = []wire.Item{{ID: id.New(), Seq: 41, Type: "assigned", Author: "@bea", Text: "Please add hello to the readme."}}
 	}
-	c.Items = items
-	return c
+	return &seam.Grant{Ref: seam.ClaimRef{Run: id.New()}, Token: token, Workspace: id.New(),
+		Agent:   seam.GrantAgent{Handle: "@builder", Name: "Builder", Program: w.program},
+		Task:    wire.ClaimOwner{ID: id.From("task", key), Key: key, Title: "A task", ProjectKey: project, ProjectID: "p-" + project},
+		AskedBy: "@bea", NextOrdinal: 1, Items: items, Sources: []seam.GrantSource{w.source(project, true)}}
 }
 
-// taskID is the id of the task of key in the tests: the same every time.
-func taskID(key string) string { return id.From("task", key) }
-
-// chat is a run of the world's agent in chat key (C-N) of project SVA,
-// asked by @bea: a chat's claim, with the project's work in progress.
-func (w *world) chat(key string, items ...wire.Item) wire.Claim {
+// chat is a run of the world's agent in chat key of no project (§9), with
+// GAM's folder open to it.
+func (w *world) chat(key string, items ...wire.Item) *seam.Grant {
+	g := w.grant("SVA-1", items...)
 	if len(items) == 0 {
-		items = []wire.Item{{ID: id.New(), Seq: 80, Type: "comment", Author: "@bea", Text: "Add a settings page; split it up."}}
+		g.Items = []wire.Item{{ID: id.New(), Seq: 80, Type: "comment", Author: "@bea", Text: "Look around."}}
 	}
-	c := w.claim("SVA-1", items...)
-	c.Task, c.Chat = wire.ClaimOwner{}, wire.ClaimOwner{ID: "c-" + key, ThreadID: "t-" + key, Key: key, Title: "Add a settings page", ProjectKey: "SVA", ProjectID: "p-SVA"}
-	c.Work = []wire.WorkItem{{Key: "SVA-1", Title: "A task", Assignee: "@builder", State: "working", Branch: "quadit/SVA-1-a-task", FromChat: true}}
-	return c
+	g.Task, g.Chat = wire.ClaimOwner{}, wire.ClaimOwner{ID: id.New(), Key: key, Title: "Look around", ThreadID: id.New()}
+	g.Sources = []seam.GrantSource{w.source("GAM", false)}
+	return g
 }
 
-// anywhere is a run in chat key of no project (C18f): its claim says
-// neither project nor folder.
-func (w *world) anywhere(key string, items ...wire.Item) wire.Claim {
-	c := w.chat(key, items...)
-	c.Chat = wire.ClaimOwner{ID: id.New(), ThreadID: id.New(), Key: key, Title: "Look around"}
-	c.FolderLabel, c.Work = "", nil
-	return c
+// claimOf is the claim id run was granted under ("" before).
+func (w *world) claimOf(run string) string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if g := w.granted[run]; g != nil {
+		return g.Ref.ClaimID
+	}
+	return ""
+}
+
+// waitFor waits for ok.
+func (w *world) waitFor(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	eventuallyWithin(t, 20*time.Second, what, ok)
+}
+
+// ends are run's End calls committed.
+func (w *world) ends(run string) []wire.Ended {
+	var out []wire.Ended
+	claim := w.claimOf(run)
+	for _, c := range w.eng.Of("End") {
+		if c.Op == claim && claim != "" && c.Err == nil {
+			out = append(out, *c.End)
+		}
+	}
+	return out
+}
+
+// waitEnd waits for run's End, and its Reaped.
+func (w *world) waitEnd(t *testing.T, run string) wire.Ended {
+	t.Helper()
+	w.waitFor(t, "the run's end", func() bool { return len(w.ends(run)) > 0 })
+	w.waitReaped(t, run)
+	return w.ends(run)[0]
+}
+
+// reaped says whether run's claim was reaped.
+func (w *world) reaped(run string) bool {
+	claim := w.claimOf(run)
+	return claim != "" && slices.ContainsFunc(w.eng.Of("Reaped"), func(c seamtest.Call) bool { return c.Op == claim && c.Err == nil })
+}
+
+func (w *world) waitReaped(t *testing.T, run string) {
+	t.Helper()
+	w.waitFor(t, "the claim reaped", func() bool { return w.reaped(run) })
+}
+
+// accepted is run's accept, once one committed.
+func (w *world) accepted(run string) *wire.Accepted {
+	claim := w.claimOf(run)
+	for _, c := range w.eng.Of("Accept") {
+		if c.Op == claim && claim != "" && c.Err == nil {
+			return c.Accept
+		}
+	}
+	return nil
+}
+
+// writes are run's Items writes committed, in order.
+func (w *world) writes(run string) []wire.ItemsWrite {
+	var out []wire.ItemsWrite
+	claim := w.claimOf(run)
+	for _, c := range w.eng.Of("Items") {
+		if c.Op == claim && claim != "" && c.Err == nil {
+			out = append(out, *c.Items)
+		}
+	}
+	return out
+}
+
+// transcript is run's items as the engine holds them: each ordinal's last
+// write.
+func (w *world) transcript(run string) []wire.RunItem {
+	items := map[int]wire.RunItem{}
+	for _, write := range w.writes(run) {
+		for _, it := range write.Items {
+			items[it.Ordinal] = it
+		}
+	}
+	var out []wire.RunItem
+	for _, o := range slices.Sorted(maps.Keys(items)) {
+		out = append(out, items[o])
+	}
+	return out
+}
+
+// stages are the stages run's writes said, in order.
+func (w *world) stages(run string) []string {
+	var out []string
+	for _, write := range w.writes(run) {
+		if write.Stage != "" && (len(out) == 0 || out[len(out)-1] != write.Stage) {
+			out = append(out, write.Stage)
+		}
+	}
+	return out
+}
+
+// askStop puts run's claim in Pending's endings, and wakes the runner.
+func (w *world) askStop(run string, force bool) {
+	w.mu.Lock()
+	claim := ""
+	if g := w.granted[run]; g != nil {
+		claim = g.Ref.ClaimID
+	}
+	w.ending = append(w.ending, seam.Ending{Run: run, ClaimID: claim, Why: "stop", Force: force})
+	w.mu.Unlock()
+	w.r.Wake()
 }
 
 // starts are the program's starts so far.
@@ -311,4 +443,29 @@ func pacedFixture(name string, exit int) []fakeagent.Step {
 	steps := fixture(name, exit, "")
 	steps[0].Paced = true
 	return steps
+}
+
+// itemsSaid are a transcript's items in short: kind, tool, state, and the
+// title, else the body; each with its time.
+func itemsSaid(items []wire.RunItem) []string {
+	var out []string
+	for _, it := range items {
+		kind := it.Kind
+		if it.Tool != "" {
+			kind += ":" + it.Tool
+		}
+		line := kind + " " + it.State + " " + cmp.Or(it.Title, it.Body)
+		if it.StartedAt == 0 {
+			line += " (no time)"
+		}
+		out = append(out, line)
+	}
+	return out
+}
+
+// working is a program that says it started and works until stopped.
+var working = []fakeagent.Step{
+	{Out: `{"type":"system","subtype":"init","session_id":"{session}"}`},
+	{Out: `{"type":"assistant","message":{"content":[{"type":"text","text":"Working."}]}}`},
+	{UntilSignal: []string{"{}"}},
 }

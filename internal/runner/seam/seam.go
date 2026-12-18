@@ -184,7 +184,8 @@ type Wait struct {
 // Grant is a run granted to this host, with everything it needs to start.
 type Grant struct {
 	Ref          ClaimRef         `json:"ref"`
-	Token        string           `json:"-"` // the run token: masked, never written
+	Token        string           `json:"-"`         // the run token: masked, never written
+	Workspace    string           `json:"workspace"` // the workspace's id (QUADIT_WORKSPACE)
 	Agent        GrantAgent       `json:"agent"`
 	Task         wire.ClaimOwner  `json:"task,omitzero"`
 	Chat         wire.ClaimOwner  `json:"chat,omitzero"`
@@ -245,7 +246,17 @@ type GrantTree struct {
 	BaseOID string `json:"base_oid,omitempty"`
 	Disk    Disk   `json:"disk"`
 	Version int64  `json:"version"`
+	Setup   string `json:"setup,omitempty"` // the setup column: "", running, done or failed
+	Slot    int    `json:"slot"`            // the tree's slot among its source's live trees (QUADIT_SLOT)
 }
+
+// The setup column's values (§5.3): a setup running or failed runs again
+// before the next program.
+const (
+	SetupRunning = "running"
+	SetupDone    = "done"
+	SetupFailed  = "failed"
+)
 
 // HistoryPage is a page of a chat's history.
 type HistoryPage struct {

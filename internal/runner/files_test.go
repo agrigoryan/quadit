@@ -52,6 +52,16 @@ func write(t *testing.T, path, text string) {
 	}
 }
 
+// testGit is a git in dir with env, found on the test's PATH.
+func testGit(t *testing.T, dir string, env []string) place.GitCall {
+	t.Helper()
+	exe, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("no git")
+	}
+	return place.GitCall{Exe: exe, Dir: dir, Env: env}
+}
+
 // testGitEnv is the environment the runner's git is given in a test: no
 // configuration of the person's.
 func testGitEnv() []string {
@@ -66,7 +76,7 @@ func TestTheFilesARunChangedAreWhatChangedInItsFolderSinceItBegan(t *testing.T) 
 	write(t, filepath.Join(dir, "dirty.txt"), "1\n2\n")
 	write(t, filepath.Join(dir, "before.txt"), "already here\n")
 	ctx := context.Background()
-	st := place.GitNow(ctx, dir, testGitEnv())
+	st := place.GitNow(ctx, testGit(t, dir, testGitEnv()))
 	if st == nil {
 		t.Fatal("a repository read as none")
 	}
@@ -93,7 +103,7 @@ func TestTheFilesOfARunAreOnlyThoseOfItsFolderInTheRepository(t *testing.T) {
 	root := gitRepo(t, map[string]string{"game/a.txt": "a\n", "other/b.txt": "b\n"})
 	dir := filepath.Join(root, "game")
 	ctx := context.Background()
-	st := place.GitNow(ctx, dir, testGitEnv())
+	st := place.GitNow(ctx, testGit(t, dir, testGitEnv()))
 	write(t, filepath.Join(root, "game", "a.txt"), "a\nmore\n")
 	write(t, filepath.Join(root, "other", "b.txt"), "b\nmore\n")
 	write(t, filepath.Join(root, "game", "sub", "c.txt"), "c\n")
@@ -107,7 +117,7 @@ func TestARepositoryWithNoCommitCountsEverythingNewAndAFolderNotOneNothing(t *te
 	t.Parallel()
 	dir := gitRepo(t, nil)
 	ctx := context.Background()
-	st := place.GitNow(ctx, dir, testGitEnv())
+	st := place.GitNow(ctx, testGit(t, dir, testGitEnv()))
 	if st == nil {
 		t.Fatal("a repository with no commit read as none")
 	}
@@ -118,7 +128,7 @@ func TestARepositoryWithNoCommitCountsEverythingNewAndAFolderNotOneNothing(t *te
 		t.Fatalf("changed %+v", files)
 	}
 	plain := t.TempDir()
-	if st := place.GitNow(ctx, plain, append(testGitEnv(), "GIT_CEILING_DIRECTORIES="+filepath.Dir(plain))); st != nil {
+	if st := place.GitNow(ctx, testGit(t, plain, append(testGitEnv(), "GIT_CEILING_DIRECTORIES="+filepath.Dir(plain)))); st != nil {
 		t.Fatalf("a folder that is no repository read as one: %+v", st)
 	}
 	var none *place.GitState
@@ -131,7 +141,7 @@ func TestTheFilesOfARunAreAtMostTwoHundred(t *testing.T) {
 	t.Parallel()
 	dir := gitRepo(t, map[string]string{"README.md": "x\n"})
 	ctx := context.Background()
-	st := place.GitNow(ctx, dir, testGitEnv())
+	st := place.GitNow(ctx, testGit(t, dir, testGitEnv()))
 	for i := range 250 {
 		write(t, filepath.Join(dir, "gen", strings.Repeat("f", 1+i%5)+string(rune('a'+i%26))+strings.Repeat("0", i/26)+".txt"), "x\n")
 	}
@@ -150,9 +160,9 @@ func TestARunsEndNamesTheFilesItsProgramChanged(t *testing.T) {
 	write(t, filepath.Join(dir, "README.md"), "# game\n")
 	git(t, dir, "add", "-A")
 	git(t, dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "start")
-	run := w.srv.request(w.claim("SVA-12"))
+	run := w.request(w.grant("SVA-12"))
 	w.serve()
-	end := w.srv.waitEnd(t, run)
+	end := w.waitEnd(t, run)
 	if end.State != wire.StateDone || !reflect.DeepEqual(end.Files, []wire.FileChange{{Path: "made.txt", Added: 1}}) || end.FilesMore != 0 {
 		t.Fatalf("the end %+v", end)
 	}
@@ -200,7 +210,7 @@ func TestGitRunsWithNothingThatCouldHangOrRedirectIt(t *testing.T) {
 func TestAScanCutTellsNoFiles(t *testing.T) {
 	t.Parallel()
 	dir := gitRepo(t, map[string]string{"a.txt": "a\n"})
-	st := place.GitNow(context.Background(), dir, testGitEnv())
+	st := place.GitNow(context.Background(), testGit(t, dir, testGitEnv()))
 	write(t, filepath.Join(dir, "a.txt"), "b\n")
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

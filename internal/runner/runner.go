@@ -1,0 +1,492 @@
+package runner
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/runner/agent"
+	"github.com/agrigoryan/quadit/internal/runner/locks"
+	"github.com/agrigoryan/quadit/internal/runner/masker"
+	"github.com/agrigoryan/quadit/internal/runner/place"
+	"github.com/agrigoryan/quadit/internal/runner/seam"
+	"github.com/agrigoryan/quadit/internal/runner/system"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
+)
+
+// Deps are what the app gives the runner (§2.2): every outside thing it
+// uses, so it reads no process-global state (no os.Environ, home,
+// working directory or signal).
+type Deps struct {
+	Engine seam.Engine
+	// Fence is the hold's fence, taken by the app before New.
+	Fence seam.Fence
+	// Dir is <data>/agents, this host's own.
+	Dir string
+	// Env is the environment snapshot, taken once; Home the programs'
+	// home when a grant names none; PassEnv what programs and setup
+	// scripts are passed of Env beyond the rules (§10).
+	Env     system.Environment
+	Home    string
+	PassEnv []string
+	// Programs are the agent programs' paths by name, given explicitly;
+	// nil: found on Env's PATH at the probe.
+	Programs map[string]string
+	// Quadit is this binary, put first on a program's PATH; RunURL the
+	// holder's loopback address a run's quadit commands reach.
+	Quadit string
+	RunURL string
+	// Machine is this computer's name, as the prompts say it.
+	Machine string
+	// Tools are git, caffeinate and Git for Windows' sh, found once.
+	Tools place.Tools
+	// Masker is the one masker: the app registers its own values
+	// (QUADIT_DB, QUADIT_SECRET, the app key, storage credentials); the
+	// runner adds each run token and the program family values it gives.
+	Masker *masker.Masker
+	Logger *slog.Logger
+	Clock  Clock
+	// Parallel is how many claims this host holds at most (the engine's
+	// rule too); nil: one.
+	Parallel func() int
+
+	times *timings // a test's own
+}
+
+// Clock is the runner's two clocks: the wall clock, and the time awake
+// (the monotonic clock, which stops while the computer sleeps).
+type Clock interface {
+	Now() time.Time
+	Awake() time.Duration
+}
+
+// SystemClock is the computer's clocks, the time awake counted from now.
+func SystemClock() Clock { return systemClock{start: time.Now()} }
+
+type systemClock struct{ start time.Time }
+
+func (c systemClock) Now() time.Time       { return time.Now() }
+func (c systemClock) Awake() time.Duration { return time.Since(c.start) }
+
+// timings are every waiting time of the runner, in one place.
+type timings struct {
+	round        time.Duration    // the holder's loop, without a Wake
+	items        time.Duration    // the transcript's batches are coalesced this long
+	itemsBeat    <-chan time.Time // a test's own beat in place of items
+	retryFirst   time.Duration    // a write that did not commit is tried again after this, doubling
+	retryMost    time.Duration
+	writesAfter  time.Duration // after the runner's ctx ends, writes go on this long (§4.3: reserved for End, Reaped)
+	idle         time.Duration // the idle watchdog, in time awake
+	watchdogTick time.Duration
+	ladders      system.Ladders
+	drain        time.Duration   // the pipes after the program exited
+	attemptWaits []time.Duration // before the second and third attempt
+	sessionQuiet time.Duration   // a session written outside the runner more recently is not resumed yet
+	sessionCheck time.Duration
+	probeWithin  time.Duration // one probe at most
+	promptWrite  time.Duration // the prompt written to the program, in all
+	setupWithin  time.Duration // a worktree's setup, at most
+	goneWithin   time.Duration // a group's hold file freed after its leader ended, at most
+	gitWithin    time.Duration // the claim's own git (0: place.GitWithin)
+}
+
+func defaultTimings() *timings {
+	return &timings{
+		round: 5 * time.Second, items: 400 * time.Millisecond, retryFirst: 500 * time.Millisecond, retryMost: 15 * time.Second, writesAfter: 25 * time.Second,
+		idle: 30 * time.Minute, watchdogTick: 10 * time.Second, ladders: system.DefaultLadders(), drain: 5 * time.Second,
+		attemptWaits: []time.Duration{10 * time.Second, time.Minute}, sessionQuiet: 5 * time.Minute, sessionCheck: 30 * time.Second,
+		probeWithin: 10 * time.Second, promptWrite: time.Minute, setupWithin: 8 * time.Minute, goneWithin: 2 * time.Second,
+	}
+}
+
+// Runner is the component: the grant loop, its claims, and the holder's
+// loop over Pending. It implements seam.Host.
+type Runner struct {
+	d      Deps
+	t      *timings
+	log    *slog.Logger
+	groups *system.Groups
+	locks  *locks.Table
+	env    []string // Deps.Env's variables
+	hooks  string   // an empty hooks folder: the runner's own git runs no hook
+	// workID and removedID are the identities of work/ and removed/, read
+	// as Run starts: the trees' facts are read only under them (§5.1).
+	workID, removedID string
+
+	wake chan struct{}
+	lost chan struct{} // closed once a fenced write was refused: fail-stop
+	lose sync.Once
+
+	mu       sync.Mutex
+	admit    bool
+	reserved map[string]*claim // claim ids reserved: nil while its Grant is out, or being abandoned
+	stopped  map[string]bool   // claims Pending said must end (true: at once)
+	programs map[string]wire.ProgramFound
+	waits    map[string]*opWait
+	claims   sync.WaitGroup
+
+	marks *sessionMarks
+	plans *sessionPlans
+}
+
+var _ seam.Host = (*Runner)(nil)
+
+// New is the runner of d. Nothing runs before Run.
+func New(d Deps) (*Runner, error) {
+	switch {
+	case d.Engine == nil:
+		return nil, errors.New("the runner needs its engine")
+	case d.Dir == "" || !filepath.IsAbs(d.Dir):
+		return nil, errors.New("the runner needs its folder, an absolute path")
+	case d.Home == "":
+		return nil, errors.New("the runner needs a home for its programs")
+	case d.Tools.Git == "":
+		return nil, errors.New("the runner needs git (Tools.Git)")
+	case d.Masker == nil:
+		return nil, errors.New("the runner needs the masker")
+	}
+	t := d.times
+	if t == nil {
+		t = defaultTimings()
+	}
+	r := &Runner{d: d, t: t, log: cmp.Or(d.Logger, slog.New(slog.DiscardHandler)), locks: locks.NewTable(), env: d.Env.Vars(),
+		wake: make(chan struct{}, 1), lost: make(chan struct{}), reserved: map[string]*claim{}, stopped: map[string]bool{},
+		programs: map[string]wire.ProgramFound{}, waits: map[string]*opWait{}, marks: newSessionMarks(), plans: newSessionPlans()}
+	if r.d.Clock == nil {
+		r.d.Clock = SystemClock()
+	}
+	return r, nil
+}
+
+// The folders of <data>/agents (§2.3).
+const (
+	dirWork    = "work"
+	dirRemoved = "removed"
+	dirChats   = "chats"
+	dirLocks   = "locks"
+	dirGroups  = "groups"
+	dirLogs    = "logs"
+	dirProbe   = "probe"
+	dirHooks   = "hooks"
+)
+
+func (r *Runner) path(parts ...string) string {
+	return filepath.Join(append([]string{r.d.Dir}, parts...)...)
+}
+
+// Run runs the runner until ctx ends, or the hold is lost (seam.ErrFence).
+// Its folders are made, the programs probed, then the loop: on each Wake
+// and every round, Pending is read once and acted on, and grants are
+// asked for while the reservations allow. Once ctx ends, admission
+// closes, every claim's program is stopped, and their last writes go on
+// for a bounded while (§4.3) before Run returns.
+func (r *Runner) Run(ctx context.Context) error {
+	for _, d := range []string{dirWork, dirRemoved, dirChats, dirLocks, dirGroups, dirLogs, dirProbe} {
+		if err := os.MkdirAll(r.path(d), 0o700); err != nil {
+			return err
+		}
+	}
+	hooks, err := place.NoHooksDir(r.path(dirHooks))
+	if err != nil {
+		return err
+	}
+	r.hooks = hooks
+	if r.workID, err = system.FolderIdentity(r.path(dirWork)); err != nil {
+		return err
+	}
+	if r.removedID, err = system.FolderIdentity(r.path(dirRemoved)); err != nil {
+		return err
+	}
+	if r.groups, err = system.OpenGroups(r.path(dirGroups)); err != nil {
+		return err
+	}
+	pruneLogs(r.path(dirLogs))
+	r.probe(ctx)
+	r.mu.Lock()
+	r.admit = true
+	r.mu.Unlock()
+	work, stopWork := context.WithCancel(context.Background())
+	defer stopWork()
+	tick := time.NewTicker(r.t.round)
+	defer tick.Stop()
+	var grantAfter time.Time
+	for {
+		r.round(ctx, work, &grantAfter)
+		select {
+		case <-ctx.Done():
+			r.close(stopWork)
+			return nil
+		case <-r.lost:
+			r.close(stopWork)
+			return seam.ErrFence
+		case <-r.wake:
+			grantAfter = time.Time{} // something changed: a grant may be made now
+		case <-tick.C:
+		}
+	}
+}
+
+// close closes admission in one step, stops every claim (their programs'
+// ladders at once), and waits for them: each ends within the writes'
+// bound.
+func (r *Runner) close(stopWork context.CancelFunc) {
+	r.mu.Lock()
+	r.admit = false
+	r.mu.Unlock()
+	stopWork()
+	r.claims.Wait()
+}
+
+// Wake says something changed; it never blocks.
+func (r *Runner) Wake() {
+	select {
+	case r.wake <- struct{}{}:
+	default:
+	}
+}
+
+// failStop is a refused fence: this process is no longer the holder.
+// Admission closes, every claim stops at once and writes nothing more
+// (§4.2).
+func (r *Runner) failStop() {
+	r.lose.Do(func() {
+		r.log.Error("the hold's fence was refused: every claim stops, nothing more is written")
+		close(r.lost)
+	})
+}
+
+// holdLost says whether the fence was refused.
+func (r *Runner) holdLost() bool { return isClosed(r.lost) }
+
+// fenced fail-stops on a refused fence, and says whether err was one.
+func (r *Runner) fenced(err error) bool {
+	if errors.Is(err, seam.ErrFence) {
+		r.failStop()
+		return true
+	}
+	return false
+}
+
+// round is one turn of the holder's loop: Pending read once, its claims
+// to end stopped; then grants asked for while the reservations allow.
+func (r *Runner) round(ctx, work context.Context, grantAfter *time.Time) {
+	if ctx.Err() != nil || r.holdLost() {
+		return
+	}
+	w, err := r.d.Engine.Pending(r.d.Fence)
+	if r.fenced(err) {
+		return
+	}
+	if err != nil {
+		r.log.Warn("pending could not be read", "err", err)
+	} else {
+		r.stopEnding(w.Ending)
+	}
+	if !r.d.Clock.Now().Before(*grantAfter) {
+		r.grants(work, grantAfter)
+	}
+}
+
+// stopEnding marks each claim Pending says must end in the stopped set,
+// and stops it when it is held here.
+func (r *Runner) stopEnding(ending []seam.Ending) {
+	for _, e := range ending {
+		r.mu.Lock()
+		r.stopped[e.ClaimID] = r.stopped[e.ClaimID] || e.Force
+		c := r.reserved[e.ClaimID]
+		r.mu.Unlock()
+		if c != nil {
+			c.stop(e.Force)
+		}
+	}
+}
+
+// stopAsked is the stopped set's word on a claim: asked, and at once.
+func (r *Runner) stopAsked(claimID string) (asked, force bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	force, asked = r.stopped[claimID]
+	return asked, force
+}
+
+func (r *Runner) parallel() int {
+	if r.d.Parallel == nil {
+		return 1
+	}
+	return max(r.d.Parallel(), 0)
+}
+
+// grants asks for grants one at a time, each with a claim id reserved
+// first, while admission is open and the reservations are fewer than
+// parallel (§3). A grant whose commit is unknown is never asked again:
+// its id stays reserved until Abandon commits.
+func (r *Runner) grants(work context.Context, grantAfter *time.Time) {
+	for {
+		r.mu.Lock()
+		if !r.admit || len(r.reserved) >= r.parallel() {
+			r.mu.Unlock()
+			return
+		}
+		claimID := id.New()
+		r.reserved[claimID] = nil
+		r.mu.Unlock()
+		g, wait, err := r.d.Engine.Grant(r.d.Fence, claimID)
+		switch _, refused := seam.AsRefused(err); {
+		case r.fenced(err):
+			r.unreserve(claimID)
+			return
+		case refused:
+			r.unreserve(claimID)
+			*grantAfter = r.d.Clock.Now().Add(r.t.round)
+			return
+		case err != nil:
+			r.log.Warn("a grant's result is not known: abandoned until that commits", "claim", claimID, "err", err)
+			r.goSafe("abandon", func() { r.abandon(work, claimID) })
+			*grantAfter = r.d.Clock.Now().Add(r.t.round)
+			return
+		case g == nil:
+			r.unreserve(claimID)
+			*grantAfter = r.d.Clock.Now().Add(max(wait.After, r.t.round))
+			return
+		case g.Ref.ClaimID != claimID:
+			// Not the claim reserved: nothing of it is started; it is
+			// abandoned as a grant of unknown result.
+			r.log.Error("a grant named another claim than the one asked for", "claim", claimID, "granted", g.Ref.ClaimID)
+			r.goSafe("abandon", func() { r.abandon(work, claimID) })
+			return
+		}
+		r.start(work, g)
+	}
+}
+
+func (r *Runner) unreserve(claimID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.reserved, claimID)
+	delete(r.stopped, claimID)
+}
+
+// abandon calls Abandon until it commits (the id then leaves the set),
+// the hold is lost, or the runner stops (the id stays: the next pass's
+// reservations come from the engine's rows).
+func (r *Runner) abandon(work context.Context, claimID string) {
+	_ = r.retry(work, "abandon "+claimID, func() error { return r.d.Engine.Abandon(r.d.Fence, claimID) })
+	if !r.holdLost() && work.Err() == nil {
+		r.unreserve(claimID)
+	}
+}
+
+// retry calls write until it commits, is refused, the hold is lost, or
+// ctx ends, waiting longer each time; it gives the last error.
+func (r *Runner) retry(ctx context.Context, what string, write func() error) error {
+	wait := r.t.retryFirst
+	for {
+		err := write()
+		if err == nil {
+			return nil
+		}
+		if r.fenced(err) {
+			return err
+		}
+		if _, refused := seam.AsRefused(err); refused {
+			return err
+		}
+		r.log.Warn("a write did not commit: tried again", "what", what, "err", err)
+		if !sleepCtx(ctx, wait) {
+			return err
+		}
+		wait = min(2*wait, r.t.retryMost)
+	}
+}
+
+// sleepCtx waits d, unless ctx ends first; it says whether d passed.
+func sleepCtx(ctx context.Context, d time.Duration) bool {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+// goSafe runs f on a goroutine of its own whose panic is recovered and
+// logged; a claim's own goroutines go through claim.goSafe, which ends
+// the claim too.
+func (r *Runner) goSafe(what string, f func()) {
+	go func() {
+		defer func() {
+			if p := recover(); p != nil {
+				r.log.Error("a panic, recovered", "in", what, "panic", fmt.Sprint(p))
+			}
+		}()
+		f()
+	}()
+}
+
+// probe finds the agent programs and probes each, in probe/ (§2.2), and
+// tells the engine what it found.
+func (r *Runner) probe(ctx context.Context) {
+	env := agent.ProgramHome(agent.ProgramEnv(r.env, r.d.PassEnv, r.d.Quadit, nil), r.d.Home)
+	found := agent.FindPrograms(ctx, r.d.Programs, env, r.path(dirProbe), r.t.probeWithin)
+	r.mu.Lock()
+	r.programs = map[string]wire.ProgramFound{}
+	for _, p := range found {
+		r.programs[p.Program] = p
+	}
+	r.mu.Unlock()
+	ref, err := r.d.Engine.ProbeBegin(r.d.Fence)
+	if r.fenced(err) || err != nil {
+		return
+	}
+	r.fenced(r.d.Engine.Programs(ref, found))
+}
+
+func (r *Runner) program(name string) (wire.ProgramFound, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	p, ok := r.programs[name]
+	return p, ok
+}
+
+// opWait is a held call's wait on an operation's outcome in memory.
+type opWait struct {
+	done    chan struct{}
+	outcome seam.Outcome
+	err     error
+}
+
+// Await waits for op's outcome, as the dispatcher gives it; a duplicate
+// call joins the same wait. It acts on nothing.
+func (r *Runner) Await(ctx context.Context, op string) (seam.Outcome, error) {
+	r.mu.Lock()
+	w := r.waits[op]
+	if w == nil {
+		w = &opWait{done: make(chan struct{})}
+		r.waits[op] = w
+	}
+	r.mu.Unlock()
+	select {
+	case <-w.done:
+		return w.outcome, w.err
+	case <-ctx.Done():
+		return seam.Outcome{}, ctx.Err()
+	}
+}
+
+func isClosed(ch <-chan struct{}) bool {
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
+	}
+}

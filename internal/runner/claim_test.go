@@ -1,0 +1,622 @@
+package runner
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/runner/agent"
+	"github.com/agrigoryan/quadit/internal/runner/seam"
+	"github.com/agrigoryan/quadit/internal/runner/seam/seamtest"
+	"github.com/agrigoryan/quadit/internal/runner/system"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
+)
+
+// inOrder says whether each method comes after the one before it in calls,
+// each at its first.
+func inOrder(calls []string, methods ...string) bool {
+	at := -1
+	for _, m := range methods {
+		i := slices.Index(calls[at+1:], m)
+		if i < 0 {
+			return false
+		}
+		at += i + 1
+	}
+	return true
+}
+
+func count(calls []string, method string) int {
+	n := 0
+	for _, c := range calls {
+		if c == method {
+			n++
+		}
+	}
+	return n
+}
+
+// reservedNow is the claim ids the runner holds reserved.
+func (w *world) reservedNow() []string {
+	w.r.mu.Lock()
+	defer w.r.mu.Unlock()
+	var out []string
+	for k := range w.r.reserved {
+		out = append(out, k)
+	}
+	return out
+}
+
+// groupRecords are the group records under <data>/agents/groups.
+func (w *world) groupRecords() []system.GroupEntry {
+	w.t.Helper()
+	gs, err := system.OpenGroups(filepath.Join(w.dir, dirGroups))
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	entries, _, err := gs.List()
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return entries
+}
+
+// A claim's life is written on the seam in its order (§3): the grant
+// under the claim id reserved, Preparing, Launched before the program is
+// let go of, the accept, the transcript, one End, then Reaped once its
+// groups are proven gone; then the reservation is dropped and no record
+// of its groups is left.
+func TestAClaimsLifeIsWrittenOnTheSeamInItsOrder(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
+	var startedAtLaunch atomic.Int32
+	startedAtLaunch.Store(-1)
+	w.eng.Fail = func(c seamtest.Call) error {
+		if c.Method == "Launched" {
+			startedAtLaunch.Store(int32(len(w.starts())))
+		}
+		return nil
+	}
+	g := w.grant("SVA-12")
+	run := w.request(g)
+	w.serve()
+	end := w.waitEnd(t, run)
+	calls := w.eng.Methods(w.claimOf(run))
+	if end.State != wire.StateDone || end.SessionState != wire.SessionOK || end.Final != "Added a line saying hello to README." {
+		t.Fatalf("the end %+v", end)
+	}
+	if !inOrder(calls, "Grant", "Preparing", "Launched", "Accept", "Items", "End", "Reaped") || count(calls, "Launched") != 1 || count(calls, "End") != 1 || count(calls, "Reaped") != 1 {
+		t.Fatalf("the claim's calls %q", calls)
+	}
+	if last := slices.Index(calls, "End"); slices.Contains(calls[last:], "Items") {
+		t.Fatalf("items after the end: %q", calls)
+	}
+	// Each stage as it changed, or the one after it when both came
+	// between two writes; working last.
+	all := []string{wire.StagePreparing, wire.StageStarting, wire.StageWorking}
+	if stages := w.stages(run); len(stages) == 0 || stages[len(stages)-1] != wire.StageWorking ||
+		!slices.Equal(stages, slices.DeleteFunc(slices.Clone(all), func(s string) bool { return !slices.Contains(stages, s) })) {
+		t.Fatalf("the stages %q", stages)
+	}
+	if n := startedAtLaunch.Load(); n != 0 {
+		t.Fatalf("%d starts recorded as Launched was written", n)
+	}
+	if a := w.accepted(run); a == nil || a.ProgramSession == "" || !a.Fresh || a.Place != nil {
+		t.Fatalf("the accept %+v", a)
+	}
+	if got := itemsSaid(w.transcript(run)); !slices.Contains(got, "tool:Bash ok cat README.md") {
+		t.Fatalf("the transcript %q", got)
+	}
+	start := w.starts()[0]
+	if start.Dir != w.folders["SVA"] || start.Env["QUADIT_TOKEN"] != g.Token || start.Env["QUADIT_RUN"] != run || start.Env["QUADIT_WORKSPACE"] != g.Workspace {
+		t.Fatalf("started in %s with %v", start.Dir, start.Env)
+	}
+	w.waitFor(t, "the reservation dropped", func() bool { return len(w.reservedNow()) == 0 })
+	if left := w.groupRecords(); len(left) != 0 {
+		t.Fatalf("group records left: %+v", left)
+	}
+	if strings.Contains(w.masker.Text(g.Token), "[") {
+		t.Fatal("the run's token is still masked after its claim ended")
+	}
+}
+
+// A grant whose result is not known is never started and never asked
+// again under another id while its own is reserved: it is abandoned,
+// again until Abandon commits; only then is the id let go of.
+func TestAGrantOfUnknownResultIsAbandonedUnderItsOwnID(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
+	var abandons atomic.Int32
+	w.eng.GrantFor = func(string) (*seam.Grant, seam.Wait, error) {
+		return nil, seam.Wait{}, errors.New("the connection broke")
+	}
+	w.eng.Fail = func(c seamtest.Call) error {
+		if c.Method == "Abandon" && abandons.Add(1) < 3 {
+			return errors.New("the connection broke")
+		}
+		return nil
+	}
+	w.serve()
+	w.waitFor(t, "abandon committed", func() bool {
+		return slices.ContainsFunc(w.eng.Of("Abandon"), func(c seamtest.Call) bool { return c.Err == nil })
+	})
+	grants := w.eng.Of("Grant")
+	if got := methodsOf(slices.DeleteFunc(w.eng.Calls(), func(c seamtest.Call) bool { return c.Op != grants[0].Op })); !slices.Equal(got, []string{"Grant", "Abandon", "Abandon", "Abandon"}) {
+		t.Fatalf("the first claim id's calls %q", got)
+	}
+	// While its abandon did not commit, no other grant was asked (one
+	// claim at most here).
+	firstCommit := slices.IndexFunc(w.eng.Calls(), func(c seamtest.Call) bool { return c.Method == "Abandon" && c.Err == nil })
+	if n := count(methodsOf(w.eng.Calls()[:firstCommit]), "Grant"); n != 1 {
+		t.Fatalf("%d grants asked while the first was not abandoned", n)
+	}
+	w.waitFor(t, "the id let go of", func() bool { return !slices.Contains(w.reservedNow(), grants[0].Op) })
+	if len(w.starts()) != 0 {
+		t.Fatal("a program started")
+	}
+}
+
+func methodsOf(calls []seamtest.Call) []string {
+	var out []string
+	for _, c := range calls {
+		out = append(out, c.Method)
+	}
+	return out
+}
+
+// The stopped set is read at the gate after Launched commits: a claim
+// stopped while Launched was written never lets its program go, and ends
+// stopped; one stopped before the gate never writes Launched.
+func TestAClaimStoppedAtTheGateStartsNothing(t *testing.T) {
+	t.Parallel()
+	for _, at := range []string{"Launched", "Preparing"} {
+		t.Run(at, func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
+			w.eng.Fail = func(c seamtest.Call) error {
+				if c.Method == at {
+					w.r.mu.Lock()
+					w.r.stopped[c.Op] = false // Pending said it must end, as this was written
+					w.r.mu.Unlock()
+				}
+				return nil
+			}
+			run := w.request(w.grant("SVA-12"))
+			w.serve()
+			end := w.waitEnd(t, run)
+			calls := w.eng.Methods(w.claimOf(run))
+			if end.State != wire.StateStopped || len(w.starts()) != 0 || slices.Contains(calls, "Accept") {
+				t.Fatalf("the end %+v, %d starts, the calls %q", end, len(w.starts()), calls)
+			}
+			if launched := slices.Contains(calls, "Launched"); launched != (at == "Launched") {
+				t.Fatalf("the calls %q", calls)
+			}
+			if left := w.groupRecords(); len(left) != 0 {
+				t.Fatalf("group records left: %+v", left)
+			}
+		})
+	}
+}
+
+// Pending's endings stop a claim at work: its program is stopped by its
+// ladder, the run ends stopped and is reaped.
+func TestAnEndingPendingStopsTheProgram(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "claude", working)
+	run := w.request(w.grant("SVA-12"))
+	w.serve()
+	w.waitFor(t, "the accept", func() bool { return w.accepted(run) != nil })
+	w.ready(t)
+	w.askStop(run, false)
+	if end := w.waitEnd(t, run); end.State != wire.StateStopped || end.Final != "Working." {
+		t.Fatalf("the end %+v", end)
+	}
+	if alive(w.starts()[0].PID) {
+		t.Fatal("the program runs on")
+	}
+}
+
+// An accept answered superseded is the engine's end of the run: the
+// program is stopped, no End is written, and the claim is reaped.
+func TestAnAcceptSupersededStopsTheProgramAndWritesNoEnd(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "claude", working)
+	w.eng.Fail = func(c seamtest.Call) error {
+		if c.Method == "Accept" {
+			return seam.ErrSuperseded
+		}
+		return nil
+	}
+	run := w.request(w.grant("SVA-12"))
+	w.serve()
+	w.waitReaped(t, run)
+	if calls := w.eng.Methods(w.claimOf(run)); slices.Contains(calls, "End") || !inOrder(calls, "Launched", "Accept", "Reaped") {
+		t.Fatalf("the calls %q", calls)
+	}
+	if alive(w.starts()[0].PID) {
+		t.Fatal("the program runs on")
+	}
+}
+
+// The transcript has one writer, one batch in flight at a time; a batch
+// that did not commit is written again, its items unchanged, with what
+// came since.
+func TestTheTranscriptHasOneBatchInFlightAndOneNotCommittedIsWrittenAgain(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "claude", fixture("claude-recorded-tools", 0, ""))
+	var inFlight, most, items atomic.Int32
+	w.eng.Fail = func(c seamtest.Call) error {
+		if c.Method != "Items" {
+			return nil
+		}
+		n := inFlight.Add(1)
+		defer inFlight.Add(-1)
+		for m := most.Load(); n > m && !most.CompareAndSwap(m, n); m = most.Load() {
+		}
+		time.Sleep(3 * time.Millisecond)
+		if items.Add(1) <= 2 {
+			return errors.New("the connection broke")
+		}
+		return nil
+	}
+	run := w.request(w.grant("SVA-12"))
+	w.serve()
+	end := w.waitEnd(t, run)
+	if end.State != wire.StateDone || most.Load() != 1 {
+		t.Fatalf("the end %+v; %d batches in flight at once", end, most.Load())
+	}
+	var tried []seamtest.Call
+	for _, c := range w.eng.Of("Items") {
+		if c.Op == w.claimOf(run) {
+			tried = append(tried, c)
+		}
+	}
+	ordinalsOf := func(c seamtest.Call) []int {
+		var out []int
+		for _, it := range c.Items.Items {
+			out = append(out, it.Ordinal)
+		}
+		return out
+	}
+	if len(tried) < 3 || tried[0].Err == nil || tried[1].Err == nil || tried[2].Err != nil {
+		t.Fatalf("the writes %+v", tried)
+	}
+	for _, o := range ordinalsOf(tried[0]) {
+		if !slices.Contains(ordinalsOf(tried[2]), o) {
+			t.Fatalf("written again without item %d: %v, then %v", o, ordinalsOf(tried[0]), ordinalsOf(tried[2]))
+		}
+	}
+	ordinals := map[int]bool{}
+	for _, it := range w.transcript(run) {
+		ordinals[it.Ordinal] = true
+	}
+	for o := 1; o <= len(ordinals); o++ {
+		if !ordinals[o] {
+			t.Fatalf("ordinal %d not written: %v", o, ordinals)
+		}
+	}
+}
+
+// Past the cap, what the program says waits: the lines are read no
+// further until what is held was written, or the transcript closed.
+func TestPastTheCapTheProgramsLinesWaitForTheWriter(t *testing.T) {
+	t.Parallel()
+	tr := newTestTranscript()
+	text := strings.Repeat("x", wire.MaxTextBody)
+	for range maxBuffered/wire.MaxTextBody + 2 {
+		tr.said([]agent.Event{agent.TextSaid{Text: text}})
+	}
+	waited := make(chan struct{})
+	go func() {
+		tr.waitRoom()
+		close(waited)
+	}()
+	select {
+	case <-waited:
+		t.Fatal("the lines went on past the cap")
+	case <-time.After(50 * time.Millisecond):
+	}
+	for {
+		batch, ok := tr.take()
+		if !ok {
+			break
+		}
+		tr.sent(batch)
+	}
+	select {
+	case <-waited:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the lines still wait once everything was written")
+	}
+	for range maxBuffered/wire.MaxTextBody + 2 {
+		tr.said([]agent.Event{agent.TextSaid{Text: text}})
+	}
+	closed := make(chan struct{})
+	go func() {
+		tr.waitRoom()
+		close(closed)
+	}()
+	tr.close()
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the lines still wait once the transcript closed")
+	}
+}
+
+// A group not proven gone keeps its claim: it is quarantined, its record
+// stays, nothing is Reaped and the claim id stays reserved.
+func TestAGroupNotProvenGoneIsQuarantinedAndTheClaimNotReaped(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("the hold file is held by flock here")
+	}
+	w := newWorld(t, "claude", working)
+	w.times.goneWithin = 50 * time.Millisecond
+	run := w.request(w.grant("SVA-12"))
+	w.serve()
+	w.waitFor(t, "the accept", func() bool { return w.accepted(run) != nil })
+	w.ready(t)
+	entries := w.groupRecords()
+	if len(entries) != 1 {
+		t.Fatalf("records %+v", entries)
+	}
+	rec := entries[0].Record
+	hold, err := os.Open(filepath.Join(w.dir, dirGroups, rec.ID+".hold"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hold.Close()
+	held := make(chan error, 1)
+	w.eng.Fail = func(c seamtest.Call) error {
+		if c.Method == "End" {
+			held <- system.TryLockShared(hold) // as a process the program left would, once its group was stopped
+		}
+		return nil
+	}
+	w.askStop(run, false)
+	w.waitFor(t, "the quarantine", func() bool {
+		return slices.ContainsFunc(w.eng.Of("Quarantine"), func(c seamtest.Call) bool { return c.Op == rec.ID && c.Err == nil })
+	})
+	if err := <-held; err != nil {
+		t.Fatal(err)
+	}
+	if ends := w.ends(run); len(ends) != 1 || ends[0].State != wire.StateStopped {
+		t.Fatalf("the ends %+v", ends)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if w.reaped(run) || !slices.Contains(w.reservedNow(), w.claimOf(run)) || len(w.groupRecords()) != 1 {
+		t.Fatalf("reaped %v, reserved %v, records %+v", w.reaped(run), w.reservedNow(), w.groupRecords())
+	}
+}
+
+// A panic in one of a claim's goroutines is recovered: the claim's
+// program is stopped, its run ends failed internal, and it is reaped.
+func TestAPanicInAClaimEndsItFailedInternal(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "claude", working)
+	var once sync.Once
+	w.eng.Fail = func(c seamtest.Call) error {
+		if c.Method == "Accept" {
+			once.Do(func() { panic("a fault of the runner's") })
+		}
+		return nil
+	}
+	run := w.request(w.grant("SVA-12"))
+	w.serve()
+	end := w.waitEnd(t, run)
+	if end.State != wire.StateFailed || end.Reason != wire.ReasonInternal {
+		t.Fatalf("the end %+v", end)
+	}
+	if alive(w.starts()[0].PID) {
+		t.Fatal("the program runs on")
+	}
+}
+
+// A run in a folder another holds its turn of ends failed source_busy at
+// once: it waits on no lock (§6.2), and its program never starts.
+func TestARunInABusyFolderEndsSourceBusy(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "claude", working)
+	w.parallel = 2
+	first := w.request(w.grant("SVA-12"))
+	w.serve()
+	w.waitFor(t, "the accept", func() bool { return w.accepted(first) != nil })
+	second := w.request(w.grant("SVA-13"))
+	end := w.waitEnd(t, second)
+	if end.State != wire.StateFailed || end.Reason != wire.ReasonSourceBusy || len(w.starts()) != 1 || slices.Contains(w.eng.Methods(w.claimOf(second)), "Launched") {
+		t.Fatalf("the end %+v, %d starts", end, len(w.starts()))
+	}
+}
+
+// A source whose identity is not the one the grant pins is not started
+// in: the run ends source_not_ready.
+func TestASourceNotThePinnedOneIsNotStartedIn(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "claude", working)
+	g := w.grant("SVA-12")
+	g.Sources[0].FolderID = "dev:0:ino:0"
+	run := w.request(g)
+	w.serve()
+	if end := w.waitEnd(t, run); end.State != wire.StateFailed || end.Reason != wire.ReasonSourceNotReady || len(w.starts()) != 0 {
+		t.Fatalf("the end %+v, %d starts", end, len(w.starts()))
+	}
+}
+
+// A chat of no project works in its own folder, made 0700 under chats/,
+// the sources attached open to it.
+func TestAChatOfNoProjectWorksInItsOwnFolder(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
+	g := w.chat("C-3")
+	run := w.request(g)
+	w.serve()
+	if end := w.waitEnd(t, run); end.State != wire.StateDone {
+		t.Fatalf("the end %+v", end)
+	}
+	folder := filepath.Join(w.dir, dirChats, g.Chat.ThreadID)
+	st, err := os.Stat(folder)
+	if err != nil || (runtime.GOOS != "windows" && st.Mode().Perm() != 0o700) {
+		t.Fatalf("its folder: %v %v", st, err)
+	}
+	start := w.starts()[0]
+	if start.Dir != folder || !slices.Contains(start.Argv, w.folders["GAM"]) || !strings.Contains(start.Stdin, "GAM") {
+		t.Fatalf("started in %s with %q", start.Dir, start.Argv)
+	}
+}
+
+// gitOut is what git printed in dir.
+func gitOut(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir, cmd.Env = dir, testGitEnv()
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git %s: %v", strings.Join(args, " "), err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// treeGrant is a run of task key in a worktree of a repository made for
+// it, the tree none on disk yet.
+func (w *world) treeGrant(key string) (*seam.Grant, string) {
+	w.t.Helper()
+	repo, err := filepath.EvalSymlinks(gitRepo(w.t, map[string]string{"README.md": "# game\n"}))
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	common := filepath.Join(repo, ".git")
+	folderID, err := system.FolderIdentity(repo)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	commonID, err := system.FolderIdentity(common)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	g := w.grant(key)
+	g.Sources = []seam.GrantSource{{ID: "s-repo", Project: "SVA", Path: repo, FolderID: folderID, Common: common, CommonID: commonID, Mode: wire.ModeWorktree, Main: true}}
+	g.Tree = &seam.GrantTree{ID: id.New(), Source: "s-repo", Branch: "quadit/" + key + "-a-task", Base: gitOut(w.t, repo, "rev-parse", "--abbrev-ref", "HEAD"),
+		BaseOID: gitOut(w.t, repo, "rev-parse", "HEAD"), Disk: seam.DiskNone, Version: 1, Slot: 1}
+	return g, repo
+}
+
+// A task's tree is made between its two steps, none → making → made, on
+// a branch git did not have: one it had is taken back for another name;
+// its setup's state is written; the program starts in it; and a tree the
+// engine has made is observed, with the claim as owner, before it is
+// used again.
+func TestATreeIsMadeBetweenItsStepsAndObservedBeforeItIsUsedAgain(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
+	g, repo := w.treeGrant("SVA-12")
+	git(t, repo, "branch", g.Tree.Branch) // the name is git's already
+	run := w.request(g)
+	w.serve()
+	if end := w.waitEnd(t, run); end.State != wire.StateDone || end.Tree == nil || end.Tree.Head != g.Tree.BaseOID {
+		t.Fatalf("the end %+v", end)
+	}
+	steps := w.eng.Of("WorktreeStep")
+	var said []string
+	for _, s := range steps {
+		said = append(said, string(s.DiskFrom)+">"+string(s.DiskTo)+" "+s.Tree.Branch+" "+s.Tree.Setup)
+	}
+	branch := g.Tree.Branch + "-2"
+	want := []string{"none>making " + branch + " ", "making>made " + branch + " ", "made>made " + branch + " running", "made>made " + branch + " done"}
+	if !slices.Equal(said, want) || len(w.eng.Of("BranchTaken")) != 1 {
+		t.Fatalf("the steps %q", said)
+	}
+	path := filepath.Join(w.dir, dirWork, g.Tree.ID)
+	if start := w.starts()[0]; start.Dir != path || start.Env["QUADIT_SLOT"] != "1" {
+		t.Fatalf("started in %s, %v", start.Dir, start.Env)
+	}
+	if got := gitOut(t, path, "rev-parse", "--abbrev-ref", "HEAD"); got != branch {
+		t.Fatalf("the worktree is on %s", got)
+	}
+	if a := w.accepted(run); a == nil || a.Place == nil || a.Place.Mode != wire.ModeWorktree || a.Place.Branch != branch {
+		t.Fatalf("the accept %+v", a)
+	}
+	// Again, the tree made: observed, then used.
+	w.eng.Disk = func(string, seam.WorktreeFacts) seam.Disk { return seam.DiskMade }
+	again := w.grant("SVA-12")
+	again.Sources, again.Tree = g.Sources, &seam.GrantTree{ID: g.Tree.ID, Source: "s-repo", Branch: branch, Base: g.Tree.Base, BaseOID: g.Tree.BaseOID, Disk: seam.DiskMade, Version: 2, Setup: seam.SetupDone}
+	run2 := w.request(again)
+	if end := w.waitEnd(t, run2); end.State != wire.StateDone {
+		t.Fatalf("the second end %+v", end)
+	}
+	if calls := w.eng.Calls(); !slices.ContainsFunc(calls, func(c seamtest.Call) bool { return c.Method == "Observed" && c.Op == g.Tree.ID }) || len(w.eng.Of("WorktreeStep")) != len(steps) {
+		t.Fatalf("observed: %v; steps again: %d", slices.ContainsFunc(calls, func(c seamtest.Call) bool { return c.Method == "Observed" }), len(w.eng.Of("WorktreeStep"))-len(steps))
+	}
+}
+
+// A tree whose facts are not those of a made one is not started in.
+func TestATreeObservedNotMadeIsNotStartedIn(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "claude", working)
+	g, _ := w.treeGrant("SVA-12")
+	g.Tree.Disk = seam.DiskMade // the engine says made, and nothing is there
+	run := w.request(g)
+	w.serve()
+	if end := w.waitEnd(t, run); end.State != wire.StateFailed || end.Reason != wire.ReasonTreeUnknown || len(w.starts()) != 0 {
+		t.Fatalf("the end %+v, %d starts", end, len(w.starts()))
+	}
+}
+
+// A refused fence stops everything at once: the claim's program is
+// stopped, nothing more is written, and Run answers ErrFence.
+func TestARefusedFenceStopsEveryClaimAndWritesNothingMore(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "claude", working)
+	run := w.request(w.grant("SVA-12"))
+	w.serve()
+	w.waitFor(t, "the accept", func() bool { return w.accepted(run) != nil })
+	w.ready(t)
+	before := len(w.eng.Calls())
+	w.eng.Fail = func(seamtest.Call) error { return seam.ErrFence }
+	w.askStop(run, false) // the next write is refused
+	select {
+	case err := <-w.done:
+		w.cancel = nil
+		if !errors.Is(err, seam.ErrFence) {
+			t.Fatalf("Run answered %v", err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the runner did not stop")
+	}
+	for _, c := range w.eng.Calls()[before:] {
+		if c.Err == nil && c.Method != "Pending" {
+			t.Fatalf("written after the fence was refused: %+v", c)
+		}
+	}
+	if alive(w.starts()[0].PID) {
+		t.Fatal("the program runs on")
+	}
+}
+
+// A program that prints nothing for the idle limit, in time awake, is
+// stopped: the run ends failed idle.
+func TestAProgramSilentPastTheIdleLimitIsStopped(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "claude", working)
+	run := w.request(w.grant("SVA-12"))
+	w.serve()
+	w.waitFor(t, "the accept", func() bool { return w.accepted(run) != nil })
+	w.ready(t)
+	w.clock.holdAwake()
+	w.clock.advance(w.times.idle)
+	if end := w.waitEnd(t, run); end.State != wire.StateFailed || end.Reason != wire.ReasonIdle {
+		t.Fatalf("the end %+v", end)
+	}
+	if alive(w.starts()[0].PID) {
+		t.Fatal("the program runs on")
+	}
+}

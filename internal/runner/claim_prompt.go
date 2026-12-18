@@ -1,0 +1,88 @@
+package runner
+
+import (
+	"cmp"
+	"slices"
+	"strings"
+	"unicode"
+
+	"github.com/agrigoryan/quadit/internal/runner/place"
+	"github.com/agrigoryan/quadit/internal/runner/seam"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
+)
+
+// attachedFolder is a source open to a chat of no project, as the prompt
+// names it, by its project's key.
+type attachedFolder struct {
+	Project string
+	Path    string
+	Label   string
+	Mode    string // ModeInPlace or ModeWorktree
+	Merge   string // how a done task's work goes into it (C8b)
+}
+
+// historyBudget is the most of a chat's history a prompt asks for: the
+// rest of the prompt's own bound is the items'.
+const historyBudget = maxPrompt / 2
+
+// prompt is the attempt's prompt: the grant's facts, and of a chat on a
+// fresh session its history, read in pages within the budget (§3: the
+// cursor goes on only once a page is in the prompt).
+func (c *claim) prompt(resume string, lostHere bool) (string, error) {
+	g := c.g
+	f := promptFacts{Agent: g.Agent.Handle, AskedBy: g.AskedBy, Key: c.key, Run: c.ref.Run, Machine: c.r.d.Machine,
+		Folder: c.place.label, Program: c.prog.Title(), Items: g.Items, Instructions: g.Agent.Instructions, Resuming: resume != "",
+		ItemsLeft: g.ItemsLeft, Continues: g.ContinuesRun != "", Lost: resume == "" && (lostHere || g.Session.Generation > 0), Interrupted: g.Interrupted}
+	if t := c.place.tree; t != nil {
+		f.Worktree = &promptWorktree{Branch: t.branch, Base: t.base, Siblings: g.Siblings}
+	}
+	if g.Chat.Key != "" {
+		pc := &promptChat{Project: g.Chat.ProjectKey, Anywhere: c.place.chat, Main: c.place.inMain, Work: g.Work, WorkMore: g.WorkMore}
+		if c.place.main != nil {
+			pc.Base = c.place.main.Base
+		}
+		if pc.Anywhere {
+			pc.Folders = attachedFolders(c.place.attached, c.home)
+		}
+		if resume == "" && g.History != "" {
+			pc.History, pc.HistoryMore = c.history(g.History)
+		}
+		f.Chat = pc
+		return buildChatPrompt(f, nonce())
+	}
+	return buildPrompt(f, nonce())
+}
+
+// history reads the chat's history from cursor, page by page, within
+// historyBudget; more says older messages are left out.
+func (c *claim) history(cursor string) (items []wire.Item, more bool) {
+	left := historyBudget
+	for cursor != "" && left > 0 {
+		page, err := c.r.d.Engine.History(c.ref, cursor, min(left, seam.MaxHistoryPage))
+		if c.r.fenced(err) || err != nil {
+			return items, true
+		}
+		for _, it := range page.Items {
+			left -= len(it.Text) + len(it.Author) + 64
+		}
+		items = append(items, page.Items...)
+		cursor = page.Next
+	}
+	return items, cursor != ""
+}
+
+// attachedFolders are the sources open to a chat of no project, by
+// project key: one whose key is not of a project's form, or whose path
+// the prompt cannot name on one line, is left out.
+func attachedFolders(sources []seam.GrantSource, home string) []attachedFolder {
+	var out []attachedFolder
+	for _, s := range sources {
+		if !wire.ProjectKeyForm.MatchString(s.Project) || strings.ContainsFunc(s.Path, unicode.IsControl) ||
+			slices.ContainsFunc(out, func(a attachedFolder) bool { return a.Project == s.Project }) {
+			continue
+		}
+		out = append(out, attachedFolder{Project: s.Project, Path: s.Path, Label: place.HomeLabel(home, s.Path), Mode: cmp.Or(s.Mode, wire.ModeInPlace)})
+	}
+	slices.SortFunc(out, func(a, b attachedFolder) int { return cmp.Compare(a.Project, b.Project) })
+	return out
+}

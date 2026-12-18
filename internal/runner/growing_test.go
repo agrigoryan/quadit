@@ -183,14 +183,14 @@ func TestARunStoppedMidTextEndsWithWhatWasSaid(t *testing.T) {
 		stream(`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"the line"}}`),
 		{UntilSignal: []string{`{"type":"result","subtype":"error_during_execution","is_error":true}`}},
 	})
-	run := w.srv.request(w.claim("SVA-12"))
+	run := w.request(w.grant("SVA-12"))
 	w.serve()
-	w.srv.waitFor(t, "the text said", func(f *fakeServer) bool { return len(f.runs[run].items) > 0 })
-	w.srv.askStop(run)
-	end := w.srv.waitEnd(t, run)
-	items := itemsSaid(w.srv.transcript(run))
-	if end.State != wire.StateStopped || end.Final != "I will add the line" || len(items) != 1 || items[0] != "text ok I will add the line" || w.srv.run(run).accepted == nil {
-		t.Fatalf("the end %+v, the transcript %q, accepted %v", end, items, w.srv.run(run).accepted)
+	w.waitFor(t, "the text said", func() bool { return len(w.transcript(run)) > 0 })
+	w.askStop(run, false)
+	end := w.waitEnd(t, run)
+	items := itemsSaid(w.transcript(run))
+	if end.State != wire.StateStopped || end.Final != "I will add the line" || len(items) != 1 || items[0] != "text ok I will add the line" || w.accepted(run) == nil {
+		t.Fatalf("the end %+v, the transcript %q, accepted %v", end, items, w.accepted(run))
 	}
 }
 
@@ -205,7 +205,7 @@ func TestARecordingPlayedAtItsPaceShowsItsTextGrowing(t *testing.T) {
 	w := newWorld(t, "claude", pacedFixture("claude-recorded-partial-tools", 0))
 	beat := make(chan time.Time)
 	w.times.itemsBeat = beat
-	run := w.srv.request(w.claim("SVA-12"))
+	run := w.request(w.grant("SVA-12"))
 	w.serve()
 	deltas := func() int {
 		raw, _ := os.ReadFile(filepath.Join(w.dir, "logs", run+".log"))
@@ -218,9 +218,9 @@ func TestARecordingPlayedAtItsPaceShowsItsTextGrowing(t *testing.T) {
 		case <-time.After(5 * time.Second): // the run is past its words already
 		}
 	}
-	end := w.srv.waitEnd(t, run)
+	end := w.waitEnd(t, run)
 	var bodies []string
-	for _, write := range w.srv.run(run).writes {
+	for _, write := range w.writes(run) {
 		for _, it := range write.Items {
 			if it.Ordinal == 2 {
 				if it.Kind != wire.ItemText {

@@ -9,8 +9,6 @@ package system
 
 import (
 	"errors"
-	"strconv"
-	"strings"
 )
 
 // ProcessCheck is what a look at a recorded process found: one of four
@@ -49,29 +47,4 @@ func CheckProcess(pid int, start string) ProcessCheck {
 		return ProcessOthers
 	}
 	return ProcessOurs
-}
-
-// LeftMembers is what may be left of a group whose leader is gone: nothing
-// when the leader started in another boot (the number is surely no longer
-// that group's); else the group's members by its id, which cannot be told
-// to be the program's (another group could have that id now), so are
-// never signaled on their own word.
-func LeftMembers(pgid int, start string) ([]int, error) {
-	same, err := sameBoot(start)
-	if err != nil {
-		return nil, err
-	}
-	if !same {
-		return nil, nil
-	}
-	return groupMembers(pgid)
-}
-
-// JoinPIDs is pids as a person reads them: 12, 13, 14.
-func JoinPIDs(pids []int) string {
-	words := make([]string, len(pids))
-	for i, pid := range pids {
-		words[i] = strconv.Itoa(pid)
-	}
-	return strings.Join(words, ", ")
 }

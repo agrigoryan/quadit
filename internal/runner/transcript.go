@@ -22,8 +22,10 @@ import (
 )
 
 // transcript makes a run's items of its program's events and holds what
-// the server does not have yet. Safe for one writer of events and one
-// sender at once.
+// the engine does not have yet. Safe for one writer of events and one
+// sender at once. Past maxBuffered bytes not yet written, the reader of
+// the program's lines waits for the sender (waitRoom; §3: backpressure on
+// the program's pipe, nothing dropped), until the transcript is closed.
 type transcript struct {
 	mask func(string) string // the run token out of a text, before any cut
 	// unfinished is a masked text still being said without an end that
@@ -68,6 +70,43 @@ type transcript struct {
 	lastWords    string // the agent's last words at the top, masked
 	lastWordsAt  int    // the ordinal of the item they are of
 	limitSaid    bool
+	room         *sync.Cond // signaled as bytes are written, and on close
+	closed       bool       // no sender any more: nothing waits for room
+}
+
+// maxBuffered is what a run's transcript holds not yet written before its
+// program's output waits (§3).
+const maxBuffered = 8 << 20
+
+// unsent is what the items not written as they are weigh, with the texts
+// still being said.
+func (t *transcript) unsent() int {
+	n := t.growingBytes
+	for _, h := range t.held {
+		if h.sent != h.version {
+			n += itemBytes(h.item)
+		}
+	}
+	return n
+}
+
+// waitRoom waits while more than maxBuffered is not written, until the
+// transcript is closed: the program's lines are read no further
+// meanwhile, so its output waits in its pipe.
+func (t *transcript) waitRoom() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for !t.closed && t.heldBytes+t.growingBytes > maxBuffered && t.unsent() > maxBuffered {
+		t.room.Wait()
+	}
+}
+
+// close says no sender takes more: nothing waits for room again.
+func (t *transcript) close() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.closed = true
+	t.room.Broadcast()
 }
 
 // openItem is a running item, and the kind of work its tool does.
@@ -108,7 +147,9 @@ func (h *heldItem) gone() int {
 // newTranscript is the transcript of a run that goes on from ordinal
 // next (an earlier claim of it wrote those before).
 func newTranscript(next int, mask, unfinished func(string) string, now func() time.Time) *transcript {
-	return &transcript{mask: mask, unfinished: unfinished, now: now, next: max(next, 1), writeMost: wire.MaxItemsWrite, open: map[string]openItem{}, parents: map[string]int{}, growing: map[string]*growingText{}, thinking: map[string]int{}, held: map[int]*heldItem{}}
+	t := &transcript{mask: mask, unfinished: unfinished, now: now, next: max(next, 1), writeMost: wire.MaxItemsWrite, open: map[string]openItem{}, parents: map[string]int{}, growing: map[string]*growingText{}, thinking: map[string]int{}, held: map[int]*heldItem{}}
+	t.room = sync.NewCond(&t.mu)
+	return t
 }
 
 // workIn says the folder the program works in, which the paths of its
@@ -800,6 +841,7 @@ func (t *transcript) sent(w itemsWrite) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.done(w)
+	t.room.Broadcast()
 }
 
 // refused takes a write the server refused as it is. Nothing of it is
@@ -809,6 +851,7 @@ func (t *transcript) sent(w itemsWrite) {
 func (t *transcript) refused(w itemsWrite) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	defer t.room.Broadcast()
 	switch {
 	case len(w.Items) == 0:
 		if w.Usage != nil && t.usage != nil && *w.Usage == *t.usage {
