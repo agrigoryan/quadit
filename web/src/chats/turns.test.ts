@@ -156,10 +156,9 @@ describe("a chat's turns", () => {
   });
 
   it("puts a task under a live run that made it, before its reply comes", () => {
-    const items = turns(
-      { messages: [message("m1", 1)], runs: [run("r1", 1, { state: "running" })] },
-      [handoff("h1", 2, "r1")],
-    );
+    const items = turns({ messages: [message("m1", 1)], runs: [run("r1", 1, { state: "running" })] }, [
+      handoff("h1", 2, "r1"),
+    ]);
     expect(shape(items)).toEqual(["me:m1", "turn:r1[h1]"]);
   });
 

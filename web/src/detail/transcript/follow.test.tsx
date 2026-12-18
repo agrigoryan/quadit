@@ -5,13 +5,16 @@
 // back, and follows the scroll itself growing shorter when asked to.
 
 import { act, render } from "@testing-library/react";
+import { useLayoutEffect } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { useFollowBottom } from "@/detail/transcript/follow";
 
 /** The scroll's measures, which jsdom does not lay out: set by hand. */
 const box = { height: 1000, client: 400, top: 0 };
 let observers: (() => void)[] = [];
-let follow: ReturnType<typeof useFollowBottom>;
+/** What the hook gave on its last render. */
+const held: { current: ReturnType<typeof useFollowBottom> | null } = { current: null };
+const follow = () => held.current as ReturnType<typeof useFollowBottom>;
 
 beforeAll(() => {
   window.matchMedia ??= ((query: string) => ({ matches: false, media: query })) as unknown as typeof window.matchMedia;
@@ -40,18 +43,23 @@ function measured(el: HTMLDivElement | null) {
     clientHeight: { get: () => box.client },
     scrollTop: {
       get: () => box.top,
-      set: (v: number) => void (box.top = Math.min(v, box.height - box.client)),
+      set: (v: number) => {
+        box.top = Math.min(v, box.height - box.client);
+      },
     },
   });
   el.scrollTo = ((opts: ScrollToOptions) => void (box.top = Math.min(opts.top ?? 0, box.height - box.client))) as never;
 }
 
 function Harness({ ready, news, resizes }: { ready: boolean; news: number; resizes?: boolean }) {
-  follow = useFollowBottom(ready, news, [], "all", true, { scrollerResizes: resizes });
+  const { attach, ...rest } = useFollowBottom(ready, news, [], "all", true, { scrollerResizes: resizes });
+  useLayoutEffect(() => {
+    held.current = { attach, ...rest };
+  });
   return (
     <div data-task-page>
       <div data-task-scroll ref={measured}>
-        <div ref={follow.attach} />
+        <div ref={attach} />
       </div>
     </div>
   );
@@ -72,7 +80,7 @@ describe("following the bottom", () => {
     expect(box.top).toBe(0);
     rerender(<Harness ready news={0} />);
     expect(box.top).toBe(bottom());
-    expect(follow.away).toBe(false);
+    expect(follow().away).toBe(false);
   });
 
   it("keeps at the bottom as activity comes while the reader is there", () => {
@@ -81,23 +89,23 @@ describe("following the bottom", () => {
     box.height = 1600;
     rerender(<Harness ready news={1} />);
     expect(box.top).toBe(bottom());
-    expect(follow.behind).toBe(false);
+    expect(follow().behind).toBe(false);
   });
 
   it("stops once the reader scrolls up, says there is news, and comes back with the way back", () => {
     const { rerender } = render(<Harness ready news={0} />);
     scrollTo(100);
-    expect(follow.away).toBe(true);
+    expect(follow().away).toBe(true);
     box.height = 1600;
     rerender(<Harness ready news={1} />);
     // Not moved under the reader.
     expect(box.top).toBe(100);
-    expect(follow.behind).toBe(true);
+    expect(follow().behind).toBe(true);
 
-    act(() => follow.toBottom());
+    act(() => follow().toBottom());
     expect(box.top).toBe(bottom());
-    expect(follow.behind).toBe(false);
-    expect(follow.away).toBe(false);
+    expect(follow().behind).toBe(false);
+    expect(follow().away).toBe(false);
     // Following again.
     box.height = 2000;
     rerender(<Harness ready news={2} />);
