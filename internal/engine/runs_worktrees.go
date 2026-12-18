@@ -13,31 +13,6 @@ import (
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
-// claimPlace is how run works in its project's source src for its task or
-// chat t (ClaimPlace).
-func (c *cx) claimPlace(run core.Run, src core.ProjectSource, t Work) (ClaimPlace, error) {
-	place := ClaimPlace{Mode: placeMode(t.IsChat(), src.Mode), Siblings: []Sibling{}}
-	if place.Mode != core.FolderWorktree {
-		return place, nil
-	}
-	place.Base = src.Base
-	// The task's worktree of this source, a live one before an ended one.
-	var own []core.Worktree
-	if err := c.tx.List(c.ctx, &own, store.Q{Where: []store.Cond{store.Eq("task_id", t.ID), store.Eq("source_id", src.ID)},
-		Order: "-generation,id"}); err != nil {
-		return place, err
-	}
-	slices.SortStableFunc(own, func(a, b core.Worktree) int {
-		return cmp.Compare(boolRank(!a.Live()), boolRank(!b.Live()))
-	})
-	if len(own) > 0 {
-		place.Branch, place.Base = own[0].Branch, cmp.Or(own[0].Base, place.Base)
-	}
-	var err error
-	place.Siblings, err = c.siblings(run, t.ID)
-	return place, err
-}
-
 // siblings are the other open tasks of run's project that others work on
 // now (Sibling): those with a live worktree of the project, and those with
 // an open run, the latest active first, at most

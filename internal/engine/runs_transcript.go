@@ -95,27 +95,6 @@ type TranscriptWrite struct {
 	Stage string         `json:"stage"`
 }
 
-// TranscriptAnswer is what the computer is told after a write: the run's
-// rev, and whether a person asked the run to stop (Stop) and to be killed
-// at once (Force).
-type TranscriptAnswer struct {
-	Rev   int64 `json:"rev"`
-	Stop  bool  `json:"stop"`
-	Force bool  `json:"force"`
-}
-
-// WriteTranscript writes w to the transcript of the run rep names, which
-// must be held under rep's claim and may go on, as a renewal asks
-// (standing): one that is not is refused claimLost, a run not there too,
-// and every write once the run ended. It is taken after a stop was asked
-// for as long as a renewal is (ClaimHolds), so that the program's last
-// words are kept. Each item takes one rev, in the order sent, and a write
-// of usage or stage alone takes one; a write of nothing takes none and
-// only answers. rep.ID is not needed (a write sent again writes the same);
-func (e *Engine) WriteTranscript(ctx context.Context, workspaceID string, rep Report, w TranscriptWrite) (TranscriptAnswer, error) {
-	return e.writeTranscript(ctx, workspaceID, rep, w, transcriptHooks{})
-}
-
 // transcriptHooks are what a transcript's write does beside the items:
 // fence, first in its transaction (the hold FOR SHARE before the
 // transcript's lock); held, once the run is read standing (its claim's
@@ -127,16 +106,22 @@ type transcriptHooks struct {
 	write bool
 }
 
-// writeTranscript is WriteTranscript with hooks.
-func (e *Engine) writeTranscript(ctx context.Context, workspaceID string, rep Report, w TranscriptWrite, hooks transcriptHooks) (TranscriptAnswer, error) {
+// writeTranscript writes w to the transcript of the run rep names, which
+// must be held under rep's claim and may go on (standing): one that is not
+// is refused claimLost, a run not there too, and every write once the run
+// ended. It is taken after a stop was asked for as long as the claim
+// holds (ClaimHolds), so that the program's last words are kept. Each item
+// takes one rev, in the order sent, and a write of usage or stage alone
+// takes one; a write of nothing takes none and only checks. hooks are
+// what the write does beside.
+func (e *Engine) writeTranscript(ctx context.Context, workspaceID string, rep Report, w TranscriptWrite, hooks transcriptHooks) error {
 	if err := w.check(e.now().UnixMilli()); err != nil {
-		return TranscriptAnswer{}, err
+		return err
 	}
 	takes := int64(len(w.Items))
 	if takes == 0 && (w.Usage != nil || w.Stage != "") {
 		takes = 1
 	}
-	var answer TranscriptAnswer
 	err := e.st.WriteTranscript(ctx, workspaceID, rep.RunID, func(db store.DB) (bool, error) {
 		if hooks.fence != nil {
 			if err := hooks.fence(db); err != nil {
@@ -144,13 +129,7 @@ func (e *Engine) writeTranscript(ctx context.Context, workspaceID string, rep Re
 			}
 		}
 		if takes == 0 && !hooks.write {
-			run, err := e.standing(ctx, db, rep, e.now().UnixMilli())
-			if err != nil {
-				return false, err
-			}
-			var head core.RunTranscript
-			_, err = store.Find(ctx, db, &head, store.Eq("run_id", run.ID))
-			answer = TranscriptAnswer{Rev: head.Rev, Stop: run.StopRequestedAt != 0, Force: run.Forced}
+			_, err := e.standing(ctx, db, rep, e.now().UnixMilli())
 			return false, err
 		}
 		// A run not there makes no head (and the run's reference refuses
@@ -179,7 +158,6 @@ func (e *Engine) writeTranscript(ctx context.Context, workspaceID string, rep Re
 				return false, err
 			}
 		}
-		answer = TranscriptAnswer{Rev: rev, Stop: run.StopRequestedAt != 0, Force: run.Forced}
 		if takes == 0 {
 			return false, nil
 		}
@@ -205,7 +183,7 @@ func (e *Engine) writeTranscript(ctx context.Context, workspaceID string, rep Re
 	if err == nil && takes > 0 && e.OnTranscript != nil {
 		e.OnTranscript(rep.RunID)
 	}
-	return answer, err
+	return err
 }
 
 // standing is what a transcript's write checks of a run's report, read

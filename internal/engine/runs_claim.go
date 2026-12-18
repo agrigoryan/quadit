@@ -8,114 +8,16 @@ package engine
 
 import (
 	"cmp"
-	"context"
 	"encoding/json"
-	"maps"
 	"slices"
 
 	"github.com/agrigoryan/quadit/internal/auth"
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/runner/seam"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 	"github.com/agrigoryan/quadit/internal/store"
 )
-
-// ClaimOwner is the task or the chat a claimed run works on.
-type ClaimOwner struct {
-	ID        string `json:"id"`
-	Key       string `json:"key"`
-	Title     string `json:"title"`
-	Project   string `json:"project"`    // its project's key
-	ProjectID string `json:"project_id"` // and id
-}
-
-// Owner is the task or the chat the claim's run works on.
-func (c Claim) Owner() ClaimOwner {
-	if c.Chat != (ClaimOwner{}) {
-		return c.Chat
-	}
-	return c.Task
-}
-
-// claimCandidates is how many of a person's requested runs a claim reads
-// at a time, oldest first.
-const claimCandidates = 200
-
-// Claim is what the agents are given with the run they claimed:
-// everything they need to start the agent's program for it and to report
-// on it.
-type Claim struct {
-	Run struct {
-		ID      string `json:"id"`
-		Attempt int    `json:"attempt"`
-		ClaimID string `json:"claim_id"`
-		// SessionGen is the session's generation the claim goes on from.
-		SessionGen int `json:"session_gen"`
-		// AcceptMS is how long after the claim the program has to take the
-		// prompt.
-		AcceptMS int64 `json:"accept_ms"`
-	} `json:"run"`
-	// Token is the run's own token, shown once: it acts as the agent, held
-	// to the person the run is for, until the run ends.
-	Token string `json:"token"`
-	Agent struct {
-		Handle       string `json:"handle"`
-		Name         string `json:"name"`
-		Program      string `json:"program"`
-		Model        string `json:"model"`
-		Effort       string `json:"effort"`
-		Instructions string `json:"instructions"`
-	} `json:"agent"`
-	// Task or Chat is what the run works on: exactly one is set.
-	Task   ClaimOwner `json:"task,omitzero"`
-	Chat   ClaimOwner `json:"chat,omitzero"`
-	Folder string     `json:"folder"` // the path of the project's source
-	// Place is how the run works in that folder (ClaimPlace).
-	Place   ClaimPlace `json:"place"`
-	AskedBy string     `json:"asked_by"` // the handle of the person the run is for
-	// Session is the program's session to go on in: resume is true
-	// only when it can be resumed here, under this binding, in this
-	// folder, with this program; else the program starts afresh.
-	Session struct {
-		NativeSession string `json:"native_session"`
-		Generation    int    `json:"generation"`
-		Resume        bool   `json:"resume"`
-	} `json:"session"`
-	// Interrupted says the session's previous run was cut short.
-	Interrupted bool `json:"interrupted"`
-	// ContinuesRun is the run this one goes on from (after a usage limit or
-	// a missing sign-in); "" for none.
-	ContinuesRun string `json:"continues_run"`
-	// Items are what the run carries, the item that caused it first, then
-	// oldest first: the cause and the latest, at most claimItemsMost and
-	// claimBytesMost of them; ItemsLeft counts those left out, which stay
-	// pending for the next run (all of them are in the agent's inbox).
-	Items     []ClaimItem `json:"items"`
-	ItemsLeft int         `json:"items_left"`
-	// Work is, for a chat's run, its project's work in progress (WorkItem),
-	// at most claimWorkMost; WorkMore says more was left out.
-	Work     []WorkItem `json:"work,omitempty"`
-	WorkMore bool       `json:"work_more,omitempty"`
-	workMore int        // how many were left out
-	// History is, for a chat's run that starts a fresh session (no
-	// resume), the chat's messages oldest first, at most claimHistoryMost,
-	// none of them also in Items; HistoryMore says older ones exist.
-	History     []HistoryItem `json:"history,omitempty"`
-	HistoryMore bool          `json:"history_more,omitempty"`
-	// NextOrdinal is the ordinal the run's transcript goes on at: 1 for a
-	// run with none yet, else one past the highest an earlier claim wrote.
-	NextOrdinal int64 `json:"next_ordinal"`
-}
-
-// ClaimPlace is how a claimed run works in its project's source: the
-// source's mode; in a worktree source, the task's branch when it has a
-// worktree, and the base its worktree was made from, else the source's
-// base; and its siblings.
-type ClaimPlace struct {
-	Mode     string    `json:"mode"`
-	Branch   string    `json:"branch"`
-	Base     string    `json:"base"`
-	Siblings []Sibling `json:"siblings"`
-}
 
 // Sibling is another open task of the run's project that others work on
 // now, in a worktree source (W16): one with a live worktree of the
@@ -161,102 +63,6 @@ type ClaimItem struct {
 	// Outcome is, on an item of type handoff, how a task the chat handed
 	// off turned out: facts only, its people as handles.
 	Outcome *core.HandoffOutcome `json:"outcome,omitempty"`
-}
-
-// ClaimRun gives the install's agents the oldest run of the workspace
-// they may take now, claimed (see offer.why) under the hold's fence and
-// binding, with a new token for it; nil when there is none.
-//
-// A run claimed is fixed: its owner's pending items on the conversation
-// are attached to it, and those that still ask something are handed out.
-// A run that carries nothing that still asks (and continues none) ends
-// not_started, no_longer_asked, and the next is looked at.
-func (e *Engine) ClaimRun(ctx context.Context, workspaceID string, fence, binding int64) (*Claim, error) {
-	if fence < 1 || binding < 1 {
-		return nil, invalid("fence", "a claim is made under the hold: its fence and binding are 1 or more")
-	}
-	var claim *Claim
-	err := e.runWrite(ctx, workspaceID, "run.claim", func(c *cx) error {
-		o, err := c.reads().readOffer()
-		if err != nil {
-			return err
-		}
-		// Only runs of the projects with a source are looked at: those of
-		// other projects, however many, hide none of them.
-		projects := slices.Sorted(maps.Keys(o.sources))
-		if len(projects) == 0 {
-			return nil
-		}
-		// The requested runs are looked at oldest first, a page at a time,
-		// until one is taken or none is left: however many cannot be taken
-		// here, none hides one behind it that can. Only the run about to be
-		// claimed, or started afresh, is asked whether it may go on.
-		for skip := 0; ; {
-			var heads []core.RunHead
-			if err := c.tx.List(c.ctx, &heads, store.Q{Where: []store.Cond{store.Eq("state", core.RunRequested), store.In("project_id", projects)},
-				Order: "requested_at,id", Limit: claimCandidates, Offset: skip}); err != nil {
-				return err
-			}
-			candidates := make([]core.Run, len(heads))
-			for i, h := range heads {
-				candidates[i] = h.Run()
-			}
-			// The next page starts after this one's, less those that left the
-			// queue on the way (ended carrying nothing, or taken elsewhere).
-			skip += len(heads)
-			looks, err := c.reads().readLooks(candidates)
-			if err != nil {
-				return err
-			}
-			st, err := c.reads().readStanding(candidates)
-			if err != nil {
-				return err
-			}
-			if err := c.reads().readBlocks(&st, candidates); err != nil {
-				return err
-			}
-			for _, run := range candidates {
-				look := looks[run.ID]
-				// A continuation that cannot go on in its session here (its
-				// session lost, of another binding, the agent's program or the
-				// source changed) starts afresh, as an ordinary request with
-				// what it carried.
-				if run.ContinuesRun != "" && !resumable(look.conv, o.sources[run.ProjectID].Path, look.agent.Program, binding) {
-					if !st.goOn(run) {
-						continue
-					}
-					c.actor = look.agent
-					if err := c.afresh(&run); err != nil {
-						return err
-					}
-					if err := c.tx.Get(c.ctx, &look.conv, store.Eq("id", run.SessionID)); err != nil {
-						return err
-					}
-				}
-				if o.why(run, look, st, c.at) != "" {
-					continue
-				}
-				claimed, err := c.claim(&run, o, look, fence, binding)
-				if err != nil {
-					return err
-				}
-				if claimed != nil {
-					claim = claimed
-					return nil
-				}
-				// It ended carrying nothing, or someone else took it: what the
-				// agents have open may have changed.
-				skip--
-				if o, err = c.reads().readOffer(); err != nil {
-					return err
-				}
-			}
-			if len(heads) < claimCandidates {
-				return nil
-			}
-		}
-	})
-	return claim, err
 }
 
 // look is what a claim and a read need besides the run: its agent as it
@@ -305,72 +111,6 @@ func (r runReads) readLooks(runs []core.Run) (map[string]look, error) {
 	}
 	for _, run := range runs {
 		out[run.ID] = look{agent: agentOf[run.AgentID], conv: convOf[run.SessionID], chat: chat[run.ThreadID]}
-	}
-	return out, nil
-}
-
-// claim claims run for the install's agents under fence and binding,
-// fixes what it carries and makes its token. It answers nil when the run
-// was no longer requested, or carried nothing that still asks and so
-// ended.
-func (c *cx) claim(run *core.Run, o offer, l look, fence, binding int64) (*Claim, error) {
-	program := l.agent.Program
-	claimID := id.New()
-	c.actor = l.agent
-	src := o.sources[run.ProjectID]
-	t, err := c.work(run.ThreadID)
-	if err != nil {
-		return nil, err
-	}
-	// What it carries, fixed first: a run that carries nothing that still
-	// asks ends without being claimed.
-	cr, still, err := c.carryFor(run, l, t)
-	if err != nil || !still {
-		return nil, err
-	}
-	// The sign-in observation the claim is made at: an end's word on the
-	// sign-in is of a later one than any probe before it.
-	login := o.logins[program]
-	if n, err := c.tx.Update(c.ctx, "host_logins", map[string]any{"obs_seq": login.ObsSeq + 1}, store.Eq("account_id", login.AccountID),
-		store.Eq("obs_seq", login.ObsSeq)); err != nil || n == 0 {
-		return nil, cmpErr(err, conflictErr("the program's sign-in was observed meanwhile: claim again"))
-	}
-	p := newPatch()
-	p.put("state", run.State, core.RunClaimed)
-	p.put("claimed_at", run.ClaimedAt, c.at)
-	// The claim's own id, its fence and binding, the account it uses and
-	// the session's generation it goes on from are the agents' business,
-	// not the feed's.
-	p.set["claim_id"], p.set["fence"], p.set["binding"] = claimID, fence, binding
-	p.set["account_id"], p.set["login_seq"], p.set["session_gen"] = o.accounts[program].ID, login.ObsSeq+1, l.conv.Generation
-	p.put("program", run.Program, program)
-	p.put("place", run.Place, &core.RunPlace{Mode: placeMode(l.chat, src.Mode)})
-	if moved, err := c.move(run, []string{core.RunRequested}, p); err != nil || !moved {
-		return nil, err
-	}
-	token, err := c.runToken(*run)
-	if err != nil {
-		return nil, err
-	}
-	out := &Claim{Token: token, Folder: src.Path, ContinuesRun: run.ContinuesRun, Items: cr.items, ItemsLeft: cr.left}
-	if out.Place, err = c.claimPlace(*run, src, t); err != nil {
-		return nil, err
-	}
-	out.Run.ID, out.Run.Attempt, out.Run.ClaimID, out.Run.SessionGen = run.ID, run.Attempt, claimID, run.SessionGen
-	out.Run.AcceptMS = acceptWithin.Milliseconds()
-	if err := c.claimFacts(out, *run, l, t); err != nil {
-		return nil, err
-	}
-	conv := l.conv
-	// A session's id goes only with a session that can be resumed here.
-	out.Session.Generation = conv.Generation
-	if out.Session.Resume = resumable(conv, src.Path, program, binding); out.Session.Resume {
-		out.Session.NativeSession = conv.NativeSession
-	}
-	if t.IsChat() {
-		if err := c.chatClaim(out, *run, *t.Chat, cr.handed()); err != nil {
-			return nil, err
-		}
 	}
 	return out, nil
 }
@@ -502,45 +242,50 @@ func (c *cx) runToken(run core.Run) (string, error) {
 		Kind: core.TokenRun, RunID: run.ID, CreatedBy: run.AskedBy, CreatedAt: c.at})
 }
 
-// claimFacts fills what a claim of run says beside its items: the agent,
+// grantFacts are what a grant of a run says beside its items: the agent,
 // the task or chat, the next ordinal, whether the last run was cut short,
 // and who it is for.
-func (c *cx) claimFacts(out *Claim, run core.Run, l look, t Work) error {
+type grantFacts struct {
+	agent       seam.GrantAgent
+	owner       wire.ClaimOwner
+	nextOrdinal int64
+	interrupted bool
+	askedBy     string
+}
+
+// grantFacts reads the facts of a grant of run (grantFacts), on its task
+// or chat t.
+func (c *cx) grantFacts(run core.Run, l look, t Work) (grantFacts, error) {
+	var out grantFacts
 	a := l.agent
-	out.Agent.Handle, out.Agent.Name, out.Agent.Program, out.Agent.Model, out.Agent.Effort, out.Agent.Instructions =
-		"@"+a.Handle, a.Name, a.Program, a.Model, a.Effort, a.Instructions
+	out.agent = seam.GrantAgent{Handle: "@" + a.Handle, Name: a.Name, Program: a.Program, Model: a.Model, Effort: a.Effort, Instructions: a.Instructions}
 	var project core.Project
 	if t.ProjectID != "" {
 		if err := c.tx.Get(c.ctx, &project, store.Eq("id", t.ProjectID)); err != nil {
-			return err
+			return out, err
 		}
 	}
-	owner := ClaimOwner{ID: t.ID, Key: t.Key, Title: t.Title, Project: project.Key, ProjectID: project.ID}
-	if t.IsChat() {
-		out.Chat = owner
-	} else {
-		out.Task = owner
-	}
+	out.owner = wire.ClaimOwner{ID: t.ID, Key: t.Key, Title: t.Title, ProjectKey: project.Key, ProjectID: project.ID, ThreadID: string(t.ThreadID)}
 	var err error
-	if out.NextOrdinal, err = nextOrdinal(c.ctx, c.tx, run.ID); err != nil {
-		return err
+	if out.nextOrdinal, err = nextOrdinal(c.ctx, c.tx, run.ID); err != nil {
+		return out, err
 	}
 	var before []core.Run
 	if err := c.tx.List(c.ctx, &before, store.Q{Where: []store.Cond{store.Eq("session_id", run.SessionID), store.In("state", core.EndedRunStates)},
 		Order: "-ended_at,id", Limit: 1}); err != nil {
-		return err
+		return out, err
 	}
 	// The last run was cut short: it was interrupted, or it met a limit
 	// and this run, which was to go on in its session, starts afresh.
-	out.Interrupted = len(before) == 1 && (before[0].Reason == core.RunInterrupted ||
+	out.interrupted = len(before) == 1 && (before[0].Reason == core.RunInterrupted ||
 		run.ContinuesRun == "" && (before[0].AcceptedAt != 0 || before[0].ContinuesRun != "") &&
 			(before[0].Reason == core.RunUsageLimit || before[0].Reason == core.RunNotSignedIn))
 	var asker core.Member
 	if _, err := store.Find(c.ctx, c.tx, &asker, store.Eq("user_id", run.AskedBy)); err != nil {
-		return err
+		return out, err
 	}
-	out.AskedBy = "@" + asker.Handle
-	return nil
+	out.askedBy = "@" + asker.Handle
+	return out, nil
 }
 
 // claimItems is items as a claim hands them, in their order: who made

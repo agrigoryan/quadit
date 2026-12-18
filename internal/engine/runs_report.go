@@ -12,7 +12,6 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -27,11 +26,9 @@ import (
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
-// Report names the run the agents report on: the run, the claim they
-// hold it under, and the report's own id (a lower-case UUID; not needed
-// for a transcript's write).
+// Report names the run a transcript's write is of and the claim the
+// agents hold it under.
 type Report struct {
-	ID      string
 	RunID   string
 	ClaimID string
 }
@@ -105,71 +102,6 @@ func (end *RunEnd) checkFiles() error {
 // failedReasons are the reasons a computer may give for a run that failed.
 var failedReasons = []string{core.RunStartFailed, core.RunProgramError, core.RunIdle, core.RunTimeLimit, core.RunInterrupted,
 	core.RunUsageLimit, core.RunNotSignedIn}
-
-// AcceptRun records that the program took the prompt: the run is running
-// and its conversation's session is the one given (programSession, the
-// program's own id), made in folder, with this program, under the claim's
-// binding. fresh says the program started afresh after its session was
-// lost or could not be resumed here: the conversation's generation grows.
-func (e *Engine) AcceptRun(ctx context.Context, workspaceID string, rep Report, programSession, folder string, fresh bool) error {
-	if !id.Valid(programSession) {
-		return invalid("program_session", "program_session is the program's own session id: a lower-case UUID")
-	}
-	if folder == "" {
-		return invalid("folder", "folder is the path the program's session was made in")
-	}
-	args := map[string]any{"program_session": programSession, "folder": folder, "fresh": fresh}
-	return e.report(ctx, workspaceID, rep, "run.accept", args, func(c *cx, run core.Run) error {
-		var conv core.AgentSession
-		if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.SessionID)); err != nil {
-			return err
-		}
-		generation := conv.Generation
-		if fresh {
-			generation++
-		}
-		p := newPatch()
-		p.put("state", run.State, core.RunRunning)
-		p.put("accepted_at", int64(0), c.at)
-		p.set["program_session"] = programSession // the computer's business, not the feed's
-		p.put("generation", run.Generation, generation)
-		if run.State != core.RunClaimed {
-			return claimLost()
-		}
-		// Launched at the latest when its program took the prompt.
-		if run.PreparingAt == 0 {
-			p.set["preparing_at"] = c.at
-		}
-		if run.LaunchedAt == 0 {
-			p.set["launched_at"] = c.at
-		}
-		if moved, err := c.move(&run, []string{core.RunClaimed}, p); err != nil || !moved {
-			return cmpErr(err, claimLost())
-		}
-		if err := c.outcomeRunStarts(run); err != nil {
-			return err
-		}
-		_, err := c.tx.Update(c.ctx, "agent_sessions", map[string]any{"native_session": programSession, "session_state": core.SessionOK,
-			"folder": folder, "binding": run.Binding, "program": run.Program, "generation": generation, "updated_seq": c.tx.Seq()},
-			store.Eq("id", conv.ID))
-		return err
-	})
-}
-
-// EndRun ends the run as the agents say (RunEnd), in one write: the run's
-// token is revoked; a run done with a last message posts it as its reply,
-// a comment on the task by the agent for the person the run was for, when
-// the run may still go on (goOn); a lost session gives the conversation's
-// session up; a usage limit holds the account (holdAccount); a missing
-// sign-in marks the program not signed in on the host, unless a later
-// observation said otherwise (signedOut). What comes next on the
-// conversation is then started (end).
-func (e *Engine) EndRun(ctx context.Context, workspaceID string, rep Report, end RunEnd) error {
-	if err := end.check(failedReasons); err != nil {
-		return err
-	}
-	return e.report(ctx, workspaceID, rep, "run.end", end, func(c *cx, run core.Run) error { return c.endRun(run, end) })
-}
 
 // check refuses an end that is wrong in itself, of a failed run whose
 // reason is not one of reasons, and makes what it keeps: the model and
@@ -263,16 +195,11 @@ func (c *cx) endRun(run core.Run, end RunEnd) error {
 	return nil
 }
 
-// held reads the run a report names, refusing it as claimLost when the
-// run is no longer held under the report's claim: it ended, went to
-// another claim, or its claim no longer holds (ClaimHolds: never taken up
-// in time, a stop asked too long ago, reaped), whether or not the clock
-// has gone round since.
-func (c *cx) held(rep Report) (core.Run, error) {
-	return heldIn(c.ctx, c.tx, rep, c.at)
-}
-
-// heldIn is held, read through db at now.
+// heldIn reads, through db at now, the run a report names, refusing it as
+// claimLost when the run is no longer held under the report's claim: it
+// ended, went to another claim, or its claim no longer holds (ClaimHolds:
+// never taken up in time, a stop asked too long ago, reaped), whether or
+// not the clock has gone round since.
 func heldIn(ctx context.Context, db store.DB, rep Report, now int64) (core.Run, error) {
 	var run core.Run
 	if !id.Valid(rep.RunID) {
@@ -290,75 +217,9 @@ func heldIn(ctx context.Context, db store.DB, rep Report, now int64) (core.Run, 
 	return run, nil
 }
 
-// report applies one report that changes the run, of type typ with args
-// (what a resent report must repeat): a report whose id was applied already
-// is answered as done; then the claim must still hold (held), and fn
-// writes, as the engine in the agent's name.
-func (e *Engine) report(ctx context.Context, workspaceID string, rep Report, typ string, args any, fn func(c *cx, run core.Run) error) error {
-	return e.reportBy(ctx, e.st.Write, workspaceID, rep, typ, args, fn)
-}
-
 // writer is a write to one workspace: the store's own, or a fenced one
 // (Hold.Write).
 type writer func(ctx context.Context, workspaceID string, fn func(store.Tx) error) error
-
-// reportBy is report, written by write.
-func (e *Engine) reportBy(ctx context.Context, write writer, workspaceID string, rep Report, typ string, args any, fn func(c *cx, run core.Run) error) error {
-	if !id.Valid(rep.ID) {
-		return invalid("id", "a report needs an id of the agents' making (a lower-case UUID); sending it again with the same id is then safe")
-	}
-	// A report's id is its run's and claim's: the same id sent for another
-	// of them is another report, refused.
-	raw, err := json.Marshal(map[string]any{"run": rep.RunID, "claim": rep.ClaimID, "args": args})
-	if err != nil {
-		return err
-	}
-	hash := e.keyedHash(argsHash(Change{Type: typ, Args: raw}))
-	return e.runWriteBy(ctx, write, workspaceID, typ, func(c *cx) error {
-		c.change.ID = rep.ID
-		var prev core.AppliedChange
-		if done, err := store.Find(c.ctx, c.tx, &prev, store.Eq("id", rep.ID)); err != nil || done {
-			if err == nil && (prev.Type != typ || prev.ArgsHash != hash) {
-				return conflictErr("report id %s was already used for a different report; use a new id", rep.ID)
-			}
-			return err
-		}
-		run, err := c.held(rep)
-		if err != nil {
-			return err
-		}
-		// A run that may no longer go on takes no report but its end.
-		if typ != "run.end" {
-			if err := c.mustGoOn(run); err != nil {
-				return err
-			}
-		}
-		if err := c.as(run.AgentID); err != nil {
-			return err
-		}
-		first := c.tx.Seq() + 1
-		if err := fn(c, run); err != nil {
-			return err
-		}
-		return c.tx.Insert(c.ctx, core.AppliedChange{WorkspaceID: c.ws, ID: rep.ID, ActorID: run.AgentID, Type: typ, ArgsHash: hash,
-			FirstSeq: min(first, c.tx.Seq()), LastSeq: c.tx.Seq(), CreatedAt: c.at, Ref: run.ID})
-	})
-}
-
-// mustGoOn refuses, as a lost claim, a report of a run that may no longer
-// go on (goOn): the agents drop it, and the clock ends it. A run asked
-// to stop is the exception: its stop comes first, and the agents may go on
-// reporting while they stop the program, to end it stopped.
-func (c *cx) mustGoOn(run core.Run) error {
-	if run.StopRequestedAt != 0 {
-		return nil
-	}
-	goOn, err := c.reads().goOn(run)
-	if err == nil && !goOn {
-		return claimLost()
-	}
-	return err
-}
 
 // reply posts a run's last message as its reply: a comment on its task by
 // the agent, marked as the run's, for the person the run was for, made by

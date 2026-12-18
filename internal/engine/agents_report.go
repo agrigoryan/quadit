@@ -240,7 +240,7 @@ func (r *Runner) Items(ref seam.ClaimRef, w seam.ItemsWrite) error {
 			return err
 		}
 	}
-	_, err = r.e.writeTranscript(r.ctx, run.WorkspaceID, Report{RunID: ref.Run, ClaimID: ref.ClaimID}, tw, transcriptHooks{
+	err = r.e.writeTranscript(r.ctx, run.WorkspaceID, Report{RunID: ref.Run, ClaimID: ref.ClaimID}, tw, transcriptHooks{
 		fence: func(db store.DB) error { return r.h.Fenced(r.ctx, db) },
 		held: func(db store.DB, run core.Run) error {
 			if run.Fence != int64(ref.Fence) || run.Binding != r.h.Binding() {

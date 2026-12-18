@@ -26,17 +26,6 @@ type WorkItem struct {
 	FromChat bool   `json:"from_chat,omitempty"`
 }
 
-// HistoryItem is one of a chat's messages a fresh session is handed: its
-// comment's id and feed position, its kind (comment or result), its
-// author's handle and its words, cut as an item's are.
-type HistoryItem struct {
-	ID     string `json:"id"`
-	Seq    int64  `json:"seq"`
-	Type   string `json:"type"`
-	Author string `json:"author"`
-	Text   string `json:"text"`
-}
-
 // Work states, in a word.
 const (
 	WorkWorking   = "working"
@@ -53,22 +42,6 @@ const (
 	claimWorkMost    = 20
 	claimHistoryMost = 40
 )
-
-// chatClaim fills what out, the claim of run on chat, carries for a chat:
-// the work in progress, and the history when the session starts fresh.
-// handed are the items out hands.
-func (c *cx) chatClaim(out *Claim, run core.Run, chat core.Chat, handed []core.Notification) error {
-	var err error
-	if out.Work, out.workMore, err = c.workInProgress(run, chat); err != nil {
-		return err
-	}
-	out.WorkMore = out.workMore > 0
-	if out.Session.Resume {
-		return nil
-	}
-	out.History, out.HistoryMore, err = c.chatHistory(chat, handed)
-	return err
-}
 
 // workInProgress is the work in progress of chat's project as its run
 // may read it (RunMember: both its person and its agent read it): the tasks the chat handed off, newest first, then
@@ -227,45 +200,6 @@ func (c *cx) agentIDs() ([]string, error) {
 		ids[i] = m.UserID
 	}
 	return ids, nil
-}
-
-// chatHistory is chat's messages a fresh session is handed: the latest
-// claimHistoryMost of them that are not in handed, oldest first, and
-// whether older ones were left out.
-func (c *cx) chatHistory(chat core.Chat, handed []core.Notification) ([]HistoryItem, bool, error) {
-	inItems := map[string]bool{}
-	for _, n := range handed {
-		if n.EntityType == "message" {
-			inItems[n.EntityID] = true
-		}
-	}
-	var comments []core.Message
-	if err := c.tx.List(c.ctx, &comments, store.Q{Where: []store.Cond{store.Eq("thread_id", chat.ThreadID), store.Null("decision_id"), store.Live},
-		Order: "-created_seq,id", Limit: claimHistoryMost + len(inItems) + 1}); err != nil {
-		return nil, false, err
-	}
-	comments = slices.DeleteFunc(comments, func(cm core.Message) bool { return inItems[cm.ID] })
-	more := len(comments) > claimHistoryMost
-	comments = comments[:min(len(comments), claimHistoryMost)]
-	slices.Reverse(comments)
-	var authors []string
-	for _, cm := range comments {
-		authors = append(authors, cm.AuthorID)
-	}
-	members, err := store.ListIn[core.Member](c.ctx, c.tx, "user_id", authors)
-	if err != nil {
-		return nil, false, err
-	}
-	handleOf := map[string]string{}
-	for _, m := range members {
-		handleOf[m.UserID] = "@" + m.Handle
-	}
-	out := make([]HistoryItem, len(comments))
-	for i, cm := range comments {
-		out[i] = HistoryItem{ID: cm.ID, Seq: cm.CreatedSeq, Type: noteTypeOf(cm), Author: handleOf[cm.AuthorID],
-			Text: handedText(auth.BlankTokens(cm.Body), chat.Key())}
-	}
-	return out, more, nil
 }
 
 // noteTypeOf is the item type a message is handed as: a result's, or a

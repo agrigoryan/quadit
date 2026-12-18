@@ -499,23 +499,22 @@ func (r *Runner) grantRun(c *cx, run *core.Run, l look, o offer, pl grantPlace, 
 	if err != nil {
 		return nil, err
 	}
-	var facts Claim
-	if err := c.claimFacts(&facts, *run, l, t); err != nil {
+	facts, err := c.grantFacts(*run, l, t)
+	if err != nil {
 		return nil, err
 	}
 	resume := resumable(l.conv, pl.folder, program, binding)
 	g := &seam.Grant{
-		Ref:       seam.ClaimRef{Run: run.ID, ClaimID: claimID, Fence: seam.Fence(fence), SessionGen: run.SessionGen},
-		Token:     token,
-		Workspace: run.WorkspaceID,
-		Agent: seam.GrantAgent{Handle: facts.Agent.Handle, Name: facts.Agent.Name, Program: facts.Agent.Program, Model: facts.Agent.Model,
-			Effort: facts.Agent.Effort, Instructions: facts.Agent.Instructions},
-		AskedBy:      facts.AskedBy,
+		Ref:          seam.ClaimRef{Run: run.ID, ClaimID: claimID, Fence: seam.Fence(fence), SessionGen: run.SessionGen},
+		Token:        token,
+		Workspace:    run.WorkspaceID,
+		Agent:        facts.agent,
+		AskedBy:      facts.askedBy,
 		Session:      seam.GrantSession{Generation: l.conv.Generation, Resume: resume},
 		Attempt:      run.Attempt,
-		Interrupted:  facts.Interrupted,
+		Interrupted:  facts.interrupted,
 		ContinuesRun: run.ContinuesRun,
-		NextOrdinal:  int(facts.NextOrdinal),
+		NextOrdinal:  int(facts.nextOrdinal),
 		ItemsLeft:    cr.left,
 		Work:         []wire.WorkItem{},
 	}
@@ -528,17 +527,12 @@ func (r *Runner) grantRun(c *cx, run *core.Run, l look, o offer, pl grantPlace, 
 	if g.Items, err = wireItems(cr.items); err != nil {
 		return nil, err
 	}
-	owner := facts.Task
 	if t.IsChat() {
-		owner = facts.Chat
-	}
-	wo := wire.ClaimOwner{ID: owner.ID, Key: owner.Key, Title: owner.Title, ProjectKey: owner.Project, ProjectID: owner.ProjectID, ThreadID: string(t.ThreadID)}
-	if t.IsChat() {
-		g.Chat = wo
+		g.Chat = facts.owner
 	} else {
-		g.Task = wo
+		g.Task = facts.owner
 	}
-	g.Sources = []seam.GrantSource{grantSource(pl.src, owner.Project, true)}
+	g.Sources = []seam.GrantSource{grantSource(pl.src, facts.owner.ProjectKey, true)}
 	if tree != nil {
 		g.Tree = grantTreeOf(*tree)
 		siblings, err := c.siblings(*run, t.ID)
