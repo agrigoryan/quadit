@@ -29,6 +29,8 @@
 //	transcript.go   a run's transcript: the program's events made items, held until written
 //	claim_prompt.go the prompt of a claim, from its grant
 //	prompt.go       the prompts a run gives its program
+//	recover.go      the recovery pass: groups left reaped or quarantined, Settle, Reaped, operations classified, trees observed
+//	sources.go      a source's check (§8)
 //	dispatch.go     the dispatcher: operations from their locks to Finish, held calls, clean-ups
 //	logs.go         the logs kept
 //	runlog.go       a run's log of what its program printed

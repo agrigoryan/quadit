@@ -379,17 +379,19 @@ func (o *opRun) release() {
 	}
 }
 
-// treeAdmin is the admin dir the tree's .git names, under its repository,
-// at work/<id> or at removed/<id> (an earlier removal moved it); "" when
-// neither names one.
-func (o *opRun) treeAdmin() string {
-	r, q := o.r, o.q
-	if q.Source.Common == "" || q.Tree == "" {
+// treeAdmin is the operation's tree's admin dir (adminOf).
+func (o *opRun) treeAdmin() string { return o.r.adminOf(o.q.Tree, o.q.Source.Common) }
+
+// adminOf is the admin dir tree's .git names under the repository at
+// common, at work/<id> or at removed/<id> (an earlier removal moved it);
+// "" when neither names one.
+func (r *Runner) adminOf(tree, common string) string {
+	if common == "" || tree == "" {
 		return ""
 	}
-	for _, dir := range []string{r.path(dirWork, q.Tree), r.path(dirRemoved, q.Tree)} {
+	for _, dir := range []string{r.path(dirWork, tree), r.path(dirRemoved, tree)} {
 		named, err := place.GitFileNames(dir)
-		if err == nil && named != "" && place.WithinRoot(filepath.Join(q.Source.Common, "worktrees"), named) {
+		if err == nil && named != "" && place.WithinRoot(filepath.Join(common, "worktrees"), named) {
 			return filepath.Clean(named)
 		}
 	}

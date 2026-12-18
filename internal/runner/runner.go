@@ -93,6 +93,7 @@ type timings struct {
 	setupWithin  time.Duration // a worktree's setup, at most
 	goneWithin   time.Duration // a group's hold file freed after its leader ended, at most
 	gitWithin    time.Duration // the claim's own git (0: place.GitWithin)
+	sourceCheck  time.Duration // a source check in all (0: 30 s)
 	opLockWait   time.Duration // an operation's first lock (0: opLockWait)
 	asleep       bool          // a test's: nothing is kept awake
 }
@@ -133,6 +134,9 @@ type Runner struct {
 	owned    map[string]bool            // the operations the dispatcher owns, from registration to Finish
 	cleanups map[string]*cleanupBackoff // by tree
 	ops      sync.WaitGroup
+	kept     map[string]bool // claims of an earlier holder reserved here until their groups are proven gone
+	chores   map[string]bool // the holder's own acts under way (a source check, an inspection, a request), by what they act on
+	choresWG sync.WaitGroup
 	closed   bool        // admission closed for good: the runner stops
 	tools    place.Tools // git, caffeinate and Git for Windows' sh, found once
 	claims   sync.WaitGroup
@@ -159,7 +163,7 @@ func New(d Deps) (*Runner, error) {
 	r := &Runner{d: d, t: t, log: cmp.Or(d.Logger, slog.New(slog.DiscardHandler)), locks: locks.NewTable(), env: d.Env.Vars(),
 		wake: make(chan struct{}, 1), lost: make(chan struct{}), reserved: map[string]*claim{}, stopped: map[string]bool{},
 		programs: map[string]wire.ProgramFound{}, waits: map[string]*opWait{},
-		owned: map[string]bool{}, cleanups: map[string]*cleanupBackoff{}}
+		owned: map[string]bool{}, cleanups: map[string]*cleanupBackoff{}, chores: map[string]bool{}, kept: map[string]bool{}}
 	if r.d.Clock == nil {
 		r.d.Clock = SystemClock()
 
@@ -219,6 +223,12 @@ func (r *Runner) Run(ctx context.Context) error {
 		return err
 	}
 	pruneLogs(r.path(dirLogs))
+	if !r.recoverPass(ctx) {
+		if r.holdLost() {
+			return seam.ErrFence
+		}
+		return nil
+	}
 	r.probe(ctx)
 	r.mu.Lock()
 	r.admit = true
@@ -252,6 +262,7 @@ func (r *Runner) close(stopWork context.CancelFunc) {
 	stopWork()
 	r.claims.Wait()
 	r.ops.Wait()
+	r.choresWG.Wait()
 }
 
 // shut closes admission for good, in one step, and answers every held
@@ -306,8 +317,18 @@ func (r *Runner) round(ctx, work context.Context, grantAfter *time.Time) {
 	if err != nil {
 		r.log.Warn("pending could not be read", "err", err)
 	} else {
-		r.stopEnding(w.Ending)
+		r.stopEnding(work, w.Ending)
 		r.dispatch(work, w.Operations, w.Cleanups)
+		for _, s := range w.Sources {
+			r.chore(work, "source/"+s, func(ctx context.Context) { r.checkSource(ctx, s) })
+		}
+		for _, t := range w.Trees {
+			r.chore(work, "tree/"+t.Tree, func(ctx context.Context) {
+				if err := r.observeTree(ctx, t, ""); err != nil && !errors.Is(err, errSkipped) {
+					r.log.Warn("a tree was not observed", "tree", t.Tree, "err", err)
+				}
+			})
+		}
 	}
 	r.pruneAnswers()
 	if !r.d.Clock.Now().Before(*grantAfter) {
@@ -316,17 +337,80 @@ func (r *Runner) round(ctx, work context.Context, grantAfter *time.Time) {
 }
 
 // stopEnding marks each claim Pending says must end in the stopped set,
-// and stops it when it is held here.
-func (r *Runner) stopEnding(ending []seam.Ending) {
+// and stops it when it is held here. One this process holds nothing of
+// (an earlier holder's, settled) is reaped by the pass's rule: Reaped
+// once none of its groups is left, then its records removed.
+func (r *Runner) stopEnding(work context.Context, ending []seam.Ending) {
 	for _, e := range ending {
 		r.mu.Lock()
 		r.stopped[e.ClaimID] = r.stopped[e.ClaimID] || e.Force
-		c := r.reserved[e.ClaimID]
+		c, here := r.reserved[e.ClaimID]
+		kept := r.kept[e.ClaimID]
 		r.mu.Unlock()
-		if c != nil {
+		switch {
+		case c != nil:
 			c.stop(e.Force)
+		case !here || kept:
+			r.chore(work, "claim/"+e.ClaimID, func(ctx context.Context) { r.reapAbsent(ctx, e.ClaimID) })
 		}
 	}
+}
+
+// reapAbsent reaps a claim this process holds nothing of: its groups
+// proven gone (none left: Reaped, then their records removed); one not
+// gone keeps the claim unreaped, quarantined.
+func (r *Runner) reapAbsent(ctx context.Context, claimID string) {
+	entries, _, err := r.groups.List()
+	if err != nil {
+		return
+	}
+	var recs []system.GroupRecord
+	for _, e := range entries {
+		if e.Err == nil && claimOfOwner(e.Record.Owner) == claimID {
+			if r.groups.Gone(e.Record) != nil {
+				return // quarantined by its pass, or its end: it waits
+			}
+			recs = append(recs, e.Record)
+		}
+	}
+	err = r.retry(ctx, "reaped", func() error { return r.d.Engine.Reaped(r.d.Fence, claimID) })
+	if _, refused := seam.AsRefused(err); err != nil && !refused {
+		return
+	}
+	for _, rec := range recs {
+		err := r.retry(ctx, "unquarantined", func() error { return r.d.Engine.Unquarantined(r.d.Fence, rec.ID) })
+		if _, refused := seam.AsRefused(err); err == nil || refused {
+			_ = r.groups.Remove(rec.ID)
+		}
+	}
+	r.mu.Lock()
+	if r.kept[claimID] {
+		delete(r.kept, claimID)
+		delete(r.reserved, claimID)
+	}
+	r.mu.Unlock()
+}
+
+// chore runs one of the holder's own acts on key in the background,
+// unless one runs on key already or admission is closed.
+func (r *Runner) chore(work context.Context, key string, act func(ctx context.Context)) {
+	r.mu.Lock()
+	if !r.admit || r.chores[key] {
+		r.mu.Unlock()
+		return
+	}
+	r.chores[key] = true
+	r.choresWG.Add(1)
+	r.mu.Unlock()
+	r.goSafe(key, func() {
+		defer func() {
+			r.mu.Lock()
+			delete(r.chores, key)
+			r.mu.Unlock()
+			r.choresWG.Done()
+		}()
+		act(work)
+	})
 }
 
 // stopAsked is the stopped set's word on a claim: asked, and at once.
