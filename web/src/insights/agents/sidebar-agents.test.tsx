@@ -22,7 +22,15 @@ import { TooltipProvider } from "@/ui/tooltip";
 
 const me = { user_id: "u1", role: "member", name: "Me", kind: "person", handle: "me" } as Member;
 const agent = (id: string, name: string, over: Partial<Member> = {}): Member =>
-  ({ user_id: id, role: "member", name, kind: "agent", handle: name.toLowerCase(), program: "claude", ...over }) as Member;
+  ({
+    user_id: id,
+    role: "member",
+    name,
+    kind: "agent",
+    handle: name.toLowerCase(),
+    program: "claude",
+    ...over,
+  }) as Member;
 const ada = agent("a1", "Ada");
 const bob = agent("a2", "Bob");
 const cid = agent("a3", "Cid", { program: undefined });
@@ -66,7 +74,9 @@ function show(seed: { runs?: Run[]; decisions?: Decision[]; chats?: Chat[] } = {
 
 const address = () => screen.getByRole("status", { name: "address" }).textContent;
 const rows = () =>
-  Array.from(document.querySelectorAll('#sidebar-agents-list a[href^="/acme/agents/"]')).map((a) => a.getAttribute("aria-label"));
+  Array.from(document.querySelectorAll('#sidebar-agents-list a[href^="/acme/agents/"]')).map((a) =>
+    a.getAttribute("aria-label"),
+  );
 
 beforeEach(() => localStorage.clear());
 
