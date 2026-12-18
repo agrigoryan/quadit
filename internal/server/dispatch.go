@@ -152,9 +152,30 @@ func (s *Server) dispatch(ctx context.Context, ws core.Workspace) (int64, error)
 			return 0, err
 		}
 	}
+	if slices.ContainsFunc(evs, func(ev core.Event) bool { return wakesAgents(ev.Type) }) {
+		s.agentsHost().Wake()
+	}
 	last := evs[len(evs)-1].Seq
 	_, err = s.st.Update(ctx, "workspaces", map[string]any{"dispatched_seq": last}, store.Eq("id", ws.ID), store.Lt("dispatched_seq", last))
 	return last, err
+}
+
+// wakesAgents says an event may let a run be granted or an operation
+// start at once (a run asked or ended, a task closed or a block lifted, an
+// agent back, a source ready, a tree or an operation moved): the runner
+// here is woken rather than left to its next round. Whichever server took
+// the write, the holder's dispatcher reads it.
+func wakesAgents(typ string) bool {
+	switch typ {
+	case "run.created", "run.updated", "task.updated", "task.related", "task.restored", "relation.created", "member.updated":
+		return true
+	}
+	for _, prefix := range []string{"operation.", "worktree.", "project_source."} {
+		if strings.HasPrefix(typ, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // skipPanicked logs an event the dispatcher panicked on, which it skips.

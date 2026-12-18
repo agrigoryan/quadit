@@ -262,6 +262,14 @@ func (h *Hold) Open(ctx context.Context) error {
 	return nil
 }
 
+// quietLeft is how long the quiet after the bind still lasts at now (0:
+// over, or still in the recovery pass).
+func (h *Hold) quietLeft(now time.Time) time.Duration {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return max(time.Duration(h.boundAt+h.quiet.Milliseconds()-now.UnixMilli())*time.Millisecond, 0)
+}
+
 // Close lets the hold go: the watch stops and the lock's connection is
 // closed. The hold's row is not written: there is no release.
 func (h *Hold) Close() {

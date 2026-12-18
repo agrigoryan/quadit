@@ -217,7 +217,8 @@ func (a *agents) runUnder(ctx context.Context, h *engine.Hold) *engine.Hold {
 	runCtx, stop := context.WithCancel(ctx)
 	defer stop()
 	deps := a.deps
-	deps.Engine, deps.Fence = a.e.Runner(runCtx, h), seam.Fence(h.Fence())
+	eng := a.e.Runner(runCtx, h)
+	deps.Engine, deps.Fence = eng, seam.Fence(h.Fence())
 	r, err := runner.New(deps)
 	if err != nil {
 		a.log.Error("the agents cannot run", "err", err)
@@ -227,6 +228,7 @@ func (a *agents) runUnder(ctx context.Context, h *engine.Hold) *engine.Hold {
 		}
 		return nil
 	}
+	eng.Wake = r.Wake // set before Run: the engine's writes wake the runner
 	a.mu.Lock()
 	a.runner = r
 	a.mu.Unlock()

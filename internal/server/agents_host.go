@@ -100,6 +100,7 @@ func (s *Server) handleUpdateAgents(x *c) error {
 		return err
 	}
 	s.audit(x.r, "", x.user, "agents.updated", "agents", "", ch)
+	s.agentsHost().Wake() // turned on, un-paused, more at once: a grant may follow
 	return s.handleShowAgents(x)
 }
 

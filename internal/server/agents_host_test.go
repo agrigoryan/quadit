@@ -3,7 +3,9 @@ package server_test
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/id"
@@ -15,15 +17,16 @@ import (
 
 // hostHere is a process that may hold the agents, as the app's is.
 type hostHere struct {
-	e    func() *engine.Engine
-	host string
-	h    *engine.Hold
+	e     func() *engine.Engine
+	host  string
+	h     *engine.Hold
+	woken atomic.Int32
 }
 
 func (a *hostHere) HostID() string { return a.host }
 func (a *hostHere) CanHold() bool  { return true }
 func (a *hostHere) Holding() bool  { return a.h != nil }
-func (a *hostHere) Wake()          {}
+func (a *hostHere) Wake()          { a.woken.Add(1) }
 func (a *hostHere) Await(context.Context, string) (seam.Outcome, error) {
 	return seam.Outcome{}, errors.New("no runner here")
 }
@@ -76,7 +79,20 @@ func TestTheAgentsAreReadAndSetByTheInstallAdmin(t *testing.T) {
 
 		s.call(t, s.owner, "", "POST", "/api/v1/admin/agents/here", M{"understood": true, "seen": M{"host_id": nil, "fence": 0}}, 200, nil)
 		t.Cleanup(func() { a.h.Close() })
+		before := a.woken.Load()
 		s.call(t, s.owner, "", "PATCH", "/api/v1/admin/agents", M{"parallel": 3, "enabled": true}, 200, &got)
+		if a.woken.Load() == before {
+			t.Error("a change of the agents' settings did not wake the runner")
+		}
+		// A change a grant may follow wakes it through the dispatcher.
+		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Draw the boss"})
+		before = a.woken.Load()
+		s.change(t, s.owner, "", "task.update", M{"id": "SVA-1", "status": "done"})
+		for deadline := time.Now().Add(10 * time.Second); a.woken.Load() == before; time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal("a task closed did not wake the runner")
+			}
+		}
 		if got.Parallel != 3 || !got.Enabled || got.Hold.HostID == nil || *got.Hold.HostID != a.host || !got.Hold.HolderHere {
 			t.Fatalf("after the change: %+v", got)
 		}

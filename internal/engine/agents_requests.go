@@ -32,6 +32,10 @@ func (r *Runner) Take(fence seam.Fence, request string) error {
 // done is completed in its workspace's write (3.5); refused in_use, it
 // says the counts of the rows, or elsewhere when no row explains it.
 func (r *Runner) Answer(fence seam.Fence, request string, a seam.Answer) error {
+	return r.woke(r.answer(fence, request, a)) // a source set, a quarantine cleared: a grant may follow
+}
+
+func (r *Runner) answer(fence seam.Fence, request string, a seam.Answer) error {
 	if err := r.fenced(fence); err != nil {
 		return err
 	}
@@ -308,6 +312,10 @@ func (r *Runner) SourceBegin(fence seam.Fence, source string) (seam.SourceRef, e
 // is changed, never written over; an overlap with another live source is
 // a conflict for the one that yields.
 func (r *Runner) SourceChecked(ref seam.SourceRef, f seam.SourceFacts) error {
+	return r.woke(r.sourceChecked(ref, f)) // a source ready: a grant may follow
+}
+
+func (r *Runner) sourceChecked(ref seam.SourceRef, f seam.SourceFacts) error {
 	if err := r.fenced(ref.Fence); err != nil {
 		return err
 	}

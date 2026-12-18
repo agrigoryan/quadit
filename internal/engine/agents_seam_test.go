@@ -83,6 +83,73 @@ func (sw *seamWorld) pending() seam.Work {
 	return work
 }
 
+// TestOnlyARebindWaitsAQuiet: the install's first take admits at once;
+// after a rebind nothing is granted for the quiet, and the wait says how
+// much of it is left, so the runner asks again as it ends.
+func TestOnlyARebindWaitsAQuiet(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		sw := held(t, st, "SVA")
+		sw.do(sw.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
+		sw.do(sw.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the hero", "assignee": "@alpha"})
+		sw.grant()
+
+		sw.h.Close()
+		there := id.New()
+		h, err := sw.e.RebindHold(sw.ctx(), engine.HoldOptions{Host: there}, sw.host, sw.h.Fence())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(h.Close)
+		sw.host, sw.h, sw.r = there, h, sw.e.Runner(sw.ctx(), h)
+		sw.install("project_sources", map[string]any{"checked_binding": h.Binding()})
+		left := func(want time.Duration) {
+			t.Helper()
+			g, wait, err := sw.r.Grant(sw.fence(), id.New())
+			if err != nil || g != nil || strings.Join(wait.Reasons, ",") != core.WaitsQuiet || wait.After != want {
+				t.Fatalf("grant in the quiet: %v, %+v, %v; want quiet, %v left", g, wait, err, want)
+			}
+		}
+		left(engine.HoldQuiet)
+		sw.k.pass(20 * time.Second)
+		left(engine.HoldQuiet - 20*time.Second)
+		sw.k.pass(engine.HoldQuiet - 20*time.Second)
+		sw.grant()
+	})
+}
+
+// TestTheRunnerIsWokenWhenAGrantMayFollow: the engine's writes for the
+// runner that free what kept a grant (a claim reaped, a quarantine found
+// gone, a request answered, a source checked) wake it, so the grant does
+// not wait for its next round; a refused one does not.
+func TestTheRunnerIsWokenWhenAGrantMayFollow(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		sw := held(t, st, "SVA")
+		woken := 0
+		sw.r.Wake = func() { woken++ }
+		sw.do(sw.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
+		g := sw.grant()
+		sw.ok("reaped", sw.r.Reaped(sw.fence(), g.Ref.ClaimID))
+		if woken != 1 {
+			t.Fatalf("woken by a reap: %d", woken)
+		}
+		sw.ok("unquarantined", sw.r.Unquarantined(sw.fence(), "g1"))
+		if woken != 2 {
+			t.Fatalf("woken by a quarantine gone: %d", woken)
+		}
+		if err := sw.r.Answer(sw.fence(), id.New(), seam.Answer{State: seam.AnswerDone}); err == nil {
+			t.Fatal("an answer to no request")
+		}
+		if err := sw.r.Reaped(sw.fence()+1, g.Ref.ClaimID); err == nil {
+			t.Fatal("a reap at another fence")
+		}
+		if woken != 2 {
+			t.Fatalf("woken by refused calls: %d", woken)
+		}
+	})
+}
+
 // TestARunGoesThroughTheSeam: a run is granted after the quiet, with its
 // source, items and token; it prepares, launches, is accepted, writes its
 // transcript and its session's list, and ends; the scan lists it ending

@@ -33,6 +33,19 @@ type Runner struct {
 
 	mu   sync.Mutex // one grant at a time
 	scan grantScan
+	// Wake, when set, tells the runner a grant may be made now: after a
+	// write of its own that frees what kept one (a claim reaped, a
+	// request answered, a quarantine found gone), which no workspace's
+	// feed says to the server's (Server.wakeAgents).
+	Wake func()
+}
+
+// woke wakes the runner after a write that may free a grant.
+func (r *Runner) woke(err error) error {
+	if err == nil && r.Wake != nil {
+		r.Wake()
+	}
+	return err
 }
 
 var _ seam.Engine = (*Runner)(nil)
@@ -255,7 +268,7 @@ func (r *Runner) Abandon(fence seam.Fence, claimID string) error {
 // launched goes back to requested, one launched and still open ends
 // failed interrupted (the runner lost it).
 func (r *Runner) Reaped(fence seam.Fence, claimID string) error {
-	return r.settleClaim(fence, claimID, "run.reaped", true)
+	return r.woke(r.settleClaim(fence, claimID, "run.reaped", true))
 }
 
 // settleClaim is Abandon and Reaped: what the claim claimID's run comes
@@ -566,9 +579,9 @@ func (r *Runner) Unquarantined(fence seam.Fence, record string) error {
 	if err := r.fenced(fence); err != nil {
 		return err
 	}
-	return seamErr(r.h.Install(r.ctx, func(db store.DB) error {
+	return r.woke(seamErr(r.h.Install(r.ctx, func(db store.DB) error {
 		return db.Install().Unquarantine(r.ctx, r.h.Binding(), record, core.QuarantineGone, "", r.now())
-	}))
+	})))
 }
 
 // recoveryPage is how many operations and trees a page of Recovery holds.
