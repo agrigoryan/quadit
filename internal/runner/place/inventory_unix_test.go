@@ -5,6 +5,7 @@ package place
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -646,4 +647,41 @@ func TestAMergeOrSquashMessageIsGitsOnlyAsHeadsMessage(t *testing.T) {
 	if got := s.personal(); !slices.Equal(got, []string{"MERGE_MSG"}) {
 		t.Fatalf("a message not HEAD's: %v", got)
 	}
+}
+
+// gitIn runs git with stdin.
+func (s *scratch) gitIn(dir, stdin string, args ...string) string {
+	s.t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir, cmd.Env, cmd.Stdin = dir, s.env, strings.NewReader(stdin)
+	out, err := cmd.Output()
+	if err != nil {
+		s.t.Fatalf("git %v: %v", args, err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// R1: a new file staged on a branch already merged, its working bytes
+// those staged, is at risk: nothing else holds it.
+func TestAChangeStagedAndNotCommittedIsAtRisk(t *testing.T) {
+	t.Parallel()
+	s := newScratch(t)
+	s.write(s.tree, "staged.txt", "staged\n")
+	s.git(s.tree, "add", "staged.txt")
+	inv := s.take()
+	if len(inv.Working) != 0 || len(inv.Untracked) != 0 || !inv.AtRiskAnything() || !strings.Contains(fmt.Sprintf("%+v", *inv), "Staged:[staged.txt]") {
+		t.Fatalf("working %v, untracked %v, at risk %v: %+v", inv.Working, inv.Untracked, inv.AtRiskAnything(), *inv)
+	}
+}
+
+// R13: a repository inside an ignored folder is refused: its history is
+// no ignored file.
+func TestARepositoryInsideAnIgnoredFolderIsRefused(t *testing.T) {
+	t.Parallel()
+	s := newScratch(t)
+	s.write(s.tree, ".gitignore", "build/\n")
+	s.git(s.tree, "add", ".gitignore")
+	s.git(s.tree, "commit", "-q", "-m", "ignore build")
+	s.git(s.tree, "init", "-q", filepath.Join(s.tree, "build", "project"))
+	s.refused(RefusedNestedRepository)
 }

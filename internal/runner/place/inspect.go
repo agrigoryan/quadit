@@ -5,6 +5,7 @@
 package place
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io/fs"
@@ -109,6 +110,7 @@ type AdminInventory struct {
 	AdminID string     `json:"admin_id"`
 	Entries []PathFact `json:"entries"`
 	AtRisk  []string   `json:"at_risk"`
+	Refs    []BoundRef `json:"refs"` // its refs (refs/worktree/…, refs/bisect/…) that name no commit: each at risk
 }
 
 // BranchInventory is the branch alone: bound by name, type and id, and
@@ -147,15 +149,15 @@ func Inspect(ctx context.Context, in InspectInput) (Inspection, error) {
 		}
 		ins.Folder, err = folderInventory(ctx, folder, caps)
 		if err == nil && facts.Branch == Present {
-			ins.Branch, err = branchInventory(ctx, in, caps)
+			ins.Branch, err = branchInventory(ctx, in, caps, "")
 		}
 	case ModeAdminAlone:
 		ins.Admin, err = adminInventory(ctx, in, facts, caps)
 		if err == nil && facts.Branch == Present {
-			ins.Branch, err = branchInventory(ctx, in, caps)
+			ins.Branch, err = branchInventory(ctx, in, caps, facts.AdminPath)
 		}
 	case ModeBranchAlone:
-		ins.Branch, err = branchInventory(ctx, in, caps)
+		ins.Branch, err = branchInventory(ctx, in, caps, "")
 	}
 	return ins, err
 }
@@ -539,7 +541,10 @@ func adminInventory(ctx context.Context, in InspectInput, facts WorktreeFacts, c
 			positives = append(positives, ids...)
 		}
 	}
-	negatives, err := iv.negatives(in.Common, "refs/heads/"+in.Branch)
+	if inv.Refs, err = iv.nonCommitRefs(in.Common, admin, inv.Entries); err != nil {
+		return nil, err
+	}
+	negatives, err := iv.negatives(in.Common, "refs/heads/"+in.Branch, admin)
 	if err != nil {
 		return nil, err
 	}
@@ -556,29 +561,94 @@ func adminInventory(ctx context.Context, in InspectInput, facts WorktreeFacts, c
 	for _, c := range inv.AtRisk {
 		fr.record('c', c)
 	}
+	fr.section(3, len(inv.Refs))
+	for _, r := range inv.Refs {
+		fr.ref(r)
+	}
 	inv.Digest = fr.sum()
 	return inv, nil
 }
 
+// nonCommitRefs are the admin dir's own ref files whose object is no
+// commit (a blob, a tree, a tag, or missing): rev-list counts none of
+// them, and each disappears with the admin dir.
+func (iv *inventorying) nonCommitRefs(common, admin string, entries []PathFact) ([]BoundRef, error) {
+	named := map[string][]string{}
+	var ids []string
+	for _, e := range entries {
+		if e.Kind != KindFile || !strings.HasPrefix(e.Path, "refs/") {
+			continue
+		}
+		got, err := iv.oidsInFile(filepath.Join(admin, filepath.FromSlash(e.Path)), false)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range got {
+			named[id] = append(named[id], e.Path)
+			ids = append(ids, id)
+		}
+	}
+	types, err := iv.objectTypes(common, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := []BoundRef{}
+	for id, names := range named {
+		if types[id] != "commit" {
+			for _, n := range names {
+				out = append(out, BoundRef{Name: n, Type: cmp.Or(types[id], "missing"), OID: id})
+			}
+		}
+	}
+	slices.SortFunc(out, func(a, b BoundRef) int { return strings.Compare(a.Name, b.Name) })
+	return out, nil
+}
+
 // negatives are every ref of the repository but except (by exact name),
-// and every checkout's HEAD.
-func (iv *inventorying) negatives(common, except string) ([]string, error) {
+// and the HEAD of every checkout but the registration whose admin dir is
+// skipAdmin (the one the removal takes away: its HEAD survives nothing),
+// read from the admin dirs themselves, a registration whose folder is
+// gone included.
+func (iv *inventorying) negatives(common, except, skipAdmin string) ([]string, error) {
 	refs, err := iv.refs(common)
 	if err != nil {
 		return nil, err
 	}
 	var ids []string
+	byName := map[string]string{}
 	for _, r := range refs {
+		byName[r.name] = r.oid
 		if r.name != except {
 			ids = append(ids, r.oid)
 		}
 	}
-	out, err := iv.git(common, nil, "worktree", "list", "--porcelain", "-z")
-	if err != nil {
-		return nil, err
+	heads := []string{filepath.Join(common, "HEAD")}
+	admins, err := os.ReadDir(filepath.Join(common, "worktrees"))
+	if err != nil && !IsGone(err) {
+		return nil, refuse(RefusedUnreadable, "%v", err)
 	}
-	for field := range strings.SplitSeq(string(out), "\x00") {
-		if head, ok := strings.CutPrefix(field, "HEAD "); ok {
+	for _, a := range admins {
+		dir := filepath.Join(common, "worktrees", a.Name())
+		if skipAdmin == "" || filepath.Clean(dir) != filepath.Clean(skipAdmin) {
+			heads = append(heads, filepath.Join(dir, "HEAD"))
+		}
+	}
+	for _, path := range heads {
+		raw, err := readMeta(path, metaMost)
+		if IsGone(err) {
+			continue
+		}
+		if err != nil {
+			return nil, refuse(RefusedUnreadable, "%v", err)
+		}
+		head := strings.TrimSuffix(string(raw), "\n")
+		if ref, ok := strings.CutPrefix(head, "ref: "); ok {
+			if id := byName[ref]; id != "" && ref != except {
+				ids = append(ids, id)
+			}
+			continue
+		}
+		if iv.isOID(head) {
 			ids = append(ids, head)
 		}
 	}
@@ -587,7 +657,7 @@ func (iv *inventorying) negatives(common, except string) ([]string, error) {
 
 // branchInventory is the branch alone: its tip and both sides of its
 // reflog against every other ref and every checkout's HEAD.
-func branchInventory(ctx context.Context, in InspectInput, caps Caps) (*BranchInventory, error) {
+func branchInventory(ctx context.Context, in InspectInput, caps Caps, skipAdmin string) (*BranchInventory, error) {
 	ctx, cancel := context.WithTimeout(ctx, caps.Within)
 	defer cancel()
 	iv := &inventorying{ctx: ctx, in: InventoryInput{Git: in.Git, Tree: in.Common, Branch: in.Branch, Env: in.Env}, caps: caps,
@@ -616,7 +686,7 @@ func branchInventory(ctx context.Context, in InspectInput, caps Caps) (*BranchIn
 		return nil, err
 	}
 	positives = append(positives, ids...)
-	negatives, err := iv.negatives(in.Common, branchRef)
+	negatives, err := iv.negatives(in.Common, branchRef, skipAdmin)
 	if err != nil {
 		return nil, err
 	}
@@ -656,9 +726,10 @@ func (m RemovalMode) InventoryMode() string {
 func (f *FolderInventory) AtRiskAnything() bool { return len(f.Entries) > 0 }
 
 // AtRiskAnything is whether removing the admin dir loses anything: a
-// commit only it holds, or an entry git does not generate.
+// commit only it holds, a ref of its own that names no commit, or an
+// entry git does not generate.
 func (a *AdminInventory) AtRiskAnything() bool {
-	if len(a.AtRisk) > 0 {
+	if len(a.AtRisk) > 0 || len(a.Refs) > 0 {
 		return true
 	}
 	for _, e := range a.Entries {

@@ -4,8 +4,11 @@ package place
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/agrigoryan/quadit/internal/runner/system"
@@ -206,4 +209,49 @@ func TestFoldersNotTheOnesRecordedMakeEveryFactUnknown(t *testing.T) {
 	other.CommonID = "0:0"
 	ins, _ = Inspect(context.Background(), other)
 	x.want(ins, ModeUnclear, Present, Absent, Unknown, Unknown, Unknown, Unknown)
+}
+
+// R4: an admin dir alone whose own HEAD names the only copy of a commit
+// (on its branch, or detached) does not count that HEAD as one that
+// survives: it goes with the admin dir.
+func TestTheHeadOfTheRegistrationRemovedIsNoSurvivor(t *testing.T) {
+	t.Parallel()
+	for _, detached := range []bool{false, true} {
+		x := newInspected(t)
+		unique := x.commit("unique")
+		if detached {
+			x.git(x.tree, "checkout", "-q", "--detach")
+			x.git(x.main, "branch", "-f", x.branch, "main")
+		}
+		x.git(x.main, "reflog", "expire", "--expire=now", "--all")
+		_ = os.Remove(filepath.Join(x.admin(), "ORIG_HEAD"))
+		_ = os.Remove(filepath.Join(x.admin(), "logs", "HEAD"))
+		if err := os.RemoveAll(x.tree); err != nil {
+			t.Fatal(err)
+		}
+		ins := x.inspect()
+		if ins.Mode != ModeAdminAlone || ins.Admin == nil {
+			t.Fatalf("detached %v: mode %s", detached, ins.Mode)
+		}
+		atRisk := append(slices.Clone(ins.Admin.AtRisk), ins.Branch.AtRisk...)
+		if !slices.Contains(atRisk, unique) {
+			t.Fatalf("detached %v: the commit only its HEAD holds is not at risk: admin %v, branch %v", detached, ins.Admin.AtRisk, ins.Branch.AtRisk)
+		}
+	}
+}
+
+// R30: an admin dir alone whose own ref names no commit (a blob) has
+// that ref at risk: rev-list counts no blob.
+func TestAnAdminDirsRefToABlobIsAtRisk(t *testing.T) {
+	t.Parallel()
+	x := newInspected(t)
+	blob := x.gitIn(x.tree, "unique bytes\n", "hash-object", "-w", "--stdin")
+	x.git(x.tree, "update-ref", "refs/worktree/keep", blob)
+	if err := os.RemoveAll(x.tree); err != nil {
+		t.Fatal(err)
+	}
+	ins := x.inspect()
+	if ins.Mode != ModeAdminAlone || ins.Admin == nil || !ins.Admin.AtRiskAnything() || !strings.Contains(fmt.Sprintf("%+v", *ins.Admin), "Name:refs/worktree/keep Type:blob OID:"+blob) {
+		t.Fatalf("the admin dir's refs %+v", ins.Admin)
+	}
 }

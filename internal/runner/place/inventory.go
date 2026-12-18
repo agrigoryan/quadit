@@ -184,6 +184,7 @@ type Inventory struct {
 	AtRisk       []string        `json:"at_risk"`
 	Index        []IndexEntry    `json:"index"`
 	Conflicts    []string        `json:"conflicts"`
+	Staged       []string        `json:"staged"` // paths whose index entry differs from HEAD's (all, on an unborn HEAD)
 	Working      []WorkingChange `json:"working"`
 	Untracked    []PathFact      `json:"untracked"`
 	Ignored      []PathFact      `json:"ignored"`
@@ -367,6 +368,9 @@ func (iv *inventorying) take() (*Inventory, error) {
 	}
 	defer iv.tree.close()
 	if err := iv.index(inv); err != nil {
+		return nil, err
+	}
+	if err := iv.staged(inv, born); err != nil {
 		return nil, err
 	}
 	if err := iv.untracked(inv); err != nil {
@@ -661,6 +665,29 @@ func (iv *inventorying) isOID(s string) bool {
 // atRisk are the commits reachable from a positive and from no negative,
 // sorted: rev-list fed each by id. Ids of objects not there (a reflog
 // past gc) are left out first: nothing of theirs is left to lose.
+// objectTypes are the type of each id in the repository ("missing" for
+// one not there).
+func (iv *inventorying) objectTypes(common string, ids []string) (map[string]string, error) {
+	types := map[string]string{}
+	if len(ids) == 0 {
+		return types, nil
+	}
+	var check bytes.Buffer
+	for _, id := range ids {
+		check.WriteString(id + "\n")
+	}
+	out, err := iv.git(common, check.Bytes(), "cat-file", "--batch-check=%(objectname) %(objecttype)")
+	if err != nil {
+		return nil, err
+	}
+	for l := range strings.Lines(string(out)) {
+		if f := strings.Fields(l); len(f) == 2 {
+			types[f[0]] = f[1] // "<id> missing" for one not there
+		}
+	}
+	return types, nil
+}
+
 func (iv *inventorying) atRisk(common string, positives, negatives []string) ([]string, error) {
 	ids := slices.Concat(positives, negatives)
 	slices.Sort(ids)
@@ -881,6 +908,30 @@ func (iv *inventorying) smudgedEqual(path, oid string, fact PathFact) (bool, err
 	return hex.EncodeToString(sum[:]) == fact.SHA256, nil
 }
 
+// staged lists the paths whose index entry differs from HEAD's: work
+// staged and never committed, which the working bytes may match. On an
+// unborn HEAD every indexed path is.
+func (iv *inventorying) staged(inv *Inventory, born bool) error {
+	inv.Staged = []string{}
+	if !born {
+		for _, e := range inv.Index {
+			if !slices.Contains(inv.Staged, e.Path) {
+				inv.Staged = append(inv.Staged, e.Path)
+			}
+		}
+		return nil
+	}
+	out, err := iv.git(iv.in.Tree, nil, "diff-index", "--cached", "--no-renames", "--ignore-submodules=none", "--name-only", "-z", "HEAD", "--")
+	if err != nil {
+		return err
+	}
+	inv.Staged = sortedNUL(out)
+	if inv.Staged == nil {
+		inv.Staged = []string{}
+	}
+	return nil
+}
+
 // untracked hashes every untracked, not ignored file; a nested
 // repository (an entry git lists as a folder) is refused.
 func (iv *inventorying) untracked(inv *Inventory) error {
@@ -906,8 +957,9 @@ func (iv *inventorying) untracked(inv *Inventory) error {
 }
 
 // ignored lists every ignored path, folders walked without following
-// links: kind, size and time, no content. It never refuses but on the
-// caps.
+// links: kind, size and time, no content. It refuses on the caps, and on
+// a nested repository found inside an ignored folder (its history is no
+// ignored file).
 func (iv *inventorying) ignored(inv *Inventory) error {
 	out, err := iv.git(iv.in.Tree, nil, "ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z")
 	if err != nil {
@@ -932,6 +984,9 @@ func (iv *inventorying) ignored(inv *Inventory) error {
 		names, err := iv.tree.list(rel)
 		if err != nil {
 			return refuse(RefusedUnreadable, "%v", err)
+		}
+		if slices.Contains(names, ".git") {
+			return refuse(RefusedNestedRepository, "%s (ignored)", rel)
 		}
 		slices.Sort(names)
 		for _, name := range names {
@@ -1072,10 +1127,11 @@ func (f *framer) sum() string {
 
 // AtRiskAnything is whether removing the tree loses anything a person
 // may want: a commit only it holds, a change to a tracked path, an
-// untracked file, a conflict, a personal file of its admin dir, or a ref
+// untracked file, a change staged and not committed, a conflict, a
+// personal file of its admin dir, or a ref
 // that disappears beside its branch, or the branch at no commit. Ignored
 // files never are.
 func (inv *Inventory) AtRiskAnything() bool {
-	return len(inv.AtRisk) > 0 || len(inv.Working) > 0 || len(inv.Untracked) > 0 || len(inv.Conflicts) > 0 ||
+	return len(inv.AtRisk) > 0 || len(inv.Working) > 0 || len(inv.Untracked) > 0 || len(inv.Conflicts) > 0 || len(inv.Staged) > 0 ||
 		len(inv.Admin) > 0 || len(inv.Refs) > 1 || inv.Branch.OID != "" && inv.Branch.Type != "commit"
 }
