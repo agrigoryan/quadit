@@ -14,12 +14,12 @@ import (
 // process's own.
 func TestToolsAreFoundOnTheGivenPath(t *testing.T) {
 	t.Parallel()
-	real, err := system.LookPathIn("git", system.SnapshotEnvironment())
+	found, err := system.LookPathIn("git", system.SnapshotEnvironment())
 	if err != nil {
 		t.Skip("no git")
 	}
-	tools, err := FindTools(context.Background(), system.EnvironmentOf([]string{"PATH=" + filepath.Dir(real)}))
-	if err != nil || tools.Git != real {
+	tools, err := FindTools(context.Background(), system.EnvironmentOf([]string{"PATH=" + filepath.Dir(found)}))
+	if err != nil || tools.Git != found {
 		t.Fatalf("%+v, %v", tools, err)
 	}
 	if runtime.GOOS == "darwin" && tools.Caffeinate == "" && fileThere("/usr/bin/caffeinate") {
