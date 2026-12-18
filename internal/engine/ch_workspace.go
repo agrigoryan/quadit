@@ -78,8 +78,10 @@ func workspaceDelete(c *cx, a workspaceDeleteArgs) error {
 }
 
 // workspaceLetGo readies the workspace's trash (3.5): refused in_use while
-// the agents hold anything of it under the hold's binding (an unreaped
-// claim, a running or unresolved operation) or a quarantine keeps one of
+// the agents hold anything of it (an unreaped claim of any binding, which
+// the holder's Settle reaps after a rebind's quiet and whose write a
+// trashed workspace would refuse (S11); a running or unresolved
+// operation of the hold's binding) or a quarantine keeps one of
 // its sources or trees; else its requested runs end not_started and its
 // queued operations are canceled, workspace_deleted. Its sources keep
 // their paths: nothing on the host is asked.
@@ -89,7 +91,7 @@ func (c *cx) workspaceLetGo() error {
 		return err
 	}
 	var use store.InUse
-	if use.Runs, err = c.tx.Count(c.ctx, "runs", store.Eq("binding", binding), store.NotNull("claimed_at"), store.Null("reaped_at")); err != nil {
+	if use.Runs, err = c.tx.Count(c.ctx, "runs", store.NotNull("claimed_at"), store.Null("reaped_at")); err != nil {
 		return err
 	}
 	if use.Operations, err = c.tx.Count(c.ctx, "operations", store.Eq("binding", binding),

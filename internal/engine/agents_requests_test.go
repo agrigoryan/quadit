@@ -155,3 +155,24 @@ func TestATrashWaitsForTheAgents(t *testing.T) {
 		}
 	})
 }
+
+// TestATrashWaitsForAnEarlierBindingsClaims (S11): after a rebind, a claim
+// of the earlier binding not reaped yet keeps the workspace's trash
+// refused in_use; once Settle reaped it, the trash goes on.
+func TestATrashWaitsForAnEarlierBindingsClaims(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		sw := held(t, st, "SVA")
+		sw.do(sw.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
+		g := sw.grant()
+		sw.rebindHere()
+		if e := sw.refused(engine.CodeInUse, sw.owner.ID, "workspace.delete", M{"confirm": sw.ws.Slug}); e.Counts == nil {
+			t.Fatal("no counts")
+		}
+		sw.ok("settle", sw.r.Settle(sw.fence()))
+		if r := sw.run(g.Ref.Run); r.ClaimID == g.Ref.ClaimID && r.ReapedAt == 0 {
+			t.Fatalf("the claim is still held after the settle: %+v", r)
+		}
+		sw.do(sw.owner.ID, "workspace.delete", M{"confirm": sw.ws.Slug})
+	})
+}

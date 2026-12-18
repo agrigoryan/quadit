@@ -587,19 +587,18 @@ func TestAClaimLivesOnlyAsItMay(t *testing.T) {
 	})
 }
 
-// rebindHere moves the hold to a new host, past its quiet, its sources
-// checked under the new binding.
+// rebindHere moves the hold to a new host, with no quiet (Settle waits
+// it by the real clock), its sources checked under the new binding.
 func (sw *seamWorld) rebindHere() {
 	sw.t.Helper()
 	old := sw.h
 	old.Close()
 	sw.host = id.New()
-	h, err := sw.e.RebindHold(sw.ctx(), engine.HoldOptions{Host: sw.host}, old.Host(), old.Fence())
+	h, err := sw.e.RebindHold(sw.ctx(), engine.HoldOptions{Host: sw.host, Quiet: -1}, old.Host(), old.Fence())
 	sw.ok("rebind", err)
 	sw.t.Cleanup(h.Close)
 	sw.h, sw.r = h, sw.e.Runner(sw.ctx(), h)
 	sw.install("project_sources", map[string]any{"checked_binding": h.Binding()})
-	sw.k.pass(engine.HoldQuiet + time.Second)
 }
 
 // TestAnEarlierBindingsLeftoversKeepNothing (S21, S22, S26): after a
