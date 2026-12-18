@@ -53,9 +53,11 @@ func TestASourceIsSetThroughTheHolder(t *testing.T) {
 		if len(work.Requests) != 1 || work.Requests[0].ID != res.Ref || work.Requests[0].Kind != core.RequestSourceSet {
 			t.Fatalf("pending requests: %+v", work.Requests)
 		}
-		sw.serve(res.Ref, seam.Answer{State: seam.AnswerDone, Body: json.RawMessage(`{"state":"ready"}`)})
+		// No base named: the check's default branch (origin's), not the
+		// branch the checkout is on.
+		sw.serve(res.Ref, seam.Answer{State: seam.AnswerDone, Body: json.RawMessage(`{"state":"ready","head_branch":"feature","default_branch":"trunk"}`)})
 		s, there := sw.source("SVA")
-		if !there || s.Path != "/src/sva" || s.State != core.SourceUnchecked || s.AskedSeq != 1 ||
+		if !there || s.Path != "/src/sva" || s.State != core.SourceUnchecked || s.AskedSeq != 1 || s.Base != "trunk" ||
 			s.MergePolicy != core.MergeAuto || s.PushPolicy != core.PushAfterMerge { // the defaults
 			t.Fatalf("the new source: %+v", s)
 		}

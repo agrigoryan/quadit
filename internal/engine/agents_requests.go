@@ -259,12 +259,12 @@ func (r *Runner) answerSource(c *cx, q core.HostRequest, a seam.Answer) error {
 		n := core.ProjectSource{ID: id.New(), WorkspaceID: c.ws, ProjectID: args.Project, Path: args.Path, Mode: args.Mode, Rev: 1,
 			State: core.SourceUnchecked, AskedSeq: 1, SetBy: q.AskedBy, SetAt: c.at, UpdatedSeq: seq}
 		if args.Mode == core.FolderWorktree {
-			// No base asked: the branch the folder is on, as the holder
-			// found it (the default branch), else main.
+			// No base asked: the default branch the holder's check found
+			// (origin's, else the checkout's branch, else main).
 			var facts seam.SourceFacts
-			_ = json.Unmarshal(a.Body, &facts)
-			args.Base = cmp.Or(args.Base, facts.HeadBranch, "main")
-			n.Base, n.MergePolicy, n.PushPolicy = args.Base, cmp.Or(args.Merge, core.MergeAsk), cmp.Or(args.Push, core.PushNever)
+			_ = json.Unmarshal(a.Body, &facts) // no facts: main
+			args.Base = cmp.Or(args.Base, facts.DefaultBranch, facts.HeadBranch, "main")
+			n.Base, n.MergePolicy, n.PushPolicy = args.Base, cmp.Or(args.Merge, core.MergeAuto), cmp.Or(args.Push, core.PushAfterMerge)
 		}
 		if err := c.tx.Insert(c.ctx, n); err != nil {
 			return alreadyInUse(err, "source path", args.Path)
