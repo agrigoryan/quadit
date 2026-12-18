@@ -96,10 +96,9 @@ func (r mergeReads) Task(ctx context.Context, key string) (agentrunner.MergeTask
 			Category  string   `json:"category"`
 			FromChats []string `json:"from_chats"`
 		} `json:"task"`
-		FromChats []string `json:"from_chats"` // beside the task, as the threads note lists it
 	}
 	err := r.read(ctx, "/tasks/"+url.PathEscape(key), &t)
-	return agentrunner.MergeTaskRead{ID: t.Task.ID, Category: t.Task.Category, FromChats: append(t.Task.FromChats, t.FromChats...)}, err
+	return agentrunner.MergeTaskRead{ID: t.Task.ID, Category: t.Task.Category, FromChats: t.Task.FromChats}, err
 }
 
 func (r mergeReads) OpenApproval(ctx context.Context, chat, decision, person, question string) error {
