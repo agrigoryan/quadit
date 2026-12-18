@@ -108,6 +108,15 @@ func TestARestoreBringsBackNoRunUnderWay(t *testing.T) {
 		if _, err := e.Apply(ctx, ws.ID, engine.Actor{UserID: owner.ID}, engine.Change{ID: id.New(), Type: "message.create", Args: said}); err != nil {
 			t.Fatal(err)
 		}
+		// The stopped run goes on from the first, as a continuation after
+		// a usage limit does: its line is the first's.
+		var ran []core.Run
+		if err := src.In(ws.ID).List(ctx, &ran, store.Q{Order: "id"}); err != nil || len(ran) != 3 {
+			t.Fatalf("%d runs, %v", len(ran), err)
+		}
+		if _, err := src.Update(ctx, "runs", M{"continues_run": ran[0].ID, "line": ran[0].ID}, store.Eq("id", ran[1].ID)); err != nil {
+			t.Fatal(err)
+		}
 		var archive bytes.Buffer
 		if _, err := backup.Write(ctx, src, files, nil, "test", &archive); err != nil {
 			t.Fatal(err)
@@ -177,8 +186,9 @@ func transcripts(t *testing.T, db store.DB, items, heads int) {
 }
 
 // sameTranscripts checks that what a restore brought back of the runs'
-// transcripts is what was written: every item and head as it was, and
-// whether each run ended stopped said so.
+// transcripts is what was written: every item and head as it was, every
+// run's line and the run it goes on from, and whether each run ended
+// stopped said so.
 func sameTranscripts(t *testing.T, src, dst store.DB) {
 	t.Helper()
 	ctx := context.Background()
@@ -195,6 +205,24 @@ func sameTranscripts(t *testing.T, src, dst store.DB) {
 		if err := db.List(ctx, &runs[i], store.Q{Where: []store.Cond{store.NotIn("state", core.OpenRunStates)}, Order: "id"}); err != nil {
 			t.Fatal(err)
 		}
+	}
+	var all [2][]core.Run
+	for i, db := range []store.DB{src, dst} {
+		if err := db.List(ctx, &all[i], store.Q{Order: "id"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	continued := 0
+	for i, r := range all[0] {
+		if got := all[1][i]; got.ID != r.ID || got.Line != r.Line || got.ContinuesRun != r.ContinuesRun || got.Line == "" {
+			t.Errorf("run %s restored with line %q, going on from %q; want %q, %q", r.ID, got.Line, got.ContinuesRun, r.Line, r.ContinuesRun)
+		}
+		if r.Line != r.ID {
+			continued++
+		}
+	}
+	if continued == 0 {
+		t.Error("no run goes on from another: the line is not tested")
 	}
 	if !reflect.DeepEqual(items[0], items[1]) {
 		t.Errorf("items restored:\n%+v\nwant\n%+v", items[1], items[0])
