@@ -187,6 +187,9 @@ func (a *agents) write(t *testing.T, runID, claimID string, w map[string]any) (i
 	if err := json.Unmarshal(raw, &iw); err != nil {
 		return http.StatusBadRequest, transcriptAnswer{}, err
 	}
+	if iw.Batch == "" {
+		iw.Batch = id.New()
+	}
 	r := a.runner(t)
 	if err := r.Items(seam.ClaimRef{Run: runID, ClaimID: claimID, Fence: r.fence}, iw); err != nil {
 		return statusOf(err), transcriptAnswer{}, err

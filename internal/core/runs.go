@@ -383,7 +383,22 @@ type RunTranscript struct {
 	Usage       *RunUsage `json:"usage,omitempty" db:"usage,json"`
 	Stage       string    `json:"stage,omitempty" db:"stage"` // one of RunStages
 	UpdatedAt   int64     `json:"updated_at" db:"updated_at"`
+	// Batches are the runner's last writes, by batch id: one sent again
+	// is taken once, the id with other contents refused.
+	Batches []TranscriptBatch `json:"-" db:"batches,json"`
 }
+
+// TranscriptBatch is a transcript write the runner sent: its id and a
+// digest of what it carried.
+type TranscriptBatch struct {
+	ID     string `json:"id"`
+	Digest string `json:"digest"`
+}
+
+// TranscriptBatchesKept is how many of a run's last writes are kept by
+// their batch: the runner has one in flight at most, and a write of its
+// session's list between.
+const TranscriptBatchesKept = 8
 
 // RunHead is a run as the queue's scans read it (the clock, a claim): all
 // that says where it stands, none of what it said (its summary, usage

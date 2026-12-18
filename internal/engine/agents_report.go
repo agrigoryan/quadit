@@ -8,6 +8,7 @@ package engine
 import (
 	"cmp"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -223,6 +224,13 @@ func (r *Runner) Items(ref seam.ClaimRef, w seam.ItemsWrite) error {
 	if !id.Valid(ref.Run) || !id.Valid(ref.ClaimID) {
 		return claimLostRefused()
 	}
+	if !id.Valid(w.Batch) {
+		return refused("bad_args", "a transcript's write names its batch")
+	}
+	batch, err := batchOf(w)
+	if err != nil {
+		return err
+	}
 	run, there, err := r.runBy(store.Eq("id", ref.Run))
 	if err != nil || !there {
 		return seamErr(cmpErr(err, claimLost()))
@@ -261,8 +269,22 @@ func (r *Runner) Items(ref seam.ClaimRef, w seam.ItemsWrite) error {
 			return err
 		},
 		write: plan != nil && w.SessionGen == run.SessionGen,
+		batch: batch,
 	})
 	return seamErr(err)
+}
+
+// batchOf is w's batch: its id, and a digest of all else it carries.
+func batchOf(w seam.ItemsWrite) (core.TranscriptBatch, error) {
+	b := core.TranscriptBatch{ID: w.Batch}
+	w.Batch = ""
+	raw, err := json.Marshal(w)
+	if err != nil {
+		return b, err
+	}
+	sum := sha256.Sum256(raw)
+	b.Digest = hex.EncodeToString(sum[:])
+	return b, nil
 }
 
 // convert is from as to, by their JSON.

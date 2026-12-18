@@ -53,7 +53,7 @@ func (w *world) write(_ host, c *claimed, tw engine.TranscriptWrite) (answer, er
 	if err := json.Unmarshal(raw, &iw); err != nil {
 		return answer{}, err
 	}
-	iw.SessionGen = c.Session.Generation
+	iw.SessionGen, iw.Batch = c.Session.Generation, id.New()
 	if err := w.agents().Items(c.Ref, iw); err != nil {
 		return answer{}, err
 	}
@@ -567,7 +567,7 @@ func TestATranscriptIsHeldToItsClaimAsItWaits(t *testing.T) {
 		// Not there, or another's: the same refusal.
 		for _, ref := range []seam.ClaimRef{{Run: id.New(), ClaimID: c.Run.ClaimID}, {Run: "not-a-run", ClaimID: c.Run.ClaimID}, {Run: c.Run.ID, ClaimID: id.New()}} {
 			ref.Fence, ref.SessionGen = c.Ref.Fence, c.Ref.SessionGen
-			claimLost(t, w.agents().Items(ref, seam.ItemsWrite{Items: []wire.RunItem{{Ordinal: 1, Kind: core.ItemText, State: core.ItemOK, Body: "words"}}}))
+			claimLost(t, w.agents().Items(ref, seam.ItemsWrite{Batch: id.New(), Items: []wire.RunItem{{Ordinal: 1, Kind: core.ItemText, State: core.ItemOK, Body: "words"}}}))
 		}
 
 		// A stop's time passes as the write waits for its lock.

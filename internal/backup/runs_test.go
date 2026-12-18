@@ -64,7 +64,7 @@ func withRuns(t *testing.T, st store.Store, files blob.Store) (core.Workspace, c
 		// highest ordinals one may have (numbers a restore must not round),
 		// and all a head holds.
 		exit, added, removed := 0, 3, 1
-		if err := r.Items(g.Ref, seam.ItemsWrite{Items: []wire.RunItem{
+		if err := r.Items(g.Ref, seam.ItemsWrite{Batch: id.New(), Items: []wire.RunItem{
 			{Ordinal: 9_999_999, Kind: core.ItemSubagent, State: core.ItemOK, Tool: "Task", Title: "Look around", Body: "Found it.", StartedAt: now, EndedAt: now + 1},
 			{Ordinal: 10_000_000, Parent: 9_999_999, Kind: core.ItemTool, State: core.ItemFailed, Tool: "Bash", Title: "ls", Body: "a\nb",
 				Meta: &wire.Meta{Path: "main.go", Added: &added, Removed: &removed, Exit: &exit, Cut: true, MS: 1 << 40}},

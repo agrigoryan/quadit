@@ -3,6 +3,7 @@ package engine_test
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -185,11 +186,11 @@ func TestARunGoesThroughTheSeam(t *testing.T) {
 			t.Fatalf("accepted: %s, session_gen %d, generation %d", r.State, r.SessionGen, r.Generation)
 		}
 		plan := &wire.SessionPlan{Tasks: []wire.PlanTask{{ID: "1", Subject: "Sketch", Status: "done"}}}
-		sw.ok("items", sw.r.Items(ref, seam.ItemsWrite{Items: []wire.RunItem{{Ordinal: g.NextOrdinal, Kind: wire.ItemText, State: wire.ItemOK,
+		sw.ok("items", sw.r.Items(ref, seam.ItemsWrite{Batch: id.New(), Items: []wire.RunItem{{Ordinal: g.NextOrdinal, Kind: wire.ItemText, State: wire.ItemOK,
 			Body: "Drawing."}}, Plan: plan, SessionGen: g.Session.Generation}))
 		// A list named for another generation is not the session's.
 		other := &wire.SessionPlan{Tasks: []wire.PlanTask{{ID: "1", Subject: "Elsewhere", Status: "done"}}}
-		sw.ok("items of another generation", sw.r.Items(ref, seam.ItemsWrite{Items: []wire.RunItem{}, Plan: other, SessionGen: g.Session.Generation + 1}))
+		sw.ok("items of another generation", sw.r.Items(ref, seam.ItemsWrite{Batch: id.New(), Items: []wire.RunItem{}, Plan: other, SessionGen: g.Session.Generation + 1}))
 		end := seam.Ended{ID: id.New(), State: wire.StateDone, Final: "Drawn.", Files: []wire.FileChange{{Project: "SVA", Path: "boss.png", Added: 1}},
 			Mark: &wire.SessionMark{MTime: 5, Size: 7}, SessionGen: g.Session.Generation}
 		sw.ok("end", sw.r.End(ref, end))
@@ -217,7 +218,7 @@ func TestARunGoesThroughTheSeam(t *testing.T) {
 		wrong.Fence++
 		for name, call := range map[string]func() error{
 			"preparing": func() error { return sw.r.Preparing(wrong) },
-			"items":     func() error { return sw.r.Items(wrong, seam.ItemsWrite{Items: []wire.RunItem{}}) },
+			"items":     func() error { return sw.r.Items(wrong, seam.ItemsWrite{Batch: id.New(), Items: []wire.RunItem{}}) },
 			"end":       func() error { return sw.r.End(wrong, end) },
 			"reaped":    func() error { return sw.r.Reaped(wrong.Fence, ref.ClaimID) },
 			"grant":     func() error { _, _, err := sw.r.Grant(wrong.Fence, id.New()); return err },
@@ -436,7 +437,7 @@ func TestTheHoldsRowFencesALiveHandle(t *testing.T) {
 			return err
 		}},
 		{"a transcript's", func(sw *seamWorld, ref seam.ClaimRef) error {
-			return sw.r.Items(ref, seam.ItemsWrite{Items: []wire.RunItem{{Ordinal: 1, Kind: wire.ItemText, State: wire.ItemOK, Body: "Drawing."}}})
+			return sw.r.Items(ref, seam.ItemsWrite{Batch: id.New(), Items: []wire.RunItem{{Ordinal: 1, Kind: wire.ItemText, State: wire.ItemOK, Body: "Drawing."}}})
 		}},
 		{"the scan's", func(sw *seamWorld, ref seam.ClaimRef) error {
 			_, err := sw.r.Pending(ref.Fence)
@@ -567,22 +568,38 @@ func TestAClaimLivesOnlyAsItMay(t *testing.T) {
 			sw.ok("the transcript", sw.db().Get(sw.ctx(), &tr, store.Eq("run_id", g.Ref.Run)))
 			return tr.Rev
 		}
-		item := func(state string) seam.ItemsWrite {
-			return seam.ItemsWrite{Items: []wire.RunItem{{Ordinal: g.NextOrdinal, Kind: wire.ItemTool, State: state, Tool: "Bash", Title: "ls"}},
+		item := func(batch, state string) seam.ItemsWrite {
+			return seam.ItemsWrite{Batch: batch, Items: []wire.RunItem{{Ordinal: g.NextOrdinal, Kind: wire.ItemTool, State: state, Tool: "Bash", Title: "ls"}},
 				Stage: wire.StageWorking, SessionGen: g.Session.Generation}
 		}
-		sw.ok("running", sw.r.Items(g.Ref, item(wire.ItemRunning)))
-		sw.ok("ended", sw.r.Items(g.Ref, item(wire.ItemOK)))
+		running, ended := id.New(), id.New()
+		sw.ok("running", sw.r.Items(g.Ref, item(running, wire.ItemRunning)))
+		sw.ok("ended", sw.r.Items(g.Ref, item(ended, wire.ItemOK)))
 		was, before := rev(), told
-		sw.ok("ended again", sw.r.Items(g.Ref, item(wire.ItemOK)))
-		sw.ok("running again", sw.r.Items(g.Ref, item(wire.ItemRunning)))
+		// Sent again under its id, a write is taken once; its id with other
+		// contents is refused; one with no id too.
+		sw.ok("ended again", sw.r.Items(g.Ref, item(ended, wire.ItemOK)))
 		if rev() != was || told != before {
-			t.Fatalf("writes sent again: rev %d → %d, told %d → %d", was, rev(), before, told)
+			t.Fatalf("a write sent again: rev %d → %d, told %d → %d", was, rev(), before, told)
+		}
+		for name, w := range map[string]seam.ItemsWrite{"its id with other contents": item(ended, wire.ItemRunning), "no id": item("", wire.ItemOK)} {
+			if no, ok := seam.AsRefused(sw.r.Items(g.Ref, w)); !ok || no.Reason != "bad_args" {
+				t.Fatalf("%s: %v", name, no)
+			}
 		}
 		var stored core.RunItem
 		sw.ok("the item", sw.db().Get(sw.ctx(), &stored, store.Eq("run_id", g.Ref.Run), store.Eq("ordinal", g.NextOrdinal)))
-		if stored.State != core.ItemOK || stored.Rev != was {
-			t.Fatalf("the item after an older write: %+v", stored)
+		if stored.State != core.ItemOK || stored.Rev != was || rev() != was {
+			t.Fatalf("the item after writes refused: %+v", stored)
+		}
+		// It keeps the last batches alone.
+		for range core.TranscriptBatchesKept {
+			sw.ok("another", sw.r.Items(g.Ref, item(id.New(), wire.ItemOK)))
+		}
+		var tr core.RunTranscript
+		sw.ok("the transcript", sw.db().Get(sw.ctx(), &tr, store.Eq("run_id", g.Ref.Run)))
+		if len(tr.Batches) != core.TranscriptBatchesKept || slices.ContainsFunc(tr.Batches, func(b core.TranscriptBatch) bool { return b.ID == ended }) {
+			t.Fatalf("the batches kept: %+v", tr.Batches)
 		}
 	})
 }

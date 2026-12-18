@@ -17,7 +17,6 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
-	"reflect"
 	"slices"
 
 	"github.com/agrigoryan/quadit/internal/auth"
@@ -105,6 +104,10 @@ type transcriptHooks struct {
 	held  func(db store.DB, run core.Run) error
 	// write says the hooks write though the write takes no revs.
 	write bool
+	// batch is the runner's write's: its id and its contents' digest. A
+	// write sent again under its id is taken once (nothing is written,
+	// the hooks' writes neither); the id with another digest is refused.
+	batch core.TranscriptBatch
 }
 
 // writeTranscript writes w to the transcript of the run rep names, which
@@ -155,23 +158,22 @@ func (e *Engine) writeTranscript(ctx context.Context, workspaceID string, rep Re
 		if err != nil {
 			return false, err
 		}
+		var batches []core.TranscriptBatch
+		if hooks.batch.ID != "" {
+			var seen bool
+			if batches, seen, err = sentAgain(ctx, db, run.ID, hooks.batch); err != nil || seen {
+				return false, err
+			}
+		}
 		if hooks.held != nil {
 			if err := hooks.held(db, run); err != nil {
 				return false, err
 			}
 		}
-		if takes == 0 {
-			return false, nil
-		}
-		// A write sent again (a retry after a commit not known, or an older
-		// one after a newer) takes no rev for what is stored already.
-		fresh, err := freshWrite(ctx, db, run.ID, w)
-		if err != nil {
-			return false, err
-		}
-		w, takes = fresh, int64(len(fresh.Items))
-		if takes == 0 && (w.Usage != nil || w.Stage != "") {
-			takes = 1
+		if batches != nil {
+			if _, err := db.Update(ctx, "run_transcripts", map[string]any{"batches": batches}, store.Eq("run_id", run.ID)); err != nil {
+				return false, err
+			}
 		}
 		if took = takes; takes == 0 {
 			return false, nil
@@ -205,50 +207,26 @@ func (e *Engine) writeTranscript(ctx context.Context, workspaceID string, rep Re
 	return err
 }
 
-// freshWrite is w less what the run's transcript holds already: an item
-// as it is stored, or one stored ended that w has still running (an older
-// write sent after a newer); the usage and the stage when they are the
-// stored ones.
-func freshWrite(ctx context.Context, db store.DB, runID string, w TranscriptWrite) (TranscriptWrite, error) {
+// sentAgain says whether the runner's write b was taken already (S18): its
+// id among the transcript's last batches with the same digest. The id
+// with another digest is refused. Else it is the batches to keep with b
+// among them.
+func sentAgain(ctx context.Context, db store.DB, runID string, b core.TranscriptBatch) ([]core.TranscriptBatch, bool, error) {
 	var tr core.RunTranscript
 	if err := db.Get(ctx, &tr, store.Eq("run_id", runID)); err != nil {
-		return w, err
+		return nil, false, err
 	}
-	if w.Usage != nil && tr.Usage != nil && reflect.DeepEqual(*w.Usage, *tr.Usage) {
-		w.Usage = nil
-	}
-	if w.Stage == tr.Stage {
-		w.Stage = ""
-	}
-	if len(w.Items) == 0 {
-		return w, nil
-	}
-	low, high := w.Items[0].Ordinal, w.Items[0].Ordinal
-	for _, item := range w.Items {
-		low, high = min(low, item.Ordinal), max(high, item.Ordinal)
-	}
-	var stored []core.RunItem
-	if err := db.List(ctx, &stored, store.Where(store.Eq("run_id", runID), store.Gte("ordinal", low), store.Lte("ordinal", high))); err != nil {
-		return w, err
-	}
-	at := make(map[int64]core.RunItem, len(stored))
-	for _, item := range stored {
-		item.WorkspaceID, item.RunID, item.Rev = "", "", 0
-		at[item.Ordinal] = item
-	}
-	items := make(RunItems, 0, len(w.Items))
-	for _, item := range w.Items {
-		was, there := at[item.Ordinal]
-		item.WorkspaceID, item.RunID, item.Rev = "", "", 0
+	for _, was := range tr.Batches {
 		switch {
-		case there && reflect.DeepEqual(item, was):
-		case there && was.State != core.ItemRunning && item.State == core.ItemRunning:
+		case was.ID != b.ID:
+		case was.Digest == b.Digest:
+			return nil, true, nil
 		default:
-			items = append(items, item)
+			return nil, false, refused("bad_args", "the transcript's batch %s was sent before with other contents", b.ID)
 		}
 	}
-	w.Items = items
-	return w, nil
+	kept := append(tr.Batches, b)
+	return kept[max(len(kept)-core.TranscriptBatchesKept, 0):], false, nil
 }
 
 // standing is what a transcript's write checks of a run's report, read
