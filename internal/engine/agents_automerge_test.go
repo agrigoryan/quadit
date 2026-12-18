@@ -277,3 +277,47 @@ func TestAMergeThatDidNotPushSaysWhy(t *testing.T) {
 		}
 	})
 }
+
+// TestOnlyADoneRunsHeadIsMergedByItself (S7): the head merged is the one
+// the task's last run in its tree reported as it ended done. A failed
+// run's head is not merged when the task is marked done after; a later
+// run that ended done reporting no head does not take an older one's. A
+// run marking its task done queues it as a person does.
+func TestOnlyADoneRunsHeadIsMergedByItself(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		as := autoWorld(t, st, core.MergeAuto)
+		as.ok("end", as.r.End(as.g.Ref, seam.Ended{ID: id.New(), State: core.RunFailed, Reason: core.RunProgramError, Final: "Broke.",
+			Tree: &wire.Tree{Head: headH1}, SessionGen: as.g.Session.Generation}))
+		as.reaped()
+		as.do(as.owner.ID, "task.update", M{"id": as.key, "status": "Done"})
+		if ops := as.merges(); len(ops) != 0 {
+			t.Fatalf("a failed run's head merged: %+v", ops)
+		}
+	})
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		as := autoWorld(t, st, core.MergeAuto)
+		as.end(core.RunDone)
+		as.reaped()
+		as.k.pass(time.Minute)
+		as.do(as.owner.ID, "message.create", M{"task": as.key, "body": "@alpha the colors, once more"})
+		as.start()
+		as.k.pass(time.Minute)
+		as.ok("end", as.r.End(as.g.Ref, seam.Ended{ID: id.New(), State: core.RunDone, Final: "Nothing to change.", SessionGen: as.g.Session.Generation}))
+		as.reaped()
+		as.do(as.owner.ID, "task.update", M{"id": as.key, "status": "Done"})
+		if ops := as.merges(); len(ops) != 0 {
+			t.Fatalf("an older run's head merged: %+v", ops)
+		}
+	})
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		as := autoWorld(t, st, core.MergeAuto)
+		as.end(core.RunDone)
+		as.reaped()
+		// Its agent marks it done (a save by anyone who may change it).
+		as.do(as.run(as.g.Ref.Run).AgentID, "task.update", M{"id": as.key, "status": "Done"})
+		if ops := as.merges(); len(ops) != 1 || ops[0].Origin != core.OpBySystem || ops[0].AskedBy != "" {
+			t.Fatalf("marked done by its agent: %+v", ops)
+		}
+	})
+}

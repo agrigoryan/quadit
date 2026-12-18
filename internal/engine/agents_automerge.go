@@ -65,6 +65,9 @@ func (c *cx) mergeWhenDone(t core.Task, run *core.Run) error {
 	if !tree.Live() || tree.Disk != core.DiskMade || tree.Binding != hold.Binding || tree.RunHead == "" {
 		return nil
 	}
+	if ok, err := c.headOfDone(tree); err != nil || !ok {
+		return err
+	}
 	if n, err := c.tx.Count(c.ctx, "operations", store.Eq("worktree_id", tree.ID), store.In("state", core.OpenOpStates)); err != nil || n > 0 {
 		return err
 	}
@@ -86,6 +89,28 @@ func (c *cx) mergeWhenDone(t core.Task, run *core.Run) error {
 	err = c.insertOp(op, &m)
 	c.ref, c.key = ref, key
 	return err
+}
+
+// headOfDone says the tree's head is a done run's: the last run of the
+// task that ended working in the tree (its own source) ended done, and
+// reported the head as it ended (run_head_at is its end). A failed run's
+// head, or an older run's under a later one that reported none, is never
+// merged by the system (S7).
+func (c *cx) headOfDone(tree core.Worktree) (bool, error) {
+	var own []core.RunSource
+	if err := c.tx.List(c.ctx, &own, store.Where(store.Eq("worktree_id", tree.ID), store.Eq("role", core.SourceOwn))); err != nil || len(own) == 0 {
+		return false, err
+	}
+	ids := make([]string, len(own))
+	for i, s := range own {
+		ids[i] = s.RunID
+	}
+	var last []core.Run
+	if err := c.tx.List(c.ctx, &last, store.Q{Where: []store.Cond{store.In("id", ids), store.In("state", core.EndedRunStates)},
+		Order: "-ended_at, -id", Limit: 1}); err != nil || len(last) == 0 {
+		return false, err
+	}
+	return last[0].State == core.RunDone && last[0].EndedAt == tree.RunHeadAt, nil
 }
 
 // doneBySave is saveTask's caller of mergeWhenDone: a task moved to a

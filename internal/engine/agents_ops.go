@@ -259,6 +259,13 @@ func (c *cx) taskGuard(op core.Operation, m core.OperationMerge) (*opRefusal, er
 		if n, err := c.tx.Count(c.ctx, "runs", store.Eq("thread_id", t.ThreadID), store.In("state", core.OpenRunStates)); err != nil || n > 0 {
 			return refuseOp("tree_busy", "a run of %s is open", t.Key), err
 		}
+		var tree core.Worktree
+		if err := c.tx.Get(c.ctx, &tree, store.Eq("id", op.WorktreeID)); err != nil {
+			return nil, err
+		}
+		if ok, err := c.headOfDone(tree); err != nil || !ok {
+			return refuseOp("changed_since", "the head is not one a run of %s ended done at", t.Key), err
+		}
 		return nil, nil
 	}
 	if m.ChatThreadID == "" {
