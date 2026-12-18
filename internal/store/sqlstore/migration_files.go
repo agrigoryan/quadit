@@ -86,6 +86,9 @@ func schemaVersions(d Dialect) ([]schemaVersion, error) {
 		}
 		out[len(out)-1].sql += statementLines(d.expand(string(body)))
 	}
+	if nextForTests.Load() {
+		out = append(out, schemaVersion{number: len(out) + 1, name: "next_for_tests", sql: "SELECT 1;\n"})
+	}
 	for i, v := range out {
 		if v.number != i+1 {
 			return nil, fmt.Errorf("migrations: version %d missing", i+1)

@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/pressly/goose/v3"
 
@@ -31,6 +32,19 @@ func (s *Store) MigrateTo(ctx context.Context, upTo int) error { return s.migrat
 // (store.ErrOldDatabase) from the very version the migration starts from,
 // and nothing in it is changed.
 func (s *Store) Upgrade(ctx context.Context) error { return s.migrate(ctx, 0, store.OldestSchema) }
+
+// nextForTests adds a version after the newest that changes nothing: a
+// test of an upgrade has one to make while no version newer than
+// store.OldestSchema exists. Off in a running Quadit.
+var nextForTests atomic.Bool
+
+// NextVersionForTests makes this binary know one more schema version than
+// it has, one that changes nothing, until the returned func is called.
+// For tests only: a test that calls it must not run in parallel.
+func NextVersionForTests() (undo func()) {
+	nextForTests.Store(true)
+	return func() { nextForTests.Store(false) }
+}
 
 // migrate is MigrateTo refusing a database at a version before oldest
 // (0: none is refused).
