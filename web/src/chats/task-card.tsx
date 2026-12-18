@@ -18,7 +18,7 @@ import type { Status } from "@/types/core";
 function stateOf({ run, tree }: ChatTask, status: Status | undefined) {
   if (run && (run.state === "claimed" || run.state === "running"))
     return { word: t("chats.task.working"), working: true };
-  if (tree?.merged) return { word: t("chats.task.merged"), working: false };
+  if (tree?.end_state === "merged") return { word: t("chats.task.merged"), working: false };
   if (status?.category === "done") return { word: t("chats.task.done"), working: false };
   if (status?.category === "canceled") return { word: t("chats.task.canceled"), working: false };
   return { word: status?.name ?? "", working: false };

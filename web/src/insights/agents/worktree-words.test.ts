@@ -1,73 +1,104 @@
-// A task's worktree in words (insights/agents/worktree-words.ts).
+// A task's worktree and its merges and removals in words
+// (insights/agents/worktree-words.ts): how a tree ended or what is on
+// disk, what a live one holds, where a run works, and each operation's
+// state, outcome and reason by its name.
 
 import { describe, expect, it } from "vitest";
-import { keptWords, placeWords, treeOfRun, worktreeState } from "@/insights/agents/worktree-words";
-import type { Worktree } from "@/types/worktrees";
+import {
+  holdsWords,
+  latestTree,
+  operationWords,
+  placeWords,
+  treeOfRun,
+  treeWords,
+} from "@/insights/agents/worktree-words";
+import type { Operation, Worktree } from "@/types/worktrees";
 
 const tree = (over: Partial<Worktree> = {}): Worktree => ({
   id: "w1",
-  runner_id: "c1",
   project_id: "p1",
+  source_id: "s1",
+  source_rev: 1,
   task_id: "t1",
+  generation: 1,
+  agent_id: "a1",
   branch: "quadit/SVA-12-fix-login",
   base: "main",
+  setup: "done",
+  end_state: "",
+  disk: "made",
   ahead: 0,
   behind: 0,
   dirty: 0,
-  pushed: false,
-  merged: false,
-  told_at: 5,
+  untracked: 0,
+  bytes: 0,
+  seen_at: 5,
+  created_at: 1,
+  foreign: false,
+  updated_seq: 1,
+  ...over,
+});
+
+const op = (over: Partial<Operation> = {}): Operation => ({
+  id: "o1",
+  kind: "merge",
+  worktree_id: "w1",
+  state: "queued",
+  outcome: "",
   created_at: 1,
   updated_seq: 1,
   ...over,
 });
 
-describe("worktreeState", () => {
-  it("says its commits, its files not committed and that it is not pushed", () => {
-    expect(worktreeState(tree({ ahead: 3, dirty: 2 }))).toBe("3 commits · 2 files not committed · not pushed");
-    expect(worktreeState(tree({ ahead: 1 }))).toBe("1 commit · not pushed");
+describe("treeWords", () => {
+  it("says what a live, made tree holds as last seen", () => {
+    expect(treeWords(tree({ ahead: 3, dirty: 2, untracked: 1 }))).toBe("3 commits · 2 files changed · 1 new file");
+    expect(treeWords(tree())).toBe("nothing new");
+    expect(holdsWords(tree({ seen_at: null }))).toBe("not looked at yet");
   });
 
-  it("says pushed, or merged into its base without counting what went in", () => {
-    expect(worktreeState(tree({ ahead: 2, pushed: true }))).toBe("2 commits · pushed");
-    expect(worktreeState(tree({ ahead: 0, merged: true }))).toBe("merged into main");
-    expect(worktreeState(tree({ merged: true, dirty: 1, base: "" }))).toBe(
-      "1 file not committed · merged into its base branch",
+  it("says what is on disk while it is not made", () => {
+    expect(treeWords(tree({ disk: "none" }))).toBe("not made yet");
+    expect(treeWords(tree({ disk: "making" }))).toBe("being made");
+    expect(treeWords(tree({ disk: "unknown" }))).toBe("not known what is on disk");
+  });
+
+  it("says how it ended, and what may still be on disk", () => {
+    expect(treeWords(tree({ end_state: "merged", disk: "gone" }))).toBe("merged into main");
+    expect(treeWords(tree({ end_state: "merged", disk: "made" }))).toBe(
+      "merged into main; its folder is cleaned up next",
     );
+    expect(treeWords(tree({ end_state: "removed", disk: "gone" }))).toBe("removed");
+    expect(treeWords(tree({ end_state: "abandoned", disk: "gone" }))).toBe("abandoned");
+    expect(treeWords(tree({ end_state: "abandoned", disk: "unknown" }))).toMatch(
+      /^abandoned: Quadit no longer looks after it/,
+    );
+    expect(treeWords(tree({ end_state: "lost", disk: "gone" }))).toMatch(/^lost: its folder and branch are gone/);
+    expect(treeWords(tree({ end_state: "lost", disk: "gone", ended_by: "u1" }))).toBe("lost, and the loss accepted");
   });
 
-  it("says removed for one gone, not told yet before it was, and nothing new for one with nothing", () => {
-    expect(worktreeState(undefined)).toBe("removed");
-    expect(worktreeState(tree({ removed_at: 9 }))).toBe("removed");
-    expect(worktreeState(tree({ told_at: undefined, ahead: 4 }))).toBe("not told yet");
-    expect(worktreeState(tree())).toBe("nothing new");
+  it("says one of an earlier machine, and one a run works in", () => {
+    expect(treeWords(tree({ foreign: true, disk: "unknown" }))).toBe(
+      "of an earlier machine that ran the agents: not known what is on disk",
+    );
+    expect(treeWords(tree({ ahead: 2 }), true)).toBe("a run is working in it");
+    expect(treeWords(undefined)).toBe("no worktree");
   });
 });
 
-describe("keptWords", () => {
-  it("says why a closed task's worktree is kept", () => {
-    expect(keptWords(tree({ kept: "not_committed", dirty: 2 }))).toBe("2 files not committed");
-    expect(keptWords(tree({ kept: "not_pushed", ahead: 1 }))).toBe("1 commit not pushed");
-    expect(keptWords(tree({ kept: "in_use" }))).toBe("in use");
-    expect(keptWords(tree({ kept: "stuck" }))).toBe("something of a run may still run in it");
-    expect(keptWords(tree())).toBe("");
-  });
+describe("latestTree and treeOfRun", () => {
+  const trees = [tree({ id: "w1", generation: 1 }), tree({ id: "w2", generation: 2, branch: "quadit/SVA-12-again" })];
 
-  it("invents no count: says the reason alone when the count told is none", () => {
-    expect(keptWords(tree({ kept: "not_committed", dirty: 0 }))).toBe("files not committed");
-    expect(keptWords(tree({ kept: "not_pushed", ahead: 0 }))).toBe("commits not pushed");
-  });
-
-  it("before a reason was told, says what the counts told say", () => {
-    expect(keptWords(tree({ dirty: 3, told_at: 5 }))).toBe("3 files not committed");
-    expect(keptWords(tree({ ahead: 2, told_at: 5 }))).toBe("2 commits not pushed");
-    expect(keptWords(tree({ ahead: 2, pushed: true, told_at: 5 }))).toBe("");
-    expect(keptWords(tree({ ahead: 2, told_at: undefined }))).toBe("");
+  it("takes a task's highest generation, or the run's branch once told", () => {
+    expect(latestTree(trees, "t1")?.id).toBe("w2");
+    expect(treeOfRun(trees, { place: { mode: "worktree", branch: "quadit/SVA-12-fix-login" } }, "t1")?.id).toBe("w1");
+    expect(treeOfRun(trees, { place: { mode: "worktree" } }, "t1")?.id).toBe("w2");
+    expect(treeOfRun(trees, { place: { mode: "worktree" } }, undefined)).toBeUndefined();
   });
 });
 
 describe("placeWords", () => {
-  it("says the worktree, its branch and its base, and nothing in place", () => {
+  it("says the branch and its base, the main checkout, or nothing in place", () => {
     const place = { mode: "worktree" as const, branch: "quadit/SVA-12-fix-login", base: "main" };
     expect(placeWords({ place })).toBe("In its own worktree · quadit/SVA-12-fix-login from main");
     expect(placeWords({ place: { mode: "worktree" } })).toBe("In its own worktree");
@@ -77,13 +108,46 @@ describe("placeWords", () => {
   });
 });
 
-describe("treeOfRun", () => {
-  it("finds the live worktree of the task its thread is, on its branch", () => {
-    const trees = [tree({ id: "other", task_id: "t2" }), tree({ id: "old", branch: "quadit/SVA-12-old" }), tree()];
-    const run = { place: { mode: "worktree" as const, branch: "quadit/SVA-12-fix-login" } };
-    expect(treeOfRun(trees, run, "t1")?.id).toBe("w1");
-    expect(treeOfRun([tree({ removed_at: 3 })], run, "t1")).toBeUndefined();
-    // A run on no task's thread (a chat's) works in no task's worktree.
-    expect(treeOfRun(trees, run, undefined)).toBeUndefined();
+describe("operationWords", () => {
+  it("says a merge's every done outcome", () => {
+    expect(operationWords(op({ state: "done", outcome: "merged_pushed" }), "main")).toBe(
+      "Merged into main and pushed to origin",
+    );
+    expect(operationWords(op({ state: "done", outcome: "merged_not_pushed" }), "main")).toBe(
+      "Merged into main, not pushed",
+    );
+    expect(operationWords(op({ state: "done", outcome: "merged_push_unknown" }), "main")).toMatch(
+      /whether the push reached origin is not known/,
+    );
+    expect(operationWords(op({ state: "done", outcome: "already_in" }), "main")).toBe("Already in main");
+    expect(operationWords(op({ state: "done", outcome: "asked" }))).toBe("A person is asked to approve the merge");
+  });
+
+  it("says why one failed by its reason, the machine's included, and a reason it does not know as refused", () => {
+    expect(operationWords(op({ state: "failed", outcome: "conflict" }))).toBe(
+      "Not merged: it conflicts with the base branch",
+    );
+    expect(operationWords(op({ state: "failed", outcome: "git_busy" }))).toMatch(/^Not merged: git is in the middle/);
+    expect(operationWords(op({ kind: "remove", state: "failed", outcome: "needs_confirmation" }))).toMatch(
+      /^Not removed: something there is not saved elsewhere/,
+    );
+    expect(operationWords(op({ state: "failed", outcome: "something_new" }))).toBe("Not merged: refused");
+  });
+
+  it("says an interrupted one is for a person to look at, and one of an earlier machine is only closed", () => {
+    expect(operationWords(op({ state: "unresolved" }))).toMatch(/^Merge interrupted: .*Look at the checkout/);
+    expect(operationWords(op({ kind: "remove", state: "unresolved" }))).toMatch(
+      /^Removal interrupted: .*Remove it again/,
+    );
+    expect(operationWords(op({ state: "unresolved", foreign: true }))).toMatch(/^Merge of an earlier machine/);
+  });
+
+  it("says waiting, running, canceled and closed", () => {
+    expect(operationWords(op())).toBe("Merge waiting to start");
+    expect(operationWords(op({ kind: "remove", state: "running" }))).toBe("Removing");
+    expect(operationWords(op({ state: "canceled", outcome: "caller_left" }))).toBe(
+      "Merge canceled: the agent that asked stopped waiting",
+    );
+    expect(operationWords(op({ state: "closed" }))).toBe("Merge closed by a person");
   });
 });

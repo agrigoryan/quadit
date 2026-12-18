@@ -33,6 +33,8 @@ export const adminAgentsStrings = {
   "admin.agents.host.id": "Machine {id}",
   "admin.agents.host.ids": "Running them: machine {there}. This one: machine {here}.",
   "admin.agents.host.quiet": "The agents just moved: nothing starts until {time}.",
+  "admin.agents.host.cannotHold":
+    "This server was not started to run agents, so it cannot take them. To move them here, start Quadit on this machine as a server that runs agents.",
   "admin.agents.here": "Run agents here",
   "admin.agents.here.title": "Run agents on this machine?",
   "admin.agents.here.lead": "The machine that runs them now stops running them. What that means:",
@@ -81,6 +83,8 @@ export const adminAgentsStrings = {
   "admin.agents.leftovers": "Leftover folders",
   "admin.agents.leftoversLead":
     "Folders in the agents' data folder that Quadit has no record of, from runs or chats it could not clean up. Quadit never deletes them: look inside, and delete them by hand on that machine.",
+  "admin.agents.quarantine.heldBy": "Held by {what}.",
+  "admin.agents.quarantine.process": "{command} (process {pid})",
   "admin.agents.leftovers.list": "List them",
   "admin.agents.leftovers.listing": "Listing…",
   "admin.agents.leftovers.none": "None.",
@@ -113,6 +117,10 @@ export const adminAgentsStrings = {
   "request.reason.not_found": "It is no longer there.",
   "request.reason.still_held": "Still held.",
   "request.reason.not_allowed": "You may no longer do this.",
+  "request.reason.busy": "Its folder was in use. It is left as a leftover folder.",
+  "request.reason.bad_args": "Quadit could not read what was asked. Ask again.",
+  "request.reason.unreadable":
+    "What was to be read there could not be read. Look at it on that machine, then ask again.",
   "request.reason.unknown": "Refused.",
   "request.inUse.runs": "{n} run | {n} runs",
   "request.inUse.operations": "{n} merge or removal | {n} merges or removals",

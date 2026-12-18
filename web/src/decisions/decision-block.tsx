@@ -36,6 +36,7 @@ import {
   UnclearNote,
 } from "@/decisions/decision-meta";
 import { NoteDialog, type NotePrompt } from "@/decisions/note-dialog";
+import { MergeApproval } from "@/decisions/merge-approval";
 import { OptionCard } from "@/decisions/option-card";
 import { QuestionFiles } from "@/decisions/question-files";
 import { ThreadBody, ThreadToggle } from "@/decisions/thread";
@@ -101,7 +102,13 @@ interface Props {
   answerKey?: boolean;
 }
 
+/** A decision of the task or chat: a merge approval is its own card (decisions/merge-approval.tsx). */
 export function DecisionBlock({ decision, answerKey = false }: Props) {
+  if (decision.kind === "merge") return <MergeApproval decision={decision} answerKey={answerKey} />;
+  return <AskedDecision decision={decision} answerKey={answerKey} />;
+}
+
+function AskedDecision({ decision, answerKey = false }: Props) {
   const viewer = useViewer(decision);
   const options = optionsOf(decision);
   const files = useOptionFiles(decision);

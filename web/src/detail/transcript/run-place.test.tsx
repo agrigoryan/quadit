@@ -41,18 +41,25 @@ const BRANCH = "quadit/SVA-12-boss-fight";
 
 const tree = (over: Partial<Worktree> = {}): Worktree => ({
   id: "w1",
-  runner_id: "c1",
   project_id: "p1",
+  source_id: "src1",
+  source_rev: 1,
   task_id: "t1",
+  generation: 1,
+  agent_id: "a1",
   branch: BRANCH,
   base: "main",
+  setup: "done",
+  end_state: "",
+  disk: "made",
   ahead: 3,
   behind: 0,
   dirty: 2,
-  pushed: false,
-  merged: false,
-  told_at: now - 60_000,
+  untracked: 0,
+  bytes: 0,
+  seen_at: now - 60_000,
   created_at: now - 3_600_000,
+  foreign: false,
   updated_seq: 1,
   ...over,
 });
@@ -152,16 +159,19 @@ describe("where a run works", () => {
     expect(screen.queryByText(/In its own worktree/)).toBeNull();
   });
 
-  it("says after its end what the worktree holds, from its row, and removed once the row is gone", () => {
+  it("says after its end what the worktree holds, from its row, or how it ended", () => {
     load(bea, { worktrees: [tree()] });
     show(run("done", { place: inTree }));
-    expect(screen.getByText("3 commits · 2 files not committed · not pushed")).toBeInTheDocument();
-    load(bea, { worktrees: [tree({ ahead: 0, dirty: 0, merged: true })] });
+    expect(screen.getByText("3 commits · 2 files changed")).toBeInTheDocument();
+    load(bea, { worktrees: [tree({ end_state: "merged", disk: "gone", ended_at: now })] });
     show(run("done", { place: inTree }));
     expect(screen.getByText("merged into main")).toBeInTheDocument();
-    load(bea);
+    load(bea, { worktrees: [tree({ end_state: "removed", disk: "gone", ended_at: now })] });
     show(run("done", { place: inTree }));
     expect(screen.getByText("removed")).toBeInTheDocument();
+    load(bea, { worktrees: [tree({ disk: "unknown" })] });
+    show(run("done", { place: inTree }));
+    expect(screen.getByText("not known what is on disk")).toBeInTheDocument();
   });
 
   it("says a run is working in it while another run of its task works there", () => {
@@ -210,7 +220,7 @@ describe("a run that waits for a task that blocks it", () => {
   });
 
   it("says a closed blocker's work is not known to be merged yet, before it was told", () => {
-    load(bea, { worktrees: [tree({ ...blockerTree, told_at: undefined })], relations: [blocks] });
+    load(bea, { worktrees: [tree({ ...blockerTree, seen_at: undefined })], relations: [blocks] });
     show(run("requested"), waitsOn("not_known"));
     expect(sentence("Waits for SVA-11: it is closed, but its work is not known to be merged yet.")).toBeInTheDocument();
   });

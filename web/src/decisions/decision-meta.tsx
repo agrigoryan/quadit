@@ -21,6 +21,12 @@ import { Ago } from "@/ui/ago";
 
 function StateBadge({ decision, viewer }: { decision: Decision; viewer: Viewer }) {
   const approval = decision.kind === "approval";
+  if (decision.kind === "merge" && decision.state === "picked")
+    return decision.outcome === "declined" ? (
+      <Badge>{t("decision.state.declined")}</Badge>
+    ) : (
+      <Badge tone="ok">{t("decision.state.approved")}</Badge>
+    );
   if (decision.state === "open") {
     return viewer.mine ? (
       <Badge tone="move">{t("decision.state.yours")}</Badge>

@@ -1,57 +1,64 @@
-// A task's worktree in words, the one place they are made: what it holds as
-// last told ("3 commits · 2 files not committed · not pushed"), why it is
-// kept, and where a run works. Read by a run's block and the side panel
+// A task's worktree and its operations in words, the one place they are made
+// (runners design v3.2, 2.5–2.6, 3.6–3.7): how a tree ended and what is on
+// disk ("merged into main", "being made", "not known what is on disk"),
+// what a live one holds as last seen ("3 commits · 2 files changed"), where
+// a run works, and how a merge or a removal stands or ended, each outcome
+// and each refusal by its name. Read by a run's block and the side panel
 // (detail/transcript/run-place.tsx), a waiting run's way out
-// (blocked-wait.tsx) and the task's links (detail/worktree-kept.tsx).
+// (blocked-wait.tsx), a task's worktrees (detail/task-trees.tsx) and a
+// chat's tasks (chats/chat-tasks.tsx).
 
-import { t } from "@/lib/i18n";
-import type { Worktree } from "@/types/worktrees";
+import { isKey, type Key, t } from "@/lib/i18n";
+import type { Operation, Worktree } from "@/types/worktrees";
 import type { Run } from "@/types/runs";
 
 /** A worktree's base by its name, "its base branch" when none was told. */
 export const baseWords = (base: string | undefined) => base || t("worktree.itsBase");
 
-/**
- * What a worktree holds, as last told: its commits not in its base, its
- * files not committed, and whether it is pushed or merged; "removed" once
- * it is gone (no row), "a run is working in it" while a run of its task
- * works there (`working`), "not told yet" before it was.
- */
-export function worktreeState(tree: Worktree | undefined, working = false): string {
-  if (!tree || tree.removed_at) return t("worktree.removed");
-  if (working) return t("worktree.working");
-  if (!tree.told_at) return t("worktree.notTold");
+/** What a made tree holds as last seen: commits not in its base, files changed and untracked; "nothing new"; "not seen yet". */
+export function holdsWords(tree: Worktree): string {
+  if (!tree.seen_at) return t("worktree.notSeen");
   const parts: string[] = [];
-  if (tree.ahead > 0 && !tree.merged) parts.push(t("worktree.commits", { n: tree.ahead }));
-  if (tree.dirty > 0) parts.push(t("worktree.notCommitted", { n: tree.dirty }));
-  if (tree.merged) parts.push(t("worktree.merged", { base: baseWords(tree.base) }));
-  else if (tree.ahead > 0) parts.push(t(tree.pushed ? "worktree.pushed" : "worktree.notPushed"));
+  if (tree.ahead > 0) parts.push(t("worktree.commits", { n: tree.ahead }));
+  if (tree.dirty > 0) parts.push(t("worktree.changed", { n: tree.dirty }));
+  if (tree.untracked > 0) parts.push(t("worktree.untracked", { n: tree.untracked }));
   return parts.length > 0 ? parts.join(" · ") : t("worktree.nothingNew");
 }
 
 /**
- * Why a closed task's worktree is kept, in words; "" when it is not. Its
- * reason (`kept`), with the count told when there is one; before a reason
- * was told, what the counts say: files not committed, commits on no remote
- * and not in its base.
+ * A tree in words: how it ended, or, while live, what is on disk; "a run is
+ * working in it" while a run of its task works there (`working`). One of an
+ * earlier machine says so first.
  */
-export function keptWords(tree: Worktree): string {
-  switch (tree.kept) {
-    case "not_committed":
-      return tree.dirty > 0 ? t("worktree.notCommitted", { n: tree.dirty }) : t("worktree.kept.not_committed");
-    case "not_pushed":
-      return tree.ahead > 0 && !tree.merged
-        ? t("worktree.commitsNotPushed", { n: tree.ahead })
-        : t("worktree.kept.not_pushed");
-    case "in_use":
-    case "stuck":
-      return t(`worktree.kept.${tree.kept}`);
-    default:
-      if (!tree.told_at || tree.removed_at) return "";
-      if (tree.dirty > 0) return t("worktree.notCommitted", { n: tree.dirty });
-      if (tree.ahead > 0 && !tree.merged && !tree.pushed) return t("worktree.commitsNotPushed", { n: tree.ahead });
-      return "";
-  }
+export function treeWords(tree: Worktree | undefined, working = false): string {
+  if (!tree) return t("worktree.none");
+  const words = ((): string => {
+    switch (tree.end_state) {
+      case "merged":
+        return tree.disk === "made" || tree.disk === "unknown"
+          ? t("worktree.mergedOnDisk", { base: baseWords(tree.base) })
+          : t("worktree.merged", { base: baseWords(tree.base) });
+      case "removed":
+        return t("worktree.removed");
+      case "abandoned":
+        return tree.disk === "none" || tree.disk === "gone" ? t("worktree.abandoned") : t("worktree.abandonedOnDisk");
+      case "lost":
+        return tree.ended_by ? t("worktree.lostAccepted") : t("worktree.lost");
+      default:
+        if (working) return t("worktree.working");
+        if (tree.disk === "made") return holdsWords(tree);
+        return t(`worktree.disk.${tree.disk}`);
+    }
+  })();
+  return tree.foreign ? t("worktree.foreign", { words }) : words;
+}
+
+/** A task's latest tree: the highest generation. */
+export function latestTree(trees: readonly Worktree[], taskId: string | undefined): Worktree | undefined {
+  if (!taskId) return undefined;
+  let out: Worktree | undefined;
+  for (const w of trees) if (w.task_id === taskId && (!out || w.generation > out.generation)) out = w;
+  return out;
 }
 
 /**
@@ -68,7 +75,7 @@ export function placeWords(run: Pick<Run, "place">): string {
     : t("worktree.place");
 }
 
-/** The live worktree of `trees` a run of task `taskId` (the owner of its thread) works in: of its task, on its branch once told. */
+/** The tree of `trees` a run of task `taskId` (the owner of its thread) works in: of its task, on its branch once told, else its latest. */
 export function treeOfRun(
   trees: readonly Worktree[],
   run: Pick<Run, "place">,
@@ -76,5 +83,45 @@ export function treeOfRun(
 ): Worktree | undefined {
   const branch = run.place?.branch;
   if (!taskId) return undefined;
-  return trees.find((w) => !w.removed_at && w.task_id === taskId && (!branch || w.branch === branch));
+  if (branch) return trees.find((w) => w.task_id === taskId && w.branch === branch);
+  return latestTree(trees, taskId);
+}
+
+/** Whether an operation is still open: waiting, running, or interrupted until a person looks. */
+export const isOpenOperation = (op: Pick<Operation, "state">) =>
+  op.state === "queued" || op.state === "running" || op.state === "unresolved";
+
+/** An outcome's or a reason's words by its name, under `prefix`; the generic words of its state when it has none. */
+function named(prefix: string, name: string, fallback: Key): string {
+  const key = `${prefix}.${name}`;
+  return name && isKey(key) ? t(key) : t(fallback);
+}
+
+/**
+ * How an operation stands or ended, in words: a merge into `base`, or a
+ * removal. Every outcome and every refusal by its name; an interrupted one
+ * says what a person does about it.
+ */
+export function operationWords(op: Operation, base?: string): string {
+  const kind = op.kind === "merge" ? "merge" : "remove";
+  const where = { base: baseWords(base ?? op.result?.base) };
+  switch (op.state) {
+    case "queued":
+      return t(`operation.${kind}.queued`);
+    case "running":
+      return t(`operation.${kind}.running`);
+    case "done": {
+      if (op.kind !== "merge") return t("operation.done.removed");
+      const key = `operation.done.${op.outcome}`;
+      return t(isKey(key) ? key : "operation.done.merged", where);
+    }
+    case "failed":
+      return `${t(`operation.${kind}.failed`)}: ${named("operation.why", op.outcome, "operation.why.unknown")}`;
+    case "unresolved":
+      return op.foreign ? t(`operation.${kind}.elsewhere`) : t(`operation.${kind}.unresolved`);
+    case "canceled":
+      return `${t(`operation.${kind}.canceled`)}: ${named("operation.canceled", op.outcome, "operation.canceled.by_person")}`;
+    case "closed":
+      return t(`operation.${kind}.closed`);
+  }
 }

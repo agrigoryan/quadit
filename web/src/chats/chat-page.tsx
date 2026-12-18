@@ -33,7 +33,7 @@ import { cx } from "@/lib/cx";
 import { keep, readKept } from "@/lib/kept";
 import { t } from "@/lib/i18n";
 import { usePageTitle } from "@/lib/ui-state";
-import { useSource } from "@/settings/projects/source-data";
+import { useProjectSource } from "@/settings/projects/source-data";
 import { chatPath, taskPath } from "@/nav/task-link";
 import type { Chat } from "@/types/chats";
 import { isOpenRun, type Run } from "@/types/runs";
@@ -104,8 +104,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
  * otherwise when it began); nothing for a source that is not of worktrees.
  */
 function MergePushLine({ chat }: { chat: Chat }) {
-  const key = useLookup("projects")[chat.project_id]?.key;
-  const source = useSource(key ?? null).data?.source;
+  const source = useProjectSource(chat.project_id);
   if (!source || source.mode !== "worktree") return null;
   return (
     <p className="text-xs text-ink-2">

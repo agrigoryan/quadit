@@ -148,7 +148,7 @@ const appliedEarly = new Set<number>();
 const left = new Map<string, number>();
 
 /** The rows that hang on a task, kept apart from it: none of a task that left is put back. */
-const HANGING = new Set<CollectionName>(["runs", "links", "worktrees", "messages", "attachments"]);
+const HANGING = new Set<CollectionName>(["runs", "links", "worktrees", "operations", "messages", "attachments"]);
 
 /** Whether `row` of `name` is, or hangs on, a task that left the copy. */
 const ofLeft = (name: CollectionName, row: AnyRow): boolean => {

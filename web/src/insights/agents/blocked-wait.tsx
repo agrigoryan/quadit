@@ -14,7 +14,7 @@ import { useCan } from "@/data/access";
 import { useRows, useRow, useTaskByKey } from "@/data/selectors";
 import { t } from "@/lib/i18n";
 import { removeRelation } from "@/detail/relations";
-import { baseWords } from "@/insights/agents/worktree-words";
+import { baseWords, latestTree } from "@/insights/agents/worktree-words";
 import { useTaskLink } from "@/nav/task-link";
 import type { Relation, Task } from "@/types/core";
 import type { Worktree } from "@/types/worktrees";
@@ -55,10 +55,10 @@ function KeyLink({ task, taskKey }: { task: Task | undefined; taskKey: string })
   );
 }
 
-/** The blocker's worktree the wait is for: its live one, holding work not in its base or not told yet. */
+/** The blocker's worktree the wait is for: its latest, while live. */
 function waitedTree(trees: readonly Worktree[], blocker: Task | undefined): Worktree | undefined {
-  if (!blocker) return undefined;
-  return trees.find((w) => w.task_id === blocker.id && !w.removed_at && (!w.told_at || (w.ahead > 0 && !w.merged)));
+  const tree = latestTree(trees, blocker?.id);
+  return tree?.end_state === "" ? tree : undefined;
 }
 
 /** The causes of a closed blocker whose work is waited for, and of them those where its worktree is. */

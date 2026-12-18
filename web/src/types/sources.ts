@@ -7,3 +7,51 @@ export type SourceMode = "worktree" | "in_place";
 export type MergePolicy = "auto" | "ask";
 /** A worktree source's push: it then pushes the base to origin (after_merge) or never. */
 export type PushPolicy = "after_merge" | "never";
+
+/** Where the source is, as the machine that runs the agents last checked it (2.3). */
+export type SourceState =
+  | "unchecked"
+  | "ready"
+  | "missing"
+  | "not_a_folder"
+  | "not_a_repository"
+  | "not_top"
+  | "base_missing"
+  | "unreadable"
+  | "unknown"
+  | "inside_data"
+  | "changed"
+  | "conflict";
+
+/**
+ * A project's source as its readers see it (3.9): a synced row
+ * (`project_source`, collection project_sources; 4.3) and the source of
+ * GET /projects/KEY/source. `canonical` and `base_ref` go to its admins
+ * only. A retired one (moved, cleared, re-pinned) leaves the copy.
+ */
+export type Source = {
+  id: string;
+  project_id: string;
+  path: string;
+  mode: SourceMode;
+  /** A worktree source's: the branch its tasks' worktrees are made from. */
+  base?: string | null;
+  merge?: MergePolicy | null;
+  push?: PushPolicy | null;
+  rev: number;
+  /** Read as unchecked when it was checked for an earlier machine. */
+  state: SourceState;
+  state_words?: string;
+  /** A conflict's words, made for this reader: the other project named only when they may read it. */
+  conflict_words?: string;
+  checked_at?: number | null;
+  /** The machine is checking it now: a check asked and not yet answered (the server computes it). */
+  checking: boolean;
+  set_by?: string;
+  set_at?: number;
+  retired_at?: number | null;
+  retired_why?: "moved" | "cleared" | "repinned" | null;
+  canonical?: string;
+  base_ref?: string;
+  updated_seq?: number;
+};

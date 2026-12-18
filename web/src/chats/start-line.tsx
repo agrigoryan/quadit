@@ -3,7 +3,7 @@
 // the project's folder, or, in a folder of worktrees, its main checkout (a
 // chat works there, the tasks it makes in worktrees of their own), and then
 // how those tasks' branches are merged and pushed, as the project's source
-// says (GET /projects/KEY/source). When it
+// says (its row in the copy). When it
 // would not start (the agent has no program, the agents are off or paused,
 // ...), it says so, with the way to fix it where there is one; the box
 // stays usable.
@@ -13,7 +13,7 @@ import { useLive, useNow } from "@/data/live";
 import { outlookWords } from "@/detail/run-outlook";
 import { t } from "@/lib/i18n";
 import { useSettingsBase } from "@/settings/base";
-import { useSource } from "@/settings/projects/source-data";
+import { useProjectSource } from "@/settings/projects/source-data";
 import type { Member, Project } from "@/types/core";
 import type { Outlook } from "@/types/runs";
 
@@ -25,7 +25,7 @@ export function StartLine({ project, agent }: { project: Project; agent: Member 
     only: ["run", "member", "project"],
     everyMs: 30_000,
   });
-  const source = useSource(data?.outlook === "starts" && data.mode === "worktree" ? project.key : null).data?.source;
+  const source = useProjectSource(project.id);
   if (!data) return null;
   if (data.outlook === "starts") {
     // A chat works in the main checkout of a worktree folder (its tasks in worktrees of their own), else in the folder.

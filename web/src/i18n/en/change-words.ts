@@ -22,6 +22,8 @@ export const changeWords = {
   "did.dbview.update": "changed a database view",
   "did.decision.close": "closed a question",
   "did.decision.delete": "deleted a question",
+  "did.decision.merge.close": "closed a merge approval",
+  "did.decision.merge.pick": "answered a merge approval",
   "did.decision.open": "asked a question",
   "did.decision.pick": "answered a question",
   "did.decision.restore": "restored a question",
@@ -116,6 +118,8 @@ export const changeWords = {
 
   "didOn.decision.close": "closed a question on {key}",
   "didOn.decision.delete": "deleted a question on {key}",
+  "didOn.decision.merge.close": "closed a merge approval on {key}",
+  "didOn.decision.merge.pick": "answered a merge approval on {key}",
   "didOn.decision.open": "asked a question on {key}",
   "didOn.decision.pick": "answered a question on {key}",
   "didOn.decision.restore": "restored a question on {key}",

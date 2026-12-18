@@ -71,12 +71,13 @@ export function useChatTasks(chat: Chat): ChatTask[] {
       ),
     [runs],
   );
+  // A task's latest tree: its highest generation.
   const lastTree = useMemo(
     () =>
       newestBy(
-        trees.filter((w) => !w.removed_at),
-        (w) => w.task_id,
-        (a, b) => (a.told_at ?? 0) > (b.told_at ?? 0),
+        trees.filter((w) => !!w.task_id),
+        (w) => w.task_id ?? "",
+        (a, b) => a.generation > b.generation,
       ),
     [trees],
   );

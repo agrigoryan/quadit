@@ -15,7 +15,6 @@ import type * as Automation from "@/types/automation";
 import type * as Chats from "@/types/chats";
 import type * as Docs from "@/types/docs";
 import type * as Plan from "@/types/plan";
-import type * as Worktrees from "@/types/worktrees";
 import type * as Runs from "@/types/runs";
 import type * as Server from "@/types/rows.gen";
 
@@ -32,6 +31,11 @@ interface Deliberate {
   DBProperty: { updated_seq: "absent on a property made here until the server's row arrives" };
   DBView: { updated_seq: "absent on a view made here until the server's row arrives" };
   DocVersion: { snapshot: "versions are listed without it; a version's content is read on its own" };
+  // The merge approval (runners design v3.2, 2.7): until the next make generate.
+  Decision: {
+    kind: "a merge approval is a decision of its own kind, merge";
+    merge: "what a merge approval asks and what its answer did";
+  };
   // Gone with the computers: the server runs the agents itself (runners design v3.2, 4.3). Delete with the next
   // make generate, whose rows.gen.ts no longer has them.
   Run: {
@@ -110,7 +114,8 @@ export type RowsAgree = [
   Check<Agrees<Drift<"Ref", Docs.DocRef, Server.Ref>>>,
   Check<Agrees<Drift<"DocSource", Docs.DocSource, Server.DocSource>>>,
   Check<Agrees<Drift<"Presence", Docs.PresenceEntry, Server.Presence>>>,
-  Check<Agrees<Drift<"Worktree", Worktrees.Worktree, Server.Worktree>>>,
+  // Worktree: its row is the 2.5 shape of the runners design v3.2 (types/worktrees.ts), not 0048's that rows.gen.ts
+  // still has; its check, and one for Operation and Source, come back with the next make generate.
 ];
 
 /**
@@ -131,5 +136,4 @@ export type WordsAgree = [
   Check<SameWords<"EstimateScale", Web.EstimateScale, Server.EstimateScale>>,
   Check<SameWords<"EpicState", Plan.Epic["state"], Server.EpicState>>,
   Check<SameWords<"Program", Web.Program, Server.Program>>,
-  Check<SameWords<"KeptReason", Worktrees.KeptReason, Server.KeptReason>>,
 ];

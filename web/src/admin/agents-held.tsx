@@ -11,8 +11,9 @@ import { fileSize } from "@/data/files";
 import { t } from "@/lib/i18n";
 import { ago, exact } from "@/lib/time";
 import { askRefusalWords, refusalWords } from "@/insights/agents/request-words";
-import { type AgentsAdmin, type Quarantine, useAskHost } from "@/admin/agents-data";
-import type { HostRequest } from "@/types/host-requests";
+import { type AgentsAdmin, type Quarantine, readAgain, useAskHost } from "@/admin/agents-data";
+import { useHostRequest } from "@/data/host-request";
+import type { HostRequest, Leftover } from "@/types/host-requests";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import { FormAlert } from "@/ui/form";
@@ -25,14 +26,30 @@ const newest = (requests: readonly HostRequest[], kind: HostRequest["kind"]) =>
     .filter((r) => r.kind === kind)
     .reduce<HostRequest | undefined>((a, b) => (!a || b.asked_at > a.asked_at ? b : a), undefined);
 
+/** When a leftover folder last changed, by either name the answer gives it. */
+const changedAt = (f: Leftover) => f.modified ?? f.mtime ?? 0;
+
+/** What still holds a quarantined group, in words: its processes, and what else the answer says. */
+function stillHeldWords(request: HostRequest | undefined): string {
+  const procs = request?.answer?.processes ?? [];
+  const by = procs.map((p) => t("admin.agents.quarantine.process", { command: p.command, pid: String(p.pid) }));
+  return [
+    t("admin.agents.quarantine.stillHeld"),
+    by.length > 0 ? t("admin.agents.quarantine.heldBy", { what: by.join(", ") }) : "",
+    request?.answer?.words ?? "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
 const quarantineWords = (q: Quarantine) =>
   q.kind === "everything" ? `${t("admin.agents.quarantine.everything")}: ${q.words}` : q.words;
 
 function QuarantineRow({ quarantine, data }: { quarantine: Quarantine; data: AgentsAdmin }) {
   const ask = useAskHost();
-  // A request names no quarantine to the page: the one asked here is followed by its id, as the reads bring it.
+  // A request names no quarantine to the page: the one asked here is followed by its id.
   const asked = ask.data?.request;
-  const last = asked ? (data.requests.find((r) => r.id === asked.id) ?? asked) : undefined;
+  const last = useHostRequest(asked, asked ? data.requests.find((r) => r.id === asked.id) : undefined, readAgain);
   const clearing = ask.isPending || last?.state === "open";
   const stillHeld = last?.state === "refused" && last.reason === "still_held";
   const words = quarantineWords(quarantine);
@@ -59,9 +76,7 @@ function QuarantineRow({ quarantine, data }: { quarantine: Quarantine; data: Age
       />
       {(stillHeld || ask.error) && (
         <p role="alert" className="px-3 pb-2 text-xs text-danger">
-          {ask.error
-            ? (askRefusalWords(ask.error) ?? errorMessage(ask.error))
-            : [t("admin.agents.quarantine.stillHeld"), last?.answer?.words].filter(Boolean).join(" ")}
+          {ask.error ? (askRefusalWords(ask.error) ?? errorMessage(ask.error)) : stillHeldWords(last)}
         </p>
       )}
     </div>
@@ -87,7 +102,7 @@ export function QuarantineSection({ data }: { data: AgentsAdmin }) {
 /** The newest listing of leftover folders, asked for here; nothing until one is asked. */
 export function LeftoversSection({ data }: { data: AgentsAdmin }) {
   const ask = useAskHost();
-  const last = newest(data.requests, "leftovers");
+  const last = useHostRequest(ask.data?.request, newest(data.requests, "leftovers"), readAgain);
   const listing = ask.isPending || last?.state === "open";
   const folders = last?.state === "done" ? (last.answer?.folders ?? []) : null;
   return (
@@ -121,8 +136,8 @@ export function LeftoversSection({ data }: { data: AgentsAdmin }) {
                   <CopyField label={t("admin.agents.leftovers.path", { path: f.path })} value={f.path} />
                   <span className="text-xs text-ink-3 tnum">
                     {fileSize(f.size)} ·{" "}
-                    <span title={exact(f.modified)}>
-                      {t("admin.agents.leftovers.modified", { time: exact(f.modified) })}
+                    <span title={exact(changedAt(f))}>
+                      {t("admin.agents.leftovers.modified", { time: exact(changedAt(f)) })}
                     </span>
                   </span>
                 </li>

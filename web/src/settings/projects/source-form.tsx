@@ -78,6 +78,18 @@ export function SourceForm({
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState<SourceWrite | null>(null);
   const live = read.worktrees.filter((w) => w.end_state === "");
+  // The desktop app, on its own local server's pages only, chooses the folder with the system's dialog; elsewhere it is typed.
+  const desktop = typeof window === "undefined" ? undefined : window.quaditDesktop;
+  const chooser = !!desktop?.chooseFolder;
+
+  async function choose() {
+    const start = draft.path.trim();
+    const path = await desktop?.chooseFolder?.(absolutePath(start) ? start : undefined).catch(() => null);
+    if (path) {
+      set({ path });
+      errors.clear();
+    }
+  }
 
   function body(): SourceWrite {
     const worktree = draft.mode === "worktree";
@@ -124,15 +136,22 @@ export function SourceForm({
         aria-label={t("source.formTitle", { project: project.name })}
       >
         <FormField label={t("source.path")} htmlFor={ids.path} hint={t("source.pathHint")} error={errors.fields.path}>
-          <Input
-            id={ids.path}
-            value={draft.path}
-            onChange={(e) => set({ path: e.target.value })}
-            placeholder="/home/you/code/game"
-            spellCheck={false}
-            autoComplete="off"
-            className="font-mono"
-          />
+          <div className="flex gap-2">
+            <Input
+              id={ids.path}
+              value={draft.path}
+              onChange={(e) => set({ path: e.target.value })}
+              placeholder="/home/you/code/game"
+              spellCheck={false}
+              autoComplete="off"
+              className="font-mono"
+            />
+            {chooser && (
+              <Button type="button" aria-label={t("source.chooseLabel")} onClick={() => void choose()}>
+                {t("source.choose")}
+              </Button>
+            )}
+          </div>
         </FormField>
         <FormField label={t("source.mode")} htmlFor={ids.mode} hint={t(`source.mode.${draft.mode}Hint`)}>
           <NativeSelect

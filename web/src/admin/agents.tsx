@@ -18,9 +18,11 @@ import {
   PARALLEL_MAX,
   PARALLEL_MIN,
   useAgentsAdmin,
+  readAgain,
   useAskHost,
   useChangeAgents,
 } from "@/admin/agents-data";
+import { useHostRequest } from "@/data/host-request";
 import { HostSection } from "@/admin/agents-host";
 import { LeftoversSection, QuarantineSection, RequestsSection } from "@/admin/agents-held";
 import { NumberField } from "@/admin/setting-form";
@@ -110,7 +112,12 @@ function SettingsSection({ data }: { data: AgentsAdmin }) {
 /** Each program as last found, its version, and the machine's sign-in of it with any usage hold. */
 function ProgramsSection({ data, now }: { data: AgentsAdmin; now: number }) {
   const ask = useAskHost();
-  const checking = ask.isPending || data.requests.some((r) => r.kind === "probe" && r.state === "open");
+  const probe = useHostRequest(
+    ask.data?.request,
+    data.requests.find((r) => r.kind === "probe" && r.state === "open"),
+    readAgain,
+  );
+  const checking = ask.isPending || probe?.state === "open";
   const signedOut = data.logins.some((l) => !l.signed_in);
   return (
     <Section
@@ -183,7 +190,7 @@ export function AgentsPage() {
         {(data) => (
           <>
             <SettingsSection data={data} />
-            <HostSection hold={data.hold} now={now} />
+            <HostSection hold={data.hold} canHold={data.can_hold} now={now} />
             <ProgramsSection data={data} now={now} />
             <QuarantineSection data={data} />
             <LeftoversSection data={data} />

@@ -16,6 +16,8 @@ export class ApiError extends Error {
   index?: number;
   /** What is in use, for an in_use refusal: counts, never ids. */
   counts?: Partial<Record<"runs" | "operations" | "quarantined" | "elsewhere", number>>;
+  /** Why, for a refusal that has more than one cause (tree_busy: merge_unresolved). */
+  reason?: string;
 
   constructor(status: number, body: Partial<ApiError> & { message?: string }) {
     super(body.message ?? `request failed (${status})`);
@@ -27,6 +29,7 @@ export class ApiError extends Error {
     this.nearest = body.nearest;
     this.index = body.index;
     this.counts = body.counts;
+    this.reason = body.reason;
   }
 }
 

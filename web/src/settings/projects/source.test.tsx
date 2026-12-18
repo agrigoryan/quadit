@@ -11,7 +11,8 @@ import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearStore, loadBootstrap } from "@/data/store";
 import { ProjectSource } from "@/settings/projects/source";
-import type { Source, SourceRead } from "@/settings/projects/source-data";
+import type { SourceRead } from "@/settings/projects/source-data";
+import type { Source } from "@/types/sources";
 import { type FakeServer, fakeServer, refuse } from "@/test/fake-server";
 import { WithQuery } from "@/test/query";
 import type { Member, Project, User, Workspace } from "@/types/core";
@@ -35,8 +36,7 @@ const ready: Source = {
   rev: 3,
   state: "ready",
   checked_at: Date.now() - 60_000,
-  asked_seq: 1,
-  answered_seq: 1,
+  checking: false,
 };
 
 const read = (over: Partial<SourceRead> = {}): SourceRead => ({
@@ -125,6 +125,42 @@ describe("setting the folder", () => {
     ).toBeInTheDocument();
   });
 
+  it("chooses the folder with the desktop app's own dialog where the app offers it", async () => {
+    const chooseFolder = vi.fn((_start?: string) => Promise.resolve<string | null>("/Users/ann/game"));
+    vi.stubGlobal("quaditDesktop", { version: "1", notify() {}, setBadge() {}, chooseFolder });
+    show(read({ source: null }));
+    fireEvent.click(await screen.findByRole("button", { name: "Choose the folder on this computer" }));
+    await waitFor(() => expect(screen.getByLabelText("Folder")).toHaveValue("/Users/ann/game"));
+    expect(chooseFolder).toHaveBeenCalledWith(undefined);
+  });
+
+  it("types the folder where the app offers no dialog (a browser, a remote server)", async () => {
+    show(read({ source: null }));
+    expect(await screen.findByLabelText("Folder")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Choose the folder on this computer" })).toBeNull();
+  });
+
+  it("follows the request by its id to its answer", async () => {
+    const answered = request({
+      state: "refused",
+      reason: "in_use",
+      answered_at: Date.now(),
+      answer: { runs: 1, operations: 0, quarantined: 0 },
+    });
+    // Open at the first read of it, answered at the next.
+    let reads = 0;
+    server.get("/api/v1/host-requests/q1", () => ({ request: reads++ === 0 ? request() : answered }));
+    show(read({ source: null, request: request() }));
+    expect(
+      await screen.findByText(/^Changing the folder: waiting for the machine that runs the agents/),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText("The folder was not changed. In use: 1 run. Try again once they end.", undefined, {
+        timeout: 3000,
+      }),
+    ).toBeInTheDocument();
+  });
+
   it("sends no base, merge or push for a folder agents work in itself", async () => {
     show(read({ source: null }));
     const bodies = sent("PUT", PATH, { request: request() });
@@ -156,8 +192,8 @@ describe("the folder as checked", () => {
 
   it("checks again against the source as seen, and says it is checking while the machine owes the answer", async () => {
     show(read());
-    const bodies = sent("POST", `${PATH}/check`, { source: { ...ready, asked_seq: 2 } });
-    server.get(PATH, read({ source: { ...ready, asked_seq: 2 } }));
+    const bodies = sent("POST", `${PATH}/check`, { source: { ...ready, checking: true } });
+    server.get(PATH, read({ source: { ...ready, checking: true } }));
     fireEvent.click(await screen.findByRole("button", { name: "Check again" }));
     await waitFor(() => expect(bodies).toEqual([{ expect: { id: "s1", rev: 3 } }]));
     expect(await screen.findByRole("button", { name: "Checking…" })).toBeDisabled();

@@ -27,6 +27,7 @@ import { WithQuery } from "@/test/query";
 import type { Message, Decision, FeedEvent, Member, Notification, Task, User, Workspace } from "@/types/core";
 import type { Chat, Handoff } from "@/types/chats";
 import type { Run } from "@/types/runs";
+import type { Source } from "@/types/sources";
 import { TooltipProvider } from "@/ui/tooltip";
 
 beforeAll(() => {
@@ -88,6 +89,7 @@ interface Seed {
   notifications?: Notification[];
   decisions?: Decision[];
   comments?: Partial<Message>[];
+  sources?: Source[];
 }
 
 function load(seed: Seed = {}) {
@@ -108,8 +110,23 @@ function load(seed: Seed = {}) {
     notifications: seed.notifications ?? [],
     decisions: seed.decisions ?? [],
     messages: seed.comments ?? [],
+    project_sources: seed.sources ?? [],
   });
 }
+
+/** The project's source, a row of the copy. */
+const sourceRow = (over: Partial<Source> = {}): Source => ({
+  id: "s1",
+  project_id: "p1",
+  path: "/srv/game",
+  mode: "worktree",
+  merge: "auto",
+  push: "after_merge",
+  rev: 1,
+  state: "ready",
+  checking: false,
+  ...over,
+});
 
 /** Where the page went. */
 function Where() {
@@ -389,24 +406,9 @@ describe("a chat's page", () => {
   });
 
   it("says how its project's folder merges and pushes the tasks' branches, as the source says now", async () => {
-    load({ chats: [chat(1)] });
-    const source = (merge: string, mode = "worktree") => ({
-      source: {
-        id: "s1",
-        project_id: "p1",
-        path: "/srv/game",
-        mode,
-        merge,
-        push: "after_merge",
-        rev: 1,
-        state: "ready",
-      },
-      in_use: { runs: 0, operations: 0, quarantined: 0 },
-      worktrees: [],
-    });
-    const draw = (answer: ReturnType<typeof source>) => {
+    const draw = (source: Source) => {
+      load({ chats: [chat(1)], sources: [source] });
       vi.spyOn(api, "get").mockImplementation(async (path: string) => {
-        if (path.endsWith("/projects/SVA/source")) return answer;
         if (path.includes("/events?")) return { events: [], more: false };
         if (path.includes("/chats/C-1?raw=1")) return { chat: chat(1), messages: [], attachments: [], runs: [] };
         throw new Error(`unexpected ${path}`);
@@ -414,7 +416,7 @@ describe("a chat's page", () => {
       localStorage.setItem("quadit.chat.side", "true");
       at("/acme/chat/C-1", <ChatPage />, "/acme/chat/:key");
     };
-    draw(source("ask"));
+    draw(sourceRow({ merge: "ask" }));
     expect(
       await screen.findByText(
         "Its project's folder: merges after a person approves, then pushes to origin if only the tasks' work would go",
@@ -422,7 +424,7 @@ describe("a chat's page", () => {
     ).toBeTruthy();
     cleanup();
     vi.restoreAllMocks();
-    draw(source("auto", "in_place"));
+    draw(sourceRow({ mode: "in_place", merge: null, push: null }));
     await new Promise((r) => setTimeout(r, 20));
     expect(screen.queryByText(/Its project's folder/)).toBeNull();
   });
@@ -594,24 +596,8 @@ describe("a new chat as the empty chat", () => {
   });
 
   it("says how the tasks it makes are merged and pushed, as the project's source says", async () => {
-    load();
-    vi.spyOn(api, "get").mockImplementation(async (path: string) =>
-      path.endsWith("/projects/SVA/source")
-        ? {
-            source: {
-              id: "s1",
-              path: "/srv/game",
-              mode: "worktree",
-              merge: "ask",
-              push: "never",
-              rev: 1,
-              state: "ready",
-            },
-            in_use: { runs: 0, operations: 0, quarantined: 0 },
-            worktrees: [],
-          }
-        : { outlook: "starts", mode: "worktree" },
-    );
+    load({ sources: [sourceRow({ merge: "ask", push: "never" })] });
+    vi.spyOn(api, "get").mockResolvedValue({ outlook: "starts", mode: "worktree" });
     at("/acme/chats/new", <NewChatPage />, "/acme/chats/new");
     expect(
       await screen.findByText(

@@ -127,27 +127,6 @@ export const agentsStrings = {
   "run.program.claude": "Claude Code",
   "run.program.codex": "Codex",
 
-  // A task's worktree, in words (insights/agents/worktree-words.ts).
-  "worktree.commits": "{n} commit | {n} commits",
-  "worktree.notCommitted": "{n} file not committed | {n} files not committed",
-  "worktree.commitsNotPushed": "{n} commit not pushed | {n} commits not pushed",
-  "worktree.notPushed": "not pushed",
-  "worktree.pushed": "pushed",
-  "worktree.merged": "merged into {base}",
-  "worktree.nothingNew": "nothing new",
-  "worktree.notTold": "not told yet",
-  "worktree.removed": "removed",
-  "worktree.itsBase": "its base branch",
-  "worktree.kept.not_committed": "files not committed",
-  "worktree.kept.not_pushed": "commits not pushed",
-  "worktree.kept.in_use": "in use",
-  "worktree.kept.stuck": "something of a run may still run in it",
-  "worktree.place": "In its own worktree",
-  "worktree.placeMain": "In the main checkout of its project's folder",
-  "worktree.placeBranch": "In its own worktree · {branch} from {base}",
-  "worktree.keptOn": "Its worktree is kept: {why}",
-  "worktree.working": "a run is working in it",
-
   // Why a queued run waits (core.Waits*): about the person it is for, "you" when that is me.
   "agents.waits.next": "It starts next.",
   "agents.waits.agent_off": "{agent} is suspended or no longer in the workspace, so nothing starts it.",

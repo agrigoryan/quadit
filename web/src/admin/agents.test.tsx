@@ -20,6 +20,7 @@ let server: FakeServer;
 
 const base = (over: Partial<AgentsAdmin> = {}): AgentsAdmin => ({
   enabled: true,
+  can_hold: true,
   parallel: 2,
   paused: false,
   hold: {
@@ -145,6 +146,14 @@ describe("where agents run", () => {
     await waitFor(() => expect(sent).toEqual([{ understood: true, seen: { host_id: "bbbbbbbb-2222", fence: 3 } }]));
   });
 
+  it("offers no move on a server not started to run agents", async () => {
+    open(base({ can_hold: false, hold: { ...base().hold, host_id: "bbbbbbbb-2222", holder_here: false } }));
+    expect(
+      await screen.findByText(/^This server was not started to run agents, so it cannot take them\./),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Run agents here" })).toBeNull();
+  });
+
   it("says why a move was refused while the other machine still holds them", async () => {
     open(base({ hold: { ...base().hold, host_id: "bbbbbbbb-2222", holder_here: false } }));
     server.post(`${PATH}/here`, refuse(409, "holder alive", "holder_alive"));
@@ -195,9 +204,28 @@ describe("programs and sign-ins", () => {
 describe("what is held", () => {
   const held = { id: "qa", kind: "group" as const, words: "A run of SVA-12 that did not end", since: now - 60_000 };
 
-  it("clears one as a request, and says it is still held when the machine refuses", async () => {
+  it("clears one as a request followed by its id, and says what still holds it when the machine refuses", async () => {
     open(base({ quarantine: [held] }));
     server.post(`${PATH}/quarantine/qa/clear`, { request: request({ id: "c1", kind: "quarantine_clear" }) });
+    server.get("/api/v1/host-requests/c1", {
+      request: request({
+        id: "c1",
+        kind: "quarantine_clear",
+        state: "refused",
+        reason: "still_held",
+        answered_at: now,
+        answer: { processes: [{ pid: 4242, command: "claude" }] },
+      }),
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Clear: A run of SVA-12 that did not end" }));
+    expect(await screen.findByText(/^Still held: something it started is still running there/)).toBeInTheDocument();
+    expect(screen.getByText(/Held by claude \(process 4242\)\./)).toBeInTheDocument();
+  });
+
+  it("follows a clear by reading the page again when the request cannot be read by its id", async () => {
+    open(base({ quarantine: [held] }));
+    server.post(`${PATH}/quarantine/qa/clear`, { request: request({ id: "c1", kind: "quarantine_clear" }) });
+    server.get("/api/v1/host-requests/c1", refuse(404, "no such route", "not_found"));
     server.get(
       PATH,
       base({
@@ -220,19 +248,15 @@ describe("leftover folders", () => {
     open();
     const asked = request({ id: "l1", kind: "leftovers" });
     server.post(`${PATH}/leftovers`, { request: asked });
-    server.get(
-      PATH,
-      base({
-        requests: [
-          {
-            ...asked,
-            state: "done",
-            answered_at: now,
-            answer: { folders: [{ path: "/data/agents/work/7f3a", size: 2048, modified: now - 86_400_000 }] },
-          },
-        ],
-      }),
-    );
+    // The holder names when a folder changed `mtime`; the page reads either.
+    server.get("/api/v1/host-requests/l1", {
+      request: {
+        ...asked,
+        state: "done",
+        answered_at: now,
+        answer: { folders: [{ path: "/data/agents/work/7f3a", size: 2048, mtime: now - 86_400_000 }] },
+      },
+    });
     fireEvent.click(await screen.findByRole("button", { name: "List them" }));
     const list = await screen.findByRole("list", { name: "Leftover folders" });
     expect(within(list).getByText("/data/agents/work/7f3a")).toBeInTheDocument();

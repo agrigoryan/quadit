@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 // A task's code links (insights/task-work.tsx): a worktree's branch link
-// says how far it is ahead of its base, or merged; and a closed task says
-// once why its worktree is kept (detail/worktree-kept.tsx).
+// says how far it is ahead of its base, or merged.
 
 import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
@@ -9,7 +8,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { clearStore, loadBootstrap } from "@/data/store";
 import { WithQuery } from "@/test/query";
 import type { Member, Task, TaskLink, User, Workspace } from "@/types/core";
-import type { Worktree } from "@/types/worktrees";
 import { TaskWork } from "@/insights/task-work";
 import { TooltipProvider } from "@/ui/tooltip";
 
@@ -31,26 +29,7 @@ const link = (over: Partial<TaskLink> = {}): TaskLink => ({
   ...over,
 });
 
-const tree = (over: Partial<Worktree> = {}): Worktree => ({
-  id: "w1",
-  runner_id: "c1",
-  project_id: "p1",
-  task_id: "t1",
-  branch: BRANCH,
-  base: "main",
-  ahead: 0,
-  behind: 0,
-  dirty: 2,
-  pushed: false,
-  merged: true,
-  kept: "not_committed",
-  told_at: 5,
-  created_at: 1,
-  updated_seq: 1,
-  ...over,
-});
-
-function show(status: "done" | "started", links: TaskLink[], worktrees: Worktree[] = []) {
+function show(status: "done" | "started", links: TaskLink[]) {
   cleanup();
   clearStore();
   loadBootstrap("acme", {
@@ -66,7 +45,6 @@ function show(status: "done" | "started", links: TaskLink[], worktrees: Worktree
     members: [me],
     tasks: [{ ...task, status_id: status }],
     links,
-    worktrees,
   });
   render(
     <MemoryRouter>
@@ -95,25 +73,5 @@ describe("a task's branch link from its worktree", () => {
     show("started", [link({ state: "merged", data: { ahead: 0, base: "main", worktree: "w1" } })]);
     expect(screen.getByText("Merged")).toBeInTheDocument();
     expect(screen.queryByText(/commits?, merged/)).toBeNull();
-  });
-});
-
-describe("a closed task's kept worktree", () => {
-  it("says once, near the link, that it is kept and why", () => {
-    show("done", [link()], [tree()]);
-    expect(screen.getByText("Its worktree is kept: 2 files not committed")).toBeInTheDocument();
-    expect(screen.getAllByText(/is kept/)).toHaveLength(1);
-  });
-
-  it("says it with no link left, and nothing while the task is open", () => {
-    show("done", [], [tree({ kept: "not_pushed", ahead: 2, merged: false, dirty: 0 })]);
-    expect(screen.getByText("Its worktree is kept: 2 commits not pushed")).toBeInTheDocument();
-    show("started", [link()], [tree()]);
-    expect(screen.queryByText(/is kept/)).toBeNull();
-  });
-
-  it("says it at once, from what the run's end told, before a reason was told", () => {
-    show("done", [link()], [tree({ kept: undefined, dirty: 3 })]);
-    expect(screen.getByText("Its worktree is kept: 3 files not committed")).toBeInTheDocument();
   });
 });

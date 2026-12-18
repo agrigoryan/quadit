@@ -321,13 +321,32 @@ describe("the rows of tasks that leave, in one batch", () => {
   });
 });
 
-describe("applyEvent on a worktree", () => {
-  const told = (seq: number, row: AnyRow) =>
-    event(seq, { type: "worktree.updated", entity_type: "worktree", entity_id: String(row.id), data: { row } });
+describe("applyEvent on a worktree, an operation and a source", () => {
+  const told = (seq: number, entity: string, row: AnyRow) =>
+    event(seq, { type: `${entity}.updated`, entity_type: entity, entity_id: String(row.id), data: { row } });
 
-  it("puts the row, and drops it once removed", () => {
-    const live = apply(emptyCollections(), told(1, { id: "w1", task_id: "t1", ahead: 2 }));
+  it("puts a tree's row, and keeps it once ended: it is the task's history", () => {
+    const live = apply(emptyCollections(), told(1, "worktree", { id: "w1", task_id: "t1", ahead: 2, end_state: "" }));
     expect(live.worktrees.w1).toMatchObject({ ahead: 2 });
-    expect(apply(live, told(2, { id: "w1", task_id: "t1", ahead: 2, removed_at: 5 })).worktrees.w1).toBeUndefined();
+    expect(
+      apply(live, told(2, "worktree", { id: "w1", task_id: "t1", end_state: "removed" })).worktrees.w1,
+    ).toMatchObject({
+      end_state: "removed",
+    });
+  });
+
+  it("files an operation with its task, and it leaves with it", () => {
+    const c = apply(emptyCollections(), told(1, "operation", { id: "o1", task_id: "t1", state: "queued" }));
+    expect(c.operations.o1).toMatchObject({ state: "queued" });
+    const gone = event(2, { type: "task.deleted", entity_id: "t1", data: { id: "t1", gone: true } });
+    expect(apply(c, gone).operations).toEqual({});
+  });
+
+  it("puts a project's source, and drops it once retired", () => {
+    const c = apply(emptyCollections(), told(1, "project_source", { id: "s1", project_id: "p1", rev: 1 }));
+    expect(c.project_sources.s1).toMatchObject({ rev: 1 });
+    expect(apply(c, told(2, "project_source", { id: "s1", project_id: "p1", retired_at: 9 })).project_sources).toEqual(
+      {},
+    );
   });
 });

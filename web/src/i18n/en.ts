@@ -14,12 +14,14 @@ import { push } from "@/i18n/en/push.gen";
 import { settings } from "@/i18n/en/settings";
 import { tasks } from "@/i18n/en/tasks";
 import { transcript } from "@/i18n/en/transcript";
+import { worktrees } from "@/i18n/en/worktrees";
 
 export const en = {
   ...common,
   ...tasks,
   ...detail,
   ...transcript,
+  ...worktrees,
   ...chats,
   ...decisions,
   ...pages,

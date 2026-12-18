@@ -20,6 +20,8 @@ export const sourceStrings = {
   "source.path": "Folder",
   "source.pathHint":
     "Its full path on the machine that runs the agents, which may not be this one. For a git repository, its top folder.",
+  "source.choose": "Choose…",
+  "source.chooseLabel": "Choose the folder on this computer",
   "source.pathBad": "A full path: /home/you/code/game, or C:\\code\\game on Windows",
   "source.mode": "How agents work in it",
   "source.mode.worktree": "Each task in its own worktree",

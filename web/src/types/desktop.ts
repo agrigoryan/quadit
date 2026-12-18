@@ -101,6 +101,13 @@ export interface QuaditDesktop {
   onRequest?(handler: (r: DesktopRequest) => Promise<DesktopOutcome>): () => void;
   /** Opens `path`, a page of the web app on this server, in the person's browser. Missing in an older app. */
   openInBrowser?(path: string): void;
+  /**
+   * Opens the system's folder dialog over this window; the absolute path
+   * chosen, or null when the person cancels. Only on the app's own local
+   * server (the folder is on this computer); missing elsewhere and in an
+   * older app. `start` is where the dialog opens, an absolute path.
+   */
+  chooseFolder?(start?: string): Promise<string | null>;
 }
 
 declare global {

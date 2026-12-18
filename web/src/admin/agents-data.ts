@@ -2,8 +2,9 @@
 // design v3.2, 4.1): GET /api/v1/admin/agents, read into the query cache;
 // its settings changed with PATCH, which answers as GET; and the acts that
 // need the host (check the programs, clear a quarantine, list leftovers)
-// asked as requests, which the page follows to their answers by reading
-// again while one is open. Moving the agents here is the one act that is
+// asked as requests, which the page follows to their answers by their ids
+// (data/host-request.ts), and, should that fail, by reading the whole again
+// on a slower beat while one is open. Moving the agents here is the one act that is
 // not a request: this server takes the hold itself.
 
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -59,6 +60,8 @@ export interface Quarantine {
 
 export interface AgentsAdmin {
   enabled: boolean;
+  /** Whether this server process was started to run agents: only then may it take them ("run agents here"). */
+  can_hold: boolean;
   /** How many runs at once, 1 to 16. */
   parallel: number;
   paused: boolean;
@@ -79,8 +82,8 @@ export const PARALLEL_MAX = 16;
 
 const PATH = "/api/v1/admin/agents";
 
-/** How often the page reads again: soon while a request waits for its answer, else now and then. */
-const OPEN_EVERY = 2_000;
+/** How often the page reads again: while a request waits for its answer (each is followed by its id, this is the fallback), else now and then. */
+const OPEN_EVERY = 10_000;
 const IDLE_EVERY = 30_000;
 
 export const useAgentsAdmin = () =>
@@ -90,7 +93,7 @@ export const useAgentsAdmin = () =>
     refetchInterval: (query) => (query.state.data?.requests.some((r) => r.state === "open") ? OPEN_EVERY : IDLE_EVERY),
   });
 
-const readAgain = () => queryClient.invalidateQueries({ queryKey: adminKeys.agents });
+export const readAgain = () => queryClient.invalidateQueries({ queryKey: adminKeys.agents });
 
 /** Changes the agents' settings; the answer is the whole page's, shown at once. Throws the server's refusal. */
 export function useChangeAgents() {

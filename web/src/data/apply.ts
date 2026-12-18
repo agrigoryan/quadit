@@ -25,12 +25,12 @@ export function normalize(collection: CollectionName, row: AnyRow): AnyRow {
 
 /** Copy-on-write over the collections: only tables that change are copied. */
 /** The rows of a task the copy holds apart from it: they leave with it (moved out of reach, or purged). */
-const TASK_ROWS = ["runs", "links", "worktrees"] as const;
+const TASK_ROWS = ["runs", "links", "worktrees", "operations"] as const;
 
 /**
  * What a row hangs on, as the rows that leave with a task name it: its
  * thread (a run, a message, a file) or the task itself (a link, a
- * worktree). A thread's id is never an owner's, so one set holds both.
+ * worktree, an operation). A thread's id is never an owner's, so one set holds both.
  */
 export const hangsOn = (row: AnyRow): string | undefined =>
   typeof row.thread_id === "string" ? row.thread_id : typeof row.task_id === "string" ? row.task_id : undefined;
@@ -131,8 +131,8 @@ export function applyEvent(
     const row = data.row;
     const key = keyOf(name, row);
     if (!wanted(name, key)) return;
-    // A worktree removed is no longer one of the task's.
-    if (name === "worktrees" && row.removed_at) d.drop(name, key);
+    // A source retired (moved, cleared, re-pinned) is no longer its project's.
+    if (name === "project_sources" && row.retired_at) d.drop(name, key);
     // A task opened earlier keeps nothing stale: the event row is complete.
     else d.put(name, row);
     return;

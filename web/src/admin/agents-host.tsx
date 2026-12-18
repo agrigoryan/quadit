@@ -37,7 +37,8 @@ function hereRefusal(err: unknown): string {
   return errorMessage(err);
 }
 
-export function HostSection({ hold, now }: { hold: AgentHold; now: number }) {
+/** Where agents run; "Run agents here" only when this server was started to run them (`canHold`). */
+export function HostSection({ hold, canHold, now }: { hold: AgentHold; canHold: boolean; now: number }) {
   const [asking, setAsking] = useState(false);
   const here = useRunHere();
   const elsewhere = !!hold.host_id && hold.host_id !== hold.this_host;
@@ -54,11 +55,14 @@ export function HostSection({ hold, now }: { hold: AgentHold; now: number }) {
           </p>
         )}
         {quietUntil > now && <Note tone="wait">{t("admin.agents.host.quiet", { time: exact(quietUntil) })}</Note>}
-        {elsewhere && (
-          <div>
-            <Button onClick={() => setAsking(true)}>{t("admin.agents.here")}</Button>
-          </div>
-        )}
+        {elsewhere &&
+          (canHold ? (
+            <div>
+              <Button onClick={() => setAsking(true)}>{t("admin.agents.here")}</Button>
+            </div>
+          ) : (
+            <p className="text-xs text-ink-3">{t("admin.agents.host.cannotHold")}</p>
+          ))}
       </Card>
       <ConfirmDialog
         open={asking}

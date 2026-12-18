@@ -1,7 +1,7 @@
 // The tasks of a chat at its side ("Tasks from this chat"): each task its
 // agent made or gave out there that the reader has, with its key, title,
-// status and assignee, its last run's state in a word and what its branch
-// holds as last told. And, at a task's side, the chat it came
+// status and assignee, its last run's state in a word and its latest
+// worktree in words (how it ended, or what it holds as last seen). And, at a task's side, the chat it came
 // from ("From the chat <title>").
 
 import { MessageSquare } from "lucide-react";
@@ -10,7 +10,7 @@ import { useChatOfTask, useChatTasks, type ChatTask } from "@/chats/data";
 import { useLookup, useLookupEvenIfGone, useMember, useSlug } from "@/data/selectors";
 import { t } from "@/lib/i18n";
 import { stateWord } from "@/insights/agents/run-words";
-import { worktreeState } from "@/insights/agents/worktree-words";
+import { treeWords } from "@/insights/agents/worktree-words";
 import { chatPath, useTaskLink } from "@/nav/task-link";
 import type { Chat } from "@/types/chats";
 import type { Task } from "@/types/core";
@@ -21,7 +21,7 @@ function ChatTaskRow({ item }: { item: ChatTask }) {
   const link = useTaskLink(task);
   const status = useLookupEvenIfGone("statuses")[task.status_id];
   const assignee = useMember(task.assignee_id);
-  const facts = [status?.name, run ? stateWord(run.state) : "", tree ? worktreeState(tree) : ""].filter(Boolean);
+  const facts = [status?.name, run ? stateWord(run.state) : "", tree ? treeWords(tree) : ""].filter(Boolean);
   return (
     <li className="relative flex items-start gap-2 rounded-md px-1.5 py-1 hover:bg-hover">
       <span className="mt-0.5 shrink-0 text-xs text-ink-3 tnum">{task.key}</span>

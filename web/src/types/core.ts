@@ -302,7 +302,8 @@ export type Decision = {
   id: string;
   /** The thread it was asked in: a task's or a chat's. */
   thread_id: string;
-  kind: "choice" | "approval";
+  /** merge: a chat's agent asked to merge a task's work, made by the server (decisions/merge-approval.tsx). */
+  kind: "choice" | "approval" | "merge";
   question: string;
   details?: string;
   action?: string;
@@ -332,7 +333,26 @@ export type Decision = {
   updated_seq: number;
   deleted_at?: number;
   options?: DecisionOption[];
+  /** A merge approval's: what it asks to merge, and what its answer did. */
+  merge?: MergeAsk | null;
 };
+
+/**
+ * What a merge approval asks (runners design v3.2, 2.7): the task's branch
+ * at a head, into a base, and whether it then pushes; and what the answer
+ * did (`answer`), and the merge it queued (`operation_id`).
+ */
+export interface MergeAsk {
+  task_key: string;
+  branch: string;
+  head: string;
+  base: string;
+  may_push: boolean;
+  answer?: "" | "queued" | "declined" | "changed_since" | "tree_busy" | "expired" | "closed" | "tree_ended" | "gone";
+  /** Why it was busy, when `answer` is tree_busy: merge_unresolved. */
+  reason?: string;
+  operation_id?: string | null;
+}
 
 export interface FileRow {
   id: string;

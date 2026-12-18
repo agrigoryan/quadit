@@ -1,7 +1,7 @@
 // A project's source as its settings read and change it (runners design
 // v3.2, 2.3, 3.5 and 4.1): GET /projects/KEY/source, kept fresh by the feed
-// and, while something waits on the machine that runs the agents (a check,
-// a request), on a short beat. A change of policy is written at once; a
+// and, while a check is owed, on a short beat; its open request is followed
+// by its id (data/host-request.ts). A change of policy is written at once; a
 // change of place, a removal or a re-pin is a request that machine answers,
 // and every write names the source as the page saw it (`expect`), so one
 // changed meanwhile is refused, never overwritten.
@@ -10,50 +10,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { ApiError, api, workspacePath } from "@/data/api";
 import { liveKey, useLive } from "@/data/live";
-import { useSlug } from "@/data/selectors";
+import { useRows, useSlug } from "@/data/selectors";
 import type { HostRequest, InUse } from "@/types/host-requests";
-import type { MergePolicy, PushPolicy, SourceMode } from "@/types/sources";
+import { useHostRequest } from "@/data/host-request";
+import type { MergePolicy, PushPolicy, Source, SourceMode } from "@/types/sources";
 
-/** Where the source is, as the machine that runs the agents last checked it (2.3). */
-export type SourceState =
-  | "unchecked"
-  | "ready"
-  | "missing"
-  | "not_a_folder"
-  | "not_a_repository"
-  | "not_top"
-  | "base_missing"
-  | "unreadable"
-  | "unknown"
-  | "inside_data"
-  | "changed"
-  | "conflict";
-
-/** The source as its project's readers see it (3.9); `canonical` and `base_ref` to its admins only. */
-export interface Source {
-  id: string;
-  project_id: string;
-  path: string;
-  mode: SourceMode;
-  /** A worktree source's: the branch its tasks' worktrees are made from. */
-  base?: string | null;
-  merge?: MergePolicy | null;
-  push?: PushPolicy | null;
-  rev: number;
-  /** Read as unchecked when it was checked for an earlier machine. */
-  state: SourceState;
-  state_words?: string;
-  /** A conflict's words, made for this reader: the other project named only when they may read it. */
-  conflict_words?: string;
-  checked_at?: number | null;
-  /** A person's "check again", and the one the state answers: checking while the first is ahead. */
-  asked_seq?: number;
-  answered_seq?: number;
-  set_by?: string;
-  set_at?: number;
-  canonical?: string;
-  base_ref?: string;
-}
+export type { Source, SourceState } from "@/types/sources";
 
 /** A worktree of the source, as the page lists it: the live ones are abandoned by a change of place. */
 export interface SourceWorktree {
@@ -95,11 +57,12 @@ export interface SourceAnswer {
   request?: HostRequest;
 }
 
-/** Whether the source is being checked: never checked here, or asked again and not answered yet. */
-export const checking = (s: Source) => s.state === "unchecked" || (s.asked_seq ?? 0) > (s.answered_seq ?? 0);
+/** Whether the machine that runs the agents is checking the source now (the server says). */
+export const checking = (s: Source) => s.checking;
 
-/** How often it is read again: soon while the machine owes an answer, else now and then. */
+/** How often it is read again: soon while a check is owed; while a request is open it is followed by its id, and this is the fallback; else now and then. */
 const SOON = 2_000;
+const FALLBACK = 10_000;
 const NOW_AND_THEN = 30_000;
 
 /** The project's source; `key` null reads nothing. */
@@ -108,11 +71,14 @@ export function useSource(key: string | null) {
   const path = key === null ? null : `/projects/${encodeURIComponent(key)}/source`;
   const client = useQueryClient();
   const cached = path ? client.getQueryData<SourceRead>(liveKey(slug, path)) : undefined;
-  const waiting = !!cached && (cached.request?.state === "open" || (!!cached.source && checking(cached.source)));
+  const owed = !!cached?.source && checking(cached.source);
+  const open = cached?.request?.state === "open";
   const live = useLive<SourceRead>(path, {
     only: ["project_source", "project", "worktree", "run", "operation"],
-    everyMs: waiting ? SOON : NOW_AND_THEN,
+    everyMs: owed ? SOON : open ? FALLBACK : NOW_AND_THEN,
   });
+  // The project's request, followed by its id while it is open; the whole is read again once it is answered.
+  const request = useHostRequest(undefined, live.data?.request ?? undefined, live.refetch);
   /** Shows a write's answer at once, then reads the whole again. */
   const took = useCallback(
     (answer: SourceAnswer) => {
@@ -124,7 +90,13 @@ export function useSource(key: string | null) {
     },
     [client, slug, path],
   );
-  return { ...live, took };
+  return { ...live, request, took };
+}
+
+/** The live source of project `projectId` as the copy holds it (a synced row); undefined for none. */
+export function useProjectSource(projectId: string | undefined): Source | undefined {
+  const sources = useRows("project_sources");
+  return projectId ? sources.find((s) => s.project_id === projectId && !s.retired_at) : undefined;
 }
 
 const base = (slug: string, key: string) => workspacePath(slug, `/projects/${encodeURIComponent(key)}/source`);

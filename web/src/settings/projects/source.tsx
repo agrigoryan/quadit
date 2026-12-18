@@ -26,6 +26,7 @@ import {
 } from "@/settings/projects/source-data";
 import { SourceForm, sourceRefusal } from "@/settings/projects/source-form";
 import type { Project } from "@/types/core";
+import type { HostRequest } from "@/types/host-requests";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import { ConfirmDialog } from "@/ui/confirm-dialog";
@@ -70,8 +71,7 @@ function StateLine({ source, now }: { source: Source; now: number }) {
 }
 
 /** The project's newest source request: waiting, or refused and why. Nothing once done. */
-function RequestLine({ read }: { read: SourceRead }) {
-  const r = read.request;
+function RequestLine({ request: r }: { request: HostRequest | undefined }) {
   if (!r || r.state === "done" || !r.kind.startsWith("source_")) return null;
   const kind = r.kind as "source_set" | "source_clear" | "source_repin";
   if (r.state === "open")
@@ -94,6 +94,7 @@ function SourceCard({
   read,
   source,
   admin,
+  pending,
   took,
   readAgain,
   onChange,
@@ -102,6 +103,8 @@ function SourceCard({
   read: SourceRead;
   source: Source;
   admin: boolean;
+  /** A request about the source waits for its answer. */
+  pending: boolean;
   took: ReturnType<typeof useSource>["took"];
   readAgain: () => void;
   onChange: () => void;
@@ -113,7 +116,6 @@ function SourceCard({
   const [busy, setBusy] = useState(false);
   const expect = { id: source.id, rev: source.rev };
   const abandon = read.worktrees.filter((w) => w.end_state === "").map((w) => w.id);
-  const pending = read.request?.state === "open";
 
   async function check() {
     setError("");
@@ -221,12 +223,12 @@ export function ProjectSource({ project }: { project: Project }) {
   const read = live.data;
   if (!read) return live.error ? <LoadFailed error={live.error} onRetry={live.refetch} /> : <Loading />;
   const source = read.source;
-  const pending = read.request?.state === "open";
+  const pending = live.request?.state === "open";
   const busy = inUseWords(read.in_use);
   return (
     <div className="flex flex-col gap-6">
       <p className="max-w-prose text-sm text-ink-2">{t("source.lead")}</p>
-      <RequestLine read={read} />
+      <RequestLine request={live.request} />
       {!source && admin && !pending && <p className="text-sm">{t("source.noneAdmin")}</p>}
       {editing || (!source && admin && !pending) ? (
         <SourceForm
@@ -242,6 +244,7 @@ export function ProjectSource({ project }: { project: Project }) {
           read={read}
           source={source}
           admin={admin}
+          pending={pending}
           took={live.took}
           readAgain={live.refetch}
           onChange={() => setEditing(true)}
