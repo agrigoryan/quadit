@@ -760,6 +760,10 @@ export interface Changes {
     for?: string | null;
     active?: boolean | null;
   };
+  "workspace.agents.set": {
+    enabled?: boolean | null;
+    parallel?: number | null;
+  };
   "workspace.delete": {
     confirm: string;
   };

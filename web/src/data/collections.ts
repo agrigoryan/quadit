@@ -120,7 +120,6 @@ export const COLLECTION_OF: Record<string, CollectionName> = {
   worktree: "worktrees",
   operation: "operations",
   project_source: "project_sources",
-  // REPLACE at the join if the server names the kind otherwise (design: row kind workspace_agents).
   workspace_agents: "workspace_agents",
   resource: "resources",
   claim: "claims",

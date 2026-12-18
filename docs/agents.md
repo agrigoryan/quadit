@@ -26,13 +26,13 @@ Merges, removals and clean-ups are held back too: while the agents are off or pa
 
 ### Several workspaces on one install
 
-The install's agents serve every workspace on it, each within what the install admin grants it. In the admin area, under Agents, Workspaces (`GET /api/v1/admin/agents/workspaces`, `PATCH /api/v1/admin/agents/workspaces/ID`) <!-- check against the server -->, an install admin sets for each workspace:
+The install's agents serve every workspace on it, each within what the install admin grants it. In the admin area, under Agents, Workspaces (`GET /api/v1/admin/agents/workspaces`, `PATCH /api/v1/admin/agents/workspaces/ID`), an install admin sets for each workspace:
 
 - **Allowed**: whether it may run agents on this install at all. A new workspace is allowed when "New workspaces may run agents" is on (`new_workspaces_allowed` in `PATCH /api/v1/admin/agents`), as it is by default: one company with several workspaces is the usual install.
 - **The most runs at once** it may have, from 1 up; none set, the install's own Runs at once.
 - **Its folders**: the folders its admins may point projects into. An install admin may point a project anywhere; the workspace's admins only inside these, and a folder whose links lead out of them is refused ([A project's source](#a-projects-source)). None given, only an install admin can set a project's folder there. Each is a full path, neither the data folder, inside it nor holding it; it need not exist yet, the source's check says when a folder is not there.
 
-Within that, the workspace's own admins set in Settings → Agents (`workspace.agents.set {enabled, parallel}`) <!-- check against the server -->:
+Within that, the workspace's own admins set in Settings → Agents (`workspace.agents.set {enabled, parallel}`):
 
 - **Run agents in this workspace**: their own switch, on by default.
 - **Runs at once**: at most the most the install admin gave it; none set, that most.
@@ -67,7 +67,7 @@ None of them gets `QUADIT_*` of the server's own environment or another Claude C
 
 A project's agents start once its **source** is set and ready: where its code is on the agents' machine, and how they work in it. A workspace admin who may write in the project sets it, in Settings → Projects → the project → Source (`PUT /api/v1/w/-/projects/KEY/source`); anyone who reads the project sees it.
 
-**Who may set its folder.** Setting the folder, changing it, taking it as it is now or removing the source is for that workspace admin when they are also an install admin, any folder, or when the folder lies inside one of the folders the install admin gave the workspace ([Several workspaces on one install](#several-workspaces-on-one-install)); with none given, only an install admin can. A folder outside them is refused (`outside_roots`) <!-- check against the server -->, saying which folders may be used; so is one whose links lead out of them, found when the agents' machine checks the folder with its links resolved, and that source does not become ready. Changing only the merging or the pushing needs no such check. When the install admin later takes a folder away from the workspace, the sources in it stay as they are, and install admins see them marked as outside the workspace's folders.
+**Who may set its folder.** Setting the folder, changing it, taking it as it is now or removing the source is for that workspace admin when they are also an install admin, any folder, or when the folder lies inside one of the folders the install admin gave the workspace ([Several workspaces on one install](#several-workspaces-on-one-install)); with none given, only an install admin can. A folder outside them is refused (`outside_roots`), saying which folders may be used; so is one whose links lead out of them, found when the agents' machine checks the folder with its links resolved, and that source does not become ready. Changing only the merging or the pushing needs no such check. When the install admin later takes a folder away from the workspace, the sources in it stay as they are, and install admins see them marked as outside the workspace's folders.
 
 | Field | What |
 | --- | --- |
@@ -181,7 +181,7 @@ The Agents page in the admin area says whether the agents run, where, the progra
 - they just moved or the install was restored: nothing starts for 30 seconds (`quiet`);
 - the agent's program is not installed (`not_installed`) or not signed in (`not_signed_in`) on the agents' machine;
 - the agents are paused (`paused`);
-- the install admin has not allowed agents in the workspace (`workspace_not_allowed`), or its admins turned them off there (`workspace_off`) <!-- check against the server -->;
+- the install admin has not allowed agents in the workspace (`workspace_not_allowed`), or its admins turned them off there (`workspace_off`);
 - the program's account is held after a usage limit, until a given time (`account_held`);
 - as many runs as the workspace takes at once are running (`workspace_busy`), or as many as the install takes (`busy`);
 - another run works in the folder (`source_busy`) or the task's worktree (`tree_busy`), or something held keeps them;

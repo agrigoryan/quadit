@@ -106,15 +106,7 @@ export interface RunFile {
 export const isOpenRun = (run: Run) => run.state === "requested" || run.state === "claimed" || run.state === "running";
 
 /** Why a requested run waits (core.Waits*, 3.4), or "" when it starts next. */
-export type WaitsReason = "" | (typeof waitsReasons)[number] | WorkspaceWaits;
-
-/**
- * The workspace's own reasons (workspace agents design, "Admission"): its
- * install admin has not allowed it, its admins turned it off, its own runs
- * at once are all taken. HAND-WRITTEN until the join: delete once
- * runs.gen.ts lists them in waitsReasons.
- */
-type WorkspaceWaits = "workspace_not_allowed" | "workspace_off" | "workspace_busy";
+export type WaitsReason = "" | (typeof waitsReasons)[number];
 
 /**
  * Why a task that blocks a run's task keeps it waiting (core.BlockedCauses):

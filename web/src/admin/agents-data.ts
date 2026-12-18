@@ -76,7 +76,7 @@ export interface AgentsAdmin {
   quarantine: Quarantine[];
   /** Recent requests to the host, newest first, open ones and answered ones. */
   requests: HostRequest[];
-  /** Whether a workspace made from now on may run agents (its grant's `allowed`); a server before the workspace agents says none. HAND-WRITTEN until the join. */
+  /** Whether a workspace made from now on may run agents (its grant's `allowed`). */
   new_workspaces_allowed?: boolean;
   /** The names (NAME* for those starting so) of the variables of the server's own environment its agents' programs are given (--agents-pass-env). */
   pass_env?: string[] | null;

@@ -53,6 +53,7 @@ export interface AgentSettings {
   enabled: boolean;
   parallel: number;
   paused: boolean;
+  new_workspaces_allowed: boolean;
   updated_at: number;
   updated_by?: string;
 }
@@ -701,6 +702,7 @@ export interface ProjectSource {
   rev: number;
   state: string;
   state_words?: string;
+  merge_identity?: string;
   conflict_with?: string;
   checked_at?: number;
   set_by: string;
@@ -1154,6 +1156,15 @@ export interface Workspace {
   seq: number;
   settings?: unknown;
   created_at: number;
+}
+
+export interface WorkspaceAgents {
+  allowed: boolean;
+  ceiling?: number | null;
+  roots: string[] | null;
+  enabled: boolean;
+  parallel?: number | null;
+  updated_seq: number;
 }
 
 export interface Worktree {

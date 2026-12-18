@@ -1,15 +1,13 @@
-// The shapes of agents bound to their workspace (workspace agents design,
-// 2026-12-18, "API"), written by hand until the server's branch is joined.
-// HAND-WRITTEN STAND-INS: each is replaced by the generated one at the join
-// (make generate), and the change below goes with changes.gen.ts.
-
-import "@/types/changes.gen";
+// The views of agents bound to their workspace (internal/engine/agents_workspaces.go):
+// WorkspaceAgentsView (row kind workspace_agents), WorkspaceGrant (GET/PATCH
+// /api/v1/admin/agents/workspaces), and its patch shape. The change
+// workspace.agents.set is generated in changes.gen.ts.
 
 /**
  * A workspace's use of the install's agents, as every member reads it (row
- * kind workspace_agents): its own switch and runs at once, the install
- * admin's grant, and the limit in force. `roots` to its admins who are
- * persons alone. REPLACE with the generated row at the join.
+ * kind workspace_agents, engine.WorkspaceAgentsView): its own switch and runs
+ * at once, the install admin's grant, and the limit in force. `roots` to its
+ * admins who are persons alone.
  */
 export type WorkspaceAgents = {
   workspace_id: string;
@@ -28,7 +26,7 @@ export type WorkspaceAgents = {
   updated_seq?: number;
 };
 
-/** A workspace as the install admin's Agents page lists it (GET /api/v1/admin/agents/workspaces). REPLACE at the join. */
+/** A workspace as the install admin's Agents page lists it (GET /api/v1/admin/agents/workspaces). */
 export interface WorkspaceGrant {
   workspace: { id: string; slug: string; name: string };
   allowed: boolean;
@@ -44,13 +42,3 @@ export interface WorkspaceGrant {
 
 /** What the install admin changes of a workspace's grant (PATCH /api/v1/admin/agents/workspaces/{id}). */
 export type WorkspaceGrantChange = Partial<Pick<WorkspaceGrant, "allowed" | "ceiling" | "roots">>;
-
-declare module "@/types/changes.gen" {
-  interface Changes {
-    /** A workspace admin who is a person turns the workspace's agents on or off, and sets its runs at once. REPLACE at the join. */
-    "workspace.agents.set": {
-      enabled?: boolean;
-      parallel?: number | null;
-    };
-  }
-}
