@@ -325,7 +325,7 @@ CREATE TABLE host_requests (
     binding      {{BIGINT}} NOT NULL CHECK (binding >= 1),   -- the binding it was asked under; another binding's is dead
     state        TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'done', 'refused')),
     reason       TEXT NOT NULL DEFAULT '' CHECK (reason IN ('', 'interrupted', 'in_use', 'source_changed', 'not_found',
-                     'still_held', 'not_allowed')),
+                     'still_held', 'not_allowed', 'busy', 'bad_args', 'unreadable', 'path_taken')),
     taken_fence  {{BIGINT}} NOT NULL DEFAULT 0 CHECK (taken_fence >= 0),
     answer       {{JSON}},
     asked_at     {{TS}} NOT NULL,
