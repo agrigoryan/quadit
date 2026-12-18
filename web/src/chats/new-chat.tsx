@@ -1,4 +1,6 @@
-// A new chat, at /:ws/chats/new: the empty chat itself, no form. A question
+// A new chat, at /:ws/chats/new, and a project's chats page while it has
+// none (chats/chats-page.tsx), with the project named and fixed: the empty
+// chat itself, no form. A question
 // in the middle of the page, "What should we work on in [project]?", with
 // the project picked inside it (the one asked for in the address, else the
 // last chat's, else the first the reader may write), and the message box
@@ -116,20 +118,35 @@ function firstProject(projects: Project[], asked: string | null): string {
   return projects.some((p) => p.id === last) ? (last ?? "") : (projects[0]?.id ?? "");
 }
 
+/** The page at /:ws/chats/new: a project asked for (?project=KEY), and an agent (?agent=handle). */
 export function NewChatPage() {
   usePageTitle(t("chats.newTitle"));
+  const [params] = useSearchParams();
+  return <NewChat askedProject={params.get("project")} askedAgent={params.get("agent")} />;
+}
+
+interface NewChatProps {
+  /** The project's key to start in; else the last chat's, else the first. */
+  askedProject?: string | null;
+  /** An agent's handle to start with ("New chat with @ada"), if it can run in that project. */
+  askedAgent?: string | null;
+  /** The project is the page's (a project's own chats): named, not picked. */
+  fixed?: boolean;
+}
+
+/** The empty chat: the question, the box, the agent, and where it would run. */
+export function NewChat({ askedProject = null, askedAgent: askedHandle = null, fixed = false }: NewChatProps) {
   const slug = useSlug();
   const navigate = useNavigate();
-  const [params] = useSearchParams();
   const can = useCan();
   const me = useMe();
   const projects = useProjects().filter((p) => can.edit(p.id));
-  const [projectId, setProjectId] = useState(() => firstProject(projects, params.get("project")));
+  const [projectId, setProjectId] = useState(() => firstProject(projects, askedProject));
   const project = projects.find((p) => p.id === projectId);
   const agents = useAgentsFor(project?.id);
   const [draft, setDraft] = useState(() => readNewDraft(projectId));
   // An agent asked for in the address ("New chat with @ada"), for the project it opened on.
-  const [asked] = useState(() => params.get("agent")?.replace(/^@/, ""));
+  const [asked] = useState(() => askedHandle?.replace(/^@/, ""));
   const askedAgent = agents.find((a) => a.handle === asked);
   const last = readLastChat().agents?.[projectId];
   const agent =
@@ -197,11 +214,19 @@ export function NewChatPage() {
           <span>{t("chats.hero.question")}</span>{" "}
           {project && (
             <span className="inline-flex min-w-0 items-center gap-1">
-              {t("chats.hero.in")} <ProjectInSentence projects={projects} project={project} onPick={pickProject} />
+              {t("chats.hero.in")}{" "}
+              {fixed ? (
+                <span className="inline-flex min-w-0 items-center gap-1.5 px-1.5 text-accent-text">
+                  <ProjectGlyph project={project} />
+                  <span className="truncate">{project.name}</span>
+                </span>
+              ) : (
+                <ProjectInSentence projects={projects} project={project} onPick={pickProject} />
+              )}
             </span>
           )}
-          {/* Against the picker's chevron: back over the heading's gap and the picker's padding. */}
-          <span className="-ml-2.5">?</span>
+          {/* Against the project: back over the heading's gap and the project's padding (and a picker's chevron). */}
+          <span className={fixed ? "-ml-3" : "-ml-2.5"}>?</span>
         </h2>
         {unusable ? (
           <p className="text-center text-sm text-ink-2">{unusable}</p>

@@ -1,4 +1,6 @@
-// All chats, at /:ws/chats: every chat the reader may read (GET /chats),
+// All chats, at /:ws/chats, and a project's chats, at /:ws/p/KEY/chats (the
+// same list with the project fixed; while it has no chat, the new chat's
+// box for it in its place): every chat the reader may read (GET /chats),
 // newest activity first. A row: its agent's avatar, its title, and under it
 // the last message's first words, its project and agent; at its right one
 // mark (needs you, working, failed, as the sidebar says it). Filtered by
@@ -10,14 +12,25 @@
 
 import { useMemo, useState } from "react";
 import { Archive, Ellipsis, MessagesSquare, Pencil, RotateCcw, Search, Trash2 } from "lucide-react";
-import { Link } from "react-router";
+import { Link, useParams } from "react-router";
 import { archiveChat, renameChat, trashChat } from "@/chats/actions";
 import { useMayStartChat } from "@/chats/data";
 import { type ChatMark, useChatMarks } from "@/chats/list-state";
 import { MarkWord } from "@/chats/sidebar-chats";
 import { useCan } from "@/data/access";
 import { useLive } from "@/data/live";
-import { useLookupEvenIfGone, useMe, useMembers, useProjects, useRows, useSlug } from "@/data/selectors";
+import {
+  useLookupEvenIfGone,
+  useMe,
+  useMembers,
+  useProjectByKey,
+  useProjects,
+  useRows,
+  useSlug,
+} from "@/data/selectors";
+import { NewChat } from "@/chats/new-chat";
+import type { Project } from "@/types/core";
+import { NotFoundPage } from "@/ui/not-found";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
 import { usePageTitle } from "@/lib/ui-state";
@@ -151,15 +164,35 @@ function ChatRow({ view, chat, held, slug, asksMe }: RowProps) {
 
 export function ChatsPage() {
   usePageTitle(t("chats.list.title"));
+  return <ChatList />;
+}
+
+/** A project's chats, at /:ws/p/KEY/chats. */
+export function ProjectChatsPage() {
+  const project = useProjectByKey(useParams().key);
+  return project ? <ProjectChats project={project} /> : <NotFoundPage />;
+}
+
+function ProjectChats({ project }: { project: Project }) {
+  usePageTitle(t("palette.projectChats", { project: project.name }));
+  return <ChatList fixed={project} />;
+}
+
+/** The list of chats: every project's, or one project's (`fixed`), which then has no project filter. */
+function ChatList({ fixed }: { fixed?: Project }) {
   const slug = useSlug();
-  const mayStart = useMayStartChat();
+  const can = useCan();
+  const mayStart = useMayStartChat() && (!fixed || can.edit(fixed.id));
   const projects = useProjects();
   const agents = useMembers().filter((m) => m.kind === "agent");
   const [archived, setArchived] = useState(false);
-  const [project, setProject] = useState(ANY);
+  const [picked, setProject] = useState(ANY);
+  const project = fixed?.key ?? picked;
   const [agent, setAgent] = useState(ANY);
   const [query, setQuery] = useState("");
-  const filtered = project !== ANY || agent !== ANY || query.trim() !== "";
+  // Narrowed by what the reader chose; a project's own list is narrowed by its project from the start.
+  const narrowed = agent !== ANY || query.trim() !== "";
+  const filtered = project !== ANY || narrowed;
   // Pages loaded: read as one list (limit), so that every loaded row is read again together as the feed moves.
   const [pages, setPages] = useState(1);
   const limit = filtered ? MOST : Math.min(pages * CHAT_PAGE, MOST);
@@ -198,9 +231,11 @@ export function ChatsPage() {
   };
 
   return (
-    <div className="h-full overflow-y-auto pb-10">
+    <div className="flex h-full flex-col overflow-y-auto">
       <header className="sticky top-0 z-[2] flex min-h-12 flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-2">
-        <h1 className="mr-2 text-base font-semibold">{t("chats.list.title")}</h1>
+        <h1 className="mr-2 text-base font-semibold">
+          {fixed ? t("palette.projectChats", { project: fixed.name }) : t("chats.list.title")}
+        </h1>
         <label className="flex h-7 min-w-40 flex-1 items-center gap-1.5 rounded-md border border-line-strong px-2 focus-within:border-accent sm:max-w-64">
           <Search className="size-3.5 shrink-0 text-ink-3" aria-hidden />
           <input
@@ -212,16 +247,18 @@ export function ChatsPage() {
             className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-ink-3"
           />
         </label>
-        <Select
-          label={t("chats.project")}
-          value={project}
-          items={[
-            { id: ANY, label: t("chats.list.anyProject") },
-            ...projects.map((p) => ({ id: p.key, label: p.name, icon: <ProjectGlyph project={p} />, hint: p.key })),
-          ]}
-          onPick={setProject}
-          buttonProps={{ size: "sm", "aria-label": t("chats.list.byProject") }}
-        />
+        {!fixed && (
+          <Select
+            label={t("chats.project")}
+            value={project}
+            items={[
+              { id: ANY, label: t("chats.list.anyProject") },
+              ...projects.map((p) => ({ id: p.key, label: p.name, icon: <ProjectGlyph project={p} />, hint: p.key })),
+            ]}
+            onPick={setProject}
+            buttonProps={{ size: "sm", "aria-label": t("chats.list.byProject") }}
+          />
+        )}
         <Select
           label={t("chats.agent")}
           value={agent}
@@ -242,7 +279,10 @@ export function ChatsPage() {
           <Switch checked={archived} onChange={flip} />
         </label>
         {mayStart && (
-          <Link to={`/${slug}/chats/new`} className={buttonLook("primary", "sm")}>
+          <Link
+            to={`/${slug}/chats/new${fixed ? `?project=${fixed.key}` : ""}`}
+            className={buttonLook("primary", "sm")}
+          >
             {t("chats.new")}
           </Link>
         )}
@@ -256,15 +296,26 @@ export function ChatsPage() {
         <Loading />
       ) : list.error && !list.data && chats.length === 0 ? (
         <LoadFailed error={list.error} onRetry={list.refetch} />
+      ) : chats.length === 0 && fixed && mayStart && !narrowed && !archived ? (
+        // A project with no chat yet: the new chat for it, here.
+        <div className="min-h-0 flex-1">
+          <NewChat askedProject={fixed.key} fixed />
+        </div>
       ) : chats.length === 0 ? (
         <EmptyState
           icon={<MessagesSquare />}
-          title={filtered ? t("chats.list.noneFound") : archived ? t("chats.noneArchived") : t("chats.noneYet")}
-          hint={filtered ? undefined : t("chats.what")}
+          title={
+            narrowed || (filtered && !fixed)
+              ? t("chats.list.noneFound")
+              : archived
+                ? t("chats.noneArchived")
+                : t("chats.noneYet")
+          }
+          hint={narrowed || (filtered && !fixed) ? undefined : t("chats.what")}
         />
       ) : (
         <>
-          <ul>
+          <ul className="pb-10">
             {chats.map((view) => (
               <ChatRow
                 key={view.id}

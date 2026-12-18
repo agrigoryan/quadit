@@ -44,6 +44,7 @@ const InsightRoutes = lazy(() => import("@/insights/routes"));
 const EpicsPage = lazy(() => import("@/insights/plan/epics-page").then((m) => ({ default: m.EpicsPage })));
 const CyclesPage = lazy(() => import("@/insights/plan/cycles-page").then((m) => ({ default: m.CyclesPage })));
 const ChatsPage = lazy(() => import("@/chats/chats-page").then((m) => ({ default: m.ChatsPage })));
+const ProjectChatsPage = lazy(() => import("@/chats/chats-page").then((m) => ({ default: m.ProjectChatsPage })));
 const NewChatPage = lazy(() => import("@/chats/new-chat").then((m) => ({ default: m.NewChatPage })));
 const ChatPage = lazy(() => import("@/chats/chat-page").then((m) => ({ default: m.ChatPage })));
 const ProjectSettingsPage = lazy(() =>
@@ -220,6 +221,14 @@ export function Shell() {
                   <Route index element={<Navigate to="my-work" replace />} />
                   <Route path="my-work" element={<MyWorkPage />} />
                   <Route path="inbox" element={<InboxPage />} />
+                  <Route
+                    path="p/:key/chats"
+                    element={
+                      <Later>
+                        <ProjectChatsPage />
+                      </Later>
+                    }
+                  />
                   <Route path="p/:key/tasks" element={<ProjectTasksPage layout="list" />} />
                   <Route path="p/:key/board" element={<ProjectTasksPage layout="board" />} />
                   <Route

@@ -108,6 +108,7 @@ export const pages = {
   "palette.newStatus": "New status in {project}…",
   "palette.projectHome": "{project} overview",
   "palette.projectTasks": "{project} tasks",
+  "palette.projectChats": "{project} chats",
   "palette.projectBoard": "{project} board",
   "palette.projectTimeline": "{project} timeline",
   "palette.projectEpics": "{project} epics",

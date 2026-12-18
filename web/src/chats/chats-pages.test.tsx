@@ -13,7 +13,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { api, ApiError } from "@/data/api";
 import { applyEvents, clearStore, loadBootstrap } from "@/data/store";
 import { ChatPage } from "@/chats/chat-page";
-import { ChatsPage } from "@/chats/chats-page";
+import { ChatsPage, ProjectChatsPage } from "@/chats/chats-page";
 import { NewChatPage } from "@/chats/new-chat";
 import { clearOutbox } from "@/data/mutate";
 import userEvent from "@testing-library/user-event";
@@ -833,6 +833,47 @@ describe("all chats", () => {
     await waitFor(() => expect(sent.map((c) => c.type)).toEqual(["chat.update", "chat.update", "chat.delete"]));
     expect(sent[0]?.args).toEqual({ id: "c1", title: "Arena" });
     expect(sent[1]?.args).toEqual({ id: "c1", archived: true });
+  });
+
+  it("lists one project's chats with the project fixed, and its New chat picks the project", async () => {
+    load();
+    const view = (n: number, over: object = {}) => ({
+      id: `c${n}`,
+      thread_id: `th-c${n}`,
+      number: n,
+      key: `C-${n}`,
+      title: `Chat ${n}`,
+      project: "SVA",
+      agent: "@ada",
+      ...over,
+    });
+    const get = vi.spyOn(api, "get").mockResolvedValue({ chats: [view(1), view(2, { project: "OPS" })] });
+    at("/acme/p/SVA/chats", <ProjectChatsPage />, "/acme/p/:key/chats");
+    expect(await screen.findByRole("link", { name: "Chat 1" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Chat 2" })).toBeNull();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Samurai vs Aliens chats");
+    // The project is the page's: no project filter; the agent filter, the search and the archive stay.
+    expect(screen.queryByRole("button", { name: "Show the chats of a project" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Show the chats with an agent" })).toBeTruthy();
+    expect(screen.getByRole("searchbox", { name: "Search by title" })).toBeTruthy();
+    expect(screen.getByRole("switch", { name: "Show archived" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "New chat" }).getAttribute("href")).toBe("/acme/chats/new?project=SVA");
+    // Read as All chats reads, the newest 500, narrowed here.
+    expect(get).toHaveBeenCalledWith(expect.stringMatching(/\/chats\?limit=500$/), expect.anything());
+  });
+
+  it("is the new chat's box for the project while it has no chat", async () => {
+    load();
+    vi.spyOn(api, "get").mockImplementation(async (path: string) =>
+      path.includes("/run-outlook") ? { outlook: "starts", computer: "Laptop" } : { chats: [] },
+    );
+    at("/acme/p/SVA/chats", <ProjectChatsPage />, "/acme/p/:key/chats");
+    const question = await screen.findByRole("heading", { level: 2 });
+    expect(question).toHaveAccessibleName("What should we work on in Samurai vs Aliens?");
+    // Named, not picked: this page is the project's.
+    expect(within(question).queryByRole("button")).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Message to @ada" })).toBeTruthy();
+    expect(screen.queryByText("No chats yet")).toBeNull();
   });
 
   it("says what a chat is for when there is none", async () => {
