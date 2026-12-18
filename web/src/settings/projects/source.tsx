@@ -25,6 +25,7 @@ import {
   useSource,
 } from "@/settings/projects/source-data";
 import { SourceForm, sourceRefusal } from "@/settings/projects/source-form";
+import { useFolderRoots } from "@/settings/projects/source-roots";
 import type { Project } from "@/types/core";
 import type { HostRequest } from "@/types/host-requests";
 import { Badge } from "@/ui/badge";
@@ -111,6 +112,7 @@ function SourceCard({
 }) {
   const slug = useSlug();
   const now = useNow();
+  const roots = useFolderRoots();
   const [asking, setAsking] = useState<Asking>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -123,7 +125,7 @@ function SourceCard({
     try {
       took(await checkSource(slug, project.key, expect));
     } catch (err) {
-      setError(sourceRefusal(err, readAgain));
+      setError(sourceRefusal(err, readAgain, roots));
     } finally {
       setBusy(false);
     }
@@ -134,7 +136,7 @@ function SourceCard({
       const write = what === "remove" ? clearSource : repinSource;
       took(await write(slug, project.key, { expect, abandon }));
     } catch (err) {
-      throw new Error(sourceRefusal(err, readAgain));
+      throw new Error(sourceRefusal(err, readAgain, roots));
     }
   };
 
@@ -147,6 +149,14 @@ function SourceCard({
           <code className="font-mono text-xs break-all text-ink-3">{source.canonical}</code>
         )}
       </div>
+      {source.outside_roots && (
+        <div className="flex flex-col gap-1">
+          <span>
+            <Badge tone="wait">{t("source.outsideRoots")}</Badge>
+          </span>
+          <p className="text-xs text-ink-3">{t("source.outsideRootsHint")}</p>
+        </div>
+      )}
       <p className="text-sm">
         <span className="font-medium">{t(`source.mode.${source.mode}`)}.</span> {isolationWords(source)}
       </p>
@@ -221,6 +231,9 @@ export function ProjectSource({ project }: { project: Project }) {
   // A project admin, as a person: an agent never changes where code is.
   const admin = can.administer && can.edit(project.id) && me.kind !== "agent";
   const live = useSource(project.key);
+  const roots = useFolderRoots();
+  // No folders given to the workspace: only an install admin sets one, so the form for a first folder is not offered.
+  const maySet = admin && !(roots !== null && roots.length === 0);
   const [editing, setEditing] = useState(false);
   const read = live.data;
   if (!read) return live.error ? <LoadFailed error={live.error} onRetry={live.refetch} /> : <Loading />;
@@ -231,8 +244,9 @@ export function ProjectSource({ project }: { project: Project }) {
     <div className="flex flex-col gap-6">
       <p className="max-w-prose text-sm text-ink-2">{t("source.lead")}</p>
       <RequestLine request={live.request} />
-      {!source && admin && !pending && <p className="text-sm">{t("source.noneAdmin")}</p>}
-      {editing || (!source && admin && !pending) ? (
+      {!source && maySet && !pending && <p className="text-sm">{t("source.noneAdmin")}</p>}
+      {!source && admin && !maySet && <Note>{t("source.rootsNone")}</Note>}
+      {editing || (!source && maySet && !pending) ? (
         <SourceForm
           project={project}
           read={read}

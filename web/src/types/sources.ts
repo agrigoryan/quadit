@@ -53,5 +53,7 @@ export type Source = {
   retired_why?: "moved" | "cleared" | "repinned" | null;
   canonical?: string;
   base_ref?: string;
+  /** To install admins: the folder lies outside the folders its workspace was given (one taken away since). HAND-WRITTEN until the join (workspace agents design). */
+  outside_roots?: boolean;
   updated_seq?: number;
 };

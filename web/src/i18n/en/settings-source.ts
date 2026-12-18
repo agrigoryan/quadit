@@ -20,6 +20,12 @@ export const sourceStrings = {
   "source.path": "Folder",
   "source.pathHint":
     "Its full path on the machine that runs the agents, which may not be this one. For a git repository, its top folder.",
+  "source.rootsHint": "Inside one of the folders this workspace may use: {roots}.",
+  "source.rootsNone": "Only an install admin can set this project's folder.",
+  "source.outside_roots": "That folder is not inside the folders this workspace may use: {roots}.",
+  "source.outsideRoots": "Outside the folders this workspace was given",
+  "source.outsideRootsHint":
+    "The install's admin took that folder away from this workspace since. The project goes on using it; its admins can no longer set it again.",
   "source.choose": "Choose…",
   "source.chooseLabel": "Choose the folder on this computer",
   "source.pathBad": "A full path: /home/you/code/game, or C:\\code\\game on Windows",

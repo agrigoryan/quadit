@@ -18,6 +18,7 @@ import {
   type SourceWrite,
   writeSource,
 } from "@/settings/projects/source-data";
+import { outsideRootsWords, rootsHint, useFolderRoots } from "@/settings/projects/source-roots";
 import type { Project } from "@/types/core";
 import type { MergePolicy, PushPolicy, SourceMode } from "@/types/sources";
 import { Button } from "@/ui/button";
@@ -26,12 +27,18 @@ import { FormAlert, FormField, FormFoot, NativeSelect, useFieldErrors } from "@/
 import { Input } from "@/ui/input";
 import { Card } from "@/ui/page-layout";
 
-/** Why a write to the source was refused, in words; a refusal that changed what the page shows reads it again. */
-export function sourceRefusal(err: unknown, readAgain: () => void): string {
+/**
+ * Why a write to the source was refused, in words; a refusal that changed
+ * what the page shows reads it again. `roots`: the folders the person may
+ * use (source-roots.ts), for an `outside_roots` refusal.
+ */
+export function sourceRefusal(err: unknown, readAgain: () => void, roots: string[] | null = null): string {
   if (err instanceof ApiError && (err.code === "source_changed" || err.code === "worktrees_live")) {
     readAgain();
     return t(`source.${err.code}`);
   }
+  const outside = outsideRootsWords(err, roots);
+  if (outside) return outside;
   const busy = inUseOf(err);
   if (busy) return t("request.reason.in_use", { what: inUseWords(busy) || "?" });
   return askRefusalWords(err) ?? errorMessage(err);
@@ -63,6 +70,9 @@ export function SourceForm({
   onDone: () => void;
 }) {
   const slug = useSlug();
+  const roots = useFolderRoots();
+  // With no folders given, the person keeps the folder and the mode, and changes only the policy.
+  const placeFixed = roots !== null && roots.length === 0;
   const source = read.source;
   const ids = { path: useId(), mode: useId(), base: useId(), merge: useId(), push: useId() };
   const [draft, setDraft] = useState<Draft>({
@@ -123,7 +133,7 @@ export function SourceForm({
       setAsking({ ...write, abandon: live.map((w) => w.id) });
       return;
     }
-    send(write).catch((err: unknown) => errors.fail(new Error(sourceRefusal(err, readAgain))));
+    send(write).catch((err: unknown) => errors.fail(new Error(sourceRefusal(err, readAgain, roots))));
   }
 
   return (
@@ -134,18 +144,24 @@ export function SourceForm({
         noValidate
         aria-label={t("source.formTitle", { project: project.name })}
       >
-        <FormField label={t("source.path")} htmlFor={ids.path} hint={t("source.pathHint")} error={errors.fields.path}>
+        <FormField
+          label={t("source.path")}
+          htmlFor={ids.path}
+          hint={rootsHint(roots) ?? t("source.pathHint")}
+          error={errors.fields.path}
+        >
           <div className="flex gap-2">
             <Input
               id={ids.path}
               value={draft.path}
               onChange={(e) => set({ path: e.target.value })}
+              readOnly={placeFixed}
               placeholder="/home/you/code/game"
               spellCheck={false}
               autoComplete="off"
               className="font-mono"
             />
-            {chooser && (
+            {chooser && !placeFixed && (
               <Button type="button" aria-label={t("source.chooseLabel")} onClick={() => void choose()}>
                 {t("source.choose")}
               </Button>
@@ -157,6 +173,7 @@ export function SourceForm({
             id={ids.mode}
             value={draft.mode}
             onChange={(mode) => set({ mode: mode as SourceMode })}
+            disabled={placeFixed}
             options={MODES.map((m) => ({ value: m, label: t(`source.mode.${m}`) }))}
             className="max-w-xs"
           />
@@ -222,7 +239,7 @@ export function SourceForm({
           try {
             await send(asking);
           } catch (err) {
-            throw new Error(sourceRefusal(err, readAgain));
+            throw new Error(sourceRefusal(err, readAgain, roots));
           }
         }}
       >

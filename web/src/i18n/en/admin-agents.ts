@@ -156,6 +156,8 @@ export const adminAgentsStrings = {
   "request.reason.bad_args": "Quadit could not read what was asked. Ask again.",
   "request.reason.unreadable":
     "What was to be read there could not be read. Look at it on that machine, then ask again.",
+  "request.reason.outside_roots":
+    "The folder, as the machine found it, leads outside the folders this workspace may use. Choose one inside them.",
   "request.reason.unknown": "Refused.",
   "request.inUse.runs": "{n} run | {n} runs",
   "request.inUse.operations": "{n} merge or removal | {n} merges or removals",

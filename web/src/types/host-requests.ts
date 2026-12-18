@@ -36,7 +36,9 @@ export type HostRequestReason =
   | "bad_args"
   | "unreadable"
   // A request an earlier machine that ran the agents left open: the agents moved before it was answered.
-  | "agents_moved";
+  | "agents_moved"
+  // A source set whose canonical folder, as the holder found it, leaves the workspace's folders (workspace agents design). HAND-WRITTEN until the join.
+  | "outside_roots";
 
 /** What is in use where a change of place was refused (4: never ids). */
 export interface InUse {
