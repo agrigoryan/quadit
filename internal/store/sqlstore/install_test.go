@@ -50,7 +50,7 @@ UPDATE project_sources SET state = 'ready', canonical = '/Users/x/devel/game', c
 UPDATE project_sources SET state = 'ready', canonical = '/Users/x/notes', identity = 'dev:1:ino:4', checked_binding = 1, seen_seq = 1, obs_seq = 1, checked_at = 2 WHERE id = $302;
 UPDATE project_sources SET state = 'ready', canonical = '/Users/x/devel/game-two', identity = 'dev:1:ino:5', checked_binding = 1, seen_seq = 1, obs_seq = 1, checked_at = 2 WHERE id = $309;
 INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, created_at, updated_seq) VALUES ($701, $a1, $c1, $301, 1, 1, $e1, 1, $b2, 'quadit/G-1-3f2a9c1b7e04', 'main', 100, 1);
-INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, created_at, updated_seq) VALUES ($702, $a1, $c1, $301, 1, 1, $e2, 1, $b2, 'quadit/G-2-0c4d1e2f3a5b', 'main', 105, 1);
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, created_at, updated_seq, slot) VALUES ($702, $a1, $c1, $301, 1, 1, $e2, 1, $b2, 'quadit/G-2-0c4d1e2f3a5b', 'main', 105, 1, 2);
 INSERT INTO agent_sessions (id, workspace_id, thread_id, agent_id, created_at, updated_seq) VALUES ($501, $a1, $d1, $b2, 1, 1);
 INSERT INTO agent_sessions (id, workspace_id, thread_id, agent_id, created_at, updated_seq) VALUES ($503, $a1, $d4, $b2, 1, 1);
 INSERT INTO runs (id, workspace_id, session_id, thread_id, agent_id, project_id, state, requested_at, updated_seq) VALUES ($601, $a1, $501, $d1, $b2, $c1, 'requested', 1, 1);

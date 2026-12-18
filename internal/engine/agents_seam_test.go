@@ -301,3 +301,42 @@ func TestTheHolderReportsWhatItFinds(t *testing.T) {
 		}
 	})
 }
+
+// TestATreeKeepsItsSlot: each new tree of a source takes the lowest slot
+// no live tree of it holds, and keeps it while trees before it end.
+func TestATreeKeepsItsSlot(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		sw := held(t, st, "SVA")
+		sw.worktrees(host{}, "SVA")
+		sw.install("project_sources", map[string]any{"checked_binding": sw.h.Binding()}, store.Eq("project_id", sw.projectID("SVA")))
+		for _, handle := range []string{"beta", "gamma", "delta"} {
+			sw.agent(handle)
+		}
+		sw.ready("SVA")
+		sw.install("agent_settings", map[string]any{"parallel": 4}, store.Eq("id", 1))
+		for _, handle := range []string{"alpha", "beta", "gamma"} {
+			sw.do(sw.owner.ID, "task.create", M{"project": "SVA", "title": "Draw for " + handle, "assignee": "@" + handle})
+		}
+		sw.k.pass(engine.HoldQuiet + time.Second)
+		var trees []*seam.GrantTree
+		for range 3 {
+			trees = append(trees, sw.grant().Tree)
+		}
+		for i, tr := range trees {
+			if tr == nil || tr.Slot != i+1 {
+				t.Fatalf("tree %d: %+v", i+1, tr)
+			}
+		}
+		sw.install("worktrees", map[string]any{"end_state": core.TreeAbandoned, "ended_at": 1}, store.Eq("id", trees[0].ID))
+		sw.do(sw.owner.ID, "task.create", M{"project": "SVA", "title": "Draw for delta", "assignee": "@delta"})
+		if tr := sw.grant().Tree; tr == nil || tr.Slot != 1 {
+			t.Fatalf("the fourth tree: %+v", tr)
+		}
+		var third core.Worktree
+		sw.ok("the third tree", sw.db().Get(sw.ctx(), &third, store.Eq("id", trees[2].ID)))
+		if third.Slot != 3 {
+			t.Fatalf("the third tree's slot: %d", third.Slot)
+		}
+	})
+}

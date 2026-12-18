@@ -561,7 +561,7 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 		}
 		now := time.Now().UnixMilli()
 		if err := st.In(laptop.ws).Insert(t.Context(), core.Worktree{ID: id.New(), WorkspaceID: laptop.ws, ProjectID: src.ProjectID, SourceID: src.ID,
-			SourceRev: src.Rev, Binding: 1, TaskID: c.Claim.Task.ID, Generation: 1, AgentID: run.AgentID, Branch: branch, Base: "main", Setup: "none",
+			SourceRev: src.Rev, Binding: 1, TaskID: c.Claim.Task.ID, Generation: 1, Slot: 1, AgentID: run.AgentID, Branch: branch, Base: "main", Setup: "none",
 			Disk: core.DiskMade, SeenHead: head, Ahead: ahead, Dirty: dirty, Bytes: bytes, SeenAt: now, CreatedAt: now, OpenedAt: now, UpdatedSeq: 1}); err != nil {
 			t.Fatal(err)
 		}

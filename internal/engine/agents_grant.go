@@ -540,9 +540,7 @@ func (r *Runner) grantRun(c *cx, run *core.Run, l look, o offer, pl grantPlace, 
 	}
 	g.Sources = []seam.GrantSource{grantSource(pl.src, owner.Project, true)}
 	if tree != nil {
-		if g.Tree, err = r.grantTreeOf(c, *tree); err != nil {
-			return nil, err
-		}
+		g.Tree = grantTreeOf(*tree)
 		siblings, err := c.siblings(*run, t.ID)
 		if err != nil {
 			return nil, err
@@ -590,27 +588,41 @@ func (r *Runner) grantTree(c *cx, run core.Run, t Work, pl grantPlace) (*core.Wo
 	if len(last) == 1 {
 		generation = last[0].Generation
 	}
+	slot, err := c.freeSlot(pl.src.ID)
+	if err != nil {
+		return nil, err
+	}
 	tree := core.Worktree{ID: pl.newTree, WorkspaceID: run.WorkspaceID, ProjectID: pl.src.ProjectID, SourceID: pl.src.ID, SourceRev: pl.src.Rev,
-		Binding: r.h.Binding(), TaskID: t.ID, Generation: generation + 1, AgentID: run.AgentID, Branch: branchFor(t.Key, pl.newTree),
+		Binding: r.h.Binding(), TaskID: t.ID, Generation: generation + 1, Slot: slot, AgentID: run.AgentID, Branch: branchFor(t.Key, pl.newTree),
 		Base: cmp.Or(pl.src.Base, pl.src.BaseRef, "main"), Setup: core.SetupNone, Disk: core.DiskNone, CreatedAt: c.at, UpdatedSeq: c.tx.NextSeq()}
 	return &tree, c.tx.Insert(c.ctx, tree)
 }
 
-// grantTreeOf is the tree as a grant gives it, with its slot among its
-// source's live trees.
-func (r *Runner) grantTreeOf(c *cx, tree core.Worktree) (*seam.GrantTree, error) {
+// freeSlot is the lowest slot no live tree of the source holds.
+func (c *cx) freeSlot(sourceID string) (int, error) {
 	var live []core.Worktree
-	if err := c.tx.List(c.ctx, &live, store.Q{Where: []store.Cond{store.Eq("source_id", tree.SourceID), store.Eq("end_state", "")},
-		Order: "created_at,id"}); err != nil {
-		return nil, err
+	if err := c.tx.List(c.ctx, &live, store.Q{Where: []store.Cond{store.Eq("source_id", sourceID), store.Eq("end_state", "")}}); err != nil {
+		return 0, err
 	}
-	slot := slices.IndexFunc(live, func(w core.Worktree) bool { return w.ID == tree.ID }) + 1
+	taken := map[int]bool{}
+	for _, w := range live {
+		taken[w.Slot] = true
+	}
+	slot := 1
+	for taken[slot] {
+		slot++
+	}
+	return slot, nil
+}
+
+// grantTreeOf is the tree as a grant gives it.
+func grantTreeOf(tree core.Worktree) *seam.GrantTree {
 	setup := tree.Setup
 	if setup == core.SetupNone {
 		setup = ""
 	}
 	return &seam.GrantTree{ID: tree.ID, Source: tree.SourceID, Branch: tree.Branch, Base: tree.Base, BaseOID: tree.BaseOID, Disk: seam.Disk(tree.Disk),
-		Version: tree.UpdatedSeq, Setup: setup, Slot: max(slot, 1)}, nil
+		Version: tree.UpdatedSeq, Setup: setup, Slot: tree.Slot}
 }
 
 // grantSource is a source as a grant gives it.

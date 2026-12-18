@@ -68,7 +68,11 @@ func (w *world) tree(_ host, key string, ahead int, merged bool, removed bool) {
 		w.t.Fatal(err)
 	}
 	now := w.e.Now()
-	tree := core.Worktree{ID: id.New(), WorkspaceID: w.ws.ID, ProjectID: t.ProjectID, SourceID: src.ID, SourceRev: src.Rev, Binding: 1, TaskID: t.ID,
+	live, err := w.db().Count(w.ctx(), "worktrees", store.Eq("source_id", src.ID), store.Eq("end_state", ""))
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	tree := core.Worktree{Slot: live + 1, ID: id.New(), WorkspaceID: w.ws.ID, ProjectID: t.ProjectID, SourceID: src.ID, SourceRev: src.Rev, Binding: 1, TaskID: t.ID,
 		Generation: 1, AgentID: w.owner.ID, Branch: "quadit/" + key, Base: "main", Setup: "none", Disk: core.DiskMade, Ahead: max(ahead, 0),
 		SeenAt: now, CreatedAt: now, OpenedAt: now, UpdatedSeq: 1}
 	switch {

@@ -50,6 +50,9 @@ type Worktree struct {
 	Binding     int64  `json:"-" db:"binding"`
 	TaskID      string `json:"task_id,omitempty" db:"task_id,null"` // "" once the task is purged (ended trees only)
 	Generation  int    `json:"generation" db:"generation"`
+	// Slot is the tree's number among its source's live trees, kept for its
+	// life: the lowest one free when it was made (QUADIT_SLOT).
+	Slot int `json:"slot" db:"slot"`
 	AgentID     string `json:"agent_id" db:"agent_id"`
 	Branch      string `json:"branch" db:"branch"`
 	Base        string `json:"base" db:"base"`
