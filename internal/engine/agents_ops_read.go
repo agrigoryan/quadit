@@ -281,7 +281,7 @@ func ViewOperation(f OpFacts, sight OperationSight) OperationView {
 	var res opResult
 	_ = json.Unmarshal(op.Result, &res)
 	if f.Stranded() {
-		v.State, res.Reason = core.OpUnresolved, cmp.Or(res.Reason, ReasonAgentsMoved)
+		v.State, res.Reason = strandedState(op), cmp.Or(res.Reason, ReasonAgentsMoved)
 	}
 	pub := publicResult{Why: res.Reason, Paths: res.Paths, Inventory: res.Inventory, AtRisk: atRiskOf(f.Inventory)}
 	if sight.Origin {
@@ -387,9 +387,36 @@ func OperationEnded(op core.Operation) bool {
 
 // Stranded says f's operation is queued or running under an earlier
 // binding of the agents (a rebind, a restore): no holder starts or ends
-// it now. It reads as unresolved, agents_moved, and no wait outlasts it
-// (S26).
+// it now, and no wait outlasts it (S26). One queued ended with its
+// binding: it never started, and reads canceled, agents_moved. One
+// running reads unresolved, agents_moved: it may have left its place
+// half done, and a project admin closes it.
 func (f OpFacts) Stranded() bool { return f.Foreign && !OperationEnded(f.Op) }
+
+// strandedState is what a stranded operation reads as (Stranded).
+func strandedState(op core.Operation) string {
+	if op.State == core.OpQueued {
+		return core.OpCanceled
+	}
+	return core.OpUnresolved
+}
+
+// mainWait is what an open operation of a source keeps a run in the
+// source's main checkout waiting for, under binding: a merge unresolved,
+// or running under an earlier binding (it reads unresolved), keeps it
+// merge_unresolved; one queued or running under this binding keeps it
+// source_busy; one queued under an earlier binding keeps nothing, as
+// nothing of an earlier binding does (S26); "" for none.
+func mainWait(op core.Operation, binding int64) string {
+	foreign := op.Binding != binding
+	switch {
+	case op.Kind != core.OpMerge, foreign && op.State == core.OpQueued:
+		return ""
+	case op.State == core.OpUnresolved, foreign:
+		return core.WaitsMergeUnresolved
+	}
+	return core.WaitsSourceBusy
+}
 
 // CallerLeft cancels a merge still queued whose held call went away
 // (3.7): canceled caller_left, by its asker's write.

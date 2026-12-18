@@ -408,12 +408,8 @@ func (r *Runner) placeOf(c *cx, run core.Run, l look, pg grantPageReads) (grantP
 			return pl, busy, nil
 		}
 		for _, o := range pg.openOp {
-			switch {
-			case o.SourceID != src.ID || o.Kind != core.OpMerge:
-			case o.State == core.OpUnresolved:
-				return pl, core.WaitsMergeUnresolved, nil
-			default:
-				return pl, busy, nil
+			if why := mainWait(o, binding); o.SourceID == src.ID && why != "" {
+				return pl, why, nil
 			}
 		}
 	default:

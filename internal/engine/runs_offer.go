@@ -171,12 +171,8 @@ func (o offer) treeWhy(run core.Run, chat bool, st standing) string {
 		}
 	case core.PlaceMain:
 		for _, op := range o.ops[src.ID] {
-			switch {
-			case op.Kind != core.OpMerge:
-			case op.State == core.OpUnresolved:
-				return core.WaitsMergeUnresolved
-			default:
-				return core.WaitsSourceBusy
+			if why := mainWait(op, o.binding); why != "" {
+				return why
 			}
 		}
 	}
@@ -270,8 +266,10 @@ func (r runReads) readOffer() (offer, error) {
 			o.changing[s.ProjectID] = true
 		}
 	}
+	// The runs open under this binding: one an earlier binding claimed
+	// keeps nothing, as the grant counts them (occupancy).
 	var open []core.RunHead
-	if err := r.db.List(r.ctx, &open, store.Where(store.In("state", []string{core.RunClaimed, core.RunRunning}))); err != nil {
+	if err := r.db.List(r.ctx, &open, store.Where(store.In("state", []string{core.RunClaimed, core.RunRunning}), store.Eq("binding", hold.Binding))); err != nil {
 		return o, err
 	}
 	for _, run := range open {

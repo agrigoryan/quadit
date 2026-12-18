@@ -605,7 +605,8 @@ func (sw *seamWorld) rebindHere() {
 // rebind, a source request the old holder left open reads refused,
 // agents_moved, and keeps no change of the source; its quarantine of
 // everything keeps no grant, reads foreign, and its clear closes it at
-// once; its queued merge reads unresolved, agents_moved.
+// once; its queued merge reads canceled, agents_moved, and keeps no run
+// out of the source's checkout, and one it had begun reads unresolved.
 func TestAnEarlierBindingsLeftoversKeepNothing(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -654,8 +655,35 @@ func TestAnEarlierBindingsLeftoversKeepNothing(t *testing.T) {
 			t.Fatalf("the old binding's merge: %+v %v %v", f.Op, there, err)
 		}
 		v := engine.ViewOperation(f, engine.OperationSight{})
-		if v.State != core.OpUnresolved || !strings.Contains(string(v.Result), engine.ReasonAgentsMoved) {
+		if v.State != core.OpCanceled || !strings.Contains(string(v.Result), engine.ReasonAgentsMoved) {
 			t.Fatalf("its view: %s %s", v.State, v.Result)
+		}
+		// It keeps no run out of the source's checkout: a chat's run there
+		// is granted.
+		ms.agent("beta")
+		ms.seamWorld.chat(ms.owner.ID, "@beta", "Sketch the arena")
+		g := ms.grant()
+		ms.ok("abandon", ms.r.Abandon(ms.fence(), g.Ref.ClaimID))
+		// One the old holder had begun may have left the checkout half
+		// merged: it reads unresolved, and keeps the checkout so.
+		ms.install("operations", map[string]any{"state": core.OpRunning, "started_at": 1}, store.Eq("id", res.Ref))
+		f, _, err = ms.e.OperationFacts(ms.ctx(), ms.ws.ID, res.Ref)
+		ms.ok("the running merge", err)
+		if v := engine.ViewOperation(f, engine.OperationSight{}); v.State != core.OpUnresolved {
+			t.Fatalf("the old binding's running merge: %s", v.State)
+		}
+		ms.agent("gamma")
+		ms.seamWorld.chat(ms.owner.ID, "@gamma", "Sketch the arena")
+		ms.noGrant()
+		var waiting []core.Run
+		ms.ok("the waiting run", ms.db().List(ms.ctx(), &waiting, store.Where(store.Eq("state", core.RunRequested))))
+		ms.k.pass(engine.HoldQuiet + time.Second)
+		waits, err := engine.RunsWaitFor(ms.ctx(), ms.db(), waiting, ms.k.now().UnixMilli())
+		ms.ok("their waits", err)
+		for _, run := range waiting { // beta's, given up, and gamma's
+			if waits[run.ID].Reason != core.WaitsMergeUnresolved {
+				t.Fatalf("a run behind the old binding's running merge: %+v", waits)
+			}
 		}
 	})
 }

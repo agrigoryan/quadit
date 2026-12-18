@@ -165,8 +165,8 @@ func TestAMergeIsHeldUntilItEnds(t *testing.T) {
 }
 
 // TestAHeldMergeEndsWhenTheAgentsMove (S26): a held merge still queued
-// when the agents are run elsewhere (a rebind) is answered unresolved,
-// agents_moved: no holder will start it, so no wait outlasts it.
+// when the agents are run elsewhere (a rebind) is answered canceled,
+// agents_moved: it ended with its binding, so no wait outlasts it.
 func TestAHeldMergeEndsWhenTheAgentsMove(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -211,7 +211,7 @@ func TestAHeldMergeEndsWhenTheAgentsMove(t *testing.T) {
 			t.Fatal(err)
 		}
 		var answer heldMerge
-		if err := json.Unmarshal([]byte(body), &answer); status != 200 || err != nil || answer.Operation.State != core.OpUnresolved ||
+		if err := json.Unmarshal([]byte(body), &answer); status != 200 || err != nil || answer.Operation.State != core.OpCanceled ||
 			!strings.Contains(string(answer.Operation.Result), engine.ReasonAgentsMoved) {
 			t.Fatalf("the held merge's answer: %d %s", status, body)
 		}
