@@ -230,3 +230,46 @@ func TestATreeInspectAndAnOpCloseReadTheirTree(t *testing.T) {
 		t.Fatalf("after the merge %+v", tip)
 	}
 }
+
+// A source's check says the base one that names none takes: origin's
+// default branch when origin says one, else the branch the checkout is
+// on, else main.
+func TestASourceCheckSaysItsDefaultBranch(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "claude", working)
+	w.serving(t)
+	check := func(repo string) seam.SourceFacts {
+		t.Helper()
+		a := w.ask(t, seam.RequestSourceSet, seam.SourceArgs{Source: "s-" + filepath.Base(repo), Path: repo, Mode: wire.ModeWorktree})
+		var f seam.SourceFacts
+		bodyOf(t, a, &f)
+		return f
+	}
+	repo := func() string {
+		t.Helper()
+		dir, err := filepath.EvalSymlinks(gitRepo(t, map[string]string{"README.md": "# game\n"}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+
+	origin := repo()
+	git(t, origin, "branch", "-M", "work")
+	git(t, origin, "update-ref", "refs/remotes/origin/trunk", "HEAD")
+	git(t, origin, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+	if f := check(origin); f.DefaultBranch != "trunk" || f.HeadBranch != "work" {
+		t.Fatalf("origin's %+v", f)
+	}
+	checkout := repo()
+	git(t, checkout, "branch", "-M", "work")
+	if f := check(checkout); f.DefaultBranch != "work" {
+		t.Fatalf("the checkout's %+v", f)
+	}
+	detached := repo()
+	git(t, detached, "branch", "-M", "work")
+	git(t, detached, "checkout", "-q", "--detach")
+	if f := check(detached); f.DefaultBranch != "main" || f.HeadBranch != "" {
+		t.Fatalf("detached %+v", f)
+	}
+}

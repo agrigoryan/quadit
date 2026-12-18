@@ -105,6 +105,7 @@ func (r *Runner) inspectSource(ctx context.Context, path, mode, base string) sea
 	}
 	if mode == wire.ModeWorktree {
 		f.HeadBranch, _ = g.Line(ctx, "symbolic-ref", "-q", "--short", "HEAD") // detached: none
+		f.DefaultBranch = defaultBranch(ctx, g, f.HeadBranch)
 		if base == "" || !wire.BaseForm.MatchString(base) {
 			f.State, f.Words = sourceBaseMissing, "no base branch is named"
 			return f
@@ -122,6 +123,22 @@ func (r *Runner) inspectSource(ctx context.Context, path, mode, base string) sea
 	}
 	f.State = sourceReady
 	return f
+}
+
+// defaultBranch is the base a source that names none takes: origin's
+// default branch when origin says one (refs/remotes/origin/HEAD, as a
+// clone or `git remote set-head` leaves it), else the branch the checkout
+// is on (head), else main.
+func defaultBranch(ctx context.Context, g place.GitCall, head string) string {
+	if ref, err := g.Line(ctx, "symbolic-ref", "-q", "refs/remotes/origin/HEAD"); err == nil {
+		if name, ok := strings.CutPrefix(ref, "refs/remotes/origin/"); ok && wire.BaseForm.MatchString(name) {
+			return name
+		}
+	}
+	if head != "" && wire.BaseForm.MatchString(head) {
+		return head
+	}
+	return "main"
 }
 
 // pathComponents is a canonical path by its components, the root first.

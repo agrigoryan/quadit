@@ -501,8 +501,13 @@ type SourceFacts struct {
 	BaseRef    string   `json:"base_ref,omitempty"`
 	BaseOID    string   `json:"base_oid,omitempty"`
 	HeadBranch string   `json:"head_branch,omitempty"`
-	State      string   `json:"state"` // ready, missing, not_a_folder, …
-	Words      string   `json:"words,omitempty"`
+	// DefaultBranch is the base a source that names none takes (worktree
+	// mode): origin's default branch when origin says one
+	// (refs/remotes/origin/HEAD), else the branch the checkout is on, else
+	// main.
+	DefaultBranch string `json:"default_branch,omitempty"`
+	State         string `json:"state"` // ready, missing, not_a_folder, …
+	Words         string `json:"words,omitempty"`
 }
 
 // ProbeRef is an observation of the programs.
