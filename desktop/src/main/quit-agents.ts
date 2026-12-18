@@ -9,18 +9,26 @@
 // pause lapsed meanwhile) is asked about again, and anything else quits.
 // Cancel lifts the pause. With no server here, or one that does not answer
 // in time, the app quits as before, without asking.
+//
+// Stopping or restarting the server on this computer (the server list, the
+// menu) stops its runs and operations as well: it goes the same way, the
+// question saying Stop or Restart instead of Quit.
 
 import type { Clock } from "@/main/child-process";
 import type { AgentsNow, AgentsStep } from "@/main/local-server";
+
+/** What stops the server's agents: the app quitting, or the person stopping or restarting the server on this computer. */
+export type AgentsEnd = "quit" | "stop" | "restart";
 
 export interface QuitAgentsParts {
   /** Asks the server on this computer (LocalServer.agents); null when there is none running, or no good answer in time. */
   agents: (step: AgentsStep) => Promise<AgentsNow | null>;
   /**
-   * Asks the person whether to quit with `now` under way: true for Quit.
-   * It must not hold up the event loop: the pause is renewed meanwhile.
+   * Asks the person whether to go on with `end` (quit, stop or restart),
+   * with `now` under way: true to go on (agentsQuestion has the words). It
+   * must not hold up the event loop: the pause is renewed meanwhile.
    */
-  ask: (now: AgentsNow) => Promise<boolean>;
+  ask: (now: AgentsNow, end: AgentsEnd) => Promise<boolean>;
   clock: Clock;
 }
 
@@ -28,25 +36,38 @@ export interface QuitAgentsParts {
 export const RENEW_MS = 10_000;
 
 export class QuitAgents {
-  /** The check under way: a second quit while the question is open gets its answer. */
-  private check: Promise<boolean> | null = null;
+  /** The checks under way, one for each end: a second quit (stop, restart) while its question is open gets its answer. */
+  private checks = new Map<AgentsEnd, Promise<boolean>>();
 
   constructor(private parts: QuitAgentsParts) {}
 
   /** Whether the app may quit now, the agents paused and the person asked as above. Never throws. */
   mayQuit(): Promise<boolean> {
-    this.check ??= this.decide()
-      .catch(() => true)
-      .finally(() => (this.check = null));
-    return this.check;
+    return this.mayEnd("quit");
   }
 
-  private async decide(): Promise<boolean> {
+  /** Whether the server on this computer may be stopped or restarted now, as mayQuit. Never throws. */
+  mayStop(control: "stop" | "restart"): Promise<boolean> {
+    return this.mayEnd(control);
+  }
+
+  private mayEnd(end: AgentsEnd): Promise<boolean> {
+    let check = this.checks.get(end);
+    if (!check) {
+      check = this.decide(end)
+        .catch(() => true)
+        .finally(() => this.checks.delete(end));
+      this.checks.set(end, check);
+    }
+    return check;
+  }
+
+  private async decide(end: AgentsEnd): Promise<boolean> {
     const { agents } = this.parts;
     let asked = await agents("pause");
     for (;;) {
       if (!asked || !underWay(asked)) return true;
-      if (!(await this.askRenewing(asked))) {
+      if (!(await this.askRenewing(asked, end))) {
         await agents("resume");
         return false;
       }
@@ -57,7 +78,7 @@ export class QuitAgents {
   }
 
   /** Asks the person, renewing the pause every RENEW_MS until they answer. */
-  private async askRenewing(now: AgentsNow): Promise<boolean> {
+  private async askRenewing(now: AgentsNow, end: AgentsEnd): Promise<boolean> {
     const { agents, ask, clock } = this.parts;
     let open = true;
     void (async () => {
@@ -68,7 +89,7 @@ export class QuitAgents {
       }
     })();
     try {
-      return await ask(now);
+      return await ask(now, end);
     } catch {
       return false;
     } finally {
@@ -90,8 +111,35 @@ function underWay(now: AgentsNow): boolean {
   return now.runsOpen + now.operationsOpen > 0;
 }
 
-/** The person's question, in the app's words: how many runs and operations are under way, and that quitting stops them. */
-export function quitQuestion(now: AgentsNow): { message: string; detail: string } {
+/** What the question says for each end: its verb, its button, and what doing it stops. */
+const ENDS: Record<AgentsEnd, { message: (what: string) => string; button: string; stops: string; reason: string }> = {
+  quit: {
+    message: (what) => `Quit and stop ${what}?`,
+    button: "Quit",
+    stops: "Quitting stops",
+    reason: ", which runs the agents only while Quadit is open",
+  },
+  stop: {
+    message: (what) => `Stop the server and ${what}?`,
+    button: "Stop",
+    stops: "Stopping the server stops",
+    reason: "",
+  },
+  restart: {
+    message: (what) => `Restart the server and stop ${what}?`,
+    button: "Restart",
+    stops: "Restarting the server stops",
+    reason: "",
+  },
+};
+
+/**
+ * The person's question, in the app's words: how many runs and operations
+ * are under way, and that quitting (stopping, restarting the server) stops
+ * them; and the button that goes on.
+ */
+export function agentsQuestion(now: AgentsNow, end: AgentsEnd): { message: string; detail: string; button: string } {
+  const words = ENDS[end];
   const parts = [
     counted(now.runsOpen, "agent run", "agent runs"),
     counted(now.operationsOpen, "operation", "operations"),
@@ -99,11 +147,11 @@ export function quitQuestion(now: AgentsNow): { message: string; detail: string 
   const what = parts.join(" and ");
   const one = now.runsOpen + now.operationsOpen === 1;
   return {
-    message: `Quit and stop ${what}?`,
+    message: words.message(what),
     detail:
-      `${what.charAt(0).toUpperCase()}${what.slice(1)} ${one ? "is" : "are"} under way in the server on this computer, ` +
-      `which runs the agents only while Quadit is open. Quitting stops ${one ? "it" : "them"}. ` +
-      "Nothing new starts while you decide.",
+      `${what.charAt(0).toUpperCase()}${what.slice(1)} ${one ? "is" : "are"} under way in the server on this computer` +
+      `${words.reason}. ${words.stops} ${one ? "it" : "them"}. Nothing new starts while you decide.`,
+    button: words.button,
   };
 }
 

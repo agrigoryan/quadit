@@ -5,6 +5,8 @@
 // The server the app runs on this computer (local-server.ts) is one of the
 // list's servers, named "This computer", with its state and controls beside
 // it. There is one at most. Removing it stops it and keeps its data folder.
+// Stopping or restarting it asks first while its agents are at work, as
+// quitting does (quit-agents.ts).
 // Setting it up (Welcome's "Set up on this computer") is here too.
 
 import { type BrowserWindow, shell } from "electron";
@@ -49,6 +51,12 @@ export interface ServerListSetup {
   signIn(serverId: string): void;
   /** The server the app runs on this computer. */
   local: Local;
+  /**
+   * Whether the server on this computer may be stopped or restarted now:
+   * its agents paused, and the person asked while some are at work
+   * (QuitAgents.mayStop). False: the person cancelled, and nothing is done.
+   */
+  mayStop(control: "stop" | "restart"): Promise<boolean>;
 }
 
 export class ServerList {
@@ -143,13 +151,19 @@ export class ServerList {
     return { ok: true, serverId: server.id, workspace: owner.workspace };
   }
 
-  /** Starts, stops or restarts the server on this computer. */
+  /** Starts, stops or restarts the server on this computer; stopping and restarting ask about its agents first (mayStop). */
   async control(control: LocalControl) {
     const { local } = this.setup;
     if (!this.localServer()) return;
-    if (control === "start") local.start();
-    else if (control === "stop") await local.stop();
-    else if (control === "restart") await local.restart();
+    if (control === "start") {
+      local.start();
+      return;
+    }
+    // What a page sends is not taken on trust: anything else does nothing.
+    if (control !== "stop" && control !== "restart") return;
+    if (!(await this.setup.mayStop(control))) return;
+    if (control === "stop") await local.stop();
+    else await local.restart();
   }
 
   /** Shows the list, making its window when there is none. */

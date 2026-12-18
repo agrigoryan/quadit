@@ -35,7 +35,7 @@ import { menuTemplate } from "@/main/menu";
 import { MenuBar } from "@/main/menu-bar";
 import { Panel } from "@/main/panel";
 import { QuitGuard } from "@/main/quit";
-import { QuitAgents, quitQuestion } from "@/main/quit-agents";
+import { type AgentsEnd, agentsQuestion, QuitAgents } from "@/main/quit-agents";
 import { Requests } from "@/main/requests";
 import { ServerChecks } from "@/main/server-checks";
 import { ServerList } from "@/main/server-list";
@@ -186,11 +186,19 @@ function start() {
     isSignedIn: (serverId, fetch) =>
       serverId === list.localServer()?.id ? local.isSignedIn(fetch) : Promise.resolve(false),
   });
+  // Quitting, and stopping or restarting the server on this computer, pause its agents first and ask when some are
+  // at work (quit-agents.ts).
+  const quitAgents = new QuitAgents({
+    agents: (step) => (list.localServer() ? local.agents(step) : Promise.resolve(null)),
+    ask: askAboutAgents,
+    clock: systemClock,
+  });
   const list = new ServerList(store, windows, pages, requests, {
     fetcher,
     checks,
     signIn,
     local,
+    mayStop: (control) => quitAgents.mayStop(control),
   });
   const finds = new FindBars({ pages, windows });
   const capture = new Capture(pages, settings, requests);
@@ -329,11 +337,6 @@ function start() {
   // Quitting with the server on this computer running pauses its agents first, and asks when some are at work
   // (quit-agents.ts): their runs and operations stop with it. A system shutdown or a session's end comes through
   // `exiting` and is not held up.
-  const quitAgents = new QuitAgents({
-    agents: (step) => (list.localServer() ? local.agents(step) : Promise.resolve(null)),
-    ask: askToQuit,
-    clock: systemClock,
-  });
   app.on("before-quit", (event) => {
     if (!quitAgreed && list.localServer() && local.state().kind === "running") {
       event.preventDefault();
@@ -417,13 +420,17 @@ function packagedQuadit(): string {
   return join(process.resourcesPath, "bin", process.platform === "win32" ? "quadit.exe" : "quadit");
 }
 
-/** Whether to quit all the same, with `now` under way in the server on this computer. Cancel is the default. */
-async function askToQuit(now: AgentsNow): Promise<boolean> {
+/**
+ * Whether to quit (stop, restart the server on this computer) all the same, with `now` under way in the server on
+ * this computer. Cancel is the default.
+ */
+async function askAboutAgents(now: AgentsNow, end: AgentsEnd): Promise<boolean> {
+  const { button, ...words } = agentsQuestion(now, end);
   // Not the synchronous dialog: the pause is renewed while it is open.
   const { response } = await dialog.showMessageBox({
     type: "warning",
-    ...quitQuestion(now),
-    buttons: ["Quit", "Cancel"],
+    ...words,
+    buttons: [button, "Cancel"],
     defaultId: 1,
     cancelId: 1,
   });

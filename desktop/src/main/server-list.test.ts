@@ -20,12 +20,13 @@ type Owner = { ok: true; workspace: string | null } | { ok: false; error: string
  * A server list whose server on this computer starts at once (or fails to,
  * with `startError`) and answers set-up with `owner`, one answer per call.
  */
-function setUp(owner: Owner[], startError?: string) {
+function setUp(owner: Owner[], startError?: string, mayStop: (control: string) => boolean = () => true) {
   const store = new ServerStore(join(mkdtempSync(join(tmpdir(), "quadit-desktop-list-")), "servers.json"));
   const windowFetches = new Map<string, Fetch>();
   const shown: { serverId: string; path: string; inset?: number }[] = [];
   const ownerAsked: { fetch: Fetch; name: string }[] = [];
   const controlled: string[] = [];
+  const stopsAsked: string[] = [];
   // The server it runs answers as this tree's server does.
   const fetcher: Fetch = async (url) =>
     new URL(url).pathname === "/api/v1/version"
@@ -80,9 +81,13 @@ function setUp(owner: Owner[], startError?: string) {
       checks: new ServerChecks(store, fetcher, () => {}),
       signIn: () => {},
       local,
+      mayStop: async (control) => {
+        stopsAsked.push(control);
+        return mayStop(control);
+      },
     },
   );
-  return { list, store, shown, ownerAsked, windowFetches, controlled };
+  return { list, store, shown, ownerAsked, windowFetches, controlled, stopsAsked };
 }
 
 describe("ServerList.control", () => {
@@ -93,6 +98,16 @@ describe("ServerList.control", () => {
     await list.control("start");
     await list.control("restart");
     expect(controlled).toEqual(["stop", "start", "restart"]);
+  });
+
+  it("asks about the agents before stopping or restarting, not before starting, and does nothing when the person cancels", async () => {
+    const { list, controlled, stopsAsked } = setUp([{ ok: true, workspace: "personal" }], undefined, () => false);
+    await list.setUpHere("Lou Local");
+    await list.control("stop");
+    await list.control("restart");
+    await list.control("start");
+    expect(stopsAsked).toEqual(["stop", "restart"]);
+    expect(controlled).toEqual(["start"]);
   });
 });
 
