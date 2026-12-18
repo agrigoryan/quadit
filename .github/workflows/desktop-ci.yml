@@ -31,7 +31,9 @@ name: desktop-ci
 # runs it drives with the stand-in program are the web app's end-to-end
 # suite's (ci.yml). The app asks about the server's running agents when it
 # stops, restarts or removes this computer's server, and pauses them when
-# it quits; so it runs for the engine's runs and the Agents page too.
+# it quits (test/e2e/agents-at-work.spec.ts, with the stand-in agent program
+# built from internal/runner/fakeagent as its server's claude: never a real
+# one); so it runs for the runner, the engine's runs and the Agents page too.
 on:
   push:
     branches: [main]
@@ -133,6 +135,8 @@ jobs:
             desktop/pnpm-lock.yaml
       - name: The server, with the web app inside
         run: make build
+      - name: The stand-in agent program (test/e2e/agents-at-work.spec.ts)
+        run: go build -o bin/fakeagent ./internal/runner/fakeagent/standin
       # cli.mjs builds the web app into the quadit it packages; make build's is the suite's server, which
       # test/e2e/local-server.spec.ts also runs as the app's own (QUADIT_DESKTOP_QUADIT).
       - name: The app, and the app packaged for this Mac, unsigned
