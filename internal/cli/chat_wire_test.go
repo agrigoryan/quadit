@@ -69,6 +69,13 @@ func TestAChatsKeyIsSentAsAChat(t *testing.T) {
 			t.Fatalf("quadit %s: %d %s", strings.Join(args, " "), code, out)
 		}
 	}
+	// A file is put on a chat's message, not on the chat: attach refuses
+	// one, sending nothing, in any case of the key (keys are case-blind).
+	for _, key := range []string{"C-7", "c-7"} {
+		if code, out := quadit("attach", key, "notes.txt"); code == 0 || !strings.Contains(out, key+" is a chat: a chat's file goes on a message, quadit comment "+key) {
+			t.Fatalf("attach %s: %d %s", key, code, out)
+		}
+	}
 	type sent struct{ typ, task, chat string }
 	want := []sent{{"message.create", "", "C-7"}, {"message.create", "SVA-12", ""}, {"message.create", "SVA-12", ""},
 		{"decision.open", "", "C-7"}, {"decision.open", "SVA-12", ""}, {"message.create", "", ""}, {"message.update", "", ""}}

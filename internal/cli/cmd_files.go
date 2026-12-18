@@ -13,8 +13,13 @@ import (
 
 // attach uploads files and attaches each to a task, or to the decision or
 // option named with decision=ID or option=ID. A dry run uploads nothing:
-// it checks the files can be read and says where each would go.
+// it checks the files can be read and says where each would go. A chat's
+// file goes on a message or a decision, never on the chat itself.
 func (r *runner) attach(in input) error {
+	_, onOption := in.f["option"]
+	if _, onDecision := in.f["decision"]; ownerArg(in.pos[0]) == "chat" && !onOption && !onDecision {
+		return fmt.Errorf("%s is a chat: a chat's file goes on a message, quadit comment %s \"…\" file=PATH", in.pos[0], in.pos[0])
+	}
 	if r.dry {
 		if err := readable(in.pos[1:]); err != nil {
 			return err
