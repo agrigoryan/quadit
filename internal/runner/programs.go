@@ -195,5 +195,5 @@ func FindPrograms(ctx context.Context, cfg Config) []ProgramFound {
 	if env == nil {
 		env = os.Environ()
 	}
-	return findPrograms(ctx, cfg.Programs, programEnv(env, cfg.PassEnv, cfg.Quadit, nil), defaultTimings().probeWithin)
+	return findPrograms(ctx, cfg.Programs, withHome(programEnv(env, cfg.PassEnv, cfg.Quadit, nil), cfg.Home), defaultTimings().probeWithin)
 }

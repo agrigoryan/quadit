@@ -703,5 +703,5 @@ func (r *run) withTree(ctx context.Context, end ending) ending {
 // a worktree's setup.
 func (r *run) programEnv() []string {
 	s := r.s
-	return append(programEnv(s.env, s.cfg.PassEnv, s.cfg.Quadit, &runVars{URL: r.setup.Server, Workspace: r.setup.Workspace.ID, Token: r.c.Token, Run: r.c.Run.ID, Dir: s.cfg.Dir}), r.prog.Env()...)
+	return append(withHome(programEnv(s.env, s.cfg.PassEnv, s.cfg.Quadit, &runVars{URL: r.setup.Server, Workspace: r.setup.Workspace.ID, Token: r.c.Token, Run: r.c.Run.ID, Dir: s.cfg.Dir}), r.home), r.prog.Env()...)
 }

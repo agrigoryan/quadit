@@ -8,6 +8,7 @@ package runner
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 )
@@ -113,4 +114,37 @@ func programEnv(base, pass []string, quadit string, vars *runVars) []string {
 		env = append(env, "QUADIT_URL="+vars.URL, "QUADIT_WORKSPACE="+vars.Workspace, "QUADIT_TOKEN="+vars.Token, "QUADIT_RUN="+vars.Run, "QUADIT_RUNNER_DIR="+vars.Dir)
 	}
 	return env
+}
+
+// homeVars are the variables that name a program's home: HOME, and on
+// Windows USERPROFILE, which its programs read instead.
+func homeVars() []string {
+	if runtime.GOOS == "windows" {
+		return []string{"USERPROFILE", "HOME"}
+	}
+	return []string{"HOME"}
+}
+
+// withHome is env with the program's home set to home ("": env as it
+// is): each of homeVars it has replaced, and the first of them added
+// when it is not there (Windows gets no HOME it did not have: git there
+// would read it).
+func withHome(env []string, home string) []string {
+	if home == "" {
+		return env
+	}
+	vars := homeVars()
+	out := make([]string, 0, len(env)+1)
+	set := false
+	for _, kv := range env {
+		name, _, _ := strings.Cut(kv, "=")
+		if upper := envName(name); slices.Contains(vars, upper) {
+			kv, set = name+"="+home, set || upper == vars[0]
+		}
+		out = append(out, kv)
+	}
+	if !set {
+		out = append(out, vars[0]+"="+home)
+	}
+	return out
 }

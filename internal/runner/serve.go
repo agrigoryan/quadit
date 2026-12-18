@@ -48,8 +48,9 @@ type Config struct {
 	// Programs are the programs' paths by name, for tests; nil, each is
 	// looked for on PATH.
 	Programs map[string]string
-	// Home is the home folder the programs keep their sessions in; "",
-	// the person's.
+	// Home is the runner user's home: what labels write ~, and the home a
+	// program signed in on this computer runs with (run.home); "", the
+	// user's (os.UserHomeDir).
 	Home string
 	// Env is the environment the programs start from; nil, the runner's.
 	// A program gets of it only what envKept keeps.
@@ -554,7 +555,7 @@ func (s *serving) refresh(ctx context.Context, parallel int) int {
 
 // probePrograms finds the programs and asks each its version and sign-in.
 func (s *serving) probePrograms(ctx context.Context) {
-	found := findPrograms(ctx, s.cfg.Programs, programEnv(s.env, s.cfg.PassEnv, s.cfg.Quadit, nil), s.times.probeWithin)
+	found := findPrograms(ctx, s.cfg.Programs, withHome(programEnv(s.env, s.cfg.PassEnv, s.cfg.Quadit, nil), s.home), s.times.probeWithin)
 	s.mu.Lock()
 	s.found = found
 	s.mu.Unlock()

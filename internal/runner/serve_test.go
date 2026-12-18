@@ -120,6 +120,30 @@ func TestAProgramGetsOnlyTheVariablesNamed(t *testing.T) {
 	}
 }
 
+// The program's home is the run's: HOME replaced or added; on Windows
+// USERPROFILE, and HOME only where there was one.
+func TestTheProgramRunsWithTheRunsHome(t *testing.T) {
+	t.Parallel()
+	if got := withHome([]string{"PATH=/bin", "HOME=/old"}, ""); !slices.Equal(got, []string{"PATH=/bin", "HOME=/old"}) {
+		t.Fatalf("no home: %q", got)
+	}
+	cases := map[string][2][]string{
+		"unix replaced": {{"PATH=/bin", "HOME=/old"}, {"PATH=/bin", "HOME=/h"}},
+		"unix added":    {{"PATH=/bin"}, {"PATH=/bin", "HOME=/h"}},
+		"windows":       {{"Path=C:\\bin", "UserProfile=C:\\old"}, {"Path=C:\\bin", "UserProfile=/h"}},
+		"windows home":  {{"HOME=C:\\old"}, {"HOME=/h", "USERPROFILE=/h"}},
+		"windows added": {{"Path=C:\\bin"}, {"Path=C:\\bin", "USERPROFILE=/h"}},
+	}
+	for name, c := range cases {
+		if strings.HasPrefix(name, "windows") != (runtime.GOOS == "windows") {
+			continue
+		}
+		if got := withHome(c[0], "/h"); !slices.Equal(got, c[1]) {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
+
 func TestItemsAreSentAHundredAWriteEachAsItIsNow(t *testing.T) {
 	t.Parallel()
 	steps := []fakeagent.Step{{Out: `{"type":"system","subtype":"init","session_id":"{session}"}`}}

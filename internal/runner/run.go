@@ -47,10 +47,14 @@ type run struct {
 	wtPath   string
 	wt       *worktreeRecord
 	startID  string
-	log      *runLog
-	token    string            // the run token, of Quadit's form
-	mask     *strings.Replacer // the run's secrets out of anything written or sent (newMask)
-	secrets  []string          // those secrets, the run token first
+	// home is the program's home for this run, where it keeps its sign-in
+	// and sessions: for the program's own sign-in on this computer (the one
+	// kind of account now) the runner user's home. "": the environment's.
+	home    string
+	log     *runLog
+	token   string            // the run token, of Quadit's form
+	mask    *strings.Replacer // the run's secrets out of anything written or sent (newMask)
+	secrets []string          // those secrets, the run token first
 
 	// stopAsked is a member's stop; forceAsked a force stop, which asks
 	// the stop too.
@@ -126,7 +130,7 @@ func (s *serving) reserve(c *Claim, asked instant) (*run, bool) {
 		s.say(c.Owner().Key, "a run passed over: %v", err)
 		return nil, false
 	}
-	r := &run{s: s, c: c, key: key, stopAsked: make(chan struct{}), forceAsked: make(chan struct{}), lost: make(chan struct{}), wake: make(chan struct{}, 1), done: make(chan struct{})}
+	r := &run{s: s, c: c, key: key, home: s.home, stopAsked: make(chan struct{}), forceAsked: make(chan struct{}), lost: make(chan struct{}), wake: make(chan struct{}, 1), done: make(chan struct{})}
 	r.transcript = newTranscript(c.NextOrdinal, r.masked, r.unfinished, s.clock.Now)
 	r.claimAsked, r.leaseFrom, r.lease = asked, asked, leaseOr(c.Run.LeaseMS)
 	old, same := s.workOn(r)
@@ -845,7 +849,7 @@ func (r *run) takeFolder(ctx context.Context) (*os.File, ending, bool) {
 func (r *run) waitForQuietSession(ctx context.Context, session string) (ending, bool) {
 	s := r.s
 	mark, marked := s.marks.get(session)
-	path, ok := r.prog.SessionFile(s.home, session, r.folder.Path)
+	path, ok := r.prog.SessionFile(r.home, session, r.folder.Path)
 	if !ok || !marked {
 		return ending{}, true
 	}
@@ -875,7 +879,7 @@ func (r *run) finish(ctx context.Context, end ending, lock *os.File) {
 	s.say(c.Owner().Key, "run %s: %s", c.Run.ID, end.line)
 	session := r.currentSession()
 	if session != "" && r.prog != nil {
-		if file, ok := r.prog.SessionFile(s.home, session, r.folder.Path); ok {
+		if file, ok := r.prog.SessionFile(r.home, session, r.folder.Path); ok {
 			s.marks.set(session, file)
 		}
 	}
