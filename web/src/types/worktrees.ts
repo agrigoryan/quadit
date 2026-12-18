@@ -169,18 +169,11 @@ export interface Inventory {
   facts: InventoryFacts;
 }
 
-/**
- * A step as its readers see it; `data` its facts (seam.StepFacts): the
- * inspected step's is the inventory the removal took, its mode's facts as
- * base64 of their JSON (a Go []byte).
- */
+/** A step as its readers see it (engine.OpStepView): its facts to the host's readers alone, which the pages do not read. */
 export interface OperationStepRead {
   n: number;
   step: OperationStep;
   at: number;
-  data?: {
-    inventory?: { id: string; mode: Inventory["mode"]; digest: string; at_risk: boolean; facts?: string | null };
-  } | null;
 }
 
 /** GET /operations/{id}: the operation, and for whom may read them its words, steps and a removal's inventory. */
@@ -188,7 +181,7 @@ export interface OperationRead {
   operation: Operation & {
     diagnostics?: string;
     steps?: OperationStepRead[];
-    /** A removal's inventory, its facts its mode's (runner/place); read from its inspected step where absent. */
+    /** A removal's own inventory, to its project's admins and its asker (engine.InventoryView): its facts its mode's (runner/place). */
     inventory?: { id: string; mode: Inventory["mode"]; digest: string; at: number; facts: unknown } | null;
   };
 }

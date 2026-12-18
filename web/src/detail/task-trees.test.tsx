@@ -259,22 +259,15 @@ describe("a task's worktrees", () => {
     await waitFor(() => expect(bodies).toEqual([{ request_id: expect.any(String), confirms: "inv1" }]));
   });
 
-  it("reads what a removal found from its inspected step where the read has no inventory, as the server sends it", async () => {
+  it("reads what a removal of a plain folder found, its branch's commits among it, in the folder mode's shape", async () => {
     const at_risk = { commits: 1, changed: 0, untracked: 1, refs: 0 };
     const stopped = op({ state: "failed", outcome: "needs_confirmation", result: { at_risk, inventory: "inv-1" } });
-    const facts = btoa(JSON.stringify({ at_risk: ["0123456789abcdef"], untracked: [{ path: "notes.md" }] }));
+    const facts = {
+      folder: { digest: "f", folder_id: "x", entries: [{ path: "notes.md" }], bytes: 10 },
+      branch: { digest: "b", branch: { name: "quadit/SVA-12-boss" }, at_risk: ["0123456789abcdef"] },
+    };
     server.get(`${W}/operations/o1`, {
-      operation: {
-        ...stopped,
-        steps: [
-          {
-            n: 1,
-            step: "inspected",
-            at: now,
-            data: { inventory: { id: "inv1", mode: "tree", digest: "d", at_risk: true, facts } },
-          },
-        ],
-      },
+      operation: { ...stopped, inventory: { id: "inv-1", mode: "folder", digest: "d", at: now, facts } },
     });
     show([tree()], [stopped]);
     expect(await screen.findByText(/^1 commit on no other branch/)).toBeInTheDocument();

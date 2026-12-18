@@ -2,9 +2,8 @@
 // agents itself, so these run against a server of their own, one a worker,
 // whose PATH has the stand-in program first as claude and codex
 // (standin.ts). Its set-up makes the owner and the workspace, turns the
-// agents on (they are off on a new install) and waits out the quiet a
-// server keeps after taking the agents (30 s). Each test gets, beside the
-// owner's signed-in page:
+// agents on (they are off on a new install: a first take admits at once).
+// Each test gets, beside the owner's signed-in page:
 //
 //   agents    the server: the CLI as the owner, the scripts the stand-in
 //             plays from now on, and what it was started with
@@ -27,9 +26,6 @@ export { expect } from "@playwright/test";
 
 const exec = promisify(execFile);
 const API = `/api/v1/w/${WORKSPACE.slug}`;
-
-/** The quiet a server keeps after it takes the agents: nothing starts meanwhile (engine.HoldQuiet). */
-const HOLD_QUIET_MS = 30_000;
 
 export interface AgentsServer {
   url: string;
@@ -127,7 +123,7 @@ async function newRepository(dir: string) {
   await git("commit", "-q", "-m", "init");
 }
 
-/** A server with the stand-in on its PATH, set up, its agents on and its quiet over. */
+/** A server with the stand-in on its PATH, set up, its agents on. */
 async function startAgentsServer(): Promise<{ server: Server; agents: AgentsServer }> {
   // With no link in its way (macOS's /var is one): a source's folder must be as the system names it.
   const standIn = await realpath(await mkdtemp(join(tmpdir(), "quadit-e2e-standin-")));
@@ -146,9 +142,6 @@ async function startAgentsServer(): Promise<{ server: Server; agents: AgentsServ
   const { token } = (await made.json()) as { token: string };
   const on = await owner.patch("/api/v1/admin/agents", { data: { enabled: true }, headers });
   expect(on.ok(), await on.text()).toBe(true);
-  const { hold } = (await on.json()) as { hold: { bound_at: number | null } };
-  const quietEnds = (hold.bound_at ?? Date.now()) + HOLD_QUIET_MS + 500;
-  if (quietEnds > Date.now()) await new Promise((done) => setTimeout(done, quietEnds - Date.now()));
   const run = { url: server.url, dir: server.dir };
   return {
     server,

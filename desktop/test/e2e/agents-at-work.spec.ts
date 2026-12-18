@@ -20,9 +20,6 @@ import { Desktop, expect, fakeComputer, test } from "./desktop";
 
 test.skip(process.platform === "win32", "a login shell's PATH: not on Windows");
 
-/** The quiet a server keeps after it takes the agents, nothing starting meanwhile (engine.HoldQuiet). */
-const HOLD_QUIET_MS = 30_000;
-
 /** The workspace the app's set-up makes on this computer. */
 const WORKSPACE = "personal";
 
@@ -121,7 +118,7 @@ async function change(page: Page, type: string, args: Record<string, unknown>) {
 test("with an agent at work in the server on this computer, Stop in the server list and quitting ask first, and Cancel leaves it at work", async ({
   run,
 }) => {
-  // The server's quiet after it takes the agents, then a run to start.
+  // A server set up, a run to start.
   test.slow();
   const computer = fakeComputer();
   const record = standInAgents(computer.bin, run.binary);
@@ -145,7 +142,6 @@ test("with an agent at work in the server on this computer, Stop in the server l
     // The agents on (they are off on a new install), a project whose folder is a git repository, an agent of it.
     const on = await api(page, "PATCH", "/api/v1/admin/agents", { enabled: true });
     expect(on.status, JSON.stringify(on.body)).toBe(200);
-    const boundAt = (on.body as { hold?: { bound_at?: number | null } }).hold?.bound_at ?? Date.now();
     const repo = join(computer.root, "game");
     mkdirSync(repo);
     const git = (...args: string[]) => execFileSync("git", args, { cwd: repo });
@@ -175,9 +171,7 @@ test("with an agent at work in the server on this computer, Stop in the server l
       .toBe("ready");
     await change(page, "agent.create", { name: "Builder", handle: "builder", program: "claude" });
 
-    // Past the server's quiet, a task for the agent: its run starts, and the program works until it is stopped.
-    const quietEnds = boundAt + HOLD_QUIET_MS + 500;
-    if (quietEnds > Date.now()) await new Promise((done) => setTimeout(done, quietEnds - Date.now()));
+    // A task for the agent: its run starts (a first take admits at once), and the program works until it is stopped.
     await change(page, "task.create", { project: "GAME", title: "Build the arena", assignee: "@builder" });
     await expect.poll(() => recorded(record).some((line) => line.ready), { timeout: 60_000 }).toBe(true);
 

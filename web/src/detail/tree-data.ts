@@ -77,17 +77,6 @@ export function useOperation(slug: string, id: string | null) {
   });
 }
 
-/** A step's facts as sent: a Go []byte is base64 of the JSON; anything else is taken as it is. */
-function decoded(facts: unknown): unknown {
-  if (typeof facts !== "string") return facts;
-  try {
-    const bytes = Uint8Array.from(atob(facts), (c) => c.charCodeAt(0));
-    return JSON.parse(new TextDecoder().decode(bytes)) as unknown;
-  } catch {
-    return null;
-  }
-}
-
 type Part = Pick<InventoryFacts, "at_risk" | "refs"> & { entries?: PathFact[] };
 type ModeFacts = Omit<InventoryFacts, "branch" | "admin"> & {
   folder?: Part | null;
@@ -113,9 +102,7 @@ function factsOf(mode: Inventory["mode"], raw: unknown): InventoryFacts | null {
 
 /**
  * What a removal that stopped found, from the operation as its project's
- * admins read it: its inventory, or, where the read has none, the
- * inspected step's (seam.InventoryRecord, its facts base64 of their JSON).
- * Its mode's facts (runner/place) are brought to one shape: a registered
+ * admins and its asker read it: its inventory. Its mode's facts (runner/place) are brought to one shape: a registered
  * tree's as they are; a plain folder's entries as untracked; a git
  * record's entries as its folder's files, with its commits and refs at
  * risk; the branch's commits at risk with them. Named by the id a
@@ -124,11 +111,9 @@ function factsOf(mode: Inventory["mode"], raw: unknown): InventoryFacts | null {
  */
 export function inventoryOf(read: OperationRead | undefined, op: Operation): Inventory | null {
   const id = op.result?.inventory ?? read?.operation.inventory?.id ?? op.inventory_id;
-  const top = read?.operation.inventory;
-  const record =
-    top ?? read?.operation.steps?.findLast((s) => s.step === "inspected" && s.data?.inventory)?.data?.inventory;
+  const record = read?.operation.inventory;
   if (!id || !record) return null;
-  const facts = factsOf(record.mode, decoded(record.facts));
+  const facts = factsOf(record.mode, record.facts);
   return facts ? { id, mode: record.mode, facts } : null;
 }
 
