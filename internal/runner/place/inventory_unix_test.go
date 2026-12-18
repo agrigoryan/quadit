@@ -3,11 +3,13 @@
 package place
 
 import (
+	"cmp"
 	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -531,5 +533,117 @@ func TestAnInventoryPastItsCapsIsRefused(t *testing.T) {
 	_, err = s.inventory(Caps{Paths: 100, Bytes: 50, Within: DefaultCaps.Within})
 	if r, ok := AsRefusal(err); !ok || r.Reason != RefusedOverCaps {
 		t.Fatalf("bytes: %v", err)
+	}
+}
+
+// personal are the admin dir's entries the inventory takes for a
+// person's.
+func (s *scratch) personal() []string {
+	s.t.Helper()
+	var out []string
+	for _, f := range s.take().Admin {
+		out = append(out, f.Path)
+	}
+	return out
+}
+
+// editor writes an editor script that runs body on the message file ($1),
+// and gives its path.
+func (s *scratch) editor(name, body string) string {
+	s.t.Helper()
+	path := filepath.Join(filepath.Dir(s.main), name)
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+		s.t.Fatal(err)
+	}
+	return path
+}
+
+// commitWith commits a new file in the tree with args, the editor given
+// (none: ""); it says whether git made the commit.
+func (s *scratch) commitWith(editor string, args ...string) bool {
+	s.t.Helper()
+	s.write(s.tree, "f"+strconv.Itoa(len(s.git(s.tree, "rev-list", "--all")))+".txt", "x\n")
+	s.git(s.tree, "add", "-A")
+	cmd := exec.Command("git", append([]string{"commit", "-q"}, args...)...)
+	cmd.Dir, cmd.Env = s.tree, append(slices.Clone(s.env), "GIT_EDITOR="+cmp.Or(editor, "false"))
+	return cmd.Run() == nil
+}
+
+// H2: COMMIT_EDITMSG is git's when, cleaned as git cleans a message, it
+// is the message of a commit it was written for: with -m, with -F, with
+// an editor that left its comment lines, and after more commits on top.
+// An aborted commit's draft stays a person's; one aborted empty holds
+// nothing.
+func TestACommitsOwnMessageIsGitsAndADraftIsAPersons(t *testing.T) {
+	t.Parallel()
+	s := newScratch(t)
+	msgFile := filepath.Join(filepath.Dir(s.main), "msg")
+	if err := os.WriteFile(msgFile, []byte("from a file\n\nits body\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	edited := s.editor("edit.sh", `{ printf 'edited subject\n\nedited body\n'; cat "$1"; } > "$1.new" && mv "$1.new" "$1"`)
+	steps := []struct {
+		what   string
+		commit func() bool
+	}{
+		{"-m", func() bool { return s.commitWith("", "-m", "with -m") }},
+		{"-F", func() bool { return s.commitWith("", "-F", msgFile) }},
+		{"an editor", func() bool { return s.commitWith(edited) }},
+	}
+	for _, st := range steps {
+		if !st.commit() {
+			t.Fatalf("%s: no commit", st.what)
+		}
+		if got := s.personal(); len(got) != 0 {
+			t.Fatalf("%s: a commit's own message taken for a person's: %v", st.what, got)
+		}
+	}
+	if raw, _ := os.ReadFile(filepath.Join(s.admin(), "COMMIT_EDITMSG")); !strings.Contains(string(raw), "# ") {
+		t.Fatalf("the editor's message kept no comment lines: %q", raw)
+	}
+	// The message of a commit further back, as a commit amended away
+	// leaves it: its reflog names it.
+	s.git(s.tree, "commit", "-q", "--amend", "-m", "amended")
+	s.write(s.admin(), "COMMIT_EDITMSG", "edited subject\n\nedited body\n# a comment\n")
+	if got := s.personal(); len(got) != 0 {
+		t.Fatalf("an earlier commit's message taken for a person's: %v", got)
+	}
+	if s.commitWith(s.editor("draft.sh", `printf 'a draft never committed\n' > "$1"; exit 1`)) {
+		t.Fatal("the aborted commit was made")
+	}
+	if got := s.personal(); !slices.Equal(got, []string{"COMMIT_EDITMSG"}) || !s.take().AtRiskAnything() {
+		t.Fatalf("a draft not at risk: %v", got)
+	}
+	if s.commitWith(s.editor("empty.sh", "exit 0")) {
+		t.Fatal("the commit aborted empty was made")
+	}
+	if got := s.personal(); len(got) != 0 {
+		t.Fatalf("a message aborted empty taken for a person's: %v", got)
+	}
+}
+
+// H2: MERGE_MSG and SQUASH_MSG are git's only when they are HEAD's
+// message; a squash not yet committed leaves a person's.
+func TestAMergeOrSquashMessageIsGitsOnlyAsHeadsMessage(t *testing.T) {
+	t.Parallel()
+	s := newScratch(t)
+	s.git(s.main, "checkout", "-q", "-b", "side")
+	s.write(s.main, "side.txt", "side\n")
+	s.git(s.main, "add", "-A")
+	s.git(s.main, "commit", "-q", "-m", "side work")
+	s.git(s.tree, "merge", "-q", "--squash", "side")
+	if got := s.personal(); !slices.Equal(got, []string{"SQUASH_MSG"}) {
+		t.Fatalf("a squash not committed: %v", got)
+	}
+	s.git(s.tree, "commit", "-q", "--no-edit")
+	head := s.git(s.tree, "log", "-1", "--format=%B")
+	s.write(s.admin(), "SQUASH_MSG", head+"\n")
+	s.write(s.admin(), "MERGE_MSG", head+"\n# Conflicts:\n")
+	if got := s.personal(); len(got) != 0 {
+		t.Fatalf("HEAD's own message taken for a person's: %v", got)
+	}
+	s.write(s.admin(), "MERGE_MSG", "with -m\n")
+	if got := s.personal(); !slices.Equal(got, []string{"MERGE_MSG"}) {
+		t.Fatalf("a message not HEAD's: %v", got)
 	}
 }

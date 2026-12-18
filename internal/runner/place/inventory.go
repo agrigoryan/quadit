@@ -279,6 +279,7 @@ func (iv *inventorying) take() (*Inventory, error) {
 	if err != nil {
 		return nil, err
 	}
+	personal = slices.DeleteFunc(personal, func(name string) bool { return iv.messageGenerated(admin, name) })
 	otherHeads, err := iv.worktrees(inv.FolderID, branchRef)
 	if err != nil {
 		return nil, err
@@ -426,10 +427,69 @@ func (iv *inventorying) fsmonitor() error {
 
 // adminGenerated are the entries of a linked worktree's admin dir that
 // git writes for itself (and our two lock files): everything else there
-// is a person's (a commit message, config.worktree, info/, a hook) and is
-// inventoried as such (H2).
+// is a person's (a draft message, config.worktree, info/, a hook) and is
+// inventoried as such (H2); a message file that is git's copy of a
+// commit's message is git's (messageGenerated).
 var adminGenerated = []string{"HEAD", "ORIG_HEAD", "FETCH_HEAD", "AUTO_MERGE", "index", "logs", "refs", "commondir", "gitdir",
 	"quadit-checkout.lock", "quadit-present.lock"}
+
+// The message files git leaves in the admin dir, and how many commits
+// reachable from HEAD a COMMIT_EDITMSG is compared with (past them, it
+// stays a person's: at risk, never lost).
+const (
+	commitMsg        = "COMMIT_EDITMSG"
+	mergeMsg         = "MERGE_MSG"
+	squashMsg        = "SQUASH_MSG"
+	messagesCompared = 10000
+	messageMost      = 1 << 20
+)
+
+// messageGenerated is whether the admin dir's message file name is git's
+// own copy of a commit's message, not a person's draft: its content,
+// cleaned as git cleans a message (stripspace --strip-comments), is the
+// message of a commit it was written for. For COMMIT_EDITMSG that is a
+// commit HEAD's reflog names or HEAD reaches; for MERGE_MSG and
+// SQUASH_MSG, HEAD itself. A content that cleans to nothing (a commit
+// aborted with an empty message) holds nothing of a person's. Anything
+// that cannot be read stays a person's.
+func (iv *inventorying) messageGenerated(admin, name string) bool {
+	if name != commitMsg && name != mergeMsg && name != squashMsg {
+		return false
+	}
+	path := filepath.Join(admin, name)
+	st, err := os.Lstat(path)
+	if err != nil || !st.Mode().IsRegular() || st.Size() > messageMost {
+		return false
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	cleaned, err := iv.git(iv.in.Tree, raw, "stripspace", "--strip-comments")
+	if err != nil {
+		return false
+	}
+	msg := strings.TrimRight(string(cleaned), "\n")
+	if msg == "" {
+		return true
+	}
+	lists := [][]string{{"log", "-1", "-z", "--format=%B", "HEAD"}}
+	if name == commitMsg {
+		lists = [][]string{{"log", "-g", "-z", "--format=%B", "HEAD"}, {"log", "-z", "--format=%B", "--max-count=" + strconv.Itoa(messagesCompared), "HEAD"}}
+	}
+	for _, args := range lists {
+		out, err := iv.git(iv.in.Tree, nil, args...)
+		if err != nil {
+			continue // no reflog, or no HEAD: nothing matches there
+		}
+		for m := range strings.SplitSeq(string(out), "\x00") {
+			if strings.TrimRight(m, "\n") == msg {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // adminOperations are entries an operation in progress leaves.
 var adminOperations = []string{"MERGE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD", "sequencer"}

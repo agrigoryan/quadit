@@ -234,12 +234,9 @@ func TestADueTreeIsCleanedUpUnderAFreshIDAndBacksOff(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "claude")
 	src, tree, branch, _ := w.doneTree("SVA-12")
-	git(t, src.Path, "merge", "-q", "--ff-only", branch) // its work is in: nothing at risk
-	// A commit message left in the admin dir is a person's (H2): at risk.
-	admin := gitOut(t, filepath.Join(w.dir, dirWork, tree), "rev-parse", "--absolute-git-dir")
-	if err := os.Remove(filepath.Join(admin, "COMMIT_EDITMSG")); err != nil {
-		t.Fatal(err)
-	}
+	// Its work is in: nothing at risk (its COMMIT_EDITMSG is its commit's
+	// own message, git's).
+	git(t, src.Path, "merge", "-q", "--ff-only", branch)
 	var refusedStarts atomic.Int32
 	w.eng.FailStart = func(s seam.OpStart) error {
 		if s.Tree == "refused" {
