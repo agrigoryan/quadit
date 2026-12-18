@@ -11,6 +11,7 @@ import { useSettingsBase } from "@/settings/base";
 import { ProjectGeneral } from "@/settings/projects/general";
 import { ProjectLabels } from "@/settings/projects/labels";
 import { ProjectPreferences } from "@/settings/projects/preferences";
+import { ProjectSource } from "@/settings/projects/source";
 import { ProjectStatuses } from "@/settings/projects/statuses";
 import { ProjectTemplates } from "@/settings/projects/templates";
 import { Page } from "@/ui/page-layout";
@@ -18,7 +19,7 @@ import { ProjectGlyph } from "@/ui/project-glyph";
 import { Badge } from "@/ui/badge";
 import { EmptyState } from "@/ui/empty";
 
-const TABS = ["general", "statuses", "labels", "templates", "preferences"] as const;
+const TABS = ["general", "source", "statuses", "labels", "templates", "preferences"] as const;
 
 /** A project by its key in the address, an archived one too: its settings still open; a trashed one's do not. */
 function useProjectInAddress(): Project | undefined {
@@ -126,6 +127,7 @@ function ProjectSettings({ project, rootOf, back, backLabel }: SettingsProps) {
             path="general"
             element={<ProjectGeneral key={project.id} project={project} admin={admin} rootOf={rootOf} />}
           />
+          <Route path="source" element={<ProjectSource key={project.id} project={project} />} />
           <Route path="statuses" element={<ProjectStatuses project={project} admin={admin} />} />
           <Route path="labels" element={<ProjectLabels project={project} />} />
           <Route path="templates" element={<ProjectTemplates project={project} />} />

@@ -388,6 +388,45 @@ describe("a chat's page", () => {
     );
   });
 
+  it("says how its project's folder merges and pushes the tasks' branches, as the source says now", async () => {
+    load({ chats: [chat(1)] });
+    const source = (merge: string, mode = "worktree") => ({
+      source: {
+        id: "s1",
+        project_id: "p1",
+        path: "/srv/game",
+        mode,
+        merge,
+        push: "after_merge",
+        rev: 1,
+        state: "ready",
+      },
+      in_use: { runs: 0, operations: 0, quarantined: 0 },
+      worktrees: [],
+    });
+    const draw = (answer: ReturnType<typeof source>) => {
+      vi.spyOn(api, "get").mockImplementation(async (path: string) => {
+        if (path.endsWith("/projects/SVA/source")) return answer;
+        if (path.includes("/events?")) return { events: [], more: false };
+        if (path.includes("/chats/C-1?raw=1")) return { chat: chat(1), messages: [], attachments: [], runs: [] };
+        throw new Error(`unexpected ${path}`);
+      });
+      localStorage.setItem("quadit.chat.side", "true");
+      at("/acme/chat/C-1", <ChatPage />, "/acme/chat/:key");
+    };
+    draw(source("ask"));
+    expect(
+      await screen.findByText(
+        "Its project's folder: merges after a person approves, then pushes to origin if only the tasks' work would go",
+      ),
+    ).toBeTruthy();
+    cleanup();
+    vi.restoreAllMocks();
+    draw(source("auto", "in_place"));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText(/Its project's folder/)).toBeNull();
+  });
+
   it("renames it with Enter, and Escape leaves the title as it was", async () => {
     const sent = posts();
     open({ chats: [chat(1)] });
@@ -551,6 +590,33 @@ describe("a new chat as the empty chat", () => {
     at("/acme/chats/new", <NewChatPage />, "/acme/chats/new");
     expect(
       await screen.findByText("Runs in the project's main checkout; the tasks it makes get worktrees of their own."),
+    ).toBeTruthy();
+  });
+
+  it("says how the tasks it makes are merged and pushed, as the project's source says", async () => {
+    load();
+    vi.spyOn(api, "get").mockImplementation(async (path: string) =>
+      path.endsWith("/projects/SVA/source")
+        ? {
+            source: {
+              id: "s1",
+              path: "/srv/game",
+              mode: "worktree",
+              merge: "ask",
+              push: "never",
+              rev: 1,
+              state: "ready",
+            },
+            in_use: { runs: 0, operations: 0, quarantined: 0 },
+            worktrees: [],
+          }
+        : { outlook: "starts", mode: "worktree" },
+    );
+    at("/acme/chats/new", <NewChatPage />, "/acme/chats/new");
+    expect(
+      await screen.findByText(
+        "Runs in the project's main checkout; the tasks it makes get worktrees of their own. Their branches: merges after a person approves; you push.",
+      ),
     ).toBeTruthy();
   });
 

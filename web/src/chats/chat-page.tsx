@@ -33,6 +33,7 @@ import { cx } from "@/lib/cx";
 import { keep, readKept } from "@/lib/kept";
 import { t } from "@/lib/i18n";
 import { usePageTitle } from "@/lib/ui-state";
+import { useSource } from "@/settings/projects/source-data";
 import { chatPath, taskPath } from "@/nav/task-link";
 import type { Chat } from "@/types/chats";
 import { isOpenRun, type Run } from "@/types/runs";
@@ -97,7 +98,25 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** Where the chat's agent runs: its run at work (as a task's side shows it), else where its last one ran. */
+/**
+ * How the chat's agent merges and pushes its tasks' finished branches, as
+ * its project's source says now (a run under way may have been told
+ * otherwise when it began); nothing for a source that is not of worktrees.
+ */
+function MergePushLine({ chat }: { chat: Chat }) {
+  const key = useLookup("projects")[chat.project_id]?.key;
+  const source = useSource(key ?? null).data?.source;
+  if (!source || source.mode !== "worktree") return null;
+  return (
+    <p className="text-xs text-ink-2">
+      {t("chats.side.folderNow", {
+        how: t(`chats.side.merge.${source.merge ?? "auto"}.${source.push ?? "after_merge"}`),
+      })}
+    </p>
+  );
+}
+
+/** Where the chat's agent runs: its run at work (as a task's side shows it), else where its last one ran; and how its project's folder merges and pushes. */
 function WhereItRuns({ chat }: { chat: Chat }) {
   const runs = useRows("runs");
   const working = runs
@@ -120,6 +139,7 @@ function WhereItRuns({ chat }: { chat: Chat }) {
       ) : (
         <p className="text-xs text-ink-2">{t("chats.side.notRunYet")}</p>
       )}
+      <MergePushLine chat={chat} />
     </section>
   );
 }

@@ -16,13 +16,16 @@ import { vi } from "vitest";
 class Refusal {
   constructor(
     readonly status: number,
-    readonly error: { message?: string; code?: string } | undefined,
+    readonly error: Record<string, unknown> | undefined,
   ) {}
 }
 
-/** The server answers with this status and message (and code, when the app tells refusals apart by it). */
-export const refuse = (status: number, message?: string, code?: string) =>
-  new Refusal(status, message === undefined && code === undefined ? undefined : { message, code });
+/** The server answers with this status and message (and code, when the app tells refusals apart by it; and more of the error, such as an in_use refusal's counts). */
+export const refuse = (status: number, message?: string, code?: string, more?: Record<string, unknown>) =>
+  new Refusal(
+    status,
+    message === undefined && code === undefined && more === undefined ? undefined : { message, code, ...more },
+  );
 
 /** What a path answers: the value itself (sent as JSON), a `refuse(...)`, or a function of the request's body giving either. */
 type Answer = unknown;
@@ -68,6 +71,8 @@ export interface FakeServer {
   post(path: string | RegExp, answer: Answer): void;
   /** The same for PATCH. */
   patch(path: string | RegExp, answer: Answer): void;
+  /** The same for PUT. */
+  put(path: string | RegExp, answer: Answer): void;
   /** The same for DELETE. */
   del(path: string | RegExp, answer: Answer): void;
   /** Holds back the answers to this path (GET unless said otherwise): each request waits in `calls` for the test. */
@@ -94,6 +99,7 @@ export function fakeServer(): FakeServer {
     get: (path, answer) => set("GET", path, answer),
     post: (path, answer) => set("POST", path, answer),
     patch: (path, answer) => set("PATCH", path, answer),
+    put: (path, answer) => set("PUT", path, answer),
     del: (path, answer) => set("DELETE", path, answer),
     hold(path, method = "GET") {
       const held: HeldCall[] = [];

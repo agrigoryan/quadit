@@ -22,7 +22,7 @@ export interface Live<T> {
 }
 
 /** The key a live read of `path` is cached under. */
-const liveKey = (slug: string, path: string | null) => [...inWorkspace(slug), "live", path] as const;
+export const liveKey = (slug: string, path: string | null) => [...inWorkspace(slug), "live", path] as const;
 
 /**
  * GET a path under the workspace (`/dashboard?project=SVA`) and keep the

@@ -14,6 +14,8 @@ export class ApiError extends Error {
   allowed?: string[];
   nearest?: string;
   index?: number;
+  /** What is in use, for an in_use refusal: counts, never ids. */
+  counts?: Partial<Record<"runs" | "operations" | "quarantined" | "elsewhere", number>>;
 
   constructor(status: number, body: Partial<ApiError> & { message?: string }) {
     super(body.message ?? `request failed (${status})`);
@@ -24,6 +26,7 @@ export class ApiError extends Error {
     this.allowed = body.allowed;
     this.nearest = body.nearest;
     this.index = body.index;
+    this.counts = body.counts;
   }
 }
 

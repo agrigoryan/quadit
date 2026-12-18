@@ -9,12 +9,14 @@ import { meStrings } from "@/i18n/en/settings-me";
 import { projectStrings } from "@/i18n/en/settings-projects";
 import { secretStrings } from "@/i18n/en/settings-secrets";
 import { sharedStrings } from "@/i18n/en/settings-shared";
+import { sourceStrings } from "@/i18n/en/settings-source";
 import { workspaceStrings } from "@/i18n/en/settings-workspace";
 
 export const settings = {
   ...sharedStrings,
   ...workspaceStrings,
   ...projectStrings,
+  ...sourceStrings,
   ...agentStrings,
   ...automationStrings,
   ...secretStrings,
