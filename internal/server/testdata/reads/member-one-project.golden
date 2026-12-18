@@ -4415,6 +4415,7 @@ seq: 337
   "created_by": "<@aram>",
   "created_seq": 93,
   "deleted_at": 1700000000000,
+  "deleted_by": "<@aram>",
   "id": "<task SVA-4>",
   "key": "SVA-4",
   "number": 4,

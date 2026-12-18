@@ -109,7 +109,7 @@ type Chat struct {
 	ActivitySeq int64      `json:"activity_seq" db:"activity_seq"` // the last event on it or in it
 	ArchivedAt  int64      `json:"archived_at,omitempty" db:"archived_at,null"`
 	DeletedAt   int64      `json:"deleted_at,omitempty" db:"deleted_at,null"`
-	DeletedBy   string     `json:"-" db:"deleted_by,null"`
+	DeletedBy   string     `json:"deleted_by,omitempty" db:"deleted_by,null"`
 }
 
 // Key is the chat's key, C-<number>.

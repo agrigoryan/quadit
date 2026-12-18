@@ -138,6 +138,7 @@ export interface Chat {
   activity_seq: number;
   archived_at?: number;
   deleted_at?: number;
+  deleted_by?: string;
   key: string;
 }
 
@@ -909,6 +910,7 @@ export interface Task {
   activity_seq: number;
   archived_at?: number;
   deleted_at?: number;
+  deleted_by?: string;
 }
 
 export interface TaskExtras {

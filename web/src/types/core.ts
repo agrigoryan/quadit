@@ -222,6 +222,8 @@ export type Task = {
   activity_seq: number;
   archived_at?: number;
   deleted_at?: number;
+  /** Who put it in the trash: a user id. */
+  deleted_by?: string;
   /** What a task carries that is not worth a column yet; the server never sorts or filters by it. */
   extras?: Record<string, unknown>;
 };
