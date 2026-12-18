@@ -49,7 +49,7 @@ import { Markdown } from "@/ui/markdown";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/ui/menu";
 
 /** True once the element has been on screen: an ended run's transcript is read when it is scrolled to. */
-function useSeen(ref: React.RefObject<HTMLElement | null>, wanted: boolean): boolean {
+export function useSeen(ref: React.RefObject<HTMLElement | null>, wanted: boolean): boolean {
   const [seen, setSeen] = useState(false);
   useEffect(() => {
     const element = ref.current;
@@ -64,7 +64,7 @@ function useSeen(ref: React.RefObject<HTMLElement | null>, wanted: boolean): boo
 }
 
 /** The note under a starting run's line, by its stage; none once it works. */
-function startingNote(stage: RunStage | undefined) {
+export function startingNote(stage: RunStage | undefined) {
   if (stage === "working") return null;
   if (stage === "preparing") return "transcript.preparing" as const;
   if (stage === "resuming") return "transcript.resuming" as const;
@@ -79,7 +79,7 @@ const REPLY_MOST = 64 * 1024;
  * trimmed, or the reply their start because it was cut. Only then are they
  * left out of the block, the reply saying them.
  */
-function sameWords(last: string, reply: string): boolean {
+export function sameWords(last: string, reply: string): boolean {
   const a = last.trim();
   const b = reply.trim();
   if (a === b) return true;
@@ -98,7 +98,7 @@ function worked(run: Run, now: number): string | null {
 }
 
 /** The last words of a run, its transcript's last text, for a run that ended with no reply. */
-const lastWords = (entries: Entry[]) => entries.findLast((entry) => entry.kind === "text");
+export const lastWords = (entries: Entry[]) => entries.findLast((entry) => entry.kind === "text");
 
 interface Props {
   run: Run;
@@ -366,7 +366,7 @@ export function RunBlock({
  * while that is on its way. A refusal (what it was asked was deleted since,
  * the task closed) is said, and the task is read again: the button goes.
  */
-function RetryButton({ run }: { run: Run }) {
+export function RetryButton({ run }: { run: Run }) {
   const [busy, setBusy] = useState(false);
   return (
     <span>

@@ -55,7 +55,7 @@ interface BoxProps {
 }
 
 /** A small text box with its two buttons: used to edit a comment and to reply. */
-function SmallComposer({ label, projectId, initial = "", submitLabel, onSubmit, onCancel, below }: BoxProps) {
+export function SmallComposer({ label, projectId, initial = "", submitLabel, onSubmit, onCancel, below }: BoxProps) {
   const [body, setBody] = useState(initial);
   const submit = () => body.trim() && onSubmit(body.trim());
   return (

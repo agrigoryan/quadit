@@ -23,6 +23,12 @@ import { isOpenRun, type Run } from "@/types/runs";
 import { Button } from "@/ui/button";
 import { ConfirmDialog } from "@/ui/confirm-dialog";
 
+/** Asks the computer to stop the run in order, shown at once (the run's row says a stop was asked, and by whom). */
+export const askToStop = (run: Run, me: string | undefined) =>
+  send({ type: "run.stop", args: { id: run.id } }, (tx) =>
+    tx.patch("runs", run.id, { stop_requested_at: Date.now(), stop_requested_by: me ?? null }),
+  );
+
 /**
  * Stop, and Force stop while a stop is under way, for whoever may write the
  * run's task's project (a task in the trash too: its agent may still be at
@@ -43,10 +49,7 @@ export function RunStop({ run, className }: { run: Run; className?: string }) {
   // A queued run stops at once; Force stop is for a program that is there to kill, and is asked once.
   const canForce = stopping && !run.forced && (run.state === "claimed" || run.state === "running");
 
-  const stop = () =>
-    send({ type: "run.stop", args: { id: run.id } }, (tx) =>
-      tx.patch("runs", run.id, { stop_requested_at: Date.now(), stop_requested_by: me ?? null }),
-    );
+  const stop = () => askToStop(run, me);
   const force = async () => {
     const args: Changes["run.stop"] = { id: run.id, force: true };
     try {

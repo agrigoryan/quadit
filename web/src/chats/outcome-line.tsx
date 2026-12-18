@@ -67,23 +67,27 @@ function TaskKeyLink({ task }: { task: Task }) {
   );
 }
 
-/** One outcome told to the chat, with when. */
-export const OutcomeLine = memo(function OutcomeLine({
-  taskId,
-  outcome,
-  at,
-}: {
+interface Props {
   taskId: string;
   outcome: HandoffOutcome;
   at: number;
-}) {
+}
+
+/** The sentence with the task's key a link; null for a task the reader does not have now. */
+function useOutcomeParts(taskId: string, outcome: HandoffOutcome): ReactNode[] | null {
   // Only of a task the reader has now, by its key now: one moved out of their reach takes its line with it.
   useEnsureTasks(useMemo(() => [taskId], [taskId]));
   const task = useRowEvenIfGone("tasks", taskId);
   if (!task) return null;
   const [before, after = ""] = outcomeSentence(outcome).split(KEY);
+  return [before, <TaskKeyLink key="task" task={task} />, after];
+}
+
+/** One outcome told to the chat, with when. */
+export const OutcomeLine = memo(function OutcomeLine({ taskId, outcome, at }: Props) {
+  const parts = useOutcomeParts(taskId, outcome);
+  if (!parts) return null;
   const reason = failedReason(outcome);
-  const parts: ReactNode[] = [before, <TaskKeyLink key="task" task={task} />, after];
   return (
     <li data-outcome={outcome.outcome} className="flex items-start gap-2 px-3 text-xs leading-5 text-ink-2">
       <span className="flex h-5 w-5 shrink-0 items-center justify-center text-ink-3">
@@ -95,6 +99,22 @@ export const OutcomeLine = memo(function OutcomeLine({
         </p>
         {reason && <p className="mt-0.5 border-l-2 border-line pl-2 text-ink-2">{reason}</p>}
       </div>
+    </li>
+  );
+});
+
+/** One outcome told to the chat, as a thin centred line of its conversation (chats/conversation.tsx), with when. */
+export const OutcomeThinLine = memo(function OutcomeThinLine({ taskId, outcome, at }: Props) {
+  const parts = useOutcomeParts(taskId, outcome);
+  if (!parts) return null;
+  const reason = failedReason(outcome);
+  return (
+    <li
+      data-outcome={outcome.outcome}
+      className="px-6 text-center text-xs leading-5 text-ink-3 [overflow-wrap:anywhere]"
+    >
+      {parts}
+      {reason && ` ${reason}`} <When at={at} />
     </li>
   );
 });

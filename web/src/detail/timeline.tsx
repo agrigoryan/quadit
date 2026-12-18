@@ -142,7 +142,7 @@ interface Props {
 }
 
 /** "Show earlier activity": reads the page of the task's history before what is shown. */
-function ShowEarlier({ taskId }: { taskId: string }) {
+export function ShowEarlier({ taskId }: { taskId: string }) {
   const [reading, setReading] = useState(false);
   const read = () => {
     setReading(true);

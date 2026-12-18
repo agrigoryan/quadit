@@ -110,7 +110,7 @@ export function outlookWords(outlook: Outlook, agent: Member, project: string, n
   }
 }
 
-function OutlookLine({ task, agent }: { task: TaskOrChat; agent: Member }) {
+export function OutlookLine({ task, agent }: { task: TaskOrChat; agent: Member }) {
   const now = useNow();
   const project = useLookup("projects")[task.row.project_id];
   // Read again as runs and members change, and on a beat: a computer coming or going is no event.
