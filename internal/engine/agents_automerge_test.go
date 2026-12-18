@@ -227,3 +227,41 @@ func TestAMergeByItselfIsQueuedOnlyWhenItMay(t *testing.T) {
 		}
 	})
 }
+
+// TestAMergeThatDidNotPushSaysWhy: a merge done and not pushed carries
+// the runner's code in its public result's why, and the task's message
+// says it in words a person can act on; a code that is none, or one on a
+// merge that pushed, is refused.
+func TestAMergeThatDidNotPushSaysWhy(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		as := autoWorld(t, st, core.MergeAuto)
+		as.do(as.owner.ID, "task.update", M{"id": as.key, "status": "Done"})
+		as.end(core.RunDone)
+		as.reaped()
+		op := as.merges()[0]
+		q, _ := as.pendingOp(op.ID)
+		as.ok("start", as.r.Start(as.fence(), seam.OpStart{ID: op.ID, Kind: seam.OpMerge, Tree: q.Tree, Version: q.Version}))
+		as.ok("checked", as.r.Step(as.fence(), op.ID, seam.StepNone, seam.StepChecked, seam.StepFacts{Checked: &seam.MergeChecked{BaseBefore: baseB0, Head: headH1}}))
+		as.ok("merging", as.r.Step(as.fence(), op.ID, seam.StepChecked, seam.StepMergingBefore, seam.StepFacts{}))
+		as.ok("merged", as.r.Step(as.fence(), op.ID, seam.StepMergingBefore, seam.StepMerged,
+			seam.StepFacts{Merged: &seam.MergeResult{OID: mergeM1, Parents: []string{baseB0, headH1}}}))
+		for _, bad := range []seam.Outcome{{State: seam.OpDone, Outcome: seam.MergedNotPushed, Reason: "pushy"},
+			{State: seam.OpDone, Outcome: seam.MergedPushed, Reason: core.NotPushedBaseAhead}} {
+			if err := as.r.Finish(as.fence(), op.ID, bad); err == nil {
+				t.Fatalf("finished %+v", bad)
+			}
+		}
+		as.ok("finish", as.r.Finish(as.fence(), op.ID, seam.Outcome{State: seam.OpDone, Outcome: seam.MergedNotPushed, Reason: core.NotPushedBaseAhead,
+			Words: "not pushed: main has 1 commit no merge made"}))
+		if said := as.said(); !strings.Contains(said.Body, "main has commits that no task made, so Quadit did not push: push it yourself") ||
+			strings.Contains(said.Body, "says why") {
+			t.Fatalf("said: %q", said.Body)
+		}
+		f, _, err := as.e.OperationFacts(as.ctx(), as.ws.ID, op.ID)
+		as.ok("facts", err)
+		if v := engine.ViewOperation(f, engine.OperationSight{}); !strings.Contains(string(v.Result), `"why":"base_ahead"`) {
+			t.Fatalf("the public result: %s", v.Result)
+		}
+	})
+}

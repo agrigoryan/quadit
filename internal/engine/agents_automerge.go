@@ -122,7 +122,7 @@ func (c *cx) tellMerge(op core.Operation, why string, paths []string) error {
 	case seam.MergedPushed:
 		body = "Quadit merged " + what + " and pushed it to origin, as the task finished."
 	case seam.MergedNotPushed, seam.MergedPushUnknown:
-		body = "Quadit merged " + what + " as the task finished; " + notPushed(op.Outcome, m.MayPush) + "."
+		body = "Quadit merged " + what + " as the task finished; " + PushWords(why, m.Base) + "."
 	case seam.AlreadyIn:
 		body = "Quadit found " + what + " merged already."
 	default:
@@ -144,15 +144,32 @@ func (c *cx) tellMerge(op core.Operation, why string, paths []string) error {
 	return c.notifyTask(asker, core.NoteComment, t, about{entity: "message", id: cm.ID, text: body})
 }
 
-// notPushed is why a merge by itself was not pushed, in fixed words.
-func notPushed(outcome string, mayPush bool) string {
-	switch {
-	case !mayPush:
-		return "it is not pushed: the project does not push after a merge"
-	case outcome == seam.MergedPushUnknown:
-		return "whether the push to origin went through is not known"
+// PushWords say, in a sentence a person can act on, why a merge into base
+// did not push (core.NotPushedWhys).
+func PushWords(why, base string) string {
+	switch why {
+	case core.NotPushedNever:
+		return "the project does not push after a merge, so Quadit did not push: push " + base + " yourself when you want it on origin"
+	case core.NotPushedNoRemote:
+		return "the source has no origin to push to"
+	case core.NotPushedBaseAhead:
+		return base + " has commits that no task made, so Quadit did not push: push it yourself"
+	case core.NotPushedDestination:
+		return "the source's push settings send it somewhere Quadit does not push to: push " + base + " yourself"
+	case core.NotPushedOriginMoved:
+		return "origin's " + base + " moved and the merge is not on top of it, so Quadit did not push: pull, then push " + base + " yourself"
+	case core.NotPushedUnreadable:
+		return "origin could not be read, so Quadit did not push: push " + base + " yourself once it can be"
+	case core.NotPushedRefused:
+		return "origin or a hook refused the push: see why in the operation's diagnostics, then push " + base + " yourself"
+	case core.NotPushedOutOfTime:
+		return "the merge ran out of time before the push: push " + base + " yourself"
+	case core.NotPushedInterrupted:
+		return "Quadit stopped before the push was proven: check origin's " + base + ", and push it yourself if it is not there"
+	case core.NotPushedUnknown:
+		return "whether the push went through is not known: check origin's " + base + ", and push it yourself if it is not there"
 	}
-	return "it is not pushed: the push to origin did not go through (the operation says why)"
+	return "Quadit did not push it: push " + base + " yourself"
 }
 
 // mergeWhy is why a merge by itself did not merge, in fixed words.

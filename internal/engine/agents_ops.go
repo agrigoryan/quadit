@@ -775,6 +775,9 @@ func finishEvidence(op core.Operation, steps []seam.StepRecord, o seam.Outcome) 
 	if !slices.Contains(opDoneMerge, o.Outcome) {
 		return refused("bad_args", "a merge ends done %v, not %q", opDoneMerge, o.Outcome)
 	}
+	if o.Reason != "" && (o.Outcome != seam.MergedNotPushed && o.Outcome != seam.MergedPushUnknown || !slices.Contains(core.NotPushedWhys, o.Reason)) {
+		return refused("bad_args", "a merge done %s gives no reason %q (a merge not pushed: one of %v)", o.Outcome, o.Reason, core.NotPushedWhys)
+	}
 	switch o.Outcome {
 	case seam.AlreadyIn:
 		if last == seam.StepNone || last == seam.StepChecked {
@@ -804,6 +807,22 @@ func finishEvidence(op core.Operation, steps []seam.StepRecord, o seam.Outcome) 
 	return noEvidence(o.Outcome)
 }
 
+// pushWhy is why a merge that merged did not push, as a code
+// (core.NotPushedWhys): never when it might not push, whatever the runner
+// says; else the runner's; else, not proven, push_unknown; "" when the
+// runner gave none.
+func pushWhy(o seam.Outcome, m *core.OperationMerge) string {
+	switch {
+	case m != nil && !m.MayPush:
+		return core.NotPushedNever
+	case o.Reason != "":
+		return o.Reason
+	case o.Outcome == seam.MergedPushUnknown:
+		return core.NotPushedUnknown
+	}
+	return ""
+}
+
 // finish writes an operation's end and what follows from it.
 func (c *cx) finish(op *core.Operation, o seam.Outcome) error {
 	res := opResult{Paths: o.Paths, Merged: o.Merged, Recovered: o.Recovered}
@@ -830,6 +849,11 @@ func (c *cx) finish(op *core.Operation, o seam.Outcome) error {
 	if err != nil {
 		return err
 	}
+	why := o.Reason
+	if o.State == seam.OpDone && (o.Outcome == seam.MergedNotPushed || o.Outcome == seam.MergedPushUnknown) {
+		why = pushWhy(o, m)
+		res.Reason = why
+	}
 	if o.State == seam.OpDone && o.Outcome == seam.Asked {
 		res.Asked = &mergeTuple{Head: m.Head, Base: m.Base, MayPush: m.MayPush}
 		decision, why, err := c.askMerge(*op, *m)
@@ -846,7 +870,7 @@ func (c *cx) finish(op *core.Operation, o seam.Outcome) error {
 	if err := c.setOp(op, set, store.Eq("state", core.OpRunning)); err != nil {
 		return err
 	}
-	if err := c.tellMerge(*op, o.Reason, o.Paths); err != nil {
+	if err := c.tellMerge(*op, why, o.Paths); err != nil {
 		return err
 	}
 	treeSet := map[string]any{}
