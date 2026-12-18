@@ -772,7 +772,7 @@ func epicCommentEntry(e core.Epic, cm core.Message) store.SearchDoc {
 // page only those who may see the page see them.
 func (c *cx) commentTarget(cm core.Message) (target, error) {
 	row := target{table: "messages", entity: "message", id: cm.ID}
-	o, err := c.ownerOf(cm.ThreadID)
+	o, err := c.ownerInReach(cm.ThreadID, "message", cm.ID)
 	if err != nil {
 		return row, err
 	}
@@ -794,6 +794,11 @@ type commentUpdateArgs struct {
 // comment carries that: asked through a reply, it is done to the first.
 func commentUpdate(c *cx, a commentUpdateArgs) error {
 	cm, err := loadLive[core.Message](c, "message", "id", a.ID)
+	if err != nil {
+		return err
+	}
+	// Out of reach is as not there, before anything is said of it.
+	row, err := c.commentTarget(cm)
 	if err != nil {
 		return err
 	}
@@ -829,10 +834,6 @@ func commentUpdate(c *cx, a commentUpdateArgs) error {
 		if cm.Kind != core.MessageResult {
 			return invalid("evidence", "evidence is a result's, and this message is not one: post the result with its evidence")
 		}
-	}
-	row, err := c.commentTarget(cm)
-	if err != nil {
-		return err
 	}
 	if a.Evidence != nil && !reflect.DeepEqual(a.Evidence, cm.Extras.Evidence) {
 		now := cm.Extras
@@ -942,12 +943,13 @@ func commentDelete(c *cx, a idArgs) error {
 	if err != nil {
 		return err
 	}
-	if cm.AuthorID != c.actor.UserID && !c.actor.Role.AtLeast(core.RoleAdmin) {
-		return forbidden("only its author, or an admin, can delete a comment")
-	}
+	// Out of reach is as not there, before anything is said of it.
 	row, err := c.commentTarget(cm)
 	if err != nil {
 		return err
+	}
+	if cm.AuthorID != c.actor.UserID && !c.actor.Role.AtLeast(core.RoleAdmin) {
+		return forbidden("only its author, or an admin, can delete a comment")
 	}
 	if err := c.tx.Unindex(c.ctx, cm.ID); err != nil {
 		return err

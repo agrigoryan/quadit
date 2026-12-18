@@ -294,18 +294,28 @@ func (c *cx) noAgentKeeps() error {
 // agent outside any run, every chat but its own (a chat has one agent).
 func (c *cx) anyChat(field, ref string) (core.Chat, error) {
 	ch, err := findChat(c.ctx, c.tx, field, ref)
-	if err != nil || c.system {
+	if err != nil {
 		return ch, err
+	}
+	if !c.reachesChat(ch) {
+		return ch, ChatNotFound(field, ref)
+	}
+	return ch, nil
+}
+
+// reachesChat says whether the caller reaches chat ch: its project read by
+// both the member and the credential, ChatReach for a run, and for an
+// agent outside a run its own chats alone.
+func (c *cx) reachesChat(ch core.Chat) bool {
+	if c.system {
+		return true
 	}
 	var runThread core.ThreadID
 	if c.run != nil {
 		runThread = c.run.ThreadID
 	}
-	if !c.actor.Scope.MayRead(ch.ProjectID) || !c.scope.MayRead(ch.ProjectID) || !ChatReach(runThread, ch.ThreadID) ||
-		c.actor.Kind == core.KindAgent && c.run == nil && ch.AgentID != c.actor.UserID {
-		return ch, ChatNotFound(field, ref)
-	}
-	return ch, nil
+	return c.actor.Scope.MayRead(ch.ProjectID) && c.scope.MayRead(ch.ProjectID) && ChatReach(runThread, ch.ThreadID) &&
+		(c.actor.Kind != core.KindAgent || c.run != nil || ch.AgentID == c.actor.UserID)
 }
 
 // ChatReach is the one rule of what a run's credential reaches of chats,

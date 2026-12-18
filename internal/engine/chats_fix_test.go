@@ -2,6 +2,8 @@ package engine_test
 
 import (
 	"errors"
+	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -9,6 +11,7 @@ import (
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
+	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
@@ -664,6 +667,51 @@ func TestAResultIsToldHoweverTheRunEnds(t *testing.T) {
 		w.finish2(o.r, c, "Built.")
 		if waits := w.task("SVA-1").WaitingOnID; waits != o.alpha || len(o.told()) != 0 {
 			t.Fatalf("archived chat: waiting on %q, %d told", waits, len(o.told()))
+		}
+	})
+}
+
+// TestARunTouchesNoMessageOrFileOfAnotherChat: a run on a task that knows
+// the id of a message or a file in a chat that is not its own may not
+// resolve, edit, delete, remove or restore it: it is told it is not there,
+// in the words of an id never made.
+func TestARunTouchesNoMessageOrFileOfAnotherChat(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		o := newOutcomeWorld(t, st)
+		w := o.world
+		said := w.do(o.mia, "message.create", M{"chat": o.chat, "body": "The boss has three phases."}).Ref
+		file := w.uploaded(o.mia, "plan.txt", "text/plain", 10)
+		att := w.do(o.mia, "attachment.add", M{"file": file, "chat": o.chat, "message": said}).Ref
+		gone := w.do(o.mia, "attachment.add", M{"file": w.uploaded(o.mia, "old.txt", "text/plain", 10), "chat": o.chat, "message": said}).Ref
+		w.do(o.mia, "attachment.remove", M{"id": gone})
+		c := o.claimOf("SVA-1")
+		words := func(err error, ref string) string {
+			e, ok := errors.AsType[*engine.Error](err)
+			if !ok {
+				return "not a refusal: " + fmt.Sprint(err)
+			}
+			return e.Code + " [" + e.Field + "] " + strings.ReplaceAll(e.Message, ref, "REF")
+		}
+		for _, a := range []struct {
+			typ string
+			ref string
+			arg M
+		}{
+			{"message.update", said, M{"resolved": true}},
+			{"message.update", said, M{"body": "Two."}},
+			{"message.delete", said, M{}},
+			{"attachment.remove", att, M{}},
+			{"attachment.restore", gone, M{}},
+		} {
+			hidden, missing := M{"id": a.ref}, M{"id": id.New()}
+			maps.Copy(hidden, a.arg)
+			maps.Copy(missing, a.arg)
+			_, errHidden := w.asRun(o.beta, c.Run.ID, a.typ, hidden)
+			_, errMissing := w.asRun(o.beta, c.Run.ID, a.typ, missing)
+			if got, want := words(errHidden, a.ref), words(errMissing, missing["id"].(string)); got != want || !strings.HasPrefix(got, engine.CodeNotFound) {
+				t.Errorf("%s %v from another run: %q, want as for an id never made: %q", a.typ, a.arg, got, want)
+			}
 		}
 	})
 }

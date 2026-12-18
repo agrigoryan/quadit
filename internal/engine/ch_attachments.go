@@ -6,6 +6,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/url"
 	"slices"
 	"strings"
@@ -242,7 +243,7 @@ func (c *cx) runMayShow(fileID string) (bool, error) {
 		case core.ThreadDoc:
 			projectID = o.doc.ProjectID
 		}
-		if projectID != "" && c.reach.MayRead(projectID) {
+		if projectID != "" && c.reach.MayRead(projectID) && (o.kind != core.ThreadChat || c.reaches(o)) {
 			return true, nil
 		}
 	}
@@ -252,13 +253,18 @@ func (c *cx) runMayShow(fileID string) (bool, error) {
 // placeOf is where the events of an attachment belong: its thread's
 // owner, with that owner's audience (a private page's) and key.
 func (c *cx) placeOf(at core.Attachment) (owner, error) {
-	return c.ownerOf(at.ThreadID)
+	return c.ownerInReach(at.ThreadID, "attachment", at.ID)
 }
 
 // attachmentRemove puts an attachment in the trash; its file stays until the
 // trash is purged.
 func attachmentRemove(c *cx, a idArgs) error {
 	at, err := loadLive[core.Attachment](c, "attachment", "id", a.ID)
+	if err != nil {
+		return err
+	}
+	// Out of reach is as not there, before anything is said of it.
+	o, err := c.placeOf(at)
 	if err != nil {
 		return err
 	}
@@ -274,10 +280,6 @@ func attachmentRemove(c *cx, a idArgs) error {
 			return err
 		}
 	}
-	o, err := c.placeOf(at)
-	if err != nil {
-		return err
-	}
 	return c.trash(target{table: "attachments", entity: "attachment", id: at.ID, place: o.place(), audience: o.audience()})
 }
 
@@ -289,7 +291,16 @@ func attachmentRestore(c *cx, a idArgs) error {
 		return invalid("id", "id is required")
 	}
 	if err := c.tx.Get(c.ctx, &at, store.Eq("id", a.ID)); err != nil {
-		return missing(err, "attachment", a.ID)
+		if e, ok := errors.AsType[*Error](missing(err, "attachment", a.ID)); ok {
+			e.Field = "id"
+			return e
+		}
+		return err
+	}
+	// Out of reach is as not there, before anything is said of it.
+	o, err := c.placeOf(at)
+	if err != nil {
+		return err
 	}
 	c.ref = at.ID
 	if at.DeletedAt == 0 {
@@ -323,10 +334,6 @@ func attachmentRestore(c *cx, a idArgs) error {
 		return err
 	}
 	at.DeletedAt, at.File = 0, &f
-	o, err := c.placeOf(at)
-	if err != nil {
-		return err
-	}
 	if o.kind == core.ThreadTask || o.kind == core.ThreadChat {
 		if err := c.touchWork(o.work, seq); err != nil {
 			return err

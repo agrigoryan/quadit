@@ -239,6 +239,46 @@ func (c *cx) ownerOf(th core.ThreadID) (owner, error) {
 	return o, fmt.Errorf("engine: thread %s is of an unknown kind %q", th, thread.Kind)
 }
 
+// reaches says whether the caller reaches owner o, so may act on what is in
+// its thread: a chat by reachesChat; a task or an epic by the projects the
+// member and the credential read; a page by who may see it and, with a
+// project, by that project.
+func (c *cx) reaches(o owner) bool {
+	if c.system {
+		return true
+	}
+	readable := func(projectID string) bool {
+		return projectID == "" || c.actor.Scope.MayRead(projectID) && c.scope.MayRead(projectID)
+	}
+	switch o.kind {
+	case core.ThreadChat:
+		return o.work.Chat != nil && c.reachesChat(*o.work.Chat)
+	case core.ThreadTask:
+		return readable(o.work.ProjectID)
+	case core.ThreadEpic:
+		return readable(o.epic.ProjectID)
+	case core.ThreadDoc:
+		return CanSeeDoc(o.doc, c.actor.UserID) && readable(o.doc.ProjectID)
+	}
+	return false
+}
+
+// ownerInReach is the owner of what is in thread th, a row the caller
+// named by its own id (what, ref): refused, when the caller does not reach
+// the owner, as that row not being there, in the words of one never made.
+func (c *cx) ownerInReach(th core.ThreadID, what, ref string) (owner, error) {
+	o, err := c.ownerOf(th)
+	if err != nil {
+		return o, err
+	}
+	if !c.reaches(o) {
+		e := notFound(what, ref)
+		e.Field = "id"
+		return o, e
+	}
+	return o, nil
+}
+
 // place is where events about what is in the owner's thread belong.
 func (o owner) place() place {
 	switch o.kind {
