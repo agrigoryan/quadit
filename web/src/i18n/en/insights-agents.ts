@@ -2,6 +2,19 @@
 
 export const agentsStrings = {
   "agents.count": "{n} agent | {n} agents",
+  "agents.side.needs": "Needs you",
+  "agents.side.working": "Working",
+  "agents.side.workingOn": "{n} runs",
+  "agents.side.cannot": "No program",
+  "agents.side.fold": "Hide the agents",
+  "agents.side.unfold": "Show the agents",
+  "agents.side.showAll": "Show all ({n} suspended)",
+  "agents.side.showOn": "Show those turned on",
+  "agents.side.none": "No agents yet.",
+  "agents.page.running": "Running now",
+  "agents.page.notRunning": "Not running anything.",
+  "agents.page.tasks": "Its tasks",
+  "agents.page.noTasks": "It has no tasks.",
   "agents.workingCount": "{n} working",
   "agents.empty": "No agents yet",
   "agents.emptyHint":

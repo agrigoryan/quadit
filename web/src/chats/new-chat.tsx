@@ -132,10 +132,31 @@ interface NewChatProps {
   askedAgent?: string | null;
   /** The project is the page's (a project's own chats): named, not picked. */
   fixed?: boolean;
+  /** The agent is the page's (an agent's own page): named, not picked; the draft is kept for it apart. */
+  agent?: Member;
+  /** Laid out in a page among other parts (an agent's page), not as a page of its own, and takes no focus. */
+  inline?: boolean;
+}
+
+/** The plain agent in the box's footer, where it is the page's: by name, with its program. */
+function FixedAgent({ agent }: { agent: Member }) {
+  return (
+    <span className="flex h-8 min-w-0 items-center gap-1.5 px-2 text-xs text-ink-2">
+      <Avatar member={agent} size="xs" />
+      <span className="truncate font-medium text-ink">{agent.name}</span>
+      <span className="shrink-0 text-ink-3">{programName(agent.program)}</span>
+    </span>
+  );
 }
 
 /** The empty chat: the question, the box, the agent, and where it would run. */
-export function NewChat({ askedProject = null, askedAgent: askedHandle = null, fixed = false }: NewChatProps) {
+export function NewChat({
+  askedProject = null,
+  askedAgent: askedHandle = null,
+  fixed = false,
+  agent: fixedAgent,
+  inline = false,
+}: NewChatProps) {
   const slug = useSlug();
   const navigate = useNavigate();
   const can = useCan();
@@ -144,18 +165,25 @@ export function NewChat({ askedProject = null, askedAgent: askedHandle = null, f
   const [projectId, setProjectId] = useState(() => firstProject(projects, askedProject));
   const project = projects.find((p) => p.id === projectId);
   const agents = useAgentsFor(project?.id);
-  const [draft, setDraft] = useState(() => readNewDraft(projectId));
+  // Kept per project; with the agent fixed, per project and agent, apart from New chat's.
+  const draftKey = (id: string) => (fixedAgent ? `${id}:${fixedAgent.user_id}` : id);
+  const [draft, setDraft] = useState(() => readNewDraft(draftKey(projectId)));
   // An agent asked for in the address ("New chat with @ada"), for the project it opened on.
   const [asked] = useState(() => askedHandle?.replace(/^@/, ""));
   const askedAgent = agents.find((a) => a.handle === asked);
   const last = readLastChat().agents?.[projectId];
-  const agent =
-    agents.find((a) => a.user_id === draft.agentId) ??
-    askedAgent ??
-    agents.find((a) => a.user_id === last) ??
-    agents[0];
+  const agent = fixedAgent
+    ? agents.find((a) => a.user_id === fixedAgent.user_id)
+    : (agents.find((a) => a.user_id === draft.agentId) ??
+      askedAgent ??
+      agents.find((a) => a.user_id === last) ??
+      agents[0]);
   // Picked for this draft, and no longer one that can run here: sending is off and it says so.
-  const gone = useMember(draft.agentId && !agents.some((a) => a.user_id === draft.agentId) ? draft.agentId : undefined);
+  const gone = useMember(
+    !fixedAgent && draft.agentId && !agents.some((a) => a.user_id === draft.agentId) ? draft.agentId : undefined,
+  );
+  // The page's agent, and it cannot be given work in the project picked.
+  const notHere = !!fixedAgent && !!project && !agent;
   const [files, setFiles] = useState<WaitingFile[]>([]);
   const [sending, setSending] = useState<StartingChat | null>(null);
   const [refused, setRefused] = useState("");
@@ -168,12 +196,12 @@ export function NewChat({ askedProject = null, askedAgent: askedHandle = null, f
 
   // Kept as it is written, per project.
   useEffect(() => {
-    if (projectId) keepNewDraft(projectId, draft);
-  }, [projectId, draft]);
+    if (projectId) keepNewDraft(projectId + (fixedAgent ? `:${fixedAgent.user_id}` : ""), draft);
+  }, [projectId, draft, fixedAgent]);
 
   const pickProject = (id: string) => {
     setProjectId(id);
-    setDraft(readNewDraft(id));
+    setDraft(readNewDraft(draftKey(id)));
     setRefused("");
     box.current?.focus();
   };
@@ -192,7 +220,7 @@ export function NewChat({ askedProject = null, askedAgent: askedHandle = null, f
     startingChat(starting);
     try {
       const key = await createChat({ ...starting, files: ready.files });
-      clearNewDraft(project.id);
+      clearNewDraft(draftKey(project.id));
       startedChat(starting.id, key);
       // The chat's page takes over showing it starting, until its row arrives: nothing reloads.
       void navigate(chatPath(slug, key), { replace: true, state: { starting: starting.id } });
@@ -203,15 +231,26 @@ export function NewChat({ askedProject = null, askedAgent: askedHandle = null, f
     }
   }
 
-  if (sending) return <StartingChatView chat={sending} />;
+  // As a page, it turns into the chat at once; among other parts, the chat's page takes over as it opens.
+  if (sending && !inline) return <StartingChatView chat={sending} />;
 
   const unusable = me.kind === "agent" ? t("chats.notForAgents") : projects.length === 0 ? t("chats.noProjects") : "";
 
   return (
-    <div {...drop} className="flex h-full flex-col overflow-y-auto">
-      <div className="m-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-10 md:px-6">
-        <h2 className="flex flex-wrap items-center justify-center gap-x-1.5 text-center text-2xl font-semibold tracking-tight">
-          <span>{t("chats.hero.question")}</span>{" "}
+    <div {...drop} className={inline ? "flex flex-col" : "flex h-full flex-col overflow-y-auto"}>
+      <div
+        className={cx(
+          "flex w-full max-w-3xl flex-col px-4 md:px-6",
+          inline ? "mx-auto gap-4 py-6" : "m-auto gap-5 py-10",
+        )}
+      >
+        <h2
+          className={cx(
+            "flex flex-wrap items-center justify-center gap-x-1.5 text-center font-semibold tracking-tight",
+            inline ? "text-xl" : "text-2xl",
+          )}
+        >
+          <span>{fixedAgent ? t("chats.hero.questionFor", { agent: fixedAgent.name }) : t("chats.hero.question")}</span>{" "}
           {project && (
             <span className="inline-flex min-w-0 items-center gap-1">
               {t("chats.hero.in")}{" "}
@@ -241,7 +280,7 @@ export function NewChat({ askedProject = null, askedAgent: askedHandle = null, f
               <MentionTextarea
                 ref={box}
                 bare
-                autoFocus
+                autoFocus={!inline}
                 aria-label={t("chats.label", { agent: chosen ? `@${chosen.handle}` : "" })}
                 placeholder={t("chats.placeholder", { agent: chosen ? `@${chosen.handle}` : t("common.agent") })}
                 value={draft.text}
@@ -260,7 +299,15 @@ export function NewChat({ askedProject = null, askedAgent: askedHandle = null, f
                 className="px-4 pb-1.5"
               />
               <div className="flex items-center gap-1 px-2 pb-2">
-                <AgentPicker agents={agents} agent={chosen} onPick={(id) => setDraft((d) => ({ ...d, agentId: id }))} />
+                {fixedAgent ? (
+                  <FixedAgent agent={fixedAgent} />
+                ) : (
+                  <AgentPicker
+                    agents={agents}
+                    agent={chosen}
+                    onPick={(id) => setDraft((d) => ({ ...d, agentId: id }))}
+                  />
+                )}
                 <span className="flex-1" />
                 <AttachButton size="sm" onFiles={addFiles} className="max-md:size-9" />
                 <Tooltip label={t("chats.start")} hint="Enter">
@@ -290,7 +337,12 @@ export function NewChat({ askedProject = null, askedAgent: askedHandle = null, f
                   {t("chats.agentGone", { agent: `@${gone.handle}` })}
                 </p>
               )}
-              {!chosen && !gone && agents.length === 0 && <p>{t("chats.noAgents")}</p>}
+              {notHere && fixedAgent && (
+                <p role="alert" className="text-danger">
+                  {t("chats.agentNotHere", { agent: `@${fixedAgent.handle}` })}
+                </p>
+              )}
+              {!fixedAgent && !chosen && !gone && agents.length === 0 && <p>{t("chats.noAgents")}</p>}
               {project && chosen && <StartLine project={project} agent={chosen} />}
             </div>
           </>

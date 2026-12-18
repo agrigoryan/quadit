@@ -12,6 +12,7 @@ import { WorkspaceSwitcher } from "@/shell/workspace-switcher";
 import { IconButton } from "@/ui/button";
 import { SidebarProject } from "@/shell/sidebar-project";
 import { SidebarChats } from "@/chats/sidebar-chats";
+import { SidebarAgents } from "@/insights/agents/sidebar-agents";
 
 // What the sidebar lists is the table in shell/destinations.tsx; this file only lays it out.
 
@@ -98,6 +99,8 @@ function SidebarBody({ collapsed }: { collapsed: boolean }) {
         </div>
 
         <SidebarChats slug={slug} collapsed={collapsed} />
+
+        <SidebarAgents slug={slug} collapsed={collapsed} />
 
         <NavSection title={t("nav.projects")} collapsed={collapsed}>
           {projects.map((p) => (

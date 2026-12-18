@@ -26,6 +26,8 @@ export const chats = {
   "chats.notForAgents": "Chats are for people: an agent cannot start one.",
   "chats.noProjects": "There is no project you can start a chat in.",
   "chats.hero.question": "What should we work on",
+  "chats.hero.questionFor": "What should {agent} work on",
+  "chats.agentNotHere": "{agent} cannot be given work in this project. Pick another project.",
   "chats.hero.in": "in",
   "chats.refused": "The chat was not started: {why}",
   "chats.start.where": "Runs on {computer}, in the project's folder.",

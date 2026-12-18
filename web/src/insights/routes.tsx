@@ -1,4 +1,5 @@
 import { matchPath, useLocation } from "react-router";
+import { AgentPage } from "@/insights/agents/agent-page";
 import { AgentsPage } from "@/insights/agents/agents-page";
 import { DashboardPage } from "@/insights/dashboard/dashboard-page";
 import { DecisionLogPage } from "@/insights/decisions/decisions-page";
@@ -22,6 +23,7 @@ export default function InsightRoutes() {
   const at = (path: string) => matchPath(`/:ws/${path}`, pathname) !== null;
   if (at("dashboard")) return <DashboardPage />;
   if (at("agents")) return <AgentsPage />;
+  if (at("agents/:handle")) return <AgentPage />;
   if (at("decisions")) return <DecisionLogPage />;
   if (at("p/:key")) return <ProjectHomePage />;
   if (at("p/:key/timeline")) return <TimelinePage />;

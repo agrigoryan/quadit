@@ -176,7 +176,8 @@ export const DESTINATIONS: Destination[] = [
     path: "dashboard",
     words: "overview charts home",
   },
-  { id: "agents", group: "more", key: "a", label: "nav.agents", icon: <Bot />, path: "agents", words: "runs" },
+  // In no group: the sidebar's Agents section (insights/agents/sidebar-agents.tsx) has the way there in its heading.
+  { id: "agents", key: "a", label: "nav.agents", icon: <Bot />, path: "agents", words: "runs" },
   {
     id: "decisions",
     group: "more",

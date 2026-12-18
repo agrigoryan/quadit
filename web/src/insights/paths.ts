@@ -7,6 +7,7 @@ export const insightPaths = [
   "dashboard",
   "p/:key",
   "agents",
+  "agents/:handle",
   "decisions",
   "p/:key/timeline",
   "p/:key/epics/:id",

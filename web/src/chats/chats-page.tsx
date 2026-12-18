@@ -29,7 +29,7 @@ import {
   useSlug,
 } from "@/data/selectors";
 import { NewChat } from "@/chats/new-chat";
-import type { Project } from "@/types/core";
+import type { Member, Project } from "@/types/core";
 import { NotFoundPage } from "@/ui/not-found";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
@@ -183,8 +183,17 @@ function ProjectChats({ project }: { project: Project }) {
   return <ChatList fixed={project} />;
 }
 
-/** The list of chats: every project's, or one project's (`fixed`), which then has no project filter. */
-function ChatList({ fixed }: { fixed?: Project }) {
+interface ListProps {
+  /** One project's chats: no project filter then. */
+  fixed?: Project;
+  /** One agent's chats (an agent's page): no agent filter then. */
+  agent?: Member;
+  /** A part of a page (an agent's), under its own heading: it does not scroll by itself. */
+  embedded?: boolean;
+}
+
+/** The list of chats: every project's, one project's, or one agent's; each without the filter it is fixed by. */
+export function ChatList({ fixed, agent: fixedAgent, embedded = false }: ListProps) {
   const slug = useSlug();
   const can = useCan();
   const mayStart = useMayStartChat() && (!fixed || can.edit(fixed.id));
@@ -193,11 +202,12 @@ function ChatList({ fixed }: { fixed?: Project }) {
   const [archived, setArchived] = useState(false);
   const [picked, setProject] = useState(ANY);
   const project = fixed?.key ?? picked;
-  const [agent, setAgent] = useState(ANY);
+  const [pickedAgent, setAgent] = useState(ANY);
+  const agent = fixedAgent ? `@${fixedAgent.handle}` : pickedAgent;
   const [query, setQuery] = useState("");
-  // Narrowed by what the reader chose; a project's own list is narrowed by its project from the start.
-  const narrowed = agent !== ANY || query.trim() !== "";
-  const filtered = project !== ANY || narrowed;
+  // Narrowed by what the reader chose; a project's or an agent's own list is narrowed by it from the start.
+  const narrowed = pickedAgent !== ANY || query.trim() !== "";
+  const filtered = project !== ANY || agent !== ANY || narrowed;
   // Pages loaded: read as one list (limit), so that every loaded row is read again together as the feed moves.
   const [pages, setPages] = useState(1);
   const limit = filtered ? MOST : Math.min(pages * CHAT_PAGE, MOST);
@@ -236,11 +246,20 @@ function ChatList({ fixed }: { fixed?: Project }) {
   };
 
   return (
-    <div className="flex h-full flex-col overflow-y-auto">
-      <header className="sticky top-0 z-[2] flex min-h-12 flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-2">
-        <h1 className="mr-2 text-base font-semibold">
-          {fixed ? t("palette.projectChats", { project: fixed.name }) : t("chats.list.title")}
-        </h1>
+    <div className={embedded ? "flex flex-col" : "flex h-full flex-col overflow-y-auto"}>
+      <header
+        className={cx(
+          "flex min-h-12 flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-2",
+          !embedded && "sticky top-0 z-[2]",
+        )}
+      >
+        {embedded ? (
+          <h2 className="mr-2 text-sm font-semibold">{t("chats.nav")}</h2>
+        ) : (
+          <h1 className="mr-2 text-base font-semibold">
+            {fixed ? t("palette.projectChats", { project: fixed.name }) : t("chats.list.title")}
+          </h1>
+        )}
         <label className="flex h-7 min-w-40 flex-1 items-center gap-1.5 rounded-md border border-line-strong px-2 focus-within:border-accent sm:max-w-64">
           <Search className="size-3.5 shrink-0 text-ink-3" aria-hidden />
           <input
@@ -264,26 +283,29 @@ function ChatList({ fixed }: { fixed?: Project }) {
             buttonProps={{ size: "sm", "aria-label": t("chats.list.byProject") }}
           />
         )}
-        <Select
-          label={t("chats.agent")}
-          value={agent}
-          items={[
-            { id: ANY, label: t("chats.list.anyAgent") },
-            ...agents.map((a) => ({
-              id: `@${a.handle}`,
-              label: a.name,
-              icon: <Avatar member={a} size="xs" />,
-              hint: `@${a.handle}`,
-            })),
-          ]}
-          onPick={setAgent}
-          buttonProps={{ size: "sm", "aria-label": t("chats.list.byAgent") }}
-        />
+        {!fixedAgent && (
+          <Select
+            label={t("chats.agent")}
+            value={agent}
+            items={[
+              { id: ANY, label: t("chats.list.anyAgent") },
+              ...agents.map((a) => ({
+                id: `@${a.handle}`,
+                label: a.name,
+                icon: <Avatar member={a} size="xs" />,
+                hint: `@${a.handle}`,
+              })),
+            ]}
+            onPick={setAgent}
+            buttonProps={{ size: "sm", "aria-label": t("chats.list.byAgent") }}
+          />
+        )}
         <label className="ml-auto flex items-center gap-2 text-xs text-ink-2">
           {t("chats.list.showArchived")}
           <Switch checked={archived} onChange={flip} />
         </label>
-        {mayStart && (
+        {/* An agent's page has the new chat's box itself, above. */}
+        {mayStart && !fixedAgent && (
           <Link
             to={`/${slug}/chats/new${fixed ? `?project=${fixed.key}` : ""}`}
             className={buttonLook("primary", "sm")}
@@ -320,7 +342,7 @@ function ChatList({ fixed }: { fixed?: Project }) {
         />
       ) : (
         <>
-          <ul className="pb-10">
+          <ul className={embedded ? undefined : "pb-10"}>
             {chats.map((view) => (
               <ChatRow
                 inProject={!!fixed}
