@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 )
@@ -53,15 +54,49 @@ func TestTheEnvironmentIsASnapshot(t *testing.T) {
 }
 
 // R38: the awake helper is given awakeEnv alone, never nil (os/exec would
-// give it the server's whole environment), nothing of the server's.
+// give it the server's whole environment), nothing of the server's. The
+// helper is one of the test's own (no system has to have caffeinate).
 func TestTheAwakeHelperGetsNoneOfTheServersEnvironment(t *testing.T) {
 	t.Parallel()
-	cmd, err := awakeCommand(t.Context(), Awake{Caffeinate: "/usr/bin/caffeinate", Dir: t.TempDir()}, 1)
+	helper := filepath.Join(t.TempDir(), "caffeinate")
+	if err := os.WriteFile(helper, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd, err := awakeCommand(t.Context(), Awake{Caffeinate: helper, Dir: t.TempDir()}, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cmd.Env == nil || !slices.Equal(cmd.Env, []string{"PATH=/usr/bin:/bin"}) {
-		t.Fatalf("the helper's environment %q", cmd.Env)
+	if cmd.Env == nil || !slices.Equal(cmd.Env, []string{"PATH=/usr/bin:/bin"}) || !slices.Equal(cmd.Args[1:], []string{"-i", "-w", "1"}) {
+		t.Fatalf("the helper's command %q, environment %q", cmd.Args, cmd.Env)
+	}
+}
+
+// What keeps the machine awake while a program works, on each system: on
+// macOS caffeinate, started as a group of its own and recorded; elsewhere
+// nothing (Linux has no helper the runner starts; Windows asks the system
+// itself: system_windows.go), so nothing is started and no record written,
+// whatever helper is named.
+func TestOnlyMacOSStartsAnAwakeHelper(t *testing.T) {
+	t.Parallel()
+	helper := filepath.Join(t.TempDir(), "caffeinate")
+	if err := os.WriteFile(helper, []byte("#!/bin/sh\nsleep 60\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	groups, err := OpenGroups(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := KeepAwake(t.Context(), Awake{Groups: groups, Caffeinate: helper, Dir: t.TempDir(), Owner: "run/r/c"}, os.Getpid())
+	entries, _, err := groups.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if started := len(entries) == 1 && entries[0].Record.Kind == GroupAwake; started != (runtime.GOOS == "darwin") || len(entries) > 1 {
+		t.Fatalf("on %s the helper's records %+v", runtime.GOOS, entries)
+	}
+	done()
+	if entries, _, _ := groups.List(); len(entries) != 0 {
+		t.Fatalf("left after done: %+v", entries)
 	}
 }
 
