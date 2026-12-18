@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -1461,10 +1462,7 @@ func TestAReplyAheadOfItsParentComes(t *testing.T) {
 		// More comments between than one batch holds.
 		out := []M{first}
 		for range 600 {
-			filler := M{}
-			for k, v := range rest[0] {
-				filler[k] = v
-			}
+			filler := maps.Clone(rest[0])
 			filler["id"] = id.New()
 			out = append(out, filler)
 		}

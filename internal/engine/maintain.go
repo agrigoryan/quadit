@@ -62,22 +62,6 @@ func reindexPages[T any](r *reindex, idOf func(T) string, index func(tx store.Tx
 	}
 }
 
-// liveByID reads the live rows of T whose ids are given, by id.
-func liveByID[T any](r *reindex, tx store.Tx, ids []string, idOf func(T) string) (map[string]T, error) {
-	out := map[string]T{}
-	if len(ids) == 0 {
-		return out, nil
-	}
-	var rows []T
-	if err := tx.List(r.ctx, &rows, store.Where(store.In("id", ids), store.Live)); err != nil {
-		return nil, err
-	}
-	for _, row := range rows {
-		out[idOf(row)] = row
-	}
-	return out, nil
-}
-
 // liveByThread is the live rows of T on the threads given, by thread.
 func liveByThread[T any](r *reindex, tx store.Tx, threads []core.ThreadID, threadOf func(T) core.ThreadID) (map[core.ThreadID]T, error) {
 	out := map[core.ThreadID]T{}
@@ -186,14 +170,6 @@ func (r *reindex) indexComments() error {
 		}
 		return nil
 	})
-}
-
-// appendSet adds id to ids unless it is empty or there already.
-func appendSet(ids []string, id string) []string {
-	if id == "" || slices.Contains(ids, id) {
-		return ids
-	}
-	return append(ids, id)
 }
 
 // indexDecisions indexes the decisions on live tasks, reading the options

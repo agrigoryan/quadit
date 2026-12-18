@@ -284,7 +284,7 @@ func (c *cx) keepMarks(d core.Doc, ed *editor) error {
 	for _, t := range slices.Sorted(maps.Keys(touchedThreads)) {
 		placed = append(placed, threads[t])
 	}
-	return c.placeThreads(d, ed, placed)
+	return c.placeThreads(ed, placed)
 }
 
 // settleMarks makes a page's threads on words agree with its text after
@@ -306,7 +306,7 @@ func (c *cx) settleMarks(d core.Doc, ed *editor) error {
 	for _, t := range slices.Sorted(maps.Keys(threads)) {
 		all = append(all, threads[t])
 	}
-	return c.placeThreads(d, ed, all)
+	return c.placeThreads(ed, all)
 }
 
 // wordThreads is a page's live threads on words, by id.
@@ -334,7 +334,7 @@ func dropStrangers(ed *editor, r *core.Block, threads map[string]core.Message) {
 // marker: on the first block, in reading order, that has it, attached
 // again if it was detached; or, when no block has it, on the page as a
 // whole, detached with its quote, of which the change warns.
-func (c *cx) placeThreads(d core.Doc, ed *editor, threads []core.Message) error {
+func (c *cx) placeThreads(ed *editor, threads []core.Message) error {
 	order := ed.order()
 	for _, cm := range threads {
 		on := ""

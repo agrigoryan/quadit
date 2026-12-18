@@ -63,7 +63,7 @@ func (c *cx) followProject(table, ownerID string, p *patch) error {
 	if err := c.tx.Get(c.ctx, row.Interface(), store.Eq("id", ownerID)); err != nil {
 		return err
 	}
-	o, ok := row.Interface().(core.Owner)
+	o, ok := reflect.TypeAssert[core.Owner](row)
 	if !ok {
 		return fmt.Errorf("engine: %s is not a table of owners", table)
 	}
@@ -248,17 +248,6 @@ func (o owner) place() place {
 		return inDoc(o.doc)
 	}
 	return o.work.place()
-}
-
-// id is the owner's own id.
-func (o owner) id() string {
-	switch o.kind {
-	case core.ThreadEpic:
-		return o.epic.ID
-	case core.ThreadDoc:
-		return o.doc.ID
-	}
-	return o.work.ID
 }
 
 // thread is the owner's thread.

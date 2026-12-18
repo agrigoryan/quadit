@@ -290,7 +290,7 @@ type attachmentView struct {
 }
 
 // owner is the key of what the decision was asked on: a task's or a chat's.
-func (v decisionView) owner() string { return cmp.Or(v.Task, v.Chat) }
+func (d decisionView) owner() string { return cmp.Or(d.Task, d.Chat) }
 
 // optionView is one option of a decision, numbered from 1.
 type optionView struct {
