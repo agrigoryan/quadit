@@ -1229,6 +1229,9 @@ mcp change arg for
 mcp change arg id
 mcp change arg type
 mcp changes
+mcp chat
+mcp chat arg key
+mcp chat arg since
 mcp context
 mcp context arg key
 mcp dashboard

@@ -131,7 +131,7 @@ func TestMCPWithOAuth(t *testing.T) {
 			t.Fatalf("protocol version = %v", v)
 		}
 		tools := rpc(tok.Access, "tools/list", nil)["tools"].([]any)
-		if len(tools) < 15 || len(tools) > 28 {
+		if len(tools) < 15 || len(tools) > 29 {
 			t.Fatalf("the tool list should stay short: %d tools", len(tools))
 		}
 		// The token works as the person who approved it.
@@ -156,6 +156,12 @@ func TestMCPWithOAuth(t *testing.T) {
 		}
 		if out := text(rpc(tok.Access, "tools/call", M{"name": "task", "arguments": M{"key": "SVA-1"}})); !strings.Contains(out, "from MCP") {
 			t.Fatalf("task = %s", out)
+		}
+		// A chat is read with the chat tool.
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Alpha", "handle": "alpha"})
+		chat := s.change(t, s.owner, "", "chat.create", M{"project": "SVA", "agent": "@alpha", "message": "Plan the arena"})["key"].(string)
+		if out := text(rpc(tok.Access, "tools/call", M{"name": "chat", "arguments": M{"key": chat}})); !strings.Contains(out, "Plan the arena") || !strings.Contains(out, "chat with @alpha") {
+			t.Fatalf("chat = %s", out)
 		}
 		// Several changes at once, all or nothing; and a change sent twice with
 		// one id is made once.
