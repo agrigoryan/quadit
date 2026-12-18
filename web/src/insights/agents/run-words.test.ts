@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { isKey } from "@/lib/i18n";
 import { reasonWords, runTitle, waitsWords } from "@/insights/agents/run-words";
 import type { Member } from "@/types/core";
-import { keptWaitsReasons, type Run } from "@/types/runs";
+import { hostWaitsReasons, keptWaitsReasons, type Run } from "@/types/runs";
 import { runReasons, runStates } from "@/types/runs.gen";
 
 const agent = { user_id: "a1", handle: "claude", name: "Claude", kind: "agent", program: "claude" } as Member;
@@ -38,11 +38,31 @@ describe("the words for every run the server can send", () => {
     }
   });
 
-  it.each(["", ...keptWaitsReasons] as const)("says why a queued run waits for %s", (reason) => {
+  it.each(["", ...keptWaitsReasons, ...hostWaitsReasons] as const)("says why a queued run waits for %s", (reason) => {
     expect(waitsWords({ reason }, about, 0)).toBeTruthy();
     expect(waitsWords({ reason }, { ...about, person: "Bea" }, 0)).toBeTruthy();
-    // No computer and no command to run: the server runs the agents itself.
-    expect(waitsWords({ reason }, about, 0)).not.toMatch(/quadit runner|computer/i);
+    // Nothing left blank, and no computer nor command to run: the server runs the agents itself.
+    expect(waitsWords({ reason }, about, 0)).not.toMatch(/[{}]|quadit runner|computer/i);
+    expect(waitsWords({ reason }, { ...about, project: "" }, 0)).not.toMatch(/[{}]|^'s/);
+  });
+
+  it("says a folder not ready by its state and the server's words, and how busy Quadit is", () => {
+    expect(
+      waitsWords({ reason: "source_not_ready", source: { state: "missing", words: "Looked at /srv/game." } }, about, 0),
+    ).toBe("SVA's folder is not ready: nothing is at its path. Looked at /srv/game.");
+    expect(waitsWords({ reason: "source_not_ready", source: { state: "newer_state" } }, about, 0)).toBe(
+      "SVA's folder is not ready: it is not ready.",
+    );
+    expect(waitsWords({ reason: "busy", busy: { running: 4, parallel: 4 } }, about, 0)).toBe(
+      "Quadit is running 4 agents, as many as it takes at once (4).",
+    );
+  });
+
+  it("says a blocker's worktree not known on disk, or lost", () => {
+    expect(waitsWords({ reason: "blocked", task: "SVA-11", cause: "work_unknown" }, about, 0)).toMatch(
+      /not known what is on disk of its worktree/,
+    );
+    expect(waitsWords({ reason: "blocked", task: "SVA-11", cause: "work_lost" }, about, 0)).toMatch(/accepts the loss/);
   });
 
   it("says a retry was asked again, by whom, whatever caused the run it asks again", () => {

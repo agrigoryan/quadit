@@ -56,10 +56,24 @@ export function waitsWords(waits: WaitsFor, about: RunAbout, _now: number): stri
     }
     case "account_held":
       return t("agents.waits.account_held", { program, time: exact(waits.until ?? 0) });
+    case "busy":
+      return waits.busy
+        ? t("agents.waits.busyCount", { running: String(waits.busy.running), parallel: String(waits.busy.parallel) })
+        : t("agents.waits.busy");
+    case "source_not_ready": {
+      // The state in words, and the server's own words of it when it gives some.
+      const state = `agents.waits.source.state.${waits.source?.state ?? "other"}`;
+      const why = [isKey(state) ? t(state) : t("agents.waits.source.state.other"), waits.source?.words ?? ""]
+        .filter(Boolean)
+        .join(" ");
+      return t("agents.waits.source_not_ready", { project: project || t("agents.waits.theProject"), why });
+    }
     default: {
       // A reason a newer server gives that this app has no words for says nothing.
       const key = `agents.waits.${String(waits.reason)}`;
-      return isKey(key) ? t(key, { program, agent, project, person: person ?? "" }) : "";
+      return isKey(key)
+        ? t(key, { program, agent, project: project || t("agents.waits.theProject"), person: person ?? "" })
+        : "";
     }
   }
 }

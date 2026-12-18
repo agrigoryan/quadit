@@ -151,6 +151,46 @@ export const agentsStrings = {
   "agents.waits.not_signed_in": "{program} is not signed in where Quadit runs agents.",
   "agents.waits.account_held": "{program} is held until {time}, after a usage limit.",
   "agents.waits.busy": "Quadit is running as many agents as it takes at once.",
+  "agents.waits.busyCount": "Quadit is running {running} agents, as many as it takes at once ({parallel}).",
+  // Why a run waits on the project's folder or the machine that runs the agents (runners design v3.2, 3.4).
+  "agents.waits.no_source":
+    "{project} has no folder for its code set. A project admin sets it in the project's settings.",
+  "agents.waits.source_not_ready": "{project}'s folder is not ready: {why}",
+  "agents.waits.source_changing":
+    "{project}'s folder is being changed. It starts once the machine that runs the agents has answered.",
+  "agents.waits.source_busy":
+    "{project}'s folder is in use by another run, a merge or something held. It starts once that ends.",
+  "agents.waits.agents_off": "Agents are turned off. An install admin turns them on.",
+  "agents.waits.agents_elsewhere":
+    "Agents run on another machine, which is not taking work. An install admin moves them here, or starts Quadit there again.",
+  "agents.waits.agents_unbound": "No machine runs agents yet. An install admin starts one that runs them.",
+  "agents.waits.quiet": "The agents just moved to another machine: nothing starts for 30 seconds.",
+  "agents.waits.tree_busy": "Its worktree is in use by a run, a merge or a removal. It starts once that ends.",
+  "agents.waits.tree_unknown":
+    "It is not known what is on disk of its worktree. A project admin inspects it again on the task.",
+  "agents.waits.tree_foreign":
+    "Its worktree is of an earlier machine that ran the agents. A project admin abandons it on the task.",
+  "agents.waits.tree_lost":
+    "Its worktree was lost, with any work not merged. A project admin accepts the loss on the task.",
+  "agents.waits.merge_unresolved":
+    "A merge into {project}'s folder was interrupted. A person closes it after looking at the checkout.",
+  "agents.waits.theProject": "The project",
+  "agents.waits.source.state.unchecked": "it has not been checked on this machine yet.",
+  "agents.waits.source.state.missing": "nothing is at its path.",
+  "agents.waits.source.state.not_a_folder": "its path is a file, not a folder.",
+  "agents.waits.source.state.not_a_repository": "it is not a git repository.",
+  "agents.waits.source.state.not_top": "it is not the repository's top folder.",
+  "agents.waits.source.state.base_missing": "its base branch is not there.",
+  "agents.waits.source.state.unreadable": "it cannot be read.",
+  "agents.waits.source.state.unknown": "it could not be checked.",
+  "agents.waits.source.state.inside_data": "it is inside Quadit's own data.",
+  "agents.waits.source.state.changed": "it changed since it was set. A project admin takes it as it is now.",
+  "agents.waits.source.state.conflict": "it overlaps another project's folder.",
+  "agents.waits.source.state.other": "it is not ready.",
+  "agents.waits.blocked.work_unknown":
+    "Waits for {key}: it is closed, but it is not known what is on disk of its worktree.",
+  "agents.waits.blocked.work_lost":
+    "Waits for {key}: it is closed, and its worktree was lost. It goes on once a project admin accepts the loss.",
 
   // Why a run did not start or failed (core.Run*), and what to do about it.
   "agents.run.reason.no_asker": "Not started: an agent wrote this outside a run, so it was for no one.",
@@ -172,6 +212,10 @@ export const agentsStrings = {
   "agents.run.todo.idle": "Write to {agent} here to go on.",
   "agents.run.reason.time_limit": "Failed: the run went past its time limit.",
   "agents.run.todo.time_limit": "Write to {agent} here to go on.",
+  "agents.run.reason.session_lost":
+    "Its session was lost: {program} could not go on with it, so the next run starts a new one.",
+  "agents.run.todo.session_lost": "Write to {agent} here to go on.",
+  "agents.run.reason.workspace_deleted": "Not started: the workspace was trashed.",
   "agents.run.reason.interrupted":
     "Interrupted while {agent} worked: Quadit stopped, or the work was no longer allowed.",
   "agents.run.todo.interrupted": "Write to {agent} here to go on.",

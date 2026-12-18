@@ -145,7 +145,14 @@ export type WaitsReason =
  * Why a task that blocks a run's task keeps it waiting (core.BlockedCauses):
  * it is open, or closed with its work maybe not in its base yet.
  */
-export type BlockedCause = (typeof blockedCauses)[number];
+export type BlockedCause = (typeof blockedCauses)[number] | (typeof treeBlockedCauses)[number];
+
+/**
+ * The causes that came with the server's own worktrees (runners design v3.2, 3.6): the blocker's
+ * latest tree not known on disk, or lost and the loss not accepted. In runs.gen.ts once it is
+ * generated again.
+ */
+export const treeBlockedCauses = ["work_unknown", "work_lost"] as const;
 
 /**
  * Why a requested run has not started yet (engine.WaitsFor): until when its
@@ -161,6 +168,8 @@ export interface WaitsFor {
   until?: number;
   /** source_not_ready: the source's state, and its words (runners design v3.2, 4.4). */
   source?: { state: string; words?: string };
+  /** busy: how many runs the server has going, of how many at once (4.4). */
+  busy?: { running: number; parallel: number };
 }
 
 /**

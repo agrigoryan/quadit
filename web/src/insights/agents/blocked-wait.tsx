@@ -62,7 +62,7 @@ function waitedTree(trees: readonly Worktree[], blocker: Task | undefined): Work
 }
 
 /** The causes of a closed blocker whose work is waited for, and of them those where its worktree is. */
-const CLOSED = new Set(["working", "not_merged", "not_known"]);
+const CLOSED = new Set(["working", "not_merged", "not_known", "work_unknown", "work_lost"]);
 const IN_TREE = new Set(["not_merged", "not_known"]);
 
 /**
