@@ -400,7 +400,7 @@ type SourceTreeView struct {
 // ReadProjectSource reads a project's source for its page; admin adds
 // what only its admins see.
 func (e *Engine) ReadProjectSource(ctx context.Context, workspaceID, projectID string, admin bool) (ReadSource, error) {
-	var out ReadSource
+	out := ReadSource{Worktrees: []SourceTreeView{}}
 	db, in := e.st.In(workspaceID), e.st.Install()
 	err := func() error {
 		hold, err := heldBy(ctx, in)

@@ -132,6 +132,7 @@ func (e *Engine) ReadAgents(ctx context.Context, thisHost string, here, canHold 
 			return err
 		}
 		out = AgentsAdmin{Enabled: settings.Enabled, CanHold: canHold, Parallel: settings.Parallel, Paused: settings.Paused, Settings: settings,
+			Programs: []ProgramView{}, Logins: []LoginView{}, Quarantine: []QuarantineView{}, Requests: []HostRequestView{},
 			Hold: HoldView{ThisHost: thisHost, Fence: hold.Fence, Binding: hold.Binding, TakenAt: msOrNil(hold.TakenAt), BoundAt: msOrNil(hold.BoundAt),
 				HolderHere: here}}
 		if hold.HostID != "" {

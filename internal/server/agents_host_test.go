@@ -53,6 +53,13 @@ func TestTheAgentsAreReadAndSetByTheInstallAdmin(t *testing.T) {
 		s = newSiteWith(t, st, func(cfg *server.Config) { cfg.Agents = a })
 		a.e = s.srv.Engine
 		bea, _ := s.invitedPerson(t)
+		var raw map[string]any
+		s.call(t, s.owner, "", "GET", "/api/v1/admin/agents", nil, 200, &raw)
+		for _, list := range []string{"programs", "logins", "quarantine", "requests"} {
+			if _, isList := raw[list].([]any); !isList {
+				t.Fatalf("%s is not a list: %v", list, raw[list])
+			}
+		}
 		var got engine.AgentsAdmin
 		s.call(t, s.owner, "", "GET", "/api/v1/admin/agents", nil, 200, &got)
 		if got.Hold.HostID != nil || !got.CanHold || got.Hold.ThisHost != a.host {
@@ -82,7 +89,7 @@ func TestTheAgentsAreReadAndSetByTheInstallAdmin(t *testing.T) {
 		s.call(t, bea, "", "GET", "/api/v1/host-requests/"+asked.Request.ID, nil, 404, nil)
 		var read engine.ReadSource
 		s.call(t, s.owner, "", "GET", w+"/projects/SVA/source", nil, 200, &read)
-		if read.Source != nil || read.Request == nil || read.Request.ID != asked.Request.ID {
+		if read.Source != nil || read.Request == nil || read.Request.ID != asked.Request.ID || read.Worktrees == nil {
 			t.Fatalf("the source's read: %+v", read)
 		}
 		s.call(t, bea, "", "GET", w+"/agents/host", nil, 200, nil)
