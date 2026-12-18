@@ -1,7 +1,7 @@
-// The PATH of the person's login shell, which the programs the app runs get
-// (the server on this computer, local-server.ts; the agents' runner,
-// runner.ts): an app opened from the Dock has a short one, without git,
-// ffmpeg, Chrome or the agent programs. Windows has no login shell: its
+// The PATH of the person's login shell, which the program the app runs gets
+// (the server on this computer, local-server.ts, and the agents it runs):
+// an app opened from the Dock has a short one, without git, ffmpeg, Chrome
+// or the agent programs. Windows has no login shell: its
 // PATH is the one the registry gives a program started now
 // (windows-environment.ts).
 

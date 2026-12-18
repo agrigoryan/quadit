@@ -53,7 +53,6 @@
 import {
   BrowserWindow,
   type IpcMainEvent,
-  type IpcMainInvokeEvent,
   ipcMain,
   Notification,
   type Session,
@@ -76,16 +75,12 @@ import type { Requests } from "@/main/requests";
 import { newServerId, type Server, type ServerStore } from "@/main/servers";
 import { FIRST_RUN_SPEAKS, type Frame, frameFor } from "@/main/window-frame";
 import {
-  BRIDGE_COMPUTER,
   BRIDGE_LISTENING,
   BRIDGE_NOTIFY,
   BRIDGE_OPEN_IN_BROWSER,
   BRIDGE_ORIGIN,
   BRIDGE_OUTCOME,
   BRIDGE_PUBLISH,
-  type ComputerAnswer,
-  type ComputerRequest,
-  computerRequestOf,
   type DesktopRequest,
   summaryOf,
   VERSION_SWITCH,
@@ -144,23 +139,12 @@ export interface WindowsSetup {
    * (quit.ts). Not let go, it stays, as a browser's page does.
    */
   letUnload(contents: WebContents): boolean;
-  /** Answers what a server's page (`page`) asks about this computer (computer.ts), for that server. */
-  computer(server: Server, page: AskingPage, request: ComputerRequest): Promise<ComputerAnswer>;
-}
-
-/** A server's page that asked about this computer, as it was when it asked. */
-export interface AskingPage {
-  contents: WebContents;
-  /** Whether it is still the same document of the same server, in its web contents, as when it asked. */
-  stillHere(): boolean;
 }
 
 export class ServerWindows {
   private windows = new Map<string, BrowserWindow>();
   /** Which server each web contents belongs to: the windows and the windows their pages opened. */
   private owners = new Map<number, string>();
-  /** How many documents each server web contents has begun to show or shown (askingPage). */
-  private documents = new Map<number, number>();
   private bars = new Map<string, WebContentsView>();
   /** The height of the strip at the top of each window without a title bar (window-frame.ts); absent with one. */
   private strips = new WeakMap<BrowserWindow, number>();
@@ -200,15 +184,6 @@ export class ServerWindows {
     });
     ipcMain.on(BRIDGE_OUTCOME, (event, raw: unknown) => {
       if (this.bridgeSender(event)) setup.requests.answer(event.sender.id, raw);
-    });
-    // Answered for the server whose own page asks, whatever the page says.
-    ipcMain.handle(BRIDGE_COMPUTER, (event, raw: unknown): Promise<ComputerAnswer> | ComputerAnswer => {
-      const server = this.bridgeSender(event);
-      // Only a server's own page asks about this computer.
-      if (!server) return { ok: false, failure: "not_this_setup" };
-      const request = computerRequestOf(raw);
-      if (!request) return { ok: false, failure: "failed" };
-      return setup.computer(server, this.askingPage(event.sender, server), request);
     });
     // Asked by the preload at every page load, synchronously: the origin whose pages get the bridge in this window.
     ipcMain.on(BRIDGE_ORIGIN, (event) => {
@@ -698,33 +673,12 @@ export class ServerWindows {
     };
   }
 
-  /**
-   * The page of `contents` that asks now, for `server`: still here while
-   * no navigation to another document began or ended in it, it was not
-   * destroyed, and it is still that server's own page.
-   */
-  private askingPage(contents: WebContents, server: Server): AskingPage {
-    const document = this.documents.get(contents.id) ?? 0;
-    return {
-      contents,
-      stillHere: () =>
-        !contents.isDestroyed() &&
-        (this.documents.get(contents.id) ?? 0) === document &&
-        this.owners.get(contents.id) === server.id &&
-        this.store.get(server.id)?.origin === server.origin &&
-        isOwnPage(contents.mainFrame.url, server.origin),
-    };
-  }
-
   /** Holds a server's web contents (its window, or one its page opened) to the rules at the top of this file. */
   private guard(contents: WebContents, serverId: string) {
     this.owners.set(contents.id, serverId);
     const reporter = contents.id;
-    // Counts the documents it has shown: a request about this computer acts only while the page that made it is still there.
-    const anotherDocument = () => this.documents.set(reporter, (this.documents.get(reporter) ?? 0) + 1);
     contents.once("destroyed", () => {
       this.owners.delete(reporter);
-      this.documents.delete(reporter);
       this.setup.requests.forget(reporter);
     });
     giveContextMenu(contents);
@@ -782,13 +736,11 @@ export class ServerWindows {
       });
     };
     contents.on("did-start-navigation", (details) => {
-      if (details.isMainFrame && !details.isSameDocument) anotherDocument();
       const win = this.windows.get(serverId);
       if (win?.webContents === contents && details.isMainFrame && !details.isSameDocument)
         this.appSignIn.navigationStarted(serverId);
     });
     contents.on("did-navigate", () => {
-      anotherDocument();
       // A new page: what the last one published goes with it, and this one publishes anew.
       this.setup.requests.forget(reporter);
       pageChanged();
@@ -826,7 +778,7 @@ export class ServerWindows {
   }
 
   /** The server a bridge message came from, or undefined when its sender is not that server's own page. */
-  private bridgeSender(event: Pick<IpcMainEvent | IpcMainInvokeEvent, "sender" | "senderFrame">): Server | undefined {
+  private bridgeSender(event: Pick<IpcMainEvent, "sender" | "senderFrame">): Server | undefined {
     const serverId = this.owners.get(event.sender.id);
     const server = serverId ? this.store.get(serverId) : undefined;
     const frame = event.senderFrame;

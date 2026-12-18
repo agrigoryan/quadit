@@ -1,5 +1,5 @@
 // Stand-ins for the unit tests of what keeps a program running
-// (local-server.test.ts, runner.test.ts): a started program that does
+// (local-server.test.ts): a started program that does
 // what a test tells it, and time that moves only when a test says.
 
 import { EventEmitter } from "node:events";

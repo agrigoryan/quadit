@@ -18,19 +18,6 @@ export interface AppSettings {
    * that server's identity. Null until then.
    */
   localPort: number | null;
-  /**
-   * The setup the agents on this computer are on for (runner.ts), as its
-   * key (computer.ts, setupKey: server, workspace id, computer id); "" when
-   * off. It holds for that setup only: another setup here is off until it
-   * is turned on.
-   */
-  runnerOn: string;
-  /**
-   * The setups the person allowed to run agents on this computer, in the
-   * app's own question (computer.ts), each by its key: kept once its join
-   * worked, removed when it is forgotten and when its server leaves the app.
-   */
-  agentsAllowed: string[];
 }
 
 export class Settings {
@@ -75,16 +62,10 @@ function readSettings(file: string): AppSettings {
     typeof raw.localPort === "number" && Number.isInteger(raw.localPort) && raw.localPort > 0 && raw.localPort < 65536
       ? raw.localPort
       : null;
-  const agentsAllowed = Array.isArray(raw.agentsAllowed)
-    ? raw.agentsAllowed.filter((key): key is string => typeof key === "string")
-    : [];
   return {
     setupDone: raw.setupDone === true,
     captureShortcut: raw.captureShortcut !== false,
     lastCapture,
     localPort,
-    // An older on switch (true) named no setup: off.
-    runnerOn: typeof raw.runnerOn === "string" ? raw.runnerOn : "",
-    agentsAllowed,
   };
 }

@@ -4,10 +4,10 @@ import { stopForExit } from "@/main/exit-stop";
 describe("stopForExit", () => {
   it("stops each thing once, however many ways the app exits", () => {
     const stopped: string[] = [];
-    const exit = stopForExit([() => stopped.push("server"), () => stopped.push("runner")]);
+    const exit = stopForExit([() => stopped.push("server"), () => stopped.push("another")]);
     exit(); // the system shuts down
     exit(); // a Windows session ends
     exit(); // will-quit
-    expect(stopped).toEqual(["server", "runner"]);
+    expect(stopped).toEqual(["server", "another"]);
   });
 });

@@ -423,32 +423,6 @@ body.panel main {
   color: var(--accent);
 }
 
-/* The agents on this computer: one line, a dot before it (ok: on; warn: needs the person). */
-.agents-here {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px 0 4px;
-  border-bottom: 1px solid var(--line);
-}
-
-.agents-here .dot {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  margin-right: 6px;
-  border-radius: 50%;
-  background: var(--muted);
-}
-
-.agents-here .dot.ok {
-  background: var(--accent);
-}
-
-.agents-here .dot.warn {
-  background: var(--warn);
-}
-
 .state-waiting {
   color: var(--warn);
 }

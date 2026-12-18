@@ -1,6 +1,6 @@
-// The environment of a program the app starts (its server: local-server.ts;
-// the agents' runner: runner-cli.ts): none of the app's QUADIT_ settings,
-// and the login shell's PATH, each as the system names its variables.
+// The environment of the program the app starts (its server:
+// local-server.ts): none of the app's QUADIT_ settings, and the login
+// shell's PATH, each as the system names its variables.
 
 import { isAbsolute } from "node:path";
 

@@ -3,9 +3,8 @@
 // system, into cli/<os>-<arch>/quadit (quadit.exe on Windows, <os> being
 // Go's name for it: windows), where electron-builder.config.cjs takes it
 // into the app's resources. "Set up on this computer"
-// (src/main/local-server.ts) runs it as a server, which needs the web app;
-// "Agents on this computer" runs its runner (src/main/runner-cli.ts). Needs
-// Go and pnpm.
+// (src/main/local-server.ts) runs it as a server, which needs the web app
+// and runs the agents. Needs Go and pnpm.
 //
 // Run: node scripts/cli.mjs (pnpm dist runs it).
 

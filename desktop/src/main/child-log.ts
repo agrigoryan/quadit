@@ -1,21 +1,10 @@
-// The log of a program the app runs (the server on this computer,
-// local-server.ts; the agents' runner, runner.ts): its output, appended to
-// one file in the app's data folder. The log is started anew at a start
-// when it has grown past a few megabytes, keeping the one before it beside
-// as FILE.1. When the program fails, its last lines say why.
+// The log of the program the app runs (the server on this computer,
+// local-server.ts): its output, appended to one file in the app's data
+// folder. The log is started anew at a start when it has grown past a few
+// megabytes, keeping the one before it beside as FILE.1. When the program
+// fails, its last lines say why.
 
-import {
-  appendFileSync,
-  chmodSync,
-  closeSync,
-  fchmodSync,
-  mkdirSync,
-  openSync,
-  readSync,
-  renameSync,
-  statSync,
-  writeSync,
-} from "node:fs";
+import { closeSync, fchmodSync, mkdirSync, openSync, readSync, renameSync, statSync, writeSync } from "node:fs";
 import { dirname } from "node:path";
 
 const LOG_LIMIT_BYTES = 5 * 1024 * 1024;
@@ -31,17 +20,6 @@ export function openLog(file: string): number {
   fchmodSync(fd, 0o600);
   writeSync(fd, `Started by the Quadit app at ${new Date().toISOString()}\n`);
   return fd;
-}
-
-/** Appends a line of the app's own to `file` (what went wrong, in its words); nothing when it cannot be written. */
-export function appendLogLine(file: string, line: string) {
-  try {
-    mkdirSync(dirname(file), { recursive: true });
-    appendFileSync(file, `${new Date().toISOString()} ${line}\n`, { mode: 0o600 });
-    chmodSync(file, 0o600);
-  } catch {
-    // The log is for looking at; the app goes on without it.
-  }
 }
 
 /** The last lines of `file` that say something; none when it cannot be read. */

@@ -12,7 +12,6 @@
 
 import { contextBridge, ipcRenderer } from "electron";
 import {
-  BRIDGE_COMPUTER,
   BRIDGE_LISTENING,
   BRIDGE_NOTIFY,
   BRIDGE_OPEN_IN_BROWSER,
@@ -20,8 +19,6 @@ import {
   BRIDGE_OUTCOME,
   BRIDGE_PUBLISH,
   BRIDGE_REQUEST,
-  type ComputerAnswer,
-  computerRequestOf,
   type DesktopNotification,
   type DesktopOutcome,
   type DesktopRequest,
@@ -92,11 +89,6 @@ if (typeof origin === "string" && origin && window.location.origin === origin) {
     },
     openInBrowser(path: unknown) {
       ipcRenderer.send(BRIDGE_OPEN_IN_BROWSER, String(path));
-    },
-    async computer(request: unknown): Promise<ComputerAnswer> {
-      const kept = computerRequestOf(request);
-      if (!kept) return { ok: false, failure: "failed" };
-      return (await ipcRenderer.invoke(BRIDGE_COMPUTER, kept)) as ComputerAnswer;
     },
   };
   contextBridge.exposeInMainWorld("quaditDesktop", Object.freeze(bridge));

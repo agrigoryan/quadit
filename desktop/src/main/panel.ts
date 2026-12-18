@@ -3,14 +3,12 @@
 // workspace a server's window shows what waits on the person (questions
 // with their buttons, and tasks that wait on them), the runs open now with
 // Stop, and the agents with what each is doing; then New task and Open
-// Quadit. Above them, a line for the agents on this computer, when it is
-// set up to run them, from the app's own runner. It hides as soon as it loses focus.
+// Quadit. It hides as soon as it loses focus.
 // A button goes to the workspace's own page as a request (Requests.act);
 // only workspaces some window shows are listed.
 
 import { type BrowserWindow, type Rectangle, screen } from "electron";
 import type { AppPages } from "@/main/app-pages";
-import type { AgentsHereView } from "@/shared/pages-api";
 import type { Requests } from "@/main/requests";
 
 const WIDTH = 380;
@@ -23,8 +21,6 @@ const JUST_HIDDEN_MS = 300;
 export interface PanelParts {
   /** Opens quick capture (capture.ts). */
   openCapture(): void;
-  /** The agents on this computer, for the panel's line at the top (runner.ts). */
-  agentsHere(): AgentsHereView | null;
 }
 
 export class Panel {
@@ -49,7 +45,6 @@ export class Panel {
         });
       },
       fitPanel: (_sender, height) => this.fit(Number(height)),
-      agentsHere: () => parts.agentsHere(),
       openCapture: () => {
         this.win?.hide();
         parts.openCapture();

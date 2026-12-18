@@ -43,8 +43,6 @@ function setUp(
     captureShortcut: true,
     lastCapture: null,
     localPort: options.port ?? null,
-    runnerOn: "",
-    agentsAllowed: [],
   };
   const addressed: Asked[] = [];
   const spawned: { binary: string; args: string[]; env: NodeJS.ProcessEnv; stdio: unknown[]; process: FakeChild }[] =

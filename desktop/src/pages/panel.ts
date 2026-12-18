@@ -1,6 +1,5 @@
 // The menu-bar panel (src/main/panel.ts), what a person opens it for, per
-// workspace a server's window shows, under a line for the agents on this
-// computer when it is set up to run them: what waits on them first (questions
+// workspace a server's window shows: what waits on them first (questions
 // asked of them with their buttons, and tasks that wait on them; or that
 // nothing does), then the runs open now with Stop where they may stop them,
 // then the agents with what each is doing; and, under all, New task and
@@ -9,9 +8,9 @@
 // there instead. The panel is as tall as what it shows (fitPanel).
 
 import { button, element, make } from "@/pages/dom";
-import { agentsHereWords, headingOf, openFor, waitsWords } from "@/pages/panel-words";
+import { headingOf, openFor, waitsWords } from "@/pages/panel-words";
 import type { AgentState, DesktopAction, DesktopSummary } from "@/shared/bridge";
-import type { AgentsHereView, PagesApi, ServerView, SummaryView } from "@/shared/pages-api";
+import type { PagesApi, ServerView, SummaryView } from "@/shared/pages-api";
 
 const api = window.quaditPages as PagesApi;
 const root = element<HTMLElement>("panel");
@@ -120,20 +119,6 @@ function workspace(view: SummaryView, servers: ServerView[], now: number): HTMLE
   return section;
 }
 
-/** The agents on this computer, in one line with a dot; a click opens their card on the server (Settings, Computers). */
-function agentsHere(view: AgentsHereView, servers: ServerView[]): HTMLElement {
-  const { word, tone } = agentsHereWords(view.state);
-  const server = servers.find((s) => s.id === view.serverId)?.name ?? "";
-  const row = make("section", "", "agents-here");
-  const open = button("", () => void api.openPath(view.serverId, `/${view.slug}/settings/computers`), "link");
-  open.append(make("span", "", `dot ${tone}`.trim()), "Agents on this computer");
-  row.append(
-    open,
-    make("span", `${word} · ${headingOf(view.workspace, server, servers.length)}`, `status ${tone}`.trim()),
-  );
-  return row;
-}
-
 function list(items: HTMLLIElement[]): HTMLUListElement {
   const ul = make("ul", "", "list");
   ul.append(...items);
@@ -156,12 +141,11 @@ function footer(summaries: SummaryView[], servers: ServerView[]): HTMLElement {
 }
 
 async function render() {
-  const [servers, summaries, here] = await Promise.all([api.listServers(), api.summaries(), api.agentsHere()]);
+  const [servers, summaries] = await Promise.all([api.listServers(), api.summaries()]);
   const shown = new Set(summaries.map((s) => s.serverId));
   const others = servers.filter((server) => !shown.has(server.id));
   const now = Date.now();
   root.replaceChildren(
-    ...(here ? [agentsHere(here, servers)] : []),
     ...summaries.map((view) => workspace(view, servers, now)),
     ...others.map((server) => {
       const section = make("section", "", "workspace");

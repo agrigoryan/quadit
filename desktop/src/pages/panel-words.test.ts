@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentsHereWords, headingOf, openFor, waitsWords } from "@/pages/panel-words";
+import { headingOf, openFor, waitsWords } from "@/pages/panel-words";
 
 describe("the panel's words", () => {
   it("says how long a run has been open, in minutes, hours, then days", () => {
@@ -19,22 +19,5 @@ describe("the panel's words", () => {
   it("names a workspace's block by the workspace, and its server only when there are several", () => {
     expect(headingOf("Harbor Studio", "This computer", 1)).toBe("Harbor Studio");
     expect(headingOf("Harbor Studio", "This computer", 2)).toBe("Harbor Studio on This computer");
-  });
-
-  it("says the agents on this computer in a word, with a dot that wants the person only when they are needed", () => {
-    expect(
-      (["serving", "starting", "off", "terminal", "waiting", "removed", "failed", "not_stopped"] as const).map(
-        (state) => agentsHereWords(state),
-      ),
-    ).toEqual([
-      { word: "On", tone: "ok" },
-      { word: "Starting…", tone: "" },
-      { word: "Off", tone: "" },
-      { word: "Served from a terminal", tone: "" },
-      { word: "Waiting for the terminal", tone: "" },
-      { word: "Needs attention", tone: "warn" },
-      { word: "Needs attention", tone: "warn" },
-      { word: "Needs attention", tone: "warn" },
-    ]);
   });
 });

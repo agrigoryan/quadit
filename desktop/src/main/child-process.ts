@@ -1,6 +1,6 @@
 // What the app needs of a program it starts and keeps running (the server
-// on this computer, local-server.ts; the agents' runner, runner.ts), and of
-// the time while it waits for one: both stood in for by the unit tests.
+// on this computer, local-server.ts), and of the time while it waits for
+// one: both stood in for by the unit tests.
 
 /** A started program (Node's ChildProcess has what is needed of it). */
 export interface Child {
