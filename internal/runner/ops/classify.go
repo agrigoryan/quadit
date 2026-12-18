@@ -10,26 +10,15 @@ import (
 	"github.com/agrigoryan/quadit/internal/runner/system"
 )
 
-// Step is one step record of an operation, as the recovery pass reads it.
-type Step struct {
-	Name  seam.StepName
-	Facts seam.StepFacts
-}
+// Step is one step record of an operation, as Recovery gives it.
+type Step = seam.StepRecord
 
-// Recovered is the evidence a recovery read proves an operation's end by
-// at the two boundaries with no later step to show it (H19): after
-// merging:before, the merge commit read at the base tip; after
-// pushing:before, the remote tip that names the result or a descendant.
-type Recovered struct {
-	Merged    *seam.MergeResult `json:"merged,omitempty"`
-	RemoteTip string            `json:"remote_tip,omitempty"`
-}
-
-// Classified is Classify's answer: the outcome Finish writes, and the
-// evidence it was proven by, if any.
+// Classified is Classify's answer: the outcome Finish writes, with the
+// evidence it was proven by in Outcome.Recovered at the two boundaries
+// (H19), and that evidence again here.
 type Classified struct {
 	Outcome   seam.Outcome
-	Recovered *Recovered
+	Recovered *seam.Recovered
 }
 
 // Recovering is what Classify reads with: an operation of this binding
@@ -118,10 +107,8 @@ func (r Recovering) mergingBefore(ctx context.Context) Classified {
 	case !slices.Equal(tip.Parents, []string{checked.BaseBefore, checked.Head}) || tip.Trailer != r.Op:
 		return Classified{Outcome: unresolved(seam.ReasonInterrupted, "the base tip is not proven this operation's merge")}
 	}
-	return Classified{
-		Outcome:   seam.Outcome{State: seam.OpDone, Outcome: seam.MergedNotPushed, Merged: tip},
-		Recovered: &Recovered{Merged: tip},
-	}
+	ev := &seam.Recovered{Merged: tip}
+	return Classified{Outcome: seam.Outcome{State: seam.OpDone, Outcome: seam.MergedNotPushed, Merged: tip, Recovered: ev}, Recovered: ev}
 }
 
 // pushingBefore: the remote's base names the result or a descendant (a
@@ -149,10 +136,8 @@ func (r Recovering) pushingBefore(ctx context.Context) Classified {
 	if tip == "" || tip != intent.Result && !read.OK(ctx, "merge-base", "--is-ancestor", intent.Result, tip) {
 		return unknown
 	}
-	return Classified{
-		Outcome:   seam.Outcome{State: seam.OpDone, Outcome: seam.MergedPushed, Merged: merged},
-		Recovered: &Recovered{RemoteTip: tip},
-	}
+	ev := &seam.Recovered{RemoteTip: tip}
+	return Classified{Outcome: seam.Outcome{State: seam.OpDone, Outcome: seam.MergedPushed, Merged: merged, Recovered: ev}, Recovered: ev}
 }
 
 // identities is why the checkout is not the source's, "" when it is: verified

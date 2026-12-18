@@ -371,6 +371,11 @@ func TestEachMergeStepNotTakenStopsItThere(t *testing.T) {
 			if w := want[at]; out.State != w.State || out.Outcome != w.Outcome || out.Reason != w.Reason {
 				t.Fatalf("%+v", out)
 			}
+			// H19: at the two boundaries with no later step written, the
+			// live attempt gives the evidence it proved the end by.
+			if evidence := at == seam.StepMerged || at == seam.StepPushed; (out.Recovered != nil) != evidence {
+				t.Fatalf("recovered %+v", out.Recovered)
+			}
 			merged := r.tip(r.main, "main") != before
 			pushed := r.tip(origin, "main") != before
 			if merged != (i > 1) || pushed != (i > 3) {

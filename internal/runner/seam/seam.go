@@ -20,22 +20,26 @@ import (
 	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
-// Engine is what the runner calls (rows 1–25).
+// Engine is what the runner calls (rows 1–26).
 type Engine interface {
 	// Grant is the fair scan and the grant. Not replayed. Capacity: this
 	// binding's unreaped claims, the incoming one included, ≤ parallel.
 	Grant(fence Fence, claimID string) (*Grant, Wait, error)
-	// Abandon settles a Grant of unknown result: gives up that claim if
-	// it exists. Nothing was launched, so the claim ends reaped in the
-	// same write.
+	// Abandon settles a Grant of unknown result, if that claim exists.
+	// Nothing was launched. An open claim (launched_at IS NULL, not
+	// ended) goes back to requested and ends reaped in the same write; a
+	// claim whose run has already ended keeps its end and gets reaped_at.
 	Abandon(fence Fence, claimID string) error
 	// Preparing is said before the preparation's first act.
 	Preparing(ref ClaimRef) error
 	// WorktreeStep is the owning claim's writer: disk none → making
 	// (before worktree add -b), making → made, and the setup state.
 	WorktreeStep(ref ClaimRef, tree string, from, to Disk, facts TreeFacts) error
-	// BranchTaken is a git name collision: it keeps the tree's id and
-	// gives a new branch name.
+	// BranchTaken is a git name collision, proven before creation, by the
+	// owning claim, from none or making: the tree goes (back) to none,
+	// keeps its id and gets a new branch name. Names are unique per
+	// source incarnation; across incarnations git's refusal to overwrite
+	// is the guard.
 	BranchTaken(ref ClaimRef, tree, name string) (string, error)
 	// History is a read as of the grant's sequence: a page of at most
 	// maxBytes (the runner's remaining prompt budget, capped at
@@ -45,8 +49,9 @@ type Engine interface {
 	// Launched is said before the gate opens, against the current claim,
 	// standing and stop. The gate opens only on success.
 	Launched(ref ClaimRef) error
-	// Accept answers with session_gen. Superseded: claim_end = give_up,
-	// the claim kept, then ErrSuperseded.
+	// Accept answers with session_gen. Superseded: the run (launched)
+	// ends failed interrupted with the claim kept until Reaped, then
+	// ErrSuperseded. It never goes back to requested.
 	Accept(ref ClaimRef, a Accepted) (Accepted, error)
 	// Items writes a batch of the transcript (agent_hold FOR SHARE
 	// before the transcript's lock).
@@ -54,22 +59,31 @@ type Engine interface {
 	// End is idempotent by report id.
 	End(ref ClaimRef, e Ended) error
 	// Reaped is said only when the claim's groups are verified empty and
-	// their .hold files free. It sets reaped_at; a give_up run goes back
-	// to requested. A replay is harmless.
+	// their .hold files free, and after the pass's Settle has committed.
+	// It sets reaped_at; a give_up run never launched goes back to
+	// requested, a launched one has already ended. A replay is harmless.
 	Reaped(fence Fence, claimID string) error
 	// Pending is a read: open host_requests of this binding; unreaped
 	// claims that must end; queued operations; clean-ups due; sources due
 	// for a check.
 	Pending(fence Fence) (Work, error)
-	// Settle is the recovery pass's engine step, after the reap (the
-	// restart rules; requests taken under an earlier fence answered
-	// refused interrupted).
+	// Settle is the recovery pass's engine step, after the reap: the
+	// restart rules for runs of earlier fences of this binding (not
+	// launched: give_up; launched: failed interrupted; claims kept for
+	// Reaped); in a new binding's first pass, after its 30 s quiet, the
+	// old binding's unreaped claims ended; requests taken under an
+	// earlier fence answered refused interrupted.
 	Settle(fence Fence) error
 	// Take takes a request: compare-and-set of taken_fence.
 	Take(fence Fence, request string) error
-	// Answer answers a request, by compare-and-set.
+	// Answer answers a request, by compare-and-set. A source_* answer is
+	// the completing write; quarantine_clear closes the quarantine on
+	// both proofs; chat_folder_remove follows the folder's removal;
+	// tree_inspect follows its Observed; op_close closes the operation
+	// and, when the read tip contains the head, ends the tree merged.
 	Answer(fence Fence, request string, a Answer) error
-	// SourceBegin is an observation number for a source check.
+	// SourceBegin is an observation number for a check of an existing
+	// source. It takes no request: Take alone does.
 	SourceBegin(fence Fence, source string) (SourceRef, error)
 	// SourceChecked is the check's result.
 	SourceChecked(ref SourceRef, f SourceFacts) error
@@ -88,13 +102,22 @@ type Engine interface {
 	// Guards and authority are re-checked before every :before.
 	Step(fence Fence, op string, from, to StepName, facts StepFacts) error
 	// Finish is the one finalizer; the tree's disk and end are written
-	// with it.
+	// with it. The last durable step decides; at exactly two boundaries
+	// (after merging:before, after pushing:before) it takes the evidence
+	// in o.Recovered instead of the later step, stored under recovered.
 	Finish(fence Fence, op string, o Outcome) error
 	// Quarantine writes a group that could not be reaped.
 	Quarantine(fence Fence, q QuarantineRow) error
-	// Unquarantined: a later reap proved the group gone, with no one
-	// asking (why = gone).
+	// Unquarantined: a group found gone by itself, with both proofs (the
+	// group empty and its .hold free), no one asking (why = gone). A
+	// person's clear answers through Answer. The record and .hold are
+	// removed after the commit.
 	Unquarantined(fence Fence, record string) error
+	// Recovery is a paged read for the recovery pass only: this binding's
+	// running operations with their step records and inventory; trees
+	// making with no live claim, and unknown with no unresolved
+	// operation.
+	Recovery(fence Fence, cursor string) (RecoveryPage, error)
 }
 
 // Host is what the engine and the server's code call; neither acts on the
@@ -293,6 +316,7 @@ const (
 	RequestLeftovers       = "leftovers"
 	RequestTreeInspect     = "tree_inspect"
 	RequestOpClose         = "op_close"
+	RequestChatFolder      = "chat_folder_remove" // a purge's: the chat folder removed (H28)
 )
 
 // Ending is an unreaped claim of this binding that must end.
@@ -322,6 +346,38 @@ type TreeToSee struct {
 	Tree    string `json:"tree"`
 	Version int64  `json:"version"`
 	Disk    Disk   `json:"disk"`
+}
+
+// RecoveryPage is a page of Recovery.
+type RecoveryPage struct {
+	Operations []RunningOp `json:"operations"`
+	Trees      []TreeToSee `json:"trees"`
+	Next       string      `json:"next,omitempty"` // "": the last page
+}
+
+// RunningOp is an operation of this binding left running, as the pass
+// classifies it.
+type RunningOp struct {
+	ID     string       `json:"id"`
+	Kind   OpKind       `json:"kind"`
+	Tree   string       `json:"tree"`
+	Source string       `json:"source"`
+	Steps  []StepRecord `json:"steps"` // in order; the inventory rides on inspected
+}
+
+// StepRecord is one step written.
+type StepRecord struct {
+	Name  StepName  `json:"name"`
+	Facts StepFacts `json:"facts"`
+}
+
+// Recovered is the evidence a read proved an operation's end by, at the
+// two boundaries with no later step to show it: after merging:before,
+// the merge commit read at the base tip; after pushing:before, the
+// remote tip that names the result or a descendant.
+type Recovered struct {
+	Merged    *MergeResult `json:"merged,omitempty"`
+	RemoteTip string       `json:"remote_tip,omitempty"`
 }
 
 // Answer is the holder's answer to a request.
@@ -514,6 +570,7 @@ type Outcome struct {
 	Inventory string       `json:"inventory,omitempty"`
 	Merged    *MergeResult `json:"merged,omitempty"`
 	Paths     []string     `json:"paths,omitempty"` // a conflict's, a dirty checkout's
+	Recovered *Recovered   `json:"recovered,omitempty"`
 }
 
 // QuarantineRow is a group that could not be reaped, with the places it

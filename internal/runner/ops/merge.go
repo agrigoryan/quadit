@@ -345,7 +345,9 @@ func (m *merging) merge(ctx context.Context) error {
 		// The last durable step is merging:before: what recovery would
 		// prove from the tip, said now (H19, H23).
 		if result.Trailer == m.Op {
-			return &errStop{out: m.notPushed(err.Error())}
+			o := m.notPushed(err.Error())
+			o.Recovered = &seam.Recovered{Merged: result}
+			return &errStop{out: o}
 		}
 		return &errStop{out: unresolved(reasonOf(err), err.Error())}
 	}
@@ -475,6 +477,7 @@ func (m *merging) pushing() (seam.Outcome, error) {
 		// The porcelain proved the push: what recovery proves from the
 		// remote, said now (H19).
 		o.Words = strings.TrimPrefix(o.Words+"; "+err.Error(), "; ")
+		o.Recovered = &seam.Recovered{RemoteTip: result}
 	}
 	return o, nil
 }

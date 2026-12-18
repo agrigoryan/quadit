@@ -297,3 +297,9 @@ func (e *Engine) Unquarantined(f seam.Fence, record string) error {
 	e.record(Call{Method: "Unquarantined", Op: record})
 	return e.fenced(f)
 }
+
+// Recovery records its call; it answers seam.ErrFence for another fence.
+func (e *Engine) Recovery(f seam.Fence, cursor string) (seam.RecoveryPage, error) {
+	e.record(Call{Method: "Recovery", Op: cursor})
+	return seam.RecoveryPage{}, e.fenced(f)
+}
