@@ -482,7 +482,7 @@ func TestAWorktreeLeftHalfMadeIsMadeAgain(t *testing.T) {
 func TestAProgramInheritsNoGitRepositoryOfTheRunners(t *testing.T) {
 	t.Parallel()
 	env := programEnv([]string{"GIT_DIR=/elsewhere/.git", "GIT_WORK_TREE=/elsewhere", "GIT_INDEX_FILE=/x", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=core.hooksPath",
-		"GIT_CONFIG_VALUE_0=/x", "GIT_CONFIG_PARAMETERS='a.b'='c'", "GIT_CONFIG_GLOBAL=/mine", "GIT_AUTHOR_NAME=Bea", "PATH=/bin"}, "", nil)
+		"GIT_CONFIG_VALUE_0=/x", "GIT_CONFIG_PARAMETERS='a.b'='c'", "GIT_CONFIG_GLOBAL=/mine", "GIT_AUTHOR_NAME=Bea", "PATH=/bin"}, nil, "", nil)
 	for _, kv := range env {
 		name, _, _ := strings.Cut(kv, "=")
 		if gitRepoVar(name) {

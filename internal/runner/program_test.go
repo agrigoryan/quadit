@@ -576,7 +576,7 @@ func TestAKeyOrAProviderInTheRunsEnvironmentIsNeverASubscription(t *testing.T) {
 	}
 	// The provider chosen stays in the run's environment; another Claude
 	// Code session's variables do not.
-	env := programEnv([]string{"PATH=/usr/bin", "CLAUDE_CODE_USE_BEDROCK=1", "CLAUDE_CODE_SKIP_BEDROCK_AUTH=1", "CLAUDE_CODE_OAUTH_TOKEN=t", "CLAUDE_CODE_ENTRYPOINT=cli", "CLAUDE_CODE_SSE_PORT=1", "CLAUDECODE=1"}, "", nil)
+	env := programEnv([]string{"PATH=/usr/bin", "CLAUDE_CODE_USE_BEDROCK=1", "CLAUDE_CODE_SKIP_BEDROCK_AUTH=1", "CLAUDE_CODE_OAUTH_TOKEN=t", "CLAUDE_CODE_ENTRYPOINT=cli", "CLAUDE_CODE_SSE_PORT=1", "CLAUDECODE=1"}, nil, "", nil)
 	if want := []string{"PATH=/usr/bin", "CLAUDE_CODE_USE_BEDROCK=1", "CLAUDE_CODE_SKIP_BEDROCK_AUTH=1", "CLAUDE_CODE_OAUTH_TOKEN=t"}; !slices.Equal(env, want) {
 		t.Fatalf("the run's environment: %q", env)
 	}

@@ -163,7 +163,7 @@ func (rc *runnerCommand) join(server, slug string) error {
 		}
 	}
 	srv := agentrunner.NewHTTPServerIn(base, slug, given.Token, &http.Client{CheckRedirect: onlyToTheSameServer})
-	reg := agentrunner.Registration{MachineID: machine, Computer: given.Computer, Name: given.Name, Version: Version, Programs: agentrunner.FindPrograms(rc.ctx, agentrunner.Config{Quadit: executable(), Programs: programPaths})}
+	reg := agentrunner.Registration{MachineID: machine, Computer: given.Computer, Name: given.Name, Version: Version, Programs: agentrunner.FindPrograms(rc.ctx, agentrunner.Config{Quadit: executable(), Programs: programPaths, PassEnv: passEnv()})}
 	computer, err := srv.Register(rc.ctx, reg)
 	var refused *agentrunner.RefusedError
 	switch {

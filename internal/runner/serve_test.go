@@ -92,11 +92,31 @@ func itemsSaid(items []RunItem) []string {
 func TestTheProgramFindsThisQuaditFirstOnItsPath(t *testing.T) {
 	t.Parallel()
 	env := programEnv([]string{"PATH=/usr/bin", "HOME=/h", "QUADIT_URL=x", "QUADIT_CONFIG=y", "CLAUDE_CODE_ENTRYPOINT=z", "ELECTRON_RUN_AS_NODE=1", "ANTHROPIC_BASE_URL=u"},
-		filepath.Join("/opt", "q", "quadit"), &runVars{URL: "https://q", Workspace: "w", Token: "t", Run: "r", Dir: "/d"})
+		nil, filepath.Join("/opt", "q", "quadit"), &runVars{URL: "https://q", Workspace: "w", Token: "t", Run: "r", Dir: "/d"})
 	want := []string{"PATH=" + filepath.Join("/opt", "q") + string(os.PathListSeparator) + "/usr/bin", "HOME=/h", "ANTHROPIC_BASE_URL=u", "QUADIT_URL=https://q",
 		"QUADIT_WORKSPACE=w", "QUADIT_TOKEN=t", "QUADIT_RUN=r", "QUADIT_RUNNER_DIR=/d"}
 	if !slices.Equal(env, want) {
 		t.Fatalf("got %q", env)
+	}
+}
+
+// A program gets of the runner's environment only what is named: the
+// system's, the network's, the programs' own sign-in and providers', git's
+// (but what points it elsewhere), the toolchains' places, and what the
+// install passes by name or by NAME*; no other token or key.
+func TestAProgramGetsOnlyTheVariablesNamed(t *testing.T) {
+	t.Parallel()
+	base := []string{"PATH=/usr/bin", "HOME=/h", "LANG=en_US.UTF-8", "LC_ALL=C", "TMPDIR=/t", "HTTPS_PROXY=http://p", "SSL_CERT_FILE=/c",
+		"ANTHROPIC_BASE_URL=u", "CLAUDE_CONFIG_DIR=/cc", "CLAUDE_CODE_USE_VERTEX=1", "AWS_PROFILE=dev", "CODEX_HOME=/x", "OPENAI_BASE_URL=o",
+		"GIT_AUTHOR_NAME=Bea", "GOPATH=/go", "JAVA_HOME=/j", "SSH_AUTH_SOCK=/s",
+		"GITHUB_TOKEN=g", "NPM_TOKEN=n", "STRIPE_SECRET_KEY=s", "DATABASE_URL=d", "MY_PROVIDER_KEY=k", "TEAM_A=1", "TEAM_B=2", "TEAMS=3",
+		"CLAUDE_CODE_ENTRYPOINT=cli", "CLAUDECODE=1", "QUADIT_TOKEN=q", "ELECTRON_RUN_AS_NODE=1", "GIT_DIR=/g"}
+	env := programEnv(base, []string{"MY_PROVIDER_KEY", "TEAM_*", "*"}, "", nil)
+	want := []string{"PATH=/usr/bin", "HOME=/h", "LANG=en_US.UTF-8", "LC_ALL=C", "TMPDIR=/t", "HTTPS_PROXY=http://p", "SSL_CERT_FILE=/c",
+		"ANTHROPIC_BASE_URL=u", "CLAUDE_CONFIG_DIR=/cc", "CLAUDE_CODE_USE_VERTEX=1", "AWS_PROFILE=dev", "CODEX_HOME=/x", "OPENAI_BASE_URL=o",
+		"GIT_AUTHOR_NAME=Bea", "GOPATH=/go", "JAVA_HOME=/j", "SSH_AUTH_SOCK=/s", "MY_PROVIDER_KEY=k", "TEAM_A=1", "TEAM_B=2"}
+	if !slices.Equal(env, want) {
+		t.Fatalf("got  %q\nwant %q", env, want)
 	}
 }
 
@@ -761,6 +781,7 @@ func TestASecretOfTheProgramsEnvironmentIsMaskedWhereverItGoes(t *testing.T) {
 		{Out: `{"type":"result","subtype":"success","is_error":false,"result":"the key is sk-provider-0123456789"}`},
 	})
 	w.env = []string{"SOME_PROVIDER_API_KEY=sk-provider-0123456789", "Db_Password=correct-horse-battery", "SHORT_TOKEN=abc", "GREETING=hello-there-everyone"}
+	w.pass = []string{"SOME_PROVIDER_API_KEY", "Db_Password", "SHORT_TOKEN", "GREETING"}
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
 	end := w.srv.waitEnd(t, run)

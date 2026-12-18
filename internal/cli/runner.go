@@ -306,7 +306,7 @@ func (rc *runnerCommand) makeSetup(name string) (agentrunner.Setup, error) {
 		return s, fmt.Errorf("this computer was added to %s, but its setup could not be written (%w): remove it there, then try again", ws.Name, err)
 	}
 	fmt.Fprintf(rc.out, "this computer is now %s in %s\n%s\n", s.Name, ws.Name, runnerLimits)
-	reg := agentrunner.Registration{MachineID: s.MachineID, Version: Version, Programs: agentrunner.FindPrograms(rc.ctx, agentrunner.Config{Quadit: executable(), Programs: programPaths})}
+	reg := agentrunner.Registration{MachineID: s.MachineID, Version: Version, Programs: agentrunner.FindPrograms(rc.ctx, agentrunner.Config{Quadit: executable(), Programs: programPaths, PassEnv: passEnv()})}
 	if _, err := rc.computer(s).Register(rc.ctx, reg); err != nil {
 		fmt.Fprintf(rc.out, "it registers when it serves (%v)\n", err)
 	}
@@ -331,6 +331,20 @@ func computerName() string {
 		name = name[:len(name)-size]
 	}
 	return name
+}
+
+// passEnv are the variables of the runner's environment its programs get
+// beyond those it passes on its own: QUADIT_RUNNER_PASS_ENV, names (or
+// NAME* for every one starting so) between commas, such as the variable a
+// Codex provider of the person's own reads its key from (its env_key).
+func passEnv() []string {
+	var out []string
+	for name := range strings.SplitSeq(os.Getenv("QUADIT_RUNNER_PASS_ENV"), ",") {
+		if name = strings.TrimSpace(name); name != "" {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // executable is this quadit binary, put first on the programs' PATH.
@@ -437,7 +451,7 @@ func (rc *runnerCommand) serve(ctx context.Context, opts serveOpts) error {
 	}
 	// The login is the setup's that Serve reads under its lock: never an
 	// older one read here.
-	err := agentrunner.Serve(ctx, agentrunner.Config{Dir: rc.dir, Connect: rc.computer, Name: opts.name, Computer: rc.expect, Version: Version, Quadit: executable(), Out: rc.out, Programs: programPaths})
+	err := agentrunner.Serve(ctx, agentrunner.Config{Dir: rc.dir, Connect: rc.computer, Name: opts.name, Computer: rc.expect, Version: Version, Quadit: executable(), Out: rc.out, Programs: programPaths, PassEnv: passEnv()})
 	if errors.Is(err, agentrunner.ErrComputerGone) {
 		return fmt.Errorf("%w\nthis computer is no longer set up on the server: quadit runner forget, then quadit runner serve sets it up again", err)
 	}
@@ -957,7 +971,7 @@ func (rc *runnerCommand) status() error {
 		}
 		fmt.Fprintf(w, "%-10s %-8s %s (%s)%s\n", head, f.Project, f.Label, mode, folderOnServer(f, view, asked))
 	}
-	found2 := agentrunner.FindPrograms(rc.ctx, agentrunner.Config{Quadit: executable(), Programs: programPaths})
+	found2 := agentrunner.FindPrograms(rc.ctx, agentrunner.Config{Quadit: executable(), Programs: programPaths, PassEnv: passEnv()})
 	if len(found2) == 0 {
 		fmt.Fprintln(w, "programs   none found: Claude Code (claude) or Codex (codex) on the PATH")
 	}
@@ -1017,7 +1031,7 @@ func (rc *runnerCommand) statusJSON(probe bool) error {
 			return err
 		}
 	}
-	st, err := agentrunner.ReadStatus(rc.ctx, agentrunner.Config{Dir: rc.dir, Version: Version, Quadit: executable(), Programs: programPaths}, probe)
+	st, err := agentrunner.ReadStatus(rc.ctx, agentrunner.Config{Dir: rc.dir, Version: Version, Quadit: executable(), Programs: programPaths, PassEnv: passEnv()}, probe)
 	if err != nil {
 		return err
 	}

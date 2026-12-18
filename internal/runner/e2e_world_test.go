@@ -107,7 +107,7 @@ func (e *e2e) env() []string {
 	// The test's own folder alone on PATH: a program not there is not
 	// found, never one of the system's.
 	return append(env, "HOME="+e.home, "PATH="+e.bin, fakeagent.Marker+"=1",
-		"FAKEAGENT_SCRIPTS="+e.scripts, "FAKEAGENT_RECORD="+e.record)
+		"FAKEAGENT_SCRIPTS="+e.scripts, "FAKEAGENT_RECORD="+e.record, "QUADIT_RUNNER_PASS_ENV=FAKEAGENT*")
 }
 
 // e2eComputer is a computer of the owner's, its runner served in process.
@@ -165,7 +165,7 @@ func (c *e2eComputer) serve() {
 	c.cancel, c.done, c.stopped = cancel, make(chan error, 1), false
 	cfg := Config{Dir: c.dir, Version: "1.0.0-test", Quadit: filepath.Join(c.e.bin, "quadit"), Out: c.out,
 		Programs: map[string]string{"claude": filepath.Join(c.e.bin, "claude"), "codex": filepath.Join(c.e.bin, "codex")},
-		Home:     c.e.home, Env: c.e.env(), times: c.times, clock: c.clock}
+		Home:     c.e.home, Env: c.e.env(), PassEnv: []string{"FAKEAGENT*"}, times: c.times, clock: c.clock}
 	go func() { c.done <- Serve(ctx, cfg) }()
 }
 

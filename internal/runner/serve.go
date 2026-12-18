@@ -52,7 +52,12 @@ type Config struct {
 	// the person's.
 	Home string
 	// Env is the environment the programs start from; nil, the runner's.
+	// A program gets of it only what envKept keeps.
 	Env []string
+	// PassEnv names more variables of Env a program gets, beyond envKept's:
+	// each a name, or NAME* for every one starting so (QUADIT_RUNNER_PASS_ENV,
+	// read by the quadit command).
+	PassEnv []string
 
 	clock clock    // nil: the system's
 	times *timings // nil: defaultTimings
@@ -549,7 +554,7 @@ func (s *serving) refresh(ctx context.Context, parallel int) int {
 
 // probePrograms finds the programs and asks each its version and sign-in.
 func (s *serving) probePrograms(ctx context.Context) {
-	found := findPrograms(ctx, s.cfg.Programs, programEnv(s.env, s.cfg.Quadit, nil), s.times.probeWithin)
+	found := findPrograms(ctx, s.cfg.Programs, programEnv(s.env, s.cfg.PassEnv, s.cfg.Quadit, nil), s.times.probeWithin)
 	s.mu.Lock()
 	s.found = found
 	s.mu.Unlock()

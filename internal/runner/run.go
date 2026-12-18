@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -184,9 +185,11 @@ func (s *serving) runClaim(ctx context.Context, r *run) {
 	r.log.Line("claim", fmt.Sprintf("%s, the server's attempt %d; the program's starts for it below count from 1", c.Run.ClaimID, c.Run.Attempt))
 	if auth.IsAPIToken(c.Token) {
 		r.token = c.Token
-		env := programEnv(s.env, "", nil)
+		// The secrets of the runner's whole environment, not only of what the
+		// program is given: one may still reach the run in a file it reads.
+		env := slices.Clone(s.env)
 		if prog, ok := knownPrograms[c.Agent.Program]; ok {
-			env = append(env, prog.Env()...) // what the program is given, all of it
+			env = append(env, prog.Env()...)
 		}
 		r.mask, r.secrets = newMask(c.Token, setup.Token, env)
 	}

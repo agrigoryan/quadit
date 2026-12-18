@@ -111,6 +111,7 @@ type world struct {
 	clock   *testClock
 	times   *timings
 	env     []string // more of the runner's environment
+	pass    []string // more of it the program gets (Config.PassEnv)
 
 	cancel context.CancelFunc
 	done   chan error
@@ -185,7 +186,7 @@ func (w *world) config() Config {
 		"QUADIT_TOKEN=a-login-of-the-person", "CLAUDECODE=1")
 	env = append(env, w.env...)
 	return Config{Dir: w.dir, Server: w.srv, Version: "1.0.0-test", Quadit: w.quadit, Out: w.out,
-		Programs: map[string]string{w.program: exe}, Home: w.home, Env: env, clock: w.clock, times: w.times}
+		Programs: map[string]string{w.program: exe}, Home: w.home, Env: env, PassEnv: append([]string{"FAKEAGENT*"}, w.pass...), clock: w.clock, times: w.times}
 }
 
 // serve starts the runner.

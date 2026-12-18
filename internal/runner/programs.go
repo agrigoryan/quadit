@@ -11,7 +11,6 @@ import (
 	"maps"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -179,49 +178,6 @@ type runVars struct {
 	URL, Workspace, Token, Run, Dir string
 }
 
-// claudeKept are the CLAUDE_CODE_ variables a run keeps: the person's
-// choice of provider and its sign-in, and their own token of a plan. The
-// others are of the Claude Code session the runner may have been started
-// from (CLAUDE_CODE_ENTRYPOINT, CLAUDE_CODE_SSE_PORT, …): a run is a
-// session of its own, never a child of that one.
-var claudeKept = []string{"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
-	"CLAUDE_CODE_SKIP_BEDROCK_AUTH", "CLAUDE_CODE_SKIP_VERTEX_AUTH", "CLAUDE_CODE_SKIP_FOUNDRY_AUTH", "CLAUDE_CODE_OAUTH_TOKEN"}
-
-// programEnv is the environment of a program the runner starts: the
-// runner's own, without the variables of another Claude Code session
-// (but claudeKept), of any Quadit login, of Electron, or that point git
-// at another repository (gitRepoVars); then the run's own (vars); and the
-// folder of this quadit binary first in PATH, so that the quadit a
-// program's shell runs is this one. Nothing else is removed: the
-// programs' own sign-in and network settings come through the
-// environment (ANTHROPIC_BASE_URL, a provider's key), and a list of what
-// is allowed would break them.
-func programEnv(base []string, quadit string, vars *runVars) []string {
-	env := make([]string, 0, len(base)+4)
-	pathSet := false
-	for _, kv := range base {
-		name, value, _ := strings.Cut(kv, "=")
-		upper := envName(name)
-		switch {
-		case upper == "CLAUDECODE" || strings.HasPrefix(upper, "CLAUDE_CODE_") && !slices.Contains(claudeKept, upper) || strings.HasPrefix(upper, "QUADIT_") || strings.HasPrefix(upper, "ELECTRON_"):
-			continue
-		case gitRepoVar(upper):
-			continue // its git works on its folder's repository, not one the runner was started in
-		case upper == "PATH" && quadit != "" && !pathSet:
-			pathSet = true
-			kv = name + "=" + filepath.Dir(quadit) + string(os.PathListSeparator) + value
-		}
-		env = append(env, kv)
-	}
-	if !pathSet && quadit != "" {
-		env = append(env, "PATH="+filepath.Dir(quadit))
-	}
-	if vars != nil {
-		env = append(env, "QUADIT_URL="+vars.URL, "QUADIT_WORKSPACE="+vars.Workspace, "QUADIT_TOKEN="+vars.Token, "QUADIT_RUN="+vars.Run, "QUADIT_RUNNER_DIR="+vars.Dir)
-	}
-	return env
-}
-
 // envName is a variable's name as the system compares it: on Windows,
 // whatever its case (Quadit_Url is QUADIT_URL).
 func envName(name string) string {
@@ -239,5 +195,5 @@ func FindPrograms(ctx context.Context, cfg Config) []ProgramFound {
 	if env == nil {
 		env = os.Environ()
 	}
-	return findPrograms(ctx, cfg.Programs, programEnv(env, cfg.Quadit, nil), defaultTimings().probeWithin)
+	return findPrograms(ctx, cfg.Programs, programEnv(env, cfg.PassEnv, cfg.Quadit, nil), defaultTimings().probeWithin)
 }
