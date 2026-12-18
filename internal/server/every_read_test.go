@@ -1385,6 +1385,8 @@ var (
 	dayRE     = regexp.MustCompile(`\d{4}-\d\d-\d\d`)
 	millisRE  = regexp.MustCompile(`\b1[7-9]\d{11}\b`)
 	commitRE  = regexp.MustCompile(`\b[0-9a-f]{40}\b`)
+	// A grant names a new tree's branch by the random end of its id (branchFor).
+	branchRE  = regexp.MustCompile(`\bquadit/([A-Z][A-Z0-9]*-\d+)-[0-9a-f]{12}\b`)
 	tokenRE   = regexp.MustCompile(`qd_[A-Za-z0-9_-]{8}`)
 	cursorRE  = regexp.MustCompile(`cursor=[A-Za-z0-9_-]{20,}`)
 	weekRE    = regexp.MustCompile(`\b\d{4}, week \d+\b`)
@@ -1429,6 +1431,7 @@ func (n *normaliser) text(s string) string {
 	})
 	s = millisRE.ReplaceAllString(s, "1700000000000")
 	s = commitRE.ReplaceAllString(s, "<commit>")
+	s = branchRE.ReplaceAllString(s, "quadit/$1-<tree>")
 	s = cursorRE.ReplaceAllString(s, "cursor=<cursor>")
 	s = tokenRE.ReplaceAllString(s, "qd_<prefix>")
 	s = weekRE.ReplaceAllString(s, "<week>")
