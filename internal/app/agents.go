@@ -51,6 +51,8 @@ type agents struct {
 	deps    runner.Deps // all but Engine and Fence
 
 	mu      sync.Mutex
+	closed  bool           // the loop ended: a rebind is taken no more
+	heres   sync.WaitGroup // the rebinds under way
 	hold    *engine.Hold
 	runner  *runner.Runner    // the one running under hold, while one does
 	rebound chan *engine.Hold // a hold the rebind took, for the loop
@@ -136,6 +138,14 @@ func (a *agents) Await(ctx context.Context, op string) (seam.Outcome, error) {
 // Here is "run agents here": the rebind, then the runner under the new
 // hold.
 func (a *agents) Here(ctx context.Context, seenHost string, seenFence int64) error {
+	a.mu.Lock()
+	if a.closed {
+		a.mu.Unlock()
+		return errStopping
+	}
+	a.heres.Add(1)
+	a.mu.Unlock()
+	defer a.heres.Done()
 	var h *engine.Hold
 	var err error
 	if seenHost == "" {
@@ -150,6 +160,14 @@ func (a *agents) Here(ctx context.Context, seenHost string, seenFence int64) err
 	if err != nil {
 		return err
 	}
+	// Handed to the loop under mu, so the loop's end (closeRebinds) sees
+	// it or this sees the loop ended.
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.closed {
+		h.Close()
+		return errStopping
+	}
 	select {
 	case a.rebound <- h:
 		return nil
@@ -159,10 +177,32 @@ func (a *agents) Here(ctx context.Context, seenHost string, seenFence int64) err
 	}
 }
 
+// errStopping is a rebind asked as this server stops.
+var errStopping = &engine.Error{Code: engine.CodeConflict, Message: "this server is stopping: run the agents here once it has started again"}
+
+// closeRebinds ends the rebinds as the loop ends (S27): no more is
+// taken, those under way end, and a hold one took that the loop will not
+// serve is let go.
+func (a *agents) closeRebinds() {
+	a.mu.Lock()
+	a.closed = true
+	a.mu.Unlock()
+	a.heres.Wait()
+	for {
+		select {
+		case h := <-a.rebound:
+			h.Close()
+		default:
+			return
+		}
+	}
+}
+
 // run holds the agents until ctx ends: it takes the hold, runs the runner
 // while it holds, and takes it again after a loss.
 func (a *agents) run(ctx context.Context) {
 	defer close(a.done)
+	defer a.closeRebinds()
 	for ctx.Err() == nil {
 		h, err := a.take(ctx)
 		if err != nil {
@@ -217,8 +257,11 @@ func (a *agents) serve(ctx context.Context, h *engine.Hold) {
 func (a *agents) runUnder(ctx context.Context, h *engine.Hold) *engine.Hold {
 	runCtx, stop := context.WithCancel(ctx)
 	defer stop()
+	writes, endWrites := writesFor(runCtx, h.Lost(), agentsDeadline)
+	defer endWrites() // once the runner returned
 	deps := a.deps
-	eng := a.e.Runner(runCtx, h)
+	eng := a.e.Runner(writes, h)
+	eng.Stopping = runCtx.Done()
 	deps.Engine, deps.Fence = eng, seam.Fence(h.Fence())
 	r, err := runner.New(deps)
 	if err != nil {
@@ -260,6 +303,33 @@ func (a *agents) runUnder(ctx context.Context, h *engine.Hold) *engine.Hold {
 	stop()
 	a.ended(<-ended)
 	return next
+}
+
+// writesFor is the context of the engine's writes for a runner that runs
+// under run (S8): it outlives run's end by deadline, so the runner's last
+// End, Finish and Reaped are written as it stops; it ends at once when the
+// hold is lost (lost closes), and with its cancel, once the runner
+// returned.
+func writesFor(run context.Context, lost <-chan struct{}, deadline time.Duration) (context.Context, context.CancelFunc) {
+	writes, cancel := context.WithCancel(context.WithoutCancel(run))
+	go func() {
+		defer cancel()
+		select {
+		case <-lost:
+			return
+		case <-writes.Done():
+			return
+		case <-run.Done():
+		}
+		t := time.NewTimer(deadline)
+		defer t.Stop()
+		select {
+		case <-lost:
+		case <-writes.Done():
+		case <-t.C:
+		}
+	}()
+	return writes, cancel
 }
 
 func (a *agents) ended(err error) {

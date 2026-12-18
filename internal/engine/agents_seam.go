@@ -38,6 +38,10 @@ type Runner struct {
 	// request answered, a quarantine found gone), which no workspace's
 	// feed says to the server's (Server.wakeAgents).
 	Wake func()
+	// Stopping, when set, closes as the runner is told to stop: the waits
+	// end with it (Settle's quiet), while the writes go on under ctx, so
+	// the runner's last ones are still written (S8).
+	Stopping <-chan struct{}
 }
 
 // woke wakes the runner after a write that may free a grant.
@@ -51,7 +55,8 @@ func (r *Runner) woke(err error) error {
 var _ seam.Engine = (*Runner)(nil)
 
 // Runner is the engine's side of the seam under the hold h; ctx is the
-// context of every transaction it makes (the runner's calls take none).
+// context of every transaction it makes (the runner's calls take none),
+// which outlives the runner's stop by its deadline (Stopping).
 func (e *Engine) Runner(ctx context.Context, h *Hold) *Runner {
 	return &Runner{e: e, h: h, ctx: ctx, scan: grantScan{at: map[string]keyset{}}}
 }
@@ -383,6 +388,8 @@ func (r *Runner) Settle(fence seam.Fence) error {
 			case <-time.After(wait):
 			case <-r.ctx.Done():
 				return r.ctx.Err()
+			case <-r.Stopping:
+				return context.Canceled
 			case <-r.h.Lost():
 				return fmt.Errorf("%w: %w", seam.ErrFence, r.h.Why())
 			}
