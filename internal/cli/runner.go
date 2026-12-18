@@ -987,7 +987,7 @@ func (rc *runnerCommand) status() error {
 		if i > 0 {
 			head = ""
 		}
-		about := strings.TrimSpace(l.Task + " " + l.Label)
+		about := strings.TrimSpace(l.Key + " " + l.Label)
 		if about != "" {
 			about = " (" + about + ")"
 		}
