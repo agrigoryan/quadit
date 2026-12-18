@@ -28,13 +28,14 @@ import { FindBars } from "@/main/find-bar";
 import { FirstRun } from "@/main/first-run";
 import { SignInFlows } from "@/main/handoff";
 import { secondStart, windowsToReopen } from "@/main/launch";
-import { LocalServer, loopbackPorts } from "@/main/local-server";
+import { type AgentsNow, LocalServer, loopbackPorts } from "@/main/local-server";
 import { loginItemOf, startedAtLogin } from "@/main/login-item";
 import { loginShellPath } from "@/main/login-shell";
 import { menuTemplate } from "@/main/menu";
 import { MenuBar } from "@/main/menu-bar";
 import { Panel } from "@/main/panel";
 import { QuitGuard } from "@/main/quit";
+import { QuitAgents, quitQuestion } from "@/main/quit-agents";
 import { Requests } from "@/main/requests";
 import { ServerChecks } from "@/main/server-checks";
 import { ServerList } from "@/main/server-list";
@@ -94,6 +95,8 @@ function start() {
   // Started at login, the app opens no window: it is there for its server, its agents and its notifications.
   const showWindows = !startedAtLogin(app, process.platform, process.argv);
 
+  // Set once the quit may go on (the agents asked about, or the system shuts down): it is not asked again.
+  let quitAgreed = false;
   // Quitting while a page uploads asks the person once (quit.ts).
   const watchingUpdates = app.isPackaged || !!process.env.QUADIT_DESKTOP_CHECK_UPDATES;
   const quitting = new QuitGuard<WebContents>({
@@ -111,6 +114,9 @@ function start() {
       return answer === 1 ? "quit" : "stay";
     },
     stayed: () => {
+      // The agents were paused for this quit: they go on.
+      if (quitAgreed) void local.agents("resume");
+      quitAgreed = false;
       windows.stayOpen();
       if (watchingUpdates) updates.start();
     },
@@ -311,12 +317,33 @@ function start() {
     if (!BrowserWindow.getAllWindows().some((win) => win.isVisible())) reopen();
   });
   // The one stop for every way the app exits: quitting, the system shutting down, a Windows session ending.
-  const exiting = stopForExit([() => local.stopWithoutWaiting()]);
+  const exitStops = stopForExit([() => local.stopWithoutWaiting()]);
+  const exiting = () => {
+    quitAgreed = true;
+    exitStops();
+  };
   powerMonitor.on("shutdown", exiting);
   // Windows ends a session (a log-off, a shutdown) by window: the app may be gone without a quit.
   for (const win of BrowserWindow.getAllWindows()) win.on("session-end", exiting);
   app.on("browser-window-created", (_event, win) => win.on("session-end", exiting));
-  app.on("before-quit", () => {
+  // Quitting with the server on this computer running pauses its agents first, and asks when some are at work
+  // (quit-agents.ts): their runs and operations stop with it. A system shutdown or a session's end comes through
+  // `exiting` and is not held up.
+  const quitAgents = new QuitAgents({
+    agents: (step) => (list.localServer() ? local.agents(step) : Promise.resolve(null)),
+    ask: askToQuit,
+    clock: systemClock,
+  });
+  app.on("before-quit", (event) => {
+    if (!quitAgreed && list.localServer() && local.state().kind === "running") {
+      event.preventDefault();
+      void quitAgents.mayQuit().then((quit) => {
+        if (!quit) return;
+        quitAgreed = true;
+        app.quit();
+      });
+      return;
+    }
     quitting.quitBegan();
     windows.quit();
     updates.stop();
@@ -388,6 +415,19 @@ function bundledQuadit(): string | null {
 /** Where the packaging puts quadit in the app's resources (electron-builder.config.cjs). */
 function packagedQuadit(): string {
   return join(process.resourcesPath, "bin", process.platform === "win32" ? "quadit.exe" : "quadit");
+}
+
+/** Whether to quit all the same, with `now` under way in the server on this computer. Cancel is the default. */
+async function askToQuit(now: AgentsNow): Promise<boolean> {
+  // Not the synchronous dialog: the pause is renewed while it is open.
+  const { response } = await dialog.showMessageBox({
+    type: "warning",
+    ...quitQuestion(now),
+    buttons: ["Quit", "Cancel"],
+    defaultId: 1,
+    cancelId: 1,
+  });
+  return response === 0;
 }
 
 /** Tells the person something that went wrong or needs them, in a dialog of its own. */

@@ -35,6 +35,8 @@ function setUp(
     proof?: "right" | "wrong" | "missing" | "away";
     /** What its sign-in options say of set-up. */
     setupNeeded?: boolean;
+    /** How it answers the app's agents routes (/api/v1/app/agents…); none: no answer. */
+    agents?: (asked: Asked) => Response;
   } = {},
 ) {
   const userData = mkdtempSync(join(tmpdir(), "quadit-desktop-local-"));
@@ -77,6 +79,11 @@ function setUp(
       if (!ready) throw new TypeError("fetch failed");
       if (path === "/healthz") return new Response("ok");
       if (path === "/api/v1/auth/config") return json(200, { setup_needed: options.setupNeeded ?? false });
+      if (path.startsWith("/api/v1/app/agents")) {
+        const asked = addressed.at(-1);
+        if (!options.agents || !asked) throw new TypeError("fetch failed");
+        return options.agents(asked);
+      }
       if (path !== "/api/v1/auth/app-proof") throw new TypeError("fetch failed");
       const proof = options.proof ?? "right";
       if (proof === "away") throw new TypeError("fetch failed");
@@ -540,6 +547,62 @@ describe("LocalServer.setupNeeded", () => {
     await clock.advance(0);
     setReady(false);
     expect(await server.setupNeeded()).toBe(false);
+  });
+});
+
+describe("LocalServer.agents", () => {
+  const answer = { runs_open: 2, operations_open: 1, quit_paused_until: 1_700_000_060_000, holds: true };
+
+  it("reads, pauses and resumes the running server's agents with the app key and no cookies", async () => {
+    const made = setUp({ agents: () => json(200, answer) });
+    await made.server.setUp();
+    await made.clock.advance(0);
+    const key = (made.spawned.at(-1)?.process.input.join("") ?? "").replace(/\n$/, "");
+    const now = { runsOpen: 2, operationsOpen: 1, quitPausedUntil: 1_700_000_060_000 };
+    expect(await made.server.agents("read")).toEqual(now);
+    expect(await made.server.agents("pause")).toEqual(now);
+    expect(await made.server.agents("resume")).toEqual(now);
+    const asked = made.addressed.filter((a) => a.url.includes("/api/v1/app/agents"));
+    expect(asked.map((a) => `${a.method} ${a.url}`)).toEqual([
+      "GET http://127.0.0.1:4780/api/v1/app/agents",
+      "POST http://127.0.0.1:4780/api/v1/app/agents/pause",
+      "POST http://127.0.0.1:4780/api/v1/app/agents/resume",
+    ]);
+    for (const a of asked) {
+      expect(a.headers.get("X-Quadit-App-Key")).toBe(key);
+      expect(a.credentials).toBe("omit");
+    }
+  });
+
+  it("reads no pause as none", async () => {
+    const { server, clock } = setUp({ agents: () => json(200, { runs_open: 0, operations_open: 0 }) });
+    await server.setUp();
+    await clock.advance(0);
+    expect(await server.agents("read")).toEqual({ runsOpen: 0, operationsOpen: 0, quitPausedUntil: null });
+  });
+
+  it("is null for a refusal, an answer it does not understand, no answer, and a server that is not running", async () => {
+    for (const reply of [
+      () => json(403, { error: { code: "forbidden", message: "not the app" } }),
+      () => json(404, { error: { code: "not_found", message: "not found" } }),
+      () => json(200, { runs_open: "2", operations_open: 0 }),
+      () => json(200, { runs_open: -1, operations_open: 0 }),
+      () => json(200, { runs_open: 1, operations_open: 0, quit_paused_until: "soon" }),
+      () => new Response("not json"),
+    ]) {
+      const { server, clock } = setUp({ agents: reply });
+      await server.setUp();
+      await clock.advance(0);
+      expect(await server.agents("pause")).toBeNull();
+    }
+    const away = setUp();
+    await away.server.setUp();
+    await away.clock.advance(0);
+    expect(await away.server.agents("pause")).toBeNull();
+
+    const stopped = setUp({ port: 4780, agents: () => json(200, answer) });
+    expect(await stopped.server.agents("pause")).toBeNull();
+    expect(stopped.addressed).toEqual([]);
   });
 });
 

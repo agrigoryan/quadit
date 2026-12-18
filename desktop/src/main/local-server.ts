@@ -41,6 +41,9 @@
 //     fails is stopped and shown as failed.
 //   - One that exits on its own is started again a few times, a little
 //     later each time, then shown as failed with the last lines of its log.
+//   - It runs the agents. When the app quits, it asks the server what of
+//     theirs is under way, and pauses them (agents, quit-agents.ts): routes
+//     for the app alone, with its key and no cookies.
 
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { closeSync } from "node:fs";
@@ -98,6 +101,24 @@ const APP_KEY_BYTES = 32;
 /** The workspace the app makes with the owner. */
 const FIRST_WORKSPACE = "Personal";
 const ASK_LIMIT_MS = 15_000;
+/** How long the app waits for its server's agents routes: not answered by then, the server is taken to have none to ask about. */
+const AGENTS_LIMIT_MS = 3_000;
+/** The server's routes for the app's agents question (desktop table of the runners design, 4.1). */
+const AGENTS_PATH = "/api/v1/app/agents";
+
+/**
+ * What the server on this computer says of its agents: the agent runs and
+ * the operations (a merge, a worktree's removal) under way, and until when
+ * the quit pause holds (Unix ms; null for none).
+ */
+export interface AgentsNow {
+  runsOpen: number;
+  operationsOpen: number;
+  quitPausedUntil: number | null;
+}
+
+/** What the app asks of its server's agents: how they stand (renewing a quit pause), to pause them for a quit, or to resume them. */
+export type AgentsStep = "read" | "pause" | "resume";
 
 export class LocalServer {
   readonly available: boolean;
@@ -288,6 +309,37 @@ export class LocalServer {
       return ((await answer.json()) as { setup_needed?: unknown }).setup_needed === true;
     } catch {
       return false;
+    }
+  }
+
+  /**
+   * Asks the running server about its agents, with the app key and no
+   * cookies: `read` (GET, which also renews a quit pause), `pause` (sets
+   * the quit pause) or `resume` (clears it); each answers how they stand.
+   * Null when it is not running, or refused, failed or did not answer
+   * within a few seconds. Never throws.
+   */
+  async agents(step: AgentsStep): Promise<AgentsNow | null> {
+    const origin = this.origin();
+    const key = this.key;
+    if (!origin || !key || this.current.kind !== "running") return null;
+    const post = step !== "read";
+    try {
+      const answer = await this.parts.fetch(origin + AGENTS_PATH + (post ? `/${step}` : ""), {
+        method: post ? "POST" : "GET",
+        credentials: "omit",
+        headers: {
+          Accept: "application/json",
+          [APP_KEY_HEADER]: key,
+          ...(post ? { "Content-Type": "application/json" } : {}),
+        },
+        body: post ? "{}" : undefined,
+        signal: AbortSignal.timeout(AGENTS_LIMIT_MS),
+      });
+      if (answer.status !== 200) return null;
+      return agentsOf(await answer.json());
+    } catch {
+      return null;
     }
   }
 
@@ -534,6 +586,21 @@ export class LocalServer {
 
 function originOf(port: number): string {
   return `http://127.0.0.1:${port}`;
+}
+
+/**
+ * The agents' answer as the app reads it: `{runs_open, operations_open,
+ * quit_paused_until, holds}`, the counts whole numbers from 0, the time Unix
+ * ms or null (absent: null). `holds` is not read. Null when it is not that.
+ */
+export function agentsOf(raw: unknown): AgentsNow | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const { runs_open, operations_open, quit_paused_until } = raw as Record<string, unknown>;
+  const count = (v: unknown) => typeof v === "number" && Number.isInteger(v) && v >= 0;
+  if (!count(runs_open) || !count(operations_open)) return null;
+  const until = quit_paused_until ?? null;
+  if (until !== null && (typeof until !== "number" || !Number.isFinite(until))) return null;
+  return { runsOpen: runs_open as number, operationsOpen: operations_open as number, quitPausedUntil: until };
 }
 
 /** Why the server refused a request, in a sentence: in its own words when its answer has some. */
