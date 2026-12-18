@@ -120,8 +120,12 @@ func (r *runner) closeQuestion(in input) error {
 // is a merge one, answered and closed by its own changes.
 func isMergeDecision(err error) bool {
 	var ae *APIError
-	return errors.As(err, &ae) && ae.Code == "invalid" && ae.Field == "id" && strings.Contains(ae.Message, "decision.merge.")
+	return errors.As(err, &ae) && ae.Reason == reasonMergeDecision
 }
+
+// reasonMergeDecision is the server's refusal of a decision's change on a
+// merge decision (engine.ReasonMergeDecision).
+const reasonMergeDecision = "merge_decision"
 
 // unclear answers a decision by saying the question is not clear, and why.
 func (r *runner) unclear(in input) error {

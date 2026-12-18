@@ -32,7 +32,7 @@ func TestAMergeDecisionIsPickedAndClosedWithTheCLIsOwnVerbs(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		if b.Args["id"] == merge && !strings.HasPrefix(b.Type, "decision.merge.") {
 			w.WriteHeader(http.StatusUnprocessableEntity)
-			_, _ = io.WriteString(w, `{"error":{"code":"invalid","field":"id","message":"a merge decision is answered with decision.merge.pick and closed with decision.merge.close; it is not changed otherwise"}}`)
+			_, _ = io.WriteString(w, `{"error":{"code":"invalid","field":"id","reason":"merge_decision","message":"a merge decision is answered with decision.merge.pick and closed with decision.merge.close; it is not changed otherwise"}}`)
 			return
 		}
 		_, _ = io.WriteString(w, `{"results":[{"seq":7}]}`)

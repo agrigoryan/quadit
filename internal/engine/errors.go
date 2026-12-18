@@ -41,6 +41,9 @@ const (
 	// ReasonStopRequested refuses a computer's end that says done of a
 	// run a person asked to stop: it ends the run stopped.
 	ReasonStopRequested = "stop_requested"
+	// ReasonMergeDecision refuses a decision's change on a merge decision,
+	// which decision.merge.pick answers and decision.merge.close closes.
+	ReasonMergeDecision = "merge_decision"
 )
 
 // Error is a refusal that tells the caller how to fix the change.

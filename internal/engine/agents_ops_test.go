@@ -153,8 +153,11 @@ func TestAMergeIsAskedApprovedAndMerged(t *testing.T) {
 		if d.Kind != core.DecisionMerge || d.AskedID != ms.owner.ID || d.State != core.StateOpen || d.ThreadID != ms.threadOf(ms.chat) {
 			t.Fatalf("the merge decision: %+v", d)
 		}
-		ms.refused(engine.CodeInvalid, ms.owner.ID, "decision.pick", M{"id": d.ID, "option": "yes"})
-		ms.refused(engine.CodeInvalid, ms.owner.ID, "decision.close", M{"id": d.ID})
+		for typ, args := range map[string]M{"decision.pick": {"id": d.ID, "option": "yes"}, "decision.close": {"id": d.ID}} {
+			if no := ms.refused(engine.CodeInvalid, ms.owner.ID, typ, args); no.Reason != engine.ReasonMergeDecision {
+				t.Fatalf("%s of a merge decision: %+v", typ, no)
+			}
+		}
 
 		picked := ms.do(ms.owner.ID, "decision.merge.pick", M{"id": d.ID, "answer": "yes"})
 		if picked.Key != "queued" {

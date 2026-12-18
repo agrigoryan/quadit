@@ -777,7 +777,9 @@ func decisionMergeClose(c *cx, a struct {
 // notMerge refuses a generic decision handler on a merge decision (2.7).
 func notMerge(d core.Decision) error {
 	if d.Kind == core.DecisionMerge {
-		return invalid("id", "a merge decision is answered with decision.merge.pick and closed with decision.merge.close; it is not changed otherwise")
+		e := invalid("id", "a merge decision is answered with decision.merge.pick and closed with decision.merge.close; it is not changed otherwise")
+		e.Reason = ReasonMergeDecision
+		return e
 	}
 	return nil
 }
