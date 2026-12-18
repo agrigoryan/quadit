@@ -82,6 +82,17 @@ func (e *gitError) Unwrap() error { return e.err }
 // a hook): hardening, not a sandbox. The program runs in the same folders
 // as the same person, with the same rights.
 func (g GitCall) Run(ctx context.Context, args ...string) ([]byte, error) {
+	out, _, err := g.RunCode(ctx, args...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// RunCode is Run that keeps what git printed when it exits non-zero, with
+// its exit code (-1 when it did not exit by itself): for a command whose
+// exit 1 is an answer (merge-tree's conflict).
+func (g GitCall) RunCode(ctx context.Context, args ...string) ([]byte, int, error) {
 	within := g.Within
 	if within == 0 {
 		within = GitWithin
@@ -113,15 +124,23 @@ func (g GitCall) Run(ctx context.Context, args ...string) ([]byte, error) {
 	said := &TailBuffer{Most: maxGitError}
 	cmd.Stdout, cmd.Stderr = out, said
 	if err := cmd.Run(); err != nil {
+		code := -1
+		if exit, ok := errors.AsType[*exec.ExitError](err); ok && ctx.Err() == nil && !out.Full {
+			code = exit.ExitCode()
+		}
 		if ctx.Err() != nil && !out.Full {
 			err = fmt.Errorf("%w (git took longer than %s)", err, within)
 		}
-		return nil, &gitError{args: args, err: err, said: said.String()}
+		kept := out.b.Bytes()
+		if code < 0 {
+			kept = nil
+		}
+		return kept, code, &gitError{args: args, err: err, said: said.String()}
 	}
 	if out.Full {
-		return nil, errors.New("git printed more than is read")
+		return nil, -1, errors.New("git printed more than is read")
 	}
-	return out.b.Bytes(), nil
+	return out.b.Bytes(), 0, nil
 }
 
 // Line is run's output as one trimmed line.

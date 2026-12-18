@@ -12,8 +12,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"time"
@@ -51,82 +49,20 @@ type Removal struct {
 	NewID func() string
 }
 
-// removing is the removal's progress: the last step written, and
-// whether an intent was.
+// removing is the removal's progress.
 type removing struct {
 	*Removal
-	ctx    context.Context
-	last   seam.StepName
-	intent bool
-	ins    place.Inspection
-	rec    *seam.InventoryRecord
+	stepper
+	ctx context.Context
+	ins place.Inspection
+	rec *seam.InventoryRecord
 }
-
-// errStop is a step the engine did not take: the removal stops there.
-type errStop struct {
-	out seam.Outcome
-	err error // seam.ErrFence: the dispatcher fail-stops, Finish is not called
-}
-
-func (e *errStop) Error() string { return fmt.Sprintf("stopped: %+v", e.out) }
 
 // Run runs the removal and gives its outcome. The error is seam.ErrFence
 // alone: the runner is no longer the holder, and nothing is finished.
 func (r *Removal) Run(ctx context.Context) (seam.Outcome, error) {
-	m := &removing{Removal: r, ctx: ctx}
-	out, err := m.run()
-	if stop, ok := errors.AsType[*errStop](err); ok {
-		return stop.out, stop.err
-	}
-	return out, err
-}
-
-// step writes a step. Refused or failed: nothing more is done, and the
-// outcome is failed before any intent, unresolved after one.
-func (m *removing) step(to seam.StepName, facts seam.StepFacts) error {
-	err := m.Engine.Step(m.Fence, m.Op, m.last, to, facts)
-	if err == nil {
-		m.last = to
-		m.intent = m.intent || to.IsIntent()
-		return nil
-	}
-	if errors.Is(err, seam.ErrFence) {
-		return &errStop{err: seam.ErrFence}
-	}
-	if m.intent {
-		return &errStop{out: unresolved(ReasonInterrupted(err), err.Error())}
-	}
-	reason := seam.ReasonInterrupted
-	if r, ok := seam.AsRefused(err); ok {
-		reason = r.Reason
-	}
-	return &errStop{out: failed(reason, err.Error())}
-}
-
-// ReasonInterrupted is the reason of an unresolved end a step's failure
-// made: the engine's refusal reason, or interrupted.
-func ReasonInterrupted(err error) string {
-	if r, ok := seam.AsRefused(err); ok {
-		return r.Reason
-	}
-	return seam.ReasonInterrupted
-}
-
-// inconsistent ends the removal on an observation that does not fit:
-// failed before any intent, unresolved after one.
-func (m *removing) inconsistent(reason, words string) error {
-	if m.intent {
-		return &errStop{out: unresolved(reason, words)}
-	}
-	return &errStop{out: failed(reason, words)}
-}
-
-func failed(reason, words string) seam.Outcome {
-	return seam.Outcome{State: seam.OpFailed, Reason: reason, Words: words}
-}
-
-func unresolved(reason, words string) seam.Outcome {
-	return seam.Outcome{State: seam.OpUnresolved, Reason: reason, Words: words}
+	m := &removing{Removal: r, stepper: stepper{engine: r.Engine, fence: r.Fence, op: r.Op}, ctx: ctx}
+	return stopped(m.run())
 }
 
 var removed = seam.Outcome{State: seam.OpDone, Outcome: seam.Removed}
