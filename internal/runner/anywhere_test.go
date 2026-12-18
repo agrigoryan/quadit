@@ -3,7 +3,6 @@ package runner
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -28,7 +27,7 @@ func TestAChatOfNoProjectWorksInAFolderOfItsOwnWithEveryProjectFolderOpen(t *tes
 	c := w.anywhere("C-40")
 	first := w.srv.request(c)
 	w.serve()
-	folder := chatFolderPath(w.dir, "C-40", c.Chat.ID)
+	folder := chatFolderPath(w.dir, c.Chat.ID)
 	eventually(t, "the program started", func() bool { return len(w.starts()) == 1 })
 	rec := liveRecordOf(t, w.dir, "C-40")
 	if rec.Chat == nil || !rec.Chat.Anywhere || rec.Chat.Key != "C-40" || rec.Folder != folder || rec.FolderID != chatLockKey(folder) {
@@ -145,18 +144,14 @@ func TestAChatOfNoProjectOnAComputerWithNoFolder(t *testing.T) {
 	}
 }
 
-// C18c, Windows: the chat's folder is named by its key and its id alone,
-// never a name Windows keeps for a device, and short; a claim whose id is
-// not one is refused before any folder is made.
-func TestTheChatsFolderIsNamedByItsKeyAndID(t *testing.T) {
+// C18c, Windows: the chat's folder is named by its id alone, of a form
+// every system takes as a folder's name; a claim whose id is not one is
+// refused before any folder is made.
+func TestTheChatsFolderIsNamedByItsID(t *testing.T) {
 	t.Parallel()
 	chatID := id.New()
-	name := filepath.Base(chatFolderPath(t.TempDir(), "C-123", chatID))
-	if !regexp.MustCompile(`^C-[0-9]+-[0-9a-f-]{36}$`).MatchString(name) || deviceName(strings.ToUpper(name)) || len(name) > 60 {
-		t.Fatalf("the folder's name %q", name)
-	}
-	if filepath.Dir(chatFolderPath("/r", "C-1", chatID)) != filepath.Join("/r", "chats") {
-		t.Fatalf("the chats' folder: %s", chatFolderPath("/r", "C-1", chatID))
+	if got := chatFolderPath("/r", chatID); got != filepath.Join("/r", "chats", chatID) {
+		t.Fatalf("the chat's folder: %s", got)
 	}
 	for _, bad := range []ClaimOwner{{ID: "../../x", Key: "C-1"}, {ID: chatID, Key: "C-1/.."}, {Key: "C-1"}} {
 		c := Claim{Chat: bad}
@@ -215,7 +210,7 @@ func (m *mergeWorld) anywhereRun() string {
 	if err != nil {
 		m.t.Skipf("the start of a process cannot be read here: %v", err)
 	}
-	folder := chatFolderPath(m.dir, "C-30", id.New())
+	folder := chatFolderPath(m.dir, id.New())
 	rec := runRecord{Format: recordFormat, Machine: m.setup.MachineID, Host: hostName(), Run: k.run, Claim: k.claim, Key: "C-30",
 		Folder: folder, FolderID: chatLockKey(folder), PID: os.Getpid(), Started: start, Chat: &runChat{ID: id.New(), Key: "C-30", Asker: "bea", Anywhere: true}}
 	if err := writeJSONFile(k.record(m.dir), rec); err != nil {

@@ -436,7 +436,7 @@ func removeWorktree(ctx context.Context, env []string, hooks, dir string, w work
 }
 
 // The tasks whose worktree was removed and the server not told yet:
-// worktrees/removed.json, under its own lock (a person's removal writes
+// work/removed.json, under its own lock (a person's removal writes
 // it too).
 func removedFile(dir string) string { return filepath.Join(worktreesDir(dir), "removed.json") }
 
@@ -499,7 +499,7 @@ func changeList[T any](ctx context.Context, dir, name, file string, change func(
 
 // keptBranch is the branch of a task whose worktree was removed while it
 // was merged into the local base alone, ahead of origin's: kept until
-// origin holds it (W10), in worktrees/branches-kept.json.
+// origin holds it (W10), in work/branches-kept.json.
 type keptBranch struct {
 	Machine string `json:"machine"`
 	Repo    string `json:"repo"`

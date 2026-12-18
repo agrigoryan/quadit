@@ -24,7 +24,7 @@ func closeAndSweep(t *testing.T, w *world, keys ...string) string {
 	t.Helper()
 	w.srv.set(func(f *fakeServer) {
 		for _, key := range keys {
-			f.closed["t-"+key] = true
+			f.closed[taskID(key)] = true
 		}
 	})
 	w.serve()
@@ -81,7 +81,7 @@ func TestTheRunnerForgetsNoWorktreeOfThePersons(t *testing.T) {
 	if !strings.Contains(list, "disk/mine") || !strings.Contains(list, "branch refs/heads/mine") {
 		t.Fatalf("the person's worktree was forgotten:\n%s", list)
 	}
-	if n := strings.Count(list, "SVA/SVA-1\n"); n != 1 {
+	if n := strings.Count(list, "work/"+taskID("SVA-1")+"\n"); n != 1 {
 		t.Fatalf("the task's worktree is registered %d times:\n%s", n, list)
 	}
 }

@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/agrigoryan/quadit/internal/id"
 )
 
 // worktreePlace is where a run of the folder works in worktree mode: the
@@ -28,22 +30,15 @@ func (r *run) worktreePlace(folder LocalFolder) (LocalFolder, ending, bool) {
 		return LocalFolder{}, failed(ReasonStartFailed, fmt.Sprintf("The folder %s on %s was added for worktrees by a Quadit that did not say its repository: quadit runner add %s FOLDER on %s adds it again.",
 			folder.Label, r.setup.Name, c.Task.ProjectKey, r.setup.Name), "the folder "+folder.Label+" says no repository: add it again"), false
 	}
-	if c.Task.ID == "" {
+	if !id.Valid(c.Task.ID) {
 		return LocalFolder{}, failed(ReasonStartFailed, fmt.Sprintf("The server did not say the id of %s, which a worktree is kept by, so no worktree was made and it did not start on %s.", c.Task.Key, r.setup.Name),
 			"the claim says no task id: no worktree is made without it"), false
 	}
 	if !projectKeyForm.MatchString(c.Task.ProjectKey) || !taskKeyForm.MatchString(c.Task.Key) {
-		return LocalFolder{}, failed(ReasonStartFailed, fmt.Sprintf("The task's key %q is not of a form Quadit names a worktree by, so it did not start on %s.", c.Task.Key, r.setup.Name),
-			"the task's key is not of a form a worktree is named by"), false
+		return LocalFolder{}, failed(ReasonStartFailed, fmt.Sprintf("The task's key %q is not of a form Quadit names a branch by, so it did not start on %s.", c.Task.Key, r.setup.Name),
+			"the task's key is not of a form a branch is named by"), false
 	}
-	if runtime.GOOS == "windows" && deviceName(c.Task.ProjectKey) {
-		return LocalFolder{}, failed(ReasonStartFailed, fmt.Sprintf("Windows keeps the name %s for a device, and no folder may have it, so no worktree is made for the project %s on %s: quadit runner add %s FOLDER --mode in_place adds its folder to work in place.",
-			c.Task.ProjectKey, c.Task.ProjectKey, r.setup.Name, c.Task.ProjectKey), "the project's key is a name Windows keeps for a device: no worktree folder can have it"), false
-	}
-	path := worktreePath(r.s.cfg.Dir, c.Task.ProjectKey, c.Task.Key)
-	if rec, ok := recordOfTask(r.s.cfg.Dir, r.setup.MachineID, c.Task.ID); ok {
-		path = rec.Path
-	}
+	path := worktreePath(r.s.cfg.Dir, c.Task.ID)
 	r.wtPath = path
 	start := path
 	if folder.Sub != "" {
@@ -51,17 +46,6 @@ func (r *run) worktreePlace(folder LocalFolder) (LocalFolder, ending, bool) {
 	}
 	return LocalFolder{ProjectID: folder.ProjectID, Project: folder.Project, Path: start, Label: homeLabel(r.s.home, start), Identity: worktreeLockKey(path),
 		Mode: ModeWorktree, Base: folder.Base, Repo: folder.Repo, Sub: folder.Sub}, ending{}, true
-}
-
-// recordOfTask is the record of the worktree this computer (machine)
-// holds for the task of id.
-func recordOfTask(dir, machine, task string) (worktreeRecord, bool) {
-	for _, w := range worktreeRecords(dir) {
-		if w.Machine == machine && w.Task == task {
-			return w, true
-		}
-	}
-	return worktreeRecord{}, false
 }
 
 // insideWorktree says whether the folder the program starts in resolves

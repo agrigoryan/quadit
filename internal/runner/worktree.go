@@ -22,6 +22,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/agrigoryan/quadit/internal/id"
 )
 
 // worktreeFormat is the format of a worktree's record: one of another
@@ -76,11 +78,13 @@ const (
 )
 
 // worktreesDir is where the worktrees and their records lie.
-func worktreesDir(dir string) string { return filepath.Join(dir, "worktrees") }
+func worktreesDir(dir string) string { return filepath.Join(dir, "work") }
 
-// worktreePath is a task's worktree: stable, as a session hangs on it.
-func worktreePath(dir, project, key string) string {
-	return filepath.Join(worktreesDir(dir), project, key)
+// worktreePath is a task's worktree, by the task's id (id.Valid): stable,
+// as a session hangs on it, whatever its project's or its own key becomes,
+// and of a form every system takes as a folder's name.
+func worktreePath(dir, task string) string {
+	return filepath.Join(worktreesDir(dir), task)
 }
 
 func recordOf(path string) string { return path + ".json" }
@@ -99,17 +103,6 @@ var (
 	taskKeyForm    = regexp.MustCompile(`^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$`)
 	baseForm       = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._/-]{0,199}$`)
 )
-
-// deviceName is whether a project key is a name Windows keeps for a
-// device (CON, PRN, AUX, NUL, COM0-9, LPT0-9), which no folder may have:
-// a task key (CON-1) is none.
-func deviceName(key string) bool {
-	switch key {
-	case "CON", "PRN", "AUX", "NUL":
-		return true
-	}
-	return len(key) == 4 && (strings.HasPrefix(key, "COM") || strings.HasPrefix(key, "LPT")) && key[3] >= '0' && key[3] <= '9'
-}
 
 // validBase is whether name is a branch name the runner takes as a base.
 func validBase(name string) bool {
@@ -178,20 +171,14 @@ func readWorktree(path string) (worktreeRecord, error) {
 // folder dir; what cannot be read is passed over.
 func worktreeRecords(dir string) []worktreeRecord {
 	var out []worktreeRecord
-	projects, _ := os.ReadDir(worktreesDir(dir))
-	for _, p := range projects {
-		if !p.IsDir() || !projectKeyForm.MatchString(p.Name()) {
+	files, _ := os.ReadDir(worktreesDir(dir))
+	for _, f := range files {
+		task, ok := strings.CutSuffix(f.Name(), ".json")
+		if !ok || !id.Valid(task) {
 			continue
 		}
-		files, _ := os.ReadDir(filepath.Join(worktreesDir(dir), p.Name()))
-		for _, f := range files {
-			key, ok := strings.CutSuffix(f.Name(), ".json")
-			if !ok || !taskKeyForm.MatchString(key) {
-				continue
-			}
-			if w, err := readWorktree(worktreePath(dir, p.Name(), key)); err == nil {
-				out = append(out, w)
-			}
+		if w, err := readWorktree(worktreePath(dir, task)); err == nil {
+			out = append(out, w)
 		}
 	}
 	return out

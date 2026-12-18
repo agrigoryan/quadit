@@ -23,11 +23,11 @@ import (
 // project's repository.
 func chatsDir(dir string) string { return filepath.Join(dir, "chats") }
 
-// chatFolderPath is a chat's folder: by its key and its id, both of a form
-// that is a file's name on every system (C-7-<uuid>; never a name Windows
-// keeps for a device). Stable, as the program's session hangs on it.
-func chatFolderPath(dir, key, chatID string) string {
-	return filepath.Join(chatsDir(dir), key+"-"+chatID)
+// chatFolderPath is a chat's folder, by its id (id.Valid), of a form
+// every system takes as a folder's name. Stable, as the program's session
+// hangs on it.
+func chatFolderPath(dir, chatID string) string {
+	return filepath.Join(chatsDir(dir), chatID)
 }
 
 // chatLockKey is the lock key of a chat's folder: its runs one at a time,
@@ -53,7 +53,7 @@ func (r *run) anywherePlace() (LocalFolder, ending, bool) {
 		return LocalFolder{}, failed(ReasonStartFailed, fmt.Sprintf("The chat's key %q or id is not of a form Quadit names a folder by, so it did not start on %s.", c.Chat.Key, r.setup.Name),
 			"the chat's key or id is not of a form its folder is named by"), false
 	}
-	path := chatFolderPath(r.s.cfg.Dir, c.Chat.Key, c.Chat.ID)
+	path := chatFolderPath(r.s.cfg.Dir, c.Chat.ID)
 	if err := os.MkdirAll(path, 0o700); err != nil {
 		return LocalFolder{}, failed(ReasonStartFailed, "Quadit could not make the chat's folder on "+r.setup.Name+": "+err.Error(), "the chat's folder: "+err.Error()), false
 	}

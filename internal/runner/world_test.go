@@ -236,7 +236,7 @@ func (w *world) claim(key string, items ...Item) Claim {
 	var c Claim
 	c.Run.ID = id.New()
 	c.Agent.Handle, c.Agent.Name, c.Agent.Program = "@builder", "Builder", w.program // handles as the real route gives them
-	c.Task.ID, c.Task.Key, c.Task.Title = "t-"+key, key, "A task"
+	c.Task.ID, c.Task.Key, c.Task.Title = taskID(key), key, "A task"
 	c.Task.ProjectKey, _, _ = strings.Cut(key, "-")
 	c.Task.ProjectID = "p-" + c.Task.ProjectKey
 	c.FolderLabel = "~/" + strings.ToLower(c.Task.ProjectKey)
@@ -247,6 +247,9 @@ func (w *world) claim(key string, items ...Item) Claim {
 	c.Items = items
 	return c
 }
+
+// taskID is the id of the task of key in the tests: the same every time.
+func taskID(key string) string { return id.From("task", key) }
 
 // chat is a run of the world's agent in chat key (C-N) of project SVA,
 // asked by @bea: a chat's claim, with the project's work in progress.

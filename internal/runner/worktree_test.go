@@ -80,8 +80,7 @@ func (w *world) worktreeMode(project, base string) {
 
 // worktree is the path of a task's worktree.
 func (w *world) worktree(key string) string {
-	project, _, _ := strings.Cut(key, "-")
-	return worktreePath(w.dir, project, key)
+	return worktreePath(w.dir, taskID(key))
 }
 
 // notices are the titles of a run's notices.
@@ -172,7 +171,7 @@ func TestTwoTasksOfOneFolderWorkSideBySideInWorktreesOfTheirOwn(t *testing.T) {
 	}
 	r1, err1 := readWorktree(w.worktree("SVA-1"))
 	r2, err2 := readWorktree(w.worktree("SVA-2"))
-	if err1 != nil || err2 != nil || r1.Slot == r2.Slot || min(r1.Slot, r2.Slot) != 1 || max(r1.Slot, r2.Slot) != 2 || r1.Task != "t-SVA-1" || r1.BaseRef != "refs/remotes/origin/main" {
+	if err1 != nil || err2 != nil || r1.Slot == r2.Slot || min(r1.Slot, r2.Slot) != 1 || max(r1.Slot, r2.Slot) != 2 || r1.Task != taskID("SVA-1") || r1.BaseRef != "refs/remotes/origin/main" {
 		t.Fatalf("the records %+v %+v (%v %v)", r1, r2, err1, err2)
 	}
 	if slices.Contains(w.srv.callsSoFar(), "worktrees") {
@@ -596,7 +595,7 @@ func TestABranchMergedIntoTheLocalBaseAloneIsKeptUntilPushed(t *testing.T) {
 			t.Fatal(err)
 		}
 		gitT(t, repo, "merge", "-q", "--no-edit", "--no-overwrite-ignore", "refs/heads/quadit/SVA-1-a-task")
-		w.srv.set(func(f *fakeServer) { f.closed["t-SVA-1"] = true })
+		w.srv.set(func(f *fakeServer) { f.closed[taskID("SVA-1")] = true })
 		return w, repo, rec
 	}
 	branch := func(repo string) bool {
@@ -726,7 +725,7 @@ func TestTheSweepRemovesOnlyWhatNothingKeeps(t *testing.T) {
 	defer inUse.Close()
 	w.srv.set(func(f *fakeServer) {
 		for _, key := range []string{"SVA-1", "SVA-2", "SVA-3", "SVA-4", "SVA-5"} {
-			f.closed["t-"+key] = true
+			f.closed[taskID(key)] = true
 		}
 	})
 	w.serve() // the sweep at the start
@@ -736,7 +735,7 @@ func TestTheSweepRemovesOnlyWhatNothingKeeps(t *testing.T) {
 	kept := map[string]string{}
 	for _, h := range sweeps[0].Held {
 		kept[h.Key] = h.Kept
-		if h.Task != "t-"+h.Key || h.Branch != "quadit/"+h.Key+"-a-task" || h.Base != "main" || h.Head == "" {
+		if h.Task != taskID(h.Key) || h.Branch != "quadit/"+h.Key+"-a-task" || h.Base != "main" || h.Head == "" {
 			t.Fatalf("held %+v", h)
 		}
 	}
@@ -749,7 +748,7 @@ func TestTheSweepRemovesOnlyWhatNothingKeeps(t *testing.T) {
 			t.Fatalf("kept %v, want %v", kept, want)
 		}
 	}
-	if removed := sweeps[1].Removed; !slices.Equal(slices.Sorted(slices.Values(removed)), []string{"t-SVA-3", "t-SVA-4"}) || len(sweeps[1].Held) != 0 {
+	if removed := sweeps[1].Removed; !slices.Equal(slices.Sorted(slices.Values(removed)), slices.Sorted(slices.Values([]string{taskID("SVA-3"), taskID("SVA-4")}))) || len(sweeps[1].Held) != 0 {
 		t.Fatalf("the removals told: %+v", sweeps[1])
 	}
 	for key, gone := range map[string]bool{"SVA-1": false, "SVA-2": false, "SVA-3": true, "SVA-4": true, "SVA-5": false} {
@@ -787,7 +786,7 @@ func TestTheSweepLooksAgainUnderTheWorktreesLockBeforeRemoving(t *testing.T) {
 	}
 	var wrote atomic.Bool
 	w.srv.set(func(f *fakeServer) {
-		f.closed["t-SVA-1"] = true
+		f.closed[taskID("SVA-1")] = true
 		f.onCall = func(name string) {
 			if name == "worktrees" && wrote.CompareAndSwap(false, true) {
 				_ = os.WriteFile(filepath.Join(w.worktree("SVA-1"), "late.txt"), []byte("x"), 0o600) // after it was told clean
@@ -903,12 +902,12 @@ func TestAPersonRemovesAWorktreeSayingFirstWhatIsLost(t *testing.T) {
 	if _, err := os.Stat(w.worktree("SVA-1")); !errors.Is(err, os.ErrNotExist) || strings.Contains(gitT(t, repo, "branch"), "quadit/") {
 		t.Fatalf("not removed: %v", err)
 	}
-	if got := readRemoved(w.dir); !slices.Equal(got, []string{"t-SVA-1"}) {
+	if got := readRemoved(w.dir); !slices.Equal(got, []string{taskID("SVA-1")}) {
 		t.Fatalf("to tell: %v", got)
 	}
 	w.serve()
 	w.srv.waitWithin(t, longWait, "the removal told", func(f *fakeServer) bool {
-		return len(f.sweeps) == 1 && slices.Equal(f.sweeps[0].Removed, []string{"t-SVA-1"})
+		return len(f.sweeps) == 1 && slices.Equal(f.sweeps[0].Removed, []string{taskID("SVA-1")})
 	})
 	eventuallyWithin(t, longWait, "the removal told dropped", func() bool { return len(readRemoved(w.dir)) == 0 })
 }
@@ -992,18 +991,6 @@ func TestAnOldGitIsRefusedSayingWhichItIs(t *testing.T) {
 	if _, err := exec.LookPath("git"); err == nil {
 		if err := checkGit(context.Background(), os.Environ()); err != nil {
 			t.Fatalf("this git: %v", err)
-		}
-	}
-}
-
-// H2: a project key Windows keeps for a device names no worktree folder
-// there; a task key never is one.
-func TestAProjectKeyThatIsAWindowsDeviceIsKnown(t *testing.T) {
-	t.Parallel()
-	for key, want := range map[string]bool{"CON": true, "NUL": true, "AUX": true, "PRN": true, "COM1": true, "LPT9": true, "COM0": true,
-		"CONS": false, "COMA": false, "COM10": false, "SVA": false, "CON-1": false} {
-		if deviceName(key) != want {
-			t.Errorf("deviceName(%s) = %v", key, !want)
 		}
 	}
 }

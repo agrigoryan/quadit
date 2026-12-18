@@ -33,7 +33,7 @@ type fakeReads struct {
 	mu       sync.Mutex
 	category map[string]string
 	from     map[string][]string // the chats that handed each task off; none: C-30
-	ids      map[string]string   // each task's id; none: t-KEY
+	ids      map[string]string   // each task's id; none: taskID(KEY)
 	approval string              // the state of every approval asked
 	asked    []string
 	question map[string]string // each decision's question, by its id
@@ -46,7 +46,7 @@ func (f *fakeReads) Task(_ context.Context, key string) (MergeTaskRead, error) {
 	if !ok {
 		from = []string{"C-30"}
 	}
-	return MergeTaskRead{ID: cmp.Or(f.ids[key], "t-"+key), Category: f.category[key], FromChats: from}, nil
+	return MergeTaskRead{ID: cmp.Or(f.ids[key], taskID(key)), Category: f.category[key], FromChats: from}, nil
 }
 
 func (f *fakeReads) OpenApproval(_ context.Context, chat, decision, person, question string) error {
@@ -145,7 +145,7 @@ func (m *mergeWorld) runOf(task string, chat *runChat) string {
 // ended at its head.
 func (m *mergeWorld) task(key, from, file string) worktreeRecord {
 	m.t.Helper()
-	path := worktreePath(m.dir, "SVA", key)
+	path := worktreePath(m.dir, taskID(key))
 	branch := "quadit/" + key + "-work"
 	baseCommit := gitT(m.t, m.repo, "rev-parse", from)
 	gitT(m.t, m.repo, "worktree", "add", "-q", "-b", branch, path, baseCommit)
@@ -158,7 +158,7 @@ func (m *mergeWorld) task(key, from, file string) worktreeRecord {
 	if from == "main" || m.origin == "" {
 		baseRef = "refs/heads/main"
 	}
-	w := worktreeRecord{Format: worktreeFormat, Machine: m.setup.MachineID, ProjectID: "p1", Project: "SVA", Task: "t-" + key, Key: key, Branch: branch,
+	w := worktreeRecord{Format: worktreeFormat, Machine: m.setup.MachineID, ProjectID: "p1", Project: "SVA", Task: taskID(key), Key: key, Branch: branch,
 		Base: "main", BaseRef: baseRef, BaseCommit: baseCommit, Path: path, Repo: m.repo, Folder: m.identity, Label: "~/" + key, Head: gitT(m.t, path, "rev-parse", "HEAD")}
 	if err := writeJSONFile(recordOf(path), w); err != nil {
 		m.t.Fatal(err)

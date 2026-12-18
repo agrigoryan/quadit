@@ -382,12 +382,12 @@ func TestAWorktreeIsRemovedByItsTasksIdAndExits3WhenItHoldsWork(t *testing.T) {
 		}
 		return strings.TrimSpace(string(out))
 	}
-	path := filepath.Join(dir, "worktrees", "SVA", "SVA-1")
+	task := "0199dddd-0000-7000-8000-000000000001"
+	path := filepath.Join(dir, "work", task)
 	git("worktree", "add", "-q", "-b", "quadit/SVA-1-a-task", path)
 	if err := os.WriteFile(filepath.Join(path, "work.txt"), []byte("not committed\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	task := "0199dddd-0000-7000-8000-000000000001"
 	writeJSON(t, path+".json", map[string]any{"format": 1, "machine": "3f9c0a7d5e21b864", "project_id": "0199bbbb-0000-7000-8000-000000000001",
 		"project": "SVA", "task": task, "key": "SVA-1", "branch": "quadit/SVA-1-a-task", "base": "main", "base_ref": "refs/heads/main",
 		"base_commit": git("rev-parse", "HEAD"), "path": path, "repo": repo, "folder": "x", "label": path, "slot": 1})

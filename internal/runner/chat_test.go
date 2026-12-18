@@ -148,8 +148,8 @@ func TestAChatsMergeInTheMainCheckoutIsToldAsItsRunEnds(t *testing.T) {
 	}
 	// Closed meanwhile, and a removal by hand not told yet: the look after
 	// the chat tells, and leaves both to the clock's sweep.
-	w.srv.set(func(f *fakeServer) { f.closed["t-SVA-1"] = true })
-	if err := addRemoved(t.Context(), w.dir, []string{"t-SVA-9"}); err != nil {
+	w.srv.set(func(f *fakeServer) { f.closed[taskID("SVA-1")] = true })
+	if err := addRemoved(t.Context(), w.dir, []string{taskID("SVA-9")}); err != nil {
 		t.Fatal(err)
 	}
 	chat := w.srv.request(w.chat("C-30"))
@@ -179,7 +179,7 @@ func TestAChatsMergeInTheMainCheckoutIsToldAsItsRunEnds(t *testing.T) {
 			t.Fatalf("a removal told after the chat: %+v", report)
 		}
 	}
-	if _, err := os.Stat(w.worktree("SVA-1")); err != nil || !slices.Equal(readRemoved(w.dir), []string{"t-SVA-9"}) {
+	if _, err := os.Stat(w.worktree("SVA-1")); err != nil || !slices.Equal(readRemoved(w.dir), []string{taskID("SVA-9")}) {
 		t.Fatalf("the worktree of a task closed: %v; the removals not told %q", err, readRemoved(w.dir))
 	}
 }

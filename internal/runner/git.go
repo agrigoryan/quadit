@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -80,6 +81,11 @@ func (g gitCall) run(ctx context.Context, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, within)
 	defer cancel()
 	pre := []string{"-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false"}
+	if runtime.GOOS == "windows" {
+		// A worktree's files lie deeper than a checkout's: past Windows'
+		// 260 characters git would refuse them.
+		pre = append(pre, "-c", "core.longpaths=true")
+	}
 	if g.hooks != "" {
 		pre = append(pre, "-c", "core.hooksPath="+g.hooks)
 	}

@@ -100,7 +100,7 @@ const (
 )
 
 // mergeRecord is a merge the command made, kept per folder and base
-// (worktrees/merges.json): the range of a push is judged against them.
+// (work/merges.json): the range of a push is judged against them.
 type mergeRecord struct {
 	Machine    string `json:"machine"`
 	Folder     string `json:"folder"` // the folder's identity
@@ -116,7 +116,7 @@ type mergeRecord struct {
 	At          string `json:"at"`
 }
 
-// mergeAsk is an approval the command asked (worktrees/merge-asks.json):
+// mergeAsk is an approval the command asked (work/merge-asks.json):
 // a later merge goes on only on it, for that chat, task, branch, head and
 // base, and pushes only when it said so.
 type mergeAsk struct {
