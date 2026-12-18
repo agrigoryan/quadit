@@ -259,6 +259,15 @@ func (w *world) chat(key string, items ...Item) Claim {
 	return c
 }
 
+// anywhere is a run in chat key of no project (C18f): its claim says
+// neither project nor folder.
+func (w *world) anywhere(key string, items ...Item) Claim {
+	c := w.chat(key, items...)
+	c.Chat = ClaimOwner{ID: id.New(), Key: key, Title: "Look around"}
+	c.FolderLabel, c.Work = "", nil
+	return c
+}
+
 // starts are the program's starts so far.
 func (w *world) starts() []fakeagent.Record {
 	var out []fakeagent.Record

@@ -1,5 +1,6 @@
 // quadit runner merge KEY [--ask]: the one runner command that works inside
-// a run, a chat's in the main checkout of a folder of worktrees (C8c). The
+// a run, a chat's in the main checkout of a folder of worktrees (C8c), or
+// a chat's of no project, which merges in the task's project folder (C18e). The
 // runner's own package checks, merges and pushes; this reads the server
 // with the run's own token.
 
@@ -44,7 +45,7 @@ func runnerMerge(ctx context.Context, args []string, stdout, stderr io.Writer) i
 	}
 	dir := os.Getenv("QUADIT_RUNNER_DIR")
 	if !insideRun() || !filepath.IsAbs(dir) {
-		fmt.Fprintln(stderr, "quadit runner merge refused: it works only inside a chat's run in the main checkout of a folder of worktrees, as Quadit starts it; nothing was changed")
+		fmt.Fprintln(stderr, "quadit runner merge refused: it works only inside a chat's run in the main checkout of a folder of worktrees, or a chat's of no project, as Quadit starts it; nothing was changed")
 		return 1
 	}
 	c, _, err := openLogin(ctx, "")

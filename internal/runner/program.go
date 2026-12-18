@@ -73,6 +73,9 @@ type runSpec struct {
 	// word the server checked can be read as nothing else.
 	Model, Effort string
 	Folder        string // the folder it works in
+	// Dirs are further folders it may read and write: the project folders
+	// open to a chat of no project (C18c).
+	Dirs []string
 	// Now is the clock a reset time said as a time of day is read against.
 	Now func() time.Time
 	// Mask takes the run token out of a text the program wrote, before

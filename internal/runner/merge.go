@@ -159,7 +159,7 @@ func MergeTask(ctx context.Context, q MergeRequest) (MergeResult, error) {
 		return MergeResult{}, mergeRefused("%q is not a task's key (SVA-12)", q.Key)
 	}
 	if q.Run == "" || q.Dir == "" {
-		return MergeResult{}, mergeRefused("it works only inside a chat's run in the main checkout of a folder of worktrees, as Quadit starts it")
+		return MergeResult{}, mergeRefused("it works only inside a chat's run in the main checkout of a folder of worktrees, or a chat's of no project, as Quadit starts it")
 	}
 	// The command's git sees the history as it is (no replacement objects).
 	q.Env = append(slices.Clone(q.Env), "GIT_NO_REPLACE_OBJECTS=1")
@@ -167,7 +167,7 @@ func MergeTask(ctx context.Context, q MergeRequest) (MergeResult, error) {
 	if err != nil {
 		return MergeResult{}, mergeRefused("this computer's setup cannot be read: %v", err)
 	}
-	_, folder, err := runFolder(q, setup)
+	_, folder, err := runFolder(q, setup, key)
 	if err != nil {
 		return MergeResult{}, err
 	}
@@ -243,9 +243,12 @@ func MergeTask(ctx context.Context, q MergeRequest) (MergeResult, error) {
 	return MergeResult{Merged: true, Pushed: pushed, Words: words + "; " + pushWords}, nil
 }
 
-// runFolder is the live chat's run the command runs in and its folder of
-// worktrees, as the setup says them now.
-func runFolder(q MergeRequest, setup Setup) (runRecord, LocalFolder, error) {
+// runFolder is the live chat's run the command runs in and the folder of
+// worktrees the task key is merged in, as the setup says them now: the
+// run's own, or for a chat of no project (C18e) the folder of the task's
+// project on this computer, whose settings then apply as from that
+// project's own chat.
+func runFolder(q MergeRequest, setup Setup, key string) (runRecord, LocalFolder, error) {
 	rec, err := liveRun(q.Dir, setup.MachineID, q.Run)
 	if err != nil {
 		return rec, LocalFolder{}, err
@@ -253,11 +256,39 @@ func runFolder(q MergeRequest, setup Setup) (runRecord, LocalFolder, error) {
 	if rec.Chat == nil {
 		return rec, LocalFolder{}, mergeRefused("run %s is not a chat's run in the main checkout of a folder of worktrees: only such a run merges", q.Run)
 	}
+	if rec.Chat.Anywhere {
+		f, err := taskFolder(q, setup, key)
+		return rec, f, err
+	}
 	i := slices.IndexFunc(setup.Folders, func(f LocalFolder) bool { return f.Identity == rec.FolderID })
 	if i < 0 || setup.Folders[i].mode() != ModeWorktree {
 		return rec, LocalFolder{}, mergeRefused("the folder of run %s is no longer one of worktrees on this computer", q.Run)
 	}
 	return rec, setup.Folders[i], nil
+}
+
+// taskFolder is the folder of worktrees the task key is merged in from a
+// chat of no project: the folder its worktree on this computer was made
+// in, else this computer's folder of the project its key names.
+func taskFolder(q MergeRequest, setup Setup, key string) (LocalFolder, error) {
+	project, _, _ := strings.Cut(key, "-")
+	i := -1
+	for _, w := range worktreeRecords(q.Dir) {
+		if w.Machine == setup.MachineID && w.Key == key {
+			i = slices.IndexFunc(setup.Folders, func(f LocalFolder) bool { return f.Identity == w.Folder })
+			break
+		}
+	}
+	if i < 0 {
+		i = slices.IndexFunc(setup.Folders, func(f LocalFolder) bool { return f.Project == project })
+	}
+	if i < 0 {
+		return LocalFolder{}, mergeRefused("this computer has no folder for project %s, so %s is not merged here: quadit runner add %s FOLDER adds one", project, key, project)
+	}
+	if f := setup.Folders[i]; f.mode() != ModeWorktree {
+		return LocalFolder{}, mergeRefused("the folder of %s on this computer, %s, is worked in place: only a task worked in a worktree of its own is merged", f.Project, f.Label)
+	}
+	return setup.Folders[i], nil
 }
 
 // checkMerge holds, under the repository's lock, what does not depend on
@@ -270,7 +301,7 @@ func checkMerge(ctx context.Context, q MergeRequest, key string) (mergeCheck, er
 		return m, mergeRefused("this computer's setup cannot be read: %v", err)
 	}
 	m.setup = setup
-	rec, folder, err := runFolder(q, setup)
+	rec, folder, err := runFolder(q, setup, key)
 	if err != nil {
 		return m, err
 	}

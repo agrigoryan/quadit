@@ -641,7 +641,7 @@ func (r *run) promptChat() *promptChat {
 	if !c.IsChat() {
 		return nil
 	}
-	return &promptChat{Project: c.Chat.ProjectKey, Main: r.inMain, Base: r.mainBase, Merge: r.main.merge(), Work: c.Work, WorkMore: c.WorkMore, History: c.History, HistoryMore: c.HistoryMore}
+	return &promptChat{Project: c.Chat.ProjectKey, Anywhere: c.Anywhere(), Folders: r.attached, Main: r.inMain, Base: r.mainBase, Merge: r.main.merge(), Work: c.Work, WorkMore: c.WorkMore, History: c.History, HistoryMore: c.HistoryMore}
 }
 
 // place is the run's worktree as its accept tells it, or the main

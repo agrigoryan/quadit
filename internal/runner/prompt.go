@@ -62,6 +62,8 @@ const maxSiblings = 10
 // its branch or base is not of a form the runner gives.
 func (f promptFacts) placeText() string {
 	switch {
+	case f.Chat != nil && f.Chat.Anywhere:
+		return f.Chat.anywhereText()
 	case f.Chat != nil && f.Chat.Main:
 		return f.Chat.mainText()
 	case f.Chat != nil && f.Worktree == nil:
@@ -141,7 +143,7 @@ func buildPrompt(f promptFacts, nonce string) (string, error) {
 		keyForm = chatKeyForm
 	}
 	if !handleForm.MatchString(agent) || !handleForm.MatchString(asker) || !keyForm.MatchString(f.Key) || !id.Valid(f.Run) ||
-		f.Chat != nil && !projectKeyForm.MatchString(f.Chat.Project) {
+		f.Chat != nil && (!f.Chat.Anywhere || f.Chat.Project != "") && !projectKeyForm.MatchString(f.Chat.Project) {
 		return "", errPromptFacts
 	}
 	if f.Chat != nil {

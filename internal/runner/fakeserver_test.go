@@ -430,6 +430,10 @@ func (f *fakeServer) nextLocked() *fakeRun {
 			sameFolder := other.claim.Owner().ProjectKey == r.claim.Owner().ProjectKey || other.claim.FolderLabel != "" && other.claim.FolderLabel == r.claim.FolderLabel
 			theirs := other.claim.Place.Mode
 			switch {
+			// A chat of no project takes no folder's turn: it waits only
+			// for a run of its own chat (C18d).
+			case r.claim.Anywhere() || other.claim.Anywhere():
+				busy = busy || other.claim.Owner().Key == r.claim.Owner().Key
 			case !sameFolder:
 			case other.claim.Owner().Key == r.claim.Owner().Key,
 				mode == ModeInPlace || theirs == ModeInPlace || theirs == "",

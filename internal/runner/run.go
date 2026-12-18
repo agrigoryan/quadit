@@ -38,6 +38,9 @@ type run struct {
 	folder LocalFolder
 	main   LocalFolder
 	inMain bool // a chat's run in the main checkout of a folder of worktree mode (ModeMain)
+	// attached are the project folders open to a chat of no project
+	// (Claim.Anywhere), which works in a folder of its own.
+	attached []attachedFolder
 	// mainBase is the name of that folder's base, "" when it cannot be read.
 	mainBase string
 	wtPath   string
@@ -247,65 +250,23 @@ func (r *run) work(ctx context.Context) (ending, *os.File) {
 	}
 	r.prog, r.path = prog, found.path
 	r.transcript.setStage(StagePreparing)
-	// The folder is the project's, by its id; the server's label of it
-	// must be this computer's, and the folder the very one added.
-	folder, ok := r.setup.folderOf(c.Owner().ProjectID)
-	if !ok {
-		return failed(ReasonStartFailed, fmt.Sprintf("%s has no folder for project %s.", r.setup.Name, c.Owner().ProjectKey),
-			"no folder for "+c.Owner().ProjectKey+" (quadit runner add "+c.Owner().ProjectKey+" FOLDER)"), nil
-	}
-	if folder.Label != c.FolderLabel {
-		return failed(ReasonStartFailed, fmt.Sprintf("The folders of %s and the server disagree for %s: the server has %s, %s has %s. quadit runner status on %s shows it.",
-			r.setup.Name, c.Owner().ProjectKey, c.FolderLabel, r.setup.Name, folder.Label, r.setup.Name),
-			fmt.Sprintf("the server's folder for %s is %s, this computer's %s: quadit runner status shows it", c.Owner().ProjectKey, c.FolderLabel, folder.Label)), nil
-	}
-	// A server that says the folder's mode must say this computer's: a
-	// session resumes only in the same place (W14).
-	if folder.mode() == ModeWorktree && c.Place.Mode == "" {
-		return failed(ReasonStartFailed, fmt.Sprintf("The server did not say how the folder of %s is worked in, and %s works in it in worktrees: a Quadit server of this version says it.", c.Owner().ProjectKey, r.setup.Name),
-			"the claim says no mode for a folder of worktree mode"), nil
-	}
-	// The place the claim says must be the one the folder's mode and the
-	// task's kind make (C7): a chat works in the main checkout of a folder
-	// of worktree mode, a task in a worktree of its own there; both in the
-	// folder itself of one worked in place. Refused before anything is
-	// prepared.
-	if want := placeFor(folder.mode(), c.IsChat()); c.Place.Mode != "" && c.Place.Mode != want {
-		why := ""
-		if c.IsChat() {
-			why = " for a chat (which works in the main checkout of a folder of worktree mode, in the folder itself of one in place)"
-		}
-		return failed(ReasonStartFailed, fmt.Sprintf("The server and %s disagree on how the folder of %s is worked in: the server has %s, %s has %s%s. quadit runner add %s FOLDER on %s sets it again.",
-			r.setup.Name, c.Owner().ProjectKey, c.Place.Mode, r.setup.Name, want, why, c.Owner().ProjectKey, r.setup.Name),
-			fmt.Sprintf("the server's mode for %s is %s, this computer's %s%s", c.Owner().Key, c.Place.Mode, want, why)), nil
-	}
-	// The base is compared only for a task the server knows no worktree of
-	// (no branch in the claim): for one it knows, the claim's base is the
-	// one that worktree was made from, which a folder with no base of its
-	// own never says.
-	if c.Place.Mode == ModeWorktree && c.Place.Branch == "" && c.Place.Base != folder.Base {
-		return failed(ReasonStartFailed, fmt.Sprintf("The server and %s disagree on the base of the folder of %s: the server has %q, %s has %q. quadit runner add %s FOLDER on %s sets it again.",
-			r.setup.Name, c.Owner().ProjectKey, c.Place.Base, r.setup.Name, folder.Base, c.Owner().ProjectKey, r.setup.Name),
-			fmt.Sprintf("the server's base for %s is %q, this computer's %q", c.Owner().ProjectKey, c.Place.Base, folder.Base)), nil
-	}
-	r.folder, r.main, r.startID = folder, folder, folder.Identity
-	r.inMain = placeFor(folder.mode(), c.IsChat()) == ModeMain
-	if r.inMain {
-		r.mainBase = r.baseOfMain(ctx)
-	}
-	if folder.mode() == ModeWorktree && !r.inMain {
-		place, end, ok := r.worktreePlace(folder)
+	if c.Anywhere() {
+		// A chat of no project works in a folder of its own; the claim's
+		// folder and place, of a project's, say nothing of it.
+		place, end, ok := r.anywherePlace()
 		if !ok {
 			return end, nil
 		}
-		r.folder = place
+		r.folder, r.main = place, place
+	} else if end, ok := r.projectPlace(ctx); !ok {
+		return end, nil
 	}
 	r.transcript.workIn(r.folder.Path, found.SignIn == SignInAPIKey)
 	err := writeFile(r.key.folder(s.cfg.Dir), []byte(r.folder.Identity+"\n"+r.folder.Path))
 	if err == nil {
 		err = r.saveRecord(func(rec *runRecord) {
 			rec.Folder, rec.FolderID, rec.Label, rec.Worktree = r.folder.Path, r.folder.Identity, r.folder.Label, r.wtPath
-			if r.inMain {
+			if r.inMain || c.Anywhere() {
 				rec.Chat = chatOf(*c)
 			}
 		})
@@ -313,14 +274,16 @@ func (r *run) work(ctx context.Context) (ending, *os.File) {
 	if err != nil {
 		return failed(ReasonStartFailed, "Quadit could not write down the run on "+r.setup.Name+": "+err.Error(), err.Error()), nil
 	}
-	if st, err := os.Stat(folder.Path); err != nil || !st.IsDir() {
-		return failed(ReasonStartFailed, fmt.Sprintf("The folder %s for %s is not on %s.", folder.Label, c.Owner().ProjectKey, r.setup.Name),
-			"the folder "+folder.Label+" is not there"), nil
-	}
-	if now, err := FolderIdentity(folder.Path); err != nil || folder.Identity == "" || now != folder.Identity {
-		return failed(ReasonStartFailed, fmt.Sprintf("The folder %s on %s is no longer the one added for %s: it was moved or replaced. quadit runner add %s FOLDER on %s sets it again.",
-			folder.Label, r.setup.Name, c.Owner().ProjectKey, c.Owner().ProjectKey, r.setup.Name),
-			"the folder "+folder.Label+" is no longer the one added"), nil
+	if folder := r.main; !c.Anywhere() {
+		if st, err := os.Stat(folder.Path); err != nil || !st.IsDir() {
+			return failed(ReasonStartFailed, fmt.Sprintf("The folder %s for %s is not on %s.", folder.Label, c.Owner().ProjectKey, r.setup.Name),
+				"the folder "+folder.Label+" is not there"), nil
+		}
+		if now, err := FolderIdentity(folder.Path); err != nil || folder.Identity == "" || now != folder.Identity {
+			return failed(ReasonStartFailed, fmt.Sprintf("The folder %s on %s is no longer the one added for %s: it was moved or replaced. quadit runner add %s FOLDER on %s sets it again.",
+				folder.Label, r.setup.Name, c.Owner().ProjectKey, c.Owner().ProjectKey, r.setup.Name),
+				"the folder "+folder.Label+" is no longer the one added"), nil
+		}
 	}
 	// Something an earlier run left that could not be stopped keeps the
 	// folder (the worktree) closed, across restarts, until it is gone or
@@ -358,19 +321,90 @@ func (r *run) work(ctx context.Context) (ending, *os.File) {
 			return end, lock
 		}
 	}
+	// What it changed: in its folder, or for a chat of no project in each
+	// project folder open to it (C18d), its own being no repository.
 	scan, cancel := r.scanCtx(ctx)
-	before := gitNow(scan, r.folder.Path, s.env)
+	var before *gitState
+	var beforeAttached []attachedGit
+	if c.Anywhere() {
+		beforeAttached = r.attachedNow(scan)
+	} else {
+		before = gitNow(scan, r.folder.Path, s.env)
+	}
 	cancel()
 	end = r.attempts(ctx, resume)
 	if !end.lost && r.begun() {
 		scan, cancel := r.scanCtx(ctx)
-		end.end.Files, end.end.FilesMore = before.changed(scan)
+		if c.Anywhere() {
+			end.end.Files, end.end.FilesMore = changedIn(scan, beforeAttached)
+		} else {
+			end.end.Files, end.end.FilesMore = before.changed(scan)
+		}
 		cancel()
 		for i := range end.end.Files {
 			end.end.Files[i].Path = r.masked(end.end.Files[i].Path)
 		}
 	}
 	return r.withTree(ctx, end), lock
+}
+
+// projectPlace is where a run of a project works: the project's folder,
+// by its id, or in worktree mode the task's worktree there. The server's
+// label of it must be this computer's, and the folder the very one added.
+func (r *run) projectPlace(ctx context.Context) (ending, bool) {
+	c := r.c
+	folder, ok := r.setup.folderOf(c.Owner().ProjectID)
+	if !ok {
+		return failed(ReasonStartFailed, fmt.Sprintf("%s has no folder for project %s.", r.setup.Name, c.Owner().ProjectKey),
+			"no folder for "+c.Owner().ProjectKey+" (quadit runner add "+c.Owner().ProjectKey+" FOLDER)"), false
+	}
+	if folder.Label != c.FolderLabel {
+		return failed(ReasonStartFailed, fmt.Sprintf("The folders of %s and the server disagree for %s: the server has %s, %s has %s. quadit runner status on %s shows it.",
+			r.setup.Name, c.Owner().ProjectKey, c.FolderLabel, r.setup.Name, folder.Label, r.setup.Name),
+			fmt.Sprintf("the server's folder for %s is %s, this computer's %s: quadit runner status shows it", c.Owner().ProjectKey, c.FolderLabel, folder.Label)), false
+	}
+	// A server that says the folder's mode must say this computer's: a
+	// session resumes only in the same place (W14).
+	if folder.mode() == ModeWorktree && c.Place.Mode == "" {
+		return failed(ReasonStartFailed, fmt.Sprintf("The server did not say how the folder of %s is worked in, and %s works in it in worktrees: a Quadit server of this version says it.", c.Owner().ProjectKey, r.setup.Name),
+			"the claim says no mode for a folder of worktree mode"), false
+	}
+	// The place the claim says must be the one the folder's mode and the
+	// task's kind make (C7): a chat works in the main checkout of a folder
+	// of worktree mode, a task in a worktree of its own there; both in the
+	// folder itself of one worked in place. Refused before anything is
+	// prepared.
+	if want := placeFor(folder.mode(), c.IsChat()); c.Place.Mode != "" && c.Place.Mode != want {
+		why := ""
+		if c.IsChat() {
+			why = " for a chat (which works in the main checkout of a folder of worktree mode, in the folder itself of one in place)"
+		}
+		return failed(ReasonStartFailed, fmt.Sprintf("The server and %s disagree on how the folder of %s is worked in: the server has %s, %s has %s%s. quadit runner add %s FOLDER on %s sets it again.",
+			r.setup.Name, c.Owner().ProjectKey, c.Place.Mode, r.setup.Name, want, why, c.Owner().ProjectKey, r.setup.Name),
+			fmt.Sprintf("the server's mode for %s is %s, this computer's %s%s", c.Owner().Key, c.Place.Mode, want, why)), false
+	}
+	// The base is compared only for a task the server knows no worktree of
+	// (no branch in the claim): for one it knows, the claim's base is the
+	// one that worktree was made from, which a folder with no base of its
+	// own never says.
+	if c.Place.Mode == ModeWorktree && c.Place.Branch == "" && c.Place.Base != folder.Base {
+		return failed(ReasonStartFailed, fmt.Sprintf("The server and %s disagree on the base of the folder of %s: the server has %q, %s has %q. quadit runner add %s FOLDER on %s sets it again.",
+			r.setup.Name, c.Owner().ProjectKey, c.Place.Base, r.setup.Name, folder.Base, c.Owner().ProjectKey, r.setup.Name),
+			fmt.Sprintf("the server's base for %s is %q, this computer's %q", c.Owner().ProjectKey, c.Place.Base, folder.Base)), false
+	}
+	r.folder, r.main, r.startID = folder, folder, folder.Identity
+	r.inMain = placeFor(folder.mode(), c.IsChat()) == ModeMain
+	if r.inMain {
+		r.mainBase = r.baseOfMain(ctx)
+	}
+	if folder.mode() == ModeWorktree && !r.inMain {
+		place, end, ok := r.worktreePlace(folder)
+		if !ok {
+			return end, false
+		}
+		r.folder = place
+	}
+	return ending{}, true
 }
 
 // scanCtx bounds a scan of the run's files to gitWithin in all, and ends
@@ -427,7 +461,7 @@ func (r *run) attempts(ctx context.Context, resume string) ending {
 		if err != nil {
 			return failed(ReasonStartFailed, err.Error(), err.Error())
 		}
-		spec := runSpec{Resume: resume, Title: c.Owner().Key, Model: c.Agent.Model, Effort: c.Agent.Effort, Folder: r.folder.Path, Now: s.clock.Now, Mask: r.masked}
+		spec := runSpec{Resume: resume, Title: c.Owner().Key, Model: c.Agent.Model, Effort: c.Agent.Effort, Folder: r.folder.Path, Dirs: r.attachedPaths(), Now: s.clock.Now, Mask: r.masked}
 		if resume != "" {
 			spec.Plan = s.plans.get(resume) // the program's list goes on in its session
 		}
@@ -713,6 +747,10 @@ func (r *run) endedOtherwise(ctx context.Context) attemptEnd {
 // folderMoved is a run whose folder was moved or replaced between its
 // check and its program's start.
 func (r *run) folderMoved() ending {
+	if r.c.Anywhere() {
+		return failed(ReasonStartFailed, fmt.Sprintf("The folder of the chat %s on %s was moved or replaced as its program was to start, so it did not start.", r.c.Chat.Key, r.setup.Name),
+			"the chat's folder "+r.folder.Label+" was moved or replaced")
+	}
 	return failed(ReasonStartFailed, fmt.Sprintf("The folder %s on %s is no longer the one added for %s: it was moved or replaced. quadit runner add %s FOLDER on %s sets it again.",
 		r.folder.Label, r.setup.Name, r.c.Owner().ProjectKey, r.c.Owner().ProjectKey, r.setup.Name), "the folder "+r.folder.Label+" is no longer the one added")
 }

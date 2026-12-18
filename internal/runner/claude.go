@@ -141,6 +141,11 @@ func (claudeCode) Command(spec runSpec) []string {
 	if spec.Effort != "" {
 		args = append(args, "--effort", spec.Effort)
 	}
+	// Each further folder its file tools may reach, on every start, fresh
+	// or resumed: the flag holds for the process it is given to.
+	for _, dir := range spec.Dirs {
+		args = append(args, "--add-dir", dir)
+	}
 	return append(args, "--permission-mode", "bypassPermissions", "--disallowedTools", "AskUserQuestion")
 }
 

@@ -43,6 +43,14 @@ func TestThePromptsAreTheirGoldenTexts(t *testing.T) {
 	chatMain := func(w []WorkItem) *promptChat {
 		return &promptChat{Project: "SVA", Main: true, Base: "main", Work: w, WorkMore: 3}
 	}
+	chatAnywhere := func(w []WorkItem) *promptChat {
+		return &promptChat{Anywhere: true, Work: w, WorkMore: 3, Folders: []attachedFolder{
+			{Project: "GAM", Path: "/Users/bea/devel/gam", Mode: ModeInPlace},
+			{Project: "SVA", Path: "/Users/bea/devel/game", Mode: ModeWorktree, Merge: MergeAuto},
+			{Project: "WEB", Path: "/Users/bea/devel/web", Mode: ModeWorktree, Merge: MergeAsk},
+			{Project: "bad key", Path: "/Users/bea/devel/bad"},
+		}}
+	}
 	// A chat in the main checkout as its folder's merge says (C8b, C8c).
 	chatSet := func(merge string) *promptChat {
 		c := chatMain(work)
@@ -157,6 +165,20 @@ func TestThePromptsAreTheirGoldenTexts(t *testing.T) {
 		},
 		"chat-answer": func(p *promptFacts) {
 			p.Key, p.Items, p.Resuming, p.Chat = "C-30", []Item{picked}, true, chatMain(work)
+		},
+		// A chat of no project (C18c, C18d): its own folder, the project
+		// folders open to it (one of a key not of its form left out), work
+		// from several projects.
+		"chat-anywhere-first": func(p *promptFacts) {
+			p.Key, p.Folder, p.Items, p.Chat = "C-40", "~/.config/quadit/runner/chats/C-40-01a27e00-0000-7000-8000-0000000000e1", []Item{chatAsk}, chatAnywhere(work)
+		},
+		"chat-anywhere-later": func(p *promptFacts) {
+			p.Key, p.Folder, p.Items, p.Resuming, p.Chat = "C-40", "~/.config/quadit/runner/chats/C-40-01a27e00-0000-7000-8000-0000000000e1", []Item{leftResult, chatMore}, true, chatAnywhere(nil)
+		},
+		"chat-anywhere-no-folder": func(p *promptFacts) {
+			chat := chatAnywhere(nil)
+			chat.Folders, chat.WorkMore = nil, 0
+			p.Key, p.Folder, p.Items, p.Chat = "C-40", "~/.config/quadit/runner/chats/C-40-01a27e00-0000-7000-8000-0000000000e1", []Item{chatAsk}, chat
 		},
 		"worktree-continuation": func(p *promptFacts) {
 			p.Resuming, p.Continues, p.Worktree = true, true, &promptWorktree{Branch: "quadit/SVA-12", Base: "main"}

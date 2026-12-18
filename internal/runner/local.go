@@ -541,11 +541,14 @@ type runChat struct {
 	ID    string `json:"id"`
 	Key   string `json:"key"`
 	Asker string `json:"asker"` // the person's handle
+	// Anywhere is a chat of no project (C18c): its run works in a folder
+	// of its own, and merges in the folder of each task's project.
+	Anywhere bool `json:"anywhere,omitempty"`
 }
 
 // chatOf is a chat's claim as its run's record keeps it.
 func chatOf(c Claim) *runChat {
-	return &runChat{ID: c.Chat.ID, Key: c.Chat.Key, Asker: strings.TrimPrefix(c.AskedBy, "@")}
+	return &runChat{ID: c.Chat.ID, Key: c.Chat.Key, Asker: strings.TrimPrefix(c.AskedBy, "@"), Anywhere: c.Anywhere()}
 }
 
 // runEnd is a run's end.json: the end report, written before it is sent

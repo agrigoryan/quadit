@@ -98,6 +98,11 @@ type codex struct{}
 func (codex) Name() string  { return "codex" }
 func (codex) Title() string { return "Codex" }
 
+// Command gives no further folder (runSpec.Dirs): the runner starts Codex
+// with its sandbox off (--dangerously-bypass-approvals-and-sandbox), so it
+// may write anywhere already and a further writable root (--add-dir, which
+// `codex exec` has) adds nothing; `exec resume` has no such flag. The
+// prompt names the folders.
 func (codex) Command(spec runSpec) []string {
 	flags := []string{"--json", "--dangerously-bypass-approvals-and-sandbox", "--skip-git-repo-check"}
 	if spec.Model != "" {
