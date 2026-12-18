@@ -504,10 +504,14 @@ func (m *merging) pushing() (seam.Outcome, error) {
 		return m.unread("not pushed: origin's " + m.Base + " could not be fetched: " + place.GitWords(err)), nil
 	}
 	g := m.git()
-	expected, err := g.Line(m.ctx, "rev-parse", "--verify", "-q", "refs/remotes/origin/"+m.Base+"^{commit}")
-	if err != nil {
-		return m.unread("not pushed: origin has no branch " + m.Base + " (" + place.GitWords(err) + ")"), nil
+	out, exit, err := g.RunCode(m.ctx, "rev-parse", "--verify", "-q", "refs/remotes/origin/"+m.Base+"^{commit}")
+	switch {
+	case err != nil && exit == 1: // proven absent
+		return m.notPushed(seam.NotPushedNoBase, "not pushed: origin has no branch "+m.Base), nil
+	case err != nil:
+		return m.unread("not pushed: origin's " + m.Base + " cannot be read: " + place.GitWords(err)), nil
 	}
+	expected := strings.TrimSpace(string(out))
 	// Origin holding the result already, itself or in its history: no push
 	// (its hooks included) is made again.
 	there, err := g.Ancestor(m.ctx, result, expected)
@@ -663,7 +667,7 @@ func (m *merging) ranged(expected, result string) (carried, ahead int, code, why
 	}
 	commits := strings.Fields(string(out))
 	if len(commits) > most {
-		return 0, 0, seam.NotPushedBaseAhead, fmt.Sprintf("too many commits to check (more than %d)", most)
+		return 0, 0, seam.NotPushedRangeTooBig, fmt.Sprintf("too many commits to check (more than %d)", most)
 	}
 	revs := func(from, to string) (map[string]bool, error) {
 		out, err := g.Run(m.ctx, "rev-list", from+".."+to)

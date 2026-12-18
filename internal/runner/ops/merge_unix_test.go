@@ -350,7 +350,7 @@ func TestAPushWouldPublishOnlyTheMergesCommits(t *testing.T) {
 	r2.commitIn(r2.tree, "b.txt", "b\n")
 	m := r2.merge(&seamtest.Engine{}, true)
 	m.MaxRange = 2
-	if out := r2.runMerge(m); out.Outcome != seam.MergedNotPushed || out.Reason != seam.NotPushedBaseAhead || out.BaseAhead != 0 || !strings.Contains(out.Words, "too many commits") {
+	if out := r2.runMerge(m); out.Outcome != seam.MergedNotPushed || out.Reason != seam.NotPushedRangeTooBig || out.BaseAhead != 0 || !strings.Contains(out.Words, "too many commits") {
 		t.Fatalf("%+v", out)
 	}
 	if r2.tip(origin2, "main") == r2.tip(r2.main, "main") {

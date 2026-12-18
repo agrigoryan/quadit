@@ -262,6 +262,10 @@ func PushWords(why, base string, ahead int) string {
 			return base + " has " + commits(ahead) + " that no task made, so Quadit did not push: push it yourself"
 		}
 		return base + " has commits that no task made, so Quadit did not push: push it yourself"
+	case core.NotPushedRangeTooBig:
+		return "a push would publish more commits than Quadit can check, so it did not push: push " + base + " yourself"
+	case core.NotPushedNoBase:
+		return "origin has no branch " + base + ", so Quadit did not push: push " + base + " to origin yourself to make it"
 	case core.NotPushedDestination:
 		return "the source's push settings send it somewhere Quadit does not push to: push " + base + " yourself"
 	case core.NotPushedOriginMoved:

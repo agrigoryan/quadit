@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -335,4 +336,22 @@ func TestOnlyADoneRunsHeadIsMergedByItself(t *testing.T) {
 			t.Fatalf("marked done by its agent: %+v", ops)
 		}
 	})
+}
+
+// TestEveryNotPushedCodeHasWords: each code the runner gives a merge not
+// pushed is one the engine takes (core.NotPushedWhys), with words of its
+// own for the person.
+func TestEveryNotPushedCodeHasWords(t *testing.T) {
+	runner := []string{seam.NotPushedNever, seam.NotPushedNoRemote, seam.NotPushedBaseAhead, seam.NotPushedRangeTooBig, seam.NotPushedNoBase,
+		seam.NotPushedDestination, seam.NotPushedOriginMoved, seam.NotPushedUnreadable, seam.NotPushedRefused, seam.NotPushedOutOfTime,
+		seam.NotPushedInterrupted, seam.NotPushedUnknown}
+	if !slices.Equal(runner, core.NotPushedWhys) {
+		t.Fatalf("the runner's codes %v, the engine's %v", runner, core.NotPushedWhys)
+	}
+	none := engine.PushWords("", "main", 0)
+	for _, code := range core.NotPushedWhys {
+		if engine.PushWords(code, "main", 0) == none {
+			t.Errorf("%s has no words of its own", code)
+		}
+	}
 }

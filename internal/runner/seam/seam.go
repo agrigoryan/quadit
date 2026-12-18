@@ -675,7 +675,9 @@ const (
 const (
 	NotPushedNever       = "push_never"        // the merge may not push (the source's push, or the merge asked)
 	NotPushedNoRemote    = "no_remote"         // the repository has no origin, or its address cannot be read
-	NotPushedBaseAhead   = "base_ahead"        // a push would publish commits no merge made (Outcome.BaseAhead), or more than can be checked
+	NotPushedBaseAhead   = "base_ahead"        // a push would publish commits no merge made (Outcome.BaseAhead)
+	NotPushedRangeTooBig = "range_too_large"   // a push would publish more commits than can be checked
+	NotPushedNoBase      = "origin_no_base"    // origin has no branch of the base's name
 	NotPushedDestination = "destination"       // origin's settings send a push elsewhere than Quadit pushes to
 	NotPushedOriginMoved = "origin_moved"      // origin's base is not in the result's history
 	NotPushedUnreadable  = "origin_unreadable" // origin, or what a push would publish, could not be fetched or read
@@ -699,7 +701,7 @@ type Outcome struct {
 	// (0: origin held them already); nil when nothing was pushed.
 	PushedCommits *int `json:"pushed_commits,omitempty"`
 	// BaseAhead is how many commits no merge made a push would have
-	// published (base_ahead); 0 when more than can be checked.
+	// published (base_ahead).
 	BaseAhead int        `json:"base_ahead,omitempty"`
 	Paths     []string   `json:"paths,omitempty"` // a conflict's, a dirty checkout's
 	Recovered *Recovered `json:"recovered,omitempty"`

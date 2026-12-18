@@ -45,6 +45,8 @@ const (
 	NotPushedNever       = "push_never"        // the source's push policy is never, or the merge was asked with no push
 	NotPushedNoRemote    = "no_remote"         // the source has no origin to push to
 	NotPushedBaseAhead   = "base_ahead"        // the base has commits no merge made, which a push would publish
+	NotPushedRangeTooBig = "range_too_large"   // a push would publish more commits than can be checked
+	NotPushedNoBase      = "origin_no_base"    // origin has no branch of the base's name
 	NotPushedDestination = "destination"       // the source's push settings name a destination Quadit does not push to
 	NotPushedOriginMoved = "origin_moved"      // origin's base is not in the result's history
 	NotPushedUnreadable  = "origin_unreadable" // origin could not be fetched or read
@@ -55,8 +57,8 @@ const (
 )
 
 // NotPushedWhys are every code a merge that did not push may give.
-var NotPushedWhys = []string{NotPushedNever, NotPushedNoRemote, NotPushedBaseAhead, NotPushedDestination, NotPushedOriginMoved,
-	NotPushedUnreadable, NotPushedRefused, NotPushedOutOfTime, NotPushedInterrupted, NotPushedUnknown}
+var NotPushedWhys = []string{NotPushedNever, NotPushedNoRemote, NotPushedBaseAhead, NotPushedRangeTooBig, NotPushedNoBase,
+	NotPushedDestination, NotPushedOriginMoved, NotPushedUnreadable, NotPushedRefused, NotPushedOutOfTime, NotPushedInterrupted, NotPushedUnknown}
 
 // PlaceMain is where a chat's run works in a folder in worktree mode: the
 // folder itself, its main checkout (RunPlace.Mode), holding the folder's

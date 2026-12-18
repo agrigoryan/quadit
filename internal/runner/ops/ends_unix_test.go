@@ -16,7 +16,8 @@ import (
 // fails here first.
 
 // notPushedWhys are the codes a merge that did not push gives.
-var notPushedWhys = []string{seam.NotPushedNever, seam.NotPushedNoRemote, seam.NotPushedBaseAhead, seam.NotPushedDestination,
+var notPushedWhys = []string{seam.NotPushedNever, seam.NotPushedNoRemote, seam.NotPushedBaseAhead, seam.NotPushedRangeTooBig, seam.NotPushedNoBase,
+	seam.NotPushedDestination,
 	seam.NotPushedOriginMoved, seam.NotPushedUnreadable, seam.NotPushedRefused, seam.NotPushedOutOfTime, seam.NotPushedInterrupted, seam.NotPushedUnknown}
 
 // lastOf is the last step taken, StepNone before any.
