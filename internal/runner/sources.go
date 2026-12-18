@@ -168,7 +168,17 @@ func (r *Runner) checkSource(ctx context.Context, source string) bool {
 	}
 	f := r.inspectSource(ctx, ref.Path, ref.Mode, ref.Base)
 	f.Words = r.d.Masker.Text(f.Words)
-	return !r.fenced(r.eng.SourceChecked(ref, f))
+	// Written until it commits: a check the engine never got leaves the
+	// source waiting for one. A refusal (a newer asking, the source gone)
+	// is said where it is answered (guarded).
+	err = r.retry(ctx, "source checked", func() error { return r.eng.SourceChecked(ref, f) })
+	if errors.Is(err, seam.ErrFence) {
+		return false
+	}
+	if _, refused := seam.AsRefused(err); err != nil && !refused {
+		r.log.Warn("a source check was not written", "source", source, "err", err)
+	}
+	return true
 }
 
 // sourceWithin is a source check's time in all.

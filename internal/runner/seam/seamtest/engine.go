@@ -73,7 +73,7 @@ type Engine struct {
 	AnswerErr func(request string, a seam.Answer) error
 	// Fail, when set, is asked for each call of a claim's (Abandon,
 	// Preparing, WorktreeStep, BranchTaken, History, Unprepared, Launched, Accept,
-	// Items, End, Reaped, Quarantine) before it is answered: an error is
+	// Items, End, Reaped, Quarantine, SourceChecked) before it is answered: an error is
 	// answered, and recorded with the call.
 	Fail func(c Call) error
 }
@@ -386,11 +386,10 @@ func (e *Engine) SourceBegin(f seam.Fence, source string) (seam.SourceRef, error
 	return ref, e.fenced(f)
 }
 
-// SourceChecked records its call, with the facts; it answers
-// seam.ErrFence for another fence.
+// SourceChecked records its call, with the facts, asking Fail first; it
+// answers seam.ErrFence for another fence.
 func (e *Engine) SourceChecked(ref seam.SourceRef, facts seam.SourceFacts) error {
-	e.record(Call{Method: "SourceChecked", Op: ref.Source, Source: &facts, SourceRef: &ref})
-	return e.fenced(ref.Fence)
+	return e.claimCall(ref.Fence, Call{Method: "SourceChecked", Op: ref.Source, Source: &facts, SourceRef: &ref})
 }
 
 // ProbeBegin records its call; it answers seam.ErrFence for another fence.
