@@ -9,7 +9,7 @@ import { useLookupEvenIfGone, useMe, useRows } from "@/data/selectors";
 import { chatAmong } from "@/data/threads";
 import { readKept, keep } from "@/lib/kept";
 import type { Chat, Handoff } from "@/types/chats";
-import type { Notification, Task } from "@/types/core";
+import type { Task } from "@/types/core";
 import { isOpenRun, type Run } from "@/types/runs";
 import type { Worktree } from "@/types/runners";
 import { useEnsureTasks } from "@/data/find-task";
@@ -25,73 +25,6 @@ export function useMyChats(): Chat[] {
   const chats = useRows("chats");
   const me = useMe().user_id;
   return useMemo(() => chats.filter((c) => c.created_by === me && !c.archived_at).sort(byActivity), [chats, me]);
-}
-
-/** Why a chat in the sidebar wants a look: its agent is at work in it, or its newest message is the agent's and unread. */
-export type ChatNews = "working" | "reply";
-
-/**
- * What is new in each of `chats` (none when `enabled` is false: the
- * sidebar folded to icons shows no chats). "working": the chat's agent has
- * a run claimed or running on it. "reply": the newest message in it is the
- * agent's, and the reader's inbox item for it is unread (a question, or an
- * older reply followed by a newer message of a person's, is not one).
- * Runs, items and messages are each read once per change of their table.
- */
-export function useChatNews(chats: Chat[], enabled = true): Map<string, ChatNews> {
-  const runs = useRows("runs");
-  const notifications = useRows("notifications");
-  const comments = useRows("messages");
-  const me = useMe().user_id;
-  // The agents at work, by the thread they work on.
-  const working = useMemo(() => {
-    const out = new Map<string, Set<string>>();
-    if (!enabled) return out;
-    for (const run of runs) {
-      if (run.state !== "claimed" && run.state !== "running") continue;
-      let agents = out.get(run.thread_id);
-      if (!agents) out.set(run.thread_id, (agents = new Set()));
-      agents.add(run.agent_id);
-    }
-    return out;
-  }, [runs, enabled]);
-  // The newest message the copy holds, by thread.
-  const newestMessage = useMemo(() => {
-    const out = new Map<string, { seq: number; author: string }>();
-    if (!enabled) return out;
-    for (const c of comments) {
-      const had = out.get(c.thread_id);
-      if (!had || c.created_seq > had.seq) out.set(c.thread_id, { seq: c.created_seq, author: c.author_id });
-    }
-    return out;
-  }, [comments, enabled]);
-  // The reader's newest item about a message, by thread.
-  const newestItem = useMemo(() => {
-    const out = new Map<string, Notification>();
-    if (!enabled) return out;
-    for (const n of notifications) {
-      if (!n.thread_id || n.user_id !== me || n.entity_type !== "message") continue;
-      const had = out.get(n.thread_id);
-      if (!had || n.seq > had.seq) out.set(n.thread_id, n);
-    }
-    return out;
-  }, [notifications, me, enabled]);
-  return useMemo(() => {
-    const out = new Map<string, ChatNews>();
-    if (!enabled) return out;
-    for (const chat of chats) {
-      if (working.get(chat.thread_id)?.has(chat.agent_id)) {
-        out.set(chat.id, "working");
-        continue;
-      }
-      const item = newestItem.get(chat.thread_id);
-      if (!item || item.read_at || item.actor_id !== chat.agent_id) continue;
-      const message = newestMessage.get(chat.thread_id);
-      if (message && message.seq > item.seq && message.author !== chat.agent_id) continue;
-      out.set(chat.id, "reply");
-    }
-    return out;
-  }, [chats, working, newestItem, newestMessage, enabled]);
 }
 
 /** One task of a chat, as its side lists it. */
