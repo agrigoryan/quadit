@@ -201,6 +201,12 @@ func atRiskOf(inv *core.Inventory) *atRisk {
 	if inv == nil {
 		return nil
 	}
+	// The runner's facts, by its mode (runner/place): a tree's whole
+	// inventory; a plain folder's {folder, branch}; an admin dir's
+	// {admin, branch}; a branch's alone.
+	type branchFacts struct {
+		AtRisk []string `json:"at_risk"`
+	}
 	var stored struct {
 		Facts struct {
 			AtRisk    []string          `json:"at_risk"`
@@ -213,24 +219,56 @@ func atRiskOf(inv *core.Inventory) *atRisk {
 				} `json:"fact"`
 			} `json:"working"`
 			Untracked []json.RawMessage `json:"untracked"`
-			Entries   []json.RawMessage `json:"entries"`
+			Folder    *struct {
+				Entries []json.RawMessage `json:"entries"`
+			} `json:"folder"`
+			Admin  json.RawMessage `json:"admin"` // a tree's: the admin dir's entries; an admin dir's: its inventory
+			Branch json.RawMessage `json:"branch"`
 		} `json:"facts"`
 	}
 	if json.Unmarshal(inv.Facts, &stored) != nil {
 		return nil
 	}
 	f := stored.Facts
-	changed := map[string]bool{}
-	for _, p := range append(slices.Clone(f.Staged), f.Conflicts...) {
-		changed[p] = true
+	commits := map[string]bool{}
+	add := func(oids []string) {
+		for _, o := range oids {
+			commits[o] = true
+		}
 	}
-	for _, w := range f.Working {
-		changed[w.Fact.Path] = true
+	r := &atRisk{}
+	switch inv.Mode {
+	case "tree":
+		changed := map[string]bool{}
+		for _, p := range append(slices.Clone(f.Staged), f.Conflicts...) {
+			changed[p] = true
+		}
+		for _, w := range f.Working {
+			changed[w.Fact.Path] = true
+		}
+		add(f.AtRisk)
+		r.Changed, r.Untracked, r.Refs = len(changed), len(f.Untracked), max(len(f.Refs)-1, 0) // the branch, named first, is what the removal deletes
+	case "folder", "admin_dir":
+		var b branchFacts
+		_ = json.Unmarshal(f.Branch, &b) // none when the branch is gone
+		add(b.AtRisk)
+		if f.Folder != nil {
+			r.Untracked = len(f.Folder.Entries) // a plain folder's files are git's no longer
+		}
+		var admin struct {
+			AtRisk []string          `json:"at_risk"`
+			Refs   []json.RawMessage `json:"refs"`
+		}
+		if inv.Mode == "admin_dir" && json.Unmarshal(f.Admin, &admin) == nil {
+			add(admin.AtRisk)
+			r.Refs = len(admin.Refs)
+		}
+	case "branch":
+		add(f.AtRisk)
+	default:
+		return nil
 	}
-	r := &atRisk{Commits: len(f.AtRisk), Changed: len(changed), Untracked: len(f.Untracked) + len(f.Entries), Refs: len(f.Refs)}
-	if inv.Mode == "tree" && r.Refs > 0 {
-		r.Refs-- // the branch, named first, is what the removal deletes
-	}
+	r.Commits = len(commits)
 	return r
 }
 

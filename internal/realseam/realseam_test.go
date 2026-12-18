@@ -449,6 +449,17 @@ func TestTheAgentsWorkMergeAndCleanUpThroughTheRealSeam(t *testing.T) {
 			if facts.Inventory == nil || facts.Inventory.Mode != c.mode {
 				t.Fatalf("%s: found as another mode: %s", c.mode, w.ended(asked))
 			}
+			// What it puts at risk, as a person reads it: the run's commit.
+			f, _, err := w.e.OperationFacts(w.ctx, w.ws.ID, asked.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var read struct {
+				AtRisk *struct{ Commits int } `json:"at_risk"`
+			}
+			if err := json.Unmarshal(engine.ViewOperation(f, engine.OperationSight{}).Result, &read); err != nil || read.AtRisk == nil || read.AtRisk.Commits != 1 {
+				t.Fatalf("%s: at risk: %s", c.mode, engine.ViewOperation(f, engine.OperationSight{}).Result)
+			}
 			if confirmed := remove(found.Inventory); confirmed.State != core.OpDone {
 				t.Fatalf("%s: the confirmed removal: %s", c.mode, w.ended(confirmed))
 			}
