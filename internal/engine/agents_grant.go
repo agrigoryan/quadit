@@ -117,7 +117,7 @@ func (r *Runner) installWait(db store.DB) (seam.Wait, bool, error) {
 	case r.h.Why() != nil:
 		return seam.Wait{}, false, fmt.Errorf("%w: %w", seam.ErrFence, r.h.Why())
 	case !r.h.Admitting(now):
-		return seam.Wait{Reasons: []string{core.WaitsQuiet}, After: HoldQuiet}, true, nil
+		return seam.Wait{Reasons: []string{core.WaitsQuiet}, After: r.h.quiet}, true, nil
 	}
 	occupied, err := db.Install().Occupancy(r.ctx, r.h.Binding())
 	if err != nil {

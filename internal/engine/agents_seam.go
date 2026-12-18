@@ -350,7 +350,7 @@ func (r *Runner) Settle(fence seam.Fence) error {
 	// The old bindings' claims wait for the quiet: an old holder still
 	// writing meets the fence first (Q26).
 	if len(older) > 0 {
-		if wait := time.Until(time.UnixMilli(r.h.boundAt + HoldQuiet.Milliseconds())); wait > 0 {
+		if wait := time.Until(time.UnixMilli(r.h.boundAt + r.h.quiet.Milliseconds())); wait > 0 {
 			select {
 			case <-time.After(wait):
 			case <-r.ctx.Done():

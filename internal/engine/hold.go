@@ -52,6 +52,8 @@ type HoldOptions struct {
 	// PingEvery and PingTimeout stand in for HoldPingEvery and
 	// HoldPingTimeout, for tests.
 	PingEvery, PingTimeout time.Duration
+	// Quiet stands in for HoldQuiet, for tests: negative, none.
+	Quiet time.Duration
 }
 
 // Hold is this process's hold on the agents, once taken: its fence and
@@ -64,6 +66,7 @@ type Hold struct {
 	fence   int64
 	binding int64
 	boundAt int64
+	quiet   time.Duration // HoldQuiet, or what stands in for it
 
 	mu        sync.Mutex
 	recovered bool
@@ -138,7 +141,7 @@ func (e *Engine) holdWith(ctx context.Context, o HoldOptions, write func(store.I
 		return nil, err
 	}
 	h := &Hold{e: e, lock: lock, host: o.Host, fence: hold.Fence, binding: hold.Binding, boundAt: hold.BoundAt, lost: make(chan struct{}),
-		done: make(chan struct{})}
+		done: make(chan struct{}), quiet: quietOf(o.Quiet)}
 	watch, stop := context.WithCancel(context.WithoutCancel(ctx))
 	h.stop = stop
 	go h.watch(watch, cmpOr(o.PingEvery, HoldPingEvery), cmpOr(o.PingTimeout, HoldPingTimeout))
@@ -153,6 +156,18 @@ func (e *Engine) holdWith(ctx context.Context, o HoldOptions, write func(store.I
 	h.recovered = true
 	h.mu.Unlock()
 	return h, nil
+}
+
+// quietOf is the quiet a hold waits out after its bind: HoldQuiet, or
+// what a test has stand in for it (negative: none).
+func quietOf(d time.Duration) time.Duration {
+	switch {
+	case d < 0:
+		return 0
+	case d > 0:
+		return d
+	}
+	return HoldQuiet
 }
 
 func cmpOr(d, or time.Duration) time.Duration {
@@ -224,7 +239,7 @@ func (h *Hold) Lose(why error) {
 func (h *Hold) Admitting(now time.Time) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.recovered && h.why == nil && now.UnixMilli() >= h.boundAt+HoldQuiet.Milliseconds()
+	return h.recovered && h.why == nil && now.UnixMilli() >= h.boundAt+h.quiet.Milliseconds()
 }
 
 // Close lets the hold go: the watch stops and the lock's connection is
