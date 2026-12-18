@@ -242,8 +242,12 @@ func ViewOperation(f OpFacts, sight OperationSight) OperationView {
 	if f.Stranded() {
 		v.State, res.Reason = core.OpUnresolved, cmp.Or(res.Reason, ReasonAgentsMoved)
 	}
-	pub := publicResult{Why: res.Reason, Paths: res.Paths, Inventory: res.Inventory, AtRisk: atRiskOf(f.Inventory), NoDecision: res.NoDecision,
-		Decision: res.Decision}
+	pub := publicResult{Why: res.Reason, Paths: res.Paths, Inventory: res.Inventory, AtRisk: atRiskOf(f.Inventory)}
+	if sight.Origin {
+		// The decision put to the chat's person, or why none was: the
+		// chat's, for whoever reaches it (A2).
+		pub.NoDecision, pub.Decision = res.NoDecision, res.Decision
+	}
 	var steps []seam.StepRecord
 	for _, st := range f.Steps {
 		rec := seam.StepRecord{Name: seam.StepName(st.Step)}

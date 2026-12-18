@@ -21,10 +21,11 @@ func (s *Server) agentsDir() string {
 	return filepath.Join(s.cfg.DataDir, "agents")
 }
 
-// projectAdmin says the viewer is an admin who reads the project: whom a
-// tree's path and a source's canonical place are shown to.
+// projectAdmin says the viewer is a person, an admin, who reads the
+// project, through no run's credential: whom a tree's path and a source's
+// canonical place are shown to (engine's projectAdmin, 3.8; A4).
 func (who *viewer) projectAdmin(projectID string) bool {
-	return who.admin() == nil && who.runThread == "" && who.canProject(projectID)
+	return who.member.Kind == core.KindPerson && who.admin() == nil && who.runThread == "" && who.canProject(projectID)
 }
 
 // visibleOperations is the rule of operations: seen by whoever may read

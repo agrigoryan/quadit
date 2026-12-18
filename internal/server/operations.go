@@ -80,8 +80,11 @@ func (s *Server) opView(x *c, f engine.OpFacts) (engine.OperationView, bool, err
 	person := x.user.Kind == core.KindPerson && x.runThread == ""
 	switch {
 	case !person:
-	case f.Op.Kind == core.OpRemove && (x.admin() == nil || f.Op.AskedBy == x.user.ID):
-		sight.Diagnostics, sight.Host = true, true
+	case f.Op.Kind == core.OpRemove:
+		// A removal's: the project's admins alone, its asker as any other
+		// reader once no longer one (A5).
+		sight.Diagnostics = x.projectAdmin(f.ProjectID)
+		sight.Host = sight.Diagnostics
 	case f.Op.Origin == core.OpByPerson && (f.Op.AskedBy == x.user.ID || x.admin() == nil):
 		// A person's merge has no chat: its asker and the project's
 		// admins read its diagnostics.

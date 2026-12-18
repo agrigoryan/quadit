@@ -279,7 +279,7 @@ func TestARemovalsInventoryIsItsAdminsAlone(t *testing.T) {
 		project := s.projectID(t, st, "SVA")
 		key := s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Draw the boss"})["key"].(string)
 		tree := madeTree(t, st, project, key)
-		bea, _ := s.invitedPerson(t)
+		bea, beaID := s.invitedPerson(t)
 
 		r := laptop.runner(t)
 		invID := id.New()
@@ -338,6 +338,15 @@ func TestARemovalsInventoryIsItsAdminsAlone(t *testing.T) {
 		s.call(t, bea, "", "GET", w+"/operations/"+op.ID, nil, 200, &read)
 		if _, there := read.Operation["inventory"]; there || read.Operation["steps"] != nil || read.Operation["inventory_id"] != nil {
 			t.Fatalf("the removal as another reader reads it: %v", read.Operation)
+		}
+		// Its asker no longer an admin reads it as any other reader (A5).
+		if _, err := st.In(siteWorkspaceID(t, st)).Update(t.Context(), "operations", map[string]any{"asked_by": beaID}, store.Eq("id", op.ID)); err != nil {
+			t.Fatal(err)
+		}
+		read.Operation = nil
+		s.call(t, bea, "", "GET", w+"/operations/"+op.ID, nil, 200, &read)
+		if _, there := read.Operation["inventory"]; there || read.Operation["steps"] != nil || read.Operation["diagnostics"] != nil {
+			t.Fatalf("the removal as its asker, a member, reads it: %v", read.Operation)
 		}
 	})
 }

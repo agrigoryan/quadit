@@ -254,7 +254,7 @@ func (s *Server) handleShowSource(x *c) error {
 	if err != nil {
 		return err
 	}
-	admin := x.admin() == nil
+	admin := x.projectAdmin(p.ID)
 	out, err := s.eng.ReadProjectSource(x.ctx(), x.ws.ID, p.ID, admin, x.canProject)
 	if err != nil {
 		return err

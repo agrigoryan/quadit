@@ -740,6 +740,19 @@ func TestAnApprovedMergeExpiresByTheClock(t *testing.T) {
 			Decision string `json:"decision"`
 		}
 		_ = json.Unmarshal(ms.op(res.Ref).Result, &result)
+		// The decision is the chat's: in the result for whoever reaches
+		// it, and for no other reader (A2).
+		f, _, err := ms.e.OperationFacts(ms.ctx(), ms.ws.ID, res.Ref)
+		ms.ok("the facts", err)
+		for _, origin := range []bool{true, false} {
+			var pub struct {
+				Decision *string `json:"decision"`
+			}
+			_ = json.Unmarshal(engine.ViewOperation(f, engine.OperationSight{Origin: origin}).Result, &pub)
+			if (pub.Decision != nil) != origin || origin && *pub.Decision != result.Decision {
+				t.Fatalf("the decision in the result, read by the chat's readers %v: %v", origin, pub.Decision)
+			}
+		}
 		ms.do(ms.owner.ID, "decision.merge.pick", M{"id": result.Decision, "answer": "yes"})
 		var approved []core.Operation
 		ms.ok("the approved merge", ms.db().List(ms.ctx(), &approved, store.Where(store.Eq("origin", core.OpByApproval))))

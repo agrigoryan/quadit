@@ -158,6 +158,12 @@ func taskMerge(c *cx, a taskMergeArgs) error {
 	if err != nil {
 		return err
 	}
+	// Only within the caller's reach, before anything of the task is
+	// told: a credential narrowed to other projects merges nothing of
+	// this one, nor learns its tree's state (A1).
+	if err := c.mayWriteIn(t.ProjectID); err != nil {
+		return err
+	}
 	intent["task"] = t.ID
 	if op, err := c.asked(origin, a.RequestID, intentOf(intent)); err != nil || op != nil {
 		if op != nil {
