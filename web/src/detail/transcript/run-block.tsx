@@ -377,7 +377,7 @@ function RetryButton({ run }: { run: Run }) {
         onClick={() => {
           setBusy(true);
           mutate({ type: "run.retry", args: { id: run.id } })
-            .catch(() => readTaskAgain(getThreadTaskOrChat(run.thread_id)?.id ?? ""))
+            .catch(() => readTaskAgain(getThreadTaskOrChat(run.thread_id)?.row.id ?? ""))
             .finally(() => setBusy(false));
         }}
       >

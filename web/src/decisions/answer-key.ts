@@ -20,7 +20,7 @@ export function useAnswerKey(task: TaskOrChat | undefined, decisions: Decision[]
   const me = useMe();
   // Answering is a change to the task: none from one who may not change it, nor of a question one asked (decisions/data.ts useViewer).
   const asked =
-    task && can.editTask(task)
+    task && can.editTask(task.row)
       ? decisions.find((d) => d.state === "open" && d.asked_id === me.user_id && d.created_by !== me.user_id)
       : undefined;
   useHotkeys({ d: () => toast.info(t("decision.noneAsked")) }, { layer: "panel", enabled: !asked });

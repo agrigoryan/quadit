@@ -36,7 +36,7 @@ export function RunStop({ run, className }: { run: Run; className?: string }) {
   const can = useCan();
   const [confirming, setConfirming] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
-  if (!isOpenRun(run) || !task || !can.edit(task.project_id)) return null;
+  if (!isOpenRun(run) || !task || !can.edit(task.row.project_id)) return null;
   const handle = agent ? `@${agent.handle}` : t("common.agent");
   const computer = run.machine_name || t("agents.run.theComputer");
   const stopping = !!run.stop_requested_at || !!run.forced;
@@ -62,7 +62,7 @@ export function RunStop({ run, className }: { run: Run; className?: string }) {
         ref={button}
         size="sm"
         aria-disabled={stopping || undefined}
-        aria-label={stopping ? undefined : t("agents.run.stopLabel", { agent: handle, key: task.key })}
+        aria-label={stopping ? undefined : t("agents.run.stopLabel", { agent: handle, key: task.row.key })}
         className="text-ink-2 aria-disabled:opacity-60 max-md:h-9"
         onClick={stopping ? undefined : stop}
       >

@@ -5,6 +5,7 @@
 // and to its person the archive and the trash. A chat has no properties.
 
 import { type ReactNode, useRef, useState } from "react";
+import { chatOwner } from "@/data/threads";
 import { Archive, Ellipsis, RotateCcw, SquarePen, Trash2 } from "lucide-react";
 import { Link, Navigate, useLocation, useParams } from "react-router";
 import { archiveChat, renameChat, trashChat } from "@/chats/actions";
@@ -169,7 +170,7 @@ function ChatSide({ chat }: { chat: Chat }) {
   const agent = useMember(chat.agent_id);
   const project = useLookup("projects")[chat.project_id];
   const can = useCan();
-  const fresh = useFreshAgents(chat).filter((id) => id === chat.agent_id);
+  const fresh = useFreshAgents(chatOwner(chat)).filter((id) => id === chat.agent_id);
   const [renewing, setRenewing] = useState<string | null>(null);
   const keeps = can.keepChat(chat) && !chat.deleted_at;
   return (
@@ -207,7 +208,7 @@ function ChatSide({ chat }: { chat: Chat }) {
           {keeps && <ChatActions chat={chat} />}
         </div>
       )}
-      <NewSessionDialog task={chat} agentId={renewing} onClose={() => setRenewing(null)} />
+      <NewSessionDialog task={chatOwner(chat)} agentId={renewing} onClose={() => setRenewing(null)} />
     </div>
   );
 }
@@ -248,7 +249,7 @@ function ChatBody({ chat }: { chat: Chat }) {
   useRevealFromHash(chat.id);
   useReadWhenSeen({ chatId: chat.id, threadId: chat.thread_id, ready: status === "ready" && !chat.deleted_at });
   usePageTitle(chat.title);
-  const drop = useFileDrop(chat);
+  const drop = useFileDrop(chatOwner(chat));
   const can = useCan();
   const waiting = status === "waiting";
   const loading = status === "loading" || waiting;
@@ -276,7 +277,13 @@ function ChatBody({ chat }: { chat: Chat }) {
             </div>
           </aside>
           <div className="lg:col-start-1 lg:px-4">
-            <Timeline task={chat} loading={loading} waiting={waiting} openAtEnd title={t("chats.conversation")} />
+            <Timeline
+              task={chatOwner(chat)}
+              loading={loading}
+              waiting={waiting}
+              openAtEnd
+              title={t("chats.conversation")}
+            />
           </div>
         </div>
       </div>

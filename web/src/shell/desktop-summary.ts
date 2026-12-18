@@ -70,7 +70,7 @@ export function useSummary(): DesktopSummary | null {
     if (!workspace) return null;
     const access = can(me);
     const open = (task: Task | undefined) => !!task && isOpenCategory(statuses[task.status_id]?.category);
-    const path = (task: TaskOrChat) => (isChat(task) ? chatPath(slug, task.key) : taskPath(slug, task.key));
+    const path = (task: TaskOrChat) => (isChat(task) ? chatPath(slug, task.row.key) : taskPath(slug, task.row.key));
     const parentOf = (threadId: string) => taskOrChatAmong(tasks, chats, threadId);
 
     const decisions = Object.values(openDecisions).flat();
@@ -81,7 +81,11 @@ export function useSummary(): DesktopSummary | null {
       const task = parentOf(decision.thread_id);
       return {
         title: decision.question,
-        detail: !task ? "" : isChat(task) ? t("chats.inChat", { title: task.title }) : `${task.key} ${task.title}`,
+        detail: !task
+          ? ""
+          : isChat(task)
+            ? t("chats.inChat", { title: task.row.title })
+            : `${task.row.key} ${task.row.title}`,
         path: task ? `${path(task)}#decision-${decision.id}` : `/${slug}`,
         actions: (decision.options ?? []).slice(0, ACTIONS_MAX).map((option) => pickAction(decision, option)),
       };
@@ -96,7 +100,7 @@ export function useSummary(): DesktopSummary | null {
         key: task.key,
         title: task.title,
         who: task.assignee_id ? `@${members[task.assignee_id]?.handle ?? ""}` : "",
-        path: path(task),
+        path: taskPath(slug, task.key),
       }));
 
     const working = runsOpen(runs, decisions, parentOf).map(({ run, task, awaiting }) => {
@@ -104,8 +108,8 @@ export function useSummary(): DesktopSummary | null {
       return {
         agent: agent ? `@${agent.handle}` : t("common.agent"),
         // A chat has no key of a task's: its title says it.
-        key: isChat(task) ? "" : task.key,
-        title: isChat(task) ? t("chats.inChat", { title: task.title }) : task.title,
+        key: isChat(task) ? "" : task.row.key,
+        title: isChat(task) ? t("chats.inChat", { title: task.row.title }) : task.row.title,
         state: stateWord(awaiting ? "awaiting" : run.state),
         since: run.accepted_at ?? run.requested_at,
         path: path(task),
@@ -180,7 +184,7 @@ function runsOpen(
 
 /** Whether `me` may stop a run: the rule of the task page's Stop (StopRun), an open run on a task they may change. */
 function mayStop(run: Run, task: TaskOrChat, access: Access): boolean {
-  return isOpenRun(run) && !run.stop_requested_at && access.editTask(task);
+  return isOpenRun(run) && !run.stop_requested_at && access.editTask(task.row);
 }
 
 /** The button that asks a run to stop; the page carries it out (desktop-requests.ts, act). */

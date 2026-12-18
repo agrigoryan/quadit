@@ -322,7 +322,7 @@ export function DecisionBlock({ decision, answerKey = false }: Props) {
           className="mt-1.5"
         />
       )}
-      <DecisionMentions taskId={useThreadTaskOrChat(decision.thread_id)?.id ?? ""} decisionId={decision.id} />
+      <DecisionMentions taskId={useThreadTaskOrChat(decision.thread_id)?.row.id ?? ""} decisionId={decision.id} />
 
       {prompt && <NoteDialog prompt={prompt} onClose={() => setPrompt(null)} />}
       {editing && <EditDecisionDialog decision={decision} onClose={() => setEditing(false)} />}

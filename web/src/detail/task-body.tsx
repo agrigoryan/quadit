@@ -5,6 +5,7 @@
 // facts of the runs at work, and the description and timeline take the rest.
 
 import { useRef, useState } from "react";
+import { taskOwner } from "@/data/threads";
 import { FileText, GitFork, Link2, ListTree, Paperclip } from "lucide-react";
 import { AskQuestion } from "@/decisions/ask-question";
 import { FromTheChat } from "@/chats/chat-tasks";
@@ -180,7 +181,7 @@ export function TaskBody({ task, status, layout }: Props) {
           {show.files && <Attachments task={task} files={files} pending={pending} onAttach={attach} />}
           <MentionedIn task={task} />
 
-          <Timeline task={task} loading={loading} waiting={waiting} />
+          <Timeline task={taskOwner(task)} loading={loading} waiting={waiting} />
         </div>
       </div>
     </div>

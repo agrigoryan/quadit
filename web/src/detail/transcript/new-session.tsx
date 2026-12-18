@@ -45,16 +45,16 @@ export function useFreshAgents(task: TaskOrChat): string[] {
   const can = useCan();
   const me = useMe();
   // A person who may write it: an agent starts no session afresh (the server refuses it).
-  const mayWrite = can.editTask(task) && me.kind !== "agent";
+  const mayWrite = can.editTask(task.row) && me.kind !== "agent";
   return useMemo(
     () =>
       mayWrite
-        ? freshAgents(all.filter((run) => run.thread_id === task.thread_id)).filter((agent) => {
+        ? freshAgents(all.filter((run) => run.thread_id === task.row.thread_id)).filter((agent) => {
             const m = members[agent];
             return !!m && !m.removed_at && !m.suspended_at;
           })
         : [],
-    [all, members, task.thread_id, mayWrite],
+    [all, members, task.row.thread_id, mayWrite],
   );
 }
 
@@ -82,7 +82,7 @@ export function NewSessionDialog({ task, agentId, onClose, finalFocus }: Props) 
       body={
         isChat(task)
           ? t("transcript.freshBodyChat", { agent: handle })
-          : t("transcript.freshBody", { agent: handle, key: task.key })
+          : t("transcript.freshBody", { agent: handle, key: task.row.key })
       }
       confirm={t("transcript.fresh")}
       safe
@@ -90,7 +90,7 @@ export function NewSessionDialog({ task, agentId, onClose, finalFocus }: Props) 
         agentId
           ? sendOnce({
               type: "session.fresh",
-              args: isChat(task) ? { chat: task.id } : { task: task.id, agent: agentId },
+              args: isChat(task) ? { chat: task.row.id } : { task: task.row.id, agent: agentId },
             })
           : undefined
       }

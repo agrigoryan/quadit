@@ -6,6 +6,7 @@
 // each.
 
 import { fireEvent, render, screen } from "@testing-library/react";
+import { taskOwner } from "@/data/threads";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearStore, loadBootstrap, useStore } from "@/data/store";
@@ -49,9 +50,15 @@ const handles = (
   thread: Message[] = [],
   mentionsMe?: (c: Pick<Message, "id">) => boolean | undefined,
 ) =>
-  addressedAgents({ body, task: { ...task, ...on }, handTo, thread, mentionsMe, members, me: me.user_id }).map(
-    (m) => m.handle,
-  );
+  addressedAgents({
+    body,
+    task: taskOwner({ ...task, ...on }),
+    handTo,
+    thread,
+    mentionsMe,
+    members,
+    me: me.user_id,
+  }).map((m) => m.handle);
 
 /** A comment of a thread, by its author. */
 const said = (author: Member, body: string, more: Partial<Message> = {}) =>
@@ -140,7 +147,7 @@ describe("the line under the comment box", () => {
     render(
       <WithQuery>
         <TooltipProvider>
-          <Composer task={task} />
+          <Composer task={taskOwner(task)} />
         </TooltipProvider>
       </WithQuery>,
     );
@@ -168,7 +175,7 @@ describe("the line under the comment box", () => {
       <MemoryRouter>
         <WithQuery>
           <TooltipProvider>
-            <Composer task={task} />
+            <Composer task={taskOwner(task)} />
           </TooltipProvider>
         </WithQuery>
       </MemoryRouter>,

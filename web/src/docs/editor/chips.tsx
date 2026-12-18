@@ -18,7 +18,6 @@ import {
 } from "@/data/selectors";
 import { useFindTask } from "@/data/find-task";
 import { useRestLoaded } from "@/data/store";
-import { isChat } from "@/data/threads";
 import type { Decision } from "@/types/core";
 import { PageIcon, docTitle } from "@/ui/page-name";
 import { answerOf, DECISION_REF, decisionsOf } from "@/docs/editor/decision-refs";
@@ -157,6 +156,7 @@ export function DecisionChip({ decisionRef, editable }: { decisionRef: string; e
   // A question asked in a chat: the chat's key.
   const chat = useChatByKeyEvenIfGone(m?.[1]);
   const task = taskHere ?? chat;
+  const inChat = !taskHere && !!chat;
   const live = !!task && !task.deleted_at;
   const decisions = useRows("decisions");
   const meId = useMe()?.user_id;
@@ -175,7 +175,7 @@ export function DecisionChip({ decisionRef, editable }: { decisionRef: string; e
       {...chipLink(
         task &&
           decision &&
-          (() => (isChat(task) ? openChat(task.key, `decision-${decision.id}`) : openDecision(task.key, decision.id))),
+          (() => (inChat ? openChat(task.key, `decision-${decision.id}`) : openDecision(task.key, decision.id))),
         editable,
       )}
     >

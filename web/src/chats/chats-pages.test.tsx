@@ -8,6 +8,7 @@
 // composer in a chat handing to no one; a new chat; all chats.
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { chatOwner } from "@/data/threads";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/data/api";
@@ -559,7 +560,7 @@ describe("the composer in a chat", () => {
       <MemoryRouter>
         <WithQuery>
           <TooltipProvider>
-            <Composer task={chat(1)} />
+            <Composer task={chatOwner(chat(1))} />
           </TooltipProvider>
         </WithQuery>
       </MemoryRouter>,

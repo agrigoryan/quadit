@@ -12,7 +12,7 @@ import type { Member } from "@/types/core";
 import { isOpenRun, type Run, type WaitsFor } from "@/types/runs";
 import { useCan } from "@/data/access";
 import { useLookup } from "@/data/selectors";
-import { isChat, type TaskOrChat, useThreadTaskOrChat } from "@/data/threads";
+import { isChat, type TaskOrChat, taskOwner, useThreadTaskOrChat } from "@/data/threads";
 import { count } from "@/lib/amounts";
 import type { AgentState } from "@/types/dashboard";
 import type { Claim } from "@/types/agents";
@@ -40,11 +40,11 @@ function TaskRef({ task, text }: { task: TaskOrChat; text?: string }) {
   return (
     <Link {...link} className="min-w-0 truncate underline-offset-2 hover:underline">
       {isChat(task) ? (
-        t("chats.inChat", { title: task.title })
+        t("chats.inChat", { title: task.row.title })
       ) : (
         <>
-          <span className="mr-1.5 text-xs text-ink-3 tnum">{task.key}</span>
-          {text ?? task.title}
+          <span className="mr-1.5 text-xs text-ink-3 tnum">{task.row.key}</span>
+          {text ?? task.row.title}
         </>
       )}
     </Link>
@@ -79,10 +79,10 @@ function Doing({
     );
   }
   for (const task of held) {
-    if (task.id === runTask?.id) continue;
+    if (task.id === runTask?.row.id) continue;
     lines.push(
       <p key={task.id} className="flex min-w-0 items-baseline gap-1.5">
-        <TaskRef task={task} />
+        <TaskRef task={taskOwner(task)} />
         <span className="shrink-0 text-xs text-ink-3 tnum" title={exact(task.lease_until ?? 0)}>
           {t("agents.holdsUntil", { time: timeOfDay(task.lease_until ?? 0) })}
         </span>
@@ -121,7 +121,7 @@ function WaitsOnIt({ work, now }: { work: AgentWork; now: number }) {
     ...work.waiting.map((task) => ({
       id: task.id,
       at: task.updated_at,
-      task,
+      task: taskOwner(task),
       question: undefined as string | undefined,
     })),
   ];
@@ -135,7 +135,9 @@ function WaitsOnIt({ work, now }: { work: AgentWork; now: number }) {
             {row.question ? (
               <DecisionMark mine={false} title={t("agents.waits.question")} />
             ) : (
-              <StatusIcon category={(!isChat(row.task) && statuses[row.task.status_id]?.category) || "unstarted"} />
+              <StatusIcon
+                category={(row.task.kind === "task" && statuses[row.task.row.status_id]?.category) || "unstarted"}
+              />
             )}
           </span>
           <TaskRef task={row.task} text={row.question} />

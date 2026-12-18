@@ -187,7 +187,7 @@ export function noteSaidBefore(events: FeedEvent[], decision: Pick<Decision, "id
  * reason given, or what was said before it was closed.
  */
 function NotNeeded({ decision }: { decision: Decision }) {
-  const before = noteSaidBefore(useTaskEvents(useThreadTaskOrChat(decision.thread_id)?.id), decision);
+  const before = noteSaidBefore(useTaskEvents(useThreadTaskOrChat(decision.thread_id)?.row.id), decision);
   return (
     <div className="mt-2 flex gap-2.5">
       <span

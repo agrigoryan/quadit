@@ -102,7 +102,7 @@ async function act(request: string, text: string | undefined): Promise<DesktopOu
     const run = getRow("runs", id);
     const task = run ? getLiveThreadTaskOrChat(run.thread_id) : undefined;
     if (!run || !isOpenRun(run) || !task) return refused(t("desktop.gone"));
-    if (!can(getState().me).editTask(task)) return refused(t("desktop.mayNotStop"));
+    if (!can(getState().me).editTask(task.row)) return refused(t("desktop.mayNotStop"));
     await mutate({ type: "run.stop", args: { id } }, undefined, { quiet: true });
     return { ok: true };
   }

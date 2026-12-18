@@ -100,7 +100,7 @@ describe("a decision asked in a chat", () => {
       ],
     });
     const all = renderHook(() => useEntries()).result.current;
-    expect(all.map((e) => [e.decision.id, e.task.title, !!e.chat])).toEqual([
+    expect(all.map((e) => [e.decision.id, e.task.row.title, e.task.kind === "chat"])).toEqual([
       ["inChat", "Plan the arena", true],
       ["onTask", "Jump", false],
     ]);

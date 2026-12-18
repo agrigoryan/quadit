@@ -28,8 +28,8 @@ function Source({ decisionId }: { decisionId: string }) {
   const decision = useRow("decisions", decisionId);
   // An archived task still opens; a trashed one is not linked to.
   const task = useThreadTaskOrChat(decision?.thread_id);
-  const link = useTaskLink({ key: task?.key ?? "" });
-  if (!decision || !task || task.deleted_at) return null;
+  const link = useTaskLink({ key: task?.row.key ?? "" });
+  if (!decision || !task || task.row.deleted_at) return null;
   return (
     <Link
       {...link}

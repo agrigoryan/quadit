@@ -23,10 +23,13 @@ export type ThreadOwner =
 
 export type ThreadKind = ThreadOwner["kind"];
 
-/** A task or a chat: what holds decisions and runs, and what the inbox and the work views name by key. */
-export type TaskOrChat = Task | Chat;
-
 type OwnerOf<K extends ThreadKind> = Extract<ThreadOwner, { kind: K }>;
+
+/**
+ * A task or a chat, tagged with which (by the table it came from): what holds
+ * decisions and runs, and what the inbox and the work views name by key.
+ */
+export type TaskOrChat = OwnerOf<"task"> | OwnerOf<"chat">;
 
 /** By thread id, each owner of one table, built once per table. */
 function indexer<K extends ThreadKind>(kind: K) {
@@ -91,7 +94,25 @@ export const taskOrChatAmong = (
   tasks: Dict<Task>,
   chats: Dict<Chat>,
   threadId: string | undefined,
-): TaskOrChat | undefined => taskAmong(tasks, threadId) ?? chatAmong(chats, threadId);
+): TaskOrChat | undefined =>
+  threadId ? (tasksByThread(tasks).get(threadId) ?? chatsByThread(chats).get(threadId)) : undefined;
 
-/** Whether a task-or-chat is a chat. */
-export const isChat = (row: TaskOrChat): row is Chat => !("status_id" in row);
+/** Whether a task-or-chat is a chat: by its tag. */
+export const isChat = (owner: TaskOrChat): owner is OwnerOf<"chat"> => owner.kind === "chat";
+
+/** By row, the tagged owner made for it: the same object while the row is unchanged. */
+const tagged = new WeakMap<Task | Chat, TaskOrChat>();
+
+/** A task row, from the tasks, tagged as a task (a task's page holds one). */
+export function taskOwner(row: Task): TaskOrChat {
+  let owner = tagged.get(row);
+  if (!owner) tagged.set(row, (owner = { kind: "task", row }));
+  return owner;
+}
+
+/** A chat row, from the chats, tagged as a chat (a chat's page holds one). */
+export function chatOwner(row: Chat): TaskOrChat {
+  let owner = tagged.get(row);
+  if (!owner) tagged.set(row, (owner = { kind: "chat", row }));
+  return owner;
+}

@@ -55,15 +55,16 @@ interface Written {
  */
 export function addressedAgents({ body, task, handTo, thread = [], mentionsMe, members, me }: Written): Member[] {
   // In a chat every person's message is for its agent, whoever it mentions; another agent named there starts nothing.
-  if (isChat(task)) return members.filter((m) => m.user_id === task.agent_id && m.kind === "agent" && !m.suspended_at);
+  if (isChat(task))
+    return members.filter((m) => m.user_id === task.row.agent_id && m.kind === "agent" && !m.suspended_at);
   const byHandle = new Map(members.map((m) => [m.handle, m]));
   const named = mentioned(body).flatMap((handle) => byHandle.get(handle) ?? []);
   const ids = new Set(named.map((m) => m.user_id));
   const namesOthers = named.some((m) => m.user_id !== me);
   if (handTo) ids.add(handTo);
   if (!namesOthers) {
-    if (task.assignee_id) ids.add(task.assignee_id);
-    if (task.waiting_on_id) ids.add(task.waiting_on_id);
+    if (task.row.assignee_id) ids.add(task.row.assignee_id);
+    if (task.row.waiting_on_id) ids.add(task.row.waiting_on_id);
   }
   const myHandle = members.find((m) => m.user_id === me)?.handle;
   for (const earlier of thread) {
@@ -111,11 +112,11 @@ export function outlookWords(outlook: Outlook, agent: Member, project: string, n
 
 function OutlookLine({ task, agent }: { task: TaskOrChat; agent: Member }) {
   const now = useNow();
-  const project = useLookup("projects")[task.project_id];
+  const project = useLookup("projects")[task.row.project_id];
   // Read again as runs and members change, and on a beat: a computer coming or going is no event.
-  // A chat's outlook is taken to be read under /chats as a task's is under /tasks (needs the server).
+  // A chat's outlook is read under /chats as a task's is under /tasks.
   const where = isChat(task) ? "chats" : "tasks";
-  const { data } = useLive<Outlook>(`/${where}/${task.key}/run-outlook?agent=@${agent.handle}`, {
+  const { data } = useLive<Outlook>(`/${where}/${task.row.key}/run-outlook?agent=@${agent.handle}`, {
     only: ["run", "member", "task", "chat"],
     everyMs: 30_000,
   });
@@ -128,7 +129,7 @@ function OutlookLine({ task, agent }: { task: TaskOrChat; agent: Member }) {
         // The same words as the run's, its blocker's key a link.
         <span>
           {t("comment.outlook.waits", { agent: `@${agent.handle}` })}{" "}
-          <BlockedWait taskId={task.id} waits={{ ...data, reason: "blocked" }} wayOut={false} />
+          <BlockedWait taskId={task.row.id} waits={{ ...data, reason: "blocked" }} wayOut={false} />
         </span>
       ) : (
         words
@@ -154,7 +155,7 @@ export function RunOutlooks({
 }) {
   const me = useMe();
   const members = useMembers();
-  const { refs, readAt } = useCommentMentions(task.id);
+  const { refs, readAt } = useCommentMentions(task.row.id);
   // An earlier comment the task was read with names me by its stored mention, whatever my handle is now.
   const mentionsMe = (c: Pick<Message, "id">) => {
     const known = thread?.find((t) => t.id === c.id);

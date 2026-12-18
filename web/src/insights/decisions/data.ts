@@ -5,7 +5,7 @@
 import { useMemo } from "react";
 import { t } from "@/lib/i18n";
 import { useLookupEvenIfGone, useMe, useRows } from "@/data/selectors";
-import { chatAmong, taskAmong, type TaskOrChat } from "@/data/threads";
+import { taskOrChatAmong, type TaskOrChat } from "@/data/threads";
 import { type DecisionStanding, standingOf } from "@/decisions/data";
 import type { Dict } from "@/data/store";
 import type { Decision, DecisionOption, Outcome, Project } from "@/types/core";
@@ -13,10 +13,8 @@ import type { Preference } from "@/types/plan";
 
 export interface Entry {
   decision: Decision;
-  /** The task it is on, or the chat's row when it was asked in a chat (`chat`). */
+  /** The task it is on, or the chat it was asked in: a chat's opens the chat, and says the chat, not a task's key. */
   task: TaskOrChat;
-  /** Asked in a chat: it opens the chat, and says the chat, not a task's key. */
-  chat?: boolean;
   project: Project | undefined;
   /** When it was answered, or asked if it is still open: what the log is ordered by. */
   at: number;
@@ -60,9 +58,9 @@ export function useEntries(): Entry[] {
   return useMemo(() => {
     const out: Entry[] = [];
     for (const decision of decisions) {
-      const chat = chatAmong(chats, decision.thread_id);
-      const task = taskAmong(tasks, decision.thread_id) ?? chat;
-      if (!task || task.deleted_at) continue;
+      const owner = taskOrChatAmong(tasks, chats, decision.thread_id);
+      if (!owner || owner.row.deleted_at) continue;
+      const task = owner.row;
       const words = [
         decision.question,
         decision.details,
@@ -75,8 +73,7 @@ export function useEntries(): Entry[] {
       ];
       out.push({
         decision,
-        task,
-        chat: !!chat || undefined,
+        task: owner,
         project: projects[task.project_id],
         at: decision.decided_at ?? decision.created_at,
         standing: standingOf(decision, me),
@@ -99,7 +96,7 @@ export const answeredBy = (d: Decision): string | undefined =>
 export function matches(entry: Entry, f: Filters, skip?: keyof Filters): boolean {
   const d = entry.decision;
   if (skip !== "state" && f.state !== "all" && entry.standing !== f.state) return false;
-  if (skip !== "project" && f.project && entry.task.project_id !== f.project) return false;
+  if (skip !== "project" && f.project && entry.task.row.project_id !== f.project) return false;
   if (skip !== "asked" && f.asked && d.asked_id !== f.asked) return false;
   if (skip !== "by" && f.by && answeredBy(d) !== f.by) return false;
   if (skip !== "q") {
@@ -117,7 +114,7 @@ export function countBy(entries: Entry[], f: Filters, field: "state" | "project"
     field === "state"
       ? e.standing
       : field === "project"
-        ? e.task.project_id
+        ? e.task.row.project_id
         : field === "asked"
           ? e.decision.asked_id
           : answeredBy(e.decision);

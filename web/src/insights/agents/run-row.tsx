@@ -63,10 +63,10 @@ export function StateMark({ shown, word }: { shown: ShownState; word?: string })
 function TaskKey({ threadId }: { threadId: string }) {
   // A past run names its task even after the task is archived or trashed.
   const owner = useThreadTaskOrChat(threadId);
-  const task = owner && !isChat(owner) ? owner : undefined;
+  const task = owner?.kind === "task" ? owner.row : undefined;
   const taskLink = useTaskLink({ key: task?.key ?? "" });
   // A chat's run names the chat and opens it.
-  const chat = owner && isChat(owner) ? owner : undefined;
+  const chat = owner?.kind === "chat" ? owner.row : undefined;
   const slug = useSlug();
   if (chat)
     return (
@@ -191,7 +191,9 @@ function WorkLink({ parent }: { parent: TaskOrChat }) {
   const link = useParentLink(parent);
   return (
     <Link {...link} className="w-fit text-xs text-accent-text underline-offset-2 hover:underline">
-      {isChat(parent) ? t("agents.run.chat", { title: parent.title }) : t("agents.run.work", { key: parent.key })}
+      {isChat(parent)
+        ? t("agents.run.chat", { title: parent.row.title })
+        : t("agents.run.work", { key: parent.row.key })}
     </Link>
   );
 }

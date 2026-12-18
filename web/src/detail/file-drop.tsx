@@ -26,7 +26,7 @@ interface FileDrop {
 export function useFileDrop(task: TaskOrChat | undefined): FileDrop {
   const [dragging, setDragging] = useState(false);
   const can = useCan();
-  const canDrop = !!task && can.editTask(task);
+  const canDrop = !!task && can.editTask(task.row);
   // dragenter and dragleave fire for every child crossed; count them to know when the drag has really left.
   const depth = useRef(0);
 
@@ -52,8 +52,8 @@ export function useFileDrop(task: TaskOrChat | undefined): FileDrop {
         if (!task || !canDrop || !carriesFiles(e)) return;
         e.preventDefault();
         // A chat has no files of its own: they go with the next message, to be taken out before it is sent.
-        if (isChat(task)) addDraftFiles(task.id, [...e.dataTransfer.files]);
-        else attachToTask(task, [...e.dataTransfer.files]);
+        if (isChat(task)) addDraftFiles(task.row.id, [...e.dataTransfer.files]);
+        else attachToTask(task.row, [...e.dataTransfer.files]);
       },
     },
     note: dragging && (

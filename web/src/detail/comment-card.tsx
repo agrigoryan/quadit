@@ -16,6 +16,7 @@ import type { Dict } from "@/data/store";
 import { exact } from "@/lib/time";
 import type { Attached, Message, Member } from "@/types/core";
 import { caretToEnd } from "@/detail/caret-to-end";
+import { chatOwner, taskOwner } from "@/data/threads";
 import { type CommentOn, createComment, deleteComment, projectOf, updateComment } from "@/detail/comment-actions";
 import type { Earlier } from "@/detail/timeline-model";
 import { RunOutlooks } from "@/detail/run-outlook";
@@ -362,7 +363,7 @@ export const CommentCard = memo(function CommentCard({ on, readOnly, comment, re
               "task" in on || "chat" in on
                 ? (body) => (
                     <RunOutlooks
-                      task={"task" in on ? on.task : on.chat}
+                      task={"task" in on ? taskOwner(on.task) : chatOwner(on.chat)}
                       body={body}
                       handTo={null}
                       thread={[comment, ...replies]}

@@ -167,7 +167,9 @@ export function DecisionLogPage() {
 
       {making && (
         <PreferenceDialog
-          from={making.entry ? { decision: making.entry.decision, projectId: making.entry.task.project_id } : undefined}
+          from={
+            making.entry ? { decision: making.entry.decision, projectId: making.entry.task.row.project_id } : undefined
+          }
           onClose={() => setMaking(null)}
         />
       )}

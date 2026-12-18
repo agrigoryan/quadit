@@ -14,7 +14,7 @@ import { t, tMaybe } from "@/lib/i18n";
 import { mutate } from "@/data/mutate";
 import { useCan } from "@/data/access";
 import { useSlug } from "@/data/selectors";
-import { isChat, useThreadOwner } from "@/data/threads";
+import { useThreadOwner } from "@/data/threads";
 import { onEvents } from "@/data/store";
 import { toast } from "@/lib/toast";
 import type { Attachment, FileRow } from "@/types/core";
@@ -99,12 +99,13 @@ export function TrashedFileRow({
   // The task it was on may be in the trash or archived: its key still shows. A chat's files show none.
   const owner = useThreadOwner(row.thread_id);
   const task = owner?.kind === "task" || owner?.kind === "chat" ? owner.row : undefined;
+  const taskKey = owner?.kind === "task" ? owner.row.key : undefined;
   const can = useCan();
   // The server does not serve a file that is in the trash, so there is no picture to show: its kind, as an icon.
   const Icon = isImage(row.file) ? FileImage : isVideo(row.file) ? FileVideo : FileText;
   return (
     <li className={rowClass}>
-      <span className={keyCell}>{task && !isChat(task) ? task.key : undefined}</span>
+      <span className={keyCell}>{taskKey}</span>
       <span className="flex size-6 shrink-0 items-center justify-center rounded-xs bg-sunken text-ink-2">
         <Icon className="size-3.5" aria-hidden />
       </span>

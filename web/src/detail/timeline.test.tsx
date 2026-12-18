@@ -7,6 +7,7 @@
 // a history longer than one read, starting at its newest.
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { taskOwner } from "@/data/threads";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/data/api";
@@ -118,7 +119,7 @@ function view(loading: boolean) {
       <WithQuery>
         <TooltipProvider>
           <div data-task-scroll data-testid="scroll">
-            <Timeline task={task} loading={loading} />
+            <Timeline task={taskOwner(task)} loading={loading} />
           </div>
         </TooltipProvider>
       </WithQuery>

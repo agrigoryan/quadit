@@ -6,6 +6,7 @@
 // addresses its agent alone; a run in a folder's main checkout says so.
 
 import { renderHook, waitFor } from "@testing-library/react";
+import { chatOwner, taskOwner } from "@/data/threads";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError } from "@/data/api";
 import { WithQuery } from "@/test/query";
@@ -246,13 +247,15 @@ describe("the composer in a chat", () => {
     const chat = chatRow("c1");
     const members = [me, bea, ada, cody];
     expect(
-      addressedAgents({ body: "@cody have a look", task: chat, handTo: null, members, me: me.user_id }).map(
+      addressedAgents({ body: "@cody have a look", task: chatOwner(chat), handTo: null, members, me: me.user_id }).map(
         (m) => m.handle,
       ),
     ).toEqual(["ada"]);
     const task = taskRow("t2");
     expect(
-      addressedAgents({ body: "@cody have a look", task, handTo: null, members, me: me.user_id }).map((m) => m.handle),
+      addressedAgents({ body: "@cody have a look", task: taskOwner(task), handTo: null, members, me: me.user_id }).map(
+        (m) => m.handle,
+      ),
     ).toEqual(["cody"]);
   });
 });

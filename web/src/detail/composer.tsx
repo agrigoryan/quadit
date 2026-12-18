@@ -33,10 +33,10 @@ const NOBODY = "none";
 export function Composer({ task }: { task: TaskOrChat }) {
   const me = useMe();
   // The task may be handed to those who may read its project.
-  const members = useMembers().filter((m) => mayBeGivenWork(m, task.project_id));
-  const draft = useDrafts((s) => s.drafts[task.id]) ?? EMPTY_DRAFT;
+  const members = useMembers().filter((m) => mayBeGivenWork(m, task.row.project_id));
+  const draft = useDrafts((s) => s.drafts[task.row.id]) ?? EMPTY_DRAFT;
   const handTo = useMember(draft.handTo ?? undefined);
-  const addFiles = (files: File[]) => addDraftFiles(task.id, files);
+  const addFiles = (files: File[]) => addDraftFiles(task.row.id, files);
   const { over, drop } = useDropFiles(addFiles);
   const box = useRef<HTMLTextAreaElement>(null);
   const fresh = useFreshAgents(task);
@@ -45,19 +45,19 @@ export function Composer({ task }: { task: TaskOrChat }) {
   const menuButton = useRef<HTMLButtonElement>(null);
 
   const chat = isChat(task);
-  const chatAgent = useMember(isChat(task) ? task.agent_id : undefined);
+  const chatAgent = useMember(isChat(task) ? task.row.agent_id : undefined);
   const { files, uploading } = readyFiles(draft.files);
   const canSend = draft.body.trim() !== "" && !uploading;
 
   function submit() {
     if (!canSend) return;
     createComment({
-      on: isChat(task) ? { chat: task } : { task },
+      on: isChat(task) ? { chat: task.row } : { task: task.row },
       body: draft.body.trim(),
       files,
       handTo: chat ? null : draft.handTo,
     });
-    editDraft(task.id, () => EMPTY_DRAFT);
+    editDraft(task.row.id, () => EMPTY_DRAFT);
   }
 
   return (
@@ -78,8 +78,8 @@ export function Composer({ task }: { task: TaskOrChat }) {
             : t("comment.placeholder")
         }
         value={draft.body}
-        projectId={task.project_id}
-        onChange={(body) => editDraft(task.id, (d) => ({ ...d, body }))}
+        projectId={task.row.project_id}
+        onChange={(body) => editDraft(task.row.id, (d) => ({ ...d, body }))}
         onSubmit={submit}
         onFiles={addFiles}
         onKeyDown={(e) => {
@@ -91,7 +91,7 @@ export function Composer({ task }: { task: TaskOrChat }) {
 
       <WaitingFiles
         files={draft.files}
-        onRemove={(key) => editDraft(task.id, (d) => ({ ...d, files: d.files.filter((f) => f.key !== key) }))}
+        onRemove={(key) => editDraft(task.row.id, (d) => ({ ...d, files: d.files.filter((f) => f.key !== key) }))}
         className="px-3 pb-1.5"
       />
 
@@ -114,7 +114,7 @@ export function Composer({ task }: { task: TaskOrChat }) {
               },
               ...memberItems(members, me.user_id),
             ]}
-            onPick={(id) => editDraft(task.id, (d) => ({ ...d, handTo: id === NOBODY ? null : id }))}
+            onPick={(id) => editDraft(task.row.id, (d) => ({ ...d, handTo: id === NOBODY ? null : id }))}
           >
             <Button variant="ghost" size="sm" className={cx("mr-auto min-w-0 max-md:h-9", handTo && "text-ink")}>
               {handTo ? <Avatar member={handTo} size="xs" /> : <CornerDownRight className="size-3.5" aria-hidden />}

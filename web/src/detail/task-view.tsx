@@ -3,6 +3,7 @@
 // address). The panel and the task's own page are both a frame around this.
 
 import { useEffect, useState } from "react";
+import { taskOwner } from "@/data/threads";
 import { Navigate, useLocation, useNavigate } from "react-router";
 import { overlayOpen, useHotkeys } from "@/hooks/hotkeys";
 import { t } from "@/lib/i18n";
@@ -98,7 +99,7 @@ export function TaskView({ taskKey, layout, onClose, onExpand, queue }: Props) {
     threadId: task?.thread_id,
     ready: status === "ready" && !!task && !task.deleted_at,
   });
-  const drop = useFileDrop(task);
+  const drop = useFileDrop(task && taskOwner(task));
   useHotkeys(
     {
       Escape: onClose,

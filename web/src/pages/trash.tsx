@@ -127,7 +127,7 @@ export function TrashPage() {
 
   const deletedDecisions = questions.rows.filter((d) => !restoring[d.id]);
   // A file whose task is in the trash comes back with the task; it is not listed twice.
-  const removedFiles = files.rows.filter((f) => !taskOrChatAmong(tasks, chats, f.thread_id)?.deleted_at);
+  const removedFiles = files.rows.filter((f) => !taskOrChatAmong(tasks, chats, f.thread_id)?.row.deleted_at);
   const total = deletedTasks.length + deletedChats.length + deletedDecisions.length + removedFiles.length;
   // One key column down the whole page, as wide as its longest key.
   const keyStyle = keyColumn([

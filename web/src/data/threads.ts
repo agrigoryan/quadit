@@ -11,12 +11,14 @@ export {
   chatIn,
   docIn,
   epicIn,
+  chatOwner,
   isChat,
   ownerIn,
   taskAmong,
   taskIn,
   taskOrChatAmong,
   taskOrChatIn,
+  taskOwner,
   type TaskOrChat,
   type ThreadKind,
   type ThreadOwner,
@@ -55,16 +57,16 @@ export const getThreadTaskOrChat = (threadId: string | undefined): TaskOrChat | 
   taskOrChatIn(getState().collections, threadId);
 
 /** Not trashed or archived (selectors.isLive, which this file does not import: the store reads it). */
-const isLive = (row: TaskOrChat) => !row.deleted_at && !row.archived_at;
+const isLive = (owner: TaskOrChat) => !owner.row.deleted_at && !owner.row.archived_at;
 
 /** useThreadTaskOrChat, live only: not trashed or archived. */
 export function useLiveThreadTaskOrChat(threadId: string | undefined): TaskOrChat | undefined {
-  const row = useThreadTaskOrChat(threadId);
-  return row && isLive(row) ? row : undefined;
+  const owner = useThreadTaskOrChat(threadId);
+  return owner && isLive(owner) ? owner : undefined;
 }
 
 /** getThreadTaskOrChat, live only: not trashed or archived. */
 export function getLiveThreadTaskOrChat(threadId: string | undefined): TaskOrChat | undefined {
-  const row = getThreadTaskOrChat(threadId);
-  return row && isLive(row) ? row : undefined;
+  const owner = getThreadTaskOrChat(threadId);
+  return owner && isLive(owner) ? owner : undefined;
 }

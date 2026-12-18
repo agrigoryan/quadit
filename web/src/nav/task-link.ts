@@ -73,8 +73,8 @@ export function useTaskLink(task: Pick<Task, "key">) {
  */
 export function useParentLink(parent: TaskOrChat) {
   const slug = useStore((s) => s.slug);
-  const link = useTaskLink(parent);
-  return isChat(parent) ? { to: chatPath(slug, parent.key), state: undefined, replace: false } : link;
+  const link = useTaskLink(parent.row);
+  return isChat(parent) ? { to: chatPath(slug, parent.row.key), state: undefined, replace: false } : link;
 }
 
 /** Opens a task from a key press or a handler: `peek` in the panel, `page` as its own page. */

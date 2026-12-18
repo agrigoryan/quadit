@@ -6,6 +6,7 @@
 // run there and none of it is open.
 
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { taskOwner } from "@/data/threads";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/data/api";
@@ -60,7 +61,7 @@ function show() {
   render(
     <WithQuery>
       <TooltipProvider>
-        <Composer task={task} />
+        <Composer task={taskOwner(task)} />
       </TooltipProvider>
     </WithQuery>,
   );

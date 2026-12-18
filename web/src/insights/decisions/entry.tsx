@@ -4,6 +4,7 @@
 // that decision.
 
 import { memo } from "react";
+import { isChat } from "@/data/threads";
 import { Check, Minus, Pin, ThumbsUp, Undo2 } from "lucide-react";
 import { Link } from "react-router";
 import { cx } from "@/lib/cx";
@@ -150,7 +151,9 @@ interface Props {
 }
 
 export const DecisionEntry = memo(function DecisionEntry({ entry, files, preference, canMake, onMake }: Props) {
-  const { decision, task, project, chat } = entry;
+  const { decision, project } = entry;
+  const chat = isChat(entry.task);
+  const task = entry.task.row;
   const taskLink = useTaskLink(task);
   const slug = useSlug();
   // A question asked in a chat opens the chat, at the question.

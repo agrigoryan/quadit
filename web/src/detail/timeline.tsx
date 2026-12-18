@@ -163,37 +163,40 @@ function ShowEarlier({ taskId }: { taskId: string }) {
 }
 
 export function Timeline({ task, loading, waiting, openAtEnd, title }: Props) {
-  const events = useTaskEvents(task.id);
-  const earlier = useEarlierHistory(task.id);
+  const events = useTaskEvents(task.row.id);
+  const earlier = useEarlierHistory(task.row.id);
   const comments = useLookup("messages");
   const stored = useStoredRows();
   const files = useAttachmentsOn("message");
   const allRuns = useRows("runs");
-  const runs = useMemo(() => allRuns.filter((run) => run.thread_id === task.thread_id), [allRuns, task.thread_id]);
-  const decisions = useTaskDecisions(task.thread_id);
-  const owner = useMemo(() => ({ id: task.id, thread_id: task.thread_id }), [task.id, task.thread_id]);
+  const runs = useMemo(
+    () => allRuns.filter((run) => run.thread_id === task.row.thread_id),
+    [allRuns, task.row.thread_id],
+  );
+  const decisions = useTaskDecisions(task.row.thread_id);
+  const owner = useMemo(() => ({ id: task.row.id, thread_id: task.row.thread_id }), [task.row.id, task.row.thread_id]);
   const items = useMemo(
     () => buildTimeline(owner, { events, earlier, comments, stored, runs, decisions }),
     [owner, events, earlier, comments, stored, runs, decisions],
   );
   const can = useCan();
   const history = useMemo(() => commentHistory(events), [events]);
-  const on = useMemo(() => (isChat(task) ? { chat: task } : { task }), [task]);
-  const readOnly = !can.editTask(task);
+  const on = useMemo(() => (isChat(task) ? { chat: task.row } : { task: task.row }), [task]);
+  const readOnly = !can.editTask(task.row);
   // The clock only has to run while a run is open.
   const now = useNow(runs.some(isOpenRun) ? 15_000 : 600_000);
   const waits = useRunWaits(
-    task.id,
+    task.row.id,
     runs.some((run) => run.state === "requested"),
   );
-  const open = useOpenDecisionsByThread()[task.thread_id];
+  const open = useOpenDecisionsByThread()[task.row.thread_id];
   const asked = useMemo(() => awaited(runs, open), [runs, open]);
   const answers = useAnswerKey(task, decisions);
-  const retryable = useRetryable(task.id);
+  const retryable = useRetryable(task.row.id);
   const freshAgents = useFreshAgents(task);
   const fresh = useMemo(() => freshRuns(runs, freshAgents), [runs, freshAgents]);
   const ready = !loading;
-  const { said, news } = useTimelineNews(items, ready, useQueuedFor(task.id), events[0]?.seq ?? 0);
+  const { said, news } = useTimelineNews(items, ready, useQueuedFor(task.row.id), events[0]?.seq ?? 0);
   const runIds = useMemo(() => runs.map((run) => run.id), [runs]);
   // A conversation opens at its newest; a task opened at an anchor goes there instead (detail/reveal-hash.ts).
   const atEnd = (openAtEnd || runs.length > 0) && !window.location.hash;
@@ -203,7 +206,7 @@ export function Timeline({ task, loading, waiting, openAtEnd, title }: Props) {
     <Section title={title ?? t("timeline.title")} action={<ShowsMenu />} className="pb-6">
       {/* There from the first paint, list or not: following hangs on it (follow.ts). */}
       <div ref={attach}>
-        {earlier && <ShowEarlier taskId={task.id} />}
+        {earlier && <ShowEarlier taskId={task.row.id} />}
         {loading && !waiting && items.length === 0 ? (
           <Loading />
         ) : (

@@ -161,7 +161,7 @@ export function useViewer(decision: Decision): Viewer {
   const can = useCan();
   const task = useThreadTaskOrChat(decision.thread_id);
   // Every answer, edit and comment is a change to the task: none on a task in the trash, none by a read-only member.
-  const write = !!task && can.editTask(task);
+  const write = !!task && can.editTask(task.row);
   const open = decision.state === "open";
   const isAsker = decision.created_by === me.user_id;
   // An agent answers only what was asked of it; a person may answer anything they did not ask, except an
@@ -176,7 +176,7 @@ export function useViewer(decision: Decision): Viewer {
     mine: open && decision.asked_id === me.user_id,
     canAnswer: write && open && !isAsker && !barred,
     canEdit: write && open && isAsker,
-    canDelete: write && open && can.editMadeBy(decision.created_by, task?.project_id),
+    canDelete: write && open && can.editMadeBy(decision.created_by, task?.row.project_id),
     canReopen: write && !open && isAsker,
     canComment: write,
     canClose: write && unsettled && mayClose,

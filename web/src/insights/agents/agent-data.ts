@@ -74,7 +74,7 @@ export function useAgentWork(claims: Claim[]): Dict<AgentWork> {
     for (const claim of claims) of(claim.user_id).claims.push(claim);
     for (const work of Object.values(out)) {
       // A question makes its task wait on whoever was asked: show the question, not both.
-      const questioned = new Set(work.asked.map((a) => a.task.id));
+      const questioned = new Set(work.asked.map((a) => a.task.row.id));
       work.waiting = work.waiting.filter((task) => !questioned.has(task.id));
       work.waiting.sort((a, b) => a.updated_at - b.updated_at);
       work.asked.sort((a, b) => a.decision.created_at - b.decision.created_at);
