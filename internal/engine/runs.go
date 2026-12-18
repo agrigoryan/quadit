@@ -656,6 +656,10 @@ type ending struct {
 	// askedAgain is a run whose work its caller asks again (a task moved):
 	// it takes no pending items as it ends and starts nothing after it.
 	askedAgain bool
+	// last is a run that ends with its workspace (its trash): never
+	// claimed, it takes every asker's pending items, settled with it, and
+	// starts nothing after it (S25).
+	last bool
 	// tellLater leaves what the run's end tells the chats that handed its
 	// task off (outcomeOfRun) to the caller.
 	tellLater bool
@@ -763,6 +767,14 @@ func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error)
 		if _, err := c.tx.Update(c.ctx, "notifications", map[string]any{"run_id": nil}, store.Eq("run_id", run.ID)); err != nil {
 			return true, err
 		}
+	case !wasClaimed && e.last:
+		all, err := pending(c, conv, "")
+		if err != nil {
+			return true, err
+		}
+		if err := c.carry(all, run.ID); err != nil {
+			return true, err
+		}
 	case !wasClaimed && !e.askedAgain:
 		mine, err := pending(c, conv, run.AskedBy)
 		if err != nil {
@@ -783,7 +795,7 @@ func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error)
 		next.ContinuesRun, next.Line = run.ID, core.LineOf(*run)
 		return true, c.openContinuation(conv, next)
 	}
-	if e.askedAgain {
+	if e.askedAgain || e.last {
 		return true, nil
 	}
 	// A run that failed before its program took the prompt lets what it

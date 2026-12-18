@@ -125,7 +125,7 @@ func (c *cx) workspaceLetGo() error {
 		return err
 	}
 	for i := range runs {
-		if _, err := c.end(&runs[i], []string{core.RunRequested}, ending{state: core.RunNotStarted, reason: core.RunWorkspaceDeleted}); err != nil {
+		if _, err := c.end(&runs[i], []string{core.RunRequested}, ending{state: core.RunNotStarted, reason: core.RunWorkspaceDeleted, last: true}); err != nil {
 			return err
 		}
 	}

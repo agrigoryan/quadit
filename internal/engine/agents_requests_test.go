@@ -119,7 +119,9 @@ func TestTheHostsAnswersAreKeptByKind(t *testing.T) {
 
 // TestATrashWaitsForTheAgents: a workspace's trash is refused in_use, with
 // counts, while a claim of the hold's binding is unreaped; with nothing
-// held, its requested runs end not_started workspace_deleted.
+// held, its requested runs end not_started workspace_deleted, what waited
+// behind them from another asker settled with them, and no run is asked
+// in their place (S25).
 func TestATrashWaitsForTheAgents(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -133,7 +135,9 @@ func TestATrashWaitsForTheAgents(t *testing.T) {
 		}
 		sw.install("runs", map[string]any{"reaped_at": sw.e.Now(), "state": core.RunFailed, "reason": core.RunInterrupted,
 			"ended_at": sw.e.Now()}, store.Eq("id", g.Ref.Run))
-		sw.do(sw.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the gate", "assignee": "@alpha"})
+		gate := sw.do(sw.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the gate", "assignee": "@alpha"}).Key
+		mia := sw.person("mia")
+		sw.do(mia, "message.create", M{"task": gate, "body": "@alpha make it red"})
 		var asked []core.Run
 		sw.ok("runs", sw.db().List(sw.ctx(), &asked, store.Q{Where: []store.Cond{store.Eq("state", core.RunRequested)}}))
 		if len(asked) != 1 {
@@ -142,6 +146,12 @@ func TestATrashWaitsForTheAgents(t *testing.T) {
 		sw.do(sw.owner.ID, "workspace.delete", M{"confirm": sw.ws.Slug})
 		if r := sw.run(asked[0].ID); r.State != core.RunNotStarted || r.Reason != core.RunWorkspaceDeleted {
 			t.Fatalf("the requested run: %s %s", r.State, r.Reason)
+		}
+		if n, err := sw.st.In(sw.ws.ID).Count(sw.ctx(), "runs", store.In("state", core.OpenRunStates)); err != nil || n != 0 {
+			t.Fatalf("runs asked as the workspace went: %d %v", n, err)
+		}
+		if n, err := sw.st.In(sw.ws.ID).Count(sw.ctx(), "notifications", store.Null("run_id"), store.NotNull("asked_by")); err != nil || n != 0 {
+			t.Fatalf("items left pending: %d %v", n, err)
 		}
 	})
 }
