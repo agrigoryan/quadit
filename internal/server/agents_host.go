@@ -17,6 +17,7 @@ import (
 	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/plainjson"
+	"github.com/agrigoryan/quadit/internal/runner/seam"
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
@@ -30,6 +31,11 @@ type AgentsHost interface {
 	// Here moves the agents to this machine against the hold as seen:
 	// engine.ErrLockBusy (holder_alive) or engine.ErrHoldChanged.
 	Here(ctx context.Context, seenHost string, seenFence int64) error
+	// Wake tells the runner running here that work was queued; Await waits
+	// for an operation's outcome from it (an error at once when none runs
+	// here: the operation's row is read instead).
+	Wake()
+	Await(ctx context.Context, op string) (seam.Outcome, error)
 }
 
 func (s *Server) agentsHostRoutes() []route {
@@ -63,6 +69,10 @@ type noAgents struct{}
 func (noAgents) HostID() string { return "" }
 func (noAgents) CanHold() bool  { return false }
 func (noAgents) Holding() bool  { return false }
+func (noAgents) Wake()          {}
+func (noAgents) Await(context.Context, string) (seam.Outcome, error) {
+	return seam.Outcome{}, errors.New("this server runs no agents")
+}
 func (noAgents) Here(context.Context, string, int64) error {
 	return &engine.Error{Code: engine.CodeForbidden, Message: "this server was not started to run agents"}
 }

@@ -1,0 +1,360 @@
+package server
+
+// Operations and worktrees, as runs and people ask them (runners design
+// v3.2, 3.7, 4.1): a chat's run's held merge, a project admin's removal,
+// abandon and acceptance of a loss, and an operation read, canceled or
+// closed. The engine writes rows; the holder acts on them; a route that
+// waits reads the operation's row until it ends, the runner's Await only
+// waking it sooner.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/engine"
+	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/plainjson"
+	"github.com/agrigoryan/quadit/internal/runner/seam"
+	"github.com/agrigoryan/quadit/internal/store"
+)
+
+// opPoll is how often a waiting route reads its operation's row; opBeat
+// how often a held merge call is sent a keepalive.
+const (
+	opPoll = time.Second
+	opBeat = 15 * time.Second
+)
+
+// removeWait is the most a removal's route waits for its end (3.7); a
+// read's ?wait= is held to it too.
+const removeWait = 30 * time.Second
+
+func (s *Server) operationRoutes() []route {
+	const w = "/api/v1/w/{ws}"
+	return []route{
+		{"POST " + w + "/tasks/{key}/merge", s.workspaceMember(s.handleMerge), "A chat's run asks a done task's branch merged into its base: {ask, request_id}. Held until the merge ends, with whitespace sent while it runs: {operation}. The same request_id joins the same merge.", "", "write"},
+		{"POST " + w + "/worktrees/{id}/remove", s.workspaceMember(s.handleRemoveTree), "Remove a worktree's folder and branch, as a project admin: {request_id, confirms?: inventory id}. {operation}, waiting at most 30 s.", "", "admin"},
+		{"POST " + w + "/worktrees/{id}/abandon", s.workspaceMember(s.handleAbandonTree), "End a worktree abandoned, its folder kept as it is: {expect: {version}, words}. {worktree}.", "", "admin"},
+		{"POST " + w + "/worktrees/{id}/accept-loss", s.workspaceMember(s.handleAcceptLoss), "Accept that a lost worktree is gone. {worktree}.", "", "admin"},
+		{"GET " + w + "/operations/{id}", s.workspaceMember(s.handleShowOperation), "One operation on a worktree, with its diagnostics and steps for who may see them. ?wait=SECONDS waits for its end, at most 30 s.", "wait: seconds to wait for its end, at most 30", "follow"},
+		{"POST " + w + "/operations/{id}/cancel", s.workspaceMember(s.handleCancelOperation), "Cancel a queued operation. {operation}.", "", "admin"},
+		{"POST " + w + "/operations/{id}/close", s.workspaceMember(s.handleCloseOperation), "Close an unresolved operation, or another machine's: {words, request_id?}. A removal: {operation}; a merge: 202 {request}.", "", "admin"},
+	}
+}
+
+// apply applies a change as the caller.
+func (s *Server) apply(x *c, typ string, args any) (*engine.Result, error) {
+	return s.eng.Apply(x.ctx(), x.ws.ID, x.actor, engine.Change{ID: id.New(), Type: typ, Args: plainjson.Marshal(args)})
+}
+
+// opView is an operation projected for the caller (3.9): the task's
+// readers; its origin for who reaches the chat that asked it; its
+// diagnostics for those and, for a removal, project admins.
+func (s *Server) opView(x *c, f engine.OpFacts) (engine.OperationView, bool, error) {
+	if !x.canProject(f.ProjectID) {
+		return engine.OperationView{}, false, nil
+	}
+	if f.Op.TaskID != "" {
+		var t core.Task
+		if there, err := store.Find(x.ctx(), x.db, &t, store.Eq("id", f.Op.TaskID)); err != nil || !there || !x.canProject(t.ProjectID) {
+			return engine.OperationView{}, false, err
+		}
+	}
+	var sight engine.OperationSight
+	if f.Merge != nil && f.Merge.ChatThreadID != "" {
+		var th core.Thread
+		if there, err := store.Find(x.ctx(), x.db, &th, store.Eq("id", f.Merge.ChatThreadID)); err != nil {
+			return engine.OperationView{}, false, err
+		} else if there && x.seesThread(th) {
+			sight.Origin, sight.Diagnostics = true, true
+		}
+	}
+	if f.Op.Kind == core.OpRemove && x.admin() == nil && x.user.Kind == core.KindPerson && x.runThread == "" {
+		sight.Diagnostics = true
+	}
+	return engine.ViewOperation(f, sight), true, nil
+}
+
+// operation reads an operation the caller may read, or not found.
+func (s *Server) operation(x *c, opID string) (engine.OpFacts, engine.OperationView, error) {
+	f, there, err := s.eng.OperationFacts(x.ctx(), x.ws.ID, opID)
+	if err != nil || !there {
+		return f, engine.OperationView{}, cmpErr(err, errNotFound("operation"))
+	}
+	v, ok, err := s.opView(x, f)
+	if err == nil && !ok {
+		err = errNotFound("operation")
+	}
+	return f, v, err
+}
+
+// waitOp waits up to limit for an operation to end, for an answer that
+// says how it ended if it did; the time running out is no error.
+func (s *Server) waitOp(x *c, opID string, limit time.Duration) error {
+	if _, err := s.awaitOp(x.ctx(), x.ws.ID, opID, limit, nil); err != nil && !errors.Is(err, context.DeadlineExceeded) &&
+		x.ctx().Err() == nil {
+		return err
+	}
+	return nil
+}
+
+// awaitOp waits until an operation ends, ctx ends, or (limit > 0) limit
+// goes by, reading its row; beat, if given, is called between reads. It
+// answers the operation as last read.
+func (s *Server) awaitOp(ctx context.Context, workspaceID, opID string, limit time.Duration, beat func() bool) (core.Operation, error) {
+	if limit > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, limit)
+		defer cancel()
+	}
+	host := s.agentsHost()
+	host.Wake()
+	woken := make(chan struct{}, 1)
+	go func() {
+		if _, err := host.Await(ctx, opID); err == nil {
+			woken <- struct{}{}
+		}
+	}()
+	poll, keep := time.NewTicker(opPoll), time.NewTicker(opBeat)
+	defer poll.Stop()
+	defer keep.Stop()
+	for {
+		f, there, err := s.eng.OperationFacts(context.WithoutCancel(ctx), workspaceID, opID)
+		if err != nil || !there {
+			return f.Op, cmpErr(err, errNotFound("operation"))
+		}
+		if engine.OperationEnded(f.Op) {
+			return f.Op, nil
+		}
+		select {
+		case <-ctx.Done():
+			return f.Op, ctx.Err()
+		case <-woken:
+		case <-poll.C:
+		case <-keep.C:
+			if beat != nil && !beat() {
+				return f.Op, context.Canceled
+			}
+		}
+	}
+}
+
+// handleMerge is a chat's run's held merge (3.7): the change, then the
+// wait, with whitespace sent while it runs; a caller gone while the merge
+// is still queued cancels it (caller_left). Besides {operation} the
+// answer carries the outcome flat ({op, state, outcome, reason, words,
+// paths}), as the runner's quadit task merge reads it today.
+func (s *Server) handleMerge(x *c) error {
+	var b struct {
+		RequestID string `json:"request_id"`
+		Ask       bool   `json:"ask"`
+		// Intent is how quadit task merge says ask today: "merge" or "ask".
+		Intent string `json:"intent"`
+	}
+	if err := x.body(&b); err != nil {
+		return err
+	}
+	if b.Intent != "" && b.Intent != "merge" && b.Intent != "ask" {
+		return errBad("intent is merge or ask")
+	}
+	res, err := s.apply(x, "task.merge", map[string]any{"task": x.r.PathValue("key"), "ask": b.Ask || b.Intent == "ask", "request_id": b.RequestID})
+	if err != nil {
+		return err
+	}
+	if res.Key == seam.AlreadyIn {
+		return x.ok(map[string]any{"operation": nil, "state": core.OpDone, "outcome": seam.AlreadyIn,
+			"words": "the task's branch is merged already", "worktree": res.Ref})
+	}
+	opID := res.Ref
+	ctx, release := s.keptOpenContext(x.ctx())
+	defer release()
+	h := x.w.Header()
+	h.Set("Content-Type", "application/json; charset=utf-8")
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Accel-Buffering", "no")
+	x.w.WriteHeader(http.StatusOK)
+	rc := http.NewResponseController(x.w)
+	send := func(p []byte) bool {
+		_ = rc.SetWriteDeadline(time.Now().Add(s.streamWait()))
+		_, err := x.w.Write(p)
+		if err == nil {
+			err = rc.Flush()
+		}
+		_ = rc.SetWriteDeadline(time.Time{})
+		return err == nil
+	}
+	if !send([]byte(" ")) {
+		return s.callerLeft(x, opID)
+	}
+	op, err := s.awaitOp(ctx, x.ws.ID, opID, 0, func() bool { return send([]byte(" ")) })
+	if err != nil {
+		if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+			return s.callerLeft(x, opID)
+		}
+		s.log.Error("a held merge's wait failed", "op", opID, "err", err)
+		return nil
+	}
+	f, v, err := s.operation(x, op.ID)
+	if err != nil {
+		s.log.Error("a held merge's answer was not read", "op", opID, "err", err)
+		return nil
+	}
+	reason, words, paths := engine.OperationWords(f.Op)
+	raw, err := json.Marshal(noNulls(map[string]any{"operation": v, "op": f.Op.ID, "state": f.Op.State, "outcome": f.Op.Outcome,
+		"reason": reason, "words": words, "paths": paths}))
+	if err == nil {
+		send(append(raw, '\n'))
+	}
+	return nil
+}
+
+// callerLeft cancels a held merge whose caller went away, if it is still
+// queued; once started it runs to its end.
+func (s *Server) callerLeft(x *c, opID string) error {
+	f, there, err := s.eng.OperationFacts(context.WithoutCancel(x.ctx()), x.ws.ID, opID)
+	if err != nil || !there || f.Op.State != core.OpQueued {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(x.ctx()), 10*time.Second)
+	defer cancel()
+	if err := s.eng.CallerLeft(ctx, x.ws.ID, f.Op); err != nil {
+		s.log.Error("a merge whose caller left was not canceled", "op", opID, "err", err)
+	}
+	return nil
+}
+
+// answerOp answers an operation the caller just changed or asked.
+func (s *Server) answerOp(x *c, opID string) error {
+	_, v, err := s.operation(x, opID)
+	if err != nil {
+		return err
+	}
+	return x.ok(map[string]any{"operation": v})
+}
+
+func (s *Server) handleRemoveTree(x *c) error {
+	var b struct {
+		RequestID string `json:"request_id"`
+		Confirms  string `json:"confirms"`
+	}
+	if err := x.body(&b); err != nil {
+		return err
+	}
+	res, err := s.apply(x, "worktree.remove", map[string]any{"worktree": x.r.PathValue("id"), "request_id": b.RequestID, "confirms": b.Confirms})
+	if err != nil {
+		return err
+	}
+	if res.Key == seam.Removed {
+		return s.answerTree(x, res.Ref)
+	}
+	if err := s.waitOp(x, res.Ref, removeWait); err != nil || x.ctx().Err() != nil {
+		return err // the caller left, if none: nobody to answer
+	}
+	return s.answerOp(x, res.Ref)
+}
+
+// answerTree answers a worktree the caller just changed.
+func (s *Server) answerTree(x *c, treeID string) error {
+	var tree core.Worktree
+	if err := x.db.Get(x.ctx(), &tree, store.Eq("id", treeID)); err != nil {
+		return err
+	}
+	return x.ok(map[string]any{"worktree": tree})
+}
+
+func (s *Server) handleAbandonTree(x *c) error {
+	var b struct {
+		Expect json.RawMessage `json:"expect"`
+		Words  string          `json:"words"`
+	}
+	if err := x.body(&b); err != nil {
+		return err
+	}
+	if len(b.Expect) == 0 {
+		return errBad("expect: {version} is the worktree's version as you saw it")
+	}
+	res, err := s.apply(x, "worktree.abandon", map[string]any{"worktree": x.r.PathValue("id"), "expect": b.Expect, "words": b.Words})
+	if err != nil {
+		return err
+	}
+	return s.answerTree(x, res.Ref)
+}
+
+func (s *Server) handleAcceptLoss(x *c) error {
+	res, err := s.apply(x, "worktree.accept_loss", map[string]any{"worktree": x.r.PathValue("id")})
+	if err != nil {
+		return err
+	}
+	return s.answerTree(x, res.Ref)
+}
+
+func (s *Server) handleShowOperation(x *c) error {
+	opID := x.r.PathValue("id")
+	if _, _, err := s.operation(x, opID); err != nil {
+		return err
+	}
+	if w := x.r.URL.Query().Get("wait"); w != "" {
+		secs, err := strconv.Atoi(w)
+		if err != nil || secs < 0 {
+			return errBad("wait is a number of seconds")
+		}
+		if wait := min(time.Duration(secs)*time.Second, removeWait); wait > 0 {
+			if err := s.waitOp(x, opID, wait); err != nil || x.ctx().Err() != nil {
+				return err // the caller left, if none: nobody to answer
+			}
+		}
+	}
+	return s.answerOp(x, opID)
+}
+
+func (s *Server) handleCancelOperation(x *c) error {
+	opID := x.r.PathValue("id")
+	if _, _, err := s.operation(x, opID); err != nil {
+		return err
+	}
+	if _, err := s.apply(x, "operation.cancel", map[string]any{"id": opID}); err != nil {
+		return err
+	}
+	return s.answerOp(x, opID)
+}
+
+func (s *Server) handleCloseOperation(x *c) error {
+	var b struct {
+		Words     string `json:"words"`
+		RequestID string `json:"request_id"`
+	}
+	if x.r.ContentLength != 0 {
+		if err := x.body(&b); err != nil {
+			return err
+		}
+	}
+	opID := x.r.PathValue("id")
+	if _, _, err := s.operation(x, opID); err != nil {
+		return err
+	}
+	res, err := s.apply(x, "operation.close", map[string]any{"id": opID, "words": b.Words, "request_id": b.RequestID})
+	if err != nil {
+		return err
+	}
+	if res.Key == "request" {
+		q, _, err := s.eng.HostRequest(x.ctx(), res.Ref)
+		if err != nil {
+			return err
+		}
+		return x.json(http.StatusAccepted, map[string]any{"request": engine.ViewRequest(q)})
+	}
+	return s.answerOp(x, res.Ref)
+}
+
+// cmpErr is err, or else instead.
+func cmpErr(err, instead error) error {
+	if err != nil {
+		return err
+	}
+	return instead
+}

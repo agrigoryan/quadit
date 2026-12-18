@@ -51,6 +51,7 @@ type agents struct {
 
 	mu      sync.Mutex
 	hold    *engine.Hold
+	runner  *runner.Runner    // the one running under hold, while one does
 	rebound chan *engine.Hold // a hold the rebind took, for the loop
 	done    chan struct{}
 }
@@ -104,6 +105,31 @@ func (a *agents) Holding() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.hold != nil && a.hold.Why() == nil
+}
+
+// errNoRunner is Await's answer while no runner runs here: the caller
+// reads the operation's row instead.
+var errNoRunner = errors.New("no runner runs in this process")
+
+// Wake tells the runner, if one runs here, that something changed.
+func (a *agents) Wake() {
+	a.mu.Lock()
+	r := a.runner
+	a.mu.Unlock()
+	if r != nil {
+		r.Wake()
+	}
+}
+
+// Await waits for an operation's outcome from the runner running here.
+func (a *agents) Await(ctx context.Context, op string) (seam.Outcome, error) {
+	a.mu.Lock()
+	r := a.runner
+	a.mu.Unlock()
+	if r == nil {
+		return seam.Outcome{}, errNoRunner
+	}
+	return r.Await(ctx, op)
 }
 
 // Here is "run agents here": the rebind, then the runner under the new
@@ -201,6 +227,14 @@ func (a *agents) runUnder(ctx context.Context, h *engine.Hold) *engine.Hold {
 		}
 		return nil
 	}
+	a.mu.Lock()
+	a.runner = r
+	a.mu.Unlock()
+	defer func() {
+		a.mu.Lock()
+		a.runner = nil
+		a.mu.Unlock()
+	}()
 	ended := make(chan error, 1)
 	go func() { ended <- r.Run(runCtx) }()
 	var next *engine.Hold

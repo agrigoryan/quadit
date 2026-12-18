@@ -451,9 +451,7 @@ func (r *Runner) Pending(fence seam.Fence) (seam.Work, error) {
 	for _, s := range p.Sources {
 		w.Sources = append(w.Sources, s.ID)
 	}
-	// Operations and clean-ups are started once the engine starts them
-	// (Start, Step, Finish).
-	return w, nil
+	return w, seamErr(r.pendingOps(p, &w))
 }
 
 // ProbeBegin is an observation number for a program probe (3.3): every
@@ -656,34 +654,4 @@ func opKind(o core.Operation) seam.OpKind {
 // opSource is a source's recorded place, as an operation acts in it.
 func opSource(s core.ProjectSource) seam.OpSource {
 	return seam.OpSource{ID: s.ID, Path: s.Path, FolderID: s.Identity, Common: s.CommonDir, CommonID: s.CommonID, Base: s.Base, Push: s.PushPolicy}
-}
-
-// notBuilt is a method of a later piece (operations, requests): refused,
-// so the runner tries it no more.
-func notBuilt(what string) *seam.Refused {
-	return refused("not_built", "%s is not built yet", what)
-}
-
-// Start starts an operation (B3).
-func (r *Runner) Start(fence seam.Fence, _ seam.OpStart) error {
-	if err := r.fenced(fence); err != nil {
-		return err
-	}
-	return notBuilt("an operation's start")
-}
-
-// Step is a step of an operation (B3).
-func (r *Runner) Step(fence seam.Fence, _ string, _, _ seam.StepName, _ seam.StepFacts) error {
-	if err := r.fenced(fence); err != nil {
-		return err
-	}
-	return notBuilt("an operation's step")
-}
-
-// Finish ends an operation (B3).
-func (r *Runner) Finish(fence seam.Fence, _ string, _ seam.Outcome) error {
-	if err := r.fenced(fence); err != nil {
-		return err
-	}
-	return notBuilt("an operation's end")
 }

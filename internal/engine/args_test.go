@@ -214,9 +214,18 @@ func missingScenario(t *testing.T, st store.Store) *probes {
 		catalog[ci.Type] = ci.Args
 	}
 	byRun := runProbe(t, e, st, ws.ID, owner.ID)
+	// runs are the scenario's own runs, by the name it sends their changes
+	// as: their tokens make them.
+	runs := map[string]engine.Actor{}
+	actorOf := func(actor string) engine.Actor {
+		if a, ok := runs[actor]; ok {
+			return a
+		}
+		return engine.Actor{UserID: actor, InstallAdmin: true}
+	}
 	refusal := func(actor, typ string, args map[string]any) string {
 		raw, _ := json.Marshal(args)
-		_, err := e.Batch(ctx, ws.ID, engine.Actor{UserID: actor, InstallAdmin: true}, []engine.Change{{ID: id.New(), Type: typ, Args: raw}}, true)
+		_, err := e.Batch(ctx, ws.ID, actorOf(actor), []engine.Change{{ID: id.New(), Type: typ, Args: raw}}, true)
 		if err == nil {
 			return "ok"
 		}
@@ -257,7 +266,7 @@ func missingScenario(t *testing.T, st store.Store) *probes {
 		raw, _ := json.Marshal(args)
 		// A credential of the actor's own, not narrowed: a source on this
 		// machine is the owner's to make (an install admin's).
-		res, err := e.Apply(ctx, ws.ID, engine.Actor{UserID: actor, InstallAdmin: true}, engine.Change{ID: id.New(), Type: typ, Args: raw})
+		res, err := e.Apply(ctx, ws.ID, actorOf(actor), engine.Change{ID: id.New(), Type: typ, Args: raw})
 		if err != nil {
 			t.Fatalf("%s: %v", typ, err)
 		}
@@ -312,6 +321,7 @@ func missingScenario(t *testing.T, st store.Store) *probes {
 	do("project.create", M{"key": "OPS", "name": "Operations"})
 	do("project.update", M{"id": "OPS", "description": "the boring part"})
 	sources(t, e, st, ws.ID, do)
+	merges(t, e, st, ws.ID, runs, do, as)
 	do("status.create", M{"project": "SVA", "name": "Polish", "category": "started"})
 	do("status.update", M{"id": "Polish", "color": "#123456"})
 	do("label.create", M{"project": "SVA", "name": "art"})
@@ -371,10 +381,10 @@ func missingScenario(t *testing.T, st store.Store) *probes {
 	again := do("run.retry", M{"id": run.ID}).Ref
 	do("run.stop", M{"id": again})
 	do("session.fresh", M{"task": "SVA-1", "agent": "@artist"})
-	do("chat.create", M{"project": "SVA", "agent": "@artist", "message": "Plan the boss fight"})
-	do("chat.update", M{"id": "C-1", "title": "The boss fight"})
-	do("chat.delete", M{"id": "C-1"})
-	do("chat.restore", M{"id": "C-1"})
+	boss := do("chat.create", M{"project": "SVA", "agent": "@artist", "message": "Plan the boss fight"}).Key
+	do("chat.update", M{"id": boss, "title": "The boss fight"})
+	do("chat.delete", M{"id": boss})
+	do("chat.restore", M{"id": boss})
 	do("task.move", M{"id": "SVA-3", "project": "OPS"})
 	do("task.delete", M{"id": "SVA-2"})
 	do("task.restore", M{"id": "SVA-2"})

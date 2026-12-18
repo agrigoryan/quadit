@@ -45,6 +45,8 @@ func (r *Runner) Answer(fence seam.Fence, request string, a seam.Answer) error {
 	switch q.Kind {
 	case core.RequestSourceSet, core.RequestSourceClear, core.RequestSourceRepin:
 		return seamErr(r.write(q.WorkspaceID, "request.answer", func(c *cx) error { return r.answerSource(c, q, a) }))
+	case core.RequestOpClose:
+		return seamErr(r.write(q.WorkspaceID, "request.answer", func(c *cx) error { return r.answerOpClose(c, q, a) }))
 	}
 	return seamErr(r.h.Install(r.ctx, func(db store.DB) error { return r.answered(db, q, a.State, a.Reason, a.Body) }))
 }

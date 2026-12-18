@@ -1,0 +1,414 @@
+package engine_test
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/engine"
+	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/runner/seam"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
+	"github.com/agrigoryan/quadit/internal/store"
+	"github.com/agrigoryan/quadit/internal/testdb"
+)
+
+// The commits of the scene: the base the tree was cut from, the head its
+// run ended at, the merge commit.
+var (
+	baseB0  = strings.Repeat("0", 40)
+	headH1  = strings.Repeat("1", 40)
+	mergeM1 = strings.Repeat("2", 40)
+)
+
+// mergeScene is a chat's run, running, that handed off a done task whose
+// tree is live and made under the hold, with a head its run ended at.
+type mergeScene struct {
+	*seamWorld
+	alpha string
+	chat  string // the chat's key
+	run   *seam.Grant
+	key   string // the task's
+	tree  string
+}
+
+func mergeWorld(t *testing.T, st store.Store) *mergeScene {
+	t.Helper()
+	sw := held(t, st, "SVA")
+	sw.worktrees(host{}, "SVA")
+	sw.install("project_sources", map[string]any{"checked_binding": sw.h.Binding(), "merge_policy": core.MergeAuto}, store.Eq("project_id", sw.projectID("SVA")))
+	var alpha core.Member
+	sw.ok("alpha", sw.db().Get(sw.ctx(), &alpha, store.Eq("handle", "alpha")))
+	ms := &mergeScene{seamWorld: sw, alpha: alpha.UserID}
+	ms.chat = sw.chat(sw.owner.ID, "@alpha", "Draw the boss, then merge it")
+	sw.k.pass(engine.HoldQuiet + time.Second)
+	ms.run = sw.grant()
+	sw.ok("preparing", sw.r.Preparing(ms.run.Ref))
+	sw.ok("launched", sw.r.Launched(ms.run.Ref))
+	_, err := sw.r.Accept(ms.run.Ref, seam.Accepted{ID: id.New(), ProgramSession: id.New(), Fresh: true, SessionGen: ms.run.Session.Generation})
+	sw.ok("accept", err)
+	res, err := sw.asRun(ms.alpha, ms.run.Ref.Run, "task.create", M{"project": "SVA", "title": "Draw the boss"})
+	sw.ok("the chat's task", err)
+	ms.key = res.Key
+	sw.do(sw.owner.ID, "task.update", M{"id": ms.key, "status": "Done"})
+	sw.tree(host{}, ms.key, 2, false, false)
+	var tree core.Worktree
+	sw.ok("the tree", sw.db().Get(sw.ctx(), &tree, store.Eq("task_id", sw.task(ms.key).ID)))
+	ms.tree = tree.ID
+	sw.install("worktrees", map[string]any{"binding": sw.h.Binding(), "run_head": headH1, "run_head_at": 1, "base_oid": baseB0}, store.Eq("id", tree.ID))
+	return ms
+}
+
+func (ms *mergeScene) op(opID string) core.Operation {
+	ms.t.Helper()
+	var op core.Operation
+	ms.ok("the operation", ms.db().Get(ms.ctx(), &op, store.Eq("id", opID)))
+	return op
+}
+
+func (ms *mergeScene) worktree() core.Worktree {
+	ms.t.Helper()
+	var tree core.Worktree
+	ms.ok("the tree", ms.db().Get(ms.ctx(), &tree, store.Eq("id", ms.tree)))
+	return tree
+}
+
+// merge asks the merge as the chat's run.
+func (ms *mergeScene) merge(ask bool, request string) (*engine.Result, error) {
+	return ms.asRun(ms.alpha, ms.run.Ref.Run, "task.merge", M{"task": ms.key, "ask": ask, "request_id": request})
+}
+
+// queued is the scan's operation opID.
+func (ms *mergeScene) queued(opID string) seam.QueuedOp {
+	ms.t.Helper()
+	for _, q := range ms.pending().Operations {
+		if q.ID == opID {
+			return q
+		}
+	}
+	ms.t.Fatalf("operation %s is not pending", opID)
+	return seam.QueuedOp{}
+}
+
+// TestAMergeIsAskedApprovedAndMerged: a chat's run asks a merge of the task
+// it handed off, the source's policy ask turning it into an --ask; the
+// same request id joins it and another intent is refused; the holder
+// lists it with its chat's claim, starts it, checks it and ends it asked,
+// which puts a merge decision to the chat's person. The generic answer is
+// refused; the merge's own queues the approved merge, which merges: the
+// tree ends merged, and the clean-up obligation starts.
+func TestAMergeIsAskedApprovedAndMerged(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		ms := mergeWorld(t, st)
+		ms.install("project_sources", map[string]any{"merge_policy": core.MergeAsk}, store.Eq("project_id", ms.projectID("SVA")))
+		req := id.New()
+		res, err := ms.merge(false, req)
+		ms.ok("merge", err)
+		ask := res.Ref
+		if again, err := ms.merge(false, req); err != nil || again.Ref != ask {
+			t.Fatalf("the same request again: %v, %v", again, err)
+		}
+		if _, err := ms.merge(true, req); err == nil || !strings.Contains(err.Error(), "another request") {
+			t.Fatalf("another intent under the same request id: %v", err)
+		}
+		if _, err := ms.asRun(ms.alpha, ms.run.Ref.Run, "task.merge", M{"task": ms.key, "request_id": id.New()}); err == nil {
+			t.Fatal("a second merge while one is open")
+		}
+
+		q := ms.queued(ask)
+		if q.Kind != seam.OpMerge || q.Tree != ms.tree || q.Merge == nil || !q.Merge.Ask || q.Merge.Head != headH1 || q.Merge.Key != ms.key ||
+			q.Merge.Chat != ms.run.Ref.ClaimID || q.BaseOID != baseB0 || !q.Made {
+			t.Fatalf("the queued merge: %+v %+v", q, q.Merge)
+		}
+		ms.ok("start", ms.r.Start(ms.fence(), seam.OpStart{ID: ask, Kind: seam.OpMerge, Tree: ms.tree, Version: q.Version}))
+		ms.ok("start again", ms.r.Start(ms.fence(), seam.OpStart{ID: ask, Kind: seam.OpMerge, Tree: ms.tree, Version: q.Version}))
+		if _, ok := seam.AsRefused(ms.r.Step(ms.fence(), ask, seam.StepNone, seam.StepInspected, seam.StepFacts{})); !ok {
+			t.Fatal("a removal's step in a merge")
+		}
+		ms.ok("checked", ms.r.Step(ms.fence(), ask, seam.StepNone, seam.StepChecked, seam.StepFacts{Checked: &seam.MergeChecked{BaseBefore: baseB0, Head: headH1}}))
+		if _, ok := seam.AsRefused(ms.r.Finish(ms.fence(), ask, seam.Outcome{State: seam.OpDone, Outcome: seam.MergedNotPushed})); !ok {
+			t.Fatal("merged without the step that shows it")
+		}
+		ms.ok("asked", ms.r.Finish(ms.fence(), ask, seam.Outcome{State: seam.OpDone, Outcome: seam.Asked}))
+		ms.ok("asked again", ms.r.Finish(ms.fence(), ask, seam.Outcome{State: seam.OpDone, Outcome: seam.Asked}))
+		op := ms.op(ask)
+		var result struct {
+			Decision string `json:"decision"`
+		}
+		_ = json.Unmarshal(op.Result, &result)
+		if op.State != core.OpDone || op.Outcome != seam.Asked || result.Decision == "" || !ms.worktree().Live() {
+			t.Fatalf("the --ask's end: %+v", op)
+		}
+		var d core.Decision
+		ms.ok("the merge decision", ms.db().Get(ms.ctx(), &d, store.Eq("id", result.Decision)))
+		if d.Kind != core.DecisionMerge || d.AskedID != ms.owner.ID || d.State != core.StateOpen || d.ThreadID != ms.threadOf(ms.chat) {
+			t.Fatalf("the merge decision: %+v", d)
+		}
+		ms.refused(engine.CodeInvalid, ms.owner.ID, "decision.pick", M{"id": d.ID, "option": "yes"})
+		ms.refused(engine.CodeInvalid, ms.owner.ID, "decision.close", M{"id": d.ID})
+
+		picked := ms.do(ms.owner.ID, "decision.merge.pick", M{"decision": d.ID, "answer": "yes"})
+		if picked.Key != "queued" {
+			t.Fatalf("the approval: %+v", picked)
+		}
+		var approved []core.Operation
+		ms.ok("the approved merge", ms.db().List(ms.ctx(), &approved, store.Where(store.Eq("origin", core.OpByApproval))))
+		if len(approved) != 1 || approved[0].State != core.OpQueued || approved[0].AskedBy != ms.owner.ID {
+			t.Fatalf("the approved merge: %+v", approved)
+		}
+		merge := approved[0].ID
+		q = ms.queued(merge)
+		if q.Merge == nil || q.Merge.Ask {
+			t.Fatalf("the approved merge as queued: %+v", q.Merge)
+		}
+		ms.ok("start", ms.r.Start(ms.fence(), seam.OpStart{ID: merge, Kind: seam.OpMerge, Tree: ms.tree, Version: q.Version}))
+		ms.ok("checked", ms.r.Step(ms.fence(), merge, seam.StepNone, seam.StepChecked, seam.StepFacts{Checked: &seam.MergeChecked{BaseBefore: baseB0, Head: headH1}}))
+		ms.ok("merging", ms.r.Step(ms.fence(), merge, seam.StepChecked, seam.StepMergingBefore, seam.StepFacts{}))
+		ms.ok("merged", ms.r.Step(ms.fence(), merge, seam.StepMergingBefore, seam.StepMerged, seam.StepFacts{Merged: &seam.MergeResult{OID: mergeM1, Parents: []string{baseB0, headH1}}}))
+		ms.ok("finish", ms.r.Finish(ms.fence(), merge, seam.Outcome{State: seam.OpDone, Outcome: seam.MergedNotPushed}))
+		if tree := ms.worktree(); tree.EndState != core.TreeMerged || tree.Disk != core.DiskMade {
+			t.Fatalf("the tree after the merge: %+v", tree)
+		}
+		if op := ms.op(merge); op.State != core.OpDone || op.Outcome != seam.MergedNotPushed {
+			t.Fatalf("the merge's end: %+v", op)
+		}
+		// A merge of a tree merged already is in.
+		if res, err := ms.merge(false, id.New()); err != nil || res.Key != seam.AlreadyIn {
+			t.Fatalf("a merge again: %+v, %v", res, err)
+		}
+
+		// The clean-up is due; a risk holds it until a person's removal.
+		work := ms.pending()
+		if len(work.Cleanups) != 1 || work.Cleanups[0].Tree != ms.tree {
+			t.Fatalf("the clean-ups: %+v", work.Cleanups)
+		}
+		clean := id.New()
+		ms.ok("the clean-up", ms.r.Start(ms.fence(), seam.OpStart{ID: clean, Kind: seam.OpCleanup, Tree: ms.tree, Version: work.Cleanups[0].Version}))
+		inv := &seam.InventoryRecord{ID: strings.Repeat("ab", 16), Mode: "tree", Digest: strings.Repeat("c", 64), FolderID: "f1", AtRisk: true, Facts: []byte(`{"dirty":1}`)}
+		ms.ok("inspected", ms.r.Step(ms.fence(), clean, seam.StepNone, seam.StepInspected, seam.StepFacts{Inventory: inv}))
+		ms.ok("at risk", ms.r.Finish(ms.fence(), clean, seam.Outcome{State: seam.OpFailed, Reason: seam.ReasonNeedsConfirmation, Inventory: inv.ID}))
+		if op := ms.op(clean); op.Origin != core.OpBySystem || op.State != core.OpFailed || op.Outcome != "needs_confirmation" {
+			t.Fatalf("the clean-up's end: %+v", op)
+		}
+		if work := ms.pending(); len(work.Cleanups) != 0 {
+			t.Fatalf("a clean-up held by its risk: %+v", work.Cleanups)
+		}
+
+		// The person confirms what was found.
+		var found core.Inventory
+		ms.ok("the inventory", ms.db().Get(ms.ctx(), &found, store.Eq("operation_id", clean)))
+		removal := ms.do(ms.owner.ID, "worktree.remove", M{"worktree": ms.tree, "request_id": id.New(), "confirms": found.ID}).Ref
+		q = ms.queued(removal)
+		if q.Kind != seam.OpRemoval || q.Confirms == nil || q.Confirms.Digest != inv.Digest || q.Confirms.FolderID != "f1" || !q.Confirms.AtRisk ||
+			!strings.Contains(strings.ReplaceAll(string(q.Confirms.Facts), " ", ""), `{"dirty":1}`) {
+			t.Fatalf("the confirming removal: %+v %+v", q, q.Confirms)
+		}
+		ms.ok("start", ms.r.Start(ms.fence(), seam.OpStart{ID: removal, Kind: seam.OpRemoval, Tree: ms.tree, Version: q.Version}))
+		again := *inv
+		again.ID = strings.Repeat("cd", 16)
+		ms.ok("inspected", ms.r.Step(ms.fence(), removal, seam.StepNone, seam.StepInspected, seam.StepFacts{Inventory: &again}))
+		for _, s := range [][2]seam.StepName{{seam.StepInspected, seam.StepMovingBefore}, {seam.StepMovingBefore, seam.StepMoved},
+			{seam.StepMoved, seam.StepVerified}, {seam.StepVerified, seam.StepRemovingBefore}, {seam.StepRemovingBefore, seam.StepFolderRemoved}} {
+			ms.ok(string(s[1]), ms.r.Step(ms.fence(), removal, s[0], s[1], seam.StepFacts{}))
+		}
+		ms.ok("removed", ms.r.Finish(ms.fence(), removal, seam.Outcome{State: seam.OpDone, Outcome: seam.Removed}))
+		if tree := ms.worktree(); tree.EndState != core.TreeMerged || tree.Disk != core.DiskGone {
+			t.Fatalf("the tree after its removal: %+v", tree)
+		}
+	})
+}
+
+// TestAMergeRefusedAtItsStartEnds: a merge whose task is no longer done
+// is refused at its start, and ends failed there, started and ended at
+// once; one whose run ended is canceled; a queued one is canceled by its
+// held call's caller leaving.
+func TestAMergeRefusedAtItsStartEnds(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		ms := mergeWorld(t, st)
+		res, err := ms.merge(false, id.New())
+		ms.ok("merge", err)
+		ms.do(ms.owner.ID, "task.update", M{"id": ms.key, "status": "Todo"})
+		q := ms.queued(res.Ref)
+		no, ok := seam.AsRefused(ms.r.Start(ms.fence(), seam.OpStart{ID: res.Ref, Kind: seam.OpMerge, Tree: ms.tree, Version: q.Version}))
+		if !ok || no.Reason != "not_done" {
+			t.Fatalf("the start of a merge of a task not done: %v", no)
+		}
+		if op := ms.op(res.Ref); op.State != core.OpFailed || op.Outcome != "not_done" || op.StartedAt == 0 || op.StartedAt != op.EndedAt {
+			t.Fatalf("refused at its start: %+v", op)
+		}
+		ms.do(ms.owner.ID, "task.update", M{"id": ms.key, "status": "Done"})
+
+		res, err = ms.merge(false, id.New())
+		ms.ok("merge again", err)
+		op := ms.op(res.Ref)
+		ms.ok("caller left", ms.e.CallerLeft(ms.ctx(), ms.ws.ID, op))
+		if op := ms.op(res.Ref); op.State != core.OpCanceled || op.Outcome != "caller_left" {
+			t.Fatalf("its caller left: %+v", op)
+		}
+
+		res, err = ms.merge(false, id.New())
+		ms.ok("merge a third time", err)
+		ms.do(ms.owner.ID, "run.stop", M{"id": ms.run.Ref.Run})
+		if no, ok := seam.AsRefused(ms.r.Start(ms.fence(), seam.OpStart{ID: res.Ref, Kind: seam.OpMerge, Tree: ms.tree})); !ok || no.Reason != "run_ended" {
+			t.Fatalf("the start after the run's stop: %v", no)
+		}
+		if op := ms.op(res.Ref); op.State != core.OpCanceled || op.Outcome != "run_ended" || op.StartedAt != 0 {
+			t.Fatalf("canceled as its run ended: %+v", op)
+		}
+	})
+}
+
+// TestAPersonRemovesAbandonsAndClosesTrees: a removal is a project admin's
+// and names the tree; a member's is refused; a live tree with nothing on
+// disk ends at once; an unresolved removal is asked again; a queued one
+// is canceled; abandon takes the version seen; a lost tree's loss is
+// accepted once.
+func TestAPersonRemovesAbandonsAndClosesTrees(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		ms := mergeWorld(t, st)
+		mia := ms.person("mia")
+		ms.refused(engine.CodeForbidden, mia, "worktree.remove", M{"worktree": ms.tree, "request_id": id.New()})
+		first := ms.do(ms.owner.ID, "worktree.remove", M{"worktree": ms.tree, "request_id": id.New()}).Ref
+		ms.refused(engine.CodeTreeBusy, ms.owner.ID, "worktree.remove", M{"worktree": ms.tree, "request_id": id.New()})
+		ms.do(ms.owner.ID, "operation.cancel", M{"id": first})
+		if op := ms.op(first); op.State != core.OpCanceled || op.Outcome != "by_person" {
+			t.Fatalf("canceled: %+v", op)
+		}
+
+		second := ms.do(ms.owner.ID, "worktree.remove", M{"worktree": ms.tree, "request_id": id.New()}).Ref
+		q := ms.queued(second)
+		ms.ok("start", ms.r.Start(ms.fence(), seam.OpStart{ID: second, Kind: seam.OpRemoval, Tree: ms.tree, Version: q.Version}))
+		ms.ok("inspected", ms.r.Step(ms.fence(), second, seam.StepNone, seam.StepInspected, seam.StepFacts{Inventory: &seam.InventoryRecord{
+			ID: strings.Repeat("ef", 16), Mode: "tree", Digest: strings.Repeat("d", 64), Facts: []byte(`{}`)}}))
+		ms.ok("moving", ms.r.Step(ms.fence(), second, seam.StepInspected, seam.StepMovingBefore, seam.StepFacts{}))
+		ms.ok("unresolved", ms.r.Finish(ms.fence(), second, seam.Outcome{State: seam.OpUnresolved, Reason: "act_failed", Words: "the move failed"}))
+		if tree := ms.worktree(); tree.Disk != core.DiskUnknown {
+			t.Fatalf("after an unresolved removal: %+v", tree)
+		}
+		third := ms.do(ms.owner.ID, "operation.close", M{"id": second}).Ref
+		if op := ms.op(second); op.State != core.OpClosed || third == second || ms.op(third).State != core.OpQueued {
+			t.Fatalf("asked again: %+v", op)
+		}
+		ms.do(ms.owner.ID, "operation.cancel", M{"id": third})
+
+		tree := ms.worktree()
+		ms.refused(engine.CodeStale, ms.owner.ID, "worktree.abandon", M{"worktree": ms.tree, "expect": M{"version": tree.UpdatedSeq + 7}})
+		ms.do(ms.owner.ID, "worktree.abandon", M{"worktree": ms.tree, "expect": M{"version": tree.UpdatedSeq}, "words": "kept for later"})
+		if tree := ms.worktree(); tree.EndState != core.TreeAbandoned || tree.EndedBy != ms.owner.ID || tree.EndWords != "kept for later" {
+			t.Fatalf("abandoned: %+v", tree)
+		}
+
+		ms.refused(engine.CodeConflict, ms.owner.ID, "worktree.accept_loss", M{"worktree": ms.tree})
+		ms.install("worktrees", map[string]any{"end_state": core.TreeLost, "disk": core.DiskGone, "ended_by": nil}, store.Eq("id", ms.tree))
+		ms.refused(engine.CodeTreeLost, ms.owner.ID, "worktree.remove", M{"worktree": ms.tree, "request_id": id.New()})
+		ms.do(ms.owner.ID, "worktree.accept_loss", M{"worktree": ms.tree})
+		if tree := ms.worktree(); tree.EndedBy != ms.owner.ID {
+			t.Fatalf("its loss accepted: %+v", tree)
+		}
+	})
+}
+
+// merges sends the changes of merges and worktrees in the scenario of
+// every change type: a chat's run (sent as "merging run", its token in
+// runs) asks merges of a done task it handed off, and the person answers
+// and closes the merge decisions its --asks put; then the tree is
+// removed, its removal closed, the tree abandoned, and its loss accepted.
+func merges(t *testing.T, e *engine.Engine, st store.Store, ws string, runs map[string]engine.Actor, do func(string, M) *engine.Result,
+	as func(string, string, map[string]any) *engine.Result) {
+	t.Helper()
+	ctx := context.Background()
+	db := st.In(ws)
+	h := holdOn(t, e, st)
+	r := e.Runner(ctx, h)
+	fence := seam.Fence(h.Fence())
+	ok := func(what string, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+	}
+	apply := func(actor engine.Actor, typ string, args M) *engine.Result {
+		t.Helper()
+		raw, _ := json.Marshal(args)
+		res, err := e.Apply(ctx, ws, actor, engine.Change{ID: id.New(), Type: typ, Args: raw})
+		ok(typ, err)
+		return res
+	}
+	var owner core.Member
+	ok("the owner", db.Get(ctx, &owner, store.Eq("role", string(core.RoleOwner))))
+	person := engine.Actor{UserID: owner.UserID, InstallAdmin: true}
+	apply(person, "project.create", M{"key": "MRG", "name": "Merges"})
+	testdb.Agents(t, st, ws, "MRG")
+	var p core.Project
+	ok("MRG", db.Get(ctx, &p, store.Eq("key", "MRG")))
+	ok("its source", st.Write(ctx, ws, func(tx store.Tx) error {
+		_, err := tx.Update(ctx, "project_sources", map[string]any{"mode": core.FolderWorktree, "base": "main", "merge_policy": core.MergeAuto,
+			"push_policy": core.PushNever, "common_dir": "/src/MRG/.git", "common_id": "2:MRG", "base_ref": "refs/heads/main", "checked_binding": h.Binding()},
+			store.Eq("project_id", p.ID), store.Null("retired_at"))
+		return err
+	}))
+	apply(person, "agent.create", M{"program": "claude", "name": "Merger", "handle": "merger", "role": "member"})
+	chat := apply(person, "chat.create", M{"project": "MRG", "agent": "@merger", "message": "Draw it, then merge it"}).Key
+	g := launch(t, e, st)
+	if g.Chat.Key != chat {
+		t.Fatalf("the merging chat's grant: %+v", g)
+	}
+	var token core.APIToken
+	ok("its token", db.Get(ctx, &token, store.Eq("run_id", g.Ref.Run)))
+	var run core.Run
+	ok("its run", db.Get(ctx, &run, store.Eq("id", g.Ref.Run)))
+	runs["merging run"] = engine.Actor{UserID: run.AgentID, Run: run.ID, Token: token.ID}
+	key := apply(runs["merging run"], "task.create", M{"project": "MRG", "title": "Draw the gate"}).Key
+	apply(person, "task.update", M{"id": key, "status": "Done"})
+	var task core.Task
+	ok("the task", db.Get(ctx, &task, store.Eq("key", key)))
+	var src core.ProjectSource
+	ok("the source", db.Get(ctx, &src, store.Eq("project_id", p.ID), store.Null("retired_at")))
+	now := e.Now()
+	tree := core.Worktree{ID: id.New(), WorkspaceID: ws, ProjectID: p.ID, SourceID: src.ID, SourceRev: src.Rev, Binding: h.Binding(), TaskID: task.ID,
+		Generation: 1, Slot: 1, AgentID: run.AgentID, Branch: "quadit/" + key + "-gate", Base: "main", BaseOID: baseB0, Setup: "none", Disk: core.DiskMade,
+		RunHead: headH1, RunHeadAt: now, SeenAt: now, CreatedAt: now, OpenedAt: now, UpdatedSeq: 1}
+	ok("the tree", st.Write(ctx, ws, func(tx store.Tx) error { return tx.Insert(ctx, tree) }))
+
+	merge := as("merging run", "task.merge", M{"task": key, "ask": false, "request_id": id.New()}).Ref
+	do("operation.cancel", M{"id": merge})
+	// An --ask, checked and ended asked: its merge decision.
+	asked := func() string {
+		t.Helper()
+		op := apply(runs["merging run"], "task.merge", M{"task": key, "ask": true, "request_id": id.New()}).Ref
+		ok("start", r.Start(fence, seam.OpStart{ID: op, Kind: seam.OpMerge, Tree: tree.ID}))
+		ok("checked", r.Step(fence, op, seam.StepNone, seam.StepChecked, seam.StepFacts{Checked: &seam.MergeChecked{BaseBefore: baseB0, Head: headH1}}))
+		ok("asked", r.Finish(fence, op, seam.Outcome{State: seam.OpDone, Outcome: seam.Asked}))
+		var link core.MergeApproval
+		ok("the merge decision", db.Get(ctx, &link, store.Eq("ask_operation_id", op)))
+		return link.DecisionID
+	}
+	do("decision.merge.pick", M{"decision": asked(), "answer": "no"})
+	do("decision.merge.close", M{"decision": asked()})
+
+	removal := do("worktree.remove", M{"worktree": tree.ID, "request_id": id.New()}).Ref
+	// Another machine's now: closed by its row.
+	ok("foreign", st.Write(ctx, ws, func(tx store.Tx) error {
+		_, err := tx.Update(ctx, "operations", map[string]any{"binding": h.Binding() + 100}, store.Eq("id", removal))
+		return err
+	}))
+	do("operation.close", M{"id": removal, "words": "that machine is gone"})
+	var now2 core.Worktree
+	ok("the tree", db.Get(ctx, &now2, store.Eq("id", tree.ID)))
+	do("worktree.abandon", M{"worktree": tree.ID, "expect": M{"version": now2.UpdatedSeq}, "words": "kept"})
+	ok("lost", st.Write(ctx, ws, func(tx store.Tx) error {
+		_, err := tx.Update(ctx, "worktrees", map[string]any{"end_state": core.TreeLost, "disk": core.DiskGone, "ended_by": nil}, store.Eq("id", tree.ID))
+		return err
+	}))
+	do("worktree.accept_loss", M{"worktree": tree.ID})
+	// The chat's run ends, and its claim is let go: the agents' places are
+	// the install's.
+	ok("the end", r.End(g.Ref, seam.Ended{ID: id.New(), State: wire.StateDone, Final: "Merged.", SessionGen: g.Session.Generation}))
+	ok("the reap", r.Reaped(fence, g.Ref.ClaimID))
+}

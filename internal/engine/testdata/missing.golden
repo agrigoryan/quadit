@@ -60,6 +60,41 @@ project.source.clear -expect: invalid [expect] say which source: {id, rev}
 project.source.clear -expect others wrong: not_found [project] project "zz" does not exist in this workspace
 project.source.clear -project: invalid [project] a project is required: give its key (SVA) or id
 project.source.clear -project others wrong: invalid [project] a project is required: give its key (SVA) or id
+task.merge {}: invalid [task] task is required
+task.merge -ask: ok
+task.merge -request_id: invalid [request_id] request_id is required
+task.merge -request_id others wrong: invalid [request_id] request_id is required
+task.merge -task: invalid [task] task is required
+task.merge -task others wrong: invalid [task] task is required
+operation.cancel {}: not_found [] operation "" does not exist in this workspace
+operation.cancel -id: not_found [] operation "" does not exist in this workspace
+operation.cancel -id others wrong: not_found [] operation "" does not exist in this workspace
+decision.merge.pick {}: invalid [decision] decision is required
+decision.merge.pick -answer: invalid [answer] answer is required
+decision.merge.pick -answer others wrong: invalid [answer] answer is required
+decision.merge.pick -decision: invalid [decision] decision is required
+decision.merge.pick -decision others wrong: invalid [decision] decision is required
+decision.merge.close {}: invalid [decision] decision is required
+decision.merge.close -decision: invalid [decision] decision is required
+decision.merge.close -decision others wrong: invalid [decision] decision is required
+worktree.remove {}: invalid [worktree] worktree is required
+worktree.remove -request_id: invalid [request_id] request_id is required
+worktree.remove -request_id others wrong: invalid [request_id] request_id is required
+worktree.remove -worktree: invalid [worktree] worktree is required
+worktree.remove -worktree others wrong: invalid [worktree] worktree is required
+operation.close {}: invalid [id] id is required
+operation.close -id: invalid [id] id is required
+operation.close -id others wrong: invalid [id] id is required
+operation.close -words: ok
+worktree.abandon {}: invalid [worktree] worktree is required
+worktree.abandon -expect: invalid [expect] expect is required
+worktree.abandon -expect others wrong: invalid [expect] expect is required
+worktree.abandon -words: ok
+worktree.abandon -worktree: invalid [worktree] worktree is required
+worktree.abandon -worktree others wrong: invalid [worktree] worktree is required
+worktree.accept_loss {}: invalid [worktree] worktree is required
+worktree.accept_loss -worktree: invalid [worktree] worktree is required
+worktree.accept_loss -worktree others wrong: invalid [worktree] worktree is required
 status.create {}: invalid [project] a project is required: give its key (SVA) or id
 status.create -category: invalid [category] unknown category ""
 status.create -category others wrong: invalid [id] "zz" is not a valid id: use a lower-case UUID, or leave it out

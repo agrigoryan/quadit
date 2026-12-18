@@ -600,6 +600,20 @@ func (run *purge) tasksOf(f store.TaskFilter) error {
 		if err := run.handoffs(store.Eq("task_id", t.ID)); err != nil {
 			return err
 		}
+		// The merge decisions asked of its trees go with it (2.7).
+		var trees []core.Worktree
+		if err := tx.List(run.ctx, &trees, store.Where(store.Eq("task_id", t.ID))); err != nil {
+			return err
+		}
+		var treeIDs []string
+		for _, w := range trees {
+			treeIDs = append(treeIDs, w.ID)
+		}
+		if len(treeIDs) > 0 {
+			if err := run.c.closeMergeDecisions(store.In("worktree_id", treeIDs), "gone"); err != nil {
+				return err
+			}
+		}
 		// Its trees, all ended, and its operations, all ended, are kept
 		// without it, with their source (design note v3.2, 2.9).
 		for _, table := range []string{"worktrees", "operations"} {

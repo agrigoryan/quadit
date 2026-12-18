@@ -509,6 +509,9 @@ type Message struct {
 const (
 	DecisionChoice   = "choice"
 	DecisionApproval = "approval"
+	// DecisionMerge is a merge decision: made by the server alone from a
+	// run's checked --ask, answered approved or declined (merge_approvals).
+	DecisionMerge = "merge"
 
 	StateOpen     = "open"
 	StatePicked   = "picked"

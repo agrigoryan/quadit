@@ -28,6 +28,9 @@ const (
 	freshens    = "an agent does not start a new session: a person who may write the task does"
 	chats       = "agents make no chats: a chat is a person's, with an agent"
 	keepsChats  = "a chat is its person's to keep: no agent renames, archives, deletes or restores one"
+	chatMerges  = "a merge is asked by a chat's run, never a task's"
+	mergeIsOne  = "a merge decision is a person's to answer or close"
+	cancelsOps  = "an operation is canceled by the person who asked it or a project admin"
 )
 
 // refusedFor is what a run's token is told for each reason: the refusal
@@ -40,6 +43,9 @@ var refusedFor = map[string]string{
 	freshens:    "forbidden [] an agent cannot start a new session; a person who may write the task can",
 	chats:       "forbidden [] agents make no chats: a chat is a person's, with an agent",
 	keepsChats:  "forbidden [] an agent cannot make %s: a chat is its person's to keep",
+	chatMerges:  "forbidden [] a merge is asked by a chat's run: this run is a task's",
+	mergeIsOne:  "forbidden [] a merge decision is a person's: an agent neither answers nor closes one",
+	cancelsOps:  "forbidden [] canceling another's operation is for a person who is an admin of the project",
 }
 
 // runClasses classes every registered change type for runs: "" says a run
@@ -53,6 +59,7 @@ var runClasses = map[string]string{
 	"session.fresh": freshens,
 	"cycle.create":  "", "cycle.delete": "", "cycle.restore": "", "cycle.update": "",
 	"dbview.create": "", "dbview.delete": "", "dbview.update": "",
+	"decision.merge.pick": mergeIsOne, "decision.merge.close": mergeIsOne,
 	"decision.close": "", "decision.delete": "", "decision.open": "", "decision.pick": "", "decision.restore": "", "decision.unclear": "", "decision.update": "",
 	"doc.create": "", "doc.delete": "", "doc.edit": "", "doc.restore": "", "doc.revert": "", "doc.snapshot": "", "doc.update": "", "doc.write": "",
 	"emoji.create": "", "emoji.delete": "", "emoji.restore": "",
@@ -83,6 +90,9 @@ var runClasses = map[string]string{
 	"watch.set":      "",
 	"webhook.create": administers, "webhook.delete": administers, "webhook.update": administers,
 	"workspace.delete": ownsIt, "workspace.update": administers,
+	"task.merge":      chatMerges,
+	"worktree.remove": administers, "worktree.abandon": administers, "worktree.accept_loss": administers,
+	"operation.cancel": cancelsOps, "operation.close": administers,
 }
 
 // TestEveryChangeTypeIsClassedForRuns: each registered change type is

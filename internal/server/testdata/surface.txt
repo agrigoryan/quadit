@@ -67,6 +67,7 @@ api GET /api/v1/w/{workspace}/list/{collection}
 api GET /api/v1/w/{workspace}/me
 api GET /api/v1/w/{workspace}/memory
 api GET /api/v1/w/{workspace}/my-work
+api GET /api/v1/w/{workspace}/operations/{id}
 api GET /api/v1/w/{workspace}/projects/{key}/layout
 api GET /api/v1/w/{workspace}/projects/{key}/run-outlook
 api GET /api/v1/w/{workspace}/projects/{key}/source
@@ -132,14 +133,20 @@ api POST /api/v1/w/{workspace}/import
 api POST /api/v1/w/{workspace}/integrations/{id}/sync
 api POST /api/v1/w/{workspace}/invites
 api POST /api/v1/w/{workspace}/memory
+api POST /api/v1/w/{workspace}/operations/{id}/cancel
+api POST /api/v1/w/{workspace}/operations/{id}/close
 api POST /api/v1/w/{workspace}/projects/{key}/source/check
 api POST /api/v1/w/{workspace}/projects/{key}/source/repin
 api POST /api/v1/w/{workspace}/samples
 api POST /api/v1/w/{workspace}/secrets/env
 api POST /api/v1/w/{workspace}/secrets/{name}/request
 api POST /api/v1/w/{workspace}/sources/{id}/sync
+api POST /api/v1/w/{workspace}/tasks/{key}/merge
 api POST /api/v1/w/{workspace}/tokens
 api POST /api/v1/w/{workspace}/webhooks/{id}/test
+api POST /api/v1/w/{workspace}/worktrees/{id}/abandon
+api POST /api/v1/w/{workspace}/worktrees/{id}/accept-loss
+api POST /api/v1/w/{workspace}/worktrees/{id}/remove
 api POST /api/v1/workspaces
 api POST /desktop/connect
 api POST /hooks/github/{id}
@@ -291,6 +298,11 @@ change decision.close arg note
 change decision.close arg note optional
 change decision.delete
 change decision.delete arg id
+change decision.merge.close
+change decision.merge.close arg decision
+change decision.merge.pick
+change decision.merge.pick arg answer
+change decision.merge.pick arg decision
 change decision.open
 change decision.open arg action
 change decision.open arg action optional
@@ -666,6 +678,14 @@ change notify arg message
 change notify arg task
 change notify arg task optional
 change notify arg user
+change operation.cancel
+change operation.cancel arg id
+change operation.close
+change operation.close arg id
+change operation.close arg request_id
+change operation.close arg request_id optional
+change operation.close arg words
+change operation.close arg words optional
 change preference.create
 change preference.create arg body
 change preference.create arg decision
@@ -995,6 +1015,11 @@ change task.create arg waiting_on_note
 change task.create arg waiting_on_note optional
 change task.delete
 change task.delete arg id
+change task.merge
+change task.merge arg ask
+change task.merge arg ask optional
+change task.merge arg request_id
+change task.merge arg task
 change task.move
 change task.move arg id
 change task.move arg project
@@ -1163,6 +1188,18 @@ change workspace.update arg name
 change workspace.update arg name optional
 change workspace.update arg settings
 change workspace.update arg settings optional
+change worktree.abandon
+change worktree.abandon arg expect
+change worktree.abandon arg words
+change worktree.abandon arg words optional
+change worktree.abandon arg worktree
+change worktree.accept_loss
+change worktree.accept_loss arg worktree
+change worktree.remove
+change worktree.remove arg confirms
+change worktree.remove arg confirms optional
+change worktree.remove arg request_id
+change worktree.remove arg worktree
 cli ack
 cli agents
 cli approval

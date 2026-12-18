@@ -131,14 +131,11 @@ func (c *cx) sourceOf(projectID string) (core.ProjectSource, bool, error) {
 // personAdmin opens a source write: a person (no run's token), with the
 // project in reach; the project and its live source.
 func (c *cx) personAdmin(ref string) (core.Project, core.ProjectSource, bool, error) {
-	if c.run != nil || c.actor.Kind != core.KindPerson {
-		return core.Project{}, core.ProjectSource{}, false, forbidden("a project's source is set by a person who is its admin")
-	}
 	p, err := c.project(ref)
 	if err != nil {
 		return p, core.ProjectSource{}, false, err
 	}
-	if err := c.mayWriteIn(p.ID); err != nil {
+	if err := c.projectAdmin(p.ID, "setting a project's source"); err != nil {
 		return p, core.ProjectSource{}, false, err
 	}
 	s, there, err := c.sourceOf(p.ID)

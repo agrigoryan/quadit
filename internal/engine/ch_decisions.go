@@ -370,6 +370,9 @@ func decisionUpdate(c *cx, a decisionUpdateArgs) error {
 	if err != nil {
 		return err
 	}
+	if err := notMerge(d); err != nil {
+		return err
+	}
 	if d.CreatedBy != c.actor.UserID && !c.actor.Role.AtLeast(core.RoleAdmin) {
 		return forbidden("only the one who asked can edit a decision")
 	}
@@ -415,6 +418,9 @@ func decisionPick(c *cx, a decisionPickArgs) error {
 	before := c.tx.Seq()
 	d, t, err := c.decisionTask(a.ID)
 	if err != nil {
+		return err
+	}
+	if err := notMerge(d); err != nil {
 		return err
 	}
 	if err := c.mayAnswer(d); err != nil {
@@ -647,6 +653,9 @@ func decisionUnclear(c *cx, a decisionUnclearArgs) error {
 	if err != nil {
 		return err
 	}
+	if err := notMerge(d); err != nil {
+		return err
+	}
 	if d.CreatedBy != c.actor.UserID {
 		return forbidden("only the one who asked can say the answer is unclear")
 	}
@@ -693,6 +702,9 @@ func decisionClose(c *cx, a decisionCloseArgs) error {
 	before := c.tx.Seq()
 	d, t, err := c.decisionTask(a.ID)
 	if err != nil {
+		return err
+	}
+	if err := notMerge(d); err != nil {
 		return err
 	}
 	// Who may not write in the task's project learns nothing of the question.
@@ -775,7 +787,8 @@ func (c *cx) closeQuestion(d *core.Decision, t Work, note string) error {
 // settleQuestions closes as no longer needed the questions of task t in
 // the states given whose asker is askedBy ("" for any).
 func (c *cx) settleQuestions(t Work, states []string, askedBy string) error {
-	conds := []store.Cond{store.Eq("thread_id", t.ThreadID), store.In("state", states), store.Live}
+	// A merge decision is settled by its own acts and its tree's end (2.7).
+	conds := []store.Cond{store.Eq("thread_id", t.ThreadID), store.In("state", states), store.Ne("kind", core.DecisionMerge), store.Live}
 	if askedBy != "" {
 		conds = append(conds, store.Eq("created_by", askedBy))
 	}
@@ -815,6 +828,9 @@ func decisionDelete(c *cx, a idArgs) error {
 	if err != nil {
 		return err
 	}
+	if err := notMerge(d); err != nil {
+		return err
+	}
 	if d.CreatedBy != c.actor.UserID && !c.actor.Role.AtLeast(core.RoleAdmin) {
 		return forbidden("only the one who asked, or an admin, can delete a decision")
 	}
@@ -848,6 +864,9 @@ func decisionRestore(c *cx, a idArgs) error {
 	// its task or chat is named.
 	o, err := c.ownerInReach(d.ThreadID, "decision", a.ID)
 	if err != nil {
+		return err
+	}
+	if err := notMerge(d); err != nil {
 		return err
 	}
 	t := o.work

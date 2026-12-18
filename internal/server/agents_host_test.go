@@ -7,6 +7,7 @@ import (
 
 	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/runner/seam"
 	"github.com/agrigoryan/quadit/internal/server"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
@@ -22,6 +23,10 @@ type hostHere struct {
 func (a *hostHere) HostID() string { return a.host }
 func (a *hostHere) CanHold() bool  { return true }
 func (a *hostHere) Holding() bool  { return a.h != nil }
+func (a *hostHere) Wake()          {}
+func (a *hostHere) Await(context.Context, string) (seam.Outcome, error) {
+	return seam.Outcome{}, errors.New("no runner here")
+}
 func (a *hostHere) Here(ctx context.Context, seenHost string, seenFence int64) error {
 	if seenHost == "" {
 		h, err := a.e().TakeHold(ctx, engine.HoldOptions{Host: a.host})

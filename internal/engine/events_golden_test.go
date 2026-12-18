@@ -464,6 +464,22 @@ func eventScenario(t *testing.T, st store.Store, quiet bool) (evs []core.Event, 
 	do("chat.delete", M{"id": chat.Key})
 	do("chat.restore", M{"id": chat.Key})
 
+	// Merges and worktrees: a chat's run asks them, with its token, never
+	// quiet (quiet is an admin's bringing in history), so not among the
+	// changes whose events say so.
+	byRun := func(a Actor, typ string, args any) *Result {
+		t.Helper()
+		raw, _ := json.Marshal(args)
+		ch := Change{ID: id.New(), Type: typ, Args: raw}
+		ran[typ] = true
+		res, err := e.Apply(ctx, ws.ID, a, ch)
+		if err != nil {
+			t.Fatalf("%s: %v", typ, err)
+		}
+		return res
+	}
+	eventMerges(t, e, hold, st, ws.ID, owner.ID, do, byRun)
+
 	do("workspace.delete", M{"confirm": "events"})
 
 	for _, typ := range ChangeTypes() {
@@ -569,4 +585,96 @@ func eventRuns(t *testing.T, e *Engine, h *Hold, st store.Store, ws, owner, arti
 	again := do("run.retry", M{"id": latest[0].ID}).Ref
 	do("run.stop", M{"id": again})
 	do("session.fresh", M{"task": "SVA-1", "agent": "@artist"})
+}
+
+// eventMerges is the scenario's part on merges and worktrees: a chat's
+// run asks a merge of a done task it handed off (canceled), and two
+// --asks the holder checks and ends asked, whose merge decisions the
+// person declines and closes; the tree is removed (another machine's
+// removal, closed by its row), abandoned, and its loss accepted.
+func eventMerges(t *testing.T, e *Engine, h *Hold, st store.Store, ws, owner string, do func(typ string, args any) *Result,
+	byRun func(a Actor, typ string, args any) *Result) {
+	t.Helper()
+	ctx := context.Background()
+	type M = map[string]any
+	db := st.In(ws)
+	r := e.Runner(ctx, h)
+	fence := seam.Fence(h.Fence())
+	ok := func(what string, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+	}
+	do("project.create", M{"key": "MRG", "name": "Merges"})
+	testdb.Agents(t, st, ws, "MRG")
+	var p core.Project
+	ok("MRG", db.Get(ctx, &p, store.Eq("key", "MRG")))
+	ok("its source", st.Write(ctx, ws, func(tx store.Tx) error {
+		_, err := tx.Update(ctx, "project_sources", map[string]any{"mode": core.FolderWorktree, "base": "main", "merge_policy": core.MergeAuto,
+			"push_policy": core.PushNever, "common_dir": "/src/MRG/.git", "common_id": "2:MRG", "base_ref": "refs/heads/main", "checked_binding": h.Binding()},
+			store.Eq("project_id", p.ID), store.Null("retired_at"))
+		return err
+	}))
+	do("agent.create", M{"program": "claude", "name": "Merger", "handle": "merger", "role": "member"})
+	// Never quiet: a quiet chat asks no run of its agent.
+	raw, _ := json.Marshal(M{"project": "MRG", "agent": "@merger", "message": "Draw the gate, then merge it"})
+	made, err := e.Apply(ctx, ws, Actor{UserID: owner, InstallAdmin: true}, Change{ID: id.New(), Type: "chat.create", Args: raw})
+	ok("the merging chat", err)
+	chat := made.Key
+	g, wait, err := r.Grant(fence, id.New())
+	if err != nil || g == nil || g.Chat.Key != chat {
+		t.Fatalf("the merging chat's grant: %+v, %v, %v", g, wait, err)
+	}
+	ok("launch", errors.Join(r.Preparing(g.Ref), r.Launched(g.Ref)))
+	_, err = r.Accept(g.Ref, seam.Accepted{ID: id.New(), ProgramSession: id.New(), SessionGen: g.Session.Generation})
+	ok("accept", err)
+	var token core.APIToken
+	ok("its token", db.Get(ctx, &token, store.Eq("run_id", g.Ref.Run)))
+	var run core.Run
+	ok("its run", db.Get(ctx, &run, store.Eq("id", g.Ref.Run)))
+	merger := Actor{UserID: run.AgentID, Run: run.ID, Token: token.ID}
+	key := byRun(merger, "task.create", M{"project": "MRG", "title": "Draw the gate"}).Key
+	do("task.update", M{"id": key, "status": "Done"})
+	var task core.Task
+	ok("the task", db.Get(ctx, &task, store.Eq("key", key)))
+	var src core.ProjectSource
+	ok("the source", db.Get(ctx, &src, store.Eq("project_id", p.ID), store.Null("retired_at")))
+	base, head := strings.Repeat("0", 40), strings.Repeat("1", 40)
+	now := e.Now()
+	tree := core.Worktree{ID: id.New(), WorkspaceID: ws, ProjectID: p.ID, SourceID: src.ID, SourceRev: src.Rev, Binding: h.Binding(), TaskID: task.ID,
+		Generation: 1, Slot: 1, AgentID: run.AgentID, Branch: "quadit/" + key + "-gate", Base: "main", BaseOID: base, Setup: "none", Disk: core.DiskMade,
+		RunHead: head, RunHeadAt: now, SeenAt: now, CreatedAt: now, OpenedAt: now, UpdatedSeq: 1}
+	ok("the tree", st.Write(ctx, ws, func(tx store.Tx) error { return tx.Insert(ctx, tree) }))
+
+	merge := byRun(merger, "task.merge", M{"task": key, "request_id": id.New()}).Ref
+	do("operation.cancel", M{"id": merge})
+	asked := func() string {
+		t.Helper()
+		op := byRun(merger, "task.merge", M{"task": key, "ask": true, "request_id": id.New()}).Ref
+		ok("start", r.Start(fence, seam.OpStart{ID: op, Kind: seam.OpMerge, Tree: tree.ID}))
+		ok("checked", r.Step(fence, op, seam.StepNone, seam.StepChecked, seam.StepFacts{Checked: &seam.MergeChecked{BaseBefore: base, Head: head}}))
+		ok("asked", r.Finish(fence, op, seam.Outcome{State: seam.OpDone, Outcome: seam.Asked}))
+		var link core.MergeApproval
+		ok("the merge decision", db.Get(ctx, &link, store.Eq("ask_operation_id", op)))
+		return link.DecisionID
+	}
+	do("decision.merge.pick", M{"decision": asked(), "answer": "no"})
+	do("decision.merge.close", M{"decision": asked()})
+	removal := do("worktree.remove", M{"worktree": tree.ID, "request_id": id.New()}).Ref
+	ok("foreign", st.Write(ctx, ws, func(tx store.Tx) error {
+		_, err := tx.Update(ctx, "operations", map[string]any{"binding": h.Binding() + 100}, store.Eq("id", removal))
+		return err
+	}))
+	do("operation.close", M{"id": removal, "words": "that machine is gone"})
+	var seen core.Worktree
+	ok("the tree", db.Get(ctx, &seen, store.Eq("id", tree.ID)))
+	do("worktree.abandon", M{"worktree": tree.ID, "expect": M{"version": seen.UpdatedSeq}, "words": "kept"})
+	ok("lost", st.Write(ctx, ws, func(tx store.Tx) error {
+		_, err := tx.Update(ctx, "worktrees", map[string]any{"end_state": core.TreeLost, "disk": core.DiskGone, "ended_by": nil}, store.Eq("id", tree.ID))
+		return err
+	}))
+	do("worktree.accept_loss", M{"worktree": tree.ID})
+	ok("the end", r.End(g.Ref, seam.Ended{ID: id.New(), State: core.RunDone, Final: "Merged.", SessionGen: g.Session.Generation}))
+	ok("the reap", r.Reaped(fence, g.Ref.ClaimID))
 }

@@ -1,0 +1,200 @@
+// Operations as people read them (design note v3.2, 3.9): one projection
+// for every reader, with what each may see.
+
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/runner/seam"
+	"github.com/agrigoryan/quadit/internal/store"
+)
+
+// OpFacts is an operation with what deciding its readers needs: its merge's
+// row, its tree's project, and the steps.
+type OpFacts struct {
+	Op        core.Operation
+	Merge     *core.OperationMerge
+	ProjectID string
+	Steps     []core.OperationStep
+}
+
+// OperationFacts reads an operation of a workspace.
+func (e *Engine) OperationFacts(ctx context.Context, workspaceID, opID string) (OpFacts, bool, error) {
+	db := e.st.In(workspaceID)
+	var f OpFacts
+	if there, err := store.Find(ctx, db, &f.Op, store.Eq("id", opID)); err != nil || !there {
+		return f, false, err
+	}
+	var tree core.Worktree
+	if err := db.Get(ctx, &tree, store.Eq("id", f.Op.WorktreeID)); err != nil {
+		return f, false, err
+	}
+	f.ProjectID = tree.ProjectID
+	if f.Op.Kind == core.OpMerge {
+		var m core.OperationMerge
+		if err := db.Get(ctx, &m, store.Eq("operation_id", opID)); err != nil {
+			return f, false, err
+		}
+		f.Merge = &m
+	}
+	if err := db.List(ctx, &f.Steps, store.Q{Where: []store.Cond{store.Eq("operation_id", opID)}, Order: "n"}); err != nil {
+		return f, false, err
+	}
+	return f, true, nil
+}
+
+// OperationSight is what a reader of an operation may see beyond the
+// task's readers' fields: its origin (ThreadReach on the chat that asked a
+// merge), and its diagnostics and steps (a merge's origin readers, a
+// removal's project admins).
+type OperationSight struct {
+	Origin, Diagnostics bool
+}
+
+// OperationView is an operation as 3.9 projects it.
+type OperationView struct {
+	ID          string          `json:"id"`
+	Kind        string          `json:"kind"`
+	TaskID      *string         `json:"task_id"`
+	WorktreeID  string          `json:"worktree_id"`
+	State       string          `json:"state"`
+	Outcome     string          `json:"outcome"`
+	Result      json.RawMessage `json:"result"`
+	InventoryID *string         `json:"inventory_id"`
+	// AskedBy is a person's removal's asker to every reader; a merge's to
+	// its origin's readers alone.
+	AskedBy      *string `json:"asked_by"`
+	Ask          *bool   `json:"ask"`
+	ChatThreadID *string `json:"chat_thread_id"`
+	RunID        *string `json:"run_id"`
+	DecisionID   *string `json:"decision_id"`
+	// ByAgent says a merge was asked by an agent, to a reader who does not
+	// see its origin.
+	ByAgent     bool         `json:"by_agent,omitempty"`
+	Diagnostics *string      `json:"diagnostics,omitempty"`
+	Steps       []OpStepView `json:"steps,omitempty"`
+	CreatedAt   int64        `json:"created_at"`
+	StartedAt   *int64       `json:"started_at"`
+	EndedAt     *int64       `json:"ended_at"`
+	UpdatedSeq  int64        `json:"updated_seq"`
+}
+
+// OpStepView is a step as its readers see it.
+type OpStepView struct {
+	N    int             `json:"n"`
+	Step string          `json:"step"`
+	At   int64           `json:"at"`
+	Data json.RawMessage `json:"data,omitempty"`
+}
+
+// publicResult is the result every reader of the task sees: no paths, no
+// recovered evidence.
+type publicResult struct {
+	Why        string `json:"why,omitempty"`
+	Merged     string `json:"merged,omitempty"`
+	Pushed     bool   `json:"pushed,omitempty"`
+	Inventory  string `json:"inventory,omitempty"`
+	NoDecision string `json:"no_decision,omitempty"`
+	Decision   string `json:"decision,omitempty"`
+	Head       string `json:"head,omitempty"`
+	Base       string `json:"base,omitempty"`
+	MayPush    bool   `json:"may_push,omitempty"`
+}
+
+// ViewOperation projects an operation for a reader with sight.
+func ViewOperation(f OpFacts, sight OperationSight) OperationView {
+	op := f.Op
+	v := OperationView{ID: op.ID, Kind: op.Kind, TaskID: strPtr(op.TaskID), WorktreeID: op.WorktreeID, State: op.State, Outcome: op.Outcome,
+		InventoryID: strPtr(op.InventoryID), CreatedAt: op.CreatedAt, StartedAt: intPtr(op.StartedAt), EndedAt: intPtr(op.EndedAt), UpdatedSeq: op.UpdatedSeq}
+	var res opResult
+	_ = json.Unmarshal(op.Result, &res)
+	pub := publicResult{Why: res.Reason, Inventory: res.Inventory, NoDecision: res.NoDecision, Decision: res.Decision}
+	var steps []seam.StepRecord
+	for _, st := range f.Steps {
+		rec := seam.StepRecord{Name: seam.StepName(st.Step)}
+		if json.Unmarshal(st.Data, &rec.Facts) == nil {
+			steps = append(steps, rec)
+		}
+	}
+	if m := mergedOf(op, steps); m != nil {
+		pub.Merged = m.OID
+	}
+	pub.Pushed = op.Outcome == seam.MergedPushed
+	if res.Asked != nil {
+		pub.Head, pub.Base, pub.MayPush = res.Asked.Head, res.Asked.Base, res.Asked.MayPush
+	}
+	v.Result, _ = json.Marshal(pub)
+	switch {
+	case op.Origin == core.OpByPerson:
+		v.AskedBy = strPtr(op.AskedBy)
+	case f.Merge != nil && sight.Origin:
+		m := f.Merge
+		v.AskedBy, v.Ask, v.ChatThreadID, v.RunID, v.DecisionID = strPtr(op.AskedBy), &m.Ask, strPtr(string(m.ChatThreadID)), strPtr(m.RunID), strPtr(m.DecisionID)
+	case f.Merge != nil:
+		v.ByAgent = op.Origin == core.OpByRun
+	}
+	if sight.Diagnostics {
+		d := op.Diagnostics
+		v.Diagnostics = &d
+		for _, s := range f.Steps {
+			v.Steps = append(v.Steps, OpStepView{N: s.N, Step: s.Step, At: s.At, Data: s.Data})
+		}
+	}
+	return v
+}
+
+// OperationWords is what a held merge's caller is told of its end: the
+// runner's reason (or the outcome), its words and paths.
+func OperationWords(op core.Operation) (reason, words string, paths []string) {
+	var res opResult
+	_ = json.Unmarshal(op.Result, &res)
+	reason = res.Reason
+	if reason == "" && op.State != core.OpDone {
+		reason = op.Outcome
+	}
+	return reason, op.Diagnostics, res.Paths
+}
+
+// OperationEnded says an operation's held call has its answer: it is
+// neither queued nor running.
+func OperationEnded(op core.Operation) bool {
+	return op.State != core.OpQueued && op.State != core.OpRunning
+}
+
+// CallerLeft cancels a merge still queued whose held call went away
+// (3.7): canceled caller_left, by its asker's write.
+func (e *Engine) CallerLeft(ctx context.Context, workspaceID string, op core.Operation) error {
+	if op.AskedBy == "" {
+		return nil
+	}
+	return e.System(ctx, workspaceID, op.AskedBy, func(s *Sys) error {
+		c := s.c
+		var now core.Operation
+		if err := c.tx.Get(c.ctx, &now, store.Eq("id", op.ID)); err != nil || now.State != core.OpQueued {
+			return err
+		}
+		err := c.setOp(&now, map[string]any{"state": core.OpCanceled, "outcome": "caller_left", "ended_at": c.at}, store.Eq("state", core.OpQueued))
+		if e, ok := errors.AsType[*Error](err); ok && e.Reason == "changed_since" {
+			return nil // started meanwhile: it runs to its end
+		}
+		return err
+	})
+}
+
+func strPtr(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+func intPtr(n int64) *int64 {
+	if n == 0 {
+		return nil
+	}
+	return &n
+}

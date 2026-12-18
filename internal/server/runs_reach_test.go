@@ -99,6 +99,9 @@ var ownChatOnly = map[string]bool{
 	"GET /api/v1/w/{workspace}/chats/{ref}":             true,
 	"GET /api/v1/w/{workspace}/chats/{ref}/runs":        true,
 	"GET /api/v1/w/{workspace}/chats/{ref}/run-outlook": true,
+	// An operation is its chat's to read (a removal, a project admin
+	// person's): walked with no operation of its chat.
+	"GET /api/v1/w/{workspace}/operations/{id}": true,
 }
 
 // opens are the routes a run's token may reach, written out here, apart
@@ -164,6 +167,10 @@ func (f *runFixture) opens() []runRoute {
 		// Secrets it may send but never read.
 		{"GET " + ws + "/secrets", w + "/secrets"},
 		{"POST " + ws + "/secrets/{name}/request", w + "/secrets/NONE/request"},
+		// The merge its chat's task asks (quadit task merge), held to its
+		// end, and the operation it reads after.
+		{"POST " + ws + "/tasks/{key}/merge", w + "/tasks/" + f.key + "/merge"},
+		{"GET " + ws + "/operations/{id}", w + "/operations/x"},
 		// Its changes, and MCP, whose every call is one of these routes.
 		{"POST " + ws + "/changes", w + "/changes"},
 		{"POST /mcp", "/mcp"},

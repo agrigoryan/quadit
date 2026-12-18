@@ -580,6 +580,23 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 	for _, tree := range trees.Worktrees {
 		rw.n.name(tree.ID, "worktree "+tree.Branch)
 	}
+	// An operation on OPS-1's tree: the owner's removal, queued.
+	for _, tree := range trees.Worktrees {
+		if !strings.HasPrefix(tree.Branch, "quadit/OPS-1") {
+			continue
+		}
+		if err := st.In(laptop.ws).Get(t.Context(), &tree, store.Eq("id", tree.ID)); err != nil {
+			t.Fatal(err)
+		}
+		op := core.Operation{ID: id.New(), WorkspaceID: laptop.ws, Kind: core.OpRemove, Origin: core.OpByPerson, SourceID: tree.SourceID, WorktreeID: tree.ID,
+			TaskID: tree.TaskID, Binding: tree.Binding, State: core.OpQueued, AskedBy: s.ownerID(t), RequestID: id.New(), Intent: strings.Repeat("a", 64),
+			CreatedAt: time.Now().UnixMilli(), UpdatedSeq: 1}
+		if err := st.In(laptop.ws).Insert(t.Context(), op); err != nil {
+			t.Fatal(err)
+		}
+		rw.ids["operation"] = op.ID
+		rw.n.name(op.ID, "operation removal")
+	}
 	change(nil, rw.artist, "task.take", M{"id": "SVA-1", "minutes": 24 * 60})
 	change(owner, "", "watch.set", M{"subject": "OPS-1"})
 	change(bea, "", "watch.set", M{"subject": "SVA-1"})
@@ -808,6 +825,7 @@ func (rw *richWorkspace) reads() []read {
 	)
 	add(inWS("/agents/host", "/agents/host")...)
 	add(inWS("/projects/{key}/source", "/projects/SVA/source", "/projects/OPS/source", "/projects/NOPE/source")...)
+	add(inWS("/operations/{id}", "/operations/"+id("operation"), "/operations/"+id("operation")+"?wait=0", "/operations/nonsense")...)
 
 	// Orientation.
 	add(inWS("/me", "/me", "/me?format=text")...)
