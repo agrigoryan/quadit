@@ -363,8 +363,8 @@ func namesAnAdmin(f *WorktreeFacts, in InspectInput) bool {
 	return false
 }
 
-// GitFileNames is the admin dir a folder's .git file names; "" when it
-// has no .git, or one that is no file naming a dir.
+// GitFileNames is the admin dir a folder's .git file names, cleaned; ""
+// when it has no .git, or one that is no file naming a dir.
 func GitFileNames(folder string) (string, error) {
 	path := filepath.Join(folder, ".git")
 	st, err := os.Lstat(path)
@@ -388,7 +388,8 @@ func GitFileNames(folder string) (string, error) {
 	if !filepath.IsAbs(named) {
 		named = filepath.Join(folder, named)
 	}
-	return named, nil
+	// Cleaned: git for Windows writes D:/…, the runner's paths are D:\….
+	return filepath.Clean(named), nil
 }
 
 // CheckoutCommon is the common dir of the checkout whose top folder is
