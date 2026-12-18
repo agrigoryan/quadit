@@ -216,3 +216,56 @@ func sameTranscripts(t *testing.T, src, dst store.DB) {
 		t.Error("no run ended stopped to compare")
 	}
 }
+
+// TestARetryAheadOfItsRunComes: an archive gives a table's rows in
+// batches as they lie; a retry, or a continuation, may be in a batch before
+// the run it follows. Those keys are checked at the commit, so it comes.
+func TestARetryAheadOfItsRunComes(t *testing.T) {
+	testdb.Each(t, func(t *testing.T, src store.Store) {
+		ctx := context.Background()
+		files, _ := blob.NewDisk(t.TempDir())
+		ws, _, _ := withRuns(t, src, files)
+		db := src.In(ws.ID)
+		var done core.Run
+		if err := db.Get(ctx, &done, store.Eq("state", core.RunDone)); err != nil {
+			t.Fatal(err)
+		}
+		like := func() core.Run {
+			r := done
+			r.ID, r.ClaimID, r.RetryOf, r.ContinuesRun = id.New(), "", "", ""
+			return r
+		}
+		first, retry, cont := like(), like(), like()
+		retry.RetryOf, cont.ContinuesRun = first.ID, first.ID
+		// Stored, and so dumped, in this order: more runs between than a
+		// batch of a restore holds.
+		err := src.Write(ctx, ws.ID, func(tx store.Tx) error {
+			rows := []any{retry, cont}
+			for range 600 {
+				rows = append(rows, like())
+			}
+			for _, r := range append(rows, first) {
+				if err := tx.Insert(ctx, r); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var archive bytes.Buffer
+		if _, err := backup.Write(ctx, src, files, nil, "test", &archive); err != nil {
+			t.Fatal(err)
+		}
+		testdb.Each(t, func(t *testing.T, dst store.Store) {
+			if _, err := backup.Restore(ctx, dst, files, nil, bytes.NewReader(archive.Bytes())); err != nil {
+				t.Fatal(err)
+			}
+			var back core.Run
+			if err := dst.In(ws.ID).Get(ctx, &back, store.Eq("id", retry.ID)); err != nil || back.RetryOf != first.ID {
+				t.Errorf("the retry after a restore: %+v, %v", back, err)
+			}
+		})
+	})
+}

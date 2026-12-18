@@ -178,13 +178,17 @@ func (c *cx) notifyWatchers(t Work, typ string, what about) error {
 	// Watching a task's epic or its project is watching the task; watching
 	// a project is watching its chats.
 	subjects := []string{t.ID, t.ProjectID}
+	kinds := map[string]string{t.ID: t.Kind(), t.ProjectID: "project"}
 	if t.Task != nil && t.Task.EpicID != "" {
 		subjects = append(subjects, t.Task.EpicID)
+		kinds[t.Task.EpicID] = "epic"
 	}
 	var ws []core.Watcher
 	if err := c.tx.List(c.ctx, &ws, store.Where(store.In("subject_id", subjects))); err != nil {
 		return err
 	}
+	// A subject is of one kind: a page or a chat may have a task's id.
+	ws = slices.DeleteFunc(ws, func(w core.Watcher) bool { return kinds[w.SubjectID] != w.SubjectType })
 	for _, w := range ws {
 		if err := c.notify(w.UserID, typ, taskNote(t, what, false)); err != nil {
 			return err
@@ -199,7 +203,7 @@ func (c *cx) notifyWatchers(t Work, typ string, what about) error {
 // that hears of the project's tasks.
 func (c *cx) notifyEpicWatchers(typ string, e core.Epic, n core.Notification) error {
 	var ws []core.Watcher
-	if err := c.tx.List(c.ctx, &ws, store.Where(store.Eq("subject_id", e.ID))); err != nil {
+	if err := c.tx.List(c.ctx, &ws, store.Where(store.Eq("subject_type", "epic"), store.Eq("subject_id", e.ID))); err != nil {
 		return err
 	}
 	n.Addressed = false
@@ -224,7 +228,7 @@ func (c *cx) watch(userID, subjectType, subjectID string) error {
 		return err
 	}
 	return c.tx.Upsert(c.ctx, core.Watcher{WorkspaceID: c.ws, UserID: userID, SubjectType: subjectType, SubjectID: subjectID, CreatedAt: c.at},
-		"subject_id", "user_id")
+		"workspace_id", "subject_type", "subject_id", "user_id")
 }
 
 var markup = strings.NewReplacer("**", "", "__", "", "`", "", "~~", "", "# ", "", "> ", "", "- [ ] ", "", "- [x] ", "")

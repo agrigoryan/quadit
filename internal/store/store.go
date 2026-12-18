@@ -182,7 +182,8 @@ func NotIn[ID ~string](col string, v []ID) Cond { return Cond{col, "notin", Stri
 func InAnyCase(col string, vals []string) Cond { return Cond{col, "inanycase", vals} }
 
 // Unowned selects the threads no owner row is on (a task, a chat, an
-// epic or a page): a condition on the table threads alone.
+// epic or a page) of the thread's own workspace and project, NULL
+// projects compared as equal: a condition on the table threads alone.
 func Unowned() Cond { return Cond{"", "unowned", nil} }
 
 // Null is col IS NULL.

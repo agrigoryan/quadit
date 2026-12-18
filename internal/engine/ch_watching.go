@@ -42,7 +42,7 @@ func watchSet(c *cx, a watchSetArgs) error {
 		return err
 	}
 	if a.Watching != nil && !*a.Watching {
-		n, err := c.tx.Delete(c.ctx, "watchers", store.Eq("subject_id", subjectID), store.Eq("user_id", userID))
+		n, err := c.tx.Delete(c.ctx, "watchers", store.Eq("subject_type", a.Type), store.Eq("subject_id", subjectID), store.Eq("user_id", userID))
 		if err != nil || n == 0 {
 			return err
 		}
@@ -55,7 +55,7 @@ func watchSet(c *cx, a watchSetArgs) error {
 		}
 		return forbidden("you may not see this %s, so you cannot follow it", a.Type)
 	}
-	if n, err := c.tx.Count(c.ctx, "watchers", store.Eq("subject_id", subjectID), store.Eq("user_id", userID)); err != nil || n > 0 {
+	if n, err := c.tx.Count(c.ctx, "watchers", store.Eq("subject_type", a.Type), store.Eq("subject_id", subjectID), store.Eq("user_id", userID)); err != nil || n > 0 {
 		return err
 	}
 	w := core.Watcher{WorkspaceID: c.ws, UserID: userID, SubjectType: a.Type, SubjectID: subjectID, CreatedAt: c.at}

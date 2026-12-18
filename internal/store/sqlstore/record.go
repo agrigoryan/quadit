@@ -385,8 +385,12 @@ func (w *clause) addCond(m *meta, cond store.Cond) error {
 		if m.table.Name != "threads" {
 			return fmt.Errorf("store: only threads have owners, not %s", m.table.Name)
 		}
+		// Owned is owned by a row of the thread's own workspace and project:
+		// a NULL project on one side, which the composite key does not
+		// hold, is a fault the other side must share.
 		for _, owners := range []string{"tasks", "chats", "epics", "docs"} {
-			w.add("NOT EXISTS (SELECT 1 FROM " + owners + " o WHERE o.thread_id = threads.id)")
+			w.add("NOT EXISTS (SELECT 1 FROM " + owners + " o WHERE o.thread_id = threads.id AND o.workspace_id = threads.workspace_id" +
+				" AND (o.project_id = threads.project_id OR o.project_id IS NULL AND threads.project_id IS NULL))")
 		}
 		return nil
 	}

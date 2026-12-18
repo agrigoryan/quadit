@@ -658,7 +658,7 @@ func (c *cx) docComment(cm core.Message, a commentCreateArgs) error {
 		}
 	}
 	var ws []core.Watcher
-	if err := c.tx.List(c.ctx, &ws, store.Where(store.Eq("subject_id", doc.ID))); err != nil {
+	if err := c.tx.List(c.ctx, &ws, store.Where(store.Eq("subject_type", "doc"), store.Eq("subject_id", doc.ID))); err != nil {
 		return err
 	}
 	// Followers last, and not addressed: one already told above keeps that.

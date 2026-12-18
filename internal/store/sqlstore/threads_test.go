@@ -124,5 +124,60 @@ func TestThreadsHoldWhatTheirRowsCopy(t *testing.T) {
 		bad := msg(taskThread, "")
 		bad.Kind = "comment"
 		refused("a message of the kind of before", bad)
+
+		// A reply before its parent, and a retry and a continuation before
+		// the run they follow, load in one write, as an archive or an
+		// import may give them: those keys are checked at the commit.
+		later := msg(taskThread, "")
+		first, second := run(taskThread), run(taskThread)
+		second.State, first.State = core.RunFailed, core.RunFailed
+		retry, cont := run(taskThread), run(taskThread)
+		retry.State, cont.State = core.RunDone, core.RunDone
+		retry.RetryOf, cont.ContinuesRun = first.ID, second.ID
+		must(s.Write(ctx, ws, func(tx store.Tx) error {
+			for _, r := range []any{msg(taskThread, later.ID), later, retry, cont, first, second} {
+				if err := tx.Insert(ctx, r); err != nil {
+					return err
+				}
+			}
+			return nil
+		}))
+		refused("a reply to a message never given", msg(taskThread, id.New()))
+
+		// An owner's thread is of its own workspace.
+		ws2 := id.New()
+		must(s.Insert(ctx, core.Workspace{ID: ws2, Slug: "w" + ws2[len(ws2)-8:], Name: "W2", CreatedAt: 1, UpdatedAt: 1}))
+		theirs := core.Thread{ID: core.ThreadID(id.New()), WorkspaceID: ws2, ProjectID: project, Kind: core.ThreadTask, CreatedAt: 1}
+		must(s.In(ws2).Insert(ctx, theirs))
+		refused("a task on another workspace's thread", task(theirs.ID, 6))
+
+		// A page of no project on a thread of one: no key holds a NULL, so
+		// the consistency check counts it.
+		unowned := func() int {
+			t.Helper()
+			n, err := db.Count(ctx, "threads", store.Unowned())
+			must(err)
+			return n
+		}
+		loose := thread(core.ThreadDoc, project)
+		before := unowned()
+		must(db.Insert(ctx, core.Doc{ID: id.New(), WorkspaceID: ws, ThreadID: loose, Kind: "page", Title: "Loose", Rank: "a", CreatedBy: me, CreatedAt: 1, UpdatedAt: 1}))
+		if n := unowned(); n != before {
+			t.Errorf("a page of no project on a thread of one: %d threads counted unowned, then %d", before, n)
+		}
+		owned := thread(core.ThreadDoc, "")
+		must(db.Insert(ctx, core.Doc{ID: id.New(), WorkspaceID: ws, ThreadID: owned, Kind: "page", Title: "Fine", Rank: "a", CreatedBy: me, CreatedAt: 1, UpdatedAt: 1}))
+		if n := unowned(); n != before {
+			t.Errorf("a page of no project on a thread of none: %d threads counted unowned, then %d", before, n)
+		}
+		// What is left wrong on purpose goes, for the harness's own check.
+		for _, gone := range []struct {
+			db    store.DB
+			table string
+			cond  store.Cond
+		}{{db, "docs", store.Eq("thread_id", loose)}, {db, "threads", store.Eq("id", loose)}, {s.In(ws2), "threads", store.Eq("id", theirs.ID)}} {
+			_, err := gone.db.Delete(ctx, gone.table, gone.cond)
+			must(err)
+		}
 	})
 }

@@ -384,8 +384,9 @@ func (s *Server) handleShowInstallHealth(x *c) error {
 		{"webhooks_failing", "webhooks", []store.Cond{store.Live, store.Gt("failures", 0)}},
 		{"sources_failing", "doc_sources", []store.Cond{store.Live, store.Ne("last_error", "")}},
 		{"integrations_failing", "integrations", []store.Cond{store.Live, store.Ne("last_error", "")}},
-		// A thread left behind by its owner: the purge takes both, so any
-		// is a fault (engine.OrphanThreads).
+		// A thread left behind by its owner, or whose project is not its
+		// owner's: the purge takes both and a move moves both, so any is a
+		// fault (engine.OrphanThreads).
 		{"threads_without_owner", "threads", []store.Cond{store.Unowned()}},
 	}
 	for _, count := range counts {

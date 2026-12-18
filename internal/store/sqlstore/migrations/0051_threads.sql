@@ -18,7 +18,10 @@ INSERT INTO quadit_0051_needs_an_empty_database SELECT 1 WHERE EXISTS (SELECT 1 
     OR EXISTS (SELECT 1 FROM epics) OR EXISTS (SELECT 1 FROM comments) OR EXISTS (SELECT 1 FROM conversations)
     OR EXISTS (SELECT 1 FROM runs) OR EXISTS (SELECT 1 FROM decisions) OR EXISTS (SELECT 1 FROM attachments)
     OR EXISTS (SELECT 1 FROM notifications) OR EXISTS (SELECT 1 FROM handoffs) OR EXISTS (SELECT 1 FROM milestones)
-    OR EXISTS (SELECT 1 FROM task_links) OR EXISTS (SELECT 1 FROM doc_sources);
+    OR EXISTS (SELECT 1 FROM task_links) OR EXISTS (SELECT 1 FROM doc_sources) OR EXISTS (SELECT 1 FROM run_items)
+    OR EXISTS (SELECT 1 FROM run_transcripts) OR EXISTS (SELECT 1 FROM decision_options) OR EXISTS (SELECT 1 FROM task_labels)
+    OR EXISTS (SELECT 1 FROM task_relations) OR EXISTS (SELECT 1 FROM doc_blocks) OR EXISTS (SELECT 1 FROM doc_versions)
+    OR EXISTS (SELECT 1 FROM db_properties) OR EXISTS (SELECT 1 FROM db_views);
 DROP TABLE quadit_0051_needs_an_empty_database;
 
 -- Leaves first: a table goes before every table it refers to.
@@ -46,15 +49,18 @@ DROP TABLE milestones;
 DROP TABLE epics;
 
 -- A thread: the timeline of one owner. Its kind says which table the
--- owner is in; its project is the owner's (NULL for a page with none),
--- held by each owner's deferred key on (thread_id, project_id).
+-- owner is in, and its workspace is the owner's, both held by each
+-- owner's key on (thread_id, thread_kind, workspace_id); its project is
+-- the owner's (NULL for a page with none), held by each owner's deferred
+-- key on (thread_id, project_id), and where that key cannot hold (a NULL
+-- on one side) by the consistency check (store.Unowned).
 CREATE TABLE threads (
     id           {{ID}} PRIMARY KEY,
     workspace_id {{ID}} NOT NULL REFERENCES workspaces (id),
     project_id   {{ID}} REFERENCES projects (id),
     kind         TEXT NOT NULL CHECK (kind IN ('task', 'chat', 'epic', 'doc')),
     created_at   {{TS}} NOT NULL,
-    UNIQUE (id, kind),
+    UNIQUE (id, kind, workspace_id),
     UNIQUE (id, project_id)
 );
 
@@ -80,7 +86,7 @@ CREATE TABLE epics (
     updated_seq   {{BIGINT}} NOT NULL,
     completed_at  {{TS}},
     deleted_at    {{TS}},
-    FOREIGN KEY (thread_id, thread_kind) REFERENCES threads (id, kind),
+    FOREIGN KEY (thread_id, thread_kind, workspace_id) REFERENCES threads (id, kind, workspace_id),
     FOREIGN KEY (thread_id, project_id) REFERENCES threads (id, project_id) DEFERRABLE INITIALLY DEFERRED
 );
 CREATE INDEX epics_project ON epics (project_id, rank);
@@ -140,7 +146,7 @@ CREATE TABLE tasks (
     archived_at      {{TS}},
     deleted_at       {{TS}},
     deleted_by       {{ID}} REFERENCES users (id),
-    FOREIGN KEY (thread_id, thread_kind) REFERENCES threads (id, kind),
+    FOREIGN KEY (thread_id, thread_kind, workspace_id) REFERENCES threads (id, kind, workspace_id),
     FOREIGN KEY (thread_id, project_id) REFERENCES threads (id, project_id) DEFERRABLE INITIALLY DEFERRED
 );
 CREATE INDEX tasks_activity ON tasks (workspace_id, activity_seq);
@@ -177,7 +183,7 @@ CREATE TABLE chats (
     deleted_at   {{TS}},
     deleted_by   {{ID}} REFERENCES users (id),
     UNIQUE (workspace_id, number),
-    FOREIGN KEY (thread_id, thread_kind) REFERENCES threads (id, kind),
+    FOREIGN KEY (thread_id, thread_kind, workspace_id) REFERENCES threads (id, kind, workspace_id),
     FOREIGN KEY (thread_id, project_id) REFERENCES threads (id, project_id) DEFERRABLE INITIALLY DEFERRED
 );
 CREATE INDEX chats_activity ON chats (workspace_id, activity_seq);
@@ -216,7 +222,7 @@ CREATE TABLE docs (
     content_seq   {{BIGINT}} NOT NULL,
     archived_at   {{TS}},
     deleted_at    {{TS}},
-    FOREIGN KEY (thread_id, thread_kind) REFERENCES threads (id, kind),
+    FOREIGN KEY (thread_id, thread_kind, workspace_id) REFERENCES threads (id, kind, workspace_id),
     FOREIGN KEY (thread_id, project_id) REFERENCES threads (id, project_id) DEFERRABLE INITIALLY DEFERRED
 );
 CREATE INDEX docs_parent ON docs (workspace_id, parent_id, rank);
@@ -432,8 +438,10 @@ CREATE TABLE runs (
     cause_type        TEXT NOT NULL DEFAULT '',
     by_agent          {{BOOL}} NOT NULL DEFAULT FALSE,
     asked_by          {{ID}} REFERENCES users (id),
-    continues_run     {{ID}} REFERENCES runs (id),
-    retry_of          {{ID}} REFERENCES runs (id),
+    -- A run's predecessors are checked at commit, so that an archive or
+    -- an import may load a run before the one it continues or retries.
+    continues_run     {{ID}} REFERENCES runs (id) DEFERRABLE INITIALLY DEFERRED,
+    retry_of          {{ID}} REFERENCES runs (id) DEFERRABLE INITIALLY DEFERRED,
     line              {{ID}},
     generation        {{INT}} NOT NULL DEFAULT 0,
     runner_id         {{ID}} REFERENCES runners (id),
@@ -535,7 +543,9 @@ CREATE TABLE messages (
     updated_seq  {{BIGINT}} NOT NULL,
     deleted_at   {{TS}},
     UNIQUE (id, thread_id),
-    FOREIGN KEY (parent_id, thread_id) REFERENCES messages (id, thread_id),
+    -- Checked at commit: an archive or an import may load a reply before
+    -- its parent.
+    FOREIGN KEY (parent_id, thread_id) REFERENCES messages (id, thread_id) DEFERRABLE INITIALLY DEFERRED,
     FOREIGN KEY (decision_id, thread_id) REFERENCES decisions (id, thread_id),
     FOREIGN KEY (option_id, decision_id) REFERENCES decision_options (id, decision_id),
     CHECK (option_id IS NULL OR decision_id IS NOT NULL),

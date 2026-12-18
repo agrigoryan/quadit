@@ -383,15 +383,19 @@ func (run *purge) removed() {
 // errBatchFull ends a step's walk over the trash when the batch is full.
 var errBatchFull = errors.New("the batch is full")
 
-// rowsOf names the rows of one table that belong to what is purged.
+// rowsOf names the rows of one table that belong to what is purged: those
+// all of its conds select.
 type rowsOf struct {
 	table string
-	cond  store.Cond
+	conds []store.Cond
 }
+
+// rowsIn is the rows of table that all of conds select.
+func rowsIn(table string, conds ...store.Cond) rowsOf { return rowsOf{table, conds} }
 
 func (run *purge) delete(rows ...rowsOf) error {
 	for _, r := range rows {
-		if _, err := run.c.tx.Delete(run.ctx, r.table, r.cond); err != nil {
+		if _, err := run.c.tx.Delete(run.ctx, r.table, r.conds...); err != nil {
 			return err
 		}
 	}
@@ -418,7 +422,7 @@ func (run *purge) attachments(cond store.Cond) error {
 	if err := run.c.tx.List(run.ctx, &ats, store.Where(cond)); err != nil {
 		return err
 	}
-	if err := run.delete(rowsOf{"attachments", cond}); err != nil {
+	if err := run.delete(rowsIn("attachments", cond)); err != nil {
 		return err
 	}
 	for _, at := range ats {
@@ -455,7 +459,7 @@ func (run *purge) handoffs(cond store.Cond) error {
 		return err
 	}
 	for _, h := range rows {
-		if err := run.delete(rowsOf{"notifications", store.Eq("entity_id", h.ID)}, rowsOf{"handoffs", store.Eq("id", h.ID)}); err != nil {
+		if err := run.delete(rowsIn("notifications", store.Eq("entity_id", h.ID)), rowsIn("handoffs", store.Eq("id", h.ID))); err != nil {
 			return err
 		}
 		var chat core.Chat
@@ -489,8 +493,8 @@ func (run *purge) thread(th core.ThreadID) ([]string, error) {
 		for i, r := range runs {
 			ids[i] = r.ID
 		}
-		if err := run.delete(rowsOf{"api_tokens", store.In("run_id", ids)}, rowsOf{"changes", store.In("ref", ids)},
-			rowsOf{"run_items", store.In("run_id", ids)}, rowsOf{"run_transcripts", store.In("run_id", ids)}); err != nil {
+		if err := run.delete(rowsIn("api_tokens", store.In("run_id", ids)), rowsIn("changes", store.In("ref", ids)),
+			rowsIn("run_items", store.In("run_id", ids)), rowsIn("run_transcripts", store.In("run_id", ids))); err != nil {
 			return nil, err
 		}
 		for _, col := range []struct{ table, col string }{{"messages", "run_id"}, {"handoffs", "run_id"}, {"notifications", "run_id"},
@@ -521,18 +525,18 @@ func (run *purge) thread(th core.ThreadID) ([]string, error) {
 	if err := run.handoffs(store.Eq("thread_id", th)); err != nil {
 		return nil, err
 	}
-	if err := run.delete(rowsOf{"notifications", store.Eq("thread_id", th)}, rowsOf{"messages", store.Eq("thread_id", th)}); err != nil {
+	if err := run.delete(rowsIn("notifications", store.Eq("thread_id", th)), rowsIn("messages", store.Eq("thread_id", th))); err != nil {
 		return nil, err
 	}
 	for _, d := range ds {
 		if _, err := tx.Update(run.ctx, "decisions", map[string]any{"recommended_option_id": nil, "picked_option_id": nil}, store.Eq("id", d.ID)); err != nil {
 			return nil, err
 		}
-		if err := run.delete(rowsOf{"decision_options", store.Eq("decision_id", d.ID)}); err != nil {
+		if err := run.delete(rowsIn("decision_options", store.Eq("decision_id", d.ID))); err != nil {
 			return nil, err
 		}
 	}
-	err := run.delete(rowsOf{"decisions", store.Eq("thread_id", th)}, rowsOf{"runs", store.Eq("thread_id", th)}, rowsOf{"agent_sessions", store.Eq("thread_id", th)})
+	err := run.delete(rowsIn("decisions", store.Eq("thread_id", th)), rowsIn("runs", store.Eq("thread_id", th)), rowsIn("agent_sessions", store.Eq("thread_id", th)))
 	return said, err
 }
 
@@ -559,10 +563,11 @@ func (run *purge) tasksOf(f store.TaskFilter) error {
 		if err := run.handoffs(store.Eq("task_id", t.ID)); err != nil {
 			return err
 		}
-		if err := run.delete(rowsOf{"task_labels", store.Eq("task_id", t.ID)}, rowsOf{"task_relations", store.Eq("task_id", t.ID)}, rowsOf{"task_relations", store.Eq("related_task_id", t.ID)},
-			rowsOf{"task_links", store.Eq("task_id", t.ID)}, rowsOf{"watchers", store.Eq("subject_id", t.ID)}, rowsOf{"worktrees", store.Eq("task_id", t.ID)},
-			rowsOf{"refs", store.Eq("from_scope_id", t.ID)}, rowsOf{"refs", store.Eq("to_id", t.ID)}, rowsOf{"tasks", store.Eq("id", t.ID)},
-			rowsOf{"threads", store.Eq("id", t.ThreadID)}); err != nil {
+		if err := run.delete(rowsIn("task_labels", store.Eq("task_id", t.ID)), rowsIn("task_relations", store.Eq("task_id", t.ID)), rowsIn("task_relations", store.Eq("related_task_id", t.ID)),
+			rowsIn("task_links", store.Eq("task_id", t.ID)), rowsIn("watchers", store.Eq("subject_type", core.ThreadTask), store.Eq("subject_id", t.ID)), rowsIn("worktrees", store.Eq("task_id", t.ID)),
+			rowsIn("refs", store.Eq("from_scope_type", core.ThreadTask), store.Eq("from_scope_id", t.ID)), rowsIn("refs", store.Eq("to_type", core.ThreadTask), store.Eq("to_id", t.ID)),
+			rowsIn("tasks", store.Eq("id", t.ID)),
+			rowsIn("threads", store.Eq("id", t.ThreadID))); err != nil {
 			return err
 		}
 		if err := run.c.emitDeleted("task", t.ID, inTask(t)); err != nil {
@@ -591,8 +596,9 @@ func (run *purge) chats() error {
 		if err := run.unindex(said); err != nil {
 			return err
 		}
-		if err := run.delete(rowsOf{"watchers", store.Eq("subject_id", ch.ID)}, rowsOf{"refs", store.Eq("from_scope_id", ch.ID)}, rowsOf{"refs", store.Eq("to_id", ch.ID)},
-			rowsOf{"chats", store.Eq("id", ch.ID)}, rowsOf{"threads", store.Eq("id", ch.ThreadID)}); err != nil {
+		if err := run.delete(rowsIn("watchers", store.Eq("subject_type", core.ThreadChat), store.Eq("subject_id", ch.ID)),
+			rowsIn("refs", store.Eq("from_scope_type", core.ThreadChat), store.Eq("from_scope_id", ch.ID)), rowsIn("refs", store.Eq("to_type", core.ThreadChat), store.Eq("to_id", ch.ID)),
+			rowsIn("chats", store.Eq("id", ch.ID)), rowsIn("threads", store.Eq("id", ch.ThreadID))); err != nil {
 			return err
 		}
 		if err := run.c.emitDeleted("chat", string(ch.ID), inChat(ch)); err != nil {
@@ -636,7 +642,7 @@ func (run *purge) docs() error {
 			if _, err := tx.Update(run.ctx, "docs", map[string]any{"source_id": "", "source_path": "", "source_hash": ""}, store.Eq("source_id", src.ID)); err != nil {
 				return err
 			}
-			if err := run.delete(rowsOf{"doc_sources", store.Eq("id", src.ID)}); err != nil {
+			if err := run.delete(rowsIn("doc_sources", store.Eq("id", src.ID))); err != nil {
 				return err
 			}
 			// Told only to those who may see the page, as its own removal is.
@@ -645,11 +651,12 @@ func (run *purge) docs() error {
 				return err
 			}
 		}
-		if err := run.delete(rowsOf{"doc_blocks", store.Eq("doc_id", doc.ID)}, rowsOf{"doc_versions", store.Eq("doc_id", doc.ID)},
-			rowsOf{"db_properties", store.Eq("database_id", doc.ID)}, rowsOf{"db_views", store.Eq("database_id", doc.ID)},
-			rowsOf{"watchers", store.Eq("subject_id", doc.ID)},
-			rowsOf{"refs", store.Eq("from_scope_id", doc.ID)}, rowsOf{"refs", store.Eq("to_id", doc.ID)}, rowsOf{"docs", store.Eq("id", doc.ID)},
-			rowsOf{"threads", store.Eq("id", doc.ThreadID)}); err != nil {
+		if err := run.delete(rowsIn("doc_blocks", store.Eq("doc_id", doc.ID)), rowsIn("doc_versions", store.Eq("doc_id", doc.ID)),
+			rowsIn("db_properties", store.Eq("database_id", doc.ID)), rowsIn("db_views", store.Eq("database_id", doc.ID)),
+			rowsIn("watchers", store.Eq("subject_type", core.ThreadDoc), store.Eq("subject_id", doc.ID)),
+			rowsIn("refs", store.Eq("from_scope_type", core.ThreadDoc), store.Eq("from_scope_id", doc.ID)), rowsIn("refs", store.Eq("to_type", core.ThreadDoc), store.Eq("to_id", doc.ID)),
+			rowsIn("docs", store.Eq("id", doc.ID)),
+			rowsIn("threads", store.Eq("id", doc.ThreadID))); err != nil {
 			return err
 		}
 		if err := run.c.emit(event{seq: tx.NextSeq(), typ: "doc.deleted", entity: "doc", entityID: doc.ID, place: inDoc(doc), audience: docAudience(doc), data: core.EventData{ID: doc.ID, Gone: true, ThreadID: doc.ThreadID}}); err != nil {
@@ -693,7 +700,7 @@ func (run *purge) filesOf(files []core.File) error {
 		if used > 0 {
 			continue
 		}
-		if err := run.delete(rowsOf{"attachments", store.Eq("file_id", f.ID)}, rowsOf{"files", store.Eq("id", f.ID)}); err != nil {
+		if err := run.delete(rowsIn("attachments", store.Eq("file_id", f.ID)), rowsIn("files", store.Eq("id", f.ID))); err != nil {
 			return err
 		}
 		run.blobKeys = append(run.blobKeys, f.StorageKey)

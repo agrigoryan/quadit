@@ -51,10 +51,12 @@ func (who *viewer) docByID(ctx context.Context, ref string) (core.Doc, error) {
 	return doc, nil
 }
 
-// visibleDocs lists, in their order, the pages the caller may see.
+// visibleDocs lists, in their order, the pages the caller may see. A rank
+// is among siblings, so pages of two parents may share one: the order they
+// were made in settles it, not how the database chose to read them.
 func (who *viewer) visibleDocs(ctx context.Context) ([]core.Doc, error) {
 	var docs []core.Doc
-	if err := who.db.List(ctx, &docs, store.Q{Where: []store.Cond{store.Live}, Order: "rank"}); err != nil {
+	if err := who.db.List(ctx, &docs, store.Q{Where: []store.Cond{store.Live}, Order: "rank,created_seq,id"}); err != nil {
 		return nil, err
 	}
 	return keep(docs, who.canSeeDoc), nil

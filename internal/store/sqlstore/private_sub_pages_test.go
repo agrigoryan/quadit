@@ -118,6 +118,22 @@ func openWritableAt(t *testing.T, d sqlstore.Dialect, version int) *sqlstore.Sto
 			t.Fatal(err)
 		}
 	}
+	if version < 51 {
+		// The key 0051 gives watchers (a subject of one kind in one
+		// workspace), which this version's upserts name.
+		keyed := []string{"ALTER TABLE watchers DROP CONSTRAINT watchers_pkey", "ALTER TABLE watchers ADD PRIMARY KEY (workspace_id, subject_type, subject_id, user_id)"}
+		if d.Name == sqlstore.SQLite.Name {
+			keyed = []string{"CREATE TABLE watchers_by_kind (workspace_id TEXT NOT NULL, user_id TEXT NOT NULL, subject_type TEXT NOT NULL, subject_id TEXT NOT NULL, " +
+				"created_at INTEGER NOT NULL, PRIMARY KEY (workspace_id, subject_type, subject_id, user_id))",
+				"INSERT INTO watchers_by_kind SELECT workspace_id, user_id, subject_type, subject_id, created_at FROM watchers",
+				"DROP TABLE watchers", "ALTER TABLE watchers_by_kind RENAME TO watchers", "CREATE INDEX watchers_user ON watchers (workspace_id, user_id)"}
+		}
+		for _, stmt := range keyed {
+			if err := st.Exec(context.Background(), stmt); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	return st
 }
 

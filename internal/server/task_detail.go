@@ -161,7 +161,7 @@ func (who *viewer) buildTaskDetail(ctx context.Context, t core.Task, maxChars in
 
 	// Who watches it, by handle.
 	var watchers []core.Watcher
-	if err := who.db.List(ctx, &watchers, store.Where(store.Eq("subject_id", t.ID))); err != nil {
+	if err := who.db.List(ctx, &watchers, store.Where(store.Eq("subject_type", core.ThreadTask), store.Eq("subject_id", t.ID))); err != nil {
 		return d, err
 	}
 	for _, w := range watchers {
@@ -329,7 +329,7 @@ func (who *viewer) taskRows(ctx context.Context, t core.Task) (map[string]any, e
 	if err := who.db.List(ctx, &links, store.Q{Where: []store.Cond{store.Eq("task_id", t.ID), store.Live}, Order: "created_at,id"}); err != nil {
 		return nil, err
 	}
-	if err := who.db.List(ctx, &watchers, store.Where(store.Eq("subject_id", t.ID))); err != nil {
+	if err := who.db.List(ctx, &watchers, store.Where(store.Eq("subject_type", core.ThreadTask), store.Eq("subject_id", t.ID))); err != nil {
 		return nil, err
 	}
 	// Its open runs, however many and old (each with its Stop), and the

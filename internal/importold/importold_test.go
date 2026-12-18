@@ -1438,3 +1438,43 @@ func TestWhatTheOldAPICouldNotMakeOfflineComes(t *testing.T) {
 		t.Errorf("the report: passkeys %d, connected %d, left out %v", report.Passkey, report.Connected, report.LeftOut)
 	}
 }
+
+// TestAReplyAheadOfItsParentComes: the old archive gives its comments in
+// batches as they lie; a reply may be in a batch before its parent's. The
+// key of a reply to its parent is checked at the commit, so it comes.
+func TestAReplyAheadOfItsParentComes(t *testing.T) {
+	archive, sealer := oldArchive(t)
+	const reply = "01a280c1-7f1f-7606-af90-57e7e197bea9"
+	archive = edited(t, archive, map[string]func([]M) []M{"comments": func(rows []M) []M {
+		var first M
+		var rest []M
+		for _, row := range rows {
+			if row["id"] == reply {
+				first = row
+			} else {
+				rest = append(rest, row)
+			}
+		}
+		if first == nil || first["parent_id"] == nil {
+			t.Fatal("the old archive has no reply")
+		}
+		// More comments between than one batch holds.
+		out := []M{first}
+		for range 600 {
+			filler := M{}
+			for k, v := range rest[0] {
+				filler[k] = v
+			}
+			filler["id"] = id.New()
+			out = append(out, filler)
+		}
+		return append(out, rest...)
+	}})
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		files, _ := blob.NewDisk(t.TempDir())
+		importInto(t, st, files, sealer, archive)
+		if got := get[core.Message](t, st, store.Eq("id", reply)); got.ParentID == "" {
+			t.Errorf("the reply came without its parent: %+v", got)
+		}
+	})
+}

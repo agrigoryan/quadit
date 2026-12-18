@@ -99,8 +99,10 @@ func isOwnerTable(table string) bool {
 // ownerTables are the tables of owners, by the kind of their thread.
 var ownerTables = map[string]string{core.ThreadTask: "tasks", core.ThreadChat: "chats", core.ThreadEpic: "epics", core.ThreadDoc: "docs"}
 
-// OrphanThreads is how many threads have no owner row of their kind: none,
-// while every owner is made by insertOwned and purged with its thread.
+// OrphanThreads is how many threads have no owner row of their kind, in
+// their workspace and their project (store.Unowned): none, while every
+// owner is made by insertOwned, purged with its thread, and moved to
+// another project with it.
 func OrphanThreads(ctx context.Context, db store.DB) (int, error) {
 	return db.Count(ctx, "threads", store.Unowned())
 }
