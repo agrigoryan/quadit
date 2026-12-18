@@ -634,3 +634,34 @@ func TestAnUnresolvedMergeIsClosedThroughTheHolder(t *testing.T) {
 		}
 	})
 }
+
+// TestAWorkspaceWithAMergeAskedIsPurged (S13): a workspace whose chat
+// asked a merge, and so holds its approval, is purged for good: the
+// merges let go of the approval before its ask's chat.
+func TestAWorkspaceWithAMergeAskedIsPurged(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		ms := mergeWorld(t, st)
+		ms.install("project_sources", map[string]any{"merge_policy": core.MergeAsk}, store.Eq("project_id", ms.projectID("SVA")))
+		res, err := ms.merge(false, id.New())
+		ms.ok("merge", err)
+		q := ms.queued(res.Ref)
+		ms.ok("start", ms.r.Start(ms.fence(), seam.OpStart{ID: res.Ref, Kind: seam.OpMerge, Tree: ms.tree, Version: q.Version}))
+		ms.ok("checked", ms.r.Step(ms.fence(), res.Ref, seam.StepNone, seam.StepChecked,
+			seam.StepFacts{Checked: &seam.MergeChecked{BaseBefore: baseB0, Head: headH1, PreviewTree: previewT1}}))
+		ms.ok("asked", ms.r.Finish(ms.fence(), res.Ref, seam.Outcome{State: seam.OpDone, Outcome: seam.Asked}))
+		if n, err := ms.db().Count(ms.ctx(), "merge_approvals"); err != nil || n != 1 {
+			t.Fatalf("the approval: %d %v", n, err)
+		}
+		ms.ok("end", ms.r.End(ms.run.Ref, seam.Ended{ID: id.New(), State: core.RunDone, Final: "Asked.", SessionGen: ms.run.Session.Generation}))
+		ms.ok("reaped", ms.r.Reaped(ms.fence(), ms.run.Ref.ClaimID))
+		ms.do(ms.owner.ID, "workspace.delete", M{"confirm": ms.ws.Slug})
+		prefixes, err := ms.e.PurgeWorkspaces(ms.ctx(), -time.Hour)
+		if err != nil || len(prefixes) != 1 {
+			t.Fatalf("the purge: %v %v", prefixes, err)
+		}
+		if n, err := st.In("").Count(ms.ctx(), "operation_merges", store.Eq("workspace_id", ms.ws.ID)); err != nil || n != 0 {
+			t.Fatalf("merges left: %d %v", n, err)
+		}
+	})
+}

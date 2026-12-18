@@ -805,8 +805,17 @@ func (e *Engine) PurgeWorkspaces(ctx context.Context, keep time.Duration) (prefi
 				return err
 			}
 			// Its merges let go of their decisions and chats together
-			// (G28) before either goes, and the host's requests that name
-			// it go (design note v3.2, 2.9).
+			// (G28) before either goes, in the thread purge's order: an
+			// approved one first, then its approvals, which name the asks'
+			// chats, then every other (S13); and the host's requests that
+			// name it go (design note v3.2, 2.9).
+			if _, err := db.Update(ctx, "operation_merges", map[string]any{"chat_thread_id": nil, "decision_id": nil},
+				store.Eq("workspace_id", ws.ID), store.Eq("origin", core.OpByApproval)); err != nil {
+				return err
+			}
+			if _, err := db.Delete(ctx, "merge_approvals", store.Eq("workspace_id", ws.ID)); err != nil {
+				return err
+			}
 			if _, err := db.Update(ctx, "operation_merges", map[string]any{"chat_thread_id": nil, "run_id": nil, "decision_id": nil},
 				store.Eq("workspace_id", ws.ID)); err != nil {
 				return err
