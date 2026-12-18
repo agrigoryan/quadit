@@ -1,5 +1,3 @@
-//go:build unix
-
 package ops
 
 import (
@@ -7,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -181,6 +180,9 @@ func TestAConflictIsRefusedWithItsPaths(t *testing.T) {
 // not look (core.fileMode=false) refuses it, checkout_dirty.
 func TestAChangeGitDoesNotSeeOnAPathTheMergeWritesRefusesIt(t *testing.T) {
 	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no executable bit: a file's mode cannot change where git does not look")
+	}
 	r := newRepo(t)
 	r.git(r.main, "config", "core.fileMode", "false")
 	r.commitIn(r.tree, "base.txt", "the task's\n")

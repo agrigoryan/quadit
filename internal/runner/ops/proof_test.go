@@ -1,5 +1,3 @@
-//go:build unix
-
 package ops
 
 import (
@@ -118,7 +116,7 @@ func TestAResultOriginHoldsItselfIsNotPushedAgain(t *testing.T) {
 	r.withOrigin()
 	r.commitIn(r.tree, "task.txt", "task\n")
 	marker := filepath.Join(t.TempDir(), "pushed")
-	r.write(filepath.Join(r.in.Common, "hooks"), "pre-push", "#!/bin/sh\ntouch "+marker+"\n")
+	r.write(filepath.Join(r.in.Common, "hooks"), "pre-push", "#!/bin/sh\ntouch '"+filepath.ToSlash(marker)+"'\n")
 	if err := os.Chmod(filepath.Join(r.in.Common, "hooks", "pre-push"), 0o755); err != nil {
 		t.Fatal(err)
 	}

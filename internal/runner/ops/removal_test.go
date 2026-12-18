@@ -1,5 +1,3 @@
-//go:build unix
-
 package ops
 
 import (
@@ -146,9 +144,7 @@ func TestAPlainFolderIsRenamedVerifiedAndDeletedWithoutFollowingLinks(t *testing
 	outside := t.TempDir()
 	r.write(outside, "keep.txt", "keep\n")
 	r.write(r.tree, "a/b.txt", "b\n")
-	if err := os.Symlink(outside, filepath.Join(r.tree, "a", "out")); err != nil {
-		t.Fatal(err)
-	}
+	link(t, outside, filepath.Join(r.tree, "a", "out"))
 	e := &seamtest.Engine{}
 	m := r.removal(e)
 	out, _ := m.Run(context.Background())

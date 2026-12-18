@@ -1,5 +1,3 @@
-//go:build unix
-
 package ops
 
 import (
@@ -7,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -109,4 +108,17 @@ func there(path string) bool {
 func (r *repo) branchThere() bool {
 	_, err := r.gitErr(r.main, "rev-parse", "--verify", "-q", "refs/heads/"+r.branch)
 	return err == nil
+}
+
+// link makes a symbolic link at path to target. Windows makes one only
+// with the privilege to (an administrator, or Developer Mode): without
+// it the test cannot hold there, and is skipped, saying so.
+func link(t *testing.T, target, path string) {
+	t.Helper()
+	if err := os.Symlink(target, path); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("Windows made no link without the privilege to: %v", err)
+		}
+		t.Fatal(err)
+	}
 }
