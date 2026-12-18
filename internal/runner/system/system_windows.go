@@ -412,6 +412,16 @@ func CreationTime(process windows.Handle) (string, error) {
 	return time.Unix(0, created.Nanoseconds()).UTC().Format(time.RFC3339Nano), nil
 }
 
+// Awake is what macOS's caffeinate is started with; Windows asks the
+// system itself (KeepAwake).
+type Awake struct {
+	Groups     *Groups
+	Caffeinate string
+	Dir        string
+	Env        []string
+	Owner      string
+}
+
 // setThreadExecutionState is kernel32's, which golang.org/x/sys/windows
 // does not declare.
 var setThreadExecutionState = windows.NewLazySystemDLL("kernel32.dll").NewProc("SetThreadExecutionState")
@@ -420,8 +430,8 @@ var setThreadExecutionState = windows.NewLazySystemDLL("kernel32.dll").NewProc("
 // thread of its own asks the system to stay in the working state, which
 // holds while that thread says so (SetThreadExecutionState); a closed lid
 // or the power button still sleeps. The caller calls done once the
-// program ended.
-func KeepAwake(context.Context, string, int) (done func()) {
+// program ended. Nothing of Awake is used here.
+func KeepAwake(context.Context, Awake, int) (done func()) {
 	const continuous, systemRequired = 0x80000000, 0x00000001
 	if setThreadExecutionState.Find() != nil {
 		return func() {}

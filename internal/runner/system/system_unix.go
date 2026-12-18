@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"runtime"
 	"strconv"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -310,28 +311,52 @@ func (g *ProcessGroup) Release() {
 	}
 }
 
+// Awake is how a program's attempt keeps the computer awake: caffeinate
+// (the one found once on the runner's PATH; "": none, nothing done),
+// started through Groups like every child, in Dir, with Env, recorded
+// with Owner (the claim's: the recovery pass reaps it with the claim's).
+type Awake struct {
+	Groups     *Groups
+	Caffeinate string
+	Dir        string
+	Env        []string
+	Owner      string
+}
+
 // KeepAwake keeps the computer from idle sleep while pid runs, on macOS
-// (`caffeinate -i -w`, which ends by itself with pid), caffeinate being
-// the one found once on the runner's PATH ("": none, nothing done); a
-// closed lid still sleeps. Elsewhere it does nothing. The caller calls
-// done once the attempt is over: the helper is ended then, whether or not
-// pid is (a program that survived its stop must not hold the attempt's
-// end back), and reaped.
-func KeepAwake(ctx context.Context, caffeinate string, pid int) (done func()) {
-	if runtime.GOOS != "darwin" || caffeinate == "" {
-		return func() {}
+// (`caffeinate -i -w`, which ends by itself with pid); a closed lid
+// still sleeps. Elsewhere it does nothing. The caller calls done once the
+// attempt is over: the helper's group is killed then, whether or not pid
+// ended it (a program that survived its stop must not hold the attempt's
+// end back), reaped, and its record removed once proven gone (else it
+// stays, for the next pass to quarantine). It ends with done only, not
+// with ctx.
+func KeepAwake(ctx context.Context, a Awake, pid int) (done func()) {
+	nothing := func() {}
+	if runtime.GOOS != "darwin" || a.Caffeinate == "" || a.Groups == nil {
+		return nothing
 	}
-	ctx, cancel := context.WithCancel(ctx)
-	cmd := exec.CommandContext(ctx, caffeinate, "-i", "-w", strconv.Itoa(pid))
+	cmd, err := ProgramCommand(context.WithoutCancel(ctx), a.Caffeinate, []string{"-i", "-w", strconv.Itoa(pid)})
+	if err != nil {
+		return nothing
+	}
+	cmd.Dir, cmd.Env = a.Dir, a.Env
 	cmd.WaitDelay = time.Second
-	if cmd.Start() != nil {
-		cancel()
-		return func() {}
+	child, err := a.Groups.Start(cmd, GroupSpec{Kind: GroupAwake, Owner: a.Owner, Folders: []GroupFolder{{Path: a.Dir}}})
+	if err != nil {
+		return nothing
 	}
-	return func() {
-		cancel()       // killed, if pid did not end it already
+	stop := func() {
+		child.Group.Signal(SigKill)
 		_ = cmd.Wait() // its status says nothing
+		child.Group.Release()
+		_ = a.Groups.Settle(child.Record)
 	}
+	if child.Run() != nil {
+		stop()
+		return nothing
+	}
+	return sync.OnceFunc(stop)
 }
 
 // FileBusy says whether err is a file being held by another so that it

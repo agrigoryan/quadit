@@ -143,7 +143,7 @@ func (c *claim) attempt(ctx context.Context, spec agent.RunSpec, prompt string, 
 	if r.t.asleep {
 		caffeinate = ""
 	}
-	awake := system.KeepAwake(ctx, caffeinate, group.ID())
+	awake := system.KeepAwake(ctx, system.Awake{Groups: r.groups, Caffeinate: caffeinate, Dir: r.path(dirProbe), Env: r.env, Owner: c.owner()}, group.ID())
 
 	reader := c.prog.Reader(spec)
 	var lastOutput atomic.Int64

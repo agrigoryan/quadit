@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -98,22 +99,37 @@ func TestTheLauncherStartsNothingInAFolderNotTheOneGivenNorOfAnotherVersion(t *t
 	}
 }
 
-// Keeping awake never holds the attempt back: the helper ends when told,
-// though the program it watches still runs.
-func TestKeepingAwakeEndsWhenToldThoughTheProgramRuns(t *testing.T) {
+// Keeping awake goes through the groups, recorded with the claim's
+// owner, and never holds the attempt back: the helper ends when told,
+// though the program it watches still runs, and its record goes.
+func TestKeepingAwakeIsAGroupThatEndsWhenToldThoughTheProgramRuns(t *testing.T) {
 	t.Parallel()
+	if runtime.GOOS != "darwin" {
+		t.Skip("caffeinate is macOS's")
+	}
 	sleeper := exec.Command("sleep", "60")
 	if err := sleeper.Start(); err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = sleeper.Process.Kill(); _ = sleeper.Wait() }()
-	done := system.KeepAwake(t.Context(), "/usr/bin/caffeinate", sleeper.Process.Pid)
+	gs, err := system.OpenGroups(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := system.KeepAwake(t.Context(), system.Awake{Groups: gs, Caffeinate: "/usr/bin/caffeinate", Dir: t.TempDir(), Owner: "run/r1/c1"}, sleeper.Process.Pid)
+	entries, _, err := gs.List()
+	if err != nil || len(entries) != 1 || entries[0].Record.Kind != system.GroupAwake || entries[0].Record.Owner != "run/r1/c1" {
+		t.Fatalf("the records %+v, %v", entries, err)
+	}
 	ended := make(chan struct{})
 	go func() { done(); close(ended) }()
 	select {
 	case <-ended:
 	case <-time.After(5 * time.Second):
 		t.Fatal("keeping awake waited on the program")
+	}
+	if entries, _, _ := gs.List(); len(entries) != 0 {
+		t.Fatalf("the helper's record stayed: %+v", entries)
 	}
 }
 

@@ -26,6 +26,7 @@ const (
 	GroupSetup   GroupKind = "setup"
 	GroupGit     GroupKind = "git"
 	GroupProbe   GroupKind = "probe"
+	GroupAwake   GroupKind = "awake" // macOS's caffeinate, for a program's attempt
 )
 
 // LockMode is how a lock a group inherits is held.
