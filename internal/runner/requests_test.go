@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/agrigoryan/quadit/internal/id"
@@ -271,5 +272,54 @@ func TestASourceCheckSaysItsDefaultBranch(t *testing.T) {
 	git(t, detached, "checkout", "-q", "--detach")
 	if f := check(detached); f.DefaultBranch != "main" || f.HeadBranch != "" {
 		t.Fatalf("detached %+v", f)
+	}
+}
+
+// A record that cannot be read keeps everything: a clear reads the whole
+// groups folder again, and is still_held naming the file (never what is
+// in it) until a person fixed or removed it; then the proofs clear it.
+func TestAnUnreadableRecordsQuarantineClearsOnceItIsReadOrGone(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "claude", working)
+	w.times.goneWithin = 0
+	w.serving(t)
+	held := w.leaveGroup(t, "c-1")
+	syscallKill(t, held)
+	path := filepath.Join(w.dir, dirGroups, held.ID+".json")
+	good, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"secret-looking": "not shown"`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := w.ask(t, seam.RequestQuarantineClear, seam.QuarantineArgs{Record: held.ID})
+	var still seam.StillHeld
+	bodyOf(t, a, &still)
+	if a.State != seam.AnswerRefused || a.Reason != seam.AnswerStillHeld || !slices.Equal(still.Unreadable, []string{held.ID + ".json"}) ||
+		strings.Contains(string(a.Body), "not shown") {
+		t.Fatalf("unreadable %+v %s", a, a.Body)
+	}
+	// Fixed: read again, and cleared on both proofs (asked again until
+	// done, as a forked child's copy of the hold may linger).
+	if err := os.WriteFile(path, good, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.waitFor(t, "the fixed record cleared", func() bool {
+		return w.ask(t, seam.RequestQuarantineClear, seam.QuarantineArgs{Record: held.ID}).State == seam.AnswerDone
+	})
+	// Removed by a person: nothing of it is left.
+	bad := filepath.Join(w.dir, dirGroups, id.New()+".json")
+	if err := os.WriteFile(bad, []byte("not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if a := w.ask(t, seam.RequestQuarantineClear, seam.QuarantineArgs{Record: strings.TrimSuffix(filepath.Base(bad), ".json")}); a.Reason != seam.AnswerStillHeld {
+		t.Fatalf("bad %+v", a)
+	}
+	if err := os.Remove(bad); err != nil {
+		t.Fatal(err)
+	}
+	if a := w.ask(t, seam.RequestQuarantineClear, seam.QuarantineArgs{Record: strings.TrimSuffix(filepath.Base(bad), ".json")}); a.State != seam.AnswerDone {
+		t.Fatalf("removed %+v", a)
 	}
 }

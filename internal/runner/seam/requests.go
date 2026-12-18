@@ -43,6 +43,10 @@ type QuarantineArgs struct {
 // StillHeld is a quarantine_clear refused still_held: what remains.
 type StillHeld struct {
 	Processes []HeldProcess `json:"processes"`
+	// Unreadable are the group records of the agents' groups folder that
+	// cannot be read, by their file's name (never what is in it): while
+	// one is, every quarantine stays, everything held.
+	Unreadable []string `json:"unreadable,omitempty"`
 }
 
 // HeldProcess is a process that keeps a group from being gone.

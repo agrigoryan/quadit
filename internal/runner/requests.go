@@ -202,21 +202,30 @@ func (r *Runner) adminAny(tree string) (string, error) {
 	return "", nil
 }
 
-// clearQuarantine is a quarantine_clear: with stop, the members signaled
-// first under StuckGroup's rule; then both proofs. Gone: done, and the
-// record and its hold removed once the answer commits. Not: still_held,
-// with what remains.
+// clearQuarantine is a quarantine_clear: the whole groups folder read
+// again, since a record that cannot be read keeps everything; while one
+// cannot, still_held naming its file. Then, with stop, the members
+// signaled first under StuckGroup's rule; then both proofs. Gone (or no
+// record left, as a person who removed a bad record leaves it): done, and
+// the record and its hold removed once the answer commits. Not:
+// still_held, with what remains.
 func (r *Runner) clearQuarantine(args seam.QuarantineArgs) reply {
 	entries, _, err := r.groups.List()
 	if err != nil {
 		return refused(seam.AnswerUnreadable, nil)
 	}
+	var unreadable []string
+	for _, e := range entries {
+		if e.Err != nil {
+			unreadable = append(unreadable, e.ID+".json")
+		}
+	}
+	if len(unreadable) > 0 {
+		return refused(seam.AnswerStillHeld, seam.StillHeld{Unreadable: unreadable})
+	}
 	i := slices.IndexFunc(entries, func(e system.GroupEntry) bool { return e.ID == args.Record })
 	if i < 0 {
 		return done(struct{}{}) // no record: nothing of it is left
-	}
-	if entries[i].Err != nil {
-		return refused(seam.AnswerUnreadable, nil)
 	}
 	rec := entries[i].Record
 	if args.Stop {
