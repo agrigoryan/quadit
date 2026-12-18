@@ -6,13 +6,16 @@
 // app copy megabytes across. The main process checks the sender and the
 // shape of every message again, so this is the first of two locks. A
 // request the app sends (src/main/requests.ts) goes to the page's one
-// handler, and its answer back in the outcome's shape.
+// handler, and its answer back in the outcome's shape. The pages of the
+// server on this computer alone get chooseFolder too (folder-chooser.ts).
 //
 // Sandboxed: only `electron`'s renderer modules are here, no Node.
 
 import { contextBridge, ipcRenderer } from "electron";
 import {
+  BRIDGE_CHOOSE_FOLDER,
   BRIDGE_LISTENING,
+  BRIDGE_LOCAL_ORIGIN,
   BRIDGE_NOTIFY,
   BRIDGE_OPEN_IN_BROWSER,
   BRIDGE_ORIGIN,
@@ -22,6 +25,7 @@ import {
   type DesktopNotification,
   type DesktopOutcome,
   type DesktopRequest,
+  folderStartOf,
   notificationOf,
   outcomeOf,
   type QuaditDesktop,
@@ -91,5 +95,13 @@ if (typeof origin === "string" && origin && window.location.origin === origin) {
       ipcRenderer.send(BRIDGE_OPEN_IN_BROWSER, String(path));
     },
   };
+  // The server on this computer: its pages may choose a folder on it, in the system's dialog. Asked as the origin is.
+  const local: unknown = ipcRenderer.sendSync(BRIDGE_LOCAL_ORIGIN);
+  if (typeof local === "string" && local && window.location.origin === local) {
+    bridge.chooseFolder = async (start?: unknown) => {
+      const path: unknown = await ipcRenderer.invoke(BRIDGE_CHOOSE_FOLDER, folderStartOf(start));
+      return typeof path === "string" ? path : null;
+    };
+  }
   contextBridge.exposeInMainWorld("quaditDesktop", Object.freeze(bridge));
 }

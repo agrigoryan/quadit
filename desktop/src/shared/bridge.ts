@@ -104,6 +104,8 @@ export interface QuaditDesktop {
    * account with a provider, whose page opens in the browser) is done there.
    */
   openInBrowser?(path: string): void;
+  /** Opens the system's folder dialog over this window; the absolute path chosen, or null when the person cancels. Only on the app's own local server. */
+  chooseFolder?(start?: string): Promise<string | null>;
 }
 
 export const BRIDGE_NOTIFY = "bridge:notify";
@@ -117,6 +119,19 @@ export const BRIDGE_OUTCOME = "bridge:outcome";
 export const BRIDGE_LISTENING = "bridge:listening";
 /** Page to app: a path of the web app on the page's own server, to open in the browser (appPage). */
 export const BRIDGE_OPEN_IN_BROWSER = "bridge:open-in-browser";
+/**
+ * Page to app, invoked (chooseFolder): the system's folder dialog over the
+ * page's window, opening at `start` when it is a path (folderStartOf); the
+ * folder chosen, or null. Answered for the pages of the server on this
+ * computer alone (folder-chooser.ts).
+ */
+export const BRIDGE_CHOOSE_FOLDER = "bridge:choose-folder";
+/**
+ * The preload to the app, synchronously: the origin of the server on this
+ * computer ("" when there is none in the list). Its pages alone get
+ * chooseFolder.
+ */
+export const BRIDGE_LOCAL_ORIGIN = "bridge:local-origin";
 /**
  * The preload to the app, synchronously: the origin of the server whose
  * window it runs in ("" when none). Asked at each page load, so a window made
@@ -317,6 +332,20 @@ export function outcomeOf(raw: unknown): DesktopOutcome | null {
     if (ok !== true) throw refused;
     return defined({ ok, path: where });
   });
+}
+
+/** Paths at least this long are not taken as where the folder dialog opens. */
+export const FOLDER_START_MAX = 4096;
+
+/**
+ * Where a page asks the folder dialog to open, as the app takes it: a
+ * string under FOLDER_START_MAX characters, without NUL; else undefined, and
+ * the dialog opens where the system chooses. The main process also wants it
+ * absolute (folder-chooser.ts).
+ */
+export function folderStartOf(raw: unknown): string | undefined {
+  if (typeof raw !== "string" || raw === "" || raw.length >= FOLDER_START_MAX || raw.includes("\0")) return undefined;
+  return raw;
 }
 
 /** The command-line switch through which a server window's preload learns the app version. */

@@ -16,7 +16,18 @@ import { userInfo } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { app, BrowserWindow, dialog, Menu, net, powerMonitor, shell, type WebContents, webContents } from "electron";
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Menu,
+  net,
+  powerMonitor,
+  shell,
+  type WebContents,
+  webContents,
+} from "electron";
 import { accountName } from "@/main/account-name";
 import { AppPages } from "@/main/app-pages";
 import { Capture } from "@/main/capture";
@@ -26,6 +37,7 @@ import { systemClock } from "@/main/child-process";
 import { deepLinkInArgs, parseDeepLink, SCHEME } from "@/main/deep-link";
 import { FindBars } from "@/main/find-bar";
 import { FirstRun } from "@/main/first-run";
+import { FolderChooser } from "@/main/folder-chooser";
 import { SignInFlows } from "@/main/handoff";
 import { secondStart, windowsToReopen } from "@/main/launch";
 import { type AgentsNow, LocalServer, loopbackPorts } from "@/main/local-server";
@@ -200,6 +212,13 @@ function start() {
     local,
     mayStop: (control) => quitAgents.mayStop(control),
   });
+  // The pages of the server on this computer may choose a folder on it, in the system's dialog (folder-chooser.ts).
+  const folders = new FolderChooser({
+    localOrigin: () => (list.localServer() ? local.origin() : null),
+    windowOf: (contents) => BrowserWindow.fromWebContents(contents),
+    showOpenDialog: (win, options) => dialog.showOpenDialog(win, options),
+  });
+  folders.listen(ipcMain);
   const finds = new FindBars({ pages, windows });
   const capture = new Capture(pages, settings, requests);
   const panel = new Panel(pages, requests, {
