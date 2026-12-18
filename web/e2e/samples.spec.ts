@@ -81,7 +81,7 @@ test("a new install opens on its sample tasks, and an agent connected later is g
   });
   expect(given.status()).toBe(200);
   await expect(note()).toContainText(
-    "GS-3 is for Claude Code: in Claude Code, ask what is on your Quadit list, and watch it report back here.",
+    "GS-3 is for Claude Code: Quadit starts it once agents are on and this project has a folder for its code, and Claude Code reports back here.",
   );
   await picture("samples-note.png");
 });
