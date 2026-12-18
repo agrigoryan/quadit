@@ -3,6 +3,7 @@ package engine_test
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/agrigoryan/quadit/internal/core"
@@ -324,5 +325,40 @@ func TestTheItemsOfAnAnsweredQuestionAreFoundByTheOneAsked(t *testing.T) {
 		if got := readEvent(t, res, w.owner.ID); len(got) != 1 || readEvent(t, res, artist) != nil {
 			t.Fatalf("the answer read %q of the owner's and %q of the asker's", got, readEvent(t, res, artist))
 		}
+	})
+}
+
+// TestAChatsItemsAreMarkedReadByItsKey: notification.read {chat} marks the
+// caller's items about that chat, and no other.
+func TestAChatsItemsAreMarkedReadByItsKey(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		alpha := w.agent("alpha")
+		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
+		chat := w.do(w.owner.ID, "chat.create", M{"project": "SVA", "agent": "@alpha", "message": "Plan the arena"}).Key
+		unread := func() (onChat, other int) {
+			t.Helper()
+			for _, n := range w.inbox(alpha) {
+				if n.ReadAt != 0 {
+					continue
+				}
+				if strings.HasPrefix(n.Title, chat+" ") {
+					onChat++
+				} else {
+					other++
+				}
+			}
+			return onChat, other
+		}
+		if onChat, other := unread(); onChat == 0 || other == 0 {
+			t.Fatalf("before: %d on the chat, %d else", onChat, other)
+		}
+		w.do(alpha, "notification.read", M{"chat": strings.ToLower(chat)})
+		if onChat, other := unread(); onChat != 0 || other == 0 {
+			t.Errorf("after: %d on the chat, %d else", onChat, other)
+		}
+		w.refused(engine.CodeNotFound, alpha, "notification.read", M{"chat": "C-99"})
 	})
 }

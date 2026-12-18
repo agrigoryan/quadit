@@ -220,8 +220,8 @@ notify -message: invalid [message] say what the member should know
 notify -message others wrong: not_found [user] member "zz" does not exist in this workspace
 notify -user: not_found [user] member "" does not exist in this workspace
 notify -user others wrong: not_found [user] member "" does not exist in this workspace
-notification.read {}: invalid [ids] say which items: ids, task, or all
-notification.read -all: invalid [ids] say which items: ids, task, or all
+notification.read {}: invalid [ids] say which items: ids, task, chat, or all
+notification.read -all: invalid [ids] say which items: ids, task, chat, or all
 notification.read -all others wrong: ok
 run.stop {}: invalid [id] id is required
 run.stop -id: invalid [id] id is required

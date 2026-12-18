@@ -378,6 +378,7 @@ export interface Changes {
   "notification.read": {
     ids?: string[];
     task?: string;
+    chat?: string;
     all?: boolean;
     addressed?: boolean | null;
     up_to?: number;

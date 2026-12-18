@@ -16,8 +16,10 @@ func init() {
 
 type notificationReadArgs struct {
 	IDs []string `json:"ids"`
-	// Task marks everything about one task. All marks the whole inbox.
+	// Task marks everything about one task, Chat about one chat (C-7).
+	// All marks the whole inbox.
 	Task string `json:"task"`
+	Chat string `json:"chat"`
 	All  bool   `json:"all"`
 	// Addressed, with all, keeps to the items meant for the caller (true)
 	// or to those heard only as a follower (false): one group of the inbox.
@@ -47,9 +49,15 @@ func notificationRead(c *cx, a notificationReadArgs) error {
 			return err
 		}
 		conds = append(conds, store.Eq("thread_id", t.ThreadID))
+	case a.Chat != "":
+		ch, err := c.anyChat("chat", a.Chat)
+		if err != nil {
+			return err
+		}
+		conds = append(conds, store.Eq("thread_id", ch.ThreadID))
 	case a.All:
 	default:
-		return invalid("ids", "say which items: ids, task, or all")
+		return invalid("ids", "say which items: ids, task, chat, or all")
 	}
 	if a.Addressed.Set {
 		if !a.All || a.Addressed.Null {

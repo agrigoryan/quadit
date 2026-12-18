@@ -654,6 +654,8 @@ change notification.read arg all
 change notification.read arg all optional
 change notification.read arg archive
 change notification.read arg archive optional
+change notification.read arg chat
+change notification.read arg chat optional
 change notification.read arg ids
 change notification.read arg ids optional
 change notification.read arg task

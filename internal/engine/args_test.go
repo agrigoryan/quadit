@@ -70,7 +70,7 @@ func TestRequiredArgumentsAreTheOnesRefused(t *testing.T) {
 		"link.set task":            "or epic",
 		"attachment.add task":      "or chat, message, decision, option or doc",
 		"decision.pick option":     "not when the outcome sends the question back",
-		"notification.read all":    "or ids, or task",
+		"notification.read all":    "or ids, or task, or chat",
 		"link.set url":             "only for a url link; the others need ref",
 		"secret.set value":         "only for a new secret",
 		"integration.create kind":  "integration.update reads the same arguments, where it may be left out",
