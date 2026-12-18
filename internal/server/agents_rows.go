@@ -29,10 +29,16 @@ func (who *viewer) projectAdmin(projectID string) bool {
 }
 
 // workspaceAdmin says the viewer is a person who is an admin of this
-// workspace, through no run's credential: whom the workspace's allowed
-// source folders (roots) are shown to.
+// workspace, through no run's credential.
 func (who *viewer) workspaceAdmin() bool {
 	return who.member.Kind == core.KindPerson && who.admin() == nil && who.runThread == ""
+}
+
+// canSeeRoots says the viewer may read the workspace's allowed source
+// folders (roots): a full-access, non-read-only person admin of the
+// workspace, never a scoped/read-only token or webhook delivery.
+func (who *viewer) canSeeRoots() bool {
+	return who.workspaceAdmin() && !who.limited() && !who.readOnly && !who.noRoots
 }
 
 // visibleOperations is the rule of operations: seen by whoever may read
@@ -115,7 +121,7 @@ func viewWorkspaceAgents(ctx context.Context, who *viewer, rows []core.Workspace
 	if err != nil {
 		return nil, err
 	}
-	admin := who.workspaceAdmin()
+	admin := who.canSeeRoots()
 	out := make([]engine.WorkspaceAgentsView, len(rows))
 	for i, w := range rows {
 		out[i] = engine.ViewWorkspaceAgents(w, parallel, admin)

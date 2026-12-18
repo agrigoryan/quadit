@@ -288,11 +288,12 @@ func (s *Server) sendDelivery(ctx context.Context, ws core.Workspace, h core.Web
 	who := s.viewerFor(ws, core.Member{})
 	if h.UserID != "" {
 		var m core.Member
-		if there, err := store.Find(ctx, who.db, &m, store.Eq("user_id", h.UserID)); err != nil || !there {
+		if there, err := store.Find(ctx, who.db, &m, store.Eq("user_id", h.UserID), store.Null("removed_at"), store.Null("suspended_at")); err != nil || !there {
 			return 0, "its member could not be read", 0
 		}
 		who = s.viewerFor(ws, m)
 	}
+	who.noRoots = true
 	if h.ProjectID != "" {
 		who.limitTo([]string{h.ProjectID})
 	}

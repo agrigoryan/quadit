@@ -114,7 +114,7 @@ func (s *Server) dispatch(ctx context.Context, ws core.Workspace) (int64, error)
 				}
 				err := recovered(func() error {
 					for _, h := range l.hooks {
-						if hookWants(h, ev) && !l.inChat(ev) {
+						if hookWants(h, ev) && !l.inChat(ev) && !internalEvent(ev) {
 							if err := s.queueDelivery(ctx, tx, h, ev); err != nil {
 								return err
 							}
@@ -199,6 +199,17 @@ func (l listeners) inChat(ev core.Event) bool {
 	return ev.EntityType == "chat" || ev.ScopeType == "chat"
 }
 
+// internalEvent reports whether an event is for the agents' own rows
+// (never offered to webhooks or rules, matching notForListeners).
+func internalEvent(ev core.Event) bool {
+	for _, prefix := range []string{"workspace_agents.", "project_source.", "operation.", "worktree."} {
+		if strings.HasPrefix(ev.Type, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 // isNews says whether an event is something happening now, which rules,
 // watched views and wake-ups react to. History brought in quietly (an
 // import) is not: it goes only to the feed, the search, local copies and
@@ -226,7 +237,7 @@ func (s *Server) reactToNews(ctx context.Context, l listeners, ev core.Event) er
 		}
 	}
 	d, _ := ev.Payload() // data that does not read names no rule and no inbox item
-	if len(l.rules) > 0 && ev.AudienceID == "" && d.Rule == "" && !l.inChat(ev) {
+	if len(l.rules) > 0 && ev.AudienceID == "" && d.Rule == "" && !l.inChat(ev) && !internalEvent(ev) {
 		for _, r := range l.rules {
 			if err := s.runRule(ctx, l, r, ev); err != nil {
 				s.log.Error("rule", "rule", r.Name, "seq", ev.Seq, "err", err)

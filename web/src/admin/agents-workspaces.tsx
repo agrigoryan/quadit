@@ -34,7 +34,10 @@ function GrantRow({ grant }: { grant: WorkspaceGrant }) {
   const rootId = useId();
   const [wrong, setWrong] = useState("");
   const save = (next: WorkspaceGrantChange) =>
-    change.mutateAsync({ id: grant.workspace.id, change: next }).catch(() => {});
+    change.mutateAsync({ id: grant.workspace.id, change: next }).then(
+      () => true,
+      () => false,
+    );
 
   function saveCeiling(e: FormEvent) {
     e.preventDefault();
@@ -54,7 +57,9 @@ function GrantRow({ grant }: { grant: WorkspaceGrant }) {
       return;
     }
     if (grant.roots.includes(path)) return setRoot("");
-    void save({ roots: [...grant.roots, path] }).then(() => setRoot(""));
+    void save({ roots: [...grant.roots, path] }).then((ok) => {
+      if (ok) setRoot("");
+    });
   }
 
   return (

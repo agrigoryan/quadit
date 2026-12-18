@@ -17107,7 +17107,6 @@ seq: 332
    "enabled": true,
    "limit": 2,
    "parallel": null,
-   "roots": [],
    "updated_seq": 0,
    "workspace_id": "<id #161>"
   }
@@ -18560,7 +18559,6 @@ seq: 332
    "enabled": true,
    "limit": 2,
    "parallel": null,
-   "roots": [],
    "updated_seq": 0,
    "workspace_id": "<id #161>"
   }
@@ -21093,7 +21091,6 @@ ready  id=<id #163>
    "enabled": true,
    "limit": 2,
    "parallel": null,
-   "roots": [],
    "updated_seq": 0,
    "workspace_id": "<id #161>"
   }
@@ -21114,7 +21111,6 @@ ready  id=<id #163>
    "enabled": true,
    "limit": 2,
    "parallel": null,
-   "roots": [],
    "updated_seq": 0,
    "workspace_id": "<id #161>"
   }

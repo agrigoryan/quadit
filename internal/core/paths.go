@@ -3,13 +3,14 @@ package core
 import (
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 )
 
 // FoldPaths says whether this system's folders are named without regard to
 // case: Windows and macOS by default. Where a volume is in fact
 // case-sensitive, two folders whose names differ only in case read as one,
-// failing closed for overlap checks and root matching.
+// failing closed for overlap checks.
 var FoldPaths = runtime.GOOS == "windows" || runtime.GOOS == "darwin"
 
 // PathComponents is an absolute path of this system as its components: the
@@ -59,6 +60,34 @@ func PathsOverlap(a, b string) bool {
 	return ok1 && ok2 && (PathComponentsHold(pa, pb, FoldPaths) || PathComponentsHold(pb, pa, FoldPaths))
 }
 
+// ResolvePath resolves symlinks along the longest existing ancestor of an
+// absolute path p and re-appends any non-existent trailing components.
+// This handles both non-existent roots under a symlinked parent (such as
+// /tmp or /var on macOS, or a symlink pointing at DataDir) and roots that
+// were later unmounted/removed.
+func ResolvePath(p string) (string, bool) {
+	if !filepath.IsAbs(p) {
+		return "", false
+	}
+	cur := filepath.Clean(p)
+	var tail []string
+	for {
+		if realP, err := filepath.EvalSymlinks(cur); err == nil {
+			out := filepath.Clean(realP)
+			for _, seg := range slices.Backward(tail) {
+				out = filepath.Join(out, seg)
+			}
+			return out, true
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return "", false
+		}
+		tail = append(tail, filepath.Base(cur))
+		cur = parent
+	}
+}
+
 // PathInRoots reports whether path lies inside (or equals) at least one of
 // roots by whole path components.
 func PathInRoots(path string, roots []string) bool {
@@ -72,14 +101,14 @@ func PathInRoots(path string, roots []string) bool {
 
 // CanonicalInRoots reports whether a canonical (symlink-resolved) path lies
 // inside at least one of roots: either the root as written or the root
-// itself resolved through symlinks (for systems such as macOS where /var
-// and /tmp are symlinks to /private/...).
+// resolved through its longest existing ancestor's symlinks (for systems
+// such as macOS where /var and /tmp are symlinks to /private/...).
 func CanonicalInRoots(canon string, roots []string) bool {
 	for _, r := range roots {
 		if PathHolds(r, canon) {
 			return true
 		}
-		if realR, err := filepath.EvalSymlinks(r); err == nil && PathHolds(realR, canon) {
+		if realR, ok := ResolvePath(r); ok && PathHolds(realR, canon) {
 			return true
 		}
 	}

@@ -107,8 +107,8 @@ func SourceOutsideRoots(ctx context.Context, db store.DB, s core.ProjectSource, 
 		}
 		return false, nil
 	}
-	if s.SetBy == "" {
-		return false, nil
+	if !s.SetByInstallAdmin || s.SetBy == "" {
+		return true, nil
 	}
 	byAdmin, err := IsInstallAdmin(ctx, db, s.SetBy)
 	if err != nil {
@@ -375,6 +375,11 @@ func sourceSet(c *cx, a sourceSetArgs) error {
 	}
 	if err := c.checkSourceRoot(a.Path, ""); err != nil {
 		return err
+	}
+	if there {
+		if err := c.checkSourceRoot(s.Path, s.Canonical); err != nil {
+			return err
+		}
 	}
 	if !there || s.Path != a.Path {
 		if taken, err := c.tx.Install().PathTaken(c.ctx, a.Path); err != nil || taken {

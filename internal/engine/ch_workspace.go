@@ -12,6 +12,7 @@ import (
 func init() {
 	register("workspace.update", core.RoleAdmin, workspaceUpdate)
 	register("workspace.delete", core.RoleOwner, workspaceDelete)
+	register("workspace.agents.set", core.RoleAdmin, workspaceAgentsSet)
 }
 
 type workspaceUpdateArgs struct {

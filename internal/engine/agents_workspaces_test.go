@@ -353,13 +353,42 @@ func TestSourceRootsAndMergeIdentity(t *testing.T) {
 			"path": appPath, "mode": "worktree", "merge": "ask",
 		})
 		s, _ = sw.source("SVA")
+		// Moving an out-of-roots source to an in-root path must also be refused for non-install-admins.
+		sw.refused(engine.CodeOutsideRoots, wsAdmin, "project.source.set", M{
+			"project": "SVA", "expect": M{"id": s.ID, "rev": s.Rev},
+			"path": testdb.OSPath("/srv/other/moved"), "mode": "worktree",
+		})
 		sw.refused(engine.CodeOutsideRoots, wsAdmin, "project.source.clear", M{
 			"project": "SVA", "expect": M{"id": s.ID, "rev": s.Rev},
 		})
 		// Install admin can still clear it.
-		sw.asAdmin("project.source.clear", M{
+		clearRes := sw.asAdmin("project.source.clear", M{
 			"project": "SVA", "expect": M{"id": s.ID, "rev": s.Rev},
 		})
+		sw.serve(clearRes.Ref, seam.Answer{State: seam.AnswerDone})
+
+		// Delayed symlink by a scoped install-admin token (InstallAdmin=false on Actor, even though owner.IsAdmin=true):
+		// initially missing at set time, then symlinked outside roots before SourceChecked -> must NOT become ready.
+		setRoots([]string{root})
+		delayedPath := testdb.OSPath("/srv/acme/delayed")
+		delRes := sw.do(sw.owner.ID, "project.source.set", M{
+			"project": "SVA", "expect": nil, "path": delayedPath, "mode": "in_place",
+		})
+		missBody, _ := json.Marshal(seam.SourceFacts{State: core.SourceMissing})
+		sw.serve(delRes.Ref, seam.Answer{State: seam.AnswerDone, Body: missBody})
+		ds, ok := sw.source("SVA")
+		if !ok || ds.SetByInstallAdmin {
+			t.Fatalf("scoped install-admin set must record SetByInstallAdmin=false: %+v", ds)
+		}
+		dref, err := sw.r.SourceBegin(sw.fence(), ds.ID)
+		sw.ok("begin delayed", err)
+		sw.ok("checked delayed", sw.r.SourceChecked(dref, seam.SourceFacts{
+			Path: testdb.OSPathParts("/etc/secret"), FolderID: "9:9", State: core.SourceReady,
+		}))
+		ds, _ = sw.source("SVA")
+		if ds.State == core.SourceReady {
+			t.Fatalf("delayed symlink from scoped install-admin token must not become ready: %+v", ds)
+		}
 	})
 }
 

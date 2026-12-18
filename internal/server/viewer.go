@@ -37,6 +37,7 @@ type viewer struct {
 	// nothing to do (a run to ask again).
 	readOnly     bool
 	installAdmin bool
+	noRoots      bool
 	// runThread is, for a run's credential, its run's thread, and runChat
 	// the id of the chat that thread is, if it is one: of chats, such a
 	// viewer sees that one alone (seesChat). Both are "" for any other.
@@ -257,19 +258,25 @@ func (who *viewer) asSeen(ctx context.Context, evs []core.Event) []core.Event {
 		if ev.EntityType == "link" && !who.seesLink(ctx, ev.EntityID) {
 			evs[i].Data = json.RawMessage(`{}`)
 		}
-		if ev.EntityType == "workspace_agents" && who.workspaceAdmin() {
-			if wa == nil {
-				var row core.WorkspaceAgents
-				if there, err := store.Find(ctx, who.db, &row, store.Eq("workspace_id", who.ws.ID)); err == nil && there {
-					wa = &row
-				}
-			}
+		if ev.EntityType == "workspace_agents" {
 			var data map[string]json.RawMessage
 			var row engine.WorkspaceAgentsView
-			if wa != nil && json.Unmarshal(ev.Data, &data) == nil && json.Unmarshal(data["row"], &row) == nil {
-				roots := make([]string, len(wa.Roots))
-				copy(roots, wa.Roots)
-				row.Roots = &roots
+			if json.Unmarshal(ev.Data, &data) == nil && json.Unmarshal(data["row"], &row) == nil {
+				if who.canSeeRoots() {
+					if wa == nil {
+						var stored core.WorkspaceAgents
+						if there, err := store.Find(ctx, who.db, &stored, store.Eq("workspace_id", who.ws.ID)); err == nil && there {
+							wa = &stored
+						}
+					}
+					if wa != nil {
+						roots := make([]string, len(wa.Roots))
+						copy(roots, wa.Roots)
+						row.Roots = &roots
+					}
+				} else {
+					row.Roots = nil
+				}
 				data["row"] = plainjson.Marshal(row)
 				evs[i].Data = plainjson.Marshal(data)
 			}

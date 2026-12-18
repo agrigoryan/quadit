@@ -154,6 +154,22 @@ func TestWorkspaceAgentsAccessByCaller(t *testing.T) {
 		if _, hasRoots := agentRow["roots"]; hasRoots {
 			t.Fatalf("agent must NOT see roots: %+v", agentRow)
 		}
+		scopedRow := readRow(nil, scopedTok.Token)
+		if _, hasRoots := scopedRow["roots"]; hasRoots {
+			t.Fatalf("project-scoped admin token must NOT see roots: %+v", scopedRow)
+		}
+		// Workspace audit log must not contain install-scoped agents.workspace.updated (which holds roots).
+		var auditBody struct {
+			Entries []struct {
+				Action string `json:"action"`
+			} `json:"entries"`
+		}
+		s.call(t, nil, agentTok.Token, "GET", w+"/audit", nil, 200, &auditBody)
+		for _, e := range auditBody.Entries {
+			if e.Action == "agents.workspace.updated" {
+				t.Fatalf("agents.workspace.updated must not appear in workspace audit log")
+			}
+		}
 		// Events: workspace admin sees roots filled in; member does not.
 		checkEvents := func(cl *http.Client, wantRoots bool) {
 			t.Helper()

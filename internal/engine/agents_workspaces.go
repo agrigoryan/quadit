@@ -16,10 +16,6 @@ import (
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
-func init() {
-	register("workspace.agents.set", core.RoleAdmin, workspaceAgentsSet)
-}
-
 // WorkspaceAgentsView is a workspace's use of the install's agents as its
 // members see it (row kind workspace_agents): its own switch and runs at
 // once, the install admin's grant, and the limit in force. Roots go to its
@@ -167,14 +163,14 @@ func (e *Engine) readWorkspaceGrant(ctx context.Context, ws core.Workspace, bind
 func cleanRoots(raw []string, dataDir string) ([]string, error) {
 	var dataPaths []string
 	if dataDir != "" {
-		if cleaned := filepath.Clean(dataDir); filepath.IsAbs(cleaned) {
-			dataPaths = append(dataPaths, cleaned)
-			if realD, err := filepath.EvalSymlinks(cleaned); err == nil {
-				realD = filepath.Clean(realD)
-				if realD != cleaned {
-					dataPaths = append(dataPaths, realD)
-				}
-			}
+		abs, err := filepath.Abs(dataDir)
+		if err != nil {
+			return nil, invalid("roots", "cannot resolve Quadit's data folder: %v", err)
+		}
+		cleaned := filepath.Clean(abs)
+		dataPaths = append(dataPaths, cleaned)
+		if realD, ok := core.ResolvePath(cleaned); ok && realD != cleaned {
+			dataPaths = append(dataPaths, realD)
 		}
 	}
 	out := make([]string, 0, len(raw))
@@ -184,11 +180,9 @@ func cleanRoots(raw []string, dataDir string) ([]string, error) {
 			return nil, invalid("roots", "each folder must be a full path: %q", r)
 		}
 		r = filepath.Clean(r)
+		realR, hasRealR := core.ResolvePath(r)
 		for _, d := range dataPaths {
-			if core.PathsOverlap(r, d) {
-				return nil, invalid("roots", "a folder cannot be inside Quadit's data folder or hold it: %s", r)
-			}
-			if realR, err := filepath.EvalSymlinks(r); err == nil && core.PathsOverlap(filepath.Clean(realR), d) {
+			if core.PathsOverlap(r, d) || (hasRealR && core.PathsOverlap(realR, d)) {
 				return nil, invalid("roots", "a folder cannot be inside Quadit's data folder or hold it: %s", r)
 			}
 		}
@@ -204,6 +198,59 @@ func cleanRoots(raw []string, dataDir string) ([]string, error) {
 		}
 	}
 	return out, nil
+}
+
+// NotifyInstallParallel emits workspace_agents.updated in every live
+// workspace after the install's parallel limit changes, so open browsers
+// update their effective workspace limit without reloading.
+func (e *Engine) NotifyInstallParallel(ctx context.Context, by string) (map[string]int64, error) {
+	var spaces []core.Workspace
+	if err := e.st.In("").List(ctx, &spaces, store.Where(store.Null("deleted_at"))); err != nil {
+		return nil, err
+	}
+	seqs := make(map[string]int64, len(spaces))
+	for _, ws := range spaces {
+		var seq int64
+		if err := e.st.Write(ctx, ws.ID, func(tx store.Tx) error {
+			var wa core.WorkspaceAgents
+			there, err := store.Find(ctx, tx, &wa, store.Eq("workspace_id", ws.ID))
+			if err != nil || !there {
+				return err
+			}
+			parallel, err := InstallParallel(ctx, tx)
+			if err != nil {
+				return err
+			}
+			seq = tx.NextSeq()
+			if _, err := tx.Update(ctx, "workspace_agents", map[string]any{"updated_seq": seq}, store.Eq("workspace_id", ws.ID)); err != nil {
+				return err
+			}
+			wa.UpdatedSeq = seq
+			data, err := json.Marshal(core.EventData{Row: ViewWorkspaceAgents(wa, parallel, false)})
+			if err != nil {
+				return err
+			}
+			return tx.Emit(ctx, core.Event{
+				WorkspaceID: ws.ID,
+				Seq:         seq,
+				At:          e.now().UnixMilli(),
+				ActorID:     by,
+				ChangeID:    id.New(),
+				Type:        "workspace_agents.updated",
+				EntityType:  "workspace_agents",
+				EntityID:    ws.ID,
+				ScopeType:   "workspace",
+				ScopeID:     ws.ID,
+				Data:        data,
+			})
+		}); err != nil {
+			return nil, err
+		}
+		if seq > 0 {
+			seqs[ws.ID] = seq
+		}
+	}
+	return seqs, nil
 }
 
 // SetWorkspaceGrant updates a workspace's agent grant as an install admin,

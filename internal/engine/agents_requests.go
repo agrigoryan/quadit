@@ -239,6 +239,11 @@ func (r *Runner) answerSource(c *cx, q core.HostRequest, a seam.Answer) error {
 			return err
 		}
 		outside := !core.PathInRoots(args.Path, wa.Roots)
+		if !outside && there {
+			if !core.PathInRoots(s.Path, wa.Roots) || (s.Canonical != "" && !core.CanonicalInRoots(s.Canonical, wa.Roots)) {
+				outside = true
+			}
+		}
 		if !outside && (q.Kind == core.RequestSourceSet || q.Kind == core.RequestSourceRepin) {
 			var facts seam.SourceFacts
 			if json.Unmarshal(a.Body, &facts) == nil && len(facts.Path) > 0 {
@@ -246,9 +251,6 @@ func (r *Runner) answerSource(c *cx, q core.HostRequest, a seam.Answer) error {
 					outside = true
 				}
 			}
-		}
-		if !outside && q.Kind == core.RequestSourceClear && there && s.Canonical != "" && !core.CanonicalInRoots(s.Canonical, wa.Roots) {
-			outside = true
 		}
 		if outside {
 			return r.answered(c.tx, q, seam.AnswerRefused, CodeOutsideRoots, nil)
@@ -290,7 +292,7 @@ func (r *Runner) answerSource(c *cx, q core.HostRequest, a seam.Answer) error {
 	if q.Kind != core.RequestSourceClear {
 		seq := c.tx.NextSeq()
 		n := core.ProjectSource{ID: id.New(), WorkspaceID: c.ws, ProjectID: args.Project, Path: args.Path, Mode: args.Mode, Rev: 1,
-			State: core.SourceUnchecked, AskedSeq: 1, SetBy: q.AskedBy, SetAt: c.at, UpdatedSeq: seq}
+			State: core.SourceUnchecked, AskedSeq: 1, SetBy: q.AskedBy, SetByInstallAdmin: installAdmin, SetAt: c.at, UpdatedSeq: seq}
 		if args.Mode == core.FolderWorktree {
 			// No base asked: the default branch the holder's check found
 			// (origin's, else the checkout's branch, else main).
@@ -388,9 +390,12 @@ func (r *Runner) sourceChecked(ref seam.SourceRef, f seam.SourceFacts) error {
 			// path leaves the workspace's roots (e.g. a symlink created after
 			// an initially-missing set) must not become ready.
 			if !pinned && canonical != "" {
-				byAdmin, err := IsInstallAdmin(c.ctx, c.tx, s.SetBy)
-				if err != nil {
-					return err
+				byAdmin := s.SetByInstallAdmin
+				if byAdmin {
+					var err error
+					if byAdmin, err = IsInstallAdmin(c.ctx, c.tx, s.SetBy); err != nil {
+						return err
+					}
 				}
 				if !byAdmin {
 					var wa core.WorkspaceAgents

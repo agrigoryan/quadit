@@ -102,6 +102,13 @@ func (s *Server) handleUpdateAgents(x *c) error {
 	if err := s.eng.SetAgents(x.ctx(), x.user.ID, ch); err != nil {
 		return err
 	}
+	if ch.Parallel != nil {
+		if seqs, err := s.eng.NotifyInstallParallel(x.ctx(), x.user.ID); err == nil {
+			for wsID, seq := range seqs {
+				s.hub.Notify(wsID, seq)
+			}
+		}
+	}
 	s.audit(x.r, "", x.user, "agents.updated", "agents", "", ch)
 	s.agentsHost().Wake() // turned on, un-paused, more at once: a grant may follow
 	return s.handleShowAgents(x)
@@ -125,7 +132,7 @@ func (s *Server) handleUpdateAgentWorkspace(x *c) error {
 	if err != nil {
 		return err
 	}
-	s.audit(x.r, wsID, x.user, "agents.workspace.updated", "workspace_agents", wsID, ch)
+	s.audit(x.r, "", x.user, "agents.workspace.updated", "workspace_agents", wsID, ch)
 	s.hub.Notify(wsID, seq)
 	s.agentsHost().Wake() // allowed or ceiling raised: a grant may follow
 	return x.ok(grant)

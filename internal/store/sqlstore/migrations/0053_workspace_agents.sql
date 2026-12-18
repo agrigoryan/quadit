@@ -23,5 +23,10 @@ INSERT INTO workspace_agents (workspace_id, allowed, enabled) SELECT id, TRUE, T
 
 -- Whose a merge commit Quadit makes in a worktree source is (C19an): the
 -- repository's own git identity, or Quadit <quadit@localhost>, stored at
--- every check; empty when not checked or in place.
+-- every check; empty when not checked or in place. set_by_install_admin
+-- records whether the write that set the source carried install-admin
+-- authority (so a scoped token of an install admin cannot later bypass
+-- workspace roots in SourceChecked).
 ALTER TABLE project_sources ADD COLUMN merge_identity TEXT NOT NULL DEFAULT '' CHECK (merge_identity IN ('', 'repository', 'quadit'));
+ALTER TABLE project_sources ADD COLUMN set_by_install_admin {{BOOL}} NOT NULL DEFAULT FALSE CHECK (set_by_install_admin IN (FALSE, TRUE));
+UPDATE project_sources SET set_by_install_admin = TRUE WHERE set_by IN (SELECT id FROM users WHERE is_admin);

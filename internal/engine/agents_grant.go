@@ -69,7 +69,7 @@ func (r *Runner) Grant(fence seam.Fence, claimID string) (*seam.Grant, seam.Wait
 	looked := 0
 	for _, wsID := range fairOrder(queues, r.scan.cursor) {
 		g, w, n, err := r.grantIn(wsID, claimID)
-		if g != nil {
+		if err == nil && w == nil {
 			r.scan.cursor = wsID
 		}
 		if err != nil || g != nil || w != nil {
@@ -231,20 +231,20 @@ func (r *Runner) grantIn(workspaceID, claimID string) (*seam.Grant, *seam.Wait, 
 			}
 			return err
 		}
-		if _, waits, wa, err := r.workspaceAdmission(c.tx); err != nil || waits {
+		_, waits, wa, err := r.workspaceAdmission(c.tx)
+		if err != nil || waits {
 			return err
-		} else {
-			var settings core.AgentSettings
-			if _, err := store.Find(c.ctx, c.tx, &settings, store.Eq("id", 1)); err != nil {
-				return err
-			}
-			wsOpen, err := c.tx.Count(c.ctx, "runs", store.Eq("binding", r.h.Binding()), store.NotNull("claimed_at"), store.Null("reaped_at"))
-			if err != nil {
-				return err
-			}
-			if wsOpen+1 > wa.Limit(settings.Parallel) {
-				return nil
-			}
+		}
+		var settings core.AgentSettings
+		if _, err := store.Find(c.ctx, c.tx, &settings, store.Eq("id", 1)); err != nil {
+			return err
+		}
+		wsOpen, err := c.tx.Count(c.ctx, "runs", store.Eq("binding", r.h.Binding()), store.NotNull("claimed_at"), store.Null("reaped_at"))
+		if err != nil {
+			return err
+		}
+		if wsOpen+1 > wa.Limit(settings.Parallel) {
+			return nil
 		}
 		runs, err := r.candidates(c.tx, pos)
 		if err != nil {
